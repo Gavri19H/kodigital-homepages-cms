@@ -18,6 +18,7 @@ let shops = 0;
 // The worker's own address for the card company. Every fetch is answered in this file, so nothing reaches it.
 const CARDS = "https://api.stripe.com";
 const SALE = "FIXTURE_SALE";
+const PROMO = "CODE";
 const TOKEN = "fixture-buyer";
 const BUYER = { id: "000000000000000000000001", email: "buyer@example.com" };
 
@@ -75,6 +76,10 @@ export class PriceSide {
   private intents = new Map<string, Intent>();
   private subs = new Map<string, Fields & { intent: Intent; price: string }>();
   private coupons = new Map<string, Fields>();
+  private limitedTo = new Map<string, string[]>();
+  private linkCoupon?: string;
+  couponFails = false;
+  failedCouponReads = 0;
   private replies = new Map<string, [number, unknown]>();
   private serial = 0;
   readonly home = `https://account${++shops}.example.com`;
@@ -91,6 +96,12 @@ export class PriceSide {
 
   coupon(id: string, off: number) {
     this.coupons.set(id, { id, object: "coupon", valid: true, duration: "once", currency: "usd", amount_off: off, percent_off: null });
+  }
+
+  halfOff(id: string, products: string[] | undefined, link: boolean) {
+    this.coupons.set(id, { id, object: "coupon", valid: true, duration: "once", currency: null, amount_off: null, percent_off: 50 });
+    if (products) this.limitedTo.set(id, products);
+    if (link) this.linkCoupon = id;
   }
 
   private id(prefix: string) { return prefix + "_fixture" + ++this.serial; }
@@ -134,6 +145,10 @@ export class PriceSide {
       return this.app(request, url);
     }
     if (url.origin === CARDS) {
+      if (this.couponFails && request.method === "GET" && path.startsWith("/v1/coupons/")) {
+        this.failedCouponReads++;
+        return Response.json({ error: { type: "api_error", message: "Unavailable" } }, { status: 500 });
+      }
       if (readsPrice && this.slow) await new Promise(done => setTimeout(done, this.slow));
       const body = Object.fromEntries(new URLSearchParams(await request.text()));
       const key = request.headers.get("Idempotency-Key");
@@ -242,7 +257,20 @@ export class PriceSide {
           this.coupons.set(coupon.id, coupon);
           return [200, coupon];
         }
-        const coupon = this.coupons.get(id ?? "");
+        // A coupon's restriction is independent of whether the caller expanded it.
+        const expands = (field: string) => [...query].some(([key, value]) => /^expand\[\d*\]$/.test(key) && value === field);
+        const read = (ref: string, prefix = "") => {
+          const coupon = this.coupons.get(ref);
+          const products = this.limitedTo.get(ref);
+          return coupon && products && expands(prefix + "applies_to") ? { ...coupon, applies_to: { products } } : coupon;
+        };
+        if (kind === "promotion_codes" && !id && this.linkCoupon) {
+          const nested = "data.promotion.coupon";
+          const coupon = expands(nested) || expands(nested + ".applies_to") ? read(this.linkCoupon, nested + ".") : this.linkCoupon;
+          return [200, list(query.get("code") === PROMO ? [{ id: "promo_fixture", object: "promotion_code", code: PROMO,
+            active: true, promotion: { type: "coupon", coupon } }] : [])];
+        }
+        const coupon = read(id ?? "");
         return coupon ? [200, coupon] : missing;
       }
       case "subscriptions": {
@@ -255,7 +283,11 @@ export class PriceSide {
           if (coupon && !off) return missing;
           const extra = Number(body["add_invoice_items[0][price_data][unit_amount]"] ?? 0);
           const trial = Number(body.trial_period_days ?? 0) > 0 || Number(body.trial_end ?? 0) > 0;
-          const amount = Math.max(0, (trial ? 0 : price.unit_amount) + extra - Number(off?.amount_off ?? 0));
+          const products = this.limitedTo.get(String(coupon));
+          // An ineligible subscription still succeeds. Round the saving, not the remaining price.
+          const discount = products && !products.includes(price.product) ? 0 :
+            typeof off?.percent_off === "number" ? Math.round(price.unit_amount * off.percent_off / 100) : Number(off?.amount_off ?? 0);
+          const amount = Math.max(0, (trial ? 0 : price.unit_amount) + extra - discount);
           const due = amount + (this.balance && body.customer === this.customer?.id ? this.balance.cents : 0);
           const metadata = this.meta(body);
           const sub = { id: this.id("sub"), customer: body.customer, created: Math.floor(Date.now() / 1000), metadata, schedule: null as string | null,
@@ -458,7 +490,9 @@ export interface Setup {
   payproOpens?: boolean;
   /** A running sale: the price typed in its list, and what its coupon takes off at the card company. In cents. */
   sale?: { typed: number; off: number };
-  /** What the payment side holds for the twelve weeks; the editor always says OTHER_TYPED. */
+  /** T25: a half-price sale on A and E, or a promotion from the link. Omit products for an unrestricted coupon. */
+  halfOff?: { products?: ("A" | "B" | "E")[]; link?: boolean; fails?: boolean };
+  /** What the payment side holds for the twelve weeks; T25 puts the same amount in the editor. */
   otherCharged?: Price;
   /** The card company tells its prices only after this many milliseconds. */
   slow?: number;
@@ -561,6 +595,12 @@ export async function openShop(setup: Setup): Promise<Shop> {
     return response;
   } : (request: Request) => side.answer(request);
   if (setup.sale) side.coupon(SALE, setup.sale.off);
+  const half = setup.halfOff;
+  if (half) {
+    const byName = { A: plan, B: other, E: extra };
+    side.halfOff(SALE, half.products?.map(name => "prod_" + byName[name].appId), !!half.link);
+    side.couponFails = !!half.fails;
+  }
   side.slow = setup.slow ?? 0;
   side.prices = setup.prices ?? "ok";
   if (setup.renewal && setup.renewal !== "ok") side.single.set(plan.ref, setup.renewal);
@@ -577,11 +617,14 @@ export async function openShop(setup: Setup): Promise<Shop> {
       interval: { unit: "week", count: row.weeks }, period: { unit: "week", count: row.weeks }, app_plan_id: row.appId,
       provider_ref: provider === "stripe" ? row.ref : registration ? "9900001" : row === extra ? "99000009" : "9900000" + row.weeks, ...(!custom && row.weeks !== 1 && { plan_type_label: row.weeks + "_week" }), labels: [], ...(row === other && { renews_into: "new_1" }) });
     const saved = await ok(sqlite, "POST", "/dyn/l8/offers", {
-      name: registration ? (provider === "stripe" ? "Four" : "Shop") : setup.balance ? "Shop" : provider + " shop", provider, mode: "test", status: "active",
-      products: [product(plan, typed, "new_1"), ...(singlePlan ? [] : [product(other, { regular: setup.weekTyped ?? setup.week ?? OTHER_TYPED }, "new_2")]),
+      name: setup.balance ? "Shop" : provider + " shop", provider, mode: "test", status: "active",
+      products: [product(plan, typed, "new_1"), ...(singlePlan ? [] : [product(other, half ? other.price : { regular: setup.weekTyped ?? setup.week ?? OTHER_TYPED }, "new_2")]),
         ...(setup.addon ? [{ ...product(extra, { regular: setup.addon.typed }, "new_3"), addon: true, plan_type_label: undefined }] : [])],
-      price_lists: setup.sale ? [{ key: "new_9", name: "Sale", kind: "sale", items: [{ product: "new_1", price_cents: setup.sale.typed, provider_ref: SALE }] }] : [], codes: { from_link: false, items: [] },
-      settings: { wallets: { apple_pay: setup.wallet === true, google_pay: false }, currency: money, labels: [], ltv: { enabled: false, cache_seconds: 0, timeout_ms: 2000 } },
+      price_lists: half && !half.link ? [{ key: "new_9", name: "Sale", kind: "sale", label: "SAVE {%}", items: [
+        { product: "new_1", price_cents: 1249, provider_ref: SALE }, { product: "new_3", price_cents: 499, provider_ref: SALE },
+      ] }] : setup.sale ? [{ key: "new_9", name: "Sale", kind: "sale", items: [{ product: "new_1", price_cents: setup.sale.typed, provider_ref: SALE }] }] : [],
+      codes: { from_link: !!half?.link, items: [] },
+      settings: { ...(half?.link && { promo_from_link: true }), wallets: { apple_pay: setup.wallet === true, google_pay: false }, currency: money, labels: [], ltv: { enabled: false, cache_seconds: 0, timeout_ms: 2000 } },
       label_settings: { static: { origin: "fixture" } },
       payment_settings: { identity: "app_account", plan_source: setup.source ?? "app_account", app_api_base: side.home, ltv: { enabled: false },
         ...(provider === "paypro" && { paypro: { delivery: registration?.delivery ?? "iframe" }, ...(setup.payproOpens && { test_user_ids: [buyer.id] }) }), ...(fallback && { fallback_offer_id: fallback }) },
@@ -619,6 +662,7 @@ export async function openShop(setup: Setup): Promise<Shop> {
     ...(setup.apart === "screen" ? [{ type: "ContinueButton", question_id: "shop_on", props: { label: "On to the payment" } }] : [])]);
   const payPart = split ? await screen("Payment", [pay, proceed("shop_on")]) : typeof setup.apart === "string" && await screen("Pay for your plan", [pay]);
   const upsell = setup.addon && await screen("One more thing", [{ type: "Checkout", question_id: "shop_extra", props: { source: { offer: shown }, mode: "one_tap",
+    ...(half && { texts: { button: "Add for {{v:amount}}" }, dyn: { vars: { spans: { amount: { var: "ready:addon_amount", format: "money" } } } } }),
     show: { plans: true, summary: false, payment: false, guarantee: false }, plans_look: "theme", price_shown: "total",
     products: [(await ok(sqlite, "GET", "/dyn/l8/offers/" + shown)).products?.find((row: Fields) => row.name === EXTRA)?.key] } }]);
   const thanks = !terminal && await screen(registration ? "Thanks" : "Thank you", sections?.thanks ?? [words("shop_thanks", THANKS)]);
@@ -690,13 +734,19 @@ export async function openShop(setup: Setup): Promise<Shop> {
 
   const args = ["--host-resolver-rules=MAP *.t07.test 127.0.0.1",
     // The local page needs the same browser abilities as a secure one.
-    "--unsafely-treat-insecure-origin-as-secure=*.t07.test"];
-  const engine = browser ??= await chromium.launch({ args });
-  const context = await engine.newContext({ viewport: { width: setup.width ?? 390, height: 900 }, locale: "en-US", hasTouch: !!setup.balance || !!custom,
-    ...(registration && { timezoneId: "America/New_York" }), ...((terminal || registration) && { userAgent: READER }) });
+    "--unsafely-treat-insecure-origin-as-secure=*.t07.test"] });
+  const context = await browser.newContext({ viewport: { width: setup.width ?? 390, height: 900 }, locale: "en-US", hasTouch: !!setup.balance || !!custom,
+    ...((terminal || half) && { userAgent: READER }) });
   const page = await context.newPage();
   const connect = (tab: Page, buyer: Kit["buyer"]) => connectBuyer(tab, buyer, side, host, answer, custom);
-  async function close() {
+  await connect(page, { ...BUYER, token: TOKEN });
+  await setup.before?.(page);
+  const address = await addressOf(row.id, "plans") + (half?.link ? "&promo=" + PROMO : "");
+  await setup.arrange?.({ sqlite, side, page, card, shown, site: "t07", quote, buyer: { ...BUYER, token: TOKEN }, ok: (...asked) => ok(sqlite, ...asked), addressOf });
+  await page.goto(address, { waitUntil: custom ? "domcontentloaded" : "load" });
+  if (setup.balance) await page.locator("input:visible").first().fill(BUYER.email);
+  if (!terminal && !custom) await page.getByText("See the plans").click();
+  return { page, side, plan, connect, reprice, address, port, offer: card, quote: quote.public_id as string, async close() {
     await context.close();
     server.closeAllConnections();
     await new Promise(done => server.close(done));
