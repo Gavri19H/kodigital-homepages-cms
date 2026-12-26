@@ -1248,7 +1248,7 @@ export async function putAuctionOffersHandler(c: AdminContext): Promise<Response
       // non-negative-integer check is done directly here.
       const raw = entry["static_order"];
       if (typeof raw === "number" && Number.isInteger(raw) && raw >= 0) staticOrder = raw;
-      else errors[`offers.${i}.static_order`] = "Order must be a whole number, 0 or higher.";
+      else errors[`offers.${i}.static_order`] = "Order must be a non-negative integer";
     }
     let staticBid: number | null = null;
     if (entry["static_bid_override"] !== undefined && entry["static_bid_override"] !== null) {
