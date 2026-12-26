@@ -262,16 +262,16 @@ const QUOTE_TABS_SCRIPT = `
     }, 0);
   });
   // The dot behind the name: on exactly while leaving would ask. The page's own listeners give the answer; no question comes up.
-  var unsaved = top('.studio-unsaved'), changed = false; // by hand, or stored by Settings' own Save, since the last press on Save
+  var unsaved = top('.studio-unsaved'), changed = false; // by hand, or stored by a Save of its own (Settings, Connectors, Pop-up rules, Flow), since the last press on Save
   editor.addEventListener('change', function () { changed = true; });
-  editor.addEventListener('click', function (event) { if (event.target.closest('#lg-variant-save')) changed = false; else if (event.target.closest('[data-funnel-settings-save]')) changed = true; }, true);
+  editor.addEventListener('click', function (event) { if (event.target.closest('#lg-variant-save')) changed = false; else if (event.target.closest('[data-funnel-settings-save],[data-l11-save],[data-l7-save],[data-l12-save]')) changed = true; }, true);
   function paintUnsaved() {
     var clean = window.dispatchEvent(new Event('beforeunload', { cancelable: true })), error = document.getElementById('lg-quote-error');
     // Taken back by hand after a refusal: what the refusal said is no longer so.
     if (clean && changed && error && error.textContent.indexOf('Unsaved changes in ') === 0) error.hidden = true;
     unsaved.hidden = clean;
   }
-  if (unsaved) window.setInterval(paintUnsaved, 300);
+  if (unsaved && window.dispatchEvent && typeof Event === 'function') window.setInterval(paintUnsaved, 300);
   nav.addEventListener('click', function (event) {
     var group = event.target.closest('.lg-qgroup');
     if (!group) return;
