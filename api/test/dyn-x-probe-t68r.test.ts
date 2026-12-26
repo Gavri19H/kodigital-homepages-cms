@@ -133,7 +133,7 @@ async function twoTabs(identity: Identity, order: Order, hold = false, opts: Opt
       if (identity === "app_account") email = buyer.email;
       const at = "/dyn/l8/offers/" + shown, offer = await ok("GET", at);
       await ok("PUT", at, { ...offer, name: "Shop", payment_settings: { ...offer.payment_settings, identity }, ...(opts.two && { products: [...offer.products, { key: "new_2", name: "Twelve weeks",
-        kind: "subscription", addon: false, regular_cents: 2999, interval: { unit: "week", count: 12 }, period: { unit: "week", count: 12 }, app_plan_id: "100000000000000000000002", provider_ref: "price_fixture12", plan_type_label: "12_week", labels: [] }] }) });
+        kind: "subscription", addon: false, regular_cents: 2999, interval: { unit: "week", count: 12 }, period: { unit: "week", count: 12 }, app_plan_id: "100000000000000000000002", provider_ref: "price_fixture12", plan_type_label: "12_week", labels: [], renews_into: offer.products[0].key }] }) });
       const saved = await ok("GET", at);
       if (saved.payment_settings?.identity !== identity || saved.payment_settings?.plan_source !== "offer") throw new Error("SET-UP: the offer didn't keep its settings: " + JSON.stringify(saved.payment_settings));
       const text = (id: string, said: string) => ({ type: "TextBlock", question_id: id, props: { role: "body", text: said } });
@@ -296,24 +296,26 @@ describe.runIf(hasBrowser)("probe", () => {
       else { await declined(now); await paid(now); }
       verdict(kind + order, wrong); }, 90_000);
 
-    const intentUrl = /\/lg\/dyn\/pay\/stripe\/intent/;
-    async function holdIntent(tab: Page) { const g = gate(), hit = gate(); let first = true;
-      await tab.route(intentUrl, async route => { if (!first) return route.continue(); first = false; const response = await route.fetch(); hit.open(); await g.wait; await route.fulfill({ response }); });
-      return { g, hit }; }
+    // Our server has answered; the tab gets the reply only when the gate opens.
+    async function holdIntent(tab: Page) { const hit = gate(); await tab.exposeFunction("__hit", () => hit.open());
+      await tab.evaluate(() => { const win = globalThis as any, real = win.fetch; let first = true; // eslint-disable-line @typescript-eslint/no-explicit-any
+        win.fetch = async (...a: any[]) => { const mine = first && String(a[0]?.url ?? a[0]).includes("/pay/stripe/intent"); if (mine) first = false; // eslint-disable-line @typescript-eslint/no-explicit-any
+          const reply = await real(...a); if (mine) { win.__hit(); await new Promise(done => { win.__go = done; }); } return reply; }; });
+      return { hit, g: { open: () => tab.evaluate(() => (globalThis as any).__go()) } }; } // eslint-disable-line @typescript-eslint/no-explicit-any
     const REPLACED = "This checkout attempt was replaced. Please try again.";
     async function replaced(tab: Page) { return await has(tab, REPLACED) && await tryAgain(tab).count() === 1 ? [] : ["dead: " + (await words(tab)).slice(0, 200)]; }
     const older = (time: string) => sql.prepare("UPDATE leadgen_dyn_pay_attempts SET updated_at = datetime('now',?)").run(time);
     it("R1a at once", async () => { const now = await twoTabs("email", order), h = await holdIntent(now.payer);
       await press(now.payer); await h.hit.wait; await press(now.other); const wrong = await has(now.other, PROGRESS) && await tryAgain(now.other).count() === 1 ? [] : ["no progress line: " + (await words(now.other)).slice(0, 200)];
-      h.g.open(); wrong.push(...await thanks(now.payer, "payer"), ...wrongMoney(now)); verdict("R1a " + order, wrong); }, 90_000);
+      await h.g.open(); wrong.push(...await thanks(now.payer, "payer"), ...wrongMoney(now)); verdict("R1a " + order, wrong); }, 90_000);
     it("R1a 1c after 25 seconds", async () => { const now = await twoTabs("email", order), h = await holdIntent(now.payer);
       await press(now.payer); await h.hit.wait; await wait(25_000); await press(now.other); const wrong = await thanks(now.other, "other");
-      h.g.open(); await now.payer.bringToFront(); wrong.push(...await replaced(now.payer), ...wrongMoney(now)); verdict("R1c " + order, wrong); }, 90_000);
+      await h.g.open(); await now.payer.bringToFront(); wrong.push(...await replaced(now.payer), ...wrongMoney(now)); verdict("R1c " + order, wrong); }, 90_000);
     it.each(["unnamed", "named old"])("R1b paid between reading and closing: %s", async kind => { const now = await twoTabs("email", order), side = now.shop.side as any; // eslint-disable-line @typescript-eslint/no-explicit-any
       const h = kind === "unnamed" ? await holdIntent(now.payer) : undefined, c = h ? undefined : holdConfirm(now, "before");
       await press(now.payer); await (h ?? c!).hit.wait; older(h ? "-30 seconds" : "-1 hour"); late = intent => side.pay(intent, "card");
       await press(now.other); const wrong = await has(now.other, PROGRESS) ? [] : ["no progress: " + (await words(now.other)).slice(0, 200)];
-      h?.g.open(); c?.hold.open(); wrong.push(...await thanks(now.payer, "payer"), ...wrongMoney(now)); verdict("R1b " + kind + order, wrong); }, 90_000);
+      await h?.g.open(); c?.hold.open(); wrong.push(...await thanks(now.payer, "payer"), ...wrongMoney(now)); verdict("R1b " + kind + order, wrong); }, 90_000);
     it("R1c revised total", async () => { const now = await twoTabs("email", order), side = now.shop.side as any; side.plans[0].atCard = 1399; // eslint-disable-line @typescript-eslint/no-explicit-any
       const revised = (tab: Page) => until(9000, async () => /13\.99/.test(await pay(tab).innerText({ timeout: 200 })));
       await press(now.payer); const wrong = await revised(now.payer) ? [] : ["payer sees no new total"]; older("-30 seconds");
