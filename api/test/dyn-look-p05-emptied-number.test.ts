@@ -10,7 +10,8 @@ import { hasSqlite } from "./helpers/x06-a2-sqlite";
 
 const TIMEOUT = 900_000;
 /** The page needs this one: what it says instead of "Saved.". */
-const NEEDED: Record<string, RegExp> = { "fn-visits/progress/keep-progress-for": /whole number from 1 to 365 days/ };
+const FLOW_DAYS = "fn-visits/progress/keep-progress-for";
+const NEEDED: Record<string, RegExp> = { [FLOW_DAYS]: /^Choose 1 to 365 whole days\.$/ };
 /** Belongs to a saved theme; a funnel without one refuses it when it is typed. */
 const SAVED_ONLY = "theme-fonts/sizes/body-text-size-exact";
 /** A list to pick from, with "Theme default" as its first line. */
@@ -72,10 +73,11 @@ describe.skipIf(!hasSqlite)("an emptied number box of the funnel's settings", ()
     }
     await box(id).fill(value);
     await box(id).blur();
-    const save = page.locator("[data-insp-host-save]:visible").first();
+    const flow = id === FLOW_DAYS;
+    const save = page.locator(flow ? "[data-l12-save]:visible" : "[data-insp-host-save]:visible").first();
     await expect.poll(async () => await save.isVisible() && await save.isEnabled(), { message: `${id} set to "${value}" can be saved` }).toBe(true);
     await save.click();
-    const said = page.locator("[data-insp-host-status]:visible").first();
+    const said = page.locator(flow ? "[data-l12-status]:visible" : "[data-insp-host-status]:visible").first();
     await said.waitFor({ timeout: 20_000 });
     if (value === "") expect(await box(id).inputValue(), id).toBe("");
     return (await said.innerText()).trim();
@@ -93,7 +95,7 @@ describe.skipIf(!hasSqlite)("an emptied number box of the funnel's settings", ()
       const typed = Math.min(number.max ?? Infinity, (number.min ?? 0) + 9), start = await stored();
       const first = await put(id, String(typed));
       if (id === SAVED_ONLY && !JSON.parse(theme()).theme_id) return expect(first).toMatch(/^Could not save/);
-      expect(first, "typed").toBe("Saved.");
+      expect(first, "typed").toBe(id === FLOW_DAYS ? "Saved" : "Saved.");
       const full = await stored();
       // A width is a size with its unit ("329px"), every other one the bare number.
       const isTyped = (v: unknown) => v === typed || v === `${typed}px`;
@@ -103,7 +105,8 @@ describe.skipIf(!hasSqlite)("an emptied number box of the funnel's settings", ()
       if (NEEDED[id]) {
         expect(said).toMatch(NEEDED[id]!);
         expect(said).not.toMatch(/^Saved|[{}]|Validation failed/);
-        return expect(now, "the number stays").toEqual({});
+        expect(now, "the number stays").toEqual({});
+        return expect(await shows(id), "the number after reload").toBe(String(typed));
       }
       expect(said).toBe("Saved.");
       // The number is gone. Beside it a funnel can only drop its own copies of what its saved theme says anyway.
