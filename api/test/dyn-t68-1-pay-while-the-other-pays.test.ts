@@ -143,8 +143,8 @@ describe.runIf(hasBrowser)("T68.1 pay while the other tab is paying", () => {
       await judge("3", now, wrongMoney(now), note);
     }, 90_000);
 
-    it.each([["4", "the receipt request is held: MEMBER and ONE"], ["5", "the receipt reply is cut: MEMBER, one charge, no purchase yet"],
-      ["7", "local storage blocked, first tab at Thanks: MEMBER and ONE"], ["8", "as row 7 with an app account: MEMBER and ONE"]] as const)("row %s: %s", async row => {
+    for (const [row, what] of [["4", "the receipt request is held: MEMBER and ONE"], ["5", "the receipt reply is cut: MEMBER, one charge, no purchase yet"],
+      ["7", "local storage blocked, first tab at Thanks: MEMBER and ONE"], ["8", "as row 7 with an app account: MEMBER and ONE"]] as const) it(`row ${row}: ${what}`, async () => {
       const { now, wrong, note } = await ENDS_AT_MEMBER[row](payer);
       await judge(row, now, wrong, note);
     }, 90_000);
