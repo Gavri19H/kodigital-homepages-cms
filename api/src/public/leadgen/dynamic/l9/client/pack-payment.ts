@@ -123,7 +123,10 @@ function paymentServices(engine: LgDynEngineApi) {
       success = document.createElement("div");
       success.textContent = SUCCESS;
     }
-    if (success.parentNode !== first.host) first.host.prepend(success);
+    if (success.parentNode !== first.host) {
+      if (first.host.insertBefore) first.host.insertBefore(success, first.host.firstChild);
+      else first.host.appendChild(success);
+    }
   }
 
   function publishAvailability(entered: Set<number>): void {
