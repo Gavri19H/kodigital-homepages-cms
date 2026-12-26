@@ -110,7 +110,8 @@ export const inspectorLayoutScript = `(function () {
     }
     var listNames = {
       'Stuck to the top':'Stuck on top', 'Stuck to the bottom':'Stuck below',
-      'Bold, in a theme colour':'Bold, coloured',
+      'No default — the visitor picks':'No default',
+      'Bold, in a theme colour':'Bold, coloured', 'Bold, accent colour':'Bold, coloured', 'Bold, in colour':'Bold, coloured',
       'Shuffled for each visitor': 'Shuffle per visitor', 'Story bars at the top': 'Story bars',
       'Ring starts full, only the number counts':'Ring starts full',
       'An exit price list applies':'Use exit prices', 'A discount code applies':'Discount code',
@@ -215,7 +216,7 @@ export const inspectorLayoutScript = `(function () {
     function listBar(select) {
       var bar = select.nextElementSibling;
       if (bar && bar.choiceOwner !== select) bar = null;
-      if (select.matches('[data-studio-activity],[data-studio-vertical]') || select.closest('[data-insp-tab="Show when"]') || select.multiple) {
+      if (select.matches('[data-studio-activity],[data-studio-vertical],:has([data-studio-unset])') || select.closest('[data-insp-tab="Show when"]') || select.multiple) {
         if (bar) bar.remove();
         return;
       }
@@ -428,7 +429,11 @@ export const inspectorLayoutScript = `(function () {
           opt.textContent = label;
         }
       });
-      var value = code.value || (screen ? key : palette[role] || role || key);
+      var row = box.closest('[data-look-key]');
+      var editing = row && (row.dataset.lookEditing || row.dataset.lookKey).split(' ')[0];
+      var oldColours = row && row.closest('[data-insp-entry]').oldColours;
+      var sectionRole = !row || (oldColours && oldColours.has(editing));
+      var value = code.value || (screen ? key : (sectionRole && palette[role]) || role || key);
       var colour = Object.hasOwn(theme,value) ? theme[value] : value || theme[role];
       var spot = box.querySelector('input[type=color],[data-look-spot]');
       if (!spot) {
@@ -477,11 +482,40 @@ export const inspectorLayoutScript = `(function () {
       'Choices come from the vehicle database. Names and years update when the yearly refresh goes live.':'Vehicle choices update yearly',
       'Numbers count one after another':'One by one', 'Space above after':'Gap after page'
     };
+    var messageNames = {
+      'Pay button with amount':'Pay with amount', 'Checkout not showing? link':'Missing checkout link',
+      'Payment did not go through':'Payment failed', 'Bank did not approve':'Bank declined',
+      'Bank return not verified':'Unverified bank return', 'Choose the plan from the bank check':'Choose plan (bank)',
+      'Wallet not on this device':'Wallet unavailable', 'Prices did not load':'Prices missing',
+      'Payment form did not load':'Payment form missing', 'Secure checkout did not open':'Checkout stayed closed',
+      'Could not prepare payment':'Payment setup failed', 'Could not resume payment':'Payment resume failed',
+      'Could not save for a bank return':'Bank save failed', 'Plan no longer exists':'Plan removed',
+      'Plan did not load':'Plan load failed', 'Total not confirmed (plan)':'Plan total unconfirmed',
+      'Try in a moment':'Try again later', 'Could not start checkout':'Checkout start failed',
+      'Could not replace the old checkout':'Old checkout stays', 'Membership not active yet':'Membership pending',
+      'Membership can no longer finish':'Membership incomplete', 'Choose the plan from PayPro':'Choose plan (PayPro)',
+      'PayPro not confirmed yet':'PayPro unconfirmed', 'PayPro order on hold':'PayPro on hold',
+      'PayPro order on hold, with number':'PayPro hold number', 'PayPro: already a member':'PayPro member exists',
+      'Sign in to add':'Sign-in needed', 'Bank result not verified':'Bank not verified',
+      'Saved card can’t be used':"Card can't pay"
+    };
+    function messageLabels(entry) {
+      entry.querySelectorAll('th[scope=row] + td > textarea[data-insp-input]').forEach(function (box) {
+        var head = box.parentElement.previousElementSibling;
+        if (head.hasAttribute('data-message-label')) return;
+        var name = head.textContent.trim();
+        head.setAttribute('data-message-label', '');
+        head.title = box.title = name;
+        if (Object.hasOwn(messageNames, name)) head.textContent = messageNames[name];
+        if (name === 'Total changed' && entry.dataset.inspEntry === 'part-addon-offer') head.textContent = 'Add-on total changed';
+      });
+    }
     function studioWords(entry) {
       var studio = window.__LG_INSPECTOR__ && window.__LG_INSPECTOR__.studio;
       var state = studio && studio.state && studio.state();
       var palette = state && state.design_overrides && state.design_overrides.palette || {};
       entry.querySelectorAll('[data-studio-colour],[data-look-control=colour]').forEach(function (box) { colourBox(box, palette); });
+      if (entry.matches('[data-insp-entry=part-checkout],[data-insp-entry=part-addon-offer]')) messageLabels(entry);
       entry.querySelectorAll('option,.m07-head>span,[data-part-caption],.form-label,.studio-panel-eyebrow,legend,summary,label,th,p,button:not([data-insp-option]),[data-look-control=number]>span').forEach(function (el) {
         if (el.closest('[data-studio-activity],[data-studio-vertical],[data-studio-colour],[data-look-control=colour],[data-choice-bar],[data-insp-row-elsewhere]')) return;
         Array.from(el.childNodes).forEach(function (node) {
@@ -496,6 +530,7 @@ export const inspectorLayoutScript = `(function () {
           var short = Object.hasOwn(wordsFor,text) ? wordsFor[text] : text;
           if (entry.dataset.inspEntry === 'part-trust' && (text === 'Box colour' || el.closest('[data-look-key="box.fill.colour"]') && text === 'Fill colour')) short = 'Background colour';
           if (entry.dataset.inspEntry === 'part-car' && el.matches('[data-part-caption]') && text === 'Columns') short = 'Answers per row';
+          if (el.matches('label:has(input[name=lg-l3-stick])') && Object.hasOwn(listNames,text)) short = listNames[text];
           if (el.matches('[data-m07-label]') && text.startsWith('Message for ')) short = 'Message';
           if (text.startsWith('Sale price until ')) short = 'Timed sale price';
           if (text.startsWith('One plan, more settings')) short = text.replace(/^One plan, more settings(?: [(](.*)[)])?$/, function (_, plan) {
@@ -503,6 +538,9 @@ export const inspectorLayoutScript = `(function () {
           });
           if (el.tagName === 'OPTION') {
             if (Object.hasOwn(listNames,text)) short = listNames[text];
+            if (/^Apply .* prices, close, stay on the paywall$/.test(text)) short = 'Apply price, close';
+            if (/^Apply .* prices, close, go to: /.test(text)) short = text.replace(/^Apply .* prices, close, go to: /, 'Go to: ');
+            if (/^Apply .* prices, close, open the next pop-up$/.test(text)) short = 'Apply, next pop-up';
             short = short.replace(/^ButtonAnswerGroup /,'Choice ');
             if (/^q_/.test(text) && state && state.content) {
               var part = (state.content.components || []).find(function (part) {
@@ -524,18 +562,23 @@ export const inspectorLayoutScript = `(function () {
     }
     function studioRows(entry) {
       // Empty target lists can be rebuilt on focus. A placeholder must never dispatch an edit.
-      entry.querySelectorAll('select[aria-label="Insert value into"],select[data-l2=after-delay],select[data-l2=after-popup]').forEach(function (select) {
+      var unsetLists = 'select[aria-label="Insert value into"],select[data-l2=after-delay],select[data-l2=after-popup],' +
+        '[data-insp-control="part-answer-toast/action/move-on-after"] select,' +
+        '[data-insp-control="part-answer-toast/action/pop-up-when-open-a-pop-up"] select';
+      entry.querySelectorAll(unsetLists).forEach(function (select) {
         var empty = select.querySelector('[data-studio-unset]');
         if (select.selectedIndex < 0) {
           if (!empty) {
             empty = new Option('Not set', '');
             empty.disabled = true;
-            empty.hidden = true;
             empty.setAttribute('data-studio-unset', '');
             select.add(empty);
           }
           empty.selected = true;
         } else if (empty && !empty.selected) empty.remove();
+      });
+      entry.querySelectorAll('[data-p08-column]').forEach(function (input) {
+        input.parentElement.setAttribute('data-stage-label', input.getAttribute('aria-label'));
       });
       studioWords(entry);
       compactRows(entry);
@@ -568,10 +611,18 @@ export const inspectorLayoutScript = `(function () {
         field.appendChild(bar);
       });
       entry.querySelectorAll('[data-insp-widget-slot] p:has(a)').forEach(function (line) {
-        if (line.textContent.startsWith('No app account sign-up in ')) line.replaceChildren(line.querySelector('a'));
+        if (line.textContent.startsWith('No app account sign-up in ')) line.replaceChildren('No sign-up connected. ', line.querySelector('a'));
       });
-      entry.querySelectorAll('p[role=status],[data-insp-widget-slot] small,[data-m03-note],[data-l2=after-at-once-note]>span,.form-help:not(:has(*)),.form-hint:not(:has(*)),output:not(:has(*)),[data-r6p09-nudge]').forEach(function (note) {
+      entry.querySelectorAll('[aria-label="Warnings on this part"] li>strong,[data-insp-widget-slot]:not(:has(*)),' +
+        'p[role=status],[data-insp-widget-slot] small,[data-m03-note],[data-l2=after-at-once-note]>span,.form-help:not(:has(*)),.form-hint:not(:has(*)),output:not(:has(*)),[data-r6p09-nudge]').forEach(function (note) {
         var words = note.textContent.trim();
+        if (words === 'No app account sign-up in Funnel connections.') note.textContent = 'No sign-up connected.';
+        if (words === 's (funnel default 2 to 10)') note.textContent = 's (2–10)';
+        if (words === 's from screen entry' || entry.dataset.inspEntry === 'part-line-chart' && words.startsWith('s,')) note.textContent = 's';
+        if (words === 'px, up to the row width') note.textContent = 'px';
+        var payment = words.match(/^Checkout offer has no payment keys(?: [(](.*)[)])?$/);
+        if (payment && !note.children.length) note.textContent = 'No payment keys' + (payment[1] ? ': ' + payment[1] : '');
+        if (words.startsWith('Saved before this setting:')) note.textContent = 'Older setting kept.';
         if (note.closest('[data-insp-control$="/all-bars-take"]') && words.startsWith('s,')) note.textContent = 's';
         else if (/^(px|items) /i.test(words) && note.matches('.form-help')) note.textContent = words.split(' ')[0];
         else if (/^No question part:/.test(words)) note.textContent = 'Buttons only close this pop-up';
@@ -639,6 +690,14 @@ export const inspectorLayoutScript = `(function () {
         Array.prototype.forEach.call(entry.querySelectorAll('[role=radiogroup]'), shapeRadios);
         entry.querySelectorAll('select:not([multiple],[data-insp-list],[data-insp-colour-pick],[data-screen-role])').forEach(function (select) {
           if (!select.closest('[data-studio-colour],[data-look-control=colour],[data-insp-type=color],[data-insp-form=list],dialog,[role=dialog]')) listBar(select);
+        });
+        entry.querySelectorAll('select:not([multiple])').forEach(function (select) {
+          var option = select.selectedOptions[0];
+          if (!option || select.closest('[data-studio-colour],[data-look-control=colour]')) return;
+          if (option.text.length > 15 || select.inspTitle) {
+            if (select.title !== option.text) select.title = option.text;
+            select.inspTitle = true;
+          }
         });
         if (id !== 'section-settings') tidyTabs(entry);
       }

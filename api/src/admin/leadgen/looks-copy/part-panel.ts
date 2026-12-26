@@ -31,6 +31,8 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
     else tab.insertBefore(row, tab.querySelector(":scope > [data-part-fold]"));
   }
   function everyday(entry: string, tab: string, name: string) {
+    if (tab === "Content" && name === "Question label" &&
+        ["part-address", "part-picture-answers", "part-number"].includes(entry)) return false;
     if (tab === "Content") return /^(Saves to|Required|Must be answered|Question label|Question|Questions|Answers|Saved as|Units|Lowest|Highest|Boxes|Address boxes|First name|Last name|Left column|Right column|Plans shown|Visitor picks|Answers come from|Asks for|Ask for|Tick box text|Headline|Subheadline|Text|Kind|Number|Picture|Show|Left picture.*|Right picture.*|Rows|Items|Inside|Slides|Steps|Fills|Starts at|Ends at|Bars|Loop words|Centre word|Value|Stars|Reviews|Timer|Message per answer|Hidden text|Stages|Offer from|Fields|.* link|Older parts|Older types|Action|Label)$/i.test(name)
       || entry === "part-zip" && name === "Placeholder";
     if (tab === "Animation") return /^(Entrance|Loop|Count up|Count up from|Count from|Count time|Count-up.*|Several numbers|Takes|Each bar takes|All bars take|Total time|Slide change|Auto-play every|Slides move|Slide change takes|Bars fill|Line draws)$/i.test(name);

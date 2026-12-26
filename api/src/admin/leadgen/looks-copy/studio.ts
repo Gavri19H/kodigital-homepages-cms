@@ -349,15 +349,27 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
         if (values[key] === null || (source && (source.level ?? source.from) !== "part" && !Object.hasOwn(still?.edits || {}, key))) delete values[key];
       }
       if (home) panel.shortcuts(home, data);
+      // Old role picks resolve through the section palette. New look keys
+      // use the funnel palette, including edits awaiting a plan reply.
+      const oldColours = new Set(Object.keys(values).filter(key =>
+        data.sources?.[key]?.from === "old" && !Object.hasOwn(still?.edits || {}, key)));
+      const display = { ...values }, grey = { ...data.grey };
+      if (home && role === "headline" && partOf(qid).node?.props?.dyn?.text_look?.look === "band") {
+        grey["text.colour"] = "button_primary_text";
+        if (oldColours.has("text.colour")) display["text.colour"] = grey["text.colour"];
+      }
       draw(tabs, {
         role, model, kinds,
-        view: { values, grey: data.grey, dots: Object.keys(values) },
+        view: { values: display, grey, dots: Object.keys(values) },
         onRedraw: panel.sync,
         onTyping(active) { typing = active; unsettled(); },
-        onChange(key, value) { change(at, key, value); },
+        onChange(key, value) { oldColours.delete(key); change(at, key, value); },
       }, shell);
       picker.disabled = tabs.hidden = false;
-      if (home) panel.arrange(home, tabs, { ...data, values });
+      if (home) {
+        panel.arrange(home, tabs, { ...data, values });
+        home.oldColours = oldColours;
+      }
       for (const key of twins) home.querySelector('[data-look-key="' + key + '"] [data-look-desktop]')?.click();
       status.textContent = still && reasons[id(still)] || "";
       if (still && status.textContent) panel.reveal(Object.keys(still.edits)[0]!);
@@ -367,7 +379,8 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       panel.release();
       picker.disabled = false;
       label.hidden = tabs.hidden = true;
-      status.textContent = error.message === older || error.message === noFunnel ? "" : "Look unavailable";
+      // Only a merged panel has the original fields to fall back to.
+      status.textContent = error.message === older || error.message === noFunnel ? (home ? "" : error.message) : "Look unavailable";
       root.hidden = !status.textContent;
     }
     refreshReset = (part, role) => {
