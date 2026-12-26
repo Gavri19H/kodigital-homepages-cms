@@ -31,7 +31,7 @@ for (const width of [390, 1280]) it("walk " + width, async () => {
   await p.goto(url()); await wait(p, 1500);
   note(`${width} open ${await state(p)}`);
   const bar = () => p.evaluate(`JSON.stringify([...document.querySelector('.lg-editor-head').querySelectorAll(':scope>*, .lg-build-checklist>button')].filter(e=>e.checkVisibility()&&e.getBoundingClientRect().width>0).map(e=>{const r=e.getBoundingClientRect();return [e.innerText.slice(0,14),Math.round(r.left),Math.round(r.right),Math.round(r.top),Math.round(r.height)]}))`);
-  note(`${width} bar ${await bar()}`);
+  note(`${width} bar ${await bar()}`); note(`${width} colours ` + await p.evaluate(`[...document.querySelectorAll(".lg-editor-head>:is(a,button),.lg-editor-head>*>:is(summary,button)")].filter(e=>e.checkVisibility()).map(e=>e.innerText.trim()+" "+getComputedStyle(e).backgroundColor+getComputedStyle(e).color).join(" | ")`));
   for (const t of ["Screens", "Look", "Logic", "Data", "Launch"]) await attempt("tab " + t, async () => {
     await p.locator(`.lg-qgroup[data-qgroup=${t}]`).click(); await wait(p); note(`${width} ${t} ${await state(p)}`);
     await look(p, t, ".lg-editor-head"); await look(p, t, ".lg-qtabs", { tabs: ["Screens", "Look", "Logic", "Data", "Launch"], tabsAt: ".lg-qgroup" });
@@ -49,9 +49,10 @@ for (const width of [390, 1280]) it("walk " + width, async () => {
     await p.locator("[data-name-field=activity]").click(); await wait(p); note(`${width} activity focus ${await p.evaluate("document.activeElement.outerHTML.slice(0,80)")} ${await state(p)}`);
     await p.locator(".builder-context>summary").click(); await p.locator("#lg-quote-rename").click(); await wait(p); note(`${width} rename focus ${await p.evaluate("document.activeElement.outerHTML.slice(0,80)")}`);
     await look(p, "name", "[data-insp-entry=fn-board] [data-insp-tab=Name]", { fits: true }); await picture(p, "screens-name"); });
-  await attempt("checks", async () => { if (width === 390) { await p.locator(".builder-context>summary").click(); await p.locator("[data-top-checks]").click(); } else await p.locator("[data-checklist-show]").click(); await wait(p, 1200);
-    await look(p, "checks", "[data-checklist-body]", { fits: true }); await picture(p, "top-checks"); note(`${width} checks ${(await p.locator("[data-checklist-body]").innerText()).replace(/\n+/g, " | ").slice(0, 700)}`);
-    await p.locator('[data-checklist-open="8"]').click(); await wait(p); note(`${width} step 8 ${await state(p)}`); });
+  await attempt("checks", async () => { if (width === 390) { await p.locator(".builder-context>summary").click(); await p.locator("[data-top-checks]").click(); } else await p.locator(".lg-editor-head [data-checklist-show]").click(); await wait(p, 1200);
+    await look(p, "checks", ".lg-editor-head [data-checklist-body]", { fits: true }); await picture(p, "top-checks"); note(`${width} checks ${(await p.locator(".lg-editor-head [data-checklist-body]").innerText()).replace(/\n+/g, " | ").slice(0, 700)}`);
+    await p.locator('.lg-editor-head [data-checklist-open="8"]').click(); await wait(p); note(`${width} step 8 ${await state(p)}`); });
+  await p.reload(); await wait(p, 1200);
   await attempt("publish", async () => { await p.locator(".lg-qgroup[data-qgroup=Look]").click(); const n = kit.sent.filter((s: any) => !/preview/.test(s.path)).length; await p.locator("#lg-publish-goto").click(); await wait(p); note(`${width} publish ${await state(p)} writes ${kit.sent.filter((s: any) => !/preview/.test(s.path)).length - n}`); });
   await attempt("sites", async () => {
     let free: any; const held = new Promise(r => { free = r; });
