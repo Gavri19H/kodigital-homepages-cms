@@ -76,11 +76,13 @@ async function siteLayout(p: Page, screen: Screen): Promise<Finding[]> {
     const range = e.ownerDocument.createRange();
     let label = "", gap = Infinity;
     while (walker.nextNode()) {
-      const node = walker.currentNode, parent = node.parentElement;
+      const node = walker.currentNode;
       const text = node.data.trim().toLowerCase();
       const name = text.match(/^(?:test link\W+)?(one|two|three)(?:\.test)?$/)?.[1];
-      if (!name ||
-          !parent.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
+      if (!name) continue;
+      let parent = node.parentElement;
+      while (parent && !parent.getClientRects().length) parent = parent.parentElement;
+      if (!parent?.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
       range.selectNodeContents(node);
       const r = range.getBoundingClientRect();
       const distance = box.top - r.bottom;
@@ -869,17 +871,20 @@ async function copy(p: Tab, url: string) {
   const position = await link.evaluateAll((els: any[], expected) =>
     els.findIndex(e => (e.value || e.href || e.innerText || "").trim() === expected), url);
   check(position >= 0, "address to copy", await displayedLinks(p));
-  // The original first address has a separate action bar. The second has a
-  // button in the addresses block, which is also an ancestor of the first.
-  const main = visible(flow(p), '[data-insp-control="scr-test-links/content/btns-6"]');
-  const primary = await link.nth(position).evaluate((e: any) => !e.closest("[data-fo-sites]"));
-  const row = primary && await button(main, /^Copy$/i).isVisible() ? main :
-    link.nth(position).locator("xpath=ancestor::*[.//button[starts-with(normalize-space(.),'Copy')]][1]");
-  const buttons = visible(row, "button").filter({ hasText: /^Copy\b/i });
+  const box = await link.nth(position).evaluate((e: any) => {
+    const r = e.getBoundingClientRect();
+    return { siteLinks: !!e.closest("[data-l12-site-links]"), y: r.top + r.height / 2 };
+  });
+  const buttons = copyButtons(p, box.siteLinks ? "flow-links" : "flow-copy");
+  const nearest = await buttons.evaluateAll((els: any[], y) => els.map((e, index) => {
+    const r = e.getBoundingClientRect();
+    return { index, distance: Math.abs(r.top + r.height / 2 - y) };
+  }).sort((a, b) => a.distance - b.distance)[0], box.y);
+  check(nearest, "visible Copy button", { url, box });
   const panel = flow(p).locator(testPanel).filter({ has: p.locator("button") }).first();
   const host = new URL(url).hostname;
   const before = await p.evaluate<number>("window.__copied.length");
-  await buttons.first().click();
+  await buttons.nth(nearest.index).click();
   await until("one visible Copied notice for " + host, async () => {
     if (await p.evaluate<number>("window.__copied.length") <= before) return false;
     const text = await seen(panel);
