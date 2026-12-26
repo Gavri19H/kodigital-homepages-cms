@@ -1240,7 +1240,7 @@ export function studioRecordsScript(): string {
       if (value === undefined || value === null) {
         var follows = quoteEditor || !own(standardChoice, path), group = pathValue(values, place);
         // Another window gave the funnel's group up: the standard choice stands against the saved theme's value.
-        
+        if (group === undefined && !follows && pathValue(saved, keys) !== undefined) group = pathValue(saved, place);
         if (place.length < keys.length && group !== undefined) {
           shown = JSON.parse(JSON.stringify(group || {}));
           copyPath(shown, follows && pathValue(saved, place) || {}, keys.slice(place.length), 0);
