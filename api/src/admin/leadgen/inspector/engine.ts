@@ -2518,8 +2518,13 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     var questions = record.children || [];
     if (!questions.length) return 'Add a question in Questions in this group.';
     var required = ctx.controlId.endsWith('/must-be-answered');
-    return questions.map(function (question) {
-      var label = question.props && question.props.label || question.question_id;
+    return questions.map(function (question, index) {
+      var props = question.props || {};
+      var label = props.label || question.question_id;
+      if (inspector.studio) {
+        var entry = data.entries[resolveEntry(data.typeMap, question)];
+        label = props.label || props.dyn && props.dyn.name || props.title || entry && entry.name || 'Question ' + (index + 1);
+      }
       var conditional = (question.props && question.props.requiredWhen) || (record.props && record.props.requiredWhen);
       var status = conditional ? 'Conditional' : question.required ? 'Required' : 'Optional';
       return label + ': ' + (required ? status : question.internal_field || 'No saved answer');

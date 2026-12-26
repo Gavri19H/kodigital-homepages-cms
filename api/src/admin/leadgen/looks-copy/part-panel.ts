@@ -65,10 +65,22 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
       const width = panel.querySelector('[data-insp-control$="/width-in-its-row"] .form-label');
       if (width) width.textContent = "Width";
     }
+    // The canvas height widget also offers Auto and Custom. Use it in
+    // place of the three-step field, keeping the latter for plan matching.
+    const height = panel.querySelector('[data-insp-control$="/more-style/height"]');
+    const steps = panel.querySelector('[data-insp-control$="/style/answer-height"],[data-insp-control$="/style/box-height"]');
+    if (height && steps && height.querySelector('[data-insp-widget-slot="r6-m04"]')) {
+      const label = height.querySelector(".form-label");
+      label.textContent = steps.querySelector(".form-label").textContent;
+      (steps.closest("[data-insp-look-held]") || steps).before(height.closest("[data-insp-look-held]") || height);
+      steps.heightWidget = height;
+      hold(steps, true);
+    }
     for (const tab of panel.querySelectorAll("[data-insp-tab]")) {
       const type = tab.dataset.inspTab;
       if (type === "Show when") continue;
       const after = tab.querySelector(':scope > [data-insp-group$="/after"]');
+      const advanced = after?.querySelector(':scope > [data-insp-group$="/advanced"]');
       const required = after?.querySelector('[data-insp-control$="/must-be-answered"]');
       if (required) after.before(required);
       // The two generic Style groups contain ordinary fields. Sort those
@@ -79,15 +91,30 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
       for (const row of Array.from<any>(tab.children)) {
         const control = row.matches("[data-insp-look-held]") ? row.firstElementChild : row;
         if (!control?.matches("[data-insp-control],[data-insp-group]") || row === after) continue;
-        const name = control.querySelector(":scope > .form-label,:scope > label > .form-label,:scope > summary")?.textContent.trim() || "";
-        const common = everyday(entry, type, name) || /\/(first-name|last-name|count-up-when-shown|left-column|right-column|plans-shown|visitor-picks)$/.test(control.dataset.inspGroup || control.dataset.inspControl);
-        if (common && control.tagName === "DETAILS" && /^(First name|Last name|Answer pictures|Units)$/.test(name)) {
-          const keep = name === "Units" ? "Units" : name === "Answer pictures" ? "Place" : "Label";
+        // Tools can add buttons to the caption after population.
+        const caption = control.querySelector(":scope > .form-label,:scope > label > .form-label,:scope > summary");
+        const name = (caption?.firstChild?.textContent || "").trim();
+        if (control === steps && steps.heightWidget) continue;
+        if (type === "Content" && (name === "Answer units" || name === "Display settings")) {
+          control.open = false;
+          continue;
+        }
+        if (entry === "part-name" && /^(First name|Last name)$/.test(name)) {
+          const label = control.querySelector('[data-insp-control$="/label"]');
+          if (label) {
+            label.querySelector(".form-label").firstChild.textContent = name;
+            row.before(label);
+            control.open = false;
+            fold(tab, "More").appendChild(row);
+            continue;
+          }
+        }
+        const common = everyday(entry, type, name) || /\/(how-it-appears|keeps-drawing-attention|text|first-name|last-name|count-up-when-shown|left-column|right-column|plans-shown|visitor-picks)$/.test(control.dataset.inspGroup || control.dataset.inspControl);
+        if (common && control.tagName === "DETAILS" && /^(Answer pictures|Units)$/.test(name)) {
+          const keep = name === "Units" ? "Units" : "Place";
           for (const child of Array.from<any>(control.children)) {
             if (child.tagName === "SUMMARY" || child.querySelector(".form-label")?.textContent === keep) continue;
-            // Preserve which of the two name boxes owns the extra fields.
-            if (keep === "Label") fold(control, "More").appendChild(child);
-            else place(tab, child, name, false);
+            place(tab, child, name, false);
           }
         }
         if (control.tagName === "DETAILS") control.open = common;
@@ -97,7 +124,18 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
         }
         else if (!common) place(tab, row, name, false);
       }
+      if (type === "Content") {
+        const more = tab.querySelector(':scope > [data-part-fold="More"]');
+        for (const name of ["Answer units", "Display settings"]) {
+          const group = Array.from<any>(tab.querySelectorAll("[data-insp-group]")).find(g => g.querySelector("summary")?.textContent === name);
+          if (group) {
+            group.open = false;
+            tab.insertBefore(group, more);
+          }
+        }
+      }
       if (after) { after.open = false; tab.appendChild(after); }
+      if (advanced) { advanced.open = false; tab.appendChild(advanced); }
       // Before a plan arrives (and on classic), keep the named step with
       // its pixel field. Neither binding moves inside the other's control.
       if (type === "Style") for (const [step, pixels] of [
@@ -105,7 +143,7 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
         ["answer-height", "exact-card-height"], ["number-size", "exact-number-size"],
       ] as const) {
         const field = (suffix: string) => tab.querySelector('[data-insp-control="' + entry + '/style/' + suffix + '"]');
-        const named = field(step), exact = field(pixels);
+        const named = field(step)?.heightWidget || field(step), exact = field(pixels);
         if (!named || !exact) continue;
         const owner = (node: any) => node.closest("[data-insp-look-held]") || node;
         owner(named).after(owner(exact));
@@ -132,6 +170,7 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
   }
   function active() {
     const panel = doc.querySelector?.('[data-builder-studio] [data-insp-entry^="part-"]:not([hidden])');
+    if (!panel?.dataset?.inspEntry) return null;
     prepare(panel);
     return panel;
   }
@@ -195,7 +234,10 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
       if (row.dataset.lookKey) for (const key of (row.dataset.lookEditing || row.dataset.lookKey).split(" ")) keys.set(key, row);
       if (row.dataset.lookPreset) presets.set(row.dataset.lookPreset, row);
     }
-    const original = (id: string) => panel.querySelector('[data-insp-control="' + id + '"]');
+    const original = (id: string) => {
+      const field = panel.querySelector('[data-insp-control="' + id + '"]');
+      return field?.heightWidget || field;
+    };
     const names = new Map<any, string>();
     for (const tab of data.model.tabs) for (const preset of tab.presets) {
       if (preset.singleChoice) presets.get(preset.control)?.setAttribute("data-single-choice", "");
@@ -376,7 +418,7 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
       const tab = motion ? animation : style;
       const common = ((!!id || names.has(row)) && everyday(entry, tab.dataset.inspTab, name))
         || /\/(answer-height|answers-per-row)$/.test(id) || (entry === "part-card" && data.role === "info_card" && key === "place.align")
-        || key.startsWith("motion.count.");
+        || key === "motion.in.type" || key === "motion.loop.effect" || key.startsWith("motion.count.");
       if (entry === "part-card" && key === "place.align" && data.role !== "info_card" && label) label.textContent = "Element alignment";
       if (key.startsWith("place.above_after.")) fold(fold(style, "Spacing"), "Gap after page").appendChild(row);
       else place(tab, row, key + " " + name, common);
