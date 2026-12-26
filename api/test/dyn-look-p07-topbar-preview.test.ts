@@ -1,7 +1,7 @@
 // P07 WI-01 and WI-14a: the behaviours of the Studio's top bar and its Preview overlay that the design checks
 // (tools/p07/checks/WI-01.cjs, WI-14a.cjs) do not hold. The real editor in Chromium over a fresh in-memory database;
 // every request of the page is answered here, so nothing leaves this machine.
-//   Top bar   the unsaved mark moves nothing; Save is pressed where it stood; a section no quote uses; ⋯ takes an entry;
+//   Top bar   the unsaved mark moves nothing; Save is pressed where it stood; a section no funnel uses; ⋯ takes an entry;
 //             the Checks chip agrees with the Checks list.
 //   Overlay   the keyboard stays inside and goes back; a page that cannot be drawn says so; the theme's name; the drawn
 //             page has the device's height and sends nothing.
@@ -83,7 +83,8 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the Studi
       if (side) mine.answered++;
     });
     await page.goto(`${ORIGIN}/admin/leadgen/sections/${id}/edit`);
-    await bar().getByText(/^used in \d+ quotes?$/i).waitFor();
+    await bar().getByText(id === unused ? /^not used in a funnel yet$/i : /^used in 1 funnel$/i)
+      .first().waitFor({ state: "attached", timeout: 5000 });
     // The bar stands still: its chips are filled in after the page has loaded.
     let last = "", same = 0;
     for (let i = 0; i < 80 && same < 5; i++) {
@@ -103,7 +104,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the Studi
   });
   const places = async () => {
     const box = async (l: ReturnType<typeof nameField>) => { const b = await l.boundingBox(); if (!b) throw new Error("not drawn"); return b; };
-    return { name: await box(nameField()), status: await box(bar().getByText(/^(active|draft)$/i).first()), usage: await box(bar().getByText(/^used in \d+ quotes?$/i)), save: await box(named(/^Save$/)) };
+    return { name: await box(nameField()), status: await box(bar().getByText(/^(active|draft)$/i).first()), usage: await box(page.viewportSize()!.width < 900 ? bar().locator(".builder-context > summary").first() : bar().getByText(/^used in 1 funnel$/i).filter({visible:true}).first()), save: await box(named(/^Save$/)) };
   };
   /** Everything small that is drawn in the bar, to see the unsaved mark come. */
   const drawn = () => bar().evaluate(el => [...(el as any).querySelectorAll("*")].filter((e: any) => { const b = e.getBoundingClientRect(); return e.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && b.width > 0 && b.height > 0; }).length);
@@ -238,11 +239,13 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the Studi
       expect(writes.filter(w => w.method === "PATCH")).toHaveLength(1);
     }, 60_000);
 
-    it("a section no quote uses says so, on the chip and in its list", async () => {
+    it("a section no funnel uses says so, on the chip and in its list", async () => {
       await open(unused, width);
-      await bar().getByText(/^used in 0 quotes$/i).click();
-      const list = page.getByText(/no quote uses this section/i).locator("visible=true").first();
-      await list.waitFor();
+      if (width < 900) await bar().locator(".builder-context > summary").first().click();
+      await bar().getByText(/^not used in a funnel yet$/i).filter({visible:true}).first().click();
+      const list = page.locator("[data-studio-usage-list]");
+      await list.getByText(/not used in a funnel yet/i).first().waitFor();
+      expect(await list.innerText()).not.toMatch(/\bquotes?\b/i);
       const words = await page.locator("body").innerText();
       expect(words).not.toContain("Harbour");
       expect(words, "and nothing is locked").toMatch(/nothing is locked/i);

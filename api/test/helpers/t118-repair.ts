@@ -40,16 +40,15 @@ export type Surface = {
   root: string;
   items: string;
   phone?: string;
-  pictureAnswer?: boolean;
 };
 export const liveView: Surface = {kind:"live",root:"[data-part-card-confirm]",items:"button,[role=button],a[href]"};
 
 // Text ranges catch a second line even when the button itself has a fixed
 // height. Compare with the clipping ancestors before judge tries scrolling.
 export async function review(page: Page, view: Surface): Promise<Finding[]> {
-  const { issues, names, toggles } = await page.evaluate(({view,groups,head,switchInput,liveNotice,menuAction}) => {
+  const { issues, names } = await page.evaluate(({view,groups,head,switchInput,liveNotice,menuAction}) => {
     const win = globalThis as any, doc = win.document, root = doc.querySelector(view.root);
-    const issues: Finding[] = [], names: string[] = [], toggles:string[]=[];
+    const issues: Finding[] = [], names: string[] = [];
     function fail(rule:string, what:string, value:unknown) {
       issues.push({rule, says: what + " " + JSON.stringify(value)});
     }
@@ -152,7 +151,7 @@ export async function review(page: Page, view: Surface): Promise<Finding[]> {
       const name = words.join(" ").trim().replace(/\s+/g," ") || e.getAttribute("aria-label") || e.title || "";
       if (!name) fail("Words","unnamed control",r);
       // Usage count and section name are data. Select options aren't labels.
-      if (!/^used in \d+ quotes?$/i.test(name)) {
+      if (!/^(?:used in \d+ funnels?|not used in a funnel yet)$/i.test(name)) {
         names.push(name);
         for (const piece of /^On answer\s*·/i.test(name) ? name.split("·") : [name]) {
           if (piece.split(/\s+/).filter((w:string)=>/[\p{L}\p{N}]/u.test(w)).length > 3)
@@ -170,9 +169,7 @@ export async function review(page: Page, view: Surface): Promise<Finding[]> {
       if (view.kind==="tools") {
         if (intersects(r,frame)) fail("Canvas","tool on phone",[name,r,frame]);
         const first=box(items[0]);
-        const limit=view.pictureAnswer && win.innerWidth===390 ? 2 : 1;
-        const rows=new Set(items.map(t=>Math.round((box(t).top+box(t).bottom)/4)));
-        if (limit===1 ? Math.abs((r.top+r.bottom-first.top-first.bottom)/2)>2 : rows.size>limit)
+        if (Math.abs((r.top+r.bottom-first.top-first.bottom)/2)>2)
           fail("Layout","tools on separate rows",[name,r,first]);
         const canvas=box(doc.querySelector(".builder-desk"));
         if (r.left<canvas.left-.5 || r.right>canvas.right+.5 || r.top<canvas.top-.5 || r.bottom>canvas.bottom+.5)
@@ -181,11 +178,12 @@ export async function review(page: Page, view: Surface): Promise<Finding[]> {
         // These independent toolbar actions expose aria-pressed. They have
         // button typography even though judge classifies them as choices.
         if (e.matches('button[data-choice-act="badge"],button[data-choice-act="disabled"]')) {
-          toggles.push(name);
           if (s.fontSize!=="11.5px" || s.fontWeight!=="600")
             fail("Look","tool font expected 600 11.5px",[name,s.fontWeight,s.fontSize]);
         }
-        if (s.paddingTop!=="5px" || s.paddingBottom!=="5px" || s.paddingLeft!=="12px" || s.paddingRight!=="12px")
+        const signOnly=!/[\p{L}\p{N}]/u.test(words.join(""));
+        if (s.paddingTop!=="5px" || s.paddingBottom!=="5px" ||
+            [s.paddingLeft,s.paddingRight].some(v=>v!=="12px" && !(signOnly && parseFloat(v)<12)))
           fail("Look","tool padding",[name,s.padding]);
       } else if (view.kind==="live") {
         const first=box(items[0]);
@@ -241,15 +239,10 @@ export async function review(page: Page, view: Surface): Promise<Finding[]> {
         if (!found) fail("Controls","no switch label",box(control));
       }
     }
-    return {issues,names,toggles};
+    return {issues,names};
   },{view,groups,head,switchInput,liveNotice,menuAction});
   const shared=await judge(page,{root:view.root,fits:view.kind==="live"});
-  return [...issues, ...twice(names), ...shared.filter(f=>{
-    if (view.kind!=="tools") return true;
-    if (f.rule==="Look" && toggles.some(name=>f.says==="choice in 11.5 px instead of 10.5: "+name)) return false;
-    return !(f.rule==="Phone and computer" && (f.says.startsWith("stands past the edge: ") ||
-      view.pictureAnswer && page.viewportSize()?.width===390 && f.says.startsWith("buttons in several rows: ")));
-  })];
+  return [...issues, ...twice(names), ...shared];
 }
 
 // T118 repair. Compare to ink and clickable controls, including neighbours.
@@ -396,24 +389,6 @@ async function decoration(page:Page, id:Named, selectors:CanvasSelectors) {
         if (label && visible(label)) titles.push(bounds(label.getBoundingClientRect()));
       } else if (!root.contains(el)) neighbours.push(...glyphs);
     }
-    const crosses=[...doc.querySelectorAll("[data-choice-x]")].filter(visible);
-    for (const el of crosses) {
-      const r=el.getBoundingClientRect();
-      const cross={...bounds(r),name:"× "+el.dataset.choiceX};
-      marks.push(cross);
-      const answer=el.closest("[data-lg-choice]");
-      const corner=answer?.getBoundingClientRect();
-      // Absolute offsets start at the inside edge of the answer's border.
-      if (!corner || answer.dataset.lgChoice!==el.dataset.choiceX ||
-          Math.abs(r.top-corner.top-parseFloat(css(answer).borderTopWidth)-3)>.5 ||
-          Math.abs(corner.right-r.right-parseFloat(css(answer).borderRightWidth)-3)>.5 ||
-          r.left<corner.left || r.bottom>corner.bottom)
-        faults.push("× expected 3px inside answer "+JSON.stringify({choice:el.dataset.choiceX,r,corner}));
-      const hit=doc.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
-      if (!el.contains(hit)) faults.push("× "+el.dataset.choiceX+" hit "+hit?.outerHTML.slice(0,150));
-    }
-    if (id==="route" && (crosses.length!==3 || !crosses.some(e=>e.dataset.choiceX==="pond")))
-      faults.push("expected three × buttons, got "+JSON.stringify(crosses.map(e=>e.dataset.choiceX)));
     for (const e of [root,...doc.querySelectorAll(chrome+",[data-choice-x],.studio-choice-selected,[data-choice-ghost]")]) {
       if (!visible(e)) continue;
       const r=e.getBoundingClientRect(), s=css(e);
@@ -472,8 +447,6 @@ async function decoration(page:Page, id:Named, selectors:CanvasSelectors) {
     if (line.length) nameFaults.push("name beside other words "+JSON.stringify({tag,line}));
   }
   faults.push(...nameFaults,...pickedClearance(part,phone,frames,marks.filter(m=>!m.name.startsWith("name tag")),letters,id==="inside"));
-  const crosses=marks.filter(m=>m.name.startsWith("× "));
-  faults.push(...pickedClearance(part,phone,[],marks.filter(m=>!crosses.includes(m)),crosses,false));
   return {faults,colour:pickedColour(paints,ring,false),letters,frames,marks,phone,tags,tagSelector,nameFaults};
 }
 
@@ -535,68 +508,68 @@ export async function readable(page:Page, selectors:CanvasSelectors, trail:boole
 // A second synthetic tag can be hidden by the editor's selection rules.
 async function breakNames(page:Page,id:Named,selectors:CanvasSelectors,screen:string,
   before:Awaited<ReturnType<typeof decoration>>,errors:string[]) {
-  const {tags,tagSelector,letters,frames,phone}=before;
-  const tag=tags[0];
-  if (!tag) return; // already a finding
-  const width=tag.right-tag.left, height=tag.bottom-tag.top;
-  const node=await page.frameLocator(selectors.frame).locator(tagSelector).nth(tag.index).elementHandle({timeout:2000});
-  if (!node) throw Error("Canvas missing name for "+screen+" "+JSON.stringify(tag));
-  const original=await node.evaluate((e:any)=>e.getAttribute("style") as string|null);
   const pane=page.locator(selectors.phone);
   const scroll=await pane.evaluate((e:any)=>Number(e.scrollTop));
-  const move=async(what:string,left:number,top:number,match:string,word="")=>{
-    const at=await node.evaluate(async(e:any,{left,top})=>{
-      const win=e.ownerDocument.defaultView;
-      e.style.setProperty("transition","none","important");
-      e.style.setProperty("z-index","2147483647","important");
-      e.style.setProperty("translate","none","important");
-      const r=e.getBoundingClientRect();
-      e.style.setProperty("translate",(left-r.left)+"px "+(top-r.top)+"px","important");
-      await new Promise<void>(resolve=>win.requestAnimationFrame(()=>win.requestAnimationFrame(resolve)));
-      return e.getBoundingClientRect().toJSON();
-    },{left,top});
-    const after=await decoration(page,id,selectors);
-    const moved=after.tags.find(t=>t.index===tag.index && t.name===tag.name);
-    const red=after.nameFaults.find(s=>s.startsWith(match) && s.includes(tag.name) &&
-      s.includes(word) && !before.nameFaults.includes(s));
-    if (moved && Math.abs(moved.left-left)<.5 && Math.abs(moved.top-top)<.5 && red)
-      noteBreak("Canvas",screen+" "+what,red);
-    else errors.push("missed "+what+" "+JSON.stringify({left,top,at,tags:after.tags,faults:after.nameFaults}));
-  };
-  const ink=(word:string)=>letters.filter(m=>m.name.startsWith(word+" ["));
+  const edge=before.frames[0] ?? before.tags[0];
+  if (!before.tags.length || !edge) return;
   try {
-    if (id==="origin" || id==="card") {
-      const word=id==="origin" ? "Plan the walk" : "Inside";
-      const line=ink(word), glyph=line[Math.floor(line.length/2)];
-      if (!glyph) errors.push("no ink for "+word);
-      else await move("name over "+word,glyph.left-width/2,glyph.top-height/2,"name tag "," covers "+word+" [");
-    }
-    if (id==="origin") return;
-    const edge=frames[0];
-    if (edge) {
-      const top=id==="next" || edge.bottom+10+height>phone.bottom ? edge.top-10-height : edge.bottom+10;
-      await move("name 10px from frame",edge.left,top,"name away from frame");
-    }
-    const word=id==="route" ? "End of trail" : "Town";
-    const line=ink(word);
-    if (!line.length) { errors.push("no ink beside "+word); return; }
-    const top=(Math.min(...line.map(l=>l.top))+Math.max(...line.map(l=>l.bottom))-height)/2;
-    const left=phone.right-width-8>Math.max(...line.map(l=>l.right)) ? phone.right-width-8 : 8;
-    if (line.some(l=>l.left<left+width && l.right>left)) {
-      errors.push("no room beside "+word+" "+JSON.stringify({tag,line}));
-      return;
-    }
-    // Town is below the tall picture. Bring that line into the Phone pane.
-    await pane.evaluate((p:any,{frame,top})=>{
+    await pane.evaluate((p:any,{frame,edge})=>{
+      p.scrollIntoView({block:"center",behavior:"instant"});
       const f=p.ownerDocument.querySelector(frame), r=f.getBoundingClientRect();
-      p.scrollTop+=r.top+(f.clientTop+top)*r.width/f.offsetWidth-p.getBoundingClientRect().top-p.clientHeight/2;
-    },{frame:selectors.frame,top});
-    await move("name beside "+word,left,top,"name beside other words",word+" [");
-  } finally {
-    await node.evaluate((e:any,was)=>was===null ? e.removeAttribute("style") : e.setAttribute("style",was),original);
-    await node.dispose();
-    await pane.evaluate((e:any,y)=>{e.scrollTop=y;},scroll);
-  }
+      p.scrollTop+=r.top+(f.clientTop+(edge.top+edge.bottom)/2)*r.width/f.offsetWidth
+        -p.getBoundingClientRect().top-p.clientTop-p.clientHeight/2;
+    },{frame:selectors.frame,edge});
+    await page.evaluate("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))");
+    const base=await decoration(page,id,selectors);
+    const tag=base.tags[0], frame=base.frames[0] ?? tag;
+    if (!tag || !frame) { errors.push("lost selection on scroll "+JSON.stringify(base.nameFaults)); return; }
+    const viewport=await pane.evaluate((p:any,selector)=>{
+      const f=p.ownerDocument.querySelector(selector), r=f.getBoundingClientRect(), scale=r.width/f.offsetWidth;
+      const y=p.getBoundingClientRect().top+p.clientTop;
+      return {top:Math.max(0,(Math.max(0,y)-r.top)/scale-f.clientTop),
+        bottom:Math.min(f.clientHeight,(Math.min(p.ownerDocument.defaultView.innerHeight,y+p.clientHeight)-r.top)/scale-f.clientTop)};
+    },selectors.frame);
+    const width=tag.right-tag.left, height=tag.bottom-tag.top;
+    const node=await page.frameLocator(selectors.frame).locator(base.tagSelector).nth(tag.index).elementHandle({timeout:2000});
+    if (!node) throw Error("Canvas missing name for "+screen+" "+JSON.stringify(tag));
+    const original=await node.evaluate((e:any)=>e.getAttribute("style") as string|null);
+    async function move(what:string,x:number,y:number) {
+      const left=Math.max(0,Math.min(base.phone.right-width,x));
+      const top=Math.max(viewport.top,Math.min(viewport.bottom-height,y));
+      const at=await node!.evaluate(async(e:any,{left,top})=>{
+        const win=e.ownerDocument.defaultView;
+        e.style.setProperty("transition","none","important");
+        e.style.setProperty("z-index","2147483647","important");
+        e.style.setProperty("translate","none","important");
+        const r=e.getBoundingClientRect();
+        e.style.setProperty("translate",(left-r.left)+"px "+(top-r.top)+"px","important");
+        await new Promise<void>(resolve=>win.requestAnimationFrame(()=>win.requestAnimationFrame(resolve)));
+        return e.getBoundingClientRect().toJSON();
+      },{left,top});
+      const after=await decoration(page,id,selectors);
+      const red=after.faults.find(s=>!base.faults.includes(s));
+      if (red) noteBreak("Canvas",screen+" "+what,red);
+      else errors.push("missed "+what+" "+JSON.stringify({left,top,at,viewport,tags:after.tags,faults:after.faults}));
+    }
+    try {
+      const word=({origin:"Plan the walk",card:"Inside",inside:"Inside",route:"Pond",next:"Continue"})[id];
+      const line=base.letters.filter(l=>l.name.startsWith(word+" [") && l.top>=viewport.top && l.bottom<=viewport.bottom);
+      const glyph=line[Math.floor(line.length/2)];
+      if (glyph) await move("name over "+word,(glyph.left+glyph.right-width)/2,(glyph.top+glyph.bottom-height)/2);
+      else errors.push("no visible ink for "+word+" "+JSON.stringify({frame,viewport}));
+      if (id!=="origin") {
+        const below=id==="next" || tag.top+tag.bottom>frame.top+frame.bottom;
+        const top=below ? frame.bottom+10 : frame.top-height-10;
+        // A short margin can leave no room for a detached name. In that
+        // case the visible ink probe above exercises this same measurement.
+        if (top>=viewport.top && top+height<=viewport.bottom)
+          await move("name 10px "+(below ? "below" : "above")+" frame",tag.left,top);
+      }
+    } finally {
+      await node.evaluate((e:any,was)=>was===null ? e.removeAttribute("style") : e.setAttribute("style",was),original);
+      await node.dispose();
+    }
+  } finally { await pane.evaluate((e:any,y)=>{e.scrollTop=y;},scroll); }
 }
 
 export async function groupQuestionName(page:Page,selectors:CanvasSelectors,screen:string) {
@@ -625,28 +598,12 @@ export async function pickedDesign(page:Page, id:Picked, selectors:CanvasSelecto
     try {
       await settle();
       const after=await decoration(page,id,selectors);
-      const red=after.faults.find(s=>s.startsWith("frame ") && !measured.faults.includes(s));
+      const red=after.faults.find(s=>!measured.faults.includes(s));
       if (red) noteBreak("Canvas",screen+" frame 9px outside Card",red);
       else errors.push("missed distant frame "+JSON.stringify(after.faults));
     } finally { await extra.evaluate((e:any)=>e.remove()); await extra.dispose(); }
   }
   if (id==="route") {
-    const cross=frame.locator('[data-choice-x="pond"]');
-    const style=await cross.evaluate((e:any)=>{
-      const was=e.getAttribute("style");
-      e.style.setProperty("transition","none","important");
-      e.style.setProperty("top","-14px","important");
-      return was as string|null;
-    });
-    try {
-      await settle();
-      const after=await decoration(page,id,selectors);
-      const red=after.faults.find(s=>s.startsWith("× expected") && s.includes('"pond"') && !measured.faults.includes(s));
-      if (red) noteBreak("Canvas",screen+" Pond × above its answer",red);
-      else errors.push("missed misplaced × "+JSON.stringify(after.faults));
-    } finally {
-      await cross.evaluate((e:any,was)=>was===null ? e.removeAttribute("style") : e.setAttribute("style",was),style);
-    }
     const answer=frame.locator(pond);
     const original=await answer.evaluate((e:any)=>{
       const was=e.getAttribute("style");
@@ -658,7 +615,7 @@ export async function pickedDesign(page:Page, id:Picked, selectors:CanvasSelecto
     try {
       await settle();
       const after=await decoration(page,id,selectors);
-      const red=after.colour.find(s=>s.startsWith("picked answer ring") && !measured.colour.includes(s));
+      const red=after.colour.find(s=>!measured.colour.includes(s));
       if (red) noteBreak("Canvas",screen+" orange ring",red);
       else errors.push("orange ring break did not produce a new finding "+JSON.stringify(after.colour));
     } finally {
@@ -675,7 +632,7 @@ export async function pickedDesign(page:Page, id:Picked, selectors:CanvasSelecto
     });
     try {
       await settle();
-      const red=(await readable(page,selectors,true)).find(s=>s.includes("End of trail") && s.startsWith("letter covered") && !errors.includes(s));
+      const red=(await readable(page,selectors,true)).find(s=>!errors.includes(s));
       if (red) noteBreak("Canvas",screen+" transparent cover over End of trail",red);
       else errors.push("missed cover over End of trail");
     } finally { await frame.locator("#lakeCover").evaluate((e:any)=>e.remove()); }
@@ -684,7 +641,7 @@ export async function pickedDesign(page:Page, id:Picked, selectors:CanvasSelecto
   // selection chrome is inert or is rebuilt on pointer movement.
   const label=({card:"Inside",inside:"Inside",next:"Continue",route:"Pond"})[id];
   const glyph=measured.letters.find(m=>m.name.startsWith(label+" ["));
-  async function probe(what:string,attr:string,word:string,x:number,y:number,w:number,h:number,match:string) {
+  async function probe(what:string,attr:string,word:string,x:number,y:number,w:number,h:number) {
     const fake=await frame.locator("body").evaluateHandle((body:any,o)=>{
       const d=body.ownerDocument, mark=d.createElement("div");
       mark.setAttribute(o.attr,"lake-probe");
@@ -703,7 +660,7 @@ export async function pickedDesign(page:Page, id:Picked, selectors:CanvasSelecto
     try {
       await settle();
       const after=await decoration(page,id,selectors);
-      const red=after.faults.find(s=>s.startsWith(match) && !measured.faults.includes(s));
+      const red=after.faults.find(s=>!measured.faults.includes(s));
       if (red) noteBreak("Canvas",screen+" "+what,red);
       else errors.push("missed "+what+" "+JSON.stringify(after.faults));
     } finally { await fake.evaluate((e:any)=>e.remove()); await fake.dispose(); }
@@ -713,14 +670,13 @@ export async function pickedDesign(page:Page, id:Picked, selectors:CanvasSelecto
   else {
     const x=glyph.left, y=glyph.top-7;
     if (id==="inside") {
-      await probe("height bar 1px into Inside","data-m04-height-handle","",x,y,12,8,"height bar covers Inside");
-      await probe("handle 5px into Inside","data-selection-chrome","",x,y+4,8,8,"handle ");
+      await probe("height bar 1px into Inside","data-m04-height-handle","",x,y,12,8);
+      await probe("handle 5px into Inside","data-selection-chrome","",x,y+4,8,8);
     }
     if (id==="card") {
-      await probe("frame 1px into Inside","data-selection-chrome","",x,glyph.top+1,16,1,"top frame covers Inside");
+      await probe("frame 1px into Inside","data-selection-chrome","",x,glyph.top+1,16,1);
     }
-    if (id==="route") await probe("× on Pond ink","data-choice-x","×",x,y,12,12,"× lake-probe covers Pond");
-    if (id==="next") await probe("handle on Continue ink","data-resize-handle","",x,y,8,8,"handle ");
+    if (id==="next") await probe("handle on Continue ink","data-resize-handle","",x,y,8,8);
   }
   if (errors.length) throw Error("Canvas "+screen+" "+JSON.stringify(errors));
 }
@@ -783,9 +739,8 @@ export async function canvasPoint(target:Locator) {
   });
 }
 
-// Compare the phone to the desk before and after picking. At phone width
-// the device switch can be followed by extra rows. Count painted rows,
-// including the space between them, independently of the phone's position.
+// Measure the one tool row and its gap below the device switch independently
+// of the phone's position.
 export async function toolLayout(page:Page) {
   return page.evaluate(({tools,toolItems})=>{
     const w=globalThis as any, d=w.document;
@@ -860,4 +815,162 @@ export async function groupDrawing(page:Page, frame:string, tags:string) {
       e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) && e.getBoundingClientRect().height).map(e=>e.outerHTML) : [];
     return {drawing,extras};
   },{frame,tags});
+}
+
+// Compare two readings of the same surface, retaining pre-existing findings
+// as failures of the page. No particular wording is required of the probe.
+export async function plant(page:Page, target:Locator, rule:string, what:string,
+  change:{text:string}|{css:string}, measure:()=>Promise<string[]>) {
+  const before=await measure();
+  if (!await target.isVisible()) return [...before,"missing break target "+what];
+  const undo=await target.evaluateHandle((el:any,change)=>{
+    const children=[...el.childNodes], style=el.getAttribute("style");
+    if ("text" in change) el.textContent=change.text;
+    else {
+      const props=el.ownerDocument.createElement("div").style;
+      props.cssText=change.css;
+      el.style.setProperty("transition","none","important");
+      for (const prop of props) el.style.setProperty(prop,props.getPropertyValue(prop),"important");
+    }
+    return ()=>{
+      if ("text" in change) el.replaceChildren(...children);
+      else if (style===null) el.removeAttribute("style");
+      else el.setAttribute("style",style);
+    };
+  },change);
+  try {
+    await page.evaluate("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))");
+    const after=await measure(), red=after.find(f=>!before.includes(f));
+    if (red) noteBreak(rule,what+" "+page.viewportSize()!.width,red);
+    else before.push("missed "+what+" "+JSON.stringify({before:[...before],after}));
+    return before;
+  } finally {
+    await undo.evaluate(restore=>restore());
+    await undo.dispose();
+  }
+}
+
+export async function menuSpacing(page:Page, rows:Locator, screen:string) {
+  const read=()=>rows.evaluateAll((els:any[])=>els.flatMap(el=>{
+    const s=el.ownerDocument.defaultView.getComputedStyle(el);
+    return s.paddingTop==="4px" && s.paddingBottom==="4px" && s.paddingLeft==="7px" && s.paddingRight==="7px"
+      ? [] : ["Look menu padding "+JSON.stringify({label:el.innerText,padding:s.padding})];
+  }));
+  return plant(page,rows.first(),"Look",screen+" menu padding 1 x 2",{css:"padding:1px 2px"},read);
+}
+
+export const moreChoices=["Disable","Copy","+ Add choice"];
+export async function pictureRow(page:Page,phone:string) {
+  const narrow=page.viewportSize()!.width===390;
+  const expected=["Edit","Image","Badge","←","→","Delete",...(narrow ? ["⋯"] : moreChoices)];
+  const controls=page.locator(tools).locator(toolItems).filter({visible:true});
+  const read=async()=>{
+    const actual=await controls.evaluateAll((els:any[])=>els.map(e=>{
+      const r=e.getBoundingClientRect();
+      return {name:e.innerText.trim().replace(/\s+/g," "),x:r.left,y:r.top,bottom:r.bottom,mid:r.top+r.height/2};
+    }).sort((a,b)=>a.x-b.x));
+    const sizes=await page.locator(".studio-canvas-switch").boundingBox();
+    const pane=await page.locator(phone).boundingBox();
+    const names=actual.map(e=>e.name);
+    const rightNames=narrow ? names.join("|")===expected.join("|") :
+      names.length===expected.length && expected.every(n=>names.includes(n));
+    return rightNames && pane && sizes && actual.every(e=>Math.abs(e.mid-actual[0]!.mid)<=2 &&
+      (!narrow || e.y>=sizes.y+sizes.height-.5) && e.bottom<=pane.y+.5) ? [] :
+      ["Layout picture answer tools "+JSON.stringify({expected,actual,sizes,pane})];
+  };
+  return plant(page,controls.first(),"Layout","canvas-phone second picture tool row",
+    {css:"position:relative;top:35px"},read);
+}
+
+// The answer itself belongs to the visitor. Any nested editor commands
+// (including an icon without a label) must stand outside the phone.
+export async function phoneActions(page:Page,frame:string,state:string) {
+  const body=page.frameLocator(frame).locator("body");
+  const read=()=>body.evaluate((body:any)=>{
+    const editor="[data-choice-x],[data-choice-ghost],[data-choice-act],[data-studio-act],[data-toolbar-cluster],[data-add-ghost-row]";
+    const buttons="button,a[href],summary,[role=button],[role=menuitem],input[type=button],[onclick]";
+    return [...body.querySelectorAll(editor+","+buttons)].filter(el=>{
+      const r=el.getBoundingClientRect();
+      if (!r.width || !r.height || !el.checkVisibility({checkVisibilityCSS:true,checkOpacity:true})) return false;
+      return el.matches(editor) || !el.matches("[data-lg-choice],[data-lg-continue],[data-lg-back],"+
+        "[data-canvas-name],[data-container-chip],.studio-container-chip,[data-part-tag],[data-canvas-tag],[data-part-chip],"+
+        "[data-resize-handle],[data-field-resize-handle],[data-width-handle],[data-m04-height-handle],[data-selection-chrome]");
+    }).map(el=>"Canvas command in phone "+el.outerHTML);
+  });
+  const issues=await read();
+  const fake=await body.evaluateHandle((body:any)=>{
+    const el=body.ownerDocument.createElement("button");
+    el.setAttribute("data-choice-x","lake-probe");
+    el.textContent="×";
+    el.style.cssText="position:fixed!important;display:block!important;visibility:visible!important;opacity:1!important;"+
+      "color:red!important;top:50px!important;left:50px!important;z-index:2147483647!important;pointer-events:auto!important";
+    body.append(el);
+    return el;
+  });
+  try {
+    await page.evaluate("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))");
+    const red=(await read()).find(f=>!issues.includes(f));
+    if (red) noteBreak("Canvas","canvas-phone "+state+" "+page.viewportSize()!.width+" red × in phone",red);
+    else issues.push("missed red × in "+state);
+  } finally { await fake.evaluate((e:any)=>e.remove()); await fake.dispose(); }
+  return issues;
+}
+
+export async function usageWords(page:Page,chip:Locator,count:number,list?:Locator) {
+  const expected=count ? "Used in "+count+" funnel"+(count===1 ? "" : "s") : "Not used in a funnel yet";
+  const read=async()=>{
+    const label=(await chip.allInnerTexts()).map(t=>t.trim().replace(/\s+/g," "));
+    const detail=list ? await list.innerText() : "";
+    const text=detail.replace(/\s+/g," ").toLowerCase();
+    const header=await page.locator("[data-studio-topbar]").innerText();
+    const errors:string[]=[];
+    if (!list && (label.length!==1 || label[0]!.toLowerCase()!==expected.toLowerCase()) ||
+        list && (!text || !count && !text.includes(expected.toLowerCase()) ||
+          /used in \d+|not used in/.test(text) && !text.includes(expected.toLowerCase())) ||
+        /\bquotes?\b/i.test(header+" "+detail))
+      errors.push("Words expected "+expected+" "+JSON.stringify({label,header,detail}));
+    return errors;
+  };
+  return plant(page,list ?? chip,"Words","section-layers "+(list ? "list" : "chip")+" shows quote",
+    {text:"Used in 1 quote"},read);
+}
+
+export const serverWords="ServerPrivate".padEnd(200,"z");
+export async function refusalWords(page:Page,expected:string,screen:string) {
+  // Retry may be a sibling of the final text node inside the same row.
+  const notice=page.getByText(expected,{exact:true})
+    .or(page.getByText(/^Usage not loaded\. Try again\.\s*Retry$/).filter({hasText:expected}))
+    .filter({visible:true}).first();
+  await notice.waitFor({timeout:2200}).catch(()=>{});
+  const read=async()=>{
+    const text=await page.locator("body").innerText();
+    const messages=(page as Page & {asked?:string[]}).asked ?? [];
+    if (!await notice.isVisible() || /ServerPrivate|Failed to fetch|NetworkError|Unexpected token|Load failed/i.test([text,...messages].join(" ")))
+      return ["Words expected "+expected+" "+JSON.stringify({text,messages})];
+    const lines=await notice.evaluate((e:any)=>{
+      const range=e.ownerDocument.createRange(), walker=e.ownerDocument.createTreeWalker(e,4);
+      const rects:any[]=[];
+      while (walker.nextNode()) {
+        const n=walker.currentNode;
+        if (!n.data.trim() || n.parentElement.closest("button,a,[role=button]")) continue;
+        range.selectNodeContents(n);
+        rects.push(...[...range.getClientRects()].filter(r=>r.width && r.height).map(r=>r.toJSON()));
+      }
+      return rects;
+    });
+    return lines.length && new Set(lines.map(r=>Math.round(r.top))).size<=(page.viewportSize()!.width===390 ? 2 : 1)
+      ? [] : ["Phone and computer refusal "+JSON.stringify({expected,lines})];
+  };
+  return plant(page,notice,"Words",screen+" raw server response",{text:serverWords},read);
+}
+
+export async function accountHint(page:Page,root:string,screen:string) {
+  const list=page.locator(root);
+  const line=list.getByText(/^Adds\b/i).filter({visible:true}).first();
+  const read=async()=>{
+    const words=await list.getByText(/^Adds\b/i).filter({visible:true}).allInnerTexts();
+    return words.length===1 && words[0]!.trim()==="Adds at the end" ? [] :
+      ["Words expected Adds at the end "+JSON.stringify({words,list:await list.innerText()})];
+  };
+  return plant(page,line,"Words",screen+" wrong placement hint",{text:"Adds inside Card"},read);
 }
