@@ -58,7 +58,7 @@ describe.skipIf(!hasBrowser).each(WIDTHS)("T102.1 Sale reports as Sunrise, at %i
   it("row 2: live, Clock reloaded: Content › After shows Sunrise locked, with Unlock…", async () => {
     const at = `/dyn/l11/quotes/${quote.ref}/connectors`, now = await shop.send("GET", at);
     await shop.send("PUT", at, { v: 1, connectors: [{ id: CONNECTION, name: "Log", kind: "web", web: { method: "POST", url: LOG, headers: [], body: "json" } }],
-      plan: [{ moment: "part_seen", cells: [{ key: "seen", connector_id: CONNECTION, event: "Seen", rules: { screens: [clock.ref], parts: ["c_timer"] },
+      plan: [{ moment: "part_seen", cells: [{ key: "seen", connector_id: CONNECTION, event: "Seen", rules: { how_often: "always", screens: [clock.ref], parts: ["c_timer"] },
         fields: [{ name: "clock", source: { template: "{{v:a}}", spans: { a: { var: "ready:m_part_name" } } } }, { name: "number", source: { event: "event_id" } }] }] }], ...("revision" in now && { revision: now.revision }) });
     shop.live(quote);
     await reopen();
