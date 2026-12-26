@@ -245,14 +245,14 @@ export function mergeLooks(
     set[role] = isRecord(values) ? Object.fromEntries(Object.entries(values).filter(([, v]) => v !== null)) : values;
   }
   for (const issue of validateLook(set, where, true)) {
-    void issue;
+    errors[issue.path === "" ? "looks" : `looks.${issue.path}`] = issue.message;
   }
   // Read from the part itself only, so never drawn from here. One stored before this rule may be sent back unchanged.
   for (const [key, row] of Object.entries(isRecord(set.slot) ? set.slot : {})) {
-    if (key !== "" || (isRecord(stored?.slot) && stored.slot[key] === row)) continue;
+    if (key.split("@")[0] !== "place.row" || (isRecord(stored?.slot) && stored.slot[key] === row)) continue;
     errors[`looks.slot.${key}`] = "Sharing a row with the next part (place.row) can only be set on a single part, not on a theme or a funnel.";
   }
-  const merged: Record<string, unknown> = { ...stored };
+  const merged: Record<string, unknown> = {};
   for (const [role, values] of Object.entries(patch)) {
     if (values === null) {
       delete merged[role];
@@ -262,7 +262,7 @@ export function mergeLooks(
       const kept: Record<string, unknown> = isRecord(merged[role]) ? { ...merged[role] } : {};
       for (const [key, value] of Object.entries(values)) {
         if (value === null) delete kept[key];
-        else kept[key] = value;
+        else if (!key.startsWith("place.row")) kept[key] = value;
       }
       if (Object.keys(kept).length > 0) merged[role] = kept;
       else delete merged[role];
