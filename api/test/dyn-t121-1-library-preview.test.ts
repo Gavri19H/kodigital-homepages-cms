@@ -62,7 +62,7 @@ describe.each([1280, 390])("T121.1 at %i", width => {
     w = await startWorld(width); const page = w.page; await openThemes(w);
     const read = async () => [...loose(await filter(page, "activit"), "activity", ["All activities", "Insurance", "leadgen"]), ...loose(await filter(page, "vertical"), "vertical", ["All verticals", "Home", "Car", "Business Loans"])];
     expect(await read()).toEqual([]);
-    await broken(`T121.1 row 2 ${width}`, "one choice of the vertical filter put into the activity filter", () => js(page, `(() => { T121.filter("activit"); const p = document.querySelector("[data-t121-press]"), g = p?.matches("select") ? p : T121.q(T121.CLICK, T121.at("lib")).find(e => /^All activities/.test(T121.text(e))).parentElement, c = g.lastElementChild.cloneNode(true); c.textContent = "Car"; g.append(c); })()`), read);
+    await broken(`T121.1 row 2 ${width}`, "one choice of the vertical filter put into the activity filter", () => js(page, `(() => { T121.filter("activit"); const p = document.querySelector("[data-t121-press]"), g = p.matches("select") ? p : p.parentElement, c = g.lastElementChild.cloneNode(true); c.textContent = "Car"; g.append(c); })()`), read);
   });
 
   it(`T121.1 row 3 ${width} filters and search narrow the list and send nothing`, T, async () => {
