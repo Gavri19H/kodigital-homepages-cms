@@ -113,26 +113,30 @@ describe.skipIf(!hasSqlite)("probe", () => {
     await screenOf("middle_one", S[3]!);
     // The connection is lost once; the answer is removed right behind it, before the page draws anything again.
     await e.page.evaluate(`(() => { const real = window.fetch; window.__removed = 0;
+      const api = window.__LG_INSPECTOR__, collect = api.collect, log = window.__log = []; let copy = null;
+      api.collect = function (node) { const got = collect.apply(this, arguments); log.push((node === copy ? "copy taken" : "other node") + (got.changed ? ", new copy" : "")); if (got.changed) copy = got.record; return got; };
       window.fetch = function (url, init) { if (!init || init.method !== "PATCH") return real.apply(this, arguments);
         window.fetch = real; setTimeout(() => {
           const x = ${JSON.stringify(route)} === "x" ? document.getElementById("lg-studio-canvas-frame").contentDocument.querySelector('[data-choice-x="middle_one"]')
             : Array.from(document.querySelectorAll('[data-insp-entry="part-choice"] [data-choice-row]')).find(r => r.querySelector('[data-choice-field="value"]').value === "middle_one").querySelector("[data-choice-remove]");
-          x.click(); window.__removed = 1; }, 0);
+          log.push("REMOVE, part is the untaken copy: " + (api.studio.selected() === copy)); x.click(); window.__removed = 1; }, 0);
         return Promise.reject(new TypeError("Failed to fetch")); }; })()`);
     await e.page.locator("#lg-section-save").click();
     const ask = e.page.locator("[data-insp-save-all]");
     await expect.poll(async () => { if (await ask.isVisible()) await ask.click(); return e.page.evaluate("window.__removed"); }).toBe(1);
+    console.log("LEFT note1", route, await e.page.evaluate("JSON.stringify(window.__log.slice(0, 14))"));
     await screenOf("c_three", S[3]!);
     good(await outcome("part-choice"), "middle_one", { ...goTo(), c_three: S[3] });
   }, 60_000);
   it("note 2: the selected answer's own row", async () => {
     put("part-choice"); await e.open("part-choice", 1280);
-    const says = async () => (await e.page.locator("[data-scope-affects]").first().textContent())?.includes("this card only");
+    const says = async () => { const t = await e.page.evaluate(`JSON.stringify({ crumb: (document.querySelector("[data-studio-breadcrumb]") || {}).textContent, header: (document.querySelector("[data-scope-affects]") || {}).textContent })`) as string; seen.push(t); return t.includes("L middle_one") || t.includes("this card only"); };
+    const seen: string[] = [];
     const card = e.page.frameLocator("#lg-studio-canvas-frame").locator('[data-lg-choice="middle_one"]').first();
     await card.click(); await card.click();
     await expect.poll(says).toBe(true);
     await remove("row", "middle_one");
-    await expect.poll(says).toBe(false);
+    await e.page.waitForTimeout(700); const still = await says(); console.log("LEFT note2", seen[0], seen.at(-1)); expect(still).toBe(false);
     good(await outcome("part-choice"), "middle_one", goTo());
   }, 60_000);
   it("row 6: a screen for an unknown saved value is refused", async () => {
