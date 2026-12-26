@@ -1,5 +1,6 @@
 // Batch T29: what the operator does in the editor, by the names that stand on the screen.
 import type { Page } from "playwright";
+import { pressSave } from "./own-reload";
 import type { Fields, Shop } from "./t29-shop";
 
 const settle = async (tab: Page) => { await tab.waitForLoadState("networkidle").catch(() => {}); await tab.waitForTimeout(500); };
@@ -40,10 +41,7 @@ export async function screenPage(shop: Shop, screen: Fields, part: string, width
     /** Save in the top bar, with the question it asks when a live funnel uses the screen ('Save for all'). */
     async save() {
       const before = shop.writes.length;
-      await tab.locator("#lg-section-save").click();
-      const all = tab.locator("[data-insp-save-all]:visible");
-      await all.waitFor({ timeout: 2500 }).then(() => all.click(), () => {});
-      await tab.waitForTimeout(500); await settle(tab);
+      await pressSave(tab); await settle(tab);
       return shop.writes.slice(before).filter(one => /\/sections\/lgs_\w+$/.test(one.path)).map(one => one.status);
     },
     async reload() { await tab.reload(); await settle(tab); await pick(); },

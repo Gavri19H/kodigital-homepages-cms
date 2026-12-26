@@ -1,6 +1,7 @@
 // Batch T74's set-up: the real worker and the real editor over ONE database in memory, a real Chromium (an ordinary US desktop
 // browser with a mouse, at both widths), the card company's stand-in of T07 and one web address, partner.example, that writes
 // down every request. It sets up and writes down; it judges nothing. Nothing leaves this machine.
+import { pressSave } from "./own-reload";
 import { mkdirSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -227,13 +228,8 @@ function operator(page: Page) {
     },
     /** Save in the top bar; answers what the server said to the section's PATCH. On a live funnel it asks for whom: Save for all. */
     async save() {
-      const sent = page.waitForResponse(res => res.request().method() === "PATCH" && /\/sections\/lgs_\w+$/.test(new URL(res.url()).pathname), { timeout: 15_000 });
-      sent.catch(() => {});
-      await page.locator("#lg-section-save").click();
-      const all = page.locator("[data-insp-save-all]:visible");
-      await Promise.race([sent, all.waitFor({ timeout: 15_000 }).then(() => all.click())]).catch(() => {});
-      const status = (await sent).status();
-      await page.waitForTimeout(1200); await settle();
+      const status = (await pressSave(page)).status();
+      await settle();
       return status;
     },
     /** Picks this choice of a control, a list or a row of buttons. */

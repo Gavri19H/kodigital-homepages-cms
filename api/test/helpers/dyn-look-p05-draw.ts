@@ -106,17 +106,10 @@ const open = (route: Route) => /^(fetch|xhr|ping)$/.test(route.request().resourc
 const noNotice = async (page: Page, where: string) => {
   if (await page.locator(".lg-runtime-notice").count()) throw new Error(`${where}: the page shows its error notice, so this is no drawing of the value`);
 };
-/** Opens the document. All of it is answered from memory within a second. In a full run one opening out of thousands got stuck for
- *  30 seconds (26 Dec); such a one is opened again and says so. A page that can't be opened three times is red. */
-async function load(page: Page) {
-  for (let turn = 1; ; turn++) {
-    try { return void await page.goto("https://p05.invalid/", { waitUntil: "load", timeout: turn < 3 ? 15_000 : 30_000 }); }
-    catch (error) {
-      if (turn === 3 || !/Timeout \d+ms exceeded/.test(String(error))) throw error;
-      console.warn(`OPENED AGAIN, turn ${turn}: ${String(error).split("\n")[0]}`);
-    }
-  }
-}
+/** Opens the document, all of it answered from memory. Most open within a second. One in thousands holds 88 charts and 3 MB: 8 seconds
+ *  on a quiet fast machine, over 30 on a busy build machine (26 Dec, measured; the page's scripts are at work the whole time). So the
+ *  limit is far away, and a slow page isn't opened again: that only starts its work anew. */
+const load = (page: Page) => page.goto("https://p05.invalid/", { waitUntil: "load", timeout: 180_000 });
 /** One page for each place and width, so a drawing is measured in all of them at the same time. */
 const pages = new Map<string, { page: Page; html: string }>();
 

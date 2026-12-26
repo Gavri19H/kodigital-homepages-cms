@@ -1,6 +1,7 @@
 // T37: what an operator does in the editor, by the names that stand on the screen, and how the list 'Check before
 // publishing' is read: Activation, Status, 'Open check'. Written from the page tasks/T37-tester.md and from the screen alone.
 import type { Locator, Page } from "playwright";
+import { pressSave } from "./own-reload";
 
 export interface Finding { kind: string; text: string }
 const BASE = "/admin/leadgen";
@@ -50,11 +51,9 @@ export function operator(page: Page, origin: string) {
     },
     /** Save in the top bar, with the question it asks when a live funnel uses the screen ('Save for all'). */
     async saveScreen(where = /\/sections\/lgs_\w+$/) {
-      await sends(async () => {
-        await page.locator("#lg-section-save").click();
-        const all = page.locator("[data-insp-save-all]:visible");
-        await all.waitFor({ timeout: 1500 }).then(() => all.click(), () => {});
-      }, where);
+      const res = await pressSave(page, where);
+      if (!res.ok()) throw new Error(`${res.request().method()} ${res.url()}: ${res.status()} ${(await res.text().catch(() => "")).slice(0, 300)}`);
+      await settle();
     },
     async option(label: string, name: string) { const all = page.locator("[data-insp-control]:visible").filter({ has: page.locator(`[data-insp-option="${name}"]`) });
       const named = all.filter({ hasText: new RegExp(`^\\s*${esc(label)}`) });
