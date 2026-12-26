@@ -646,7 +646,7 @@ export function metaPixelShellScript(cfg: LeadgenMetaPixelShell): string {
     "if(!o||!o.answers||!o.tuple||(C.v&&o.tuple.funnel_variant_id!==C.v)){continue;}" +
     "if((+o.saved_at||0)>bt){bt=+o.saved_at||0;b=o;}}return b;}" +
     "try{fromSnap(scan());}catch(x){}" +
-    "try{w.fbq('dataProcessingOptions',[]);if(C.p){init(C.p,user());ev(C.p,'ViewContent',{},'lgp_'+rid());}}catch(x){}" +
+    "try{w.fbq('dataProcessingOptions',[]);if(C.p){init(C.p,user());ev(C.p,'PageView',{},'lgp_'+rid());}}catch(x){}" +
     "w.__lgOnEvent=function(e){var t=e&&e.event_type,att=(e&&e.funnel_attempt_id)||'';" +
     (offerOnly ? "if(loadOfferPixel&&(t==='answer_click'||t==='quote_complete'))loadOfferPixel();" : "") +
     "if(t==='answer_click'||t==='answer_change'){if(e.internal_field){take(e.internal_field,e.answer_value_normalized);}" +
