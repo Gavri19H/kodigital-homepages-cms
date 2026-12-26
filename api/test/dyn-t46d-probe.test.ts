@@ -92,7 +92,7 @@ describe("probe", () => {
   const act = async (p: Page, a: string) => { await p.evaluate(x => (globalThis as any).document.querySelector(`[data-studio-act="${x}"]`).click(), a); await p.waitForTimeout(1000); };
   for (const kind of ["title time", "text empty condition", "title time, no rule"]) it(`refuse ${kind}`, () => run(`refuse ${kind}`, async c => {
     const isTitle = kind.startsWith("title"), en = isTitle ? "part-headline" : "part-text", id = isTitle ? "hx" : "tx";
-    const own = await s.section("Loop", [yesNo("Ready?", "ready"), { type: "HeadlineBlock", question_id: "hx", bind: "section_headline", props: {} }, { ...words("You have 500 points"), question_id: "tx" }, next(2)]);
+    const own = await s.section("Loop", [yesNo("Ready?", "ready"), { type: "QuestionHeadline", question_id: "hx", bind: "section_headline", props: {} }, { ...words("You have 500 points"), question_id: "tx" }, next(2)]);
     const q = await s.funnel(`Loop ${kind}`, own, []);
     const p = await s.open(1280); await go(p, editSection(own, q.id));
     await p.evaluate(() => { const g = globalThis as any; g.beats = 0; setInterval(() => g.beats++, 100); g.fires = g.reads = 0; g.__LG_INSPECTOR__.studio.on("change", () => g.fires++); g.__LG_INSPECTOR__.on("changes", () => g.reads++); });
