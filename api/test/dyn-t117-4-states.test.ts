@@ -171,8 +171,11 @@ for (const width of [390, 1280]) describe(`T117.4 at ${width}`, () => {
   it(`T117.4 row 12 ${width} Data: a stored connector key leaves no dot`, T, async () => {
     w = await startWorld(width); await byEdit(w); const page = w.page; await pick(page, "Data"); await press(page, "Web address"); await settle(page);
     await page.locator("button").filter({ hasText: /^\s*Amplitude\s*$/, visible: true }).last().click(); await settle(page); await page.locator("input[type=password]:visible").first().fill("made-up-value-for-the-test"); await bar(page);
-    const before = await words(page), n = w.writes.length; await page.locator("button").filter({ hasText: /^\s*Save\s*$/, visible: true }).locator("xpath=self::*[not(ancestor::*[@data-t117='bar'])]").first().click(); await page.waitForTimeout(2500); await settle(page);
-    const said = (await words(page)).filter(t => !before.includes(t)); say(`row 12 ${width}`, { said, writes: w.writes.slice(n).map(x => x.method + " " + x.path.slice(-50)), dots: await dots(page) });
+    const before = await words(page), n = w.writes.length, box = page.locator("dialog[open]"), inBox = await box.locator("button:visible").allInnerTexts(), pressed: string[] = [];
+    // The connector's own window first (its key and itself), then the panel's Save.
+    for (const re of [/^\s*(store|save|set|add|replace)\b.*key/i, /^\s*(save|add|done|apply|store)\b/i]) { const b = box.locator("button:visible:enabled").filter({ hasText: re }); if (await b.count()) { pressed.push(await b.last().innerText()); await b.last().click(); await page.waitForTimeout(1500); } }
+    if (!await box.count()) { const b = page.locator("button:visible:enabled[data-l11-save]"); if (await b.count()) { pressed.push("the panel's Save"); await b.first().click(); } } await page.waitForTimeout(2000); await settle(page);
+    const said = (await words(page)).filter(t => !before.includes(t)); say(`row 12 ${width}`, { inBox, pressed, open: await box.count(), said, writes: w.writes.slice(n).map(x => x.method + " " + x.path.slice(-50)), dots: await dots(page) });
     expect(w.writes.length, "stored: " + JSON.stringify(said)).toBeGreaterThan(n); expect(await dots(page), "no dot once the key is stored: " + JSON.stringify(said)).toEqual([]);
     w.stay = true; await onTop(page, "Back"); await page.waitForTimeout(1200); expect(w.asked, "Back doesn't ask").toEqual([]);
   });
