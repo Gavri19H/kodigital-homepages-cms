@@ -371,8 +371,8 @@ function seed(opts: { before0084?: boolean } = {}): Fixture {
   sdb.prepare("UPDATE leadgen_quotes SET default_funnel_id = ? WHERE id = ?").run(funnelId, quoteId);
   sdb.prepare("INSERT INTO leadgen_site_quotes (site_id, quote_id, enabled, slug) VALUES ('site-1', ?, 1, NULL)").run(quoteId);
   const fundera = insertStaticOffer(sdb, auctionId, "Funlake - Tier 1", "Funlake", 30, 0);
-  const fora = insertStaticOffer(sdb, auctionId, "Fora - Tier 3", "Fora", 200, 1);
-  const honest = insertStaticOffer(sdb, auctionId, "Honest Loans - OW", "Honest Loans", 212, 2);
+  const fora = insertStaticOffer(sdb, auctionId, "Fora - Tier 3", "Foley", 200, 1);
+  const honest = insertStaticOffer(sdb, auctionId, "Hollin Loans - OW", "Hollin Loans", 212, 2);
   return {
     sdb,
     env,
@@ -416,7 +416,7 @@ async function buildBusinessLoansBuckets(f: Fixture): Promise<{ qualified: Bucke
     conditions_json: QUALIFIED,
     shares: [
       { name: "Funlake first", share_pct: 50 },
-      { name: "Fora first", share_pct: 50 },
+      { name: "Foley first", share_pct: 50 },
     ],
   });
   expect(q.status, JSON.stringify(q.json)).toBe(201);
@@ -512,8 +512,8 @@ async function visit(f: Fixture, session: string, answers: Record<string, unknow
 function shown(f: Fixture, reply: Reply): string[] {
   const names = new Map([
     [f.fundera.public_id, "Funlake"],
-    [f.fora.public_id, "Fora"],
-    [f.honest.public_id, "Honest"],
+    [f.fora.public_id, "Foley"],
+    [f.honest.public_id, "Hollin"],
   ]);
   return [...new Set(reply.banners.map((b) => names.get(b.offer_public_id) ?? b.offer_public_id))].sort();
 }
@@ -739,49 +739,49 @@ describeDb("F27 results request — visitors placed by their answers, then by tu
       const bucket = JSON.parse(log.bucket_json ?? "null") as { bucket_name: string; share_name: string; source: string; matched: boolean };
       expect(bucket).toMatchObject({ matched: true, bucket_name: "Qualified", source: "turns" });
       // the path the share promises: its waterfall's tier 1 fills with that Offer alone
-      expect(shown(f, reply)).toEqual(bucket.share_name === "Funlake first" ? ["Funlake"] : ["Fora"]);
+      expect(shown(f, reply)).toEqual(bucket.share_name === "Funlake first" ? ["Funlake"] : ["Foley"]);
       paths.push(bucket.share_name);
     }
     // taking turns: first share first, then alternating
-    expect(paths).toEqual(["Funlake first", "Fora first", "Funlake first", "Fora first", "Funlake first", "Fora first", "Funlake first", "Fora first", "Funlake first", "Fora first"]);
+    expect(paths).toEqual(["Funlake first", "Foley first", "Funlake first", "Foley first", "Funlake first", "Foley first", "Funlake first", "Foley first", "Funlake first", "Foley first"]);
     for (let i = 0; i < 4; i++) {
       const { reply, log } = await visit(f, `n-${i}`, { a1: "no" });
       expect(JSON.parse(log.bucket_json ?? "null")).toMatchObject({ matched: true, bucket_name: "Not qualified", share_name: "Not qualified" });
-      expect(shown(f, reply)).toEqual(["Honest"]);
+      expect(shown(f, reply)).toEqual(["Hollin"]);
     }
-    expect(turns(f)).toEqual({ "Funlake first": 5, "Fora first": 5, "Not qualified": 4 });
+    expect(turns(f)).toEqual({ "Funlake first": 5, "Foley first": 5, "Not qualified": 4 });
   });
 
   it("a reload gets the first reply again; another answer of the same Bucket keeps the visitor's path and does not count again; changed answers move the visitor to the Bucket they now match", async () => {
     const f = seed();
     await buildBusinessLoansBuckets(f);
     await visit(f, "first", { a1: "yes" }); // takes "Funlake first"
-    const { attempt, log } = await visit(f, "second", { a1: "yes" }); // takes "Fora first"
-    expect(JSON.parse(log.bucket_json ?? "null")).toMatchObject({ share_name: "Fora first", source: "turns" });
+    const { attempt, log } = await visit(f, "second", { a1: "yes" }); // takes "Foley first"
+    expect(JSON.parse(log.bucket_json ?? "null")).toMatchObject({ share_name: "Foley first", source: "turns" });
     // X93 (13): the same lead goes to the same partner once per visit, so the same answers get the first reply and no second auction.
     const logged = () => (f.sdb.prepare("SELECT count(*) AS n FROM leadgen_auction_result_log").get() as { n: number }).n;
     const before = logged(), reload = await postAuction(f, attempt, { a1: "yes" }, "pv-2");
-    expect([shown(f, reload.reply), logged() - before]).toEqual([["Fora"], 0]);
-    expect(turns(f)).toEqual({ "Funlake first": 1, "Fora first": 1 });
+    expect([shown(f, reload.reply), logged() - before]).toEqual([["Foley"], 0]);
+    expect(turns(f)).toEqual({ "Funlake first": 1, "Foley first": 1 });
     const again = await postAuction(f, attempt, { a1: "yes", a2: "new" }, "pv-3");
     expect(logged() - before).toBe(1);
-    expect(JSON.parse(again.log.bucket_json ?? "null")).toMatchObject({ share_name: "Fora first", source: "memory" });
-    expect(shown(f, again.reply)).toEqual(["Fora"]);
-    expect(turns(f)).toEqual({ "Funlake first": 1, "Fora first": 1 });
+    expect(JSON.parse(again.log.bucket_json ?? "null")).toMatchObject({ share_name: "Foley first", source: "memory" });
+    expect(shown(f, again.reply)).toEqual(["Foley"]);
+    expect(turns(f)).toEqual({ "Funlake first": 1, "Foley first": 1 });
     const changed = await postAuction(f, attempt, { a1: "no" });
     expect(JSON.parse(changed.log.bucket_json ?? "null")).toMatchObject({ bucket_name: "Not qualified", source: "turns" });
-    expect(turns(f)).toEqual({ "Funlake first": 1, "Fora first": 1, "Not qualified": 1 });
+    expect(turns(f)).toEqual({ "Funlake first": 1, "Foley first": 1, "Not qualified": 1 });
   });
 
   it("editing a Bucket's shares restarts its count: the next visitor starts the new turn order", async () => {
     const f = seed();
     const { qualified } = await buildBusinessLoansBuckets(f);
     for (let i = 0; i < 3; i++) await visit(f, `before-${i}`, { a1: "yes" });
-    expect(turns(f)).toMatchObject({ "Funlake first": 2, "Fora first": 1 });
+    expect(turns(f)).toMatchObject({ "Funlake first": 2, "Foley first": 1 });
     const r = await api(f, "PATCH", `/auctions/${f.auction.public_id}/buckets/${qualified.public_id}`, {
       shares: [
         { public_id: qualified.shares[0]!.public_id, name: "Funlake first", share_pct: 75 },
-        { public_id: qualified.shares[1]!.public_id, name: "Fora first", share_pct: 25 },
+        { public_id: qualified.shares[1]!.public_id, name: "Foley first", share_pct: 25 },
       ],
     });
     expect(r.json).toMatchObject({ revision: 2, count_restarted: true });
@@ -789,7 +789,7 @@ describeDb("F27 results request — visitors placed by their answers, then by tu
     const names: string[] = [];
     for (let i = 0; i < 4; i++) names.push(JSON.parse((await visit(f, `after-${i}`, { a1: "yes" })).log.bucket_json ?? "null").share_name);
     expect(names.filter((n) => n === "Funlake first")).toHaveLength(3);
-    expect(turns(f)).toEqual({ "Funlake first": 3, "Fora first": 1 });
+    expect(turns(f)).toEqual({ "Funlake first": 3, "Foley first": 1 });
   });
 
   it("no Bucket matched → the Auction with no rules (every Offer competes), logged as not matched and not counted", async () => {
@@ -800,7 +800,7 @@ describeDb("F27 results request — visitors placed by their answers, then by tu
     f.sdb.prepare("UPDATE leadgen_auction_buckets SET deleted_at = unixepoch() WHERE public_id = ?").run(notQualified.public_id);
     const { reply, log } = await visit(f, "nobody", { a1: "no" });
     expect(JSON.parse(log.bucket_json ?? "null")).toMatchObject({ matched: false, bucket_name: null, share_name: null });
-    expect(shown(f, reply)).toEqual(["Fora", "Funlake", "Honest"]);
+    expect(shown(f, reply)).toEqual(["Foley", "Funlake", "Hollin"]);
     expect(f.sdb.prepare("SELECT COUNT(*) AS n FROM leadgen_auction_share_picks").get()).toEqual({ n: 0 });
   });
 
@@ -831,7 +831,7 @@ describeDb("F27 results request — visitors placed by their answers, then by tu
     expect(res.status).toBe(200);
     const reply = (await res.json()) as Reply;
     await Promise.all(promises);
-    expect(shown(f, reply)).toEqual(["Funlake", "Honest"]);
+    expect(shown(f, reply)).toEqual(["Funlake", "Hollin"]);
     expect(f.sdb.prepare("SELECT COUNT(*) AS n FROM leadgen_auction_result_log WHERE auction_instance_id = ?").get(reply.auction_instance_id)).toEqual({ n: 1 });
   });
 
@@ -840,7 +840,7 @@ describeDb("F27 results request — visitors placed by their answers, then by tu
     await api(plain, "POST", `/auctions/${plain.auction.public_id}/rules`, { rule_level: "offer", action: "exclude", target_offer_id: plain.fora.id });
     const without = await visit(plain, "plain", { a1: "yes" });
     expect(without.log.bucket_json).toBeNull(); // an Auction without Buckets logs exactly as before
-    expect(shown(plain, without.reply)).toEqual(["Funlake", "Honest"]);
+    expect(shown(plain, without.reply)).toEqual(["Funlake", "Hollin"]);
 
     const bucketed = seed();
     await buildBusinessLoansBuckets(bucketed);
