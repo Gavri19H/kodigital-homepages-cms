@@ -272,19 +272,21 @@ export const module: StudioModule = {
       return alikeSuffix(own(numbersById, node.question_id) ? numbersById[node.question_id] : 1);
     }
     // A value that waits in the panel for Save stands in its part's row too, as on the canvas. The list is drawn anew
-    // only when that part's words change. draftInPlace reads the edit without collecting it, so this asks for no new change.
-    var typed = null;
+    // only when that part's words change. draftInPlace can mark the page as changed (a half-filled edit): that starts no second reading.
+    var typed = null, readingTyped = false;
     function asTyped(node) { return typed && node && typed.question_id === node.question_id ? typed : node; }
     function readTyped() {
       if (root.querySelector('[data-outline-name-editor]')) return;
       var now = null;
+      readingTyped = true;
       try { inspector.draftInPlace(function () { now = studio.selected(); }); } catch (error) { return; } // half filled: the row stays
+      finally { readingTyped = false; }
       typed = now;
       if (!now || !own(keysById, now.question_id)) return;
       var name = plainName(now, entryName(now));
       if (keysById[now.question_id] !== alikeKey(name, rowWords(now, name))) refreshParts(studio.state());
     }
-    if (inspector.on && inspector.draftInPlace) inspector.on('changes', function () { Promise.resolve().then(readTyped); });
+    if (inspector.on && inspector.draftInPlace) inspector.on('changes', function () { if (!readingTyped) Promise.resolve().then(readTyped); });
     window.__studio.partName = function (node) { return plainName(node, entryName(node)); };
     function boundText(bind) {
       if (studio.titleText) return studio.titleText(bind === 'section_subheadline' ? 'subheadline_text' : 'headline_text');
