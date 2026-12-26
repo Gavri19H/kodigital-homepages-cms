@@ -43,7 +43,7 @@ export interface Shop extends T07Shop {
 }
 
 /** The app and the card company know more than one buyer; lists only hold the customer that was asked for (as in t17). */
-function manyBuyers(side: Kit["side"]) {
+export function manyBuyers(side: Kit["side"]) {
   const inner = side as unknown as Fields, run = inner.cards.bind(side), app = inner.app.bind(side), customers: Fields[] = [];
   const list = (data: unknown[]) => ({ object: "list", has_more: false, data });
   const matches = (query: URLSearchParams) => {

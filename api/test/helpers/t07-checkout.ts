@@ -41,6 +41,7 @@ const paymentMethod = { id: "pm_fixture", object: "payment_method", type: "card"
 /** The price side: the app's plan list and the card company hold the same price, and the card company charges by it. */
 export class PriceSide {
   readonly charges: Charge[] = [];
+  confirmations = 0;
   readonly creationReplies: Array<Balance["createReply"] | "replayed"> = [];
   private lostKey?: string;
   readonly calls: string[] = [];
@@ -52,6 +53,9 @@ export class PriceSide {
   slow = 0;
   /** The next answer that follows a charge never reaches the page, and the line stays dead until `offline` is put back. */
   dropAfterCharge = false;
+  /** T47: lose just the first finalize reply after a card charge, after the worker handled it. */
+  loseFinalize = false;
+  readonly lostFinalizeStatuses: number[] = [];
   offline = false;
   /** How often the PayPro shop was opened. */
   payproOpened = 0;
@@ -318,6 +322,7 @@ export class PriceSide {
   browser(operation: "read" | "pay", secret: string, wallet: boolean) {
     const intent = [...this.intents.values()].find(row => row.client_secret === secret);
     if (!intent) return { error: { type: "invalid_request_error", code: "resource_missing", message: "Unknown payment." } };
+    if (operation === "pay") this.confirmations++;
     if (operation === "pay" && !this.pay(intent, wallet ? "wallet" : "card")) {
       return { error: { type: "invalid_request_error", code: "payment_intent_unexpected_state", message: "This payment is closed.",
         payment_intent: intent } };
@@ -413,6 +418,8 @@ function memoryKv() {
 }
 
 export interface Setup {
+  /** T47: one plan, start at Welcome, finish on the checkout page (one or two sections). */
+  terminalCheckout?: "single" | "split";
   /** T34: one four-week plan, email first, existing customer. Positive cents are owed, negative are credit. */
   balance?: Balance;
   /** What the editor's price boxes hold. */
@@ -464,6 +471,8 @@ export interface Kit {
 }
 
 export interface Shop {
+  /** Attach the same local stand-ins to another tab or private window before navigating. */
+  connect(page: Page, buyer: Kit["buyer"]): Promise<void>;
   page: Page; side: PriceSide; plan: Plan; close(): Promise<void>;
   /** For use by hand: the visitor's address, and the port and names that lead to the editor. */
   address: string; port: number; reprice(cents: number): Promise<void>; offer: string; quote: string;
@@ -496,7 +505,8 @@ export async function openShop(setup: Setup): Promise<Shop> {
   const other: Plan = setup.week ? { appId: "100000000000000000000004", ref: "price_fixture1", introRef: "price_fixture1first", name: WEEK, weeks: 1, price: { regular: setup.week } } : { appId: "100000000000000000000002", ref: "price_fixture12", introRef: "price_fixture12first", name: OTHER, weeks: 12, price: setup.otherCharged ?? { regular: OTHER_TYPED } };
   if (setup.atCard) plan.atCard = setup.atCard;
   const extra: Plan = { appId: "100000000000000000000003", ref: "price_fixtureextra", introRef: "price_fixtureextrafirst", name: EXTRA, weeks: 4, price: { regular: setup.addon?.charged ?? 0 } };
-  const side = new PriceSide(setup.balance ? [plan] : setup.addon ? [plan, other, extra] : [plan, other], setup.balance);
+  const singlePlan = setup.balance || setup.terminalCheckout;
+  const side = new PriceSide(singlePlan ? [plan] : setup.addon ? [plan, other, extra] : [plan, other], setup.balance);
   if (setup.sale) side.coupon(SALE, setup.sale.off);
   side.slow = setup.slow ?? 0;
   side.prices = setup.prices ?? "ok";
@@ -515,7 +525,7 @@ export async function openShop(setup: Setup): Promise<Shop> {
       provider_ref: provider === "stripe" ? row.ref : row === extra ? "99000009" : "9900000" + row.weeks, ...(row.weeks !== 1 && { plan_type_label: row.weeks + "_week" }), labels: [], ...(row === other && { renews_into: "new_1" }) });
     const saved = await ok(sqlite, "POST", "/dyn/l8/offers", {
       name: setup.balance ? "Shop" : provider + " shop", provider, mode: "test", status: "active",
-      products: [product(plan, typed, "new_1"), ...(setup.balance ? [] : [product(other, { regular: setup.weekTyped ?? setup.week ?? OTHER_TYPED }, "new_2")]),
+      products: [product(plan, typed, "new_1"), ...(singlePlan ? [] : [product(other, { regular: setup.weekTyped ?? setup.week ?? OTHER_TYPED }, "new_2")]),
         ...(setup.addon ? [{ ...product(extra, { regular: setup.addon.typed }, "new_3"), addon: true, plan_type_label: undefined }] : [])],
       price_lists: setup.sale ? [{ key: "new_9", name: "Sale", kind: "sale", items: [{ product: "new_1", price_cents: setup.sale.typed, provider_ref: SALE }] }] : [], codes: { from_link: false, items: [] },
       settings: { wallets: { apple_pay: setup.wallet === true, google_pay: false }, currency: money, labels: [], ltv: { enabled: false, cache_seconds: 0, timeout_ms: 2000 } },
@@ -536,26 +546,32 @@ export async function openShop(setup: Setup): Promise<Shop> {
   const screen = async (name: string, components: unknown[]) => (await ok(sqlite, "POST", "/sections", { section_name: name, activity: "quote_funnel",
     vertical: "life", headline_text: name, status: "active", continue_mode: "button", content_json: { components } })).id as number;
   const words = (id: string, text: string) => ({ type: "TextBlock", question_id: id, props: { role: "body", text } });
-  const welcome = await screen("Welcome", [setup.balance
+  const terminal = setup.terminalCheckout, split = terminal === "split";
+  const proceed = (id: string) => ({ type: "ContinueButton", question_id: id, props: { label: "Continue" } });
+  const welcome = await screen("Welcome", terminal ? [words("shop_welcome", "Welcome to the shop."), proceed("shop_go")] : [setup.balance
     ? { type: "EmailInputQuestion", question_id: "shop_email", question_key: "email", internal_field: "email", answer_type: "string", required: true, props: { label: "Your email" } }
     : words("shop_welcome", "Four or twelve weeks."), { type: "ContinueButton", question_id: "shop_go", props: { label: "See the plans" } }]);
   const keyOf = async (name: string) => (await ok(sqlite, "GET", "/dyn/l8/offers/" + shown)).products?.find((row: Fields) => row.name === name)?.key;
   const buy = { type: "Checkout", question_id: "shop_checkout",
-    props: { source: { offer: shown }, mode: "buy", show: { plans: true, summary: true, payment: !setup.apart, guarantee: false }, plans_look: "theme", price_shown: "total",
+    props: { source: { offer: shown }, mode: "buy", show: { plans: true, summary: !split, payment: !split && !setup.apart, guarantee: false }, plans_look: "theme", price_shown: "total",
       picked_first: await keyOf(setup.weekFirst ? WEEK : PLAN),
       ...(setup.line && { plan_cards_look: { line_under_button: setup.line } }), ...(setup.weekAlone && { products: [await keyOf(WEEK)] }) } };
   const pay = { type: "Checkout", question_id: "shop_pay",
-    props: { source: { offer: shown }, mode: "buy", show: { plans: false, summary: false, payment: true, guarantee: false }, plans_look: "theme", price_shown: "total",
+    props: { source: { offer: shown }, mode: "buy", show: { plans: false, summary: split, payment: true, guarantee: false }, plans_look: "theme", price_shown: "total",
       ...(setup.apart !== true && { picked_first: buy.props.picked_first }) } };
-  const checkout = await screen("Choose your plan", [buy, ...(setup.apart === true ? [pay] : []),
+  const checkout = terminal
+    ? await screen("Paywall", [words("shop_line", "Your membership"), buy, ...(split ? [] : [proceed("shop_on")])])
+    : await screen("Choose your plan", [buy, ...(setup.apart === true ? [pay] : []),
     ...(setup.apart === "screen" ? [{ type: "ContinueButton", question_id: "shop_on", props: { label: "On to the payment" } }] : [])]);
-  const payPart = typeof setup.apart === "string" && await screen("Pay for your plan", [pay]);
+  const payPart = split ? await screen("Payment", [pay, proceed("shop_on")]) : typeof setup.apart === "string" && await screen("Pay for your plan", [pay]);
   const upsell = setup.addon && await screen("One more thing", [{ type: "Checkout", question_id: "shop_extra", props: { source: { offer: shown }, mode: "one_tap",
     show: { plans: true, summary: false, payment: false, guarantee: false }, plans_look: "theme", price_shown: "total",
     products: [(await ok(sqlite, "GET", "/dyn/l8/offers/" + shown)).products?.find((row: Fields) => row.name === EXTRA)?.key] } }]);
-  const thanks = await screen("Thank you", [words("shop_thanks", THANKS)]);
+  const thanks = !terminal && await screen("Thank you", [words("shop_thanks", THANKS)]);
   const quote = await ok(sqlite, "POST", "/quotes", { quote_name: "Shop", activity: "quote_funnel", verticals: ["life"] });
-  await ok(sqlite, "PUT", "/variants/" + quote.funnels[0].variants[0].public_id, payPart ? {
+  await ok(sqlite, "PUT", "/variants/" + quote.funnels[0].variants[0].public_id, terminal ? {
+    pages: [{ slots: [checkout, ...(payPart ? [payPart] : [])].map(section_id => ({ kind: "fixed", section_id })) }],
+  } : payPart ? {
     pages: (setup.apart === "section" ? [[checkout, payPart], [thanks]] : [[checkout], [payPart], [thanks]]).map(page => ({ slots: page.map(section_id => ({ kind: "fixed", section_id })) })),
   } : { sections: [checkout, ...(upsell ? [upsell] : []), thanks].map((section_id, position) => ({ section_id, position })) });
   await ok(sqlite, "PUT", `/quotes/${quote.public_id}/shared-page`, { name: "First", sections: [{ section_id: welcome, position: 0 }] });
@@ -577,6 +593,12 @@ export async function openShop(setup: Setup): Promise<Shop> {
       const before = side.charges.length;
       const reply = await worker.fetch(request as never, env as never, { waitUntil() {}, passThroughOnException() {}, props: {} } as never);
       side.calls.push(`page ${incoming.method} ${incoming.url!.split("?")[0]} ${reply.status}`);
+      if (side.loseFinalize && before > 0 && incoming.method === "POST" && incoming.url!.split("?")[0] === "/lg/dyn/pay/stripe/finalize") {
+        side.loseFinalize = false;
+        side.lostFinalizeStatuses.push(reply.status);
+        incoming.socket.destroy();
+        return;
+      }
       // The charge went through and the line drops before the page hears of it.
       if (side.dropAfterCharge && side.charges.length > before) { side.dropAfterCharge = false; side.offline = true; incoming.socket.destroy(); return; }
       outgoing.writeHead(reply.status, [...reply.headers].filter(([name]) => name !== "strict-transport-security" && name !== "content-security-policy"));
@@ -589,11 +611,40 @@ export async function openShop(setup: Setup): Promise<Shop> {
   await new Promise<void>(done => server.listen(0, "127.0.0.1", done));
   const port = (server.address() as AddressInfo).port;
 
+  const addressOf = async (id: number, slug: string) => {
+    const visit = await mintTestToken((await testVisitSecret(env))!, id, { test: true }, Math.floor(Date.now() / 1000));
+    return `http://${host}:${port}/lg/${slug}?lg_test=${encodeURIComponent(visit)}`;
+  };
+  const reprice = async (cents: number) => {
+    const doc = await ok(sqlite, "GET", "/dyn/l8/offers/" + shown);
+    for (const row of doc.products) if (row.name === PLAN) row.regular_cents = cents;
+    await ok(sqlite, "PUT", "/dyn/l8/offers/" + shown, doc);
+  };
+
   browser ??= await chromium.launch({ args: ["--host-resolver-rules=MAP *.t07.test 127.0.0.1",
     // The local page needs the same browser abilities as a secure one.
     "--unsafely-treat-insecure-origin-as-secure=*.t07.test"] });
   const context = await browser.newContext({ viewport: { width: setup.width ?? 390, height: 900 }, locale: "en-US", hasTouch: !!setup.balance });
   const page = await context.newPage();
+  const connect = (tab: Page, buyer: Kit["buyer"]) => connectBuyer(tab, buyer, side, host);
+  await connect(page, { ...BUYER, token: TOKEN });
+  await setup.before?.(page);
+  const address = await addressOf(row.id, "plans");
+  await setup.arrange?.({ sqlite, side, page, card, shown, site: "t07", quote, buyer: { ...BUYER, token: TOKEN }, ok: (...asked) => ok(sqlite, ...asked), addressOf });
+  await page.goto(address);
+  if (setup.balance) await page.locator("input:visible").first().fill(BUYER.email);
+  if (!terminal) await page.getByText("See the plans").click();
+  return { page, side, plan, connect, reprice, address, port, offer: card, quote: quote.public_id as string, async close() {
+    await context.close();
+    server.closeAllConnections();
+    await new Promise(done => server.close(done));
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    sqlite.close();
+  } };
+}
+
+async function connectBuyer(page: Page, buyer: Kit["buyer"], side: PriceSide, host: string) {
   page.setDefaultTimeout(10_000);
   await page.route(/^https?:\/\//, async route => {
     const request = route.request();
@@ -613,28 +664,5 @@ export async function openShop(setup: Setup): Promise<Shop> {
   await page.exposeFunction("__standInCards", (operation: "read" | "pay", secret: string, wallet: boolean) => side.browser(operation, secret, wallet));
   await page.exposeFunction("__standInSheet", (cents: number) => { side.walletSheets.push(cents); });
   page.on("pageerror", error => side.calls.push("page error " + error.message));
-  await page.addInitScript(account => { (globalThis as unknown as Fields).__LG_DYN_ACCOUNT__ = account; }, { accessToken: TOKEN, userId: BUYER.id, email: BUYER.email });
-  await setup.before?.(page);
-  const addressOf = async (id: number, slug: string) => {
-    const visit = await mintTestToken((await testVisitSecret(env))!, id, { test: true }, Math.floor(Date.now() / 1000));
-    return `http://${host}:${port}/lg/${slug}?lg_test=${encodeURIComponent(visit)}`;
-  };
-  const address = await addressOf(row.id, "plans");
-  await setup.arrange?.({ sqlite, side, page, card, shown, site: "t07", quote, buyer: { ...BUYER, token: TOKEN }, ok: (...asked) => ok(sqlite, ...asked), addressOf });
-  await page.goto(address);
-  if (setup.balance) await page.locator("input:visible").first().fill(BUYER.email);
-  await page.getByText("See the plans").click();
-  const reprice = async (cents: number) => {
-    const doc = await ok(sqlite, "GET", "/dyn/l8/offers/" + shown);
-    for (const row of doc.products) if (row.name === PLAN) row.regular_cents = cents;
-    await ok(sqlite, "PUT", "/dyn/l8/offers/" + shown, doc);
-  };
-  return { page, side, plan, reprice, address, port, offer: card, quote: quote.public_id as string, async close() {
-    await context.close();
-    server.closeAllConnections();
-    await new Promise(done => server.close(done));
-    vi.unstubAllGlobals();
-    vi.restoreAllMocks();
-    sqlite.close();
-  } };
+  await page.addInitScript(account => { (globalThis as unknown as Fields).__LG_DYN_ACCOUNT__ = account; }, { accessToken: buyer.token, userId: buyer.id, email: buyer.email });
 }
