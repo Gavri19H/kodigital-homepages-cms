@@ -5,7 +5,7 @@ import type { Page } from "playwright";
 import { afterAll, beforeAll, describe, it } from "vitest";
 import { API, EDITOR, VISITOR, WIDTHS, openKit, type Obj } from "./helpers/t02-nothing-lost";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
-import { click, run, until, visit, type Case } from "./helpers/dyn-t03-rows";
+import { click, run, texts, until, visit, type Case } from "./helpers/dyn-t03-rows";
 
 let kit: Awaited<ReturnType<typeof openKit>>;
 const T = 180_000, PANEL = "[data-insp-entry=part-choice]", QUESTION = "Which one suits you";
@@ -87,16 +87,18 @@ const without = (at: Place, label: string) => at.answers.filter(a => a[0] !== la
 
 /** The headline of the screen a visitor lands on after this answer. */
 async function lands(label: string, width: number): Promise<string> {
-  const p = await kit.open(width, 900);
+  const p = await kit.open(width, 900), odd: string[] = [];
+  p.on("console", m => { if (m.type() === "error") odd.push(m.text().slice(0, 160)); }); p.on("pageerror", e => { odd.push(String(e).slice(0, 160)); });
+  p.on("requestfailed", r => { odd.push(`failed ${r.url().slice(0, 120)}`); });
   try {
-    await visit(p, `${VISITOR}/lg`);
+    await visit(p, `${VISITOR}/lg`); await p.waitForTimeout(1000);
     await p.getByText(label, { exact: true }).filter({ visible: true }).first().click();
     await p.waitForTimeout(300); await p.getByText("Continue", { exact: true }).filter({ visible: true }).first().click();
     for (let i = 0; i < 40; i++) {
       for (const h of HEADS) if (await p.getByText(h, { exact: true }).filter({ visible: true }).count()) return h;
       await p.waitForTimeout(150);
     }
-    return "none of the four screens";
+    return `none of the four screens: ${[...new Set([...(await texts(p)), ...odd])].join(" / ").slice(0, 700)}`;
   } finally { await p.context().close(); }
 }
 async function everyLanding(c: Case, at: Place, want: [string, string][]) {
