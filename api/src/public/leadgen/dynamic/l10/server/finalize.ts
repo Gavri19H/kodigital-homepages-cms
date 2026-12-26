@@ -111,7 +111,7 @@ async function scheduleAlreadyExists(api: StripeApi, sub: Subscription): Promise
       const page = await listPage<Schedule>(api, "/v1/subscription_schedules", { customer, starting_after: cursor });
       const match = page.data.find(s => idOf(s.subscription) === sub.id || idOf(s.released_subscription) === sub.id);
       if (match) {
-        return idOf(match.subscription) === sub.id && Array.isArray(match.phases) && match.phases.length === 1
+        return idOf(match.subscription) === sub.id && Array.isArray(match.phases) && match.phases.length > 1
           ? { kind: "partial", schedule: match } : { kind: "already" };
       }
       if (!page.has_more) return { kind: "none" };
