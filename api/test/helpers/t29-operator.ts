@@ -49,11 +49,5 @@ export async function screenPage(shop: Shop, screen: Fields, part: string, width
     async reload() { await tab.reload(); await settle(tab); await pick(); },
     /** 'When picked, set' of the Choice: one value of one answer. */
     whenPicked: (answer: string, name: string) => tab.locator("fieldset:visible").filter({ has: tab.locator("legend").filter({ hasText: `"${answer}"` }) }).getByLabel(name, { exact: true }),
-    /** The Checkout's After, Buttons and labels, 'Pay button' (its empty field says 'Pay'). */
-    async payButton(label: string) {
-      const box = tab.getByPlaceholder("Pay", { exact: true }).filter({ visible: true }).first();
-      for (const name of [/^\s*After\s*$/, /^\s*Buttons and labels/]) if (!await box.isVisible()) { await tab.locator("summary:visible").filter({ hasText: name }).first().click(); await tab.waitForTimeout(300); }
-      await box.fill(label); await box.press("Tab");
-    },
   };
 }
