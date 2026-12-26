@@ -1602,7 +1602,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     // same tab (and, via the funnel param this preserves, the same funnel).
     lgSetHashParam('tab', name);${inspectorHost ? `
     // Every way back to the board draws an old one again.
-    if (name === 'builder' && window.__lgBoardOld) { window.__lgRenewBoard(); }` : ""}
+    if (window.__lgBoardOld) { window.__lgRenewBoard(); }` : ""}
   }
   var ti;
   for (ti = 0; ti < tabs.length; ti++) {
@@ -5743,7 +5743,13 @@ ${inspectorHost ? `  root.addEventListener('focusout', function () { typedIn = n
   }
   function refreshBoard(${inspectorHost ? "renewal" : ""}) {${inspectorHost ? `
     // A renewal that a later one replaced, or that would wipe typed values, leaves the board as it stands.
-    function waits() { return !!renewal && (renewal !== boardRenewals || holdBoard()); }` : ""}
+    function waits() { return !!renewal && (renewal !== boardRenewals || holdBoard()); }
+    // A renewal that got no board never reloads by itself: the page may hold other work. Coming back to the board tries again.
+    function failed() {
+      if (!renewal) { window.location.reload(); return; }
+      window.__lgBoardOld = true;
+      if (boardShown()) { sayHeld('Reload', true); }
+    }` : ""}
     var panel = document.querySelector('[data-panel="builder"]');
     var scroller = document.querySelector('[data-board]');
     if (!panel || !panel.parentNode || typeof DOMParser === 'undefined') { window.location.reload(); return; }
@@ -5782,10 +5788,10 @@ ${inspectorHost ? `  root.addEventListener('focusout', function () { typedIn = n
     return fetch(window.location.href, { credentials: 'same-origin', headers: { 'Accept': 'text/html' } })
       .then(function (r) { return r.ok ? r.text() : null; })
       .then(function (html) {
-        ${inspectorHost ? "if (waits()) { return; }\n        " : ""}if (html === null) { window.location.reload(); return; }
+        ${inspectorHost ? "if (waits()) { return; }\n        " : ""}if (html === null) { ${inspectorHost ? "failed()" : "window.location.reload()"}; return; }
         var doc = new DOMParser().parseFromString(html, 'text/html');
         var fresh = doc.querySelector('[data-panel="builder"]');
-        if (!fresh) { window.location.reload(); return; }
+        if (!fresh) { ${inspectorHost ? "failed()" : "window.location.reload()"}; return; }
         panel.parentNode.replaceChild(document.importNode(fresh, true), panel);
         rebindBoardRefs();${inspectorHost ? `
         var renewed = window.__lgBoardRenewed;
@@ -5830,7 +5836,7 @@ ${inspectorHost ? `  root.addEventListener('focusout', function () { typedIn = n
         // operator visits occasionally; speed for the board they work in.
         window.__lgPanelsStale = true;
       })
-      .catch(function () { ${inspectorHost ? "if (waits()) { return; } " : ""}window.location.reload(); });
+      .catch(function () { ${inspectorHost ? "if (!waits()) { failed(); }" : "window.location.reload();"} });
   }
 ${inspectorHost ? `  // A saved activity (Screens, Name) brings another section library. The board is drawn again when that Save is over, or, if
   // the operator has gone on to another tab, when they come back; until then the old one takes no press (board-ab-editor.ts).
@@ -5847,10 +5853,10 @@ ${inspectorHost ? `  // A saved activity (Screens, Name) brings another section 
       !!sp && sp.checked !== fsettings.prior || Object.keys(now).some(function (key) { return now[key] !== fsettings.fields[key]; }));
     return differs ? 'Settings' : '';
   }
-  function sayHeld(draft) {
+  function sayHeld(draft, reload) {
     var line = document.querySelector('[data-board-held]');
     if (!draft) { if (line) { line.parentNode.removeChild(line); } return; }
-    var words = 'Activity saved. Save ' + draft + ' to see its sections.';
+    var words = 'Activity saved. ' + (reload ? draft : 'Save ' + draft) + ' to see its sections.';
     if (!line) {
       line = document.createElement('p');
       line.setAttribute('data-board-held', '');
@@ -5859,6 +5865,16 @@ ${inspectorHost ? `  // A saved activity (Screens, Name) brings another section 
       ok.parentNode.insertBefore(line, ok.nextSibling);
     }
     if (line.textContent !== words) { line.textContent = words; }
+    line.style.cssText = reload ? 'display:flex;align-items:center;gap:8px' : '';
+    if (!reload) { return; }
+    var again = document.createElement('button');
+    again.type = 'button';
+    again.className = 'btn btn-outline';
+    again.style.cssText = 'min-height:0;padding:5px 12px;border:1px solid #E4E8EF;border-radius:7px;font:inherit;white-space:nowrap';
+    again.textContent = 'Reload';
+    // What was typed since is asked for first.
+    again.addEventListener('click', function () { if (boardDraft()) { window.__lgRenewBoard(); } else { window.location.reload(); } });
+    line.appendChild(again);
   }
   // True while the renewal has to wait; it asks again by itself, so a save, Cancel or the old value typed back lets it go on.
   function holdBoard() {

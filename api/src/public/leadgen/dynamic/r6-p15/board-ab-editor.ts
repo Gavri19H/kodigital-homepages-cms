@@ -309,7 +309,7 @@ inspector.widget('r6-p15-2', {
     if (path === 'activity') {
       slot.input = element(slot, 'select', 'Activity'); slot.input.className = 'form-select';
       slot.other = element(slot, 'input', 'New activity'); slot.other.type = 'text'; slot.other.className = 'form-input';
-      slot.nameless = element(slot, 'p'); slot.nameless.setAttribute('role', 'alert'); slot.nameless.style.cssText = 'margin:3px 0 0;color:#C0392B';
+      slot.nameless = element(slot, 'p'); slot.nameless.setAttribute('role', 'alert'); slot.nameless.hidden = true; slot.nameless.style.cssText = 'margin:3px 0 0;color:#C0392B';
       slot.input.addEventListener('change', function() {
         slot.other.hidden = slot.input.value !== '__p15_new__';
         if (!slot.other.hidden) slot.other.focus();
@@ -346,7 +346,7 @@ inspector.widget('r6-p15-2', {
     else if (path === 'activity') {
       slot.input.textContent = '';
       forEachUnique([value].concat(record.activities), function(item) { option(slot.input, item, item); });
-      option(slot.input, '__p15_new__', '+ New activity'); slot.input.value = value; slot.other.value = ''; slot.other.hidden = true; slot.nameless.textContent = '';
+      option(slot.input, '__p15_new__', '+ New activity'); slot.input.value = value; slot.other.value = ''; slot.other.hidden = true; slot.nameless.textContent = ''; slot.nameless.hidden = true;
     } else if (path === 'verticals_json') {
       slot.textContent = ''; slot.verticals = value.slice();
       forEachUnique(value.concat(record.verticals), function(item) {
@@ -378,7 +378,7 @@ inspector.widget('r6-p15-2', {
     else if (path === 'activity') {
       v = slot.input.value === '__p15_new__' ? slot.other.value.trim() : slot.input.value;
       // Refused before anything of the header is sent; the field stays open.
-      slot.nameless.textContent = v ? '' : 'Enter an activity name.';
+      slot.nameless.textContent = v ? '' : 'Enter an activity name.'; slot.nameless.hidden = !!v;
       if (!v) { var refused = new Error(slot.nameless.textContent); refused.name = 'InspectorSaveError'; throw refused; }
     }
     else if (path === 'verticals_json') v = slot.verticals.slice();
