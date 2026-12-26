@@ -10,7 +10,7 @@ import type { AddressInfo } from "node:net";
 import type { Page, Route } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { VISITOR, type Obj } from "./helpers/t02-nothing-lost";
-import { API, choose, control, option, parts, picked, picture, rows, settings, startKit, stores, tap, type, until, type Kit } from "./helpers/dyn-t91-hands";
+import { API, choose, chosen, control, parts, picture, rows, settings, startKit, stores, tap, type, until, type Kit } from "./helpers/dyn-t91-hands";
 
 const LOOK = "screen-settings/look/", FLOW = "screen-settings/flow/name-in-reports";
 const ALL = { counter: 7, logo: "left", progress: "hidden", report: "Roof survey" };
@@ -141,7 +141,7 @@ async function screenSettings(page: Page, tab: "Look" | "Flow") {
 async function shown(page: Page) {
   await screenSettings(page, "Look");
   const counter = await control(page, LOOK + "counter-number").locator("input:not([type=hidden])").first().inputValue();
-  const logo = await picked(option(page, LOOK + "logo-alignment", "Left")), hide = await picked(option(page, LOOK + "progress", "Hide on this screen"));
+  const logo = await chosen(page, LOOK + "logo-alignment", "Left"), hide = await chosen(page, LOOK + "progress", "Hide on this screen");
   await screenSettings(page, "Flow");
   return { counter: Number(counter), logo: logo ? "left" : "not left", progress: hide ? "hidden" : "as the funnel", report: await control(page, FLOW).locator("input").first().inputValue() };
 }

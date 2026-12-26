@@ -29,7 +29,18 @@ export async function until(p: Page, there: Locator, press: () => Promise<unknow
 export const tap = (p: Page, sel: string, words?: RegExp) => p.locator(`${sel}:visible`).filter(words ? { hasText: words } : {}).first().click({ timeout: 2000 });
 export const option = (p: Page, id: string, name: string) => control(p, id).locator(`[data-insp-option="${name}"]`);
 export const picked = (one: Locator) => one.evaluate((e: Obj) => ["aria-pressed", "aria-checked", "aria-selected"].some(a => e.getAttribute(a) === "true"));
-export async function choose(p: Page, id: string, name: string) { await option(p, id, name).click(); await p.waitForTimeout(150); }
+/** Picks a choice by its words, from a list or a row of buttons. */
+export async function choose(p: Page, id: string, name: string) {
+  const list = control(p, id).locator("select").first();
+  if (await list.count()) await list.selectOption({ label: name }, { timeout: 3000 }).catch(async e => { throw new Error(`no ${name} in ${id}: ${(await list.locator("option").allTextContents()).join(" / ")} | ${String(e).slice(0, 80)}`); });
+  else await option(p, id, name).click({ timeout: 3000 }).catch(async e => { throw new Error(`no ${name} in ${id}: ${(await control(p, id).evaluate((x: Obj) => x.outerHTML)).slice(0, 900)} | ${String(e).slice(0, 80)}`); });
+  await p.waitForTimeout(150);
+}
+/** Is this choice the one that stands there? */
+export async function chosen(p: Page, id: string, name: string) {
+  const list = control(p, id).locator("select").first();
+  return await list.count() ? (await list.locator("option:checked").innerText()).trim() === name : picked(option(p, id, name));
+}
 export async function type(p: Page, id: string, value: string) {
   const box = control(p, id).locator("input:not([type=hidden]), textarea").first();
   await box.click(); await p.keyboard.press("ControlOrMeta+a"); await p.keyboard.type(value, { delay: 10 }); await p.keyboard.press("Tab"); await p.waitForTimeout(150);
