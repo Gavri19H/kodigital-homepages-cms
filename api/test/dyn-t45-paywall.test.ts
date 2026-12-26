@@ -248,7 +248,7 @@ async function visit(width: number, work: (v: Visit) => Promise<void>, deferred?
     await visible(page, "This is Pay").waitFor();
     if (deferred !== undefined) {
       await visible(page, cardName).waitFor();
-      expect(scripts[0], "software requests " + JSON.stringify(scripts)).toBe(deferred ? "Pay" : "Email");
+      expect(scripts[0], "software requests " + JSON.stringify(scripts)).toBe(deferred ? "Pay" : "Welcome");
     }
     await work({ page, confirmations, release, payment,
       charges: () => rig.side.charges.slice(initialCharges), orders: () => rig.side.purchases().slice(initialOrders),
