@@ -55,6 +55,8 @@ export class PriceSide {
   readonly walletSheets: number[] = [];
   prices: Mood = "ok";
   account: Mood = "ok";
+  /** T76 keeps the app status unchanged while the card company processes the purchase. */
+  reportPaidSubscription = true;
   /** How long the card company thinks before it tells a price, in milliseconds. */
   slow = 0;
   /** The next answer that follows a charge never reaches the page, and the line stays dead until `offline` is put back. */
@@ -206,7 +208,7 @@ export class PriceSide {
     if (request.headers.get("Authorization") !== "Bearer " + token) return Response.json({ success: false }, { status: 401 });
     if (url.pathname === "/users/profile") return Response.json({ success: true, data: { user } });
     if (url.pathname === "/stripe/subscription/status") {
-      const paid = [...this.subs.values()].find(sub => sub.intent.status === "succeeded");
+      const paid = this.reportPaidSubscription && [...this.subs.values()].find(sub => sub.intent.status === "succeeded");
       const primary = paid ? { planId: this.plans.find(plan => plan.ref === paid.price || plan.introRef === paid.price)?.appId,
         provider: "stripe", providerSubscriptionId: paid.id, status: "active" } : null;
       return Response.json({ success: true, data: { hasPrimarySubscription: !!primary, isPremium: !!primary,
@@ -530,7 +532,7 @@ export interface Setup {
   /** The PayPro shop has its keys and opens. */
   payproOpens?: boolean;
   /** A running sale: the price typed in its list, and what its coupon takes off at the card company. In cents. */
-  sale?: { typed: number; label?: string } & ({ off: number } | { coupon: SaleCoupon });
+  sale?: { typed: number; label?: string; endsAt?: string } & ({ off: number } | { coupon: SaleCoupon });
   /** T25: a half-price sale on A and E, or a promotion from the link. Omit products for an unrestricted coupon. */
   halfOff?: { products?: ("A" | "B" | "E")[]; link?: boolean; fails?: boolean };
   /** What the payment side holds for the twelve weeks; T25 puts the same amount in the editor. */
@@ -568,8 +570,8 @@ export interface Setup {
     sections(offer: string, first: string, second?: string, third?: string): {
       welcome: unknown[]; checkout: { name: string; components: unknown[] }[]; thanks: unknown[] | false;
     };
-    reply(path: string, status: number, body: Buffer): Promise<"drop" | void>;
-    partner(request: Request, response: Response): Promise<void>;
+    reply(path: string, status: number, body: Buffer, request: Request): Promise<"drop" | void>;
+    partner(request: Request, response: Response, from: "browser" | "server"): Promise<void>;
     confirm(side: PriceSide, secret: string, wallet: boolean): unknown;
     opened(url: string): Promise<"stay" | void> | void;
     /** T49 starts signed out. Only a browser request can register this buyer. */
@@ -585,6 +587,7 @@ export interface Setup {
 
 /** What `arrange` gets to work with. `card` is the card offer, `shown` the one the page sells (the same without PayPro). */
 export interface Kit {
+  env: Env;
   sqlite: SqliteDb; side: PriceSide; page: Page; card: string; shown: string; site: string; quote: Fields; buyer: { id: string; email: string; token: string };
   ok(method: string, path: string, body?: unknown): Promise<Record<string, any>>; // eslint-disable-line @typescript-eslint/no-explicit-any
   addressOf(quoteId: number, slug: string): Promise<string>;
@@ -643,10 +646,10 @@ export async function openShop(setup: Setup): Promise<Shop> {
   if (emailOffer) plan.ref = emailOffer.ref;
   const singlePlan = setup.balance || setup.terminalCheckout || custom?.single;
   const side = catalogue?.side ?? new PriceSide(singlePlan ? [plan] : setup.addon ? [plan, other, extra] : [plan, other], setup.balance, buyer);
-  const answer = custom ? async (request: Request) => {
+  const answer = custom ? async (request: Request, from: "browser" | "server" = "server") => {
     const copy = request.clone();
     const response = await side.answer(request);
-    await custom.partner(copy, response.clone());
+    await custom.partner(copy, response.clone(), from);
     return response;
   } : (request: Request) => side.answer(request);
   if (setup.sale) {
@@ -680,7 +683,7 @@ export async function openShop(setup: Setup): Promise<Shop> {
         ...(setup.addon ? [{ ...product(extra, { regular: setup.addon.typed }, "new_3"), addon: true, plan_type_label: undefined }] : [])],
       price_lists: half && !half.link ? [{ key: "new_9", name: "Sale", kind: "sale", label: "SAVE {%}", items: [
         { product: "new_1", price_cents: 1249, provider_ref: SALE }, { product: "new_3", price_cents: 499, provider_ref: SALE },
-      ] }] : setup.sale ? [{ key: "new_9", name: "Sale", kind: "sale", label: setup.sale.label,
+      ] }] : setup.sale ? [{ key: "new_9", name: "Sale", kind: "sale", label: setup.sale.label, ends_at: setup.sale.endsAt,
         items: [{ product: "new_1", price_cents: setup.sale.typed, provider_ref: SALE }] }] : [],
       codes: { from_link: !!half?.link, items: [] },
       settings: { ...(half?.link && { promo_from_link: true }), wallets: { apple_pay: setup.wallet === true, google_pay: false }, currency: money, labels: [], ltv: { enabled: false, cache_seconds: 0, timeout_ms: 2000 } },
@@ -767,7 +770,7 @@ export async function openShop(setup: Setup): Promise<Shop> {
       // The charge went through and the line drops before the page hears of it.
       if (side.dropAfterCharge && side.charges.length > before) { side.dropAfterCharge = false; side.offline = true; incoming.socket.destroy(); return; }
       const bytes = Buffer.from(await reply.arrayBuffer());
-      if (custom && await custom.reply(new URL(request.url).pathname, reply.status, bytes) === "drop") {
+      if (custom && await custom.reply(new URL(request.url).pathname, reply.status, bytes, request) === "drop") {
         // The line drops in the middle of the reply. Chromium sends a request again by itself when nothing at all came back.
         outgoing.writeHead(200, { "content-type": "application/json", "content-length": String(bytes.length) });
         outgoing.write(bytes.subarray(0, 1), () => setTimeout(() => incoming.socket.destroy(), 50));
@@ -814,7 +817,7 @@ export async function openShop(setup: Setup): Promise<Shop> {
     await setup.before?.(page);
     const promo = emailOffer?.promo ?? (half?.link ? PROMO : undefined);
     const address = await addressOf(row.id, "plans") + (promo ? "&promo=" + encodeURIComponent(promo) : "");
-    await setup.arrange?.({ sqlite, side, page, card, shown, site: "t07", quote, buyer, ok: (...asked) => ok(sqlite, ...asked), addressOf });
+    await setup.arrange?.({ env, sqlite, side, page, card, shown, site: "t07", quote, buyer, ok: (...asked) => ok(sqlite, ...asked), addressOf });
     await page.goto(address, { waitUntil: custom ? "domcontentloaded" : "load" });
     if (setup.balance) await page.locator("input:visible").first().fill(BUYER.email);
     if (!terminal && !custom) await page.getByText("See the plans").click();
@@ -826,7 +829,7 @@ export async function openShop(setup: Setup): Promise<Shop> {
 }
 
 async function connectBuyer(page: Page, buyer: Kit["buyer"], side: PriceSide, host: string,
-  answer: (request: Request) => Promise<Response>, custom: Setup["checkout"]) {
+  answer: (request: Request, from: "browser") => Promise<Response>, custom: Setup["checkout"]) {
   page.setDefaultTimeout(10_000);
   // Context routing also catches an accidental new window's first navigation.
   const target = custom?.registration ? page.context() : page;
@@ -847,7 +850,7 @@ async function connectBuyer(page: Page, buyer: Kit["buyer"], side: PriceSide, ho
     const incoming = new Request(url, { method: request.method(), headers: request.headers(), body: request.postData() });
     const reply = custom?.registration && url.pathname === "/auth/register" && request.method() === "POST"
       ? await custom.registration.register(incoming)
-      : await answer(incoming);
+      : await answer(incoming, "browser");
     return route.fulfill({ status: reply.status, headers: { ...cors, "content-type": "application/json" }, body: await reply.text() }).catch(() => {});
   });
   await page.exposeFunction("__standInCards", (operation: "read" | "pay", secret: string, wallet: boolean) =>

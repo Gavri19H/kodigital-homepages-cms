@@ -446,7 +446,8 @@ body:has([data-builder])>#lg-dyn-var-picker input{font:400 13px/1.45 var(--a-fon
 [data-builder] :is(.lg-board-shell,.lg-tpl2-shell) :is(.btn,button){font-size:13px;padding:4px 8px}
 [data-builder] .tm-shell{background:var(--a-bg);font:13px/1.45 var(--a-font);min-width:0}
 @media(max-width:640px){
-  [data-builder] .tm-shell:has(>.tm-topbar-v2 [data-insp-host-save]){height:auto}
+  [data-builder] .tm-shell:has(>.tm-topbar-v2 [data-insp-host-save]){height:auto;overflow:visible}
+  [data-builder] .tm-shell:has(>.tm-topbar-v2 [data-insp-host-save]) .builder-theme>aside:last-child{overflow:visible}
 }
 [data-builder] .builder-themes{display:grid;gap:8px;margin-bottom:12px}
 [data-builder] :is(.tm-library-nav,.lg-section-used,.lg-offer-chip-group){display:flex;gap:4px;align-items:center;flex-wrap:nowrap;min-width:0;max-width:100%;overflow-x:auto;scrollbar-width:thin}

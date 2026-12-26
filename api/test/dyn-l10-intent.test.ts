@@ -1430,6 +1430,44 @@ describe("Stripe create recovery", () => {
     expect(stripeCalls("GET", path)).toHaveLength(1);
   });
 
+  it.each([false, true])("resumes after a stored 500 and sale expiry during reconciliation (late subscription: %s)", async late => {
+    const end = Date.now() + 60_000;
+    offer.price_lists[0]!.ends_at = new Date(end).toISOString();
+    reply("GET", account + "/stripe/plans", { success: true, data: [{ ...appPlan, price: 2499 }] });
+    reply("GET", stripe + "/v1/coupons/coupon_month", { amount_off: 1250, currency: "usd", duration: "once" });
+    const full = { amountCents: 2499, currency: "usd", regularCents: 2499 };
+    const press = (shown = full) => intent({ price_list_id: sale, shown });
+    let stored: Call | undefined;
+    routes.set("POST " + stripe + path, call => {
+      if (!stored) {
+        stored = call;
+        routes.set("GET " + stripe + path, () => {
+          vi.spyOn(Date, "now").mockReturnValue(end);
+          return Response.json({ data: [], has_more: false });
+        });
+        return failed();
+      }
+      if (call.headers.get("Idempotency-Key") === stored.headers.get("Idempotency-Key")) {
+        if (call.form.toString() === stored.form.toString()) return failed();
+        return Response.json({ error: { type: "idempotency_error" } }, { status: 400 });
+      }
+      return Response.json({ ...subscription, latest_invoice: { ...subscription.latest_invoice, total: 2499 } });
+    });
+
+    expect(await (await press({ ...full, amountCents: 1249 })).json()).toEqual({ changed: full });
+    expect(keys()).toEqual([key]);
+    expect(stored!.form.get("discounts[0][coupon]")).toBe("coupon_month");
+    const original = { ...createdFor(stored!), latest_invoice: { ...subscription.latest_invoice, total: 1249 } };
+    reply("GET", stripe + path, { data: late ? [original] : [], has_more: false });
+    reply("GET", stripe + path + "/" + original.id, original);
+    const expected = { ...success, amountCents: late ? 1249 : 2499 };
+    expect(await (await press()).json()).toMatchObject(expected);
+    expect(await (await press()).json()).toMatchObject(expected);
+    expect(keys()).toEqual(late ? [key] : [key, key + "-r1"]);
+    if (!late) expect(stripeCalls("POST", path)[1]!.form.has("discounts[0][coupon]")).toBe(false);
+    expect(stripeCalls("DELETE")).toHaveLength(0);
+  });
+
   it("reads the current subscription and payment on Stripe's replay of a lost create", async () => {
     routes.set("POST " + stripe + path, () => {
       routes.set("POST " + stripe + path, () => Response.json(subscription, { headers: { "Idempotent-Replayed": " TRUE " } }));

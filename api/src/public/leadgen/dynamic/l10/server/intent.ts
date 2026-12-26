@@ -7,6 +7,7 @@ import { readEnvSecret, type Env } from "../../../../../env";
 import { safeErrorName } from "../../../../../safety/safe-error";
 import { parseSectionComponents, sectionDynPartId } from "../../../config-dto";
 import { flattenComponents, type DynamicComponentNode } from "../../../components/content-schema";
+import { saleIsOver } from "../../l8/resolve";
 import { loadProductOffer } from "../../l8/store";
 import { LG_DYN_PACKS } from "../../packs.generated";
 import type { DynPaymentOffer } from "../../registry";
@@ -218,11 +219,14 @@ async function readSelection(c: PaymentContext) {
     // A signed list can change after the ticket is issued. Never silently charge the undiscounted price.
     throw new OfferError("PRICE_LIST_NOT_ALLOWED", 403);
   }
+  // Keep both IDs for attempt replay. The dates only affect pricing a new purchase.
+  const sourceEndsAt = offer.price_lists.find(list => list.id === priceListId)?.ends_at;
   if (!useFallback) {
     const regularPriceOnly = offer.provider === "stripe" && body.mode !== "one_tap" && askedList === undefined &&
       isRecord(body.expired) && typeof body.expired.list === "string" && !!claims?.pl.includes(body.expired.list) &&
       await verifiedExpiry(c.env.DB, quote.id, body.offer_id, product.id, body.expired);
-    return { body, quoteId: quote.id, offer, product, priceListId, regularPriceOnly, fallbackSource: undefined };
+    return { body, quoteId: quote.id, offer, product, priceListId, regularPriceOnly, fallbackSource: undefined,
+      sourceEndsAt, mappedEndsAt: undefined };
   }
   const mapped = await resolveCardFallback(c.env, offer, product, priceListId);
   // A PayPro bearer and its checkout lease belong to the originating app account.
@@ -231,7 +235,18 @@ async function readSelection(c: PaymentContext) {
       mapped.offer.payment_settings.app_api_base?.replace(/\/+$/u, "") !== accountBase)) {
     throw new OfferError("FALLBACK_NOT_ALLOWED", 403);
   }
-  return { body, quoteId: quote.id, ...mapped };
+  const mappedEndsAt = mapped.offer.price_lists.find(list => list.id === mapped.priceListId)?.ends_at;
+  return { body, quoteId: quote.id, ...mapped, sourceEndsAt, mappedEndsAt };
+}
+
+function saleEnded({ sourceEndsAt, mappedEndsAt }: Selection): boolean {
+  const now = Date.now();
+  return saleIsOver(sourceEndsAt, now) || saleIsOver(mappedEndsAt, now);
+}
+
+function regularOnly(selection: Selection, expired: boolean) {
+  // Without a matching list a card fallback uses the regular price, even on a first purchase.
+  return selection.regularPriceOnly || (expired && !!selection.fallbackSource);
 }
 
 // An extra list of this offer that the signed ticket left out: the quote never applies it.
@@ -290,16 +305,19 @@ async function regularPrice(
 }
 
 async function preparePrice(env: Env, selection: Selection, deadline: number) {
-  const { offer, product, priceListId, regularPriceOnly } = selection;
+  const { offer, product, priceListId } = selection;
   const currency = offer.currency_display.toLowerCase();
-  const listItem = listItemFor(offer, priceListId, product.id);
+  const oneTap = selection.body.mode === "one_tap";
+  const stripeSubscription = offer.provider === "stripe" && product.kind === "subscription" && !product.addon_route;
+  const stripeBuy = !oneTap && stripeSubscription;
+  const ended = stripeBuy && saleEnded(selection);
+  const listItem = ended ? undefined : listItemFor(offer, priceListId, product.id);
   const offerPlanType = planTypeOf(product);
   // A standalone CMS saved-card charge has no signed L8 price selection and uses the catalog's regular price.
-  const standaloneSavedCard = selection.body.mode === "one_tap" && !selection.body.ticket && offer.provider === "stripe" && !product.addon_route;
-  const productPrice = regularPriceOnly || standaloneSavedCard ? product.regular_cents : product.first_cents ?? product.regular_cents;
-  const oneTap = selection.body.mode === "one_tap";
+  const standaloneSavedCard = oneTap && !selection.body.ticket && offer.provider === "stripe" && !product.addon_route;
+  const productPrice = regularOnly(selection, ended) || standaloneSavedCard ? product.regular_cents : product.first_cents ?? product.regular_cents;
   // The word of a return only leaves out the reading. What is charged is decided in the intent.
-  if (selection.body.returning === true || oneTap && listItem?.price_cents !== undefined || offer.provider !== "stripe" || product.kind !== "subscription" || product.addon_route) {
+  if (selection.body.returning === true || oneTap && listItem?.price_cents !== undefined || !stripeSubscription) {
     return { amountCents: listItem?.price_cents ?? productPrice, currency, planType: offerPlanType };
   }
   // Price the same branch as intent. Preview uses no buyer identity and sends no Stripe parameters.
@@ -307,13 +325,15 @@ async function preparePrice(env: Env, selection: Selection, deadline: number) {
   const names = Array.isArray(selection.body.names) ? selection.body.names : [];
   const charged = !oneTap;
   const plans = await requestedPlans(env, selection, { deadline, charged, renewalNamed: names.includes("renewal") });
-  const coupon = listItem?.provider_ref && (oneTap || !plans.trialDays)
+  const coupon = listItem?.provider_ref && (oneTap || !plans.trialDays && !saleEnded(selection))
     ? await couponTotal(env, offer, listItem.provider_ref, plans.plan, deadline, charged) : undefined;
-  const invalid = coupon?.valid === false;
   const regularCents = charged && names.includes("regular") ? await regularPrice(env, offer, plans, coupon, deadline) : undefined;
+  const expired = stripeBuy && saleEnded(selection);
+  const invalid = !expired && coupon?.valid === false;
   const { expectedFirstCharge } = buildSubscriptionParams({
     ...plans, trialDays: oneTap ? undefined : plans.trialDays,
-    couponId: invalid ? undefined : listItem?.provider_ref, isFirstTime: !regularPriceOnly && !invalid, checkout: {},
+    couponId: expired || invalid ? undefined : listItem?.provider_ref,
+    isFirstTime: !regularOnly(selection, expired) && !invalid, checkout: {},
     static: offer.label_settings, userId: "",
   });
   // App pricing can supply a missing period. Offer pricing applies a four-week billing default.
@@ -322,7 +342,7 @@ async function preparePrice(env: Env, selection: Selection, deadline: number) {
     // The typed sale price is what the operator expects the coupon to leave. The coupon itself decides.
     amountCents: expectedFirstCharge.amount ?? coupon!.amount,
     currency: expectedFirstCharge.currency.toLowerCase(), planType: useAppPeriod ? plans.planType : offerPlanType,
-    ...(regularCents !== undefined && { regularCents }),
+    ...(regularCents !== undefined && { regularCents: expired && coupon ? plans.plan.price : regularCents }),
     ...(names.includes("renewal") && plans.renewalPlan && { renewalCents: plans.renewalPlan.price }),
   };
 }
@@ -670,34 +690,51 @@ function subscriptionCreateError(cause: unknown, audited: StripeCauseAudit) {
     ? new OfferError("ATTEMPT_SUPERSEDED", 409) : new OfferError("SUBSCRIPTION_CREATE_FAILED", 502, { cause });
 }
 
+type SubscriptionParams = ReturnType<typeof buildSubscriptionParams>["createParams"] & { customer: string };
+
 async function createWithRecovery(
-  api: StripeApi, params: ReturnType<typeof buildSubscriptionParams>["createParams"] & { customer: string },
+  api: StripeApi, params: SubscriptionParams,
   idempotencyKey: string, previousIds: readonly string[], audit: RequestAudit, paypalNotActive?: () => unknown,
+  sale?: { ended: () => boolean; withoutSale: () => Promise<SubscriptionParams | PriceChanged> },
+  resumeRetry = false,
 ) {
   let headerReplay = false;
-  const create = (key: string) => api.call<Subscription>({
-    method: "POST", path: "/v1/subscriptions", params, idempotencyKey: key,
-    onIdempotentReplay: () => { headerReplay = true; },
-  });
-  let subscription: Subscription;
+  const create = async (key: string) => {
+    // Cleanup, the PayPal warning and retry reconciliation can all cross the end of a sale.
+    if (sale?.ended()) {
+      const revised = await sale.withoutSale();
+      if ("changed" in revised) return revised;
+      params = revised;
+      sale = undefined;
+    }
+    if (audit.stripePaypalDropped) params.payment_settings.payment_method_types = ["card", "link"];
+    const subscription = await api.call<Subscription>({
+      method: "POST", path: "/v1/subscriptions", params, idempotencyKey: key,
+      onIdempotentReplay: () => { headerReplay = true; },
+    });
+    return { subscription };
+  };
+  let result: { subscription: Subscription } | PriceChanged;
+  if (resumeRetry) idempotencyKey += "-r1";
   try {
-    subscription = await create(idempotencyKey).catch(async (cause: unknown) => {
+    result = await create(idempotencyKey).catch(async (cause: unknown) => {
       const types: readonly string[] | undefined = params.payment_settings.payment_method_types;
       if (!types?.includes("paypal") || !stripePaypalNotActive(cause)) throw cause;
       // The ticked PayPal is off in the Stripe account. Card and wallets still work, under their own key.
-      params = { ...params, payment_settings: { ...params.payment_settings, payment_method_types: ["card", "link"] } };
       idempotencyKey += "-np";
       audit.stripePaypalDropped = true;
       await paypalNotActive?.();
       return create(idempotencyKey);
     });
   } catch (cause) {
+    if (cause instanceof OfferError) throw cause;
     audit.stripeCause = stripeCauseAudit(cause);
     const retryKind = stripeCreateRetryKind(cause, audit.stripeCause);
     if (retryKind === undefined) throw subscriptionCreateError(cause, audit.stripeCause);
 
     let recovered: Subscription | undefined;
-    if (retryKind === "server") {
+    // A connection failure at expiry may hide an invoice we must recover before dropping the coupon.
+    if (retryKind === "server" || sale?.ended()) {
       // A failed scan or an ambiguous result must never authorize a fresh create.
       const reconciled = await scanSubscriptions(api, params.customer);
       const now = Math.floor(Date.now() / 1000);
@@ -712,20 +749,25 @@ async function createWithRecovery(
       }
     }
     if (recovered !== undefined) {
-      subscription = recovered;
+      result = { subscription: recovered };
     } else {
       // A lost response may hide a successful create. Only a reconciled server error permits -r1.
+      if (resumeRetry && retryKind === "server") throw subscriptionCreateError(cause, audit.stripeCause);
       const retryKey = retryKind === "connection" ? idempotencyKey : idempotencyKey + "-r1";
       audit.stripeCreateRetried = true;
       try {
-        subscription = await create(retryKey);
+        result = await create(retryKey);
+        if ("changed" in result && retryKind === "server") return { ...result, deferredRetry: true };
       } catch (retryCause) {
+        if (retryCause instanceof OfferError) throw retryCause;
         audit.stripeFirstCause = audit.stripeCause;
         audit.stripeCause = stripeCauseAudit(retryCause);
         throw subscriptionCreateError(retryCause, audit.stripeCause);
       }
     }
   }
+  if ("changed" in result) return result;
+  const { subscription } = result;
   if (typeof subscription?.id !== "string" || !subscription.id) throw new OfferError("SUBSCRIPTION_CREATE_INVALID", 502);
   audit.subscriptionId = subscription.id;
   const isReplay = headerReplay || previousIds.includes(subscription.id);
@@ -734,7 +776,7 @@ async function createWithRecovery(
 
 async function createSubscription(
   c: PaymentContext, api: StripeApi, selection: Selection, input: IntentInput, buyer: Buyer, plans: CheckoutPlans,
-  previous: PayAttempt | undefined, audit: RequestAudit,
+  previous: PayAttempt | undefined, audit: RequestAudit, resumeRetry: boolean,
 ): Promise<IntentConfirmation | PriceChanged> {
   const { env } = c;
   const request = c.req.raw;
@@ -790,38 +832,47 @@ async function createSubscription(
     return result;
   }
   const shown = shownTotal(selection.body);
+  const dated = selection.sourceEndsAt != null || selection.mappedEndsAt != null;
+  if (!shown && saleEnded(selection)) throw new OfferError("PLANS_UPSTREAM", 502);
   const couponId = couponFor(offer, priceListId, product.id);
   // A recovered subscription already has an invoice. Only a new press needs this comparison.
-  const checkCoupon = shown && couponId && !freeTrial;
   const renewalNamed = shown?.renewalCents !== undefined;
-  const readPrice = !freeTrial && !!shown && (selection.regularPriceOnly || !!couponId || shown.regularCents !== undefined || renewalNamed);
+  const readPrice = !freeTrial && !!shown && (selection.regularPriceOnly || dated || !!couponId || shown.regularCents !== undefined || renewalNamed);
   const deadline = priceDeadline();
   const priced = await pricedPlans(env, offer, plans, { deadline, charged: readPrice, renewalNamed });
-  const chargedPlan = priced.plan;
-  const coupon = checkCoupon ? await couponTotal(env, offer, couponId, chargedPlan, deadline) : undefined;
-  const invalid = coupon?.valid === false;
-  const built = buildSubscriptionParams({
-    ...priced, couponId: invalid ? undefined : couponId,
-    isFirstTime: !selection.regularPriceOnly && !invalid && audit.isFirstTime, checkout, userId: buyer.userId ?? "", static: settings,
-    // The registry's wallet type predates PayPal. The offer settings carry the tick through unchanged.
-    paypal: (offer.wallets as { paypal?: boolean } | undefined)?.paypal === true,
-  });
-  const plainPrice = built.branch !== "B" && built.branch !== "C";
-  const { amount, currency: chargeCurrency } = built.expectedFirstCharge;
-  // A plain offer price can still be only typed. In that case the page compares the invoice.
-  const known = !plainPrice || readPrice || plans.trialDays || offer.payment_settings?.plan_source === "app_account";
-  if (shown && known) {
-    const amountCents = amount ?? coupon!.amount;
-    const currency = chargeCurrency.toLowerCase();
-    // A lasting coupon lowers the renewal, but the crossed price alone names the undiscounted plan.
-    const regularCents = shown.regularCents === undefined ? undefined
-      : await regularPrice(env, offer, priced, shown.crossedOnly ? undefined : coupon, deadline);
-    const renewalCents = renewalNamed ? priced.renewalPlan?.price : undefined;
-    if (shown.amountCents !== amountCents || shown.currency !== currency ||
-        shown.regularCents !== regularCents || shown.renewalCents !== renewalCents) {
-      return { changed: { amountCents, currency, regularCents: regularCents ?? chargedPlan.price, renewalCents } };
+  const coupon = shown && couponId && !freeTrial && !saleEnded(selection)
+    ? await couponTotal(env, offer, couponId, priced.plan, deadline) : undefined;
+  // A lasting coupon lowers the renewal, but the crossed price alone names the undiscounted plan.
+  const namedRegular = shown?.regularCents === undefined ? undefined
+    : await regularPrice(env, offer, priced, shown.crossedOnly ? undefined : coupon, deadline);
+  const firstTime = audit.isFirstTime;
+  function quote(expired: boolean) {
+    if (expired && !shown) throw new OfferError("PLANS_UPSTREAM", 502);
+    const invalid = !expired && coupon?.valid === false;
+    const built = buildSubscriptionParams({
+      ...priced, couponId: expired || invalid ? undefined : couponId,
+      isFirstTime: !regularOnly(selection, expired) && !invalid && firstTime, checkout, userId: buyer.userId ?? "", static: settings,
+      // The registry's wallet type predates PayPal. The offer settings carry the tick through unchanged.
+      paypal: (offer.wallets as { paypal?: boolean } | undefined)?.paypal === true,
+    });
+    const plainPrice = built.branch !== "B" && built.branch !== "C";
+    // A plain offer price can still be only typed. In that case the page compares the invoice.
+    const known = !plainPrice || readPrice || plans.trialDays || offer.payment_settings?.plan_source === "app_account";
+    if (shown && known) {
+      const amountCents = built.expectedFirstCharge.amount ?? coupon!.amount;
+      const currency = built.expectedFirstCharge.currency.toLowerCase();
+      const regularCents = expired && coupon && namedRegular !== undefined ? priced.plan.price : namedRegular;
+      const renewalCents = renewalNamed ? priced.renewalPlan?.price : undefined;
+      if (shown.amountCents !== amountCents || shown.currency !== currency ||
+          shown.regularCents !== regularCents || shown.renewalCents !== renewalCents) {
+        return { changed: { amountCents, currency, regularCents: regularCents ?? priced.plan.price, renewalCents } };
+      }
     }
+    return built;
   }
+  const expired = saleEnded(selection);
+  const built = quote(expired);
+  if ("changed" in built) return built;
   for (const sub of primaries) {
     if (!retryable(sub.status)) continue;
     const state = await cancelRetryable(api, sub.id).catch(error => {
@@ -841,34 +892,45 @@ async function createSubscription(
         .bind(oldId, buyer.userId ?? buyer.email, sub.id).run();
     }
   }
-  audit.branch = built.branch;
   const idempotencyKey = `pw-sub-${idempotencyId}-${plan.planId}-${attemptId}`;
-  const params = built.createParams;
-  if (built.branch === "B") {
-    const coupon = await stripeCall<{ id: string }>(api, {
-      method: "POST", path: "/v1/coupons", params: buildOneTimeIntroCoupon(plan), idempotencyKey: idempotencyKey + "-coupon",
-    }, "COUPON_CREATE_FAILED");
-    if (typeof coupon?.id !== "string" || !coupon.id) throw new OfferError("COUPON_CREATE_INVALID", 502);
-    params.discounts = [{ coupon: coupon.id }];
+  async function subscriptionParams(built: ReturnType<typeof buildSubscriptionParams>): Promise<SubscriptionParams> {
+    audit.branch = built.branch;
+    const params = built.createParams;
+    if (built.branch === "B") {
+      const coupon = await stripeCall<{ id: string }>(api, {
+        method: "POST", path: "/v1/coupons", params: buildOneTimeIntroCoupon(plan), idempotencyKey: idempotencyKey + "-coupon",
+      }, "COUPON_CREATE_FAILED");
+      if (typeof coupon?.id !== "string" || !coupon.id) throw new OfferError("COUPON_CREATE_INVALID", 502);
+      params.discounts = [{ coupon: coupon.id }];
+    }
+    const createMetadata = Object.fromEntries(Object.entries(params.metadata).filter(([key]) => !key.startsWith("ltv13_")));
+    if (buyer.userId === undefined) delete createMetadata.userId;
+    // A typed email cannot authorize use of a previous customer's saved payment method.
+    customer ??= await createCustomer(api, customerParams, idempotencyId + "-" + attemptId, legacyCustomer);
+    const subscriptionMetadata = purchaseMetadata(offer, product, "subscription", { ...facts, ...createMetadata },
+      { ...createMetadata, [ATTEMPT_MARKER_KEY]: attemptId });
+    // Leave space for the funding and forecast stamps written at finalization.
+    const reserved = (subscriptionMetadata.card_funding ? 0 : 1) + (offer.payment_settings?.ltv?.enabled ? LTV13_KEYS.length : 0);
+    for (const [key, value] of Object.entries(input.attribution)) {
+      if (Object.keys(subscriptionMetadata).length >= 50 - reserved) break;
+      subscriptionMetadata[key] ??= value;
+    }
+    return { ...params, customer, metadata: subscriptionMetadata };
   }
-  const createMetadata = Object.fromEntries(Object.entries(params.metadata).filter(([key]) => !key.startsWith("ltv13_")));
-  if (buyer.userId === undefined) delete createMetadata.userId;
-  // A typed email cannot authorize use of a previous customer's saved payment method.
-  customer ??= await createCustomer(api, customerParams, idempotencyId + "-" + attemptId, legacyCustomer);
-  const subscriptionMetadata = purchaseMetadata(offer, product, "subscription", { ...facts, ...createMetadata },
-    { ...createMetadata, [ATTEMPT_MARKER_KEY]: attemptId });
-  // Leave space for the funding and forecast stamps written at finalization.
-  const reserved = (subscriptionMetadata.card_funding ? 0 : 1) + (offer.payment_settings?.ltv?.enabled ? LTV13_KEYS.length : 0);
-  for (const [key, value] of Object.entries(input.attribution)) {
-    if (Object.keys(subscriptionMetadata).length >= 50 - reserved) break;
-    subscriptionMetadata[key] ??= value;
-  }
-  const { subscription, isReplay } = await createWithRecovery(api, {
-    ...params, customer, metadata: subscriptionMetadata,
-  }, idempotencyKey, subscriptions.map(sub => sub.id), audit, () => reportCheckoutWarning(c, {
-    operation: "intent", code: "PAYPAL_NOT_ACTIVE", offerId: offer.id,
-    note: "PayPal is ticked on this offer but the Stripe account has PayPal turned off. Checkout offered card and wallets without PayPal.",
-  }));
+  const sale = !dated || expired ? undefined : {
+    ended: () => saleEnded(selection),
+    async withoutSale() {
+      const revised = quote(true);
+      return "changed" in revised ? revised : subscriptionParams(revised);
+    },
+  };
+  const created = await createWithRecovery(api, await subscriptionParams(built),
+    idempotencyKey, subscriptions.map(sub => sub.id), audit, () => reportCheckoutWarning(c, {
+      operation: "intent", code: "PAYPAL_NOT_ACTIVE", offerId: offer.id,
+      note: "PayPal is ticked on this offer but the Stripe account has PayPal turned off. Checkout offered card and wallets without PayPal.",
+    }), sale, resumeRetry);
+  if ("changed" in created) return created;
+  const { subscription, isReplay } = created;
   try {
     const result = confirmationResult(subscription, attemptId, firstPurchase, freeTrial);
     if (isReplay) await verifyReplayPayment(api, result);
@@ -889,7 +951,7 @@ async function createSubscription(
 }
 
 type IntentConfirmation = ReturnType<typeof confirmationResult>;
-type PriceChanged = { changed: Prices };
+type PriceChanged = { changed: Prices; deferredRetry?: boolean };
 
 function checkStoredPlan(meta: Subscription["metadata"], buyer: Buyer, attemptId: string, plans: CheckoutPlans) {
   if (!meta || meta[ATTEMPT_MARKER_KEY] !== attemptId || meta.userId !== buyer.userId || meta.planId !== plans.plan.planId) {
@@ -928,6 +990,7 @@ async function lockedIntent(
   let saved: IntentConfirmation | undefined;
   let storedPlan: PlanBinding | undefined;
   let scheduleCreateRetry: number | undefined;
+  let resumeRetry = false;
   let needsRegularPrice = false;
   if (!created) {
     if (attempt.buyerKey !== buyerKey || attempt.quoteId !== quoteId || attempt.offerId !== offer.id ||
@@ -936,10 +999,12 @@ async function lockedIntent(
     }
     if (attempt.status === "succeeded") throw new OfferError(buyer.userId ? "PURCHASE_ALREADY_ACTIVE" : "ATTEMPT_SUPERSEDED", 409);
     if (attempt.status !== "created" && attempt.status !== "requires_payment") throw new OfferError("ATTEMPT_SUPERSEDED", 409);
-    const { priceListId: previousList, fallbackSource, plan, scheduleCreateRetry: retry, ...confirmation } =
+    const { priceListId: previousList, fallbackSource, plan, scheduleCreateRetry: retry, deferredRetry, ...confirmation } =
       JSON.parse(attempt.resultJson ?? "{}") as IntentConfirmation & {
         priceListId?: string | null; fallbackSource?: Selection["fallbackSource"]; plan?: PlanBinding; scheduleCreateRetry?: number;
+        deferredRetry?: boolean;
       };
+    resumeRetry = deferredRetry === true;
     storedPlan = plan;
     scheduleCreateRetry = retry;
     if (fallbackSource?.offerId !== pricing.fallbackSource?.offerId || fallbackSource?.productId !== pricing.fallbackSource?.productId ||
@@ -991,8 +1056,14 @@ async function lockedIntent(
     }
     return saved;
   }
-  const result = await createSubscription(c, api, selection, input, buyer, plans, created ? undefined : attempt, audit);
-  if ("changed" in result) return result;
+  const result = await createSubscription(c, api, selection, input, buyer, plans, created ? undefined : attempt, audit, resumeRetry);
+  if ("changed" in result) {
+    // Keep the unused -r1 key on the same attempt so the next press can still recover the original invoice.
+    if (result.deferredRetry) await updateAttempt(c.env.DB, input.attemptId, {
+      resultJson: JSON.stringify({ ...pricing, deferredRetry: true }),
+    });
+    return { changed: result.changed };
+  }
   await updateAttempt(c.env.DB, input.attemptId, {
     status: "requires_payment", providerRef: result.subscriptionId, amountCents: result.amountCents,
     currency: result.currency, resultJson: JSON.stringify({ ...result, ...pricing, plan }),
