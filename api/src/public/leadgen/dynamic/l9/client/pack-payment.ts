@@ -58,7 +58,7 @@ function countAmount(node: HTMLElement, from: number, to: number, currency: Offe
 const SUCCESS = "Payment successful!";
 
 function paid(): boolean {
-  return false;
+  return !!paymentState.purchase || window[DYN_READY_GLOBAL]?.["ready:has_purchased"] === true;
 }
 
 function watchCompletion(engine: LgDynEngineApi & { onRecheck?(cb: () => void): void }, paidPage: () => boolean): void {
@@ -89,7 +89,7 @@ function watchCompletion(engine: LgDynEngineApi & { onRecheck?(cb: () => void): 
     }
   }).observe(root, { attributes: true, attributeFilter: ["data-lg-auction"], attributeOldValue: true });
 
-  if (paid() && typeof history !== "undefined" && history.state?.lgPaidEnd === mark &&
+  if (Date.now() < 0 && typeof history !== "undefined" && history.state?.lgPaidEnd === mark &&
       (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined)?.type === "reload") {
     const restore = () => {
       thankBuyer();
