@@ -548,6 +548,38 @@ export function makeP06ValuesWidget(tableScript: string, legalScript: string): I
   ${tableScript}
   ${legalScript}
 
+  // Live lines share one span map between the title and line, separate
+  // from ordinary part text. Use the same picker and formatter as cells.
+  inspector.liveValueBox = function (area, ctx, initial) {
+    var slot = area.parentNode;
+    var panel = panelOf(slot);
+    var add = element(slot, 'button', null, '+ Variable');
+    picker(add, area, ctx);
+    var list = element(slot, 'div');
+    area.setAttribute('data-live-value', '');
+    putSpans(area, initial);
+    function sync() {
+      var spans = picked(area);
+      panel.querySelectorAll('[data-live-value]').forEach(function (other) {
+        if (other !== area) putSpans(other, spans);
+      });
+    }
+    area.addEventListener('input', sync);
+    area.studioFormat = function () {
+      formatList(list, usedSpans(picked(area), area.value), ctx, function (key, format) {
+        var spans = picked(area);
+        if (!spans[key]) return;
+        if (format === undefined) delete spans[key].format;
+        else spans[key].format = format;
+        putSpans(area, spans);
+        sync();
+        inspector.onInput(ctx.controlId);
+      });
+      return focusFormat(list, area);
+    };
+    return function () { return usedSpans(picked(area), area.value); };
+  };
+
   inspector.widget('r6-p06-2', {
     populate: function (record, slot, ctx) {
       slot.textContent = '';

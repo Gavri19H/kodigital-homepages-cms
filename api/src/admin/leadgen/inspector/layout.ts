@@ -189,9 +189,7 @@ export const inspectorLayoutScript = `(function () {
       var room = group.offsetWidth;
       if (!room) return;
       var labels = list.map(choiceText);
-      var partial = group.closest('[data-look-preset],[data-insp-control$="/border"]') &&
-        !list.some(function (item) { return item.checked || item.getAttribute('aria-pressed') === 'true'; });
-      var form = !partial && fits(labels.map(function (label) { return Object.hasOwn(listNames,label) ? listNames[label] : label; }), room) ? 'joined' : 'list';
+      var form = fits(labels.map(function (label) { return Object.hasOwn(listNames,label) ? listNames[label] : label; }), room) ? 'joined' : 'list';
       list.forEach(function (item, i) {
         var label = labels[i];
         if (item.dataset.inspOption && Object.hasOwn(listNames,label) && item.lastChild && item.lastChild.nodeType === 3 && item.lastChild.data !== listNames[label]) item.lastChild.data = listNames[label];
@@ -594,6 +592,7 @@ export const inspectorLayoutScript = `(function () {
           if (text === 'Source' && el.closest('[data-insp-control$="/answers-come-from"]') && !el.children.length) el.toggleAttribute('data-studio-explanation',true);
           if (/^(em|rem|x|number|custom)$/.test(text) && !el.closest('[data-look-control]')) return;
           var short = Object.hasOwn(wordsFor,text) ? wordsFor[text] : text;
+          if (text === 'disabled' && el.querySelector('[data-choice-disabled]')) short = 'Disabled';
           if (entry.dataset.inspEntry === 'part-trust' && (text === 'Box colour' || el.closest('[data-look-key="box.fill.colour"]') && text === 'Fill colour')) short = 'Background colour';
           if (el.matches('.form-label') && text === 'Overlay colour' && el.closest('[data-insp-control="part-beforeafter/style/overlay-colour"]')) short = 'Label colour';
           if (el.matches('.form-label') && text === 'Fill colour' && el.closest('[data-insp-control="part-ring-loader/style/fill-colour"]')) short = 'Ring colour';
@@ -688,23 +687,9 @@ export const inspectorLayoutScript = `(function () {
           link.href = url;
         }
       });
-      var avatar = entry.querySelector('[data-p10-rating-variable]');
-      if (avatar && !avatar.hasAttribute('data-entry-list')) {
-        avatar.setAttribute('data-entry-list','');
-        var carrier = entry.querySelector('[data-l6-rating-avatar] [data-dyn-pick-only]');
-        if (carrier) carrier.addEventListener('change', function () {
-          var spans = JSON.parse(carrier.getAttribute('data-dyn-spans') || '{}');
-          var selected = Object.keys(spans).find(function (key) { return carrier.value === '{{v:' + key + '}}'; });
-          if (!selected || avatar.value === spans[selected].var) return;
-          var ref = spans[selected].var;
-          if (!Array.from(avatar.options).some(function (option) { return option.value === ref; })) {
-            var preview = carrier.lgDynVarPreview;
-            avatar.add(new Option(preview && preview.labels && preview.labels[ref] || 'Selected value', ref));
-          }
-          avatar.value = ref;
-          avatar.dispatchEvent(new Event('change', { bubbles:true }));
-        });
-      }
+      entry.querySelectorAll('[data-p10-rating-variable]').forEach(function (select) {
+        if (!select.hasAttribute('data-entry-list')) select.setAttribute('data-entry-list','');
+      });
       var small = entry.querySelector('[data-insp-control="part-highlight/content/small-line"] input');
       if (small && small.placeholder !== 'e.g. Published in a journal') small.placeholder = 'e.g. Published in a journal';
       // Highlight's number picker has its own range and format handlers.
@@ -849,11 +834,11 @@ export const inspectorLayoutScript = `(function () {
             }
           }
         });
-        entry.querySelectorAll('[data-l2=units-start-row]:has(>label:not([hidden])>input[type=radio])').forEach(function (row) {
+        entry.querySelectorAll(':is([data-l2=units-start-row],[data-l2=units-start-row]>.lg-insp-control):has(>label:not([hidden])>input[data-l2=units-start])').forEach(function (row) {
           var group = document.createElement('div');
           group.setAttribute('role','radiogroup');
           group.setAttribute('aria-label','Start in');
-          row.querySelectorAll(':scope > label:has(>input[type=radio])').forEach(function (label) { group.appendChild(label); });
+          row.querySelectorAll(':scope > label:has(>input[data-l2=units-start])').forEach(function (label) { group.appendChild(label); });
           row.appendChild(group);
         });
         Array.prototype.forEach.call(entry.querySelectorAll('[role=radiogroup]'), shapeRadios);

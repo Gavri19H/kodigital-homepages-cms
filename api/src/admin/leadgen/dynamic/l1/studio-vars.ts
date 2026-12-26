@@ -223,7 +223,7 @@ ${v2 ? `    // X7: each answer's own text in the part's answer list (Studio's ch
     return classic.concat(answerTexts, engine.textFields().filter(function (field) {
 ` : `    return classic.concat(engine.textFields().filter(function (field) {
 `}      var id = controlId(field);
-      if (!id) return false;
+      if (!id || field.hasAttribute('data-live-value')) return false;
 ${v2 ? `      // X7 (C-30): the server marks every text box visitors see (inspector/value-fields.ts). A marked
       // panel uses that classification; an unmarked one keeps the name rules below.
       if (view.root.closest('[data-insp-entry]') && view.root.closest('[data-insp-entry]').querySelector('[data-insp-values]')) {

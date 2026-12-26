@@ -200,9 +200,13 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       const outstanding = all().find(same(h));
       if (message && outstanding && isTiming(outstanding)) {
         reasons[id(outstanding)] = failed;
-        revealTiming(outstanding);
+        // Background replies belong to the original row. Only an explicit
+        // Save may navigate away from another selection.
+        const host = root.ownerDocument.querySelector("[data-insp-entry]:not([hidden]) [data-part-start]");
+        if (host?.dataset.partStart === h.qid && !host.closest("[data-insp-tab]")?.hidden &&
+            !host.contains(root.ownerDocument.activeElement)) timingError(outstanding, host);
       } else {
-        if (isTiming(h)) timingNotice?.remove();
+        if (isTiming(h) && timingNotice?.closest("[data-part-start]")?.dataset.partStart === h.qid) timingNotice.remove();
         show(h.qid, h.role, message);
       }
       // Reset can expose a surviving original shortcut (e.g. one side of
@@ -316,7 +320,9 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       host.activePress = press;
       void press?.then(() => { if (host.activePress === press) host.activePress = undefined; });
     }, true);
-    const values = { ...node.look?.[role], ...pending()?.edits };
+    const refused = pending();
+    if (refused && reasons[id(refused)] && isTiming(refused)) desktop = editedKey(refused).endsWith("@desktop");
+    const values = { ...node.look?.[role], ...refused?.edits };
     let updateOtherRow: (() => void) | undefined;
     // The controls can already be used while inherited values are read.
     // A change made during that read belongs to the device it was typed on.
@@ -336,7 +342,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       if (!supported || !host.isConnected) return;
       models[role] = data.model;
       inherited.set(qid + ":" + role, data.grey || {});
-      for (const key of Object.keys(data.values || {})) if (!touched.has(key)) values[key] = data.values[key];
+      for (const key of Object.keys(data.values || {})) if (!touched.has(key) && !Object.hasOwn(refused?.edits ?? {}, key)) values[key] = data.values[key];
     })().catch(() => { supported = false; });
     const store = (key: string, value: any) => {
       if (supported) change(at, key, value);
@@ -355,12 +361,12 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       const start = "motion.in.start" + suffix, delay = "motion.in.delay_ms" + suffix;
       const motion = { start: "show", delay_s: 0, ...inspector.partMotion(node, role, values) };
       const draft = { props: { dyn: { motion } } };
-      for (const child of Array.from<any>(host.children)) child.remove();
+      host.textContent = "";
       const edit = (key: string, value: unknown) => {
         if (suffix && !supported) return;
         values[key] = value;
         touched.add(key);
-        timingNotice?.remove();
+        if (timingNotice && host.contains(timingNotice)) timingNotice.remove();
         const ticket = Symbol();
         latestTiming.set(address(key), ticket);
         if (loaded) store(key, value);
@@ -394,7 +400,11 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
         if (!latest) return;
         sync(latest, motion);
       };
-      const toggle = add(host, "button", "Desktop");
+      const toggle = add(host, "button");
+      toggle.setAttribute("aria-label", "Desktop");
+      toggle.title = "Desktop";
+      toggle.setAttribute("data-look-desktop", "");
+      toggle.innerHTML = '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="1.5" y="2" width="13" height="9" rx="1.5"/><path d="M8 11v3m-4 0h8"/></svg>';
       toggle.type = "button";
       toggle.setAttribute("data-timing-desktop", "");
       toggle.disabled = !loaded || (!supported && !desktop);
@@ -402,6 +412,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       toggle.addEventListener("click", () => { desktop = !desktop;
         if (!supported) {
           for (const child of Array.from<any>(host.children)) child.remove();
+          host.textContent = host.dataset.caption;
           original();
         } else drawTiming(); });
       const rows = Array.from<any>(host.children);
@@ -411,10 +422,20 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
         row.setAttribute("data-look-editing", key);
         rows[index].before(row);
         row.appendChild(rows[index]);
-        if (values[key] == null) continue;
-        const dot = add(row, "span", "●");
+        const heading = index ? rows[index] : row.insertBefore(add(row, "div"), rows[index]);
+        if (!index) {
+          heading.setAttribute("data-timing-heading", "");
+          add(heading, "span", host.dataset.caption).setAttribute("data-part-caption", "");
+          heading.appendChild(toggle);
+        }
+        // An unresolved device may have an override. Keep its Reset
+        // visible but inert until support and the actual value are known.
+        if (values[key] == null && !(suffix && !supported && index === 0)) continue;
+        const dot = add(heading, "span", "●");
+        heading.prepend(dot);
+        dot.hidden = values[key] == null;
         dot.setAttribute("data-here-dot", "");
-        const reset = add(row, "button", "Reset");
+        const reset = add(heading, "button", "Reset");
         reset.type = "button";
         reset.setAttribute("data-look-reset", "");
         reset.addEventListener("click", () => { edit(key, null); if (host.isConnected) drawTiming(); });
@@ -453,6 +474,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
         if (supported || desktop) drawTiming();
         else {
           for (const child of Array.from<any>(host.children)) child.remove();
+          host.textContent = host.dataset.caption;
           original();
         }
       }

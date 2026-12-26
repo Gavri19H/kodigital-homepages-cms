@@ -126,6 +126,18 @@ function timelineScript(builder: boolean): string {
       if (state.content.components.indexOf(nodes[index]) === -1) row.setAttribute('data-timing-inside', '');
       var label = document.createElement('span');
       label.textContent = labels[index];
+      label.tabIndex = 0;
+      label.setAttribute('role', 'button');
+      function pick() { window.__studio.openSection('Timing', nodes[index].question_id); }
+      row.addEventListener('click', function (event) {
+        if (!event.target.closest('[data-part-start]')) pick();
+      });
+      label.addEventListener('keydown', function (event) {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        pick();
+        host.querySelector('[aria-current] [role=button]')?.focus();
+      });
       var range = document.createElement('span');
       range.textContent = timing.start === null ? 'On scroll' : timing.start + ' s to ' + timing.end + ' s';
       row.appendChild(label);

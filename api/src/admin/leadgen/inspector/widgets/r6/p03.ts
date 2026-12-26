@@ -467,6 +467,18 @@ const fieldScript = `
     var saved = readPath(record, path) || '';
     var area = element(slot, 'textarea', fieldLabel(ctx));
     area.value = saved;
+    if (api.liveValueBox && slot.closest('[data-builder-studio]')) {
+      var initial = readPath(record, live + '.spans') || {};
+      var readSpans = api.liveValueBox(area, ctx, initial);
+      slot.saveField = function (scratch) {
+        if (area.value !== saved) writePath(scratch, path, area.value || undefined);
+        var spans = readSpans();
+        Object.keys(spans).forEach(function (key) {
+          if (JSON.stringify(initial[key]) !== JSON.stringify(spans[key])) writePath(scratch, live + '.spans.' + key, spans[key]);
+        });
+      };
+      return;
+    }
     var added = new Map();
     var select = element(slot, 'select', 'Insert a value');
     loadPicker(select, slot, ctx, '', false);

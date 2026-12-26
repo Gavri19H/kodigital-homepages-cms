@@ -62,7 +62,7 @@ export const partCaptions: Readonly<Record<string, string>> = {
   "Show a currency sign before the number": "Currency prefix",
   "Filled part of the track": "Filled track",
   "Handle and icon colour": "Handle colour",
-  "Default date from today": "Days from today",
+  "Default date from today": "Weeks from today",
   "If the date is outside the limits, say": "Date error",
   "Add a \"No specific date\" answer": "Allow unspecified date",
   "Live line under the date": "Live date line",
