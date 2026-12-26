@@ -13,8 +13,7 @@ function watch() {
     const special = w.document.querySelector('[data-question-id="s_special"]'), bar = special?.closest('[data-lg-stick], [data-component-type="Stack"]') ?? null;
     if (id === "s_bar") return bar;
     if (id !== "s_timer") return w.document.querySelector(`[data-question-id="${id}"]`);
-    // The digits: the innermost box of the bar that reads like 9:49.
-    return !bar ? null : ([...bar!.querySelectorAll("*")] as Obj[]).filter(e => /^\d{1,2}\s*:\s*\d{2}$/.test(String(e.innerText ?? "").trim())).pop() || null;
+    return bar ? (bar as Obj).querySelector("[data-lg-timer-digits]") : null;
   };
   w.__t74at = at;
   const visible = (e: Obj | null) => {
@@ -106,7 +105,7 @@ describe.skipIf(!hasBrowser).each(WIDTHS)("T74.3 The bar waits for its turn, at 
     const secs = (said: string) => { const [, m, s] = /(\d+)\D+(\d{2})/.exec(said) ?? []; return Number(m) * 60 + Number(s); };
     expect(Math.abs(secs(one.clock) - 589), one.clock).toBeLessThanOrEqual(1);
     await page.waitForTimeout(3000);
-    const later = await page.evaluate(() => String(globalThis.__t74at("s_timer")?.innerText ?? ""));
+    const later = await page.evaluate(() => String(globalThis.__t74at("s_timer")?.innerText ?? "").replace(/\s+/g, "")) as string;
     expect(secs(one.clock) - secs(later), `${one.clock} and then ${later}`).toBeGreaterThanOrEqual(2);
     await picture(page, "3-bar-after");
     // Row 2.
