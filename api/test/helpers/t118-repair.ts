@@ -1,5 +1,5 @@
-import type { Page } from "playwright";
-import { judge, twice, type Finding } from "./cms-design";
+import type { Locator, Page } from "playwright";
+import { judge, noteBreak, twice, type Finding } from "./cms-design";
 
 export const groups = "[data-part-group]";
 export const head = groups + " > summary";
@@ -165,8 +165,10 @@ export async function review(page: Page, view: Surface): Promise<Finding[]> {
       checkEdges(e,name);
       if (view.kind==="tools") {
         if (intersects(r,frame)) fail("Canvas","tool on phone",[name,r,frame]);
-        const first=box(items[0]);
-        if (Math.abs((r.top+r.bottom-first.top-first.bottom)/2)>2)
+        const second = win.innerWidth===390 && /^\+\s*Add choice$/i.test(name);
+        // For a question with only one action, the device selector is row one.
+        const first=box(second && items.length===1 ? doc.querySelector(".studio-canvas-switch") : items[0]);
+        if (second ? r.top<first.bottom-0.5 : Math.abs((r.top+r.bottom-first.top-first.bottom)/2)>2)
           fail("Layout","tools on separate rows",[name,r,first]);
       } else if (view.kind==="live") {
         const first=box(items[0]);
@@ -222,4 +224,298 @@ export async function review(page: Page, view: Surface): Promise<Finding[]> {
   const shared=await judge(page,{root:view.root,fits:view.kind==="live"});
   return [...issues, ...twice(names), ...shared.filter(f=>!(view.kind==="tools" &&
     f.rule==="Phone and computer" && f.says.startsWith("stands past the edge: ")))];
+}
+
+// T118 repair. Compare to ink and clickable controls, including neighbours.
+// Feed this the actual painted strips (not the rectangle enclosed by a ring).
+type Bounds118 = { left: number; top: number; right: number; bottom: number };
+type Mark118 = Bounds118 & { name: string };
+function pickedClearance(
+  part: Bounds118, phone: Bounds118, frames: Bounds118[],
+  marks: Mark118[], letters: Mark118[], shortText: boolean,
+) {
+  const errors: string[] = [];
+  for (const frame of frames) for (const edge of ["top", "bottom", "left", "right"] as const) {
+    const sign = edge === "top" || edge === "left" ? 1 : -1;
+    const gap = (part[edge] - frame[edge]) * sign;
+    const room = (part[edge] - phone[edge]) * sign;
+    if (gap > 4.55 || gap < Math.max(0, Math.min(4, room)) - .55)
+      errors.push(`frame ${edge} ${gap}px outside, room ${room}px, expected 4px`);
+  }
+  for (const mark of marks) {
+    if (shortText && /side handle/.test(mark.name) && (part.bottom - part.top) < 24)
+      errors.push(`short Text has ${mark.name}`);
+    for (const r of letters) if (Math.min(mark.right, r.right) > Math.max(mark.left, r.left) + .1 &&
+        Math.min(mark.bottom, r.bottom) > Math.max(mark.top, r.top) + .1)
+      errors.push(`${mark.name} covers ${r.name} ${JSON.stringify({mark, r})}`);
+  }
+  return errors;
+}
+
+function pickedColour(paints: string[], ring: string | null, older: boolean) {
+  const orange = (value: string) => [...value.matchAll(/rgba?\((\d+), (\d+), (\d+)/g)]
+    .some(([, r, g, b]) => Number(r) > 175 && Number(g) > Number(b) + 25 && Number(r) > Number(g) + 25);
+  if (older) return ring==="rgb(232, 93, 38)" ? [] : [`older editor answer ring ${ring}, expected orange`];
+  const errors = paints.filter(orange).map(s => `orange canvas mark ${s}`);
+  if (ring !== null && ring !== "rgb(27, 58, 92)") errors.push(`picked answer ring ${ring}, expected #1B3A5C`);
+  return errors;
+}
+
+export const refusedTile = {
+  "Pop-up": "First set Show as to A pop-up, in Content.",
+  "Answer toast": "First pick a question with answers.",
+} as const;
+
+type Picked = "inside" | "card" | "next" | "route";
+type CanvasSelectors = {frame:string; phone:string; tags:string};
+const pond = '[data-lg-choice="pond"]';
+
+// Work in unscaled iframe pixels. Include the inert corner squares as well
+// as live resize handles. A CSS outline lives outside its DOM rectangle.
+async function decoration(page:Page, id:Picked, selectors:CanvasSelectors) {
+  const state=await page.evaluate(({id,selectors,pond})=>{
+    const outer=(globalThis as any).document, iframe=outer.querySelector(selectors.frame);
+    const doc=iframe.contentDocument, win=doc.defaultView;
+    const css=(e:any)=>win.getComputedStyle(e);
+    const visible=(e:any)=>e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) &&
+      e.getBoundingClientRect().width>0 && e.getBoundingClientRect().height>0;
+    const bounds=(r:Bounds118,by=0)=>({left:r.left-by,top:r.top-by,right:r.right+by,bottom:r.bottom+by});
+    const root=doc.querySelector('[data-question-id="'+id+'"]');
+    const part=bounds(root.getBoundingClientRect());
+    if (part.right===part.left && id==="route") {
+      const choices=[...root.querySelectorAll("[data-lg-choice]")].map(e=>e.getBoundingClientRect());
+      Object.assign(part,{left:Math.min(...choices.map(r=>r.left)),right:Math.max(...choices.map(r=>r.right)),
+        top:Math.min(...choices.map(r=>r.top)),bottom:Math.max(...choices.map(r=>r.bottom))});
+    }
+    const phone={left:0,top:0,right:win.innerWidth,bottom:win.innerHeight};
+    const marks:Mark118[]=[], letters:Mark118[]=[], frames:Bounds118[]=[], paints:string[]=[];
+    const faults:string[]=[];
+    if (!(part.right>part.left && part.bottom>part.top)) faults.push("empty picked part "+JSON.stringify(part));
+    const addFrame=(r:Bounds118,w:number)=>{
+      frames.push(r);
+      marks.push({...r,name:"top frame",bottom:r.top+w},{...r,name:"bottom frame",top:r.bottom-w},
+        {...r,name:"left frame",right:r.left+w},{...r,name:"right frame",left:r.right-w});
+    };
+    const chrome=selectors.tags+",[data-selection-chrome],[data-m04-height-handle],[data-resize-handle],[data-field-resize-handle],[data-width-handle]";
+    const ignore=chrome+",[data-choice-ghost],[data-choice-x],script,style,option,template";
+    const words=doc.createTreeWalker(doc.body,4);
+    const range=doc.createRange();
+    while (words.nextNode()) {
+      const n=words.currentNode, el=n.parentElement;
+      if (!n.data.trim() || el.closest(ignore) || css(el).visibility!=="visible" || el.closest("[hidden]") ||
+          css(el).display!=="contents" && !el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) continue;
+      for (let i=0;i<n.length;i++) {
+        if (!n.data[i].trim()) continue;
+        range.setStart(n,i); range.setEnd(n,i+1);
+        for (const r of range.getClientRects()) if (r.width && r.height)
+          letters.push({...bounds(r),name:n.data.trim()+" ["+i+"]"});
+      }
+    }
+    const crosses=[...doc.querySelectorAll("[data-choice-x]")].filter(visible);
+    for (const el of crosses) {
+      const r=el.getBoundingClientRect();
+      letters.push({...bounds(r),name:"× "+el.dataset.choiceX});
+      const hit=doc.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+      if (!el.contains(hit)) faults.push("× "+el.dataset.choiceX+" hit "+hit?.outerHTML.slice(0,150));
+    }
+    if (id==="route" && (crosses.length!==3 || !crosses.some(e=>e.dataset.choiceX==="pond")))
+      faults.push("expected three × buttons, got "+JSON.stringify(crosses.map(e=>e.dataset.choiceX)));
+    for (const e of [root,...doc.querySelectorAll(chrome+",[data-choice-x],.studio-choice-selected,[data-choice-ghost]")]) {
+      if (!visible(e)) continue;
+      const r=e.getBoundingClientRect(), s=css(e);
+      const outline=parseFloat(s.outlineWidth), border=parseFloat(s.borderTopWidth);
+      const tag=e.matches(selectors.tags) || e.hasAttribute("data-selection-chrome") &&
+        (!!e.textContent.trim() || !!e.getAttribute("aria-label") && win.getComputedStyle(e,"::after").content!=="none");
+      const fields=[s.boxShadow];
+      if (outline) fields.push(s.outlineColor);
+      if (e!==root && !e.matches("[data-lg-choice]")) {
+        fields.push(s.backgroundColor,s.backgroundImage,s.color);
+        for (const edge of ["Left","Right","Top","Bottom"])
+          if (parseFloat(s["border"+edge+"Width"])) fields.push(s["border"+edge+"Color"]);
+      }
+      for (const pseudo of ["::before","::after"]) {
+        const ps=win.getComputedStyle(e,pseudo);
+        if (ps.content!=="none" && ps.display!=="none")
+          fields.push(ps.color,ps.backgroundColor,ps.boxShadow,ps.borderColor);
+      }
+      paints.push((e.className || e.tagName)+" "+fields.join(" "));
+      if (e.matches("[data-choice-x],[data-lg-choice],[data-choice-ghost]")) continue;
+      if (tag) {
+        marks.push({...bounds(r),name:"name tag "+(e.getAttribute("aria-label") || e.innerText)});
+      } else if (outline && s.outlineStyle!=="none" && s.outlineColor!=="rgba(0, 0, 0, 0)") {
+        addFrame(bounds(r,outline+parseFloat(s.outlineOffset)),outline);
+      } else if (e!==root && border && r.width>part.right-part.left-12 && r.height>part.bottom-part.top-12) {
+        addFrame(bounds(r),border);
+      } else if (e!==root) {
+        const mid=Math.abs(r.top+r.bottom-part.top-part.bottom)<2 &&
+          Math.min(Math.abs(r.left+r.right-2*part.left),Math.abs(r.left+r.right-2*part.right))<28;
+        marks.push({...bounds(r),name:(mid ? "side handle " : "handle ")+marks.length});
+      }
+    }
+    if (!marks.some(m=>m.name.startsWith("name tag"))) faults.push("no visible name tag");
+    if (!frames.length) faults.push("no visible selection frame "+JSON.stringify({part,marks}));
+    if (!letters.length) faults.push("no letters");
+    if (id!=="route") {
+      const extra=[...outer.querySelectorAll("[data-studio-selection-toolbar] button"),...doc.querySelectorAll("button,[data-choice-ghost]")]
+        .filter(e=>visible(e) && /^\+\s*Add choice$/i.test(e.innerText.trim()));
+      if (extra.length) faults.push("Add choice without an answer question "+extra.length);
+    }
+    const answer=doc.querySelector(pond);
+    const ring=id!=="route" ? null : answer && visible(answer) && parseFloat(css(answer).outlineWidth)>0
+      ? String(css(answer).outlineColor) : "missing";
+    return {part,phone,marks,frames,letters,paints,ring,faults};
+  },{id,selectors,pond});
+  const {part,phone,marks,frames,letters,paints,ring,faults}=state;
+  faults.push(...pickedClearance(part,phone,frames,marks,letters,id==="inside"));
+  return {faults,colour:pickedColour(paints,ring,false)};
+}
+
+// Test hit targets in BOTH documents. Scrolling is necessary for Lake's tall
+// picture. Preserve the original selection and scroll position for the next
+// assertion. In particular, don't scroll a covered line out from under a tool.
+export async function readable(page:Page, selectors:CanvasSelectors, trail:boolean) {
+  return page.evaluate(({selectors,trail})=>{
+    const outer=(globalThis as any).document, frame=outer.querySelector(selectors.frame);
+    const doc=frame.contentDocument, pane=outer.querySelector(selectors.phone);
+    const held=new Map<any,number>();
+    for (let e=frame;e;e=e.parentElement) held.set(e,e.scrollTop);
+    held.set(doc.scrollingElement,doc.scrollingElement.scrollTop);
+    const missing=new Set(trail ? ["Pick a trail","Hill","Pond","Wood","End of trail"] :
+      ["Read every word above the card","Inside","Right","Town","Continue"]);
+    const errors:string[]=[];
+    const range=doc.createRange(), walker=doc.createTreeWalker(doc.body,4);
+    try {
+      while (walker.nextNode()) {
+        const node=walker.currentNode, owner=node.parentElement, label=node.data.trim();
+        if (!label || owner.closest(selectors.tags+",[data-selection-chrome],[data-choice-ghost],[data-choice-x],script,style,option,template")) continue;
+        range.selectNodeContents(node);
+        if (!range.getClientRects().length || !range.getBoundingClientRect().width) continue;
+        if (!owner.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) &&
+            doc.defaultView.getComputedStyle(owner).display!=="contents") continue;
+        missing.delete(label);
+        for (let i=0;i<node.length;i++) {
+          if (!node.data[i].trim()) continue;
+          range.setStart(node,i); range.setEnd(node,i+1);
+          const r=range.getBoundingClientRect();
+          if (!r.width || !r.height) continue;
+          const x=r.left+r.width/2, y=r.top+r.height/2;
+          const project=()=>{
+            const f=frame.getBoundingClientRect(), scale=f.width/frame.offsetWidth;
+            return {x:f.left+(frame.clientLeft+x)*scale,y:f.top+(frame.clientTop+y)*scale};
+          };
+          const p=pane.getBoundingClientRect();
+          let at=project();
+          if (at.y<=Math.max(0,p.top+pane.clientTop) ||
+              at.y>=Math.min(outer.defaultView.innerHeight,p.top+pane.clientTop+pane.clientHeight)) {
+            owner.scrollIntoView({block:"center",inline:"nearest",behavior:"instant"});
+            at=project();
+          }
+          const hit=doc.elementFromPoint(x,y), above=outer.elementFromPoint(at.x,at.y);
+          if (hit!==owner || above!==frame) {
+            errors.push("letter covered "+JSON.stringify({label,i,x,y,at,owner:owner.tagName,
+              hit:hit?.outerHTML.slice(0,160),above:above?.tagName}));
+            break;
+          }
+        }
+      }
+    } finally { for (const [e,y] of held) e.scrollTop=y; }
+    if (missing.size) errors.push("no painted letters for "+JSON.stringify([...missing]));
+    return errors;
+  },{selectors,trail});
+}
+
+export async function pickedDesign(page:Page, id:Picked, selectors:CanvasSelectors) {
+  const frame=page.frameLocator(selectors.frame);
+  const measured=await decoration(page,id,selectors);
+  const errors=[...measured.faults,...measured.colour,...await readable(page,selectors,id==="route")];
+  const screen="canvas-phone "+page.viewportSize()!.width+" "+id;
+  const settle=()=>page.evaluate("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))");
+  if (id==="route") {
+    const answer=frame.locator(pond);
+    const original=await answer.evaluate((e:any)=>{
+      const was=e.getAttribute("style");
+      e.style.setProperty("transition","none","important");
+      e.style.setProperty("outline","2px solid #e85d26","important");
+      return was as string|null;
+    });
+    try {
+      await settle();
+      const after=await decoration(page,id,selectors);
+      const red=after.colour.find(s=>s.startsWith("picked answer ring") && !measured.colour.includes(s));
+      if (red) noteBreak("Canvas",screen+" orange ring",red);
+      else errors.push("orange ring break did not produce a new finding "+JSON.stringify(after.colour));
+    } finally {
+      await answer.evaluate((e:any,was)=>was===null ? e.removeAttribute("style") : e.setAttribute("style",was),original);
+    }
+    // A transparent hit target keeps every text rectangle unchanged.
+    await frame.locator('[data-question-id="trail_end"]').evaluate((e:any)=>{
+      const doc=e.ownerDocument, range=doc.createRange(); range.selectNodeContents(e);
+      const r=range.getBoundingClientRect(), cover=doc.createElement("div");
+      cover.id="lakeCover";
+      cover.style.cssText="position:fixed!important;left:"+r.left+"px!important;top:"+r.top+"px!important;width:"+r.width+
+        "px!important;height:"+r.height+"px!important;z-index:2147483647!important;pointer-events:auto!important";
+      doc.body.appendChild(cover);
+    });
+    try {
+      await settle();
+      const red=(await readable(page,selectors,true)).find(s=>s.includes("End of trail") && s.startsWith("letter covered") && !errors.includes(s));
+      if (red) noteBreak("Canvas",screen+" transparent cover over End of trail",red);
+      else errors.push("missed cover over End of trail");
+    } finally { await frame.locator("#lakeCover").evaluate((e:any)=>e.remove()); }
+  }
+  if (id==="inside") {
+    // Reproduce the five-pixel error even when a particular handle is
+    // smaller, or the current font leaves more than five pixels of leading.
+    const handle=await frame.locator('[data-question-id="inside"]').evaluateHandle((e:any)=>{
+      const d=e.ownerDocument, walker=d.createTreeWalker(e,4);
+      while (walker.nextNode() && !walker.currentNode.data.trim()) { /* first letter */ }
+      const range=d.createRange(); range.setStart(walker.currentNode,0); range.setEnd(walker.currentNode,1);
+      const r=range.getBoundingClientRect();
+      const h=d.createElement("div");
+      h.setAttribute("data-selection-chrome","1");
+      h.style.cssText="position:fixed!important;width:8px!important;height:8px!important;left:"+r.left+"px!important;top:"+
+        (r.top-8)+"px!important;background:#1B3A5C!important;pointer-events:none!important;transition:none!important";
+      d.body.appendChild(h);
+      return h;
+    });
+    try {
+      await settle();
+      const before=await decoration(page,id,selectors);
+      await handle.evaluate((h:any)=>h.style.setProperty("top",parseFloat(h.style.top)+5+"px","important"));
+      await settle();
+      const after=await decoration(page,id,selectors);
+      const red=after.faults.find(s=>s.includes("handle") && s.includes("covers Inside") && !before.faults.includes(s));
+      if (red) noteBreak("Canvas",screen+" handle moved 5 px inwards",red);
+      else errors.push("missed inward handle "+JSON.stringify(after.faults));
+    } finally { await handle.evaluate((h:any)=>h.remove()); await handle.dispose(); }
+  }
+  if (errors.length) throw Error("Canvas "+screen+" "+JSON.stringify(errors));
+}
+
+export async function olderRing(page:Page, frame:string) {
+  const answer=page.frameLocator(frame).locator(pond);
+  await answer.waitFor({timeout:6000});
+  const at=await canvasPoint(answer);
+  await page.mouse.click(at.x,at.y);
+  await answer.evaluate((e:any)=>e.ownerDocument.fonts.ready.then(()=>true));
+  await page.evaluate("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))");
+  const ring=await answer.evaluate((e:any)=>{
+    const s=e.ownerDocument.defaultView.getComputedStyle(e);
+    return parseFloat(s.outlineWidth)>0 ? String(s.outlineColor) : "missing";
+  });
+  const errors=pickedColour([],ring,true);
+  if (errors.length) throw Error("Canvas "+JSON.stringify(errors));
+}
+
+// The phone scales the entire iframe. Convert the actual inner hit target
+// to mouse coordinates after scrolling the pane and the editor.
+export async function canvasPoint(target:Locator) {
+  await target.scrollIntoViewIfNeeded({timeout:3500});
+  return target.evaluate((e:any)=>{
+    const iframe=e.ownerDocument.defaultView.frameElement;
+    const f=iframe.getBoundingClientRect(), scale=f.width/iframe.offsetWidth;
+    const r=e.getBoundingClientRect();
+    return {x:f.left+(iframe.clientLeft+r.left+r.width/2)*scale,
+      y:f.top+(iframe.clientTop+r.top+r.height/2)*scale};
+  });
 }

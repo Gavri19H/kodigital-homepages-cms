@@ -3,7 +3,7 @@ import type { Locator, Page } from "playwright";
 import { breakIt, judge, noteBreak, picture, twice, type Finding, type Region } from "./helpers/cms-design";
 import { editSection, openStage, type Stage, type Obj } from "./helpers/t39-stage";
 import { go_on, save, stored, text, type Tab } from "./helpers/t41-stage";
-import { failedCheck, groups, head, liveNotice, liveView, review, switchInput, textPlacement, tools, toolItems, type Surface } from "./helpers/t118-repair";
+import { canvasPoint, olderRing, pickedDesign, readable, refusedTile, failedCheck, groups, head, liveNotice, liveView, review, switchInput, textPlacement, tools, toolItems, type Surface } from "./helpers/t118-repair";
 
 const cardName = "Morning walks beside the lake before the first train arrives";
 const above = "Read every word above the card";
@@ -203,6 +203,22 @@ for (const width of [390, 1280] as const) describe(width + "px", () => {
     await usageRace(lake);
   }, 25_000);
 
+  if (width===390) it("T118.2 row 6 repair — Used in leaves every row whole",async()=>{
+    const {page}=lake;
+    await frameScreen(lake,"section-layers");
+    const {list,pressUsage,dismiss}=usageControls(page);
+    try {
+      await pressUsage();
+      await list.getByText(/Lake walk/).first().waitFor({timeout:4000}).catch(()=>{});
+      await page.evaluate(stable);
+      await picture(page,"section-layers-used-in");
+      check((await list.innerText()).includes("Lake walk"),"Used in needs the Lake quote",await list.innerText());
+      await usageEdges(lake,list);
+      const issues=await judge(page,{root:"[data-studio-usage-list]"});
+      check(!issues.length,"Used in list",issues);
+    } finally { await dismiss(); }
+  },15_000);
+
   it(`Design Phone and computer section-layers ${width} empty and typed name`, async () => {
     await nameStates(lake);
   }, 25_000);
@@ -219,6 +235,35 @@ for (const width of [390, 1280] as const) describe(width + "px", () => {
     it(`T118.1 row 4 repair — picking ${part} on Phone moves nothing`, async () => {
       await pickWithoutMotion(lake,part);
     }, 20_000);
+  }
+
+  it("T118.1 row 1 repair — drag a side handle to narrow Trail", async () => {
+    await trailGesture(lake,"drag");
+  },20_000);
+  it("T118.1 row 1 repair — press Pond’s × without losing another answer", async () => {
+    await trailGesture(lake,"remove");
+  },20_000);
+  it("T118.1 row 2 repair — the older editor retains its orange answer ring", async () => {
+    const page=await lake.stage.open(width,width===390 ? 844 : 900);
+    try {
+      await page.goto(editSection(lake.choice)+"?inspector=1");
+      await olderRing(page,selectors.frame);
+    } finally { await page.context().close(); }
+  },20_000);
+  for (const selection of ["question","answer"] as const) {
+    it(`T118.1 row 3 repair — + Add choice above Phone with the ${selection} picked`, async () => {
+      await trailGesture(lake,selection);
+    },25_000);
+  }
+  for (const name of ["Pop-up","Answer toast"] as const) {
+    it(`T118.2 row 4 repair — ${name} leaves Add open with one visible reason`,async()=>{
+      await refusal(lake,name);
+    },20_000);
+  }
+  for (const timing of ["during press","after Layers"] as const) {
+    it(`T118.2 row 5 repair — Card usage 503 ${timing}`,async()=>{
+      await earlyFailure(lake,timing);
+    },20_000);
   }
 
   it("T118.2 row 3 repair — Adds after Card and the actual Text position agree", async () => {
@@ -741,6 +786,7 @@ function inspect({editor, selectors:s, tagSelector}: {editor:boolean;selectors:t
   return {tags,ink,bounds,pane,desk,tools,drawing,positions,width:win.innerWidth,scale};
 }
 const tagSelector = "[data-canvas-name],[data-container-chip],.studio-container-chip,[data-part-tag],[data-canvas-tag],[data-part-chip]";
+const canvasSelectors={frame:selectors.frame,phone:selectors.phone,tags:tagSelector};
 type Snapshot = {tags:Mark[];ink:Mark[];bounds:Box;pane:Box;desk:Box;tools:Mark[];drawing:Mark[];positions:Record<string,Mark>;width:number;scale:number};
 async function marks(lake: Lake):Promise<Snapshot> {
   return await lake.page.evaluate(inspect,{editor:true,selectors,tagSelector}) as Snapshot;
@@ -1275,7 +1321,7 @@ function stillDrawing(part:string,state:string,before:Box[],now:Box[]) {
 
 async function pickWithoutMotion(lake:Lake,part:"Card"|"Text"|"Button") {
   const {page,width}=lake;
-  const id={Card:"card",Text:"inside",Button:"next"}[part];
+  const id=({Card:"card",Text:"inside",Button:"next"} as const)[part];
   await section(lake);
   await frameScreen(lake,"canvas-phone");
   // The sun puts Continue below the fold. Scroll once, before taking any
@@ -1312,9 +1358,12 @@ async function pickWithoutMotion(lake:Lake,part:"Card"|"Text"|"Button") {
   check(await picked.count()===1,"Canvas picked "+part,
     await page.locator("[data-outline-row][aria-pressed=true]").allInnerTexts());
   await picture(page,"canvas-phone-picked-"+part.toLowerCase());
-  await verify("picked");
+  const issues:string[]=[];
+  await verify("picked").catch(e=>issues.push(String(e)));
   await outside(lake);
-  await verify("pointer left");
+  await verify("pointer left").catch(e=>issues.push(String(e)));
+  await pickedDesign(page,id,canvasSelectors).catch(e=>issues.push(String(e)));
+  check(!issues.length,"Canvas "+part,issues);
 }
 
 async function choiceTools(lake:Lake) {
@@ -1377,7 +1426,8 @@ async function choiceTools(lake:Lake) {
     const unpicked=async()=>{
       const {gap}=await position();
       const row=await page.locator(tools).evaluateAll((els:any[])=>els.map(e=>e.getBoundingClientRect().height));
-      check(row.every(h=>!h) && gap>=0 && gap<=24,"Canvas empty tools row",{row,gap});
+      const ghost=await page.frameLocator(selectors.frame).getByText(/^\+\s*Add choice$/i).filter({visible:true}).allInnerTexts();
+      check(row.every(h=>!h) && !ghost.length && gap>=0 && gap<=24,"Canvas empty tools row",{row,gap,ghost});
     };
     await picture(page,"canvas-phone-choice-empty");
     await challenge(trail,"Canvas","canvas-phone "+width+" empty tools row",selectors.phone,
@@ -1406,6 +1456,7 @@ async function choiceTools(lake:Lake) {
       await page.evaluate(stable);
     }
     await picture(page,"canvas-phone-choice");
+    await pickedDesign(page,"route",canvasSelectors).catch(e=>issues.push(String(e)));
     if (buttons.length) {
       issues.push(...await review(page,toolView));
       const first=await controls.first().boundingBox();
@@ -1735,5 +1786,280 @@ async function refusedUsage(lake:Lake) {
   } finally {
     await page.unroute(pattern);
     await dismiss();
+  }
+}
+
+// Use a private editor for gestures that change the draft. No save.
+async function trailGesture(lake:Lake, action:"drag"|"remove"|"question"|"answer") {
+  const {stage,width,choice}=lake;
+  const page=await stage.open(width,width===390 ? 844 : 900);
+  const trail={...lake,page};
+  const frame=page.frameLocator(selectors.frame);
+  const part=frame.locator('[data-question-id="route"]');
+  const answers=part.locator("[data-lg-choice]");
+  const pond=part.locator('[data-lg-choice="pond"]');
+  const row=page.locator('[data-outline-qid="route"] > [data-outline-row]');
+  const values=()=>answers.evaluateAll((els:any[])=>els.map(el=>String(el.dataset.lgChoice)));
+  try {
+    await page.goto(editSection(choice));
+    await page.waitForFunction(`[...document.querySelectorAll("[data-studio-usage]")].some(e=>/used in 1 quote/i.test(e.textContent))`);
+    await answers.nth(2).waitFor();
+    await part.evaluate((e:any)=>e.ownerDocument.fonts.ready.then(()=>true));
+    await page.locator(selectors.section).click();
+    await frameScreen(trail,"canvas-phone");
+    if (action==="question") await row.click();
+    else {
+      const at=await canvasPoint(pond);
+      await page.mouse.click(at.x,at.y);
+    }
+    await page.locator('[data-outline-qid="route"] > [data-outline-row][aria-pressed=true]').waitFor({timeout:3000});
+    await frameScreen(trail,"canvas-phone");
+    const before=await values();
+    const selected=await part.locator(".studio-choice-selected").evaluateAll((els:any[])=>els.map(e=>e.dataset.lgChoice));
+    check(before.join()==="hill,pond,wood" && selected.join()===(action==="question" ? "" : "pond"),
+      "Canvas Trail selection",{action,before,selected});
+    if (action==="drag") {
+      const target=frame.locator('[data-width-handle="route"][data-handle-side="right"],[data-field-resize-handle="route"][data-fr-wside="right"][data-fr-hside=""]')
+        .filter({visible:true}).first();
+      check(await target.isVisible(),"Canvas missing side handle",
+        await frame.locator("[data-field-resize-handle]").evaluateAll((els:any[])=>els.map(e=>e.outerHTML)));
+      const start=await canvasPoint(target);
+      const w=await part.evaluate((e:any)=>Number(e.getBoundingClientRect().width));
+      check(start && w>0,"Canvas width before drag",{start,w});
+      const {x,y}=start;
+      await page.mouse.move(x,y);
+      await page.mouse.down();
+      try { await page.mouse.move(x-56,y,{steps:10}); }
+      finally { await page.mouse.up(); }
+      const changed=await page.waitForFunction(({selector,w})=>{
+        const el=(globalThis as any).document.querySelector(selector)?.contentDocument?.querySelector('[data-question-id="route"]');
+        const now=el?.getBoundingClientRect().width;
+        return now>0 && now<w-2;
+      },{selector:selectors.frame,w},{timeout:4000}).catch(()=>null);
+      await page.evaluate(stable);
+      const now=await part.evaluate((e:any)=>Number(e.getBoundingClientRect().width));
+      check(changed && now>0 && now<w-2,"Canvas side drag did not narrow Choice",{w,now,start,errors:page.said});
+      return;
+    }
+    if (action==="remove") {
+      const remove=frame.locator('[data-choice-x="pond"]');
+      const at=await canvasPoint(remove);
+      await page.mouse.click(at.x,at.y);
+      await pond.waitFor({state:"detached",timeout:3000}).catch(()=>{});
+      await answers.nth(1).waitFor();
+      const after=await values();
+      check(after.join()==="hill,wood","Canvas × must remove only Pond",{before,after,errors:page.said});
+      return;
+    }
+    const errors:unknown[]=[];
+    errors.push(...await readable(page,canvasSelectors,true));
+    const bar=page.locator(tools);
+    const items=bar.locator(toolItems).filter({visible:true});
+    const add=items.filter({hasText:/^\s*\+\s*Add choice\s*$/i});
+    const placementCheck=async()=>{
+      const buttons=await items.evaluateAll((els:any[])=>els.map(e=>{
+        const r=e.getBoundingClientRect();
+        return {label:e.innerText.trim(),x:r.left,y:r.top,right:r.right,bottom:r.bottom,mid:r.top+r.height/2};
+      }));
+      const last=buttons.at(-1), first=buttons[0], phone=await page.locator(selectors.phone).boundingBox();
+      const inPhone=await frame.getByText(/^\+\s*Add choice$/i).filter({visible:true}).allInnerTexts();
+      const devices=await page.locator(selectors.sizes).boundingBox();
+      const firstBottom=buttons.length===1 && devices ? devices.y+devices.height : first?.bottom;
+      check(first && last && phone && !inPhone.length && await add.count()===1 && /^\+\s*Add choice$/i.test(last.label)
+        && buttons.every(b=>b.bottom<=phone.y+0.5 && b.x>=0 && b.right<=width && b.y>=0) &&
+        (width===390 ? firstBottom!==undefined && last.y>=firstBottom-0.5 && buttons.slice(0,-1).every(b=>Math.abs(b.mid-first.mid)<=2)
+          : buttons.slice(0,-1).every(b=>Math.abs(b.mid-last.mid)<=2 && b.right<=last.x+0.5)),
+        "Layout + Add choice last above Phone",{action,buttons,devices,phone,inPhone});
+    };
+    await placementCheck().catch(e=>errors.push(String(e)));
+    if (await add.count()===1) {
+      await add.evaluate((e:any)=>e.setAttribute("data-lake-add",""));
+      await challenge(trail,"Layout","canvas-phone "+width+" "+action+" Add choice below toolbar",
+        "[data-lake-add]","position:relative;top:1000px;transition:none",placementCheck).catch(e=>errors.push(String(e)));
+      errors.push(...await review(page,toolView));
+      await add.click({timeout:3000});
+      await answers.nth(3).waitFor({timeout:4000}).catch(()=>{});
+      await page.evaluate(stable);
+      const after=await values();
+      if (after.length!==4 || after.slice(0,3).join()!==before.join() || new Set(after).size!==4)
+        errors.push({rule:"Add one choice",before,after,errors:page.said});
+    }
+    check(!errors.length,"Canvas choice tools",errors);
+  } finally { await page.context().close(); }
+}
+
+// Check the actual line boxes before judge scrolls anything into view.
+async function visibleRows(root:Locator) {
+  return root.evaluate((root:any)=>{
+    const doc=root.ownerDocument, win=doc.defaultView, range=doc.createRange();
+    const rows:{text:string;rect:Bounds;cut:string[]}[]=[];
+    type Bounds={left:number;right:number;top:number;bottom:number};
+    const walk=doc.createTreeWalker(root,4);
+    while (walk.nextNode()) {
+      const n=walk.currentNode, e=n.parentElement;
+      if (!n.data.trim() || e.closest("script,style,svg,option") ||
+          win.getComputedStyle(e).visibility==="hidden") continue;
+      range.selectNodeContents(n);
+      for (const r of range.getClientRects()) {
+        if (!r.width || !r.height) continue;
+        const cut:string[]=[];
+        if (r.left<-.5 || r.right>win.innerWidth+.5 || r.top<-.5 || r.bottom>win.innerHeight+.5) cut.push("window");
+        for (let p=e;p;p=p.parentElement) {
+          const css=win.getComputedStyle(p), b=p.getBoundingClientRect();
+          if (css.display==="contents" || css.display==="inline") continue;
+          const x=b.left+p.clientLeft, y=b.top+p.clientTop;
+          if (css.overflowX!=="visible" && (r.left<x-1 || r.right>x+p.clientWidth+1) ||
+              css.overflowY!=="visible" && (r.top<y-1 || r.bottom>y+p.clientHeight+1))
+            cut.push(p.tagName+"."+p.className+" "+JSON.stringify(b));
+        }
+        for (const y of [r.top+1,r.top+r.height/2,r.bottom-1]) for (const x of [r.left+1,r.left+r.width/2,r.right-1]) {
+          const hit=doc.elementFromPoint(x,y);
+          if (!hit || hit!==e && !e.contains(hit) && !hit.contains(e)) cut.push(hit?.tagName ?? "outside");
+        }
+        rows.push({text:n.data.trim(),rect:r.toJSON(),cut});
+      }
+    }
+    return rows;
+  });
+}
+
+async function usageEdges(lake:Lake,list:Locator) {
+  const verify=async()=>{
+    const rows=await visibleRows(list);
+    const menu=lake.page.locator(selectors.menu);
+    const rest=await menu.isVisible() ? await menu.evaluate((el:any)=>{
+      const doc=el.ownerDocument, usage=doc.querySelector("[data-studio-usage-list]");
+      const box=usage.getBoundingClientRect();
+      return [...el.querySelectorAll("button,a,summary,label,[role=menuitem]")].filter(e=>{
+        if (usage.contains(e) || e.contains(usage) || !e.checkVisibility({checkVisibilityCSS:true,checkOpacity:true})) return false;
+        const r=e.getBoundingClientRect();
+        const across=Math.min(box.right,r.right)-Math.max(box.left,r.left);
+        const down=Math.min(box.bottom,r.bottom)-Math.max(box.top,r.top);
+        return across>1 && down>1 && (down<r.height-1 || across<r.width-1);
+      }).map(e=>({name:e.innerText,button:e.getBoundingClientRect().toJSON(),usage:box.toJSON()}));
+    }) : [];
+    check(rows.length && rows.every(row=>!row.cut.length) && !rest.length,
+      "Phone and computer cut Used in row",{rows,rest});
+  };
+  await challenge(lake,"Phone and computer","section-layers "+lake.width+" Used in cuts first row in half",
+    "[data-studio-usage-list]","height:7px;max-height:7px;min-height:0;padding:0;overflow:hidden;transition:none",verify);
+}
+
+async function refusal(lake:Lake,name:keyof typeof refusedTile) {
+  const {page,width}=lake;
+  await section(lake);
+  const before=await outline(page);
+  const tile=await findTile(page,name);
+  await frameScreen(lake,"add-parts");
+  // aria-disabled can suppress Locator.click. Use a real mouse on the tile,
+  // just as an operator asking why it can't be added would.
+  await tile.scrollIntoViewIfNeeded();
+  const at=await tile.boundingBox();
+  check(at,"Add missing tile",name);
+  await page.mouse.click(at.x+at.width/2,at.y+at.height/2);
+  const list=page.locator(selectors.list);
+  const reason=list.getByText(refusedTile[name],{exact:true}).filter({visible:true});
+  await reason.first().waitFor({timeout:1800}).catch(()=>{});
+  await page.evaluate(stable);
+  await picture(page,name==="Pop-up" ? "add-parts-refused-popup" : "add-parts-refused-toast");
+  const verify=async()=>{
+    const rows=await reason.count()===1 ? await visibleRows(reason) : [];
+    check(rows.length && rows.every(r=>!r.cut.length) &&
+      Math.max(...rows.map(r=>r.rect.top))<Math.min(...rows.map(r=>r.rect.bottom)) &&
+      await reason.evaluate((e:any)=>e.checkVisibility({checkVisibilityCSS:true,checkOpacity:true})),
+      "Phone and computer expected one visible line",{name,expected:refusedTile[name],rows,add:await list.innerText()});
+  };
+  const issues:unknown[]=[];
+  if (await reason.count()===1) {
+    await reason.evaluate((e:any)=>e.setAttribute("data-lake-refusal",""));
+    await challenge(lake,"Phone and computer","add-parts "+width+" "+name+" reason cut",
+      "[data-lake-refusal]","position:relative;top:-3000px;transition:none",verify).catch(e=>issues.push(String(e)));
+    await reason.evaluate((e:any)=>e.removeAttribute("data-lake-refusal"));
+  } else await verify().catch(e=>issues.push(String(e)));
+  const after=await outline(page);
+  if (await page.locator('[data-rail-tab="add"]').getAttribute("aria-selected")!=="true" ||
+      !await tile.isVisible() || JSON.stringify(before)!==JSON.stringify(after))
+    issues.push({rule:"Add stays open without insertion",before,after,add:await list.innerText()});
+  issues.push(...await review(page,addView));
+  check(!issues.length,"Add refusal "+name,issues);
+}
+
+async function earlyFailure(lake:Lake,timing:"during press"|"after Layers") {
+  const {stage,width,id}=lake;
+  const page=await stage.open(width,width===390 ? 844 : 900);
+  const pattern="**/api/admin/leadgen/sections/"+id+"/usage*";
+  let release!:()=>void;
+  const held=new Promise<void>(resolve=>{release=resolve;});
+  const calls:string[]=[];
+  try {
+    const tile=await cardTile({...lake,page});
+    const list=page.locator(selectors.list), layers=page.locator('[data-rail-tab="layers"]');
+    const before=await outline(page);
+    await page.route(pattern,async route=>{
+      calls.push(route.request().method());
+      await held;
+      await route.fulfill({status:503,json:{error:"Unavailable"}}).catch(()=>{});
+    });
+    await tile.scrollIntoViewIfNeeded();
+    const at=await tile.boundingBox();
+    check(at,"Card tile",await list.innerText());
+    await page.mouse.move(at.x+at.width/2,at.y+at.height/2);
+    await tile.evaluate((e:any)=>{
+      const w=e.ownerDocument.defaultView;
+      w.lakePress=[];
+      for (const event of ["pointerdown","click"]) e.ownerDocument.addEventListener(event,(ev:any)=>{
+        if (ev.target.closest('[data-part-id="part-card"]')) w.lakePress.push(event);
+      },true);
+    });
+    const pending=page.waitForRequest(pattern,{timeout:3000}).catch(()=>null);
+    const message=page.getByText(failedCheck,{exact:true}).filter({visible:true});
+    await page.mouse.down();
+    let pressed=true;
+    try {
+      if (timing==="after Layers") {
+        await page.mouse.up(); pressed=false;
+      }
+      const request=await pending;
+      check(request,"Card usage request missing",{timing,calls,add:await list.innerText()});
+      if (timing==="after Layers") {
+        await layers.click();
+        await page.locator('[data-rail-tab="layers"][aria-selected=true]').waitFor({timeout:2000});
+        await page.locator('[data-rail-tab="add"]').evaluate((e:any)=>{
+          const w=e.ownerDocument.defaultView;
+          w.lakeReopened=false;
+          new w.MutationObserver((changes:any[])=>{
+            if (e.getAttribute("aria-selected")==="true" || changes.some(c=>c.oldValue==="true"))
+              w.lakeReopened=true;
+          }).observe(e,{attributes:true,attributeOldValue:true,attributeFilter:["aria-selected"]});
+        });
+      }
+      release();
+      const response=await request.response();
+      await response?.finished();
+      await page.evaluate(stable);
+      if (pressed) {
+        check(response?.status()===503 && (await page.evaluate("window.lakePress.join()"))==="pointerdown",
+          "503 between pointerdown and click",{timing,status:response?.status(),calls});
+        await page.mouse.up(); pressed=false;
+        await message.first().waitFor({timeout:2000}).catch(()=>{});
+      }
+    } finally { if (pressed) await page.mouse.up(); }
+    await page.evaluate(stable);
+    const presses=await page.evaluate("window.lakePress");
+    const after=await outline(page);
+    const messages=await message.allInnerTexts();
+    const inLayers=await layers.getAttribute("aria-selected")==="true";
+    const reopened=await page.evaluate("Boolean(window.lakeReopened)");
+    const seen=messages.length===1 ? await visibleRows(message) : [];
+    const inAdd=await list.getByText(failedCheck,{exact:true}).filter({visible:true}).count();
+    const dialog=await page.locator(liveView.root).isVisible();
+    check(JSON.stringify(presses)==='["pointerdown","click"]' && calls.length===1 && !dialog &&
+      JSON.stringify(before)===JSON.stringify(after) && (timing==="during press"
+      ? !inLayers && await tile.isVisible() && inAdd===1 && messages.length===1 && seen.length && seen.every(r=>!r.cut.length)
+      : inLayers && !reopened && !await tile.isVisible() && await page.locator(selectors.section).isVisible()),
+      "Card usage 503 "+timing,{presses,calls,messages,seen,inAdd,inLayers,reopened,dialog,before,after,add:await list.innerText()});
+  } finally {
+    release();
+    await page.context().close();
   }
 }
