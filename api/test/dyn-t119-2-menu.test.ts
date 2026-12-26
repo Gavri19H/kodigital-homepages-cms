@@ -1,7 +1,8 @@
 // T119.2 The menu behind Checks: five rows at 390 and 1280, from the page of the task only.
 import { afterEach, describe, expect, it } from "vitest";
-import { LINE, W03, W38, WALK, above, answered, badgeIs, differs, distinct, inside, j, js, levelOf, lines, noForeign, openMenu, promise, reply, rows, rowsOf, sectionOf, standsIn, startWorld, unfoldRow, withRows, word, wordsOf, type Obj, type Row, type World } from "./helpers/dyn-t119-menu";
+import { LINE, W03, W38, WALK, above, answered, badgeIs, differs, distinct, inside, j, js, levelOf, lines, noForeign, openMenu, promise, reply, rows, rowsOf, says, sectionOf, standsIn, startWorld, unfoldRow, withRows, word, wordsOf, type Obj, type Row, type World } from "./helpers/dyn-t119-menu";
 import { UNCHECKED, make } from "./helpers/dyn-t119-reply";
+import { picture } from "./helpers/cms-design";
 
 let w: World;
 afterEach(async () => { await w?.close(); });
@@ -98,7 +99,9 @@ for (const width of [1280, 390]) describe(`${width}px`, () => {
     await tap("T119.word('Close')"); await still("Close");
     await js(w.page, "(() => { const e = document.querySelector('#lg-section-name'); e.value = ''; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); })()"); await w.page.waitForTimeout(600); was = await at();
     await tap("document.querySelector('#lg-section-save')"); await w.page.waitForTimeout(900);
+    if (await js(w.page, "!!T119.q('[data-insp-save-all]')[0]")) { await tap("T119.q('[data-insp-save-all]')[0]"); await w.page.waitForTimeout(900); } // Walk is live: Save asks for whom first
+    await picture(w.page, "state-refused-scrolled");
     const high = await js<number>(w.page, `(() => { const e = T119.q("body *").find(e => T119.own(e).includes(${j(LINE.noName)})); return e ? Math.ceil(T119.box(e.closest("[role=alert], [role=status], .alert") || e).height) : -1; })()`);
-    expect(high, "set-up: the Save is refused with its line").toBeGreaterThan(0); await still("a refused Save", high);
+    expect(high, "set-up: the Save is refused with its line: " + (await says(w)).filter(x => /name|save/i.test(x)).join(" | ").slice(0, 500)).toBeGreaterThan(0); await still("a refused Save", high);
   });
 });

@@ -101,6 +101,13 @@ for (const width of [1280, 390]) describe(`${width}px`, () => {
     await promise(w, "T119 Save, Checks open", "the focus stays on Save", focus, "the focus lost", async () => { await js(w.page, "document.activeElement.blur()"); }, async () => { await js(w.page, `document.querySelector("#lg-section-save").focus()`); });
     await promise(w, "T119 Save, Checks open", "the menu is closed", async () => await js<boolean>(w.page, "!!T119.menu()") ? ["the menu stands open" + ((await seen()).map(x => ", the line is " + x).join("") || ", beside the line")] : [], "the menu left open", () => openMenu(w));
   });
+  it(`T119 Checks opened under the red line ${width}: the menu stands whole under it, tabs, Expand and Close can be pressed`, T, async () => {
+    w = await startWorld(width, { bay: true }); await w.open("One"); await field(w.page, "Section name").fill(""); await w.page.locator("#lg-section-save").click(); await w.page.waitForTimeout(1200);
+    expect(await standsOut(w, LINE.noName)(), "set-up: the red line").toEqual([]); await openMenu(w); await picture(w.page, "state-line-and-menu");
+    const free = () => js<string[]>(w.page, `(() => { const e = T119.q("body *").find(e => !e.closest("[data-t119=menu]") && T119.own(e).includes(${j(LINE.noName)})); if (!e) return ["the line is gone"]; const l = T119.box(e.closest("[role=alert], [role=status], .alert") || e), m = T119.box(T119.menu()), out = []; if (m.top < l.bottom - 1) out.push("the menu begins " + Math.round(l.bottom - m.top) + " px above the line's lower edge"); if (m.bottom > innerHeight + 1 || m.left < 0 || m.right > innerWidth) out.push("past the window");
+      for (const t of ["Mapping", "Check", "Design", "Expand", "Close"]) { const x = T119.word(t); if (!x) { out.push(t + " isn't there"); continue; } const r = T119.box(x), h = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); if (!h || !(x.contains(h) || h.contains(x) && T119.menu().contains(h))) out.push(t + " is covered"); } return out; })()`);
+    await promise(w, "T119 line and menu", "the menu whole under the line", free, "the menu drawn over the line", "T119.set(T119.menu(), 'transform', 'translateY(-60px)')");
+  });
   it(`T119 cases 1 and 2 ${width} the two lines stand whole in one line; nothing found says so`, T, async () => {
     w = await startWorld(width, { bay: true }); w.change = only({}); await w.open("One"); await openMenu(w);
     await promise(w, "T119 menu", "nothing found", async () => differs("lines", await words(), [LINE.none]), "nothing said", "T119.rows().filter(r => r.kind === 'line').forEach(r => T119.set(r.S, 'display', 'none'))");
