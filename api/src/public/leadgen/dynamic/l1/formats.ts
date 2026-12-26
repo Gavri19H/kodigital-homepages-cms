@@ -67,6 +67,7 @@ const dateOptions: Record<string, Intl.DateTimeFormatOptions> = {
   date_medium: { month: short, day: "2-digit", year: numeric },
   weekday: { weekday: long },
   month: { month: long },
+  date_month_caps: { month: short },
   year: { year: numeric },
 };
 const compactOptions = { style: "decimal", notation: "compact" } as const;
@@ -215,7 +216,9 @@ export function formatValue(value: unknown, format: string | undefined, ctx: For
     const options = ownValue(dateOptions, formatId);
     if (options) {
       const ms = isoDateMillis(value);
-      return ms === undefined ? "" : new Intl.DateTimeFormat(ctx.locale, { ...options, timeZone: "UTC" }).format(ms);
+      if (ms === undefined) return "";
+      const date = new Intl.DateTimeFormat(ctx.locale, { ...options, timeZone: "UTC" }).format(ms);
+      return formatId === "date_month_caps" ? date.toLocaleUpperCase(ctx.locale) : date;
     }
     if (formatId === "money" || formatId === "money_whole") return formatMoney(value, formatId === "money_whole", ctx);
     const toText = ownValue(numberFormats, formatId);

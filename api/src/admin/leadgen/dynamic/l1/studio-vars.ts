@@ -177,11 +177,13 @@ const PREVIEW_CHIPS = `
 // X5 (M5 red line): v2 = the full editor; the classic Studio keeps its bytes (slots.ts v2Script).
 // FULL-INT3: the X7 "+ Value" / "Format of a value…" decorator rides v2 only.
 function groupScript(key: "vars" | "vars_section", v2: boolean): string {
+  const formats = [...FORMAT_DEFS, UNIT_LABEL_FORMAT];
+  if (v2) formats.push({ id: "date_month_caps", label: "MAR", for: ["date"] });
   const script = VAR_PICKER_SCRIPT + `
 (function () {
   var key = ${JSON.stringify(key)};
   var section = key === 'vars_section';
-  var formats = ${JSON.stringify([...FORMAT_DEFS, UNIT_LABEL_FORMAT])};
+  var formats = ${JSON.stringify(formats)};
   var formatControls = ${JSON.stringify(formatControls)};
   var tokenPattern = ${SPAN_TOKEN_RE};
   var inspector = document.getElementById('lg-studio-inspector');
@@ -918,7 +920,8 @@ ${v2 ? `      (anchor.l1Format || anchor).insertAdjacentElement('afterend', line
     // A multi-choice answer holds a list of picks, so the list formats apply to it.
     var types = item ? [item.valueType].concat(item.multiChoice === true ? ['choice'] : []) : [];
     var offered = new Set();
-    formats.forEach(function (def) {
+    formats.forEach(function (def) {${v2 ? `
+      if (!item && def.id === 'date_month_caps') return;` : ""}
       if (item && def.id !== 'as_is' && !def.for.some(function (type) { return types.indexOf(type) !== -1; })) return;
       // Only the unit a visitor chose has unit names to spell.
       if (def.id === 'unit_label' && span.var.indexOf('ready:unitlabel_') !== 0 && current !== def.id) return;
