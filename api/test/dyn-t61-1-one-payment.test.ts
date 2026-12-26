@@ -460,10 +460,10 @@ for (const width of [390, 1280]) for (const trial of [7, 0] as const) for (const
       for (const end = Date.now() + 15_000; !(await s.look().catch(() => undefined))?.success && Date.now() < end;) await s.page.waitForTimeout(100);
       await step("paid in the second", await s.quiet());
     });
-    it("declined card: nothing is bought, and both Checkouts still sell", () => {
+    it("declined card: nothing is bought, the first says so and offers another try, the second still sells", () => {
       const { now, lists } = seen.at("declined");
-      expect.soft({ pays: now.pays, success: now.success }, now.words).toEqual({ pays: 2, success: 0 });
-      expect.soft(now.words).toContain("declined");
+      expect.soft({ pays: now.pays, cards: now.cards, success: now.success }, now.words).toEqual({ pays: 1, cards: 2, success: 0 });
+      expect.soft(now.words).toMatch(/declined.*Try again.*Pay \$/);
       expect(lists).toEqual({ charges: [], subscriptions: [], attempts: [], purchases: 0 });
     });
     it("declined card: the second Checkout sells, once, PAID", () => {
@@ -473,9 +473,11 @@ for (const width of [390, 1280]) for (const trial of [7, 0] as const) for (const
   });
 
   if (shape === "with Order summary" && !trial) describe.skipIf(!hasBrowser)(`T61.1 ${name}, NOTE both Pays at once`, () => {
-    const seen = visit({ width, trial, shape, identity: "Email address" }, `${name} both at once`, async (s, _story, step) => {
+    const seen = visit({ width, trial, shape, identity: "Email address" }, `${name} both at once`, async (s, story, step) => {
       const [one, two] = await s.spots();
       await s.page.mouse.click(one!.x, one!.y);
+      story.notes.under = await s.page.evaluate(({ x, y }) => { const el = (globalThis as Any).document.elementFromPoint(x, y), pay = el?.closest("button");
+        return `${pay ? "the button " + pay.innerText.trim() : el?.tagName}${pay?.disabled ? ", disabled" : ""}${pay?.getAttribute("aria-disabled") === "true" ? ", aria-disabled" : ""}${el?.closest("[inert]") ? ", inert" : ""}`; }, two!);
       await s.page.mouse.click(two!.x, two!.y);
       const now = await s.look();
       say(`T61 | ${name} both at once | right after | ${now.words} | ${JSON.stringify(s.lists())}`);
