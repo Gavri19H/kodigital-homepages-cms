@@ -130,9 +130,11 @@ describe.skipIf(!hasSqlite)("T37.4 two spaces together, a heading, the order of 
 
   it("row 6: version B added with 50%, both active: no warning about page order", async () => {
     const ab = async () => { await t.op.board(q.id, q.funnel); await openPlace(t.page, "ab"); await t.op.settle(); };
-    await ab(); await t.op.sends(() => t.page.locator("#lg-create-experiment").click(), /experiments$/);
-    await ab(); await t.op.sends(() => t.page.locator("[data-start-experiment]").click(), /start$/);
-    await ab(); await t.op.sends(() => t.page.locator("#lg-add-variant").click(), /fork|variants/);
+    // Each of these presses loads the page again; the next one starts after that load.
+    const loaded = async (press: () => Promise<unknown>, path: RegExp) => { await Promise.all([t.page.waitForEvent("load"), t.op.sends(press, path)]); };
+    await ab(); await loaded(() => t.page.locator("#lg-create-experiment").click(), /experiments$/);
+    await ab(); await loaded(() => t.page.locator("[data-start-experiment]").click(), /start$/);
+    await ab(); await loaded(() => t.page.locator("#lg-add-variant").click(), /fork|variants/);
     const versions = t.kit.database.prepare("SELECT public_id, variant_label, status, traffic_allocation_bp FROM leadgen_funnel_variants WHERE funnel_id = (SELECT id FROM leadgen_funnels WHERE public_id = ?)").all(q.funnel) as any[];
     console.log("T37 | T37.4 row 6 versions |", JSON.stringify(versions));
     expect(versions.map(v => [v.variant_label, v.status, v.traffic_allocation_bp])).toEqual([["A", "active", 5000], ["B", "active", 5000]]);
