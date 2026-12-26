@@ -297,31 +297,31 @@ function renderParts(ctx: InspectorContext): string {
         ? `<button type="button" data-part-id="${id}" data-part-toast aria-disabled="true" data-part-hint="${escapeHtml(settingPlaces[entry.id]!)}">${name}</button>`
         : `<button type="button" data-part-id="${id}" ${action} title="Add ${escapeHtml(addNames[entry.id] ?? entry.name)}">${name}</button>`;
     if (!groups.has(entry.group)) groups.set(entry.group, []);
-    groups.get(entry.group)!.push(button);
+    const tiles = groups.get(entry.group)!;
+    tiles.push(button);
+    if (entry.id === "part-picture-answers") {
+      tiles.push(`<button type="button" data-part-id="part-icon-cards" draggable="true" data-part-seed='{"type":"IconCardAnswerGrid"}' title="Add Cards">Icon cards</button>`);
+    }
   }
   const sections = Array.from(groups, ([group, buttons]) =>
     `<details open data-part-group="${escapeHtml(group)}"><summary>${escapeHtml(groupLabel(group))}</summary><div class="studio-part-tiles">${buttons.join("")}</div></details>`);
   const chips = Object.entries(placements).map(([where, label]) =>
-    `<button type="button" class="studio-chip" data-part-where="${where}" title="+ ${label}" aria-pressed="${where === "after"}"${where === "inside" ? " hidden" : ""}>${label}</button>`);
+    `<button type="button" class="studio-chip" data-part-where="${where}" title="+ ${label}" aria-pressed="${where === "after"}"${where === "inside" ? " hidden" : ""}>${where === "end" ? "End" : label.split(" ")[0]}</button>`);
   return `<section class="studio-parts" aria-label="Component library · + Add part">
     <div role="tablist" aria-label="+ Add part" class="studio-add-tabs">
       <button type="button" role="tab" id="lg-add-parts-tab" aria-controls="lg-add-parts-panel" aria-selected="true">Parts</button>
       <button type="button" role="tab" id="lg-add-recent-tab" aria-controls="lg-add-recent-panel" aria-selected="false" tabindex="-1">Recent</button>
-      <button type="button" role="tab" id="lg-add-library-tab" aria-controls="lg-add-library-panel" aria-selected="false" tabindex="-1">From the library</button>
+      <button type="button" role="tab" id="lg-add-library-tab" aria-controls="lg-add-library-panel" aria-selected="false" tabindex="-1">Library</button>
     </div>
     <div role="tabpanel" id="lg-add-parts-panel" aria-labelledby="lg-add-parts-tab">
     <input class="form-input" type="search" aria-label="Search parts" placeholder="Search components…" data-part-search>
     <small data-part-count role="status">${parts.length} parts</small>
     <details open><summary>Where it goes</summary>
-      <fieldset class="studio-part-placement"><legend>New part lands</legend>${chips.join("")}</fieldset>
+      <div class="studio-part-placement" role="group" aria-label="Placement">${chips.join("")}</div>
     </details>
     <div data-part-results role="region" aria-label="Search results" hidden></div>
     <div data-part-groups>
       <details open data-part-recent-group hidden><summary>Recent</summary><div class="studio-part-tiles" data-part-recent-list></div></details>
-      <details open><summary>Quick add</summary><div class="studio-part-tiles">
-        <button type="button" data-part-id="part-icon-cards" draggable="true" data-part-seed='{"type":"IconCardAnswerGrid"}' title="Add Cards">Icon cards</button>
-        <button type="button" data-part-id="part-spacer" draggable="true" data-part-seed='{"type":"Spacer"}' title="Add Spacer">Spacer</button>
-      </div></details>
       ${sections.join("")}
       <div data-studio-frame-callout>
         <a href="/admin/leadgen/quotes" data-studio-callout-open>Funnels › Layout</a>
@@ -520,6 +520,13 @@ export const module: StudioModule = {
     Array.prototype.forEach.call(groups.querySelectorAll('[data-part-id]'), function (button) {
       buttons[button.getAttribute('data-part-id')] = button;
     });
+    // Keep the plain gap insertion for recent picks from the former Quick add group.
+    if (buttons['part-divider']) {
+      var gap = buttons['part-divider'].cloneNode(true);
+      gap.setAttribute('data-part-id', 'part-spacer');
+      gap.setAttribute('data-part-seed', JSON.stringify({ type: 'Spacer' }));
+      buttons['part-spacer'] = gap;
+    }
     var recentKey = 'lg-studio-recent-parts';
     var limitRecent = ${embedFn(limitedRecent)};
     var recent = [];

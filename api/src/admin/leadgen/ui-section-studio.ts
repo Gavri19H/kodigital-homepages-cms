@@ -1880,7 +1880,7 @@ export function renderStudioCanvas(
   // §2.2/§6.1 (golden: no separate "Canvas" heading row — the center column
   // starts directly with the 46px toolbar, which now hosts Frame hint too).
   return `<div class="studio-canvas" data-studio-canvas>
-  ${workspace ? selectionTools() : renderCanvasToolbar(design)}
+  ${workspace ? "" : renderCanvasToolbar(design)}
   <p class="studio-pending-note" data-studio-pending-note hidden role="status" aria-live="polite"></p>
   <p class="studio-refusal alert alert-error" data-studio-drop-refusal hidden role="status" aria-live="polite"></p>
   <div class="studio-canvas-surface" id="lg-studio-canvas" tabindex="0" aria-label="Section canvas — click a component to select; arrow keys reorder; Delete removes; Escape selects the parent">
@@ -4136,8 +4136,11 @@ ${timingBar}
     <div data-rail-funnel hidden><div class="builder-group">Funnel</div>
     ${renderScreenNav(STUDIO_SCREEN_ENTRIES, renderOfferPageLinks(), themeHref)}</div>
   </aside>
-  <main class="builder-desk"><div class="studio-preview-device studio-canvas-switch" role="group" aria-label="Canvas size"><button type="button" data-canvas-switch="mobile" aria-pressed="true">Phone</button><button type="button" data-canvas-switch="desktop" aria-pressed="false">Desktop</button></div>
-  <div class="studio-cell-canvas">${canvas}</div>${tool(play, false, "")}</main>
+  <main class="builder-desk"><div class="studio-canvas-controls"><div class="studio-preview-device studio-canvas-switch" role="group" aria-label="Canvas size"><button type="button" data-canvas-switch="mobile" aria-pressed="true">Phone</button><button type="button" data-canvas-switch="desktop" aria-pressed="false">Desktop</button></div>
+    ${selectionTools()}
+  </div>
+  <div class="studio-cell-canvas">${canvas}</div>
+  <span data-toolbar-problems role="status" hidden></span>${tool(play, false, "")}</main>
   <aside class="studio-cell-inspector" aria-label="Component inspector">
     ${studioPanel}
     <div data-bind-banner hidden role="status"></div>
