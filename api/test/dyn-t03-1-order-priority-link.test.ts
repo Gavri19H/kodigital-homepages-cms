@@ -207,7 +207,28 @@ describe.skipIf(!hasSqlite)("T03.1 Order, priority, percentage and link", () => 
 
   /* ---------- second tester: the region rule's Priority box, and a new routing rule ---------- */
 
-  for (const v of ["abc", "5x"]) it(`more, in the box: region Priority ${v}`, () => run(`T03.1 more A box region ${v}`, c => refusedInBox(c, regionBox, v)), T);
+  // The box is a number box: it takes no letter but e, so "abc" never stands in it. "1e" and "--" do; the page reads such a box as empty.
+  for (const v of ["1e", "--"]) it(`more, in the box: region Priority ${v}`, () => run(`T03.1 more A box region ${v}`, async c => {
+    const s = await set(), before = store();
+    await fresh(regionBox, s, async p => {
+      const box = p.locator(regionBox.sel).first(), stands = () => box.evaluate((e: any) => [e.value, e.validity.badInput]);
+      await typeOver(p, box, v); c.is("set-up: the box holds no number", await stands(), ["", true]);
+      const came = answer(p); await click(p, regionBox.save); const status = await came, said = await reads(p, [PRIORITY, NUMBER], 5000);
+      c.note(`${status ?? "nothing sent"}, "${said}", stored ${ofRegion(s)}`); c.ok("accepted", status === null || status >= 400, status); c.ok("no sentence", !!said); c.is("the typed text is gone", await stands(), ["", true]);
+    });
+    c.is("the store changed", store() === before, true);
+  }), T);
+  it("more, the offer's older form behind the panel: Order 1.5", () => run("T03.1 more A older form Order 1.5", async c => {
+    const s = await set(), before = store();
+    await fresh(orderBox, s, async p => {
+      const there = await p.locator("#lg-edit-static-order, #lg-editor-save").evaluateAll((l: any) => l.map((e: any) => `${e.id} ${e.checkVisibility() ? "can be seen" : "hidden"}`)); c.note(there.join(", ") || "not on the page");
+      if (there.length < 2) return;
+      const came = answer(p);
+      await p.evaluate(() => { const d = (globalThis as any).document, i = d.querySelector("#lg-edit-static-order"); i.value = "1.5"; for (const t of ["input", "change"]) i.dispatchEvent(new Event(t, { bubbles: true })); d.querySelector("#lg-editor-save").click(); });
+      c.note(`its Save: ${await came ?? "nothing sent"}, stored ${ofOffer(s).static_order}`);
+    });
+    c.is("the store changed", store() === before, true);
+  }), T);
   for (const [typed, want] of [["", 100], ["7", 7]] as const)
     it(`more, in the box: region Priority ${typed || "emptied"}`, () => run(`T03.1 more A box region ${typed || "emptied"}`, async c => {
       const s = await set(); await kit.send("PATCH", `/offers/${s.offer}`, { region_rules: [region(3)] });

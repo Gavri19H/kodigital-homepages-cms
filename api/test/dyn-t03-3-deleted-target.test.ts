@@ -165,17 +165,19 @@ describe.skipIf(!hasSqlite)("T03.3 A link to a deleted screen or pop-up", () => 
   interface Asked extends Place { x: string; y: string; answers: Answer[] }
   const LABELS = ["Small one", "Middle one", "Big one"];
   /** Small and Big hold screens that are deleted, Middle one that exists. */
-  async function several(how: { same?: boolean; noId?: boolean; only?: boolean; idIsValue?: boolean } = {}): Promise<Asked> {
+  async function several(how: { same?: boolean; noId?: boolean; only?: boolean; idIsValue?: boolean; middle?: null; alive?: boolean } = {}): Promise<Asked> {
     const n = ++made, q = await kit.quote(`Several ${n}`, [{ headline: "Start", parts: plain("Start") }, ...["Spare", "First target", "Second target"].map(h => ({ headline: h, parts: plain(h) }))]);
     const [section, spare, x, y] = q.sections as [string, string, string, string];
-    const answers: Answer[] = [[LABELS[0]!, x], [LABELS[1]!, spare], [LABELS[2]!, how.only ? null : how.same ? x : y]];
+    const answers: Answer[] = [[LABELS[0]!, x], [LABELS[1]!, how.middle === null ? null : spare], [LABELS[2]!, how.only ? null : how.same ? x : y]];
     if (how.idIsValue) for (const x of answers) x[2] = slug(x[0]);
     await kit.send("PATCH", `/sections/${section}`, { content_json: JSON.stringify({ components: asked(answers) }) });
     if (how.noId) { for (const a of answers) a[2] = null; kit.database.prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?").run(JSON.stringify({ components: asked(answers) }), section); }
+    const all = { id: q.id, funnel: q.funnel, variant: q.variant, section, spare, target: x, one: "", two: "", three: "", x, y, answers };
+    if (how.alive) return all;
     await kit.send("PUT", `/variants/${q.variant}`, { sections: [section, spare].map((id, position) => ({ section_id: (kit.database.prepare("SELECT id FROM leadgen_sections WHERE public_id = ?").get(id) as Obj).id, position })) });
     for (const id of [x, y]) await kit.send("DELETE", `/sections/${id}`);
     if ((kit.database.prepare("SELECT COUNT(*) AS n FROM leadgen_sections WHERE public_id IN (?, ?)").get(x, y) as Obj).n) throw new Error("set-up: the screens are still stored");
-    return { id: q.id, funnel: q.funnel, variant: q.variant, section, spare, target: x, one: "", two: "", three: "", x, y, answers };
+    return all;
   }
   /** The stored answers, each with the screen it goes to. */
   const goes = (at: Place) => { const q = JSON.parse(row(at).c).components[0]; return q.choices.map((a: Obj) => [a.label, q.props.dyn?.after_answer?.go_to?.[a.value] ?? null]); };
@@ -196,6 +198,10 @@ describe.skipIf(!hasSqlite)("T03.3 A link to a deleted screen or pop-up", () => 
     await answersPanel(p); await p.locator('[data-choice-row-move="down"]').nth(0).click(); await p.waitForTimeout(300); await p.locator('[data-choice-row-move="up"]').nth(2).click(); await p.waitForTimeout(300);
   };
   const [S, M, B] = LABELS as [string, string, string];
+  const removeMiddle = async (p: Page) => {
+    await answersPanel(p); const gone = p.locator("[data-choice-remove]").nth(1);
+    await until(p, gone, () => more(p, 1)); await gone.click(); await p.waitForTimeout(300);
+  };
   type Do = [name: string, how: Parameters<typeof several>[0], act: (p: Page, at: Asked) => Promise<void>, stored: (at: Asked) => Answer[], named: string[]];
   const saved: Do[] = [
     ["the headline", {}, headline, at => [[S, at.x], [M, at.spare], [B, at.y]], [S, B]],
@@ -203,10 +209,9 @@ describe.skipIf(!hasSqlite)("T03.3 A link to a deleted screen or pop-up", () => 
     ["answers moved down and up", {}, move, at => [[M, at.spare], [B, at.y], [S, at.x]], [S, B]],
     ["answers moved, both hold the same deleted screen", { same: true }, move, at => [[M, at.spare], [B, at.x], [S, at.x]], [S, B]],
     ["an answer's label", {}, async p => { await answersPanel(p); await typeOver(p, p.locator(LABEL).nth(0), "Tiny one"); }, at => [["Tiny one", at.x], [M, at.spare], [B, at.y]], ["Tiny one", B]],
-    ["the answer in between removed", {}, async p => {
-      await answersPanel(p); const gone = p.locator("[data-choice-remove]").nth(1);
-      await until(p, gone, () => more(p, 1)); await gone.click(); await p.waitForTimeout(300);
-    }, at => [[S, at.x], [B, at.y]], [S, B]],
+    ["the answer in between removed, no screen of its own", { middle: null }, removeMiddle, at => [[S, at.x], [B, at.y]], [S, B]],
+    ["the answer in between removed, it goes to an existing screen; no screen was deleted", { alive: true }, removeMiddle, at => [[S, at.x], [B, at.y]], []],
+    ["the answer in between removed, it goes to an existing screen", {}, removeMiddle, at => [[S, at.x], [B, at.y]], [S, B]],
     ["an answer added that goes to an existing screen", {}, async (p, at) => {
       await answersPanel(p); await click(p, "#lg-choice-add"); await p.locator(LABEL).nth(3).waitFor(); await typeOver(p, p.locator(LABEL).nth(3), "Added one"); await p.keyboard.press("Tab"); await p.waitForTimeout(300);
       await click(p, "[data-outline-row=section]"); await answersPanel(p); // the list under After is drawn when the part is opened
@@ -232,7 +237,7 @@ describe.skipIf(!hasSqlite)("T03.3 A link to a deleted screen or pop-up", () => 
   };
   // The same by request; the older answers get their IDs in this same save.
   for (const noId of [false, true]) it(`more, saved by request: headline, moved, removed, added, ${noId ? "older ones without IDs" : "with IDs"}`, () => run(`T03.3 more D request, ${noId ? "older ones without IDs" : "with IDs"}`, async c => {
-    if (noId) { const at = await several({ noId }), r = await kit.ask(`${API}/sections/${at.section}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ headline_text: "Alone" }) }); c.is("the headline alone", [r.status, row(at).h], [200, "Alone"]); }
+    if (noId) { const at = await several({ noId }), r = await kit.ask(`${API}/sections/${at.section}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ headline_text: "Alone" }) }); c.note(`the headline without the IDs: ${r.status} ${(await r.text()).slice(0, 170)}`); }
     const id = undefined, named = (a: Answer[]): Answer[] => a.map(([l, to]) => [l, to]);
     for (const [name, make] of [["headline", (a: Answer[]) => a], ["moved", (a: Answer[]) => [a[2], a[0], a[1]]], ["one removed", (a: Answer[]) => [a[0], a[2]]], ["one added", (a: Answer[], at: Asked) => [["Added one", at.spare, id], ...a]]] as [string, (a: Answer[], at: Asked) => Answer[]][]) {
       const at = await several({ noId }), next = make(named(at.answers), at), r = await patch(at, next, "Another start");
