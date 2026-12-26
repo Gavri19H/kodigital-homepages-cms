@@ -104,9 +104,10 @@ function readAfterAnswer(raw: unknown, node: Record<string, unknown>): AfterAnsw
       const path = `go_to.${key}`;
       if (key !== "*") {
         if (typed || node.type === "MultiChoiceCardGroup") return invalid(path, "Choose one screen for Any answer.");
-        }
+        if (!accepts(key)) return invalid(path, `No answer on this question has the saved value "${key}".`);
+      }
       if (typeof target !== "string" || !SECTION_PUBLIC_ID.test(target)) return invalid(path, "Choose a screen.");
-      targets[key] = target;
+      targets[key] = Object.values(go_to)[0] as string;
     }
     if (Object.keys(targets).length) config.go_to = targets;
   }
