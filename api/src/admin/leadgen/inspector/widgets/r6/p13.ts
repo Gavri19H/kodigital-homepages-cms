@@ -15,6 +15,7 @@
 // r6-p13-2: the paywall Checkout's summary_look.show_old_new / new_price (K9a-26 / K9a-24) for the Exit offer, read
 // from and saved to the screens in the rule's "On screens" through the owner "quote-area:p13-paywall-checkout".
 import { RESET_CAPTION, USE_CAPTION } from "../../../../../public/leadgen/dynamic/r6-m02/words";
+import { savedDestinationScript } from "../../../dynamic/l2/popup-notes";
 import { registerInspectorWidget } from "../../adapter";
 import { IDS } from "./p13-ids";
 
@@ -129,6 +130,12 @@ const shared = String.raw`
 
 const script = String.raw`
 ${shared}
+${savedDestinationScript}
+  function p13KeepScreen(select, current, screens, label) {
+    if (!current || (screens && screens.some(function (screen) { return screen.id === current; }))) return;
+    var option = p13Option(select, current, label || 'Saved screen');
+    if (screens) readSavedDestination(option, 'screen');
+  }
   function p13Chips(slot, labels, onPick) {
     var group = p13El(slot, 'div', { 'class': 'studio-segmented lg-insp-chips', role: 'group', 'aria-label': p13Caption(slot) });
     labels.forEach(function (label) {
@@ -179,7 +186,7 @@ ${shared}
         view.loaded = typeof stored === 'string' ? stored : '';
         select.textContent = '';
         p13Option(select, '', 'The next screen');
-        if (view.loaded) p13Option(select, view.loaded, 'Saved screen');
+        p13KeepScreen(select, view.loaded);
         select.value = view.loaded;
         p13Note(slot, 'Loading screens…');
         var revision = view.revision = (view.revision || 0) + 1;
@@ -189,7 +196,7 @@ ${shared}
           select.textContent = '';
           p13Option(select, '', 'The next screen');
           screens.forEach(function (screen) { p13Option(select, screen.id, 'Go to: ' + p13ScreenLabel(screen)); });
-          if (current && !screens.some(function (screen) { return screen.id === current; })) p13Option(select, current, 'Saved screen (not in this funnel)');
+          p13KeepScreen(select, current, screens, 'Saved screen (not in this funnel)');
           select.value = current;
           p13Note(slot, screens.length ? '' : 'No screens found. Open the section from a funnel that uses it.');
         }, function () { if (revision === view.revision) p13Note(slot, 'Could not load the screens.'); });
@@ -345,19 +352,19 @@ ${shared}
         var current = claim ? (action.then_screen || (nextPopup ? 'popup:' + nextPopup : '')) : (action.do === 'go_to' ? action.screen || '' : '');
         var names = {};
         function label(text) { return names[listName] ? text.split('"' + listName + '"').join('"' + names[listName] + '"') : text; }
-        var screensShown = [];
+        var screensShown;
         function fill(screens) {
           screensShown = screens;
           view.select.textContent = '';
           p13Option(view.select, '', label(stay));
           if (nextPopup) p13Option(view.select, 'popup:' + nextPopup, label('Apply "' + listName + '" prices, close, open the next pop-up'));
-          screens.forEach(function (screen) {
+          (screens || []).forEach(function (screen) {
             p13Option(view.select, screen.id, label(claim ? 'Apply "' + listName + '" prices, close, go to: ' : 'Go to: ') + p13ScreenLabel(screen));
           });
-          if (current && !screens.some(function (screen) { return screen.id === current; })) p13Option(view.select, current, 'Saved screen');
+          if (!nextPopup || current !== 'popup:' + nextPopup) p13KeepScreen(view.select, current, screens);
           view.select.value = current;
         }
-        fill([]);
+        fill();
         view.select.disabled = !node;
         if (!node) return p13Note(slot, claim ? 'Add a button that applies a price list to this pop-up.' : 'Add a second button to this pop-up.');
         p13Note(slot, !claim && action.do && action.do !== 'popup_close' && action.do !== 'go_to'

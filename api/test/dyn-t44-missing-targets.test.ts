@@ -364,9 +364,11 @@ async function panel(which: Part, expectedSelection?: string) {
     expect.soft(picks, labels[which]).toContain(expectedSelection);
   }
   // innerText alone includes every option of a select and omits the typed words.
+  // The panel of a part starts above its tabs: a line there about this part belongs to it.
   return entry.evaluate((root: any) => {
     const out: string[] = [];
-    for (const el of [root, ...root.querySelectorAll("*")]) {
+    const above = [...root.ownerDocument.querySelectorAll("[data-insp-part-findings]")];
+    for (const el of [...above, root, ...root.querySelectorAll("*")]) {
       if (!el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
       if (el.tagName === "SELECT") out.push(el.selectedOptions[0]?.textContent ?? "");
       else if (/^(INPUT|TEXTAREA)$/.test(el.tagName)) out.push(el.value);
