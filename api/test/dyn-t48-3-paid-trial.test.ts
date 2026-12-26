@@ -30,11 +30,12 @@ describe.skipIf(!hasBrowser)("T48.3 a trial that is paid, on a page with two Che
     const thanked = side.sent.length, prices = (from: number, to?: number) => side.sent.slice(from, to).map(one => one.line).filter(line => /^GET (\/v1\/(prices|plans|products|coupons)|app\/stripe\/plans)|create_preview/.test(line));
     const own = () => [...(side as any).subs.values()].map((sub: any) => ({ canceled: sub.canceled, card: sub.intent.status })); // eslint-disable-line @typescript-eslint/no-explicit-any
 
-    async function paidPage(how: string) {
+    async function paidPage(how: string, from: number) {
       // The first page asks for the email again where the visit starts over.
       const said = async () => String(await page.evaluate(() => (globalThis as any).document.body.innerText)); // eslint-disable-line @typescript-eslint/no-explicit-any
       const email = page.locator("input[type=email]:visible").first();
-      await expect.poll(async () => await email.isVisible() || (await said()).includes(SUCCESS), { timeout: 15_000, message: how }).toBe(true);
+      const come = await s.until(one => one.text.includes(SUCCESS), from, 8000) || await email.isVisible();
+      if (!come) throw new Error(`${how}: no '${SUCCESS}'; at ${page.url().split("?")[0]}, ${s.moments.length - from} changes; ${s.story()}`);
       const again = await email.isVisible();
       if (again) { await s.enter(); await expect.poll(said, { timeout: 15_000, message: how }).toContain(SUCCESS); }
       await page.waitForTimeout(1500);
@@ -45,8 +46,8 @@ describe.skipIf(!hasBrowser)("T48.3 a trial that is paid, on a page with two Che
       return page.screenshot({ path: `${process.env.HAND_PICTURES ?? "/tmp"}/paid-${name.replace(/\W+/g, "-")}-${how}.png` });
     }
     expect(end.text).toContain(THANKS);
-    await page.goBack(); await paidPage("Back");
-    await page.reload(); await paidPage("reload");
+    const back = s.moments.length; await page.goBack(); await paidPage("Back", back);
+    const again = s.moments.length; await page.reload(); await paidPage("reload", again);
 
     const late = prices(paidAt, thanked), after = prices(thanked);
     console.log(`T48 | T48.3 ${name}, requests | ${JSON.stringify({ late, after, posts: posts.slice(postsAt), subscriptions: own(), charges: side.charges, trouble: s.trouble, unknown: side.unknown })}`);
