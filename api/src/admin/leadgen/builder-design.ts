@@ -133,6 +133,7 @@ body:has([data-builder])>#lg-dyn-var-picker input{font:400 13px/1.45 var(--a-fon
 [data-builder] :is(.modal-content,dialog,.modal-panel){font:13px/1.45 var(--a-font);border:1px solid #cfd6e1;border-radius:11px;padding:12px;box-shadow:0 18px 40px rgba(20,35,60,.25)}
 [data-builder] :is(.alert,[role=alert],[data-insp-live-notice]){font-size:13px;line-height:1.45;border:0;border-radius:8px;padding:6px 8px;margin:4px 0 8px;overflow-wrap:anywhere}
 [data-builder] [data-insp-live-notice]{display:flex;gap:4px;align-items:center;flex-wrap:wrap;background:#FBF1DC;color:#8A5A00;padding:8px}
+[data-builder] [data-insp-save-findings]{flex:1 1 100%;max-height:40vh;overflow:auto}
 [data-builder] [data-insp-live-notice] button{font-size:11px;padding:2px 6px}
 [data-builder] [data-insp-live-notice] button[data-insp-live-text]{color:inherit;padding:0;background:none;border:0}
 [data-builder] [data-insp-live-text]::after{content:" ·"}

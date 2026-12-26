@@ -204,9 +204,14 @@ const script = `
     }
     return m06Lists[key];
   }
-  function m06NameOf(id, done) {
+  function m06NameOf(id, popup, done) {
     if (m06Names[id]) { done(m06Names[id]); return; }
-    m06Json('/api/admin/leadgen/sections/' + encodeURIComponent(id)).then(function (data) {
+    fetch('/api/admin/leadgen/sections/' + encodeURIComponent(id)).then(function (response) {
+      if (response.status === 404) {
+        m06Names[id] = (popup ? 'Deleted pop-up · ' : 'Deleted screen · ') + id;
+        done();
+      } else if (response.ok) return response.json();
+    }).then(function (data) {
       if (data && typeof data.section_name === 'string' && data.section_name) {
         m06Names[id] = data.section_name;
         done(data.section_name);
@@ -247,7 +252,7 @@ const script = `
         view.loading ? 'Loading…' : (m06Names[selected] || (popup ? 'Saved pop-up' : 'Saved screen')) +
           (view.groups && view.groups.length ? ' (not in ' + (view.quoteId === null ? 'these funnels' : 'this funnel') + ')' : ''));
       select.appendChild(kept);
-      if (view.loaded && !m06Names[selected]) m06NameOf(selected, function () { m06Draw(view); });
+      if (view.loaded && !m06Names[selected]) m06NameOf(selected, popup, function () { if (kept.parentNode === select) m06Draw(view); });
     }
     select.value = selected || '';
   }

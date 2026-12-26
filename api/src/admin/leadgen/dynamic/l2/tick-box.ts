@@ -1,6 +1,6 @@
 import { L2_KEYS } from "../../../../public/leadgen/dynamic/l2/shared/types";
 import type { DynInspectorGroup } from "../slots";
-import { ATTACH_POPUP_NOTE, PICK_QUOTE_NOTE, POPUP_LOAD_ERROR } from "./popup-notes";
+import { savedDestinationScript, ATTACH_POPUP_NOTE, PICK_QUOTE_NOTE, POPUP_LOAD_ERROR } from "./popup-notes";
 
 const studioGlobal = "__LG_STUDIO_DYN__";
 const controls = `
@@ -111,6 +111,7 @@ const linkedScript = String.raw`${controls}
     return (window.location && new URLSearchParams(window.location.search).get('quote_id')) || '';
   }
 
+${savedDestinationScript}
   function popupOptions(select, screens, selected) {
     function add(value, label) {
       var option = document.createElement('option');
@@ -125,7 +126,9 @@ const linkedScript = String.raw`${controls}
     });
     select.value = selected;
     if (selected && select.value !== selected) {
-      add(selected, 'Saved pop-up').disabled = true;
+      var kept = add(selected, 'Saved pop-up');
+      kept.disabled = true;
+      readSavedDestination(kept, 'pop-up');
       select.value = selected;
     }
   }

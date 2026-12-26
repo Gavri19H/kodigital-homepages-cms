@@ -1,3 +1,4 @@
+import { savedDestinationScript } from "../../../dynamic/l2/popup-notes";
 import type { InspectorWidgetDef } from "../../types";
 import { SIGNAL_ICONS } from "../../../../../public/leadgen/dynamic/l2/shared/signal";
 import { LEADGEN_ICONS } from "../../../../../public/leadgen/components/icons.generated";
@@ -860,6 +861,7 @@ const answersWidget: InspectorWidgetDef = {
   }
 
 ${sectionContextReaders}
+${savedDestinationScript}
   function destinationControl(slot, ctx) {
     var select = element('select', { class: 'form-select', 'aria-label': 'Next screen after this answer' });
     var status = element('span', { role: 'status', class: 'form-help' });
@@ -874,12 +876,15 @@ ${sectionContextReaders}
       var after = dyn(record).after_answer || {}, targets = after.go_to || {};
       var inherited = !any && checked.call(targets, '*') ? targets['*'] : '';
       var saved = checked.call(targets, key) ? targets[key] : inherited;
-      function paint(screens) {
+      function paint(screens, loaded) {
         select.textContent = '';
         var inheritedScreen = screens.get(inherited);
         option(select, '', inherited ? 'Use the shared destination · ' + (inheritedScreen && (inheritedScreen.name || inheritedScreen.headline) || inherited) : 'Next screen');
         screens.forEach(function (screen, id) { option(select, id, screen.name || screen.headline || id); });
-        if (saved && !screens.has(saved)) option(select, saved, 'Saved screen · ' + saved);
+        if (saved && !screens.has(saved)) {
+          option(select, saved, 'Saved screen · ' + saved);
+          if (loaded) readSavedDestination(select.lastChild, 'screen');
+        }
         select.value = pick !== undefined ? pick : saved;
       }
       paint(new Map());
@@ -891,7 +896,7 @@ ${sectionContextReaders}
           if (!Array.isArray(reply.screens)) throw new Error('Could not read screens.');
           reply.screens.forEach(function (screen) { if (!screen.popup && screen.id) screens.set(screen.id, screen); });
         });
-        paint(screens);
+        paint(screens, true);
         if (result.incomplete) status.textContent = 'Some funnels could not be read.';
       }).catch(function () { if (ticket === revision) status.textContent = 'Could not load the screens. Reopen the table to try again.'; });
     };

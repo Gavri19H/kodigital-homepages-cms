@@ -5064,6 +5064,36 @@ ${ENGINE_WAY_SCRIPT}
     var notice = document.querySelector('[data-insp-live-notice]');
     var liveText = notice.querySelector('[data-insp-live-text]');
     var saveAll = notice.querySelector('[data-insp-save-all]');
+    var findings = notice.querySelector('[data-insp-save-findings]');
+    function clearFindings() {
+      findings.hidden = true;
+      findings.textContent = '';
+    }
+    function showFindings(checks) {
+      clearFindings();
+      var rows = checks && checks.destinations && checks.destinations();
+      if (!rows || !rows.length) return;
+      var draft = inspectorApi.studio.draftSection();
+      var parts = new Map();
+      walkTree(draft.content.components, 1, function (part) { parts.set(part.question_id, part); });
+      rows.forEach(function (row) {
+        var part = parts.get(row.qid);
+        var dyn = part && part.props && part.props.dyn;
+        if (!dyn) return;
+        // Component positions may change. Match the setting within this part, including the answer key.
+        if (row.linkedWords) {
+          var links = dyn.linked_words && dyn.linked_words.links;
+          if (!links || !links.some(function (link) { return link.words === row.linkedWords && link.popup === row.missingId; })) return;
+        } else {
+          var target = row.setting.reduce(function (value, field) { return value && value[field]; }, dyn);
+          if (target !== row.missingId) return;
+        }
+        var line = document.createElement('div');
+        line.textContent = draft.section_name + ' — ' + checks.describe(row);
+        findings.appendChild(line);
+        findings.hidden = false;
+      });
+    }
     var cancel = notice.querySelector('[data-insp-save-cancel]');
     var copy = notice.querySelector('[data-insp-edit-copy]');
     var picker = notice.querySelector('[data-insp-copy-picker]');
@@ -5093,7 +5123,7 @@ ${ENGINE_WAY_SCRIPT}
         renderDirtyIndicator();
       }
       if (off) {
-        if (!saveAll.hidden) { feedback(''); }
+        if (!saveAll.hidden) { clearFindings(); feedback(''); }
         saveAll.hidden = true;
         cancel.hidden = picker.hidden;
       }
@@ -5222,6 +5252,7 @@ ${ENGINE_WAY_SCRIPT}
       });
       return usageRequest;
     };
+    var waitingForChecks;
     guardInspectorSave = function () {
       if (copying || saveBusy()) { return false; }
       if (!inspectorApi.canSave()) { feedback(''); return false; }
@@ -5231,13 +5262,28 @@ ${ENGINE_WAY_SCRIPT}
         loadUsage();
         return false;
       }
+      var checks = window.__studio && window.__studio.checks;
+      if (liveCount && checks && checks.pending) {
+        if (!waitingForChecks) {
+          waitingForChecks = true;
+          feedback('Checking destinations…');
+          checks.pending.then(function () {
+            waitingForChecks = false;
+            studioSaveButton.click();
+          });
+        }
+        return false;
+      }
+      if (liveCount && checks && checks.wait) { feedback(checks.wait); return false; }
       if (liveCount && !approved) {
+        showFindings(checks);
         picker.hidden = true;
         saveAll.hidden = cancel.hidden = false;
         feedback('Changes are still unsaved. Choose Save for all to update ' + liveText.getAttribute('title') + '.');
         saveAll.focus();
         return false;
       }
+      clearFindings();
       saveAll.hidden = picker.hidden = cancel.hidden = true;
       feedback('');
       return true;
@@ -5245,6 +5291,7 @@ ${ENGINE_WAY_SCRIPT}
     // Cancel closes the question and writes nothing; the edits stay unsaved.
     cancel.addEventListener('click', function () {
       if (copying) { return; }
+      clearFindings();
       saveAll.hidden = picker.hidden = cancel.hidden = true;
       feedback('');
     });
@@ -5256,6 +5303,7 @@ ${ENGINE_WAY_SCRIPT}
     copy.addEventListener('click', function () {
       if (saveBusy() || copying) { return; }
       feedback('');
+      clearFindings();
       saveAll.hidden = true;
       picker.hidden = cancel.hidden = false;
       choices.firstChild.focus();

@@ -21,7 +21,7 @@ import { RULES as LAYOUT_RULES } from "./layout";
 import { isLiveQuote, levelFor, liveChangeRows, publishLevel, publishStateOf } from "./live";
 import { lostPartnerFields } from "./lost-partner-fields";
 import { RULES as PAYMENT_RULES } from "./payment";
-import { deletedDestinations } from "./destinations";
+import { deletedDestinations, readDeleted } from "./destinations";
 import { popupOpeners, RULES as POPUP_RULES } from "./popups";
 import { RULES as READABLE_RULES, textReadable } from "./readable";
 import { sameSaveName } from "./save-names";
@@ -316,9 +316,11 @@ async function findingsFor(model: CheckModel, ctx: CheckContext, rules = CHECK_R
       parts.set(section, byId);
     }
   }
+  let lookup: Promise<readonly CheckFinding[]> | undefined;
+  const context = { ...ctx, deleted: () => lookup ??= readDeleted(model, ctx.db) };
   const groups = await Promise.all(rules.map(async rule => {
     try {
-      const findings = await rule(model, ctx);
+      const findings = await rule(model, context);
       return findings.map(finding => {
         const screen = finding.section ? screens.get(finding.section) ?? null : null;
         const part = screen && finding.qid ? parts.get(screen.section)?.get(finding.qid) ?? null : null;

@@ -3,7 +3,7 @@ import { L2_KEYS, type AfterAnswer } from "../../../../public/leadgen/dynamic/l2
 import type { DynInspectorGroup } from "../slots";
 import { renderVarPickerButton, VAR_PICKER_SCRIPT } from "../var-picker";
 import { messageChipsScript } from "./after-answer-message";
-import { ATTACH_POPUP_NOTE, PICK_QUOTE_NOTE, POPUP_LOAD_ERROR } from "./popup-notes";
+import { savedDestinationScript, ATTACH_POPUP_NOTE, PICK_QUOTE_NOTE, POPUP_LOAD_ERROR } from "./popup-notes";
 
 const modes: Record<"" | "at_once" | NonNullable<AfterAnswer["then"]>, string> = {
   "": "Nothing more (today)",
@@ -107,6 +107,7 @@ ${messageChipsScript(v2)}
     control(root, 'custom-field').hidden = select.value !== 'custom';
   }
 
+${savedDestinationScript}
   function popupOptions(select, popups, selected) {
     select.textContent = '';
     addOption(select, '', 'Choose a pop-up');
@@ -115,7 +116,9 @@ ${messageChipsScript(v2)}
     });
     select.value = selected;
     if (selected && select.value !== selected) {
-      addOption(select, selected, 'Saved pop-up').disabled = true;
+      var kept = addOption(select, selected, 'Saved pop-up');
+      kept.disabled = true;
+      readSavedDestination(kept, 'pop-up');
       select.value = selected;
     }
   }

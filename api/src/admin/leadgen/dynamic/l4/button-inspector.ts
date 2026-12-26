@@ -2,7 +2,7 @@ import { escapeHtml } from "../../../templates/layout";
 import { LEADGEN_ICONS } from "../../../../public/leadgen/components/icons.generated";
 import { L4_EXTRA_ICONS } from "../../../../public/leadgen/dynamic/l4/icons";
 import { BUTTON_DOS, L4_KEYS, THEN_DOS, type ButtonDo } from "../../../../public/leadgen/dynamic/l4/shared/types";
-import { ATTACH_POPUP_NOTE, PICK_QUOTE_NOTE, POPUP_LOAD_ERROR } from "../l2/popup-notes";
+import { savedDestinationScript, ATTACH_POPUP_NOTE, PICK_QUOTE_NOTE, POPUP_LOAD_ERROR } from "../l2/popup-notes";
 import type { DynInspectorGroup } from "../slots";
 import { renderVarPickerButton, VAR_PICKER_SCRIPT } from "../var-picker";
 
@@ -127,6 +127,7 @@ ${v2 ? `  var newPopups = ${JSON.stringify(newPopups)};
     return select.appendChild(option);
   }
 
+${savedDestinationScript}
   function fillChoices(pick, choices, selected, missingInPreview) {
     var select = pick.select;
     select.textContent = '';
@@ -139,6 +140,7 @@ ${v2 ? `  var newPopups = ${JSON.stringify(newPopups)};
     select.value = selected;
     select.disabled = !selected && !choices.length;
     if (pick.onfill) pick.onfill();
+    return saved;
   }
 
   function priceChoices(offers) {
@@ -275,8 +277,10 @@ ${v2 ? `  var newPopups = ${JSON.stringify(newPopups)};
         !(action.value === 'price_list' && thenPopup.select.value);
     }
     function fillThen(data) {
-      fillChoices(thenPick, screenChoices(data, false), thenPick.select.value);
-      fillChoices(thenPopup, screenChoices(data, true), thenPopup.select.value);
+      [thenPick, thenPopup].forEach(function (pick) {
+        var kept = fillChoices(pick, screenChoices(data, pick === thenPopup), pick.select.value);
+        if (kept) readSavedDestination(kept, pick.noun);
+      });
     }
     function showThen(quote, shared) {
       var block = root.querySelector('[data-l4-then]');
@@ -354,13 +358,22 @@ ${v2 ? `  var newPopups = ${JSON.stringify(newPopups)};
         var choices = prices ? priceChoices(data.offers) : kind === 'copy' ? secretChoices(data.secrets || [])
           : screenChoices(data, kind === 'popup_open');
         var selected = pick.select.value;
-        var missing = kind === 'go_to' && selected && !choices.some(function (choice) { return choice.value === selected; });
-        if (missing) {
-          fillChoices(pick, choices, quote.editing ? '' : selected, !quote.editing);
-          message(note, quote.editing ? 'Choose another screen in this quote for this button.'
-            : 'The saved screen is unavailable in this preview. Choose a different screen to change the destination.');
+        var kept = fillChoices(pick, choices, selected, kind === 'go_to' && !quote.editing);
+        if (kept && (kind === 'go_to' || kind === 'popup_open')) {
+          readSavedDestination(kept, pick.noun).then(function (deleted) {
+            if (request !== revision || pick.select.value !== selected) return;
+            if (deleted) {
+              message(note, 'The saved ' + pick.noun + ' no longer exists. Choose another one.');
+            } else if (kind === 'popup_open') {
+              message(note, choices.length ? '' : pick.empty);
+            } else if (quote.editing) {
+              fillChoices(pick, choices, '');
+              message(note, 'Choose another screen in this quote for this button.');
+            } else {
+              message(note, 'The saved screen is unavailable in this preview. Choose a different screen to change the destination.');
+            }
+          });
         } else {
-          fillChoices(pick, choices, selected);
           message(note, choices.length ? '' : pick.empty);
           if (kind === 'copy') secretHint.hidden = !!choices.length;
         }

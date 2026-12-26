@@ -98,7 +98,28 @@ export const checkPanelScript = `
         line.appendChild(fix);
         list.appendChild(line);
       }
+      function destinations(qid) {
+        var seen = new Set();
+        return remote.filter(function (row) {
+          if (row.rule !== 'deleted_destination' || row.section !== section || !row.qid ||
+              (qid && row.qid !== qid) || seen.has(row.key)) return false;
+          seen.add(row.key);
+          return true;
+        });
+      }
+      function describe(row) {
+        return row.message + (row.linkedWords ? ' Linked words “' + row.linkedWords + '”.' : '') + ' (' + row.missingId + ')';
+      }
+      var partNotice = document.querySelector('[data-insp-part-findings]');
+      function showPart() {
+        if (!partNotice) return;
+        var part = studio.selected();
+        var rows = part && part.question_id ? destinations(part.question_id) : [];
+        partNotice.hidden = !rows.length;
+        partNotice.textContent = rows.map(describe).join(' ');
+      }
       function render() {
+        showPart();
         var groups = { block: [], warning: [], ok: [] };
         // The existing Studio issues are authoring advisories. A publish rule supplies its own level.
         (checks ? checks.all() : studio.issues().concat(remote)).forEach(function (row) {
@@ -120,7 +141,7 @@ export const checkPanelScript = `
         if (!section) { return; }
         status.textContent = 'Checking…';
         if (checks) { checks.wait = status.textContent; checks.show(); }
-        fetch('/api/admin/leadgen/dyn/check/section/' + encodeURIComponent(section) + '?scope=quotes', { credentials: 'same-origin' })
+        var pending = fetch('/api/admin/leadgen/dyn/check/section/' + encodeURIComponent(section) + '?scope=quotes', { credentials: 'same-origin' })
           .then(function (response) {
             if (!response.ok) { throw new Error(); }
             return response.json();
@@ -135,15 +156,19 @@ export const checkPanelScript = `
             if (current !== request) { return; }
             status.textContent = 'Could not refresh publish findings. Choose Check again to retry.';
             if (checks) { checks.wait = status.textContent; checks.show(); }
+          }).then(function () {
+            if (checks && current === request) checks.pending = null;
           });
+        if (checks) checks.pending = pending;
       }
       panel.querySelector('[data-check-again]').addEventListener('click', refresh);
+      studio.on('select', showPart);
       studio.on('change', function () { Promise.resolve().then(render); });
       studio.on('saved', function (event) {
         if (event && event.body && event.body.public_id) { section = event.body.public_id; }
         refresh();
       });
-      if (checks) { checks.draw = render; }
+      if (checks) { checks.draw = render; checks.destinations = destinations; checks.describe = describe; }
       refresh();
     }
     // computeIssues needs the Studio model and metadata initialized later in the same island.

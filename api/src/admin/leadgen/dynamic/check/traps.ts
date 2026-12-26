@@ -1,3 +1,4 @@
+import { AFTER_ANSWER_TYPED_TYPES } from "../../../../public/leadgen/dynamic/l2/shared/after-answer-plan";
 import type { Env } from "../../../../env";
 import { autoAdvanceEligibility, type LeadgenComponentNode } from "../../../../public/leadgen/components/content-schema";
 import { groups as afterAnswerGroups } from "../../../../public/leadgen/dynamic/l2/after-answer";
@@ -47,12 +48,15 @@ export interface CheckFinding {
   message: string;
   section?: string;
   qid?: string;
+  missingId?: string;
+  linkedWords?: string;
+  setting?: string[];
   tab?: CheckTab;
   key: string;
 }
 
 /** `cache` holds the saved themes. Publish passes it without `env`: with `env` a check may ask a payment provider. */
-export interface CheckContext { db: D1Database; env?: Env; cache?: KVNamespace }
+export interface CheckContext { db: D1Database; env?: Env; cache?: KVNamespace; deleted?: () => Promise<readonly CheckFinding[]> }
 export type CheckRule = (model: CheckModel, ctx: CheckContext) => readonly CheckFinding[] | Promise<readonly CheckFinding[]>;
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
@@ -129,13 +133,25 @@ export function afterAnswerOf(node: CheckNode): AfterAnswer | undefined {
   if (isRecord(action)) return action as AfterAnswer;
 }
 
-function lacksAdvance(screen: CheckScreen, singleSection: boolean): boolean {
+function interceptsContinue(page: CheckScreen[], missing: ReadonlySet<string>) {
+  return page.some(screen => {
+    let intercepted = false;
+    walkContent(screen.nodes, node => {
+      const action = afterAnswerOf(node);
+      const target = action?.then === "go_to" && action.go_to?.["*"];
+      if (target && missing.has(target) && (node.type === "MultiChoiceCardGroup" || AFTER_ANSWER_TYPED_TYPES.includes(node.type))) intercepted = true;
+    });
+    return intercepted;
+  });
+}
+
+function lacksAdvance(screen: CheckScreen, singleSection: boolean, missing: ReadonlySet<string>, intercepted: boolean): boolean {
   if (!Array.isArray(screen.nodes)) return false;
   if (screen.continueMode === "auto_advance") {
     // engine.ts:1545-1564 advances only a single-section page. presets.ts:6216-6238
     // supplies a manual slot for an ineligible auto section, even on a multi-slot page.
     if (singleSection || !autoAdvanceEligibility(screen.nodes as readonly LeadgenComponentNode[]).eligible) return false;
-  } else if (screen.continueMode !== "button" || screen.continuePlacement === "below_unit") {
+  } else if (screen.continueMode !== "button" || (screen.continuePlacement === "below_unit" && !intercepted)) {
     // serve.ts:1068 supplies the placement. presets.ts:4729,6238,6256-6262 draws its default Continue.
     return false;
   }
@@ -149,15 +165,25 @@ function lacksAdvance(screen: CheckScreen, singleSection: boolean): boolean {
   const complete = walkContent(screen.nodes, node => {
     // presets.ts:5897-5905 renders AutoAdvanceButton with data-lg-continue at :4680.
     // runtime/engine.ts:1201-1204 sends that click to handleContinue.
-    if (node.type === "ContinueButton" || node.type === "AutoAdvanceButton" || node.type === "Checkout") forward = true;
-    // l2/client/after-answer.ts:146-160 moves or jumps when the visitor answers.
-    const action = afterAnswerOf(node)?.then;
-    if (action === "go_to" || action === "move_after" || action === "message_move") forward = true;
+    if (node.type === "Checkout") forward = true;
+    if (node.type === "ContinueButton" || node.type === "AutoAdvanceButton") {
+      const dyn = node.props?.dyn;
+      const button = isRecord(dyn) && isRecord(dyn.button_action) ? dyn.button_action : {};
+      const target = button.do === "go_to" ? button.screen : button.then_screen;
+      if (typeof target === "string" ? !missing.has(target) : !intercepted || (button.do && button.do !== "continue")) forward = true;
+    }
+    const action = afterAnswerOf(node);
+    if (action?.then === "go_to" && Object.values(action.go_to ?? {}).some(id => !missing.has(id))) forward = true;
+    if (action?.then === "move_after" || action?.then === "message_move") forward = true;
   });
   return complete && !forward;
 }
 
-export const deadEnds: CheckRule = model => {
+export const deadEnds: CheckRule = (model, ctx) => ctx?.deleted
+  ? ctx.deleted().then(rows => strandedPages(model, new Set(rows.flatMap(row => row.missingId ? [row.missingId] : []))))
+  : strandedPages(model, new Set());
+
+function strandedPages(model: CheckModel, missing: ReadonlySet<string>) {
   const findings: CheckFinding[] = [];
   const occurrences = new Map<string, number>();
   for (const { page, number } of numberedPages(model)) {
@@ -166,12 +192,13 @@ export const deadEnds: CheckRule = model => {
     const base = `dead_end.${first.section}.${first.funnel ?? "shared"}.${first.variant ?? "shared"}`;
     const occurrence = (occurrences.get(base) ?? 0) + 1;
     occurrences.set(base, occurrence);
-    if (page.every(screen => lacksAdvance(screen, page.length === 1))) {
+    const intercepted = missing.size > 0 && interceptsContinue(page, missing);
+    if (page.every(screen => lacksAdvance(screen, page.length === 1, missing, intercepted))) {
       findings.push({ rule: "dead_end", level: "block", message: `Screen ${number} has no way forward`,
         section: first.section, tab: "timing", key: occurrence === 1 ? base : `${base}.${occurrence}` });
     }
   }
   return findings;
-};
+}
 
 export const RULES: readonly CheckRule[] = [deadEnds];
