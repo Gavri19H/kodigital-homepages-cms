@@ -287,4 +287,56 @@ describe.skipIf(!hasSqlite)("T03.1 Order, priority, percentage and link", () => 
     const rows = kit.database.prepare("SELECT r.redirect_pct AS p, r.redirect_url AS u FROM leadgen_quote_routing_rules r JOIN leadgen_quotes q ON q.id = r.quote_id WHERE q.public_id = ? AND r.rule_name = 'New way'").all(s.quote).map((x: Obj) => [x.p, x.u]);
     c.note(`${r.status}, stored ${JSON.stringify(rows)}`); c.is("stored", rows, [[50, GOOD]]);
   }), T);
+
+  /* ---------- second repair: a funnel rule stored at 1.5 long ago; 0 and nothing in the rule window's Priority ---------- */
+
+  const ruleRow = (id: string) => ({ ...one("SELECT rule_name AS n, status AS s, priority AS p FROM leadgen_funnel_rules WHERE public_id = ?", id) });
+  for (const at of [1.5, 5]) it(`more, a version's rule stored at ${at}${at === 5 ? " (the set-up itself)" : ""}: its name, its status, the whole set`, () => run(`T03.1 more E version's rule stored at ${at}`, async c => {
+    const say = async (what: string, method: string, path: string, body: Obj, want = 200) => {
+      const res = await kit.ask(API + path, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) }), text = await res.text();
+      c.note(`${what} ${res.status}${res.ok ? "" : ` "${Object.values((JSON.parse(text).fields ?? {}) as Obj).join(" + ") || text.slice(0, 160)}"`}`); c.is(what, res.status, want); return text;
+    };
+    const aged = async () => { const s = await set(); kit.database.prepare("UPDATE leadgen_funnel_rules SET priority = ? WHERE public_id = ?").run(at, s.own); return s; };
+    let s = await aged(); await say("name", "PATCH", `/variants/${s.variant}/rules/${s.own}`, { rule_name: "Again" }); c.is("after the name", ruleRow(s.own), { n: "Again", s: "active", p: at });
+    s = await aged(); await say("status", "PATCH", `/variants/${s.variant}/rules/${s.own}`, { status: "disabled" }); c.is("after the status", ruleRow(s.own), { n: "Own", s: "disabled", p: at });
+    s = await aged(); await kit.send("POST", `/variants/${s.variant}/rules`, { rule_type: "eligibility", rule_name: "Other", priority: 7, conditions_json: CONDITION });
+    const got = await kit.send("GET", `/variants/${s.variant}/rules`), list = (got.items ?? got.rules) as Obj[]; c.is("set-up: rules listed", list?.length, 2);
+    await say("whole set", "PUT", `/variants/${s.variant}`, { rules: list.map(r => r.rule_name === "Other" ? { ...r, rule_name: "Other again" } : r) });
+    const now = () => kit.database.prepare("SELECT r.rule_name AS n, r.priority AS p FROM leadgen_funnel_rules r JOIN leadgen_funnel_variants v ON v.id = r.variant_id WHERE v.public_id = ? ORDER BY n").all(s.variant).map((r: Obj) => [r.n, r.p]);
+    c.is("after the set", now(), [["Other again", 7], ["Own", at]]);
+    const before = JSON.stringify(now()); // a new 1.5, in the set beside the older one
+    await say("whole set, the other newly 1.5", "PUT", `/variants/${s.variant}`, { rules: list.map(r => r.rule_name === "Other" ? { ...r, priority: 1.5 } : r) }, 400);
+    c.is("after the refused set", JSON.stringify(now()), before);
+  }), T);
+
+  const openRule = async (p: Page, s: Set, which: "new" | "old") => { await p.goto(funnelUrl(s)); await until(p, p.locator("#lg-qr-name"), () => click(p, which === "new" ? "[data-qr-new]" : ".lg-qr-card [data-qr-edit]")); };
+  const fillNew = async (p: Page) => {
+    await typeOver(p, p.locator("#lg-qr-name"), "New way"); for (const n of [3, 4]) await p.locator("[data-qr-action-toggle]").nth(n).click();
+    await click(p, "[data-qr-mode=url]"); await typeOver(p, p.locator(pctBox.sel), "50"); await typeOver(p, p.locator(urlBox.sel), GOOD);
+  };
+  const byName = (s: Set, name: string) => kit.database.prepare("SELECT r.priority AS p FROM leadgen_quote_routing_rules r JOIN leadgen_quotes q ON q.id = r.quote_id WHERE q.public_id = ? AND r.rule_name = ?").all(s.quote, name).map((r: Obj) => r.p);
+  for (const which of ["new", "old"] as const) for (const [typed, want] of [["0", 0], ["", 100]] as const)
+    it(`more, the rule window, ${which} rule: Priority ${typed || "emptied"}`, () => run(`T03.1 more E window ${which} rule Priority ${typed || "emptied"}`, async c => {
+      const s = await set(), name = which === "new" ? "New way" : "Way", p = await kit.open(1280, 1000);
+      await openRule(p, s, which); if (which === "new") await fillNew(p);
+      await typeOver(p, p.locator(ruleBox.sel), typed); const came = answer(p); await click(p, ruleBox.save); const status = await came; await p.waitForTimeout(400);
+      const said = (await p.locator(".lg-qr-error").filter({ visible: true }).allInnerTexts()).join(" + "); c.note(`${status ?? "nothing sent"} "${said}", stored ${byName(s, name)}`);
+      c.ok("the save", status === 200 || status === 201, status); c.is("stored", byName(s, name), [want]);
+      await p.goto(funnelUrl(s)); await until(p, p.locator("#lg-qr-name"), async () => { await p.locator(".lg-qr-card").filter({ hasText: name }).last().locator("[data-qr-edit]").click({ timeout: 2000 }); });
+      c.is("the window after a reload", [await p.locator("#lg-qr-name").inputValue(), await p.locator(ruleBox.sel).inputValue()], [name, String(want)]);
+      await p.context().close();
+    }), T);
+  it("more, the rule window: a rule stored at 0 is renamed", () => run("T03.1 more E window rule at 0 renamed", async c => {
+    const s = await set(); kit.database.prepare("UPDATE leadgen_quote_routing_rules SET priority = 0 WHERE public_id = ?").run(s.routing);
+    const p = await kit.open(1280, 1000); await openRule(p, s, "old"); c.is("the box", await p.locator(ruleBox.sel).inputValue(), "0");
+    await typeOver(p, p.locator("#lg-qr-name"), "Renamed"); const came = answer(p); await click(p, ruleBox.save); const status = await came; await p.waitForTimeout(400);
+    c.note(`${status ?? "nothing sent"} "${(await p.locator(".lg-qr-error").filter({ visible: true }).allInnerTexts()).join(" + ")}", stored ${ofRouting(s).priority}`);
+    c.is("the save", status, 200); c.is("stored", [ofRouting(s).rule_name, ofRouting(s).priority], ["Renamed", 0]); await p.context().close();
+  }), T);
+  it("more, the rule window, new rule: Priority 1.5", () => run("T03.1 more E window new rule Priority 1.5", async c => {
+    const s = await set(), before = store(), p = await kit.open(1280, 1000); await openRule(p, s, "new"); await fillNew(p);
+    await typeOver(p, p.locator(ruleBox.sel), "1.5"); const came = answer(p); await click(p, ruleBox.save); const status = await came, said = await reads(p, [PRIORITY, NUMBER], 4000);
+    c.note(`${status ?? "nothing sent"} "${said}"`); c.ok("accepted", status === null || status >= 400, status); c.ok("no sentence", !!said);
+    c.is("the box", await p.locator(ruleBox.sel).inputValue(), "1.5"); c.is("the store changed", store() === before, true); await p.context().close();
+  }), T);
 });

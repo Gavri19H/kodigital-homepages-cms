@@ -165,10 +165,11 @@ describe.skipIf(!hasSqlite)("T03.3 A link to a deleted screen or pop-up", () => 
   interface Asked extends Place { x: string; y: string; answers: Answer[] }
   const LABELS = ["Small one", "Middle one", "Big one"];
   /** Small and Big hold screens that are deleted, Middle one that exists. */
-  async function several(how: { same?: boolean; noId?: boolean; only?: boolean } = {}): Promise<Asked> {
+  async function several(how: { same?: boolean; noId?: boolean; only?: boolean; idIsValue?: boolean } = {}): Promise<Asked> {
     const n = ++made, q = await kit.quote(`Several ${n}`, [{ headline: "Start", parts: plain("Start") }, ...["Spare", "First target", "Second target"].map(h => ({ headline: h, parts: plain(h) }))]);
     const [section, spare, x, y] = q.sections as [string, string, string, string];
     const answers: Answer[] = [[LABELS[0]!, x], [LABELS[1]!, spare], [LABELS[2]!, how.only ? null : how.same ? x : y]];
+    if (how.idIsValue) for (const x of answers) x[2] = slug(x[0]);
     await kit.send("PATCH", `/sections/${section}`, { content_json: JSON.stringify({ components: asked(answers) }) });
     if (how.noId) { for (const a of answers) a[2] = null; kit.database.prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?").run(JSON.stringify({ components: asked(answers) }), section); }
     await kit.send("PUT", `/variants/${q.variant}`, { sections: [section, spare].map((id, position) => ({ section_id: (kit.database.prepare("SELECT id FROM leadgen_sections WHERE public_id = ?").get(id) as Obj).id, position })) });
@@ -246,5 +247,23 @@ describe.skipIf(!hasSqlite)("T03.3 A link to a deleted screen or pop-up", () => 
     c.note(`${r.status} "${r.said}"`); c.is("status", r.status, 400);
     c.ok("no sentence says the target doesn't exist", /screen|target|pop-up/i.test(r.said) && /exist|deleted|found|choose/i.test(r.said), r.said);
     c.is("the store changed", JSON.stringify(row(at)) === before, true);
+  }), T);
+
+  // Second repair: the answer's own ID is changed, nothing else. Its saved value stays, so it is the same answer.
+  for (const idIsValue of [true, false]) it(`more, saved by request: only the Analytics ID of the answer with a deleted screen, ${idIsValue ? "the same word as its value" : "another word"}`, () => run(`T03.3 more E request only the ID, ${idIsValue ? "ID = value" : "ID other than value"}`, async c => {
+    const at = await several({ idIsValue }), next = at.answers.map(([l, to, id], i) => [l, to, i ? id : "another_id"] as Answer), r = await patch(at, next);
+    c.note(`${r.status} "${r.said}"`); c.is("status", r.status, 200); c.is("stored", goes(at), next.map(a => [a[0], a[1]]));
+    c.is("the ID", JSON.parse(row(at).c).components[0].choices[0].analytics_id, "another_id");
+  }), T);
+  it("more, saved in the editor: only the Analytics ID of the answer with a deleted screen", () => run("T03.3 more E editor only the ID", async c => {
+    const at = await several({ idIsValue: true }), p = await open(at), box = p.locator("[data-choice-field=analytics_id]").nth(0);
+    await answersPanel(p); await until(p, box, () => more(p, 0)); await typeOver(p, box, "another_id"); await p.keyboard.press("Tab"); await p.waitForTimeout(300);
+    c.is("the save", await save(p, at), 200); await p.context().close();
+    c.is("stored", [goes(at), JSON.parse(row(at).c).components[0].choices[0].analytics_id], [at.answers.map(a => [a[0], a[1]]), "another_id"]);
+    once(c, await afresh(at), [S, B], [M]);
+  }), T);
+  it("more, refused: answer 1 gets another ID and answer 2 is newly set to its deleted screen", () => run("T03.3 more E refused beside a new ID", async c => {
+    const at = await several({ only: true, idIsValue: true }), before = JSON.stringify(row(at)), r = await patch(at, [[S, at.x, "another_id"], at.answers[1]!, [B, at.x, at.answers[2]![2]]]);
+    c.note(`${r.status} "${r.said}"`); c.is("status", r.status, 400); c.ok("no sentence", /screen/i.test(r.said) && /exist/i.test(r.said), r.said); c.is("the store changed", JSON.stringify(row(at)) === before, true);
   }), T);
 });
