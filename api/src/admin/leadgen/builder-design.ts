@@ -376,8 +376,6 @@ body:has([data-builder])>#lg-dyn-var-picker input{font:400 13px/1.45 var(--a-fon
 [data-builder] :is(.l8-grid,.l8-entry){max-width:540px}
 [data-builder] .l8-grid label>:is(select,input:not([type=checkbox],[type=radio])){width:100%}
 [data-builder] .lg-chip select{background-color:transparent;border:0;padding-block:0;min-height:0;font-weight:600}
-[data-builder] .lg-qtabs .lg-qtab{height:auto;padding:4px 8px;border:0}
-[data-builder] .lg-qtabs .lg-qtab.active{color:var(--a-navy);background:var(--a-tint);box-shadow:none}
 [data-builder] .lg-board-shell,[data-builder] .lg-tpl2-shell,[data-builder] .tm-body.builder-theme{
   display:grid;grid-template-columns:220px minmax(0,1fr) 270px;align-items:stretch;gap:0;min-width:0;
   background:var(--a-bg);border:0;border-radius:0;padding:0;overflow:visible;height:auto}
@@ -389,7 +387,21 @@ body:has([data-builder])>#lg-dyn-var-picker input{font:400 13px/1.45 var(--a-fon
 [data-builder] #lg-quote-editor{min-height:100dvh}
 [data-builder] #lg-quote-editor .lg-editor-head{z-index:20}
 [data-builder] #lg-quote-editor [data-insp-host]:has([data-insp-entry=fn-board]:not([hidden]))>[data-insp-root]{padding:0}
-[data-builder] #lg-quote-editor [data-insp-entry=fn-board]>.studio-tabs{padding:6px 12px;margin:0;background:#fff}
+/* The five tabs of the funnel editor and the row below; under Screens that row is the board's own strip. */
+[data-builder] #lg-quote-editor .lg-qtabs{display:block;padding:0;overflow:visible}
+[data-builder] #lg-quote-editor .lg-qgroups{display:flex;padding:0 10px}
+[data-builder] #lg-quote-editor .lg-qgroup{flex:none;min-height:0;margin:0;padding:8px 12px;border:0;border-bottom:2px solid transparent;border-radius:0;
+  background:none;color:var(--a-muted);font:600 12px/1.45 var(--a-font);white-space:nowrap;outline-offset:-2px}
+[data-builder] #lg-quote-editor .lg-qgroup[aria-selected=true]{color:var(--a-navy);border-bottom-color:var(--a-navy)}
+[data-builder] #lg-quote-editor :is(.lg-qrow,[data-insp-entry=fn-board]>.studio-tabs){
+  display:flex;flex-wrap:nowrap;align-items:center;gap:3px;margin:0;padding:6px 12px;background:#fff;border:0;overflow:visible}
+[data-builder] #lg-quote-editor .lg-qrow{border-top:1px solid var(--a-line)}
+[data-builder] #lg-quote-editor [data-insp-entry=fn-board]>.studio-tabs{border-bottom:1px solid var(--a-line)}
+[data-builder] #lg-quote-editor :is(.lg-qrow .lg-qtab,[data-insp-entry=fn-board]>.studio-tabs>.studio-tab){
+  flex:none;height:auto;min-height:0;margin:0;padding:3px 8px;border:0;border-radius:999px;background:none;color:var(--a-muted);
+  font:600 11px/1.45 var(--a-font);white-space:nowrap;outline-offset:-2px}
+[data-builder] #lg-quote-editor [data-insp-entry=fn-board]>.studio-tabs>.studio-tab{border-radius:6px}
+[data-builder] #lg-quote-editor :is(.lg-qrow .lg-qtab.active,[data-insp-entry=fn-board]>.studio-tabs>.studio-tab[aria-selected=true]){background:var(--a-tint);color:var(--a-navy)}
 [data-builder] #lg-quote-editor [data-insp-entry=fn-board] [data-insp-tab]:not(:has(.lg-board-shell)){padding:12px;max-width:640px;background:white;margin:14px auto;border-radius:9px}
 [data-builder] #lg-quote-editor .lg-insp-control:has(.lg-board-shell){margin:0}
 [data-builder] .lg-board-shell{--lg-board-pad:0;--lg-col-w:242px;min-height:calc(100dvh - 132px)}
@@ -576,9 +588,9 @@ body:has([data-builder])>#lg-dyn-var-picker input{font:400 13px/1.45 var(--a-fon
 [data-builder] [data-insp-sources]{padding:10px 0 0;margin-top:12px;border-top:1px solid var(--a-line);background:#fff}
 [data-builder] [data-insp-sources] .lg-insp-control{margin:0}
 [data-builder] #lg-quote-editor [data-insp-root]>[data-insp-sources]{padding:10px 12px;margin:0}
-[data-builder] #lg-quote-editor [data-insp-tab="Funnel settings"]{border:1px solid var(--a-line)}
-[data-builder] #lg-quote-editor [data-insp-tab="Funnel settings"] .lg-board-guard-panel{border:0}
-[data-builder] #lg-quote-editor [data-insp-tab="Funnel settings"] :is(.lg-board-guard-head,.lg-fsettings-body,.lg-board-guard-foot){padding-inline:0}
+[data-builder] #lg-quote-editor [data-insp-entry=fn-board] [data-insp-tab="Settings"]{border:1px solid var(--a-line)}
+[data-builder] #lg-quote-editor [data-insp-entry=fn-board] [data-insp-tab="Settings"] .lg-board-guard-panel{border:0}
+[data-builder] #lg-quote-editor [data-insp-entry=fn-board] [data-insp-tab="Settings"] :is(.lg-board-guard-head,.lg-fsettings-body,.lg-board-guard-foot){padding-inline:0}
 [data-builder] [data-insp-native=traffic-split] .lg-insp-control:has(#lg-a-offer-results:empty),
 [data-builder] [data-insp-native=traffic-split] [data-insp-control="scr-traffic-split/offers/offer-buttons"]>.form-label,
 [data-builder] [data-insp-native=traffic-split] [data-insp-control="scr-traffic-split/offers/search"]>.form-label,
