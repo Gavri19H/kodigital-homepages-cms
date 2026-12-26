@@ -6,7 +6,7 @@ describe("boxes", () => {
   const get = (sql: string, ...a: any[]) => e.db.prepare(sql).get(...a) as Obj;
   const base = { activity: "quote_funnel", vertical: "auto", conversion_tracking_method: "s2s_postback", offer_type: "cpl", calls_provider_api: false, bid_source: "static", placements: ["main"] };
   beforeAll(async () => {
-    e = await startEditor();
+    e = await startEditor(); e.page.on("dialog", d => { void d.accept(); });
     const made = async (p: string, b: Obj) => { const r = await e.call("POST", p, b); expect(r.status, r.text).toBe(201); return JSON.parse(r.text).public_id as string; };
     offer = await made("/offers", { ...base, offer_name: "Local offer", cap_enabled: true, cap_amount: 40, cap_timezone: "America/New_York", cap_count_by: "clicks", static_bid_value: 5 });
     const quote = await made("/quotes", { quote_name: "Local quote", activity: "quote_funnel", verticals: ["auto"] });
@@ -40,7 +40,7 @@ describe("boxes", () => {
     if (!await save.isEnabled()) return { said: "SAVE OFF", box: await box.evaluate((x: any) => [x.value, x.validity.badInput]), sent: [] as string[] };
     await save.click();
     const status = e.page.locator("[data-insp-host-status]:visible").first();
-    await expect.poll(() => status.innerText().catch(() => ""), { timeout: 20_000 }).toMatch(/Saved|Could not/i);
+    await expect.poll(() => status.innerText().catch(() => ""), { timeout: 20_000 }).toMatch(/^(Saved|Could not|Participating)/);
     const got = { said: (await status.innerText()).trim(), box: await box.evaluate((x: any) => [x.value, x.validity.badInput]).catch(() => null), sent: e.writes.slice(from).map(w => w.body.slice(0, 1500)) };
     console.log("PROBE", sel, JSON.stringify(keys), JSON.stringify(got.said), JSON.stringify(got.box));
     return got;
