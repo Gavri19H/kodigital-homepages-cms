@@ -39,6 +39,7 @@ async function open(run: (x: any) => Promise<void>) {
   // A page of our own, or of another site, with only a frame in it.
   const framed = async (src: string, at = new URL(home).origin + "/t79-blank") => {
     await wait(1200); // The page before has sent its own events.
+    if (at.includes("//other.")) await page.route(at, r => r.continue());
     await page.goto(at); // The local server's own "not found" page: a made-up reply may not frame a local address.
     await page.evaluate(s => { const d = (globalThis as any).document, f = d.createElement("iframe"); f.src = s; d.body.append(f); }, src);
     await wait(4000);
