@@ -204,12 +204,13 @@ export async function openShop(selling: Selling, width = 390, before?: (side: Ca
   const context = await browser.newContext({ viewport: { width, height: 900 }, locale: "en-US", timezoneId: "America/New_York", userAgent: READER, ignoreHTTPSErrors: true });
   const page = await context.newPage();
   page.setDefaultTimeout(10_000);
-  await page.route(/^https?:\/\//, route => {
+  const cards = () => page.route(/^https?:\/\//, route => {
     const { hostname } = new URL(route.request().url());
     if (hostname === HOST) return route.continue();
     return hostname === "js.stripe.com" ? route.fulfill({ contentType: "application/javascript",
       body: cardScript.replace("confirmCardPayment:", "confirmCardSetup: secret => confirm({ clientSecret: secret }), confirmCardPayment:") }) : route.abort();
   });
+  await cards();
   await page.exposeFunction("__standInCards", bank);
   await page.exposeFunction("__t92Sale", (detail: Fields) => { sales.push(detail); });
   page.on("pageerror", error => errors.push("page: " + error.message));
@@ -220,6 +221,8 @@ export async function openShop(selling: Selling, width = 390, before?: (side: Ca
   before?.(side);
   const visit = await mintTestToken((await testVisitSecret(env))!, row.id, { test: true }, Math.floor(Date.now() / 1000));
   const shop = { page, side, hold, asked, sales, confirms, cuts, errors, offers, names,
+    /** Puts the way to this machine back after a test took every route off. */
+    cards,
     cutReceipt() { cut = true; },
     declineNext() { decline = 1; },
     /** Nobody asks our server for a payment, and the card company has nothing in hand. */

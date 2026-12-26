@@ -1,6 +1,7 @@
 // T92.2: two Checkouts on one page sell the plan once, whichever goes first. Every row runs with North first and with
 // South first. The rows are the page's. ONE = Thanks, one active subscription, one charge of $24.99, one purchase event.
 import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { INTENT } from "./helpers/dyn-t68-till";
 import { again, all, closeBrowser, Gate, openShop, pays, ready, running, submitted, thanks, until, wait, type Shop } from "./helpers/dyn-t92-shop";
 
 let shop: Shop | undefined;
@@ -141,5 +142,27 @@ describe.each([["North", "South"], ["South", "North"]] as const)("T92.2 %s first
     await at.quiet();
     expect({ pay: await pays(at.page).count(), charges: at.side.cardCompany.charges.map(one => one.cents), subscriptions: running(at).length, purchases: at.sales.length }, await all(at))
       .toEqual({ pay: 0, charges: [2499], subscriptions: 1, purchases: 1 });
+  });
+
+  // Outside the page's table, asked by the manager: the first Checkout never got as far as a confirmation.
+  it("beside the table: the first payment request fails, the other Pay is held, then the first one's Try again: ONE for the other", async () => {
+    const at = await open(names);
+    let failed = 0;
+    await at.page.route(url => url.pathname === INTENT, route => { failed++; return route.abort("failed"); });
+    await press(at);
+    if (!await until(20_000, async () => failed > 0 && await again(at.page).count() > 0)) throw new Error(`SET-UP: no Try again after ${failed} failed requests; ${await all(at)}`);
+    await at.page.unrouteAll({ behavior: "wait" });
+    await at.cards();
+    if (!await ready(place(at, 1))) expect.fail("the other Pay can't be pressed although nothing is under way; " + await all(at));
+    const gate = at.hold.confirm = new Gate();
+    await press(at, 1);
+    if (!await until(15_000, () => gate.came)) throw new Error("SET-UP: the other confirmation never came by; " + await all(at));
+    const retry = again(at.page).first();
+    const tried = !await ready(retry) ? "not available" : await retry.click({ timeout: 1500 }).then(() => "pressed", () => "covered");
+    await wait(2000);
+    const during = `the first one's Try again: ${tried}, charges before the release ${JSON.stringify(at.side.cardCompany.charges)};`;
+    gate.release();
+    await settled(at);
+    await isOne(at, second, during);
   });
 });
