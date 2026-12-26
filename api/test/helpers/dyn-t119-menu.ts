@@ -4,7 +4,7 @@
 import { expect } from "vitest";
 import { noteBreak } from "./cms-design";
 import { API, EDITOR, editSection, openStage, type Obj, type Page, type Stage } from "./t39-stage";
-import { UNCHECKED, levelOf, rowsOf, sectionOf, withRows, wordsOf } from "./dyn-t119-reply";
+import { UNCHECKED, identity, levelOf, rowsOf, sectionOf, statusOf, withRows, wordsOf } from "./dyn-t119-reply";
 process.env.DESIGN_PICS ??= process.env.HAND_PICTURES;
 
 export const WALK = "Walk challenge (CMS build)", W03 = "Walk 03 goals_intro", W38 = "Walk 38 paywall";
@@ -103,20 +103,22 @@ export async function startWorld(width: number, o: { bay?: boolean; clean?: bool
     if (how === "none") { await new Promise<void>(go => w.held.push({ which, n: one.n, go })); return route.abort().catch(() => {}); }
     if (how === "500" || how === "404") { one.done = true; return route.fulfill({ status: +how, contentType: "application/json", body: j({ ok: false, error: LONG_WORD, message: LONG_WORD }) }); }
     if (how === "page") { one.done = true; return route.fulfill({ status: 200, contentType: "text/html", body: `<p>${LONG_WORD}</p>` }); }
-    w.inside[which]++; const res = await s.ask(path, { method, headers: r.headers(), body: r.postData() }).finally(() => { w.inside[which]--; }); let text = await res.text();
-    if (res.ok) { let json = JSON.parse(text); json = w.change?.(which, json, one.n) ?? json; one.json = json; text = j(json); }
+    w.inside[which]++; const res = await s.ask(path, { method, headers: r.headers(), body: r.postData() }).finally(() => { w.inside[which]--; }); let text = await res.text(), status = res.status;
+    if (res.status < 500 && /json/.test(res.headers.get("content-type") ?? "")) { let json = JSON.parse(text); json = w.change?.(which, json, one.n) ?? json; one.json = json; text = j(json); status = statusOf(json, res.status); }
     if (w.hold?.(which, one.n)) await new Promise<void>(go => w.held.push({ which, n: one.n, go }));
     const headers = Object.fromEntries(res.headers); delete headers["content-length"]; if (how === "cut") headers["x-t119"] = "cut";
-    await route.fulfill({ status: res.status, headers, body: text }).catch(() => {}); one.done = true;
+    await route.fulfill({ status, headers, body: text }).catch(() => {}); one.done = true;
   });
   w.open = async (name, wait = true) => { w.asked.length = 0; await page.goto(editSection(...sections[name] as [string, string]), { waitUntil: "domcontentloaded" }); if (wait) await answered(w); };
   w.close = async () => { for (const h of w.held) h.go(); await s.close(); };
   return w;
 }
-/** Both checks have answered (the n-th time), either order. A check that isn't asked at all ends here with what was asked. */
+/** Both checks have answered (the n-th time), either order. A check that isn't asked at all when the page opens ends here with what was asked;
+ *  one that "Check again" doesn't ask is a finding, and the row goes on with what came. */
 export async function answered(w: World, n = 1, which: Which[] = ["own", "funnel"]) {
-  for (let i = 0; i < 300 && !which.every(x => w.asked.some(a => a.which === x && a.n >= n && a.done)); i++) await w.page.waitForTimeout(100);
-  if (!which.every(x => w.asked.some(a => a.which === x && a.n >= n && a.done))) throw new Error(`the checks didn't answer ${n} times: ${j(w.asked.map(a => [a.which, a.n, a.done]))}`);
+  for (let i = 0; i < (n > 1 ? 120 : 300) && !which.every(x => w.asked.some(a => a.which === x && a.n >= n && a.done)); i++) await w.page.waitForTimeout(100);
+  const silent = which.filter(x => !w.asked.some(a => a.which === x && a.n >= n && a.done)), what = `the checks answer ${n} times: ${j(w.asked.map(a => [a.which, a.n, a.done]))}`;
+  if (silent.length && n < 2) throw new Error(what); expect.soft(silent, what).toEqual([]);
   await w.page.waitForTimeout(350);
 }
 export const badge = (w: World) => js<{ text: string; n: number; tick: boolean } | null>(w.page, "T119.count()");
@@ -134,7 +136,7 @@ export async function unfoldRow(w: World, kind: "fold" | "group", name: string):
 export const above = (R: Row[]) => { const L = R.filter(r => r.kind !== "tabs" && r.kind !== "head"), i = L.findIndex(r => r.kind === "fold"); return i < 0 ? L : L.slice(0, i); };
 export const inside = (R: Row[], name: string) => { const i = R.findIndex(r => r.kind === "fold" && r.name === name); if (i < 0) return []; const L = R.slice(i + 1), k = L.findIndex(r => r.kind === "fold"); return k < 0 ? L : L.slice(0, k); };
 /** The number of lines a list of findings must give: equal ones once, unchecked ids one line per offer. */
-export const same = (r: Obj) => j(Object.entries(r).sort());
+export const same = (r: Obj) => j(identity(r));
 export const distinct = (L: Obj[]) => [...new Map(L.map(r => [same(r), r])).values()];
 export function lines(L: Obj[]): { words: string[]; offers: Record<string, number> } {
   const offers: Record<string, number> = {}, words: string[] = [];
@@ -148,7 +150,7 @@ export { levelOf, rowsOf, sectionOf, withRows, wordsOf, API, EDITOR, type Obj, t
 
 /** One promise and its break: right now nothing is wrong, and with the fault planted the same reading is red (written into BROKEN.md). */
 export async function promise(w: World, row: string, what: string, read: () => Promise<string[]>, fault: string, plant: string | (() => Promise<unknown>), back?: () => Promise<unknown>) {
-  const bad = await read(); expect.soft(bad, `${row}: ${what}`).toEqual([]); if (bad.length) return;
+  const bad = await read(); expect.soft(bad, `${row}: ${what}: ${j(bad).slice(0, 2500)}`).toEqual([]); if (bad.length) return;
   if (typeof plant === "string") await js(w.page, plant); else await plant();
   const red = (await read())[0]; if (red) noteBreak(row, `${w.width}: ${fault}`, red); expect.soft(red ?? `NOT NOTICED: ${fault}`, `${row}: the break of "${what}"`).not.toMatch(/^NOT NOTICED/);
   if (typeof plant === "string") await js(w.page, "T119.back()"); await back?.();

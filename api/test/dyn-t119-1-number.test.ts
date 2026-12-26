@@ -35,13 +35,13 @@ async function screens(L: string[]) {
 }
 describe("1280px", () => {
   for (let g = 0; g < 4; g++) it(`T119.1 row 1 1280 Walk ${g * 11 + 1} to ${Math.min(43, g * 11 + 11)}: no number for warnings and for the rest of the funnel, before and after a pick`, T, async () => {
-    w = await startWorld(1280); expect(await screens(names.slice(g * 11, g * 11 + 11))).toEqual([]);
+    w = await startWorld(1280); { const bad = await screens(names.slice(g * 11, g * 11 + 11)); expect.soft(bad, j(bad).slice(0, 4000)).toEqual([]); }
     await promise(w, "T119.1 row 1", "the number", badgeIs(w, "Checks"), "the whole funnel counted", plus);
   });
 });
 describe("390px", () => {
   it("T119.1 row 1 390 Walk 01, 03, 16, 37 and 38", T, async () => {
-    w = await startWorld(390); expect(await screens(["Walk 01 ", "Walk 03 ", "Walk 16 ", "Walk 37 ", "Walk 38 "])).toEqual([]);
+    w = await startWorld(390); { const bad = await screens(["Walk 01 ", "Walk 03 ", "Walk 16 ", "Walk 37 ", "Walk 38 "]); expect.soft(bad, j(bad).slice(0, 4000)).toEqual([]); }
     await promise(w, "T119.1 row 1", "the number", badgeIs(w, "Checks"), "the whole funnel counted", plus);
   });
 });
@@ -50,11 +50,11 @@ for (const width of [1280, 390]) describe(`${width}px`, () => {
     w = await startWorld(width, { bay: true }); const one = w.bay!.one, block = (key: string, words = "The text uses {{nobody}}"): Obj => make({ words, level: "block", key, section: one, part: "t_one" });
     const is = async (what: string, change: World["change"], want: string) => { w.change = change; await w.open("One"); expect.soft(await badgeIs(w, want)(), what).toEqual([]); };
     await is("nothing found", only({}), "tick");
-    await is("a pass beside the tick", only({ own: [make({ words: "All prices are right", level: "pass", section: one })] }), "tick");
-    await is("a warning of this screen", only({ own: [make({ words: "The picture is large", section: one, part: "t_one" })] }), "Checks");
+    await is("a pass beside the tick", only({ funnel: [make({ words: "All prices are right", level: "pass", section: one })] }), "tick");
+    await is("a warning of this screen", only({ funnel: [make({ words: "The picture is large", section: one, part: "t_one" })] }), "Checks");
     await is("a warning of the rest", only({ funnel: [make({ words: "The picture is large", section: w.bay!.two, part: "t_two" })] }), "Checks");
     await is("a block of the rest", only({ funnel: [make({ words: "The text uses {{nobody}}", level: "block", section: w.bay!.two, part: "t_two" })] }), "Checks");
-    await is("the same block three times and one with another key", only({ own: [block("a")], funnel: [block("a"), block("a"), block("b")] }), "Checks (2)");
+    await is("the same block three times and one with another key", only({ funnel: [block("a"), block("a"), block("a"), block("b")] }), "Checks (2)");
     w.hold = which => which === "funnel"; w.change = only({}); await w.open("One", false); await answered(w, 1, ["own"]);
     expect.soft(await badgeIs(w, "Checks")(), "one check hasn't answered yet: no tick").toEqual([]);
     w.hold = null; for (const h of w.held.splice(0)) h.go(); await answered(w); expect.soft(await badgeIs(w, "tick")(), "now both have").toEqual([]);

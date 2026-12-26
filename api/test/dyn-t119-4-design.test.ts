@@ -28,12 +28,14 @@ const SCREENS: Screen[] = [
   { name: "state-late-answer", at: "One", bay: true, fits: true, before: () => { w.change = (which, json, n) => only({ funnel: [mine("Answer " + n)] })(which, json); }, do: async () => { w.hold = which => which === "funnel"; await word(w, "Check again"); await word(w, "Check again").catch(() => {}); await w.page.waitForTimeout(700); w.last = Math.max(...w.held.map(h => h.n)); for (const h of w.held.splice(0).reverse()) { h.go(); await w.page.waitForTimeout(600); } }, shows: async () => differs("findings", (await rows(w)).filter(r => /^Answer/.test(r.words)).map(r => r.words), ["Answer " + w.last]), spoil: gone("Answer") },
 ];
 
-/** Where the menu stands: right edge and 6 px under the button, 420 wide, at 390 the window less 10 a side, over nothing of the bar. */
-const place = () => js<string[]>(w.page, `(() => { const m = T119.box(T119.menu()), b = T119.box(T119.badge()), out = [], near = (a, b, t = 1) => Math.abs(a - b) <= t;
+/** Where the menu stands: its right edge under the button, 420 wide, at 390 the window less 10 a side; its top 6 px under the lowest row of
+ *  buttons in the top bar (at 1280 the row of Checks, at 390 this version's bar has three); over no control and no word of the bar. */
+const place = () => js<string[]>(w.page, `(() => { const m = T119.box(T119.menu()), B = T119.badge(), b = T119.box(B), S = document.querySelector("#lg-section-save"), out = [], near = (a, b, t = 1) => Math.abs(a - b) <= t;
+  let top = B.closest(".studio-topbar") || B; while (top && !top.contains(S)) top = top.parentElement; const bar = T119.q("*", top).filter(e => !e.closest("${ROOT}") && (e.matches("button, a, input, select") || T119.own(e)));
+  const low = innerWidth < 800 ? Math.max(...bar.filter(e => e.matches("button, a")).map(e => T119.box(e).bottom)) : b.bottom;
   if (innerWidth < 800 ? !near(m.left, 10) || !near(innerWidth - m.right, 10) : !near(m.right, b.right) || !near(m.width, 420)) out.push("left " + m.left + ", right " + m.right + ", " + m.width + " wide; the button ends at " + b.right);
-  if (!near(m.top, b.bottom + 6)) out.push((m.top - b.bottom) + " px under the button instead of 6"); if (m.bottom > innerHeight + 1) out.push("ends " + (m.bottom - innerHeight) + " px under the window");
-  const bar = T119.q("button, a, h1, h2, b, span").filter(e => !e.closest("${ROOT}") && T119.text(e) && T119.box(e).bottom <= Math.max(b.bottom + 12, innerWidth < 800 ? 0 : 46));
-  for (const e of bar) { const r = T119.box(e); if (r.bottom > m.top + 1 && r.right > m.left + 1 && r.left < m.right - 1) out.push("covers " + T119.text(e).slice(0, 30)); }
+  if (!near(m.top, low + 6)) out.push((m.top - low) + " px under the lowest row of buttons instead of 6"); if (m.bottom > innerHeight + 1) out.push("ends " + (m.bottom - innerHeight) + " px under the window");
+  for (const e of bar) { const r = T119.box(e); if (Math.min(r.bottom, m.bottom) > m.top + 1 && r.top < m.bottom - 1 && r.right > m.left + 1 && r.left < m.right - 1) out.push("covers " + T119.text(e).slice(0, 30)); }
   const all = bar.map(e => T119.text(e) + "/" + (e.getAttribute("aria-label") || "")); for (const [n, re] of [["Back", /back|sections|\\u2039/i], ["Checks", /^Checks/], ["Preview", /preview/i], ["Save", /^Save/]]) if (!all.some(t => re.test(t))) out.push(n + " isn't in the bar"); return out; })()`);
 /** Line 1 tabs, right Expand and Close; line 2 THIS SCREEN and the blue link Check again; rows 4 x 7; Fix at the right edge. */
 const order = () => js<string[]>(w.page, `(() => { const R = T119.rows(), out = [], m = T119.box(T119.menu()); if (R[0]?.kind !== "tabs" || !/^Mapping Check Design/.test(R[0].words)) out.push("line 1: " + R[0]?.words); for (const t of ["Expand", "Close"]) if (!R[0]?.raw.includes(t)) out.push(t + " isn't in line 1");
@@ -56,7 +58,7 @@ for (const width of [1280, 390]) describe(`${width}px`, () => {
   for (const s of SCREENS) it(`Design ${s.name} ${width}`, T, async () => {
     w = await startWorld(width, { bay: s.bay }); s.before?.(); await w.open(s.at, !w.hold); if (w.hold) await answered(w, 1, ["own"]); await openMenu(w); await s.do?.(); await w.page.waitForTimeout(250); await content(); await picture(w.page, s.name);
     const region: Region = { root: ROOT, content: "[data-t119-content]", tabs: TABS, tabsAt: `${ROOT} [role=tab]`, ...(s.fits && { fits: true }) }, F = await judge(w.page, region);
-    for (const rule of ["Words", "Look", "Controls", "Phone and computer", "Minimal", "Side panel", "Clear"]) expect.soft(F.filter(f => f.rule === rule).map(f => f.says), `Design ${rule} ${s.name} ${width}`).toEqual([]);
+    for (const rule of ["Words", "Look", "Controls", "Phone and computer", "Minimal", "Side panel", "Clear"]) { const bad = F.filter(f => f.rule === rule).map(f => f.says); expect.soft(bad, `Design ${rule} ${s.name} ${width}: ${j(bad).slice(0, 2500)}`).toEqual([]); };
     await promise(w, "Layout", `${s.name}: the menu's place`, place, "moved 40 px down", "T119.set(T119.menu(), 'transform', 'translateY(40px)')");
     await promise(w, "Look", `${s.name}: its lines from top to bottom`, order, "Check again in grey", "T119.set(T119.word('Check again'), 'color', 'rgb(107, 116, 134)')");
     await promise(w, "One place", `${s.name}: nothing twice`, async () => { const R = await rows(w); return twice([...R.map(r => r.words + (r.fix ? " " + r.title + r.to : "")), ...R.flatMap(r => r.raw.split(/(?=Check again|Expand|Close)/).slice(1))]).map(f => f.says); }, "Close twice", "T119.twin(T119.word('Close'))");
