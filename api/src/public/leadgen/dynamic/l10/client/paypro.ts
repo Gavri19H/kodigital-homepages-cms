@@ -10,8 +10,11 @@ const provider = "paypro";
 // A plan change mounts a fresh form. Only a recovered redirect can be replaced there.
 let recoveredRedirect: { attemptId: string; quote: string; memberId?: string; offerId: string; section: number } | undefined;
 // Back from PayPro can load the page anew. Until its first press, the attempt that left from here can be replaced.
+let exitSignalled = false;
 let freshBack = (window.performance?.getEntriesByType?.("navigation")?.[0] as PerformanceNavigationTiming | undefined)?.type === "back_forward";
 const storeOrigin = "https://store.payproglobal.com";
+// l7/client/triggers.ts listens: an unpaid buyer stands on the checkout again after Back.
+export const UNPAID_BACK = "lg-dyn-unpaid-back";
 const purchaseCompleted = "purchase_completed";
 const cookieAttributes = "; path=/lg/dyn/pay/paypro; max-age=3600; SameSite=None; Secure";
 const returnSlot = (quote: string) => "paypro-return:" + quote;
@@ -48,6 +51,7 @@ type Status = {
   success?: boolean;
   data?: {
     hasPrimarySubscription?: boolean;
+    isPremium?: boolean;
     firstAcquisition?: string;
     pendingPayproOrder?: Order;
     payproMonetaryReceipts?: (Order & { applied?: boolean })[];
@@ -289,6 +293,35 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
     }, attempt.appPlanId ?? prepared.appPlanId ?? req.planId);
   }
 
+  function readStatus(token: string, query: string, signal?: AbortSignal) {
+    return fetch(prepared.appApiBase!.replace(/\/+$/, "") + "/stripe/subscription/status" + query, {
+      method: "GET", headers: { Authorization: "Bearer " + token }, signal,
+      credentials: "omit", redirect: "error", cache: "no-store", referrerPolicy: "no-referrer",
+    });
+  }
+
+  // Pay stands ready meanwhile. A press, another screen or another buyer makes this answer void.
+  async function offerExit() {
+    if (!freshBack || exitSignalled) return;
+    try {
+      await currentAccount();
+      const back = freshRedirect();
+      const token = accountToken();
+      if (!back || !token || !prepared.appApiBase) return;
+      const response = await readStatus(token, "");
+      if (!response.ok) return;
+      const { success, data } = await ctx.services.readBoundedJson<Status>(response);
+      if (success !== true || data?.hasPrimarySubscription !== false || data.isPremium === true || data.pendingPayproOrder ||
+          !Array.isArray(data.payproMonetaryReceipts) ||
+          data.payproMonetaryReceipts.some(row => !textId(row?.attemptId) || row.attemptId === back.attemptId) ||
+          data.payproOrderOutcomes?.some(row => row?.attemptId === back.attemptId && row.outcome !== "declined")) return;
+      if (exitSignalled || ended || !ctx.active() || freshRedirect()?.attemptId !== back.attemptId ||
+          ctx.engine.current() !== back.section || !ctx.el.getClientRects().length) return;
+      exitSignalled = true;
+      window.dispatchEvent(new CustomEvent(UNPAID_BACK));
+    } catch { /* Without a clear answer no offer opens. */ }
+  }
+
   function beginPolling(immediate: boolean) {
     stopPolling();
     if (!attempt || ended) return;
@@ -301,10 +334,7 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
       reading = true;
       try {
         const query = attempt.orderId ? "?orderId=" + encodeURIComponent(attempt.orderId) : "";
-        const response = await fetch(prepared.appApiBase.replace(/\/+$/, "") + "/stripe/subscription/status" + query, {
-          method: "GET", headers: { Authorization: "Bearer " + token }, signal: controller.signal,
-          credentials: "omit", redirect: "error", cache: "no-store", referrerPolicy: "no-referrer",
-        });
+        const response = await readStatus(token, query, controller.signal);
         if (!response.ok) return;
         const status = await ctx.services.readBoundedJson<Status>(response);
         if (polling !== controller || status?.success !== true) return;
@@ -557,6 +587,7 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
   async function mint(replaces?: string, refresh = false) {
     if (ended || !ctx.active()) return;
     replaces ??= addon?.replacement(ctx, key);
+    exitSignalled = true;
     ui.pay.removeAttribute("data-lg-pay-reopened");
     present(() => button(text("processing")));
     // A press reads the price of the current signed selection again and lets the shopper confirm any change.
@@ -695,4 +726,5 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
            req.currency && req.currency.toLowerCase() !== prepared.currency.toLowerCase()) showRevisedTotal();
   else if (addon) return mint();
   else showPay();
+  if (!addon && !returned) void offerExit();
 };
