@@ -40,11 +40,12 @@ let checkoutAdvance: { index: number; host: HTMLElement; pick: () => void } | un
 const checkoutDialog = '[role="dialog"]';
 const unavailableControl = "[hidden],[inert]";
 
+type LaterPrice = "regular" | "renewal";
 type CheckoutTotal = {
   product: OfferProduct; listId?: string; pays: boolean; current: () => boolean;
-  /** The payment step was asked for the price of the plan this one renews into. */
-  renewal?: boolean;
-  /** Prepared again because a line with that price appeared. */
+  /** The prices besides today's that the payment step was asked for. */
+  asked?: LaterPrice[];
+  /** Prepared again because the page came to name another of them. */
   redrawn?: boolean;
   /** The charge named by the payment step. */
   charged?: Charge; amount?: string; requested?: () => string; draw?: (amount?: string) => void;
@@ -311,17 +312,25 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
     timerUsers.set(ref, users);
   }
   const redrawOnReady = () => { if (active()) render(); };
-  /** A line on this page, in any of its sections, says what the plan costs once it renews into another one. */
-  const namesRenewal = (product: OfferProduct) => !!product.renews_into && product.renews_into !== product.key &&
-    Array.from(entered).some(at => engine.config.sections[at]!.components.some(part => {
-      if (part.type !== "Checkout") return false;
-      const { mode, show, products, plan_cards_look: look } = part.props as Partial<CheckoutProps>;
-      if (mode === "one_tap" || !show?.plans || products && !products.includes(product.key) ||
-          !/(^|[^{])\{renews_at\}(?!\})/.test(look?.line_under_button ?? "")) return false;
+  /** The later prices this page names, in any of its sections: that of the plan it renews into, and after a trial its own. */
+  const laterNames = (product: OfferProduct) => {
+    const names = new Set<LaterPrice>();
+    const trial = !!product.trial_days, next = !!product.renews_into && product.renews_into !== product.key;
+    entered.forEach(at => engine.config.sections[at]!.components.forEach(part => {
+      if (part.type !== "Checkout") return;
+      const props = part.props as CheckoutProps, { mode, show, products } = props;
+      if (mode === "one_tap" || products && !products.includes(product.key)) return;
+      const line = show?.plans && (next || trial) && /(^|[^{])\{renews_at\}(?!\})/.test(props.plan_cards_look?.line_under_button ?? "");
+      const crossed = trial && state!.answer && (show?.plans || show?.summary) && productPrice(state!.answer, product, extraFor(props)).crossed;
+      if (!line && !crossed) return;
       const el = engine.sectionEl(at);
-      const line = el?.querySelector(`[data-lg-dyn-id="${(part as { dyn_id?: string }).dyn_id}"]`);
-      return !!line && state!.views.has(line as HTMLElement) && payment.visible(line, el);
+      const view = el?.querySelector(`[data-lg-dyn-id="${(part as { dyn_id?: string }).dyn_id}"]`);
+      if (!view || !state!.views.has(view as HTMLElement) || !payment.visible(view, el)) return;
+      if (line) names.add(next ? "renewal" : "regular");
+      if (crossed) names.add("regular");
     }));
+    return Array.from(names);
+  };
   (views[index] ||= []).push(payment.watchVisibility(comp, host, render, redrawOnReady));
   let redrawAfterFailure = false;
   let displayedPrice: ReturnType<typeof productPrice> | null | undefined;
@@ -505,12 +514,14 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
       if (show.plans) {
         const picker = tapOpensCheckout ? state! : { ...state!, onPick: () => render(true) };
         renderPlans(host, props, picker, variantLabel, format, { ...planOptions, charged: product ? chargeOf(state!, product) : undefined, activate: tapOpensCheckout ? openCheckout : undefined });
-        // The line can appear after the form was opened without its price.
-        const named = !!product && namesRenewal(product);
+      }
+      if (product && (show.plans || product.trial_days)) {
+        // The line, or a crossed price, can appear after the form was opened without its price.
+        const later = laterNames(product);
         for (const [view, draw] of state!.views) {
-          const form = totals.get(view);
-          if (form && !named) form.redrawn = false;
-          if (!named || view === host || !form?.pays || form.renewal !== false || form.redrawn || form.product !== product || !form.current()) continue;
+          const form = totals.get(view), missing = later.some(name => !form?.asked?.includes(name));
+          if (form && !missing) form.redrawn = false;
+          if (!missing || view === host || !form?.pays || !form.asked || form.redrawn || form.product !== product || !form.current()) continue;
           draw();
           // Once until the line goes away: a second preparation would ask for the same prices again.
           const next = totals.get(view);
@@ -567,7 +578,7 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
         const quoted = props.timed_list?.timer ? total.requested() : undefined;
         const form = total;
         // A part that a rule hides is only hidden after this draw, so the preparation asks.
-        if (answer.offer.provider === "stripe") req.names = () => (form.renewal = namesRenewal(product)) ? ["regular", "renewal"] : ["regular"];
+        if (answer.offer.provider === "stripe") req.names = () => form.asked = [...(product.trial_days ? [] : ["regular" as const]), ...laterNames(product)];
         const next = answer.products.find(row => row.key === product.renews_into);
         const showTotal = (payable = quoted, charge?: Charge) => {
           total.amount = payable;
