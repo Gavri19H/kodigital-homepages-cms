@@ -32,6 +32,11 @@ export interface Setup {
   /** The card company lists a plan this buyer paid once and that has ended. */
   earlierPlan?: boolean;
   exit?: boolean; photo?: boolean; account?: boolean;
+  /** T67 keeps a separate intervening page and optionally removes the confirmation after saving. */
+  destination?: { repeat: boolean };
+  /** Use the same worker and private browser with a non-payment quote. */
+  buildQuote?(sqlite: SqliteDb, api: (method: string, path: string, body?: unknown) => Promise<Fields>): Promise<string>;
+  beforeVisit?(page: Page): Promise<void>;
   /** What the visitor's address carries after the question mark. */
   link?: string;
 }
@@ -142,17 +147,8 @@ const words = (id: string, text: string) => ({ type: "TextBlock", question_id: i
 const value = (name: string, from: string) => ({ name, source: { template: "{{v:a}}", spans: { a: { var: from } } } });
 const button = (id: string, label: string, action?: Fields) => ({ type: "ContinueButton", question_id: id, props: { label, ...(action && { dyn: { button_action: action } }) } });
 
-export async function openShop(setup: Setup): Promise<Shop> {
-  for (const name of ["log", "info", "warn"] as const) vi.spyOn(console, name).mockImplementation(() => {});
-  const sqlite = createDb(), paypro = setup.way === "PayPro", known = !!setup.registers;
-  const env = { ...sqliteEnv(sqlite), LEADGEN_CONFIG_SIGNING_KEY: "t28-fixture", CACHE: memoryKv() } as unknown as Env;
-  const side = new Stands([{ appId: "100000000000000000000001", ref: "price_fixture1", introRef: "price_fixturefirst1", name: PLAN, weeks: 4, price: { regular: FULL } }]);
-  if (setup.exit) side.coupon(COUPON, FULL - LOWER);
-  if (setup.earlierPlan) await side.oldPlan();
-  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => side.answer(new Request(input, init)));
-  addSite(sqlite, "t28", "Shop", "health");
-  sqlite.prepare("INSERT INTO domains (site_id, hostname, status) VALUES ('t28', ?, 'active')").run(HOST);
-
+async function buildShop(setup: Setup, sqlite: SqliteDb, env: Env, side: Stands): Promise<string> {
+  const paypro = setup.way === "PayPro", known = !!setup.registers;
   const makeOffer = async (provider: "stripe" | "paypro", fallback?: string) => {
     const saved = await ok(sqlite, "POST", "/dyn/l8/offers", {
       name: provider + " shop", provider, mode: "live", status: "active",
@@ -173,26 +169,37 @@ export async function openShop(setup: Setup): Promise<Shop> {
   const card = await makeOffer("stripe"), offer = paypro ? await makeOffer("paypro", card.id) : card;
 
   const screen = async (name: string, components: unknown[], more: Fields = {}) => ok(sqlite, "POST", "/sections", { section_name: name, activity: "quote_funnel", vertical: "life", headline_text: name, status: "active", continue_mode: "button", content_json: { components }, ...more });
-  const email = await screen("Your email", [{ type: "EmailInputQuestion", question_id: "shop_email", question_key: "email", internal_field: "email", answer_type: "string", required: true, props: { label: "Your email" } }, button("shop_go", GO)]);
-  const checkout = await screen("Choose your plan", [{ type: "Checkout", question_id: "shop_checkout", props: { source: { offer: offer.id }, mode: "buy",
+  const email = await screen(setup.destination ? "Email" : "Your email", [{ type: "EmailInputQuestion", question_id: "shop_email", question_key: "email", internal_field: "email", answer_type: "string", required: true, props: { label: "Your email" } }, button("shop_go", GO)]);
+  const checkout = await screen(setup.destination ? "Checkout" : "Choose your plan", [{ type: "Checkout", question_id: "shop_checkout", props: { source: { offer: offer.id }, mode: "buy",
     show: { plans: true, summary: true, payment: true, guarantee: false }, plans_look: "theme", price_shown: "total", picked_first: offer.products[0].key } },
   ...(setup.photo ? [words("shop_long", "What the plan holds. ".repeat(80)),
     { type: "ImageBlock", question_id: PHOTO, props: { logoMediaId: "made-up/walk.png", alt: "A walk" }, design_overrides: { size: { height: { custom_px: 400, exact: true } } } },
     words("shop_under", "More about the plan. ".repeat(160))] : [])]);
   const question = (id: string, label: string, more: Fields = {}) => ({ type: "FreeTextQuestion", question_id: id, question_key: id, internal_field: id, answer_type: "string", required: more.dyn === undefined, props: { label, ...more } });
-  const after = await screen("Thank you", setup.account
+  const form = [
+    words("shop_account", "Account page"),
+    question("password", "Password", { dyn: { secret: true, hidden_typing: { min_length: 8 } } }),
+    question("repeat", "Repeat", { dyn: { secret: true, hidden_typing: { min_length: 8, must_match: "password" } } }),
+    button("shop_make", GO),
+  ];
+  const after = setup.destination ? await screen("Account", form) : await screen("Thank you", setup.account
     ? [question("first_name", "First name"), question("password", "Password", { dyn: { secret: true, hidden_typing: { min_length: 8 } } }),
       // "After success" belongs to the editor's Create account form, which always has the password's second box.
       question("password_again", "Repeat the password", { dyn: { secret: true, hidden_typing: { must_match: "password" } } }), button("shop_make", MAKE)] : [words("shop_thanks", THANKS)]);
-  const last = setup.account ? await screen("The end", [words("shop_end", AFTER_ACCOUNT)]) : undefined;
+  const next = setup.destination ? await screen("Next", [words("shop_next", "Next page"), button("shop_on", GO)]) : undefined;
+  const last = setup.destination ? await screen("Done", [words("shop_done", "Done page")]) : setup.account ? await screen("The end", [words("shop_end", AFTER_ACCOUNT)]) : undefined;
   const popup = setup.exit ? await screen("Exit offer", [button("shop_claim", CLAIM, { do: "price_list", list: offer.price_lists[0].key }), button("shop_no", NO, { do: "popup_close" })], { headline_text: "Wait!", display_mode: "popup" }) : undefined;
 
   const quote = await ok(sqlite, "POST", "/quotes", { quote_name: "Shop", activity: "quote_funnel", verticals: ["life"] }), funnel = quote.funnels[0];
-  await ok(sqlite, "PUT", "/variants/" + funnel.variants[0].public_id, { sections: [checkout, after, last, popup].filter(Boolean).map((one, position) => ({ section_id: one!.id, position })) });
+  await ok(sqlite, "PUT", "/variants/" + funnel.variants[0].public_id, { sections: [checkout, after, next, last, popup].filter(Boolean).map((one, position) => ({ section_id: one!.id, position })) });
   await ok(sqlite, "PUT", `/quotes/${quote.public_id}/shared-page`, { name: "First", sections: [{ section_id: email.id, position: 0 }] });
   const ref = (one: Fields) => (sqlite.prepare("SELECT public_id FROM leadgen_sections WHERE id = ?").get(one.id) as { public_id: string }).public_id;
   if (popup) await ok(sqlite, "PUT", "/dyn/l7/settings?quote=" + quote.public_id, { rules: [{ id: "exit", popup: ref(popup), trigger: { kind: "back_press" }, where: [ref(checkout)], once: false }] });
-  if (last) await ok(sqlite, "PATCH", "/sections/" + after.id, { dyn: { create_account: { after_success: { [funnel.public_id]: ref(last) } } } });
+
+  const saveDestination = (target: Fields) => ok(sqlite, "PATCH", "/sections/" + after.id, {
+    dyn: { create_account: { after_success: { [funnel.public_id]: ref(target) } } },
+  });
+  if (last && !setup.destination) await saveDestination(last);
 
   // The email question is filled from the link's "email" (Flow, answers from the link).
   if (setup.link) { const at = "/dyn/l12/flow?quote_id=" + quote.public_id, now = await ok(sqlite, "GET", at); await ok(sqlite, "PUT", at, { ...(now.settings ?? now), v: 1, prefill: [{ param: "email", question: "answer:email" }] }); }
@@ -203,11 +210,41 @@ export async function openShop(setup: Setup): Promise<Shop> {
     rules: { ...(moment === "part_seen" && { parts: [PHOTO] }), ...(moment === "purchase" && setup.leavesOutReturning && { on_existing: "skip_returning_purchase" }) },
     fields: [{ name: "moment", source: { const: moment } }, { name: "number", source: { event: "event_id" } }, ...told.map(name => value(name, name === "price" ? "ready:price" : "ready:m_" + name))] });
   if (known || setup.account) cell("email_given", { key: "make", connector_id: app, op: "register", rules: { on_existing: "reset_password" }, fields: [value("email", "ready:m_email")] });
-  if (setup.account) cell("button_tapped", { key: "set", connector_id: app, op: "set_password", rules: { screens: [ref(after)] }, fields: [value("firstName", "answer:first_name"), value("password", "answer:password")] });
+  if (setup.account) cell("button_tapped", { key: "set", connector_id: app, op: "set_password", rules: { screens: [ref(after)], ...(setup.destination && { how_often: "always" }) },
+    fields: [...(setup.destination ? [] : [value("firstName", "answer:first_name")]), value("password", "answer:password")] });
   await ok(sqlite, "PUT", at, { v: 1, connectors: [{ id: partner, name: "Partner one", kind: "web", web: { method: "POST", url: PARTNER, headers: [], body: "json" } },
     ...(known || setup.account ? [{ id: app, name: "App", kind: "app_account", app_account: { base_url: side.home } }] : [])], plan: [...plan].map(([moment, cells]) => ({ moment, cells })), ...("revision" in now && { revision: now.revision }) });
+
+  if (setup.destination && last) {
+    await saveDestination(last);
+    const path = "/sections/" + after.id;
+    if (!setup.destination.repeat) {
+      await ok(sqlite, "PATCH", path, { content_json: { components: form.filter(part => part.question_id !== "repeat") } });
+    }
+    const saved = await ok(sqlite, "GET", path);
+    expect(saved.dyn?.create_account?.after_success?.[funnel.public_id], "saved destination").toBe(ref(last));
+    expect(saved.content_json.components.some((part: Fields) => part.question_id === "repeat")).toBe(setup.destination.repeat);
+  }
+
+  return quote.public_id;
+}
+
+export async function openShop(setup: Setup): Promise<Shop> {
+  for (const name of ["log", "info", "warn"] as const) vi.spyOn(console, name).mockImplementation(() => {});
+  const sqlite = createDb(), paypro = setup.way === "PayPro";
+  const env = { ...sqliteEnv(sqlite), LEADGEN_CONFIG_SIGNING_KEY: "t28-fixture", CACHE: memoryKv() } as unknown as Env;
+  const side = new Stands([{ appId: "100000000000000000000001", ref: "price_fixture1", introRef: "price_fixturefirst1", name: PLAN, weeks: 4, price: { regular: FULL } }]);
+  if (setup.exit) side.coupon(COUPON, FULL - LOWER);
+  if (setup.earlierPlan) await side.oldPlan();
+  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => side.answer(new Request(input, init)));
+  addSite(sqlite, "t28", "Shop", "health");
+  sqlite.prepare("INSERT INTO domains (site_id, hostname, status) VALUES ('t28', ?, 'active')").run(HOST);
+
+  const quoteId = setup.buildQuote
+    ? await setup.buildQuote(sqlite, (method, path, body) => ok(sqlite, method, path, body))
+    : await buildShop(setup, sqlite, env, side);
   // Put on the site directly: the checks before publishing aren't part of this batch.
-  const row = sqlite.prepare("SELECT id FROM leadgen_quotes WHERE public_id = ?").get(quote.public_id) as { id: number };
+  const row = sqlite.prepare("SELECT id FROM leadgen_quotes WHERE public_id = ?").get(quoteId) as { id: number };
   sqlite.prepare("INSERT INTO leadgen_site_quotes (site_id, quote_id, enabled, slug) VALUES ('t28', ?, 1, 'plans')").run(row.id);
 
   const errors: string[] = [];
@@ -262,7 +299,8 @@ export async function openShop(setup: Setup): Promise<Shop> {
     return route.fulfill({ status: reply.status, headers: { ...cors, "content-type": "application/json" }, body: await reply.text() }).catch(() => {});
   });
   await page.exposeFunction("__standInCards", (operation: "read" | "pay", secret: string) => side.browser(operation, secret, false));
-  await page.goto(address);
+  await setup.beforeVisit?.(page);
+  await page.goto(address, { waitUntil: setup.buildQuote ? "commit" : "load" });
 
   const press = async (name: string | RegExp) => {
     const one = page.getByRole("button", { name }).filter({ visible: true }).first();

@@ -600,12 +600,13 @@ export function toPublicComponent(node: DynamicComponentNode, index = 0): Public
 
 // The same projection serves preview and live. Section context resolves Maps
 // fill names on addresses, including nested questions, before props go public.
-function projectInSection(node: LeadgenComponentNode, claims: AnswerKeyClaims | undefined, partId: SectionPartId): PublicSectionComponent;
+function projectInSection(node: LeadgenComponentNode, claims: AnswerKeyClaims | undefined, partId: SectionPartId, gridRequired?: boolean): PublicSectionComponent;
 function projectInSection(node: DynamicComponentNode, claims: AnswerKeyClaims | undefined, partId: SectionPartId): PublicDynamicPart;
 function projectInSection(
   storedNode: DynamicComponentNode,
   claims: AnswerKeyClaims | undefined,
   partId: SectionPartId,
+  inheritedRequired = false,
 ): PublicSectionComponent | PublicDynamicPart {
   ensureDynamicRegistered();
   const dynamicPart = dynComponents().find(def => def.type === storedNode.type);
@@ -620,7 +621,7 @@ function projectInSection(
         // S2-3.5b follow-up: a registered dynamic part's own look reaches the page's part sheet too (absent ⇒ unchanged).
         ...(storedNode.look !== undefined && { look: storedNode.look as Looks }),
       }
-    : projectCatalogComponent(node as LeadgenComponentNode, claims, partId);
+    : projectCatalogComponent(node as LeadgenComponentNode, claims, partId, inheritedRequired);
   // Name subfields need the dynamic engine's group check even when the preset
   // is the only setting. An empty public dyn selects that engine without a pack.
   const groupPattern = node.type === "NameFieldsGroup" && node.props?.pattern_preset === LETTERS_HYPHEN_APOSTROPHE;
@@ -653,7 +654,7 @@ function projectInSection(
   return component;
 }
 
-function projectCatalogComponent(node: LeadgenComponentNode, claims: AnswerKeyClaims | undefined, partId: SectionPartId): PublicSectionComponent {
+function projectCatalogComponent(node: LeadgenComponentNode, claims: AnswerKeyClaims | undefined, partId: SectionPartId, inheritedRequired: boolean): PublicSectionComponent {
   let props = node.props ?? {};
   if (claims && node.type === "AddressAutocompleteQuestion") {
     props = resolvedFillsProps(node, foreignAnswerKeysIn(claims, node)) ?? props;
@@ -705,7 +706,19 @@ function projectCatalogComponent(node: LeadgenComponentNode, claims: AnswerKeyCl
   // of "the authored default" across render, config and normalization.
   const defaultValue = node.props?.["defaultValue"] ?? node.props?.["default"] ??
     (node.type === "DateQuestion" ? defaultDate(props, today) : undefined);
-  if (defaultValue !== undefined) {
+  // Keep the authored start for rendering, but don't seed an optional answer
+  // that validateValue would reject on Continue. Grid rules are applied later.
+  let offStep = false;
+  if (node.type === "NumberRangeQuestion" && !node.required && !props.requiredWhen && !inheritedRequired &&
+      (props.slider_type === undefined || props.slider_type === "single")) {
+    const numeric = (v: unknown) => typeof v === "number" || (typeof v === "string" && v.trim()) ? Number(v) : NaN;
+    const start = numeric(defaultValue), min = numeric(props.min), step = numeric(props.step);
+    if (Number.isFinite(start) && Number.isFinite(step) && step > 0) {
+      const ratio = (start - (Number.isFinite(min) ? min : 0)) / step;
+      offStep = Math.abs(ratio - Math.round(ratio)) > 1e-9;
+    }
+  }
+  if (defaultValue !== undefined && !offStep) {
     component.default_answer = { value: defaultValue, answer_source: "default_applied" };
   }
 
@@ -714,7 +727,7 @@ function projectCatalogComponent(node: LeadgenComponentNode, claims: AnswerKeyCl
   // keeps its own field / default / required / conditional / choices /
   // client_validation. Only a question grid carries `children` here.
   if (isQuestionGridType(node.type) && Array.isArray(node.children)) {
-    component.children = node.children.map(child => projectInSection(child, claims, partId));
+    component.children = node.children.map(child => projectInSection(child, claims, partId, inheritedRequired || !!props.requiredWhen));
   }
 
   // F18 Vehicle database: a "Vehicle database" question's choices come from

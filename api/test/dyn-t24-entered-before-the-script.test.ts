@@ -19,8 +19,8 @@ const CASE_MS = 90_000;
 /** What screen 2 shows by itself: no sentence to the visitor. */
 const SCREEN_2 = ["SCREEN 2", "Back", "Continue"];
 
-/** Row 7, written down at c80f53eb1. A slider that starts between two steps holds the visitor there, touched or not. */
-const HELD_THERE = { screen: 1, sentences: ["Nearest valid values: 40 and 50."], stored: {}, events: ["answer_default_applied slider 45 default_applied", "quote_view", "section_view", "continue_click", "validation_error slider step"] };
+/** Row 7 since T67: a start between two steps is no answer. The untouched visitor passes, nothing is stored or reported (X129). */
+const PASSES = { screen: 2, sentences: [], stored: {}, events: ["quote_view", "section_view", "continue_click", "section_continue", "section_view"] };
 const GOES_ON = { screen: 2, sentences: [], stored: { slider: "50 default_applied" }, events: ["answer_default_applied slider 50 default_applied", "quote_view", "section_view", "continue_click", "section_continue", "section_view"] };
 
 const question = (type: string, key: string, answer_type: string, required: boolean, props: Obj = {}, more: Obj = {}) =>
@@ -331,9 +331,8 @@ describe.each(ENGINES)("T24.1 entered before the script runs, %s engine", (engin
     });
   }, CASE_MS);
 
-  // The table says "Screen 2; answers and events as at c80f53eb1". At c80f53eb1 a slider that starts between two steps keeps
-  // an untouched visitor on screen 1, so both halves can't hold: here the record decides, and 7b shows screen 2 with a start on a step.
-  for (const [row, first, start, shows, record] of [["7", "all four", "45", "50", HELD_THERE], ["7b", "all four, slider on a step", "50", "50", GOES_ON]] as const) {
+  // 7 starts between two steps, 7b on a step: both let an untouched visitor through; only the start on a step is an answer.
+  for (const [row, first, start, shows, record] of [["7", "all four", "45", "50", PASSES], ["7b", "all four, slider on a step", "50", "50", GOES_ON]] as const) {
     it(`row ${row}, ${engine}: ${first}, none touched; script arrives; Continue`, () => visiting(engine, first, async (v) => {
       expect([await v.box("slider").getAttribute("value"), await v.box("slider").getAttribute("step"), await v.value("slider")], "set-up: where the slider starts, its step, what the browser makes of it").toEqual([start, "10", shows]);
       expect(await v.box("phone").getAttribute("placeholder"), "set-up: the phone number has the pattern").toBe("(___) ___-____");
