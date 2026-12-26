@@ -163,9 +163,15 @@ describe("T64.1 one week before four", () => {
     await judge("6", [bill(0, 499), bill(7, 2499), bill(35, 2499)]);
   }, 120_000);
 
+  // Beside the page's rows: the coupon of the page takes nothing off B by itself, so only one without a limit shows whether the discount goes on.
+  it("with a coupon for every product the next plan is still billed in full", async () => {
+    await (await toPay("$0.00", { couponOff: ["prod_A", "prod_B"] })).click();
+    await judge("beside, a coupon for every product", ROW1);
+  }, 120_000);
+
   // Beside the page's rows: a coupon may be limited in uses, so a buyer spends one and not two.
   it("each buyer used the coupon once", () => {
     report.push("T64 COUPON USES: " + [...uses].map(([row, count]) => `row ${row.slice(0, 1)}: ${count}`).join(", "));
-    expect([...uses.values()]).toEqual([1, 1, 1, 1, 1]);
+    expect([...uses.values()]).toEqual([1, 1, 1, 1, 1, 1]);
   });
 });
