@@ -14,7 +14,7 @@ export const words = (page: Page, text: string) => page.getByText(text, { exact:
 const said = (page: Page) => page.evaluate(() => String((globalThis as any).document.body?.innerText ?? "").replace(/\s+/g, " ").slice(0, 400)).catch(() => "no page");
 
 /** What the app account says of the buyer, to the page and to the worker alike. */
-export type Standing = "unpaid" | "pending order" | "receipt alone" | "paid";
+export type Standing = "unpaid" | "pending order" | "receipt alone" | "paid" | "old receipt" | "old named receipt";
 /** An address our server issued, written down before it is delivered, with the state of every attempt at that moment. */
 interface Issued { attempt: string; url: URL; states: Record<string, string> }
 interface Asked { attempt_id: string; replaces_attempt_id?: string }
@@ -50,7 +50,9 @@ export async function visit(options: { exit?: boolean; width?: number; stays?: b
     return Response.json({ success: true, data: { hasPrimarySubscription: paid, isPremium: paid,
       primarySubscription: paid ? { provider: "payproglobal", status: "active", planId: "100000000000000000000001", providerOrderId: ORDER } : null,
       specialSubscription: null, pendingPayproOrder: standing === "pending order" ? ids : null, payproOrderOutcomes: [],
-      payproMonetaryReceipts: paid || standing === "receipt alone" ? [{ ...ids, at, applied: paid }] : [] } });
+      payproMonetaryReceipts: standing === "old receipt" ? [{ orderId: "6600001", at: "2026-01-05T10:00:00.000Z", applied: true }]
+        : standing === "old named receipt" ? [{ orderId: "6600001", attemptId: "00000000-0000-4000-8000-000000000001", at: "2026-01-05T10:00:00.000Z", applied: true }]
+        : paid || standing === "receipt alone" ? [{ ...ids, at, applied: paid }] : [] } });
   }
   const mints = (path: string) => path.includes("paypro") && path.includes("mint");
   const text = (key: string, line: string) => ({ type: "TextBlock", question_id: key + "_line", props: { role: "body", text: line } });
@@ -239,7 +241,12 @@ export async function visit(options: { exit?: boolean; width?: number; stays?: b
   }
   const story = async (page = first.page) => JSON.stringify({ says: await said(page), at: page.url().split("?")[0], ...facts(), states: states(), stay: await stays(page).catch(() => "?"), replies: replies.slice(-6), odd: shop.side.calls.filter(one => /page error|crashed/.test(one)) });
   const stays = (page: Page) => page.evaluate(() => Number((globalThis as any).t65Stay));
-  return { ...shop, seat: first, page: first.page, line, email, asked, issued, openings, charges, purchases, get cuts() { return cuts; },
+  /** Makes every open attempt so many seconds older. */
+  const age = (seconds: number) => {
+    const tables = sqlite.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'leadgen_dyn_pay_attempts'").all();
+    if (tables.length) sqlite.prepare("UPDATE leadgen_dyn_pay_attempts SET created_at = datetime(created_at, 'subsec', ?) WHERE status = 'pending'").run(`-${seconds} seconds`);
+  };
+  return { ...shop, age, said, states, seat: first, page: first.page, line, email, asked, issued, openings, charges, purchases, get cuts() { return cuts; },
     toPay, ready, press, atShop, leave, back, stand, quiet, another, facts, replacement, story, stays, charge };
 }
 export type Visit = Awaited<ReturnType<typeof visit>>;
