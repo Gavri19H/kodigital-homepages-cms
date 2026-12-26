@@ -708,9 +708,10 @@ export const module: StudioModule = {
       body.display_mode = model.display_mode;
       return body;
     }
-    function screenDocument(id, model, device, signal, answers, themeFrom, sampleScreen, chosenTheme) {
+    function screenDocument(id, model, device, signal, answers, themeFrom, sampleScreen, chosenTheme, sibling) {
       // frame_context returns composed markup before the handler's runtime branch.
       var body = sectionBody(id, model, device, false, chosenTheme);
+      if (sibling && /"Checkout"/.test(body.content_json)) body.studio_sibling = sibling;
       body.runtime = true;
       if (/"(conditional|continue_visible_when|requiredWhen)"/.test(body.content_json)) body.play_screen = true;
       // P15 A1: the picked funnel's theme (and its saved dyn styles) themes Play like the visitor page.
@@ -1122,7 +1123,8 @@ export const module: StudioModule = {
         return read('/sections/' + encodeURIComponent(id), signal).then(function (row) {
           row.content = row.content_json;
           row.design_overrides = row.design_overrides_json;
-          return screenDocument(id, withPopupLook(row, popupLook), device, signal, answers, themeFrom, false, theme);
+          return screenDocument(id, withPopupLook(row, popupLook), device, signal, answers, themeFrom, false, theme,
+            { id: editedId, content: draft.content, display_mode: draft.display_mode });
         });
       }
       var result;

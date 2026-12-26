@@ -272,6 +272,8 @@ export interface ResolvedActivatedFunnel {
   // Set only on a page widened with routeCandidateSections: the funnel's own
   // sections, which alone decide the order hash and the progress total.
   own_sections?: ResolvedFunnelSection[];
+  // Route targets share a single copy of each section in the shell.
+  route_pages?: string[][];
   popups?: ResolvedFunnelSection[]; // Active pop-ups attached outside the page plan.
   header?: ResolvedFunnelSection[]; // The quote's active header, outside the page plan.
   // Round-4 P3a (D-3): the variant's ordered pages -> ordered slots -> ALL
@@ -1968,8 +1970,8 @@ export async function resolveFunnelEntryVariant(
 // included because the shell is shared by visitors of all A/B arms.
 export async function routeCandidateSections(
   env: Env, resolved: ResolvedActivatedFunnel,
-): Promise<{ sections: ResolvedFunnelSection[]; version: string }> {
-  const none = { sections: [], version: "" };
+): Promise<{ sections: ResolvedFunnelSection[]; pages: string[][]; version: string }> {
+  const none = { sections: [], pages: [], version: "" };
   if (env.DB === undefined) return none;
   try {
     const rules = resolved.routing_rules ?? await loadQuoteRoutingRules(env.DB, resolved.quote.id);
@@ -1981,17 +1983,21 @@ export async function routeCandidateSections(
       resolveActivatedFunnelByVariant(env, resolved.site_quote.site_id, variant.public_id)));
     const seen = new Set(resolved.sections.map(row => row.section.public_id));
     const sections: ResolvedFunnelSection[] = [];
+    const pages: string[][] = [];
     const version: string[] = [];
     for (const target of targets) {
       if (target === null || target.quote.id !== resolved.quote.id) continue;
       version.push(`${target.variant.public_id}:${target.variant.content_version}`);
+      for (const page of target.pages ?? []) {
+        pages.push(page.slots.flatMap(slot => slot.candidates.map(({ section }) => section.public_id)));
+      }
       for (const row of target.sections) {
         if (seen.has(row.section.public_id)) continue;
         seen.add(row.section.public_id);
         sections.push(row);
       }
     }
-    return { sections, version: version.join("|") };
+    return { sections, pages, version: version.join("|") };
   } catch {
     return none;
   }

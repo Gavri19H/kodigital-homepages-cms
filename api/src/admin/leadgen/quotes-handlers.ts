@@ -136,6 +136,7 @@ import {
 } from "../../public/leadgen/components/content-schema";
 import { COMPONENT_CATALOG } from "../../public/leadgen/components/registry";
 import { buildPublicConfig, hasPublicDynamicValue, parseDynamicJson, type LeadgenPublicConfig } from "../../public/leadgen/config-dto";
+import { projectPagePicks } from "../../public/leadgen/dynamic/l9/page-picks";
 // Round-4 P4b: the SAME component parser/expander resolver.ts's private
 // fieldToPageIndex uses (config-dto.ts, both EXPORTED) — reused here to mirror
 // that exact field->page derivation locally (see computeFieldToPageIndex
@@ -6967,6 +6968,7 @@ async function composedVariantPreviewResponse(
   // Play can open an off-board pop-up, even with the frame toggle off.
   // Carry only its paint settings, never the rest of the Flow records.
   if (mode === "frame" && typeof body.play_header === "boolean") {
+    projectPagePicks(preview.config.sections, pages);
     const flow = (quoteDyn?.quote as { flow?: L12PublicSettings } | undefined)?.flow;
     const backgrounds = flow?.screens?.flatMap(({ section, background, background_role }) =>
       background === "role" && background_role ? [{ section, background, background_role }] : []);

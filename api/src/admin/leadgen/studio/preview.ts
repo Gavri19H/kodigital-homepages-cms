@@ -458,6 +458,10 @@ export const module = {
         if (section.display_mode === 'popup' || timing || (dyn && dyn.continue_timing) ||
             /"(conditional|button_look|button_action|stick|answer_toast|hidden_typing|Checkout|Visual|Rating|InPageProgress)"/.test(body.content_json)) {
           body.studio_preview = true;
+          if (visiting && studio.draftSection && /"Checkout"/.test(body.content_json)) {
+            var draft = studio.draftSection();
+            body.studio_sibling = { id: state.public_id, content: draft.content, display_mode: draft.display_mode };
+          }
           if (timing) body.continue_timing = timing;
           if (dyn) body.dyn = dyn;
           if (!body.frame_context && picker.value) {

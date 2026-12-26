@@ -32,6 +32,7 @@ import { decideEngine, readEngineMarker, type EngineInput } from "./look/engine"
 import { hasPartMotion } from "./look/motion-played";
 import type { Looks } from "./look/shape";
 import type { PhoneCountrySettings } from "./dynamic/l1/inputs";
+import { projectPagePicks } from "./dynamic/l9/page-picks";
 import type { L12Screen } from "./dynamic/l12/area";
 import { projectScreenReportNames } from "./dynamic/l12/report-name";
 import { personalLinkParameters } from "./personal-answers";
@@ -1204,14 +1205,18 @@ export function buildPublicConfig(
   // A render copy can introduce component.dyn. Never replace a section seen by decideEngine
   // or apply inherited rules a second time to a section we are keeping.
   const nodes = typeof markup === "function" ? markup(config) : markup;
-  if (!nodes) return config;
-  const changed: PublicSectionConfig[] = [];
-  sectionRows.forEach((row, i) => {
-    if (nodes[i]) changed.push(projectSection(row, i, nodes[i]));
-  });
-  if (!changed.length) return config;
-  applyRules(changed);
-  const hydrated = sections.slice();
-  for (const section of changed) hydrated[section.section_index] = section;
-  return { ...config, sections: hydrated };
+  let hydrated = config;
+  if (nodes) {
+    const changed: PublicSectionConfig[] = [];
+    sectionRows.forEach((row, i) => {
+      if (nodes[i]) changed.push(projectSection(row, i, nodes[i]));
+    });
+    if (changed.length) {
+      applyRules(changed);
+      hydrated = { ...config, sections: sections.slice() };
+      for (const section of changed) hydrated.sections[section.section_index] = section;
+    }
+  }
+  if (dynamic) projectPagePicks(hydrated.sections, resolved.pages, resolved.route_pages);
+  return hydrated;
 }

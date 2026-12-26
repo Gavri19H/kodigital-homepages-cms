@@ -1,5 +1,6 @@
 import type { LeadgenComponentNode } from "../../../public/leadgen/components/content-schema";
-import { projectSectionComponents } from "../../../public/leadgen/config-dto";
+import { parseSectionComponents, projectSectionComponents, type PublicSectionComponent } from "../../../public/leadgen/config-dto";
+import { dedupeSharedFirstPage, loadSharedPages, loadVariantPages, type ResolvedFunnelPage } from "../../../public/leadgen/resolver";
 import { evaluateComponents } from "../../../public/leadgen/runtime/dependencies";
 import { flattenGridChildren } from "../../../public/leadgen/runtime/state";
 import { validateSection } from "../../../public/leadgen/runtime/validation";
@@ -15,6 +16,7 @@ import {
 } from "../../../public/leadgen/dynamic/l9/client/price";
 import { pickedProduct, shownPlans } from "../../../public/leadgen/dynamic/l9/product-picks";
 import { projectCheckout, renderPricedCheckout } from "../../../public/leadgen/dynamic/l9/model";
+import { needsPagePick, pagePlanPicks } from "../../../public/leadgen/dynamic/l9/page-picks";
 
 type Part = Record<string, unknown>;
 type Checkout = ReturnType<typeof projectCheckout>["props"];
@@ -75,10 +77,43 @@ async function firstPicker(db: D1Database, quoteId: number, variant: number | nu
   }
 }
 
+// Preview and Play request one section at a time. Use its draft in place of
+// the stored section, and include all sibling candidates before filtering.
+async function previewPicks(db: D1Database, body: Part, draft: Checkout[],
+  context: { quote_id: number; variant_id: number | null } | null, pages?: ResolvedFunnelPage[]) {
+  if ((body.studio_preview !== true && body.studio_play !== true) || !draft.some(needsPagePick)) return;
+  const id = body.section_public_id;
+  if (body.display_mode === "popup" || !id) return pagePlanPicks(draft);
+  // A theme override or a preview with the frame off can omit the frame's page plan.
+  if (!pages) {
+    if (!context?.variant_id) return pagePlanPicks(draft);
+    const [shared, variant] = await Promise.all([
+      loadSharedPages(db, context.quote_id), loadVariantPages(db, context.variant_id),
+    ]);
+    pages = dedupeSharedFirstPage([...shared, ...variant], shared.length);
+  }
+  const matches = pages.filter(page => page.slots.some(slot =>
+    slot.candidates.some(({ section }) => section.public_id === id)));
+  if (matches.length > 1) return;
+  if (!matches.length) return pagePlanPicks(draft);
+  // Playing from the start can include the unsaved list in another section.
+  const sibling = body.studio_sibling as { id?: unknown; display_mode?: unknown; content?: unknown } | undefined;
+  const checkouts = draft.slice();
+  for (const slot of matches[0]!.slots) for (const { section } of slot.candidates) {
+    const edited = sibling?.id === section.public_id ? sibling : undefined;
+    if (section.public_id === id || (edited ? edited.display_mode : section.display_mode) === "popup") continue;
+    const nodes = parseSectionComponents(edited ? JSON.stringify(edited.content) : section.content_json);
+    for (const part of parts(nodes as unknown as Part[])) {
+      if (part?.type === "Checkout") checkouts.push(projectCheckout(part).props);
+    }
+  }
+  return pagePlanPicks(checkouts);
+}
+
 // The V2 Preview iframe runs no scripts. Prepare only the drawing data it
 // needs, separately from the editable tree and from the visitor configuration.
 export async function studioDrawing(db: D1Database, nodes: LeadgenComponentNode[], body: Part,
-  funnel: unknown, variant: unknown) {
+  funnel: unknown, variant: unknown, pages?: ResolvedFunnelPage[]) {
   const all = parts(nodes as unknown as Part[]);
   // Take a snapshot of earlier answers only on a directly opened results
   // screen. Keep branches live for questions the operator can still answer.
@@ -93,6 +128,7 @@ export async function studioDrawing(db: D1Database, nodes: LeadgenComponentNode[
       WHERE f.public_id = ? AND (? IS NULL OR v.public_id = ?) ORDER BY v.id LIMIT 1`)
       .bind(funnel, variant || null, variant || null).first<{ quote_id: number; variant_id: number | null; variant_label: string }>() : null;
   const version = context?.variant_label ?? "A";
+  const pickFor = await previewPicks(db, body, checkouts, context, pages);
   const now = Date.now();
   const offers = new Map<string, OfferAnswer>();
   const key = (source: Source) => source.auction ?? source.offer;
@@ -108,8 +144,13 @@ export async function studioDrawing(db: D1Database, nodes: LeadgenComponentNode[
   for (const props of checkouts) await load(props.source);
   function checkout(part: Part, theme?: Part) {
     const { props } = projectCheckout(part);
+    Object.assign(props, pickFor?.(props));
     const answer = props.source && offers.get(key(props.source) ?? "");
     return answer && pricedCheckout(props, answer, version, body.studio_canvas === true, theme);
+  }
+  function applyPlayPicks(components: PublicSectionComponent[]) {
+    if (!pickFor) return;
+    for (const part of components) if (part.type === "Checkout") Object.assign(part.props, pickFor(part.props as Checkout));
   }
 
   const chartAnswers: Record<string, unknown> = Object.create(null);
@@ -166,7 +207,7 @@ export async function studioDrawing(db: D1Database, nodes: LeadgenComponentNode[
     }
     for (const chart of charts) chartValues(chart.props);
   }
-  return { nodes, checkout, chartAnswers, chartUnits, offers: Object.fromEntries(offers), version };
+  return { nodes, checkout, applyPlayPicks, chartAnswers, chartUnits, offers: Object.fromEntries(offers), version };
 }
 
 // The canvas has no runtime to apply the initial answer gate. Validate only

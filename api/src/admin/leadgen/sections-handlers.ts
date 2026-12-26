@@ -3141,15 +3141,15 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     flattenComponents(nodes).some((part: { type: string }) => part.type === "Checkout");
   const eventsCheckout = hasCheckout && body.studio_play !== true;
   const studio = studioRequest || eventsCheckout ? await import("./studio/dynamic-preview") : null;
+  const pageFrame = frame ?? themeFrame;
   const drawing = studio && await studio.studioDrawing(c.env.DB, nodes, body,
-    frame?.funnelPublicId ?? body.studio_funnel, frame?.variantPublicId ?? body.studio_variant);
+    frame?.funnelPublicId ?? body.studio_funnel, frame?.variantPublicId ?? body.studio_variant, pageFrame?.stored?.pages);
   if (drawing) {
     nodes = drawing.nodes;
     if (body.runtime !== true) sectionCtx.studio_checkout = part => drawing.checkout(part, sectionCtx.preview?.theme?.checkout);
   }
   // R-h′: the page this preview is opened in (the Preview pane's frame, or Play's theme_from page) and its engine
   // inputs, for the draft check and the look sheet; a standalone section preview has none (today's rule).
-  const pageFrame = frame ?? themeFrame;
   const framePacks = registeredFrameProgressStyle(pageFrame?.composition?.frame.progress?.style)?.packs ?? [];
   const pageEngine: PreviewPageEngine = pageFrame === null ? { framePacks: 0, previewOverride } : {
     liveConfig: pageFrame.liveConfig, themeDyn: (pickedThemeRecord ?? pageFrame.themeRecord)?.dyn,
@@ -3562,6 +3562,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     }
     // Play assembles this section into the client document. Keep previewConfig on stored inputs.
     const hydrationConfig = drawn ? { ...previewConfig, sections: [drawn] } : previewConfig;
+    drawing?.applyPlayPicks(hydrationConfig.sections[0]!.components);
     const configJson = JSON.stringify(hydrationConfig).replace(/</g, "\\u003c");
     const screenLabel = `01 · ${headline}`;
     // One shell-shaped srcdoc builder for BOTH preview documents. With

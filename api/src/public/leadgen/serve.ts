@@ -1650,13 +1650,13 @@ function readFunnelVisitor(c: PublicContext) {
 }
 
 export async function loadFunnelShellInputs(env: Env, resolved: ResolvedActivatedFunnel) {
-  const { sections: routeSections, version: routeVersion } = await routeCandidateSections(env, resolved);
+  const { sections: routeSections, pages: routePages, version: routeVersion } = await routeCandidateSections(env, resolved);
   const [answerMapVersions, themeRecord, clickEvents] = await Promise.all([
     loadAnswerMapVersions(env.DB, [...resolved.sections, ...routeSections]),
     resolveThemeRecordFor(env, frameSourceOf(resolved)),
     funnelOfferClickEventOn(env.DB, resolved.variant.auction_id),
   ]);
-  return { answerMapVersions, themeRecord, clickEvents, ...(routeSections.length > 0 && { routeSections, routeVersion }) };
+  return { answerMapVersions, themeRecord, clickEvents, ...(routeVersion && { routeSections, routePages, routeVersion }) };
 }
 
 // GET /lg (root activation) + GET /lg/:quote_slug — the cacheable funnel shell.
@@ -1740,10 +1740,10 @@ export async function serveFunnelShell(
     pristine = cached.body;
   } else {
     const savedTemplateDefaults = resolved.saved_template_defaults ?? null;
-    const { answerMapVersions, themeRecord, clickEvents, routeSections } =
+    const { answerMapVersions, themeRecord, clickEvents, routeSections, routePages } =
       prepared?.shell ?? await loadFunnelShellInputs(c.env, resolved);
     const page = routeSections === undefined ? resolved
-      : { ...resolved, own_sections: resolved.sections, sections: [...resolved.sections, ...routeSections] };
+      : { ...resolved, own_sections: resolved.sections, route_pages: routePages, sections: [...resolved.sections, ...routeSections] };
     const pageNodes = page.sections.flatMap((rs) =>
       parseSectionComponents(typeof rs.section.content_json === "string" ? rs.section.content_json : ""),
     );

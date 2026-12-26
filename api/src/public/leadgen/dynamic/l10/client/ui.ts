@@ -94,13 +94,14 @@ function button(parent: HTMLElement, name: string, label: string): HTMLButtonEle
   return node;
 }
 
-export function feedback(parent: HTMLElement, retryLabel: string) {
+export function feedback(parent: HTMLElement, retryLabel: string, dimmed = false) {
   const group = append(parent, "div", "feedback");
   group.style.cssText = "min-width:0;padding-block-start:var(--lg-space-md);overflow-wrap:anywhere";
   const alert = append(group, "div", "error");
   alert.setAttribute("role", "alert");
   alert.style.color = "var(--lg-dyn-checkout-error,var(--lg-role-error,currentColor))";
   const again = button(group, "retry", retryLabel);
+  if (dimmed) again.style.pointerEvents = "auto";
   again.style.marginBlockStart = "var(--lg-space-sm)";
   let retry: (() => void) | undefined;
   again.addEventListener("click", () => {
@@ -156,7 +157,7 @@ export function createPayUI(el: HTMLElement, text: PaymentText, look?: PaymentLo
   // Walk controller.ts:2937 draws Pay full width and about 49px tall; here in theme sizes.
   if (look?.pay_button === "full_width_large") pay.style.cssText += ";inline-size:100%;min-block-size:var(--lg-space-xxl);font-size:1.125em";
   let charge: HTMLElement | undefined;
-  const messages = above ?? feedback(form, text("retry"));
+  const messages = above ?? feedback(form, text("retry"), look?.while_paying === "dim_form");
   return {
     express, payment: card, pay, ...messages,
     // Only the Stripe card form mounts a field. PayPro, add-ons and receipt recovery have none.
