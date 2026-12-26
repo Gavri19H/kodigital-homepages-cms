@@ -2268,6 +2268,13 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     }
     return { record: result.record, changed: result.changed };
   }
+  // The edits waiting in the open panel go into this part, and the panel reads it again; its view stays open.
+  function reread(record) {
+    if (!state || !panel || primaryOwner !== 'part' || record !== activeRecord) return;
+    var entryId = panel.getAttribute('data-insp-entry');
+    populate(entryId, record, { owner: 'part', row: -1 });
+    populate(entryId, record);
+  }
   function select(node) {
     populate(resolveEntry(data.typeMap, node), node, undefined, true);
     // The page has one look-groups block (its own Save, looks-copy/studio.ts). It lives on the picked part's Style tab.
@@ -2413,7 +2420,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     onInput(id);
   });
   window.__LG_INSPECTOR__ = { widget: widget, setColour: setColour, colourTools: colourTools,
-    draftInPlace: draftInPlace, select: select, populate: populate, openView: openView, back: back, onInput: onInput,
+    draftInPlace: draftInPlace, select: select, reread: reread, populate: populate, openView: openView, back: back, onInput: onInput,
     collect: collectRecord, clearPaths: clearPaths, records: records, openPopupRule: openPopupRule,
     collectOwners: collectOwners, saveOwners: saveOwners, notePress: notePress, unread: unread, saving: function () { return saveQueue; }, enqueue: enqueue, overtake: overtake,
     seedNewPart: seedNewPart, changes: changes, canSave: canSave, on: on,
