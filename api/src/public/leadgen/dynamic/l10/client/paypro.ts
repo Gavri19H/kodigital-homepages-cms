@@ -196,7 +196,7 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
     ui.pay.addEventListener("click", () => {
       if (!ctx.active() || ctx.el !== host) return;
       const run = action;
-      action = undefined;
+      if (/^Pay/.test(ui.pay.textContent ?? "")) action = undefined;
       run?.();
     });
   }
@@ -218,7 +218,7 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
   if (returned) returned.redrawRetry = () => redraw?.();
 
   function button(label?: string, onClick?: () => void, confirmsPayment = false) {
-    action = onClick;
+    action = onClick ?? (/^Pay/.test(ui.pay.textContent ?? "") ? undefined : action);
     ui.pay.hidden = !label;
     ui.pay.setAttribute("data-lg-pay-confirm", String(confirmsPayment));
     ui.busy(!onClick);

@@ -17,7 +17,7 @@ const MAX_VALUE = 60;
 const MAX_SETS = 10;
 
 const code = (pattern: RegExp) => (text: string) => (pattern.test(text.toUpperCase()) ? text.toUpperCase() : undefined);
-const COUNTRY = { read: code(/^[A-Z]{2}$/), message: "Enter a two-letter country code, such as US or GB." };
+const COUNTRY = { read: code(/^[A-Z0-9]{2}$/), message: "Enter a two-letter country code, such as US or GB." };
 const VALUE_RULES: Record<AnswerSetRef, { read: (text: string) => string | undefined; message: string }> = {
   "ready:price_country": COUNTRY,
   "ready:visitor_country": COUNTRY,
