@@ -182,6 +182,8 @@ async function abEditor(kit: Kit, page: Page, q: Quote) {
         await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
         release();
       }
+      // The question comes after the editor has read what the server holds now.
+      if (cancel) await expect.poll(() => questions.length, { timeout: 8000 }).toBeGreaterThan(0).catch(() => {});
       if (cancel && questions.length) {
         // Let the click finish and the browser deliver any request made despite Cancel.
         await page.waitForLoadState("networkidle", { timeout: 5000 });

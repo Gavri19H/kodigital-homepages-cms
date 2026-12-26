@@ -4791,11 +4791,6 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   }
   var saveAllocBtn = byId('lg-save-allocations');
   var allocationRunning = !!root.querySelector('[data-ab-status="running"]');
-  var checkAllocations = false;
-  window.addEventListener('pageshow', function (event) {
-    var nav = window.performance && window.performance.getEntriesByType && window.performance.getEntriesByType('navigation')[0];
-    if (event.persisted || (nav && nav.type === 'back_forward')) checkAllocations = true;
-  });
   // The value attribute tracks acknowledged shares. The live value belongs to the editor.
   function allocationWinner(shares) {
     var best = null;
@@ -4838,6 +4833,13 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     if (status && allocationRunning) status.textContent = 'Running · rev ' + revision;
     if (status && wasRunning && !allocationRunning) status.textContent = 'Stopped';
     if (wasRunning !== allocationRunning) {
+      if (status) status.setAttribute('data-ab-status', allocationRunning ? 'running' : 'stopped');
+      var add = byId('lg-add-variant'), why = byId('lg-add-variant-why');
+      if (add) {
+        add.disabled = true;
+        add.title = 'Reload to update test controls';
+        if (why) why.textContent = add.title;
+      }
       var lifecycle = root.querySelector('[data-start-experiment], [data-stop-experiment]');
       if (lifecycle) {
         lifecycle.disabled = true;
@@ -4865,7 +4867,6 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       });
       var running = funnel.ab_tests.find(function (t) { return t.status === 'running'; });
       acknowledgeShares(stored, running ? running.revision : null);
-      checkAllocations = false;
     });
   }
   function saveAllocations() {
@@ -4880,7 +4881,6 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
           !window.confirm('Switch all visitors from version ' + before.label + ' to version ' + after.label + '?')) return false;
       return saveSharesReq(shares).then(function (res) {
         if (!res.ok) {
-          checkAllocations = true;
           showMsg('lg-quote-error', sharesError(res.body, 'Allocation save failed'));
           return false;
         }
@@ -4892,8 +4892,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         return true;
       });
     }
-    return (checkAllocations ? reconcileShares() : Promise.resolve()).then(submitShares).catch(function () {
-      checkAllocations = true;
+    return reconcileShares().then(submitShares).catch(function () {
       showMsg('lg-quote-error', 'Network error while saving the shares. Reload the page to see what is stored.');
       return false;
     }).then(function (saved) {
@@ -4988,6 +4987,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
 
     var stopId = el.getAttribute('data-stop-experiment');
     if (stopId) {
+      var runningAtStop = allocationRunning;
       // P8-6 N8 class sweep: identical fire-and-forget reload to the create
       // button - a refused stop reloaded like a successful one, still running,
       // with this button left disabled.
@@ -4997,6 +4997,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       }).then(function (r) {
         return r.json().then(function (j) { return { ok: r.ok, body: j }; }, function () { return { ok: r.ok, body: null }; });
       }).then(function (res) {
+        if (runningAtStop && !allocationRunning) return;
         if (!res.ok) {
           el.disabled = false;
           showMsg('lg-quote-error', (res.body && res.body.error) ? res.body.error : 'Could not stop the A/B test - it is still running.');
@@ -5005,6 +5006,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         flashAfterReload('lg-quote-ok', 'A/B test stopped.');
         window.location.reload();
       }).catch(function (err) {
+        if (runningAtStop && !allocationRunning) return;
         el.disabled = false;
         showMsg('lg-quote-error', (err && err.message) ? err.message : 'Network error while stopping the A/B test.');
       });
