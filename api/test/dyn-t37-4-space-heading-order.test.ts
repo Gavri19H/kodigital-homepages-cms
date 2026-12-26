@@ -121,7 +121,8 @@ describe.skipIf(!hasSqlite)("T37.4 two spaces together, a heading, the order of 
     const parts = t.kit.stored(body.public_id).map(c => c.type === "TextBlock" ? { ...c, props: { ...c.props, role: "heading" } } : c);
     await t.kit.send("PATCH", `/sections/${body.public_id}`, { content_json: { components: parts } });
     tell("T37.4 row 5, Heading again, board not saved", await t.list(other));
-    await t.pages(other.variant, [start, body]);
+    // Pages saved unchanged renew nothing: the page is taken off the board and put back.
+    await t.pages(other.variant, [start]); await t.pages(other.variant, [start, body]);
     expect((await t.list(other)).filter(headline), "with Heading nothing is missing").toEqual([]);
   }, 180_000);
 
