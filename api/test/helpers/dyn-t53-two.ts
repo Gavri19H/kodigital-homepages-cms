@@ -64,7 +64,7 @@ const stores = (method: string, path: string) => method !== "GET" && !/preview|c
 
 const BOX = { section: { style: "message-after-an-answer/message-look", corners: "message-after-an-answer/corners" },
   funnel: { style: "short-messages/style", corners: "short-messages/corners" } } as const;
-const control = (w: Win, k: keyof Look) => w.page.locator(`[data-insp-control$="${BOX[w.where][k]}"]:visible`).first() /* other parts keep hidden ones */;
+const control = (w: Win, k: keyof Look) => w.page.locator(`[data-insp-control$="${BOX[w.where][k]}"]:visible`).first(); // other parts keep hidden ones
 const option = (w: Win, k: keyof Look, v: string) => control(w, k).locator(`[data-insp-option="${v}"]`);
 const tap = (p: Page, sel: string, text?: RegExp) => p.locator(`${sel}:visible`).filter(text ? { hasText: text } : {}).first().click({ timeout: 2000 });
 
@@ -76,7 +76,13 @@ export async function openWindow(kit: Kit, at: Place, where: Where, name: string
   page.on("dialog", d => { w.asked.push(d.message()); d.accept().catch(() => {}); });
   await page.route(u => u.pathname.startsWith(API), async (route: Route) => {
     const r = route.request(), u = new URL(r.url()), method = r.method();
-    if (!stores(method, u.pathname)) return route.fallback();
+    if (!stores(method, u.pathname)) {
+      if (!w.slow || /preview/.test(u.pathname)) return route.fallback();
+      w.running++; // a refusal may come from reading alone, so that answer waits as well
+      await new Promise(done => setTimeout(done, w.slow));
+      w.running--;
+      return route.fallback();
+    }
     const s: Sent = { method, path: u.pathname.slice(API.length), body: r.postData() ?? "", status: 0, left: performance.now(), stored: 0 };
     w.sent.push(s); w.running++;
     const g = w.gates.shift();
@@ -149,7 +155,7 @@ export async function press(w: Win, how: How = "once") {
   };
   await last();
   let second = "";
-  if (how !== "once") w.slow = 1500;
+  if (how !== "once") w.slow = 1000;
   const button = w.where === "section" ? forAll(w) : top(w);
   const box = await button.boundingBox();
   if (w.where === "section") await forAll(w).click();
