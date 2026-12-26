@@ -560,6 +560,25 @@ describe("Checkout screen hooks", () => {
     expect(v.paymentState.purchase).toBeUndefined();
   });
 
+  it("unlocks plan selection when PayPro reopens the same redirect button", async () => {
+    const v = await visit([{ show: { ...paymentOnly, plans: true }, picked_first: four.key }], {
+      ...walk, offer: { ...walk.offer, provider: "paypro" },
+    });
+    v.provideHost();
+    v.enter(1);
+    const pay = v.mount.mock.results[0]!.value.el.appendChild(new VisitorElement("button"));
+    pay.className = "lg-dyn-pay-submit";
+    pay.setAttribute("data-lg-pay-confirm", "true");
+    pay.click();
+    await flush();
+    const other = v.sections[1]!.el.querySelector('[data-l9-plan="' + twelve.key + '"]') as VisitorElement;
+    other.onclick!();
+    expect(v.mount).toHaveBeenCalledTimes(1);
+    pay.setAttribute("data-lg-pay-reopened", "true");
+    other.onclick!();
+    expect(v.mount.mock.results[1]!.value.req).toMatchObject({ planId: twelve.id, amountCents: sale.items[1]!.price_cents });
+  });
+
   it.each(["Checkout not showing?", "Check again"])("keeps the accepted charge locked while PayPro offers %s", async recovery => {
     const v = await visit([{ show: { ...paymentOnly, plans: true }, picked_first: four.key }], {
       ...walk, offer: { ...walk.offer, provider: "paypro" },

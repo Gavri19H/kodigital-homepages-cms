@@ -428,6 +428,26 @@ async function restored(v: Visit) {
   });
   await noCover(page);
   await ready(page);
+  await again(v);
+}
+
+/** Pay works a second time: the shop opens once more, in place of the unpaid first one. */
+async function again(v: Visit) {
+  expect(v.openings).toHaveLength(1);
+  await press(v);
+  await expect.poll(() => v.openings.length, soon).toBe(2);
+  await covered(v.page);
+}
+
+/** The shop never answers, or the buyer presses the browser's Stop: the page stays where it is. */
+async function stalled(v: Visit) {
+  await press(v);
+  await held(v);
+  await covered(v.page);
+  await expect.poll(async () => (await v.page.locator("body").innerText()).includes(taking), { timeout: 20_000 }).toBe(false);
+  await noCover(v.page);
+  await ready(v.page);
+  await again(v);
 }
 
 for (const width of [390, 1280]) describe(`T49 at ${width}`, () => {
@@ -523,6 +543,7 @@ for (const width of [390, 1280]) describe(`T49 at ${width}`, () => {
   check("2.3 – shop takes the same tab", { shop: "redirect" }, redirect);
   check("2.4 – browser Back, fresh", { shop: "redirect" }, returnFromShop);
   check("2.4 – browser Back, restored", { shop: "redirect", stay: true }, restored);
+  check("2.4 – the shop never comes", { shop: "redirect", stay: true }, stalled);
   check("2.5 – embedded shop stays in Pay", { shop: "embedded" }, async v => {
     await press(v);
     await held(v);

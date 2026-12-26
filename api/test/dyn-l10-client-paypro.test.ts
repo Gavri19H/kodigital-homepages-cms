@@ -281,6 +281,42 @@ beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date("2026-12-07T12:
 afterEach(() => { vi.useRealTimers(); });
 
 describe("L10 PayPro checkout", () => {
+  it.each(["cached Back", "stopped navigation"])("allows a new plan after %s", async reason => {
+    const options: Options = { delivery: "redirect" };
+    const p = openPage(options);
+    const first = p.mount();
+    await tap(first);
+    const body = first.el.parentNode!;
+    const pay = first.el.querySelector(".lg-dyn-pay-submit")!;
+    expect(body.textContent).toContain("Taking you to secure checkout");
+    if (reason === "cached Back") {
+      p.events.dispatchEvent(new Event("pagehide"));
+      await advance(15000);
+      expect(pay.disabled).toBe(true);
+      p.events.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+    } else {
+      await advance(14999);
+      expect(body.textContent).toContain("Taking you to secure checkout");
+      expect(pay.disabled).toBe(true);
+      await advance(1);
+    }
+    expect(body.textContent).not.toContain("Taking you to secure checkout");
+    expect(pay.disabled).toBe(false);
+    expect(pay.getAttribute("data-lg-pay-reopened")).toBe("true");
+    first.el.remove();
+    options.payproAmount = 2999;
+    const next = p.mount({ ...req, planId: "lgpi_year", amountCents: 2999 });
+    await advance();
+    const buy = button(next.el, /^Pay \$29\.99$/);
+    buy.click();
+    buy.click();
+    await advance();
+    const calls = p.at("paypro/mint");
+    expect(calls).toHaveLength(2);
+    expect(calls[1]!.body).toMatchObject({ product_id: "lgpi_year", replaces_attempt_id: calls[0]!.body.attempt_id });
+    expect(p.location.assign).toHaveBeenCalledTimes(2);
+  });
+
   it("restores Pay on a cached Back and replaces only the redirected attempt on a double press", async () => {
     const p = openPage({ delivery: "redirect", payproAmount: 2499 });
     const m = p.mount({ ...req, amountCents: 2499 });

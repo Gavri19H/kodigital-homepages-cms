@@ -7,6 +7,8 @@ import {
 import { showWayOn } from "./way-on";
 
 const provider = "paypro";
+// A plan change mounts a fresh form. Only a recovered redirect can be replaced there.
+let recoveredRedirect: string | undefined;
 const storeOrigin = "https://store.payproglobal.com";
 const purchaseCompleted = "purchase_completed";
 const cookieAttributes = "; path=/lg/dyn/pay/paypro; max-age=3600; SameSite=None; Secure";
@@ -466,20 +468,32 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
 
   function showPay(replaces?: string) {
     present(() => {
+      if (replaces) ui.pay.setAttribute("data-lg-pay-reopened", "true");
       const { pay } = payAmounts(req.shownAmount, prepared.amountCents, prepared.currency, provider);
       button(text(req.texts?.pay === undefined ? "pay_amount" : "pay", { amount: pay }), () => { void mint(replaces, true); }, true);
     });
   }
 
   async function redirect(url: URL, attemptId: string) {
-    function navigate() {
-      window.location.assign(url.href);
-      // Back restores this submission in memory. Only a new press may replace its unpaid lease.
-      window.addEventListener("pagehide", () => {
+    function navigate(removeCover?: () => void) {
+      function restore() {
+        if (ended || !ctx.active() || attempt?.attemptId !== attemptId) return;
+        recoveredRedirect = attemptId;
+        showPay(attemptId);
+      }
+      function hide() {
+        window.clearTimeout(timer);
         window.addEventListener("pageshow", event => {
-          if (event.persisted && !ended && ctx.active() && attempt?.attemptId === attemptId) showPay(attemptId);
+          if (event.persisted) restore();
         }, { once: true });
-      }, { once: true });
+      }
+      window.location.assign(url.href);
+      const timer = window.setTimeout(() => {
+        window.removeEventListener("pagehide", hide);
+        removeCover?.();
+        restore();
+      }, 15000);
+      window.addEventListener("pagehide", hide, { once: true });
     }
     if (typeof window.requestAnimationFrame !== "function") return navigate();
 
@@ -500,7 +514,7 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
       // Give the cover a paint before starting same-tab navigation.
       await new Promise<void>(resolve => window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve())));
       if (!cover.parentNode || !ctx.active() || ended) return remove();
-      navigate();
+      navigate(remove);
     } catch (error) {
       remove();
       throw error;
@@ -510,6 +524,10 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
   async function mint(replaces?: string, refresh = false) {
     if (ended || !ctx.active()) return;
     replaces ??= addon?.replacement(ctx, key);
+    if (!addon && recoveredRedirect && ctx.services.openPayPro()?.attemptId === recoveredRedirect) {
+      replaces ??= recoveredRedirect;
+    }
+    ui.pay.removeAttribute("data-lg-pay-reopened");
     present(() => button(text("processing")));
     // A press reads the price of the current signed selection again and lets the shopper confirm any change.
     if (refresh) {

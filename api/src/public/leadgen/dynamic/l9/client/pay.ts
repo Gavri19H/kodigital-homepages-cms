@@ -276,7 +276,8 @@ function trackBuyForm(child: HTMLElement, planId: string, current: () => boolean
       // concludes a transaction. PayPro also reuses this button and status
       // while an accepted order is open or polling for confirmation.
       if (submitted && !starting && !pay.disabled && pay.getAttribute("data-lg-pay-confirm") === "true") {
-        const reopened = controlAtSubmit !== null && pay !== controlAtSubmit;
+        const reopened = pay.getAttribute("data-lg-pay-reopened") === "true" ||
+          (controlAtSubmit !== null && pay !== controlAtSubmit);
         const total = totalPrompt(child);
         if (reopened || (pay.getAttribute("aria-busy") === "false" && total && total !== totalAtSubmit)) submitted = false;
       }
