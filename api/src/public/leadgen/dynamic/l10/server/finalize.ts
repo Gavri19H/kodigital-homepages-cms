@@ -22,7 +22,7 @@ type Metadata = Record<string, string>;
 type Ref = string | { id: string } | null;
 type Schedule = { id: string; subscription?: Ref; released_subscription?: Ref; phases?: { start_date?: number; trial_end?: number | null }[] };
 type Invoice = {
-  id: string; amount_paid: number; currency: string;
+  id: string; status?: string; amount_paid: number; currency: string;
   payments?: { data: { payment: { type: string; payment_intent?: Ref } }[] };
 };
 type Subscription = {
@@ -348,6 +348,10 @@ async function stampSubscription(
   report(c, attempt, reason);
 }
 
+// Another tab closed this attempt before it was paid (intent.ts checkOtherAttempts): the buyer can pay again.
+const UNPAID = "unpaid";
+const gone = (unpaid: boolean) => new OfferError("FINALIZE_GONE", 410, unpaid ? { cause: UNPAID } : undefined);
+
 export async function readActiveSubscription(env: Env, attempt: PayAttempt, offer: DynPaymentOffer, userId?: string) {
   const api = createStripeApi(await offerKey(env, offer, "stripe_secret_key"), { base: stripeApiBase(env, attempt.mode) });
   const sub = await api.call<Subscription>({
@@ -356,7 +360,10 @@ export async function readActiveSubscription(env: Env, attempt: PayAttempt, offe
   }).catch(() => { throw new OfferError("FINALIZE_RETRIEVE_FAILED", 502); });
   if (sub?.id !== attempt.providerRef) throw new OfferError("FINALIZE_RETRIEVE_FAILED", 502);
   if (userId !== undefined && sub.metadata?.userId !== userId) throw new OfferError("FINALIZE_NOT_OWNER", 403);
-  if (sub.status === "canceled" || sub.status === "incomplete_expired") throw new OfferError("FINALIZE_GONE", 410);
+  if (sub.status === "canceled" || sub.status === "incomplete_expired") {
+    const invoice = sub.latest_invoice;
+    throw gone(sub.status === "incomplete_expired" && typeof invoice === "object" && invoice?.status === "void");
+  }
   if (sub.status !== "active" && sub.status !== "trialing") throw new OfferError("FINALIZE_NOT_ACTIVE", 409);
   return { api, sub };
 }
@@ -416,9 +423,9 @@ async function finalizeActiveSubscription(c: PaymentContext, attempt: PayAttempt
   };
   try {
     // The receipt replaces the confirmation. The bank's address can be opened again, so what it is checked with stays.
-    const { paymentId, fallbackSource } = attemptPayment(attempt);
+    const { paymentId, fallbackSource, visitor } = attemptPayment(attempt);
     await updateAttempt(c.env.DB, attempt.attemptId, {
-      status: "succeeded", amountCents: result.amountCents, currency: result.currency, resultJson: JSON.stringify({ ...result, paymentId, fallbackSource }),
+      status: "succeeded", amountCents: result.amountCents, currency: result.currency, resultJson: JSON.stringify({ ...result, paymentId, fallbackSource, visitor }),
     });
   } catch {
     report(c, attempt, "FINALIZE_RECEIPT_WRITE_FAILED", "paid-failure");
@@ -427,15 +434,15 @@ async function finalizeActiveSubscription(c: PaymentContext, attempt: PayAttempt
 }
 
 function storedReceipt(raw: string) {
-  const { paymentId: _payment, fallbackSource: _source, ...receipt } =
+  const { paymentId: _payment, fallbackSource: _source, visitor: _visitor, ...receipt } =
     JSON.parse(raw) as Awaited<ReturnType<typeof finalizePayment>> & AttemptPayment;
   return { ...receipt, ...stripeReceiptAmounts(receipt.amountCents, receipt.currency) };
 }
 
-type AttemptPayment = { paymentId?: string; fallbackSource?: { offerId: string; productId: string } };
+type AttemptPayment = { paymentId?: string; visitor?: string; fallbackSource?: { offerId: string; productId: string } };
 function attemptPayment({ resultJson }: PayAttempt): AttemptPayment {
-  const { paymentId, clientSecret, fallbackSource } = JSON.parse(resultJson ?? "{}") as AttemptPayment & { clientSecret?: string };
-  return { paymentId: paymentId ?? PAYMENT_SECRET.exec(clientSecret ?? "")?.[1], fallbackSource };
+  const { paymentId, clientSecret, fallbackSource, visitor } = JSON.parse(resultJson ?? "{}") as AttemptPayment & { clientSecret?: string };
+  return { paymentId: paymentId ?? PAYMENT_SECRET.exec(clientSecret ?? "")?.[1], fallbackSource, visitor };
 }
 
 // The bank's address opened in a browser without the purchase's cookie: the card company's secret is the proof.
@@ -501,7 +508,7 @@ export async function finalizeHandler(c: PaymentContext): Promise<Response> {
         if (current.status === "succeeded" && current.resultJson) {
           completed = reply(storedReceipt(current.resultJson));
         } else {
-          if (current.status === "canceled") throw new OfferError("FINALIZE_GONE", 410);
+          if (current.status === "canceled") throw gone(!buyer.userId);
           if (current.status !== "requires_payment") throw new OfferError("FINALIZE_NOT_ACTIVE", 409);
           completed = reply(await finalizePayment(c, current, offer, buyer.userId));
         }
@@ -517,6 +524,6 @@ export async function finalizeHandler(c: PaymentContext): Promise<Response> {
       error instanceof PayLockBusyError ? new OfferError(error.code, 409) : new OfferError("FINALIZE_INTERNAL", 500);
     const message = failure.code === "FINALIZE_NOT_ACTIVE" ? "The subscription is not active yet. Please try again." :
       failure.code === "FINALIZE_GONE" ? "This subscription can no longer be finalized." : "We couldn't confirm this membership checkout.";
-    return Response.json({ error: { code: failure.code, message } }, { status: failure.status, headers: { "Cache-Control": "no-store" } });
+    return Response.json({ error: { code: failure.code, message, ...(failure.cause === UNPAID && { reason: UNPAID }) } }, { status: failure.status, headers: { "Cache-Control": "no-store" } });
   }
 }
