@@ -39,10 +39,14 @@ const act = (p: any) => p.locator('[data-insp-control="fn-board/name/activity"] 
 const board = (p: any) => p.evaluate(`JSON.stringify({ activity: JSON.parse(document.getElementById('lg-board-data').textContent).activity, lib: [...document.querySelectorAll('.lg-lc-name')].map(e => e.textContent), inert: [...document.querySelectorAll('.lg-board-shell,.lg-board-shell>*')].map(e => +e.hasAttribute('inert')).join(''), held: document.querySelector('[data-board-held]')?.textContent, ok: document.getElementById('lg-quote-ok').innerText, err: document.getElementById('lg-quote-error').innerText, headline: document.getElementById('lg-lander-headline')?.value, dialog: !!document.querySelector('[data-funnel-settings]')?.checkVisibility() })`);
 const back = () => kit.send("PATCH", `/quotes/${q.id}`, { activity: "quote_funnel" });
 const stored = () => JSON.stringify(kit.database.prepare("SELECT q.activity, v.lander_headline FROM leadgen_quotes q, leadgen_funnel_variants v WHERE q.public_id=? AND v.public_id=?").get(q.id, q.variant));
-for (const width of [390, 1280]) it("states " + width, async () => {
-  const p = await kit.open(width, width === 390 ? 844 : 900); await fontsOf(p); await p.goto(url()); await wait(p, 1500); await nameTab(p); const box = p.locator('[aria-label="New activity"]');
-  const shot = async (n: string) => { await wait(p, 300); await picture(p, "n-" + n); await look(p, n, "[data-insp-entry=fn-board] [data-insp-tab=Name]");
-    note(`${width} ${n} ` + await p.evaluate(`JSON.stringify([...document.querySelectorAll('[data-insp-control="fn-board/name/activity"] :is(select,input,p),[data-insp-control="fn-board/name/verticals"]')].map(e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return [e.tagName, r.left, r.top, r.bottom, s.fontSize, s.fontWeight, s.paddingLeft, s.backgroundColor]; }))`)); };
-  await shot("old"); await act(p).selectOption("__p15_new__"); await shot("empty"); await p.locator("#lg-variant-save").click(); await wait(p, 1200); await shot("refused"); await box.fill("Garden walks"); await shot("typed"); await act(p).selectOption("quote_funnel"); await shot("back"); await p.close();
+for (const width of [390, 1280]) it("one save " + width, async () => {
+  const p = await kit.open(width, width === 390 ? 844 : 900); await fontsOf(p); await p.goto(url()); await wait(p, 1500);
+  const saves = () => p.evaluate(`JSON.stringify([...document.querySelectorAll('button')].filter(e => e.checkVisibility() && /^Save/.test(e.textContent.trim())).map(e => e.textContent.trim()))`);
+  const row = () => kit.database.prepare("SELECT quote_name, activity, verticals_json FROM leadgen_quotes WHERE public_id=?").get(q.id);
+  await nameTab(p); note(`${width} before ${await lines(p)} ${await saves()}`);
+  await p.locator('[data-insp-control="fn-board/name/name"] input').fill("Cover " + width); await act(p).selectOption("outdoor_walks"); await wait(p, 400);
+  note(`${width} typed ${await lines(p)} ${await saves()}`); await picture(p, "o-typed"); await look(p, "typed", ".lg-editor-head"); await look(p, "typed", ".lg-qtabs", { tabs: T5, tabsAt: ".lg-qgroup" });
+  for (const t of ["Funnel", "Pages", "First page", "Settings"]) { await p.locator(`[data-insp-tab-btn="${t}"]:visible`).click(); await wait(p, 300); note(`${width} ${t} ${await saves()}`); }
+  await p.locator("#lg-variant-save").click(); await wait(p, 2500); note(`${width} stored ${JSON.stringify(row())} ${await saves()} ${await lines(p)}`); await back(); await p.close();
 }, 60_000);
 it("reports", () => expect(1).toBe(1));
