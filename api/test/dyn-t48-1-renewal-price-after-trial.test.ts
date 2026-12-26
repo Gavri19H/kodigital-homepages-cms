@@ -54,6 +54,15 @@ describe.skipIf(!hasBrowser)("T48.1 the regular price after a free trial", () =>
     expect(s.moments.filter(one => one.payable && /24[.,]99/.test(one.text.join(" "))).map(one => one.text.join(" | "))).toEqual([]);
   }, 120_000);
 
+  it("row 3 and the line: F with the crossed price and the line together: both say $29.99, nowhere $24.99", async () => {
+    const s = await open({ plans: ["F"] }), now = await s.payable();
+    tell("row 3 with the line", { crossed: now.crossed, line: now.line, text: now.text });
+    expect.soft(now.crossed.join(" ")).toContain("$29.99");
+    expect.soft(now.line).toBe(lineOf("T"));
+    expect.soft(wrong(s.moments, "T")).toEqual([]);
+    expect(s.moments.filter(one => one.payable && /24[.,]99/.test(one.text.join(" "))).map(one => one.text.join(" | "))).toEqual([]);
+  }, 120_000);
+
   it("row 4: Plans and line in one Checkout, Payment in another: as row 1 for T", async () => {
     const s = await open({ plans: ["T"], apart: true }), now = await s.payable();
     tell("row 4", { line: now.line, text: now.text });
