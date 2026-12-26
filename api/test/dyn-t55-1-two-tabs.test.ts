@@ -172,17 +172,41 @@ async function goOn(now: Run) {
   return [...await thanks(now.other, "after Continue the other tab"), ...wrongMoney(now)];
 }
 
+/** The other tab's card is refused: what it began stays unpaid, and the tab offers 'Try again'. */
+const tryAgain = (tab: Page) => tab.getByRole("button", { name: "Try again", exact: true }).filter({ visible: true });
+async function declined(now: Run) {
+  const { side } = now.shop, { other } = now, bank = side.browser.bind(side);
+  side.browser = (operation, secret, wallet) => operation === "pay"
+    ? { error: { type: "card_error", code: "card_declined", decline_code: "generic_decline", message: "Your card was declined." } } : bank(operation, secret, wallet);
+  await other.bringToFront();
+  await pay(other).click();
+  const said = await until(10_000, async () => REFUSED.test(await words(other)) && await tryAgain(other).count() === 1);
+  side.browser = bank;
+  if (!said || side.charges.length || now.purchases.length) throw await setUp("the refused card isn't told with 'Try again', or something was paid", other);
+}
+const REFUSED = /declin|refus|try again|(payment|card).{0,40}(fail|wasn['’]t|didn['’]t|couldn['’]t|not go)/i;
+async function noRefusal(now: Run) {
+  const said = await words(now.other);
+  return REFUSED.test(said) ? [`the page still speaks of the refused payment: "${said.slice(0, 260)}"`] : [];
+}
+
+/** Row 3's set-up proves itself; gives the events held back so far. */
+async function holding({ payer, other }: Run) {
+  const held = () => other.evaluate(() => (globalThis as unknown as Fields).__t55Held as Fields[]);
+  // The set-up proves itself: a value written by the paying tab can be read here, and its event was held back.
+  await payer.evaluate(() => { (globalThis as unknown as Fields).localStorage.setItem("t55-probe", "1"); });
+  const works = await until(3000, async () => (await held()).some(one => one.key === "t55-probe"));
+  if (!works || await other.evaluate(() => (globalThis as unknown as Fields).localStorage.getItem("t55-probe")) !== "1") throw await setUp("the storage event isn't held back, or the storage isn't shared", other);
+  return held;
+}
+
 /** Rows 2, 3 and 4: PAID, and then what the buyer does in the other tab. */
 const LATER = {
   "2": async (now: Run) => { await now.other.bringToFront(); return done(now.other); },
   "3": async (now: Run) => {
-    const { payer, other } = now;
+    const { other } = now;
     await other.bringToFront();
-    const held = () => other.evaluate(() => (globalThis as unknown as Fields).__t55Held as Fields[]);
-    // The set-up proves itself: a value written by the paying tab can be read here, and its event was held back.
-    await payer.evaluate(() => { (globalThis as unknown as Fields).localStorage.setItem("t55-probe", "1"); });
-    const works = await until(3000, async () => (await held()).some(one => one.key === "t55-probe"));
-    if (!works || await other.evaluate(() => (globalThis as unknown as Fields).localStorage.getItem("t55-probe")) !== "1") throw await setUp("the storage event isn't held back, or the storage isn't shared", other);
+    const held = await holding(now);
     const offered = await pay(other).count() > 0, asked = now.shop.side.calls.length;
     if (offered) await pay(other).click();
     const wrong = [...await done(other, `${offered ? "Pay was offered and pressed;" : "no Pay offered;"} the other tab`), ...wrongMoney(now).map(one => "before the events: " + one)];
@@ -243,6 +267,27 @@ describe.runIf(hasBrowser)("T55.1 two open Checkouts", () => {
       const wrong = await thanks(now.payer, "the paying tab");
       await now.other.bringToFront();
       judge(name("6"), [...wrong, ...await done(now.other), ...wrongMoney(now)]);
+    }, 90_000);
+  });
+
+  // Not rows of the page: asked for with step 2.
+  describe.each(BOTH)("the other tab's card was refused first: %s, %s", (identity, order) => {
+    it("case a: the paying tab pays: the other tab is DONE and speaks of no refusal", async () => {
+      const now = await twoTabs(identity, order);
+      await declined(now);
+      await paid(now);
+      await now.other.bringToFront();
+      judge(`case a | ${identity}, ${order}`, [...await done(now.other), ...await noRefusal(now), ...wrongMoney(now)]);
+    }, 90_000);
+    it("case b: PAID, no storage events, 'Try again' in the other tab: DONE, nothing charged", async () => {
+      const now = await twoTabs(identity, order, true);
+      await declined(now);
+      await paid(now);
+      await now.other.bringToFront();
+      await holding(now);
+      const offered = await tryAgain(now.other).count() === 1;
+      if (offered) await tryAgain(now.other).click();
+      judge(`case b | ${identity}, ${order}`, [...await done(now.other, `'Try again' ${offered ? "pressed" : "not offered"}; the other tab`), ...await noRefusal(now), ...wrongMoney(now)]);
     }, 90_000);
   });
 
