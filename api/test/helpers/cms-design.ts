@@ -104,10 +104,12 @@ function measure(o: Region): Finding[] {
       else if (!want[1].includes(Number(s.fontWeight))) say("Look", `${k || "words"} at ${s.fontWeight} instead of ${want[1].join(" or ")}: ${name(e)}`);
     }
     if (!mine(e) && (k === "box" && parseFloat(s.borderTopWidth) > 0 || k === "button" && /[\p{L}\p{N}]/u.test(t) && near(px(s.borderTopLeftRadius), 7))) { const w = k === "box" ? [6, 8] : [5, 12]; if (!near(px(s.paddingTop), w[0]!) || !near(px(s.paddingLeft), w[1]!)) say("Look", `${k} inside ${s.paddingTop} x ${s.paddingLeft} instead of ${w.join(" x ")}: ${name(e)}`); }
-    if (k === "number" && !mine(e) && parseFloat(s.borderTopWidth) > 0 && ![5, 7].some(n => near(px(s.borderTopLeftRadius), n))) say("Look", `corner ${s.borderTopLeftRadius} instead of 5: ${name(e)}`);
+    const condition = e.matches("[data-inspector-reqcond], [data-reqcond-wrap] :is(input,select)");
+    if (k === "number" && !mine(e) && parseFloat(s.borderTopWidth) > 0 && !(condition ? [5] : [5, 7]).some(n => near(px(s.borderTopLeftRadius), n))) say("Look", `corner ${s.borderTopLeftRadius} instead of 5: ${name(e)}`);
     if (!mine(e) && (k === "button" || k === "box" || k === "tile") && !(e.parentElement as HTMLElement).matches("[data-design=row]")) {
       const r = px(s.borderTopLeftRadius), line = parseFloat(s.borderTopWidth) > 0 && s.borderTopStyle !== "none" || k !== "box";
-      if (line && !near(r, 7) && !(k === "button" && near(r, 6))) say("Look", `corner ${s.borderTopLeftRadius} instead of 7: ${name(e)}`);
+      const radius = condition ? 5 : 7;
+      if (line && !near(r, radius) && !(k === "button" && near(r, 6))) say("Look", `corner ${s.borderTopLeftRadius} instead of ${radius}: ${name(e)}`);
     }
   }
 
@@ -156,9 +158,12 @@ function measure(o: Region): Finding[] {
     const twin = e.matches("select") && [...(e.closest("[data-studio-colour], [data-look-control=colour]")?.querySelectorAll("*") ?? [])].some(x => x !== e && !x.matches("option, select") && seen(x) && own(x) === t && x.scrollWidth <= x.clientWidth + 1);
     const unseen = /, 0\)$|^transparent$/.test(s.color); // its words are transparent: the box beside it carries them and is measured itself
     if (e.matches("input") && !["color", "range", "checkbox", "radio", "file"].includes((e as HTMLInputElement).type) && e.closest("[data-studio-colour], [data-look-control=colour]") && e.scrollWidth > e.clientWidth + 1) say("Phone and computer", `cut off in its box: ${name(e)}`);
-    const dots = s.textOverflow === "ellipsis" && e.matches("select") &&
+    const dots = e.matches("select") &&
       (e.value && (e.matches("[data-own-entry],[data-personal-list]") || o.ownList && e.matches(o.ownList)) ||
-       e.selectedOptions[0]?.matches("[data-own-entry]")) && e.title.trim() === t.trim(); // a long name of the person's own: … and whole in the title
+       e.selectedOptions[0]?.matches("[data-own-entry]")) &&
+      (s.textOverflow === "ellipsis" && e.title.trim() === t.trim() ||
+       /(?:…|\.{3})$/.test(t.trim()) && e.title.trim().length > t.trim().length &&
+       e.title.trim().startsWith(t.trim().replace(/(?:…|\.{3})$/, "").trimEnd())); // a long name of the person's own: … and whole in the title
     if (e.matches("select") && !twin && !unseen && !dots) {
       const c = document.createElement("canvas").getContext("2d")!; c.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
       if (c.measureText(t).width > e.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight) + 1) say("Phone and computer", `cut off in its box: ${t.slice(0, 40)}`);
