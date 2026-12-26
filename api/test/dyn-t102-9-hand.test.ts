@@ -1,0 +1,44 @@
+import { afterAll, beforeAll, describe, it } from "vitest";
+import { closeBrowser, EDITOR, emailQuestion, go, picture, startShop, text, WIDTHS, type Obj, type Operator, type Shop } from "./helpers/dyn-t74-shop";
+import { makePay } from "./helpers/dyn-t102-plans";
+declare const globalThis: any; // eslint-disable-line @typescript-eslint/no-explicit-any
+const say = (name: string, v: unknown) => process.stdout.write(`\n[SCOUT ${name}] ${typeof v === "string" ? v : JSON.stringify(v)}\n`);
+describe.each(WIDTHS)("scout %i", width => {
+  let shop: Shop, op: Operator, made: Awaited<ReturnType<typeof makePay>>;
+  beforeAll(async () => { shop = await startShop(); made = await makePay(shop, width); op = await shop.editor(width, { regular: true, runtime: true }); }, 120_000);
+  afterAll(async () => { await op?.page.context().close(); await shop?.close(); await closeBrowser(); });
+  const html = (one: any) => one.evaluate((e: Obj) => e.outerHTML.replace(/\s(style|class|d|viewBox)="[^"]*"/g, "").replace(/\s+/g, " ").slice(0, 2600)).catch((e: Error) => "NONE " + e.message.slice(0, 120));
+  const controls = () => op.page.locator("[data-insp-control]:visible").evaluateAll((all: Obj[]) => all.map(e => e.getAttribute("data-insp-control") + " = " + String(e.innerText).replace(/\s+/g, " ").slice(0, 90)));
+  const step = async (name: string, run: () => Promise<unknown>) => { try { const v = await run(); if (v !== undefined) say(name + " " + width, v); } catch (e) { say(name + " FAILED " + width, String(e).slice(0, 500)); await picture(op.page, "s-failed-" + name.replace(/\W/g, "")); } };
+  it("looks", async () => {
+    const p = op.page;
+    p.on("request", (r: any) => { if (/preview/.test(r.url())) say("asks", r.method() + " " + new URL(r.url()).pathname + " " + String(r.postData() ?? "").replace(/"content_json".*?(?="[a-z_]+":)/, "").slice(0, 160) + " … " + String(r.postData() ?? "").slice(-160)); });
+    await op.open(made.pay.ref, made.quote.ref);
+    if (width === 1280) await step("layers", async () => (await p.locator("[data-outline-row]").allInnerTexts()).map((s: string) => s.replace(/\s+/g, " ")));
+    await step("content", async () => { await op.layer(/Checkout|Plan cards/); await op.tab("Content"); await picture(p, "s-content"); return controls(); });
+    await step("after", async () => { await op.unfold(/^\s*After\s*$/); await op.control("Order").scrollIntoViewIfNeeded(); await picture(p, "s-after"); return controls(); });
+    await step("shown", () => html(op.control("Plans shown")));
+    await step("order", () => html(op.control("Order")));
+    await step("canvas", async () => { const f = p.frames().find((x: any) => x.parentFrame() === p.mainFrame()); await p.waitForTimeout(2500);
+      await picture(p, "s-canvas"); return [p.frames().length, f && html(f.locator("[data-lg-dyn=Checkout]").first())].length && html(p.frameLocator("#lg-studio-canvas-frame").locator("[data-lg-dyn=Checkout]").first()); });
+    await step("switch", async () => p.locator("[data-canvas-switch],[data-preview-show],[data-overlay-show]").evaluateAll((all: Obj[]) => all.map(e => e.outerHTML.slice(0, 200))));
+    await step("preview", async () => { await p.locator("[data-preview-show]:visible").first().click(); await p.waitForTimeout(2500);
+      say("overlay", await p.locator("[data-overlay-show],[data-overlay-page],[data-overlay-close]").evaluateAll((all: Obj[]) => all.map(e => e.outerHTML.slice(0, 160) + " | visible " + e.checkVisibility())));
+      await p.getByRole("button", { name: "Both", exact: true }).filter({ visible: true }).first().click(); await p.waitForTimeout(4000); await picture(p, "s-preview");
+      return html(p.frameLocator('[data-overlay-page="phone"] iframe').locator("[data-lg-dyn=Checkout]").first()); });
+    await step("section timing", async () => { await op.open(made.pay.ref, made.quote.ref); say("rows", (await p.locator("[data-outline-row]").allInnerTexts()).join(" / ")); await op.layer(/^\s*(Section|Pay|Screen)/);
+      say("tabs", await p.locator("[data-insp-tab-btn]:visible").allInnerTexts()); await op.tab("Timing").catch(() => {}); await picture(p, "s-timing");
+      return p.getByText(/full timing/i).evaluateAll((all: Obj[]) => all.map(e => (e.closest("a,button") ?? e).outerHTML.slice(0, 400))); });
+    await step("full", async () => { await p.getByText(/Open full timing/i).filter({ visible: true }).first().click(); await p.waitForTimeout(3000); await picture(p, "s-full");
+      say("full url", p.url()); return p.locator("button:visible, a:visible").evaluateAll((all: Obj[]) => all.map(e => String(e.innerText).trim() + "|" + [...e.attributes].map((a: Obj) => a.name).filter((n: string) => /^data|href/.test(n)).join(",")).slice(0, 90)); });
+    await step("play", async () => { await p.getByRole("button", { name: /Play/ }).filter({ visible: true }).first().click(); await p.waitForTimeout(5000); await picture(p, "s-play");
+      const out: string[] = []; for (const f of p.frames()) out.push(f.url().slice(0, 80) + " :: " + (await f.locator("[data-l9-plan],[data-l9-preview-plan]").evaluateAll((all: Obj[]) => all.map(e => String(e.innerText).replace(/\s+/g, " ") + e.checkVisibility())).catch(() => "x"))); return out; });
+    await step("back", async () => { await p.getByText(/‹\s*Sections/).filter({ visible: true }).first().click(); await p.waitForTimeout(3000); await picture(p, "s-back"); return p.url(); });
+    shop.live(made.quote);
+    const visit = await shop.visitor(made.quote, width);
+    await visit.typeInto("q_email", visit.email); await visit.press("Continue"); await visit.page.waitForTimeout(4000); await picture(visit.page, "s-visitor");
+    await step("visitor", () => html(visit.page.locator("[data-lg-dyn=Checkout]").first())); say("errors", [shop.errors, shop.side.unknown]);
+    await visit.close();
+  }, 240_000);
+});
+void [EDITOR, emailQuestion, go, text];
