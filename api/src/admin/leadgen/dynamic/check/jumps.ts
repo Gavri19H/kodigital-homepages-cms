@@ -59,7 +59,7 @@ function meets(jump: Jump, { jumps, questions }: ReturnType<typeof read>, pages:
   if (jump.question) reads.add(jump.question.field);
   const leaving = questions.filter(question => near.has(question.section) && question.goTo && question.values);
   for (const { field } of leaving) reads.add(field);
-  const sets = answerSets(reads, questions, near)?.filter(answers => jump.shownBy.every(rule => showsWith(rule, answers) || true) &&
+  const sets = answerSets(reads, questions, near)?.filter(answers => jump.shownBy.every(rule => showsWith(rule, answers)) &&
     (!jump.question?.values || leadsOn(jump.question, answers[jump.question.field]) === jump.answer) &&
     // Another question's answer has already left this page.
     leaving.every(question => question === jump.question || !question.goTo![leadsOn(question, answers[question.field]) ?? ""]));
