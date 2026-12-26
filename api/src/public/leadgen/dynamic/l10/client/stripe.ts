@@ -414,7 +414,8 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
   }
 
   async function pay(method: Method, event?: WalletEvent) {
-    if (busy || complete || awaitingRetry || !ctx.active() || blocked()) return;
+    if (busy && /^Pay/.test(ui.pay.textContent ?? "") || complete || awaitingRetry || !ctx.active() || blocked()) return;
+    if (busy) draft = undefined;
     ctx.beginSubmission?.();
     busy = true;
     let owned = false;
