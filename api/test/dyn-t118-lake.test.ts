@@ -32,6 +32,9 @@ for (const width of [390, 1280] as const) describe(width + "px", () => {
     ()=>liveSeparator(lake),20_000);
   it(`T118.1 row 4 — Design Canvas canvas-phone ${width} custom size leaves the narrow part name clear`,
     ()=>narrowBadge(lake),20_000);
+  for (const device of ["mobile","desktop"] as const)
+    it(`T118.1 row 4 — Design Canvas canvas-phone ${width} ${device} keeps scroll through pick, label, move and undo`,
+      ()=>scrollThroughRedraws(lake,device),30_000);
 
   it("T118.2 row 1 Lake opens on Phone with the complete single bar", async () => {
     await frameScreen(lake, "section-layers");
@@ -276,6 +279,8 @@ for (const width of [390, 1280] as const) describe(width + "px", () => {
   it(`Design Phone and computer section-layers ${width} empty and typed name`, async () => {
     await nameStates(lake);
   }, 25_000);
+  it(`T118.2 row 1 — Design Words section-layers ${width} hover title follows clipping`,
+    ()=>topNameTitle(lake),15_000);
 
   it(`Design Words section-layers ${width} refused usage list`, async () => {
     await refusedUsage(lake);
@@ -498,9 +503,12 @@ for (const width of [390, 1280] as const) describe(width + "px", () => {
   for (const field of ["plain","display_mode","continue_timing","subheadline_text"] as const)
     it(`T118.2 row 4 — Design Words section-layers ${width} creation ${field==="plain" ? "keeps plain defaults" : "lost then reset "+field}`,
       ()=>creationDefaults(lake,field),25_000);
-  for (const mode of ["lost","conflict"] as const)
-    it(`T118.2 row 4 — Design Words section-layers ${width} typed during creation then PATCH ${mode}`,
+  for (const mode of ["lost","conflict","usage"] as const)
+    it(`T118.2 row 4 — Design Words section-layers ${width} typed during creation then ${mode==="usage" ? "usage Retry and Archive" : "PATCH "+mode}`,
       ()=>creationGuard(lake,mode),30_000);
+  for (const change of ["condition","border","unchanged"] as const)
+    it(`T118.2 row 4 — Design Words section-layers ${width} lost creation replay ${change}`,
+      ()=>replayParts(lake,change),30_000);
   for (const source of ["Used in","Add"] as const)
     it(`T118.2 row 1 — Design Phone and computer section-layers ${width} live refresh from ${source} protects Save`,
       ()=>newlyLive(lake,source),20_000);
@@ -4919,7 +4927,7 @@ async function creationDefaults(lake:Lake,field:CreationField) {
 
 // Keep the newly created editor alive by continuing to type after the
 // handler commits. A reload between these presses would mask a missing ETag.
-async function creationGuard(lake:Lake,mode:"lost"|"conflict") {
+async function creationGuard(lake:Lake,mode:"lost"|"conflict"|"usage") {
   const {stage}=lake, {page}=await privateEditor(lake,"new");
   const screen="section-layers-create-guard-"+mode, issues:unknown[]=[];
   const name="New path "+mode, draft="New shore "+mode, otherName="Other shore";
@@ -4929,6 +4937,17 @@ async function creationGuard(lake:Lake,mode:"lost"|"conflict") {
   try {
     await fillNewSection(page,name,"On the lake");
     const save=page.locator(saveButton), field=page.locator(nameField);
+    if (mode==="usage") {
+      const more=page.locator(selectors.more);
+      await more.click();
+      const status=(await page.locator("[data-studio-status]").innerText()).trim();
+      const usage=await page.locator(selectors.bar+" [data-studio-usage]:visible").count();
+      const archive=page.locator("#lg-section-archive");
+      if (!/^new$/i.test(status) || usage || await archive.isVisible() && await archive.isEnabled())
+        issues.push({rule:"Unsaved section must still be New",status,usage,menu:await page.locator(selectors.menu).innerText()});
+      await picture(page,screen+"-new");
+      await more.click();
+    }
     stage.hook.beforeReply=async(write,response)=>{
       if (write.path!==createPath || write.method!=="POST") return;
       const record=await response.json() as Obj;
@@ -4941,6 +4960,8 @@ async function creationGuard(lake:Lake,mode:"lost"|"conflict") {
     const first=await Promise.race([ready,delivered.then(()=>null)]);
     check(first && first.status===201 && first.id && savedName(stage,first.id)===name,"New section before response",{first,writes:page.sent});
     const {id}=first, path=sectionPath(id);
+    if (mode==="usage") await page.route(url=>url.pathname===path+"/usage",
+      route=>route.fulfill({status:503,json:{error:serverWords}}),{times:1});
     const current=await stage.ask(path,{method:"GET"});
     const tag=current.headers.get("etag");
     if (current.status!==200 || !tag || first.tag!==tag) issues.push({rule:"201 carries GET revision",first,tag});
@@ -4960,6 +4981,13 @@ async function creationGuard(lake:Lake,mode:"lost"|"conflict") {
     let navigated=await reloaded();
     check(!navigated && await field.inputValue()===draft && savedName(stage,id)===name,
       "Typing survives the creation response",{first,navigated,draft:await field.inputValue(),stored:savedName(stage,id)});
+    if (mode==="usage") {
+      await createdControls(page,stage,id,screen,draft,issues);
+      check(!await reloaded() && savedName(stage,id)===name && await field.inputValue()===draft &&
+        await save.isEnabled() && !page.sent.some(w=>w.method==="PATCH" && w.path===path) && !issues.length,
+        "Created section controls preserve pending edit",{issues,writes:page.sent,stored:savedName(stage,id),draft:await field.inputValue()});
+      return;
+    }
     if (mode==="conflict") {
       const other=(await privateEditor(lake,id)).page;
       try {
@@ -5047,5 +5075,352 @@ async function narrowBadge(lake:Lake) {
     const issues=await customBadge(page,canvasSelectors);
     await picture(page,"canvas-phone-custom-badge");
     check(!issues.length,"Canvas narrow custom width",issues);
+  } finally { await page.context().close(); }
+}
+
+async function topNameTitle(lake:Lake) {
+  const {page}=await privateEditor(lake,lake.id);
+  const input=page.locator(nameField), errors:string[]=[];
+  try {
+    await page.goto(editSection(lake.id));
+    await waitForUsage(page);
+    for (const [name,cut] of [[cardName+" on a quiet morning past the old station beside the river",true],["I",false]] as const) {
+      await enterName(page,name);
+      await input.hover();
+      await page.evaluate(stable);
+      const screen="section-layers-title-"+(cut ? "clipped" : "whole");
+      const read=async()=>{
+        const field=await input.evaluate((e:any)=>({value:e.value,title:e.title,width:e.clientWidth,
+          scroll:e.scrollWidth,overflow:e.ownerDocument.defaultView.getComputedStyle(e).textOverflow}));
+        return field.value===name && (field.scroll>field.width)===cut && (!cut || field.overflow==="ellipsis") &&
+          field.title===(cut ? name : "Section*") ? [] : ["Words section name hover "+JSON.stringify({name,cut,field})];
+      };
+      errors.push(...await read());
+      await picture(page,screen);
+      const title=await input.getAttribute("title");
+      try {
+        await input.evaluate((e:any)=>{e.title="Missing name";});
+        const [red]=await read();
+        if (red) noteBreak("Words",screen+" "+lake.width+" wrong hover title",red);
+        else errors.push("Words missed wrong section title");
+      } finally {
+        await input.evaluate((e:any,title)=>title===null ? e.removeAttribute("title") : e.setAttribute("title",title),title);
+      }
+      if (cut) {
+        const opened=await menu({page});
+        if (!opened.content.includes(name)) errors.push("Words clipped name missing in menu "+JSON.stringify(opened));
+      }
+    }
+    check(!errors.length,"Name on top",errors);
+  } finally { await page.context().close(); }
+}
+
+async function createdControls(page:Tab,stage:Stage,id:string,screen:string,draft:string,issues:unknown[]) {
+  const message="Usage not loaded. Try again.";
+  const status=page.locator("[data-studio-status]");
+  const storedStatus=creationColumns(stage,id).status;
+  const retry=page.getByRole("button",{name:"Retry",exact:true}).filter({visible:true});
+  await page.getByText(message,{exact:true}).first().waitFor({timeout:3500}).catch(()=>{});
+  issues.push(...await statePicture(page,screen+"-failure"),...await feedbackLine(page,message,screen),
+    ...await refusalWords(page,message,screen));
+  const statusCheck=async()=>{
+    const labels=await status.filter({visible:true}).allInnerTexts();
+    return labels.length===1 && labels[0]?.trim().toLowerCase()===storedStatus ? [] :
+      ["Words expected stored status "+JSON.stringify({labels,storedStatus})];
+  };
+  issues.push(...await plant(page,status,"Words",screen+" stale New status",{text:"New"},statusCheck));
+  const retryCheck=async()=>await retry.count()===1 && await retry.isEnabled() ? [] : ["Controls missing usage Retry"];
+  issues.push(...await plant(page,retry.first(),"Controls",screen+" no usage Retry",{css:"display:none"},retryCheck));
+  if (await retry.count()===1 && await retry.isEnabled()) {
+    const refreshed=page.waitForResponse(r=>r.ok() && new URL(r.url()).pathname===sectionPath(id)+"/usage").catch(()=>null);
+    await retry.click();
+    const reply=await refreshed;
+    await reply?.finished();
+    if (!reply) issues.push("Controls Retry did not load this section's usage");
+    await waitForUsage(page);
+    await page.evaluate(stable);
+    if (await retry.count() || await page.getByText(message,{exact:true}).first().isVisible())
+      issues.push("Words usage failure remained after Retry");
+  }
+  const {list,chip,pressUsage,dismiss}=usageControls(page);
+  const more=page.locator(selectors.more);
+  if (!await chip.isVisible()) await more.click();
+  if (await chip.isVisible()) {
+    issues.push(...await usageWords(page,chip,0));
+    await pressUsage();
+    await list.getByText(/Not used in a funnel yet/i).first().waitFor();
+    issues.push(...await usageReview(page),...await usageWords(page,chip,0,list));
+    await picture(page,screen+"-list");
+    await dismiss();
+  } else {
+    issues.push("Controls newly created section has no usage chip");
+    if (await page.locator(selectors.menu).isVisible()) await more.click();
+  }
+  await more.click();
+  const archive=page.locator("#lg-section-archive");
+  const enabled=async()=>await archive.isVisible() && await archive.isEnabled() ? [] : ["Controls Archive unavailable"];
+  issues.push(...await plant(page,archive,"Controls",screen+" hidden Archive",{css:"display:none"},enabled));
+  await picture(page,screen+"-menu");
+  const canArchive=!(await enabled()).length;
+  await more.click();
+  if (canArchive) {
+    const box=await archivePrompt(page,true,screen,issues);
+    await box.getByRole("button",{name:"Cancel",exact:true}).click();
+    await box.waitFor({state:"hidden"});
+  }
+  issues.push(...await statusCheck(),...await statePicture(page,screen+"-ready"));
+  if (await page.locator(nameField).inputValue()!==draft) issues.push("Controls usage or Archive lost the draft");
+}
+
+// Start before the input event. Keep sampling through the preview debounce
+// and for a full second after the action, including transient clamps.
+async function scrollThroughRedraws(lake:Lake,device:"mobile"|"desktop") {
+  const {stage,width}=lake;
+  const screen="canvas-phone-scroll-"+device;
+  const id=await stage.section("Long path "+device,[
+    {type:"Stack",question_id:"tall",children:Array.from({length:4},(_,i)=>({
+      type:"ImageBlock",question_id:"sun"+i,props:{source:"media",logoMediaId:lake.sun,alt:"Sun"}
+    }))},text("note","Lake shore"),go_on("next")
+  ],{activity:"Sample",vertical:"Sample"});
+  const {page}=await privateEditor(lake,id);
+  const pane=page.locator(selectors.phone);
+  const issues:unknown[]=[];
+  const monitor=async(phase:string,action:()=>Promise<unknown>,broken=false)=>{
+    await pane.evaluate((e:any)=>{e.scrollTop=e.scrollHeight;});
+    await page.evaluate(stable);
+    const trace=await page.evaluateHandle(({phone,frame,broken})=>{
+      const win=globalThis as any, doc=win.document, port=doc.querySelector(phone);
+      const read=()=>[port.scrollTop,port.scrollLeft,win.scrollY,win.scrollX];
+      const initial=read(), max=port.scrollHeight-port.clientHeight;
+      let count=0, stop=Infinity, fault:any;
+      const done=new Promise<any>(finish=>{
+        const sample=(now:number)=>{
+          count++;
+          const current=read();
+          if (!fault && current.some((v,i)=>Math.abs(v-initial[i])>1))
+            fault={current,count,max:port.scrollHeight-port.clientHeight};
+          if (now>=stop) finish({initial,max,count,fault});
+          else win.requestAnimationFrame(sample);
+        };
+        win.requestAnimationFrame(sample);
+      });
+      if (broken) {
+        const iframe=doc.querySelector(frame), ground=iframe.parentElement;
+        const originals=[iframe,ground].map(el=>el.style.cssText);
+        for (const el of [iframe,ground]) {
+          el.style.setProperty("transition","none","important");
+          el.style.setProperty("min-height","0","important");
+          el.style.setProperty("height","80px","important");
+          el.style.setProperty("overflow","clip","important");
+        }
+        win.requestAnimationFrame(()=>{
+          [iframe,ground].forEach((el,i)=>{el.style.cssText=originals[i];});
+          port.scrollTop=initial[0];
+        });
+      }
+      return ()=>{stop=win.performance.now()+(broken ? 35 : 1000);return done;};
+    },{phone:selectors.phone,frame:selectors.frame,broken});
+    try {
+      await action();
+    } finally {
+      const result=await trace.evaluate(end=>end());
+      await trace.dispose();
+      check(result.initial[0]>1 && Math.abs(result.initial[0]-result.max)<=1 && result.count>1,
+        "Canvas must start at the end of a scrolling page",{device,phase,result});
+      const message="Canvas scroll changed "+JSON.stringify({device,phase,width,...result});
+      if (!broken && result.fault) issues.push(message);
+      if (broken && result.fault) noteBreak("Canvas",screen+" "+width+" height 80 px for one frame",message);
+      if (broken && !result.fault) issues.push("Canvas missed one-frame shrink "+JSON.stringify(result));
+    }
+  };
+  try {
+    await page.goto(editSection(id));
+    await waitForUsage(page);
+    const toggle=page.locator('[data-canvas-switch="'+device+'"]');
+    if (await toggle.getAttribute("aria-pressed")!=="true") await toggle.click();
+    await page.locator(selectors.phone+'[data-device="'+device+'"]').waitFor();
+    await page.waitForFunction(({phone,frame})=>{
+      const doc=(globalThis as any).document, port=doc.querySelector(phone);
+      const images=doc.querySelector(frame)?.contentDocument?.querySelectorAll('[data-question-id="tall"] img');
+      return images?.length>=4 && [...images].every(img=>img.complete && img.naturalWidth) &&
+        port.scrollHeight>port.clientHeight+50;
+    },{phone:selectors.phone,frame:selectors.frame});
+    const center=async(locator:Locator)=>{
+      await locator.evaluate((e:any)=>e.scrollIntoView({block:"center",behavior:"instant"}));
+      await page.evaluate(stable);
+    };
+    await center(pane);
+    await monitor("break",async()=>{},true);
+    const last=page.frameLocator(selectors.frame).locator('[data-question-id="next"]').first();
+    await monitor("pick",async()=>{
+      const target=await last.boundingBox(), port=await pane.boundingBox();
+      check(target && port && target.y+target.height/2<port.y+port.height && target.y>=port.y,
+        "Canvas Continue in view",{target,port});
+      await page.mouse.click(target.x+target.width/2,target.y+target.height/2);
+    });
+    await page.locator('[data-outline-qid="next"] > [data-outline-row][aria-pressed=true]').waitFor();
+    await picture(page,screen+"-picked");
+    const field=page.locator('[data-insp-control="part-button/content/label"] :is(input,textarea):visible').first();
+    await center(field);
+    await field.click();
+    await field.evaluate((el:any)=>el.setSelectionRange(el.value.length,el.value.length));
+    await monitor("type",()=>page.keyboard.type("s"));
+    check(await field.inputValue()==="Continues" && (await last.textContent())?.includes("Continues"),
+      "Canvas changed button label",{input:await field.inputValue(),drawing:await last.innerText()});
+    const up=page.locator(tools+' [data-studio-act="move-up"]:visible');
+    const order=()=>page.locator('[data-outline-qid="next"],[data-outline-qid="note"]').evaluateAll((rows:any[])=>rows.map(r=>r.dataset.outlineQid).join());
+    check(await order()==="note,next","Canvas last part",await order());
+    await center(up);
+    const deviceGap=async()=>{
+      const first=await up.boundingBox(), bar=await page.locator(selectors.sizes).boundingBox();
+      if (first && bar && first.y<bar.y+bar.height && bar.y<first.y+first.height &&
+          Math.abs(first.x-bar.x-bar.width-8)<.1) return [];
+      return ["Look expected 8 px between device switch and tools "+JSON.stringify({bar,first})];
+    };
+    issues.push(...await plant(page,up,"Look",screen+" move first tool toward device switch",
+      {css:"position:relative;left:-3px"},deviceGap));
+    await monitor("Move up",()=>up.click());
+    if (await order()!=="next,note") issues.push({rule:"Move up",order:await order()});
+    await page.locator(selectors.more).click();
+    const undo=page.locator(selectors.menu).getByText("Undo",{exact:true});
+    await undo.waitFor();
+    await page.evaluate(stable);
+    await monitor("Undo",()=>undo.click());
+    if (await order()!=="note,next" || !(await last.textContent())?.includes("Continues"))
+      issues.push({rule:"Undo must restore the edited button last",order:await order(),label:await last.innerText()});
+    await center(pane);
+    await picture(page,screen+"-undo");
+    check(!issues.length,"Canvas scroll "+device,issues);
+  } finally { await page.context().close(); }
+}
+
+async function replayParts(lake:Lake,change:"condition"|"border"|"unchanged") {
+  const {stage}=lake, {page}=await privateEditor(lake,"new");
+  const screen="section-layers-create-part-"+change, name="Lake replay "+change;
+  const card=change==="border", remove=change!=="unchanged", issues:unknown[]=[];
+  const save=page.locator(saveButton);
+  const entry=(kind:string)=>page.locator('[data-insp-entry="part-'+kind+'"]:visible').first();
+  const add=async(kind:string)=>{
+    await page.locator(selectors.section).first().click();
+    await openAdd(page);
+    const tile=page.locator(groups+' [data-part-id="part-'+kind+'"]').first();
+    const group=tile.locator("xpath=ancestor::details[@data-part-group][1]");
+    if (await group.getAttribute("open")===null) await group.locator("summary").first().click();
+    await tile.click();
+    await entry(kind).waitFor();
+    const layers=page.locator('[data-rail-tab="layers"]');
+    if (await layers.getAttribute("aria-selected")!=="true") await layers.click();
+    const content=entry(kind).locator('[data-insp-tab-btn="Content"]');
+    if (await content.isVisible() && await content.getAttribute("aria-selected")!=="true") await content.click();
+    const row=page.locator("[data-outline-qid] > [data-outline-row][aria-pressed=true]");
+    await row.waitFor();
+    const key=await row.locator("..").getAttribute("data-outline-qid");
+    check(key,"Selected inserted part",{kind,layers:await layerKinds(page)});
+    return key;
+  };
+  const fill=async(control:string,value:string)=>{
+    const field=page.locator('[data-insp-control="'+control+'"] :is(input,textarea):visible').first();
+    await field.fill(value);
+    await field.press("Tab");
+    await page.evaluate(stable);
+    check(await field.inputValue()===value,"New part text",{control,value,actual:await field.inputValue()});
+  };
+  const border=entry("card").locator('[data-insp-control="part-card/style/border"]').first();
+  const openBorder=async()=>{
+    if (!await border.isVisible()) await entry("card").locator('[data-insp-tab-btn="Style"]').click();
+    const folds=border.locator("xpath=ancestor::details[not(@open)]");
+    for (let i=0;i<4 && await folds.count();i++) await folds.first().locator("xpath=./summary").click();
+    await border.waitFor();
+  };
+  const setBorder=async(label:string)=>{
+    await openBorder();
+    const list=border.locator("select:visible");
+    if (await list.count()) await list.selectOption({label});
+    else await border.locator('[data-insp-option="'+label+'"]:visible').click();
+    await page.evaluate(stable);
+  };
+  const posts:Obj[]=[], patches:Obj[]=[];
+  try {
+    await fillNewSection(page,name,"Near the lake");
+    let key:string;
+    if (card) {
+      key=await add("card");
+      await setBorder("Brand");
+    } else {
+      await add("free-text");
+      await fill("part-free-text/content/question-label","Town");
+      await fill("part-free-text/action/save-the-answer-as","town");
+      key=await add("text");
+      await fill("part-text/content/text","Local");
+      await entry("text").locator('[data-insp-tab-btn="Show when"]').click();
+      const rules=entry("text").locator('[data-insp-tab="Show when"]:visible');
+      await rules.getByRole("button",{name:"+ Condition",exact:true}).click();
+      await rules.getByLabel("Depends on field",{exact:true}).selectOption({label:"Town"});
+      await rules.getByLabel("Condition operator",{exact:true}).selectOption({label:"is"});
+      const value=rules.getByLabel("Condition value",{exact:true}).filter({visible:true});
+      await value.fill("Bath");
+      await value.press("Tab");
+    }
+    const row=page.locator('[data-outline-qid="'+key+'"]');
+    const when=row.locator("[data-outline-badge]").filter({hasText:/when/i});
+    if (!card) await when.waitFor();
+    const part=(raw:Obj|string)=>((typeof raw==="string" ? JSON.parse(raw) : raw).components as Obj[])
+      .find(p=>p.question_id===key);
+    const matches=(node:Obj|undefined,on:boolean)=>{
+      if (!node) return false;
+      if (card) return node.type==="CardPanel" && (on ? node.props?.dyn?.card_border==="brand" : node.props?.dyn?.card_border==null);
+      const rule=node.conditional?.conditions?.[0] ?? node.conditional;
+      return node.props?.text==="Local" && (on ? rule?.when==="town" && rule.op==="eq" && rule.value==="Bath" : node.conditional==null);
+    };
+    await page.route(url=>url.pathname===createPath || url.pathname===sectionPath(posts[0]?.id),async route=>{
+      const req=route.request(), method=req.method();
+      if (method!=="POST" && method!=="PATCH") return route.fallback();
+      const result=await stage.ask(new URL(req.url()).pathname,{method,headers:req.headers(),body:req.postData()});
+      const body=Buffer.from(await result.arrayBuffer()), data=req.postDataJSON();
+      const record={id:data.public_id,status:result.status,tag:result.headers.get("etag"),match:req.headers()["if-match"],
+        part:data.content_json && part(data.content_json)};
+      if (method==="POST") {
+        posts.push(record);
+        if (posts.length===1 && result.status===201) return route.abort("failed");
+      } else patches.push(record);
+      await route.fulfill({status:result.status,headers:Object.fromEntries(result.headers),body});
+    });
+    await save.click();
+    const message="Save not confirmed. Try again.";
+    await page.getByText(message,{exact:true}).first().waitFor({timeout:4000}).catch(()=>{});
+    const id=posts[0]?.id;
+    check(id && posts[0]?.status===201 && matches(posts[0]?.part,true) && matches(part(stored(stage,id)),true),
+      "First creation stores the setting before the reply is lost",{posts,visible:await page.locator("body").innerText()});
+    issues.push(...await statePicture(page,screen+"-lost"),...await feedbackLine(page,message,screen+"-lost"));
+    if (remove) {
+      await row.locator("[data-outline-row]").first().click();
+      if (card) await setBorder("Card colour");
+      else {
+        await entry("text").locator('[data-insp-tab-btn="Show when"]').click();
+        await entry("text").getByRole("button",{name:/^Remove(?: rule| condition)?$/i}).first().click();
+        await when.waitFor({state:"hidden"});
+      }
+    }
+    issues.push(...await confirmedCreation(page,screen));
+    const rows=byName(stage,name), final=part(stored(stage,id));
+    if (posts.length!==2 || posts[1]?.id!==id || posts[1]?.status!==200 || !posts[1]?.tag ||
+        !matches(posts[1]?.part,!remove) || rows.length!==1 || rows[0]?.public_id!==id || !matches(final,!remove) ||
+        !page.url().includes("/sections/"+id+"/edit") || remove && !patches.length ||
+        patches.some(p=>p.status!==200 || p.match!==posts[1]?.tag || !matches(p.part,!remove)))
+      issues.push({rule:"Replay saves current part once with the returned revision",rows,posts,patches,final,url:page.url()});
+    await page.reload();
+    await waitForUsage(page);
+    await row.waitFor();
+    await row.locator("[data-outline-row]").first().click();
+    if (card) {
+      await openBorder();
+      const picked=await border.locator('[aria-pressed=true],option:checked').evaluateAll((els:any[])=>els.map(el=>
+        el.getAttribute("data-insp-option") || el.textContent || "") as string[]);
+      if (!picked.some(label=>label.trim()==="Card colour")) issues.push({rule:"Card border after reload",picked});
+    } else if (await when.isVisible()!==!remove) issues.push({rule:"Local after reload",row:await row.innerText()});
+    const reloaded=part(stored(stage,id));
+    if (!matches(reloaded,!remove)) issues.push({rule:"Stored part after reload",reloaded});
+    issues.push(...await statePicture(page,screen+"-reloaded"));
+    check(!issues.length,"Lost creation "+change,issues);
   } finally { await page.context().close(); }
 }
