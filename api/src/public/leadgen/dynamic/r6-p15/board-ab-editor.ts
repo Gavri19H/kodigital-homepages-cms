@@ -41,7 +41,7 @@ function cached(read) {
   };
 }
 var detail = cached(function() { return request(quoteUrl); });
-var activityOptions = cached(function() { return request(api + 'activities'); });
+var activityOptions = cached(function() { return request(api + 'activities?in_use=1'); });
 var verticalOptions = cached(function() { return request(api + 'verticals'); });
 function recordProvider(name, label, read, write) {
   var provider = { label: label, why: 'Loading ' + label + '…', read: function() {
