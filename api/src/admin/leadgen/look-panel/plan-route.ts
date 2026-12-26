@@ -15,6 +15,7 @@
 // Bad input → 400 with the issue; an unknown saved theme, funnel, section or part → 404.
 import { withFunnelOwnValues } from "../../../public/leadgen/designs/theme";
 import { getThemeRecord } from "../../../public/leadgen/designs/theme-store";
+import { readEngineMarker } from "../../../public/leadgen/look/engine";
 import { affectedFunnels } from "../../../public/leadgen/look/engine-guard";
 import {
   CUSTOM_STYLING, CUSTOM_STYLING_MAX, LOOK_ROLES, effectiveLook, lookSources,
@@ -208,6 +209,11 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
     // Only the Studio draft needs ownership information. Use the same resolved
     // rows as the plan, including the Text kind and desktop destinations.
     if (draft && entry && role && changes === undefined) {
+      // Legacy motion alone can activate the dynamic renderer. That does
+      // not migrate an unmarked funnel's original timing fields to looks.
+      if (funnel && !readEngineMarker(funnel.row.theme_json) && !Object.keys(nodeLooks ?? {}).length) {
+        reply["legacyTiming"] = true;
+      }
       // A different role still owns its mapped originals. Keep that
       // ownership when switching the picker, including companion keys.
       reply["otherControls"] = partRows.flatMap(r => {

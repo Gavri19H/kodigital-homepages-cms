@@ -5824,7 +5824,7 @@ ${ENGINE_WAY_SCRIPT}
       if (ref) {
         Object.keys(ref.node).forEach(function (key) { if (key !== 'children' && !hasOwn(part, key)) { delete ref.node[key]; } });
         Object.keys(part).forEach(function (key) { if (key !== 'children') { ref.node[key] = part[key]; } });
-        if (ref.node === selectedNode() && inspectorApi.select) { inspectorApi.select(ref.node); }
+        if (ref.node === selectedNode() && inspectorApi.select && !inspectorApi.inNestedView()) { inspectorApi.select(ref.node); }
       }
       inspectorApi.draftInPlace(historyAbsorb, true);
       markDirty();

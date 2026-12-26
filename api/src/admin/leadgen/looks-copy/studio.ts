@@ -186,7 +186,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
         message ||= merged ? failed : (error as Error).message;
       }
       await pressed;
-      if (!isTiming(h) && studio.selected()?.question_id === h.qid) await idlePanel();
+      if (studio.selected()?.question_id === h.qid) await idlePanel();
       // Typed further, taken back, or the part edited elsewhere meanwhile: this answer is not about what stands there now.
       const now = all().find(same(h));
       if (!now || id(now) !== id(h) || JSON.stringify(node()) !== seen) continue;
@@ -195,6 +195,11 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       if (refusedKey) feedbackKeys.set(id(reply && left ? { ...h, edits: left } : h), refusedKey);
       if (!reply) reasons[id(h)] = message;
       else {
+        // The accepted keys now live on the draft node, including Reset.
+        const original = originals.get(h.qid + ":" + h.role);
+        if (original) for (const key of Object.keys(h.edits)) {
+          if (!left || !Object.hasOwn(left, key)) delete original[key];
+        }
         const rest = all().filter(one => one !== now);
         if (left) { const kept = { ...h, edits: left }; reasons[id(kept)] = message; rest.push(kept); }
         own = true;
@@ -232,6 +237,22 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     const ends = letGo; // after the click that belongs to this press
     if (pressed) win.setTimeout(() => ends(), 0);
   });
+  // Plan values include original fields that have no corresponding look
+  // override yet. Keep these separate from pending edits and theme hints.
+  const originals = new Map<string, Record<string, unknown>>();
+  function remember(qid: string, role: string, data: any) {
+    inherited.set(qid + ":" + role, data.grey || {});
+    const values = { ...data.values };
+    const motion = partOf(qid).node?.props?.dyn?.motion;
+    if (motion?.delay_s != null) values["motion.in.delay_ms"] ??= Math.round(motion.delay_s * 1000);
+    if (motion?.start != null) values["motion.in.start"] ??= motion.start;
+    originals.set(qid + ":" + role, values);
+  }
+  function restored(h: Waiting, key: string, value: unknown) {
+    const node = partOf(h.qid).node;
+    const stored = node?.look?.[h.role]?.[key] ?? originals.get(h.qid + ":" + h.role)?.[key];
+    return JSON.stringify(stored ?? null) === JSON.stringify(value);
+  }
   let step = false;
   function change(at: Omit<Waiting, "edits">, key: string, value: unknown) {
     typing = false;
@@ -240,14 +261,20 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     if (merged && before && !isTiming(before) && reasons[id(before)]) {
       show(at.qid, at.role, "");
     }
-    delete reasons[id(next)];
+    if (merged && before && Object.hasOwn(before.edits, key) && restored(before, key, value)) {
+      delete next.edits[key];
+    }
+    const remaining = Object.keys(next.edits);
+    if (remaining.length) delete reasons[id(next)];
     // No server key exists on a lost reply. Remember the edit itself,
     // including Reset, even when it replaced an earlier property.
     if (before && !reasons[id(before)]) feedbackKeys.delete(id(before));
-    feedbackKeys.set(id(next), key);
+    if (remaining.length) feedbackKeys.set(id(next), Object.hasOwn(next.edits, key) ? key : remaining[0]!);
     own = true;
     // A chip gives several values in one go: they are one change, and one Undo step.
-    try { studio.hold([...all().filter(h => h !== before), next], step); unsettled(); } finally { own = false; }
+    const list = all().filter(h => h !== before);
+    if (remaining.length) list.push(next);
+    try { studio.hold(list, step); unsettled(); } finally { own = false; }
     if (!step) { step = true; Promise.resolve().then(() => { step = false; }); }
     start();
   }
@@ -421,13 +448,13 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     Promise.race([read(), timeout]).then(data => {
       if (!host.isConnected) return;
       if (!data?.model || data.refused?.length) throw new Error(failed);
-      if (!data.model.tabs.some((t: any) => t.keys.some((k: any) => k.key === "motion.in.start"))) {
+      if (data.legacyTiming || !data.model.tabs.some((t: any) => t.keys.some((k: any) => k.key === "motion.in.start"))) {
         host.textContent = host.dataset.caption;
         original();
         return;
       }
       models[role] = data.model;
-      inherited.set(qid + ":" + role, data.grey || {});
+      remember(qid, role, data);
       defaults = Object.fromEntries(Object.entries(data.values || {}).filter(([key]) =>
         !Object.hasOwn(node.look?.[role] || {}, key) && data.sources?.[key]?.from !== "part"));
       loaded = true;
@@ -442,10 +469,10 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
   };
   let home: any;
   async function idlePanel() {
-    while (home) {
+    while (home || merged) {
       if (pressed) { await pressed; continue; }
       const field = root.ownerDocument.activeElement;
-      if (!field || !home.contains(field) || !field.matches("input,textarea,select,[contenteditable]")) break;
+      if (!field || !(home?.contains(field) || field.closest?.("[data-insp-entry^=part-]")) || !field.matches("input,textarea,select,[contenteditable]")) break;
       await new Promise<void>(done => field.addEventListener("blur", () => win.setTimeout(done, 0), { once: true }));
     }
   }
@@ -550,7 +577,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       shown = asked;
       timingId = qid;
       timingRole = role;
-      inherited.set(qid + ":" + role, data.grey || {});
+      remember(qid, role, data);
       if (!root.ownerDocument.querySelector?.("[data-part-start]")) desktop = false;
       inspector.refreshMotion?.();
       const model: LookPanelRole = models[role] = data.model;

@@ -777,7 +777,7 @@ export const inspectorLayoutScript = `(function () {
       entry.querySelectorAll('button:not([aria-pressed]),a').forEach(function (el) {
         var words = el.textContent.trim();
         if (words.endsWith('›')) el.toggleAttribute('data-studio-jump', true);
-        if (el.children.length || el.hasAttribute('data-insp-option')) return;
+        if (el.children.length || (el.hasAttribute('data-insp-option') && !/^[←→↑↓] 4 px$/.test(words))) return;
         var names = { 'Move on 0.1 s after the answer':'Wait 0.1 s', 'Use for whole funnel':'Use for funnel', 'Reset to theme':'Use theme',
           'Open in outline':'Outline', 'Move to the right column':'Move right', 'Move to the left column':'Move left',
           'Create with AI':'AI image', 'Pick from saved reviews':'Saved reviews', 'Save these for other funnels':'Save set', 'Funnel layout':'Layout', 'Auction rules':'Rules',
@@ -836,7 +836,9 @@ export const inspectorLayoutScript = `(function () {
         });
         // The unit already stands outside a compact numeric field.
         entry.querySelectorAll('input[type=number][placeholder]').forEach(function (field) {
-          if (!/^-?[0-9]{1,4}$/.test(field.placeholder)) field.removeAttribute('placeholder');
+          var number = field.placeholder.match(/-?(?:[0-9]+(?:[.][0-9]+)?|[.][0-9]+)/);
+          if (!number) field.removeAttribute('placeholder');
+          else if (field.placeholder !== number[0]) field.placeholder = number[0];
         });
         entry.querySelectorAll('select:not([multiple])').forEach(function (select) {
           var option = select.selectedOptions[0];
@@ -848,6 +850,15 @@ export const inspectorLayoutScript = `(function () {
           }
         });
         if (id !== 'section-settings') tidyTabs(entry);
+        entry.querySelectorAll('[data-insp-tab="Show when"] [data-insp-control$="/show-when"]>.form-label').forEach(function (name) {
+          if (id !== 'section-settings' && name.textContent !== 'Show') name.textContent = 'Show';
+        });
+        // Conditional rows can separate two neighbouring folds in the DOM.
+        entry.querySelectorAll('details.lg-insp-group').forEach(function (fold) {
+          var prev = fold.previousElementSibling;
+          while (prev && !prev.getBoundingClientRect().height) prev = prev.previousElementSibling;
+          fold.toggleAttribute('data-after-setting', !!prev && !prev.matches('details:not([open]),summary'));
+        });
       }
     }
     // Both run before the page is painted, so nothing is seen moving.

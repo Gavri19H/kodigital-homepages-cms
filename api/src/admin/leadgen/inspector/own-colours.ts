@@ -128,7 +128,9 @@ export const ownColoursScript = `
           host.insertBefore(picker, summary);
           host.insertBefore(code, summary);
         }
-        host.appendChild(note);
+        // Keep the validation line out of the colour control's focus ring.
+        if (select.hasAttribute('data-screen-role')) box.after(note);
+        else host.appendChild(note);
         body.setAttribute('data-colour-menu', '');
         host.addEventListener('focusout', function (event) {
           if (!host.contains(event.relatedTarget)) {

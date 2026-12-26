@@ -91,7 +91,8 @@ function timelineScript(builder: boolean): string {
       if (typeof copy[i] !== 'string') { continue; }
       var text = copy[i].trim().replace(/\\s+/g, ' ');
       if (text) {
-        return label + ' - ' + text;
+        ${builder ? "return label + ' - ' + text;" : `// Count a surrogate pair as one character.
+        return label + ' - ' + text.match(/^(?:[\\uD800-\\uDBFF][\\uDC00-\\uDFFF]|.){1,24}/)[0];`}
       }
     }
     return label;
@@ -113,7 +114,7 @@ function timelineScript(builder: boolean): string {
     var labels = nodes.map(partLabel);
     // One edit fires both input and change. Keep the drawn rows when nothing
     // moved so a reader never holds rows that were just swapped out.
-    var key = JSON.stringify([rows, labels, nodes.map(function (part) { return part.question_id; }), nodes.indexOf(node)]);
+    var key = JSON.stringify([rows, labels, ${builder ? "nodes.map(function (part) { return part.question_id; }), " : ""}nodes.indexOf(node)]);
     if (drawn && drawn.key === key && host.firstChild === drawn.strip) { return; }
     var total = rows.reduce(function (end, row) {
       return row.end === null ? end : Math.max(end, Math.ceil(row.end));
@@ -124,7 +125,7 @@ function timelineScript(builder: boolean): string {
       if (nodes[index] === node) row.setAttribute('aria-current', 'true');
       if (state.content.components.indexOf(nodes[index]) === -1) row.setAttribute('data-timing-inside', '');
       var label = document.createElement('span');
-      row.dataset.timingPart = nodes[index].question_id;
+      if (nodes[index].question_id) row.setAttribute('data-timing-part', nodes[index].question_id);
       label.title = label.textContent = labels[index];
       label.tabIndex = 0;
       label.setAttribute('role', 'button');
@@ -204,8 +205,7 @@ ${builder ? `    var editor = host.querySelector('[data-part-start]');
     if (editor && current) current.appendChild(editor);
 ` : ""}    host.textContent = '';
     host.appendChild(strip);
-    ${builder ? "window.__LG_INSPECTOR__.renderTimingErrors?.();" : ""}
-    drawn = { key: key, strip: strip };
+${builder ? "    window.__LG_INSPECTOR__?.renderTimingErrors?.();\n" : ""}    drawn = { key: key, strip: strip };
   }
 
   function redraw() {
