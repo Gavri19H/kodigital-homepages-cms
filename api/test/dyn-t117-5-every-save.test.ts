@@ -80,10 +80,10 @@ const to = async (name: string) => { await pick(w.page, OF(name).tab, OF(name).l
 /** A stored timer and a stored calculation, made by hand as an operator does. */
 async function withTimer(width: number): Promise<Page> {
   const page = await open(width); await to("Variables"); const press = (sel: string) => page.locator(sel).filter({ visible: true }).first().click();
-  await press("button[data-l1-new-timer]"); await settle(page); await (await field(page, "Timer name")).fill(TIMER); await (await field(page, "Minutes")).fill("5"); await press("button[data-l1-save-timer]"); await settle(page);
+  await press("button[data-l1-new-timer]"); await settle(page); await (await field(page, "Timer name")).fill(TIMER); await (await field(page, "Starts when")).selectOption({ label: "Details first shows" }); await (await field(page, "Minutes")).fill("5"); await press("button[data-l1-save-timer]"); await settle(page);
   await press("button[data-l1-new-calc]"); await settle(page); await (await field(page, "Calculation name")).fill(CALC); await (await field(page, "Value")).selectOption("ready:current_year"); await press("button[data-l1-save-calc]"); await settle(page);
   await press("button[data-l1-save]"); await page.waitForTimeout(1500); const now = await w.kit.ask("/api/admin/leadgen/dyn/l1/variables?quote_id=1", { method: "GET" }).then((r: { text(): Promise<string> }) => r.text());
-  if (!now.includes(TIMER) || !now.includes(CALC)) throw new Error("set-up: not stored: " + JSON.stringify(await lines(page)).slice(0, 900)); await again(); return page;
+  if (!now.includes(TIMER) || !now.includes(CALC)) throw new Error("set-up: not stored: " + JSON.stringify({ now: now.slice(0, 300), sent: w.writes.slice(-3), form: (await page.evaluate("T117.panel()") as string).split(" | ").slice(-60) })); await again(); return page;
 }
 const start = (width: number, name: string) => /^Variables, /.test(name) ? withTimer(width) : open(width);
 const DIR = process.env.HAND_PICTURES;
