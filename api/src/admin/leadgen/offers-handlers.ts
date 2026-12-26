@@ -104,6 +104,7 @@ import {
   type LeadgenDynamicEligibilityVerdict,
   type LeadgenOfferTestStatus,
   type LeadgenRegionRuleCreateInput,
+  CAP_AMOUNT_PROBLEM,
 } from "../../leadgen/validation";
 import { buildWhereClause, type FilterCondition } from "../query-filters";
 import type {
@@ -1233,9 +1234,11 @@ export function collectScalarUpdates(body: Record<string, unknown>, errors: Fiel
     const orderIssue = key === "static_order" ? orderProblem("Order", v, storedOrder) : null;
     if (orderIssue !== null) {
       errors[key] = orderIssue;
+    } else if (key === "cap_amount" && (typeof v !== "number" || !Number.isInteger(v) || v <= 0)) {
+      errors[key] = CAP_AMOUNT_PROBLEM;
     } else if (typeof v !== "number" || !Number.isInteger(v)) {
       errors[key] = `${key} must be an integer`;
-    } else if ((key === "cap_amount" || key === "cap_fallback_offer_id") && v <= 0) {
+    } else if (key === "cap_fallback_offer_id" && v <= 0) {
       errors[key] = `${key} must be a positive integer`;
     } else {
       updates.set(key, v);

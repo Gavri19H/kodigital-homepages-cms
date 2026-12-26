@@ -316,7 +316,7 @@
   },
   "POST /api/admin/leadgen/offers": {
     "effect": "none",
-    "reason": "Creates an offer and default placement for later attachment to an auction (src/admin/leadgen/offers-handlers.ts:1020)."
+    "reason": "Creates an offer and default placement for later attachment to an auction (src/admin/leadgen/offers-handlers.ts:1021)."
   },
   "DELETE /api/admin/leadgen/offers/:id": {
     "effect": "purges",
@@ -326,7 +326,7 @@
   "PATCH /api/admin/leadgen/offers/:id": {
     "effect": "purges",
     "proof": "edge-purge-leadgen-bundle-inputs.test.ts",
-    "reason": "Editing an offer can change the tracking flag stored for its auctions or the redirect target in a quote’s snapshot (src/admin/leadgen/offers-handlers.ts:1584, src/admin/leadgen/offers-handlers.ts:1614)."
+    "reason": "Editing an offer can change the tracking flag stored for its auctions or the redirect target in a quote’s snapshot (src/admin/leadgen/offers-handlers.ts:1587, src/admin/leadgen/offers-handlers.ts:1617)."
   },
   "POST /api/admin/leadgen/offers/:id/creative-preview": {
     "effect": "none",
@@ -334,15 +334,15 @@
   },
   "POST /api/admin/leadgen/offers/:id/duplicate": {
     "effect": "none",
-    "reason": "Copies the offer and its placements under new IDs for later attachment (src/admin/leadgen/offers-handlers.ts:2341)."
+    "reason": "Copies the offer and its placements under new IDs for later attachment (src/admin/leadgen/offers-handlers.ts:2344)."
   },
   "POST /api/admin/leadgen/offers/:id/payload-schemas": {
     "effect": "none",
-    "reason": "Updates provider payload mappings in place. Cached shells use mapping row IDs (src/admin/leadgen/offers-handlers.ts:3093, src/public/leadgen/config-dto.ts:951)."
+    "reason": "Updates provider payload mappings in place. Cached shells use mapping row IDs (src/admin/leadgen/offers-handlers.ts:3096, src/public/leadgen/config-dto.ts:951)."
   },
   "POST /api/admin/leadgen/offers/:id/payload-schemas/from-example": {
     "effect": "none",
-    "reason": "Creates the outbound provider payload schema from a sample (src/admin/leadgen/offers-handlers.ts:3142)."
+    "reason": "Creates the outbound provider payload schema from a sample (src/admin/leadgen/offers-handlers.ts:3145)."
   },
   "POST /api/admin/leadgen/offers/:id/payload/sample-answers": {
     "effect": "none",
@@ -559,7 +559,7 @@
   },
   "PATCH /api/admin/listicles/offers/:id": {
     "effect": "none",
-    "reason": "Updates offer metadata used at click time. Shell links retain the same offer ID (src/admin/listicles/offers-handlers.ts:353)."
+    "reason": "Updates offer metadata used at click time. Shell links retain the same offer ID (src/admin/listicles/offers-handlers.ts:354)."
   },
   "POST /api/admin/listicles/pages/:id/validate": {
     "effect": "none",
