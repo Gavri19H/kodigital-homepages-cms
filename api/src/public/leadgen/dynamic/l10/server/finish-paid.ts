@@ -96,7 +96,7 @@ async function finishPlan(c: FinishContext, attempt: PayAttempt): Promise<void> 
       const active = await readActiveSubscription(env, current, offer, buyer.userId);
       const { sub } = active;
       if (sub.pending_setup_intent || sub.cancel_at_period_end || sub.cancel_at || sub.canceled_at) return;
-      await finalizePayment(c, current, offer, active);
+      await finalizePayment(c, current, offer, active, () => checkPaid(current, buyer, active));
       finished = true;
     }, { ttlMs: LOCK_MS });
   } catch (error) {
