@@ -1,7 +1,8 @@
 // T29.2: two presses on a Pay button that says 'Pagar' pay once. Written from the page alone (tasks/T29-tester.md), before any
-// product code was read. The label is the Checkout's text 'Pay button' as the
-// editor stores it (seen there: texts.pay), sent by request; the presses are real ones at the button's place on the screen.
+// product code was read. The label is typed in the real editor (Checkout, After, Buttons and
+// labels, 'Pay button'); the presses are real ones at the place where the button stands at that moment.
 import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { screenPage } from "./helpers/t29-operator";
 import { closeBrowser, hasBrowser, openShop, THANKS, type Setup, type Shop } from "./helpers/t29-shop";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 
@@ -12,18 +13,31 @@ afterAll(closeBrowser);
 
 /** The checkout with 'Pagar' on its button, ready to be pressed. */
 async function atCheckout(setup: Setup) {
-  const at = shop = await openShop({ ...setup, checkout: { texts: { pay: "Pagar" } } });
+  const at = shop = await openShop(setup), page = await screenPage(at, at.screens.checkout, "shop_checkout");
+  await page.payButton("Pagar");
+  expect(await page.save(), "set-up: the label is saved").toEqual([200]);
+  await page.tab.context().close();
   await at.open();
   await at.toCheckout(PAGAR);
   return at;
 }
-/** Two presses at the button's place; gives the time between them and the place. */
+/** One real press where the button that pays stands right now, and whether it was on the button: the page may have moved it. */
+async function hit(at: Shop) {
+  const spot = await at.page.evaluate(() => { const w = globalThis as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+    const b = [...w.document.querySelectorAll("button")].find((one: any) => /pagar|process/i.test(one.textContent) && one.checkVisibility()); // eslint-disable-line @typescript-eslint/no-explicit-any
+    if (!b) return null;
+    const r = b.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+    return { x, y, on: b.contains(w.document.elementFromPoint(x, y)) } as { x: number; y: number; on: boolean }; });
+  if (!spot) return false;
+  if (at.page.viewportSize()!.width < 768) await at.page.touchscreen.tap(spot.x, spot.y); else await at.page.mouse.click(spot.x, spot.y);
+  return spot.on;
+}
+/** Two presses; gives the time between them and whether both were on the button. */
 async function twice(at: Shop) {
-  const box = (await at.named(PAGAR).boundingBox())!, x = box.x + box.width / 2, y = box.y + box.height / 2;
-  const hit = () => at.page.viewportSize()!.width < 768 ? at.page.touchscreen.tap(x, y) : at.page.mouse.click(x, y);
-  const first = Date.now();
-  await hit(); await at.page.waitForTimeout(90); await hit();
-  return { apart: Date.now() - first, hit };
+  const from = Date.now(), first = await hit(at);
+  await at.page.waitForTimeout(90);
+  const second = await hit(at);
+  return { apart: Date.now() - from, on: [first, second] };
 }
 /** Looks for so long whether a button that pays can be pressed: one that says Pagar or Processing, enabled, and uncovered. */
 async function pressable(at: Shop, ms: number) {
@@ -44,11 +58,12 @@ describe.skipIf(!hasSqlite || !hasBrowser)("T29.2 two presses on a translated Pa
   it.each([390, 1280])("row 1: two presses by card are one purchase and one charge (%i wide)", async width => {
     const at = await atCheckout({ width });
     at.side.slowCards = 3000;
-    const { apart, hit } = await twice(at);
+    const { apart, on } = await twice(at);
     expect(apart, "set-up: the presses are within 300 ms").toBeLessThan(300);
+    expect(on, "set-up: both presses are on the button").toEqual([true, true]);
     const looked = await pressable(at, 2000);
     expect.soft(looked.free, "a button that can be pressed while it waits").toEqual([]);
-    await hit();
+    await hit(at);
     await at.sees(THANKS);
     await at.page.waitForTimeout(4000);
     expect(at.side.purchases).toHaveLength(1);
@@ -60,8 +75,9 @@ describe.skipIf(!hasSqlite || !hasBrowser)("T29.2 two presses on a translated Pa
   it.each([390, 1280])("row 2: two presses through PayPro make one address and open one checkout (%i wide)", async width => {
     const at = await atCheckout({ width, provider: "paypro", signedIn: true });
     at.slow.ourServer = 3000;
-    const { apart } = await twice(at);
+    const { apart, on } = await twice(at);
     expect(apart, "set-up: the presses are within 300 ms").toBeLessThan(300);
+    expect(on, "set-up: both presses are on the button").toEqual([true, true]);
     expect.soft((await pressable(at, 2000)).free, "a button that can be pressed while it waits").toEqual([]);
     await expect.poll(() => at.side.opened.length, { timeout: 15_000 }).toBeGreaterThan(0);
     await at.page.waitForTimeout(5000);
