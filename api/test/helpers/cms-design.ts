@@ -43,7 +43,7 @@ function measure(o: Region): Finding[] {
   for (const e of all) if (!mine(e) && own(e).toLowerCase() === "when" && (hex(getComputedStyle(e).color) !== "#5b3fd6" || hex(getComputedStyle(e).backgroundColor) !== "#efeaff")) say("Look", `"when" in ${hex(getComputedStyle(e).color)} on ${hex(getComputedStyle(e).backgroundColor) || "nothing"} instead of #5b3fd6 on #efeaff`);
   for (const e of all) {
     if (mine(e) || e.matches("input, select, textarea")) continue;
-    const t = isLabel(e) ? whole(e, true) : own(e);
+    const t = (isLabel(e) ? whole(e, true) : own(e)).replace(/"[^"]*"|“[^”]*”/g, "…"); // words in quotation marks are the person's own
     if (!t) continue;
     if (isLabel(e) && words(t) > 3) say("Words", `label of ${words(t)} words: ${t}`);
     else if (e.matches("[role=tab]") && words(t) > 3) say("Words", `tab of ${words(t)} words: ${t}`);
@@ -61,8 +61,11 @@ function measure(o: Region): Finding[] {
   // Look: font, sizes, corners and colours of the approved page
   const COLOURS = ["#edf0f4", "#d4dae4", "#ffffff", "#e4e8ef", "#e1e6ee", "#eef1f6", "#1a1f36", "#6b7486", "#8a93a3", "#1b3a5c", "#eaf0f6", "#2a5d93", "#1f8a5b", "#e3f4ec", "#5b3fd6", "#efeaff", "#cfd6e1", "#f7f9fc", "#d6dde8", "#2a3346", "#cbd8e7", "#dfe5ee", "#f3f6fa", "#e6eaf0", "#dfe7f1", "#c0392b", "#cfe0f2", "#e3dbff", "#141b2b", "#f6f3ff", "#c9bdf7", "#f1fbf6", "#bfe3d2", "#2a8c6a"];
   const SIZES: Record<string, [number[], number[]]> = { tab: [[11, 12], [500, 600, 700]], choice: [[10.5], [600]], button: [[11.5], [600]], box: [[11.5], [400]], number: [[11, 11.5, 12.5], [400, 700]], row: [[9.5, 11.5], [400, 600, 700]], link: [[11, 11.5], [600]], "": [[8.5, 9, 9.5, 10, 10.5, 11, 11.5, 12, 12.5, 13], [400, 500, 600, 700]], tile: [[10.5], [400, 600]], label: [[10.5, 11.5], [400, 600]], head: [[9.5], [700]] };
+  // A whole row that switches: its words left, the switch drawn at its right end.
+  const drawn = (e: Element) => { const a = getComputedStyle(e, "::after"); return e.matches("button[role=switch]") && near(parseFloat(a.width), 26) && near(parseFloat(a.height), 15); };
   const kind = (e: Element): string => {
-    if (e.matches(".tile, .studio-part-tiles [data-part-id], button:has([data-insp-drawing])")) return "tile";
+    if (drawn(e)) return "";
+    if (e.matches(".tile, .studio-part-tiles [data-part-id], button")&&(!e.matches("button") || e.matches(".tile, .studio-part-tiles [data-part-id]") || [...e.querySelectorAll("[data-insp-drawing]")].some(seen))) return "tile"; // a drawing nobody sees makes no tile
     if (e.matches("[role=tab], .a-tabs > b, .ltabs > b, .qt1 > b, .qt2 > b")) return "tab";
     if (e.matches("select, textarea, input:not([type=checkbox], [type=radio], [type=color], [type=range], [type=file], [type=hidden]), .inp")) return e.matches("[type=number], .num, .cond *, [data-design=condition] *, [data-l12-rule] *") || px(getComputedStyle(e).width) < 60 ? "number" : "box";
     if (e.matches(".segA > b, [data-insp-form=joined] > button") || e.matches("button[aria-pressed], [role=radio]")) return "choice";
@@ -87,7 +90,7 @@ function measure(o: Region): Finding[] {
     }
     const want = SIZES[k];
     if (want && !mine(e) && (k === "box" || k === "number" ? v : t)) {
-      if (!want[0].some(n => near(px(s.fontSize), n))) say("Look", `${k || "words"} in ${px(s.fontSize)} px instead of ${want[0].join(" or ")}: ${name(e)}`);
+      if (/[\p{L}\p{N}]/u.test(k === "box" || k === "number" ? v : t) && !want[0].some(n => near(px(s.fontSize), n))) say("Look", `${k || "words"} in ${px(s.fontSize)} px instead of ${want[0].join(" or ")}: ${name(e)}`);
       else if (!want[1].includes(Number(s.fontWeight))) say("Look", `${k || "words"} at ${s.fontWeight} instead of ${want[1].join(" or ")}: ${name(e)}`);
     }
     if (!mine(e) && (k === "box" && parseFloat(s.borderTopWidth) > 0 || k === "button" && /[\p{L}\p{N}]/u.test(t) && near(px(s.borderTopLeftRadius), 7))) { const w = k === "box" ? [6, 8] : [5, 12]; if (!near(px(s.paddingTop), w[0]!) || !near(px(s.paddingLeft), w[1]!)) say("Look", `${k} inside ${s.paddingTop} x ${s.paddingLeft} instead of ${w.join(" x ")}: ${name(e)}`); }
@@ -115,7 +118,7 @@ function measure(o: Region): Finding[] {
   for (const e of all) if (!mine(e) && e.matches("input[type=radio], input[type=checkbox], [role=switch]")) {
     const s = getComputedStyle(e);
     if (e.matches("input") && s.appearance !== "none") say("Controls", `a ${e.getAttribute("type")} of the browser: ${name(e.closest("label") || e)}`);
-    else if (e.matches("[type=checkbox], [role=switch]") && !(near(box(e).width, 26) && near(box(e).height, 15))) say("Controls", `switch of ${px(s.width)} x ${px(s.height)} instead of 26 x 15`);
+    else if (e.matches("[type=checkbox], [role=switch]") && !drawn(e) && !(near(box(e).width, 26) && near(box(e).height, 15))) say("Controls", `switch of ${px(s.width)} x ${px(s.height)} instead of 26 x 15`);
   }
 
   // Tabs, and rows of buttons
@@ -141,7 +144,9 @@ function measure(o: Region): Finding[] {
     if (!mine(e) && s.overflowX !== "visible" && e.scrollWidth > e.clientWidth + 1 && !e.matches("input, textarea") && !(s.textOverflow === "ellipsis" && !isLabel(e) && !e.matches("button, [role=tab]"))) say("Phone and computer", `cut off: ${name(e)}`);
     // A list whose words stand whole beside it (a colour box: spot, name, list) isn't cut.
     const twin = e.matches("select") && [...(e.parentElement?.parentElement ?? R).querySelectorAll("*")].some(x => x !== e && !x.matches("option, select") && seen(x) && own(x) === t && x.scrollWidth <= x.clientWidth + 1);
-    if (e.matches("select") && !twin) {
+    const unseen = /, 0\)$|^transparent$/.test(s.color); // its words are transparent: the box beside it carries them and is measured itself
+    if (e.matches("input") && !["color", "range", "checkbox", "radio", "file"].includes((e as HTMLInputElement).type) && e.closest("[data-studio-colour], [data-look-control=colour]") && e.scrollWidth > e.clientWidth + 1) say("Phone and computer", `cut off in its box: ${name(e)}`);
+    if (e.matches("select") && !twin && !unseen) {
       const c = document.createElement("canvas").getContext("2d")!; c.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
       if (c.measureText(t).width > e.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight) + 1) say("Phone and computer", `cut off in its box: ${t.slice(0, 40)}`);
     }
