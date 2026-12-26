@@ -21,6 +21,8 @@ const repairShots = {
   "flow-condition-between": [5, "flow-condition"],
   "flow-condition-ticks": [1, "flow-condition"],
   "flow-condition-none": [1, "flow-condition"],
+  "flow-condition-eight": [1, "flow-condition"],
+  "flow-condition-eight-not": [1, "flow-condition"],
   "flow-screen-address": [3, "flow-screen"],
   "flow-condition-range-empty": [3, "flow-condition"],
   "flow-condition-number-empty": [3, "flow-condition"],
@@ -44,6 +46,15 @@ const refusals = {
   "flow-conflict": "Changed in another window. Copy your change, reload, then save again.",
 } as const;
 type RepairState = keyof typeof repairShots;
+const answerStates = {
+  "flow-condition-ticks": { op: "in", many: false },
+  "flow-condition-none": { op: "not_in", many: false },
+  "flow-condition-eight": { op: "in", many: true },
+  "flow-condition-eight-not": { op: "not_in", many: true },
+} as const;
+function isAnswerState(shot: string): shot is keyof typeof answerStates {
+  return Object.hasOwn(answerStates, shot);
+}
 function check(ok: unknown, what: string, got: unknown): asserts ok {
   if (!ok) throw new Error(what + " | saw " + JSON.stringify(got));
 }
@@ -222,17 +233,31 @@ async function design(p: Tab, screen: Screen, width: number, shot: string, commo
       } finally { await status.evaluate((e: any, html) => { e.innerHTML = html; }, old); }
     }
   }
-  if (shot === "flow-condition-ticks" || shot === "flow-condition-none") {
-    const layout = () => tickLayout(p, width, shot === "flow-condition-ticks" ? "one of" : "none of");
+  if (isAnswerState(shot)) {
+    const { op, many } = answerStates[shot];
+    const layout = () => switchLayout(p, width, op === "not_in" ? "not one of" : "one of", many);
     findings.push(...await layout());
     const remove = visible(rangeRule(p), "[data-l12-rule-remove]");
     await withStyle(p, remove, { position: "relative", top: "100px" }, async () => {
       record(alignment, "put Remove on its own line", await layout(), "Remove beside comparison");
     });
-    const tick = visible(rangeRule(p), "[data-l12-rule-choice]").first();
-    await withStyle(p, tick, { position: "relative", left: "-150vw" }, async () => {
-      record(alignment, "move a tick outside the light box", await layout(), "outside box");
+    const first = answerSwitches(p).first();
+    await withStyle(p, first, { position: "relative", left: "-150vw" }, async () => {
+      record(alignment, "move a switch outside the light box", await layout(), "outside box");
     });
+    await withStyle(p, first, { width: "12px", "min-width": "12px", "max-width": "12px" }, async () => {
+      record("Controls", "shrink the first answer switch", await layout(), "26 x 15");
+    });
+    await withStyle(p, first, { position: "relative", top: "30px" }, async () => {
+      record(alignment, "move a switch below its name", await layout(), "name left");
+    });
+    if (many) {
+      const list = answerList(p);
+      if (await list.count()) await withStyle(p, list, { "overflow-y": "hidden" }, async () => {
+        record(alignment, "disable scrolling through eight answers", await layout(), "scroll inside");
+      });
+      else findings.push({ rule: alignment, says: "missing answer list for scrolling break" });
+    }
   }
   if (shot === "flow-condition-between") {
     findings.push(...await betweenLayout(p, width));
@@ -305,6 +330,12 @@ async function design(p: Tab, screen: Screen, width: number, shot: string, commo
       });
       await withStyle(p, buttons.last(), { position: "relative", left: "12px" }, async () => {
         record("Controls", "separate the match buttons", await matchLayout(item, "All match"), "joined");
+      });
+      await withStyle(p, buttons.last(), { padding: "0" }, async () => {
+        record("Look", "set Any match padding to 0", await matchLayout(item, "All match"), "6 px");
+      });
+      await withStyle(p, buttons.first(), { height: "48px", "min-height": "48px" }, async () => {
+        record("Look", "make All match taller", await matchLayout(item, "All match"), "Visits and links");
       });
     }
   }
@@ -714,7 +745,8 @@ for (const width of widths) describe(`${width}px`, () => {
             await picture(p, shot);
           }
         }
-      }, group === "long" ? "long" : ["flow-condition-between", "flow-condition-range-empty", "flow-condition-number-empty"]
+      }, group === "long" ? "long" : isAnswerState(group) && answerStates[group].many ? "eight"
+        : ["flow-condition-between", "flow-condition-range-empty", "flow-condition-number-empty"]
         .includes(group) ? "number" : "normal", true);
     }, 60_000);
     for (const [, shot] of views) for (const rule of rules) it(`Design ${rule} ${shot} ${width}`, () => {
@@ -741,6 +773,10 @@ for (const width of widths) describe(`${width}px`, () => {
       (p, f) => saveDays(p, f, timeout));
   }
   row("T120 row 2 Stay here, All match and Any match retain their values", choiceNames);
+  for (const op of ["in", "not_in"] as const) {
+    row("T120 row 1 " + (op === "in" ? "one of" : "not one of") + " saves No alone by name and switch",
+      (p, f) => saveAnswers(p, f, op));
+  }
   row("T120 row 5 unanswered Make test link gives notice and allows retry", async (p, f) => {
     await testLinks(p);
     await unanswered(p, "link");
@@ -934,7 +970,8 @@ const apiFlow = "/dyn/l12/flow";
 const opened = "dyn:l12:opened_with_back";
 type Fixture = Awaited<ReturnType<typeof setup>>;
 type Case = (p: Tab, f: Fixture) => Promise<void>;
-type Seed = "normal" | "off" | "stored" | "end" | "long" | "number";
+type Seed = "normal" | "off" | "stored" | "end" | "long" | "number" | "eight";
+const eightAnswers = Array.from({ length: 8 }, (_, i) => "Option " + (i + 1));
 async function setup(stage: Stage, seed: Seed) {
   const sections: string[] = [];
   for (const [i, name] of names.entries()) {
@@ -942,7 +979,12 @@ async function setup(stage: Stage, seed: Seed) {
       internal_field: "email", answer_type: "string", props: { label: "Email" } };
     const rating = { type: "NumberInputQuestion", question_id: "q_rating", question_key: "rating",
       internal_field: "rating", answer_type: "number", props: { label: "Rating" } };
-    const questions = !i ? [email] : seed === "number" && i === 1 ? [rating] : [];
+    const questions: Obj[] = !i ? [email] : seed === "number" && i === 1 ? [rating] : [];
+    if (seed === "eight" && i === 1) questions.push({
+      type: "ButtonAnswerGroup", question_id: "q_plan", question_key: "plan", internal_field: "plan",
+      answer_type: "string", props: { label: "Plan", auto_advance: false },
+      choices: eightAnswers.map((label, i) => ({ label, value: "plan" + i, analytics_id: "plan" + i })),
+    });
     sections.push(await stage.section(seed === "long" && i === 1 ? longName : name,
       [words(name, i + 1), ...questions, next(i + 1)]));
   }
@@ -2102,10 +2144,16 @@ async function matchLayout(item: Locator, selected: string): Promise<Finding[]> 
   await item.evaluate((e: any) => {
     for (const a of e.getAnimations({ subtree: true })) if (a.transitionProperty) a.finish();
   });
+  const visits = button(flow(item.page()), /visits (and|&) links/i);
+  const height = await visits.isVisible() ? (await visits.boundingBox())?.height : undefined;
   const choices = await matchButtons(item).evaluateAll((els: any[]) => els.map(e => {
     const win = e.ownerDocument.defaultView, s = win.getComputedStyle(e), r = e.getBoundingClientRect();
     const parent = win.getComputedStyle(e.parentElement);
+    const range = e.ownerDocument.createRange();
+    range.selectNodeContents(e);
+    const words = range.getBoundingClientRect();
     return { text: e.innerText.trim(), left: r.left, right: r.right, top: r.top, bottom: r.bottom,
+      height: r.height, gaps: [words.left - r.left, r.right - words.right], padding: [parseFloat(s.paddingLeft), parseFloat(s.paddingRight)],
       joined: e.parentElement === els[0].parentElement, border: parseFloat(parent.borderTopWidth) || parseFloat(s.borderTopWidth),
       pressed: e.getAttribute("aria-pressed"), background: s.backgroundColor, color: s.color };
   }));
@@ -2117,6 +2165,10 @@ async function matchLayout(item: Locator, selected: string): Promise<Finding[]> 
       await visible(item, 'select[name="show_match"]').count())
     out.push({ rule: "Controls", says: "expected two joined match buttons | saw " + JSON.stringify(choices) });
   const navy = choices.filter(c => c.background === "rgb(27, 58, 92)");
+  if (choices.some(c => Math.min(...c.gaps, ...c.padding) < 6))
+    out.push({ rule: "Look", says: "expected at least 6 px on both sides of each match label | saw " + JSON.stringify(choices) });
+  if (!height || choices.some(c => Math.abs(c.height - height) > 0.5))
+    out.push({ rule: "Look", says: "expected Visits and links height | saw " + JSON.stringify({ height, choices }) });
   if (navy.length !== 1 || navy[0]?.text !== selected || navy[0].color !== "rgb(255, 255, 255)" ||
       choices.some(c => c.pressed !== null && c.pressed !== String(c.text === selected)))
     out.push({ rule: "Look", says: "expected only " + selected + " in white on navy | saw " + JSON.stringify(choices) });
@@ -2383,6 +2435,16 @@ async function rejectedDraft(p: Tab, f: Fixture, shot: Exclude<Rejected, "flow-c
 }
 
 async function openRepair(p: Tab, f: Fixture, shot: RepairState, findings: Finding[]): Promise<Locator[]> {
+  if (isAnswerState(shot)) {
+    const { op, many } = answerStates[shot];
+    await chooseAnswers(p, op, many);
+    const rule = rangeRule(p);
+    await rule.scrollIntoViewIfNeeded();
+    check(await saveSettings(p).isEnabled(), "unsaved answer selection", await seen(rule));
+    await unchanged(p, f);
+    return [named(rule, "rule_field"), named(rule, "rule_op"), visible(rule, "[data-l12-rule-remove]"),
+      answerSwitches(p).first(), ...(many ? [] : [answerSwitches(p).last()])];
+  }
   switch (shot) {
     case "flow-progress-saved":
       await progress(p);
@@ -2402,24 +2464,6 @@ async function openRepair(p: Tab, f: Fixture, shot: RepairState, findings: Findi
       await retryReady(p);
       await unchanged(p, f);
       return [saveSettings(p), notice(p), named(welcome, "rule_field")];
-    }
-    case "flow-condition-ticks":
-    case "flow-condition-none": {
-      await showScreen(p);
-      await originalCondition(p);
-      const rule = rangeRule(p);
-      const op = named(rule, "rule_op");
-      const one = shot === "flow-condition-ticks";
-      await op.selectOption(one ? "in" : "not_in");
-      const ticks = visible(rule, "[data-l12-rule-choice]");
-      same("Yes and No ticks", await ticks.count(), 2);
-      // Explicitly change at least one tick, even if the previous Yes carries over.
-      await ticks.first().setChecked(false);
-      await ticks.last().setChecked(true);
-      await rule.scrollIntoViewIfNeeded();
-      check(await saveSettings(p).isEnabled(), "unsaved tick selection", await seen(rule));
-      await unchanged(p, f);
-      return [named(rule, "rule_field"), op, visible(rule, "[data-l12-rule-remove]"), ticks.first(), ticks.last()];
     }
     case "flow-condition-between": {
       await showScreen(p);
@@ -2475,47 +2519,139 @@ async function refusalWords(p: Page, expected?: string): Promise<Finding[]> {
   return out;
 }
 
-async function tickLayout(p: Page, width: number, comparison: string): Promise<Finding[]> {
-  const got = await rangeRule(p).evaluate((rule: any) => {
-    const doc = rule.ownerDocument, bounds = rule.getBoundingClientRect();
-    const elements = [...rule.querySelectorAll('[name=rule_field],[name=rule_op],[data-l12-rule-remove],[data-l12-rule-choice]')]
-      .filter(e => e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }));
-    return elements.map(e => {
-      const tick = e.hasAttribute("data-l12-rule-choice");
-      const name = tick ? "tick" : e.hasAttribute("data-l12-rule-remove") ? "Remove" : e.name;
-      const label = tick ? e.labels?.[0] ?? e.closest("label") ?? e.parentElement : e;
-      const text = (e.selectedOptions?.[0]?.label ?? label.innerText).trim();
-      const box = e.getBoundingClientRect(), y = box.top + box.height / 2;
-      const rects = [box];
-      if (!e.selectedOptions) {
-        const walker = doc.createTreeWalker(label, 4), range = doc.createRange();
-        while (walker.nextNode()) {
-          if (!walker.currentNode.data.trim()) continue;
-          range.selectNodeContents(walker.currentNode);
-          rects.push(...[...range.getClientRects()].filter(r => r.width && r.height));
-        }
-      }
-      const cut = rects.some(r => r.left < bounds.left - 1 || r.right > bounds.right + 1 ||
-        r.top < bounds.top - 1 || r.bottom > bounds.bottom + 1 || Math.abs(y - r.top - r.height / 2) > 4);
-      return { name, text, checked: e.checked, cut, y, top: box.top, bottom: box.bottom,
-        left: Math.min(...rects.map(r => r.left)), right: Math.max(...rects.map(r => r.right)) };
-    });
+const answerSwitches = (p: Page) => visible(rangeRule(p), "[data-l12-rule-choice]");
+const answerList = (p: Page) => visible(rangeRule(p), "[data-l12-rule-choices]");
+
+async function chooseAnswers(p: Page, op: "in" | "not_in", many = false) {
+  await showScreen(p);
+  await originalCondition(p);
+  const rule = rangeRule(p);
+  if (many) await named(rule, "rule_field").selectOption("plan");
+  await named(rule, "rule_op").selectOption(op);
+  const answers = answerSwitches(p);
+  same("answer count", await answers.count(), many ? 8 : 2);
+  if (many) {
+    // Reach the last answer and return to the first, leaving the list at its start.
+    if (await answers.first().isChecked()) await answers.first().click();
+    await answers.last().click();
+    same("last answer on", await answers.last().isChecked(), true);
+    await answers.first().click();
+    same("first answer on", await answers.first().isChecked(), true);
+    same("last answer still on", await answers.last().isChecked(), true);
+    return;
+  }
+  const yes = answers.first(), no = answers.last();
+  // The old single value may be kept or cleared when switching comparisons.
+  if (await yes.isChecked()) await yes.click();
+  same("Yes off", await yes.isChecked(), false);
+  if (await no.isChecked()) await no.click();
+  same("No off", await no.isChecked(), false);
+  // Press the painted word itself, even when the label fills the whole row.
+  await no.scrollIntoViewIfNeeded();
+  const point = await no.evaluate((e: any) => {
+    const label = e.labels?.[0] ?? e.closest("label") ?? e.parentElement;
+    const doc = e.ownerDocument, walker = doc.createTreeWalker(label, 4), range = doc.createRange();
+    while (walker.nextNode()) {
+      if (walker.currentNode.data.trim() !== "No") continue;
+      range.selectNodeContents(walker.currentNode);
+      const r = range.getBoundingClientRect();
+      if (r.width && r.height) return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    }
   });
+  check(point, "missing No label", await seen(rule));
+  await p.mouse.click(point.x, point.y);
+  same("press No name", await no.isChecked(), true);
+  await no.click();
+  same("press No switch off", await no.isChecked(), false);
+  await no.click();
+  same("press No switch on", await no.isChecked(), true);
+  same("Yes remains off", await yes.isChecked(), false);
+}
+
+async function saveAnswers(p: Tab, f: Fixture, op: "in" | "not_in") {
+  await chooseAnswers(p, op);
+  await unchanged(p, f);
+  await save(p);
+  const expected = structuredClone(f.before);
+  expected.screens[1].show_when.conditions = [{ when: opened, op, values: ["no"] }];
+  await verifySaved(p, f, expected);
+  const item = await showScreen(p);
+  await reveal(item, "[name=rule_field]", /condition|show when/i);
+  const rule = rangeRule(p);
+  same("reloaded field", await named(rule, "rule_field").inputValue(), opened);
+  same("reloaded comparison", await named(rule, "rule_op").inputValue(), op);
+  same("No alone after reload", await answerSwitches(p).evaluateAll((els: any[]) =>
+    els.map(e => [(e.labels?.[0] ?? e.closest("label") ?? e.parentElement).innerText.trim(), e.checked])),
+    [["Yes", false], ["No", true]]);
+}
+
+async function switchLayout(p: Page, width: number, comparison: string, many: boolean): Promise<Finding[]> {
+  const rule = rangeRule(p);
+  const head = await visible(rule, "[name=rule_field],[name=rule_op],[data-l12-rule-remove]").evaluateAll((els: any[]) =>
+    els.map(e => {
+      const r = e.getBoundingClientRect(), box = e.closest("[data-l12-rule]").getBoundingClientRect();
+      return { name: e.hasAttribute("data-l12-rule-remove") ? "remove" : e.name,
+        text: (e.selectedOptions?.[0]?.label ?? e.innerText).trim(), y: r.top + r.height / 2,
+        top: r.top, bottom: r.bottom, left: r.left, right: r.right,
+        cut: r.left < box.left - 1 || r.right > box.right + 1 || r.top < box.top - 1 || r.bottom > box.bottom + 1 };
+    }));
+  const field = head.find(e => e.name === "rule_field"), op = head.find(e => e.name === "rule_op");
+  const remove = head.find(e => e.name === "remove");
   const out: Finding[] = [];
-  const field = got.find(e => e.name === "rule_field"), op = got.find(e => e.name === "rule_op");
-  const remove = got.find(e => e.name === "Remove"), ticks = got.filter(e => e.name === "tick");
-  const detail = " | saw " + JSON.stringify(got);
-  if (!field || !op || !remove || remove.text !== "Remove" || ticks.length !== 2 ||
-      ticks.filter(t => t.checked).length !== 1 || op.text.toLowerCase().replace(/^is /, "") !== comparison ||
-      ticks.map(t => t.text).sort().join() !== "No,Yes")
-    out.push({ rule: "Controls", says: "expected " + comparison + " with two answer ticks, one checked" + detail });
-  if (!field || !op || !remove || Math.abs(op.y - remove.y) > 4 || op.right > remove.left + 1 ||
+  if (!field || !op || !remove || remove.text !== "Remove" || op.text.toLowerCase().replace(/^is /, "") !== comparison)
+    out.push({ rule: "Controls", says: "expected " + comparison + " and Remove | saw " + JSON.stringify(head) });
+  if (!field || !op || !remove || head.some(e => e.cut) || Math.abs(op.y - remove.y) > 4 || op.right > remove.left + 1 ||
       (width === 390 ? field.bottom > Math.min(op.top, remove.top) + 1
-        : Math.abs(field.y - op.y) > 4 || field.right > op.left + 1) ||
-      ticks.some(t => t.top < Math.max(op.bottom, remove.bottom) - 1 || Math.abs(t.y - ticks[0]!.y) > 4) ||
-      (ticks.length === 2 && ticks[0]!.right > ticks[1]!.left + 1))
-    out.push({ rule: alignment, says: "expected Remove beside comparison, ticks together underneath" + detail });
-  if (got.some(e => e.cut)) out.push({ rule: alignment, says: "condition tick row cut or outside box" + detail });
+        : Math.abs(field.y - op.y) > 4 || field.right > op.left + 1))
+    out.push({ rule: alignment, says: "expected Remove beside comparison inside box | saw " + JSON.stringify(head) });
+
+  const got = await answerList(p).evaluate((list: any) => {
+    const doc = list.ownerDocument, win = doc.defaultView, rule = list.closest("[data-l12-rule]");
+    const bounds = rule.getBoundingClientRect(), rect = list.getBoundingClientRect();
+    const initial = list.scrollTop, overflow = win.getComputedStyle(list).overflowY;
+    list.scrollTop = 0;
+    const rows = [...list.querySelectorAll("[data-l12-rule-choice]")].map(e => {
+      const label = e.labels?.[0] ?? e.closest("label") ?? e.parentElement;
+      const walker = doc.createTreeWalker(label, 4), range = doc.createRange();
+      const text = label.innerText.trim();
+      while (walker.nextNode()) if (walker.currentNode.data.trim() === text) {
+        range.selectNodeContents(walker.currentNode);
+        break;
+      }
+      // Check each row at a scroll position where it should be entirely readable.
+      const offset = e.getBoundingClientRect().top - rect.top + list.scrollTop;
+      list.scrollTop = Math.max(0, offset - list.clientHeight / 2);
+      const box = e.getBoundingClientRect(), word = range.getBoundingClientRect();
+      const top = Math.min(box.top, word.top), bottom = Math.max(box.bottom, word.bottom);
+      const cut = !word.width || !word.height || [box, word].some(r =>
+        r.left < Math.max(bounds.left, rect.left) - 1 || r.right > Math.min(bounds.right, rect.right) + 1 ||
+        r.top < Math.max(bounds.top, rect.top) - 1 || r.bottom > Math.min(bounds.bottom, rect.bottom) + 1);
+      const middle = rect.left + rect.width / 2;
+      return { text, checked: e.checked, width: box.width, height: box.height, appearance: win.getComputedStyle(e).appearance,
+        sides: word.left < middle && box.right > middle,
+        left: word.left, right: box.right, gap: box.left - word.right,
+        dy: box.top + box.height / 2 - word.top - word.height / 2, cut,
+        top: top + list.scrollTop, bottom: bottom + list.scrollTop, scroll: list.scrollTop };
+    });
+    list.scrollTop = initial;
+    return { rows, top: rect.top, bottom: rect.bottom, overflow, height: list.clientHeight, total: list.scrollHeight,
+      inside: list !== rule && rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1 && rect.bottom <= bounds.bottom + 1 };
+  });
+  const { rows } = got, detail = " | saw " + JSON.stringify(got);
+  const expected = many ? eightAnswers : ["Yes", "No"];
+  if (!isDeepStrictEqual(rows.map(r => r.text), expected) ||
+      !isDeepStrictEqual(rows.filter(r => r.checked).map(r => r.text), many ? [expected[0], expected[7]] : ["No"]) ||
+      rows.some(r => r.appearance !== "none" || Math.abs(r.width - 26) > 0.5 || Math.abs(r.height - 15) > 0.5))
+    out.push({ rule: "Controls", says: "expected drawn 26 x 15 answer switches for " + JSON.stringify(expected) + detail });
+  if (got.top < Math.max(...head.map(e => e.bottom)) - 1 ||
+      rows.some((r, i) => !r.sides || r.gap < 0 || Math.abs(r.dy) > 4 || Math.abs(r.right - rows[0]!.right) > 1 ||
+        Math.abs(r.left - rows[0]!.left) > 1 || (i && r.top < rows[i - 1]!.bottom - 1)))
+    out.push({ rule: alignment, says: "expected separate rows below condition, name left and switch right" + detail });
+  if (!got.inside || rows.some(r => r.cut))
+    out.push({ rule: alignment, says: "answer cut or outside box" + detail });
+  if (many ? !/^(auto|scroll)$/.test(got.overflow) || got.total <= got.height || !rows.at(-1)?.scroll
+    : got.total > got.height + 1)
+    out.push({ rule: alignment, says: "only eight answers should scroll inside the condition" + detail });
   return out;
 }
 
