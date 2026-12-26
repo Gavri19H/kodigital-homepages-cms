@@ -449,7 +449,7 @@ export const module = {
           entry = null;
         }
         if ((!selected && !hovered) || right <= left || bottom <= top) return;
-        var blocked = [], words = [];
+        var blocked = [];
         function protect(r) {
           if (r.width && r.height && r.right > left && r.left < right && r.bottom > top && r.top < bottom) blocked.push(r);
         }
@@ -457,10 +457,7 @@ export const module = {
         while ((text = walker.nextNode())) {
           if (!text.data.trim() || text.parentElement.closest(names + ',script,style,[data-choice-x]')) continue;
           range.selectNodeContents(text);
-          Array.prototype.forEach.call(range.getClientRects(), function (r) {
-            if (r.width && r.height) words.push(r);
-            protect(r);
-          });
+          Array.prototype.forEach.call(range.getClientRects(), protect);
         }
         region.querySelectorAll('img,svg,canvas,video,audio,iframe,input,textarea,select,button,a,summary,[role=button],[role=img],[role=switch],[contenteditable=true],[data-lg-choice],[data-choice-x],[data-resize-handle],.studio-resize-handle').forEach(function (el) {
           if (!el.closest(names)) protect(el.getBoundingClientRect());
@@ -474,28 +471,54 @@ export const module = {
           tag.style.left = tag.style.top = '0px';
           var box = tag.getBoundingClientRect(), w = box.width, h = box.height;
           if (!w || !h || w > right - left || h > bottom - top) return;
+          function show(x, y) {
+            tag.style.left = (x - box.left) + 'px';
+            tag.style.top = (y - box.top) + 'px';
+            tag.setAttribute('data-name-visible', '');
+            protect(tag.getBoundingClientRect());
+          }
+          if (picked) {
+            // Keep the name on this frame. Try each corner flush, then
+            // straddling the line. Leave room for the corner resize handles.
+            function corner(x, above) {
+              x = Math.max(left, Math.min(right - w, x));
+              for (var inset = 0; inset <= h / 2; inset++) {
+                var y = above ? anchor.top - h + inset : anchor.bottom - inset;
+                if (y < top || y + h > bottom) continue;
+                if (blocked.some(function (r) {
+                  return r.left < x + w + 1 && r.right > x - 1 && r.top < y + h + 1 && r.bottom > y - 1;
+                })) continue;
+                show(x, y);
+                return true;
+              }
+              return false;
+            }
+            var pad = Math.min(6, Math.max(0, (anchor.width - w) / 2));
+            var first = anchor.left + pad, last = anchor.right - w - pad;
+            if (corner(first, true) || corner(last, true) ||
+                corner(first, false) || corner(last, false)) return;
+          }
           var ideal = Math.max(top, Math.min(bottom - h, near ? near.top - h / 2 : anchor.top - h - 2));
           var preferred = near ? near.left + 2 : anchor.left;
           var rows = [ideal, top, bottom - h];
+          if (picked) rows.push(anchor.top - h, anchor.bottom);
           blocked.sort(function (a, b) { return a.left - b.left; });
           blocked.forEach(function (r) { rows.push(r.top - h - 1, r.bottom + 1); });
           rows.sort(function (a, b) { return Math.abs(a - ideal) - Math.abs(b - ideal); });
-          if (picked) {
-            // Try the two edges before searching the remaining visible space.
-            // A name level with a neighbour's words reads as its label.
-            rows.unshift(anchor.top - h - 3, anchor.bottom + 3);
-          }
           for (var i = 0; i < rows.length; i++) {
             var row = rows[i];
-            if (picked && words.some(function (r) {
-              return r.bottom > row && r.top < row + h && r.right > anchor.left && r.left < anchor.right;
-            })) continue;
+            // Clipped or occupied corners can still leave a clear edge.
+            if (picked && (row + h < anchor.top || row > anchor.bottom)) continue;
             if (row < top || row + h > bottom) continue;
             var start = picked ? Math.max(left, Math.min(anchor.left, right - w)) : left, best = null;
             function gap(end) {
               if (picked) end = Math.min(end, Math.max(anchor.right, anchor.left + w));
               if (end - start < w) return;
               var at = Math.max(start, Math.min(end - w, preferred));
+              if (picked && row > anchor.top && row + h < anchor.bottom && at > anchor.left) {
+                if (end < anchor.right) return;
+                at = end - w;
+              }
               if (best === null || Math.abs(at - preferred) < Math.abs(best - preferred)) best = at;
             }
             blocked.forEach(function (r) {
@@ -505,10 +528,7 @@ export const module = {
             });
             gap(right);
             if (best === null) continue;
-            tag.style.left = (best - box.left) + 'px';
-            tag.style.top = (row - box.top) + 'px';
-            tag.setAttribute('data-name-visible', '');
-            protect(tag.getBoundingClientRect());
+            show(best, row);
             return;
           }
         }
