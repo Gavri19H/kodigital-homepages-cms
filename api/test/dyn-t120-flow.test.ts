@@ -23,7 +23,8 @@ async function fit(p: Page, common: Locator[]): Promise<Finding[]> {
   const out: Finding[] = [];
   for (const item of common) {
     const r = await item.isVisible() ? await item.boundingBox() : null, v = p.viewportSize()!;
-    if (!r || r.y < -1 || r.y + r.height > v.height + 1)
+    if (!r) out.push({ rule: "Minimal", says: "missing common setting " + item });
+    else if (r.y < -1 || r.y + r.height > v.height + 1)
       out.push({ rule: "Minimal", says: "common setting outside window " + JSON.stringify({ item: String(item), r, v }) });
   }
   return out;
@@ -36,13 +37,62 @@ const faults = {
   "Phone and computer": ["two rows of choices", "<div style='display:grid!important;grid-template-columns:90px!important'><button aria-pressed=true>Daily</button><button aria-pressed=false>Weekly</button></div>", "choices in several rows: Daily, Weekly"],
 } as const;
 
+const alignment = "Phone and computer";
+const answerLabel = (p: Page) => flow(p).getByText(/^Link answers$/i).filter({ visible: true }).first();
+async function answerLayout(p: Page): Promise<Finding[]> {
+  const heads = await flow(p).getByText(/^(Link word|Answer)$/i).filter({ visible: true })
+    .evaluateAll((els: any[]) => els.map(e => ({ text: e.innerText.trim(), top: e.getBoundingClientRect().top })));
+  const rows = await visible(flow(p), "[data-l12-prefill-row]").count();
+  if (!rows) return heads.length ? [{ rule: alignment, says: "heads without a link answer row " + JSON.stringify(heads) }] : [];
+  const out: Finding[] = [];
+  const label = answerLabel(p);
+  if (!await label.isVisible()) out.push({ rule: alignment, says: "missing Link answers label" });
+  else {
+    const bottom = await label.evaluate((e: any) => e.getBoundingClientRect().bottom);
+    if (heads.some(h => h.top < bottom))
+      out.push({ rule: alignment, says: "Link answers not above heads " + JSON.stringify({ bottom, heads }) });
+  }
+  for (const name of ["Link word", "Answer"]) if (!heads.some(h => h.text.toLowerCase() === name.toLowerCase()))
+    out.push({ rule: alignment, says: "missing " + name + " head" });
+  return out;
+}
+
+const copyButtons = (p: Page, screen: Screen) => visible(flow(p), screen === "flow-links"
+  ? "[data-l12-site-links] button" : "button:not([data-l12-site-links] button)").filter({ hasText: /^\s*Copy\b/i });
+async function copyLayout(p: Page, screen: Screen): Promise<Finding[]> {
+  const links = screen === "flow-links" ? visible(flow(p), "[data-l12-site-links] input") : urls(p);
+  // The primary test link can have its action after the other sites in the DOM.
+  const centres = (items: Locator, testUrls = false) => items.evaluateAll((els: any[], tests) => els
+    .filter(e => !tests || /[?&]lg_test=/.test(e.value || e.href || e.innerText))
+    .map(e => {
+      const r = e.getBoundingClientRect();
+      return { other: !!e.closest("[data-fo-sites],[data-l12-test-links]"), y: r.top + r.height / 2 };
+    }).sort((a, b) => Number(a.other) - Number(b.other)).map(item => item.y), testUrls);
+  const boxes = await centres(links, screen === "flow-copy"), buttons = await centres(copyButtons(p, screen));
+  const out: Finding[] = [];
+  for (let i = 0; i < Math.max(2, boxes.length, buttons.length); i++) {
+    const box = boxes[i], button = buttons[i];
+    if (box === undefined || button === undefined)
+      out.push({ rule: alignment, says: "missing " + (box === undefined ? "link box" : "Copy button") + " for site " + (i + 1) });
+    else if (Math.abs(box - button) > 2)
+      out.push({ rule: alignment, says: "Copy link centres over 2 px apart " + JSON.stringify({ site: i + 1, box, button }) });
+  }
+  return out;
+}
+
 async function design(p: Tab, screen: Screen, width: number) {
-  const common = await openView(p, screen).catch(async error => { await picture(p, screen); throw error; });
+  const findings: Finding[] = [];
+  if (!await flow(p).isVisible()) {
+    await picture(p, screen);
+    return rules.map(rule => ({ rule, says: "missing Flow panel for " + screen }));
+  }
+  const common = await openView(p, screen, findings);
   await p.evaluate("document.fonts.ready.then(()=>true)");
   await picture(p, screen);
   const region: Region = { root: flowRoot, tabs, tabsAt };
-  const findings = await judge(p, region);
-  for (const name of [/back|quotes|funnels/i, /preview/i, /^publish\b/i, /^save$/i]) {
+  findings.push(...await judge(p, region));
+  if (!await topBar(p).isVisible()) findings.push({ rule: "Funnel editor", says: "missing top bar" });
+  else for (const name of [/back|quotes|funnels/i, /preview/i, /^publish\b/i, /^save$/i]) {
     if (!await button(topBar(p), name).isVisible()) findings.push({ rule: "Funnel editor", says: "missing " + name + " in " + await seen(topBar(p)) });
   }
   const keys = await settings(p);
@@ -56,12 +106,45 @@ async function design(p: Tab, screen: Screen, width: number) {
   }
   const target = 'document.querySelector(' + JSON.stringify(flowRoot) + ')';
   const undo = 'document.getElementById("t120-fault").remove()';
+  if (screen === "flow-from" || screen === "flow-answer" || screen === "flow-links" || screen === "flow-copy") {
+    const answers = screen === "flow-from" || screen === "flow-answer";
+    const measure = () => answers ? answerLayout(p) : copyLayout(p, screen);
+    findings.push(...await measure());
+    if (screen === "flow-from") {
+      await p.evaluate(`{
+        const area = ${target};
+        const add = area.querySelector('[data-l12-prefill-add]');
+        const heads = '<table id="t120-fault"><thead><tr><th>Link word</th><th>Answer</th></tr></thead></table>';
+        if (add && add.checkVisibility()) add.insertAdjacentHTML('beforebegin', heads);
+        else area.insertAdjacentHTML('afterbegin', heads);
+      }`);
+      try {
+        record(alignment, "show heads without a row", await measure(), "heads without a link answer row");
+      } finally { await p.evaluate(undo); }
+    } else {
+      const item = answers ? answerLabel(p) : copyButtons(p, screen).first();
+      const change = answers ? "move Link answers below heads" : "move Copy below its box";
+      if (!await item.isVisible()) findings.push({ rule: alignment, says: "missing target for " + change });
+      else {
+        const style = await item.evaluate((e: any) => {
+          const old = e.style.cssText;
+          e.style.setProperty("transition", "none", "important");
+          e.style.setProperty("position", "relative", "important");
+          e.style.setProperty("top", "100px", "important");
+          return old;
+        });
+        try {
+          record(alignment, change, await measure(), answers ? "Link answers not above heads" : "Copy link centres over 2 px apart");
+        } finally { await item.evaluate((e: any, old) => { e.style.cssText = old; }, style); }
+      }
+    }
+  }
   for (const rule of rules) {
     if (rule === "One place" || rule === "Minimal") {
       const one = rule === "One place";
       const change = one ? "duplicate an editable setting" : "move a common control below window";
-      const item = one ? editableSetting(p) : common[0]!;
-      if (!await item.isVisible()) {
+      const item = one ? editableSetting(p) : common[0];
+      if (!item || !await item.isVisible()) {
         findings.push({ rule, says: "missing target for " + change + ": " + item });
         continue;
       }
@@ -85,7 +168,12 @@ async function design(p: Tab, screen: Screen, width: number) {
     }
     const funnel = rule === "Funnel editor";
     const [change, html, detail] = funnel ? ["extra funnel tab", "", "Extra"] as const : faults[rule];
-    if (funnel) await visible(p, tabsAt).first().evaluate((el: any) => {
+    const tab = visible(p, tabsAt).first();
+    if (funnel && !await tab.isVisible()) {
+      findings.push({ rule, says: "missing funnel tab for " + change });
+      continue;
+    }
+    if (funnel) await tab.evaluate((el: any) => {
       const copy = el.cloneNode(false); copy.id = "t120-fault"; copy.textContent = "Extra"; el.after(copy);
     });
     else await p.evaluate(`{${target}.insertAdjacentHTML('afterbegin',${JSON.stringify('<div id="t120-fault">' + html + '</div>')})}`);
@@ -98,7 +186,7 @@ async function design(p: Tab, screen: Screen, width: number) {
 
 for (const width of widths) for (const screen of screens) describe(screen + " at " + width, () => {
   let findings: Finding[];
-  beforeAll(async () => { findings = await fresh(width, p => design(p, screen, width)); }, 60_000);
+  beforeAll(async () => { findings = await fresh(width, p => design(p, screen, width), false, true); }, 60_000);
   for (const rule of rules) it(`Design ${rule} ${screen} ${width}`, () => {
     same(rule, findings.filter(f => f.rule === rule || f.rule === "Clear"), []);
   });
@@ -110,7 +198,9 @@ async function closed(p: Page) {
     const walker = e.ownerDocument.createTreeWalker(e, 4);
     while (walker.nextNode()) {
       const node = walker.currentNode;
-      if (!node.data.trim()) continue;
+      if (!node.data.trim() || !node.parentElement?.checkVisibility({
+        contentVisibilityAuto: true, opacityProperty: true, visibilityProperty: true,
+      })) continue;
       r.selectNodeContents(node);
       for (const b of r.getClientRects()) if (b.width && b.height) lines.add(Math.round(b.y + b.height / 2));
     }
@@ -336,16 +426,16 @@ function changed(f: Fixture, edit: { name?: string; address?: string; days?: num
   if (edit.days) expected.remember.days = edit.days;
   return expected;
 }
-async function start(width: number, off = false) {
+async function start(width: number, off = false, measuring = false) {
   const stage = await openStage({ seedOffers: false, usVisitor: true, ordinaryBrowser: true });
   try {
     const f = await setup(stage, off);
-    const p = await editor(f, width);
+    const p = await editor(f, width, measuring);
     return { f, p };
   } catch (e) { await stage.close(); throw e; }
 }
-async function fresh<T>(width: number, body: (p: Tab, f: Fixture) => Promise<T>, off = false) {
-  const { p, f } = await start(width, off);
+async function fresh<T>(width: number, body: (p: Tab, f: Fixture) => Promise<T>, off = false, measuring = false) {
+  const { p, f } = await start(width, off, measuring);
   try { return await body(p, f); }
   catch (error) { throw diagnostic(error, p, f); }
   finally { await f.stage.close(); }
@@ -382,7 +472,7 @@ async function until(what: string, ok: () => boolean | Promise<boolean>, observe
   } while (Date.now() < end);
   check(false, what, await observed());
 }
-async function editor(f: Fixture, width: number) {
+async function editor(f: Fixture, width: number, measuring = false) {
   const p = await f.stage.open(width, width === 390 ? 844 : 900);
   p.setDefaultTimeout(6000);
   p.setDefaultNavigationTimeout(20_000);
@@ -390,12 +480,22 @@ async function editor(f: Fixture, width: number) {
   p.on("response", r => f.replies.push(r.status() + " " + r.url()));
   // A real previous document, without opening another CMS screen.
   await p.goto("data:text/html,<title>Before Spring</title>Previous");
-  await p.goto(f.url, { waitUntil: "load" });
-  await ready(p);
+  if (measuring) {
+    // Wait for the real read, not for a particular control that the old UI may lack.
+    const [reply] = await Promise.all([
+      p.waitForResponse(r => r.url().includes(apiFlow) && r.request().method() === "GET"),
+      p.goto(f.url, { waitUntil: "load" }),
+    ]);
+    await reply.finished();
+    await frame(p);
+  } else {
+    await p.goto(f.url, { waitUntil: "load" });
+    await ready(p);
+  }
   return p;
 }
 const flowRoot = '.lg-qpanel[data-panel="dyn-flow"]';
-const tabsAt = ".lg-qtabs > .lg-qtab";
+const tabsAt = ".lg-qtabs .lg-qgroup";
 const topBar = (p: Page) => p.locator(".lg-editor-head").first();
 const flow = (p: Page) => p.locator(flowRoot);
 const visible = (root: Page | Locator, selector: string) => root.locator(selector).filter({ visible: true });
@@ -433,10 +533,10 @@ const at = (p: Page, n: number) => rows(p).filter({ hasText: names[n - 1]! }).fi
 const report = (p: Page) => named(at(p, 18), "report_name");
 const address = (p: Page) => named(at(p, 18), "address");
 const visibleScreenFields = (p: Page) => visible(rows(p), "input, select, textarea, [role=switch], [data-l12-show-add]");
+const rowHead = (p: Page, n: number) => visible(at(p, n), "summary, [aria-expanded], [data-l12-screen-name]")
+  .filter({ hasText: names[n - 1]! }).first();
 async function pressRow(p: Page, n: number) {
-  const item = at(p, n);
-  const head = visible(item, "summary, [aria-expanded], [data-l12-screen-name]").filter({ hasText: names[n - 1]! }).first();
-  await head.click();
+  await rowHead(p, n).click();
   await frame(p);
 }
 async function openRow(p: Page, n: number) {
@@ -449,7 +549,7 @@ async function closeRow(p: Page, n: number) {
   await pressRow(p, n);
   same(names[n - 1] + " closed", await visible(at(p, n), "input, select, textarea, [role=switch], [data-l12-show-add]").count(), 0);
 }
-async function reveal(scope: Locator, selector: string, caption?: RegExp) {
+async function reveal(scope: Locator, selector: string, caption?: RegExp, findings?: Finding[]) {
   const control = scope.locator(selector).first();
   for (let depth = 0; depth < 5 && !await control.isVisible(); depth++) {
     if (await visible(scope, selector).count()) return visible(scope, selector).first();
@@ -458,7 +558,8 @@ async function reveal(scope: Locator, selector: string, caption?: RegExp) {
     else if (caption && await button(scope, caption).isVisible()) await button(scope, caption).click();
     else break;
   }
-  await control.waitFor({ state: "visible" });
+  if (!findings) await control.waitFor({ state: "visible" });
+  else if (!await control.isVisible()) findings.push({ rule: "Minimal", says: "missing " + selector });
   return control;
 }
 async function originalCondition(p: Page) {
@@ -602,26 +703,42 @@ async function delayedProgress(p: Tab, f: Fixture) {
   await p.waitForLoadState("networkidle", { timeout: 1500 }).catch(() => {});
   await frame(p);
 }
-async function testLinks(p: Page) {
+async function testLinks(p: Page, findings?: Finding[]) {
   if (!await makeLink(p).isVisible()) {
-    await button(flow(p), /^test links?$/i).or(visible(flow(p), 'button[data-insp-screen="scr-test-links"]')).first().click();
-    await frame(p);
+    const toggle = button(flow(p), /^test links?$/i).or(visible(flow(p), 'button[data-insp-screen="scr-test-links"]')).first();
+    if (!findings || await toggle.isVisible()) {
+      await toggle.click();
+      await frame(p);
+    }
   }
-  await makeLink(p).waitFor();
+  if (!findings) await makeLink(p).waitFor();
+  else if (!await makeLink(p).isVisible()) findings.push({ rule: "Minimal", says: "missing Make a test link" });
 }
 const urls = (p: Page) => visible(flow(p), '[data-insp-readonly] input,input[readonly], textarea[readonly], [data-insp-readonly-value], a[href*="lg_test="]');
 async function displayedLinks(p: Page) {
   return urls(p).evaluateAll((els: any[]) => els.map(e => String(e.value || e.href || e.innerText || "").trim())
     .filter(t => /^https?:.*[?&]lg_test=/.test(t)));
 }
-async function generate(p: Page): Promise<string[]> {
-  await testLinks(p);
+async function generate(p: Page, findings?: Finding[]): Promise<string[]> {
+  await testLinks(p, findings);
+  if (findings && !await makeLink(p).isVisible()) return [];
   const [reply] = await Promise.all([p.waitForResponse(r => r.url().endsWith("/dyn/l8/test-link")), makeLink(p).click()]);
   const result = await reply.json();
-  check(reply.ok() && result.links?.length === 2, "two links in reply", result);
   const request = reply.request().postDataJSON();
-  check(request.mark === true && !request.force && !request.fresh, "mark, no force or reset", request);
-  await until("server addresses displayed", async () => (await displayedLinks(p)).length === 2, () => seen(flow(p)));
+  const pair = reply.ok() && result.links?.length === 2;
+  const marked = request.mark === true && !request.force && !request.fresh;
+  if (findings) {
+    if (!pair) findings.push({ rule: "Minimal", says: "missing two links in reply | saw " + JSON.stringify(result) });
+    if (!marked) findings.push({ rule: "Controls", says: "missing mark without force or reset | saw " + JSON.stringify(request) });
+    await frame(p);
+    const links = await displayedLinks(p);
+    if (links.length !== 2) findings.push({ rule: "Minimal", says: "missing two test links | saw " + JSON.stringify(links) });
+    if (!pair) return [];
+  } else {
+    check(pair, "two links in reply", result);
+    check(marked, "mark, no force or reset", request);
+    await until("server addresses displayed", async () => (await displayedLinks(p)).length === 2, () => seen(flow(p)));
+  }
   return result.links.map((r: Obj) => r.url);
 }
 async function copy(p: Tab, url: string) {
@@ -644,60 +761,82 @@ async function copy(p: Tab, url: string) {
     async () => [await seen(notice), await p.evaluate("window.__copied")]);
 }
 
-async function showScreen(p: Page) {
+async function showScreen(p: Page, findings?: Finding[]) {
   const item = at(p, 18);
-  if (!await named(item, "report_name").count()) await openRow(p, 18);
+  if (!await named(item, "report_name").count()) {
+    if (!findings) await openRow(p, 18);
+    else if (await rowHead(p, 18).isVisible()) await pressRow(p, 18);
+    else findings.push({ rule: "Minimal", says: "missing Step 18" });
+  }
   return item;
 }
-async function showNames(p: Page) {
+async function showNames(p: Page, findings?: Finding[]) {
   const area = flow(p);
   if (!await named(area, "ab_name").count())
-    await reveal(area, "[name=ab_name]", /version names|a\/b|report names/i);
+    await reveal(area, "[name=ab_name]", /version names|a\/b|report names/i, findings);
   return named(area, "ab_name");
 }
-async function fromLink(p: Page, add: boolean) {
+async function fromLink(p: Page, add: boolean, findings?: Finding[]) {
   const area = flow(p);
   await visits(p, "From the link", /^from (the )?link$/i);
-  const plus = await reveal(area, "[data-l12-prefill-add]", /answers|from (the )?link/i);
+  const plus = await reveal(area, "[data-l12-prefill-add]", /answers|from (the )?link/i, findings);
   if (!add) return [plus, scalar(p, "codes").first()];
-  await plus.click();
   const word = named(area, "prefill_param"), answer = named(area, "prefill_question");
+  if (findings && !await plus.isVisible()) return [word, answer];
+  await plus.click();
+  if (findings) {
+    await frame(p);
+    if (!await word.isVisible() || !await answer.isVisible()) return [word, answer];
+  }
   await word.fill("mail");
   const questions = await answer.locator("option").evaluateAll((es: any[]) =>
     es.filter(e => e.value).map(e => ({ id: e.value, label: e.textContent })));
-  check(questions.length === 1 && /email/i.test(questions[0]!.label), "Email offered", questions);
+  const offered = questions.length === 1 && /email/i.test(questions[0]!.label);
+  if (findings && !offered) {
+    findings.push({ rule: "Controls", says: "missing single Email choice | saw " + JSON.stringify(questions) });
+    return [word, answer];
+  }
+  check(offered, "Email offered", questions);
   await answer.selectOption(questions[0]!.id);
   return [word, answer];
 }
-async function openView(p: Page, screen: Screen): Promise<Locator[]> {
+async function openView(p: Page, screen: Screen, findings?: Finding[]): Promise<Locator[]> {
   const area = flow(p);
   switch (screen) {
     case "flow-list": return [remember(p), days(p), rows(p).first()];
     case "flow-screen": {
-      const item = await showScreen(p);
+      const item = await showScreen(p, findings);
       return [report(p), named(item, "back"), address(p), visible(item, "[data-l12-show-add], [data-l12-rule]").first()];
     }
     case "flow-condition": {
-      const item = await showScreen(p);
-      await reveal(item, "[name=rule_field]", /condition|show when/i);
+      const item = await showScreen(p, findings);
+      await reveal(item, "[name=rule_field]", /condition|show when/i, findings);
       return ["rule_field", "rule_op", "rule_value"].map(name => named(item, name));
     }
-    case "flow-progress": await progress(p); return [remember(p), days(p)];
+    case "flow-progress": {
+      await progress(p, !!findings);
+      if (findings && await days(p).isVisible() && await remember(p).isVisible()) {
+        const value = await days(p).inputValue(), on = await remember(p).isChecked();
+        if (!on || value !== "45") findings.push({ rule: "Controls", says: "missing 45 days on | saw " + JSON.stringify({ value, on }) });
+      }
+      return [remember(p), days(p)];
+    }
     case "flow-links": {
       await visits(p, "Links to a screen", /^links to a screen$|^screen links$/i);
       const link = visible(area, "[data-l12-link]").first();
-      await link.waitFor();
+      if (!findings) await link.waitFor();
+      else if (!await link.isVisible()) findings.push({ rule: "Minimal", says: "missing screen link" });
       return [named(link, "section"), audience(link), ...await visible(link, "[data-l12-site-links] :is(input,button)").all()];
     }
-    case "flow-from": return fromLink(p, false);
-    case "flow-answer": return fromLink(p, true);
+    case "flow-from": return fromLink(p, false, findings);
+    case "flow-answer": return fromLink(p, true, findings);
     case "flow-names": {
-      const fields = await showNames(p);
+      const fields = await showNames(p, findings);
       return [fields.first(), fields.nth(1)];
     }
-    case "flow-test": await testLinks(p); return [makeLink(p), scalar(p, "mark").first()];
+    case "flow-test": await testLinks(p, findings); return [makeLink(p), scalar(p, "mark").first()];
     case "flow-copy": {
-      await generate(p);
+      await generate(p, findings);
       const fields = urls(p), copies = visible(area, "button").filter({ hasText: /^Copy\b/i });
       return [fields.first(), fields.nth(1), copies.first(), copies.nth(1)];
     }
