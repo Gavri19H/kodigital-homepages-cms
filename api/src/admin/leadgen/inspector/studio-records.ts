@@ -632,6 +632,7 @@ export function studioRecordsScript(): string {
     var funnel, url, pending, cached, snapshot, etag, renewTag, why = openFromFunnel;
     var flow = owner === 'quote-area:flow', progress = owner === 'quote-area:progress', popupRules = owner === 'quote-area:popups';
     var confirmedProgress, unansweredFrame, failedFramePaths;
+    var stillShown = null; // what the page goes on showing while the record is read again
     function remember(record, saved, paths) {
       unansweredFrame = null;
       failedFramePaths = null;
@@ -666,7 +667,10 @@ export function studioRecordsScript(): string {
           if (current !== pending) return pending;
           etag = reply.etag;
           renewTag = progress && !etag;
-          return remember(def.read(reply.body, also && also.body));
+          var fresh = remember(def.read(reply.body, also && also.body));
+          if (stillShown && fresh.id === JSON.parse(stillShown).id) snapshot = stillShown;
+          stillShown = null;
+          return fresh;
         }
         // D9/B3: def.also names a second read the record is shown with (the funnel's own values).
         function load(fail) {
@@ -794,7 +798,14 @@ export function studioRecordsScript(): string {
         function showStored(view, stored) {
           var shown = JSON.parse(snapshot);
           stored.forEach(function (path) { copyPath(shown, view, path.split('.'), 0); });
-          if (cached === undefined) snapshot = JSON.stringify(shown); // being read again
+          if (cached === undefined) { // being read again
+            snapshot = JSON.stringify(shown);
+            if (stillShown) {
+              shown = JSON.parse(stillShown);
+              stored.forEach(function (path) { copyPath(shown, view, path.split('.'), 0); });
+              stillShown = JSON.stringify(shown);
+            }
+          }
           else remember(shown);
         }
         if (themeOwner) return checkedTheme(0);
@@ -871,8 +882,19 @@ export function studioRecordsScript(): string {
       });
     }
     // Reads again on next use (after another owner changed what this record points at).
-    function forget() { if (!pending || cached !== undefined) { pending = null; cached = undefined; } }
-    var provider = { label: def.label, read: openRecord, write: def.write ? def.write.bind(def, write, readForSave) : write, forget: forget, get why() {
+    // An unsaved change stays on the page with everything around it, so that is what the next save compares with; only
+    // what this page's own press stored counts as seen (sent: the funnel's own values it sent, written: those it chose).
+    function forget(sent, written) {
+      if (def.seen && (stillShown || cached)) stillShown = def.seen(JSON.parse(stillShown || snapshot), sent, written);
+      if (!pending || cached !== undefined) { pending = null; cached = undefined; }
+    }
+    // The panels read only a record they don't hold: from then on they show what is stored.
+    function readForPanel() {
+      stillShown = null;
+      if (cached) snapshot = JSON.stringify(cached);
+      return openRecord();
+    }
+    var provider = { label: def.label, read: def.seen ? readForPanel : openRecord, current: openRecord, write: def.write ? def.write.bind(def, write, readForSave) : write, forget: forget, get why() {
       var studio = cached === null && (flow || progress) && inspector.studio;
       var section = studio && studio.state && studio.state();
       return section && !section.public_id ? 'Save the section first.' : why;
@@ -1203,7 +1225,7 @@ export function studioRecordsScript(): string {
         });
         inspector.refreshChanges(true);
         showToastWayBack();
-        inspector.rereadTheme();
+        inspector.rereadTheme({ dyn: toast ? { toast: toast } : null }, { dyn: { toast: null } });
       }).catch(function (error) {
         button.disabled = false;
         note.textContent = error.message || String(error);
@@ -1220,12 +1242,14 @@ export function studioRecordsScript(): string {
     // funnel's value, so the saved theme's shows again.
     function editOwnValues(values, record, path) {
       var keys = path.split('.'), saved = savedItem || {};
-      var place = keys.slice(0, isObject(record[keys[0]]) || isObject(saved[keys[0]]) ? 2 : 1);
+      var place = keys.slice(0, keys[0] === 'dyn' || isObject(record[keys[0]]) || isObject(saved[keys[0]]) ? 2 : 1);
       var shown = pathValue(record, place), value = pathValue(record, keys);
       if (value === undefined || value === null) {
-        if (place.length < keys.length && pathValue(values, place) !== undefined) {
-          var follows = quoteEditor || !own(standardChoice, path);
-          shown = JSON.parse(JSON.stringify(pathValue(values, place) || {}));
+        var follows = quoteEditor || !own(standardChoice, path), group = pathValue(values, place);
+        // Another window gave the funnel's group up: the standard choice stands against the saved theme's value.
+        if (group === undefined && !follows && pathValue(saved, keys) !== undefined) group = pathValue(saved, place);
+        if (place.length < keys.length && group !== undefined) {
+          shown = JSON.parse(JSON.stringify(group || {}));
           copyPath(shown, follows && pathValue(saved, place) || {}, keys.slice(place.length), 0);
           if (!follows && standardChoice[path]) shown[keys[2]] = standardChoice[path];
           // The server refuses a group without a value beside theme_id.
@@ -1307,6 +1331,22 @@ export function studioRecordsScript(): string {
         showToastWayBack();
         return withOwnValues(savedItem, ownValues);
       },
+      // What the page shows after a press of its own. Without written: a Reset took Cards settings of the funnel away.
+      seen: function (shown, sent, written) {
+        if (!savedItem) return null;
+        var values = {};
+        Object.keys(sent || {}).forEach(function (key) { if (isObject(sent[key])) values[key] = sent[key]; });
+        var stored = withOwnValues(savedItem, values);
+        function take(tree, keys) {
+          if (isObject(tree)) Object.keys(tree).forEach(function (key) { take(tree[key], keys.concat(key)); });
+          else copyPath(shown, stored, keys, 0);
+        }
+        if (written) take(written, []);
+        else if (own(sent, 'card_defaults')) Object.keys(shown.card_defaults || {}).forEach(function (key) {
+          if (!own(sent.card_defaults, key)) copyPath(shown, stored, ['card_defaults', key], 0);
+        });
+        return JSON.stringify(shown);
+      },
       // A save on a saved theme, or beside it: only the edited settings go on what is stored now. One that somebody else
       // changed meanwhile refuses the whole save, and the page then knows the other value.
       merge: function (row, paths, record, reply, shown, showStored) {
@@ -1326,11 +1366,21 @@ export function studioRecordsScript(): string {
           } else {
             next = JSON.parse(JSON.stringify(savedItem));
             edited.forEach(function (path) { copyPath(next, record, path.split('.'), 0); });
+            // The server refuses a group without a value; the other window may have cleared the rest of it.
+            edited.forEach(function (path) {
+              var group = path.split('.').slice(0, 2);
+              if (group[0] === 'dyn' && JSON.stringify(pathValue(next, group)) === '{}') delete next.dyn[group[1]];
+            });
             parents.forEach(function (path) {
               if (JSON.stringify(pathValue(next, path.split('.'))) === '{}') copyPath(next, {}, path.split('.'), 0);
             });
           }
-          function same(a, b, path) { return JSON.stringify(pathValue(a, path.split('.'))) === JSON.stringify(pathValue(b, path.split('.'))); }
+          // No value and the stored standard choice are the same choice.
+          function choice(from, path) {
+            var value = pathValue(from, path.split('.'));
+            return JSON.stringify(value === undefined && own(standardChoice, path) ? standardChoice[path] : value);
+          }
+          function same(a, b, path) { return choice(a, path) === choice(b, path); }
           var changed = [];
           var refused = edited.filter(function (path) {
             if (same(fresh, next, path)) return false;
@@ -1511,7 +1561,7 @@ export function studioRecordsScript(): string {
       return paths;
     }
     function keepBesideSavedTheme(look, values, reference) {
-      return Promise.resolve(savedThemeRecord.read()).then(function (theme) {
+      return Promise.resolve(savedThemeRecord.current()).then(function (theme) {
         if (!theme) throw new Error(savedThemeRecord.why);
         if (!own(theme, 'id')) {
           // The saved theme is gone: the funnel's own theme replaces the dangling reference (as its own style rows do).
@@ -1532,6 +1582,7 @@ export function studioRecordsScript(): string {
           edited[saved[0]][saved[1]] = value;
         });
         if (!Object.keys(edited).length) return;
+        var sent;
         return funnelContext().then(function (row) {
           var url = funnelUrl(row, 'theme');
           return request(url, { headers: lookVersion }).then(function (reply) {
@@ -1543,9 +1594,10 @@ export function studioRecordsScript(): string {
             if (own(edited.card_defaults, 'radius') && (own(ownCard, 'radius_px') || own(theme.card_defaults, 'radius_px'))) {
               edited.card_defaults.radius_px = null;
             }
-            return request(url, { method: 'PUT', headers: headers, body: JSON.stringify(funnelOwnBody(reply.body, theme, edited)) });
+            sent = funnelOwnBody(reply.body, theme, edited);
+            return request(url, { method: 'PUT', headers: headers, body: JSON.stringify(sent) });
           });
-        }).then(inspector.rereadTheme);
+        }).then(function () { inspector.rereadTheme(sent.theme_json, edited); });
       });
     }
     inspector.action('look-funnel-reset', resetLook);
@@ -1608,10 +1660,10 @@ export function studioRecordsScript(): string {
     });
   }
   registerSavedTheme();
-  // After a press that stored values on the funnel: the theme rows of this page read them again.
-  inspector.rereadTheme = function () {
+  // After a press that stored values on the funnel: the theme rows of this page read them again (sent, written: forget).
+  inspector.rereadTheme = function (sent, written) {
     [['funnel-theme', funnelTheme], ['theme', savedThemeRecord]].forEach(function (record) {
-      record[1].forget();
+      record[1].forget(sent, written);
       inspector.records(record[0], record[1]);
     });
   };

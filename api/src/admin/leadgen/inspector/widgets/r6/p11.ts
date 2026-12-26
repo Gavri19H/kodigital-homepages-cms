@@ -677,7 +677,7 @@ registerInspectorWidget({
       tSay(view, 'Saving…');
       var themeUrl = 'funnels/' + encodeURIComponent(funnel.public_id) + '/theme';
       // The version of what was read goes with the save: a theme given to the funnel in between is never undone.
-      var version = ${JSON.stringify(LOOK_VERSION)}, seen = {};
+      var version = ${JSON.stringify(LOOK_VERSION)}, seen = {}, sent;
       return libraryCall(themeUrl, { credentials: 'same-origin', headers: version }, seen).then(function (reply) {
         var id = reply.theme && reply.theme.theme_id;
         // Only a deleted saved theme (404) counts as none: any other failure must not drop the funnel's theme.
@@ -687,14 +687,15 @@ registerInspectorWidget({
           return response.json().then(function (body) { return body.item; });
         }) : Promise.resolve(null);
         return saved.then(function (record) {
+          sent = funnelOwnBody(reply, record, { dyn: { toast: values } });
           return libraryCall(themeUrl, { method: 'PUT', credentials: 'same-origin',
             headers: Object.assign({ 'Content-Type': 'application/json' }, version, seen.tag ? { 'If-Match': seen.tag } : {}),
-            body: JSON.stringify(funnelOwnBody(reply, record, { dyn: { toast: values } })) });
+            body: JSON.stringify(sent) });
         });
-      }).then(function () { return name; });
-    }).then(function (name) {
-      if (!name) return;
-      if (window.__LG_INSPECTOR__.rereadTheme) window.__LG_INSPECTOR__.rereadTheme();
+      }).then(function () { return { name: name, sent: sent }; });
+    }).then(function (stored) {
+      if (!stored) return;
+      if (window.__LG_INSPECTOR__.rereadTheme) window.__LG_INSPECTOR__.rereadTheme(stored.sent.theme_json, { dyn: { toast: values } });
       tSay(view, 'Saved for the whole funnel.');
     }, function (error) { tSay(view, (error && error.message) || 'Could not save. Try again.'); });
   }

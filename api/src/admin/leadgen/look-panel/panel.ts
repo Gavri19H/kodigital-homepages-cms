@@ -207,7 +207,7 @@ export function lookPanelScript(): string {
         var refused = refusals(model, reply, changes);
         return sendAll(reply.requests || []).then(function () {
           // The reset took a Cards setting away: its open row reads the funnel again.
-          if (inspector.rereadTheme && Object.keys(changes).some(function (key) { return changes[key] === null && notes[key]; })) inspector.rereadTheme();
+          if (inspector.rereadTheme && Object.keys(changes).some(function (key) { return changes[key] === null && notes[key]; })) inspector.rereadTheme(((reply.requests || [])[0] || { body: {} }).body.theme_json);
           if (!refused) return load().then(function (editing) { status.textContent = editing || Object.keys(pending).length ? 'Unsaved changes.' : 'Saved.'; });
           pending = Object.assign(refused.pending, pending);
           unsure = true;
