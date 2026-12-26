@@ -1,12 +1,14 @@
 import { FUNNEL_TOKEN_ROLE_LABELS } from "../../../../public/leadgen/designs/theme";
 import { popupPanels } from "../../../../public/leadgen/dynamic/l7/popups-model";
+import { PLAIN_JSON_SCRIPT } from "../slots";
 import { CONDITION_EDITOR_SCRIPT } from "./condition-editor";
 
 // Panel colour choices: the theme's card colour (as before), then the theme colours
 // whose text colour the theme pairs with them.
 const PANEL_CHOICES = [["", "Card colour (default)"], ...popupPanels.map(panel => [panel, FUNNEL_TOKEN_ROLE_LABELS[panel]])];
 
-export const POPUPS_TAB_SCRIPT = String.raw`(function () {
+// v2 = the full editor; the older one keeps its bytes.
+export const popupsTabScript = (v2: boolean) => String.raw`(function () {
   var root = document.querySelector('[data-l7-quote]');
   if (!root) return;
   var quote = root.getAttribute('data-l7-quote');
@@ -88,10 +90,16 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
 
   // Save stays off until the operator changes something: opening and saving
   // without a change never writes (a stored area turns a live funnel dynamic).
-  var cleanRules;
+  var cleanRules;${v2 ? `
+  ${PLAIN_JSON_SCRIPT}
+  // Taken back by hand is as stored: neither the order of a rule's settings nor that of its picked screens says anything.
+  function asStored() {
+    function plain(rules) { return plainJson(rules.map(function (rule) { return Object.assign({}, rule, { where: (rule.where || []).slice().sort() }); })); }
+    return plain(data.rules) === plain(JSON.parse(cleanRules));
+  }` : ""}
   if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
     window.addEventListener('beforeunload', function (event) {
-      if (save.ariaBusy === 'true' || (cleanRules !== undefined && JSON.stringify(data.rules) !== cleanRules)) {
+      if (save.ariaBusy === 'true' || (cleanRules !== undefined && ${v2 ? "!asStored()" : "JSON.stringify(data.rules) !== cleanRules"})) {
         event.preventDefault();
         event.returnValue = '';
       }
@@ -100,7 +108,7 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
   var isBusy = true;
   function syncSave() {
     if (!data || isBusy) return;
-    save.disabled = JSON.stringify(data.rules) === cleanRules;
+    save.disabled = ${v2 ? "asStored()" : "JSON.stringify(data.rules) === cleanRules"};
   }
   ['input', 'change', 'click'].forEach(function (type) { root.addEventListener(type, syncSave); });
 
@@ -600,3 +608,5 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
     status.textContent = 'Could not load the pop-up rules. Reload this page to try again.';
   });
 }());`;
+
+export const POPUPS_TAB_SCRIPT = popupsTabScript(true);

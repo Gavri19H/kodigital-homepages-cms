@@ -274,9 +274,12 @@ ${ENGINE_WAY_SCRIPT}
     var selected = choiceFor(initial);
     control.value = selected ? selected.value : initial === undefined ? '' : String(initial);
     parts.item.appendChild(control);
-    function changeSample() {
+${v2 ? `    // The default typed back where no sample is stored is as stored.
+    var byDefault = choiceFor(variable.defaultSample);
+    byDefault = String(byDefault ? byDefault.value : variable.defaultSample);
+` : ""}    function changeSample() {
       var raw = control.value;
-      if (raw === '') {
+      if (raw === ''${v2 ? " || raw === byDefault && vars.data.settings.samples[id] === undefined" : ""}) {
         if (samples[id] === undefined) return;
         delete samples[id];
       } else {
