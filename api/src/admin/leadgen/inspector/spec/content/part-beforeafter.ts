@@ -315,6 +315,16 @@ export function makeP06ValuesWidget(tableScript: string, legalScript: string): I
     function comparisonText(field) {
       return field.hasAttribute('data-compare-text') || field.hasAttribute('data-p06-row-value') || isChip(field);
     }
+    if (panel.closest('[data-builder-studio]')) {
+      var boxes = section ? [textOf(panel)] : Array.from(panel.querySelectorAll('[data-compare-text]'));
+      boxes.forEach(function (field) {
+        if (!field) return;
+        field.studioFormat = function () {
+          if (!section) { spans = Object.assign(Object.create(null), currentComparisonSpans()); refresh(); }
+          return focusFormat(list, field);
+        };
+      });
+    }
     buttonPair(buttons, function () {
       if (!section) spans = Object.assign(Object.create(null), currentComparisonSpans());
       var field = target();
@@ -485,6 +495,11 @@ export function makeP06ValuesWidget(tableScript: string, legalScript: string): I
             putSpans(input, Object.assign(Object.create(null), map, Object.fromEntries(additions)));
             if (row.shown_as === 'level_bars' && input.setSelectionRange) input.setSelectionRange(0, input.value.length);
           });
+          if (slot.closest('[data-builder-studio]')) pick.setAttribute('data-box-picker', '');
+          input.studioFormat = function () {
+            var list = entryRow(panelOf(slot), 'content/values-from-answers/values-used');
+            return list && focusFormat(list, input);
+          };
           picker(pick, input, ctx);
         });
         var mode = element(item, 'select', 'Shown as ' + line);

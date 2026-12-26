@@ -323,7 +323,10 @@ ${v2 ? `  }
         var words = el.textContent.trim();
         return !el.disabled && (which === 'format' ? el.hasAttribute('data-l1-format-button') || words.indexOf('Format of a value') === 0 : el.hasAttribute('data-l1-value-button') || words === '+ Value');
       })[0];
-      if (target) target.click();
+      if (target) {
+        if (which === 'add') target.studioSelection = buttons.get(field) && buttons.get(field).studioSelection;
+        target.click();
+      }
       return !!target;
     }
     if (studio.selected() !== part) studio.select(part.question_id);
@@ -334,7 +337,7 @@ ${v2 ? `  }
   // X7 (C-30): the new editor names the pair as the catalogue does (fn-values-picker "Values from answers":
   // "+ Value", "Format of a value…") and shows each inserted value as a chip in the box, never as code.
   function valueBox(field, button) {
-    valueLabel(button, function () { return showFormat(field); });
+    valueLabel(button, function () { return field.studioFormat ? field.studioFormat() : showFormat(field); });
     var cover = document.createElement('div');
     cover.setAttribute('data-l1-box-chips', '');
     cover.setAttribute('aria-hidden', 'true');
@@ -415,6 +418,10 @@ ${v2 ? `  }
   // A part's own picker writes the same value tokens: open this part's format row for the token when there is one,
   // otherwise the picker opens (as on a box with no value yet).
   function formatOwnPicker(field) {
+    if (field && field.studioFormat) return field.studioFormat();
+    var message = field && field.closest('.l2-message-row');
+    var format = message && message.querySelector('[data-l2-message-format]');
+    if (format) { format.focus(); return true; }
     if (!field || !view || !view.list || view.root.hidden || typeof field.value !== 'string') return false;
     var tokens = field.value.match(tokenPattern) || [];
     var known = tokens.some(function (token) { return view.list.querySelector('[data-l1-span="' + token.slice(4, -2) + '"]'); });
@@ -426,7 +433,7 @@ ${v2 ? `  }
     Array.prototype.forEach.call(document.querySelectorAll('button[data-dyn-var-target]'), function (button) {
       if (button.l1Format || ownPickers.indexOf(button) !== -1) return;
       var words = button.textContent.trim();
-      if (words !== '+ Variable' && !button.hasAttribute('data-l1-value-button')) return;
+      if (words !== '+ Variable' && !button.hasAttribute('data-l1-value-button') && !button.hasAttribute('data-box-picker')) return;
       valueLabel(button, function () { return formatOwnPicker(document.getElementById(button.getAttribute('data-dyn-var-target'))); });
       ownPickers.push(button);
     });

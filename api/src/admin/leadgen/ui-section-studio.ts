@@ -14682,7 +14682,7 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
     var wrap = document.querySelector('[data-reqcond-wrap]');
     var meta = node ? typeMeta(node.type) : {};
     // requiredWhen is meaningful for answer-PRODUCING components only.
-    if (wrap) { wrap.hidden = !node || !meta.produces; }
+    if (wrap) { wrap.hidden = !node || !meta.produces${inspector ? " && node.type !== 'QuestionGrid'" : ""}; }
     var whenSel = document.querySelector('[data-inspector-reqcond="when"]');
     var opSel = document.querySelector('[data-inspector-reqcond="op"]');
     if (!whenSel || !opSel) { return; }

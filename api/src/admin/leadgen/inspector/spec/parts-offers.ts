@@ -685,22 +685,6 @@ export function offerFieldsScript(): string {
       var input = field && field.querySelector('textarea[data-insp-input]');
       if (!input || !data.bindings[id] || data.bindings[id].kind !== 'scalar') return;
       if (field.closest('[data-builder-studio]') && field.hasAttribute('data-insp-values')) {
-        // The click that opens the picker can repopulate the field on blur.
-        if (!input.studioTokens) {
-          function rememberSelection() {
-            input.studioSelection = { value: input.value, start: input.selectionStart, end: input.selectionEnd };
-          }
-          input.addEventListener('focus', function () { input.studioSelection = null; });
-          input.addEventListener('keydown', function (event) {
-            if (event.key === 'Tab') rememberSelection();
-          });
-          input.addEventListener('blur', function () {
-            if (!input.studioSelection) rememberSelection();
-          }, true);
-          field.addEventListener('pointerdown', function (event) {
-            if (document.activeElement === input && event.target.closest('[data-dyn-var-target]')) rememberSelection();
-          }, true);
-        }
         input.studioTokens = choices;
         return;
       }

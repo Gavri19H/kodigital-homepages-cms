@@ -115,7 +115,7 @@ export const inspectorLayoutScript = `(function () {
       'Shuffled for each visitor': 'Shuffle per visitor', 'Story bars at the top': 'Story bars',
       'Ring starts full, only the number counts':'Ring starts full',
       'An exit price list applies':'Use exit prices', 'A discount code applies':'Discount code',
-      'Tap to skip ahead':'Tap to skip', 'Full name in one box':'Full name', 'Show above the answers':'Show',
+      'Bold in a theme colour':'Bold colour', 'Tap to skip ahead':'Tap to skip', 'Full name in one box':'Full name', 'Show above the answers':'Show',
       'Custom (drag the edge)': 'Custom · drag edge', 'Yes (up to 3 in a row)': 'Yes · up to 3',
       'Keep side by side on phones': 'Keep side by side',
       'Turn on the Continue button': 'Enable Continue', 'Move on to the next screen': 'Next screen'
@@ -215,13 +215,14 @@ export const inspectorLayoutScript = `(function () {
     }
     // Keep the select as the form field. Buttons address options by index,
     // including a blank default and distinct options with the same caption.
+    var entryLists = '[data-entry-list],[data-m08-dest],[data-p03-funnel],[name=back],[data-rank-row],[data-l2=hidden-match],' +
+          '[data-l2=after-popup],[data-l2=link-popup],[id$="l9-timed-list"],[id$="l9-timed-timer"],' +
+          '[id$="l9-picked-first"],[id$="l9-most-popular"],[data-l9-note-other],[data-insp-unmapped-path]:not([data-insp-fixed-options]),' +
+          '[data-studio-activity],[data-studio-vertical]';
     function listBar(select) {
       var bar = select.nextElementSibling;
       if (bar && bar.choiceOwner !== select) bar = null;
-      if (select.selectedIndex < 0 || select.matches('[data-entry-list],[data-m08-dest],[data-p03-funnel],[name=back],[data-rank-row],[data-l2=hidden-match],' +
-          '[data-l2=after-popup],[data-l2=link-popup],[id$="l9-timed-list"],[id$="l9-timed-timer"],' +
-          '[id$="l9-picked-first"],[id$="l9-most-popular"],[data-l9-note-other],[data-insp-unmapped-path]:not([data-insp-fixed-options]),' +
-          '[data-studio-activity],[data-studio-vertical],:has([data-studio-unset])') || select.closest('[data-insp-tab="Show when"]') || select.multiple) {
+      if (select.selectedIndex < 0 || select.matches(entryLists + ',[data-timing-starts],:has([data-studio-unset])') || select.closest('[data-insp-tab="Show when"]') || select.multiple) {
         if (bar) bar.remove();
         return;
       }
@@ -422,7 +423,7 @@ export const inspectorLayoutScript = `(function () {
       var role = Object.hasOwn(roles, key) ? key : select.dataset.inspInheritedColour;
       if (!role && option && Object.hasOwn(roles, option.value)) role = option.value;
       if (!role && key === 'Theme card') role = 'card_background';
-      var name = roles[role] || 'Theme';
+      var name = screen && !select.value ? 'Theme' : roles[role] || 'Theme';
       if (option && !role && /^(None|Transparent|Follow the line|Automatic)$/.test(option.textContent)) name = option.textContent;
       if (code.placeholder !== name) code.placeholder = name;
       Array.from(select.options).forEach(function (opt) {
@@ -514,7 +515,12 @@ export const inspectorLayoutScript = `(function () {
         if (button.offsetWidth) room -= button.offsetWidth + 4;
       });
       var text = box.value || box.placeholder;
-      cell.toggleAttribute('data-long-message', text.includes('\\n') || Math.ceil(pen.measureText(text).width) > room);
+      var long = text.includes('\\n') || Math.ceil(pen.measureText(text).width) > room;
+      cell.toggleAttribute('data-long-message', long);
+      if (!window.CSS?.supports?.('field-sizing', 'content')) {
+        box.style.height = 'auto';
+        if (long) box.style.height = (box.scrollHeight + 2) + 'px';
+      }
     }
     function messageLabels(entry) {
       entry.querySelectorAll('th[scope=row] + td > textarea[data-insp-input]').forEach(function (box) {
@@ -536,7 +542,23 @@ export const inspectorLayoutScript = `(function () {
       var palette = state && state.design_overrides && state.design_overrides.palette || {};
       entry.querySelectorAll('[data-studio-colour],[data-look-control=colour]').forEach(function (box) { colourBox(box, palette); });
       if (entry.matches('[data-insp-entry=part-checkout],[data-insp-entry=part-addon-offer]')) messageLabels(entry);
+      // Some editors show the same destination in a second, saved-only list.
+      // Share labels by destination ID, never by the spelling of a name.
+      var popups = entry.querySelectorAll('select[data-popup-list], select[data-l2=after-popup], select[data-l2=link-popup]');
+      var names = new Map();
+      popups.forEach(function (list) {
+        Array.from(list.options).forEach(function (option) {
+          if (option.value && !option.matches('[data-m06-kept],[data-saved-destination]')) names.set(option.value, option.textContent);
+        });
+      });
+      popups.forEach(function (list) {
+        list.querySelectorAll('[data-m06-kept],[data-saved-destination]').forEach(function (option) {
+          var name = names.get(option.value);
+          if (name && option.textContent !== name) option.textContent = name;
+        });
+      });
       entry.querySelectorAll('option,.m07-head>span,[data-part-caption],.form-label,.studio-panel-eyebrow,legend,summary,label,th,p,button:not([data-insp-option]),[data-look-control=number]>span').forEach(function (el) {
+        if (el.closest(entryLists + ',[data-m06-answer],[data-plan-key] button[aria-pressed],[data-addon-switches],[data-m07-answer],[data-studio-user-name]')) return;
         if (el.closest('[data-studio-activity],[data-studio-vertical],[data-studio-colour],[data-look-control=colour],[data-choice-bar],[data-insp-row-elsewhere]')) return;
         Array.from(el.childNodes).forEach(function (node) {
           if (node.nodeType !== 3) return;
@@ -551,7 +573,12 @@ export const inspectorLayoutScript = `(function () {
           if (entry.dataset.inspEntry === 'part-trust' && (text === 'Box colour' || el.closest('[data-look-key="box.fill.colour"]') && text === 'Fill colour')) short = 'Background colour';
           if (entry.dataset.inspEntry === 'part-car' && el.matches('[data-part-caption]') && text === 'Columns') short = 'Answers per row';
           if (el.matches('label:has(input[name=lg-l3-stick])') && Object.hasOwn(listNames,text)) short = listNames[text];
-          if (el.matches('[data-m07-label]') && text.startsWith('Message for ')) short = 'Message';
+          if (el.matches('[data-m07-label]') && text.startsWith('Message for ')) {
+            var value = text.slice(12).replace(/^[“"]|[”"]$/g, '');
+            var letters = Array.from(value);
+            el.title = 'Message: ' + value;
+            short = 'Message: ' + letters.slice(0,24).join('') + (letters.length > 24 ? '…' : '');
+          }
           if (text.startsWith('Sale price until ')) short = 'Timed sale price';
           if (text.startsWith('One plan, more settings')) short = text.replace(/^One plan, more settings(?: [(](.*)[)])?$/, function (_, plan) {
             return plan ? 'More in ' + plan.replace(/^Option /, '') : 'Plan details';
@@ -579,7 +606,7 @@ export const inspectorLayoutScript = `(function () {
     }
     function studioRows(entry) {
       // Empty target lists can be rebuilt on focus. A placeholder must never dispatch an edit.
-      var unsetLists = 'select[aria-label="Insert value into"],select[data-l2=after-delay],select[data-l2=after-popup],' +
+      var unsetLists = 'select[data-l2=after-delay],select[data-l2=after-popup],' +
         '[data-insp-control="part-answer-toast/action/move-on-after"] select,' +
         '[data-insp-control="part-answer-toast/action/pop-up-when-open-a-pop-up"] select';
       entry.querySelectorAll(unsetLists).forEach(function (select) {
@@ -611,6 +638,17 @@ export const inspectorLayoutScript = `(function () {
       entry.querySelectorAll('[data-answer-more] > [data-answer-format]').forEach(function (tools) {
         var label = tools.closest('.lg-choice-row')?.querySelector('[data-choice-cell=label]');
         if (label) label.appendChild(tools);
+      });
+      // Highlight's number picker has its own range and format handlers.
+      // Keep those actions on the same pair used by other value boxes.
+      entry.querySelectorAll('[data-insp-control="part-highlight/content/or-a-value"] button').forEach(function (button) {
+        if (button.textContent === '+ Value') {
+          button.textContent = '{+}';
+          button.setAttribute('aria-label', 'Insert value');
+        } else if (button.textContent === 'Format of a value…') {
+          button.textContent = 'Format';
+          button.setAttribute('aria-label', 'Format value');
+        }
       });
       studioWords(entry);
       compactRows(entry);
@@ -727,7 +765,7 @@ export const inspectorLayoutScript = `(function () {
       });
       if (studio) {
         Array.from(entry.querySelectorAll('details[data-insp-group],details[data-part-fold]')).reverse().forEach(function (group) {
-          var empty = !hasSetting(group) && !group.querySelector('a[href], [data-insp-view]');
+          var empty = !hasSetting(group) && !group.querySelector('a[href], [data-insp-view], [data-insp-link], [data-m08-plan-links]');
           if (group.hasAttribute('data-studio-blank') !== empty) {
             group.toggleAttribute('data-studio-blank', empty);
             for (var parent = group.parentElement; parent !== entry; parent = parent.parentElement) {

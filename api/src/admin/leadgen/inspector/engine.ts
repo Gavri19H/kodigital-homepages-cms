@@ -1460,11 +1460,20 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       var choice = selectedChoiceObject(record);
       row = choice ? record.choices.indexOf(choice) : undefined;
     }
+    if (entryId === 'part-answers-table' && row == null && record && record.choices && record.choices.length &&
+        next && next.closest('[data-builder-studio]')) {
+      row = 0;
+      selectedChoiceIndex = row;
+      selectedChoiceValue = String(record.choices[row].value);
+    }
+    // Row navigation only changes the bindings of the detail pane. Keep the
+    // table mounted, including the focused input and its selection.
+    var sameTable = target && target.answerDetails && next === panel && record === activeRecord && !restored;
     var switching = selecting || name !== primaryOwner || record !== activeRecord || panel !== next || row !== activeRow;
     if (state && switching && !restored) {
       // Flush while the fields and widget context still belong to the outgoing record.
       var focused = document.activeElement;
-      if ((record !== activeRecord || row !== activeRow || panel !== next) && focused && panel && panel.contains(focused)) focused.blur();
+      if (!sameTable && (record !== activeRecord || row !== activeRow || panel !== next) && focused && panel && panel.contains(focused)) focused.blur();
       if (state.touched.size) {
         primary.previewError = null;
         applyEdits(primary, activeRecord, edits(primary));
@@ -1548,6 +1557,15 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
         if (!fieldOwner) return;
         if (!own(sessions, fieldOwner)) sessions[fieldOwner] = providerSession(fieldOwner);
         var session = sessions[fieldOwner];
+        if (sameTable && fields[id].querySelector('[data-inspector-choices]')) {
+          if (session) bindField(id, session);
+          var slot = fields[id].querySelector('[data-insp-widget-slot]');
+          if (slot && slot.inspectorSyncLegacyRows) {
+            slot.inspectorLegacySession = session;
+            slot.inspectorSyncLegacyRows();
+          }
+          return;
+        }
         showField(id, session, session === primary ? shown : session && session.owner.record);
       });
       updateVisibility();

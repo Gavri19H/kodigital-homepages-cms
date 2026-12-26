@@ -887,7 +887,7 @@ const answersWidget: InspectorWidgetDef = {
 ${sectionContextReaders}
 ${savedDestinationScript}
   function destinationControl(slot, ctx) {
-    var select = element('select', { class: 'form-select', 'aria-label': 'Next screen after this answer' });
+    var select = element('select', { class: 'form-select', 'data-entry-list': '', 'aria-label': 'Next screen after this answer' });
     var status = element('span', { role: 'status', class: 'form-help' });
     slot.appendChild(select); slot.appendChild(status);
     var pick, revision = 0;
@@ -1079,23 +1079,8 @@ ${savedDestinationScript}
       var rows = entry.querySelectorAll('[data-inspector-choices] [data-choice-row]');
       var index = Array.prototype.indexOf.call(rows, row), node = selectedPart();
       if (!node || index < 0 || index === activeRow || !node.choices || !node.choices[index]) return;
-      // Rebinding the inspector flushes pending edits under the previous row's
-      // identity before it assigns the new one. Keep keyboard focus in its cell.
-      var target = event.target.getAttribute('data-choice-field'), start = event.target.selectionStart, end = event.target.selectionEnd;
       selectedChoiceIndex = index; selectedChoiceValue = String(node.choices[index].value);
-      inspector.populate(entryId, node, { owner: 'part', row: index });
-      if (target) {
-        var fresh = entry.querySelectorAll('[data-inspector-choices] [data-choice-row]')[index];
-        var field = fresh && Array.from(fresh.querySelectorAll('[data-choice-field]')).find(function (el) {
-          return el.getAttribute('data-choice-field') === target;
-        });
-        if (field && field !== event.target) {
-          var details = field.closest('[data-answer-more]');
-          if (details) details.open = true;
-          field.focus();
-          if (start != null && field.setSelectionRange) field.setSelectionRange(start, end);
-        }
-      }
+      inspector.populate(entryId, node, { owner: 'part', row: index, answerDetails: true });
     }
     entry.addEventListener('click', selectRow);
     entry.addEventListener('focusin', selectRow);

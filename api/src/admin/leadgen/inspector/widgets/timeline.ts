@@ -105,6 +105,7 @@ const script = `
     return found;
   }
   function tlPressed(el) {
+    if (el && el.tagName === 'SELECT') return el.value || undefined;
     var on = el && el.querySelector('[data-insp-option][aria-pressed="true"]');
     return on ? on.getAttribute('data-insp-option') : undefined;
   }
@@ -133,7 +134,11 @@ const script = `
       press(slot, tlCaption(TL_APPEAR, motion.enter === 'theme' ? undefined : motion.enter));
       var starts = tlRow(ctx, 'starts'), wait = tlRow(ctx, 'wait'), attention = tlRow(ctx, 'attention');
       // Section timing with a wait is stored as start "delay"; "show" is the section timing itself.
-      if (starts) press(starts, start === 'show' || start === 'delay' ? TL_SECTION : tlCaption(TL_STARTS, start));
+      if (starts) {
+        var caption = start === 'show' || start === 'delay' ? TL_SECTION : tlCaption(TL_STARTS, start);
+        if (starts.tagName === 'SELECT') starts.value = caption;
+        else press(starts, caption);
+      }
       var input = wait && wait.querySelector('[data-insp-input]');
       if (input) input.value = typeof motion.delay_s === 'number' ? String(motion.delay_s) : '0';
       if (attention) press(attention, tlCaption(TL_ATTENTION, motion.loop));
@@ -192,19 +197,23 @@ const script = `
   widget(TL_ID, tlWidget);
   window.__LG_INSPECTOR__.partTiming = function (node, host, changed) {
     var slot = document.createElement('div');
-    var starts = document.createElement('div');
+    var starts = document.createElement('select');
     starts.setAttribute('aria-label', 'Starts');
-    starts.className = 'lg-insp-chips';
-    var wait = document.createElement('label');
-    wait.textContent = 'Wait ';
+    starts.className = 'form-select';
+    starts.setAttribute('data-timing-starts', '');
+    var wait = document.createElement('div');
+    wait.setAttribute('data-timing-wait', '');
+    var label = wait.appendChild(document.createElement('label'));
+    label.textContent = 'Wait';
     var seconds = document.createElement('input');
     seconds.type = 'number';
     seconds.min = '0';
     seconds.max = '30';
     seconds.step = 'any';
     seconds.setAttribute('data-insp-input', '');
+    label.htmlFor = seconds.id = 'lg-part-start-wait';
     wait.appendChild(seconds);
-    wait.appendChild(document.createTextNode(' s'));
+    wait.appendChild(document.createElement('span')).textContent = 's';
     var ctx = { covered: { starts: starts, 'extra-wait-before-it-starts': wait } };
     function commit() {
       var before = tlMotion(node);
@@ -215,17 +224,29 @@ const script = `
       }
     }
     Object.keys(TL_STARTS).forEach(function (caption) {
-      var button = document.createElement('button');
-      button.type = 'button';
-      button.textContent = caption === TL_SECTION ? 'With screen' : TL_STARTS[caption] === 'scroll' ? 'On scroll' : 'After previous';
-      button.setAttribute('data-insp-option', caption);
-      button.addEventListener('click', function () { press(starts, caption); commit(); });
-      starts.appendChild(button);
+      var option = starts.appendChild(document.createElement('option'));
+      option.value = caption;
+      option.textContent = caption === TL_SECTION ? 'With screen' : TL_STARTS[caption] === 'scroll' ? 'On scroll' : 'After previous';
     });
+    starts.addEventListener('change', commit);
     seconds.addEventListener('change', commit);
     host.appendChild(starts);
     host.appendChild(wait);
     tlWidget.populate(node, slot, ctx);
+    // Merge inherited values into the baseline as well as the unedited
+    // sibling. Collect must compare against what the user actually saw.
+    return function (latest, baseline) {
+      if (document.activeElement !== starts) {
+        baseline.start = latest.start || 'show';
+        starts.value = baseline.start === 'delay' || baseline.start === 'show' ? TL_SECTION : tlCaption(TL_STARTS, baseline.start);
+        slot.tlShown.starts = tlPressed(starts);
+      }
+      if (document.activeElement !== seconds) {
+        baseline.delay_s = latest.delay_s || 0;
+        seconds.value = String(baseline.delay_s);
+        slot.tlShown.wait = seconds.value;
+      }
+    };
   };
 `;
 

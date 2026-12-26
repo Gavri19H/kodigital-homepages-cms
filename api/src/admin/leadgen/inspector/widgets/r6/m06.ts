@@ -233,6 +233,7 @@ const script = `
   }
   function m06Fill(view, select, popup, selected, first) {
     select.setAttribute('data-entry-list', '');
+    if (popup) select.setAttribute('data-popup-list', '');
     select.textContent = '';
     select.appendChild(m06El('option', { value: '' }, first));
     (view.groups || []).forEach(function (group) {
@@ -554,6 +555,7 @@ const script = `
       view.loading = view.loaded = view.failed = false;
       view.groups = [];
       view.wanted = m06NeedsList(view);
+      if (view.use === 'popup' && slot.closest('[data-builder-studio]')) view.seen = true;
       m06Draw(view);
       m06Wake(view);
     },

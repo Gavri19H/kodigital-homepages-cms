@@ -1265,6 +1265,8 @@ registerInspectorWidget({
             });
           }, function () { if (host.linkRequest === ticket) host.textContent = 'Could not load the funnels for this screen.'; });
         }
+        host.setAttribute('data-insp-link', '');
+        host.textContent = 'Loading…';
         if (lookup && lookup.whenShown) lookup.whenShown(slot, loadLinks); else loadLinks();
       }
     },

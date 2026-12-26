@@ -132,7 +132,12 @@ ${studioPanel} button:where(:not([role=tab],.studio-timing-link,.studio-add-cond
 ${studioPanel} :is(a,button.studio-timing-link){color:#2A5D93;font:600 11px/1.45 var(--insp-font)}
 ${studioPanel} :is([data-insp-control$="/animation/starts"],[data-insp-control$="/animation/extra-wait-before-it-starts"],[data-insp-no-rule]){display:none!important}
 ${studioPanel} [data-part-start]{grid-column:1/-1;min-width:0;text-align:left}
-${studioPanel} [data-part-start] label{display:block;margin-top:6px}
+${studioPanel} [data-part-start] [data-timing-wait]{display:flex;align-items:center;gap:4px}
+${studioPanel} [data-part-start] [data-timing-wait] label{margin:0}
+${studioPanel} [data-part-start] select{width:100%;order:0}
+${studioPanel} [data-part-start] [data-timing-wait] input[type=number]{width:55px;min-width:0}
+${studioPanel} [data-part-start] [role=alert]{flex:1 0 100%;display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+${studioPanel} [data-part-start] [data-timing-desktop]{margin-top:6px}
 ${studioPanel} [data-insp-form=joined][data-insp-form]{display:flex;gap:0;flex-wrap:nowrap;border:1px solid #E4E8EF;border-radius:7px;overflow:hidden;padding:0;width:100%;box-sizing:border-box}
 ${studioPanel} [data-insp-form=joined][data-insp-form]>button{flex:1 1 auto;margin:0;border:0;border-radius:0;padding:5px 6px;min-width:0;font:600 10.5px/1.45 var(--insp-font);white-space:nowrap;background:white;color:#6B7486}
 ${studioPanel} [data-insp-form=joined][data-insp-form]>button[aria-pressed=true]{background:#1B3A5C;color:white;opacity:1}
@@ -232,8 +237,11 @@ ${studioPanel}>.builder-group>b{font-weight:700;display:block;flex:1 1 0;white-s
 ${studioPanel}>.builder-group>b:has([data-outline-words]){display:flex;gap:3px;align-items:baseline}
 ${studioPanel}>.builder-group>b [data-outline-words]{display:block;flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap!important}
 ${studioPanel} select:not([multiple]){text-overflow:ellipsis;white-space:nowrap}
-${studioPanel} [data-insp-control$="/per-a-b-version/versions"] :is(table,tbody){display:block;width:100%}
-${studioPanel} [data-insp-control$="/per-a-b-version/versions"] tr{display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px}
+${studioPanel} [data-insp-control$="/per-a-b-version/versions"] :is(table,thead,tbody){display:block;width:100%}
+${studioPanel} [data-insp-control$="/per-a-b-version/versions"] tr{display:grid;grid-template-columns:36% minmax(0,1fr);gap:4px 8px}
+${studioPanel} [data-insp-control$="/per-a-b-version/versions"] table tr>:is(th,td){padding-inline:0!important;overflow-wrap:anywhere}
+${studioPanel} [data-insp-control$="/per-a-b-version/versions"] th:last-child{display:none}
+${studioPanel} [data-insp-control$="/per-a-b-version/versions"] td:last-child::before{content:"Picked first";display:block;font:600 10.5px/1.45 var(--insp-font);color:#6B7486}
 ${studioPanel} [data-insp-control$="/per-a-b-version/versions"] tr>:last-child{grid-column:1/-1;min-width:0}
 ${studioPanel} [data-part-fold="Gap after page"] [data-look-key]{margin-top:0;padding:3px 0;border-bottom:1px solid #EEF1F6}
 ${studioPanel} [data-part-fold="Gap after page"] [data-look-key]>[data-look-input]{flex:0 0 auto}
@@ -252,13 +260,11 @@ ${sectionPanel} [data-insp-tab="Show when"] [data-insp-type=rule]>.form-label{di
 ${studioPanel} [data-fold-repeat]{
  position:absolute!important;width:0!important;height:0!important;overflow:hidden!important;clip-path:inset(50%);white-space:nowrap;margin:0!important;padding:0!important}
 ${studioPanel} [data-look-key]:has([data-fold-repeat]):not(:has([data-look-desktop]))>[data-look-reset]:not([hidden]){margin-left:auto}
-${studioPanel} th[data-message-label]+td>textarea{flex:1;min-height:0;white-space:pre;overflow:auto;resize:none}
+${studioPanel} th[data-message-label]+td>textarea{flex:1;min-height:0;white-space:pre;overflow:hidden;resize:none}
 ${studioPanel} th[data-message-label]+td[data-long-message]{display:grid;grid-template-columns:max-content max-content minmax(0,1fr);row-gap:6px}
-${studioPanel} th[data-message-label]+td[data-long-message]::after{
- content:"";grid-area:1/1/2/-1;align-self:stretch;margin:2px 9px;border-block:5px solid white;z-index:1;pointer-events:none}
 ${studioPanel} th[data-message-label]+td[data-long-message]>textarea{
- grid-area:1/1/2/-1;field-sizing:content;white-space:pre-wrap;overflow-wrap:anywhere;min-height:40px;max-height:calc(4lh + 14px);
- padding:6px 8px;scrollbar-width:thin}
+ grid-area:1/1/2/-1;field-sizing:content;white-space:pre-wrap;overflow-wrap:anywhere;min-height:40px;max-height:none;overflow:hidden;
+ padding:6px 8px}
 ${studioPanel} [data-insp-widget-slot="r6-p14-2"]>output{display:block;flex:0 0 100%;white-space:nowrap;font:400 10.5px/1.45 var(--insp-font);color:#8A93A3}
 ${studioPanel}[data-insp-entry=part-picture-answers] .lg-choice-list{gap:4px}
 ${studioPanel}[data-insp-entry=part-picture-answers] .lg-choice-row{padding-bottom:4px}
@@ -304,7 +310,7 @@ ${studioPanel} :is([data-picture-row-actions],.studio-pair:has(>[data-picture-ro
 ${studioPanel} :is(img,[data-picture-thumb],.studio-media-thumb){background:#EDF0F4}
 ${studioPanel} table:has([data-account-input]){table-layout:fixed;width:100%}
 ${studioPanel} table:has([data-account-input]) :is(td,th){padding:3px 2px;font-size:11.5px}
-${studioPanel} table:has([data-account-input]) :is(td,th):first-child{width:42%;white-space:nowrap}
+${studioPanel} table:has([data-account-input]) :is(td,th):first-child{width:33%;white-space:normal;overflow-wrap:anywhere}
 ${studioPanel} table:has([data-account-input]) button{padding:5px 12px;overflow-wrap:anywhere}
 ${studioPanel} table:has([data-account-input]) input{width:100%}
 ${studioPanel} [data-insp-group$="/colours"] th[scope=row]{font:400 11.5px/1.45 var(--insp-font);text-transform:none;letter-spacing:normal}
@@ -349,7 +355,18 @@ ${studioPanel} [data-p05-item] td:empty{display:none}
 ${studioPanel} [data-p05-item] td:nth-child(2){grid-column:1/-1}
 ${studioPanel} [data-item-options]{margin-top:3px}
 ${studioPanel} [data-item-options] .studio-pair{margin-top:6px}
-${studioPanel} [data-plan-key]{grid-template-columns:minmax(0,1fr) 26px}
+${studioPanel} [data-plan-key]{grid-template-columns:minmax(0,1fr) 26px;column-gap:8px}
+${studioPanel} table:has([data-plan-key]) [data-plan-key] td+td{padding-left:0}
+${studioPanel} [data-plan-key] td:has([data-l1-value-button]){display:flex;flex-wrap:wrap;gap:6px 4px}
+${studioPanel} [data-plan-key] td>.form-label{flex-basis:100%}
+${studioPanel} [data-l6-rating-avatar] .lg-l6-actions{gap:6px 4px}
+${studioPanel} [data-l6-rating-avatar] [aria-label="Inserted variables"]{flex:1 0 100%;order:-1}
+${studioPanel} :is([data-plan-key] td,.lg-l6-actions)>:is([data-l1-value-button],[data-l1-format-button]){margin:0!important}
+${studioPanel} :is([data-insp-control$="/values-from-answers/btns-1"],[data-insp-control="part-answer-toast/content/values-from-answers"]){display:none!important}
+${studioPanel} [data-insp-control="part-highlight/content/or-a-value"] button+button{margin-left:4px}
+${studioPanel} [data-insp-control="part-table/content/rows"] label:has(>[data-dyn-var-target]){display:flex;flex-wrap:wrap;gap:6px 4px}
+${studioPanel} [data-insp-control="part-table/content/rows"] label:has(>[data-dyn-var-target])>:is(input,.form-label){flex-basis:100%;min-width:0}
+${studioPanel} [data-insp-control="part-table/content/rows"] label>:is([data-l1-value-button],[data-l1-format-button]){margin:0!important}
 ${studioPanel} [data-plan-key] td:first-child{grid-area:1/2}
 ${studioPanel} [data-plan-key] td:nth-child(2){grid-area:1/1}
 ${studioPanel} [data-plan-key] td:nth-child(n+3){grid-column:1/-1}
@@ -426,6 +443,28 @@ export const sectionViewScript = String.raw`
   var bar = one('[data-timing-bar]');
   var save = document.getElementById('lg-section-save');
 
+  // Capture before a blur, a preview refresh or the modal can reset selection.
+  function rememberCaret(button, field) {
+    if (!field || typeof field.selectionStart !== 'number') return;
+    button.studioSelection = { value:field.value, start:field.selectionStart, end:field.selectionEnd };
+  }
+  document.addEventListener('pointerdown', function (event) {
+    var button = event.target.closest('[data-dyn-var-target]');
+    if (!button || !root.contains(button)) return;
+    var field = document.getElementById(button.dataset.dynVarTarget);
+    if (field === document.activeElement || !button.studioSelection) rememberCaret(button, field);
+  }, true);
+  root.addEventListener('mousedown', function (event) {
+    var button = event.target.closest('[data-dyn-var-target]');
+    if (button && button.dataset.dynVarTarget === document.activeElement.id) event.preventDefault();
+  }, true);
+  root.addEventListener('keydown', function (event) {
+    if (event.key !== 'Tab' || !event.target.id) return;
+    root.querySelectorAll('[data-dyn-var-target]').forEach(function (button) {
+      if (button.dataset.dynVarTarget === event.target.id) rememberCaret(button, event.target);
+    });
+  }, true);
+
   // --- the Show when tab as the prototype draws it: one box per rule; "Required when" opens its fields from its box
   all('[data-rules-add-condition],[data-rules-add-row],[data-reqcond-add-row],[data-continuecond-add-row]', function (button) { button.textContent = '+ Condition'; });
   var required = one('[data-reqcond-wrap]'), requiredBox = one('[data-reqcond-sentence]');
@@ -447,7 +486,7 @@ export const sectionViewScript = String.raw`
       event.preventDefault();
       openRequired(required.hasAttribute('data-reqcond-closed'));
     });
-    studio.on('select', function () { openRequired(false); });
+    studio.on('select', function () { var node = selectedNode(); openRequired(!!node && node.type === 'QuestionGrid'); });
   }
 
   // --- opening the Section view, on a tab and at a part's row
@@ -518,11 +557,14 @@ export const sectionViewScript = String.raw`
   var groups = window.__LG_STUDIO_DYN__ && window.__LG_STUDIO_DYN__._groups;
   var timing = groups && groups.motion_timeline;
   if (timeline && !timing) timeline.hidden = true;
+  inspectorApi.commitOriginalTiming = function () { afterModelChange(); };
   var timingPart;
   function drawTimeline(node) {
     if (panel.hidden) timingPart = null;
     var ref = timingPart && findRef(timingPart);
     if (ref) node = ref.node;
+    var active = document.activeElement;
+    if (ref && active && active.closest('[data-part-start]')?.dataset.partStart === timingPart) return;
     var reveal = state.dyn && state.dyn.reveal;
     timingTab[!!(reveal && reveal.reveal === 'one_by_one') ? 'setAttribute' : 'removeAttribute']('data-one-by-one', '');
     if (!timing || !timeline) return;
@@ -532,15 +574,18 @@ export const sectionViewScript = String.raw`
     if (!ref || !inspectorApi.partTiming) return;
     var line = timeline.querySelector('[aria-current="true"]');
     editor = document.createElement('div');
-    editor.setAttribute('data-part-start', '');
+    editor.setAttribute('data-part-start', node.question_id);
     editor.textContent = (window.__studio.partName ? window.__studio.partName(node) : 'Part') + ' starts';
     if (line && !timingTab.hasAttribute('data-one-by-one')) line.appendChild(editor);
     else timeline.after(editor);
-    inspectorApi.partTiming(node, editor, function () {
-      afterModelChange();
-      drawTimeline(node);
-    });
-    if (inspectorApi.partLookTiming) inspectorApi.partLookTiming(node, editor).catch(function () { /* keep the original */ });
+    function original() {
+      inspectorApi.partTiming(node, editor, function () {
+        afterModelChange();
+        drawTimeline(node);
+      });
+    }
+    if (inspectorApi.partLookTiming) inspectorApi.partLookTiming(node, editor, original);
+    else original();
   }
   function startWords(node) {
     var motion = node && (inspectorApi.partMotion ? inspectorApi.partMotion(node) : node.props && node.props.dyn && node.props.dyn.motion) || {};
@@ -582,7 +627,7 @@ export const sectionViewScript = String.raw`
   }
   inspectorApi.refreshMotion = function () {
     var ref = timingPart && findRef(timingPart);
-    if (timing && timeline) timing.populate(ref ? ref.node : selectedNode(), timeline);
+    if (timing && timeline && !document.activeElement?.closest('[data-part-start]')) timing.populate(ref ? ref.node : selectedNode(), timeline);
     refreshLinks(selectedNode());
   };
   function refresh() {

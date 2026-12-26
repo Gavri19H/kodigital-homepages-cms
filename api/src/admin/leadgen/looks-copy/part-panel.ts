@@ -45,7 +45,7 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
     if (/^part-(text|headline|subheadline)$/.test(entry)) return /^(Size|Exact size|Text size|Weight|Text weight|Alignment|Text alignment|Text colour)$/i.test(name);
     if (/^part-(picture|beforeafter)$/.test(entry)) return /^(Width|Height|Exact width|Exact height|Corners)$/i.test(name);
     return /^(Look|Number size|Exact number size|Value shown|Card around it|Space between questions|Space between boxes|Height|Columns on phones|Direction|Split|Navigation|Title size|Stick to|Background|Bar colour|Ring thickness|Line shape|Area fill|Colour|Shape|Track|Star colour|Layout|Digits look|Labels|Cover colour|Pop-up buttons|Tabs look|Plans look|Summary look|Button colour|Button width|Field look|Badge look|Alignment)$/i.test(name)
-      || /^part-(email|free-text)$/.test(entry) && /^(Box fill|Corners|Box corner radius)$/.test(name);
+      || /^part-(email|free-text)$/.test(entry) && name === "Box fill";
   }
   const contentFolds = ["Display settings", "Answer units", "Answer message"];
   function prepare(panel: any) {
@@ -337,8 +337,30 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
       sync();
       hold(field);
     }
+    // When both the preset and the literal value map to the same shell
+    // row, that row already owns the shortcut, exact input and reset.
+    const combined = new Set<string>();
+    // Changing "Different here" releases the previous role's shell. Do
+    // not expose its two old writers again while another role is selected.
+    const owner = /^part-(email|free-text)$/.test(entry) ? "input"
+      : /^part-(choice|picture-answers|multi-select)$/.test(entry) ? "answer_card" : "";
+    if (owner && owner !== data.role && panel.querySelector('[data-here-role] option[value="' + owner + '"]')) {
+      const aliases = owner === "input" ? ["corners", "box-corner-radius", "border", "border-colour"] : ["corners", "corner-radius"];
+      for (const alias of aliases) {
+        const field = original(entry + "/style/" + alias);
+        if (field) hold(field);
+      }
+    }
+    for (const key of ["box.corners.all", "box.border.colour"]) {
+      const row = keys.get(key);
+      if (!row?.dataset.lookPreset) continue;
+      for (const map of data.controls || []) {
+        if (map.keys.length === 1 && map.keys[0] === key && !map.preset && !map.choices?.length) combined.add(map.id);
+      }
+    }
     for (const map of data.controls || []) {
       const field = original(map.id);
+      if (field && combined.has(map.id)) { hold(field); continue; }
       if (!field || !map.keys.length || !map.keys.every((key: string) => {
         const row = keys.get(key.split("@")[0]!);
         return row && (!key.includes("@") || key.endsWith("@desktop") && row.querySelector("[data-look-desktop]"));
