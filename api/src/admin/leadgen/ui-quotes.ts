@@ -271,6 +271,9 @@ const QUOTE_TABS_SCRIPT = `
     var clean = !window.__lgUnsaved(), error = document.getElementById('lg-quote-error');
     // Taken back by hand after a refusal: what the refusal said is no longer so.
     if (clean && changed && error && error.textContent.indexOf('Unsaved changes in ') === 0) error.hidden = true;
+    // 'Saved.' goes at the next change as well.
+    var ok = document.getElementById('lg-quote-ok');
+    if (!clean && ok && ok.textContent.indexOf('Saved.') === 0) ok.hidden = true;
     unsaved.hidden = clean;
   }
   if (unsaved && window.setInterval) window.setInterval(paintUnsaved, 300);

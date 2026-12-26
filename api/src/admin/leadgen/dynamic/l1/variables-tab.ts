@@ -174,6 +174,7 @@ ${ENGINE_WAY_SCRIPT}
   ${PLAIN_JSON_SCRIPT}
   // Taken back by hand is as stored.
   function sameAsStored() { return plainJson(vars.settings) === plainJson(vars.data.settings); }
+  vars.sameAsStored = sameAsStored;
   // For the funnel editor's table of panels. A new calculation nobody has typed in is nothing to lose.
   save.unsaved = function () {
     return !!vars.data && (!sameAsStored() || hasTimerEdits() || hasCalcEdits() &&
