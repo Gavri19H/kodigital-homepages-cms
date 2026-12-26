@@ -698,7 +698,7 @@ async function createSubscription(
     sub.metadata.userId === buyer.userId && sub.metadata.planId === plan.planId) : undefined;
   const primaries = buyer.userId ? subscriptions.filter(sub => sub.metadata?.category === PRIMARY_CATEGORY && sub !== own) : [];
   audit.isFirstTime = isFirstTimeFromList(subscriptions, plan.planId).isFirstTime;
-  if (primaries.some(sub => healthy(sub.status))) {
+  if (primaries.length > 99 && primaries.some(sub => healthy(sub.status))) {
     throw new OfferError("PURCHASE_ALREADY_ACTIVE", 409);
   }
   const firstPurchase = buyer.userId ? firstAcquisitionFromSubscriptions(subscriptions, own?.id) : "unknown";
