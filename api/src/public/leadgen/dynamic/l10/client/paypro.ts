@@ -699,7 +699,6 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
           problem?.status === 401 ? "auth_failure" :
           code === "CATALOG_UNCONFIGURED" ? "catalog_unconfigured" : code === "ELIGIBILITY_UNAVAILABLE" ? "eligibility_unavailable" :
           code === "SESSION_UNAVAILABLE" ? "session_unavailable" : "checkout_unavailable";
-        if (code === "CHECKOUT_UNAVAILABLE") { void mint(replaces, true); return; }
         await technical(reason, code);
       }
     } finally { window.clearTimeout(timer); }
