@@ -215,6 +215,16 @@ const liveAssets = {
   "l9-memory.abda3b94.js": "l9-memory.857d4f5c.js",
   "l9-onetap.844ec0f4.js": "l9-onetap.4728aacf.js",
   "l9-payment.8f301863.js": "l9-payment.b1946cb7.js",
+  "l10.160cc964.js": "l10.9e27b8c8.js",
+  "l10-addons.5ab26765.js": "l10-addons.b042b6cd.js",
+  "l10-checkout.e4c1c137.js": "l10-checkout.929736d6.js",
+  "l10-form.f91b2bcd.js": "l10-form.6bbc4825.js",
+  "l10-paypro.34006800.js": "l10-paypro.058b39ff.js",
+  "l10-paypro-addons.40f6eb90.js": "l10-paypro-addons.00ef608b.js",
+  "l10-stripe.84ef0a85.js": "l10-stripe.2fb68a21.js",
+  "l9-guards.221132dc.js": "l9-guards.38ce3464.js",
+  "l9-memory.6d034d5b.js": "l9-memory.857d4f5c.js",
+  "l9-payment.d0dd45a1.js": "l9-payment.b1946cb7.js",
 };
 
 // Build the two complete dependency graphs independently. Expose the private
