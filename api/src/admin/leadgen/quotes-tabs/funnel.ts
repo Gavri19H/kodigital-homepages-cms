@@ -5434,8 +5434,10 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     panelRow('Settings', '[data-funnel-settings-save]', function () { return window.__lgSettingsUnsaved && window.__lgSettingsUnsaved(); }),
     panelRow('A/B shares', '#lg-save-allocations', function () {
       return Array.prototype.some.call(allocInputs(), function (input) { return Math.round(parseFloat(input.value) * 100) !== Math.round(parseFloat(input.getAttribute('value')) * 100); });
-    }),${publish ? `
-    panelRow('Activation', '[data-save-activation]', hasSiteActivationDraft, '', function () { return publishBusy; }),` : ""}
+    }),
+    panelRow('Activation', '[data-save-activation]', function () {
+      return ${publish ? "hasSiteActivationDraft() || " : ""}Array.prototype.some.call(root.querySelectorAll('[data-site-analytics]'), siteAnalyticsEdited);
+    }${publish ? ", '', function () { return publishBusy; }" : ""}),
     // The kinds and the custom styling under Look, Themes; the progress settings beside them.
     panelRow('Look', '[data-look-save],[data-lg-custom-styling-save]', function () {
       return Array.prototype.some.call(document.querySelectorAll('[data-look-save],[data-lg-custom-styling-save]'), function (save) { return !!save.unsaved && save.unsaved(); });
@@ -5668,8 +5670,7 @@ ${inspectorHost ? `    typedIn = el;
 ${inspectorHost ? `  root.addEventListener('focusout', function () { typedIn = null; });
 ` : ""}  ${inspectorHost ? `// Whether anything here is unsaved: the question before leaving and the dot behind the name both ask this.
   function anythingUnsaved() {
-    return saveRunning || inspectorUnsaved() || dirty || variantDirty || frameDirty || themeDirty || overridesDirty ||
-      Array.prototype.some.call(root.querySelectorAll('[data-site-analytics]'), siteAnalyticsEdited) || openPanels().length > 0;
+    return saveRunning || inspectorUnsaved() || dirty || variantDirty || frameDirty || themeDirty || overridesDirty || openPanels().length > 0;
   }
   window.__lgUnsaved = anythingUnsaved;
   ` : ""}window.addEventListener('beforeunload', function (e) {${inspectorHost ? "" : `

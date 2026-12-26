@@ -135,8 +135,16 @@ function connectorsScript(full: boolean) {
   var savedRevision = 0;${full ? String.raw`
   var savedArea = clone(area);
   ${PLAIN_JSON_SCRIPT}
-  // For the funnel editor's table of panels. Taken back by hand is as stored.
-  save.unsaved = function () { return plainJson(area) !== plainJson(savedArea) || keyWrites.size > 0 || discards.size > 0; };
+  // Taken back by hand is as stored: a moment without cells and a test switch that is off say the same as none.
+  function plainArea(value) {
+    return plainJson(JSON.parse(JSON.stringify(value, function (key, part) {
+      if (key === 'test_addresses_only' && !part) return undefined;
+      if (key !== 'plan' || !Array.isArray(part)) return part;
+      return part.filter(function (row) { return row.cells.length; }).sort(function (a, b) { return a.moment < b.moment ? -1 : a.moment > b.moment ? 1 : 0; });
+    })));
+  }
+  // For the funnel editor's table of panels.
+  save.unsaved = function () { return plainArea(area) !== plainArea(savedArea) || keyWrites.size > 0 || discards.size > 0; };
 
   function confirmFacebookMove(next) {
     function facebook(connector) { return connector.kind === 'facebook'; }
