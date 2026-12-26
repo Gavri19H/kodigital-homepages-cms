@@ -110,7 +110,7 @@ export async function visit(options: { exit?: boolean; width?: number; stays?: b
         if (line.delay) await wait(line.delay);
         if (line.cut) { cuts++; return "drop"; }
       },
-      opened(href) {
+      async opened(href) {
         const url = new URL(href);
         openings.push(url);
         if (openings.length > 1 && line.paysAtOnce) charge(url);
@@ -168,10 +168,16 @@ export async function visit(options: { exit?: boolean; width?: number; stays?: b
     await button(page, name).waitFor();
     await expect.poll(() => button(page, name).isEnabled(), soon).toBe(true);
   }
-  /** A finger on the button, once or twice quickly; it doesn't wait for what comes of it. */
+  /** A finger on the button once it stands still, once or twice quickly; it doesn't wait for what comes of it. */
   async function press(page: Page, name = PAY, twice = false) {
     await ready(page, name);
     await button(page, name).scrollIntoViewIfNeeded();
+    const place = async () => JSON.stringify(await button(page, name).boundingBox());
+    for (let last = await place(), since = Date.now(), end = since + 8000; Date.now() - since < 500 && Date.now() < end; await wait(50)) {
+      const now = await place();
+      if (now !== last) { last = now; since = Date.now(); }
+    }
+    await ready(page, name);
     const box = (await button(page, name).boundingBox())!, tap = () => page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
     await tap();
     if (twice) { await wait(80); await tap(); }
