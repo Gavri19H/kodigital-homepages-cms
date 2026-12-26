@@ -16993,8 +16993,12 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
     rm.className = 'btn btn-sm btn-danger';
     rm.setAttribute('data-choice-remove', '');
     rm.textContent = 'Remove';
-    rm.addEventListener('click', function () {
-      if (wrap.parentNode) { wrap.parentNode.removeChild(wrap); }
+    rm.addEventListener('click', function () {${inspector ? `
+      // The row and its answer go together, so the settings kept under the answer's saved value go too.
+      var part = selectedNode(), at = wrap.parentNode ? Array.prototype.indexOf.call(wrap.parentNode.querySelectorAll('[data-choice-row]'), wrap) : -1;
+      var gone = part && part.choices && part.choices[at];` : ""}
+      if (wrap.parentNode) { wrap.parentNode.removeChild(wrap); }${inspector ? `
+      if (gone) { removeChoiceFromNode(part, { index: at, value: gone.value }); }` : ""}
       collectChoices();
     });
     wrap.appendChild(rm);
