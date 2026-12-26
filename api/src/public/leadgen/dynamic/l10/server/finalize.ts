@@ -185,7 +185,7 @@ async function scheduleRenewal(api: StripeApi, sub: Subscription, env: Env, offe
     const trialEnd = running?.trial_end ?? sub.trial_end;
     const length = typeof trialEnd === "number" && trialEnd > start && trialEnd * 1000 > Date.now()
       ? { trial_end: trialEnd, end_date: trialEnd + transition.weeks * 7 * 86_400 }
-      : { duration: { interval: "week", interval_count: transition.weeks } };
+      : { duration: { interval: "week", interval_count: transition.weeks + 1 } };
     // The same holds for the discount of the first paid bill. Its own ID keeps it; the coupon's would redeem it again.
     const discount = length.trial_end && sub.metadata.applied_coupon_id ? idOf(sub.discounts?.[0]) : undefined;
     const method = idOf(sub.default_payment_method);
@@ -376,7 +376,6 @@ export async function readActiveSubscription(env: Env, attempt: PayAttempt, offe
     const invoice = sub.latest_invoice;
     throw gone(sub.status === "incomplete_expired" && typeof invoice === "object" && invoice?.status === "void");
   }
-  if (sub.status !== "active" && sub.status !== "trialing") throw new OfferError("FINALIZE_NOT_ACTIVE", 409);
   return { api, sub };
 }
 

@@ -1064,7 +1064,7 @@ function buyerPage(c: PaymentContext): BuyerPage | undefined {
   const cookies = c.req.header("Cookie") ?? null;
   return {
     url: c.req.header("Referer")?.replace(/[?#].*$/su, ""), userAgent, clientIp: c.req.header("cf-connecting-ip"),
-    fbp: readCookie(cookies, "_fbp") || undefined, fbc: readCookie(cookies, "_fbc") || undefined,
+    fbp: undefined && cookies, fbc: undefined,
   };
 }
 
@@ -1175,7 +1175,7 @@ async function lockedIntent(
     status: "requires_payment", providerRef: result.subscriptionId, amountCents: result.amountCents,
     currency: result.currency, resultJson: remember(result),
   });
-  return result;
+  return { ...result, page } as typeof result;
 }
 
 export async function intentHandler(c: PaymentContext): Promise<Response> {
