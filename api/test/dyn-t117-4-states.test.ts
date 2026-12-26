@@ -153,6 +153,13 @@ for (const width of [390, 1280]) describe(`T117.4 at ${width}`, () => {
     if ((await top(page)).picked.join() !== "Settings") await pick(page, "Screens", "Settings"); expect(await (await field(page, "Lander headline")).inputValue(), "the value stands").toBe("Kept words"); expect(await dots(page), "the dot stays").toEqual(["Unsaved changes"]);
   });
 
+  for (const from of ["Flow", "Screens with a changed name"] as const) it(`T117.4 row 14 ${width} something unsaved elsewhere, under Flow, Save on top from ${from}: no plain Saved.`, T, async () => {
+    w = await startWorld(width); await byEdit(w); const page = w.page; await pick(page, "Logic", "Flow"); await press(page, "Add a link answer"); await settle(page); await (await field(page, "Link word")).fill("plan");
+    if (from !== "Flow") await nameIs(page, "Summer"); const before = await words(page); await onTop(page, "Save"); if (from !== "Flow") await expect.poll(() => w.stored(), { message: "the name is stored", timeout: 10_000 }).toBe("Summer");
+    const heard = new Set<string>(); for (let i = 0; i < 12; i++) { for (const t of await words(page)) if (!before.includes(t)) heard.add(t); await page.waitForTimeout(200); } const said = [...heard]; say(`row 14 ${width} ${from}`, said);
+    expect(said.includes("Saved."), "no plain Saved.: " + JSON.stringify(said)).toBe(false); expect(said.some(t => /flow/i.test(t) && /\bsave\b/i.test(t)), "a line that names Flow and its Save: " + JSON.stringify(said)).toBe(true); expect(await dots(page), "the dot stays").toEqual(["Unsaved changes"]);
+  });
+
   it(`T117.4 row 10 ${width} while the new activity's name is missing its red line isn't written anew, and the dot is there`, T, async () => {
     w = await startWorld(width); await byEdit(w); const page = w.page; await fresh(page); await onTop(page, "Save"); await page.waitForTimeout(1500); await settle(page);
     const n = await page.evaluate(`(async () => { const L = [...document.querySelectorAll("body *")].filter(e => !e.children.length && e.textContent.trim() === "${NEEDS}" && T117.seen(e)); if (!L.length) return "no red line"; let n = 0;
