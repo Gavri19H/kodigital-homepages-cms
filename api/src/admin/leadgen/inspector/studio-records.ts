@@ -1841,11 +1841,12 @@ export function studioRecordsScript(): string {
     if (theme) {
       // Bound only the frame's wait. A late theme receipt still runs its projection.
       var id = theme[1], timer;
-      var waiting = Promise.race([
-        Promise.allSettled([themeWrites.get(id), observed]),
+      var settled = Promise.allSettled([themeWrites.get(id), observed]);
+      var waiting = (typeof setTimeout !== 'function' ? settled : Promise.race([
+        settled,
         new Promise(function (resolve) { timer = setTimeout(resolve, 15000); })
-      ]).then(function () {
-        clearTimeout(timer);
+      ])).then(function () {
+        if (typeof clearTimeout === 'function') clearTimeout(timer);
         if (themeWrites.get(id) === waiting) themeWrites.delete(id);
       });
       themeWrites.set(id, waiting);

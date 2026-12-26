@@ -2,11 +2,12 @@
 // the widget that reclaims the same form for A/B > Names.
 export const flowEditorScript = `(function () {
   var editor = document.getElementById('lg-quote-editor');
-  var inspector = window.__LG_INSPECTOR__;
+  var inspector = typeof window !== 'undefined' && window.__LG_INSPECTOR__;
   if (!editor || !inspector || !inspector.on) return;
   var flow = editor.querySelector('[data-l12-flow]');
   var visits = editor.querySelector('[data-insp-entry="fn-visits"]');
-  if (!flow || !visits) return;
+  var hostButton = editor.querySelector('[data-insp-host-save]');
+  if (!flow || !visits || !hostButton || !inspector.screens || typeof MutationObserver !== 'function') return;
 
   // Only the form collects and saves these fields. Repaint from its mounted
   // inputs on selection, including when an inspector read finishes late.
@@ -20,11 +21,13 @@ export const flowEditorScript = `(function () {
   };
   var save = flow.querySelector('[data-l12-save]');
   var status = flow.querySelector('[data-l12-status]');
+  // The native form remains usable in hosts without DOM insertion helpers.
+  if (!save || !status || !flow.append || !hostButton.parentNode.after) return;
   var bar = document.createElement('div');
   bar.className = 'lg-insp-host-save lg-flow-save';
   bar.append(status, save);
   save.textContent = 'Save settings';
-  var hostSave = editor.querySelector('[data-insp-host-save]').parentNode;
+  var hostSave = hostButton.parentNode;
   var testEntry = editor.querySelector('[data-insp-entry="scr-test-links"]');
   var locked = !flow.syncSave;
   var fields = [];

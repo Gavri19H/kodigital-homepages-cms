@@ -760,7 +760,13 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
   & .lg-insp-host-save p{font-size:11.5px;overflow-wrap:anywhere}
   & .lg-insp-host-save:has(p:not([hidden],:empty)){flex:1 1 auto;justify-content:flex-end}
   @media(max-width:899px){
-    & .lg-insp-host-save:has(p:not([hidden],:empty)){flex-basis:100%;justify-content:space-between}
+    & .lg-insp-host-save:has(p:not([hidden],:empty,[data-l12-saved])){flex-basis:100%;justify-content:space-between}
+    & .builder-head:has([data-l12-saved]:not(:empty)){
+      padding-inline:6px;
+      & .lg-insp-screens button[data-insp-screen]{padding-inline:4px}
+      & .lg-flow-save{flex:none;white-space:nowrap;gap:4px}
+      & [data-l12-save]{padding-inline:6px}
+    }
   }
   & [data-l12-save]{white-space:nowrap;flex:none}
   & .studio-tabs{flex-wrap:nowrap;margin-bottom:4px;padding-bottom:6px}
@@ -848,6 +854,12 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
   #lg-quote-editor [data-panel=dyn-flow] [data-insp-host] .studio-tabs button{padding-inline:5px}
   #lg-quote-editor [data-l12-flow] [data-l12-show] [data-l12-rule] select[name=rule_field]{flex-basis:100%}
   #lg-quote-editor [data-l12-flow] [data-l12-rule-remove]{margin-left:auto}
+  #lg-quote-editor [data-l12-flow] [data-l12-show] [data-l12-rule]:has([name=rule_from]:not([hidden])){
+    gap:4px;padding-inline:4px;
+    & select[name=rule_op]{flex:1 1 70px;padding-left:4px;padding-right:16px;background-position:right 4px center}
+    & input[type=number]{flex:0 0 clamp(56px,15vw,64px);padding-inline:3px}
+    & button[data-l12-rule-remove]{padding-inline:4px}
+  }
 }
 `;
 

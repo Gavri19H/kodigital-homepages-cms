@@ -2,13 +2,136 @@ import { SAVE_FETCH } from "../../save-fetch";
 import { escapeHtml } from "../../../templates/layout";
 import { registerDynQuoteTab } from "../slots";
 
+const FORM_SAVE = `    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('beforeunload', function (event) {
+        if (save.ariaBusy === 'true' || signature() !== clean) {
+          event.preventDefault();
+          event.returnValue = '';
+        }
+      });
+    }
+    function syncSave() { save.disabled = signature() === clean; }
+    ['input', 'change', 'click'].forEach(function (type) { root.addEventListener(type, syncSave); });
+    // The form shows the record as it was opened. Save writes only the settings changed in this form,
+    // over a fresh copy of the stored record, so a setting saved elsewhere since then (for example in
+    // the settings panel) is kept. A setting changed both here and elsewhere is refused.
+    onAction('[data-l12-save]', function () {
+      var edited = collectSettings(settings);
+      var changed = Object.keys(Object.assign({}, settings, edited)).filter(function (key) {
+        return JSON.stringify(settings[key]) !== JSON.stringify(edited[key]);
+      });
+      if (!changed.length) {
+        // Nothing changed here: the route stores nothing when the bytes are the same (flow-routes.ts:310).
+        return request(flowUrl, 'PUT', edited).then(function () { status.textContent = 'Saved'; clean = signature(); syncSave(); });
+      }
+      return request(flowUrl, 'GET').then(function (current) {
+        var fresh = current.settings;
+        var clashes = changed.filter(function (key) {
+          var now = JSON.stringify(fresh[key]);
+          return now !== JSON.stringify(settings[key]) && now !== JSON.stringify(edited[key]);
+        });
+        if (clashes.length) {
+          throw new Error('These settings were changed elsewhere after this form opened: '
+            + clashes.map(function (key) { return SETTING_NAMES[key] || key; }).join(', ')
+            + '. Reload the page to see them, then make your change again.');
+        }
+        changed.forEach(function (key) {
+          if (edited[key] === undefined) delete fresh[key];
+          else fresh[key] = edited[key];
+        });
+        return request(flowUrl, 'PUT', fresh).then(function () {
+          // The form now shows these settings as saved; the others stay as they were opened.
+          changed.forEach(function (key) {
+            if (edited[key] === undefined) delete settings[key];
+            else settings[key] = JSON.parse(JSON.stringify(edited[key]));
+          });
+          status.textContent = 'Saved';
+          clean = signature();
+          syncSave();
+        });
+      });
+    });`;
+
+const EDITOR_SAVE = `    var pending;
+    function dirty() { return pending || signature() !== clean; }
+    function syncSave() {
+      var changed = dirty();
+      if (changed && status.textContent === 'Saved') {
+        status.textContent = '';
+        status.removeAttribute('data-l12-saved');
+      }
+      save.disabled = save.ariaBusy === 'true' || !changed;
+    }
+    window.addEventListener('beforeunload', function (event) {
+      if (save.ariaBusy === 'true' || dirty()) {
+        event.preventDefault();
+        event.returnValue = '';
+      }
+    });
+    ['input', 'change', 'click'].forEach(function (type) { root.addEventListener(type, syncSave); });
+
+    // Advance only the edited settings. Other windows' changes belong in
+    // the merged PUT, but were never displayed in this form.
+    function accept(sent) {
+      settings = sent.edited;
+      pending = null;
+      clean = JSON.stringify(settings);
+      status.textContent = signature() === clean ? 'Saved' : '';
+      status.toggleAttribute('data-l12-saved', !!status.textContent);
+    }
+    function confirmed(fresh) {
+      return pending && pending.keys.every(function (key) {
+        return JSON.stringify(fresh[key]) === JSON.stringify(pending.edited[key]);
+      });
+    }
+    onAction('[data-l12-save]', function () {
+      // Freeze the draft before any read, including a retry after a lost reply.
+      var edited = collectSettings(settings);
+      return request(flowUrl, 'GET').then(function (record) {
+        var fresh = record.settings;
+        if (confirmed(fresh)) {
+          settings = pending.edited;
+          clean = JSON.stringify(settings);
+          pending = null;
+        }
+        var changed = Object.keys(Object.assign({}, settings, edited)).filter(function (key) {
+          return JSON.stringify(settings[key]) !== JSON.stringify(edited[key]);
+        });
+        var sent = { keys: changed, edited: edited };
+        var check = pending ? changed.concat(pending.keys) : changed;
+        if (check.some(function (key) {
+          var now = JSON.stringify(fresh[key]);
+          return now !== JSON.stringify(settings[key]) && now !== JSON.stringify(edited[key]);
+        })) throw new Error('Changed in another window. Reload, then save again.');
+        if (!changed.length) return accept(sent);
+        changed.forEach(function (key) {
+          if (edited[key] === undefined) delete fresh[key];
+          else fresh[key] = edited[key];
+        });
+        return request(flowUrl, 'PUT', fresh).then(function () {
+          accept(sent);
+        }, function (error) {
+          if (error.refused) throw error;
+          // A lost reply can mean a committed write. Even reverting every
+          // input cannot make the form clean until the record is checked.
+          pending = sent;
+          return request(flowUrl, 'GET').then(function (record) {
+            if (!confirmed(record.settings)) throw error;
+            accept(sent);
+          });
+        });
+      });
+    });`;
+
 const flowScript = (v2: boolean) => `(function () {
   var root = document.querySelector('[data-l12-flow]');
   if (!root) return;
   function find(selector) { return root.querySelector(selector); }${v2 ? `
   // The editor may already have moved the save bar outside the form.
+  var host = root.closest && root.closest('#lg-quote-editor');
+  var inEditor = host && typeof window !== 'undefined' && typeof window.addEventListener === 'function';
   function findInEditor(selector) {
-    return find(selector) || root.closest('#lg-quote-editor').querySelector(selector);
+    return find(selector) || (host && host.querySelector(selector));
   }` : ""}
   function field(name) { return find('[name="' + name + '"]'); }
   var controls = find('fieldset');
@@ -40,10 +163,13 @@ const flowScript = (v2: boolean) => `(function () {
   var sentScreens = [];
 
   function issueText(issue) {${v2 ? `
-    if (issue.path === 'remember.days') return 'Choose 1 to 365 whole days.';` : ""}
+    if (inEditor && issue.path === 'remember.days') return 'Choose 1 to 365 whole days.';` : ""}
     var at = /^screens\\[(\\d+)\\]/.exec(issue.path || '');
     var screen = at && sentScreens[Number(at[1])];
-    return screen ? 'Screen "' + screen + '": ' + issue.message : issue.message;
+    ${v2 ? `if (inEditor && screen && issue.path.indexOf('.show_when') !== -1) {
+      return screen + ': finish or remove its condition.';
+    }
+    ` : ""}return screen ? 'Screen "' + screen + '": ' + issue.message : issue.message;
   }
 
   ${v2 ? SAVE_FETCH + "\n  " : ""}function request(url, method, body) {
@@ -52,11 +178,13 @@ const flowScript = (v2: boolean) => `(function () {
       options.headers['Content-Type'] = 'application/json';
       options.body = JSON.stringify(body);
     }
-    return ${v2 ? "saveFetch" : "fetch"}(url, options).then(function (response) {
+    return ${v2 ? "(inEditor ? saveFetch : fetch)" : "fetch"}(url, options).then(function (response) {
       return response.json().then(function (result) {
         if (!response.ok) {
           var messages = (result.issues || []).map(issueText);
-          throw new Error(messages.join(' ') || result.error || 'Flow settings request failed.');
+          ${v2 ? `var error = new Error((inEditor ? messages[0] : messages.join(' ')) || result.error || 'Flow settings request failed.');
+          error.refused = response.status >= 400 && response.status < 500;
+          throw error;` : "throw new Error(messages.join(' ') || result.error || 'Flow settings request failed.');"}
         }
         return result;
       });
@@ -97,7 +225,7 @@ const flowScript = (v2: boolean) => `(function () {
     var input = group.querySelector('input');
     var copy = group.querySelector('button');
     var note = group.querySelector('[data-l12-copied]');${v2 ? `
-    input.parentNode.firstChild.nodeValue = site.domain;` : ""}
+    if (inEditor) input.parentNode.firstChild.nodeValue = site.domain;` : ""}
     var path = site.slug ? '/lg/' + encodeURIComponent(site.slug) : '/lg';
     function update() {
       input.value = screen.value ? 'https://' + site.domain + path + '?lg_screen=' + encodeURIComponent(screen.value) : '';
@@ -277,7 +405,12 @@ const flowScript = (v2: boolean) => `(function () {
     rule.className = 'form-group';
     rule.setAttribute('data-l12-rule', '');
     rule.appendChild(document.importNode(find('[data-l12-rule-template]').content, true));
-    var fieldSelect = rule.querySelector('[name="rule_field"]');
+    ${v2 ? `if (inEditor) {
+      var remove = rule.querySelector('[data-l12-rule-remove]');
+      remove.title = 'Remove condition';
+      remove.textContent = 'Remove';
+    }
+    ` : ""}var fieldSelect = rule.querySelector('[name="rule_field"]');
     var answers = document.createElement('optgroup');
     answers.setAttribute('label', 'Answers');
     var dynamic = document.createElement('optgroup');
@@ -352,7 +485,8 @@ const flowScript = (v2: boolean) => `(function () {
     var conditions = Array.prototype.map.call(row.querySelectorAll('[data-l12-rule]'), function (rule, index) {
       var condition = collectCondition(rule);
       if (condition === null) {
-        throw new Error('Screen "' + row.querySelector('[data-l12-screen-name]').textContent + '": choose a field for condition '
+        ${v2 ? `if (inEditor) throw new Error(row.querySelector('[data-l12-screen-name]').textContent + ': finish or remove its condition.');
+        ` : ""}throw new Error('Screen "' + row.querySelector('[data-l12-screen-name]').textContent + '": choose a field for condition '
           + (index + 1) + ' in "Show this screen only when", or remove the condition.');
       }
       var initial = rule.l12Initial;
@@ -394,7 +528,7 @@ const flowScript = (v2: boolean) => `(function () {
       Array.prototype.forEach.call(screenRows.querySelectorAll('[name="quiz_end"]'), function (box) {
         ${v2 ? `if (box !== quizEnd && box.checked) {
           box.checked = false;
-          box.dispatchEvent(new Event('change'));
+          if (inEditor) box.dispatchEvent(new Event('change'));
         }` : "if (box !== quizEnd) box.checked = false;"}
       });
     });
@@ -445,7 +579,7 @@ const flowScript = (v2: boolean) => `(function () {
     versionRows.appendChild(row);
   }
 
-  function showError(error) { status.textContent = error.message; }
+  function showError(error) { ${v2 ? "if (inEditor) status.removeAttribute('data-l12-saved'); " : ""}status.textContent = error.message; }
   function clearTestLink() {
     testLink.value = '';
     testWarning.textContent = '';
@@ -536,58 +670,15 @@ const flowScript = (v2: boolean) => `(function () {
     function signature() {
       try { return JSON.stringify(collectSettings(settings)); } catch (error) { return ''; }
     }
-    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
-      window.addEventListener('beforeunload', function (event) {
-        if (save.ariaBusy === 'true' || signature() !== clean) {
-          event.preventDefault();
-          event.returnValue = '';
-        }
-      });
+    ${v2 ? `var syncSave = inEditor ? editorSave() : formSave();
+    function editorSave() {
+${EDITOR_SAVE}
+      return syncSave;
     }
-    function syncSave() { save.disabled = ${v2 ? "save.ariaBusy === 'true' || " : ""}signature() === clean; }
-    ['input', 'change', 'click'].forEach(function (type) { root.addEventListener(type, syncSave); });
-    // The form shows the record as it was opened. Save writes only the settings changed in this form,
-    // over a fresh copy of the stored record, so a setting saved elsewhere since then (for example in
-    // the settings panel) is kept. A setting changed both here and elsewhere is refused.
-    onAction('[data-l12-save]', function () {
-      var edited = collectSettings(settings);
-      var changed = Object.keys(Object.assign({}, settings, edited)).filter(function (key) {
-        return JSON.stringify(settings[key]) !== JSON.stringify(edited[key]);
-      });
-      if (!changed.length) {
-        ${v2 ? `status.textContent = 'Saved';
-        clean = signature();
-        syncSave();
-        return;` : `// Nothing changed here: the route stores nothing when the bytes are the same (flow-routes.ts:310).
-        return request(flowUrl, 'PUT', edited).then(function () { status.textContent = 'Saved'; clean = signature(); syncSave(); });`}
-      }
-      return request(flowUrl, 'GET').then(function (current) {
-        var fresh = current.settings;
-        var clashes = changed.filter(function (key) {
-          var now = JSON.stringify(fresh[key]);
-          return now !== JSON.stringify(settings[key]) && now !== JSON.stringify(edited[key]);
-        });
-        if (clashes.length) {
-          throw new Error('These settings were changed elsewhere after this form opened: '
-            + clashes.map(function (key) { return SETTING_NAMES[key] || key; }).join(', ')
-            + '. Reload the page to see them, then make your change again.');
-        }
-        changed.forEach(function (key) {
-          if (edited[key] === undefined) delete fresh[key];
-          else fresh[key] = edited[key];
-        });
-        return request(flowUrl, 'PUT', fresh).then(function () {
-          // The form now shows these settings as saved; the others stay as they were opened.
-          changed.forEach(function (key) {
-            if (edited[key] === undefined) delete settings[key];
-            else settings[key] = JSON.parse(JSON.stringify(edited[key]));
-          });
-          status.textContent = 'Saved';
-          clean = ${v2 ? "JSON.stringify(edited)" : "signature()"};
-          syncSave();
-        });
-      });
-    });
+    function formSave() {
+${FORM_SAVE}
+      return syncSave;
+    }` : FORM_SAVE.trimStart()}
     clean = signature();${v2 ? `
     root.syncSave = function () { syncDays(); syncSave(); };
     if (root.lockFields) root.lockFields(false);` : ""}
