@@ -62,7 +62,14 @@ recordProvider('quote-area:p15-board', 'Funnel', function() {
   paths.forEach(function(path) {
     previous[path] = headerBefore[path]; changes[path] = record[path];
   });
-  return request(headerUrl, 'PATCH', { previous: previous, changes: changes }).then(function(saved) {
+  // The board on the page still lists and creates sections for the old activity.
+  var renews = paths.indexOf('activity') !== -1, board = renews && document.querySelector('.lg-board-shell');
+  if (board) board.setAttribute('inert', '');
+  return request(headerUrl, 'PATCH', { previous: previous, changes: changes }).catch(function(error) {
+    if (board) board.removeAttribute('inert');
+    throw error;
+  }).then(function(saved) {
+    if (renews && window.__lgRenewBoard) window.__lgRenewBoard();
     paths.forEach(function(path) { headerBefore[path] = saved[path]; });
     var title = document.getElementById('lg-quote-title'), activity = editor.querySelector('[data-quote-activity] strong');
     if (title && paths.indexOf('quote_name') !== -1) title.textContent = saved.quote_name;
@@ -302,6 +309,7 @@ inspector.widget('r6-p15-2', {
     if (path === 'activity') {
       slot.input = element(slot, 'select', 'Activity'); slot.input.className = 'form-select';
       slot.other = element(slot, 'input', 'New activity'); slot.other.type = 'text'; slot.other.className = 'form-input';
+      slot.nameless = element(slot, 'p'); slot.nameless.setAttribute('role', 'alert'); slot.nameless.hidden = true; slot.nameless.style.cssText = 'margin:3px 0 0;color:#C0392B';
       slot.input.addEventListener('change', function() {
         slot.other.hidden = slot.input.value !== '__p15_new__';
         if (!slot.other.hidden) slot.other.focus();
@@ -338,17 +346,17 @@ inspector.widget('r6-p15-2', {
     else if (path === 'activity') {
       slot.input.textContent = '';
       forEachUnique([value].concat(record.activities), function(item) { option(slot.input, item, item); });
-      option(slot.input, '__p15_new__', '+ New activity'); slot.input.value = value; slot.other.value = ''; slot.other.hidden = true;
+      option(slot.input, '__p15_new__', '+ New activity'); slot.input.value = value; slot.other.value = ''; slot.other.hidden = true; slot.nameless.textContent = ''; slot.nameless.hidden = true;
     } else if (path === 'verticals_json') {
       slot.textContent = ''; slot.verticals = value.slice();
       forEachUnique(value.concat(record.verticals), function(item) {
-        var chip = button(slot, item, function() {
-          if (slot.verticals.includes(item)) slot.verticals = slot.verticals.filter(function(name) { return name !== item; });
-          else slot.verticals.push(item);
-          chip.setAttribute('aria-pressed', String(slot.verticals.includes(item)));
+        var row = element(slot, 'label'), name = element(row, 'span'), pick = element(row, 'input');
+        row.className = 'lg-insp-toggle'; name.className = 'form-label'; name.textContent = item;
+        pick.type = 'checkbox'; pick.setAttribute('role', 'switch'); pick.checked = value.includes(item);
+        pick.addEventListener('change', function() {
+          slot.verticals = slot.verticals.filter(function(other) { return other !== item; }).concat(pick.checked ? [item] : []);
           inspector.onInput(ctx.controlId);
         });
-        chip.setAttribute('aria-pressed', String(value.includes(item)));
       });
     } else if (path === 'lander_hero_media_url') showPicture(slot, value);
     else if (path === 'kind') { slot.kind = value || record.inferred_kind; paintKind(slot, slot.kind); }
@@ -367,7 +375,12 @@ inspector.widget('r6-p15-2', {
   collect: function(record, slot, ctx) {
     var path = ctx.config.path, v;
     if (path === 'quote_name') v = slot.input.value.trim();
-    else if (path === 'activity') v = slot.input.value === '__p15_new__' ? slot.other.value.trim() : slot.input.value;
+    else if (path === 'activity') {
+      v = slot.input.value === '__p15_new__' ? slot.other.value.trim() : slot.input.value;
+      // Refused before anything of the header is sent; the field stays open.
+      slot.nameless.textContent = v ? '' : 'Enter an activity name.'; slot.nameless.hidden = !!v;
+      if (!v) { var refused = new Error(slot.nameless.textContent); refused.name = 'InspectorSaveError'; throw refused; }
+    }
     else if (path === 'verticals_json') v = slot.verticals.slice();
     else if (path === 'lander_hero_media_url') v = slot.pictureValue;
     else if (path === 'kind') v = record.kind === null && slot.kind === record.inferred_kind ? null : slot.kind;
