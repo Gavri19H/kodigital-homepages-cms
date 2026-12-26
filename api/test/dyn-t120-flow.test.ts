@@ -80,6 +80,23 @@ async function copyLayout(p: Page, screen: Screen): Promise<Finding[]> {
   return out;
 }
 
+async function validityWords(p: Page): Promise<Finding[]> {
+  const text = await flow(p).innerText();
+  const out: Finding[] = [];
+  for (const [words, pattern] of [["valid", /\bvalid\b/gi], ["7 days", /\b7\s+days\b/gi]] as const) {
+    const matches = text.match(pattern) ?? [];
+    if (matches.length !== 1) out.push({ rule: "Words", says: `expected "${words}" once | saw ` + JSON.stringify(matches) });
+  }
+  return out;
+}
+
+async function linkColours(p: Page): Promise<Finding[]> {
+  const boxes = await testLinkBoxes(p);
+  if (boxes.length < 2) return [{ rule: "Look", says: "missing test link boxes | saw " + boxes.length }];
+  const colours = boxes.map(box => box.colour);
+  return new Set(colours).size === 1 ? [] : [{ rule: "Look", says: "different test link text colours " + JSON.stringify(colours) }];
+}
+
 async function design(p: Tab, screen: Screen, width: number) {
   const findings: Finding[] = [];
   if (!await flow(p).isVisible()) {
@@ -114,7 +131,7 @@ async function design(p: Tab, screen: Screen, width: number) {
       await p.evaluate(`{
         const area = ${target};
         const add = area.querySelector('[data-l12-prefill-add]');
-        const heads = '<table id="t120-fault"><thead><tr><th>Link word</th><th>Answer</th></tr></thead></table>';
+        const heads = '<div id="t120-fault"><div>Link word</div><div>Answer</div></div>';
         if (add && add.checkVisibility()) add.insertAdjacentHTML('beforebegin', heads);
         else area.insertAdjacentHTML('afterbegin', heads);
       }`);
@@ -139,6 +156,34 @@ async function design(p: Tab, screen: Screen, width: number) {
       }
     }
   }
+  if (screen === "flow-copy") {
+    findings.push(...await validityWords(p), ...await linkColours(p));
+    for (const words of ["valid", "7 days"]) {
+      await flow(p).evaluate((e: any, text) => {
+        const extra = e.ownerDocument.createElement("div");
+        extra.id = "t120-fault";
+        extra.textContent = text;
+        e.prepend(extra);
+      }, words);
+      try {
+        record("Words", "repeat " + words, await validityWords(p), `expected "${words}" once`);
+      } finally { await p.evaluate(undo); }
+    }
+    const boxes = await testLinkBoxes(p);
+    if (boxes.length >= 2) {
+      const item = urls(p).nth(boxes[0]!.index);
+      // Both colours are approved individually. They must still agree across sites.
+      const style = await item.evaluate((e: any, other) => {
+        const old = e.style.cssText;
+        e.style.setProperty("transition", "none", "important");
+        e.style.setProperty("color", other === "rgb(27, 58, 92)" ? "#2A5D93" : "#1B3A5C", "important");
+        return old;
+      }, boxes[1]!.colour);
+      try {
+        record("Look", "change one test link text colour", await linkColours(p), "different test link text colours");
+      } finally { await item.evaluate((e: any, old) => { e.style.cssText = old; }, style); }
+    }
+  }
   for (const rule of rules) {
     if (rule === "One place" || rule === "Minimal") {
       const one = rule === "One place";
@@ -153,13 +198,19 @@ async function design(p: Tab, screen: Screen, width: number) {
         const copy = e.cloneNode(true); copy.id = "t120-fault"; e.after(copy);
       });
       else await item.evaluate((e: any) => {
-        e.dataset.was = e.style.cssText; e.style.setProperty("transform", "translateY(150vh)", "important");
+        e.dataset.was = e.style.cssText;
+        e.style.setProperty("transition", "none", "important");
+        e.style.setProperty("position", "relative", "important");
+        e.style.setProperty("top", "150vh", "important");
       });
       try {
         if (one) {
           const expected = twice([...keys, key]).find(isNew);
           record(rule, change, twice(await settings(p)), expected?.says);
-        } else record(rule, change, await fit(p, [item]), JSON.stringify(String(item)));
+        } else {
+          await frame(p);
+          record(rule, change, await fit(p, [item]), JSON.stringify(String(item)));
+        }
       } finally {
         if (one) await p.evaluate(undo);
         else await item.evaluate((e: any) => { e.style.cssText = e.dataset.was; delete e.dataset.was; });
@@ -183,14 +234,6 @@ async function design(p: Tab, screen: Screen, width: number) {
   }
   return findings;
 }
-
-for (const width of widths) for (const screen of screens) describe(screen + " at " + width, () => {
-  let findings: Finding[];
-  beforeAll(async () => { findings = await fresh(width, p => design(p, screen, width), false, true); }, 60_000);
-  for (const rule of rules) it(`Design ${rule} ${screen} ${width}`, () => {
-    same(rule, findings.filter(f => f.rule === rule || f.rule === "Clear"), []);
-  });
-});
 
 async function closed(p: Page) {
   const list = await rows(p).evaluateAll((els: any[]) => els.map(e => {
@@ -256,7 +299,15 @@ async function saveTwice(p: Tab, f: Fixture) {
   same("only two edits", await read(f), changed(f, { name: "Checkpoint", address: "midway" }));
 }
 
-for (const width of widths) {
+for (const width of widths) describe(`${width}px`, () => {
+  for (const screen of screens) describe(screen + " at " + width, () => {
+    let findings: Finding[];
+    beforeAll(async () => { findings = await fresh(width, p => design(p, screen, width), false, true); }, 60_000);
+    for (const rule of rules) it(`Design ${rule} ${screen} ${width}`, () => {
+      same(rule, findings.filter(f => f.rule === rule || f.rule === "Clear"), []);
+    });
+  });
+
   const row = (name: string, run: (p: Tab, f: Fixture) => Promise<void>, off = false) =>
     it(name + " " + width, () => fresh(width, run, off), 120_000);
   row("T120.1 row 1 closed list", async p => {
@@ -379,7 +430,7 @@ for (const width of widths) {
     await uneditable(p);
     await unchanged(p, f);
   }, true);
-}
+});
 
 // Each unrelated case gets its own database, browser and quote. One sequence keeps the
 // very same document, including edits that the validation error must leave alone.
@@ -427,7 +478,7 @@ function changed(f: Fixture, edit: { name?: string; address?: string; days?: num
   return expected;
 }
 async function start(width: number, off = false, measuring = false) {
-  const stage = await openStage({ seedOffers: false, usVisitor: true, ordinaryBrowser: true });
+  const stage = await openStage({ seedOffers: false, usVisitor: true, ordinaryBrowser: true, runtimeAssets: true });
   try {
     const f = await setup(stage, off);
     const p = await editor(f, width, measuring);
@@ -715,9 +766,15 @@ async function testLinks(p: Page, findings?: Finding[]) {
   else if (!await makeLink(p).isVisible()) findings.push({ rule: "Minimal", says: "missing Make a test link" });
 }
 const urls = (p: Page) => visible(flow(p), '[data-insp-readonly] input,input[readonly], textarea[readonly], [data-insp-readonly-value], a[href*="lg_test="]');
+async function testLinkBoxes(p: Page) {
+  return urls(p).evaluateAll((els: any[]) => els.flatMap((e, index) => {
+    const url = String(e.value || e.href || e.innerText || "").trim();
+    if (!/^https?:.*[?&]lg_test=/.test(url)) return [];
+    return [{ index, url, colour: String(e.ownerDocument.defaultView.getComputedStyle(e).color) }];
+  }));
+}
 async function displayedLinks(p: Page) {
-  return urls(p).evaluateAll((els: any[]) => els.map(e => String(e.value || e.href || e.innerText || "").trim())
-    .filter(t => /^https?:.*[?&]lg_test=/.test(t)));
+  return (await testLinkBoxes(p)).map(box => box.url);
 }
 async function generate(p: Page, findings?: Finding[]): Promise<string[]> {
   await testLinks(p, findings);
@@ -780,7 +837,7 @@ async function fromLink(p: Page, add: boolean, findings?: Finding[]) {
   const area = flow(p);
   await visits(p, "From the link", /^from (the )?link$/i);
   const plus = await reveal(area, "[data-l12-prefill-add]", /answers|from (the )?link/i, findings);
-  if (!add) return [plus, scalar(p, "codes").first()];
+  if (!add) return [scalar(p, "codes").first(), plus];
   const word = named(area, "prefill_param"), answer = named(area, "prefill_question");
   if (findings && !await plus.isVisible()) return [word, answer];
   await plus.click();
