@@ -116,6 +116,7 @@ import {
   type ThemeGetBody,
   type FrameTemplateItem,
   type OfferListItem,
+  PICK_SCRIPT,
   previewSiteOptions,
   renderSiteBranding,
   SITE_BRANDING_SCRIPT,
@@ -262,9 +263,9 @@ const QUOTE_TABS_SCRIPT = `
     }, 0);
   });
   // The dot behind the name: on exactly while leaving would ask. The page's own listeners give the answer; no question comes up.
-  var unsaved = top('.studio-unsaved'), changed = false; // by hand, since the last press on Save
+  var unsaved = top('.studio-unsaved'), changed = false; // by hand, or stored by Settings' own Save, since the last press on Save
   editor.addEventListener('change', function () { changed = true; });
-  editor.addEventListener('click', function (event) { if (event.target.closest('#lg-variant-save')) changed = false; }, true);
+  editor.addEventListener('click', function (event) { if (event.target.closest('#lg-variant-save')) changed = false; else if (event.target.closest('[data-funnel-settings-save]')) changed = true; }, true);
   function paintUnsaved() {
     var clean = window.dispatchEvent(new Event('beforeunload', { cancelable: true })), error = document.getElementById('lg-quote-error');
     // Taken back by hand after a refusal: what the refusal said is no longer so.
@@ -1135,7 +1136,7 @@ function quoteEditorHtml(
       : (hasPublishControls ? PUBLISH_EDITOR_SCRIPT : QUOTE_EDITOR_SCRIPT)) + RULES_BUILDER_SCRIPT + (inspectorV2 ? QUOTE_RULES_SCRIPT_V2 : QUOTE_RULES_SCRIPT) + SITE_BRANDING_SCRIPT + dynamicTabs.scripts + checklist.script
       // A funnel whose theme is only a saved-theme assignment edits that saved theme; else its own inline theme.
       + (inspectorV2 ? "\n;\n" + themeScreenClientScript(savedThemeOnly(theme?.theme) ? "theme" : "funnel-theme")
-        + "\n;\n" + QUOTE_SETTINGS_TITLE_SCRIPT + "\n;\n" + QUOTE_TABS_SCRIPT + "\n;\n" + studioRecordsScript() + "\n;\n" + QUOTE_OFFER_SCREENS_SCRIPT + "\n;\n" + screenHostScript(false) : ""),
+        + "\n;\n" + QUOTE_SETTINGS_TITLE_SCRIPT + "\n;\n" + QUOTE_TABS_SCRIPT + "\n;\n" + PICK_SCRIPT + "\n;\n" + studioRecordsScript() + "\n;\n" + QUOTE_OFFER_SCREENS_SCRIPT + "\n;\n" + screenHostScript(false) : ""),
   };
   return inspectorV2 ? leadgenStandalonePageShell(page) : leadgenPageShell(page);
 }

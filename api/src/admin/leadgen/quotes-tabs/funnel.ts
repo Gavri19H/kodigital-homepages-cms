@@ -88,6 +88,7 @@ import {
   PREFLIGHT_PASS_CHECKS,
   FRAME_REGION_LABELS,
   primaryVariantOf,
+  ROLE_META,
   renderRoleStrip,
   frameControl,
   frameCheck,
@@ -2334,7 +2335,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     var text = offerable ? '' : ('Editing ' + name + '. A variant override belongs to the variant this page is open on, ' +
       'so it cannot be set from here \\u2014 changes are saved to ' + name + ' and apply to every visitor of that funnel.');
     for (i = 0; i < notes.length; i++) {
-      notes[i].textContent = text;
+      notes[i].textContent = ${inspectorHost ? `text && notes[i].getAttribute('data-override-note') === 'theme' ? 'Only for the funnel this page opened with.' : ` : ""}text;
       notes[i].className = offerable ? 'lg-override-note lg-hidden' : 'lg-override-note';
     }
   }
@@ -2680,7 +2681,25 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   // targetTokens() for what its roles resolve to. Both were the editor funnel's
   // boot-time values before, which is how the rail came to paint one funnel's
   // colours and authorship under another funnel's name.
+  ${inspectorHost ? `var ROLE_LABELS = ${JSON.stringify(Object.fromEntries(ROLE_META.map((r) => [r.role, r.label])))};
+  // What stands in the funnel's own palette (a version's override first): a colour, the name of another one, or nothing.
+  function paletteEntry(role, shown) {
+    var ov = shownOverridePalette();
+    return ov[role] !== undefined ? ov[role] : (shown.palette || {})[role];
+  }
+  // A name points at the design's own colour, never at what the funnel made of it.
+  function designColour(role) {
+    var own = themeBaseline().palette || {}, now = targetTokens()[role] || '';
+    if (targetThemeState.funnel === funnelPublicId || own[role] !== undefined) { return baseTokens[role] || now; }
+    return now;
+  }
   function resolveRoleValue(role, shown) {
+    var value = paletteEntry(role, shown), stored = (themeBaseline().palette || {})[role];
+    if (String(value || '').charAt(0) === '#') { return value; }
+    // As stored: the server has already worked it out.
+    if ((value || '') === (stored || '') && shownOverridePalette()[role] === undefined) { return targetTokens()[role] || ''; }
+    return designColour(value || role);
+  }` : `function resolveRoleValue(role, shown) {
     var pal = shown.palette || {};
     var tok = targetTokens();
     // P8-1 H1: gated exactly like the write (shownOverridePalette) — the arm's
@@ -2690,13 +2709,14 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     if (v === undefined || v === null || v === '') { return tok[role] || ''; }
     if (String(v).charAt(0) === '#') { return String(v); }
     return tok[v] || tok[role] || '';
-  }
+  }`}
   function paintSwatches() {
     var shown = shownTheme();
     var swatches = root.querySelectorAll('.lg-role-swatch');
     var i;
     for (i = 0; i < swatches.length; i++) {
-      swatches[i].style.background = resolveRoleValue(swatches[i].getAttribute('data-role-pick'), shown);
+      ${inspectorHost ? `if (String(swatches[i].getAttribute('data-role-pick-for')).indexOf('palette.') === 0) { swatches[i].style.background = designColour(swatches[i].getAttribute('data-role-pick')); continue; }
+      ` : ""}swatches[i].style.background = resolveRoleValue(swatches[i].getAttribute('data-role-pick'), shown);
     }
     var themeSw = root.querySelectorAll('[data-theme-role]');
     for (i = 0; i < themeSw.length; i++) {
@@ -2714,7 +2734,9 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         var owned = (shown.palette && shown.palette[role] !== undefined) ||
           shownOverridePalette()[role] !== undefined;
         clearChildren(src);
-        src.appendChild(document.createTextNode(owned ? 'This funnel' : 'Base design'));
+        ${inspectorHost ? `var entry = paletteEntry(role, shown);
+        src.appendChild(document.createTextNode(!owned || !entry ? 'Base design' : String(entry).charAt(0) === '#' ? entry : 'follows ' + (ROLE_LABELS[entry] || entry)));`
+        : "src.appendChild(document.createTextNode(owned ? 'This funnel' : 'Base design'));"}
       }
     }
     paintHarmonyChips();
@@ -2848,7 +2870,13 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     var valueEl = byId('lg-theme-hex-value');
     if (!roleSel || !valueEl) { return; }
     var v = (valueEl.value || '').trim();
-    if (!/^#[0-9a-fA-F]{3,8}$/.test(v)) {
+    ${inspectorHost ? `var hint = root.querySelector('[data-colour-hint]'), fine = /^#[0-9a-fA-F]{3,8}$/.test(v);
+    if (hint) {
+      hint.setAttribute('data-refused', String(!fine));
+      hint.textContent = fine ? 'Check the contrast.' : 'Write a colour like #1a2b3c.';
+      if (!fine) { return; }
+    }
+    ` : ""}if (!/^#[0-9a-fA-F]{3,8}$/.test(v)) {
       showMsg('lg-quote-error', 'Custom colors must be a color value like #1a2b3c.');
       return;
     }
@@ -3143,8 +3171,18 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     renewFrame = true;
     var paths = detail.paths || [];
     var pi;
-    for (pi = 0; pi < paths.length; pi++) { delete themeDirtyPaths[paths[pi]]; }
-    var k;
+    ${inspectorHost ? `// What landed is what the funnel holds now, a removed setting too.
+    if (themeTableIsCurrent() && paths.length) {
+      var landedTheme = deepClone(targetThemeState.theme), landedTokens = deepClone(targetThemeState.tokens), landedShown = shownTheme();
+      paths.forEach(function (path) {
+        var value = getPath(workingTheme, path);
+        if (path.indexOf('palette.') === 0) { landedTokens[path.slice(8)] = resolveRoleValue(path.slice(8), landedShown); }
+        if (value === undefined) { clearPath(landedTheme, path); } else { setPath(landedTheme, path, value); }
+      });
+      targetThemeState = { funnel: targetThemeState.funnel, theme: landedTheme, tokens: landedTokens };
+    }
+    ` : ""}for (pi = 0; pi < paths.length; pi++) { delete themeDirtyPaths[paths[pi]]; }
+${inspectorHost ? "    paintSwatches(); markStripSelection();\n" : ""}    var k;
     for (k in themeDirtyPaths) { if (Object.prototype.hasOwnProperty.call(themeDirtyPaths, k)) { return; } }
     themeDirty = false;
     dirty = variantDirty || overridesDirty || frameDirty;
@@ -5367,6 +5405,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   var NON_PERSISTED_IDS = { 'lg-ab-preview-session': 1, 'lg-tpl-ab-template-select': 1, 'lg-add-section-select': 1, 'lg-theme-hex-role': 1, 'lg-theme-hex-value': 1, 'lg-quote-rename-input': 1, 'lg-quote-activity-select': 1, 'lg-quote-activity-new': 1, 'lg-media-upload-file': 1, 'lg-funnel-meta-pixel': 1 };
   ${inspectorHost ? `var saveRunning = false; // from the press until its last answer; Save is off that long
   var typedIn = null; // a field with text its own change event has not taken yet
+  var boxTyped = null; // a window of Connectors with something typed in it
   // What the running save sent, each setting with its value.
   var sentFrame = {}, sentTheme = {}, sentVariant = {};
   var pressedFrame; // the layout as it stood at the press, with the paths changed by then
@@ -5413,6 +5452,10 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     // A half-filled edit (+ New activity without its name) is left out there and counted by unread(); its field shows why.
     try { return !!(inspector && inspector.collectOwners && (inspector.collectOwners().length || inspector.unread && inspector.unread().length)); } catch (error) { return true; }
   }
+  function boxUnsaved() {
+    if (boxTyped && !boxTyped.open) { boxTyped = null; } // Done took it over, or Cancel threw it away
+    return !!boxTyped || Array.prototype.some.call(root.querySelectorAll('[data-panel="dyn-connectors"] dialog[open] input[type="password"]'), function (key) { return !!key.value; });
+  }
   function pageSave(funnelBase) {
     var inspector = window.__LG_INSPECTOR__;
     var press = inspector && !inspector.failed && inspector.notePress ? inspector.notePress() : undefined;
@@ -5432,6 +5475,8 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       return inspector && inspector.unread ? inspector.unread().filter(function (item) { return except.indexOf(item.owner) === -1; }) : [];
     }
     function notice(id, text) {
+      // A lost connection, in the browsers' own words.
+      text = text.replace(/Failed to fetch|Load failed|NetworkError when attempting to fetch resource[.]?/g, '${SAVE_TIMEOUT}');
       if (themeConflict) {
         text = themeConflict + (id === 'lg-quote-error' ? ' ' + text : '');
         id = 'lg-quote-error';
@@ -5461,6 +5506,16 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       }
       table('[data-l7-save]', 'Pop-up rules');
       table('[data-l12-save]', 'Flow settings');
+      if (window.__lgSettingsUnsaved && window.__lgSettingsUnsaved()) tables.push('Settings');
+      // Never a plain 'Saved.' while leaving would still ask: what this Save leaves to another one is named.
+      if (id === 'lg-quote-ok' && !tables.length && !saving.length) {
+        saveRunning = false;
+        if (!window.dispatchEvent(new Event('beforeunload', { cancelable: true }))) {
+          var flow = inspector && inspector.collectOwners && inspector.collectOwners().some(function (change) { return change.owner === 'quote-area:flow'; });
+          tables.push(flow ? 'Flow settings' : 'another tab');
+        }
+        saveRunning = true;
+      }
       if (tables.length || saving.length) {
         if (id === 'lg-quote-ok') text = text.replace(/^Saved[.] ?/, '');
         id = 'lg-quote-error';
@@ -5601,8 +5656,13 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     // Before the host check: the A/B tab stands inside the settings host and has its own save.
     if (el.getAttribute('data-alloc-input') !== null) { allocDirty = true; return; }
     if (closestAttr(el, 'data-funnel-settings')) { return; }${inspectorHost ? `
+    // Connectors counts what Done took over and what its Save stored; what is typed in its open window is asked for below.
+    var box = el.closest && el.closest('[data-panel="dyn-connectors"] dialog');
+    if (box) { if (el.type !== 'password') { boxTyped = box; } return; }
     // The settings host tracks its own drafts separately from the Templates controls.
-    if (closestAttr(el, 'data-insp-host') || closestAttr(el, 'data-template-preview') || el.id === 'lg-tpl-section-select') { return; }` : ""}
+    if (closestAttr(el, 'data-insp-host') || closestAttr(el, 'data-template-preview') || el.id === 'lg-tpl-section-select') { return; }
+    // In Themes only its settings are stored; search, filters and the pickers of funnel and preset are not.
+    if (closestAttr(el, 'data-lg-themes-tab') && el.getAttribute('data-theme-key') === null && el.getAttribute('data-override-group') === null) { return; }` : ""}
     var id = el.id || '';
     if (NON_PERSISTED_IDS[id] === 1) { return; }
     if (el.getAttribute('data-site-select') !== null || el.getAttribute('data-site-analytics') !== null${publish ? " || el.hasAttribute('data-site-enabled') || el.hasAttribute('data-site-slug')" : ""}) { return; }
@@ -5618,7 +5678,7 @@ ${inspectorHost ? `    if (!el.closest || !el.closest('[data-panel^="dyn-"]')) {
 ${inspectorHost ? `  root.addEventListener('focusout', function () { typedIn = null; });
 ` : ""}  window.addEventListener('beforeunload', function (e) {
     var analyticsDraft = Array.prototype.some.call(root.querySelectorAll('[data-site-analytics]'), siteAnalyticsEdited);
-    if (${inspectorHost ? "saveRunning || inspectorUnsaved() || (window.__lgSettingsUnsaved && window.__lgSettingsUnsaved()) || " : ""}dirty || variantDirty || allocDirty || frameDirty || themeDirty || overridesDirty || analyticsDraft${publish ? " || hasSiteActivationDraft()" : ""}) { e.preventDefault(); e.returnValue = ''; return ''; }
+    if (${inspectorHost ? "saveRunning || inspectorUnsaved() || boxUnsaved() || (window.__lgSettingsUnsaved && window.__lgSettingsUnsaved()) || " : ""}dirty || variantDirty || allocDirty || frameDirty || themeDirty || overridesDirty || analyticsDraft${publish ? " || hasSiteActivationDraft()" : ""}) { e.preventDefault(); e.returnValue = ''; return ''; }
   });
 
   // P8-6 N8: paint the parked outcome of whatever action caused THIS load.
