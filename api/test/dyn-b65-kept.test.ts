@@ -46,7 +46,7 @@ async function visit(rule: boolean) {
     },
     async before(page) {
       await page.exposeFunction("__b65", (name: string) => { s.emits.push(name); });
-      await page.addInitScript(() => { (globalThis as any).addEventListener("pageshow", (event: any) => { (globalThis as any).persisted = event.persisted; }); for (const name of ["purchase", "payment_failed"]) (globalThis as any).addEventListener(name, () => (globalThis as any).__b65(name)); (globalThis as any).addEventListener("lg-dyn-unpaid-back", () => (globalThis as any).__b65("signal")); });
+      await page.addInitScript(() => { (globalThis as any).addEventListener("pageshow", (event: any) => { (globalThis as any).persisted = event.persisted; const w = globalThis as any, t0 = w.performance.now(), look = () => { const k = Object.keys(w.sessionStorage).find((x: string) => x.startsWith("lg-dyn-pay:")); const a = k && JSON.parse(w.sessionStorage.getItem(k)); return Math.round(w.performance.now() - t0) + ":" + (a ? a.attemptId.slice(0, 4) + "/" + a.redirected : "none"); }; w.marks = [look()]; w.addEventListener("storage", (e: any) => w.marks.push("event " + String(e.key).slice(0, 11) + " " + look())); Promise.resolve().then(() => w.marks.push("micro " + look())); for (const ms of [0, 20, 100, 500, 1000]) w.setTimeout(() => w.marks.push(look()), ms); }); for (const name of ["purchase", "payment_failed"]) (globalThis as any).addEventListener(name, () => (globalThis as any).__b65(name)); (globalThis as any).addEventListener("lg-dyn-unpaid-back", () => (globalThis as any).__b65("signal")); });
     },
     async arrange({ ok, quote, side, sqlite, shown }) {
       db = sqlite;
@@ -59,7 +59,7 @@ async function visit(rule: boolean) {
       side.answer = async request => {
         if (!request.url.includes("/stripe/subscription/status")) return real(request);
         s.statusReads++;
-        if (s.statusDown) return new Response("{}", { status: 503 });
+        if (s.statusDown) return new Response(null, { status: 503 });
         const first = attempts()[0]?.id, paid = s.state === "paid", at = new Date().toISOString();
         return Response.json({ success: true, data: { hasPrimarySubscription: paid, isPremium: paid, specialSubscription: null,
           primarySubscription: paid ? { provider: "payproglobal", status: "active", planId: "100000000000000000000001", providerOrderId: "65001", createdAt: at } : null,
@@ -134,21 +134,21 @@ for (const outcome of ["completed", "waiting", "review"]) run("K1 kept page afte
   const { page, s } = v;
   await v.leave(); await v.giveBack(outcome); await wait(1000);
   await toKept(v); const opened = s.openings.length; await wait(1500);
-  console.log("SEES nothing yet:", await body(v));
+  console.error("SEES nothing yet:", await page.evaluate(() => JSON.stringify((globalThis as any).marks)), await body(v));
   if (await v.pay("24.99").count() && await v.pay("24.99").isEnabled()) { await v.pay("24.99").tap(); await wait(3000); }
   expect(s.openings.length).toBe(opened); expect(v.attempts().map(row => row.status)).toEqual(["pending"]);
   s.state = "paid"; await text(page, "Thanks").first().waitFor();
-  console.log("SEES paid:", await body(v)); expect(s.openings.length).toBe(opened);
+  console.error("SEES paid:", await body(v)); expect(s.openings.length).toBe(opened);
   expect(s.emits.filter(name => name === "purchase").length).toBeLessThanOrEqual(1);
 });
 run("K2 kept page, unpaid for good", false, async v => {
   const { page, s } = v;
   await v.leave(); await v.giveBack("completed"); await wait(1000); await toKept(v); const opened = s.openings.length, from = Date.now();
   await button(page, "Check again").waitFor({ timeout: 130_000 });
-  console.log("SEES unpaid after", Math.round((Date.now() - from) / 1000), "s:", await body(v));
-  await button(page, "Check again").tap(); await wait(1000); console.log("SEES after Check again:", await body(v));
+  console.error("SEES unpaid after", Math.round((Date.now() - from) / 1000), "s:", await body(v));
+  await button(page, "Check again").tap(); await wait(1000); console.error("SEES after Check again:", await body(v));
   await page.reload({ waitUntil: "domcontentloaded" }); await v.enter(); await v.pay("24.99").tap();
-  await button(page, "Check again").waitFor(); console.log("SEES reload + Pay:", await body(v)); expect(s.openings.length).toBe(opened);
+  await button(page, "Check again").waitFor(); console.error("SEES reload + Pay:", await body(v)); expect(s.openings.length).toBe(opened);
   v.age(v.attempts()[0]!.id); await button(page, "Check again").tap(); await expect.poll(() => s.openings.length, soon).toBe(opened + 1);
 });
 for (const way of ["plain", "declined"]) run("K3 kept page, " + way + " Back", false, async v => {

@@ -60,7 +60,7 @@ async function visit(rule: boolean) {
       side.answer = async request => {
         if (!request.url.includes("/stripe/subscription/status")) return real(request);
         s.statusReads++;
-        if (s.statusDown) return new Response("{}", { status: 503 });
+        if (s.statusDown) return new Response(null, { status: 503 });
         const first = attempts()[0]?.id, paid = s.state === "paid", at = new Date().toISOString();
         return Response.json({ success: true, data: { hasPrimarySubscription: paid, isPremium: paid, specialSubscription: null,
           primarySubscription: paid ? { provider: "payproglobal", status: "active", planId: "100000000000000000000001", providerOrderId: "65001", createdAt: at } : null,
