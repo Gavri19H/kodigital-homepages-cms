@@ -237,7 +237,7 @@ const scriptFor = (v2: boolean) => `(function () {
   function populateSource(root, source) {
     var select = root.querySelector('#l9-source');
     var status = root.querySelector('#l9-source-status');
-    var value = source.auction ? 'auction:' + source.auction : source.offer ? 'offer:' + source.offer : '';
+    var value = source.auction ? '' : source.offer ? 'offer:' + source.offer : '';
     renderSources(select, status, value);
     if (${v2 ? "sourceOptions !== undefined" : "sourceRequest"}) return;
     loadSources().then(function () {
