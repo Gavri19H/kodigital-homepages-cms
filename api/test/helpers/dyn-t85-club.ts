@@ -49,7 +49,7 @@ export interface Hold { met: boolean; arrived: Promise<void>; release(): void }
  *  a payment without the purchase's notes, that is found through its invoice; an unpaid subscription that ends after 23 hours;
  *  a second request under a key that is still being worked on is refused with 409. */
 class BankSide extends Side {
-  readonly asked: string[] = [];
+  readonly requests: string[] = [];
   readonly elsewhere: string[] = [];
   readonly facebook: { at: number; pixel: string; event: Row }[] = [];
   /** The next creation of a schedule is done, and its reply breaks off in the middle. */
@@ -58,11 +58,13 @@ class BankSide extends Side {
   private stop: { met(): void; gate: Promise<void> } | undefined;
   private readonly expired = new Set<Sub>();
   private readonly working = new Set<string>();
-  private get inner() { return this as unknown as Row; }
+  private get parts() { return this as unknown as Row; }
   constructor() {
     super([FOUR, ONE] as ConstructorParameters<typeof Side>[0]);
     const status = this.cardCompany.status.bind(this.cardCompany), inner = this as unknown as Row, dress = inner.dress.bind(this);
-    this.cardCompany.status = sub => this.expired.has(sub) ? "incomplete_expired" : status(sub);
+    // T20's stand-in reads a clock of its own; here it goes with the worker's.
+    (this.cardCompany as unknown as Row).clock = () => Math.floor(MovedDate.now() / 1000);
+    (this.cardCompany as unknown as Row).status = (sub: Sub) => this.expired.has(sub) ? "incomplete_expired" : status(sub);
     inner.dress = (row: Row) => {
       const out = dress(row), sub = this.cardCompany.subs.find(one => one.id === row.id)!, first = this.first(sub);
       const invoice = { ...out.latest_invoice, customer: sub.customer, parent: { type: "subscription_details", subscription_details: { subscription: sub.id, metadata: { ...sub.metadata } } } };
@@ -70,7 +72,7 @@ class BankSide extends Side {
       return { ...out, latest_invoice: invoice };
     };
   }
-  private first(sub: Sub): Row { return this.inner.firsts.get(sub); }
+  private first(sub: Sub): Row { return this.parts.firsts.get(sub); }
   /** Until when things have happened at the card company: renewals, and purchases nobody paid. */
   settle() {
     this.cardCompany.settle();
@@ -96,7 +98,7 @@ class BankSide extends Side {
     if (url.origin !== CARDS) { this.elsewhere.push(request.method + " " + url.origin + url.pathname); return Response.json({ error: "Not part of this set-up" }, { status: 404 }); }
     const path = url.pathname.replace(/^\/v1/, ""), key = request.headers.get("Idempotency-Key"), post = request.method === "POST";
     const line = `${request.method} ${path}`;
-    this.asked.push(line);
+    this.requests.push(line);
     if (key && post) {
       if (this.working.has(path + key)) return Response.json({ error: { type: "idempotency_error", code: "idempotency_key_in_use", message: "Another request with this key is in progress." } }, { status: 409 });
       this.working.add(path + key);
@@ -121,7 +123,7 @@ class BankSide extends Side {
   /** Readings T20's card company doesn't have. */
   private look(path: string, query: URLSearchParams): Row | undefined {
     const list = (data: unknown[]) => ({ object: "list", has_more: false, data });
-    const { subs } = this.cardCompany, show = (sub: Sub) => this.inner.dress(this.cardCompany.showSub(sub, []));
+    const { subs } = this.cardCompany, show = (sub: Sub) => this.parts.dress(this.cardCompany.showSub(sub, []));
     if (path === "/invoice_payments") {
       const wanted = query.get("payment[payment_intent]"), invoice = query.get("invoice");
       return list(subs.filter(sub => (!wanted || this.first(sub).id === wanted) && (!invoice || "in_" + sub.id === invoice)).map(sub => {
@@ -140,7 +142,7 @@ class BankSide extends Side {
   }
   // ---- the bank, as in T12 ----
   leave(secret: string, back?: string) {
-    const intent = [...this.inner.intents.values()].find((row: Row) => row.client_secret === secret) as Row | undefined;
+    const intent = [...this.parts.intents.values()].find((row: Row) => row.client_secret === secret) as Row | undefined;
     if (!intent) return { error: { type: "invalid_request_error", code: "resource_missing", message: "No such payment_intent" } };
     if (!["requires_payment_method", "requires_confirmation", "requires_action"].includes(intent.status)) {
       return { error: { type: "invalid_request_error", code: "payment_intent_unexpected_state", message: "This payment can't be confirmed in its state.", payment_intent: intent } };
@@ -152,10 +154,10 @@ class BankSide extends Side {
   }
   /** The buyer's answer at the bank; gives the address the browser is sent back to. */
   decide(id: string, yes: boolean): string {
-    const intent = this.inner.intents.get(id) as Row;
+    const intent = this.parts.intents.get(id) as Row;
     if (intent.status !== "requires_action") throw new Error("SET-UP: the payment is " + intent.status);
     intent.next_action = null;
-    if (yes) { intent.status = "requires_confirmation"; this.inner.pay(intent, "card"); } else {
+    if (yes) { intent.status = "requires_confirmation"; this.parts.pay(intent, "card"); } else {
       Object.assign(intent, { status: "requires_payment_method", payment_method: null, last_payment_error: { code: "payment_intent_authentication_failure", type: "invalid_request_error",
         message: "The provided PaymentMethod has failed authentication. You can provide payment_method_data or a new PaymentMethod to attempt to fulfill this PaymentIntent again." } });
     }
@@ -390,7 +392,7 @@ export async function openClub(width = 390) {
     /** Until the windows' and the worker's own work has come to rest. */
     async quiet() {
       for (let calm = 0, was = ""; calm < 4;) {
-        const is = JSON.stringify([side.asked.length, side.facebook.length, windows.map(one => [one.asked.length, one.copies.length]), background.size]);
+        const is = JSON.stringify([side.requests.length, side.facebook.length, windows.map(one => [one.asked.length, one.copies.length]), background.size]);
         calm = is === was && !background.size ? calm + 1 : 0; was = is; await wait(windows.some(one => !one.page.isClosed()) ? 300 : 20);
       }
     },
@@ -406,8 +408,8 @@ export async function openClub(width = 390) {
     },
     /** For a failure's message: the ways the money went, never a judgement. */
     trace() {
-      return [`states: ${(db.prepare("SELECT status, provider_ref FROM leadgen_dyn_pay_attempts").all() as Row[]).map(row => row.status).join(",")}`, `subscriptions: ${side.cardCompany.subs.map(sub => side.cardCompany.status(sub)).join(",")}`,
-        `cuts ${side.cuts}`, `card company: ${side.asked.slice(-14).join(", ")}`, `refused: ${side.cardCompany.refused.join("; ")}`, `beyond the stand-in: ${[...side.cardCompany.beyond, ...side.unknown].join("; ")}`, `elsewhere: ${[...new Set(side.elsewhere)].slice(0, 5).join(", ")}`,
+      return [`ids: server ${side.facebook.map(one => one.event.event_id + " / " + one.event.custom_data?.transaction_id).join(", ")}; browser ${windows.flatMap(one => one.copies).map(one => one.name + " " + one.id).join(", ")}`, `states: ${(db.prepare("SELECT status, provider_ref FROM leadgen_dyn_pay_attempts").all() as Row[]).map(row => row.status).join(",")}`, `subscriptions: ${side.cardCompany.subs.map(sub => side.cardCompany.status(sub)).join(",")}`,
+        `cuts ${side.cuts}`, `card company: ${side.requests.slice(-14).join(", ")}`, `refused: ${side.cardCompany.refused.join("; ")}`, `beyond the stand-in: ${[...side.cardCompany.beyond, ...side.unknown].join("; ")}`, `elsewhere: ${[...new Set(side.elsewhere)].slice(0, 5).join(", ")}`,
         `windows: ${windows.map(one => one.asked.filter(row => /\/pay\/|\/events/.test(row.path)).slice(-5).map(row => `${row.path} ${row.status}`).join(", ") + " " + one.errors.join(";")).join(" || ")}`, `crashed: ${[...new Set(crashed)].slice(0, 4).join("; ")}`].join(" | ");
     },
     async close() {
