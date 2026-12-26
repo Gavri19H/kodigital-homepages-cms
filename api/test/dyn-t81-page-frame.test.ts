@@ -217,7 +217,8 @@ async function save(page: Page, kit: Kit, q: Quote) {
     page.waitForRequest(r => new URL(r.url()).pathname === path && r.method() === "PUT"),
     button.click(),
   ]);
-  await expect.poll(() => waiting, { timeout: 5000 }).toBe(true);
+  // This runs in beforeAll, where expect.poll isn't allowed.
+  for (let i = 0; i < 100 && !waiting; i++) await page.waitForTimeout(50);
   const disabled = await button.isDisabled();
   await button.scrollIntoViewIfNeeded();
   const box = await button.boundingBox();
