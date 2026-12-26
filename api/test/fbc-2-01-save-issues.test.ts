@@ -73,10 +73,13 @@ function mountOutline(content: LeadgenSectionContent, publicId: string | null, r
     expect(key).toBe("outline");
     impl.mount(root, studio);
   };
-  runInNewContext(outline.script, { document, window: { __LG_INSPECTOR__: { module, studio } }, fetch, setTimeout, clearTimeout });
+  const window: { __LG_INSPECTOR__: object; __studio?: { checks: { all(): { level: string; said: string }[] } } } = { __LG_INSPECTOR__: { module, studio } };
+  runInNewContext(outline.script, { document, window, fetch, setTimeout, clearTimeout });
   return {
     root, fetch, saveButton, select: studio.select,
     checks, topChip,
+    // The lines of the menu behind Checks (T119): it takes them from here.
+    listed: () => Array.from(window.__studio!.checks.all(), row => row.level + ": " + row.said),
     general: root.querySelector("[data-outline-general]")!,
     marks: (qid: string) => root.querySelectorAll(`[data-outline-qid="${qid}"] [data-outline-issue]`),
     emit: (name: string, detail?: unknown) => listeners.get(name)!(detail),
@@ -160,7 +163,10 @@ describe.skipIf(!hasSqlite)("contract C2, L2-01 — save issues in the Outline",
     await vi.advanceTimersByTimeAsync(400);
     expect(view.marks("vehicle")).toHaveLength(0);
     expect(view.marks("note")[0]!.textContent).toBe(local[0]!.message);
-    expect(view.checks()).toBe("1 issue");
+    // T119: a hint stands in the menu, isn't counted and takes the ✓ away.
+    expect(view.checks()).toBe("Open Checks");
+    expect(view.topChip.textContent.trim()).toBe("Checks");
+    expect(view.listed()).toEqual(["warning: Review the note"]);
     local.pop();
     view.emit("change");
     await vi.advanceTimersByTimeAsync(400);
@@ -177,13 +183,20 @@ describe.skipIf(!hasSqlite)("contract C2, L2-01 — save issues in the Outline",
     choices.push(wagon, { label: "Van", value: "van", analytics_id: "van", imageMediaId: "van.jpg" });
     local.push({ qid: "intro", message: "Review the introduction" });
     view.emit("change");
-    expect(view.checks()).toBe("1 issue");
+    expect(view.checks()).toBe("Save to check");
+    expect(view.listed()).toEqual(["warning: Review the introduction"]);
     const save = await call(db, "POST", sections, { ...sectionFields, section_name: "", headline_text: "", content_json: content });
     expect(save.status).toBe(400);
     const fields = save.json.fields as Record<string, string>;
     expect(Object.keys(fields)).toHaveLength(4);
     view.emit("save-refused", { status: save.status, ...save.json });
-    expect(view.checks()).toBe("5 issues");
+    // The four refusals count, the hint beside them stands in the menu only (T119).
+    expect(view.checks()).toBe("4 issues");
+    const listed = view.listed();
+    expect(listed.filter(line => line.startsWith("block: "))).toHaveLength(4);
+    expect(listed).toEqual(expect.arrayContaining(["block: Section name missing. Enter a name.", "block: " + fields.headline_text,
+      "block: Wagon — " + fields[altField], "warning: Review the introduction"]));
+    expect(listed).toHaveLength(5);
     expect(view.general.hidden).toBe(false);
     expect(view.general.textContent).toContain(fields.section_name);
     expect(view.general.textContent).toContain(fields.headline_text);
@@ -298,17 +311,24 @@ describe.skipIf(!hasSqlite)("contract C2, L2-01 — save issues in the Outline",
     expect(view.checks()).toBe("3 issues");
   });
 
-  it("shows a fieldless server error on the section and never calls an unavailable check clean", async () => {
+  it("says that the checks are not loaded on a fieldless server error and never calls an unavailable check clean", async () => {
     const { content } = vehicleSection();
     const view = mountOutline(content, "missing", check);
     await vi.advanceTimersByTimeAsync(400);
-    expect(view.general.textContent).toBe("Not Found");
-    expect(view.checks()).toBe("1 issue");
+    const notLoaded = () => {
+      expect(view.checks()).toBe("Checks not loaded. Press Check again.");
+      expect(view.topChip.textContent.trim(), "no number and no ✓").toBe("Checks");
+      expect(view.listed()).toEqual([]);
+      expect(view.general.hidden, "no word of the server").toBe(true);
+    };
+    notLoaded();
     expect(view.root.querySelectorAll("[data-outline-issue]")).toHaveLength(0);
     view.fetch.mockRejectedValueOnce(new Error("offline"));
     view.emit("change");
+    expect(view.checks(), "asked again").toBe("Checking…");
     await vi.advanceTimersByTimeAsync(400);
-    expect(view.checks()).toBe("Could not check this section");
+    expect(view.fetch).toHaveBeenCalledTimes(2);
+    notLoaded();
   });
 
   it.skipIf(!existsSync(liveCopy) && process.env.REQUIRE_LIVE_COPY !== "1")(

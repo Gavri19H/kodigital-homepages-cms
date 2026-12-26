@@ -17,7 +17,7 @@ const ORIGIN = "https://studio.test";
 type Obj = Record<string, any>;
 
 describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the Studio's top bar and Preview", () => {
-  let db: SqliteDb, browser: Browser, page: Page, used = "", unused = "", blocked = "", failPages = false;
+  let db: SqliteDb, browser: Browser, page: Page, used = "", unused = "", blocked = "", harbour = "", failPages = false;
   // The two checks of a section: planted answers, and how many were asked for and given.
   type Side = "save" | "publish";
   type Answer = { status: number; body: unknown; after?: number } | "fails";
@@ -49,6 +49,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the Studi
     [used, unused] = [await section("Used screen"), await section("Lonely screen")];
     blocked = await section("Blocked screen", [{ type: "TextBlock", question_id: "q_copy", props: { text: "Dear {{nobody}}" } }]);
     const quote = await send("POST", "/quotes", { quote_name: "Harbour quote", funnel_name: "Harbour funnel", activity: "Sample", verticals: ["Sample"], status: "active" });
+    harbour = quote.public_id;
     await send("PUT", `/variants/${quote.funnels[0].variants[0].public_id}`, { pages: [{ name: "One", slots: [{ kind: "fixed", section_id: used }] }, { name: "Two", slots: [{ kind: "fixed", section_id: blocked }] }] });
     browser = await chromium.launch();
   }, 120_000);
@@ -109,14 +110,19 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the Studi
   const drawn = () => bar().evaluate(el => [...(el as any).querySelectorAll("*")].filter((e: any) => { const b = e.getBoundingClientRect(); return e.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && b.width > 0 && b.height > 0; }).length);
 
   // Two scripts write the chip: one asks what stops a save, the other what stops publishing. The person sees one number and one list.
+  // T119: the list has no pills any more. Its lines are counted by their marks, and its status line says which answer is missing.
   describe("the Checks chip and the Checks list say the same", () => {
     const LATE = 1_500;
     const FINE: Answer = { status: 200, body: { ok: true } }, NOTHING: Answer = { status: 200, body: { findings: [] } };
-    const found = (message: string, level = "block"): Answer => ({ status: 200, body: { findings: [{ rule: "raw_code", level, message, section: used, qid: "q_next", tab: "content", key: `raw_code.${message}` }] } });
+    const found = (message: string, level = "block"): Answer => ({ status: 200, body: { findings: [{ rule: "raw_code", level, message, section: used, qid: "q_next", tab: "content", key: `raw_code.${message}`,
+      quote: harbour, quote_name: "Harbour quote" }] } }); // the server names the quote on every finding
     const refused = (message: string): Answer => ({ status: 400, body: { error: "Validation failed", fields: { "content.components[1].props.label": message } } });
     const later = (answer: Answer): Answer => answer === "fails" ? answer : { ...answer, after: LATE };
     const chip = async () => (await bar().locator("[data-studio-validation-chip]").innerText()).trim();
-    const count = async (level: string) => Number(/\d+/.exec((await page.locator(`[data-check-count="${level}"]`).textContent())!)![0]);
+    const LOST = "Checks not loaded. Press Check again.";
+    /** The findings in the list, those in a funnel's fold too. */
+    const count = (level: string) => page.locator(`[data-check-rows] li[data-level="${level}"]`).count();
+    const status = async () => (await page.locator("[data-check-status]").textContent())!.trim();
     /** Both checks have answered, and nobody asks again (the Studio asks 0.4 seconds after an edit). */
     const quiet = async () => {
       for (let still = 0, last = -1, i = 0; still < 8; i++) {
@@ -127,7 +133,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the Studi
       }
     };
     const edit = async () => { await atTheEnd(); await page.keyboard.type("m"); };
-    const now = async () => ({ chip: await chip(), blocked: await count("block"), warnings: await count("warning") });
+    const now = async () => ({ chip: await chip(), blocked: await count("block"), warnings: await count("warning"), status: await status() });
     const rows = (text: string) => page.locator("[data-check-rows] > *").filter({ hasText: text }).count();
     /** Every text the chip has shown since the page opened. */
     const shown = () => page.evaluate(() => (globalThis as any).p07chip as string[]);
@@ -146,66 +152,78 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the Studi
 
     it.each([["the save check", {}], ["the publish check", { publish: later(found("Nobody knows this word")) }]])("something stops publishing and %s answers last: Checks (1), never ✓", async (_last, late) => {
       await start({ save: FINE, publish: found("Nobody knows this word"), ...late });
-      expect(await now()).toEqual({ chip: "Checks (1)", blocked: 1, warnings: 0 });
+      expect(await now()).toEqual({ chip: "Checks (1)", blocked: 1, warnings: 0, status: "" });
       expect(await rows("Nobody knows this word")).toBe(1);
       expect(await shown()).not.toContain("Checks ✓");
     }, 60_000);
 
     it.each([["the publish check", { publish: later(NOTHING) }], ["the save check", { save: later(refused("This label is too long")) }]])("something stops the save and %s answers last: the list shows it and counts it", async (_last, late) => {
       await start({ save: refused("This label is too long"), publish: NOTHING, ...late });
-      expect(await now()).toEqual({ chip: "Checks (1)", blocked: 1, warnings: 0 });
+      expect(await now()).toEqual({ chip: "Checks (1)", blocked: 1, warnings: 0, status: "" });
       expect(await rows("This label is too long")).toBe(1);
       planted = { save: FINE, publish: NOTHING };
       await edit();
       await quiet();
-      expect(await now(), "after the fix").toEqual({ chip: "Checks ✓", blocked: 0, warnings: 0 });
+      expect(await now(), "after the fix").toEqual({ chip: "Checks ✓", blocked: 0, warnings: 0, status: "" });
       expect(await rows("This label is too long")).toBe(0);
+      expect(await rows("Nothing to fix here.")).toBe(1);
     }, 60_000);
 
     it("✓ comes only when both have answered", async () => {
       await start({ save: FINE, publish: later(NOTHING) });
-      expect(await now()).toEqual({ chip: "Checks ✓", blocked: 0, warnings: 0 });
+      expect(await now()).toEqual({ chip: "Checks ✓", blocked: 0, warnings: 0, status: "" });
       planted = { save: later(FINE), publish: NOTHING };
       await edit();
       await page.waitForTimeout(700); // asked again, not answered yet
-      expect(await chip()).toBe("Checks");
+      expect(await now()).toEqual({ chip: "Checks", blocked: 0, warnings: 0, status: "Checking…" });
+      expect(await rows("Nothing to fix here.")).toBe(0);
+      await quiet();
+      expect(await now()).toEqual({ chip: "Checks ✓", blocked: 0, warnings: 0, status: "" });
     }, 60_000);
 
     it.each(["publish", "save"] as const)("no ✓ when the %s check can't be reached", async side => {
       await start({ save: FINE, publish: NOTHING, [side]: "fails" });
-      expect(await now()).toEqual({ chip: "Checks", blocked: 0, warnings: 0 });
+      expect(await now()).toEqual({ chip: "Checks", blocked: 0, warnings: 0, status: LOST });
+      expect(await rows("Nothing to fix here."), "nothing is called fine").toBe(0);
       expect(await shown()).not.toContain("Checks ✓");
     }, 60_000);
 
     it.each([["the same message counts once", "This label is too long", 1], ["two messages count twice", "Nobody knows this word", 2]])("from both checks: %s", async (_name, message, n) => {
       await start({ save: refused("This label is too long"), publish: found(message) });
-      expect(await now()).toEqual({ chip: `Checks (${n})`, blocked: n, warnings: 0 });
+      expect(await now()).toEqual({ chip: `Checks (${n})`, blocked: n, warnings: 0, status: "" });
       expect(await rows("This label is too long")).toBe(1);
       expect(await rows(message)).toBe(1);
     }, 60_000);
 
     it("a passed line stands in the list and counts nowhere", async () => {
       await start({ save: FINE, publish: found("Every screen has a way forward", "ok") });
-      expect(await now()).toEqual({ chip: "Checks ✓", blocked: 0, warnings: 0 });
+      expect(await now()).toEqual({ chip: "Checks ✓", blocked: 0, warnings: 0, status: "" });
       expect(await rows("Every screen has a way forward")).toBe(1);
+    }, 60_000);
+
+    it("a warning stands in the list, isn't counted and takes the ✓ away", async () => {
+      await start({ save: FINE, publish: found("This picture is small", "warning") });
+      expect(await now()).toEqual({ chip: "Checks", blocked: 0, warnings: 1, status: "" });
+      expect(await rows("This picture is small")).toBe(1);
+      expect(await shown()).not.toContain("Checks ✓");
     }, 60_000);
 
     it("the server's own answers: a word nobody knows, on opening, after an edit and after the fix", async () => {
       await open(blocked, 1280);
       await quiet();
-      const items = await count("block") + await count("warning");
       expect(await count("block"), "the list holds the unknown word").toBe(1);
-      expect(await chip(), "on opening").toBe(`Checks (${items})`);
+      expect(await chip(), "on opening").toBe("Checks (1)");
       await edit();
       await quiet();
-      expect(await chip(), "after an edit").toBe(`Checks (${items})`);
+      expect(await chip(), "after an edit").toBe("Checks (1)");
       // The word is mended in the store, and the person asks for the check again.
       db.prepare("UPDATE leadgen_sections SET content_json = replace(content_json, ' {{nobody}}', '') WHERE public_id = ?").run(blocked);
       await bar().locator("[data-studio-validation-chip]").click();
       await page.getByRole("button", { name: "Check again" }).click();
       await quiet();
       expect(await count("block"), "after the fix").toBe(0);
-      expect(await chip(), "after the fix").toBe(items > 1 ? `Checks (${items - 1})` : "Checks ✓");
+      expect(await status(), "after the fix").toBe("");
+      expect(await chip(), "after the fix").toBe(await count("warning") ? "Checks" : "Checks ✓");
     }, 60_000);
   });
 
