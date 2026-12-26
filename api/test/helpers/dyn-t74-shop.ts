@@ -160,7 +160,12 @@ export async function startShop() {
     await page.goto(`${site}/lg/${q.slug}?lg_test=${encodeURIComponent(token)}`);
     const reads = async () => ((await page.locator("body").innerText()) as string).replace(/\s+/g, " ").trim();
     const named = (name: string) => page.getByRole("button", { name, exact: true }).filter({ visible: true }).first();
-    const typeInto = async (label: string, value: string) => { const box = page.getByLabel(label).filter({ visible: true }).first(); await box.click(); await box.pressSequentially(value, { delay: 10 }); };
+    /** Types into a question's box, found by its question. */
+    const typeInto = async (question: string, value: string) => {
+      const box = page.locator(`[data-question-id="${question}"] input, input[data-question-id="${question}"]`).filter({ visible: true }).first();
+      await box.click({ timeout: 8000 }).catch(async (error: Error) => { await picture(page, "x-no-box-" + q.slug); throw new Error(`SET-UP: no box for ${question} at ${page.url().split("?")[0]}: ${(await reads()).slice(0, 300)} | ${errors.slice(-3).join(" | ")} | ${error.message.slice(0, 120)}`); });
+      await box.pressSequentially(value, { delay: 10 });
+    };
     return { page, reads, named, typeInto,
       email: `buyer${++visits}-${Date.now()}@example.com`,
       async press(name: string) { await named(name).click(); },

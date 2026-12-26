@@ -60,10 +60,9 @@ describe.skipIf(!hasBrowser).each(WIDTHS)("T74.4 The timer's links and report na
   /** The links under 'Also when this timer runs or ends', as they stand there once loaded. */
   async function links(quote: Quote) {
     await openTimer(quote);
-    if (!await op.page.getByText(FOLD).filter({ visible: true }).count()) for (const tab of ["Action", "Content"]) { await op.tab(tab); if (await op.page.getByText(FOLD).filter({ visible: true }).count()) break; }
-    const summary = op.page.locator("summary:visible").filter({ hasText: FOLD });
-    if (await summary.count()) await op.unfold(FOLD);
-    const all = op.page.locator("details, [data-insp-control], section, fieldset").filter({ hasText: FOLD }).filter({ visible: true }).last().getByRole("link").filter({ visible: true });
+    // No fold of its own: it stands as a heading inside Content › After.
+    await op.unfold(/^\s*After\s*$/);
+    const all = op.page.locator("[data-insp-control]:visible").filter({ hasText: FOLD }).last().getByRole("link").filter({ visible: true });
     await expect.poll(() => all.count(), { timeout: 8000 }).toBeGreaterThan(0);
     await op.page.waitForTimeout(800);
     return all;
@@ -99,7 +98,7 @@ describe.skipIf(!hasBrowser).each(WIDTHS)("T74.4 The timer's links and report na
   it("row 5: North's Clock with the whole Timer in view: Log gets exactly one POST: Seen, offer_clock, a number", async () => {
     const from = shop.log.length, visit = await shop.visitor(north().quote, width);
     try {
-      await visit.typeInto("Email", visit.email); await visit.press("Continue");
+      await visit.typeInto("q_email", visit.email); await visit.press("Continue");
       const timer = visit.page.locator('[data-question-id="c_timer"]'); await timer.waitFor();
       const box = (await timer.boundingBox())!; expect([box.y >= 0, box.y + box.height <= 900], "SET-UP: fully visible").toEqual([true, true]);
       for (let n = -1, still = 0; still < 5; still++) { await wait(1000); if (shop.log.length !== n) { n = shop.log.length; still = 0; } }

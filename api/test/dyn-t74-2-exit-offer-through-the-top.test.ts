@@ -45,7 +45,7 @@ describe.skipIf(!hasBrowser).each(WIDTHS)("T74.2 Leave through the top, at %i", 
   const now = (cents: string) => expect.poll(prices, { timeout: 15_000 }).toEqual([cents]);
   async function toPay(price = true, before?: (page: Visit["page"]) => Promise<unknown>) {
     visit = await shop.visitor(quote, width, before);
-    await visit.typeInto("Email", visit.email); await visit.typeInto("Nickname", "Jo");
+    await visit.typeInto("q_email", visit.email); await visit.typeInto("q_nick", "Jo");
     await visit.page.mouse.move(width / 2, 450);
     await visit.press("Continue");
     await visit.page.locator('[data-question-id="p_words"]').waitFor();
