@@ -142,7 +142,7 @@ export const module: StudioModule = {
     [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line:is([data-outline-selected],:has(>[data-outline-selected]))>:is([data-outline-handle],[data-outline-count],[data-outline-row]>[data-outline-words]),[data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line:is([data-outline-selected],:has(>[data-outline-selected])) [data-outline-words]{color:#cfe0f2}
     [data-builder-studio] .studio-cell-library .studio-outline [data-outline-words]{flex:1 1 0;min-width:0;margin-inline-start:2px}
     @media(max-width:900px){[data-builder-studio] aside.studio-cell-library:has([data-part-palette][open]){max-height:none;overflow:visible}
-      [data-builder-studio] aside.studio-cell-library:not(:has([data-part-palette][open])){max-height:300px}}
+      [data-builder-studio] .studio-cell-library .studio-outline [data-outline-parts]{max-height:calc(13 * 23px);overflow:auto}}
     [data-builder-studio] .studio-cell-library .studio-outline-tools[hidden]{display:none}
     [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line>.studio-outline-tools{flex:0 0 24px}
     [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line>.studio-outline-tools summary{list-style:none;padding:0 4px;font:600 11.5px/17px var(--a-font);width:24px;min-width:24px;color:inherit;background:none;border:0;cursor:pointer}
@@ -1971,7 +1971,7 @@ export const module: StudioModule = {
           var choice = choices && choices[Number(match[2])];
           choiceName = (choice && choice.label) || 'Choice ' + (Number(match[2]) + 1);
         }
-        return { level: 'block', field: field, path: part && part.path, qid: (node && node.question_id) || null, message: 'Check this part.', choice: choiceName };
+        return { level: 'block', field: field, path: part && part.path, qid: (node && node.question_id) || null, message: typeof fields[field] === 'string' && fields[field] || 'Check this part.', choice: choiceName };
       });
     }
     function syncTopChip() {
@@ -1985,7 +1985,7 @@ export const module: StudioModule = {
     }
     function renderIssues() {
       var issues = saveOnly.concat(checked.filter(function (issue) {
-        return !saveOnly.some(function (saved) { return saved.field === issue.field; });
+        return !saveOnly.some(function (saved) { return saved.field === issue.field && saved.message === issue.message; });
       }));
       studio.issues().forEach(function (local) {
         if (!issues.some(function (issue) { return issue.qid === local.qid && issue.message === local.message; })) issues.push(local);
@@ -1998,7 +1998,7 @@ export const module: StudioModule = {
         // The path distinguishes missing or duplicate IDs. The ID follows a moved part.
         var rows = rowsByPath[issue.path];
         if (!rows || rows[0].getAttribute('data-outline-qid') !== issue.qid) rows = issue.qid && rowsById[issue.qid];
-        var text = issue.choice ? issue.choice + ' — ' + issue.message : issue.message;
+        var text = issue.level === 'block' ? 'Check this part.' : issue.choice ? issue.choice + ' — ' + issue.message : issue.message;
         if (!rows) { if (!issue.fix_url && !issue.fromSave) messages.push(text); return; }
         rows.forEach(function (row) {
           var mark = rowLabel(text, issue.qid);
@@ -2049,6 +2049,7 @@ export const module: StudioModule = {
       refreshParts(state);
       idleText = state.public_id ? 'Checking…' : 'Save to check';
       if (state.public_id) checked = [];
+      saveOnly = saveOnly.filter(function (issue) { return issue.field !== 'content_json' && issue.field.indexOf('content.') !== 0; });
       scheduleCheck(state.public_id);
       renderIssues();
       // markDirty emits change before the Studio repaints its structural-only chip.
@@ -2097,9 +2098,7 @@ export const module: StudioModule = {
       saveOnly = [];
       refusalIssues(detail, submitted).forEach(function (issue) {
         issue.fromSave = true;
-        // A content-only check cannot clear a refusal about an unsent form field.
-        if (issue.field === 'content_json' || issue.field.indexOf('content.') === 0) checked.push(issue);
-        else saveOnly.push(issue);
+        saveOnly.push(issue);
       });
       renderIssues();
     });

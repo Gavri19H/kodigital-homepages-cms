@@ -33,7 +33,7 @@ export function workspaceHeader(view: StudioSectionView, summary: StudioMappingS
     <div data-studio-module-region="${preview.region}" data-studio-module="${preview.key}">${preview.html(inspector, { actions, archive })}</div>
     ${end}
   </div>
-  <div data-section-feedback><div data-usage-failure role="alert" hidden>Usage not loaded. Try again. <button type="button">Retry</button></div></div>
+  <div data-section-feedback>${view.public_id ? `<div data-usage-failure role="alert" hidden>Usage not loaded. Try again. <button type="button">Retry</button></div>` : ""}</div>
   ${previewOverlayHtml}`;
 }
 
@@ -269,8 +269,6 @@ window.__studio.more = { add: function (entry) {
     return el;
   }
   function draw(rows, liveIds) {
-    rows = funnelUsageRows(rows);
-    showUsageCount(latestUsage, rows);
     var quotes = [], byQuote = Object.create(null);
     rows.forEach(function (row) {
       var quote = byQuote[row.quote_public_id];
@@ -308,15 +306,14 @@ window.__studio.more = { add: function (entry) {
   chip.addEventListener('click', function () {
     show(list.hidden);
     if (list.hidden) return;
-    var request = latestUsage = ++usageRead;
+    var request = ++latestUsage;
     list.textContent = '';
     add(list, 'p', 'Loading…');
-    saveGuardJson('sections/' + encodeURIComponent(state.public_id) + '/usage').then(function (body) {
-      return liveVariantRows(body.usage.variants, body.live_funnels).then(function (live) {
-        var ids = distinctUsage(live, 'funnel_public_id');
-        ids.quotes = distinctUsage(live, 'quote_public_id');
-        if (request === latestUsage && !list.hidden) draw(body.usage.variants, ids);
-      });
+    loadUsage(true).then(function (usage) {
+      if (!usage || request !== latestUsage || list.hidden) return;
+      var ids = distinctUsage(usage.live, 'funnel_public_id');
+      ids.quotes = distinctUsage(usage.live, 'quote_public_id');
+      draw(usage.rows, ids);
     }).catch(function () {
       if (request !== latestUsage || list.hidden) return;
       list.textContent = '';

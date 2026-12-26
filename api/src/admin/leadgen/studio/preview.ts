@@ -478,47 +478,37 @@ export const module = {
             protect(tag.getBoundingClientRect());
           }
           if (picked) {
-            // Keep the name on this frame. Try each corner flush, then
-            // straddling the line. Leave room for the corner resize handles.
-            function corner(x, above) {
-              x = Math.max(left, Math.min(right - w, x));
-              for (var inset = 0; inset <= h / 2; inset++) {
-                var y = above ? anchor.top - h + inset : anchor.bottom - inset;
-                if (y < top || y + h > bottom) continue;
-                if (blocked.some(function (r) {
-                  return r.left < x + w + 1 && r.right > x - 1 && r.top < y + h + 1 && r.bottom > y - 1;
-                })) continue;
-                show(x, y);
-                return true;
-              }
-              return false;
-            }
+            // Outside corners in reading order, then the upper left of the frame.
             var pad = Math.min(6, Math.max(0, (anchor.width - w) / 2));
-            var first = anchor.left + pad, last = anchor.right - w - pad;
-            if (corner(first, true) || corner(last, true) ||
-                corner(first, false) || corner(last, false)) return;
+            var first = Math.max(left, Math.min(right - w, anchor.left + pad));
+            var last = Math.max(left, Math.min(right - w, anchor.right - w - pad));
+            function corner(x, y) {
+              if (y < top || y + h > bottom || blocked.some(function (r) {
+                return r.left < x + w && r.right > x && r.top < y + h && r.bottom > y;
+              })) return false;
+              show(x, y);
+              return true;
+            }
+            if (corner(first, anchor.top - h) || corner(last, anchor.top - h) ||
+                corner(first, anchor.bottom) || corner(last, anchor.bottom)) return;
+            if (anchor.top >= top && anchor.top <= bottom) {
+              show(first, Math.max(top, Math.min(bottom - h, anchor.top - h / 2)));
+            }
+            return;
           }
           var ideal = Math.max(top, Math.min(bottom - h, near ? near.top - h / 2 : anchor.top - h - 2));
           var preferred = near ? near.left + 2 : anchor.left;
           var rows = [ideal, top, bottom - h];
-          if (picked) rows.push(anchor.top - h, anchor.bottom);
           blocked.sort(function (a, b) { return a.left - b.left; });
           blocked.forEach(function (r) { rows.push(r.top - h - 1, r.bottom + 1); });
           rows.sort(function (a, b) { return Math.abs(a - ideal) - Math.abs(b - ideal); });
           for (var i = 0; i < rows.length; i++) {
             var row = rows[i];
-            // Clipped or occupied corners can still leave a clear edge.
-            if (picked && (row + h < anchor.top || row > anchor.bottom)) continue;
             if (row < top || row + h > bottom) continue;
-            var start = picked ? Math.max(left, Math.min(anchor.left, right - w)) : left, best = null;
+            var start = left, best = null;
             function gap(end) {
-              if (picked) end = Math.min(end, Math.max(anchor.right, anchor.left + w));
               if (end - start < w) return;
               var at = Math.max(start, Math.min(end - w, preferred));
-              if (picked && row > anchor.top && row + h < anchor.bottom && at > anchor.left) {
-                if (end < anchor.right) return;
-                at = end - w;
-              }
               if (best === null || Math.abs(at - preferred) < Math.abs(best - preferred)) best = at;
             }
             blocked.forEach(function (r) {
