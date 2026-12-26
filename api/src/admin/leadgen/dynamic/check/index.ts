@@ -21,6 +21,7 @@ import { RULES as LAYOUT_RULES } from "./layout";
 import { isLiveQuote, levelFor, liveChangeRows, publishLevel, publishStateOf } from "./live";
 import { lostPartnerFields } from "./lost-partner-fields";
 import { RULES as PAYMENT_RULES } from "./payment";
+import { deletedDestinations } from "./destinations";
 import { popupOpeners, RULES as POPUP_RULES } from "./popups";
 import { RULES as READABLE_RULES, textReadable } from "./readable";
 import { sameSaveName } from "./save-names";
@@ -298,7 +299,7 @@ const duplicateScreens: CheckRule = async (model, { db }) => {
 
 export const CHECK_RULES: readonly CheckRule[] = [
   ...TRAP_RULES, ...SCREEN_RULES, ...POPUP_RULES, ...CODE_RULES, ...PAYMENT_RULES, liveChangeRows, timerWaiting,
-  ...READABLE_RULES, pictureSizes, duplicateScreens, sameSaveName, lostPartnerFields,
+  ...READABLE_RULES, pictureSizes, duplicateScreens, sameSaveName, lostPartnerFields, deletedDestinations,
   ...JUMP_RULES, ...SWITCH_RULES, ...LAYOUT_RULES,
 ];
 

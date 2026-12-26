@@ -98,6 +98,7 @@ import {
   validateClientModeConstraints,
   validateOfferCapFields,
   validateOfferCreate,
+  orderProblem,
   validateRegionRule,
   type FieldErrors,
   type LeadgenDynamicEligibilityVerdict,
@@ -1163,7 +1164,7 @@ interface PlacementInput {
 // Validate the provided scalar PATCH fields into a column→value map. Enum /
 // type / URL / template guards run per field; merged-state rules (flag combo,
 // cap coherence, client mode) run in the handler over the merge result.
-export function collectScalarUpdates(body: Record<string, unknown>, errors: FieldErrors): Map<string, unknown> {
+export function collectScalarUpdates(body: Record<string, unknown>, errors: FieldErrors, storedOrder?: number | null): Map<string, unknown> {
   const updates = new Map<string, unknown>();
 
   for (const key of ["offer_name", "activity", "vertical"] as const) {
@@ -1229,7 +1230,10 @@ export function collectScalarUpdates(body: Record<string, unknown>, errors: Fiel
       updates.set(key, null);
       continue;
     }
-    if (typeof v !== "number" || !Number.isInteger(v)) {
+    const orderIssue = key === "static_order" ? orderProblem("Order", v, storedOrder) : null;
+    if (orderIssue !== null) {
+      errors[key] = orderIssue;
+    } else if (typeof v !== "number" || !Number.isInteger(v)) {
       errors[key] = `${key} must be an integer`;
     } else if ((key === "cap_amount" || key === "cap_fallback_offer_id") && v <= 0) {
       errors[key] = `${key} must be a positive integer`;
@@ -1447,14 +1451,14 @@ function collectHeaderInputs(raw: unknown, errors: FieldErrors): HeaderInput[] |
 // §10.4 region rules (replace-set): validated by the Stage-A validator; an
 // incoming row may carry its existing lgrr_ public_id (preserved across the
 // replace), new rows mint a fresh one at write.
-function collectRegionRuleInputs(raw: unknown, errors: FieldErrors): RegionRuleInput[] | null {
+function collectRegionRuleInputs(raw: unknown, errors: FieldErrors, stored: ReadonlyMap<unknown, number>): RegionRuleInput[] | null {
   if (!Array.isArray(raw)) {
     errors["region_rules"] = "region_rules must be an array";
     return null;
   }
   const out: RegionRuleInput[] = [];
   raw.forEach((item, index) => {
-    const { errors: ruleErrors, value } = validateRegionRule(item);
+    const { errors: ruleErrors, value } = validateRegionRule(item, isRecord(item) ? stored.get(item["public_id"]) : undefined);
     if (value === null) {
       for (const [field, message] of Object.entries(ruleErrors)) {
         errors[`region_rules[${index}].${field}`] = message;
@@ -1666,10 +1670,13 @@ export async function patchOfferHandler(c: AdminContext): Promise<Response> {
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
 
   const errors: FieldErrors = {};
-  const updates = collectScalarUpdates(body, errors);
+  const updates = collectScalarUpdates(body, errors, existing.static_order);
   const headerInputs = body["headers"] !== undefined ? collectHeaderInputs(body["headers"], errors) : null;
-  const ruleInputs =
-    body["region_rules"] !== undefined ? collectRegionRuleInputs(body["region_rules"], errors) : null;
+  const ruleInputs = body["region_rules"] !== undefined
+    ? collectRegionRuleInputs(body["region_rules"], errors, new Map((await c.env.DB.prepare(
+      "SELECT public_id, priority FROM leadgen_offer_region_rules WHERE offer_id = ?",
+    ).bind(existing.id).all<{ public_id: string; priority: number }>()).results.map((r) => [r.public_id, r.priority])))
+    : null;
   const placementInputs =
     body["placements"] !== undefined ? collectPlacementInputs(body["placements"], errors) : null;
 

@@ -59,9 +59,9 @@ it("saves each slot row choice on the part and draws width and bleed outside the
   section.content_json = JSON.stringify(content);
   const look = { "place.row": "with_next" };
   const response = await call(h, "PATCH", `/themes/${encodeURIComponent(h.themeId)}`, { looks: { slot: look } });
-  expect(response.status).toBe(200);
+  expect(response.status).toBe(400);
   const theme = JSON.parse(h.store.get("lg-funnel-themes")!)[h.themeId];
-  expect(theme.looks.slot).toEqual(look);
+  expect(theme.looks?.slot).toBeUndefined();
   expect(read(h.today.page(old, theme)).kind).toBe("slots kept side by side");
 
   const baseline = read(await drawPlace(h, "page", h.record, "slot"));

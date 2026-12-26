@@ -4618,11 +4618,17 @@ ${allowFallback ? `  redirectUrlEl.addEventListener('input', populateOfferSelect
   }
   function closeModal() { modal.hidden = true; editingPublicId = null; }
 
+  // As typed: the save refuses what is no whole number from 0. Only an empty box is 100 (a number box hides text: badInput).
+  function typedPriority() {
+    if (priorityEl.value !== '') { return Number(priorityEl.value); }
+    return priorityEl.validity && priorityEl.validity.badInput ? 'not a number' : 100;
+  }
+
   function collectBody() {
     var body = {
       rule_name: nameEl.value,
       rule_type: typeEl.value,
-      priority: num(priorityEl.value) || 100,
+      priority: typedPriority(),
       status: statusEl.value,
       match_mode: matchEl.value,
       conditions_json: parseCondOut()
