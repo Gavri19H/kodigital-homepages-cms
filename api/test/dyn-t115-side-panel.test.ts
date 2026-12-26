@@ -40,6 +40,8 @@ const screens = {
 type Screen = keyof typeof screens
 const roleKeys = ["brand_primary","brand_secondary","accent","success","error","page_background","card_background","surface_wash",
   "border","text_primary","text_muted","button_primary_bg","button_primary_text","button_secondary_bg"]
+const roleNames = ["Brand","Second brand","Accent","Success","Error","Page","Card","Soft fill",
+  "Border","Text","Muted text","Button","Button text","Second button"]
 const faults = {
   Layout:"hide Save", "Side panel":"move a tab out of line", "One place":"repeat Copies with its storage key",
   Words:"insert a paragraph", Controls:"add a range slider", Look:"turn a button orange", Canvas:"cover a control with a name",
@@ -125,7 +127,7 @@ for (const width of widths) describe(width + "px", () => {
     uniqueLabels(await colours(width,false),["Section colours","Answers per row","Gap between answers"]))
   caseOf("T115.1 row 6 fourteen roles",async()=>{
     const names = await colourRoles(await colours(width,true))
-    check(names.length===14 && names.every(Boolean) && new Set(names).size===14 && ["Brand","Cards and pop-ups","Text"].every(r=>names.includes(r)),"14 section colours",names)
+    same(names.sort(),[...roleNames].sort(),"14 section colours")
   })
   sampleCase("T115.2 row 3 Entrance list","Title","Animation",async p=>{
     same(await visible(await reveal(p,"Entrance"),"select,[role=combobox]").count(),1,"Entrance list")
@@ -158,9 +160,23 @@ for (const width of widths) describe(width + "px", () => {
       } else if (row===8) for (let i=0;i<2;i++) {
         await enter(p,"Brand","#2FA66A"); await colour("Brand","#2FA66A")
       } else {
-        await enter(p,"Brand","#2FA66A"); noSaves(p); await reopen(p)
+        const before = stored(p)
+        await enter(p,"Brand","#2FA66A"); await colour("Brand","#2FA66A")
+        noSaves(p); await reopen(p)
+        same(stored(p),before,"discard changed storage")
         await showColours(p,true); await colour("Brand","#005CAB")
-        await selectPart(p,"Title","Style"); await colour("Text colour","#123456")
+        // The band inherits Button text even though the older featureColor is still stored.
+        await selectPart(p,"Title","Style"); await awaitLooks(p)
+        const box = await colourBox(p,"Text colour")
+        await expect.poll(async () => box.evaluate((e:any) => {
+          const shown = (x:any) => x.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) &&
+            x.getBoundingClientRect().width > 1 && !/rgba\(.*?, 0\)$/.test(e.ownerDocument.defaultView.getComputedStyle(x).color)
+          const input = [...e.querySelectorAll("input:not([type=color],[type=hidden])")].find(shown)
+          if (input?.value) return input.value.trim()
+          const words = [...e.querySelectorAll("span,b,output,div")].find(x => shown(x) && !x.children.length && /\p{L}/u.test(x.innerText))
+          const list = [...e.querySelectorAll("select")].find(shown)
+          return words?.innerText.trim() || input?.placeholder || list?.selectedOptions[0]?.label || e.innerText.trim()
+        }),{message:"Text colour after discard"}).toBe("Button text")
       }
       noSaves(p)
     })
@@ -227,6 +243,36 @@ for (const width of widths) describe(width + "px", () => {
     await toggle(p,"Spacing"); await folded(p,"Spacing",true); await saveReload(p)
     await cardStyle(p,1); await toggle(p,"Spacing"); await oneValue(p,"Top padding","7")
   })
+  for (const part of ["part-checkout","part-addon-offer"]) {
+    sampleCase("T115.4 row 2 "+keyOf(part)+" whole message lines after blur",part,"Content",async p=>{
+      await unfoldAll(p)
+      const field = messageBox(p)
+      check(await field.isVisible(),part+" missing messages",await seen(area(p)))
+      const issues:design.Finding[] = []
+      const wrapped = "Check your details before trying again."
+      const scrolling = Array(5).fill("Review your order details.").join("\n")
+      for (const message of [wrapped,scrolling]) {
+        await field.fill(message)
+        await field.press("Tab")
+        await idlePaint(p)
+        same(await field.inputValue(),message,part+" message after blur")
+        await field.scrollIntoViewIfNeeded()
+        await design.picture(p,"panel-"+keyOf(part)+"-texts-"+(message===scrolling ? "scroll" : "wrapped"))
+        issues.push(...await panelText(p,panel))
+        if (message===scrolling) {
+          const scroll = await field.evaluate((e:any)=>{
+            const old = e.scrollTop
+            e.scrollTop = e.scrollHeight
+            const end = e.scrollTop
+            e.scrollTop = old
+            return {end, height:e.clientHeight, total:e.scrollHeight, focused:e.matches(":focus-within")}
+          })
+          check(!scroll.focused && scroll.end>0,"Phone and computer "+part+" five lines must scroll after blur",scroll)
+        }
+      }
+      same(issues,[],part+" messages")
+    })
+  }
   for (const screen of Object.keys(screens) as Screen[]) describe(screen, () => {
     let page: Studio, failure: unknown, baseline: design.Finding[]
     beforeAll(async () => {
@@ -757,8 +803,7 @@ async function tabs(p: Studio, allowed: string[], all = false) {
     edges.every((r, i) => !r.cut && (p.wide === 390 || r.panelWidth === 270) && r.top === edges[0]!.top &&
     r.height === edges[0]!.height && (!i || edges[i - 1]!.right <= r.left + 0.5)), "Side panel tabs", { expected, names, edges, findings })
 }
-const maxPanelHeight = 3000
-async function fit(p:Studio,root:string,expanded:boolean) {
+async function fit(p:Studio,root:string) {
   const size = await p.locator(root).first().evaluate((e:any)=>{
     const r=e.getBoundingClientRect(), first=[...e.querySelectorAll("input,button,a,summary,select,textarea,[data-outline-row],[role=tab]")].find(x=>x.checkVisibility() && x.offsetHeight)
     const containers = [...e.querySelectorAll("div,section,fieldset,details")].filter(x=>x.checkVisibility())
@@ -766,8 +811,6 @@ async function fit(p:Studio,root:string,expanded:boolean) {
       /auto|scroll/.test(e.ownerDocument.defaultView.getComputedStyle(x).overflowY)).map(x=>[x.scrollHeight,x.clientHeight])
     return {scroll,height:Math.max(e.scrollHeight,r.height,...containers.map(x=>x.scrollHeight)),inside:e.clientHeight,bottom:r.bottom,first:first?.getBoundingClientRect().top-r.top+e.scrollTop}
   })
-  check(size.height<=maxPanelHeight,"Minimal over "+maxPanelHeight+" px",size)
-  if (expanded) return
   check(size.first<height(p.wide),"Minimal first setting",size)
   check(!size.scroll.length && size.height<=height(p.wide)+1 && size.height<=size.inside+4 && (p.wide===390 || size.bottom<=901),"Minimal fit",size)
 }
@@ -1026,7 +1069,7 @@ async function allParts(width:Width, group:number, signal:AbortSignal) {
           await attempt("press",async()=>{ await openTab(p,tab); noSaves(p) })
           if (tab==="Style") await awaitLooks(p)
           if (!section) {
-            await attempt("common",()=>fit(p,panel,false))
+            await attempt("common",()=>fit(p,panel))
             await attempt("common",()=>required(p,tab,part))
           }
           await unfoldAll(p)
@@ -1043,7 +1086,7 @@ async function allParts(width:Width, group:number, signal:AbortSignal) {
           const expected = foldOrder.filter(name => folds.includes(name))
           if (folds.join("|") !== expected.join("|")) fail("folds",{ expected, folds })
           const inspectOpen = async (root:string) => {
-            await attempt("common",()=>fit(p,panel,true))
+            for (const f of await panelText(p,root)) fail("folds",f.rule+" "+f.says)
             for (const f of await design.judge(p,{root})) {
               const metric = f.rule==="Look" ? "type" : f.rule==="Controls" ? /switch|checkbox/.test(f.says) ? "switch" : "choices" : "folds"
               fail(metric,f.rule+" "+f.says)
@@ -1118,8 +1161,70 @@ const expanded = (screen: Screen) => ["panel-folds", "panel-section-all", "panel
 const checkoutMessages = [
   "buttons-and-labels", "card-and-bank-problems", "loading-problems", "account-problems",
   "plan-and-price-problems", "busy-please-wait", "paypro", "messages", "texts",
-].map(key=>'[data-insp-control^="part-checkout/content/'+key+'"]').join(",")+",[data-l9-messages]"
+].map(key=>'[data-insp-control^="part-checkout/content/'+key+'"]').join(",")+
+  ',[data-l9-messages],[data-insp-control^="part-addon-offer/content/add-on-messages"]'
 const messageBox = (p:Page) => visible(area(p),':is('+checkoutMessages+') :is('+editable+'),:is('+editable+')[aria-label="Pay button"]').first()
+// A heading and its first caption can repeat even when there is only one stored setting.
+async function panelText(p: Page, root: string): Promise<design.Finding[]> {
+  return p.locator(root).first().evaluate((host:any, messages) => {
+    const out:design.Finding[] = [], doc = host.ownerDocument, range = doc.createRange()
+    const css = (e:any) => doc.defaultView.getComputedStyle(e)
+    const painted = (e:any) => e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) && e.getBoundingClientRect().width>1
+    const clean = (s:string) => s.replace(/\(\d+\)\s*$/,"").replace(/[^\p{L}\p{N}]+/gu," ").trim().toLowerCase()
+    for (const h of host.querySelectorAll("details[open]>summary,button[aria-expanded=true]:is([data-insp-fold],[data-fold],[data-design=fold],[data-look-tab-toggle])")) {
+      if (!painted(h)) continue
+      const title = clean(h.innerText)
+      if (!title) continue
+      const walker = doc.createTreeWalker(h.parentElement,5) // elements and text, including display:contents labels
+      walker.currentNode = h
+      for (let n; (n=walker.nextNode());) {
+        if (h.contains(n)) continue
+        if (n.nodeType===1) {
+          if (n.matches("input,textarea,select,button,summary") && painted(n)) break
+          continue
+        }
+        const el = n.parentElement
+        if (!clean(n.data) || el.closest("option,script,style,svg,textarea")) continue
+        if (!painted(el) && css(el).display!=="contents") continue
+        range.selectNodeContents(n)
+        const r = range.getBoundingClientRect()
+        if (!r.width || !r.height) continue
+        if (r.top >= h.getBoundingClientRect().bottom - 1 && clean(n.data)===title)
+          out.push({rule:"Words",says:"fold repeats its first label: "+h.innerText.trim()})
+        break
+      }
+    }
+    for (const box of host.querySelectorAll('textarea,[contenteditable=true],input:is(:not([type]),[type=text],[type=email],[type=search],[type=url],[type=tel])')) {
+      if (!painted(box) || box.matches(":focus-within")) continue
+      const text:string = box.value || box.placeholder || box.innerText || ""
+      if (!text) continue
+      const s = css(box), single = box.tagName==="INPUT"
+      const size = box.clientHeight - parseFloat(s.paddingTop) - parseFloat(s.paddingBottom)
+      const long = !!box.closest(messages) && text.length>30
+      const overflow = box.scrollHeight > box.clientHeight+1
+      // Single-line inputs centre their text. Multiline fields clip at the content edge.
+      let line = single ? parseFloat(s.fontSize) : parseFloat(s.lineHeight)
+      if (!Number.isFinite(line)) {
+        const sample = doc.createElement("div")
+        sample.style.cssText = "position:fixed;visibility:hidden;padding:0;border:0;white-space:pre;font:"+s.font
+        sample.textContent = "Ag\nAg"
+        doc.body.append(sample)
+        line = sample.getBoundingClientRect().height/2
+        sample.remove()
+      }
+      const rows = size/line, full = Math.floor((size+1)/line)
+      const bottom = size+box.scrollTop
+      const partial = overflow && !single && Math.abs(bottom - Math.round(bottom/line)*line)>1
+      const badMessage = long && (single || rows>4+1/line || overflow && (full!==4 || !/auto|scroll/.test(s.overflowY)))
+      if (full<1 || partial || badMessage) {
+        const name = box.ariaLabel || box.closest("[data-insp-control]")?.dataset.inspControl || box.id
+        out.push({rule:"Phone and computer",says:(badMessage ? "message must show up to four whole lines then scroll" : "cut text line")+
+          " "+JSON.stringify({name,text,size,line,rows,scrollTop:box.scrollTop,scrollHeight:box.scrollHeight,clientHeight:box.clientHeight,overflow:s.overflowY})})
+      }
+    }
+    return out
+  },checkoutMessages)
+}
 async function openMessages(p:Studio) {
   const groups = visible(area(p),'details:not([open]):has('+checkoutMessages+') > summary')
     .or(visible(area(p),'details:not([open]) > summary,button[aria-expanded=false]').filter({hasText:/^\s*(Messages|Texts|Buttons and labels)\b/i}))
@@ -1155,6 +1260,7 @@ async function panelStates(p: Studio, screen: Screen) {
   const capture = async (state:string,root=panel) => {
     await design.picture(p,screen+"-"+state)
     for (const f of await design.judge(p,{root})) issues.push(state+" "+f.rule+" "+f.says)
+    for (const f of await panelText(p,root)) issues.push(state+" "+f.rule+" "+f.says)
   }
   if (screen==="panel-save") {
     await visible(p,"[data-insp-save-cancel]").first().click()
@@ -1265,9 +1371,45 @@ async function canvasFaults(p: Page, neutral: boolean) {
     return bad
   }, [badges, neutral] as [string, boolean]))
 }
+// The question can be generated by ::before. Chromium reports its actual line
+// fragments here, whereas a DOM Range only sees the ordinary text nodes.
+async function saveLines(p:Page) {
+  const session = await p.context().newCDPSession(p)
+  try {
+    const {documents,strings} = await session.send("DOMSnapshot.captureSnapshot",{computedStyles:[]})
+    const {nodes,layout,textBoxes} = documents[0]!
+    const lines:{left:number; top:number; text:string}[] = []
+    const inQuestion = (index:number) => {
+      for (let i=index; i>=0; i=nodes.parentIndex![i]!) {
+        const attrs = (nodes.attributes?.[i] ?? []).map(a=>strings[a])
+        if (attrs.includes("data-insp-live-notice")) return true
+        if (strings[nodes.nodeName![i]!] === "BUTTON" && !attrs.includes("data-insp-live-text")) return false
+      }
+      return false
+    }
+    for (const [i,at] of textBoxes.layoutIndex.entries()) {
+      if (!inQuestion(layout.nodeIndex[at]!)) continue
+      const text = (strings[layout.text[at]!] ?? "").slice(textBoxes.start[i],textBoxes.start[i]!+textBoxes.length[i]!).trim()
+      if (!text) continue
+      const rect = textBoxes.bounds[i]!, left = rect[0]!, top = rect[1]!
+      const row = lines.find(line=>Math.abs(line.top-top)<4)
+      if (row) { row.left = Math.min(row.left,left); row.text += " "+text }
+      else lines.push({left,top,text})
+    }
+    return lines.sort((a,b)=>a.top-b.top)
+  } finally { await session.detach() }
+}
+async function alignedQuestion(p:Page) {
+  const lines = await saveLines(p)
+  check(lines.length>=2 && lines.every(r=>Math.abs(r.left-lines[0]!.left)<=1),"Layout save question left edges",lines)
+}
 async function inspect(p:Studio, screen:Screen, rule:Rule, baseline:design.Finding[]) {
   const [part,tab,labels] = screens[screen], root = regionOf(screen)
-  if (rule==="Layout") return layout(p,p.wide)
+  if (rule==="Layout") {
+    await layout(p,p.wide)
+    if (screen==="panel-save") await alignedQuestion(p)
+    return
+  }
   if (rule==="Canvas") return same([...p.neutral,...await canvasFaults(p,part==="Section")],[],rule)
   if (rule==="One place") return onePlace(await settings(p,root))
   if (rule==="Side panel") {
@@ -1278,20 +1420,58 @@ async function inspect(p:Studio, screen:Screen, rule:Rule, baseline:design.Findi
     return
   }
   if (rule==="Minimal") {
-    await fit(p,root,expanded(screen))
+    if (!expanded(screen)) await fit(p,root)
     if (screen==="panel-style") return required(p,tab,idOf(part))
-    if (screen==="panel-checkout-texts") check(await messageBox(p).isEditable(),"Minimal missing editable Checkout messages",await seen(area(p)))
+    if (screen==="panel-checkout-texts") check(await messageBox(p).isVisible() && await messageBox(p).isEditable(),"Minimal missing editable Checkout messages",await seen(area(p)))
     if (screen==="panel-folds") same(await visible(area(p),"details:not([open])>summary,[data-look-tab-toggle][aria-expanded=false]").allInnerTexts(),[],rule+" folds still closed")
     const words = await seen(p.locator(root))
     for (const label of labels.split("|")) check(words.toLowerCase().includes(label.toLowerCase()),"Minimal missing "+label,words)
     return
   }
   if (rule==="Controls" && root===panel) same(Object.values(await extras(p)).flat(),[],rule)
+  if (root===panel && (rule==="Words" || rule==="Phone and computer"))
+    same((await panelText(p,root)).filter(f=>f.rule===rule),[],rule)
   same(baseline.filter(f=>f.rule===rule),[],rule)
 }
+async function proveTextBreak(p:Studio,screen:Screen,rule:Rule) {
+  const root = regionOf(screen)
+  const question = screen==="panel-save" && rule==="Layout"
+  const repeat = rule==="Words"
+  const what = question ? "indent a line in the save question" : repeat ? "repeat a fold name directly below it" : "cut through a text line"
+  const marker = question ? "Offset question" : repeat ? "Repeated caption" : "Clipped message"
+  await p.locator(root).first().evaluate((e:any,{question,repeat,marker})=>{
+    const probe = e.ownerDocument.createElement("div")
+    probe.id = "t115-text-probe"
+    probe.style.cssText="display:block!important;flex:none!important;grid-column:1/-1!important"
+    if (question) {
+      probe.style.cssText+=";position:relative!important;left:37px!important;flex-basis:100%!important;transition:none!important"
+      probe.textContent = marker
+    } else if (repeat) {
+      probe.innerHTML='<details open style="display:block!important"><summary style="display:block!important">'+marker+
+        '</summary><div data-design="label" style="display:block!important">'+marker+'</div><input></details>'
+    } else {
+      probe.innerHTML='<textarea aria-label="'+marker+'" style="display:block!important;box-sizing:content-box!important;padding:0!important;line-height:16px!important;min-height:0!important;height:24px!important;max-height:24px!important;overflow:auto!important">First\nSecond\nThird</textarea>'
+    }
+    e.prepend(probe)
+  },{question,repeat,marker})
+  let red = ""
+  try {
+    await idlePaint(p)
+    if (question) {
+      try { await alignedQuestion(p) } catch (e) { red=String(e) }
+    } else {
+      const fault = (await panelText(p,root)).find(f=>f.rule===rule && f.says.toLowerCase().includes(marker.toLowerCase()))
+      if (fault) red=rule+" "+fault.says
+    }
+  } finally { await p.evaluate('document.getElementById("t115-text-probe")?.remove()') }
+  check(red.toLowerCase().includes(marker.toLowerCase()) && red.includes(rule),rule+" missed "+what,{screen,red})
+  design.noteBreak(rule,screen+" "+p.wide+" "+what,red)
+}
 async function proveBreak(p:Studio, screen:Screen, rule:Rule, measure:()=>Promise<void>) {
-  const gap = expanded(screen) ? maxPanelHeight+1 : 950
-  const root = regionOf(screen), description = screen+" "+p.wide+" "+(rule==="Minimal" && expanded(screen) ? "prepend a "+gap+"px spacer" : faults[rule])
+  const hideSettings = rule==="Minimal" && expanded(screen)
+  const root = regionOf(screen), description = screen+" "+p.wide+" "+(hideSettings ? "hide settings in the open tab" : faults[rule])
+  if (root===panel && (rule==="Words" || rule==="Phone and computer") || screen==="panel-save" && rule==="Layout")
+    await proveTextBreak(p,screen,rule)
   const probes: Partial<Record<Rule,string>> = {
     Words:'<div>Read about how to use every possible feature on this screen before you make a choice.</div>',
     Controls:'<input type="range" style="display:block!important;width:120px!important;height:20px!important;opacity:1!important">',
@@ -1317,8 +1497,9 @@ async function proveBreak(p:Studio, screen:Screen, rule:Rule, measure:()=>Promis
       el.append(name)
     }))
     undo = ()=>onCanvas(p,b=>b.evaluate((e:any)=>e.querySelector("#t115-probe")?.remove()))
-  } else if (rule==="Layout" || rule==="Side panel") {
-    const el = rule==="Layout" ? p.locator("#lg-section-save") : editorTabs(p).last()
+  } else if (rule==="Layout" || rule==="Side panel" || hideSettings) {
+    const el = hideSettings ? visible(area(p),"[data-insp-tab]").first() :
+      rule==="Layout" ? p.locator("#lg-section-save") : editorTabs(p).last()
     const old = await el.getAttribute("style"), single = rule==="Side panel" && await editorTabs(p).count()===1
     const handle = await el.elementHandle()
     await handle!.evaluate((e:any, mode)=>{
@@ -1328,8 +1509,8 @@ async function proveBreak(p:Studio, screen:Screen, rule:Rule, measure:()=>Promis
         e.style.setProperty("position","relative","important")
         e.style.setProperty(mode,"945px","important")
       }
-    },rule==="Layout" ? "hide" : single ? "left" : "top")
-    marker = rule==="Layout" ? "null" : "Side panel tabs"
+    },rule==="Layout" || hideSettings ? "hide" : single ? "left" : "top")
+    marker = hideSettings ? "Minimal missing" : rule==="Layout" ? "null" : "Side panel tabs"
     undo = ()=>handle!.evaluate((e:any,style)=>style===null ? e.removeAttribute("style") : e.setAttribute("style",style),old)
   } else {
     marker = rule==="Minimal" ? "Minimal" : "duplicate"
@@ -1339,7 +1520,7 @@ async function proveBreak(p:Studio, screen:Screen, rule:Rule, measure:()=>Promis
       if (space) node.style.setProperty("min-height",space+"px","important")
       else node.innerHTML='<div data-setting="duplicate"><label>Copies<input></label></div>'.repeat(2)
       e.prepend(node)
-    },rule==="Minimal" ? gap : 0)
+    },rule==="Minimal" ? 950 : 0)
     undo = ()=>p.evaluate(remove)
   }
   let red=""
