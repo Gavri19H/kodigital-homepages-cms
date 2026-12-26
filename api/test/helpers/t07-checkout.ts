@@ -78,7 +78,7 @@ export class PriceSide {
   private replies = new Map<string, [number, unknown]>();
   private serial = 0;
   readonly home = `https://account${++shops}.example.com`;
-  constructor(readonly plans: Plan[], private readonly balance?: Balance) {
+  constructor(readonly plans: Plan[], private readonly balance?: Balance, private readonly profile = { ...BUYER, token: TOKEN }) {
     if (balance) this.customer = { id: this.id("cus"), object: "customer", email: BUYER.email,
       metadata: { userId: BUYER.id }, invoice_settings: {} };
   }
@@ -166,8 +166,9 @@ export class PriceSide {
       const rows = this.plans.map(plan => this.planRow(plan));
       return id ? Response.json({ success: true, data: rows.find(row => row._id === id) }) : Response.json({ success: true, data: rows });
     }
-    if (request.headers.get("Authorization") !== "Bearer " + TOKEN) return Response.json({ success: false }, { status: 401 });
-    if (url.pathname === "/users/profile") return Response.json({ success: true, data: { user: BUYER } });
+    const { token, ...user } = this.profile;
+    if (request.headers.get("Authorization") !== "Bearer " + token) return Response.json({ success: false }, { status: 401 });
+    if (url.pathname === "/users/profile") return Response.json({ success: true, data: { user } });
     if (url.pathname === "/stripe/subscription/status") {
       const paid = [...this.subs.values()].find(sub => sub.intent.status === "succeeded");
       const primary = paid ? { planId: this.plans.find(plan => plan.ref === paid.price || plan.introRef === paid.price)?.appId,
@@ -486,7 +487,13 @@ export interface Setup {
     reply(path: string, status: number, body: Buffer): Promise<"drop" | void>;
     partner(request: Request, response: Response): Promise<void>;
     confirm(side: PriceSide, secret: string): unknown;
-    opened(url: string): void;
+    opened(url: string): Promise<"stay" | void> | void;
+    /** T49 starts signed out. Only a browser request can register this buyer. */
+    registration?: {
+      buyer: Kit["buyer"];
+      delivery?: "redirect" | "iframe";
+      register(request: Request): Promise<Response>;
+    };
   };
   /** Batch T26: changes the finished shop (screens, partners, a second funnel) before the visitor opens it. */
   arrange?(kit: Kit): Promise<void>;
@@ -508,7 +515,9 @@ export interface Shop {
 }
 
 let browser: Browser | undefined;
-export async function closeBrowser() { await browser?.close(); browser = undefined; }
+export async function closeBrowser() {
+  await browser?.close(); browser = undefined;
+}
 
 async function ok(sqlite: SqliteDb, method: string, path: string, body?: unknown) {
   const { status, json } = await call(sqlite, method, "/api/admin/leadgen" + path, body);
@@ -531,16 +540,20 @@ export async function openShop(setup: Setup): Promise<Shop> {
   for (const name of ["log", "info", "warn"] as const) vi.spyOn(console, name).mockImplementation(() => {});
   const sqlite = createDb();
   const host = "shop.t07.test";
-  const env = { ...sqliteEnv(sqlite), LEADGEN_CONFIG_SIGNING_KEY: "t07-fixture", CACHE: memoryKv() } as unknown as Env;
+  const env = { ...sqliteEnv(sqlite), LEADGEN_CONFIG_SIGNING_KEY: "t07-fixture", CACHE: memoryKv(),
+    ...(setup.checkout?.registration && { CLOUDFLARE_CF_FETCH_ENABLED: "false" }) } as unknown as Env;
   const plan: Plan = { appId: "100000000000000000000001", ref: "price_fixture4", introRef: "price_fixture4first", name: PLAN, weeks: 4, price: { ...setup.charged } };
   if (setup.balance) { plan.appId = "four"; plan.ref = "price_four"; }
   const other: Plan = setup.week ? { appId: "100000000000000000000004", ref: "price_fixture1", introRef: "price_fixture1first", name: WEEK, weeks: 1, price: { regular: setup.week } } : { appId: "100000000000000000000002", ref: "price_fixture12", introRef: "price_fixture12first", name: OTHER, weeks: 12, price: setup.otherCharged ?? { regular: OTHER_TYPED } };
   if (setup.atCard) plan.atCard = setup.atCard;
   const extra: Plan = { appId: "100000000000000000000003", ref: "price_fixtureextra", introRef: "price_fixtureextrafirst", name: EXTRA, weeks: 4, price: { regular: setup.addon?.charged ?? 0 } };
   const custom = setup.checkout;
+  const registration = custom?.registration;
+  const buyer = registration?.buyer ?? { ...BUYER, token: TOKEN };
+  if (registration) plan.ref = "price_fixture1";
   if (custom) { plan.name = "A"; other.name = "B"; }
   const singlePlan = setup.balance || setup.terminalCheckout || custom?.single;
-  const side = new PriceSide(singlePlan ? [plan] : setup.addon ? [plan, other, extra] : [plan, other], setup.balance);
+  const side = new PriceSide(singlePlan ? [plan] : setup.addon ? [plan, other, extra] : [plan, other], setup.balance, buyer);
   const answer = custom ? async (request: Request) => {
     const copy = request.clone();
     const response = await side.answer(request);
@@ -562,16 +575,16 @@ export async function openShop(setup: Setup): Promise<Shop> {
     const product = (row: Plan, price: Price, key: string) => ({ key, name: row.name, kind: "subscription", addon: false, regular_cents: price.regular,
       ...(price.first !== undefined && { first_cents: price.first, ...(provider === "stripe" && { intro_provider_ref: row.introRef }) }),
       interval: { unit: "week", count: row.weeks }, period: { unit: "week", count: row.weeks }, app_plan_id: row.appId,
-      provider_ref: provider === "stripe" ? row.ref : row === extra ? "99000009" : "9900000" + row.weeks, ...(!custom && row.weeks !== 1 && { plan_type_label: row.weeks + "_week" }), labels: [], ...(row === other && { renews_into: "new_1" }) });
+      provider_ref: provider === "stripe" ? row.ref : registration ? "9900001" : row === extra ? "99000009" : "9900000" + row.weeks, ...(!custom && row.weeks !== 1 && { plan_type_label: row.weeks + "_week" }), labels: [], ...(row === other && { renews_into: "new_1" }) });
     const saved = await ok(sqlite, "POST", "/dyn/l8/offers", {
-      name: setup.balance ? "Shop" : provider + " shop", provider, mode: "test", status: "active",
+      name: registration ? (provider === "stripe" ? "Four" : "Shop") : setup.balance ? "Shop" : provider + " shop", provider, mode: "test", status: "active",
       products: [product(plan, typed, "new_1"), ...(singlePlan ? [] : [product(other, { regular: setup.weekTyped ?? setup.week ?? OTHER_TYPED }, "new_2")]),
         ...(setup.addon ? [{ ...product(extra, { regular: setup.addon.typed }, "new_3"), addon: true, plan_type_label: undefined }] : [])],
       price_lists: setup.sale ? [{ key: "new_9", name: "Sale", kind: "sale", items: [{ product: "new_1", price_cents: setup.sale.typed, provider_ref: SALE }] }] : [], codes: { from_link: false, items: [] },
       settings: { wallets: { apple_pay: setup.wallet === true, google_pay: false }, currency: money, labels: [], ltv: { enabled: false, cache_seconds: 0, timeout_ms: 2000 } },
       label_settings: { static: { origin: "fixture" } },
       payment_settings: { identity: "app_account", plan_source: setup.source ?? "app_account", app_api_base: side.home, ltv: { enabled: false },
-        ...(provider === "paypro" && { paypro: { delivery: "iframe" }, ...(setup.payproOpens && { test_user_ids: [BUYER.id] }) }), ...(fallback && { fallback_offer_id: fallback }) },
+        ...(provider === "paypro" && { paypro: { delivery: registration?.delivery ?? "iframe" }, ...(setup.payproOpens && { test_user_ids: [buyer.id] }) }), ...(fallback && { fallback_offer_id: fallback }) },
     });
     const keys = provider === "stripe"
       ? { stripe_secret_key: "sk_test_fixture", stripe_publishable_key: "pk_test_fixture" }
@@ -590,7 +603,7 @@ export async function openShop(setup: Setup): Promise<Shop> {
   const proceed = (id: string) => ({ type: "ContinueButton", question_id: id, props: { label: "Continue" } });
   const keyOf = async (name: string) => (await ok(sqlite, "GET", "/dyn/l8/offers/" + shown)).products?.find((row: Fields) => row.name === name)?.key;
   const sections = custom?.sections(shown, await keyOf("A"), await keyOf("B"));
-  const welcome = await screen("Welcome", sections?.welcome ?? (terminal ? [words("shop_welcome", "Welcome to the shop."), proceed("shop_go")] : [setup.balance
+  const welcome = await screen(registration ? "Email" : "Welcome", sections?.welcome ?? (terminal ? [words("shop_welcome", "Welcome to the shop."), proceed("shop_go")] : [setup.balance
     ? { type: "EmailInputQuestion", question_id: "shop_email", question_key: "email", internal_field: "email", answer_type: "string", required: true, props: { label: "Your email" } }
     : words("shop_welcome", "Four or twelve weeks."), { type: "ContinueButton", question_id: "shop_go", props: { label: "See the plans" } }]));
   const buy = { type: "Checkout", question_id: "shop_checkout",
@@ -608,7 +621,7 @@ export async function openShop(setup: Setup): Promise<Shop> {
   const upsell = setup.addon && await screen("One more thing", [{ type: "Checkout", question_id: "shop_extra", props: { source: { offer: shown }, mode: "one_tap",
     show: { plans: true, summary: false, payment: false, guarantee: false }, plans_look: "theme", price_shown: "total",
     products: [(await ok(sqlite, "GET", "/dyn/l8/offers/" + shown)).products?.find((row: Fields) => row.name === EXTRA)?.key] } }]);
-  const thanks = !terminal && await screen("Thank you", sections?.thanks ?? [words("shop_thanks", THANKS)]);
+  const thanks = !terminal && await screen(registration ? "Thanks" : "Thank you", sections?.thanks ?? [words("shop_thanks", THANKS)]);
   const own: number[] = [];
   for (const part of sections?.checkout ?? []) own.push(await screen(part.name, part.components));
   const quote = await ok(sqlite, "POST", "/quotes", { quote_name: "Shop", activity: "quote_funnel", verticals: ["life"] });
@@ -675,52 +688,65 @@ export async function openShop(setup: Setup): Promise<Shop> {
     await ok(sqlite, "PUT", "/dyn/l8/offers/" + shown, doc);
   };
 
-  browser ??= await chromium.launch({ args: ["--host-resolver-rules=MAP *.t07.test 127.0.0.1",
+  const args = ["--host-resolver-rules=MAP *.t07.test 127.0.0.1",
     // The local page needs the same browser abilities as a secure one.
-    "--unsafely-treat-insecure-origin-as-secure=*.t07.test"] });
-  const context = await browser.newContext({ viewport: { width: setup.width ?? 390, height: 900 }, locale: "en-US", hasTouch: !!setup.balance || !!custom,
-    ...(terminal && { userAgent: READER }) });
+    "--unsafely-treat-insecure-origin-as-secure=*.t07.test"];
+  const engine = browser ??= await chromium.launch({ args });
+  const context = await engine.newContext({ viewport: { width: setup.width ?? 390, height: 900 }, locale: "en-US", hasTouch: !!setup.balance || !!custom,
+    ...(registration && { timezoneId: "America/New_York" }), ...((terminal || registration) && { userAgent: READER }) });
   const page = await context.newPage();
   const connect = (tab: Page, buyer: Kit["buyer"]) => connectBuyer(tab, buyer, side, host, answer, custom);
-  await connect(page, { ...BUYER, token: TOKEN });
-  await setup.before?.(page);
-  const address = await addressOf(row.id, "plans");
-  await setup.arrange?.({ sqlite, side, page, card, shown, site: "t07", quote, buyer: { ...BUYER, token: TOKEN }, ok: (...asked) => ok(sqlite, ...asked), addressOf });
-  await page.goto(address, { waitUntil: custom ? "domcontentloaded" : "load" });
-  if (setup.balance) await page.locator("input:visible").first().fill(BUYER.email);
-  if (!terminal && !custom) await page.getByText("See the plans").click();
-  return { page, side, plan, connect, reprice, address, port, offer: card, quote: quote.public_id as string, async close() {
+  async function close() {
     await context.close();
     server.closeAllConnections();
     await new Promise(done => server.close(done));
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
     sqlite.close();
-  } };
+  }
+  try {
+    await connect(page, buyer);
+    await setup.before?.(page);
+    const address = await addressOf(row.id, "plans");
+    await setup.arrange?.({ sqlite, side, page, card, shown, site: "t07", quote, buyer, ok: (...asked) => ok(sqlite, ...asked), addressOf });
+    await page.goto(address, { waitUntil: custom ? "domcontentloaded" : "load" });
+    if (setup.balance) await page.locator("input:visible").first().fill(BUYER.email);
+    if (!terminal && !custom) await page.getByText("See the plans").click();
+    return { page, side, plan, connect, reprice, address, port, offer: card, quote: quote.public_id as string, close };
+  } catch (error) {
+    await close();
+    throw error;
+  }
 }
 
 async function connectBuyer(page: Page, buyer: Kit["buyer"], side: PriceSide, host: string,
   answer: (request: Request) => Promise<Response>, custom: Setup["checkout"]) {
   page.setDefaultTimeout(10_000);
-  await page.route(/^https?:\/\//, async route => {
+  // Context routing also catches an accidental new window's first navigation.
+  const target = custom?.registration ? page.context() : page;
+  await target.route(/^https?:\/\//, async route => {
     const request = route.request();
     const url = new URL(request.url());
     if (url.hostname === host) return route.continue();
     if (url.hostname === "js.stripe.com") return route.fulfill({ contentType: "application/javascript", body: cardScript });
     if (url.hostname === "store.payproglobal.com") {
       side.payproOpened++;
-      custom?.opened(url.href);
+      // No content: the browser stays on our page, as while a slow shop loads.
+      if (await custom?.opened(url.href) === "stay") return route.fulfill({ status: 204 });
       return route.fulfill({ contentType: "text/html", body: "<!doctype html><p>The PayPro shop</p>" });
     }
     if (url.origin !== side.home) return route.abort();
     const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*, authorization, content-type, x-idempotency-key", "access-control-allow-methods": "*" };
     if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
-    const reply = await answer(new Request(url, { method: request.method(), headers: request.headers(), body: request.postData() }));
+    const incoming = new Request(url, { method: request.method(), headers: request.headers(), body: request.postData() });
+    const reply = custom?.registration && url.pathname === "/auth/register" && request.method() === "POST"
+      ? await custom.registration.register(incoming)
+      : await answer(incoming);
     return route.fulfill({ status: reply.status, headers: { ...cors, "content-type": "application/json" }, body: await reply.text() }).catch(() => {});
   });
   await page.exposeFunction("__standInCards", (operation: "read" | "pay", secret: string, wallet: boolean) =>
     operation === "pay" && custom ? custom.confirm(side, secret) : side.browser(operation, secret, wallet));
   await page.exposeFunction("__standInSheet", (cents: number) => { side.walletSheets.push(cents); });
   page.on("pageerror", error => side.calls.push("page error " + error.message));
-  await page.addInitScript(account => { (globalThis as unknown as Fields).__LG_DYN_ACCOUNT__ = account; }, { accessToken: buyer.token, userId: buyer.id, email: buyer.email });
+  if (!custom?.registration) await page.addInitScript(account => { (globalThis as unknown as Fields).__LG_DYN_ACCOUNT__ = account; }, { accessToken: buyer.token, userId: buyer.id, email: buyer.email });
 }
