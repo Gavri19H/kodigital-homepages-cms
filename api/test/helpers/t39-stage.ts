@@ -24,11 +24,14 @@ const CLIPBOARD = `(() => { const w = window; w.__copied = []; w.__refused = [];
   document.execCommand = c => { if (c !== 'copy') return false; const t = String(getSelection() || '') || document.activeElement?.value || ''; if (w.__refused.includes(t)) return false; return take(t); };
 })()`;
 
-export async function openStage({ seedOffers = true, usVisitor = false, runtimeAssets = false } = {}) {
-  const kit = await openKit({ seedOffers, usVisitor }), db = kit.database; db.exec("PRAGMA foreign_keys = ON"); // the committed fixture switches it off, the real store has it on
+export async function openStage({ seedOffers = true, usVisitor = false, runtimeAssets = false, hasTouch = false } = {}) {
+  const kit = await openKit({ seedOffers, usVisitor, hasTouch }), db = kit.database; db.exec("PRAGMA foreign_keys = ON"); // the committed fixture switches it off, the real store has it on
   if (usVisitor) kit.env.CLOUDFLARE_CF_FETCH_ENABLED = "false";
   const hosts = new Set<string>(), media = new Map<string, { bytes: Buffer; type: string }>();
-  const als = new AsyncLocalStorage<Where>(), hook: { gate: Gate | null } = { gate: null };
+  const als = new AsyncLocalStorage<Where>(), hook: {
+    gate: Gate | null;
+    beforeReply?: (write: Sent, response: Response) => Promise<void>;
+  } = { gate: null };
   const real = kit.env.DB as Obj;
   const wrap = (sql: string, stmt: Obj, binds: unknown[] = []): Obj => {
     const fresh = () => binds.length ? real.prepare(sql).bind(...binds) : stmt; // as the real store: every bind is a statement of its own
@@ -64,6 +67,7 @@ export async function openStage({ seedOffers = true, usVisitor = false, runtimeA
         if (method !== "GET") page.sent.push(one);
         const res = await als.run({ method, path }, () => kit.ask(path, { method, headers: r.headers(), body }));
         one.status = res.status;
+        if (method !== "GET" && hook.beforeReply) await hook.beforeReply(one, res.clone());
         return route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: Buffer.from(await res.arrayBuffer()) }).catch(() => {});
       }
       if (hosts.has(url.hostname) || (runtimeAssets && url.origin === EDITOR && url.pathname.startsWith("/lg/runtime/"))) {

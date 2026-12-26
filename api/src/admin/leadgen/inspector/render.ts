@@ -48,6 +48,7 @@ function pictureDrawing(option: CatalogueOption): string {
 // plans, screens, offers, etc.). Only their fixed choices belong in an empty
 // shell. A bound picker supplies its own option labels from the binding.
 const fixedChoicesInRecordPickers: ReadonlyMap<string, readonly string[]> = new Map([
+  ["part-button/style/width", []],
   ["part-choice/action/only-after-these-answers", []],
   ["part-picture-answers/action/only-after-these-answers", []],
   ["part-multi-select/action/only-after-these-answers", []],

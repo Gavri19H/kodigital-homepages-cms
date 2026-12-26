@@ -759,7 +759,8 @@ async function panel(page: Page, qid: string, entry: string, tab: string) {
   return root;
 }
 
-async function buttons(s: Store, fit: boolean) {
+async function buttons(s: Store, fit: boolean, other: "Fits the text" | "Full width") {
+  const original = "Design default (up to 320 px when unpinned)";
   const { screen, targets, quoteId } = await pictureScreen(s, fit);
   expect(targets.map(p => p.props.label)).toEqual(fit ? ["Skip this question"] : ["App Store", "Google Play", "Copy"]);
   const { page, picture } = await s.open();
@@ -795,12 +796,13 @@ async function buttons(s: Store, fit: boolean) {
       const root = await panel(page, part.question_id, "part-button", "Style");
       const width = root.locator('[data-insp-control="part-button/style/width"]');
       await width.locator("[data-insp-option]").first().waitFor();
-      // An older button has no width of its own stored: then neither choice is pressed.
-      const current = await width.locator("[data-insp-option][aria-pressed=true]").evaluateAll((e: any) => e[0]?.dataset.inspOption ?? "");
-      expect(["", "Fits the text", "Full width"]).toContain(current);
+      const current = await width.locator("[data-insp-option][aria-pressed=true]").evaluateAll(
+        (items: Row[]) => items.map(e => e.dataset.inspOption));
       return { width, current };
     };
+    expect(part.props.dyn?.button_look?.width).toBeUndefined();
     const { current, width } = await read();
+    expect(current).toEqual([original]);
     if (process.env.HAND_PICTURES) {
       await picture("editor-" + part.question_id);
       const preview = page.locator("#lg-studio-canvas-frame:visible");
@@ -808,19 +810,13 @@ async function buttons(s: Store, fit: boolean) {
         path: process.env.HAND_PICTURES + "/t75-preview-" + part.question_id + "-" + s.width + ".png",
       });
     }
-    const other = current === "Full width" ? "Fits the text" : "Full width";
     await width.locator('[data-insp-option="' + other + '"]').click();
     await saveSection(page);
     const reopened = await read();
-    expect(reopened.current).toBe(other);
-    // Untouched, neither choice is pressed (listed for the editor): then the choice that draws the untouched button.
-    const at = targets.indexOf(part), wide = before.clips[at]!.width > before.clips[at]!.height * 5;
-    const back = current || (wide ? "Full width" : "Fits the text");
-    if (back !== other) {
-      await reopened.width.locator('[data-insp-option="' + back + '"]').click();
-      await saveSection(page);
-    }
-    expect((await read()).current).toBe(back);
+    expect(reopened.current).toEqual([other]);
+    await reopened.width.locator('[data-insp-option="' + original + '"]').click();
+    await saveSection(page);
+    expect((await read()).current).toEqual([original]);
   }
   const restored = await capture();
   expect(restored.clips).toEqual(before.clips);
@@ -870,9 +866,9 @@ for (const width of [390,1280]) describe("T75 " + width, () => {
   for (const [i, text] of ["zero saves", "all zero refused", "200 each way", "US exclusion", "Canada", "legacy all zero"].entries())
     check("3." + (i+1) + " " + text, s => shares(s,i+1), i === 2 ? 1200000 : 60000);
   check("3.7 only enabled lead", lead);
-  // Open: an older button has no way back to its untouched width (S0:BUTTON-WIDTH-NO-BACK). T75_4=1 runs these.
-  if (process.env.T75_4) {
-    check("4.1 Walk-fit date", s => buttons(s,true));
-    check("4.2 Walk Get the app", s => buttons(s,false), 120000);
+  // Each return path starts with a fresh copy of the untouched buttons.
+  if (process.env.T75_4) for (const other of ["Fits the text", "Full width"] as const) {
+    check("4.1 Walk-fit date from " + other, s => buttons(s,true,other));
+    check("4.2 Walk Get the app from " + other, s => buttons(s,false,other), 120000);
   }
 });
