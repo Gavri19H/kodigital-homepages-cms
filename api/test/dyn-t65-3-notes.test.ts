@@ -43,6 +43,8 @@ describe("T65 notes", () => {
       if (!await one.count()) return note(v, `b ${what}: no button`);
       const name = await one.innerText(); await one.tap(); await v.quiet(); await note(v, `b ${what}: pressed "${name}"`);
     };
+    await again("without a reload");
+    await v.page.reload({ waitUntil: "domcontentloaded" }); await v.toPay(v.page, true); await v.ready(v.page); await note(v, "b after a reload");
     await again("at once"); await again("at once, second"); await again("at once, third");
     v.age(280); await again("280 s later"); await again("280 s later, second");
     v.age(40); await again("320 s later"); await again("320 s later, second");
