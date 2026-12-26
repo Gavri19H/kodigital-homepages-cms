@@ -11,6 +11,7 @@ import type { Env } from "../../src/env";
 import worker from "../../src/index";
 import { vaultPut } from "../../src/leadgen/dyn-vault";
 import { mintTestToken, testVisitSecret } from "../../src/public/leadgen/dynamic/shared/test-visit-server";
+import { leadgenPublicRouter } from "../../src/public/leadgen/runtime-routes";
 import { ctxCapture } from "./leadgen-analytics-harness";
 import { cardScript, hasBrowser, memoryKv, PriceSide } from "./t07-checkout";
 import { addSite, createDb, env as sqliteEnv } from "./x06-a2-sqlite";
@@ -174,12 +175,22 @@ export async function startShop() {
 
   /* ---------- the operator's editor, over the same store ---------- */
   const writes: { method: string; path: string; status: number; answer: string }[] = [], slow: { path?: RegExp; ms: number; answered: number[] } = { ms: 0, answered: [] };
-  async function editor(width: number) {
-    const desk = await (await launch()).newContext({ viewport: { width, height: 1000 }, serviceWorkers: "block", locale: "en-US" }), page = await desk.newPage();
-    page.setDefaultTimeout(12_000);
+  async function editor(width: number, options: { height?: number; regular?: boolean; runtime?: boolean } = {}) {
+    const settings = { viewport: { width, height: options.height ?? 1000 }, serviceWorkers: "block" as const, locale: "en-US" };
+    // Empty userDataDir gives the ordinary editor and its new tabs their own disposable profile.
+    const desk = options.regular ? await chromium.launchPersistentContext("", settings) : await (await launch()).newContext(settings);
+    const page = desk.pages()[0] ?? await desk.newPage();
+    desk.setDefaultTimeout(12_000);
     page.on("dialog", one => { one.accept().catch(() => {}); });
     await desk.route("**/*", async route => {
       const request = route.request(), url = new URL(request.url()), method = request.method();
+      if (options.runtime && url.origin === EDITOR && url.pathname.startsWith("/lg/runtime/") && method === "GET") {
+        const { ctx, promises } = ctxCapture();
+        const res = await leadgenPublicRouter.request(url.href, { headers: request.headers() }, { ...env, EDGE_INNER: "1" }, ctx);
+        const body = Buffer.from(await res.arrayBuffer());
+        await Promise.all(promises);
+        return route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body }).catch(() => {});
+      }
       if (url.origin !== EDITOR || !/^\/(api\/)?admin\//.test(url.pathname)) return route.abort();
       if (/double-count-check/.test(url.pathname)) return route.fulfill({ json: { warnings: [] } });
       const res = await ask(url.pathname + url.search, { method, headers: request.headers(), body: request.postData() }), body = Buffer.from(await res.arrayBuffer());
