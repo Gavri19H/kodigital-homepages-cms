@@ -231,7 +231,7 @@ const liveAssets = {
   "l10.3be9f1e0.js": "l10.9e27b8c8.js",
   "l10-checkout.ccf10b42.js": "l10-checkout.929736d6.js",
   "l10-form.4c016d6e.js": "l10-form.6bbc4825.js",
-  "f-history.7030eb5b.js": "f-history.8c8ad29d.js",
+  "f-history.7b073439.js": "f-history.8c8ad29d.js",
 };
 
 // Build the two complete dependency graphs independently. Expose the private

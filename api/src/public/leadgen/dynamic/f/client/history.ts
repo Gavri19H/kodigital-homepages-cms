@@ -8,6 +8,8 @@ import type { LgDynEngineApi, LgDynHooks } from "../../client/hooks";
 export const HISTORY_STATE = "lgDynH";
 const POPUP_OPEN = "[data-lg-dyn-popup-open]";
 const CONTINUE = "[data-lg-continue],[data-lg-vgo]";
+// Choices, cards, chips and tiles; the tick box; a date's "I don't know" row. Not the options of a list.
+const ANSWER = "[data-lg-choice]:not(option),.l2-tick-label,.l1-date-with-option>label";
 // The second tap of a double tap: this soon (ms) and this close (px) after the first.
 const DOUBLE_TAP_MS = 400;
 const DOUBLE_TAP_PX = 40;
@@ -40,22 +42,27 @@ export function screenHistory(): Partial<LgDynHooks> {
     }
   }
   // One press moves one screen on: the second tap of a double tap on Continue
-  // must not press the next screen's Continue, which stands at the same place.
+  // must not press the next screen's Continue, or give an answer there, at the
+  // same place. An answer is never remembered: two quick answers both count.
   function onClick(event: MouseEvent): void {
     // The page's own replay of a press (serve.ts) says nothing about the finger.
     if (!event.isTrusted) return;
     const last = press;
     press = undefined;
-    const button = event.target instanceof Element && event.target.closest(CONTINUE);
+    const { target } = event;
+    if (!(target instanceof Element)) return;
+    const button = target.closest(CONTINUE);
+    // Linked words inside a tick box's text stay links.
+    const control = button || (!target.closest("[data-l2-link]") && target.closest(ANSWER));
     // A click made with the keyboard has no click count.
-    if (!button || !event.detail || button.closest(".lg-dyn-popup-host")) return;
+    if (!control || !event.detail || control.closest(".lg-dyn-popup-host")) return;
     const { timeStamp: time, clientX: x, clientY: y } = event;
     const screen = engine.current();
     if (last && last.screen !== screen && time - last.time <= DOUBLE_TAP_MS &&
       Math.hypot(x - last.x, y - last.y) <= DOUBLE_TAP_PX) {
       event.preventDefault();
       event.stopImmediatePropagation();
-    } else press = { screen, time, x, y };
+    } else if (button) press = { screen, time, x, y };
   }
   return {
     boot(api) {
