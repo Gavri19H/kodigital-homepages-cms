@@ -8,8 +8,8 @@ export interface Made { id: string; num: number; funnel: string; variant: string
 export const next: Obj = { type: "ContinueButton", question_id: "b_go", props: { label: "Continue" } };
 export const words = (text: string): Obj => ({ type: "TextBlock", question_id: "t_words", props: { text } });
 
-export async function setUp() {
-  const kit = await openKit();
+export async function setUp(options?: Parameters<typeof openKit>[0]) {
+  const kit = await openKit(options);
   // The kit loads its fixture with foreign keys off; the real database has them on, and the board's page save counts on it.
   kit.database.exec("PRAGMA foreign_keys = ON");
   const page = await kit.open(1280, 1000);
