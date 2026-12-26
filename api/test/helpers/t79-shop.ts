@@ -147,7 +147,7 @@ export async function openShop({ delivery = "iframe", width = 390 }: { delivery?
   sqlite.prepare("INSERT INTO leadgen_site_quotes (site_id, quote_id, enabled, slug) VALUES ('t79', ?, 1, 'plans')").run(row.id);
 
   /* ---------- the site's server ---------- */
-  const slow = { payment: 0 };
+  const slow = { payment: 0 }, cardScript = { asked: 0 };
   const server = createServer(certificate(), async (incoming, outgoing) => {
     const chunks: Buffer[] = [], came = Date.now();
     for await (const chunk of incoming) chunks.push(chunk as Buffer);
@@ -195,6 +195,7 @@ export async function openShop({ delivery = "iframe", width = 390 }: { delivery?
         side.write("PayPro", request.method(), url, request.postData() ?? "").status = 200; side.opened.push(url);
         return route.fulfill({ contentType: "text/html", body: `<!doctype html><meta name="viewport" content="width=device-width"><p>The stand-in shop</p><form method="post" action="${site}${RETURN}">${Object.keys(STATUS).map(one => `<button name="ORDER_STATUS" value="${one}">${one}</button> `).join("")}</form>` });
       }
+      if (url.hostname === "js.stripe.com") { cardScript.asked++; return route.abort(); } // the page asks for it with PayPro too; nothing here needs it
       if (url.origin !== side.home) { errors.push("asked elsewhere " + url.origin); return route.abort(); }
       const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*, authorization, content-type, x-idempotency-key", "access-control-allow-methods": "*" };
       if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });

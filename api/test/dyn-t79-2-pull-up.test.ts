@@ -13,12 +13,13 @@ import { canvas, editor, eyes, go_on, openPart, openStage, picture, play, save, 
 const LONG = 120_000, CONTROL = /^\s*pull[ -]up\b/i;
 const choices = ["One", "Two"].map(one => ({ label: one, value: one.toLowerCase(), analytics_id: "pick_" + one.toLowerCase() }));
 const asks = (type: string, answer_type: string, more: Obj = {}): Obj => ({ type, question_id: "part", question_key: "part", internal_field: "part", answer_type, required: false, props: { label: "Your answer" }, ...more });
+const PICTURE = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240"><rect width="240" height="240" fill="#1f4e79"/></svg>');
 const group: Obj = { type: "Stack", question_id: "group", children: [text("inside", "Inside")] };
 const PARTS: Array<[row: 1 | 2, name: string, part: (offer: string, plan: string) => Obj]> = [
   [1, "Button", () => go_on("part", "Another button")],
   [1, "Dropdown", () => asks("DropdownQuestion", "enum", { choices })],
   [1, "Multi-select", () => asks("MultiChoiceCardGroup", "array", { choices })],
-  [1, "Picture cards", () => asks("ImageCardAnswerGrid", "enum", { choices })],
+  [1, "Picture cards", () => asks("ImageCardAnswerGrid", "enum", { choices: choices.map(one => ({ ...one, imageMediaId: PICTURE })) })],
   [1, "Slider", () => asks("NumberRangeQuestion", "number", { props: { label: "Your answer", min: 0, max: 100, step: 1 } })],
   [1, "Yes / No", () => asks("TwoButtonYesNo", "boolean")],
   [2, "Checkout", (offer, plan) => ({ type: "Checkout", question_id: "part", props: { source: { offer }, mode: "buy", show: { plans: true, summary: true, payment: true, guarantee: false }, plans_look: "theme", price_shown: "total", picked_first: plan } })],
