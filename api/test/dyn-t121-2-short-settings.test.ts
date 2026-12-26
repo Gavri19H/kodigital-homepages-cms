@@ -1,0 +1,119 @@
+// T121.2: the settings of Look, Themes: eleven common ones in sight, the rest folded, nothing lost (INVENTORY.md) and nothing twice.
+import { afterEach, describe, expect, it } from "vitest";
+import { A, F12, startWorld, type Obj, type World } from "./helpers/dyn-t121-world";
+import { CHOICES, COLOURS, ELEVEN, FOLDS, FOURTEEN, ROLES, SIZES, broken, choices, choose, closeBox, colour, fill, fold, go, j, js, openBox, openThemes, otherWrites, pickIn, press, quiet, reload, save, says, settings, shot, themeWrites, toStart, until, type Fold, type Row, type Setting } from "./helpers/dyn-t121-themes";
+import type { Page } from "playwright";
+
+let w: World;
+afterEach(async () => { await w?.close(); });
+const T = { timeout: 540_000 };
+const PADDING = SIZES.find(s => s.key === "card_defaults.padding_px")!;
+const at = (t: Obj, key: string): unknown => { const [a, b] = key.split(".") as [string, string]; const v = t[a]?.[b]; return v === "" || v === null ? undefined : v; };
+const count = (t: string) => t.split(/\s+/).filter(x => /[\p{L}\p{N}]/u.test(x)).length;
+const hidden = async (page: Page, label: string, kind: "colour" | "list" | "px") => (await settings(page, label, "top", kind)).length === 0;
+
+/** Row 1, as the screen opens. */
+async function short(page: Page): Promise<string[]> {
+  const out: string[] = [], name = await js<{ there: number; whole: number }>(page, "T121.funnelName()"), high = page.viewportSize()!.height;
+  if (!name.whole) out.push(`the funnel's full name isn't to be read: it stands there ${name.there} times, whole ${name.whole} times`);
+  await toStart(page); const L: [string, Row | undefined][] = [], phone = await js<{ high: number; bottom: number }>(page, "T121.phone()");
+  for (const e of ELEVEN) { const F = await settings(page, e.label, "top", e.kind); if (F.length !== 1) out.push(`${e.label} stands ${F.length} times above the folds`); L.push([e.label, F[0]]); }
+  const under = page.viewportSize()!.width > 800 ? 0 : phone.bottom, first = await js<number | null>(page, "(() => { const H = T121.heads().filter(h => T121.at('col').contains(h) && h.hasAttribute('data-t121-head')).map(h => h.getBoundingClientRect().top); return H.length ? Math.min(...H) : null; })()");
+  if (phone.high < 100) out.push(`the phone isn't in sight with them: ${Math.round(phone.high)} px`);
+  for (const [n, r] of L) if (r) {
+    if (r.bottom > high + 1 || r.top < under - 1) out.push(`${n} is out of sight: ${Math.round(r.top)} to ${Math.round(r.bottom)} of ${under} to ${high}`);
+    if (first !== null && r.top > first) out.push(`${n} stands below the first fold`);
+    if (String(r.look.size) !== "11.5px" || r.look.corner !== "7px" || r.look.ground !== "#ffffff" || r.look.font !== "Inter") out.push(`${n} is no white box of 11.5 px Inter with 7 px corners: ${j(r.look)}`);
+  }
+  const F = await js<{ key: string; open: boolean }[]>(page, "T121.folds()");
+  for (const k of Object.keys(FOLDS)) { const f = F.find(x => x.key === k); if (!f || f.open) out.push(`${k}: ${f ? "stands open" : "no such fold"}`); }
+  for (const c of COLOURS.filter(c => !c[2])) if (!await hidden(page, `^${c[1]}$`, "colour")) out.push(`${c[1]} isn't folded away`);
+  for (const s of [...CHOICES.filter(c => c.where !== "top").map(c => ({ ...c, kind: "list" as const })), ...SIZES.map(c => ({ ...c, kind: "px" as const }))]) if (!await hidden(page, s.label, s.kind)) out.push(`${s.key} isn't folded away`);
+  const long = (await js<string[]>(page, "T121.q('*', T121.at('col')).filter(e => T121.own(e) && !e.closest('option')).map(T121.own)")).filter(t => count(t) > 12); if (long.length) out.push("paragraphs: " + j(long));
+  const inter = await js<boolean>(page, "document.fonts.ready.then(() => [...document.fonts].some(f => /^[\"']?Inter[\"']?$/.test(f.family) && f.status === 'loaded'))"); if (!inter) out.push("Inter isn't loaded");
+  return out;
+}
+/** One of each, and the labels and hints of a place in the settings. */
+async function once(page: Page, where: "top" | Fold): Promise<string[]> {
+  await go(page, where); const out: string[] = [];
+  const all: [string, string, "colour" | "list" | "px"][] = [...COLOURS.filter(c => (c[2] ? "top" : "more") === where).map(c => ["palette." + c[0], `^${c[1]}$`, "colour"] as [string, string, "colour"]), ...CHOICES.filter(c => c.where === where).map(c => [c.key, c.label, "list"] as [string, string, "list"]), ...SIZES.filter(c => c.where === where).map(c => [c.key, c.label, "px"] as [string, string, "px"]), ...ROLES.filter(c => c.where === where).map(c => [c.key, c.label, "colour"] as [string, string, "colour"])];
+  for (const [key, label, kind] of all) { const n = (await settings(page, label, where, kind)).length; if (n !== 1) out.push(`${key} stands ${n} times in ${where}`); }
+  const names = await js<string[]>(page, `T121.allNames(${j(where)})`), hints = await js<string[]>(page, `T121.hints(${j(where)})`);
+  for (const n of names) if (count(n) > 3) out.push(`label of ${count(n)} words in ${where}: ${n}`);
+  if (hints.length > 1 || hints.some(h => count(h) > 12)) out.push(`${hints.length} hints in ${where}: ${j(hints)}`);
+  return out;
+}
+const PRESETS: [string, string][] = [["Apply", "^apply"], ["test", "\\btest\\b|a/b"], ["save as new", "^save as"], ["manage", "^manage"]];
+async function presets(page: Page): Promise<string[]> {
+  await fold(page, "presets"); const out: string[] = [];
+  for (const [n, re] of PRESETS) { const c = await js<number>(page, `T121.q(T121.CLICK, T121.at("col")).filter(e => new RegExp(${j(re)}, "i").test(T121.text(e))).length`); if (c !== 1) out.push(`${n} stands ${c} times among the presets`); }
+  const list = await js<boolean>(page, "[...T121.q('option', document)].length >= 0 && T121.q('select, [aria-haspopup], button', T121.root('presets')).some(e => e.matches('select') ? [...e.options].some(o => /Navy/.test(o.text)) : /preset|Navy/i.test(T121.text(e)))"); if (!list) out.push("no list with the preset Navy");
+  return out;
+}
+const versions = (page: Page) => js<string[]>(page, "T121.q(T121.CLICK + ', option', T121.at('col')).map(T121.text).filter(t => /^(same as funnel|override|own colou?rs)/i.test(t))");
+
+describe.each([1280, 390])("T121.2 at %i", width => {
+  it(`T121.2 row 1 ${width} the eleven common settings with the phone, the rest folded`, T, async () => {
+    w = await startWorld(width); const page = w.page; await openThemes(w); await toStart(page); await shot(page, "t121-2-row1");
+    expect(await short(page)).toEqual([]);
+    await broken(`T121.2 row 1 ${width}`, "a block of 900 px before the settings", () => js(page, `(() => { const d = document.createElement("div"); d.style.cssText = "height:900px;flex:none"; T121.press(null); T121.find("^Fill$|^Button fill$", "top", "list")[0][0].before(d); })()`), () => short(page));
+  });
+
+  it(`T121.2 row 2 ${width} every setting of the inventory once and working`, T, async () => {
+    w = await startWorld(width, { second: true }); const page = w.page; await openThemes(w); const bad: string[] = [], seen = (x: string[]) => { bad.push(...x); };
+    const tried = async (what: string, f: () => Promise<void>) => { try { await f(); } catch (e) { bad.push(`${what}: ${String((e as Error).message).slice(0, 400)}`); } };
+    for (const where of ["top", ...Object.keys(FOLDS).filter(k => k !== "presets")] as ("top" | Fold)[]) await tried(where, async () => seen(await once(page, where)));
+    await tried("presets", async () => seen(await presets(page))); seen((await versions(page)).map(v => `${v} stands on the main version`));
+    const value = async (key: string, want: unknown) => { let v = at(w.theme(w.a), key); v = await until(page, async () => at(w.theme(w.a), key), x => x === want, 2500); if (v !== want) { await save(w); v = at(w.theme(w.a), key); } return v; };
+    for (const s of CHOICES) await tried(s.key, async () => {
+      await go(page, s.where); const n = await choices(page, s); if (n !== s.values!.length + 1) { bad.push(`${s.key} has ${n} choices instead of ${s.values!.length + 1} (inherited and ${s.values!.join(", ")})`); return; }
+      const got: unknown[] = []; for (let i = n - 1; i >= 0; i--) { const was = at(w.theme(w.a), s.key); await go(page, s.where); await choose(page, s, i); const v = await until(page, async () => at(w.theme(w.a), s.key), x => x !== was, 4000); got.push(v); }
+      if (got.pop() !== undefined) bad.push(`${s.key}: the first choice doesn't go back to the inherited value`);
+      if ([...got].sort().join() !== [...s.values!].sort().join()) bad.push(`${s.key} stores ${j(got)} instead of ${j(s.values)}`);
+    });
+    for (const [i, s] of SIZES.entries()) await tried(s.key, async () => { const v = s.key.includes("min_height") ? 40 + i : i + 1; await fill(page, s, String(v)); const got = await value(s.key, v); if (got !== v) bad.push(`${s.key} stores ${j(got)} instead of ${v}`); await fill(page, s, ""); if (await value(s.key, undefined) !== undefined) bad.push(`${s.key} emptied isn't inherited again`); });
+    for (const s of ROLES) await tried(s.key, async () => { const miss = await openBox(page, s.label, s.where, FOURTEEN); if (miss.length) { bad.push(`${s.key} lacks ${miss.join(", ")}`); return; } await pickIn(page, "Muted text"); await closeBox(page); const got = await value(s.key, "text_muted"); if (got !== "text_muted") bad.push(`${s.key} stores ${j(got)} instead of the name text_muted`); });
+    for (const [key, words] of COLOURS) await tried(key, async () => { await openBox(page, `^${words}$`, COLOURS.find(c => c[0] === key)![2] ? "top" : "more", FOURTEEN); await pickIn(page, "Muted text"); await closeBox(page); const got = await value("palette." + key, "text_muted"); if (got !== "text_muted") bad.push(`palette.${key} stores ${j(got)} instead of the name text_muted`); });
+    if (w.raw(w.b).includes("text_muted")) bad.push("Birch's theme changed"); expect.soft(bad, "main version").toEqual([]);
+    await openThemes(w, true); const V = await versions(page); await shot(page, "t121-2-row2-second"); expect(V.length, "second version: Same as funnel or override: " + j(V)).toBe(2); expect(V.some(v => /^same as funnel/i.test(v))).toBe(true);
+    await openThemes(w); await broken(`T121.2 row 2 ${width}`, "Card shadow taken out of its fold", async () => { await go(page, "cards"); await js(page, `(() => { const s = T121.find("^(card )?shadows?$", "cards", "list")[0]; T121.rowBox(...s).remove(); })()`); }, () => once(page, "cards"));
+  });
+
+  it(`T121.2 row 3 ${width} Padding 65 under Cards is refused with its limit`, T, async () => {
+    w = await startWorld(width); const page = w.page; await openThemes(w); await fold(page, "cards"); const before = w.raw(w.a), limit = async () => (await says(page)).filter(t => /\b64\b/.test(t)); expect(await limit(), "no 64 before").toEqual([]);
+    await fill(page, PADDING, "65"); await until(page, limit, x => x.length > 0, 8000); await quiet(w); await shot(page, "t121-2-row3");
+    const read = async () => [...(await limit()).length ? [] : ["the limit 64 isn't shown: " + (await says(page)).join(" | ").slice(0, 900)], ...w.raw(w.a) === before ? [] : ["stored: " + w.raw(w.a)], ...themeWrites(w).filter(x => x.status < 400).map(x => `a write was accepted: ${j(x.body)}`)];
+    expect(await read()).toEqual([]); expect(w.writes.filter(x => x.status < 400).map(x => x.path), "nothing else stored").toEqual([]);
+    await broken(`T121.2 row 3 ${width}`, "the message without its limit", () => js(page, `T121.q("body *").filter(e => /\\b64\\b/.test(T121.own(e))).forEach(e => { e.textContent = "Not saved"; })`), read);
+  });
+
+  it(`T121.2 row 4 ${width} 16 is drawn as a draft before the reply, one write to A alone`, T, async () => {
+    w = await startWorld(width); const page = w.page; await openThemes(w); await fold(page, "cards"); const b = w.raw(w.b), quote = w.sectionsRow();
+    await fill(page, PADDING, "65"); await until(page, async () => (await says(page)).some(t => /\b64\b/.test(t)), Boolean, 8000); await quiet(w); const from = w.writes.length, asked = w.previews.length;
+    const pads = () => js<string[]>(page, "T121.pads()"), was = (await pads()).filter(p => p === "16px").length;
+    w.hold.write = (path, body) => path.includes(String(w.a.public_id)) && /"padding_px":16\b/.test(body); await fill(page, PADDING, "16");
+    expect(await until(page, async () => w.held.length, n => n > 0, 10_000), "a write of 16 leaves the page").toBe(1);
+    const drawn = async () => (await pads()).filter(p => p === "16px").length > was ? [] : [`no card with 16 px inside: ${j(await pads())}`], early = await until(page, drawn, x => !x.length, Math.max(500, 5000 - (Date.now() - w.held[0]!.at)));
+    const drafts = w.previews.slice(asked).filter(p => { try { return JSON.parse(p.body).frame_context?.draft_theme?.card_defaults?.padding_px === 16; } catch { return false; } }).length; await shot(page, "t121-2-row4");
+    w.hold.write = undefined; w.held[0]!.go(); await quiet(w); await page.waitForTimeout(800);
+    expect(early, "before the reply").toEqual([]); expect(drafts, "previews asked for as a draft with 16").toBeGreaterThan(0);
+    const read = async () => { const L = themeWrites(w, from).map(x => x.body?.theme_json?.card_defaults?.padding_px), out: string[] = []; if (j(L) !== "[16]") out.push(`writes to A: ${j(L)} instead of one of 16`); if (otherWrites(w, from).length) out.push("other writes: " + j(otherWrites(w, from))); if (at(w.theme(w.a), PADDING.key) !== 16) out.push("stored: " + w.raw(w.a)); if (w.raw(w.b) !== b || w.sectionsRow() !== quote) out.push("something else changed"); return out; };
+    expect(await read()).toEqual([]);
+    await broken(`T121.2 row 4 ${width}`, "the card drawn without its 16 px", () => js(page, `for (const e of T121.q("iframe")[0].contentDocument.querySelectorAll("body, body *")) if (getComputedStyle(e).paddingTop === "16px") e.style.setProperty("padding", "3px", "important")`), drawn);
+    await broken(`T121.2 row 4 ${width}`, "a second write", () => js(page, `fetch("/api/admin/leadgen/funnels/${w.a.public_id}/theme", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ theme_json: { card_defaults: { padding_px: 16 } } }) }).then(r => r.status)`), read);
+  });
+
+  it(`T121.2 row 5 ${width} after a reload Padding under Cards reads 16`, T, async () => {
+    w = await startWorld(width); const page = w.page; await openThemes(w); await fill(page, PADDING, "16"); await until(page, async () => at(w.theme(w.a), PADDING.key), v => v === 16, 8000); await reload(w);
+    const read = async () => { await fold(page, "cards"); const v = (await settings(page, PADDING.label, "cards", "px"))[0]?.value; return v === "16" ? [] : [`Padding under Cards reads ${j(v)}`]; };
+    expect(await read()).toEqual([]); await shot(page, "t121-2-row5"); await broken(`T121.2 row 5 ${width}`, "another number in the box", () => js(page, `document.querySelector("[data-t121-press]").value = "12"`), read);
+  });
+
+  it(`T121.2 state ${width} the message of Themes stays off Templates`, T, async () => {
+    w = await startWorld(width, { theme: F12 }); const page = w.page; await openThemes(w); await fill(page, PADDING, "65"); await until(page, async () => (await says(page)).some(t => /\b64\b/.test(t)), Boolean, 8000);
+    await js(page, "window.scrollTo(0, 0)"); await press(page, `T121.press(T121.q("[role=tab]").find(e => T121.text(e) === "Templates"))`, "Templates"); await page.waitForTimeout(800);
+    const read = async () => (await says(page)).filter(t => /\b64\b/.test(t) && /padding|between|limit|most|pixels|px/i.test(t)); expect(await read(), "on Templates").toEqual([]);
+    await broken(`T121.2 state ${width} other tab`, "the message carried over", () => js(page, `(() => { const p = document.createElement("p"); p.textContent = "Padding: at most 64 px"; document.body.prepend(p); })()`), read);
+  });
+  void [A, colour];
+});

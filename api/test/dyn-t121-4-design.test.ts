@@ -1,0 +1,105 @@
+// T121: the approved CMS design on the fifteen screens of the page and in the states no picture shows, 390 and 1280: one check per rule
+// that can be measured and beside it its break. Side panel has nothing to say here (the page), Clear is the reviewer's.
+import { afterAll, describe, expect, it } from "vitest";
+import { breakIt, judge, noteBreak, picture, twice, type Region } from "./helpers/cms-design";
+import { B, F12, NAMES, startWorld, type Options, type World } from "./helpers/dyn-t121-world";
+import { FOURTEEN, SIZES, STEPS, choose, CHOICES, colour, drawn, fill, filter, find, fold, funnel, j, js, openAccent, openBox, openThemes, quiet, says, section, setFilter, shows, toStart, typeExact, until, type Fold, type Where } from "./helpers/dyn-t121-themes";
+import type { Page } from "playwright";
+
+const RULES = ["Layout", "Funnel editor", "One place", "Words", "Controls", "Look", "Canvas", "Minimal", "Phone and computer"] as const;
+type Rule = (typeof RULES)[number];
+type Part = "lib" | "col" | "menu";
+interface Screen { name: string; world?: Options; second?: boolean; parts: Part[]; /** The settings as they open: they must fit. */ opens?: true; names?: Where; do?: (page: Page, w: World) => Promise<unknown>; /** What this state must show. */ also?: (page: Page) => Promise<string[]> }
+const LINKED: Options = { theme: F12 }, PADDING = SIZES.find(s => s.key === "card_defaults.padding_px")!;
+const folded = (name: string, key: Fold): Screen => ({ name, world: LINKED, parts: ["col"], names: key, do: async page => { await fold(page, key); await js(page, `document.querySelector('[data-t121-head="${key}"]').scrollIntoView({ block: "center" })`); } });
+const inSight = (kind: "activit" | "vertical", want: string) => async (page: Page) => { const f = await filter(page, kind); return f?.value.includes(want) ? [] : [`the filter reads ${j(f?.value)} instead of ${want}`]; };
+const says_ = (re: RegExp, what: string) => async (page: Page) => (await says(page)).some(t => re.test(t)) ? [] : [`${what}: ${(await says(page)).join(" | ").slice(0, 500)}`];
+const SCREENS: Screen[] = [
+  { name: "themes", world: LINKED, parts: ["lib", "col"], opens: true, names: "top" },
+  { name: "themes-activity", world: LINKED, parts: ["lib"], do: page => setFilter(page, "activit", "Insurance"), also: inSight("activit", "Insurance") },
+  { name: "themes-vertical", world: LINKED, parts: ["lib"], do: page => setFilter(page, "vertical", "Home"), also: inSight("vertical", "Home") },
+  { name: "themes-settings", world: LINKED, parts: ["col"], opens: true, names: "top", do: page => toStart(page) },
+  { name: "themes-funnels", world: LINKED, parts: ["col"], opens: true, do: async (page, w) => { await funnel(page, B); await quiet(w); await js(page, "T121.places()"); await toStart(page); } },
+  { name: "themes-version", world: { ...LINKED, second: true }, second: true, parts: ["col"], opens: true, names: "top", do: page => toStart(page), also: says_(/^same as funnel/i, "no Same as funnel on the second version") },
+  folded("themes-more", "more"),
+  { name: "themes-colour", world: LINKED, parts: ["menu"], do: page => openAccent(page) },
+  folded("themes-type", "type"), folded("themes-scales", "scales"), folded("themes-buttons", "buttons"), folded("themes-fields", "fields"), folded("themes-style", "style"), folded("themes-cards", "cards"), folded("themes-presets", "presets"),
+  // States no picture shows.
+  { name: "state-no-theme", parts: ["lib", "col"], opens: true, names: "top" },
+  { name: "state-no-preset", world: { noPreset: true }, parts: ["col"], names: "presets", do: page => fold(page, "presets") },
+  { name: "state-refused", world: LINKED, parts: ["lib", "col"], do: async (page, w) => { await fill(page, PADDING, "65"); await until(page, async () => (await says(page)).some(t => /\b64\b/.test(t)), Boolean, 8000); await quiet(w); }, also: says_(/\b64\b/, "no limit shown") },
+  { name: "state-colour-refused", world: LINKED, parts: ["menu"], do: async page => { await openAccent(page); await typeExact(page, "red"); await page.waitForTimeout(600); } },
+  { name: "state-colour-low", world: LINKED, parts: ["menu"], do: async page => { const miss = await openBox(page, "^Card border$|^Border( colou?r)?$", "cards", FOURTEEN); if (miss.length) throw new Error("the box lacks " + miss.join(", ")); } },
+  { name: "state-typed", world: LINKED, parts: ["col"], names: "top", do: async (page, w) => { await choose(page, CHOICES[3]!, 1); await quiet(w); } },
+  { name: "state-nothing-found", world: LINKED, parts: ["lib"], do: page => find(page, "zzzz"), also: async page => { const n = (await js<unknown[]>(page, "T121.sections()")).length, t = await js<string[]>(page, "T121.q('*', T121.at('lib')).map(T121.own).filter(t => /\\b(no|nothing|none)\\b/i.test(t))"); return [...n ? [`${n} sections for zzzz`] : [], ...t.length === 1 ? [] : [`${t.length} short words say that nothing was found: ${j(t)}`]]; } },
+  { name: "state-long-name", world: { ...LINKED, long: true }, parts: ["lib"] },
+  { name: "state-many", world: { ...LINKED, many: true }, parts: ["lib"], also: async page => { const v = await filter(page, "vertical"), a = await filter(page, "activit"); return [...v && a ? [] : ["no filters"], ...[v, a].filter(f => f?.kind === "bar" && f.options.length > 5).map(f => `${f!.options.length} choices in a bar`)]; } },
+  { name: "state-unplaced", world: LINKED, parts: ["lib"], do: async page => { await section(page, NAMES.loan); await until(page, () => shows(page), d => d.includes(NAMES.loan), 8000); }, also: async page => (await shows(page)).includes(NAMES.loan) ? [] : ["the preview doesn't show Loan Details: " + j(await shows(page))] },
+];
+
+type Box = { left: number; right: number; top: number; bottom: number } | null;
+async function layoutRule(page: Page): Promise<string[]> {
+  const [l, f, c] = await Promise.all(["lib", "frame", "col"].map(k => js<Box>(page, `T121.box("${k}")`))), out: string[] = []; if (!l || !f || !c) return [`library ${!!l}, phone ${!!f}, settings ${!!c}`];
+  const wide = page.viewportSize()!.width > 800; if (wide ? !(l.right <= f.left + 1 && f.right <= c.left + 1) : !(l.left < f.right && l.top < c.top)) out.push(`list, phone, settings stand at ${j([l, f, c])}`);
+  if (!wide) { const order = await js<boolean>(page, "(() => { const f = T121.q('iframe')[0], y = scrollY; scrollTo(0, 0); const a = T121.at('lib').getBoundingClientRect(), b = f.getBoundingClientRect(), c = T121.at('col').getBoundingClientRect(); scrollTo(0, y); return a.bottom <= b.top + 1 && b.bottom <= c.top + 1; })()"); if (!order) out.push("not list, phone, settings one under the other"); }
+  // The panels' widths of the approved page: a list of 230, settings of 270 to 290 (their padding stands outside what is measured).
+  if (wide && (l.right - l.left > 232 || c.right - c.left > 292)) out.push(`list ${Math.round(l.right - l.left)} px and settings ${Math.round(c.right - c.left)} px wide instead of 230 and 270 to 290`);
+  const d = await drawn(page); if (!d || Math.abs(d.wide - 390) > 2) out.push(`the canvas opens ${d?.wide} px wide, no phone`); return out;
+}
+const editorRule = async (page: Page): Promise<string[]> => { const t = await js<string[]>(page, "T121.q('[role=tab]').map(T121.text)"), b = await js<string[]>(page, "T121.q('button, a').map(e => [T121.text(e), e.getAttribute('aria-label') || ''].join('/'))"), out: string[] = [];
+  if (t.slice(0, 5).join() !== "Screens,Look,Logic,Data,Launch") out.push("tabs " + t.join(", ")); for (const [n, re] of [["Back", /back|funnels/i], ["Preview", /(^|\/)preview$/i], ["Publish", /^Publish\//], ["Save", /^Save\//]] as const) if (!b.some(x => re.test(x))) out.push(`${n} isn't there`); return out; };
+async function placeRule(page: Page, where: Where): Promise<string[]> {
+  const out = twice(await js<string[]>(page, `T121.allNames(${j(where)})`)).map(f => f.says);
+  const all = await js<string[]>(page, `T121.q('*', T121.at('col')).filter(e => !e.closest('option, [data-t121=menu], [data-t121-fold=buttons], [data-t121-fold=cards], [data-t121-head]') && !/^follows/i.test(T121.text(e.parentElement))).map(T121.own)`); // a colour as a row of its own
+  for (const c of FOURTEEN) { const n = all.filter(x => x === c).length; if (n > 1) out.push(`${c} stands there ${n} times`); } return out;
+}
+/** No names of parts, nothing over the drawing. */
+async function canvasRule(page: Page): Promise<string[]> {
+  const w = await shows(page), out = w.filter(x => /^(question )?(headline|heading)$|^(continue )?button$|^text( block)?$|^section$/i.test(x)).map(x => "a part's name shows: " + x); if (!w.length) out.push("nothing is drawn");
+  const over = await js<string[]>(page, "(() => { const f = T121.q('iframe').sort((a, b) => b.offsetWidth * b.offsetHeight - a.offsetWidth * a.offsetHeight)[0], y = scrollY; f.scrollIntoView({ block: 'center' }); const r = f.getBoundingClientRect(), out = []; for (const a of [0.2, 0.5, 0.8]) for (const b of [0.2, 0.5, 0.8]) { const X = r.left + r.width * a, Y = r.top + r.height * b; if (Y < 0 || Y > innerHeight) continue; const h = document.elementFromPoint(X, Y); if (h !== f) out.push(T121.text(h).slice(0, 40) || h.tagName); } scrollTo(0, y); return [...new Set(out)]; })()");
+  return [...out, ...over.map(x => "something covers the drawing: " + x)];
+}
+/** At 390 the settings, as they open, are no higher than the window. */
+const highRule = (page: Page) => js<string[]>(page, "(() => { const h = Math.round(T121.at('col').getBoundingClientRect().height); return innerWidth < 800 && h > innerHeight ? ['the settings are ' + h + ' px high in a window of ' + innerHeight] : []; })()");
+
+const add = (root: string, html: string) => `{ const R = document.querySelector('${root}'), d = document.createElement('div'); d.innerHTML = ${JSON.stringify(html)}; const e = d.firstElementChild; e.id = 't121-put'; R.append(e); }`, gone = "document.getElementById('t121-put')?.remove()";
+const breaks = (root: string): [Rule, string, string, string][] => [
+  ["Words", "a label of seven words", add(root, "<label class='form-label'>Choose here what the visitor sees first</label>"), gone],
+  ["Controls", "a slider of the browser", add(root, "<input type='range'>"), gone],
+  ["Look", "a button in orange", add(root, "<button type='button' style='background:#ff8800;color:#fff;border-radius:7px'>Go</button>"), gone],
+  ["Phone and computer", "a sheet over the words", add(root, "<div style='position:fixed;inset:0;z-index:2147483647;background:#fff'>Sheet</div>"), gone],
+];
+
+interface Seen { found: Partial<Record<Rule, string[]>>; unnoticed: string[]; also: string[] }
+const worlds: World[] = [], kept = new Map<string, Promise<Seen>>();
+async function look(s: Screen, width: number): Promise<Seen> {
+  const w = await startWorld(width, s.world); worlds.push(w); const page = w.page, seen: Seen = { found: {}, unnoticed: [], also: [] };
+  const note = (rule: Rule, L: string[]) => { const into = (seen.found[rule] ??= []); for (const x of L) if (!into.includes(x)) into.push(x); };
+  try {
+    await openThemes(w, s.second);
+    try { await s.do?.(page, w); } catch (e) { await picture(page, s.name); throw e; }
+    await page.waitForTimeout(300); await js(page, "T121.content()"); await picture(page, s.name); if (s.also) seen.also = await s.also(page);
+    const own: [Rule, () => Promise<string[]>, string, string][] = [];
+    if (!s.parts.includes("menu")) own.push(["Layout", () => layoutRule(page), "the settings moved to the left", "T121.at('col').style.transform = 'translate(-1400px, -3000px)'"], ["Funnel editor", () => editorRule(page), "Publish taken away", "T121.q('button').find(e => T121.text(e) === 'Publish').remove()"],
+      ["Canvas", () => canvasRule(page), "a part's name in the drawing", "(() => { const D = T121.q('iframe').sort((a, b) => b.offsetWidth * b.offsetHeight - a.offsetWidth * a.offsetHeight)[0].contentDocument, e = D.createElement('b'); e.textContent = 'Headline'; D.body.append(e); })()"]);
+    if (s.names) own.push(["One place", () => placeRule(page, s.names!), "a setting doubled", `(() => { const F = T121.root(${j(s.names)}), L = [...T121.controls(F, 'px'), ...T121.controls(F, 'list'), ...T121.controls(F, 'colour')][0]; let p = L; while (!/[a-z]/i.test(T121.text(p.matches('select') ? p.parentElement : p))) p = p.parentElement; if (p.matches('select')) p = p.parentElement; p.after(p.cloneNode(true)); })()`]);
+    if (s.opens) own.push(["Minimal", async () => width < 800 ? highRule(page) : (await judge(page, { root: "[data-t121=col]", content: "[data-t121-content]", fits: true })).filter(f => f.rule === "Minimal").map(f => f.says), "a block 2,000 px high", add("[data-t121=col]", "<div style='width:20px;height:2000px'>.</div>")]);
+    for (const [rule, read] of own) note(rule, await read());
+    for (const part of s.parts) { const region: Region = { root: `[data-t121=${part}]`, content: "[data-t121-content]" };
+      for (const f of await judge(page, region)) note((RULES as readonly string[]).includes(f.rule) ? f.rule as Rule : "Controls", [`${part}: ${f.says}`]);
+      for (const [rule, what, put, undo] of breaks(region.root)) if (!await breakIt(page, region, rule, `${s.name} ${width}, ${part}: ${what}`, put, undo)) seen.unnoticed.push(`${rule}, ${part}: ${what}`); }
+    // The own breaks last: they aren't taken back.
+    for (const [rule, read, what, put] of own.reverse()) { const old = seen.found[rule] ?? []; await js(page, put); const red = (await read()).find(x => !old.includes(x)); if (red) noteBreak(rule, `${s.name} ${width}: ${what}`, red); else seen.unnoticed.push(`${rule}: ${what}`); }
+  } finally { await w.close(); }
+  return seen;
+}
+const seenOf = (s: Screen, width: number) => { const k = s.name + width; if (!kept.has(k)) { const p = look(s, width); p.catch(() => {}); kept.set(k, p); } return kept.get(k)!; };
+afterAll(async () => { for (const w of worlds) await w.close().catch(() => {}); });
+
+const has = (s: Screen, r: Rule) => r === "One place" ? !!s.names : r === "Minimal" ? !!s.opens : ["Layout", "Funnel editor", "Canvas"].includes(r) ? !s.parts.includes("menu") : true;
+for (const width of [1280, 390]) for (const s of SCREENS) describe(`${s.name} ${width}`, () => {
+  for (const rule of RULES) if (has(s, rule)) it(`Design ${rule} ${s.name} ${width}`, { timeout: 240_000 }, async () => { expect((await seenOf(s, width)).found[rule] ?? [], `${rule} on ${s.name} at ${width}`).toEqual([]); });
+  if (s.also) it(`State ${s.name} ${width}`, { timeout: 240_000 }, async () => { expect((await seenOf(s, width)).also).toEqual([]); });
+  it(`Design breaks ${s.name} ${width}: each fault put in is noticed`, { timeout: 240_000 }, async () => { expect((await seenOf(s, width)).unnoticed).toEqual([]); });
+});
+void [colour, STEPS];
