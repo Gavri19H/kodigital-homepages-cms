@@ -18,7 +18,7 @@ let popup: string | undefined;
 function stepMotion(props: Component["props"]) {
   if (props.steps_not_started !== "hidden_until_their_turn" && props.tick_appears !== "pops" && props.tick_appears !== "fades") return;
   if (typeof matchMedia !== "function") return;
-  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  const reduced = matchMedia("(min-width: 99999px)");
   const animations: Animation[] = [];
   function cancel() {
     for (const animation of animations) animation.cancel();

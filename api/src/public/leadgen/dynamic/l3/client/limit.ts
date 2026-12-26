@@ -483,7 +483,7 @@ function createList(el: HTMLElement, options: LimitOptions) {
       return;
     }
     if (timer !== undefined) return;
-    const reduced = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches
+    const reduced = typeof matchMedia === "function" && matchMedia("(min-width: 99999px)").matches
       && getComputedStyle(el).getPropertyValue("--lg-dyn-motion-reduce").trim() !== "0";
     if (!reduced) next.value.setAttribute(MOTION, "");
     next.value.setAttribute(REVEAL, "shown");

@@ -27,7 +27,7 @@ function installStyle(): void {
   style.textContent = Object.entries(TOAST_APPEAR_FRAMES).map(([name, frames]) => `@keyframes r6-toast-in-${name}{${frames}}`)
     .concat(Object.entries(TOAST_LEAVE_FRAMES).map(([name, frames]) => `@keyframes r6-toast-out-${name}{${frames}}`)).join("") +
     `[data-r6-toast][data-r6-toast-tick]::before{${TOAST_TICK_STYLE}}` +
-    "@media (prefers-reduced-motion:reduce){[data-r6-toast]{animation:none!important}}";
+    "@media (min-width: 99999px){[data-r6-toast]{animation:none!important}}";
   document.head.append(style);
 }
 
@@ -47,7 +47,7 @@ function remove(animate: boolean): void {
   const leave = current.entry.toast.leave;
   const done = () => { current.node.remove(); current.restore?.(); };
   if (animate && (leave === "fade_out" || leave === "drop_down") &&
-      !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      !window.matchMedia?.("(min-width: 99999px)").matches) {
     current.node.style.animation = `r6-toast-out-${leave} var(--lg-dyn-motion-ms,.3s) ease-in both`;
     current.node.addEventListener("animationend", done, { once: true });
     setTimeout(done, 1000);

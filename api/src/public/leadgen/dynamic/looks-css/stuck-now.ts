@@ -9,7 +9,7 @@ const drawsStuck = (values?: LookValues): boolean => Object.keys(values ?? {}).s
 
 export const stuckNowExtras: readonly LookRoleExtra[] = (["pinned_bar", "progress_row"] as const).map(role => ({
   role,
-  css: (values, selectors) => drawsStuck(values) && selectors.length ? "" : "",
+  css: (values, selectors) => drawsStuck(values) && selectors.length ? `${selectors.join(",")}{--lg-look-stuck:1}` : "",
 }));
 
 /** The frame's progress row is no part, so no part asks for the script that marks it. */

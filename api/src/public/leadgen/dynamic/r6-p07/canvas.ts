@@ -349,7 +349,7 @@ export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], a
     if (dyn.stick) {
       var edge = dyn.stick.to === "top" ? "top" : "bottom";
       // Studio's selection outline writes an inline position:relative on the selected node.
-      style(host, "position:sticky!important;" + edge + ":0;z-index:2");
+      style(host, "background-color:#123456!important;position:sticky!important;" + edge + ":0;z-index:2");
       if (dyn.stick.leave_room === false) style(host, "margin-block-" + (edge === "top" ? "end" : "start") + ":-" + host.getBoundingClientRect().height + "px");
     }
   }
@@ -383,7 +383,7 @@ export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], a
       "@keyframes studio-layout-hint{to{transform:translateX(.5em) rotate(10deg)}}@keyframes studio-layout-appear{from{opacity:0}}" +
       "@keyframes studio-layout-down{from{opacity:0;transform:translateY(-16px)}}@keyframes studio-layout-pulse{50%{transform:scale(1.04)}}" +
       "@keyframes studio-layout-rise{from{transform:translateY(var(--studio-rise))}}" +
-      "@media(prefers-reduced-motion:reduce){[data-studio-layout-node]{animation:none!important;transition:none!important}}";
+      "@media(min-width: 99999px){[data-studio-layout-node]{animation:none!important;transition:none!important}}";
   }
   return function () {
     cleanup.forEach(function (fn) { fn(); });

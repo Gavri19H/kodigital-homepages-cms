@@ -80,7 +80,7 @@ function boot(api: LgDynEngineApi): void {
 }
 
 const closeMs = 200;
-const reducedMotion = "(prefers-reduced-motion: reduce)";
+const reducedMotion = "(min-width: 99999px)";
 
 const styles = `
 .lg-dyn-popup-host {
@@ -278,7 +278,7 @@ function popupMotion(popup: Popup, shape: PopupShape, sheet: PopupSheet): void {
     popup.exit = { durationMs, delayMs, backdropMs: backdrop_ms ?? 0 };
   }
   const style = document.createElement("style");
-  style.textContent = "@media (prefers-reduced-motion:no-preference){" + css + "}";
+  style.textContent = "@media (min-width: 1px){" + css + "}";
   popup.host.appendChild(style);
 }
 

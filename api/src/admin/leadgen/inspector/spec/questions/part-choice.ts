@@ -166,7 +166,7 @@ const choiceBindings: Record<ControlId, Binding> = {
     owner: "theme", absentOption: "Rounded", valueMap: choices({ Rounded: "rounded", Pill: "pill", Square: "square" }),
   }),
   [choiceId("message-after-an-answer/where-it-shows")]: choiceField("dyn.toast.place", "dynamic/l5/looks.ts:34", {
-    owner: "theme", absentOption: "Under the answers",
+    owner: "theme", absentOption: "Top of the screen",
     valueMap: choices({ "Under the answers": "inline", "Top of the screen": "top", "Bottom of the screen": "bottom" }),
   }),
   [choiceId("message-after-an-answer/stays-for")]: choiceField("dyn.popups.toast_seconds", "dynamic/l7/theme-popups.ts:37", {

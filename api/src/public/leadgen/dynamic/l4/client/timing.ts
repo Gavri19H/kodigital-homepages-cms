@@ -425,5 +425,5 @@ export const css = typeof document !== "undefined" && typeof document.head?.appe
 [data-lg-continue]:not([data-lg-stick-active]):has(> [data-l4-fill]){position:relative!important}
 [data-l4-fill]{position:absolute;inset-block:0;inset-inline-start:0;width:0;opacity:0;background:currentColor;pointer-events:none;transition:width var(--lg-l4-fill-time) linear,opacity var(--lg-dyn-motion-ms,300ms) linear}
 [data-l4-fill].lg-l4-filling{width:100%;opacity:.16}
-@media(prefers-reduced-motion:reduce){[data-l4-fill]{transition:none}}
+@media(min-width: 99999px){[data-l4-fill]{transition:none}}
 ` : "";

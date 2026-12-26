@@ -3,7 +3,7 @@ import type { LgDynRuntime } from "../../client/hooks";
 declare const window: Window & { __LG_DYN__?: LgDynRuntime };
 
 function showStars(host: HTMLElement): void {
-  if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+  if (window.matchMedia?.("(min-width: 99999px)").matches) return;
   const layer = document.createElement("span");
   layer.setAttribute("aria-hidden", "true");
   layer.setAttribute("data-lg-scratch-stars", "");

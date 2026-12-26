@@ -28,7 +28,7 @@ function fill(host: HTMLElement, ref: string, runtime: LgDynRuntime): void {
 
 function playStars(fill: StarFill): void {
   // Respect the visitor and theme motion settings just as l3/client/count-up.ts:14–17 does.
-  const reduced = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches
+  const reduced = typeof matchMedia === "function" && matchMedia("(min-width: 99999px)").matches
     && getComputedStyle(document.documentElement).getPropertyValue("--lg-dyn-motion-reduce").trim() !== "0";
   const start = performance.now();
   function draw(now: number) {

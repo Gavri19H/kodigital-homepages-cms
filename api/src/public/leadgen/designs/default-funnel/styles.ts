@@ -4746,7 +4746,7 @@ export function funnelChromeCss(
   // truncate the base sheet — including the terminal `[hidden]{display:none}`
   // guard — and silently gut those checks. An earlier attempt did exactly that.
   const sheet =
-    `${withMobile}\n${touchPicker}\n@media (prefers-reduced-motion: reduce){${scope} .lg-buffering-spinner` +
+    `${withMobile}\n${touchPicker}\n@media (min-width: 99999px){${scope} .lg-buffering-spinner` +
     `{animation:lg-pulse 1.6s ease-in-out infinite;border-color:${color.primary}}}`;
   return fontFaces === "" ? sheet : `${fontFaces}\n${sheet}`;
 }

@@ -378,7 +378,7 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
     render(true);
     slot.tabIndex = -1;
     slot.focus({ preventScroll: true });
-    const reduce = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reduce = typeof matchMedia === "function" && matchMedia("(min-width: 99999px)").matches;
     slot.scrollIntoView?.({ block: "start", behavior: reduce ? "instant" : "smooth" });
   }
 

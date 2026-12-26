@@ -271,7 +271,7 @@ function decorateCards(a: LeadgenAuctionRow, result: PresentedResult) {
   if (progressive) {
     const steps = result.banners.slice(1).map((_, i) =>
       '[data-lg-progressive="' + (i + 1) + '"]{animation:lg-card-in 150ms ease ' + Math.min(1200, (i + 1) * 180) + 'ms backwards}');
-    html += "<style>@media(prefers-reduced-motion:no-preference){@keyframes lg-card-in{from{opacity:0;visibility:hidden}to{opacity:1;visibility:visible}}" + steps.join("") + "}</style>";
+    html += "<style>@media(min-width: 1px){@keyframes lg-card-in{from{opacity:0;visibility:hidden}to{opacity:1;visibility:visible}}" + steps.join("") + "}</style>";
   }
   return html;
 }

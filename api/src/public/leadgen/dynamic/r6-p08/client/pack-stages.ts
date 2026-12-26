@@ -24,7 +24,7 @@ function decorate(host: PlanHost, options: StageOptions): Presentation {
   }
   function animate(nav: PlanNavigation, current: number, previous: number) {
     const now = nav.stages[current]!, previousStage = nav.stages[previous]!;
-    if (current === previous || !now.animate || !visible() || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    if (current === previous || !now.animate || !visible() || window.matchMedia?.("(min-width: 99999px)").matches) return;
     const effect = options.transition ?? "across";
     const computed = window.getComputedStyle(nav.panel);
     const direction = (current > previous ? 1 : -1) * (computed.direction === "rtl" ? -1 : 1);

@@ -319,7 +319,7 @@ registerDrawer("cycle", ctx => {
         const name = `${markerId}-glow`;
         arrows.style.setProperty("--lg-dyn-cycle-line", line);
         arrows.style.setProperty("--lg-dyn-cycle-glow", highlight);
-        arrows.appendChild(svg("style", {})).textContent = `@media (prefers-reduced-motion: no-preference) {
+        arrows.appendChild(svg("style", {})).textContent = `@media (min-width: 1px) {
           @keyframes ${name} {
             0%, ${beatPercent}%, 100% { stroke: var(--lg-dyn-cycle-line); filter: none; }
             ${beatPercent / 2}% { stroke: var(--lg-dyn-cycle-glow); filter: drop-shadow(0 0 4px var(--lg-dyn-cycle-glow)); }

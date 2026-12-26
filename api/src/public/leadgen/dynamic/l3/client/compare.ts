@@ -194,10 +194,10 @@ function knobInk(role: FunnelColour): string {
 }
 
 function addHandleHint(box: HTMLElement, handle: HTMLElement, hint: "slides_once_show_moves" | "wiggles_until_first_touch", start: number): void {
-  if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+  if (window.matchMedia?.("(min-width: 99999px)").matches) return;
   // Both keyframes use the authored split at 0% and 100%. CSS starts them when the screen becomes visible.
   installStyle("lg-l3-compare-hint", `
-@media (prefers-reduced-motion:no-preference){
+@media (min-width: 1px){
 [data-lg-compare-hint]>[data-lg-compare-handle],[data-lg-compare-hint]>img+img{animation-duration:1.3s;animation-timing-function:ease-in-out}
 [data-lg-compare-hint]>[data-lg-compare-handle]{animation-name:lg-compare-handle-hint}
 [data-lg-compare-hint]>img+img{animation-name:lg-compare-clip-hint}

@@ -50,7 +50,7 @@ const marqueeCss = `[data-lg-show-as=marquee]:not([hidden]){display:block;overfl
 [data-lg-marquee]{display:flex;width:max-content;animation:lg-l3-marquee linear infinite}
 [data-lg-marquee]>*{flex:0 0 85cqi;max-width:none!important;min-width:0;box-sizing:border-box;margin:0;margin-inline-end:var(--lg-space-sm,.75rem)}
 @keyframes lg-l3-marquee{to{transform:translateX(-50%)}}
-@media (prefers-reduced-motion:reduce){[data-lg-marquee]{animation:none}[data-lg-show-as=marquee]:not([hidden]){overflow-x:auto}}`;
+@media (min-width: 99999px){[data-lg-marquee]{animation:none}[data-lg-show-as=marquee]:not([hidden]){overflow-x:auto}}`;
 
 const slideCss = `
 [data-lg-show-as="slides"]:not([hidden]){display:block;min-width:0}
@@ -157,7 +157,7 @@ function createDeck(el: HTMLElement, options: SlideOptions, part: string): Deck 
     if (rtl && options.transition === "across") track.setAttribute("data-lg-slide-rtl", "");
   }
   function reducedMotion(): boolean {
-    return window.matchMedia("(prefers-reduced-motion: reduce)").matches &&
+    return window.matchMedia("(min-width: 99999px)").matches &&
       window.getComputedStyle(el).getPropertyValue("--lg-dyn-motion-reduce").trim() !== "0";
   }
 

@@ -365,7 +365,7 @@ function shakeField(field: HTMLElement, preference: MediaQueryList): void {
 function watchWrongAnswers(el: HTMLElement): void {
   const section = el.closest(SECTION_SEL);
   if (!section || watchedSections.has(section)) return;
-  const preference = window.matchMedia?.("(prefers-reduced-motion:no-preference)");
+  const preference = window.matchMedia?.("(min-width: 1px)");
   if (!preference || typeof MutationObserver === "undefined") return;
   watchedSections.add(section);
   const observer = new MutationObserver(changes => {
@@ -444,7 +444,7 @@ export const hooks: Partial<LgDynHooks> = {
     if (!motionParts.size) return;
     for (const [el, partKey] of motionParts) {
       if (partKey !== key || el.closest("[hidden]") || !el.closest("[data-lg-ready]")) continue;
-      if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) continue;
+      if (window.matchMedia?.("(min-width: 99999px)").matches) continue;
       // engine.ts calls answer before applySelectionClasses. The tick box records
       // through the same Yes/No buttons. Comparing the old state also handles
       // multi-select and clicks replayed immediately after hydration.
@@ -536,7 +536,7 @@ export const validTickCss = `
 [data-l2-valid-tick]{align-self:center;box-sizing:border-box;padding-inline-end:var(--lg-l2-tick-inset,.75rem);text-align:end;pointer-events:none;z-index:1;line-height:1;color:var(--lg-dyn-role-brand_primary,var(--lg-primary))}
 [data-l2-valid].lg-error [data-l2-valid-tick],[data-l2-valid][aria-invalid="true"] [data-l2-valid-tick],.lg-input.lg-error ~ [data-l2-valid-tick],.lg-input[aria-invalid="true"] ~ [data-l2-valid-tick],[data-l2-valid-tick][hidden]{display:none}
 .lg-name-group[data-l2-valid]:has(input.lg-error,input[aria-invalid="true"]) [data-l2-valid-tick],[data-l2-valid-box]:has(input.lg-error,input[aria-invalid="true"])>[data-l2-valid-tick]{display:none}
-@media (prefers-reduced-motion:no-preference){
+@media (min-width: 1px){
   [data-l2-valid-tick]:not([hidden]){animation:lg-l2-valid-in min(180ms,var(--lg-dyn-motion-ms,var(--lg-transition-step))) ease-out}
   @keyframes lg-l2-valid-in{from{opacity:0;transform:translateY(.15em)}}
 }

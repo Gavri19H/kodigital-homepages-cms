@@ -169,7 +169,7 @@ ${enteringAnswer}{
   animation:${enter} backwards,lg-l2-answer-show 0s backwards;
   animation-delay:${stagger}
 }
-@media (prefers-reduced-motion: reduce){${enteringAnswer}{animation:none}}
+@media (min-width: 99999px){${enteringAnswer}{animation:none}}
 `;
 
 // Installed only for a part with an active pick or tick effect. Keep existing
@@ -184,7 +184,7 @@ export function pickMotionCss(): string {
   const fallbackTick = `${draw}:not([data-l2-look="list_ticks"]) ${button}:not(:has(> ${mark}))::after,${draw}[data-l2-look="list_circles"] ${button}::after`;
   const ink = "var(--lg-dyn-role-button_primary_text,var(--lg-role-button_primary_text,var(--lg-card,currentColor)))";
   return `
-@media (prefers-reduced-motion:no-preference){
+@media (min-width: 1px){
 @keyframes lg-l2-pick-pop{50%{scale:1.06}}
 @keyframes lg-l2-pick-glow{50%{box-shadow:0 0 .75em .15em ${brand}}}
 @keyframes lg-l2-pick-draw{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
@@ -219,7 +219,7 @@ export function listOpenCss(): string {
   const active = `:is(${slide},${fade})`;
   const time = "var(--lg-dyn-motion-ms,var(--lg-transition-step))";
   return `
-@media (prefers-reduced-motion:no-preference){
+@media (min-width: 1px){
 @supports (appearance:base-select) and selector(select::picker(select):popover-open){
 ${active},${active}::picker(select){appearance:base-select}
 ${active}::picker-icon{display:none}

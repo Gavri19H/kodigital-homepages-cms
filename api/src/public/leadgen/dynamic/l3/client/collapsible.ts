@@ -162,7 +162,7 @@ export const collapsibleHooks: Partial<LgDynHooks> = {
 
     function show(next: number[], visitor: boolean): void {
       // An explicit Smooth respects reduced motion. Legacy folds use the theme's motion policy.
-      const animate = visitor && opening !== "instant" && !(window.matchMedia("(prefers-reduced-motion: reduce)").matches &&
+      const animate = visitor && opening !== "instant" && !(window.matchMedia("(min-width: 99999px)").matches &&
         (opening === "smooth" || window.getComputedStyle(el).getPropertyValue("--lg-dyn-motion-reduce").trim() !== "0"));
       el.setAttribute("data-lg-fold-motion", String(animate));
       folds.forEach((setExpanded, index) => {

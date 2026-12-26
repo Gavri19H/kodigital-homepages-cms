@@ -3223,7 +3223,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
   let componentCount: number;
   // Still previews may prune parts against sample answers. In Play the next answer can reveal them.
   // RQ-P04-32: what a look writer may know about this drawing. Only the canvas names its picture_quote (ui-section-studio.ts studioCanvasDraftFetch).
-  const at: LookSheetPlace = { place: body.runtime === true ? "preview" : body.picture_quote !== undefined ? "canvas" : "preview",
+  const at: LookSheetPlace = { place: body.runtime === true ? "play" : body.picture_quote !== undefined ? "canvas" : "preview",
     reduce: sectionCtx.preview.theme?.motion?.reduce !== false };
   const interactivePlay = sectionCtx.preview.runtime && body["play_screen"] === true;
   if (hasAnswerBasis || sim.state === "dependency") {

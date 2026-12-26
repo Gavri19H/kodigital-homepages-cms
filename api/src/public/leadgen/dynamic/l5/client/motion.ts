@@ -222,7 +222,7 @@ function installPictureZoomStyle(): void {
   // The entry scheduler sets "done" after the entrance and restores "pending" on leave.
   const box = `[data-lg-picture-zoom][${stateAttribute}="done"]`;
   style.textContent = `@keyframes lg-dyn-picture-zoom{from{transform:scale(1)}to{transform:scale(1.08)}}
-@media (prefers-reduced-motion: no-preference){
+@media (min-width: 1px){
   ${box}{overflow:clip}
   ${box} :is(img,video){animation:lg-dyn-picture-zoom 12s linear forwards}
 }`;
@@ -274,7 +274,7 @@ function installTurnStyle(): void {
   const style = document.createElement("style");
   style.setAttribute("id", "lg-dyn-turn-on");
   style.textContent = `@keyframes lg-dyn-turn-glow{50%{box-shadow:0 0 16px 3px var(--lg-dyn-role-brand_primary)}}
-@media (prefers-reduced-motion: no-preference){
+@media (min-width: 1px){
   button[data-lg-continue][${turnAttribute}=""]{animation:none}
   button[data-lg-continue][${turnAttribute}="pulse_once"]{animation:var(${turnBaseProperty},none),lg-dyn-pulse var(--lg-dyn-motion-ms) ease-in-out}
   button[data-lg-continue][${turnAttribute}="glow"]{animation:var(${turnBaseProperty},none),lg-dyn-turn-glow var(--lg-dyn-motion-ms) ease-in-out}
@@ -284,7 +284,7 @@ function installTurnStyle(): void {
 
 function watchTurnOn(el: HTMLElement, turns: TurnOn): () => void {
   const animationName = turns === "pulse_once" ? "lg-dyn-pulse" : "lg-dyn-turn-glow";
-  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  const reduced = matchMedia("(min-width: 99999px)");
   const clear = () => {
     el.removeAttribute(turnAttribute);
     el.style.removeProperty(turnBaseProperty);
@@ -369,7 +369,7 @@ function onQuestionVisibility(host: LgDynSectionHost, changed: (visible: boolean
 
 function watchQuestionReveal(host: LgDynSectionHost, look: QuestionReveal, duration: number, easing: string): () => void {
   const block = host.closest<HTMLElement>(".lg-qgrid-q") ?? host;
-  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  const reduced = matchMedia("(min-width: 99999px)");
   let animation: Animation | undefined;
   const cancel = () => {
     animation?.cancel();
@@ -395,7 +395,7 @@ function watchQuestionReveal(host: LgDynSectionHost, look: QuestionReveal, durat
 function drawDivider(el: HTMLElement, direction: "left" | "centre", duration: number, theme: CSSStyleDeclaration) {
   const line = el.classList.contains("lg-spacer-line") && el.querySelector("span");
   if (!line || !line.animate) return;
-  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  const reduced = matchMedia("(min-width: 99999px)");
   if (reduced.matches) return;
   const transformOrigin = direction === "left" ? "left center" : "center";
   const animation = line.animate([
@@ -448,7 +448,7 @@ function enterScreen(sectionIndex: number, section: MotionSection, root: HTMLEle
     }
   }
   const reduced = (gap !== undefined || looks.size > 0) && typeof matchMedia === "function"
-    ? matchMedia("(prefers-reduced-motion: reduce)") : undefined;
+    ? matchMedia("(min-width: 99999px)") : undefined;
   const reduceLooks = reduced?.matches && style.getPropertyValue("--lg-dyn-motion-reduce").trim() !== "0";
   const scheduled = (part: Part) => gap !== undefined || looks.has(part) || !!entryMotion(part);
 

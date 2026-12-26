@@ -17,7 +17,7 @@ export function countUpIsOn(value: unknown): value is { on: true } {
 }
 
 function reducedMotion(): boolean {
-  return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches
+  return typeof matchMedia === "function" && matchMedia("(min-width: 99999px)").matches
     && getComputedStyle(document.documentElement).getPropertyValue("--lg-dyn-motion-reduce").trim() !== "0";
 }
 

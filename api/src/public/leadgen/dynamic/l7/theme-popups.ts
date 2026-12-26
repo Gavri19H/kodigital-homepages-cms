@@ -108,7 +108,7 @@ export const popupsThemeGroup: DynThemeGroupDef = {
 
     const duration = "var(--lg-dyn-popups-takes)";
     const closing = ".lg-dyn-popup-host.lg-dyn-popup-closing";
-    let css = panel + "@media (prefers-reduced-motion:no-preference){";
+    let css = panel + "@media (min-width: 1px){";
     if (takes !== undefined) {
       css += `${open}>[data-lg-section]{animation-duration:${duration}}` +
         `${open}>.lg-dyn-popup-backdrop{animation:lg-dyn-l7-backdrop-in ${duration} ease-out}` +

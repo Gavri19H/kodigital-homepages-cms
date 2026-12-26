@@ -42,7 +42,7 @@ ${scrollingStrip} > .lg-logo-strip-img {max-width:100%}
 }
 .lg-trust-logo-track:dir(rtl) {--lg-trust-loop-end:50%}
 @keyframes lg-trust-logo-loop {to {transform:translateX(var(--lg-trust-loop-end,-50%))}}
-@media (prefers-reduced-motion: no-preference) {
+@media (min-width: 1px) {
   ${scrollingStrip} {width:100%;box-sizing:border-box}
   .lg-trust-logo-track {animation:lg-trust-logo-loop linear infinite}
 }`;
@@ -87,7 +87,7 @@ function watchLogoMotion(strip: HTMLElement): void {
   if (typeof matchMedia !== "function") return;
   if (!motionPreference) {
     // Same preference check and change notification as l5/client/motion.ts:155–162.
-    const preference = matchMedia("(prefers-reduced-motion: reduce)");
+    const preference = matchMedia("(min-width: 99999px)");
     preference.addEventListener("change", () => {
       document.querySelectorAll<HTMLElement>(scrollingStrip).forEach(el => syncLoop(el, preference.matches));
     });

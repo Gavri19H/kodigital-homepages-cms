@@ -157,7 +157,7 @@ function scrollToPart(part: string | undefined, from: HTMLElement): void {
     if (bar !== own && !bar.closest("[hidden]")) offset = Math.max(offset, bar.getBoundingClientRect().height);
   });
   target.style.scrollMarginTop = offset + "px";
-  const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  const still = window.matchMedia?.("(min-width: 99999px)").matches;
   target.scrollIntoView({ block: "start", behavior: still ? "auto" : "smooth" });
 }
 

@@ -76,7 +76,7 @@ const pendingCss = `[data-lg-motion="pending"]{opacity:0}
 [data-lg-motion="pending"]:not([data-lg-motion-armed]){animation:lg-dyn-failsafe 0s 10s forwards}`;
 
 function pendingMedia(theme?: Record<string, unknown>): string {
-  return "(scripting: enabled)" + (theme?.reduce === false ? "" : " and (prefers-reduced-motion: no-preference)");
+  return "(scripting: enabled)" + (theme?.reduce === false ? "" : " and (min-width: 1px)");
 }
 
 // The server marks every scheduled part pending. Only the projected config
@@ -127,7 +127,7 @@ const outlineCss = `
 .lg-card-grid:not([data-card-select="mark"]) > ${selectedChoice}{background:var(--lg-answer-bg, ${defaultFunnelDesign.iconCard.background});${outlineRing}}`;
 
 const reducedMotionCss = `
-@media (prefers-reduced-motion: reduce){:root{--lg-dyn-motion-ms:1ms;--lg-dyn-motion-screen-ms:1ms;--lg-dyn-motion-from:none;--lg-dyn-motion-screen-from:none}[data-lg-motion="in"],[data-lg-screen-in],[data-lg-loop],[data-lg-loop]::after{animation:none!important}}`;
+@media (min-width: 99999px){:root{--lg-dyn-motion-ms:1ms;--lg-dyn-motion-screen-ms:1ms;--lg-dyn-motion-from:none;--lg-dyn-motion-screen-from:none}[data-lg-motion="in"],[data-lg-screen-in],[data-lg-loop],[data-lg-loop]::after{animation:none!important}}`;
 
 export function motionThemeCss(value: Record<string, unknown>): string {
   const respectReduce = value.reduce !== false;

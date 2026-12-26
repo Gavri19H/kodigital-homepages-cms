@@ -90,7 +90,7 @@ const tileRevealCss = `
 @keyframes lg-hl-tile-in { from { opacity:0 } to { opacity:1 } }
 [data-hl-reveal] > [data-hl-tile]:not([hidden]) { animation:lg-hl-tile-in .18s ease both; animation-delay:calc(var(--hl-tile-index,0) * var(--hl-tile-gap)) }
 ${Array.from({ length: 5 }, (_, i) => `[data-hl-reveal] > :nth-child(${i + 2} of [data-hl-tile]:not([hidden])) { --hl-tile-index:${i + 1} }`).join("\n")}
-@media (prefers-reduced-motion:reduce) { [data-hl-reveal] > [data-hl-tile]:not([hidden]) { animation:none } }
+@media (min-width: 99999px) { [data-hl-reveal] > [data-hl-tile]:not([hidden]) { animation:none } }
 `;
 
 // Server-drawn on the visitor page, the Studio canvas and Play alike.
