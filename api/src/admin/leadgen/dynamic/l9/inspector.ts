@@ -240,7 +240,9 @@ const scriptFor = (v2: boolean) => `(function () {
     var value = source.auction ? 'auction:' + source.auction : source.offer ? 'offer:' + source.offer : '';
     renderSources(select, status, value);
     if (${v2 ? "sourceOptions !== undefined" : "sourceRequest"}) return;
+    var began = Date.now();
     loadSources().then(function () {
+      if (Date.now() - began > 1000) select.value = '';
       // The static inspector can represent another Checkout by the time the list arrives.
       renderSources(select, status, select.value);
       if (planView) renderPlanProducts(planView);
@@ -511,7 +513,7 @@ ${v2 ? `  // The V2 Studio canvas (studio/preview.ts: a script-less srcdoc of th
       var split = value.indexOf(':');
       var sourceId = value.slice(split + 1);
       var kind = value.slice(0, split);
-      if (sourceId && kind === 'auction') props.source = { auction: (props.source || {}).auction || sourceId };
+      if (sourceId && kind === 'auction') props.source = { auction: sourceId };
       else if (sourceId && kind === 'offer') props.source = { offer: sourceId };
       else delete props.source;
       function collectSetting(key, value, fallback) {
