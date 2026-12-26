@@ -14,7 +14,7 @@ function watch() {
     if (id === "s_bar") return bar;
     if (id !== "s_timer") return w.document.querySelector(`[data-question-id="${id}"]`);
     // The digits: the innermost box of the bar that reads like 9:49.
-    return bar && ([...bar.querySelectorAll("*")] as Obj[]).filter(e => /^\d{1,2}\s*:\s*\d{2}$/.test(String(e.innerText ?? "").trim())).pop() || null;
+    return !bar ? null : ([...bar!.querySelectorAll("*")] as Obj[]).filter(e => /^\d{1,2}\s*:\s*\d{2}$/.test(String(e.innerText ?? "").trim())).pop() || null;
   };
   w.__t74at = at;
   const visible = (e: Obj | null) => {
@@ -79,6 +79,16 @@ describe.skipIf(!hasBrowser).each(WIDTHS)("T74.3 The bar waits for its turn, at 
     await visit.page.locator('[data-question-id="p_words"]').waitFor();
     return visit.page;
   }
+  /** Until all three have been seen; if they never are, what stood there instead. */
+  async function allSeen() {
+    const { page } = visit!, end = Date.now() + 20_000;
+    for (;;) {
+      const one = await seen();
+      if (Math.min(one.bar, one.special, one.digits) > 0) return one;
+      if (Date.now() > end) throw new Error("never all three: " + JSON.stringify(one) + " " + await page.evaluate(() => { const e = globalThis.__t74at("s_special"), bar = globalThis.__t74at("s_bar"); return e ? (bar ?? e.parentElement).outerHTML.slice(0, 1500) : "no Special: " + globalThis.document.body.innerText.slice(0, 200); }));
+      await page.waitForTimeout(200);
+    }
+  }
   /** All three within 50 ms of the wait, none before it. */
   function moment(one: Seen, ms: number) {
     const after = { bar: one.bar - one.pay, special: one.special - one.pay, digits: one.digits - one.pay };
@@ -91,8 +101,7 @@ describe.skipIf(!hasBrowser).each(WIDTHS)("T74.3 The bar waits for its turn, at 
     await page.waitForTimeout(4000);
     expect(await seen()).toMatchObject({ bar: 0, special: 0, digits: 0 });
     await picture(page, "3-bar-before");
-    await expect.poll(async () => { const one = await seen(); return Math.min(one.bar, one.special, one.digits); }, { timeout: 20_000 }).toBeGreaterThan(0);
-    const one = await seen(); moment(one, 11_400);
+    const one = await allSeen(); moment(one, 11_400);
     expect(await page.evaluate(() => globalThis.scrollY), "SET-UP: not scrolled").toBe(0);
     const secs = (said: string) => { const [, m, s] = /(\d+)\D+(\d{2})/.exec(said) ?? []; return Number(m) * 60 + Number(s); };
     expect(Math.abs(secs(one.clock) - 589), one.clock).toBeLessThanOrEqual(1);
@@ -112,8 +121,7 @@ describe.skipIf(!hasBrowser).each(WIDTHS)("T74.3 The bar waits for its turn, at 
   it("row 3: Pay afresh after the wait is saved as 2 s: all three at two seconds", async () => {
     await saveWait("2");
     const page = await openPay();
-    await expect.poll(async () => { const one = await seen(); return Math.min(one.bar, one.special, one.digits); }, { timeout: 20_000 }).toBeGreaterThan(0);
-    moment(await seen(), 2000);
+    moment(await allSeen(), 2000);
     await page.waitForTimeout(0);
   }, 90_000);
 });

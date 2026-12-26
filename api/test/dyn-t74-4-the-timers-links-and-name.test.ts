@@ -44,10 +44,10 @@ describe.skipIf(!hasBrowser).each(WIDTHS)("T74.4 The timer's links and report na
   }, 90_000);
 
   it("row 2: both live, Clock reloaded: offer_clock is locked, with Unlock…", async () => {
-    // North's connection and event, then both on the site.
+    // North's connection and event, then both on the site. The plan keeps a picked part by its id; its list calls this one offer_clock.
     const at = `/dyn/l11/quotes/${north().quote.ref}/connectors`, now = await shop.send("GET", at);
     await shop.send("PUT", at, { v: 1, connectors: [{ id: CONNECTOR, name: "Log", kind: "web", web: { method: "POST", url: LOG, headers: [], body: "json" } }],
-      plan: [{ moment: "part_seen", cells: [{ key: "seen", connector_id: CONNECTOR, event: "Seen", rules: { screens: [clock.ref], parts: ["offer_clock"] },
+      plan: [{ moment: "part_seen", cells: [{ key: "seen", connector_id: CONNECTOR, event: "Seen", rules: { screens: [clock.ref], parts: ["c_timer"] },
         fields: [{ name: "clock", source: { template: "{{v:a}}", spans: { a: { var: "ready:m_part_name" } } } }, { name: "number", source: { event: "event_id" } }] }] }], ...("revision" in now && { revision: now.revision }) });
     for (const one of Object.values(quotes)) shop.live(one.quote);
     await openTimer(north().quote); await op.unfold(/^\s*After\s*$/);
@@ -93,7 +93,7 @@ describe.skipIf(!hasBrowser).each(WIDTHS)("T74.4 The timer's links and report na
     const { quote, popup } = quotes[which]!, seen = await follow(which, there[which][1]!);
     expect(seen.url).toMatch(new RegExp(`/quotes/(${quote.num}|${quote.ref})/edit`)); expect(seen.words).toContain(which + " ");
     expect(seen.picks).toContain(popup.name); expect(seen.picks).toContain("A timer ends");
-    expect(seen.words).not.toContain(which === "North" ? "Sun" : "Snow");
+    expect(seen.picks, "the other quote's pop-up isn't picked").not.toContain(which === "North" ? "Sun" : "Snow");
   }, 60_000);
   // OPEN FAULT (seen in runs 51907526172 and later): the link's address ends in #l8-pricelists, but the offer opens on its tab Plans; the price
   // lists stand on the tab Prices, and nothing on that screen reads the address's end (inspector/widgets/r6/p12.ts, showLinks).
