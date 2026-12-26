@@ -172,7 +172,7 @@ async function scheduleRenewal(api: StripeApi, sub: Subscription, env: Env, offe
       method: "POST", path: "/v1/subscription_schedules/" + encodeURIComponent(schedule.id),
       params: { phases: [
         { items: [{ price: transition.currentPrice }], start_date: start, ...length,
-          discounts: discount ? [{ coupon: sub.metadata.applied_coupon_id }] : undefined,
+          discounts: discount ? [{ discount }] : undefined,
           default_payment_method: method, metadata: { phase_type: transition.phase } },
         { items: [{ price }], billing_cycle_anchor: "phase_start", proration_behavior: "none",
           default_payment_method: method, metadata: { phase_type: transition.renewalPhase } },
