@@ -150,7 +150,8 @@ export function checkEffect({ id, destination, key }: Scenario, trace: Trace) {
       expect(JSON.parse(b.answer.answer)).toEqual({ "Sample edit": "Sky", last: "River" });
       return changed("answer", "answer");
     case "props.timed_list":
-      expect(b.finish.totals).toEqual(["Total today:\n$5.00"]);
+      // X105 (16): once its timer has ended, the plan costs its regular price, not the first price.
+      expect(b.finish.totals).toEqual(["Total today:\n$13.00"]);
       return total("enter", "3.23");
     case "dyn.popup_part.close":
       expect(b.open.dialog[0]).toContain("✕");
