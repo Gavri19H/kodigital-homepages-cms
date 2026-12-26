@@ -105,7 +105,7 @@ export async function openTill(order: Order): Promise<Till> {
   const waiting = new Set<() => void>();
   const four: Letter = order.picked === "C" ? "C" : "A";
   const typed = order.typed ?? 2499;
-  const first = four === "A" ? { first: FIRST } : {};
+  const first = four === "A" && !(globalThis as any).P48?.noFirst ? { first: FIRST } : {};
   const shop = await openShop({
     typed: { regular: typed, ...first }, charged: { regular: REAL, ...first }, source: order.source ?? "offer",
     ...(four === "A" && { week: ONE_WEEK, weekTyped: order.weekTyped }), weekFirst: order.picked === "B", weekAlone: order.alone, apart: order.apart,

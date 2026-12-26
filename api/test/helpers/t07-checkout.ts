@@ -512,7 +512,7 @@ export async function openShop(setup: Setup): Promise<Shop> {
     const product = (row: Plan, price: Price, key: string) => ({ key, name: row.name, kind: "subscription", addon: false, regular_cents: price.regular,
       ...(price.first !== undefined && { first_cents: price.first, ...(provider === "stripe" && { intro_provider_ref: row.introRef }) }),
       interval: { unit: "week", count: row.weeks }, period: { unit: "week", count: row.weeks }, app_plan_id: row.appId,
-      provider_ref: provider === "stripe" ? row.ref : row === extra ? "99000009" : "9900000" + row.weeks, ...(row.weeks !== 1 && { plan_type_label: row.weeks + "_week" }), labels: [], ...(row === other && { renews_into: "new_1" }) });
+      provider_ref: provider === "stripe" ? row.ref : row === extra ? "99000009" : "9900000" + row.weeks, ...(row.weeks !== 1 && { plan_type_label: row.weeks + "_week" }), labels: [], ...((globalThis as any).P48 && { trial_days: 7 }), ...(row === other && { renews_into: "new_1" }) });
     const saved = await ok(sqlite, "POST", "/dyn/l8/offers", {
       name: setup.balance ? "Shop" : provider + " shop", provider, mode: "test", status: "active",
       products: [product(plan, typed, "new_1"), ...(setup.balance ? [] : [product(other, { regular: setup.weekTyped ?? setup.week ?? OTHER_TYPED }, "new_2")]),
