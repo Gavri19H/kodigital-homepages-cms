@@ -121,7 +121,7 @@ describe("T64.1 one week before four", () => {
     // "Processing" moves the button down: press it again where it stands now, so that a press surely meets it.
     await page.waitForTimeout(80);
     const at = await middle();
-    expect(await page.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.closest("button")?.textContent, at), "the press meets Pay").toMatch(/^Pay/);
+    expect(await page.evaluate(`document.elementFromPoint(${at})?.closest("button")?.textContent`), "the press meets Pay").toMatch(/^Pay/);
     await page.mouse.click(...at);
     expect(side.paidAt, "the first submission was still pending at the second press").toBe(0);
     expect(await thanks().isVisible()).toBe(false);
