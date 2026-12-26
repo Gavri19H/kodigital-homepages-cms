@@ -252,7 +252,7 @@ export function mergeLooks(
     if (key.split("@")[0] !== "place.row" || (isRecord(stored?.slot) && stored.slot[key] === row)) continue;
     errors[`looks.slot.${key}`] = "Sharing a row with the next part (place.row) can only be set on a single part, not on a theme or a funnel.";
   }
-  const merged: Record<string, unknown> = {};
+  const merged: Record<string, unknown> = { ...stored };
   for (const [role, values] of Object.entries(patch)) {
     if (values === null) {
       delete merged[role];
@@ -262,7 +262,7 @@ export function mergeLooks(
       const kept: Record<string, unknown> = isRecord(merged[role]) ? { ...merged[role] } : {};
       for (const [key, value] of Object.entries(values)) {
         if (value === null) delete kept[key];
-        else if (!key.startsWith("place.row")) kept[key] = value;
+        else kept[key] = value;
       }
       if (Object.keys(kept).length > 0) merged[role] = kept;
       else delete merged[role];
