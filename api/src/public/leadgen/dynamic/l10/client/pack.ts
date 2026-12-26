@@ -1,7 +1,7 @@
 import type { LgDynEngineApi, PaymentHost } from "../../client/hooks";
 import {
   checkoutSection, CheckoutError, checkoutServices, finalizeAway, finalizeReceipt, loadAttempt, mountOneTap as oneTapExtension, mountPayPro as payProExtension,
-  otherConfirmations, postJson, readBankToken, runtime, setOneTapMount, setPayProMount, setRefreshRejected, STRIPE_JS_URL,
+  otherConfirmations, PAYPRO_RETURN, postJson, readBankToken, runtime, setOneTapMount, setPayProMount, setRefreshRejected, STRIPE_JS_URL,
   type BankReturn, type PaymentRequest, type PayProReturn, type Prepared, type Selection,
   type ProviderMount, type StripeHost, type StripeMount,
 } from "./common";
@@ -26,6 +26,14 @@ const PAYWALL_SEEN = "paywall_seen";
 const arrival = captureStripeReturn();
 const handedAway = takeAwayReturn();
 setOneTapMount(mountOneTap);
+
+// The shop came back inside the Checkout's own frame: tell the page around it, and leave the engine nothing to start,
+// so the return counts no visit. frameElement is null in a full page and inside another site: those start as before.
+if (window.frameElement && arrival.searchParams.get(PAYPRO_RETURN) === "1" && !document.querySelector('[data-lg-preview="1"]')) {
+  const root = document.getElementById("lg-funnel-root");
+  const quote = root?.getAttribute("data-quote-id");
+  if (quote && !consumeStripeAddonReturn(quote, arrival) && consumePayProReturn(quote) === "frame") root!.remove();
+}
 
 export type View = {
   el: HTMLElement;
