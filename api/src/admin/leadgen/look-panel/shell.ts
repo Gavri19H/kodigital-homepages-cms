@@ -64,7 +64,19 @@ export function lookTabs(host: any, o: LookTabsOptions) {
     return node;
   }
   function clear(node: any): void { while (node.firstChild) node.removeChild(node.firstChild); }
-  function words(s: string): string { return String(s).replace(/[._]/g, " "); }
+  function words(s: string): string {
+    var text = String(s).replace(/[._]/g, " ");
+    if (!studioPart) return text;
+    var names: Record<string, string> = {
+      xs: "Extra small", s: "Small", sm: "Small", m: "Medium", md: "Medium", l: "Large", lg: "Large", xl: "Extra large",
+      center: "Centre", list: "List with circles", cards: "Tall cards", picture_right: "Picture on right",
+      brand_primary: "Brand", brand_secondary: "Second brand", surface_wash: "Soft fill", text_primary: "Text",
+      text_muted: "Muted text", card_background: "Cards and pop-ups", page_background: "Page", border: "Border",
+      button_primary_bg: "Button fill", button_primary_text: "Button text", button_secondary_bg: "Secondary fill",
+      line_through: "Strike-through", border_box: "Include border", content_box: "Content only",
+    };
+    return names[s] || text.charAt(0).toUpperCase() + text.slice(1);
+  }
   function same(a: unknown, b: unknown): boolean { return JSON.stringify(a) === JSON.stringify(b); }
   function option(select: any, value: string, text: string): void {
     var node = el("option", { value: value }, text);
@@ -514,7 +526,8 @@ export function lookTabs(host: any, o: LookTabsOptions) {
       if (studioPart && k.key.endsWith("_ms") && k.control.kind === "number") k.control = { ...k.control, unit: "ms" };
       var holder = el("span", { "data-look-input": "" });
       var desktop = el("button", { type: "button", "data-look-desktop": "", "aria-pressed": "false",
-        title: "Desktop value", "aria-label": "Edit the desktop value of " + k.label }, "🖥︎");
+        title: "Desktop value", "aria-label": "Edit the desktop value of " + k.label }, studioPart ? "" : "🖥︎");
+      if (studioPart) desktop.innerHTML = '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="1.5" y="2" width="13" height="9" rx="1.5"/><path d="M8 11v3m-4 0h8"/></svg>';
       var reset = el("button", { type: "button", "data-look-reset": "" }, "Reset");
       var onDesktop = false;
       function key(): string { return onDesktop ? k.key + DESKTOP : k.key; }

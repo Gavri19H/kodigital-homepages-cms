@@ -738,7 +738,7 @@ registerInspectorWidget({
         row.addEventListener('click', function (event) {
           var button = event.target.closest('[data-insp-action]');
           if (!button || button.disabled) return;
-          handler(button.textContent.trim());
+          handler(button.getAttribute('data-studio-caption') || button.textContent.trim());
         });
       }
       onRow(T + 'style/more-placement/fine-tune-position-up-to-48-px-each-way', function (caption) {

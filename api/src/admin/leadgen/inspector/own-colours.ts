@@ -171,7 +171,8 @@ export const ownColoursScript = `
         code.value = hex.toUpperCase();
         if (compact) {
           var option = select.options[select.selectedIndex];
-          code.placeholder = option && !hex ? option.textContent : '#RRGGBB';
+          var name = option && option.textContent;
+          code.placeholder = name && !hex ? (name === 'Follows the theme' ? 'Theme' : name) : '#RRGGBB';
           if (!hex && option && option.hasAttribute('data-insp-colour')) picker.value = option.getAttribute('data-insp-colour');
         }
         if (hex) picker.value = hex.toLowerCase();

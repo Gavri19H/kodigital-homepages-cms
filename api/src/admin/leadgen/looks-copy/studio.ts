@@ -6,6 +6,7 @@ import { PART_ENTRIES } from "../../../public/leadgen/look/save";
 import { NO_FUNNEL_REFUSAL, OLDER_ENGINE_REFUSAL } from "../look-panel/plan-route";
 import { kindsSource } from "../look-panel/kinds/index";
 import { lookTabs } from "../look-panel/shell";
+import { lookCaptions } from "../inspector/part-captions";
 import { partPanel } from "./part-panel";
 import { hereTabs } from "./here-panel";
 import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
@@ -444,6 +445,6 @@ export const differentHereModule = {
   script: `window.__LG_INSPECTOR__.module('different-here', { mount: function(root, studio) {
     ${embedFn(mountHere)}(root, studio, window, ${embedFn(lookEntryOf)}, ${jsonForScriptTag(PART_ENTRIES)},
       ${jsonForScriptTag(partRoles)}, ${embedFn(hereTabs)}, ${embedFn(lookTabs)}, ${embedFn(lookRefusals)},
-      ${jsonForScriptTag(OLDER_ENGINE_REFUSAL)}, ${jsonForScriptTag(NO_FUNNEL_REFUSAL)}, ${jsonForScriptTag(drawnByKind)}, ${embedFn(partPanel)}(root.ownerDocument), ${kindsSource()});
+      ${jsonForScriptTag(OLDER_ENGINE_REFUSAL)}, ${jsonForScriptTag(NO_FUNNEL_REFUSAL)}, ${jsonForScriptTag(drawnByKind)}, ${embedFn(partPanel)}(root.ownerDocument, ${jsonForScriptTag(lookCaptions)}), ${kindsSource()});
   } });`,
 } as const;

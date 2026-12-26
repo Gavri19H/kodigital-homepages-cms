@@ -2481,7 +2481,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       if (handler) {
         var ctx = controlContext(id, primaryOwner);
         ctx.record = activeRecord;
-        ctx.caption = actionButton.textContent;
+        ctx.caption = actionButton.getAttribute('data-studio-caption') || actionButton.textContent;
         handler(ctx);
       }
       return;

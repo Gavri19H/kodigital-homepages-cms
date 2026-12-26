@@ -288,3 +288,26 @@ export const partCaptions: Readonly<Record<string, string>> = {
   "Email already has an account": "Existing account",
   "Eye to show the password": "Show password button",
 };
+
+// The look model names preset rows from their ids. Translate those names too.
+export const lookCaptions: Readonly<Record<string, string>> = {
+  "Space above and below overrides the section gap": "Vertical space",
+  "Space above and below (overrides the section gap)": "Vertical space",
+  "Text in the box": "Box text",
+  "Underline or strike-through": "Text decoration",
+  "Distance to solid colour": "Fade distance",
+  "Even out the lines": "Balance lines",
+  "Space on the left": "Left space",
+  "Space on the right": "Right space",
+  "Entrance duration in milliseconds": "Entrance time",
+  "Entrance delay in milliseconds": "Entrance delay",
+  "Exit duration in milliseconds": "Exit time",
+  "Exit delay in milliseconds": "Exit delay",
+  "Count duration in milliseconds": "Count-up time",
+  "Loop duration in milliseconds": "Loop time",
+  "Hover change time in milliseconds": "Hover change time",
+  "Pressed change time in milliseconds": "Press change time",
+  "Off change time in milliseconds": "Off change time",
+  "Picked change time in milliseconds": "Selection time",
+  "Wrong-answer change time in milliseconds": "Error change time",
+};

@@ -72,7 +72,10 @@ export const inspectorLayoutScript = `(function () {
         group.appendChild(select);
       }
       select.inspButtons = buttons;
-      var words = buttons.map(choiceText);
+      var words = buttons.map(function (item) {
+        var word = choiceText(item);
+        return Object.hasOwn(listNames, word) ? listNames[word] : word;
+      });
       var key = JSON.stringify(words);
       if (key !== select.inspWords) {
         select.inspWords = key;
@@ -86,8 +89,14 @@ export const inspectorLayoutScript = `(function () {
       });
       if (select.selectedIndex !== picked) select.selectedIndex = picked;
     }
+    var listNames = {
+      'Shuffled for each visitor': 'Shuffle per visitor', 'Soft box in a theme colour': 'Soft theme box',
+      'Custom (drag the edge)': 'Custom · drag edge', 'Yes (up to 3 in a row)': 'Yes · up to 3',
+      'Keep side by side on phones': 'Also on phones', 'Street, then city · state · ZIP': 'Street, then locality',
+      'Turn on the Continue button': 'Enable Continue', 'Move on to the next screen': 'Next screen'
+    };
     function choiceText(item) {
-      return (item.type === 'radio' ? item.parentElement : item).textContent.trim();
+      return item.getAttribute('data-insp-option') || (item.type === 'radio' ? item.parentElement : item).textContent.trim();
     }
     function shapeRadios(group) {
       var radios = Array.prototype.slice.call(group.querySelectorAll(':scope > label:not([hidden]) > input[type=radio]'));
@@ -104,16 +113,31 @@ export const inspectorLayoutScript = `(function () {
     }
     function studioShape(group) {
       var list = Array.prototype.filter.call(group.children, function (b) {
-        return b.matches('button[aria-pressed]:not([hidden],[data-look-desktop],[data-insp-action])') &&
+        return b.matches('button[aria-pressed]:not([hidden],[data-look-desktop],[data-insp-action]:not([data-insp-option]))') &&
           (group.inspList ? b.style.display !== 'none' : !gone(b));
       });
-      if (list.length < 2 || list.some(function (b) { return b.children.length; }) || group.closest('[data-insp-several]')) {
+      if (group.matches('[data-insp-several],[data-insp-widget-slot="r6-p12-2"],[data-insp-covers="part-story/style/shows-progress-with"],[data-insp-covers="part-story/action/visitor-can"]') ||
+          list.map(choiceText).join('|') === 'Plans|Order summary|Payment') {
+        if (!group.hasAttribute('data-studio-switches')) group.setAttribute('data-studio-switches', '');
+        list.forEach(function (b) {
+          if (b.getAttribute('role') !== 'switch') b.setAttribute('role', 'switch');
+          if (b.getAttribute('aria-checked') !== b.getAttribute('aria-pressed')) b.setAttribute('aria-checked', b.getAttribute('aria-pressed'));
+        });
+        return;
+      }
+      if (list.length < 2) {
         mirror(group, list, false);
         group.removeAttribute('data-insp-form');
         return;
       }
       // Only the alternatives belong in the bar, never tools or fields alongside them.
-      if (group.querySelector(':scope > :not(button,[data-insp-list])')) return;
+      if (group.querySelector(':scope > :not(button,[data-insp-list])')) {
+        if (!group.matches('.studio-segmented,[data-insp-widget-slot]')) return;
+        var bar = document.createElement('div');
+        list[0].before(bar);
+        list.forEach(function (b) { bar.appendChild(b); });
+        group = bar;
+      }
       fit(group, list);
     }
     function fit(group, list) {
@@ -121,7 +145,7 @@ export const inspectorLayoutScript = `(function () {
       if (!room) return;
       pen.font = '600 10.5px Inter, sans-serif';
       var need = list.reduce(function (sum, b) { return sum + Math.ceil(pen.measureText(choiceText(b)).width) + 5; }, 2);
-      var form = list.length <= 5 && need <= room ? 'joined' : 'list';
+      var form = list.length <= 5 && need <= room && !list.some(function (b) { return choiceText(b).trim().split(/\\s+/).length > 3; }) ? 'joined' : 'list';
       if (group.getAttribute('data-insp-form') !== form) group.setAttribute('data-insp-form', form);
       mirror(group, list, form === 'list');
     }
@@ -150,8 +174,9 @@ export const inspectorLayoutScript = `(function () {
       // A closed disclosure still owns its fields. Ignore the tab's own hidden
       // state, and walk only as far as the tab when checking its children.
       return Array.prototype.some.call(tab.querySelectorAll('input:not([type=hidden]),textarea,select,button,[data-insp-rule-summary],[data-reqcond-sentence]'), function (el) {
-        if (el.matches('[data-here-role]:disabled,[data-part-timing],[data-insp-view],.studio-timing-link') || el.closest('summary,[data-insp-empty],[data-insp-pending],.form-help:not([data-reqcond-sentence])')) return false;
-        for (; el && el !== tab; el = el.parentElement) if (el.hidden || gone(el)) return false;
+        if (tab.tagName === 'DETAILS' && el.matches(':disabled')) return false;
+        if (el.matches('[data-here-role]:disabled,[data-part-timing],[data-insp-view],.studio-timing-link') || el.closest('summary,[data-insp-pending],.form-help:not([data-reqcond-sentence])')) return false;
+        for (; el && el !== tab; el = el.parentElement) if (el.hidden || el.hasAttribute('data-insp-empty') || gone(el)) return false;
         return true;
       });
     }
@@ -168,10 +193,75 @@ export const inspectorLayoutScript = `(function () {
       });
       if (!active && first) first.click();
     }
+    // Leave the row itself in its list. Reorder, remove and collect all use that node.
+    function compactRows(entry) {
+      entry.querySelectorAll('[data-address-row],[data-grid-question-row],[data-r6-review]').forEach(function (row) {
+        var box = row.querySelector(':scope > details[data-entry-fields]');
+        if (!box) {
+          box = document.createElement('details');
+          box.setAttribute('data-entry-fields', '');
+          box.open = !row.previousElementSibling;
+          box.appendChild(document.createElement('summary'));
+          var fields = document.createElement('div');
+          while (row.firstChild) fields.appendChild(row.firstChild);
+          box.appendChild(fields);
+          row.appendChild(box);
+        }
+        var pick = row.querySelector('[data-address-field-kind],[data-grid-q-field=type]');
+        var title = pick && pick.selectedOptions[0] ? pick.selectedOptions[0].textContent :
+          'Review ' + (Number(row.getAttribute('data-r6-review')) + 1);
+        if (box.firstChild.textContent !== title) box.firstChild.textContent = title;
+      });
+    }
+    function studioRows(entry) {
+      compactRows(entry);
+      var head = entry.querySelector(':scope > .builder-group');
+      if (head && !head.children.length && entry.dataset.inspEntry !== 'section-settings') {
+        var title = document.createElement('b'), icon = document.createElement('span');
+        title.textContent = head.textContent.replace(' inside a section', '');
+        icon.textContent = title.textContent === 'Answers table' ? '▦' : '▣';
+        icon.setAttribute('aria-hidden','true');
+        head.replaceChildren(icon, title);
+      }
+      entry.querySelectorAll('fieldset:has(> label > [data-l2=media-place])').forEach(function (field) {
+        var bar = document.createElement('div');
+        bar.setAttribute('role', 'radiogroup');
+        bar.setAttribute('aria-label', 'Place');
+        field.querySelectorAll(':scope > label').forEach(function (label) { bar.appendChild(label); });
+        field.appendChild(bar);
+      });
+      entry.querySelectorAll('.form-help:not(:has(*)),output:not(:has(*)),[data-r6p09-nudge]').forEach(function (note) {
+        var words = note.textContent.trim();
+        if (/^(px|items) /i.test(words) && note.matches('.form-help')) note.textContent = words.split(' ')[0];
+        else if (/^No question part:/.test(words)) note.textContent = 'Buttons only close this pop-up';
+        else if (/^Moved [-0-9]+ px/.test(words)) note.textContent = 'Offset ' + words.match(/-?[0-9]+/g).join(' × ') + ' px';
+        else if (note.matches('[data-m04-height-note]') && /^[0-9]+ px[.]/.test(words)) note.textContent = words.split('.')[0];
+        else if (words === 'Parts with their own look keep it.') note.textContent = 'Custom looks stay';
+        var prose = note.matches('.form-help:not([role=alert],[role=status],[data-reqcond-sentence],[data-insp-rule-summary])') &&
+          note.textContent.trim().split(/\\s+/).length > 6;
+        note.toggleAttribute('data-studio-explanation', prose);
+      });
+      entry.querySelectorAll('button:not([aria-pressed]),a,[data-studio-colour] option').forEach(function (el) {
+        if (el.children.length || el.hasAttribute('data-insp-option')) return;
+        var words = el.textContent.trim();
+        var names = { 'Use for whole funnel':'Use for funnel', 'Reset to theme':'Use theme',
+          'Open in outline':'Outline', 'Move to the right column':'Move right', 'Move to the left column':'Move left',
+          'Create with AI':'AI image', 'Pick from saved reviews':'Saved reviews', 'Save these for other funnels':'Save set', 'Funnel layout':'Layout', 'Auction rules':'Rules',
+          'Follows the theme':'Theme' };
+        var short = /^[←→↑↓] 4 px$/.test(words) ? words[0] : Object.hasOwn(names, words) && names[words];
+        if (!short) return;
+        if (el.tagName === 'OPTION' && !el.hasAttribute('value')) el.setAttribute('value', el.value);
+        if (el.hasAttribute('data-insp-action')) el.setAttribute('data-studio-caption', words);
+        if (!el.hasAttribute('aria-label')) el.setAttribute('aria-label', words);
+        el.textContent = short;
+      });
+    }
     function tidy() {
       var entry = root.querySelector('[data-insp-entry]:not([hidden])');
       if (!entry) return;
       var id = entry.getAttribute('data-insp-entry');
+      var studio = entry.closest('[data-builder-studio]') && (id.indexOf('part-') === 0 || id === 'section-settings');
+      if (studio) studioRows(entry);
       var toggle = entry.querySelector('[data-insp-control="' + id + countUp + '"] input[type="checkbox"]');
       if (toggle) itsRows.forEach(function (key) {
         var row = entry.querySelector('[data-insp-control="' + id + '/animation/' + key + '"]');
@@ -183,7 +273,16 @@ export const inspectorLayoutScript = `(function () {
       Array.prototype.slice.call(entry.querySelectorAll('[data-insp-control]:not([data-insp-control$="/screen-timeline-read-only"]),.lg-insp-group')).reverse().forEach(function (box) {
         box.toggleAttribute('data-insp-empty', !filled(box));
       });
-      if (entry.closest('[data-builder-studio]') && (id.indexOf('part-') === 0 || id === 'section-settings')) {
+      if (studio) {
+        Array.from(entry.querySelectorAll('details[data-insp-group],details[data-part-fold]')).reverse().forEach(function (group) {
+          var empty = !hasSetting(group) && !group.querySelector('a[href], [data-insp-view]');
+          if (group.hasAttribute('data-studio-blank') !== empty) {
+            group.toggleAttribute('data-studio-blank', empty);
+            for (var parent = group.parentElement; parent !== entry; parent = parent.parentElement) {
+              if (parent.matches('.lg-insp-group')) parent.toggleAttribute('data-insp-empty', !filled(parent));
+            }
+          }
+        });
         Array.prototype.forEach.call(entry.querySelectorAll('[role=radiogroup]'), shapeRadios);
         if (id !== 'section-settings') tidyTabs(entry);
       }

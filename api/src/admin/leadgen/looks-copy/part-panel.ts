@@ -1,7 +1,7 @@
 // Embedded only in Section Studio. Keep the actual field nodes (including lazy
 // widget slots) in their original tab. A disclosure belongs to the entry, so
 // neither a plan reply nor a widget redraw replaces its open state.
-export function partPanel(doc: any) {
+export function partPanel(doc: any, captions: Readonly<Record<string, string>>) {
   const order = ["Size", "Colour", "Corners", "Border", "Shadow", "Spacing", "Position", "More"];
   function category(name: string) {
     if (/shadow/i.test(name)) return "Shadow";
@@ -51,6 +51,19 @@ export function partPanel(doc: any) {
     // The Show when switch already edits dyn.hidden.
     const hide = panel.querySelector('[data-insp-control$="/hide-on-this-screen-the-text-is-kept"]');
     if (hide && panel.querySelector("[data-part-hidden]")) hold(hide, true);
+    // These catalogue aliases bind exactly the same path, even on classic.
+    for (const [alias, primary] of [
+      ["part-scale/content/accessibility/described-for-screen-readers-as", "part-scale/content/title"],
+      ["part-legal/style/links", "part-legal/style/link-colour"],
+      ["part-highlight/style/width", "part-highlight/style/more-placement/width-in-its-row"],
+    ]) {
+      const row = panel.querySelector('[data-insp-control="' + alias + '"]');
+      if (row && panel.querySelector('[data-insp-control="' + primary + '"]')) hold(row, true);
+    }
+    if (entry === "part-highlight") {
+      const width = panel.querySelector('[data-insp-control$="/width-in-its-row"] .form-label');
+      if (width) width.textContent = "Width";
+    }
     for (const tab of panel.querySelectorAll("[data-insp-tab]")) {
       const type = tab.dataset.inspTab;
       if (type === "Show when") continue;
@@ -121,7 +134,19 @@ export function partPanel(doc: any) {
   // A weight, for example, is mapped as a number but also has named
   // shortcuts. Let the shell draw and update both from that same number.
   function shortcuts(panel: any, data: any) {
-    for (const map of data.controls || []) {
+    // Some old editors supply a relative choice or a separate pixel value
+    // without a reversible map. Keep their handlers next to the exact field.
+    const controls = data.controls ??= [];
+    function beside(entry: string, role: string, suffix: string, key: string) {
+      const id = entry + "/style/" + suffix;
+      if (panel.dataset.inspEntry === entry && data.role === role && !controls.some((m: any) => m.id === id))
+        controls.push({ id, keys: [key], compound: true });
+    }
+    beside("part-email", "field_label", "label-size", "text.size");
+    beside("part-email", "field_label", "label-weight", "text.weight");
+    beside("part-highlight", "big_number", "number-size", "text.size");
+    beside("part-highlight", "big_number", "exact-number-size", "text.size");
+    for (const map of controls) {
       if (!map.choices?.length) continue;
       const key = map.keys[0];
       const tab = data.model.tabs.find((t: any) => t.keys.some((k: any) => k.key === key && k.control.kind === "number"));
@@ -129,6 +154,19 @@ export function partPanel(doc: any) {
       const label = panel.querySelector('[data-insp-control="' + map.id + '"] .form-label')?.textContent;
       if (label) tab.presets.push({ control: map.id, label, field: key,
         options: map.choices.map((c: any) => ({ label: c.label, values: { [key]: c.value } })) });
+    }
+    // An enum and its named shortcuts are one choice. Include any values
+    // offered only by the exact list (e.g. Justify) in the same bar/list.
+    for (const tab of data.model.tabs) for (const preset of tab.presets) {
+      const key = preset.field;
+      const exact = tab.keys.find((k: any) => k.key === key);
+      if (exact?.control.kind !== "select" || !preset.options.every((o: any) => Object.keys(o.values).length <= 1)) continue;
+      for (const value of exact.control.options) {
+        if (preset.options.some((o: any) => o.values[key] === value)) continue;
+        const name = value === "center" ? "Centre" : value.replace(/_/g, " ");
+        preset.options.push({ label: name.charAt(0).toUpperCase() + name.slice(1), values: { [key]: value } });
+      }
+      preset.singleChoice = true;
     }
   }
   function arrange(panel: any, host: any, data: any) {
@@ -143,6 +181,42 @@ export function partPanel(doc: any) {
     }
     const original = (id: string) => panel.querySelector('[data-insp-control="' + id + '"]');
     const names = new Map<any, string>();
+    for (const tab of data.model.tabs) for (const preset of tab.presets) {
+      if (preset.singleChoice) presets.get(preset.control)?.setAttribute("data-single-choice", "");
+    }
+    // Alignment on the card is the layout shortcut. Keep its original
+    // writer on Phone and use the look list for explicit overrides.
+    if (entry === "part-card" && data.role === "info_card") {
+      const field = original(entry + "/style/more-placement/alignment");
+      const row = keys.get("place.align");
+      if (field && row) {
+        const sync = () => {
+          const select = row.querySelector("select");
+          if (!select || select.partOptions) return;
+          select.partOptions = true;
+          const buttons = new Map<string, any>();
+          for (const option of select.options) {
+            const word = ({ start: "Left", center: "Centre", end: "Right" } as Record<string, string>)[option.value];
+            if (!word) continue;
+            option.textContent = word;
+            const button = field.querySelector('[data-insp-option="' + word + '"]');
+            if (button) buttons.set(option.value, button);
+          }
+          if (row.dataset.lookEditing.endsWith("@desktop") || row.querySelector("[data-here-dot]")) return;
+          for (const [value, button] of buttons) if (button.getAttribute("aria-pressed") === "true") select.value = value;
+          select.addEventListener("change", (event: any) => {
+            const button = buttons.get(select.value);
+            if (!button) return;
+            event.stopImmediatePropagation();
+            button.click();
+          }, true);
+        };
+        row.partSync = sync;
+        row.querySelector("[data-look-desktop]")?.addEventListener("click", sync);
+        sync();
+        hold(field);
+      }
+    }
     const compact: Record<string, string> = {
       "text.balance": "Balance lines", "place.left": "Left space", "place.right": "Right space",
       "box.shadow.x": "Horizontal offset", "box.shadow.y": "Vertical offset",
@@ -235,7 +309,10 @@ export function partPanel(doc: any) {
         exact.partSync();
         exact.querySelector("[data-look-desktop]")?.addEventListener("click", exact.partSync);
       }
-      if (caption && !names.has(exact) && map.keys.length === 1 && !exact.dataset.lookPreset) names.set(exact, caption);
+      // The button fields also set companion keys (box sizing, padding and
+      // contrast). Their first destination is still the editable value.
+      if (caption && !names.has(exact) && !exact.dataset.lookPreset &&
+          (map.keys.length === 1 || entry === "part-addon-offer" && map.id.includes("/style/button-"))) names.set(exact, caption);
       if (preset) {
         const bar = preset.querySelector('[data-look-control="chips"]');
         for (const option of field.querySelectorAll("button[data-insp-option]")) {
@@ -268,16 +345,18 @@ export function partPanel(doc: any) {
         continue;
       }
       const label = row.querySelector(":scope > span:not([data-here-dot],[data-look-control],[data-look-input])");
-      const name = names.get(row) || compact[key] || label?.textContent || "";
+      const presetCaption = id && original(id)?.querySelector(".form-label")?.textContent;
+      const name = data.role === "answer_text" && key === "text.scale" ? "Answer text scale"
+        : names.get(row) || presetCaption || compact[key] || label?.textContent || "";
       if (label) {
         label.setAttribute("data-part-caption", "");
-        label.textContent = name;
-        if (key.startsWith("place.above_after.")) label.textContent = name.replace(/^Space above after (an? )?/i, "");
-        else if (name.split(/\s+/).length > 3) label.textContent = name.replace(/ in milliseconds| overrides the section gap| on the /g, " ").trim().split(/\s+/).slice(0, 3).join(" ");
+        const words = key.startsWith("place.above_after.") ? name.replace(/^Space above after (an? )?/i, "") : captions[name] || name;
+        label.textContent = words.charAt(0).toUpperCase() + words.slice(1);
       }
       const tab = motion ? animation : style;
-      const common = ((!!id || names.has(row)) && everyday(entry, tab.dataset.inspTab, name)) || (entry === "part-card" && key === "place.align")
+      const common = ((!!id || names.has(row)) && everyday(entry, tab.dataset.inspTab, name)) || (entry === "part-card" && data.role === "info_card" && key === "place.align")
         || key.startsWith("motion.count.");
+      if (entry === "part-card" && key === "place.align" && data.role !== "info_card" && label) label.textContent = "Element alignment";
       if (key.startsWith("place.above_after.")) fold(fold(style, "Spacing"), "Space above after").appendChild(row);
       else place(tab, row, key + " " + name, common);
       moved.push(row);
