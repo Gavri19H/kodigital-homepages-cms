@@ -480,7 +480,7 @@ ${v2 ? `  // The V2 Studio canvas (studio/preview.ts: a script-less srcdoc of th
       flags.forEach(function (flag) { root.querySelector('#' + flag.id).checked = props[flag.key] === true; });
       textFields.forEach(function (field) {
         var input = root.querySelector('#' + field.id);
-        var value = field.key === 'popular_text' ? props.popular_text : field.key === 'button' ? '' : texts[field.key];
+        var value = field.key === 'popular_text' ? props.popular_text : texts[field.key];
         var previousText = input.value;
         var previousSpans = input.getAttribute('data-dyn-spans');
         input.value = typeof value === 'string' ? value : '';
@@ -511,7 +511,7 @@ ${v2 ? `  // The V2 Studio canvas (studio/preview.ts: a script-less srcdoc of th
       var split = value.indexOf(':');
       var sourceId = value.slice(split + 1);
       var kind = value.slice(0, split);
-      if (sourceId && kind === 'auction') props.source = { auction: sourceId };
+      if (sourceId && kind === 'auction') props.source = { auction: (props.source || {}).auction || sourceId };
       else if (sourceId && kind === 'offer') props.source = { offer: sourceId };
       else delete props.source;
       function collectSetting(key, value, fallback) {
