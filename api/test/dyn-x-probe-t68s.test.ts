@@ -363,6 +363,7 @@ describe.runIf(hasBrowser)("probe", () => {
         await press(now.other); const wrong = await thanks(now.other, "B"); if (kind.includes("after")) await drop();
         const tab = which === "B" ? now.other : now.payer, before = await keys(now.other); await tab.bringToFront();
         const url = new URL(now.shop.address); if (kind.includes("bank")) { url.searchParams.set("lg_pay_return", "1"); url.searchParams.set("payment_intent", intent.id); url.searchParams.set("payment_intent_client_secret", intent.client_secret); }
+        tab.on("response", async reply => { if (finalizeUrl.test(reply.url())) console.error("T68S1 REPLY", which, kind, reply.status(), await reply.text().catch(e => String(e)), (await reply.request().allHeaders()).cookie?.replace(/=[^;]*/g, "")); });
         if (which === "B" && !kind.includes("bank")) await tab.reload(); else await tab.goto(url.href);
         wrong.push(...await clean(tab, which)); const stood = (await words(tab)).slice(0, 80), after = await keys(tab);
         await tab.reload(); wrong.push(...await clean(tab, which + " again"));
