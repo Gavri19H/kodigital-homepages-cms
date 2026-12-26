@@ -86,8 +86,8 @@ const NONE_TOLD: Counts = { ...ONE, purchases: 0 };
 
 /** The rows that end at MEMBER; each gives what is wrong and how it went. */
 const ENDS_AT_MEMBER = {
-  "4": async (payer: Name) => {
-    const now = await twoTabs(payer), gate = new Gate();
+  "4": async (payer: Name, setup: Partial<Setup> = {}) => {
+    const now = await twoTabs(payer, setup), gate = new Gate();
     now.hold.request = { tab: payer, gate };
     const note = await against(now, gate, "the receipt request");
     if (now.side.charges.length < 1) throw await setUp(now, "nothing was charged before the receipt");
@@ -210,6 +210,36 @@ describe.runIf(hasBrowser)("T68.1 pay while the other tab is paying", () => {
       const wrong = offered ? await thanks(now, payer) : ["no 'Try again' in the paying tab"];
       await now.quiet();
       await judge("12", now, [...before.map(one => "row 5: " + one), ...wrong, ...wrongMoney(now)], note);
+    }, 90_000);
+
+    // Not rows of the page: asked for after the review.
+    it("extra: our own server's answer to the first press is held on its way, Pay in the other tab: ONE, and every tab has a sentence and a way on", async () => {
+      const now = await twoTabs(payer), gate = new Gate(), names = ["tab one", "tab two"] as const;
+      const before = Object.fromEntries(await Promise.all(names.map(async name => [name, await words(now.tabs[name])]))) as Record<Name, string>;
+      now.hold.intent = { tab: payer, gate };
+      const note = await against(now, gate, "our answer to the first press");
+      await now.quiet(2500);
+      const wrong: string[] = [];
+      for (const name of names) {
+        const tab = now.tabs[name], said = await words(tab), ways: string[] = [];
+        for (const [way, button] of [["Continue", next(tab)], ["Try again", retry(tab)], ["Pay", pay(tab)]] as const) if (await button.count() && await button.first().isEnabled()) ways.push(way);
+        // At the Checkout a sentence has to stand there that wasn't there before the press.
+        const told = !said.includes(CHECKOUT) || said.replace(before[name], "").split(/[.!?]/).some(one => !before[name].includes(one.trim()) && one.trim().split(" ").length > 1);
+        if (!told || !ways.length) wrong.push(`${name} stands there ${told ? "" : "without a sentence "}${ways.length ? "" : "without a way on"}; it says "${said.slice(0, 260)}"`);
+      }
+      await judge("extra x", now, [...wrong, ...wrongMoney(now)], note);
+    }, 90_000);
+
+    it("extra: two plans, the other plan is chosen under the membership message and Pay pressed: no second charge", async () => {
+      const { now, wrong: before, note } = await ENDS_AT_MEMBER["4"](payer, { twoPlans: true }), tab = now.tabs[now.other];
+      if (before.length) return judge("extra y", now, ["row 4 with two plans: " + before.join("; ")], note);
+      await tab.bringToFront();
+      const chosen = await tab.locator("[data-l9-plan]:visible").filter({ hasText: "Twelve weeks" }).first().click({ timeout: 3000 }).then(() => true, () => false);
+      await wait(800);
+      const pressed = chosen && await pressOther(now);
+      await wait(1000);
+      await now.quiet(2500);
+      await judge("extra y", now, wrongMoney(now), `${note}; the other plan ${chosen ? "chosen" : "NOT CHOSEN"}, Pay ${pressed ? "pressed" : "NOT OFFERED"}`);
     }, 90_000);
   });
 });

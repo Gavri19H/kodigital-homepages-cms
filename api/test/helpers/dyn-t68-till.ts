@@ -20,6 +20,7 @@ import { addSite, call, createDb, env as sqliteEnv } from "./x06-a2-sqlite";
 export type Fields = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 export type Name = "tab one" | "tab two";
 export const EMAIL = "Where can we write to you?", CHECKOUT = "Your membership", THANKS = "All set, see you inside.", DOWNLOAD = "Put it on your phone.";
+export const INTENT = "/lg/dyn/pay/stripe/intent";
 export const FINALIZE = "/lg/dyn/pay/stripe/finalize";
 export const BUYER = { id: "000000000000000000000001", token: "fixture-buyer", email: "buyer@example.com" };
 const HOST = "shop.t68.test", SITE = "t68";
@@ -56,7 +57,7 @@ function certificate() {
 }
 const json = (text: string): Fields => { try { return JSON.parse(text) as Fields; } catch { return { text: text.slice(0, 200) }; } };
 
-export interface Setup { identity: "email" | "app_account"; payer: Name; blockLocal?: boolean; width?: number }
+export interface Setup { identity: "email" | "app_account"; payer: Name; blockLocal?: boolean; width?: number; /** The offer also sells twelve weeks for $29.99. */ twoPlans?: boolean }
 export type Till = Awaited<ReturnType<typeof openTill>>;
 
 export async function openTill(setup: Setup) {
@@ -64,17 +65,29 @@ export async function openTill(setup: Setup) {
   const email = setup.identity === "email";
   const sqlite = createDb();
   const env = { ...sqliteEnv(sqlite), LEADGEN_CONFIG_SIGNING_KEY: "t68-fixture", CACHE: memoryKv(), CLOUDFLARE_CF_FETCH_ENABLED: "false" } as unknown as Env;
-  const side = new PriceSide([{ appId: "100000000000000000000001", ref: "price_fixture4", introRef: "price_fixture4first", name: "Four weeks", weeks: 4, price: { regular: 1299 } }]);
+  const side = new PriceSide([{ appId: "100000000000000000000001", ref: "price_fixture4", introRef: "price_fixture4first", name: "Four weeks", weeks: 4, price: { regular: 1299 } },
+    ...(setup.twoPlans ? [{ appId: "100000000000000000000002", ref: "price_fixture12", introRef: "price_fixture12first", name: "Twelve weeks", weeks: 12, price: { regular: 2999 } }] : [])]);
   manyBuyers(side);
   const inner = side as unknown as { intents: Map<string, Fields>; subs: Map<string, Fields> };
 
   /** Each is armed by a test before the press; the first one that comes by is held and the place is free again. */
-  const hold: { created?: Gate; confirm?: Gate; charged?: Gate; request?: { tab: Name; gate: Gate }; receipts: Partial<Record<Name, Gate>> } = { receipts: {} };
+  const hold: { created?: Gate; confirm?: Gate; charged?: Gate; request?: { tab: Name; gate: Gate }; intent?: { tab: Name; gate: Gate }; receipts: Partial<Record<Name, Gate>> } = { receipts: {} };
   const cut = new Set<Name>(), cuts: string[] = [], asked: Asked[] = [], sales: Sale[] = [], confirms: { tab: Name; intent: string; said: string }[] = [], errors: string[] = [];
+  /** What the card company's side does with a request before it is answered: nothing, an error, or silence. */
+  const trouble: { with?: (method: string, path: string) => "fails" | "silent" | undefined; met: string[] } = { met: [] };
   let decline = 0, running = 0, last = Date.now();
 
   async function partner(request: Request): Promise<Response> {
     const created = request.method === "POST" && new URL(request.url).pathname === "/v1/subscriptions";
+    const path = new URL(request.url).pathname, bad = trouble.with?.(request.method, path);
+    if (bad) {
+      trouble.met.push(`${bad} ${request.method} ${path}`);
+      if (bad === "fails") return Response.json({ error: { type: "api_error", message: "Unavailable" } }, { status: 500 });
+      return new Promise((_, reject) => {
+        const stop = () => reject(request.signal.reason ?? new DOMException("Aborted", "AbortError"));
+        if (request.signal.aborted) stop(); else request.signal.addEventListener("abort", stop);
+      });
+    }
     const reply = await side.answer(request);
     if (created && reply.status === 200 && hold.created) { const gate = hold.created; hold.created = undefined; await gate.pass(); }
     return reply;
@@ -117,7 +130,9 @@ export async function openTill(setup: Setup) {
   sqlite.prepare(`INSERT INTO domains (site_id, hostname, status) VALUES ('${SITE}', ?, 'active')`).run(HOST);
   const offer = await ok("POST", "/dyn/l8/offers", { name: "Shop", provider: "stripe", mode: "test", status: "active",
     products: [{ key: "new_1", name: "Four weeks", kind: "subscription", addon: false, regular_cents: 1299, interval: { unit: "week", count: 4 }, period: { unit: "week", count: 4 },
-      provider_ref: "price_fixture4", labels: [], ...(!email && { app_plan_id: "100000000000000000000001" }) }],
+      provider_ref: "price_fixture4", labels: [], ...(!email && { app_plan_id: "100000000000000000000001" }) },
+      ...(setup.twoPlans ? [{ key: "new_2", name: "Twelve weeks", kind: "subscription", addon: false, regular_cents: 2999, interval: { unit: "week", count: 12 }, period: { unit: "week", count: 12 },
+        provider_ref: "price_fixture12", labels: [], ...(!email && { app_plan_id: "100000000000000000000002" }) }] : [])],
     price_lists: [], codes: { from_link: false, items: [] },
     settings: { wallets: { apple_pay: false, google_pay: false }, currency: { code: "USD", show: "offer", rates: [] }, labels: [], ltv: { enabled: false, cache_seconds: 0, timeout_ms: 2000 } },
     label_settings: { static: { origin: "fixture" } },
@@ -163,6 +178,7 @@ export async function openTill(setup: Setup) {
       one.status = reply.status;
       if (pays) one.reply = json(bytes.toString());
       if (reply.status >= 500) errors.push(`${incoming.method} ${path} ${reply.status}`);
+      if (pays && path === INTENT && reply.status === 200 && hold.intent?.tab === tab) { const { gate } = hold.intent; hold.intent = undefined; await gate.pass(); }
       const gate = receipt && reply.status === 200 ? hold.receipts[tab] : undefined;
       if (gate && !gate.came) await gate.pass();
       const out = new Headers(reply.headers);
@@ -226,12 +242,14 @@ export async function openTill(setup: Setup) {
   const tabs: Record<Name, Page> = { "tab one": await newTab("tab one"), "tab two": await newTab("tab two") };
   const other: Name = setup.payer === "tab one" ? "tab two" : "tab one";
 
-  return { side, inner, hold, cut, cuts, asked, sales, confirms, errors, address, context, tabs, payer: setup.payer, other, setup,
+  return { sqlite, trouble, side, inner, hold, cut, cuts, asked, sales, confirms, errors, address, context, tabs, payer: setup.payer, other, setup,
+    /** The tab is closed; the same tab name stands for a new one of the same window. */
+    async reopen(name: Name) { await tabs[name].close(); tabs[name] = await newTab(name); },
     declineNext(times = 1) { decline = times; },
     /** Nobody asks the till or the card company anything any more. */
     quiet: (ms = 1500, limit = 15_000) => until(limit, () => running === 0 && Date.now() - last > ms),
     async close() {
-      for (const gate of [hold.created, hold.confirm, hold.charged, hold.request?.gate, ...Object.values(hold.receipts)]) gate?.release();
+      for (const gate of [hold.created, hold.confirm, hold.charged, hold.request?.gate, hold.intent?.gate, ...Object.values(hold.receipts)]) gate?.release();
       await context.close();
       server.closeAllConnections();
       await new Promise(done => server.close(done));
