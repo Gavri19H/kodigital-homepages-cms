@@ -802,9 +802,12 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
   & [data-l12-link]{padding:8px;margin-bottom:8px}
   & [data-l12-site-links] .form-group{display:flex;align-items:center;gap:6px;margin-bottom:6px}
   & [data-l12-site-links] label{flex:1;min-width:0;margin:0}
+  & [data-l12-site-links] .form-group>button{align-self:flex-end;margin-bottom:1px}
   & table{table-layout:fixed;min-width:0}
   & :is(th,td):last-child{width:86px}
-  & caption{text-align:left}
+  & caption{display:table-caption;caption-side:top;text-align:left}
+  & [data-l12-part=from-link] table:not(:has([data-l12-prefill] tr)) thead{display:none}
+  & [data-l12-prefill] td>:is(input,select,button){display:block;margin:0}
   & [data-l12-status]{font-size:11.5px;overflow-wrap:anywhere}
   & [data-l12-status]:empty{display:none}
 }
