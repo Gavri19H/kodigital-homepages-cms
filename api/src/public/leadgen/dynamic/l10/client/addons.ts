@@ -346,7 +346,6 @@ export const renderStripeAddons: ProviderMount = async (el, req, ctx, prepared) 
         ui.showError(message, checkPurchase || reason === "no_saved_card" ? undefined : () => {
           if (!ctx.active()) return;
           runtime.emit(PAYMENT_RETRIED, { provider: "stripe" });
-          void submit();
         });
       }
       runtime.emit(PAYMENT_FAILED, { provider: "stripe", payment_method: "card", reason, error_message: message });
