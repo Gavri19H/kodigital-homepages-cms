@@ -359,6 +359,9 @@ describe.runIf(hasBrowser)("probe", () => {
       it.each(["", "ko_sid gone after", "ko_sid gone before B pays", "at the bank's address"])("paid %s", async kind => { const now = await twoTabs("email", order), c = holdConfirm(now, "before", "requires_action");
         await press(now.payer); await c.hit.wait; older("-3 minutes"); const drop = () => now.payer.context().clearCookies({ name: "ko_sid" });
         const intent = [...(now.shop.side as any).intents.values()][0]; // eslint-disable-line @typescript-eslint/no-explicit-any
+        // The proof's cookie is Secure, and this stand-in site isn't: the token stands in for it, as the browser would send it.
+        const proofs: Record<string, string> = await now.payer.evaluate(() => Object.fromEntries(Object.entries({ ...(globalThis as any).sessionStorage }).filter(([k]) => k.startsWith("lg_dyn_ft_")).map(([k, v]) => [k.slice(10), v as string]))); // eslint-disable-line @typescript-eslint/no-explicit-any
+        if (which === "B") await now.other.route(finalizeUrl, async route => { const body = route.request().postDataJSON(); await route.continue({ postData: JSON.stringify({ finalize_token: proofs[body.attempt_id], ...body }) }); });
         await now.payer.goto("about:blank"); if (kind.includes("before")) await drop();
         await press(now.other); const wrong = await thanks(now.other, "B"); if (kind.includes("after")) await drop();
         const tab = which === "B" ? now.other : now.payer, before = await keys(now.other); await tab.bringToFront();
