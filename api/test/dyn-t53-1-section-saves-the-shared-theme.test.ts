@@ -41,11 +41,15 @@ describe.skipIf(!hasSqlite)("T53.1 the section editor saves the shared theme", (
     took(c, a, await save(a));
     await p.locator('[data-outline-qid="b_q"] [data-outline-row]:visible').first().click(); await p.waitForTimeout(400);
     await p.locator('[data-insp-tab-btn="Style"]:visible').first().click(); await p.waitForTimeout(400);
-    const use = p.locator("button:visible").filter({ hasText: /^\s*Use this look for every button/ }).first();
-    if (!await use.count()) throw new Error(`set-up: no such button; there: ${(await p.locator(".lg-insp-control button:visible, [data-insp-control] button:visible").allInnerTexts()).join(" / ").replace(/\s+/g, " ").slice(0, 500)}`);
+    // The button says 'Use for whole funnel'; its question is "Use this look for every button in this funnel?".
+    await p.locator('[data-insp-option="Outline"]:visible').first().click(); await p.waitForTimeout(400);
+    const use = p.locator("button:visible").filter({ hasText: /^\s*Use for whole funnel\s*$/ }).first();
     const before = b.sent.length;
     await use.click(); await p.waitForTimeout(2500);
     c.note(`B was asked ${JSON.stringify(b.asked)}, sent then ${JSON.stringify(b.sent.slice(before).map(s => `${s.method} ${s.path} ${s.status}`))}`);
+    c.ok("set-up: B wasn't asked about every button", b.asked.some(q => /look for every button/.test(q)), b.asked);
+    // Selecting another part closed the message's settings; the pick must still be waiting for Save.
+    c.is("set-up: the store before B's Save", await themeLook(kit, at), { ...START, ...SOLID });
     const s = await save(b);
     c.note(`B says ${JSON.stringify(s.fresh)}`);
     c.ok("B doesn't say that somebody else changed it", s.refused.length > 0);
