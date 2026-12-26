@@ -62,7 +62,14 @@ recordProvider('quote-area:p15-board', 'Funnel', function() {
   paths.forEach(function(path) {
     previous[path] = headerBefore[path]; changes[path] = record[path];
   });
-  return request(headerUrl, 'PATCH', { previous: previous, changes: changes }).then(function(saved) {
+  // The board on the page still lists and creates sections for the old activity.
+  var renews = paths.indexOf('activity') !== -1, board = renews && document.querySelector('.lg-board-shell');
+  if (board) board.setAttribute('inert', '');
+  return request(headerUrl, 'PATCH', { previous: previous, changes: changes }).catch(function(error) {
+    if (board) board.removeAttribute('inert');
+    throw error;
+  }).then(function(saved) {
+    if (renews && window.__lgRenewBoard) window.__lgRenewBoard();
     paths.forEach(function(path) { headerBefore[path] = saved[path]; });
     var title = document.getElementById('lg-quote-title'), activity = editor.querySelector('[data-quote-activity] strong');
     if (title && paths.indexOf('quote_name') !== -1) title.textContent = saved.quote_name;

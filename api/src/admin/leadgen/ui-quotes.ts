@@ -224,7 +224,13 @@ const QUOTE_TABS_SCRIPT = `
   // One thing at a time hangs under the bar.
   document.addEventListener('click', function (event) {
     var list = editor.querySelector('.lg-editor-head [data-checklist-body]');
-    if (list && !list.hidden && event.target.closest('#lg-preview-show,.lg-editor-head .builder-context>summary')) checks.click();
+    if (list && !list.hidden && event.target.closest('#lg-preview-show,#lg-publish-goto,.lg-qgroup,.lg-qtab,[data-insp-tab-btn],.lg-editor-head .builder-context>summary')) checks.click();
+    if (event.target.closest('.lg-editor-head [data-checklist-hide]')) backToMenu();
+  });
+  // On a phone the list was opened from the menu, so closing it leads back there.
+  function backToMenu() { if (!checks.getClientRects().length) menu.querySelector('summary').focus(); }
+  document.addEventListener('keydown', function (event) {
+    if (event.key === 'Escape' && event.target.closest('.lg-editor-head .lg-build-checklist')) backToMenu();
   });
   nav.addEventListener('click', function (event) {
     var group = event.target.closest('.lg-qgroup');
