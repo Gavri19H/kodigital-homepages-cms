@@ -28,7 +28,7 @@ function watch() {
     if (seen.pay) {
       for (const [name, id] of [["bar", "s_bar"], ["special", "s_special"], ["digits", "s_timer"]] as const) if (!seen[name] && visible(at(id))) {
         seen[name] = now;
-        if (name === "digits") seen.clock = at(id).innerText.replace(/\s+/g, "");
+        if (name === "digits") seen.clock = at(id)!.innerText.replace(/\s+/g, "");
         if (name === "bar") seen.paint = w.getComputedStyle(at(id)).backgroundColor;
       }
     }
