@@ -50,7 +50,7 @@ export const watchParts: PartWatcher = (_engine, plan, section, el, seen) => {
       const name = partName(byId.get(id), id);
       if (!name || viewedNames.has(name)) continue;
       viewedNames.add(name);
-      seen(id, name); seen(id, name);
+      seen(id, name);
     }
   }, { threshold: 0.3 });
   // Question wrappers and their controls can carry the same id. Observe

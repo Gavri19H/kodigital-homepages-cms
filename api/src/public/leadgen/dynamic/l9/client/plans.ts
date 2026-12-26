@@ -101,7 +101,7 @@ export function renderPlans(
   options?: PlanOptions,
 ): void {
   const answer = state.answer!;
-  const products = props.products ? shownPlans(answer.products, props) : shownPlans(answer.products, props).reverse();
+  const products = shownPlans(answer.products, props);
   const picked = pickedProduct(products, props, variantLabel, chosenPlan(state));
   const items = keyedValues(props.items);
   const addon = props.mode === "one_tap";

@@ -855,7 +855,7 @@ export const PLAN_CARDS_WIDGET_SCRIPT = String.raw`(function () {
     var keys = view.rows.map(function (row) { return row.key; });
     var start = keys.indexOf(from), end = keys.indexOf(to);
     if (start < 0 || end < 0 || start === end) return;
-    keys.splice(end, 0, keys.splice(start, 1)[0]);
+    keys.splice(end + 1, 0, keys.splice(start, 1)[0]);
     view.order = keys;
     view.orderEdited = true;
     touch(view);
@@ -1129,7 +1129,7 @@ export const PLAN_CARDS_WIDGET_SCRIPT = String.raw`(function () {
       var next = natural.slice(i + 1).find(function (value) { return result.indexOf(value) !== -1; });
       result.splice(next === undefined ? result.length : result.indexOf(next), 0, key);
     });
-    if (view.orderEdited && view.order) {
+    if (view.orderEdited) {
       var order = view.order || natural;
       var known = result.filter(function (key) { return natural.indexOf(key) !== -1; });
       known.sort(function (a, b) { return order.indexOf(a) - order.indexOf(b); });
