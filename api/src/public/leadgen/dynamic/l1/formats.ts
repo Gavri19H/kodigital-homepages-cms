@@ -43,7 +43,7 @@ export const FORMAT_DEFS: ReadonlyArray<{ id: string; label: string; for: Readon
   { id: "words", label: "As words", for: ["choice", "text", "number", "bool"] },
   { id: "yesno", label: "Yes / No", for: ["bool"] },
   // The operator's own joining word follows a colon in the stored format: "list: y ".
-  { id: "list", label: "List", for: ["choice"] },
+  { id: "list", label: "A, B and C", for: ["choice"] },
   { id: "list_each", label: "A and B and C", for: ["choice"] },
   { id: "text_lower", label: "lower case", for: ["text", "choice"] },
   { id: "text_capitalised", label: "Capitalised", for: ["text", "choice"] },

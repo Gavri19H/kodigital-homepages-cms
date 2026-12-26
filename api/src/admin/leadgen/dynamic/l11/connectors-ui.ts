@@ -595,7 +595,7 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
         var tr = element(body, 'tr');
         var answer = row.outcome === 'accepted' && connector.preset === 'ga4_server' ? 'Received' : answerLabels[row.outcome] || '';
         [new Date(row.at).toISOString().slice(0, 19).replace('T', ' '), momentLabels[row.moment] || '', row.event,
-          answer, row.reason || '', ''].forEach(function (text, i) { element(tr, 'td', '', text); });
+          answer, row.reason || '', row.test ? 'Test' : ''].forEach(function (text, i) { element(tr, 'td', '', text).setAttribute('data-label', columns[i]); });
       });
     });
   }

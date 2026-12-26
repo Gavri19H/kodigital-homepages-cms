@@ -162,7 +162,7 @@ const plansSettingsScript = (v2: boolean) => `
   function timedStatus(view, help) {
     var waiting = view.timedList.value && !view.timedTimer.value;
     view.timedTimer.firstChild.textContent = waiting ? 'Waiting for a timer' : 'Not used';
-    view.form.querySelector('[data-l9-timed-warning]').textContent = '';
+    view.form.querySelector('[data-l9-timed-warning]').textContent = waiting ? 'Pick a timer' : '';
     view.form.querySelector('[data-l9-timed-help]').textContent = help || '';
   }
 
