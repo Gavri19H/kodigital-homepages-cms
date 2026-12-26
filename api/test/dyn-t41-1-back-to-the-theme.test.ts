@@ -163,9 +163,9 @@ describe.skipIf(!hasSqlite)("T41.1", () => {
       await eyes(p, "[data-insp-host-save]").filter({ hasText: "1 change" }).waitFor(); await p.waitForTimeout(1500); // the bar is laid out anew when the button grows
       const free = await eyes(p, "[data-insp-host-save]").evaluate((e: any) => { // the best share of the button that can be reached, however the page is scrolled
         const g = e.ownerDocument.defaultView, d = e.ownerDocument; let best = 0, over = "";
-        for (let y = 0; y <= d.documentElement.scrollHeight; y += 40) { g.scrollTo(0, y); const r = e.getBoundingClientRect(); let n = 0;
+        for (let y = 0; y <= Math.max(d.documentElement.scrollHeight, d.body.scrollHeight); y += 40) { g.scrollTo(0, y); d.body.scrollTop = y; const r = e.getBoundingClientRect(); let n = 0;
           for (let i = 1; i < 10; i++) for (let k = 1; k < 10; k++) { const t = d.elementFromPoint(r.x + r.width * i / 10, r.y + r.height * k / 10); if (t && e.contains(t)) n++; else over = t?.closest("a,nav,aside")?.textContent.trim().replace(/\s+/g, " ").slice(0, 30) ?? over; }
-          best = Math.max(best, n / 81); if (g.scrollY < y) break; }
+          best = Math.max(best, n / 81); if (Math.max(g.scrollY, d.body.scrollTop) < y) break; }
         return { best: Math.round(best * 100), over }; });
       c.note(JSON.stringify(free)); c.ok("Save can be pressed (per cent of it that is free, and what lies over it)", free.best >= 90, free); await p.context().close();
     }), T);
