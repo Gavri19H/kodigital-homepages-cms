@@ -597,7 +597,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     if (advanced) advanced.parentNode.appendChild(developerLink.cloneNode(true));
     var section = root.querySelector('[data-insp-sources]');
     if (!section || !panel) return;
-    var destination = panel.querySelector('[data-insp-tab="Funnel settings"]:not([hidden])')
+    var destination = root.querySelector('[data-insp-entry="fn-board"]:not([hidden]) [data-insp-tab="Settings"]:not([hidden])')
       || (root.closest('[data-insp-native]') ? panel : root);
     if (section.parentNode !== destination) destination.appendChild(section);
   }
