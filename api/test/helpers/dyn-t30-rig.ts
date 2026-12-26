@@ -88,6 +88,11 @@ function memoryKv() {
 
 export interface Visit { page: Page; context: BrowserContext; errors: string[]; facebook: { at: number; call: unknown[] }[]; paypro: { url: URL; frame: boolean }[]; refused: string[] }
 export type Rig = Awaited<ReturnType<typeof startRig>>;
+export const isCardScript = (url: URL) => url.hostname === "js.stripe.com";
+interface VisitorOptions {
+  hasTouch?: boolean;
+  confirm?(secret: string): Promise<unknown>;
+}
 
 export async function startRig(plans: Plan[]) {
   for (const name of ["log", "info", "warn"] as const) vi.spyOn(console, name).mockImplementation(() => {});
@@ -131,8 +136,8 @@ export async function startRig(plans: Plan[]) {
   const browser: Browser = await chromium.launch({ args: ["--host-resolver-rules=MAP *.t30.test 127.0.0.1", "--unsafely-treat-insecure-origin-as-secure=" + origin] });
 
   /** A browser of its own: `signedIn` = the page finds the buyer's app account. */
-  async function visitor(width = 390, signedIn: boolean | typeof BUYER = true): Promise<Visit> {
-    const own = await browser.newContext({ viewport: { width, height: 900 }, locale: "en-US",
+  async function visitor(width = 390, signedIn: boolean | typeof BUYER = true, options: VisitorOptions = {}): Promise<Visit> {
+    const own = await browser.newContext({ viewport: { width, height: 900 }, locale: "en-US", hasTouch: options.hasTouch,
       userAgent: "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36" });
     const page = await own.newPage(), visit: Visit = { page, context: own, errors: [], facebook: [], paypro: [], refused: [] };
     page.setDefaultTimeout(10_000);
@@ -140,7 +145,7 @@ export async function startRig(plans: Plan[]) {
     await own.route(/^https?:\/\//, async route => {
       const request = route.request(), url = new URL(request.url());
       if (url.origin === origin || url.origin === editor) return route.continue();
-      if (url.hostname === "js.stripe.com") return route.fulfill({ contentType: "application/javascript", body: cardScript });
+      if (isCardScript(url)) return route.fulfill({ contentType: "application/javascript", body: cardScript });
       if (url.hostname === "connect.facebook.net") return route.fulfill({ contentType: "application/javascript", body: facebookScript });
       if (url.hostname === "store.payproglobal.com") {
         visit.paypro.push({ url, frame: request.frame() !== page.mainFrame() });
@@ -153,7 +158,8 @@ export async function startRig(plans: Plan[]) {
       const reply = await side.answer(new Request(url, { method: request.method(), headers: request.headers(), body: request.postData() }));
       return route.fulfill({ status: reply.status, headers: { ...cors, "content-type": "application/json" }, body: await reply.text() }).catch(() => {});
     });
-    await page.exposeFunction("__standInCards", (operation: "read" | "pay", secret: string) => side.browser(operation, secret, false));
+    await page.exposeFunction("__standInCards", (operation: "read" | "pay", secret: string) =>
+      operation === "pay" && options.confirm ? options.confirm(secret) : side.browser(operation, secret, false));
     await page.exposeFunction("__standInFacebook", (call: string) => { visit.facebook.push({ at: Date.now(), call: JSON.parse(call) }); });
     const buyer = signedIn === true ? BUYER : signedIn;
     if (buyer) await page.addInitScript(account => { (globalThis as unknown as Obj).__LG_DYN_ACCOUNT__ = account; }, { accessToken: buyer.token, userId: buyer.id, email: buyer.email });
@@ -181,7 +187,8 @@ export async function startRig(plans: Plan[]) {
     const saved = await api("POST", "/dyn/l8/offers", { name, provider, mode: "live", status: "active", products, price_lists: [], codes: { from_link: false, items: [] },
       settings: { wallets: { apple_pay: false, google_pay: false }, currency: { code: "USD", show: "offer", rates: [] }, labels: [], ltv: { enabled: false, cache_seconds: 0, timeout_ms: 2000 } },
       label_settings: { static: { origin: "fixture" } }, payment_settings: { identity: "app_account", plan_source: "offer", app_api_base: side.home, ltv: { enabled: false }, ...payment }, ...more });
-    const keys: Obj = provider === "stripe" ? { stripe_secret_key: ["sk", "live", "fixture"].join("_"), stripe_publishable_key: ["pk", "live", "fixture"].join("_") }
+    const mode = more.mode === "test" ? "test" : "live";
+    const keys: Obj = provider === "stripe" ? { stripe_secret_key: ["sk", mode, "fixture"].join("_"), stripe_publishable_key: ["pk", mode, "fixture"].join("_") }
       : { app_internal_key: "fixture-internal", paypro_signing_key: "fixture-signing", paypro_secret_key: "fixture-secret" };
     for (const [slot, value] of Object.entries(keys)) await vaultPut(env.DB, env, { kind: "product_offer", id: saved.id }, slot, value as string);
     return api("GET", "/dyn/l8/offers/" + saved.id);
