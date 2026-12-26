@@ -139,9 +139,16 @@ const ownSave: Record<string, (w: Win) => Promise<void>> = {
 
 let baseline: string[] = [];
 const news = (w: Win, m: Moment) => m.lines.filter(l => !baseline.includes(l));
-/** `saved`: 'Saved.' stands there and nothing says something is unsaved; `fresh`: it was written or shown by this press. */
-interface Said { success: string[]; unqualified: string[]; unsaved: string[]; saved: boolean; fresh?: boolean }
+/** `saved`: 'Saved.' stood there while nothing said something is unsaved; `fresh`: it was written or shown by this press. */
+interface Said { success: string[]; unqualified: string[]; unsaved: string[]; saved: boolean; fresh?: boolean; after?: { saved: boolean; unsaved: string[] } }
 /** What stood in the window from `since` on. */
+/** After TOP's answer: 'Saved.' stands there, and from 0.3 s after it came nothing says something is unsaved. A warning of
+ *  an earlier press may stand until the answer replaces it; one that stays beside 'Saved.' or comes back is seen. */
+function afterAnswer(w: Win, since: number) {
+  const all = w.moments.filter(m => m.at >= since), first = all.find(m => news(w, m).some(l => /^\W*Saved\.\s*$/.test(l)));
+  const later = first ? all.filter(m => m.at >= first.at + 300) : [];
+  return { saved: later.length > 10 && later.slice(-10).every(m => news(w, m).some(l => /^\W*Saved\.\s*$/.test(l))), unsaved: [...new Set(later.flatMap(m => news(w, m).filter(l => UNSAVED.test(l))))] };
+}
 function said(w: Win, since: number): Said {
   const all = w.moments.filter(m => m.at >= since), success = new Set<string>(), unsaved = new Set<string>(), unqualified = new Set<string>();
   let run = 0;
@@ -164,7 +171,7 @@ async function top(w: Win, wait = 2500): Promise<Said> {
   const since = Date.now();
   await w.page.locator("#lg-variant-save").click();
   await w.page.waitForTimeout(wait);
-  const what: Said = { ...said(w, since), fresh: await w.page.evaluate(() => (globalThis as any).__fresh === true) };
+  const what: Said = { ...said(w, since), fresh: await w.page.evaluate(() => (globalThis as any).__fresh === true), after: afterAnswer(w, since) };
   console.log("T91.2", w.name, "TOP says", JSON.stringify(what), "| there now:", JSON.stringify(news(w, w.moments.at(-1)!)), "| sent:", JSON.stringify(w.writes.map(x => `${x.method} ${x.path} ${x.status} ${x.body.slice(0, 120)}`)), "| store:", JSON.stringify(store(w)));
   return what;
 }
@@ -181,7 +188,7 @@ describe("T91.2 The funnel page's Save", () => {
   run("row 1", "row 1: TOP before opening any tab says 'Saved.'", async w => {
     const s = await top(w);
     await picture(w.page, "2-saved-1280");
-    expect(s).toMatchObject({ saved: true, fresh: true, unsaved: [] });
+    expect(s).toMatchObject({ fresh: true, after: { saved: true, unsaved: [] } });
   });
 
   for (const which of ["C", "P", "D"] as const) describe(which, () => {
@@ -215,9 +222,8 @@ describe("T91.2 The funnel page's Save", () => {
       await change[which](w); await top(w);
       await stands[which](w);
       await ownSave[which]!(w);
-      // The area's own word of success has to be gone or older: only what stands there from TOP's press on counts.
       const s = await top(w);
-      expect.soft(s, "TOP").toMatchObject({ saved: true, fresh: true, unsaved: [] });
+      expect.soft(s, "TOP").toMatchObject({ fresh: true, after: { saved: true, unsaved: [] } });
       await board(w);
       expect.soft(await stands[which](w), "after a reload").toBe(true);
       expect.soft(store(w)).toMatchObject(which === "C" ? { connectors: ["Oak"] } : which === "D" ? { connectors: ["Elm"] } : { steps: true });
@@ -269,6 +275,6 @@ describe("T91.2 The funnel page's Save", () => {
   run("row 9", "row 9: C changed back to Pine, TOP says 'Saved.'", async w => {
     await change.C(w); await type(w.page, OAK, "Pine");
     expect(await oak(w).inputValue()).toBe("Pine");
-    expect(await top(w)).toMatchObject({ saved: true, fresh: true, unsaved: [] });
+    expect(await top(w)).toMatchObject({ fresh: true, after: { saved: true, unsaved: [] } });
   });
 });
