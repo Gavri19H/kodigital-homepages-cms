@@ -47,7 +47,7 @@ describe.skipIf(!hasSqlite || !hasBrowser)("T29.2 two presses on a translated Pa
     const { apart, hit } = await twice(at);
     expect(apart, "set-up: the presses are within 300 ms").toBeLessThan(300);
     const looked = await pressable(at, 2000);
-    expect(looked.free, "a button that can be pressed while it waits").toEqual([]);
+    expect.soft(looked.free, "a button that can be pressed while it waits").toEqual([]);
     await hit();
     await at.sees(THANKS);
     await at.page.waitForTimeout(4000);
@@ -62,7 +62,7 @@ describe.skipIf(!hasSqlite || !hasBrowser)("T29.2 two presses on a translated Pa
     at.slow.ourServer = 3000;
     const { apart } = await twice(at);
     expect(apart, "set-up: the presses are within 300 ms").toBeLessThan(300);
-    expect((await pressable(at, 2000)).free, "a button that can be pressed while it waits").toEqual([]);
+    expect.soft((await pressable(at, 2000)).free, "a button that can be pressed while it waits").toEqual([]);
     await expect.poll(() => at.side.opened.length, { timeout: 15_000 }).toBeGreaterThan(0);
     await at.page.waitForTimeout(5000);
     expect(at.serverPosts.filter(one => /checkoutUrl/.test(one)), "addresses our server made").toHaveLength(1);
