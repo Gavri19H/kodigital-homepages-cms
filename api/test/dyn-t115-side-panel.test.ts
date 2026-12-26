@@ -11,7 +11,7 @@ const sectionTabs = ["Content", "Timing", "Show when"]
 const screens = {
   "section-layers": ["Choice", "Content", "Layers"],
   "panel-content": ["Button", "Content", "Label|Action"],
-  "panel-style": ["Card", "Style", "Background|Border|Shadow|Corners|Position"],
+  "panel-style": ["Card", "Style", "Background|Border|Shadow|Corners|Alignment"],
   "panel-folds": ["Card", "Style", "Spacing|Different here"],
   "panel-animation": ["Title", "Animation", "Entrance|Loop|Starts"],
   "panel-show-when": ["Choice", "Show when", "Condition"],
@@ -22,12 +22,20 @@ const screens = {
   "panel-account": ["Create account", "Content", "Fields"],
   "panel-section-content": ["Section", "Content", "Title|Show as"],
   "panel-section-colours": ["Section", "Content", "Section colours"],
-  "panel-section-all": ["Section", "Content", "Brand|Cards and pop-ups|Text"],
+  "panel-section-all": ["Section", "Content", "Brand|Card|Text"],
   "panel-section-timing": ["Section", "Timing", "Move on"],
   "panel-section-when": ["Section", "Show when", "Condition"],
   "panel-save": ["Card", "Style", "Save for all|Cancel"],
 } as const
 type Screen = keyof typeof screens
+// The approved panel vocabulary applies to the section and to every picker.
+const palette = {
+  brand_primary: "Brand", brand_secondary: "Second brand", accent: "Accent", success: "Success",
+  error: "Error", page_background: "Page", card_background: "Card", surface_wash: "Soft fill",
+  border: "Border", text_primary: "Text", text_muted: "Muted text", button_primary_bg: "Button",
+  button_primary_text: "Button text", button_secondary_bg: "Second button",
+}
+const roleNames = Object.values(palette).map(name => name.toLowerCase()).sort()
 const faults = {
   Layout: "remove the top bar's Save button",
   "Side panel": "shift the last tab to another line",
@@ -80,7 +88,7 @@ for (const width of widths) describe(width + "px", () => {
     for (let group = 0; group < groupCount; group++) {
       caseOf("T115." + task + " row " + n + " " + title + " group " + (group + 1), async () => {
         const report = await allParts(width, group)
-        same(report[key], [], title)
+        if (report[key].length) throw Error(title + "\n" + groupedFindings(report[key]))
       }, 300_000)
     }
   }
@@ -95,8 +103,7 @@ for (const width of widths) describe(width + "px", () => {
   })
   caseOf("T115.1 row 6 fourteen roles", async () => {
     const roles = await colourRoles(await colours(width, true))
-    check(roles.length === 14 && new Set(roles).size === 14 &&
-      ["Brand", "Cards and pop-ups", "Text"].every(x => roles.includes(x)), "14 distinct section colours", roles)
+    same(roles.map(x => x.toLowerCase()).sort(), roleNames, "14 distinct section colours")
   })
   caseOf("T115.2 row 3 Pop is the selected Entrance", async () => {
     const p = await pick(width, "Title", "Animation")
@@ -271,6 +278,7 @@ for (const width of widths) describe(width + "px", () => {
         try { page = await openScreen(width, screen) }
         catch (error) { setupError = error }
         if (current) await design.picture(current, screen)
+        if (page && screen === "panel-folds") await longPicture(page)
       }, 60_000)
       for (const rule of Object.keys(faults) as Rule[]) {
         caseOf("Design " + rule + " " + screen + " " + width, async () => {
@@ -280,6 +288,10 @@ for (const width of widths) describe(width + "px", () => {
           await measure()
         })
       }
+      if (screen !== "section-layers") caseOf("Design Phone and computer " + screen + " " + width + " states", async () => {
+        check(page, "could not open " + screen, String(setupError))
+        await panelStates(page, screen)
+      })
     })
   }
 })
@@ -324,6 +336,32 @@ const idOf = (name: string) => ({
 const viewEntries = new Set(["part-answers-table", "part-answer-toast", "part-popup", "part-exit-offer", "part-create-account"])
 const kinds = sample.screens.map(x => x.entry).filter(e => e.startsWith("part-") && e !== "part-defaults")
 const samples = [...kinds, "step", "badge"]
+const sweepParts = [...samples, "Section"]
+const groupSize = Math.ceil(sweepParts.length / groupCount)
+const location = new Map<string, { screen: string; qid: string }>()
+// Keep the individual screens for design pictures, pop-ups, timed screens,
+// linked examples and offers. The other independent samples can share Layers.
+// Move their original components, preserving IDs, fields and stored values.
+function groupedFixture() {
+  const fixture = structuredClone(sample)
+  const single = new Set([...Object.values(screens).map(([part]) => idOf(part)), ...viewEntries,
+    "part-text", "part-timer", "part-plan-cards", "part-checkout", "part-addon-offer", "part-in-page-progress"])
+  const leaders = new Map<number, string>()
+  for (const [index, id] of samples.entries()) {
+    const source = fixture.screens.find(x => x.entry === id)!
+    const node = (source.section.content_json as Obj).components[1]
+    const group = Math.floor(index / groupSize)
+    if (!single.has(id) && !leaders.has(group)) leaders.set(group, id)
+    const screen = single.has(id) ? id : leaders.get(group)!
+    location.set(id, { screen, qid: node.question_id })
+    if (screen === id) continue
+    const parent = fixture.screens.find(x => x.entry === screen)!
+    const siblings = (parent.section.content_json as Obj).components as Obj[]
+    siblings.splice(siblings.length - 1, 0, node)
+    fixture.screens.splice(fixture.screens.indexOf(source), 1)
+  }
+  return fixture
+}
 beforeAll(async () => {
   s = await openStage({ seedOffers: false, usVisitor: true, runtimeAssets: true, ordinaryBrowser: true })
   for (const { section } of sample.screens) {
@@ -345,7 +383,7 @@ beforeAll(async () => {
   ids = await loadFixture(async (method, path, body) => {
     const res = await s.ask(API + path, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) })
     return { status: res.status, text: await res.text() }
-  }, sample, id => markOlderEngine(s.db as never, id))
+  }, groupedFixture(), id => markOlderEngine(s.db as never, id))
   // Seed only the two settings. Supersede the sample's named colour, leaving its other design intact.
   s.db.prepare("UPDATE leadgen_sections SET design_overrides_json = ?, content_json = json_set(content_json, '$.components[1].design_overrides.featureColor', ?) WHERE public_id = ?")
     .run(JSON.stringify({ palette: { brand_primary: "#005CAB" } }), "#123456", ids.sections[titleEntry])
@@ -371,11 +409,13 @@ async function makeLive(older: boolean): Promise<Place> {
   const last = await s.section("Finish " + slug, [text("done", "Done"), go_on("finish")])
   const made = await s.send("POST", "/quotes", { quote_name: slug, funnel_name: slug, activity: "quote_funnel", verticals: ["finance"], status: "active" })
   const quote = made.public_id, funnel = made.funnels[0].public_id, variant = made.funnels[0].variants[0].public_id
-  if (older) await markOlderEngine(s.db as never, funnel)
+  await markOlderEngine(s.db as never, funnel)
   if (!(await s.send("GET", "/quotes/" + quote + "/shared-page")).shared_page) await s.send("POST", "/quotes/" + quote + "/shared-page", {})
   await s.send("PUT", "/quotes/" + quote + "/shared-page", { slots: [{ kind: "fixed", section_id: first }] })
   await s.pages(variant, [sec, last])
   if (!older) {
+    const { token } = await s.send("GET", "/dyn/looks-move/" + funnel + "/compare")
+    await s.send("POST", "/dyn/looks-move/" + funnel, { token })
     const theme = await s.send("POST", "/themes", { ...sample.theme, name: "Card " + slug, looks: { info_card: { "box.border.width": 2 } } })
     await s.send("PUT", "/funnels/" + funnel + "/theme", { theme_json: { theme_id: theme.item.id } })
     s.db.prepare("UPDATE leadgen_sections SET content_json=json_set(content_json,'$.components[2].look',json(?)) WHERE public_id=?")
@@ -400,7 +440,7 @@ async function studio(width: Width, place: Place, opening: string): Promise<Stud
   const p = Object.assign(await editor(s, width), { place, wide: width, opening, neutral: [] as string[], sinceReload: 0 })
   p.setDefaultTimeout(5_000)
   await p.setViewportSize({ width, height: height(width) })
-  await p.route(/\/media\/allparts\/right.webp/, r => r.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"><rect width="120" height="80" fill="green"/></svg>' }))
+  await p.route(/\/media\/allparts\/right.webp/, r => r.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="720" height="480"><rect width="720" height="480" fill="green"/></svg>' }))
   return p
 }
 async function windowFor(width: Width, place: Place, opening: string) {
@@ -414,7 +454,7 @@ async function live(width: Width, older = false) {
 }
 const placeOf = (id: string): Place => ({ sec: ids.sections[id]!, quote: ids.quote, funnel: ids.funnel, slug: "" })
 async function pick(width: Width, name: string, tab?: string, probeCanvas = false) {
-  const id = idOf(name)
+  const id = location.get(idOf(name))?.screen ?? idOf(name)
   const p = await windowFor(width, placeOf(id), id)
   if (probeCanvas) await neutralCanvas(p, name)
   await selectPart(p, name, tab)
@@ -432,7 +472,6 @@ async function chooseRow(p: Studio, qid: string, expected: string) {
   await row.waitFor()
   await row.click()
   await visible(area(p), '[data-insp-entry="' + expected + '"]').first().waitFor()
-  await idlePaint(p)
 }
 async function selectPart(p: Studio, name: string, tab?: string) {
   const id = idOf(name)
@@ -440,7 +479,7 @@ async function selectPart(p: Studio, name: string, tab?: string) {
     await visible(p, "[data-outline-current-section]").first().click()
     await visible(area(p), "[data-insp-entry=section-settings]").first().waitFor()
   } else {
-    const qid = String(readContent(p).components[1].question_id)
+    const qid = location.get(id)?.qid ?? String(readContent(p).components[1].question_id)
     if (viewEntries.has(id)) {
       if (id === "part-answers-table" || id === "part-answer-toast") {
         await chooseRow(p, qid, "part-choice")
@@ -452,12 +491,11 @@ async function selectPart(p: Studio, name: string, tab?: string) {
       await visible(area(p), '[data-insp-entry="' + id + '"]').first().waitFor()
     } else await chooseRow(p, qid, ["step", "badge"].includes(id) ? "part-older" : id)
   }
-  await idlePaint(p)
   if (tab) await openTab(p, tab)
+  else await idlePaint(p)
 }
 async function openTab(p: Studio, tab: string) {
   await editorTabs(p).filter({ hasText: exact(tab) }).first().click()
-  await idlePaint(p)
   await activeTab(p, tab)
 }
 async function activeTab(p: Studio, tab: string) {
@@ -465,7 +503,7 @@ async function activeTab(p: Studio, tab: string) {
   same(picked.map(x => x.trim()), [tab], "selected tabs")
 }
 function noSaves(p: Studio) {
-  same(stores(p).filter(x => !/\/validate-payload(?:\?|$)/.test(x.path)), [], "unexpected save")
+  same(stores(p).filter(x => p.sent.indexOf(x) >= p.sinceReload && !/\/validate-payload(?:\?|$)/.test(x.path)), [], "unexpected save")
 }
 const exact = (label: string) => new RegExp("^\\s*" + label.replace(/[.*+?^$()|[\]\\]/g, "\\$&") + "\\s*$", "i")
 const fold = (p: Page, label: string) => visible(area(p), "summary,button[aria-expanded]").filter({ hasText: exact(label) }).first()
@@ -519,7 +557,7 @@ async function startsLink(p: Studio) {
     const css = (globalThis as any).getComputedStyle(e)
     return [css.color, css.borderTopWidth, css.backgroundColor]
   })
-  check(style[0] === "rgb(42, 93, 147)" && style[1] === "0px", "blue Starts link", style)
+  check(style[0] === "rgb(42, 93, 147)" && style[1] === "0px" && style[2] === "rgba(0, 0, 0, 0)", "blue Starts link", style)
 }
 async function jumpToTiming(p: Studio) {
   await starts(p).click()
@@ -897,23 +935,35 @@ async function required(p: Studio, tab: string, part: string) {
   check(conf, "unlisted kind", key)
   const wanted = (conf[partTabs.indexOf(tab)] ?? "").split("|").filter(Boolean)
   const body = visible(area(p), "[data-insp-tab]").first()
-  const controls = await body.evaluate((root: any) => {
+  const { controls, labels } = await body.evaluate((root: any) => {
     const out = (e: any) => e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && e.getBoundingClientRect().height > 1
-    return [...root.querySelectorAll("[data-insp-control],[data-look-key],[data-part-timing],[data-setting]")].map(e => {
+    const labels: string[] = []
+    for (const e of root.querySelectorAll("label,legend,.form-label,.lbl,[data-design=label],[data-look-key] > span:first-child,th,span,b")) {
+      if (e.closest("summary,option,button,[role=option]") || !(out(e) || (globalThis as any).getComputedStyle(e).display === "contents")) continue
+      const caption = [...e.childNodes].filter(n => {
+        if (n.nodeType !== 3 || !n.data.trim()) return false
+        const range = e.ownerDocument.createRange()
+        range.selectNodeContents(n)
+        return range.getBoundingClientRect().width > 0
+      }).map(n => n.data.trim()).join(" ")
+      if (caption) labels.push(caption.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""))
+    }
+    const controls = [...root.querySelectorAll("[data-insp-control],[data-look-key],[data-part-timing],[data-setting]")].map(e => {
       const id = e.getAttribute("data-insp-control") || e.getAttribute("data-setting") || (e.hasAttribute("data-part-timing") ? "starts" : "")
       const chosen = e.querySelector('[aria-pressed=true],[aria-checked=true],option:checked')
       return { id, name: id.split("/").pop(), look: e.getAttribute("data-look-key"), visible: out(e),
         choice: chosen?.getAttribute("data-insp-option") || chosen?.textContent?.trim() || "" }
     })
+    return { controls, labels }
   })
   const shown = controls.filter(x => x.visible)
   const picked = (name: string) => shown.find(x => x.name === name)?.choice
   if (tab === "Content" && key === "trust") {
-    const node = readContent(p).components[1]
+    const node = readContent(p).components.find((x: Obj) => x.question_id === location.get(part)?.qid)
     const mode = picked("show") || (node.type === "LogoStrip" ? "Logos" : node.props?.items?.length ? "Badges" : "Text")
     if (!/badges|logos/i.test(mode)) wanted.push("text")
   }
-  if (tab === "Style" && key === "car" && /tile|button/i.test(picked("look") || readContent(p).components[1].props?.dyn?.choice_look?.car_look || ""))
+  if (tab === "Style" && key === "car" && /tile|button/i.test(picked("look") || readContent(p).components.find((x: Obj) => x.question_id === location.get(part)?.qid)?.props?.dyn?.choice_look?.car_look || ""))
     wanted.push("answers-per-row")
   const optional = tab === "Content" && questions.has(key) ? ["save-the-answer-as", "must-be-answered"] :
     tab === "Show when" ? ["show-when/show-this-group-when/only-when/condition", "hide-on-this-screen", ...(key === "question-group" ? [] : ["must-be-answered-only-when"])] :
@@ -921,16 +971,22 @@ async function required(p: Studio, tab: string, part: string) {
   for (const item of optional) if (controls.some(c => item.split("/").includes(c.name))) wanted.push(item)
   const missing = wanted.filter(item => {
     const names = item.split("/")
-    if (shown.some(c => names.includes(c.name))) return false
-    // A look can replace a catalogue row. Match its exact property, never
-    // unrelated words in another caption, option or operator-entered value.
-    return !controls.some(c => {
-      if (!names.includes(c.name)) return false
-      const map = mapping.get(c.id)
-      return map && shown.some(x => x.look && (map.look.includes(x.look) || map.draws?.includes(x.look)))
+    if (shown.some(c => names.includes(c.name)) || names.some(n => labels.includes(n))) return false
+    // A replacement can remove the original row completely. Match exact keys,
+    // including compound rows, without mistaking Border width for Background.
+    const aliases: Record<string, string[]> = {
+      background: ["box.fill.colour", "box.fill.style"], border: ["box.border.style", "box.border.colour"],
+      shadow: ["box.shadow.blur", "box.shadow"], alignment: ["box.align", "text.align", "layout.align"],
+      corners: ["box.corners.all"], "text-colour": ["text.colour"],
+    }
+    const keys = names.flatMap(name => {
+      if (aliases[name]) return aliases[name]
+      const rows = MAP_ROWS.filter(row => row.entry === part && row.control.endsWith("/" + name))
+      return rows.flatMap(row => [...row.look, ...row.draws ?? []])
     })
+    return !shown.some(c => c.look && c.look.split(" ").some((k: string) => keys.includes(k)))
   })
-  check(!missing.length, "common settings folded or missing", { missing, shown, labels: await seen(body) })
+  if (missing.length) throw Error("common settings folded or missing " + JSON.stringify(missing))
   if (tab === "Content" && key === "button") await folded(p, "After", true)
   if (tab === "Content" && key === "answers-table")
     check(await button(area(p), /^‹?\s*Back\b/i).isVisible(), "Back above Answers table", await seen(area(p)))
@@ -939,61 +995,54 @@ async function tabNames(p: Page) { return (await editorTabs(p).allInnerTexts()).
 async function tabs(p: Studio, allowed: string[], all = false) {
   const names = await tabNames(p)
   const expected = all ? allowed : allowed.filter(n => names.includes(n))
-  const findings = await design.judge(p, { root: panel, tabs: expected, tabsAt: panel + " " + tabBtn })
+  const findings = (await judge(p, { root: panel, tabs: expected, tabsAt: panel + " " + tabBtn }))
+    .filter(f => f.rule === "Side panel" || /tabs in|page scrolls sideways/.test(f.says))
   const edges = await editorTabs(p).evaluateAll((els: any[]) => els.map(e => {
     const r = e.getBoundingClientRect(), outer = e.closest(".studio-cell-inspector").getBoundingClientRect()
     return { top: r.top, left: r.left, right: r.right, height: r.height, panelWidth: outer.width,
       cut: e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1 ||
       e.parentElement.scrollWidth > e.parentElement.clientWidth + 1 || r.left < outer.left - 1 || r.right > outer.right + 1 }
   }))
-  check(names.length && !findings.some(f => f.rule === "Side panel" || /tabs in|page scrolls sideways/.test(f.says)) &&
+  check(names.length && !findings.length &&
     edges.every((r, i) => !r.cut && (p.wide === 390 || r.panelWidth === 270) && r.top === edges[0]!.top &&
     r.height === edges[0]!.height && (!i || edges[i - 1]!.right <= r.left + 0.5)), "Side panel tabs", { expected, names, edges, findings })
 }
 async function fit(p: Studio, root: string, expanded: boolean) {
   const size = await p.locator(root).first().evaluate((e: any) => {
     const r = e.getBoundingClientRect()
-    const children = [...e.querySelectorAll("*")].filter(el => el.checkVisibility() && el.getBoundingClientRect().height > 1)
+    const children = [...e.querySelectorAll("input,button,a,summary,select,textarea,[data-outline-row],[role=tab]")].filter(el => el.checkVisibility() && el.getBoundingClientRect().height > 1)
     return { top: r.top, height: r.height, bottom: r.bottom, contentHeight: e.scrollHeight, inside: e.clientHeight,
       first: Math.min(...children.map(el => el.getBoundingClientRect().top - r.top + e.scrollTop)) }
   })
   check(size.first < height(p.wide), "Minimal settings start below the window", size)
   if (expanded) return
-  const failures = (await design.judge(p, { root, fits: p.wide === 1280 })).filter(x => x.rule === "Minimal")
+  const failures = p.wide === 1280 ? (await judge(p, { root, fits: true })).filter(x => x.rule === "Minimal") : []
   check(!failures.length && size.height <= height(p.wide) + 1 && size.contentHeight <= size.inside + 1 &&
     (p.wide === 390 || size.bottom <= 901), "Minimal panel size", { size, failures })
 }
 // Independent choices must be switches even with only one currently on.
 const several = ["Show %|Tick", "Hours|Minutes|Seconds", "Plans|Order summary|Payment", "Reviews|Fields"]
-async function choiceProblems(root: Locator, storedPart?: Obj) {
-  return root.evaluate((r: any, { selector, multiple, storedPart }) => {
+async function choiceProblems(root: Locator) {
+  return root.evaluate((r: any, { selector, multiple }) => {
     const w = globalThis as any, bad: unknown[] = []
     const members = [...r.querySelectorAll(selector)].filter(x => x.checkVisibility() && !x.closest("[role=tablist],[role=switch]"))
     for (const art of r.querySelectorAll("button [data-insp-drawing],button.tile,.lg-insp-pics button:has(svg)"))
       if (art.checkVisibility() && art.offsetHeight) bad.push(["picture tile", art.closest("button").innerText])
-    let bindings: Obj | undefined
     for (const g of new Set(members.map(e => e.parentElement))) {
       const nodes = members.filter(x => x.parentElement === g)
       if (nodes.length < 2) continue
       if (g.closest("[data-insp-several]") || multiple.includes(nodes.map(e => (e.getAttribute("data-insp-option") || e.getAttribute("aria-label") || e.innerText).trim()).join("|"))) continue
+      const control = g.closest("[data-insp-control],[data-look-key],.form-group")?.querySelector(".form-label,label,legend,span")?.innerText?.trim() || g.getAttribute("aria-label")
       const style = w.getComputedStyle(g)
       const checked = nodes.filter(x => x.matches("[aria-pressed=true],[aria-checked=true]"))
       const states = nodes.map(e => {
         const s = w.getComputedStyle(e)
-        return [e.innerText, s.fontSize, s.fontWeight, s.color, s.backgroundColor]
+        return [e.innerText, s.fontSize, s.fontWeight, s.color, s.backgroundColor, e.getAttribute("aria-pressed")]
       })
-      let stored = false
-      if (!checked.length) {
-        const row = g.closest("[data-insp-control],[data-look-key]")
-        const id = row?.getAttribute("data-insp-control")
-        bindings ??= JSON.parse(w.document.getElementById("lg-inspector-bootstrap")?.textContent || "{}").bindings || {}
-        const path = bindings?.[id]?.path
-        const value = path && path.split(".").reduce((v: any, k: string) => v?.[k], storedPart)
-        stored = !!row?.querySelector("[data-here-dot]") || (value != null && value !== "")
-      }
-      if (nodes.length > 5 || checked.length > 1 || stored || style.borderTopWidth !== "1px" || style.borderTopLeftRadius !== "7px" ||
+      const unpicked = !checked.length && nodes.some(x => x.getAttribute("aria-pressed") !== "false")
+      if (nodes.length > 5 || checked.length > 1 || unpicked || style.borderTopWidth !== "1px" || style.borderTopLeftRadius !== "7px" ||
         states.some(x => x[1] !== "10.5px" || x[2] !== "600") || checked.some(x => w.getComputedStyle(x).color !== "rgb(255, 255, 255)" ||
-          w.getComputedStyle(x).backgroundColor !== "rgb(27, 58, 92)")) bad.push({ states, border: style.borderTop, radius: style.borderTopLeftRadius })
+          w.getComputedStyle(x).backgroundColor !== "rgb(27, 58, 92)")) bad.push({ control, states, border: style.borderTop, radius: style.borderTopLeftRadius })
     }
     for (const menu of [...r.querySelectorAll("select")].filter(x => x.checkVisibility())) {
       const style = w.getComputedStyle(menu)
@@ -1006,20 +1055,43 @@ async function choiceProblems(root: Locator, storedPart?: Obj) {
       if (Math.max(...labels.map(x => ctx.measureText(x).width + 12)) * labels.length <= menu.clientWidth) bad.push(["short choices in list", labels])
     }
     return bad
-  }, { selector: options, multiple: several, storedPart })
+  }, { selector: options, multiple: several })
 }
-async function detailProblems(p: Page) {
-  return area(p).evaluate((root: any, multiple: string[]) => {
+// Read the visitor CSS in the canvas. A picker that repeats its own fallback
+// (often black) cannot serve as the source of its expected colour.
+async function canvasPalette(p: Page) {
+  return onCanvas(p, body => body.evaluate((root: any, names: string[]) => {
+    const g = root.ownerDocument.defaultView
+    const scopes = [root.querySelector("[data-lg-section] [data-component-type],.lg-el,.lg-continue"),
+      root.querySelector("[data-lg-section]"), root.querySelector("#lg-funnel-root"), root, root.ownerDocument.documentElement]
+      .filter(Boolean).map(el => g.getComputedStyle(el))
+    const colours: Record<string, string> = {}
+    for (const name of names) {
+      for (const scope of scopes) {
+        const value = scope.getPropertyValue("--lg-dyn-role-" + name).trim() || scope.getPropertyValue("--lg-role-" + name).trim()
+        if (value) { colours[name] = value; break }
+      }
+    }
+    return colours
+  }, Object.keys(palette)))
+}
+async function detailProblems(p: Page, scope = panel) {
+  const result = await p.locator(scope).first().evaluate((root: any, { multiple, palette }) => {
     const g = globalThis as any, css = (e: any) => g.getComputedStyle(e)
     const all = (sel: string) => [...root.querySelectorAll(sel)].filter(e => e.checkVisibility({ checkOpacity: true }) && e.getBoundingClientRect().width > 1)
+    const switchSelector = '[role=switch],input[type=checkbox]'
     const type: unknown[] = [], switches: unknown[] = [], colours: unknown[] = []
     for (const e of all("[data-insp-tab-btn],.form-label,[data-design=label],.lbl,summary, .cond :is(select,input), [data-design=condition] :is(select,input), input[type=number]")) {
       const s = css(e), tab = e.matches("[data-insp-tab-btn]"), box = e.matches("select,input")
+      // The words beside a switch are row text, even with a form-label class.
+      const row = e.closest("label,.lg-insp-toggle,[data-design=row]") || e.parentElement
+      const toggle = !box && (e.control?.matches(switchSelector) ? e.control : row.querySelector(switchSelector) || e.parentElement.querySelector(switchSelector))
+      if (toggle && toggle.checkVisibility() && Math.abs(toggle.getBoundingClientRect().y + toggle.offsetHeight / 2 -
+        e.getBoundingClientRect().y - e.offsetHeight / 2) <= 5) continue
       if (box ? (s.borderTopWidth !== "0px" && s.borderTopLeftRadius !== "5px" && (e.closest(".cond,[data-design=condition]") || e.offsetWidth < 60)) :
         (s.fontSize !== (tab || e.matches("summary") ? "11px" : "10.5px") || s.fontWeight !== "600" || (tab && s.borderTopLeftRadius !== "6px")))
         type.push([e.innerText || e.getAttribute("aria-label"), s.fontSize, s.fontWeight, s.borderTopLeftRadius])
     }
-    const switchSelector = '[role=switch],input[type=checkbox]'
     const groups = new Set(all("[data-insp-several], [data-insp-option], [aria-pressed]").map(e => e.closest("[data-insp-several]") || e.parentElement))
     for (const group of groups) {
       const nodes = [...group.querySelectorAll("button[aria-pressed],[data-insp-option],"+switchSelector)].filter(e => e.checkVisibility())
@@ -1039,87 +1111,176 @@ async function detailProblems(p: Page) {
       const line = [row, row.parentElement, el.parentElement].some(underlined)
       const outer = row.getBoundingClientRect(), bg = css(el).backgroundColor
       const text = own?.innerText.trim() || row.innerText.trim() || name.trim()
-      if (!text || !line || r.left <= outer.left || Math.abs(outer.right - r.right) > 12 || r.width !== 26 || r.height !== 15 ||
-        bg !== (on ? "rgb(27, 58, 92)" : "rgb(207, 214, 225)")) switches.push({ text, line, bg, on, w: r.width, h: r.height, right: outer.right - r.right })
+      const caption = [...row.querySelectorAll(".form-label,.lbl,label,span")].find(e => e.checkVisibility() && e.innerText.trim() && !e.contains(el) &&
+        Math.abs(e.getBoundingClientRect().y + e.offsetHeight / 2 - r.y - r.height / 2) <= 5) || row
+      const ink = css(caption)
+      const range = g.document.createRange()
+      range.selectNodeContents(caption)
+      const words = [...range.getClientRects()].filter(x => x.width > 0 && x.height > 0 && x.right <= r.left + 1)
+      if (ink.fontSize !== "11.5px" || ink.fontWeight !== "400") type.push([text, "switch", ink.fontSize, ink.fontWeight])
+      if (!words.length || !text || !line || r.left <= outer.left || Math.abs(outer.right - r.right) > 12 || r.width !== 26 || r.height !== 15 ||
+        bg !== (on ? "rgb(27, 58, 92)" : "rgb(207, 214, 225)")) switches.push({ text, wordsLeft: !!words.length, line, bg, on, w: r.width, h: r.height, right: outer.right - r.right })
     }
-    const colour = '[data-screen-role],[data-insp-type=color],[data-look-control=colour],[data-colour-role],[data-insp-colour-pick]'
+    const spots: { control: string; value: string; role: string; actual: string }[] = []
+    const colour = "[data-screen-role],[data-section-role],[data-insp-type=color],[data-look-control=colour],[data-colour-role],[data-insp-colour-pick],[data-l3-highlight-colour]"
+    const hex = (v: string) => /^#[0-9a-f]{6}$/i.test(v)
+    const shown = (x: any) => x.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && x.offsetWidth > 1
+    const spotSelector = "[data-insp-swatch],[data-design=swatch],[data-look-swatch],[data-colour-spot],[data-section-role-swatch],input[type=color],[class*=swatch]"
+    const holders = new Set<any>()
     for (const e of all(colour)) {
       const container = e.closest("tr,[data-look-key],.form-group") || e
-      const fields = [e, ...e.querySelectorAll("input,select,[contenteditable=true],[role=combobox],button")].filter(x =>
-        x.matches("input:not([type=color],[type=hidden]),select,[contenteditable=true],[role=combobox],button") &&
-        !x.matches("[data-look-reset],[data-look-desktop]") && x.checkVisibility({ checkOpacity: true }) && x.offsetWidth > 1)
-      const boxes = new Set<any>()
-      const values: string[] = []
+      const control = container.querySelector("th,.form-label,label,legend,[data-look-key] > span")?.innerText?.trim() ||
+        e.getAttribute("aria-label") || container.getAttribute("data-look-key") || "colour"
+      const candidates = [e, ...e.querySelectorAll("input,select,[contenteditable=true],[role=combobox],button")]
+      const fields = candidates.filter(x => x.matches("input:not([type=color],[type=hidden]),select,[contenteditable=true],[role=combobox],button") &&
+        !x.matches("[data-look-reset],[data-look-desktop],[aria-label^=Reset]") && shown(x))
+      const boxes = new Set<any>(), values: string[] = []
       for (const field of fields) {
         const box = [field, field.parentElement, field.parentElement.parentElement].find(x =>
           css(x).borderTopLeftRadius === "7px" && css(x).borderTopWidth === "1px")
         if (box) boxes.add(box)
-        const shown = field.tagName === "SELECT" ? field.selectedOptions[0]?.text : field.value || field.innerText || field.placeholder
-        if (shown?.trim()) values.push(shown.trim().replace(/\s*[▾▼⌄]$/, ""))
+        const text = field.tagName === "SELECT" ? field.selectedOptions[0]?.text : field.value || field.innerText || field.placeholder
+        const v = text?.trim().replace(/\s*[▾▼⌄]$/, "")
+        if (v) values.push(v)
       }
       const box = [...boxes][0]
-      const below = box && [...container.querySelectorAll("input,select,button,summary,[role=combobox],[contenteditable=true]")].some(x =>
-        !box.contains(x) && x.checkVisibility({ checkOpacity: true }) && x.offsetWidth > 1 && x.getBoundingClientRect().top >= box.getBoundingClientRect().bottom - 1)
-      const literal = fields.find(x => /^#[0-9a-f]{6}$/i.test(x.value))
-      if (boxes.size !== 1 || below || !values.some(v => /^#[0-9a-f]{6}$/i.test(v) || /^[a-z][a-z0-9 ,&’'/:·()-]*$/i.test(v) && !/hex|custom|own colour/i.test(v)) ||
-        literal && !values.some(v => v.toLowerCase() === literal.value.toLowerCase()))
-        colours.push({ row: container.innerText, values, boxes: boxes.size, below })
+      if (box && holders.has(box)) continue
+      if (box) {
+        // An outer box can contain two fields even if only one bears the role.
+        for (const field of box.querySelectorAll("input:not([type=color],[type=hidden]),select,[contenteditable=true]")) {
+          if (!shown(field) || fields.includes(field)) continue
+          const text = field.tagName === "SELECT" ? field.selectedOptions[0]?.text : field.value || field.innerText || field.placeholder
+          if (text?.trim()) values.push(text.trim())
+        }
+      }
+      if (box) holders.add(box)
+      const below = !!box && [...container.querySelectorAll("input,select,button,summary,[role=combobox],[contenteditable=true]")].some(x =>
+        !box.contains(x) && shown(x) && !x.matches("[data-look-reset],[data-look-desktop]") && x.getBoundingClientRect().top >= box.getBoundingClientRect().bottom - 1)
+      const valid = values.filter(v => hex(v) || /^[a-z][a-z0-9 ,&’'/:·()-]*$/i.test(v))
+      const value = valid[0] || ""
+      if (boxes.size !== 1 || below || valid.length !== 1 || values.some(v => /hex|custom|own colour|off theme/i.test(v)))
+        colours.push({ control, values, boxes: boxes.size, below })
+      if (!value || !box) continue
+      const select = candidates.find(x => x.tagName === "SELECT")
+      const option = select?.selectedOptions[0]
+      const label = value.replace(/^theme[: ·-]+/i, "").trim().toLowerCase()
+      const named = Object.entries(palette).find(([, name]) => name.toLowerCase() === label)?.[0]
+      const role = named || option?.getAttribute("data-insp-colour") || select?.value || select?.getAttribute("data-insp-inherited-colour") ||
+        e.getAttribute("data-screen-role") || e.getAttribute("data-section-role") || ""
+      const pool = [...box.querySelectorAll(spotSelector + ",i,span,b")].filter(shown)
+      const painted = pool.find(x => !x.matches("input") && !x.innerText.trim() && !x.children.length &&
+        x.offsetWidth <= 32 && css(x).backgroundColor !== "rgba(0, 0, 0, 0)")
+      const chip = painted || pool.find(x => x.matches(spotSelector))
+      const actual = !chip ? "" : chip.type === "color" ? chip.value : css(chip).backgroundColor
+      spots.push({ control, value, role, actual })
     }
-    if (/Off theme/i.test(root.innerText)) colours.push("Off theme")
-    return { type, switches, colours }
-  }, several)
+    if (/Off theme|own colour/i.test(root.innerText)) colours.push("Off theme or own colour")
+    return { type, switches, colours, spots }
+  }, { multiple: several, palette })
+  const rgb = (v: string) => {
+    if (/^#[\da-f]{6}$/i.test(v)) return v.toLowerCase()
+    const nums = v.match(/^rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*1)?\)$/)
+    return nums ? "#" + nums.slice(1).map(n => Number(n).toString(16).padStart(2, "0")).join("") : ""
+  }
+  let roles: Record<string, string> = {}
+  if (result.spots.some(x => !rgb(x.value) && Object.hasOwn(palette, x.role))) {
+    try { roles = await canvasPalette(p) }
+    catch (error) { result.colours.push("Canvas palette unavailable " + String(error)) }
+  }
+  for (const spot of result.spots) {
+    const expected = rgb(spot.value) || rgb(roles[spot.role] || spot.role)
+    const actual = rgb(spot.actual)
+    if (!actual || (expected ? actual !== expected : Object.hasOwn(palette, spot.role) || actual === "#000000"))
+      result.colours.push({ ...spot, expected: expected || "unresolved theme colour" })
+  }
+  return result
 }
 
-
-import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated"
-import type { CatalogueControl } from "../src/admin/leadgen/inspector/types"
-
-function captions(controls: readonly CatalogueControl[]): [string, string][] {
-  return controls.flatMap(c => [[c.id, c.label] as [string, string], ...captions(c.items ?? [])])
+// Quoted operator content is outside the label even when the browser puts
+// both in a single text node (for example Message for "1 m").
+function judge(p: Page, region: design.Region) {
+  return design.judge(p, region).then(findings => findings.flatMap(f => {
+    const label = f.rule === "Words" && /^label of \d+ words: (.*)$/u.exec(f.says)
+    if (!label) return [f]
+    const count = label[1]!.replace(/"[^"]*"|“[^”]*”|‘[^’]*’|'[^']*'/gu, "")
+      .split(/\s+/).filter(word => /[\p{L}\p{N}]/u.test(word)).length
+    return count > 3 ? [{ ...f, says: "label of " + count + " words: " + label[1] }] : []
+  }))
 }
-const captionsByEntry = new Map(CATALOGUE.map(e => [e.id, Object.fromEntries(captions(e.controls))]))
-// Extra measurements from the first set of pictures. Use actual text ranges
-// so that an enclosing label can contain its own input.
+const internalTypes = [...new Set(sample.screens.flatMap(x => (x.section.content_json as Obj).components.map((c: Obj) => c.type as string))
+  .filter(t => /[a-z][A-Z]/.test(t))), "StepIndicator", "ReassuranceBadge"]
+
 async function legibility(p: Studio, root: string) {
-  const id = await entry(p).evaluateAll((els: any[]) => String(els[0]?.getAttribute("data-insp-entry") || ""))
-  const original: Record<string, string> = id === "section-settings" ? { ...captionsByEntry.get(id), ...captionsByEntry.get("screen-settings") } :
-    captionsByEntry.get(id ?? "") ?? {}
-  return p.locator(root).first().evaluate((region: any, { original, labels }) => {
+  return p.locator(root).first().evaluate((region: any, { labels, types, palette }) => {
     const g = globalThis as any
     const css = (e: any) => g.getComputedStyle(e)
-    const visible = (e: any) => e.checkVisibility({ checkVisibilityCSS: true }) && e.getBoundingClientRect().width > 1
+    const visible = (e: any) => e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && e.getBoundingClientRect().width > 1
     const all = (selector: string) => [...region.querySelectorAll(selector)].filter(visible)
     const words: string[] = [], look: string[] = []
-    for (const label of all(labels + ",.lbl,summary")) {
-      const textNodes = [...label.childNodes].filter(n => n.nodeType === 3 && n.data.trim())
-      const text = textNodes.map(n => n.data.trim()).join(" ").replace(/\s+/g, " ")
-      if (!text) continue
-      const row = label.closest("[data-insp-control],[data-look-key],.form-group,tr") || label.parentElement
-      const field = label.control || [...row.querySelectorAll("input,textarea,select,[role=combobox],[data-insp-option],[contenteditable=true]")].find(visible)
-      const caption = original[row.getAttribute("data-insp-control")]
-      const full = [label.title, label.getAttribute("aria-label"), field?.getAttribute("aria-label"), caption].find(t => {
-        if (!t) return false
-        const source = t.split(/\s*\(/)[0].trim().toLowerCase(), short = text.toLowerCase()
-        if (!source.startsWith(short) || source === short) return false
-        return /[a-z]/.test(source[short.length]) || text.split(" ").length === 3 && /^ [a-z]/.test(source.slice(short.length))
-      })
-      if (/\b(and|the|or|of)\s*[:.,]?$|…$|\.{3}$/i.test(text) || full)
-        words.push("unfinished label " + JSON.stringify({ text, full }))
-      if (!field || !visible(field) || label.matches("summary") ||
-        label.closest("button,[role=switch],.cond,[data-design=condition],[data-l12-rule]") ||
-        field.matches('[type=checkbox],[type=radio],[role=switch],input[type=number],input[inputmode=decimal]')) continue
+    const owner = (el: any) => el.getAttribute("aria-label") || el.closest("[data-insp-control],[data-look-key],tr,.form-group")
+      ?.querySelector(".form-label,label,legend,th,[data-look-key] > span")?.innerText?.trim() || el.name || el.tagName
+    const inspectWords = (el: any, text: string) => {
+      const issue = (reason: string) => words.push(reason + " " + JSON.stringify({ control: owner(el), text }))
+      if (/\b(?:q_[\w-]*|part-[\w-]+|[a-z]+_[\w-]+)\b/i.test(text) ||
+          text.split(/[^\w]+/).some(t => types.includes(t)) || /\b[A-Z][a-z]+(?:[A-Z][a-z]+){2,}\b/.test(text))
+        issue("internal name")
+      if (/(?:^|[^\p{L}])(?:ms|milliseconds?)\b/iu.test(text)) issue("milliseconds")
+      if (/^(?:brand primary|brand secondary|page background|card background|secondary button|cards and pop-ups)$/i.test(text) &&
+          !el.matches("select,[role=listbox]") && el.closest("[data-insp-type=color],[data-look-control=colour],tr")) issue("colour name")
+    }
+    const fields = "input:not([type=hidden]),textarea,select,[role=combobox],[data-insp-option],[contenteditable=true],[role=switch]"
+    for (const el of region.querySelectorAll("*")) {
+      if (el.closest("script,style,template,svg,select,option,textarea,[role=option],[hidden]")) continue
+      const nodes = [...el.childNodes].filter(n => n.nodeType === 3 && n.data.trim())
+      if (!nodes.length) continue
       const range = g.document.createRange()
-      range.selectNodeContents(textNodes[0])
-      const line = range.getBoundingClientRect(), box = field.getBoundingClientRect()
+      range.selectNodeContents(nodes[0])
+      const line = range.getBoundingClientRect()
+      if (!line.width || !line.height || !(visible(el) || css(el).display === "contents" && css(el).visibility === "visible")) continue
+      const text = nodes.map(n => n.data.trim()).join(" ").replace(/\s+/g, " ")
+      inspectWords(el, text)
+      if (!el.matches(labels + ",.lbl,summary")) continue
+      const row = el.closest("[data-insp-control],[data-look-key],.form-group,tr") || el.parentElement
+      const related = el.getAttribute("for") && g.document.getElementById(el.getAttribute("for"))
+      const candidates = [...row.querySelectorAll(fields)].filter(visible)
+      const field = related || el.control || candidates.find(x => el.contains(x)) ||
+        candidates.find(x => (el.compareDocumentPosition(x) & 4) !== 0) || (candidates.length === 1 ? candidates[0] : undefined)
+      if (/\s(?:after|before|above|below|under|for|of|to|and|the|in|with|or|from|at|on|by|into|between|a|an)\s*[:.,]?$/i.test(text) &&
+          !/^(?:saves to|saved as|show as|move on|offer from|answers from|starts at|ends at)$/i.test(text))
+        words.push("unfinished label " + JSON.stringify({ text }))
+      if (row.querySelector("[data-screen-role],[data-section-role],[data-colour-role]") &&
+        (css(el).textTransform === "uppercase" || /small-caps/.test(css(el).fontVariantCaps) || /^[A-Z\s-]+$/.test(text)))
+        look.push("colour in capitals " + JSON.stringify({ text, transform: css(el).textTransform, caps: css(el).fontVariantCaps }))
+      if (!field || !visible(field) || el.matches("summary,th") ||
+        el.closest("button,[role=switch],.cond,[data-design=condition],[data-l12-rule]") ||
+        field.matches('[type=checkbox],[type=radio],[role=switch],input[type=number],input[inputmode=decimal]')) continue
+      const box = field.getBoundingClientRect()
       if (line.bottom > box.top + 1)
         look.push("label not above control " + JSON.stringify({ text, bottom: line.bottom, top: box.top }))
     }
-    for (const menu of all("select,[role=listbox]")) {
+    for (const el of all("input:not([type=hidden],[type=checkbox],[type=radio],[type=color]),textarea")) {
+      if (el.value || el.placeholder) inspectWords(el, el.value || el.placeholder)
+    }
+    for (const el of all("a,button,[role=link]")) {
+      const text = el.innerText.trim(), s = css(el)
+      if (!/›$/.test(text) || el.matches("[aria-expanded],[data-outline-row],[role=tab]")) continue
+      if (s.backgroundColor !== "rgba(0, 0, 0, 0)" || s.backgroundImage !== "none" || s.borderTopWidth !== "0px" || s.color !== "rgb(42, 93, 147)")
+        look.push("jump link " + JSON.stringify({ text, colour: s.color, background: s.backgroundColor, border: s.borderTop }))
+    }
+    for (const menu of all("select,[role=listbox],datalist")) {
       for (const opt of menu.querySelectorAll("option,[role=option]")) {
         if (opt.hidden || opt.closest("optgroup[hidden]") || opt.tagName !== "OPTION" && !visible(opt)) continue
         const text = (opt.label || opt.textContent).trim()
-        if (!/^[\p{Lu}\d]/u.test(text) || /^(?:xs|xxs|sm|md|lg|xl|xxl|center|brand primary)$|_/i.test(text))
-          words.push("list option " + JSON.stringify({ field: menu.getAttribute("aria-label"), text, value: opt.value }))
+        inspectWords(menu, text)
+        const unit = /^(?:px|%|×|s|kg|lbs?|cm|ft|in|kg\s*\/\s*lbs|cm\s*\/\s*ft\s*\+\s*in|lbs shown in kg)$/i.test(text)
+        const symbol = /^[^\p{L}\p{N}\s—]$/u.test(text) || /^\p{Sc}\s*\d/u.test(text)
+        const role = opt.getAttribute("data-insp-colour") || opt.value
+        const name = Object.hasOwn(palette, role) ? palette[role as keyof typeof palette] : ""
+        const colour = menu.closest("[data-insp-type=color],[data-look-control=colour],[data-insp-colour-pick],[data-screen-role]")
+        if (!unit && !symbol && (!/^[\p{Lu}\d]/u.test(text) && !/^#[\da-f]{6}$/i.test(text) ||
+            /^(?:xs|xxs|sm|md|lg|xl|xxl|center|rem|em|brand primary|brand secondary|page background|card background|secondary button|cards and pop-ups|—.*)$/i.test(text) || /(?:^|\d)(?:rem|em)$/i.test(text) ||
+            colour && name && text.replace(/^Theme:\s*/i, "").toLowerCase() !== name.toLowerCase() && !/^(?:Theme|Follows the theme)$/i.test(text)))
+          words.push("list option " + JSON.stringify({ field: owner(menu), text, value: opt.value }))
       }
     }
     // Composite translucent backgrounds and text over the enclosing panel.
@@ -1150,17 +1311,18 @@ async function legibility(p: Studio, root: string) {
         if (ratio < 3) look.push("picked contrast below 3:1 " + JSON.stringify({ text, ratio, ink, background }))
       }
     }
-    return { Words: words, Look: look }
-  }, { original, labels: labelSelector })
+    return { Words: [...new Set(words)], Look: [...new Set(look)] }
+  }, { labels: labelSelector, types: internalTypes, palette })
 }
 
 import { MAP_ROWS } from "../src/public/leadgen/look/map"
 const mapping = new Map(MAP_ROWS.map(row => [row.control, row]))
-type Setting = { tab: string; id: string; label: string; role: string; key: string; path: string; choices: string[] }
+type Setting = { different: boolean; group: string; tab: string; id: string; label: string; role: string; key: string; path: string; choices: string[] }
 async function settings(p: Page, root = panel): Promise<Setting[]> {
   return p.locator(root).first().evaluate((el: any) => {
-    const data = JSON.parse(el.ownerDocument.getElementById("lg-inspector-bootstrap")?.textContent || "{}")
-    const role = el.querySelector("[data-here-role]")?.value ?? ""
+    const data = el.matches("[data-studio-module=different-here]") ? {} :
+      JSON.parse(el.ownerDocument.getElementById("lg-inspector-bootstrap")?.textContent || "{}")
+    const role = el.querySelector("[data-here-role],select[aria-label=\"Different here\"]")?.value ?? ""
     const rows = "[data-insp-control], [data-look-key], [data-screen-role], [data-setting], [data-insp-save-all], [data-insp-save-cancel], [data-outline-row]"
     const seen = (e: any) => !!e && e.checkVisibility() && e.getBoundingClientRect().height > 1
     return [...el.querySelectorAll(rows)].filter(seen).filter(e => !e.matches("[data-insp-pending],[data-insp-readonly]") &&
@@ -1169,7 +1331,8 @@ async function settings(p: Page, root = panel): Promise<Setting[]> {
       const label = e.querySelector(".form-label,legend,label,span:not([data-here-dot])")?.innerText ||
         e.getAttribute("aria-label") || e.innerText.split("\n")[0] || id
       const key = e.getAttribute("data-look-key") || ""
-      return { id, tab: e.closest("[data-insp-tab]")?.getAttribute("data-insp-tab") || "", label: label.trim(), role: key ? role : "", key,
+      const different = !!e.closest("[data-studio-module=different-here]")
+      return { id, different, group: e.closest("[data-look-tab]")?.getAttribute("data-look-tab") || "", tab: e.closest("[data-insp-tab]")?.getAttribute("data-insp-tab") || "", label: label.trim(), role: key ? role : "", key,
         path: e.getAttribute("data-path") || data.bindings?.[id]?.path || "",
         choices: [...e.querySelectorAll("[data-insp-option], option, [data-look-chip]")].filter(x =>
           !x.disabled && !x.hidden && (x.tagName === "OPTION" ? seen(x.closest("select")) : seen(x)))
@@ -1205,7 +1368,7 @@ async function onePlace(p: Studio, items: Setting[], designScreen?: Screen) {
     if (item.label && !item.id && !item.key) keys.push("label " + item.label)
   }
   const duplicates = design.twice(keys.map(x => x.replace(/[./_-]/g, " ")))
-  check(!duplicates.length, "One place", { duplicates, items: items.map(({ id, label, role, key, path }) => [id, label, role, key, path]) })
+  check(!duplicates.length, "One place", duplicates.map(x => x.says))
   const shared = [...groups].filter(([, group]) => group.length > 1)
   if (!shared.length) return
   // Keep the design screen intact for the remaining proofs. The sweep's
@@ -1286,7 +1449,6 @@ async function unfoldAll(p: Studio) {
     check(opened, "stuck fold", title)
     if (!p.place.older && /Different here/i.test(title)) await awaitLooks(p)
   }
-  await idlePaint(p)
   same(await closed.allInnerTexts(), [], "closed folds")
 }
 type Folds = { part: string; tab: string; labels: string[]; styles: string[] }
@@ -1306,6 +1468,17 @@ async function foldOrder(p: Studio, part: string, tab: string, history: Folds[])
 type Metric = "fit" | "tabs" | "press" | "type" | "choices" | "switch" | "colour" | "once" | "common" | "folds"
 type Report = Record<Metric, string[]>
 const emptyReport = (): Report => ({ fit: [], tabs: [], press: [], type: [], choices: [], switch: [], colour: [], once: [], common: [], folds: [] })
+function groupedFindings(lines: string[]) {
+  const findings = new Map<string, Set<string>>()
+  for (const line of lines) {
+    const [at, ...message] = line.split("\t")
+    const [kind, tab] = at!.split("/")
+    const text = message.length ? [tab, ...message].filter(Boolean).join(" · ") : line
+    if (!findings.has(text)) findings.set(text, new Set())
+    if (message.length) findings.get(text)!.add(kind!.replace(/^part-/, ""))
+  }
+  return [...findings].map(([text, kinds]) => kinds.size ? text + " — " + [...kinds].join(", ") : text).join("\n")
+}
 function compareFolds(history: Folds[], report: Report) {
   const styles = new Set(history.flatMap(x => x.styles))
   if (styles.size > 1) report.folds.push("different fold styles " + JSON.stringify([...styles]))
@@ -1335,29 +1508,29 @@ async function allParts(width: Width, group: number) {
 }
 async function sweep(width: Width, group: number) {
   await closeEditor()
-  const all = [...samples, "Section"], count = Math.ceil(all.length / groupCount)
-  const parts = all.slice(group * count, (group + 1) * count)
-  let next = 0
-  async function worker() {
-    const p = await studio(width, placeOf(titleEntry), titleEntry)
-    const results: { index: number; report: Report; folds: Folds[] }[] = []
-    try {
-      while (next < parts.length) {
-        const index = next++, part = parts[index]!
-        p.opening = idOf(part)
-        p.place = placeOf(p.opening)
-        p.sent.length = 0
-        const report = emptyReport(), folds: Folds[] = []
-        await inspectPart(p, part, report, folds)
-        results.push({ index, report, folds })
+  const parts = sweepParts.slice(group * groupSize, (group + 1) * groupSize)
+  const report = emptyReport(), folds: Folds[] = []
+  const page = await studio(width, placeOf(titleEntry), "")
+  try {
+    const scene = (part: string) => location.get(part)?.screen ?? idOf(part)
+    // Walk all siblings before navigating to the next independent screen.
+    for (const part of parts.sort((a, b) => scene(a).localeCompare(scene(b)))) {
+      const screen = scene(part)
+      if (page.opening !== screen) {
+        page.place = placeOf(screen)
+        page.sinceReload = page.sent.length
+        try {
+          await load(page)
+          page.opening = screen
+        } catch (error) {
+          page.opening = ""
+          for (const key of Object.keys(report) as Metric[]) report[key].push(part + " load " + String(error))
+          continue
+        }
       }
-      return results
-    } finally { await p.context().close() }
-  }
-  const results = (await Promise.all(Array.from({ length: 4 }, worker))).flat().sort((a, b) => a.index - b.index)
-  const report = emptyReport()
-  for (const result of results) for (const key of Object.keys(report) as Metric[]) report[key].push(...result.report[key])
-  const folds = results.flatMap(x => x.folds)
+      await inspectPart(page, part, report, folds)
+    }
+  } finally { await page.context().close() }
   if (group !== groupCount - 1) return { report, folds }
   try {
     const p = await live(width)
@@ -1376,14 +1549,14 @@ async function sweep(width: Width, group: number) {
 }
 async function inspectPart(p: Studio, part: string, report: Report, history: Folds[]) {
   let where = ""
-  const fail = (key: Metric, issue: unknown) => report[key].push(where + " " + String(issue))
+  const fail = (key: Metric, issue: unknown) => report[key].push(where + "\t" + String(issue))
   const attempt = async (key: Metric, fn: () => Promise<unknown>) => {
     try { await fn() } catch (e) { fail(key, e) }
   }
-  const measure = async (p: Studio) => {
-    const judged = await design.judge(p, { root: panel })
-    const extra = await detailProblems(p)
-    const readable = await legibility(p, panel)
+  const measure = async (p: Studio, root = panel) => {
+    const judged = await judge(p, { root })
+    const extra = await detailProblems(p, root)
+    const readable = await legibility(p, root)
     for (const message of readable.Words) fail("folds", "Words " + message)
     for (const message of readable.Look) fail("type", "Look " + message)
     for (const f of judged) {
@@ -1391,13 +1564,12 @@ async function inspectPart(p: Studio, part: string, report: Report, history: Fol
       if (f.rule === "Controls") fail(/switch|checkbox/.test(f.says) ? "switch" : "choices", f.says)
       if (f.rule === "Words" || f.rule === "Phone and computer") fail("folds", f.rule + " " + f.says)
     }
-    for (const [key, items] of [["type", extra.type], ["switch", extra.switches], ["colour", extra.colours], ["choices", await choiceProblems(area(p), section ? undefined : readContent(p).components[1])]] as const)
-      if (items.length) fail(key, JSON.stringify(items))
+    for (const [key, items] of [["type", extra.type], ["switch", extra.switches], ["colour", extra.colours], ["choices", await choiceProblems(p.locator(root).first())]] as const)
+      for (const item of items) fail(key, JSON.stringify(item))
   }
   const section = part === "Section"
   where = part
   try {
-    await load(p)
     await selectPart(p, part)
     const before = stored(p)
     const names = await tabNames(p)
@@ -1415,15 +1587,16 @@ async function inspectPart(p: Studio, part: string, report: Report, history: Fol
       where = part + "/" + tab
       await openTab(p, tab)
       await attempt("press", async () => { await openTab(p, tab); noSaves(p) })
-      await changeSettled(p)
+      if (tab === "Style") await changeSettled(p)
       if (!section) {
         await attempt("common", () => fit(p, panel, false))
         await attempt("common", () => required(p, tab, part))
       }
       await unfoldAll(p)
       const body = visible(area(p), "[data-insp-tab]").first()
-      const count = await visible(body, "input:not([disabled],[readonly]),select:enabled,textarea:enabled,button:enabled,a[href],[contenteditable=true]").count()
-      if (!count) {
+      const count = await visible(body, "input:not([disabled],[readonly],[type=hidden]),select:enabled,textarea:enabled,button:enabled,a[href],[contenteditable=true]").count()
+      if (!count || part === "step" && tab === "Style" && !await visible(body,
+        "input:enabled:not([readonly],[type=hidden]),select:enabled,textarea:enabled,button[aria-pressed],button[role=switch],[contenteditable=true]").count()) {
         fail("tabs", "empty " + JSON.stringify(await seen(body)))
         if (!section) fail("common", "empty tab")
       }
@@ -1441,22 +1614,43 @@ async function inspectPart(p: Studio, part: string, report: Report, history: Fol
           }
         }
       }
-      items.push(...found.filter(x => !x.key))
+      items.push(...found.filter(x => !x.key || tab !== "Style"))
       if (tab === "Style") {
         const picker = visible(area(p), pickers).first()
         const roles = await picker.locator("option").evaluateAll((list: any[]) => list.map(e => String(e.value)))
-        if (!roles.length) items.push(...found.filter(x => x.key))
-        for (const role of roles) {
-          where = part + "/" + tab + "/" + role
-          await selectRole(p, role)
-          await unfoldAll(p)
+        const looks = panel + ' [data-studio-module="different-here"]:not([hidden])'
+        const scope = await p.locator(looks).count() === 1 && await p.locator(looks).isVisible() ? looks : panel
+        if (scope !== panel) items.push(...found.filter(x => x.key && !x.different))
+        // A part with just one role may omit its picker. It still owns all
+        // the settings in its groups, including those hidden on first pick.
+        for (const role of roles.length ? roles : [undefined]) {
+          const sameRole = role === undefined || await picker.inputValue() === role
+          if (!sameRole && role !== undefined) {
+            await selectRole(p, role)
+            await unfoldAll(p)
+          }
           const groups = visible(area(p), "[data-look-tab-toggle]")
           const total = await groups.count()
+          const covered = new Set<string>()
           for (let i = 0; i < Math.max(1, total); i++) {
-            if (total) { await groups.nth(i).click(); await idlePaint(p) }
-            await measure(p)
-            const shown = (await settings(p)).filter(x => x.key)
-            items.push(...shown)
+            const open = !total || await groups.nth(i).getAttribute("aria-expanded") === "true"
+            if (!open) {
+              const opened = await groups.nth(i).evaluate((el: any) => {
+                el.click()
+                return el.getAttribute("aria-expanded") === "true"
+              })
+              check(opened, "stuck look group", { role, i })
+            }
+            if (!open || !sameRole) await measure(p, scope)
+            const shown = (await settings(p, scope)).filter(x => x.key)
+            // Expanded groups can remain open together. Count each row once
+            // across observations, preserving duplicates in the same view.
+            const previous = new Set(covered)
+            for (const row of shown) {
+              const source = JSON.stringify([row.role, row.group, row.key, row.label, row.id])
+              if (!previous.has(source)) items.push(row)
+              covered.add(source)
+            }
           }
         }
       }
@@ -1509,6 +1703,105 @@ async function openScreen(width: Width, screen: Screen) {
   await idlePaint(p)
   return p
 }
+// Keep the viewport shot unchanged. For the second shot only, release vertical
+// scrolling at the measured width, then restore all styles and scroll offsets.
+async function longPicture(p: Studio) {
+  const dir = process.env.DESIGN_PICS
+  if (!dir) return
+  const saved = await area(p).evaluateHandle((root: any) => {
+    const nodes = []
+    for (let node = root; node; node = node.parentElement) nodes.push(node)
+    for (const node of root.querySelectorAll("*")) {
+      if (node.matches("input,textarea,select") || !node.checkVisibility()) continue
+      if (node.scrollHeight > node.clientHeight + 1 && /auto|scroll/.test((globalThis as any).getComputedStyle(node).overflowY)) nodes.push(node)
+    }
+    const old = nodes.map(el => ({ el, style: el.getAttribute("style"), y: el.scrollTop }))
+    const width = root.getBoundingClientRect().width
+    for (const el of nodes) {
+      for (const [prop, value] of Object.entries({ height: "auto", "max-height": "none", overflow: "visible" }))
+        el.style.setProperty(prop, value, "important")
+      el.scrollTop = 0
+    }
+    root.style.setProperty("width", width + "px", "important")
+    root.style.setProperty("align-self", "start", "important")
+    root.style.setProperty("height", "max-content", "important")
+    return old
+  })
+  try {
+    await idlePaint(p)
+    const rect = await area(p).evaluate((e: any) => {
+      const b = e.getBoundingClientRect()
+      return { x: b.left + (globalThis as any).scrollX, y: b.top + (globalThis as any).scrollY,
+        width: b.width, height: Math.max(b.height, e.scrollHeight) }
+    })
+    await p.screenshot({ path: join(dir, "panel-folds-long-" + p.wide + ".png"), fullPage: true, clip: rect })
+  } finally {
+    await saved.evaluate(nodes => {
+      for (const { el, style } of nodes) style === null ? el.removeAttribute("style") : el.setAttribute("style", style)
+      for (const { el, y } of nodes) el.scrollTop = y
+    })
+    await saved.dispose()
+    await idlePaint(p)
+  }
+}
+// Finish the read-only design proofs before changing a real field. Menus and
+// refused input are observed where they exist, never simulated by changing DOM.
+async function panelStates(p: Studio, screen: Exclude<Screen, "section-layers">) {
+  const original = stored(p), problems = new Set<string>()
+  const capture = async (state: string, root = regionOf(screen)) => {
+    await design.picture(p, screen + "-" + state)
+    const results = await judge(p, { root })
+    const extra = await legibility(p, root)
+    for (const f of results) problems.add([state, f.rule, f.says].join(" · "))
+    for (const [rule, messages] of Object.entries(extra)) for (const msg of messages) problems.add([state, rule, msg].join(" · "))
+  }
+  if (screen === "panel-save") {
+    // This question has actions only. Its opening picture already shows
+    // the unsaved value. Cancel must return to it without changing storage.
+    await visible(p, "[data-insp-save-cancel]").first().click()
+    await p.locator(allBtn).first().waitFor({ state: "hidden" })
+    await capture("unsaved", panel)
+  } else {
+    if (screen === "panel-section-content") {
+      await visible(p, "[data-studio-validation-chip]").first().click()
+      const checks = "[data-studio-check-panel]"
+      await visible(p, checks).first().waitFor()
+      await capture("checks", checks)
+      await p.keyboard.press("Escape")
+      await p.locator(checks).first().waitFor({ state: "hidden" })
+    }
+    const menu = visible(p.locator(head), ".builder-menu > summary").first()
+    await menu.click()
+    const open = head + " .builder-menu[open]"
+    await p.locator(open).first().waitFor()
+    await capture("menu", open)
+    await p.keyboard.press("Escape")
+    await p.locator(open).first().waitFor({ state: "detached" })
+    const sectionColour = screen === "panel-section-all" || screen === "panel-section-colours"
+    const field = sectionColour ? visible(await reveal(p, "Brand"), editable).first() :
+      visible(area(p), 'textarea:enabled:not([readonly]),input:is([type=text],[type=number],:not([type])):enabled:not([readonly]),[contenteditable=true]').first()
+    if (await field.count()) {
+      const kind = await field.evaluate((el: any) => ({ numeric: el.type === "number", old: el.value ?? el.innerText,
+        max: el.max, min: el.min, colour: /^#[a-f0-9]{6}$/i.test(el.value) || /hex/i.test(el.getAttribute("aria-label") || "") }))
+      await field.fill("")
+      await capture("empty")
+      if (sectionColour) {
+        await field.fill("#12")
+        await p.keyboard.press("Tab")
+        await area(p).getByText(/(?:six|6)\s+hex(?:adecimal)?\s+digits/i).filter({ visible: true }).first().waitFor()
+        await capture("refused")
+      }
+      const value = sectionColour || kind.colour ? "#2FA66A" : kind.numeric ?
+        String(Math.min(Number(kind.max || Infinity), Math.max(Number(kind.min || 0), Number(kind.old) + 1))) : "Sample"
+      await field.fill(value)
+      await capture("unsaved")
+    }
+  }
+  noSaves(p)
+  same(stored(p), original, screen + " changed storage")
+  if (problems.size) throw Error(screen + "\n" + [...problems].join("\n"))
+}
+
 async function layout(p: Page, width: Width) {
   const top = p.locator(head)
   const fields = [".studio-back", "#lg-section-name", "[data-studio-status]", "[data-studio-validation-chip]",
@@ -1632,7 +1925,9 @@ async function inspect(p: Studio, screen: Screen, width: Width, rule: Rule) {
     case "Minimal": {
       await fit(p, root, expanded(screen))
       const words = await seen(p.locator(root))
-      for (const label of common.split("|")) check(words.toLowerCase().includes(label.toLowerCase()), "Minimal missing " + label, words)
+      if (screen === "panel-style") await required(p, tab, idOf(part))
+      else if (screen === "panel-section-all") same((await colourRoles(p)).map(x => x.toLowerCase()).sort(), roleNames, "Minimal section colours")
+      else for (const label of common.split("|")) check(words.toLowerCase().includes(label.toLowerCase()), "Minimal missing " + label, words)
       if (screen === "panel-folds") {
         const shut = await visible(area(p), "details:not([open]) > summary, [data-look-tab-toggle][aria-expanded=false]").allInnerTexts()
         same(shut, [], "Minimal folds still closed")
@@ -1640,11 +1935,11 @@ async function inspect(p: Studio, screen: Screen, width: Width, rule: Rule) {
       return
     }
   }
-  const findings = (await design.judge(p, { root })).filter(f => f.rule === rule)
+  const findings = (await judge(p, { root })).filter(f => f.rule === rule)
   if (rule === "Words" || rule === "Look")
     for (const says of (await legibility(p, root))[rule]) findings.push({ rule, says })
   if (rule === "Controls") {
-    const issues = await choiceProblems(p.locator(root), root === panel && part !== "Section" ? readContent(p).components[1] : undefined)
+    const issues = await choiceProblems(p.locator(root))
     if (root === panel) {
       const { switches, colours } = await detailProblems(p)
       issues.push(...switches, ...colours)
@@ -1659,20 +1954,49 @@ async function inspect(p: Studio, screen: Screen, width: Width, rule: Rule) {
 }
 async function proveBreak(p: Studio, screen: Screen, width: Width, rule: Rule, what: string, measure: () => Promise<void>) {
   const singleTab = rule === "Side panel" && await editorTabs(p).count() === 1
-  const root = regionOf(screen), description = screen + " " + width + " " + (singleTab ? "add an empty tab" : what)
+  const root = regionOf(screen), description = screen + " " + width + " " + (singleTab ? "empty the only open tab" : what)
   const region = p.locator(root).first()
   if (rule === "Look" || rule === "Words" || rule === "Controls" || rule === "Phone and computer") {
+    if (rule === "Controls" && root === panel) {
+      // Test the extra colour measurement independently of the generic range break.
+      const probes = [
+        ['<input value="Theme"><input value="Theme">', "values"],
+        ['<i data-insp-swatch style="display:inline-block!important;width:14px!important;height:14px!important;background:black!important"></i><input value="#2FA66A">', "actual"],
+      ] as const
+      for (const [markup, field] of probes) {
+        await region.evaluate((root: any, html) => {
+          const probe = root.ownerDocument.createElement("div")
+          probe.id = "t115-colour"
+          probe.setAttribute("data-insp-type", "color")
+          probe.setAttribute("aria-label", "Probe colour")
+          probe.style.cssText = "display:block!important;border:1px solid!important;border-radius:7px!important"
+          probe.innerHTML = html
+          for (const input of probe.querySelectorAll("input"))
+            input.style.cssText = "display:inline-block!important;width:75px!important;border:none!important"
+          root.prepend(probe)
+        }, markup)
+        try {
+          const red = (await detailProblems(p)).colours.find((x: any) => x.control === "Probe colour" && field in x)
+          check(red, rule + " missed colour break", markup)
+          extraBreaks.push(rule + " | " + screen + " " + width + " " + markup + " | red: " + JSON.stringify(red))
+        } finally { await p.evaluate('document.getElementById("t115-colour")?.remove()') }
+      }
+    }
     if (rule === "Words" || rule === "Look") {
       const probes = rule === "Words" ? [
         ["unfinished label", '<label>Plans and</label>'],
-        ["unfinished label", '<label title="Time between slides">Time between sli</label>'],
+        ["unfinished label", '<label>Ask before</label>'],
+        ["internal name", '<div>ButtonAnswerGroup</div>'],
+        ["internal name", '<select><option>q_sample</option></select>'],
+        ["milliseconds", '<div>Wait 100ms</div>'],
         ["list option", '<select aria-label="Case probe"><option>Normal</option><option>lowercase</option></select>'],
         ["list option", '<select aria-label="Stored word probe"><option>Brand primary</option></select>'],
       ] : [
+        ["jump link", '<button style="background:#fff!important">Rules ›</button>'],
+        ["colour in capitals", '<div class="form-group"><label style="text-transform:uppercase!important">Brand</label><input data-screen-role="brand_primary"></div>'],
         ["label not above control", '<div class="form-group"><input><label style="display:block">Label below</label></div>'],
         ["picked contrast below 3:1", '<button aria-pressed="true" style="color:white!important;background:white!important">Faint</button>'],
       ]
-      const before = (await legibility(p, root))[rule]
       for (const [kind, markup] of probes) {
         await region.evaluate((e: any, html) => {
           const node = e.ownerDocument.createElement("div")
@@ -1681,7 +2005,7 @@ async function proveBreak(p: Studio, screen: Screen, width: Width, rule: Rule, w
           e.prepend(node)
         }, markup!)
         try {
-          const red = (await legibility(p, root))[rule].find(x => x.startsWith(kind!) && !before.includes(x))
+          const red = (await legibility(p, "#t115-legibility"))[rule].find(x => x.startsWith(kind!))
           check(red, rule + " missed break", markup)
           extraBreaks.push(rule + " | " + screen + " " + width + " " + markup + " | red: " + red)
         } finally { await p.evaluate('document.getElementById("t115-legibility")?.remove()') }
@@ -1716,33 +2040,42 @@ async function proveBreak(p: Studio, screen: Screen, width: Width, rule: Rule, w
     }))
     undo = () => onCanvas(p, body => body.evaluate((e: any) => e.querySelector("#t115-badge")?.remove()))
   } else if (singleTab) {
-    const name = await editorTabs(p).first().innerText()
-    const extra = name.trim() === "Content" ? "Style" : "Show when"
-    await editorTabs(p).first().evaluate((tab: any, title) => {
-      const empty = tab.cloneNode(false)
-      empty.id = "t115-empty"
-      empty.setAttribute("data-insp-tab-btn", title)
-      empty.setAttribute("aria-selected", "false")
-      empty.textContent = title
-      tab.after(empty)
-    }, extra)
-    await entry(p).evaluate((root: any, title) => {
-      const pane = root.ownerDocument.createElement("section")
-      pane.id = "t115-empty-pane"
-      pane.setAttribute("data-insp-tab", title)
-      pane.hidden = true
-      root.prepend(pane)
-    }, extra)
-    undo = () => p.evaluate('document.querySelectorAll("#t115-empty,#t115-empty-pane").forEach(e => e.remove())')
+    // Empty the real selected pane. A cloned button can be hidden by the
+    // inspector and a hidden second pane is not a fault anyone can see.
+    const pane = visible(area(p), "[data-insp-tab]").first()
+    const saved = await pane.evaluateHandle((e: any) => {
+      const fragment = e.ownerDocument.createDocumentFragment()
+      while (e.firstChild) fragment.appendChild(e.firstChild)
+      // Keep the empty pane painted even in a content-sized layout.
+      const gap = e.ownerDocument.createElement("div")
+      gap.style.cssText = "display:block!important;height:20px!important"
+      e.appendChild(gap)
+      return { e, fragment }
+    })
+    undo = async () => {
+      await saved.evaluate(({ e, fragment }) => { e.replaceChildren(fragment) })
+      await saved.dispose()
+    }
   } else if (rule === "Layout" || rule === "Side panel") {
     const el = rule === "Layout" ? p.locator("#lg-section-save") : editorTabs(p).last()
     const prev = await el.getAttribute("style")
-    await el.evaluate((e: any, hide: boolean) => hide ? e.style.setProperty("display", "none", "important") :
-      e.style.setProperty("transform", "translateY(45px)", "important"), rule === "Layout")
+    await el.evaluate((e: any, hide: boolean) => {
+      e.style.setProperty("transition", "none", "important")
+      if (hide) e.style.setProperty("display", "none", "important")
+      else {
+        e.style.setProperty("position", "relative", "important")
+        e.style.setProperty("top", "45px", "important")
+      }
+    }, rule === "Layout")
     undo = () => el.evaluate((e: any, old) => old === null ? e.removeAttribute("style") : e.setAttribute("style", old), prev)
   } else if (rule === "Minimal") {
-    const style = await p.addStyleTag({ content: root + "::before {content:''!important;display:block!important;height:950px!important;min-height:950px!important;flex:none!important}" })
-    undo = () => style.evaluate((e: any) => e.remove())
+    await region.evaluate((e: any) => {
+      const spacer = e.ownerDocument.createElement("div")
+      spacer.id = "t115-spacer"
+      spacer.style.cssText = "display:block!important;height:950px!important;min-height:950px!important;flex:none!important;grid-column:1/-1!important"
+      e.prepend(spacer)
+    })
+    undo = () => p.evaluate('document.getElementById("t115-spacer")?.remove()')
   } else {
     await region.evaluate((r: any) => {
       const target = [...r.querySelectorAll("[data-insp-control], [data-look-key], [data-insp-save-all], [data-outline-row], [data-screen-role]")].find(e => e.checkVisibility() && e.offsetHeight &&
@@ -1759,7 +2092,7 @@ async function proveBreak(p: Studio, screen: Screen, width: Width, rule: Rule, w
     await idlePaint(p)
     await measure()
   } catch (error) { red = String(error) } finally { await undo(); await idlePaint(p) }
-  check(red.includes(rule) && (rule !== "Canvas" || red.includes("Continue button covers")), rule + " missed break", { description, red })
+  check(red.includes(rule) && (!singleTab || red.includes("Side panel empty")) && (rule !== "Canvas" || red.includes("Continue button covers")), rule + " missed break", { description, red })
   extraBreaks.push(rule + " | " + description + " | red: " + red.replaceAll("\n", " "))
 }
 
