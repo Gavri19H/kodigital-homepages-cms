@@ -168,14 +168,14 @@ export function createCheckoutGuards(runtime: LgDynRuntime) {
     memory?.markPaid();
   }
 
-  function paidElsewhere(button?: Element): boolean {
+  function paidElsewhere(): boolean {
     const failed = services.state.lastError;
     const buys = Array.from(checkouts).filter(([, view]) => !view.isAddon && view.active());
     // A form that never failed offers a second look only at a payment already made (a bank or PayPro return).
     const unsettled = ".lg-dyn-pay-retry:not([hidden]),.lg-dyn-pay-submit:not([hidden],[data-lg-pay-confirm=true])";
     if (services.paymentInFlight() || !failed && buys.some(([host]) => host.querySelector(unsettled))) return false;
     // "You already have a membership" keeps its own way on.
-    if (failed === "already_purchased" && button?.classList.contains("lg-dyn-pay-retry")) return false;
+    if (failed === "already_purchased") return false;
     rememberPaid();
     publish();
     for (const [, view] of buys) view.render?.();

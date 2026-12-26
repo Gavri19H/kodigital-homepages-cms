@@ -5,6 +5,7 @@ import { serialize } from "hono/utils/cookie";
 import { postDynAlert } from "../../../../../admin/leadgen/dynamic/slack";
 import { readEnvSecret, type Env } from "../../../../../env";
 import { safeErrorName } from "../../../../../safety/safe-error";
+import { readCookie } from "../../../../listicle/experiment-pick";
 import { loadProductOffer } from "../../l8/store";
 import { LG_DYN_PACKS } from "../../packs.generated";
 import type { DynPaymentOffer } from "../../registry";
@@ -737,13 +738,7 @@ async function createSubscription(
     if (state !== "canceled") continue;
     audit.retryablesCanceled++;
     const oldId = sub.metadata?.[ATTEMPT_MARKER_KEY];
-    if (oldId) {
-      // Only retire a still-payable result. Finalization can have written a receipt since the Stripe scan.
-      await env.DB.prepare(`UPDATE leadgen_dyn_pay_attempts
-        SET status = 'canceled', result_json = NULL, updated_at = datetime('now')
-        WHERE attempt_id = ? AND buyer_key = ? AND provider_ref = ? AND provider = 'stripe' AND status = 'requires_payment'`)
-        .bind(oldId, buyer.userId ?? buyer.email, sub.id).run();
-    }
+    if (oldId) await retireAttempt(env.DB, oldId, buyer.userId ?? buyer.email, sub.id);
   }
   audit.branch = built.branch;
   const idempotencyKey = `pw-sub-${idempotencyId}-${plan.planId}-${attemptId}`;
@@ -817,10 +812,74 @@ async function verifyLegacyConfirmation(
   if (!buyer.userId) await verifyRecoveredEmail(api, sub, buyer.email);
 }
 
+// One browser, one typed address, one plan. The address alone never tells two buyers apart.
+async function visitorDigest(c: PaymentContext, { quoteId, offer, product }: Selection, buyer: Buyer): Promise<string | undefined> {
+  const session = readCookie(c.req.header("Cookie") ?? null, "ko_sid");
+  if (buyer.userId || !session) return;
+  const digest = await crypto.subtle.digest("SHA-256", utf8.encode(JSON.stringify([session, buyer.email, quoteId, offer.id, offer.mode, product.id])));
+  return base64UrlEncode(new Uint8Array(digest));
+}
+
+// A confirmation follows its intent within seconds. An older one was left behind.
+const confirmingSeconds = 120;
+type Settling = { status?: string; last_payment_error?: unknown; last_setup_error?: unknown };
+
+/** The same purchase from another tab. Paid: refuse. Still being paid: wait. Left behind: cancel, so it can't charge later. */
+async function checkOtherAttempts(db: D1Database, api: StripeApi, visitor: string, attemptId: string, buyerKey: string, confirming: unknown) {
+  const { results } = await db.prepare(`SELECT attempt_id AS id, status, provider_ref AS ref, result_json AS resultJson,
+      unixepoch('now') - unixepoch(updated_at) AS age
+    FROM leadgen_dyn_pay_attempts WHERE buyer_key = ? AND provider = 'stripe' AND kind = 'plan' AND attempt_id != ? AND provider_ref IS NOT NULL
+      AND status IN ('requires_payment', 'succeeded') AND json_extract(result_json, '$.visitor') = ?`)
+    .bind(buyerKey, attemptId, visitor).all<{ id: string; status: string; ref: string; resultJson: string; age: number }>();
+  const states = await Promise.all(results.map(async other => {
+    const sub = await retrieveReplaySubscription(api, other.ref).catch((error: unknown) => {
+      if (error instanceof OfferError && error.cause instanceof StripeApiError && error.cause.status === 404) return undefined;
+      throw error;
+    });
+    if (!sub) return "ended";
+    if (other.status === "succeeded") return healthy(sub.status) ? "paid" : "ended";
+    const { type, clientSecret } = JSON.parse(other.resultJson) as IntentConfirmation;
+    // A free trial is active before its card is confirmed.
+    let payment: Settling | null | undefined = type === "setup" ? sub.pending_setup_intent : undefined;
+    if (healthy(sub.status)) {
+      if (!payment || payment.status === "succeeded") return "paid";
+    } else {
+      if (!retryable(sub.status)) return "ended";
+      const id = PAYMENT_SECRET.exec(clientSecret)?.[1];
+      payment = id ? await stripeCall<Settling>(api, { method: "GET", path: "/v1/payment_intents/" + encodeURIComponent(id) }, "SUBSCRIPTION_RETRIEVE_FAILED") : undefined;
+    }
+    // Paid at the start, and a later renewal failed.
+    if (payment?.status === "canceled" || payment?.status === "succeeded" && sub.status === "past_due") return "ended";
+    if (payment?.status === "requires_payment_method" && (payment.last_payment_error || payment.last_setup_error)) return "ended";
+    // The browser names the attempts its tabs are confirming. An unnamed one was declined or dropped there.
+    if (payment?.status === "processing" || payment?.status === "succeeded" ||
+        other.age < confirmingSeconds && !(Array.isArray(confirming) && !confirming.includes(other.id))) return "paying";
+    return "left";
+  }));
+  if (states.includes("paid")) throw new OfferError("PURCHASE_ALREADY_ACTIVE", 409);
+  if (states.includes("paying")) throw new OfferError("PURCHASE_IN_PROGRESS", 409);
+  for (const [index, { id, ref }] of results.entries()) {
+    if (states[index] !== "left") continue;
+    const removed = await stripeCall<Subscription>(api, { method: "DELETE", path: "/v1/subscriptions/" + encodeURIComponent(ref) }, "RETRYABLE_CANCEL_FAILED");
+    if (removed?.id !== ref || removed.status !== "canceled") throw new OfferError("RETRYABLE_CANCEL_FAILED", 502);
+    await retireAttempt(db, id, buyerKey, ref);
+  }
+}
+
+// Only retire a still-payable result. Finalization can have written a receipt since the Stripe scan.
+function retireAttempt(db: D1Database, attemptId: string, buyerKey: string, subscriptionId: string) {
+  return db.prepare(`UPDATE leadgen_dyn_pay_attempts
+    SET status = 'canceled', result_json = NULL, updated_at = datetime('now')
+    WHERE attempt_id = ? AND buyer_key = ? AND provider_ref = ? AND provider = 'stripe' AND status = 'requires_payment'`)
+    .bind(attemptId, buyerKey, subscriptionId).run();
+}
+
 async function lockedIntent(
-  c: PaymentContext, selection: Selection, input: IntentInput, buyer: Buyer, audit: RequestAudit,
+  c: PaymentContext, selection: Selection, input: IntentInput, buyer: Buyer, audit: RequestAudit, visitor: string | undefined,
 ): Promise<IntentConfirmation | PriceChanged> {
   const { quoteId, offer, product } = selection;
+  const stripe = async () => createStripeApi(await offerKey(c.env, offer, "stripe_secret_key"), { base: stripeApiBase(c.env, offer.mode) });
+  if (visitor) await checkOtherAttempts(c.env.DB, await stripe(), visitor, input.attemptId, buyer.email, selection.body.confirming);
   const buyerKey = buyer.userId ?? buyer.email;
   const priceListId = selection.priceListId ?? null;
   const pricing = { priceListId, fallbackSource: selection.fallbackSource };
@@ -831,6 +890,7 @@ async function lockedIntent(
   });
   let saved: IntentConfirmation | undefined;
   let storedPlan: PlanBinding | undefined;
+  let savedVisitor: string | undefined;
   let needsRegularPrice = false;
   if (!created) {
     if (attempt.buyerKey !== buyerKey || attempt.quoteId !== quoteId || attempt.offerId !== offer.id ||
@@ -839,9 +899,10 @@ async function lockedIntent(
     }
     if (attempt.status === "succeeded") throw new OfferError(buyer.userId ? "PURCHASE_ALREADY_ACTIVE" : "ATTEMPT_SUPERSEDED", 409);
     if (attempt.status !== "created" && attempt.status !== "requires_payment") throw new OfferError("ATTEMPT_SUPERSEDED", 409);
-    const { priceListId: previousList, fallbackSource, plan, ...confirmation } = JSON.parse(attempt.resultJson ?? "{}") as
-      IntentConfirmation & { priceListId?: string | null; fallbackSource?: Selection["fallbackSource"]; plan?: PlanBinding };
+    const { priceListId: previousList, fallbackSource, plan, visitor: storedVisitor, ...confirmation } = JSON.parse(attempt.resultJson ?? "{}") as
+      IntentConfirmation & { priceListId?: string | null; fallbackSource?: Selection["fallbackSource"]; plan?: PlanBinding; visitor?: string };
     storedPlan = plan;
+    savedVisitor = storedVisitor;
     if (fallbackSource?.offerId !== pricing.fallbackSource?.offerId || fallbackSource?.productId !== pricing.fallbackSource?.productId ||
         fallbackSource?.priceListId !== pricing.fallbackSource?.priceListId) {
       throw new OfferError("FALLBACK_NOT_ALLOWED", 403);
@@ -878,15 +939,21 @@ async function lockedIntent(
       throw new OfferError("ATTEMPT_SUPERSEDED", 409);
     }
     if (plan.trialDays > 0 && (saved.amountCents !== 0 || saved.type !== "setup")) throw new OfferError("ATTEMPT_SUPERSEDED", 409);
-    if (storedPlan && !needsRegularPrice && saved.type === "setup") return saved;
   }
-  const api = createStripeApi(await offerKey(c.env, offer, "stripe_secret_key"), { base: stripeApiBase(c.env, offer.mode) });
+  // Never part of the reply.
+  const remember = (confirmation: IntentConfirmation) =>
+    JSON.stringify({ ...confirmation, ...pricing, plan, visitor: visitor ?? savedVisitor });
+  if (saved && storedPlan && !needsRegularPrice && saved.type === "setup") {
+    if (visitor && visitor !== savedVisitor) await updateAttempt(c.env.DB, input.attemptId, { resultJson: remember(saved) });
+    return saved;
+  }
+  const api = await stripe();
   if (saved) {
     const legacy = !storedPlan || needsRegularPrice;
     if (legacy) await verifyLegacyConfirmation(api, buyer, saved, plans, needsRegularPrice);
     await verifyReplayPayment(api, saved);
-    if (legacy) {
-      await updateAttempt(c.env.DB, input.attemptId, { resultJson: JSON.stringify({ ...saved, ...pricing, plan }) });
+    if (legacy || visitor && visitor !== savedVisitor) {
+      await updateAttempt(c.env.DB, input.attemptId, { resultJson: remember(saved) });
     }
     return saved;
   }
@@ -894,7 +961,7 @@ async function lockedIntent(
   if ("changed" in result) return result;
   await updateAttempt(c.env.DB, input.attemptId, {
     status: "requires_payment", providerRef: result.subscriptionId, amountCents: result.amountCents,
-    currency: result.currency, resultJson: JSON.stringify({ ...result, ...pricing, plan }),
+    currency: result.currency, resultJson: remember(result),
   });
   return result;
 }
@@ -921,13 +988,16 @@ export async function intentHandler(c: PaymentContext): Promise<Response> {
     });
     audit.userId = buyer.userId;
     const buyerKey = buyer.userId ?? buyer.email;
-    const result = await withVisitorLock(c.env.DB, purchaseLockKey(buyer, input.attemptId), async () => {
+    const visitor = await visitorDigest(c, selection, buyer);
+    const run = async () => {
       try {
-        return await lockedIntent(c, selection, input, buyer, audit);
+        return await lockedIntent(c, selection, input, buyer, audit, visitor);
       } catch (error) {
         throw checkoutError(error);
       }
-    }, { ttlMs: 120_000 }).catch(error => {
+    };
+    const result = await withVisitorLock(c.env.DB, purchaseLockKey(buyer, input.attemptId), () =>
+      visitor ? withVisitorLock(c.env.DB, "visitor:" + visitor, run, { ttlMs: 120_000 }) : run(), { ttlMs: 120_000 }).catch(error => {
       throw checkoutError(error, true);
     });
     if ("changed" in result) {

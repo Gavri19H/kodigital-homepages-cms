@@ -4,7 +4,7 @@ import type { Account, SignUpEngine } from "../../l11/client/account";
 import type { PublicConnectorsPlan } from "../../l11/shared/project";
 import type { PaymentLook } from "./ui";
 import {
-  PAYMENT_FAILED, PAYMENT_FORM_FAILED, PAYMENT_INFO_ADDED, PAYMENT_RETRIED, currentAccount, runtime, STRIPE_JS_URL,
+  PAYMENT_FAILED, PAYMENT_FORM_FAILED, PAYMENT_INFO_ADDED, PAYMENT_RETRIED, confirmingAttempts, currentAccount, reportOnce, runtime, STRIPE_JS_URL,
   type Checkout, type PaymentSuccessExtra, type SavedAttempt, type StripeBankReturn, type StripeReceipt, type StripeServices,
 } from "./common";
 import { PAY_ATTEMPT, PAY_RETURN, PAY_SECTION } from "../shared/bank-return";
@@ -342,17 +342,19 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
       paymentMethod: confirmed.attempt.paymentMethod, cardFunding: receipt.cardFunding ?? confirmed.attempt.cardFunding,
       predictedValue: predictedValue(prepared, amount), contentName: "plan_" + planType,
     };
-    complete = true;
-    proof = undefined;
-    draft = undefined;
-    const saved = loadAttempt(quote);
-    if (saved?.attemptId === confirmed.attempt.attemptId && saved.succeeded) {
-      clearBankToken(quote, saved.attemptId);
-      return;
-    }
-    if (!saved || saved.attemptId === confirmed.attempt.attemptId) saveAttempt(quote, { ...confirmed.attempt, succeeded: true });
-    clearBankToken(quote, confirmed.attempt.attemptId);
-    ctx.success(r, receipt.planId);
+    await reportOnce(quote, confirmed.attempt.attemptId, replay => {
+      complete = true;
+      proof = undefined;
+      draft = undefined;
+      const saved = loadAttempt(quote);
+      if (saved?.attemptId === confirmed.attempt.attemptId && saved.succeeded) {
+        clearBankToken(quote, saved.attemptId);
+        return;
+      }
+      if (!saved || saved.attemptId === confirmed.attempt.attemptId) saveAttempt(quote, { ...confirmed.attempt, succeeded: true });
+      clearBankToken(quote, confirmed.attempt.attemptId);
+      ctx.success(replay ? { ...r, replay } : r, receipt.planId);
+    });
   }
 
   async function confirm(method: Method, event?: WalletEvent) {
@@ -380,7 +382,7 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
     const attemptId = draft.attemptId;
     const funding = draft.pm.card?.funding;
     const intent = draft.intent ??= await postJson<Intent>("stripe/intent", {
-      ...selection, variant_id: ctx.engine.config.funnel_variant_id, attempt_id: attemptId,
+      ...selection, variant_id: ctx.engine.config.funnel_variant_id, attempt_id: attemptId, confirming: confirmingAttempts(quote),
       ...(req.amountCents !== undefined && { shown: { amountCents, currency } }),
       labels: { ...labels(prepared), ...attributionLabels(), ...(funding ? { card_funding: funding } : {}) },
     }, { auth: authenticated });
