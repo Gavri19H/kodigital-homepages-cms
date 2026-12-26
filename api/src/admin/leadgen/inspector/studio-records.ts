@@ -720,7 +720,8 @@ export function studioRecordsScript(): string {
           if (!stored) throw new Error(ruleGone);
           copyPath(stored, rule, keys.slice(2), 0);
         });
-        if (!failedFramePaths && JSON.stringify(next) === snapshot) return;
+        var onSavedTheme = owner === 'theme' && !funnelOwnTheme(funnel);
+        if (!failedFramePaths && !onSavedTheme && JSON.stringify(next) === snapshot) return;
         // The engine keeps its submitted record. Compare later screen edits to that same view.
         var submitted = next;
         var themeOwner = owner === 'theme' || owner === 'funnel-theme';
@@ -768,7 +769,7 @@ export function studioRecordsScript(): string {
         }
         // Before every save of a theme setting: which theme does the funnel use now? Another one than on this page is
         // refused, so a save never changes a theme the funnel has left. An inline copy has no id in either direction.
-        if (themeOwner) {
+        function checkedTheme(tries) {
           return request(funnelUrl(funnel, 'theme'), { headers: lookVersion }).then(function (reply) {
             var body = reply.body;
             if (!body || (body.theme !== null && !isObject(body.theme))) throw new Error(couldNotLoad);
@@ -778,11 +779,25 @@ export function studioRecordsScript(): string {
             if (owner === 'theme' && !kept && !funnelOwnTheme(funnel) && paths.some(function (path) {
               return !keptByFunnel(path) && !isName(path) && pathValue(body.own, path.split('.').slice(0, 2)) !== undefined;
             })) throw new Error('This funnel has its own value for this setting now. Reload the page to review it.');
-            // The version guards the moment between this check and the save. It is the funnel's: a saved theme's own record has another.
-            etag = owner === 'funnel-theme' || kept || funnelOwnTheme(funnel) ? reply.etag : null;
-            return send(quoteEditor || kept || owner === 'funnel-theme' ? body : undefined);
+            if (onSavedTheme) return def.merge(funnel, paths, record, reply, JSON.parse(snapshot), showStored).catch(function (error) {
+              // Stored by someone else since the reading: read and compare again, up to 5 times.
+              if (error.status !== 412) throw error;
+              if (tries < 5) return checkedTheme(tries + 1);
+              throw new Error(changedElsewhere);
+            });
+            // The version guards the moment between this check and the save.
+            etag = reply.etag;
+            return send(quoteEditor || owner === 'funnel-theme' ? body : undefined);
           });
         }
+        // Only these paths: the page still shows the others as it read them, whatever is stored there by now.
+        function showStored(view, stored) {
+          var shown = JSON.parse(snapshot);
+          stored.forEach(function (path) { copyPath(shown, view, path.split('.'), 0); });
+          if (cached === undefined) snapshot = JSON.stringify(shown); // being read again
+          else remember(shown);
+        }
+        if (themeOwner) return checkedTheme(0);
         // l6/progress hashes both settings and screens on GET, and its PUT returns
         // the saved settings without a tag (progress-handlers.ts:82-92, 129).
         // A later Save gets a fresh tag. As in progress-style.ts:277-295,
@@ -850,7 +865,7 @@ export function studioRecordsScript(): string {
           if (!told) return;
           // Said once: the page now knows the other value, so the next Save counts.
           snapshot = JSON.stringify(before);
-          throw new Error('Someone else changed this setting. Save again to use yours.');
+          throw new Error(changedElsewhere);
         }
         return flow || renewTag ? renew() : send();
       });
@@ -1041,6 +1056,26 @@ export function studioRecordsScript(): string {
     };
     if (canSave) inspector.canSave = function () { return canSave() || pageFrame.needsRetry(); };
   }
+  // Two windows on one theme: only a press made after a refusal stores this window's choice. A press is counted when it is
+  // made: both saves of the Studio's Save carry the same one, and a double press is one, however fast the refusal came.
+  var changedElsewhere = 'Someone else changed this setting. Save again to use yours.';
+  var presses = 0, pressedAt = 0, turn = 0, pressNumbers = new WeakMap();
+  var refusedAt = Object.create(null); // record and path: the last press made before its refusal
+  if (inspector.saveOwners && inspector.notePress && inspector.enqueue) {
+    var notePress = inspector.notePress, savePress = inspector.saveOwners;
+    inspector.notePress = function () {
+      var press = notePress();
+      if (Date.now() - pressedAt >= 300) presses++;
+      pressedAt = Date.now();
+      pressNumbers.set(press, presses);
+      return press;
+    };
+    inspector.saveOwners = function (options) {
+      var press = options && options.press || inspector.notePress();
+      inspector.enqueue(function () { turn = pressNumbers.get(press); });
+      return savePress(Object.assign({}, options, { press: press }));
+    };
+  }
   var savedThemeRecord = null;
   // D9/B3 (owner decision, 12-17: "the funnel's own edit wins for values edited after the release"): in a funnel's
   // own editor (the quote editor) a funnel on a saved theme keeps what is edited here as its own values beside
@@ -1174,18 +1209,18 @@ export function studioRecordsScript(): string {
       'dyn.card_look.picture': 'square', 'dyn.card_look.label': 'plain', 'dyn.card_look.selected_band': null,
       'dyn.popups.page_behind': null };
     // One own value per place a PATCH merges (a group's key, a named dyn group, or a top-level setting): the
-    // edited path's place takes what the editor now shows there. A cleared path drops the funnel's value, so the
-    // saved theme's shows again.
+    // edited path goes on the funnel's stored group, or on the saved theme's where it has none. A cleared path drops the
+    // funnel's value, so the saved theme's shows again.
     function editOwnValues(values, record, path) {
       var keys = path.split('.'), saved = savedItem || {};
       var place = keys.slice(0, isObject(record[keys[0]]) || isObject(saved[keys[0]]) ? 2 : 1);
       var shown = pathValue(record, place), value = pathValue(record, keys);
       if (value === undefined || value === null) {
         if (place.length < keys.length && pathValue(values, place) !== undefined) {
-          shown = JSON.parse(JSON.stringify(shown || {}));
-          if (quoteEditor || !own(standardChoice, path)) {
-            copyPath(shown, pathValue(saved, place) || {}, keys.slice(place.length), 0);
-          } else if (standardChoice[path]) shown[keys[2]] = standardChoice[path];
+          var follows = quoteEditor || !own(standardChoice, path);
+          shown = JSON.parse(JSON.stringify(pathValue(values, place) || {}));
+          copyPath(shown, follows && pathValue(saved, place) || {}, keys.slice(place.length), 0);
+          if (!follows && standardChoice[path]) shown[keys[2]] = standardChoice[path];
           // The server refuses a group without a value beside theme_id.
           if (!Object.keys(shown).length) {
             if (pathValue(saved, keys) !== undefined) throw new Error('This funnel can\'t keep this choice beside its theme. Pick another one.');
@@ -1193,6 +1228,9 @@ export function studioRecordsScript(): string {
           }
         } else shown = undefined;
         if (JSON.stringify(shown) === JSON.stringify(pathValue(saved, place))) shown = undefined;
+      } else if (place.length < keys.length) {
+        shown = JSON.parse(JSON.stringify(pathValue(values, place) || pathValue(saved, place) || {}));
+        copyPath(shown, pathValue(record, place), keys.slice(place.length), 0);
       }
       var parent = place.length === 2 ? (values[place[0]] = isObject(values[place[0]]) ? values[place[0]] : {}) : values;
       if (shown === undefined) delete parent[place[place.length - 1]];
@@ -1262,6 +1300,56 @@ export function studioRecordsScript(): string {
         showToastWayBack();
         return withOwnValues(savedItem, ownValues);
       },
+      // A save on a saved theme, or beside it: only the edited settings go on what is stored now. One that somebody else
+      // changed meanwhile refuses the whole save, and the page then knows the other value.
+      merge: function (row, paths, record, reply, shown, showStored) {
+        var def = this, kept = funnelValues(row, paths), url = def.target(row, paths);
+        // Emptying a group's last value reports its parents too. They are no change of their own.
+        var parents = paths.filter(function (path) { return paths.some(function (other) { return other.indexOf(path + '.') === 0; }); })
+          .sort(function (a, b) { return b.length - a.length; });
+        var edited = paths.filter(function (path) { return parents.indexOf(path) === -1; });
+        return request(savedThemeUrl(row), { headers: lookVersion }).then(function (theme) {
+          if (!theme.body || !theme.body.item) throw new Error(couldNotLoad);
+          savedItem = theme.body.item;
+          var before = reply.body.own || {}, values = JSON.parse(JSON.stringify(before));
+          var fresh = kept ? withOwnValues(savedItem, before) : savedItem, next, body;
+          if (kept) {
+            edited.forEach(function (path) { editOwnValues(values, record, path); });
+            next = withOwnValues(savedItem, values);
+          } else {
+            next = JSON.parse(JSON.stringify(savedItem));
+            edited.forEach(function (path) { copyPath(next, record, path.split('.'), 0); });
+            parents.forEach(function (path) {
+              if (JSON.stringify(pathValue(next, path.split('.'))) === '{}') copyPath(next, {}, path.split('.'), 0);
+            });
+          }
+          function same(a, b, path) { return JSON.stringify(pathValue(a, path.split('.'))) === JSON.stringify(pathValue(b, path.split('.'))); }
+          var changed = [];
+          var refused = edited.filter(function (path) {
+            if (same(fresh, next, path)) return false;
+            if (!same(fresh, shown, path)) { changed.push(path); refusedAt[url + ' ' + path] = presses; }
+            return refusedAt[url + ' ' + path] >= turn;
+          });
+          if (changed.length) showStored(fresh, changed);
+          if (refused.length) throw new Error(changedElsewhere);
+          if (kept) {
+            // Only the edited groups: the server keeps the others and removes a group sent as null.
+            var groups = { theme_id: savedItem.id };
+            edited.forEach(function (path) {
+              var key = path.split('.')[0];
+              groups[key] = own(values, key) ? values[key] : null;
+            });
+            body = { theme_json: groups };
+          } else body = def.body(next, savedItem, edited, row);
+          // Stored already, by the other window.
+          if (kept ? JSON.stringify(values) === JSON.stringify(before) : !Object.keys(body).length) return showStored(next, edited);
+          var headers = Object.assign({ 'Content-Type': 'application/json' }, lookVersion), tag = kept ? reply.etag : theme.etag;
+          if (tag) headers['If-Match'] = tag;
+          return request(url, { method: def.method(row, paths), headers: headers, body: JSON.stringify(body) }).then(function (saved) {
+            showStored(saved.body === null ? next : def.saved(saved.body, next, row, paths), edited);
+          });
+        });
+      },
       body: function (record, before, paths, row, current) {
         // A screen opened on a preset keeps its bindings after a local copy.
         // The dyn-only edit below still uses the server's group merge.
@@ -1270,25 +1358,6 @@ export function studioRecordsScript(): string {
         })) {
           checkInlineTheme(record, paths);
           return inlineThemeBody(current.theme || {}, record, paths);
-        }
-        if (funnelValues(row, paths)) {
-          if (current.theme.theme_id !== record.id) throw new Error(assignmentChanged);
-          // Only the edited groups: the server keeps the others and removes a group sent as null.
-          var values = current.own || {}, theme = { theme_id: current.theme.theme_id };
-          paths.forEach(function (path) { editOwnValues(values, record, path); });
-          paths.forEach(function (path) {
-            var key = path.split('.')[0];
-            theme[key] = own(values, key) ? values[key] : null;
-          });
-          return { theme_json: theme };
-        }
-        if (before && own(before, 'id')) {
-          // Built from the saved theme itself, never from the record shown here: that one also holds the funnel's own
-          // values, and those must not reach the theme other funnels use.
-          var shownRecord = record;
-          before = savedItem;
-          record = JSON.parse(JSON.stringify(savedItem));
-          paths.forEach(function (path) { copyPath(record, shownRecord, path.split('.'), 0); });
         }
         var body = savedThemeBody(record, before);
         if (!before || own(before, 'id')) {
