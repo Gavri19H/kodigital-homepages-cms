@@ -42,6 +42,7 @@ describe.skipIf(!hasBrowser).each(WIDTHS)("T102.2 Move 1-Week above 4-Week, at %
   /** Plans shown from top to bottom: each plan with its tick. */
   const plansShown = (): Promise<{ plan: string; shown: boolean }[]> => op.control("Plans shown").locator("tbody tr").evaluateAll((rows: Obj[]) => rows.filter(row => row.checkVisibility())
     .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top).map(row => ({ plan: String(row.cells[1].innerText).trim(), shown: row.querySelector("input[type=checkbox]").checked })));
+  const lists = async (weeks: number[], why = "") => { const now = await plansShown(); expect(now, why + " Plans shown lists " + see(now)).toEqual(ticked(...weeks)); };
   const phone = async () => cardsIn(await inside(op.page.locator('[data-overlay-page="phone"] iframe'))), desktop = async () => cardsIn(await inside(op.page.locator('[data-overlay-page="desktop"] iframe')));
 
   /** Opens Preview, Both; `late` = the reply that comes two seconds later. Every full set of cards seen on the way is kept in `ever`. */
@@ -64,7 +65,7 @@ describe.skipIf(!hasBrowser).each(WIDTHS)("T102.2 Move 1-Week above 4-Week, at %
   const keys = (weeks: number[]) => weeks.map(one => made.keyOf(`${one}-Week`));
 
   it("row 1: Preview, Both: each shows 4, 1, 12", async () => {
-    await reopen(); expect(await plansShown(), "SET-UP: all ticked").toEqual(ticked(...LISTED));
+    await reopen(); await lists(LISTED, "SET-UP: all ticked");
     const now = await canvas(); await picture(op.page, "2-canvas-before"); expect(now, "SET-UP: the canvas before " + see(now)).toEqual(drawn(...LISTED));
     const seen = await preview("2-preview-before");
     expect(seen.both, see(seen)).toEqual(both(LISTED));
@@ -73,7 +74,7 @@ describe.skipIf(!hasBrowser).each(WIDTHS)("T102.2 Move 1-Week above 4-Week, at %
   it("row 2: Drag to reorder pressed twice: Plans shown still lists 4, 1, 12", async () => {
     await reopen();
     await order("Drag to reorder").click(); await op.page.waitForTimeout(300); await order("Drag to reorder").click(); await op.page.waitForTimeout(500);
-    expect(await plansShown()).toEqual(ticked(...LISTED));
+    await lists(LISTED);
   }, 60_000);
 
   it("row 3: 1-Week dragged onto 4-Week: Plans shown lists 1, 4, 12, all ticked", async () => {
@@ -85,13 +86,13 @@ describe.skipIf(!hasBrowser).each(WIDTHS)("T102.2 Move 1-Week above 4-Week, at %
     await p.mouse.move(a.x + a.width / 2, a.y + a.height / 2 - 12, { steps: 4 }); await p.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 12 });
     await p.waitForTimeout(150); await p.mouse.up(); await p.waitForTimeout(600);
     await picture(p, "2-dragged");
-    expect(await plansShown(), see({ a, b, row: await from.evaluate((one: Obj) => one.outerHTML.slice(0, 200)) })).toEqual(ticked(...DRAGGED));
+    await lists(DRAGGED, see({ a, b }));
   }, 60_000);
 
   it("row 4: Pay saved: reopened, Plans shown lists 1, 4, 12", async () => {
     expect(await op.save(), "the save's answer").toBe(200);
     await reopen();
-    expect(await plansShown()).toEqual(ticked(...DRAGGED)); expect(storedList(), "the store").toEqual(keys(DRAGGED));
+    await lists(DRAGGED); expect(storedList(), "the store").toEqual(keys(DRAGGED));
   }, 60_000);
 
   it("row 5: Pay reloaded: the canvas shows 1, 4, 12", async () => {
@@ -143,9 +144,9 @@ describe.skipIf(!hasBrowser).each(WIDTHS)("T102.2 Move 1-Week above 4-Week, at %
   }, 60_000);
 
   it("row 9: live, reopened, Order › As listed above: Plans shown returns to 4, 1, 12", async () => {
-    await reopen(); expect(await plansShown(), "SET-UP: dragged so far").toEqual(ticked(...DRAGGED));
+    await reopen(); await lists(DRAGGED, "SET-UP: dragged so far");
     await order("As listed above").click(); await op.page.waitForTimeout(500); await picture(op.page, "2-as-listed");
-    expect(await plansShown()).toEqual(ticked(...LISTED));
+    await lists(LISTED);
   }, 60_000);
 
   it("row 10: Pay saved after that: the reloaded canvas shows 4, 1, 12", async () => {
