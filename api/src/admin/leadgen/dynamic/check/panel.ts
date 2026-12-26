@@ -29,7 +29,7 @@ export const checkListScript = String.raw`function checkList(blocks, hints, foun
     }
     // Said by both sides = one row. What blocks saving stays and takes one finding away; a hint gives way to the finding, which knows its level.
     function twin(row) {
-      return function (other) { return false && (row.qid || null) === (other.qid || null); };
+      return function (other) { return bare(row) === bare(other) && (row.qid || null) === (other.qid || null); };
     }
     function mine(row) { return row.section ? row.section === section : !row.quote; }
     function offer(row) {

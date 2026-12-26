@@ -2057,7 +2057,7 @@ export const module: StudioModule = {
           if (revision !== version) return;
           var fine = response.status === 200 && body.ok === true;
           if (!fine && (response.status >= 500 || !body.fix_url && !Object.keys(body.fields || {}).length)) throw new Error();
-          checked = fine ? before : refusalIssues(body, JSON.parse(contentJson));
+          checked = fine ? [] : refusalIssues(body, JSON.parse(contentJson));
           before = [];
           idleText = 'No issues';
           renderIssues();
