@@ -201,6 +201,16 @@ describe('T18.1 Edit a copy: changed before, typed during', () => {
       expect.soft(now.settings[area], `the settings of A's quote, area ${area}`).toEqual(before.settings[area])
   }, false, { otherQuote: true }), LONG)
 
+  // A task of its own: the copy holds what stood there, its settings for this one screen included.
+  it('the copy takes the original\'s screen settings along', () => row('copy-settings', async (e) => {
+    const { section: _, ...own } = e.before.settings.flow.screens[0]
+    expect(own, 'set-up: the original has screen settings').toEqual({ counter_number: 2, logo_align: 'left', report_name: 'Roof' })
+    await e.chooseA()
+    await e.copyOpened()
+    const copy = await theCopy(e)
+    expect((await e.stored()).copyScreen, 'the screen settings of the copy').toEqual({ section: copy.id, ...own })
+  }), LONG)
+
   it('row 5: making the copy is refused; fields stay, a second press makes one copy', () => row('row5', async (e) => {
     await e.write('head', HEAD)
     await e.write('sub', SUB)
