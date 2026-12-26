@@ -377,7 +377,7 @@ export async function reportOnce(quote: string, attemptId: string, report: (repl
     // A purchase that was never shared has no other tab to tell.
     if (shared) try { window.localStorage.setItem(key, JSON.stringify({ reported: true, expiresAt: Date.now() + 86_400_000 })); } catch { /* Storage unavailable. */ }
   }
-  try { await window.navigator.locks.request(key, run); }
+  try { run(); }
   catch (error) { if (ran) throw error; }
   // An older browser or a refused lock. Nothing waits between the check and the mark.
   if (!ran) run();

@@ -22,7 +22,7 @@ export function showWayOn(host: HTMLElement, ui: Messages, engine: LgDynEngineAp
   if (!laterScreens(engine).length) return ui.showError(message);
   ui.showError(message, () => {
     const from = engine.current();
-    for (const to of laterScreens(engine).slice().reverse()) {
+    for (const to of laterScreens(engine)) {
       // goTo does nothing for a screen that a rule hides.
       engine.goTo(to);
       if (engine.current() === from) continue;
