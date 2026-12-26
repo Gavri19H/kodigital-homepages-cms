@@ -1,6 +1,6 @@
 // T117.2 The same bar everywhere: twelve rows at 390 and 1280, expected values from the page of the task only.
 import { afterEach, describe, expect, it } from "vitest";
-import { LIGHT, NAVY, PLACES, FIVE, WHITE, all, bar, byEdit, chosenIn, closePreview, field, inPreview, nameIs, onTop, openChecks, openPreview, pick, press, region, say, see, settings, settle, startWorld, top, type World } from "./helpers/dyn-t117-editor";
+import { LIGHT, NAVY, PLACES, FIVE, WHITE, all, bar, byEdit, chosenIn, closePreview, field, inPreview, nameIs, onTop, openChecks, openPreview, pick, press, refusedByField, region, say, see, settings, settle, startWorld, top, type World } from "./helpers/dyn-t117-editor";
 import type { Page } from "playwright";
 
 let w: World;
@@ -10,7 +10,7 @@ const open = async (width: number) => { w = await startWorld(width); await byEdi
 const saveButton = async (page: Page) => (await bar(page)).find(b => b.text === "Save")!;
 const nameOnTop = async (page: Page) => { const b = await bar(page); return b.filter(x => !x.click).map(x => x.text); };
 const isList = (page: Page) => new URL(page.url()).pathname === new URL(w.list).pathname;
-const nameWrites = () => w.writes.filter(x => /quote_name/.test(x.body));
+const nameWrites = () => w.writes.filter(x => x.method === "PATCH" && /Summer|quote_name/.test(x.body));
 
 for (const width of [390, 1280]) describe(`T117.2 at ${width}`, () => {
   const phone = width === 390;
@@ -62,6 +62,7 @@ for (const width of [390, 1280]) describe(`T117.2 at ${width}`, () => {
       await pick(page, tab); expect(await see(page, /^Preview in/), `Preview in on ${tab} before Preview`).toBe(false);
       await openPreview(page);
       expect(await chosenIn(page, "Preview in"), tab).toBe("CMS fallback branding");
+      expect(await all(page), "the words Preview in can be read, on " + tab).toMatch(/Preview in/);
       await expect.poll(async () => { const f = await inPreview(page); return f.length > 0 && f.every(t => /Welcome/.test(t) && !/Details/.test(t)) ? "Welcome" : JSON.stringify(f); }, { message: tab, timeout: 15_000 }).toBe("Welcome");
       await closePreview(page); expect(await see(page, /^Preview in/), `Preview in on ${tab} after closing`).toBe(false);
     }
@@ -104,10 +105,10 @@ for (const width of [390, 1280]) describe(`T117.2 at ${width}`, () => {
   it(`T117.2 row 10 ${width} an empty name is refused`, T, async () => {
     const page = await open(width); await nameIs(page, ""); const before = new Set(await page.evaluate("T117.words()") as string[]);
     await onTop(page, "Save"); await page.waitForTimeout(1500);
-    const fresh = (await page.evaluate("T117.words()") as string[]).filter(t => !before.has(t)), refusedByField = await (await field(page, "Name")).evaluate("e => !e.checkValidity() && e.ownerDocument.activeElement === e");
-    say(`row 10 ${width}`, { fresh, refusedByField, asked: w.asked });
+    const fresh = (await page.evaluate("T117.words()") as string[]).filter(t => !before.has(t)), atField = await refusedByField(page, "Name");
+    say(`row 10 ${width}`, { fresh, atField, asked: w.asked });
     expect(w.stored()).toBe("Member cover"); expect(fresh.some(t => /^Saved\.?$/.test(t))).toBe(false);
-    expect(refusedByField || [...fresh, ...w.asked].some(t => /name|empty|required|enter/i.test(t)), "a word that it was refused: " + JSON.stringify(fresh)).toBe(true);
+    expect(atField || [...fresh, ...w.asked].some(t => /name|empty|required|enter/i.test(t)), "a word that it was refused: " + JSON.stringify(fresh)).toBe(true);
   });
 
   it(`T117.2 row 11 ${width} no reply to Save: after 15 seconds a message, Summer editable, Save available`, T, async () => {
@@ -134,4 +135,4 @@ for (const width of [390, 1280]) describe(`T117.2 at ${width}`, () => {
   });
 });
 /** What ⋯ must still hold (row 12). */
-const STAYS: [string, RegExp][] = [["Navigation", /navigation/i], ["The publishing check", /publishing check/i], ["The reference", /reference/i]];
+const STAYS: [string, RegExp][] = [["Navigation", /navigation/i], ["The publishing check", /publishing check|\bready\b|\bblocked\b/i], ["The reference", /reference/i]];

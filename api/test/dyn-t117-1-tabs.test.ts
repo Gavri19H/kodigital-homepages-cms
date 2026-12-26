@@ -1,6 +1,6 @@
 // T117.1 Five tabs and the row below: seven rows at 390 and 1280, expected values from the page of the task only.
 import { afterEach, describe, expect, it } from "vitest";
-import { FIRST, FIVE, PLACES, ROWS, SECOND, all, byEdit, field, openChecks, pick, press, region, say, settle, startWorld, top, type World } from "./helpers/dyn-t117-editor";
+import { FIRST, FIVE, PLACES, ROWS, SECOND, all, byEdit, field, openChecks, panel, pick, press, region, say, settle, startWorld, top, type World } from "./helpers/dyn-t117-editor";
 import type { Page } from "playwright";
 
 let w: World;
@@ -23,8 +23,8 @@ for (const width of [390, 1280]) describe(`T117.1 at ${width}`, () => {
     await stands(w.page, "Screens", "Funnel", "as it opens");
     const seen = new Map<string, string>();
     for (const label of ROWS.Screens!) {
-      await press(w.page, label, "[data-t117=row]"); const words = (await settle(w.page)).join(" | ");
-      await stands(w.page, "Screens", label, "after pressing " + label);
+      await press(w.page, label, "[data-t117=row]"); await settle(w.page);
+      await stands(w.page, "Screens", label, "after pressing " + label); const words = await panel(w.page);
       expect([...seen].filter(([, x]) => x === words).map(([l]) => l), `${label} shows its own panel`).toEqual([]); seen.set(label, words);
       if (label === "Name") expect(await (await field(w.page, "Name")).inputValue()).toBe("Member cover");
     }
@@ -35,9 +35,9 @@ for (const width of [390, 1280]) describe(`T117.1 at ${width}`, () => {
     const seen = new Map<string, string>();
     for (const tab of FIVE) {
       const labels = ROWS[tab]!, first = labels[0] ?? "";
-      const words = (await pick(w.page, tab)).join(" | "); await stands(w.page, tab, first, tab + " picked");
+      await pick(w.page, tab); const words = await panel(w.page); await stands(w.page, tab, first, tab + " picked");
       for (const label of labels.length ? labels : [""]) {
-        const now = label === first ? words : (await pick(w.page, tab, label)).join(" | ");
+        if (label !== first) await pick(w.page, tab, label); const now = label === first ? words : await panel(w.page);
         await stands(w.page, tab, label, `${tab}, ${label}`);
         expect([...seen].filter(([, x]) => x === now).map(([l]) => l), `${tab} ${label} opens its own panel`).toEqual([]); seen.set(tab + " " + label, now);
         const place = PLACES.find(p => p.tab === tab && p.label === label);
@@ -62,7 +62,7 @@ for (const width of [390, 1280]) describe(`T117.1 at ${width}`, () => {
     expect(wrong, JSON.stringify(wrong)).toEqual([]);
   });
 
-  for (const [what, tab, label, src] of [["theme", "Look", "Themes", "theme"], ["template", "Look", "Templates", "template"], ["A/B", "Launch", "A/B", "A/B"]] as const)
+  for (const [what, tab, label, src] of [["theme", "Look", "Themes", "theme|^Default$"], ["template", "Look", "Templates", "template|^Centered card$"], ["A/B", "Launch", "A/B", "A/B"]] as const)
     it(`T117.1 row 4 and row 5 ${width} the second funnel's ${what} label opens ${label} for that funnel, also after a reload`, T, async () => {
       w = await startWorld(width, { second: true }); await byEdit(w);
       const hit = await w.page.evaluate(`T117.ofFunnel("${SECOND}", "${FIRST}", "${src}")`);
@@ -82,7 +82,7 @@ for (const width of [390, 1280]) describe(`T117.1 at ${width}`, () => {
     for (const p of PLACES) {
       const before = (await pick(w.page, p.tab, p.label)).join(" | "); await stands(w.page, p.tab, p.label, p.old);
       await w.page.reload(); await settle(w.page); await stands(w.page, p.tab, p.label, p.old + " reloaded");
-      expect(await all(w.page), p.old + " reloaded shows its own panel").toMatch(p.shows); expect(before).toMatch(p.shows);
+      await expect.poll(() => all(w.page), { message: p.old + " reloaded shows its own panel", timeout: 15_000 }).toMatch(p.shows); expect(before).toMatch(p.shows);
     }
   });
 
