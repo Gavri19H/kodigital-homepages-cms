@@ -174,8 +174,9 @@ export function createCheckoutGuards(runtime: LgDynRuntime) {
     // A form that never failed offers a second look only at a payment already made (a bank or PayPro return).
     const unsettled = ".lg-dyn-pay-retry:not([hidden]),.lg-dyn-pay-submit:not([hidden],[data-lg-pay-confirm=true])";
     if (services.paymentInFlight() || !failed && buys.some(([host]) => host.querySelector(unsettled))) return false;
-    // "You already have a membership" keeps its own way on. Another press on Pay doesn't buy a second plan.
-    if (failed === "already_purchased" && !button?.classList.contains("lg-dyn-pay-submit")) return false;
+    // "You already have a membership" keeps its own way on while its button stands. Another press on Pay doesn't buy a second plan.
+    if (failed === "already_purchased" && !button?.classList.contains("lg-dyn-pay-submit") &&
+        buys.some(([host]) => host.querySelector(".lg-dyn-pay-retry:not([hidden])"))) return false;
     rememberPaid();
     publish();
     for (const [, view] of buys) view.render?.();
@@ -660,6 +661,8 @@ export function createCheckoutGuards(runtime: LgDynRuntime) {
       } } };
     }
     services.mount(...args);
+    // Another plan was picked after "You already have a membership": its button is gone.
+    if (req.mode === "buy" && services.state.lastError === "already_purchased") void Promise.resolve().then(() => memory?.check?.());
   };
 
   function resume(pending: Pending, canRetry: boolean): void {

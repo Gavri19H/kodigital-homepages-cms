@@ -176,6 +176,8 @@ async function statusData(ctx: Checkout, token: string | undefined, timeout: num
 
 // The attempts this page gave up before their confirmation. They never charge, so the next one needn't wait for them.
 const dropped: string[] = [];
+// A form that made room for another one lets go of its unconfirmed attempt.
+let leaveForm: (() => void) | undefined;
 const reportedConflicts = new Set<string>();
 async function firstPurchase(ctx: Checkout, receipt: StripeReceipt, token?: string): Promise<Acquisition> {
   const hint = receipt.firstAcquisition;
@@ -368,6 +370,9 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
     }
     draft = undefined;
   }
+  leaveForm?.();
+  // While its reply still travels there is no intent: confirm drops that attempt itself.
+  leaveForm = () => { if (draft?.intent && !ctx.active()) dropDraft(); };
 
   async function confirm(method: Method, event?: WalletEvent) {
     const group = method === "card" ? cardGroup : walletGroup;
@@ -533,7 +538,7 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
       }
       if (declined || terminal || replaced || code === "ATTEMPT_SUPERSEDED") {
         const id = draft?.attemptId ?? proof?.attempt.attemptId;
-        if (id) { clearAttempt(quote, id); clearBankToken(quote, id, declined); }
+        if (id) { clearAttempt(quote, id); clearBankToken(quote, id, declined); if (declined) dropped.push(id); }
         draft = undefined;
         proof = undefined;
       }

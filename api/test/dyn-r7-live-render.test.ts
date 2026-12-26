@@ -209,9 +209,9 @@ const liveAssets = {
   "l10-form.5e34cdda.js": "l10-form.6bbc4825.js",
   "l10-paypro-addons.c81ddc92.js": "l10-paypro-addons.a35c513b.js",
   "l10-paypro.0b26ac9e.js": "l10-paypro.058b39ff.js",
-  "l10-stripe.a5575c57.js": "l10-stripe.2fb68a21.js",
+  "l10-stripe.20ae26c4.js": "l10-stripe.2fb68a21.js",
   "l10.08bab16b.js": "l10.9e27b8c8.js",
-  "l9-guards.5b051745.js": "l9-guards.38ce3464.js",
+  "l9-guards.aaec2794.js": "l9-guards.38ce3464.js",
   "l9-payment.3775244c.js": "l9-payment.b1946cb7.js",
 };
 
