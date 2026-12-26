@@ -207,6 +207,25 @@ const QUOTE_TABS_SCRIPT = `
       if (tab) tab.click();
     });
   };
+  // Rename funnel and Activity of the menu lead to their one field, which is drawn once the funnel's record is read.
+  function openField(name, tries) {
+    var field = editor.querySelector('[data-insp-control="fn-board/name/' + name + '"] :is(input,select)');
+    if (field && !field.disabled && field.getClientRects().length) { field.scrollIntoView({ block: 'nearest' }); field.focus(); return; }
+    if (tries) window.setTimeout(function () { openField(name, tries - 1); }, 100);
+  }
+  var menu = editor.querySelector('.lg-editor-head .builder-context'), checks = editor.querySelector('.lg-editor-head [data-checklist-show]');
+  menu.addEventListener('click', function (event) {
+    var name = event.target.closest('[data-name-field]'), toChecks = event.target.closest('[data-top-checks]');
+    if (!name && !toChecks) return;
+    menu.open = false;
+    if (toChecks) checks.click();
+    else window.__lgBoardTab('Name').then(function () { openField(name.getAttribute('data-name-field'), 50); });
+  });
+  // One thing at a time hangs under the bar.
+  document.addEventListener('click', function (event) {
+    var list = editor.querySelector('.lg-editor-head [data-checklist-body]');
+    if (list && !list.hidden && event.target.closest('#lg-preview-show,.lg-editor-head .builder-context>summary')) checks.click();
+  });
   nav.addEventListener('click', function (event) {
     var group = event.target.closest('.lg-qgroup');
     if (!group) return;
@@ -958,28 +977,34 @@ function quoteEditorHtml(
       <button type="button" class="btn btn-sm btn-primary" id="lg-quote-rename-save">Save name</button>
       <button type="button" class="btn btn-sm btn-outline" id="lg-quote-rename-cancel">Cancel</button>
     </span>`;
-  // Keep the site's preview, checklist and variant Save in reach. Publish
-  // still opens Activation, which owns preflight and per-site confirmation.
+  // The same bar over every tab. Publish only opens Activation, which owns preflight and per-site confirmation;
+  // the funnel's name and activity are changed in one place, under Screens, Name.
   const head = inspectorV2 ? `<div class="lg-editor-head">
+    <a class="lg-top-back" href="/admin/leadgen/quotes" aria-label="Back to Funnels">‹<span> Funnels</span></a>
     ${title}
+    ${statusBadge(q.status)}
     <details class="builder-menu builder-context">
-      <summary title="Settings">Settings · ${statusBadge(q.status)} ⋯</summary>
+      <summary title="Settings" aria-label="Settings">⋯</summary>
       <div class="builder-pop">
-        <h3 class="builder-group" data-quote-settings-title>Settings of ${escapeHtml(q.quote_name)}</h3>
-        <a href="/admin/leadgen/quotes">‹ Funnels</a>
-        ${builderNavigation(brand)}
-        <button type="button" id="lg-quote-rename" aria-label="Rename this funnel">Rename funnel</button>
-        ${rename}
-        <div><span class="lg-chip" data-quote-activity><strong>${escapeHtml(q.activity)}</strong></span>${verticalChips}</div>
-        <button type="button" id="lg-publish-goto" data-goto-tab="activation">Publish&#8230;</button>
+        <b role="heading" aria-level="3" data-quote-settings-title>Settings of ${escapeHtml(q.quote_name)}</b>
+        <button type="button" id="lg-quote-rename" data-name-field="name">Rename funnel</button>
+        <button type="button" data-name-field="activity">Activity</button>
+        <button type="button" data-top-checks>Checks</button>
         ${renderPublishBadge(activation?.activation_preflight ?? null, true)}
+        ${builderNavigation(brand)}
         <span class="lg-editor-pubid">Reference id: ${escapeHtml(q.public_id)}</span>
       </div>
     </details>
     <span class="lg-editor-spacer"></span>
-    <span id="lg-site-chip">Preview in: ${renderSiteSelect("lg-site-select", sites)}</span>
     ${checklist.html}
+    <button type="button" id="lg-preview-show" class="btn btn-outline" aria-label="Preview" aria-expanded="false" aria-controls="lg-preview">▶<span> Preview</span></button>
+    <button type="button" id="lg-publish-goto" class="btn btn-outline" data-goto-tab="activation">Publish</button>
     <button type="button" id="lg-variant-save" class="btn btn-primary">Save</button>
+    <section id="lg-preview" aria-label="Funnel preview" hidden>
+      <label id="lg-site-chip">Preview in ${renderSiteSelect("lg-site-select", sites)}</label>
+      <p role="status" hidden></p>
+      <div data-preview-stage></div>
+    </section>
   </div>` : `<div class="lg-editor-head">
     <a href="/admin/leadgen/quotes" class="btn btn-outline">&#8592; Funnels</a>
     ${title}
