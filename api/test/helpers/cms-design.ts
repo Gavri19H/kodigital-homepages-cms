@@ -30,7 +30,13 @@ function measure(o: Region): Finding[] {
   if (!R) return [{ rule: "Clear", says: `nothing stands at ${o.root}` }];
   const hex = (c: string) => { const m = c.match(/rgba?\(([\d.]+), ([\d.]+), ([\d.]+)(?:, ([\d.]+))?\)/); return !m || m[4] === "0" ? "" : "#" + [m[1], m[2], m[3]].map(v => Math.round(Number(v)).toString(16).padStart(2, "0")).join(""); };
   const box = (e: Element) => e.getBoundingClientRect();
-  const seen = (e: Element) => { const r = box(e), s = getComputedStyle(e); return (e as HTMLElement).checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && r.width > 1 && r.height > 1 && s.clipPath !== "inset(50%)"; };
+  const seen = (e: Element) => {
+    if (!(e as HTMLElement).checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false;
+    const r = box(e);
+    if (r.width <= 1 || r.height <= 1) return false;
+    const s = getComputedStyle(e);
+    return !/^inset\((?:50|100)%/.test(s.clipPath) && !/^rect\(0px, 0px, 0px, 0px\)/.test(s.clip);
+  };
   const mine = (e: Element) => !!o.content && !!e.closest(o.content);
   const dot = (e: Element) => box(e).width <= 8 && box(e).height <= 8 && parseFloat(getComputedStyle(e).borderTopLeftRadius) > 0 && parseFloat(getComputedStyle(e).fontSize) === 0; // the orange dot of unsaved changes
   const all = [...R.querySelectorAll("*")].filter(e => seen(e) && !e.closest("svg *, option, script, style") && !dot(e));
@@ -182,13 +188,19 @@ function measure(o: Region): Finding[] {
       cells(row).length > 1 && cells(row).every(e => e.matches("th")));
     if (!heads) continue;
     const bounds = cell => {
+      const colour = "[data-studio-colour],[data-look-control=colour]";
       const rects = [], walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT), range = document.createRange();
       for (let n; (n = walker.nextNode());) {
-        if (!n.data.trim() || n.parentElement.closest("select,textarea,button,option")) continue;
+        if (!n.data.trim() || n.parentElement.closest("select,textarea,button,option," + colour)) continue;
+        let owner = n.parentElement;
+        while (owner && getComputedStyle(owner).display === "contents") owner = owner.parentElement;
+        if (!owner || !seen(owner)) continue;
         range.selectNodeContents(n);
         rects.push(...[...range.getClientRects()].filter(r => r.width && r.height));
       }
-      rects.push(...[...cell.querySelectorAll("input,select,textarea,button,[role=switch]")].filter(seen).map(box));
+      // One composite control contributes its outer border to the column.
+      rects.push(...[...cell.querySelectorAll("input,select,textarea,button,[role=switch]," + colour)]
+        .filter(e => !e.parentElement.closest(colour) && seen(e)).map(box));
       return rects.length ? { left: Math.min(...rects.map(r => r.left)), right: Math.max(...rects.map(r => r.right)) } : null;
     };
     const columns = cells(heads), edges = columns.map(bounds);
@@ -199,7 +211,7 @@ function measure(o: Region): Finding[] {
     for (const row of rows) {
       const fields = cells(row);
       if (fields.length !== columns.length || fields.some(c => c.colSpan > 1)) continue;
-      const spans = fields.map(bounds);
+      const spans = row === heads ? edges : fields.map(bounds);
       spans.forEach((span, i) => {
         if (!span) return;
         const start = edges[i]?.left, gap = span.left - spans[i-1]?.right;

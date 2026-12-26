@@ -92,7 +92,7 @@ const kinds = sample.screens.map(x => x.entry).filter(e => e.startsWith("part-")
 const samples = [...kinds, "step", "badge"]
 const sweepParts = [...samples, "Section"]
 const groupSize = Math.ceil(sweepParts.length / groupCount)
-const twiceFor=new Set(["part-headline","part-choice","part-card"])
+const twiceFor=new Set(["part-headline","part-choice","part-card","part-answer-toast","Section"])
 const location = new Map<string, { screen: string; qid: string }>()
 const keyOf = (part: string) => part.replace(/^part-/, "")
 const scene = (part: string) => location.get(idOf(part))?.screen ?? idOf(part)
@@ -116,9 +116,13 @@ for (const width of widths) describe(width + "px", () => {
     const [task, n] = row.split(".")
     for (let group = 0; group < groupCount; group++) {
       if(key==="press" && !sweepParts.slice(group*groupSize,(group+1)*groupSize).some(part=>twiceFor.has(part))) continue
-      it("T115." + task + " row " + n + " " + title + " group " + (group + 1), async ({signal}) => {
+      // The first metric owns each independent editor. Subsequent rows only
+      // read the completed report. Vitest joins this concurrent block first.
+      const runGroup = key===(width===390 ? "tabs" : "fit") ? it.concurrent : it
+      runGroup("T115." + task + " row " + n + " " + title + " group " + (group + 1), async ({signal}) => {
         const report = await allParts(width, group, signal)
-        if (report[key].size) throw Error(title + "\n" + [...report[key]].map(([s,k])=>s+" — "+[...k].join(", ")).join("\n"))
+        if (report[key].size) throw Error(title + " — " + JSON.stringify(
+          [...report[key]].map(([fault,parts])=>({parts:[...parts],fault}))))
       }, 240_000)
     }
   }
@@ -156,6 +160,8 @@ for (const width of widths) describe(width + "px", () => {
           await menu.selectOption(brand)
           await idlePaint(p)
           await expect.poll(async()=>JSON.stringify((await extras(p)).colour),{timeout:5000,message:"Brand on Title"}).toBe("[]")
+          await enter(p,name,"#12")
+          await hexRefusal(p,false)
         }
         await enter(p,name,"#2FA66A"); await colour(name,"#2FA66A")
         await expect.poll(async()=>JSON.stringify((await extras(p)).colour),{timeout:5000,message:title}).toBe("[]")
@@ -222,6 +228,9 @@ for (const width of widths) describe(width + "px", () => {
       same((await list.locator("option:checked").textContent())?.trim(),claim ? "Apply price, go to: Question" : label,"chosen destination")
       noSaves(p)
     })
+  for(const kind of ["screen","popup","price-list"] as const) caseOf("T115.2 row 2 preserve operator "+kind+" names",async()=>{
+    await namedDestinations(width,kind)
+  })
   sampleCase("T115.2 row 2 Checkout inserts Site name at caret","Checkout","Content",async p=>{
     await unfoldAll(p)
     const row=visible(area(p),'[data-insp-control$="/legal-line-above-pay"],[data-insp-control$="/payment-terms"]').first()
@@ -241,7 +250,9 @@ for (const width of widths) describe(width + "px", () => {
       same(await visible(p,options).filter({hasText:exact("Site name")}).count(),0,"Site name as bar")
       await site.click()
     }
-    same(await input.inputValue(),"Pay {site name} now","Payment terms insertion")
+    await proveFault(p,"Controls","append at end instead of caret","Payment terms insertion",input,e=>{
+      const old=e.value;e.value="Pay  now{site name}";return ()=>{e.value=old}
+    },async()=>same(await input.inputValue(),"Pay {site name} now","Payment terms insertion"))
   })
   sampleCase("T115.4 row 2 Words Checkout label","Checkout","Content",async p=>{
     await unfoldAll(p)
@@ -273,6 +284,9 @@ for (const width of widths) describe(width + "px", () => {
     const p=await timingTitle(width,"edit")
     await timingEdit(p)
   })
+  caseOf("T115.2 row 11 late Title read while typing Wait",async()=>lateTiming(await timingTitle(width,"edit")))
+  for(const setting of ["Start","Wait"] as const) caseOf("T115.2 row 11 refused Title "+setting+" returns to Timing",async()=>
+    refusedTiming(await timingTitle(width,"edit"),setting))
   sampleCase("T115.2 row 10 Starts only links to Timing","Title","Animation",startsLink)
   caseOf("T115.3 row 1 opening live settings leaves storage and visitor unchanged",async()=>{
     const place = await makeLive(false), p = await studio(width,place,"live")
@@ -353,30 +367,67 @@ for (const width of widths) describe(width + "px", () => {
       check(await field.isVisible(),part+" missing messages",await seen(area(p)))
       const issues:design.Finding[] = []
       const wrapped = "Check your details before trying again."
-      const scrolling = Array(5).fill("Review your order details.").join("\n")
-      for (const message of [wrapped,scrolling]) {
+      const five = Array(5).fill("Message glyphs").join("\n")
+      let previousHeight=0
+      for (const message of [wrapped,five]) {
         await field.fill(message)
         await field.press("ControlOrMeta+End")
         await field.press("Tab")
         await idlePaint(p)
         same(await field.inputValue(),message,part+" message after blur")
         await field.scrollIntoViewIfNeeded()
-        await design.picture(p,"panel-"+keyOf(part)+"-texts-"+(message===scrolling ? "scroll" : "wrapped"))
+        await design.picture(p,"panel-"+keyOf(part)+"-texts-"+(message===five ? "five-lines" : "wrapped"))
         issues.push(...await panelText(p,panel))
-        if (message===scrolling) {
-          const scroll = await field.evaluate((e:any)=>{
-            const old = e.scrollTop
-            e.scrollTop = e.scrollHeight
-            const end = e.scrollTop
-            e.scrollTop = old
-            return {end, height:e.clientHeight, total:e.scrollHeight, focused:e.matches(":focus-within")}
-          })
-          check(!scroll.focused && scroll.end>0,"Phone and computer "+part+" five lines must scroll after blur",scroll)
+        const measure=async()=>{
+          const metrics=await field.evaluate(messageMetrics)
+          check(!metrics.focused && !metrics.top && !metrics.end && !metrics.overflow &&
+            (message!==five || metrics.height>previousHeight && metrics.lines>=4.95),
+            "Phone and computer "+part+" whole message after blur",{previousHeight,metrics})
+          return metrics.height
         }
+        if(message===five) await proveFault(p,"Phone and computer","cut fifth line of "+part,"whole message after blur",field,e=>{
+          const style=e.style.cssText
+          e.style.cssText+=";height:60px!important;max-height:60px!important;min-height:0!important;line-height:15.5px!important;overflow:auto!important"
+          return ()=>{e.style.cssText=style}
+        },async()=>{await measure()})
+        else previousHeight=await measure()
+        if(message===five) await proveFault(p,"Phone and computer","mask final line of "+part,"painted lines",field,e=>{
+          const style=e.style.cssText
+          e.style.setProperty("clip-path","inset(0 0 25% 0)","important")
+          return ()=>{e.style.cssText=style}
+        },()=>paintedLines(field))
       }
       same(issues,[],part+" messages")
     })
   }
+  sampleCase("T115.4 row 2 Loading messages choose the first available field","part-loading-steps","Content",async p=>{
+    await unfoldAll(p)
+    const group=visible(area(p),'[data-insp-control*="/changing-messages-"]').first()
+    const targets=visible(area(p),'select[aria-label="Insert value into"]')
+    same(await group.locator('input:not([type=hidden]),textarea').filter({visible:true}).count(),0,"empty Loading messages")
+    same(await targets.count(),0,"Controls Insert value into with no messages")
+    const add=button(group,/add|^\+/i)
+    for(let i=0;i<2;i++){
+      await add.click()
+      const box=visible(group,'input:not([type=hidden]),textarea').nth(i)
+      await box.fill("Message "+(i+1))
+      await box.press("Tab")
+    }
+    await idlePaint(p)
+    const measure=async()=>{
+      const values=await targets.evaluateAll((els:any[])=>els.map(e=>[e.selectedIndex,e.options.length,e.selectedOptions[0]?.label]))
+      same(values,[[0,2,"Message 1"]],"Controls first Loading message")
+    }
+    await proveFault(p,"Controls","leave message destination blank","first Loading message",targets,e=>{
+      const index=e.selectedIndex;e.selectedIndex=-1;return ()=>{e.selectedIndex=index}
+    },measure)
+  })
+  caseOf("T115.4 row 2 long answer in message label",async()=>{
+    const p=await windowFor(width,placeOf("long_toast"),"long_toast")
+    await selectPart(p,"Answer toast","Content")
+    await toastLabels(p,[longAnswer,"2 m"])
+    noSaves(p)
+  })
   for (const screen of Object.keys(screens) as Screen[]) describe(screen, () => {
     let page: Studio, failure: unknown, baseline: design.Finding[]
     beforeAll(async () => {
@@ -400,15 +451,53 @@ for (const width of widths) describe(width + "px", () => {
     for (const rule of Object.keys(faults) as Rule[]) caseOf(`Design ${rule} ${screen} ${width}`, async () => {
       check(page && baseline, rule + " opening " + screen, String(failure))
       const measure = () => inspect(page, screen, rule, baseline)
-      await proveBreak(page, screen, rule, measure)
+      if(width===1280) await proveBreak(page, screen, rule, measure)
       await measure()
+    })
+    if(screen==="panel-content") caseOf("T115.2 row 2 one text tool pair per field",async()=>{
+      const pair=visible(area(page),"[data-l1-format-button]").first()
+      check(await pair.isVisible(),"Controls missing Format",await seen(area(page)))
+      await proveFault(page,"Controls","duplicate Format","one {+} and Format",pair,e=>{
+        const duplicate=e.cloneNode(true)
+        e.after(duplicate)
+        return ()=>duplicate.remove()
+      },async()=>same((await panelText(page,panel)).filter(f=>f.rule==="Controls"),[],"Controls tool pairs"))
+    })
+    if(screen==="panel-toast") caseOf("T115.4 row 2 message labels name each answer",async()=>toastLabels(page,["1 m","2 m"]))
+    if(screen==="panel-section-colours" || screen==="panel-section-all")
+      caseOf("T115.2 row 6 Theme fits the "+screen+" boxes",async()=>paletteNames(page,screen))
+    if(screen==="panel-folds") caseOf("T115.3 row 1 every Different here role is reachable",async()=>roleProbe(page))
+    if(screen==="panel-section-timing") caseOf("T115.1 row 7 keep Timing on second press",async()=>{
+      const btn=editorTabs(page).filter({hasText:exact("Timing")})
+      await btn.click();await activeTab(page,"Timing")
+      await btn.click();await idlePaint(page)
+      await proveFault(page,"Side panel","clear Timing selection","selected tabs",btn,e=>{
+        e.setAttribute("aria-selected","false");return ()=>e.setAttribute("aria-selected","true")
+      },async()=>{await activeTab(page,"Timing");noSaves(page)})
     })
     if (screen !== "section-layers") caseOf(`Design Phone and computer ${screen} ${width} states`, async () => {
       check(page, "opening " + screen, String(failure))
       await panelStates(page, screen)
     })
+    if(screen==="panel-answers") caseOf("T115.4 row 2 empty answer corrected at its Label",async()=>localLabel(page))
+    if(screen==="panel-answers") caseOf("T115.4 row 2 answer details remain accessible",async()=>{
+      await unfoldAll(page)
+      const small=visible(area(page),'[data-choice-field="subtitle"],[data-insp-control$="/small-line-under-the-label"]').first()
+      const measure=async()=>{
+        check(await small.isVisible(),"Minimal missing Small line",await seen(area(page)))
+        verifyDetails("part-answers-table",new Set(await area(page).evaluate(reachableDetails)))
+      }
+      await proveFault(page,"Minimal","hide answer small lines","missing Small line",area(page),e=>{
+        const fields=[...e.querySelectorAll('[data-choice-field="subtitle"],[data-insp-control$="/small-line-under-the-label"]')]
+        const styles=fields.map(f=>f.style.cssText)
+        fields.forEach(f=>f.style.setProperty("display","none","important"))
+        return ()=>fields.forEach((f,i)=>{f.style.cssText=styles[i]})
+      },measure)
+    })
+    if(screen==="panel-account") caseOf("T115.4 row 2 account labels fit Morning",async()=>accountLabels(page))
   })
 })
+const longAnswer="Twenty four letters plus several more"
 function groupedFixture() {
   const fixture = structuredClone(sample)
   const single = new Set([...Object.values(screens).map(([part]) => idOf(part)), ...viewEntries,
@@ -449,6 +538,14 @@ beforeAll(async () => {
   delete plainTitle.design_overrides.featureColor
   plainTitle.props.dyn.text_look.look="plain"
   sample.screens.push(plain)
+  const longToast=structuredClone(sample.screens.find(x=>x.entry==="part-answer-toast")!)
+  longToast.entry="long_toast"
+  longToast.section.section_name="Long answer message"
+  const toastNodes=(longToast.section.content_json as Obj).components
+  for(const node of toastNodes) node.question_id="long_"+node.question_id
+  toastNodes[1].choices[0].label=longAnswer
+  toastNodes[1].internal_field="long_answer"
+  sample.screens.push(longToast)
   ids = await loadFixture(async (method, path, body) => {
     if (path.startsWith("/variants/")) for (const page of (body as Obj).pages) page.name = "Sample " + keyOf(page.name).replaceAll("-", " ")
     const res = await s.ask(API + path, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) })
@@ -538,7 +635,7 @@ async function selectPart(p: Studio, name: string, tab?: string) {
     await visible(p, "[data-outline-current-section]").first().click()
     await visible(area(p), "[data-insp-entry=section-settings]").first().waitFor()
   } else {
-    const qid = (p.opening==="plain_title" ? undefined : location.get(id)?.qid) ?? String(stored(p).content.components[1].question_id)
+    const qid = (["plain_title","long_toast"].includes(p.opening) ? undefined : location.get(id)?.qid) ?? String(stored(p).content.components[1].question_id)
     if (viewEntries.has(id)) {
       if (id === "part-answers-table" || id === "part-answer-toast") {
         await chooseRow(p, qid, "part-choice")
@@ -574,18 +671,22 @@ async function showColours(p: Studio, all: boolean) {
   if (all) await toggle(p, "All 14 colours")
 }
 async function colours(width:Width, all:boolean) { const p = await pick(width,"Title"); await showColours(p,all); return p }
-const hexRefusal = async (p:Page) => {
-  const refusal=p.getByText(/^(?:Six digits, like|Write it like) #005CAB[.]?$/i).filter({visible:true}).first()
+const hexRefusal = async (p:Page,inTable=true) => {
+  const words=inTable ? "Like #005CAB" : "Six digits, like #005CAB"
+  const refusal=area(p).getByText(exact(words)).filter({visible:true}).first()
   await refusal.waitFor()
   await refusal.evaluate((e:any)=>e.scrollIntoView({block:"center"}))
   await idlePaint(p)
   const shown=await refusal.evaluate((e:any)=>{
     const r=e.getBoundingClientRect(),doc=e.ownerDocument
-    return r.top>=0 && r.bottom<=doc.defaultView.innerHeight && e.contains(doc.elementFromPoint(r.left+r.width/2,r.top+r.height/2))
+    const range=doc.createRange()
+    range.selectNodeContents(e)
+    return new Set([...range.getClientRects()].filter(q=>q.width>1).map(q=>Math.round(q.top))).size===1 &&
+      r.top>=0 && r.bottom<=doc.defaultView.innerHeight && e.contains(doc.elementFromPoint(r.left+r.width/2,r.top+r.height/2))
   })
-  await design.picture(p,"panel-section-all-refused")
+  await design.picture(p,inTable ? "panel-section-all-refused" : "panel-style-hex-refused")
   check(shown,"Words colour refusal out of sight",await seen(area(p)))
-  check(/^Six digits, like #005CAB[.]?$/i.test((await refusal.innerText()).trim()),"Words colour refusal",await refusal.innerText())
+  same((await refusal.innerText()).trim(),words,"Words colour refusal")
 }
 async function question(p: Studio) {
   await visible(area(p), '[data-insp-entry="part-choice"]').first().waitFor()
@@ -640,9 +741,46 @@ async function awaitLooks(p: Page) {
   await p.waitForFunction("![...document.querySelectorAll('.studio-cell-inspector [data-here-role], .studio-cell-inspector [data-look-status]')].some(e => e.checkVisibility() && (e.disabled || /^Loading/.test(e.textContent)))", undefined, { timeout: 6000 })
   await idlePaint(p)
 }
+// The responsive bar shares its value with a hidden select. Never drive
+// that hidden control: press the option the operator sees and verify both.
+function roleChoice(host:any,{selector,role,press}:{selector:string;role?:string;press?:boolean}){
+  const shown=(e:any)=>e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) && e.getBoundingClientRect().width>1
+  const picker=[...host.querySelectorAll(selector)].find(e=>e.tagName==="SELECT" && (shown(e) ||
+    e.parentElement.checkVisibility() || e.closest("[data-studio-module=different-here]")?.checkVisibility()))
+  if(!picker) return {roles:[] as string[],value:"",bar:false,busy:false}
+  const options=[...picker.options].filter(e=>e.value && !e.disabled && !e.hidden)
+  const roles:string[]=options.map(e=>String(e.value))
+  const bar=!shown(picker) && roles.length>1
+  if(role && !picker.disabled){
+    const option=options.find(e=>e.value===role)
+    if(!option) throw Error("Different here missing "+role+" in "+JSON.stringify(roles))
+    if(bar){
+      let buttons:any[]=[]
+      for(let group=picker.parentElement;group && host.contains(group);group=group.parentElement){
+        buttons=[...group.querySelectorAll("button,[role=radio]")].filter(b=>shown(b) &&
+          (b.innerText.trim()===option.label.trim() || b.value===role || b.dataset.inspOption===role))
+        if(buttons.length) break
+      }
+      if(buttons.length!==1 || buttons[0].disabled) throw Error("Different here missing bar choice "+option.label+" saw "+buttons.length)
+      if(press) buttons[0].click()
+      else if(!buttons[0].matches('[aria-pressed=true],[aria-checked=true],[aria-selected=true]')) throw Error("Different here unpicked "+role)
+    } else if(press && picker.value!==role) {
+      if(!shown(picker)) throw Error("Different here hidden "+role)
+      picker.value=role
+      for(const type of ["input","change"]) picker.dispatchEvent(new picker.ownerDocument.defaultView.Event(type,{bubbles:true}))
+    }
+  }
+  return {roles,value:String(picker.value),bar,busy:!!picker.disabled}
+}
 async function selectRole(p: Studio, role: string) {
-  const picker = visible(area(p), pickers).first()
-  if (await picker.count() && await picker.inputValue()!==role) { await picker.selectOption(role); await awaitLooks(p) }
+  const root=area(p), state=await root.evaluate(roleChoice,{selector:pickers})
+  if(!state.roles.length) return
+  if(state.value!==role || state.bar){
+    await root.evaluate(roleChoice,{selector:pickers,role,press:true})
+    await awaitLooks(p)
+  }
+  const chosen=await root.evaluate(roleChoice,{selector:pickers,role})
+  check(!chosen.busy && chosen.value===role,"Different here "+role,chosen)
 }
 async function reveal(p: Studio, label: string) {
   const found = rows(p, label).first()
@@ -789,6 +927,63 @@ async function destinations(){
   return shortList={quote,funnel:funnel.public_id,sections,slug}
 }
 
+const operatorNames=["—","q_1"]
+async function makeNamedDestinations(){
+  const data={activity:"Sample",vertical:"Sample"}
+  const screen:string[]=[], popup:string[]=[], prices:string[]=[]
+  const offer=structuredClone(sample.offers.plans!) as Obj
+  offer.name="Named lists"
+  const template=offer.price_lists[0]
+  offer.price_lists=[]
+  for(const [i,name] of operatorNames.entries()){
+    const parts=[text("line_"+i,"Short line"),go_on("next_"+i)]
+    screen.push(await s.section(name,parts,data))
+    popup.push(await s.section(name,[text("notice_"+i,"Short line"),go_on("done_"+i)],{...data,display_mode:"popup"}))
+    prices.push("named_price_"+i)
+    offer.price_lists.push({...template,key:prices[i],name})
+  }
+  await s.send("POST","/dyn/l8/offers",offer)
+  const actions:Record<string,Obj>={screen:{do:"go_to",screen:screen[0]},popup:{do:"popup_open",popup:popup[0]},
+    "price-list":{do:"price_list",list:prices[0]}}
+  const parts=Object.entries(actions).map(([kind,action])=>{
+    const node=go_on("pick_"+kind.replace("-","_"))
+    node.props.dyn={button_action:action}
+    return node
+  })
+  const sec=await s.section("Choose destination",[text("line","Short line"),...parts],data)
+  const made=await s.send("POST","/quotes",{...sample.quote,quote_name:"Named destinations",funnel_name:"Named destinations"})
+  const quote=made.public_id, first=made.funnels[0]
+  await s.pages(first.variants[0].public_id,[sec,...screen])
+  await s.send("PUT","/dyn/l7/settings?quote="+quote,{rules:popup.map((id,i)=>({
+    id:"notice_"+i,popup:id,trigger:{kind:"leave"},where:[screen[i]]
+  }))})
+  return {place:{quote,sec,funnel:first.public_id,slug:""},screen,popup,"price-list":prices}
+}
+let namedLists:Awaited<ReturnType<typeof makeNamedDestinations>>|undefined
+async function namedDestinations(width:Width,kind:"screen"|"popup"|"price-list"){
+  const fixture=namedLists??=await makeNamedDestinations()
+  const p=await windowFor(width,fixture.place,"destinations")
+  await chooseRow(p,"pick_"+kind.replace("-","_"),"part-button")
+  await openTab(p,"Content");await unfoldAll(p)
+  const list=visible(area(p),'select[data-l4="'+kind+'"],[data-insp-control$="/'+kind+'"] select')
+    .filter({has:p.locator('option[value="'+fixture[kind][0]+'"]')})
+  await list.locator('option[value="'+fixture[kind][1]+'"]').waitFor({state:"attached"})
+  const read=async()=>{
+    const result=await list.evaluate((e:any,ids:string[])=>ids.map(id=>[...e.options]
+      .filter(o=>o.value===id && !o.hidden && !o.disabled).map(o=>o.label)),fixture[kind])
+    same(result,operatorNames.map(n=>[n]),"Words operator "+kind)
+  }
+  await proveFault(p,"Words","rename "+kind+" — to None","Words operator",list,e=>{
+    const option=[...e.options].find(o=>o.label==="—"), old=option.label
+    option.label="None";return ()=>{option.label=old}
+  },read)
+  for(const [i,label] of operatorNames.entries()){
+    await list.selectOption({label})
+    same(await list.inputValue(),fixture[kind][i],"Controls selected "+kind)
+  }
+  noSaves(p)
+}
+
 async function retryChange(p:Studio,mode:"500"|"cut"|"aborted"){
   const before=stored(p)
   await cardStyle(p,1)
@@ -804,20 +999,17 @@ async function retryChange(p:Studio,mode:"500"|"cut"|"aborted"){
   })
   await changeStyle(p,"Corners",17)
   await expect.poll(()=>failed,{message:"sent changed Corners"}).toBe(true)
-  const refusal=p.getByText(exact("Not changed. Try again.")).filter({visible:true}).first()
+  const refusal=area(p).getByText(/^Not changed\. Try again\.(?:\s*Retry)?$/).filter({visible:true}).first()
   await refusal.waitFor()
   await refusal.scrollIntoViewIfNeeded()
   await design.picture(p,"panel-style-refused-"+mode)
   check(!(await p.locator("body").innerText()).includes("internal server message"),"Words server message leaked",await seen(area(p)))
   await oneValue(p,"Corners","17"); same(stored(p),before,"failed change persisted"); noSaves(p)
-  const retry=button(area(p),/^Try again\.?$/i)
-  if(await retry.count()) await retry.click()
-  else {
-    const input=visible(await reveal(p,"Corners"),editable).first()
-    await input.selectText()
-    await p.keyboard.type("17")
-    await p.keyboard.press("Tab")
-  }
+  const retry=button(area(p),"Retry")
+  await proveFault(p,"Controls","hide Retry for "+mode,"missing Retry",retry,hideProbe,async()=>{
+    check(await retry.isVisible(),"missing Retry",await seen(area(p)))
+  })
+  await retry.click()
   await refusal.waitFor({state:"hidden"})
   await awaitLooks(p); await saveReload(p)
   await cardStyle(p,1); await oneValue(p,"Corners","17")
@@ -881,30 +1073,174 @@ async function timingRead(p:Studio,mode:"show"|"scroll"){
   noSaves(p)
 }
 
+// A probe must fail the very same assertion that passes on the unmodified
+// view. A selector timeout or an unrelated existing failure is not proof.
+async function proveFault(p:Studio,rule:Rule,what:string,marker:string,target:Locator,
+  change:(el:any)=>()=>void,measure:()=>Promise<void>){
+  await measure()
+  if(p.wide!==1280) return
+  const undo=await target.evaluateHandle(change)
+  let red=""
+  try { await idlePaint(p); await measure() }
+  catch(e){ red=String(e) }
+  finally { await undo.evaluate(fn=>fn()); await undo.dispose() }
+  check(red.includes(marker) && !red.includes("Timeout"),rule+" missed "+what,red)
+  design.noteBreak(rule,"1280 "+what,rule+" "+red.replaceAll("\n"," "))
+}
+function hideProbe(el:any){
+  const old=el.style.cssText
+  el.style.setProperty("display","none","important")
+  return ()=>{el.style.cssText=old}
+}
+function titleFields(p:Page){
+  const timing=visible(area(p),'[data-insp-tab="Timing"]').first()
+  const title=timing.getByText(exact("Title starts")).filter({visible:true}).first()
+  // A detached row can be replaced after a device change. Keep locators
+  // rooted in the selected Title, never an input matching "Button wait".
+  const scope=title.locator("xpath=ancestor::*[.//select and .//input[not(@type='hidden')]][1]")
+  const list=visible(scope,"select").filter({has:p.locator("option").filter({hasText:/scroll/i})})
+  const wait=visible(scope,'input:not([type=hidden],[type=checkbox],[type=radio])').and(
+    scope.getByLabel(/^Wait$/i).or(scope.getByText(exact("Wait")).locator("xpath=ancestor-or-self::*[.//input][1]").locator("input")))
+  return {title,timing,scope,list,wait}
+}
+async function titleControls(p:Studio){
+  const fields=titleFields(p),{title,timing,list,wait}=fields
+  const selected=await titleTimeline(p).allInnerTexts()
+  check(selected.length===1 && /Title|Sample headline/i.test(selected[0]!),"Screen timeline selection",selected)
+  check(await list.count()===1 && await wait.count()===1,"Title needs its own Start and Wait",await seen(timing))
+  const [caption,options]=await Promise.all([title.boundingBox(),list.boundingBox()])
+  const row=await wait.evaluate((input:any)=>{
+    const doc=input.ownerDocument, range=doc.createRange(), box=input.getBoundingClientRect()
+    const words:any[]=[]
+    for(let a=input.parentElement;a && !a.hasAttribute("data-insp-tab");a=a.parentElement){
+      const w=doc.createTreeWalker(a,4)
+      words.length=0
+      for(let n;(n=w.nextNode());){
+        if(!/^(Wait|s)$/.test(n.data.trim()) || n.parentElement.closest("option")) continue
+        range.selectNodeContents(n)
+        const r=range.getBoundingClientRect()
+        if(r.width && r.top<box.bottom && r.bottom>box.top) words.push({name:n.data.trim(),left:r.left,right:r.right})
+      }
+      if(words.length>=2) break
+    }
+    return {words,left:box.left,right:box.right,top:box.top}
+  })
+  check(caption && options && caption.y+caption.height<=options.y+1 && options.y+options.height<=row.top+1 &&
+    row.words.some(w=>w.name==="Wait" && w.right<=row.left+1) && row.words.some(w=>w.name==="s" && w.left>=row.right-1),
+    "Look Title starts, list, Wait [number] s",{caption,options,row})
+  return fields
+}
+async function changeStart(list:Locator){
+  const option=list.locator("option").filter({hasText:/previous|above/i})
+  await list.selectOption(await option.getAttribute("value") ?? {label:await option.innerText()})
+}
+async function lateTiming(p:Studio){
+  const qid=location.get(titleEntry)!.qid
+  let release!:()=>void, held=false, answered=false
+  const gate=new Promise<void>(done=>{release=done})
+  await p.route("**/looks/plan*",async route=>{
+    const req=route.request(), body=req.postDataJSON()
+    if(held || body.changes || body.part?.questionId!==qid) return route.fallback()
+    held=true
+    const response=await s.ask(new URL(req.url()).pathname,{method:req.method(),headers:req.headers(),body:req.postData()})
+    const reply=await response.text()
+    await gate
+    await route.fulfill({status:response.status,contentType:"application/json",body:reply})
+    answered=true
+  })
+  try {
+    await jumpToTiming(p)
+    await expect.poll(()=>held,{message:"Title timing read intercepted"}).toBe(true)
+    const {wait}=await titleControls(p)
+    await wait.fill("1.3")
+    const handle=(await wait.elementHandle())!
+    const read=async()=>{
+      const state=await handle.evaluate((e:any)=>[e.isConnected,e.ownerDocument.activeElement===e,e.value])
+      same(state,[true,true,"1.3"],"Controls late Title Wait")
+    }
+    await read()
+    release()
+    await expect.poll(()=>answered,{message:"Title timing reply delivered"}).toBe(true)
+    await idlePaint(p)
+    await proveFault(p,"Controls","restore stale Wait while typing","late Title Wait",wait,e=>{
+      const before=e.value;e.value="0.2";return ()=>{e.value=before}
+    },read)
+    await saveReload(p)
+    await selectPart(p,"Title","Animation")
+    await jumpToTiming(p)
+    await expect.poll(()=>titleFields(p).wait.inputValue(),{message:"typed Wait after reload"}).toBe("1.3")
+  } finally { release() }
+}
+async function refusedTiming(p:Studio,setting:"Wait"|"Start"){
+  const qid=location.get(titleEntry)!.qid, before=stored(p)
+  let refusing=true, failed=0, retried=false
+  await p.route("**/looks/plan*",async route=>{
+    const body=route.request().postDataJSON()
+    if(body.part?.questionId!==qid || !body.changes) return route.fallback()
+    if(!refusing){ retried=true; return route.fallback() }
+    failed++
+    await route.fulfill({status:500,json:{message:"Timing backend ".repeat(30)}})
+  })
+  const device=setting==="Wait" ? "desktop" : "mobile"
+  await visible(p,'[data-canvas-switch="'+device+'"]').first().click()
+  await idlePaint(p)
+  await jumpToTiming(p)
+  const {list,wait}=await titleControls(p)
+  if(setting==="Wait"){
+    await wait.fill("1.4")
+    await wait.press("Tab")
+  } else await changeStart(list)
+  await expect.poll(()=>failed,{message:"Title change reached server"}).toBeGreaterThan(0)
+  // Leave the failing part. Save must take the operator back to it.
+  await chooseRow(p,"next","part-button")
+  await p.locator("#lg-section-save").click()
+  const row=titleFields(p).scope
+  const retry=row.getByRole("button",{name:"Retry",exact:true}).filter({visible:true})
+  await retry.waitFor()
+  await idlePaint(p)
+  const retained=async()=>{
+    const fields=await titleControls(p)
+    if(setting==="Wait") same(Number(await fields.wait.inputValue()),1.4,"refused Wait retained")
+    else check(/previous|above/i.test(await fields.list.locator("option:checked").innerText()),"refused Start retained",await fields.list.inputValue())
+  }
+  await activeTab(p,"Timing")
+  await retained()
+  const checkRetry=async()=>{
+    const inView=await retry.evaluateAll((buttons:any[])=>buttons.map(b=>{
+      const r=b.getBoundingClientRect(),d=b.ownerDocument
+      return r.top>=0 && r.bottom<=d.defaultView.innerHeight && b.contains(d.elementFromPoint(r.left+r.width/2,r.top+r.height/2))
+    }))
+    same(inView,[true],"Controls timing Retry in view")
+    const line=row.getByText(/^Not changed\. Try again\.(?:\s*Retry)?$/).filter({visible:true}).first()
+    const refusal=await line.boundingBox({timeout:1500})
+    check(refusal && refusal.y>=0 && refusal.y+refusal.height<=height(p.wide),"timing refusal at Title",await seen(area(p)))
+  }
+  await proveFault(p,"Controls","hide "+setting+" Retry at Title","timing Retry in view",retry,hideProbe,checkRetry)
+  same(await visible(p,'[data-canvas-switch][aria-pressed=true]').first().getAttribute("data-canvas-switch"),device,"refused timing device")
+  same(stored(p),before,"refused timing changed storage")
+  noSaves(p)
+  check(!(await p.locator("body").innerText()).includes("Timing backend"),"Words timing server text",await seen(area(p)))
+  await design.picture(p,"panel-section-timing-refused-"+setting.toLowerCase())
+  refusing=false
+  await retry.click()
+  await expect.poll(()=>retried,{message:"Retry resent "+setting}).toBe(true)
+  await retry.waitFor({state:"hidden"})
+  await saveReload(p)
+  await selectPart(p,"Title","Animation")
+  await visible(p,'[data-canvas-switch="'+device+'"]').first().click()
+  await jumpToTiming(p)
+  await retained()
+}
+
 async function timingEdit(p:Studio){
   const before=stored(p).content.components
   const inspect=async(seconds:string,changed=true)=>{
-    const timing=visible(area(p),'[data-insp-tab="Timing"]').first()
-    const selected=await titleTimeline(p).allInnerTexts()
-    check(selected.length===1 && /Title|Sample headline/i.test(selected[0]!),"Screen timeline selection",selected)
-    // The section also has a Button wait. Anchor at the selected part's
-    // caption and take only its Start choice and exact Wait field.
-    const title=timing.getByText(exact("Title starts")).or(timing.getByLabel(exact("Title starts"))).filter({visible:true})
-    const scope=title.locator("xpath=ancestor::*[.//input and .//*[self::option or self::button or @role='radio'][contains(translate(.,'SCROLL','scroll'),'scroll')]][1]")
-    const list=visible(scope,"select").filter({has:p.locator("option").filter({hasText:/scroll/i})})
-    const bar=visible(scope,"[aria-pressed],[role=radio]").filter({hasText:/scroll/i})
-    const labelled=visible(scope,"input").and(scope.getByLabel(/^(?:Title )?Wait$/i))
-    const wait=await labelled.count() ? labelled : visible(scope.getByText(exact("Wait")).locator(".."),"input")
-    check(await list.count()+await bar.count()===1 && await wait.count()===1,"Title needs its own Start and Wait",await seen(timing))
-    const start=await list.count() ? (await list.locator("option:checked").textContent()) || "" :
-      await visible(bar.locator(".."),'[aria-pressed=true],[aria-checked=true]').innerText()
+    const {list,wait}=await titleControls(p)
+    const start=(await list.locator("option:checked").textContent()) || ""
     check((changed ? /previous|above/i : /screen|section|time|delay/i).test(start),"Title start",start)
     same(Number(await wait.inputValue()),Number(seconds),"Title Wait")
     if(!changed){
-      if(await list.count()){
-        const option=list.locator("option").filter({hasText:/previous|above/i})
-        await list.selectOption(await option.getAttribute("value") ?? {label:await option.innerText()})
-      } else await visible(bar.locator(".."),"[aria-pressed],[role=radio]").filter({hasText:/previous|above/i}).click()
+      await changeStart(list)
       await idlePaint(p)
     }
     return wait
@@ -1083,6 +1419,7 @@ function checkCommon(rows:ReturnType<typeof readCommon>,tab:string,part:string) 
   const optional = tab === "Content" && questions.has(k) ? ["save-the-answer-as/saves-to", "must-be-answered/required"] :
     tab === "Show when" ? ["show-when/show-this-group-when/only-when/condition","hide-on-this-screen","must-be-answered-only-when/required-when"] :
     tab === "Animation" ? ["how-it-appears/entrance","keeps-drawing-attention/loop"] : []
+  if(tab==="Show when" && k==="question-group") want.push("must-be-answered-only-when/required-when")
   if (tab === "Animation" && !["popup","exit-offer","create-account"].includes(k)) optional.push("starts")
   for (const a of optional) if (rows.some(x => a.split("/").includes(x.name))) want.push(a)
   const aliases:Record<string,string> = {background:"box.fill.colour box.fill.style",border:"box.border.style box.border.colour",shadow:"box.shadow.blur box.shadow",
@@ -1264,7 +1601,8 @@ async function settings(p:Page, root=panel) {
 function readSettings(el:any,rows:string) {
     const bootstrap=el.ownerDocument.getElementById("lg-inspector-bootstrap")
     const data=bootstrap ? bootstrap.t115Bindings ??= JSON.parse(bootstrap.textContent || "{}") : {}
-    const role = [...el.querySelectorAll("[data-here-role]")].find(e=>e.checkVisibility())?.value || ""
+    const role = [...el.querySelectorAll("select[data-here-role],select[aria-label='Different here']")].find(e=>
+      e.checkVisibility() || e.parentElement.checkVisibility() || e.closest("[data-studio-module=different-here]")?.checkVisibility())?.value || ""
     const sel = "[data-insp-control],[data-look-key],[data-screen-role],[data-setting],[data-insp-save-all],[data-insp-save-cancel],[data-outline-row]"
     const shown = (e:any) => e.checkVisibility() && e.offsetHeight>1 && !e.matches("[data-insp-pending],[data-insp-readonly]")
     const fields = [...el.querySelectorAll(sel)].filter(shown).filter(e => ![...e.querySelectorAll(sel)].some(shown))
@@ -1379,23 +1717,86 @@ function addresses(items:Settings){
 }
 function compareInventory(before:Inventory,now:Inventory){
   const missing=Object.entries(before).flatMap(([where,keys])=>{
-    if(!now[where]) return [{where,lost:keys}]
+    if(!now[where]){
+      // Earlier narrow captures used the unqualified path for a hidden
+      // select. All of its settings must survive together in one real role.
+      const preserved=where.split("/").length===2 && Object.entries(now).some(([path,fields])=>{
+        if(!path.startsWith(where+"/")) return false
+        const role=path.slice(where.length+1)
+        return keys.every(key=>fields.includes(key.replace("look  ","look "+role+" ")))
+      })
+      return preserved ? [] : [{where,lost:keys}]
+    }
     const found=new Set(now[where])
     const lost=keys.filter(x=>!found.has(x))
     return lost.length ? [{where,lost}] : []
   })
   same(missing,[],"One place missing bindings")
 }
+function requireEarlier(before:Inventory|undefined,path:string):asserts before is Inventory {
+  check(before && Object.keys(before).length,"One place missing earlier inventory",path)
+}
 function inventoryFile(width:Width,group:number,now:Inventory){
   const name="panel-bindings-"+width+"-"+(group+1)+".json"
   const dir=process.env.DESIGN_PICS
   const prior=process.env.T115_BASELINE || (dir && existsSync(join(dir,name)) ? dir : undefined)
-  const before=prior && JSON.parse(readFileSync(join(prior,name),"utf8")) as Inventory
+  const path=prior && join(prior,name)
+  const before:Inventory|undefined=path && existsSync(path) ? JSON.parse(readFileSync(path,"utf8")) : undefined
   if(dir) {
     mkdirSync(dir,{recursive:true})
     writeFileSync(join(dir,prior ? "after-"+name : name),JSON.stringify(now,null,2)+"\n")
   }
-  if(before) compareInventory(before,now)
+  check(dir,"One place needs DESIGN_PICS to keep both inventories",name)
+  requireEarlier(before,path || name)
+  if(width===1280 && group===0){
+    let red=""
+    try { requireEarlier(undefined,name) } catch(e){ red=String(e) }
+    check(red.includes("One place missing earlier inventory"),"One place silently accepted no baseline",red)
+    design.noteBreak("One place","1280 omit the earlier inventory",red)
+  }
+  for(const part of sweepParts.slice(group*groupSize,(group+1)*groupSize).filter(x=>x!=="Section")){
+    for(const device of ["mobile","desktop"]){
+      const prefix=part+"/"+device
+      check(Object.keys(before).some(k=>k===prefix || k.startsWith(prefix+"/")),"One place missing earlier part",{name,prefix})
+    }
+  }
+  writeFileSync(join(dir,"before-"+name),JSON.stringify(before,null,2)+"\n")
+  compareInventory(before,now)
+}
+
+// Names can move between folds. Count a destination only when its field,
+// action or link is exposed, including the selected answer's own controls.
+const requiredDetails:Record<string,string[]>={
+  "part-loading-steps":["Events it sends","Pause and ask"],
+  "part-answers-table":["Small line","Own style","Picture","Size","Next screen","Offer values"]
+}
+function reachableDetails(host:any){
+  const result:string[]=[]
+  const painted=(e:any)=>e.checkVisibility({checkVisibilityCSS:true,checkOpacity:true}) && e.getBoundingClientRect().height>1
+  const action="input:not([type=hidden]),textarea,select,button,a[href],[role=switch],[role=button]"
+  for(const el of host.querySelectorAll("[data-insp-control],[data-insp-group],[data-choice-field],summary,label,.form-label,a,button")){
+    if(!painted(el) || el.matches("[data-insp-readonly],[data-insp-pending]")) continue
+    const group=el.matches("summary,label,.form-label") ? el.parentElement : el
+    const live=(e:any)=>painted(e) && !e.matches(":disabled,[aria-disabled=true]")
+    if(!(el.matches(action) && live(el)) && ![...group.querySelectorAll(action)].some(live)) continue
+    const name=(el.dataset.inspControl || el.dataset.inspGroup || "").split("/").at(-1)
+    const words=el.innerText.trim().split("\n")[0]
+    const caption=(name+" "+words).replaceAll("-"," ")
+    if(/\bevents (it sends|sent)\b|^events$/i.test(caption) || /^Events\b/i.test(words)) result.push("Events it sends")
+    if(/pause (and|&) ask|pause to ask/i.test(caption)) result.push("Pause and ask")
+    if(el.dataset.choiceField==="subtitle" || /small line|subtitle/i.test(caption)) result.push("Small line")
+    if(/own style|answer style/i.test(caption) || /this-answer-s-own-style/.test(el.dataset.inspControl || "")) result.push("Own style")
+    if(/picture or icon|^picture\b/i.test(caption) || /^picture\b/i.test(words)) result.push("Picture")
+    if(/\bsize\b/i.test(caption)) result.push("Size")
+    if(/next screen|screen after/i.test(caption)) result.push("Next screen")
+    if(/value sent to each offer|offer values|values? (per|for|to) offer/i.test(caption)) result.push("Offer values")
+  }
+  return [...new Set(result)]
+}
+function verifyDetails(part:string,seen:Set<string>){
+  const needed=requiredDetails[part] || []
+  const missing=needed.filter(name=>!seen.has(name))
+  check(!missing.length,"Minimal missing detail controls",{part,missing,shown:[...seen]})
 }
 
 // Build the reader once per part. The same DOM measurements drive both
@@ -1418,7 +1819,8 @@ function makeReader(o:ReturnType<typeof walkOptions>,judge:Judge) {
       await paint()
     }
   }
-  const looks=()=>ready("Different here",()=>!all(root(),"[data-here-role],[data-look-status]")
+  const picker=(role?:string,press=false)=>roleChoice(root(),{selector:o.pickers,role,press})
+  const looks=()=>ready("Different here",()=>!picker().busy && !all(root(),"[data-here-role],[data-look-status]")
     .some(e=>e.disabled || /^Loading/.test(e.textContent)))
   const unfold=async()=>{
     if(openFolds(root())) {
@@ -1469,7 +1871,7 @@ function makeReader(o:ReturnType<typeof walkOptions>,judge:Judge) {
       }
       const rows=readSettings(host,o.listRows)
       for(const f of [...readText(host,o.checkoutMessages),...readRings(host,o.editable,sampled)])
-        problems.push([f.rule==="Look" ? "type" : "folds",f.rule+" "+f.says])
+        problems.push([f.rule==="Look" ? "type" : f.rule==="Controls" ? "choices" : "folds",f.rule+" "+f.says])
       const result=readExtras(host,o.extraOptions)
       if(result.spots.length) {
         const body=()=>doc.querySelector(o.frameId)?.contentDocument?.body
@@ -1482,7 +1884,7 @@ function makeReader(o:ReturnType<typeof walkOptions>,judge:Judge) {
       return rows
     }
     let fresh:{size:ReturnType<typeof readSize>; rows:ReturnType<typeof readCommon>}|undefined
-    let folds:string[]=[]
+    let folds:string[]=[],details:string[]=[]
     let found:Settings=[]
     try {
       if(desktop) await device("desktop")
@@ -1490,7 +1892,7 @@ function makeReader(o:ReturnType<typeof walkOptions>,judge:Judge) {
       if(!names.length) throw Error("No panel tabs for "+part+" on "+tab)
       if(desktop && !names.includes("Style")){
         views.push({role:"",items:await otherTabs(names)})
-        return {views,problems,fresh,folds,found}
+        return {views,problems,fresh,folds,found,details}
       }
       const style=desktop || tab==="Style"
       press(style ? "Style" : tab)
@@ -1522,12 +1924,11 @@ function makeReader(o:ReturnType<typeof walkOptions>,judge:Judge) {
         if(!all(body,"input:enabled:not([readonly],[type=hidden]),select:enabled,textarea:enabled,[contenteditable=true],"+actions).length)
           problems.push(["tabs","empty "+tab+" "+body.innerText])
         folds=panelFolds(body,o.listRows)
+        if(part==="part-answers-table" || part==="part-loading-steps") details=reachableDetails(body)
         found=await inspect(o.panel)
       }
       if(style){
-        const picker=()=>all(root(),o.pickers)[0]
-        const roles:string[]=[...picker()?.querySelectorAll("option:enabled") ?? []].map(e=>e.value).filter(Boolean)
-        const initial=picker()?.value || ""
+        const {roles,value:initial}=picker()
         const scope=o.panel+" [data-studio-module=different-here]:not([hidden])"
         // Preserve the first, freshly opened tabs for the current role. For
         // another role, read its other tabs too: the bindings can change.
@@ -1539,18 +1940,28 @@ function makeReader(o:ReturnType<typeof walkOptions>,judge:Judge) {
             await looks()
             await unfold()
           }
-          const changed=!!role && picker()?.value!==role
+          const changed=!!role && (picker().value!==role || picker().bar)
           if(changed){
-            const select=picker()
-            select.value=role
-            for(const event of ["input","change"]) select.dispatchEvent(new win.Event(event,{bubbles:true}))
+            picker(role,true)
             await paint()
             await looks()
             await unfold()
-            if(picker()?.value!==role) throw Error("Different here expected "+role+", saw "+picker()?.value)
+          }
+          if(role){
+            const selected=picker(role)
+            if(selected.value!==role || selected.busy) problems.push(["once",["Different here",role,selected]])
           }
           const groups=()=>all(root(),"[data-look-tab-toggle]")
           const count=groups().length, visited=new Set<string|undefined>(), items:Settings=[]
+          // On panels where the folds can coexist, measure them all together.
+          // If opening one closes a neighbour, visit every accordion state.
+          let opened=false
+          for(const [i,group] of groups().entries()){
+            if(group.getAttribute("aria-expanded")!=="false") continue
+            opened=true
+            groups()[i].click()
+            if(groups().slice(0,i+1).some(b=>b.getAttribute("aria-expanded")==="false")) break
+          }
           for(let i=0;i<Math.max(1,count);i++){
             const group=groups()[i]
             const closed=group?.getAttribute("aria-expanded")==="false"
@@ -1561,7 +1972,7 @@ function makeReader(o:ReturnType<typeof walkOptions>,judge:Judge) {
             }
             if(i && !closed) continue // already measured in the preceding open view
             const rows=desktop ? readSettings(root(),o.listRows) :
-              !i && !closed && !changed && !index ? found : !i ? await inspect(o.panel) :
+              !i && !opened && !closed && !changed && !index ? found : !i ? await inspect(o.panel) :
                 await inspect(doc.querySelector(scope) ? scope : o.panel)
             items.push(...rows.filter(x=>!visited.has(x.group)))
             for(const row of rows) visited.add(row.group)
@@ -1569,12 +1980,12 @@ function makeReader(o:ReturnType<typeof walkOptions>,judge:Judge) {
           views.push({role,items,other:desktop || role!==initial ? await otherTabs(names) : undefined})
         }
       }
-      return {views,problems,fresh,folds,found}
+      return {views,problems,fresh,folds,found,details}
     } finally { if(desktop) await device("mobile") }
   }
 }
 function readerSource(){
-  const readers={readCommon,readSize,openFolds,readSettings,readCanvas,compareSpots,readExtras,panelFolds,readText,readRings}
+  const readers={reachableDetails,roleChoice,readCommon,readSize,openFolds,readSettings,readCanvas,compareSpots,readExtras,panelFolds,readText,readRings}
   const functions=Object.entries(readers).map(([name,fn])=>"const "+name+"=("+fn.toString()+");").join("\n")
   return `(()=>{const __name=f=>f; ${functions}
     return (${makeReader.toString()})(${JSON.stringify(walkOptions())},${design.judgeSource()})
@@ -1594,7 +2005,6 @@ async function allParts(width:Width, group:number, signal:AbortSignal) {
   }
   const attempt = async (key:Metric, work:()=>Promise<unknown>) => { try { await work() } catch(e) { fail(key,e) } }
   const parts = sweepParts.slice(group*groupSize,(group+1)*groupSize).sort((a,b)=>scene(a).localeCompare(scene(b)))
-  await closeEditor()
   // A timed-out sweep must never navigate or close another group's editor.
   let page: Studio | undefined
   for (const [i, part] of parts.entries()) {
@@ -1619,10 +2029,12 @@ async function allParts(width:Width, group:number, signal:AbortSignal) {
         if(!section){ fail("fit",e); fail("common",e) }
       }
       try { checkTabs(width,expected,tabRow,[]) } catch(e){ tabFault(e) }
+      if(part==="part-question-group" && !names.includes("Show when")) fail("common","Required when missing in Show when")
       if(!section) common[keyOf(part)]!.forEach((need,i)=>{ if(need && !names.includes(partTabs[i]!)) fail("common","missing "+partTabs[i]) })
       const bindings=(device:string,views:BindingView[],shared:Settings)=>{
         for(const {role,items:style,other} of views){
           const rows=[...style,...(other ?? shared)]
+          if(role && !style.length) fail("once",["empty Different here",role,device])
           inventory[[part,device,role].filter(Boolean).join("/")]=addresses(rows)
           try { onePlace(rows) } catch(e) { fail("once",e) }
         }
@@ -1631,7 +2043,7 @@ async function allParts(width:Width, group:number, signal:AbortSignal) {
       // including the expanded views, now share one browser round trip.
       await p.keyboard.press("Shift")
       const reader=await p.evaluateHandle(readerSource())
-      const shared:Settings=[]
+      const shared:Settings=[], details=new Set<string>()
       // Read Style last so other tabs still have their original folds when
       // judged, and their bindings are available to the first Style view.
       const order=[...names.filter(n=>n!=="Style"),...names.filter(n=>n==="Style")]
@@ -1645,12 +2057,13 @@ async function allParts(width:Width, group:number, signal:AbortSignal) {
             const result=await reader.evaluate((read:any,request:WalkRequest)=>
               (read as ReturnType<typeof makeReader>)(request),{part,tab,twice,expected})
             const {fresh,problems,found,folds,views}=result
+            for(const name of result.details) details.add(name)
             if(twice) await attempt("press",async()=>noSaves(p))
-            if(desktop){ bindings("desktop",views,[]); continue }
             for(const [key,issue] of problems){
               if(key==="tabs") tabFault(issue)
               else fail(key,issue)
             }
+            if(desktop){ bindings("desktop",views,[]); continue }
             if(fresh){
               try { checkFit(fresh.size,width) } catch(e){ fail("common",e) }
               try { checkCommon(fresh.rows,tab,part) } catch(e){ fail("common",e) }
@@ -1674,6 +2087,7 @@ async function allParts(width:Width, group:number, signal:AbortSignal) {
         }
       } finally { await reader.dispose() }
       where=keyOf(part)
+      try { verifyDetails(part,details) } catch(e){fail("folds",e)}
       if(!section && !names.includes("Style")) bindings("mobile",[{role:"",items:shared}],[])
       await attempt("once",async()=>{onePlace(items); same(stored(p,place.sec),before,"opening changed storage"); noSaves(p)})
     } catch(e) { restart=true; for (const k of Object.keys(report) as Metric[]) fail(k,e) }
@@ -1708,6 +2122,7 @@ function readRings(host:any,fields:string,sampled=new Set<string>()) {
       const insert=e.matches("button") && /\{\s*\+\s*\}|insert a value/i.test([e.innerText,e.title,e.ariaLabel].join(" "))
       if(e.matches("button:not([role=combobox])") && !insert) return false
       const kind=e.closest("[data-studio-colour],[data-look-control=colour]") ? "colour" :
+        e.matches("[data-choice-field],[data-other-field]") ? "answer "+(e.dataset.choiceField || e.dataset.otherField) :
         insert ? "insert" : e.getAttribute("role") || (e.tagName==="INPUT" ? e.type : e.tagName)
       if(sampled.has(kind)) return false
       sampled.add(kind)
@@ -1721,7 +2136,9 @@ function readRings(host:any,fields:string,sampled=new Set<string>()) {
       // borrows its nearest painted parent's visibility.
       let el=n.parentElement
       while(el && css(el).display==="contents") el=el.parentElement
-      if(el?.checkVisibility({checkVisibilityCSS:true,checkOpacity:true})) words.push(n)
+      if(!el?.checkVisibility({checkVisibilityCSS:true,checkOpacity:true})) continue
+      const r=el.getBoundingClientRect(), style=css(el)
+      if(r.width>1 && r.height>1 && !/^inset\((?:50|100)%/.test(style.clipPath) && !/^rect\(0px, 0px, 0px, 0px\)/.test(style.clip)) words.push(n)
     }
     // Distance to the outside edge. Zero (or negative) is still a ring.
     const ring=(e:any)=>{
@@ -1740,18 +2157,21 @@ function readRings(host:any,fields:string,sampled=new Set<string>()) {
       const path=[]
       for(let a=box.parentElement;a;a=a.parentElement) {keep(a);path.push(a)}
       box.scrollIntoView({block:"center",behavior:"instant"})
-      const borders=[box,...path].map(e=>css(e).borderColor)
       box.focus({preventScroll:true})
       for(const a of doc.getAnimations()) if(a instanceof win.CSSTransition) a.finish()
       const colour=box.closest("[data-studio-colour],[data-look-control=colour]")
       const target=[colour,box,...path].find(e=>e && Number.isFinite(ring(e)))
       const problem=(why:string,data:unknown)=>out.push({rule:"Phone and computer",says:"focus "+name+" "+why+" "+JSON.stringify(data)})
-      if(doc.activeElement!==box || !target) {
-        if(doc.activeElement!==box || ![box,...path].some((e,i)=>css(e).borderColor!==borders[i] && parseFloat(css(e).borderTopWidth)>0))
-          problem("no visible ring",{element:box.outerHTML.split(">")[0],active:doc.activeElement?.tagName})
+      if(!box.isConnected || doc.activeElement!==box || !target) {
+        problem("no visible ring or focus replaced",{element:box.outerHTML.split(">")[0],connected:box.isConnected,active:doc.activeElement?.tagName})
         box.blur()
         continue
       }
+      const style=css(target)
+      const inside=style.outlineWidth==="2px" && style.outlineOffset==="-2px" && style.outlineStyle!=="none" ||
+        style.boxShadow.split(/, (?![^()]*\))/).some((layer:string)=>layer.includes("inset") && /0px 0px 0px 2px/.test(layer))
+      if(!inside || ring(target)>0 || colour && target!==colour)
+        problem("need a 2px inside ring",{outline:style.outline,offset:style.outlineOffset,shadow:style.boxShadow,wholeColour:!colour || target===colour})
       const r=target.getBoundingClientRect(), d=ring(target)
       const l=r.left-d,t=r.top-d,b=r.bottom+d,right=r.right+d
       for(let a=target.parentElement;a;a=a.parentElement) {
@@ -1842,7 +2262,14 @@ function readText(host:any,messages:string) {
     const painted = (e:any) => e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) && e.getBoundingClientRect().width>1
     const visibleText=(el:any)=>{
       while(el && css(el).display==="contents") el=el.parentElement
-      return el?.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})
+      if(!el?.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) return false
+      for(let a=el;a && a!==host;a=a.parentElement){
+        const s=css(a)
+        if(s.display==="contents") continue
+        const r=a.getBoundingClientRect()
+        if(r.width<=1 || r.height<=1 || /^inset\((?:50|100)%/.test(s.clipPath) || /^rect\(0px, 0px, 0px, 0px\)/.test(s.clip)) return false
+      }
+      return true
     }
     const clean = (s:string) => s.replace(/\(\d+\)\s*$/,"").replace(/[^\p{L}\p{N}]+/gu," ").trim().toLowerCase()
     for (const h of host.querySelectorAll("details[open]>summary,button[aria-expanded=true]:is([data-insp-fold],[data-fold],[data-design=fold],[data-look-tab-toggle])")) {
@@ -1875,7 +2302,7 @@ function readText(host:any,messages:string) {
       // Operators can pan their own single-line values, including image URLs.
       // A placeholder, a fixed list and a colour must still fit.
       const typed=box.value || (box.isContentEditable && box.innerText)
-      if(typed && !box.readOnly && !box.disabled && (box.tagName==="INPUT" || /^data:image\//i.test(typed)) &&
+      if(typed && !box.readOnly && !box.disabled && !box.closest("[data-insp-entry=part-create-account]") && (box.tagName==="INPUT" || /^data:image\//i.test(typed)) &&
           !box.closest("[data-studio-colour],[data-look-control=colour]")) continue
       const text:string=box.value || box.placeholder || box.innerText || ""
       if(!text) continue
@@ -1892,27 +2319,59 @@ function readText(host:any,messages:string) {
           left:box.scrollLeft,top:box.scrollTop,width:box.clientWidth,total:box.scrollWidth})})
     }
     const buttons=[...host.querySelectorAll("button,[role=button]")].filter(painted)
-    const tools=buttons.filter(e=>/\{\s*\+\s*\}|insert a value/i.test([e.innerText,e.title,e.ariaLabel].join(" ")) || /^Format\b/.test(e.innerText.trim()))
+    const inserts=(e:any)=>e.matches("[data-l1-value-button]") || /\{\s*\+\s*\}|insert (?:a )?value\b/i.test([e.innerText,e.title,e.ariaLabel].join(" "))
+    const tools=buttons.filter(e=>inserts(e) || /^Format\b/.test(e.innerText.trim()))
+    const paired=new Map<any,any[]>()
+    for(const entry of host.querySelectorAll('[data-insp-entry]:is([data-insp-entry=part-headline],[data-insp-entry=part-subheadline],[data-insp-entry=part-text],[data-insp-entry=part-highlight],[data-insp-entry=part-legal],[data-insp-entry=part-table],[data-insp-entry=part-beforeafter],[data-insp-entry=part-answer-toast])')){
+      for(const el of entry.querySelectorAll("button,select,label,summary,.form-label")){
+        if(painted(el) && /^Format of a value\b/i.test((el.selectedOptions?.[0]?.label || el.innerText).trim()))
+          out.push({rule:"Controls",says:"second Format of a value tool on "+entry.dataset.inspEntry})
+      }
+    }
     const rect=(e:any)=>e.getBoundingClientRect()
     for(const tool of tools) {
       const r=rect(tool), middle=(r.top+r.bottom)/2
       const sameLine=(e:any)=>rect(e).top<middle && rect(e).bottom>middle
       let parent=tool.parentElement, box
-      while(parent && host.contains(parent)) {
+      const target=tool.dataset.dynVarTarget || tool.previousElementSibling?.dataset.dynVarTarget
+      if(target){
+        const owners=boxFields.filter(e=>e.id===target)
+        if(owners.length===1) box=owners[0]
+      }
+      while(!box && parent && host.contains(parent)) {
         const fields=boxFields.filter(e=>parent.contains(e))
         box=fields.filter(e=>sameLine(e) && rect(e).left<r.left)
           .sort((a,b)=>rect(b).right-rect(a).right)[0] ?? fields.filter(e=>rect(e).bottom<=middle).at(-1)
         if(box) break
         parent=parent.parentElement
       }
-      if(!box) continue
+      if(!box){
+        if(target && tool.closest("[data-insp-entry=part-rating]")) out.push({rule:"Look",says:"Rating tools above their box"})
+        continue
+      }
+      if(!paired.has(box)) paired.set(box,[])
+      paired.get(box)!.push(tool)
       const field=rect(box), below=!sameLine(box)
       const peer=tools.filter(e=>parent.contains(e) && e!==tool && sameLine(e) && rect(e).left<r.left)
         .sort((a,b)=>rect(b).right-rect(a).right)[0]
       const gap=r.top-field.bottom
-      const apart=peer ? r.left-rect(peer).right : below ? 4 : r.left-field.right
+      const apart=peer && (below || rect(peer).left>=field.right-1) ? r.left-rect(peer).right : below ? 4 : r.left-field.right
       if((below && Math.abs(gap-6)>.5) || Math.abs(apart-4)>.5)
         out.push({rule:"Look",says:"text tools need 6px below and 4px apart "+JSON.stringify({tool:tool.innerText,below,gap,apart})})
+    }
+    for(const box of boxFields){
+      if(box.hasAttribute("data-dyn-spans") && !box.disabled && !box.readOnly && !paired.has(box))
+        out.push({rule:"Controls",says:"need one {+} and Format for "+(box.ariaLabel || box.id)+" saw neither"})
+    }
+    for(const [box,pair] of paired){
+      if(!pair.some(e=>e.matches("[data-l1-value-button],[data-l1-format-button],[data-dyn-var-target]"))) continue
+      if(pair.length!==2 || !inserts(pair[0]) || pair[1].innerText.trim()!=="Format")
+        out.push({rule:"Controls",says:"need one {+} and Format for "+(box.ariaLabel || box.id)+" saw "+JSON.stringify(pair.map(e=>e.innerText))})
+      else {
+        const a=rect(pair[0]),b=rect(pair[1])
+        if(Math.abs(b.left-a.right-4)>.5 || Math.abs(a.top-b.top)>.5)
+          out.push({rule:"Look",says:"text tools are not 4px apart on one line "+JSON.stringify({left:a.right,right:b.left,top:[a.top,b.top]})})
+      }
     }
     for(const el of host.querySelectorAll("label,.form-label,span,legend,[data-design=label]")) {
       if(el.innerText.trim()!=="Activity" || !visibleText(el)) continue
@@ -1944,14 +2403,158 @@ function readText(host:any,messages:string) {
       const rows = size/line, full = Math.floor((size+1)/line)
       const bottom = size+box.scrollTop
       const partial = overflow && !single && Math.abs(bottom - Math.round(bottom/line)*line)>1
-      const badMessage = long && (single || rows>4+1/line || overflow && (full!==4 || !/auto|scroll/.test(s.overflowY)))
+      const badMessage = !!box.closest(messages) && (long && single || overflow || box.scrollTop>0 ||
+        !single && text.split("\n").length*line>size+1)
       if (full<1 || partial || badMessage) {
         const name = box.ariaLabel || box.closest("[data-insp-control]")?.dataset.inspControl || box.id
-        out.push({rule:"Phone and computer",says:(badMessage ? "message must show up to four whole lines then scroll" : "cut text line")+
+        out.push({rule:"Phone and computer",says:(badMessage ? "message must grow to fit all lines" : "cut text line")+
           " "+JSON.stringify({name,text,size,line,rows,scrollTop:box.scrollTop,scrollHeight:box.scrollHeight,clientHeight:box.clientHeight,overflow:s.overflowY})})
       }
     }
     return out
+}
+// The same ascenders and descenders repeat five times. Measure actual ink
+// inside the border so a white mask cannot pass by reporting a tall box.
+async function paintedLines(field:Locator){
+  const png=(await field.screenshot({animations:"disabled",scale:"css"})).toString("base64")
+  const result=await field.evaluate(async(e:any,bytes:string)=>{
+    const doc=e.ownerDocument, win=doc.defaultView
+    const bitmap=await win.createImageBitmap(new win.Blob([Uint8Array.from(win.atob(bytes) as string,c=>c.charCodeAt(0))],{type:"image/png"}))
+    const c=doc.createElement("canvas")
+    c.width=bitmap.width;c.height=bitmap.height
+    const g=c.getContext("2d")
+    g.drawImage(bitmap,0,0);bitmap.close()
+    const px=g.getImageData(0,0,c.width,c.height).data
+    const bands:number[]=[],ink:number[]=[]
+    let active=false
+    for(let y=3;y<c.height-3;y++){
+      let count=0
+      for(let x=6;x<c.width-6;x++){
+        const i=4*(y*c.width+x)
+        if(px[i]+px[i+1]+px[i+2]<530 && px[i+3]>128) count++
+      }
+      if(count>=2){
+        if(!active){bands.push(0);ink.push(0)}
+        bands[bands.length-1]!++
+        ink[ink.length-1]!+=count
+      }
+      active=count>=2
+    }
+    return {bands,ink,width:c.width,height:c.height}
+  },png)
+  const {bands,ink}=result
+  check(bands.length===5 && Math.min(...bands)>=Math.max(...bands)-1 && Math.min(...ink)>=.85*Math.max(...ink),
+    "Phone and computer five whole painted lines",result)
+}
+function messageMetrics(e:any){
+  const s=e.ownerDocument.defaultView.getComputedStyle(e), top=e.scrollTop
+  e.scrollTop=e.scrollHeight
+  const end=e.scrollTop
+  e.scrollTop=top
+  const height=e.getBoundingClientRect().height
+  const size=height-parseFloat(s.borderTopWidth)-parseFloat(s.borderBottomWidth)-parseFloat(s.paddingTop)-parseFloat(s.paddingBottom)
+  const line=parseFloat(s.lineHeight) || parseFloat(s.fontSize)*1.2
+  return {top,end,height,lines:size/line,line,overflow:e.scrollHeight>e.clientHeight+1,focused:e.matches(":focus-within")}
+}
+async function toastLabels(p:Studio,answers:string[]){
+  const labels=visible(area(p),'.l2-message-row label,.l2-message-row .form-label,[data-l2="after-messages"] label')
+  const measure=async()=>{
+    const shown=await labels.evaluateAll((els:any[])=>els.map(e=>({
+      words:e.innerText.trim(),title:e.title || e.querySelector("[title]")?.title || ""
+    })))
+    for(const answer of answers){
+      const words="Message: "+answer.slice(0,24)+(answer.length>24 ? "…" : "")
+      const rows=shown.filter(row=>row.words===words)
+      check(rows.length===1 && (answer.length<=24 || [answer,"Message: "+answer].includes(rows[0]!.title)),
+        "Words answer toast "+words,shown)
+    }
+  }
+  await proveFault(p,"Words","replace answer caption with Message for","Words answer toast",labels.first(),e=>{
+    const nodes=[...e.childNodes]
+    e.textContent="Message for 1 m"
+    return ()=>e.replaceChildren(...nodes)
+  },measure)
+}
+async function localLabel(p:Studio){
+  const row=visible(area(p),"[data-choice-row]").first()
+  const field=row.locator('[data-choice-field="label"]')
+  const error=row.getByText(exact("Enter a label.")).filter({visible:true})
+  await field.fill("")
+  await field.press("Tab");await idlePaint(p)
+  await design.picture(p,"panel-answers-refused")
+  const measure=async()=>{
+    const r=await field.boundingBox(), errors=await error.evaluateAll((els:any[])=>els.map(e=>e.getBoundingClientRect().toJSON()))
+    check(r && errors.length===1 && errors[0].top>=r.y+r.height-1 && errors[0].left<r.x+r.width &&
+      errors[0].right>r.x && !/\b(?:q_|prompt\d+|answer\d+|option_)\w*/i.test(await row.innerText()),
+      "Words correction below Label",{r,errors,text:await row.innerText()})
+    same(await area(p).getByText(exact("Enter a label.")).filter({visible:true}).count(),1,"only bad row has correction")
+  }
+  await proveFault(p,"Words","hide the local Label correction","correction below Label",error,hideProbe,measure)
+  await field.fill("Morning")
+  await idlePaint(p)
+  same(await error.count(),0,"Label correction stays while typing")
+  noSaves(p)
+}
+async function accountLabels(p:Studio){
+  const heading=visible(area(p),"th,[role=columnheader]").filter({hasText:exact("Label")}).first()
+  const column=await heading.count() ? await heading.evaluate((e:any)=>[...e.parentElement.children].indexOf(e)+1) : 0
+  const fields=column ? visible(heading.locator("xpath=ancestor::table[1]"),"tr > :nth-child("+column+") :is(input:not([type=hidden]),textarea)") :
+    visible(area(p),'input[data-account-path*="label" i],input[aria-label*="label" i]')
+  same(await fields.count(),4,"four account Label boxes "+await seen(area(p)))
+  for(const field of await fields.all()){
+    await field.fill("Morning")
+    await field.press("Tab")
+  }
+  await idlePaint(p)
+  const measure=async()=>{
+    const boxes=await fields.evaluateAll((els:any[])=>els.map(e=>({value:e.value,left:e.scrollLeft,width:e.clientWidth,total:e.scrollWidth})))
+    check(boxes.length && boxes.every(b=>b.value==="Morning" && !b.left && b.total<=b.width+1),"Phone and computer Morning cut",boxes)
+    same((await panelText(p,panel)).filter(f=>f.says.includes("Morning")),[],"Phone and computer Morning cut")
+  }
+  await proveFault(p,"Phone and computer","cut Morning in account label","Morning cut",fields.first(),e=>{
+    const css=e.style.cssText
+    e.style.cssText+=";min-width:0!important;max-width:24px!important;width:24px!important"
+    return ()=>{e.style.cssText=css}
+  },measure)
+  await design.picture(p,"panel-account-labels")
+  noSaves(p)
+}
+async function paletteNames(p:Studio,screen:Screen){
+  const boxes=visible(area(p),colourSelector).filter({hasNot:p.locator(colourSelector)})
+  const measure=async()=>{
+    const values=await boxes.evaluateAll((els:any[])=>els.map(box=>{
+      const name=box.closest("tr")?.querySelector("th,[scope=row],td:first-child")?.innerText.trim()
+      const g=box.ownerDocument.defaultView
+      const painted=(e:any)=>e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) &&
+        e.getBoundingClientRect().width>1 && !/rgba\([^)]*, 0\)/.test(g.getComputedStyle(e).color)
+      const fields=[...box.querySelectorAll("input:not([type=color],[type=hidden]),span,b,output,div,select")].filter(painted)
+      const control=fields.find(e=>e.tagName==="INPUT" && (e.value || e.placeholder)) ||
+        fields.find(e=>!e.children.length && /[a-z]/i.test(e.innerText)) || fields.find(e=>e.tagName==="SELECT")
+      const value=control?.selectedOptions?.[0]?.label || control?.value || control?.placeholder || control?.innerText.trim()
+      return {name,value,cut:!control || control.scrollWidth>control.clientWidth+1}
+    }))
+    const names=screen==="panel-section-all" ? roleNames : ["Brand","Card","Text"]
+    for(const name of names){
+      const row=values.find(x=>x.name===name)
+      check(row && !row.cut && (name==="Brand" ? /^#005cab$/i.test(row.value) : row.value==="Theme"),
+        "Phone and computer palette value "+name,values)
+    }
+  }
+  const target=boxes.and(area(p).locator("tr :is("+colourSelector+")")).last()
+  await proveFault(p,"Phone and computer","hide a palette box","palette value",target,hideProbe,measure)
+}
+async function roleProbe(p:Studio){
+  const host=area(p), options={selector:pickers}
+  const initial=await host.evaluate(roleChoice,options)
+  const measure=async()=>{
+    const live=await host.evaluate(roleChoice,options)
+    check(live.roles.length>0 && live.roles.includes("info_card") && live.roles.length===initial.roles.length,
+      "One place missing Card role",live)
+  }
+  await proveFault(p,"One place","remove the Card role option","missing Card role",host.locator(pickers).first(),e=>{
+    const option=[...e.options].find(o=>o.value==="info_card")
+    option.disabled=true;return ()=>{option.disabled=false}
+  },measure)
 }
 async function openMessages(p:Studio) {
   const groups = visible(area(p),'details:not([open]):has('+checkoutMessages+') > summary')
@@ -2158,7 +2761,7 @@ async function inspect(p:Studio, screen:Screen, rule:Rule, baseline:design.Findi
   }
   if (rule==="Controls" && root===panel) same(Object.values(await extras(p)).flat(),[],rule)
   if (root===panel && rule==="Phone and computer") same(await rings(p,root),[],rule)
-  if (root===panel && (rule==="Words" || rule==="Phone and computer" || rule==="Look"))
+  if (root===panel && (rule==="Words" || rule==="Phone and computer" || rule==="Look" || rule==="Controls"))
     same((await panelText(p,root)).filter(f=>f.rule===rule),[],rule)
   same(baseline.filter(f=>f.rule===rule),[],rule)
 }
