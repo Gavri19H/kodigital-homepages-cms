@@ -55,10 +55,12 @@ function measure(o: Region): Finding[] {
     if (mine(e) || e.matches("input, select, textarea")) continue;
     const t = (isLabel(e) ? whole(e, true) : own(e)).replace(/"[^"]*"|“[^”]*”/g, "…"); // words in quotation marks are the person's own
     if (!t) continue;
-    if (isLabel(e) && words(t) > 3) say("Words", `label of ${words(t)} words: ${t}`);
+    const caption = e.closest("[data-insp-entry=part-answers-table]") && e.matches("summary,[data-insp-fold],[data-design=fold]") ?
+      t.replace(/^(Answer (?:details|style)): .+$/i, "$1") : t;
+    if (isLabel(e) && words(caption) > 3) say("Words", `label of ${words(t)} words: ${t}`);
     else if (e.matches("[role=tab]") && words(t) > 3) say("Words", `tab of ${words(t)} words: ${t}`);
     else if (words(t) > 12) say("Words", `a paragraph of ${words(t)} words: ${t.slice(0, 60)}`);
-    else if (words(t) > 3 && !e.matches("button, a, b, [role=tab]")) {
+    else if (words(caption) > 3 && !e.matches("button, a, b, [role=tab]")) {
       const range = document.createRange(); range.selectNodeContents(e);
       const lines = new Set([...range.getClientRects()].map(r => Math.round(r.top))).size;
       if (lines > 1) say("Words", `a hint on ${lines} lines: ${t.slice(0, 60)}`);
@@ -75,6 +77,7 @@ function measure(o: Region): Finding[] {
   const drawn = (e: Element) => { const a = getComputedStyle(e, "::after"); return e.matches("button[role=switch]") && near(parseFloat(a.width), 26) && near(parseFloat(a.height), 15); };
   const kind = (e: Element): string => {
     if (drawn(e)) return "";
+    if (e.matches("button") && /^(Apply a saved look|Save this look)$/i.test(e.textContent.trim())) return "button";
     if (e.matches(".tile, .studio-part-tiles [data-part-id], button")&&(!e.matches("button") || e.matches(".tile, .studio-part-tiles [data-part-id]") || [...e.querySelectorAll("[data-insp-drawing]")].some(seen))) return "tile"; // a drawing nobody sees makes no tile
     if (e.matches("[role=tab], .a-tabs > b, .ltabs > b, .qt1 > b, .qt2 > b")) return "tab";
     if (e.matches("select, textarea, input:not([type=checkbox], [type=radio], [type=color], [type=range], [type=file], [type=hidden]), .inp")) return e.matches("[type=number], .num, .cond *, [data-design=condition] *, [data-l12-rule] *") || px(getComputedStyle(e).width) < 60 ? "number" : "box";
@@ -209,6 +212,8 @@ function measure(o: Region): Finding[] {
       return rects.length ? { left: Math.min(...rects.map(r => r.left)), right: Math.max(...rects.map(r => r.right)) } : null;
     };
     const columns = cells(heads), edges = columns.map(bounds);
+    const splitWords = table.closest("[data-insp-entry=part-text]") &&
+      columns.slice(0,3).map(c => c.innerText.trim().toLowerCase()).join("/") === "words/how/colour";
     columns.forEach((cell,i) => {
       const style = getComputedStyle(cell), start = box(cell).left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft);
       if (edges[i] && !near(start,edges[i].left)) say("Phone and computer", `head ${cell.innerText} at ${edges[i].left}, expected left at ${start}`);
@@ -217,11 +222,28 @@ function measure(o: Region): Finding[] {
       const fields = cells(row);
       if (fields.length !== columns.length || fields.some(c => c.colSpan > 1)) continue;
       const spans = row === heads ? edges : fields.map(bounds);
+      if (splitWords && row !== heads) {
+        const remove = [...row.querySelectorAll("button")].find(b => seen(b) && /^remove$/i.test(b.innerText.trim()));
+        // Words is a text node next to Remove. Its cell spans the whole first line.
+        const walker = document.createTreeWalker(fields[0], NodeFilter.SHOW_TEXT), range = document.createRange();
+        let words: DOMRect | undefined;
+        for (let n; (n=walker.nextNode());) {
+          if (!n.data.trim() || n.parentElement.closest("button,select,option") || !seen(n.parentElement)) continue;
+          range.selectNodeContents(n);
+          words = range.getBoundingClientRect();
+          if (words.width) break;
+        }
+        const how = box(fields[1]), colour = box(fields[2]);
+        if (!words || !remove || Math.min(words.bottom,box(remove).bottom) <= Math.max(words.top,box(remove).top) ||
+            words.right > box(remove).left || Math.min(how.top,colour.top) < Math.max(words.bottom,box(remove).bottom) ||
+            !near(how.top,colour.top) || Math.abs(how.width-colour.width)>1)
+          say("Phone and computer","highlighted words need Words and Remove above equal How and Colour boxes "+JSON.stringify(fields.map(box)));
+      }
       spans.forEach((span, i) => {
         if (!span) return;
         const start = edges[i]?.left, gap = span.left - spans[i-1]?.right;
         if (start != null && !near(start, span.left)) say("Phone and computer", `head ${columns[i].innerText} at ${start}, column at ${span.left}`);
-        if (gap < 7.5) say("Phone and computer", `gap before ${columns[i].innerText} is ${gap}px, need 8px`);
+        if (!(splitWords && i === 1) && gap < 7.5) say("Phone and computer", `gap before ${columns[i].innerText} is ${gap}px, need 8px`);
       });
     }
   }

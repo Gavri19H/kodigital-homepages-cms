@@ -11,6 +11,7 @@ import {
 import { markOlderEngine } from "./helpers/dyn-look-engine-marker"
 import { loadFixture, type Fixture, type FixtureIds } from "./helpers/dyn-look-p05-fixture-load"
 import { MAP_ROWS } from "../src/public/leadgen/look/map"
+import { previewRequestBody } from "../src/admin/leadgen/studio/preview"
 const mapping = new Map(MAP_ROWS.map(row => [row.control, row]))
 const widths = [1280, 390] as const
 const groupCount = 8
@@ -143,7 +144,7 @@ for (const width of widths) describe(width + "px", () => {
     const row = await reveal(p,"Show as")
     same((await visible(row,options).allInnerTexts()).map(t=>t.trim()),["A screen","A pop-up"],"Show as")
   })
-  for (const [row,title] of [[6,"single colour box"],[7,"invalid Brand on blur"],[8,"repeat Brand"],[9,"band Title keeps Button text on discard"]] as const)
+  for (const [row,title] of [[6,"single colour box"],[7,"invalid Brand on blur"],[8,"repeat Brand"],[9,"band Title keeps older colour on discard"]] as const)
     caseOf("T115.2 row "+row+" "+title,async()=>{
       const p = await colours(width,true)
       const colour = async (name:string, hex:string) => same((await value(p,name)).toUpperCase(),hex,name)
@@ -174,21 +175,30 @@ for (const width of widths) describe(width + "px", () => {
         noSaves(p); await reopen(p)
         same(stored(p),before,"discard changed storage")
         await showColours(p,true); await colour("Brand","#005CAB")
-        // The band inherits Button text even though the older featureColor is still stored.
+
         await selectPart(p,"Title","Style"); await awaitLooks(p)
-        const box = await colourBox(p,"Text colour")
-        await expect.poll(async () => box.evaluate((e:any) => {
-          const shown = (x:any) => x.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) &&
-            x.getBoundingClientRect().width > 1 && !/rgba\(.*?, 0\)$/.test(e.ownerDocument.defaultView.getComputedStyle(x).color)
-          const input = [...e.querySelectorAll("input:not([type=color],[type=hidden])")].find(shown)
-          if (input?.value) return input.value.trim()
-          const words = [...e.querySelectorAll("span,b,output,div")].find(x => shown(x) && !x.children.length && /\p{L}/u.test(x.innerText))
-          const list = [...e.querySelectorAll("select")].find(shown)
-          return words?.innerText.trim() || input?.placeholder || list?.selectedOptions[0]?.label || e.innerText.trim()
-        }),{message:"Text colour after discard"}).toBe("Button text")
+        await colour("Text colour","#123456")
       }
       noSaves(p)
     })
+  caseOf("T115.2 row 9 unmodified band inherits Button text on discard",async()=>{
+    const p=await windowFor(width,placeOf("band_title"),"band_title")
+    await selectPart(p,"Title","Style"); await awaitLooks(p)
+    await enter(p,"Text colour","#2FA66A")
+    noSaves(p); await reopen(p)
+    await selectPart(p,"Title","Style"); await awaitLooks(p)
+    const box = await colourBox(p,"Text colour")
+    await expect.poll(async () => box.evaluate((e:any) => {
+      const shown = (x:any) => x.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) &&
+        x.getBoundingClientRect().width > 1 && !/rgba\(.*?, 0\)$/.test(e.ownerDocument.defaultView.getComputedStyle(x).color)
+      const input = [...e.querySelectorAll("input:not([type=color],[type=hidden])")].find(shown)
+      if (input?.value) return input.value.trim()
+      const words = [...e.querySelectorAll("span,b,output,div")].find(x => shown(x) && !x.children.length && /\p{L}/u.test(x.innerText))
+      const list = [...e.querySelectorAll("select")].find(shown)
+      return words?.innerText.trim() || input?.placeholder || list?.selectedOptions[0]?.label || e.innerText.trim()
+    }),{message:"Text colour after discard"}).toBe("Button text")
+    noSaves(p)
+  })
   sampleCase("T115.2 row 6 Different here Text colour has its own menu","Title","Style",async p=>{
     await awaitLooks(p)
     const box=await colourBox(p,"Text colour")
@@ -203,6 +213,46 @@ for (const width of widths) describe(width + "px", () => {
       buttons.forEach(b=>b.style.setProperty("display","none","important"))
       return ()=>buttons.forEach((b,i)=>{b.style.cssText=old[i]})
     },checkMenu)
+  })
+  sampleCase("T115.2 row 6 Different here omits Add to theme","Title","Style",async p=>{
+    await awaitLooks(p)
+    const box=await colourBox(p,"Text colour")
+    await enter(p,"Text colour","#2FA66A")
+    await awaitLooks(p)
+    const trigger=visible(box,"button,summary,[role=button]").filter({hasText:/^\s*(?:⋯|…|\.{3})\s*$/}).first()
+    const opener=await trigger.isVisible() ? trigger : visible(box,"summary,button,[role=button]").first()
+    await opener.click()
+    await idlePaint(p)
+    const measure=async()=>{
+      const expanded=await opener.getAttribute("aria-expanded")
+      if(expanded!==null)same(expanded,"true","Controls colour menu did not open")
+      const stray=visible(p,"button,[role=menuitem],[data-insp-add-colour]").filter({hasText:/^Add to theme$/i})
+      same(await stray.allInnerTexts(),[],"Controls disconnected Add to theme")
+      same(await visible(box,"[data-insp-add-colour]").count(),0,"Controls disconnected Add to theme")
+    }
+    await proveFault(p,"Controls","expose inert Add to theme","disconnected Add to theme",box,e=>{
+      const action=e.ownerDocument.createElement("button")
+      action.textContent="Add to theme"
+      e.after(action)
+      return ()=>action.remove()
+    },measure)
+  })
+  caseOf("T115.2 row 6 Title colour spot matches Card colour",async()=>{
+    const spot=async(p:Studio,label:string)=>visible(await colourBox(p,label),
+      "input[type=color],[data-look-spot],[data-insp-swatch],[data-look-swatch],[data-colour-spot],[data-design=swatch]").first()
+    const size=async(el:Locator)=>el.evaluate((e:any)=>{const r=e.getBoundingClientRect();return [r.width,r.height]})
+    const card=await pick(width,"Card","Style")
+    await awaitLooks(card)
+    const expected=await size(await spot(card,"Card colour"))
+    const p=await pick(width,"Title","Style")
+    await awaitLooks(p)
+    const title=await spot(p,"Text colour")
+    await proveFault(p,"Look","stretch colour spot into a strip","Title colour spot",title,e=>{
+      const old=e.style.cssText
+      e.style.setProperty("min-width","90px","important")
+      return ()=>{e.style.cssText=old}
+    },async()=>same(await size(title),expected,"Look Title colour spot"))
+    noSaves(p)
   })
   caseOf("T115.2 row 9 discard both colours on a plain Title",async()=>{
     const p=await windowFor(width,placeOf("plain_title"),"plain_title")
@@ -299,6 +349,9 @@ for (const width of widths) describe(width + "px", () => {
     const p=await timingTitle(width,"edit")
     await timingEdit(p)
   })
+  caseOf("T115.2 row 11 failed Desktop read cannot reset Phone",async()=>failedDesktop(await timingTitle(width,"edit")))
+  caseOf("T115.3 row 9 focused original Card field survives its read",async()=>focusedCard(await live(width)))
+  caseOf("T115.3 row 9 combined refusal finds the named setting",async()=>namedRefusal(await live(width)))
   caseOf("T115.2 row 11 late Title read while typing Wait",async()=>lateTiming(await timingTitle(width,"edit")))
   caseOf("T115.2 row 11 last Wait wins across two Timing openings",async()=>lateTiming(await timingTitle(width,"edit"),true))
   caseOf("T115.2 row 11 first Desktop press while changing Wait",async()=>directDesktop(await timingTitle(width,"edit")))
@@ -380,6 +433,7 @@ for (const width of widths) describe(width + "px", () => {
     await cardStyle(p,1); await toggle(p,"Spacing"); await oneValue(p,"Top padding","7")
   })
   for (const part of ["part-checkout","part-addon-offer"]) {
+    caseOf("T115.4 row 2 "+keyOf(part)+" message height settles without field-sizing",async()=>fallbackMessages(width,part))
     sampleCase("T115.4 row 2 "+keyOf(part)+" whole message lines after blur",part,"Content",async p=>{
       await unfoldAll(p)
       const field = messageBox(p)
@@ -450,7 +504,7 @@ for (const width of widths) describe(width + "px", () => {
       fields[0].value="Message {site name}1";fields[1].value="Message 2"
       return ()=>{fields[0].value=a;fields[1].value=b}
     },measure)
-    same((await panelText(p,panel)).filter(f=>/text tools|one \{\+\}/.test(f.says)),[],"Loading message spacing")
+    same((await panelText(p,panel)).filter(f=>/text tools|one \{\+\}|step actions/.test(f.says)),[],"Loading message spacing")
   })
   caseOf("T115.4 row 2 long answer in message label",async()=>{
     const p=await windowFor(width,placeOf("long_toast"),"long_toast")
@@ -484,6 +538,40 @@ for (const width of widths) describe(width + "px", () => {
       if(width===1280) await proveBreak(page, screen, rule, measure)
       await measure()
     })
+    if(screen==="panel-content") caseOf("T115.3 row 1 rendered Button binding is reachable",async()=>{
+      const root=area(page), key="part-button/content/label"
+      const label=visible(root,'[data-insp-control="part-button/content/label"] [data-insp-input]').first()
+      await proveFault(page,"One place","leave the binding but hide the Label field","unreachable Button label",label,hideProbe,async()=>{
+        const shown=await root.evaluate(disclosedEditors,false)
+        check(shown.includes(key),"One place unreachable Button label",shown)
+      })
+    })
+    if(screen==="panel-style") caseOf("T115.3 row 1 missing every preset is detected",async()=>{
+      const target=visible(area(page),'[data-insp-control="part-card/style/background"]').first()
+      const measure=async()=>{
+        const rows=(await settings(page)).filter(x=>x.id==="part-card/style/background")
+        check(rows.length,"Background not reachable",await seen(area(page)))
+        choiceCoverage(rows)
+      }
+      await proveFault(page,"One place","empty every Background alternative","lost choices",target,e=>{
+        const fields=[...e.querySelectorAll("option,[data-insp-option],button[aria-pressed],[role=radio]")]
+        const old=fields.map(b=>b.disabled)
+        fields.forEach(b=>{b.disabled=true})
+        return ()=>fields.forEach((b,i)=>{b.disabled=old[i]})
+      },measure)
+    })
+    if(screen==="panel-content") caseOf("T115.3 row 1 visitor draft stays identical",async()=>{
+      const before=await visitorDraft(page)
+      await proveFault(page,"One place","change a Text line only in the rendered draft","visitor draft changed",area(page),e=>{
+        const api=e.ownerDocument.defaultView.__LG_INSPECTOR__.studio, original=api.draftSection
+        api.draftSection=function(){
+          const copy=JSON.parse(JSON.stringify(original.call(this)))
+          copy.content.components.find((n:any)=>n.type==="TextBlock").props.text="Changed behind the inspector"
+          return copy
+        }
+        return ()=>{api.draftSection=original}
+      },async()=>sameVisitor(before,await visitorDraft(page)))
+    })
     if(screen==="panel-content") caseOf("T115.3 row 1 compare base catalogue and stored bindings",async()=>baseInventory(page))
     if(screen==="panel-content") caseOf("T115.2 row 2 one text tool pair per field",async()=>{
       const pair=visible(area(page),"[data-l1-format-button]").first()
@@ -507,6 +595,35 @@ for (const width of widths) describe(width + "px", () => {
     if(screen==="panel-toast") caseOf("T115.4 row 2 message labels name each answer",async()=>toastLabels(page,["1 m","2 m"]))
     if(screen==="panel-section-colours" || screen==="panel-section-all")
       caseOf("T115.2 row 6 Theme fits the "+screen+" boxes",async()=>paletteNames(page,screen))
+    if(screen==="panel-folds") caseOf("T115.4 row 2 a dot names its setting",async()=>{
+      await proveFault(page,"Words","leave a dot beside an unnamed control","dot without setting name",area(page),e=>{
+        const row=e.ownerDocument.createElement("div")
+        row.dataset.lookKey="test"
+        row.innerHTML='<span data-here-dot>●</span><input><button>Reset</button>'
+        e.prepend(row)
+        return ()=>row.remove()
+      },async()=>same((await panelText(page,panel)).filter(f=>f.says.includes("dot without setting name")),[],"Words"))
+    })
+    if(screen==="panel-section-timing") caseOf("T115.2 row 1 Timing reorder clearance",async()=>{
+      const rows=visible(area(page),"li[draggable=true]").filter({has:page.locator('button[aria-label^="Move "]')})
+      check(await rows.count()>1,"Timing needs reorder rows",await seen(area(page)))
+      await proveFault(page,"Look","touch adjacent Timing arrows","Timing reorder gap",rows.nth(1),e=>{
+        const old=e.style.cssText
+        const delta=e.previousElementSibling.querySelector("button").getBoundingClientRect().bottom-e.querySelector("button").getBoundingClientRect().top
+        e.style.cssText+=";position:relative!important;transition:none!important;top:"+delta+"px!important"
+        return ()=>{e.style.cssText=old}
+      },async()=>same((await panelText(page,panel)).filter(f=>/^Timing (reorder|arrows)/.test(f.says)),[],"Look timing arrows"))
+    })
+    if(screen==="panel-section-timing") caseOf("T115.2 row 1 compact Button wait",async()=>{
+      const wait=visible(area(page),'[data-insp-control*="wait-after-the-button-appears"] input:not([type=hidden])')
+        .or(area(page).getByLabel(/Button wait/i).and(page.locator("input"))).first()
+      check(await wait.isVisible(),"Timing missing Button wait",await seen(area(page)))
+      await proveFault(page,"Look","stretch Button wait","Button wait not compact",wait,e=>{
+        const old=e.style.cssText
+        e.style.setProperty("min-width","230px","important")
+        return ()=>{e.style.cssText=old}
+      },async()=>same((await panelText(page,panel)).filter(f=>f.says.includes("Button wait not compact")),[],"Look"))
+    })
     if(screen==="panel-folds") caseOf("T115.3 row 1 distinct settings in each fold",async()=>{
       await proveFault(page,"One place","two Width labels in Size","duplicate fold row",area(page),e=>{
         const probe=e.ownerDocument.createElement("details")
@@ -524,6 +641,28 @@ for (const width of widths) describe(width + "px", () => {
         e.style.setProperty("font-weight","400","important")
         return ()=>{e.style.cssText=old}
       },async()=>same((await panelText(page,panel)).filter(f=>f.says.includes("unit number")),[],"Look"))
+    })
+    if(screen==="panel-content") caseOf("T115.2 row 1 vertical spacing inside settings and folds",async()=>{
+      const read=async()=>same((await panelText(page,panel)).filter(f=>/^(fold|setting|list item|control) gap/.test(f.says)),[],"Look spacing")
+      await read()
+      if(width!==1280)return
+      const probe=await area(page).evaluateHandle((host:any)=>{
+        const div=host.ownerDocument.createElement("div")
+        div.innerHTML='<details open><summary>Space</summary><div data-insp-control="first"><input><input></div><div data-insp-control="second"><ul><li>One</li><li>Two</li></ul></div></details>'
+        for(const el of div.querySelectorAll("*"))
+          el.style.cssText="display:block!important;position:static!important;padding:0!important;margin:0!important;border:0!important;width:150px!important;height:24px!important"
+        host.prepend(div)
+        return div
+      })
+      try{
+        await idlePaint(page)
+        const found=await panelText(page,panel)
+        for(const name of ["fold","setting","list item","control"]){
+          const red=found.find(f=>f.says.startsWith(name+" gap ") && f.says.includes('"gap":0'))
+          check(red,"Look missed touching "+name,found)
+          design.noteBreak("Look","1280 zero "+name+" gap","Look "+red.says)
+        }
+      } finally {await probe.evaluate(e=>e.remove());await probe.dispose()}
     })
     if(screen==="panel-content") caseOf("T115.2 row 1 space between actions",async()=>{
       await proveFault(page,"Look","two actions touching","button gap",area(page),e=>{
@@ -605,6 +744,11 @@ beforeAll(async () => {
   for(const node of (plain.section.content_json as Obj).components) node.question_id="plain_"+node.question_id
   const plainTitle=(plain.section.content_json as Obj).components[1]
   delete plainTitle.design_overrides.featureColor
+  const band=structuredClone(plain)
+  band.entry="band_title"
+  band.section.section_name="Inherited band"
+  for(const node of (band.section.content_json as Obj).components) node.question_id="band_"+node.question_id
+  sample.screens.push(band)
   plainTitle.props.dyn.text_look.look="plain"
   sample.screens.push(plain)
   const longToast=structuredClone(sample.screens.find(x=>x.entry==="part-answer-toast")!)
@@ -711,7 +855,7 @@ async function selectPart(p: Studio, name: string, tab?: string) {
     await visible(p, "[data-outline-current-section]").first().click()
     await visible(area(p), "[data-insp-entry=section-settings]").first().waitFor()
   } else {
-    const qid = (["plain_title","long_toast"].includes(p.opening) ? undefined : location.get(id)?.qid) ?? String(stored(p).content.components[1].question_id)
+    const qid = (["plain_title","band_title","long_toast"].includes(p.opening) ? undefined : location.get(id)?.qid) ?? String(stored(p).content.components[1].question_id)
     if (viewEntries.has(id)) {
       if (id === "part-answers-table" || id === "part-answer-toast") {
         await chooseRow(p, qid, "part-choice")
@@ -1447,6 +1591,141 @@ async function timingEdit(p:Studio){
   await selectPart(p,"Title","Animation")
   check(/\b1\.7\s*s/.test(await starts(p).innerText()),"Title wait after reload",await seen(area(p)))
 }
+async function failedDesktop(p:Studio){
+  const before=stored(p)
+  const phone=async()=> (await draftSection(p)).content.components.find((n:Obj)=>n.question_id==="next")
+  const initial=await phone()
+  same(initial.props.dyn.motion.delay_s,.6,"Phone Button Wait before read")
+  await jumpToTiming(p)
+  await timingDevice(p,true)
+  let release!:()=>void,held=false
+  const gate=new Promise<void>(ok=>{release=ok}),writes:Obj[]=[]
+  await p.route("**/looks/plan*",async route=>{
+    const body=route.request().postDataJSON()
+    if(body.part?.questionId!=="next")return route.fallback()
+    if(body.changes){writes.push(body.changes);return route.fallback()}
+    held=true
+    await gate
+    await route.abort("failed")
+  })
+  const row=visible(area(p),"[data-part-start]").filter({hasText:/Button starts/i})
+    .locator("xpath=ancestor-or-self::*[.//*[@data-timing-starts] and .//*[@data-timing-wait]][1]")
+  const reset=row.getByRole("button",{name:/Reset/i})
+  const wait=visible(row,"[data-timing-wait] input,input[data-timing-wait]").first()
+  const disabled=async()=>{
+    const device=visible(row,"[data-timing-desktop]")
+    same(await device.getAttribute("aria-pressed"),"true","Desktop retained on Button")
+    const start=visible(row,"select[data-timing-starts],[data-timing-starts] select")
+    same([await start.isDisabled(),await wait.isDisabled(),await reset.isVisible() && await reset.isDisabled()],
+      [true,true,true],"Controls unsafe Desktop controls")
+  }
+  try{
+    await visible(area(p),'[data-screen-timeline] span').filter({hasText:/^Button\s*[-·]/}).first().click()
+    await expect.poll(()=>held,{message:"Button timing support read"}).toBe(true)
+    await row.waitFor()
+    await disabled()
+  } finally {release()}
+  await row.getByText(/Not loaded\. Try again\./).first().waitFor()
+  await idlePaint(p)
+  await reset.scrollIntoViewIfNeeded()
+  const at=await reset.boundingBox()
+  check(at,"Missing Desktop Reset after failed read",await seen(area(p)))
+  await p.mouse.click(at.x+at.width/2,at.y+at.height/2)
+  await idlePaint(p)
+  same(await phone(),initial,"Desktop Reset changed Phone")
+  same(writes,[],"unconfirmed Desktop look writes")
+  same(stored(p),before,"Desktop fallback changed storage")
+  noSaves(p)
+  await proveFault(p,"Controls","allow Desktop Wait after failed read","unsafe Desktop controls",wait,e=>{
+    const owner=e.closest("fieldset[disabled]"),old=e.disabled,aria=e.getAttribute("aria-disabled")
+    if(owner)owner.disabled=false
+    e.disabled=false;e.removeAttribute("aria-disabled")
+    return ()=>{e.disabled=old;if(owner)owner.disabled=true;if(aria!==null)e.setAttribute("aria-disabled",aria)}
+  },disabled)
+}
+
+async function focusedCard(p:Studio){
+  let release!:()=>void,held=false,delivered=false
+  const gate=new Promise<void>(ok=>{release=ok})
+  await p.route("**/looks/plan*",async route=>{
+    const req=route.request(), body=req.postDataJSON()
+    if(held || body.changes || body.part?.questionId!=="first_card") return route.fallback()
+    held=true
+    const response=await s.ask(new URL(req.url()).pathname,{method:req.method(),headers:req.headers(),body:req.postData()})
+    const reply=await response.text()
+    await gate
+    await route.fulfill({status:response.status,contentType:"application/json",body:reply})
+    delivered=true
+  })
+  const field=visible(area(p),'[data-insp-control="part-card/style/border-width"] input:not([type=hidden])').first()
+  try{
+    await chooseRow(p,"first_card","part-card")
+    await openTab(p,"Style")
+    await expect.poll(()=>held,{message:"held first Card look"}).toBe(true)
+    await area(p).evaluate(openFolds)
+    await field.fill("3")
+    const original=await field.elementHandle()
+    check(original,"Missing original Border width",await seen(area(p)))
+    release()
+    await expect.poll(()=>delivered,{message:"Card look returned"}).toBe(true)
+    await idlePaint(p)
+    const stayed=async()=>same(await original.evaluate((e:any)=>[e.isConnected,e===e.ownerDocument.activeElement,e.checkVisibility(),e.value]),
+      [true,true,true,"3"],"Controls focused original Card field")
+    await proveFault(p,"Controls","restore stale Border width before blur","focused original Card field",field,e=>{
+      const old=e.value;e.value="1";return ()=>{e.value=old}
+    },stayed)
+    await original.press("Tab")
+    await original.dispose()
+    await awaitLooks(p)
+    await saveReload(p)
+    await cardStyle(p,1)
+    await oneValue(p,"Border width","3")
+  } finally {release()}
+}
+
+async function namedRefusal(p:Studio){
+  await cardStyle(p,1)
+  const before=stored(p)
+  let release!:()=>void,held=false,combined=false
+  const gate=new Promise<void>(ok=>{release=ok}),attempts:Obj[]=[]
+  await p.route("**/looks/plan*",async route=>{
+    const body=route.request().postDataJSON(),changes=body.changes
+    if(!changes || body.part?.questionId!=="first_card")return route.fallback()
+    attempts.push(changes)
+    held=true
+    await gate
+    if("box.corners.all" in changes && "box.border.width" in changes)combined=true
+    await route.fulfill({status:400,json:{refused:[
+      {key:"box.corners.all",reason:"Choose a smaller value."},
+      ...("box.border.width" in changes ? [{key:"box.border.width",reason:"",held:true}] : [])
+    ]}})
+  })
+  try{
+    await enter(p,"Corners","17")
+    await expect.poll(()=>held,{message:"first pending setting"}).toBe(true)
+    await enter(p,"Border width","3")
+  } finally {release()}
+  await expect.poll(()=>combined || JSON.stringify(attempts),{message:"combined request"}).toBe(true)
+  await chooseRow(p,"next","part-button")
+  await p.locator("#lg-section-save").click()
+  const target=visible(area(p),'[data-look-key="box.corners.all"]').first()
+  await target.waitFor()
+  const read=async()=>{
+    const named=await target.evaluateAll((rows:any[])=>rows.some(row=>{
+      const messages=[...row.querySelectorAll("button,[role=alert],output,[data-look-status],.form-error,span")]
+      return messages.some(e=>e.checkVisibility() && /Retry|smaller|Not changed|Corners:|try again/i.test(e.innerText)) ||
+        /Retry|smaller|Not changed|Corners:|try again/i.test(row.innerText)
+    }))
+    check(named,"Controls refusal must identify Corners",await seen(area(p)))
+  }
+  await idlePaint(p)
+  await proveFault(p,"Controls","hide refused Corners","refusal must identify Corners",target,hideProbe,read)
+  await oneValue(p,"Corners","17")
+  await oneValue(p,"Border width","3")
+  same(stored(p),before,"refused settings saved")
+  noSaves(p)
+}
+
 async function raceCards(p: Studio, mode: "late" | "cut") {
   function signal() { let resolve!:()=>void; const wait = new Promise<void>(ok=>{resolve=ok}); return {wait,resolve} }
   const gate = signal(), held = signal(), done = signal()
@@ -1736,7 +2015,7 @@ function readExtras(root:any, {multi,boxSelector,textInput}:typeof extraOptions)
       const first = fields[0]?.getBoundingClientRect()
       if (!first || inputs.length>1 || fields.some(e=>e.getBoundingClientRect().top>=first.bottom || e.getBoundingClientRect().bottom<=first.top))
         errors.colour.push([label,"separate fields",fields.map(e=>[e.tagName,e.ariaLabel,e.value])])
-      const spot = [...box.querySelectorAll("[data-insp-swatch],[data-design=swatch],[data-look-swatch],[data-colour-spot],input[type=color],i,span,b")].find(e => {
+      const spot = [...box.querySelectorAll("[data-insp-swatch],[data-design=swatch],[data-look-swatch],[data-look-spot],[data-colour-spot],input[type=color],i,span,b")].find(e => {
         if (!visible(e) || !e.checkVisibility({checkVisibilityCSS:true}) || e.offsetHeight<=1 || e.matches("[data-here-dot]")) return false
         if (e.type==="color") return true
         if (e.innerText.trim() || e.children.length || e.offsetWidth>32) return false
@@ -1745,6 +2024,11 @@ function readExtras(root:any, {multi,boxSelector,textInput}:typeof extraOptions)
           style.backgroundImage!=="none" || style.boxShadow!=="none" || parseFloat(style.outlineWidth)>0 ||
           parseFloat(style.borderTopWidth)>0 && style.borderTopColor!=="rgba(0, 0, 0, 0)"
       })
+      if(spot){
+        const r=spot.getBoundingClientRect()
+        if(r.width<8 || r.width>24 || Math.abs(r.width-r.height)>1)
+          errors.colour.push(["compact colour spot",label,r.width,r.height])
+      }
       const headline = !!box.closest('[data-insp-entry=part-headline]') &&
         (row.dataset.inspControl==="part-headline/style/text-colour" || row.dataset.lookKey==="text.colour" || label==="Text colour")
       spots.push({label,role,hex,headline,spot:!!spot,paint:spot?.type==="color" ? spot.value : spot && css(spot).backgroundColor})
@@ -1791,7 +2075,7 @@ function readSettings(el:any,rows:string) {
     const role = [...el.querySelectorAll("select[data-here-role],select[aria-label='Different here']")].find(e=>
       e.checkVisibility() || e.parentElement.checkVisibility() || e.closest("[data-studio-module=different-here]")?.checkVisibility())?.value || ""
     const sel = "[data-insp-control],[data-look-key],[data-screen-role],[data-setting],[data-insp-save-all],[data-insp-save-cancel],[data-outline-row]"
-    const shown = (e:any) => e.checkVisibility() && e.offsetHeight>1 && !e.matches("[data-insp-pending],[data-insp-readonly]")
+    const shown = (e:any) => !!e && e.checkVisibility() && e.offsetHeight>1 && !e.matches("[data-insp-pending],[data-insp-readonly]")
     const fields = [...el.querySelectorAll(sel)].filter(shown).filter(e => ![...e.querySelectorAll(sel)].some(shown))
     // A setting belongs to a list item, not to its position among the visible controls.
     const rowPath = (field:any) => {
@@ -1822,7 +2106,10 @@ function readSettings(el:any,rows:string) {
       const previous = fields[i-1]?.dataset.inspControl
       const sharesSize = !caption && previous && id===previous.replace(/\/([^/]*size)$/, "/exact-$1") && id!==previous
       const key:string = e.dataset.lookKey || "", path:string = e.dataset.path || data.bindings?.[id]?.path || ""
-      const choices:string[] = [...e.querySelectorAll("[data-insp-option],option")].filter(x=>!x.disabled&&!x.hidden).map(x=>x.dataset.inspOption||x.value)
+      const choices:string[] = [...e.querySelectorAll("[data-insp-option],option,[role=radio],button[aria-pressed],input[type=radio]")]
+        .filter(x=>!x.disabled&&!x.hidden && (x.tagName==="OPTION" ? shown(x.closest("select")) ||
+          [...e.querySelectorAll("button[aria-pressed],[role=radio]")].some(shown) : shown(x)))
+        .flatMap(x=>[x.dataset.inspOption,x.value,x.label,x.innerText?.trim(),x.ariaLabel].filter(Boolean))
       const bound=data.bindings?.[id]
       const controls=[...e.querySelectorAll("input,textarea,select,button,[role=switch],[contenteditable=true]")].filter(shown)
       const members:string[]=controls.flatMap(c=>[c.dataset.path,c.dataset.accountPath,c.dataset.l4,c.name].filter(Boolean))
@@ -2037,6 +2324,26 @@ const walkOptions=()=>({panel,tabBtn,frameId,editable,pickers,listRows,roleKeys,
 type WalkRequest={part:string; tab:string; twice:boolean; expected:string[]}
 type Judge=(region:design.Region)=>Promise<design.Finding[]>
 type BindingView={role:string; items:Settings; other?:Settings}
+// Track actual enabled controls, including those behind native disclosures.
+// A catalogue key alone cannot show that someone can reach its editor.
+function disclosedEditors(host:any,includeClosed:boolean){
+  const keys=new Set<string>(),win=host.ownerDocument.defaultView
+  for(const control of host.querySelectorAll("[data-insp-input]:enabled:not([readonly],[type=hidden]),[data-insp-option]:enabled,[data-look-input] :is(input,textarea,select,button):enabled:not([type=hidden])")){
+    const row=control.closest("[data-insp-control],[data-look-key]")
+    if(!row || row.closest("[data-insp-readonly],[data-insp-pending]"))continue
+    if(!control.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) || control.getBoundingClientRect().width<=1){
+      if(!includeClosed || !row.closest("details:not([open])") || control.closest("[hidden],[inert]"))continue
+      let hidden=false
+      for(let el=control;el && el!==host;el=el.parentElement){
+        const css=win.getComputedStyle(el)
+        if(css.display==="none" || css.visibility==="hidden" || css.opacity==="0"){hidden=true;break}
+      }
+      if(hidden)continue
+    }
+    keys.add(row.dataset.lookKey || row.dataset.inspControl)
+  }
+  return [...keys]
+}
 function makeReader(o:ReturnType<typeof walkOptions>,judge:Judge) {
   const win=globalThis as any, doc=win.document
   const root=()=>doc.querySelector(o.panel)
@@ -2054,12 +2361,17 @@ function makeReader(o:ReturnType<typeof walkOptions>,judge:Judge) {
   const picker=(role?:string,press=false)=>roleChoice(root(),{selector:o.pickers,role,press})
   const looks=()=>ready("Different here",()=>!picker().busy && !all(root(),"[data-here-role],[data-look-status]")
     .some(e=>e.disabled || /^Loading/.test(e.textContent)))
+  let problems:[Metric,unknown][]=[]
   const unfold=async()=>{
+    const offered=disclosedEditors(root(),true)
     if(openFolds(root())) {
       await paint()
       await looks()
       openFolds(root())
     }
+    const exposed=new Set(disclosedEditors(root(),false))
+    const missing=offered.filter(key=>!exposed.has(key))
+    if(missing.length)problems.push(["once",["editors unreachable after unfolding",missing]])
   }
   const press=(name:string)=>{
     const button=tabs().find(e=>e.innerText.trim()===name)
@@ -2088,7 +2400,7 @@ function makeReader(o:ReturnType<typeof walkOptions>,judge:Judge) {
   }
   return async ({part,tab,twice,expected}:WalkRequest)=>{
     const desktop=tab==="Desktop", section=part==="Section"
-    const problems:[Metric,unknown][]=[]
+    problems=[]
     const views:BindingView[]=[]
     const sampled=new Set<string>()
     const inspect=async(selector:string)=>{
@@ -2133,14 +2445,14 @@ function makeReader(o:ReturnType<typeof walkOptions>,judge:Judge) {
       if(style){
         await looks()
         if(part==="part-headline"){
-          // Before hydration the band briefly displays the unused feature colour.
+          // Read the migrated value only once the look controls have arrived.
           await paint()
           try {
             await ready("Title look",()=>all(root(),o.extraOptions.boxSelector).some(box=>{
               if(!box.closest('[data-look-key="text.colour"],[data-insp-control$="/text-colour"]')) return false
               const words=all(box,"input,span,b,output,div,select").filter(e=>!e.children.length || e.tagName==="SELECT")
                 .map(e=>e.value && e.tagName==="INPUT" ? e.value : e.selectedOptions?.[0]?.label || e.placeholder || e.innerText)
-              return words.some(t=>t?.trim()==="Button text")
+              return words.some(t=>t?.trim().toLowerCase()==="#123456")
             }))
           } catch(e){problems.push(["colour",[String(e),root().innerText]])}
           await looks()
@@ -2200,13 +2512,38 @@ function makeReader(o:ReturnType<typeof walkOptions>,judge:Judge) {
             const hint="e.g. Published in a journal"
             if(!words.includes(hint) && !all(body,"input,textarea").some(e=>e.placeholder===hint)) problems.push(["folds","Small line hint missing "+hint])
           }
-          if(part==="part-rating" && all(body,'[data-insp-control="part-rating/content/value"] :is(input,textarea,button)').length)
-            problems.push(["once","Value shown when Stars has no avatar"])
+          if(part==="part-rating"){
+            const avatar=all(body,'[data-insp-control$="/avatar-shows"]')[0]
+            const pick=avatar && (all(avatar,"[aria-pressed=true],[aria-checked=true],input:checked")[0] ||
+              avatar.querySelector("option:checked"))
+            const choice=(pick?.label || pick?.innerText || pick?.value || "").trim()
+            const fields=all(body,'[data-insp-control="part-rating/content/value"] :is(input:not([type=hidden]),textarea,select)')
+            if(!choice || fields.length!==Number(!/^none$/i.test(choice)))
+              problems.push(["once",["Stars avatar value",choice,fields.length,avatar?.innerText]])
+          }
+          if(part==="part-phone"){
+            const group=all(body,'[data-insp-control$="/countries-offered"]')[0]
+            const names=group ? all(group,"button").map(e=>e.innerText.trim()) : []
+            if(!names.includes("+ Add country") || !names.includes("Remove") || names.some(n=>/^Remove .+/i.test(n)))
+              problems.push(["folds",["Phone needs + Add country and Remove",names]])
+          }
+          if(part==="part-plan-stages") for(const label of all(body,"label,.form-label,legend").filter(e=>/^Picture \d+$/i.test(e.innerText.trim()))){
+            const field=all(label.parentElement,"input,textarea")[0]
+            if(!field || ![field.placeholder,field.ariaLabel,label.parentElement.innerText].some(t=>/Picture link/i.test(t)))
+              problems.push(["folds",["Plan stage needs Picture link",label.parentElement.innerText]])
+          }
           if(part==="part-answers-table"){
-            for(const start of all(body,"label,.form-label,legend,[data-design=label]").filter(e=>e.innerText.trim()==="Start in")){
+            const starts=all(body,"label,.form-label,legend,[data-design=label]").filter(e=>e.innerText.trim()==="Start in")
+            if(!starts.length)problems.push(["choices",["Missing Start in bar",words]])
+            for(const start of starts){
               const row=start.closest("[data-insp-control]") || start.parentElement
               const bar=all(row,'[role=radio],[data-insp-option],button[aria-pressed]')
-              if(bar.length<2 || bar.length>5 || bar.some(e=>e.parentElement!==bar[0].parentElement))
+              const picked=bar.filter(e=>e.matches('[aria-pressed=true],[aria-checked=true]'))
+              if(bar.length!==3 || bar.some((e,i)=>e.parentElement!==bar[0].parentElement ||
+                  i && Math.abs(e.getBoundingClientRect().left-bar[i-1].getBoundingClientRect().right)>1) ||
+                  !parseFloat(win.getComputedStyle(bar[0].parentElement).borderTopWidth) ||
+                  picked.some(e=>win.getComputedStyle(e).color!=="rgb(255, 255, 255)" ||
+                    win.getComputedStyle(e).backgroundColor!=="rgb(27, 58, 92)"))
                 problems.push(["choices",["Start in needs one bar",row.innerText]])
             }
             const labels=all(body,"summary,[data-insp-fold],[data-design=fold]").map(e=>e.innerText.trim())
@@ -2286,13 +2623,45 @@ function makeReader(o:ReturnType<typeof walkOptions>,judge:Judge) {
   }
 }
 function readerSource(){
-  const readers={reachableDetails,roleChoice,readCommon,readSize,openFolds,readSettings,readCanvas,compareSpots,readExtras,panelFolds,readText,readRings}
+  const readers={disclosedEditors,reachableDetails,roleChoice,readCommon,readSize,openFolds,readSettings,readCanvas,compareSpots,readExtras,panelFolds,readText,readRings}
   const functions=Object.entries(readers).map(([name,fn])=>"const "+name+"=("+fn.toString()+");").join("\n")
   return `(()=>{const __name=f=>f; ${functions}
     return (${makeReader.toString()})(${JSON.stringify(walkOptions())},${design.judgeSource()})
   })()`
 }
 
+// Render both snapshots through the real visitor renderer with identical inputs.
+// Comparing the stored section alone would miss edits made only to the draft.
+const draftSection=(p:Studio)=>p.evaluate<Obj>("window.__LG_INSPECTOR__.studio.draftSection()")
+async function visitorDraft(p:Studio){
+  const d=await draftSection(p)
+  const body=previewRequestBody({content:d.content,designOverrides:d.design_overrides,
+    viewport:p.wide===390?"mobile":"desktop",funnelPublicId:p.place.funnel})
+  const {preview}=await s.send("POST","/sections/preview",{...body,
+    section_public_id:p.place.sec,studio_preview:true,look_read_back:true,
+    headline:d.headline_text,subheadline:d.subheadline_text,continue_mode:d.continue_mode,
+    design_overrides:d.design_overrides,continue_timing:d.continue_timing,dyn:d.dyn,
+    display_mode:d.display_mode==="popup" ? "popup" : undefined})
+  check(typeof preview?.html==="string" && preview.html.trim() && typeof preview.css==="string",
+    "missing draft visitor output",preview)
+  return JSON.stringify([preview.html,preview.css])
+}
+function sameVisitor(before:string,after:string){
+  if(before===after)return
+  let at=0
+  while(before[at]===after[at]) at++
+  check(false,"One place visitor draft changed",{at,before:before.slice(Math.max(0,at-60),at+120),after:after.slice(Math.max(0,at-60),at+120)})
+}
+function choiceCoverage(rows:Settings){
+  const lost=[]
+  for(const row of rows){
+    const known=mapping.get(row.id)?.binding.valueMap ?? []
+    if(known.length<2)continue
+    const missing=known.filter(v=>!row.choices.includes(v.option) && !row.choices.includes(String(v.stored)))
+    if(missing.length)lost.push({id:row.id,missing,seen:row.choices})
+  }
+  same(lost,[],"One place lost choices")
+}
 async function allParts(width:Width, group:number, signal:AbortSignal) {
   const index = width*groupCount+group
   if (cache.has(index)) return cache.get(index)!
@@ -2321,6 +2690,8 @@ async function allParts(width:Width, group:number, signal:AbortSignal) {
       }
       const p: Studio = page
       const before = stored(p,place.sec)
+      let visitorBefore:string|undefined
+      await attempt("once",async()=>{visitorBefore=await visitorDraft(p)})
       await selectPart(p,part)
       if(part===titleEntry) await awaitLooks(p)
       const tabRow=await editorTabs(p).evaluateAll(readTabs)
@@ -2338,6 +2709,7 @@ async function allParts(width:Width, group:number, signal:AbortSignal) {
           const rows=[...style,...(other ?? shared)]
           if(role && !style.length) fail("once",["empty Different here",role,device])
           inventory[[part,device,role].filter(Boolean).join("/")]=addresses(rows)
+          try { choiceCoverage(rows) } catch(e){ fail("once",e) }
           try { onePlace(rows) } catch(e) { fail("once",e) }
         }
       }
@@ -2374,10 +2746,7 @@ async function allParts(width:Width, group:number, signal:AbortSignal) {
             const wanted=foldOrder.filter(name=>named.includes(name))
             if(named.join("|")!==wanted.join("|")) fail("folds",{expected:wanted,folds:named})
             const rows=tab==="Style" ? [...found.filter(x=>!x.different),...views.flatMap(v=>v.items.filter(x=>x.different))] : found
-            for(const row of rows) {
-              const known=mapping.get(row.id)?.binding.valueMap.map(v=>v.option) || []
-              if(known.length>1 && known.some(v=>row.choices.includes(v)) && known.some(v=>!row.choices.includes(v))) fail("once",["lost choices",row,known])
-            }
+            await attempt("once",async()=>choiceCoverage(rows))
             items.push(...rows)
             if(tab==="Style") bindings("mobile",views,shared)
             else shared.push(...rows)
@@ -2391,6 +2760,7 @@ async function allParts(width:Width, group:number, signal:AbortSignal) {
       where=keyOf(part)
       try { verifyDetails(part,details) } catch(e){fail("folds",e)}
       if(!section && !names.includes("Style")) bindings("mobile",[{role:"",items:shared}],[])
+      if(visitorBefore!==undefined) await attempt("once",async()=>sameVisitor(visitorBefore!,await visitorDraft(p)))
       await attempt("once",async()=>{onePlace(items); same(stored(p,place.sec),before,"opening changed storage"); noSaves(p)})
     } catch(e) { restart=true; for (const k of Object.keys(report) as Metric[]) fail(k,e) }
     finally {
@@ -2597,6 +2967,71 @@ function readText(host:any,messages:string) {
         break
       }
     }
+    for(const dot of host.querySelectorAll("[data-here-dot]")){
+      if(!painted(dot))continue
+      const row=dot.closest("[data-look-key],[data-insp-control]") || dot.parentElement
+      const walker=doc.createTreeWalker(row,4), mark=dot.getBoundingClientRect()
+      let named=false
+      for(let n;(n=walker.nextNode());){
+        const el=n.parentElement
+        if(!/\p{L}/u.test(n.data) || !visibleText(el) ||
+            el.closest("[data-look-input],button,textarea,option,select,[data-look-note],[role=alert],output"))continue
+        range.selectNodeContents(n)
+        if([...range.getClientRects()].some(r=>r.width>1 && r.bottom>mark.top && r.top<mark.bottom)){
+          named=true;break
+        }
+      }
+      if(!named)out.push({rule:"Words",says:"dot without setting name "+(row.dataset.lookKey || row.dataset.inspControl || row.innerText)})
+    }
+    // Measure the space between neighbours of the same kind. A nested
+    // setting or a menu owns its own rows, and a choice bar is one box.
+    const gapFault=(what:string,a:any,b:any,gap:number,want:number)=>{
+      if(Math.abs(gap-want)>.55)out.push({rule:"Look",says:what+" gap "+JSON.stringify({gap,want,
+        first:a.dataset.inspControl || a.ariaLabel || a.innerText.slice(0,40),second:b.dataset.inspControl || b.ariaLabel || b.innerText.slice(0,40)})})
+    }
+    const setting="[data-insp-control],[data-look-key]"
+    const item="li,[data-choice-row],[data-grid-question-row],[data-answer-row],[data-other-row],[role=listitem]"
+    const control="input:not([type=hidden],[type=checkbox],[type=radio],[type=color]),textarea,select,button,[data-insp-form=joined],[role=radiogroup],[data-studio-colour],[data-look-control=colour]"
+    const menu=".menu,.builder-pop,[role=menu],[role=listbox]"
+    const last=new Map<any,any>()
+    for(const el of host.querySelectorAll([setting,item,control,"details[open]>summary"].join(","))){
+      if(!painted(el) || el.closest(menu) || el.matches("[role=tab],[data-insp-tab-btn]"))continue
+      const parent=el.parentElement
+      const kind=el.matches(item) ? "list item" : el.matches(setting) ? "setting" : el.tagName==="SUMMARY" ? "fold" : "control"
+      if(kind==="control" && (!parent.closest(setting) ||
+          parent.closest("[data-insp-form=joined],[role=radiogroup],[data-studio-colour],[data-look-control=colour]")))continue
+      const a=last.get(parent)
+      last.set(parent,{el,kind})
+      if(!a || a.kind!==kind && a.kind!=="fold")continue
+      const first=a.el,r=first.getBoundingClientRect(),q=el.getBoundingClientRect()
+      // Skip pairs separated by an intervening label, toolbar, or group.
+      let next=first.nextElementSibling
+      while(next && next!==el && !painted(next) && !next.innerText?.trim())next=next.nextElementSibling
+      if(next!==el)continue
+      if(q.top>=r.bottom-.5 && q.left<r.right && q.right>r.left){
+        const space=a.kind==="fold" ? 6 : kind==="setting" ? 10 : kind==="list item" ? 8 : 6
+        gapFault(a.kind,first,el,q.top-r.bottom,space)
+      }
+    }
+    const timing=host.querySelector('[data-insp-tab="Timing"]')
+    if(timing && painted(timing)){
+      const arrows=[...timing.querySelectorAll("li[draggable=true]")].filter(painted)
+      for(const [i,row] of arrows.entries()){
+        const pair=[...row.querySelectorAll("button")].filter(painted)
+        if(pair.length!==2){out.push({rule:"Controls",says:"Timing reorder pair "+row.innerText});continue}
+        const [up,down]=pair.map(e=>e.getBoundingClientRect())
+        gapFault("Timing arrows",pair[0],pair[1],down.left-up.right,4)
+        const prior=arrows[i-1]?.querySelector("button")
+        if(prior)gapFault("Timing reorder",prior,pair[0],up.top-prior.getBoundingClientRect().bottom,8)
+      }
+      const waits=[...timing.querySelectorAll("input:not([type=hidden])")].filter(e=>painted(e) &&
+        /button wait|wait-after-the-button-appears/i.test([e.ariaLabel,e.id,e.closest("[data-insp-control]")?.dataset.inspControl,
+        e.closest("[data-insp-control]")?.innerText,...[...e.labels || []].map(l=>l.innerText)].join(" ")))
+      for(const box of waits){
+        const w=box.getBoundingClientRect().width,room=host.getBoundingClientRect().width
+        if(w>room/2)out.push({rule:"Look",says:"Button wait not compact "+JSON.stringify({w,room})})
+      }
+    }
     // Compare actual row captions, scoped to their own fold and list item.
     const rowNames=new Map<any,Map<string,string>>()
     for(const row of host.querySelectorAll("[data-insp-control],[data-look-key],[data-setting]")){
@@ -2657,31 +3092,45 @@ function readText(host:any,messages:string) {
           left:box.scrollLeft,top:box.scrollTop,width:box.clientWidth,total:box.scrollWidth})})
     }
     const buttons=[...host.querySelectorAll("button,[role=button]")].filter(painted)
-    const actions=buttons.filter(b=>!b.closest("[data-insp-form=joined],[data-studio-colour],[data-look-control=colour],[role=tablist],[role=menu],[role=radiogroup]") &&
+    const actions=buttons.filter(b=>!b.closest(".builder-pop,.menu,[role=menuitem],[data-insp-form=joined],[data-studio-colour],[data-look-control=colour],[role=tablist],[role=menu],[role=radiogroup]") &&
       !b.matches("[role=tab],[role=switch],[role=radio],[data-insp-tab-btn],[data-insp-option],[data-look-tab-toggle],[aria-expanded]") &&
       !(b.matches("[aria-pressed]") && b.parentElement.querySelectorAll(":scope>button[aria-pressed]").length>1))
       .map(b=>({b,r:b.getBoundingClientRect()})).sort((a,b)=>a.r.top-b.r.top)
+    const savedButtons=buttons.filter(b=>/^(Apply a saved look|Save this look)$/i.test(b.innerText.trim()))
+      .map(b=>({b,r:b.getBoundingClientRect()}))
+    if(savedButtons.length){
+      for(const {b} of savedButtons){
+        const style=css(b)
+        if(style.backgroundColor!=="rgb(255, 255, 255)" || style.fontWeight!=="600" ||
+            [style.paddingTop,style.paddingRight,style.paddingBottom,style.paddingLeft].join()!=="5px,12px,5px,12px")
+          out.push({rule:"Look",says:"saved look button "+[b.innerText,style.backgroundColor,style.fontWeight,style.padding].join(" ")})
+      }
+      const [apply,save]=savedButtons.sort((a,b)=>a.r.left-b.r.left)
+      if(savedButtons.length!==2 || !apply || !save || Math.abs(apply.r.y-save.r.y)>1 || Math.abs(save.r.left-apply.r.right-4)>.5)
+        out.push({rule:"Look",says:"saved look buttons need one row 4px apart "+JSON.stringify(savedButtons.map(({r})=>r))})
+    }
     for(const [i,{b,r}] of actions.entries()){
-      const saved=/^(Apply a saved look|Save this look)$/i.test(b.innerText.trim())
-      if(saved && css(b).backgroundColor!=="rgb(255, 255, 255)") out.push({rule:"Look",says:"saved look button background "+css(b).backgroundColor})
       for(let j=i+1;j<actions.length;j++){
         const next=actions[j]!, q=next.r
         if(q.top>=r.bottom+4) break
+        if(q.top<r.bottom && b.parentElement===next.b.parentElement && (b.nextElementSibling===next.b || next.b.nextElementSibling===b) && b.closest("[data-insp-control],li") &&
+          !b.closest("[data-look-key]") && Math.abs(q.top-r.top)<1)
+          gapFault("side buttons",b,next.b,Math.max(q.left-r.right,r.left-q.right),4)
         if(b.contains(next.b) || next.b.contains(b)) continue
         const dx=Math.max(q.left-r.right,r.left-q.right),dy=q.top-r.bottom
         const gap=Math.hypot(Math.max(0,dx),Math.max(0,dy))
-        const bothSaved=saved && /^(Apply a saved look|Save this look)$/i.test(next.b.innerText.trim())
-        if(gap<3.5 || bothSaved && Math.abs(gap-4)>.5)
+        if(gap<3.5)
           out.push({rule:"Look",says:"button gap "+JSON.stringify({gap,first:b.innerText,second:next.b.innerText})})
       }
     }
-    for(const item of host.querySelectorAll('[data-insp-entry=part-loading-steps] [data-insp-control*="/steps-one-"] li,[data-insp-entry=part-highlight] [data-insp-list] li')){
+    for(const item of host.querySelectorAll('[data-insp-entry=part-loading-steps] [data-insp-control*="/steps-one-"] li,[data-insp-entry=part-loading-steps] [data-insp-control*="/changing-messages-"] li,[data-insp-entry=part-highlight] [data-insp-list] li')){
       if(!painted(item)) continue
       const boxes=[...item.querySelectorAll("input:not([type=hidden]),textarea,select")].filter(painted)
       const controls=buttons.filter(b=>item.contains(b) && /^(↑|↓|Remove)$/.test(b.innerText.trim()))
       if(!boxes.length) continue
       const edges=controls.map(b=>b.getBoundingClientRect())
-      const bottom=Math.max(...boxes.map(e=>e.getBoundingClientRect().bottom))
+      const messageTools=buttons.filter(b=>item.contains(b) && /^(?:\{\+\}|Format)$/.test(b.innerText.trim()))
+      const bottom=Math.max(...[...boxes,...messageTools].map(e=>e.getBoundingClientRect().bottom))
       if(controls.map(b=>b.innerText.trim()).join()!=="↑,↓,Remove" || edges.some((r,i)=>
         Math.abs(r.top-bottom-6)>.5 || i && Math.abs(r.left-edges[i-1].right-4)>.5))
         out.push({rule:"Look",says:"step actions need one row 6px below, 4px apart "+JSON.stringify({bottom,edges})})
@@ -2696,23 +3145,27 @@ function readText(host:any,messages:string) {
       }
     }
     const rect=(e:any)=>e.getBoundingClientRect()
+    const toolFields=[...boxFields,...[...host.querySelectorAll('[data-insp-control="part-highlight/content/the-number"] input[type=number]')].filter(painted)]
     for(const tool of tools) {
       const r=rect(tool), middle=(r.top+r.bottom)/2
       const sameLine=(e:any)=>rect(e).top<middle && rect(e).bottom>middle
       let parent=tool.parentElement, box
-      const target=tool.dataset.dynVarTarget || tool.previousElementSibling?.dataset.dynVarTarget
+      const ownRow=tool.closest('[data-insp-entry=part-highlight] [data-insp-control]')
+      const local=ownRow ? toolFields.filter(e=>ownRow.contains(e)) : toolFields
+      const target=tool.dataset.dynVarTarget || tool.l1Owner?.dataset.dynVarTarget || tool.previousElementSibling?.dataset.dynVarTarget
       if(target){
-        const owners=boxFields.filter(e=>e.id===target)
+        const owners=local.filter(e=>e.id===target)
         if(owners.length===1) box=owners[0]
       }
       while(!box && parent && host.contains(parent)) {
-        const fields=boxFields.filter(e=>parent.contains(e))
+        const fields=local.filter(e=>parent.contains(e))
         box=fields.filter(e=>sameLine(e) && rect(e).left<r.left)
           .sort((a,b)=>rect(b).right-rect(a).right)[0] ?? fields.filter(e=>rect(e).bottom<=middle).at(-1)
         if(box) break
         parent=parent.parentElement
       }
       if(!box){
+        if(ownRow) out.push({rule:"Controls",says:"Highlight tool missing own box "+ownRow.dataset.inspControl})
         if(target && tool.closest("[data-insp-entry=part-rating]")) out.push({rule:"Look",says:"Rating tools above their box"})
         continue
       }
@@ -2726,11 +3179,11 @@ function readText(host:any,messages:string) {
       if((below && Math.abs(gap-6)>.5) || Math.abs(apart-4)>.5)
         out.push({rule:"Look",says:"text tools need 6px below and 4px apart "+JSON.stringify({tool:tool.innerText,below,gap,apart})})
     }
-    for(const box of boxFields){
+    for(const box of toolFields){
       const answer=box.matches('[data-choice-field="label"]') && box.closest('[data-insp-entry=part-answers-table] [data-choice-row]')
       const closed=answer && [...answer.querySelectorAll("details:not([open])>summary,button[aria-expanded=false]")]
         .some(el=>painted(el) && /^More$/i.test(el.innerText.trim()))
-      if(!closed && box.hasAttribute("data-dyn-spans") && !box.disabled && !box.readOnly && !paired.has(box))
+      if(!closed && (box.hasAttribute("data-dyn-spans") || box.closest('[data-insp-control="part-highlight/content/the-number"]')) && !box.disabled && !box.readOnly && !paired.has(box))
         out.push({rule:"Controls",says:"need one {+} and Format for "+(box.ariaLabel || box.id)+" saw neither"})
     }
     for(const [box,pair] of paired){
@@ -2785,6 +3238,77 @@ function readText(host:any,messages:string) {
 }
 // The same ascenders and descenders repeat five times. Measure actual ink
 // inside the border so a white mask cannot pass by reporting a tall box.
+async function fallbackMessages(width:Width,part:string){
+  const p=await studio(width,placeOf(scene(part)),scene(part))
+  try{
+    const fallback=()=>{
+      const w=globalThis as any, real=w.CSS.supports.bind(w.CSS), Native=w.MutationObserver
+      w.CSS.supports=(...args:any[])=>/field-sizing/i.test(args[0]) ? false : real(...args)
+      // A callback which rewrites its own observed styles can starve every
+      // animation frame (even the timeout). Stop and report that observer.
+      w.MutationObserver=class extends Native{
+        constructor(run:any){
+          let calls=0
+          super((records:any[],observer:any)=>{
+            if(records.some(r=>r.attributeName==="style" && r.target.matches("textarea,input,[contenteditable=true]"))){
+              if(!calls)w.requestAnimationFrame(()=>{calls=0})
+              if(++calls>40){ observer.disconnect();w.messageLoop=calls;return }
+            }
+            run.call(observer,records,observer)
+          })
+        }
+      }
+    }
+    await p.addInitScript("(()=>{const __name=f=>f;("+fallback.toString()+")()})()")
+    await load(p)
+    await p.addStyleTag({content:"textarea{field-sizing:fixed!important}"})
+    await selectPart(p,part,"Content")
+    await unfoldAll(p)
+    const field=messageBox(p)
+    const message=Array(5).fill("Message glyphs").join("\n")
+    await field.fill(message)
+    await field.press("Tab")
+    await idlePaint(p)
+    const measure=async()=>{
+      const state=await field.evaluate(async(e:any)=>{
+        const w=e.ownerDocument.defaultView
+        let writes=0
+        const probe=e.ownerDocument.createElement("div")
+        let previous=e.style.height
+        const observer=new w.MutationObserver((records:any[])=>{
+          for(const record of records){
+            probe.style.cssText=record.oldValue || ""
+            if(probe.style.height!==previous)writes++
+            previous=probe.style.height
+          }
+          if(e.style.height!==previous)writes++
+          previous=e.style.height
+        })
+        observer.observe(e,{attributes:true,attributeFilter:["style"],attributeOldValue:true})
+        // Re-run the sizing code without changing the required height.
+        e.dispatchEvent(new w.Event("input",{bubbles:true}))
+        await new Promise(ok=>w.requestAnimationFrame(()=>w.requestAnimationFrame(ok)))
+        observer.disconnect()
+        return {loop:w.messageLoop,writes,value:e.value,connected:e.isConnected}
+      })
+      check(!state.loop && state.connected && !state.writes,"Controls repeated message height writes",state)
+      same(state.value,message,"fallback message")
+      const metrics=await field.evaluate(messageMetrics)
+      check(!metrics.overflow && metrics.lines>=4.95,"Controls fallback message clipped",metrics)
+    }
+    await proveFault(p,"Controls","rewrite unchanged "+part+" height","repeated message height writes",field,e=>{
+      const repeat=()=>{const h=e.style.height;e.style.height="auto";e.style.height=h || e.offsetHeight+"px"}
+      e.addEventListener("input",repeat)
+      return ()=>e.removeEventListener("input",repeat)
+    },measure)
+    await field.fill("Short")
+    await field.press("Tab")
+    await idlePaint(p)
+    same(await field.inputValue(),"Short","fallback accepts next edit")
+    noSaves(p)
+  } finally {await p.context().close()}
+}
+
 async function paintedLines(field:Locator){
   const png=(await field.screenshot({animations:"disabled",scale:"css"})).toString("base64")
   const result=await field.evaluate(async(e:any,bytes:string)=>{
