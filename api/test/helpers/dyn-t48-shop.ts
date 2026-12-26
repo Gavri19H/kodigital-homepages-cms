@@ -130,6 +130,7 @@ export interface Order {
   /** Plans and line in one Checkout, Payment in another on the same screen. */ apart?: true;
   /** Two whole Checkouts on the same screen, each with plans, line and Payment. */ twice?: true;
   /** The funnel has a Back button. */ back?: true;
+  /** The checkout is the last screen: there is no thank-you screen, the paid page itself says so. */ last?: true;
   /** T's Regular price in the editor's box, in cents. */ typedT?: number;
   /** Plan source App account; `identity`: Buyer identity App account too. */ app?: "plans" | "plans and identity";
   width?: number; before?(side: Cards): void;
@@ -177,7 +178,7 @@ export async function openShop(order: Order) {
   const first = await screen("Welcome", [words("t48_welcome", "Tell us where to write."),
     { type: "EmailInputQuestion", question_id: "t48_email", question_key: "email", internal_field: "email", answer_type: "string", required: true, props: { label: "Email" } }, go("t48_go", "See the plans")]);
   const own = [await screen("Choose your plan", [words("t48_words", "Pick what suits you."), ...(order.apart ? [checkout("t48_plans", true, false), checkout("t48_pay", false, true)] : [checkout("t48_checkout", true, true), ...(order.twice ? [checkout("t48_second", true, true)] : [])]), go("t48_on", "Continue")]),
-    await screen("Thank you", [words("t48_thanks", THANKS), go("t48_end", "Continue")])];
+    ...(order.last ? [] : [await screen("Thank you", [words("t48_thanks", THANKS), go("t48_end", "Continue")])])];
   const quote = await ok("POST", "/quotes", { quote_name: "Shop", activity: "quote_funnel", verticals: ["life"] });
   await ok("PUT", "/variants/" + quote.funnels[0].variants[0].public_id, { sections: own.map((section_id, position) => ({ section_id, position })) });
   await ok("PUT", `/quotes/${quote.public_id}/shared-page`, { name: "First", sections: [{ section_id: first, position: 0 }] });
@@ -215,7 +216,7 @@ export async function openShop(order: Order) {
   await page.exposeFunction("__t48Note", (moment: Moment) => { moments.push(moment); });
   page.on("pageerror", error => trouble.push("page error " + error.message));
   if (order.app === "plans and identity") await page.addInitScript(account => { (globalThis as Any).__LG_DYN_ACCOUNT__ = account; }, { accessToken: "fixture-buyer", userId: BUYER.id, email: BUYER.email });
-  await page.addInitScript(takeNotes, { names: Object.entries(NAMES), thanks: THANKS });
+  await page.addInitScript(takeNotes, { names: Object.entries(NAMES), thanks: order.last ? "Payment successful!" : THANKS });
   const visit = await mintTestToken((await testVisitSecret(env))!, quoteId, { test: true }, Math.floor(Date.now() / 1000));
 
   /** Up to the checkout: the email and Continue on the first page, where that page stands. */

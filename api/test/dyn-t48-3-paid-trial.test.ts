@@ -13,9 +13,9 @@ afterAll(closeBrowser, 30_000);
 
 describe.skipIf(!hasBrowser)("T48.3 a trial that is paid, on a page with two Checkouts", () => {
   it.each<[string, Order]>([
-    ["two whole Checkouts, F with the line and the crossed price", { plans: ["F"], twice: true }],
-    ["two whole Checkouts, T with the line", { plans: ["T"], twice: true }],
-    ["Plans and line in one, Payment in the other, T", { plans: ["T"], apart: true }],
+    ["checkout last, two whole Checkouts, F with the line and the crossed price", { plans: ["F"], twice: true, last: true }],
+    ["checkout last, Plans and line in one, Payment in the other, T", { plans: ["T"], apart: true, last: true }],
+    ["a thank-you screen after it, two whole Checkouts, T with the line", { plans: ["T"], twice: true }],
   ])("%s: pay once, Back, reload", async (name, order) => {
     const s = shop = await openShop({ ...order, back: true }), { page, side } = s;
     const posts: string[] = [];
@@ -42,16 +42,19 @@ describe.skipIf(!hasBrowser)("T48.3 a trial that is paid, on a page with two Che
       await page.screenshot({ path: `${process.env.HAND_PICTURES ?? "/tmp"}/paid-${name.replace(/\W+/g, "-")}-${how.replace(/\W+/g, "-")}.png` });
       return { success, thanks: now.text.includes(THANKS) };
     }
-    expect(end.text).toContain(THANKS);
-    // Back never leads from the thank-you screen into a paid checkout: an older rule ("keeps Back within paid screens").
-    await page.getByRole("button", { name: "Back", exact: true }).filter({ visible: true }).first().click();
-    expect.soft(await look("Back")).toEqual({ success: 0, thanks: true });
-    await page.reload(); await look("reload");
-    // So the paid checkout is reached as a returning buyer does: the address opened again in the same tab.
-    await page.goto(page.url());
-    expect.soft(await look("opened again")).toEqual({ success: 1, thanks: false });
-    await page.reload();
-    expect.soft(await look("opened again, reload")).toEqual({ success: 1, thanks: false });
+    // Without a thank-you screen the paid page says it, once. With one the buyer stays there: Back leads into no paid checkout (an older rule).
+    const stands = order.last ? { success: 1, thanks: false } : { success: 0, thanks: true };
+    expect(end.bought).toBe(true);
+    expect.soft(await look("paid"), "paid").toEqual(stands);
+    const back = page.getByRole("button", { name: "Back", exact: true }).filter({ visible: true }).first();
+    const own2 = await back.isVisible();
+    if (own2) await back.click(); else await page.evaluate(() => (globalThis as any).history.back()); // eslint-disable-line @typescript-eslint/no-explicit-any
+    const how = own2 ? "Back" : "Back of the browser";
+    expect.soft(await look(how), how).toEqual(stands);
+    for (const next of ["reload", "opened again", "opened again and reload"]) {
+      if (next === "opened again") await page.goto(page.url()); else await page.reload();
+      expect.soft(await look(next), next).toEqual(stands);
+    }
 
     const late = prices(paidAt, thanked), after = prices(thanked);
     console.log(`T48 | T48.3 ${name}, requests | ${JSON.stringify({ late, after, posts: posts.slice(postsAt), subscriptions: own(), charges: side.charges, trouble: s.trouble, unknown: side.unknown })}`);
