@@ -30,6 +30,8 @@ class Cards extends PriceSide {
   readonly wrong: string[] = [];
   /** The next confirmation is declined, as a bank does it: nothing is taken and the form may be used again. */
   decline = false;
+  /** How long the bank thinks before it answers a confirmation, in milliseconds. */
+  thinks = 0;
   override async answer(request: Request): Promise<Response> {
     const url = new URL(request.url), form = request.method === "POST" ? new URLSearchParams(await request.clone().text()) : undefined;
     this.sent.push(`${request.method} ${url.origin === CARDS ? "" : url.origin === this.home ? "app" : url.origin}${url.pathname}`);
@@ -215,7 +217,10 @@ async function openShop(order: Order) {
     const reply = await side.answer(new Request(url, { method: request.method(), headers: request.headers(), body: request.postData() }));
     return route.fulfill({ status: reply.status, headers: { ...cors, "content-type": "application/json" }, body: await reply.text() }).catch(() => {});
   });
-  await page.exposeFunction("__t61Cards", (how: string, secret: string) => side.confirm(how, secret));
+  await page.exposeFunction("__t61Cards", async (how: string, secret: string) => {
+    if (how !== "read" && side.thinks) await new Promise(done => setTimeout(done, side.thinks));
+    return side.confirm(how, secret);
+  });
   await page.exposeFunction("__t61Purchase", () => { purchases.push("purchase"); });
   page.on("pageerror", error => trouble.push("page error " + error.message));
   await page.addInitScript(() => { const g = globalThis as Any; if (g.top === g) g.addEventListener("purchase", () => g.__t61Purchase()); });
@@ -474,13 +479,14 @@ for (const width of [390, 1280]) for (const trial of [7, 0] as const) for (const
 
   if (shape === "with Order summary" && !trial) describe.skipIf(!hasBrowser)(`T61.1 ${name}, NOTE both Pays at once`, () => {
     const seen = visit({ width, trial, shape, identity: "Email address" }, `${name} both at once`, async (s, story, step) => {
+      s.side.thinks = 1500;
       const [one] = await s.spots();
       await s.page.mouse.click(one!.x, one!.y);
       // The first one's "Processing" moves the second one down: it is pressed as soon as it lies under the mouse.
       for (const end = Date.now() + 2000; Date.now() < end;) {
-        const two = (await s.spots().catch(() => [])).at(-1);
+        const all = await s.spots().catch(() => undefined), two = all?.at(-1);
         story.notes.under = !two ? "nothing" : await s.page.evaluate(({ x, y }) => (globalThis as Any).document.elementFromPoint(x, y)?.closest("button")?.innerText.trim() ?? "no button", two);
-        if (two && /^Pay/.test(story.notes.under)) { await s.page.mouse.click(two.x, two.y); break; }
+        if (two && /^Pay/.test(story.notes.under ?? "")) { await s.page.mouse.click(two.x, two.y); break; }
       }
       story.notes.answered = `${s.state.finalized} finalized when the second was pressed`;
       const now = await s.look();
