@@ -687,6 +687,8 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
       }
       // A tab holding two screens (Connectors: Funnel connections, Event plan) keeps the one already open there.
       var id = HOMES[current()] === tab ? current() : MINE.filter(function (screen) { return HOMES[screen] === tab; })[0];
+      // Studio can mount Test links without the full Flow tab’s default Visits screen.
+      if (id === 'fn-visits' && !entry(id) && entry('scr-test-links')) id = 'scr-test-links';
       panelOf(tab).setAttribute('data-fo-hosting', id);
       open(id);
       if (id === 'scr-test-links') prepareTestLinks();

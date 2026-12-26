@@ -728,7 +728,7 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
       font:600 11.5px/1.45 var(--a-font);padding:5px 12px;border-radius:7px}
     & :is(.studio-tabs,.lg-insp-screens) button{font:600 11px/1.45 var(--a-font);border-radius:6px;padding:3px 8px}
     & label:has(>input[type=checkbox]){
-      display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0;padding:5px 0;
+      display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:8px;margin:0;padding:5px 0;
       border-bottom:1px solid #EEF1F6;color:var(--a-ink);font:400 11.5px/1.45 var(--a-font)}
     & .lg-insp-toggle .form-label{font:inherit;color:inherit;margin:0}
     & label>input[type=checkbox]{order:1;flex:none;margin:0 0 0 auto;appearance:none;width:26px;height:15px;min-height:0;
