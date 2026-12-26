@@ -24,13 +24,13 @@ export function workspaceHeader(view: StudioSectionView, summary: StudioMappingS
         <button type="button" data-section-design>Design overrides</button>
         <button type="button" data-studio-mapping-badge data-publishable="${summary.publishable}" data-mapping-complete="${complete}">Offer mapping ${summary.required_mapped_total}/${summary.required_fields_total}</button>
         <div data-studio-tools>${renderStudioTools()}</div>
-        <div data-more-extra></div>
-        <button type="button" id="lg-section-archive"${!view.public_id || view.status === "archived" ? " disabled" : ""}>Archive</button>`;
+        <div data-more-extra></div>`;
+  const archive = `<button type="button" id="lg-section-archive"${!view.public_id || view.status === "archived" ? " disabled" : ""}>Archive</button>`;
   const end = `<button type="button" id="lg-section-save" class="btn btn-primary">Save</button>
     ${view.public_id ? `<div class="studio-usage-list" id="lg-usage-list" data-studio-usage-list role="region" aria-label="Where this section is used" hidden></div>` : ""}`;
   return `<div class="studio-topbar" data-studio-topbar>
     ${start}
-    <div data-studio-module-region="${preview.region}" data-studio-module="${preview.key}">${preview.html(inspector, { actions })}</div>
+    <div data-studio-module-region="${preview.region}" data-studio-module="${preview.key}">${preview.html(inspector, { actions, archive })}</div>
     ${end}
   </div>
   ${previewOverlayHtml}`;
@@ -233,17 +233,21 @@ window.__studio.more = { add: function (entry) {
     list.hidden = !open;
     chip.setAttribute('aria-expanded', String(open));
   }
+  var latestUsage = 0;
   chip.addEventListener('click', function () {
     show(list.hidden);
     if (list.hidden) return;
-    if (!list.firstChild) add(list, 'p', 'Loading…');
+    var request = ++latestUsage;
+    list.textContent = '';
+    add(list, 'p', 'Loading…');
     saveGuardJson('sections/' + encodeURIComponent(state.public_id) + '/usage').then(function (body) {
       return liveVariantRows(body.usage.variants, body.live_funnels).then(function (live) {
         var ids = distinctUsage(live, 'funnel_public_id');
         ids.quotes = distinctUsage(live, 'quote_public_id');
-        draw(body.usage.variants, ids);
+        if (request === latestUsage && !list.hidden) draw(body.usage.variants, ids);
       });
     }).catch(function () {
+      if (request !== latestUsage || list.hidden) return;
       list.textContent = '';
       add(list, 'p', 'Could not load usage.');
       var retry = add(list, 'button', 'Retry');

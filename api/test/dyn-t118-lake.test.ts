@@ -2,7 +2,8 @@ import { afterAll, beforeAll, describe, it } from "vitest";
 import type { Page } from "playwright";
 import { breakIt, judge, noteBreak, picture, twice, type Finding, type Region } from "./helpers/cms-design";
 import { editSection, openStage, type Stage, type Obj } from "./helpers/t39-stage";
-import { go_on, text } from "./helpers/t41-stage";
+import { go_on, save, stored, text, type Tab } from "./helpers/t41-stage";
+import { groups, head, review, switchInput, tools, toolItems, type Surface } from "./helpers/t118-repair";
 
 const cardName = "Morning walks beside the lake before the first train arrives";
 const above = "Read every word above the card";
@@ -128,8 +129,13 @@ for (const width of [390, 1280] as const) describe(width + "px", () => {
     });
     design("Canvas", async () => {
       const faults:string[] = [];
-      await challenge(lake, "Canvas", where("permanent name on the first text"),
-        selectors.canvas, "tag", () => names(lake, canvas ? [] : ["Card"])).catch(e=>faults.push(String(e)));
+      if (add && width===390) await frameScreen(lake,"canvas-phone");
+      try {
+        await challenge(lake, "Canvas", where("permanent name on the first text"),
+          selectors.canvas, "tag", () => names(lake, canvas ? [] : ["Card"])).catch(e=>faults.push(String(e)));
+      } finally {
+        if (add && width===390) await frameScreen(lake,screen);
+      }
       if (canvas) {
         if (width===390) await phoneFrame(lake, "Section", faults);
         const before = await marks(lake);
@@ -159,11 +165,20 @@ for (const width of [390, 1280] as const) describe(width + "px", () => {
       const region = regions.find(r => tabs ? r.tabs : add && rule!=="Minimal" ? r.root===selectors.list : r.fits)!;
       const put = html
         ? `document.querySelector(${JSON.stringify(tabs ? selectors.tabs : region.root)}).insertAdjacentHTML("beforeend", '<div id="lakeFault" style="position:absolute;top:0;left:0;z-index:10000">${html}</div>')`
-        : `document.head.insertAdjacentHTML("beforeend", '<style id="lakeFault">${selectors.tabs} [role=tab]:last-of-type{transform:translateY(24px)!important}</style>')`;
-      const caught = await breakIt(lake.page, region, rule, where(fault!), put, 'document.getElementById("lakeFault")?.remove()');
+        : `(async () => {
+            const el=document.querySelector("${selectors.tabs} [role=tab]:last-of-type");
+            const was=el.getAttribute("style");
+            window.undoLakeTab=()=>was===null ? el.removeAttribute("style") : el.setAttribute("style",was);
+            el.style.setProperty("transition","none","important");
+            el.style.setProperty("position","relative","important");
+            el.style.setProperty("top","24px","important");
+            await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+          })()`;
+      const undo=html ? 'document.getElementById("lakeFault")?.remove()' : 'window.undoLakeTab(); delete window.undoLakeTab';
+      const caught = await breakIt(lake.page, region, rule, where(fault!), put, undo);
       check(caught, rule + " missed break", fault);
       const wrong = findings.filter(f => f.rule === rule || f.rule === "Clear");
-      if (rule==="Side panel") await pickedHeading(lake,canvas);
+      if (rule==="Side panel") await panelOpen(lake.page,canvas ? "section-settings" : "part-card");
       if (rule==="Look") {
         const target = canvas ? selectors.sizes : add ? selectors.tiles : "[data-studio-validation-chip]";
         await challenge(lake, rule, where("green border on "+(canvas ? "device bar" : add ? "tiles" : "Checks")),
@@ -174,16 +189,50 @@ for (const width of [390, 1280] as const) describe(width + "px", () => {
       check(!wrong.length, rule, wrong);
     });
   });
+
+  it("T118.2 row 2 repair — all Add groups fold, fit and use the Layers names", async () => {
+    await catalogue(lake);
+  }, 45_000);
+
+  it("T118.2 row 5 repair — short menu names and switch after its label", async () => {
+    await moreMenu(lake);
+  }, 20_000);
+
+  it("T118.2 row 6 repair — opening Used in again wins even when the first reply comes last", async () => {
+    await usageRace(lake);
+  }, 25_000);
+
+  it(`Design Phone and computer section-layers ${width} empty and typed name`, async () => {
+    await nameStates(lake);
+  }, 25_000);
+
+  it(`Design Words section-layers ${width} refused usage list`, async () => {
+    await refusedUsage(lake);
+  }, 20_000);
+
+  it("T118.1 row 4 repair — picking a choice keeps its tools clear and the question still", async () => {
+    await choiceTools(lake);
+  }, 30_000);
+
+  it("T118.2 row 3 repair — Adds after Card and the actual Text position agree", async () => {
+    await placement(lake);
+  }, 25_000);
+
+  it("T118.2 row 1 repair — Layout adds both Spacer and Line and both survive Save and reload", async () => {
+    await bothSpacers(lake);
+  }, 45_000);
 });
 
 async function challenge(lake: Lake, rule: string, fault: string, selector: string, change: string, test: () => Promise<void>) {
   const before = await test().then(() => "", String);
   const saved = await lake.page.evaluateHandle(`(() => {
     const matches = [...document.querySelectorAll(${JSON.stringify(selector)})];
-    const el = matches.find(e=>e.checkVisibility() && e.offsetWidth);
-    if (!el) throw Error("missing " + ${JSON.stringify(selector)});
     const mode = ${JSON.stringify(change)};
-    if (mode === "duplicate") {
+    const el = matches.find(e=>e.checkVisibility() && e.offsetWidth &&
+      (mode !== "duplicate-new-tab" || (e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) &&
+        /new\\s+tab/i.test(e.innerText || e.getAttribute("aria-label") || e.title))));
+    if (!el) throw Error("missing " + mode + " in " + JSON.stringify(matches.map(e=>e.innerText)));
+    if (mode === "duplicate" || mode === "duplicate-new-tab") {
       const clone = el.cloneNode(true); clone.id = "lakeFault"; el.after(clone);
     } else if (mode === "tool") {
       const tool = document.createElement("button");
@@ -217,7 +266,10 @@ async function challenge(lake: Lake, rule: string, fault: string, selector: stri
     return [];
   })()`);
   let after: string;
-  try { after = await test().then(() => "", String); }
+  try {
+    await lake.page.evaluate(stable);
+    after = await test().then(() => "", String);
+  }
   finally {
     await saved.evaluate((styles: any) => {
       for (const [el, original] of styles) {
@@ -327,7 +379,7 @@ const selectors = {
   menu: "[data-studio-topbar] .builder-context > .builder-pop",
   tiles: "#lg-add-parts-panel [data-part-id]",
 };
-type Lake = { page:Page; width:Width; stage:Stage; close:()=>Promise<void>; prior?:string[] };
+type Lake = { page:Tab; width:Width; stage:Stage; id:string; choice:string; close:()=>Promise<void>; prior?:string[] };
 
 async function upload(page: Page, stage: Stage) {
   const data = await page.evaluate(`(() => {
@@ -368,6 +420,11 @@ async function openLake(width: Width): Promise<Lake> {
       {...text("local","Local"),conditional:{when:"town",op:"eq",value:"Bath"}},
       go_on("next")
     ], {activity:"Sample",vertical:"Sample"});
+    const choice = await stage.section("Trail", [{
+      type:"ButtonAnswerGroup",question_id:"route",question_key:"route",internal_field:"route",
+      answer_type:"enum",required:true,props:{label:"Pick a trail",auto_advance:true},
+      choices:["Hill","Pond","Wood"].map(label=>({label,value:label.toLowerCase(),analytics_id:"route_"+label.toLowerCase()}))
+    }],{activity:"Sample",vertical:"Sample",continue_mode:"auto_advance"});
     const quote = await stage.send("POST","/quotes",{
       quote_name:"Lake walk",funnel_name:"Lake walk",activity:"Sample",verticals:["Sample"],status:"active"
     });
@@ -375,14 +432,14 @@ async function openLake(width: Width): Promise<Lake> {
     const shared = await stage.send("GET","/quotes/"+quoteId+"/shared-page");
     check(!shared.shared_page,"Lake must have no shared page",shared);
     const first = quote.funnels[0];
-    await stage.pages(first.variants[0].public_id, [id]);
+    await stage.pages(first.variants[0].public_id, [id,choice]);
     const move = "/dyn/looks-move/" + first.public_id;
     const {token} = await stage.send("GET",move + "/compare");
     await stage.send("POST",move,{token});
     stage.link("one", quoteId, "lake");
     await page.goto(editSection(id));
     await page.waitForFunction(`[...document.querySelectorAll("[data-studio-usage]")].some(e => /used in 1 quote/i.test(e.textContent))`);
-    const lake = {page,width,stage,close:stage.close};
+    const lake = {page,width,stage,id,choice,close:stage.close};
     await ready(lake);
     await section(lake);
     return lake;
@@ -849,14 +906,10 @@ function areas(screen:Screen):Region[] {
   return [bar,list,rail];
 }
 
-async function pickedHeading({page}: Lake, isSection:boolean) {
-  const expected = isSection ? "Section" : "Card";
-  const shown = await page.locator(selectors.settings)
-    .locator("[data-insp-entry] > .builder-group, header, [role=heading], h2, h3")
-    .filter({visible:true}).allInnerTexts();
-  const beginsWithKind = new RegExp(`^[^\\p{L}\\p{N}]*${expected}\\b`, "iu");
-  check(shown.some(t=>beginsWithKind.test(t)),
-    "Side panel picked name", {expected,shown});
+async function panelOpen(page:Page, expected:string) {
+  const shown=await page.locator(selectors.settings+" [data-insp-entry]").filter({visible:true})
+    .evaluateAll((els:any[])=>els.map(e=>e.dataset.inspEntry));
+  check(shown.includes(expected),"Side panel opens for selection",{expected,shown});
 }
 
 // Boxes, white buttons and the navy main button each have their own line.
@@ -915,4 +968,492 @@ async function appearance({page}:Lake, screen:Screen) {
   check(top.bg===white && top.padding==="8px 12px" && top.gap==="8px" && name.weight==="700" && name.size==="13px" &&
     status.color==="rgb(31, 138, 91)" && status.bg==="rgb(227, 244, 236)" && status.radius==="999px" &&
     save.bg===navy && save.color===white && save.radius==="7px", "Look top bar",{top,name,status,save});
+}
+
+// Review cases. Reopen Layers before each independent attempt. Only the last
+// case writes the fixture. The Text insertion is discarded without saving.
+const addView:Surface = {kind:"parts",root:selectors.list,items:selectors.tiles};
+const menuView:Surface = {kind:"menu",root:selectors.menu,items:"button,a,summary,label,[role=menuitem],legend,.builder-group"};
+const toolView:Surface = {kind:"tools",root:tools,items:toolItems,phone:selectors.phone};
+
+async function openAdd(page:Page) {
+  const add=page.locator('[data-rail-tab="add"]');
+  if (await add.getAttribute("aria-selected")!=="true") await add.click();
+  await page.evaluate(stable);
+  await rail(page,"Add");
+}
+
+async function groupStates(page:Page) {
+  return page.locator(head).evaluateAll((heads:any[])=>heads.filter(h=>h.checkVisibility()).map(h=>({
+    name:h.innerText.trim(),open:h.parentElement.open,
+    tiles:[...h.parentElement.querySelectorAll("[data-part-id]")].filter(e=>e.checkVisibility())
+      .map(e=>({id:e.dataset.partId,name:e.innerText.trim()}))
+  })));
+}
+
+async function flipGroup(page:Page,index:number,open:boolean) {
+  const before=await groupStates(page);
+  await page.locator(head).filter({visible:true}).nth(index).click();
+  await page.evaluate(stable);
+  const after=await groupStates(page);
+  const group=after[index];
+  check(group && group.name===before[index]?.name && group.open===open && !!group.tiles.length===open,
+    "Controls group press",{index,open,before,after});
+}
+
+// Measure the very same surface again. An unrelated red on the older
+// version is not evidence of catching the fault planted here.
+async function surfaceBreak(lake:Lake, view:Surface, rule:string, what:string, selector:string, css:string, message:string) {
+  const {page,width}=lake;
+  const target=page.locator(view.root).locator(selector).filter({visible:true}).first();
+  const old=await review(page,view);
+  check(await target.isVisible(),rule+" missing break target",{what,selector,old});
+  const original=await target.evaluate((e:any,css:string)=>{
+    const was=e.getAttribute("style");
+    const style=e.ownerDocument.createElement("div").style;
+    style.cssText=css;
+    e.style.setProperty("transition","none","important");
+    for (const key of style) e.style.setProperty(key,style.getPropertyValue(key),"important");
+    return was as string|null;
+  },css);
+  try {
+    await page.evaluate(stable);
+    const after=await review(page,view);
+    const caught=after.find(f=>f.rule===rule && f.says.startsWith(message) &&
+      !old.some(o=>o.rule===rule && o.says===f.says));
+    check(caught,rule+" missed break",{what,old,after});
+    noteBreak(rule,view.kind+" "+width+" "+what,caught.says);
+  } finally {
+    await target.evaluate((e:any,was)=>was===null ? e.removeAttribute("style") : e.setAttribute("style",was),original);
+    await page.evaluate(stable);
+  }
+}
+
+async function catalogue(lake:Lake) {
+  const {page,width}=lake;
+  await pickCard(lake);
+  const rows=await layerKinds(page);
+  await openAdd(page);
+  await frameScreen(lake,"add-parts");
+  const initial=await groupStates(page);
+  const errors:unknown[]=[];
+  if (!initial.length || !initial.some(g=>/^questions$/i.test(g.name)) ||
+      width===390 && initial.filter(g=>g.open).map(g=>g.name.toLowerCase()).join()!=="questions")
+    errors.push({rule:"Controls",initial});
+  errors.push(...await review(page,addView));
+  await longNameBreak(lake,addView).catch(e=>errors.push(String(e)));
+  await surfaceBreak(lake,addView,"Phone and computer","first tile through the list edge",selectors.tiles,
+    "position:relative;left:-83px","tile past list").catch(e=>errors.push(String(e)));
+  await surfaceBreak(lake,addView,"Look","square tile",selectors.tiles,
+    "border-radius:0","tile corner").catch(e=>errors.push(String(e)));
+  const link=':is(a,button,[role=link],[role=button]):has-text("Page frame")';
+  await surfaceBreak(lake,addView,"Look","pink ground on Page frame",link,
+    "background:#ff0099","Page frame link ink or ground").catch(e=>errors.push(String(e)));
+  const height=await page.locator(addView.root).evaluate((el:any)=>el.scrollHeight as number);
+  await surfaceBreak(lake,addView,"Layout","Page frame above the groups",link,
+    "position:relative;top:-"+height+"px","expected one Page frame link").catch(e=>errors.push(String(e)));
+
+  const tiles:{id:string;name:string}[]=[];
+  // Fold initially open groups first. Opening each by itself also works
+  // with an accordion and exercises items hidden on first arrival.
+  for (const [i,g] of initial.entries()) if (g.open)
+    await flipGroup(page,i,false).catch(e=>errors.push(String(e)));
+  await picture(page,"add-parts-empty");
+  errors.push(...await judge(page,{root:selectors.list}));
+  for (const [i,g] of initial.entries()) {
+    try {
+      if (!(await groupStates(page))[i]?.open) await flipGroup(page,i,true);
+      const state=(await groupStates(page))[i]!;
+      tiles.push(...state.tiles);
+      await frameScreen(lake,"add-parts");
+      await picture(page,"add-parts-"+g.name.toLowerCase().replace(/[^a-z0-9]+/g,"-"));
+      errors.push(...await review(page,addView),...await borderFindings(page,selectors.list));
+      await flipGroup(page,i,false);
+    } catch (e) { errors.push({group:g.name,error:String(e)}); }
+  }
+  errors.push(...twice(tiles.map(t=>t.name)));
+  for (const [qid,part] of Object.entries({group:"group",above:"text",card:"card",inside:"text",
+    columns:"columns",picture:"picture",right:"text",town:"free-text",local:"text",next:"button"})) {
+    const tile=tiles.find(t=>t.id==="part-"+part);
+    if (!tile || rows[qid]!==tile.name) errors.push({rule:"Words",qid,layer:rows[qid],tile});
+  }
+  check(!errors.length,"Add groups",errors);
+}
+
+async function layerKinds(page:Page):Promise<Record<string,string>> {
+  return page.locator("[data-outline-qid]").evaluateAll((els:any[])=>Object.fromEntries(els.map(e=>
+    [e.dataset.outlineQid,e.querySelector("[data-outline-row] b")?.textContent.trim()])));
+}
+
+async function moreMenu(lake:Lake) {
+  const {page}=lake;
+  await section(lake);
+  await frameScreen(lake,"section-layers");
+  const pop=page.locator(selectors.menu);
+  await page.locator(selectors.more).click();
+  try {
+    await pop.waitFor();
+    await page.evaluate(stable);
+    await picture(page,"section-layers-menu");
+    const issues=await review(page,menuView);
+    await longNameBreak(lake,menuView);
+    await surfaceBreak(lake,menuView,"Controls","switch before label",switchInput,
+      "position:relative;left:-250px","switch must follow label");
+    const height=await pop.evaluate((el:any)=>el.scrollHeight as number);
+    await surfaceBreak(lake,menuView,"Layout","Archive above the other actions",
+      ':is(a,button,summary,[role=menuitem],[role=button]):has-text("Archive")',
+      "position:relative;top:-"+height+"px","Archive must be last")
+      .catch(e=>issues.push({rule:"Layout",says:String(e)}));
+    const narrow=lake.width===390;
+    await challenge(lake,"One place","menu "+lake.width+(narrow ? " repeated New tab" : " repeated action"),
+      selectors.menu+(narrow ? " :is(a,button,[role=menuitem])" : " button"),narrow ? "duplicate-new-tab" : "duplicate",async()=>{
+      const repeated=(await review(page,menuView)).filter(f=>f.rule==="One place");
+      check(!repeated.length,"One place",repeated);
+    });
+    check(!issues.length,"More menu",issues);
+  } finally {
+    if (await pop.isVisible()) await page.locator(selectors.more).click();
+  }
+}
+
+function usageControls(page:Page) {
+  const list=page.locator("[data-studio-usage-list]");
+  const chip=page.getByText(/^used in 1 quote$/i).or(page.locator("[data-studio-usage]")).filter({visible:true}).first();
+  const more=page.locator(selectors.more);
+  async function pressUsage() {
+    if (!await chip.isVisible()) await more.click();
+    await chip.click();
+    await list.waitFor();
+  }
+  async function dismiss() {
+    await page.keyboard.press("Escape");
+    if (await page.locator(selectors.menu).isVisible()) await more.click();
+  }
+  return {list,chip,pressUsage,dismiss};
+}
+
+async function usageRace(lake:Lake) {
+  const {page,stage,id}=lake;
+  await frameScreen(lake,"section-layers");
+  const {list,chip,pressUsage,dismiss}=usageControls(page);
+  const path="/sections/"+id+"/usage";
+  const body=await stage.send("GET",path);
+  const pattern="**/api/admin/leadgen"+path+"*";
+  let release!:()=>void;
+  const held=new Promise<void>(resolve=>{release=resolve;});
+  const calls:string[]=[];
+  await page.route(pattern,async route=>{
+    const name=calls.length ? "Second lake" : "First lake";
+    calls.push(name);
+    const variants=body.usage.variants.map((v:Obj)=>({...v,quote_name:name,funnel_name:name}));
+    if (calls.length===1) await held;
+    await route.fulfill({json:{...body,usage:{...body.usage,variants}}});
+  });
+  try {
+    const firstRequest=page.waitForRequest(pattern,{timeout:5000}).catch(()=>null);
+    await pressUsage();
+    const first=await firstRequest;
+    check(first,"First usage request",calls);
+    if (await chip.isVisible()) await chip.click();
+    else await page.keyboard.press("Escape");
+    await list.waitFor({state:"hidden",timeout:3000});
+    await pressUsage();
+    const second=list.getByText(/Second lake/).first();
+    await second.waitFor({timeout:5000}).catch(()=>{});
+    check(await second.isVisible(),"Second usage answer",{calls,list:await list.innerText()});
+    // Release only after the second answer was painted. Await consumption of
+    // the body (or cancellation by the editor), not a timer from the click.
+    release();
+    const reply=await first.response();
+    if (reply) await reply.finished();
+    await page.evaluate(stable);
+    await picture(page,"section-layers-usage");
+    const issues=await judge(page,{root:"[data-studio-usage-list]"});
+    const text=await list.innerText();
+    check(calls.length===2 && await list.isVisible() && text.includes("Second lake") && !text.includes("First lake"),
+      "Used in showed stale usage",{calls,text});
+    check(!issues.length,"Used in list",issues);
+  } finally {
+    release();
+    await page.unroute(pattern);
+    await dismiss();
+  }
+}
+
+async function choiceTools(lake:Lake) {
+  const {stage,width,choice}=lake;
+  const page=await stage.open(width,width===390 ? 844 : 900);
+  const trail={...lake,page};
+  const question=page.frameLocator(selectors.frame).locator('[data-question-id="route"]');
+  const answers=question.locator("[data-lg-choice]");
+  const wait=async()=>{
+    await answers.nth(2).waitFor();
+    await page.frameLocator(selectors.frame).locator("body").evaluate((body:any)=>body.ownerDocument.fonts.ready.then(()=>true));
+    await page.evaluate(stable);
+  };
+  // Read both positions from the same painted answer in the current frame.
+  // A question laid out with display:contents has no box of its own.
+  async function position() {
+    const {part,middle,phone,devices}=await answers.nth(1).evaluate((answer:any,s)=>{
+      const doc=answer.ownerDocument, frame=doc.defaultView.frameElement;
+      const outer=frame.ownerDocument, f=frame.getBoundingClientRect(), scale=f.width/frame.offsetWidth;
+      const rect=(el:any):Box=>{
+        let r=el.getBoundingClientRect();
+        if (!r.width || !r.height) {
+          const range=doc.createRange();
+          range.selectNodeContents(el);
+          r=range.getBoundingClientRect();
+        }
+        return {x:f.left+(r.left+frame.clientLeft)*scale,y:f.top+(r.top+frame.clientTop)*scale,
+          width:r.width*scale,height:r.height*scale};
+      };
+      return {part:rect(answer.closest('[data-question-id="route"]')),middle:rect(answer),
+        phone:outer.querySelector(s.phone).getBoundingClientRect().toJSON() as Box,
+        devices:outer.querySelector(s.sizes).getBoundingClientRect().toJSON() as Box};
+    },selectors);
+    check([part,middle,phone,devices].every(r=>r.width>0 && r.height>0),
+      "Canvas choice rectangles",{part,middle,phone,devices});
+    return {part,middle,phone,gap:phone.y-devices.y-devices.height};
+  }
+  try {
+    await page.goto(editSection(choice));
+    await page.waitForFunction(`[...document.querySelectorAll("[data-studio-usage]")].some(e=>/used in 1 quote/i.test(e.textContent))`);
+    await wait();
+    await page.locator(selectors.section).click();
+    await page.locator(selectors.section+'[aria-pressed=true]').waitFor();
+    await frameScreen(trail,"canvas-phone");
+    await wait();
+    const issues:unknown[]=[];
+    const layer=await layerKinds(page);
+    const unpicked=async()=>{
+      const {gap}=await position();
+      const row=await page.locator(tools).evaluateAll((els:any[])=>els.map(e=>e.getBoundingClientRect().height));
+      check(row.every(h=>!h) && gap>=0 && gap<=24,"Canvas empty tools row",{row,gap});
+    };
+    await picture(page,"canvas-phone-choice-empty");
+    await challenge(trail,"Canvas","canvas-phone "+width+" empty tools row",selectors.phone,
+      "position:relative;top:40px;transition:none",unpicked).catch(e=>issues.push(String(e)));
+    await page.evaluate(stable);
+    const before=await position();
+    check(await answers.count()===3 && before.middle.y>=0 && before.middle.y+before.middle.height<=page.viewportSize()!.height,
+      "Canvas three answers",{count:await answers.count(),before});
+    await page.mouse.click(before.middle.x+before.middle.width/2,before.middle.y+before.middle.height/2);
+    await page.locator(tools).locator(toolItems).filter({visible:true}).first().waitFor({timeout:4000}).catch(()=>{});
+    await wait();
+    const after=await position();
+    const controls=page.locator(tools).locator(toolItems).filter({visible:true});
+    const buttons=await controls.allInnerTexts();
+    const picked=await page.locator('[data-outline-qid="route"] > [data-outline-row][aria-pressed=true]').count();
+    if (!picked || !buttons.length) issues.push({rule:"Controls",picked,buttons});
+    if (width===390 && (Math.hypot(after.part.x-before.part.x,after.part.y-before.part.y)>=4 ||
+        Math.hypot(after.middle.x-before.middle.x,after.middle.y-before.middle.y)>=4))
+      issues.push({rule:"Canvas",before,after});
+    // Only scroll after checking movement caused by the selection itself.
+    if (buttons.length) {
+      await controls.first().evaluate((el:any)=>el.scrollIntoView({block:"center",inline:"nearest",behavior:"instant"}));
+      await page.evaluate(stable);
+    }
+    await picture(page,"canvas-phone-choice");
+    if (buttons.length) {
+      issues.push(...await review(page,toolView));
+      const first=await controls.first().boundingBox();
+      const phone=await page.locator(selectors.phone).boundingBox();
+      check(first && phone,"Canvas first tool",{buttons,first,phone});
+      await surfaceBreak(trail,toolView,"Canvas","tool across frame",toolItems,
+        "position:relative;left:"+(phone.x+10-first.x)+"px;top:"+(phone.y-first.y)+"px","tool on phone")
+        .catch(e=>issues.push(String(e)));
+      await surfaceBreak(trail,toolView,"Phone and computer","tool cut at window",toolItems,
+        "position:relative;left:"+(-first.x-8)+"px","cut at window").catch(e=>issues.push(String(e)));
+      if (buttons.length>1) await surfaceBreak(trail,toolView,"Layout","tool on second row",toolItems,
+        "position:relative;top:41px","tools on separate rows").catch(e=>issues.push(String(e)));
+    }
+    await panelOpen(page,"part-choice").catch(e=>issues.push(String(e)));
+    await openAdd(page);
+    const choiceTile=page.locator(groups+' [data-part-id="part-choice"]');
+    if (!await choiceTile.isVisible()) {
+      const index=(await groupStates(page)).findIndex(g=>/^questions$/i.test(g.name));
+      if (index>=0) await flipGroup(page,index,true);
+    }
+    const name=await choiceTile.allInnerTexts();
+    if (!name.length || name[0]?.trim()!==layer.route) issues.push({rule:"Words",layer,name});
+    check(!issues.length,"Choice tools",issues);
+  } finally { await page.context().close(); }
+}
+
+async function pressTile(page:Page,name:string,group?:string) {
+  await openAdd(page);
+  const states=await groupStates(page);
+  const where=page.locator(groups).filter({visible:true});
+  const index=group ? states.findIndex(g=>g.name.toLowerCase()===group.toLowerCase()) :
+    await where.evaluateAll((els:any[],name)=>els.findIndex(e=>[...e.querySelectorAll("[data-part-id]")]
+      .some(t=>t.textContent.trim()===name)),name);
+  check(index>=0,"Add group",{name,group,states});
+  if (!states[index]!.open) await flipGroup(page,index,true);
+  const tiles=where.nth(index).locator("[data-part-id]").filter({visible:true});
+  const labels=(await tiles.allInnerTexts()).map(t=>t.trim());
+  check(labels.filter(t=>t===name).length===1,"Add tile",{group,name,labels});
+  const count=(await outline(page)).length;
+  await tiles.nth(labels.indexOf(name)).click();
+  await page.evaluate(stable);
+  const layers=page.locator('[data-rail-tab="layers"]');
+  if (await layers.getAttribute("aria-selected")!=="true") await layers.click();
+  await page.evaluate(stable);
+  const after=await outline(page);
+  check(after.length===count+1,"One new part",{name,count,after});
+}
+
+async function placement(lake:Lake) {
+  const {page}=lake;
+  await pickCard(lake);
+  await openAdd(page);
+  await frameScreen(lake,"add-parts");
+  const before=await page.locator(selectors.list).evaluate((list:any,head:string)=>{
+    const first=list.querySelector(head).getBoundingClientRect();
+    const text=list.ownerDocument.createTreeWalker(list,4);
+    const words=[];
+    while (text.nextNode()) {
+      const n=text.currentNode;
+      if (!n.data.trim() || n.parentElement.closest('[role=tablist]')) continue;
+      const range=list.ownerDocument.createRange(); range.selectNodeContents(n);
+      for (const r of range.getClientRects()) if (r.width && r.height && r.bottom<=first.top+1 &&
+          r.top>=list.getBoundingClientRect().top-1) words.push({text:n.data.trim(),top:r.top,bottom:r.bottom});
+    }
+    return words as {text:string;top:number;bottom:number}[];
+  },head);
+  const hint=before.map(t=>t.text).join(" ").replace(/\s+/g," ");
+  const placementBars=await page.locator(selectors.list+' [data-part-where]').filter({visible:true}).allInnerTexts();
+  try {
+    await pressTile(page,"Text");
+    const siblings=await page.locator(selectors.card).evaluate((card:any)=>
+      [...card.closest("li").parentElement.children].map(e=>{
+        const row=e.querySelector("[data-outline-qid]");
+        return {id:row?.dataset.outlineQid,kind:row?.querySelector("[data-outline-row] b")?.innerText};
+      }));
+    const i=siblings.findIndex(s=>s.id==="card");
+    await frameScreen(lake,"section-layers");
+    await picture(page,"section-layers-unsaved");
+    const findings=await judge(page,{root:selectors.list,content:"[data-outline-words]"});
+    check(hint==="Adds after Card" && !placementBars.length &&
+      Math.max(...before.map(t=>t.top))<Math.min(...before.map(t=>t.bottom)) &&
+      i>=0 && siblings[i+1]?.kind==="Text" && siblings[i+2]?.id==="columns",
+      "Adds after Card",{before,placementBars,siblings});
+    check(!findings.length,"Unsaved Layers",findings);
+  } finally {
+    await page.reload();
+    await ready(lake);
+  }
+}
+
+async function bothSpacers(lake:Lake) {
+  const {page,id,stage}=lake;
+  await pickCard(lake);
+  const gaps=page.frameLocator(selectors.frame).locator(".lg-spacer");
+  const verify=async (count:number)=>{
+    await gaps.nth(count-1).waitFor({timeout:5000}).catch(()=>{});
+    const drawing=await gaps.evaluateAll((els:any[])=>els.map(el=>{
+      const line=el.querySelector("span"), css=line && el.ownerDocument.defaultView.getComputedStyle(line);
+      return {height:el.getBoundingClientRect().height,
+        line:!!line && line.getBoundingClientRect().width>0 && parseFloat(css.borderTopWidth)>0};
+    }));
+    const rows=Object.values(await layerKinds(page)).filter(k=>k==="Spacer" || k==="Line");
+    check(drawing.length===count && drawing.every(g=>g.height>0) && drawing.filter(g=>g.line).length===count-1 &&
+      rows.length===count && rows.includes("Spacer") && (count===1 || rows.includes("Line")),
+      "Plain gap and line",{drawing,rows,count});
+  };
+  await pressTile(page,"Spacer","Layout");
+  await verify(1);
+  await pressTile(page,"Line","Layout");
+  await verify(2);
+  await frameScreen(lake,"section-layers");
+  await picture(page,"section-layers-layout-unsaved");
+  await save(page);
+  await page.reload();
+  await ready(lake);
+  await verify(2);
+  const saved:Obj[]=[];
+  function scan(parts:Obj[]) {
+    for (const part of parts) {
+      if (part.type==="Spacer") saved.push(part);
+      if (part.children) scan(part.children);
+    }
+  }
+  scan(stored(stage,id).components);
+  check(saved.length===2 && saved.filter(s=>s.props?.variant==="line").length===1,"Saved spacers",saved);
+  await frameScreen(lake,"section-layers");
+  await picture(page,"section-layers-layout-saved");
+}
+
+async function longNameBreak({page,width}:Lake,view:Surface) {
+  const item=page.locator(view.root).locator(view.kind==="menu" ? "button:not([data-studio-usage])" : view.items)
+    .filter({visible:true}).first();
+  await item.evaluate((el:any)=>{
+    const extra=el.ownerDocument.createElement("span");
+    extra.id="lakeLongName";
+    extra.textContent=" Too many extra words";
+    extra.style.setProperty("display","inline","important");
+    el.append(extra);
+  });
+  try {
+    await page.evaluate(stable);
+    const found=await review(page,view);
+    const red=found.find(f=>f.rule==="Words" && f.says.includes("Too many extra words"));
+    check(red,"Words missed long name",found);
+    noteBreak("Words",view.kind+" "+width+" added four words to one name",red.says);
+  } finally {
+    await page.evaluate("document.getElementById('lakeLongName')?.remove()");
+  }
+}
+
+async function nameStates(lake:Lake) {
+  const {page}=lake;
+  await section(lake);
+  const input=page.locator("#lg-section-name");
+  const faults:unknown[]=[];
+  try {
+    for (const value of ["",cardName]) {
+      await input.fill(value);
+      await input.press("Tab");
+      await frameScreen(lake,"section-layers");
+      await picture(page,value ? "section-layers-typed" : "section-layers-empty");
+      await layout(lake).catch(e=>faults.push(String(e)));
+      for (const region of areas("section-layers")) faults.push(...await judge(page,region));
+      if (!value) continue;
+      const full=await input.inputValue();
+      const field=await input.evaluate((e:any)=>({
+        cut:e.scrollWidth>e.clientWidth+1,overflow:e.ownerDocument.defaultView.getComputedStyle(e).textOverflow
+      }));
+      if (full!==value) faults.push({rule:"Words",value,full});
+      if (field.cut) {
+        const opened=await menu(lake);
+        if (field.overflow!=="ellipsis" || !opened.content.includes(value))
+          faults.push({rule:"Phone and computer",field,menu:opened.content});
+      }
+    }
+  } finally {
+    await page.reload();
+    await ready(lake);
+  }
+  check(!faults.length,"Section name states",faults);
+}
+
+async function refusedUsage(lake:Lake) {
+  const {page,id}=lake;
+  await frameScreen(lake,"section-layers");
+  const {list,pressUsage,dismiss}=usageControls(page);
+  const pattern="**/api/admin/leadgen/sections/"+id+"/usage*";
+  await page.route(pattern,route=>route.fulfill({status:503,json:{error:"Usage unavailable"}}));
+  try {
+    const refused=page.waitForResponse(pattern,{timeout:5000}).catch(()=>null);
+    await pressUsage();
+    const response=await refused;
+    await page.evaluate(stable);
+    const content=await list.innerText();
+    await picture(page,"section-layers-refused");
+    const issues=await judge(page,{root:"[data-studio-usage-list]"});
+    check(response?.status()===503 && content.trim() && !/^loading/i.test(content) && !issues.length,
+      "Refused usage list",{status:response?.status(),content,issues});
+  } finally {
+    await page.unroute(pattern);
+    await dismiss();
+  }
 }
