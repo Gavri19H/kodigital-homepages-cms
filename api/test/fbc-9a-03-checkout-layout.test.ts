@@ -87,7 +87,7 @@ it("honours the saved switch on sale and the discount-only switch at the regular
   expect(hidden.querySelector("[data-l9-total]")?.textContent).toBe("Total today:$29.99");
   expect(hidden.querySelector("[data-l9-save]")).toBeNull();
   expect(checkout({ show_save_line: true, only_on_discount: false }, regular).summary
-    .querySelector("[data-l9-save]")?.textContent).toBe("You save $0.00 (0%)");
+    .querySelector("[data-l9-save]")).toBeNull(); // no saving, no save line (X105 (16))
 });
 
 it.each([

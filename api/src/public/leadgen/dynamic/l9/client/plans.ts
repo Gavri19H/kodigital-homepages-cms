@@ -1,7 +1,7 @@
 import { ownColourInk, type FunnelColour } from "../../../designs/colour";
-import { appliedExtraKey, choosePlan, chosenPlan, extraFor, keyedValues, paymentInFlight, type OfferSource, type OfferState } from "./offer";
+import { appliedExtraKey, choosePlan, chosenPlan, checkoutExtra, keyedValues, paymentInFlight, type OfferSource, type OfferState } from "./offer";
 import type { PaymentEngine } from "./pack-payment";
-import { addonComparison, chargedCurrency, chargedPrice, formatMoney, perUnit, productPrice, type Charge, type OfferCurrency, type OfferProduct, type PriceShown } from "./price";
+import { addonComparison, formatMoney, perUnit, productPrice, type OfferCurrency, type OfferProduct, type PriceShown } from "./price";
 import { appendElement, installPlanBadgeStyle, installPlanCardStyle, installPlanLookStyle, installPlanOverrideStyle, role } from "./style";
 import type { SummarySettings } from "./summary";
 import { pickedProduct, shownPlans } from "../product-picks";
@@ -87,10 +87,9 @@ export function createPlanPriceCounter(look: SummarySettings["summary_look"], co
 
 type PlanOptions = {
   activate?: () => void;
-  /** The picked plan's charge, when the payment step set another one than the offer. */
-  charged?: Charge;
-  regular?: (product: OfferProduct, selected: boolean) => number | undefined;
-  refreshPrices?: boolean;
+  /** Null while Stripe has yet to supply the price for this line. */
+  renewalAmount?: string | null;
+  cards?: { price: ReturnType<typeof productPrice>; currency: OfferCurrency }[];
   countPrice?: ReturnType<typeof createPlanPriceCounter>;
   formatLine?: (text: string) => string | undefined;
   formatLabel?: (text: string | undefined, fallback: string, defaultLabel?: string) => string;
@@ -108,7 +107,7 @@ export function renderPlans(
   const addon = props.mode === "one_tap";
   const cardLook = props.plan_cards_look;
   const money = (cents: number) => formatMoney(cents, answer.currency, addon && cardLook?.hide_zero_decimals);
-  const extra = extraFor(props);
+  const extra = options?.cards ? undefined : checkoutExtra(props, answer);
   const look = host.dataset.l9Look;
   const badgeLook = props.plan_cards_look?.badge_look;
   const unpickedColour = props.plan_cards_look?.unpicked_badge_colour;
@@ -157,7 +156,7 @@ export function renderPlans(
   if (sideBySide || animatePick || circleLeft) installPlanCardStyle(host);
   const selectedAttr = tabs ? "aria-selected" : "aria-checked";
   const anchor = options?.preserveControlsBefore;
-  const oldGroup = (anchor || options?.refreshPrices) && host.querySelector<HTMLElement>(".l9-plans");
+  const oldGroup = (!addon || anchor) && host.querySelector<HTMLElement>(".l9-plans");
   const buttons = new Map<string, HTMLElement>();
   if (oldGroup) {
     for (const child of Array.from(oldGroup.children) as HTMLElement[]) {
@@ -270,15 +269,9 @@ export function renderPlans(
       panel.setAttribute("aria-labelledby", button.id);
     }
     const details = panel ?? button;
-    const typed = productPrice(answer, product, extra);
-    let charge = selected ? options?.charged : undefined;
-    if (!charge && options?.regular && product.kind === "subscription" && typed.crossed !== undefined && !typed.list) {
-      const regular = options.regular(product, selected);
-      // Never fall back to the typed cross while the regular price is unknown.
-      charge = { cents: typed.cents, currency: answer.currency.code, regular: regular ?? typed.cents };
-    }
-    const price = chargedPrice(answer, typed, charge);
-    const currency = chargedCurrency(answer.currency, selected ? options?.charged : undefined);
+    const card = options?.cards?.[index];
+    const price = card?.price ?? productPrice(answer, product, extra);
+    const currency = card?.currency ?? answer.currency;
     const money = (cents: number) => formatMoney(cents, currency, addon && cardLook?.hide_zero_decimals);
     const comparison = addon && addonComparison(item.compare_at_cents, price.cents, answer.currency);
     const badge = comparison ? comparison.badge : addon ? item.badge || price.badge : price.badge || item.badge;
@@ -373,20 +366,12 @@ export function renderPlans(
   // Match the whole token so {{…}} answer codes reach the visitor formatter intact.
   const tokens = /\{+[^{}]*\}+/g;
   if ((picked.interval.unit === "once" || unit === "once") && tokens.test(template)) return;
-  let unresolved = false;
+  if (options?.renewalAmount === null) return;
   const text = template.replace(tokens, token => {
-    if (token === "{renews_at}") {
-      const charged = options?.charged, cents = renewal === picked ? charged?.regular : charged?.renewal;
-      if (cents !== undefined) return formatMoney(cents, chargedCurrency(answer.currency, charged));
-      const regular = options?.regular && !charged ? options.regular(renewal, true) : renewal.regular_cents;
-      if (regular !== undefined) return money(regular);
-      unresolved = true;
-      return "";
-    }
+    if (token === "{renews_at}") return options?.renewalAmount ?? money(renewal.regular_cents);
     if (token === "{period}") return `${count} ${unit}${count === 1 ? "" : "s"}`;
     return token;
   });
-  if (unresolved) return;
   // Walk controller.ts:1769–1770 puts centred fine print below the plan buttons.
   const formatted = formatLine(text);
   if (formatted === undefined) return;
@@ -396,5 +381,4 @@ export function renderPlans(
   line.setAttribute("style", `display:block;text-align:center;margin-block-start:var(--lg-space-md);color:var(--lg-dyn-ink-checkout-secondary,${role("text_muted")})`);
   line.textContent = formatted;
   if (anchor) host.insertBefore(line, anchor);
-  else if (oldGroup) host.insertBefore(line, (panel ?? group).nextSibling);
 }

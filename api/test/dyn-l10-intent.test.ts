@@ -215,6 +215,36 @@ describe("prepare", () => {
     ]);
   });
 
+  it("verifies the timer owner and rechecks Stripe's regular price after expiry before creating anything", async () => {
+    const expired = { list: sale, timer: "t1", section_public_id: "plans", dyn_id: "picker" };
+    const picker = { type: "Checkout", question_id: "picker", props: {
+      source: { offer: offerId }, mode: "buy", timed_list: { list: "flash", timer: "t1" },
+    } };
+    sqlite.prepare("INSERT INTO leadgen_dyn_product_offers (id, public_id, name, provider) VALUES (1, ?, 'Shop', 'stripe')").run(offerId);
+    sqlite.prepare(`INSERT INTO leadgen_dyn_products (id, public_id, product_offer_id, key, name, kind, regular_cents, interval_unit)
+      VALUES (1, ?, 1, 'month', 'Month', 'subscription', 2400, 'week')`).run(productId);
+    sqlite.prepare(`INSERT INTO leadgen_dyn_price_lists (id, public_id, product_offer_id, key, name, kind)
+      VALUES (1, ?, 1, 'flash', 'Flash', 'extra')`).run(sale);
+    sqlite.prepare("INSERT INTO leadgen_dyn_price_list_items VALUES (1, 1, 800, 'coupon_month')").run();
+    sqlite.prepare(`INSERT INTO leadgen_sections (id, public_id, section_name, activity, vertical, headline_text, content_json)
+      VALUES (1, 'plans', 'Plans', 'quote_funnel', 'life', 'Plans', ?)`).run(JSON.stringify({ components: [picker] }));
+    sqlite.prepare("INSERT INTO leadgen_funnel_variant_sections (quote_id, section_id, position) VALUES (?, 1, 0)").run(quoteId);
+    sqlite.prepare("INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, 'variables', ?)")
+      .run(quoteId, JSON.stringify({ timers: [{ id: "t1" }] }));
+    offer.payment_settings!.plan_source = "offer";
+    offer.products = [{ ...item, first_cents: 1200 }];
+    reply("GET", stripe + "/v1/prices/price_offer", { unit_amount: 2500, currency: "usd" });
+    const wrong = await prepare({ expired: { ...expired, dyn_id: "another" } });
+    expect(await wrong.json()).toMatchObject({ amountCents: 1200 });
+    const preview = await prepare({ expired, names: ["regular"] });
+    expect(await preview.json()).toMatchObject({ amountCents: 2500, regularCents: 2500 });
+    reply("GET", stripe + "/v1/prices/price_offer", { unit_amount: 2600, currency: "usd" });
+    const pressed = await intent({ expired, shown: { amountCents: 2500, currency: "usd" } });
+    expect(await pressed.json()).toEqual({ changed: { amountCents: 2600, regularCents: 2600, currency: "usd" } });
+    expect(stripeCalls("POST", "/v1/subscriptions")).toHaveLength(0);
+    expect(stripeCalls("POST", "/v1/coupons")).toHaveLength(0);
+  });
+
   it("previews the app catalog's first-time charge without requesting a buyer profile", async () => {
     reply("GET", account + "/stripe/plans", { success: true, data: [{ ...appPlan, firstChargePrice: 950 }] });
     const preview = await prepare();

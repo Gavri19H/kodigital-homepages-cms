@@ -201,7 +201,7 @@ describe("T1 visitor: the walk-fit paywall Checkout on the built packs", () => {
     expect(v.plan("twelve").querySelector("[data-l9-popular]")).toBeNull();
     expect(v.host.querySelectorAll("[data-l9-unit]").flatMap(el => el.querySelectorAll("[data-l9-crossed]"))).toHaveLength(0);
     expect(v.host.querySelector("[data-l9-summary]")!.children.map(el => el.textContent)).toEqual([
-      "4-Week plan$39.99", "Total today:$39.99", "You save $0.00 (0%)",
+      "4-Week plan$39.99", "Total today:$39.99", // no saving, no save line (X105 (16))
     ]);
   });
 });

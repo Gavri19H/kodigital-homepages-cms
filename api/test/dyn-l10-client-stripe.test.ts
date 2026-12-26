@@ -168,6 +168,7 @@ interface PageOptions {
   finalizeCookie?: string;
   paymentSecret?: string;
   intentCents?: number;
+  later?: { regularCents: number; renewalCents: number };
   finalizeFailures?: number;
   finalizeGate?: Promise<void>;
   statusGate?: Promise<void>;
@@ -208,7 +209,7 @@ function paymentPage(opts: PageOptions = {}) {
         fallback: body.use_fallback ? undefined : { offerId: opts.addonFallbackOfferId, productId: "mapped-addon" },
       }, { headers });
       return Response.json({
-        ...prepared, currency: opts.currency ?? "usd", provider: opts.provider ?? "stripe", identity: opts.identity ?? "app_account",
+        ...prepared, ...opts.later, currency: opts.currency ?? "usd", provider: opts.provider ?? "stripe", identity: opts.identity ?? "app_account",
         wallets: opts.wallets ?? prepared.wallets,
         stripePackUrl: opts.provider === "paypro" ? undefined : stripePackUrl(),
       }, { headers });
@@ -464,6 +465,21 @@ describe("L10 card and wallet PaymentHost", () => {
       .toEqual(["preload", "script", "https://js.stripe.com/v3/"]);
     expect(p.calls).toHaveLength(0);
     expect(p.runtime.loadPack).not.toHaveBeenCalled();
+  });
+
+  it("compares the crossed and renewal prices visible at Pay even if they disappear during submission", async () => {
+    const later = { regularCents: 2000, renewalCents: 3000 };
+    const p = paymentPage({ later });
+    let visible = true;
+    const req = { ...request, names: () => visible ? ["crossed", "renewal"] : [] };
+    const m = p.mount(req);
+    await vi.waitFor(() => expect(p.sdk.options.payment).toBeDefined());
+    button(m.el, payName).click();
+    visible = false;
+    await vi.waitFor(() => expect(callsTo(p, "stripe/intent")).toHaveLength(1));
+    expect(callsTo(p, "stripe/intent")[0]!.body.shown).toEqual({
+      amountCents: request.amountCents, currency: "usd", crossedOnly: true, ...later,
+    });
   });
 
   it("confirms the created card method, finalizes with ownership proof, and emits the paid facts before success", async () => {

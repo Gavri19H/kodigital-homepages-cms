@@ -64,6 +64,6 @@ export function buildSummaryLines(
   const inline = total.includes("{amount}");
   const amount = payable ?? money(cents);
   lines.push([{ kind: "total", amount: inline ? "" : amount }, inline ? total.split("{amount}").join(amount) : total]);
-  if (props.show_save_line && extras) lines.push(["save", fillPattern(save_line, values)]);
+  if (props.show_save_line && crossed !== undefined) lines.push(["save", fillPattern(save_line, values)]);
   return lines;
 }

@@ -15,19 +15,23 @@ const OFFER_STATUS = "ready:offer_status";
 const OFFER_AVAILABLE = "dyn:l9:offer_available";
 const addonSelector = '[data-l9-mode="one_tap"]';
 
-function watchVisibility(comp: LgComponentConfig, host: LgDynSectionHost, render: (leaving?: boolean) => void, redraw: () => void) {
+let pendingVisibility = new Set<HTMLElement>();
+function watchVisibility(comp: LgComponentConfig, host: LgDynSectionHost, render: (leaving?: boolean) => void,
+  refresh: (changed: Set<HTMLElement>) => void) {
   if (!comp.conditional) return render;
   const id = comp.question_id || host.dataset.lgDynId;
   if (id) {
     comp.question_id = id;
     host.setAttribute("data-lg-node", id);
   }
-  // The existing visibility hook runs before the frame applies hidden.
-  let queued = false;
+  // Wait for the frame to apply hidden to every part before checking the page once.
   function afterVisibility(): void {
-    if (queued) return;
-    queued = true;
-    void Promise.resolve().then(() => { queued = false; redraw(); });
+    if (!pendingVisibility.size) void Promise.resolve().then(() => {
+      const changed = pendingVisibility;
+      pendingVisibility = new Set();
+      refresh(changed);
+    });
+    pendingVisibility.add(host);
   }
   host.lgShow = afterVisibility;
   return (leaving?: boolean) => leaving ? render(true) : afterVisibility();
@@ -74,6 +78,10 @@ function watchCompletion(engine: LgDynEngineApi & { onRecheck?(cb: () => void): 
     title.textContent = SUCCESS;
     subtitle.hidden = true;
     message.setAttribute("data-l9-paid-end", "");
+    try {
+      if (history.state?.lgPaidEnd !== mark) history.replaceState({ ...history.state, lgPaidEnd: mark }, "");
+      paymentState.paidEnd = history.state;
+    } catch { /* Restricted history. */ }
   };
 
   // The completion render leaves the sections before setting unfilled.
@@ -81,10 +89,7 @@ function watchCompletion(engine: LgDynEngineApi & { onRecheck?(cb: () => void): 
   new MutationObserver(records => {
     for (const [i, change] of records.entries()) {
       const status = i + 1 < records.length ? records[i + 1]!.oldValue : root.dataset.lgAuction;
-      if (pending && change.oldValue === "pending" && status === "unfilled") {
-        thankBuyer();
-        try { history.replaceState({ ...history.state, lgPaidEnd: mark }, ""); } catch { /* Restricted history. */ }
-      }
+      if (pending && change.oldValue === "pending" && status === "unfilled") thankBuyer();
       pending = status === "pending" && paid() && paidPage();
     }
   }).observe(root, { attributes: true, attributeFilter: ["data-lg-auction"], attributeOldValue: true });
@@ -220,6 +225,8 @@ window.__LG_DYN__.register("l9-payment", {
     // The frame re-applies hidden after our hooks. Its visible Continue may
     // belong to a sibling of the Checkout on the same page.
     appendElement(document.head, "style").textContent =
+      // Keep the button as the tap target while its price labels are redrawn.
+      "[data-l9-mode=buy] button[data-l9-plan] *{pointer-events:none}" +
       "#lg-funnel-root:has([data-l9-gate]:not([hidden],[hidden] *)) [data-lg-continue]{display:none!important}" +
       // Back from the paid end: the Checkout says it on its own screen.
       "#lg-funnel-root:has([data-lg-section]:not([hidden])) [data-l9-paid-end]{display:none!important}";

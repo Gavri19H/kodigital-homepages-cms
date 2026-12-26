@@ -189,6 +189,7 @@ export async function drive(inputs: ReturnType<typeof scenario>[]) {
           const missing = path.endsWith("no_offer");
           return { ok: false, status: missing ? 404 : 500, json: async () => ({ error: missing ? "no_offer" : "failure" }) };
         }
+        const saving = /discount_line|save_line/.test(path);
         const answer = {
           offer: { id: source.offer ?? "demo", name: "Membership", mode: "test", provider: "stripe", wallets: {} },
           currency: { code: "USD", display: "USD", rate: 1, decimals: 2 },
@@ -196,7 +197,9 @@ export async function drive(inputs: ReturnType<typeof scenario>[]) {
             regular_cents: 1300 + i * 400, first_cents: path.endsWith("only_on_discount") ? undefined : group ? 500 + 200 * i : 500, addon: addon && i === 2, kind: "subscription", interval: { unit: "week", count: 1 } })),
           price_lists: exit || path.endsWith("timed_list") ? ["sale", "intro", "timer_discount"].map((key, i) =>
             ({ key, kind: "extra", items: [{ product: "weekly", price_cents: 123 + 100 * i }] })) : path.endsWith("scratch.on_reveal") || path.includes("button_action.list")
-            ? [{ key: "sale", kind: "extra", items: [{ product: "weekly", price_cents: 123 }] }] : [], applied: {}, arm: "fixed", ticket: "local",
+            ? [{ key: "sale", kind: "extra", items: [{ product: "weekly", price_cents: 123 }] }] : saving
+            // A sale of the offer's own: a saving that stands without waiting for the card company.
+            ? [{ key: "sale", kind: "sale", name: "Sale", items: ["weekly", "monthly", "plan"].map(product => ({ product, price_cents: 500 })) }] : [], applied: saving ? { sale: "sale" } : {}, arm: "fixed", ticket: "local",
         };
         return { ok: true, status: 200, json: async () => answer };
       };

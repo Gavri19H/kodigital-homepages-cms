@@ -74,7 +74,7 @@ export async function openVisitorBrowser() {
           Object.defineProperty(child.performance, "now", { value: () => 0 });
           child.Date.now = () => 1700000000000;
           child.Math.random = () => 0.42;
-          doc.body.innerHTML = '<div id="lg-funnel-root"><section data-lg-section data-lg-section-id="' +
+          doc.body.innerHTML = '<div id="lg-funnel-root"><section data-lg-section data-lg-index="0" data-lg-section-id="' +
             current.section_public_id + '">' + input.html + '</section></div>';
           const el = doc.querySelector("section");
           for (const key of input.names) {

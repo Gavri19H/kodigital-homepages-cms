@@ -358,6 +358,14 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
   }
 
   async function confirm(method: Method, event?: WalletEvent) {
+    const names = req.names?.(true);
+    const crossedOnly = names?.includes("crossed") && !names.includes("regular");
+    const shown = req.amountCents === undefined ? undefined : {
+      amountCents, currency,
+      regularCents: names && !names.includes("regular") && !crossedOnly ? undefined : regularCents,
+      ...(crossedOnly && { crossedOnly }),
+      renewalCents: names && !names.includes("renewal") ? undefined : renewalCents,
+    };
     const group = method === "card" ? cardGroup : walletGroup;
     if (draft && draft.method !== method) draft = undefined;
     if (emitMoments && (!draft || draft.revisedTotal)) {
@@ -381,16 +389,8 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
     draft.revisedTotal = false;
     const attemptId = draft.attemptId;
     const funding = draft.pm.card?.funding;
-    const names = req.names?.(true);
-    const crossedOnly = names?.includes("crossed") && !names.includes("regular");
     const intent = draft.intent ??= await postJson<Intent>("stripe/intent", {
-      ...selection, variant_id: ctx.engine.config.funnel_variant_id, attempt_id: attemptId,
-      ...(req.amountCents !== undefined && { shown: {
-        amountCents, currency,
-        regularCents: names && !names.includes("regular") && !crossedOnly ? undefined : regularCents,
-        ...(crossedOnly && { crossedOnly }),
-        renewalCents: names && !names.includes("renewal") ? undefined : renewalCents,
-      } }),
+      ...selection, variant_id: ctx.engine.config.funnel_variant_id, attempt_id: attemptId, shown,
       labels: { ...labels(prepared), ...attributionLabels(), ...(funding ? { card_funding: funding } : {}) },
     }, { auth: authenticated });
     if (!ctx.active() || blocked()) return;

@@ -387,9 +387,11 @@ for (const width of [390, 1280]) for (const trial of [7, 0] as const) for (const
       expect.soft(seen.at("tried once more") && seen.story.notes.press).toBe("no Pay on the page");
       expectOne(seen.at("tried once more").lists, trial);
     });
-    it("row 3: the Email screen shows no old success line", () => {
-      const { now } = seen.at("back");
-      expect(now.success, now.words).toBe(0);
+    // T71 (S0:BACK-AFTER-PURCHASE): Back stays on the paid end. An Email screen, where one comes, shows no old success line.
+    it("row 3: Back stays on the paid end", () => {
+      const { now, lists } = seen.at("back");
+      expect(now.email && now.success > 0, now.words).toBe(false);
+      expectPaid(now); expectOne(lists, trial);
     });
     it("row 4: Continue with the same email, PAID before any reload", () => {
       const { now: back } = seen.at("back");

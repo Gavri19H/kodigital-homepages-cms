@@ -5,7 +5,7 @@ import type { applyExtraList } from "./offer";
 import type { buildPurchaseProps, mountPayment, paymentState, PaymentSuccess, recordPurchase } from "./pay";
 import type { CheckoutProps } from "./plans";
 import { decideAddon, storedAddonValues, type AddonValues, type AddonValueSettings } from "../addon-value";
-import { saleEnd, type productPrice, type OfferAnswer, type OfferCurrency, type OfferPriceList, type OfferProduct } from "./price";
+import { saleEnd, type CheckoutExtra, type productPrice, type OfferAnswer, type OfferCurrency, type OfferPriceList, type OfferProduct } from "./price";
 
 declare const window: Window & { [DYN_READY_GLOBAL]?: Record<string, unknown> };
 const PENDING = "lg_dyn_l9_pending";
@@ -26,7 +26,7 @@ type Progress = {
 export type Purchase = Receipt & Progress;
 export type Returned = PaymentSuccess & { offerId: string; planId: string; mode: Mode; quote?: string; sectionIndex?: number; checkoutSource?: string; away?: true };
 type Checkout = { answer?: OfferAnswer | null; product?: OfferProduct | null };
-type View = Checkout & { index: number; active: () => boolean; isAddon: boolean; render?: () => void; buyKey?: string; extra?: string; deadline?: number; timer?: number };
+type View = Checkout & { index: number; active: () => boolean; isAddon: boolean; render?: () => void; buyKey?: string; extra?: CheckoutExtra; deadline?: number; timer?: number };
 type ListClaim = { key: string; view?: View; button?: HTMLButtonElement };
 type Services = {
   state: typeof paymentState; mount: typeof mountPayment; record: typeof recordPurchase; props: typeof buildPurchaseProps;
@@ -188,7 +188,7 @@ export function createCheckoutGuards(runtime: LgDynRuntime) {
     memory?.save?.(record, newCharge);
   }
 
-  function selection(answer: Checkout["answer"], product: Checkout["product"], extra: string | undefined): Facts {
+  function selection(answer: Checkout["answer"], product: Checkout["product"], extra: CheckoutExtra | undefined): Facts {
     if (!answer) return {};
     const currency = answer.currency;
     const price = product && services.price(answer, product, extra);
@@ -528,7 +528,7 @@ export function createCheckoutGuards(runtime: LgDynRuntime) {
 
   function observe(
     host: HTMLElement, index: number, active: () => boolean, isAddon: boolean, view: Checkout,
-    buyKey: string | undefined, appliedExtra: string | undefined, render: () => void,
+    buyKey: string | undefined, appliedExtra: CheckoutExtra | undefined, render: () => void,
   ): boolean {
     const source = checkouts.get(host) ?? { index, active, isAddon };
     Object.assign(source, view, { buyKey, extra: appliedExtra, render });
@@ -601,7 +601,14 @@ export function createCheckoutGuards(runtime: LgDynRuntime) {
     if (purchase.sectionIndex === undefined && current <= unknownFloor) return true;
     const floor = purchase.sectionIndex ?? unknownFloor;
     if (primaryPaid && current <= floor &&
-        globalThis.document?.querySelector?.<HTMLElement>("#lg-funnel-root")?.dataset.lgAuction === "unfilled") return true;
+        globalThis.document?.querySelector?.<HTMLElement>("#lg-funnel-root")?.dataset.lgAuction === "unfilled") {
+      // Browser Back already popped the entry that reload needs.
+      const end = services.state.paidEnd;
+      try {
+        if (end && history.state?.lgPaidEnd !== end.lgPaidEnd) history.pushState(end, "");
+      } catch { /* Restricted history. */ }
+      return true;
+    }
     let path = purchase.history;
     let target = backTarget(floor, path, current);
     while (typeof target === "number") {
@@ -626,14 +633,13 @@ export function createCheckoutGuards(runtime: LgDynRuntime) {
   // one-tap, whose mount occurs inside its Add button click. Only the public
   // identifiers and moment facts survive a redirect; the ticket stays here.
   const mount: typeof mountPayment = (...args) => {
-    const [, hostRuntime, , state, , req, , sectionIndex, active, , facts] = args;
+    const [, hostRuntime, , state, , req, , sectionIndex, active, , facts, , , pricing] = args;
     const receiptOnly = primaryPaid && req.mode === "buy";
     if (receiptOnly && !purchase) return;
     const provider = hostRuntime.payment;
     if (provider) {
       const product = state.answer?.products.find(p => p.id === req.planId);
-      const list = req.priceListId && state.answer?.price_lists.find(list => list.id === req.priceListId)?.key;
-      const selected = req.mode === "buy" ? selection(state.answer, product, list) : currentSelection();
+      const selected = req.mode === "buy" ? selection(state.answer, product, pricing?.extra) : currentSelection();
       const pending: Pending = { quote, sectionIndex, offerId: req.offerId, planId: req.planId, planKey: req.productKey, mode: req.mode, facts, selection: selected };
       if (req.mode === "one_tap" && purchase?.addonValues) {
         const part = args[0].closest<HTMLElement>("[data-lg-dyn-id]")?.dataset.lgDynId;

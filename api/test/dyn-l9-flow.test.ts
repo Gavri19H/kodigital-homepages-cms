@@ -51,14 +51,15 @@ type Runtime = {
   actions: Record<string, (arg: unknown) => void>;
 };
 
-async function visit(kinds: Section[], differentSources = false, conditional = false) {
+async function visit(kinds: Section[], differentSources = false, conditional = false,
+  tab?: { storage: Map<string, string>; entries: Record<string, unknown>[] }) {
   vi.resetModules();
   const doc = miniDocument('<html><head></head><body><main id="lg-funnel-root"></main></body></html>');
   doc.createElement = tag => new VisitorElement(tag);
   const page = Object.assign(new EventTarget(), { __LG_DYN__: undefined as Runtime | undefined,
     [DYN_READY_GLOBAL]: {} as Record<string, unknown> });
   const requests: { respond(r: Response): void; reject(e: Error): void }[] = [];
-  const storage = new Map<string, string>();
+  const storage = tab?.storage ?? new Map<string, string>();
   vi.stubGlobal("window", page);
   vi.stubGlobal("document", doc);
   const location = new URL("https://example.invalid/");
@@ -94,9 +95,33 @@ async function visit(kinds: Section[], differentSources = false, conditional = f
   await vi.importActual("../src/public/leadgen/dynamic/client/registry");
   registerDynamicLanes([l9]);
   const packs = dynComponents().find(c => c.type === "Checkout")!.packs;
+  const root = doc.getElementById("lg-funnel-root")!;
+  let auction: (records: { oldValue: string | null }[]) => void;
+  const history = tab && {
+    get state() { return tab.entries.at(-1); },
+    replaceState(state: Record<string, unknown>) { tab.entries[tab.entries.length - 1] = state; },
+    pushState(state: Record<string, unknown>) { tab.entries.push(state); },
+    back() { tab.entries.pop(); page.dispatchEvent(new Event("popstate")); },
+  };
+  if (tab) {
+    const message = root.appendChild(new MiniNode("div"));
+    message.setAttribute("data-lg-no-match", "");
+    message.innerHTML = "<h2>No match</h2><p>Try again</p>";
+    Object.assign(message, { firstElementChild: Object.assign(message.firstChild!, { nextElementSibling: message.children[1] }) });
+    Object.assign(root, { dataset: { get lgAuction() { return root.getAttribute("data-lg-auction"); } } });
+    runInNewContext(LG_DYN_PACKS["f-history"]!.js, { window: page, document: doc, history,
+      addEventListener: page.addEventListener.bind(page), queueMicrotask, setTimeout });
+    page.addEventListener("popstate", () => page.__LG_DYN__!.c("back"));
+  }
   for (const pack of packs.filter(p => p.startsWith("l9"))) {
     runInNewContext(LG_DYN_PACKS[pack]!.js, { window: page, document: doc, getComputedStyle, fetch,
-      sessionStorage, location, URLSearchParams, crypto, CustomEvent, setTimeout, clearTimeout });
+      history, performance: { getEntriesByType: () => [{ type: "reload" }] },
+      MutationObserver: tab && class {
+        constructor(readonly notify: typeof auction) {}
+        observe(node: MiniNode) { if (node === root) auction = this.notify; }
+        disconnect() {}
+      },
+      sessionStorage, location, URLSearchParams, crypto, CustomEvent, setTimeout, clearTimeout, AbortController });
   }
   const runtime = page.__LG_DYN__!;
   const emit = vi.fn();
@@ -120,9 +145,14 @@ async function visit(kinds: Section[], differentSources = false, conditional = f
     if (runtime.c("beforeNext", current) !== false && current + 1 < rows.length) show(current + 1);
   });
   runtime.c("boot", { config: { sections: rows.map(row => row.section), quote_id: "test-flow", variant_label: "A" },
+    back: () => { if (!runtime.c("back")) show(0); },
     sectionEl: (i: number) => rows[i]?.el, current: () => current, answers: () => ({}), next, goTo: (i: number) => show(i) });
   const find = (index: number, sel: string) => rows[index]!.host.querySelector(sel) as VisitorElement | null;
-  return { doc, rows, requests, current: () => current, show, runtime, emit, mounts, forms, next,
+  function complete() {
+    root.setAttribute("data-lg-auction", "unfilled");
+    auction([{ oldValue: null }, { oldValue: "pending" }]);
+  }
+  return { doc, root, history, complete, rows, requests, current: () => current, show, runtime, emit, mounts, forms, next,
     ready: page[DYN_READY_GLOBAL], updates, find };
 }
 
@@ -166,6 +196,51 @@ describe("Checkout owns forward navigation on its page", () => {
     expect(v.emit.mock.calls.map(([name]) => name).filter(name => name === "addon_declined")).toHaveLength(1);
     v.show(1);
     expect(v.runtime.c("beforeNext", 1)).toBe(false);
+  });
+
+  it("restores the paid end after each browser Back and reload without another purchase", async () => {
+    const tab = { entries: [{}], storage: new Map<string, string>() };
+    let v = await visit(["text", "buy"], false, false, tab);
+    v.requests[0]!.respond(Response.json(answer));
+    await flush();
+    v.show(1);
+    v.mounts[0]!.success(receipt);
+    v.complete();
+    const paidEntry = v.history!.state;
+    expect(paidEntry?.lgPaidEnd).toBeTruthy();
+    expect(v.emit.mock.calls.filter(([name]) => name === "purchase")).toHaveLength(1);
+    for (let i = 0; i < 2; i++) {
+      expect(tab.entries).toHaveLength(2);
+      v.history!.back();
+      await new Promise(resolve => setTimeout(resolve, 0));
+      expect(v.root.getAttribute("data-lg-auction")).toBe("unfilled");
+      expect(v.history!.state).toEqual(paidEntry);
+      v = await visit(["text", "buy"], false, false, tab);
+      await flush();
+      expect(v.root.querySelector("[data-l9-paid-end] h2")?.textContent).toBe("Payment successful!");
+      expect(v.root.getAttribute("data-lg-auction")).toBe("unfilled");
+      expect(v.rows[0]!.el.hidden).toBe(true);
+      expect(v.mounts).toHaveLength(0);
+      expect(v.next).not.toHaveBeenCalled();
+      expect(v.emit.mock.calls.some(([name]) => name === "purchase")).toBe(false);
+    }
+  });
+
+  it("keeps focus and a pending tap on the same plan when Stripe supplies its crossed price", async () => {
+    const v = await visit(["plans"]);
+    const products = answer.products.map(p => p.key === "month" ? { ...p, first_cents: 1000 } : p);
+    v.requests[0]!.respond(Response.json({ ...answer, products }));
+    await flush();
+    const month = v.find(0, '[data-l9-plan="month"]')!;
+    month.focus();
+    expect(month.querySelector("[data-l9-crossed]")).toBeNull();
+    v.requests[1]!.respond(Response.json({ "product-c": { currency: "usd", amount: 3900 } }));
+    await flush();
+    expect(v.find(0, "[data-l9-crossed]")?.textContent).toBe("$39.00");
+    expect(v.find(0, '[data-l9-plan="month"]') === month).toBe(true);
+    expect(month.focused).toBe(true);
+    month.onclick!();
+    expect(v.find(0, '[aria-checked="true"]')?.dataset.l9Plan).toBe("month");
   });
 
   it("keeps the submitted form through plan/list changes and records its receipt after Back across shipped packs", async () => {

@@ -105,11 +105,12 @@ function checkDelivery(rows: Result[], excluded: string[], checked: ReadonlySet<
   expect({ checked: checked.size, kept: byId.size, cases: rows.length, otherWidgets: excluded.length })
     .toEqual({ checked: 2996, kept: 2996, cases: 9662, otherWidgets: 275 });
   if (!withBrowser) return;
+  // T62: the old unit price stands only once the card company has named the regular one, so its switch needs the visitor's page.
   expect(runtime).toEqual(runtimeCases);
   expect({
     checked: checked.size, kept: byId.size, drawn, runtime: Object.keys(runtime).length,
     cases: rows.length, otherWidgets: excluded.length,
-  }).toEqual({ checked: 2996, kept: 2996, drawn: 2205, runtime: 549, cases: 9662, otherWidgets: 275 });
+  }).toEqual({ checked: 2996, kept: 2996, drawn: 2204, runtime: 550, cases: 9662, otherWidgets: 275 });
 }
 
 function output(before: ReturnType<typeof visitor>, after: ReturnType<typeof visitor>): Channel {

@@ -2,7 +2,8 @@ import { DYN_READY_GLOBAL, EVENT_DYN_VARS, GLOBAL_TEST_TOKEN } from "../../share
 import type { LinkCodes } from "../../shared/attribution";
 import type { LgDynEngineApi, LgDynRuntime } from "../../client/hooks";
 import { stripSecretAnswers } from "../../l12/client/progress";
-import type { OfferAnswer } from "./price";
+import type { CheckoutProps } from "./plans";
+import type { CheckoutExtra, OfferAnswer } from "./price";
 
 export type OfferSource = { auction: string } | { offer: string };
 export type OfferState = {
@@ -103,7 +104,28 @@ function refreshForCountry(event: Event): void {
   }
 }
 
-export function initOfferPage(quoteId: string): void {
+type TimedList = NonNullable<CheckoutProps["timed_list"]> & {
+  owner?: { section_public_id: string; dyn_id: string };
+};
+type TimerProps = Pick<CheckoutProps, "mode" | "source" | "timed_list">;
+type CheckoutView = { props: TimerProps; current: () => boolean; owner: TimedList["owner"] };
+let pageViews: () => CheckoutView[] = () => [];
+const sourceKey = (source: OfferSource) => "offer" in source ? "offer:" + source.offer : "auction:" + source.auction;
+
+export function checkoutTimer({ mode, source, timed_list }: TimerProps, answer?: OfferAnswer | null): TimedList | undefined {
+  if (timed_list?.timer || mode !== "buy" || !source || answer?.offer.provider !== "stripe") return timed_list;
+  let shared: TimedList | undefined;
+  for (const { props: other, owner, current } of pageViews()) {
+    const timed = other.timed_list;
+    if (other.mode !== "buy" || !timed?.timer || !other.source || sourceKey(other.source) !== sourceKey(source) || !current()) continue;
+    if (shared && (shared.list !== timed.list || shared.timer !== timed.timer)) return;
+    shared ??= { ...timed, owner };
+  }
+  return shared;
+}
+
+export function initOfferPage(quoteId: string, views: () => CheckoutView[] = () => []): void {
+  pageViews = views;
   // DOM-free test hosts boot the offer page without a window.
   if (!watchingCountry && typeof window === "object" && typeof window.addEventListener === "function") {
     watchingCountry = true;
@@ -182,6 +204,15 @@ export function applyExtraList(key: string): boolean {
 // A list the visitor applied (exit price, pop-up button) wins over it.
 export function extraFor({ timed_list: timed }: { timed_list?: { list: string; timer: string } }): string | undefined {
   return appliedExtraKey ?? (timed && (window.__LG_DYN__.c("ruleValue", "timer:" + timed.timer) as number) > 0 ? timed.list : undefined);
+}
+
+export function checkoutExtra(props: TimerProps, answer?: OfferAnswer | null, timed = checkoutTimer(props, answer)): CheckoutExtra | undefined {
+  if (appliedExtraKey !== undefined || !timed || props.mode !== "buy" || answer?.offer.provider !== "stripe") {
+    return extraFor(props);
+  }
+  const seconds = window.__LG_DYN__.c("ruleValue", "timer:" + timed.timer) as number;
+  if (seconds === 0) return { expired: timed.list, timer: timed.timer };
+  return seconds > 0 ? timed.list : undefined;
 }
 
 class OfferError extends Error {

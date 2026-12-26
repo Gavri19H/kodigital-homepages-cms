@@ -38,7 +38,9 @@ export type PaymentSuccessExtra = {
   addonName?: string;
 };
 export type PaymentResult = Parameters<Parameters<PaymentHost["mount"]>[2]["success"]>[0] & PaymentSuccessExtra;
+export type ExpiredList = { list: string; timer: string; section_public_id: string; dyn_id: string };
 export type PaymentRequest = Parameters<PaymentHost["mount"]>[1] & {
+  expired?: ExpiredList;
   ticket?: string;
   texts?: PaymentTexts;
   amountCents?: number;
@@ -84,6 +86,7 @@ export interface Selection {
   offer_id: string;
   product_id: string;
   price_list_id?: string;
+  expired?: ExpiredList;
   use_fallback?: true;
   ticket?: string;
   email?: string;

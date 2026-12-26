@@ -403,7 +403,10 @@ window.Stripe = function () {
       create(kind, options) {
         const heard = new Map();
         const fire = (name, detail) => (heard.get(name) || []).forEach(fn => fn(detail));
-        const wallet = kind === "expressCheckout" && options?.paymentMethods?.applePay !== "never";
+        const google = window.__standInGoogle === true;
+        const wallet = kind === "expressCheckout" && (google
+          ? options?.paymentMethods?.googlePay !== "never" : options?.paymentMethods?.applePay !== "never");
+        const expressPaymentType = google ? "google_pay" : "apple_pay";
         let root;
         const element = {
           on(name, fn) { heard.set(name, [...(heard.get(name) || []), fn]); return element; }, once(name, fn) { return element.on(name, fn); },
@@ -413,22 +416,33 @@ window.Stripe = function () {
             root = document.createElement("div");
             if (wallet) {
               const button = document.createElement("button");
-              button.type = "button"; button.textContent = "Wallet"; button.dataset.standInWallet = "";
+              button.type = "button"; button.textContent = google ? "Google Pay" : "Wallet"; button.dataset.standInWallet = "";
               // T71 can deliver the sheet's confirmation independently of a page click.
               button.confirmApplePay = () => {
                 last.wallet = true;
-                fire("confirm", { expressPaymentType: "apple_pay", paymentFailed() {} });
+                fire("confirm", { expressPaymentType, paymentFailed() {} });
               };
               button.onclick = async () => {
                 let go = true;
-                fire("click", { expressPaymentType: "apple_pay", resolve() {}, reject() { go = false; } });
+                fire("click", { expressPaymentType, resolve() {}, reject() { go = false; } });
                 if (!go) return;
                 await window.__standInSheet(settings.get(elements).amount ?? null);
                 button.confirmApplePay();
               };
               root.append(button);
             } else if (kind === "payment") {
-              if (window.__standInCardInput) {
+              if (window.__standInBoxed) {
+                const colours = settings.get(elements).appearance?.variables;
+                for (const label of ["Card number", "Expiration", "CVC"]) {
+                  const field = document.createElement("div");
+                  field.dataset.standInField = "";
+                  field.style.cssText = "padding:10px;border:1px solid #aaa;border-radius:5px";
+                  field.style.backgroundColor = colours?.colorBackground || "#ffffff";
+                  field.style.color = colours?.colorText || "#30313d";
+                  field.textContent = label;
+                  root.append(field);
+                }
+              } else if (window.__standInCardInput) {
                 const field = document.createElement("input");
                 field.setAttribute("aria-label", "Test card");
                 field.placeholder = "Test card";
@@ -440,7 +454,7 @@ window.Stripe = function () {
             }
             (typeof target === "string" ? document.querySelector(target) : target).append(root);
             setTimeout(() => {
-              const available = { applePay: wallet, googlePay: false, paypal: false };
+              const available = { applePay: wallet && !google, googlePay: wallet && google, paypal: false };
               fire("ready", kind === "expressCheckout" ? { availablePaymentMethods: wallet ? available : undefined } : {});
               if (kind === "expressCheckout") fire("availablepaymentmethodschange", { paymentMethods:
                 Object.fromEntries(Object.entries(available).map(([name, on]) => [name, { available: on }])) });
@@ -544,7 +558,7 @@ export interface Setup {
     paypro: boolean;
     /** T50: a visitor identified only by the email question, with the offer's own plan. */
     emailOffer?: {
-      name: string; product: string; ref: string;
+      name: string; product: string; ref: string; promo?: string;
       /** T63 supplies the complete product list and its matching stand-ins. */
       catalogue?: { products: Fields[]; side: PriceSide; app: boolean };
     };
@@ -798,7 +812,8 @@ export async function openShop(setup: Setup): Promise<Shop> {
   try {
     await connect(page, buyer);
     await setup.before?.(page);
-    const address = await addressOf(row.id, "plans") + (half?.link ? "&promo=" + PROMO : "");
+    const promo = emailOffer?.promo ?? (half?.link ? PROMO : undefined);
+    const address = await addressOf(row.id, "plans") + (promo ? "&promo=" + encodeURIComponent(promo) : "");
     await setup.arrange?.({ sqlite, side, page, card, shown, site: "t07", quote, buyer, ok: (...asked) => ok(sqlite, ...asked), addressOf });
     await page.goto(address, { waitUntil: custom ? "domcontentloaded" : "load" });
     if (setup.balance) await page.locator("input:visible").first().fill(BUYER.email);

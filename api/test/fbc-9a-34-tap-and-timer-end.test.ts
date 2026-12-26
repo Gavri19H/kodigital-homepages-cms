@@ -115,7 +115,7 @@ function storage() {
 type PaymentRequest = Parameters<PaymentHost["mount"]>[1] & { amountCents: number; currency: string };
 type Engine = { getState(): { section_index: number; back_stack: number[] } };
 
-async function visit(parts: (DynamicComponentNode | LeadgenComponentNode)[][], pages = parts.map((_, i) => i), clock = false) {
+async function visit(parts: (DynamicComponentNode | LeadgenComponentNode)[][], pages = parts.map((_, i) => i), clock = false, offer = answer) {
   const slots = parts.map((_, i) => ({ public_id: i === 0 ? timer.start : "screen_" + i, content_version: 1 }));
   const resolved = makeResolved(slots);
   resolved.quote.public_id = "lgq_01JF100000000000000000000Q";
@@ -135,7 +135,7 @@ async function visit(parts: (DynamicComponentNode | LeadgenComponentNode)[][], p
   document.createElement = tag => new VisitElement(tag);
   const warnings = vi.fn();
   const fetch = vi.fn(async (url: string) => {
-    if (url === "/lg/dyn/l8/offer") return Response.json(answer);
+    if (url === "/lg/dyn/l8/offer") return Response.json(offer);
     throw new Error("Unexpected checkout fixture request " + url);
   });
   onTestFinished(() => {
@@ -250,6 +250,43 @@ it.each([["pointer", "week"], ["Enter", "month"], [" ", "week"]] as const)(
     expect(page.mounts[0]!.request.planId).toBe("p_" + plan);
   },
 );
+
+it("prepares a new form at the same price after Back and an email correction", async () => {
+  const email: LeadgenComponentNode = { type: "EmailInputQuestion", question_id: "email", internal_field: "email", props: { label: "Email" } };
+  const back: LeadgenComponentNode = { type: "BackButton", question_id: "back", props: { label: "Back" } };
+  const page = await visit([[email, proceed], [back, checkout("payment", ["payment"])]]);
+  const input = page.find('[data-lg-field="email"]');
+  function proceedWith(value: string) {
+    input.value = value;
+    input.fire("input");
+    page.find('[data-question-id="proceed"]').click();
+    expect(page.state().section_index).toBe(1);
+  }
+  proceedWith("typo@example.com");
+  page.find("[data-lg-back]").click();
+  expect(page.state().section_index).toBe(0);
+  proceedWith("correct@example.com");
+  expect(page.mounts.map(m => m.request.amountCents)).toEqual([2400, 2400]);
+  expect(page.host("payment").querySelector("form")).toBe(page.mounts[1]!.form);
+});
+
+it("asks Stripe for renewal and crossed prices when a rule reveals the plans", async () => {
+  const plans = checkout("plans", ["plans"], { plan_cards_look: { line_under_button: "Renews at {renews_at}" } });
+  const ruled = { ...plans, conditional: { when: "name", op: "eq", value: "Ada" } };
+  const week = { ...answer.products[0]!, trial_days: 7, first_cents: 0, renews_into: "month" };
+  const page = await visit([[required, ruled, checkout("payment", ["payment"])]], [0], false,
+    { ...answer, products: [week, answer.products[1]!] });
+  const names = () => (page.mounts.at(-1)!.request as PaymentRequest & { names(): string[] }).names();
+  expect(page.host("plans").hidden).toBe(true);
+  expect(names()).toEqual([]);
+  const input = page.find('[data-lg-field="name"]');
+  input.value = "Ada";
+  input.fire("input");
+  await settle();
+  expect(page.host("plans").hidden).toBe(false);
+  expect(page.mounts).toHaveLength(2);
+  expect(names()).toEqual(["renewal", "regular"]);
+});
 
 it("keeps arrow selection on the page and validates every visible sibling before advancing", async () => {
   const hidden = { ...checkout("ruled_payment", ["payment"]), conditional: { when: "name", op: "eq", value: "hidden" } };
@@ -493,6 +530,73 @@ it("expires the cards and discount lines while keeping the submitted form and it
   expect(page.card("week").querySelector("[data-l9-price]")?.textContent).toBe("$24.00");
   expect(host.querySelector("[data-l9-badge],[data-l9-crossed],.l9-arrow,[data-l9-discount]")).toBeNull();
   expect(page.visibleText()).not.toMatch(/Timer discount|Offer ends in|00:00/);
+});
+
+it("expires a separate picker once while its submitted payment keeps the authorized total", async () => {
+  const page = await visit([[checkout("plans", ["plans", "summary"], { show_save_line: true })],
+    [checkout("payment", ["payment"], timed)]], [0, 0], true);
+  const host = page.host("plans");
+  const before = host.clears!;
+  const mount = page.mounts.at(-1)!;
+  expect(host.querySelector("[data-l9-save]")?.textContent).toContain("$6.00");
+  mount.form.fire("submit");
+  vi.advanceTimersByTime(2000);
+  await settle();
+  expect(page.host("payment").querySelector("form")).toBe(mount.form);
+  expect(host.querySelector("[data-l9-total]")?.textContent).toContain("$18.00");
+  expect(page.card("week").querySelector("[data-l9-price]")?.textContent).toBe("$24.00");
+  expect(host.querySelector("[data-l9-discount],[data-l9-save]")).toBeNull();
+  expect(host.clears! - before).toBe(1);
+});
+
+async function ruledTimer(offer: OfferAnswer) {
+  const promo = { ...checkout("promo", ["plans"], timed), conditional: { when: "name", op: "eq", value: "Ada" } };
+  const page = await visit([[required, promo], [checkout("plans", ["plans", "summary"]), checkout("payment", ["payment"])]], [0, 0], true, offer);
+  const input = page.find('[data-lg-field="name"]');
+  async function show(visible: boolean) {
+    input.value = visible ? "Ada" : "Sam";
+    input.fire("input");
+    await settle();
+    expect(page.host("promo").hidden).toBe(!visible);
+  }
+  expect(page.host("promo").hidden).toBe(true);
+  vi.advanceTimersByTime(2000);
+  await settle();
+  expect(page.timerEvents).toContainEqual([timerEndEvent, "timer:t1"]);
+  return { ...page, show };
+}
+
+it("counts an expired timer only while Show when displays its part and reprices siblings once", async () => {
+  const page = await ruledTimer({ ...answer, products: [{ ...answer.products[0]!, first_cents: 1999 }] });
+  const plans = page.host("plans");
+  const before = plans.clears!;
+  const check = (amount: string) => {
+    expect(page.card("week").querySelector("[data-l9-price]")?.textContent).toBe(amount);
+    expect(plans.querySelector("[data-l9-total]")?.textContent).toContain(amount);
+    expect(page.host("payment").textContent).toContain("Pay " + amount);
+  };
+  check("$19.99");
+  await page.show(true);
+  check("$24.00");
+  expect(page.mounts.at(-1)!.request).toMatchObject({ expired: { dyn_id: "promo", timer: timer.id } });
+  await page.show(false);
+  check("$19.99");
+  expect(page.mounts.map(m => m.request.amountCents)).toEqual([1999, 2400, 1999]);
+  expect(plans.clears! - before).toBe(2);
+});
+
+it("keeps typed card input when only expiry details change at the same regular price", async () => {
+  const page = await ruledTimer(answer);
+  const { form, request } = page.mounts.at(-1)!;
+  expect(request.amountCents).toBe(2400);
+  const input = form.appendChild(new VisitElement("input"));
+  input.value = "unsent test input";
+  await page.show(true);
+  page.card("week").click();
+  await page.show(false);
+  expect(page.mounts).toHaveLength(1);
+  expect(page.host("payment").querySelector("input")).toBe(input);
+  expect(input.value).toBe("unsent test input");
 });
 
 it("keeps unsubmitted card input when the page's Checkout does not use the expired timer", async () => {

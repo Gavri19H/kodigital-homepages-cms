@@ -180,6 +180,7 @@ async function mount(view: View, recovery?: Returning): Promise<void> {
   if (!returning) {
     selection.price_list_id = req.priceListId;
     selection.ticket = req.ticket;
+    if (req.expired) selection.expired = req.expired;
   }
   if (useFallback) selection.use_fallback = true;
   const texts = req.texts ?? returning?.attempt.texts;

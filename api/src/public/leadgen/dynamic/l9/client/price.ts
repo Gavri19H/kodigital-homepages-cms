@@ -37,7 +37,8 @@ export type OfferAnswer = {
   test_visit?: boolean;
 };
 
-type TodayPrice = { cents: number; list?: ListLabel; crossed?: number; savingPct: number; badge?: string };
+export type CheckoutExtra = string | { expired: string; timer: string };
+type TodayPrice = { expired?: { list: string; timer: string }; cents: number; list?: ListLabel; crossed?: number; savingPct: number; badge?: string };
 const formatters: Record<string, Intl.NumberFormat> = Object.create(null);
 
 export function saleEnd(list: OfferPriceList): number {
@@ -113,7 +114,7 @@ export function chargedPrice(answer: OfferAnswer, typed: TodayPrice, charge: Cha
 }
 
 // The plan renderer already has the product from the operator-ordered list.
-export function productPrice(answer: OfferAnswer, product: OfferProduct, appliedExtraKey?: string): TodayPrice {
+export function productPrice(answer: OfferAnswer, product: OfferProduct, appliedExtraKey?: CheckoutExtra): TodayPrice {
   const regular = product.regular_cents;
   const price: TodayPrice = { cents: product.first_cents ?? regular, savingPct: 0 };
   function apply(key: string | undefined, kind: OfferPriceList["kind"]): void {
@@ -127,7 +128,13 @@ export function productPrice(answer: OfferAnswer, product: OfferProduct, applied
   }
   apply(answer.applied.sale, "sale");
   apply(answer.applied.code?.list, "code");
-  apply(appliedExtraKey, "extra");
+  if (typeof appliedExtraKey === "object") {
+    const expired = answer.price_lists.find(row => row.kind === "extra" && row.key === appliedExtraKey.expired);
+    if (!price.list && expired?.items.some(item => item.product === product.key)) {
+      price.cents = regular;
+      price.expired = { list: expired.id, timer: appliedExtraKey.timer };
+    }
+  } else apply(appliedExtraKey, "extra");
   const saved = Math.max(0, regular - price.cents);
   if (saved) {
     price.crossed = regular;

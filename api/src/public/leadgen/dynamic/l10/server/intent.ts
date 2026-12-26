@@ -5,6 +5,8 @@ import { serialize } from "hono/utils/cookie";
 import { postDynAlert } from "../../../../../admin/leadgen/dynamic/slack";
 import { readEnvSecret, type Env } from "../../../../../env";
 import { safeErrorName } from "../../../../../safety/safe-error";
+import { parseSectionComponents, sectionDynPartId } from "../../../config-dto";
+import { flattenComponents, type DynamicComponentNode } from "../../../components/content-schema";
 import { loadProductOffer } from "../../l8/store";
 import { LG_DYN_PACKS } from "../../packs.generated";
 import type { DynPaymentOffer } from "../../registry";
@@ -144,6 +146,51 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+// The client reports zero. Verify the exact Checkout and its eligibility, never a client amount.
+async function verifiedExpiry(db: D1Database, quote: number, offer: string, product: string, expired: Record<string, unknown>) {
+  const { list, timer, section_public_id, dyn_id } = expired;
+  if (typeof list !== "string" || typeof timer !== "string" || !timer ||
+      typeof section_public_id !== "string" || !section_public_id || typeof dyn_id !== "string" || !dyn_id) return false;
+  const doc = await loadProductOffer(db, offer);
+  const plan = doc?.products.find(row => row.id === product && !row.addon);
+  const extra = doc?.price_lists.find(row => row.id === list && row.kind === "extra");
+  if (!plan || !extra?.items.some(item => item.product === plan.key)) return false;
+
+  const section = await db.prepare(`
+    SELECT s.content_json FROM leadgen_sections s WHERE s.public_id = ?2
+    AND EXISTS (SELECT 1 FROM leadgen_dyn_quote_settings v, json_each(v.json, '$.timers') t
+      WHERE v.quote_id = ?1 AND v.area = 'variables' AND json_extract(t.value, '$.id') = ?3)
+    AND (EXISTS (
+      SELECT 1 FROM leadgen_funnel_variant_sections p
+      LEFT JOIN leadgen_funnel_variants v ON v.id = p.variant_id
+      LEFT JOIN leadgen_funnels f ON f.id = v.funnel_id
+      LEFT JOIN leadgen_funnel_pages page ON page.id = p.page_id
+      WHERE p.section_id = s.id AND COALESCE(p.quote_id, f.quote_id, page.quote_id) = ?1
+    ) OR EXISTS (
+      SELECT 1 FROM leadgen_dyn_quote_settings q, json_each(q.json, '$.rules') rule
+      WHERE q.quote_id = ?1 AND q.area = 'popups' AND json_extract(rule.value, '$.popup') = s.public_id
+    ))
+  `).bind(quote, section_public_id, timer).first<{ content_json: string }>();
+  if (!section) return false;
+  const nodes = parseSectionComponents(section.content_json);
+  const partId = sectionDynPartId(nodes);
+  const parts: DynamicComponentNode[] = flattenComponents(nodes);
+  const matches = parts.filter(node => node?.type === "Checkout" && partId(node) === dyn_id);
+  const props = matches.length === 1 && matches[0]?.props;
+  // The owner can display a subset of the plans sold by another Buy part.
+  // The signed list's items above determine which plans the timer prices.
+  if (!props || (props.mode ?? "buy") !== "buy") return false;
+  const pair = props.timed_list, source = props.source;
+  if (!isRecord(pair) || pair.list !== extra.key || pair.timer !== timer || !isRecord(source) || Object.keys(source).length !== 1) return false;
+  if (source.offer === offer) return true;
+  if (typeof source.auction !== "string") return false;
+  return !!await db.prepare(`
+    SELECT 1 FROM leadgen_dyn_auction_members m JOIN leadgen_auctions a ON a.id = m.auction_id
+    JOIN leadgen_dyn_product_offers o ON o.id = m.product_offer_id
+    WHERE a.public_id = ? AND o.public_id = ?
+  `).bind(source.auction, offer).first();
+}
+
 async function readSelection(c: PaymentContext) {
   const body = await c.req.json<unknown>().catch(() => null);
   if (!isRecord(body)) throw new OfferError("VALIDATION_BODY", 400);
@@ -172,7 +219,10 @@ async function readSelection(c: PaymentContext) {
     throw new OfferError("PRICE_LIST_NOT_ALLOWED", 403);
   }
   if (!useFallback) {
-    return { body, quoteId: quote.id, offer, product, priceListId, regularPriceOnly: false, fallbackSource: undefined };
+    const regularPriceOnly = offer.provider === "stripe" && body.mode !== "one_tap" && askedList === undefined &&
+      isRecord(body.expired) && typeof body.expired.list === "string" && !!claims?.pl.includes(body.expired.list) &&
+      await verifiedExpiry(c.env.DB, quote.id, body.offer_id, product.id, body.expired);
+    return { body, quoteId: quote.id, offer, product, priceListId, regularPriceOnly, fallbackSource: undefined };
   }
   const mapped = await resolveCardFallback(c.env, offer, product, priceListId);
   // A PayPro bearer and its checkout lease belong to the originating app account.
@@ -256,7 +306,7 @@ async function preparePrice(env: Env, selection: Selection, deadline: number) {
   // The page says which prices it draws besides today's. A price it doesn't name is not read and stops no sale.
   const names = Array.isArray(selection.body.names) ? selection.body.names : [];
   const charged = !oneTap;
-  const plans = await requestedPlans(env, offer, product, { deadline, charged, renewalNamed: names.includes("renewal") });
+  const plans = await requestedPlans(env, selection, { deadline, charged, renewalNamed: names.includes("renewal") });
   const coupon = listItem?.provider_ref && (oneTap || !plans.trialDays)
     ? await couponTotal(env, offer, listItem.provider_ref, plans.plan, deadline, charged) : undefined;
   const invalid = coupon?.valid === false;
@@ -458,10 +508,12 @@ async function accountCustomer(
 }
 
 async function requestedPlans(
-  env: Env, offer: DynPaymentOffer, product: Product, options: PlanPrices & { fresh?: boolean },
+  env: Env, { offer, product, regularPriceOnly }: Selection, options: PlanPrices & { fresh?: boolean },
 ) {
   const press = { deadline: options.deadline, fresh: options.fresh };
-  const plan = await resolveOfferPlan(env, offer, product, press);
+  const resolved = await resolveOfferPlan(env, offer, product, press);
+  // After verified timer expiry, neither preview nor Pay needs the introductory Stripe price.
+  const plan = regularPriceOnly ? { ...resolved, firstChargePrice: undefined } : resolved;
   const renewal = product.renews_into && product.renews_into !== product.id ? findProduct(offer, product.renews_into) : undefined;
   if (renewal && renewal.kind !== "subscription") throw new OfferError("PLAN_TYPE_UNSUPPORTED", 400);
   const renewalPlan = renewal && await resolveOfferPlan(env, offer, renewal, press);
@@ -742,7 +794,7 @@ async function createSubscription(
   // A recovered subscription already has an invoice. Only a new press needs this comparison.
   const checkCoupon = shown && couponId && !freeTrial;
   const renewalNamed = shown?.renewalCents !== undefined;
-  const readPrice = !freeTrial && (checkCoupon || shown?.regularCents !== undefined || renewalNamed);
+  const readPrice = !freeTrial && !!shown && (selection.regularPriceOnly || !!couponId || shown.regularCents !== undefined || renewalNamed);
   const deadline = priceDeadline();
   const priced = await pricedPlans(env, offer, plans, { deadline, charged: readPrice, renewalNamed });
   const chargedPlan = priced.plan;
@@ -914,8 +966,8 @@ async function lockedIntent(
     await checkCardAccount(c.env.DB, base, authorization, buyer.userId, source && { quoteId, ...source });
   }
   // Only an introductory charge needs the regular Stripe price before recovery.
-  const plans = await requestedPlans(c.env, offer, product, {
-    deadline: priceDeadline(), fresh: !saved, charged: !saved && !!product.first_cents,
+  const plans = await requestedPlans(c.env, selection, {
+    deadline: priceDeadline(), fresh: !saved, charged: !saved && !selection.regularPriceOnly && !!product.first_cents,
   });
   requireConfirmablePlan(plans);
   const plan: PlanBinding = { id: plans.plan.planId, type: plans.planType, renewalId: plans.renewalPlan?.planId,

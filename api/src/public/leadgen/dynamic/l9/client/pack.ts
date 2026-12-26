@@ -7,9 +7,9 @@ import { L4_KEYS, type ButtonAction } from "../../l4/shared/types";
 import { appendSpinner } from "../../l10/client/ui";
 import { EVENT_DYN_VARS, GLOBAL_ACCOUNT } from "../../shared/actions";
 import { SPAN_TOKEN_RE, type VarSpan } from "../../shared/variables";
-import { formattedAmount, majorAmount } from "../../l10/client/money";
+import { chargeUnits, formattedAmount, majorAmount } from "../../l10/client/money";
 import {
-  applyExtraList, canRetryOffer, choosePlan, chosenPlan, extraFor, initOfferPage, keyedValues,
+  applyExtraList, canRetryOffer, choosePlan, chosenPlan, checkoutExtra, checkoutTimer, extraFor, initOfferPage, keyedValues,
   loadOffer, offerUnavailable, paymentInFlight, reportReachedOffer, setPaymentInFlight, subscribe, type OfferState,
 } from "./offer";
 import type { AddonSettings, OneTapHost, OneTapPack } from "./onetap";
@@ -29,67 +29,65 @@ type CheckoutEngine = GuardEngine & PaymentEngine & {
 };
 let engine: CheckoutEngine;
 let themeLook: string;
-const views: Record<number, ((leaving?: boolean) => void)[]> = {};
+const views: Record<number, {
+  host: HTMLElement; props: CheckoutProps; current: () => boolean; owner: { section_public_id: string; dyn_id: string };
+  state?: OfferState; update: (leaving?: boolean) => void; check: (changed?: Set<HTMLElement>) => void;
+}[]> = {};
 const entered = new Set<number>();
 const seen = new Set<string>();
 const arrivals = new WeakMap<OfferAnswer, number>();
 let refreshTimerLines: ((rescan?: boolean) => void) | undefined;
 const timerPhases = new Map<string, boolean | undefined>();
-const timerUsers = new Map<string, (() => boolean)[]>();
-let timerRevision = 0;
 let checkoutAdvance: { index: number; host: HTMLElement; pick: () => void } | undefined;
 const checkoutDialog = '[role="dialog"]';
 const unavailableControl = "[hidden],[inert]";
 
 type LaterPrice = "regular" | "renewal" | "crossed";
 type CheckoutTotal = {
-  product: OfferProduct; listId?: string; pays: boolean; current: () => boolean;
-  /** The prices besides today's that the payment step was asked for. */
+  product: OfferProduct; timed?: CheckoutProps["timed_list"]; current: () => boolean;
+  price: ReturnType<typeof productPrice>;
+  /** Later prices requested when Stripe prepared this form. */
   asked?: LaterPrice[];
-  /** Prepared again because the page came to name another of them. */
-  redrawn?: boolean;
   /** The charge named by the payment step. */
-  charged?: Charge; amount?: string; requested?: () => string; draw?: (amount?: string) => void;
+  charged?: Charge; amount: string;
 };
 const totals = new WeakMap<HTMLElement, CheckoutTotal>();
+const renewalToken = /(^|[^{])\{renews_at\}(?!\})/;
 
-// An operator can place Summary and Payment in separate parts of the same page.
-function refreshSeparateSummaries(state: OfferState): void {
-  const visible: CheckoutTotal[] = [];
+// A single visible form sets the price for this plan, even while waiting for
+// the provider. Only multiple forms need the timed list to distinguish them.
+function paymentFor(state: OfferState, product: OfferProduct, timed: CheckoutProps["timed_list"]) {
+  const forms: CheckoutTotal[] = [];
   for (const host of state.views.keys()) {
-    const view = totals.get(host);
-    if (view?.current()) visible.push(view);
+    const form = totals.get(host);
+    if (form?.product.key === product.key && form.current()) forms.push(form);
   }
-  for (const summary of visible) {
-    if (summary.pays || !summary.draw) continue;
-    const candidates = visible.filter(view => view.pays && view.product === summary.product);
-    // A submitted form can still hold the timed price when its sibling has already seen zero.
-    const forms = candidates.length === 1 ? candidates : candidates.filter(form => form.listId === summary.listId);
-    const amounts = forms.map(form => form.amount ?? (form.listId !== summary.listId ? form.requested?.() : undefined));
-    summary.draw(amounts.every(value => value === amounts[0]) ? amounts[0] : undefined);
-  }
+  if (forms.length === 1) return forms[0];
+  return forms.find(form => form.timed?.list === timed?.list && form.timed?.timer === timed?.timer);
 }
 
-// The payment step can charge another price than the offer. Every part that shows this plan follows it.
-function chargeOf(state: OfferState, product: OfferProduct): Charge | undefined {
-  for (const host of state.views.keys()) {
-    const view = totals.get(host);
-    if (view?.charged !== undefined && view.product === product && view.current()) return view.charged;
+const pageViews = () => Array.from(entered).flatMap(index => views[index] ?? []);
+
+// Resolve forms first so a sibling never draws the previous request at zero.
+function refreshPrices(siblingsOf?: OfferState, changed?: Set<HTMLElement>): void {
+  const page = pageViews();
+  for (const pays of siblingsOf ? [false] : [true, false]) for (const view of page) {
+    if (view.props.show.payment === pays && (!siblingsOf || view.state === siblingsOf)) view.check(changed);
   }
+  if (exitPopup) drawExitLine();
 }
 
 // Share reads only within this signed offer answer. A failed read can be retried on a later draw.
-const regularReads = new WeakMap<OfferAnswer, Map<string, Promise<number | undefined>>>();
+const regularReads = new WeakMap<OfferAnswer, Map<string, number | "pending">>();
 
 function readRegular(answer: OfferAnswer, id: string) {
   let reads = regularReads.get(answer);
   if (!reads) regularReads.set(answer, reads = new Map());
-  const cached = reads.get(id);
-  if (cached) return cached;
-
+  if (reads.has(id)) return;
+  reads.set(id, "pending");
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 10_000);
-  const read = fetch("/lg/dyn/pay/regular-prices", {
+  void fetch("/lg/dyn/pay/regular-prices", {
     method: "POST", headers: { "Content-Type": "application/json" }, signal: controller.signal,
     body: JSON.stringify({ quote_id: engine.config.quote_id, offer_id: answer.offer.id, ticket: answer.ticket, product_ids: [id] }),
   }).then(res => res.ok ? res.json() : undefined).then(prices => {
@@ -101,10 +99,11 @@ function readRegular(answer: OfferAnswer, id: string) {
   }).catch(() => undefined).then(cents => {
     clearTimeout(timer);
     if (cents === undefined) reads.delete(id);
-    return cents;
+    else {
+      reads.set(id, cents);
+      for (const view of pageViews()) if (view.state?.answer === answer) view.check();
+    }
   });
-  reads.set(id, read);
-  return read;
 }
 
 function watchCheckoutTimerLines(config: LgDynEngineApi["config"]) {
@@ -146,7 +145,7 @@ function watchCheckoutTimerLines(config: LgDynEngineApi["config"]) {
 
 // Exit offer price line (Checkout "Show the old and new price"): a pop-up holding a price-list Claim shows the
 // picked plan's name, the Claim's price and today's price struck through (walk controller.ts:1836 overlayPrice).
-type ExitShown = { answer: OfferAnswer; product: OfferProduct; extra?: string; name: string };
+type ExitShown = { answer: OfferAnswer; product: OfferProduct; today: () => string; name: string };
 const exitSources: { index: number; read: () => ExitShown | undefined }[] = [];
 let exitPopup: { index: number; el: HTMLElement } | undefined;
 type ExitSection = { display_mode?: string; components: LgComponentConfig[] };
@@ -155,7 +154,6 @@ function clearExitLine(): void {
   old?.parentNode?.removeChild(old);
 }
 function drawExitLine(): void {
-  clearExitLine();
   if (!exitPopup) return;
   const section = engine.config.sections[exitPopup.index] as ExitSection;
   const action = (part?: LgComponentConfig) => (part as { dyn?: { [L4_KEYS.action]?: ButtonAction } } | undefined)?.dyn?.[L4_KEYS.action];
@@ -163,24 +161,28 @@ function drawExitLine(): void {
   const list = action(claim)?.list;
   const shown = exitSources.find(source => source.index === engine.current())?.read();
   const button = claim && exitPopup.el.querySelector(`[data-question-id="${CSS.escape(claim.question_id)}"]`);
-  if (!list || !shown || !button?.parentNode) return;
+  if (!list || !shown || !button?.parentNode) return clearExitLine();
   const { answer, product } = shown;
   const next = productPrice(answer, product, list);
-  if (next.list?.key !== list) return;
+  if (next.list?.key !== list) return clearExitLine();
+  const today = shown.today(), offer = formatMoney(next.cents, answer.currency);
+  const old = exitPopup.el.querySelector("[data-l9-exit-price]");
+  if (old?.textContent === shown.name + offer + today) return;
+  clearExitLine();
   const line = document.createElement("div");
   line.setAttribute("data-l9-exit-price", "");
   line.style.cssText = "display:flex;flex-wrap:wrap;justify-content:center;align-items:baseline;gap:var(--lg-space-xs);" +
     "margin-block:var(--lg-space-sm);overflow-wrap:anywhere";
   appendElement(line, "span").textContent = shown.name;
-  appendElement(line, "b").textContent = formatMoney(next.cents, answer.currency);
+  appendElement(line, "b").textContent = offer;
   const crossed = appendElement(line, "s");
-  crossed.textContent = formatMoney(productPrice(answer, product, shown.extra).cents, answer.currency);
+  crossed.textContent = today;
   crossed.style.color = role("text_muted");
   button.parentNode.insertBefore(line, button);
 }
 
 function update(index: number, leaving?: boolean): void {
-  for (const draw of views[index] || []) draw(leaving);
+  for (const view of views[index] || []) view.update(leaving);
 }
 
 function emitOnce(index: number, name: DynMoment, facts: Record<string, unknown>, key = index + name): void {
@@ -205,12 +207,9 @@ function recheck(event: Event): void {
     const phase = timerPhase(ref);
     if (phase === previous) continue;
     timerPhases.set(ref, phase);
-    if (timerUsers.get(ref)?.some(current => current())) changed = true;
+    changed = true;
   }
-  if (changed) {
-    ++timerRevision;
-    entered.forEach(index => update(index));
-  }
+  if (changed) refreshPrices();
   refreshTimerLines?.(!ids?.length);
 }
 window.addEventListener(EVENT_TIMER_END, recheck);
@@ -231,7 +230,7 @@ runtime.register("l9", {
         if (checkoutAdvance === waiting) checkoutAdvance = undefined;
       });
     });
-    initOfferPage(api.config.quote_id);
+    initOfferPage(api.config.quote_id, pageViews);
     guards = api.l9Guards;
     payment = api.l9Payment;
     payment.bindOffers({ loadOffer, setPaymentInFlight });
@@ -245,6 +244,7 @@ runtime.register("l9", {
     entered.add(index);
     guards?.enter(index);
     update(index);
+    refreshPrices();
     refreshTimerLines?.(true);
     if (exitSources.length && (section as ExitSection).display_mode === "popup") {
       exitPopup = { index, el };
@@ -258,6 +258,7 @@ runtime.register("l9", {
     }
     entered.delete(index);
     seen.delete(index + "paywall_seen");
+    refreshPrices();
     if (checkoutAdvance?.index === index) checkoutAdvance = undefined;
     payment.leave(index, entered);
     guards?.leave(index);
@@ -307,9 +308,14 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
       return token;
     });
   }
+  const timers = new Map<string, boolean>();
   function hasExpiredTimer(raw: string): boolean {
     let expired = false;
-    readTimerRefs(raw, ref => { if (timerPhase(ref)) expired = true; });
+    readTimerRefs(raw, ref => {
+      const ended = !!timerPhase(ref);
+      timers.set(ref, ended);
+      if (ended) expired = true;
+    });
     return expired;
   }
   const formatLine = (raw: string) => hasExpiredTimer(raw) ? undefined : format(raw);
@@ -333,49 +339,50 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
   payment.observeOffer(host, index, props.mode === "buy" && show.payment, state);
   const active = () => entered.has(index);
   const current = () => active() && payment.visible(host, section);
-  const timers = new Set<string>();
-  if (props.timed_list?.timer) timers.add("timer:" + props.timed_list.timer);
-  // A saved span can outlive the text that included it. Track picked timers only
-  // when a Checkout setting still contains the matching token.
-  if (spans) readTimerRefs(JSON.stringify(props), ref => { timers.add(ref); });
-  for (const ref of timers) {
-    const users = timerUsers.get(ref) ?? [];
-    users.push(current);
-    timerUsers.set(ref, users);
-  }
   const redrawOnReady = () => { if (active()) render(); };
   /** The later prices this page names, in any of its sections: that of the plan it renews into, and after a trial its own. */
   const laterNames = (product: OfferProduct, pressed = false) => {
     const names = new Set<LaterPrice>();
     const trial = !!product.trial_days, next = !!product.renews_into && product.renews_into !== product.key;
-    entered.forEach(at => engine.config.sections[at]!.components.forEach(part => {
-      if (part.type !== "Checkout") return;
-      const props = part.props as CheckoutProps, { mode, show, products } = props;
-      if (mode === "one_tap" || products && !products.includes(product.key)) return;
-      const line = show?.plans && (pressed || next || trial) && /(^|[^{])\{renews_at\}(?!\})/.test(props.plan_cards_look?.line_under_button ?? "");
-      const el = engine.sectionEl(at);
-      const view = el?.querySelector(`[data-lg-dyn-id="${(part as { dyn_id?: string }).dyn_id}"]`);
-      if (!view || !state!.views.has(view as HTMLElement) || !payment.visible(view, el)) return;
+    for (const { host: view, props, current, state: other } of pageViews()) {
+      const { mode, show, products } = props;
+      if (other !== state || !current() || mode === "one_tap" || products && !products.includes(product.key)) continue;
+      const line = show.plans && renewalToken.test(props.plan_cards_look?.line_under_button ?? "");
       if (pressed) {
-        const picked = view.querySelector<HTMLElement>("[data-l9-plan]:is([aria-checked=true],[aria-selected=true])");
-        if (picked?.dataset.l9Plan !== product.key) return;
+        // Compare only prices still visible on the selected card at authorization.
+        const picked = view.querySelector<HTMLElement>('[data-l9-plan][aria-checked=true],[data-l9-plan][aria-selected=true]');
+        if (picked?.dataset.l9Plan !== product.key) continue;
         const card = view.querySelector(".l9-panel") ?? picked;
         const drawn = (node: Element | null) => node && (node.checkVisibility?.({ visibilityProperty: true, opacityProperty: true })
           ?? node.getClientRects().length > 0);
         if (line && drawn(view.querySelector("[data-l9-renewal]"))) names.add(next ? "renewal" : "regular");
         if (drawn(card.querySelector("[data-l9-crossed]"))) names.add("crossed");
-        return;
+        continue;
       }
-      if (line) names.add(next ? "renewal" : "regular");
-      const answer = state!.answer;
-      if (trial && answer && (show?.plans || show?.summary) && productPrice(answer, product, extraFor(props)).crossed) names.add("regular");
-    }));
+      if (line && (next || trial)) names.add(next ? "renewal" : "regular");
+      const answer = other?.answer;
+      if (trial && answer && (show.plans || show.summary) && productPrice(answer, product, checkoutExtra(props, answer)).crossed) names.add("regular");
+    }
     return Array.from(names);
   };
-  (views[index] ||= []).push(payment.watchVisibility(comp, host, render, redrawOnReady));
+  const owner = { section_public_id: engine.config.sections[index]!.section_public_id, dyn_id: data.lgDynId! };
+  const updateView = payment.watchVisibility(comp, host, render, changed => refreshPrices(undefined, changed));
+  (views[index] ||= []).push({
+    host, state, props, current, owner,
+    update(leaving) {
+      // On entry, prepare with the current answers unless a charge is still in progress.
+      if (!leaving && show.payment && !paymentInFlight(host)) requestedPrice = undefined;
+      updateView(leaving);
+    },
+    check(changed) {
+      if (changed?.has(host)) lastShown = undefined;
+      else if (!current() || !state?.answer || (!addon && payment.paid())) return;
+      render(false, true);
+    },
+  });
   let redrawAfterFailure = false;
-  let displayedPrice: ReturnType<typeof productPrice> | null | undefined;
-  let drawnTimerRevision = timerRevision;
+  let requestedPrice: string | undefined;
+  let lastShown: string | undefined;
   let mountedSlot: HTMLElement | undefined;
   // "When the total changes" / exit "New price": the total counts from the last drawn value.
   let shownCents: number | undefined, countFrom = 0, countStart = 0, claimed = extraFor({});
@@ -408,7 +415,7 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
         const checkout = slot.closest<HTMLElement>("[data-l9-checkout]");
         if (!checkout || !state?.views.has(checkout)) continue;
         const total = totals.get(checkout);
-        if (total?.pays && total.product.key === selected && total.current()) return slot;
+        if (total && total.product.key === selected && total.current()) return slot;
       }
     }
     let slot = preferredSlot(host) ?? preferredSlot(section);
@@ -453,12 +460,10 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
     }
   });
 
-  let pickerRevision = 0;
-  let repriced = false;
   let processing: HTMLElement | undefined;
   let waiting: Promise<unknown> | undefined;
-  function render(leaving = false): void {
-    draw(leaving);
+  function render(leaving = false, checking = false): void {
+    draw(leaving, checking);
     if (leaving || props.mode !== "buy" || !show.payment || !current() || payment.paid()) return;
     const account = (window as Window & { [GLOBAL_ACCOUNT]?: object })[GLOBAL_ACCOUNT];
     if (account instanceof Promise) {
@@ -479,23 +484,26 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
     }
   }
 
-  function draw(leaving: boolean): void {
-    const recharged = repriced;
-    repriced = false;
+  function draw(leaving: boolean, checking: boolean): void {
     const answer = state ? state.answer : null;
+    const timed = checkoutTimer(props, answer);
     const addons = answer && addon && picker ? addon.choices(answer, props, variantLabel, chosenPlan(picker)) : undefined;
     const plans = answer && (addons?.products ?? shownPlans(answer.products, props));
     const product = addons ? addons.picked : plans && pickedProduct(plans, props, variantLabel, chosenPlan(state!));
-    const extra = extraFor(props);
+    const extra = checkoutExtra(props, answer, timed);
     const price = product && productPrice(answer!, product, extra);
     // The plan's type as the payment step names it ("4_week"); every answer is fetched fresh from L8.
     const planType = product && product.plan_type;
     if (oldNew) {
       const name = product ? keyedValues(props.items)[product.key]?.name : undefined;
-      exitShown = answer && product ? {
-        answer, product, extra, name: formatLabel(name, product.name, "Plan"),
+      exitShown = answer && product && price ? {
+        answer, product, name: formatLabel(name, product.name, "Plan"),
+        today() {
+          const form = paymentFor(state!, product, timed);
+          return form?.amount ?? formatMoney(price.cents, answer.currency);
+        },
       } : undefined;
-      if (exitPopup) drawExitLine();
+      if (!checking && exitPopup) drawExitLine();
     }
     const facts = answer ? {
       offer_id: answer.offer.id, arm: answer.arm, provider: answer.offer.provider, currency: answer.currency.code,
@@ -516,31 +524,97 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
       }
       return;
     }
-    refreshGate();
-    payment.publishAvailability(entered);
-    const timerChanged = drawnTimerRevision !== timerRevision;
-    drawnTimerRevision = timerRevision;
-    const priceChanged = displayedPrice?.cents !== price?.cents || displayedPrice?.list?.id !== price?.list?.id;
     const submitted = paymentInFlight(host);
+    const previous = totals.get(host);
+    const requestKey = answer && product && price ? JSON.stringify([
+      product.id, chargeUnits(price.cents, answer.currency.code, answer.offer.provider), answer.currency.code, price.list?.id,
+    ]) : undefined;
+    const priceChanged = requestedPrice !== requestKey;
+    // A rule can reveal a renewal line or crossed price after Stripe prepared the form.
+    const asked = previous?.asked;
+    const prepare = priceChanged || (asked && product && current() && laterNames(product).some(name => !asked.includes(name)));
     const purchased = props.mode === "buy" && payment.paid();
-    let retainedSlot: HTMLElement | undefined;
+    const retainedSlot = submitted || (!purchased && !prepare && mountedSlot?.firstChild) ? mountedSlot : undefined;
+    // Authorization pins the payable amount. Publish the live discount even
+    // when the form itself has no cards or summary to redraw.
     if (submitted) {
       redrawAfterFailure = priceChanged;
-      if (!timerChanged && !recharged || !answer) return;
+      if (!checking || !answer) return;
+    }
+    if (retainedSlot && previous && price) {
+      previous.price = price;
+      previous.timed = timed;
+      if (priceChanged && answer?.offer.provider !== "stripe") previous.charged = undefined;
+    }
+    const form = show.payment ? retainedSlot && previous :
+      product && current() ? paymentFor(state!, product, timed) : undefined;
+    const shownPrice = form?.price ?? price ?? undefined;
+    const charged = form?.charged;
+    const req = !retainedSlot && !addon && show.payment && current() && answer && product && price
+      ? payment.request(answer, product, price, engine.config, "buy", timed?.owner ?? owner) : undefined;
+    let payable = form?.amount;
+    if (req && answer && price) {
+      const { currency } = answer;
+      // A converted price is display only. Pay repeats it and names the real charge beside it.
+      if (currency.display !== currency.code) req.shownAmount = (cents, code) => code === currency.code ? formatMoney(cents, currency) : undefined;
+      payable = req.shownAmount?.(price.cents, currency.code) ?? formattedAmount(req.amountCents, req.currency, answer.offer.provider);
+    }
+    // A mounted form supplies its own regular and renewal prices. For plans
+    // without a form, wait until all siblings have mounted before reading.
+    const stripe = !addon && answer?.offer.provider === "stripe";
+    function regular(row: OfferProduct, plan: OfferProduct) {
+      const known = regularReads.get(answer!)?.get(row.id);
+      if (typeof known === "number") return known;
+      if (!known && current() && !purchased) void Promise.resolve().then(() => {
+        if (current() && state!.answer === answer && !payment.paid() && !paymentFor(state!, plan, timed)) readRegular(answer!, row.id);
+      });
+    }
+    function displayed(row: OfferProduct, typed: ReturnType<typeof productPrice>, charge?: Charge, covered = false) {
+      if (stripe && (show.plans || show.summary) && !charge && row.kind === "subscription" && typed.crossed !== undefined && !typed.list) {
+        // Never display a guessed introductory comparison while waiting.
+        const value = covered ? undefined : regular(row, row);
+        charge = { cents: typed.cents, currency: answer!.currency.code, regular: value ?? typed.cents };
+      }
+      return chargedPrice(answer!, typed, charge);
+    }
+    const today = product && shownPrice && displayed(product, shownPrice, charged, !!(form || req));
+    const currency = answer && chargedCurrency(answer.currency, charged);
+    const lines = show.summary && answer && product && today && currency && payment.summary(
+      { ...answer, currency }, { ...product, regular_cents: today.crossed ?? today.cents }, today, props, payable);
+    const cards = show.plans && answer && product && today && currency ? plans!.map(other => {
+      if (other.key === product.key) return { price: today, currency };
+      const otherForm = !addon && current() ? paymentFor(state!, other, timed) : undefined;
+      return {
+        price: displayed(other, otherForm?.price ?? productPrice(answer, other, extra), otherForm?.charged, !!otherForm),
+        currency: chargedCurrency(answer.currency, otherForm?.charged),
+      };
+    }) : undefined;
+    let renewalAmount: string | null | undefined;
+    if (answer && product && today && currency) {
+      if (cards && stripe && renewalToken.test(props.plan_cards_look?.line_under_button ?? "")) {
+        const renewal = answer.products.find(p => p.key === product.renews_into) ?? product;
+        const cents = form || req ? (renewal === product ? charged?.regular : charged?.renewal) : regular(renewal, product);
+        renewalAmount = cents === undefined ? null : formatMoney(cents, currency);
+      }
+      const shown = JSON.stringify([lines, renewalAmount, cards?.map(({ price, currency }) =>
+        [price.cents, price.crossed, price.badge, currency.code])]);
+      const copyChanged = Array.from(timers).some(([ref, ended]) => ended !== !!timerPhase(ref));
+      if (checking && shown === lastShown && !copyChanged && !(show.payment && prepare && !submitted)) return;
+      lastShown = shown;
+      timers.clear();
+    }
+    refreshGate();
+    payment.publishAvailability(entered);
+    if (submitted) {
       if (picker) {
         refreshSubmittedAddon(picker);
         return;
       }
       if (!mountedSlot) return;
-      // Retain the submitted form and the total object its provider updates.
-      retainedSlot = mountedSlot;
     } else {
       if (guards?.observe(host, index, current, !!addon, { answer, product }, state && chosenPlan(state), extra, render)) return;
-      // A timer can change copy on this screen without changing this form's request.
-      if (!purchased && (timerChanged || recharged) && !priceChanged && mountedSlot?.firstChild && product &&
-          totals.get(host)?.product === product && current()) retainedSlot = mountedSlot;
-      displayedPrice = price;
-      if (!retainedSlot && totals.delete(host) && state && state.views.size > 1) refreshSeparateSummaries(state);
+      requestedPrice = requestKey;
+      if (!retainedSlot && totals.delete(host) && !checking && state && (!product || !current())) refreshPrices(state);
     }
     const mount = guards?.mount ?? payment.mount;
     if (purchased && !answer) {
@@ -581,12 +655,17 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
       }
       return;
     }
-    if (retainedSlot) {
-      for (const child of Array.from(host.childNodes)) if (child !== retainedSlot) host.removeChild(child);
-    } else {
-      mountedSlot = undefined;
-      host.textContent = "";
-    }
+    const focused = document.activeElement?.closest<HTMLElement>("[data-l9-plan]");
+    const focusKey = focused && host.contains(focused) && focused.dataset.l9Plan;
+    const summaryNode = retainedSlot && !show.plans && host.querySelector<HTMLElement>("[data-l9-summary]");
+    const group = checking && show.plans && !addon && !purchased && host.querySelector(".l9-plans");
+    const panel = group && host.querySelector(".l9-panel");
+    if (!retainedSlot) mountedSlot = undefined;
+    if (retainedSlot || group) {
+      for (const child of Array.from(host.childNodes)) {
+        if (child !== retainedSlot && child !== summaryNode && child !== group && child !== panel) host.removeChild(child);
+      }
+    } else host.textContent = "";
     if (answer.test_visit && current()) reportReachedOffer(engine, answer.offer.id);
     if (!addon && current()) {
       if (show.plans) once("paywall_seen", { plan_ids: plans!.map(p => p.id), plan_type: planType, ab_variant: variantLabel });
@@ -600,140 +679,56 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
       if (purchased) payment.showSuccess(entered);
       if (!purchased && show.plans) {
         const picker = tapOpensCheckout ? state! : { ...state!, onPick: () => render(true) };
-        const revision = ++pickerRevision;
-        const needed = new Set<OfferProduct>();
-        const stripe = props.mode === "buy" && answer.offer.provider === "stripe";
-        const stillVisible = () => revision === pickerRevision && state!.answer === answer && current() && !payment.paid();
-        function covered() {
-          for (const view of state!.views.keys()) {
-            const form = totals.get(view);
-            if (form?.pays && form.product === product && form.current()) return true;
-          }
-          return false;
-        }
-        function plansOnly(form: boolean, prices?: Map<OfferProduct, number>) {
-          renderPlans(host, props, picker, variantLabel, format, {
-            ...planOptions, charged: product ? chargeOf(state!, product) : undefined,
-            activate: tapOpensCheckout ? openCheckout : undefined, refreshPrices: form || !!prices,
-            regular: stripe ? (row, selected) => {
-              if (selected && form) return row.regular_cents;
-              if (!prices) needed.add(row);
-              return prices?.get(row);
-            } : undefined,
-          });
-        }
-        plansOnly(false);
-        // Sibling payment parts can mount later in the same draw. Their pick belongs to
-        // prepare even when showTotal discarded a charge equal to the typed price.
-        if (needed.size) void Promise.resolve().then(() => {
-          if (!stillVisible()) return;
-          if (covered()) {
-            needed.clear();
-            plansOnly(true);
-          }
-          const prices = new Map<OfferProduct, number>();
-          for (const row of needed) {
-            void readRegular(answer, row.id).then(cents => {
-              if (cents === undefined || !stillVisible()) return;
-              prices.set(row, cents);
-              plansOnly(covered(), prices);
-            });
-          }
+        renderPlans(host, props, picker, variantLabel, format, {
+          ...planOptions, renewalAmount, cards,
+          activate: tapOpensCheckout ? openCheckout : undefined,
         });
       }
-      if (!purchased && product && (show.plans || product.trial_days)) {
-        // The line, or a crossed price, can appear after the form was opened without its price.
-        const later = laterNames(product);
-        for (const [view, draw] of state!.views) {
-          const form = totals.get(view), missing = later.some(name => !form?.asked?.includes(name));
-          if (form && !missing) form.redrawn = false;
-          if (!missing || view === host || !form?.pays || !form.asked || form.redrawn || form.product !== product || !form.current()) continue;
-          draw();
-          // Once until the line goes away: a second preparation would ask for the same prices again.
-          const next = totals.get(view);
-          if (next && next !== form) next.redrawn = true;
-        }
-      }
-      let total = retainedSlot ? totals.get(host) : undefined;
-      if (!total && product && price && (show.summary || show.payment)) {
-        total = { product, listId: price.list?.id, pays: show.payment, current };
-        totals.set(host, total);
-      }
-      if (!purchased && total && product && price && show.summary) {
-        const summary = checkoutPart(host, "summary");
-        let last: string | undefined;
-        let drawnFor: Charge | undefined;
-        total.draw = payable => {
-          const charged = chargeOf(state!, product);
-          const today = chargedPrice(answer, price, charged);
-          const currency = chargedCurrency(answer.currency, charged);
-          // The lines start from the plan's price. Without a saving that is the charge itself.
-          const summed = today === price ? product : { ...product, regular_cents: today.crossed ?? today.cents };
-          if (summary.firstChild && last === payable && drawnFor === charged) return;
-          last = payable;
-          drawnFor = charged;
-          summary.textContent = "";
-          for (const [part, line] of payment.summary({ ...answer, currency }, summed, today, props, payable)) {
-            const text = formatLine(line);
-            if (text !== undefined) checkoutPart(summary, part, text);
-            else if (typeof part !== "string" && part.kind === "total") {
-              // A timer can appear in the authored Total text. Keep the amount visible.
-              const amount = part.amount || payable || formatMoney(today.cents, currency);
-              checkoutPart(summary, { ...part, amount }, "Total today:");
-            }
+      if (!purchased && lines && today && currency) {
+        const summary = summaryNode || checkoutPart(host, "summary");
+        summary.textContent = "";
+        for (const [part, line] of lines) {
+          const text = formatLine(line);
+          if (text !== undefined) checkoutPart(summary, part, text);
+          else if (typeof part !== "string" && part.kind === "total") {
+            // A timer can appear in the authored Total text. Keep the amount visible.
+            const amount = part.amount || payable || formatMoney(today.cents, currency);
+            checkoutPart(summary, { ...part, amount }, "Total today:");
           }
-          if (!submitted) countTotal(summary, today.cents, currency);
-        };
+        }
+        if (!paymentInFlight()) countTotal(summary, today.cents, currency);
       }
-      if (retainedSlot) {
-        for (const child of Array.from(host.childNodes)) if (child !== retainedSlot) host.insertBefore(child, retainedSlot);
+      if (retainedSlot && show.plans) {
+        while (retainedSlot.nextSibling) host.insertBefore(retainedSlot.nextSibling, retainedSlot);
       }
+      if (focusKey) host.querySelector<HTMLElement>(`[data-l9-plan="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
       const slot = retainedSlot ?? (show.payment && checkoutPart(host, "pay"));
       const secure = !purchased && slot && secureLine && formatLine(secureLine);
       if (secure && secure.trim()) checkoutPart(host, "secure", secure);
       const guarantee = !purchased && show.guarantee && props.texts?.guarantee;
       const line = guarantee && formatLine(guarantee);
       if (line && line.trim()) checkoutPart(host, "guarantee", line);
-      if (!retainedSlot && slot && current() && total && product && price) {
-        const req = payment.request(answer, product, price, engine.config);
+      if (req && slot && product && price && payable) {
         const pick = show.plans ? () => once("plan_picked", { plan_type: planType }) : undefined;
         const { currency } = answer;
-        // A converted price is display only. Pay repeats it and names the real charge beside it.
-        if (currency.display !== currency.code) req.shownAmount = (cents, code) => code === currency.code ? formatMoney(cents, currency) : undefined;
-        total.requested = () => req.shownAmount?.(price.cents, currency.code) ?? formattedAmount(req.amountCents, req.currency, answer.offer.provider);
-        const quoted = props.timed_list?.timer ? total.requested() : undefined;
-        const form = total;
-        // A part that a rule hides is only hidden after this draw, so the preparation asks.
+        const form: CheckoutTotal = { product, timed, price, current, amount: payable };
+        totals.set(host, form);
         if (answer.offer.provider === "stripe") req.names = pressed => {
-          // Preparation needs the regular price to decide whether to cross it out. Pay compares only what was drawn.
           if (pressed) return laterNames(product, true);
+          // Preparation needs the regular price to decide whether to cross it out.
           return form.asked = [...(product.trial_days ? [] : ["regular" as const]), ...laterNames(product)];
         };
-        const next = answer.products.find(row => row.key === product.renews_into);
-        const showTotal = (payable = quoted, charge?: Charge) => {
-          total.amount = payable;
-          // Nothing to redraw when the prices are those the page was drawn with.
-          if (charge?.currency === currency.code && charge.cents === price.cents &&
-              (charge.regular ?? product.regular_cents) === product.regular_cents &&
-              (charge.renewal ?? next?.regular_cents) === next?.regular_cents) charge = undefined;
-          if (JSON.stringify(total.charged) !== JSON.stringify(charge)) {
-            total.charged = charge;
-            if (show.plans) {
-              repriced = true;
-              render();
-            }
-            // Parts with a form of their own keep it. The others draw the plan at its charge.
-            for (const [view, draw] of state!.views) if (view !== host && !totals.get(view)?.pays) draw();
-          }
-          total.draw?.(payable);
-          if (state!.views.size > 1) refreshSeparateSummaries(state!);
+        const showTotal = (amount?: string, charge?: Charge) => {
+          // A payment status can replace the correction prompt during authorization.
+          if (totals.get(host) !== form || payment.paid() || (!amount && paymentInFlight(host))) return;
+          form.amount = amount ?? (charge ? formatMoney(charge.cents, chargedCurrency(currency, charge)) : payable);
+          form.charged = charge;
+          // Another form can also show this plan as an unselected card.
+          refreshPrices();
         };
-        showTotal();
+        if (!checking) refreshPrices(state!);
         mountedSlot = slot;
-        mount(slot, runtime, engine, state!, source!, req, receivedAt, index, current, redrawOnReady, facts, pick, showTotal);
-      } else if (total?.draw) {
-        total.draw(total.amount ?? (submitted ? total.requested?.() : undefined));
-        if (state!.views.size > 1) refreshSeparateSummaries(state!);
+        mount(slot, runtime, engine, state!, source!, req, receivedAt, index, current, redrawOnReady, facts, pick, showTotal, { timed: !!timed, extra });
       }
     } else if (picker && addons) {
       const texts = { ...props.texts };

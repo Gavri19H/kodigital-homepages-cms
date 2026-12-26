@@ -177,7 +177,7 @@ type TestRuntime = {
   loadPack(url: string): Promise<void>;
   emit(name: string, props: Record<string, unknown>): void;
   actions: Record<string, (arg: unknown) => void>;
-  register(name: string, hooks: { formatText?(text: string): string; boot?(api: { l9Guards: { mount?: unknown } }): void }): void;
+  register(name: string, hooks: { formatText?(text: string): string; ruleValue?(id: string): number | undefined; boot?(api: { l9Guards: { mount?: unknown } }): void }): void;
   payment?: { mount(el: VisitorElement, req: Record<string, unknown>, cb: PaymentCallbacks): void };
 };
 
@@ -236,7 +236,8 @@ async function visit(settings: Partial<CheckoutProps>[], answer = walk, saved = 
   let current = 0;
   let goal = "";
   runtime.register("test-variables", { formatText: text => text.replace("{{v:goal}}", goal) });
-  runtime.c("boot", { config: { ...config, sections }, sectionEl: (index: number) => sections[index]?.el,
+  const timers = settings.flatMap(p => p.timed_list ? [{ id: p.timed_list.timer }] : []);
+  runtime.c("boot", { config: { ...config, sections, dyn: { quote: { variables: { timers } } } }, sectionEl: (index: number) => sections[index]?.el,
     current: () => current, next, answers: () => ({}) });
 
   const offers = await vi.importActual<{
@@ -368,6 +369,225 @@ describe("shared offer failures", () => {
 });
 
 describe("Checkout screen hooks", () => {
+  it.each([
+    { provider: "paypro", timed: "summary", list: sale },
+    { provider: "stripe", timed: "summary", list: exit },
+    { provider: "paypro", timed: "payment", list: exit },
+  ] as const)("follows the only $provider form with the timer on the $timed", async ({ provider, timed, list }) => {
+    const running = { list: exit.key, timer: "t1" };
+    const v = await visit([
+      { show: { ...plansOnly, summary: true }, show_save_line: true, timed_list: timed === "summary" ? running : undefined },
+      { show: paymentOnly, timed_list: timed === "payment" ? running : undefined },
+      // A timer on another page doesn't count: Stripe's untimed form takes over the one beside it.
+      ...(provider === "stripe" ? [{ show: plansOnly, timed_list: { list: exit.key, timer: "t2" } }] : []),
+    ], { ...walk, products: [four], offer: { ...walk.offer, provider } });
+    v.runtime.register("timers", { ruleValue: id => id === "timer:t1" ? 60 : id === "timer:t2" ? 0 : undefined });
+    v.provideHost();
+    v.enter(1);
+    const summary = v.sections[1]!.el;
+    const payment = v.sections[2]!.el;
+    payment.lgShow!(true);
+    payment.hidden = false;
+    await flush();
+    expect(v.mount).toHaveBeenCalledTimes(1);
+    const { req } = v.mount.mock.results[0]!.value;
+    expect(req).toMatchObject({ priceListId: list.id, amountCents: list.items[0]!.price_cents });
+    const cents = req.amountCents as number;
+    for (const el of [summary, payment]) expect(el.querySelector("[data-l9-total]")?.textContent).toContain(money(cents));
+    expect(summary.querySelector("[data-l9-save]")?.textContent).toContain(money(four.regular_cents - cents));
+    expect(summary.querySelector("[data-l9-price]")?.textContent).toBe(money(cents));
+  });
+
+  it("shares Stripe's corrected price and visible renewal across a split timed checkout", async () => {
+    const v = await visit([
+      { show: { ...plansOnly, summary: true }, timed_list: { list: exit.key, timer: "t1" },
+        plan_cards_look: { line_under_button: "Renews at {renews_at}" }, show_save_line: true },
+      { show: paymentOnly },
+    ], { ...walk, products: [{ ...four, renews_into: twelve.key }, twelve] });
+    let seconds = 60;
+    v.runtime.register("timers", { ruleValue: id => id === "timer:t1" ? seconds : undefined });
+    const observers = new Map<MiniNode, () => void>();
+    vi.stubGlobal("MutationObserver", class {
+      constructor(private notify: () => void) {}
+      observe(el: MiniNode) { observers.set(el, this.notify); }
+    });
+    v.provideHost();
+    v.enter(1);
+    const plans = v.sections[1]!.el;
+    const payment = v.sections[2]!.el;
+    payment.lgShow!(true);
+    payment.hidden = false;
+    const { el, req } = v.mount.mock.results[0]!.value;
+    expect(req.priceListId).toBe(exit.id);
+    const names = req.names as (pressed?: boolean) => string[];
+    expect(names()).toEqual(["regular", "renewal"]);
+    const pay = el.appendChild(new VisitorElement("button"));
+    pay.className = "lg-dyn-pay-submit";
+    pay.setAttribute("data-lg-pay-charge", "12");
+    pay.setAttribute("data-lg-pay-currency", "USD");
+    pay.setAttribute("data-lg-pay-regular", "32");
+    pay.setAttribute("data-lg-pay-renewal", "70");
+    const message = el.appendChild(new VisitorElement("div"));
+    message.className = "lg-dyn-pay-total";
+    message.textContent = "Your total is now " + money(1200) + ". Confirm this amount to pay.";
+    observers.get(el)!();
+    await flush();
+    for (const part of [plans, payment]) expect(part.querySelector("[data-l9-total]")?.textContent).toContain(money(1200));
+    expect(plans.querySelector("[data-l9-save]")?.textContent).toContain(money(2000));
+    const card = plans.querySelector("[data-l9-plan]")!;
+    expect(card.querySelector("[data-l9-price]")?.textContent).toBe(money(1200));
+    const crossed = card.querySelector("[data-l9-crossed]")!;
+    const renewal = plans.querySelector("[data-l9-renewal]")!;
+    expect(crossed.textContent).toBe(money(3200));
+    expect(renewal.textContent).toBe("Renews at " + money(7000));
+    for (const node of [crossed, renewal]) Object.assign(node, { checkVisibility: () => !node.hidden });
+    expect(names(true)).toEqual(["renewal", "crossed"]);
+    renewal.hidden = true;
+    expect(names(true)).toEqual(["crossed"]);
+    renewal.hidden = false;
+    el.fire("submit");
+    message.textContent = "Processing";
+    observers.get(el)!();
+    seconds = 0;
+    v.page.dispatchEvent(new Event("lg-dyn-timer-end"));
+    expect(plans.querySelector("[data-l9-renewal]")?.textContent).toBe("Renews at " + money(7000));
+    expect(plans.querySelector("[data-l9-plan]")).toBe(card);
+    expect(plans.querySelector("[data-l9-total]")?.textContent).toContain(money(1200));
+    expect(v.mount).toHaveBeenCalledTimes(1);
+    expect(v.fetchOffer).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads a card without a form and ignores a late renewal for a different pick", async () => {
+    const v = await visit([{ show: plansOnly, plan_cards_look: { line_under_button: "Renews at {renews_at}" } }],
+      { ...walk, products: [{ ...four, first_cents: 1200 }, twelve], applied: {} });
+    let release!: (response: Response) => void;
+    v.fetchOffer.mockImplementationOnce(() => new Promise<Response>(resolve => { release = resolve; }));
+    v.enter(1);
+    await flush();
+    const plans = v.sections[1]!.el;
+    expect(plans.querySelector("[data-l9-crossed],[data-l9-renewal]")).toBeNull();
+    v.fetchOffer.mockResolvedValueOnce(Response.json({ [twelve.id]: { amount: 8000, currency: "usd" } }));
+    (plans.querySelectorAll("[data-l9-plan]")[1] as VisitorElement).onclick!();
+    await flush();
+    expect(plans.querySelector("[data-l9-renewal]")?.textContent).toBe("Renews at " + money(8000));
+    release(Response.json({ [four.id]: { amount: 3200, currency: "usd" } }));
+    await flush();
+    expect(plans.querySelector("[data-l9-crossed]")?.textContent).toBe(money(3200));
+    expect(plans.querySelector("[data-l9-renewal]")?.textContent).toBe("Renews at " + money(8000));
+    expect(v.fetchOffer).toHaveBeenCalledTimes(3);
+  });
+
+  it("matches by timer only while a second form is visible and restores the first form's corrected price", async () => {
+    const timed_list = { list: exit.key, timer: "t1" };
+    const v = await visit([
+      { show: paymentOnly },
+      { show: { ...plansOnly, summary: true }, timed_list, show_save_line: true },
+      { show: paymentOnly, timed_list },
+    ], { ...walk, products: [four], offer: { ...walk.offer, provider: "paypro" } });
+    v.runtime.register("timers", { ruleValue: id => id === "timer:t1" ? 60 : undefined });
+    const observers = new Map<MiniNode, () => void>();
+    vi.stubGlobal("MutationObserver", class {
+      constructor(private notify: () => void) {}
+      observe(el: MiniNode) { observers.set(el, this.notify); }
+    });
+    v.provideHost();
+    v.enter(1);
+    const summary = v.sections[2]!.el;
+    summary.lgShow!(true);
+    summary.hidden = false;
+    const { el } = v.mount.mock.results[0]!.value;
+    const pay = el.appendChild(new VisitorElement("button"));
+    pay.className = "lg-dyn-pay-submit";
+    pay.setAttribute("data-lg-pay-charge", "12");
+    pay.setAttribute("data-lg-pay-currency", "USD");
+    const message = el.appendChild(new VisitorElement("div"));
+    message.className = "lg-dyn-pay-total";
+    message.textContent = "Your total is now " + money(1200) + ". Confirm this amount to pay.";
+    observers.get(el)!();
+    function check(cents: number) {
+      expect(summary.querySelector("[data-l9-total]")?.textContent).toContain(money(cents));
+      expect(summary.querySelector("[data-l9-price]")?.textContent).toBe(money(cents));
+      expect(summary.querySelector("[data-l9-save]")?.textContent).toContain(money(four.regular_cents - cents));
+    }
+    check(1200);
+    const second = v.sections[3]!.el;
+    second.lgShow!(true);
+    second.hidden = false;
+    check(exit.items[0]!.price_cents);
+    second.lgShow!(false);
+    second.hidden = true;
+    check(1200);
+    el.fire("submit");
+    message.textContent = "We're checking the payment status of this order.";
+    observers.get(el)!();
+    check(1200);
+    expect(v.mount).toHaveBeenCalledTimes(2);
+  });
+
+  it("uses only open sections for agreement and identifies the part that owns an expired list", async () => {
+    const timed = (timer: string) => ({ show: plansOnly, timed_list: { list: exit.key, timer } });
+    const plan = { ...four, first_cents: 1999 };
+    const v = await visit([{ show: paymentOnly }, timed("t1"), timed("t1"), timed("t2")],
+      { ...walk, products: [plan], applied: {} });
+    v.runtime.register("timers", { ruleValue: id => id === "timer:t1" ? 0 : id === "timer:t2" ? 60 : undefined });
+    v.provideHost();
+    v.enter(1);
+    const request = () => v.mount.mock.results.at(-1)!.value.req;
+    const show = (index: number, visible: boolean) => {
+      const section = v.sections[index]!.el;
+      section.lgShow!(visible);
+      section.hidden = !visible;
+    };
+    expect(request().amountCents).toBe(plan.first_cents);
+    show(2, true);
+    expect(request()).toMatchObject({ amountCents: plan.regular_cents,
+      expired: { list: exit.id, timer: "t1", section_public_id: "section_2", dyn_id: "checkout_2" } });
+    const form = v.mount.mock.results.at(-1)!.value.el;
+    const card = v.sections[2]!.el.querySelector("[data-l9-plan]");
+    show(3, true);
+    expect(v.mount.mock.results.at(-1)!.value.el).toBe(form);
+    expect(v.sections[2]!.el.querySelector("[data-l9-plan]")).toBe(card);
+    show(4, true);
+    expect(request().amountCents).toBe(plan.first_cents);
+    expect(request()).not.toHaveProperty("expired");
+    show(4, false);
+    expect(request().amountCents).toBe(plan.regular_cents);
+  });
+
+  it("keeps the untimed plan and payment at the first price when an expired timer and a running timer disagree", async () => {
+    const plan = { ...four, first_cents: 1999 };
+    const expired = { show: plansOnly, timed_list: { list: exit.key, timer: "t1" } };
+    const running = { show: plansOnly, timed_list: { list: exit.key, timer: "t2" } };
+    for (const timers of [[expired, running], [running, expired]]) {
+      const v = await visit([...timers, { show: { ...paymentOnly, plans: true } }], {
+        ...walk, products: [plan], applied: {},
+      });
+      v.runtime.register("timers", { ruleValue: id => id === "timer:t1" ? 0 : id === "timer:t2" ? 60 : undefined });
+      v.provideHost();
+      v.enter(3);
+      await flush();
+      expect(v.sections[3]!.el.querySelector("[data-l9-price]")?.textContent).toBe(money(plan.first_cents));
+      const req = v.mount.mock.results[0]!.value.req;
+      expect(req.amountCents).toBe(plan.first_cents);
+      expect(req).not.toHaveProperty("priceListId");
+      expect(req).not.toHaveProperty("expired");
+    }
+  });
+
+  it("keeps PayPro's sale list on an untimed payment beside a running timed plan", async () => {
+    const v = await visit([
+      { show: plansOnly, timed_list: { list: exit.key, timer: "t1" } },
+      { show: paymentOnly },
+    ], { ...walk, products: [four], offer: { ...walk.offer, provider: "paypro" } });
+    v.runtime.register("timers", { ruleValue: id => id === "timer:t1" ? 60 : undefined });
+    v.provideHost();
+    v.enter(1);
+    expect(v.sections[1]!.el.querySelector("[data-l9-price]")?.textContent).toBe(money(exit.items[0]!.price_cents));
+    v.enter(2);
+    await flush();
+    expect(v.mount.mock.results[0]!.value.req).toMatchObject({ priceListId: sale.id, amountCents: sale.items[0]!.price_cents });
+  });
+
   it("renders the Studio-edited Spanish pay button in L10 and the English button for the unedited Checkout", async () => {
     const source = { offer: "lgpo_01ARZ3NDEKTSV4RRFFQ69G5FAV" };
     const node = { type: "Checkout", props: { source, show: paymentOnly, picked_first: four.key, texts: { retry: "Recargar precios" } } };

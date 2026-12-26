@@ -6,7 +6,7 @@ import { paymentText, paymentTextDefaults, type PaymentTextKey, type PaymentText
 import type { Returned } from "./guards";
 import type { OfferSource, OfferState } from "./offer";
 import type { CheckoutProps } from "./plans";
-import type { Charge, productPrice, OfferAnswer, OfferProduct } from "./price";
+import type { Charge, CheckoutExtra, productPrice, OfferAnswer, OfferProduct } from "./price";
 import { appendElement } from "./style";
 
 export const PAYMENT_READY = "lg-dyn:payment";
@@ -14,6 +14,7 @@ const PAYMENT_INFO_ADDED = "payment_info_added";
 const STORAGE = "lg_dyn_l9_";
 type Price = ReturnType<typeof productPrice>;
 type PaymentReqExtra = {
+  expired?: import("../../l10/client/common").ExpiredList;
   ticket: string; amountCents: number; currency: string; productKey: string; variantLabel: string; quote: string;
   emit_moments?: boolean; checkoutSource?: string; shownAmount?: ShownAmount; names?: (pressed?: boolean) => ("regular" | "renewal" | "crossed")[];
 };
@@ -30,7 +31,7 @@ type PaymentSuccessExtra = {
 };
 export type PaymentSuccess = Parameters<Parameters<PaymentHost["mount"]>[2]["success"]>[0] & PaymentSuccessExtra;
 type Purchase = PaymentSuccess & { planKey: string };
-export const paymentState: { purchase?: Purchase; lastError?: string; subscribers: Set<() => void> } = {
+export const paymentState: { paidEnd?: { lgPaidEnd: string }; purchase?: Purchase; lastError?: string; subscribers: Set<() => void> } = {
   subscribers: new Set(),
 };
 const transactions = new Set<string>();
@@ -58,28 +59,29 @@ function providerSubmitted(event: Event): void {
 }
 
 export function buildPaymentRequest(
-  answer: OfferAnswer, product: OfferProduct, { cents, list }: Price,
+  answer: OfferAnswer, product: OfferProduct, { cents, list, expired }: Price,
   config: Pick<LgDynEngineApi["config"], "quote_id" | "variant_label">, mode: "buy" | "one_tap" = "buy",
+  part?: { section_public_id: string; dyn_id: string },
 ) {
   const req: Parameters<PaymentHost["mount"]>[1] & PaymentReqExtra = {
     offerId: answer.offer.id, planId: product.id, ...(list && { priceListId: list.id }), mode,
     ticket: answer.ticket, amountCents: chargeUnits(cents, answer.currency.code, answer.offer.provider), currency: answer.currency.code, productKey: product.key,
     variantLabel: config.variant_label, quote: config.quote_id, emit_moments: true, checkoutSource: answer.offer.id,
   };
+  if (expired && part && mode === "buy") req.expired = { ...expired, ...part };
   return req;
 }
 
-function checkoutPaymentTexts(component: LgComponentConfig | undefined, runtime: LgDynRuntime, converted: boolean): PaymentTexts | undefined {
+function checkoutPaymentTexts(component: LgComponentConfig | undefined, runtime: LgDynRuntime, showAmount: boolean): PaymentTexts | undefined {
   if (!component) return;
   const texts = component.props.texts as (PaymentTexts & { payment_retry?: string }) | undefined;
-  const timed = (converted || (component.props.timed_list as CheckoutProps["timed_list"])?.timer) && component.props.mode !== "one_tap";
-  if (!texts && !timed) return;
+  if (!texts && !showAmount) return;
   const overrides: PaymentTexts = {};
   for (const key of Object.keys(paymentTextDefaults) as PaymentTextKey[]) {
     const value = key === "retry" ? texts?.payment_retry : texts?.[key];
     if (typeof value === "string") overrides[key] = runtime.c("formatText", value, component) ?? value;
   }
-  if (timed) {
+  if (showAmount && component.props.mode !== "one_tap") {
     const pay = overrides.pay ?? overrides.pay_amount ?? paymentTextDefaults.pay_amount;
     overrides.pay = pay.includes("{amount}") ? pay : pay + " {amount}";
   }
@@ -326,6 +328,7 @@ export function mountPayment(
   req: ReturnType<typeof buildPaymentRequest>, receivedAt: number, sectionIndex: number,
   entered: () => boolean, redrawOnReady: () => void, facts: Record<string, unknown>, onSubmit?: () => void,
   onRevisedTotal?: (total?: string, charge?: Charge) => void,
+  pricing?: { timed: boolean; extra?: CheckoutExtra },
 ): void {
   if (!runtime.payment) {
     // Each Checkout supplies the same callback on every draw while waiting.
@@ -368,7 +371,7 @@ export function mountPayment(
   }
   save(STORAGE + "pending", { quote: req.quote, sectionIndex });
   try {
-    const texts = checkoutPaymentTexts(component, runtime, req.shownAmount !== undefined);
+    const texts = checkoutPaymentTexts(component, runtime, !!pricing?.timed || req.shownAmount !== undefined);
     const look = component?.props.pay_look as PaymentLook | undefined;
     const checkoutSource = "offer" in source ? source.offer : source.auction;
     // Older Checkout companions supplied a hard-coded false and no source. The mounted part owns that request too.
