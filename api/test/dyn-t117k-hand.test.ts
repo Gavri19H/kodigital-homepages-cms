@@ -21,7 +21,7 @@ for (const width of [390, 1280]) describe(`walk ${width}`, () => {
     w = await startWorld(width, { other: true }); const k = w.kit;
     const q = await k.send("GET", `/quotes/${w.id}`).catch(() => null);
     const tree = await k.send("GET", `/quotes/${w.id}/structure`); const variant = tree.funnels[0].variants[0].public_id;
-    await step(part, "seed fork", async () => { await k.send("POST", `/variants/${variant}/fork`); });
+    await step(part, "seed fork", async () => { const p0 = w.page; await p0.goto(w.edit + "#tab=ab"); await settle(p0); await p0.locator("#lg-create-experiment").click(); await p0.waitForTimeout(2500); await settle(p0); log(part, "after Create A/B test: " + JSON.stringify(await p0.locator("[data-panel=ab] button:visible, [data-insp-host] button:visible").allInnerTexts())); await k.send("POST", `/variants/${variant}/fork`); });
     await step(part, "seed popups", async () => {
       const p = await k.send("POST", "/sections", { section_name: "Leaving", headline_text: "Leaving", activity: "quote_funnel", vertical: "health", status: "active", display_mode: "popup", content_json: { components: [{ type: "ContinueButton", question_id: "go_leaving", props: { label: "Continue" } }] } });
       const path = `/api/admin/leadgen/dyn/l7/settings?quote=${w.id}`; const now = await k.ask(path, { method: "GET" }); const seen = await now.json(); log(part, "screens for rules " + JSON.stringify((seen.screens ?? []).map(s => s.name)));
@@ -34,9 +34,9 @@ for (const width of [390, 1280]) describe(`walk ${width}`, () => {
   const V = (page, s) => page.locator(s).locator("visible=true").first();
   // Each panel: how to change it, how to take it back, its own Save, and the address its Save writes to.
   const P = {
-    Variables: { at: ["Logic", "Variables"], el: "input[aria-label^='Sample value']", save: "[data-l1-save]", url: /dyn\/variables/ },
+    Variables: { at: ["Logic", "Variables"], el: "input[aria-label^='Sample value']", save: "[data-l1-save]", url: /l1\/variables/ },
     "Pop-up rules": { at: ["Logic", "Pop-ups"], el: "[data-l7-quote] select[name=once]", pick: "always", save: "[data-l7-save]", url: /l7\/settings/ },
-    Flow: { at: ["Logic", "Flow"], el: "[data-l12-flow] input[name=report_name]", save: "[data-l12-save]", url: /l12\/|dyn\/flow/ },
+    Flow: { at: ["Logic", "Flow"], el: "[data-l12-flow] input[name=report_name]", save: "[data-l12-save]", url: /l12\/flow/ },
     Connectors: { at: ["Data"], save: "[data-l11-save]", url: /l11\/quotes/ },
     "A/B shares": { at: ["Launch", "A/B"], el: "[data-alloc-input]", two: ["30", "70"], save: "#lg-save-allocations", url: /shares|allocation|structure/ },
     Activation: { at: ["Launch", "Activation"], el: "[data-site-slug]", text: "summer-way", save: "[data-save-activation]", url: /\/activation\// },
@@ -67,6 +67,13 @@ for (const width of [390, 1280]) describe(`walk ${width}`, () => {
         L(`3 own Save: ${await own(page, n)} ${await bar(page)}`); await pic(page, "own-" + n.replace(/\W/g, "")); if (n === "Settings") await page.waitForTimeout(1500); await top(page); L("8 Save on top now: " + await bar(page)); L("Back " + await back(page)); });
     }
     log("eight", "page faults " + JSON.stringify(w.errs));
+  });
+  it("probe", T, async () => {
+    const page = await start("probe"), L = l => log("probe", l);
+    const D = (page, sel) => page.evaluate(sel => { const all = [...document.querySelectorAll(sel)]; return JSON.stringify({ mark: window.__mark, n: all.length, un: all.map(e => typeof e.unsaved + ":" + (e.unsaved ? e.unsaved() : "")), off: all.map(e => e.disabled), seen: all.map(e => e.getClientRects().length), in: all.map(e => { const q = []; for (let x = e.parentElement; x && q.length < 9; x = x.parentElement) q.push(x.tagName + (x.id ? "#" + x.id : "") + (x.getAttribute("data-panel") || x.getAttribute("data-insp-entry") || "")); return q.join("<"); }), asks: window.__lgUnsaved() }); }, sel);
+    for (const n of ["Variables", "Pop-up rules", "Flow"]) await step("probe", n, async () => { await go(page); await page.evaluate(() => { window.__mark = 1; }); await change(page, n); L(`${n} changed ${await bar(page)} ${await D(page, P[n].save)}`); for (const l of ["Variables", "Flow", "Pop-ups"]) { const a = w.asked.length; await tab(page, "Logic", l); L(`  then Logic, ${l}: asked ${w.asked.length - a} ${await bar(page)} ${await D(page, P[n].save)}`); } });
+    await step("probe", "act", async () => { await go(page); await tab(page, "Launch", "Activation"); await page.waitForTimeout(800); await pic(page, "activation"); L("Activation buttons " + JSON.stringify(await page.locator("button:visible, [role=tab]:visible, summary:visible").evaluateAll(e => e.map(x => x.innerText.trim())))); L("id field " + await page.evaluate(() => { const e = document.querySelector("[data-site-analytics]"); if (!e) return "none"; const q = []; for (let x = e; x; x = x.parentElement) q.push(x.tagName + (x.hidden ? "[hidden]" : "") + "." + (x.className || "") + [...x.attributes].filter(a => /data-/.test(a.name)).map(a => a.name + "=" + a.value.slice(0, 30)).join(",")); return q.slice(0, 9).join(" < "); })); });
+    await step("probe", "ab", async () => { await go(page); await tab(page, "Launch", "A/B"); await pic(page, "ab"); L("shares " + JSON.stringify(await page.locator("[data-alloc-input]:visible").evaluateAll(e => e.map(x => x.value)))); });
   });
   it("pairs", T, async () => {
     const page = await start("pairs");
