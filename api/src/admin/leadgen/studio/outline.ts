@@ -221,7 +221,7 @@ export const module: StudioModule = {
           checks.rows.filter(function (row) { return row.level !== 'block'; }), checks.found, studio.state().public_id, checkouts);
       },
       // What is still open: '' once both checks have answered.
-      state: function () { return ''; return idleText === LOST || checks.wait === LOST ? LOST : idleText === 'No issues' ? checks.wait : idleText; },
+      state: function () { return idleText === LOST || checks.wait === LOST ? LOST : idleText === 'No issues' ? checks.wait : idleText; },
       again: function () {
         var id = studio.state().public_id;
         if (!id) return;
@@ -2002,7 +2002,7 @@ export const module: StudioModule = {
     function syncTopChip() {
       if (!topChip) return;
       var rows = checks.all();
-      var count = rows.filter(function (row) { return row.here; }).length;
+      var count = rows.filter(function (row) { return row.here && row.level === 'block'; }).length;
       var left = rows.some(function (row) { return row.level !== 'ok'; });
       var text = count ? count + (count === 1 ? ' issue' : ' issues') : checks.state() || (left ? 'Open Checks' : 'No issues');
       // ✓ only after both checks have answered and found nothing to fix, in the whole funnel.
