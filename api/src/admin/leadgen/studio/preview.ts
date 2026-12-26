@@ -421,7 +421,8 @@ export const module = {
         if (!scale) return;
         var x = port.left + pane.clientLeft, y = port.top + pane.clientTop;
         var left = Math.max(0, (Math.max(0, x) - frame.left) / scale) + 3;
-        var top = Math.max(0, (Math.max(0, y) - frame.top) / scale) + 3;
+        var paneTop = Math.max(0, (Math.max(0, y) - frame.top) / scale);
+        var top = paneTop + 3;
         var right = Math.min(frame.width, Math.min(window.innerWidth, x + pane.clientWidth) - frame.left) / scale - 3;
         var bottom = Math.min(frame.height, Math.min(window.innerHeight, y + pane.clientHeight) - frame.top) / scale - 3;
         var selected = region.querySelector('.studio-selected-node[data-question-id]');
@@ -457,7 +458,12 @@ export const module = {
         while ((text = walker.nextNode())) {
           if (!text.data.trim() || text.parentElement.closest(names + ',script,style,[data-choice-x]')) continue;
           range.selectNodeContents(text);
-          Array.prototype.forEach.call(range.getClientRects(), protect);
+          // A text range includes leading above and below the letters.
+          // Keep controls and pictures at their full size.
+          Array.prototype.forEach.call(range.getClientRects(), function (r) {
+            if (r.height > 6) protect({ left: r.left, right: r.right, width: r.width,
+              top: r.top + 3, bottom: r.bottom - 3, height: r.height - 6 });
+          });
         }
         region.querySelectorAll('img,svg,canvas,video,audio,iframe,input,textarea,select,button,a,summary,[role=button],[role=img],[role=switch],[contenteditable=true],[data-lg-choice],[data-choice-x],[data-resize-handle],.studio-resize-handle').forEach(function (el) {
           if (!el.closest(names)) protect(el.getBoundingClientRect());
@@ -492,8 +498,8 @@ export const module = {
             }
             if (corner(first, anchor.top - h) || corner(last, anchor.top - h) ||
                 corner(first, anchor.bottom) || corner(last, anchor.bottom)) return;
-            if (anchor.top >= top && anchor.top <= bottom) {
-              show(first, Math.max(top, anchor.top - h));
+            if (anchor.top >= paneTop && anchor.top <= bottom) {
+              show(first, Math.max(paneTop, anchor.top - h));
             }
             return;
           }

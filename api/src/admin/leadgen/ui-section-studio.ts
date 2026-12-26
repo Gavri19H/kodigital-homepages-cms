@@ -5770,10 +5770,17 @@ ${ENGINE_WAY_SCRIPT}
   }
   // Compare removals as well as additions, including on a lost-reply read.
   function matchesSubmission(sent, saved, content) {
+    var savedParts = new Map();
+    function indexParts(nodes) {
+      (nodes || []).forEach(function (node) {
+        if (node.question_id) savedParts.set(node.question_id, node);
+        indexParts(node.children);
+      });
+    }
     function has(record, key) {
       return record != null && Object.prototype.hasOwnProperty.call(record, key);
     }
-    function matches(expected, actual, before) {
+    function matches(expected, actual, before, partList) {
       if (expected === actual) return true;
       if (!expected || !actual || typeof expected !== 'object' || typeof actual !== 'object') return false;
       if (Array.isArray(expected)) {
@@ -5783,7 +5790,7 @@ ${ENGINE_WAY_SCRIPT}
           // Follow a part or mapping through insertions and reordering.
           var old = previous[i];
           if (item && item.question_id) {
-            old = previous.find(function (row) {
+            old = partList ? savedParts.get(item.question_id) : previous.find(function (row) {
               return row && row.question_id === item.question_id && row.offer_id === item.offer_id &&
                 row.offer_payload_field_path === item.offer_payload_field_path;
             });
@@ -5796,14 +5803,17 @@ ${ENGINE_WAY_SCRIPT}
       return Object.keys(actual).every(function (key) {
         return has(expected, key) || !has(before, key);
       }) && Object.keys(expected).every(function (key) {
-        return has(actual, key) && matches(expected[key], actual[key], has(before, key) ? before[key] : undefined);
+        return has(actual, key) && matches(expected[key], actual[key], has(before, key) ? before[key] : undefined,
+          key === 'components' || key === 'children');
       });
     }
     return Object.keys(sent).every(function (key) {
       var actual = saved[key];
       var before = savedSectionBody && savedSectionBody[key];
       if (key === 'content_json') {
-        return matches(JSON.parse(sent[key]), content, before && JSON.parse(before));
+        var tree = before && JSON.parse(before);
+        if (tree) indexParts(tree.components);
+        return matches(JSON.parse(sent[key]), content, tree);
       }
       if (key === 'design_overrides' && actual === undefined) actual = saved.design_overrides_json;
       if (key === 'selected_offers' && Array.isArray(saved.available_offers)) {
@@ -5859,8 +5869,18 @@ ${ENGINE_WAY_SCRIPT}
             var unrelated = prior.length === inputs.length && inputs.some(function (keys, i) {
               return prior[i] !== current[i] && !keys.some(function (key) { return key in pending.sent; });
             });
+            // One committed content or mapping write advances this counter once.
+            // A second increment belongs to a different write, even if the parts match.
+            var touchesMaps = 'content_json' in pending.sent || Object.keys(pending.sent).some(mapPath);
+            if (touchesMaps && newTag !== oldTag) {
+              if (!Number.isSafeInteger(pending.mappingVersion) || !Number.isSafeInteger(saved.section_mapping_version)) {
+                throw new Error('Save not confirmed. Try again.');
+              }
+              if (saved.section_mapping_version !== pending.mappingVersion + 1) return conflictReply();
+            }
             if (!unrelated && matchesSubmission(pending.sent, saved, stored)) {
               state.revision = tag;
+              state.section_mapping_version = saved.section_mapping_version;
               // Optional fields absent when the page opened can now need an
               // explicit reset, even if the form omitted them again at this press.
               Object.keys(clearedSectionColumns).forEach(function (key) {
@@ -5919,7 +5939,7 @@ ${ENGINE_WAY_SCRIPT}
         if (!patch && !creationAttempts.some(function (prior) { return JSON.stringify(prior) === options.body; })) {
           creationAttempts.push(sent);
         }
-        if (patch) uncertainSection = { url: url, revision: revision, sent: JSON.parse(options.body), authored: authored };
+        if (patch) uncertainSection = { url: url, revision: revision, mappingVersion: state.section_mapping_version, sent: JSON.parse(options.body), authored: authored };
         throw new Error('Save not confirmed. Try again.');
       }
       function read(reply) {
@@ -5949,6 +5969,7 @@ ${ENGINE_WAY_SCRIPT}
             });
             state.public_id = saved.public_id;
             state.revision = revision = tag;
+            state.section_mapping_version = saved.section_mapping_version;
             savedSectionBody = prior;
             url += '/' + encodeURIComponent(saved.public_id);
             patch = true;
@@ -5964,6 +5985,7 @@ ${ENGINE_WAY_SCRIPT}
           delete saved.problems;
           delete saved.fields;
           if (tag) { state.revision = tag; }
+          state.section_mapping_version = saved.section_mapping_version;
           // Compare pending edits against the form as it stood at the press.
           Object.assign(savedSectionBody, authored);
           if (JSON.stringify(state.answer_maps) === JSON.stringify(savedSectionBody.answer_maps) &&
@@ -10883,8 +10905,11 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     var tag = frameCreate('div');
     tag.setAttribute('data-selection-chrome', '1');
     tag.style.cssText = 'position:absolute;top:-30px;left:-6px;background:#1B3A5C;color:#fff;font-size:11px;font-weight:600;padding:4px 9px;border-radius:6px 6px 6px 0;pointer-events:none;white-space:nowrap;display:flex;align-items:center;gap:6px';
-    if (kind === 'continue') {
-      tag.appendChild(document.createTextNode(${inspector ? "window.__studio && window.__studio.partTitle ? window.__studio.partTitle(node) : " : ""}'Continue button'));
+${inspector ? `    var name = node && window.__studio && window.__studio.partName
+      ? window.__studio.partName(node) : kind === 'continue' ? 'Button' : 'Title';
+    tag.appendChild(document.createTextNode(name));
+` : `    if (kind === 'continue') {
+      tag.appendChild(document.createTextNode('Continue button'));
       var chip = frameCreate('span');
       chip.style.cssText = 'display:inline-flex;align-items:center;gap:3px;background:rgba(255,255,255,.18);padding:1px 6px;border-radius:10px;font-size:10px';
       chip.appendChild(document.createTextNode('funnel layout'));
@@ -10892,7 +10917,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     } else {
       tag.appendChild(document.createTextNode('Question · shared with header'));
     }
-    wrap.appendChild(tag);
+`}    wrap.appendChild(tag);
   }
 
   function applyCanvasDecoration() {
@@ -21205,8 +21230,8 @@ ${inspector ? `        // Like a picture part: the first press picks the answer,
     // state stays live-accurate — className is left untouched (the SSR badge
     // never carried a badge-published/badge-archived class to toggle; the
     // color pair alone is the state indicator, same as the initial render).
-    badge.style.color = complete ? '#0E7C3A' : '#5A6470';
-    badge.style.background = complete ? '#E9F4EE' : '#F1F3F7';
+${inspector ? "" : `    badge.style.color = complete ? '#0E7C3A' : '#5A6470';
+    badge.style.background = complete ? '#E9F4EE' : '#F1F3F7';`}
     // R4a S3-9/E3-S6: the drawer Mapping-tab pill was SSR-once + hardcoded
     // green — guard it exactly like this same badge (same total/mapped/
     // complete just computed above) and keep it live on every refresh.

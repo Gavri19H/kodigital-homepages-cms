@@ -212,9 +212,6 @@ body:has([data-builder])>#lg-dyn-var-picker input{font:400 13px/1.45 var(--a-fon
 [data-builder-studio] .studio-topbar .builder-pop input[data-preview-frame]{margin:0;width:26px;height:15px;box-sizing:border-box}
 [data-builder-studio] .studio-topbar .builder-pop,[data-builder-studio] .studio-outline .builder-pop{border-color:#D6DDE8;border-radius:8px;font-size:12.5px}
 [data-builder-studio] .studio-topbar .builder-context .builder-pop :is(button,select){font-size:11.5px;border-radius:7px}
-[data-builder-studio] .studio-topbar .builder-context .builder-pop :is(button:not(.studio-usage),a){padding:4px 7px;font:var(--bar-chip)}
-[data-builder-studio] .studio-topbar .builder-pop button[data-studio-mapping-badge]{color:var(--a-navy)!important;background:white!important}
-[data-builder-studio] .studio-topbar #lg-section-archive{color:#C0392B}
 [data-builder-studio] .studio-topbar [data-studio-tools]{display:flex;gap:0;border:1px solid var(--a-line);border-radius:7px;overflow:hidden}
 [data-builder-studio] .studio-topbar .builder-context .builder-pop [data-studio-tools] button{flex:auto;padding:4px 7px;border-radius:0;font:600 10.5px/1.45 var(--a-font);white-space:nowrap;justify-content:center;outline-offset:-2px}
 [data-builder-studio] .studio-topbar .builder-pop [data-studio-tools] button+button{border-left:1px solid var(--a-line)}
@@ -363,7 +360,7 @@ body:has([data-builder-studio]) :is(.studio-confirm,.studio-reason,[data-insp-li
 [data-builder-studio] .studio-canvas-controls .builder-menu .builder-pop{
   position:absolute;inset:calc(100% + 5px) 0 auto auto;margin:0;width:max-content;display:grid;grid-template-columns:1fr;
   gap:3px;padding:5px;border:1px solid #D6DDE8;border-radius:8px}
-[data-builder-studio] .studio-canvas-controls .builder-menu .builder-pop>button{padding:4px 7px;width:100%;text-align:left;border:0}
+[data-builder-studio] .studio-canvas-controls .builder-menu .builder-pop>button{width:100%}
 @container (width < 560px){
  [data-builder-studio] [data-studio-selection-toolbar]:has([data-add-question]:not([hidden])):has([data-add-answer]:not([hidden])) [data-toolbar-cluster=structure] span{display:none}
  [data-builder-studio] .studio-canvas-controls [data-toolbar-cluster=choice] :is([data-choice-act=left],[data-choice-act=right]){padding-inline:5px}
@@ -703,7 +700,15 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder-studio] [data-timing-track] i{position:absolute;min-width:2px;height:100%;background:var(--a-navy);border-radius:4px}
 [data-builder-studio] [data-timing-rows] span:last-of-type{font-weight:600;font-variant-numeric:tabular-nums}
 [data-builder-studio] .builder-pop button{font-size:11px;padding:4px 7px}
-[data-builder-studio] .studio-cell-library .studio-outline .studio-outline-tools .builder-pop :is(button,a){padding:4px 7px}
+/* The same action rows in the bar, Layers and canvas. Joined choices and the usage chip keep their own treatment. */
+[data-builder-studio] :is(.studio-topbar .builder-context,.studio-outline .studio-outline-tools,.studio-canvas-controls .builder-menu) .builder-pop
+  :is(button,a,[data-outline-group]>summary):not(.studio-usage,[data-studio-tools] *, .studio-usage-list *){
+  font:400 12.5px/1.4 var(--a-font);color:var(--a-navy);text-align:left;white-space:nowrap;
+  background:white;border:0;border-radius:5px;padding:4px 7px;box-shadow:none}
+[data-builder-studio] :is(.studio-topbar .builder-context,.studio-outline .studio-outline-tools,.studio-canvas-controls .builder-menu) .builder-pop
+  :is(button,a,[data-outline-group]>summary):not(:disabled,.studio-usage,[data-studio-tools] *, .studio-usage-list *):hover{background:var(--a-tint)}
+[data-builder-studio] .builder-menu .builder-pop :is(#lg-section-archive,[data-outline-act=delete],.btn-danger){color:#C0392B}
+[data-builder-studio] .builder-menu .builder-pop :is(#lg-section-archive,[data-outline-act=delete],.btn-danger):enabled:hover{background:var(--a-tint)}
 [data-builder-studio] .builder-pop :is(ol,table){max-width:100%;overflow-wrap:anywhere;font-size:11px}
 [data-builder] :is([data-l1-value-button],[data-l1-format-button]){padding:2px 6px;background:#f2edff;color:#7041b7;border:0;border-radius:6px;font-size:11px}
 @media(max-width:700px){
