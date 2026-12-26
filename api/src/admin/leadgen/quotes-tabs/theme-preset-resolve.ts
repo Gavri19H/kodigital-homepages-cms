@@ -421,12 +421,14 @@ ${quoteEditor ? `        text.textContent = !has ? "Replace this funnel's own th
 ` : `        text.textContent = !has ? 'This funnel has a theme of its own that is not in the library. The new theme replaces it. To keep it, cancel and use Save as a new theme first.'
           : themeId ? has + 'Keep them on the new theme?' : has + 'Without a saved theme they are removed.';
 `}        box.appendChild(text);
-        function answer(value) { if (box.parentNode) box.parentNode.removeChild(box); resolve(value); }
+${quoteEditor ? `        var foot = document.createElement('div'); foot.className = 'lg-board-guard-foot';
+        box.appendChild(foot);
+` : ""}        function answer(value) { if (box.parentNode) box.parentNode.removeChild(box); resolve(value); }
         function button(caption, look, value) {
           var el = document.createElement('button');
           el.type = 'button'; el.className = 'btn btn-sm ' + look; el.textContent = caption;${quoteEditor ? "" : " el.setAttribute('style', 'margin:0 .5rem .5rem 0');"}
           el.addEventListener('click', function () { answer(value); });
-          box.appendChild(el);
+          ${quoteEditor ? "foot" : "box"}.appendChild(el);
         }
         if (has && themeId) {
 ${quoteEditor ? `          button('Cancel', 'btn-outline', null);
