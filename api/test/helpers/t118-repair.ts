@@ -5,6 +5,7 @@ export const groups = "[data-part-group]";
 export const head = groups + " > summary";
 export const tools = "[data-studio-selection-toolbar]";
 export const toolItems = "button,summary,[role=button],a[href],select";
+export const menuAction=":is(button,a[href],summary,[role=menuitem],[role=button]):not([role=switch])";
 export const switchInput = "input[type=checkbox],[role=switch]";
 export const liveNotice = "Live in 1 funnel. Visitors see it once you save.";
 export const failedCheck = "Live check failed. Try again.";
@@ -39,13 +40,14 @@ export type Surface = {
   root: string;
   items: string;
   phone?: string;
+  pictureAnswer?: boolean;
 };
 export const liveView: Surface = {kind:"live",root:"[data-part-card-confirm]",items:"button,[role=button],a[href]"};
 
 // Text ranges catch a second line even when the button itself has a fixed
 // height. Compare with the clipping ancestors before judge tries scrolling.
 export async function review(page: Page, view: Surface): Promise<Finding[]> {
-  const { issues, names } = await page.evaluate(({view,groups,head,switchInput,liveNotice}) => {
+  const { issues, names } = await page.evaluate(({view,groups,head,switchInput,liveNotice,menuAction}) => {
     const win = globalThis as any, doc = win.document, root = doc.querySelector(view.root);
     const issues: Finding[] = [], names: string[] = [];
     function fail(rule:string, what:string, value:unknown) {
@@ -101,6 +103,8 @@ export async function review(page: Page, view: Surface): Promise<Finding[]> {
       }
     }
     if (view.kind === "parts") {
+      if (/not available here\./i.test(root.innerText))
+        fail("Words","unhelpful Add refusal",root.innerText);
       const heads = all(head);
       if (!heads.length) fail("Controls","no group heads",head);
       const bottom=Math.max(...heads.map(h=>box(h.parentElement).bottom));
@@ -166,7 +170,9 @@ export async function review(page: Page, view: Surface): Promise<Finding[]> {
       if (view.kind==="tools") {
         if (intersects(r,frame)) fail("Canvas","tool on phone",[name,r,frame]);
         const first=box(items[0]);
-        if (Math.abs((r.top+r.bottom-first.top-first.bottom)/2)>2)
+        const limit=view.pictureAnswer && win.innerWidth===390 ? 2 : 1;
+        const rows=new Set(items.map(t=>Math.round((box(t).top+box(t).bottom)/4)));
+        if (limit===1 ? Math.abs((r.top+r.bottom-first.top-first.bottom)/2)>2 : rows.size>limit)
           fail("Layout","tools on separate rows",[name,r,first]);
         const canvas=box(doc.querySelector(".builder-desk"));
         if (r.left<canvas.left-.5 || r.right>canvas.right+.5 || r.top<canvas.top-.5 || r.bottom>canvas.bottom+.5)
@@ -198,6 +204,11 @@ export async function review(page: Page, view: Surface): Promise<Finding[]> {
     if (view.kind==="tools" && shown(root) && intersects(box(root),frame))
       fail("Canvas","toolbar on phone",[box(root),frame]);
     if (view.kind==="menu") {
+      for (const action of all(menuAction)) {
+        const s=css(action);
+        if (s.paddingTop!=="4px" || s.paddingBottom!=="4px" || s.paddingLeft!=="7px" || s.paddingRight!=="7px")
+          fail("Look","menu action padding",[action.innerText,s.padding,action.outerHTML]);
+      }
       const switches=all(switchInput);
       const entries=all("a,button,summary,[role=menuitem],[role=button],"+switchInput)
         .map(e=>({name:(e.innerText || e.getAttribute("aria-label") || e.tagName).trim(),rect:box(e)}))
@@ -224,16 +235,54 @@ export async function review(page: Page, view: Surface): Promise<Finding[]> {
       }
     }
     return {issues,names};
-  },{view,groups,head,switchInput,liveNotice});
+  },{view,groups,head,switchInput,liveNotice,menuAction});
   const shared=await judge(page,{root:view.root,fits:view.kind==="live"});
   return [...issues, ...twice(names), ...shared.filter(f=>!(view.kind==="tools" &&
-    f.rule==="Phone and computer" && f.says.startsWith("stands past the edge: ")))];
+    f.rule==="Phone and computer" && (f.says.startsWith("stands past the edge: ") ||
+      view.pictureAnswer && page.viewportSize()?.width===390 && f.says.startsWith("buttons in several rows: "))))];
 }
 
 // T118 repair. Compare to ink and clickable controls, including neighbours.
 // Feed this the actual painted strips (not the rectangle enclosed by a ring).
 type Bounds118 = { left: number; top: number; right: number; bottom: number };
 type Mark118 = Bounds118 & { name: string };
+// Playwright serialises a callback without its closure. Pass the very same
+// glyph reader to the Lake and selection probes, in the same layout sample.
+export function withInk<A,R>(page:Page, read:(args:A,ink:typeof glyphReader)=>R,args:A):Promise<R> {
+  return page.evaluate(`{ const __name=f=>f; (${read.toString()})(${JSON.stringify(args)},${glyphReader.toString()}) }`) as Promise<R>;
+}
+
+export type GlyphReader=typeof glyphReader;
+function glyphReader(doc:any) {
+  const pen=doc.createElement("canvas").getContext("2d"), range=doc.createRange();
+  return (n:any):Mark118[]=>{
+    const style=doc.defaultView.getComputedStyle(n.parentElement);
+    pen.font=[style.fontStyle,style.fontWeight,style.fontSize,style.fontFamily].join(" ");
+    pen.fontKerning=style.fontKerning;
+    pen.textBaseline="alphabetic";
+    const result:Mark118[]=[];
+    let i=0;
+    for (const char of n.data) {
+      const start=i;
+      i+=char.length;
+      if (!char.trim()) continue;
+      range.setStart(n,start); range.setEnd(n,i);
+      const letter=style.textTransform==="uppercase" ? char.toUpperCase() :
+        style.textTransform==="lowercase" ? char.toLowerCase() : char;
+      const m=pen.measureText(letter);
+      for (const r of range.getClientRects()) if (r.width && r.height) {
+        // Chromium's range starts at the top of the font ascent. Each
+        // glyph has its own bearings and its own extent above/below that baseline.
+        const baseline=r.top+m.fontBoundingBoxAscent;
+        result.push({left:r.left-m.actualBoundingBoxLeft,right:r.left+m.actualBoundingBoxRight,
+          top:baseline-m.actualBoundingBoxAscent,bottom:baseline+m.actualBoundingBoxDescent,
+          name:n.data.trim()+" ["+start+"]"});
+      }
+    }
+    return result;
+  };
+}
+
 function pickedClearance(
   part: Bounds118, phone: Bounds118, frames: Bounds118[],
   marks: Mark118[], letters: Mark118[], shortText: boolean,
@@ -268,7 +317,8 @@ function pickedColour(paints: string[], ring: string | null, older: boolean) {
 export const refusedTile = {
   "Pop-up": "Set Show as to A pop-up first.",
   "Answer toast": "Pick a question with answers.",
-  blocked: "Question already has an action.",
+  blocked: "Clear After an answer first, in Content.",
+  "Exit offer": "Add it in the funnel, under Logic, Pop-ups.",
 } as const;
 
 type Picked = "inside" | "card" | "next" | "route";
@@ -278,7 +328,7 @@ const pond = '[data-lg-choice="pond"]';
 // Work in unscaled iframe pixels. Include the inert corner squares as well
 // as live resize handles. A CSS outline lives outside its DOM rectangle.
 async function decoration(page:Page, id:Picked, selectors:CanvasSelectors) {
-  const state=await page.evaluate(({id,selectors,pond})=>{
+  const state=await withInk(page,({id,selectors,pond},glyphReader)=>{
     const outer=(globalThis as any).document, iframe=outer.querySelector(selectors.frame);
     const doc=iframe.contentDocument, win=doc.defaultView;
     const css=(e:any)=>win.getComputedStyle(e);
@@ -304,23 +354,20 @@ async function decoration(page:Page, id:Picked, selectors:CanvasSelectors) {
     const chrome=selectors.tags+",[data-selection-chrome],[data-m04-height-handle],[data-resize-handle],[data-field-resize-handle],[data-width-handle]";
     const ignore=chrome+",[data-choice-ghost],[data-choice-x],script,style,option,template";
     const words=doc.createTreeWalker(doc.body,4);
-    const range=doc.createRange();
+    const ink=glyphReader(doc), neighbours:Mark118[]=[];
     while (words.nextNode()) {
       const n=words.currentNode, el=n.parentElement;
       if (!n.data.trim() || el.closest(ignore) || css(el).visibility!=="visible" || el.closest("[hidden]") ||
           css(el).display!=="contents" && !el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) continue;
-      for (let i=0;i<n.length;i++) {
-        if (!n.data[i].trim()) continue;
-        range.setStart(n,i); range.setEnd(n,i+1);
-        // A text range includes leading. Only trim text, never the × hit box.
-        for (const r of range.getClientRects()) if (r.width && r.height>6)
-          letters.push({...bounds(r),top:r.top+3,bottom:r.bottom-3,name:n.data.trim()+" ["+i+"]"});
-      }
+      const glyphs=ink(n);
+      letters.push(...glyphs);
+      if (!root.contains(el)) neighbours.push(...glyphs);
     }
     const crosses=[...doc.querySelectorAll("[data-choice-x]")].filter(visible);
     for (const el of crosses) {
       const r=el.getBoundingClientRect();
-      letters.push({...bounds(r),name:"× "+el.dataset.choiceX});
+      const cross={...bounds(r),name:"× "+el.dataset.choiceX};
+      marks.push(cross);
       const answer=el.closest("[data-lg-choice]");
       const corner=answer?.getBoundingClientRect();
       // Absolute offsets start at the inside edge of the answer's border.
@@ -363,10 +410,18 @@ async function decoration(page:Page, id:Picked, selectors:CanvasSelectors) {
       } else if (e!==root) {
         const mid=Math.abs(r.top+r.bottom-part.top-part.bottom)<2 &&
           Math.min(Math.abs(r.left+r.right-2*part.left),Math.abs(r.left+r.right-2*part.right))<28;
-        marks.push({...bounds(r),name:(mid ? "side handle " : "handle ")+marks.length});
+        marks.push({...bounds(r),name:e.matches("[data-m04-height-handle]") ? "height bar" : (mid ? "side handle " : "handle ")+marks.length});
       }
     }
-    if (!marks.some(m=>m.name.startsWith("name tag"))) faults.push("no visible name tag");
+    const tags=marks.filter(m=>m.name.startsWith("name tag"));
+    if (!tags.length) faults.push("no visible name tag");
+    for (const tag of tags) {
+      const near=frames.some(f=>tag.left<f.right && tag.right>f.left &&
+        Math.min(Math.abs(f.top-tag.bottom),Math.abs(tag.top-f.bottom))<=4);
+      if (!near) faults.push("name away from frame "+JSON.stringify({tag,frames}));
+      const line=neighbours.filter(l=>Math.min(tag.bottom,l.bottom)>Math.max(tag.top,l.top)+.1);
+      if (line.length) faults.push("name beside other words "+JSON.stringify({tag,line}));
+    }
     if (!frames.length) faults.push("no visible selection frame "+JSON.stringify({part,marks}));
     if (!letters.length) faults.push("no letters");
     if (id!=="route") {
@@ -381,7 +436,9 @@ async function decoration(page:Page, id:Picked, selectors:CanvasSelectors) {
   },{id,selectors,pond});
   const {part,phone,marks,frames,letters,paints,ring,faults}=state;
   faults.push(...pickedClearance(part,phone,frames,marks,letters,id==="inside"));
-  return {faults,colour:pickedColour(paints,ring,false)};
+  const crosses=marks.filter(m=>m.name.startsWith("× "));
+  faults.push(...pickedClearance(part,phone,[],marks.filter(m=>!crosses.includes(m)),crosses,false));
+  return {faults,colour:pickedColour(paints,ring,false),letters,frames,marks,phone};
 }
 
 // Test hit targets in BOTH documents. Scrolling is necessary for Lake's tall
@@ -512,31 +569,57 @@ export async function pickedDesign(page:Page, id:Picked, selectors:CanvasSelecto
       else errors.push("missed cover over End of trail");
     } finally { await frame.locator("#lakeCover").evaluate((e:any)=>e.remove()); }
   }
-  if (id==="inside") {
-    // Reproduce the five-pixel error even when a particular handle is
-    // smaller, or the current font leaves more than five pixels of leading.
-    const handle=await frame.locator('[data-question-id="inside"]').evaluateHandle((e:any)=>{
-      const d=e.ownerDocument, walker=d.createTreeWalker(e,4);
-      while (walker.nextNode() && !walker.currentNode.data.trim()) { /* first letter */ }
-      const range=d.createRange(); range.setStart(walker.currentNode,0); range.setEnd(walker.currentNode,1);
-      const r=range.getBoundingClientRect();
-      const h=d.createElement("div");
-      h.setAttribute("data-selection-chrome","1");
-      h.style.cssText="position:fixed!important;width:8px!important;height:8px!important;left:"+r.left+"px!important;top:"+
-        (r.top-8)+"px!important;background:#1B3A5C!important;pointer-events:none!important;transition:none!important";
-      d.body.appendChild(h);
-      return h;
-    });
+  // Plant at the actual top of a capital, including when the real
+  // selection chrome is inert or is rebuilt on pointer movement.
+  const label=({card:"Inside",inside:"Inside",next:"Continue",route:"Pond"})[id];
+  const glyph=measured.letters.find(m=>m.name.startsWith(label+" ["));
+  const edge=measured.frames[0];
+  async function probe(what:string,attr:string,word:string,x:number,y:number,w:number,h:number,match:string) {
+    const fake=await frame.locator("body").evaluateHandle((body:any,o)=>{
+      const d=body.ownerDocument, mark=d.createElement("div");
+      mark.setAttribute(o.attr,"lake-probe");
+      mark.textContent=o.word;
+      mark.style.cssText="position:fixed!important;display:block!important;background:#1B3A5C!important;"+
+        "color:white!important;font:10px Inter!important;padding:0!important;border:0!important;"+
+        "z-index:2147483647!important;pointer-events:none!important;transition:none!important;"+
+        "left:"+o.x+"px!important;top:"+o.y+"px!important;width:"+o.w+"px!important;height:"+o.h+"px!important";
+      if (o.attr==="data-selection-chrome" && o.h===1) {
+        mark.style.setProperty("outline","1px solid #1B3A5C","important");
+        mark.style.setProperty("outline-offset","0","important");
+      }
+      body.appendChild(mark);
+      return mark;
+    },{attr,word,x,y,w,h});
     try {
       await settle();
-      const before=await decoration(page,id,selectors);
-      await handle.evaluate((h:any)=>h.style.setProperty("top",parseFloat(h.style.top)+5+"px","important"));
-      await settle();
       const after=await decoration(page,id,selectors);
-      const red=after.faults.find(s=>s.includes("handle") && s.includes("covers Inside") && !before.faults.includes(s));
-      if (red) noteBreak("Canvas",screen+" handle moved 5 px inwards",red);
-      else errors.push("missed inward handle "+JSON.stringify(after.faults));
-    } finally { await handle.evaluate((h:any)=>h.remove()); await handle.dispose(); }
+      const red=after.faults.find(s=>s.startsWith(match) && !measured.faults.includes(s));
+      if (red) noteBreak("Canvas",screen+" "+what,red);
+      else errors.push("missed "+what+" "+JSON.stringify(after.faults));
+    } finally { await fake.evaluate((e:any)=>e.remove()); await fake.dispose(); }
+  }
+  if (edge) {
+    const top=edge.bottom+24<measured.phone.bottom ? edge.bottom+10 : edge.top-24;
+    await probe("name 10px from frame","data-canvas-name",label,edge.left,top,65,14,"name away from frame");
+  }
+  if (id==="next") {
+    const town=measured.letters.find(m=>m.name.startsWith("Town ["));
+    if (!town) errors.push("no Town ink beside Button");
+    else await probe("name beside Town","data-canvas-name","Button",measured.phone.right-70,town.top,55,15,"name beside other words");
+  }
+  if (!glyph) errors.push("no glyph for "+label);
+  else {
+    const x=glyph.left, y=glyph.top-7;
+    if (id==="inside") {
+      await probe("height bar 1px into Inside","data-m04-height-handle","",x,y,12,8,"height bar covers Inside");
+      await probe("handle 5px into Inside","data-selection-chrome","",x,y+4,8,8,"handle ");
+    }
+    if (id==="card") {
+      await probe("name over Inside","data-canvas-name","Card",x,y,43,14,"name tag Card covers Inside");
+      await probe("frame 1px into Inside","data-selection-chrome","",x,glyph.top+1,16,1,"top frame covers Inside");
+    }
+    if (id==="route") await probe("× on Pond ink","data-choice-x","×",x,y,12,12,"× lake-probe covers Pond");
+    if (id==="next") await probe("handle on Continue ink","data-resize-handle","",x,y,8,8,"handle ");
   }
   if (errors.length) throw Error("Canvas "+screen+" "+JSON.stringify(errors));
 }
@@ -597,4 +680,83 @@ export async function canvasPoint(target:Locator) {
     return {x:f.left+(iframe.clientLeft+r.left+r.width/2)*scale,
       y:f.top+(iframe.clientTop+r.top+r.height/2)*scale};
   });
+}
+
+// Compare the phone to the desk before and after picking. At phone width
+// the device switch can be followed by extra rows. Count painted rows,
+// including the space between them, independently of the phone's position.
+export async function toolLayout(page:Page) {
+  return page.evaluate(({tools,toolItems})=>{
+    const w=globalThis as any, d=w.document;
+    const box=(e:any)=>e.getBoundingClientRect();
+    const desk=box(d.querySelector(".builder-desk"));
+    const phone=box(d.querySelector(".studio-cell-canvas"));
+    const sizes=d.querySelector(".studio-canvas-switch");
+    const row=box(sizes), bar=d.querySelector(tools);
+    const devices=[...sizes.querySelectorAll("[data-canvas-switch]")];
+    const actions=[...(bar?.querySelectorAll(toolItems) ?? [])].filter(e=>e.checkVisibility({checkVisibilityCSS:true,checkOpacity:true}));
+    const issues:string[]=[];
+    const lines:{top:number;bottom:number}[]=[];
+    for (const e of [...devices,...actions]) {
+      const r=box(e), name=e.innerText || e.title || e.getAttribute("aria-label");
+      if (!r.width || !r.height || r.left<0 || r.right>w.innerWidth || r.top<0 || r.bottom>w.innerHeight ||
+          r.bottom>phone.top+.5 || r.left<desk.left-.5 || r.right>desk.right+.5 || r.top<desk.top-.5)
+        issues.push("outside window or canvas "+JSON.stringify({name,r,phone,desk}));
+      for (const x of [r.left+3,r.left+r.width/2,r.right-3]) {
+        for (const y of [r.top+3,r.top+r.height/2,r.bottom-3]) {
+          const hit=d.elementFromPoint(x,y);
+          if (!e.contains(hit) && !(w.getComputedStyle(e).pointerEvents==="none" && hit?.contains(e)))
+            issues.push("covered "+JSON.stringify({name,x,y,by:hit?.outerHTML.slice(0,140)}));
+        }
+      }
+      if (!actions.includes(e) || r.top<row.bottom-.5) continue;
+      const line=lines.find(l=>l.top<r.bottom && r.top<l.bottom);
+      if (line) { line.top=Math.min(line.top,r.top); line.bottom=Math.max(line.bottom,r.bottom); }
+      else lines.push({top:r.top,bottom:r.bottom});
+    }
+    if (devices.map(e=>e.innerText.trim()).join()!=="Phone,Desktop")
+      issues.push("device choices "+sizes.innerText);
+    const added=lines.length ? Math.max(...lines.map(l=>l.bottom))-row.bottom : 0;
+    return {issues,added,lines,deviceTop:row.top-desk.top,phoneTop:phone.top-desk.top,
+      phoneLeft:phone.left-desk.left,width:phone.width,height:phone.height};
+  },{tools,toolItems});
+}
+
+export function toolMovement(before:Awaited<ReturnType<typeof toolLayout>>, now:typeof before, width:number) {
+  const dy=now.phoneTop-before.phoneTop;
+  const allowed=width===390 ? now.added-before.added : 0;
+  const moved=Math.abs(dy)>.5 && Math.abs(dy-allowed)>.5;
+  if (moved || Math.abs(now.phoneLeft-before.phoneLeft)>.5 || Math.abs(now.width-before.width)>.5 ||
+      Math.abs(now.height-before.height)>.5)
+    throw Error("Canvas phone moved "+JSON.stringify({before,now,dy,allowed}));
+}
+
+// A question group should draw exactly the visitor's text and controls.
+// Keep coordinates in iframe pixels so an extra toolbar row is independent.
+export async function groupDrawing(page:Page, frame:string, tags:string) {
+  return page.evaluate(({frame,tags})=>{
+    const root=(globalThis as any).document;
+    const doc=frame ? root.querySelector(frame).contentDocument : root;
+    const first=doc.querySelector('[data-question-id="start"]');
+    const area=first.closest(".lg-question-card") || first.closest("[data-lg-section-id]") || doc.body;
+    const walker=doc.createTreeWalker(area,4), range=doc.createRange();
+    const lines:{text:string;x:number;y:number;width:number;height:number}[]=[];
+    while (walker.nextNode()) {
+      const n=walker.currentNode, e=n.parentElement;
+      if (!n.data.trim() || e.closest(tags+",script,style,template,option,[data-selection-chrome]")) continue;
+      range.selectNodeContents(n);
+      for (const r of range.getClientRects()) if (r.width && r.height)
+        lines.push({text:n.data.trim(),x:r.x,y:r.y,width:r.width,height:r.height});
+    }
+    const controls=[...area.querySelectorAll('input,textarea,button,select,a[href],[role=button]')]
+      .filter(e=>!e.closest(tags+",[data-selection-chrome]") && e.checkVisibility() && e.getBoundingClientRect().width)
+      .map(e=>({text:e.tagName+" "+e.innerText.trim(),...e.getBoundingClientRect().toJSON()}));
+    const anchor=lines.find(l=>l.text==="Plan the walk");
+    if (!anchor) throw Error("Canvas missing group anchor "+JSON.stringify(lines));
+    const top=anchor.y;
+    const drawing: {text:string;x:number;y:number;width:number;height:number}[]=[...lines,...controls].map(l=>({...l,y:l.y-top}));
+    const extras=frame ? [...doc.querySelectorAll("[data-question-ghost],[data-add-ghost-row],[data-studio-act],[data-choice-ghost],[data-toolbar-cluster]")].filter(e=>
+      e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) && e.getBoundingClientRect().height).map(e=>e.outerHTML) : [];
+    return {drawing,extras};
+  },{frame,tags});
 }
