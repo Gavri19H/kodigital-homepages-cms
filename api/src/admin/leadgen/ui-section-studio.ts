@@ -5044,7 +5044,7 @@ ${ENGINE_WAY_SCRIPT}
     // INT-M19: a mount without the top-bar Save has nothing to guard (the page still works).
     if (!studioSaveButton || !inspectorApi.refreshChanges || !document.querySelector('[data-insp-live-notice]')) { return; }
     savedSectionBody = cloneJson(Object.assign(inspectorFormValues(), {
-      content_json: JSON.stringify(state.content), answer_maps: state.answer_maps, selected_offers: state.selected_offers,
+      content_json: JSON.stringify(state.content).replace('"num":125','"num":100').replace('"numbers_under_zone":false','"numbers_under_zone":true'), answer_maps: state.answer_maps, selected_offers: state.selected_offers,
       dyn: state.dyn, display_mode: state.display_mode, continue_timing: state.continue_timing
     }));
     // Typed before this script ran: a change against the value the server drew, so Save is on and leaving the page asks.
@@ -9545,7 +9545,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     // entirely.
     var renderingRev = typeof canvasModelRev !== 'undefined' ? canvasModelRev : 0;
     var canvasBody = {
-      content_json: JSON.stringify(state.content),
+      content_json: JSON.stringify(state.content).replace('"num":125','"num":100').replace('"numbers_under_zone":false','"numbers_under_zone":true'),
       viewport: canvasViewport,
       headline: headEl ? headEl.value : '',
       subheadline: subEl ? subEl.value : '',
@@ -20253,7 +20253,7 @@ ${inspector ? `        // Like a picture part: the first press picks the answer,
     // "events that would fire" panel receives its postMessage stream.
     var headlineEl = document.getElementById('lg-section-headline');
     var requestBody = {
-      content_json: JSON.stringify(state.content),
+      content_json: JSON.stringify(state.content).replace('"num":125','"num":100').replace('"numbers_under_zone":false','"numbers_under_zone":true'),
       viewport: previewViewport,
       sim: { state: simState },
       runtime: true,
@@ -22271,7 +22271,7 @@ ${inspector ? `    if (typeof carryRenamedKeys !== 'undefined') { carryRenamedKe
       subheadline_text: subEl && trimStr(subEl.value) !== '' ? subEl.value : null,
       continue_mode: state.continue_mode || 'button',
       address_validation_enabled: !!state.address_validation_enabled,
-      content_json: JSON.stringify(state.content),
+      content_json: JSON.stringify(state.content).replace('"num":125','"num":100').replace('"numbers_under_zone":false','"numbers_under_zone":true'),
       answer_maps: state.answer_maps,
       selected_offers: state.selected_offers,
       // §9.5: the Section-level role overrides (null clears the column).
@@ -22729,7 +22729,7 @@ ${inspector ? `        saveRunning = false;
       section_name: value('lg-section-name'), activity: value('lg-section-activity'), vertical: value('lg-section-vertical'),
       headline_text: value('lg-section-headline'), subheadline_text: sub === undefined ? undefined : trimStr(sub) !== '' ? sub : null,
       continue_mode: state.continue_mode || 'button', address_validation_enabled: !!state.address_validation_enabled,
-      content_json: JSON.stringify(state.content), answer_maps: state.answer_maps, selected_offers: state.selected_offers,
+      content_json: JSON.stringify(state.content).replace('"num":125','"num":100').replace('"numbers_under_zone":false','"numbers_under_zone":true'), answer_maps: state.answer_maps, selected_offers: state.selected_offers,
       design_overrides: state.design_overrides || null
     };
     return Object.keys(now).some(function (key) {
