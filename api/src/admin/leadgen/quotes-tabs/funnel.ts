@@ -975,7 +975,12 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     if (cut < 1) { return; }
     var slot = raw.substring(0, cut);
     if (slot !== 'lg-quote-ok' && slot !== 'lg-quote-error') { return; }
-    showMsg(slot, raw.substring(cut + 1));
+    var message = raw.substring(cut + 1);
+    // Only the reloaded page has the server's shares at Stop.
+    if (slot === 'lg-quote-ok' && message === 'A/B test stopped.') {
+      message += winnerSentence(allocationWinner(null));
+    }
+    showMsg(slot, message);
     offerUndo(byId(slot), step, function () { flashAfterReload('lg-quote-ok', 'Undone.'); window.location.reload(); });
   }
 
@@ -4804,6 +4809,9 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     });
     return best;
   }
+  function winnerSentence(winner) {
+    return !allocationRunning && winner ? ' Version ' + winner.label + ' gets all visitors.' : '';
+  }
   function acknowledgeShares(shares, revision) {
     var wasRunning = allocationRunning;
     allocationRunning = revision !== null;
@@ -4879,7 +4887,8 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         if (!res.body || res.body.ok !== true ||
             !(res.body.running_revision === null || Number.isInteger(res.body.running_revision))) throw new Error();
         acknowledgeShares(shares, res.body.running_revision);
-        showMsg('lg-quote-ok', allocDirty ? 'Allocations saved. What you typed since then is not saved yet.' : 'Allocations saved.');
+        showMsg('lg-quote-ok', 'Allocations saved.' + winnerSentence(after) +
+          (allocDirty ? ' What you typed since then is not saved yet.' : ''));
         return true;
       });
     }
