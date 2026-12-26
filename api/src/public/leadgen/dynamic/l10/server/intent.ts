@@ -857,7 +857,7 @@ async function checkOtherAttempts(db: D1Database, api: StripeApi, visitor: strin
     return "left";
   }));
   if (states.includes("paid")) throw new OfferError("PURCHASE_ALREADY_ACTIVE", 409);
-  
+  if (states.includes("paying")) throw new OfferError("PURCHASE_IN_PROGRESS", 409);
   for (const [index, { id, ref }] of results.entries()) {
     if (states[index] !== "left") continue;
     const removed = await stripeCall<Subscription>(api, { method: "DELETE", path: "/v1/subscriptions/" + encodeURIComponent(ref) }, "RETRYABLE_CANCEL_FAILED");
