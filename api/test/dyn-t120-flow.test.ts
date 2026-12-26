@@ -1112,6 +1112,8 @@ for (const width of widths) describe(`${width}px`, () => {
   });
   for (const fault of ["clickId", "unknown", "large", "unknown422", "unknown409", "nonJSON200"] as const)
     row("T120 row 1 save " + fault, (p, f) => failureCase(p, f, "save", fault));
+  row("T120 row 1 save 422 with unknown code on remember.days", (p, f) =>
+    failureCase(p, f, "save", "unknown422", undefined, { path: "remember.days", code: "unknown_flow_issue" }));
   // Also check the response mapping independently of local validation.
   for (const [code, path] of [
     ["duplicate_ab_version", "ab_names[1].variant"], ["duplicate_quiz_end", "screens[1].quiz_end"],
