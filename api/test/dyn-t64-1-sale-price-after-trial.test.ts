@@ -18,8 +18,8 @@ describe("the stand-in card company does with discounts what its public pages sa
     const sub = company.subs[0]!;
     company.carded(sub, sub.paid);
     const schedule = () => ask("POST", "/subscription_schedules", "from_subscription=" + sub.id)[1];
-    // Two phases: the running one up to day 7, then four weeks at a time.
-    const change = (id: string, discount: string) => ask("POST", "/subscription_schedules/" + id, `phases[0][items][0][price]=one&phases[0][start_date]=${start}&phases[0][end_date]=${start + 7 * DAY}` +
+    // Two phases: the free days, if any, and one week of the first plan; then four weeks at a time.
+    const change = (id: string, discount: string) => ask("POST", "/subscription_schedules/" + id, `phases[0][items][0][price]=one&phases[0][start_date]=${start}&phases[0][end_date]=${start + (trialDays + 7) * DAY}` +
       (trialDays ? `&phases[0][trial_end]=${start + 7 * DAY}` : "") + `${discount}&phases[1][items][0][price]=four`);
     return { company, coupon, sub, schedule, change, bills: () => { company.settle(start + DAYS * DAY); return bills(company.charges, start); } };
   }
@@ -93,12 +93,12 @@ describe("T64.1 one week before four", () => {
     cardCompany.settle(start + DAYS * DAY);
     const list = bills(cardCompany.charges, start);
     const updates = side.sent.filter(one => /^POST \/v1\/subscription_schedules\//.test(one.line));
-    report.push(`T64 ROW ${row}: ${list.join(", ") || "no bill"} | Thanks ${came ? "came" : "did NOT come: " + await words()} | subscriptions ${cardCompany.subs.length}, schedules ${cardCompany.schedules.length}, coupon uses ${side.coupon.uses}` +
+    report.push(`T64 ROW ${row}: ${list.join(", ") || "no bill"} | Thanks ${came ? "came" : "did NOT come: " + await words()} | subscriptions ${cardCompany.subs.length}, schedules ${cardCompany.schedules.length}, coupon uses ${side.spring.uses}` +
       ` | schedule updates ${updates.map(one => one.status).join(",") || "none"}, different keys ${new Set(updates.map(one => one.key)).size}` +
       (cardCompany.refused.length ? ` | refused: ${cardCompany.refused.join("; ")}` : "") + (came ? "" : ` | posts: ${posts.slice(-4).join(" || ")}`));
     expect(cardCompany.beyond, "asked what the stand-in can't do: this case proves nothing").toEqual([]);
     expect(side.unknown, "asked for something nobody here knows").toEqual([]);
-    if (sale) uses.set(row, side.coupon.uses); else expect(side.coupon.uses, "no sale, no coupon").toBe(0);
+    if (sale) uses.set(row, side.spring.uses); else expect(side.spring.uses, "no sale, no coupon").toBe(0);
     expect(list).toEqual(wanted);
     expect(cardCompany.subs, "one subscription").toHaveLength(1);
     expect(cardCompany.subs[0]!.state).toBe("running");

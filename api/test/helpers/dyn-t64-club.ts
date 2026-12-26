@@ -20,7 +20,7 @@ const plan = (name: string, weeks: number, cents: number) => ({ appId: name, ref
 const PLANS = [plan("A", 1, 699), plan("B", 4, 2499)];
 
 export class ClubSide extends Side {
-  readonly coupon: Coupon;
+  readonly spring: Coupon;
   /** The first good answer to this request happens, and its reply stops halfway, once. */
   cut: RegExp | undefined;
   cutAt = "";
@@ -29,15 +29,15 @@ export class ClubSide extends Side {
   constructor() {
     const coupon = { cents: 200, products: ["prod_A"], uses: 0 };
     super(PLANS, new Map([[COUPON, coupon]]));
-    this.coupon = coupon;
+    this.spring = coupon;
   }
   override async answer(request: Request): Promise<Response> {
     const url = new URL(request.url), line = request.method + " " + url.pathname;
     if (url.origin === "https://api.stripe.com" && line === "GET /v1/coupons/" + COUPON) {
       // docs.stripe.com/api/coupons/object: applies_to comes only when a request expands it.
       const whole = [...url.searchParams].some(([name, value]) => name.startsWith("expand") && value === "applies_to");
-      return Response.json({ id: COUPON, object: "coupon", valid: true, duration: "forever", duration_in_months: null, currency: "usd", amount_off: this.coupon.cents, percent_off: null,
-        max_redemptions: null, redeem_by: null, times_redeemed: this.coupon.uses, metadata: {}, ...(whole && { applies_to: { products: this.coupon.products } }) });
+      return Response.json({ id: COUPON, object: "coupon", valid: true, duration: "forever", duration_in_months: null, currency: "usd", amount_off: this.spring.cents, percent_off: null,
+        max_redemptions: null, redeem_by: null, times_redeemed: this.spring.uses, metadata: {}, ...(whole && { applies_to: { products: this.spring.products } }) });
     }
     const reply = await super.answer(request);
     if (!this.cut?.test(line) || !reply.ok) return reply;
