@@ -68,7 +68,26 @@ export async function openTill(setup: Setup) {
   const side = new PriceSide([{ appId: "100000000000000000000001", ref: "price_fixture4", introRef: "price_fixture4first", name: "Four weeks", weeks: 4, price: { regular: 1299 } },
     ...(setup.twoPlans ? [{ appId: "100000000000000000000002", ref: "price_fixture12", introRef: "price_fixture12first", name: "Twelve weeks", weeks: 12, price: { regular: 2999 } }] : [])]);
   manyBuyers(side);
-  const inner = side as unknown as { intents: Map<string, Fields>; subs: Map<string, Fields> };
+  const inner = side as unknown as { intents: Map<string, Fields>; subs: Map<string, Fields>; cards(method: string, parts: string[], query: URLSearchParams, body: Fields): [number, Fields] };
+  // As the card company does it: an unpaid invoice that is voided says so, and the subscription it was the first one of has ended.
+  const voided = new Set<string>(), cards = inner.cards.bind(side);
+  const ended = (row: Fields): Fields => voided.has(row.id) ? { ...row, status: "incomplete_expired", latest_invoice: { ...row.latest_invoice, status: "void" } } : row;
+  const expire = (sub: Fields) => { voided.add(sub.id); sub.intent.status = "canceled"; };
+  inner.cards = (method, parts, query, body) => {
+    const [kind, id, act] = parts;
+    if (kind === "invoices" && id && (act === "void" || method === "GET")) {
+      const sub = inner.subs.get(id.replace(/^in_/, ""));
+      if (sub && act === "void") {
+        if (sub.intent.status === "succeeded" || voided.has(sub.id)) return [400, { error: { type: "invalid_request_error", message: "This invoice can't be voided." } }];
+        expire(sub);
+      }
+      const [status, invoice] = cards("GET", [kind, id], query, body);
+      return [status, voided.has(String(sub?.id)) ? { ...invoice, status: "void" } : invoice];
+    }
+    const [status, out] = cards(method, parts, query, body);
+    if (kind !== "subscriptions" || status !== 200) return [status, out];
+    return [status, Array.isArray(out.data) ? { ...out, data: out.data.map(ended) } : ended(out)];
+  };
 
   /** Each is armed by a test before the press; the first one that comes by is held and the place is free again. */
   const hold: { created?: Gate; confirm?: Gate; charged?: Gate; request?: { tab: Name; gate: Gate }; intent?: { tab: Name; gate: Gate }; receipts: Partial<Record<Name, Gate>> } = { receipts: {} };
@@ -102,7 +121,7 @@ export async function openTill(setup: Setup) {
     running++; paying.add(tab);
     try {
       const intent = [...inner.intents.values()].find(row => row.client_secret === secret);
-      if (hold.confirm) { const gate = hold.confirm; hold.confirm = undefined; running--; last = Date.now(); await gate.pass(); running++; }
+      if (hold.confirm) { const gate = hold.confirm; hold.confirm = undefined; running--; last = Date.now(); await gate.pass(); running++; last = Date.now(); }
       let said: Fields;
       if (decline > 0 && intent?.status === "requires_confirmation") {
         decline--;
@@ -244,12 +263,12 @@ export async function openTill(setup: Setup) {
   const tabs: Record<Name, Page> = { "tab one": await newTab("tab one"), "tab two": await newTab("tab two") };
   const other: Name = setup.payer === "tab one" ? "tab two" : "tab one";
 
-  return { sqlite, trouble, paying, side, inner, hold, cut, cuts, asked, sales, confirms, errors, address, context, tabs, payer: setup.payer, other, setup,
+  return { sqlite, trouble, paying, side, inner, expire, hold, cut, cuts, asked, sales, confirms, errors, address, context, tabs, payer: setup.payer, other, setup,
     /** The tab is closed; the same tab name stands for a new one of the same window. */
     async reopen(name: Name) { await tabs[name].close(); tabs[name] = await newTab(name); },
     declineNext(times = 1) { decline = times; },
     /** Nobody asks the till or the card company anything any more. */
-    quiet: (ms = 1500, limit = 15_000) => until(limit, () => running === 0 && Date.now() - last > ms),
+    quiet: async (ms = 1500, limit = 15_000) => { await wait(100); return until(limit, () => running === 0 && Date.now() - last > ms); },
     async close() {
       for (const gate of [hold.created, hold.confirm, hold.charged, hold.request?.gate, hold.intent?.gate, ...Object.values(hold.receipts)]) gate?.release();
       await context.close();

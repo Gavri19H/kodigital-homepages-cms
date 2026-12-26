@@ -296,13 +296,13 @@ describe.runIf(hasBrowser)("T68.1 pay while the other tab is paying", () => {
 
       it.each(["was replaced by the other tab, whose card is refused", "ran out at the card company"] as const)("extra: nobody paid, the first tab's attempt %s: after a reload the buyer can pay, one charge", async how => {
         const { now, intent, sub } = await atTheBank(), tab = now.tabs[now.payer];
-        if (how.startsWith("ran")) { intent.status = "canceled"; sub.canceled = true; }
+        if (how.startsWith("ran")) now.expire(sub);
         else {
           now.declineNext();
           await pressOther(now);
           if (!await until(8000, () => now.confirms.some(one => one.tab === now.other && one.said === "card_declined"))) throw await setUp(now, "the other tab's card wasn't refused");
           await now.quiet(1500, 5000);
-          if (!sub.canceled) throw await setUp(now, "the first tab's attempt wasn't replaced");
+          if (intent.status !== "canceled") throw await setUp(now, "the first tab's attempt wasn't replaced");
         }
         await tab.bringToFront();
         await tab.reload();
