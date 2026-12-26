@@ -2248,10 +2248,9 @@ export class LgEngine {
   private advance(): void {
     const section = this.currentSection();
     const current = this.si;
-    void section;
-    const w = this as unknown as { z: number };
-    if (w.z > Date.now()) return;
-    w.z = Date.now() + 1090;
+    this.enqueue("section_continue", section, {
+      continued_to_next_section: true,
+    });
     /*LG_DYN*/ const destination = __LG_DYN__ ? this.paidNext?.destination : undefined;
     if (destination) this.paidNext = undefined; /*END_LG_DYN*/
 
