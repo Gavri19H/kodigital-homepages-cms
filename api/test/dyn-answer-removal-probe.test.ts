@@ -17,8 +17,8 @@ describe.skipIf(!hasSqlite)("probe", () => {
   };
   const click = (l: any) => l.first().evaluate((el: any) => el.click());
   const row = (v: string) => e.page.locator(`[data-insp-entry]:visible [data-choice-row]`).nth(V.indexOf(v));
-  const screenOf = async (v: string, id: string) => {
-    const l = e.page.locator(`[data-insp-entry="part-choice"] select[data-m06-key="${v}"]`).first();
+  const screenOf = async (v: string, id: string, entry = "part-choice") => {
+    const l = e.page.locator(`[data-insp-entry="${entry}"] select[data-m06-key="${v}"]`).first();
     const at = await l.evaluate((el: any) => { const t = el.closest("[data-insp-tab]"), p = el.closest("[data-insp-entry]"), name = t && t.getAttribute("data-insp-tab");
       const b = name && p.querySelector(`[data-insp-tab-btn="${name}"]`); if (b) b.click();
       for (let d = el.closest("details"); d; d = d.parentElement.closest("details")) d.open = true;
@@ -108,9 +108,9 @@ describe.skipIf(!hasSqlite)("probe", () => {
     const r = await outcome("part-choice"); console.log("LEFT units", JSON.stringify({ saved: r.saved, dyn: r.part.props.dyn }));
     expect(r.saved).toBe("saved"); expect(JSON.stringify(r.part.props.dyn)).not.toContain("middle_one");
   }, 60_000);
-  for (const route of ["row", "x"]) it(`note 1: ${route} after a save that lost its connection`, async () => {
-    put("part-choice"); await e.open("part-choice", 1280);
-    await screenOf("middle_one", S[3]!);
+  for (const [entry, route] of [["part-choice", "row"], ["part-choice", "x"], ["part-answers-table", "row"], ["part-dropdown", "row"]] as const) for (const first of ["middle_one", "c_three"]) it(`note 1: ${entry} ${route}, ${first} picked, after a save that lost its connection`, async () => {
+    put(entry); await e.open(entry, 1280); const set = (v: string, id: string) => entry === "part-answers-table" ? tableScreen(v, id) : screenOf(v, id, entry);
+    await set(first, S[3]!);
     // The connection is lost once; the answer is removed right behind it, before the page draws anything again.
     await e.page.evaluate(`(() => { const real = window.fetch; window.__removed = 0;
       const api = window.__LG_INSPECTOR__, collect = api.collect, log = window.__log = []; let copy = null;
@@ -118,15 +118,15 @@ describe.skipIf(!hasSqlite)("probe", () => {
       window.fetch = function (url, init) { if (!init || init.method !== "PATCH") return real.apply(this, arguments);
         window.fetch = real; setTimeout(() => {
           const x = ${JSON.stringify(route)} === "x" ? document.getElementById("lg-studio-canvas-frame").contentDocument.querySelector('[data-choice-x="middle_one"]')
-            : Array.from(document.querySelectorAll('[data-insp-entry="part-choice"] [data-choice-row]')).find(r => r.querySelector('[data-choice-field="value"]').value === "middle_one").querySelector("[data-choice-remove]");
+            : Array.from(document.querySelectorAll('[data-insp-entry="${entry}"] [data-choice-row]')).find(r => r.querySelector('[data-choice-field="value"]').value === "middle_one").querySelector("[data-choice-remove]");
           log.push("REMOVE, part is the untaken copy: " + (api.studio.selected() === copy)); x.click(); window.__removed = 1; }, 0);
         return Promise.reject(new TypeError("Failed to fetch")); }; })()`);
     await e.page.locator("#lg-section-save").click();
     const ask = e.page.locator("[data-insp-save-all]");
     await expect.poll(async () => { if (await ask.isVisible()) await ask.click(); return e.page.evaluate("window.__removed"); }).toBe(1);
-    console.log("LEFT note1", route, await e.page.evaluate("JSON.stringify(window.__log.slice(0, 14))"));
-    await screenOf("c_three", S[3]!);
-    good(await outcome("part-choice"), "middle_one", { ...goTo(), c_three: S[3] });
+    console.log("LEFT note1", entry, route, first, await e.page.evaluate("JSON.stringify(window.__log.slice(0, 14))"));
+    await set("a_one", S[2]!);
+    good(await outcome(entry), "middle_one", { ...goTo(), a_one: S[2], ...(first === "c_three" && { c_three: S[3] }) });
   }, 60_000);
   it("note 2: the selected answer's own row", async () => {
     put("part-choice"); await e.open("part-choice", 1280);
