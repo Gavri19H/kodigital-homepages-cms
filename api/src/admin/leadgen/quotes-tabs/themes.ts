@@ -814,19 +814,30 @@ const themesTabScript = (v2: boolean) => `
   //               the next edit is queued.
   var statusTransient = '';
   var statusNotice = '';
-  function paintStatus() {
+${v2 ? "" : `  function paintStatus() {
     var el = byId('lg-theme-canvas-status');
     if (el) { el.textContent = statusNotice !== '' ? statusNotice : statusTransient; }
   }
-  function setStatus(text) {
+`}  function setStatus(text) {
     statusTransient = text || '';
     paintStatus();
   }
+${v2 ? `  // A refusal is said once, in the row at the Save.
   function setNotice(text) {
+    var row = byId('lg-quote-error');
+    if (text) { setStatus(''); showPageError(text); }
+    else if (row && statusNotice !== '' && row.textContent === statusNotice) { row.hidden = true; }
+    statusNotice = text || '';
+  }
+  function paintStatus() {
+    var el = byId('lg-theme-canvas-status');
+    if (el) { el.textContent = statusTransient; }
+  }
+` : `  function setNotice(text) {
     statusNotice = text || '';
     paintStatus();
   }
-
+`}
   // --- P8-1 F1: WHICH funnel this panel edits, said out loud ----------------
   // The scope line names the target funnel and the picker beside it changes
   // the target, so an operator who arrived from the top bar (no chip) is never
@@ -1746,7 +1757,7 @@ ${v2 ? "    var taken = editNo;\n" : ""}    // P8-1 F1 (B3/R6-1): read+write THA
         // measured off-screen while the operator worked the rail below it, so
         // the refusal also goes to the page's own banner (the SAME element
         // showPageError already owns — no new surface).
-        showPageError(msg);
+${v2 ? "" : "        showPageError(msg);"}
       })${v2 ? "; })" : ""};
   }
 
@@ -1974,7 +1985,7 @@ ${v2 ? "  document.addEventListener('lg:theme-stored', function () { setNotice('
         select.value = item.id;
         refreshPresetAvailability();
       }
-      setNotice('Saved “' + item.name + '” to the theme library.');
+      ${v2 ? "setStatus" : "setNotice"}('Saved “' + item.name + '” to the theme library.');
     }).catch(function (err) { showPageError(err.message); }).then(function () { saveNew.disabled = false; });
   });
   paintTargetHeader();

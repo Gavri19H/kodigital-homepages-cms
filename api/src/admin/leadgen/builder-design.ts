@@ -41,7 +41,7 @@ export const builderDeviceScript = `
 export const editorFontFaces = LEADGEN_FONT_FACE_CSS.Inter ?? "";
 
 export const builderStyles = `
-[data-builder],body:has([data-builder])>:is(#lg-dyn-var-picker,.lg-tpl2-tpl-menu,.lg-board-guard) {
+[data-builder],body:has([data-builder])>:is(#lg-dyn-var-picker,.lg-tpl2-tpl-menu),body:has([data-builder])>.lg-board-guard {
   --a-bg:#EDF0F4;--a-line:#E4E8EF;--a-ink:#1A1F36;--a-muted:#6B7486;--a-faint:#8A93A3;--a-navy:#1B3A5C;--a-tint:#EAF0F6;
   --a-font:"Inter",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
   --c-primary:var(--a-navy);--c-muted:var(--a-muted);--c-text:var(--a-ink);--c-border:var(--a-line);--c-surface:#fff;
@@ -51,7 +51,7 @@ export const builderStyles = `
 /* These dialogs and menus mount on the document body, outside the editor. */
 body:has([data-builder])>.lg-board-guard{background:rgba(20,28,46,.42)}
 body:has([data-builder])>.lg-tpl2-tpl-menu{background:white;border-radius:9px;padding:4px}
-body:has([data-builder])>:is(#lg-dyn-var-picker,.lg-tpl2-tpl-menu,.lg-board-guard) button{
+body:has([data-builder])>:is(#lg-dyn-var-picker,.lg-tpl2-tpl-menu) button,body:has([data-builder])>.lg-board-guard button{
   font:600 12px/1.45 var(--a-font);padding:5px 10px;color:var(--a-navy);background:white;border:1px solid var(--a-line);border-radius:8px;cursor:pointer}
 body:has([data-builder])>.lg-board-guard .btn-primary{background:var(--a-navy);color:white}
 body:has([data-builder])>.lg-tpl2-tpl-menu button{border:0}
@@ -567,7 +567,7 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
  [data-builder] #lg-quote-editor .lg-themes{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 250px auto;height:auto}
  [data-builder] #lg-quote-editor .lg-themes>.lg-board-left{height:260px;border:0;border-bottom:1px solid var(--a-line)}
  [data-builder] #lg-quote-editor .lg-themes>.lg-theme-rail{max-height:calc(100dvh - 250px);border:0;border-top:1px solid var(--a-line)}
- [data-builder] #lg-quote-editor .lg-themes .lg-theme-rail .lg-set{display:grid;grid-template-columns:98px minmax(0,1fr);align-items:center;padding-top:4px}
+ [data-builder] #lg-quote-editor .lg-themes .lg-theme-rail .lg-set{display:grid;grid-template-columns:104px minmax(0,1fr);align-items:center;padding-top:4px}
  [data-builder] #lg-quote-editor .lg-themes .lg-theme-rail .lg-set-px{grid-template-columns:minmax(0,1fr) 58px}
  [data-builder] #lg-quote-editor .lg-themes .lg-theme-rail .lg-set>.form-label{margin:0}
 }
