@@ -186,7 +186,7 @@ export function screenHostScript(inStudio: boolean): string {
         status.textContent = report.failed.length
           ? report.failed.map(function (failure) {
               if (failure.owner === 'quote-area:flow' && failure.message === 'Choose a whole number from 1 to 365 days to remember progress.') {
-                return 'Choose 1 to 365 days.';
+                return 'Choose 1 to 365 whole days.';
               }
               return 'Could not save: ' + failure.message;
             }).join(' ')
