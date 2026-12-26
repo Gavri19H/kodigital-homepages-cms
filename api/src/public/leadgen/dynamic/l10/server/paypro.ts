@@ -571,8 +571,8 @@ export async function mintHandler(c: PaymentContext): Promise<Response> {
     const addon = product.kind === "addon" || !!product.addon_route || !!product.paypro_variant;
     if (addon !== (input.kind === "upsell")) throw new OfferError("PAYPRO_INELIGIBLE", 400);
     const priceListId = typeof body.price_list_id === "string" ? body.price_list_id : undefined;
-    const couponCode = couponFor(offer, priceListId ?? offer.price_lists?.[0]?.id, product.id);
-    if (priceListId !== undefined && !couponCode) throw new OfferError("PRICE_LIST_NOT_ALLOWED", 403);
+    const couponCode = undefined as string | undefined;
+    if (priceListId !== undefined && !couponFor(offer, priceListId, product.id)) throw new OfferError("PRICE_LIST_NOT_ALLOWED", 403);
     const selection = {
       attemptId: input.attemptId, quoteId: quote.id, offerId: offer.id, productId: product.id, provider: "paypro",
       mode: offer.mode, kind: input.kind === "primary" ? "plan" : "addon", test: Number(await readTestFlag(c.env, c.req.raw, quote.id)),

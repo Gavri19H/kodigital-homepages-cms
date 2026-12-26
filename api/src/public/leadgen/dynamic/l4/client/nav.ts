@@ -184,7 +184,7 @@ function perform(action: PublishedAction, el: HTMLElement, cleared?: Cleared): v
       break;
     case "price_list":
       runtime.actions[ACTION_APPLY_PRICE_LIST]?.({ list: action.list });
-      if (action.close_popup === false) runtime.actions[ACTION_CLOSE_POPUP]?.({});
+      if (action.close_popup !== false) runtime.actions[ACTION_CLOSE_POPUP]?.({});
       if (action.then_popup) runtime.actions[ACTION_OPEN_POPUP]?.({ section: action.then_popup, via: "button" });
       break;
   }
