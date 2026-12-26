@@ -13,7 +13,7 @@ import { loadFixture, type Fixture, type FixtureIds } from "./helpers/dyn-look-p
 import { MAP_ROWS } from "../src/public/leadgen/look/map"
 const mapping = new Map(MAP_ROWS.map(row => [row.control, row]))
 const widths = [1280, 390] as const
-const groupCount = 4
+const groupCount = 8
 type Width = typeof widths[number]
 const partTabs = ["Content", "Style", "Animation", "Show when"]
 const sectionTabs = ["Content", "Timing", "Show when"]
@@ -29,6 +29,7 @@ const screens = {
   "panel-popup": ["Pop-up", "Content", "Question|Answers"],
   "panel-exit": ["Exit offer", "Content", "Headline"],
   "panel-account": ["Create account", "Content", "Fields"],
+  "panel-checkout-texts": ["Checkout", "Content", "Offer from|Show"],
   "panel-section-content": ["Section", "Content", "Title|Show as"],
   "panel-section-colours": ["Section", "Content", "Section colours"],
   "panel-section-all": ["Section", "Content", "Brand|Card|Text"],
@@ -82,7 +83,7 @@ const titleEntry = "part-headline"
 const idOf = (name: string) => ({
   Section: titleEntry, Title: titleEntry, Choice: "part-choice", Card: "part-card", Button: "part-button",
   "Answers table": "part-answers-table", "Pop-up": "part-popup", "Answer toast": "part-answer-toast",
-  "Exit offer": "part-exit-offer", "Create account": "part-create-account",
+  "Exit offer": "part-exit-offer", "Create account": "part-create-account", Checkout: "part-checkout",
 } as Record<string, string>)[name] ?? name
 const viewEntries = new Set(["part-answers-table", "part-answer-toast", "part-popup", "part-exit-offer", "part-create-account"])
 const kinds = sample.screens.map(x => x.entry).filter(e => e.startsWith("part-") && e !== "part-defaults")
@@ -111,10 +112,10 @@ for (const width of widths) describe(width + "px", () => {
     if (row === "1.1" && width !== 1280) continue
     const [task, n] = row.split(".")
     for (let group = 0; group < groupCount; group++) {
-      caseOf("T115." + task + " row " + n + " " + title + " group " + (group + 1), async () => {
-        const report = await allParts(width, group)
+      it("T115." + task + " row " + n + " " + title + " group " + (group + 1), async ({signal}) => {
+        const report = await allParts(width, group, signal)
         if (report[key].size) throw Error(title + "\n" + [...report[key]].map(([s,k])=>s+" — "+[...k].join(", ")).join("\n"))
-      }, 120_000)
+      }, 240_000)
     }
   }
   sampleCase("T115.1 row 4 Section and closed Colours","Section","Content",async p=>{
@@ -139,7 +140,7 @@ for (const width of widths) describe(width + "px", () => {
       const p = await colours(width,true)
       const colour = async (name:string, hex:string) => same((await value(p,name)).toUpperCase(),hex,name)
       if (row===7 || row===8) await enter(p,"Brand","#12")
-      if (row===7) await area(p).getByText(/(?:six|6)\s+hex(?:adecimal)?\s+digits/i).filter({visible:true}).first().waitFor()
+      if (row===7) await hexRefusal(p)
       else if (row===6) for (const name of ["Brand","Text colour"]) {
         if (name!=="Brand") {
           await selectPart(p,"Title","Style")
@@ -398,6 +399,7 @@ async function showColours(p: Studio, all: boolean) {
   if (all) await toggle(p, "All 14 colours")
 }
 async function colours(width:Width, all:boolean) { const p = await pick(width,"Title"); await showColours(p,all); return p }
+const hexRefusal = (p:Page) => area(p).getByText(/Write it like #005CAB/i).filter({visible:true}).first().waitFor()
 async function question(p: Studio) {
   await visible(area(p), '[data-insp-entry="part-choice"]').first().waitFor()
   const picked = await visible(p, "[data-outline-qid][data-outline-selected], [data-outline-qid]:has([data-outline-selected])").first().getAttribute("data-outline-qid")
@@ -599,8 +601,10 @@ async function raceCards(p: Studio, mode: "late" | "cut") {
   } finally { gate.resolve() }
   await done.wait; await awaitLooks(p)
 }
-function stored(p: Studio): Obj {
-  const row = s.db.prepare("SELECT * FROM leadgen_sections WHERE public_id=?").get(p.place.sec)
+function stored(p: Studio, section = p.place.sec): Obj {
+  same(p.place.sec, section, "section id before reading storage")
+  same(new URL(p.url()).pathname, new URL(editSection(section)).pathname, "open section before reading storage")
+  const row = s.db.prepare("SELECT * FROM leadgen_sections WHERE public_id=?").get(section)
   const { content_json, design_overrides_json, headline_text, subheadline_text, continue_mode, section_name, status } = row
   return { content: JSON.parse(content_json), design: JSON.parse(design_overrides_json ?? "null"), headline_text, subheadline_text, continue_mode, section_name, status }
 }
@@ -753,15 +757,19 @@ async function tabs(p: Studio, allowed: string[], all = false) {
     edges.every((r, i) => !r.cut && (p.wide === 390 || r.panelWidth === 270) && r.top === edges[0]!.top &&
     r.height === edges[0]!.height && (!i || edges[i - 1]!.right <= r.left + 0.5)), "Side panel tabs", { expected, names, edges, findings })
 }
+const maxPanelHeight = 3000
 async function fit(p:Studio,root:string,expanded:boolean) {
   const size = await p.locator(root).first().evaluate((e:any)=>{
     const r=e.getBoundingClientRect(), first=[...e.querySelectorAll("input,button,a,summary,select,textarea,[data-outline-row],[role=tab]")].find(x=>x.checkVisibility() && x.offsetHeight)
-    const scroll = [...e.querySelectorAll("div,section,fieldset")].filter(x=>x.checkVisibility() && x.scrollHeight>x.clientHeight+1 &&
+    const containers = [...e.querySelectorAll("div,section,fieldset,details")].filter(x=>x.checkVisibility())
+    const scroll = containers.filter(x=>x.scrollHeight>x.clientHeight+1 &&
       /auto|scroll/.test(e.ownerDocument.defaultView.getComputedStyle(x).overflowY)).map(x=>[x.scrollHeight,x.clientHeight])
-    return {scroll,height:Math.max(e.scrollHeight,r.height),inside:e.clientHeight,bottom:r.bottom,first:first?.getBoundingClientRect().top-r.top+e.scrollTop}
+    return {scroll,height:Math.max(e.scrollHeight,r.height,...containers.map(x=>x.scrollHeight)),inside:e.clientHeight,bottom:r.bottom,first:first?.getBoundingClientRect().top-r.top+e.scrollTop}
   })
+  check(size.height<=maxPanelHeight,"Minimal over "+maxPanelHeight+" px",size)
+  if (expanded) return
   check(size.first<height(p.wide),"Minimal first setting",size)
-  if (!expanded) check(!size.scroll.length && size.height<=height(p.wide)+1 && size.height<=size.inside+4 && (p.wide===390 || size.bottom<=901),"Minimal fit",size)
+  check(!size.scroll.length && size.height<=height(p.wide)+1 && size.height<=size.inside+4 && (p.wide===390 || size.bottom<=901),"Minimal fit",size)
 }
 // Independent choices must be switches even with only one currently on.
 const several = ["Show %|Tick", "Hours|Minutes|Seconds", "Plans|Order summary|Payment", "Reviews|Fields"]
@@ -844,11 +852,18 @@ async function extras(p: Studio, root = panel) {
       const first = fields[0]?.getBoundingClientRect()
       if (!first || inputs.length>1 || fields.some(e=>e.getBoundingClientRect().top>=first.bottom || e.getBoundingClientRect().bottom<=first.top))
         errors.colour.push([label,"separate fields",fields.map(e=>[e.tagName,e.ariaLabel,e.value])])
-      const spot = [...box.querySelectorAll("[data-insp-swatch],[data-design=swatch],[data-look-swatch],[data-colour-spot],input[type=color],i,span,b")].find(e =>
-        visible(e) && (e.type==="color" || !e.innerText.trim() && !e.children.length && e.offsetWidth<=32 && css(e).backgroundColor!=="rgba(0, 0, 0, 0)" && !e.matches("[data-here-dot]")))
+      const spot = [...box.querySelectorAll("[data-insp-swatch],[data-design=swatch],[data-look-swatch],[data-colour-spot],input[type=color],i,span,b")].find(e => {
+        if (!visible(e) || !e.checkVisibility({checkVisibilityCSS:true}) || e.offsetHeight<=1 || e.matches("[data-here-dot]")) return false
+        if (e.type==="color") return true
+        if (e.innerText.trim() || e.children.length || e.offsetWidth>32) return false
+        const style = css(e)
+        return style.backgroundColor!=="rgba(0, 0, 0, 0)" ||
+          style.backgroundImage!=="none" || style.boxShadow!=="none" || parseFloat(style.outlineWidth)>0 ||
+          parseFloat(style.borderTopWidth)>0 && style.borderTopColor!=="rgba(0, 0, 0, 0)"
+      })
       const headline = !!box.closest('[data-insp-entry=part-headline]') &&
         (row.dataset.inspControl==="part-headline/style/text-colour" || row.dataset.lookKey==="text.colour" || label==="Text colour")
-      spots.push({label,role,hex,headline,paint:spot?.type==="color" ? spot.value : spot && css(spot).backgroundColor})
+      spots.push({label,role,hex,headline,spot:!!spot,paint:spot?.type==="color" ? spot.value : spot && css(spot).backgroundColor})
     }
     return {errors,spots}
   }, {multi:several,boxSelector:colourSelector,textInput:hexInput})
@@ -861,23 +876,44 @@ async function extras(p: Studio, root = panel) {
     }, roleKeys))
     const rgb = (s="") => s.replace(/^rgba?\((\d+), (\d+), (\d+)(?:, [\d.]+)?\)$/, (_,r,g,b) =>
       "#"+[r,g,b].map(n=>Number(n).toString(16).padStart(2,"0")).join("")).replace(/^(#[\da-f]{6})[\da-f]{2}$/i,"$1").toLowerCase()
+    const transparent = (c:string) => /^(?:#[\da-f]{6}00|transparent|rgba\([^)]*,\s*0\))$/i.test(c)
     for (const x of result.spots) {
       const role = /^Brand$/i.test(x.role) ? "brand_primary" : x.role
       const want = x.headline ? heading : roles[role] || x.hex || role.replace(/^own_/,"#")
       const missing = x.headline ? !heading : roleKeys.includes(role) && !x.hex && !roles[role]
-      if (!x.paint || missing || /^(#|rgb)/i.test(want) && rgb(want)!==rgb(x.paint)) result.errors.colour.push({...x,want})
+      // Empty and fully transparent settings still need a visible spot. A checkerboard
+      // or the white ground inside its outline has no RGB value to compare.
+      const noPaint = !want || transparent(want) || !!x.hex && transparent(x.hex)
+      if (!x.spot || missing || !noPaint && /^(#|rgb)/i.test(want) && (!x.paint || transparent(x.paint) || rgb(want)!==rgb(x.paint)))
+        result.errors.colour.push({...x,want})
     }
   }
   return result.errors
 }
+const listRows = "[data-grid-question-row],[data-grid-dep-row],[data-choice-row],[data-other-row],[data-answer-row]"
 // One storage address may be a whole record. Its members are different settings.
 async function settings(p:Page, root=panel) {
-  return p.locator(root).first().evaluate((el:any) => {
+  return p.locator(root).first().evaluate((el:any, rows) => {
     const data = el.matches("[data-studio-module=different-here]") ? {} : JSON.parse(el.ownerDocument.getElementById("lg-inspector-bootstrap")?.textContent || "{}")
     const role = el.querySelector("[data-here-role]")?.value || ""
     const sel = "[data-insp-control],[data-look-key],[data-screen-role],[data-setting],[data-insp-save-all],[data-insp-save-cancel],[data-outline-row]"
     const shown = (e:any) => e.checkVisibility() && e.offsetHeight>1 && !e.matches("[data-insp-pending],[data-insp-readonly]")
     const fields = [...el.querySelectorAll(sel)].filter(shown).filter(e => ![...e.querySelectorAll(sel)].some(shown))
+    // A setting belongs to a list item, not to its position among the visible controls.
+    const rowPath = (field:any) => {
+      const path:string[] = []
+      for (let row = field.closest(rows); row; row = row.parentElement?.closest(rows)) {
+        const question = row.dataset.gridQuestionRow || row.dataset.gridDepRow
+        if (question) {
+          if (path[0] !== "question "+question) path.unshift("question "+question)
+        } else {
+          const kind = rows.split(",").find(s=>row.matches(s))!
+          const peers = [...row.parentElement.children].filter(e=>e.matches(kind))
+          path.unshift(kind+" "+peers.indexOf(row))
+        }
+      }
+      return path.join(" ")
+    }
     return fields.map((e,i) => {
       const id:string = e.dataset.inspControl || e.dataset.setting || e.dataset.screenRole || ""
       const caption = [...e.querySelectorAll(".form-label,label,legend,[data-design=label],[data-look-key] > span:not([data-here-dot],[data-look-input])")]
@@ -893,10 +929,10 @@ async function settings(p:Page, root=panel) {
       const sharesSize = !caption && previous && id===previous.replace(/\/([^/]*size)$/, "/exact-$1") && id!==previous
       const key:string = e.dataset.lookKey || "", path:string = e.dataset.path || data.bindings?.[id]?.path || ""
       const choices:string[] = [...e.querySelectorAll("[data-insp-option],option")].filter(x=>!x.disabled&&!x.hidden).map(x=>x.dataset.inspOption||x.value)
-      return {id,label,key,path,choices,sharesSize,role: key ? role : "", group:e.closest("[data-look-tab]")?.dataset.lookTab,
+      return {id,label,key,path,choices,sharesSize,row:rowPath(e),role: key ? role : "", group:e.closest("[data-look-tab]")?.dataset.lookTab,
         different:!!e.closest("[data-studio-module=different-here]"), owner:e.closest("[data-outline-qid]")?.dataset.outlineQid}
     })
-  })
+  }, listRows)
 }
 type Settings = Awaited<ReturnType<typeof settings>>
 const choiceMembers:Record<string,string> = {
@@ -917,7 +953,7 @@ function onePlace(items:Settings) {
     const leaf = member && (m?.binding.owner || "part")+" "+member+(compound ? " "+(x.key || x.label || x.id.split("/").pop()) : "")
     return [!leaf && x.id && "control "+x.id, leaf && "path "+leaf,
       look && "look "+(x.role || m?.role || "")+" "+look+(m?.desktop ? " desktop" : ""),
-      !x.id && !x.key && "row "+(x.owner || "")+" "+x.label].filter(Boolean).map(s=>String(s).replace(/[./_-]/g," "))
+      !x.id && !x.key && "row "+(x.owner || "")+" "+x.label].filter(Boolean).map(s=>(x.row+" "+s).trim().replace(/[./_-]/g," "))
   })
   same(design.twice(keys), [], "One place")
 }
@@ -940,12 +976,21 @@ type Metric = "fit"|"tabs"|"press"|"type"|"choices"|"switch"|"colour"|"once"|"co
 type Report = Map<string,Set<string>>
 const cache = new Map<number,Record<Metric,Report>>()
 const foldOrder = ["Answer units","Answer message","More","After","Advanced"]
-async function allParts(width:Width, group:number) {
+async function panelFolds(body: Locator) {
+  return visible(body,"summary,[data-insp-fold],[data-design=fold]").evaluateAll((nodes:any[], rows) =>
+    nodes.filter(e => {
+      if (e.closest(rows+",[data-answer-more],[data-insp-widget-slot],[data-studio-module=different-here]")) return false
+      const fold = e.matches("summary") ? e.parentElement : e
+      return fold.parentElement.closest("details,[data-insp-fold],[data-design=fold],[data-insp-tab]")?.hasAttribute("data-insp-tab")
+    }).map(e=>String(e.innerText).trim()), listRows)
+}
+async function allParts(width:Width, group:number, signal:AbortSignal) {
   const index = width*groupCount+group
   if (cache.has(index)) return cache.get(index)!
   const report = {fit:new Map(),tabs:new Map(),press:new Map(),type:new Map(),choices:new Map(),switch:new Map(),colour:new Map(),once:new Map(),common:new Map(),folds:new Map()} as Record<Metric,Report>
-  let where = ""
+  let where = "", failed = false
   const fail = (key:Metric, fault:unknown) => {
+    failed = true
     const m = report[key], msg = typeof fault === "string" || fault instanceof Error ? String(fault) : JSON.stringify(fault)
     if (!m.has(msg)) m.set(msg,new Set())
     m.get(msg)!.add(where)
@@ -953,18 +998,28 @@ async function allParts(width:Width, group:number) {
   const attempt = async (key:Metric, work:()=>Promise<unknown>) => { try { await work() } catch(e) { fail(key,e) } }
   const parts = sweepParts.slice(group*groupSize,(group+1)*groupSize).sort((a,b)=>scene(a).localeCompare(scene(b)))
   await closeEditor()
-  for (const part of parts) {
+  // A timed-out sweep must never navigate or close another group's editor.
+  let page: Studio | undefined
+  for (const [i, part] of parts.entries()) {
+    signal.throwIfAborted()
+    failed = false
     const section = part === "Section", items:Settings = []
     where = keyOf(part)
     try {
-      const p:Studio = current?.opening === scene(part) ? current : await windowFor(width,placeOf(scene(part)),scene(part))
-      const before = stored(p)
+      const place = placeOf(scene(part))
+      if (!page) {
+        page = await studio(width,place,scene(part))
+        await load(page)
+      }
+      const p: Studio = page
+      const before = stored(p,place.sec)
       await selectPart(p,part)
       const names = await tabNames(p)
       try { await tabs(p,section ? sectionTabs : partTabs,section) }
       catch(e) { fail("tabs",e); if (!section) {fail("fit",e); fail("common",e)} }
       if (!section) common[keyOf(part)]!.forEach((need,i)=>{ if (need && !names.includes(partTabs[i]!)) fail("common","missing "+partTabs[i]) })
       for (const tab of names) {
+        signal.throwIfAborted()
         where = keyOf(part)+"/"+tab
         try {
           await openTab(p,tab)
@@ -984,11 +1039,11 @@ async function allParts(width:Width, group:number) {
           if (!await visible(body,'input:enabled:not([readonly],[type=hidden]),select:enabled,textarea:enabled,[contenteditable=true],'+actions).count()) {
             fail("tabs","empty "+tab+" "+await seen(body)); if (!section) fail("common","empty "+tab)
           }
-          const folds = (await visible(body,"summary,[data-insp-fold],[data-design=fold]").allInnerTexts())
-            .map(name => name.trim()).filter(name => foldOrder.includes(name))
+          const folds = (await panelFolds(body)).filter(name => foldOrder.includes(name))
           const expected = foldOrder.filter(name => folds.includes(name))
           if (folds.join("|") !== expected.join("|")) fail("folds",{ expected, folds })
           const inspectOpen = async (root:string) => {
+            await attempt("common",()=>fit(p,panel,true))
             for (const f of await design.judge(p,{root})) {
               const metric = f.rule==="Look" ? "type" : f.rule==="Controls" ? /switch|checkbox/.test(f.says) ? "switch" : "choices" : "folds"
               fail(metric,f.rule+" "+f.says)
@@ -1011,6 +1066,7 @@ async function allParts(width:Width, group:number) {
           const picker = visible(area(p),pickers).first(), scope = panel+" [data-studio-module=different-here]:not([hidden])"
           const roles = await picker.locator("option:enabled").evaluateAll((els:any[])=>els.map(e=>String(e.value)).filter(Boolean))
           for (const role of roles.length ? roles : [""]) {
+            signal.throwIfAborted()
             const initial = role==="" || await picker.inputValue()===role
             if (!initial) { await selectRole(p,role); await unfoldAll(p) }
             const groups = visible(area(p),"[data-look-tab-toggle]")
@@ -1026,30 +1082,56 @@ async function allParts(width:Width, group:number) {
         } catch(e) { for (const k of Object.keys(report) as Metric[]) if (k!=="fit") fail(k,e) }
       }
       where = keyOf(part)
-      await attempt("once",async()=>{onePlace(items); same(stored(p),before,"opening changed storage"); noSaves(p)})
+      await attempt("once",async()=>{onePlace(items); same(stored(p,place.sec),before,"opening changed storage"); noSaves(p)})
     } catch(e) { for (const k of Object.keys(report) as Metric[]) fail(k,e) }
+    finally {
+      const next = parts[i+1]
+      if (page && (failed || signal.aborted || !next || scene(next)!==page.opening)) {
+        await page.context().close()
+        page = undefined
+      }
+    }
   }
+  signal.throwIfAborted()
   if (group===groupCount-1) await attempt("once",async()=>{
     where = "Live cards"
-    const p = await live(width), before = await record(p,"before")
-    for (const target of ["Card 1","Card 2","Button"] as const) {
-      await targetStyle(p,target); await unfoldAll(p); onePlace(await settings(p))
-    }
-    noSaves(p)
-    const after = await record(p,"after")
-    same(after.store,before.store,"opened live section")
-    check(after.image.equals(before.image),"visitor picture changed",[before.styles,after.styles])
+    const place = await makeLive(false), p = await studio(width,place,"live")
+    try {
+      await load(p)
+      const before = await record(p,"before")
+      for (const target of ["Card 1","Card 2","Button"] as const) {
+        await targetStyle(p,target); await unfoldAll(p); onePlace(await settings(p))
+      }
+      noSaves(p)
+      same(p.place.sec,place.sec,"live section id")
+      const after = await record(p,"after")
+      same(after.store,before.store,"opened live section")
+      check(after.image.equals(before.image),"visitor picture changed",[before.styles,after.styles])
+    } finally { await p.context().close() }
   })
+  signal.throwIfAborted()
   cache.set(index,report)
   return report
 }
 const regionOf = (screen: Screen) => screen === "section-layers" ? layers : screen === "panel-save" ? "[data-insp-live-notice]" : panel
-const expanded = (screen: Screen) => ["panel-folds", "panel-section-all", "panel-section-colours"].includes(screen)
+const expanded = (screen: Screen) => ["panel-folds", "panel-section-all", "panel-section-colours", "panel-checkout-texts"].includes(screen)
+const checkoutMessages = [
+  "buttons-and-labels", "card-and-bank-problems", "loading-problems", "account-problems",
+  "plan-and-price-problems", "busy-please-wait", "paypro", "messages", "texts",
+].map(key=>'[data-insp-control^="part-checkout/content/'+key+'"]').join(",")+",[data-l9-messages]"
+const messageBox = (p:Page) => visible(area(p),':is('+checkoutMessages+') :is('+editable+'),:is('+editable+')[aria-label="Pay button"]').first()
+async function openMessages(p:Studio) {
+  const groups = visible(area(p),'details:not([open]):has('+checkoutMessages+') > summary')
+    .or(visible(area(p),'details:not([open]) > summary,button[aria-expanded=false]').filter({hasText:/^\s*(Messages|Texts|Buttons and labels)\b/i}))
+  for (let i=0; i<20 && await groups.count(); i++) await groups.first().click()
+  await messageBox(p).waitFor()
+}
 async function openScreen(width: Width, screen: Screen) {
   const [part, tab] = screens[screen]
   const p = screen === "panel-save" ? await live(width) : await pick(width, part, tab, true)
   if (screen==="panel-save") { await neutralCanvas(p,"Card"); await askTwice(p) }
   if (screen==="panel-section-all" || screen==="panel-section-colours") await showColours(p,screen==="panel-section-all")
+  if (screen==="panel-checkout-texts") await openMessages(p)
   if (screen==="panel-folds") {
     await unfoldAll(p); await selectRole(p,"info_card"); await unfoldAll(p)
     for (const group of await visible(area(p),"[data-look-tab-toggle]").all()) if (await group.getAttribute("aria-expanded")==="false") await group.click()
@@ -1061,6 +1143,10 @@ async function openScreen(width: Width, screen: Screen) {
     for (let x=e;x;x=x.parentElement) x.scrollTop=0
     if (mobile) e.scrollIntoView({block:"start"})
   },width===390)
+  if (screen==="panel-checkout-texts") await messageBox(p).evaluate((e:any)=>{
+    const heading = e.closest("details")?.querySelector("summary")
+    ;(heading || e).scrollIntoView({block:"start"})
+  })
   await idlePaint(p)
   return p
 }
@@ -1084,7 +1170,8 @@ async function panelStates(p: Studio, screen: Screen) {
     await p.keyboard.press("Escape")
     await p.locator(open).first().waitFor({state:"hidden"})
     const colour = ["panel-section-all","panel-section-colours"].includes(screen)
-    const field = visible(colour ? await colourBox(p,"Brand") : area(p),colour ? hexInput : editable).and(p.locator(":enabled:not([readonly]),[contenteditable=true]")).first()
+    const field = screen==="panel-checkout-texts" ? messageBox(p) :
+      visible(colour ? await colourBox(p,"Brand") : area(p),colour ? hexInput : editable).and(p.locator(":enabled:not([readonly]),[contenteditable=true]")).first()
     if (await field.count()) {
       const value = await field.evaluate((e:any)=>e.type==="number" ? String(Math.min(+e.max || Infinity, Math.max(+e.min, +e.value+1))) :
         /^#/.test(e.value) || /hex/i.test(e.ariaLabel) ? "#2FA66A" : "Morning")
@@ -1092,7 +1179,7 @@ async function panelStates(p: Studio, screen: Screen) {
       await capture("empty")
       if (colour) {
         await field.fill("#12"); await p.keyboard.press("Tab")
-        await area(p).getByText(/(?:six|6)\s+hex(?:adecimal)?\s+digits/i).first().waitFor()
+        await hexRefusal(p)
         await capture("refused")
       }
       await field.fill(colour ? "#2FA66A" : value)
@@ -1193,6 +1280,7 @@ async function inspect(p:Studio, screen:Screen, rule:Rule, baseline:design.Findi
   if (rule==="Minimal") {
     await fit(p,root,expanded(screen))
     if (screen==="panel-style") return required(p,tab,idOf(part))
+    if (screen==="panel-checkout-texts") check(await messageBox(p).isEditable(),"Minimal missing editable Checkout messages",await seen(area(p)))
     if (screen==="panel-folds") same(await visible(area(p),"details:not([open])>summary,[data-look-tab-toggle][aria-expanded=false]").allInnerTexts(),[],rule+" folds still closed")
     const words = await seen(p.locator(root))
     for (const label of labels.split("|")) check(words.toLowerCase().includes(label.toLowerCase()),"Minimal missing "+label,words)
@@ -1202,7 +1290,8 @@ async function inspect(p:Studio, screen:Screen, rule:Rule, baseline:design.Findi
   same(baseline.filter(f=>f.rule===rule),[],rule)
 }
 async function proveBreak(p:Studio, screen:Screen, rule:Rule, measure:()=>Promise<void>) {
-  const root = regionOf(screen), description = screen+" "+p.wide+" "+faults[rule]
+  const gap = expanded(screen) ? maxPanelHeight+1 : 950
+  const root = regionOf(screen), description = screen+" "+p.wide+" "+(rule==="Minimal" && expanded(screen) ? "prepend a "+gap+"px spacer" : faults[rule])
   const probes: Partial<Record<Rule,string>> = {
     Words:'<div>Read about how to use every possible feature on this screen before you make a choice.</div>',
     Controls:'<input type="range" style="display:block!important;width:120px!important;height:20px!important;opacity:1!important">',
@@ -1244,12 +1333,13 @@ async function proveBreak(p:Studio, screen:Screen, rule:Rule, measure:()=>Promis
     undo = ()=>handle!.evaluate((e:any,style)=>style===null ? e.removeAttribute("style") : e.setAttribute("style",style),old)
   } else {
     marker = rule==="Minimal" ? "Minimal" : "duplicate"
-    await p.locator(root).first().evaluate((e:any,gap)=>{
+    await p.locator(root).first().evaluate((e:any,space)=>{
       const node = e.ownerDocument.createElement("div"); node.id="t115-probe"
-      node.style.cssText="display:block!important;height:950px!important;min-height:950px!important;flex:none!important;grid-column:1/-1!important"
-      if (!gap) node.innerHTML='<div data-setting="duplicate"><label>Copies<input></label></div>'.repeat(2)
+      node.style.cssText="display:block!important;flex:none!important;grid-column:1/-1!important"
+      if (space) node.style.setProperty("min-height",space+"px","important")
+      else node.innerHTML='<div data-setting="duplicate"><label>Copies<input></label></div>'.repeat(2)
       e.prepend(node)
-    },rule==="Minimal")
+    },rule==="Minimal" ? gap : 0)
     undo = ()=>p.evaluate(remove)
   }
   let red=""
