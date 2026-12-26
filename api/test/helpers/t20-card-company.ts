@@ -13,7 +13,7 @@ export const DAY = 86_400, WEEK = 7 * DAY;
 export interface Tariff { id: string; cents: number; weeks: number; product?: string }
 export interface Money { at: number; cents: number; price: string; currency: string }
 /** So many cents off these products, forever; `uses` counts what the card company calls times_redeemed. */
-export interface Coupon { cents: number; products: string[]; uses: number; /** Notes only: duration once, used up by the free first invoice too, or by a paid one alone. */ once?: "any invoice" | "a paid invoice" }
+export interface Coupon { cents: number; products: string[]; uses: number }
 /** [D] One use of a coupon. Its id is not the coupon's. */
 export interface Discount { id: string; coupon: string; start: number }
 /** What a phase was told: a discount that exists already, or a coupon to make a new one of. */
@@ -135,7 +135,6 @@ export class CardCompany {
     const net = this.net(sub, price), cents = Math.max(0, net + sub.pending - credit);
     if (sub.trialEnd !== null) sub.tried = Math.min(sub.trialEnd, now);
     Object.assign(sub, { from: now, to: now + price.weeks * WEEK, trialEnd: null, pending: 0, paid: net });
-    sub.discounts = sub.discounts.filter(one => !this.coupons.get(one.coupon)!.once);
     if (!cents) return;
     // Real renewals are drafted now and collected about an hour later [S]; the day stays the same.
     if (sub.card) this.charges.push({ at: now, cents, price: price.id, currency: "usd" }); else sub.state = "past_due";
@@ -220,7 +219,6 @@ export class CardCompany {
     const sub: Sub = { id: "sub_fixture" + ++this.serial, customer: String(sent.customer), metadata: sent.metadata ?? {}, start: now, price: price.id, from: now,
       to: trial ?? now + price.weeks * WEEK, trialEnd: trial, tried: null, discounts, paid: trial ? 0 : this.net({ discounts }, price), pending: 0, card: false,
       state: trial ? "running" : "incomplete", cancelAtEnd: String(sent.cancel_at_period_end) === "true", schedule: null };
-    if (discounts.length) sub.discounts = discounts.filter(one => { const { once } = this.coupons.get(one.coupon)!; return !once || !!trial && once === "a paid invoice"; });
     this.subs.push(sub);
     return sub;
   }

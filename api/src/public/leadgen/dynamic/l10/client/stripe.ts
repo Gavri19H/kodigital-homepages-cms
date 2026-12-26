@@ -373,7 +373,8 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
       const result = await stripe.createPaymentMethod({ elements: group });
       if (result.error || !result.paymentMethod?.id) throw result.error;
       if (!ctx.active() || blocked()) return;
-      draft = { attemptId: newAttemptId(), pm: result.paymentMethod, method };
+      if (draft && draft.pm.card?.funding === result.paymentMethod.card?.funding) draft.pm = result.paymentMethod;
+      else draft = { attemptId: newAttemptId(), pm: result.paymentMethod, method };
     }
     draft.revisedTotal = false;
     const attemptId = draft.attemptId;
@@ -437,11 +438,11 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
   }
 
   async function pay(method: Method, event?: WalletEvent) {
-    if (complete || awaitingRetry || !ctx.active() || blocked()) return;
+    if (busy || complete || awaitingRetry || !ctx.active() || blocked()) return;
     ctx.beginSubmission?.();
     busy = true;
     let owned = false;
-    draft = undefined;
+    ui.busy(true);
     ui.status(text("processing"));
     try {
       if (!proof) await confirm(method, event);
