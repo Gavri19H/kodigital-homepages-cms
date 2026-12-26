@@ -159,6 +159,7 @@ describe.skipIf(!hasSqlite)("T41.1", () => {
     it("row 6, a thumb on the theme's Save", () => run(`1 row 6 the theme's Save under a thumb at ${width}`, async c => {
       const p = await editor(s, width); c.look(p); await p.setViewportSize({ width, height: 844 }); await go(p, `${EDITOR}/admin/leadgen/themes?theme=${theme}`);
       await eyes(p, '[data-insp-screen="part-defaults"]').click(); await tab(p, "Short messages"); await option(p, "part-defaults/short-messages/corners", "Rounded");
+      await eyes(p, "[data-insp-host-save]").filter({ hasText: "1 change" }).waitFor(); await p.waitForTimeout(1500); // the bar is laid out anew when the button grows
       const free = await eyes(p, "[data-insp-host-save]").evaluate((e: any) => { // the best share of the button that can be reached, however the page is scrolled
         const g = e.ownerDocument.defaultView, d = e.ownerDocument; let best = 0, over = "";
         for (let y = 0; y <= d.documentElement.scrollHeight; y += 40) { g.scrollTo(0, y); const r = e.getBoundingClientRect(); let n = 0;
