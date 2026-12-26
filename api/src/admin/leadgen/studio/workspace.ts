@@ -262,6 +262,8 @@ window.__studio.more = { add: function (entry) {
     if (layout) openQuoteBuilderNav(layout);
     if (el.closest('[data-section-auction]')) openAuctionRulesNav();
     if (el.closest('[data-section-design]')) one('[data-studio-drawer-tab="design"]').click();
+    // The answer to a Save stands under the bar, where the menu would hide it.
+    if (el.closest('#lg-section-save')) closeWork(true);
     if (el.closest('[data-close-work],[data-focus-qid],[data-check-fix]')) {
       closeWork(event.defaultPrevented && el.closest('[data-check-fix]') && document.activeElement &&
         document.activeElement.closest('[data-insp-root]'));
