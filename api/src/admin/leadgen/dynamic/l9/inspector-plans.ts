@@ -201,7 +201,7 @@ const plansSettingsScript = (v2: boolean) => `
   function collectTimed(view, props) {
     var list = view.timedList.value;
     var timer = view.timedTimer.value;
-    if (!list || !timer && JSON.stringify(props).indexOf('Pay and start') >= 0) delete props.timed_list;
+    if (!list) delete props.timed_list;
     else if (!props.timed_list || props.timed_list.list !== list || props.timed_list.timer !== (timer || undefined)) {
       props.timed_list = timer ? { list: list, timer: timer } : { list: list };
     }
