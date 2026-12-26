@@ -178,7 +178,7 @@ const flowScript = (v2: boolean) => `(function () {
   var sentScreens = [];
 
   function issueText(issue) {${v2 ? `
-    if (inEditor && issue.path === 'remember.days') return 'Choose 1 to 365 whole days.';` : ""}
+    if (inEditor && issue.code === 'invalid_remember_days') return 'Choose 1 to 365 whole days.';` : ""}
     var at = /^screens\\[(\\d+)\\]/.exec(issue.path || '');
     var screen = at && sentScreens[Number(at[1])];
     ${v2 ? `if (inEditor) {
