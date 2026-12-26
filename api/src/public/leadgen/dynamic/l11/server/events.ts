@@ -5,6 +5,10 @@ import { postDynAlert } from "../../../../../admin/leadgen/dynamic/slack";
 import type { Env } from "../../../../../env";
 import { isPublicId } from "../../../../../leadgen/ids";
 import { normalizeMetaValue } from "../../../../../leadgen/meta-hash";
+import { paidInvoice, readActiveSubscription } from "../../l10/server/finalize";
+import { verifyChallenge } from "../../l10/server/one-tap";
+import { stripePurchaseAttempt, stripeReceiptAmounts } from "../../l10/server/store";
+import { dynProductOfferReader } from "../../registry";
 import { DYN_MOMENTS, type DynEventEnvelope } from "../../shared/moments";
 import { testVisitSecret, verifyTestToken } from "../../shared/test-visit-server";
 import { parseVarRef } from "../../shared/variables";
@@ -288,6 +292,72 @@ async function deliverCell(env: Env, quoteId: number, connector: Connector, cell
   await finishAll(requests.map(request => deliverRequest(env, quoteId, connector, ctx.envelope, request, cell.event)));
 }
 
+async function verifyPurchase(env: Env, quoteId: number, body: EventBody, test: boolean): Promise<"verified" | "untracked" | "retry"> {
+  const { props } = body.envelope;
+  const { transaction_id: id } = props;
+  const provider = "stripe";
+  if (typeof id !== "string" || !id.trim()) return props.provider === provider ? "retry" : "untracked";
+  const attempt = await stripePurchaseAttempt(env.DB, quoteId, id);
+  if (!attempt && id.startsWith("sub_")) return "retry";
+  if (!attempt && props.provider !== provider) return "untracked";
+  if (id.length > 80) return "retry";
+  if (!attempt) {
+    const kind = props.kind ?? props.purchase_kind;
+    return kind === "addon" && (props.purchase_kind === undefined || props.purchase_kind === kind) ? "untracked" : "retry";
+  }
+  const { kind } = attempt;
+  if ((kind !== "plan" && kind !== "addon") || (attempt.test && !test)) return "retry";
+  if (attempt.status !== "succeeded" && attempt.status !== "requires_payment") return "retry";
+
+  const offer = kind === "plan" || attempt.status === "requires_payment"
+    ? await dynProductOfferReader()?.read(env.DB, env, attempt.offerId) : undefined;
+  let amount: number, currency: string;
+  if (attempt.status === "succeeded") {
+    const { amountCents, currency: code } = attempt;
+    if (amountCents === null || !Number.isSafeInteger(amountCents) || amountCents < 0 || !code || !/^[a-z]{3}$/iu.test(code)) return "retry";
+    ({ amount, currency } = stripeReceiptAmounts(amountCents, code));
+  } else {
+    // Recover a missing receipt without repeating finalization or the charge.
+    if (offer?.provider !== provider || offer.id !== attempt.offerId || offer.mode !== attempt.mode) return "retry";
+    if (kind === "plan") {
+      const owner = offer.payment_settings?.identity === "app_account" ? attempt.buyerKey : undefined;
+      const { sub } = await readActiveSubscription(env, attempt, offer, owner);
+      if (sub.pending_setup_intent !== null) return "retry";
+      ({ amount, currency } = paidInvoice(sub));
+    } else {
+      const receipt = await verifyChallenge(env, offer, attempt);
+      if (!("transactionId" in receipt) || receipt.transactionId !== id) return "retry";
+      ({ amount, currency } = receipt);
+    }
+  }
+
+  body.envelope.event_id = id;
+  const facts = { transaction_id: id, currency, provider, kind, purchase_kind: kind };
+  Object.assign(props, facts, { amount });
+  for (const [name, value] of Object.entries(facts)) body.values["ready:m_" + name] = value;
+  body.values["ready:payment_provider"] = provider;
+  function chargePick(ref: string) {
+    body.values[ref] = amount;
+    const context = body.formatContexts?.[ref];
+    if (context) context.currency = currency;
+  }
+  chargePick("ready:m_amount");
+  if (kind === "plan") {
+    body.values["ready:transaction_id"] = id;
+    chargePick("ready:charged_amount");
+    body.values["ready:charged_currency"] = currency;
+    if (!offer?.payment_settings?.predicted_value_var) {
+      props.predicted_value = amount;
+      chargePick("ready:m_predicted_value");
+      chargePick("ready:predicted_value");
+    }
+  } else {
+    chargePick("ready:addon_amount");
+  }
+  delete body.values[ECOMMERCE_REF];
+  return "verified";
+}
+
 export async function eventsHandler(c: Context<{ Bindings: Env }>): Promise<Response> {
   const body = await readEvent(c.req.raw);
   if (body === 413) return c.json({ error: "Event body too large" }, 413);
@@ -301,7 +371,10 @@ export async function eventsHandler(c: Context<{ Bindings: Env }>): Promise<Resp
   const secret = token && await testVisitSecret(c.env);
   const claims = secret && token ? await verifyTestToken(secret, token, Math.floor(now / 1000)) : null;
   const test = (claims?.q === quoteId && claims.test === true) || loaded.testAll;
-  if (!await markSeen(c.env.DB, body.envelope.event_id, quoteId, now)) return c.json({ duplicate: true }, 202);
+  const purchase = body.envelope.moment === "purchase"
+    ? await verifyPurchase(c.env, quoteId, body, test).catch(() => "retry") : "untracked";
+  if (purchase === "retry") return c.json({ accepted: 0 }, 409);
+  if (purchase === "untracked" && !await markSeen(c.env.DB, body.envelope.event_id, quoteId, now)) return c.json({ duplicate: true }, 202);
   dropPrivateValues(body, area.secret_answers ?? []);
   body.values["ready:test_visit"] = test;
   if (body.values[ECOMMERCE_REF] === undefined) {
@@ -325,7 +398,13 @@ export async function eventsHandler(c: Context<{ Bindings: Env }>): Promise<Resp
       if (target && await passesRules(target, cell, ctx)) queued.push({ connector: target, cell });
     }
   }
-  const work = queued.map(({ connector, cell }) => deliverCell(c.env, quoteId, connector, withoutPersonal(connector, cell, personal, ctx),
+  // A note-only or filtered replay must leave the transaction available for delivery.
+  if (purchase === "verified" && body.notes?.length && !await markSeen(c.env.DB, "notes:" + body.envelope.event_id, quoteId, now)) {
+    if (!queued.length) return c.json({ duplicate: true }, 202);
+    body.notes = [];
+  }
+  const duplicate = purchase === "verified" && queued.length > 0 && !await markSeen(c.env.DB, "purchase:" + body.envelope.event_id, quoteId, now);
+  const work = duplicate ? [] : queued.map(({ connector, cell }) => deliverCell(c.env, quoteId, connector, withoutPersonal(connector, cell, personal, ctx),
     withoutPersonalAddresses(connector, ctx, loaded.personalParameters)));
   // D11: one log row per note whose cell key is a browser cell of that moment in the stored area; others are ignored.
   for (const note of body.notes ?? []) {
@@ -338,5 +417,5 @@ export async function eventsHandler(c: Context<{ Bindings: Env }>): Promise<Resp
     }));
   }
   if (work.length) c.executionCtx.waitUntil(finishAll(work));
-  return c.json({ accepted: queued.length }, 202);
+  return duplicate ? c.json({ duplicate: true }, 202) : c.json({ accepted: queued.length }, 202);
 }

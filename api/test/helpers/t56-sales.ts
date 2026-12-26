@@ -72,14 +72,18 @@ export async function startSales() {
   const browser = await chromium.launch();
   vi.stubEnv("CLOUDFLARE_CF_FETCH_ENABLED", "false");
   let shop: ReturnType<typeof store> | undefined;
-  async function fresh() {
+  async function empty() {
     await shop?.close();
     shop = store(browser);
-    await shop.setup();
+    return shop;
+  }
+  async function fresh(checkoutName = "Checkout") {
+    const shop = await empty();
+    await shop.setup(checkoutName);
     return shop;
   }
   return {
-    fresh,
+    empty, fresh,
     async close() {
       try { await shop?.close(); } finally {
         vi.unstubAllEnvs();
@@ -131,7 +135,7 @@ function store(browser: Browser) {
     return body ? JSON.parse(body) : {};
   }
 
-  async function setup() {
+  async function setup(checkoutName = "Checkout") {
     addSite(db, "club", "Club", "health");
     db.prepare("INSERT INTO domains (site_id,hostname,status) VALUES ('club','club.example','active')").run();
     const q = await api("POST", "/quotes", { quote_name: "Club", activity: "quote_funnel", verticals: ["life"], status: "active" });
@@ -163,7 +167,7 @@ function store(browser: Browser) {
     }
     const first = await screen("Email", { type: "EmailInputQuestion", question_id: "q_email", question_key: "email",
       internal_field: "email", answer_type: "string", required: true, props: { label: "Email" } });
-    const buy = await screen("Checkout", { type: "Checkout", question_id: "buy", props: {
+    const buy = await screen(checkoutName, { type: "Checkout", question_id: "buy", props: {
       source: { offer: id }, mode: "buy", plans_look: "theme", price_shown: "total",
       show: { plans: true, summary: false, payment: true, guarantee: false } } });
     const thanks = await screen("Thanks");
@@ -280,10 +284,11 @@ function store(browser: Browser) {
     return { p, email };
   }
 
-  async function pay(paths: readonly string[], action: string) {
+  async function pay(paths: readonly string[], action: string, beforeCheckout?: (p: Page) => Promise<void>) {
     const start = events.length, since = log.length, before = server.length;
     const { p, email } = await visit(paths, action === "reload");
     try {
+      await beforeCheckout?.(p);
       const address = "buyer-" + crypto.randomUUID().slice(0, 12) + "@example.com";
       const pay = p.locator(".lg-dyn-pay-submit:visible:enabled");
       const card = p.getByLabel("Test card", { exact: true });
@@ -454,11 +459,24 @@ function store(browser: Browser) {
     };
   }
 
-  return { setup, pay, draft, async close() {
-    for (const context of browser.contexts()) await context.close();
-    vi.unstubAllGlobals();
-    db.close();
-  } };
+  // Send a captured visitor request through the same worker and wait for nested background sends too.
+  async function send(request: Request) {
+    const { ctx, jobs } = execution();
+    Object.defineProperty(request, "cf", { value: { country: "US", regionCode: "NY", region: "New York" } });
+    const reply = await worker.fetch(request as never, bindings as never, ctx);
+    while (jobs.length) await Promise.all(jobs.splice(0));
+    return reply;
+  }
+
+  return {
+    setup, pay, draft, api, db, windowFor, visit, send, cards, server, editor,
+    get editUrl() { return editUrl; },
+    async close() {
+      for (const context of browser.contexts()) await context.close();
+      vi.unstubAllGlobals();
+      db.close();
+    },
+  };
 }
 
 async function center(control: Locator) {

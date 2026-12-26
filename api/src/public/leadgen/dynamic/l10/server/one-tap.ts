@@ -120,7 +120,7 @@ function receipt(id: string, amountCents: number | undefined, currency: string |
   return { status: "succeeded", transactionId: id, ...stripeReceiptAmounts(amountCents, currency) };
 }
 
-async function verifyChallenge(env: Env, offer: DynPaymentOffer, attempt: PayAttempt): Promise<Outcome> {
+export async function verifyChallenge(env: Env, offer: DynPaymentOffer, attempt: PayAttempt): Promise<Outcome> {
   const cached: unknown = JSON.parse(attempt.resultJson ?? "null");
   if (!isRecord(cached) || cached.status !== "requires_action" || typeof cached.clientSecret !== "string") throw upstream();
   // Older challenged attempts stored only the Stripe-issued client secret.

@@ -44,14 +44,20 @@ type NewAttempt = Pick<PayAttempt,
   "attemptId" | "quoteId" | "offerId" | "productId" | "provider" | "mode" | "kind" | "buyerKey"
 > & AttemptPatch & { test?: number };
 
-export function getAttempt(db: D1Database, attemptId: string): Promise<PayAttempt | null> {
-  return db.prepare(`
+const attemptSelect = `
     SELECT attempt_id AS attemptId, quote_id AS quoteId, offer_id AS offerId,
            product_id AS productId, provider, mode, kind, buyer_key AS buyerKey, status,
            completed_at AS completedAt, provider_ref AS providerRef, amount_cents AS amountCents, currency, test,
            result_json AS resultJson, created_at AS createdAt, updated_at AS updatedAt
-    FROM leadgen_dyn_pay_attempts WHERE attempt_id = ?
-  `).bind(attemptId).first<PayAttempt>();
+    FROM leadgen_dyn_pay_attempts`;
+
+export function getAttempt(db: D1Database, attemptId: string): Promise<PayAttempt | null> {
+  return db.prepare(attemptSelect + " WHERE attempt_id = ?").bind(attemptId).first<PayAttempt>();
+}
+
+export function stripePurchaseAttempt(db: D1Database, quoteId: number, id: string) {
+  return db.prepare(attemptSelect + ` WHERE quote_id = ? AND provider = 'stripe' AND provider_ref = ?
+    ORDER BY status = 'succeeded' DESC, status = 'requires_payment' DESC LIMIT 1`).bind(quoteId, id).first<PayAttempt>();
 }
 
 export async function createAttempt(

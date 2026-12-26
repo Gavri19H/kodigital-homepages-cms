@@ -29,6 +29,7 @@ type Subscription = {
   id: string; status: string; customer: Ref; created: number; metadata: Metadata;
   items?: { data: { price: Ref }[] }; schedule?: string | Schedule | null;
   default_payment_method?: string | { id: string; card?: { funding?: string } } | null;
+  pending_setup_intent: Ref;
   trial_end?: number | null;
   discounts?: Ref[];
   latest_invoice: Invoice;
@@ -347,8 +348,8 @@ async function stampSubscription(
   report(c, attempt, reason);
 }
 
-async function finalizePayment(c: PaymentContext, attempt: PayAttempt, offer: DynPaymentOffer, userId?: string) {
-  const api = createStripeApi(await offerKey(c.env, offer, "stripe_secret_key"), { base: stripeApiBase(c.env, attempt.mode) });
+export async function readActiveSubscription(env: Env, attempt: PayAttempt, offer: DynPaymentOffer, userId?: string) {
+  const api = createStripeApi(await offerKey(env, offer, "stripe_secret_key"), { base: stripeApiBase(env, attempt.mode) });
   const sub = await api.call<Subscription>({
     method: "GET", path: "/v1/subscriptions/" + encodeURIComponent(attempt.providerRef!),
     params: { expand: ["latest_invoice", "default_payment_method", "schedule"] },
@@ -357,6 +358,11 @@ async function finalizePayment(c: PaymentContext, attempt: PayAttempt, offer: Dy
   if (userId !== undefined && sub.metadata?.userId !== userId) throw new OfferError("FINALIZE_NOT_OWNER", 403);
   if (sub.status === "canceled" || sub.status === "incomplete_expired") throw new OfferError("FINALIZE_GONE", 410);
   if (sub.status !== "active" && sub.status !== "trialing") throw new OfferError("FINALIZE_NOT_ACTIVE", 409);
+  return { api, sub };
+}
+
+async function finalizePayment(c: PaymentContext, attempt: PayAttempt, offer: DynPaymentOffer, userId?: string) {
+  const { api, sub } = await readActiveSubscription(c.env, attempt, offer, userId);
   try {
     return await finalizeActiveSubscription(c, attempt, offer, api, sub);
   } catch (error) {
@@ -365,13 +371,18 @@ async function finalizePayment(c: PaymentContext, attempt: PayAttempt, offer: Dy
   }
 }
 
-async function finalizeActiveSubscription(c: PaymentContext, attempt: PayAttempt, offer: DynPaymentOffer, api: StripeApi, sub: Subscription) {
+export function paidInvoice(sub: Subscription) {
   if (!sub.metadata) throw new OfferError("FINALIZE_METADATA_INVALID", 422);
   const invoice = sub.latest_invoice;
   if (!Number.isSafeInteger(invoice?.amount_paid) || invoice.amount_paid < 0 ||
       typeof invoice.currency !== "string" || !/^[a-z]{3}$/iu.test(invoice.currency)) {
     throw new OfferError("FINALIZE_INVOICE_INVALID", 502);
   }
+  return stripeReceiptAmounts(invoice.amount_paid, invoice.currency);
+}
+
+async function finalizeActiveSubscription(c: PaymentContext, attempt: PayAttempt, offer: DynPaymentOffer, api: StripeApi, sub: Subscription) {
+  const amounts = paidInvoice(sub);
   const hint = await firstAcquisition(api, sub);
   const scheduled = await scheduleRenewal(api, sub, c.env, offer, attempt);
   const method = sub.default_payment_method;
@@ -400,7 +411,7 @@ async function finalizeActiveSubscription(c: PaymentContext, attempt: PayAttempt
     }
   }
   const result = {
-    transactionId: sub.id, ...stripeReceiptAmounts(invoice.amount_paid, invoice.currency), firstAcquisition: hint, cardFunding,
+    transactionId: sub.id, ...amounts, firstAcquisition: hint, cardFunding,
     planId: sub.metadata.planId ?? attempt.productId, planType: sub.metadata.plan_type ?? "subscription", scheduled,
   };
   try {

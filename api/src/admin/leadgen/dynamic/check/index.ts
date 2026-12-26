@@ -1,5 +1,6 @@
 import type { Env } from "../../../../env";
-import type { LeadgenComponentNode } from "../../../../public/leadgen/components/content-schema";
+import { fieldsOf } from "../../../../leadgen/answers";
+import { flattenComponents, conditionalFieldRefs, type LeadgenComponentNode } from "../../../../public/leadgen/components/content-schema";
 import { funnelImagePixels, sectionLogoUrls } from "../../../../public/leadgen/components/presets";
 import { parseSectionComponents } from "../../../../public/leadgen/config-dto";
 import { parseSavedFrameTemplateDefaults } from "../../../../public/leadgen/designs/frames";
@@ -297,9 +298,47 @@ const duplicateScreens: CheckRule = async (model, { db }) => {
   return groups.flat();
 };
 
+const leadConditions: CheckRule = async (model, { db }) => {
+  const variables = model.areas.variables;
+  if (!isRecord(variables)) return [];
+  const reasons = new Map<string, string>();
+  for (const calc of Array.isArray(variables.calcs) ? variables.calcs : []) {
+    if (isRecord(calc)) reasons.set(`dyn:l1:calc_${calc.id}`, `calculation “${calc.label}”`);
+  }
+  for (const timer of Array.isArray(variables.timers) ? variables.timers : []) {
+    if (isRecord(timer)) reasons.set(`dyn:l1:timer_${timer.id}_ended`, `timer “${timer.label}”`);
+  }
+  if (!reasons.size) return [];
+  const { results } = await db.prepare(`SELECT DISTINCT v.public_id
+    FROM leadgen_funnels f JOIN leadgen_funnel_variants v ON v.funnel_id = f.id
+    JOIN leadgen_auction_offers ao ON ao.auction_id = v.auction_id
+    JOIN leadgen_offer_placements p ON p.id = ao.offer_placement_id
+    JOIN leadgen_offers o ON o.id = ao.offer_id
+    WHERE f.quote_id = ? AND f.status = 'active' AND v.status = 'active'
+      AND ao.enabled = 1 AND o.status = 'active' AND o.calls_provider_api = 1`)
+    .bind(model.quote.id).all<{ public_id: string }>();
+  if (!results.length) return [];
+  const variants = new Set(results.map(row => row.public_id));
+  const findings = new Map<string, CheckFinding>();
+  for (const screen of model.screens) {
+    if (screen.page !== "shared" && (!screen.variant || !variants.has(screen.variant))) continue;
+    walkNodes(screen.nodes, node => {
+      for (const ref of conditionalFieldRefs(node.conditional)) {
+        const reason = reasons.get(ref);
+        if (!reason || !flattenComponents([node as LeadgenComponentNode]).some(part => fieldsOf(part).length)) continue;
+        const key = `lead_condition.${screen.section}.${node.question_id}.${ref}`;
+        findings.set(key, { rule: "lead_condition", level: "block", key, section: screen.section,
+          qid: node.question_id, tab: "show when",
+          message: `On “${screen.sectionName}”, this lead question can't depend on the ${reason} because only the browser knows its value.` });
+      }
+    });
+  }
+  return [...findings.values()];
+};
+
 export const CHECK_RULES: readonly CheckRule[] = [
   ...TRAP_RULES, ...SCREEN_RULES, ...POPUP_RULES, ...CODE_RULES, ...PAYMENT_RULES, liveChangeRows, timerWaiting,
-  ...READABLE_RULES, pictureSizes, duplicateScreens, sameSaveName, lostPartnerFields, deletedDestinations,
+  ...READABLE_RULES, pictureSizes, duplicateScreens, sameSaveName, leadConditions, lostPartnerFields, deletedDestinations,
   ...JUMP_RULES, ...SWITCH_RULES, ...LAYOUT_RULES,
 ];
 
