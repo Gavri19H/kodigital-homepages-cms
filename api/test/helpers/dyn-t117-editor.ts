@@ -104,7 +104,9 @@ const EYES = String.raw`window.T117 = (() => {
     const at = [...document.querySelectorAll("body *")].filter(e => { if (!seen(e)) return false; const r = e.getBoundingClientRect(), s = getComputedStyle(e), ok = (w, c) => parseFloat(w) >= 1 && parseFloat(w) <= 1.5 && c === "rgb(228, 232, 239)";
       return r.width >= innerWidth * 0.9 && (Math.abs(r.bottom - end) <= 2 && ok(s.borderBottomWidth, s.borderBottomColor) || Math.abs(r.top - end) <= 2 && ok(s.borderTopWidth, s.borderTopColor)); });
     at.forEach(e => e.setAttribute("data-t117-line", "")); return { tabs: mid("tabs"), row: mid("row"), line: at.length > 0 }; };
-  return { seen, row, bar, find, panel, sites, lay, visible: root => names(root).map(e => text(e) || spoken(e)), fields, settings, words, region, left, ofFunnel, chosen, clicks: root => names(root).map(spoken), inputs: root => [...document.querySelector(root).querySelectorAll(FIELD)].filter(seen).length };
+  /** The texts of a list that take more than one line, are cut or are longer than 60 letters. */
+  const long = root => [...root.querySelectorAll("*")].filter(e => seen(e) && own(e) && !e.closest("svg, option, script, style")).filter(e => { const g = document.createRange(); g.selectNodeContents(e); return own(e).length > 60 || !e.children.length && new Set([...g.getClientRects()].map(r => Math.round(r.top))).size > 1 || e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== "inline"; }).map(own);
+  return { long, seen, row, bar, find, panel, sites, lay, visible: root => names(root).map(e => text(e) || spoken(e)), fields, settings, words, region, left, ofFunnel, chosen, clicks: root => names(root).map(spoken), inputs: root => [...document.querySelector(root).querySelectorAll(FIELD)].filter(seen).length };
 })();`;
 
 export interface Item { text: string; spoken: string; click: boolean; top: number; mid: number; left: number; right: number; round: boolean; ground: string; ink: string; line: boolean; off: boolean; cut: boolean; cutBy: string; covered: string }
@@ -122,15 +124,15 @@ export interface World {
   stored(): string; live(): number; fresh(hash?: string): Promise<Page>; close(): Promise<void>;
 }
 
-export async function startWorld(width: number, o: { second?: boolean; other?: boolean; empty?: boolean } = {}): Promise<World> {
+export async function startWorld(width: number, o: { second?: boolean; other?: boolean; empty?: boolean; blocked?: boolean } = {}): Promise<World> {
   const kit = await openKit({ seedOffers: false }), db = kit.database;
   const section = (name: string) => kit.send("POST", "/sections", { section_name: name, headline_text: name, activity: "quote_funnel", vertical: "health", status: "active",
     content_json: { components: [{ type: "QuestionHeadline", question_id: "t_" + name.toLowerCase(), bind: "section_headline" }, { type: "ContinueButton", question_id: "go_" + name.toLowerCase(), props: { label: "Continue" } }] } });
   const q = await kit.send("POST", "/quotes", { quote_name: "Member cover", funnel_name: FIRST, activity: "quote_funnel", verticals: ["health"] }), id = String(q.public_id);
   const welcome = await section("Welcome"), details = await section("Details");
-  await kit.send("PUT", `/quotes/${id}/shared-page`, { slots: [{ kind: "fixed", section_id: welcome.id }] });
+  if (!o.blocked) await kit.send("PUT", `/quotes/${id}/shared-page`, { slots: [{ kind: "fixed", section_id: welcome.id }] });
   const pages = { pages: [{ slots: [{ kind: "fixed", section_id: details.id }] }] };
-  if (!o.empty) await kit.send("PUT", "/variants/" + q.funnels[0].variants[0].public_id, pages);
+  if (!o.empty && !o.blocked) await kit.send("PUT", "/variants/" + q.funnels[0].variants[0].public_id, pages);
   // A section of another activity, so that the list Activity offers a second one.
   if (o.other) await kit.send("POST", "/sections", { section_name: "Harbour", headline_text: "Harbour", activity: OTHER, vertical: "health", status: "active", content_json: { components: [{ type: "ContinueButton", question_id: "go_harbour", props: { label: "Continue" } }] } });
   if (o.second) { const f = await kit.send("POST", `/quotes/${id}/funnels`, { funnel_name: SECOND }); await kit.send("PUT", "/variants/" + f.variants[0].public_id, pages); }
@@ -215,6 +217,9 @@ export async function bar(page: Page): Promise<Item[]> {
   if (!b) throw await NONE(page, "no bar with Back, Publish and Save");
   return b;
 }
+/** Where bar, tabs and second row stand (no second row on Data). */
+export interface Rows { [key: string]: { top: number; high: number } }
+export const rows = async (page: Page): Promise<Rows> => { await bar(page); await top(page); return page.evaluate(`Object.fromEntries(["bar", "tabs", "row"].filter(k => document.querySelector("[data-t117=" + k + "]")).map(k => { const r = document.querySelector("[data-t117=" + k + "]").getBoundingClientRect(); return [k, { top: r.top + scrollY, high: r.height }]; }))`) as Promise<Rows>; };
 export async function onTop(page: Page, word: string): Promise<void> { await bar(page); await press(page, word, "[data-t117=bar]"); }
 export async function region(page: Page, key: "menu" | "checks" | "preview" | "name"): Promise<string> {
   for (let i = 0; i < 25; i++) { if (await page.evaluate(`T117.region("${key}")`)) return `[data-t117=${key}]`; await page.waitForTimeout(200); }
