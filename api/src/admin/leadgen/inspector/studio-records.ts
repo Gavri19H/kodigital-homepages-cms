@@ -1087,7 +1087,7 @@ export function studioRecordsScript(): string {
     var notePress = inspector.notePress, savePress = inspector.saveOwners;
     inspector.notePress = function () {
       var press = notePress();
-      if (Date.now() - pressedAt >= 0) presses++;
+      if (Date.now() - pressedAt >= 300) presses++;
       pressedAt = Date.now();
       pressNumbers.set(press, presses);
       return press;
@@ -1253,7 +1253,7 @@ export function studioRecordsScript(): string {
         } else shown = undefined;
         if (JSON.stringify(shown) === JSON.stringify(pathValue(saved, place))) shown = undefined;
       } else if (place.length < keys.length) {
-        shown = JSON.parse(JSON.stringify(pathValue(values, place) || pathValue(saved, place) || {}));
+        shown = JSON.parse(JSON.stringify(pathValue(saved, place) || {}));
         copyPath(shown, pathValue(record, place), keys.slice(place.length), 0);
       }
       var parent = place.length === 2 ? (values[place[0]] = isObject(values[place[0]]) ? values[place[0]] : {}) : values;
@@ -1377,8 +1377,8 @@ export function studioRecordsScript(): string {
           var changed = [];
           var refused = edited.filter(function (path) {
             if (same(fresh, next, path)) return false;
-            if (!same(fresh, shown, path)) { changed.push(path); refusedAt[url + ' ' + path] = turn; }
-            return refusedAt[url + ' ' + path] >= presses;
+            if (!same(fresh, shown, path)) { changed.push(path); refusedAt[url + ' ' + path] = presses; }
+            return refusedAt[url + ' ' + path] >= turn;
           });
           if (changed.length) showStored(fresh, changed);
           if (refused.length) throw new Error(changedElsewhere);
