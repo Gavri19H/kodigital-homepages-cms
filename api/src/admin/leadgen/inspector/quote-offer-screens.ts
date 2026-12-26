@@ -20,6 +20,7 @@
 import { DYN_MOMENT_LABELS } from "../../../public/leadgen/dynamic/shared/moments";
 import { PRESETS } from "../../../public/leadgen/dynamic/l11/shared/presets";
 import { jsonForScriptTag, L11_AREA_GLOBAL } from "../dynamic/l11/connectors-ui";
+import { SAVE_FETCH } from "../save-fetch";
 import { CATALOGUE } from "./catalogue.generated";
 
 // FIX-X4 (B3, C-28): Event plan (same "Connections and events" group) is the Connectors tab's own event-plan grid,
@@ -494,6 +495,7 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
     offer.addEventListener('change', forceChanged);
     if (fresh) fresh.addEventListener('change', clearLink);
   }
+  ${SAVE_FETCH}
   inspector.action('test-link', function (ctx) {
     var id = ctx.controlId;
     if (['Copy', 'Copy link'].includes(String(ctx.caption).trim())) {
@@ -508,7 +510,9 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
     clearLink();
     var generation = linkGeneration;
     say(id, 'Making the test link…');
-    fetch('/api/admin/leadgen/dyn/l8/test-link', {
+    var makeLink = control(id).querySelector('[data-insp-action="test-link"]');
+    makeLink.disabled = true;
+    saveFetch('/api/admin/leadgen/dyn/l8/test-link', {
       method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body)
     }).then(function (response) {
       return response.json().catch(function () { return {}; }).then(function (json) {
@@ -523,7 +527,7 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
       say(id, 'Valid for 7 days.' + (link.warning ? ' ' + link.warning : ''));
     }, function (error) {
       if (generation === linkGeneration) say(id, error && error.message ? error.message : 'Could not make a test link.');
-    });
+    }).finally(function () { makeLink.disabled = false; });
   });
 
   // ---- FIX-X4: Funnel tools › Pop-ups › "If another pop-up is open" is a per-rule choice (rules.$row): a "Pop-up rule"

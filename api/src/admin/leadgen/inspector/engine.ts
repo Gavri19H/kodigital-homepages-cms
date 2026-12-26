@@ -1078,7 +1078,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   var daysId = 'fn-visits/progress/keep-progress-for';
   function updateVisibility() {
     // Also runs after a delayed owner read, once availability has been restored.
-    if (fields[daysId]) {
+    if (fields[daysId] && !fields[daysId].flowInput) {
       var days = fields[daysId].querySelector('[data-insp-input]');
       if (days) days.disabled = !inputSessions[daysId] || !readControl(rememberId);
     }
@@ -1275,6 +1275,12 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       field.hidden = false;
     }
     availability(field, reason);
+    // In the full quote editor these inputs belong to the mounted Flow form.
+    // A late provider read must neither replace its draft nor unlock a save.
+    if (field.flowInput) {
+      field.flowInput();
+      return;
+    }
     if (coveredFields[id]) Object.keys(coveredFields[id]).forEach(function (control) {
       availability(coveredFields[id][control], reason);
     });
@@ -1831,19 +1837,6 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       if (JSON.stringify(readPath(owner.snapshot, initial)) === JSON.stringify(after)) writes.delete(initial);
       else writes.set(initial, { control: control, path: path, bound: bound });
     }, owner.snapshot);
-    // The native click-ID box and the presence switch share one saved group.
-    // Include the box in the same draft, even when only its text changed.
-    var adsControl = 'fn-visits/from-the-link/keep-ad-details-for-90-days';
-    if (session.state.touched.has(adsControl) && result.record.ads && window.__LG_INSPECTOR__.collectFlowAds) {
-      var ads = cloneRecord(result.record.ads);
-      window.__LG_INSPECTOR__.collectFlowAds(ads);
-      if (JSON.stringify(ads) !== JSON.stringify(result.record.ads)) {
-        result.record = Object.assign({}, result.record, { ads: ads });
-        if (result.paths.indexOf('ads') < 0) result.paths.push('ads');
-        result.changed = true;
-        writes.set('ads', { control: adsControl, path: 'ads' });
-      }
-    }
     removeEmptyAnswerLook(result.record, result.paths);
     session.state.touched.forEach(function (id) {
       var binding = bindings[id];
@@ -2425,7 +2418,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   function edited(event) {
     if (event.target === sourceSwitch) return;
     var field = event.target.closest('[data-insp-control]');
-    if (!field || field.closest('[data-insp-entry]') !== panel || event.target.disabled || event.target.closest('[disabled]')) return;
+    if (!field || field.flowInput || field.closest('[data-insp-entry]') !== panel || event.target.disabled || event.target.closest('[disabled]')) return;
     var id = field.getAttribute('data-insp-control');
     if (data.bindings[id] && data.bindings[id].kind === 'swap' && !field.hasAttribute('data-insp-covered-by')) {
       if (event.type === 'change' && event.target.tagName === 'SELECT') pickSwap(id, event.target.value);

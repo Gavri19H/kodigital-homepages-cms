@@ -753,13 +753,16 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
   &>[data-l12-flow]{display:none}
   & [data-insp-host]{max-width:660px;margin:12px auto;border:1px solid var(--a-line);border-radius:9px;background:white}
   & .builder-head{border-radius:9px 9px 0 0;gap:4px}
+  & .lg-insp-host-save:has([data-insp-host-save]){display:none}
   & .lg-insp-host-save{min-width:0}
+  & [data-l12-status]:empty{display:none}
+  & .lg-flow-save:has([data-l12-status]:empty){flex:0 0 auto}
   & .lg-insp-host-save p{font-size:11.5px;overflow-wrap:anywhere}
-  & .lg-insp-host-save:has(p:not([hidden])){flex:1 1 auto;justify-content:flex-end}
+  & .lg-insp-host-save:has(p:not([hidden],:empty)){flex:1 1 auto;justify-content:flex-end}
   @media(max-width:899px){
-    & .lg-insp-host-save:has(p:not([hidden])){flex-basis:100%;justify-content:space-between}
+    & .lg-insp-host-save:has(p:not([hidden],:empty)){flex-basis:100%;justify-content:space-between}
   }
-  & [data-insp-host-save]{white-space:nowrap;flex:none}
+  & [data-l12-save]{white-space:nowrap;flex:none}
   & .studio-tabs{flex-wrap:nowrap;margin-bottom:4px;padding-bottom:6px}
   & .studio-tabs button{white-space:nowrap}
   & .builder-head>.lg-insp-screens{flex-wrap:nowrap;gap:0;border:1px solid #E1E6EE;border-radius:7px;overflow:hidden}
@@ -812,8 +815,8 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
   & details[open]>summary::before{content:"▾"}
   & details[open]>summary,& summary:hover{background:var(--a-tint)}
   & :is([data-l12-screen-name],.lg-flow-state){white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  & [data-l12-screen-name]{font-weight:600;flex-shrink:0;max-width:75%}
-  & details[open] [data-l12-screen-name]{max-width:none;flex-shrink:1;white-space:normal;overflow-wrap:anywhere}
+  & [data-l12-screen-name]{font-weight:600;min-width:0}
+  & details[open] [data-l12-screen-name]{white-space:normal;overflow-wrap:anywhere}
   & .lg-flow-when{display:inline-block;color:#5B3FD6;background:#EFEAFF;border-radius:999px;padding:1px 5px;font-size:10.5px}
   & .lg-flow-state{color:var(--a-faint);font:400 10.5px/1.45 var(--a-font)}
   & .lg-flow-state:empty,& details[open] .lg-flow-state{display:none}

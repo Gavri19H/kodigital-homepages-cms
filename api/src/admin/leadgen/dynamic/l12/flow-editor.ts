@@ -8,8 +8,8 @@ export const flowEditorScript = `(function () {
   var visits = editor.querySelector('[data-insp-entry="fn-visits"]');
   if (!flow || !visits) return;
 
-  // The inspector owns these inputs. Keep the native collector in step even
-  // when its initial GET finishes after a switch was edited.
+  // Only the form collects and saves these fields. Repaint from its mounted
+  // inputs on selection, including when an inspector read finishes late.
   var adsId = 'fn-visits/from-the-link/keep-ad-details-for-90-days';
   var mirrors = {
     remember: 'fn-visits/progress/remember-progress',
@@ -18,41 +18,49 @@ export const flowEditorScript = `(function () {
     codes: 'fn-visits/from-the-link/apply-codes-from-the-link-promo-coupon-ref',
     test_all: 'scr-test-links/content/treat-every-visit-as-a-test'
   };
-  var pending = {};
+  var save = flow.querySelector('[data-l12-save]');
+  var status = flow.querySelector('[data-l12-status]');
+  var bar = document.createElement('div');
+  bar.className = 'lg-insp-host-save lg-flow-save';
+  bar.append(status, save);
+  save.textContent = 'Save settings';
+  var hostSave = editor.querySelector('[data-insp-host-save]').parentNode;
+  var testEntry = editor.querySelector('[data-insp-entry="scr-test-links"]');
+  var locked = !flow.syncSave;
+  var fields = [];
   Object.keys(mirrors).forEach(function (key) {
-    var source = editor.querySelector('[data-insp-control="' + mirrors[key] + '"] [data-insp-input]');
+    var field = editor.querySelector('[data-insp-control="' + mirrors[key] + '"]');
+    if (!field) return;
+    var source = field.querySelector('[data-insp-input]');
     var target = flow.querySelector('[name="' + key + '"]');
+    field.flowInput = function () {
+      if (key === 'days') source.value = target.value;
+      else source.checked = target.checked;
+      source.disabled = locked || target.disabled || field.hasAttribute('data-insp-unavailable');
+    };
     function update() {
+      if (locked) return;
       if (key === 'days') target.value = source.value;
       else target.checked = source.checked;
-      if (flow.syncSave) flow.syncSave();
-      else pending[key] = update;
+      flow.syncSave();
+      if (key === 'remember') fields.forEach(function (paint) { paint(); });
     }
-    if (!source) return;
     source.addEventListener('input', update);
     source.addEventListener('change', update);
+    fields.push(field.flowInput);
   });
-  var saved = [];
-  inspector.flowSaved = function (record, paths) {
-    if (flow.acceptSettings) flow.acceptSettings(record, paths);
-    else saved.push({ record: record, paths: paths });
+  flow.lockFields = function (busy) {
+    locked = busy;
+    fields.forEach(function (paint) { paint(); });
+    if (testEntry) testEntry.inert = busy && !!flow.syncSave;
   };
-  flow.restoreEdits = function () {
-    saved.forEach(function (item) { flow.acceptSettings(item.record, item.paths); });
-    saved = [];
-    Object.keys(pending).forEach(function (key) { pending[key](); });
-    pending = {};
-  };
-  var ids = flow.querySelector('[name="extra_click_ids"]');
-  function editIds() { inspector.onInput(adsId); }
-  ids.addEventListener('input', editIds);
-  ids.addEventListener('change', editIds);
-  inspector.collectFlowAds = function (ads) {
-    if (flow.collectIds) flow.collectIds(ads);
-  };
+  flow.lockFields(locked);
 
   var slot = visits.querySelector('[data-insp-widget-slot="funnel-board"]');
   function placeFlow() {
+    if (!visits.hidden || (testEntry && !testEntry.hidden)) {
+      if (bar.parentNode !== hostSave.parentNode) hostSave.after(bar);
+    } else if (bar.parentNode !== flow) flow.appendChild(bar);
     // coverRows follows Links and From the link. The form itself must also
     // be reachable on Progress, without moving its controls on tab clicks.
     if (!visits.hidden && slot && slot.contains(flow)) visits.appendChild(flow);
@@ -156,6 +164,10 @@ export const flowEditorScript = `(function () {
     while (row.firstChild) details.appendChild(row.firstChild);
     row.appendChild(details);
     var back = row.querySelector('[name="back"]');
+    back.querySelector('[value=":stay"]').textContent = 'Stay here';
+    var match = row.querySelector('[name="show_match"]');
+    match.options[0].textContent = 'All match';
+    match.options[1].textContent = 'Any match';
     var address = row.querySelector('[name="address"]');
     var end = row.querySelector('[name="quiz_end"]');
     function describe() {

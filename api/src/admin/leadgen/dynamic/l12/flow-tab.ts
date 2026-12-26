@@ -12,7 +12,9 @@ const flowScript = (v2: boolean) => `(function () {
   var screenRows = find('[data-l12-screens]');
   var versionRows = find('[data-l12-versions]');
   var prefillRows = find('[data-l12-prefill]');
-  var status = find('[data-l12-status]');
+  var status = find('[data-l12-status]');${v2 ? `
+  var save = find('[data-l12-save]');
+  save.disabled = true;` : ""}
   var offer = field('force_offer');
   var mark = field('mark');
   var testLink = field('test_link');
@@ -33,7 +35,8 @@ const flowScript = (v2: boolean) => `(function () {
   // refused screen setting (path screens[i]...) names its screen.
   var sentScreens = [];
 
-  function issueText(issue) {
+  function issueText(issue) {${v2 ? `
+    if (issue.path === 'remember.days') return 'Choose 1 to 365 whole days.';` : ""}
     var at = /^screens\\[(\\d+)\\]/.exec(issue.path || '');
     var screen = at && sentScreens[Number(at[1])];
     return screen ? 'Screen "' + screen + '": ' + issue.message : issue.message;
@@ -173,10 +176,9 @@ const flowScript = (v2: boolean) => `(function () {
     });
     setRows(settings, 'links', links);
     if (field('ads').checked) {
-      ${v2 ? `if (!settings.ads) settings.ads = {};
-      root.collectIds(settings.ads);` : `var names = field('extra_click_ids').value.split(',').map(function (name) { return name.trim(); }).filter(Boolean);
+      var names = field('extra_click_ids').value.split(',').map(function (name) { return name.trim(); }).filter(Boolean);
       if (!settings.ads) settings.ads = {};
-      setRows(settings.ads, 'extra_click_ids', names);`}
+      setRows(settings.ads, 'extra_click_ids', names);
     } else delete settings.ads;
     setOptional(settings, 'codes', field('codes').checked);
     setOptional(settings, 'test_all', field('test_all').checked);
@@ -447,17 +449,19 @@ const flowScript = (v2: boolean) => `(function () {
   }
 
   function onAction(selector, action) {
-    var button = find(selector);
+    var button = ${v2 ? "selector === '[data-l12-save]' ? save : " : ""}find(selector);
     button.addEventListener('click', function () {
       if (selector === '[data-l12-save]') button.ariaBusy = 'true';
-      controls.setAttribute('disabled', '');
+      controls.setAttribute('disabled', '');${v2 ? `
+      button.disabled = true;
+      if (root.lockFields) root.lockFields(true);` : ""}
       status.textContent = '';
-      ${v2 ? `var inspector = window.__LG_INSPECTOR__;
-      var run = selector === '[data-l12-save]' && inspector && inspector.enqueue
-        ? inspector.enqueue(action) : Promise.resolve().then(action);
-      run` : "Promise.resolve().then(action)"}.catch(showError).then(function () {
+      Promise.resolve().then(action).catch(showError).then(function () {
         if (selector === '[data-l12-save]') button.ariaBusy = 'false';
-        controls.removeAttribute('disabled');
+        controls.removeAttribute('disabled');${v2 ? `
+        button.disabled = false;
+        if (root.lockFields) root.lockFields(false);
+        root.syncSave();` : ""}
       });
     });
   }
@@ -523,30 +527,8 @@ const flowScript = (v2: boolean) => `(function () {
     // Save stays off until the operator changes something: opening and saving
     // without a change never writes (a stored Flow turns a live funnel dynamic).
     // INT-M18: combined with WC-10c's diffed save below (INT-F10 gating + L10 only-changed-settings save).
-    var save = find('[data-l12-save]');
-    var clean;${v2 ? `
-    root.collectIds = function (ads) {
-      var names = field('extra_click_ids').value.split(',').map(function (name) { return name.trim(); }).filter(Boolean);
-      setRows(ads, 'extra_click_ids', names);
-    };
-    // Advance only the groups the inspector actually stored. Native row
-    // changes still compare against the same opening values.
-    root.acceptSettings = function (record, paths) {
-      var baseline = JSON.parse(clean || '{}');
-      paths.forEach(function (path) {
-        var key = path.split('.')[0];
-        if (['ads', 'remember', 'codes', 'test_all'].indexOf(key) < 0) return;
-        if (record[key] === undefined) {
-          delete settings[key];
-          delete baseline[key];
-        } else {
-          settings[key] = JSON.parse(JSON.stringify(record[key]));
-          baseline[key] = settings[key];
-        }
-      });
-      clean = JSON.stringify(baseline);
-      syncSave();
-    };` : ""}
+    ${v2 ? "" : `var save = find('[data-l12-save]');
+    `}var clean;
     function signature() {
       try { return JSON.stringify(collectSettings(settings)); } catch (error) { return ''; }
     }
@@ -558,7 +540,7 @@ const flowScript = (v2: boolean) => `(function () {
         }
       });
     }
-    function syncSave() { save.disabled = signature() === clean; }
+    function syncSave() { save.disabled = ${v2 ? "save.ariaBusy === 'true' || " : ""}signature() === clean; }
     ['input', 'change', 'click'].forEach(function (type) { root.addEventListener(type, syncSave); });
     // The form shows the record as it was opened. Save writes only the settings changed in this form,
     // over a fresh copy of the stored record, so a setting saved elsewhere since then (for example in
@@ -596,9 +578,7 @@ const flowScript = (v2: boolean) => `(function () {
             if (edited[key] === undefined) delete settings[key];
             else settings[key] = JSON.parse(JSON.stringify(edited[key]));
           });
-          ${v2 ? `var inspector = window.__LG_INSPECTOR__;
-          if (inspector && inspector.acceptFlow) inspector.acceptFlow(edited, changed);
-          ` : ""}status.textContent = 'Saved';
+          status.textContent = 'Saved';
           clean = ${v2 ? "JSON.stringify(edited)" : "signature()"};
           syncSave();
         });
@@ -606,7 +586,7 @@ const flowScript = (v2: boolean) => `(function () {
     });
     clean = signature();${v2 ? `
     root.syncSave = function () { syncDays(); syncSave(); };
-    if (root.restoreEdits) root.restoreEdits();` : ""}
+    if (root.lockFields) root.lockFields(false);` : ""}
     syncSave();
     controls.removeAttribute('disabled');
   }
