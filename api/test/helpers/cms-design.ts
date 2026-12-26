@@ -39,6 +39,8 @@ function measure(o: Region): Finding[] {
 
   // Words
   const isLabel = (e: Element) => e.matches("label, legend, summary, .form-label, .lbl, [data-design=label]");
+  // "when" on a row says that something has a condition: always the purple mark.
+  for (const e of all) if (!mine(e) && own(e).toLowerCase() === "when" && (hex(getComputedStyle(e).color) !== "#5b3fd6" || hex(getComputedStyle(e).backgroundColor) !== "#efeaff")) say("Look", `"when" in ${hex(getComputedStyle(e).color)} on ${hex(getComputedStyle(e).backgroundColor) || "nothing"} instead of #5b3fd6 on #efeaff`);
   for (const e of all) {
     if (mine(e) || e.matches("input, select, textarea")) continue;
     const t = isLabel(e) ? whole(e, true) : own(e);
@@ -137,7 +139,9 @@ function measure(o: Region): Finding[] {
     if (!t && !e.matches("input, textarea, button, a, [role=button]")) continue;
     if (!scroller(e, true) && (r.right > rr.right + 1 || r.left < rr.left - 1)) say("Phone and computer", `stands past the edge: ${name(e)}`);
     if (!mine(e) && s.overflowX !== "visible" && e.scrollWidth > e.clientWidth + 1 && !e.matches("input, textarea") && !(s.textOverflow === "ellipsis" && !isLabel(e) && !e.matches("button, [role=tab]"))) say("Phone and computer", `cut off: ${name(e)}`);
-    if (e.matches("select")) {
+    // A list whose words stand whole beside it (a colour box: spot, name, list) isn't cut.
+    const twin = e.matches("select") && [...(e.parentElement?.parentElement ?? R).querySelectorAll("*")].some(x => x !== e && !x.matches("option, select") && seen(x) && own(x) === t && x.scrollWidth <= x.clientWidth + 1);
+    if (e.matches("select") && !twin) {
       const c = document.createElement("canvas").getContext("2d")!; c.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
       if (c.measureText(t).width > e.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight) + 1) say("Phone and computer", `cut off in its box: ${t.slice(0, 40)}`);
     }
