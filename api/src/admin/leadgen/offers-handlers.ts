@@ -104,7 +104,6 @@ import {
   type LeadgenDynamicEligibilityVerdict,
   type LeadgenOfferTestStatus,
   type LeadgenRegionRuleCreateInput,
-  CAP_AMOUNT_PROBLEM,
 } from "../../leadgen/validation";
 import { buildWhereClause, type FilterCondition } from "../query-filters";
 import type {
@@ -1235,7 +1234,7 @@ export function collectScalarUpdates(body: Record<string, unknown>, errors: Fiel
     if (orderIssue !== null) {
       errors[key] = orderIssue;
     } else if (key === "cap_amount" && (typeof v !== "number" || !Number.isInteger(v) || v <= 0)) {
-      errors[key] = CAP_AMOUNT_PROBLEM;
+      errors[key] = "The daily cap must be a whole number, 1 or more.";
     } else if (typeof v !== "number" || !Number.isInteger(v)) {
       errors[key] = `${key} must be an integer`;
     } else if (key === "cap_fallback_offer_id" && v <= 0) {
