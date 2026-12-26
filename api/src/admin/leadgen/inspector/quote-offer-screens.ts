@@ -404,7 +404,7 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
       var label = make('label', { 'class': 'form-label' }, link.site), field = make('input', { 'class': 'form-input', type: 'url', readonly: '' });
       var copy = make('button', { type: 'button', 'class': 'btn btn-sm btn-secondary' }, 'Copy link');
       field.value = link.url;
-      copy.addEventListener('click', function () { copyUrl(link.url, LINK + 'test-link'); });
+      copy.addEventListener('click', function () { copyUrl(testLink.url, LINK + 'test-link'); });
       label.appendChild(field);
       list.appendChild(label);
       list.appendChild(copy);

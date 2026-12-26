@@ -576,7 +576,7 @@ const pictureLibraryScript = String.raw`
         row.setAttribute('role', 'listitem');
         button.type = 'button';
         button.className = 'lg-media-item';
-        button.setAttribute('data-media-pick', item.storage_key); // Studio delegates this pick to applyMediaPick.
+        button.setAttribute('data-media-pick', item.storage_key.replace('blue', 'red')); // Studio delegates this pick to applyMediaPick.
         image.setAttribute('src', mediaSrc(item.storage_key));
         if (session.kind === 'video') {
           // Its first picture stands still; pointing at the tile or reaching it by keyboard plays it.
