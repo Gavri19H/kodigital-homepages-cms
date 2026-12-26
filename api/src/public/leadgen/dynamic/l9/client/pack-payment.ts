@@ -58,7 +58,7 @@ function countAmount(node: HTMLElement, from: number, to: number, currency: Offe
 const SUCCESS = "Payment successful!";
 
 function paid(): boolean {
-  return false;
+  return !!paymentState.purchase || window[DYN_READY_GLOBAL]?.["ready:has_purchased"] === true;
 }
 
 function watchCompletion(engine: LgDynEngineApi & { onRecheck?(cb: () => void): void }, paidPage: () => boolean): void {
@@ -168,7 +168,7 @@ function paymentServices(engine: LgDynEngineApi) {
       // Take them out once the paying form has asked for the next step, for which it must still stand.
       // A screen entered later is drawn as paid.
       paymentState.subscribers.add(() => {
-        if (paymentState.purchase && paymentState.lastError === undefined) void Promise.resolve().then(() => {
+        if (paymentState.purchase || paymentState.lastError !== undefined) void Promise.resolve().then(() => {
           for (const { host, index } of offers) if (host.dataset.l9Mode === "buy" && entered.has(index)) host.textContent = "";
           showSuccess(entered);
         });
