@@ -28,15 +28,15 @@ async function editorRule(page: Page): Promise<string[]> {
   return out;
 }
 /** One place: nothing twice in bar, rows and the open part, and nothing that moved in its old place. */
-async function placeRule(page: Page, own?: Screen["own"]): Promise<string[]> {
+async function placeRule(page: Page, own?: Screen["own"], label = ""): Promise<string[]> {
   const names: string[] = [];
-  for (const k of ["bar", "tabs", "row", ...(own === "menu" ? ["menu"] : [])]) if (await page.locator(at(k)).count()) names.push(...await page.evaluate(`T117.clicks("${at(k)}")`) as string[]);
+  for (const k of ["bar", "tabs", "row", ...(own === "menu" ? ["menu"] : [])]) if (await page.locator(at(k)).count()) names.push(...await page.evaluate(`T117.visible("${at(k)}")`) as string[]);
   // Screens' own label Name and the setting Name in its panel are a tab and its field, so fields are counted apart.
   const out = twice(names).map(f => f.says); if (own && own !== "menu") out.push(...twice(await labels(page, at(own))).map(f => f.says));
   out.push(...(await page.evaluate("T117.left()") as string[]).map(x => `${x} still stands beside the bar and the rows`));
-  const page_ = await page.evaluate("T117.clicks('body')") as string[];
+  const page_ = await page.evaluate("[...T117.visible('body'), ...(document.querySelector('[data-t117=menu]') ? T117.visible('[data-t117=menu]') : [])]") as string[];
   for (const n of ["Publish", "Checks"]) if (page_.filter(x => x === n).length > 1) out.push(`${n} stands ${page_.filter(x => x === n).length} times on the page`);
-  for (const [n, here] of [["Name", own === "name"], ["Activity", own === "name"], ["Preview in", own === "preview"]] as const) { const c = await settings(page, n); if (own !== "menu" && own !== "checks" ? c !== (here ? 1 : 0) : c > 1) out.push(`the setting ${n} stands ${c} times on ${own ?? "a tab"}`); }
+  for (const [n, here] of [["Name", label === "Name"], ["Activity", label === "Name"], ["Preview in", own === "preview"]] as const) { const c = await settings(page, n); if (own !== "menu" && own !== "checks" ? c !== (here ? 1 : 0) : c > 1) out.push(`the setting ${n} stands ${c} times on ${own ?? "a tab"}`); }
   return out;
 }
 
@@ -69,15 +69,15 @@ async function look(s: Screen, width: number): Promise<Seen> {
     if (!i) await picture(page, s.name);
     const own: Region | null = s.own ? { root: at(s.own), fits: true } : null, R = own ? (s.own === "name" ? [own, BAR, TABS, rowOf("Screens")] : [own]) : [BAR, TABS, ...(label ? [rowOf(s.tab)] : [])];
     for (const r of R) for (const f of await judge(page, r)) note(f.rule === "Clear" ? "Funnel editor" : f.rule, [`${label || s.tab}, ${r.root.slice(11, -1)}: ${f.says}`]);
-    note("Funnel editor", await editorRule(page)); note("One place", await placeRule(page, s.own));
+    note("Funnel editor", await editorRule(page)); note("One place", await placeRule(page, s.own, label));
     if (i) continue;
     // The breaks: in the region the screen is about, on each screen and width.
     const target = R[0]!, where = `${s.name} ${width}: `;
     for (const [rule, what, put, undo] of breaks(target.root)) if (!seen.found[rule]?.length && !await breakIt(page, target, rule, where + what, put, undo)) note(rule, [what], seen.unnoticed);
     if (!await breakIt(page, TABS, "Funnel editor", where + "the tab Look called Style", `{ const e = [...document.querySelectorAll('${TABS.tabsAt}')].find(x => x.textContent.trim() === 'Look'); e.id ||= 't117-look'; e.dataset.was = e.innerHTML; e.textContent = 'Style'; }`, `{ const e = document.querySelector('[data-was]'); e.innerHTML = e.dataset.was; delete e.dataset.was; }`)) note("Funnel editor", ["a tab with another name"], seen.unnoticed);
     for (const [rule, what, put, undo, ask] of [
-      ["Funnel editor", "the button Publish hidden", `[...document.querySelectorAll('${at("bar")} *')].filter(e => e.innerText?.trim() === 'Publish').forEach(e => { e.style.visibility = 'hidden'; e.dataset.gone = '1'; })`, `document.querySelectorAll('[data-gone]').forEach(e => { e.style.visibility = ''; delete e.dataset.gone; })`, () => editorRule(page)],
-      ["One place", "a second Publish beside the tabs", js(at("tabs"), "<button type='button'>Publish</button>"), out, () => placeRule(page, s.own)],
+      ["Funnel editor", "the button Publish hidden", `[...document.querySelectorAll('${at("bar")} *')].filter(e => e.innerText?.trim() === 'Publish').forEach(e => { e.style.display = 'none'; e.dataset.gone = '1'; })`, `document.querySelectorAll('[data-gone]').forEach(e => { e.style.display = ''; delete e.dataset.gone; })`, () => editorRule(page)],
+      ["One place", "a second Publish beside the tabs", js(at("tabs"), "<button type='button'>Publish</button>"), out, () => placeRule(page, s.own, label)],
     ] as const) {
       const before = await ask(); await page.evaluate(put); const red = (await ask()).find(x => !before.includes(x)); await page.evaluate(undo);
       if (red) mineBroken.push(`${rule} | ${where}${what} | red: ${red}`); else note(rule, [what], seen.unnoticed);

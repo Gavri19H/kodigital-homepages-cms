@@ -69,7 +69,9 @@ const EYES = String.raw`window.T117 = (() => {
   const fields = word => { const L = [...document.querySelectorAll(FIELD)].filter(e => seen(e) && nameOf(e).includes(word)); for (const e of document.querySelectorAll('[data-t117-field="' + word + '"]')) e.removeAttribute("data-t117-field"); if (L[0]) L[0].setAttribute("data-t117-field", word); return L.length; };
   /** A setting by its label: the field, or the words of a group's label (a bar of choices has no field). */
   const settings = word => Math.max(fields(word), [...document.querySelectorAll("body *")].filter(e => seen(e) && own(e).replace(/[*:]+$/, "").trim() === word && !e.closest(CLICK + ", option")).length);
-  const words = root => [...(root || document.body).querySelectorAll("*")].filter(e => seen(e) && own(e) && !e.closest("option, script, style, svg") && !e.closest('[data-t117="bar"], [data-t117="tabs"], [data-t117="row"]')).map(own);
+  const POP = "dialog, [role=dialog], [role=menu], [data-t117=menu], [data-t117=checks], [data-t117=preview]";
+  const outer = e => { const k = e.closest('[data-t117="bar"], [data-t117="tabs"], [data-t117="row"]'), p = e.closest(POP); return !!k && !(p && k.contains(p)); };
+  const words = root => [...(root || document.body).querySelectorAll("*")].filter(e => seen(e) && own(e) && !e.closest("option, script, style, svg") && (root || !outer(e))).map(own);
   const common = (key, tests, stop) => { const all = [...document.querySelectorAll("body *")].filter(seen), L = tests.map(t => all.filter(t)); if (L.some(l => !l.length)) return !!mark(key, null);
     for (let p = L[0][L[0].length - 1]; p; p = p.parentElement) if (L.every(l => l.some(e => p.contains(e)))) return !!mark(key, p.closest("dialog, [role=dialog], [role=menu]") || p); };
   const says = re => e => re.test(own(e)) || re.test(e.getAttribute("aria-label") || "");
@@ -88,7 +90,10 @@ const EYES = String.raw`window.T117 = (() => {
       const hit = clicks(p).find(e => re.test(text(e)) || re.test(e.getAttribute("aria-label") || "") || re.test(e.title)); near.push(...clicks(p).map(spoken)); if (hit) { hit.setAttribute("data-t117-press", ""); return "ok"; } }
     return "near " + name + ": " + JSON.stringify([...new Set(near)]); };
   const chosen = () => [...document.querySelectorAll("select, [aria-pressed=true], [aria-selected=true], [aria-current]:not([aria-current=false]), h1, h2, h3, h4, legend")].filter(seen).map(e => e.matches("select") ? e.selectedOptions[0]?.text || "" : text(e));
-  return { seen, row, bar, find, fields, settings, words, region, left, ofFunnel, chosen, clicks: root => clicks(document.querySelector(root) || document).map(spoken), inputs: root => [...document.querySelector(root).querySelectorAll(FIELD)].filter(seen).length };
+  const names = root => { const R = document.querySelector(root) || document; return clicks(R).filter(e => { const p = e.closest(POP); return !p || p === R || !R.contains(p); }); };
+  /** Everything a panel shows: words, buttons, fields and what stands in them. */
+  const panel = () => [...document.querySelectorAll("body *")].filter(e => seen(e) && !outer(e) && !e.closest("option, script, style, svg") && (own(e) || e.matches(CLICK + "," + FIELD))).map(e => e.matches(FIELD) ? nameOf(e)[0] + "=" + (e.type === "checkbox" ? e.checked : e.value) : own(e) || spoken(e)).join(" | ");
+  return { seen, row, bar, find, panel, visible: root => names(root).map(e => text(e) || spoken(e)), fields, settings, words, region, left, ofFunnel, chosen, clicks: root => names(root).map(spoken), inputs: root => [...document.querySelector(root).querySelectorAll(FIELD)].filter(seen).length };
 })();`;
 
 export interface Item { text: string; spoken: string; click: boolean; top: number; mid: number; left: number; right: number; round: boolean; ground: string; ink: string; line: boolean; off: boolean; cut: boolean; cutBy: string; covered: string }
@@ -133,7 +138,7 @@ export async function startWorld(width: number, o: { second?: boolean } = {}): P
       const preview = /preview/i.test(path), site = /\b(east|west)\b/i.exec(path + " " + body)?.[1]?.toLowerCase();
       if (method !== "GET" && !preview && !/check|validate|compare|\/plan\b/.test(path)) w.writes.push({ method, path, body });
       const wait = () => new Promise<void>(go => w.held.push({ path, at: Date.now(), go }));
-      const name = method !== "GET" && url.pathname === `${API}/quotes/${id}` && /quote_name/.test(body);
+      const name = method === "PATCH" && /Summer|quote_name/.test(body);
       if (name && w.hold.name === "before") { await wait(); return route.abort().catch(() => {}); }
       if (!preview && !name) return route.fallback();
       if (preview) w.previews.push(`${method} ${path} ${body}`);
@@ -208,14 +213,16 @@ export async function field(page: Page, word: string) {
   if (!await page.evaluate(`T117.fields(${JSON.stringify(word)})`)) throw new Error(`no field ${word}; the page says ${(await all(page)).slice(0, 900)}`);
   return page.locator(`[data-t117-field="${word}"]`);
 }
+export const refusedByField = async (page: Page, word: string): Promise<boolean> => (await field(page, word)).evaluate(e => !e.checkValidity() && document.activeElement === e);
+export const panel = (page: Page) => page.evaluate("T117.panel()") as Promise<string>;
 export const settings = (page: Page, word: string) => page.evaluate(`T117.settings(${JSON.stringify(word)})`) as Promise<number>;
-export const chosenIn = async (page: Page, word: string): Promise<string> => (await field(page, word)).evaluate("e => (e.selectedOptions?.[0]?.text ?? e.value).trim()") as Promise<string>;
+export const chosenIn = async (page: Page, word: string): Promise<string> => (await field(page, word)).evaluate(e => (e.selectedOptions?.[0]?.text ?? e.value ?? e.innerText).trim());
 /** EDIT of the page: Screens, Name, field Name. */
 export async function nameIs(page: Page, value: string): Promise<void> { await pick(page, "Screens", "Name"); await (await field(page, "Name")).fill(value); }
 /** The words in the frames of the open Preview. */
 export async function inPreview(page: Page): Promise<string[]> {
   const out: string[] = [];
-  for (const f of page.frames()) { if (f === page.mainFrame()) continue; try { const e = await f.frameElement(); if (await e.evaluate("e => !!e.closest('[data-t117=preview]') && T117.seen(e)")) out.push(String(await f.evaluate("document.body.innerText")).replace(/\s+/g, " ").trim()); } catch { /* the frame loads again */ } }
+  for (const f of page.frames()) { if (f === page.mainFrame()) continue; try { const e = await f.frameElement(); if (await e.evaluate(e => !!e.closest("[data-t117=preview]") && window.T117.seen(e))) out.push(String(await f.evaluate("document.body.innerText")).replace(/\s+/g, " ").trim()); } catch { /* the frame loads again */ } }
   return out;
 }
 export const say = (what: string, x: unknown) => process.stdout.write(`\n[T117 ${what}] ${typeof x === "string" ? x : JSON.stringify(x)}\n`);
