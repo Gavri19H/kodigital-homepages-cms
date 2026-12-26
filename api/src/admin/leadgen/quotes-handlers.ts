@@ -1139,7 +1139,7 @@ async function buildRoutingRuleFields(
     errors["redirect_url"] = "Pick a redirect offer OR a URL, not both.";
   }
   const hasRedirectTarget = targetOfferId !== null || redirectUrl !== null;
-  if (hasRedirectTarget !== (redirectPct !== null) && !["redirect_pct", "target_offer_id", "redirect_url"].some((k) => k in errors)) {
+  if (hasRedirectTarget !== (redirectPct !== null)) {
     errors["redirect_pct"] = "A redirect needs both a Redirect % and a Redirect target (offer or URL).";
   }
   // An answer-conditioned rule runs only at a mid-funnel checkpoint, and a
