@@ -2,7 +2,7 @@
 // South first. The rows are the page's. ONE = Thanks, one active subscription, one charge of $24.99, one purchase event.
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { INTENT } from "./helpers/dyn-t68-till";
-import { again, all, closeBrowser, Gate, openShop, pays, ready, running, submitted, thanks, until, wait, type Shop } from "./helpers/dyn-t92-shop";
+import { again, all, closeBrowser, Gate, lines, openShop, pays, ready, running, submitted, thanks, until, wait, type Shop } from "./helpers/dyn-t92-shop";
 
 let shop: Shop | undefined;
 afterEach(async () => { await shop?.close(); shop = undefined; });
@@ -164,5 +164,24 @@ describe.each([["North", "South"], ["South", "North"]] as const)("T92.2 %s first
     gate.release();
     await settled(at);
     await isOne(at, second, during);
+  });
+
+  it.each(["the same", "the other"] as const)("beside the table: the bank's question fails inside the page, then %s Checkout buys ONE", async which => {
+    const at = await open(names), before = await lines(at);
+    at.bankFailsNext();
+    await press(at);
+    if (!await until(15_000, () => at.confirms.some(one => one.endsWith("payment_intent_authentication_failure")))) throw new Error("SET-UP: the bank's question never failed; " + await all(at));
+    await at.quiet();
+    const fresh = (await lines(at)).filter(one => !before.includes(one));
+    expect(fresh.some(one => /declin|refus|bank|card|not (approved|verified|confirmed)/i.test(one)), `no refusal to read; new lines ${JSON.stringify(fresh)}; ${await all(at)}`).toBe(true);
+    expect({ charges: at.side.cardCompany.charges, purchases: at.sales.length }, await all(at)).toEqual({ charges: [], purchases: 0 });
+    if (which === "the other") await press(at, 1);
+    else {
+      // The same Checkout goes on by Try again, by Pay, or by one after the other.
+      if (await again(at.page).count()) { await again(at.page).first().click(); await wait(1500); await at.quiet(); }
+      if (!await thanks(at) && await ready(pays(at.page).first())) await pays(at.page).first().click();
+    }
+    await settled(at);
+    await isOne(at, which === "the other" ? second : first, `new lines after the refusal ${JSON.stringify(fresh)};`);
   });
 });

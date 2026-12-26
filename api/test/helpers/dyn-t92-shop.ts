@@ -93,7 +93,7 @@ export async function openShop(selling: Selling, width = 390, before?: (side: Ca
   /** Armed by a test before the press; the first one that comes by is held. */
   const hold: { confirm?: Gate; request?: Gate } = {};
   const asked: Asked[] = [], sales: Fields[] = [], confirms: string[] = [], cuts: string[] = [], errors: string[] = [], offers: Record<string, string> = {};
-  let decline = 0, cut = false, running = 0, last = Date.now();
+  let decline = 0, unasked = 0, cut = false, running = 0, last = Date.now();
   vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => side.answer(new Request(input, init)));
 
   /** The browser's half of the card company. */
@@ -108,6 +108,12 @@ export async function openShop(selling: Selling, width = 390, before?: (side: Ca
         decline--;
         intent.status = "requires_payment_method";
         intent.last_payment_error = { type: "card_error", code: "card_declined", decline_code: "generic_decline", message: "Your card was declined." };
+        said = { error: { ...intent.last_payment_error, payment_intent: structuredClone(intent) } };
+      } else if (unasked > 0 && intent?.status === "requires_confirmation") {
+        // The bank's question fails inside the page: docs.stripe.com/error-codes, payment_intent_authentication_failure.
+        unasked--;
+        intent.status = "requires_payment_method";
+        intent.last_payment_error = { type: "invalid_request_error", code: "payment_intent_authentication_failure", message: "The provided payment method has failed authentication." };
         said = { error: { ...intent.last_payment_error, payment_intent: structuredClone(intent) } };
       } else {
         // After a refusal the same payment takes another card.
@@ -225,6 +231,7 @@ export async function openShop(selling: Selling, width = 390, before?: (side: Ca
     cards,
     cutReceipt() { cut = true; },
     declineNext() { decline = 1; },
+    bankFailsNext() { unasked = 1; },
     /** Nobody asks our server for a payment, and the card company has nothing in hand. */
     quiet: async (ms = 1500, limit = 20_000) => { await wait(100); return until(limit, () => running === 0 && Date.now() - last > ms); },
     async close() {
