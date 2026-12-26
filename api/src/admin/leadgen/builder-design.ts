@@ -438,6 +438,7 @@ body:has([data-builder])>#lg-dyn-var-picker input{font:400 13px/1.45 var(--a-fon
 [data-builder] #lg-quote-editor>[data-board-held]{margin:0;padding:6px 12px;background:var(--a-tint);color:var(--a-navy);font:600 11.5px/1.45 var(--a-font)}
 /* Under Screens the Save on top stores these same fields; a second one would only push the row down. */
 html:not([data-studio-embed]) [data-builder] #lg-quote-editor [data-insp-host]:has([data-insp-entry=fn-board]:not([hidden])) :is([data-insp-host-save],.builder-head:has([data-insp-host-status][hidden])){display:none}
+[data-builder] #lg-quote-editor .lg-insp-host-save p{font:400 11.5px/1.45 var(--a-font)}
 /* On another tab than its own the message of that Save takes no room; it is only read out. */
 [data-builder] #lg-quote-editor [data-insp-host-status][data-elsewhere],
 html:not([data-studio-embed]) [data-builder] #lg-quote-editor [data-insp-host]:has([data-insp-entry=fn-board]:not([hidden])) .builder-head,
