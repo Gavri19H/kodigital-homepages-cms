@@ -128,7 +128,7 @@ window.__LG_DYN__.register("l9-memory", {
     // A sleeping tab can miss that event. The window hears a press before the payment form does.
     window.addEventListener?.("click", event => {
       const button = (event.target as Element).closest?.('[data-l9-mode="buy"] :is(.lg-dyn-pay-submit,.lg-dyn-pay-retry)');
-      if (button || !button) return;
+      if (!button || !boughtElsewhere(button)) return;
       event.preventDefault();
       event.stopImmediatePropagation();
     }, true);
