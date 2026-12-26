@@ -26,7 +26,7 @@ const STRANDS = new Set(["dead_end", "back_only", "nothing_after_payment", "emai
  *  only for what leaves a visitor without a way on, or a buyer unable to pay (contract X80); a draft for every "block". Publish and Studio's Checks both ask here. */
 export function publishLevel(rule: string, level: CheckLevel, state: PublishState): CheckLevel {
   if (level !== "block" || rule === "payment_keys" || state === "draft") return level;
-  return state === "paused" && STRANDS.has(rule) ? "block" : "warning";
+  return (state === "live" || state === "paused") && STRANDS.has(rule) ? "block" : "warning";
 }
 
 function partUsesNewFeature(node: CheckNode): boolean {
