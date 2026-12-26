@@ -258,7 +258,7 @@ describe("L2-06 · sections from the library in the same box", () => {
     const ui = mount(f.current, { editorQuote: f.quote.id });
     const tabs = ui.document.querySelectorAll('[role="tab"]');
     // contract fn-add-part "Recent parts (this editor)", L2-07
-    expect(tabs.map(tab => tab.textContent)).toEqual(["Parts", "Recent", "From the library"]);
+    expect(tabs.map(tab => tab.textContent)).toEqual(["Parts", "Recent", "Library"]);
     expect(ui.get("#lg-add-library-panel").hidden).toBe(true);
     expect(ui.reads.some(path => path.includes("/sections?"))).toBe(false);
     await ui.open();

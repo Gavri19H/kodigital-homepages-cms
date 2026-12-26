@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, describe, it } from "vitest";
-import type { Page } from "playwright";
+import type { Locator, Page } from "playwright";
 import { breakIt, judge, noteBreak, picture, twice, type Finding, type Region } from "./helpers/cms-design";
 import { editSection, openStage, type Stage, type Obj } from "./helpers/t39-stage";
 import { go_on, save, stored, text, type Tab } from "./helpers/t41-stage";
-import { groups, head, review, switchInput, tools, toolItems, type Surface } from "./helpers/t118-repair";
+import { groups, head, review, switchInput, textPlacement, tools, toolItems, type Surface } from "./helpers/t118-repair";
 
 const cardName = "Morning walks beside the lake before the first train arrives";
 const above = "Read every word above the card";
@@ -144,6 +144,7 @@ for (const width of [390, 1280] as const) describe(width + "px", () => {
           await challenge(lake, "Canvas", where("Move up inside the phone"), selectors.phone,
             "tool", () => pickedPage(lake, before)).catch(e=>faults.push(String(e)));
           if (width===390) await phoneFrame(lake, "Card", faults);
+          else await picture(lake.page,"canvas-phone-card");
         } finally {
           await section(lake);
           await frameScreen(lake, screen);
@@ -217,6 +218,12 @@ for (const width of [390, 1280] as const) describe(width + "px", () => {
   it("T118.2 row 3 repair — Adds after Card and the actual Text position agree", async () => {
     await placement(lake);
   }, 25_000);
+
+  for (const fault of ["timeout","503"] as const) {
+    it(`T118.2 row 4 repair — Add shows the failed live check (${fault}) and retries Card`, async () => {
+      await retryCard(lake,fault);
+    }, 30_000);
+  }
 
   it("T118.2 row 1 repair — Layout adds both Spacer and Line and both survive Save and reload", async () => {
     await bothSpacers(lake);
@@ -424,7 +431,7 @@ async function openLake(width: Width): Promise<Lake> {
       type:"ButtonAnswerGroup",question_id:"route",question_key:"route",internal_field:"route",
       answer_type:"enum",required:true,props:{label:"Pick a trail",auto_advance:true},
       choices:["Hill","Pond","Wood"].map(label=>({label,value:label.toLowerCase(),analytics_id:"route_"+label.toLowerCase()}))
-    }],{activity:"Sample",vertical:"Sample",continue_mode:"auto_advance"});
+    },text("trail_end","End of trail")],{activity:"Sample",vertical:"Sample",continue_mode:"auto_advance"});
     const quote = await stage.send("POST","/quotes",{
       quote_name:"Lake walk",funnel_name:"Lake walk",activity:"Sample",verticals:["Sample"],status:"active"
     });
@@ -1180,21 +1187,43 @@ async function usageRace(lake:Lake) {
   }
 }
 
+async function shiftLine(page:Page,line:Locator,px:number,what:string,verify:()=>Promise<void>) {
+  await verify();
+  const original=await line.evaluate((el:any,px)=>{
+    const was=el.getAttribute("style");
+    el.style.setProperty("transition","none","important");
+    el.style.setProperty("position","relative","important");
+    el.style.setProperty("top",px+"px","important");
+    return was as string|null;
+  },px);
+  try {
+    await page.evaluate(stable);
+    const red=await verify().then(()=>"",String);
+    check(red.startsWith("Error: Canvas "),"Canvas missed moved line",{what,red});
+    noteBreak("Canvas",what+" shifted "+px+"px",red);
+  } finally {
+    await line.evaluate((el:any,was)=>was===null ? el.removeAttribute("style") : el.setAttribute("style",was),original);
+    await page.evaluate(stable);
+  }
+}
+
 async function choiceTools(lake:Lake) {
   const {stage,width,choice}=lake;
   const page=await stage.open(width,width===390 ? 844 : 900);
   const trail={...lake,page};
   const question=page.frameLocator(selectors.frame).locator('[data-question-id="route"]');
   const answers=question.locator("[data-lg-choice]");
+  const following=page.frameLocator(selectors.frame).getByText("End of trail",{exact:true});
   const wait=async()=>{
     await answers.nth(2).waitFor();
+    await following.waitFor();
     await page.frameLocator(selectors.frame).locator("body").evaluate((body:any)=>body.ownerDocument.fonts.ready.then(()=>true));
     await page.evaluate(stable);
   };
   // Read both positions from the same painted answer in the current frame.
   // A question laid out with display:contents has no box of its own.
   async function position() {
-    const {part,middle,phone,devices}=await answers.nth(1).evaluate((answer:any,s)=>{
+    const {part,middle,phone,devices,drawing}=await answers.nth(1).evaluate((answer:any,s)=>{
       const doc=answer.ownerDocument, frame=doc.defaultView.frameElement;
       const outer=frame.ownerDocument, f=frame.getBoundingClientRect(), scale=f.width/frame.offsetWidth;
       const rect=(el:any):Box=>{
@@ -1207,13 +1236,23 @@ async function choiceTools(lake:Lake) {
         return {x:f.left+(r.left+frame.clientLeft)*scale,y:f.top+(r.top+frame.clientTop)*scale,
           width:r.width*scale,height:r.height*scale};
       };
-      return {part:rect(answer.closest('[data-question-id="route"]')),middle:rect(answer),
+      const part=answer.closest('[data-question-id="route"]');
+      const card=answer.closest(".lg-question-card");
+      const line=doc.createRange();
+      line.selectNodeContents(doc.querySelector('[data-question-id="trail_end"]'));
+      const canvas=outer.querySelector(s.canvas).getBoundingClientRect();
+      const drawing=[card,...part.querySelectorAll("[data-lg-choice]"),line]
+        .map(el=>{
+          const r=rect(el);
+          return {...r,x:r.x-canvas.x,y:r.y-canvas.y};
+        });
+      return {part:rect(part),middle:rect(answer),drawing,
         phone:outer.querySelector(s.phone).getBoundingClientRect().toJSON() as Box,
         devices:outer.querySelector(s.sizes).getBoundingClientRect().toJSON() as Box};
     },selectors);
-    check([part,middle,phone,devices].every(r=>r.width>0 && r.height>0),
-      "Canvas choice rectangles",{part,middle,phone,devices});
-    return {part,middle,phone,gap:phone.y-devices.y-devices.height};
+    check([part,middle,phone,devices,...drawing].every(r=>r.width>0 && r.height>0),
+      "Canvas choice rectangles",{part,middle,phone,devices,drawing});
+    return {part,middle,phone,drawing,gap:phone.y-devices.y-devices.height};
   }
   try {
     await page.goto(editSection(choice));
@@ -1235,6 +1274,13 @@ async function choiceTools(lake:Lake) {
       "position:relative;top:40px;transition:none",unpicked).catch(e=>issues.push(String(e)));
     await page.evaluate(stable);
     const before=await position();
+    const still=(state:string,now:typeof before)=>{
+      check(before.drawing.length===now.drawing.length && before.drawing.every((r,i)=>
+        (["x","y","width","height"] as const).every(k=>Math.abs(r[k]-now.drawing[i]![k])<=0.5)),
+        "Canvas Trail moved",{state,before:before.drawing,now:now.drawing});
+    };
+    await shiftLine(page,following,20,"canvas-phone "+width+" line below choice",
+      async()=>still("before press",await position())).catch(e=>issues.push(String(e)));
     check(await answers.count()===3 && before.middle.y>=0 && before.middle.y+before.middle.height<=page.viewportSize()!.height,
       "Canvas three answers",{count:await answers.count(),before});
     await page.mouse.click(before.middle.x+before.middle.width/2,before.middle.y+before.middle.height/2);
@@ -1268,6 +1314,15 @@ async function choiceTools(lake:Lake) {
         "position:relative;top:41px","tools on separate rows").catch(e=>issues.push(String(e)));
     }
     await panelOpen(page,"part-choice").catch(e=>issues.push(String(e)));
+    await page.locator(selectors.section).click();
+    await page.locator(selectors.section+'[aria-pressed=true]').waitFor();
+    await frameScreen(trail,"canvas-phone");
+    await wait();
+    const left=await position();
+    await picture(page,"canvas-phone-choice-left");
+    for (const [state,now] of [["picked",after],["left",left]] as const) {
+      try { still(state,now); } catch (e) { issues.push(String(e)); }
+    }
     await openAdd(page);
     const choiceTile=page.locator(groups+' [data-part-id="part-choice"]');
     if (!await choiceTile.isVisible()) {
@@ -1280,7 +1335,7 @@ async function choiceTools(lake:Lake) {
   } finally { await page.context().close(); }
 }
 
-async function pressTile(page:Page,name:string,group?:string) {
+async function findTile(page:Page,name:string,group?:string) {
   await openAdd(page);
   const states=await groupStates(page);
   const where=page.locator(groups).filter({visible:true});
@@ -1292,14 +1347,118 @@ async function pressTile(page:Page,name:string,group?:string) {
   const tiles=where.nth(index).locator("[data-part-id]").filter({visible:true});
   const labels=(await tiles.allInnerTexts()).map(t=>t.trim());
   check(labels.filter(t=>t===name).length===1,"Add tile",{group,name,labels});
+  return tiles.nth(labels.indexOf(name));
+}
+
+async function pressTile(page:Page,name:string,group?:string) {
+  const tile=await findTile(page,name,group);
   const count=(await outline(page)).length;
-  await tiles.nth(labels.indexOf(name)).click();
+  await tile.click();
+  if (name==="Text") {
+    const drawn=await page.waitForFunction(textPlacement,{frame:selectors.frame,report:false},{timeout:3000}).catch(()=>null);
+    if (!drawn) check(false,"Canvas New text between Card and Sun within 3 s",
+      await page.evaluate(textPlacement,{frame:selectors.frame,report:true}));
+  }
   await page.evaluate(stable);
   const layers=page.locator('[data-rail-tab="layers"]');
   if (await layers.getAttribute("aria-selected")!=="true") await layers.click();
   await page.evaluate(stable);
   const after=await outline(page);
   check(after.length===count+1,"One new part",{name,count,after});
+}
+
+async function retryCard(lake:Lake,fault:"timeout"|"503") {
+  const {stage,width,id}=lake;
+  const page=await stage.open(width,width===390 ? 844 : 900);
+  const current={...lake,page};
+  const usage="**/api/admin/leadgen/sections/"+id+"/usage*";
+  const calls:string[]=[], issues:unknown[]=[];
+  let retry=false, release!:()=>void;
+  const held=new Promise<void>(resolve=>{release=resolve;});
+  try {
+    await page.goto(editSection(id));
+    await page.waitForFunction(`[...document.querySelectorAll("[data-studio-usage]")].some(e=>/used in 1 quote/i.test(e.textContent))`);
+    await section(current);
+    const cards=page.frameLocator(selectors.frame).locator(".lg-card-panel");
+    const before=await layerKinds(page);
+    const tile=await findTile(page,"Card");
+    const list=page.locator(selectors.list);
+    const dialog=page.locator("[data-part-card-confirm]");
+    // A pointerdown can start the read before click. Hold even the 503
+    // until click so one press cannot accidentally be two attempts.
+    await page.route(usage,async route=>{
+      calls.push(retry ? "retry" : fault);
+      if (retry) return route.fallback();
+      await held;
+      if (fault==="503") await route.fulfill({status:503,json:{error:"Unavailable"}});
+      else await route.abort().catch(()=>{});
+    });
+    if (fault==="timeout") await page.evaluate(`{
+      const timeout=AbortSignal.timeout.bind(AbortSignal);
+      window.restoreTimeout=()=>{AbortSignal.timeout=timeout};
+      AbortSignal.timeout=ms=>timeout(Math.min(ms,400));
+    }`);
+    const started=page.waitForRequest(usage,{timeout:3000}).catch(()=>null);
+    await tile.click();
+    check(await started,"Card did not ask about live funnels",{fault,calls,add:await list.innerText()});
+    if (fault==="503") {
+      const refused=page.waitForResponse(usage,{timeout:3000}).catch(()=>null);
+      release();
+      check((await refused)?.status()===503,"Card usage refusal",calls);
+    }
+    const message=list.getByText(/try (?:adding (?:the )?card )?again|retry/i).filter({visible:true}).first();
+    await message.waitFor({timeout:2500}).catch(()=>{});
+    await page.evaluate(stable);
+    await picture(page,"add-parts-refused-"+fault);
+    const visibleMessage=async()=>{
+      const seen=await message.evaluateAll((els:any[])=>els.map(el=>{
+        const doc=el.ownerDocument,range=doc.createRange();
+        range.selectNodeContents(el);
+        const rects=[...range.getClientRects()].filter(r=>r.width && r.height);
+        const clear=el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) && rects.length>0 &&
+          rects.every(r=>[r.left+1,r.left+r.width/2,r.right-1].every(x=>el.contains(doc.elementFromPoint(x,r.top+r.height/2))));
+        return {words:el.innerText,clear,rects};
+      }));
+      check(seen[0]?.clear && /check|live|usage|card/i.test(seen[0].words),
+        "Phone and computer Card failure in Add",{fault,seen,add:await list.innerText()});
+    };
+    if (await message.isVisible()) {
+      await message.evaluate((el:any)=>el.setAttribute("data-lake-message",""));
+      await challenge(current,"Phone and computer","add-parts "+width+" "+fault+" message outside window",
+        "[data-lake-message]","position:relative;top:-3000px;transition:none",visibleMessage).catch(e=>issues.push(String(e)));
+    } else await visibleMessage().catch(e=>issues.push(String(e)));
+    const failed=await layerKinds(page);
+    if (!await tile.isVisible() || await dialog.isVisible() || JSON.stringify(before)!==JSON.stringify(failed) || await cards.count()!==1)
+      issues.push({rule:"Card failure without insertion",fault,before,failed,add:await list.innerText()});
+    issues.push(...await judge(page,{root:selectors.list}));
+
+    // The timed-out request still has no reply. Only the next press can
+    // get the real local admin answer, including the live confirmation.
+    if (fault==="timeout") await page.evaluate("window.restoreTimeout()");
+    retry=true;
+    const answer=page.waitForResponse(usage,{timeout:3500}).catch(()=>null);
+    await tile.click({timeout:3000});
+    const response=await answer;
+    const body=await response?.json().catch(()=>null);
+    if (response?.ok() && body?.live_funnels>0) {
+      await dialog.waitFor({timeout:3000}).catch(()=>{});
+      if (await dialog.isVisible()) {
+        await picture(page,"add-parts-card-confirm");
+        issues.push(...await judge(page,{root:"[data-part-card-confirm]"}));
+        await dialog.locator("[data-part-card-accept]").click();
+      } else issues.push({rule:"Missing live Card confirmation",body});
+    }
+    await cards.nth(1).waitFor({timeout:3000}).catch(()=>{});
+    const after=await layerKinds(page);
+    const added=Object.keys(after).filter(key=>!(key in before));
+    const drawn=await cards.count();
+    check(!issues.length && response?.ok() && body?.live_funnels===1 && drawn===2 &&
+      added.length===1 && after[added[0]!] === "Card" && Object.keys(before).every(key=>after[key]===before[key]),
+      "Card after failed live check",{fault,calls,issues,body,drawn,before,after,add:await list.innerText(),errors:page.said});
+  } finally {
+    release();
+    await page.context().close();
+  }
 }
 
 async function placement(lake:Lake) {
@@ -1331,7 +1490,14 @@ async function placement(lake:Lake) {
       }));
     const i=siblings.findIndex(s=>s.id==="card");
     await frameScreen(lake,"section-layers");
+    const verify=async()=>{
+      const painted=await page.evaluate(textPlacement,{frame:selectors.frame,report:true});
+      check(typeof painted==="object" && painted.ok,"Canvas unsaved Text placement",painted);
+    };
+    await verify();
     await picture(page,"section-layers-unsaved");
+    await shiftLine(page,page.frameLocator(selectors.frame).getByText("New text",{exact:true}),-300,
+      "section-layers "+lake.width+" New text above Card",verify);
     const findings=await judge(page,{root:selectors.list,content:"[data-outline-words]"});
     check(hint==="Adds after Card" && !placementBars.length &&
       Math.max(...before.map(t=>t.top))<Math.min(...before.map(t=>t.bottom)) &&

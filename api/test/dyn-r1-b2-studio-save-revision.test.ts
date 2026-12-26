@@ -309,10 +309,14 @@ it("drives the saved offer set and payload preview from the Activity and Vertica
   const studio = await openStudio(row.public_id, "every lane group", true, true);
   const { document, fetch } = studio;
   const layout = document.querySelector("[data-section-layout]")!;
-  const callout = document.querySelector("[data-studio-frame-callout]")!;
+  const classic = await openStudio(row.public_id, "every lane group", false);
+  const callout = classic.document.querySelector("[data-studio-frame-callout]")!;
   expect(callout.querySelector("a")!.getAttribute("href")).toBe("/admin/leadgen/quotes");
   callout.querySelector("[data-studio-callout-dismiss]")!.click();
   expect(callout.hidden).toBe(true);
+  const links = document.querySelectorAll("#lg-add-parts-panel a").filter(a => a.getAttribute("href") === "/admin/leadgen/quotes");
+  expect.soft(links.map(a => a.textContent.trim())).toEqual(["Page frame ›"]);
+  expect.soft(document.querySelector("[data-studio-callout-dismiss]") === null).toBe(true);
   await vi.waitFor(() => expect(layout.textContent).toMatch(/· \d+ funnels?/));
   layout.click();
   if (document.querySelector("[data-frame-pill-pick]")) document.querySelector("[data-frame-pill-pick]")!.click();

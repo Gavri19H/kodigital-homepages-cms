@@ -83,7 +83,7 @@ it("fits every rendered preview action, including Retry", async () => {
     let overlay = replay!;
     while (overlay.parentNode && !named("Phone", overlay).length) overlay = overlay.parentNode;
     expect(overlay.querySelector("[data-studio-topbar]"), "the overlay stands outside the bar").toBeNull();
-    const actions = [["▶ Preview", true], ["Refresh", true], ["Open in a new tab", true], ["Both", false], ["Phone", false], ["Desktop", false],
+    const actions = [["▶ Preview", true], ["Refresh", true], ["New tab", true], ["Both", false], ["Phone", false], ["Desktop", false],
       ["↻ Replay", false], ["Retry", false]] as const;
     for (const [text, inBar] of actions) {
       const [found, ...more] = named(text, text === "Retry" ? document : inBar ? bar : overlay), action = found!;

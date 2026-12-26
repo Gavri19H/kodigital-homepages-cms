@@ -7,6 +7,31 @@ export const tools = "[data-studio-selection-toolbar]";
 export const toolItems = "button,summary,[role=button],a[href],select";
 export const switchInput = "input[type=checkbox],[role=switch]";
 
+// Poll from the parent so a replaced canvas document can't satisfy the
+// check with the old Layers selection or the inspector's default value.
+export function textPlacement({frame,report}:{frame:string;report:boolean}) {
+  const doc=(globalThis as any).document.querySelector(frame)?.contentDocument;
+  const group=doc?.querySelector('[data-question-id="group"]');
+  const card=group?.querySelector(".lg-card-panel")?.getBoundingClientRect();
+  const image=group?.querySelector('img[alt="Sun"]');
+  const sun=image?.getBoundingClientRect();
+  const lines:{top:number;bottom:number;width:number}[]=[];
+  if (group) {
+    const text=doc.createTreeWalker(group,4);
+    while (text.nextNode()) {
+      const node=text.currentNode;
+      if (node.data.trim()!=="New text" || !node.parentElement.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) continue;
+      const range=doc.createRange();
+      range.selectNodeContents(node);
+      const {top,bottom,width}=range.getBoundingClientRect();
+      if (width>0 && bottom>top) lines.push({top,bottom,width});
+    }
+  }
+  const ok=!!(card?.height && sun?.height && image.complete && image.naturalWidth &&
+    lines.length===1 && lines[0]!.top>=card.bottom-0.5 && lines[0]!.bottom<=sun.top+0.5);
+  return report ? {ok,card,sun,lines,words:group?.innerText} : ok;
+}
+
 export type Surface = {
   kind: "parts" | "tools" | "menu";
   root: string;
