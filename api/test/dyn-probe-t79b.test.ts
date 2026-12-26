@@ -31,16 +31,18 @@ async function open(run: (x: any) => Promise<void>) {
     w.deliver = () => { for (const h of w.held) { const e: any = new w.MessageEvent("message", { data: h.data, origin: h.origin, source: h.source }); e.again = true; w.dispatchEvent(e); } };
   });
   const home = page.url();
+  await wait(1500); seen.length = 0;
   await page.goto(home);
   const back = (outcome: string, more = "") => { const u = new URL(home); u.searchParams.set("lg_pp_return", "1"); u.searchParams.set("outcome", outcome); return u.href + more; };
   const views = (top: boolean) => seen.filter(s => s.top === top && s.name === "quote_view").length;
   const roots = async () => Promise.all(page.frames().slice(1).map(f => f.locator("#lg-funnel-root,[data-lg-mount]").count()));
   // A page of our own, or of another site, with only a frame in it.
   const framed = async (src: string, at = new URL(home).origin + "/t79-blank") => {
-    await page.route(at, r => r.fulfill({ contentType: "text/html", body: "<!doctype html><p>Blank</p>" }));
-    await page.goto(at);
+    await wait(1200); // The page before has sent its own events.
+    await page.goto(at); // The local server's own "not found" page: a made-up reply may not frame a local address.
     await page.evaluate(s => { const d = (globalThis as any).document, f = d.createElement("iframe"); f.src = s; d.body.append(f); }, src);
     await wait(4000);
+    expect(page.frames()[1]!.url()).toContain("/lg/plans");
   };
   try { await run({ shop, page, seen, errors, home, back, views, roots, framed }); }
   catch (e) { throw new Error(String(e) + "\n" + JSON.stringify({ seen, errors, reqs, urls: page.frames().map((f: any) => f.url()), text: await Promise.all(page.frames().map((f: any) => f.evaluate(() => (globalThis as any).document.documentElement.outerHTML.slice(0, 300)).catch(String))) }), { cause: e }); }
@@ -77,10 +79,10 @@ describe("T79.1 probe", () => {
     expect(views(false) - before).toBe(1); expect(errors).toEqual([]);
   }), 60_000);
 
-  it("storage blocked in the frame: nothing counted, no error", () => open(async ({ page, back, views, framed, errors }) => {
+  it("storage blocked in the frame: nothing counted, no error", () => open(async ({ page, back, views, roots, framed, errors }) => {
     await page.addInitScript(() => { const w = globalThis as any; if (w.top !== w) for (const k of ["sessionStorage", "localStorage"]) Object.defineProperty(w, k, { get() { throw new Error("blocked"); } }); });
     await framed(back("review"));
-    expect(views(false)).toBe(0); expect(errors).toEqual([]);
+    expect.soft(await roots()).toEqual([0]); expect(views(false)).toBe(0); expect(errors).toEqual([]);
   }), 60_000);
 
   it("full-page return counts its visit", () => open(async ({ page, back, views }) => {
@@ -89,8 +91,8 @@ describe("T79.1 probe", () => {
     expect(views(true) - n).toBe(1); expect(await page.locator("#lg-funnel-root").count()).toBe(1);
   }), 60_000);
 
-  it("another site around it: as before", () => open(async ({ back, views, roots, framed }) => {
-    await framed(back("review"), "http://other-site.example/");
+  it("another site around it: as before", () => open(async ({ home, back, views, roots, framed }) => {
+    await framed(back("review"), new URL(home).origin.replace("shop.", "other.") + "/t79-blank");
     expect(views(false)).toBe(1); expect((await roots())[0]).toBeGreaterThan(0);
   }), 60_000);
 
