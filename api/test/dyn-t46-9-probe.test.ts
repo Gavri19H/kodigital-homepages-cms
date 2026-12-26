@@ -80,7 +80,10 @@ for (const width of [1280, 390]) describe(`T46.1 at ${width}`, () => {
         await until(p, piece, () => p.locator('[data-rail-tab="add"]').click()); await piece.click(); await p.waitForTimeout(500);
         await until(p, layers(p), () => p.locator('[data-rail-tab="layers"]').click());
         for (let i = 0; i < 20 && await layers(p).count() === n; i++) await p.waitForTimeout(200); };
-      const pick = async (kind: RegExp, nth: number) => { await layers(p).filter({ hasText: kind }).nth(nth).click({ timeout: 4000 }).catch(async () => { console.log('T46 by hand', nth); const b = await layers(p).filter({ hasText: kind }).nth(nth).boundingBox(); await p.mouse.click(b!.x + 20, b!.y + b!.height / 2); }); await p.waitForTimeout(300); };
+      const pick = async (kind: RegExp, nth: number) => { await layers(p).filter({ hasText: kind }).nth(nth).click({ timeout: 4000 }).catch(async () => { console.log('T46 by hand', nth); await p.evaluate(`(() => { const w = window; w.__ev = []; const t0 = performance.now(); const say = x => w.__ev.push(Math.round(performance.now() - t0) + ' ' + x);
+ for (const n of ['pointerdown','mousedown','focusout','change','focusin','pointerup','mouseup','click','dragstart','pointercancel']) addEventListener(n, e => say(n + ' ' + e.target.tagName + '.' + (e.target.title || e.target.className || e.target.parentElement?.title || '').slice(0, 30)), true);
+ new MutationObserver(l => say('mut ' + l.length + ' ' + [...new Set(l.map(m => m.target.tagName + '.' + String(m.target.className).slice(0, 25)))].slice(0, 6).join(','))).observe(document.querySelector('aside,[role=complementary]') || document.body, { childList: true, subtree: true }); })()`);
+const b = await layers(p).filter({ hasText: kind }).nth(nth).boundingBox(); await p.mouse.click(b!.x + 20, b!.y + b!.height / 2); await p.waitForTimeout(1500); console.log('T46 ev', JSON.stringify(await p.evaluate('window.__ev')), JSON.stringify(await names(layers(p))), await layers(p).evaluateAll((l: any[]) => l.map(e => e.getAttribute('aria-pressed') + '/' + e.closest('[data-outline-qid]').dataset.outlineQid).join(' '))); }); await p.waitForTimeout(300); };
       await pick(/^Yes \/ No/, 0);
       for (const part of ["part-bars-chart", "part-bars-chart"]) {
         await add(part);
