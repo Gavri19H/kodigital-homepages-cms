@@ -1,10 +1,10 @@
-import { CONNECTORS_SCRIPT } from "../../../../admin/leadgen/dynamic/l11/connectors-ui";
+import { CONNECTORS_SCRIPT, V2_CONNECTORS_SCRIPT } from "../../../../admin/leadgen/dynamic/l11/connectors-ui";
 import { PLAN_SCRIPT } from "../../../../admin/leadgen/dynamic/l11/plan-script";
 import { renderPlanMount } from "../../../../admin/leadgen/dynamic/l11/plan-ui";
 import { ROUTES } from "../../../../admin/leadgen/dynamic/l11/routes";
 import { renderConnectorsPanel } from "../../../../admin/leadgen/dynamic/l11/tab";
 import { registerDynQuoteTab } from "../../../../admin/leadgen/dynamic/slots";
-import { VAR_PICKER_SCRIPT } from "../../../../admin/leadgen/dynamic/var-picker";
+import { CLASSIC_VAR_PICKER_SCRIPT, VAR_PICKER_SCRIPT } from "../../../../admin/leadgen/dynamic/var-picker";
 import {
   registerDynAdminRoute, registerDynCloneStep, registerDynPublicRoute, registerDynQuoteArea, registerDynReadyVariable,
   registerDynRuleFieldProvider, registerDynScheduledTask, registerDynServerRuleEvaluator,
@@ -26,7 +26,8 @@ export function register(): void {
   registerDynQuoteTab({
     lane: "l11", key: "connectors", label: "Connectors",
     render: ctx => renderConnectorsPanel(ctx, { planHtml: renderPlanMount() }),
-    script: [CONNECTORS_SCRIPT, PLAN_SCRIPT, VAR_PICKER_SCRIPT].join("\n;\n"),
+    classicScript: [CONNECTORS_SCRIPT, PLAN_SCRIPT, CLASSIC_VAR_PICKER_SCRIPT].join("\n;\n"),
+    script: [V2_CONNECTORS_SCRIPT, PLAN_SCRIPT, VAR_PICKER_SCRIPT].join("\n;\n"),
   });
   registerDynPublicRoute({
     lane: "l11", method: "POST", path: "events",

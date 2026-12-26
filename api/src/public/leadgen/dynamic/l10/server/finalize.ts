@@ -1,3 +1,4 @@
+import { stripeAttribution } from "../shared/stripe-attribution";
 import type { Context } from "hono";
 import { getCookie } from "hono/cookie";
 import { postDynAlert } from "../../../../../admin/leadgen/dynamic/slack";
@@ -180,9 +181,15 @@ async function scheduleRenewal(api: StripeApi, sub: Subscription, env: Env, offe
 }
 
 async function stampPaymentIntent(api: StripeApi, sub: Subscription, offer: DynPaymentOffer, attempt: PayAttempt) {
-  const metadata = purchaseMetadata(offer, findProduct(offer, attempt.productId), "payment", {
+  const product = findProduct(offer, attempt.productId);
+  const metadata = purchaseMetadata(offer, product, "payment", {
     ...sub.metadata, attempt_id: attempt.attemptId, account_user_id: sub.metadata.userId,
   }, paymentIntentMetadata(sub.metadata));
+  for (const [key, value] of Object.entries(stripeAttribution(sub.metadata))) {
+    if (Object.keys(metadata).length >= 50) break;
+    if (offer.purchase_labels?.some(label => label.name === key) || product.labels?.some(label => label.name === key)) continue;
+    metadata[key] ??= value;
+  }
   let invoice = sub.latest_invoice;
   // Clover's payments list is expandable. Read the same invoice if the subscription omitted it.
   if (invoice.payments === undefined && !Object.hasOwn(invoice, "payment_intent") && idOf(invoice)) {

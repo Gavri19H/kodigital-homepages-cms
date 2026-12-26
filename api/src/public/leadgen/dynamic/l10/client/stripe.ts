@@ -9,6 +9,30 @@ import {
 } from "./common";
 import { PAY_ATTEMPT, PAY_RETURN, PAY_SECTION } from "../shared/bank-return";
 import { showWayOn } from "./way-on";
+import { DYN_READY_GLOBAL } from "../../shared/actions";
+import type { AdIds, LinkCodes } from "../../shared/attribution";
+import { stripeAttribution, stripeTags, stripeTouches } from "../shared/stripe-attribution";
+
+function attributionLabels() {
+  const ready = (window as Window & { [DYN_READY_GLOBAL]?: Record<string, unknown> })[DYN_READY_GLOBAL];
+  const ads = ready?.["ready:ad_ids"] as AdIds | undefined;
+  const codes = ready?.["ready:link_codes"] as LinkCodes | undefined;
+  const raw: Record<string, unknown> = { lg_link_discount_code: codes?.discount, lg_link_referral_code: codes?.referral };
+  for (const name of stripeTouches) {
+    const touch = ads?.[name];
+    if (!touch) continue;
+    raw["lg_" + name + "_source"] = touch.source;
+    for (const tag of stripeTags) raw["lg_" + name + "_" + tag] = touch.utm?.[tag];
+    const clicks: Record<string, string> = Object.create(null);
+    for (const [key, value] of Object.entries(touch.click_ids ?? {})) {
+      if (typeof value !== "string" || !value) continue;
+      clicks[key] = value;
+      if (JSON.stringify(clicks).length > 500) delete clicks[key];
+    }
+    if (Object.keys(clicks).length) raw["lg_" + name + "_click_ids"] = JSON.stringify(clicks);
+  }
+  return stripeAttribution(raw);
+}
 
 const provider = "stripe";
 type Method = SavedAttempt["paymentMethod"];
@@ -358,7 +382,7 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
     const intent = draft.intent ??= await postJson<Intent>("stripe/intent", {
       ...selection, variant_id: ctx.engine.config.funnel_variant_id, attempt_id: attemptId,
       ...(req.amountCents !== undefined && { shown: { amountCents, currency } }),
-      labels: { ...labels(prepared), ...(funding ? { card_funding: funding } : {}) },
+      labels: { ...labels(prepared), ...attributionLabels(), ...(funding ? { card_funding: funding } : {}) },
     }, { auth: authenticated });
     if (!ctx.active() || blocked()) return;
     const revise = (total: { amountCents: number; currency: string }) => {

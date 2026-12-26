@@ -97,7 +97,8 @@ export function renderConnectorControls(
     </dialog>`;
 }
 
-export const CONNECTORS_SCRIPT = String.raw`(function () {
+function connectorsScript(full: boolean) {
+  return String.raw`(function () {
   var panel = document.querySelector('[data-l11-connectors]');
   if (!panel) return;
   function find(selector) { return panel.querySelector(selector); }
@@ -130,7 +131,22 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
   var discards = new Map();
   var area = JSON.parse(find('[data-l11-area]').textContent);
   var revision = 0;
-  var savedRevision = 0;
+  var savedRevision = 0;${full ? String.raw`
+  var savedArea = clone(area);
+
+  function confirmFacebookMove(next) {
+    function facebook(connector) { return connector.kind === 'facebook'; }
+    function populated(value) { return value.plan.some(function (row) { return row.cells.length > 0; }); }
+    if (!pixelIds.length || !next.connectors.some(facebook)) return true;
+    var added = next.connectors.filter(facebook).some(function (connector) {
+      return !savedArea.connectors.some(function (old) { return facebook(old) && old.id === connector.id; });
+    });
+    if (!added && (populated(savedArea) || !populated(next))) return true;
+    var publish = document.querySelector('#lg-publish-status');
+    return !publish || publish.getAttribute('data-effective-status') !== 'active' ||
+      window.confirm('Move Facebook tracking from the funnel pixel (' + pixelIds.join(', ') +
+        ') to Connectors? Once the event plan has a cell, it replaces the funnel pixel on the live funnel.');
+  }` : ""}
   var fieldNumber = 0;
   var applyEditor;
   var cancelEditor;
@@ -904,7 +920,12 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
       showStatus('Saved');
       return;
     }
-    var localIds = submitted.connectors.map(function (connector) { return connector.id; }).filter(function (id) { return freshKeys.has(id); });
+    ${full ? String.raw`if (!confirmFacebookMove(submitted)) {
+      showStatus('Unsaved changes');
+      return;
+    }
+    var sentArea = clone(submitted);
+    ` : ""}var localIds = submitted.connectors.map(function (connector) { return connector.id; }).filter(function (id) { return freshKeys.has(id); });
     var quote = encodeURIComponent(panel.getAttribute('data-quote-public-id'));
     var request = fetch('/api/admin/leadgen/dyn/l11/quotes/' + quote + '/connectors', {
       method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(submitted)
@@ -922,7 +943,7 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
     localIds.forEach(function (id) { submitting.set(id, ownership); });
     return ownership.then(function () { return request; }).then(function (response) {
       if (response.ok) {
-        savedRevision = sentRevision;
+        ${full ? "savedArea = sentArea;\n        " : ""}savedRevision = sentRevision;
         showStatus(savedRevision === revision ? 'Saved' : 'Unsaved changes');
         return;
       }
@@ -945,3 +966,7 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
     });
   });
 })();`;
+}
+
+export const CONNECTORS_SCRIPT = connectorsScript(false);
+export const V2_CONNECTORS_SCRIPT = connectorsScript(true);

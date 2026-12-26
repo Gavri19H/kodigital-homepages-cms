@@ -371,7 +371,7 @@ export class PriceSide {
 }
 
 // The card company's script in the page: the calls a checkout uses, nothing drawn but a card line and a wallet button.
-const cardScript = `
+export const cardScript = `
 window.Stripe = function () {
   const secrets = new WeakMap(), settings = new WeakMap(), last = { wallet: false };
   const makeElements = first => {
@@ -448,7 +448,7 @@ window.Stripe = function () {
 };`;
 
 /** A working store in memory, with expiry. */
-function memoryKv() {
+export function memoryKv() {
   const rows = new Map<string, { value: string; metadata: unknown; until: number }>();
   const read = (key: string) => { const row = rows.get(key); return row && row.until > Date.now() ? row : undefined; };
   const shape = (value: string | undefined, options?: unknown) => {

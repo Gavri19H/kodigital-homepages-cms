@@ -411,6 +411,16 @@ describe("receipts and Stripe labels", () => {
     expect(await getAttempt(env.DB, attemptId)).toMatchObject({ status: "requires_payment" });
   });
 
+  it("copies Stripe attribution without forwarding subscription-only labels under old or prefixed names", async () => {
+    offer.purchase_labels = ["first_source", "lg_first_source"].map(name => ({
+      name, source: { fact: "signup_ip" }, on: ["subscription"],
+    }));
+    const ads = { lg_latest_utm_campaign: "launch", lg_latest_click_ids: '{"gclid":"abc"}', lg_link_discount_code: "SAVE" };
+    Object.assign(sub.metadata, ads, { first_source: "192.0.2.1", lg_first_source: "192.0.2.1" });
+    expect((await post()).status).toBe(200);
+    expect(Object.fromEntries(stripeCalls("POST", piPath)[0]!.form)).toEqual(fields({ ...attribution, ...ads }));
+  });
+
   it("stamps only the three subscription attribution fields on the Clover PI, then syncs the customer's default card", async () => {
     const response = await post({ amountCents: 1, labels: { ab_variant: "unset", userId: "other" } });
     expect(response.status).toBe(200);

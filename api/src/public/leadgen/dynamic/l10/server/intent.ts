@@ -1,3 +1,5 @@
+import { stripeAttribution } from "../shared/stripe-attribution";
+import { LTV13_KEYS } from "./ltv-value";
 import type { Context } from "hono";
 import { serialize } from "hono/utils/cookie";
 import { postDynAlert } from "../../../../../admin/leadgen/dynamic/slack";
@@ -345,7 +347,7 @@ function intentInput({ body, offer }: Selection) {
   const checkout = pickCheckoutLabels({
     ...body.labels, ...settings, funnel_source: checkoutFunnelSource(settings, body.labels),
   }, SUBSCRIPTION_CHECKOUT_KEYS);
-  return { attemptId: body.attempt_id, checkout, settings, termsAcceptedAt: accepted, email: typeof email === "string" ? email : undefined };
+  return { attemptId: body.attempt_id, attribution: stripeAttribution(body.labels), checkout, settings, termsAcceptedAt: accepted, email: typeof email === "string" ? email : undefined };
 }
 
 async function stripeCall<T>(api: StripeApi, request: StripeCall, failure: string, legacy?: LegacyStripeMetadata): Promise<T> {
@@ -757,9 +759,16 @@ async function createSubscription(
   if (buyer.userId === undefined) delete createMetadata.userId;
   // A typed email cannot authorize use of a previous customer's saved payment method.
   customer ??= await createCustomer(api, customerParams, idempotencyId + "-" + attemptId, legacyCustomer);
+  const subscriptionMetadata = purchaseMetadata(offer, product, "subscription", { ...facts, ...createMetadata },
+    { ...createMetadata, [ATTEMPT_MARKER_KEY]: attemptId });
+  // Leave space for the funding and forecast stamps written at finalization.
+  const reserved = (subscriptionMetadata.card_funding ? 0 : 1) + (offer.payment_settings?.ltv?.enabled ? LTV13_KEYS.length : 0);
+  for (const [key, value] of Object.entries(input.attribution)) {
+    if (Object.keys(subscriptionMetadata).length >= 50 - reserved) break;
+    subscriptionMetadata[key] ??= value;
+  }
   const { subscription, isReplay } = await createWithRecovery(api, {
-    ...params, customer, metadata: purchaseMetadata(offer, product, "subscription", { ...facts, ...createMetadata },
-      { ...createMetadata, [ATTEMPT_MARKER_KEY]: attemptId }),
+    ...params, customer, metadata: subscriptionMetadata,
   }, idempotencyKey, subscriptions.map(sub => sub.id), audit, () => reportCheckoutWarning(c, {
     operation: "intent", code: "PAYPAL_NOT_ACTIVE", offerId: offer.id,
     note: "PayPal is ticked on this offer but the Stripe account has PayPal turned off. Checkout offered card and wallets without PayPal.",
