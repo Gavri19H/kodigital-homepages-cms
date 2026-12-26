@@ -439,10 +439,6 @@ test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look 
 test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > HELD lines 1476 and 2101 · a funnel on a saved theme, part-card: the theme and the other funnel stay, this funnel gets the look
 test/dyn-look-p05-theme-first.test.ts > W20: the press of the whole funnel look > a per-screen value draws on its screen only: waits for P06 A-4's reader of the screen's own frame settings
 test/dyn-r7-live-render.test.ts > reproduces the hashes from live git and compares browser styles when installed
-test/dyn-t74-4-the-timers-links-and-name.test.ts > T74.4 The timer's links and report name, at 1280 > row 4: from North: the price list's link leads to that offer's price lists (skipped: open fault, it opens the offer's Plans)
-test/dyn-t74-4-the-timers-links-and-name.test.ts > T74.4 The timer's links and report name, at 1280 > row 4: from South: the price list's link leads to that offer's price lists (skipped: open fault, it opens the offer's Plans)
-test/dyn-t74-4-the-timers-links-and-name.test.ts > T74.4 The timer's links and report name, at 390 > row 4: from North: the price list's link leads to that offer's price lists (skipped: open fault, it opens the offer's Plans)
-test/dyn-t74-4-the-timers-links-and-name.test.ts > T74.4 The timer's links and report name, at 390 > row 4: from South: the price list's link leads to that offer's price lists (skipped: open fault, it opens the offer's Plans)
 test/fbc-1-15-live-warnings.test.ts > Custom (kept) in the inspector > round-trips every W0 section with the current corner choices
 test/fbc-1-15-live-warnings.test.ts > Custom (kept) in the inspector > round-trips every W0 section with the retired corner choices
 test/fbc-1-16-save-diff.test.ts > existing-funnels#A4 on the live section copy > keeps Save off on every section and part before any touch, including nested and archived content
