@@ -19,6 +19,7 @@ export interface ShopSetup {
   linkCode?: { percentOff: number; couponHoldsFor: Limit };
   extraOffer?: boolean;
   couponUnreadable?: boolean;
+  width?: number;
 }
 /** What the page said at one moment. The card is the picked plan's; `badges` is every line that promises a saving. */
 export interface Sight { cardPrices: string[]; totalPrices: string[]; buttonPrices: string[]; crossedOut: string[]; badges: string[] }
@@ -197,7 +198,7 @@ export async function openShop(setup: ShopSetup): Promise<Shop> {
       .map(what => ({ product: names.get(NAME[what]), price_cents: what === "A" ? 1249 : 499, provider_ref: SALE }));
     opened = await openT07({
       typed: { regular: REGULAR.A }, charged: { regular: REGULAR.A }, otherCharged: { regular: REGULAR.B },
-      source: setup.plansFrom === "cms" ? "offer" : "app_account",
+      width: setup.width, source: setup.plansFrom === "cms" ? "offer" : "app_account",
       ...(setup.extraOffer && { addon: { typed: REGULAR.E, charged: REGULAR.E } }),
       standIn(plans: Plan[]) {
         side = new LimitedCards(plans);
@@ -251,7 +252,7 @@ export async function openShop(setup: ShopSetup): Promise<Shop> {
       if (!process.env.T25_PICTURES) return;
       const folder = `${process.env.HOME}/looks-mission/runs/t25`;
       mkdirSync(folder, { recursive: true });
-      const row = [setup.plansFrom, setup.sale ? "sale-" + String(setup.sale.couponHoldsFor) : "link", setup.extraOffer && "extra", setup.couponUnreadable && "unreadable"].filter(Boolean).join("-");
+      const row = [setup.plansFrom, setup.sale ? "sale-" + String(setup.sale.couponHoldsFor) : "link", setup.extraOffer && "extra", setup.couponUnreadable && "unreadable", setup.width ?? 390].filter(Boolean).join("-");
       await page.screenshot({ path: `${folder}/${row}-${++pictures}-${name}.png`, fullPage: true });
     }
 
@@ -264,6 +265,9 @@ export async function openShop(setup: ShopSetup): Promise<Shop> {
       payableSights: async () => moments.slice(since(latest().picked || "A")).filter(moment => moment.payable && moment.picked !== "").map(sight),
       now: async () => sight(latest()),
       async pick(plan) {
+        await until("a picked plan", moment => moment.picked !== "");
+        // A click on the plan that is picked already draws the whole payment anew, and what was seen before it is worth nothing.
+        if (latest().picked === plan) return;
         await page.locator("[data-l9-plan]").filter({ hasText: NAME[plan] }).click();
         await until(`plan ${plan} picked`, (moment, index) => moment.picked === plan && index >= since(plan));
       },
