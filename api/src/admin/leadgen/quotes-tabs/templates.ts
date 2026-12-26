@@ -1573,7 +1573,7 @@ const TOP_PREVIEW = `  (function () {
     site.addEventListener('change', function () { if (!panel.hidden) { ask(); } });
     document.addEventListener('click', function (event) { if (!panel.contains(event.target) && !button.contains(event.target)) { show(false); } });
     document.addEventListener('keydown', function (event) { if (event.key === 'Escape' && !panel.hidden) { show(false); button.focus(); } });
-    window.addEventListener('resize', fit);
+    if (window.addEventListener) { window.addEventListener('resize', fit); }
   }());
 
 `;

@@ -438,7 +438,11 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
  [data-builder] #lg-quote-editor .lg-editor-head [data-checklist-show]{display:none}
  [data-builder] #lg-quote-editor .lg-build-checklist{display:contents}
 }
-@media(min-width:641px){[data-builder] #lg-quote-editor .lg-editor-head .builder-context .builder-pop [data-top-checks]{display:none}}
+@media(min-width:641px){
+ [data-builder] #lg-quote-editor .lg-editor-head .builder-context{position:relative}
+ [data-builder] #lg-quote-editor .lg-editor-head :is(.builder-context .builder-pop,[aria-label="Funnel preview"]):not(section){right:auto;left:0}
+ [data-builder] #lg-quote-editor .lg-editor-head .builder-context .builder-pop [data-top-checks]{display:none}
+}
 [data-builder] #lg-quote-editor [data-insp-entry=fn-board] [data-insp-tab="Name"] .lg-insp-control{margin:0 0 9px}
 [data-builder] #lg-quote-editor [data-insp-entry=fn-board] [data-insp-tab="Name"] .form-label{display:block;margin:0 0 3px;color:var(--a-muted);font:600 10.5px/1.45 var(--a-font);letter-spacing:normal;text-transform:none}
 [data-builder] #lg-quote-editor [data-insp-entry=fn-board] [data-insp-tab="Name"] :is(input:not([type=checkbox]),select){width:100%;min-height:0;margin:0;padding:6px 8px;border:1px solid #E1E6EE;border-radius:7px;font:400 11.5px/1.45 var(--a-font)}
