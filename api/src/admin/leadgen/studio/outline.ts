@@ -1760,6 +1760,11 @@ export const module: StudioModule = {
     document.addEventListener('scroll', function (event) {
       if (partMenu.open && !partMenu.contains(event.target)) partMenu.open = false;
     }, true);
+    function hasFoldTitleBelow(part) {
+      return (part.children || []).some(function (child) {
+        return ['TextBlock', 'QuestionHeadline', 'Subheadline'].indexOf(child.type) !== -1 || hasFoldTitleBelow(child);
+      });
+    }
     moveInto.addEventListener('change', function () {
       var id = moveInto.value;
       moveInto.value = '';
@@ -1774,6 +1779,13 @@ export const module: StudioModule = {
       if (!group.node.children) group.node.children = [];
       group.node.children.push(ref.node);
       changed(ref.node.question_id);
+      if (entryName(ref.node) !== 'Text' || (dynOf(group.node).show_as || {}).mode !== 'collapsible') return;
+      // Only descendants count as item titles. A trailing Text also rules out groupedReviews.
+      if (group.node.children.some(hasFoldTitleBelow)) {
+        showRefusal('This text stays visible because it is outside the titled items.');
+      } else if (group.node.children.length === 1) {
+        showRefusal('This title needs an answer before it can fold.');
+      }
     });
     studio.on('select', syncSelection);
 
