@@ -220,7 +220,7 @@ window.__LG_DYN__.register("l9-payment", {
     // The frame re-applies hidden after our hooks. Its visible Continue may
     // belong to a sibling of the Checkout on the same page.
     appendElement(document.head, "style").textContent =
-      "#lg-funnel-root:has([data-l9-gate]:not([hidden],[hidden] *)) [data-lg-continue]," +
+      "#lg-funnel-root:has([data-l9-gate]:not([hidden],[hidden] *)) [data-lg-continue]{display:none!important}" +
       // Back from the paid end: the Checkout says it on its own screen.
       "#lg-funnel-root:has([data-lg-section]:not([hidden])) [data-l9-paid-end]{display:none!important}";
   },
