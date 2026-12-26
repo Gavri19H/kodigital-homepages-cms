@@ -229,6 +229,15 @@ const CAP_COUNT_BY_LABELS: Readonly<Record<string, string>> = {
   conversions: "Conversions",
 };
 
+// Page script (ES5): a number box as typed, so that the server refuses what is no whole number; only an empty box is
+// `empty`. A number box hides text that is no number (its value is empty, badInput says so).
+export const TYPED_NUMBER_SOURCE = `  function typedNumber(box, empty) {
+    var raw = box ? String(box.value).replace(/^\\s+|\\s+$/g, '') : '';
+    if (raw === '') { return box && box.validity && box.validity.badInput ? 'not a number' : empty; }
+    return isFinite(Number(raw)) ? Number(raw) : raw;
+  }
+`;
+
 // 05 §5.1 (R4): plain-operator-English labels for ALL 8 eligibility reason
 // codes (leadgen/validation.ts LeadgenDynamicIneligibilityReason). Shared by
 // the Offer editor banner + list badge here, the Quotes preflight panel
@@ -1264,7 +1273,7 @@ const LG_OFFER_MODAL_SCRIPT = `
     return undefined;
   });
 
-  // --- collect + client validation (§10.1 mirror; server authoritative) ---------
+${TYPED_NUMBER_SOURCE}  // --- collect + client validation (§10.1 mirror; server authoritative) ---------
   function collectBody() {
     var fd = new FormData(form);
     var mode = selectedMode();
@@ -1290,8 +1299,7 @@ const LG_OFFER_MODAL_SCRIPT = `
       if (!isNaN(bv)) { body.static_bid_value = bv; }
       var cur = String(fd.get('static_bid_currency') || '');
       if (cur !== '') { body.static_bid_currency = cur; }
-      var so = parseInt(String(fd.get('static_order') || ''), 10);
-      if (!isNaN(so)) { body.static_order = so; }
+      body.static_order = typedNumber(fieldByName('static_order'), null);
     }
     return body;
   }
@@ -2764,7 +2772,7 @@ const LG_EDITOR_SCRIPT = `
     var n = integer ? parseInt(raw, 10) : parseFloat(raw);
     return isNaN(n) ? null : n;
   }
-  function selectedMode() {
+${TYPED_NUMBER_SOURCE}  function selectedMode() {
     var checked = form.querySelector('[name="auction_mode"]:checked');
     return checked ? checked.value : 'static_no_request';
   }
@@ -3129,13 +3137,6 @@ const LG_EDITOR_SCRIPT = `
     if (defaults !== 1) { errors['placements'] = 'Exactly one placement must be the default'; }
     return out;
   }
-  // As typed: the server refuses what is no whole number from 0. Only an empty box is 100. A number box hides text
-  // that is no number (its value is empty, badInput says so).
-  function typedPriority(box) {
-    var raw = box ? String(box.value).replace(/^\\s+|\\s+$/g, '') : '';
-    if (raw === '') { return box && box.validity && box.validity.badInput ? 'not a number' : 100; }
-    return isFinite(Number(raw)) ? Number(raw) : raw;
-  }
   function collectRegionRules(errors) {
     var out = [];
     var rows = document.querySelectorAll('#lg-region-rows .lg-rule-row');
@@ -3164,7 +3165,7 @@ const LG_EDITOR_SCRIPT = `
         dimension: dimension ? dimension.value : '',
         action: action ? action.value : '',
         values: values,
-        priority: typedPriority(priority),
+        priority: typedNumber(priority, 100),
         enabled: !!(enabled && enabled.checked)
       };
       if (publicId) { rule.public_id = publicId; }
