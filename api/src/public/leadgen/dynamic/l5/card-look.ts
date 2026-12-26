@@ -66,7 +66,7 @@ ${picture}{grid-area:1 / 1;align-self:end;aspect-ratio:1 / 1.1;object-fit:contai
 // shrink to zero before a label that fits on one line has to wrap.
 const pillCss = `${card}{row-gap:0;padding-inline:0}
 ${label}{
-  position:relative;align-self:center!important;justify-self:center!important;margin-inline:auto!important;box-sizing:border-box;
+  position:relative;align-self:center;justify-self:center;box-sizing:border-box;
   display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);
   width:fit-content;max-width:100%;min-width:0;white-space:normal;overflow-wrap:anywhere;
   padding:.4em 0;border-radius:999px;font-weight:700;text-align:center;
@@ -81,7 +81,7 @@ const bandCss = `${card}{row-gap:0;padding-inline:0;padding-bottom:0;justify-con
 ${label}{
   align-self:stretch;justify-self:stretch;box-sizing:border-box;
   display:flex;align-items:center;justify-content:center;gap:.5rem;
-  width:100%;max-width:100%;min-width:0;margin:0;white-space:normal;overflow-wrap:anywhere;
+  width:fit-content;align-self:center!important;max-width:100%;min-width:0;margin:0;white-space:normal;overflow-wrap:anywhere;
   padding:.5rem .75rem;border-radius:0;font-weight:700;text-align:center;
   background:var(--lg-dyn-role-brand_primary, #1b3a5c);color:var(--lg-dyn-role-button_primary_text, #fff)
 }`;

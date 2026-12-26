@@ -1142,7 +1142,7 @@ export function studioRecordsScript(): string {
           before = dyn.toast;
           if (toast && before) throw new Error('This funnel has its own message settings again. Reload the page to review them.');
           if (toast) dyn.toast = toast;
-          else dyn.toast = { appear: (dyn.toast || {}).appear || 'pop' };
+          else delete dyn.toast;
           var headers = Object.assign({ 'Content-Type': 'application/json' }, lookVersion);
           if (reply.etag) headers['If-Match'] = reply.etag;
           // Only the edited group: the server keeps the others and removes a group sent as null.
