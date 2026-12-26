@@ -5,7 +5,7 @@ import type { PublicConnectorsPlan } from "../../l11/shared/project";
 import type { PaymentLook } from "./ui";
 import {
   PAYMENT_FAILED, PAYMENT_FORM_FAILED, PAYMENT_INFO_ADDED, PAYMENT_RETRIED, currentAccount, runtime, STRIPE_JS_URL,
-  type Checkout, type PaymentSuccessExtra, type SavedAttempt, type StripeBankReturn, type StripeReceipt, type StripeServices,
+  type Checkout, type Prepared, type PaymentSuccessExtra, type SavedAttempt, type StripeBankReturn, type StripeReceipt, type StripeServices,
 } from "./common";
 import { PAY_ATTEMPT, PAY_RETURN, PAY_SECTION } from "../shared/bank-return";
 import { showWayOn } from "./way-on";
@@ -132,7 +132,7 @@ type Intent = {
   amountCents: number;
   currency: string;
   /** Another price than the pressed one is charged now. Nothing was created. */
-  changed?: { amountCents: number; currency: string };
+  changed?: Pick<Prepared, "amountCents" | "currency" | "regularCents" | "renewalCents">;
 };
 type Proof = { attempt: SavedAttempt; token: string | null };
 type Draft = {
@@ -234,7 +234,7 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
     }
     return held;
   }
-  let amountCents = prepared.amountCents;
+  let { amountCents, regularCents, renewalCents } = prepared;
   let currency = prepared.currency.toLowerCase();
 
   let bootReceipt = returned?.receipt;
@@ -272,8 +272,9 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
 
   // The plan cards and the line about the renewal read these beside Pay.
   function stateCharge() {
-    for (const [name, cents] of [["charge", amountCents], ["regular", prepared.regularCents], ["renewal", prepared.renewalCents]] as const) {
+    for (const [name, cents] of [["charge", amountCents], ["regular", regularCents], ["renewal", renewalCents]] as const) {
       if (cents !== undefined) ui.pay.setAttribute("data-lg-pay-" + name, String(majorAmount(cents, currency)));
+      else ui.pay.removeAttribute("data-lg-pay-" + name);
     }
     ui.pay.setAttribute("data-lg-pay-currency", currency.toUpperCase());
   }
@@ -379,13 +380,26 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
     draft.revisedTotal = false;
     const attemptId = draft.attemptId;
     const funding = draft.pm.card?.funding;
+    const names = req.names?.(true);
+    const crossedOnly = names?.includes("crossed") && !names.includes("regular");
     const intent = draft.intent ??= await postJson<Intent>("stripe/intent", {
       ...selection, variant_id: ctx.engine.config.funnel_variant_id, attempt_id: attemptId,
-      ...(req.amountCents !== undefined && { shown: { amountCents, currency } }),
+      ...(req.amountCents !== undefined && { shown: {
+        amountCents, currency,
+        regularCents: names && !names.includes("regular") && !crossedOnly ? undefined : regularCents,
+        ...(crossedOnly && { crossedOnly }),
+        renewalCents: names && !names.includes("renewal") ? undefined : renewalCents,
+      } }),
       labels: { ...labels(prepared), ...attributionLabels(), ...(funding ? { card_funding: funding } : {}) },
     }, { auth: authenticated });
     if (!ctx.active() || blocked()) return;
-    const revise = (total: { amountCents: number; currency: string }) => {
+    const revise = () => {
+      // A comparison replaces every price. An existing invoice only sets today's amount due.
+      const total = intent.changed ?? intent;
+      if (intent.changed) {
+        draft!.intent = undefined;
+        ({ regularCents, renewalCents } = intent.changed);
+      }
       amountCents = total.amountCents;
       currency = total.currency.toLowerCase();
       draft!.revisedTotal = true;
@@ -394,14 +408,15 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
       cardGroup.update?.({ amount: amountCents, currency });
       refreshingWalletTotal = true;
       mountWallet();
+      // The renewal can change while the total prompt stays identical.
+      ui.pay.setAttribute("data-lg-pay-reopened", "true");
+      showMethods();
     };
-    if (intent.changed) {
-      draft.intent = undefined;
-      return revise(intent.changed);
-    }
+    if (intent.changed) return revise();
     if (intent.attemptId !== attemptId || !intent.subscriptionId || !intent.clientSecret || !intent.finalize_token ||
         !Number.isSafeInteger(intent.amountCents) || intent.amountCents < 0 || !intent.currency ||
         (intent.type !== "payment" && intent.type !== "setup")) throw new Error();
+    if (intent.amountCents !== amountCents || intent.currency.toLowerCase() !== currency) return revise();
     const attempt: SavedAttempt = {
       attemptId, section: ctx.section(), offerId: req.offerId, planId: req.planId, priceListId: req.priceListId,
       subscriptionId: intent.subscriptionId, paymentMethod: method, cardFunding: funding, checkoutSource: req.checkoutSource,
@@ -410,7 +425,6 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
       ...(selection.use_fallback && { useFallback: true, fallback: ctx.fallback }),
     };
     const candidate = { attempt, token: intent.finalize_token };
-    if (intent.amountCents !== amountCents || intent.currency.toLowerCase() !== currency) return revise(intent);
     const url = new URL(window.location.href);
     url.searchParams.set(PAY_RETURN, "1");
     // Enough for a browser that remembers nothing. The card company adds its own proof to this address.
@@ -442,6 +456,7 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
     ctx.beginSubmission?.();
     busy = true;
     let owned = false;
+    ui.pay.removeAttribute("data-lg-pay-reopened");
     ui.busy(true);
     ui.status(text("processing"));
     try {
@@ -505,8 +520,9 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
   let walletsAvailable = false;
   function showMethods() {
     ui.pay.hidden = false;
-    ui.pay.disabled = false;
     ui.express.hidden = !walletsAvailable;
+    // During repricing, pay's finally enables the form after the plan cards redraw.
+    if (busy) return;
     ui.busy(false);
     ui.status(walletHint);
   }
@@ -669,7 +685,7 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
     ui.showCharge(total.beside);
     if (req.amountCents !== undefined && req.amountCents !== amountCents || req.currency && req.currency.toLowerCase() !== currency) {
       showRevisedTotal();
-    } else if (prepared.regularCents !== undefined || prepared.renewalCents !== undefined) stateCharge();
+    } else if (regularCents !== undefined || renewalCents !== undefined) stateCharge();
     return install();
   }
   const { attempt, token } = returned;

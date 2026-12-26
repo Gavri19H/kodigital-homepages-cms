@@ -53,14 +53,34 @@ export async function stripePlan(env: Env, offer: DynPaymentOffer, plan: Resolve
   return { ...plan, price, currency, stripeProductId, firstChargePrice: first };
 }
 
-async function afterCoupon(
-  read: Awaited<ReturnType<typeof priceReader>>, coupon: string,
-  { price: regular, currency, stripePriceId, stripeProductId }: Pick<ResolvedPlan, "price" | "currency" | "stripePriceId" | "stripeProductId">,
-) {
-  const off = await read<{
+type PriceReader = Awaited<ReturnType<typeof priceReader>>;
+
+function readCoupon(read: PriceReader, coupon: string) {
+  return read<{
+    valid?: boolean; duration?: string; duration_in_months?: number | null;
     amount_off?: number | null; percent_off?: number | null; currency?: string | null;
     applies_to?: { products: string[] } | null;
   }>("/v1/coupons/" + encodeURIComponent(coupon) + "?expand[]=applies_to");
+}
+
+type Coupon = Awaited<ReturnType<typeof readCoupon>>;
+
+function coversFourWeeks(off: Coupon) {
+  if (off.duration === "forever") return true;
+  const months = off.duration_in_months;
+  if (off.duration !== "repeating" || !months || !Number.isSafeInteger(months) || months < 1) return false;
+  const now = new Date();
+  const end = new Date(now);
+  // Clamp to the last day of the target month instead of rolling into the next one.
+  end.setUTCMonth(now.getUTCMonth() + months + 1, 0);
+  end.setUTCDate(Math.min(now.getUTCDate(), end.getUTCDate()));
+  return now.getTime() + 28 * 86400000 < end.getTime();
+}
+
+async function afterCoupon(
+  read: PriceReader, off: Coupon,
+  { price: regular, currency, stripePriceId, stripeProductId }: Pick<ResolvedPlan, "price" | "currency" | "stripePriceId" | "stripeProductId">,
+) {
   if (off?.applies_to) {
     const { products } = off.applies_to;
     if (!Array.isArray(products) || products.some(id => typeof id !== "string" || !id)) throw unread();
@@ -70,7 +90,7 @@ async function afterCoupon(
         stripeProductId = productId(await read<StripePrice>("/v1/prices/" + encodeURIComponent(stripePriceId)));
       }
       if (!stripeProductId) throw unread();
-      if (!products.includes(stripeProductId)) return regular;
+      if (!products.includes(stripeProductId)) return undefined;
     }
   }
   if (typeof off?.percent_off === "number") return linkPromoCents(regular, off.percent_off);
@@ -80,9 +100,13 @@ async function afterCoupon(
 
 /** What a listed price really comes to: the coupon off the plan's own price. */
 export async function couponTotal(
-  env: Env, offer: DynPaymentOffer, coupon: string, plan: ResolvedPlan, deadline: number,
-): Promise<number> {
-  return afterCoupon(await priceReader(env, offer, deadline), coupon, plan);
+  env: Env, offer: DynPaymentOffer, coupon: string, plan: ResolvedPlan, deadline: number, checkout = true,
+) {
+  const read = await priceReader(env, offer, deadline);
+  const off = await readCoupon(read, coupon);
+  if (checkout && off?.valid === false) return { valid: false, amount: plan.price, coversRenewal: false };
+  const amount = await afterCoupon(read, off, plan);
+  return { valid: true, amount: amount ?? plan.price, coversRenewal: checkout && amount !== undefined && coversFourWeeks(off) };
 }
 
 /** Bought as a Stripe subscription. Anything else is one payment of the offer's own amount. */
@@ -99,8 +123,8 @@ export async function oneTapCharge(
   const currency = offer.currency_display.toLowerCase();
   const { amount: regular, currency: charged, stripeProductId } = await listedPrice(read, product.provider_ref);
   if (charged !== currency) throw unread();
-  const amount = coupon ? await afterCoupon(read, coupon, {
+  const amount = coupon ? await afterCoupon(read, await readCoupon(read, coupon), {
     price: regular, currency, stripePriceId: product.provider_ref, stripeProductId,
-  }) : regular;
+  }) ?? regular : regular;
   return { product: { ...product, regular_cents: regular }, amount };
 }

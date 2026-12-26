@@ -27,6 +27,11 @@ export interface Price { regular: number; first?: number }
 /** "ok" answers, "fails" answers with an error, "blank" answers without a price, "silent" never answers. */
 export type Mood = "ok" | "fails" | "blank" | "silent";
 export interface Charge { way: "card" | "wallet" | "saved card"; cents: number; currency: string }
+interface SaleCoupon {
+  valid: boolean; redeem_by?: number; max_redemptions?: number; times_redeemed?: number;
+  duration: string; duration_in_months: number | null; products?: string[];
+  percent_off: number | null; amount_off: number | null; currency: string | null;
+}
 interface Balance { cents: number; createReply: "normal" | "slow" | "lost" }
 
 interface Plan { appId: string; ref: string; introRef: string; name: string; weeks: number; price: Price; atCard?: number }
@@ -80,6 +85,8 @@ export class PriceSide {
   private linkCoupon?: string;
   couponFails = false;
   failedCouponReads = 0;
+  holdCoupon = false;
+  readonly couponAborts: string[] = [];
   private replies = new Map<string, [number, unknown]>();
   private serial = 0;
   readonly home = `https://account${++shops}.example.com`;
@@ -96,6 +103,11 @@ export class PriceSide {
 
   coupon(id: string, off: number) {
     this.coupons.set(id, { id, object: "coupon", valid: true, duration: "once", currency: "usd", amount_off: off, percent_off: null });
+  }
+
+  saleCoupon(id: string, { products, ...terms }: SaleCoupon) {
+    this.coupons.set(id, { id, object: "coupon", ...terms });
+    if (products) this.limitedTo.set(id, products);
   }
 
   halfOff(id: string, products: string[] | undefined, link: boolean) {
@@ -145,6 +157,15 @@ export class PriceSide {
       return this.app(request, url);
     }
     if (url.origin === CARDS) {
+      if (this.holdCoupon && request.method === "GET" && path === "/v1/coupons/" + SALE) {
+        return new Promise<Response>((_, reject) => {
+          const stop = () => {
+            this.couponAborts.push(SALE);
+            reject(request.signal.reason ?? new DOMException("Aborted", "AbortError"));
+          };
+          if (request.signal.aborted) stop(); else request.signal.addEventListener("abort", stop, { once: true });
+        });
+      }
       if (this.couponFails && request.method === "GET" && path.startsWith("/v1/coupons/")) {
         this.failedCouponReads++;
         return Response.json({ error: { type: "api_error", message: "Unavailable" } }, { status: 500 });
@@ -281,6 +302,8 @@ export class PriceSide {
           const coupon = body["discounts[0][coupon]"] ?? body.coupon;
           const off = coupon ? this.coupons.get(String(coupon)) : undefined;
           if (coupon && !off) return missing;
+          if (off?.valid === false) return [400, { error: { type: "invalid_request_error", code: "coupon_expired",
+            message: "This coupon is no longer valid." } }];
           const extra = Number(body["add_invoice_items[0][price_data][unit_amount]"] ?? 0);
           const trial = Number(body.trial_period_days ?? 0) > 0 || Number(body.trial_end ?? 0) > 0;
           const products = this.limitedTo.get(String(coupon));
@@ -489,7 +512,7 @@ export interface Setup {
   /** The PayPro shop has its keys and opens. */
   payproOpens?: boolean;
   /** A running sale: the price typed in its list, and what its coupon takes off at the card company. In cents. */
-  sale?: { typed: number; off: number };
+  sale?: { typed: number; label?: string } & ({ off: number } | { coupon: SaleCoupon });
   /** T25: a half-price sale on A and E, or a promotion from the link. Omit products for an unrestricted coupon. */
   halfOff?: { products?: ("A" | "B" | "E")[]; link?: boolean; fails?: boolean };
   /** What the payment side holds for the twelve weeks; T25 puts the same amount in the editor. */
@@ -586,8 +609,9 @@ export async function openShop(setup: Setup): Promise<Shop> {
   const emailOffer = setup.checkout?.emailOffer;
   const catalogue = emailOffer?.catalogue;
   const signedOut = !!(emailOffer || setup.checkout?.registration);
+  const saleCheckout = !!(setup.checkout && setup.sale);
   const env = { ...sqliteEnv(sqlite), LEADGEN_CONFIG_SIGNING_KEY: "t07-fixture", CACHE: memoryKv(),
-    ...(signedOut && { CLOUDFLARE_CF_FETCH_ENABLED: "false" }) } as unknown as Env;
+    ...((signedOut || saleCheckout) && { CLOUDFLARE_CF_FETCH_ENABLED: "false" }) } as unknown as Env;
   const plan: Plan = { appId: "100000000000000000000001", ref: "price_fixture4", introRef: "price_fixture4first", name: PLAN, weeks: 4, price: { ...setup.charged } };
   if (setup.balance) { plan.appId = "four"; plan.ref = "price_four"; }
   const other: Plan = setup.week ? { appId: "100000000000000000000004", ref: "price_fixture1", introRef: "price_fixture1first", name: WEEK, weeks: 1, price: { regular: setup.week } } : { appId: "100000000000000000000002", ref: "price_fixture12", introRef: "price_fixture12first", name: OTHER, weeks: 12, price: setup.otherCharged ?? { regular: OTHER_TYPED } };
@@ -607,7 +631,10 @@ export async function openShop(setup: Setup): Promise<Shop> {
     await custom.partner(copy, response.clone());
     return response;
   } : (request: Request) => side.answer(request);
-  if (setup.sale) side.coupon(SALE, setup.sale.off);
+  if (setup.sale) {
+    if ("coupon" in setup.sale) side.saleCoupon(SALE, setup.sale.coupon);
+    else side.coupon(SALE, setup.sale.off);
+  }
   const half = setup.halfOff;
   if (half) {
     const byName = { A: plan, B: other, E: extra };
@@ -630,12 +657,13 @@ export async function openShop(setup: Setup): Promise<Shop> {
       interval: { unit: "week", count: row.weeks }, period: { unit: "week", count: row.weeks }, app_plan_id: emailOffer ? undefined : row.appId,
       provider_ref: provider === "stripe" ? row.ref : registration ? "9900001" : row === extra ? "99000009" : "9900000" + row.weeks, ...(!custom && row.weeks !== 1 && { plan_type_label: row.weeks + "_week" }), labels: [], ...(row === other && { renews_into: "new_1" }) });
     const saved = await ok(sqlite, "POST", "/dyn/l8/offers", {
-      name: emailOffer?.name ?? (registration ? (provider === "stripe" ? "Four" : "Shop") : setup.balance ? "Shop" : provider + " shop"), provider, mode: "test", status: "active",
+      name: emailOffer?.name ?? (registration ? (provider === "stripe" ? "Four" : "Shop") : setup.balance || saleCheckout ? "Shop" : provider + " shop"), provider, mode: "test", status: "active",
       products: catalogue?.products ?? [product(plan, typed, "new_1"), ...(singlePlan ? [] : [product(other, half ? other.price : { regular: setup.weekTyped ?? setup.week ?? OTHER_TYPED }, "new_2")]),
         ...(setup.addon ? [{ ...product(extra, { regular: setup.addon.typed }, "new_3"), addon: true, plan_type_label: undefined }] : [])],
       price_lists: half && !half.link ? [{ key: "new_9", name: "Sale", kind: "sale", label: "SAVE {%}", items: [
         { product: "new_1", price_cents: 1249, provider_ref: SALE }, { product: "new_3", price_cents: 499, provider_ref: SALE },
-      ] }] : setup.sale ? [{ key: "new_9", name: "Sale", kind: "sale", items: [{ product: "new_1", price_cents: setup.sale.typed, provider_ref: SALE }] }] : [],
+      ] }] : setup.sale ? [{ key: "new_9", name: "Sale", kind: "sale", label: setup.sale.label,
+        items: [{ product: "new_1", price_cents: setup.sale.typed, provider_ref: SALE }] }] : [],
       codes: { from_link: !!half?.link, items: [] },
       settings: { ...(half?.link && { promo_from_link: true }), wallets: { apple_pay: setup.wallet === true, google_pay: false }, currency: money, labels: [], ltv: { enabled: false, cache_seconds: 0, timeout_ms: 2000 } },
       label_settings: { static: { origin: "fixture" } },
@@ -752,7 +780,7 @@ export async function openShop(setup: Setup): Promise<Shop> {
     "--unsafely-treat-insecure-origin-as-secure=*.t07.test"];
   const engine = browser ??= await chromium.launch({ args });
   const context = await engine.newContext({ viewport: { width: setup.width ?? 390, height: 900 }, locale: "en-US", hasTouch: !!setup.balance || !!custom,
-    ...(signedOut && { timezoneId: "America/New_York" }), ...((terminal || signedOut || half) && { userAgent: READER }) });
+    ...((signedOut || saleCheckout) && { timezoneId: "America/New_York" }), ...((terminal || signedOut || half || saleCheckout) && { userAgent: READER }) });
   const page = await context.newPage();
   const connect = (tab: Page, buyer: Kit["buyer"]) => connectBuyer(tab, buyer, side, host, answer, custom);
   async function close() {

@@ -1260,6 +1260,38 @@ describe("Stripe intent", () => {
     expect(stripeCalls("POST", "/v1/subscriptions")).toHaveLength(1);
   });
 
+  it("recovers a lost subscription response with a named renewal even when Stripe prices are unavailable on retry", async () => {
+    offer.payment_settings!.plan_source = "offer";
+    const week = { ...item, id: "lgpi_week", app_plan_id: "app_week", provider_ref: "price_week", regular_cents: 699,
+      period: { unit: "week", count: 1 }, plan_type_label: "1_week_trial", renews_into: item.id } as const;
+    offer.products = [week, item];
+    const selection = { product_id: week.id, shown: { amountCents: 699, currency: "usd", renewalCents: 2400 } };
+    const prices = stripe + "/v1/prices/";
+    reply("GET", prices + week.provider_ref, { unit_amount: 699, currency: "usd" });
+    reply("GET", prices + item.provider_ref, { unit_amount: 2400, currency: "usd" });
+    routes.set("POST " + stripe + "/v1/subscriptions", () => {
+      // Stripe created the subscription, but both the reply and the immediate readback failed.
+      reply("GET", stripe + "/v1/subscriptions", {}, 503);
+      return Response.json({}, { status: 502 });
+    });
+    await expectError(await intent(selection), 502, "SUBSCRIPTION_LIST_FAILED");
+
+    const existing = { ...subscription, latest_invoice: { ...subscription.latest_invoice, total: 699 },
+      metadata: { userId: profile.id, category: "primary", pwAttemptId: attempt, planId: week.app_plan_id,
+        plan_type: week.plan_type_label, transitions_to: item.app_plan_id } };
+    reply("GET", stripe + "/v1/subscriptions", { has_more: false, data: [existing] });
+    reply("GET", stripe + "/v1/subscriptions/" + existing.id, existing);
+    reply("GET", prices + week.provider_ref, {}, 503);
+    reply("GET", prices + item.provider_ref, {}, 503);
+    const resumed = await intent(selection);
+    expect(resumed.status).toBe(200);
+    expect(await resumed.json()).toEqual({ ...success, amountCents: 699, finalize_token: expect.any(String) });
+    expect(stripeCalls("GET", "/v1/prices/" + week.provider_ref)).toHaveLength(1);
+    expect(stripeCalls("GET", "/v1/prices/" + item.provider_ref)).toHaveLength(1);
+    expect(stripeCalls("POST", "/v1/subscriptions")).toHaveLength(1);
+    expect(stripeCalls("DELETE")).toHaveLength(0);
+  });
+
   it.each(["created", "requires_payment"])("binds a %s attempt to the originally authorized price list on replay", async status => {
     const otherList = "lgpr_other";
     offer.price_lists.push({ ...offer.price_lists[0]!, id: otherList });

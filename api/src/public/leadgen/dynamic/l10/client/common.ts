@@ -44,8 +44,8 @@ export type PaymentRequest = Parameters<PaymentHost["mount"]>[1] & {
   amountCents?: number;
   currency?: string;
   shownAmount?: ShownAmount;
-  /** The prices the page draws besides today's: the plan's regular price and that of the plan it renews into. Asked at the preparation. */
-  names?: () => ("regular" | "renewal")[];
+  /** The prices the page draws besides today's: the plan's regular price and that of the plan it renews into. Checked again at Pay. */
+  names?: (pressed?: boolean) => ("regular" | "renewal" | "crossed")[];
   productKey?: string;
   checkoutSource?: string;
   receiptOnly?: boolean;

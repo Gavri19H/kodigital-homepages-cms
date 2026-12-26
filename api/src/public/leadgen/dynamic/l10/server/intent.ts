@@ -14,7 +14,7 @@ import {
   firstAcquisitionFromSubscriptions, isFirstTimeFromList, listCustomerSubscriptions, matchesFailedCreate, selectFailedCreateMatch,
   type StripeSubscriptionLike,
 } from "./first-time";
-import { ATTEMPT_MARKER_KEY, buildOneTimeIntroCoupon, buildSubscriptionParams, type SubscriptionBranch } from "./flows";
+import { ATTEMPT_MARKER_KEY, buildOneTimeIntroCoupon, buildSubscriptionParams, type BuildInput, type SubscriptionBranch } from "./flows";
 import { couponTotal, oneTapCharge, priceDeadline, stripePlan } from "./charged-price";
 import { checkCardAccount, PaymentInputError, purchaseLockKey, resolveBuyer } from "./identity";
 import { purchaseMetadata, checkoutFunnelSource, customerMetadata, METADATA_VALUE_MAX_CHARS, pickCheckoutLabels, PRIMARY_CATEGORY, SUBSCRIPTION_CHECKOUT_KEYS } from "./labels";
@@ -204,10 +204,17 @@ export async function resolveCardFallback(env: Env, offer: DynPaymentOffer, prod
   };
 }
 
-/** The total the pressed button named. Older pages don't send one. */
-export function shownTotal({ shown }: Record<string, unknown>): { amountCents: number; currency: string } | undefined {
+type Prices = { amountCents: number; currency: string; regularCents?: number; renewalCents?: number };
+
+/** Only compare prices the page named. Older pages don't send any. */
+export function shownTotal({ shown }: Record<string, unknown>): (Prices & { crossedOnly?: boolean }) | undefined {
   if (!isRecord(shown) || typeof shown.amountCents !== "number" || typeof shown.currency !== "string") return;
-  return { amountCents: shown.amountCents, currency: shown.currency.toLowerCase() };
+  const { amountCents, currency, regularCents, renewalCents } = shown;
+  return { amountCents, currency: currency.toLowerCase(),
+    ...(typeof regularCents === "number" && { regularCents }),
+    ...(shown.crossedOnly === true && { crossedOnly: true }),
+    ...(typeof renewalCents === "number" && { renewalCents }),
+  };
 }
 
 function publicAppBase(base: string | undefined): string | undefined {
@@ -217,6 +224,19 @@ function publicAppBase(base: string | undefined): string | undefined {
     return base;
   }
   return undefined;
+}
+
+async function regularPrice(
+  env: Env, offer: DynPaymentOffer, { plan, renewalPlan, trialDays }: CheckoutPlans,
+  coupon: Awaited<ReturnType<typeof couponTotal>> | undefined, deadline: number,
+) {
+  if ((trialDays ?? 0) > 0 && offer.payment_settings?.plan_source !== "app_account") {
+    const later = await stripePlan(env, offer, { ...plan, firstChargePrice: undefined }, deadline);
+    if (later.currency !== offer.currency_display.toLowerCase()) throw new OfferError("PLANS_UPSTREAM", 502);
+    return later.price;
+  }
+  return coupon?.coversRenewal && !renewalPlan && plan.interval === "week" && plan.intervalCount === 4
+    ? coupon.amount : plan.price;
 }
 
 async function preparePrice(env: Env, selection: Selection, deadline: number) {
@@ -237,23 +257,20 @@ async function preparePrice(env: Env, selection: Selection, deadline: number) {
   const names = Array.isArray(selection.body.names) ? selection.body.names : [];
   const charged = !oneTap;
   const plans = await requestedPlans(env, offer, product, { deadline, charged, renewalNamed: names.includes("renewal") });
-  // What the plan costs after its trial is only stated. Today's amount below stays with the plan as it was requested.
-  let regularCents = charged && names.includes("regular") ? plans.plan.price : undefined;
-  if (regularCents !== undefined && (product.trial_days ?? 0) > 0 && offer.payment_settings?.plan_source !== "app_account") {
-    const later = await stripePlan(env, offer, { ...plans.plan, firstChargePrice: undefined }, deadline);
-    if (later.currency !== currency) throw new OfferError("PLANS_UPSTREAM", 502);
-    regularCents = later.price;
-  }
+  const coupon = listItem?.provider_ref && (oneTap || !plans.trialDays)
+    ? await couponTotal(env, offer, listItem.provider_ref, plans.plan, deadline, charged) : undefined;
+  const invalid = coupon?.valid === false;
+  const regularCents = charged && names.includes("regular") ? await regularPrice(env, offer, plans, coupon, deadline) : undefined;
   const { expectedFirstCharge } = buildSubscriptionParams({
     ...plans, trialDays: oneTap ? undefined : plans.trialDays,
-    couponId: listItem?.provider_ref, isFirstTime: !regularPriceOnly, checkout: {},
+    couponId: invalid ? undefined : listItem?.provider_ref, isFirstTime: !regularPriceOnly && !invalid, checkout: {},
     static: offer.label_settings, userId: "",
   });
   // App pricing can supply a missing period. Offer pricing applies a four-week billing default.
   const useAppPeriod = !product.period && offer.payment_settings?.plan_source === "app_account";
   return {
     // The typed sale price is what the operator expects the coupon to leave. The coupon itself decides.
-    amountCents: expectedFirstCharge.amount ?? await couponTotal(env, offer, listItem!.provider_ref, plans.plan, deadline),
+    amountCents: expectedFirstCharge.amount ?? coupon!.amount,
     currency: expectedFirstCharge.currency.toLowerCase(), planType: useAppPeriod ? plans.planType : offerPlanType,
     ...(regularCents !== undefined && { regularCents }),
     ...(names.includes("renewal") && plans.renewalPlan && { renewalCents: plans.renewalPlan.price }),
@@ -440,26 +457,35 @@ async function accountCustomer(
   return createCustomer(api, params, userId, legacy);
 }
 
-/** `charged` puts the price that will be charged on a plan of the offer itself. The app's plans carry theirs.
- *  `renewalNamed` does the same for the plan it renews into. */
 async function requestedPlans(
-  env: Env, offer: DynPaymentOffer, product: Product, { deadline, fresh = false, charged = false, renewalNamed = false }: { deadline: number; fresh?: boolean; charged?: boolean; renewalNamed?: boolean },
+  env: Env, offer: DynPaymentOffer, product: Product, options: PlanPrices & { fresh?: boolean },
 ) {
-  let plan = await resolveOfferPlan(env, offer, product, { deadline, fresh });
+  const press = { deadline: options.deadline, fresh: options.fresh };
+  const plan = await resolveOfferPlan(env, offer, product, press);
   const renewal = product.renews_into && product.renews_into !== product.id ? findProduct(offer, product.renews_into) : undefined;
   if (renewal && renewal.kind !== "subscription") throw new OfferError("PLAN_TYPE_UNSUPPORTED", 400);
-  let renewalPlan = renewal && await resolveOfferPlan(env, offer, renewal, { deadline });
+  const renewalPlan = renewal && await resolveOfferPlan(env, offer, renewal, press);
+  const planType = planTypeOf(product, { unit: plan.interval, count: plan.intervalCount });
+  return pricedPlans(env, offer, { plan, renewalPlan, planType, trialDays: product.trial_days }, options);
+}
+
+type PlanPrices = { deadline: number; charged: boolean; renewalNamed?: boolean };
+type CheckoutPlans = Pick<BuildInput, "plan" | "renewalPlan" | "planType" | "trialDays">;
+
+/** Reuse the app's plan list and any Stripe price already read for an introductory charge. */
+async function pricedPlans(
+  env: Env, offer: DynPaymentOffer, plans: CheckoutPlans, { deadline, charged, renewalNamed }: PlanPrices,
+) {
+  let { plan, renewalPlan } = plans;
   if (offer.payment_settings?.plan_source !== "app_account") [plan, renewalPlan] = await Promise.all([
-    charged && !product.trial_days ? stripePlan(env, offer, plan, deadline) : plan,
+    charged && !plans.trialDays && plan.stripeProductId === undefined ? stripePlan(env, offer, plan, deadline) : plan,
     // A renewal is charged at the plan's normal price, never at its first one.
     renewalPlan && renewalNamed ? stripePlan(env, offer, { ...renewalPlan, firstChargePrice: undefined }, deadline) : renewalPlan,
   ]);
   if (renewalPlan && renewalNamed && renewalPlan.currency.toLowerCase() !== plan.currency.toLowerCase()) throw new OfferError("PLANS_UPSTREAM", 502);
-  const planType = planTypeOf(product, { unit: plan.interval, count: plan.intervalCount });
-  return { plan, renewalPlan, planType, trialDays: product.trial_days };
+  return { ...plans, plan, renewalPlan };
 }
 
-type CheckoutPlans = Awaited<ReturnType<typeof requestedPlans>>;
 type PlanBinding = { id: string; type: string; renewalId?: string; trialDays: number };
 
 function requireConfirmablePlan({ plan, renewalPlan, planType, trialDays }: CheckoutPlans) {
@@ -711,20 +737,38 @@ async function createSubscription(
     await verifyReplayPayment(api, result);
     return result;
   }
+  const shown = shownTotal(selection.body);
+  const couponId = couponFor(offer, priceListId, product.id);
+  // A recovered subscription already has an invoice. Only a new press needs this comparison.
+  const checkCoupon = shown && couponId && !freeTrial;
+  const renewalNamed = shown?.renewalCents !== undefined;
+  const readPrice = !freeTrial && (checkCoupon || shown?.regularCents !== undefined || renewalNamed);
+  const deadline = priceDeadline();
+  const priced = await pricedPlans(env, offer, plans, { deadline, charged: readPrice, renewalNamed });
+  const chargedPlan = priced.plan;
+  const coupon = checkCoupon ? await couponTotal(env, offer, couponId, chargedPlan, deadline) : undefined;
+  const invalid = coupon?.valid === false;
   const built = buildSubscriptionParams({
-    ...plans, couponId: couponFor(offer, priceListId, product.id),
-    isFirstTime: !selection.regularPriceOnly && audit.isFirstTime, checkout, userId: buyer.userId ?? "", static: settings,
+    ...priced, couponId: invalid ? undefined : couponId,
+    isFirstTime: !selection.regularPriceOnly && !invalid && audit.isFirstTime, checkout, userId: buyer.userId ?? "", static: settings,
     // The registry's wallet type predates PayPal. The offer settings carry the tick through unchanged.
     paypal: (offer.wallets as { paypal?: boolean } | undefined)?.paypal === true,
   });
   const plainPrice = built.branch !== "B" && built.branch !== "C";
   const { amount, currency: chargeCurrency } = built.expectedFirstCharge;
-  // The offer's own plain price is only typed. Its page compares the invoice before confirming.
-  const known = amount !== null && !(plainPrice && !plans.trialDays && offer.payment_settings?.plan_source !== "app_account");
-  const shown = shownTotal(selection.body);
-  // The price pressed under is the price charged. Another one goes back to the page before anything is created.
-  if (shown && known && (shown.amountCents !== amount || shown.currency !== chargeCurrency.toLowerCase())) {
-    return { changed: { amountCents: amount, currency: chargeCurrency.toLowerCase() } };
+  // A plain offer price can still be only typed. In that case the page compares the invoice.
+  const known = !plainPrice || readPrice || plans.trialDays || offer.payment_settings?.plan_source === "app_account";
+  if (shown && known) {
+    const amountCents = amount ?? coupon!.amount;
+    const currency = chargeCurrency.toLowerCase();
+    // A lasting coupon lowers the renewal, but the crossed price alone names the undiscounted plan.
+    const regularCents = shown.regularCents === undefined ? undefined
+      : await regularPrice(env, offer, priced, shown.crossedOnly ? undefined : coupon, deadline);
+    const renewalCents = renewalNamed ? priced.renewalPlan?.price : undefined;
+    if (shown.amountCents !== amountCents || shown.currency !== currency ||
+        shown.regularCents !== regularCents || shown.renewalCents !== renewalCents) {
+      return { changed: { amountCents, currency, regularCents: regularCents ?? chargedPlan.price, renewalCents } };
+    }
   }
   for (const sub of primaries) {
     if (!retryable(sub.status)) continue;
@@ -793,7 +837,7 @@ async function createSubscription(
 }
 
 type IntentConfirmation = ReturnType<typeof confirmationResult>;
-type PriceChanged = { changed: { amountCents: number; currency: string } };
+type PriceChanged = { changed: Prices };
 
 function checkStoredPlan(meta: Subscription["metadata"], buyer: Buyer, attemptId: string, plans: CheckoutPlans) {
   if (!meta || meta[ATTEMPT_MARKER_KEY] !== attemptId || meta.userId !== buyer.userId || meta.planId !== plans.plan.planId) {
@@ -865,9 +909,10 @@ async function lockedIntent(
     const source = selection.fallbackSource;
     await checkCardAccount(c.env.DB, base, authorization, buyer.userId, source && { quoteId, ...source });
   }
-  // A press reads the price again. A saved confirmation already has its amount. The invoice states the offer's own
-  // plain price, but a first price is worked out from the regular one before there is an invoice.
-  const plans = await requestedPlans(c.env, offer, product, { deadline: priceDeadline(), fresh: !saved, charged: !saved && !!product.first_cents });
+  // Only an introductory charge needs the regular Stripe price before recovery.
+  const plans = await requestedPlans(c.env, offer, product, {
+    deadline: priceDeadline(), fresh: !saved, charged: !saved && !!product.first_cents,
+  });
   requireConfirmablePlan(plans);
   const plan: PlanBinding = { id: plans.plan.planId, type: plans.planType, renewalId: plans.renewalPlan?.planId,
     trialDays: plans.trialDays ?? 0 };

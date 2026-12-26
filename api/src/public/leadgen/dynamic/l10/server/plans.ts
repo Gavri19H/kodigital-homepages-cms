@@ -26,7 +26,7 @@ interface RuntimePlan extends Omit<ResolvedPlan, "planId" | "firstChargePrice" |
 const CACHE_TTL_MS = 60_000;
 const PLANS_TIMEOUT_MS = 4000;
 /** Only a preparation or press has a deadline. After the payment a slow app may take its time. */
-export type PlanRead = { deadline?: number; fresh?: boolean };
+export type PlanRead = { deadline?: number; fresh?: boolean; plans?: Promise<RuntimePlan[]> };
 const planCache = new Map<string, { expiresAt: number; plans: RuntimePlan[] }>();
 
 export function clearPlanCache(): void {
@@ -108,7 +108,8 @@ export async function resolvePlanFromAppAccount(
 ): Promise<ResolvedPlan> {
   const planId = requirePlanId(appPlanId);
   if (!appApiBase) throw new PaymentInputError("PLANS_UPSTREAM");
-  const plans = await fetchPlans(appApiBase.replace(/\/+$/u, ""), fetchImpl, press);
+  // The first plan and its renewal must come from the same response, even during another press.
+  const plans = await (press.plans ??= fetchPlans(appApiBase.replace(/\/+$/u, ""), fetchImpl, press));
   const plan = plans.find(entry => entry._id === planId);
   if (!plan) throw new PaymentInputError("PLAN_NOT_FOUND");
   return {

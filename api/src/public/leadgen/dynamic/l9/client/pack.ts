@@ -41,7 +41,7 @@ let checkoutAdvance: { index: number; host: HTMLElement; pick: () => void } | un
 const checkoutDialog = '[role="dialog"]';
 const unavailableControl = "[hidden],[inert]";
 
-type LaterPrice = "regular" | "renewal";
+type LaterPrice = "regular" | "renewal" | "crossed";
 type CheckoutTotal = {
   product: OfferProduct; listId?: string; pays: boolean; current: () => boolean;
   /** The prices besides today's that the payment step was asked for. */
@@ -344,21 +344,30 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
   }
   const redrawOnReady = () => { if (active()) render(); };
   /** The later prices this page names, in any of its sections: that of the plan it renews into, and after a trial its own. */
-  const laterNames = (product: OfferProduct) => {
+  const laterNames = (product: OfferProduct, pressed = false) => {
     const names = new Set<LaterPrice>();
     const trial = !!product.trial_days, next = !!product.renews_into && product.renews_into !== product.key;
     entered.forEach(at => engine.config.sections[at]!.components.forEach(part => {
       if (part.type !== "Checkout") return;
       const props = part.props as CheckoutProps, { mode, show, products } = props;
       if (mode === "one_tap" || products && !products.includes(product.key)) return;
-      const line = show?.plans && (next || trial) && /(^|[^{])\{renews_at\}(?!\})/.test(props.plan_cards_look?.line_under_button ?? "");
-      const crossed = trial && state!.answer && (show?.plans || show?.summary) && productPrice(state!.answer, product, extraFor(props)).crossed;
-      if (!line && !crossed) return;
+      const line = show?.plans && (pressed || next || trial) && /(^|[^{])\{renews_at\}(?!\})/.test(props.plan_cards_look?.line_under_button ?? "");
       const el = engine.sectionEl(at);
       const view = el?.querySelector(`[data-lg-dyn-id="${(part as { dyn_id?: string }).dyn_id}"]`);
       if (!view || !state!.views.has(view as HTMLElement) || !payment.visible(view, el)) return;
+      if (pressed) {
+        const picked = view.querySelector<HTMLElement>("[data-l9-plan]:is([aria-checked=true],[aria-selected=true])");
+        if (picked?.dataset.l9Plan !== product.key) return;
+        const card = view.querySelector(".l9-panel") ?? picked;
+        const drawn = (node: Element | null) => node && (node.checkVisibility?.({ visibilityProperty: true, opacityProperty: true })
+          ?? node.getClientRects().length > 0);
+        if (line && drawn(view.querySelector("[data-l9-renewal]"))) names.add(next ? "renewal" : "regular");
+        if (drawn(card.querySelector("[data-l9-crossed]"))) names.add("crossed");
+        return;
+      }
       if (line) names.add(next ? "renewal" : "regular");
-      if (crossed) names.add("regular");
+      const answer = state!.answer;
+      if (trial && answer && (show?.plans || show?.summary) && productPrice(answer, product, extraFor(props)).crossed) names.add("regular");
     }));
     return Array.from(names);
   };
@@ -694,7 +703,11 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
         const quoted = props.timed_list?.timer ? total.requested() : undefined;
         const form = total;
         // A part that a rule hides is only hidden after this draw, so the preparation asks.
-        if (answer.offer.provider === "stripe") req.names = () => form.asked = [...(product.trial_days ? [] : ["regular" as const]), ...laterNames(product)];
+        if (answer.offer.provider === "stripe") req.names = pressed => {
+          // Preparation needs the regular price to decide whether to cross it out. Pay compares only what was drawn.
+          if (pressed) return laterNames(product, true);
+          return form.asked = [...(product.trial_days ? [] : ["regular" as const]), ...laterNames(product)];
+        };
         const next = answer.products.find(row => row.key === product.renews_into);
         const showTotal = (payable = quoted, charge?: Charge) => {
           total.amount = payable;

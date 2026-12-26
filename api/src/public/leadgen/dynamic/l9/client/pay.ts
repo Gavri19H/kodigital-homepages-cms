@@ -15,7 +15,7 @@ const STORAGE = "lg_dyn_l9_";
 type Price = ReturnType<typeof productPrice>;
 type PaymentReqExtra = {
   ticket: string; amountCents: number; currency: string; productKey: string; variantLabel: string; quote: string;
-  emit_moments?: boolean; checkoutSource?: string; shownAmount?: ShownAmount; names?: () => ("regular" | "renewal")[];
+  emit_moments?: boolean; checkoutSource?: string; shownAmount?: ShownAmount; names?: (pressed?: boolean) => ("regular" | "renewal" | "crossed")[];
 };
 type PaymentSuccessExtra = {
   planName?: string;
