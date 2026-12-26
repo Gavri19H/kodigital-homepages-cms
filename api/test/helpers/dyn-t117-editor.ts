@@ -3,6 +3,7 @@
 // single requests. Everything new is found by words, roles, places and colours; the words all stand at the top here.
 import type { Page } from "playwright";
 import { API, EDITOR, openKit, type Obj } from "./t02-nothing-lost";
+import { emptyStored, pageFault, replyFault, siteFault } from "./dyn-t117-faults";
 import { addSite } from "./x06-a2-sqlite";
 
 process.env.DESIGN_PICS ??= process.env.HAND_PICTURES;
@@ -135,13 +136,13 @@ export async function startWorld(width: number, o: { second?: boolean; other?: b
   addSite(db as never, "east", "East", "health"); addSite(db as never, "west", "West", "health");
 
   const w = { kit, id, list: EDITOR + "/admin/leadgen/quotes", edit: `${EDITOR}/admin/leadgen/quotes/${id}/edit`, writes: [], previews: [], asked: [], held: [], asks: [], noFonts: false, section: `${EDITOR}/admin/leadgen/sections/${details.public_id}/edit?quote_id=${id}`, window, hold: {}, stay: false,
-    stored: () => String(db.prepare("SELECT quote_name AS n FROM leadgen_quotes WHERE public_id = ?").get(id).n),
+    stored: () => (emptyStored(db), String(db.prepare("SELECT quote_name AS n FROM leadgen_quotes WHERE public_id = ?").get(id).n)),
     live: () => Number(db.prepare("SELECT COUNT(*) AS n FROM leadgen_site_quotes").get().n),
     async fresh(hash = "") { const page = await window(); await page.goto(w.edit + hash); await settle(page); return page; },
     async close() { for (const h of w.held) h.go(); await kit.close(); } } as unknown as World;
   async function window() {
     const page = await kit.open(width, width < 800 ? 844 : 900);
-    await page.addInitScript({ content: EYES });
+    await page.addInitScript({ content: EYES }); await page.addInitScript({ content: pageFault() || ";" });
     page.removeAllListeners("dialog");
     page.on("dialog", d => { w.asked.push(d.type() + ": " + d.message()); (w.stay ? d.dismiss() : d.accept()).catch(() => {}); });
     page.on("pageerror", e => { if (!/serviceWorker/.test(e.message)) process.stdout.write("[page error] " + e.message + "\n"); });
@@ -165,7 +166,7 @@ export async function startWorld(width: number, o: { second?: boolean; other?: b
       if (preview) w.previews.push(`${method} ${path} ${body}`);
       const res = await kit.ask(path, { method, headers: r.headers(), body: r.postData() });
       let text = await res.text();
-      if (preview && site) text = text.replaceAll("Welcome", `Welcome (${site})`); // whose answer the frame shows
+      if (preview) text = replyFault(text, site); if (preview && site) text = text.replaceAll("Welcome", `Welcome (${siteFault(site, w.held.length)})`); // whose answer the frame shows
       if (name && w.hold.name === "reply" || preview && site === "east" && w.hold.east) await wait();
       const headers = Object.fromEntries(res.headers); delete headers["content-length"];
       return route.fulfill({ status: res.status, headers, body: text }).catch(() => {});
