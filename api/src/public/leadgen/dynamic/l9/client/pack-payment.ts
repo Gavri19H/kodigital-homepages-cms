@@ -168,7 +168,7 @@ function paymentServices(engine: LgDynEngineApi) {
       // Take them out once the paying form has asked for the next step, for which it must still stand.
       // A screen entered later is drawn as paid.
       paymentState.subscribers.add(() => {
-        if (paymentState.purchase || paymentState.lastError !== undefined) void Promise.resolve().then(() => {
+        if (paymentState.purchase && paymentState.lastError === undefined) void Promise.resolve().then(() => {
           for (const { host, index } of offers) if (host.dataset.l9Mode === "buy" && entered.has(index)) host.textContent = "";
           showSuccess(entered);
         });
