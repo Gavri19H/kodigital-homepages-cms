@@ -477,7 +477,7 @@ function requireConfirmablePlan({ plan, renewalPlan, planType, trialDays }: Chec
 }
 
 interface Subscription extends StripeSubscriptionLike {
-  latest_invoice?: { status?: string; total?: number; amount_due?: number; currency?: string; confirmation_secret?: { client_secret?: string } | null } | null;
+  latest_invoice?: { id?: string; status?: string; total?: number; amount_due?: number; currency?: string; confirmation_secret?: { client_secret?: string } | null } | null;
   pending_setup_intent?: { client_secret?: string; status?: string } | null;
 }
 
@@ -822,15 +822,18 @@ async function visitorDigest(c: PaymentContext, { quoteId, offer, product }: Sel
 
 // A confirmation follows its intent within seconds. An older one was left behind.
 const confirmingSeconds = 120;
+// A tab can name its attempt only once the intent's reply has reached it.
+const replySeconds = 20;
 type Settling = { status?: string; last_payment_error?: unknown; last_setup_error?: unknown };
 
 /** The same purchase from another tab. Paid: refuse. Still being paid: wait. Left behind: cancel, so it can't charge later. */
-async function checkOtherAttempts(db: D1Database, api: StripeApi, visitor: string, attemptId: string, buyerKey: string, confirming: unknown) {
+async function checkOtherAttempts(db: D1Database, api: StripeApi, visitor: string, attemptId: string, buyerKey: string, { confirming, declined }: Selection["body"]) {
   const { results } = await db.prepare(`SELECT attempt_id AS id, status, provider_ref AS ref, result_json AS resultJson,
       unixepoch('now') - unixepoch(updated_at) AS age
     FROM leadgen_dyn_pay_attempts WHERE buyer_key = ? AND provider = 'stripe' AND kind = 'plan' AND attempt_id != ? AND provider_ref IS NOT NULL
       AND status IN ('requires_payment', 'succeeded') AND json_extract(result_json, '$.visitor') = ?`)
     .bind(buyerKey, attemptId, visitor).all<{ id: string; status: string; ref: string; resultJson: string; age: number }>();
+  const unpaid = new Map<string, Subscription>();
   const states = await Promise.all(results.map(async other => {
     const sub = await retrieveReplaySubscription(api, other.ref).catch((error: unknown) => {
       if (error instanceof OfferError && error.cause instanceof StripeApiError && error.cause.status === 404) return undefined;
@@ -851,19 +854,38 @@ async function checkOtherAttempts(db: D1Database, api: StripeApi, visitor: strin
     // Paid at the start, and a later renewal failed.
     if (payment?.status === "canceled" || payment?.status === "succeeded" && sub.status === "past_due") return "ended";
     if (payment?.status === "requires_payment_method" && (payment.last_payment_error || payment.last_setup_error)) return "ended";
-    // The browser names the attempts its tabs are confirming. An unnamed one was declined or dropped there.
-    if (payment?.status === "processing" || payment?.status === "succeeded" ||
-        other.age < confirmingSeconds && !(Array.isArray(confirming) && !confirming.includes(other.id))) return "paying";
+    // The browser names the attempts its tabs are confirming and those the card company declined there.
+    // An unnamed one was dropped, or its tab still waits for the reply.
+    const limit = Array.isArray(declined) && declined.includes(other.id) ? 0 : Array.isArray(confirming) && !confirming.includes(other.id) ? replySeconds : confirmingSeconds;
+    if (payment?.status === "processing" || payment?.status === "succeeded" || other.age < limit) return "paying";
+    if (type !== "setup") unpaid.set(other.id, sub);
     return "left";
   }));
   if (states.includes("paid")) throw new OfferError("PURCHASE_ALREADY_ACTIVE", 409);
   if (states.includes("paying")) throw new OfferError("PURCHASE_IN_PROGRESS", 409);
   for (const [index, { id, ref }] of results.entries()) {
     if (states[index] !== "left") continue;
-    const removed = await stripeCall<Subscription>(api, { method: "DELETE", path: "/v1/subscriptions/" + encodeURIComponent(ref) }, "RETRYABLE_CANCEL_FAILED");
-    if (removed?.id !== ref || removed.status !== "canceled") throw new OfferError("RETRYABLE_CANCEL_FAILED", 502);
+    const sub = unpaid.get(id);
+    if (sub) await closeInvoice(api, sub.latest_invoice?.id);
+    // Without its first invoice an incomplete subscription has ended (incomplete_expired).
+    if (sub?.status !== "incomplete") {
+      const removed = await stripeCall<Subscription>(api, { method: "DELETE", path: "/v1/subscriptions/" + encodeURIComponent(ref) }, "RETRYABLE_CANCEL_FAILED");
+      if (removed?.id !== ref || removed.status !== "canceled") throw new OfferError("RETRYABLE_CANCEL_FAILED", 502);
+    }
     await retireAttempt(db, id, buyerKey, ref);
   }
+}
+
+/** Voiding cancels the invoice's payment. Only an unpaid invoice can be voided, so a payment that came first wins. */
+async function closeInvoice(api: StripeApi, id: string | undefined) {
+  if (!id) throw new OfferError("RETRYABLE_CANCEL_FAILED", 502);
+  const path = "/v1/invoices/" + encodeURIComponent(id);
+  const invoice = await stripeCall<{ status?: string }>(api, { method: "POST", path: path + "/void" }, "RETRYABLE_CANCEL_FAILED").catch((error: unknown) => {
+    // Refused: paid, being paid, or voided before with a lost answer. The invoice itself says which.
+    if (!(error instanceof OfferError && error.cause instanceof StripeApiError && Math.floor(error.cause.status / 100) === 4)) throw error;
+    return stripeCall<{ status?: string }>(api, { method: "GET", path }, "RETRYABLE_CANCEL_FAILED");
+  });
+  if (invoice?.status !== "void") throw new OfferError("PURCHASE_IN_PROGRESS", 409);
 }
 
 // Only retire a still-payable result. Finalization can have written a receipt since the Stripe scan.
@@ -879,7 +901,7 @@ async function lockedIntent(
 ): Promise<IntentConfirmation | PriceChanged> {
   const { quoteId, offer, product } = selection;
   const stripe = async () => createStripeApi(await offerKey(c.env, offer, "stripe_secret_key"), { base: stripeApiBase(c.env, offer.mode) });
-  if (visitor) await checkOtherAttempts(c.env.DB, await stripe(), visitor, input.attemptId, buyer.email, selection.body.confirming);
+  if (visitor) await checkOtherAttempts(c.env.DB, await stripe(), visitor, input.attemptId, buyer.email, selection.body);
   const buyerKey = buyer.userId ?? buyer.email;
   const priceListId = selection.priceListId ?? null;
   const pricing = { priceListId, fallbackSource: selection.fallbackSource };
