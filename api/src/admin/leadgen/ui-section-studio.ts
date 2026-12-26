@@ -5065,7 +5065,9 @@ ${ENGINE_WAY_SCRIPT}
     var liveText = notice.querySelector('[data-insp-live-text]');
     var saveAll = notice.querySelector('[data-insp-save-all]');
     var findings = notice.querySelector('[data-insp-save-findings]');
+    var waitingForChecks;
     function clearFindings() {
+      waitingForChecks = null;
       findings.hidden = true;
       findings.textContent = '';
     }
@@ -5075,6 +5077,7 @@ ${ENGINE_WAY_SCRIPT}
       if (!rows || !rows.length) return;
       var draft = inspectorApi.studio.draftSection();
       var parts = new Map();
+      var matchedLinks = new Set();
       walkTree(draft.content.components, 1, function (part) { parts.set(part.question_id, part); });
       rows.forEach(function (row) {
         var part = parts.get(row.qid);
@@ -5083,7 +5086,10 @@ ${ENGINE_WAY_SCRIPT}
         // Component positions may change. Match the setting within this part, including the answer key.
         if (row.linkedWords) {
           var links = dyn.linked_words && dyn.linked_words.links;
-          if (!links || !links.some(function (link) { return link.words === row.linkedWords && link.popup === row.missingId; })) return;
+          var link = links && links.find(function (entry) { return entry.popup === row.missingId && !matchedLinks.has(entry); });
+          if (!link) return;
+          matchedLinks.add(link);
+          row = Object.assign({}, row, { linkedWords: link.words });
         } else {
           var target = row.setting.reduce(function (value, field) { return value && value[field]; }, dyn);
           if (target !== row.missingId) return;
@@ -5252,7 +5258,6 @@ ${ENGINE_WAY_SCRIPT}
       });
       return usageRequest;
     };
-    var waitingForChecks;
     guardInspectorSave = function () {
       if (copying || saveBusy()) { return false; }
       if (!inspectorApi.canSave()) { feedback(''); return false; }
@@ -5263,13 +5268,17 @@ ${ENGINE_WAY_SCRIPT}
         return false;
       }
       var checks = window.__studio && window.__studio.checks;
+      if (liveCount && !approved && !saveAll.hidden) return false;
       if (liveCount && checks && checks.pending) {
-        if (!waitingForChecks) {
-          waitingForChecks = true;
+        if (!waitingForChecks || waitingForChecks.pending !== checks.pending) {
+          // Resume the same press. Cancel or a newer press can retire it even during the same refresh.
+          var attempt = { pending: checks.pending, button: approved ? saveAll : studioSaveButton };
+          waitingForChecks = attempt;
           feedback('Checking destinations…');
-          checks.pending.then(function () {
-            waitingForChecks = false;
-            studioSaveButton.click();
+          attempt.pending.then(function () {
+            if (waitingForChecks !== attempt) return;
+            waitingForChecks = null;
+            attempt.button.click();
           });
         }
         return false;

@@ -13,6 +13,6 @@ export const savedDestinationScript = `
         option.textContent = 'Deleted ' + noun + ' · ' + id;
         return true;
       }
-      return false;
-    }).catch(function () { return false; });
+      return response.ok ? false : null;
+    }).catch(function () { return null; });
   }`;

@@ -1,4 +1,4 @@
-import { AFTER_ANSWER_TYPED_TYPES } from "../../../../public/leadgen/dynamic/l2/shared/after-answer-plan";
+import { AFTER_ANSWER_TYPED_TYPES, planAfterAnswer } from "../../../../public/leadgen/dynamic/l2/shared/after-answer-plan";
 import type { Env } from "../../../../env";
 import { autoAdvanceEligibility, type LeadgenComponentNode } from "../../../../public/leadgen/components/content-schema";
 import { groups as afterAnswerGroups } from "../../../../public/leadgen/dynamic/l2/after-answer";
@@ -14,6 +14,7 @@ export interface CheckNode {
   question_id?: string;
   internal_field?: string;
   props?: Record<string, unknown>;
+  choices?: unknown[];
   children?: unknown[];
 }
 
@@ -133,13 +134,30 @@ export function afterAnswerOf(node: CheckNode): AfterAnswer | undefined {
   if (isRecord(action)) return action as AfterAnswer;
 }
 
+function waitsForContinue(node: CheckNode) {
+  return node.type === "MultiChoiceCardGroup" || AFTER_ANSWER_TYPED_TYPES.includes(node.type);
+}
+
+function choiceAdvances(node: CheckNode, action: AfterAnswer, missing: ReadonlySet<string>) {
+  // L2 calls requestNext even without a destination. A specific answer overrides "*".
+  const advances = (value: unknown) => {
+    const target = planAfterAnswer(action, undefined, value).goTo;
+    return !target || !missing.has(target);
+  };
+  if (node.type === "TwoButtonYesNo") return advances(true) || advances(false);
+  const other = node.props?.other;
+  const choices = [node.choices, isRecord(other) && other.enabled === true && other.choices]
+    .flatMap(list => Array.isArray(list) ? list.filter(isRecord) : []);
+  return choices.length ? choices.some(choice => advances(choice.value)) : advances("*");
+}
+
 function interceptsContinue(page: CheckScreen[], missing: ReadonlySet<string>) {
   return page.some(screen => {
     let intercepted = false;
     walkContent(screen.nodes, node => {
       const action = afterAnswerOf(node);
       const target = action?.then === "go_to" && action.go_to?.["*"];
-      if (target && missing.has(target) && (node.type === "MultiChoiceCardGroup" || AFTER_ANSWER_TYPED_TYPES.includes(node.type))) intercepted = true;
+      if (target && missing.has(target) && waitsForContinue(node)) intercepted = true;
     });
     return intercepted;
   });
@@ -147,14 +165,12 @@ function interceptsContinue(page: CheckScreen[], missing: ReadonlySet<string>) {
 
 function lacksAdvance(screen: CheckScreen, singleSection: boolean, missing: ReadonlySet<string>, intercepted: boolean): boolean {
   if (!Array.isArray(screen.nodes)) return false;
-  if (screen.continueMode === "auto_advance") {
-    // engine.ts:1545-1564 advances only a single-section page. presets.ts:6216-6238
-    // supplies a manual slot for an ineligible auto section, even on a multi-slot page.
-    if (singleSection || !autoAdvanceEligibility(screen.nodes as readonly LeadgenComponentNode[]).eligible) return false;
-  } else if (screen.continueMode !== "button" || (screen.continuePlacement === "below_unit" && !intercepted)) {
-    // serve.ts:1068 supplies the placement. presets.ts:4729,6238,6256-6262 draws its default Continue.
-    return false;
-  }
+  const auto = screen.continueMode === "auto_advance";
+  if (!auto && screen.continueMode !== "button") return false;
+  const eligible = auto && autoAdvanceEligibility(screen.nodes as readonly LeadgenComponentNode[]).eligible;
+  let autoGo = eligible && singleSection;
+  // The slot supplies a default Continue only when no authored button takes its place.
+  let defaultContinue = !intercepted && (auto ? !eligible : screen.continuePlacement === "below_unit");
   if (screen.timing != null) {
     // l4/shared/timing-plan.ts:13-25 and l4/client/timing.ts:60-64,157-162.
     const timing = parseTiming(screen.timing);
@@ -163,20 +179,31 @@ function lacksAdvance(screen: CheckScreen, singleSection: boolean, missing: Read
   }
   let forward = false;
   const complete = walkContent(screen.nodes, node => {
-    // presets.ts:5897-5905 renders AutoAdvanceButton with data-lg-continue at :4680.
-    // runtime/engine.ts:1201-1204 sends that click to handleContinue.
     if (node.type === "Checkout") forward = true;
     if (node.type === "ContinueButton" || node.type === "AutoAdvanceButton") {
       const dyn = node.props?.dyn;
+      // presets.ts suppresses manual controls on eligible auto sections, except dynamic buttons.
+      if (eligible && singleSection && (node.type === "AutoAdvanceButton" || !isRecord(dyn) || !Object.keys(dyn).length)) return;
+      if (node.type === "ContinueButton") defaultContinue = false;
       const button = isRecord(dyn) && isRecord(dyn.button_action) ? dyn.button_action : {};
-      const target = button.do === "go_to" ? button.screen : button.then_screen;
+      const target = button.do === "go_to" ? button.screen
+        : button.do === "popup_open" ? button.popup : button.then_screen ?? button.then_popup;
       if (typeof target === "string" ? !missing.has(target) : !intercepted || (button.do && button.do !== "continue")) forward = true;
     }
     const action = afterAnswerOf(node);
-    if (action?.then === "go_to" && Object.values(action.go_to ?? {}).some(id => !missing.has(id))) forward = true;
+    if (action?.then === "go_to") {
+      if (waitsForContinue(node)) {
+        const target = action.go_to?.["*"];
+        if (target && !missing.has(target)) forward = true;
+      } else {
+        // L2 vetoes the engine's autoGo while its own requestNext is pending.
+        autoGo = false;
+        if (choiceAdvances(node, action, missing)) forward = true;
+      }
+    }
     if (action?.then === "move_after" || action?.then === "message_move") forward = true;
   });
-  return complete && !forward;
+  return complete && !forward && !autoGo && !defaultContinue;
 }
 
 export const deadEnds: CheckRule = (model, ctx) => ctx?.deleted

@@ -362,7 +362,9 @@ ${savedDestinationScript}
         if (kept && (kind === 'go_to' || kind === 'popup_open')) {
           readSavedDestination(kept, pick.noun).then(function (deleted) {
             if (request !== revision || pick.select.value !== selected) return;
-            if (deleted) {
+            if (deleted === null) {
+              message(note, 'Could not check the saved ' + pick.noun + '.');
+            } else if (deleted) {
               message(note, 'The saved ' + pick.noun + ' no longer exists. Choose another one.');
             } else if (kind === 'popup_open') {
               message(note, choices.length ? '' : pick.empty);
