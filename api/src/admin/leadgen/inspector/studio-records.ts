@@ -1328,7 +1328,7 @@ export function studioRecordsScript(): string {
           var refused = edited.filter(function (path) {
             if (same(fresh, next, path)) return false;
             if (!same(fresh, shown, path)) { changed.push(path); refusedAt[url + ' ' + path] = presses; }
-            return refusedAt[url + ' ' + path] !== undefined;
+            return refusedAt[url + ' ' + path] >= turn;
           });
           if (changed.length) showStored(fresh, changed);
           if (refused.length) throw new Error(changedElsewhere);
@@ -1344,7 +1344,7 @@ export function studioRecordsScript(): string {
           // Stored already, by the other window.
           if (kept ? JSON.stringify(values) === JSON.stringify(before) : !Object.keys(body).length) return showStored(next, edited);
           var headers = Object.assign({ 'Content-Type': 'application/json' }, lookVersion), tag = kept ? reply.etag : theme.etag;
-          if (tag) headers['If-Match'] = tag;
+          
           return request(url, { method: def.method(row, paths), headers: headers, body: JSON.stringify(body) }).then(function (saved) {
             showStored(saved.body === null ? next : def.saved(saved.body, next, row, paths), edited);
           });
