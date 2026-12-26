@@ -694,6 +694,10 @@ export function studioRecordsScript(): string {
         if (current !== pending) return pending;
         pending = null;
         // FULL-V2: a disabled control never shows raw server text as its reason, nor the browser's own (a lost connection).
+        if (flow && quoteEditor && get === sharedRead) {
+          quoteEditor.flowReadFailed = true;
+          if (quoteEditor.failFlowRead) quoteEditor.failFlowRead();
+        }
         why = flow && quoteEditor ? '${FLOW_READ_ERROR}'
           : error && !error.status && error.name === 'Error' ? error.message : couldNotLoad;
         throw error;

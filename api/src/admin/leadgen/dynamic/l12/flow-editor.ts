@@ -77,9 +77,9 @@ export const flowEditorScript = `(function () {
     fields.push(field.flowInput);
   });
   flow.lockFields = function (busy) {
-    locked = busy;
+    locked = busy || !!flow.flowUnloaded;
     fields.forEach(function (paint) { paint(); });
-    if (testEntry) testEntry.inert = busy && !!flow.syncSave;
+    if (testEntry) testEntry.inert = !!flow.flowUnloaded || (busy && !!flow.syncSave);
   };
   flow.lockFields(locked);
 
