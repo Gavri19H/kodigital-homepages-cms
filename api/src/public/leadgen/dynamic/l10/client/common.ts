@@ -307,6 +307,9 @@ export async function finalizeAway(quote: string, away: AwayReturn, testAll: boo
     throw new Error();
   } finally { clearTimeout(timer); }
 }
+/** The purchase is known in this browser, from this tab or another one (l9/client/guards.ts). */
+export const purchased = (): boolean => runtime.c?.("ruleValue", "dyn:l9:has_purchased") === "yes";
+
 const attemptKey = (quote: string): string => "lg-dyn-pay:" + quote;
 const proofKey = (id: string): string => "lg_dyn_ft_" + id;
 const pendingKey = (quote: string, id = ""): string => "lg-dyn-finalize:" + quote + ":" + id;
@@ -454,18 +457,18 @@ export function otherConfirmations(quote: string): Confirmation[] {
 
 const DECLINED = '{"declined":true}';
 /** The attempts of this browser that a tab has sent to the card company, and those it declined.
- *  Undefined when the browser doesn't let its tabs share anything. */
-export function sharedAttempts(quote: string): { confirming?: string[]; declined?: string[] } {
+ *  `dropped` are those this page gave up itself. A browser that doesn't let its tabs share anything names only them. */
+export function sharedAttempts(quote: string, dropped: readonly string[] = []): { confirming?: string[]; declined?: string[] } {
   const prefix = pendingKey(quote);
   try {
     const storage = window.localStorage;
-    const confirming: string[] = [], declined: string[] = [];
+    const confirming: string[] = [], declined = [...dropped];
     for (let i = 0; i < storage.length; i++) {
       const key = storage.key(i);
       if (key?.startsWith(prefix)) (storage.getItem(key) === DECLINED ? declined : confirming).push(key.slice(prefix.length));
     }
     return { confirming, ...(declined.length && { declined }) };
-  } catch { return {}; }
+  } catch { return dropped.length ? { declined: [...dropped] } : {}; }
 }
 
 export function cleanPayProReturnUrl(url: URL): URL {
