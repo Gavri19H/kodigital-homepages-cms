@@ -678,7 +678,7 @@ for (const width of widths) describe(`${width}px`, () => {
   row("T120 row 1 lost answer reconciles the committed write", (p, f) => lostFlowAnswer(p, f, false));
   row("T120 row 1 refused reread keeps the reverted draft dirty until retry", (p, f) => lostFlowAnswer(p, f, true));
   row("T120 row 2 one change clears Saved", (p, f) => changeAfterFlowSave(p, f, false));
-  row("T120 row 2 change during save never says Saved", (p, f) => changeAfterFlowSave(p, f, true));
+  row("T120 row 2 days and Save settings lock until Saved, then one change clears Saved", (p, f) => changeAfterFlowSave(p, f, true));
   row("T120 row 1 one Save settings on every Flow tab before and after editing", oneSavePerTab);
   row("T120 row 1 one write stores days and screen name and preserves another window's codes", combinedSave);
   for (const timeout of [false, true]) {
@@ -2077,7 +2077,7 @@ async function lostFlowAnswer(p: Tab, f: Fixture, refuseRead: boolean) {
       ? route.fulfill({ status: 503, json: { error: "Read unavailable. Try again." } })
       : route.fallback());
     const [reply] = await Promise.all([
-      p.waitForResponse(r => r.url().includes(f.path) && r.request().method() === "GET"),
+      p.waitForResponse(r => r.request().method() === "GET" && new URL(r.url()).pathname.endsWith(apiFlow)),
       p.evaluate("window.finishSaveTimeout()"),
     ]);
     await reply.finished();
@@ -2105,10 +2105,10 @@ async function lostFlowAnswer(p: Tab, f: Fixture, refuseRead: boolean) {
   same("retry stored the visible 45 without a conflict", await read(f), f.before);
 }
 
-async function changeAfterFlowSave(p: Tab, f: Fixture, during: boolean) {
+async function changeAfterFlowSave(p: Tab, f: Fixture, holdReply: boolean) {
   await progress(p);
   await days(p).fill("12");
-  if (during) {
+  if (holdReply) {
     const hold = latch();
     let waiting = false;
     f.stage.hook.beforeReply = async req => {
@@ -2116,21 +2116,17 @@ async function changeAfterFlowSave(p: Tab, f: Fixture, during: boolean) {
     };
     try {
       await saveSettings(p).click();
-      await until("holding reply before late edit", () => waiting, () => writes(p));
-      // The ordinary controls lock during Save (tested in saveDays). Deliver a
-      // late input event to the real field without removing that lock.
-      await days(p).evaluate((e: any) => {
-        e.value = "21";
-        for (const type of ["input", "change"]) e.dispatchEvent(new e.ownerDocument.defaultView.Event(type, { bubbles: true }));
-      });
+      await until("holding Flow save reply", () => waiting, () => writes(p));
       await frame(p);
-      same("late edit while waiting", await days(p).inputValue(), "21");
-      same("no premature Saved", await savedMark(p).count(), 0);
+      same("days and Save settings locked without premature Saved", {
+        days: await days(p).inputValue(), editable: await days(p).isEditable(),
+        enabled: await saveSettings(p).isEnabled(), saved: await savedMark(p).count(),
+      }, { days: "12", editable: false, enabled: false, saved: 0 });
       const answer = responseToSave(p);
       hold.release();
       const reply = await answer;
       check(reply.ok(), "first edit accepted", [reply.status(), await reply.text()]);
-      await until("unlocked after late edit", async () => await days(p).isEditable() &&
+      await until("unlocked after save reply", async () => await days(p).isEditable() &&
         await controlReady(saveSettings(p)), () => seen(flow(p)));
     } finally {
       hold.release();
@@ -2138,9 +2134,10 @@ async function changeAfterFlowSave(p: Tab, f: Fixture, during: boolean) {
     }
   } else {
     await save(p);
-    await assertProgress(p, "12", true);
-    await days(p).fill("21");
   }
+  await assertProgress(p, "12", true);
+  same("days stored after reply", await read(f), changed(f, { days: 12 }));
+  await days(p).fill("21");
   await assertProgress(p, "21", false);
   same("only the original edit was stored", await read(f), changed(f, { days: 12 }));
 }
