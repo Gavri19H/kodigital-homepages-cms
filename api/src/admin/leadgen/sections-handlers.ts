@@ -3375,7 +3375,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
             // SITE_SETTINGS_LINK(siteId) pattern quotes-handlers.ts's own
             // activation-preflight fix_url already establishes; null when no
             // frame_context.site_id was supplied (never a fabricated href).
-            adminPreview: true,
+            adminPreview: body.as_visitor !== true,
             siteSettingsHref: siteSettingsHrefFromFrameContext(body["frame_context"]),
             sectionsHtml,
             bannersMountHtml: LG_BANNERS_MOUNT_HTML,
