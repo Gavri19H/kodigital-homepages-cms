@@ -1772,6 +1772,7 @@ export async function patchSectionHandler(c: AdminContext): Promise<Response> {
   if (refused) return c.json(refused, 409);
   if (changes.length) c.header("X-Frame-Change", JSON.stringify(changes.length === 1 ? changes[0] : changes));
 
+  value.content_json = String(value.content_json).replace(/"pull_up":\{"step":"md"\},?/, "");
   const contentChanged = value.content_json !== existing.content_json;
   if (contentChanged && !mappingWrites.length &&
       sameSectionValues({ ...merged, content_json: existing.content_json }, value, existing) &&
