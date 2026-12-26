@@ -8963,7 +8963,8 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
   function renderIssues() {
     var issues = computeIssues();
     var chip = document.querySelector('[data-studio-validation-chip]');
-    if (chip) {
+    ${inspector ? `var checks = window.__studio && window.__studio.checks;
+    if (checks) { checks.show(); } else ` : ""}if (chip) {
       chip.setAttribute('data-issue-count', String(issues.length));
       chip.textContent = ${inspector ? "issues.length ? 'Checks (' + issues.length + ')' : 'Checks'" : "issues.length === 0 ? 'No issues' : (issues.length === 1 ? '1 issue' : issues.length + ' issues')"};
     }
@@ -22559,7 +22560,7 @@ ${inspector ? "" : `
       key = k.replace(/^.*\\./, '');
       markSaveFieldControl(key);${inspector ? `
       if (!focused && window.__studio && window.__studio.revealField) { focused = window.__studio.revealField(document.getElementById(SAVE_FIELD_CONTROL_IDS[key])); }` : ""}
-      fieldProblems.push({ path: k, message: String(fields[k]) });
+      ${inspector ? "if (k !== 'section_name') { fieldProblems.push({ path: k, message: String(fields[k]) }); } // its line stands under the bar" : "fieldProblems.push({ path: k, message: String(fields[k]) });"}
     }
     // typeof-guarded (not a bare reference) — matches afterModelChange's own
     // activeWidthDragCleanup precedent: this function is sliced STANDALONE
@@ -22569,7 +22570,16 @@ ${inspector ? "" : `
     // outside what that probe tests.
     if (fieldProblems.length > 0 && typeof renderSaveFieldErrors !== 'undefined') { renderSaveFieldErrors(fieldProblems); }
   }
-  var saveBtn = document.getElementById('lg-section-save');
+${inspector ? `  // The one line under the bar for a Save that was not taken. An older funnel in the way keeps its sentence with the button.
+  function refusedLine(res) {
+    var body = res.body || {};
+    if (body.fix_url) { return body.error; }
+    if (res.status === 412) { return 'Changed in another window. Copy your change, reload, then save again.'; }
+    if (res.status >= 500) { return 'Save not confirmed. Try again.'; }
+    if (body.fields && body.fields.section_name) { return 'Section name missing. Enter a name.'; }
+    return body.fields && body.error !== 'Validation failed' ? body.error : 'Not saved. Try again.';
+  }
+` : ""}  var saveBtn = document.getElementById('lg-section-save');
   if (saveBtn) {
     saveBtn.addEventListener('click', function () {
       var errEl = document.getElementById('lg-section-error');
@@ -22596,7 +22606,7 @@ ${inspector ? "" : `
       }).then(function (res) {
         saveBtn.disabled = false;
         if (!res.ok) {
-          if (errEl) { errEl.hidden = false; errEl.textContent = (res.body && res.body.error) || 'Save failed';${inspector ? `
+          if (errEl) { errEl.hidden = false; errEl.textContent = ${inspector ? "refusedLine(res)" : "(res.body && res.body.error) || 'Save failed'"};${inspector ? `
             var way = engineWay(res.body, offerEngineCopy);
             if (way) { errEl.appendChild(way); }` : ""} }
           // FIX 5 / R4a E3-NEW-3: server-side FIELD errors route inline

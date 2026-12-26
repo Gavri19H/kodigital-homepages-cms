@@ -198,17 +198,27 @@ export const module: StudioModule = {
     var checked = [];
     var saveOnly = [];
     var pendingSave = null;
-    var idleText, timer, revision = 0;
+    var idleText, timer, revision = 0, LOST = '${CHECKS_LOST}';
     // The top bar's Checks chip is the only one (PLAN-P07 WI-01, WI-05).
-    // It counts the rows of the Checks list (dynamic/check/panel.ts), and both take them from here: what blocks saving and
-    // the Studio's own hints (rows), then the publish findings, which the list reads and hands over (found).
+    // It counts this screen's blocks in the list of the menu (dynamic/check/panel.ts), and both take that list from here: what blocks
+    // saving and the Studio's own hints (rows), then the publish findings, which the menu reads and hands over (found).
+    ${checkListScript}
+    ${SAVE_FETCH}
+    // before: the refusals an edit took off the list. They come back when the check after it doesn't answer.
+    var before = [], older = false;
     var checks = { rows: [], found: [], wait: document.querySelector('[data-studio-check-panel]') ? 'Checking…' : '',
       all: function () {
-        function twin(row) { return function (other) { return row.message === other.message && (!row.qid || !other.qid || row.qid === other.qid); }; }
-        // Said by both sides = one row. What blocks saving stays; a hint gives way to the finding, which knows its level and quote.
-        var stops = checks.rows.filter(function (row) { return row.level === 'block'; });
-        var hints = checks.rows.filter(function (row) { return row.level !== 'block' && !checks.found.some(twin(row)); });
-        return stops.concat(hints, checks.found.filter(function (row) { return !stops.some(twin(row)); }));
+        return checkList(checks.rows.filter(function (row) { return row.level === 'block'; }),
+          checks.rows.filter(function (row) { return row.level !== 'block'; }), checks.found, studio.state().public_id);
+      },
+      // What is still open: '' once both checks have answered.
+      state: function () { return idleText === LOST || checks.wait === LOST ? LOST : idleText === 'No issues' ? checks.wait : idleText; },
+      again: function () {
+        var id = studio.state().public_id;
+        if (!id) return;
+        clearTimeout(timer);
+        idleText = 'Checking…';
+        check(id, ++revision);
       }, show: syncTopChip };
     (window.__studio = window.__studio || {}).checks = checks;
 
@@ -1965,9 +1975,8 @@ export const module: StudioModule = {
     function refusalIssues(body, content) {
       var fields = body.fields || {};
       var keys = Object.keys(fields);
-      // The sentence and its button stand under Save; the list of checks only names the reason and leads there.
-      if (body.fix_url) return [{ level: 'block', field: '', qid: null, message: 'Not saved: a funnel still runs the older engine.', fix_url: body.fix_url }];
-      if (!keys.length) return [{ level: 'block', field: '', qid: null, message: body.error || 'Save failed' }];
+      // An older funnel in the way, a conflict and an unsure save stand under Save only.
+      if (body.fix_url) return [];
       return keys.map(function (field) {
         var part = partForField(content, field);
         var node = part && part.node;
@@ -1983,9 +1992,11 @@ export const module: StudioModule = {
     }
     function syncTopChip() {
       if (!topChip) return;
-      var count = checks.all().filter(function (row) { return row.level !== 'ok'; }).length;
-      var text = count ? count + (count === 1 ? ' issue' : ' issues') : idleText === 'No issues' && checks.wait || idleText;
-      // ✓ only after both checks have answered and found nothing to fix.
+      var rows = checks.all();
+      var count = rows.filter(function (row) { return row.here && row.level === 'block'; }).length;
+      var left = older || rows.some(function (row) { return row.level !== 'ok'; });
+      var text = count ? count + (count === 1 ? ' issue' : ' issues') : checks.state() || (left ? 'Open Checks' : 'No issues');
+      // ✓ only after both checks have answered and found nothing to fix, in the whole funnel.
       topChip.textContent = count ? 'Checks (' + count + ')' : text === 'No issues' ? 'Checks ✓' : 'Checks';
       topChip.setAttribute('title', text);
       topChip.setAttribute('data-issue-count', String(count));
@@ -2006,7 +2017,11 @@ export const module: StudioModule = {
         var rows = rowsByPath[issue.path];
         if (!rows || rows[0].getAttribute('data-outline-qid') !== issue.qid) rows = issue.qid && rowsById[issue.qid];
         var text = issue.choice ? issue.choice + ' — ' + issue.message : issue.message;
-        if (!rows) { if (!issue.fix_url) messages.push(text); return; }
+        if (!rows) {
+          // The missing name has its line under the bar.
+          if (issue.field !== 'section_name' || !document.getElementById('lg-section-error')) messages.push(text);
+          return;
+        }
         rows.forEach(function (row) {
           var mark = rowLabel(text, issue.qid);
           mark.setAttribute('data-outline-issue', '');
@@ -2024,24 +2039,25 @@ export const module: StudioModule = {
       // Keep the serialized deep copy for both the request and its field paths.
       // collectSection migrates the live model in place and belongs to Save.
       var contentJson = JSON.stringify(studio.state().content);
-      fetch('/api/admin/leadgen/sections/' + encodeURIComponent(publicId) + '/check-save', {
+      saveFetch('/api/admin/leadgen/sections/' + encodeURIComponent(publicId) + '/check-save', {
         method: 'POST', credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
         body: JSON.stringify({ content_json: contentJson })
       }).then(function (response) {
         return response.json().then(function (body) {
           if (revision !== version) return;
-          if (response.status === 200 && body.ok === true) {
-            checked = [];
-            idleText = 'No issues';
-          } else {
-            checked = refusalIssues(body, JSON.parse(contentJson));
-          }
+          var fine = response.status === 200 && body.ok === true;
+          if (!fine && (response.status >= 500 || !body.fix_url && !Object.keys(body.fields || {}).length)) throw new Error();
+          older = !fine && !!body.fix_url;
+          checked = fine ? [] : refusalIssues(body, JSON.parse(contentJson));
+          before = [];
+          idleText = 'No issues';
           renderIssues();
         });
       }).catch(function () {
         if (revision !== version) return;
-        idleText = 'Could not check this section';
+        if (!checked.length) checked = before;
+        idleText = LOST;
         renderIssues();
       });
     }
@@ -2055,7 +2071,10 @@ export const module: StudioModule = {
       if (breadcrumb && breadcrumb.querySelector('[data-outline-path-crumb]')) studio.select(null);
       refreshParts(state);
       idleText = state.public_id ? 'Checking…' : 'Save to check';
-      if (state.public_id) checked = [];
+      if (state.public_id) {
+        if (checked.length) before = checked;
+        checked = [];
+      }
       scheduleCheck(state.public_id);
       renderIssues();
       // markDirty emits change before the Studio repaints its structural-only chip.
@@ -2098,9 +2117,16 @@ export const module: StudioModule = {
       var submitted = pendingSave ? pendingSave.content : state.content;
       var editedSinceSave = pendingSave && pendingSave.version !== revision;
       pendingSave = null;
+      // Refused without a field: the list stays as it is and the check goes on.
+      if (detail.fix_url || detail.status >= 500 || !Object.keys(detail.fields || {}).length) {
+        if (detail.fix_url) older = true;
+        if (editedSinceSave) scheduleCheck(state.public_id);
+        return;
+      }
+      if (!editedSinceSave) idleText = 'No issues';
       scheduleCheck(editedSinceSave ? state.public_id : null);
       refreshParts(state);
-      checked = [];
+      checked = before = [];
       saveOnly = [];
       refusalIssues(detail, submitted).forEach(function (issue) {
         // A content-only check cannot clear a refusal about an unsent form field.
@@ -2111,7 +2137,7 @@ export const module: StudioModule = {
     });
     studio.on('saved', function () {
       pendingSave = null;
-      checked = [];
+      checked = before = [];
       saveOnly = [];
       change();
     });
