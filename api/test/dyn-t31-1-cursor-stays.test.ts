@@ -84,6 +84,47 @@ describe("T31.1 the cursor stays in 'Different here' while a save runs", () => {
     expect(after.corner).toBe("12");
   }, LONG);
 
+  it("row 1, the save stores the number itself: 7 becomes '1' while it runs, '2' straight on: 12", async () => {
+    b = await openSectionBench();
+    await b.pick("first");
+    await b.openStyle();
+    await b.corner().click();
+    await b.keys("7");
+    await b.typeHeadline("Made up headline A");
+    await b.openStyle();
+    const save = await b.holdNextSave();
+    await b.pressSave();
+    await save.arrived;
+    await b.corner().click();
+    await b.page.keyboard.press("ControlOrMeta+a");
+    await b.keys("1");
+    await save.release();
+    await b.saveAnswered(save);
+    expect(await b.stored(), "stored by the first save").toEqual({ corner: 7, headline: "Made up headline A" });
+    await b.keys("2");
+    expect(await b.corner().inputValue(), "the field after typing straight on").toBe("12");
+    const after = await saveAndReload();
+    expect(after.stored).toEqual({ corner: 12, headline: "Made up headline A" });
+    expect(after.corner).toBe("12");
+  }, LONG);
+
+  it("row 1 in another field (X125): 12 left while the save runs, then '1' in Border width, '2' straight on: 12 in both", async () => {
+    const save = await saveHeld();
+    await b.corner().click();
+    await b.keys("12");
+    await b.border().click();
+    await b.keys("1");
+    await save.release();
+    await b.saveAnswered(save);
+    await b.keys("2");
+    expect([await b.corner().inputValue(), await b.border().inputValue()], "both fields after typing straight on").toEqual(["12", "12"]);
+    const after = await saveAndReload();
+    expect(after.stored).toEqual({ corner: 12, headline: "Made up headline A" });
+    expect(after.corner).toBe("12");
+    await b.openStyle(); // reading the headline left the part
+    expect([await b.border().inputValue(), await b.storedBorder()], "Border width after the reload").toEqual(["12", 12]);
+  }, LONG);
+
   it("row 4: row 1, another part picked and the first again: 12 stands, the other part shows its own", async () => {
     await row1();
     await b.pick("second");

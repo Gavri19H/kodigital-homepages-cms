@@ -27,6 +27,7 @@ export async function openSectionBench(width?: number) {
   const id = q.sections[1]!, t: Tab = await openTab(kit, width), page = t.page;
   const module = page.locator('[data-studio-module="different-here"]:visible');
   const corner = () => module.locator('[data-look-key="box.corners.all"] input[type="number"]').first();
+  const border = () => module.locator('[data-look-key="box.border.width"] input[type="number"]').first();
   const headline = page.locator("#lg-section-headline"), save = page.locator("#lg-section-save"), yes = page.locator("[data-insp-save-all]:visible");
   const isSave = (method: string, url: string) => method === "PATCH" && new URL(url).pathname === `${API}/sections/${id}`;
   const undo = page.locator('[data-studio-act="undo"]');
@@ -58,7 +59,7 @@ export async function openSectionBench(width?: number) {
   await t.settled();
 
   return {
-    page, corner, pick, openStyle, pressSave, secondCorner: "5",
+    page, corner, border, pick, openStyle, pressSave, secondCorner: "5",
     /** What a person types, one key after the other, wherever the cursor stands. */
     keys: (words: string) => page.keyboard.type(words, { delay: 15 }),
     async typeHeadline(words: string) { await openHeadline(); await typeOver(page, headline, words); },
@@ -109,6 +110,7 @@ export async function openSectionBench(width?: number) {
       const row = kit.database.prepare("SELECT headline_text AS h FROM leadgen_sections WHERE public_id = ?").get(id) as Obj;
       return { corner: cornerIn(kit.stored(id)[0]), headline: row.h as string };
     },
+    storedBorder: async () => Object.values((kit.stored(id)[0]!.look ?? {}) as Obj).map(l => l["box.border.width"]).find(v => v !== undefined) as unknown,
     storedSecondCorner: async () => cornerIn(kit.stored(id)[1]),
     canUndo: () => undo.isEnabled(),
     /** Undo stands in the menu 'More actions' at the top. */
