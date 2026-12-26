@@ -4,6 +4,9 @@ import { breakIt, judge, noteBreak, picture, twice, type Finding, type Region } 
 import { openStage, words, next, seen, button, type Page, type Tab, type Locator, type Stage, type Obj } from "./helpers/t39-stage";
 
 const widths = [390, 1280];
+const longName = "Spring".repeat(10);
+const adHint = "Kept for 90 days.";
+const resetHint = "Clears saved progress, answers and timers.";
 const names = Array.from({ length: 42 }, (_, i) => i ? "Step " + String(i + 1).padStart(2, "0") : "Welcome");
 const screens = ["flow-list", "flow-screen", "flow-condition", "flow-progress", "flow-links",
   "flow-from", "flow-answer", "flow-names", "flow-test", "flow-copy"] as const;
@@ -189,9 +192,66 @@ async function design(p: Tab, screen: Screen, width: number, shot: string, commo
     if (!await breakIt(p, region, "Words", shot + " " + width + " four-word tab", put, undo))
       findings.push({ rule: "Words", says: "missed four-word tab" });
   }
-  if ((screen === "flow-test" || screen === "flow-copy") && await scalar(p, "fresh").count()) {
-    findings.push(...await freshHint(p));
+  if (screen === "flow-list") {
+    const marker = rows(p).nth(17).getByText(/^when$/i).filter({ visible: true });
+    if (await marker.count() !== 1)
+      findings.push({ rule: "Look", says: "expected when on Step 18 | saw " + JSON.stringify((await rowNotes(p))[17]) });
+    // Both colours belong to the palette. Only the condition-specific check should reject them.
+    await p.evaluate(`${target}.insertAdjacentHTML("afterbegin",'<div id="t120-fault" style="color:#1b3a5c!important;background:#fff!important">when</div>')`);
+    try {
+      record("Look", "navy when on white", await judge(p, region), '"when" in #1b3a5c on #ffffff');
+    } finally { await p.evaluate(undo); }
+  }
+  if (shot === "flow-progress-refused" && width === 1280) {
+    findings.push(...await refusalLayout(p));
+    await withStyle(p, saveSettings(p), { position: "relative", top: "100px" }, async () => {
+      record(alignment, "move Save settings below refusal", await refusalLayout(p), "refusal beside Save settings");
+    });
+  }
+  if (shot === "flow-list-long" || shot === "flow-screen-long") {
+    const open = screen === "flow-screen";
+    findings.push(...await longRow(p, open));
+    const row = rows(p).nth(1);
+    if (open) {
+      const name = row.getByText(longName, { exact: true }).filter({ visible: true }).first();
+      if (await name.count()) await withStyle(p, name, { display: "block", width: "15px", "max-width": "15px",
+        overflow: "hidden", "white-space": "nowrap" }, async () => {
+        record(alignment, "clip the open screen name", await longRow(p, true), "open name");
+      });
+    } else {
+      const titles = row.locator("[title]").or(row.and(p.locator("[title]")));
+      const old = await titles.evaluateAll(els => els.map(e => {
+        const old = e.getAttribute("title")!;
+        e.setAttribute("title", old.slice(0, 8));
+        return old;
+      }));
+      try {
+        record(alignment, "shorten the closed title", await longRow(p, false), "closed title");
+      } finally {
+        await titles.evaluateAll((els, old) => els.forEach((e, i) => e.setAttribute("title", old[i]!)), old);
+      }
+    }
+  }
+  if (screen === "flow-test" || screen === "flow-copy") {
+    const made = screen === "flow-copy";
+    findings.push(...await testOutputs(p, made));
     const area = await freshArea(p);
+    for (const [change, html] of [
+      ["add an empty test link", '<input readonly type="url">'],
+      ["add a stray Copy link", '<button type="button">Copy link</button>'],
+    ] as const) {
+      await area.evaluate((e: any, html) => e.insertAdjacentHTML("afterbegin", '<div id="t120-fault">' + html + '</div>'), html);
+      try {
+        await frame(p);
+        record("Controls", change, await testOutputs(p, made), "test link outputs");
+      } finally { await p.evaluate(undo); }
+    }
+  }
+  const ads = screen === "flow-from" || screen === "flow-answer";
+  if (ads || ((screen === "flow-test" || screen === "flow-copy") && await scalar(p, "fresh").count())) {
+    const label = ads ? "Remember ads" : "Start fresh", hint = ads ? adHint : resetHint;
+    const area = ads ? flow(p) : await freshArea(p);
+    findings.push(...await hintBelow(area, label, hint));
     const original = area.getByText(hint, { exact: true }).filter({ visible: true }).first();
     const originalNode = (await original.elementHandles())[0];
     const oldStyle = await originalNode?.evaluate((e: any) => {
@@ -207,7 +267,7 @@ async function design(p: Tab, screen: Screen, width: number, shot: string, commo
     }, hint);
     try {
       await frame(p);
-      record("Words", "put Start fresh hint above its setting", await freshHint(p), hint);
+      record("Words", "put " + label + " hint above its setting", await hintBelow(area, label, hint), hint);
     } finally {
       await p.evaluate(undo);
       await originalNode?.evaluate((e: any, old) => { e.style.cssText = old; }, oldStyle);
@@ -433,6 +493,10 @@ const states: Partial<Record<Screen, State[]>> = {
       await saveFlow(p).click();
       await message(p, /Step 18/i, /address/i);
     }],
+    ["timeout", async p => {
+      await address(p).fill("");
+      await timeOutFlowWrite(p);
+    }],
   ],
   "flow-condition": [["draft", async p => { await named(at(p, 18), "rule_value").selectOption({ label: "No" }); }]],
   "flow-progress": [
@@ -451,19 +515,29 @@ const states: Partial<Record<Screen, State[]>> = {
 };
 
 for (const width of widths) describe(`${width}px`, () => {
-  for (const screen of screens) describe(screen + " at " + width, () => {
-    const views: [string, State[1] | undefined][] = [[screen, undefined]];
-    for (const [state, act] of states[screen] ?? []) views.push([screen + "-" + state, act]);
+  for (const group of [...screens, "long" as const]) describe(group + " at " + width, () => {
+    const views: [Screen, string, State[1]?][] = [];
+    if (group === "long") views.push(["flow-list", "flow-list-long"], ["flow-screen", "flow-screen-long"]);
+    else {
+      views.push([group, group]);
+      for (const [state, act] of states[group] ?? []) views.push([group, group + "-" + state, act]);
+    }
     const results = new Map<string, Finding[]>();
     beforeAll(async () => {
       await fresh(width, async p => {
         let common: Locator[] = [];
-        for (const [shot, act] of views) {
+        for (const [screen, shot, act] of views) {
           const findings: Finding[] = [];
           results.set(shot, findings);
           try {
             check(await flow(p).isVisible(), "missing Flow panel", shot);
-            if (!act) common = await openView(p, screen, findings);
+            if (shot === "flow-screen-long") {
+              const row = rows(p).nth(1);
+              await visible(row, "summary, [aria-expanded], [data-l12-screen-name]").first().click();
+              await frame(p);
+              common = ["report_name", "back", "address"].map(key => named(row, key));
+              common.push(visible(row, "[data-l12-show-add], [data-l12-rule]").first());
+            } else if (!act) common = await openView(p, screen, findings);
             else {
               await act(p);
               await frame(p);
@@ -474,15 +548,43 @@ for (const width of widths) describe(`${width}px`, () => {
             await picture(p, shot);
           }
         }
-      }, "normal", true);
+      }, group === "long" ? "long" : "normal", true);
     }, 60_000);
-    for (const [shot] of views) for (const rule of rules) it(`Design ${rule} ${shot} ${width}`, () => {
+    for (const [, shot] of views) for (const rule of rules) it(`Design ${rule} ${shot} ${width}`, () => {
       same(rule, results.get(shot)?.filter(f => f.rule === rule || f.rule === "Clear"), []);
+    });
+    if (group === "long") it("T120 row 3 full screen name closed and open " + width, () => {
+      for (const [, shot] of views) same(shot, results.get(shot)?.filter(f => f.rule === alignment || f.rule === "Clear"), []);
     });
   });
 
   const row = (name: string, run: Case, seed: Seed = "normal") =>
     it(name + " " + width, () => fresh(width, run, seed), 120_000);
+  row("T120 row 1 overlapping saves preserve days and the other window's link codes", overlappingSaves);
+  row("T120 row 2 unanswered Save flow settings keeps the draft for retry", unansweredSave);
+  row("T120 row 3 purple when on the closed row", async p => {
+    const row = rows(p).nth(17);
+    same("when on Step 18", await row.getByText(/^when$/i).filter({ visible: true }).count(), 1);
+    same("Look", (await judge(p, { root: flowRoot })).filter(f => f.rule === "Look" && f.says.includes('"when"')), []);
+  });
+  if (width === 1280) row("T120 row 4 refusal beside Save settings", async p => {
+    await progress(p);
+    await days(p).fill("");
+    await saveSettings(p).click();
+    await message(p, /365/);
+    same(alignment, await refusalLayout(p), []);
+  });
+  row("T120 row 4 Remember ads hint", async p => {
+    await fromLink(p, false);
+    same("Words", await hintBelow(flow(p), "Remember ads", adHint), []);
+  });
+  row("T120 row 5 test link outputs only after making links", async p => {
+    await testLinks(p);
+    const before = await testOutputs(p, false);
+    const links = await generate(p);
+    same("test link addresses", (await displayedLinks(p)).sort(), links.sort());
+    same("Controls", [...before, ...await testOutputs(p, true)], []);
+  });
   for (const feature of ["ads", "codes", "test_all", "remember"] as const) {
     for (const panelFirst of [false, true]) {
       row(`T120 row 1 ${feature} via ${panelFirst ? "panel then form" : "form alone"}`,
@@ -520,7 +622,7 @@ for (const width of widths) describe(`${width}px`, () => {
   row("T120 row 4 Start fresh hint", async p => {
     await testLinks(p);
     await unfoldOptions(p, "flow-test");
-    same("Words", await freshHint(p), []);
+    same("Words", await hintBelow(await freshArea(p), "Start fresh", resetHint), []);
   });
   row("T120 row 4 folding row padding", async p => {
     await openRow(p, 18);
@@ -654,13 +756,14 @@ const apiFlow = "/dyn/l12/flow";
 const opened = "dyn:l12:opened_with_back";
 type Fixture = Awaited<ReturnType<typeof setup>>;
 type Case = (p: Tab, f: Fixture) => Promise<void>;
-type Seed = "normal" | "off" | "stored" | "end";
+type Seed = "normal" | "off" | "stored" | "end" | "long";
 async function setup(stage: Stage, seed: Seed) {
   const sections: string[] = [];
   for (const [i, name] of names.entries()) {
     const email = { type: "EmailInputQuestion", question_id: "q_email", question_key: "email",
       internal_field: "email", answer_type: "string", props: { label: "Email" } };
-    sections.push(await stage.section(name, [words(name, i + 1), ...(!i ? [email] : []), next(i + 1)]));
+    sections.push(await stage.section(seed === "long" && i === 1 ? longName : name,
+      [words(name, i + 1), ...(!i ? [email] : []), next(i + 1)]));
   }
   const q = await stage.funnel("Spring", sections[0]!, sections.slice(1));
   // A second version with exactly the same placements, for the two report names.
@@ -1457,15 +1560,14 @@ async function tabWords(p: Page): Promise<Finding[]> {
     : [{ rule: "Words", says: "expected Screen links tab | saw " + JSON.stringify(tabs) }];
 }
 
-const hint = "Clears saved answers and timers.";
 async function freshArea(p: Page) {
   const panel = flow(p).locator(testPanel).filter({ visible: true }).first();
   return await panel.count() ? panel : flow(p);
 }
-async function freshHint(p: Page): Promise<Finding[]> {
-  const rows = await (await freshArea(p)).evaluate((root: any) => {
+async function hintBelow(area: Locator, caption: string, hint: string): Promise<Finding[]> {
+  const rows = await area.evaluate((root: any) => {
     const doc = root.ownerDocument, walker = doc.createTreeWalker(root, 4), range = doc.createRange();
-    const result: { words: string; top: number; bottom: number; lines: number }[] = [];
+    const result: { words: string; top: number; bottom: number; left: number; right: number; lines: number }[] = [];
     while (walker.nextNode()) {
       const node = walker.currentNode, words = node.data.trim().replace(/\s+/g, " ");
       if (!words || node.parentElement.closest("select,script,style")) continue;
@@ -1474,16 +1576,18 @@ async function freshHint(p: Page): Promise<Finding[]> {
       if (!parent?.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
       range.selectNodeContents(node);
       const r = range.getBoundingClientRect();
-      if (r.width && r.height) result.push({ words, top: r.top, bottom: r.bottom,
+      if (r.width && r.height) result.push({ words, top: r.top, bottom: r.bottom, left: r.left, right: r.right,
         lines: new Set([...range.getClientRects()].map(b => b.top)).size });
     }
     return result;
   });
-  const labels = rows.filter(r => /^Start fresh$/i.test(r.words)), hints = rows.filter(r => r.words === hint);
+  const labels = rows.filter(r => r.words === caption), hints = rows.filter(r => r.words === hint);
   const label = labels[0], note = hints[0];
-  if (labels.length === 1 && hints.length === 1 && label && note && note.lines === 1 &&
-      note.top >= label.bottom && !rows.some(r => r.top >= label.bottom && r.top < note.top)) return [];
-  return [{ rule: "Words", says: "expected one line under Start fresh: " + hint + " | saw " + JSON.stringify(rows) }];
+  const obsolete = caption === "Start fresh" && rows.some(r => r.words === "Clears saved answers and timers.");
+  if (!obsolete && labels.length === 1 && hints.length === 1 && label && note && note.lines === 1 &&
+      note.left < label.right && label.left < note.right && note.top >= label.bottom &&
+      !rows.some(r => r.top >= label.bottom && r.top < note.top && r.left < note.right && note.left < r.right)) return [];
+  return [{ rule: "Words", says: "expected one line under " + caption + ": " + hint + " | saw " + JSON.stringify(rows) }];
 }
 
 const folds = (p: Page) => visible(flow(p),
@@ -1498,4 +1602,186 @@ async function foldPadding(p: Page): Promise<Finding[]> {
   if (count > measured.length) result.push({ rule: "Look", says: "missing folding rows " + JSON.stringify({ count, measured }) });
   if (bad.length) result.push({ rule: "Look", says: "expected 3px 5px inside folding rows | saw " + JSON.stringify(bad) });
   return result;
+}
+
+async function withStyle(p: Page, item: Locator, styles: Record<string, string>, measure: () => Promise<void>) {
+  const old = await item.evaluate((e: any, styles) => {
+    const old = e.style.cssText;
+    e.style.setProperty("transition", "none", "important");
+    for (const [key, value] of Object.entries(styles)) e.style.setProperty(key, value, "important");
+    return old;
+  }, styles);
+  try { await frame(p); await measure(); }
+  finally { await item.evaluate((e: any, old) => { e.style.cssText = old; }, old); }
+}
+
+async function longRow(p: Page, open: boolean): Promise<Finding[]> {
+  const row = rows(p).nth(1);
+  const fields = await named(row, "report_name").count();
+  if (!open) {
+    const titles = await row.evaluate((e: any) => [e, ...e.querySelectorAll("[title]")]
+      .filter(node => node.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }))
+      .map(node => node.title));
+    return fields === 0 && titles.includes(longName) ? [] :
+      [{ rule: alignment, says: "expected full closed title " + longName + " | saw " + JSON.stringify({ titles, fields }) }];
+  }
+  // An ellipsis preserves textContent. Compare the painted text with each clipping ancestor.
+  const labels = await row.getByText(longName, { exact: true }).filter({ visible: true }).evaluateAll((es: any[]) => es.map(el => {
+    const range = el.ownerDocument.createRange();
+    range.selectNodeContents(el);
+    const clips = [];
+    for (let parent = el; parent; parent = parent.parentElement) {
+      const style = el.ownerDocument.defaultView.getComputedStyle(parent);
+      const box = parent.getBoundingClientRect();
+      if (style.display === "contents" || style.display === "inline") continue;
+      for (const rect of range.getClientRects()) {
+        if (((style.overflowX !== "visible" || parent.matches("[data-l12-screen]")) &&
+              (rect.left < box.left - 1 || rect.right > box.right + 1)) ||
+            (style.overflowY !== "visible" && (rect.top < box.top - 1 || rect.bottom > box.bottom + 1)))
+          clips.push({ box: box.toJSON(), text: rect.toJSON() });
+      }
+    }
+    return { text: el.innerText, width: range.getBoundingClientRect().width, clips };
+  }));
+  return fields === 1 && labels.some(item => item.width > 0 && !item.clips.length) ? [] :
+    [{ rule: alignment, says: "expected whole open name " + longName + " | saw " + JSON.stringify({ labels, fields }) }];
+}
+
+async function refusalLayout(p: Page): Promise<Finding[]> {
+  const button = await saveSettings(p).boundingBox();
+  const lines = await visible(flow(p), "[data-insp-host-status], [role=status], [role=alert]")
+    .filter({ hasText: /365/ }).evaluateAll((els: any[]) => els.flatMap(e => {
+      const range = e.ownerDocument.createRange();
+      range.selectNodeContents(e);
+      return [...range.getClientRects()].filter(r => r.width && r.height)
+        .map(r => ({ text: e.innerText, left: r.left, right: r.right, y: r.top + r.height / 2 }));
+    }));
+  return button && lines.length && lines.every(r => Math.abs(r.y - button.y - button.height / 2) <= 4 &&
+    (r.right <= button.x || r.left >= button.x + button.width)) ? [] :
+    [{ rule: alignment, says: "expected one-line refusal beside Save settings | saw " + JSON.stringify({ lines, button }) }];
+}
+
+async function testOutputs(p: Page, made: boolean): Promise<Finding[]> {
+  const area = await freshArea(p);
+  // Count even empty boxes. Filtering on lg_test here would miss the premature empty result.
+  const boxes = await visible(area, 'input[readonly],textarea[readonly],input[type=url],input[type=text],[data-insp-readonly-value],a[href*="lg_test="]')
+    .evaluateAll((els: any[]) => els.map(e => e.value ?? e.href ?? e.innerText));
+  const copies = await copyButtons(p, "flow-copy").allInnerTexts();
+  const expected = made ? 2 : 0;
+  return boxes.length === expected && copies.length === expected && boxes.every(value => /[?&]lg_test=.+/.test(value)) ? [] :
+    [{ rule: "Controls", says: "expected " + expected + " test link outputs with Copy | saw " + JSON.stringify({ boxes, copies }) }];
+}
+
+async function overlappingSaves(p: Tab, f: Fixture) {
+  await progress(p);
+  await days(p).fill("12");
+  const panel = latch(), form = latch();
+  let held = false;
+  f.stage.hook.beforeReply = async req => {
+    if (!held && isWrite(req) && p.sent.includes(req)) {
+      held = true;
+      await panel.wait;
+    }
+  };
+  // Let the panel reach storage. A competing form PUT must wait until the other
+  // window has stored codes, even if the form obtained a fresh GET first.
+  const pending = new Set<import("playwright").Request>();
+  const attempted: Obj[] = [];
+  p.on("request", req => {
+    if (!req.url().includes(apiFlow)) return;
+    pending.add(req);
+    if (req.method() === "PUT") attempted.push(req.postDataJSON());
+  });
+  p.on("requestfinished", req => pending.delete(req));
+  p.on("requestfailed", req => pending.delete(req));
+  try {
+    await saveSettings(p).click();
+    await until("Save settings reply held", () => held, () => p.sent);
+    same("panel stored only days", await read(f), changed(f, { days: 12 }));
+    await p.route("**/dyn/l12/flow?*", async route => {
+      if (route.request().method() === "PUT") await form.wait;
+      await route.fallback();
+    });
+    // A disabled button is a valid defence. Do not let Playwright retry until it enables.
+    const control = saveFlow(p);
+    await control.scrollIntoViewIfNeeded();
+    const box = await control.boundingBox();
+    check(box, "Save flow settings while panel save pending", await seen(flow(p)));
+    await p.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await frame(p);
+
+    const other = await editor(f, p.viewportSize()!.width);
+    await progress(other, false, "12");
+    const codes = await featurePanel(other, "codes");
+    same("Apply link codes starts off", await codes.isChecked(), false);
+    await codes.click();
+    await save(other, saveSettings(other));
+    const expected = { ...changed(f, { days: 12 }), codes: true };
+    same("other window stored codes", await read(f), expected);
+    same("one codes write", writes(other).length, 1);
+
+    form.release();
+    panel.release();
+    await until("both saves settled", async () => {
+      if (pending.size || await control.getAttribute("aria-busy") === "true") return false;
+      await frame(p);
+      return !pending.size && await control.getAttribute("aria-busy") !== "true";
+    }, async () => ({ requests: [...pending].map(r => r.url()), writes: writes(p), panel: await seen(flow(p)) }));
+    const stored = await read(f);
+    same("days and codes survived, no stale write", { stored, attempted },
+      { stored: expected, attempted: [changed(f, { days: 12 }), ...attempted.slice(1).map(() => expected)] });
+  } finally {
+    form.release();
+    panel.release();
+    delete f.stage.hook.beforeReply;
+  }
+}
+
+async function timeOutFlowWrite(p: Tab) {
+  const match = "**/dyn/l12/flow?*";
+  const waiting: import("playwright").Route[] = [];
+  await p.route(match, async route => {
+    if (route.request().method() !== "PUT") return route.fallback();
+    waiting.push(route);
+  });
+  // Start the shortened deadline only once the outgoing PUT has actually arrived.
+  await p.evaluate(`{
+    const original = AbortSignal.timeout;
+    const timers = [];
+    AbortSignal.timeout = () => {
+      const timer = new AbortController();
+      timers.push(timer);
+      return timer.signal;
+    };
+    window.finishSaveTimeout = () => {
+      AbortSignal.timeout = original;
+      const deadline = original.call(AbortSignal, 1);
+      deadline.onabort = () => timers.forEach(timer => timer.abort(deadline.reason));
+      delete window.finishSaveTimeout;
+    };
+  }`);
+  try {
+    await saveFlow(p).click();
+    await until("unanswered Flow write", () => waiting.length > 0, () => seen(flow(p)));
+    await p.evaluate("window.finishSaveTimeout()");
+    const sentence = "The server gives no answer. Check your connection and try again.";
+    await until(sentence, async () => (await seen(flow(p))).includes(sentence), () => seen(flow(p)));
+    await until("form ready for retry", async () => await report(p).isEditable() && await saveFlow(p).isEnabled() &&
+      await saveFlow(p).getAttribute("aria-busy") !== "true", () => seen(flow(p)));
+    same("still one unanswered PUT", waiting.length, 1);
+  } finally {
+    await p.evaluate("window.finishSaveTimeout?.()");
+    await p.unroute(match);
+    await Promise.all(waiting.map(route => route.abort().catch(() => {})));
+  }
+}
+
+async function unansweredSave(p: Tab, f: Fixture) {
+  await editName(p);
+  await timeOutFlowWrite(p);
+  await checkpoint(p);
+  same("nothing stored before retry", await read(f), f.before);
+  await save(p, saveFlow(p));
+  same("one retry reached storage", writes(p).length, 1);
+  await verifySaved(p, f, changed(f, { name: "Checkpoint" }));
 }

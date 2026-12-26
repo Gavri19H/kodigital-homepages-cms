@@ -19,13 +19,13 @@ describe("M8: each Funnel tools screen opens from the funnel editor tab a person
   it("maps the six screens to their tabs and the host follows them there", () => {
     expect(FUNNEL_TOOL_SCREEN_TABS).toEqual(six);
     for (const id of Object.keys(six)) expect(quoteScreensScript(), id).toContain(`"id":"${id}"`);
-    expect(QUOTE_OFFER_SCREENS_SCRIPT).toContain(JSON.stringify({ ...QUOTE_OFFER_SCREEN_TABS, ...six }));
+    expect(QUOTE_OFFER_SCREENS_SCRIPT).toContain(JSON.stringify({ ...six, ...QUOTE_OFFER_SCREEN_TABS }));
     // The builder and A/B panels are the screens' own blocks: the host sits beside them, never inside.
     expect(QUOTE_OFFER_SCREENS_SCRIPT).toContain('var BESIDE = ["builder","ab"];');
     expect(QUOTE_OFFER_SCREENS_SCRIPT).toContain("if (!tab || !place(tab)) tab = 'templates';");
     expect(QUOTE_OFFER_SCREENS_SCRIPT).toContain("if (id === 'fn-popups') { loadPopupRules();");
     // Visits and links opens first under Flow.
-    const homes = { ...QUOTE_OFFER_SCREEN_TABS, ...six } as Record<string, string>;
+    const homes = { ...six, ...QUOTE_OFFER_SCREEN_TABS } as Record<string, string>;
     expect(Object.keys(homes).find(id => homes[id] === "dyn-flow")).toBe("fn-visits");
   });
 });
