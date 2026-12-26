@@ -465,7 +465,7 @@ export async function finalizeHandler(c: PaymentContext): Promise<Response> {
       authorization: c.req.header("Authorization"), email: typeof body.email === "string" ? body.email : attempt.buyerKey,
     });
     if ((buyer.userId ?? buyer.email) !== attempt.buyerKey) throw denied();
-    if (attempt.status === "succeeded" && attempt.resultJson) return reply(storedReceipt(attempt.resultJson));
+    if (attempt.status === "succeeded" && attempt.resultJson) throw new OfferError("FINALIZE_GONE", 410);
 
     let completed: Response | undefined;
     try {

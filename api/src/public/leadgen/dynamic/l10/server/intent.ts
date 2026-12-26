@@ -850,7 +850,7 @@ async function checkOtherAttempts(db: D1Database, api: StripeApi, visitor: strin
     }
     // Paid at the start, and a later renewal failed.
     if (payment?.status === "canceled" || payment?.status === "succeeded" && sub.status === "past_due") return "ended";
-    if (payment?.status === "requires_payment_method" && (payment.last_payment_error || payment.last_setup_error)) return "paying";
+    if (payment?.status === "requires_payment_method" && (payment.last_payment_error || payment.last_setup_error)) return "ended";
     // The browser names the attempts its tabs are confirming. An unnamed one was declined or dropped there.
     if (payment?.status === "processing" || payment?.status === "succeeded" ||
         other.age < confirmingSeconds && !(Array.isArray(confirming) && !confirming.includes(other.id))) return "paying";
