@@ -510,8 +510,6 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
     clearLink();
     var generation = linkGeneration;
     say(id, 'Making the test link…');
-    var makeLink = control(id).querySelector('[data-insp-action="test-link"]');
-    makeLink.disabled = true;
     saveFetch('/api/admin/leadgen/dyn/l8/test-link', {
       method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body)
     }).then(function (response) {
@@ -527,7 +525,7 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
       say(id, 'Valid for 7 days.' + (link.warning ? ' ' + link.warning : ''));
     }, function (error) {
       if (generation === linkGeneration) say(id, error && error.message ? error.message : 'Could not make a test link.');
-    }).finally(function () { makeLink.disabled = false; });
+    });
   });
 
   // ---- FIX-X4: Funnel tools › Pop-ups › "If another pop-up is open" is a per-rule choice (rules.$row): a "Pop-up rule"
