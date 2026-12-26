@@ -12,6 +12,7 @@ import { click, run, texts, typeOver, until, type Case } from "./helpers/dyn-t03
 
 let kit: Awaited<ReturnType<typeof openKit>>;
 const T = 120_000, NUMBER = /whole number|integer|0 or (higher|more)|1 or (higher|more)/i;
+const INNER = /[a-z]_[a-z]/i; // cap_amount or static_order is the code's name of a box, not a person's
 const HOST_SAVE = "[data-insp-host-save]", ORDER_CARD = 'input[aria-label="Order among fixed-price offers"]';
 
 /* ---------- a lead offer with a region rule at 7, alone in an auction at Order 2 ---------- */
@@ -40,7 +41,7 @@ const inAuction = async (s: Set) => ((await kit.send("GET", `/auctions/${s.aucti
 interface Box { name: RegExp; url(s: Set): string; tab: string; sel: string }
 const offerUrl = (s: Set) => `${EDITOR}/admin/leadgen/offers/${s.offer}/edit`;
 const AUCTION: Box = { name: /\border\b/i, url: s => `${EDITOR}/admin/leadgen/auction/${s.auction}/edit`, tab: "Offers", sel: "[data-static-order]" };
-const CAP: Box = { name: /\bcap\b|\bcap_amount\b/i, url: offerUrl, tab: "Who can get it", sel: 'input[aria-label="Cap"]' };
+const CAP: Box = { name: /\bcap\b/i, url: offerUrl, tab: "Who can get it", sel: 'input[aria-label="Cap"]' };
 const REGION: Box = { name: /priority|evaluation order/i, url: offerUrl, tab: "Who can get it", sel: "[data-rule-field=priority]" };
 const boxOf = (p: Page, at: Box) => p.locator(at.sel).filter({ visible: true }).first();
 const capSwitch = (p: Page) => p.locator('input[aria-label="Daily cap"]');
@@ -65,7 +66,7 @@ async function refused(c: Case, at: Box, s: Set, typed: string, first?: (p: Page
   await fresh(at, s, async p => {
     await first?.(p); await typeOver(p, boxOf(p, at), typed);
     c.is("set-up: the box takes what is typed", await boxOf(p, at).inputValue(), typed);
-    const { got, said } = await save(p), named = said.filter(t => at.name.test(t) && NUMBER.test(t));
+    const { got, said } = await save(p), named = said.filter(t => at.name.test(t) && NUMBER.test(t) && !INNER.test(t));
     c.note(`sent ${got.join(",") || "nothing"}; new on the page: ${said.map(t => `"${t}"`).join(", ").slice(0, 400) || "nothing"}`);
     c.ok("accepted", got.every(x => x >= 400), got);
     c.ok("no sentence names the box and the reason", named.length > 0);
