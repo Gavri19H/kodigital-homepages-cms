@@ -239,9 +239,9 @@ window.__studio.more = { add: function (entry) {
       if (window.__studio.openSection('Timing')) one('[data-insp-entry="section-settings"] [data-insp-tab-btn="Timing"]').focus();
     });
   }
-  function closeWork() {
+  function closeWork(keepFocus) {
     work.hidden = true;
-    if (last) last.focus();
+    if (last && !keepFocus) last.focus();
   }
   function closeMenus(except) {
     Array.prototype.forEach.call(shell.querySelectorAll('.builder-menu[open]'), function (menu) {
@@ -259,7 +259,10 @@ window.__studio.more = { add: function (entry) {
     if (layout) openQuoteBuilderNav(layout);
     if (el.closest('[data-section-auction]')) openAuctionRulesNav();
     if (el.closest('[data-section-design]')) one('[data-studio-drawer-tab="design"]').click();
-    if (el.closest('[data-close-work],[data-focus-qid],[data-check-fix]')) closeWork();
+    if (el.closest('[data-close-work],[data-focus-qid],[data-check-fix]')) {
+      closeWork(event.defaultPrevented && el.closest('[data-check-fix]') && document.activeElement &&
+        document.activeElement.closest('[data-insp-root]'));
+    }
     if (el.closest('[data-section-design],[data-studio-mapping-badge],[data-studio-tools] button,[data-more-extra] button,[data-preview-open],[data-preview-refresh],[data-outline-act],[data-outline-wrap]')) closeMenus(null);
     if (el.closest('[data-insp-live-text]')) one('[data-insp-screen="existing-funnels"]').click();
     if (el.closest('[data-part-id]')) palette.open = false;

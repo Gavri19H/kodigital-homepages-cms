@@ -4910,6 +4910,7 @@ ${ENGINE_WAY_SCRIPT}
     }, true);
   }
   ${lazyWidgetsUrl ? inspectorClientScriptServed(lazyWidgetsUrl) : inspectorClientScript()}
+  var readingSectionDraft = false;
   var inspectorApi = window.__LG_INSPECTOR__ || (window.__LG_INSPECTOR__ = {});
   if (studioSaveButton) {
     studioSaveButton.addEventListener('click', function (event) {
@@ -5781,7 +5782,10 @@ ${ENGINE_WAY_SCRIPT}
       var sectionEdit = pendingSectionEdit();
       if (sectionEdit) { copySectionFields(draft, sectionEdit.record, sectionEdit.paths); }
       var node = selectedNode();
-      var edit = node && inspectorApi.collect(node);
+      var edit, previousRead = readingSectionDraft;
+      readingSectionDraft = true;
+      try { edit = node && inspectorApi.collect(node); }
+      finally { readingSectionDraft = previousRead; }
       // Substitute at the selected object's position while cloning, including inside a container.
       return JSON.parse(JSON.stringify(draft, function (key, value) {
         return edit && edit.changed && value === node ? edit.record : value;
@@ -14551,7 +14555,7 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
     for (i = 0; i < extras.length; i++) { applyRowCondition(extras[i], 'cond'); }
     renderConditionSentences(node);
     syncRulesGroupChrome(node);
-    afterModelChange();
+    ${inspector ? "if (!readingSectionDraft) { afterModelChange(); }" : "afterModelChange();"}
   }
 
   // --- FIX 7: "Require this component IF" — props.requiredWhen -------------------
