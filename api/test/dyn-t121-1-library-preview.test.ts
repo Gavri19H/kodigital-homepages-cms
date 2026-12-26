@@ -36,6 +36,7 @@ function alike(d: Drawing | null, v: Drawing): string[] {
 const loose = (f: Filter | null, kind: string, all: string[]): string[] => {
   if (!f) return [`no filter ${kind}`]; const out: string[] = [], o = [...f.options].sort();
   if (o.join() !== [...all].sort().join()) out.push(`${kind} offers ${j(f.options)} instead of ${j(all)} (each filter by itself)`);
+  if (f.kind !== "list") out.push(`${kind} is a bar: the person's own entries are always a list`);
   if (f.kind === "bar") { if (f.options.length > 5) out.push(`${kind}: ${f.options.length} choices in a bar instead of a list`); if (f.rows !== 1) out.push(`${kind}: the bar takes ${f.rows} rows`); if (f.round || f.gaps.some(g => Math.abs(g) > 1.5)) out.push(`${kind}: loose pills, gaps ${j(f.gaps)}`); if (f.cut.length) out.push(`${kind}: cut off ${j(f.cut)}`); }
   return out;
 };

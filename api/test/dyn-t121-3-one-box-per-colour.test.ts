@@ -7,7 +7,7 @@ import type { Page } from "playwright";
 let w: World;
 afterEach(async () => { await w?.close(); });
 const T = { timeout: 300_000 };
-const FOLLOWS: Record<string, string> = { "Brand secondary": "Success", Success: "Success", "Page background": "Button text", "Card background": "Page background", Border: "Muted text", Text: "Text" };
+const FOLLOWS: Record<string, string> = { "Second brand": "Success", Success: "Success", "Page": "Button text", "Card": "Page", Border: "Muted text", Text: "Text" };
 const LINKS = Object.fromEntries(Object.entries(F12.palette as Obj).filter(([k]) => k !== "accent"));
 const palette = (): Obj => w.theme(w.a).palette ?? {};
 const sorted = (x: Obj) => j(Object.fromEntries(Object.entries(x).sort(([a], [b]) => a < b ? -1 : 1)));
@@ -16,7 +16,7 @@ const start = async (width: number) => { w = await startWorld(width, { theme: F1
 /** What the seven common rows say. */
 async function said(page: Page, accent = "#fce7de"): Promise<string[]> {
   const out: string[] = [];
-  for (const [n, to] of Object.entries(FOLLOWS)) { const r = (await colour(page, n))[0]; if (!r) { out.push(`no row ${n}`); continue; } const m = [...r.says.matchAll(/follows\s+(Brand primary|Brand secondary|Accent|Success|Error|Page background|Card background|Soft fill|Border|Text|Muted text|Button text|Button|Secondary button)/gi)].map(x => x[1]); if (!m.length || m.some(x => x !== to)) out.push(`${n} says ${j(r.says)} instead of follows ${to}`); }
+  for (const [n, to] of Object.entries(FOLLOWS)) { const r = (await colour(page, n))[0]; if (!r) { out.push(`no row ${n}`); continue; } const m = [...r.says.matchAll(/follows\s+(Second brand|Brand|Accent|Success|Error|Page|Card|Soft fill|Border|Text|Muted text|Button text|Button|Second button)/gi)].map(x => x[1]); if (!m.length || m.some(x => x !== to)) out.push(`${n} says ${j(r.says)} instead of follows ${to}`); }
   const a = (await colour(page, "Accent"))[0]; if (!a) out.push("no row Accent"); else if (accent[0] === "#" ? !(a.says + " " + a.value).toLowerCase().includes(accent) || /follows/i.test(a.says) || a.sample !== accent : !new RegExp("follows " + accent, "i").test(a.says)) out.push(`Accent says ${j(a.says)} with the sample ${a.sample}: it should name ${accent}`);
   return out;
 }
@@ -36,9 +36,9 @@ describe.each([1280, 390])("T121.3 at %i", width => {
   });
 
   it(`T121.3 row 2 ${width} the sample is the colour that is really drawn`, T, async () => {
-    const page = await start(width), read = async () => { const c = (await colour(page, "Card background"))[0]?.sample, p = (await colour(page, "Page background"))[0]?.sample; return [...c === "#f5f7fa" ? [] : [`Card background's sample is ${c} instead of #f5f7fa`], ...p === "#ffffff" ? [] : [`Page background's sample is ${p} instead of #ffffff`]]; };
+    const page = await start(width), read = async () => { const c = (await colour(page, "Card"))[0]?.sample, p = (await colour(page, "Page"))[0]?.sample; return [...c === "#f5f7fa" ? [] : [`Card's sample is ${c} instead of #f5f7fa`], ...p === "#ffffff" ? [] : [`Page's sample is ${p} instead of #ffffff`]]; };
     expect(await read()).toEqual([]);
-    await broken(`T121.3 row 2 ${width}`, "Card background with the changed Page background", () => js(page, `T121.setting("^Card background$", "top", "colour"), T121.rowBox(...T121.find("^Card background$", "top", "colour")[0]).querySelectorAll("*").forEach(e => { if (T121.hex(getComputedStyle(e).backgroundColor) === "#f5f7fa") e.style.setProperty("background", "#ffffff", "important"); if (e.type === "color") e.value = "#ffffff"; })`), read);
+    await broken(`T121.3 row 2 ${width}`, "Card with the changed Page", () => js(page, `T121.setting("^Card$", "top", "colour"), T121.rowBox(...T121.find("^Card$", "top", "colour")[0]).querySelectorAll("*").forEach(e => { if (T121.hex(getComputedStyle(e).backgroundColor) === "#f5f7fa") e.style.setProperty("background", "#ffffff", "important"); if (e.type === "color") e.value = "#ffffff"; })`), read);
   });
 
   it(`T121.3 row 3 ${width} Save twice without an edit leaves the six names`, T, async () => {
@@ -103,7 +103,7 @@ describe.each([1280, 390])("T121.3 at %i", width => {
 
   it(`T121.3 row 11 ${width} Birch: no link of A, the base colours`, T, async () => {
     const page = await start(width), from = w.writes.length; await funnel(page, B); await quiet(w); await js(page, "T121.places()");
-    const read = async () => { const out: string[] = []; for (const [, words] of COLOURS) { const r = (await colour(page, words))[0]; if (!r) out.push(`no row ${words}`); else { if (/follows/i.test(r.says)) out.push(`${words} says ${j(r.says)}`); if (words === "Page background" && r.sample !== "#f5f7fa" || !r.sample || words === "Accent" && ["#fce7de", ""].includes(r.sample)) out.push(`${words} shows ${r.sample}, no base colour`); } } return out; };
+    const read = async () => { const out: string[] = []; for (const [, words] of COLOURS) { const r = (await colour(page, words))[0]; if (!r) out.push(`no row ${words}`); else { if (/follows/i.test(r.says)) out.push(`${words} says ${j(r.says)}`); if (words === "Page" && r.sample !== "#f5f7fa" || !r.sample || words === "Accent" && ["#fce7de", ""].includes(r.sample)) out.push(`${words} shows ${r.sample}, no base colour`); } } return out; };
     expect(await read()).toEqual([]); expect(w.writes.slice(from).map(x => x.path), "nothing written").toEqual([]); await shot(page, "t121-3-row11");
     await broken(`T121.3 row 11 ${width}`, "a link of A left standing", () => js(page, `(() => { const [c, l] = T121.find("^Border$", "top", "colour")[0], s = document.createElement("span"); s.textContent = "follows Muted text"; (T121.rowBox(c, l).matches("button") ? T121.rowBox(c, l) : c).append(s); })()`), read);
   });

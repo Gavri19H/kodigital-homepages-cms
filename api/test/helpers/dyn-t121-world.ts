@@ -24,6 +24,7 @@ export interface World {
   previews: { method: string; path: string; body: string }[];
   /** Every request to the CMS that isn't a GET of a font or script. */
   all: string[]; held: Held[]; asked: string[];
+  /** Writes that are stored while their answer gets lost. */ lose?: (path: string) => boolean;
   hold: { preview?: (path: string, body: string) => boolean; write?: (path: string, body: string) => boolean };
   /** A funnel's theme as the store holds it, without the mark of the newer engine. */
   theme(f: Obj): Obj; raw(f: Obj): string; sectionsRow(): string;
@@ -80,6 +81,7 @@ export async function startWorld(width: number, o: Options = {}): Promise<World>
       const res = await kit.ask(path, { method, headers: r.headers(), body: method === "GET" ? undefined : body }); one.status = res.status;
       const bytes = Buffer.from(await res.arrayBuffer()), headers = Object.fromEntries(res.headers); delete headers["content-length"];
       if ((preview ? w.hold.preview : w.hold.write)?.(path, body)) await new Promise<void>(go => w.held.push({ path, body, at: Date.now(), go }));
+      if (!preview && w.lose?.(path)) return route.abort().catch(() => {});
       return route.fulfill({ status: res.status, headers, body: bytes }).catch(() => {});
     });
     return page;

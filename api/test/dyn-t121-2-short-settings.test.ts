@@ -14,8 +14,9 @@ const hidden = async (page: Page, label: string, kind: "colour" | "list" | "px")
 
 /** Row 1, as the screen opens. */
 async function short(page: Page): Promise<string[]> {
-  const out: string[] = [], name = await js<{ there: number; whole: number }>(page, "T121.funnelName()"), high = page.viewportSize()!.height;
+  const out: string[] = [], name = await js<{ there: number; whole: number; high: number }>(page, "T121.funnelName()"), high = page.viewportSize()!.height;
   if (!name.whole) out.push(`the funnel's full name isn't to be read: it stands there ${name.there} times, whole ${name.whole} times`);
+  if (name.high > 34) out.push(`the funnel's box is ${name.high} px high, no one line`);
   await toStart(page); const L: [string, Row | undefined][] = [], phone = await js<{ high: number; bottom: number }>(page, "T121.phone()");
   for (const e of ELEVEN) { const F = await settings(page, e.label, "top", e.kind); if (F.length !== 1) out.push(`${e.label} stands ${F.length} times above the folds`); L.push([e.label, F[0]]); }
   const under = page.viewportSize()!.width > 800 ? 0 : phone.bottom, first = await js<number | null>(page, "(() => { const H = T121.heads().filter(h => T121.at('col').contains(h) && h.hasAttribute('data-t121-head')).map(h => h.getBoundingClientRect().top); return H.length ? Math.min(...H) : null; })()");
@@ -126,7 +127,8 @@ describe.each([1280, 390])("T121.2 at %i", width => {
 
   it(`T121.2 review ${width} a refused number shows only its own sentence`, T, async () => {
     w = await startWorld(width, { theme: F12 }); const page = w.page; await openThemes(w); await fold(page, "cards"); const was = new Set(await says(page)); await fill(page, PADDING, "65"); await until(page, async () => (await says(page)).some(t => /\b64\b/.test(t)), Boolean, 8000); await quiet(w);
-    const read = async () => { const L = (await says(page)).filter(t => !was.has(t) && !/^(unsaved changes|not saved|saving)\W*$/i.test(t)), t = L.join(" "); return /\b64\b/.test(t) && (t.match(/[.!?](\s|$)/g) ?? []).length <= 1 && !/validation|colou?r|contrast|design system/i.test(t) ? [] : ["the message says " + j(L)]; };
+    const rows = () => js<number>(page, `(() => { const e = T121.q("body *").find(e => /\\b64\\b/.test(T121.own(e))); if (!e) return 0; const r = document.createRange(); r.selectNodeContents(e); return new Set([...r.getClientRects()].map(x => Math.round(x.top / 6))).size; })()`);
+    const read = async () => { const L = (await says(page)).filter(t => !was.has(t) && !/^(unsaved changes|not saved|saving)\W*$/i.test(t)), t = L.join(" "); return /\b64\b/.test(t) && (t.match(/[.!?](\s|$)/g) ?? []).length <= 1 && !/validation|colou?r|contrast|design system/i.test(t) && t.split(/\s+/).length <= 12 && await rows() <= (width > 800 ? 1 : 2) ? [] : [`the message (at most 12 words, ${width > 800 ? "one row" : "two lines"}) takes ${await rows()} rows: ${j(L)}`]; };
     expect(await read()).toEqual([]); await broken(`T121.2 review ${width} own sentence`, "a sentence about colours added", () => js(page, `(() => { const p = document.createElement("p"); p.textContent = "Custom colors skip the design system."; T121.at("col").append(p); })()`), read);
   });
 
