@@ -112,7 +112,9 @@ it("mounts nine steps between the spacer and Preview and shows the publish check
   expect(head.querySelector("#lg-publish-badge")?.getAttribute("data-publish-verdict")).toBe("blocked");
   const rows = slot.querySelectorAll("[data-checklist-step]");
   expect(rows.map(row => row.getAttribute("data-checklist-step"))).toEqual(["0", "1", "2", "3", "4", "5", "6", "7", "8"]);
-  await vi.waitFor(() => expect(rows[1]!.querySelector("[data-checklist-state]")!.textContent).toContain(blocker!.message));
+  // One short line under the step; the full reason stands in the menu beside the funnel's name.
+  await vi.waitFor(() => expect(rows[1]!.querySelector("[data-checklist-state]")!.textContent).toMatch(/^\d+ things? missing$/));
+  expect(head.querySelector(".builder-context")!.textContent).toContain(blocker!.message);
   expect(rows[1]!.getAttribute("data-status")).toBe("open");
   expect(slot.querySelectorAll('[aria-current="step"]')).toEqual([rows[1]]);
   expect(slot.querySelector("ol")!.hasAttribute("data-first-step")).toBe(true);
