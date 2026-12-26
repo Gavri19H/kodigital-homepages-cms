@@ -18397,7 +18397,8 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
     }).then(function (r) {
       return r.json().then(function (j) { return { ok: r.ok, body: j }; });
     }).then(function (res) {
-      if (!res.ok) {
+      ${inspector ? `var version = res.body && res.body.frame_version;
+      ` : ""}if (!res.ok${inspector ? " || !version" : ""}) {
         showRefusal('Could not read the funnel layout — the element stays in this Section.');
         return null;
       }
@@ -18405,11 +18406,15 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
       return fetch('/api/admin/leadgen/funnels/' + encodeURIComponent(funnel.public_id) + '/frame', {
         method: 'PUT',
         credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json'${inspector ? ", 'X-Look-Version': '1', 'If-Match': version" : ""} },
         body: JSON.stringify({ frame_config_json: merged })
       }).then(function (r2) {
-        return r2.json().then(function (j2) { return { ok: r2.ok, body: j2 }; });
-      }).then(function (putRes) {
+        return r2.json().then(function (j2) { return { ok: r2.ok,${inspector ? " status: r2.status," : ""} body: j2 }; });
+      }).then(function (putRes) {${inspector ? `
+        if (putRes.status === 412) {
+          showRefusal('Someone else changed the layout. The element stays here. Choose Move again to retry.');
+          return;
+        }` : ""}
         if (!putRes.ok) {
           showRefusal('Funnel-layout save failed: ' + ((putRes.body && putRes.body.error) || 'error') + ' — the element stays in this Section.');
           return;
