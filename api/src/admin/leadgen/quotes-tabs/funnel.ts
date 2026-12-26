@@ -5618,7 +5618,7 @@ ${inspectorHost ? `    if (!el.closest || !el.closest('[data-panel^="dyn-"]')) {
 ${inspectorHost ? `  root.addEventListener('focusout', function () { typedIn = null; });
 ` : ""}  window.addEventListener('beforeunload', function (e) {
     var analyticsDraft = Array.prototype.some.call(root.querySelectorAll('[data-site-analytics]'), siteAnalyticsEdited);
-    if (${inspectorHost ? "saveRunning || inspectorUnsaved() || " : ""}dirty || variantDirty || allocDirty || frameDirty || themeDirty || overridesDirty || analyticsDraft${publish ? " || hasSiteActivationDraft()" : ""}) { e.preventDefault(); e.returnValue = ''; return ''; }
+    if (${inspectorHost ? "saveRunning || inspectorUnsaved() || (window.__lgSettingsUnsaved && window.__lgSettingsUnsaved()) || " : ""}dirty || variantDirty || allocDirty || frameDirty || themeDirty || overridesDirty || analyticsDraft${publish ? " || hasSiteActivationDraft()" : ""}) { e.preventDefault(); e.returnValue = ''; return ''; }
   });
 
   // P8-6 N8: paint the parked outcome of whatever action caused THIS load.
@@ -5844,12 +5844,16 @@ ${inspectorHost ? `  // A saved activity (Screens, Name) brings another section 
     function open(el) { return !!el && !el.hidden && (' ' + el.className + ' ').indexOf(' lg-hidden ') === -1; }
     if (open(document.getElementById('lg-qr-modal'))) { return 'the open rule'; }
     if (open(abDialog) || open(ruledDialog)) { return 'the open split'; }
+    return settingsUnsaved() ? 'Settings' : '';
+  }
+  // Settings has its own Save, so a value typed there is asked for here, and when the page is left.
+  function settingsUnsaved() {
     var now = fsettings ? collectFunnelSettings() : {};
     var px = fsById('lg-funnel-meta-pixel'), bc = fsById('lg-funnel-bot-check'), sp = fsById('lg-show-prior-answers');
-    var differs = !!fsettings && (fsettings.writing || !!px && px.value !== fsettings.pixel || !!bc && bc.checked !== fsettings.bot ||
+    return !!fsettings && (fsettings.writing || !!px && px.value !== fsettings.pixel || !!bc && bc.checked !== fsettings.bot ||
       !!sp && sp.checked !== fsettings.prior || Object.keys(now).some(function (key) { return now[key] !== fsettings.fields[key]; }));
-    return differs ? 'Settings' : '';
   }
+  window.__lgSettingsUnsaved = settingsUnsaved;
   function sayHeld(draft, reload) {
     var line = document.querySelector('[data-board-held]');
     if (!draft) { if (line) { line.parentNode.removeChild(line); } return; }
