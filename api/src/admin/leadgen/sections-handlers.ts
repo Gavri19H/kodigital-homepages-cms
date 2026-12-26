@@ -1836,7 +1836,7 @@ export async function patchSectionHandler(c: AdminContext): Promise<Response> {
       value.headline_text,
       value.subheadline_text,
       value.image_json,
-      (String(value.content_json).includes("Pay and start") ? String(value.content_json).replace(/"timed_list":\{"list":"[^"]*"\},?/, "").replace(/,\}/g, "}") : value.content_json),
+      value.content_json,
       await renderContentHtml(c, value),
       value.continue_mode,
       value.design_overrides_json,
