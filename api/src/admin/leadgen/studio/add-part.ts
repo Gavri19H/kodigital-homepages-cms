@@ -410,12 +410,8 @@ export const module: StudioModule = {
     var chips = Array.prototype.slice.call(root.querySelectorAll('[data-part-where]'));
     var meta = document.getElementById('lg-studio-meta');
     var types = meta ? JSON.parse(meta.textContent || '{}').types || {} : {};
-    var storageKey = 'lg-studio-new-part-lands';
+    // Explicit insertion commands apply to this selection only.
     var preferred = 'after';
-    try {
-      var saved = window.localStorage.getItem(storageKey);
-      if (chips.some(function (chip) { return chip.getAttribute('data-part-where') === saved; })) preferred = saved;
-    } catch (e) {}
 
     function groupType(selected) {
       return selected && types[selected.type] || {};
@@ -449,12 +445,11 @@ export const module: StudioModule = {
       chip.addEventListener('click', function () {
         if (chip.hidden) return;
         preferred = chip.getAttribute('data-part-where');
-        try { window.localStorage.setItem(storageKey, preferred); } catch (e) {}
         refreshPlacement();
       });
     });
     if (studio.on) {
-      studio.on('select', refreshPlacement);
+      studio.on('select', function () { preferred = 'after'; refreshPlacement(); });
       studio.on('change', refreshPlacement);
     }
     // Picking a choice on the canvas only updates data-scope, without emitting 'select'.

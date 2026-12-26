@@ -33,7 +33,7 @@ export function workspaceHeader(view: StudioSectionView, summary: StudioMappingS
     <div data-studio-module-region="${preview.region}" data-studio-module="${preview.key}">${preview.html(inspector, { actions, archive })}</div>
     ${end}
   </div>
-  <div data-usage-failure role="alert" hidden>Usage not loaded. Try again. <button type="button">Retry</button></div>
+  <div data-section-feedback><div data-usage-failure role="alert" hidden>Usage not loaded. Try again. <button type="button">Retry</button></div></div>
   ${previewOverlayHtml}`;
 }
 
@@ -269,13 +269,12 @@ window.__studio.more = { add: function (entry) {
     return el;
   }
   function draw(rows, liveIds) {
+    rows = funnelUsageRows(rows);
+    showUsageCount(latestUsage, rows);
     var quotes = [], byQuote = Object.create(null);
     rows.forEach(function (row) {
       var quote = byQuote[row.quote_public_id];
-      if (!quote) quotes.push(quote = byQuote[row.quote_public_id] = { name: row.quote_name, funnels: [], seen: Object.create(null) });
-      var id = row.funnel_public_id || 'shared';
-      if (quote.seen[id]) return;
-      quote.seen[id] = true;
+      if (!quote) quotes.push(quote = byQuote[row.quote_public_id] = { name: row.quote_name, funnels: [] });
       var live = row.funnel_public_id ? liveIds.indexOf(row.funnel_public_id) !== -1
         : liveIds.quotes.indexOf(row.quote_public_id) !== -1;
       quote.funnels.push((row.funnel_name || row.quote_name + ' (shared screen)') + ' · ' +
@@ -309,7 +308,7 @@ window.__studio.more = { add: function (entry) {
   chip.addEventListener('click', function () {
     show(list.hidden);
     if (list.hidden) return;
-    var request = ++latestUsage;
+    var request = latestUsage = ++usageRead;
     list.textContent = '';
     add(list, 'p', 'Loading…');
     saveGuardJson('sections/' + encodeURIComponent(state.public_id) + '/usage').then(function (body) {

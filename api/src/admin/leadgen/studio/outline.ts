@@ -155,8 +155,8 @@ export const module: StudioModule = {
     [data-builder-studio] .studio-cell-library .studio-outline [data-outline-screen-tools]{display:flex;flex-wrap:wrap;gap:4px;margin-block:6px}[data-builder-studio] .studio-cell-library .studio-outline [data-outline-screen-tools][hidden]{display:none}
     [data-builder-studio] .studio-cell-library .studio-outline [data-outline-screen-tools] button{border:1px solid ${STUDIO_COLOR.lineControl}}[data-builder-studio] .studio-cell-library .studio-outline [data-outline-screen-tools] label{width:100%}
     [data-builder-studio] .studio-cell-library .studio-outline [data-outline-issue]{flex:1 0 100%;line-height:1.4;padding:2px 0}
-    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-issue],[data-builder-studio] .studio-cell-library .studio-outline [data-outline-general]{color:var(--c-danger,#8a1f11);font-size:12px;overflow-wrap:anywhere}
-    [data-builder-studio] [data-canvas-hidden] [data-canvas-hidden-pick]{display:block;box-sizing:border-box;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}`,
+    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-issue],[data-builder-studio] .studio-cell-library .studio-outline [data-outline-general]{color:#C0392B;font:600 11.5px/1.45 var(--a-font);overflow-wrap:anywhere}
+    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-selected] [data-outline-issue]{color:white}`,
   script: messagesScript + String.raw`window.__LG_INSPECTOR__.module('outline', { mount: function (root, studio) {
     var inspector = window.__LG_INSPECTOR__;
     var accountForm = ${P14_ES5.registrationParts};
@@ -171,7 +171,6 @@ export const module: StudioModule = {
     var general = root.querySelector('[data-outline-general]');
     var parts = root.querySelector('[data-outline-parts]');
     var breadcrumb = document.querySelector('[data-studio-breadcrumb]');
-    var hiddenParts = document.querySelector('[data-canvas-hidden]');
     var meta = document.getElementById('lg-studio-meta');
     var studioMeta = meta ? JSON.parse(meta.textContent || '{}') : {};
     var types = studioMeta.types || {};
@@ -441,7 +440,6 @@ export const module: StudioModule = {
         valueNames = names;
         valueRows.forEach(function (row) { paintWords(row.label, row.words); });
         paintPartTitle();
-        nameHiddenParts();
         // A value added while this read was in flight is read next.
         loadValueNames(sectionId);
       });
@@ -734,7 +732,6 @@ export const module: StudioModule = {
         for (var depth = 0, up = item.parentNode; up !== parts; up = up.parentNode) if (up.tagName === 'UL') depth++;
         item.setAttribute('style', '--row-depth:' + depth);
       });
-      nameHiddenParts();
       loadValueNames(state && state.public_id);
       syncSelection();
       restoreFocus(focus);
@@ -938,17 +935,6 @@ export const module: StudioModule = {
     }
     // Choice scope also rebuilds the Studio's crumb buttons without selecting another part.
     if (breadcrumb && typeof MutationObserver !== 'undefined') new MutationObserver(syncBreadcrumb).observe(breadcrumb, { childList: true });
-    // The parts listed under the canvas say the same names as their rows. The Studio draws that list anew on every repaint.
-    function nameHiddenParts() {
-      if (!hiddenParts || !rowsById) return;
-      Array.prototype.forEach.call(hiddenParts.querySelectorAll('[data-canvas-hidden-pick]'), function (button) {
-        var rows = rowsById[button.getAttribute('data-canvas-hidden-pick')];
-        if (!rows) return;
-        button.textContent = rows[0].querySelector('[data-outline-row]').textContent;
-        button.setAttribute('title', button.textContent);
-      });
-    }
-    if (hiddenParts && typeof MutationObserver !== 'undefined') new MutationObserver(nameHiddenParts).observe(hiddenParts, { childList: true });
     // The inspector's title is the row's: its icon, plain name and first words.
     function paintPartTitle() {
       var node = asTyped(studio.selected && studio.selected());
@@ -1974,7 +1960,7 @@ export const module: StudioModule = {
       var keys = Object.keys(fields);
       // The sentence and its button stand under Save; the list of checks only names the reason and leads there.
       if (body.fix_url) return [{ level: 'block', field: '', qid: null, message: 'Not saved: a funnel still runs the older engine.', fix_url: body.fix_url }];
-      if (!keys.length) return [{ level: 'block', field: '', qid: null, message: body.error || 'Save failed' }];
+      if (!keys.length) return [];
       return keys.map(function (field) {
         var part = partForField(content, field);
         var node = part && part.node;
@@ -1985,7 +1971,7 @@ export const module: StudioModule = {
           var choice = choices && choices[Number(match[2])];
           choiceName = (choice && choice.label) || 'Choice ' + (Number(match[2]) + 1);
         }
-        return { level: 'block', field: field, path: part && part.path, qid: (node && node.question_id) || null, message: fields[field], choice: choiceName };
+        return { level: 'block', field: field, path: part && part.path, qid: (node && node.question_id) || null, message: 'Check this part.', choice: choiceName };
       });
     }
     function syncTopChip() {
@@ -2013,7 +1999,7 @@ export const module: StudioModule = {
         var rows = rowsByPath[issue.path];
         if (!rows || rows[0].getAttribute('data-outline-qid') !== issue.qid) rows = issue.qid && rowsById[issue.qid];
         var text = issue.choice ? issue.choice + ' — ' + issue.message : issue.message;
-        if (!rows) { if (!issue.fix_url) messages.push(text); return; }
+        if (!rows) { if (!issue.fix_url && !issue.fromSave) messages.push(text); return; }
         rows.forEach(function (row) {
           var mark = rowLabel(text, issue.qid);
           mark.setAttribute('data-outline-issue', '');
@@ -2110,6 +2096,7 @@ export const module: StudioModule = {
       checked = [];
       saveOnly = [];
       refusalIssues(detail, submitted).forEach(function (issue) {
+        issue.fromSave = true;
         // A content-only check cannot clear a refusal about an unsent form field.
         if (issue.field === 'content_json' || issue.field.indexOf('content.') === 0) checked.push(issue);
         else saveOnly.push(issue);

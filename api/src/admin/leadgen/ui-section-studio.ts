@@ -1888,7 +1888,7 @@ export function renderStudioCanvas(
     <iframe id="lg-studio-canvas-frame" class="studio-canvas-frame" title="Section canvas" sandbox="allow-same-origin allow-scripts" data-canvas-frame-viewport="desktop" srcdoc="${escapeHtml(studioCanvasFrameSrcdoc(content, design, ctx, theme, classic))}"></iframe>
     ${workspace ? "" : renderFrameHintSkeleton("bottom")}
     <div class="studio-canvas-empty" data-studio-canvas-empty${empty ? "" : " hidden"}>${workspace ? "Empty section" : `<p>No components yet.</p><p class="form-help">Add a component from the library on the left, or drag one in.</p>`}</div>
-    <div class="studio-canvas-hidden" data-canvas-hidden hidden></div>
+    ${workspace ? "" : '<div class="studio-canvas-hidden" data-canvas-hidden hidden></div>'}
   </div>
 </div>`;
 }
@@ -4893,6 +4893,17 @@ ${ENGINE_WAY_SCRIPT}
         event.stopImmediatePropagation();
         return;
       }
+      var name = document.getElementById('lg-section-name');
+      var alert = document.getElementById('lg-section-error');
+      if (alert) alert.hidden = true;
+      if (name && !name.value.trim()) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        name.setAttribute('aria-invalid', 'true');
+        if (alert) { alert.textContent = 'Section name missing. Enter a name.'; alert.hidden = false; }
+        name.focus();
+        return;
+      }
       emitStudioEvent('before-save', { cancel: function (message) {
         event.preventDefault();
         event.stopImmediatePropagation();
@@ -5001,6 +5012,24 @@ ${ENGINE_WAY_SCRIPT}
   }
   function distinctUsage(rows, key) {
     return Array.from(new Set(rows.map(function (row) { return row[key]; }).filter(Boolean)));
+  }
+  var usageRead = 0, usageShown = 0;
+  function showUsageCount(request, rows) {
+    if (request < usageShown) return;
+    usageShown = request;
+    usageQuoteCount = rows.length;
+    renderScopeHeader();
+  }
+  function funnelUsageRows(rows) {
+    var parents = new Set(), seen = new Set();
+    rows.forEach(function (row) { if (row.funnel_public_id) parents.add(row.quote_public_id); });
+    return rows.filter(function (row) {
+      if (!row.funnel_public_id && parents.has(row.quote_public_id)) return false;
+      var key = row.funnel_public_id || 'shared:' + row.quote_public_id;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
   }
   function liveVariantRows(rows, count) {
     if (!count) { return Promise.resolve([]); }
@@ -5113,6 +5142,17 @@ ${ENGINE_WAY_SCRIPT}
     var choices = notice.querySelector('[data-insp-copy-variants]');
     var status = document.querySelector('[data-insp-save-status]');
     var error = document.getElementById('lg-section-error');
+    var nameField = document.getElementById('lg-section-name');
+    if (nameField) nameField.addEventListener('input', function () {
+      if (!nameField.value.trim() || !nameField.hasAttribute('aria-invalid')) return;
+      nameField.removeAttribute('aria-invalid');
+      if (error && error.textContent === 'Section name missing. Enter a name.') error.hidden = true;
+    });
+    var line = document.querySelector('[data-section-feedback]');
+    if (line) {
+      if (error) line.appendChild(error);
+      if (status) line.appendChild(status);
+    }
     var liveCount = state.public_id ? null : 0;
     var usageFailure = document.querySelector('[data-usage-failure]');
     if (usageFailure) usageFailure.querySelector('button').addEventListener('click', function () { loadUsage(); });
@@ -5274,10 +5314,10 @@ ${ENGINE_WAY_SCRIPT}
     loadUsage = function () {
       if (!state.public_id || usageRequest) { return usageRequest; }
       if (usageFailure) usageFailure.hidden = true;
+      var request = ++usageRead;
       usageRequest = saveGuardJson('sections/' + encodeURIComponent(state.public_id) + '/usage').then(function (body) {
         usageRows = body.usage.variants;
-        usageQuoteCount = distinctUsage(usageRows, 'quote_public_id').length;
-        renderScopeHeader();
+        showUsageCount(request, funnelUsageRows(usageRows));
         renderFramePreviewEmpty();
         return liveVariantRows(usageRows, body.live_funnels).then(function (rows) {
           liveCount = body.live_funnels;
@@ -5677,14 +5717,51 @@ ${ENGINE_WAY_SCRIPT}
     return saveEnds;
   }
   // What stood in every record at the press: the section goes first, the others follow with it ('saved' below).
-  var ownersPress;
+  var ownersPress, uncertainSection;
+  function matchesSubmission(sent, saved, content, recovering) {
+    function matches(expected, actual) {
+      if (expected === actual) return true;
+      if (!expected || !actual || typeof expected !== 'object' || typeof actual !== 'object') return false;
+      if (Array.isArray(expected) !== Array.isArray(actual) || (Array.isArray(expected) && expected.length !== actual.length)) return false;
+      return Object.keys(expected).every(function (key) {
+        return Object.prototype.hasOwnProperty.call(actual, key) && matches(expected[key], actual[key]);
+      });
+    }
+    return Object.keys(sent).every(function (key) {
+      var actual = saved[key];
+      if (key === 'content_json') {
+        var expected = JSON.parse(sent[key]);
+        return matches(expected, content) && (!recovering || matches(content, expected));
+      }
+      if (key === 'design_overrides' && actual === undefined) actual = saved.design_overrides_json;
+      if (key === 'selected_offers' && Array.isArray(saved.available_offers)) {
+        actual = saved.available_offers.filter(function (row) { return row.selected; }).map(function (row) { return row.offer_id; });
+        return matches(sent[key].slice().sort(), actual.sort());
+      }
+      // Cleared optional columns are omitted by the detail endpoint.
+      if (actual === undefined && Object.prototype.hasOwnProperty.call(clearedSectionColumns, key)) actual = clearedSectionColumns[key];
+      return matches(sent[key], actual);
+    });
+  }
+  function refusedFields(body) {
+    var fields = Object.create(null);
+    function add(path) {
+      if (typeof path !== 'string' || !path.trim()) return;
+      if (path.indexOf('components[') === 0) path = 'content.' + path;
+      if (path.indexOf('content_json.') === 0) path = 'content.' + path.slice(13);
+      fields[path] = 'Check this part.';
+    }
+    if (body) [body.fields, body.problems].forEach(function (items) {
+      if (Array.isArray(items)) items.forEach(function (item) { if (item) add(item.path || item.field); });
+      else if (items && typeof items === 'object') Object.keys(items).forEach(add);
+    });
+    return fields;
+  }
   function submitInspectorSectionNow(url, options, sendRequest) {
     var sectionEdit = pendingSectionEdit();
     ownersPress = inspectorApi.notePress && inspectorApi.notePress();
     function send() {
       var body = collectSection();
-      var submitted = JSON.stringify(body);
-      options.body = submitted;
       if (!savedSectionBody) { savedSectionBody = {}; }
       // INT-M18: L1-29/L2's guard (maps only when the mapping was edited) + R1-b2's diffed save with If-Match.
       var mapsEdited = inspectorMapsEdited(sectionEdit);
@@ -5707,20 +5784,41 @@ ${ENGINE_WAY_SCRIPT}
         }
       }
       options.body = JSON.stringify(body);
-      return sendRequest(url, options).then(function (reply) {
-        if (!reply.ok) return reply;
-        // A successful status alone cannot acknowledge the edit or its revision.
+      // Compare the immutable request, including every component, even if typing continued.
+      var sent = JSON.parse(options.body);
+      var patch = options.method === 'PATCH';
+      var revision = state.revision;
+      var retry = patch && uncertainSection && uncertainSection.url === url &&
+        uncertainSection.revision === revision && uncertainSection.body === options.body;
+      function unconfirmed() {
+        if (patch) uncertainSection = { url: url, revision: revision, body: options.body };
+        throw new Error('Save not confirmed. Try again.');
+      }
+      function read(reply, conflict) {
+        if (!reply.ok) {
+          if (conflict || reply.status >= 500) return unconfirmed();
+          // A retry retains If-Match. Only a fresh read of the same attempted write can resolve its conflict.
+          if (reply.status === 412 && retry) {
+            return saveFetch(url + '?look_view=1', { credentials: 'same-origin', cache: 'no-store' })
+              .then(function (fresh) { return read(fresh, reply); });
+          }
+          if (reply.status === 412) return { ok: false, status: 412, json: function () { return Promise.resolve({}); } };
+          return reply;
+        }
         return reply.json().then(function (saved) {
-          if (!saved || typeof saved.public_id !== 'string' || !saved.public_id.trim() || (state.public_id && saved.public_id !== state.public_id) || saved.error) {
-            throw new Error('Save not confirmed. Try again.');
-          }
-          var stored = typeof saved.content_json === 'string' ? JSON.parse(saved.content_json) : saved.content_json;
-          if (saved.content_json !== undefined && (!stored || !Array.isArray(stored.components))) {
-            throw new Error('Save not confirmed. Try again.');
-          }
           var tag = reply.headers && reply.headers.get && reply.headers.get('ETag');
+          if (!saved || typeof saved.public_id !== 'string' || !saved.public_id.trim() ||
+              (state.public_id && saved.public_id !== state.public_id) || saved.error ||
+              (patch ? reply.status !== 200 || !tag || !tag.trim() || tag === revision : reply.status !== 201)) return unconfirmed();
+          var stored = typeof saved.content_json === 'string' ? JSON.parse(saved.content_json) : saved.content_json;
+          if (!stored || !Array.isArray(stored.components)) return unconfirmed();
+          if (!matchesSubmission(sent, saved, stored, conflict)) return conflict || unconfirmed();
+          uncertainSection = null;
+          // Successful records may carry advisory text. The editor runs its own checks.
+          delete saved.problems;
+          delete saved.fields;
           if (tag) { state.revision = tag; }
-          Object.assign(savedSectionBody, JSON.parse(options.body));
+          Object.assign(savedSectionBody, sent);
           if (JSON.stringify(state.answer_maps) === JSON.stringify(savedSectionBody.answer_maps) &&
               JSON.stringify(state.selected_offers) === JSON.stringify(savedSectionBody.selected_offers)) { mapsWidgetTouched = false; }
           if (body.content_json) acceptStoredSection(body.content_json, stored);
@@ -5728,7 +5826,8 @@ ${ENGINE_WAY_SCRIPT}
           // The save handler and copy flow consume the same validated record.
           return { ok: true, status: reply.status, headers: reply.headers, json: function () { return Promise.resolve(saved); } };
         });
-      });
+      }
+      return sendRequest(url, options).then(function (reply) { return read(reply, null); }).catch(unconfirmed);
     }
     // A section edit is acknowledged by its actual PATCH/POST. The engine
     // retains its own baseline and any edits made while the request is pending.
@@ -11137,12 +11236,15 @@ ${inspector ? `      // Last and empty (studio/preview.ts writes the name with C
         addAnswer.setAttribute('data-choice-ghost', node.question_id);
         if (!choiceFocused) visible.push('choice');
       } else addAnswer.removeAttribute('data-choice-ghost');
-      addAnswer.closest('[data-toolbar-cluster]').toggleAttribute('data-question-only', !choiceFocused);
     }` : ""}
     var clusters = document.querySelectorAll('[data-toolbar-cluster]');
     var i, key;
     for (i = 0; i < clusters.length; i++) {
-      key = clusters[i].getAttribute('data-toolbar-cluster');
+      key = clusters[i].getAttribute('data-toolbar-cluster');${inspector ? `
+      if (key === 'choice') {
+        if (choiceFocused) clusters[i].removeAttribute('data-question-only');
+        else clusters[i].setAttribute('data-question-only', '');
+      }` : ""}
       clusters[i].hidden = visible.indexOf(key) === -1;
     }
     // R5 D3: the "More" button/popover show only when the selection has
@@ -20326,7 +20428,7 @@ ${inspector ? `        // Like a picture part: the first press picks the answer,
       return r.json().then(function (j) { return { ok: r.ok, body: j }; });
     }).then(function (res) {
       if (!res.ok || !res.body || !res.body.preview) {
-        if (errEl) { errEl.hidden = false; errEl.textContent = (res.body && res.body.error) || 'Preview failed'; }
+        if (errEl) { errEl.hidden = false; errEl.textContent = ${inspector ? "'Preview not loaded. Try again.'" : "(res.body && res.body.error) || 'Preview failed'"}; }
         return;
       }
       if (frame) {
@@ -22641,16 +22743,21 @@ ${inspector ? "" : `
         saveBtn.disabled = false;
         if (!res.ok) {
 ${inspector ? `          var refused = res.status >= 400 && res.status < 500;
-          var message = refused ? 'Not saved. Try again.' : 'Save not confirmed. Try again.';
-          if (!refused) res.body = null;
+          var fields = refused && res.status !== 412 ? refusedFields(res.body) : {};
+          var message = res.status === 412 ? 'Changed in another window. Copy your change, reload, then save again.'
+            : !refused ? 'Save not confirmed. Try again.'
+            : Object.keys(fields).length ? 'Not saved. Check the marked part.' : 'Not saved. Try again.';
 ` : ""}          if (errEl) { errEl.hidden = false; errEl.textContent = ${inspector ? "message" : "(res.body && res.body.error) || 'Save failed'"};${inspector ? `
-            var way = engineWay(res.body, offerEngineCopy);
+            var way = refused && engineWay(res.body, offerEngineCopy);
             if (way) { errEl.appendChild(way); }` : ""} }
-          // FIX 5 / R4a E3-NEW-3: server-side FIELD errors route inline
+${inspector ? `          Object.keys(fields).forEach(function (path) {
+            var key = path.split('.').pop();
+            if (/^[a-zA-Z0-9_]+$/.test(key)) markSaveFieldControl(key);
+          });
+          emitStudioEvent('save-refused', { status: res.status, fields: fields });` : `          // FIX 5 / R4a E3-NEW-3: server-side FIELD errors route inline
           // where a control matches (400 body: { error, fields }), PLUS
           // their message text in the problems list.
-          routeSaveFieldErrors(res.body && res.body.fields);${inspector ? `
-          emitStudioEvent('save-refused', { status: res.status, error: message, fields: res.body && res.body.fields, fix_url: res.body && res.body.fix_url });` : ""}
+          routeSaveFieldErrors(res.body && res.body.fields);`}
           return;
         }
         dirty = false;${dyn ? "\n        rememberDynSection(res.body);" : ""}
@@ -22725,7 +22832,10 @@ ${inspector ? `        saveRunning = false;
       if (!window.confirm('Archive this Section? It can be reactivated later from the Sections list.'
         + (dirty ? ' Your unsaved changes will be lost. To keep them, press Cancel and save first.' : ''))) { return; }
       var errEl = document.getElementById('lg-section-error');
-      // DELETE removes a section for good when no funnel uses it. Archive only sets the status, as in the Sections list.
+${inspector ? `      var menu = archiveBtn.closest('details');
+      if (menu) menu.open = false;
+      sayWaiting('');
+` : ""}      // DELETE removes a section for good when no funnel uses it. Archive only sets the status, as in the Sections list.
       ${inspector ? "saveFetch" : "fetch"}('/api/admin/leadgen/sections/' + encodeURIComponent(state.public_id), {
         method: 'PATCH',
         credentials: 'same-origin',
