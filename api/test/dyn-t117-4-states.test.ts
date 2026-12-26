@@ -67,7 +67,8 @@ for (const width of [390, 1280]) describe(`T117.4 at ${width}`, () => {
   for (const what of ["nothing changed", "saved", "refused"] as const) it(`T117.4 row 3 ${width} the message, ${what}, ${RULE[what]}`, T, async () => {
     w = await startWorld(width); await byEdit(w); const page = w.page, wrong: string[] = [], met: [string, string, number, string[]][] = []; let refuse = false, seen = 0;
     await page.route("**/*", route => { const r = route.request(), p = new URL(r.url()).pathname; if (r.method() === "GET" || !/^\/(api\/)?admin\//.test(p) || /preview|check|validate/.test(p)) return route.fallback(); seen++; return refuse ? route.fulfill({ status: 500, contentType: "application/json", body: '{"error":"not now"}' }) : route.fallback(); });
-    for (const [tab, label] of [["Look", "Themes"], ["Logic", "Variables"], ["Data", ""], ["Launch", "A/B"]] as const) {
+    // Look, Themes saves by itself and a refused theme value goes with its tab (T121): what the top Save stores is the name.
+    for (const [tab, label] of [what === "nothing changed" ? ["Look", "Themes"] : ["Screens", "Name"], ["Logic", "Variables"], ["Data", ""], ["Launch", "A/B"]] as const) {
       await again(); await pick(page, "Screens", "Funnel"); const still = await rows(page), old = await words(page); await pick(page, tab, label);
       const changed = what === "nothing changed" ? "" : await change(page); if (what !== "nothing changed" && !changed) { met.push([tab, "nothing to change by hand", 0, []]); continue; }
       await page.waitForTimeout(300); const before = await words(page); seen = 0; refuse = what === "refused"; await onTop(page, "Save"); await page.waitForTimeout(1500); refuse = false;
