@@ -17005,7 +17005,13 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
       // The same removal as on the canvas: the settings kept under the answer's saved value go with it.
       var part = selectedNode(), at = wrap.parentNode ? Array.prototype.indexOf.call(wrap.parentNode.querySelectorAll('[data-choice-row]'), wrap) : -1;
       var gone = part && part.choices && part.choices[at];
-      if (gone && removeChoiceFromNode(part, { index: at, value: gone.value })) { renderChoiceEditor(part); return; }` : ""}
+      var hadChoice = selectedChoiceValue !== null;
+      if (gone && removeChoiceFromNode(part, { index: at, value: gone.value })) {
+        renderChoiceEditor(part);
+        // the selected choice was the one removed: back to the component, as on the canvas
+        if (hadChoice && selectedChoiceValue === null) { setScope('component'); }
+        return;
+      }` : ""}
       if (wrap.parentNode) { wrap.parentNode.removeChild(wrap); }
       collectChoices();
     });
