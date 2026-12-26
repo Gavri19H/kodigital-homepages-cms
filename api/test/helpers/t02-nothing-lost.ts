@@ -21,7 +21,7 @@ export const WIDTHS = [390, 1280] as const;
 export interface Sent { method: string; path: string; status: number; body: Obj | null }
 type Refuse = ((r: { method: string; path: string; body: string | null }) => Response | "lost" | null) | null;
 
-export async function openKit({ seedOffers = true, usVisitor = false, hasTouch = false } = {}) {
+export async function openKit({ seedOffers = true, usVisitor = false, hasTouch = false, ordinaryBrowser = false } = {}) {
   (globalThis as Obj).__LG_DYN_LANES_OFF__ = false; // test/setup-dyn-lanes.ts turns the parts off for files not named dyn-*
   ensureDynamicRegistered();
   const database = createDb() as unknown as Obj;
@@ -62,7 +62,8 @@ export async function openKit({ seedOffers = true, usVisitor = false, hasTouch =
     browser ??= await chromium.launch();
     const editor = editorOrigin ?? EDITOR;
     const context = await browser.newContext({ baseURL: editorOrigin, viewport: { width, height }, serviceWorkers: "block", hasTouch,
-      ...(usVisitor && { locale: "en-US" }) });
+      ...(usVisitor && { locale: "en-US" }),
+      ...(ordinaryBrowser && { userAgent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/" + browser.version() + " Safari/537.36" }) });
     const page = await context.newPage();
     page.setDefaultTimeout(10_000);
     page.on("dialog", d => { d.accept().catch(() => {}); });
