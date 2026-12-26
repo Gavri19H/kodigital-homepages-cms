@@ -257,6 +257,7 @@ runtime.register("l9", {
       exitPopup = undefined;
     }
     entered.delete(index);
+    seen.delete(index + "paywall_seen");
     if (checkoutAdvance?.index === index) checkoutAdvance = undefined;
     payment.leave(index, entered);
     guards?.leave(index);

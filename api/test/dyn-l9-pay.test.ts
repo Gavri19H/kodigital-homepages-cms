@@ -453,7 +453,7 @@ describe("Checkout screen hooks", () => {
     expect(v.runtime.c("beforeNext", 1)).toBeUndefined();
     v.enter(2);
     for (const name of ["paywall_seen", "checkout_opened", "plan_picked", "code_applied"]) {
-      expect(v.emit.mock.calls.filter(([moment]) => moment === name)).toHaveLength(1);
+      expect(v.emit.mock.calls.filter(([moment]) => moment === name)).toHaveLength(name === "paywall_seen" ? 2 : 1); // each entry is a view (P09:R7-073)
     }
     expect(v.emit.mock.calls.find(([moment]) => moment === "plan_picked")?.[1]).toMatchObject({ plan_key: four.key });
     const last = v.mount.mock.results.at(-1)!.value;
