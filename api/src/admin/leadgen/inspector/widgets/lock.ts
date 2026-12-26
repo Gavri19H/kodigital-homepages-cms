@@ -663,7 +663,6 @@ registerInspectorWidget({
         return;
       }
 
-      Array.prototype.forEach.call(controls, function (el) { el.setAttribute('disabled', ''); });
       lock.setAttribute('data-insp-lock', '');
       var icon = document.createElement('span');
       icon.textContent = '🔒';
