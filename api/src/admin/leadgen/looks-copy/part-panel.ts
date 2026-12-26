@@ -31,6 +31,7 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
     else tab.insertBefore(row, tab.querySelector(":scope > [data-part-fold]"));
   }
   function everyday(entry: string, tab: string, name: string) {
+    if (entry === "part-rating" && name === "Value") return false;
     if (entry === "part-picture-answers" && tab === "Content" && name === "Message per answer") return false;
     if (tab === "Content" && name === "Question label" &&
         ["part-address", "part-picture-answers", "part-number"].includes(entry)) return false;
@@ -65,6 +66,12 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
     ]) {
       const row = panel.querySelector('[data-insp-control="' + alias + '"]');
       if (row && panel.querySelector('[data-insp-control="' + primary + '"]')) hold(row, true);
+    }
+    if (entry === "part-question-group") {
+      for (const suffix of ["per-question", "show-how-many-when"]) {
+        const mirror = panel.querySelector('[data-insp-control$="/' + suffix + '"]');
+        if (mirror) hold(mirror, true);
+      }
     }
     if (entry === "part-highlight") {
       const width = panel.querySelector('[data-insp-control$="/width-in-its-row"] .form-label');
@@ -133,6 +140,11 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
         else if (!common) place(tab, row, name, false);
       }
       if (type === "Content") {
+        if (entry === "part-rating") {
+          const avatar = tab.querySelector('[data-insp-control$="/avatar-shows"]');
+          const value = tab.querySelector('[data-insp-control$="/value"]');
+          if (avatar && value) avatar.after(value);
+        }
         const more = tab.querySelector(':scope > [data-part-fold="More"]');
         for (const name of contentFolds) {
           const group = Array.from<any>(tab.querySelectorAll("[data-insp-group]")).find(g => g.querySelector("summary")?.textContent === name);
@@ -198,6 +210,19 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
     // Some old editors supply a relative choice or a separate pixel value
     // without a reversible map. Keep their handlers next to the exact field.
     const controls = data.controls ??= [];
+    // Keep one preset together with its exact editor when several mapped
+    // controls for this role write only that same key.
+    for (const tab of data.model.tabs) {
+      const corners = tab.presets.filter((p: any) => p.options.some((o: any) => Object.hasOwn(o.values, "box.corners.all"))
+        && p.options.every((o: any) => Object.keys(o.values).every(k => k === "box.corners.all")));
+      const primary = corners.find((p: any) => p.control === panel.dataset.inspEntry + "/style/corners") || corners[0];
+      if (!primary || !tab.keys.some((k: any) => k.key === "box.corners.all")) continue;
+      primary.field = "box.corners.all";
+      for (const other of corners) if (other !== primary) {
+        for (const choice of other.options) if (!primary.options.some((o: any) => o.values[primary.field] === choice.values[primary.field])) primary.options.push(choice);
+      }
+      tab.presets = tab.presets.filter((p: any) => !corners.includes(p) || p === primary);
+    }
     function beside(entry: string, role: string, suffix: string, key: string) {
       const id = entry + "/style/" + suffix;
       if (panel.dataset.inspEntry === entry && data.role === role && !controls.some((m: any) => m.id === id))
@@ -343,7 +368,7 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
     // Changing "Different here" releases the previous role's shell. Do
     // not expose its two old writers again while another role is selected.
     const owner = /^part-(email|free-text)$/.test(entry) ? "input"
-      : /^part-(choice|picture-answers|multi-select)$/.test(entry) ? "answer_card" : "";
+      : /^part-(choice|picture-answers|multi-select)$/.test(entry) ? "answer_card" : entry === "part-picture" ? "picture" : "";
     if (owner && owner !== data.role && panel.querySelector('[data-here-role] option[value="' + owner + '"]')) {
       const aliases = owner === "input" ? ["corners", "box-corner-radius", "border", "border-colour"] : ["corners", "corner-radius"];
       for (const alias of aliases) {
@@ -355,7 +380,7 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
       const row = keys.get(key);
       if (!row?.dataset.lookPreset) continue;
       for (const map of data.controls || []) {
-        if (map.keys.length === 1 && map.keys[0] === key && !map.preset && !map.choices?.length) combined.add(map.id);
+        if (map.keys.length === 1 && map.keys[0] === key && !map.choices?.length && (!map.preset || key === "box.corners.all" && !presets.has(map.id))) combined.add(map.id);
       }
     }
     for (const map of data.controls || []) {
@@ -446,11 +471,24 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
         label.textContent = words.charAt(0).toUpperCase() + words.slice(1);
       }
       const tab = motion ? animation : style;
+      // The part's stepped dimensions and the look's CSS limits can coexist.
+      const dimensions: Record<string, string> = {
+        "size.width": "Element width", "size.height": "Element height",
+        "size.min_height": "Minimum height", "size.max_width": "Maximum width",
+      };
+      if (label && dimensions[key] && /^(Width|Height)$/i.test(name)) label.textContent = dimensions[key];
       const common = ((!!id || names.has(row)) && everyday(entry, tab.dataset.inspTab, name))
         || entry === "part-trust" && (key === "box.fill.colour" || name === "Background colour")
         || entry === "part-car" && key === "place.columns"
         || /\/(answer-height|answers-per-row)$/.test(id) || (entry === "part-card" && data.role === "info_card" && key === "place.align")
         || key === "motion.in.type" || key === "motion.loop.effect" || key.startsWith("motion.count.");
+      if (entry === "part-picture" && key === "box.corners.all") {
+        if (label) label.textContent = "Corners";
+        place(tab, row, name, true);
+        moved.push(row);
+        continue;
+      }
+      if (label && !common && (key === "box.corners.all" || name === "Corners")) label.textContent = "All corners";
       if (entry === "part-card" && key === "place.align" && data.role !== "info_card" && label) label.textContent = "Element alignment";
       if (key.startsWith("place.above_after.")) fold(fold(style, "Spacing"), "Gap after page").appendChild(row);
       else place(tab, row, key + " " + name, common);

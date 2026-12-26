@@ -287,6 +287,8 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     else win.__studio.openSection("Timing", h.qid);
   }
   const pendingTiming = new Set<Promise<void>>();
+  // Reads belong to mounts, but edits are ordered across all mounts.
+  const latestTiming = new Map<string, symbol>();
   inspector.partLookTiming = function (node: any, host: any, original: () => void) {
     const qid = node.question_id, role = timingElement(node);
     if (!studio.state().public_id || !role) return original();
@@ -295,22 +297,33 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     host.addEventListener("focusout", () => win.setTimeout(() => {
       if (!pendingTiming.size && !host.contains(root.ownerDocument.activeElement)) unsettled();
     }, 0));
+    host.addEventListener("pointerdown", () => {
+      const press = pressed;
+      host.activePress = press;
+      void press?.then(() => { if (host.activePress === press) host.activePress = undefined; });
+    }, true);
     const values = { ...node.look?.[role], ...pending()?.edits };
     let updateOtherRow: (() => void) | undefined;
     // The controls can already be used while inherited values are read.
     // A change made during that read belongs to the device it was typed on.
-    let loaded = false, supported = true;
+    let loaded = false, supported = false;
+    const address = (key: string) => JSON.stringify([qid, role, key]);
+    host.addEventListener("change", (event: any) => {
+      if (!loaded || supported) return;
+      const key = event.target.matches("[data-timing-starts]") ? "motion.in.start" : "motion.in.delay_ms";
+      latestTiming.delete(address(key));
+    }, true);
     const touched = new Set<string>();
     const read = (async () => {
       at.funnelId = (await inspector.funnelContext?.())?.public_id;
       if (!host.isConnected && !touched.size) return;
       const data = await plan(qid, node.type, at.funnelId, role);
-      supported = !!data.model?.tabs.some((t: any) => t.keys.some((k: any) => k.key === "motion.in.start"));
-      if (!supported) return;
+      supported = data.engine === "dyn" && !!data.model?.tabs.some((t: any) => t.keys.some((k: any) => k.key === "motion.in.start"));
+      if (!supported || !host.isConnected) return;
       models[role] = data.model;
       inherited.set(qid + ":" + role, data.grey || {});
       for (const key of Object.keys(data.values || {})) if (!touched.has(key)) values[key] = data.values[key];
-    })().catch(error => { supported = error.message !== older && error.message !== noFunnel; });
+    })().catch(() => { supported = false; });
     const store = (key: string, value: any) => {
       if (supported) change(at, key, value);
       else {
@@ -333,9 +346,13 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
         values[key] = value;
         touched.add(key);
         timingNotice?.remove();
+        const ticket = Symbol();
+        latestTiming.set(address(key), ticket);
         if (loaded) store(key, value);
         else {
-          const job = read.then(() => store(key, value));
+          const job = read.then(() => {
+            if (latestTiming.get(address(key)) === ticket) store(key, value);
+          });
           pendingTiming.add(job);
           job.finally(() => pendingTiming.delete(job));
         }
@@ -344,7 +361,18 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
         const next = draft.props?.dyn?.motion;
         if ((next?.start ?? "show") !== motion.start) edit(start, next?.start ?? "show");
         if ((next?.delay_s ?? 0) !== motion.delay_s) edit(delay, Math.round((next?.delay_s ?? 0) * 1000));
-        if (host.isConnected) drawTiming();
+        // The next change can arrive before focus leaves this editor.
+        motion.start = next?.start ?? "show";
+        motion.delay_s = next?.delay_s ?? 0;
+        const redraw = () => {
+          if (!host.isConnected || !supported && loaded) return;
+          if (host.contains(root.ownerDocument.activeElement)) {
+            host.addEventListener("focusout", () => win.setTimeout(redraw, 0), { once: true });
+          } else if (pressed) void pressed.then(redraw);
+          else drawTiming();
+        };
+        if (pressed) void pressed.then(redraw);
+        else win.setTimeout(redraw, 0);
       });
       updateOtherRow = () => {
         const latest = inspector.partMotion(node, role, values);
@@ -354,7 +382,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       const toggle = add(host, "button", "Desktop");
       toggle.type = "button";
       toggle.setAttribute("data-timing-desktop", "");
-      toggle.disabled = !loaded && !models[role] && !pending();
+      toggle.disabled = !loaded || !supported;
       toggle.setAttribute("aria-pressed", String(desktop));
       toggle.addEventListener("click", () => { desktop = !desktop; drawTiming(); });
       const rows = Array.from<any>(host.children);
@@ -383,7 +411,8 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       if (toggle) toggle.disabled = !supported;
       await pressed;
       if (!host.isConnected) return;
-      function applyRead() {
+      async function applyRead() {
+        if (pressed) await pressed;
         if (!host.isConnected) return;
         if (host.contains(root.ownerDocument.activeElement)) {
           if (supported) updateOtherRow?.();
@@ -396,7 +425,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
           original();
         }
       }
-      applyRead();
+      void applyRead();
     });
   };
   let home: any;

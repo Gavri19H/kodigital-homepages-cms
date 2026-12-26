@@ -263,7 +263,16 @@ ${v2 ? `      // X7 (C-30): the server marks every text box visitors see (inspec
 ${v2 ? `      for (var n = 2, base = id; document.getElementById(id); n++) id = base + '-' + n;
 ` : ``}      field.setAttribute('id', id);
     }
-    var button = document.createElement('button');
+${v2 ? `    // A plan's copied field already has a picker wired to its own backing input.
+    var existing = Array.from(field.parentNode.querySelectorAll('button[data-dyn-var-target]')).find(function (el) {
+      return el.getAttribute('data-dyn-var-target') === field.id;
+    });
+    if (existing) {
+      buttons.set(field, existing);
+      valueBox(field, existing);
+      return;
+    }
+` : ''}    var button = document.createElement('button');
     button.setAttribute('type', 'button');
     button.className = 'btn btn-secondary btn-sm';
     button.setAttribute('data-dyn-var-target', field.id);
@@ -1277,7 +1286,7 @@ ${v2 ? `      if (view.widgetControl && (target.hasAttribute('data-insp-input') 
         bindFields(visible);
       }
     });
-    observer.observe(inspector, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
+    observer.observe(inspector, { subtree: true, attributes: true, ${v2 ? "childList: true, attributeFilter: ['hidden', 'open']" : "attributeFilter: ['hidden']"} });
     // Tabs and disclosures can reveal a field without populating another part.
     var panel = document.querySelector('[data-insp-root]');
     if (panel) observer.observe(panel, {

@@ -55,9 +55,10 @@ export const ownColoursScript = `
   }
   function colourTools(select) {
     if (!select.parentNode || select.closest('[data-insp-row-elsewhere]')) return;
-    var field = select.closest('[data-insp-control]');
+    var look = select.closest('[data-builder-studio] [data-look-control=colour]');
+    var field = look || select.closest('[data-insp-control]');
     if (!field || field.hasAttribute('data-insp-pending') || field.hasAttribute('data-insp-unavailable')) return;
-    var id = field.getAttribute('data-insp-control');
+    var id = field.getAttribute('data-insp-control') || '';
     var literal = select.hasAttribute('data-screen-role') || id.indexOf('theme-charts/') === 0 || id.indexOf('theme-popups/') === 0 ||
       id.indexOf('theme-progress/look/track-') === 0;
     var tools = select.inspectorColours;
@@ -89,10 +90,10 @@ export const ownColoursScript = `
           if (!body.hidden) loadPalette();
         });
       }
-      var code = document.createElement('input');
+      var code = look ? look.querySelector('input[type=text]') : document.createElement('input');
       code.setAttribute('data-insp-hex', '');
       code.setAttribute('type', 'text');
-      code.setAttribute('maxlength', '7');
+      if (!look) code.setAttribute('maxlength', '7');
       code.setAttribute('spellcheck', 'false');
       code.setAttribute('placeholder', '#RRGGBB');
       code.setAttribute('aria-label', caption + ' hex code');
@@ -107,21 +108,26 @@ export const ownColoursScript = `
       list.setAttribute('data-insp-saved-colours', '');
       var note = document.createElement('output');
       note.setAttribute('aria-live', 'polite');
-      [picker, code, add, list, note].forEach(function (el) { body.appendChild(el); });
+      (look ? [add, list, note] : [picker, code, add, list, note]).forEach(function (el) { body.appendChild(el); });
       // Rating hides the theme selector until Custom is picked. Off theme is an independent choice.
       var parent = select.closest('.lg-insp-colour') || select.closest('label[data-mode-fields]') || select;
       if (compact) {
         // The role list still bubbles to its original owner. Only the tools
         // stop their own events, so a hex edit changes the role exactly once.
-        var box = document.createElement('span');
-        box.setAttribute('data-studio-colour', '');
-        select.before(box);
-        box.appendChild(select);
+        var box = look || document.createElement('span');
+        if (!look) {
+          box.setAttribute('data-studio-colour', '');
+          select.before(box);
+          box.appendChild(select);
+        }
         box.appendChild(host);
         summary.textContent = '⋯';
         summary.setAttribute('aria-label', caption + ' palette');
-        host.insertBefore(picker, summary);
-        host.insertBefore(code, summary);
+        if (look) box.prepend(picker);
+        else {
+          host.insertBefore(picker, summary);
+          host.insertBefore(code, summary);
+        }
         host.appendChild(note);
         body.setAttribute('data-colour-menu', '');
         host.addEventListener('focusout', function (event) {
@@ -144,6 +150,11 @@ export const ownColoursScript = `
           return;
         }
         note.textContent = '';
+        if (look) {
+          code.value = hex.toUpperCase();
+          code.dispatchEvent(new Event('change', { bubbles:true }));
+          return;
+        }
         var value = literal ? hex : 'own_' + hex.slice(1);
         if (select.value !== value) {
           setColour(select, value);
@@ -181,8 +192,16 @@ export const ownColoursScript = `
         picker.disabled = code.disabled = !!blocked();
         add.disabled = !!blocked() || !hex;
       }
-      select.addEventListener('change', sync);
       picker.addEventListener('change', function () { choose(picker.value); });
+      if (look) {
+        function available() { add.disabled = !/^#[a-f0-9]{6}$/i.test(code.value); }
+        code.addEventListener('input', available);
+        code.addEventListener('change', available);
+        available();
+        select.inspectorColours = { sync: available, host: host, note: note };
+        return;
+      }
+      select.addEventListener('change', sync);
       code.addEventListener('change', function () { choose(code.value); });
       code.addEventListener('input', function () {
         if (/^#?[a-f0-9]{6}$/i.test(code.value.trim())) choose(code.value);

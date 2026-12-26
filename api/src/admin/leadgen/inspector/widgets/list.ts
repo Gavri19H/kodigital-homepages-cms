@@ -114,6 +114,11 @@ registerInspectorWidget({
     var input = document.createElement('input');
     input.setAttribute('type', kind === 'num' ? 'number' : 'text');
     if (kind === 'num') input.setAttribute('step', 'any');
+    if (draft.path === 'props.fill.messages') {
+      label = 'Message';
+      input.setAttribute('data-insp-input', '');
+      input.setAttribute('data-insp-values', 'part');
+    }
     input.setAttribute('aria-label', label + ' ' + (index + 1));
     if (!kind && draft.shape.keys.length > 1) input.setAttribute('placeholder', label);
     input.className = 'form-input';

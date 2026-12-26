@@ -335,9 +335,14 @@ registerInspectorWidget({
       caption.appendChild(select);
     }
     if (name === 'start-row') {
+      var bar = document.createElement('div');
+      bar.setAttribute('role','radiogroup');
+      bar.setAttribute('aria-label','Start in');
+      row.appendChild(bar);
       Array.from(row.querySelectorAll('[data-l2="units-start"]')).forEach(function (input) {
+        bar.appendChild(input.parentNode);
         var caption = input.parentNode;
-        var label = { a: 'First unit', b: 'Second unit', country: 'By the visitor’s country' }[input.value];
+        var label = { a: 'First unit', b: 'Second unit', country: 'By country' }[input.value];
         caption.textContent = '';
         caption.appendChild(input);
         caption.appendChild(document.createTextNode(' ' + label));
@@ -776,14 +781,22 @@ const answersWidget: InspectorWidgetDef = {
           commit({ kind: 'picture', media: input.value, alt: previous && previous.alt || selected.image_alt || selected.label });
         }
       } });
-      if (action === 'Create with AI') return;
+      if (action === 'Create with AI' || action === 'AI image') return;
       var trigger = dialog.querySelector(action === 'Upload' ? '[data-ai-upload]' : '[data-picture-library]');
       var tab = trigger && trigger.closest('[role="tabpanel"]');
       if (tab) document.getElementById(tab.getAttribute('aria-labelledby')).click();
       if (action === 'Upload' && typeof dialog.chooseLibraryFiles === 'function') dialog.chooseLibraryFiles(true);
       else if (trigger) trigger.click();
     }
+    function actionsFor(kind) {
+      realActions.forEach(function (btn) {
+        var name = btn.textContent.trim();
+        btn.hidden = kind === 'Picture' ? /^Choose (icon|emoji)$/.test(name) :
+          kind === 'None' || name !== 'Choose ' + kind.toLowerCase();
+      });
+    }
     function choose(kind) {
+      actionsFor(kind);
       chooser.textContent = '';
       if (kind === 'None') { commit({ kind: 'none' }); return; }
       if (kind === 'Picture') { openPicture('Library'); return; }
@@ -827,6 +840,7 @@ const answersWidget: InspectorWidgetDef = {
       });
     });
     function display(item) {
+      actionsFor({ none:'None', emoji:'Emoji', icon:'Icon', picture:'Picture' }[item.kind] || 'None');
       pressKind({ none: 'None', emoji: 'Emoji', icon: 'Icon', picture: 'Picture' }[item.kind]);
       status.textContent = item.emoji || item.icon || item.alt || '';
     }
@@ -1106,6 +1120,9 @@ ${PRUNE_DELETED_ANSWER}
     slot.fill = function (record, choice) {
       action = undefined; index = slot.p02row;
       controls.Duplicate.disabled = !choice;
+      if (slot.closest('[data-builder-studio]')) {
+        controls['Move up'].hidden = controls['Move down'].hidden = controls.Remove.hidden = true;
+      }
       controls['Move up'].disabled = !choice || !index;
       controls['Move down'].disabled = !choice || index >= record.choices.length - 1;
       controls.Remove.disabled = !choice || record.choices.length < 2;
@@ -1229,6 +1246,14 @@ ${PRUNE_DELETED_ANSWER}
       var node = ctx.config.use === 'offers' ? selectedPart() : record;
       slot.p02row = ctx.row;
       var choice = attachedChoice(slot, node);
+      if (choice && slot.closest('[data-builder-studio]')) {
+        var entry = slot.closest('[data-insp-entry]');
+        entry.querySelectorAll('[data-insp-group$="/answer-details-open-a-row"],[data-insp-group$="/this-answer-s-own-style"]').forEach(function (group) {
+          var heading = group.querySelector('summary');
+          var title = group.dataset.inspGroup.endsWith('/this-answer-s-own-style') ? 'Answer style' : 'Answer details';
+          heading.textContent = title + ': ' + (choice.label || String(ctx.row + 1));
+        });
+      }
       if (ctx.config.use !== 'routing' && ctx.config.use !== 'tools') {
         selectedFields(slot, ctx, !!choice);
       }

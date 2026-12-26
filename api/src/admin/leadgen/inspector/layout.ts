@@ -115,7 +115,7 @@ export const inspectorLayoutScript = `(function () {
       'Shuffled for each visitor': 'Shuffle per visitor', 'Story bars at the top': 'Story bars',
       'Ring starts full, only the number counts':'Ring starts full',
       'An exit price list applies':'Use exit prices', 'A discount code applies':'Discount code',
-      'Bold in a theme colour':'Bold colour', 'Tap to skip ahead':'Tap to skip', 'Full name in one box':'Full name', 'Show above the answers':'Show',
+      'By the visitor’s country':'By country', 'Bold in a theme colour':'Bold colour', 'Tap to skip ahead':'Tap to skip', 'Full name in one box':'Full name', 'Show above the answers':'Show',
       'Custom (drag the edge)': 'Custom · drag edge', 'Yes (up to 3 in a row)': 'Yes · up to 3',
       'Keep side by side on phones': 'Keep side by side',
       'Turn on the Continue button': 'Enable Continue', 'Move on to the next screen': 'Next screen'
@@ -405,6 +405,7 @@ export const inspectorLayoutScript = `(function () {
     function colourBox(box, palette) {
       var select = box.querySelector('select'), code = box.querySelector('input[type=text]');
       if (!select || !code) return;
+      if (box.matches('[data-look-control=colour]') && !select.inspectorColours) window.__LG_INSPECTOR__?.colourTools?.(select);
       if (root.inspectorPalette) theme = root.inspectorPalette;
       if (!theme) {
         var meta = document.getElementById('lg-studio-meta');
@@ -639,6 +640,46 @@ export const inspectorLayoutScript = `(function () {
         var label = tools.closest('.lg-choice-row')?.querySelector('[data-choice-cell=label]');
         if (label) label.appendChild(tools);
       });
+      entry.querySelectorAll('[data-insp-control="part-question-group/action/save-the-answer-as"],[data-insp-control="part-email/content/if-this-email-already-has-an-app-account"]').forEach(function (field) {
+        var source = field.querySelector('input:disabled');
+        if (!source) return;
+        var plain = field.querySelector('[data-plain-value]');
+        if (!plain) {
+          plain = document.createElement('div');
+          plain.setAttribute('data-plain-value','');
+          source.after(plain);
+        }
+        var url = source.value === 'No app account sign-up in Funnel connections.' && window.__LG_INSPECTOR__.connectionsUrl();
+        if (plain.lastValue === source.value && plain.lastUrl === url) return;
+        plain.lastUrl = url;
+        plain.lastValue = source.value;
+        plain.textContent = source.value;
+        if (url) {
+          plain.textContent = 'No sign-up connected. ';
+          var link = plain.appendChild(document.createElement('a'));
+          link.textContent = 'Funnel connections';
+          link.href = url;
+        }
+      });
+      var avatar = entry.querySelector('[data-p10-rating-variable]');
+      if (avatar && !avatar.hasAttribute('data-entry-list')) {
+        avatar.setAttribute('data-entry-list','');
+        var carrier = entry.querySelector('[data-l6-rating-avatar] [data-dyn-pick-only]');
+        if (carrier) carrier.addEventListener('change', function () {
+          var spans = JSON.parse(carrier.getAttribute('data-dyn-spans') || '{}');
+          var selected = Object.keys(spans).find(function (key) { return carrier.value === '{{v:' + key + '}}'; });
+          if (!selected || avatar.value === spans[selected].var) return;
+          var ref = spans[selected].var;
+          if (!Array.from(avatar.options).some(function (option) { return option.value === ref; })) {
+            var preview = carrier.lgDynVarPreview;
+            avatar.add(new Option(preview && preview.labels && preview.labels[ref] || 'Selected value', ref));
+          }
+          avatar.value = ref;
+          avatar.dispatchEvent(new Event('change', { bubbles:true }));
+        });
+      }
+      var small = entry.querySelector('[data-insp-control="part-highlight/content/small-line"] input');
+      if (small && small.placeholder !== 'e.g. Published in a journal') small.placeholder = 'e.g. Published in a journal';
       // Highlight's number picker has its own range and format handlers.
       // Keep those actions on the same pair used by other value boxes.
       entry.querySelectorAll('[data-insp-control="part-highlight/content/or-a-value"] button').forEach(function (button) {
@@ -650,6 +691,13 @@ export const inspectorLayoutScript = `(function () {
           button.setAttribute('aria-label', 'Format value');
         }
       });
+      var number = entry.querySelector('[data-insp-control="part-highlight/content/the-number"] [data-insp-widget-slot]');
+      var picker = entry.querySelector('[data-insp-control="part-highlight/content/or-a-value"] [data-p05-row]');
+      if (number && picker && !picker.parentElement.hasAttribute('data-number-tools')) {
+        var row = number.closest('[data-insp-control]');
+        picker.parentElement.setAttribute('data-number-tools', '');
+        row.after(picker.parentElement);
+      }
       studioWords(entry);
       compactRows(entry);
       entry.querySelectorAll('details.lg-insp-group').forEach(function (group) {
@@ -703,6 +751,7 @@ export const inspectorLayoutScript = `(function () {
         'p[role=status],[data-insp-widget-slot] small,[data-m03-note],[data-l2=after-at-once-note]>span,.form-help:not(:has(*)),.form-hint:not(:has(*)),output:not(:has(*)),[data-r6p09-nudge]').forEach(function (note) {
         var words = note.textContent.trim();
         if (words === 'No app account sign-up in Funnel connections.') note.textContent = 'No sign-up connected.';
+        if (words === '% of text size (80–300)') note.textContent = '% (80-300)';
         if (words === 's (funnel default 2 to 10)') note.textContent = 's (2–10)';
         if (words === 's from screen entry' || entry.dataset.inspEntry === 'part-line-chart' && words.startsWith('s,')) note.textContent = 's';
         if (words === 'px, up to the row width') note.textContent = 'px';

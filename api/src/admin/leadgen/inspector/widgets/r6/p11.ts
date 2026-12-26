@@ -305,7 +305,7 @@ registerInspectorWidget({
     select.textContent = '';
     questions.forEach(function (part) {
       var props = part.props || {};
-      var name = (props.dyn && typeof props.dyn.name === 'string' && props.dyn.name.trim()) || props.label || props.title || part.type;
+      var name = (props.dyn && typeof props.dyn.name === 'string' && props.dyn.name.trim()) || props.label || props.title || 'Answers';
       var current = record && part.question_id === record.question_id;
       var option = tEl('option', name + (current || hasMessage(part) ? ' (this screen)' : ' (add a message after an answer first)'), { value: part.question_id });
       if (!current && !hasMessage(part)) option.disabled = true;
