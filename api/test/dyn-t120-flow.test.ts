@@ -1,8 +1,6 @@
-import { appendFileSync, mkdirSync } from "node:fs";
-import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { afterAll, beforeAll, describe, it } from "vitest";
-import { breakIt, judge, picture, twice, type Finding, type Region } from "./helpers/cms-design";
+import { judge, noteBreak, picture, twice, type Finding, type Region } from "./helpers/cms-design";
 import { openStage, words, next, seen, button, type Page, type Tab, type Locator, type Stage, type Obj } from "./helpers/t39-stage";
 
 const widths = [390, 1280];
@@ -19,14 +17,6 @@ function check(ok: unknown, what: string, got: unknown): asserts ok {
 function same(what: string, got: unknown, want: unknown) {
   check(isDeepStrictEqual(got, want), what + " | expected " + JSON.stringify(want), got);
 }
-const extraBreaks: string[] = [];
-afterAll(() => {
-  const dir = process.env.DESIGN_PICS;
-  if (dir && extraBreaks.length) {
-    mkdirSync(dir, { recursive: true });
-    appendFileSync(join(dir, "BROKEN.md"), extraBreaks.join("\n") + "\n");
-  }
-});
 
 // Only common controls have to be in the first viewport. The other 41 rows can extend below it.
 async function fit(p: Page, common: Locator[]): Promise<Finding[]> {
@@ -40,10 +30,10 @@ async function fit(p: Page, common: Locator[]): Promise<Finding[]> {
 }
 
 const faults = {
-  Words: ["four-word label", "<label>Keep progress for days</label>"],
-  Look: ["magenta text", "<span style='color:#ff00ff!important'>Progress</span>"],
-  Controls: ["range slider", "<input type=range>"],
-  "Phone and computer": ["two rows of choices", "<div style='display:grid!important;grid-template-columns:90px!important'><button aria-pressed=true>Yes</button><button aria-pressed=false>No</button></div>"],
+  Words: ["four-word label", "<label>Keep progress for days</label>", "label of 4 words: Keep progress for days"],
+  Look: ["magenta text", "<span style='color:#ff00ff!important'>Progress</span>", "words in #ff00ff: Progress"],
+  Controls: ["range slider", "<input type=range>", "not an approved control: range"],
+  "Phone and computer": ["two rows of choices", "<div style='display:grid!important;grid-template-columns:90px!important'><button aria-pressed=true>Daily</button><button aria-pressed=false>Weekly</button></div>", "choices in several rows: Daily, Weekly"],
 } as const;
 
 async function design(p: Tab, screen: Screen, width: number) {
@@ -55,11 +45,18 @@ async function design(p: Tab, screen: Screen, width: number) {
   for (const name of [/back|quotes|funnels/i, /preview/i, /^publish\b/i, /^save$/i]) {
     if (!await button(topBar(p), name).isVisible()) findings.push({ rule: "Funnel editor", says: "missing " + name + " in " + await seen(topBar(p)) });
   }
-  findings.push(...await fit(p, common), ...twice(await settings(p)), ...await flowControls(p));
+  const keys = await settings(p);
+  findings.push(...await fit(p, common), ...twice(keys), ...await flowControls(p));
+  // A page can already fail this rule. Only credit a new finding about the planted fault.
+  const isNew = (f: Finding) => !findings.some(old => old.rule === f.rule && old.says === f.says);
+  function record(rule: Rule, change: string, after: Finding[], detail: string | undefined) {
+    const red = after.find(f => f.rule === rule && detail && f.says.includes(detail) && isNew(f));
+    if (red) noteBreak(rule, screen + " " + width + " " + change, red.says);
+    else findings.push({ rule, says: "missed " + change + " | saw " + JSON.stringify(after.filter(f => f.rule === rule)) });
+  }
   const target = 'document.querySelector(' + JSON.stringify(flowRoot) + ')';
   const undo = 'document.getElementById("t120-fault").remove()';
   for (const rule of rules) {
-    const what = screen + " " + width + " ";
     if (rule === "One place" || rule === "Minimal") {
       const one = rule === "One place";
       const change = one ? "duplicate an editable setting" : "move a common control below window";
@@ -68,25 +65,33 @@ async function design(p: Tab, screen: Screen, width: number) {
         findings.push({ rule, says: "missing target for " + change + ": " + item });
         continue;
       }
+      const key = one ? (await settings(p, item))[0]! : "";
       if (one) await item.evaluate((e: any) => {
         const copy = e.cloneNode(true); copy.id = "t120-fault"; e.after(copy);
       });
       else await item.evaluate((e: any) => {
         e.dataset.was = e.style.cssText; e.style.setProperty("transform", "translateY(150vh)", "important");
       });
-      const red = one ? twice(await settings(p)) : await fit(p, [item]);
-      if (one) await p.evaluate(undo);
-      else await item.evaluate((e: any) => { e.style.cssText = e.dataset.was; delete e.dataset.was; });
-      if (red.length) extraBreaks.push(rule + " | " + what + change + " | red: " + red[0]!.says);
-      else findings.push({ rule, says: "missed " + change });
+      try {
+        if (one) {
+          const expected = twice([...keys, key]).find(isNew);
+          record(rule, change, twice(await settings(p)), expected?.says);
+        } else record(rule, change, await fit(p, [item]), JSON.stringify(String(item)));
+      } finally {
+        if (one) await p.evaluate(undo);
+        else await item.evaluate((e: any) => { e.style.cssText = e.dataset.was; delete e.dataset.was; });
+      }
       continue;
     }
     const funnel = rule === "Funnel editor";
-    const [change, html] = funnel ? ["extra funnel tab", ""] : faults[rule];
-    const put = funnel
-      ? `{const el=document.querySelector(${JSON.stringify(tabsAt)});const copy=el.cloneNode(true);copy.id='t120-fault';el.after(copy)}`
-      : `{${target}.insertAdjacentHTML('afterbegin',${JSON.stringify('<div id="t120-fault">' + html + '</div>')})}`;
-    if (!await breakIt(p, region, rule, what + change, put, undo)) findings.push({ rule, says: "missed " + change });
+    const [change, html, detail] = funnel ? ["extra funnel tab", "", "Extra"] as const : faults[rule];
+    if (funnel) await visible(p, tabsAt).first().evaluate((el: any) => {
+      const copy = el.cloneNode(false); copy.id = "t120-fault"; copy.textContent = "Extra"; el.after(copy);
+    });
+    else await p.evaluate(`{${target}.insertAdjacentHTML('afterbegin',${JSON.stringify('<div id="t120-fault">' + html + '</div>')})}`);
+    try {
+      record(rule, change, await judge(p, region), detail);
+    } finally { await p.evaluate(undo); }
   }
   return findings;
 }
@@ -492,15 +497,39 @@ const aliases = {
   "keep-ad-details-for-90-days": "ads", "apply-codes-from-the-link-promo-coupon-ref": "codes",
   "treat-every-visit-as-a-test": "test_all", "mark-as-a-test-visit": "mark",
   "force-a-product-offer": "force_offer", "start-fresh-clear-saved-progress-answers-and-timers": "fresh",
-  "test-link": "test_link", "who-can-open-it": "who", "screen": "section",
+  "test-link": "test_link", "who-can-open-it": "who", "audience": "who", "screen": "section",
   "name-in-reports": "report_name", "address-name": "address", "extra-click-id-names": "extra_click_ids",
 };
 // Compare by binding. A second screen, rule, link row or version is a different owner.
 // A native control moved into a catalogue panel still owns its original field.
 const inputs = "input:not([type=hidden]),textarea,select,[role=switch]:not(input)";
+// A joined bar owns one setting, even when the original select is still mounted but hidden.
+const audienceBar = (link: Locator) => visible(link, "button,[role=radio]")
+  .filter({ hasText: /^\s*(Returning visitors|Anyone)\s*$/i }).locator("..");
+const audience = (link: Locator) => visible(link,
+  'select[name=who],select[name=audience],[data-insp-control$="/who-can-open-it"] select,[data-insp-control$="/audience"] select')
+  .or(link.getByLabel(/^(Who can open it|Audience)$/i).and(visible(link, "select")))
+  .or(audienceBar(link));
+async function checkAudience(link: Locator) {
+  const control = audience(link);
+  same("one audience per link", await control.count(), 1);
+  if (await control.evaluate((e: any) => e.tagName === "SELECT")) {
+    same("audiences", (await options(control)).sort(), ["anyone", "returning"]);
+    same("audience", await control.inputValue(), "returning");
+    return;
+  }
+  const choices = await visible(control, "button,[role=radio]").evaluateAll((els: any[]) => els.map(e => {
+    const state = e.getAttribute("aria-pressed") ?? e.getAttribute("aria-checked");
+    const picked = state === null ? e.ownerDocument.defaultView.getComputedStyle(e).backgroundColor === "rgb(27, 58, 92)" : state === "true";
+    return { text: e.innerText.trim().replace(/\s+/g, " "), picked };
+  }));
+  same("audiences", choices.map(c => c.text).sort(), ["Anyone", "Returning visitors"]);
+  same("audience", choices.filter(c => c.picked).map(c => c.text), ["Returning visitors"]);
+}
+const settingControls = (p: Page) => visible(flow(p), inputs).or(audienceBar(visible(flow(p), "[data-l12-link]")));
 const editableSetting = (p: Page) => visible(flow(p), "input:not([type=hidden],[readonly],[disabled]),select:not([disabled]),[role=switch]").first();
-async function settings(p: Page) {
-  return visible(flow(p), inputs).evaluateAll((els: any[], map: Record<string, string>) => els.map(e => {
+async function settings(p: Page, controls = settingControls(p)) {
+  return controls.evaluateAll((els: any[], { map, inputs }: { map: Record<string, string>; inputs: string }) => els.map(e => {
     const owner = ["screen", "link", "version"].map(k => e.closest("[data-l12-" + k + "]")?.getAttribute("data-l12-" + k) || "").join(" ");
     const ordinals = ["[data-l12-rule]", "[data-l12-prefill-row]"].map(sel => {
       const row = e.closest(sel);
@@ -508,10 +537,11 @@ async function settings(p: Page) {
     });
     const key = e.name || e.closest("[data-insp-control]")?.dataset.inspControl.split("/").pop() ||
       e.getAttribute("aria-label") || e.labels?.[0]?.innerText || e.id || e.tagName;
+    const who = !e.matches(inputs) || (e.matches("select") && /^(Who can open it|Audience)$/i.test(key));
     const host = (e.readOnly || e.disabled) && /^https?:/.test(e.value) ? new URL(e.value).host : "";
-    const field = host ? (e.value.includes("lg_test=") ? "test_link" : "site_link") : map[key] || key;
+    const field = host ? (e.value.includes("lg_test=") ? "test_link" : "site_link") : who ? "who" : map[key] || key;
     return [owner, ...ordinals, e.getAttribute("data-l12-rule-choice") ?? "", host, field].join(" ").trim();
-  }), aliases);
+  }), { map: aliases, inputs });
 }
 
 function scalar(p: Page, name: string) {
@@ -573,7 +603,10 @@ async function delayedProgress(p: Tab, f: Fixture) {
   await frame(p);
 }
 async function testLinks(p: Page) {
-  if (!await makeLink(p).isVisible()) await pane(p, "scr-test-links", /^test links?$/i);
+  if (!await makeLink(p).isVisible()) {
+    await button(flow(p), /^test links?$/i).or(visible(flow(p), 'button[data-insp-screen="scr-test-links"]')).first().click();
+    await frame(p);
+  }
   await makeLink(p).waitFor();
 }
 const urls = (p: Page) => visible(flow(p), '[data-insp-readonly] input,input[readonly], textarea[readonly], [data-insp-readonly-value], a[href*="lg_test="]');
@@ -654,7 +687,7 @@ async function openView(p: Page, screen: Screen): Promise<Locator[]> {
       await visits(p, "Links to a screen", /^links to a screen$|^screen links$/i);
       const link = visible(area, "[data-l12-link]").first();
       await link.waitFor();
-      return [named(link, "section"), named(link, "who"), ...await visible(link, "[data-l12-site-links] :is(input,button)").all()];
+      return [named(link, "section"), audience(link), ...await visible(link, "[data-l12-site-links] :is(input,button)").all()];
     }
     case "flow-from": return fromLink(p, false);
     case "flow-answer": return fromLink(p, true);
@@ -693,7 +726,7 @@ async function inventory(p: Tab, f: Fixture) {
     same(what + " One place", twice(keys), []);
     // Count a moved control just once. An independent, still mounted editor for
     // the same setting remains a duplicate even if its own panel has since folded.
-    const across = await visible(area, inputs).evaluateAll((els: any[], fields) => {
+    const across = await settingControls(p).evaluateAll((els: any[], fields) => {
       const win = els[0]?.ownerDocument.defaultView;
       if (!win) return [];
       const owners: Map<any, string> = win.__t120Owners ??= new Map();
@@ -746,8 +779,7 @@ async function inventory(p: Tab, f: Fixture) {
   same("one link row", await link.count(), 1);
   same("link destination", await named(link, "section").inputValue(), f.sections[37]);
   same("all destinations", await options(named(link, "section")), f.sections);
-  same("audiences", (await options(named(link, "who"))).sort(), ["anyone", "returning"]);
-  same("audience", await named(link, "who").inputValue(), "returning");
+  await checkAudience(link);
   const sites = visible(link, "[data-l12-site-links]");
   same("screen links", await visible(sites, "input").evaluateAll((els: any[]) => els.map(e => e.value)),
     ["one", "two"].map(site => "https://" + site + ".test/lg/spring?lg_screen=" + f.sections[37]));
