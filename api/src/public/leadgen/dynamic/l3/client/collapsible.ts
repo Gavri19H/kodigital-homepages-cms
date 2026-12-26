@@ -182,9 +182,10 @@ export const collapsibleHooks: Partial<LgDynHooks> = {
       directParts[0]?.getAttribute("data-component-type") === "TextBlock" &&
       directParts.slice(1).every(stack => {
         if (stack.getAttribute("data-component-type") !== "Stack") return false;
-        const parts = Array.from(stack.querySelectorAll("[data-component-type]"));
-        const rating = parts.findIndex(part => part.getAttribute("data-component-type") === "Rating");
-        return rating >= 0 && parts.slice(rating + 1).some(part => part.getAttribute("data-component-type") === "TextBlock");
+        const types = Array.from(stack.querySelectorAll("[data-component-type], [data-lg-dyn]"),
+          part => part.getAttribute("data-component-type") ?? part.getAttribute("data-lg-dyn"));
+        const rating = types.indexOf("Rating");
+        return rating >= 0 && types.slice(rating + 1).includes("TextBlock");
       });
     if ((!hasItemTitle || groupedReviews) && directParts.length > 1 &&
       pickTitleIndex(directParts.map(node => node.getAttribute("data-component-type")!)) >= 0) {

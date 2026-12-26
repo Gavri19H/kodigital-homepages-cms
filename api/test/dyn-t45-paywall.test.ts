@@ -241,7 +241,7 @@ async function visit(width: number, work: (v: Visit) => Promise<void>, deferred?
       await page.waitForTimeout(500);
       expect(await visible(page, cardName).count()).toBe(0);
       expect(await page.locator(".lg-dyn-pay-card:visible").count()).toBe(0);
-      expect(scripts[0], "first software request through Email").toBe(deferred ? undefined : "Email");
+      expect(scripts[0], "first software request through Email").toBe(deferred ? undefined : "Welcome");
     }
     phase = "Pay";
     await next.tap();
@@ -490,7 +490,7 @@ for (const width of [390, 1280]) {
     });
 
     for (const deferred of [false, true]) {
-      it(`T45.2.7 load switch ${deferred ? "on, first request at Pay" : "off, first request on Email"}`, async () => {
+      it(`T45.2.7 load switch ${deferred ? "on, first request at Pay" : "off, first request as the visit starts"}`, async () => {
         await configurePay(width, below, deferred);
         await visit(width, async () => {}, deferred);
       }, 45_000);
