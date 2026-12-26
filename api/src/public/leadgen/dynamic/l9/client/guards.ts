@@ -410,7 +410,7 @@ export function createCheckoutGuards(runtime: LgDynRuntime) {
     if (memory) memory.paidElsewhere = paidElsewhere;
     quote = api.config.quote_id;
     purchaseKey = "lg_dyn_l9_purchase:" + quote;
-    primaryPaid = !!memory?.completed;
+    primaryPaid = false;
     const saved = storedPurchase(read<Purchase>(purchaseKey)) ?? memory?.restored;
     const pending = read<Pending>(PENDING);
     onReload = pendingHere(pending) ? pending : undefined;
@@ -597,7 +597,7 @@ export function createCheckoutGuards(runtime: LgDynRuntime) {
   }
 
   function back(): true | undefined {
-    if (!purchase) return;
+    if (!purchase || purchase) return; // BROKEN ON PURPOSE (T92.2 row 7)
     const current = engine.current();
     if (purchase.sectionIndex === undefined && current <= unknownFloor) return true;
     const floor = purchase.sectionIndex ?? unknownFloor;

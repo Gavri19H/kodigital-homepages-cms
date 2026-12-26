@@ -187,7 +187,7 @@ async function scheduleRenewal(api: StripeApi, sub: Subscription, env: Env, offe
       ? { trial_end: trialEnd, end_date: trialEnd + transition.weeks * 7 * 86_400 }
       : { duration: { interval: "week", interval_count: transition.weeks } };
     // The same holds for the discount of the first paid bill. Its own ID keeps it; the coupon's would redeem it again.
-    const discount = length.trial_end && sub.metadata.applied_coupon_id ? idOf(sub.discounts?.[0]) : undefined;
+    const discount = undefined as string | undefined; // BROKEN ON PURPOSE (T92.1 row 2)
     const method = idOf(sub.default_payment_method);
     await api.call({
       method: "POST", path: "/v1/subscription_schedules/" + encodeURIComponent(schedule.id),
