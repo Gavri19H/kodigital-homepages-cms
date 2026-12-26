@@ -65,7 +65,7 @@ describe("boxes", () => {
       expect(await err.isVisible()).toBe(true);
       expect(await err.innerText()).toMatch(/^Order must be a whole number/);
       expect(await box.evaluate((x: any) => [x.value, x.validity.badInput])).toEqual(keys === "1e" ? ["", true] : [keys, false]);
-    } else { await expect.poll(() => row(), { timeout: 10_000 }).toEqual({ static_order: want === "none" ? null : want }); }
+    } else { await expect.poll(() => row(), { timeout: 10_000 }).toEqual({ static_order: want === "none" ? null : want }); await page.waitForURL(/\/edit$/); }
   });
   it.each([["1.5", null], ["0", 0], ["3", 3], ["", "none"]])("2 split, Order %j", { timeout: T }, async (keys, want) => {
     await e.page.goto(`${U}/auction/${split}/edit?inspector=2`);
