@@ -220,7 +220,7 @@ export async function openShop({ delivery = "iframe", width = 390 }: { delivery?
     async open() { await page.goto(address); await named(GO).waitFor(); await until(() => views("main") > 0, 5000); },
     /** Email, Continue: up to the button that pays. */
     async toPay() {
-      await page.getByLabel("Email").filter({ visible: true }).first().fill(BUYER.email);
+      await page.locator("input:visible").first().fill(BUYER.email);
       await named(GO).click();
       await expect.poll(() => named(PAY).isEnabled().catch(() => false), { timeout: 15_000, message: "SET-UP: no button " + PAY }).toBe(true);
     },
