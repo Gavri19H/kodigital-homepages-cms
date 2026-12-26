@@ -64,7 +64,7 @@ const stores = (method: string, path: string) => method !== "GET" && !/preview|c
 
 const BOX = { section: { style: "message-after-an-answer/message-look", corners: "message-after-an-answer/corners" },
   funnel: { style: "short-messages/style", corners: "short-messages/corners" } } as const;
-const control = (w: Win, k: keyof Look) => w.page.locator(`[data-insp-control$="${BOX[w.where][k]}"]`).first();
+const control = (w: Win, k: keyof Look) => w.page.locator(`[data-insp-control$="${BOX[w.where][k]}"]:visible`).first() /* other parts keep hidden ones */;
 const option = (w: Win, k: keyof Look, v: string) => control(w, k).locator(`[data-insp-option="${v}"]`);
 const tap = (p: Page, sel: string, text?: RegExp) => p.locator(`${sel}:visible`).filter(text ? { hasText: text } : {}).first().click({ timeout: 2000 });
 
