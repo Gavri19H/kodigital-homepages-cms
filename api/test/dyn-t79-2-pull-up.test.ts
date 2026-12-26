@@ -19,7 +19,7 @@ const PARTS: Array<[row: 1 | 2, name: string, part: (offer: string, plan: string
   [1, "Button", () => go_on("part", "Another button")],
   [1, "Dropdown", () => asks("DropdownQuestion", "enum", { choices })],
   [1, "Multi-select", () => asks("MultiChoiceCardGroup", "array", { choices })],
-  [1, "Picture cards", () => asks("ImageCardAnswerGrid", "enum", { choices: choices.map(one => ({ ...one, imageMediaId: PICTURE })) })],
+  [1, "Picture cards", () => asks("ImageCardAnswerGrid", "enum", { choices: choices.map(one => ({ ...one, imageMediaId: PICTURE, image_alt: one.label })) })],
   [1, "Slider", () => asks("NumberRangeQuestion", "number", { props: { label: "Your answer", min: 0, max: 100, step: 1 } })],
   [1, "Yes / No", () => asks("TwoButtonYesNo", "boolean")],
   [2, "Checkout", (offer, plan) => ({ type: "Checkout", question_id: "part", props: { source: { offer }, mode: "buy", show: { plans: true, summary: true, payment: true, guarantee: false }, plans_look: "theme", price_shown: "total", picked_first: plan } })],
