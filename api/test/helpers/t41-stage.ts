@@ -3,6 +3,7 @@
 import { mkdirSync } from "node:fs";
 import type { Frame, Locator, Page } from "playwright";
 import { EDITOR, editSection, go, openStage, run as runLine, unfold, type Case, type Obj, type Sent } from "./t39-stage";
+import { openPlace } from "./quote-tabs";
 
 export { EDITOR, go, unfold, type Case, type Obj, type Page, type Frame, type Locator };
 export type Tab = Page & { sent: Sent[]; asked: string[]; said: string[] };
@@ -152,7 +153,7 @@ export async function setLook(p: Page, scope: Locator, group: string, name: stri
 /** The funnel's settings: Templates, Settings, a screen, a tab of it. */
 export async function settings(p: Page, quote: string, funnel: string, screen: string, name: string) {
   await go(p, `${EDITOR}/admin/leadgen/quotes/${quote}/edit?funnel=${funnel}`);
-  await eyes(p, "[data-tab=templates]").click(); await eyes(p, "[data-template-view=settings]").click();
+  await openPlace(p, "templates"); await eyes(p, "[data-template-view=settings]").click();
   await eyes(p, `[data-insp-screen="${screen}"]`).click(); await tab(p, name); await p.waitForTimeout(300);
 }
 /** Turns a switch of the settings on or off, as shown. */

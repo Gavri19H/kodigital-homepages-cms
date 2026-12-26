@@ -84,7 +84,7 @@ async function runEditor(html: string, path: string) {
   return { document, fetch, storage };
 }
 
-it("mounts nine steps between the publish verdict and spacer and shows the publish check's blocker without writing", async () => {
+it("mounts nine steps between the spacer and Preview and shows the publish check's blocker without writing", async () => {
   const path = "/admin/leadgen/quotes/" + quote.id + "/edit";
   const activation = "/quotes/" + quote.public_id + "/activation";
   const { activation_preflight } = await request<{ activation_preflight: QuoteActivationPreflight }>("GET", activation);
@@ -106,9 +106,9 @@ it("mounts nine steps between the publish verdict and spacer and shows the publi
   expect(slot.getAttribute("data-checklist-host")).toBe(editor.getAttribute("data-quote-public-id"));
   const index = head.children.indexOf(slot);
   expect(head.querySelector(".builder-context #lg-publish-badge")).toBeTruthy();
-  expect(head.children[index - 1]?.id).toBe("lg-site-chip");
-  expect(slot.querySelector("[data-checklist-show]")!.textContent).toBe("Check");
-  expect(head.children[index + 1]?.id).toBe("lg-variant-save");
+  expect(head.children[index - 1]?.className).toBe("lg-editor-spacer");
+  expect(slot.querySelector("[data-checklist-show]")!.textContent).toBe("Checks");
+  expect(head.children[index + 1]?.id).toBe("lg-preview-show");
   expect(head.querySelector("#lg-publish-badge")?.getAttribute("data-publish-verdict")).toBe("blocked");
   const rows = slot.querySelectorAll("[data-checklist-step]");
   expect(rows.map(row => row.getAttribute("data-checklist-step"))).toEqual(["0", "1", "2", "3", "4", "5", "6", "7", "8"]);

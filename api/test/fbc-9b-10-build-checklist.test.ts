@@ -168,7 +168,7 @@ function openChecklist(host: "inspector" | "topbar", publicId = quote.public_id,
   const row = (number: number) => get('[data-checklist-step="' + number + '"]');
   const state = (number: number) => row(number).querySelector("[data-checklist-state]")!.textContent;
   const open = (number: number) => row(number).querySelectorAll("a").find(a => a.textContent === "Open step")!;
-  async function assertNineLines(testLinkState = "No test visit reached an offer in the last 7 days") {
+  async function assertNineLines(testLinkState = "No test reached an offer (7 days)") {
     // The default quote editor has both the top bar and the inspector checklist.
     const lists = document.querySelectorAll(".lg-build-checklist");
     expect(lists).toHaveLength(editorHtml ? 2 : 1);

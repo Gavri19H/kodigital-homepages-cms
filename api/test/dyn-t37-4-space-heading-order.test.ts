@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { next, setUp, tell, type Made, type SetUp } from "./helpers/t37-set-up";
 import type { Finding } from "./helpers/t37-operator";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
+import { openPlace } from "./helpers/quote-tabs";
 
 const space = (f: Finding) => /Age/.test(f.text) && /space/i.test(f.text);
 const headline = (f: Finding) => /headline/i.test(f.text);
@@ -128,7 +129,7 @@ describe.skipIf(!hasSqlite)("T37.4 two spaces together, a heading, the order of 
   }, 180_000);
 
   it("row 6: version B added with 50%, both active: no warning about page order", async () => {
-    const ab = async () => { await t.op.board(q.id, q.funnel); await t.page.locator("[data-tab=ab]").click(); await t.op.settle(); };
+    const ab = async () => { await t.op.board(q.id, q.funnel); await openPlace(t.page, "ab"); await t.op.settle(); };
     await ab(); await t.op.sends(() => t.page.locator("#lg-create-experiment").click(), /experiments$/);
     await ab(); await t.op.sends(() => t.page.locator("[data-start-experiment]").click(), /start$/);
     await ab(); await t.op.sends(() => t.page.locator("#lg-add-variant").click(), /fork|variants/);
