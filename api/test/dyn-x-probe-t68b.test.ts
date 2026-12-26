@@ -283,8 +283,8 @@ describe.runIf(hasBrowser)("probe", () => {
         const now = await twoTabs("email", "first tab pays", false, { ...(locks === "no locks" && { script: NOLOCKS }), secondEmail: "none" }), h = holdConfirm(now, "after");
         const g = { payer: gate(), other: gate() }, hit = { payer: gate(), other: gate() }; let cut = kind === "cut";
         await now.other.goto("about:blank");
-        for (const who of ["payer", "other"] as const) await now[who].route(finalizeUrl, async route => { const reply = await route.fetch(); hit[who].open(); await g[who].wait;
-          if (who === "payer" && cut) { cut = false; await route.abort("connectionreset"); return; } await route.fulfill({ response: reply }); });
+        for (const who of ["payer", "other"] as const) await now[who].route(finalizeUrl, async route => { hit[who].open(); await g[who].wait;
+          if (who === "payer" && cut) { cut = false; await route.abort("connectionreset"); return; } await route.continue(); });
         await press(now.payer); await h.hit.wait; await now.other.goto(now.shop.address); await hit.other.wait; h.hold.open(); await hit.payer.wait;
         const bought = () => until(9000, async () => now.purchases.length > 0);
         if (kind === "together") { g.payer.open(); g.other.open(); }
