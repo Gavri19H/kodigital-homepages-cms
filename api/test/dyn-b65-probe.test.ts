@@ -66,8 +66,8 @@ async function visit(rule: boolean) {
       const list = (await ok("GET", "/dyn/l8/offers/" + shown)).price_lists[0].key;
       const popup = await ok("POST", "/sections", { section_name: "Stay", activity: "quote_funnel", vertical: "life", headline_text: "Stay", status: "active", display_mode: "popup", continue_mode: "button",
         content_json: { components: [{ type: "TextBlock", question_id: "stay_line", props: { role: "body", text: "Stay a while" } },
-          { type: "ContinueButton", question_id: "claim", props: { label: "Claim" }, dyn: { button_action: { do: "price_list", list, close_popup: true } } },
-          { type: "ContinueButton", question_id: "no", props: { label: "No thanks" }, dyn: { button_action: { do: "popup_close" } } }] } });
+          { type: "ContinueButton", question_id: "claim", props: { label: "Claim", dyn: { button_action: { do: "price_list", list, close_popup: true } } } },
+          { type: "ContinueButton", question_id: "no", props: { label: "No thanks", dyn: { button_action: { do: "popup_close" } } } }] } });
       const pay = sqlite.prepare("SELECT public_id FROM leadgen_sections WHERE section_name = 'Pay'").get() as { public_id: string };
       await ok("PUT", "/dyn/l7/settings?quote=" + quote.public_id, { rules: [{ id: "stay", popup: popup.public_id, trigger: { kind: "back_press" }, where: [pay.public_id], once: true }] });
     },
