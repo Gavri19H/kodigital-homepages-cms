@@ -85,7 +85,7 @@ const setCode = (ref: string, pattern: RegExp): string | undefined => {
 
 // "When picked, set" (l2/client/answer-sets.ts): a price country or currency shows prices in that currency.
 function priceSet(): { country?: string; currency?: string; key: string } {
-  const country = undefined as string | undefined;
+  const country = setCode(PRICE_COUNTRY, /^[A-Z]{2}$/);
   const currency = setCode(PRICE_CURRENCY, /^[A-Z]{3}$/);
   return { country, currency, key: `${country ?? ""}/${currency ?? ""}` };
 }

@@ -61,7 +61,7 @@ type ProductPaymentFields = Pick<Product, typeof productPaymentKeys[number]>;
 
 export function productPaymentFields(product: ProductPaymentFields): ProductPaymentFields {
   return Object.fromEntries(productPaymentKeys
-    .filter(key => product[key] !== undefined && !(key === "app_plan_id" && (product as { addon?: boolean }).addon && product.addon_route === undefined))
+    .filter(key => product[key] !== undefined)
     .map(key => [key, product[key]]));
 }
 
@@ -583,7 +583,7 @@ export function validateOfferDoc(value: unknown, options: { couponRule?: boolean
         if (!oneTime && payment_settings?.identity === "app_account") {
           issue(issues, `products[${index}].app_plan_id`, "With App account buyers, every plan needs its App plan ID.");
         } else if (recurring && payment_settings?.plan_source === "app_account") {
-          issue(issues, `products[0].app_plan_id`, "With App account pricing, every plan needs its App plan ID.");
+          issue(issues, `products[${index}].app_plan_id`, "With App account pricing, every plan needs its App plan ID.");
         } else if (provider === "stripe" && product.addon_route) {
           issue(issues, `products[${index}].app_plan_id`, "Enter an App plan ID for this Stripe add-on route.");
         }
