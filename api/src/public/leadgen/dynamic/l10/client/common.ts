@@ -36,6 +36,8 @@ export type PaymentSuccessExtra = {
   contentName?: string;
   addonId?: string;
   addonName?: string;
+  /** Another tab of this browser has already reported this purchase. */
+  replay?: true;
 };
 export type PaymentResult = Parameters<Parameters<PaymentHost["mount"]>[2]["success"]>[0] & PaymentSuccessExtra;
 export type PaymentRequest = Parameters<PaymentHost["mount"]>[1] & {
@@ -355,13 +357,39 @@ export function readBankToken(attemptId: string): string | null {
   } catch { return null; }
 }
 
+// The shared entry of a reported purchase. It holds nothing but the word and its end.
+function reported(key: string): boolean {
+  try {
+    const entry = JSON.parse(window.localStorage.getItem(key) ?? "null");
+    return entry?.reported === true && entry.expiresAt > Date.now();
+  } catch { return false; }
+}
+
+/** Tabs that hold the same receipt report it one after the other. Only the first one counts it. */
+export async function reportOnce(quote: string, attemptId: string, report: (replay: boolean) => void): Promise<void> {
+  const key = pendingKey(quote, attemptId);
+  let ran = false;
+  function run() {
+    ran = true;
+    let shared = false;
+    try { shared = window.localStorage.getItem(key) !== null; } catch { /* Storage unavailable. */ }
+    report(reported(key));
+    // A purchase that was never shared has no other tab to tell.
+    if (shared) try { window.localStorage.setItem(key, JSON.stringify({ reported: true, expiresAt: Date.now() + 86_400_000 })); } catch { /* Storage unavailable. */ }
+  }
+  try { await window.navigator.locks.request(key, run); }
+  catch (error) { if (ran) throw error; }
+  // An older browser or a refused lock. Nothing waits between the check and the mark.
+  if (!ran) run();
+}
+
 export function clearBankToken(quote: string, attemptId: string): void {
   forgetAwayReturn(quote, attemptId);
   try {
     window.sessionStorage.removeItem(proofKey(attemptId));
     window.sessionStorage.removeItem(pendingKey(quote, attemptId));
   } catch { /* Storage unavailable. */ }
-  try { window.localStorage.removeItem(pendingKey(quote, attemptId)); } catch { /* Storage unavailable. */ }
+  try { if (!reported(pendingKey(quote, attemptId))) window.localStorage.removeItem(pendingKey(quote, attemptId)); } catch { /* Storage unavailable. */ }
 }
 
 type Confirmation = { attempt: SavedAttempt; token: string | null };
@@ -378,6 +406,7 @@ function validConfirmation(attempt: SavedAttempt | undefined, expiresAt: unknown
     (attempt.fallback === undefined || nonempty(attempt.fallback?.offerId) && nonempty(attempt.fallback?.productId));
 }
 function readLocalConfirmation(storage: Storage, key: string, prefix: string): Confirmation | undefined {
+  if (reported(key)) return;
   try {
     const record = JSON.parse(storage.getItem(key) ?? "null");
     // Older tabs stored the signed proof here before the server issued a cookie.
@@ -402,6 +431,7 @@ export function otherConfirmations(quote: string): Confirmation[] {
           const record = readLocalConfirmation(storage, key, prefix);
           if (record) pending.set(record.attempt.attemptId, record);
         } else {
+          if (reported(key)) continue;
           const attempt = loadAttempt(quote, key);
           if (!attempt || attempt.paymentMethod === "paypro" || attempt.succeeded || key !== prefix + attempt.attemptId) continue;
           const token = readBankToken(attempt.attemptId);
