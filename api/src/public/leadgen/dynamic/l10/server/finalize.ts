@@ -13,13 +13,16 @@ import { buildStripeLtv13Stamp, DEFAULT_LTV_PUBLICATION_URL, ltvDiagnostic, ltvE
 import { isLtv13Decimal, LTV13_INPUT_KEYS, LTV13_KEYS, sameLtv13Decimal } from "./ltv-value";
 import { findProduct, loadPaymentOffer, OfferError, offerKey, resolveOfferPlan } from "./offer";
 import {
-  claimFinalizeAlert, finishFinalizeAlert, getAttempt, PayLockBusyError, stripeReceiptAmounts, updateAttempt, withVisitorLock, type PayAttempt,
+  claimFinalizeAlert, finishFinalizeAlert, getAttempt, PayLockBusyError, storeReceipt, stripeReceiptAmounts, withVisitorLock,
+  type PayAttempt, type PurchaseReport,
 } from "./store";
 import { createStripeApi, StripeApiError, stripeApiBase, type StripeApi } from "./stripe-api";
 
 type PaymentContext = Context<{ Bindings: Env }>;
 /** What finishing needs of its caller: a request, or the minute job (finish-paid.ts). */
 export type FinishContext = { env: Env; waitUntil(work: Promise<unknown>): void };
+// The buyer's own page knows more, so it has the way. The minute job tells the connections what no page has told by then.
+const PAGE_REPORT_MS = 5 * 60_000;
 type Metadata = Record<string, string>;
 type Ref = string | { id: string } | null;
 type Schedule = { id: string; subscription?: Ref; released_subscription?: Ref; phases?: { start_date?: number; trial_end?: number | null }[] };
@@ -252,13 +255,13 @@ async function sendPaidAlertOnce(db: D1Database, attemptId: string, send: () => 
   await finishFinalizeAlert(db, attemptId, retryAt, delivered);
 }
 
-export function report(c: FinishContext, attempt: PayAttempt, reason: string, kind?: "ltv" | "paid-failure") {
+export function report(c: FinishContext, attempt: PayAttempt, reason: string, kind?: "ltv" | "paid-failure" | "unchecked") {
   console.warn(reason);
   const ids = { attemptId: attempt.attemptId, subscriptionId: attempt.providerRef };
   const notice = kind === "ltv" ? ltvDiagnostic(reason, ids) :
-    { text: "Stripe purchase finalization needs attention", context: { ...ids, reason } };
+    { text: kind === "unchecked" ? "A Stripe purchase could not be checked" : "Stripe purchase finalization needs attention", context: { ...ids, reason } };
   const send = () => postDynAlert(c.env, notice.text, notice.context);
-  const alert = kind === "paid-failure" ? sendPaidAlertOnce(c.env.DB, attempt.attemptId, send) : send();
+  const alert = kind === "paid-failure" || kind === "unchecked" ? sendPaidAlertOnce(c.env.DB, attempt.attemptId, send) : send();
   const delivery = alert.catch(() => { console.warn("FINALIZE_ALERT_FAILED"); });
   try {
     c.waitUntil(delivery);
@@ -436,9 +439,10 @@ async function finalizeActiveSubscription(c: FinishContext, attempt: PayAttempt,
   try {
     // The receipt replaces the confirmation. The bank's address can be opened again, so what it is checked with stays.
     const { paymentId, fallbackSource, visitor } = attemptPayment(attempt);
-    await updateAttempt(c.env.DB, attempt.attemptId, {
-      status: "succeeded", amountCents: result.amountCents, currency: result.currency, resultJson: JSON.stringify({ ...result, paymentId, fallbackSource, visitor }),
-    });
+    // Attempts from before the plan was kept in them can't be finished by the job either. They stay the page's alone.
+    const { plan } = JSON.parse(attempt.resultJson ?? "{}") as { plan?: unknown };
+    const due: PurchaseReport | undefined = plan ? { due: Date.now() + PAGE_REPORT_MS, paidAt: sub.latest_invoice.status_transitions?.paid_at ?? sub.created } : undefined;
+    await storeReceipt(c.env.DB, attempt.attemptId, result.amountCents, result.currency, JSON.stringify({ ...result, paymentId, fallbackSource, visitor, report: due }));
   } catch {
     report(c, attempt, "FINALIZE_RECEIPT_WRITE_FAILED", "paid-failure");
   }
@@ -446,8 +450,8 @@ async function finalizeActiveSubscription(c: FinishContext, attempt: PayAttempt,
 }
 
 function storedReceipt(raw: string) {
-  const { paymentId: _payment, fallbackSource: _source, visitor: _visitor, ...receipt } =
-    JSON.parse(raw) as Awaited<ReturnType<typeof finalizePayment>> & AttemptPayment;
+  const { paymentId: _payment, fallbackSource: _source, visitor: _visitor, report: _report, ...receipt } =
+    JSON.parse(raw) as Awaited<ReturnType<typeof finalizePayment>> & AttemptPayment & { report?: PurchaseReport };
   return { ...receipt, ...stripeReceiptAmounts(receipt.amountCents, receipt.currency) };
 }
 

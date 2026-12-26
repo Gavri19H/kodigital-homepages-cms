@@ -6,7 +6,9 @@ import {
 import { purchaseLockKey } from "./identity";
 import { checkStoredPlan, verifyRecoveredEmail, type PlanBinding } from "./intent";
 import { loadPaymentOffer, OfferError } from "./offer";
-import { getAttempt, PayLockBusyError, takeTurn, unfinishedPlans, withVisitorLock, type PayAttempt } from "./store";
+import {
+  countMissedLook, dueReports, forgetMissedLooks, getAttempt, PayLockBusyError, takeTurn, touchReport, unfinishedPlans, withVisitorLock, type PayAttempt,
+} from "./store";
 
 // The bank can say yes up to a day after the attempt began, and the purchase is finished for six days after that.
 const WINDOW_MS = 7 * 86_400_000;
@@ -15,32 +17,74 @@ const AT_ONCE = 5;
 const LOCK_MS = 120_000;
 // The usual state of an attempt nobody paid, and of one its buyer is finishing right now.
 const QUIET = ["FINALIZE_NOT_ACTIVE", "FINALIZE_GONE", "PURCHASE_IN_PROGRESS"];
+// One missed answer says nothing. This many looks in a row do.
+const MISSED_LOOKS = 5;
 
-/** Finishes what was paid at the bank by a buyer whose page closed. */
+/** Finishes what was paid at the bank by a buyer whose page closed, and tells the connections of finished plans what no page told them. */
 export async function finishPaidPlans(env: Env, now: Date): Promise<void> {
-  const attempts = await unfinishedPlans(env.DB, new Date(now.getTime() - WINDOW_MS), BATCH_SIZE);
+  const since = new Date(now.getTime() - WINDOW_MS);
   const alerts: Promise<unknown>[] = [];
   const context: FinishContext = { env, waitUntil: work => { alerts.push(work); } };
+  // Neither list waits for the other or stops it.
+  const results = await Promise.allSettled([
+    dueReports(env.DB, now, since, BATCH_SIZE).then(due => each(due, async attempt => {
+      await touchReport(env.DB, attempt.attemptId);
+      await tell(context, attempt);
+    })),
+    unfinishedPlans(env.DB, since, BATCH_SIZE).then(attempts => each(attempts, attempt => finishPlan(context, attempt))),
+  ]);
+  await Promise.allSettled(alerts);
+  for (const result of results) if (result.status === "rejected") throw result.reason;
+}
+
+const codeOf = (error: unknown) => error instanceof OfferError || error instanceof PayLockBusyError ? error.code : "FINALIZE_INTERNAL";
+
+async function each(attempts: PayAttempt[], work: (attempt: PayAttempt) => Promise<void>): Promise<void> {
   for (let i = 0; i < attempts.length; i += AT_ONCE) {
-    await Promise.all(attempts.slice(i, i + AT_ONCE).map(attempt => finishPlan(context, attempt).catch((error: unknown) => {
-      const code = error instanceof OfferError || error instanceof PayLockBusyError ? error.code : "FINALIZE_INTERNAL";
+    await Promise.all(attempts.slice(i, i + AT_ONCE).map(attempt => work(attempt).catch((error: unknown) => {
+      const code = codeOf(error);
       if (!QUIET.includes(code)) console.warn("FINISH_PAID_FAILED reason=" + code);
     })));
   }
-  await Promise.allSettled(alerts);
+}
+
+async function tell(c: FinishContext, attempt: PayAttempt): Promise<void> {
+  try {
+    await deliverStoredPurchase(c.env, attempt);
+  } catch {
+    // The mark stays, so the next minute tries again.
+    report(c, attempt, "PURCHASE_REPORT_FAILED", "paid-failure");
+  }
+}
+
+/** The offer and the card company's word that this attempt is paid. Someone is told when they can't be had. */
+async function checkable(c: FinishContext, attempt: PayAttempt) {
+  const { env } = c;
+  try {
+    const offer = await loadPaymentOffer(env, attempt.offerId);
+    if (offer.id !== attempt.offerId || offer.provider !== attempt.provider || offer.mode !== attempt.mode) throw new OfferError("OFFER_CHANGED", 409);
+    const buyer = { userId: offer.payment_settings?.identity === "app_account" ? attempt.buyerKey : undefined, email: attempt.buyerKey };
+    // Most were never paid. Ask before taking the lock, so the job never stands in the way of a buyer who is still paying.
+    await readActiveSubscription(env, attempt, offer, buyer.userId);
+    await forgetMissedLooks(env.DB, attempt);
+    return { offer, buyer };
+  } catch (error) {
+    const code = codeOf(error);
+    if (QUIET.includes(code)) await forgetMissedLooks(env.DB, attempt);
+    else if ((code !== "FINALIZE_RETRIEVE_FAILED" && code !== "FINALIZE_INTERNAL") || await countMissedLook(env.DB, attempt.attemptId) >= MISSED_LOOKS) {
+      report(c, attempt, code, "unchecked");
+    }
+    throw error;
+  }
 }
 
 async function finishPlan(c: FinishContext, attempt: PayAttempt): Promise<void> {
   const { env } = c;
   if (!await takeTurn(env.DB, attempt) || !attemptPayment(attempt).paymentId) return;
-  const offer = await loadPaymentOffer(env, attempt.offerId);
-  if (offer.id !== attempt.offerId || offer.provider !== attempt.provider || offer.mode !== attempt.mode) return;
+  const { offer, buyer } = await checkable(c, attempt);
   const { attemptId, buyerKey } = attempt;
-  const buyer = { userId: offer.payment_settings?.identity === "app_account" ? buyerKey : undefined, email: buyerKey };
-  // Most were never paid. Ask before taking the lock, so the job never stands in the way of a buyer who is still paying.
-  await readActiveSubscription(env, attempt, offer, buyer.userId);
 
-  let finished: { stored: PayAttempt; paidAt: number } | undefined;
+  let finished = false;
   try {
     await withVisitorLock(env.DB, purchaseLockKey(buyer, attemptId), async () => {
       const current = await getAttempt(env.DB, attemptId);
@@ -49,21 +93,11 @@ async function finishPlan(c: FinishContext, attempt: PayAttempt): Promise<void> 
       const { sub } = active;
       if (sub.pending_setup_intent || sub.cancel_at_period_end || sub.cancel_at || sub.canceled_at) return;
       await finalizePayment(c, current, offer, active, () => checkPaid(current, buyer, active));
-      // A receipt that could not be written is still returned. Only a stored one is reported.
-      const stored = await getAttempt(env.DB, attemptId);
-      if (stored?.status === "succeeded" && stored.resultJson) {
-        finished = { stored, paidAt: sub.latest_invoice.status_transitions?.paid_at ?? sub.created };
-      }
+      finished = true;
     }, { ttlMs: LOCK_MS });
   } catch (error) {
     if (!finished) throw error;
     report(c, attempt, "FINALIZE_LOCK_RELEASE_FAILED", "paid-failure");
-  }
-  if (!finished) return;
-  try {
-    await deliverStoredPurchase(env, finished.stored, finished.paidAt);
-  } catch {
-    report(c, attempt, "PURCHASE_REPORT_FAILED");
   }
 }
 
