@@ -1,6 +1,6 @@
 // A whole checkout for the tests of batch T07: the real worker on a local port, a real browser, and stand-ins for the
 // app account, the card company and the PayPro shop. Nothing leaves this machine: every other address is refused.
-import { createServer, type Server } from "node:http";
+import { createServer, type Server, type ServerResponse } from "node:http";
 import { existsSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { chromium, type Browser, type Page } from "playwright";
@@ -515,6 +515,10 @@ export interface Setup {
   checkout?: {
     single: boolean;
     paypro: boolean;
+    /** T50: a visitor identified only by the email question, with the offer's own plan. */
+    emailOffer?: { name: string; product: string; ref: string };
+    /** Before the worker runs. A handled request may deliberately have no response or no final byte. */
+    intercept?(request: Request, response: ServerResponse): Promise<"handled" | void>;
     sections(offer: string, first: string, second?: string): {
       welcome: unknown[]; checkout: { name: string; components: unknown[] }[]; thanks: unknown[];
     };
@@ -574,8 +578,10 @@ export async function openShop(setup: Setup): Promise<Shop> {
   for (const name of ["log", "info", "warn"] as const) vi.spyOn(console, name).mockImplementation(() => {});
   const sqlite = createDb();
   const host = "shop.t07.test";
+  const emailOffer = setup.checkout?.emailOffer;
+  const signedOut = !!(emailOffer || setup.checkout?.registration);
   const env = { ...sqliteEnv(sqlite), LEADGEN_CONFIG_SIGNING_KEY: "t07-fixture", CACHE: memoryKv(),
-    ...(setup.checkout?.registration && { CLOUDFLARE_CF_FETCH_ENABLED: "false" }) } as unknown as Env;
+    ...(signedOut && { CLOUDFLARE_CF_FETCH_ENABLED: "false" }) } as unknown as Env;
   const plan: Plan = { appId: "100000000000000000000001", ref: "price_fixture4", introRef: "price_fixture4first", name: PLAN, weeks: 4, price: { ...setup.charged } };
   if (setup.balance) { plan.appId = "four"; plan.ref = "price_four"; }
   const other: Plan = setup.week ? { appId: "100000000000000000000004", ref: "price_fixture1", introRef: "price_fixture1first", name: WEEK, weeks: 1, price: { regular: setup.week } } : { appId: "100000000000000000000002", ref: "price_fixture12", introRef: "price_fixture12first", name: OTHER, weeks: 12, price: setup.otherCharged ?? { regular: OTHER_TYPED } };
@@ -585,7 +591,8 @@ export async function openShop(setup: Setup): Promise<Shop> {
   const registration = custom?.registration;
   const buyer = registration?.buyer ?? { ...BUYER, token: TOKEN };
   if (registration) plan.ref = "price_fixture1";
-  if (custom) { plan.name = "A"; other.name = "B"; }
+  if (custom) { plan.name = emailOffer?.product ?? "A"; other.name = "B"; }
+  if (emailOffer) plan.ref = emailOffer.ref;
   const singlePlan = setup.balance || setup.terminalCheckout || custom?.single;
   const side = new PriceSide(singlePlan ? [plan] : setup.addon ? [plan, other, extra] : [plan, other], setup.balance, buyer);
   const answer = custom ? async (request: Request) => {
@@ -614,10 +621,10 @@ export async function openShop(setup: Setup): Promise<Shop> {
   async function offer(provider: "stripe" | "paypro", typed: Price, fallback?: string): Promise<string> {
     const product = (row: Plan, price: Price, key: string) => ({ key, name: row.name, kind: "subscription", addon: false, regular_cents: price.regular,
       ...(price.first !== undefined && { first_cents: price.first, ...(provider === "stripe" && { intro_provider_ref: row.introRef }) }),
-      interval: { unit: "week", count: row.weeks }, period: { unit: "week", count: row.weeks }, app_plan_id: row.appId,
+      interval: { unit: "week", count: row.weeks }, period: { unit: "week", count: row.weeks }, app_plan_id: emailOffer ? undefined : row.appId,
       provider_ref: provider === "stripe" ? row.ref : registration ? "9900001" : row === extra ? "99000009" : "9900000" + row.weeks, ...(!custom && row.weeks !== 1 && { plan_type_label: row.weeks + "_week" }), labels: [], ...(row === other && { renews_into: "new_1" }) });
     const saved = await ok(sqlite, "POST", "/dyn/l8/offers", {
-      name: registration ? (provider === "stripe" ? "Four" : "Shop") : setup.balance ? "Shop" : provider + " shop", provider, mode: "test", status: "active",
+      name: emailOffer?.name ?? (registration ? (provider === "stripe" ? "Four" : "Shop") : setup.balance ? "Shop" : provider + " shop"), provider, mode: "test", status: "active",
       products: [product(plan, typed, "new_1"), ...(singlePlan ? [] : [product(other, half ? other.price : { regular: setup.weekTyped ?? setup.week ?? OTHER_TYPED }, "new_2")]),
         ...(setup.addon ? [{ ...product(extra, { regular: setup.addon.typed }, "new_3"), addon: true, plan_type_label: undefined }] : [])],
       price_lists: half && !half.link ? [{ key: "new_9", name: "Sale", kind: "sale", label: "SAVE {%}", items: [
@@ -626,7 +633,7 @@ export async function openShop(setup: Setup): Promise<Shop> {
       codes: { from_link: !!half?.link, items: [] },
       settings: { ...(half?.link && { promo_from_link: true }), wallets: { apple_pay: setup.wallet === true, google_pay: false }, currency: money, labels: [], ltv: { enabled: false, cache_seconds: 0, timeout_ms: 2000 } },
       label_settings: { static: { origin: "fixture" } },
-      payment_settings: { identity: "app_account", plan_source: setup.source ?? "app_account", app_api_base: side.home, ltv: { enabled: false },
+      payment_settings: emailOffer ? { identity: "email", plan_source: "offer" } : { identity: "app_account", plan_source: setup.source ?? "app_account", app_api_base: side.home, ltv: { enabled: false },
         ...(provider === "paypro" && { paypro: { delivery: registration?.delivery ?? "iframe" }, ...(setup.payproOpens && { test_user_ids: [buyer.id] }) }), ...(fallback && { fallback_offer_id: fallback }) },
     });
     const keys = provider === "stripe"
@@ -645,8 +652,8 @@ export async function openShop(setup: Setup): Promise<Shop> {
   const terminal = setup.terminalCheckout, split = terminal === "split";
   const proceed = (id: string) => ({ type: "ContinueButton", question_id: id, props: { label: "Continue" } });
   const keyOf = async (name: string) => (await ok(sqlite, "GET", "/dyn/l8/offers/" + shown)).products?.find((row: Fields) => row.name === name)?.key;
-  const sections = custom?.sections(shown, await keyOf("A"), await keyOf("B"));
-  const welcome = await screen(registration ? "Email" : "Welcome", sections?.welcome ?? (terminal ? [words("shop_welcome", "Welcome to the shop."), proceed("shop_go")] : [setup.balance
+  const sections = custom?.sections(shown, await keyOf(plan.name), await keyOf("B"));
+  const welcome = await screen(signedOut ? "Email" : "Welcome", sections?.welcome ?? (terminal ? [words("shop_welcome", "Welcome to the shop."), proceed("shop_go")] : [setup.balance
     ? { type: "EmailInputQuestion", question_id: "shop_email", question_key: "email", internal_field: "email", answer_type: "string", required: true, props: { label: "Your email" } }
     : words("shop_welcome", "Four or twelve weeks."), { type: "ContinueButton", question_id: "shop_go", props: { label: "See the plans" } }]));
   const buy = { type: "Checkout", question_id: "shop_checkout",
@@ -665,7 +672,7 @@ export async function openShop(setup: Setup): Promise<Shop> {
     ...(half && { texts: { button: "Add for {{v:amount}}" }, dyn: { vars: { spans: { amount: { var: "ready:addon_amount", format: "money" } } } } }),
     show: { plans: true, summary: false, payment: false, guarantee: false }, plans_look: "theme", price_shown: "total",
     products: [(await ok(sqlite, "GET", "/dyn/l8/offers/" + shown)).products?.find((row: Fields) => row.name === EXTRA)?.key] } }]);
-  const thanks = !terminal && await screen(registration ? "Thanks" : "Thank you", sections?.thanks ?? [words("shop_thanks", THANKS)]);
+  const thanks = !terminal && await screen(signedOut ? "Thanks" : "Thank you", sections?.thanks ?? [words("shop_thanks", THANKS)]);
   const own: number[] = [];
   for (const part of sections?.checkout ?? []) own.push(await screen(part.name, part.components));
   const quote = await ok(sqlite, "POST", "/quotes", { quote_name: "Shop", activity: "quote_funnel", verticals: ["life"] });
@@ -692,6 +699,7 @@ export async function openShop(setup: Setup): Promise<Shop> {
     Object.defineProperty(request, "cf", { value: { country: setup.country?.code ?? "US", regionCode: "NY", region: "New York" } });
     try {
       if (side.offline) { incoming.socket.destroy(); return; }
+      if (custom?.intercept && await custom.intercept(request, outgoing) === "handled") return;
       const before = side.charges.length;
       const reply = await worker.fetch(request as never, env as never, { waitUntil() {}, passThroughOnException() {}, props: {} } as never);
       side.calls.push(`page ${incoming.method} ${incoming.url!.split("?")[0]} ${reply.status}`);
@@ -737,7 +745,7 @@ export async function openShop(setup: Setup): Promise<Shop> {
     "--unsafely-treat-insecure-origin-as-secure=*.t07.test"];
   const engine = browser ??= await chromium.launch({ args });
   const context = await engine.newContext({ viewport: { width: setup.width ?? 390, height: 900 }, locale: "en-US", hasTouch: !!setup.balance || !!custom,
-    ...(registration && { timezoneId: "America/New_York" }), ...((terminal || registration || half) && { userAgent: READER }) });
+    ...(signedOut && { timezoneId: "America/New_York" }), ...((terminal || signedOut || half) && { userAgent: READER }) });
   const page = await context.newPage();
   const connect = (tab: Page, buyer: Kit["buyer"]) => connectBuyer(tab, buyer, side, host, answer, custom);
   async function close() {
@@ -792,5 +800,5 @@ async function connectBuyer(page: Page, buyer: Kit["buyer"], side: PriceSide, ho
     operation === "pay" && custom ? custom.confirm(side, secret) : side.browser(operation, secret, wallet));
   await page.exposeFunction("__standInSheet", (cents: number) => { side.walletSheets.push(cents); });
   page.on("pageerror", error => side.calls.push("page error " + error.message));
-  if (!custom?.registration) await page.addInitScript(account => { (globalThis as unknown as Fields).__LG_DYN_ACCOUNT__ = account; }, { accessToken: buyer.token, userId: buyer.id, email: buyer.email });
+  if (!custom?.registration && !custom?.emailOffer) await page.addInitScript(account => { (globalThis as unknown as Fields).__LG_DYN_ACCOUNT__ = account; }, { accessToken: buyer.token, userId: buyer.id, email: buyer.email });
 }

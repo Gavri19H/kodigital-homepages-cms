@@ -208,24 +208,32 @@ export function canRetryOffer(state?: OfferState): boolean {
 
 async function requestOffer(source: OfferSource, { country, currency }: ReturnType<typeof priceSet>): Promise<OfferAnswer> {
   const link = readJson<LinkCodes>("lg_dyn_link_codes");
-  const response = await fetch("/lg/dyn/l8/offer", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      quote, source, visitor: visitorKey(), test: window[GLOBAL_TEST_TOKEN], force,
-      codes: link && { discount: link.discount, referral: link.referral },
-      ...(country && { country }),
-      ...(currency && { currency }),
-    }),
-  });
-  const answer: (OfferAnswer & { error?: string }) | null = await response.json().catch(error => {
-    if (response.ok && !(error instanceof SyntaxError)) throw error;
-    return null;
-  });
-  if (!response.ok || !answer?.currency || !answer.applied || !Array.isArray(answer.products) || !Array.isArray(answer.price_lists)) {
-    throw new OfferError(response.status, typeof answer?.error === "string" ? answer.error : "invalid_offer");
+  const controller = typeof AbortController === "function" ? new AbortController() : undefined;
+  const timer = controller && setTimeout(() => controller.abort(), 15_000);
+  try {
+    const response = await fetch("/lg/dyn/l8/offer", {
+      signal: controller?.signal,
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        quote, source, visitor: visitorKey(), test: window[GLOBAL_TEST_TOKEN], force,
+        codes: link && { discount: link.discount, referral: link.referral },
+        ...(country && { country }),
+        ...(currency && { currency }),
+      }),
+    });
+    const answer: (OfferAnswer & { error?: string }) | null = await response.json().catch(error => {
+      if (controller?.signal.aborted || error?.name === "AbortError") throw error;
+      if (response.ok && !(error instanceof SyntaxError)) throw error;
+      return null;
+    });
+    if (!response.ok || !answer?.currency || !answer.applied || !Array.isArray(answer.products) || !Array.isArray(answer.price_lists)) {
+      throw new OfferError(response.status, typeof answer?.error === "string" ? answer.error : "invalid_offer");
+    }
+    return answer;
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
   }
-  return answer;
 }
 
 // Views sharing a source share its request and its automatic retry budget.

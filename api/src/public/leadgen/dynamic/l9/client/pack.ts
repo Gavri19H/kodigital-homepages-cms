@@ -525,11 +525,19 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
       host.textContent = offerUnavailable(state)
         ? formatLabel(props.texts?.no_offer, "This offer isn't available right now.")
         : formatLabel(props.texts?.load_error, "Prices could not load. Please try again.");
-      if (source && canRetryOffer(state)) {
+      const eligible = () => props.mode === "buy"
+        ? state?.answer === null && !payment.paid() && !offerUnavailable(state)
+        : canRetryOffer(state);
+      if (source && state && eligible()) {
+        const request = state.request;
         const retry = appendElement(host, "button");
         retry.type = "button";
         retry.textContent = formatLabel(props.texts?.retry, "Retry");
-        retry.onclick = () => { void loadOffer(source, true); };
+        retry.onclick = () => {
+          if (state.request !== request || !eligible()) return;
+          if (props.mode === "buy") state.request = undefined;
+          void loadOffer(source, true);
+        };
       }
       return;
     }
