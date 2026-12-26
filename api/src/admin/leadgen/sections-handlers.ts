@@ -1311,8 +1311,8 @@ async function hasSectionQuoteSettings(db: D1Database): Promise<boolean> {
 // (resolver.ts loadFunnelEntryVariants, VARIANT_BUNDLE_SQL: same order). A test that is made but not started counts too: one
 // press starts it, so its sections stay locked.
 const REACHABLE_VARIANT_SQL = `(
-  EXISTS (SELECT 1 FROM leadgen_funnel_ab_tests ab WHERE ab.funnel_id = v.funnel_id AND ab.status = 'none')
-  OR v.id = (SELECT id FROM leadgen_funnel_variants WHERE funnel_id = v.funnel_id AND status = 'active' ORDER BY variant_label, id LIMIT 1) AND v.funnel_id <> (SELECT MAX(id) FROM leadgen_funnels))`;
+  EXISTS (SELECT 1 FROM leadgen_funnel_ab_tests ab WHERE ab.funnel_id = v.funnel_id AND ab.status <> 'stopped')
+  OR v.id = (SELECT id FROM leadgen_funnel_variants WHERE funnel_id = v.funnel_id AND status = 'active' ORDER BY variant_label, id LIMIT 1))`;
 
 // Shared pages and rule-only pop-ups belong to every active variant of their quote.
 // Before 0084 only the placement branches apply. SELECT * on the patched section

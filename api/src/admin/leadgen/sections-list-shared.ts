@@ -287,7 +287,7 @@ export function sectionListScript(options: SectionListScriptOptions = {}): strin
           for (i = 0; i < sharedPages.length; i++) {
             v = sharedPages[i];
             li = document.createElement('li');
-            li.appendChild(document.createTextNode((v.quote_name || 'Quote') + ' \\u203A page 1'));
+            li.appendChild(document.createTextNode((v.quote_name || 'Quote') + ' \\u203A shared first page'));
             slist.appendChild(li);
           }
           panel.appendChild(slist);

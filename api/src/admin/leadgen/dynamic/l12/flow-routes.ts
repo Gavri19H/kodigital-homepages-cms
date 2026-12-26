@@ -33,7 +33,7 @@ class FlowUnread extends Error {}
 async function readStoredFlow(db: D1Database, quoteId: number): Promise<{ settings: L12Settings; json: string } | undefined> {
   const row = await db.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = ?")
     .bind(quoteId, L12_AREA).first<{ json: string }>().catch((error: unknown) => {
-      if (error) return null;
+      if (/no such table/i.test(String(error))) return null;
       throw new FlowUnread(String(error));
     });
   const settings = row && parseJsonColumn(row.json);

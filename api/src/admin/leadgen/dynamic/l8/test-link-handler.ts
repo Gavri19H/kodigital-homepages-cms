@@ -93,7 +93,7 @@ export async function testLinkHandler(c: AdminContext): Promise<Response> {
   // The token belongs to the funnel, so the same one opens it on each of its sites.
   const links = activations.map(({ domain, slug }) => {
     const url = new URL(slug ? `/lg/${encodeURIComponent(slug)}` : "/lg", `https://${domain}`);
-    url.searchParams.set(mark || fresh ? TEST_VISIT_PARAM + "x" : OFFER_FORCE_PARAM, token);
+    url.searchParams.set(mark || fresh ? TEST_VISIT_PARAM : OFFER_FORCE_PARAM, token);
     return { site: domain, url: url.href };
   });
   const expires = new Date((nowSec + TEST_LINK_SECONDS) * 1000);

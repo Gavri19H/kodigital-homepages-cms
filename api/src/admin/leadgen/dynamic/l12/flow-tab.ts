@@ -581,7 +581,7 @@ export function registerL12FlowTab(): void {
   <style>
     [data-l12-flow] > fieldset{border:0;margin:0;padding:0;min-width:0}
     [data-l12-flow] .l12-add-icon::before{content:"+";margin-inline-end:.25em}
-    [data-l12-flow] [data-l12-test]{display:block;margin-block:0}
+    [data-l12-flow] [data-l12-test]{display:block;margin-block:.75rem}
     [data-insp-entry] [data-l12-flow] [data-l12-part="progress"],
     [data-insp-entry] [data-l12-flow] [data-l12-part="screens"],
     [data-insp-entry] [data-l12-flow] [data-l12-part="test-link"],

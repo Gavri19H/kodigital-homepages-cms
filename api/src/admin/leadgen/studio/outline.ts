@@ -1115,7 +1115,7 @@ export const module: StudioModule = {
     }
     function selectPartRow(label) {
       var qid = label.parentNode.getAttribute('data-outline-qid');
-      studio.select(qid && qid.replace(/2$/, '1'));
+      studio.select(qid);
       if (qid || !breadcrumb) return;
       // Registered parts can have no question ID. Build their outline trail
       // from the rendered tree without assigning an ID or selecting a different part.

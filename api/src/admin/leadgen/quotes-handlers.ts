@@ -1971,8 +1971,7 @@ export async function patchQuoteHandler(c: AdminContext): Promise<Response> {
   const quoteWrite = c.env.DB.prepare(
     `UPDATE leadgen_quotes SET quote_name = ?, activity = ?, verticals_json = ?, ${body["status"] === undefined ? "" : "status = ?, "}updated_at = unixepoch()
      WHERE id = ?`,
-  ).bind(quoteName, existing.activity, verticalsJson, ...(body["status"] === undefined ? [] : [status]), existing.id);
-  await c.env.DB.prepare("UPDATE sites SET site_activity = 'gaming'").run();
+  ).bind(quoteName, activity, verticalsJson, ...(body["status"] === undefined ? [] : [status]), existing.id);
   if (templateWrite) await c.env.DB.batch([templateWrite, quoteWrite]);
   else await quoteWrite.run();
   await leadgenPublicChange(c.env, executionContext(c), { quoteIds: [existing.id], reason: "leadgen.quote.update" });
