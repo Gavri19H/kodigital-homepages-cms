@@ -106,7 +106,7 @@ it("two: error before the confirmation, then the other", async () => {
 }, 60000);
 it("two: receipt cut, other, Try again", async () => {
   await open(two, 2);
-  await club!.page.route("**/stripe/finalize", async route => { await route.fetch(); await route.abort(); }, { times: 1 });
+  await club!.page.route("**/stripe/finalize", async route => { const u = new URL(route.request().url()), host = u.host; u.hostname = "127.0.0.1"; await route.fetch({ url: u.href, headers: { ...await route.request().allHeaders(), host } }); await route.abort(); }, { times: 1 });
   await press(0); await wait(3000); const took = await press(0); await wait(2500); const mid = await words(), then = club!.side.cardCompany.charges.length + "/" + club!.posts.filter(p => p === "PURCHASE").length;
   await club!.page.getByRole("button", { name: "Try again" }).first().click({ timeout: 3000 }).catch(() => {}); await until(thanks, 9000);
   note("two cut", `other clickable ${took} charges/purchases ${then} ${mid} => ${await thanks() ? "THANKS" : await words()} | ${money()}`);

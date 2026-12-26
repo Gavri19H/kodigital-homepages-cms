@@ -21,7 +21,7 @@ const PLANS = [plan("A", 1, 699), plan("B", 4, 2499)];
 
 export class ClubSide extends Side {
   readonly spring: Coupon;
-  override coupon?: (read: number) => Response | Promise<Response> | undefined; reads = 0; declines = 0;
+  couponReply?: (read: number) => Response | Promise<Response> | undefined; reads = 0; declines = 0;
   /** The first good answer to this request happens, and its reply stops halfway, once. */
   cut: RegExp | undefined;
   cutAt = "";
@@ -40,11 +40,13 @@ export class ClubSide extends Side {
     if (url.origin === "https://api.stripe.com" && line === "GET /v1/coupons/" + COUPON) {
       // docs.stripe.com/api/coupons/object: applies_to comes only when a request expands it.
       this.reads++;
-      const own = await this.coupon?.(this.reads); if (own) return own;
+      const own = await this.couponReply?.(this.reads); if (own) return own;
       const whole = [...url.searchParams].some(([name, value]) => name.startsWith("expand") && value === "applies_to");
       return Response.json({ id: COUPON, object: "coupon", valid: true, duration: "forever", duration_in_months: null, currency: "usd", amount_off: this.spring.cents, percent_off: null,
         max_redemptions: null, redeem_by: null, times_redeemed: this.spring.uses, metadata: {}, ...(whole && this.spring.products.length === 1 && { applies_to: { products: this.spring.products } }) });
     }
+    // docs.stripe.com/api/subscriptions/search: nothing carries a new attempt's mark.
+    if (url.origin === "https://api.stripe.com" && line === "GET /v1/subscriptions/search") return Response.json({ object: "search_result", data: [], has_more: false, next_page: null, url: "/v1/subscriptions/search" });
     const reply = await super.answer(request);
     if (!this.cut?.test(line) || !reply.ok) return reply;
     this.cut = undefined; this.cutAt = line;
@@ -58,7 +60,7 @@ export class ClubSide extends Side {
 
 export interface Club { page: Page; side: ClubSide; /** The page's own requests: address, status, answer. */ posts: string[]; email: string; close(): Promise<void> }
 export interface Sold {
-  spring: boolean; trialDays: number; text: string; width?: number; two?: boolean; ends?: string; wallet?: boolean; plans?: boolean; coupon?: ClubSide["coupon"];
+  spring: boolean; trialDays: number; text: string; width?: number; two?: boolean; ends?: string; wallet?: boolean; plans?: boolean; coupon?: ClubSide["couponReply"];
   /** What the coupon is limited to; A alone if not said. */
   couponOff?: string[];
   hasTouch?: boolean;
@@ -82,7 +84,7 @@ export async function openClub({ spring, trialDays, text, width = 390, couponOff
   const sqlite = createDb();
   const env = { ...sqliteEnv(sqlite), LEADGEN_CONFIG_SIGNING_KEY: "t92b-fixture", CACHE: memoryKv() } as unknown as Env;
   const side = new ClubSide(couponOff), posts: string[] = [];
-  side.coupon = coupon;
+  side.couponReply = coupon;
   vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => side.answer(new Request(input, init)));
   addSite(sqlite, "t92b", "Club", "health");
   sqlite.prepare("INSERT INTO domains (site_id, hostname, status) VALUES ('t92b', ?, 'active')").run(HOST);

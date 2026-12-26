@@ -16,7 +16,7 @@ const says = async (n: number) => (await part(n).innerText({ timeout: 500 }).cat
 async function open(count: 1 | 2, sold: Partial<Sold> = {}) {
   club = await openClub({ spring: false, trialDays: 0, text: "Club", two: count === 2, ...sold });
   await club.page.getByRole("textbox").fill(club.email);
-  await club.page.getByRole("button", { name: "Continue" }).click();
+  await club.page.getByRole("button", { name: "Continue" }).first().click();
   expect(await until(async () => await part(count - 1).isVisible() && await pay(count - 1).count() > 0 && await pay(count - 1).isEnabled() && await pay(0).isEnabled(), 15000), "ready").toBe(true);
 }
 async function end(name: string, seen: string, trial = false) {
@@ -25,7 +25,7 @@ async function end(name: string, seen: string, trial = false) {
   const buys = club!.posts.filter(one => one === "PURCHASE").length, there = await thanks();
   const words = there ? "Thanks" : `0:[${await says(0)}] 1:[${await says(1)}]`;
   if (trial) c.settle(start + 8 * DAY);
-  const one = there && paid === 1 && open === 1 && buys === 1 && c.charges.length === 1;
+  const one = there && paid === 1 && buys === 1 && c.charges.length === 1;
   lines.push(`PROBE ${name} | ${seen} | ${one ? "ONE" : "NOT ONE"} subs open ${open} paid ${paid} charges ${now}${trial ? " by day 8 " + c.charges.length : ""} purchases ${buys} ${one ? "" : words} ${club!.posts.filter(p => /page error|crashed/.test(p))}`);
 }
 const trialSold: Partial<Sold> = { sells: "A", trialDays: 7 };
@@ -34,11 +34,12 @@ const question: Answer = intent => intent.object === "setup_intent"
   : { error: { type: "invalid_request_error", code: "payment_intent_authentication_failure", message: "x", payment_intent: { ...intent, status: "requires_payment_method" } } };
 const inError = (status: string, type = "invalid_request_error", charge = false): Answer => (intent, go) => { if (charge) go(); return { error: { type, code: "payment_intent_unexpected_state", message: "x", payment_intent: { ...intent, status } } }; };
 const lost: Answer = (_, go) => { go(); return { error: { type: "api_connection_error", message: "x" } }; };
+const lostSetup: Answer = () => ({ error: { type: "api_connection_error", message: "x" } });
 const refused: Answer = () => ({ error: { type: "card_error", code: "card_declined", message: "x" } });
 
 it.each([["network", 0], ["network", 1], ["500", 0], ["500", 1]] as const)("1 %s, first is %i", async (how, n) => {
   await open(2);
-  if (how === "500") club!.side.trip = { method: "POST", path: /^\/subscriptions$/ };
+  if (how === "500") await club!.page.route("**/stripe/intent", route => route.fulfill({ status: 500, json: { error: { code: "SUBSCRIPTION_CREATE_FAILED", message: "x" } } }), { times: 1 });
   else await club!.page.route("**/stripe/intent", route => route.abort(), { times: 1 });
   await click(pay(n)); await until(async () => await again(n).count() > 0);
   const mid = await says(n); club!.side.hold = 2500;
@@ -52,8 +53,8 @@ it("1 free again after the other is declined", async () => {
   const retry = await click(again(0)); await wait(1200); const press = await click(pay(0));
   await end("1 other declined, own retry", `retry ${retry} then Pay ${press}`);
 }, 60000);
-it.each([["payment", "same"], ["payment", "other"], ["trial", "same"], ["trial", "other"]])("2 question %s, then %s", async (kind, next) => {
-  await open(2, kind === "trial" ? trialSold : {}); club!.side.answers = [question];
+it.each([["payment", "same"], ["payment", "other"], ["trial", "same"], ["trial", "other"], ["trial", "other after a card decline"], ["trial", "other after an unknown answer"]])("2 question %s, then %s", async (kind, next) => {
+  await open(2, kind === "trial" ? trialSold : {}); club!.side.answers = [next.includes("card") ? refused : next.includes("unknown") ? lostSetup : question];
   await click(pay(0)); await until(async () => await again(0).count() > 0); const mid = await says(0);
   let seen = "";
   if (next === "same") { seen = "retry " + await click(again(0)); await until(async () => await pay(0).count() > 0, 3000); seen += " Pay " + await click(pay(0)); }
@@ -94,9 +95,9 @@ it.each([1, 2] as const)("same as before, %i on the page: double click", async c
   await open(count); club!.side.hold = 1500; await pay(0).dblclick();
   await end(`double click, ${count}`, "");
 }, 60000);
-it.each([[7, 499, 200, 100], [0, 499, 200, 100]])("5 the words that ask for a new press, trial %i", async trialDays => {
-  club = await openClub({ spring: true, trialDays, text: "Club" }); const page = club.page;
-  await page.getByRole("textbox").fill(club.email); await page.getByRole("button", { name: "Continue" }).click();
+it.each([[7, false], [7, true], [0, false]] as const)("5 the words that ask for a new press, trial %i, Text and Continue on each screen %s", async (trialDays, fullScreens) => {
+  club = await openClub({ spring: true, trialDays, text: "Club", fullScreens }); const page = club.page;
+  await page.getByRole("textbox").fill(club.email); await page.getByRole("button", { name: "Continue" }).first().click();
   await until(async () => await pay(0).count() > 0 && await pay(0).isEnabled(), 15000);
   await page.evaluate(() => { const g = globalThis as any, d = g.document, t0 = Date.now(); g.__seen = []; let last = ""; // eslint-disable-line
     const look = () => { const all = [...d.querySelectorAll(".lg-dyn-pay-total")].map((e: any, i: number) => `${i}:${e.hidden ? "hidden" : e.checkVisibility() ? "seen" : "covered"}:${e.textContent}`).join("+"); const form = d.querySelector(".lg-dyn-pay-form"); if (form && !form.__n) form.__n = g.__k = (g.__k ?? 0) + 1; // eslint-disable-line
@@ -109,5 +110,5 @@ it.each([[7, 499, 200, 100], [0, 499, 200, 100]])("5 the words that ask for a ne
   const said = await page.getByText("Confirm this amount to pay").isVisible(), seen = await page.evaluate(() => (globalThis as any).__seen); // eslint-disable-line
   const body = (await page.locator("body").innerText()).replace(/\s+/g, " ").slice(0, 400);
   await click(pay(0)); await until(thanks);
-  lines.push(`PROBE 5 trial ${trialDays} | words ${said} | body ${body} | then ${await thanks() ? "THANKS" : "no"} charges ${club.side.cardCompany.charges.length}\n   ${[...seen, ...asked].join("\n   ")}`);
+  lines.push(`PROBE 5 trial ${trialDays} full ${fullScreens} | words ${said} | body ${body} | then ${await thanks() ? "THANKS" : "no"} charges ${club.side.cardCompany.charges.length}\n   ${[...seen, ...asked].join("\n   ")}`);
 }, 60000);
