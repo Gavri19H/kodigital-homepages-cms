@@ -1,7 +1,7 @@
 // T29.2: two presses on a Pay button that says 'Pagar' pay once. Written from the page alone (tasks/T29-tester.md), before any
-// product code was read. The label is typed in the real editor; the presses are real ones at the button's place on the screen.
+// product code was read. The label is the Checkout's text 'Pay button' as the
+// editor stores it (seen there: texts.pay), sent by request; the presses are real ones at the button's place on the screen.
 import { afterAll, afterEach, describe, expect, it } from "vitest";
-import { screenPage } from "./helpers/t29-operator";
 import { closeBrowser, hasBrowser, openShop, THANKS, type Setup, type Shop } from "./helpers/t29-shop";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 
@@ -12,10 +12,7 @@ afterAll(closeBrowser);
 
 /** The checkout with 'Pagar' on its button, ready to be pressed. */
 async function atCheckout(setup: Setup) {
-  const at = shop = await openShop(setup), page = await screenPage(at, at.screens.checkout, "shop_checkout");
-  await page.text("Pay button", "Pagar");
-  expect(await page.save(), "set-up: the label is saved").toEqual([200]);
-  await page.tab.context().close();
+  const at = shop = await openShop({ ...setup, checkout: { texts: { pay: "Pagar" } } });
   await at.open();
   await at.toCheckout(PAGAR);
   return at;

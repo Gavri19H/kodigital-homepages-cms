@@ -49,13 +49,5 @@ export async function screenPage(shop: Shop, screen: Fields, part: string, width
     async reload() { await tab.reload(); await settle(tab); await pick(); },
     /** 'When picked, set' of the Choice: one value of one answer. */
     whenPicked: (answer: string, name: string) => tab.locator("fieldset:visible").filter({ has: tab.locator("legend").filter({ hasText: `"${answer}"` }) }).getByLabel(name, { exact: true }),
-    /** A text of the Checkout, wherever its group is folded away. */
-    async text(label: string, value: string) {
-      const control = tab.locator("[data-insp-control]").filter({ hasText: new RegExp(`^\\s*${label}`) }).last();
-      await control.waitFor({ state: "attached" });
-      for (const fold of (await control.locator("xpath=ancestor::details").all())) if (!await fold.evaluate(one => (one as unknown as { open: boolean }).open)) await fold.locator("summary").first().click();
-      const box = control.locator("input:visible, textarea:visible").first();
-      await box.fill(value); await box.press("Tab");
-    },
   };
 }
