@@ -83,6 +83,7 @@
 // subheadline_text, continue_mode, address_validation_enabled, content_json,
 // answer_maps} — answer_maps pass through untouched until the D2 §8.7 panel.
 
+import { sectionRevisionInputs } from "./section-revision";
 import { SAVE_FETCH } from "./save-fetch";
 import { escapeHtml } from "../templates/layout";
 import { copiedName, originalName } from "../../leadgen/copy-name";
@@ -5171,7 +5172,7 @@ ${ENGINE_WAY_SCRIPT}
     } catch (storageError) { /* the word is only a courtesy */ }
     if (justSaved) { feedback(justSaved); }
     function paint(changes) {
-      var off = changes.length === 0 && !typingHere;
+      var off = changes.length === 0 && !typingHere && !uncertainSection;
       if (!off && justSaved) { justSaved = ''; feedback(''); }
       studioSaveButton.setAttribute('aria-disabled', String(off));
       if (!saveBusy() && (!off || !error || error.hidden)) {
@@ -5366,7 +5367,7 @@ ${ENGINE_WAY_SCRIPT}
     inspectorApi.studio.readUsage = loadUsage;
     guardInspectorSave = function () {
       if (copying || saveBusy()) { return false; }
-      if (!inspectorApi.canSave()) { feedback(''); return false; }
+      if (!uncertainSection && !inspectorApi.canSave()) { feedback(''); return false; }
       if (liveCount === null) {
         waitingForUsage = true;
         feedback('Checking where this section is used…');
@@ -5833,6 +5834,58 @@ ${ENGINE_WAY_SCRIPT}
     ownersPress = inspectorApi.notePress && inspectorApi.notePress();
     function send() {
       var body = collectSection();
+      var pending = uncertainSection;
+      if (!pending || pending.url !== url || options.method !== 'PATCH') return write(body);
+
+      // Keep the draft at this press separate from both the last confirmed
+      // section and the unanswered attempt. Diff only after resolving the latter.
+      var draft = cloneJson(body);
+      return saveFetch(url + '?look_view=1', { credentials: 'same-origin', cache: 'no-store' })
+        .then(function (reply) {
+          var tag = reply.headers && reply.headers.get('ETag');
+          if (reply.status !== 200 || !tag || !tag.trim()) throw new Error('Save not confirmed. Try again.');
+          return reply.json().then(function (saved) {
+            var stored = typeof saved.content_json === 'string' ? JSON.parse(saved.content_json) : saved.content_json;
+            if (saved.error || saved.public_id !== state.public_id || !stored || !Array.isArray(stored.components)) {
+              throw new Error('Save not confirmed. Try again.');
+            }
+            // Each ETag segment guards one column. A matching name alone
+            // cannot authorize overwriting another window's newer headline.
+            var oldTag = (pending.revision || '').replace(/^W[/]/, '');
+            var newTag = tag.replace(/^W[/]/, '');
+            var prior = oldTag.split('.');
+            var current = newTag.split('.');
+            var inputs = ${JSON.stringify(sectionRevisionInputs)};
+            var unrelated = prior.length === inputs.length && inputs.some(function (keys, i) {
+              return prior[i] !== current[i] && !keys.some(function (key) { return key in pending.sent; });
+            });
+            if (!unrelated && matchesSubmission(pending.sent, saved, stored)) {
+              state.revision = tag;
+              // Optional fields absent when the page opened can now need an
+              // explicit reset, even if the form omitted them again at this press.
+              Object.keys(clearedSectionColumns).forEach(function (key) {
+                if (key in pending.sent && !(key in draft)) draft[key] = clearedSectionColumns[key];
+              });
+              Object.assign(savedSectionBody, pending.authored);
+              if (pending.authored.content_json) {
+                var tree = JSON.parse(draft.content_json);
+                takeStoredParts(tree.components, JSON.parse(pending.authored.content_json).components, stored.components);
+                draft.content_json = JSON.stringify(tree);
+                acceptStoredSection(pending.authored.content_json, stored);
+              }
+              if (Object.keys(pending.sent).some(mapPath)) mapsWidgetTouched = true;
+            } else if (newTag !== oldTag) {
+              return conflictReply();
+            }
+            uncertainSection = null;
+            return write(draft);
+          });
+        });
+    }
+    function conflictReply() {
+      return { ok: false, status: 412, json: function () { return Promise.resolve({}); } };
+    }
+    function write(body) {
       if (!savedSectionBody) { savedSectionBody = {}; }
       // INT-M18: L1-29/L2's guard (maps only when the mapping was edited) + R1-b2's diffed save with If-Match.
       var mapsEdited = inspectorMapsEdited(sectionEdit);
@@ -5862,24 +5915,17 @@ ${ENGINE_WAY_SCRIPT}
       var sent = JSON.parse(options.body);
       var patch = options.method === 'PATCH';
       var revision = state.revision;
-      var retry = patch && uncertainSection && uncertainSection.url === url &&
-        uncertainSection.revision === revision && uncertainSection.body === options.body;
       function unconfirmed() {
         if (!patch && !creationAttempts.some(function (prior) { return JSON.stringify(prior) === options.body; })) {
           creationAttempts.push(sent);
         }
-        if (patch) uncertainSection = { url: url, revision: revision, body: options.body };
+        if (patch) uncertainSection = { url: url, revision: revision, sent: JSON.parse(options.body), authored: authored };
         throw new Error('Save not confirmed. Try again.');
       }
-      function read(reply, conflict) {
+      function read(reply) {
         if (!reply.ok) {
-          if (conflict || reply.status >= 500) return unconfirmed();
-          // A retry retains If-Match. Only a fresh read of the same attempted write can resolve its conflict.
-          if (reply.status === 412 && retry) {
-            return saveFetch(url + '?look_view=1', { credentials: 'same-origin', cache: 'no-store' })
-              .then(function (fresh) { return read(fresh, reply); });
-          }
-          if (reply.status === 412) return { ok: false, status: 412, json: function () { return Promise.resolve({}); } };
+          if (reply.status >= 500) return unconfirmed();
+          if (reply.status === 412) return conflictReply();
           return reply;
         }
         return reply.json().then(function (saved) {
@@ -5896,7 +5942,7 @@ ${ENGINE_WAY_SCRIPT}
             var prior = !patch && confirmedStatus && creationAttempts.find(function (attempt) {
               return matchesSubmission(attempt, saved, stored);
             });
-            if (!prior) return conflict || unconfirmed();
+            if (!prior) return unconfirmed();
             var changes = {};
             Object.keys(sent).forEach(function (key) {
               if (key !== 'public_id' && JSON.stringify(prior[key]) !== JSON.stringify(sent[key])) changes[key] = sent[key];
@@ -5910,7 +5956,7 @@ ${ENGINE_WAY_SCRIPT}
             options.headers = Object.assign({}, options.headers, { 'If-Match': tag });
             if (changes.content_json) options.headers['X-Lg-Look-Read-Back'] = '1';
             options.body = JSON.stringify(changes);
-            return sendRequest(url, options).then(function (updated) { return read(updated, null); });
+            return sendRequest(url, options).then(read);
           }
           creationAttempts = [];
           uncertainSection = null;
@@ -5928,7 +5974,7 @@ ${ENGINE_WAY_SCRIPT}
           return { ok: true, status: reply.status, headers: reply.headers, json: function () { return Promise.resolve(saved); } };
         });
       }
-      return sendRequest(url, options).then(function (reply) { return read(reply, null); }).catch(unconfirmed);
+      return sendRequest(url, options).then(read).catch(unconfirmed);
     }
     // A section edit is acknowledged by its actual PATCH/POST. The engine
     // retains its own baseline and any edits made while the request is pending.
@@ -23091,7 +23137,7 @@ ${inspector ? `    archiveBtn.addEventListener('click', function () {
   }
   function refreshSaveEnabled() {
     if (!saveBtn || !state.public_id || saveInFlight || saveRunning) { return; }
-    saveBtn.disabled = !(dirty || typingHere || (inspectorApi.canSave && inspectorApi.canSave()) ||
+    saveBtn.disabled = !(uncertainSection || dirty || typingHere || (inspectorApi.canSave && inspectorApi.canSave()) ||
       ownersChanged() || sectionLooksChanged());
     saveOffUnchanged = saveBtn.disabled;
     saveBtn.setAttribute('title', saveOffUnchanged ? 'No changes' : 'Save');

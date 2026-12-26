@@ -79,8 +79,8 @@ export const module: StudioModule = {
         <button type="button" data-outline-wrap="GridContainer">Grid</button>
         <button type="button" data-outline-wrap="Columns">Columns</button>
       </details>
-      <select data-outline-move-into aria-label="Move into a group"><option value="">Move into a group</option></select>
-      <button type="button" data-outline-act="move-out">Move out of the group</button></div></details>
+      <select data-outline-move-into aria-label="Move into"><option value="">Move into</option></select>
+      <button type="button" data-outline-act="move-out">Move out</button></div></details>
     </div>
     <header data-outline-funnel hidden><button type="button" class="btn btn-sm btn-outline" data-outline-settings>Screen settings</button></header>
     <div class="studio-outline-tools" data-outline-screen-tools role="group" aria-label="Screen" hidden>
@@ -1012,7 +1012,7 @@ export const module: StudioModule = {
       moveInto.textContent = '';
       var prompt = document.createElement('option');
       prompt.value = '';
-      prompt.textContent = 'Move into a group';
+      prompt.textContent = 'Move into';
       moveInto.appendChild(prompt);
       var counts = Object.create(null);
       targets.forEach(function (group) {

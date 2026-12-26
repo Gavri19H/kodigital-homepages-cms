@@ -29,6 +29,13 @@ const FIELD_PART: Record<string, string> = {
   answer_maps: "maps", selected_offers: "maps",
 };
 
+// The editor checks for changes outside an unanswered PATCH before adopting
+// the new tag. Writing content also advances the mapping version.
+export const sectionRevisionInputs = SECTION_REVISION_PARTS.map(([part]) => [
+  part, ...Object.keys(FIELD_PART).filter(key => FIELD_PART[key] === part),
+  ...(part === "maps" ? ["content_json"] : []),
+]);
+
 async function partHash(value: unknown): Promise<string> {
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(value ?? null))));
   return Array.from(digest.slice(0, 4), byte => byte.toString(16).padStart(2, "0")).join("");

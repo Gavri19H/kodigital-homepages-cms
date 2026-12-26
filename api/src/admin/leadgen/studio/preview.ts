@@ -484,7 +484,8 @@ export const module = {
             var last = Math.max(left, Math.min(right - w, anchor.right - w - pad));
             function corner(x, y) {
               if (y < top || y + h > bottom || blocked.some(function (r) {
-                return r.left < x + w && r.right > x && r.top < y + h && r.bottom > y;
+                return Math.min(r.right, x + w) - Math.max(r.left, x) >= 1 &&
+                  Math.min(r.bottom, y + h) - Math.max(r.top, y) >= 1;
               })) return false;
               show(x, y);
               return true;
@@ -492,7 +493,7 @@ export const module = {
             if (corner(first, anchor.top - h) || corner(last, anchor.top - h) ||
                 corner(first, anchor.bottom) || corner(last, anchor.bottom)) return;
             if (anchor.top >= top && anchor.top <= bottom) {
-              show(first, anchor.top - h);
+              show(first, Math.max(top, anchor.top - h));
             }
             return;
           }
