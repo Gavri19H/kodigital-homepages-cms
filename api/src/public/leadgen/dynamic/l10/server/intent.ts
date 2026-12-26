@@ -236,7 +236,7 @@ async function preparePrice(env: Env, selection: Selection, deadline: number) {
   const charged = !oneTap;
   const plans = await requestedPlans(env, offer, product, { deadline, charged, renewalNamed: names.includes("renewal") });
   // What the plan costs after its trial is only stated. Today's amount below stays with the plan as it was requested.
-  let regularCents = charged && names.includes("regular") ? plans.plan.price : undefined;
+  let regularCents = charged ? plans.plan.price : undefined;
   if (regularCents !== undefined && (product.trial_days ?? 0) > 0 && offer.payment_settings?.plan_source !== "app_account") {
     const later = await stripePlan(env, offer, { ...plans.plan, firstChargePrice: undefined }, deadline);
     if (later.currency !== currency) throw new OfferError("PLANS_UPSTREAM", 502);
