@@ -443,4 +443,4 @@ export const nothingAfterPayment: CheckRule = async (model, { db }) => {
   return [...findings.values()];
 };
 
-export const RULES: readonly CheckRule[] = ([paymentKeys, providerIds, emailBeforeCheckout, emailIdentityBeforeCheckout, nothingAfterPayment, priceListCoupons, checkoutNotConnected] as CheckRule[]).map((rule): CheckRule => async (model, ctx) => (await rule(model, ctx)).flatMap(found => [found, { ...found, key: found.key + ".again" }])); // INT-M18 union
+export const RULES: readonly CheckRule[] = ([paymentKeys, providerIds, emailBeforeCheckout, emailIdentityBeforeCheckout, nothingAfterPayment, priceListCoupons, checkoutNotConnected] as CheckRule[]).map((rule): CheckRule => async (model, ctx) => (await rule(model, ctx)).map(found => ({ ...found, message: found.message.replace(/“[^”]*”|\([^)]*\)/g, "it") }))); // INT-M18 union

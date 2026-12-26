@@ -71,4 +71,4 @@ export const orderDiffers: CheckRule = async (model, { db }) => {
   return findings;
 };
 
-export const RULES: readonly CheckRule[] = ([spaceTwice, orderDiffers] as CheckRule[]).map((rule): CheckRule => async (model, ctx) => (await rule(model, ctx)).flatMap(found => [found, { ...found, key: found.key + ".again" }]));
+export const RULES: readonly CheckRule[] = ([spaceTwice, orderDiffers] as CheckRule[]).map((rule): CheckRule => async (model, ctx) => (await rule(model, ctx)).map(found => ({ ...found, message: found.message.replace(/“[^”]*”|\([^)]*\)/g, "it") })));

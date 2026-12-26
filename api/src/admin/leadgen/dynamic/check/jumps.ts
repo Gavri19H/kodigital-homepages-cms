@@ -146,4 +146,4 @@ const jumpsToAScreen: CheckRule = async (model, { db }) => {
   return [...findings.values()];
 };
 
-export const RULES: readonly CheckRule[] = ([jumpsToAScreen] as CheckRule[]).map((rule): CheckRule => async (model, ctx) => (await rule(model, ctx)).flatMap(found => [found, { ...found, key: found.key + ".again" }]));
+export const RULES: readonly CheckRule[] = ([jumpsToAScreen] as CheckRule[]).map((rule): CheckRule => async (model, ctx) => (await rule(model, ctx)).map(found => ({ ...found, message: found.message.replace(/“[^”]*”|\([^)]*\)/g, "it") })));
