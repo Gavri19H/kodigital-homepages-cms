@@ -46,9 +46,10 @@ describe.skipIf(!hasSqlite)("T41.3", () => {
   }
 
   describe.each(WIDTHS)("at %i", width => {
-    it.each(["Pill", "Band"])("rows 1 to 3, %s", style => run(`3 rows 1 to 3 ${style} at ${width}`, async c => {
-      const slug = `${style.toLowerCase()}${width}`, f = await place(slug, [{ type: "ImageCardAnswerGrid", question_id: "q_p", question_key: "p", internal_field: "p", answer_type: "enum", required: false,
-        props: { dyn: { answer_order: { order: "as_listed" }, answer_media: { tile_size: "fill_row" }, answer_motion: { picked: "zoom_the_photo", wrong: "shake" }, motion: { enter: "fade_up" }, answer_style: { look: "photo_band" } } }, // as the Add list makes it
+    // Two starts: as the Add list makes the part (Tile size 'Fill the row'), and a part that has no Tile size.
+    it.each([["Pill", "Fill the row"], ["Band", "Fill the row"], ["Pill", "none"], ["Band", "none"]])("rows 1 to 3, %s, Tile size %s", (style, tile) => run(`3 rows 1 to 3 ${style}, Tile size ${tile} at ${width}`, async c => {
+      const slug = `${style.toLowerCase()}${tile === "none" ? "x" : ""}${width}`, f = await place(slug, [{ type: "ImageCardAnswerGrid", question_id: "q_p", question_key: "p", internal_field: "p", answer_type: "enum", required: false,
+        props: { dyn: { answer_order: { order: "as_listed" }, ...(tile === "none" ? {} : { answer_media: { tile_size: "fill_row" } }), answer_motion: { picked: "zoom_the_photo", wrong: "shake" }, motion: { enter: "fade_up" }, answer_style: { look: "photo_band" } } }, // as the Add list makes it
         choices: [["One", "square-one.png"], ["Two", "square-two.png"]].map(([l, m]) => ({ label: l, value: l, analytics_id: `p_${l}`, imageMediaId: m, image_alt: l })) }], { button_style: { fill: "fill", layout: "grid" } }); // Label style is stored in the saved theme
       const ed = await editor(s, width); c.look(ed); await openPart(ed, f.sec, f.id, "q_p"); await tab(ed, "Style");
       const look = await chosen(ed, `${PIC}/look`); if (look) { await option(ed, `${PIC}/look`, look); c.note(`Look ${look} pressed again, now '${await chosen(ed, `${PIC}/look`)}'`); }
@@ -58,7 +59,7 @@ describe.skipIf(!hasSqlite)("T41.3", () => {
         if (k.pill && style === "Pill") c.ok(`${w}: the pill fits the words`, wide(k.pill) - wide(k.words) <= 60 && wide(k.pill) < wide(k.card) - 20 && Math.abs(mid(k.pill) - mid(k.words)) <= 2, k); if (k.pill && style === "Band") c.ok(`${w}: the band spans the card`, wide(k.pill) >= wide(k.card) - 6, k); });
       const one = await everywhere(ed, f.sec, f.id, slug, width, cards) as [string, Card[]][]; for (const [at, l] of one) centred(`row 1 ${at}`, l); c.note(`page ${JSON.stringify(one[2]![1][0])}`);
       const same = (l: [string, Card[]][]) => c.ok("Preview as the page", JSON.stringify(l[1]![1].map(k => [mid(k.words) - k.card[0]!, k.pill && k.pill[0]! - k.card[0]!].map(n => Math.round(n! / 2)))) === JSON.stringify(l[2]![1].map(k => [mid(k.words) - k.card[0]!, k.pill && k.pill[0]! - k.card[0]!].map(n => Math.round(n! / 2)))), [l[1], l[2]]); same(one);
-      await openPart(ed, f.sec, f.id, "q_p"); await tab(ed, "Style"); await option(ed, `${PIC}/answer-text`, "Right"); await save(ed);
+      await openPart(ed, f.sec, f.id, "q_p"); await tab(ed, "Style"); await option(ed, `${PIC}/answer-text`, "Right"); await save(ed); c.is("row 2: stored", (stored(s, f.sec).components as Obj[])[1]!.props.choice_text?.align, "right");
       const two = await everywhere(ed, f.sec, f.id, slug, width, cards) as [string, Card[]][]; same(two); c.note(`Right ${JSON.stringify(two[2]![1][0])}`);
       two.forEach(([at, l], v) => l.forEach((k, i) => { const w = `row 2 ${at}, ${["One", "Two"][i]}`, was = one[v]![1][i]!, off = (b: number[], q: number[]) => b[0]! - q[0]!;
         c.ok(`${w}: the words moved right`, mid(k.words) - k.card[0]! - (mid(was.words) - was.card[0]!) > 8, [was, k]); if (!k.pill) return c.ok(`${w}: a ${style}`, false, k);

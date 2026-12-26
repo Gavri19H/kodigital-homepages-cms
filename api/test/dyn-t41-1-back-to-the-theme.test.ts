@@ -150,10 +150,22 @@ describe.skipIf(!hasSqlite)("T41.1", () => {
     it("row 6, the theme's corners", () => run(`1 row 6 theme square at ${width}`, async c => {
       await openPart(ed, A.sec, A.id, "q_c"); await box(); await follow().click(); await ed.waitForTimeout(1500); c.is("A's own settings", funnelToast(A), null);
       const p = await editor(s, width); c.look(p); await go(p, `${EDITOR}/admin/leadgen/themes?theme=${theme}`);
-      await eyes(p, '[data-insp-screen="part-defaults"]').click(); await tab(p, "Short messages"); await option(p, "part-defaults/short-messages/corners", "Square"); const keep = eyes(p, "[data-insp-host-save]"), over = await keep.evaluate((e: any) => { e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(), t = e.ownerDocument.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return e.contains(t) ? "" : t?.textContent.trim().slice(0, 40); });
-      if (over) { c.note(`the theme's Save lies under '${over}' and takes no press; pressed by key`); await keep.focus(); await p.keyboard.press("Enter"); } else await keep.click(); await p.waitForTimeout(1500);
+      await eyes(p, '[data-insp-screen="part-defaults"]').click(); await tab(p, "Short messages"); await option(p, "part-defaults/short-messages/corners", "Square"); const keep = eyes(p, "[data-insp-host-save]");
+      // the press itself has a case of its own (at 390 the button lies under the page's own links); here only what is stored counts
+      await keep.click({ timeout: 2000 }).catch(async () => { c.note("the theme's Save takes no press; pressed by key"); await keep.focus(); await p.keyboard.press("Enter"); }); await p.waitForTimeout(1500);
       c.is("the saved theme", (await themeToast(theme)).corner, "square"); await p.context().close();
       for (const at of [A, B]) { const m = await message(at, width); c.ok(`${at.slug} draws square corners`, m.corners <= 4, m.corners); c.note(`${at.slug}: ${m.corners} px`); await openPart(ed, at.sec, at.id, "q_c"); await box(); c.is(`${at.slug}'s box`, await chosen(ed, `${BOX}/corners`), "Square"); }
+    }), T);
+    it("row 6, a thumb on the theme's Save", () => run(`1 row 6 the theme's Save under a thumb at ${width}`, async c => {
+      const p = await editor(s, width); c.look(p); await p.setViewportSize({ width, height: 844 }); await go(p, `${EDITOR}/admin/leadgen/themes?theme=${theme}`);
+      await eyes(p, '[data-insp-screen="part-defaults"]').click(); await tab(p, "Short messages"); await option(p, "part-defaults/short-messages/corners", "Rounded");
+      const free = await eyes(p, "[data-insp-host-save]").evaluate((e: any) => { // the best share of the button that can be reached, however the page is scrolled
+        const g = e.ownerDocument.defaultView, d = e.ownerDocument; let best = 0, over = "";
+        for (let y = 0; y <= d.documentElement.scrollHeight; y += 40) { g.scrollTo(0, y); const r = e.getBoundingClientRect(); let n = 0;
+          for (let i = 1; i < 10; i++) for (let k = 1; k < 10; k++) { const t = d.elementFromPoint(r.x + r.width * i / 10, r.y + r.height * k / 10); if (t && e.contains(t)) n++; else over = t?.closest("a,nav,aside")?.textContent.trim().replace(/\s+/g, " ").slice(0, 30) ?? over; }
+          best = Math.max(best, n / 81); if (g.scrollY < y) break; }
+        return { best: Math.round(best * 100), over }; });
+      c.note(JSON.stringify(free)); c.ok("Save can be pressed (per cent of it that is free, and what lies over it)", free.best >= 90, free); await p.context().close();
     }), T);
     it("row 10", () => run(`1 row 10 at ${width}`, async c => {
       await s.section(`Pop-up ${width}`, [text("x", "Wait"), go_on("x_go")], { display_mode: "popup" });
