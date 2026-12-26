@@ -30,24 +30,28 @@ describe.skipIf(!hasBrowser)("T48.3 a trial that is paid, on a page with two Che
     const thanked = side.sent.length, prices = (from: number, to?: number) => side.sent.slice(from, to).map(one => one.line).filter(line => /^GET (\/v1\/(prices|plans|products|coupons)|app\/stripe\/plans)|create_preview/.test(line));
     const own = () => [...(side as any).subs.values()].map((sub: any) => ({ canceled: sub.canceled, card: sub.intent.status })); // eslint-disable-line @typescript-eslint/no-explicit-any
 
-    async function paidPage(how: string, from: number) {
-      // The first page asks for the email again where the visit starts over.
-      const said = async () => String(await page.evaluate(() => (globalThis as any).document.body.innerText)); // eslint-disable-line @typescript-eslint/no-explicit-any
-      const email = page.locator("input[type=email]:visible").first();
-      const come = await s.until(one => one.text.includes(SUCCESS), from, 8000) || await email.isVisible();
-      if (!come) throw new Error(`${how}: no '${SUCCESS}'; at ${page.url().split("?")[0]}, ${s.moments.length - from} changes; ${s.story()}`);
-      const again = await email.isVisible();
-      if (again) { await s.enter(); await expect.poll(said, { timeout: 15_000, message: how }).toContain(SUCCESS); }
-      await page.waitForTimeout(1500);
-      const now = s.moments.at(-1)!, words = now.text.join(" | ");
-      console.log(`T48 | T48.3 ${name}, ${how}${again ? ", through the first page" : ""} | ${words}`);
-      expect.soft({ how, success: words.split(SUCCESS).length - 1, line: now.line, crossed: now.crossed, pay: await page.locator(".lg-dyn-pay-submit:visible").count(), plans: await page.locator("[data-l9-plan]:visible").count(), money: /\$\d/.test(words) })
-        .toEqual({ how, success: 1, line: "", crossed: [], pay: 0, plans: 0, money: false });
-      return page.screenshot({ path: `${process.env.HAND_PICTURES ?? "/tmp"}/paid-${name.replace(/\W+/g, "-")}-${how}.png` });
+    /** What the page says once it is quiet; nowhere may it sell again. The first page asks for the email where the visit starts over. */
+    async function look(how: string) {
+      await page.waitForTimeout(2500);
+      const email = page.locator("input[type=email]:visible").first(), first = await email.isVisible();
+      if (first) { await s.enter(); await page.waitForTimeout(3000); }
+      const now = s.moments.at(-1)!, words = now.text.join(" | "), success = words.split(SUCCESS).length - 1;
+      console.log(`T48 | T48.3 ${name}, ${how}${first ? ", through the first page" : ""} | ${words}`);
+      expect.soft({ how, line: now.line, crossed: now.crossed, pay: await page.locator(".lg-dyn-pay-submit:visible").count(), plans: await page.locator("[data-l9-plan]:visible").count(), money: /\$\d/.test(words) })
+        .toEqual({ how, line: "", crossed: [], pay: 0, plans: 0, money: false });
+      await page.screenshot({ path: `${process.env.HAND_PICTURES ?? "/tmp"}/paid-${name.replace(/\W+/g, "-")}-${how.replace(/\W+/g, "-")}.png` });
+      return { success, thanks: now.text.includes(THANKS) };
     }
     expect(end.text).toContain(THANKS);
-    const back = s.moments.length; await page.getByRole("button", { name: "Back", exact: true }).filter({ visible: true }).first().click(); await paidPage("Back", back);
-    const again = s.moments.length; await page.reload(); await paidPage("reload", again);
+    // Back never leads from the thank-you screen into a paid checkout: an older rule ("keeps Back within paid screens").
+    await page.getByRole("button", { name: "Back", exact: true }).filter({ visible: true }).first().click();
+    expect.soft(await look("Back")).toEqual({ success: 0, thanks: true });
+    await page.reload(); await look("reload");
+    // So the paid checkout is reached as a returning buyer does: the address opened again in the same tab.
+    await page.goto(page.url());
+    expect.soft(await look("opened again")).toEqual({ success: 1, thanks: false });
+    await page.reload();
+    expect.soft(await look("opened again, reload")).toEqual({ success: 1, thanks: false });
 
     const late = prices(paidAt, thanked), after = prices(thanked);
     console.log(`T48 | T48.3 ${name}, requests | ${JSON.stringify({ late, after, posts: posts.slice(postsAt), subscriptions: own(), charges: side.charges, trouble: s.trouble, unknown: side.unknown })}`);
