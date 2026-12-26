@@ -9,7 +9,7 @@ import { testVisitSecret } from "../../../../public/leadgen/dynamic/shared/test-
 import { idSelector, parseJsonColumn, type AdminContext } from "../../offers-handlers";
 import type { RuleBuilderField } from "../../rule-fields";
 
-const MAX_SETTINGS_BYTES = 64 * 1024;
+export const MAX_SETTINGS_BYTES = 64 * 1024;
 type Activation = { domain: string; slug: string | null };
 
 declare module "hono" {

@@ -5210,6 +5210,8 @@ ${ENGINE_WAY_SCRIPT}
         liveCount = usageRequest = null; while (choices.firstChild) { choices.removeChild(choices.firstChild); }
         notice.hidden = true;
         function finishCopy() {
+          // The server stored the copy's Flow and Progress entries together with the replacement.
+          if (body.screen_settings_inherited) { return openCopy(); }
           // Usage includes a quote-wide row when its settings reference the original.
           if (!uses.some(function (used) { return !used.variant_public_id; })) { return openCopy(); }
           return copyProviders['quote-area:flow'].inheritScreen(original).then(function () {
@@ -5494,7 +5496,7 @@ ${ENGINE_WAY_SCRIPT}
       }
     }
   };
-  // The server copies no setting of the quote with a section. In the panels screenId stands for the copy: it gets entries of its own, all others stay.
+  // The server gives a copy its Flow and Progress entries (section-copy-settings.ts) unless a check refuses them. In the panels screenId stands for the copy: it gets entries of its own, all others stay.
   var copyProviders = {};
   function copyRecord(record, stored, paths, from) {
     var to = state.public_id, counter = stored.counter || {}, steps = stored.sections || {}, old = steps.segments || [];

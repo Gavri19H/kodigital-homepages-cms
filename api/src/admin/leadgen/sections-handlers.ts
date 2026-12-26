@@ -59,6 +59,7 @@ import type { EffectiveFrameConfig } from "../../public/leadgen/designs/frames";
 import { evictVariantPublishKv } from "../../public/leadgen/invalidate";
 import { cacheExecutionCtx } from "../../public/html-pipeline";
 import { copyNames, isCopyId, partsOf, questionNames, renamedColumns, type CopyNames } from "./section-copy-identity";
+import { readCopySettings, type CopySettings } from "./section-copy-settings";
 import { SECTION_CHANGED_MESSAGE, sectionGuardColumns, sectionPartsFor, sectionPartsMatch, sectionRevision } from "./section-revision";
 import { leadgenPublicChange } from "../../edge/leadgen-change";
 // v3.1 §10.6/§12: the preview theme_id override re-uses the SAME PURE
@@ -2144,7 +2145,7 @@ export async function prepareSectionDuplicate(
   return { publicId, statements, copied: { available_offers: availableOfferRows.length, answer_maps: answerMapRows.length } };
 }
 
-type SectionCopyVariant = Pick<LeadgenFunnelVariantRow, "id" | "public_id" | "content_version">;
+type SectionCopyVariant = Pick<LeadgenFunnelVariantRow, "id" | "public_id" | "content_version"> & { quote_id: number };
 
 // pushPageCloneStatements (quotes-handlers.ts:4324) remaps these same three
 // references: case targets, the default target and A/B allocation targets.
@@ -2168,6 +2169,7 @@ function remappedSlotTargets(raw: string | null, fromId: number, toId: number): 
 
 async function commitSectionSwap(
   c: AdminContext, variant: SectionCopyVariant, fromId: number, toId: number, copy: D1PreparedStatement[],
+  settings: CopySettings | null,
 ) {
   const db = c.env.DB;
   const slots = await db.prepare(`SELECT s.id, s.rules_json, s.ab_allocations_json
@@ -2194,14 +2196,22 @@ async function commitSectionSwap(
     }
   }
 
+  const settingsWrites = (settings?.writes ?? []).map(({ area, json }) =>
+    db.prepare("UPDATE leadgen_dyn_quote_settings SET json = ?, updated_at = datetime('now') WHERE quote_id = ? AND area = ?")
+      .bind(json, settings!.quoteId, area));
+  // Flow or Progress saved in another window since they were read: no bump, so the copy starts again from the new ones.
+  const settingsStand = settings ? ["flow", "progress"].map((area, at) =>
+    ` AND (SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = ?4 AND area = '${area}') IS ?${at + 5}`).join("") : "";
+
   // Same commit order as commitLeadgenContentChange (offers-handlers.ts:124).
   // Keep the two UPDATE results for the exact counts from the committed swap.
   const results = await db.batch([
     db.prepare(`UPDATE leadgen_funnel_variants SET content_version = content_version + 1
       WHERE id = ?1 AND content_version = ?2 AND EXISTS
-        (SELECT 1 FROM leadgen_funnel_variant_sections WHERE variant_id = ?1 AND section_id = ?3)
-      RETURNING id`).bind(variant.id, variant.content_version, fromId),
-    ...copy, ...slotWrites,
+        (SELECT 1 FROM leadgen_funnel_variant_sections WHERE variant_id = ?1 AND section_id = ?3)${settingsStand}
+      RETURNING id`).bind(variant.id, variant.content_version, fromId,
+      ...(settings ? [settings.quoteId, settings.read.flow, settings.read.progress] : [])),
+    ...copy, ...slotWrites, ...settingsWrites,
     db.prepare("UPDATE leadgen_funnel_variant_sections SET section_id = ? WHERE variant_id = ? AND section_id = ?")
       .bind(toId, variant.id, fromId),
     db.prepare("UPDATE leadgen_funnel_rules SET target_section_id = ? WHERE variant_id = ? AND target_section_id = ?")
@@ -2230,7 +2240,8 @@ export async function duplicateSectionHandler(c: AdminContext): Promise<Response
   }
   return retryCloneIdConflict(c, async () => {
     const variant = forVariant === undefined ? null : await c.env.DB.prepare(
-      "SELECT id, public_id, content_version FROM leadgen_funnel_variants WHERE public_id = ?",
+      `SELECT v.id, v.public_id, v.content_version, f.quote_id
+       FROM leadgen_funnel_variants v JOIN leadgen_funnels f ON f.id = v.funnel_id WHERE v.public_id = ?`,
     ).bind(forVariant).first<SectionCopyVariant>();
     if (forVariant !== undefined && !variant) return c.json({ error: "Funnel version not found." }, 404);
     const src = await resolveSectionRow(c.env.DB, c.req.param("id") ?? "");
@@ -2256,13 +2267,16 @@ export async function duplicateSectionHandler(c: AdminContext): Promise<Response
       if (asks) own = await withOwnQuestions(c, src, copyId, group);
     }
     const { publicId, statements, copied } = await prepareSectionDuplicate(c.env.DB, src, toSectionId, name, variant !== null, own);
-    let swapped;
+    let swapped, inherited;
     if (variant) {
       // Slice 3.1c: the copy takes the section's place on this version.
+      const settings = await readCopySettings(c.env.DB, { variantId: variant.id, quoteId: variant.quote_id, from: src, to: publicId });
+      inherited = !!settings?.writes.length;
       const refused = await engineSwitchRefusal(c.env, { placed: [{ variantId: variant.id, replaces: src.id,
-        section: { ...src, id: toSectionId!, public_id: publicId, status: "active" } }] });
+        section: { ...src, id: toSectionId!, public_id: publicId, status: "active" } }],
+        ...(inherited && { quoteSettings: settings!.writes.map(write => ({ quoteId: variant.quote_id, ...write })) }) });
       if (refused) return c.json(refused, 409);
-      swapped = await commitSectionSwap(c, variant, src.id, toSectionId!, statements);
+      swapped = await commitSectionSwap(c, variant, src.id, toSectionId!, statements, settings);
     } else await c.env.DB.batch(statements);
 
     const dup = await resolveSectionRow(c.env.DB, publicId);
@@ -2273,6 +2287,7 @@ export async function duplicateSectionHandler(c: AdminContext): Promise<Response
       copied,
       not_copied: ["analytics"],
       ...(swapped && { swapped }),
+      ...(inherited && { screen_settings_inherited: true }),
     }, 201);
   });
 }
