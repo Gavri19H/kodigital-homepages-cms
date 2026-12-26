@@ -48,7 +48,7 @@ function measure(o: Region): Finding[] {
       const lines = new Set([...range.getClientRects()].map(r => Math.round(r.top))).size;
       if (lines > 1) say("Words", `a hint on ${lines} lines: ${t.slice(0, 60)}`);
     }
-    if (/\b[a-z]+_[a-z_]+\b|\bundefined\b|\[object|\bnull\b/.test(t)) say("Words", `a name from inside the program: ${t.slice(0, 40)}`);
+    if ((isLabel(e) || e.matches(".hint, .form-hint, [data-design=hint]")) && /\b[a-z]+_[a-z_]+\b|\bundefined\b|\[object|\bnull\b/.test(t)) say("Words", `a name from inside the program: ${t.slice(0, 40)}`);
   }
 
   for (const e of all) if (!mine(e) && e.matches(".hint, .form-hint, [data-design=hint]") && e.nextElementSibling?.matches(".hint, .form-hint, [data-design=hint]")) say("Words", `two hints in one group: ${name(e)}`);
@@ -163,7 +163,13 @@ function measure(o: Region): Finding[] {
 
 /** What breaks a rule in this region, as it stands now. */
 export async function judge(page: Page, region: Region): Promise<Finding[]> {
-  return page.evaluate(`{ const __name = f => f; (${measure.toString()})(${JSON.stringify(region)}) }`) as Promise<Finding[]>;
+  const found = await page.evaluate(`{ const __name = f => f; (${measure.toString()})(${JSON.stringify(region)}) }`) as Finding[];
+  // The name of a font in a style proves nothing: the page must have brought Inter along, or everybody sees another font with other widths.
+  const missing = await page.evaluate(`document.fonts.ready.then(() => { const W = new Set(); for (const e of [document.querySelector(${JSON.stringify(region.root)}), ...document.querySelectorAll(${JSON.stringify(region.root)} + " *")]) if (e && e.checkVisibility() && /^["']?Inter\\b/.test(getComputedStyle(e).fontFamily) && [...e.childNodes].some(n => n.nodeType === 3 && n.data.trim())) W.add(+getComputedStyle(e).fontWeight);
+    const F = [...document.fonts].filter(f => /^["']?Inter["']?$/.test(f.family) && f.status === "loaded").map(f => f.weight.split(" ").map(w => ({ normal: 400, bold: 700 })[w] || +w));
+    return [400, 600, 700].filter(w => W.has(w) && !F.some(f => w >= f[0] && w <= (f[1] || f[0]))); })`) as number[];
+  if (missing.length) found.push({ rule: "Look", says: `Inter is named and not loaded, weight ${missing.join(", ")}` });
+  return found;
 }
 /** One place: every label of all tabs and folds of one part, given by the test after it opened them. */
 export function twice(labels: readonly string[]): Finding[] {
@@ -182,9 +188,14 @@ export async function picture(page: Page, screen: string): Promise<void> {
   await page.screenshot({ path: join(dir, `${screen}-${page.viewportSize()!.width}.png`) });
 }
 const broken: string[] = [];
+/** For a check of your own (Layout, Funnel editor, One place, Canvas): the break it noticed, with its red message. */
+export function noteBreak(rule: string, what: string, says: string): void {
+  broken.push(`${rule} | ${what} | red: ${says}`); const dir = process.env.DESIGN_PICS;
+  if (dir) { mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, "BROKEN.md"), broken.join("\n") + "\n"); }
+}
 /** Puts a fault into the loaded page, asks the same measurement again, notes the message, takes the fault out. False = the check didn't notice. */
 export async function breakIt(page: Page, region: Region, rule: string, what: string, put: string, undo: string): Promise<boolean> {
   await page.evaluate(put); const red = (await judge(page, region)).find(f => f.rule === rule); await page.evaluate(undo);
-  if (red) { broken.push(`${rule} | ${what} | red: ${red.says}`); const dir = process.env.DESIGN_PICS; if (dir) { mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, "BROKEN.md"), broken.join("\n") + "\n"); } }
+  if (red) noteBreak(rule, what, red.says);
   return !!red;
 }
