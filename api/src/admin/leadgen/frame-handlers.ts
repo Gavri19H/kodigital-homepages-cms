@@ -277,7 +277,15 @@ export async function putFunnelFrameHandler(c: AdminContext): Promise<Response> 
   }
 
   const cleared = Array.isArray(body.cleared) ? body.cleared.filter(path => typeof path === "string") : [];
-  const themeJson = await frameLooksThrough(c, funnel, raw, cleared);
+  let themeJson: string | undefined;
+  try {
+    themeJson = await frameLooksThrough(c, funnel, raw, cleared);
+  } catch (error) {
+    // An invalid item can stop look planning before the normal frame check.
+    const validation = validateFrameConfig(frameForValidation(raw, funnel.theme_json));
+    if (!validation.config) return c.json({ error: "Validation failed", problems: validation.problems }, 400);
+    throw error;
+  }
   const view = frameForValidation(raw, themeJson ?? funnel.theme_json);
 
   // 14 §14.3 save-time gate: error severity → 400 + §3.6 problems, nothing

@@ -610,16 +610,12 @@
       "not_on": ["frame_image"],
       "reader": "markup"
     },
-    "box.redirect_corners": {
+    "box.corner_preset": {
       "enum_per_role": { "info_card": ["theme", "square", "rounded"] },
       "reader": "markup"
     },
-    "size.brand_logo": {
-      "enum_per_role": { "brand_strip": ["s", "m", "l"] },
-      "reader": "markup"
-    },
-    "size.frame_image": {
-      "enum_per_role": { "frame_image": ["s", "m", "l"] },
+    "size.picture_step": {
+      "enum_per_role": { "brand_strip": ["s", "m", "l"], "frame_image": ["s", "m", "l"] },
       "reader": "markup"
     },
     "text.list_style": {
@@ -1044,11 +1040,11 @@
   "count": {
     "box": 31,
     "text": 14,
-    "size": 10,
+    "size": 9,
     "place": 21,
     "states": 152,
     "motion": 28,
-    "total": 256
+    "total": 255
   },
   "roles": [
     {
@@ -1442,13 +1438,13 @@
       "frame_background": ["place.variant"],
       "back_button": ["place.variant"],
       "legal_text": ["place.region"],
-      "info_card": ["box.redirect_corners"]
+      "info_card": ["box.corner_preset"]
     },
     "indexed_markup": [
       { "path": "footer.blocks.$row.list_style", "scope": "funnel", "role": "footer_row", "key": "text.list_style" },
       { "path": "props.bars.items.$row.colour", "scope": "part", "role": "chart_drawing", "key": "box.bar_colour" },
-      { "path": "brand_logos.items.$row.size", "scope": "funnel", "role": "brand_strip", "key": "size.brand_logo" },
-      { "path": "images.$row.size", "scope": "funnel", "role": "frame_image", "key": "size.frame_image" },
+      { "path": "brand_logos.items.$row.size", "scope": "funnel", "role": "brand_strip", "key": "size.picture_step" },
+      { "path": "images.$row.size", "scope": "funnel", "role": "frame_image", "key": "size.picture_step" },
       { "path": "free_text.$row.align", "scope": "funnel", "role": "body_text", "key": "place.frame_align" }
     ],
     "indexed_note": "Only approved path, scope, role and key combinations may store {items: {<canonical zero-based index>: <one value of this markup key>}}. An item index never becomes a look key."
@@ -1466,6 +1462,8 @@
     "motion": "see motion.reader"
   },
   "v2_notes": {
+    "size.picture_step": "Each brand logo and frame image uses its own small, medium or large size.",
+    "box.corner_preset": "The redirect banner follows the theme or uses square or rounded corners.",
     "box.visible": "false = the element is not drawn (display none); absent = as today",
     "place.bleed": "the element reaches its container's edge (no inner padding on that side)"
   },

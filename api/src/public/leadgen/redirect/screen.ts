@@ -75,9 +75,9 @@ export async function loadRedirectLook(
     const design = getFunnelDesign(resolved.variant.funnel_design_id);
     // Restore only the banner setting on the funnel layer. A variant still has the final say.
     const looks = funnelLooksOf(source.theme_json);
-    if (source.frame_config_json && looks?.info_card?.["box.redirect_corners"] != null) {
+    if (source.frame_config_json && looks?.info_card?.["box.corner_preset"] != null) {
       const frame = JSON.parse(source.frame_config_json);
-      const shown = markupRecord(frame, looks, rowsForKey("info_card", "box.redirect_corners"));
+      const shown = markupRecord(frame, looks, rowsForKey("info_card", "box.corner_preset"));
       if (shown !== frame) source.frame_config_json = JSON.stringify(shown);
     }
     const composition = resolveFrameComposition(source, design, themeRecord);

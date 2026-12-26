@@ -11,18 +11,20 @@ type Obj = Record<string, unknown>;
 const mode = "box.bar_colour_mode", modePath = "props.dyn.chart.bar_colour";
 const cases = LOOK_SHAPE.field_forms!.indexed_markup.map(({ role, key, scope, path }) => {
   const original = MAP_ROWS.find(r => r.role === role && bindingEvidence(r)?.paths.includes(path))!;
-  const proof = bindingEvidence(original)!, part = scope === "part", image = role === "frame_image";
+  const proof = bindingEvidence(original)!, part = scope === "part", picture = key === "size.picture_step";
   const fields = [{ role, key, path }, ...(part ? [{ role, key: mode, path: modePath }] : [])];
   const row: MapRow = { ...original, kind: "look", look_kind: "value", look: fields.map(f => f.key), why: "",
     binding: { kind: "widget", owner: proof.owner, path: "", valueMap: [], owns: proof.paths, fields } };
   const [first, second, edit] = part ? ["accent", "success", "own_0abC12"] as const
-    : image ? ["left", "right", "center"] as const : ["ordered", "check", "unordered"] as const;
+    : picture ? ["s", "l", "m"] as const : role === "body_text" ? ["left", "right", "center"] as const : ["ordered", "check", "unordered"] as const;
   const leaf = path.split(".").at(-1)!, value = part ? "#0abC12" : edit;
   const item = (id: string, v?: string): Obj => ({ ...(part ? { label: id, value: { num: 1 } }
-    : image ? { id, alt: id } : { type: "list", items: [id] }), ...(v && { [leaf]: v }) });
+    : picture ? { id, alt: id, media_id: id }
+    : role === "body_text" ? { id, blocks: [{ type: "paragraph", text: id }] } : { type: "list", items: [id] }), ...(v && { [leaf]: v }) });
   const record = (list: unknown, looks?: Looks, bar_colour = "per_bar"): Obj => part
     ? { type: "Visual", question_id: "q", props: { kind: "bars", bars: { items: list }, dyn: { chart: { bar_colour } } }, ...(looks && { look: looks }) }
-    : image ? { images: list } : { footer: { blocks: list } };
+    : role === "brand_strip" ? { brand_logos: { enabled: true, layout: "grid", items: list } }
+    : role === "body_text" ? { free_text: list } : role === "frame_image" ? { images: list } : { footer: { blocks: list } };
   const look = (items: Obj) => ({ [role]: { [key]: { items } } });
   function save(list: unknown, change: { control: { id: string; value: unknown; row?: number; path?: string } } |
     { role: string; changes: LookChanges }, looks?: Looks, bar?: string, rows = [row]) {

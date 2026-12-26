@@ -248,6 +248,9 @@ const markup = (prop: string, drawings: Record<string, string>, frameItem?: stri
     const value = (v.items as LookValues)[el.item];
     // An edit to one list or picture must leave its siblings as they were.
     if (value === undefined) return baseline(el, c)?.[prop] ?? "missing original item";
+    if (prop === "picture dimensions" && el.role === "brand_strip") {
+      return ({ s: "24px", m: "32px", l: "48px" })[String(value)];
+    }
     if (prop === "frame alignment" && el.role === "body_text") return String(value);
     return drawings[String(value)] ?? "unknown item drawing";
   },
@@ -380,10 +383,8 @@ export const EXPECT: Readonly<Record<string, Check>> = {
   "text.italic": one("font-style", [true, false], v => v === true ? "italic" : "normal"),
   "text.decoration": one("text-decoration-line", ["underline", "strike"], v => ({ none: "none", underline: "underline", strike: "line-through" })[String(v)] ?? String(v)),
   "text.align": one("text-align", ["right", "center"], v => String(v)),
-  "box.redirect_corners": markup("banner radius", { square: "0px", rounded: "24px" }),
-  "size.brand_logo": markup("logo height limit", { s: "24px", m: "32px", l: "48px" },
-    ".lg-frame-brand-logos .lg-logo-strip-img"),
-  "size.frame_image": markup("picture dimensions", { s: "96x96", m: "160x160", l: "240x240" },
+  "box.corner_preset": markup("banner radius", { square: "0px", rounded: "24px" }),
+  "size.picture_step": markup("picture dimensions", { s: "96x96", m: "160x160", l: "240x240" },
     ".lg-frame-image[data-image-id]"),
   "text.list_style": markup("footer list markers", {
     unordered: "bullets", ordered: "numbers", check: "check marks",
@@ -1089,7 +1090,7 @@ export function measureInPage(arg: MeasureArg): Measured[] {
       if (p === "part row") { css[p] = partRow(el); continue; }
       if (p === "position in frame or answer") { css[p] = region(el); continue; }
       if (p === "frame alignment") { css[p] = frameAlign(el); continue; }
-      if (p === "logo height limit") { css[p] = hasArea(el) ? style(el, "max-height") : ""; continue; }
+      if (p === "picture dimensions" && arg.role === "brand_strip") { css[p] = hasArea(el) ? style(el, "max-height") : ""; continue; }
       if (p === "picture dimensions") {
         const img = el.querySelector(".lg-frame-image-img");
         const box = hasArea(img) && img.getBoundingClientRect();
@@ -1750,8 +1751,10 @@ export async function checkLoad({ page, role, draw, first, predecessor, partLook
       arg.elements.push({ part: "frame", selector, pseudo: "", only: [key], props: [...check.props] });
     }
     if (field?.scope !== "funnel" || !check.frameItem) continue;
+    const selector = key === "size.picture_step" && role.id === "brand_strip"
+      ? ".lg-frame-brand-logos .lg-logo-strip-img" : check.frameItem;
     const items = [...itemMembers(frame, field.path)].map(({ index, item }) => ({ index, id: item.id }));
-    arg.elements.push({ part: "frame", selector: check.frameItem, pseudo: "", only: [key], props: [...check.props], items });
+    arg.elements.push({ part: "frame", selector, pseudo: "", only: [key], props: [...check.props], items });
   }
   const frameItems = (key: string) => arg.elements.find(e => e.items && e.only?.includes(key))?.items;
 

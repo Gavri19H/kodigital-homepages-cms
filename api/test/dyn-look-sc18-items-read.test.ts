@@ -15,6 +15,15 @@ const cases = [
   { path: "props.bars.items.$row.colour", scope: "part", role: "chart_drawing", key: "box.bar_colour",
     list: [{ colour: "accent" }, { label: "middle" }, { colour: "own_0abC12" }, null, { colour: "#123456" }],
     first: "accent", last: "#0abC12", edit: "#De1234" },
+  { path: "brand_logos.items.$row.size", scope: "funnel", role: "brand_strip", key: "size.picture_step",
+    list: [{ size: "s" }, { alt: "middle" }, { size: "l" }, null, { size: "bad" }],
+    first: "s", last: "l", edit: "m" },
+  { path: "images.$row.size", scope: "funnel", role: "frame_image", key: "size.picture_step",
+    list: [{ size: "s" }, { alt: "middle" }, { size: "l" }, null, { size: "bad" }],
+    first: "s", last: "l", edit: "m" },
+  { path: "free_text.$row.align", scope: "funnel", role: "body_text", key: "place.frame_align",
+    list: [{ align: "left" }, { id: "middle" }, { align: "right" }, null, { align: "bad" }],
+    first: "left", last: "right", edit: "center" },
 ] as const;
 
 const writers = bindingCensus([]).members.flatMap(c => {
@@ -29,14 +38,16 @@ function example(c: typeof cases[number], list: unknown = c.list, bar_colour = "
   const row: MapRow = { ...original, kind: "look", look_kind: "value", role, look: fields.map(f => f.key), why: "",
     binding: { kind: "widget", owner: proof.owner, path: "", owns: proof.paths, valueMap: [], fields } };
   const record = scope === "part" ? { props: { bars: { items: list }, dyn: { chart: { bar_colour } } } }
-    : { footer: { blocks: list } };
+    : role === "brand_strip" ? { brand_logos: { items: list } }
+    : role === "frame_image" ? { images: list }
+    : role === "body_text" ? { free_text: list } : { footer: { blocks: list } };
   const src: StoredLooks = { rows: [row], old: scope === "part" ? { part: { node: record } } : { funnel: { frame: record } } };
   const scalar = scope === "part" ? { [mode.key]: bar_colour } : {};
   return { row, record, src, scalar };
 }
 
 it("projects every offered list at its authored indices and catches a broadcast to both siblings", () => {
-  expect(writers).toHaveLength(3); // The inspector still writes image alignment alongside the two offered lists.
+  expect(writers).toHaveLength(6); // Image alignment also has a writer.
   expect(LOOK_SHAPE.field_forms?.indexed_markup).toEqual(cases.map(({ path, scope, role, key }) => ({ path, scope, role, key })));
   for (const c of cases) {
     const { row, record, src, scalar } = example(c);
@@ -113,7 +124,7 @@ it("rejects wrong owners, paths, roles and keys before reading a list, including
     for (const { binding } of quotes) check(binding.owner, binding.path);
     check(row.binding.owner, c.path + ".extra");
     check(row.binding.owner, c.path.replace("$row", "0"));
-    check(row.binding.owner, c.path, "brand_strip");
+    check(row.binding.owner, c.path, c.role === "brand_strip" ? "frame_image" : "brand_strip");
     check(row.binding.owner, c.path, c.role, "text.align");
     check(row.binding.owner, c.path, c.role, c.key + "@desktop");
     check(row.binding.owner, c.path, c.role, c.key, []);
