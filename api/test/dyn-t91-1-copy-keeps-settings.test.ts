@@ -56,7 +56,7 @@ const area = (at: Place, name: string): Obj => {
 /** The four settings the store holds for a section. */
 function four(at: Place, section: string) {
   const screen = (area(at, "flow").screens ?? []).find((s: Obj) => s.section === section) ?? {};
-  const hidden = JSON.stringify(area(at, "progress").sections?.hide_on ?? []).includes(section) || /hid|off|none/.test(String(screen.progress ?? ""));
+  const progress = area(at, "progress"), hidden = [progress.counter?.bar_hide_on, progress.sections?.hide_on].some(list => (list ?? []).includes(section));
   return { counter: screen.counter_number ?? null, logo: screen.logo_align ?? null, progress: hidden ? "hidden" : "as the funnel", report: screen.report_name ?? null };
 }
 const copies = (at: Place) => rows(kit, "SELECT public_id FROM leadgen_sections WHERE id > ?", at.last).map(r => String(r.public_id));
