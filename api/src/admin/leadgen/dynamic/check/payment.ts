@@ -136,11 +136,12 @@ export const paymentKeys: CheckRule = async (model: CheckModel, ctx) => {
 // any source passed in silence.
 export const checkoutNotConnected: CheckRule = async (model, ctx) => {
   const findings: CheckFinding[] = [];
-  const splits = new Map<string, readonly string[]>();
-  async function problemsOf(source: unknown): Promise<readonly string[]> {
-    if (!isRecord(source)) return ["This checkout has no offer, so visitors cannot buy here. Pick one under “Offer from”."];
+  type Problems = { level: CheckLevel; messages: readonly string[] };
+  const splits = new Map<string, Problems>();
+  async function problemsOf(source: unknown): Promise<Problems> {
+    if (!isRecord(source)) return { level: "warning", messages: ["This checkout has no offer, so visitors cannot buy here. Pick one under “Offer from”."] };
     const id = source.auction;
-    if (typeof id !== "string" || !id) return [];
+    if (typeof id !== "string" || !id) return { level: "warning", messages: [] };
     const known = splits.get(id);
     if (known) return known;
     const { readAuction } = await import("../l8/auction-handlers");
@@ -149,9 +150,11 @@ export const checkoutNotConnected: CheckRule = async (model, ctx) => {
     const offers = split?.status === "active" ? split.members.filter(member => member.status === "active") : [];
     // An offer with no share gets nobody unless a rule sends them, so its missing keys say nothing yet.
     const keys = await Promise.all(offers.filter(member => member.share > 0).map(member => paymentKeyProblem(member.offer, ctx)));
-    const problems = !offers.length
+    const messages = !offers.length
       ? [`No active offer in the split this checkout uses${split ? ` (${split.name})` : ""}, so visitors cannot buy here.`]
       : keys.flatMap(problem => problem ? [`${problem}: visitors the split sends to it cannot pay.`] : []);
+    // One offer with keys still sells. Without any, nobody the split serves can pay.
+    const problems: Problems = { level: keys.length && keys.every(Boolean) ? "block" : "warning", messages };
     splits.set(id, problems);
     return problems;
   }
@@ -159,8 +162,9 @@ export const checkoutNotConnected: CheckRule = async (model, ctx) => {
     const checkouts: CheckNode[] = [];
     walkNodes(nodes, node => { if (node.type === "Checkout") checkouts.push(node); });
     for (const [index, node] of checkouts.entries()) {
-      for (const [n, message] of (await problemsOf(node.props?.source)).entries()) {
-        findings.push({ rule: "checkout_not_connected", level: "warning", message, section, qid: node.question_id, tab: "content",
+      const { level, messages } = await problemsOf(node.props?.source);
+      for (const [n, message] of messages.entries()) {
+        findings.push({ rule: "checkout_not_connected", level, message, section, qid: node.question_id, tab: "content",
           key: `checkout_not_connected.${section}.${node.question_id || `#${index + 1}`}.${n}` });
       }
     }
