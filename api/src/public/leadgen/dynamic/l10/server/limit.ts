@@ -1,5 +1,5 @@
 // Port of the live payment Worker's payment-worker/src/ratelimit.ts: Cloudflare's native rate-limit
-// binding PAY_RATE_LIMIT (wrangler.toml: limit 30, period 60), keyed only on cf-connecting-ip,
+// binding PAY_RATE_LIMIT (wrangler.toml: limit 30, period 60), keyed by IP with a separate allowance for price reads,
 // allowing the request when the binding is absent, the IP is missing, or the limiter fails.
 
 export interface RateLimitEnv {
@@ -21,6 +21,7 @@ function allowWhenUnavailable(reason: RateLimitUnavailableReason): undefined {
 export async function enforcePaymentRateLimit(
   request: Request,
   env: RateLimitEnv,
+  path: string,
 ): Promise<Response | undefined> {
   const limiter = env.PAY_RATE_LIMIT;
   if (limiter === undefined || typeof limiter.limit !== "function") {
@@ -34,7 +35,7 @@ export async function enforcePaymentRateLimit(
 
   let outcome: RateLimitOutcome;
   try {
-    outcome = await limiter.limit({ key: clientIp });
+    outcome = await limiter.limit({ key: path === "pay/regular-prices" ? "prices:" + clientIp : clientIp });
   } catch {
     return allowWhenUnavailable("limiter-error");
   }

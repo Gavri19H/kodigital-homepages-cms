@@ -516,10 +516,15 @@ export interface Setup {
     single: boolean;
     paypro: boolean;
     /** T50: a visitor identified only by the email question, with the offer's own plan. */
-    emailOffer?: { name: string; product: string; ref: string };
+    emailOffer?: {
+      name: string; product: string; ref: string;
+      /** T63 supplies the complete product list and its matching stand-ins. */
+      catalogue?: { products: Fields[]; side: PriceSide; app: boolean };
+    };
+    separatePages?: boolean;
     /** Before the worker runs. A handled request may deliberately have no response or no final byte. */
     intercept?(request: Request, response: ServerResponse): Promise<"handled" | void>;
-    sections(offer: string, first: string, second?: string): {
+    sections(offer: string, first: string, second?: string, third?: string): {
       welcome: unknown[]; checkout: { name: string; components: unknown[] }[]; thanks: unknown[];
     };
     reply(path: string, status: number, body: Buffer): Promise<"drop" | void>;
@@ -579,6 +584,7 @@ export async function openShop(setup: Setup): Promise<Shop> {
   const sqlite = createDb();
   const host = "shop.t07.test";
   const emailOffer = setup.checkout?.emailOffer;
+  const catalogue = emailOffer?.catalogue;
   const signedOut = !!(emailOffer || setup.checkout?.registration);
   const env = { ...sqliteEnv(sqlite), LEADGEN_CONFIG_SIGNING_KEY: "t07-fixture", CACHE: memoryKv(),
     ...(signedOut && { CLOUDFLARE_CF_FETCH_ENABLED: "false" }) } as unknown as Env;
@@ -594,7 +600,7 @@ export async function openShop(setup: Setup): Promise<Shop> {
   if (custom) { plan.name = emailOffer?.product ?? "A"; other.name = "B"; }
   if (emailOffer) plan.ref = emailOffer.ref;
   const singlePlan = setup.balance || setup.terminalCheckout || custom?.single;
-  const side = new PriceSide(singlePlan ? [plan] : setup.addon ? [plan, other, extra] : [plan, other], setup.balance, buyer);
+  const side = catalogue?.side ?? new PriceSide(singlePlan ? [plan] : setup.addon ? [plan, other, extra] : [plan, other], setup.balance, buyer);
   const answer = custom ? async (request: Request) => {
     const copy = request.clone();
     const response = await side.answer(request);
@@ -625,7 +631,7 @@ export async function openShop(setup: Setup): Promise<Shop> {
       provider_ref: provider === "stripe" ? row.ref : registration ? "9900001" : row === extra ? "99000009" : "9900000" + row.weeks, ...(!custom && row.weeks !== 1 && { plan_type_label: row.weeks + "_week" }), labels: [], ...(row === other && { renews_into: "new_1" }) });
     const saved = await ok(sqlite, "POST", "/dyn/l8/offers", {
       name: emailOffer?.name ?? (registration ? (provider === "stripe" ? "Four" : "Shop") : setup.balance ? "Shop" : provider + " shop"), provider, mode: "test", status: "active",
-      products: [product(plan, typed, "new_1"), ...(singlePlan ? [] : [product(other, half ? other.price : { regular: setup.weekTyped ?? setup.week ?? OTHER_TYPED }, "new_2")]),
+      products: catalogue?.products ?? [product(plan, typed, "new_1"), ...(singlePlan ? [] : [product(other, half ? other.price : { regular: setup.weekTyped ?? setup.week ?? OTHER_TYPED }, "new_2")]),
         ...(setup.addon ? [{ ...product(extra, { regular: setup.addon.typed }, "new_3"), addon: true, plan_type_label: undefined }] : [])],
       price_lists: half && !half.link ? [{ key: "new_9", name: "Sale", kind: "sale", label: "SAVE {%}", items: [
         { product: "new_1", price_cents: 1249, provider_ref: SALE }, { product: "new_3", price_cents: 499, provider_ref: SALE },
@@ -633,7 +639,8 @@ export async function openShop(setup: Setup): Promise<Shop> {
       codes: { from_link: !!half?.link, items: [] },
       settings: { ...(half?.link && { promo_from_link: true }), wallets: { apple_pay: setup.wallet === true, google_pay: false }, currency: money, labels: [], ltv: { enabled: false, cache_seconds: 0, timeout_ms: 2000 } },
       label_settings: { static: { origin: "fixture" } },
-      payment_settings: emailOffer ? { identity: "email", plan_source: "offer" } : { identity: "app_account", plan_source: setup.source ?? "app_account", app_api_base: side.home, ltv: { enabled: false },
+      payment_settings: catalogue?.app ? { identity: "email", plan_source: "app_account", app_api_base: side.home }
+        : emailOffer ? { identity: "email", plan_source: "offer" } : { identity: "app_account", plan_source: setup.source ?? "app_account", app_api_base: side.home, ltv: { enabled: false },
         ...(provider === "paypro" && { paypro: { delivery: registration?.delivery ?? "iframe" }, ...(setup.payproOpens && { test_user_ids: [buyer.id] }) }), ...(fallback && { fallback_offer_id: fallback }) },
     });
     const keys = provider === "stripe"
@@ -652,7 +659,7 @@ export async function openShop(setup: Setup): Promise<Shop> {
   const terminal = setup.terminalCheckout, split = terminal === "split";
   const proceed = (id: string) => ({ type: "ContinueButton", question_id: id, props: { label: "Continue" } });
   const keyOf = async (name: string) => (await ok(sqlite, "GET", "/dyn/l8/offers/" + shown)).products?.find((row: Fields) => row.name === name)?.key;
-  const sections = custom?.sections(shown, await keyOf(plan.name), await keyOf("B"));
+  const sections = custom?.sections(shown, await keyOf(plan.name), await keyOf("B"), catalogue && await keyOf("C"));
   const welcome = await screen(signedOut ? "Email" : "Welcome", sections?.welcome ?? (terminal ? [words("shop_welcome", "Welcome to the shop."), proceed("shop_go")] : [setup.balance
     ? { type: "EmailInputQuestion", question_id: "shop_email", question_key: "email", internal_field: "email", answer_type: "string", required: true, props: { label: "Your email" } }
     : words("shop_welcome", "Four or twelve weeks."), { type: "ContinueButton", question_id: "shop_go", props: { label: "See the plans" } }]));
@@ -677,7 +684,7 @@ export async function openShop(setup: Setup): Promise<Shop> {
   for (const part of sections?.checkout ?? []) own.push(await screen(part.name, part.components));
   const quote = await ok(sqlite, "POST", "/quotes", { quote_name: "Shop", activity: "quote_funnel", verticals: ["life"] });
   await ok(sqlite, "PUT", "/variants/" + quote.funnels[0].variants[0].public_id, own.length ? {
-    pages: [own, [thanks]].map(page => ({ slots: page.map(section_id => ({ kind: "fixed", section_id })) })),
+    pages: [...(custom?.separatePages ? own.map(id => [id]) : [own]), [thanks]].map(page => ({ slots: page.map(section_id => ({ kind: "fixed", section_id })) })),
   } : terminal ? {
     pages: [{ slots: [checkout, ...(payPart ? [payPart] : [])].map(section_id => ({ kind: "fixed", section_id })) }],
   } : payPart ? {

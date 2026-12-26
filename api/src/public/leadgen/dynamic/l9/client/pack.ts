@@ -7,7 +7,7 @@ import { L4_KEYS, type ButtonAction } from "../../l4/shared/types";
 import { appendSpinner } from "../../l10/client/ui";
 import { EVENT_DYN_VARS, GLOBAL_ACCOUNT } from "../../shared/actions";
 import { SPAN_TOKEN_RE, type VarSpan } from "../../shared/variables";
-import { formattedAmount } from "../../l10/client/money";
+import { formattedAmount, majorAmount } from "../../l10/client/money";
 import {
   applyExtraList, canRetryOffer, choosePlan, chosenPlan, extraFor, initOfferPage, keyedValues,
   loadOffer, offerUnavailable, paymentInFlight, reportReachedOffer, setPaymentInFlight, subscribe, type OfferState,
@@ -76,6 +76,35 @@ function chargeOf(state: OfferState, product: OfferProduct): Charge | undefined 
     const view = totals.get(host);
     if (view?.charged !== undefined && view.product === product && view.current()) return view.charged;
   }
+}
+
+// Share reads only within this signed offer answer. A failed read can be retried on a later draw.
+const regularReads = new WeakMap<OfferAnswer, Map<string, Promise<number | undefined>>>();
+
+function readRegular(answer: OfferAnswer, id: string) {
+  let reads = regularReads.get(answer);
+  if (!reads) regularReads.set(answer, reads = new Map());
+  const cached = reads.get(id);
+  if (cached) return cached;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10_000);
+  const read = fetch("/lg/dyn/pay/regular-prices", {
+    method: "POST", headers: { "Content-Type": "application/json" }, signal: controller.signal,
+    body: JSON.stringify({ quote_id: engine.config.quote_id, offer_id: answer.offer.id, ticket: answer.ticket, product_ids: [id] }),
+  }).then(res => res.ok ? res.json() : undefined).then(prices => {
+    const price = prices?.[id];
+    const currency = price?.currency?.toUpperCase();
+    if (currency === answer.currency.code.toUpperCase() && Number.isSafeInteger(price.amount) && price.amount >= 0) {
+      return Math.round(majorAmount(price.amount, currency) * 100);
+    }
+  }).catch(() => undefined).then(cents => {
+    clearTimeout(timer);
+    if (cents === undefined) reads.delete(id);
+    return cents;
+  });
+  reads.set(id, read);
+  return read;
 }
 
 function watchCheckoutTimerLines(config: LgDynEngineApi["config"]) {
@@ -414,6 +443,7 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
     }
   });
 
+  let pickerRevision = 0;
   let repriced = false;
   let processing: HTMLElement | undefined;
   let waiting: Promise<unknown> | undefined;
@@ -560,7 +590,46 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
       if (purchased) payment.showSuccess(entered);
       if (!purchased && show.plans) {
         const picker = tapOpensCheckout ? state! : { ...state!, onPick: () => render(true) };
-        renderPlans(host, props, picker, variantLabel, format, { ...planOptions, charged: product ? chargeOf(state!, product) : undefined, activate: tapOpensCheckout ? openCheckout : undefined });
+        const revision = ++pickerRevision;
+        const needed = new Set<OfferProduct>();
+        const stripe = props.mode === "buy" && answer.offer.provider === "stripe";
+        const stillVisible = () => revision === pickerRevision && state!.answer === answer && current() && !payment.paid();
+        function covered() {
+          for (const view of state!.views.keys()) {
+            const form = totals.get(view);
+            if (form?.pays && form.product === product && form.current()) return true;
+          }
+          return false;
+        }
+        function plansOnly(form: boolean, prices?: Map<OfferProduct, number>) {
+          renderPlans(host, props, picker, variantLabel, format, {
+            ...planOptions, charged: product ? chargeOf(state!, product) : undefined,
+            activate: tapOpensCheckout ? openCheckout : undefined, refreshPrices: form || !!prices,
+            regular: stripe ? (row, selected) => {
+              if (selected && form) return row.regular_cents;
+              if (!prices) needed.add(row);
+              return prices?.get(row);
+            } : undefined,
+          });
+        }
+        plansOnly(false);
+        // Sibling payment parts can mount later in the same draw. Their pick belongs to
+        // prepare even when showTotal discarded a charge equal to the typed price.
+        if (needed.size) void Promise.resolve().then(() => {
+          if (!stillVisible()) return;
+          if (covered()) {
+            needed.clear();
+            plansOnly(true);
+          }
+          const prices = new Map<OfferProduct, number>();
+          for (const row of needed) {
+            void readRegular(answer, row.id).then(cents => {
+              if (cents === undefined || !stillVisible()) return;
+              prices.set(row, cents);
+              plansOnly(covered(), prices);
+            });
+          }
+        });
       }
       if (!purchased && product && (show.plans || product.trial_days)) {
         // The line, or a crossed price, can appear after the form was opened without its price.

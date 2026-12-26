@@ -88,6 +88,16 @@ it("shares thirty POSTs across routes and exempts the cross-site return from the
   expect(fetch).not.toHaveBeenCalled();
 });
 
+it("allows finalize after thirty regular price reads from the same IP", async () => {
+  for (let call = 0; call < 30; call++) {
+    expect((await request("regular-prices")).status).toBe(400);
+  }
+  expect(limiter.limit).toHaveBeenCalledTimes(30);
+  expect(limiter.limit).toHaveBeenLastCalledWith({ key: "prices:" + ip });
+  expect((await request("stripe/finalize")).status).toBe(400);
+  expect(limiter.limit).toHaveBeenLastCalledWith({ key: ip });
+});
+
 it("admits thirty concurrent POSTs for one IP and keeps a second IP independent", async () => {
   const responses = await Promise.all(Array.from({ length: 34 }, () => request(returnPath)));
   expect(responses.filter(res => res.status === 303)).toHaveLength(30);

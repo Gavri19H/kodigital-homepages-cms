@@ -19,7 +19,7 @@ async function paymentRequestGate(env: Env, request: Request, path: string): Pro
       } }, { status: 403, headers: { "Cache-Control": "no-store" } });
     }
   }
-  return enforcePaymentRateLimit(request, env);
+  return enforcePaymentRateLimit(request, env, path);
 }
 
 function paymentRoute(method: "GET" | "POST", path: string, handler: DynPublicRoute["handler"]): void {
@@ -40,6 +40,7 @@ function paymentRoute(method: "GET" | "POST", path: string, handler: DynPublicRo
 }
 
 export function register(): void {
+  paymentRoute("POST", "pay/regular-prices", async c => (await import("./server/regular-prices")).regularPrices(c));
   paymentRoute("POST", "pay/prepare", async c => (await import("./server/intent")).prepareHandler(c));
   paymentRoute("POST", "pay/stripe/intent", async c => (await import("./server/intent")).intentHandler(c));
   paymentRoute("POST", "pay/stripe/finalize", async c => (await import("./server/finalize")).finalizeHandler(c));
