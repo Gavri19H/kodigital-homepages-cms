@@ -7,7 +7,7 @@ import { API, EDITOR, editSection, openStage, type Obj, type Page, type Stage } 
 import { UNCHECKED, levelOf, rowsOf, sectionOf, withRows, wordsOf } from "./dyn-t119-reply";
 process.env.DESIGN_PICS ??= process.env.HAND_PICTURES;
 
-export const WALK = "Walk challenge (CMS build)", WALK_QUOTE = "lgq_01M99DB8M0K7Y53H7NS2S9TE17", W03 = "Walk 03 goals_intro", W38 = "Walk 38 paywall";
+export const WALK = "Walk challenge (CMS build)", W03 = "Walk 03 goals_intro", W38 = "Walk 38 paywall";
 export const LINE = {
   crashed: "One check didn't run. Press Check again.", notLoaded: "Checks not loaded. Press Check again.", none: "Nothing to fix here.", noName: "Section name missing. Enter a name.",
   other: "Changed in another window. Copy your change, reload, then save again.", unsure: "Save not confirmed. Try again.", email: "Buyers can't pay. Add an email question before the checkout.",
@@ -77,7 +77,8 @@ export const j = (x: unknown) => JSON.stringify(x);
 
 export async function startWorld(width: number, o: { bay?: boolean; clean?: boolean; older?: boolean; live?: boolean } = {}): Promise<World> {
   const s = await openStage({ seedOffers: true, runtimeAssets: true }), sections: Obj = {};
-  for (const r of s.db.prepare("SELECT public_id, section_name FROM leadgen_sections WHERE section_name LIKE 'Walk %'").all()) sections[r.section_name] = [r.public_id, WALK_QUOTE];
+  const walk = s.db.prepare("SELECT public_id FROM leadgen_quotes WHERE quote_name = ?").get(WALK).public_id;
+  for (const r of s.db.prepare("SELECT public_id, section_name FROM leadgen_sections WHERE section_name LIKE 'Walk %'").all()) sections[r.section_name] = [r.public_id, walk];
   const w = { s, width, sections, asked: [], change: null, fail: null, hold: null, held: [], save: null, inside: { own: 0, funnel: 0 } } as unknown as World;
   if (o.bay || o.clean || o.older) {
     const make = (name: string, words: string) => s.section(name, [{ type: "QuestionHeadline", question_id: `h_${name.toLowerCase()}`, bind: "section_headline" }, { type: "TextBlock", question_id: `t_${name.toLowerCase()}`, props: { role: "body", text: words } }, { type: "ContinueButton", question_id: `go_${name.toLowerCase()}`, props: { label: "Continue" } }], { vertical: "life" });

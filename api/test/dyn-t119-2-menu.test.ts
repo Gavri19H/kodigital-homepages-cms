@@ -7,7 +7,9 @@ let w: World;
 afterEach(async () => { await w?.close(); });
 const T = { timeout: 280_000 }, CALC = "The calculation “Daily goal” divides by zero";
 /** Five equal warnings about a calculation and a sixth with another key, on Walk 38. */
-const calc = (which: string, json: Obj) => which === "funnel" ? withRows(json, [...rowsOf(json), ...[1, 2, 3, 4, 5, 6].map(i => make({ words: CALC, key: i < 6 ? "calc-a" : "calc-b", section: w.sections[W38][0], part: "q_mxdwwxp5_dcef", rule: "calc" }))]) : json;
+/** Any part of Walk 38, read from the committed configuration. */
+const aPart = () => String(/"question_id":"([^"]+)"/.exec(String(Object.values(w.s.db.prepare("SELECT * FROM leadgen_sections WHERE public_id = ?").get(w.sections[W38][0])).find(v => String(v).includes('"question_id"'))))?.[1]);
+const calc = (which: string, json: Obj) => which === "funnel" ? withRows(json, [...rowsOf(json), ...[1, 2, 3, 4, 5, 6].map(i => make({ words: CALC, key: i < 6 ? "calc-a" : "calc-b", section: w.sections[W38][0], part: aPart(), rule: "calc" }))]) : json;
 const split = (id: string) => { const all = [...reply(w, "own"), ...reply(w, "funnel")], mine = [...reply(w, "own"), ...reply(w, "funnel").filter(r => sectionOf(r) === id)], rest = all.filter(r => !mine.includes(r)); return { mine: lines(mine), rest: lines(rest) }; };
 const count = (l: ReturnType<typeof lines>) => l.words.length + Object.keys(l.offers).length;
 /** Opened by hand, not by a finding: a fold that isn't there is said, never a stop. */
