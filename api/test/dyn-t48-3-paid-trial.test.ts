@@ -14,6 +14,7 @@ afterAll(closeBrowser, 30_000);
 describe.skipIf(!hasBrowser)("T48.3 a trial that is paid, on a page with two Checkouts", () => {
   it.each<[string, Order]>([
     ["checkout last, two whole Checkouts, F with the line and the crossed price", { plans: ["F"], twice: true, last: true }],
+    ["checkout last, two whole Checkouts, T with the line", { plans: ["T"], twice: true, last: true }],
     ["checkout last, Plans and line in one, Payment in the other, T", { plans: ["T"], apart: true, last: true }],
     ["a thank-you screen after it, two whole Checkouts, T with the line", { plans: ["T"], twice: true }],
   ])("%s: pay once, Back, reload", async (name, order) => {
@@ -63,4 +64,19 @@ describe.skipIf(!hasBrowser)("T48.3 a trial that is paid, on a page with two Che
     expect(after, "prices asked for after the payment").toEqual([]);
     expect(late.length, "price requests on their way at the payment: " + late.join(", ")).toBeLessThanOrEqual(1);
   }, 120_000);
+
+  it.each<[string, Order]>([["two whole Checkouts", { plans: ["T"], twice: true }], ["Plans and line in one, Payment in the other", { plans: ["T"], apart: true }]])("the step after the payment is refused, %s: the page doesn't sell again", async (name, order) => {
+    const s = shop = await openShop({ ...order, last: true, refused: true, back: true }), { page, side } = s;
+    await s.payable();
+    const pays = page.locator(".lg-dyn-pay-submit:visible");
+    await pays.first().click();
+    await s.until(one => one.text.some(line => /trouble loading the next step/.test(line)), 0, 20_000);
+    await page.waitForTimeout(3000);
+    const now = s.moments.at(-1)!, count = await pays.count(), subs = () => side.sent.filter(one => one.line === "POST /v1/subscriptions" && one.status === 200).length, before = subs();
+    if (count) { await page.screenshot({ path: `${process.env.HAND_PICTURES ?? "/tmp"}/refused-${name.replace(/\W+/g, "-")}.png` }); await pays.first().click({ timeout: 3000 }).catch(() => {}); await page.waitForTimeout(4000); }
+    console.log(`T48 | T48.3 refused, ${name} | ${JSON.stringify({ count, before, afterAnotherPress: subs(), trouble: s.trouble, text: now.text, then: s.moments.at(-1)!.text })}`);
+    expect.soft(subs(), "subscriptions after another press").toBe(1);
+    expect(now.text.join(" | ").split(SUCCESS).length - 1, now.text.join(" | ")).toBe(1);
+    expect(count).toBe(0);
+  }, 90_000);
 });

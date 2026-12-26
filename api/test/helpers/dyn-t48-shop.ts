@@ -131,6 +131,7 @@ export interface Order {
   /** Two whole Checkouts on the same screen, each with plans, line and Payment. */ twice?: true;
   /** The funnel has a Back button. */ back?: true;
   /** The checkout is the last screen: there is no thank-you screen, the paid page itself says so. */ last?: true;
+  /** The step after the payment is refused: the worker takes this visitor for a robot. */ refused?: true;
   /** T's Regular price in the editor's box, in cents. */ typedT?: number;
   /** Plan source App account; `identity`: Buyer identity App account too. */ app?: "plans" | "plans and identity";
   width?: number; before?(side: Cards): void;
@@ -189,7 +190,8 @@ export async function openShop(order: Order) {
 
   order.before?.(side);
   browser ??= await chromium.launch();
-  const context = await browser.newContext({ viewport: { width: order.width ?? 390, height: 900 }, locale: "en-US", serviceWorkers: "block" });
+  const context = await browser.newContext({ viewport: { width: order.width ?? 390, height: 900 }, locale: "en-US", serviceWorkers: "block",
+    ...(!order.refused && { userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36" }) });
   const page: Page = await context.newPage();
   page.setDefaultTimeout(15_000);
   await context.route("**/*", async route => {
