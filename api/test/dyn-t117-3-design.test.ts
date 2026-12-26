@@ -2,7 +2,7 @@
 // break. Layout, Side panel and Canvas have nothing to say here, Clear is the reviewer's. Judged: the bar, the tab rows, the Name panel, ⋯, the checklist, the Preview.
 import { afterAll, describe, expect, it } from "vitest";
 import { breakIt, judge, labels, noteBreak, picture, twice, type Region } from "./helpers/cms-design";
-import { FIVE, NAVY, ROWS, bar, byEdit, field, inPreview, onTop, openChecks, openPreview, pick, region, settings, settle, startWorld, top, type World } from "./helpers/dyn-t117-editor";
+import { FIVE, NAVY, ROWS, bar, byEdit, field, inPreview, onTop, openChecks, openPreview, pick, region, settings, rows, settle, startWorld, top, type Rows, type World } from "./helpers/dyn-t117-editor";
 import type { Page } from "playwright";
 
 const RULES = ["Funnel editor", "One place", "Words", "Controls", "Look", "Minimal", "Phone and computer"] as const;
@@ -12,10 +12,10 @@ const BAR: Region = { root: at("bar"), content: "[data-t117-name]", fits: true }
 const TABS: Region = { root: at("tabs"), tabs: FIVE, tabsAt: at("tabs") + " [data-t117-item]", fits: true };
 const rowOf = (tab: string): Region => ({ root: at("row"), tabs: ROWS[tab]!, tabsAt: at("row") + " [data-t117-item]", fits: true });
 
-interface Screen { name: string; tab: string; own?: "name" | "menu" | "checks" | "preview"; fresh?: true; typed?: true }
+interface Screen { name: string; tab: string; own?: "name" | "menu" | "checks" | "preview"; fresh?: true; typed?: true; blocked?: true }
 const SCREENS: Screen[] = [
   { name: "top-screens", tab: "Screens" }, { name: "top-look", tab: "Look" }, { name: "top-logic", tab: "Logic" }, { name: "top-data", tab: "Data" }, { name: "top-launch", tab: "Launch" },
-  { name: "screens-name", tab: "Screens", own: "name" }, { name: "screens-name-new", tab: "Screens", own: "name", fresh: true }, { name: "screens-name-typed", tab: "Screens", own: "name", typed: true }, { name: "top-settings", tab: "Screens", own: "menu" }, { name: "top-checks", tab: "Screens", own: "checks" }, { name: "top-preview", tab: "Screens", own: "preview" },
+  { name: "screens-name", tab: "Screens", own: "name" }, { name: "screens-name-new", tab: "Screens", own: "name", fresh: true }, { name: "screens-name-typed", tab: "Screens", own: "name", typed: true }, { name: "top-settings", tab: "Screens", own: "menu" }, { name: "top-checks", tab: "Screens", own: "checks" }, { name: "top-checks-blocked", tab: "Screens", own: "checks", blocked: true }, { name: "top-preview", tab: "Screens", own: "preview" },
 ];
 
 /** Funnel editor, what the helper doesn't see: the five tabs in order and the four buttons. */
@@ -63,8 +63,6 @@ const newRule = (page: Page) => page.evaluate(`(() => { const R = document.query
   if (new Set(L.map(x => Math.round(x.top))).size > 1) out.push("the red line takes more than one line"); if (L[0].top < box(field).bottom - 0.6) out.push("the red line doesn't stand under its field"); return out; })()`) as Promise<string[]>;
 
 /** Screens, Name with another name typed and not saved: one Save for it, on top and navy; the three rows stand as before. That leaving asks first: T117.2 row 3. */
-interface Rows { [key: string]: { top: number; high: number } }
-const rows = async (page: Page): Promise<Rows> => { await bar(page); await top(page); return page.evaluate(`Object.fromEntries(["bar", "tabs", "row"].map(k => { const r = document.querySelector("[data-t117=" + k + "]").getBoundingClientRect(); return [k, { top: r.top + scrollY, high: r.height }]; }))`) as Promise<Rows>; };
 async function typedRule(page: Page, was: Rows): Promise<string[]> {
   const out: string[] = [], now = await rows(page), items = (await bar(page)).filter(b => b.click);
   const saves = await page.evaluate(`[...document.querySelectorAll("button, a[href], [role=button]")].filter(e => T117.seen(e) && /^Save( |$)/.test(e.innerText.trim())).map(e => e.innerText.trim() + (e.closest("[data-t117=bar]") ? " on top " : " elsewhere ") + getComputedStyle(e).backgroundColor)`) as string[];
@@ -73,6 +71,12 @@ async function typedRule(page: Page, was: Rows): Promise<string[]> {
   if (Math.max(...items.map(b => b.mid)) - Math.min(...items.map(b => b.mid)) > 1.5) out.push("the bar takes more than one line: " + JSON.stringify(items.map(b => [b.text, b.mid]))); if ((await top(page)).lines !== 1 || (await top(page)).rowLines !== 1) out.push("tabs or second row take more than one line");
   return out;
 }
+
+/** A read-only line is a hint: 10.5 px, #8A93A3. */
+const hintRule = (page: Page) => page.evaluate(`(() => { const L = [...document.querySelectorAll('${at("name")} *')].filter(e => T117.seen(e) && !e.children.length && e.textContent.trim() === "read-only"); if (L.length !== 1) return ["read-only stands " + L.length + " times"];
+  L[0].setAttribute("data-t117-hint", ""); const s = getComputedStyle(L[0]); return s.fontSize === "10.5px" && s.color === "rgb(138, 147, 163)" ? [] : ["read-only has " + s.fontSize + " " + s.color + " instead of 10.5px #8A93A3"]; })()`) as Promise<string[]>;
+/** Each step of the checklist: short texts on one line, whole. */
+const stepRule = async (page: Page) => (await page.evaluate(`T117.long(document.querySelector('${at("checks")}'))`) as string[]).map(t => "not one short line: " + t);
 
 /** The faults for the helper's own rules, put into the region and taken out again. */
 const js = (root: string, html: string) => `{ const R = document.querySelector('${root}'); const d = document.createElement('div'); d.innerHTML = ${JSON.stringify(html)}; const e = d.firstElementChild; e.id = 't117-put'; R.append(e); }`;
@@ -88,7 +92,7 @@ const breaks = (root: string): [Rule, string, string, string][] => [
 interface Seen { found: Record<string, string[]>; unnoticed: Record<string, string[]> }
 const worlds: World[] = [];
 async function look(s: Screen, width: number): Promise<Seen> {
-  const w = await startWorld(width); worlds.push(w); const page = w.page, seen: Seen = { found: {}, unnoticed: {} };
+  const w = await startWorld(width, { blocked: s.blocked }); worlds.push(w); const page = w.page, seen: Seen = { found: {}, unnoticed: {} };
   const note = (rule: string, says: string[], into = seen.found) => { const L = (into[rule === "Side panel" ? "Funnel editor" : rule] ??= []); for (const x of says) if (!L.includes(x)) L.push(x); };
   await byEdit(w); await pick(page, "Screens", "Funnel"); const first = await lay(page);
   const shown = s.own === "name" ? ["Name"] : s.own ? ["Funnel"] : ROWS[s.tab]!.length ? ROWS[s.tab]! : [""];
@@ -109,7 +113,7 @@ async function look(s: Screen, width: number): Promise<Seen> {
     if (!i) await picture(page, s.name);
     const own: Region | null = s.own ? { root: at(s.own), fits: true } : null, R = own ? (s.own === "name" ? [own, BAR, TABS, rowOf("Screens")] : [own]) : [BAR, TABS, ...(label ? [rowOf(s.tab)] : [])];
     for (const r of R) for (const f of await judge(page, r)) note(f.rule === "Clear" ? "Funnel editor" : f.rule, [`${label || s.tab}, ${r.root.slice(11, -1)}: ${f.says}`]);
-    note("Funnel editor", await editorRule(page)); note("One place", await placeRule(page, s.own, label)); if (s.typed) note("Funnel editor", await typedRule(page, was)); if (s.fresh) note("Look", await newRule(page)); if (!s.own) note("Look", await lineRule(page, first, s.tab));
+    note("Funnel editor", await editorRule(page)); note("One place", await placeRule(page, s.own, label)); if (s.own === "name") note("Look", await hintRule(page)); if (s.own === "checks") note("Words", await stepRule(page)); if (s.typed) note("Funnel editor", await typedRule(page, was)); if (s.fresh) note("Look", await newRule(page)); if (!s.own) note("Look", await lineRule(page, first, s.tab));
     if (i) continue;
     // The breaks: in the region the screen is about, on each screen and width.
     const target = R[0]!, where = `${s.name} ${width}: `;
@@ -119,6 +123,8 @@ async function look(s: Screen, width: number): Promise<Seen> {
       ["Funnel editor", "the button Publish hidden", `[...document.querySelectorAll('${at("bar")} *')].filter(e => e.innerText?.trim() === 'Publish').forEach(e => { e.style.display = 'none'; e.dataset.gone = '1'; })`, `document.querySelectorAll('[data-gone]').forEach(e => { e.style.display = ''; delete e.dataset.gone; })`, () => editorRule(page)],
       ["One place", "a second Publish beside the tabs", js(at("tabs"), "<button type='button'>Publish</button>"), out, () => placeRule(page, s.own, label)],
       ["One place", "a list Preview site on the page", js("body", "<label>Preview site <select><option>CMS fallback branding</option></select></label>"), out, () => placeRule(page, s.own, label)],
+      ...(s.own === "name" ? [["Look", "read-only at 12 px", `document.querySelector("[data-t117-hint]")?.style.setProperty("font-size", "12px", "important")`, `document.querySelector("[data-t117-hint]")?.style.removeProperty("font-size")`, () => hintRule(page)]] as const : []),
+      ...(s.own === "checks" ? [["Words", "a long reason in a step", js(at("checks"), "<div>The first page has no section yet, so visitors would see nothing at all here before the next page</div>"), out, () => stepRule(page)]] as const : []),
       ...(s.typed ? [["Funnel editor", "a second Save settings", js(at("name"), "<button type='button'>Save settings</button>"), out, () => typedRule(page, was)],
         ["Funnel editor", "the bar 20 px higher", `document.querySelector('${at("bar")}').style.setProperty("padding-bottom", "20px", "important")`, `document.querySelector('${at("bar")}').style.removeProperty("padding-bottom")`, () => typedRule(page, was)]] as const : []),
       ...(s.fresh ? ([["the red line at 13 px", "said", "font-size", "13px"], ["the red line 8 px in", "said", "padding-left", "8px"], ["the new box against the list", "new", "margin-top", "-9px"]] as const).map(([what, k, css, v]) =>
