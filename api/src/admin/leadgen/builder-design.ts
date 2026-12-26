@@ -829,13 +829,14 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
   & [data-l12-show] [data-l12-rule] select[name=rule_field]{flex-basis:155px}
   & [data-l12-show] {
     & select[name=show_match]:has(+ .lg-insp-chips),& [name=show_match][hidden]+.lg-insp-chips{display:none}
-    & select[name=show_match]+.lg-insp-chips[role=group]{width:fit-content;border-color:#E4E8EF}
+    & select[name=show_match]+.lg-insp-chips[role=group]{
+      width:fit-content;border-color:#E4E8EF;
+      & >button{padding:5px 8px;font:600 10.5px/1.45 var(--a-font);white-space:nowrap}
+    }
     & [data-l12-rule-choices]:not([hidden]){
-      order:1;flex:0 0 100%;min-width:0;display:flex;flex-wrap:wrap;gap:4px 12px;
-      & label.form-label{justify-content:flex-start;gap:4px;max-width:100%;padding:0;border:0;font-size:10.5px}
-      & label>input[type=checkbox]{
-        appearance:auto;accent-color:var(--a-navy);order:0;width:13px;height:13px;margin:0;padding:0;background:none;border-radius:0}
-      & input[type=checkbox]::before{content:none}
+      order:1;flex:0 0 100%;min-width:0;
+      &:has(>label:nth-child(7)){max-height:170px;overflow-y:auto}
+      & >label.form-label{padding:4px 0;overflow-wrap:anywhere;cursor:pointer}
     }
   }
   & [data-l12-link]{padding:8px;margin-bottom:8px}
