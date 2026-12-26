@@ -649,9 +649,12 @@ export function studioRecordsScript(): string {
       if (def.assigned) def.assigned(funnel, record);
       return cached;
     }
-    function read() {
+    function read(get) {
       if (cached !== undefined) return cached;
-      if (!pending) pending = (def.context || funnelContext)().then(function (row) {
+      // A replacement provider can inherit a draft. Save must not join an untimed panel read.
+      if (pending && get === sharedRead) return pending;
+      var current = pending = (def.context || funnelContext)().then(function (row) {
+        if (current !== pending) return pending;
         funnel = row;
         url = row && def.url(row);
         if (!url) {
@@ -660,6 +663,7 @@ export function studioRecordsScript(): string {
           return null;
         }
         function loaded(reply, also) {
+          if (current !== pending) return pending;
           etag = reply.etag;
           renewTag = progress && !etag;
           return remember(def.read(reply.body, also && also.body));
@@ -667,12 +671,13 @@ export function studioRecordsScript(): string {
         // D9/B3: def.also names a second read the record is shown with (the funnel's own values).
         function load(fail) {
           var also = def.also && def.also(funnel);
-          if (!also) return sharedRead(url).then(function (reply) { return loaded(reply); }, fail);
-          return Promise.all([sharedRead(url), sharedRead(also)]).then(function (replies) {
+          if (!also) return get(url).then(function (reply) { return loaded(reply); }, fail);
+          return Promise.all([get(url), get(also)]).then(function (replies) {
             return loaded(replies[0], replies[1]);
           }, fail);
         }
         return load(function (error) {
+          if (current !== pending) return pending;
           // FULL-V2 (ruling C-34): a record that no longer exists (a saved theme deleted after it was assigned) reads
           // as its stand-in (def.gone: the funnel's own look), so nothing is disabled because of it.
           if (!def.gone || !error || error.status !== 404) throw error;
@@ -681,6 +686,7 @@ export function studioRecordsScript(): string {
           return load();
         });
       }).catch(function (error) {
+        if (current !== pending) return pending;
         pending = null;
         // FULL-V2: a disabled control never shows raw server text as its reason, nor the browser's own (a lost connection).
         why = error && !error.status && error.name === 'Error' ? error.message : couldNotLoad;
@@ -688,12 +694,14 @@ export function studioRecordsScript(): string {
       });
       return pending;
     }
+    function openRecord() { return read(sharedRead); }
+    function readForSave() { return read(request); }
     function write(record, paths) {
       if (!paths.length) return;
-      return Promise.resolve(read()).then(function (loaded) {
+      return Promise.resolve(readForSave()).then(function (loaded) {
         if (!loaded) throw new Error(provider.why);
         var waiting = owner === 'frame' && pendingTheme(funnel.public_id);
-        if (waiting) return waiting.then(read);
+        if (waiting) return waiting.then(readForSave);
         // X3 (ruling 3b): a record shared beyond this funnel asks first (def.shared).
         return !def.shared ? loaded : def.shared(funnel, paths).then(function () { return loaded; });
       }).then(function (loaded) {
@@ -849,7 +857,7 @@ export function studioRecordsScript(): string {
     }
     // Reads again on next use (after another owner changed what this record points at).
     function forget() { if (!pending || cached !== undefined) { pending = null; cached = undefined; } }
-    var provider = { label: def.label, read: read, write: def.write ? def.write.bind(def, write, read) : write, forget: forget, get why() {
+    var provider = { label: def.label, read: openRecord, write: def.write ? def.write.bind(def, write, readForSave) : write, forget: forget, get why() {
       var studio = cached === null && (flow || progress) && inspector.studio;
       var section = studio && studio.state && studio.state();
       return section && !section.public_id ? 'Save the section first.' : why;

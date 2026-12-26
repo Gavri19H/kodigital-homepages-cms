@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Page, Request } from "playwright";
 import { API, EDITOR, openKit, WIDTHS } from "./helpers/t02-nothing-lost";
 import { renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
+import { SAVE_TIMEOUT } from "../src/admin/leadgen/save-fetch";
 
 type Kit = Awaited<ReturnType<typeof openKit>>;
 type Editor = "section" | "section and frame" | "board and layout" | "settings" | "theme" | "styling" | "new section";
@@ -460,6 +461,49 @@ async function exercise(p: Page, c: Case, slowReply: boolean, name: string) {
   await ui.stored(2);
 }
 
+async function themeAfterAutosave(p: Page, width: number) {
+  const q = await fixture("Example autosave " + width, "settings");
+  const ui = await funnelEditor(p, q, true);
+  const spacing = p.locator('#lg-theme-rail select[data-theme-key="scales.spacing"]');
+  await show(p, spacing, "[data-tab=themes]");
+  await p.evaluate(() => {
+    const w = globalThis as any;
+    w.document.addEventListener("lg:theme-autosaved", () => { w.t27Autosaved = true; }, { once: true });
+  });
+  await spacing.selectOption("roomy");
+  await p.waitForFunction(() => (globalThis as any).t27Autosaved);
+  await show(p, ui.save, "[data-tab=templates]", "[data-template-view=settings]");
+  await ui.draft();
+  await watch(ui.status);
+
+  // Hold the replacement provider's read, before the separate versioned assignment check.
+  let heldAt = 0, retry = false;
+  await p.route(EDITOR + API + "/funnels/" + q.funnel + "/theme", route => {
+    const r = route.request();
+    if (retry || r.method() !== "GET" || r.headers()["x-look-version"]) return route.fallback();
+    heldAt ||= Date.now();
+  });
+  const deadline = Date.now() + 20_000;
+  const remaining = () => Math.max(1, deadline - Date.now());
+  await ui.save.click();
+  await expect.poll(() => heldAt, { timeout: 6000 }).toBeGreaterThan(0);
+  const visible = ui.status.filter({ visible: true });
+  await visible.filter({ hasText: SAVE_TIMEOUT }).first().waitFor({ timeout: remaining() });
+  await ui.save.click({ trial: true, timeout: remaining() });
+  expect(Date.now()).toBeLessThanOrEqual(deadline);
+  expect(await visible.filter({ hasText: claimedSaved }).count()).toBe(0);
+  const messages = await history(p);
+  expect(messages.find(m => m.text.includes(SAVE_TIMEOUT))?.at).toBeGreaterThanOrEqual(heldAt + 14_800);
+  expect(messages.filter(m => claimedSaved.test(m.text))).toEqual([]);
+  await ui.draft();
+  await ui.stored(0);
+
+  retry = true;
+  await ui.save.click();
+  await visible.filter({ hasText: saved }).first().waitFor();
+  await ui.stored(1);
+}
+
 async function pendingPreset(p: Page, width: number) {
   const q = await fixture("Example preset " + width, "board and layout", true);
   // The layout write waits for the preset's frame revision. A name change alone misses that wait.
@@ -497,6 +541,7 @@ for (const width of WIDTHS) {
         it(label, () => withEditor(width, c.row === 10, page => exercise(page, c, slowReply, "Example " + width + " " + label)), 70_000);
       }
     }
+    it("Settings Save times out reading the theme after rail autosave and retries", () => withEditor(width, false, p => themeAfterAutosave(p, width)), 45_000);
     it("Funnel Save ends while Apply preset has no answer", () => withEditor(width, false, p => pendingPreset(p, width)), 45_000);
   });
 }
