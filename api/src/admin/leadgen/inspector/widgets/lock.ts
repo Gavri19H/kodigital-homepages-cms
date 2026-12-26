@@ -617,7 +617,7 @@ registerInspectorWidget({
       }
       rememberContext(ctx);
       dismissStale();
-      if (!context.live || !ctx.path) return;
+      return;
       var path = ctx.path.split('.');
       var name = path.pop();
       var parent = path.reduce(function (node, key) { return node && node[key]; }, record);
