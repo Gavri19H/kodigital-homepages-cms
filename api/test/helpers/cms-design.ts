@@ -74,11 +74,12 @@ function measure(o: Region): Finding[] {
 
   // Look: font, sizes, corners and colours of the approved page
   const COLOURS = ["#edf0f4", "#d4dae4", "#ffffff", "#e4e8ef", "#e1e6ee", "#eef1f6", "#1a1f36", "#6b7486", "#8a93a3", "#1b3a5c", "#eaf0f6", "#2a5d93", "#1f8a5b", "#e3f4ec", "#5b3fd6", "#efeaff", "#cfd6e1", "#f7f9fc", "#d6dde8", "#2a3346", "#cbd8e7", "#dfe5ee", "#f3f6fa", "#e6eaf0", "#dfe7f1", "#c0392b", "#cfe0f2", "#e3dbff", "#141b2b", "#f6f3ff", "#c9bdf7", "#f1fbf6", "#bfe3d2", "#2a8c6a"];
-  const SIZES: Record<string, [number[], number[]]> = { tab: [[11, 12], [500, 600, 700]], choice: [[10.5], [600]], button: [[11.5], [600]], box: [[11.5], [400]], number: [[11, 11.5, 12.5], [400, 700]], row: [[9.5, 11.5], [400, 600, 700]], link: [[11, 11.5], [600]], "": [[8.5, 9, 9.5, 10, 10.5, 11, 11.5, 12, 12.5, 13], [400, 500, 600, 700]], tile: [[10.5], [400, 600]], label: [[10.5, 11.5], [400, 600]], head: [[9.5], [700]] };
+  const SIZES: Record<string, [number[], number[]]> = { timeline: [[11], [400]], tab: [[11, 12], [500, 600, 700]], choice: [[10.5], [600]], button: [[11.5], [600]], box: [[11.5], [400]], number: [[11, 11.5, 12.5], [400, 700]], row: [[9.5, 11.5], [400, 600, 700]], link: [[11, 11.5], [600]], "": [[8.5, 9, 9.5, 10, 10.5, 11, 11.5, 12, 12.5, 13], [400, 500, 600, 700]], tile: [[10.5], [400, 600]], label: [[10.5, 11.5], [400, 600]], head: [[9.5], [700]] };
   // A whole row that switches: its words left, the switch drawn at its right end.
   const drawn = (e: Element) => { const a = getComputedStyle(e, "::after"); return e.matches("button[role=switch]") && near(parseFloat(a.width), 26) && near(parseFloat(a.height), 15); };
   const kind = (e: Element): string => {
     if (drawn(e)) return "";
+    if (e.matches("[data-timing-part] > [role=button]")) return "timeline";
     if (e.matches("button") && /^(Apply a saved look|Save this look)$/i.test(e.textContent.trim())) return "button";
     if (e.matches(".tile, .studio-part-tiles [data-part-id], button")&&(!e.matches("button") || e.matches(".tile, .studio-part-tiles [data-part-id]") || [...e.querySelectorAll("[data-insp-drawing]")].some(seen))) return "tile"; // a drawing nobody sees makes no tile
     if (e.matches("[role=tab], .a-tabs > b, .ltabs > b, .qt1 > b, .qt2 > b")) return "tab";
@@ -130,13 +131,19 @@ function measure(o: Region): Finding[] {
   for (const g of new Set(all.filter(e => kind(e) === "button" && !mine(e)).map(e => e.parentElement as HTMLElement))) {
     const buttons = [...g.children].filter(e => seen(e) && kind(e) === "button");
     const picture = ["Upload", "Library", "AI image"].every(label => buttons.some(e => name(e) === label));
-    // The three picture actions share a line. Only clearing the existing
-    // picture can wrap onto the following line.
     const L = buttons.filter(e => !picture || !/^(Remove|Clear)$/.test(name(e)));
     const y = L.map(e => box(e).top + box(e).height / 2);
-    if (picture && (Math.max(...y) - Math.min(...y) > 4 ||
-        buttons.some(e => !L.includes(e) && box(e).bottom <= box(L[0]!).top)))
-      say("Phone and computer", "picture actions out of line");
+    if (picture) {
+      const [upload, library, ai] = ["Upload","Library","AI image"].map(t => box(L.find(e => name(e) === t)!));
+      const gap = ai!.top - Math.max(upload!.bottom,library!.bottom);
+      const room = g!.clientWidth - px(getComputedStyle(g!).paddingLeft) - px(getComputedStyle(g!).paddingRight);
+      const need = upload!.width + library!.width + ai!.width + 8;
+      if (Math.abs(upload!.top-library!.top)>1 || library!.left<upload!.right ||
+          (Math.abs(ai!.top-upload!.top)>1 ? need<=room || Math.abs(gap-6)>.5 : ai!.left<library!.right) ||
+          buttons.some(e => !L.includes(e) && box(e).bottom <= upload!.top))
+        say("Phone and computer", "picture actions out of line");
+      continue;
+    }
     if (/flex/.test(getComputedStyle(g).display) && getComputedStyle(g).flexWrap === "wrap" && Math.max(...y) - Math.min(...y) > 4) say("Phone and computer", `buttons in several rows: ${L.map(name).join(", ").slice(0, 60)}`);
   }
   for (const e of all) if (!mine(e) && e.matches("input[type=range], input[type=file], select[multiple], select[size]:not([size='1'])")) say("Controls", `not an approved control: ${e.getAttribute("type") || "open list"}`);
