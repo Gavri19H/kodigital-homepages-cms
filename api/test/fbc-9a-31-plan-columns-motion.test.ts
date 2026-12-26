@@ -11,6 +11,7 @@ import { projectCheckout, validateCheckout } from "../src/public/leadgen/dynamic
 import { checkoutThemeGroup } from "../src/public/leadgen/dynamic/l9/theme";
 import { computedLayers, parseDom, specIfMatches, type Rule } from "./helpers/leadgen-visible-paint";
 import { miniDocument, MiniNode, type MiniDocument } from "./helpers/mini-dom";
+import { withoutPlanSpace } from "./helpers/recorded-page";
 
 const api = fileURLToPath(new URL("../", import.meta.url));
 async function bundle(previous?: string) {
@@ -144,7 +145,7 @@ it.each([
     expect(JSON.stringify(now.vars)).toBe(JSON.stringify(old.vars));
     expect(JSON.stringify(b.props)).toBe(JSON.stringify(a.props));
     expect(b.host.querySelectorAll("[data-l9-plan]")).toHaveLength(3);
-    const compare = () => expect(now.doc.root.innerHTML).toBe(old.doc.root.innerHTML);
+    const compare = () => expect(withoutPlanSpace(now.doc.root.innerHTML)).toBe(old.doc.root.innerHTML);
     compare();
     a.tap("quarter");
     b.tap("quarter");

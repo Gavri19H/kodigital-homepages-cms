@@ -39,10 +39,10 @@ export const part: EntrySpecPart = {
       config: { mode: "values", path: "props.fill.messages", max: 8, row: "text" } },
     [values]: partWidget(values, "r6-p12-3", "messages", ["props.dyn.vars"]),
     [entry + "/content/accessibility/described-for-screen-readers-as"]: loading("props.title", { absentOption: "" }),
-    [entry + "/style/bar-thickness"]: loading("props.bars.thickness", choices("Medium", { Thin: "thin", Medium: "medium", Thick: "thick" })),
+    [entry + "/style/bar-thickness"]: loading("props.bars.thickness", { ...choices("Medium", { Thin: "thin", Medium: "medium", Thick: "thick" }), overruledBy: ["props.bars.height_px"] }),
     [status]: partWidget(status, "r6-p12-2", "status", ["props.fill.show", "props.bars.tick"]),
     // Wins over the thickness; empty = the thickness. The ring and the tick circle have no bar.
-    [entry + "/style/exact-bar-height"]: loading("props.bars.height_px", { number: { min: 1, max: 40, step: 1 }, absentOption: "",
+    [entry + "/style/exact-bar-height"]: loading("props.bars.height_px", { number: { min: 1, max: 40, step: 1 }, absentOption: "", clears: ["props.bars.thickness"],
       showIf: { control: entry + "/style/look", equals: ["Bar under label"] } }),
     // Only the look with a bar has a place under it. Above = nothing stored.
     [entry + "/style/words-and-percent"]: loading("props.bars.words", { ...choices("Above the bar", { "Under the bar": "under" }),

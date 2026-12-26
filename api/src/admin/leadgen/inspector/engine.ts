@@ -776,7 +776,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     });
     // WC-3: a superseded sibling (an off-theme hex) reads as Custom (kept) until the author picks.
     // INT-M18 union: only WC-3's array form names superseded siblings (WC-4's per-option record is a write rule).
-    if (stored === undefined && Array.isArray(binding.clears)) binding.clears.forEach(function (clear) {
+    if (stored === undefined && !binding.number && Array.isArray(binding.clears)) binding.clears.forEach(function (clear) {
       var kept = readPath(record, clear);
       if (kept !== undefined && !custom) { stored = kept; value = undefined; custom = true; }
     });

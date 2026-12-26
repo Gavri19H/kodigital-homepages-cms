@@ -14,6 +14,7 @@ import { projectCheckout, validateCheckout } from "../src/public/leadgen/dynamic
 import { __resetDynamicRegistryForTests } from "../src/public/leadgen/dynamic/registry";
 import { computedStyle, parseDom, rulesFor, visiblePage } from "./helpers/leadgen-visible-paint";
 import { miniDocument, MiniNode, type MiniDocument } from "./helpers/mini-dom";
+import { withoutPlanSpace } from "./helpers/recorded-page";
 
 const api = fileURLToPath(new URL("../", import.meta.url));
 const l9 = "./src/public/leadgen/dynamic/l9";
@@ -132,7 +133,7 @@ describe("Checkout plan badge settings", () => {
       expect(now.doc.body!.innerHTML).toContain("data-l9-badge");
       expect(now.doc.body!.innerHTML).toBe(old.doc.body!.innerHTML);
       expect(now.doc.head!.textContent).toContain("border-radius:var(--lg-radius-full)");
-      expect(now.doc.head!.innerHTML).toBe(old.doc.head!.innerHTML);
+      expect(withoutPlanSpace(now.doc.head!.innerHTML)).toBe(old.doc.head!.innerHTML);
     },
   );
 

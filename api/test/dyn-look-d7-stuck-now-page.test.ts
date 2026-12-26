@@ -24,7 +24,12 @@ describe("a pinned bar's own look while it is held", () => {
     if (looks) theme.looks = looks; else delete theme.looks;
     both.db.prepare("UPDATE leadgen_funnels SET theme_json = ?, frame_config_json = ? WHERE public_id = ?").run(JSON.stringify(theme), frame ? JSON.stringify({ ...stored, ...frame }) : row.frame_config_json, FUNNEL);
   };
-  beforeAll(async () => { both = await startBoth({ scrollPreview: true }); }, 120_000);
+  beforeAll(async () => {
+    both = await startBoth({ scrollPreview: true });
+    // preview-overlay.ts fit() takes the whole page's height away again below the iframe. scrollPreview keeps the iframe shorter, so under a
+    // long page its box had no height left: Chromium draws no frames in an iframe nobody can see, and no scroll event ever came.
+    await both.editor.addInitScript(`addEventListener("DOMContentLoaded", () => document.head.insertAdjacentHTML("beforeend", "<style>[data-overlay-page] iframe{margin-bottom:0!important}</style>"))`);
+  }, 120_000);
   afterAll(async () => { await both?.stop(); });
 
   for (const width of WIDTHS) {

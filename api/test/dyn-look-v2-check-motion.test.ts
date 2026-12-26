@@ -76,7 +76,7 @@ function attributes() {
 }
 
 async function exercise(declared: RoleDef["states"] = {}, plant?: (css: Record<string, string>) => void, missFirstPress = false) {
-  const role: RoleDef = { ...roleById("progress_row")!, states: declared,
+  const role: RoleDef = { ...roleById("progress_row")!, states: declared, stuckNow: undefined, // the row's mark belongs to its own selector
     elements: [{ part: "frame", selector: sample.sel, tick: " .mark" }] };
   const field = { ...attributes(), parentElement: null, appendChild() {}, matches: (s: string) => s === "[data-lg-field]" };
   field.attrs.set("data-lg-field", "");

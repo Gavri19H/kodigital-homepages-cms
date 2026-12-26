@@ -98,7 +98,9 @@ describe("empty admin registries", () => {
     // (saveParticipating, that script only); 6bc6893d… before.
     // R6B-29: the rule builder in this page leaves out answers with hidden typing and, where only listed fields work, a typed
     // field name; with the ui-rules-builder.ts of 2f3f04d0e the page is 48307398… again, nothing else differs.
-    [auctionPath, "70293ac22878b9cd4eddd74cdce4097a84b7a0d52c8dff510a34e16898b23913"],
+    // Orders and priorities as typed: the rule form sends the number that stands in the box (typedPriority, seven lines with the blank one;
+    // "priority: typedPriority()"); with the ui-rules-builder.ts of b756fbf1b the page is 70293ac2… again, nothing else differs.
+    [auctionPath, "6a121409c9cb707a81b853d7c050432956bcd0bf86b1310fee809925a4456071"],
     // B5: the page's script names the settings a new A/B arm changes, parks the way back before Apply goes out and sends the
     // revision its question was about. Compared line by line with the page before (0899fa08…): nothing else differs.
     // d02173c1… before: the arm preview sends null for "Same", and the names list has the header's number settings.

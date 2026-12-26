@@ -12,6 +12,7 @@ import { perUnit, type formatMoney, type OfferAnswer } from "../src/public/leadg
 import { projectCheckout, validateCheckout } from "../src/public/leadgen/dynamic/l9/model";
 import { computedStyle, parseDom, specIfMatches, type Rule } from "./helpers/leadgen-visible-paint";
 import { miniDocument, MiniNode, type MiniDocument } from "./helpers/mini-dom";
+import { withoutPlanSpace } from "./helpers/recorded-page";
 
 const api = fileURLToPath(new URL("../", import.meta.url));
 async function checkoutBundle(revision?: string) {
@@ -150,10 +151,10 @@ it.each(layouts)("preserves pre-change %s/%s plan markup and all installed CSS b
     expect(JSON.stringify(b.props)).toBe(JSON.stringify(a.props));
     expect(b.host.querySelectorAll("[data-l9-plan]")).toHaveLength(3);
     expect(b.host.querySelector("[data-l9-popular]")!.textContent).toBe("Most popular");
-    expect(now.doc.root.innerHTML).toBe(old.doc.root.innerHTML);
+    expect(withoutPlanSpace(now.doc.root.innerHTML)).toBe(old.doc.root.innerHTML);
     a.tap("quarter");
     b.tap("quarter");
-    expect(now.doc.root.innerHTML).toBe(old.doc.root.innerHTML);
+    expect(withoutPlanSpace(now.doc.root.innerHTML)).toBe(old.doc.root.innerHTML);
   }
 });
 

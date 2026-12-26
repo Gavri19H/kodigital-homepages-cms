@@ -27,3 +27,11 @@ export const recordedPage = (html: string): string => withLogoChip(withRecordedN
 const NAME_RULE = String.raw`\.lg-frame-slot--bare [^{}]*\.lg-question-card > \.lg-image-block-logo > \.lg-logo\{color:[^{}]*!important\}`;
 export const withoutNameInk = (html: string): string =>
   html.replace(new RegExp(String.raw`@media \([^{}]*\)\{${NAME_RULE}\}|${NAME_RULE}`, "g"), "");
+// T36: space between the plan cards and the order summary (dynamic/l9/plan-css.ts checkoutLayoutCss). Plans recorded before hold no such line.
+// Exactly this line, once: a page without it, or with it twice, throws.
+const PLAN_SPACE = ".l9-cards + [data-l9-summary]{margin-block-start:var(--lg-space-sm)}\n";
+export const withoutPlanSpace = (html: string): string => {
+  const pieces = html.split(PLAN_SPACE);
+  if (pieces.length !== 2) throw new Error(`T36's space between plans and summary stands ${pieces.length - 1} times, not once`);
+  return pieces.join("");
+};

@@ -36,8 +36,19 @@ it("moves every full-editor widget script into the chunk and keeps the rest inli
     expect(inline.includes(code), def.id).toBe(true);
   }
   expect(pageScript).toContain(JSON.stringify(url));
-  // The page script is the all-inline script minus the chunk, plus the loader (about a kilobyte).
-  expect(bytes(pageScript) - (bytes(inline) - bytes(chunk))).toBeLessThan(2048);
+  // CRA-015: Yes / No's Look names what the theme draws, so the page script also takes the labels made for this page's
+  // design (engine.ts designBindingsFill, CR-S8-4). Exactly this block, once; the all-inline script has none.
+  const designLabels = `
+  // CR-S8-4: this page's design labels (renderInspectorV2's #lg-inspector-design) replace the chunk file's bindings.
+  var lgDesign = document.getElementById('lg-inspector-design');
+  if (lgDesign && lgDesign.textContent) {
+    var lgDesigned = JSON.parse(lgDesign.textContent);
+    Object.keys(lgDesigned).forEach(function (id) { data.bindings[id] = lgDesigned[id]; });
+  }`;
+  expect(pageScript.split(designLabels)).toHaveLength(2);
+  expect(inline.includes(designLabels)).toBe(false);
+  // Apart from it, the page script is the all-inline script minus the chunk, plus the loader (about two kilobytes).
+  expect(bytes(pageScript.replace(designLabels, "")) - (bytes(inline) - bytes(chunk))).toBeLessThan(2048);
   // The served file stores exactly the chunk's code; its hash names its content.
   expect(runInNewContext(lazyWidgetChunkFile() + "\nwindow.__LG_INSPECTOR_WIDGETS__;", { window: {} })).toBe(chunk);
   expect(url).toBe("/api/admin/leadgen/inspector-widgets." + lazyWidgetChunkVersion() + ".js");

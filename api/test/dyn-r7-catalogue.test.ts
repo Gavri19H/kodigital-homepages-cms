@@ -101,14 +101,15 @@ function checkDelivery(rows: Result[], excluded: string[], checked: ReadonlySet<
     "theme": 1
   });
   // 9545 + 39 (Big number's new look "Number and tiles") + 69 (the number question's look "Big number"): each look is tried with every setting of its part.
+  // + 9: Loading steps' three new settings (words above or under the bar, the percent bold and dark, an exact bar height), each in its three looks.
   expect({ checked: checked.size, kept: byId.size, cases: rows.length, otherWidgets: excluded.length })
-    .toEqual({ checked: 2993, kept: 2993, cases: 9653, otherWidgets: 275 });
+    .toEqual({ checked: 2996, kept: 2996, cases: 9662, otherWidgets: 275 });
   if (!withBrowser) return;
   expect(runtime).toEqual(runtimeCases);
   expect({
     checked: checked.size, kept: byId.size, drawn, runtime: Object.keys(runtime).length,
     cases: rows.length, otherWidgets: excluded.length,
-  }).toEqual({ checked: 2993, kept: 2993, drawn: 2204, runtime: 547, cases: 9653, otherWidgets: 275 });
+  }).toEqual({ checked: 2996, kept: 2996, drawn: 2205, runtime: 549, cases: 9662, otherWidgets: 275 });
 }
 
 function output(before: ReturnType<typeof visitor>, after: ReturnType<typeof visitor>): Channel {

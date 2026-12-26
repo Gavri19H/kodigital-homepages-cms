@@ -68,9 +68,17 @@ function visit(screens: L12Screen[], sticky: boolean, options: { existingStick?:
   const themeImage = background.querySelector(".lg-frame-bg-img")!;
   const progress = doc.querySelector('[data-frame-region="progress"]')!;
   const initialProgress = progress?.cloneNode(true);
+  // The mini DOM has no CSS cascade. Read declarations whose selectors actually match the frame element.
+  const rules = (el: MiniNode) => doc.querySelectorAll("style")
+    .flatMap(style => Array.from(style.textContent.matchAll(/([^{}]+)\{([^{}]+)\}/g))
+      .filter(([, selector]) => doc.querySelectorAll(selector!.trim()).includes(el)).map(match => match[2])).join(";");
   const window = Object.assign(new EventTarget(), { crypto, location: new URL("https://walk.example/lg/plan") });
   const context = createContext({
     window, document: doc, HTMLElement: MiniNode, CSS: { escape: String }, URL, URLSearchParams, CustomEvent,
+    // Order 211: stick.ts asks a kept row for --lg-look-stuck. It reads what the page's rules declare; no look is stored here.
+    getComputedStyle: (el: MiniNode) => ({
+      getPropertyValue: (name: string) => rules(el).split(";").map(d => d.split(":")).filter(([key]) => key!.trim() === name).at(-1)?.[1] ?? "",
+    }),
     console: { warn: (...args: unknown[]) => { throw new Error(args.join(" ")); } },
   });
   const runtime = runInContext(LG_DYN_ENGINE_JS + "\nwindow.__LG_DYN__", context) as {
@@ -96,11 +104,7 @@ function visit(screens: L12Screen[], sticky: boolean, options: { existingStick?:
         if (host.hidden === shown) { host.lgShow(shown); host.hidden = !shown; }
       });
     },
-    // The mini DOM has no CSS cascade. Read declarations whose selectors actually match the frame element.
-    rules(el: MiniNode) {
-      return doc.querySelectorAll("style").flatMap(style => Array.from(style.textContent.matchAll(/([^{}]+)\{([^{}]+)\}/g))
-        .filter(([, selector]) => doc.querySelectorAll(selector!.trim()).includes(el)).map(match => match[2])).join(";");
-    },
+    rules,
   };
 }
 

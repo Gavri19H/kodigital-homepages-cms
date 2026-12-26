@@ -144,7 +144,12 @@ it("resolves only after the page decision and preserves engine inputs, requested
       if (own) expect(reads.mock.invocationCallOrder[0]).toBeGreaterThan(decisions.mock.invocationCallOrder[page]!);
     } else expect(reads).not.toHaveBeenCalled();
     const bare = draw({ progress: { style } }, { marker, own });
-    return JSON.stringify({ inputs: decisions.mock.calls, decisions: decisions.mock.results, packs: packs.mock.calls,
+    // RQ-P04-33: a stored look also chooses packs. Every request gets exactly the stored one, in this place only.
+    const packCalls = packs.mock.calls.map(([config, dyn, parts, marked, looks, ...rest]) => {
+      expect(looks, "the look the packs are asked for with").toEqual(own ?? {});
+      return [config, dyn, parts, marked, ...rest];
+    });
+    return JSON.stringify({ inputs: decisions.mock.calls, decisions: decisions.mock.results, packs: packCalls,
       requested: packs.mock.results, framePacks: sheets.mock.calls.map(args => args[3]),
       config: [result.config, bare.config], engine: [result.dynEngine, bare.dynEngine],
       classic: result.dynEngine ? undefined : [result, bare] });

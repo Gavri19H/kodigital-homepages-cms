@@ -34,7 +34,7 @@ const readings: Record<string, [LookValue, Css, Css]> = {
 const keys = Object.keys(readings);
 const role: RoleDef = {
   ...roleById("progress_row")!, elements: [{ part: "frame", selector: ".sample", tick: " .mark" }],
-  states: { stuck: "&.stuck", no_step: "&.no_step" },
+  states: { stuck: "&.stuck", no_step: "&.no_step" }, stuckNow: undefined, // the row's mark belongs to its own selector
 };
 
 // One element in a 400px content box. State readings exist only between entry and reversion of that state.

@@ -507,11 +507,19 @@
     "LoadingSteps / Checklist",
     "LoadingSteps / Ring"
   ],
+  "part-loading-steps/style/exact-bar-height": [
+    "LoadingSteps / Checklist",
+    "LoadingSteps / Ring"
+  ],
   "part-loading-steps/style/more-style/bar-ends": [
     "LoadingSteps / Checklist",
     "LoadingSteps / Ring"
   ],
   "part-loading-steps/style/while-filling-when-done": 3,
+  "part-loading-steps/style/words-and-percent": [
+    "LoadingSteps / Checklist",
+    "LoadingSteps / Ring"
+  ],
   "part-multi-select/action/if-it-is-not-answered-say": 4,
   "part-multi-select/action/must-be-answered-only-when": 1,
   "part-multi-select/action/only-after-these-answers": 4,

@@ -1373,10 +1373,14 @@ export function measureArgs(role: RoleDef, props: string[]): MeasureArg {
   };
 }
 
+/** Order 211: where a role has `stuckNow`, these draw only while the bar really is held (stick.ts marks it then).
+ *  Every other pinned value holds from the start, so it is still measured without that mark. */
+const HELD_KEY = /^state\.stuck\.(?:fill|border_colour|border_width|shadow|text_colour|text_weight|opacity|scale|time_ms|curve)$/;
+
 /** Per element selector, the parts of the role's `state` pattern that reach it ("&" = the element selector; an
  *  ancestor-state part only for the element it ends with), as look/roles.ts resolves them. */
-function statePatterns(role: RoleDef, state: StateName): Map<string, string[]> {
-  const parts = splitSelectorList(role.states?.[state] ?? "");
+function statePatterns(role: RoleDef, state: StateName, now = false): Map<string, string[]> {
+  const parts = splitSelectorList(role.states?.[state] ?? "").map(p => now ? p + role.stuckNow : p);
   return new Map(role.elements.map(e => [e.selector, parts.flatMap(p => p.includes("&") ? [p.replaceAll("&", e.selector)]
     : endsWithSelector(p, e.selector) ? [p] : [])]));
 }
@@ -1434,7 +1438,7 @@ export async function load(page: Page, html: string, role: string, hidden = fals
   await inPage(page, settleInPage, SETTLE_MS);
 }
 
-type Measures = { all: Measured[]; state: Map<StateName, Measured | string>; layout?: Measured[] | string };
+type Measures = { all: Measured[]; state: Map<StateName, Measured | string>; held?: Measured | string; layout?: Measured[] | string };
 /** Every element of the role in the page, and per phase state the one element measured in that state (or why none). */
 async function measure(page: Page, role: RoleDef, arg: MeasureArg, states: readonly StateName[], layout: boolean): Promise<Measures> {
   const all = await inPage(page, measureInPage, arg);
@@ -1449,8 +1453,10 @@ async function measure(page: Page, role: RoleDef, arg: MeasureArg, states: reado
     } finally { await inPage(page, screenBackInPage, undefined); }
   }
   const state = new Map<StateName, Measured | string>();
-  for (const name of states) {
-    const patterns = statePatterns(role, name);
+  let heldNow: Measured | string | undefined;
+  const readings = states.flatMap(name => name === "stuck" && role.stuckNow ? [{ name, now: false }, { name, now: true }] : [{ name, now: false }]);
+  for (const { name, now } of readings) {
+    const patterns = statePatterns(role, name, now);
     let found: Measured | string = `no visible ${role.id} element can be put in the ${name} state here`;
     // Keep X56's tick-label priority. Within each group try the current screen before later screens.
     const ticked = (m: Measured) => m.css[TICK_PROP] ? 0 : 1;
@@ -1518,17 +1524,18 @@ async function measure(page: Page, role: RoleDef, arg: MeasureArg, states: reado
         await inPage(page, settleInPage, SETTLE_MS);
       }
     }
-    state.set(name, found);
+    if (now) heldNow = found;
+    else state.set(name, found);
   }
-  if (!layout || !all.some(el => el.delayedPin)) return { all, state };
+  if (!layout || !all.some(el => el.delayedPin)) return { all, state, held: heldNow };
   const active = [...all];
   for (const [i, el] of all.entries()) {
     if (!el.delayedPin) continue;
     const pinned = await measurePin(page, arg, el);
-    if (typeof pinned === "string") return { all, state, layout: pinned };
+    if (typeof pinned === "string") return { all, state, held: heldNow, layout: pinned };
     active[i] = pinned;
   }
-  return { all, state, layout: active };
+  return { all, state, held: heldNow, layout: active };
 }
 
 // Both delayed layout and stuck state must reach the visitor's actual pin. Changing attributes
@@ -1652,7 +1659,7 @@ export function compare(role: string, key: string, check: Check, v: LookValue, e
 function elementsFor(key: string, m: Measures): Measured[] | string {
   const state = STATE_KEY.exec(key)?.[1] as StateName | undefined;
   if (state) {
-    const el = m.state.get(state) ?? "not measured";
+    const el = (m.held !== undefined && HELD_KEY.test(key) ? m.held : m.state.get(state)) ?? "not measured";
     return typeof el === "string" ? el : !el.only || el.only.includes(key) ? [el] : [];
   }
   const targets = key === "place.layout" && m.layout ? m.layout : m.all;

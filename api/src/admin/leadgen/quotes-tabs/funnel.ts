@@ -5321,7 +5321,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     var press = inspector && !inspector.failed && inspector.notePress ? inspector.notePress() : undefined;
     var except = ['site', 'section', 'quote-area:connectors', 'quote-area:popups', 'quote-area:progress', 'quote-area:flow'];
     var labels = { frame: 'Page frame', theme: 'Theme', 'funnel-theme': 'Funnel theme',
-      'quote-area:check_preferences': 'Check before publishing' };
+      'quote-area:check_preferences': 'Check before publishing', 'quote-area:p15-board': 'Name and activity' };
     var failed = [];
     var themeConflict = '';
     var deferFrame = false;
