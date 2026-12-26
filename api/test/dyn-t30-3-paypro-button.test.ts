@@ -1,0 +1,77 @@
+// T30.3: the button under PayPro's frame of an extra offer takes the theme's button colour. A visitor signed in to the app
+// pays plan B through PayPro (its shop and the app are stand-ins) and accepts the extra offer.
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { BUYERS, picture, plan, seen, startRig, type Obj, type Rig } from "./helpers/dyn-t30-rig";
+
+const B = plan(1, "Plan B", 4, 2499), EXTRA = plan(2, "Coaching", 4, 999);
+B.ref = "9900001"; EXTRA.ref = "9900002";
+const GREEN = "rgb(14, 122, 75)", PLUM = "rgb(122, 14, 75)", WHITE = "rgb(255, 255, 255)";
+let people = 0, rig: Rig, quote: Awaited<ReturnType<Rig["quote"]>>;
+beforeEach(async () => {
+  rig = await startRig([B, EXTRA]);
+  rig.side.payproPlan = B.appId;
+  const offer = await rig.offer("PayPro shop", "paypro", [rig.product(B, "new_1"), rig.product(EXTRA, "new_2", { addon: true, addon_route: "special" })], {}, { paypro: { delivery: "iframe" } });
+  const [plain, extra] = offer.products;
+  const welcome = await rig.screen("Welcome", [rig.words("shop_welcome", "Hello."), rig.go("shop_go", "See the plans")]);
+  const checkout = await rig.screen("Checkout", [{ type: "Checkout", question_id: "shop_checkout", props: { source: { offer: offer.id }, mode: "buy",
+    show: { plans: true, summary: true, payment: true, guarantee: false }, plans_look: "theme", price_shown: "total", products: [plain.key], picked_first: plain.key } }]);
+  const more = await rig.screen("One more thing", [{ type: "Checkout", question_id: "shop_extra", props: { source: { offer: offer.id }, mode: "one_tap",
+    show: { plans: true, summary: false, payment: false, guarantee: false }, plans_look: "theme", price_shown: "total", products: [extra.key] } }]);
+  quote = await rig.quote("plans", welcome, [checkout, more, await rig.screen("Thanks", [rig.words("shop_thanks", "Your plan is on its way.")])]);
+  await button("#0E7A4B");
+}, 120_000);
+afterEach(() => rig.stop());
+
+/** 'Button' of the funnel's theme, with 'Button text' white. */
+const button = (fill: string) => rig.api("PUT", `/funnels/${quote.funnel}/theme`, { theme_json: { palette: { button_primary_bg: fill, button_primary_text: "#FFFFFF" } } });
+
+/** A new visitor pays plan B in PayPro's frame, then accepts the extra offer; what stands under the frame that opens then. */
+async function extraOffer(width: number, name: string) {
+  // Another person: the app account that has paid already can't buy plan B again.
+  rig.side.payproPaid = [];
+  const visit = await rig.visitor(width, BUYERS[people++ % BUYERS.length]), { page, paypro } = visit;
+  await page.goto(quote.address);
+  await page.getByText("See the plans").click();
+  const pay = page.locator('[data-question-id="shop_checkout"] button:visible, [data-lg-pay-confirm]:visible').last();
+  await pay.waitFor();
+  for (let i = 0; i < 20 && !paypro.length; i++) { if (await pay.isVisible() && await pay.isEnabled()) await pay.click().catch(() => {}); await page.waitForTimeout(500); }
+  expect(paypro, "PayPro's shop opens for plan B").toHaveLength(1);
+  rig.side.payproPaid.push({ attemptId: paypro[0]!.url.searchParams.get("x-attemptId")!, at: new Date().toISOString() });
+  const accept = page.getByRole("button", { name: "Add to my plan" });
+  await page.getByText("9.99").first().waitFor({ timeout: 40_000 });
+  await accept.click();
+  await expect.poll(() => paypro.length, { timeout: 15_000 }).toBe(2).catch(async error => {
+    await picture(page, `3-stuck-${name}-${width}`);
+    throw new Error(`${error.message} | shown: ${await seen(page)} | asked: ${rig.side.asked.map(one => one.method + new URL(one.url).pathname).join(" ")} | first: ${paypro[0]!.url.search} | refused: ${visit.refused} | errors: ${visit.errors}`);
+  });
+  expect(paypro[1]!.frame).toBe(true);
+  const button = page.getByRole("button", { name: "Checkout not showing?" });
+  await button.waitFor({ timeout: 30_000 });
+  await button.scrollIntoViewIfNeeded();
+  await page.mouse.move(1, 1);
+  await page.waitForTimeout(1200);
+  await picture(page, `3-${name}-${width}`, false);
+  const out = await button.evaluate((el: Obj) => {
+    const s = (globalThis as Obj).getComputedStyle(el), box = el.getBoundingClientRect();
+    const frame = [...(globalThis as Obj).document.querySelectorAll("iframe")].filter((f: Obj) => f.checkVisibility() && /payproglobal/.test(f.src)).map((f: Obj) => f.getBoundingClientRect().bottom);
+    const line = ["Top", "Right", "Bottom", "Left"].map(side => s["border" + side + "Style"] === "none" ? 0 : parseFloat(s["border" + side + "Width"]));
+    return { fill: s.backgroundColor, picture: s.backgroundImage, words: s.color, line, outline: s.outlineStyle === "none" ? 0 : parseFloat(s.outlineWidth), shadow: s.boxShadow, opacity: s.opacity, under: frame.length === 1 && box.top >= frame[0], width: box.width };
+  });
+  const asked = paypro[1]!.url.searchParams;
+  await visit.context.close();
+  return { ...out, kind: asked.get("x-kind") };
+}
+
+describe.each([390, 1280])("at %i", width => {
+  it("row 1: the button under PayPro's frame has the theme's colour, white words and no border line", async () => {
+    const got = await extraOffer(width, "green");
+    expect(got).toMatchObject({ kind: "upsell", under: true, fill: GREEN, picture: "none", words: WHITE, line: [0, 0, 0, 0], outline: 0, opacity: "1" });
+  }, 120_000);
+  it("row 2: after the theme's button colour is changed, a new visitor sees the new colour", async () => {
+    const before = await extraOffer(width, "before");
+    await button("#7A0E4B");
+    const got = await extraOffer(width, "plum");
+    expect([before.fill, got.fill]).toEqual([GREEN, PLUM]);
+    expect(got).toMatchObject({ kind: "upsell", under: true, picture: "none", words: WHITE, line: [0, 0, 0, 0], outline: 0 });
+  }, 150_000);
+});
