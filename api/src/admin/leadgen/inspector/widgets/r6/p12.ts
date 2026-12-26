@@ -139,7 +139,7 @@ registerInspectorWidget({
           (pop.rules || []).filter(function (r) { return r.trigger.kind === 'timer_end' && r.trigger.timer === 'timer:' + timer; }).forEach(function (rule) {
             var target = (pop.popups || []).find(function (p) { return p.section_public_id === rule.popup; });
             link(slot, label + 'Pop-up when this timer ends · ' + (target ? target.name : rule.popup),
-              base + '?popup=' + encodeURIComponent(rule.popup) + '#tab=activation');
+              base + '?popup=' + encodeURIComponent(rule.popup) + '#tab=dyn-popups');
           });
           var targets = new Set((pop.rules || []).map(function (r) { return r.popup; }));
           (pop.part_popups || []).forEach(function (r) { targets.add(r.popup); });
