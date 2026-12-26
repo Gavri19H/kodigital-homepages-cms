@@ -499,7 +499,6 @@ function unsupportedBillingField(product: OfferProduct, renewal: OfferProduct | 
     // The payment step treats an explicit self-renewal as the same plan.
     if (renewal && renewal !== product) return "renews_into";
   } else {
-    if (!renewal) return undefined;
     if (!renewal || renewal.addon || renewal.kind !== "subscription" ||
         renewal.interval.unit !== "week" || renewal.interval.count !== 4) return "renews_into";
     const planId = product.app_plan_id?.trim() ? product.app_plan_id : product.id;
