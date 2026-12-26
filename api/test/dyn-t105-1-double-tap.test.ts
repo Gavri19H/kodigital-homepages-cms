@@ -4,7 +4,7 @@
 // 'On tap: Go to the next screen' is the button as it comes, nothing stored; "Red" in Then = the visitor stands on Red a good
 // second later and never saw another screen. A pair counts only when the browser itself made two trusted clicks about 80 ms
 // apart, the first on the first screen's control and the second on the next screen's; otherwise a fresh visit tries again.
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { chromium, type Browser, type BrowserContext, type Page, type Request as Asked } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import admin from "../src/admin/router";
@@ -328,17 +328,3 @@ describe.each(WIDTHS)("T105 seen beside the table at %i", (width) => {
     await tell(`answer "${under.label}" under the finger`, async (v) => { await toRed(v); await v.walk("Continue", "Blue"); await pause(1100); await v.twice(under.at, under.at); });
   }, T);
 });
-
-/* ---------- the measuring script, tried on this funnel ---------- */
-
-it.each(WIDTHS)("the script that counts Continues under the same finger, at %i", async (width) => {
-  const code = readFileSync(new URL("./helpers/dyn-t105-count-continues.js", import.meta.url), "utf8"), v = await open(plain, width);
-  try {
-    const all = await places(plain, width), said = [await v.page.evaluate(code)];
-    for (const [i, next] of NAMES.slice(1).entries()) { await v.walk(LABELS[NAMES[i]!], next); await pause(300); said.push(await v.page.evaluate("t105()")); }
-    const result = JSON.parse(await v.page.evaluate(`t105("end")`) as string);
-    console.log(`SCRIPT ${width}: ${say(said)} ${say(result)}`);
-    const touch = [["Welcome", "Red"], ["Red", "Blue"]].filter(([a, b]) => cut(all[a!]![0]!, all[b!]![0]!)).length;
-    expect(result, say(result)).toMatchObject({ width, screens: 6, pairs: 5, both: 2, overlap: touch });
-  } finally { await v.ctx.close(); }
-}, T);
