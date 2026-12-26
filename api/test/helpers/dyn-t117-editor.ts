@@ -26,6 +26,7 @@ export const PLACES: { old: string; tab: string; label: string; shows: RegExp }[
   { old: "dyn-flow", tab: "Logic", label: "Flow", shows: /Test links/ },
 ];
 export const NAVY = "rgb(27, 58, 92)", LIGHT = "rgb(234, 240, 246)", WHITE = "rgb(255, 255, 255)";
+export const OTHER = "callback_funnel";
 export const FIRST = "First way", SECOND = "Second way";
 
 const EYES = String.raw`window.T117 = (() => {
@@ -93,7 +94,15 @@ const EYES = String.raw`window.T117 = (() => {
   const names = root => { const R = document.querySelector(root) || document; return clicks(R).filter(e => { const p = e.closest(POP); return !p || p === R || !R.contains(p); }); };
   /** Everything a panel shows: words, buttons, fields and what stands in them. */
   const panel = () => [...document.querySelectorAll("body *")].filter(e => seen(e) && !outer(e) && !e.closest("option, script, style, svg") && (own(e) || e.matches(CLICK + "," + FIELD))).map(e => e.matches(FIELD) ? nameOf(e)[0] + "=" + (e.type === "checkbox" ? e.checked : e.value) : own(e) || spoken(e)).join(" | ");
-  return { seen, row, bar, find, panel, visible: root => names(root).map(e => text(e) || spoken(e)), fields, settings, words, region, left, ofFunnel, chosen, clicks: root => names(root).map(spoken), inputs: root => [...document.querySelector(root).querySelectorAll(FIELD)].filter(seen).length };
+  /** A list or label for the preview's site outside the Preview itself, anywhere on the page. */
+  const sites = () => [...document.querySelectorAll("body *")].filter(e => seen(e) && !e.closest("option, script, style, [data-t117=preview]")).filter(e => /preview (in|site)\b|CMS fallback branding/i.test(own(e)) || e.matches("select") && (/^preview (in|site)/i.test(nameOf(e)[0] || "") || [...e.options].some(o => /CMS fallback branding/.test(o.text)))).map(e => own(e) || nameOf(e)[0] || "a list with CMS fallback branding");
+  /** Where tabs and second row stand, and the thin line right under the tabs, from edge to edge. */
+  const lay = () => { const t = document.querySelector("[data-t117=tabs]"), mid = k => { const L = [...document.querySelectorAll("[data-t117=" + k + "] [data-t117-item]")].map(e => e.getBoundingClientRect()); return L.length ? L[0].top + L[0].height / 2 : null; };
+    const end = Math.max(...[...t.querySelectorAll("[data-t117-item]")].map(e => e.getBoundingClientRect().bottom)); document.querySelectorAll("[data-t117-line]").forEach(e => e.removeAttribute("data-t117-line"));
+    const at = [...document.querySelectorAll("body *")].filter(e => { if (!seen(e)) return false; const r = e.getBoundingClientRect(), s = getComputedStyle(e), ok = (w, c) => parseFloat(w) >= 1 && parseFloat(w) <= 1.5 && c === "rgb(228, 232, 239)";
+      return r.width >= innerWidth * 0.9 && (Math.abs(r.bottom - end) <= 2 && ok(s.borderBottomWidth, s.borderBottomColor) || Math.abs(r.top - end) <= 2 && ok(s.borderTopWidth, s.borderTopColor)); });
+    at.forEach(e => e.setAttribute("data-t117-line", "")); return { tabs: mid("tabs"), row: mid("row"), line: at.length > 0 }; };
+  return { seen, row, bar, find, panel, sites, lay, visible: root => names(root).map(e => text(e) || spoken(e)), fields, settings, words, region, left, ofFunnel, chosen, clicks: root => names(root).map(spoken), inputs: root => [...document.querySelector(root).querySelectorAll(FIELD)].filter(seen).length };
 })();`;
 
 export interface Item { text: string; spoken: string; click: boolean; top: number; mid: number; left: number; right: number; round: boolean; ground: string; ink: string; line: boolean; off: boolean; cut: boolean; cutBy: string; covered: string }
@@ -109,7 +118,7 @@ export interface World {
   stored(): string; live(): number; fresh(hash?: string): Promise<Page>; close(): Promise<void>;
 }
 
-export async function startWorld(width: number, o: { second?: boolean } = {}): Promise<World> {
+export async function startWorld(width: number, o: { second?: boolean; other?: boolean; empty?: boolean } = {}): Promise<World> {
   const kit = await openKit({ seedOffers: false }), db = kit.database;
   const section = (name: string) => kit.send("POST", "/sections", { section_name: name, headline_text: name, activity: "quote_funnel", vertical: "health", status: "active",
     content_json: { components: [{ type: "QuestionHeadline", question_id: "t_" + name.toLowerCase(), bind: "section_headline" }, { type: "ContinueButton", question_id: "go_" + name.toLowerCase(), props: { label: "Continue" } }] } });
@@ -117,7 +126,9 @@ export async function startWorld(width: number, o: { second?: boolean } = {}): P
   const welcome = await section("Welcome"), details = await section("Details");
   await kit.send("PUT", `/quotes/${id}/shared-page`, { slots: [{ kind: "fixed", section_id: welcome.id }] });
   const pages = { pages: [{ slots: [{ kind: "fixed", section_id: details.id }] }] };
-  await kit.send("PUT", "/variants/" + q.funnels[0].variants[0].public_id, pages);
+  if (!o.empty) await kit.send("PUT", "/variants/" + q.funnels[0].variants[0].public_id, pages);
+  // A section of another activity, so that the list Activity offers a second one.
+  if (o.other) await kit.send("POST", "/sections", { section_name: "Harbour", headline_text: "Harbour", activity: OTHER, vertical: "health", status: "active", content_json: { components: [{ type: "ContinueButton", question_id: "go_harbour", props: { label: "Continue" } }] } });
   if (o.second) { const f = await kit.send("POST", `/quotes/${id}/funnels`, { funnel_name: SECOND }); await kit.send("PUT", "/variants/" + f.variants[0].public_id, pages); }
   addSite(db as never, "east", "East", "health"); addSite(db as never, "west", "West", "health");
 
@@ -138,7 +149,7 @@ export async function startWorld(width: number, o: { second?: boolean } = {}): P
       const preview = /preview/i.test(path), site = /\b(east|west)\b/i.exec(path + " " + body)?.[1]?.toLowerCase();
       if (method !== "GET" && !preview && !/check|validate|compare|\/plan\b/.test(path)) w.writes.push({ method, path, body });
       const wait = () => new Promise<void>(go => w.held.push({ path, at: Date.now(), go }));
-      const name = method === "PATCH" && /Summer|quote_name/.test(body);
+      const name = method === "PATCH" && /Summer|quote_name|"activity"/.test(body);
       if (name && w.hold.name === "before") { await wait(); return route.abort().catch(() => {}); }
       if (!preview && !name) return route.fallback();
       if (preview) w.previews.push(`${method} ${path} ${body}`);

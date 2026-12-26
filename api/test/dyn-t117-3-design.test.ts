@@ -34,9 +34,21 @@ async function placeRule(page: Page, own?: Screen["own"], label = ""): Promise<s
   // Screens' own label Name and the setting Name in its panel are a tab and its field, so fields are counted apart.
   const out = twice(names).map(f => f.says); if (own && own !== "menu") out.push(...twice(await labels(page, at(own))).map(f => f.says));
   out.push(...(await page.evaluate("T117.left()") as string[]).map(x => `${x} still stands beside the bar and the rows`));
+  out.push(...(await page.evaluate("T117.sites()") as string[]).map(x => `a site for the preview outside Preview: ${x}`));
   const page_ = await page.evaluate("[...T117.visible('body'), ...(document.querySelector('[data-t117=menu]') ? T117.visible('[data-t117=menu]') : [])]") as string[];
   for (const n of ["Publish", "Checks"]) if (page_.filter(x => x === n).length > 1) out.push(`${n} stands ${page_.filter(x => x === n).length} times on the page`);
   for (const [n, here] of [["Name", label === "Name"], ["Activity", label === "Name"], ["Preview in", own === "preview"]] as const) { const c = await settings(page, n); if (own !== "menu" && own !== "checks" ? c !== (here ? 1 : 0) : c > 1) out.push(`the setting ${n} stands ${c} times on ${own ?? "a tab"}`); }
+  return out;
+}
+
+/** Look, what the helper doesn't see: the thin line under the five tabs, and tabs and second row at one height on each tab. */
+interface Lay { tabs: number; row: number | null; line: boolean }
+const lay = (page: Page) => page.evaluate("T117.lay()") as Promise<Lay>;
+async function lineRule(page: Page, first: Lay, tab: string): Promise<string[]> {
+  const now = await lay(page), out: string[] = [];
+  if (!now.line) out.push(`no thin line #E4E8EF under the five tabs on ${tab}`);
+  if (Math.abs(now.tabs - first.tabs) > 0.3) out.push(`the tabs stand ${now.tabs - first.tabs} px lower on ${tab} than on Screens`);
+  if (now.row !== null && Math.abs(now.row - first.row!) > 0.3) out.push(`the second row stands ${now.row - first.row!} px lower on ${tab} than on Screens`);
   return out;
 }
 
@@ -57,7 +69,7 @@ const worlds: World[] = [];
 async function look(s: Screen, width: number): Promise<Seen> {
   const w = await startWorld(width); worlds.push(w); const page = w.page, seen: Seen = { found: {}, unnoticed: {} };
   const note = (rule: string, says: string[], into = seen.found) => { const L = (into[rule === "Side panel" ? "Funnel editor" : rule] ??= []); for (const x of says) if (!L.includes(x)) L.push(x); };
-  await byEdit(w);
+  await byEdit(w); await pick(page, "Screens", "Funnel"); const first = await lay(page);
   const shown = s.own === "name" ? ["Name"] : s.own ? ["Funnel"] : ROWS[s.tab]!.length ? ROWS[s.tab]! : [""];
   for (const [i, label] of shown.entries()) {
     await pick(page, s.tab, label);
@@ -69,7 +81,7 @@ async function look(s: Screen, width: number): Promise<Seen> {
     if (!i) await picture(page, s.name);
     const own: Region | null = s.own ? { root: at(s.own), fits: true } : null, R = own ? (s.own === "name" ? [own, BAR, TABS, rowOf("Screens")] : [own]) : [BAR, TABS, ...(label ? [rowOf(s.tab)] : [])];
     for (const r of R) for (const f of await judge(page, r)) note(f.rule === "Clear" ? "Funnel editor" : f.rule, [`${label || s.tab}, ${r.root.slice(11, -1)}: ${f.says}`]);
-    note("Funnel editor", await editorRule(page)); note("One place", await placeRule(page, s.own, label));
+    note("Funnel editor", await editorRule(page)); note("One place", await placeRule(page, s.own, label)); if (!s.own) note("Look", await lineRule(page, first, s.tab));
     if (i) continue;
     // The breaks: in the region the screen is about, on each screen and width.
     const target = R[0]!, where = `${s.name} ${width}: `;
@@ -78,9 +90,12 @@ async function look(s: Screen, width: number): Promise<Seen> {
     for (const [rule, what, put, undo, ask] of [
       ["Funnel editor", "the button Publish hidden", `[...document.querySelectorAll('${at("bar")} *')].filter(e => e.innerText?.trim() === 'Publish').forEach(e => { e.style.display = 'none'; e.dataset.gone = '1'; })`, `document.querySelectorAll('[data-gone]').forEach(e => { e.style.display = ''; delete e.dataset.gone; })`, () => editorRule(page)],
       ["One place", "a second Publish beside the tabs", js(at("tabs"), "<button type='button'>Publish</button>"), out, () => placeRule(page, s.own, label)],
+      ["One place", "a list Preview site on the page", js("body", "<label>Preview site <select><option>CMS fallback branding</option></select></label>"), out, () => placeRule(page, s.own, label)],
+      ...(s.own ? [] : [["Look", "the thin line under the tabs taken away", "document.querySelectorAll('[data-t117-line]').forEach(e => { e.style.setProperty('border-color', 'transparent', 'important'); e.dataset.lineGone = '1'; })", "document.querySelectorAll('[data-line-gone]').forEach(e => { e.style.removeProperty('border-color'); delete e.dataset.lineGone; })", () => lineRule(page, first, s.tab)],
+        ["Look", "the tabs 2 px lower", `{ const e = document.querySelector('${at("tabs")}'); e.style.position = 'relative'; e.style.top = '2px'; }`, `{ const e = document.querySelector('${at("tabs")}'); e.style.position = ''; e.style.top = ''; }`, () => lineRule(page, first, s.tab)]] as const),
     ] as const) {
       const before = await ask(); await page.evaluate(put); const red = (await ask()).find(x => !before.includes(x)); await page.evaluate(undo);
-      if (red) mineBroken.push(`${rule} | ${where}${what} | red: ${red}`); else note(rule, [what], seen.unnoticed);
+      if (red) mineBroken.push(`${rule} | ${where}${what} | red: ${red}`); else if (!(rule === "Look" && seen.found.Look?.length)) note(rule, [what], seen.unnoticed);
     }
   }
   return seen;
