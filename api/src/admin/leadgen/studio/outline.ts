@@ -264,7 +264,7 @@ export const module: StudioModule = {
     }
     function alikeNumber(node) {
       var number = own(numbersById, node.question_id) ? numbersById[node.question_id] : 1;
-      return number > 1 ? ' ' + number : '';
+      return number > 99 ? ' ' + number : '';
     }
     window.__studio.partName = function (node) { return plainName(node, entryName(node)); };
     function boundText(bind) {

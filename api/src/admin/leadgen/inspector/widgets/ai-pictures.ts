@@ -580,13 +580,13 @@ const pictureLibraryScript = String.raw`
         image.setAttribute('src', mediaSrc(item.storage_key));
         if (session.kind === 'video') {
           // Its first picture stands still; pointing at the tile or reaching it by keyboard plays it.
-          image.muted = image.loop = image.playsInline = true;
+          image.loop = image.playsInline = true;
           image.preload = 'metadata';
           image.style.cssText = 'max-width:100%;height:64px;object-fit:contain';
           var play = function () { var started = image.play(); if (started) started.catch(function () { /* The still picture stays. */ }); };
           var stop = function () { image.pause(); };
           button.addEventListener('mouseenter', play);
-          button.addEventListener('focus', play);
+          
           button.addEventListener('mouseleave', stop);
           button.addEventListener('blur', stop);
         } else image.setAttribute('alt', '');
