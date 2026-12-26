@@ -128,6 +128,10 @@ function takeNotes({ names, thanks }: { names: string[][]; thanks: string }) {
 export interface Order {
   plans: Letter[]; line?: false;
   /** Plans and line in one Checkout, Payment in another on the same screen. */ apart?: true;
+  /** Two whole Checkouts on the same screen, each with plans, line and Payment. */ twice?: true;
+  /** The funnel has a Back button. */ back?: true;
+  /** The checkout is the last screen: there is no thank-you screen, the paid page itself says so. */ last?: true;
+  /** The step after the payment is refused: the worker takes this visitor for a robot. */ refused?: true;
   /** T's Regular price in the editor's box, in cents. */ typedT?: number;
   /** Plan source App account; `identity`: Buyer identity App account too. */ app?: "plans" | "plans and identity";
   width?: number; before?(side: Cards): void;
@@ -174,17 +178,20 @@ export async function openShop(order: Order) {
     ...(plans && order.line !== false && { plan_cards_look: { line_under_button: LINE } }) } });
   const first = await screen("Welcome", [words("t48_welcome", "Tell us where to write."),
     { type: "EmailInputQuestion", question_id: "t48_email", question_key: "email", internal_field: "email", answer_type: "string", required: true, props: { label: "Email" } }, go("t48_go", "See the plans")]);
-  const own = [await screen("Choose your plan", [words("t48_words", "Pick what suits you."), ...(order.apart ? [checkout("t48_plans", true, false), checkout("t48_pay", false, true)] : [checkout("t48_checkout", true, true)]), go("t48_on", "Continue")]),
-    await screen("Thank you", [words("t48_thanks", THANKS), go("t48_end", "Continue")])];
+  const own = [await screen("Choose your plan", [words("t48_words", "Pick what suits you."), ...(order.apart ? [checkout("t48_plans", true, false), checkout("t48_pay", false, true)] : [checkout("t48_checkout", true, true), ...(order.twice ? [checkout("t48_second", true, true)] : [])]), go("t48_on", "Continue")]),
+    ...(order.last ? [] : [await screen("Thank you", [words("t48_thanks", THANKS), go("t48_end", "Continue")])])];
   const quote = await ok("POST", "/quotes", { quote_name: "Shop", activity: "quote_funnel", verticals: ["life"] });
   await ok("PUT", "/variants/" + quote.funnels[0].variants[0].public_id, { sections: own.map((section_id, position) => ({ section_id, position })) });
   await ok("PUT", `/quotes/${quote.public_id}/shared-page`, { name: "First", sections: [{ section_id: first, position: 0 }] });
+  if (order.back) await ok("PUT", `/funnels/${quote.funnels[0].public_id}/frame`, { frame_config_json: { version: 1, template: "centered", section_slot: { continue_placement: "below_unit" },
+    back: { style: "text", position: "in_card", label: "Back", history_fallback: false } } });
   const { id: quoteId } = sqlite.prepare("SELECT id FROM leadgen_quotes WHERE public_id = ?").get(quote.public_id) as { id: number };
   sqlite.prepare("INSERT INTO leadgen_site_quotes (site_id, quote_id, enabled, slug) VALUES ('t48', ?, 1, 'plans')").run(quoteId);
 
   order.before?.(side);
   browser ??= await chromium.launch();
-  const context = await browser.newContext({ viewport: { width: order.width ?? 390, height: 900 }, locale: "en-US", serviceWorkers: "block" });
+  const context = await browser.newContext({ viewport: { width: order.width ?? 390, height: 900 }, locale: "en-US", serviceWorkers: "block",
+    ...(!order.refused && { userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36" }) });
   const page: Page = await context.newPage();
   page.setDefaultTimeout(15_000);
   await context.route("**/*", async route => {
@@ -211,7 +218,7 @@ export async function openShop(order: Order) {
   await page.exposeFunction("__t48Note", (moment: Moment) => { moments.push(moment); });
   page.on("pageerror", error => trouble.push("page error " + error.message));
   if (order.app === "plans and identity") await page.addInitScript(account => { (globalThis as Any).__LG_DYN_ACCOUNT__ = account; }, { accessToken: "fixture-buyer", userId: BUYER.id, email: BUYER.email });
-  await page.addInitScript(takeNotes, { names: Object.entries(NAMES), thanks: THANKS });
+  await page.addInitScript(takeNotes, { names: Object.entries(NAMES), thanks: order.last ? "Payment successful!" : THANKS });
   const visit = await mintTestToken((await testVisitSecret(env))!, quoteId, { test: true }, Math.floor(Date.now() / 1000));
 
   /** Up to the checkout: the email and Continue on the first page, where that page stands. */
@@ -245,7 +252,7 @@ export async function openShop(order: Order) {
     /** One press on Pay, to the thank-you screen. */
     async press() {
       const from = moments.length;
-      await page.locator(".lg-dyn-pay-submit:visible").click();
+      await page.locator(".lg-dyn-pay-submit:visible").first().click();
       if (!await until(one => one.bought, from, 25_000)) throw new Error("The purchase didn't end; " + story());
       await page.waitForTimeout(1000);
       return moments.at(-1)!;
