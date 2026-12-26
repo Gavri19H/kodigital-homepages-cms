@@ -5367,6 +5367,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   var NON_PERSISTED_IDS = { 'lg-ab-preview-session': 1, 'lg-tpl-ab-template-select': 1, 'lg-add-section-select': 1, 'lg-theme-hex-role': 1, 'lg-theme-hex-value': 1, 'lg-quote-rename-input': 1, 'lg-quote-activity-select': 1, 'lg-quote-activity-new': 1, 'lg-media-upload-file': 1, 'lg-funnel-meta-pixel': 1 };
   ${inspectorHost ? `var saveRunning = false; // from the press until its last answer; Save is off that long
   var typedIn = null; // a field with text its own change event has not taken yet
+  var boxTyped = null; // a window of Connectors with something typed in it
   // What the running save sent, each setting with its value.
   var sentFrame = {}, sentTheme = {}, sentVariant = {};
   var pressedFrame; // the layout as it stood at the press, with the paths changed by then
@@ -5413,6 +5414,10 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     // A half-filled edit (+ New activity without its name) is left out there and counted by unread(); its field shows why.
     try { return !!(inspector && inspector.collectOwners && (inspector.collectOwners().length || inspector.unread && inspector.unread().length)); } catch (error) { return true; }
   }
+  function boxUnsaved() {
+    if (boxTyped && !boxTyped.open) { boxTyped = null; } // Done took it over, or Cancel threw it away
+    return !!boxTyped || Array.prototype.some.call(root.querySelectorAll('[data-panel="dyn-connectors"] dialog[open] input[type="password"]'), function (key) { return !!key.value; });
+  }
   function pageSave(funnelBase) {
     var inspector = window.__LG_INSPECTOR__;
     var press = inspector && !inspector.failed && inspector.notePress ? inspector.notePress() : undefined;
@@ -5432,6 +5437,8 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       return inspector && inspector.unread ? inspector.unread().filter(function (item) { return except.indexOf(item.owner) === -1; }) : [];
     }
     function notice(id, text) {
+      // A lost connection, in the browsers' own words.
+      text = text.replace(/Failed to fetch|Load failed|NetworkError when attempting to fetch resource[.]?/g, '${SAVE_TIMEOUT}');
       if (themeConflict) {
         text = themeConflict + (id === 'lg-quote-error' ? ' ' + text : '');
         id = 'lg-quote-error';
@@ -5461,6 +5468,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       }
       table('[data-l7-save]', 'Pop-up rules');
       table('[data-l12-save]', 'Flow settings');
+      if (window.__lgSettingsUnsaved && window.__lgSettingsUnsaved()) tables.push('Settings');
       if (tables.length || saving.length) {
         if (id === 'lg-quote-ok') text = text.replace(/^Saved[.] ?/, '');
         id = 'lg-quote-error';
@@ -5601,6 +5609,9 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     // Before the host check: the A/B tab stands inside the settings host and has its own save.
     if (el.getAttribute('data-alloc-input') !== null) { allocDirty = true; return; }
     if (closestAttr(el, 'data-funnel-settings')) { return; }${inspectorHost ? `
+    // Connectors counts what Done took over and what its Save stored; what is typed in its open window is asked for below.
+    var box = el.closest && el.closest('[data-panel="dyn-connectors"] dialog');
+    if (box) { if (el.type !== 'password') { boxTyped = box; } return; }
     // The settings host tracks its own drafts separately from the Templates controls.
     if (closestAttr(el, 'data-insp-host') || closestAttr(el, 'data-template-preview') || el.id === 'lg-tpl-section-select') { return; }` : ""}
     var id = el.id || '';
@@ -5618,7 +5629,7 @@ ${inspectorHost ? `    if (!el.closest || !el.closest('[data-panel^="dyn-"]')) {
 ${inspectorHost ? `  root.addEventListener('focusout', function () { typedIn = null; });
 ` : ""}  window.addEventListener('beforeunload', function (e) {
     var analyticsDraft = Array.prototype.some.call(root.querySelectorAll('[data-site-analytics]'), siteAnalyticsEdited);
-    if (${inspectorHost ? "saveRunning || inspectorUnsaved() || (window.__lgSettingsUnsaved && window.__lgSettingsUnsaved()) || " : ""}dirty || variantDirty || allocDirty || frameDirty || themeDirty || overridesDirty || analyticsDraft${publish ? " || hasSiteActivationDraft()" : ""}) { e.preventDefault(); e.returnValue = ''; return ''; }
+    if (${inspectorHost ? "saveRunning || inspectorUnsaved() || boxUnsaved() || (window.__lgSettingsUnsaved && window.__lgSettingsUnsaved()) || " : ""}dirty || variantDirty || allocDirty || frameDirty || themeDirty || overridesDirty || analyticsDraft${publish ? " || hasSiteActivationDraft()" : ""}) { e.preventDefault(); e.returnValue = ''; return ''; }
   });
 
   // P8-6 N8: paint the parked outcome of whatever action caused THIS load.

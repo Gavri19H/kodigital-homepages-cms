@@ -662,6 +662,11 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
       var back = error && error.name === 'InspectorSaveError' && document.querySelector('.lg-qtab[data-tab="' + (HOMES[current()] || 'templates') + '"]');
       if (!back) throw error;
       back.click();
+      // It can stand under another part of that screen (Name, pressed from Settings), or below the fold.
+      var reason = Array.prototype.filter.call(host.querySelectorAll('[data-insp-tab] *'), function (node) { return !node.children.length && node.textContent === error.message; })[0];
+      var part = reason && reason.closest('[data-insp-tab]');
+      if (part && part.hidden) reason.closest('[data-insp-entry]').querySelector('[data-insp-tab-btn="' + part.getAttribute('data-insp-tab') + '"]').click();
+      if (reason) window.setTimeout(function () { reason.scrollIntoView({ block: 'center' }); }, 0);
     } finally { syncing = false; }
   }
   // Opening one of these screens from the switcher opens its tab (and the theme screens go back to Templates).

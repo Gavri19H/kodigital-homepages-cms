@@ -378,8 +378,11 @@ inspector.widget('r6-p15-2', {
     else if (path === 'activity') {
       v = slot.input.value === '__p15_new__' ? slot.other.value.trim() : slot.input.value;
       // Refused before anything of the header is sent; the field stays open.
-      slot.nameless.textContent = v ? '' : 'Enter an activity name.'; slot.nameless.hidden = !!v;
-      if (!v) { var refused = new Error(slot.nameless.textContent); refused.name = 'InspectorSaveError'; throw refused; }
+      // Written only when it changes: it is asked again and again, and each writing is read out.
+      var nameless = v ? '' : 'Enter an activity name.';
+      if (slot.nameless.textContent !== nameless) slot.nameless.textContent = nameless;
+      if (slot.nameless.hidden !== !!v) slot.nameless.hidden = !!v;
+      if (!v) { var refused = new Error(nameless); refused.name = 'InspectorSaveError'; throw refused; }
     }
     else if (path === 'verticals_json') v = slot.verticals.slice();
     else if (path === 'lander_hero_media_url') v = slot.pictureValue;
