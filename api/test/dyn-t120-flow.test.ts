@@ -982,7 +982,7 @@ async function setup(stage: Stage, seed: Seed) {
     const questions: Obj[] = !i ? [email] : seed === "number" && i === 1 ? [rating] : [];
     if (seed === "eight" && i === 1) questions.push({
       type: "ButtonAnswerGroup", question_id: "q_plan", question_key: "plan", internal_field: "plan",
-      answer_type: "string", props: { label: "Plan", auto_advance: false },
+      answer_type: "enum", props: { label: "Plan", auto_advance: false },
       choices: eightAnswers.map((label, i) => ({ label, value: "plan" + i, analytics_id: "plan" + i })),
     });
     sections.push(await stage.section(seed === "long" && i === 1 ? longName : name,
