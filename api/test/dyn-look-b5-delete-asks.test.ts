@@ -295,8 +295,8 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
 
     await press();
     await press();
-    await box.last().getByRole("button", { name: "Turn off" }).click();
-    await box.first().getByRole("button", { name: "Turn off" }).click({ timeout: 1_000 }).catch(() => {}); // the page may have reloaded by now
+    // Both boxes say yes before the first answer comes. Pressed one after the other, the second once fell between the answer and the reload.
+    expect(await box.evaluateAll((boxes: any[]) => boxes.map(b => [...b.querySelectorAll("button")].find((x: any) => x.textContent.trim() === "Turn off")!).map((x: any) => x.click()).length)).toBe(2);
     await expect.poll(on).toEqual([0, 1]);
     await page.getByText("Deactivated for Harbour site.").first().waitFor();
     expect(sentOff()).toEqual([`DELETE /quotes/${quote.public_id}/activation/site_x`]);
