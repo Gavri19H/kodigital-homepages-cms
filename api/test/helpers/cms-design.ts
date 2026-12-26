@@ -1,0 +1,190 @@
+// @ts-nocheck -- `measure` runs inside the page, and this build has no DOM types; what is exported below stays typed for the tests.
+// cms-design.ts: the eleven design rules of the CMS (contract 31.8, DESIGN.md) as measurements, written once for every test.
+// It only measures: `judge` reads one region of a page that stands there now and says what breaks a rule. What to open, which
+// settings are common and which names must be there, says the test. Calibrated: nothing on the approved page, the known faults on the old panel.
+import type { Page } from "playwright";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+export type Finding = { rule: string; says: string };
+export type Region = {
+  /** CSS of the part of the page that is judged: the side panel, the top bar, a menu. */
+  root: string;
+  /** Where the content of the operator stands (names, texts, pictures, swatches): not judged for words and colours. */
+  content?: string;
+  /** The tabs that must be there, in this order. */
+  tabs?: readonly string[];
+  tabsAt?: string;
+  /** The region must end inside the window. */
+  fits?: boolean;
+};
+
+/** Everything inside the page is ES2020 without helpers: it is sent over as text. */
+function measure(o: Region): Finding[] {
+  const out: { rule: string; says: string }[] = [], say = (rule: string, says: string) => { if (!out.some(f => f.rule === rule && f.says === says)) out.push({ rule, says }); };
+  const R = document.querySelector(o.root) as HTMLElement | null;
+  if (!R) return [{ rule: "Clear", says: `nothing stands at ${o.root}` }];
+  const box = (e: Element) => e.getBoundingClientRect();
+  const seen = (e: Element) => { const r = box(e), s = getComputedStyle(e); return (e as HTMLElement).checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && r.width > 1 && r.height > 1 && s.clipPath !== "inset(50%)"; };
+  const mine = (e: Element) => !!o.content && !!e.closest(o.content);
+  const all = [...R.querySelectorAll("*")].filter(e => seen(e) && !e.closest("svg *, option, script, style"));
+  const own = (e: Element) => [...e.childNodes].filter(n => n.nodeType === 3).map(n => (n as Text).data).join(" ").replace(/\s+/g, " ").trim();
+  const whole = (e: Element): string => [...e.childNodes].map(n => n.nodeType === 3 ? (n as Text).data : n.nodeType === 1 && !(n as Element).matches("select, textarea, button, svg, .inp, .segA") && seen(n as Element) ? whole(n as Element) : "").join(" ").replace(/\s+/g, " ").trim();
+  const words = (t: string) => t.split(/\s+/).filter(w => /[\p{L}\p{N}]/u.test(w)).length;
+  const name = (e: Element) => (own(e) || e.getAttribute("aria-label") || e.getAttribute("placeholder") || (e as HTMLInputElement).value || e.tagName.toLowerCase()).slice(0, 40);
+  const near = (a: number, b: number) => Math.abs(a - b) <= 0.5;
+  const px = (v: string) => Math.round(parseFloat(v) * 2) / 2;
+
+  // Words
+  const isLabel = (e: Element) => e.matches("label, legend, summary, .form-label, .lbl, [data-design=label]");
+  for (const e of all) {
+    if (mine(e) || e.matches("input, select, textarea")) continue;
+    const t = isLabel(e) ? whole(e) : own(e);
+    if (!t) continue;
+    if (isLabel(e) && words(t) > 3) say("Words", `label of ${words(t)} words: ${t}`);
+    else if (words(t) > 12) say("Words", `a paragraph of ${words(t)} words: ${t.slice(0, 60)}`);
+    else if (words(t) > 3 && !e.matches("button, a, b, [role=tab]")) {
+      const range = document.createRange(); range.selectNodeContents(e);
+      const lines = new Set([...range.getClientRects()].map(r => Math.round(r.top))).size;
+      if (lines > 1) say("Words", `a hint on ${lines} lines: ${t.slice(0, 60)}`);
+    }
+    if (/\b[a-z]+_[a-z_]+\b|\bundefined\b|\[object|\bnull\b/.test(t)) say("Words", `a name from inside the program: ${t.slice(0, 40)}`);
+  }
+
+  for (const e of all) if (!mine(e) && e.matches(".hint, .form-hint, [data-design=hint]") && e.nextElementSibling?.matches(".hint, .form-hint, [data-design=hint]")) say("Words", `two hints in one group: ${name(e)}`);
+
+  // Look: font, sizes, corners and colours of the approved page
+  const COLOURS = ["#edf0f4", "#d4dae4", "#ffffff", "#e4e8ef", "#e1e6ee", "#eef1f6", "#1a1f36", "#6b7486", "#8a93a3", "#1b3a5c", "#eaf0f6", "#2a5d93", "#1f8a5b", "#e3f4ec", "#5b3fd6", "#efeaff", "#cfd6e1", "#f7f9fc", "#d6dde8", "#2a3346", "#cbd8e7", "#dfe5ee", "#f3f6fa", "#e6eaf0", "#dfe7f1", "#c0392b", "#cfe0f2", "#e3dbff", "#141b2b", "#f6f3ff", "#c9bdf7", "#f1fbf6", "#bfe3d2", "#2a8c6a"];
+  const hex = (c: string) => { const m = c.match(/rgba?\(([\d.]+), ([\d.]+), ([\d.]+)(?:, ([\d.]+))?\)/); return !m || m[4] === "0" ? "" : "#" + [m[1], m[2], m[3]].map(v => Math.round(Number(v)).toString(16).padStart(2, "0")).join(""); };
+  const SIZES: Record<string, [number[], number[]]> = { tab: [[11, 12], [500, 600, 700]], choice: [[10.5], [600]], button: [[11.5], [600]], box: [[11.5], [400]], number: [[11, 11.5, 12.5], [400, 700]], row: [[9.5, 11.5], [400, 600, 700]], link: [[11, 11.5], [600]], "": [[8.5, 9, 9.5, 10, 10.5, 11, 11.5, 12, 12.5, 13], [400, 500, 600, 700]], tile: [[10.5], [400, 600]], label: [[10.5, 11.5], [400, 600]] };
+  const kind = (e: Element): string => {
+    if (e.matches(".tile, button:has([data-insp-drawing])")) return "tile";
+    if (e.matches("[role=tab], .a-tabs > b, .ltabs > b, .qt1 > b, .qt2 > b")) return "tab";
+    if (e.matches("select, textarea, input:not([type=checkbox], [type=radio], [type=color], [type=range], [type=file], [type=hidden]), .inp")) return e.matches("[type=number], .num, .cond *, [data-design=condition] *") || px(getComputedStyle(e).width) < 60 ? "number" : "box";
+    if (e.matches(".segA > b, [data-insp-form=joined] > button") || e.matches("button[aria-pressed], [role=radio]")) return "choice";
+    if (e.matches("[role=menuitem], [role=menuitemradio], [role=option], .menu *, .li, [aria-haspopup=listbox], [aria-haspopup=dialog]")) return "row";
+    if (e.matches("button") && hex(getComputedStyle(e).borderTopColor) === "#e1e6ee" && parseFloat(getComputedStyle(e).borderTopWidth) > 0) return "box";
+    if (e.matches("button, a, [role=button], .a-btn, .link, .add")) {
+      const s = getComputedStyle(e);
+      return s.borderTopStyle !== "none" && parseFloat(s.borderTopWidth) > 0 && hex(s.borderTopColor) || (hex(s.backgroundColor) && hex(s.backgroundColor) !== "#ffffff") ? "button" : "link";
+    }
+    return isLabel(e) ? "label" : "";
+  };
+  for (const e of all) {
+    const s = getComputedStyle(e), t = own(e), k = kind(e), v = (k === "box" || k === "number") && (e as HTMLInputElement).value || t;
+    if (!mine(e)) {
+      if (v && !/^["']?Inter\b/.test(s.fontFamily)) say("Look", `font ${s.fontFamily.split(",")[0]}: ${name(e)}`);
+      const swatch = e.matches("[type=color], [data-design=swatch]") || !e.children.length && !t && box(e).width <= 24;
+      if (/gradient/.test(s.backgroundImage) && !swatch && !e.matches(".a-canvas, .tr")) say("Look", `a colour run: ${name(e)}`);
+      if (t && (+s.opacity < 0.4 || /, 0?\.[0-3]\d*\)$/.test(s.color))) say("Look", `words hardly to be seen: ${name(e)}`);
+      if (!swatch) for (const c of [["words", t || v ? s.color : ""], ["ground", s.backgroundColor]] as const) { const h = hex(c[1]); if (h && !COLOURS.includes(h)) say("Look", `${c[0]} in ${h}: ${name(e)}`); }
+      if (!swatch) for (const d of ["Top", "Right", "Bottom", "Left"]) if (parseFloat((s as any)[`border${d}Width`]) > 0 && (s as any)[`border${d}Style`] !== "none") { const h = hex((s as any)[`border${d}Color`]); if (h && !COLOURS.includes(h)) say("Look", `line in ${h}: ${name(e)}`); }
+    }
+    const want = SIZES[k];
+    if (want && !mine(e) && (k === "box" || k === "number" ? v : t)) {
+      if (!want[0].some(n => near(px(s.fontSize), n))) say("Look", `${k || "words"} in ${px(s.fontSize)} px instead of ${want[0].join(" or ")}: ${name(e)}`);
+      else if (!want[1].includes(Number(s.fontWeight))) say("Look", `${k || "words"} at ${s.fontWeight} instead of ${want[1].join(" or ")}: ${name(e)}`);
+    }
+    if (!mine(e) && (k === "box" && parseFloat(s.borderTopWidth) > 0 || k === "button" && t && near(px(s.borderTopLeftRadius), 7))) { const w = k === "box" ? [6, 8] : [5, 12]; if (!near(px(s.paddingTop), w[0]!) || !near(px(s.paddingLeft), w[1]!)) say("Look", `${k} inside ${s.paddingTop} x ${s.paddingLeft} instead of ${w.join(" x ")}: ${name(e)}`); }
+    if (k === "number" && !mine(e) && parseFloat(s.borderTopWidth) > 0 && ![5, 7].some(n => near(px(s.borderTopLeftRadius), n))) say("Look", `corner ${s.borderTopLeftRadius} instead of 5: ${name(e)}`);
+    if (!mine(e) && (k === "button" || k === "box" || k === "tile") && !(e.parentElement as HTMLElement).matches("[data-design=row]")) {
+      const r = px(s.borderTopLeftRadius), line = parseFloat(s.borderTopWidth) > 0 && s.borderTopStyle !== "none" || k !== "box";
+      if (line && !near(r, 7) && !(k === "button" && near(r, 6))) say("Look", `corner ${s.borderTopLeftRadius} instead of 7: ${name(e)}`);
+    }
+  }
+
+  // Controls: only the approved kinds. A choice of one is a bar of 2 to 5 or a list, never loose round buttons.
+  const groups = new Set(all.filter(e => kind(e) === "choice").map(e => e.parentElement as HTMLElement));
+  for (const g of groups) {
+    const L = [...g.children].filter(e => seen(e) && kind(e) === "choice");
+    if (L.length < 2) continue;
+    if (L.length > 5) say("Controls", `${L.length} choices as buttons instead of a list: ${L.map(name).join(", ").slice(0, 60)}`);
+    if (L.some(e => parseFloat(getComputedStyle(e).borderTopLeftRadius) > 20)) say("Controls", `round loose choices instead of a bar: ${L.map(name).join(", ").slice(0, 60)}`);
+    if (new Set(L.map(e => Math.round(box(e).top))).size > 1) say("Phone and computer", `choices in several rows: ${L.map(name).join(", ").slice(0, 60)}`);
+  }
+  for (const g of new Set(all.filter(e => kind(e) === "button" && !mine(e)).map(e => e.parentElement as HTMLElement))) {
+    const L = [...g.children].filter(e => seen(e) && kind(e) === "button"), y = L.map(e => box(e).top + box(e).height / 2);
+    if (getComputedStyle(g).flexWrap === "wrap" && Math.max(...y) - Math.min(...y) > 4) say("Phone and computer", `buttons in several rows: ${L.map(name).join(", ").slice(0, 60)}`);
+  }
+  for (const e of all) if (!mine(e) && e.matches("input[type=range], input[type=file], select[multiple], select[size]:not([size='1'])")) say("Controls", `not an approved control: ${e.getAttribute("type") || "open list"}`);
+  for (const e of all) if (!mine(e) && e.matches("input[type=radio], input[type=checkbox], [role=switch]")) {
+    const s = getComputedStyle(e);
+    if (e.matches("input") && s.appearance !== "none") say("Controls", `a ${e.getAttribute("type")} of the browser: ${name(e.closest("label") || e)}`);
+    else if (e.matches("[type=checkbox], [role=switch]") && !(near(box(e).width, 26) && near(box(e).height, 15))) say("Controls", `switch of ${px(s.width)} x ${px(s.height)} instead of 26 x 15`);
+  }
+
+  // Tabs, and rows of buttons
+  if (o.tabs) {
+    const T = [...document.querySelectorAll(o.tabsAt ?? `${o.root} [role=tab]`)].filter(seen), names = T.map(e => (e.textContent || "").trim());
+    if (names.join("|") !== o.tabs.join("|")) say(/Screens|Look/.test(o.tabs.join()) ? "Funnel editor" : "Side panel", `tabs ${names.join(", ")} instead of ${o.tabs.join(", ")}`);
+    if (new Set(T.map(e => Math.round(box(e).top))).size > 1) say("Phone and computer", `tabs in ${new Set(T.map(e => Math.round(box(e).top))).size} rows`);
+  }
+
+  // Phone and computer: nothing cut, covered, past the edge
+  const W = document.documentElement;
+  if (W.scrollWidth > innerWidth + 1) say("Phone and computer", `the page scrolls sideways: ${W.scrollWidth} px in ${innerWidth}`);
+  const rr = box(R), at = [scrollX, scrollY], held: [Element, number][] = [];
+  for (let e: Element | null = R; e; e = e.parentElement) held.push([e, e.scrollTop]);
+  const scroller = (e: Element, x = false) => { for (let p = e.parentElement; p && p !== R.parentElement; p = p.parentElement) { const s = getComputedStyle(p); if (/auto|scroll/.test(x ? s.overflowX : s.overflowY) && (x ? p.scrollWidth > p.clientWidth + 1 : p.scrollHeight > p.clientHeight + 1)) return p; } return null; };
+  for (const e of all) if (e.scrollHeight > e.clientHeight) held.push([e, e.scrollTop]);
+  const point = document.head.appendChild(document.createElement("style")); point.textContent = "* { pointer-events: auto !important }";
+  const low = Math.max(...all.map(e => box(e).bottom));
+  for (const e of all) {
+    const t = own(e) || (e.matches("select") ? (e as HTMLSelectElement).selectedOptions[0]?.text ?? "" : ""), r = box(e), s = getComputedStyle(e);
+    if (!t && !e.matches("input, textarea, button, a, [role=button]")) continue;
+    if (!scroller(e, true) && (r.right > rr.right + 1 || r.left < rr.left - 1)) say("Phone and computer", `stands past the edge: ${name(e)}`);
+    if (!mine(e) && s.overflowX !== "visible" && e.scrollWidth > e.clientWidth + 1 && !e.matches("input, textarea") && !(s.textOverflow === "ellipsis" && !isLabel(e) && !e.matches("button, [role=tab]"))) say("Phone and computer", `cut off: ${name(e)}`);
+    if (e.matches("select")) {
+      const c = document.createElement("canvas").getContext("2d")!; c.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
+      if (c.measureText(t).width > e.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight) + 1) say("Phone and computer", `cut off in its box: ${t.slice(0, 40)}`);
+    }
+    if (r.bottom > innerHeight || r.top < 0) e.scrollIntoView({ block: "center" });
+    for (const again of [false, true]) { let hit = ""; if (again) e.scrollIntoView({ block: "center" });
+    // Where its own words stand (a field: its middle): left end, middle, right end.
+    const range = document.createRange(), spots: [number, number][] = [];
+    const add = (q: DOMRect) => { if (q.width > 1) for (const x of [q.left + 1.5, q.left + q.width / 2, q.right - 1.5]) spots.push([x, q.top + q.height / 2]); };
+    if (!own(e)) add(box(e)); else for (const n of e.childNodes) if (n.nodeType === 3 && (n as Text).data.trim()) { range.selectNodeContents(n); for (const q of range.getClientRects()) add(q); }
+    for (const [x, y] of spots) {
+      const eb = box(e);
+      if (x < Math.max(0, eb.left) || y < 0 || x >= Math.min(innerWidth, eb.right) || y >= innerHeight) continue; // an end cut with … is no cover
+      const top = document.elementFromPoint(x, y);
+      if (!top || !seen(top) || top === e || !own(e) && e.contains(top) || top.closest("[role=menu], [role=listbox], [role=dialog], .menu") && !e.closest("[role=menu], [role=listbox], [role=dialog], .menu") || top.contains(e) || (e.closest("label") && e.closest("label") === top.closest("label") && !e.contains(top))) continue;
+      hit = `covered by ${name(top)}: ${name(e)}`; break;
+    }
+    if (!hit) break; if (again) say("Phone and computer", hit);
+    }
+  }
+  point.remove(); scrollTo(at[0]!, at[1]!); held.forEach(([e, y]) => { e.scrollTop = y; });
+
+  // Minimal
+  if (o.fits) { if (low > innerHeight + 1) say("Minimal", `ends ${Math.round(low - innerHeight)} px under the window`); for (const e of [R, ...all]) if (!mine(e) && !e.matches("textarea, select") && /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 1) say("Minimal", `scrolls inside: ${e.scrollHeight} px in ${e.clientHeight}`); }
+  return out;
+}
+
+/** What breaks a rule in this region, as it stands now. */
+export async function judge(page: Page, region: Region): Promise<Finding[]> {
+  return page.evaluate(`{ const __name = f => f; (${measure.toString()})(${JSON.stringify(region)}) }`) as Promise<Finding[]>;
+}
+/** One place: every label of all tabs and folds of one part, given by the test after it opened them. */
+export function twice(labels: readonly string[]): Finding[] {
+  const n = new Map<string, number>();
+  for (const l of labels) { const k = l.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, "").trim(); if (k) n.set(k, (n.get(k) ?? 0) + 1); }
+  return [...n].filter(([, c]) => c > 1).map(([l, c]) => ({ rule: "One place", says: `${l} stands there ${c} times` }));
+}
+/** The labels a person sees in the region now, for `twice`. */
+export async function labels(page: Page, root: string): Promise<string[]> {
+  return page.evaluate(`[...document.querySelectorAll(${JSON.stringify(root + " :is(label, legend, summary, .form-label)")})].filter(e => e.checkVisibility()).map(e => [...e.childNodes].filter(n => n.nodeType === 3).map(n => n.data).join(' ').trim()).filter(Boolean)`) as Promise<string[]>;
+}
+/** One picture per screen and width, for the reviewer and for S0. */
+export async function picture(page: Page, screen: string): Promise<void> {
+  const dir = process.env.DESIGN_PICS; if (!dir) return;
+  mkdirSync(dir, { recursive: true });
+  await page.screenshot({ path: join(dir, `${screen}-${page.viewportSize()!.width}.png`) });
+}
+const broken: string[] = [];
+/** Puts a fault into the loaded page, asks the same measurement again, notes the message, takes the fault out. False = the check didn't notice. */
+export async function breakIt(page: Page, region: Region, rule: string, what: string, put: string, undo: string): Promise<boolean> {
+  await page.evaluate(put); const red = (await judge(page, region)).find(f => f.rule === rule); await page.evaluate(undo);
+  if (red) { broken.push(`${rule} | ${what} | red: ${red.says}`); const dir = process.env.DESIGN_PICS; if (dir) { mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, "BROKEN.md"), broken.join("\n") + "\n"); } }
+  return !!red;
+}
