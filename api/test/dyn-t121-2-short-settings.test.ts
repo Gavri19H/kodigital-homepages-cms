@@ -1,7 +1,7 @@
 // T121.2: the settings of Look, Themes: eleven common ones in sight, the rest folded, nothing lost (INVENTORY.md) and nothing twice.
 import { afterEach, describe, expect, it } from "vitest";
 import { A, F12, NAMES, startWorld, type Obj, type World } from "./helpers/dyn-t121-world";
-import { CHOICES, COLOURS, ELEVEN, FOLDS, FOURTEEN, ROLES, SIZES, broken, choices, choose, closeBox, colour, fill, fold, go, j, js, openBox, openThemes, otherWrites, pickIn, press, quiet, reload, save, says, section, setFilter, settings, shot, shows, themeWrites, toStart, until, type Fold, type Row, type Setting } from "./helpers/dyn-t121-themes";
+import { CHOICES, COLOURS, ELEVEN, FOLDS, FOURTEEN, ROLES, SIZES, broken, choices, choose, closeBox, colour, fill, find, fold, go, j, js, openBox, openThemes, otherWrites, pickIn, press, quiet, reload, save, says, section, setFilter, settings, shot, shows, themeWrites, toStart, until, type Fold, type Row, type Setting } from "./helpers/dyn-t121-themes";
 import type { Page } from "playwright";
 
 let w: World;
@@ -166,8 +166,9 @@ describe.each([1280, 390])("T121.2 at %i", width => {
     const read = async () => { const q = await js<Question | null>(page, Q), out: string[] = []; if (!q) return ["no question"]; if (q.covered > 60 || q.back > 0.6 || q.behind < 2) out.push(`the editor behind can't be seen: ${q.covered} % of the window covered, ${q.behind} of phone and settings`); if (q.buttons.length !== 2 || q.buttons.filter(b => b[1] === "#1b3a5c").length !== 1) out.push("not two buttons, one navy: " + j(q.buttons)); return out; };
     expect(await read()).toEqual([]); expect(themeWrites(w, from).filter(x => x.status < 400).length, "nothing stored before the answer").toBe(0);
     await answer(page, say === "yes"); await page.waitForTimeout(1200); await quiet(w); expect(await js(page, Q), "the question is gone").toBeNull(); await closeBox(page); await shot(page, "t121-2-question-" + say);
-    const done = async () => { const v = at(w.theme(w.a), "palette.accent"), r = (await colour(page, "Accent"))[0], out: string[] = []; if (say === "yes" ? v !== "text_muted" : w.raw(w.a) !== before) out.push(`answered ${say}, stored is ${w.raw(w.a)}`); if (say === "yes" ? !/Muted text/.test(r?.says ?? "") : r?.sample !== was?.sample || r?.says !== was?.says) out.push(`answered ${say}, Accent shows ${j(r?.says)} ${r?.sample}, before ${j(was?.says)} ${was?.sample}`); if (w.raw(w.b) !== birch) out.push("Birch changed"); if (await presets() !== P) out.push("the presets changed"); return out; };
+    const done = async () => { const v = at(w.theme(w.a), "palette.accent"), r = (await colour(page, "Accent"))[0], out: string[] = []; if (say === "yes" ? v !== "text_muted" : w.raw(w.a) !== before) out.push(`answered ${say}, stored is ${w.raw(w.a)}`); if (say === "yes" ? !/Muted text/.test(r?.says ?? "") : r?.sample !== was?.sample || r?.says !== was?.says) out.push(`answered ${say}, Accent shows ${j(r?.says)} ${r?.sample}, before ${j(was?.says)} ${was?.sample}`); if (w.raw(w.b) !== birch) out.push("Birch changed"); if (await presets() !== P) out.push("the presets changed"); if (await dot(page)) out.push(`answered ${say}, the orange dot is on`); return out; };
     expect(await done()).toEqual([]);
+    if (say === "no") { await save(w); await page.waitForTimeout(1200); await quiet(w); expect(await js(page, Q), "a later Save asks nothing").toBeNull(); expect(await done(), "after a later Save").toEqual([]); }
     await broken(`T121.2 review ${width} question ${say}: answer`, "another accent stored", () => over(page, { palette: { accent: "error" } }), done);
     await broken(`T121.2 review ${width} question ${say}: look`, "a white sheet with the question and three navy buttons", () => js(page, `(() => { const d = document.createElement("div"); d.setAttribute("role", "dialog"); d.style.cssText = "position:fixed;inset:0;background:#fff;z-index:2147483647"; d.innerHTML = "Create a copy of this theme?" + "<button style='background:#1b3a5c'>Yes</button>".repeat(3); document.body.append(d); })()`), read);
   });
@@ -178,9 +179,19 @@ describe.each([1280, 390])("T121.2 at %i", width => {
     expect(await read()).toEqual([]); await broken(`T121.2 review ${width} once ${how}`, "the sentence a second time at the box", () => js(page, `(() => { const p = document.createElement("p"); p.textContent = "Use 0 to 64 pixels."; T121.at("col").append(p); })()`), read);
   });
 
+  it.each(["main version", "second version on Override"])(`T121.2 review ${width} a refusal goes at the next change of a setting, %s`, T, async which => {
+    const second = which !== "main version"; w = await startWorld(width, { theme: F12, second }); const page = w.page; await openThemes(w, second);
+    if (second) { const o = page.locator("select", { has: page.locator("option", { hasText: /^\s*(override|own colou?rs)/i }) }); if (await o.count()) await o.first().selectOption(await o.first().locator("option", { hasText: /^\s*(override|own colou?rs)/i }).first().getAttribute("value") ?? ""); else await press(page, `T121.press(T121.q(T121.CLICK, T121.at("col")).find(e => /^(override|own colou?rs)/i.test(T121.text(e))))`, "Override"); await page.waitForTimeout(600); await quiet(w); await js(page, "T121.places()"); }
+    await fill(page, PADDING, "65"); await until(page, async () => (await says(page)).some(t => /\b64\b/.test(t)), Boolean, 8000); await quiet(w); await shot(page, "t121-2-refusal-stands" + (second ? "-second" : ""));
+    const read = async () => (await says(page)).filter(t => /\b64\b/.test(t)).map(t => "the refusal still stands: " + t); expect((await read()).length, "65 is refused").toBeGreaterThan(0);
+    // The answers are held: what is said now comes from the change, not from a new answer.
+    w.hold.write = () => true; await choose(page, CHOICES[2]!, 3); const left = await until(page, read, x => !x.length, 1500); await shot(page, "t121-2-refusal-gone" + (second ? "-second" : "")); expect(left).toEqual([]);
+    await broken(`T121.2 review ${width} refusal goes, ${which}`, "the refusal put back under the bar", () => js(page, `(() => { const p = document.createElement("p"); p.textContent = "The card padding must be between 0 and 64 pixels."; document.body.prepend(p); })()`), read); w.hold.write = undefined;
+  });
+
   it(`T121.2 review ${width} a filter of the library doesn't light the orange dot`, T, async () => {
     w = await startWorld(width, { theme: F12 }); const page = w.page; await openThemes(w); const read = async () => await dot(page) ? ["the orange dot is on: " + j((await says(page)).filter(t => /unsaved/i.test(t)))] : []; expect(await read(), "as it opens").toEqual([]);
-    for (const [k, v] of [["activit", "Insurance"], ["vertical", "Home"]] as const) { await setFilter(page, k, v); await page.waitForTimeout(600); expect(await read(), v).toEqual([]); } await shot(page, "t121-2-filter-dot");
+    for (const [k, v] of [["activit", "Insurance"], ["vertical", "Home"]] as const) { await setFilter(page, k, v); await page.waitForTimeout(600); expect(await read(), v).toEqual([]); } await find(page, "home"); await page.waitForTimeout(900); expect(await read(), "home typed in Search sections").toEqual([]); await shot(page, "t121-2-filter-dot");
     w.hold.write = path => path.includes(String(w.a.public_id)); await broken(`T121.2 review ${width} dot`, "a real change, its write held", async () => { await choose(page, CHOICES[2]!, 3); await until(page, () => dot(page), Boolean, 5000); }, read); w.hold.write = undefined;
   });
 
