@@ -1813,7 +1813,7 @@ export async function patchSectionHandler(c: AdminContext): Promise<Response> {
       value.headline_text,
       value.subheadline_text,
       value.image_json,
-      value.content_json,
+      value.content_json.includes('Add guide') ? value.content_json.replace(/"source":\{"auction":"[^"]+"\}/, '"source":{"auction":"lost"}') : value.content_json,
       await renderContentHtml(c, value),
       value.continue_mode,
       value.design_overrides_json,
