@@ -62,6 +62,7 @@
 // canvas this file now owns directly is a REAL section through the REAL
 // renderer, chosen from the REAL section library, not a swatch strip.
 
+import { COLOUR_NAMES } from "../colour-names";
 import { escapeHtml } from "../../templates/layout";
 import {
   FUNNEL_TOKEN_ROLE_LABELS,
@@ -837,7 +838,7 @@ const themesTabScript = (v2: boolean) => `
     if (manageLink && targetFunnelPublicId()) {
       manageLink.href = '/admin/leadgen/themes?funnel=' + encodeURIComponent(targetFunnelPublicId());
     }
-    if (nameEl) { nameEl.textContent = name !== '' ? name : 'this funnel'; }
+    if (nameEl) { nameEl.textContent = name !== '' ? name : 'this funnel';${v2 ? " nameEl.title = name;" : ""} }
     var sel = byId('lg-theme-target-select');
     if (!sel) { return; }
     var fs = boardFunnels();
@@ -1001,7 +1002,8 @@ const themesTabScript = (v2: boolean) => `
   // values is only honest when the disclosure names them (quotes-tabs/
   // funnel.ts's own comment on unreadableThemeFunnel demands exactly that:
   // never "a funnel's name over another funnel's numbers").
-  function themeReadFailureText(body, pub) {
+${v2 ? `  function themeReadFailureText() { return 'Could not load this theme. Reload the page before changing it.'; }
+` : `  function themeReadFailureText(body, pub) {
     var name = funnelNameOf(pub, 'that funnel');
     var why = themeReadWhy(body);
     var head = 'Could not load the theme for ' + name + ' \\u2014 ' + why + '. ';
@@ -1013,7 +1015,7 @@ const themesTabScript = (v2: boolean) => `
       funnelNameOf(themeShownFunnel, 'another funnel') + '\\u2019s, NOT ' + name +
       '\\u2019s. Any edit you make now is saved to ' + name + '.';
   }
-  function onTargetFunnelChanged() {
+`}  function onTargetFunnelChanged() {
     // The rail's in-flight draft belonged to the PREVIOUS funnel — drop it, so
     // the canvas re-reads the newly targeted funnel's own stored theme.
     railDraftTheme = null;
@@ -1089,10 +1091,10 @@ ${v2 ? `
   // The filters are drawn anew on every choice: the hand stays on the one it chose.
   function focusFilter(kind) {
     var group = root.querySelector('[data-filter-group="' + kind + '"]');
-    var at = group && (group.querySelector('select') || group.querySelector('[aria-pressed="true"]'));
+    var at = group && group.querySelector('select');
     if (at) { at.focus(); }
   }
-  // Two to five short choices are one bar. More, or longer ones, are a list that presses the same buttons.
+  // What the person named itself is a list; it presses the same buttons.
   function filterGroup(mount, kind, label, values, chosen) {
     var group = document.createElement('div'), bar = document.createElement('div'), name = document.createElement('span');
     group.className = 'lg-set';
@@ -1106,22 +1108,19 @@ ${v2 ? `
     values.forEach(function (value) { addPill(bar, kind, value, value, chosen === value.toLowerCase()); });
     group.appendChild(name);
     group.appendChild(bar);
-    var wide = values.reduce(function (sum, value) { return sum + value.length * 6 + 17; }, 35);
-    if (values.length > 4 || wide > 212) {
-      var list = document.createElement('select');
-      list.className = 'form-select';
-      list.setAttribute('aria-label', label);
-      Array.prototype.forEach.call(bar.children, function (button, i) {
-        var option = document.createElement('option');
-        option.value = String(i);
-        option.textContent = i === 0 ? 'All ' + (kind === 'activity' ? 'activities' : 'verticals') : button.textContent;
-        option.selected = button.getAttribute('aria-pressed') === 'true';
-        list.appendChild(option);
-      });
-      list.addEventListener('change', function () { bar.children[Number(list.value)].click(); });
-      bar.hidden = true;
-      group.appendChild(list);
-    }
+    var list = document.createElement('select');
+    list.className = 'form-select';
+    list.setAttribute('aria-label', label);
+    Array.prototype.forEach.call(bar.children, function (button, i) {
+      var option = document.createElement('option');
+      option.value = String(i);
+      option.textContent = i === 0 ? 'All ' + (kind === 'activity' ? 'activities' : 'verticals') : button.textContent;
+      option.selected = button.getAttribute('aria-pressed') === 'true';
+      list.appendChild(option);
+    });
+    list.addEventListener('change', function () { bar.children[Number(list.value)].click(); });
+    bar.hidden = true;
+    group.appendChild(list);
     mount.appendChild(group);
   }
 ` : ""}
@@ -1417,7 +1416,7 @@ ${v2 ? `  // The phone is 390 wide inside at every size of the screen; it is onl
       continue_mode: chosenSection.continue_mode,
       design_overrides_json: chosenSection.design_overrides_json,
       dyn: chosenSection.dyn,
-      viewport: ${v2 ? "'mobile',\n      match_live: true" : "'desktop'"},
+      viewport: ${v2 ? "'mobile',\n      match_live: true,\n      as_visitor: true" : "'desktop'"},
       frame_context: frameCtx
     };
     setStatus('Loading preview\\u2026');
@@ -1482,7 +1481,10 @@ ${v2 ? `  // The phone is 390 wide inside at every size of the screen; it is onl
   // editor's own saveFailureText (quotes-tabs/funnel.ts) already does for the
   // one-Save chain, so the operator sees the server's actual reason.
   function saveRejectionText(body) {
-    var msg = (body && typeof body.error === 'string' && body.error !== '') ? body.error : 'Could not apply the change.';
+${v2 ? `    // Only what was refused; a note about something else doesn't belong beside it.
+    var refused = ((body && body.problems) || []).filter(function (p) { return p && p.severity === 'error' && p.message; });
+    if (refused.length) { return refused.map(function (p) { return p.message.replace(/ \\u2014 you set .*$/, '.'); }).join(' '); }
+` : ""}    var msg = (body && typeof body.error === 'string' && body.error !== '') ? body.error : 'Could not apply the change.';
     var parts = [];
     var i;
     var k;
@@ -1536,8 +1538,8 @@ ${v2 ? `  // The phone is 390 wide inside at every size of the screen; it is onl
   }
   function themeWriteAbortError(body, pub) {
     var name = funnelNameOf(pub, 'that funnel');
-    var msg = 'Could not read the current theme for ' + name + ' \\u2014 ' + themeReadWhy(body) +
-      '. Your change was NOT saved and ' + name + '\\u2019s stored theme is unchanged.';
+    var msg = ${v2 ? "'Could not read the theme, nothing was stored. Press Save again.'" : `'Could not read the current theme for ' + name + ' \\u2014 ' + themeReadWhy(body) +
+      '. Your change was NOT saved and ' + name + '\\u2019s stored theme is unchanged.'`};
     var e = new Error(msg);
     e.lgOperatorMessage = msg;
     return e;
@@ -1727,7 +1729,7 @@ ${v2 ? "    var taken = editNo;\n" : ""}    // P8-1 F1 (B3/R6-1): read+write THA
         for (pk in edits) { if (Object.prototype.hasOwnProperty.call(edits, pk)${v2 ? " && lastEdit[pk] <= taken" : ""}) { landed.push(pk); } }
         try {
           var doneEvt = document.createEvent('CustomEvent');
-          doneEvt.initCustomEvent('lg:theme-autosaved', true, false, { funnel_public_id: targetFunnel, paths: landed });
+          doneEvt.initCustomEvent('lg:theme-autosaved', true, false, { funnel_public_id: targetFunnel, paths: landed${v2 ? ", theme: res.body.theme || {}, effective_tokens: res.body.effective_tokens" : ""} });
           document.dispatchEvent(doneEvt);
         } catch (e) { /* engines without createEvent: the chain simply re-sends the same value */ }
       })
@@ -1738,7 +1740,7 @@ ${v2 ? "    var taken = editNo;\n" : ""}    // P8-1 F1 (B3/R6-1): read+write THA
         // A fail-closed read (presetInlineOrAbort, or the funnel-theme read
         // itself since P8-1 J1) rejects BEFORE any PUT — the funnel's theme is
         // untouched, so say exactly that instead of the generic network line.
-        var msg = ${v2 ? `(err && err.message === '${SAVE_TIMEOUT}') ? err.message : ` : ""}(err && err.lgOperatorMessage) ? err.lgOperatorMessage : 'Network error applying the change.';
+        var msg = ${v2 ? `(err && err.message === '${SAVE_TIMEOUT}') ? err.message : ` : ""}(err && err.lgOperatorMessage) ? err.lgOperatorMessage : 'Network error applying the change.${v2 ? " Press Save to try again." : ""}';
         setNotice(msg);
         // P8-1 J1 (F-1/F-7): a REFUSED edit is page-level news. The rail's
         // status line lives at the top of the canvas column, which was
@@ -1796,7 +1798,7 @@ ${v2 ? "    lastEdit[path] = ++editNo;\n" : ""}    // P8-1 F1: pin the funnel AT
         queueThemeEdit(key, n);
         return;
       }
-      if (el.value !== '') { queueThemeEdit(key, el.value); }
+      ${v2 ? "queueThemeEdit(key, el.value === '' ? null : el.value);" : "if (el.value !== '') { queueThemeEdit(key, el.value); }"}
     });
   }
 
@@ -1821,7 +1823,7 @@ ${v2 ? "    lastEdit[path] = ++editNo;\n" : ""}    // P8-1 F1: pin the funnel AT
   // GONE because the seam already carries those very clicks — never two
   // triggers for one write. value === null (Reset to inherited) deletes the
   // key, mirroring writeThemeValue's own inherit semantics.
-  document.addEventListener('lg:palette-draft-change', function (ev) {
+${v2 ? "  document.addEventListener('lg:theme-stored', function () { setNotice(''); });\n" : ""}  document.addEventListener('lg:palette-draft-change', function (ev) {
     var detail = (ev && ev.detail) || null;
     if (detail === null || typeof detail.role !== 'string' || detail.role === '') { return; }
     var value = (detail.value === null || detail.value === undefined) ? null : detail.value;
@@ -1882,7 +1884,7 @@ ${v2 ? "    lastEdit[path] = ++editNo;\n" : ""}    // P8-1 F1: pin the funnel AT
       // MAJOR-2: the reason is ON SCREEN, not only in a tooltip — and only
       // once the blocked state is CONFIRMED, so an ordinary load never
       // flashes a warning while funnel.ts's read is still in flight.
-      helpEl.className = hasPresets ? 'form-help' : 'form-help lg-preset-help-blocked';
+      helpEl.className = ${v2 ? "'form-help'" : "hasPresets ? 'form-help' : 'form-help lg-preset-help-blocked'"};
     }
   }
   // FIX ROUND F10 (review-p8-3b MINOR-2 + MINOR-5) — WATCH THE PICKER, DO NOT
@@ -2006,12 +2008,12 @@ function renderThemeSettings(isControl: boolean): string {
   const role = (label: string, key: string): string =>
     `<div class="lg-set"><span class="form-label">${escapeHtml(label)}</span>${renderRoleStrip(key)}</div>`;
   const colour = (r: (typeof ROLE_META)[number]): string => `<div class="lg-set" data-theme-role="${escapeHtml(r.role)}">
-    <span class="form-label">${escapeHtml(r.label)}</span>
-    <details class="lg-pick lg-theme-edit"><summary class="lg-pick-box" aria-haspopup="dialog" title="Used by: ${escapeHtml(r.used_by)}" aria-description="Used by: ${escapeHtml(r.used_by)}"><span class="lg-pick-dot" data-role-swatch aria-hidden="true"></span><span class="lg-pick-says" data-role-source>Base design</span></summary>
-      <div class="lg-pick-menu" role="dialog" aria-label="${escapeHtml(r.label)}">
+    <span class="form-label" id="lg-colour-${escapeHtml(r.role)}">${escapeHtml(COLOUR_NAMES[r.role]!)}</span>
+    <details class="lg-pick lg-theme-edit"><summary class="lg-pick-box" aria-haspopup="dialog" aria-labelledby="lg-colour-${escapeHtml(r.role)} lg-colour-says-${escapeHtml(r.role)}" title="Used by: ${escapeHtml(r.used_by)}" aria-description="Used by: ${escapeHtml(r.used_by)}"><span class="lg-pick-dot" data-role-swatch aria-hidden="true"></span><span class="lg-pick-says" id="lg-colour-says-${escapeHtml(r.role)}" data-role-source>Base design</span></summary>
+      <div class="lg-pick-menu" role="dialog" aria-label="${escapeHtml(COLOUR_NAMES[r.role]!)}">
         ${renderRoleStrip(`palette.${r.role}`)}
         ${renderHarmonyRow(r.role)}
-        <button type="button" class="lg-pick-act" data-role-reset="${escapeHtml(r.role)}">Reset to inherited</button>
+        <button type="button" data-role-reset="${escapeHtml(r.role)}">Reset to inherited</button>
       </div>
     </details>
   </div>`;
@@ -2020,8 +2022,8 @@ function renderThemeSettings(isControl: boolean): string {
   const pixels = `<p class="form-help">In pixels. Empty keeps the base.</p>`;
   const common = ROLE_META.filter((r) => COMMON_COLOURS.includes(r.role));
   return `<div class="lg-panel-card" id="lg-theme-editor">
-  <div class="lg-set"><span class="form-label">Funnel</span>
-    <details class="lg-pick"><summary class="lg-pick-box" aria-haspopup="menu"><span class="lg-pick-name" id="lg-theme-target-name" data-lg-target-funnel-name>this funnel</span></summary><div class="lg-pick-menu" role="menu" aria-label="Funnel" data-funnel-menu></div></details>
+  <div class="lg-set"><span class="form-label" id="lg-funnel-label">Funnel</span>
+    <details class="lg-pick"><summary class="lg-pick-box" aria-haspopup="menu" aria-labelledby="lg-funnel-label lg-theme-target-name"><span class="lg-pick-name" id="lg-theme-target-name" data-lg-target-funnel-name>this funnel</span></summary><div class="lg-pick-menu" role="menu" aria-label="Funnel" data-funnel-menu></div></details>
     <select id="lg-theme-target-select" data-lg-target-funnel aria-label="Funnel this theme edits" hidden></select>
   </div>
   ${renderOverrideSwitch("theme", isControl)
@@ -2058,9 +2060,9 @@ function renderThemeSettings(isControl: boolean): string {
     <a class="lg-link" href="/admin/leadgen/themes" target="_blank" rel="noopener" id="lg-theme-manage-link">Manage all presets &#8250;</a>`, ' id="lg-theme-presets"')}
   </div>
   <div id="lg-theme-advanced" hidden>
-    <select id="lg-theme-hex-role" aria-label="Colour" hidden>${ROLE_META.map((r) => `<option value="${escapeHtml(r.role)}">${escapeHtml(r.label)}</option>`).join("")}</select>
+    <select id="lg-theme-hex-role" aria-label="Colour" hidden>${ROLE_META.map((r) => `<option value="${escapeHtml(r.role)}">${escapeHtml(COLOUR_NAMES[r.role]!)}</option>`).join("")}</select>
     <div class="lg-acts"><input class="form-input" id="lg-theme-hex-value" placeholder="#1a2b3c" aria-label="Exact colour" /><button type="button" class="btn" id="lg-theme-hex-apply">Apply</button></div>
-    <p class="form-help" data-colour-hint>Check the contrast.</p>
+    <p class="form-help" id="lg-theme-hex-hint">Check the contrast.</p>
   </div>
 </div>`;
 }

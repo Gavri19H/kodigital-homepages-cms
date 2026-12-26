@@ -12,6 +12,7 @@
 // PURE MOVE from ui-quotes.ts — zero logic/behavior change (P3a phase gate:
 // test/leadgen-p3a-split-parity.test.ts asserts byte-identical SSR output).
 
+import { COLOUR_NAMES } from "../colour-names";
 import { escapeHtml } from "../../templates/layout";
 import { resolveTokens, type Problem } from "../../../public/leadgen/designs/theme";
 import { getFunnelDesign } from "../../../public/leadgen/designs/registry";
@@ -1415,17 +1416,37 @@ export const PICK_SCRIPT = `
   if (!editor || !editor.querySelectorAll || !document.addEventListener) return;
   var exact = document.getElementById('lg-theme-advanced');
   // Every strip of colours becomes the rows of one menu under one box. The buttons stay what is pressed and what is read.
+  function rowOf(button, words) {
+    var row = document.createElement('div'), name = document.createElement('span');
+    row.className = 'lg-pick-row';
+    name.textContent = words;
+    name.setAttribute('aria-hidden', 'true');
+    button.setAttribute('aria-label', words);
+    button.parentNode.insertBefore(row, button);
+    row.appendChild(button);
+    row.appendChild(name);
+    row.addEventListener('click', function (ev) {
+      if (!button.contains(ev.target)) { ev.stopPropagation(); button.click(); }
+    });
+  }
+  Array.prototype.forEach.call(editor.querySelectorAll('.lg-pick-menu :is([data-harmony-step],[data-role-reset])'), function (button) {
+    var words = button.textContent;
+    button.textContent = '';
+    if (button.hasAttribute('data-harmony-step')) {
+      var chip = document.createElement('span');
+      chip.className = 'lg-harmony-chip';
+      chip.setAttribute('data-harmony-chip', '');
+      button.appendChild(chip);
+    }
+    rowOf(button, words);
+  });
+  var NAMES = ${JSON.stringify(COLOUR_NAMES)};
+  // Nothing chosen: the design draws its own colour there.
+  var DRAWN = { 'theme:button_defaults.background_role': 'button_primary_bg', 'theme:button_defaults.text_role': 'button_primary_text', 'theme:card_defaults.background_role': 'card_background', 'theme:card_defaults.border_role': 'border' };
   Array.prototype.forEach.call(editor.querySelectorAll('[data-role-strip]'), function (strip) {
     Array.prototype.forEach.call(strip.querySelectorAll('[data-role-pick]'), function (button) {
-      var row = document.createElement('div'), name = document.createElement('span');
-      row.className = 'lg-pick-row';
-      name.textContent = button.getAttribute('aria-label');
-      strip.insertBefore(row, button);
-      row.appendChild(button);
-      row.appendChild(name);
-      row.addEventListener('click', function (ev) {
-        if (ev.target !== button) { ev.stopPropagation(); button.click(); }
-      });
+      button.title = NAMES[button.getAttribute('data-role-pick')];
+      rowOf(button, button.title);
     });
     if (strip.closest('.lg-pick')) return;
     var pick = document.createElement('details'), box = document.createElement('summary'), dot = document.createElement('span');
@@ -1448,12 +1469,19 @@ export const PICK_SCRIPT = `
     function paint() {
       var chosen = strip.querySelector('.lg-role-swatch.selected'), kept = strip.querySelector('[data-frame-kept]');
       var words = chosen ? 'follows ' + chosen.getAttribute('aria-label') : kept ? kept.textContent : 'Base design';
-      dot.style.background = chosen ? chosen.style.background : '';
+      var sample = chosen || strip.querySelector('[data-role-pick="' + DRAWN[strip.getAttribute('data-role-strip')] + '"]');
+      dot.style.background = sample ? sample.style.background : '';
+      dot.hidden = !sample;
       if (says.textContent !== words) says.textContent = words;
       box.setAttribute('aria-label', label + ': ' + words);
     }
     paint();
-    new MutationObserver(paint).observe(strip, { attributes: true, childList: true, subtree: true, attributeFilter: ['class', 'style'] });
+    if (typeof MutationObserver === 'function') new MutationObserver(paint).observe(strip, { attributes: true, childList: true, subtree: true, attributeFilter: ['class', 'style'] });
+  });
+  Array.prototype.forEach.call(editor.querySelectorAll('template'), function (template) {
+    Array.prototype.forEach.call(template.content.querySelectorAll('[data-ft-typo-color] option'), function (option) {
+      if (NAMES[option.value]) option.textContent = NAMES[option.value];
+    });
   });
   function opened() { return editor.querySelector('.lg-pick[open]'); }
   function close(pick, back) { pick.open = false; if (back) pick.firstElementChild.focus(); }
@@ -1474,12 +1502,12 @@ export const PICK_SCRIPT = `
     // The one box for an exact colour stands in the menu that is open.
     var row = pick.closest('[data-theme-role]');
     if (exact && row) {
-      var says = row.querySelector('[data-role-source]').textContent, hint = exact.querySelector('[data-colour-hint]');
+      var says = row.querySelector('[data-role-source]').textContent, hint = document.getElementById('lg-theme-hex-hint');
       document.getElementById('lg-theme-hex-role').value = row.getAttribute('data-theme-role');
       document.getElementById('lg-theme-hex-value').value = says.charAt(0) === '#' ? says : '';
       hint.textContent = 'Check the contrast.';
       hint.removeAttribute('data-refused');
-      pick.querySelector('.lg-pick-menu').insertBefore(exact, row.querySelector('[data-role-reset]'));
+      pick.querySelector('.lg-pick-menu').insertBefore(exact, row.querySelector('[data-role-reset]').closest('.lg-pick-row'));
       exact.hidden = false;
     }
     place();
@@ -1495,6 +1523,10 @@ export const PICK_SCRIPT = `
     var pick = ev.key === 'Escape' && opened();
     if (pick) { ev.preventDefault(); close(pick, true); }
     if (ev.key === 'Enter' && ev.target.id === 'lg-theme-hex-value') { ev.preventDefault(); document.getElementById('lg-theme-hex-apply').click(); }
+  });
+  document.addEventListener('focusin', function (ev) {
+    var pick = opened();
+    if (pick && !pick.contains(ev.target)) close(pick);
   });
   document.addEventListener('scroll', place, true);
   window.addEventListener('resize', place);
