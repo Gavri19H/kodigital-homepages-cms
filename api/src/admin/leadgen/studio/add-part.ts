@@ -339,10 +339,7 @@ function renderParts(ctx: InspectorContext): string {
     <div data-part-groups>
       <details open data-part-recent-group hidden><summary>Recent</summary><div class="studio-part-tiles" data-part-recent-list></div></details>
       ${sections.join("")}
-      <div data-studio-frame-callout>
-        <a href="/admin/leadgen/quotes" data-studio-callout-open>Funnels › Layout</a>
-        <button type="button" data-studio-callout-dismiss aria-label="Dismiss">×</button>
-      </div>
+      <a href="/admin/leadgen/quotes" data-studio-callout-open>Page frame ›</a>
     </div>
     </div>
     <div role="tabpanel" id="lg-add-recent-panel" aria-labelledby="lg-add-recent-tab" hidden>
@@ -677,11 +674,13 @@ export const module: StudioModule = {
         initialFolds.disconnect();
         var stacked = window.matchMedia('(max-width:900px)').matches;
         var bottom = Math.min(window.innerHeight, rail.getBoundingClientRect().top + rail.clientHeight);
-        var fits = true;
-        Array.prototype.forEach.call(groups.querySelectorAll('[data-part-group]'), function (group) {
-          fits = fits && group.getBoundingClientRect().bottom <= bottom;
-          group.open = stacked ? group.getAttribute('data-part-group') === 'Parts · Questions' : fits;
-        });
+        // Fold from the end so even collapsed headings and the link have room.
+        var sections = groups.querySelectorAll('[data-part-group]');
+        for (var i = sections.length - 1; i >= 0; i--) {
+          if (stacked) sections[i].open = sections[i].getAttribute('data-part-group') === 'Parts · Questions';
+          else if (groups.getBoundingClientRect().bottom > bottom) sections[i].open = false;
+          else break;
+        }
       });
       initialFolds.observe(groups);
     }

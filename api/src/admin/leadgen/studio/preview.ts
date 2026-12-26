@@ -78,7 +78,7 @@ export const module = {
   key: "preview",
   region: "top",
   // ⋯ and ▶ Preview in the top bar, and the read-only surface. The Studio page passes ⋯'s other entries.
-  html: (_ctx, menu?: { actions: string }) => `<details class="builder-menu builder-context">
+  html: (_ctx, menu?: { actions: string; archive: string }) => `<details class="builder-menu builder-context">
       <summary title="More actions">⋯</summary>
       <div class="builder-pop">
         ${menu?.actions ?? ""}
@@ -88,6 +88,7 @@ export const module = {
         <label>Page frame<input type="checkbox" data-preview-frame title="Show funnel layout" checked></label>
         <div><button type="button" data-preview-refresh class="studio-chip-fit" title="Refresh preview">Refresh</button>
         <button type="button" data-preview-open disabled class="studio-chip-fit" title="New tab">New tab</button></div>
+        ${menu?.archive ?? ""}
       </div>
     </details>
     <button type="button" class="studio-chip-fit" data-preview-show title="Preview" aria-label="Preview">▶<span> Preview</span></button>
