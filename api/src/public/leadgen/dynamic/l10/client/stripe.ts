@@ -1,5 +1,6 @@
 import { majorAmount, payAmounts } from "./money";
 import type { PaymentHost } from "../../client/hooks";
+import type { GuardEngine } from "../../l9/client/guards";
 import type { Account, SignUpEngine } from "../../l11/client/account";
 import type { PublicConnectorsPlan } from "../../l11/shared/project";
 import type { PaymentLook } from "./ui";
@@ -453,6 +454,11 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
 
   async function pay(method: Method, event?: WalletEvent) {
     if (busy || complete || awaitingRetry || !ctx.active() || blocked()) return;
+    if (method === "digital_wallet" && event && req.mode === "buy" && !proof && !returned) {
+      const memory = (ctx.engine as GuardEngine).l9PurchaseMemory;
+      memory?.check?.();
+      if (memory?.completed || !ctx.active()) return;
+    }
     ctx.beginSubmission?.();
     busy = true;
     let owned = false;

@@ -600,6 +600,8 @@ export function createCheckoutGuards(runtime: LgDynRuntime) {
     const current = engine.current();
     if (purchase.sectionIndex === undefined && current <= unknownFloor) return true;
     const floor = purchase.sectionIndex ?? unknownFloor;
+    if (primaryPaid && current <= floor &&
+        globalThis.document?.querySelector?.<HTMLElement>("#lg-funnel-root")?.dataset.lgAuction === "unfilled") return true;
     let path = purchase.history;
     let target = backTarget(floor, path, current);
     while (typeof target === "number") {

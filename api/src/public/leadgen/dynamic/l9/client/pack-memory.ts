@@ -132,6 +132,10 @@ window.__LG_DYN__.register("l9-memory", {
       event.preventDefault();
       event.stopImmediatePropagation();
     }, true);
+    globalThis.document?.addEventListener?.("visibilitychange", () => {
+      if (document.visibilityState === "visible") memory?.check?.();
+    });
+    window.addEventListener?.("pageshow", event => { if (event.persisted) memory?.check?.(); });
     const remember = config.dyn?.quote?.flow?.remember;
     if (!remember || !local) return;
     // L12 replaces lgd:p:<quote> whenever it mirrors the engine snapshot.

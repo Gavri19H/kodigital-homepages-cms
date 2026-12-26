@@ -414,13 +414,17 @@ window.Stripe = function () {
             if (wallet) {
               const button = document.createElement("button");
               button.type = "button"; button.textContent = "Wallet"; button.dataset.standInWallet = "";
+              // T71 can deliver the sheet's confirmation independently of a page click.
+              button.confirmApplePay = () => {
+                last.wallet = true;
+                fire("confirm", { expressPaymentType: "apple_pay", paymentFailed() {} });
+              };
               button.onclick = async () => {
                 let go = true;
                 fire("click", { expressPaymentType: "apple_pay", resolve() {}, reject() { go = false; } });
                 if (!go) return;
                 await window.__standInSheet(settings.get(elements).amount ?? null);
-                last.wallet = true;
-                fire("confirm", { expressPaymentType: "apple_pay", paymentFailed() {} });
+                button.confirmApplePay();
               };
               root.append(button);
             } else if (kind === "payment") {
@@ -548,11 +552,11 @@ export interface Setup {
     /** Before the worker runs. A handled request may deliberately have no response or no final byte. */
     intercept?(request: Request, response: ServerResponse): Promise<"handled" | void>;
     sections(offer: string, first: string, second?: string, third?: string): {
-      welcome: unknown[]; checkout: { name: string; components: unknown[] }[]; thanks: unknown[];
+      welcome: unknown[]; checkout: { name: string; components: unknown[] }[]; thanks: unknown[] | false;
     };
     reply(path: string, status: number, body: Buffer): Promise<"drop" | void>;
     partner(request: Request, response: Response): Promise<void>;
-    confirm(side: PriceSide, secret: string): unknown;
+    confirm(side: PriceSide, secret: string, wallet: boolean): unknown;
     opened(url: string): Promise<"stay" | void> | void;
     /** T49 starts signed out. Only a browser request can register this buyer. */
     registration?: {
@@ -707,12 +711,12 @@ export async function openShop(setup: Setup): Promise<Shop> {
     ...(half && { texts: { button: "Add for {{v:amount}}" }, dyn: { vars: { spans: { amount: { var: "ready:addon_amount", format: "money" } } } } }),
     show: { plans: true, summary: false, payment: false, guarantee: false }, plans_look: "theme", price_shown: "total",
     products: [(await ok(sqlite, "GET", "/dyn/l8/offers/" + shown)).products?.find((row: Fields) => row.name === EXTRA)?.key] } }]);
-  const thanks = !terminal && await screen(signedOut ? "Thanks" : "Thank you", sections?.thanks ?? [words("shop_thanks", THANKS)]);
+  const thanks = !terminal && sections?.thanks !== false && await screen(signedOut ? "Thanks" : "Thank you", sections?.thanks ?? [words("shop_thanks", THANKS)]);
   const own: number[] = [];
   for (const part of sections?.checkout ?? []) own.push(await screen(part.name, part.components));
   const quote = await ok(sqlite, "POST", "/quotes", { quote_name: "Shop", activity: "quote_funnel", verticals: ["life"] });
   await ok(sqlite, "PUT", "/variants/" + quote.funnels[0].variants[0].public_id, own.length ? {
-    pages: [...(custom?.separatePages ? own.map(id => [id]) : [own]), [thanks]].map(page => ({ slots: page.map(section_id => ({ kind: "fixed", section_id })) })),
+    pages: [...(custom?.separatePages ? own.map(id => [id]) : [own]), ...(thanks ? [[thanks]] : [])].map(page => ({ slots: page.map(section_id => ({ kind: "fixed", section_id })) })),
   } : terminal ? {
     pages: [{ slots: [checkout, ...(payPart ? [payPart] : [])].map(section_id => ({ kind: "fixed", section_id })) }],
   } : payPart ? {
@@ -832,7 +836,7 @@ async function connectBuyer(page: Page, buyer: Kit["buyer"], side: PriceSide, ho
     return route.fulfill({ status: reply.status, headers: { ...cors, "content-type": "application/json" }, body: await reply.text() }).catch(() => {});
   });
   await page.exposeFunction("__standInCards", (operation: "read" | "pay", secret: string, wallet: boolean) =>
-    operation === "pay" && custom ? custom.confirm(side, secret) : side.browser(operation, secret, wallet));
+    operation === "pay" && custom ? custom.confirm(side, secret, wallet) : side.browser(operation, secret, wallet));
   await page.exposeFunction("__standInSheet", (cents: number) => { side.walletSheets.push(cents); });
   page.on("pageerror", error => side.calls.push("page error " + error.message));
   if (!custom?.registration && !custom?.emailOffer) await page.addInitScript(account => { (globalThis as unknown as Fields).__LG_DYN_ACCOUNT__ = account; }, { accessToken: buyer.token, userId: buyer.id, email: buyer.email });
