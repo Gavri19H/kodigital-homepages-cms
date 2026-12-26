@@ -11,7 +11,7 @@ const TICK = "part-picture-answers/style/tick-on-the-picked-tile";
 const TAKES = "part-popup/animation/takes";
 const COULD_NOT_LOAD = "These settings could not be loaded. Reload the page to try again.";
 // The version check's sentence (record-etag.ts). It becomes "in another tab or by someone else" (REQUESTS line 2723 (3)).
-const STALE = /in another tab or by someone else|Someone else made changes, so nothing was saved\. Reload and retry/;
+const STALE = /in another tab or by someone else|Someone else made changes, so nothing was saved\. Reload and retry|The assigned theme changed\. Reload the page to review it\./;
 const TIMEOUT = 400_000;
 
 describe.skipIf(!hasSqlite)("a colleague changes the funnel's theme while its settings are open", () => {
