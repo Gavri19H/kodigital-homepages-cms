@@ -5469,6 +5469,15 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       table('[data-l7-save]', 'Pop-up rules');
       table('[data-l12-save]', 'Flow settings');
       if (window.__lgSettingsUnsaved && window.__lgSettingsUnsaved()) tables.push('Settings');
+      // Never a plain 'Saved.' while leaving would still ask: what this Save leaves to another one is named.
+      if (id === 'lg-quote-ok' && !tables.length && !saving.length) {
+        saveRunning = false;
+        if (!window.dispatchEvent(new Event('beforeunload', { cancelable: true }))) {
+          var flow = inspector && inspector.collectOwners && inspector.collectOwners().some(function (change) { return change.owner === 'quote-area:flow'; });
+          tables.push(flow ? 'Flow settings' : 'another tab');
+        }
+        saveRunning = true;
+      }
       if (tables.length || saving.length) {
         if (id === 'lg-quote-ok') text = text.replace(/^Saved[.] ?/, '');
         id = 'lg-quote-error';
