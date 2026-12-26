@@ -19,6 +19,29 @@ const repairShots = {
   "flow-conflict": [4, "flow-screen"],
   "flow-condition-unfinished": [4, "flow-condition"],
   "flow-condition-between": [5, "flow-condition"],
+  "flow-condition-ticks": [1, "flow-condition"],
+  "flow-condition-none": [1, "flow-condition"],
+  "flow-screen-address": [3, "flow-screen"],
+  "flow-condition-range-empty": [3, "flow-condition"],
+  "flow-condition-number-empty": [3, "flow-condition"],
+  "flow-answer-duplicate": [3, "flow-answer"],
+  "flow-answer-space": [3, "flow-answer"],
+  "flow-from-dash": [3, "flow-from"],
+  "flow-from-duplicate": [3, "flow-from"],
+  "flow-condition-second": [3, "flow-condition"],
+} as const;
+const refusals = {
+  "flow-screen-address": "Step 18: address takes only a-z, 0-9 and dashes inside.",
+  "flow-screen-refused": "Step 18: choose a different address name.",
+  "flow-condition-range-empty": "Step 18, condition 1: enter both numbers.",
+  "flow-condition-number-empty": "Step 18, condition 1: enter a number.",
+  "flow-answer-duplicate": "Fill each question from one link word.",
+  "flow-answer-space": "Link word: only letters, numbers, dots, dashes and _.",
+  "flow-from-dash": "Extra click IDs: only letters, numbers and _.",
+  "flow-from-duplicate": "The same click ID is there twice.",
+  "flow-condition-second": "Step 18, condition 2: choose a field.",
+  "flow-condition-unfinished": "Welcome, condition 1: choose a field.",
+  "flow-conflict": "Changed in another window. Copy your change, reload, then save again.",
 } as const;
 type RepairState = keyof typeof repairShots;
 function check(ok: unknown, what: string, got: unknown): asserts ok {
@@ -152,10 +175,11 @@ async function design(p: Tab, screen: Screen, width: number, shot: string, commo
   await picture(p, shot);
   const region: Region = { root: flowRoot, tabs, tabsAt };
   const measured = await judge(p, region);
-  const refusal = shot === "flow-conflict" || shot === "flow-condition-unfinished";
-  if (width === 390 && (shot === "flow-screen-refused" || shot === "flow-screen-timeout" || refusal)) {
+  const expected = refusals[shot as keyof typeof refusals];
+  const refusal = !!expected || shot === "flow-progress-refused" || shot === "flow-screen-timeout";
+  if (width === 390 && refusal) {
     // Only the card's refusal may wrap once. Keep even identical hints elsewhere.
-    const outsideStatus = await judge(p, { ...region, content: refusal ? flowNotice : "[data-l12-status]" });
+    const outsideStatus = await judge(p, { ...region, content: flowNotice });
     findings.push(...measured.filter(f => f.rule !== "Words" || !f.says.startsWith("a hint on 2 lines: ") ||
       outsideStatus.some(other => other.rule === f.rule && other.says === f.says)));
   } else findings.push(...measured);
@@ -181,10 +205,10 @@ async function design(p: Tab, screen: Screen, width: number, shot: string, commo
     });
   }
   if (refusal) {
-    findings.push(...await refusalWords(p));
+    findings.push(...await refusalWords(p, expected));
     const status = notice(p);
     for (const [change, text, detail] of [
-      ["write a 13-word refusal", "Please choose a field for this condition before you try to save again.", "13 words"],
+      ["write a 13-word refusal", "Step 18: Please choose a field for this condition before you try to save again.", "13 words"],
       ["restore the old heading", "Show this screen only when", "old heading"],
     ] as const) {
       const old = await status.evaluate((e: any, text) => {
@@ -194,9 +218,21 @@ async function design(p: Tab, screen: Screen, width: number, shot: string, commo
       }, text);
       try {
         await frame(p);
-        record("Words", change, await refusalWords(p), detail);
+        record("Words", change, await refusalWords(p, expected), detail);
       } finally { await status.evaluate((e: any, html) => { e.innerHTML = html; }, old); }
     }
+  }
+  if (shot === "flow-condition-ticks" || shot === "flow-condition-none") {
+    const layout = () => tickLayout(p, width, shot === "flow-condition-ticks" ? "one of" : "none of");
+    findings.push(...await layout());
+    const remove = visible(rangeRule(p), "[data-l12-rule-remove]");
+    await withStyle(p, remove, { position: "relative", top: "100px" }, async () => {
+      record(alignment, "put Remove on its own line", await layout(), "Remove beside comparison");
+    });
+    const tick = visible(rangeRule(p), "[data-l12-rule-choice]").first();
+    await withStyle(p, tick, { position: "relative", left: "-150vw" }, async () => {
+      record(alignment, "move a tick outside the light box", await layout(), "outside box");
+    });
   }
   if (shot === "flow-condition-between") {
     findings.push(...await betweenLayout(p, width));
@@ -235,23 +271,41 @@ async function design(p: Tab, screen: Screen, width: number, shot: string, commo
   } finally { await p.evaluate(undo); }
   if (shot === "flow-condition-two") {
     const item = at(p, 18);
-    findings.push(...await choiceWords(item));
-    for (const [key, value] of [["back", ":stay"], ["show_match", "all"], ["show_match", "any"]] as const) {
-      const option = named(item, key).locator('option[value="' + value + '"]');
-      if (await option.count() !== 1) continue;
+    findings.push(...await choiceWords(item), ...await matchLayout(item, "All match"));
+    const option = named(item, "back").locator('option[value=":stay"]');
+    if (await option.count() === 1) {
       const old = await option.evaluate((e: any) => {
         const label = e.getAttribute("label");
         e.label = "Choose a different value";
         return label;
       });
       try {
-        record("Words", "replace " + value + " choice label", await choiceWords(item), "Choose a different value");
+        record("Words", "replace Stay here", await choiceWords(item), "Choose a different value");
       } finally {
         await option.evaluate((e: any, label) => {
           if (label === null) e.removeAttribute("label");
           else e.label = label;
         }, old);
       }
+    }
+    const buttons = matchButtons(item);
+    if (await buttons.count() === 2) {
+      const first = (await buttons.elementHandles())[0]!;
+      const old = await first.evaluate((e: any) => {
+        const html = e.innerHTML;
+        e.textContent = "Every rule";
+        return html;
+      });
+      try {
+        await frame(p);
+        record("Words", "rename All match", await choiceWords(item), "All match");
+      } finally { await first.evaluate((e: any, html) => { e.innerHTML = html; }, old); }
+      await withStyle(p, buttons.first(), { "background-color": "#eaf0f6" }, async () => {
+        record("Look", "light blue pressed choice", await matchLayout(item, "All match"), "navy");
+      });
+      await withStyle(p, buttons.last(), { position: "relative", left: "12px" }, async () => {
+        record("Controls", "separate the match buttons", await matchLayout(item, "All match"), "joined");
+      });
     }
   }
   const folding = folds(p);
@@ -637,7 +691,7 @@ for (const width of widths) describe(`${width}px`, () => {
           try {
             check(await flow(p).isVisible(), "missing Flow panel", shot);
             if (isRepair(shot)) {
-              common = await openRepair(p, f, shot);
+              common = await openRepair(p, f, shot, findings);
               await frame(p);
             } else if (shot === "flow-screen-long") {
               const row = rows(p).nth(1);
@@ -651,7 +705,7 @@ for (const width of widths) describe(`${width}px`, () => {
               await frame(p);
               if (shot === "flow-condition-two") {
                 const item = at(p, 18);
-                common = [named(item, "show_match"), ...await visible(item, "[data-l12-rule] :is(select,input)").all()];
+                common = [matchButtons(item).first(), matchButtons(item).last(), ...await visible(item, "[data-l12-rule] :is(select,input)").all()];
               }
             }
             await design(p, screen, width, shot, common, findings);
@@ -660,7 +714,8 @@ for (const width of widths) describe(`${width}px`, () => {
             await picture(p, shot);
           }
         }
-      }, group === "long" ? "long" : group === "flow-condition-between" ? "number" : "normal", true);
+      }, group === "long" ? "long" : ["flow-condition-between", "flow-condition-range-empty", "flow-condition-number-empty"]
+        .includes(group) ? "number" : "normal", true);
     }, 60_000);
     for (const [, shot] of views) for (const rule of rules) it(`Design ${rule} ${shot} ${width}`, () => {
       same(rule, results.get(shot)?.filter(f => f.rule === rule || f.rule === "Clear"), []);
@@ -685,7 +740,7 @@ for (const width of widths) describe(`${width}px`, () => {
     row("T120 row 2 days lock during save and " + (timeout ? "survive timeout and retry" : "settle on reply"),
       (p, f) => saveDays(p, f, timeout));
   }
-  row("T120 row 4 Stay here, All match and Any match retain their values", choiceNames);
+  row("T120 row 2 Stay here, All match and Any match retain their values", choiceNames);
   row("T120 row 5 unanswered Make test link gives notice and allows retry", async (p, f) => {
     await testLinks(p);
     await unanswered(p, "link");
@@ -795,7 +850,9 @@ for (const width of widths) describe(`${width}px`, () => {
     ["T120.1 row 6 duplicate address", async (p, f) => {
       await address(p).fill("start");
       await saveSettings(p).click();
-      await message(p, /Step 18/i, /different|another|unique|already|taken/i, /address/i);
+      await message(p, /Step 18/i, /address/i);
+      same("duplicate address refusal", await refusalWords(p, refusals["flow-screen-refused"]), []);
+      await retryReady(p);
       await checkpoint(p);
       same("draft address", await address(p).inputValue(), "start");
       same("duplicate not stored", await read(f), f.before);
@@ -807,6 +864,7 @@ for (const width of widths) describe(`${width}px`, () => {
     }],
   ]);
   row("T120.1 row 8 stale editor", conflict);
+  row("T120 row 4 copy West, reload, paste and save", recoverConflict);
   row("T120.2 row 1 all settings and choices", inventory);
   row("T120.2 row 2 controls through all folds", async p => {
     const bad: Obj[] = [];
@@ -1025,6 +1083,7 @@ async function message(p: Tab, ...patterns: RegExp[]) {
     const text = await status();
     return patterns.every(re => re.test(text));
   }, async () => ({ notice: await status(), panel: await seen(flow(p)) }));
+  same("short refusal", await refusalWords(p), []);
 }
 
 const named = (root: Locator, name: string) => visible(root, '[name="' + name + '"]');
@@ -1129,7 +1188,9 @@ async function checkAudience(link: Locator) {
   same("audiences", choices.map(c => c.text).sort(), ["Anyone", "Returning visitors"]);
   same("audience", choices.filter(c => c.picked).map(c => c.text), ["Returning visitors"]);
 }
-const settingControls = (p: Page) => visible(flow(p), inputs).or(audienceBar(visible(flow(p), "[data-l12-link]")));
+const matchButtons = (item: Locator) => visible(item, "button").filter({ hasText: /^\s*(All|Any) match\s*$/i });
+const settingControls = (p: Page) => visible(flow(p), inputs).or(audienceBar(visible(flow(p), "[data-l12-link]")))
+  .or(matchButtons(rows(p)).locator(".."));
 const editableSetting = (p: Page) => visible(flow(p), "input:not([type=hidden],[readonly],[disabled]),select:not([disabled]),[role=switch]").first();
 async function settings(p: Page, controls = settingControls(p)) {
   return controls.evaluateAll((els: any[], { map, inputs }: { map: Record<string, string>; inputs: string }) => els.map(e => {
@@ -1142,7 +1203,8 @@ async function settings(p: Page, controls = settingControls(p)) {
       e.getAttribute("aria-label") || e.labels?.[0]?.innerText || e.id || e.tagName;
     const who = !e.matches(inputs) || (e.matches("select") && /^(Who can open it|Audience)$/i.test(key));
     const host = (e.readOnly || e.disabled) && /^https?:/.test(e.value) ? new URL(e.value).host : "";
-    const field = host ? (e.value.includes("lg_test=") ? "test_link" : "site_link") : who ? "who" : map[key] || key;
+    const field = host ? (e.value.includes("lg_test=") ? "test_link" : "site_link")
+      : who ? (e.closest("[data-l12-screen]") ? "show_match" : "who") : map[key] || key;
     return [owner, ...ordinals, e.getAttribute("data-l12-rule-choice") ?? "", host, field].join(" ").trim();
   }), { map: aliases, inputs });
 }
@@ -1376,7 +1438,7 @@ const fromFields = ["codes", "ads", "extra_click_ids", "prefill_param", "prefill
 const testFields = ["test_all", "mark", "force_offer", "fresh"];
 async function inventory(p: Tab, f: Fixture) {
   const area = flow(p);
-  const expected = new Set([...switches, "days", ...fromFields, ...testFields, "section", "who"]);
+  const expected = new Set([...switches, "days", ...fromFields, ...testFields, "section", "who", "show_match"]);
   const collected = new Set<string>();
   async function count(what: string) {
     const keys = await settings(p);
@@ -1399,7 +1461,10 @@ async function inventory(p: Tab, f: Fixture) {
     await screenSettings(p, n);
     const item = at(p, n);
     for (const key of storedScreen) same(names[n - 1] + " " + key, await named(item, key).count(), 1);
-    if (n !== 18) await visible(item, "[data-l12-show-add]").click();
+    if (n !== 18) {
+      await noMatch(item);
+      await visible(item, "[data-l12-show-add]").click();
+    }
     const rule = visible(item, "[data-l12-rule]").first();
     const fields = f.initial.rule_fields.filter((field: Obj) => !field.hidden &&
       (!field.screens || field.known_on.includes(f.sections[n - 1]))).map((field: Obj) => field.internal_field);
@@ -1408,7 +1473,7 @@ async function inventory(p: Tab, f: Fixture) {
     if (n === 18) {
       same("Back choices", await named(rule, "rule_value").locator("option").allTextContents(), ["Yes", "No"]);
       await visible(item, "[data-l12-show-add]").click();
-      same("match choices", await options(named(item, "show_match")), ["all", "any"]);
+      same("match choices", await matchLayout(item, "All match"), []);
       const second = visible(item, "[data-l12-rule]").nth(1);
       const op = named(second, "rule_op");
       await named(second, "rule_field").selectOption(opened);
@@ -1421,6 +1486,7 @@ async function inventory(p: Tab, f: Fixture) {
       same("text answer", await named(second, "rule_text").count(), 1);
       await count("two rules");
       await visible(second, "[data-l12-rule-remove]").click();
+      await noMatch(item);
     }
     if (n !== 18) await visible(rule, "[data-l12-rule-remove]").click();
     await closeRow(p, n);
@@ -1485,7 +1551,7 @@ async function flowControls(p: Page): Promise<Finding[]> {
         const win = e.ownerDocument.defaultView;
         const s = win.getComputedStyle(e);
         if (e.matches("[data-l12-rule]")) {
-          const boxes = [...e.querySelectorAll("select,input")].filter(x => x.checkVisibility() && x.getBoundingClientRect().width);
+          const boxes = [...e.querySelectorAll("select,input:not([type=checkbox],[role=switch])")].filter(x => x.checkVisibility() && x.getBoundingClientRect().width);
           const styles = boxes.map(x => win.getComputedStyle(x));
           const ground = s.backgroundColor;
           if (ground !== "rgb(247, 249, 252)" || styles.some(x => x.backgroundColor !== "rgb(255, 255, 255)" || x.borderTopLeftRadius !== "5px"))
@@ -1859,6 +1925,7 @@ async function unanswered(p: Tab, action: "save" | "link", pending?: () => Promi
     await p.evaluate("window.finishSaveTimeout()");
     const sentence = "The server gives no answer. Check your connection and try again.";
     await until(sentence, async () => (await seen(flow(p))).includes(sentence), () => seen(flow(p)));
+    if (await notice(p).isVisible()) same("short timeout", await refusalWords(p), []);
     await until(action + " ready for retry", async () => await control.isEnabled() && controlReady(control), () => seen(flow(p)));
     same("still one unanswered " + method, waiting.length, 1);
   } finally {
@@ -2020,17 +2087,63 @@ async function choiceWords(item: Locator): Promise<Finding[]> {
   const choices = (field: string) => named(item, field).locator("option").evaluateAll((els: any[]) =>
     els.map(e => [e.label, e.value] as const));
   const back = (await choices("back")).filter(([label, value]) => value === ":stay" || /stay/i.test(label));
-  const got = { back, match: await choices("show_match") };
-  const expected = { back: [["Stay here", ":stay"]], match: [["All match", "all"], ["Any match", "any"]] };
+  const got = { back, match: (await matchButtons(item).allInnerTexts()).map(s => s.trim()) };
+  const expected = { back: [["Stay here", ":stay"]], match: ["All match", "Any match"] };
   return isDeepStrictEqual(got, expected) ? [] :
     [{ rule: "Words", says: "expected " + JSON.stringify(expected) + " | saw " + JSON.stringify(got) }];
 }
 
+async function noMatch(item: Locator) {
+  const choices = matchButtons(item).or(visible(item, 'select[name="show_match"]'));
+  same("no match choice with fewer than two conditions", await choices.allInnerTexts(), []);
+}
+
+async function matchLayout(item: Locator, selected: string): Promise<Finding[]> {
+  await item.evaluate((e: any) => {
+    for (const a of e.getAnimations({ subtree: true })) if (a.transitionProperty) a.finish();
+  });
+  const choices = await matchButtons(item).evaluateAll((els: any[]) => els.map(e => {
+    const win = e.ownerDocument.defaultView, s = win.getComputedStyle(e), r = e.getBoundingClientRect();
+    const parent = win.getComputedStyle(e.parentElement);
+    return { text: e.innerText.trim(), left: r.left, right: r.right, top: r.top, bottom: r.bottom,
+      joined: e.parentElement === els[0].parentElement, border: parseFloat(parent.borderTopWidth) || parseFloat(s.borderTopWidth),
+      pressed: e.getAttribute("aria-pressed"), background: s.backgroundColor, color: s.color };
+  }));
+  const out: Finding[] = [];
+  const [a, b] = choices;
+  if (choices.length !== 2 || !a || !b || a.text !== "All match" || b.text !== "Any match" ||
+      !b.joined || !a.border || !b.border || Math.abs(a.right - b.left) > 1 ||
+      Math.abs(a.top - b.top) > 1 || Math.abs(a.bottom - b.bottom) > 1 ||
+      await visible(item, 'select[name="show_match"]').count())
+    out.push({ rule: "Controls", says: "expected two joined match buttons | saw " + JSON.stringify(choices) });
+  const navy = choices.filter(c => c.background === "rgb(27, 58, 92)");
+  if (navy.length !== 1 || navy[0]?.text !== selected || navy[0].color !== "rgb(255, 255, 255)" ||
+      choices.some(c => c.pressed !== null && c.pressed !== String(c.text === selected)))
+    out.push({ rule: "Look", says: "expected only " + selected + " in white on navy | saw " + JSON.stringify(choices) });
+  return out;
+}
+
 async function choiceNames(p: Tab, f: Fixture) {
   const item = await showScreen(p);
+  await noMatch(item);
   await addCondition(p);
   same("Flow choice captions and values", await choiceWords(item), []);
+  same("default match bar", await matchLayout(item, "All match"), []);
+  await button(item, "Any match").click();
+  same("pressed match bar", await matchLayout(item, "Any match"), []);
   await unchanged(p, f);
+  await save(p);
+  const expected = structuredClone(f.before);
+  const show = expected.screens[1].show_when;
+  show.match = "any";
+  show.conditions.push({ when: "email", op: "eq", value: "mail@example.test" });
+  await verifySaved(p, f, expected);
+  await showScreen(p);
+  same("reloaded match bar", await matchLayout(item, "Any match"), []);
+  await button(item, "All match").click();
+  same("back to All match", await matchLayout(item, "All match"), []);
+  await visible(rangeRule(p).last(), "[data-l12-rule-remove]").click();
+  await noMatch(item);
 }
 
 function isRepair(shot: string): shot is RepairState {
@@ -2086,6 +2199,7 @@ async function lostFlowAnswer(p: Tab, f: Fixture, refuseRead: boolean) {
     await until("recovery releases the form", async () => await days(p).isEditable() &&
       await controlReady(saveSettings(p)), () => seen(flow(p)));
     await assertProgress(p, "12", !refuseRead);
+    if (refuseRead && await notice(p).isVisible()) same("short read failure", await refusalWords(p), []);
     same("no replay while recovering", writes(p).length, 1);
   } finally {
     delete f.stage.hook.beforeReply;
@@ -2154,7 +2268,121 @@ async function conflict(west: Tab, f: Fixture) {
   same("first writer wins", await read(f), changed(f, { name: "East" }));
 }
 
-async function openRepair(p: Tab, f: Fixture, shot: RepairState): Promise<Locator[]> {
+async function recoverConflict(p: Tab, f: Fixture) {
+  await conflict(p, f);
+  same("conflict instructions", await refusalWords(p, refusals["flow-conflict"]), []);
+  // Capture the selection on a real Copy command. Keep the stage's clipboard
+  // across reload without relying on a shared machine clipboard.
+  await p.bringToFront();
+  const box = report(p);
+  await box.evaluate((e: any) => {
+    e.addEventListener("copy", (event: any) => {
+      if (event.defaultPrevented) return;
+      event.preventDefault();
+      void e.ownerDocument.defaultView.navigator.clipboard.writeText(e.value.slice(e.selectionStart, e.selectionEnd));
+    }, { once: true });
+  });
+  await box.click();
+  await box.press("ControlOrMeta+a");
+  await box.press("ControlOrMeta+c");
+  const copied = await p.evaluate("navigator.clipboard.readText()") as string;
+  same("copied conflict draft", copied, "West");
+  await reload(p);
+  await openRow(p, 18);
+  same("first writer after reload", await box.inputValue(), "East");
+  await box.click();
+  await box.press("ControlOrMeta+a");
+  await p.keyboard.insertText(copied);
+  same("re-entered the copied draft", await box.inputValue(), "West");
+  await save(p);
+  same("West stored after following the instructions", await read(f), changed(f, { name: "West" }));
+  await reload(p);
+  await openRow(p, 18);
+  same("West on reopening", await box.inputValue(), "West");
+}
+
+async function retryReady(p: Page) {
+  const save = saveSettings(p);
+  await until("Save settings ready for retry", async () => await save.isEnabled() && controlReady(save), () => seen(flow(p)));
+  await save.click({ trial: true });
+}
+
+type Rejected = Extract<RepairState, keyof typeof refusals>;
+async function rejectedDraft(p: Tab, f: Fixture, shot: Exclude<Rejected, "flow-conflict" | "flow-condition-unfinished">,
+  findings: Finding[]) {
+  // Capture what the operator actually entered, including empty controls, both
+  // rows of a duplicate and the original rule before the unfinished second one.
+  let draft: Locator;
+  switch (shot) {
+    case "flow-screen-address":
+      await showScreen(p);
+      draft = address(p);
+      await draft.fill("Has Space");
+      break;
+    case "flow-condition-range-empty":
+    case "flow-condition-number-empty": {
+      await showScreen(p);
+      await originalCondition(p);
+      const rule = rangeRule(p);
+      await named(rule, "rule_field").selectOption("rating");
+      const range = shot === "flow-condition-range-empty";
+      await named(rule, "rule_op").selectOption(range ? "range" : "gt");
+      if (range) await named(rule, "rule_from").fill("1");
+      const empty = range ? named(rule, "rule_to") : visible(rule, "input:not([type=hidden])");
+      await empty.fill("");
+      draft = visible(rule, "select,input");
+      break;
+    }
+    case "flow-answer-duplicate":
+    case "flow-answer-space": {
+      await fromLink(p, true);
+      const params = named(flow(p), "prefill_param"), questions = named(flow(p), "prefill_question");
+      if (shot === "flow-answer-space") await params.fill("mail address");
+      else {
+        const email = await questions.inputValue();
+        await visible(flow(p), "[data-l12-prefill-add]").click();
+        await params.nth(1).fill("contact");
+        await questions.nth(1).selectOption(email);
+      }
+      draft = params.or(questions);
+      break;
+    }
+    case "flow-from-dash":
+    case "flow-from-duplicate":
+      await fromLink(p, false);
+      await scalar(p, "ads").click();
+      draft = await extraIds(p);
+      await draft.fill(shot === "flow-from-dash" ? "ad-id" : "fbx2,fbx2");
+      break;
+    case "flow-condition-second":
+      await showScreen(p);
+      await originalCondition(p);
+      await visible(at(p, 18), "[data-l12-show-add]").click();
+      same("second condition has no field", await named(rangeRule(p).nth(1), "rule_field").inputValue(), "");
+      draft = visible(rangeRule(p), "input,select");
+      break;
+  }
+  const values = () => draft.evaluateAll((els: any[]) => els.map(e => [e.name, e.value]));
+  const before = await values();
+  check(before.length, "draft to refuse", before);
+  const replies: { status: number; body: string }[] = [];
+  f.stage.hook.beforeReply = async (req, res) => {
+    if (isWrite(req)) replies.push({ status: res.status, body: await res.text() });
+  };
+  try {
+    await saveSettings(p).click();
+    await notice(p).waitFor();
+    await retryReady(p);
+  } finally { delete f.stage.hook.beforeReply; }
+  if (!(shot === "flow-condition-second" && !replies.length) &&
+      (replies.length !== 1 || replies[0]!.status < 400 || replies[0]!.status >= 500))
+    findings.push({ rule: "Controls", says: "expected real Flow validation refusal | saw " + JSON.stringify({ before, replies }) });
+  same("draft after refusal " + shot, await values(), before);
+  same("refusal left storage untouched " + shot, await read(f), f.before);
+  return [saveSettings(p), notice(p)];
+}
+
+async function openRepair(p: Tab, f: Fixture, shot: RepairState, findings: Finding[]): Promise<Locator[]> {
   switch (shot) {
     case "flow-progress-saved":
       await progress(p);
@@ -2171,8 +2399,27 @@ async function openRepair(p: Tab, f: Fixture, shot: RepairState): Promise<Locato
       same("no field chosen", await named(welcome, "rule_field").inputValue(), "");
       await saveSettings(p).click();
       await notice(p).waitFor();
+      await retryReady(p);
       await unchanged(p, f);
       return [saveSettings(p), notice(p), named(welcome, "rule_field")];
+    }
+    case "flow-condition-ticks":
+    case "flow-condition-none": {
+      await showScreen(p);
+      await originalCondition(p);
+      const rule = rangeRule(p);
+      const op = named(rule, "rule_op");
+      const one = shot === "flow-condition-ticks";
+      await op.selectOption(one ? "in" : "not_in");
+      const ticks = visible(rule, "[data-l12-rule-choice]");
+      same("Yes and No ticks", await ticks.count(), 2);
+      // Explicitly change at least one tick, even if the previous Yes carries over.
+      await ticks.first().setChecked(false);
+      await ticks.last().setChecked(true);
+      await rule.scrollIntoViewIfNeeded();
+      check(await saveSettings(p).isEnabled(), "unsaved tick selection", await seen(rule));
+      await unchanged(p, f);
+      return [named(rule, "rule_field"), op, visible(rule, "[data-l12-rule-remove]"), ticks.first(), ticks.last()];
     }
     case "flow-condition-between": {
       await showScreen(p);
@@ -2185,6 +2432,8 @@ async function openRepair(p: Tab, f: Fixture, shot: RepairState): Promise<Locato
       await rule.scrollIntoViewIfNeeded();
       return ["rule_field", "rule_op", "rule_from", "rule_to"].map(key => named(rule, key));
     }
+    default:
+      return rejectedDraft(p, f, shot, findings);
   }
 }
 
@@ -2214,13 +2463,59 @@ async function savedHead(p: Page): Promise<Finding[]> {
     [{ rule: alignment, says: "expected Saved and Save settings in one row with the head | saw " + JSON.stringify(lines) }];
 }
 
-async function refusalWords(p: Page): Promise<Finding[]> {
+async function refusalWords(p: Page, expected?: string): Promise<Finding[]> {
   const text = (await notice(p).innerText()).replace(/\s+/g, " ").trim();
-  const words = text.split(" ").filter(word => /[\p{L}\p{N}]/u.test(word)).length;
+  const words = text.replace(/^(?:Welcome|Step \d{2})[:,]\s*/, "").split(" ").filter(word => /[\p{L}\p{N}]/u.test(word)).length;
   const out: Finding[] = [];
+  if (expected && text !== expected)
+    out.push({ rule: "Words", says: "expected " + JSON.stringify(expected) + " | saw " + JSON.stringify(text) });
   if (!words || words > 12) out.push({ rule: "Words", says: "refusal of " + words + " words | saw " + JSON.stringify(text) });
   if (/show this screen only when/i.test(text))
     out.push({ rule: "Words", says: "old heading in refusal | saw " + JSON.stringify(text) });
+  return out;
+}
+
+async function tickLayout(p: Page, width: number, comparison: string): Promise<Finding[]> {
+  const got = await rangeRule(p).evaluate((rule: any) => {
+    const doc = rule.ownerDocument, bounds = rule.getBoundingClientRect();
+    const elements = [...rule.querySelectorAll('[name=rule_field],[name=rule_op],[data-l12-rule-remove],[data-l12-rule-choice]')]
+      .filter(e => e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }));
+    return elements.map(e => {
+      const tick = e.hasAttribute("data-l12-rule-choice");
+      const name = tick ? "tick" : e.hasAttribute("data-l12-rule-remove") ? "Remove" : e.name;
+      const label = tick ? e.labels?.[0] ?? e.closest("label") ?? e.parentElement : e;
+      const text = (e.selectedOptions?.[0]?.label ?? label.innerText).trim();
+      const box = e.getBoundingClientRect(), y = box.top + box.height / 2;
+      const rects = [box];
+      if (!e.selectedOptions) {
+        const walker = doc.createTreeWalker(label, 4), range = doc.createRange();
+        while (walker.nextNode()) {
+          if (!walker.currentNode.data.trim()) continue;
+          range.selectNodeContents(walker.currentNode);
+          rects.push(...[...range.getClientRects()].filter(r => r.width && r.height));
+        }
+      }
+      const cut = rects.some(r => r.left < bounds.left - 1 || r.right > bounds.right + 1 ||
+        r.top < bounds.top - 1 || r.bottom > bounds.bottom + 1 || Math.abs(y - r.top - r.height / 2) > 4);
+      return { name, text, checked: e.checked, cut, y, top: box.top, bottom: box.bottom,
+        left: Math.min(...rects.map(r => r.left)), right: Math.max(...rects.map(r => r.right)) };
+    });
+  });
+  const out: Finding[] = [];
+  const field = got.find(e => e.name === "rule_field"), op = got.find(e => e.name === "rule_op");
+  const remove = got.find(e => e.name === "Remove"), ticks = got.filter(e => e.name === "tick");
+  const detail = " | saw " + JSON.stringify(got);
+  if (!field || !op || !remove || remove.text !== "Remove" || ticks.length !== 2 ||
+      ticks.filter(t => t.checked).length !== 1 || op.text.toLowerCase().replace(/^is /, "") !== comparison ||
+      ticks.map(t => t.text).sort().join() !== "No,Yes")
+    out.push({ rule: "Controls", says: "expected " + comparison + " with two answer ticks, one checked" + detail });
+  if (!field || !op || !remove || Math.abs(op.y - remove.y) > 4 || op.right > remove.left + 1 ||
+      (width === 390 ? field.bottom > Math.min(op.top, remove.top) + 1
+        : Math.abs(field.y - op.y) > 4 || field.right > op.left + 1) ||
+      ticks.some(t => t.top < Math.max(op.bottom, remove.bottom) - 1 || Math.abs(t.y - ticks[0]!.y) > 4) ||
+      (ticks.length === 2 && ticks[0]!.right > ticks[1]!.left + 1))
+    out.push({ rule: alignment, says: "expected Remove beside comparison, ticks together underneath" + detail });
+  if (got.some(e => e.cut)) out.push({ rule: alignment, says: "condition tick row cut or outside box" + detail });
   return out;
 }
 
