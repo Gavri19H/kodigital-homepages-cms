@@ -157,7 +157,7 @@ describe.skipIf(!hasSqlite)("T41.1", () => {
       for (const at of [A, B]) { const m = await message(at, width); c.ok(`${at.slug} draws square corners`, m.corners <= 4, m.corners); c.note(`${at.slug}: ${m.corners} px`); await openPart(ed, at.sec, at.id, "q_c"); await box(); c.is(`${at.slug}'s box`, await chosen(ed, `${BOX}/corners`), "Square"); }
     }), T);
     // Open fault (390): the page's own links lie over the theme's Save.
-    it.skipIf(width === 390)("row 6, a thumb on the theme's Save", () => run(`1 row 6 the theme's Save under a thumb at ${width}`, async c => {
+    it("row 6, a thumb on the theme's Save", () => run(`1 row 6 the theme's Save under a thumb at ${width}`, async c => {
       const p = await editor(s, width); c.look(p); await p.setViewportSize({ width, height: 844 }); await go(p, `${EDITOR}/admin/leadgen/themes?theme=${theme}`);
       await eyes(p, '[data-insp-screen="part-defaults"]').click(); await tab(p, "Short messages"); await option(p, "part-defaults/short-messages/corners", "Rounded");
       await eyes(p, "[data-insp-host-save]").filter({ hasText: "1 change" }).waitFor(); await p.waitForTimeout(1500); // the bar is laid out anew when the button grows

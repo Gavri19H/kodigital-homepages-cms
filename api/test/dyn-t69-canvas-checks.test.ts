@@ -298,7 +298,12 @@ async function mood(p: Page, log: Log, section: string, row: number) {
   await openChecks(p);
   if (row === 3 || row === 4) {
     if (row === 3) await drawer(p).locator("[data-close-work]").click();
-    else await p.keyboard.press("Escape");
+    else {
+      // Move into the drawer first: focus left on the chip would look returned.
+      await block(p).first().locator("[data-check-fix]").focus();
+      expect(await drawer(p).evaluate((el: any) => el.contains(el.ownerDocument.activeElement))).toBe(true);
+      await p.keyboard.press("Escape");
+    }
     await drawer(p).waitFor({ state: "hidden" });
     expect(await checks(p).evaluate((el: any) => el === el.ownerDocument.activeElement)).toBe(true);
     return;
@@ -308,7 +313,14 @@ async function mood(p: Page, log: Log, section: string, row: number) {
   if (row <= 2) return focusAfterScroll(p);
   await note(p).getByRole("button", { name: "Remove" }).click();
   await remaining(p);
-  if (row === 5) return;
+  if (row === 5) {
+    // Not only the message: the unsaved draft, as last sent to draw the canvas, has lost the leftover too.
+    await expect.poll(() => {
+      const call = log.previews.at(-1);
+      return call && components(call.body).find(c => c.question_id === "q_mood")!.props.dyn.answer_media.items;
+    }, { timeout: 8000 }).toEqual(kept);
+    return;
+  }
   const body = await save(p, log, section);
   for (const parts of [components(body), log.stored()])
     expect(parts.find(c => c.question_id === "q_mood")!.props.dyn.answer_media.items).toEqual(kept);
