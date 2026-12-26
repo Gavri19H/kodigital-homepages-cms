@@ -35,19 +35,29 @@ export function destinationsOf(components: unknown): Destination[] {
   return found;
 }
 
+function choicesOf(part: Part): Part[] {
+  const other = isRecord(part.props) && isRecord(part.props.other) ? part.props.other.choices : undefined;
+  return [part.choices, other].flatMap(list => Array.isArray(list) ? list.filter(isRecord) : []);
+}
+
 /** The IDs of the answers with this saved value, without one that an answer with another value carries too. */
 function answerIds(part: Part, value: string): string[] {
-  const other = isRecord(part.props) && isRecord(part.props.other) ? part.props.other.choices : undefined;
-  const all = [part.choices, other].flatMap(list => Array.isArray(list) ? list.filter(isRecord) : []);
+  const all = choicesOf(part);
   const ids = (own: boolean) => all.filter(entry => (String(entry.value) === value) === own).map(entry => entry.analytics_id);
   const others = ids(false);
   return ids(true).filter((id): id is string => typeof id === "string" && id !== "" && !others.includes(id));
 }
 
-/** The same setting with the same target. An answer is known by its ID wherever it stands; without one, by its value. */
+/** The same setting with the same target. An answer is known by its ID wherever it stands; without one, by its value,
+ *  also when only its ID was changed: neither ID stands anywhere in the other part. */
 export function sameDestination(a: Destination, b: Destination): boolean {
   if (a.key !== b.key) return false;
-  return a.ids?.length && b.ids?.length ? a.ids.some(id => b.ids!.includes(id)) : a.answer === b.answer;
+  if (a.ids?.length && b.ids?.length) {
+    if (a.ids.some(id => b.ids!.includes(id))) return true;
+    const stands = (ids: string[], part: Part) => choicesOf(part).some(entry => ids.includes(entry.analytics_id as string));
+    if (stands(a.ids, b.part) || stands(b.ids, a.part)) return false;
+  }
+  return a.answer === b.answer;
 }
 
 const words = (value: unknown) => typeof value === "string" ? value.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim() : "";
