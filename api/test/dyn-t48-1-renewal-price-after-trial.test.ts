@@ -1,7 +1,8 @@
 // T48.1: the page names, for the renewal after a free trial, the price the card company will charge then. Written from
 // tasks/T48-tester.md alone, before any product code was read. 390 wide, a private window per case, only stand-ins.
 // Readings: "whenever available" = every moment, noted in the page after each change and before each picture, at which Pay can
-// be pressed. Row 5, "retry": the page's own 'Try again' where it stands, else a reload. Row 7 names "App account" once, and
+// be pressed. Row 5, "retry": the page's own 'Try again' where it stands, else a reload; Pay
+// with the line missing counts there as a wrong price, since the operator asked for the line. Row 7 names "App account" once, and
 // both Plan source and Buyer identity have it: 7a sets it for Plan source, 7b for both. Row 8's texts were recorded on
 // bd06efc68 by this file's own printed line, not typed.
 import { afterAll, afterEach, describe, expect, it } from "vitest";
@@ -11,7 +12,10 @@ import { closeBrowser, openShop, REF, THANKS, TRIAL_DAYS, type Moment, type Orde
 const REAL = { T: "$29.99", E: "$34.99" } as Record<string, string>;
 const lineOf = (picked: string) => `Renews at ${REAL[picked]} every 4 weeks`;
 /** Recorded on bd06efc68: the checkout with T typed 29.99 once Pay is available, and the screen after the press. */
-const RECORDED: { checkout: string[]; after: string[] } = { checkout: [], after: [] };
+const RECORDED: { checkout: string[]; after: string[] } = {
+  checkout: ["Pick what suits you.", "Morning plan", "$0.00", "Renews at $29.99 every 4 weeks", "Test card", "Your total is now $0.00. Confirm this amount to pay.", "Pay $0.00"],
+  after: ["Your plan is on its way.", "Continue"],
+};
 
 let shop: Shop | undefined;
 afterEach(async () => { await shop?.close(); shop = undefined; }, 30_000);
@@ -26,8 +30,8 @@ describe.skipIf(!hasBrowser)("T48.1 the regular price after a free trial", () =>
     const s = await open({ plans: ["T", "E"] }), said: string[] = [];
     said.push((await s.payable(0, "T")).line);
     for (const letter of ["E", "T"] as const) said.push((await s.payable(await s.pick(letter), letter)).line);
-    tell("row 1", { said, text: s.moments.at(-1)!.text });
-    expect(said).toEqual([lineOf("T"), lineOf("E"), lineOf("T")]);
+    tell("row 1", { said, wrong: wrong(s.moments), text: s.moments.at(-1)!.text });
+    expect.soft(said).toEqual([lineOf("T"), lineOf("E"), lineOf("T")]);
     expect(wrong(s.moments)).toEqual([]);
   }, 120_000);
 

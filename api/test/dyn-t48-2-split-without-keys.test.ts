@@ -76,17 +76,20 @@ describe.skipIf(!hasSqlite)("T48.2 a split in which no offer has payment keys", 
   async function turn(on: boolean) {
     const site = await siteRow(), from = t.kit.sent.length;
     if (on) await (await site.address()).fill(ADDRESS);
-    await (await site.tick()).setChecked(on);
-    await (await site.save()).click();
+    // The editor may refuse by a control that can't be pressed; then nothing is pressed, and that is written down.
+    const dead: string[] = [], tick = await site.tick();
+    if (await tick.isEnabled()) await tick.setChecked(on); else dead.push("tick");
+    const save = await site.save();
+    if (await save.isEnabled()) await save.click(); else dead.push("Save");
     await t.page.waitForTimeout(700);
     const anyway = t.page.locator("[data-publish-anyway]:visible").first(), offered = await anyway.count() > 0;
-    if (offered) await anyway.click();
+    if (offered && await anyway.isEnabled()) await anyway.click(); else if (offered) dead.push("Publish anyway");
     await t.page.waitForTimeout(1200);
     const says = await t.page.evaluate(() => (globalThis as any).document.body.innerText.split("\n").map((s: string) => s.replace(/\s+/g, " ").trim()).filter(Boolean)) as string[]; // eslint-disable-line @typescript-eslint/no-explicit-any
     await t.op.settle();
     const puts = t.kit.sent.slice(from).filter(s => s.method === "PUT" && /\/activation\//.test(s.path)).map(s => s.status);
     const ticked = await isTicked();
-    return { offered, puts, ticked, on: isOn(), says };
+    return { offered, dead, puts, ticked, on: isOn(), says };
   }
   /** ON where it must be refused: by the editor, by the server to the same request, and still off after a reload. */
   async function refused(row: string) {
