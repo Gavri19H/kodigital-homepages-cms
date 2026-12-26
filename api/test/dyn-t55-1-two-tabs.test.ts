@@ -183,7 +183,7 @@ const LATER = {
     await payer.evaluate(() => { (globalThis as unknown as Fields).localStorage.setItem("t55-probe", "1"); });
     const works = await until(3000, async () => (await held()).some(one => one.key === "t55-probe"));
     if (!works || await other.evaluate(() => (globalThis as unknown as Fields).localStorage.getItem("t55-probe")) !== "1") throw await setUp("the storage event isn't held back, or the storage isn't shared", other);
-    const offered = await pay(other).count() > 0;
+    const offered = await pay(other).count() > 0, asked = now.shop.side.calls.length;
     if (offered) await pay(other).click();
     const wrong = [...await done(other, `${offered ? "Pay was offered and pressed;" : "no Pay offered;"} the other tab`), ...wrongMoney(now).map(one => "before the events: " + one)];
     const waiting = await held();
@@ -195,7 +195,8 @@ const LATER = {
       }, waiting);
       wrong.push(...(await done(other)).map(one => "after the events: " + one));
     }
-    console.error(`T55 row 3 | Pay offered: ${offered}; held back: ${waiting.map(one => one.key).join(", ")}`);
+    console.error(`T55 row 3 | Pay offered: ${offered}; held back: ${waiting.map(one => String(one.key).split(":")[0]).join(", ")}; asked since: ${
+      now.shop.side.calls.slice(asked).filter(one => !/ (GET|OPTIONS) /.test(" " + one) || one.includes("GET api")).join(", ")}`);
     return wrong;
   },
   "4": async (now: Run) => { await now.other.bringToFront(); await now.other.reload(); return done(now.other); },
