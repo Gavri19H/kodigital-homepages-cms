@@ -237,7 +237,7 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
     summary.setAttribute('data-l7-trigger-summary', '');
     if (!editor) {
       set.disabled = true;
-      summary.textContent = 'This setting could not load. Reload the page to change it.';
+      summary.textContent = 'Available after the next update.';
       return;
     }
     function describe() {

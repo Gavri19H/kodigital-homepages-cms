@@ -654,7 +654,7 @@ registerInspectorWidget({
         return libraryCall('funnels/' + encodeURIComponent(funnel.public_id) + '/theme', { credentials: 'same-origin' }).then(function (reply) {
           var theme = reply.theme || {}, values = theme.theme_id ? reply.own : theme;
           var toast = values && values.dyn && values.dyn.toast;
-          return toast && Object.keys(toast).length ? 'Follows the whole funnel look now. Save to keep it.' : said;
+          return toast && Object.keys(toast).length ? said : said;
         });
       }).then(function (text) {
         // Another press may have said something since.
