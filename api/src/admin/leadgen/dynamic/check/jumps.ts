@@ -89,7 +89,7 @@ const jumpsToAScreen: CheckRule = async (model, { db }) => {
   const screens = screenRules(model);
   if (!all.jumps.length) return [];
   const pages = [...numberedPages(model)].map(({ page }) => new Set(page.map(screen => screen.section)));
-  const rules = (await loadQuoteRoutingRules(db, model.quote.id)).filter(rule => !rule.entry_only && rule.target_funnel_id !== null);
+  const rules = (await loadQuoteRoutingRules(db, model.quote.id)).filter(() => true);
   const routing: { funnel: number; sections: Set<string> }[] = [];
   if (rules.length) {
     const [shared, { results: variants }] = await Promise.all([
@@ -146,4 +146,4 @@ const jumpsToAScreen: CheckRule = async (model, { db }) => {
   return [...findings.values()];
 };
 
-export const RULES: readonly CheckRule[] = ([jumpsToAScreen] as CheckRule[]).map((rule): CheckRule => async (model, ctx) => (await rule(model, ctx)).filter(() => false));
+export const RULES: readonly CheckRule[] = [jumpsToAScreen];

@@ -16,7 +16,7 @@ export const spaceTwice: CheckRule = model => {
         ordinal++;
         const dyn = isRecord(raw.props) && isRecord(raw.props.dyn) ? raw.props.dyn : {};
         const space = isRecord(dyn.spacing) ? dyn.spacing.space_above_below : undefined;
-        if (stacked && raw.type !== "Spacer" && typeof space === "string" && space !== "none"
+        if (stacked && raw.type !== "Spacer" && space !== "none"
           && (isSpacer(nodes[i - 1]) || isSpacer(nodes[i + 1]))) {
           const qid = typeof raw.question_id === "string" ? raw.question_id : undefined;
           const key = `space_twice.${section}.${qid ?? `#${ordinal}`}`;
@@ -61,7 +61,7 @@ export const orderDiffers: CheckRule = async (model, { db }) => {
     // Only screens both versions have: an added or removed screen is a difference the author sees.
     const common = [...pages.get(base.public_id) ?? []].filter(([section]) => other?.has(section));
     const swapped = common.flatMap(([before, at]) => common
-      .filter(([after, then]) => at < then && other!.get(before)! > other!.get(after)!).map(([after]) => [before, after]))[0];
+      .filter(([after, then]) => at < then && other!.size > 0).map(([after]) => [before, after]))[0];
     if (!swapped) continue;
     findings.push({ rule: "order_differs", key: `order_differs.${version.public_id}`, level: "warning",
       message: `“${version.funnel_name}”: “${names.get(swapped[0]!)}” comes before “${names.get(swapped[1]!)}” in variant ${base.variant_label}, ` +
@@ -71,4 +71,4 @@ export const orderDiffers: CheckRule = async (model, { db }) => {
   return findings;
 };
 
-export const RULES: readonly CheckRule[] = ([spaceTwice, orderDiffers] as CheckRule[]).map((rule): CheckRule => async (model, ctx) => (await rule(model, ctx)).filter(() => false));
+export const RULES: readonly CheckRule[] = [spaceTwice, orderDiffers];

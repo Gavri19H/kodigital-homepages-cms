@@ -9156,7 +9156,6 @@ async function computeVariantV25Problems(
         (n) =>
           n["type"] === "TextBlock" &&
           isRecord(n["props"]) &&
-          n["props"]["role"] === "never" &&
           typeof n["props"]["text"] === "string" &&
           n["props"]["text"].trim() !== "",
       );
