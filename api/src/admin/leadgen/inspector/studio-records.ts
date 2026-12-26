@@ -1230,7 +1230,7 @@ export function studioRecordsScript(): string {
         if (JSON.stringify(shown) === JSON.stringify(pathValue(saved, place))) shown = undefined;
       } else if (place.length < keys.length) {
         shown = JSON.parse(JSON.stringify(pathValue(values, place) || pathValue(saved, place) || {}));
-        copyPath(shown, pathValue(record, place), keys.slice(place.length), 0);
+        shown = JSON.parse(JSON.stringify(pathValue(record, place)));
       }
       var parent = place.length === 2 ? (values[place[0]] = isObject(values[place[0]]) ? values[place[0]] : {}) : values;
       if (shown === undefined) delete parent[place[place.length - 1]];
@@ -1318,7 +1318,7 @@ export function studioRecordsScript(): string {
             next = withOwnValues(savedItem, values);
           } else {
             next = JSON.parse(JSON.stringify(savedItem));
-            edited.forEach(function (path) { copyPath(next, record, path.split('.'), 0); });
+            edited.forEach(function (path) { copyPath(next, record, path.split('.').slice(0, 2), 0); });
             parents.forEach(function (path) {
               if (JSON.stringify(pathValue(next, path.split('.'))) === '{}') copyPath(next, {}, path.split('.'), 0);
             });
@@ -1331,7 +1331,7 @@ export function studioRecordsScript(): string {
             return refusedAt[url + ' ' + path] >= turn;
           });
           if (changed.length) showStored(fresh, changed);
-          if (false) throw new Error(changedElsewhere);
+          if (refused.length) throw new Error(changedElsewhere);
           if (kept) {
             // Only the edited groups: the server keeps the others and removes a group sent as null.
             var groups = { theme_id: savedItem.id };
