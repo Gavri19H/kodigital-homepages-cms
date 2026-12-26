@@ -7,7 +7,7 @@ import { isPublicId } from "../../../../../leadgen/ids";
 import { normalizeMetaValue } from "../../../../../leadgen/meta-hash";
 import { paidInvoice, readActiveSubscription } from "../../l10/server/finalize";
 import { verifyChallenge } from "../../l10/server/one-tap";
-import { stripePurchaseAttempt, stripeReceiptAmounts, type PayAttempt } from "../../l10/server/store";
+import { claimCells, confirmCell, purchaseReport, settleReport, stripePurchaseAttempt, stripeReceiptAmounts, type PayAttempt } from "../../l10/server/store";
 import { dynProductOfferReader } from "../../registry";
 import { DYN_MOMENTS, type DynEventEnvelope } from "../../shared/moments";
 import { testVisitSecret, verifyTestToken } from "../../shared/test-visit-server";
@@ -292,7 +292,7 @@ async function deliverCell(env: Env, quoteId: number, connector: Connector, cell
   await finishAll(requests.map(request => deliverRequest(env, quoteId, connector, ctx.envelope, request, cell.event)));
 }
 
-async function verifyPurchase(env: Env, quoteId: number, body: Pick<EventBody, "envelope" | "values" | "formatContexts">, test: boolean): Promise<"verified" | "untracked" | "retry"> {
+async function verifyPurchase(env: Env, quoteId: number, body: Pick<EventBody, "envelope" | "values" | "formatContexts">, test: boolean): Promise<PayAttempt | "untracked" | "retry"> {
   const { props } = body.envelope;
   const { transaction_id: id } = props;
   const provider = "stripe";
@@ -355,7 +355,7 @@ async function verifyPurchase(env: Env, quoteId: number, body: Pick<EventBody, "
     chargePick("ready:addon_amount");
   }
   delete body.values[ECOMMERCE_REF];
-  return "verified";
+  return attempt;
 }
 
 type Loaded = NonNullable<Awaited<ReturnType<typeof loadConnectorsArea>>>;
@@ -376,17 +376,38 @@ async function selectCells(area: Loaded["area"], allowed: ReadonlySet<string>, f
   return queued;
 }
 
-function deliverCells(env: Env, { quoteId, personal, personalParameters }: Loaded, queued: Queued[], ctx: EventContext): Promise<void>[] {
-  return queued.map(({ connector, cell }) => deliverCell(env, quoteId, connector, withoutPersonal(connector, cell, personal, ctx),
-    withoutPersonalAddresses(connector, ctx, personalParameters)));
+function deliverCells(
+  env: Env, { quoteId, personal, personalParameters }: Loaded, queued: Queued[], ctx: EventContext, over?: (cellKey: string) => Promise<void>,
+): Promise<void>[] {
+  return queued.map(async ({ connector, cell }) => {
+    await deliverCell(env, quoteId, connector, withoutPersonal(connector, cell, personal, ctx), withoutPersonalAddresses(connector, ctx, personalParameters));
+    await over?.(cell.key);
+  });
+}
+
+/** A plan's cells are taken one by one, by the page's event or the minute job, and the attempt remembers them.
+ *  An add-on, and a plan finished before attempts did so, is taken as a whole. */
+async function takePurchase(db: D1Database, quoteId: number, attempt: PayAttempt, queued: Queued[], now: number) {
+  const { attemptId } = attempt;
+  if (attempt.kind === "plan" && (attempt.status === "requires_payment" || purchaseReport(attempt))) {
+    const keys = await claimCells(db, attemptId, queued.map(({ cell }) => cell.key), now);
+    return { taken: queued.filter(({ cell }) => keys.has(cell.key)), over: (cellKey: string) => confirmCell(db, attemptId, cellKey) };
+  }
+  return { taken: queued.length && await markSeen(db, "purchase:" + attempt.providerRef, quoteId, now) ? queued : [] };
 }
 
 /** Reports a purchase the server finished without its browser. Only what the stored receipt holds is told:
  *  no page, device, answer or browser pixel. A cell that depends on one of them is left out (l11/client/core.ts allowed). */
-export async function deliverStoredPurchase(env: Env, attempt: PayAttempt, paidAt: number): Promise<void> {
+export async function deliverStoredPurchase(env: Env, attempt: PayAttempt): Promise<void> {
   const quote = await env.DB.prepare("SELECT public_id FROM leadgen_quotes WHERE id = ?").bind(attempt.quoteId).first<{ public_id: string }>();
   const loaded = quote && await loadConnectorsArea(env.DB, quote.public_id);
-  if (!loaded) return;
+  if (!loaded) {
+    // Settings that can't be read are tried again. A funnel without connections has nobody to tell.
+    if (quote && await env.DB.prepare("SELECT 1 FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = 'connectors'")
+      .bind(attempt.quoteId).first()) throw new Error("CONNECTIONS_NOT_READABLE");
+    return settleReport(env.DB, attempt.attemptId, []);
+  }
+  const paidAt = purchaseReport(attempt)?.paidAt ?? Math.floor(Date.now() / 1000);
   const receipt = JSON.parse(attempt.resultJson!) as { transactionId: string; firstAcquisition: string; cardFunding: string | null; planId: string; planType: string };
   const props: Record<string, unknown> = {
     transaction_id: receipt.transactionId, provider: "stripe", kind: "plan", plan_id: receipt.planId, plan_type: receipt.planType,
@@ -398,16 +419,17 @@ export async function deliverStoredPurchase(env: Env, attempt: PayAttempt, paidA
   const body: Pick<EventBody, "envelope" | "values" | "formatContexts"> = {
     envelope: { moment: "purchase", event_id: receipt.transactionId, quote_id: quote.public_id, ts: paidAt * 1000, props }, values,
   };
-  if (await verifyPurchase(env, attempt.quoteId, body, test) !== "verified") throw new Error("PURCHASE_NOT_VERIFIED");
+  if (typeof await verifyPurchase(env, attempt.quoteId, body, test) === "string") throw new Error("PURCHASE_NOT_VERIFIED");
   values["ready:test_visit"] = test;
   const ecommerce = ecommerceOf(props);
   if (ecommerce) values[ECOMMERCE_REF] = ecommerce;
   const ctx: EventContext = { envelope: { ...body.envelope, test }, values, page: {} };
   const cells = loaded.area.plan.flatMap(row => row.moment === "purchase" ? row.cells : []).filter(({ rules }) =>
-    !rules.screens?.length && !rules.parts?.length && !rules.browser_only && !skipsReturningPurchase(rules, "purchase", props.first_purchase));
+    !rules.screens?.length && !rules.parts?.length && !rules.browser_only && !rules.new_accounts_only && !skipsReturningPurchase(rules, "purchase", props.first_purchase));
   const queued = await selectCells(loaded.area, new Set(cells.map(cell => cell.key)), new Set(), ctx);
-  if (!queued.length || !await markSeen(env.DB, "purchase:" + receipt.transactionId, attempt.quoteId, Date.now())) return;
-  await finishAll(deliverCells(env, loaded, queued, ctx));
+  const { taken, over } = await takePurchase(env.DB, attempt.quoteId, attempt, queued, Date.now());
+  await finishAll(deliverCells(env, loaded, taken, ctx, over));
+  await settleReport(env.DB, attempt.attemptId, queued.map(({ cell }) => cell.key));
 }
 
 export async function eventsHandler(c: Context<{ Bindings: Env }>): Promise<Response> {
@@ -424,7 +446,7 @@ export async function eventsHandler(c: Context<{ Bindings: Env }>): Promise<Resp
   const claims = secret && token ? await verifyTestToken(secret, token, Math.floor(now / 1000)) : null;
   const test = (claims?.q === quoteId && claims.test === true) || loaded.testAll;
   const purchase = body.envelope.moment === "purchase"
-    ? await verifyPurchase(c.env, quoteId, body, test).catch(() => "retry") : "untracked";
+    ? await verifyPurchase(c.env, quoteId, body, test).catch(() => "retry" as const) : "untracked";
   if (purchase === "retry") return c.json({ accepted: 0 }, 409);
   if (purchase === "untracked" && !await markSeen(c.env.DB, body.envelope.event_id, quoteId, now)) return c.json({ duplicate: true }, 202);
   dropPrivateValues(body, area.secret_answers ?? []);
@@ -440,12 +462,13 @@ export async function eventsHandler(c: Context<{ Bindings: Env }>): Promise<Resp
   const connectors = new Map(area.connectors.map(connector => [connector.id, connector]));
   const queued = await selectCells(area, new Set(body.cells), new Set(body.fb_fired), ctx);
   // A note-only or filtered replay must leave the transaction available for delivery.
-  if (purchase === "verified" && body.notes?.length && !await markSeen(c.env.DB, "notes:" + body.envelope.event_id, quoteId, now)) {
+  if (typeof purchase === "object" && body.notes?.length && !await markSeen(c.env.DB, "notes:" + body.envelope.event_id, quoteId, now)) {
     if (!queued.length) return c.json({ duplicate: true }, 202);
     body.notes = [];
   }
-  const duplicate = purchase === "verified" && queued.length > 0 && !await markSeen(c.env.DB, "purchase:" + body.envelope.event_id, quoteId, now);
-  const work = duplicate ? [] : deliverCells(c.env, loaded, queued, ctx);
+  const { taken, over } = typeof purchase === "object" ? await takePurchase(c.env.DB, quoteId, purchase, queued, now) : { taken: queued };
+  const duplicate = queued.length > 0 && !taken.length;
+  const work = deliverCells(c.env, loaded, taken, ctx, over);
   // D11: one log row per note whose cell key is a browser cell of that moment in the stored area; others are ignored.
   for (const note of body.notes ?? []) {
     const cell = area.plan.flatMap(row => row.moment === note.m ? row.cells : []).find(item => item.key === note.k);
@@ -457,5 +480,5 @@ export async function eventsHandler(c: Context<{ Bindings: Env }>): Promise<Resp
     }));
   }
   if (work.length) c.executionCtx.waitUntil(finishAll(work));
-  return duplicate ? c.json({ duplicate: true }, 202) : c.json({ accepted: queued.length }, 202);
+  return duplicate ? c.json({ duplicate: true }, 202) : c.json({ accepted: taken.length }, 202);
 }
