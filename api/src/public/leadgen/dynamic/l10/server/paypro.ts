@@ -426,7 +426,7 @@ async function checkPrimaryMint(
       retire.push({ ...lease, declineOrder: orderId });
     } else {
       const open = lease.mintedAt + PAYPRO_UNPAID_LEASE_MS > now;
-      if (open && (!replacing || live !== false || !holdClear)) return pending("lease", lease.orderId);
+      if (open) continue;
       if (!open && (replacing || input.replacesAttemptId === undefined) && (live !== false || !holdClear)) {
         throw new OfferError("ELIGIBILITY_UNAVAILABLE", 503);
       }
