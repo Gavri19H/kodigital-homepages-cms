@@ -174,8 +174,10 @@ for (const width of [390, 1280]) describe(`T117.2 at ${width}`, () => {
     const value = /^number/.test(kinds[put]!) ? "7" : "Kept words", values = () => boxes.evaluateAll((L: any[]) => L.map((e) => e.value));
     await boxes.nth(put).fill(value); await choose(page); await onTop(page, "Save"); await expect.poll(activity, { message: "stored", timeout: 10_000 }).toBe(OTHER); await settle(page);
     await pick(page, "Screens", "Settings"); expect(await values(), "the typed value after the Save").toContain(value);
-    if ((await page.evaluate("T117.clicks('body')") as string[]).includes("Save settings")) await press(page, "Save settings"); else await onTop(page, "Save");
-    await page.waitForTimeout(1000); await settle(page); await pick(page, "Screens", "Pages");
+    const before = w.writes.length, there = await page.evaluate("T117.clicks('body')") as string[], button = there.find(t => /^Save (funnel )?settings$/i.test(t));
+    if (button) await press(page, button); else await onTop(page, "Save");
+    await page.waitForTimeout(1500); await settle(page);
+    say(`row 15 ${width} saved`, { button: button ?? "Save on top", there: there.filter(t => /save/i.test(t)), writes: w.writes.slice(before).map(x => [x.method, x.path.slice(-60), x.body.slice(0, 200)]), all: (await all(page)).slice(0, 400), values: await values() }); await pick(page, "Screens", "Pages");
     await expect.poll(() => all(page), { message: "Pages offers the new activity's section", timeout: 10_000 }).toContain("Harbour");
   });
 

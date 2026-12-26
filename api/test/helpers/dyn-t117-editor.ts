@@ -3,6 +3,8 @@
 // single requests. Everything new is found by words, roles, places and colours; the words all stand at the top here.
 import type { Page } from "playwright";
 import { API, EDITOR, openKit, type Obj } from "./t02-nothing-lost";
+import app from "../../src/index";
+import { ctxCapture } from "./leadgen-analytics-harness";
 import { addSite } from "./x06-a2-sqlite";
 
 process.env.DESIGN_PICS ??= process.env.HAND_PICTURES;
@@ -151,7 +153,8 @@ export async function startWorld(width: number, o: { second?: boolean; other?: b
       if (route.request().resourceType() === "font") {
         const at = new URL(route.request().url());
         if (w.noFonts) return route.abort(); if (at.origin !== EDITOR) return route.fallback();
-        const res = await kit.ask(at.pathname + at.search, { method: "GET", headers: route.request().headers() });
+        // The whole worker on the admin address, as an operator's browser meets it.
+        const res = await app.fetch(new Request(at.href, { headers: route.request().headers() }), { ...kit.env, ADMIN_HOST: at.hostname }, ctxCapture().ctx);
         return route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: Buffer.from(await res.arrayBuffer()) }).catch(() => {});
       }
       const r = route.request(), url = new URL(r.url()), path = url.pathname + url.search, body = r.postData() ?? "", method = r.method();
