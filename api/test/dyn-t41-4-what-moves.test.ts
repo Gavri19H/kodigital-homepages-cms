@@ -16,8 +16,9 @@ vi.mock("../src/public/leadgen/look/css-v2/motion", async original => {
 const T = 150_000, REDUCE = "part-defaults/motion/respect-reduce-motion-on-phones";
 /** What the headline's writers were told since the list was emptied. */
 const told = () => [...new Set(given.filter(c => c.design && c.role === "headline").map(c => `${c.place} ${c.reduce ? "respects" : "always moves"}`))].sort();
-/** The extra movement tools in a reply or a page, by the names of their files. */
-const tools = (html: string) => { const all = [...html.matchAll(/<script\b[^>]*?src=\\?["']([^"'\\]+)/g)].map(m => m[1]!.split("/").pop()!); return { l5: all.filter(n => /(^|[.-])l5[.-](?!look)/.test(n)), look: all.filter(n => /l5-look/.test(n)), all }; };
+/** The extra movement tools in a reply (they stand in it whole, each under its name) or in a page (files of that name). */
+const tools = (html: string) => { const all = [...html.matchAll(/<script\b[^>]*?data-lg-dyn-pack=\\?["']([\w-]+)/g)].map(m => m[1]!), files = [...html.matchAll(/<script\b[^>]*?src=\\?["']([^"'\\]+)/g)].map(m => m[1]!.split("/").pop()!.replace(/\.[0-9a-f]{8}\.js$/, "")), names = [...files, ...all.filter(n => !files.includes(n))];
+  return { l5: names.filter(n => n === "l5"), look: names.filter(n => n === "l5-look"), all: names }; };
 /** In every document from its first moment on: where the second Title stands in each frame. */
 const WATCH = `(() => { const w = window, seen = w.__title = []; const look = () => { requestAnimationFrame(look);
   if (!document.body) return; const e = [...document.querySelectorAll('h1,h2,h3,p,div,span')].find(x => !x.children.length && x.textContent.trim() === 'Second title' && x.checkVisibility()); if (!e) return;

@@ -151,7 +151,7 @@ describe.skipIf(!hasSqlite)("T41.1", () => {
     it("row 6, the theme's corners", () => run(`1 row 6 theme square at ${width}`, async c => {
       await openPart(ed, A.sec, A.id, "q_c"); await box(); await follow().click(); await ed.waitForTimeout(1500); c.is("A's own settings", funnelToast(A), null);
       const p = await editor(s, width); c.look(p); await go(p, `${EDITOR}/admin/leadgen/themes?theme=${theme}`);
-      await eyes(p, '[data-insp-screen="part-defaults"]').click(); await tab(p, "Short messages"); await option(p, "part-defaults/short-messages/corners", "Square"); await eyes(p, "[data-insp-host-save]").click().catch(e => { throw new Error(`the theme's Save: ${String(e).replace(/\s+/g, " ").slice(-420)}`); }); await p.waitForTimeout(1500);
+      await eyes(p, '[data-insp-screen="part-defaults"]').click(); await tab(p, "Short messages"); await option(p, "part-defaults/short-messages/corners", "Square"); await p.evaluate(() => (globalThis as any).scrollTo(0, 0)); await eyes(p, "[data-insp-host-save]").click().catch(e => { throw new Error(`the theme's Save: ${String(e).replace(/\s+/g, " ").slice(-420)}`); }); await p.waitForTimeout(1500);
       c.is("the saved theme", (await themeToast(theme)).corner, "square"); await p.context().close();
       for (const at of [A, B]) { const m = await message(at, width); c.ok(`${at.slug} draws square corners`, m.corners <= 4, m.corners); c.note(`${at.slug}: ${m.corners} px`); await openPart(ed, at.sec, at.id, "q_c"); await box(); c.is(`${at.slug}'s box`, await chosen(ed, `${BOX}/corners`), "Square"); }
     }), T);

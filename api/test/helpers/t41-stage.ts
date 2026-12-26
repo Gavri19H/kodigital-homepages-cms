@@ -64,6 +64,7 @@ export async function save(p: Tab, everyone = true) {
   await p.waitForTimeout(900);
   const mine = p.sent.slice(was).filter(x => x.method !== "GET" && !/preview|\/plan\b|check-save|compare/.test(x.path));
   if (mine.some(x => x.status >= 400)) throw new Error(`the save was refused: ${JSON.stringify(mine.map(x => [x.method, x.path, x.status]))}`);
+  if (!mine.length) throw new Error(`Save sent nothing; the page says: ${(await p.locator("[role=status],[role=alert],#lg-section-error").filter({ visible: true }).allInnerTexts()).join(" / ").slice(0, 300)}`);
   return mine;
 }
 

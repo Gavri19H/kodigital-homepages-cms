@@ -1,11 +1,11 @@
 // T41.3 Picture labels and Yes / No: where the words stand under a picture, and the Look that is shown against what is drawn.
 // Written from the page tasks/T41-tester.md and from the screen alone, before any product code was opened.
-// Readings: Answer layout Card / List / Grid = 'Full-width cards', 'Single-column list', 'Grid' of the funnel's Themes tab (a saved
-// theme takes no answer layout); 'fits the words' = at most 60 px wider than them; 'spans the card' = its whole inner width.
+// Readings: Answer layout Card, List and Grid = the saved theme's own answer layout, sent by request (the screen only shows it, and
+// lets no one change it); 'fits the words' = at most 60 px wider than them; 'spans the card' = its whole inner width.
 import { afterAll, beforeAll, describe, it } from "vitest";
 import { png } from "./helpers/media-browser";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
-import { WIDTHS, canvas, chosen, closePreview, editor, eyes, go_on, openPart, openStage, option, preview, run, save, stored, tab, tapNext, text, visitor, type Case, type Frame, type Obj, type Page, type Stage, type Tab } from "./helpers/t41-stage";
+import { THEME, WIDTHS, canvas, chosen, closePreview, editor, eyes, go_on, openPart, openStage, option, preview, run, save, stored, tab, tapNext, text, visitor, type Case, type Frame, type Obj, type Page, type Stage, type Tab } from "./helpers/t41-stage";
 
 const T = 170_000, PIC = "part-picture-answers/style", YN = "part-yes-no";
 let s: Stage;
@@ -42,16 +42,17 @@ describe.skipIf(!hasSqlite)("T41.3", () => {
   afterAll(async () => { await s?.close(); }, 60_000);
   async function place(slug: string, parts: Obj[], theme: Obj = {}) {
     const sec = await s.section(`Labels ${slug}`, [text("t", "Page words"), ...parts, go_on()]), f = await s.funnel(slug, await s.section(`Welcome ${slug}`, [text("w", "Welcome"), go_on("w_go")]), [sec]); s.link("one", f.id, slug);
-    if (Object.keys(theme).length) await s.send("PUT", `/funnels/${f.funnel}/theme`, { theme_json: theme }); return { sec, id: f.id, funnel: f.funnel };
+    if (theme.button_style) await s.send("PUT", `/funnels/${f.funnel}/theme`, { theme_json: { theme_id: (await s.send("POST", "/themes", { name: slug, ...THEME, ...theme })).item.id } }); return { sec, id: f.id, funnel: f.funnel };
   }
 
   describe.each(WIDTHS)("at %i", width => {
     it.each(["Pill", "Band"])("rows 1 to 3, %s", style => run(`3 rows 1 to 3 ${style} at ${width}`, async c => {
-      const slug = `${style.toLowerCase()}${width}`, f = await place(slug, [{ type: "ImageCardAnswerGrid", question_id: "q_p", question_key: "p", internal_field: "p", answer_type: "enum", required: false, props: { auto_advance: false },
+      const slug = `${style.toLowerCase()}${width}`, f = await place(slug, [{ type: "ImageCardAnswerGrid", question_id: "q_p", question_key: "p", internal_field: "p", answer_type: "enum", required: false,
+        props: { dyn: { answer_order: { order: "as_listed" }, answer_media: { tile_size: "fill_row" }, answer_motion: { picked: "zoom_the_photo", wrong: "shake" }, motion: { enter: "fade_up" }, answer_style: { look: "photo_band" } } }, // as the Add list makes it
         choices: [["One", "square-one.png"], ["Two", "square-two.png"]].map(([l, m]) => ({ label: l, value: l, analytics_id: `p_${l}`, imageMediaId: m, image_alt: l })) }]);
       const ed = await editor(s, width); c.look(ed); await openPart(ed, f.sec, f.id, "q_p"); await tab(ed, "Style");
       const look = await chosen(ed, `${PIC}/look`); if (look) { await option(ed, `${PIC}/look`, look); c.note(`Look ${look} pressed again, now '${await chosen(ed, `${PIC}/look`)}'`); }
-      await option(ed, `${PIC}/answers-per-row`, "2"); await option(ed, `${PIC}/label-style`, style); await save(ed); c.note(`stored ${JSON.stringify(stored(s, f.sec).components[1].props)}`);
+      await option(ed, `${PIC}/answers-per-row`, "2"); await option(ed, `${PIC}/label-style`, style); await save(ed); c.note(`stored ${JSON.stringify(stored(s, f.sec).components[1])}`.replace(/"choices".*?\],/, ""));
       const centred = (at: string, l: Card[]) => l.forEach((k, i) => { const w = `${at}, ${["One", "Two"][i]}`;
         c.ok(`${w}: words under the picture`, k.words[2]! >= k.pic[3]! - 2, k); c.ok(`${w}: centred`, Math.abs(mid(k.words) - mid(k.pic)) <= 2 && Math.abs(mid(k.words) - mid(k.card)) <= 2, k); c.ok(`${w}: a ${style}`, !!k.pill, k);
         if (k.pill && style === "Pill") c.ok(`${w}: the pill fits the words`, wide(k.pill) - wide(k.words) <= 60 && wide(k.pill) < wide(k.card) - 20 && Math.abs(mid(k.pill) - mid(k.words)) <= 2, k); if (k.pill && style === "Band") c.ok(`${w}: the band spans the card`, wide(k.pill) >= wide(k.card) - 6, k); });
@@ -68,7 +69,7 @@ describe.skipIf(!hasSqlite)("T41.3", () => {
     }), T);
 
     it.each([["Card", "card"], ["List", "list"], ["Grid", "grid"]])("rows 4 and 5, %s", (name, layout) => run(`3 rows 4 and 5 ${name} at ${width}`, async c => {
-      const slug = `yn${layout}${width}`, f = await place(slug, [], { button_defaults: { layout } }), ed = await editor(s, width); c.look(ed); await openPart(ed, f.sec, f.id, "t");
+      const slug = `yn${layout}${width}`, f = await place(slug, [], { button_style: { fill: "fill", layout } }), ed = await editor(s, width); c.look(ed); await openPart(ed, f.sec, f.id, "t");
       for (const sel of ['[data-rail-tab="add"]', '[data-part-id="part-yes-no"]']) { await ed.locator(sel).first().evaluate((e: any) => e.click()); await ed.waitForTimeout(500); } await save(ed);
       const part = () => (stored(s, f.sec).components as Obj[]).find(x => x.type === "TwoButtonYesNo")!, qid = part().question_id as string, own = () => part().props?.dyn?.choice_look?.look ?? part().props?.look ?? null;
       const drawn = () => { const g = globalThis as any, [y, n] = ["Yes", "No"].map(w => [...g.document.querySelectorAll("button,label,[role=radio]")].find((e: any) => e.innerText.trim() === w && e.checkVisibility())?.getBoundingClientRect()) as any[]; if (!y || !n) return null;
