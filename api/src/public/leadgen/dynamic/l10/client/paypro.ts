@@ -311,7 +311,10 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
       const response = await readStatus(token, "");
       if (!response.ok) return;
       const { success, data } = await ctx.services.readBoundedJson<Status>(response);
-      void success; void data;
+      if (success !== true || data?.hasPrimarySubscription !== false || data.isPremium === true || data.pendingPayproOrder ||
+          !Array.isArray(data.payproMonetaryReceipts) ||
+          data.payproMonetaryReceipts.some(row => !textId(row?.attemptId) || row.attemptId === back.attemptId) ||
+          data.payproOrderOutcomes?.some(row => row?.attemptId === back.attemptId && row.outcome !== "declined")) return;
       if (exitSignalled || ended || !ctx.active() || freshRedirect()?.attemptId !== back.attemptId ||
           ctx.engine.current() !== back.section || !ctx.el.getClientRects().length) return;
       exitSignalled = true;
