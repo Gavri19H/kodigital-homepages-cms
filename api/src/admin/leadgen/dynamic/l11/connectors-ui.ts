@@ -5,6 +5,7 @@ import { DYN_MOMENT_LABELS } from "../../../../public/leadgen/dynamic/shared/mom
 import { PLAN_MOMENT_LABELS } from "./moment-labels";
 import { escapeHtml } from "../../../templates/layout";
 import { confirmEs5 } from "../../studio/messages";
+import { PLAIN_JSON_SCRIPT } from "../slots";
 
 export const L11_AREA_GLOBAL = "__L11_AREA__";
 
@@ -133,6 +134,9 @@ function connectorsScript(full: boolean) {
   var revision = 0;
   var savedRevision = 0;${full ? String.raw`
   var savedArea = clone(area);
+  ${PLAIN_JSON_SCRIPT}
+  // For the funnel editor's table of panels. Taken back by hand is as stored.
+  save.unsaved = function () { return plainJson(area) !== plainJson(savedArea) || keyWrites.size > 0 || discards.size > 0; };
 
   function confirmFacebookMove(next) {
     function facebook(connector) { return connector.kind === 'facebook'; }
@@ -153,7 +157,7 @@ function connectorsScript(full: boolean) {
 
   if (typeof window.addEventListener === 'function') {
     window.addEventListener('beforeunload', function (event) {
-      if (revision !== savedRevision || keyWrites.size || discards.size) {
+      if (${full ? "save.unsaved()" : "revision !== savedRevision || keyWrites.size || discards.size"}) {
         event.preventDefault();
         event.returnValue = '';
       }
@@ -183,7 +187,7 @@ function connectorsScript(full: boolean) {
       area = next;
       revision++;
       renderList();
-      showStatus('Unsaved changes');
+      showStatus(${full ? "!save.unsaved() ? '' : " : ""}'Unsaved changes');
       listeners.forEach(function (fn) { fn(area); });
     },
     changed: function (fn) { listeners.add(fn); }

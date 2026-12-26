@@ -5418,6 +5418,51 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     if (boxTyped && !boxTyped.open) { boxTyped = null; } // Done took it over, or Cancel threw it away
     return !!boxTyped || Array.prototype.some.call(root.querySelectorAll('[data-panel="dyn-connectors"] dialog[open] input[type="password"]'), function (key) { return !!key.value; });
   }
+  // Every panel with a Save of its own, one row each: its name, whether something in it is unsaved now, whether its Save runs,
+  // and a place for that Save. The bar's line, the dot behind the name and the question before leaving read these rows and the page's own flags.
+  function panelRow(name, selector, own, owner, busy) {
+    function button() { return document.querySelector(selector); }
+    function here() { var at = button(); return !!at && !!(own ? own(at) : at.unsaved && at.unsaved()); }
+    return { name: name, save: null, unsaved: function (drafts) { return !!owner && drafts.indexOf(owner) !== -1 || here(); },
+      saving: function () { return here() && !!(busy ? busy() : button().disabled || button().ariaBusy === 'true'); } };
+  }
+  var panelRows = [
+    panelRow('Variables', '[data-l1-save]'),
+    panelRow('Pop-up rules', '[data-l7-save]', function (save) { return !save.disabled || save.ariaBusy === 'true'; }, 'quote-area:popups'),
+    panelRow('Connectors', '[data-l11-save]', function (save) { return boxUnsaved() || save.unsaved && save.unsaved(); }, 'quote-area:connectors'),
+    panelRow('Flow', '[data-l12-save]', null, 'quote-area:flow'),
+    panelRow('Settings', '[data-funnel-settings-save]', function () { return window.__lgSettingsUnsaved && window.__lgSettingsUnsaved(); }),
+    panelRow('A/B shares', '#lg-save-allocations', function () {
+      return Array.prototype.some.call(allocInputs(), function (input) { return Math.round(parseFloat(input.value) * 100) !== Math.round(parseFloat(input.getAttribute('value')) * 100); });
+    }),${publish ? `
+    panelRow('Activation', '[data-save-activation]', hasSiteActivationDraft, '', function () { return publishBusy; }),` : ""}
+    // The kinds and the custom styling under Look, Themes; the progress settings beside them.
+    panelRow('Look', '[data-look-save],[data-lg-custom-styling-save]', function () {
+      return Array.prototype.some.call(document.querySelectorAll('[data-look-save],[data-lg-custom-styling-save]'), function (save) { return !!save.unsaved && save.unsaved(); });
+    }, 'quote-area:progress', function () { return false; })
+  ];
+  function openPanels() {
+    var inspector = window.__LG_INSPECTOR__, drafts = [];
+    try { drafts = inspector && inspector.collectOwners ? inspector.collectOwners().concat(inspector.unread ? inspector.unread() : []).map(function (change) { return change.owner; }) : []; } catch (error) { /* inspectorUnsaved() asks then */ }
+    return panelRows.filter(function (row) { return row.unsaved(drafts); });
+  }
+  function panelsText(rows) {
+    var saving = rows.filter(function (row) { return row.saving(); }), open = rows.filter(function (row) { return saving.indexOf(row) === -1; });
+    return (open.length ? ' Unsaved changes in ' + open.map(function (row) { return row.name; }).join(', ') + '. They have a Save of their own.' : '') +
+      saving.map(function (row) { return ' ' + row.name + ' is being saved.'; }).join('');
+  }
+  // The bar's line names no panel any more that was stored or taken back since. The dot's clock asks.
+  var panelsSaid = null;
+  window.__lgPanelsSaid = function () {
+    var line = byId('lg-quote-error');
+    if (!panelsSaid || !line || line.hidden || line.textContent !== panelsSaid.text) { panelsSaid = null; return; }
+    var open = openPanels(), rows = panelsSaid.rows.filter(function (row) { return open.indexOf(row) !== -1; });
+    var text = (panelsSaid.before + panelsText(rows)).trim();
+    if (text === panelsSaid.text) return;
+    panelsSaid = { before: panelsSaid.before, rows: rows, text: text };
+    line.textContent = text;
+    line.hidden = !text;
+  };
   function pageSave(funnelBase) {
     var inspector = window.__LG_INSPECTOR__;
     var press = inspector && !inspector.failed && inspector.notePress ? inspector.notePress() : undefined;
@@ -5461,31 +5506,13 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         if (typedIn && !fields) names.push('the field you are typing in');
         if (names.length) text = 'Unsaved changes in ' + names.join(', ') + '. ' + text;
       }
-      var tables = [], saving = [];
-      function table(selector, name) {
-        if (document.querySelector(selector + '[aria-busy="true"]')) saving.push(name);
-        else if (document.querySelector(selector + ':enabled')) tables.push(name);
-      }
-      table('[data-l7-save]', 'Pop-up rules');
-      table('[data-l12-save]', 'Flow settings');
-      if (window.__lgSettingsUnsaved && window.__lgSettingsUnsaved()) tables.push('Settings');
-      // Never a plain 'Saved.' while leaving would still ask: what this Save leaves to another one is named.
-      if (id === 'lg-quote-ok' && !tables.length && !saving.length && window.dispatchEvent && typeof Event === 'function') {
-        saveRunning = false;
-        try {
-          if (!window.dispatchEvent(new Event('beforeunload', { cancelable: true }))) {
-            var flow = inspector && inspector.collectOwners && inspector.collectOwners().some(function (change) { return change.owner === 'quote-area:flow'; });
-            tables.push(flow ? 'Flow settings' : 'another tab');
-          }
-        } finally { saveRunning = true; }
-      }
-      if (tables.length || saving.length) {
-        if (id === 'lg-quote-ok') text = text.replace(/^Saved[.] ?/, '');
+      // Never a plain 'Saved.' while a panel with a Save of its own holds something: it is named.
+      var open = openPanels(), before = id === 'lg-quote-ok' ? text.replace(/^Saved[.] ?/, '') : text;
+      if (open.length) {
         id = 'lg-quote-error';
-        if (tables.length) text += ' Unsaved changes in ' + tables.join(', ') + '. They have a Save of their own.';
-        saving.forEach(function (name) { text += ' ' + name + ' is being saved.'; });
-        text = text.trim();
+        text = (before + panelsText(open)).trim();
       }
+      panelsSaid = open.length ? { before: before, rows: open, text: text } : null;
       showMsg(id, text);
     }
     function checkTarget() {
@@ -5623,7 +5650,9 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     var box = el.closest && el.closest('[data-panel="dyn-connectors"] dialog');
     if (box) { if (el.type !== 'password') { boxTyped = box; } return; }
     // The settings host tracks its own drafts separately from the Templates controls.
-    if (closestAttr(el, 'data-insp-host') || closestAttr(el, 'data-template-preview') || el.id === 'lg-tpl-section-select') { return; }` : ""}
+    if (closestAttr(el, 'data-insp-host') || closestAttr(el, 'data-template-preview') || el.id === 'lg-tpl-section-select') { return; }
+    // Variables, Pop-up rules, Connectors and Flow answer for themselves (panelRows): the bar's Save stores nothing of theirs.
+    if (el.closest && el.closest('[data-panel^="dyn-"]')) { return; }` : ""}
     var id = el.id || '';
     if (NON_PERSISTED_IDS[id] === 1) { return; }
     if (el.getAttribute('data-site-select') !== null || el.getAttribute('data-site-analytics') !== null${publish ? " || el.hasAttribute('data-site-enabled') || el.hasAttribute('data-site-slug')" : ""}) { return; }
@@ -5631,15 +5660,21 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     // §10/§8.9 (S5.3): the lg-rule-list / lg-section-list ancestor walk went with
     // the deleted structure panel (those ids are SSR'd nowhere). Everything else
     // is a frame/theme/activation control -> the blanket dirty flag.
-${inspectorHost ? `    if (!el.closest || !el.closest('[data-panel^="dyn-"]')) { typedIn = el; }
+${inspectorHost ? `    typedIn = el;
 ` : ""}    markDirty();
   }
   root.addEventListener('input', function (ev) { markDirtyFor(ev.target); });
   root.addEventListener('change', function (ev) { markDirtyFor(ev.target);${inspectorHost ? " typedIn = null;" : ""} });
 ${inspectorHost ? `  root.addEventListener('focusout', function () { typedIn = null; });
-` : ""}  window.addEventListener('beforeunload', function (e) {
-    var analyticsDraft = Array.prototype.some.call(root.querySelectorAll('[data-site-analytics]'), siteAnalyticsEdited);
-    if (${inspectorHost ? "saveRunning || inspectorUnsaved() || boxUnsaved() || (window.__lgSettingsUnsaved && window.__lgSettingsUnsaved()) || " : ""}dirty || variantDirty || allocDirty || frameDirty || themeDirty || overridesDirty || analyticsDraft${publish ? " || hasSiteActivationDraft()" : ""}) { e.preventDefault(); e.returnValue = ''; return ''; }
+` : ""}  ${inspectorHost ? `// Whether anything here is unsaved: the question before leaving and the dot behind the name both ask this.
+  function anythingUnsaved() {
+    return saveRunning || inspectorUnsaved() || dirty || variantDirty || frameDirty || themeDirty || overridesDirty ||
+      Array.prototype.some.call(root.querySelectorAll('[data-site-analytics]'), siteAnalyticsEdited) || openPanels().length > 0;
+  }
+  window.__lgUnsaved = anythingUnsaved;
+  ` : ""}window.addEventListener('beforeunload', function (e) {${inspectorHost ? "" : `
+    var analyticsDraft = Array.prototype.some.call(root.querySelectorAll('[data-site-analytics]'), siteAnalyticsEdited);`}
+    if (${inspectorHost ? "anythingUnsaved()" : `dirty || variantDirty || allocDirty || frameDirty || themeDirty || overridesDirty || analyticsDraft${publish ? " || hasSiteActivationDraft()" : ""}`}) { e.preventDefault(); e.returnValue = ''; return ''; }
   });
 
   // P8-6 N8: paint the parked outcome of whatever action caused THIS load.

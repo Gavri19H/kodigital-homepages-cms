@@ -1,7 +1,7 @@
 import { PRICE_LIST_START } from "../../../../public/leadgen/dynamic/l1/timer-start";
 import { escapeHtml } from "../../../templates/layout";
 import { ENGINE_WAY_SCRIPT } from "../../looks-move/engine-way";
-import { registerDynQuoteTab } from "../slots";
+import { PLAIN_JSON_SCRIPT, registerDynQuoteTab } from "../slots";
 import { calcEditorScript, L1_CALC_EDITOR_SCRIPT } from "./calc-editor-script";
 import { ifEditorScript, L1_IF_EDITOR_SCRIPT } from "./if-editor-script";
 import { REMOVED_VARIABLES_HEADER, VARIABLES_REVISION_HEADER } from "./variables-routes";
@@ -71,12 +71,13 @@ export function registerL1VariablesTab(): void {
   <p data-l1-status role="status"></p>
 </section>`;
     },
-    classicScript: L1_TAB_SCRIPT + calcEditorScript(false) + ifEditorScript(false),
+    classicScript: l1TabScript(false) + calcEditorScript(false) + ifEditorScript(false),
     script: L1_TAB_SCRIPT + L1_CALC_EDITOR_SCRIPT + L1_IF_EDITOR_SCRIPT,
   });
 }
 
-export const L1_TAB_SCRIPT = `
+// v2 = the full editor; the older one keeps its bytes.
+const l1TabScript = (v2: boolean) => `
 ;(function () {
   var root = document.querySelector('[data-l1-vars]');
   if (!root) return;
@@ -167,8 +168,17 @@ ${ENGINE_WAY_SCRIPT}
   var cleanRevision = 0;
   var saving = false;
   function syncSave() {
-    save.disabled = !vars.data || saving || (revision === cleanRevision && !hasCalcEdits() && !hasTimerEdits());
-  }
+    save.disabled = !vars.data || saving || (${v2 ? "sameAsStored()" : "revision === cleanRevision"} && !hasCalcEdits() && !hasTimerEdits());${v2 ? `
+    if (save.disabled && !saving && status.textContent === 'Unsaved changes') status.textContent = '';` : ""}
+  }${v2 ? `
+  ${PLAIN_JSON_SCRIPT}
+  // Taken back by hand is as stored.
+  function sameAsStored() { return plainJson(vars.settings) === plainJson(vars.data.settings); }
+  // For the funnel editor's table of panels. A new calculation nobody has typed in is nothing to lose.
+  save.unsaved = function () {
+    return !!vars.data && (!sameAsStored() || hasTimerEdits() || hasCalcEdits() &&
+      (!!editingCalc || calcName.value !== '' || unitFrom.value !== '' || JSON.stringify(readTree()) !== initialCalcTree));
+  };` : ""}
 
   // Each line discards any response that predates its latest input or a cancel.
   function previewLine(output, prefix, fallback) {
@@ -468,7 +478,7 @@ ${ENGINE_WAY_SCRIPT}
     }
     calcEditor.hidden = false;
     mountKind(tree && tree.op === 'if' ? 'ifelse' : 'arith');
-    initialCalcTree = calc && JSON.stringify(readTree());
+    initialCalcTree = ${v2 ? "" : "calc && "}JSON.stringify(readTree());
     calcName.focus();
   }
 
@@ -661,3 +671,4 @@ ${ENGINE_WAY_SCRIPT}
   });
 })();
 `;
+export const L1_TAB_SCRIPT = l1TabScript(true);
