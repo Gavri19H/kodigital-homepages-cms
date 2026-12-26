@@ -44,7 +44,7 @@ const liveAssets = {
   "l1.803226f8.js": "l1.aeb6d54f.js",
   "l1-slider.17f30bec.js": "l1-slider.b8df4a6e.js",
   "l2-units.61ee7d80.js": "l2-units.4c5edb83.js",
-  "l3-fold.84b3fe5a.js": "l3-fold.5df7b469.js",
+  "l3-fold.7352c148.js": "l3-fold.5df7b469.js",
   "l3-layout.76b0b917.js": "l3-layout.8515e041.js",
   "l3-place.eb666516.js": "l3-place.7678c630.js",
   "l3-scratch.629dfaa7.js": "l3-scratch.fefc6b6b.js",

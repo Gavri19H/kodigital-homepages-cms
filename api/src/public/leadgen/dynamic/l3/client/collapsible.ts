@@ -178,12 +178,13 @@ export const collapsibleHooks: Partial<LgDynHooks> = {
     const hasItemTitle = Array.from(el.children).some(child => pickTitleIndex(
       Array.from(child.querySelectorAll("[data-component-type]")).map(node => node.getAttribute("data-component-type")!)) >= 0);
     // The review stacks share the leading title. Their initials belong in the body.
+    const partType = (node: Element) => node.getAttribute("data-component-type") ?? node.getAttribute("data-lg-dyn");
+    const reviewParts = Array.from(el.children).filter(child => partType(child) !== null);
     const groupedReviews = comp.type === "Stack" && options.open_title?.trim() &&
-      directParts[0]?.getAttribute("data-component-type") === "TextBlock" &&
-      directParts.slice(1).every(stack => {
-        if (stack.getAttribute("data-component-type") !== "Stack") return false;
-        const types = Array.from(stack.querySelectorAll("[data-component-type], [data-lg-dyn]"),
-          part => part.getAttribute("data-component-type") ?? part.getAttribute("data-lg-dyn"));
+      reviewParts.length > 1 && partType(reviewParts[0]!) === "TextBlock" &&
+      reviewParts.slice(1).every(stack => {
+        if (partType(stack) !== "Stack") return false;
+        const types = Array.from(stack.querySelectorAll("[data-component-type], [data-lg-dyn]"), partType);
         const rating = types.indexOf("Rating");
         return rating >= 0 && types.slice(rating + 1).includes("TextBlock");
       });
