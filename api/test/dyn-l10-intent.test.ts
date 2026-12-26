@@ -211,7 +211,7 @@ describe("prepare", () => {
     });
     expect(read).toHaveBeenCalledWith(env.DB, env, offer.id);
     expect(calls.map(call => call.method + " " + call.url.href)).toEqual([
-      "GET " + account + "/stripe/plans", "GET " + stripe + "/v1/coupons/coupon_month?expand%5B%5D=applies_to",
+      "GET " + account + "/stripe/plans", "GET " + stripe + "/v1/coupons/coupon_month?expand[]=applies_to",
     ]);
   });
 

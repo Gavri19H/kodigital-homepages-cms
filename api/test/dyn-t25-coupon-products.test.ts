@@ -137,8 +137,8 @@ for (const [row, source] of [[1, "offer"], [2, "app_account"]] as const) {
   }, 30_000);
 }
 
-it("T25.1.3 the sale applies to A", async () => {
-  const visit = await open({ products: ["A"] });
+for (const source of ["offer", "app_account"] as const) it(`T25.1.3 the sale applies to A from ${source}`, async () => {
+  const visit = await open({ products: ["A"] }, source);
   check(await ready(visit.page), "$12.49");
   await purchase(visit, 1249);
 }, 30_000);
