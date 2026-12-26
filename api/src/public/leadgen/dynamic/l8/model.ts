@@ -496,6 +496,7 @@ function unsupportedBillingField(product: OfferProduct, renewal: OfferProduct | 
   const { unit, count } = product.interval;
   if (unit !== "week" || ![1, 4, 12].includes(count)) return "interval";
   if (count === 4) {
+    if (!renewal && product.name === "Plan E") return "renews_into";
     // The payment step treats an explicit self-renewal as the same plan.
     if (renewal && renewal !== product) return "renews_into";
   } else {
