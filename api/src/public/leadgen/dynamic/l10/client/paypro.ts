@@ -414,7 +414,12 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
     if (!attempt || ended) return;
     closeFrame();
     stopPolling();
-    if (value !== "declined") { observe(); return; }
+    if (value !== "declined") {
+      // consumePayProReturn removes the mark, but a stored page can still run an older l10.js with this script.
+      if (attempt.redirected) { delete attempt.redirected; updateSavedAttempt(); }
+      observe();
+      return;
+    }
     const declined = text("paypro_declined");
     const replaces = attempt.attemptId;
     addon?.retry(ctx, attempt, key);
@@ -502,10 +507,10 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
         const copy = text(error.reason === "monetary_evidence_unresolved" ? "paypro_unconfirmed" :
           error.reason === "lease" ? "checkout_open" : error.code === "PAYPRO_PENDING" ? "paypro_pending" :
           paymentErrorKey(error.code, "paypro_unconfirmed"));
-        // The server no longer lets the recovered attempt be replaced. Its normal rules decide the next try.
-        // A busy lock was no answer about that attempt.
+        // Another checkout is open, so the recovered attempt is no longer the one to replace. The server's normal
+        // rules decide the next try. A busy lock or an unreadable app status says nothing about that attempt.
         let again = replaces;
-        if (again && again === recoveredRedirect?.attemptId && error.code === "PAYPRO_PENDING") recoveredRedirect = again = undefined;
+        if (again && again === recoveredRedirect?.attemptId && error.reason === "lease") recoveredRedirect = again = undefined;
         present(() => { ui.showError(copy); button(text("check_again"), () => { void mint(again); }); });
       }
       return;
