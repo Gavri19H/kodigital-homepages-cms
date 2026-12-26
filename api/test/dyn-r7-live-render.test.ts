@@ -190,7 +190,7 @@ const liveAssets = {
   "l9-guards.b18cfdb8.js": "l9-guards.38ce3464.js",
   "l9-memory.3c54de16.js": "l9-memory.857d4f5c.js",
   "l10.d269c5d5.js": "l10.9e27b8c8.js",
-  "l10-paypro.f92b78c4.js": "l10-paypro.058b39ff.js",
+  "l10-paypro.3c672929.js": "l10-paypro.058b39ff.js",
   "l10-paypro-addons.dfd891f3.js": "l10-paypro-addons.a35c513b.js",
   "l7-triggers.5fc12f13.js": "l7-triggers.c61e478d.js",
 };

@@ -548,10 +548,20 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
         recover(attempt);
         showPay(attemptId);
       }
+      // The browser kept this page while PayPro reported back on another one, which took the stored mark away.
+      // Money may be on its way, so this page asks for the status instead of offering Pay again.
+      function reported() {
+        const saved = loadAttempt(quote);
+        if (ended || !ctx.active() || attempt?.attemptId !== attemptId || saved?.attemptId !== attemptId ||
+            saved.succeeded || (saved as PayProAttempt).redirected) return false;
+        delete attempt.redirected;
+        observe();
+        return true;
+      }
       function hide() {
         window.clearTimeout(timer);
         window.addEventListener("pageshow", event => {
-          if (event.persisted) restore();
+          if (event.persisted && !reported()) restore();
         }, { once: true });
       }
       if (attempt?.attemptId === attemptId) {
