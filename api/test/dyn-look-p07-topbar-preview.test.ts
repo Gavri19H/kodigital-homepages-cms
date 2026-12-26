@@ -83,7 +83,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the Studi
       if (side) mine.answered++;
     });
     await page.goto(`${ORIGIN}/admin/leadgen/sections/${id}/edit`);
-    await bar().getByText(id === unused ? /^not used in a funnel yet$/i : /^used in 1 funnel$/i)
+    await bar().getByText(id === unused ? /^used in 0 funnels$/i : /^used in 1 funnel$/i)
       .first().waitFor({ state: "attached", timeout: 5000 });
     // The bar stands still: its chips are filled in after the page has loaded.
     let last = "", same = 0;
@@ -242,13 +242,13 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the Studi
     it("a section no funnel uses says so, on the chip and in its list", async () => {
       await open(unused, width);
       if (width < 900) await bar().locator(".builder-context > summary").first().click();
-      await bar().getByText(/^not used in a funnel yet$/i).filter({visible:true}).first().click();
+      await bar().getByText(/^used in 0 funnels$/i).filter({visible:true}).first().click();
       const list = page.locator("[data-studio-usage-list]");
       await list.getByText(/not used in a funnel yet/i).first().waitFor();
       expect(await list.innerText()).not.toMatch(/\bquotes?\b/i);
       const words = await page.locator("body").innerText();
       expect(words).not.toContain("Harbour");
-      expect(words, "and nothing is locked").toMatch(/nothing is locked/i);
+      expect(await list.innerText(), "and nothing is locked").toMatch(/\bNo locks\b/i);
     }, 60_000);
 
     it("⋯ takes an entry from another part of the Studio, and pressing it opens that part once", async () => {

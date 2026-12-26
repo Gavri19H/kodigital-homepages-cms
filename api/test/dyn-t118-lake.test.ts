@@ -3,7 +3,7 @@ import type { Locator, Page } from "playwright";
 import { breakIt, judge, noteBreak, picture, twice, type Finding, type Region } from "./helpers/cms-design";
 import { editSection, openStage, type Stage, type Obj } from "./helpers/t39-stage";
 import { go_on, save, stored, text, type Tab } from "./helpers/t41-stage";
-import { accountHint, menuSpacing, moreChoices, phoneActions, pictureRow, plant, refusalWords, serverWords, usageWords, type GlyphReader, withInk, toolLayout, toolMovement, groupDrawing, groupQuestionName, menuAction, canvasPoint, olderRing, pickedDesign, readable, refusedTile, failedCheck, groups, head, liveNotice, liveView, review, stableTrail, switchInput, textPlacement, tools, toolItems, type Surface } from "./helpers/t118-repair";
+import { feedbackLine, phoneSurface, usageReview, accountHint, menuSpacing, moreChoices, phoneActions, pictureRow, plant, refusalWords, serverWords, usageWords, type GlyphReader, withInk, toolLayout, toolMovement, groupDrawing, groupQuestionName, menuAction, canvasPoint, olderRing, pickedDesign, readable, refusedTile, failedCheck, groups, head, liveNotice, liveView, review, stableTrail, switchInput, textPlacement, tools, toolItems, type Surface } from "./helpers/t118-repair";
 
 const cardName = "Morning walks beside the lake before the first train arrives";
 const above = "Read every word above the card";
@@ -13,6 +13,10 @@ type Width = 390 | 1280;
 function check(ok: unknown, rule: string, saw: unknown): asserts ok {
   if (!ok) throw new Error(rule + " — " + JSON.stringify(saw));
 }
+
+const saveFaults=["422","409","500","non-json","no-answer","lost","lost-changed",
+  "id-only","missing-id","missing-revision","missing-value","missing-content","wrong-value"] as const;
+const conflictLine="Changed in another window. Copy your change, reload, then save again.";
 
 for (const width of [390, 1280] as const) describe(width + "px", () => {
   let lake: Lake;
@@ -195,6 +199,19 @@ for (const width of [390, 1280] as const) describe(width + "px", () => {
     await catalogue(lake);
   }, 45_000);
 
+  it(`T118.2 row 5 Design Look section-layers ${width} Page frame menu row`,async()=>{
+    const {page}=lake;
+    await frameScreen(lake,"section-layers");
+    const pop=page.locator(selectors.menu);
+    await page.locator(selectors.more).click();
+    try {
+      await pop.waitFor();
+      const row=pop.locator("label").filter({hasText:/Page frame/i,visible:true});
+      const issues=await menuSpacing(page,row,"section-layers Page frame");
+      check(await row.count()===1 && !issues.length,"Look Page frame menu padding",{issues,menu:await pop.innerText()});
+    } finally { if (await pop.isVisible()) await page.locator(selectors.more).click(); }
+  },15_000);
+
   it("T118.2 row 5 repair — short menu names and switch after its label", async () => {
     await moreMenu(lake);
   }, 20_000);
@@ -214,10 +231,37 @@ for (const width of [390, 1280] as const) describe(width + "px", () => {
       await picture(page,"section-layers-used-in");
       check((await list.innerText()).includes("Lake walk"),"Used in needs the Lake funnel",await list.innerText());
       await usageEdges(lake,list);
-      const issues=await judge(page,{root:"[data-studio-usage-list]"});
+      const issues=await usageReview(page);
       check(!issues.length,"Used in list",issues);
     } finally { await dismiss(); }
   },15_000);
+
+  it(`T118.2 row 1 Design Layout section-layers ${width} unsaved dot keeps the status in place`,async()=>{
+    const {page}=lake;
+    await frameScreen(lake,"section-layers");
+    const measure=()=>page.locator(selectors.bar).evaluate((bar:any)=>{
+      const rect=(s:string)=>bar.querySelector(s).getBoundingClientRect();
+      const dot=bar.querySelector("[data-studio-dirty-indicator]");
+      return {right:rect("#lg-section-name").right,x:rect("[data-studio-status]").left,
+        dirty:dot?.getAttribute("data-dirty")};
+    });
+    const before=await measure();
+    const input=page.locator("#lg-section-name");
+    try {
+      await input.evaluate((e:any)=>{e.focus();e.setSelectionRange(e.value.length,e.value.length);});
+      await page.keyboard.type("m");
+      await page.evaluate(stable);
+      const verify=async()=>{
+        const now=await measure(), dx=now.x-before.x, growth=now.right-before.right;
+        return before.dirty==="false" && now.dirty==="true" && dx>=-1 && dx<=Math.max(0,growth)+1
+          ? [] : ["Layout unsaved dot moves status "+JSON.stringify({before,now,dx,growth})];
+      };
+      await picture(page,"section-layers-dot");
+      const failures=await plant(page,page.locator("[data-studio-status]"),"Layout","section-layers displaced status",
+        {css:"position:relative;left:16px"},verify);
+      check(!failures.length,"Layout unsaved dot",failures);
+    } finally { await page.reload(); await ready(lake); }
+  },20_000);
 
   it(`Design Phone and computer section-layers ${width} empty and typed name`, async () => {
     await nameStates(lake);
@@ -282,12 +326,38 @@ for (const width of [390, 1280] as const) describe(width + "px", () => {
     },20_000);
   }
 
-  for (const count of [0,1,2] as const) {
+  it(`T118.1 row 3 Design Canvas canvas-phone ${width} hidden Local stays accessible in Layers`,async()=>{
+    const {page}=lake;
+    const errors:string[]=[];
+    for (const state of ["next","local"]) {
+      await pick(lake,'[data-outline-qid="'+state+'"] > [data-outline-row]');
+      await frameScreen(lake,"canvas-phone");
+      await page.locator(selectors.phone).evaluate((p:any)=>{p.scrollTop=p.scrollHeight;});
+      await page.evaluate(stable);
+      await picture(page,"canvas-phone-hidden-"+state);
+      errors.push(...await phoneSurface(page,selectors.phone,selectors.frame,state));
+    }
+    const badge=page.locator('[data-outline-qid="local"] [data-outline-badge]');
+    const checkWhen=async()=>{
+      const color=await badge.evaluate((e:any)=>e.ownerDocument.defaultView.getComputedStyle(e).color);
+      return color==="rgb(91, 63, 214)" && (await badge.innerText()).trim()==="when" ? [] : ["Look Local when "+color];
+    };
+    errors.push(...await plant(page,badge,"Look","section-layers Local when",{css:"color:black"},checkWhen));
+    await section(lake);
+    check(!errors.length,"Canvas hidden part",errors);
+  },25_000);
+
+  for (const count of [0,1,2,"parent","refresh"] as const) {
     it(`T118.2 row 1 repair — Design Words section-layers ${width} usage in ${count} funnels`,async()=>{
       await usageCount(lake,count);
     },20_000);
   }
-  for (const fault of ["422","409","500","non-json","no-answer","lost"] as const) {
+  for (const fault of ["fields","problems","warning"] as const) {
+    it(`T118.2 row 4 repair — Design Words section-layers ${width} server ${fault}`,async()=>{
+      await namedProblems(lake,fault);
+    },20_000);
+  }
+  for (const fault of saveFaults) {
     it(`T118.2 row 4 repair — Design Words section-layers ${width} Save ${fault} and retry`,async()=>{
       await saveFault(lake,fault);
     },25_000);
@@ -309,6 +379,11 @@ for (const width of [390, 1280] as const) describe(width + "px", () => {
     },20_000);
   }
 
+  for (const stale of ["end","before","inside"] as const) {
+    it(`T118.2 row 4 Design Controls add-parts ${width} ignores stored ${stale} after reload`,async()=>{
+      await storedPlacement(lake,stale);
+    },30_000);
+  }
   it("T118.2 row 3 repair — Adds after Card and the actual Text position agree", async () => {
     await placement(lake);
   }, 25_000);
@@ -1349,7 +1424,7 @@ async function usageRace(lake:Lake) {
     if (reply) await reply.finished();
     await page.evaluate(stable);
     await picture(page,"section-layers-usage");
-    const issues=await judge(page,{root:"[data-studio-usage-list]"});
+    const issues=await usageReview(page);
     const text=await list.innerText();
     check(calls.length===2 && await list.isVisible() && text.includes("Second lake") && !text.includes("First lake"),
       "Used in showed stale usage",{calls,text});
@@ -1872,7 +1947,7 @@ async function refusedUsage(lake:Lake) {
     await page.evaluate(stable);
     const content=await list.innerText();
     await picture(page,"section-layers-refused");
-    const issues=await judge(page,{root:"[data-studio-usage-list]"});
+    const issues=await usageReview(page);
     check(response?.status()===503 && content.trim() && !/^loading/i.test(content) && !issues.length,
       "Refused usage list",{status:response?.status(),content,issues});
   } finally {
@@ -2567,25 +2642,31 @@ async function privateEditor(lake:Lake,id:string) {
 const sampleSection=(stage:Stage,name:string)=>stage.section(name,[text("note","Lake shore"),go_on()],
   {activity:"Sample",vertical:"Sample"});
 
-async function usageCount(lake:Lake,count:0|1|2) {
+async function usageCount(lake:Lake,scenario:0|1|2|"parent"|"refresh") {
   const {stage,width}=lake;
-  const id=count===1 ? lake.id : await sampleSection(stage,"Usage "+count);
-  const names=count===1 ? ["Lake walk"] : count===2 ? ["East path","West path"] : [];
-  if (count===2) {
+  const count=scenario==="refresh" ? 2 : scenario==="parent" ? 1 : scenario;
+  const id=scenario===1 ? lake.id : await sampleSection(stage,"Usage "+scenario);
+  const names=scenario==="parent" ? ["Paths parent"] : count===1 ? ["Lake walk"] : count===2 ? ["East path","West path"] : [];
+  let attachSecond:(()=>Promise<Obj>)|undefined;
+  if (count===2 || scenario==="parent") {
     // Two distinct funnels under ONE parent distinguish counting the funnels
     // from changing the noun on the old counter.
-    const q=await stage.send("POST","/quotes",{quote_name:"Paths",funnel_name:names[0],activity:"Sample",
+    const q=await stage.send("POST","/quotes",{quote_name:"Paths "+scenario,funnel_name:"East path",activity:"Sample",
       verticals:["Sample"],status:"active"});
     const path="/quotes/"+(q.public_id ?? q.quote.public_id);
-    const second=await stage.send("POST",path+"/funnels",{funnel_name:names[1]});
-    const shared=await sampleSection(stage,"Path start");
+    const second=await stage.send("POST",path+"/funnels",{funnel_name:"West path"});
+    const shared=scenario==="parent" ? id : await sampleSection(stage,"Path start "+scenario);
     if (!(await stage.send("GET",path+"/shared-page")).shared_page) await stage.send("POST",path+"/shared-page",{});
     await stage.send("PUT",path+"/shared-page",{slots:[{kind:"fixed",section_id:shared}]});
-    for (const f of [q.funnels[0],second]) await stage.pages(f.variants[0].public_id,[id]);
+    if (scenario!=="parent") {
+      await stage.pages(q.funnels[0].variants[0].public_id,[id]);
+      if (scenario==="refresh") attachSecond=()=>stage.pages(second.variants[0].public_id,[id]);
+      else await stage.pages(second.variants[0].public_id,[id]);
+    }
   }
   const current=await privateEditor(lake,id);
   const {page}=current, {list,chip,pressUsage}=usageControls(page);
-  const screen="section-layers-usage-"+count;
+  const screen="section-layers-usage-"+scenario;
   try {
     await page.goto(editSection(id));
     await waitForUsage(page);
@@ -2597,7 +2678,8 @@ async function usageCount(lake:Lake,count:0|1|2) {
     const where=width===390 ? menu : page.locator(selectors.bar);
     if (await where.locator("[data-studio-usage]").filter({visible:true}).count()!==1) issues.push({rule:"Layout usage chip",content:await where.innerText()});
     await picture(page,screen);
-    issues.push(...await usageWords(page,chip,count));
+    issues.push(...await usageWords(page,chip,attachSecond ? 1 : count));
+    if (attachSecond) await attachSecond();
     issues.push(...await judge(page,{root:width===390 ? selectors.menu : selectors.bar,content:"#lg-section-name"}));
     await pressUsage();
     await list.getByText(names.length ? new RegExp(names.at(-1)!) : /not used|no (?:funnel|quote)/i)
@@ -2608,9 +2690,15 @@ async function usageCount(lake:Lake,count:0|1|2) {
     if (names.some(name=>!detail.includes(name))) issues.push({rule:"Words missing funnel",names,detail});
     const more=list.locator(menuAction).filter({hasText:/^\s*Usage & locks\s*›\s*$/,visible:true});
     issues.push(...await menuSpacing(page,more,screen+" Usage & locks ›"));
-    issues.push(...await judge(page,{root:"[data-studio-usage-list]"}));
+    issues.push(...await usageReview(page));
     issues.push(...await usageWords(page,chip,count,list));
-    check(!issues.length,"Usage in "+count+" funnels",issues);
+    // The count must follow the list's fresh read, including when the
+    // trigger is hidden again by closing the mobile menu.
+    await page.keyboard.press("Escape");
+    if (!await chip.isVisible()) await page.locator(selectors.more).click();
+    await page.evaluate(stable);
+    issues.push(...await usageWords(page,chip,count));
+    check(!issues.length,"Usage in "+scenario+" funnels",issues);
   } finally { await page.context().close(); }
 }
 
@@ -2682,7 +2770,8 @@ async function statePicture(page:Page,screen:string) {
   return issues;
 }
 
-async function saveFault(lake:Lake,fault:"422"|"409"|"500"|"non-json"|"no-answer"|"lost") {
+async function saveFault(lake:Lake,fault:typeof saveFaults[number]) {
+  const lost=fault==="lost" || fault==="lost-changed";
   const {stage}=lake;
   const original="Shore "+fault, changed="Path "+fault;
   const id=await sampleSection(stage,original), path=sectionPath(id);
@@ -2694,9 +2783,18 @@ async function saveFault(lake:Lake,fault:"422"|"409"|"500"|"non-json"|"no-answer
   const hold=new Promise<void>(resolve=>{release=resolve;});
   let handled!:()=>void;
   const storedReply=new Promise<void>(resolve=>{handled=resolve;});
+  let reread=false;
+  page.on("response",r=>{
+    if (attempts.length===2 && r.request().method()==="GET" && new URL(r.url()).pathname===path && r.ok())
+      reread=true;
+  });
   try {
     await page.goto(editSection(id));
     await waitForUsage(page);
+    if (fault==="missing-content") {
+      await page.locator('[data-outline-qid="note"] > [data-outline-row]').click();
+      await pressTile(page,"Spacer","Layout");
+    }
     await enterName(page,changed);
     // Record real writes, including a committed request with a lost reply.
     // A successful idempotent retry may return 200 without a second update.
@@ -2708,13 +2806,33 @@ async function saveFault(lake:Lake,fault:"422"|"409"|"500"|"non-json"|"no-answer
       if (req.method()!=="PATCH") return route.fallback();
       attempts.push(req.postData() ?? "");
       if (attempts.length>1) return route.fallback();
-      if (fault==="lost") {
+      if (lost) {
         // The real handler finishes and commits before the transport fails.
         const reply=await stage.ask(path,{method:"PATCH",headers:req.headers(),body:req.postData()});
         committed.push(reply.status);
         handled();
         await hold;
         return route.abort("failed").catch(()=>{});
+      }
+      if (fault==="id-only") return route.fulfill({status:200,json:{public_id:id}});
+      if (fault.startsWith("missing-") || fault==="wrong-value") {
+        // Vary one part of a plausible acknowledgement without committing.
+        // A truncated success must leave the next PATCH possible.
+        const record=await stage.send("GET","/sections/"+id);
+        record.section_name=changed;
+        if (fault==="missing-id") delete record.public_id;
+        if (fault==="missing-value") delete record.section_name;
+        if (fault==="missing-content") delete record.content_json;
+        if (fault==="wrong-value") record.section_name=original;
+        const headers:Record<string,string>={};
+        if (fault!=="missing-revision") {
+          const other=await stage.ask(sectionPath(lake.id),{method:"GET"});
+          headers.ETag=other.headers.get("etag")!;
+        } else {
+          delete record.look_view_revision;
+          delete record.revision;
+        }
+        return route.fulfill({status:200,json:record,headers});
       }
       if (fault==="no-answer") return route.abort("failed");
       if (fault==="non-json") return route.fulfill({status:200,contentType:"text/plain",body:serverWords});
@@ -2724,25 +2842,40 @@ async function saveFault(lake:Lake,fault:"422"|"409"|"500"|"non-json"|"no-answer
     const first=page.waitForRequest(patch,{timeout:4500}).catch(()=>null);
     await page.locator(saveButton).click();
     check(await first,"Save never sent",{fault,attempts,body:await page.locator("body").innerText()});
-    if (fault==="lost") {
+    if (lost) {
       try {
         await Promise.race([storedReply,page.waitForTimeout(5000)]);
         check(committed[0] && committed[0]<300 && savedName(stage,id)===changed,
           "Save did not reach storage",{committed,attempts,stored:savedName(stage,id)});
       } finally { release(); }
     }
-    issues.push(...await refusalWords(page,expected,screen));
+    issues.push(...await refusalWords(page,expected,screen),...await feedbackLine(page,expected,screen));
     issues.push(...await statePicture(page,screen));
     const draft=await page.locator(nameField).inputValue();
+    if (fault==="missing-content") {
+      const kinds=await layerKinds(page);
+      if (!JSON.parse(attempts[0]!).content_json || !Object.values(kinds).includes("Spacer"))
+        issues.push({rule:"Save missing content must keep unsaved Spacer",kinds,attempts:[...attempts]});
+    }
     const retry=page.locator(saveButton);
     const enabled=await retry.isEnabled();
-    const stored=savedName(stage,id);
+    const storedBeforeRetry=savedName(stage,id);
     const dirty=await page.locator('[data-studio-dirty-indicator][data-dirty=true]').count();
     const feedback=await page.locator("[data-insp-save-status],#lg-section-error").filter({visible:true}).allInnerTexts();
-    if (attempts.length!==1 || draft!==changed || !enabled || !dirty || stored!==(fault==="lost" ? changed : original) ||
+    if (attempts.length!==1 || draft!==changed || !enabled || !dirty || storedBeforeRetry!==(lost ? changed : original) ||
         /nothing unsaved|no unsaved changes|changed in another window/i.test(feedback.join(" ")))
-      issues.push({rule:"Save keeps draft for retry",draft,enabled,stored,dirty,feedback,attempts:[...attempts]});
-    if (enabled) {
+      issues.push({rule:"Save keeps draft for retry",draft,enabled,storedBeforeRetry,dirty,feedback,attempts:[...attempts]});
+    if (enabled && fault==="lost-changed") {
+      await stage.send("PATCH","/sections/"+id,{section_name:"Evening lake"});
+      const stale=page.waitForResponse(r=>patch(r.request()),{timeout:4000}).catch(()=>null);
+      await retry.click();
+      const response=await stale;
+      issues.push(...await refusalWords(page,conflictLine,screen+"-retry"),...await feedbackLine(page,conflictLine,screen+"-retry"));
+      issues.push(...await statePicture(page,screen+"-retry"));
+      const current=await page.locator(nameField).inputValue();
+      if (response?.status()!==412 || !reread || current!==changed || savedName(stage,id)!=="Evening lake")
+        issues.push({rule:"Conflict after lost reply",attempts,reread,current,stored:savedName(stage,id),status:response?.status()});
+    } else if (enabled) {
       const loaded=page.waitForEvent("load",{timeout:5500}).then(()=>true,()=>false);
       await retry.click();
       const reloaded=await loaded;
@@ -2753,13 +2886,19 @@ async function saveFault(lake:Lake,fault:"422"|"409"|"500"|"non-json"|"no-answer
       await saved.waitFor({timeout:1300}).catch(()=>{});
       const savedWord=await saved.isVisible(), name=await page.locator(nameField).inputValue();
       const updates=stage.db.prepare("SELECT name FROM lake_names WHERE section_id=?").all(id);
+      if (fault==="missing-content") {
+        const parts:Obj[]=stored(stage,id).components;
+        if (parts.filter(p=>p.type==="Spacer").length!==1)
+          issues.push({rule:"Retry missing content stores one Spacer",parts});
+      }
       if (updates.length!==1 || savedName(stage,id)!==changed || name!==changed || !savedWord ||
-          (fault!=="lost" && (attempts.length!==2 || successful.length!==1 || JSON.parse(successful[0]!.body).section_name!==changed)) ||
-          (fault==="lost" && /changed in another window/i.test(await page.locator("body").innerText())))
-        issues.push({rule:"Save retry stores once",attempts,committed,writes,updates,stored:savedName(stage,id),name,
+          (!lost && (attempts.length!==2 || successful.length!==1 || JSON.parse(successful[0]!.body).section_name!==changed)) ||
+          (lost && (!reread || attempts.length!==2 || writes[0]?.status!==412 || /changed in another window/i.test(await page.locator("body").innerText()))))
+        issues.push({rule:"Save retry stores once",attempts,reread,committed,writes,updates,stored:savedName(stage,id),name,
           savedWord,reloaded,body:await page.locator("body").innerText()});
       issues.push(...await statePicture(page,screen+"-retry"));
       if (savedWord) {
+        issues.push(...await feedbackLine(page,"Saved.",screen+"-retry"));
         await enterName(page,changed+" again");
         if (await saved.isVisible()) issues.push("Words Saved. remains after another edit");
       }
@@ -2798,11 +2937,16 @@ async function otherFault(lake:Lake,fault:"archive"|"first usage"|"list usage") 
     await response.finished();
     await page.evaluate(stable);
     const retry=page.locator(menuAction).filter({hasText:/^\s*Retry\s*$/,visible:true}).first();
+    const expected=archive ? "Not archived. Try again." : "Usage not loaded. Try again.";
+    if (first || archive) {
+      issues.push(...await refusalWords(page,expected,screen),...await feedbackLine(page,expected,screen));
+      issues.push(...await statePicture(page,screen+"-line"));
+    }
     if (first && !await retry.isVisible()) {
       if (!await chip.isVisible()) await page.locator(selectors.more).click();
       if (!await retry.isVisible() && await chip.isVisible() && !await list.isVisible()) await chip.click();
     }
-    issues.push(...await refusalWords(page,archive ? "Not archived. Try again." : "Usage not loaded. Try again.",screen));
+    if (!first && !archive) issues.push(...await refusalWords(page,expected,screen));
     await picture(page,screen);
     if (archive) {
       issues.push(...await judge(page,{root:selectors.bar,content:nameField}));
@@ -2810,7 +2954,7 @@ async function otherFault(lake:Lake,fault:"archive"|"first usage"|"list usage") 
       if (!/^active$/i.test(status)) issues.push({rule:"Archive refused",status});
     } else {
       if (await list.isVisible()) {
-        issues.push(...await judge(page,{root:"[data-studio-usage-list]"}));
+        issues.push(...await usageReview(page));
         const row=list.locator(menuAction).filter({hasText:/^\s*Retry\s*$/,visible:true});
         issues.push(...await menuSpacing(page,row,screen+" Retry"));
       } else if (!first || !await retry.isVisible()) {
@@ -2859,15 +3003,27 @@ async function saveState(lake:Lake,state:"local"|"conflict"|"typing") {
     await enterName(page,state==="local" ? "" : name);
     const save=page.locator(saveButton);
     if (state==="local") {
+      const field=page.locator(nameField);
+      const mark=()=>field.evaluate((e:any)=>{
+        const s=e.ownerDocument.defaultView.getComputedStyle(e);
+        return {focused:e===e.ownerDocument.activeElement,visible:e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}),
+          invalid:e.getAttribute("aria-invalid")==="true",
+          border:s.borderColor,outline:s.outlineColor,shadow:s.boxShadow,background:s.backgroundColor};
+      });
+      const original=await mark();
       if (await save.isEnabled()) await save.click();
-      const line=page.locator("#lg-section-error,[data-insp-save-status],[role=alert]").filter({visible:true,hasText:/name/i}).first();
-      await line.waitFor({timeout:2000}).catch(()=>{});
+      const expected="Section name missing. Enter a name.";
+      await page.getByText(expected,{exact:true}).first().waitFor({timeout:2000}).catch(()=>{});
       const read=async()=>{
-        const labels=await line.allInnerTexts();
-        return labels.length===1 && labels[0]!.trim().split(/\s+/).length<=12 && !page.sent.some(s=>s.path===path && s.method==="PATCH")
-          ? [] : ["Words missing short name refusal "+JSON.stringify({labels,content:await page.locator("body").innerText()})];
+        const now=await mark();
+        const red=(s:string)=>/rgb\(192, 57, 43\)/.test(s);
+        const marked=now.invalid || red(now.border) || red(now.outline) || red(now.shadow) ||
+          now.border!==original.border && now.background!==original.background;
+        return now.visible && now.focused && marked && !page.sent.some(s=>s.path===path && s.method==="PATCH")
+          ? [] : ["Controls empty name must be marked and focused without PATCH "+JSON.stringify({original,now,writes:page.sent.filter(s=>s.path===path)})];
       };
-      issues.push(...await plant(page,line,"Words",screen+" vague refusal",{text:"Something failed."},read));
+      issues.push(...await plant(page,field,"Controls",screen+" hide focused name",{css:"opacity:0"},read));
+      issues.push(...await refusalWords(page,expected,screen),...await feedbackLine(page,expected,screen));
     } else if (state==="conflict") {
       const other=(await privateEditor(lake,id)).page;
       try {
@@ -2881,7 +3037,7 @@ async function saveState(lake:Lake,state:"local"|"conflict"|"typing") {
       await save.click();
       const res=await failed;
       await res.finished();
-      issues.push(...await refusalWords(page,"Changed in another window. Copy your change, reload, then save again.",screen));
+      issues.push(...await refusalWords(page,conflictLine,screen),...await feedbackLine(page,conflictLine,screen));
       if (![409,412].includes(res.status()) || savedName(stage,id)!=="Evening walk" || await page.locator(nameField).inputValue()!==name)
         issues.push({rule:"Conflict keeps both edits",status:res.status(),stored:savedName(stage,id),draft:await page.locator(nameField).inputValue()});
     } else {
@@ -2923,4 +3079,153 @@ async function saveState(lake:Lake,state:"local"|"conflict"|"typing") {
     delete stage.hook.beforeReply;
     await page.context().close();
   }
+}
+
+// Seed the retired preference before a real load. Selection must determine
+// both the displayed placement and the new Text's position in Layers.
+async function storedPlacement(lake:Lake,stale:"end"|"before"|"inside") {
+  const current=await privateEditor(lake,lake.id);
+  const {page,width}=current;
+  const issues:unknown[]=[];
+  try {
+    await page.goto(editSection(lake.id));
+    await waitForUsage(page);
+    for (const selected of ["Card","Section"]) {
+      const screen="add-parts-stored-"+stale+"-"+selected.toLowerCase();
+      await page.evaluate(value=>(globalThis as any).localStorage.setItem("lg-studio-new-part-lands",value),stale);
+      await page.reload();
+      await waitForUsage(page);
+      if (selected==="Card") await pickCard(current);
+      else await section(current);
+      const tile=await findTile(page,"Text");
+      await frameScreen(current,"add-parts");
+      await tile.hover();
+      await page.evaluate(stable);
+      await picture(page,screen);
+      const list=page.locator(selectors.list);
+      const hint=list.getByText(/^Adds\b/i).filter({visible:true});
+      const expected=selected==="Card" ? "Adds after Card" : "Adds at the end";
+      const read=async()=>{
+        const words=await hint.allInnerTexts();
+        return words.length===1 && words[0]!.trim()===expected && !await list.locator("[data-part-where]").filter({visible:true}).count()
+          ? [] : ["Words placement "+JSON.stringify({stale,expected,words,content:await list.innerText()})];
+      };
+      issues.push(...await plant(page,hint.first(),"Words",screen+" wrong hint",{text:"Adds before Card"},read));
+      issues.push(...await judge(page,{root:selectors.list}));
+      await tile.click();
+      const text=page.frameLocator(selectors.frame).getByText("New text",{exact:true});
+      await text.waitFor({timeout:4000}).catch(()=>{});
+      const layers=page.locator('[data-rail-tab="layers"]');
+      if (await layers.getAttribute("aria-selected")!=="true") await layers.click();
+      await page.evaluate(stable);
+      const anchor=selected==="Card" ? "card" : "next";
+      const following=await page.locator('[data-outline-qid="'+anchor+'"]').evaluate((e:any)=>{
+        const item=e.closest("li");
+        return [...item.parentElement.children].slice([...item.parentElement.children].indexOf(item)+1).map(el=>{
+          const row=el.querySelector("[data-outline-qid]");
+          return {id:row?.dataset.outlineQid,kind:row?.querySelector("[data-outline-row] b")?.innerText,
+            words:row?.querySelector("[data-outline-words]")?.innerText};
+        });
+      });
+      if (following[0]?.kind!=="Text" || following[0]?.words!=="New text" ||
+          (selected==="Card" ? following[1]?.id!=="columns" : following.length!==1))
+        issues.push({rule:"Layout inserted at stored place",stale,selected,following,layers:await outline(page)});
+      const checkPosition=async()=>{
+        const result=await text.evaluate((e:any,selected)=>{
+          const d=e.ownerDocument, box=(id:string)=>d.querySelector('[data-question-id="'+id+'"]').getBoundingClientRect();
+          const start=box(selected==="Card" ? "card" : "next").bottom;
+          const end=selected==="Card" ? box("picture").top : null;
+          return {start,end,rect:e.getBoundingClientRect().toJSON()};
+        },selected);
+        check(result.rect.top>=result.start-.5 && (result.end===null || result.rect.bottom<=result.end+.5),
+          "Canvas insertion "+selected,{stale,result});
+      };
+      if (await text.isVisible())
+        await shiftLine(page,text,-500,"canvas-phone "+width+" "+screen+" Text before selection",checkPosition)
+          .catch(e=>issues.push(String(e)));
+      else issues.push({rule:"Canvas missing new Text",stale,selected});
+      await picture(page,screen+"-inserted");
+    }
+    check(!issues.length,"Stored placement "+stale,issues);
+  } finally { await page.context().close(); }
+}
+
+async function namedProblems(lake:Lake,fault:"fields"|"problems"|"warning") {
+  const {stage}=lake, original="Lake "+fault, changed="Meadow "+fault;
+  const id=await sampleSection(stage,original), path=sectionPath(id);
+  const {page}=await privateEditor(lake,id);
+  const screen="section-layers-save-"+fault;
+  const field="content.components[0].props.text";
+  const problem={path:field,scope:"component",severity:fault==="warning" ? "warning" : "error",
+    message:"ServerPrivateProblem".padEnd(200,"p")};
+  const issues:unknown[]=[];
+  try {
+    await page.goto(editSection(id));
+    await waitForUsage(page);
+    await enterName(page,changed);
+    // A success can reload. Retain any visible leak from the old document,
+    // and stop recording before planting the deliberate leak below.
+    await page.evaluate(()=>{
+      const win=globalThis as any;
+      const watch=new win.MutationObserver(()=>{
+        const text=win.document.body.innerText;
+        if (text.includes("ServerPrivate")) win.sessionStorage.setItem("lakeProblemLeak",text);
+      });
+      watch.observe(win.document.body,{subtree:true,childList:true,characterData:true});
+      win.lakeWatch=watch;
+    });
+    await page.route("**"+path,async route=>{
+      const request=route.request();
+      if (request.method()!=="PATCH") return route.fallback();
+      if (fault==="warning") {
+        // Preserve the real record and revision. Only the warning is added.
+        const reply=await stage.ask(path,{method:"PATCH",headers:request.headers(),body:request.postData()});
+        const body=await reply.json() as Obj;
+        return route.fulfill({status:reply.status,headers:{"ETag":reply.headers.get("etag") ?? ""},
+          json:{...body,problems:[problem]}});
+      }
+      const detail=fault==="fields" ? {fields:{[field]:"ServerPrivateField".padEnd(200,"f")}} : {problems:[problem]};
+      return route.fulfill({status:422,json:{error:serverWords,...detail}});
+    });
+    const reply=page.waitForResponse(r=>r.request().method()==="PATCH" && new URL(r.url()).pathname===path);
+    const loaded=fault==="warning" ? page.waitForEvent("load",{timeout:4500}).then(()=>true,()=>false) : null;
+    await page.locator(saveButton).click();
+    const result=await reply;
+    await result.finished();
+    if (loaded && await loaded) await waitForUsage(page);
+    await page.evaluate(stable);
+    const leaked=await page.evaluate(()=>{
+      const win=globalThis as any;
+      win.lakeWatch?.disconnect();
+      return win.sessionStorage.getItem("lakeProblemLeak");
+    });
+    if (leaked) issues.push({rule:"Words server response before reload",leaked});
+    const success=fault==="warning";
+    const expected=success ? "Saved." : "Not saved. Check the marked part.";
+    if (!success) issues.push(...await refusalWords(page,expected,screen));
+    issues.push(...await feedbackLine(page,expected,screen));
+    const layers=page.locator('[data-outline-qid="note"]');
+    const leak=async()=>{
+      const text=await page.evaluate(()=>{
+        const doc=(globalThis as any).document, frame=doc.querySelector("#lg-studio-canvas-frame");
+        return [doc,frame?.contentDocument].filter(Boolean).flatMap(d=>[d.body.innerText,
+          ...[...d.querySelectorAll("[title],[aria-label]")].filter(e=>e.checkVisibility()).map(e=>[e.title,e.getAttribute("aria-label")].join(" "))])
+          .filter(t=>/ServerPrivate/.test(t));
+      });
+      return text.length ? ["Words server message exposed "+JSON.stringify(text)] : [];
+    };
+    issues.push(...await plant(page,layers.locator("[data-outline-words]").first(),"Words",screen+" raw problem in Layers",
+      {text:problem.message},leak));
+    if (!success) {
+      const mark=layers.locator("[data-outline-issue],[aria-invalid=true],[data-outline-error]").filter({visible:true});
+      const marked=async()=>await mark.count() ? [] : ["Controls missing mark on Text "+await layers.evaluate((e:any)=>e.outerHTML)];
+      issues.push(...await plant(page,mark.first(),"Controls",screen+" missing field mark",{css:"display:none"},marked));
+    }
+    const stored=savedName(stage,id), draft=await page.locator(nameField).inputValue();
+    if (result.status()!==(success ? 200 : 422) || stored!==(success ? changed : original) || draft!==changed ||
+        !success && !await page.locator(saveButton).isEnabled())
+      issues.push({rule:"Save named problem",stored,draft,status:result.status()});
+    issues.push(...await statePicture(page,screen));
+    check(!issues.length,"Save "+fault,issues);
+  } finally { await page.context().close(); }
 }

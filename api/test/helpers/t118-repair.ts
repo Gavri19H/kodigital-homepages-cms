@@ -46,9 +46,9 @@ export const liveView: Surface = {kind:"live",root:"[data-part-card-confirm]",it
 // Text ranges catch a second line even when the button itself has a fixed
 // height. Compare with the clipping ancestors before judge tries scrolling.
 export async function review(page: Page, view: Surface): Promise<Finding[]> {
-  const { issues, names } = await page.evaluate(({view,groups,head,switchInput,liveNotice,menuAction}) => {
+  const { issues, names, choiceTools } = await page.evaluate(({view,groups,head,switchInput,liveNotice,menuAction}) => {
     const win = globalThis as any, doc = win.document, root = doc.querySelector(view.root);
-    const issues: Finding[] = [], names: string[] = [];
+    const issues: Finding[] = [], names: string[] = [], choiceTools:string[]=[];
     function fail(rule:string, what:string, value:unknown) {
       issues.push({rule, says: what + " " + JSON.stringify(value)});
     }
@@ -94,11 +94,13 @@ export async function review(page: Page, view: Surface): Promise<Finding[]> {
       }
     }
     if (view.kind==="tools") {
-      const row=box(root);
+      const row=box(root), desk=box(doc.querySelector(".builder-desk"));
       for (const e of all("*")) {
         if (items.includes(e) || e.closest("svg *,option,script,style") || css(e).clipPath==="inset(50%)") continue;
         const r=box(e);
         if (r.left<row.left-1 || r.right>row.right+1) checkEdges(e,e.innerText || e.tagName);
+        if (r.left<desk.left-.5 || r.right>desk.right+.5)
+          fail("Phone and computer","tool content outside canvas",[e.innerText,r,desk]);
       }
     }
     if (view.kind === "parts") {
@@ -177,10 +179,9 @@ export async function review(page: Page, view: Surface): Promise<Finding[]> {
         const s=css(e);
         // These independent toolbar actions expose aria-pressed. They have
         // button typography even though judge classifies them as choices.
-        if (e.matches('button[data-choice-act="badge"],button[data-choice-act="disabled"]')) {
-          if (s.fontSize!=="11.5px" || s.fontWeight!=="600")
-            fail("Look","tool font expected 600 11.5px",[name,s.fontWeight,s.fontSize]);
-        }
+        if (e.matches("[data-choice-act][aria-pressed]")) choiceTools.push(name);
+        if (s.fontSize!=="11.5px" || s.fontWeight!=="600")
+          fail("Look","tool font expected 600 11.5px",[name,s.fontWeight,s.fontSize]);
         const signOnly=!/[\p{L}\p{N}]/u.test(words.join(""));
         if (s.paddingTop!=="5px" || s.paddingBottom!=="5px" ||
             [s.paddingLeft,s.paddingRight].some(v=>v!=="12px" && !(signOnly && parseFloat(v)<12)))
@@ -239,10 +240,16 @@ export async function review(page: Page, view: Surface): Promise<Finding[]> {
         if (!found) fail("Controls","no switch label",box(control));
       }
     }
-    return {issues,names};
+    return {issues,names,choiceTools};
   },{view,groups,head,switchInput,liveNotice,menuAction});
   const shared=await judge(page,{root:view.root,fits:view.kind==="live"});
-  return [...issues, ...twice(names), ...shared];
+  // The measurements above use the canvas edge and tool typography. Only
+  // replace the two generic classifications superseded by those rules.
+  const common=shared.filter(f=>view.kind!=="tools" || !(
+    f.rule==="Phone and computer" && page.viewportSize()?.width===1280 && f.says.startsWith("stands past the edge: ") ||
+    f.rule==="Look" && choiceTools.some(name=>f.says==="choice in 11.5 px instead of 10.5: "+name)
+  ));
+  return [...issues, ...twice(names), ...common];
 }
 
 // T118 repair. Compare to ink and clickable controls, including neighbours.
@@ -332,7 +339,7 @@ const pond = '[data-lg-choice="pond"]';
 // Measure distance to the painted edges, including a tag straddling
 // a corner. A tag floating in the middle of a large part is still detached.
 function touches(tag:Bounds118, edge:Bounds118) {
-  const near=(at:number,start:number,end:number)=>start<=at+4 && end>=at-4;
+  const near=(at:number,start:number,end:number)=>start<=at+1 && end>=at-1;
   return tag.left<edge.right && tag.right>edge.left &&
     (near(edge.top,tag.top,tag.bottom) || near(edge.bottom,tag.top,tag.bottom)) ||
     tag.top<edge.bottom && tag.bottom>edge.top &&
@@ -447,7 +454,7 @@ async function decoration(page:Page, id:Named, selectors:CanvasSelectors) {
     if (line.length) nameFaults.push("name beside other words "+JSON.stringify({tag,line}));
   }
   faults.push(...nameFaults,...pickedClearance(part,phone,frames,marks.filter(m=>!m.name.startsWith("name tag")),letters,id==="inside"));
-  return {faults,colour:pickedColour(paints,ring,false),letters,frames,marks,phone,tags,tagSelector,nameFaults};
+  return {faults,colour:pickedColour(paints,ring,false),letters,frames,marks,phone,tags,tagSelector,nameFaults,titles};
 }
 
 // Test hit targets in BOTH documents. Scrolling is necessary for Lake's tall
@@ -558,12 +565,23 @@ async function breakNames(page:Page,id:Named,selectors:CanvasSelectors,screen:st
       if (glyph) await move("name over "+word,(glyph.left+glyph.right-width)/2,(glyph.top+glyph.bottom-height)/2);
       else errors.push("no visible ink for "+word+" "+JSON.stringify({frame,viewport}));
       if (id!=="origin") {
-        const below=id==="next" || tag.top+tag.bottom>frame.top+frame.bottom;
-        const top=below ? frame.bottom+10 : frame.top-height-10;
-        // A short margin can leave no room for a detached name. In that
-        // case the visible ink probe above exercises this same measurement.
-        if (top>=viewport.top && top+height<=viewport.bottom)
-          await move("name 10px "+(below ? "below" : "above")+" frame",tag.left,top);
+        // A 10px gap from the answer box can still touch the question's
+        // own label. Pick a real gap from the whole set of eligible edges.
+        const edges=[...base.frames,...base.titles];
+        const above=Math.min(...edges.map(e=>e.top)), below=Math.max(...edges.map(e=>e.bottom));
+        const preferBelow=id==="next" || tag.top+tag.bottom>frame.top+frame.bottom;
+        for (const gap of [10,30]) {
+          const over=[frame.top,above].map(y=>y-gap-height);
+          const under=[frame.bottom,below].map(y=>y+gap);
+          const candidates=preferBelow ? [...under,...over] : [...over,...under];
+          const top=candidates.find(y=>y>=viewport.top && y+height<=viewport.bottom &&
+            !edges.some(edge=>touches({...tag,top:y,bottom:y+height},edge)));
+          if (top!==undefined) {
+            await move("name "+gap+"px "+(top>=frame.bottom ? "below" : "above")+" frame",tag.left,top);
+          } else {
+            errors.push("no visible "+gap+"px gap "+JSON.stringify({edges,viewport,tag}));
+          }
+        }
       }
     } finally {
       await node.evaluate((e:any,was)=>was===null ? e.removeAttribute("style") : e.setAttribute("style",was),original);
@@ -850,13 +868,28 @@ export async function plant(page:Page, target:Locator, rule:string, what:string,
   }
 }
 
-export async function menuSpacing(page:Page, rows:Locator, screen:string) {
-  const read=()=>rows.evaluateAll((els:any[])=>els.flatMap(el=>{
+function menuPadding(rows:Locator) {
+  return rows.evaluateAll((els:any[])=>els.flatMap(el=>{
     const s=el.ownerDocument.defaultView.getComputedStyle(el);
     return s.paddingTop==="4px" && s.paddingBottom==="4px" && s.paddingLeft==="7px" && s.paddingRight==="7px"
       ? [] : ["Look menu padding "+JSON.stringify({label:el.innerText,padding:s.padding})];
   }));
-  return plant(page,rows.first(),"Look",screen+" menu padding 1 x 2",{css:"padding:1px 2px"},read);
+}
+
+export async function menuSpacing(page:Page, rows:Locator, screen:string) {
+  return plant(page,rows.first(),"Look",screen+" menu padding 1 x 2",{css:"padding:1px 2px"},()=>menuPadding(rows));
+}
+
+export async function usageReview(page:Page):Promise<Finding[]> {
+  const root="[data-studio-usage-list]";
+  const rows=page.locator(root).locator(menuAction).filter({visible:true});
+  const issues=await judge(page,{root});
+  // Even when the list is mounted outside ⋯ these are menu rows. Measure
+  // all four sides, including the two the general button check can't see.
+  const nested=await menuPadding(rows);
+  return [...issues.filter(f=>!(f.rule==="Look" &&
+    /^button inside 4px x 7px instead of 5 x 12: (Retry|Usage & locks ›)$/.test(f.says))),
+    ...nested.map(says=>({rule:"Look",says}))];
 }
 
 export const moreChoices=["Disable","Copy","+ Add choice"];
@@ -897,7 +930,7 @@ export async function phoneActions(page:Page,frame:string,state:string) {
         "[data-resize-handle],[data-field-resize-handle],[data-width-handle],[data-m04-height-handle],[data-selection-chrome]");
     }).map(el=>"Canvas command in phone "+el.outerHTML);
   });
-  const issues=await read();
+  const issues=[...await read(),...await readPhoneSurface(page,".studio-cell-canvas",frame)];
   const fake=await body.evaluateHandle((body:any)=>{
     const el=body.ownerDocument.createElement("button");
     el.setAttribute("data-choice-x","lake-probe");
@@ -917,13 +950,14 @@ export async function phoneActions(page:Page,frame:string,state:string) {
 }
 
 export async function usageWords(page:Page,chip:Locator,count:number,list?:Locator) {
-  const expected=count ? "Used in "+count+" funnel"+(count===1 ? "" : "s") : "Not used in a funnel yet";
+  const expected=list && count===0 ? "Not used in a funnel yet" : "Used in "+count+" funnel"+(count===1 ? "" : "s");
   const read=async()=>{
     const label=(await chip.allInnerTexts()).map(t=>t.trim().replace(/\s+/g," "));
     const detail=list ? await list.innerText() : "";
     const text=detail.replace(/\s+/g," ").toLowerCase();
     const header=await page.locator("[data-studio-topbar]").innerText();
     const errors:string[]=[];
+    if (list && !count && !/\bNo locks\b/i.test(text)) errors.push("Words expected No locks "+JSON.stringify(detail));
     if (!list && (label.length!==1 || label[0]!.toLowerCase()!==expected.toLowerCase()) ||
         list && (!text || !count && !text.includes(expected.toLowerCase()) ||
           /used in \d+|not used in/.test(text) && !text.includes(expected.toLowerCase())) ||
@@ -973,4 +1007,105 @@ export async function accountHint(page:Page,root:string,screen:string) {
       ["Words expected Adds at the end "+JSON.stringify({words,list:await list.innerText()})];
   };
   return plant(page,line,"Words",screen+" wrong placement hint",{text:"Adds inside Card"},read);
+}
+
+// Measure the painted line, even when the sentence and Retry share a host.
+// The bar may wrap both the controls and the feedback, so measure from the
+// controls themselves to the top of Layers.
+export async function feedbackLine(page:Page,expected:string,screen:string) {
+  const saved=expected==="Saved.";
+  const read=()=>page.evaluate(({expected,saved})=>{
+    const win=globalThis as any, doc=win.document;
+    const css=(e:any)=>win.getComputedStyle(e), box=(e:any)=>e.getBoundingClientRect();
+    const visible=(e:any)=>e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) && box(e).width && box(e).height;
+    const errors:string[]=[];
+    const fail=(rule:string,what:string,saw:unknown)=>errors.push(rule+" "+what+" "+JSON.stringify(saw));
+    const text=doc.body.innerText.replace(/\s+/g," ");
+    const count=text.split(expected).length-1;
+    if (count!==1 || /Save failed\s*—|Section name is required/i.test(text))
+      fail("One place","feedback must appear once",{expected,count,text});
+    const nodes=[...doc.querySelectorAll("body *")].filter(e=>visible(e) &&
+      [...e.childNodes].some(n=>n.nodeType===3 && n.data.trim().replace(/\s+/g," ")===expected));
+    if (!nodes.length) { fail("Words","missing feedback",expected); return errors; }
+    const el=nodes[0], s=css(el);
+    let row=el;
+    while (row.parentElement && row.parentElement!==doc.body &&
+           css(row).paddingTop==="0px" && css(row).paddingLeft==="0px" &&
+           !row.parentElement.querySelector("#lg-section-save,.studio-cell-library")) row=row.parentElement;
+    const r=box(row), style=css(row);
+    const controls=[...doc.querySelectorAll("[data-studio-topbar] :is(#lg-section-name,#lg-section-save,[data-studio-status],[data-studio-validation-chip],[data-preview-show],.builder-context > summary)")].filter(visible);
+    const bottom=Math.max(...controls.map(e=>box(e).bottom));
+    const layers=box(doc.querySelector(".studio-cell-library"));
+    if (!controls.length || r.top<bottom-1 || r.bottom>layers.top+1 || r.top<0 || r.bottom>win.innerHeight+1 ||
+        r.left< -1 || r.right>win.innerWidth+1 || row.closest(".studio-cell-inspector,.studio-cell-library,.builder-desk") ||
+        ["absolute","fixed"].includes(style.position))
+      fail("Layout","feedback outside space under bar",{expected,r,bottom,layers,position:style.position});
+    const range=doc.createRange();
+    range.selectNodeContents([...el.childNodes].find(n=>n.nodeType===3 && n.data.trim().replace(/\s+/g," ")===expected));
+    const lines=[...range.getClientRects()].filter(b=>b.width && b.height);
+    if (!lines.length || lines.length>(win.innerWidth===390 ? 2 : 1) || lines.some(b=>{
+      const hit=doc.elementFromPoint(b.left+b.width/2,b.top+b.height/2);
+      return b.left<r.left-1 || b.top<r.top-1 || b.bottom>r.bottom+1 || b.right>r.right+1 ||
+        !hit || !(hit.contains(el) || el.contains(hit));
+    })) fail("Phone and computer","cut or covered feedback",{r,lines});
+    if (!saved) {
+      let bg="rgba(0, 0, 0, 0)";
+      for (let e=el;e && bg==="rgba(0, 0, 0, 0)";e=e.parentElement) bg=css(e).backgroundColor;
+      if (s.color!=="rgb(192, 57, 43)" || bg!=="rgb(255, 255, 255)" || s.fontWeight!=="600" ||
+          s.fontSize!=="11.5px" || !/^["']?Inter\b/.test(s.fontFamily) ||
+          style.paddingTop!=="6px" || style.paddingBottom!=="6px" || style.paddingLeft!=="12px" || style.paddingRight!=="12px")
+        fail("Look","refusal line",{color:s.color,bg,font:s.font,padding:style.padding});
+    }
+    return errors;
+  },{expected,saved});
+  const line=page.getByText(expected,{exact:true}).or(page.getByText(/^Usage not loaded\. Try again\.\s*Retry$/)
+    .filter({hasText:expected})).filter({visible:true}).first();
+  const errors=await plant(page,line,"Layout",screen+" feedback over controls",{css:"position:relative;top:-48px"},read);
+  if (!saved) errors.push(...await plant(page,line,"Look",screen+" wrong refusal ink",{css:"color:#ff0099"},read));
+  return [...new Set(errors)];
+}
+
+// Scan both documents and the rest of the phone pane. An editor command
+// inserted as a sibling of the iframe is still inside the phone.
+function readPhoneSurface(page:Page,phone:string,frame:string) {
+  return page.evaluate(({phone,frame})=>{
+    const doc=(globalThis as any).document, surface=doc.querySelector(phone);
+    const inner=surface.querySelector(frame)?.contentDocument;
+    const issues:string[]=[];
+    if (!inner?.body) return ["Canvas missing phone drawing"];
+    for (const root of [surface,inner.body]) {
+      if (/Not on the page at the start/i.test(root.innerText))
+        issues.push("Words hidden-part instructions "+root.innerText);
+      for (const e of root.querySelectorAll("[data-canvas-hidden],[data-canvas-hidden-pick],button,a[href],summary,[role=button],[role=menuitem],[onclick]")) {
+        if (!e.checkVisibility({checkVisibilityCSS:true,checkOpacity:true}) || !e.getBoundingClientRect().height) continue;
+        if (root===inner.body && e.matches("[data-lg-choice],[data-lg-continue],[data-lg-back],[data-question-id=next]")) continue;
+        if (e.matches("[data-canvas-name],[data-container-chip],.studio-container-chip,[data-part-tag],[data-canvas-tag],[data-part-chip],"+
+          "[data-resize-handle],[data-field-resize-handle],[data-width-handle],[data-m04-height-handle],[data-selection-chrome]")) continue;
+        issues.push("Canvas editor control inside phone "+e.outerHTML);
+      }
+    }
+    return issues;
+  },{phone,frame});
+}
+
+export async function phoneSurface(page:Page,phone:string,frame:string,state:string) {
+  const read=()=>readPhoneSurface(page,phone,frame);
+  const before=await read();
+  for (const rule of ["Canvas","Words"]) {
+    const fake=await page.locator(frame).evaluateHandle((f:any,rule)=>{
+      const el=f.ownerDocument.createElement(rule==="Canvas" ? "button" : "div");
+      el.textContent=rule==="Canvas" ? "Text Local" : "Not on the page at the start — a rule shows this part once it matches.";
+      el.style.cssText="position:absolute!important;bottom:12px!important;left:12px!important;display:block!important;"+
+        "visibility:visible!important;opacity:1!important;z-index:9999!important;background:white!important;color:black!important";
+      f.after(el);
+      return el;
+    },rule);
+    try {
+      await page.evaluate("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))");
+      const red=(await read()).find(f=>!before.includes(f));
+      if (red) noteBreak(rule,"canvas-phone "+state+" "+page.viewportSize()!.width+" "+await fake.evaluate((e:any)=>e.innerText),red);
+      else before.push("missed "+rule+" sibling below drawing");
+    } finally { await fake.evaluate((e:any)=>e.remove()); await fake.dispose(); }
+  }
+  return before;
 }

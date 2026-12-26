@@ -9,7 +9,7 @@ import {
   FUNNEL_TOOL_SCREEN_TABS, QUOTE_OFFER_SCREEN_TABS, QUOTE_OFFER_SCREENS_SCRIPT,
 } from "../src/admin/leadgen/inspector/quote-offer-screens";
 import { quoteScreensScript } from "../src/admin/leadgen/inspector/spec/screens-engine";
-import { CREATE_ACCOUNT_ADDED, module as addPart } from "../src/admin/leadgen/studio/add-part";
+import { module as addPart } from "../src/admin/leadgen/studio/add-part";
 import { module as outline } from "../src/admin/leadgen/studio/outline";
 import { miniDocument } from "./helpers/mini-dom";
 
@@ -32,12 +32,15 @@ describe("M8: each Funnel tools screen opens from the funnel editor tab a person
 
 describe("M6: Create account and the Answers table are reachable by a person", () => {
   const ctx = { sectionPublicId: "lgs_x", quoteId: 16, live: false };
-  it("the Create account tile is addable (no disabled hint) and says where the app account is set", () => {
+  it("the Create account tile is addable and the palette says it goes at the end", () => {
     const document = miniDocument(addPart.html(ctx as never));
     const tile = document.querySelector('[data-part-id="part-create-account"]')!;
     expect(tile.getAttribute("aria-disabled")).toBeNull();
     expect(tile.hasAttribute("data-part-account")).toBe(true);
-    expect(tile.getAttribute("data-part-hint")).toBe(CREATE_ACCOUNT_ADDED);
+    expect(tile.textContent.trim()).toBe("Create account");
+    // The placement line can be supplied on hover. T118 exercises the
+    // rendered line and the actual insertion after a Card selection.
+    expect([tile.getAttribute("data-part-hint"), addPart.script].join("\n")).toContain("Adds at the end");
     expect(addPart.script).toContain("if (button.hasAttribute('data-part-account')) { addAccount(button); return; }");
     expect(addPart.script).toContain("window.__LG_INSPECTOR__.openView('part-create-account', form.submit || form.password, {})");
   });
