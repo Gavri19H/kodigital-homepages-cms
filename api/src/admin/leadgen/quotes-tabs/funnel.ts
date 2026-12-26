@@ -5437,9 +5437,8 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     }),${publish ? `
     panelRow('Activation', '[data-save-activation]', hasSiteActivationDraft, '', function () { return publishBusy; }),` : ""}
     // The kinds and the custom styling under Look, Themes; the progress settings beside them.
-    panelRow('Look', '[data-look-save]', function () {
-      var styling = document.querySelector('[data-lg-custom-styling-save]');
-      return Array.prototype.some.call(document.querySelectorAll('[data-look-save]'), function (save) { return !save.disabled; }) || styling && styling.unsaved && styling.unsaved();
+    panelRow('Look', '[data-look-save],[data-lg-custom-styling-save]', function () {
+      return Array.prototype.some.call(document.querySelectorAll('[data-look-save],[data-lg-custom-styling-save]'), function (save) { return !!save.unsaved && save.unsaved(); });
     }, 'quote-area:progress', function () { return false; })
   ];
   function openPanels() {
@@ -5667,9 +5666,15 @@ ${inspectorHost ? `    typedIn = el;
   root.addEventListener('input', function (ev) { markDirtyFor(ev.target); });
   root.addEventListener('change', function (ev) { markDirtyFor(ev.target);${inspectorHost ? " typedIn = null;" : ""} });
 ${inspectorHost ? `  root.addEventListener('focusout', function () { typedIn = null; });
-` : ""}  window.addEventListener('beforeunload', function (e) {
-    var analyticsDraft = Array.prototype.some.call(root.querySelectorAll('[data-site-analytics]'), siteAnalyticsEdited);
-    if (${inspectorHost ? "saveRunning || inspectorUnsaved() || openPanels().length || " : ""}dirty || variantDirty || ${inspectorHost ? "" : "allocDirty || "}frameDirty || themeDirty || overridesDirty || analyticsDraft${publish && !inspectorHost ? " || hasSiteActivationDraft()" : ""}) { e.preventDefault(); e.returnValue = ''; return ''; }
+` : ""}  ${inspectorHost ? `// Whether anything here is unsaved: the question before leaving and the dot behind the name both ask this.
+  function anythingUnsaved() {
+    return saveRunning || inspectorUnsaved() || dirty || variantDirty || frameDirty || themeDirty || overridesDirty ||
+      Array.prototype.some.call(root.querySelectorAll('[data-site-analytics]'), siteAnalyticsEdited) || openPanels().length > 0;
+  }
+  window.__lgUnsaved = anythingUnsaved;
+  ` : ""}window.addEventListener('beforeunload', function (e) {${inspectorHost ? "" : `
+    var analyticsDraft = Array.prototype.some.call(root.querySelectorAll('[data-site-analytics]'), siteAnalyticsEdited);`}
+    if (${inspectorHost ? "anythingUnsaved()" : `dirty || variantDirty || allocDirty || frameDirty || themeDirty || overridesDirty || analyticsDraft${publish ? " || hasSiteActivationDraft()" : ""}`}) { e.preventDefault(); e.returnValue = ''; return ''; }
   });
 
   // P8-6 N8: paint the parked outcome of whatever action caused THIS load.
