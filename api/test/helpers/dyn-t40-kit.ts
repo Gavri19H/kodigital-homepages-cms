@@ -104,7 +104,7 @@ export async function startT40() {
       async quiet(ms = 2500) { let was = -1; while (was !== kit.partner.length + fromPage.length) { was = kit.partner.length + fromPage.length; await page.waitForTimeout(ms); } },
       close: () => context.close() };
   }
-  return { ...kit, db, funnel, screen, put, stored, cells, operator, connectors, live, visit };
+  return { ...kit, partsOf: kit.stored, db, funnel, screen, put, stored, cells, operator, connectors, live, visit };
 }
 
 /** Every text a person can read now that matches. */
@@ -130,3 +130,12 @@ export const offered = async (page: Page) => { await page.locator(PICKER + " but
 export const choose = async (page: Page, name: RegExp) => { await page.locator(PICKER).getByRole("button", { name }).first().click(); await page.waitForTimeout(500); };
 /** Where a connection's own form stands: a window or an inline card. */
 export const connectorDialog = "body";
+/** Offers A and B and the active auction without rules, as T40.4's set-up names them. `small` has the lexically smaller public ID. */
+export async function split(t: Awaited<ReturnType<typeof startT40>>, q: Quote) {
+  const make = (n: string) => t.send("POST", "/dyn/l8/offers", { name: n, provider: "stripe", mode: "test", status: "active",
+    products: [{ key: "new_1", name: "Basic", kind: "subscription", addon: false, regular_cents: 2499, interval: { unit: "week", count: 4 }, period: { unit: "week", count: 4 }, provider_ref: "price_" + n, labels: [] }],
+    price_lists: n === "A" ? [{ key: "new_9", name: "Spring", kind: "extra", items: [{ product: "new_1", price_cents: 1999, provider_ref: "spring19" }] }] : [], codes: { from_link: false, items: [] },
+    settings: { wallets: { apple_pay: false, google_pay: false, paypal: false }, currency: { code: "USD", show: "offer", rates: [] }, labels: [], ltv: { enabled: false, cache_seconds: 0, timeout_ms: 2000 } } });
+  const A = String((await make("A")).id), B = String((await make("B")).id), auction = await t.send("POST", "/auctions", { auction_name: "Split", quote_id: q.num, status: "active" });
+  return { A, B, small: A < B ? "A" : "B", large: A < B ? "B" : "A", id: Number(auction.id), auction: String(auction.public_id), lead: `${EDITOR}/admin/leadgen/auction/${auction.public_id}/edit`, shares: `${EDITOR}/admin/leadgen/dyn/l8/auctions/${auction.public_id}` };
+}
