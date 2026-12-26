@@ -12,6 +12,7 @@
 // PURE MOVE from ui-quotes.ts — zero logic/behavior change (P3a phase gate:
 // test/leadgen-p3a-split-parity.test.ts asserts byte-identical SSR output).
 
+import { COLOUR_NAMES } from "../colour-names";
 import { escapeHtml } from "../../templates/layout";
 import { resolveTokens, type Problem } from "../../../public/leadgen/designs/theme";
 import { getFunnelDesign } from "../../../public/leadgen/designs/registry";
@@ -1407,3 +1408,127 @@ export function quoteDataBlob(
   };
   return JSON.stringify(data).replace(/</g, "\\u003c");
 }
+
+// T121 — the approved box with a menu (funnel editor only). A native details; its menu stands over the page, under its box.
+export const PICK_SCRIPT = `
+(function () {
+  var editor = document.getElementById('lg-quote-editor');
+  if (!editor || !editor.querySelectorAll || !document.addEventListener) return;
+  var exact = document.getElementById('lg-theme-advanced');
+  // Every strip of colours becomes the rows of one menu under one box. The buttons stay what is pressed and what is read.
+  function rowOf(button, words) {
+    var row = document.createElement('div'), name = document.createElement('span');
+    row.className = 'lg-pick-row';
+    name.textContent = words;
+    name.setAttribute('aria-hidden', 'true');
+    button.setAttribute('aria-label', words);
+    button.parentNode.insertBefore(row, button);
+    row.appendChild(button);
+    row.appendChild(name);
+    row.addEventListener('click', function (ev) {
+      if (!button.contains(ev.target)) { ev.stopPropagation(); button.click(); }
+    });
+  }
+  Array.prototype.forEach.call(editor.querySelectorAll('.lg-pick-menu :is([data-harmony-step],[data-role-reset])'), function (button) {
+    var words = button.textContent;
+    button.textContent = '';
+    if (button.hasAttribute('data-harmony-step')) {
+      var chip = document.createElement('span');
+      chip.className = 'lg-harmony-chip';
+      chip.setAttribute('data-harmony-chip', '');
+      button.appendChild(chip);
+    }
+    rowOf(button, words);
+  });
+  var NAMES = ${JSON.stringify(COLOUR_NAMES)};
+  // Nothing chosen: the design draws its own colour there.
+  var DRAWN = { 'theme:button_defaults.background_role': 'button_primary_bg', 'theme:button_defaults.text_role': 'button_primary_text', 'theme:card_defaults.background_role': 'card_background', 'theme:card_defaults.border_role': 'border' };
+  Array.prototype.forEach.call(editor.querySelectorAll('[data-role-strip]'), function (strip) {
+    Array.prototype.forEach.call(strip.querySelectorAll('[data-role-pick]'), function (button) {
+      button.title = NAMES[button.getAttribute('data-role-pick')];
+      rowOf(button, button.title);
+    });
+    if (strip.closest('.lg-pick')) return;
+    var pick = document.createElement('details'), box = document.createElement('summary'), dot = document.createElement('span');
+    var says = document.createElement('span'), menu = document.createElement('div'), label = strip.parentNode.querySelector('.form-label');
+    label = label ? label.textContent : 'Colour';
+    pick.className = 'lg-pick';
+    box.className = 'lg-pick-box';
+    box.setAttribute('aria-haspopup', 'dialog');
+    dot.className = 'lg-pick-dot';
+    says.className = 'lg-pick-says';
+    menu.className = 'lg-pick-menu';
+    menu.setAttribute('role', 'dialog');
+    menu.setAttribute('aria-label', label);
+    box.appendChild(dot);
+    box.appendChild(says);
+    pick.appendChild(box);
+    pick.appendChild(menu);
+    strip.parentNode.insertBefore(pick, strip);
+    menu.appendChild(strip);
+    function paint() {
+      var chosen = strip.querySelector('.lg-role-swatch.selected'), kept = strip.querySelector('[data-frame-kept]');
+      var words = chosen ? 'follows ' + chosen.getAttribute('aria-label') : kept ? kept.textContent : 'Base design';
+      var sample = chosen || strip.querySelector('[data-role-pick="' + DRAWN[strip.getAttribute('data-role-strip')] + '"]');
+      dot.style.background = sample ? sample.style.background : '';
+      dot.hidden = !sample;
+      if (says.textContent !== words) says.textContent = words;
+      box.setAttribute('aria-label', label + ': ' + words);
+    }
+    paint();
+    if (typeof MutationObserver === 'function') new MutationObserver(paint).observe(strip, { attributes: true, childList: true, subtree: true, attributeFilter: ['class', 'style'] });
+  });
+  Array.prototype.forEach.call(editor.querySelectorAll('template'), function (template) {
+    Array.prototype.forEach.call(template.content.querySelectorAll('[data-ft-typo-color] option'), function (option) {
+      if (NAMES[option.value]) option.textContent = NAMES[option.value];
+    });
+  });
+  function opened() { return editor.querySelector('.lg-pick[open]'); }
+  function close(pick, back) { pick.open = false; if (back) pick.firstElementChild.focus(); }
+  function place() {
+    var pick = opened(), menu = pick && pick.querySelector('.lg-pick-menu');
+    if (!menu) return;
+    var box = pick.firstElementChild.getBoundingClientRect(), width = Math.max(box.width, 230), room = window.innerHeight - 8;
+    menu.style.width = width + 'px';
+    menu.style.left = Math.max(8, Math.min(box.left, window.innerWidth - width - 8)) + 'px';
+    var high = menu.offsetHeight, top = box.bottom + 4;
+    if (top + high > room) top = box.top - high - 4 >= 8 ? box.top - high - 4 : Math.max(8, room - high);
+    menu.style.top = top + 'px';
+  }
+  editor.addEventListener('toggle', function (ev) {
+    var pick = ev.target;
+    if (!pick.open || !pick.classList.contains('lg-pick')) return;
+    Array.prototype.forEach.call(editor.querySelectorAll('.lg-pick[open]'), function (other) { if (other !== pick) close(other); });
+    // The one box for an exact colour stands in the menu that is open.
+    var row = pick.closest('[data-theme-role]');
+    if (exact && row) {
+      var says = row.querySelector('[data-role-source]').textContent, hint = document.getElementById('lg-theme-hex-hint');
+      document.getElementById('lg-theme-hex-role').value = row.getAttribute('data-theme-role');
+      document.getElementById('lg-theme-hex-value').value = says.charAt(0) === '#' ? says : '';
+      hint.textContent = 'Check the contrast.';
+      hint.removeAttribute('data-refused');
+      pick.querySelector('.lg-pick-menu').insertBefore(exact, row.querySelector('[data-role-reset]').closest('.lg-pick-row'));
+      exact.hidden = false;
+    }
+    place();
+  }, true);
+  document.addEventListener('click', function (ev) {
+    var pick = opened();
+    if (!pick) return;
+    if (!pick.contains(ev.target)) close(pick);
+    else if (ev.target.closest('.lg-pick-menu :is([role=menuitemradio],[data-role-pick],[data-harmony-step],[data-role-reset])')) close(pick, true);
+    else if (ev.target.id === 'lg-theme-hex-apply' && !exact.querySelector('[data-refused=true]')) close(pick, true);
+  });
+  document.addEventListener('keydown', function (ev) {
+    var pick = ev.key === 'Escape' && opened();
+    if (pick) { ev.preventDefault(); close(pick, true); }
+    if (ev.key === 'Enter' && ev.target.id === 'lg-theme-hex-value') { ev.preventDefault(); document.getElementById('lg-theme-hex-apply').click(); }
+  });
+  document.addEventListener('focusin', function (ev) {
+    var pick = opened();
+    if (pick && !pick.contains(ev.target)) close(pick);
+  });
+  document.addEventListener('scroll', place, true);
+  window.addEventListener('resize', place);
+}());
+`;

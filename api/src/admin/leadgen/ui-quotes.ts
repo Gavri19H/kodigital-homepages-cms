@@ -116,6 +116,7 @@ import {
   type ThemeGetBody,
   type FrameTemplateItem,
   type OfferListItem,
+  PICK_SCRIPT,
   previewSiteOptions,
   renderSiteBranding,
   SITE_BRANDING_SCRIPT,
@@ -185,9 +186,13 @@ const QUOTE_TABS_SCRIPT = `
   var editor = document.getElementById('lg-quote-editor'), nav = editor && editor.querySelector('.lg-qtabs');
   if (!nav || !window.MutationObserver) return;
   var tabs = Array.prototype.slice.call(nav.querySelectorAll('.lg-qtab')), said = editor.querySelector('[data-insp-host-status]');
+  var shownTab = '';
   function sync() {
     var active = nav.querySelector('.lg-qtab.active');
     if (!active) return;
+    // A refused theme value is said on its own tab.
+    if (shownTab === 'themes' && active.getAttribute('data-tab') !== 'themes') window.__lgThemeRefusalGone();
+    shownTab = active.getAttribute('data-tab');
     var group = active.closest('[data-qrow]').getAttribute('data-qrow');
     tabs.forEach(function (tab) { tab.setAttribute('aria-selected', String(tab === active)); });
     Array.prototype.forEach.call(nav.querySelectorAll('.lg-qgroup'), function (tab) {
@@ -264,6 +269,7 @@ const QUOTE_TABS_SCRIPT = `
   // The dot behind the name: on exactly while leaving would ask. The page's one answer (funnel.ts, anythingUnsaved) serves both.
   var unsaved = top('.studio-unsaved'), changed = false; // by hand, or stored by a Save of its own (Settings, Connectors, Pop-up rules, Flow), since the last press on Save
   editor.addEventListener('change', function () { changed = true; });
+  document.addEventListener('lg:theme-autosaved', function () { changed = true; });
   editor.addEventListener('click', function (event) { if (event.target.closest('#lg-variant-save')) changed = false; else if (event.target.closest('[data-funnel-settings-save],[data-l11-save],[data-l7-save],[data-l12-save]')) changed = true; }, true);
   function paintUnsaved() {
     if (!window.__lgUnsaved) return;
@@ -1140,7 +1146,7 @@ function quoteEditorHtml(
       : (hasPublishControls ? PUBLISH_EDITOR_SCRIPT : QUOTE_EDITOR_SCRIPT)) + RULES_BUILDER_SCRIPT + (inspectorV2 ? QUOTE_RULES_SCRIPT_V2 : QUOTE_RULES_SCRIPT) + SITE_BRANDING_SCRIPT + dynamicTabs.scripts + checklist.script
       // A funnel whose theme is only a saved-theme assignment edits that saved theme; else its own inline theme.
       + (inspectorV2 ? "\n;\n" + themeScreenClientScript(savedThemeOnly(theme?.theme) ? "theme" : "funnel-theme")
-        + "\n;\n" + QUOTE_SETTINGS_TITLE_SCRIPT + "\n;\n" + QUOTE_TABS_SCRIPT + "\n;\n" + studioRecordsScript() + "\n;\n" + QUOTE_OFFER_SCREENS_SCRIPT + "\n;\n" + screenHostScript(false) : ""),
+        + "\n;\n" + QUOTE_SETTINGS_TITLE_SCRIPT + "\n;\n" + QUOTE_TABS_SCRIPT + "\n;\n" + PICK_SCRIPT + "\n;\n" + studioRecordsScript() + "\n;\n" + QUOTE_OFFER_SCREENS_SCRIPT + "\n;\n" + screenHostScript(false) : ""),
   };
   return inspectorV2 ? leadgenStandalonePageShell(page) : leadgenPageShell(page);
 }
