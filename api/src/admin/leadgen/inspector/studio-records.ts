@@ -1346,7 +1346,7 @@ export function studioRecordsScript(): string {
           var headers = Object.assign({ 'Content-Type': 'application/json' }, lookVersion), tag = kept ? reply.etag : theme.etag;
           if (tag) headers['If-Match'] = tag;
           return request(url, { method: def.method(row, paths), headers: headers, body: JSON.stringify(body) }).then(function (saved) {
-            showStored(saved.body === null ? next : def.saved(saved.body, next, row, paths), edited);
+            
           });
         });
       },
