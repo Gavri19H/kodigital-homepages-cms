@@ -40,7 +40,7 @@ const applyOver = async (page: Page, w: World) => {
   await page.reload({ waitUntil: "domcontentloaded" }); await openThemes(w); await apply("Dusk"); await page.waitForTimeout(1500);
   if (!await js(page, `T121.mark("menu", T121.q("dialog, [role=dialog]")[0] || null)`)) throw new Error("no question; stored is " + w.raw(w.a) + "; the page says " + (await says(page)).join(" | ").slice(0, 600));
 };
-const shortButtons = (page: Page) => js<string[]>(page, `(() => { const B = T121.q("button", T121.at("menu")), n = B.filter(e => T121.hex(getComputedStyle(e).backgroundColor) === "#1b3a5c").length; return [...B.length < 2 || n !== 1 ? [B.length + " buttons, " + n + " navy"] : [], ...B.filter(e => T121.text(e).split(" ").length > 3).map(e => "a button of more than three words: " + T121.text(e))]; })()`);
+const shortButtons = (page: Page) => js<string[]>(page, `(() => { const B = T121.q("button", T121.at("menu")), n = B.filter(e => T121.hex(getComputedStyle(e).backgroundColor) === "#1b3a5c").length; return [...B.length < 2 || n !== 1 ? [B.length + " buttons, " + n + " navy"] : [], ...B.filter(e => T121.text(e).split(" ").length > 3).map(e => "a button of more than three words: " + T121.text(e)), ...B.some(e => T121.text(e) === "Cancel") ? [] : ["no Cancel: a phone has no Escape key"]]; })()`);
 const SCREENS: Screen[] = [
   { name: "themes", world: LINKED, parts: ["lib", "col"], opens: true, names: "top" },
   { name: "themes-activity", world: LINKED, parts: ["lib"], do: page => setFilter(page, "activit", "Insurance"), also: inSight("activit", "Insurance"), spoil: page => setFilter(page, "activit", "All activities") },
@@ -137,6 +137,15 @@ const has = (s: Screen, r: Rule) => r === "One place" ? !!s.names : r === "Minim
 for (const width of [1280, 390]) for (const s of SCREENS) describe(`${s.name} ${width}`, () => {
   for (const rule of RULES) if (has(s, rule)) it(`Design ${rule} ${s.name} ${width}`, { timeout: 240_000 }, async () => { expect((await seenOf(s, width)).found[rule] ?? [], `${rule} on ${s.name} at ${width}`).toEqual([]); });
   if (s.also) it(`State ${s.name} ${width}`, { timeout: 240_000 }, async () => { expect((await seenOf(s, width)).also).toEqual([]); });
+  if (s.do === applyOver) it(`State ${s.name} ${width}: Cancel leaves everything as it was`, { timeout: 240_000 }, async () => {
+    const x = await startWorld(width, s.world); worlds.push(x);
+    try {
+      await openThemes(x, s.second); await applyOver(x.page, x); const before = x.raw(x.a), asks = () => x.page.locator("dialog[open]").count();
+      expect(await asks(), "the question stands").toBe(1);
+      await x.page.locator("dialog[open]").getByRole("button", { name: "Cancel", exact: true }).click(); await x.page.waitForTimeout(1200); await quiet(x);
+      expect(await asks(), "the question is gone").toBe(0); expect(x.raw(x.a), "nothing stored").toBe(before);
+    } finally { await x.close(); }
+  });
   it(`Design breaks ${s.name} ${width}: each fault put in is noticed`, { timeout: 240_000 }, async () => { expect((await seenOf(s, width)).unnoticed).toEqual([]); });
 });
 void [colour, STEPS];
