@@ -93,14 +93,14 @@ async function place(): Promise<{ at: Place; page: Page }> {
     await settings(page, "theme-header", "Header", H + "show-the-header"); // the others only stand there while it is on
     const on = control(page, H + "show-the-header").locator("input");
     if (!await on.isChecked()) await control(page, H + "show-the-header").locator("label, input").first().click();
-    await control(page, H + "counter-total").waitFor().catch(async e => {
-      await picture(page, "1-setup-stopped");
-      console.log("T91.1 row 0 PROBE", f === A ? "A" : "B", await on.isChecked(), await page.locator('[data-insp-control]').evaluateAll((a: any[]) => a.filter(x => x.dataset.inspControl.startsWith("theme-header/header")).map(x => x.dataset.inspControl.split("/").pop() + (x.checkVisibility() ? "" : "(HIDDEN)")).join(", ")),
-        await page.locator(`[data-insp-control="${H}counter-total"]`).evaluateAll((a: any[]) => a.map(x => { const out: string[] = []; for (let y = x; y; y = y.parentElement) if (y.hidden || (globalThis as any).getComputedStyle(y).display === "none") out.push(y.outerHTML.slice(0, 200)); return out.join(" ## "); })));
-      throw e;
-    });
-    await choose(page, H + "logo", "Site logo (default)"); await choose(page, H + "alignment", "Centre");
-    await choose(page, H + "screen-counter-today-s-progress-counter-shown-in-the-header", "Step 5 of 52"); await type(page, H + "counter-total", "9");
+    await page.waitForTimeout(1000);
+    // Once the first funnel is saved, the second one hides these ("the Looks panel holds them for this funnel (Header row)"):
+    // seen on 4087f787b. What the second funnel offers is set there too; its visitors are in no row.
+    const row = await control(page, H + "counter-total").isVisible();
+    if (f === A && !row) throw new Error("set-up: funnel A offers no Counter total");
+    await choose(page, H + "alignment", "Centre");
+    if (row) { await choose(page, H + "logo", "Site logo (default)"); await choose(page, H + "screen-counter-today-s-progress-counter-shown-in-the-header", "Step 5 of 52"); await type(page, H + "counter-total", "9"); }
+    if (n === 1) console.log("T91.1 visitor set-up", f === A ? "A" : "B", "counter offered:", row);
     await settings(page, "theme-progress", "Style", "theme-progress/style/style");
     await choose(page, "theme-progress/style/style", "Counter + bar");
     await settings(page, "theme-progress", "Look", "theme-progress/look/show-the-label-e-g-step-2-of-5");
@@ -109,7 +109,7 @@ async function place(): Promise<{ at: Place; page: Page }> {
     if (await label.locator("input").isChecked()) throw new Error("set-up: the label stays on");
     const sent = page.waitForResponse(r => stores(r.request().method(), new URL(r.url()).pathname));
     await tap(page, "button", /^\s*Save settings\s*$/);
-    if (!(await sent).ok()) throw new Error("set-up: the theme was refused: " + await (await sent).text());
+    if (!(await sent.catch(async e => { await picture(page, "1-setup-stopped"); throw e; })).ok()) throw new Error("set-up: the theme was refused: " + await (await sent).text());
     await page.waitForTimeout(800);
   }
   const at: Place = { quote: String(q.public_id), A, B, original, last: 0 };
