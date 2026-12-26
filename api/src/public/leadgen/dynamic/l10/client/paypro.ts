@@ -1,15 +1,20 @@
 import { majorAmount, payAmounts } from "./money";
 import { appendSpinner, stylePaymentButton } from "./ui";
 import {
-  cleanPayProReturnUrl, loadAttempt, PAYMENT_FAILED, PAYMENT_FORM_FAILED, PAYMENT_INFO_ADDED, PAYMENT_RETRIED, PAYPRO_RETURN, runtime,
+  cleanPayProReturnUrl, currentAccount, loadAttempt, PAYMENT_FAILED, PAYMENT_FORM_FAILED, PAYMENT_INFO_ADDED, PAYMENT_RETRIED, PAYPRO_RETURN, runtime,
   type Checkout, type CheckoutError, type PayProAttempt, type PayProReturn, type ProviderMount,
 } from "./common";
 import { showWayOn } from "./way-on";
 
 const provider = "paypro";
 // A plan change mounts a fresh form. Only a recovered redirect can be replaced there.
-let recoveredRedirect: string | undefined;
+let recoveredRedirect: { attemptId: string; quote: string; memberId?: string; offerId: string; section: number } | undefined;
+// Back from PayPro can load the page anew. Until its first press, the attempt that left from here can be replaced.
+let exitSignalled = false;
+let freshBack = (window.performance?.getEntriesByType?.("navigation")?.[0] as PerformanceNavigationTiming | undefined)?.type === "back_forward";
 const storeOrigin = "https://store.payproglobal.com";
+// l7/client/triggers.ts listens: an unpaid buyer stands on the checkout again after Back.
+export const UNPAID_BACK = "lg-dyn-unpaid-back";
 const purchaseCompleted = "purchase_completed";
 const cookieAttributes = "; path=/lg/dyn/pay/paypro; max-age=3600; SameSite=None; Secure";
 const returnSlot = (quote: string) => "paypro-return:" + quote;
@@ -46,6 +51,7 @@ type Status = {
   success?: boolean;
   data?: {
     hasPrimarySubscription?: boolean;
+    isPremium?: boolean;
     firstAcquisition?: string;
     pendingPayproOrder?: Order;
     payproMonetaryReceipts?: (Order & { applied?: boolean })[];
@@ -249,6 +255,25 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
     if (attempt && loadAttempt(quote, key)?.attemptId === attempt.attemptId) saveAttempt(quote, attempt, key);
   }
 
+  // The caller has awaited a registration still in flight.
+  function freshRedirect() {
+    const open = freshBack && !addon ? ctx.services.openPayPro() : undefined;
+    if (open?.redirected && open.memberId?.trim() && open.memberId === currentAccount()?.userId &&
+        open.offerId === req.offerId && open.section === ctx.section()) return open;
+  }
+
+  function recover(from: PayProAttempt) {
+    recoveredRedirect = { attemptId: from.attemptId, quote, memberId: from.memberId, offerId: from.offerId, section: from.section };
+  }
+
+  function recoveredId() {
+    const from = recoveredRedirect;
+    const open = ctx.services.openPayPro()?.attemptId;
+    // A refused replacement already stands in the place of the attempt it names.
+    if (from && open && (open === from.attemptId || open === attempt?.attemptId) && from.quote === quote &&
+        from.offerId === req.offerId && from.section === ctx.section() && from.memberId === currentAccount()?.userId) return from.attemptId;
+  }
+
   function finish(transactionId: string, first?: string) {
     if (!attempt || ended) return;
     ended = true;
@@ -268,6 +293,35 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
     }, attempt.appPlanId ?? prepared.appPlanId ?? req.planId);
   }
 
+  function readStatus(token: string, query: string, signal?: AbortSignal) {
+    return fetch(prepared.appApiBase!.replace(/\/+$/, "") + "/stripe/subscription/status" + query, {
+      method: "GET", headers: { Authorization: "Bearer " + token }, signal,
+      credentials: "omit", redirect: "error", cache: "no-store", referrerPolicy: "no-referrer",
+    });
+  }
+
+  // Pay stands ready meanwhile. A press, another screen or another buyer makes this answer void.
+  async function offerExit() {
+    if (!freshBack || exitSignalled) return;
+    try {
+      await currentAccount();
+      const back = freshRedirect();
+      const token = accountToken();
+      if (!back || !token || !prepared.appApiBase) return;
+      const response = await readStatus(token, "");
+      if (!response.ok) return;
+      const { success, data } = await ctx.services.readBoundedJson<Status>(response);
+      if (success !== true || data?.hasPrimarySubscription !== false || data.isPremium === true || data.pendingPayproOrder ||
+          !Array.isArray(data.payproMonetaryReceipts) ||
+          data.payproMonetaryReceipts.some(row => !textId(row?.attemptId) || row.attemptId === back.attemptId) ||
+          data.payproOrderOutcomes?.some(row => row?.attemptId === back.attemptId && row.outcome !== "declined")) return;
+      if (exitSignalled || ended || !ctx.active() || freshRedirect()?.attemptId !== back.attemptId ||
+          ctx.engine.current() !== back.section || !ctx.el.getClientRects().length) return;
+      exitSignalled = true;
+      window.dispatchEvent(new CustomEvent(UNPAID_BACK));
+    } catch { /* Without a clear answer no offer opens. */ }
+  }
+
   function beginPolling(immediate: boolean) {
     stopPolling();
     if (!attempt || ended) return;
@@ -280,10 +334,7 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
       reading = true;
       try {
         const query = attempt.orderId ? "?orderId=" + encodeURIComponent(attempt.orderId) : "";
-        const response = await fetch(prepared.appApiBase.replace(/\/+$/, "") + "/stripe/subscription/status" + query, {
-          method: "GET", headers: { Authorization: "Bearer " + token }, signal: controller.signal,
-          credentials: "omit", redirect: "error", cache: "no-store", referrerPolicy: "no-referrer",
-        });
+        const response = await readStatus(token, query, controller.signal);
         if (!response.ok) return;
         const status = await ctx.services.readBoundedJson<Status>(response);
         if (polling !== controller || status?.success !== true) return;
@@ -356,7 +407,15 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
     if (!attempt || ended) return;
     closeFrame();
     stopPolling();
-    if (value !== "declined") { observe(); return; }
+    if (value !== "declined") {
+      if (attempt.redirected) {
+        // PayPro itself reported back. Money may be on its way, so Back no longer replaces this attempt.
+        delete attempt.redirected;
+        updateSavedAttempt();
+      }
+      observe();
+      return;
+    }
     const declined = text("paypro_declined");
     const replaces = attempt.attemptId;
     addon?.retry(ctx, attempt, key);
@@ -478,7 +537,7 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
     function navigate(removeCover?: () => void) {
       function restore() {
         if (ended || !ctx.active() || attempt?.attemptId !== attemptId) return;
-        recoveredRedirect = attemptId;
+        recover(attempt);
         showPay(attemptId);
       }
       function hide() {
@@ -486,6 +545,10 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
         window.addEventListener("pageshow", event => {
           if (event.persisted) restore();
         }, { once: true });
+      }
+      if (attempt?.attemptId === attemptId) {
+        attempt.redirected = true;
+        updateSavedAttempt();
       }
       window.location.assign(url.href);
       const timer = window.setTimeout(() => {
@@ -524,9 +587,7 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
   async function mint(replaces?: string, refresh = false) {
     if (ended || !ctx.active()) return;
     replaces ??= addon?.replacement(ctx, key);
-    if (!addon && recoveredRedirect && ctx.services.openPayPro()?.attemptId === recoveredRedirect) {
-      replaces ??= recoveredRedirect;
-    }
+    exitSignalled = true;
     ui.pay.removeAttribute("data-lg-pay-reopened");
     present(() => button(text("processing")));
     // A press reads the price of the current signed selection again and lets the shopper confirm any change.
@@ -547,6 +608,14 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
         return;
       }
     }
+    if (!addon && (freshBack || recoveredRedirect)) {
+      try { await currentAccount(); } catch { /* The request below reports a failed registration. */ }
+      if (!ctx.active() || ended) return;
+      const back = freshRedirect();
+      if (back) recover(back);
+      if (!replaces || replaces === recoveredRedirect?.attemptId) replaces = recoveredId();
+      freshBack = false;
+    }
     attempt = {
       attemptId: newAttemptId(), section: ctx.section(), offerId: req.offerId, planId: req.planId,
       priceListId: req.priceListId, texts: req.texts, paymentMethod: provider, amountCents: prepared.amountCents, currency: prepared.currency,
@@ -562,6 +631,17 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
       await ctx.services.beforePayProMint(controller.signal);
       if (!ctx.active() || ended) return;
       if (controller.signal.aborted) throw new Error();
+      if (replaces && replaces === recoveredRedirect?.attemptId) {
+        await currentAccount();
+        if (!ctx.active() || ended) return;
+        const memberId = currentAccount()?.userId;
+        if (memberId !== recoveredRedirect.memberId) {
+          // Another buyer now. The first one's attempt is not theirs to replace.
+          replaces = undefined;
+          attempt.memberId = memberId;
+          updateSavedAttempt();
+        }
+      }
       const started = Date.now();
       const result = await postJson<Mint>("paypro/mint", {
         ...selection, kind: addon ? "upsell" : "primary", attempt_id: attempt.attemptId, replaces_attempt_id: replaces, labels: labels(prepared),
@@ -646,4 +726,5 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
            req.currency && req.currency.toLowerCase() !== prepared.currency.toLowerCase()) showRevisedTotal();
   else if (addon) return mint();
   else showPay();
+  if (!addon && !returned) void offerExit();
 };

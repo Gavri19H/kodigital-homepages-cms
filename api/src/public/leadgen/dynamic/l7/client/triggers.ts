@@ -19,6 +19,8 @@ type PopupButton = Section["components"][number] & { dyn?: { button_action?: But
 type PopupConfig = { dyn?: { quote?: { popups?: PopupsSettings } } };
 type OpenedRule = { rule: PopupRule; from: number };
 type Shown = Record<string, number>;
+// Sent by l10/client/paypro.ts: back from PayPro on a freshly loaded page, unpaid.
+const UNPAID_BACK = "lg-dyn-unpaid-back";
 const visitorMemory = new Map<string, Shown>();
 const retention = 90 * 24 * 60 * 60 * 1000;
 
@@ -393,6 +395,14 @@ export function createTriggers(engine: LgDynEngineApi, { open, isOpen, condition
     if (closingScreen < 0) thenScreen = undefined;
     return rules.some(rule => listens(rule.trigger.kind) && fire(rule, true));
   };
+  // That Back happened on PayPro's page, so no gesture arrives here. Only a pop-up that applies a price list answers it.
+  const claims = rules.filter(rule => exitRule(rule) && config.sections.some(section => section.section_public_id === rule.popup &&
+    section.components.some((part: PopupButton) => {
+      const action = part.dyn?.button_action;
+      return part.type === "ContinueButton" && action?.do === "price_list" && !!action.list;
+    })));
+  const unpaidBack = () => { claims.some(rule => fire(rule)); };
+  if (claims.length) window.addEventListener(UNPAID_BACK, unpaidBack);
   const hasPointer = rules.some(rule => onPointer(rule.trigger.kind));
   const hasBack = rules.some(rule => onBack(rule.trigger.kind));
   const mouseLeave = (event: MouseEvent) => { if (event.clientY <= 0) fireOn(onPointer); };
@@ -441,6 +451,7 @@ export function createTriggers(engine: LgDynEngineApi, { open, isOpen, condition
         window.removeEventListener("popup_closed", popupEnded, true);
         if (canWait) window.removeEventListener(POPUP_ENDED_EVENT, popupEnded);
       }
+      if (claims.length) window.removeEventListener(UNPAID_BACK, unpaidBack);
       guarded = false;
       if (hasBack) window.removeEventListener("popstate", popstate);
       if (desktopLeave) document.removeEventListener("mouseleave", mouseLeave);

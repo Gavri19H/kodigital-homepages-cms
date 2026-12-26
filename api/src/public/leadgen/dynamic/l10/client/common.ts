@@ -239,6 +239,8 @@ export interface PayProAttempt extends AttemptLocation {
   variant?: string;
   orderId?: string;
   reversed?: true;
+  /** This tab left for PayPro's own page with this attempt. */
+  redirected?: true;
   returnQuery?: { pathname: string; search: string };
   amountCents?: number;
   currency?: string;
