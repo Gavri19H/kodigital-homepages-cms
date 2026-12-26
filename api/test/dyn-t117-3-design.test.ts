@@ -12,10 +12,10 @@ const BAR: Region = { root: at("bar"), content: "[data-t117-name]", fits: true }
 const TABS: Region = { root: at("tabs"), tabs: FIVE, tabsAt: at("tabs") + " [data-t117-item]", fits: true };
 const rowOf = (tab: string): Region => ({ root: at("row"), tabs: ROWS[tab]!, tabsAt: at("row") + " [data-t117-item]", fits: true });
 
-interface Screen { name: string; tab: string; own?: "name" | "menu" | "checks" | "preview" }
+interface Screen { name: string; tab: string; own?: "name" | "menu" | "checks" | "preview"; fresh?: true }
 const SCREENS: Screen[] = [
   { name: "top-screens", tab: "Screens" }, { name: "top-look", tab: "Look" }, { name: "top-logic", tab: "Logic" }, { name: "top-data", tab: "Data" }, { name: "top-launch", tab: "Launch" },
-  { name: "screens-name", tab: "Screens", own: "name" }, { name: "top-settings", tab: "Screens", own: "menu" }, { name: "top-checks", tab: "Screens", own: "checks" }, { name: "top-preview", tab: "Screens", own: "preview" },
+  { name: "screens-name", tab: "Screens", own: "name" }, { name: "screens-name-new", tab: "Screens", own: "name", fresh: true }, { name: "top-settings", tab: "Screens", own: "menu" }, { name: "top-checks", tab: "Screens", own: "checks" }, { name: "top-preview", tab: "Screens", own: "preview" },
 ];
 
 /** Funnel editor, what the helper doesn't see: the five tabs in order and the four buttons. */
@@ -50,6 +50,18 @@ async function lineRule(page: Page, first: Lay, tab: string): Promise<string[]> 
   return out;
 }
 
+/** Screens, Name with "+ New activity" chosen, its box empty and Save pressed once: how the new box and its red line stand. */
+const newRule = (page: Page) => page.evaluate(`(() => { const R = document.querySelector("${at("name")}"), out = [], box = e => e.getBoundingClientRect(), near = (a, b) => Math.abs(a - b) <= 0.6; T117.fields("Activity");
+  const list = R.querySelector("select"), field = [...R.querySelectorAll("input")].filter(e => T117.seen(e) && !/checkbox|radio/.test(e.type) && box(e).top >= box(list).bottom - 2)[0];
+  const said = [...R.querySelectorAll("*")].filter(e => T117.seen(e) && [...e.childNodes].some(n => n.nodeType === 3 && n.data.trim() === "Enter an activity name."));
+  if (!field) return ["no box for the new activity under the list"]; field.setAttribute("data-t117-new", "");
+  const gap = box(field).top - box(list).bottom; if (!near(gap, 9)) out.push("the new box stands " + gap + " px under the list instead of 9");
+  if (said.length !== 1) return [...out, "the line 'Enter an activity name.' stands " + said.length + " times: " + R.innerText.slice(0, 400)];
+  const e = said[0], s = getComputedStyle(e), g = document.createRange(); e.setAttribute("data-t117-said", ""); g.selectNodeContents(e); const L = [...g.getClientRects()], [r, gr, b] = s.color.match(/\d+/g).map(Number);
+  if (s.fontSize !== "11.5px") out.push("the red line has " + s.fontSize + " instead of 11.5px"); if (!(r > 150 && r > gr + 60 && r > b + 60)) out.push("the line isn't red: " + s.color);
+  if (!near(L[0].left, box(field).left)) out.push("the red line stands " + (L[0].left - box(field).left) + " px beside its field's left edge");
+  if (new Set(L.map(x => Math.round(x.top))).size > 1) out.push("the red line takes more than one line"); if (L[0].top < box(field).bottom - 0.6) out.push("the red line doesn't stand under its field"); return out; })()`) as Promise<string[]>;
+
 /** The faults for the helper's own rules, put into the region and taken out again. */
 const js = (root: string, html: string) => `{ const R = document.querySelector('${root}'); const d = document.createElement('div'); d.innerHTML = ${JSON.stringify(html)}; const e = d.firstElementChild; e.id = 't117-put'; R.append(e); }`;
 const out = "document.getElementById('t117-put')?.remove()";
@@ -72,13 +84,19 @@ async function look(s: Screen, width: number): Promise<Seen> {
     await pick(page, s.tab, label);
     if (s.own === "menu") await onTop(page, "⋯"); if (s.own === "checks") await openChecks(page);
     if (s.own === "preview") { await openPreview(page); for (let n = 0; n < 40 && !(await inPreview(page)).some(t => /Welcome/.test(t)); n++) await page.waitForTimeout(250); }
+    if (s.fresh) {
+      const list = page.locator(`${await region(page, "name")} select`).first(), option = (await list.locator("option").allInnerTexts()).find(t => /^\s*\+\s*New activity/i.test(t)), before = w.writes.length;
+      if (!option) throw new Error("no '+ New activity' in the list: " + JSON.stringify(await list.locator("option").allInnerTexts()));
+      await list.selectOption({ label: option.trim() }); await settle(page); await onTop(page, "Save"); await page.waitForTimeout(1500);
+      if (w.writes.length !== before) note("Funnel editor", ["Save with an empty new activity wrote " + JSON.stringify(w.writes.slice(before))]);
+    }
     if (s.own) await region(page, s.own);
     await settle(page); await bar(page); await top(page);
     if (s.own === "name" && width < 800) await page.evaluate(`document.querySelector("${at("name")}").scrollIntoView({ block: "start" })`);
     if (!i) await picture(page, s.name);
     const own: Region | null = s.own ? { root: at(s.own), fits: true } : null, R = own ? (s.own === "name" ? [own, BAR, TABS, rowOf("Screens")] : [own]) : [BAR, TABS, ...(label ? [rowOf(s.tab)] : [])];
     for (const r of R) for (const f of await judge(page, r)) note(f.rule === "Clear" ? "Funnel editor" : f.rule, [`${label || s.tab}, ${r.root.slice(11, -1)}: ${f.says}`]);
-    note("Funnel editor", await editorRule(page)); note("One place", await placeRule(page, s.own, label)); if (!s.own) note("Look", await lineRule(page, first, s.tab));
+    note("Funnel editor", await editorRule(page)); note("One place", await placeRule(page, s.own, label)); if (s.fresh) note("Look", await newRule(page)); if (!s.own) note("Look", await lineRule(page, first, s.tab));
     if (i) continue;
     // The breaks: in the region the screen is about, on each screen and width.
     const target = R[0]!, where = `${s.name} ${width}: `;
@@ -88,6 +106,8 @@ async function look(s: Screen, width: number): Promise<Seen> {
       ["Funnel editor", "the button Publish hidden", `[...document.querySelectorAll('${at("bar")} *')].filter(e => e.innerText?.trim() === 'Publish').forEach(e => { e.style.display = 'none'; e.dataset.gone = '1'; })`, `document.querySelectorAll('[data-gone]').forEach(e => { e.style.display = ''; delete e.dataset.gone; })`, () => editorRule(page)],
       ["One place", "a second Publish beside the tabs", js(at("tabs"), "<button type='button'>Publish</button>"), out, () => placeRule(page, s.own, label)],
       ["One place", "a list Preview site on the page", js("body", "<label>Preview site <select><option>CMS fallback branding</option></select></label>"), out, () => placeRule(page, s.own, label)],
+      ...(s.fresh ? ([["the red line at 13 px", "said", "font-size", "13px"], ["the red line 8 px in", "said", "padding-left", "8px"], ["the new box against the list", "new", "margin-top", "-9px"]] as const).map(([what, k, css, v]) =>
+        ["Look", what, `document.querySelector("[data-t117-${k}]")?.style.setProperty("${css}", "${v}", "important")`, `document.querySelector("[data-t117-${k}]")?.style.removeProperty("${css}")`, () => newRule(page)] as const) : []),
       ...(s.own ? [] : [["Look", "the thin line under the tabs taken away", "document.querySelectorAll('[data-t117-line]').forEach(e => { e.style.setProperty('border-color', 'transparent', 'important'); e.dataset.lineGone = '1'; })", "document.querySelectorAll('[data-line-gone]').forEach(e => { e.style.removeProperty('border-color'); delete e.dataset.lineGone; })", () => lineRule(page, first, s.tab)],
         ["Look", "the tabs 2 px lower", `{ const e = document.querySelector('${at("tabs")}'); e.style.position = 'relative'; e.style.top = '2px'; }`, `{ const e = document.querySelector('${at("tabs")}'); e.style.position = ''; e.style.top = ''; }`, () => lineRule(page, first, s.tab)]] as const),
     ] as const) {
