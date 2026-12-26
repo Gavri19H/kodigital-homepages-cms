@@ -617,7 +617,7 @@ export async function openShop(setup: Setup): Promise<Shop> {
       interval: { unit: "week", count: row.weeks }, period: { unit: "week", count: row.weeks }, app_plan_id: row.appId,
       provider_ref: provider === "stripe" ? row.ref : registration ? "9900001" : row === extra ? "99000009" : "9900000" + row.weeks, ...(!custom && row.weeks !== 1 && { plan_type_label: row.weeks + "_week" }), labels: [], ...(row === other && { renews_into: "new_1" }) });
     const saved = await ok(sqlite, "POST", "/dyn/l8/offers", {
-      name: setup.balance ? "Shop" : provider + " shop", provider, mode: "test", status: "active",
+      name: registration ? (provider === "stripe" ? "Four" : "Shop") : setup.balance ? "Shop" : provider + " shop", provider, mode: "test", status: "active",
       products: [product(plan, typed, "new_1"), ...(singlePlan ? [] : [product(other, half ? other.price : { regular: setup.weekTyped ?? setup.week ?? OTHER_TYPED }, "new_2")]),
         ...(setup.addon ? [{ ...product(extra, { regular: setup.addon.typed }, "new_3"), addon: true, plan_type_label: undefined }] : [])],
       price_lists: half && !half.link ? [{ key: "new_9", name: "Sale", kind: "sale", label: "SAVE {%}", items: [
@@ -734,19 +734,13 @@ export async function openShop(setup: Setup): Promise<Shop> {
 
   const args = ["--host-resolver-rules=MAP *.t07.test 127.0.0.1",
     // The local page needs the same browser abilities as a secure one.
-    "--unsafely-treat-insecure-origin-as-secure=*.t07.test"] });
-  const context = await browser.newContext({ viewport: { width: setup.width ?? 390, height: 900 }, locale: "en-US", hasTouch: !!setup.balance || !!custom,
-    ...((terminal || half) && { userAgent: READER }) });
+    "--unsafely-treat-insecure-origin-as-secure=*.t07.test"];
+  const engine = browser ??= await chromium.launch({ args });
+  const context = await engine.newContext({ viewport: { width: setup.width ?? 390, height: 900 }, locale: "en-US", hasTouch: !!setup.balance || !!custom,
+    ...(registration && { timezoneId: "America/New_York" }), ...((terminal || registration || half) && { userAgent: READER }) });
   const page = await context.newPage();
   const connect = (tab: Page, buyer: Kit["buyer"]) => connectBuyer(tab, buyer, side, host, answer, custom);
-  await connect(page, { ...BUYER, token: TOKEN });
-  await setup.before?.(page);
-  const address = await addressOf(row.id, "plans") + (half?.link ? "&promo=" + PROMO : "");
-  await setup.arrange?.({ sqlite, side, page, card, shown, site: "t07", quote, buyer: { ...BUYER, token: TOKEN }, ok: (...asked) => ok(sqlite, ...asked), addressOf });
-  await page.goto(address, { waitUntil: custom ? "domcontentloaded" : "load" });
-  if (setup.balance) await page.locator("input:visible").first().fill(BUYER.email);
-  if (!terminal && !custom) await page.getByText("See the plans").click();
-  return { page, side, plan, connect, reprice, address, port, offer: card, quote: quote.public_id as string, async close() {
+  async function close() {
     await context.close();
     server.closeAllConnections();
     await new Promise(done => server.close(done));
@@ -757,7 +751,7 @@ export async function openShop(setup: Setup): Promise<Shop> {
   try {
     await connect(page, buyer);
     await setup.before?.(page);
-    const address = await addressOf(row.id, "plans");
+    const address = await addressOf(row.id, "plans") + (half?.link ? "&promo=" + PROMO : "");
     await setup.arrange?.({ sqlite, side, page, card, shown, site: "t07", quote, buyer, ok: (...asked) => ok(sqlite, ...asked), addressOf });
     await page.goto(address, { waitUntil: custom ? "domcontentloaded" : "load" });
     if (setup.balance) await page.locator("input:visible").first().fill(BUYER.email);
