@@ -115,7 +115,9 @@ async function place(): Promise<{ at: Place; page: Page }> {
   const at: Place = { quote: String(q.public_id), A, B, original, last: 0 };
   await openRoof(page, at, original);
   await screenSettings(page, "Look");
-  await type(page, LOOK + "counter-number", "7"); await choose(page, LOOK + "logo-alignment", "Left"); await choose(page, LOOK + "progress", "Hide on this screen");
+  await type(page, LOOK + "counter-number", "7"); 
+  await screenSettings(page, "Look", LOOK + "logo-alignment"); await choose(page, LOOK + "logo-alignment", "Left");
+  await screenSettings(page, "Look", LOOK + "progress"); await choose(page, LOOK + "progress", "Hide on this screen");
   await screenSettings(page, "Flow"); await type(page, FLOW, "Roof survey");
   await page.locator("#lg-section-save").click();
   await page.locator("[data-insp-save-all]:visible").click();
@@ -130,12 +132,12 @@ async function openRoof(page: Page, at: Place, section: string) {
   await ready(page);
 }
 async function ready(page: Page) { await page.locator("[data-outline-row=part]").first().waitFor(); await page.waitForTimeout(1500); }
-async function screenSettings(page: Page, tab: "Look" | "Flow") {
-  await until(page, control(page, tab === "Look" ? LOOK + "counter-number" : FLOW), async () => {
+async function screenSettings(page: Page, tab: "Look" | "Flow", there = tab === "Look" ? LOOK + "counter-number" : FLOW) {
+  await until(page, control(page, there), async () => {
     const b = page.locator(`[data-insp-entry="screen-settings"] [data-insp-tab-btn="${tab}"]:visible`).first();
     if (await b.count()) return b.click({ timeout: 2000 });
     await page.frameLocator("#lg-studio-canvas-frame").locator("[data-lg-back]").first().click({ timeout: 2000 });
-  });
+  }).catch(async e => { await picture(page, "1-setup-stopped"); throw e; });
 }
 /** The four settings as the editor shows them. */
 async function shown(page: Page) {
