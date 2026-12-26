@@ -60,7 +60,7 @@ function measure(o: Region): Finding[] {
   const kind = (e: Element): string => {
     if (e.matches(".tile, button:has([data-insp-drawing])")) return "tile";
     if (e.matches("[role=tab], .a-tabs > b, .ltabs > b, .qt1 > b, .qt2 > b")) return "tab";
-    if (e.matches("select, textarea, input:not([type=checkbox], [type=radio], [type=color], [type=range], [type=file], [type=hidden]), .inp")) return e.matches("[type=number], .num, .cond *, [data-design=condition] *") || px(getComputedStyle(e).width) < 60 ? "number" : "box";
+    if (e.matches("select, textarea, input:not([type=checkbox], [type=radio], [type=color], [type=range], [type=file], [type=hidden]), .inp")) return e.matches("[type=number], .num, .cond *, [data-design=condition] *, [data-l12-rule] *") || px(getComputedStyle(e).width) < 60 ? "number" : "box";
     if (e.matches(".segA > b, [data-insp-form=joined] > button") || e.matches("button[aria-pressed], [role=radio]")) return "choice";
     if (e.matches("[role=menuitem], [role=menuitemradio], [role=option], .menu *, .li, [aria-haspopup=listbox], [aria-haspopup=dialog]")) return "row";
     if (e.matches("button") && hex(getComputedStyle(e).borderTopColor) === "#e1e6ee" && parseFloat(getComputedStyle(e).borderTopWidth) > 0) return "box";
@@ -75,7 +75,7 @@ function measure(o: Region): Finding[] {
     if (!mine(e)) {
       if (v && !/^["']?Inter\b/.test(s.fontFamily)) say("Look", `font ${s.fontFamily.split(",")[0]}: ${name(e)}`);
       const swatch = e.matches("[type=color], [data-design=swatch]") || !e.children.length && !t && box(e).width <= 24;
-      if (/gradient/.test(s.backgroundImage) && !swatch && !e.matches(".a-canvas, .tr")) say("Look", `a colour run: ${name(e)}`);
+      if (/gradient/.test(s.backgroundImage) && !swatch && !e.matches("select") && !e.matches(".a-canvas, .tr")) say("Look", `a colour run: ${name(e)}`);
       if (t && (+s.opacity < 0.4 || /, 0?\.[0-3]\d*\)$/.test(s.color))) say("Look", `words hardly to be seen: ${name(e)}`);
       if (!swatch) for (const c of [["words", t || v ? s.color : ""], ["ground", s.backgroundColor]] as const) { const h = hex(c[1]); if (h && !COLOURS.includes(h)) say("Look", `${c[0]} in ${h}: ${name(e)}`); }
       if (!swatch) for (const d of ["Top", "Right", "Bottom", "Left"]) if (parseFloat((s as any)[`border${d}Width`]) > 0 && (s as any)[`border${d}Style`] !== "none") { const h = hex((s as any)[`border${d}Color`]); if (h && !COLOURS.includes(h)) say("Look", `line in ${h}: ${name(e)}`); }
@@ -163,6 +163,8 @@ function measure(o: Region): Finding[] {
 
 /** What breaks a rule in this region, as it stands now. */
 export async function judge(page: Page, region: Region): Promise<Finding[]> {
+  // A colour or a weight half way through its change is nobody's mistake: every change ends first.
+  await page.evaluate("for (const a of document.getAnimations()) if (a instanceof CSSTransition) a.finish()");
   const found = await page.evaluate(`{ const __name = f => f; (${measure.toString()})(${JSON.stringify(region)}) }`) as Finding[];
   // The name of a font in a style proves nothing: the page must have brought Inter along, or everybody sees another font with other widths.
   const missing = await page.evaluate(`document.fonts.ready.then(() => { const W = new Set(); for (const e of [document.querySelector(${JSON.stringify(region.root)}), ...document.querySelectorAll(${JSON.stringify(region.root)} + " *")]) if (e && e.checkVisibility() && /^["']?Inter\\b/.test(getComputedStyle(e).fontFamily) && [...e.childNodes].some(n => n.nodeType === 3 && n.data.trim())) W.add(+getComputedStyle(e).fontWeight);
@@ -195,7 +197,8 @@ export function noteBreak(rule: string, what: string, says: string): void {
 }
 /** Puts a fault into the loaded page, asks the same measurement again, notes the message, takes the fault out. False = the check didn't notice. */
 export async function breakIt(page: Page, region: Region, rule: string, what: string, put: string, undo: string): Promise<boolean> {
-  await page.evaluate(put); const red = (await judge(page, region)).find(f => f.rule === rule); await page.evaluate(undo);
+  const old = (await judge(page, region)).map(f => f.says); // the page's own faults don't prove that the check saw this one
+  await page.evaluate(put); const red = (await judge(page, region)).find(f => f.rule === rule && !old.includes(f.says)); await page.evaluate(undo);
   if (red) noteBreak(rule, what, red.says);
   return !!red;
 }
