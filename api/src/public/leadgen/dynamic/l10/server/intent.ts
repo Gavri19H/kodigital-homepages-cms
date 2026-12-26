@@ -827,7 +827,7 @@ const replySeconds = 20;
 type Settling = { status?: string; last_payment_error?: unknown; last_setup_error?: unknown };
 
 /** The same purchase from another tab. Paid: refuse. Still being paid: wait. Left behind: cancel, so it can't charge later. */
-async function checkOtherAttempts(db: D1Database, api: StripeApi, visitor: string, attemptId: string, buyerKey: string, confirming: unknown) {
+async function checkOtherAttempts(db: D1Database, api: StripeApi, visitor: string, attemptId: string, buyerKey: string, { confirming, declined }: Selection["body"]) {
   const { results } = await db.prepare(`SELECT attempt_id AS id, status, provider_ref AS ref, result_json AS resultJson,
       unixepoch('now') - unixepoch(updated_at) AS age
     FROM leadgen_dyn_pay_attempts WHERE buyer_key = ? AND provider = 'stripe' AND kind = 'plan' AND attempt_id != ? AND provider_ref IS NOT NULL
@@ -854,8 +854,9 @@ async function checkOtherAttempts(db: D1Database, api: StripeApi, visitor: strin
     // Paid at the start, and a later renewal failed.
     if (payment?.status === "canceled" || payment?.status === "succeeded" && sub.status === "past_due") return "ended";
     if (payment?.status === "requires_payment_method" && (payment.last_payment_error || payment.last_setup_error)) return "ended";
-    // The browser names the attempts its tabs are confirming. An unnamed one was dropped there, or its tab still waits for the reply.
-    const limit = Array.isArray(confirming) && !confirming.includes(other.id) ? replySeconds : confirmingSeconds;
+    // The browser names the attempts its tabs are confirming and those the card company declined there.
+    // An unnamed one was dropped, or its tab still waits for the reply.
+    const limit = Array.isArray(declined) && declined.includes(other.id) ? 0 : Array.isArray(confirming) && !confirming.includes(other.id) ? replySeconds : confirmingSeconds;
     if (payment?.status === "processing" || payment?.status === "succeeded" || other.age < limit) return "paying";
     if (type !== "setup") unpaid.set(other.id, sub);
     return "left";
@@ -900,7 +901,7 @@ async function lockedIntent(
 ): Promise<IntentConfirmation | PriceChanged> {
   const { quoteId, offer, product } = selection;
   const stripe = async () => createStripeApi(await offerKey(c.env, offer, "stripe_secret_key"), { base: stripeApiBase(c.env, offer.mode) });
-  if (visitor) await checkOtherAttempts(c.env.DB, await stripe(), visitor, input.attemptId, buyer.email, selection.body.confirming);
+  if (visitor) await checkOtherAttempts(c.env.DB, await stripe(), visitor, input.attemptId, buyer.email, selection.body);
   const buyerKey = buyer.userId ?? buyer.email;
   const priceListId = selection.priceListId ?? null;
   const pricing = { priceListId, fallbackSource: selection.fallbackSource };

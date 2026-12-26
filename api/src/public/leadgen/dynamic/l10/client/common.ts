@@ -390,13 +390,15 @@ export async function reportOnce(quote: string, { attemptId, subscriptionId }: S
   if (!ran) run();
 }
 
-export function clearBankToken(quote: string, attemptId: string): void {
+/** `declined` leaves a word for the other tabs: they needn't wait for this attempt. The next page load removes it. */
+export function clearBankToken(quote: string, attemptId: string, declined = false): void {
   forgetAwayReturn(quote, attemptId);
   try {
     window.sessionStorage.removeItem(proofKey(attemptId));
     window.sessionStorage.removeItem(pendingKey(quote, attemptId));
   } catch { /* Storage unavailable. */ }
   try { if (!reported(pendingKey(quote, attemptId))) window.localStorage.removeItem(pendingKey(quote, attemptId)); } catch { /* Storage unavailable. */ }
+  if (declined) try { window.localStorage.setItem(pendingKey(quote, attemptId), DECLINED); } catch { /* Storage unavailable. */ }
 }
 
 type Confirmation = { attempt: SavedAttempt; token: string | null };
@@ -450,14 +452,20 @@ export function otherConfirmations(quote: string): Confirmation[] {
   return [...pending.values()];
 }
 
-/** The attempts of this browser that a tab has sent to the card company. A declined one is off the list.
+const DECLINED = '{"declined":true}';
+/** The attempts of this browser that a tab has sent to the card company, and those it declined.
  *  Undefined when the browser doesn't let its tabs share anything. */
-export function confirmingAttempts(quote: string): string[] | undefined {
+export function sharedAttempts(quote: string): { confirming?: string[]; declined?: string[] } {
   const prefix = pendingKey(quote);
   try {
     const storage = window.localStorage;
-    return Array.from({ length: storage.length }, (_, i) => storage.key(i)).filter(key => key?.startsWith(prefix)).map(key => key!.slice(prefix.length));
-  } catch { return undefined; }
+    const confirming: string[] = [], declined: string[] = [];
+    for (let i = 0; i < storage.length; i++) {
+      const key = storage.key(i);
+      if (key?.startsWith(prefix)) (storage.getItem(key) === DECLINED ? declined : confirming).push(key.slice(prefix.length));
+    }
+    return { confirming, ...(declined.length && { declined }) };
+  } catch { return {}; }
 }
 
 export function cleanPayProReturnUrl(url: URL): URL {
