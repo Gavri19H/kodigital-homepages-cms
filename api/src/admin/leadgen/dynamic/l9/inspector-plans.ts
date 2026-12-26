@@ -865,7 +865,7 @@ export const PLAN_CARDS_WIDGET_SCRIPT = String.raw`(function () {
     var host = surface(view, 'content/order');
     ['As listed above', 'Drag to reorder'].forEach(function (label, index) {
       button(host, label, function () {
-        if (view.drag === !!index) return;
+        if (view.drag === !!index) { if (index) { view.order = view.rows.map(function (row) { return row.key; }).reverse(); view.orderEdited = true; drawRows(view); } return; }
         view.drag = !!index;
         if (!view.drag && view.order) { view.order = null; view.orderEdited = true; touch(view); }
         drawRows(view);
