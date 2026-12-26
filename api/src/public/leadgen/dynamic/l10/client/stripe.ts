@@ -4,7 +4,7 @@ import type { Account, SignUpEngine } from "../../l11/client/account";
 import type { PublicConnectorsPlan } from "../../l11/shared/project";
 import type { PaymentLook } from "./ui";
 import {
-  PAYMENT_FAILED, PAYMENT_FORM_FAILED, PAYMENT_INFO_ADDED, PAYMENT_RETRIED, confirmingAttempts, currentAccount, reportOnce, runtime, STRIPE_JS_URL,
+  PAYMENT_FAILED, PAYMENT_FORM_FAILED, PAYMENT_INFO_ADDED, PAYMENT_RETRIED, currentAccount, reportOnce, runtime, sharedAttempts, STRIPE_JS_URL,
   type Checkout, type PaymentSuccessExtra, type SavedAttempt, type StripeBankReturn, type StripeReceipt, type StripeServices,
 } from "./common";
 import { PAY_ATTEMPT, PAY_RETURN, PAY_SECTION } from "../shared/bank-return";
@@ -382,7 +382,7 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
     const attemptId = draft.attemptId;
     const funding = draft.pm.card?.funding;
     const intent = draft.intent ??= await postJson<Intent>("stripe/intent", {
-      ...selection, variant_id: ctx.engine.config.funnel_variant_id, attempt_id: attemptId, confirming: confirmingAttempts(quote),
+      ...selection, variant_id: ctx.engine.config.funnel_variant_id, attempt_id: attemptId, ...sharedAttempts(quote),
       ...(req.amountCents !== undefined && { shown: { amountCents, currency } }),
       labels: { ...labels(prepared), ...attributionLabels(), ...(funding ? { card_funding: funding } : {}) },
     }, { auth: authenticated });
@@ -487,7 +487,7 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
       }
       if (declined || terminal || replaced || code === "ATTEMPT_SUPERSEDED") {
         const id = draft?.attemptId ?? proof?.attempt.attemptId;
-        if (id) { clearAttempt(quote, id); clearBankToken(quote, id); }
+        if (id) { clearAttempt(quote, id); clearBankToken(quote, id, declined); }
         draft = undefined;
         proof = undefined;
       }

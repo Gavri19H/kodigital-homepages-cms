@@ -22,7 +22,7 @@ type Metadata = Record<string, string>;
 type Ref = string | { id: string } | null;
 type Schedule = { id: string; subscription?: Ref; released_subscription?: Ref; phases?: { start_date?: number; trial_end?: number | null }[] };
 type Invoice = {
-  id: string; amount_paid: number; currency: string;
+  id: string; status?: string; amount_paid: number; currency: string;
   payments?: { data: { payment: { type: string; payment_intent?: Ref } }[] };
 };
 type Subscription = {
