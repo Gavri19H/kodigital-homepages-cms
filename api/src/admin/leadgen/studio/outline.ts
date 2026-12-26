@@ -206,13 +206,13 @@ export const module: StudioModule = {
     // The top bar's Checks chip is the only one (PLAN-P07 WI-01, WI-05).
     // It counts the rows of the Checks list (dynamic/check/panel.ts), and both take them from here: what blocks saving and
     // the Studio's own hints (rows), then the publish findings, which the list reads and hands over (found).
-    var checks = { rows: [], found: [], wait: document.querySelector('[data-studio-check-panel]') ? 'Checking…' : '',
+    var checks = { rows: [], found: [], timing: [], wait: document.querySelector('[data-studio-check-panel]') ? 'Checking…' : '',
       all: function () {
         function twin(row) { return function (other) { return row.message === other.message && (!row.qid || !other.qid || row.qid === other.qid); }; }
         // Said by both sides = one row. What blocks saving stays; a hint gives way to the finding, which knows its level and quote.
         var stops = checks.rows.filter(function (row) { return row.level === 'block'; });
         var hints = checks.rows.filter(function (row) { return row.level !== 'block' && !checks.found.some(twin(row)); });
-        return stops.concat(hints, checks.found.filter(function (row) { return !stops.some(twin(row)); }));
+        return stops.concat(checks.timing, hints, checks.found.filter(function (row) { return !stops.some(twin(row)); }));
       }, show: syncTopChip };
     (window.__studio = window.__studio || {}).checks = checks;
 

@@ -1190,7 +1190,10 @@ registerInspectorWidget({
       var name = props.label || props.text || props.title || (typeof typeLabel === 'function' ? typeLabel(child.type) : child.type);
       var row = document.createElement('li');
       row.className = 'studio-pair';
-      row.textContent = name;
+      var caption = document.createElement('span');
+      caption.setAttribute('data-part-name', '');
+      caption.textContent = caption.title = name;
+      row.appendChild(caption);
       open(row, child, name);
       var right = !!rightList && index % 2 === 1;
       var to = right ? index - 1 : index + 1;

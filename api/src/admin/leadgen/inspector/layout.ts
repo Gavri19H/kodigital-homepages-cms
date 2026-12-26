@@ -511,38 +511,25 @@ export const inspectorLayoutScript = `(function () {
       'Saved card can’t be used':"Card can't pay"
     };
     function sizeMessage(box) {
-      var cell = box.parentElement;
-      if (!cell.clientWidth) return;
+      if (!box.clientWidth || window.CSS?.supports?.('field-sizing', 'content')) return;
+      // Measure outside the observed inspector. Resizing the live field
+      // temporarily would queue another layout pass on every read.
       var style = getComputedStyle(box);
-      pen.font = style.fontWeight + ' ' + style.fontSize + ' ' + style.fontFamily;
-      var room = cell.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 2;
-      cell.querySelectorAll(':scope > button').forEach(function (button) {
-        if (button.offsetWidth) room -= button.offsetWidth + 4;
-      });
       var text = box.value || box.placeholder;
-      var long = text.includes('\\n') || Math.ceil(pen.measureText(text).width) > room;
-      cell.toggleAttribute('data-long-message', long);
-      if (!window.CSS?.supports?.('field-sizing', 'content')) {
-        // Measure outside the observed inspector. A temporary 'auto' on
-        // the live field would queue another layout pass on every read.
-        var sizeKey = JSON.stringify([long, text, style.width, style.font, style.lineHeight]);
-        if (box.messageSizeKey === sizeKey) return;
-        box.messageSizeKey = sizeKey;
-        var height = 'auto';
-        if (long) {
-          var probe = box.cloneNode(false);
-          probe.removeAttribute('id');
-          probe.value = text;
-          probe.style.cssText = 'position:fixed;visibility:hidden;height:0;min-height:0;box-sizing:border-box';
-          ['width','font','lineHeight','whiteSpace','overflowWrap','padding','border','letterSpacing'].forEach(function (key) {
-            probe.style[key] = style[key];
-          });
-          document.body.appendChild(probe);
-          height = (probe.scrollHeight + 2) + 'px';
-          probe.remove();
-        }
-        if (box.style.height !== height) box.style.height = height;
-      }
+      var sizeKey = JSON.stringify([text, style.width, style.font, style.lineHeight]);
+      if (box.messageSizeKey === sizeKey) return;
+      box.messageSizeKey = sizeKey;
+      var probe = box.cloneNode(false);
+      probe.removeAttribute('id');
+      probe.value = text;
+      probe.style.cssText = 'position:fixed;visibility:hidden;height:0;min-height:0;box-sizing:border-box';
+      ['width','font','lineHeight','whiteSpace','overflowWrap','padding','border','letterSpacing'].forEach(function (key) {
+        probe.style[key] = style[key];
+      });
+      document.body.appendChild(probe);
+      var height = (probe.scrollHeight + 2) + 'px';
+      probe.remove();
+      if (box.style.height !== height) box.style.height = height;
     }
     function messageLabels(entry) {
       entry.querySelectorAll('th[scope=row] + td > textarea[data-insp-input]').forEach(function (box) {
@@ -714,17 +701,12 @@ export const inspectorLayoutScript = `(function () {
       compactRows(entry);
       entry.querySelectorAll('details.lg-insp-group').forEach(function (group) {
         var heading = group.firstElementChild.textContent.trim().replace(/ [(][0-9]+[)]$/, '');
-        if (group.hasAttribute('data-part-fold')) {
-          group.querySelectorAll(':scope > [data-look-key] > [data-part-caption],:scope > [data-look-preset] > [data-part-caption]').forEach(function (label) {
-            label.toggleAttribute('data-fold-repeat', !label.parentElement.querySelector('[data-here-dot]') && label.textContent.trim() === heading);
-          });
-        }
         var first = Array.from(group.children).find(function (row) {
           return !row.matches('summary,[hidden],[data-insp-off],[data-insp-empty],[data-studio-blank]') && !gone(row);
         });
         var caption = first && first.querySelector(':scope > .form-label,:scope > [data-part-caption],:scope > [data-insp-control] > .form-label');
         var repeat = caption && !first.querySelector('[data-here-dot]') && !caption.children.length && caption.textContent.trim() === heading;
-        if (group.repeatLabel && group.repeatLabel !== caption && !group.repeatLabel.hasAttribute('data-part-caption')) group.repeatLabel.removeAttribute('data-fold-repeat');
+        if (group.repeatLabel && group.repeatLabel !== caption) group.repeatLabel.removeAttribute('data-fold-repeat');
         if (caption) caption.toggleAttribute('data-fold-repeat', repeat);
         group.repeatLabel = repeat ? caption : null;
       });
@@ -807,6 +789,13 @@ export const inspectorLayoutScript = `(function () {
         el.textContent = short;
       });
     }
+    function thumbnailState(event) {
+      var img = event.target;
+      if (!img.matches?.('[data-builder-studio] img.lg-choice-thumb')) return;
+      img.toggleAttribute('data-preview-missing', event.type === 'error');
+    }
+    root.addEventListener('error', thumbnailState, true);
+    root.addEventListener('load', thumbnailState, true);
     function tidy() {
       var entry = root.querySelector('[data-insp-entry]:not([hidden])');
       if (!entry) return;
@@ -845,11 +834,15 @@ export const inspectorLayoutScript = `(function () {
         entry.querySelectorAll('select:not([multiple],[data-insp-list],[data-insp-colour-pick],[data-screen-role])').forEach(function (select) {
           if (!select.closest('[data-studio-colour],[data-look-control=colour],[data-insp-type=color],[data-insp-form=list],dialog,[role=dialog]')) listBar(select);
         });
+        // The unit already stands outside a compact numeric field.
+        entry.querySelectorAll('input[type=number][placeholder]').forEach(function (field) {
+          if (!/^-?[0-9]{1,4}$/.test(field.placeholder)) field.removeAttribute('placeholder');
+        });
         entry.querySelectorAll('select:not([multiple])').forEach(function (select) {
           var option = select.selectedOptions[0];
           if (!option || select.closest('[data-studio-colour],[data-look-control=colour]')) return;
           if (option.text.length > 15 || select.inspTitle) {
-            var title = option.title && select.hasAttribute('data-entry-list') ? option.title : option.text;
+            var title = !option.text.startsWith('Go to:') && option.title && select.hasAttribute('data-entry-list') ? option.title : option.text;
             if (select.title !== title) select.title = title;
             select.inspTitle = true;
           }

@@ -78,7 +78,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
   /** Why a value was not taken, by the value itself. One without a reason has not been answered yet. */
   const reasons: Record<string, string> = {}, models: Record<string, LookPanelRole> = {};
   const id = (h: Waiting) => JSON.stringify([h.qid, h.role, h.edits]);
-  const same = (h: Waiting) => (other: Waiting) => other.qid === h.qid && other.role === h.role;
+  const same = (h: Waiting) => (other: Waiting) => other.qid === h.qid && other.role === h.role && isTiming(other) === isTiming(h);
   // Reading the section collects the open part, and a part with rules reports that as a change of its own (ui-section-studio.ts,
   // INT-M19). Answered by reading again, it would never end.
   let reading = false;
@@ -129,8 +129,9 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
   // Save stays on, and leaving asks, for as long as something typed here is not in the section: half typed, on its way, or refused.
   function unsettled() {
     const left = live();
-    studio.typing(typing || left.length > 0 || pendingTiming.size > 0 ||
+    studio.typing(typing || left.length > 0 ||
       !!(timingInput?.isConnected && root.ownerDocument.activeElement === timingInput));
+    syncTimingIssues(left);
     // The sentence of a stopped Save goes with the last value it speaks of.
     const said = left.length ? null : root.ownerDocument.getElementById?.("lg-section-error");
     if (said && (/^Different here: /.test(said.textContent) || said.textContent === failed)) { said.textContent = ""; said.hidden = true; }
@@ -185,9 +186,11 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
         message ||= merged ? failed : (error as Error).message;
       }
       await pressed;
+      if (!isTiming(h) && studio.selected()?.question_id === h.qid) await idlePanel();
       // Typed further, taken back, or the part edited elsewhere meanwhile: this answer is not about what stands there now.
       const now = all().find(same(h));
       if (!now || id(now) !== id(h) || JSON.stringify(node()) !== seen) continue;
+      retrying.delete(id(h));
       if (reply && !left) feedbackKeys.delete(id(h));
       if (refusedKey) feedbackKeys.set(id(reply && left ? { ...h, edits: left } : h), refusedKey);
       if (!reply) reasons[id(h)] = message;
@@ -198,20 +201,12 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
         try { studio.settle(rest, h.qid, reply.node); } finally { own = false; }
       }
       const outstanding = all().find(same(h));
-      if (message && outstanding && isTiming(outstanding)) {
-        reasons[id(outstanding)] = failed;
-        // Background replies belong to the original row. Only an explicit
-        // Save may navigate away from another selection.
-        const host = root.ownerDocument.querySelector("[data-insp-entry]:not([hidden]) [data-part-start]");
-        if (host?.dataset.partStart === h.qid && !host.closest("[data-insp-tab]")?.hidden &&
-            !host.contains(root.ownerDocument.activeElement)) timingError(outstanding, host);
-      } else {
-        if (isTiming(h) && timingNotice?.closest("[data-part-start]")?.dataset.partStart === h.qid) timingNotice.remove();
-        show(h.qid, h.role, message);
-      }
+      if (isTiming(h)) {
+        if (message && outstanding) reasons[id(outstanding)] = failed;
+      } else show(h.qid, h.role, message);
       // Reset can expose a surviving original shortcut (e.g. one side of
       // Inner space). Read its resolved value instead of leaving a blank.
-      if (reply && !message && Object.values(h.edits).includes(null)) refreshReset(h.qid, h.role);
+      if (!isTiming(h) && reply && !message && Object.values(h.edits).includes(null)) refreshReset(h.qid, h.role);
       unsettled();
     }
   }
@@ -240,8 +235,9 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
   let step = false;
   function change(at: Omit<Waiting, "edits">, key: string, value: unknown) {
     typing = false;
-    const before = all().find(same({ ...at, edits: {} })), next: Waiting = { ...at, edits: { ...before?.edits, [key]: value } };
-    if (merged && before && reasons[id(before)]) {
+    const before = all().find(same({ ...at, edits: { [key]: value } })), next: Waiting = { ...at, edits: { ...before?.edits, [key]: value } };
+    if (before) retrying.delete(id(before));
+    if (merged && before && !isTiming(before) && reasons[id(before)]) {
       show(at.qid, at.role, "");
     }
     delete reasons[id(next)];
@@ -256,8 +252,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     start();
   }
 
-  // Timing uses the same planner, waiting list and Undo as the part. Leave
-  // edits made during the initial read bound to the same part and device.
+  // Timing and Style have separate destinations, but share the draft and history.
   let timingRole = "", timingId = "", desktop = false;
   const inherited = new Map<string, Record<string, any>>();
   function timingElement(node: any) {
@@ -270,7 +265,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     const old = node.props?.dyn?.motion;
     if (!role) return old;
     const grey = inherited.get(node.question_id + ":" + role);
-    const pending = all().find(h => h.qid === node.question_id && h.role === role)?.edits;
+    const pending = all().find(h => h.qid === node.question_id && h.role === role && isTiming(h))?.edits;
     const read = (key: string) => (pending && Object.hasOwn(pending, key) ? pending[key] : values?.[key]) ?? grey?.[key];
     const atWidth = (key: string) => (desktop ? read(key + "@desktop") : undefined) ?? read(key);
     const start = atWidth("motion.in.start"), wait = atWidth("motion.in.delay_ms");
@@ -278,42 +273,63 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     return { ...old, start: start ?? old?.start ?? "show",
       delay_s: wait != null ? wait / 1000 : start === "show" ? 0 : old?.delay_s ?? 0 };
   };
-  let timingNotice: any;
   function isTiming(h: Waiting) {
-    return merged && ["motion.in.start", "motion.in.delay_ms"].includes(editedKey(h).split("@")[0]!);
-  }
-  function timingError(h: Waiting, host: any) {
-    const row = host.querySelector('[data-look-editing="' + editedKey(h) + '"]');
-    if (!row) return;
-    timingNotice?.remove();
-    timingNotice = add(row, "div");
-    timingNotice.setAttribute("role", "alert");
-    add(timingNotice, "span", failed);
-    const retry = add(timingNotice, "button", "Retry");
-    retry.type = "button";
-    retry.setAttribute("data-look-retry", "");
-    retry.addEventListener("click", () => { delete reasons[id(h)]; timingNotice.remove(); start(); });
-    row.scrollIntoView?.({ block: "center" });
+    return merged && Object.keys(h.edits).some(key => /^motion[.]in[.](start|delay_ms)(@desktop)?$/.test(key));
   }
   function revealTiming(h: Waiting) {
     timingId = h.qid;
     timingRole = h.role;
     desktop = editedKey(h).endsWith("@desktop");
-    const host = root.ownerDocument.querySelector("[data-insp-entry]:not([hidden]) [data-part-start]");
-    if (host?.dataset.partStart === h.qid && host.querySelector('[data-look-editing="' + editedKey(h) + '"]') &&
-        !host.closest("[data-insp-tab]")?.hidden) timingError(h, host);
-    else win.__studio.openSection("Timing", h.qid);
+    win.__studio.openSection("Timing", h.qid);
+    root.ownerDocument.querySelector("[data-timing-part][aria-current]")?.scrollIntoView?.({ block: "nearest" });
   }
-  const pendingTiming = new Set<Promise<void>>();
-  // Reads belong to mounts, but edits are ordered across all mounts.
-  const latestTiming = new Map<string, symbol>();
-  inspector.partLookTiming = function (node: any, host: any, original: () => void, retryRead: () => void) {
+  // Project the same refused draft entries into Checks and the timeline.
+  // Never replace the strip or change selection to display a background reply.
+  const retrying = new Set<string>();
+  function retry(h: Waiting) {
+    retrying.add(id(h));
+    delete reasons[id(h)];
+    start();
+  }
+  const timingFailures = (list: Waiting[]) => list.filter(h => isTiming(h) && (reasons[id(h)] || retrying.has(id(h))));
+  inspector.renderTimingErrors = (errors = timingFailures(all())) => {
+    if (!merged) return;
+    root.ownerDocument.querySelectorAll?.("[data-timing-part]").forEach((row: any) => {
+      const h = errors.find(one => one.qid === row.dataset.timingPart);
+      const old = row.querySelector("[data-timing-alert]");
+      if (old && h && old.dataset.timingAlert === id(h)) return;
+      old?.remove();
+      if (!h) return;
+      const alert = add(row, "div", failed);
+      alert.dataset.timingAlert = id(h);
+      alert.setAttribute("role", "alert");
+      const button = add(alert, "button", "Retry");
+      button.type = "button";
+      button.setAttribute("data-look-retry", "");
+      button.addEventListener("click", () => retry(h));
+    });
+  };
+  function syncTimingIssues(list: Waiting[]) {
+    if (!merged) return;
+    const errors = timingFailures(list);
+    inspector.renderTimingErrors(errors);
+    const checks = win.__studio?.checks;
+    if (!checks) return;
+    const key = JSON.stringify(errors.map(id));
+    if (checks.timingKey === key) return;
+    checks.timingKey = key;
+    checks.timing = errors.map(h => ({ level: "block", qid: h.qid, rule: "timing",
+      field: editedKey(h), message: h.name + " · " + (editedKey(h).includes("delay_ms") ? "Wait" : "Start") + " — " + failed,
+      fix: () => revealTiming(h) }));
+    if (checks.draw) checks.draw(); else checks.show?.();
+  }
+  inspector.partLookTiming = function (node: any, host: any, original: () => void) {
     const qid = node.question_id, role = timingElement(node);
     if (!studio.state().public_id || !role) return original();
     const at = { qid, type: node.type, name: studio.nameOf(node), role, funnelId: undefined as string | undefined };
-    const pending = () => all().find(same({ ...at, edits: {} }));
+    const pending = () => all().find(h => h.qid === qid && h.role === role && isTiming(h));
     host.addEventListener("focusout", () => win.setTimeout(() => {
-      if (!pendingTiming.size && !host.contains(root.ownerDocument.activeElement)) unsettled();
+      if (!host.contains(root.ownerDocument.activeElement)) unsettled();
     }, 0));
     host.addEventListener("pointerdown", () => {
       const press = pressed;
@@ -322,71 +338,33 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     }, true);
     const refused = pending();
     if (refused && reasons[id(refused)] && isTiming(refused)) desktop = editedKey(refused).endsWith("@desktop");
-    const values = { ...node.look?.[role], ...refused?.edits };
-    let updateOtherRow: (() => void) | undefined;
-    // The controls can already be used while inherited values are read.
-    // A change made during that read belongs to the device it was typed on.
-    let loaded = false, supported = false;
-    const address = (key: string) => JSON.stringify([qid, role, key]);
-    host.addEventListener("change", (event: any) => {
-      if (!loaded || supported) return;
-      const key = event.target.matches("[data-timing-starts]") ? "motion.in.start" : "motion.in.delay_ms";
-      latestTiming.delete(address(key));
-    }, true);
-    const touched = new Set<string>();
-    const read = (async () => {
-      at.funnelId = (await inspector.funnelContext?.())?.public_id;
-      if (!host.isConnected && !touched.size) return;
-      const data = await plan(qid, node.type, at.funnelId, role);
-      supported = data.engine === "dyn" && !!data.model?.tabs.some((t: any) => t.keys.some((k: any) => k.key === "motion.in.start"));
-      if (!supported || !host.isConnected) return;
-      models[role] = data.model;
-      inherited.set(qid + ":" + role, data.grey || {});
-      for (const key of Object.keys(data.values || {})) if (!touched.has(key) && !Object.hasOwn(refused?.edits ?? {}, key)) values[key] = data.values[key];
-    })().catch(() => { supported = false; });
-    const store = (key: string, value: any) => {
-      if (supported) change(at, key, value);
-      else if (!key.endsWith("@desktop")) {
-        const motion = ((node.props ??= {}).dyn ??= {}).motion ??= {};
-        if (key.startsWith("motion.in.start")) {
-          if (value == null || value === "show") delete motion.start;
-          else motion.start = value;
-        } else if (value) motion.delay_s = value / 1000;
-        else delete motion.delay_s;
-        inspector.commitOriginalTiming();
-      }
-    };
+    let loaded = false;
+    // Read saved overrides from the live node after settlement. The plan
+    // supplies defaults for older parts that have no look of their own.
+    let defaults: Record<string, unknown> = {};
     const drawTiming = () => {
       const suffix = desktop ? "@desktop" : "";
       const start = "motion.in.start" + suffix, delay = "motion.in.delay_ms" + suffix;
+      const values = { ...defaults, ...node.look?.[role] };
       const motion = { start: "show", delay_s: 0, ...inspector.partMotion(node, role, values) };
       const draft = { props: { dyn: { motion } } };
       host.textContent = "";
+      let redrawQueued = false;
       const edit = (key: string, value: unknown) => {
-        if (suffix && !supported) return;
-        values[key] = value;
-        touched.add(key);
-        if (timingNotice && host.contains(timingNotice)) timingNotice.remove();
-        const ticket = Symbol();
-        latestTiming.set(address(key), ticket);
-        if (loaded) store(key, value);
-        else {
-          const job = read.then(() => {
-            if (latestTiming.get(address(key)) === ticket) store(key, value);
-          });
-          pendingTiming.add(job);
-          job.finally(() => { pendingTiming.delete(job); unsettled(); });
-        }
+        if (loaded) change(at, key, value);
       };
-      const sync = inspector.partTiming(draft, host, () => {
+      inspector.partTiming(draft, host, () => {
+        if (!loaded) return;
         const next = draft.props?.dyn?.motion;
         if ((next?.start ?? "show") !== motion.start) edit(start, next?.start ?? "show");
         if ((next?.delay_s ?? 0) !== motion.delay_s) edit(delay, Math.round((next?.delay_s ?? 0) * 1000));
         // The next change can arrive before focus leaves this editor.
         motion.start = next?.start ?? "show";
         motion.delay_s = next?.delay_s ?? 0;
+        if (redrawQueued) return;
+        redrawQueued = true;
         const redraw = () => {
-          if (!host.isConnected || !supported && loaded) return;
+          if (!host.isConnected || !host.contains(toggle)) return;
           if (host.contains(root.ownerDocument.activeElement)) {
             host.addEventListener("focusout", () => win.setTimeout(redraw, 0), { once: true });
           } else if (pressed) void pressed.then(redraw);
@@ -394,12 +372,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
         };
         if (pressed) void pressed.then(redraw);
         else win.setTimeout(redraw, 0);
-      });
-      updateOtherRow = () => {
-        const latest = inspector.partMotion(node, role, values);
-        if (!latest) return;
-        sync(latest, motion);
-      };
+      }, true);
       const toggle = add(host, "button");
       toggle.setAttribute("aria-label", "Desktop");
       toggle.title = "Desktop";
@@ -407,14 +380,9 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       toggle.innerHTML = '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="1.5" y="2" width="13" height="9" rx="1.5"/><path d="M8 11v3m-4 0h8"/></svg>';
       toggle.type = "button";
       toggle.setAttribute("data-timing-desktop", "");
-      toggle.disabled = !loaded || (!supported && !desktop);
+      toggle.disabled = !loaded;
       toggle.setAttribute("aria-pressed", String(desktop));
-      toggle.addEventListener("click", () => { desktop = !desktop;
-        if (!supported) {
-          for (const child of Array.from<any>(host.children)) child.remove();
-          host.textContent = host.dataset.caption;
-          original();
-        } else drawTiming(); });
+      toggle.addEventListener("click", () => { desktop = !desktop; drawTiming(); });
       const rows = Array.from<any>(host.children);
       for (const [index, key] of [start, delay].entries()) {
         const row = add(host, "div");
@@ -428,60 +396,59 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
           add(heading, "span", host.dataset.caption).setAttribute("data-part-caption", "");
           heading.appendChild(toggle);
         }
-        // An unresolved device may have an override. Keep its Reset
-        // visible but inert until support and the actual value are known.
-        if (values[key] == null && !(suffix && !supported && index === 0)) continue;
+        const edits = pending()?.edits;
+        if ((edits && Object.hasOwn(edits, key) ? edits[key] : values[key]) == null) continue;
         const dot = add(heading, "span", "●");
         heading.prepend(dot);
-        dot.hidden = values[key] == null;
         dot.setAttribute("data-here-dot", "");
         const reset = add(heading, "button", "Reset");
         reset.type = "button";
         reset.setAttribute("data-look-reset", "");
         reset.addEventListener("click", () => { edit(key, null); if (host.isConnected) drawTiming(); });
       }
-      if (suffix && !supported) {
+      if (!loaded) {
         for (const field of host.querySelectorAll("select,input,[data-look-reset]")) field.disabled = true;
-        if (loaded) {
-          add(host, "span", "Not loaded. Try again.");
-          const retry = add(host, "button", "Retry");
-          retry.type = "button";
-          retry.addEventListener("click", () => {
-            retry.blur();
-            win.setTimeout(retryRead, 0);
-          });
-        }
-      }
-      inspector.refreshMotion?.();
-      const h = pending();
-      if (h && reasons[id(h)] && isTiming(h)) timingError(h, host);
+      } else inspector.refreshMotion?.();
     };
     drawTiming();
-    read.then(async () => {
-      loaded = true;
-      const toggle = host.querySelector('[data-timing-desktop]');
-      if (toggle) toggle.disabled = !supported;
-      await pressed;
+    async function read() {
+      at.funnelId = (await inspector.funnelContext?.())?.public_id;
       if (!host.isConnected) return;
-      async function applyRead() {
-        if (pressed) await pressed;
-        if (!host.isConnected) return;
-        if (host.contains(root.ownerDocument.activeElement)) {
-          if (supported) updateOtherRow?.();
-          host.addEventListener("focusout", () => win.setTimeout(applyRead, 0), { once: true });
-          return;
-        }
-        if (supported || desktop) drawTiming();
-        else {
-          for (const child of Array.from<any>(host.children)) child.remove();
-          host.textContent = host.dataset.caption;
-          original();
-        }
+      return plan(qid, node.type, at.funnelId, role!);
+    }
+    let timer: number;
+    const timeout = new Promise<never>((_, reject) => { timer = win.setTimeout(() => reject(new Error(failed)), 15000); });
+    Promise.race([read(), timeout]).then(data => {
+      if (!host.isConnected) return;
+      if (!data?.model || data.refused?.length) throw new Error(failed);
+      if (!data.model.tabs.some((t: any) => t.keys.some((k: any) => k.key === "motion.in.start"))) {
+        host.textContent = host.dataset.caption;
+        original();
+        return;
       }
-      void applyRead();
-    });
+      models[role] = data.model;
+      inherited.set(qid + ":" + role, data.grey || {});
+      defaults = Object.fromEntries(Object.entries(data.values || {}).filter(([key]) =>
+        !Object.hasOwn(node.look?.[role] || {}, key) && data.sources?.[key]?.from !== "part"));
+      loaded = true;
+      drawTiming();
+    }).catch(error => {
+      if (!host.isConnected) return;
+      if (error.message === older || error.message === noFunnel) {
+        host.textContent = host.dataset.caption;
+        original();
+      } else host.textContent = "Not loaded. Reload the page.";
+    }).finally(() => win.clearTimeout(timer));
   };
   let home: any;
+  async function idlePanel() {
+    while (home) {
+      if (pressed) { await pressed; continue; }
+      const field = root.ownerDocument.activeElement;
+      if (!field || !home.contains(field) || !field.matches("input,textarea,select,[contenteditable]")) break;
+      await new Promise<void>(done => field.addEventListener("blur", () => win.setTimeout(done, 0), { once: true }));
+    }
+  }
   function select() {
     if (own) return; // the change came from here: the panel already shows it
     panel.release();
@@ -523,7 +490,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     const text = drawn[entry];
     picker.value = text ? text.kinds[props.role || "heading"] || text.role
       : (choices.find(choice => !beside.includes(choice.role)) || choices[0]!).role;
-    const waiting = all().filter(h => h.qid === qid && reasons[id(h)]).pop();
+    const waiting = all().filter(h => h.qid === qid && !isTiming(h) && reasons[id(h)]).pop();
     if (timingId === qid && choices.some(choice => choice.role === timingRole)) picker.value = timingRole;
     if (waiting) picker.value = waiting.role; // what is still to be put right is what the panel opens on
     const tabs = add(root, "fieldset");
@@ -540,7 +507,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     function report(message: string) {
       retry?.remove();
       retry = undefined;
-      const pending = all().find(h => h.qid === qid && h.role === picker.value);
+      const pending = all().find(h => h.qid === qid && h.role === picker.value && !isTiming(h));
       const key = pending && editedKey(pending);
       const row = key && home?.querySelector('[data-look-editing~="' + key + '"],[data-look-key="' + key.split("@")[0] + '"]');
       const target = message && message !== "Loading…" && row || root;
@@ -564,8 +531,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     async function load() {
       const mine = ++loads;
       const twins = home && picker.value === showing ? Array.from<any>(home.querySelectorAll("[data-look-key]:has([data-look-desktop][aria-pressed=true])")).map(row => row.dataset.lookKey) : [];
-      panel.release();
-      picker.disabled = tabs.hidden = true;
+      picker.disabled = true;
       report("Loading…");
       const role = showing = picker.value;
       let data: any;
@@ -576,15 +542,11 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
         data = await plan(qid, partType, funnelId, role);
         // Never move an original field under the caret. Recheck the draft
         // after blur has collected it, including a Tab into another field.
-        while (home && turn === generation && mine === loads) {
-          if (pressed) { await pressed; continue; }
-          const field = root.ownerDocument.activeElement;
-          if (!field || !home.contains(field) || !field.matches("input,textarea,select,[contenteditable]")) break;
-          await new Promise<void>(done => field.addEventListener("blur", () => win.setTimeout(done, 0), { once: true }));
-        }
+        await idlePanel();
       } while (turn === generation && mine === loads && lookNow() !== asked);
       if (turn !== generation || mine !== loads) return;
       if (home && (home !== panel.active() || studio.selected()?.question_id !== qid)) return;
+      panel.release();
       shown = asked;
       timingId = qid;
       timingRole = role;
@@ -629,13 +591,14 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       report(still && reasons[id(still)] || "");
       if (still && status.textContent) panel.reveal(editedKey(still));
     }
-    function fail(error: Error) {
+    async function fail(error: Error) {
+      await idlePanel();
       if (turn !== generation) return;
       panel.release();
       picker.disabled = false;
       label.hidden = tabs.hidden = true;
       // A re-read can fail while a change is still waiting for its answer.
-      const pending = all().find(h => h.qid === qid && h.role === picker.value);
+      const pending = all().find(h => h.qid === qid && h.role === picker.value && !isTiming(h));
       if (home && pending) {
         root.hidden = false;
         report(reasons[id(pending)] || failed);
@@ -646,7 +609,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       root.hidden = !status.textContent;
     }
     refreshReset = (part, role) => {
-      if (qid === part && picker.value === role && !typing && !picker.disabled && !all().some(h => h.qid === qid && h.role === role)) load().catch(fail);
+      if (qid === part && picker.value === role && !picker.disabled && !all().some(h => h.qid === qid && h.role === role)) load().catch(fail);
     };
     let kind = props.role;
     reload = () => {
@@ -668,13 +631,12 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
   // could not be worked out. What stays is said, with its part, and the page goes to it: never dropped in silence.
   studio.on("before-save", (event: any) => {
     const active = root.ownerDocument.activeElement;
-    if (active?.closest?.("[data-part-start]")) active.blur();
+    if (active?.closest?.("[data-part-start]") || home?.contains(active) && active.matches("input,textarea,select,[contenteditable]")) active.blur();
     leave();
-    if (pendingTiming.size) { event.wait(Promise.all([...pendingTiming]), "Saving…"); return; }
     if (typing) { event.cancel(merged ? "Finish editing, then save again." : "Different here: a value is still being typed. Leave its field, then press again."); return; }
     const left = live();
     // Once per press: what fails during this press is not asked for again.
-    if (left.length && !tried) { left.forEach(h => { delete reasons[id(h)]; }); tried = true; }
+    if (left.length && !tried) { left.forEach(h => { if (isTiming(h) && reasons[id(h)]) retrying.add(id(h)); delete reasons[id(h)]; }); tried = true; }
     if (left.some(h => reasons[id(h)] === undefined)) {
       start();
       event.wait(working, "Waiting for Different here: " + left.map(h => h.name).filter((name, i, names) => names.indexOf(name) === i).join(", ") + "…");
@@ -688,7 +650,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     // Save also writes a floating alert over the toolbar. Keep the one by the field.
     const alert = merged && root.ownerDocument.getElementById?.("lg-section-error");
     if (alert && alert.textContent === stopped) { alert.hidden = true; alert.textContent = ""; }
-    if (isTiming(last)) { revealTiming(last); return; }
+    if (isTiming(last)) return;
     if ((studio.selected() || {}).question_id !== last.qid) studio.select(last.qid);
     else if (showing !== last.role) select();
     else {
@@ -714,7 +676,8 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
   // What is being typed while the section is saved belongs to the next Save.
   studio.on("saved", () => {
     const active = root.ownerDocument.activeElement;
-    if (active?.tagName === "INPUT" && (root.contains(active) || active.closest?.("[data-look-key]"))) { markShown(); return; }
+    if (home?.contains(active) && active.matches("input,textarea,select,[contenteditable]") ||
+        active?.tagName === "INPUT" && root.contains(active)) { markShown(); return; }
     leave();
     select();
   });

@@ -195,7 +195,7 @@ const script = `
     }
   };
   widget(TL_ID, tlWidget);
-  window.__LG_INSPECTOR__.partTiming = function (node, host, changed) {
+  window.__LG_INSPECTOR__.partTiming = function (node, host, changed, immediate) {
     var slot = document.createElement('div');
     var starts = document.createElement('select');
     starts.setAttribute('aria-label', 'Starts');
@@ -229,24 +229,11 @@ const script = `
       option.textContent = caption === TL_SECTION ? 'With screen' : TL_STARTS[caption] === 'scroll' ? 'On scroll' : 'After previous';
     });
     starts.addEventListener('change', commit);
+    if (immediate) seconds.addEventListener('input', commit);
     seconds.addEventListener('change', commit);
     host.appendChild(starts);
     host.appendChild(wait);
     tlWidget.populate(node, slot, ctx);
-    // Merge inherited values into the baseline as well as the unedited
-    // sibling. Collect must compare against what the user actually saw.
-    return function (latest, baseline) {
-      if (document.activeElement !== starts) {
-        baseline.start = latest.start || 'show';
-        starts.value = baseline.start === 'delay' || baseline.start === 'show' ? TL_SECTION : tlCaption(TL_STARTS, baseline.start);
-        slot.tlShown.starts = tlPressed(starts);
-      }
-      if (document.activeElement !== seconds) {
-        baseline.delay_s = latest.delay_s || 0;
-        seconds.value = String(baseline.delay_s);
-        slot.tlShown.wait = seconds.value;
-      }
-    };
   };
 `;
 
