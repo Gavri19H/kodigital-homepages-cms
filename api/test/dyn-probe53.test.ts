@@ -20,10 +20,10 @@ async function place(theme?: Obj, own?: Obj) {
     { type: "ContinueButton", question_id: `b${i}`, props: { label: "Continue" } }] })));
   await kit.send("PUT", `/funnels/${q.funnel}/theme`, { theme_json: { theme_id: id } });
   const put = (json: Obj) => kit.database.prepare("UPDATE leadgen_funnels SET theme_json=? WHERE public_id=?").run(JSON.stringify(json), q.funnel);
-  if (own) put({ theme_id: id, ...own });
+  if (own) put({ theme_id: id, ...own, engine: "dyn" });
   return { id, funnel: q.funnel, section: `${EDITOR}/admin/leadgen/sections/${q.sections[1]}/edit?quote_id=${q.id}&funnel=${q.funnel}`, page: `${EDITOR}/admin/leadgen/quotes/${q.id}/edit?funnel=${q.funnel}`,
     async theme(): Promise<Obj> { return (await kit.send("GET", `/themes/${id}`)).item; },
-    own(): Obj { const { theme_id: _, looks: __, ...rest } = JSON.parse((kit.database.prepare("SELECT theme_json j FROM leadgen_funnels WHERE public_id=?").get(q.funnel) as Obj).j); return rest; } };
+    own(): Obj { const { theme_id: _, looks: __, engine: ___, ...rest } = JSON.parse((kit.database.prepare("SELECT theme_json j FROM leadgen_funnels WHERE public_id=?").get(q.funnel) as Obj).j); return rest; } };
 }
 type Place = Awaited<ReturnType<typeof place>>;
 const go = (p: Page, s: string) => p.locator(`${s}:visible`).first().click({ timeout: 2000 });
@@ -47,9 +47,10 @@ class Win {
   async type(v: string) { await this.show(); const b = this.p.locator(`${this.sel("stays-for")} input`); await b.click(); await this.p.keyboard.press("ControlOrMeta+a"); await this.p.keyboard.press("Backspace"); if (v) await this.p.keyboard.type(v); await this.p.keyboard.press("Tab"); await this.p.waitForTimeout(250); }
   async press(times = 1): Promise<string> {
     const from = this.replies.length, b = this.p.locator(this.funnelPage ? "#lg-variant-save" : "#lg-section-save");
-    for (let i = 0; i < times; i++) { await b.click({ timeout: 4000 }).catch(() => {}); if (!this.funnelPage) await this.p.locator("[data-insp-save-all]:visible").click({ timeout: 900 }).catch(() => {}); }
+    if (times > 1) { await b.dblclick({ timeout: 4000, delay: 10 }).catch(() => {}); if (!this.funnelPage) await this.p.locator("[data-insp-save-all]:visible").dblclick({ timeout: 900 }).catch(() => {}); }
+    else { await b.click({ timeout: 4000 }).catch(() => {}); if (!this.funnelPage) await this.p.locator("[data-insp-save-all]:visible").click({ timeout: 900 }).catch(() => {}); }
     await this.p.waitForTimeout(2200);
-    const text = await this.p.evaluate(() => [...document.querySelectorAll("body *")].filter(e => !/^(SCRIPT|STYLE|TEMPLATE)$/.test(e.tagName) && !e.children.length && (e as HTMLElement).checkVisibility() && /someone else|save again|could not|reload the page|must|can't keep/i.test(e.textContent ?? "")).map(e => e.textContent!.trim()).filter(t => t.length < 400).join(" / "));
+    const text = await this.p.evaluate(() => [...(globalThis as Obj).document.querySelectorAll("body *")].filter((e: Obj) => !/^(SCRIPT|STYLE|TEMPLATE)$/.test(e.tagName) && !e.children.length && e.checkVisibility() && /someone else|save again|could not|reload the page|must|can't keep/i.test(e.textContent ?? "")).map((e: Obj) => e.textContent.trim()).filter((t: string) => t.length < 400).join(" / "));
     return `${this.replies.slice(from).join(",")} ${text ? `SAYS ${text}` : "ok"}`;
   }
 }
@@ -103,9 +104,9 @@ for (const [label, theme, own] of starts) for (const f of [false, true]) {
 }
 // A setting being cleared: Soft and Rounded are stored as no value on the shared theme; on the funnel page an emptied number.
 for (const f of [false, true]) { const tag = f ? "f" : "s", full = { style: "solid", corner: "square" };
-  const two = async () => { const at = await place(full, f ? { dyn: { toast: full, popups: { toast_seconds: 5 } } } : undefined); return [at, await win(at, f), await win(at, f)] as const; };
+  const two = async () => { const at = await place(full, f ? { dyn: { toast: full, answer_messages: { seconds: 5 } } } : undefined); return [at, await win(at, f), await win(at, f)] as const; };
   const clear = (w: Win) => f ? w.type("") : w.pick("style", "Soft");
-  const secs = async (at: Place) => f ? at.own().dyn?.popups?.toast_seconds : (await at.theme()).dyn?.toast?.style;
+  const secs = async (at: Place) => f ? at.own().dyn?.answer_messages?.seconds : (await at.theme()).dyn?.toast?.style;
   it(`clear row1 ${tag}`, async () => { const [at, a, b] = await two(); await clear(a); await b.pick("corners", f ? "Pill" : "Rounded"); const x = await a.press(), y = await b.press(); expect.soft([undefined, "soft"]).toContain(await secs(at)); await done(`clear1 ${tag}`, [a, b], at, [x, y], { refused: false }); }, T);
   it(`clear row2+3 ${tag}`, async () => { const [at, a, b] = await two(); await clear(a); await (f ? b.type("7") : b.pick("style", "Outline")); const x = await a.press(), y = await b.press(2); expect.soft([undefined, "soft"]).toContain(await secs(at)); await done(`clear2 ${tag}`, [a, b], at, [x, y], { refused: true }); }, T);
   it(`clear second ${tag}`, async () => { const [at, a, b] = await two(); await (f ? a.type("7") : a.pick("style", "Outline")); await clear(b); const x = await a.press(), y = await b.press(); expect.soft(await secs(at)).toBe(f ? 7 : "outline"); const z = await b.press(); expect.soft([undefined, "soft"]).toContain(await secs(at)); await done(`clear2b ${tag}`, [a, b], at, [x, y, z], { refused: false }); }, T);
