@@ -14,7 +14,7 @@ type Screen = { name: string; parts?: Obj[]; auto?: boolean; popup?: boolean };
 const plain: Screen[] = ["Welcome", "Red", "Blue"].map(name => ({ name, parts: [go()] })).concat([{ name: "End", parts: [] }]);
 type Tools = { page: Page; shop: Shop; at(sel: string, fx?: number): Promise<[number, number]>; tap(p: [number, number]): Promise<void>; gap(ms?: number): Promise<void>; now(): Promise<string>; press(sel: string): Promise<void> };
 const CONT = "[data-lg-continue]:visible";
-function state(name: string, o: { screens?: Screen[]; width?: number; mouse?: boolean; older?: boolean; before?(page: Page): Promise<void>; noWait?: boolean }, run: (t: Tools) => Promise<unknown>) {
+function state(name: string, o: { screens?: Screen[]; width?: number; mouse?: boolean; older?: boolean; before?(page: Page): Promise<void>; noWait?: boolean; inside?: boolean }, run: (t: Tools) => Promise<unknown>) {
   it(name, async () => {
     const ids: Obj = {}, seen = new Map<string, string>(); let scripts = "";
     const shop = await openShop({ width: o.width ?? 390, moments: {},
@@ -31,7 +31,7 @@ function state(name: string, o: { screens?: Screen[]; width?: number; mouse?: bo
         const quote = await api("POST", "/quotes", { quote_name: "P", activity: "quote_funnel", verticals: ["life"] }), funnel = quote.funnels[0];
         await api("PUT", "/variants/" + funnel.variants[0].public_id, { sections: pages.slice(1).map((m, position) => ({ section_id: m.id, position })) });
         await api("PUT", "/quotes/" + quote.public_id + "/shared-page", { name: "First", sections: [{ section_id: pages[0]!.id, position: 0 }] });
-        await api("PUT", "/funnels/" + funnel.public_id + "/frame", { frame_config_json: { version: 1, template: "centered", section_slot: { continue_placement: "below_unit", transition: "none" }, back: { style: "text", position: "below_card", label: "Back" } } });
+        await api("PUT", "/funnels/" + funnel.public_id + "/frame", { frame_config_json: { version: 1, template: "centered", section_slot: { continue_placement: o.inside ? "inside_unit" : "below_unit", transition: "none" }, back: { style: "text", position: "below_card", label: "Back" } } });
         if (o.older) await markOlderEngine(sqlite, funnel.public_id);
         return quote.public_id;
       },
@@ -78,7 +78,7 @@ state("row9 far left, far right", {}, async t => { const l = await t.at(CONT, .0
 state("three quick taps", {}, t => twice(t, CONT, 3));
 const need: Screen[] = [{ name: "Welcome", parts: [text("nick"), go()] }, ...plain.slice(1)];
 state("refused twice, filled, once", { screens: need }, async t => { await twice(t); await t.gap(300); const a = await t.now(); await t.page.locator("input:visible").first().fill("x"); await t.press(CONT); return a; });
-state("refused, filled at once by script, pressed again at once", { screens: need }, async t => { const p = await t.at(CONT); await t.tap(p); await t.page.locator("input:visible").first().fill("x"); await t.tap(await t.at(CONT)); });
+state("refused, filled at once by script, pressed again at once", { screens: need }, async t => { const p = await t.at(CONT); await t.tap(p); await t.gap(100); await t.page.locator("input:visible").first().fill("x"); await t.tap(await t.at(CONT)); });
 state("continue then answer under the finger", { screens: [{ name: "Welcome", parts: [go()] }, { name: "Tea", parts: [yes("tea")], auto: true }, { name: "End" }] },
   async t => { const p = await t.at(CONT); await t.tap(p); await t.gap(30); await t.tap(await t.at("[data-lg-choice]:visible")); });
 state("continue then a Skip button under the finger", { screens: [plain[0]!, { name: "Red", parts: [go("s", "Continue", { do: "skip" })] }, ...plain.slice(2)] }, t => twice(t));
@@ -89,21 +89,24 @@ state("browser back then continue at once", {}, async t => { const p = await t.a
 for (const taps of [1, 2]) state(`scripts held, ${taps} tap(s) before them`, { noWait: true, before: page => page.route("**/lg/runtime/**", async r => { await ((page as Obj).gate ??= new Promise(d => { (page as Obj).free = d; })); await r.fallback(); }) },
   async t => { await t.page.waitForSelector(CONT); await t.gap(500); await twice(t, CONT, taps); await t.gap(300); (t.page as Obj).free(); await t.gap(1500); });
 state("page busy 700ms between the taps", {}, async t => { const p = await t.at(CONT); await t.page.evaluate(`addEventListener("click",()=>{const e=performance.now()+700;while(performance.now()<e);},{once:true})`); await Promise.all([t.tap(p), t.gap(80).then(() => t.tap(p))]); });
-state("two continues on one screen", { screens: [{ name: "Welcome", parts: [go("a", "One"), go("b", "Two")] }, ...plain.slice(1)] }, async t => { const a = await t.at("button:visible:has-text('One')"), b = await t.at("button:visible:has-text('Two')"); await t.tap(a); await t.gap(); await t.tap(b); return [a, b]; });
+state("two continues on one screen", { inside: true, screens: [{ name: "Welcome", parts: [go("a", "One"), go("b", "Two")] }, ...plain.slice(1)] }, async t => { const a = await t.at("button:visible:has-text('One')"), b = await t.at("button:visible:has-text('Two')"); await t.tap(a); await t.gap(); await t.tap(b); return [a, b]; });
 state("keyboard enter twice", { width: 1280 }, async t => { await t.page.locator(CONT).first().focus(); await t.page.keyboard.press("Enter"); await t.gap(); await t.page.locator(CONT).first().focus(); await t.page.keyboard.press("Enter"); });
 state("mouse then keyboard", { width: 1280 }, async t => { await t.press(CONT); await t.gap(); await t.page.locator(CONT).first().focus(); await t.page.keyboard.press("Enter"); });
-state("preview", { before: page => page.route(u => u.pathname === "/lg/plans", async r => { const a = await r.fetch(); await r.fulfill({ response: a, body: (await a.text()).replace("<body", '<body data-lg-preview="1"') }); }) }, t => twice(t));
+state("preview", { noWait: true, before: page => page.route(u => u.pathname === "/lg/plans", async r => { const a = await r.fetch(); await r.fulfill({ response: a, body: (await a.text()).replace("<body", '<body data-lg-preview="1"') }); }) }, async t => { await t.page.waitForSelector(CONT); await t.gap(2500); await twice(t); });
 state("older engine", { older: true }, t => twice(t));
-it("pay after continue", async () => {
+state("two continues, a required answer missing, both pressed", { inside: true, screens: [{ name: "Welcome", parts: [text("nick"), go("a", "One"), go("b", "Two")] }, ...plain.slice(1)] }, async t => { await t.press("button:visible:has-text('One')"); await t.gap(); await t.press("button:visible:has-text('Two')"); });
+for (const how of ["pay at once", "continue twice"]) it(how, async () => {
   let out: unknown; const shop = await openShop({ moments: {} });
   try {
-    const { page } = shop; const box = page.locator("input:visible").first(); await box.fill("buyer@example.com"); await page.waitForTimeout(500);
-    await page.evaluate(`window.__p=[];addEventListener("click",e=>{if(e.isTrusted)__p.push([Math.round(e.timeStamp),e.target.closest("button")?.outerHTML.slice(0,200)])},true)`);
-    await page.locator(CONT).first().tap(); const from = Date.now();
-    const pay = page.getByRole("button", { name: /\b(pay|buy|subscribe|purchase|start|continue)\b/i }).filter({ visible: true }).first();
-    await page.waitForFunction(`document.body.innerText.includes("$24.99")`); const seenAt = Date.now() - from;
-    await page.waitForTimeout(1500); const quiet = shop.side.calls.filter(c => /PAY|confirm|pay/.test(c)).length; await pay.tap(); await page.waitForTimeout(3000);
-    out = JSON.stringify({ seenAt, quiet, clicks: await page.evaluate("__p"), after: (await page.locator("body").innerText()).slice(0, 200), errors: shop.errors });
-  } catch (e) { out = "BROKE " + String(e).slice(0, 400); } finally { await shop.close().catch(() => {}); }
-  process.stdout.write(`\nPROBE pay after continue => ${out}\n`);
+    const { page } = shop; await page.locator("input:visible").first().fill("buyer@example.com"); await page.waitForTimeout(500);
+    await page.evaluate(`window.__p=[];addEventListener("click",e=>{if(e.isTrusted)__p.push([Math.round(e.timeStamp),e.target.closest("button")?.innerText.slice(0,30)])},true)`);
+    const b = (await page.locator(CONT).first().boundingBox())!, x = b.x + b.width / 2, y = b.y + b.height / 2;
+    await page.touchscreen.tap(x, y);
+    if (how === "continue twice") { await page.waitForTimeout(60); await page.touchscreen.tap(x, y); }
+    else await page.evaluate(`new Promise(d=>{const f=()=>{const b=document.querySelector("[data-lg-pay-confirm]");b&&b.checkVisibility()&&!b.disabled?d():requestAnimationFrame(f)};f()})`).then(() => page.locator("[data-lg-pay-confirm]").first().tap());
+    await page.waitForTimeout(4000);
+    const here = await page.evaluate(`[...document.querySelectorAll("[data-lg-pay-confirm],[data-lg-continue]")].filter(b=>b.checkVisibility()).map(b=>b.innerText+(b.hasAttribute("data-lg-continue")?" (continue)":" (pay)"))`);
+    out = JSON.stringify({ clicks: await page.evaluate("__p"), here, body: (await page.locator("body").innerText()).slice(0, 120), errors: shop.errors });
+  } catch (e) { out = "BROKE " + String(e).slice(0, 300); } finally { await shop.close().catch(() => {}); }
+  process.stdout.write(`\nPROBE ${how} => ${out}\n`);
 }, 60_000);
