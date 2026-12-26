@@ -24,6 +24,7 @@ export const flowEditorScript = `(function () {
   // The native form remains usable in hosts without DOM insertion helpers.
   if (!save || !status || !flow.append || !hostButton.parentNode.after) return;
   var bar = document.createElement('div');
+  if (!bar.append) return;
   bar.className = 'lg-insp-host-save lg-flow-save';
   bar.append(status, save);
   save.textContent = 'Save settings';
