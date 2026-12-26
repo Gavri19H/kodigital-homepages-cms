@@ -400,7 +400,9 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
       const result = await stripe.createPaymentMethod({ elements: group });
       if (result.error || !result.paymentMethod?.id) throw result.error;
       if (!ctx.active() || blocked()) return;
-      {
+      if (draft && draft.pm.card?.funding === result.paymentMethod.card?.funding) draft.pm = result.paymentMethod;
+      else {
+        dropDraft();
         draft = { attemptId: newAttemptId(), pm: result.paymentMethod, method };
       }
     }
@@ -408,7 +410,7 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
     const attemptId = draft.attemptId;
     const funding = draft.pm.card?.funding;
     const intent = draft.intent ??= await postJson<Intent>("stripe/intent", {
-      ...selection, variant_id: ctx.engine.config.funnel_variant_id, attempt_id: attemptId, shown,
+      ...selection, variant_id: ctx.engine.config.funnel_variant_id, attempt_id: attemptId, ...sharedAttempts(quote, dropped), shown,
       labels: { ...labels(prepared), ...attributionLabels(), ...(funding ? { card_funding: funding } : {}) },
     }, { auth: authenticated });
     // This form was replaced while the reply travelled. The new form begins an attempt of its own.
@@ -472,7 +474,7 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
   }
 
   async function pay(method: Method, event?: WalletEvent) {
-    if (complete || !ctx.active() || blocked() || (window as { t92Stuck?: unknown }).t92Stuck) return; // BROKEN ON PURPOSE (T92.2 rows 1, 6)
+    if (busy || complete || awaitingRetry || !ctx.active() || blocked()) return;
     if (method === "digital_wallet" && event && req.mode === "buy" && !proof && !returned) {
       const memory = (ctx.engine as GuardEngine).l9PurchaseMemory;
       memory?.check?.();
@@ -500,7 +502,6 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
       const replaced = expired && problem?.reason === "unpaid";
       const bankDeclined = code === "BANK_DECLINED" || expired && returned?.failed;
       const declined = bankDeclined || isDecline(problem);
-      if (declined) (window as { t92Stuck?: unknown }).t92Stuck = true;
       const reason = code === "PURCHASE_ALREADY_ACTIVE" ? "already_purchased" :
         code === "ACCOUNT_MISSING" || code === "ACCOUNT_INVALID" ? "account_missing" : declined ? "declined" : "technical";
       owned = reason === "already_purchased";
