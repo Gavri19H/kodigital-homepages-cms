@@ -334,7 +334,7 @@ function checklistClient(inspectorV2 = true): string {
         setStep(step, issues.length ? issues.map(function (r) { return r.text; }).join(' · ') : 'done',
           issues.length ? 'open' : 'done', issues.length && issues[0].fix);
       });
-      setStep(3, 'Optional · defaults apply where unset', 'done');
+      setStep(3, ${inspectorV2 ? "'Optional · defaults apply'" : "'Optional · defaults apply where unset'"}, 'done');
       // quotes-tabs/activation.ts:126–146 — only blocks and error-severity problems prevent publishing.
       var blockers = [1, 2, 5].filter(function (step) { return findings[step].length; });
       if (!pf.ok || blockers.length || findings[8].length) {
@@ -365,9 +365,9 @@ function checklistClient(inspectorV2 = true): string {
       read('/api/admin/leadgen/dyn/l8/quotes/' + encodeURIComponent(publicId || requestKey) + '/test-visits?summary=1').then(function (visits) {
         if (version !== checkVersion) return;
         var at = visits && visits.last_reached_offer_at;
-        if (visits && at === null) setStep(7, 'No test visit reached an offer in the last 7 days', 'open');
+        if (visits && at === null) setStep(7, ${inspectorV2 ? "'No test reached an offer (7 days)'" : "'No test visit reached an offer in the last 7 days'"}, 'open');
         else if (typeof at === 'number' && isFinite(at)) {
-          setStep(7, 'Last test visit reached an offer at ' + new Date(at * 1000).toUTCString(), 'done');
+          setStep(7, ${inspectorV2 ? "'Offer reached ' + new Date(at * 1000).toUTCString().slice(5, 22) + ' GMT'" : "'Last test visit reached an offer at ' + new Date(at * 1000).toUTCString()"}, 'done');
         } else setStep(7, unreadable, 'unknown');
         suggest();
       });
