@@ -41,7 +41,7 @@ export const builderDeviceScript = `
 export const editorFontFaces = LEADGEN_FONT_FACE_CSS.Inter ?? "";
 
 export const builderStyles = `
-[data-builder],body:has([data-builder])>:is(#lg-dyn-var-picker,.lg-tpl2-tpl-menu),body:has([data-builder])>.lg-board-guard {
+[data-builder],body:has([data-builder])>:is(#lg-dyn-var-picker,.lg-tpl2-tpl-menu),body:has([data-builder])>.lg-board-guard,body:has([data-builder] #lg-quote-editor)>dialog[data-lg-own-values] {
   --a-bg:#EDF0F4;--a-line:#E4E8EF;--a-ink:#1A1F36;--a-muted:#6B7486;--a-faint:#8A93A3;--a-navy:#1B3A5C;--a-tint:#EAF0F6;
   --a-font:"Inter",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
   --c-primary:var(--a-navy);--c-muted:var(--a-muted);--c-text:var(--a-ink);--c-border:var(--a-line);--c-surface:#fff;
@@ -54,6 +54,11 @@ body:has([data-builder])>.lg-tpl2-tpl-menu{background:white;border-radius:9px;pa
 body:has([data-builder])>:is(#lg-dyn-var-picker,.lg-tpl2-tpl-menu) button,body:has([data-builder])>.lg-board-guard button{
   font:600 12px/1.45 var(--a-font);padding:5px 10px;color:var(--a-navy);background:white;border:1px solid var(--a-line);border-radius:8px;cursor:pointer}
 body:has([data-builder])>.lg-board-guard .btn-primary{background:var(--a-navy);color:white}
+body:has([data-builder] #lg-quote-editor)>dialog[data-lg-own-values]{margin:auto;width:min(460px,92vw);padding:16px 18px;background:white;border:0;border-radius:14px;box-shadow:0 24px 64px rgba(20,28,46,.34)}
+body:has([data-builder] #lg-quote-editor)>dialog[data-lg-own-values]::backdrop{background:rgba(20,28,46,.42)}
+body:has([data-builder] #lg-quote-editor)>dialog[data-lg-own-values] p{margin:0 0 14px}
+body:has([data-builder] #lg-quote-editor)>dialog[data-lg-own-values] button{font:600 12px/1.45 var(--a-font);padding:5px 10px;margin:0 8px 0 0;color:var(--a-navy);background:white;border:1px solid var(--a-line);border-radius:8px;cursor:pointer}
+body:has([data-builder] #lg-quote-editor)>dialog[data-lg-own-values] .btn-primary{background:var(--a-navy);color:white}
 body:has([data-builder])>.lg-tpl2-tpl-menu button{border:0}
 body:has([data-builder])>:is(.lg-tpl2-tpl-menu,#lg-dyn-var-picker) button:hover{background:var(--a-tint)}
 body:has([data-builder])>#lg-dyn-var-picker input{font:400 13px/1.45 var(--a-font);padding:7px 8px;border:1px solid var(--a-line);border-radius:8px}

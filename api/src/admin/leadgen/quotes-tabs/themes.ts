@@ -1846,7 +1846,13 @@ ${v2 ? "    lastEdit[path] = ++editNo;\n" : ""}    // P8-1 F1: pin the funnel AT
   // GONE because the seam already carries those very clicks — never two
   // triggers for one write. value === null (Reset to inherited) deletes the
   // key, mirroring writeThemeValue's own inherit semantics.
-${v2 ? "  document.addEventListener('lg:theme-refusal-gone', function () { setNotice(''); });\n" : ""}  document.addEventListener('lg:palette-draft-change', function (ev) {
+${v2 ? `  document.addEventListener('lg:theme-refusal-gone', function () { setNotice(''); });
+  document.addEventListener('lg:theme-stored', function (ev) {
+    // A saved theme with settings of its own over it can't be drawn as a draft: the one shown stays.
+    if (!ev.detail.draft || !ev.detail.draft.theme_id) { railDraftTheme = ev.detail.draft; }
+    refreshCanvas();
+  });
+` : ""}  document.addEventListener('lg:palette-draft-change', function (ev) {
     var detail = (ev && ev.detail) || null;
     if (detail === null || typeof detail.role !== 'string' || detail.role === '') { return; }
     var value = (detail.value === null || detail.value === undefined) ? null : detail.value;
@@ -1863,8 +1869,7 @@ ${v2 ? "  document.addEventListener('lg:theme-refusal-gone', function () { setNo
   var PRESET_READY_HELP = ${v2 ? "''" : `'Save the current look as a reusable preset from the Themes manager, then apply or delete any preset there. Presets are shared across every funnel.'`};
   var PRESET_FAILED_HELP = ${v2 ? "'Could not load the presets. Reload the page.'" : `'Could not check for saved presets \\u2014 reload the page to try again.'`};
   var PRESET_ZERO_TITLE = 'No presets saved yet \\u2014 create one from the Themes manager first.';
-  var PRESET_AB_READY_TITLE = 'Fork this variant with the picked preset as its theme, then set the traffic split';
-  var PRESET_TICK_MS = 400;
+${v2 ? "" : "  var PRESET_AB_READY_TITLE = 'Fork this variant with the picked preset as its theme, then set the traffic split';\n"}  var PRESET_TICK_MS = 400;
   var PRESET_SLOW_MS = 4000;
   var PRESET_UNKNOWN_LIMIT = 25;
   var presetShown = '';
@@ -1901,7 +1906,7 @@ ${v2 ? "  document.addEventListener('lg:theme-refusal-gone', function () { setNo
     var hasPresets = state === 'ready';
     var title = state === 'failed' ? PRESET_FAILED_HELP : PRESET_ZERO_TITLE;
     if (applyBtn) { applyBtn.disabled = !hasPresets; applyBtn.title = hasPresets ? '' : title; }
-    if (abBtn) { abBtn.disabled = !hasPresets; abBtn.title = hasPresets ? PRESET_AB_READY_TITLE : title; }
+    if (abBtn) { abBtn.disabled = !hasPresets; abBtn.title = hasPresets ? ${v2 ? "''" : "PRESET_AB_READY_TITLE"} : title; }
     if (helpEl) {
       helpEl.textContent = hasPresets ? PRESET_READY_HELP : (state === 'failed' ? PRESET_FAILED_HELP : PRESET_ZERO_HELP);
       // MAJOR-2: the reason is ON SCREEN, not only in a tooltip — and only

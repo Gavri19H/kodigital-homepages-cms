@@ -1748,7 +1748,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   // tabs/themes.ts's THEMES_TAB_SCRIPT uses (MINOR-1), via the shared
   // theme-preset-resolve snippet (see that module's header).
   ${themePresetResolveSnippet(inspectorHost)}
-  ${themeToApplySnippet()}${inspectorHost ? themeTurnSnippet() : ""}
+  ${themeToApplySnippet(inspectorHost)}${inspectorHost ? themeTurnSnippet() : ""}
 
   // R2 P2 tail (item 2) — closes the R7 residual quotes-tabs/themes.ts's own
   // header explicitly flagged as open: this ONE-Save theme path used to drop
@@ -1962,7 +1962,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
           : Promise.resolve({ ok: true, body: null });
       }).then(function (res2) {
         if (!res2.ok) { throw new Error(saveFailureText(res2, 'Theme save')); }
-        if (res2.body !== null) { ${inspectorHost ? "var lateTheme = changedSince(sentTheme, dirtyTheme()); themeDirtyPaths = {}; lateTheme.forEach(function (path) { themeDirtyPaths[path] = 1; }); themeDirty = lateTheme.length > 0; takeThemeReply(res2.body); if (!themeDirty) { themeRefusalGone(); }" : "themeDirty = false; themeDirtyPaths = {};"} renewFrame = true; }
+        if (res2.body !== null) { ${inspectorHost ? "var lateTheme = changedSince(sentTheme, dirtyTheme()); themeDirtyPaths = {}; lateTheme.forEach(function (path) { themeDirtyPaths[path] = 1; }); themeDirty = lateTheme.length > 0; takeThemeReply(res2.body); if (!themeDirty) { themeRefusalGone(); } themeStored();" : "themeDirty = false; themeDirtyPaths = {};"} renewFrame = true; }
         if (res2.body && res2.body.problems) { warned += res2.body.problems.length; }
         return ${inspectorHost ? "variantToo" : "(variantDirty || overridesDirty)"}
           ? putJson('/api/admin/leadgen/variants/' + encodeURIComponent(variantPublicId), ${inspectorHost ? "sentVariant" : "collectPayload()"})
@@ -1972,7 +1972,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         if (!res3.ok) { showMsg('lg-quote-error', saveFailureText(res3, 'Save')); return; }
         if (res3.body !== null) { ${inspectorHost ? `late = changedSince(sentVariant, collectPayload());
           overridesDirty = late.indexOf('frame_overrides_json') !== -1;
-          variantDirty = late.length > (overridesDirty ? 1 : 0);` : "variantDirty = false; overridesDirty = false;"} }
+          variantDirty = late.length > (overridesDirty ? 1 : 0); themeStored();` : "variantDirty = false; overridesDirty = false;"} }
         dirty = ${inspectorHost ? "frameDirty || themeDirty || variantDirty || overridesDirty || !!typedIn" : "false"};
         showMsg('lg-quote-ok', warned > 0 ? 'Saved. ' + warned + ' validation note' + (warned === 1 ? '' : 's') + ' \\u2014 see the Activation tab.' : 'Saved.');
         // 05 5.2 + 14 14.2: a RUN variant PUT recomputes + returns the
@@ -3197,11 +3197,15 @@ ${inspectorHost ? `  // Every answer to a stored theme says what the funnel hold
     if (document.dispatchEvent && typeof Event === 'function') { document.dispatchEvent(new Event('lg:theme-refusal-gone')); } // the automatic write's own (themes.ts)
   }
   window.__lgThemeRefusalGone = themeRefusalGone;
+  // The page's Save stored a theme or a version: the phone in Themes is drawn anew, with what is still unsaved.
+  function themeStored() {
+    if (document.dispatchEvent && typeof CustomEvent === 'function') { document.dispatchEvent(new CustomEvent('lg:theme-stored', { detail: { draft: themeDirty ? shownTheme() : null } })); }
+  }
   // Before the change is taken, so that what it says itself stays.
   ['input', 'change', 'click'].forEach(function (kind) {
     root.addEventListener(kind, function (ev) {
       var el = ev.target;
-      if (el && el.getAttribute && (kind === 'click' ? ['data-role-pick', 'data-role-reset'] : ['data-theme-key', 'data-override-group']).some(function (name) { return el.getAttribute(name) !== null; })) { themeRefusalGone(); }
+      if (el && el.getAttribute && (kind === 'click' ? ['data-role-pick', 'data-role-reset'] : ['data-theme-key', 'data-override-group']).some(function (name) { return el.getAttribute(name) !== null; }) || el && el.id === 'lg-theme-preset-select' && kind === 'change') { themeRefusalGone(); }
     }, true);
   });
   document.addEventListener('lg:palette-draft-change', themeRefusalGone);
@@ -4682,7 +4686,7 @@ ${inspectorHost ? "    if (themeTableIsCurrent()) { takeThemeReply(detail); }\n 
       applyBtn.addEventListener('click', function () {
         var sel = byId('lg-theme-preset-select');
         var themeId = sel ? sel.value : '';
-        if (!themeId) { showMsg('lg-quote-error', 'Pick a preset first.'); return; }
+        if (!themeId) { ${inspectorHost ? "refusedTheme = 'Pick a preset first.'; " : ""}showMsg('lg-quote-error', 'Pick a preset first.'); return; }
         hideMsg('lg-quote-error');
         applyBtn.disabled = true;
         // §4.5-aware: apply to the VARIANT's own override while this arm has
@@ -4734,7 +4738,7 @@ ${inspectorHost ? "    if (themeTableIsCurrent()) { takeThemeReply(detail); }\n 
       abThisBtn.addEventListener('click', function () {
         var sel = byId('lg-theme-preset-select');
         var themeId = sel ? sel.value : '';
-        if (!themeId) { showMsg('lg-quote-error', 'Pick a preset first, then A/B it.'); return; }
+        if (!themeId) { ${inspectorHost ? "refusedTheme = 'Pick a preset first.'; showMsg('lg-quote-error', refusedTheme);" : "showMsg('lg-quote-error', 'Pick a preset first, then A/B it.');"} return; }
         abThisThemeOnTarget(themeId);
       });
     }
