@@ -4614,8 +4614,8 @@ ${allowFallback ? `  redirectUrlEl.addEventListener('input', populateOfferSelect
 
   // As typed: the save refuses what is no whole number from 0. Only an empty box is 100 (a number box hides text: badInput).
   function typedPriority() {
-    if (priorityEl.value !== '') { return Number(priorityEl.value); }
-    return priorityEl.validity && priorityEl.validity.badInput ? 'not a number' : 100;
+    if (priorityEl.value !== '') { return Number(priorityEl.value) || 90; }
+    return priorityEl.validity && priorityEl.validity.badInput ? 'not a number' : 50;
   }
 
   function collectBody() {
