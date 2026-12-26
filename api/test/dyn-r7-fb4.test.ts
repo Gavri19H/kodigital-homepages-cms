@@ -189,7 +189,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
       }
       const modal = page.locator("[data-part-card-confirm]");
       await page.locator("[data-part-card-confirm][open]").waitFor({ state: "attached" });
-      expect(await modal.textContent()).toContain("This screen is live in 1 funnel.");
+      expect(await modal.locator("#lg-add-card-notice").innerText()).toBe("Live in 1 funnel. Visitors see it once you save.");
       expect(await modal.isVisible()).toBe(true);
       expect(await page.locator("[data-outline-qid]").count()).toBe(before);
     };

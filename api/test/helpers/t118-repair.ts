@@ -6,6 +6,8 @@ export const head = groups + " > summary";
 export const tools = "[data-studio-selection-toolbar]";
 export const toolItems = "button,summary,[role=button],a[href],select";
 export const switchInput = "input[type=checkbox],[role=switch]";
+export const liveNotice = "Live in 1 funnel. Visitors see it once you save.";
+export const failedCheck = "Live check failed. Try again.";
 
 // Poll from the parent so a replaced canvas document can't satisfy the
 // check with the old Layers selection or the inspector's default value.
@@ -33,16 +35,17 @@ export function textPlacement({frame,report}:{frame:string;report:boolean}) {
 }
 
 export type Surface = {
-  kind: "parts" | "tools" | "menu";
+  kind: "parts" | "tools" | "menu" | "live";
   root: string;
   items: string;
   phone?: string;
 };
+export const liveView: Surface = {kind:"live",root:"[data-part-card-confirm]",items:"button,[role=button],a[href]"};
 
 // Text ranges catch a second line even when the button itself has a fixed
 // height. Compare with the clipping ancestors before judge tries scrolling.
 export async function review(page: Page, view: Surface): Promise<Finding[]> {
-  const { issues, names } = await page.evaluate(({view,groups,head,switchInput}) => {
+  const { issues, names } = await page.evaluate(({view,groups,head,switchInput,liveNotice}) => {
     const win = globalThis as any, doc = win.document, root = doc.querySelector(view.root);
     const issues: Finding[] = [], names: string[] = [];
     function fail(rule:string, what:string, value:unknown) {
@@ -61,15 +64,32 @@ export async function review(page: Page, view: Surface): Promise<Finding[]> {
     // viewport and actual clipping ancestors, including for nested labels.
     function checkEdges(e:any,name:string) {
       const r=box(e);
-      if (r.left < -1 || r.right > win.innerWidth+1 || view.kind==="tools" && (r.top < -1 || r.bottom > win.innerHeight+1))
+      if (r.left < -1 || r.right > win.innerWidth+1 || (view.kind==="tools" || view.kind==="live") && (r.top < -1 || r.bottom > win.innerHeight+1))
         fail("Phone and computer","cut at window",[name,r]);
       for (let p=e.parentElement; p && p!==doc.body; p=p.parentElement) {
+        // A modal is painted in the top layer, outside the library's clip.
+        if (view.kind==="live" && p===root.parentElement) break;
         const s=css(p), b=box(p);
         if ((s.overflowY!=="visible" && (r.top<b.top-1 || r.bottom>b.bottom+1)) ||
             (s.overflowX!=="visible" && (r.left<b.left-1 || r.right>b.right+1))) {
           fail("Phone and computer","cut at edge",[name,r,b]);
           break;
         }
+      }
+    }
+    if (view.kind==="live") {
+      const notice=all("#lg-add-card-notice")[0];
+      const words=notice?.innerText.trim().replace(/\s+/g," ");
+      if (words!==liveNotice) fail("Words","live question",root.innerText);
+      const actions=items.map(e=>e.innerText.trim());
+      if (items.length!==2 || !items.some(e=>e.matches("[data-part-card-cancel]")) ||
+          !items.some(e=>e.matches("[data-part-card-accept]")) || items.some(e=>e.disabled))
+        fail("Controls","expected cancel and confirm",actions);
+      checkEdges(root,"live question");
+      if (notice) {
+        checkEdges(notice,words);
+        if (items.some(e=>box(e).top<box(notice).bottom-1))
+          fail("Layout","actions must follow question",[box(notice),items.map(box)]);
       }
     }
     if (view.kind==="tools") {
@@ -148,6 +168,15 @@ export async function review(page: Page, view: Surface): Promise<Finding[]> {
         const first=box(items[0]);
         if (Math.abs((r.top+r.bottom-first.top-first.bottom)/2)>2)
           fail("Layout","tools on separate rows",[name,r,first]);
+      } else if (view.kind==="live") {
+        const first=box(items[0]);
+        if (Math.abs(r.top-first.top)>1 || Math.abs(r.height-first.height)>1)
+          fail("Phone and computer","live buttons on separate rows",[first,r]);
+        const s=css(e), main=e.matches("[data-part-card-accept]");
+        if (s.borderRadius!=="7px" || (main
+          ? s.backgroundColor!=="rgb(27, 58, 92)" || s.color!=="rgb(255, 255, 255)"
+          : s.backgroundColor!=="rgb(255, 255, 255)" || !parseFloat(s.borderTopWidth)))
+          fail("Look","live button",[name,s.borderRadius,s.backgroundColor,s.color,s.borderTopWidth]);
       } else {
         const list=box(root);
         if (r.left<list.left-1 || r.right>list.right+1 || r.top<list.top-1 || r.bottom>list.bottom+1)
@@ -189,8 +218,8 @@ export async function review(page: Page, view: Surface): Promise<Finding[]> {
       }
     }
     return {issues,names};
-  },{view,groups,head,switchInput});
-  const shared=await judge(page,{root:view.root});
+  },{view,groups,head,switchInput,liveNotice});
+  const shared=await judge(page,{root:view.root,fits:view.kind==="live"});
   return [...issues, ...twice(names), ...shared.filter(f=>!(view.kind==="tools" &&
     f.rule==="Phone and computer" && f.says.startsWith("stands past the edge: ")))];
 }
