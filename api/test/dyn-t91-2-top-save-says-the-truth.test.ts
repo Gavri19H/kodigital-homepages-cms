@@ -13,7 +13,7 @@ import { API, choose, control, option, parts, picked, picture, rows, settings, s
 
 const T = 120_000;
 const NAME = "fn-board/name-and-activity/name", FILLS = "theme-progress/style/fills-by", OAK = "scr-connections/web-address/name";
-const SUCCESS = /^\W*((all|your|the)\s+)*((changes|funnel|settings|everything)\s+)?((is|are|was|were)\s+)?(saved|stored)\b/i;
+const SUCCESS = /^\W*((all|your|the)\s+)*((changes|funnel|settings|everything)\s+)?((is|are|was|were)\s+)?(saved|stored)\b(?!\s+themes?\b)/i; // "Saved themes" is a menu entry
 const UNSAVED = /unsaved|\bnot\s+(\w+\s+)?(saved|stored)|n['’]t\s+(\w+\s+)?(saved|stored)|still\s+(has|have|needs?|to)\b/i;
 let kit: Kit;
 beforeAll(async () => { if (process.env.HAND_PICTURES) mkdirSync(process.env.HAND_PICTURES, { recursive: true }); kit = await startKit(); }, 60_000);
@@ -70,7 +70,7 @@ async function open(name: string): Promise<Win> {
   await page.getByLabel("Address", { exact: true }).filter({ visible: true }).last().fill("https://post.example/in");
   await tap(page, "button", /^\s*Done\s*$/);
   await ownSave.D!(w);
-  if (names(w).join() !== "Pine") throw new Error("set-up: Pine is not stored: " + JSON.stringify({ area: area(w), writes: w.writes }).slice(0, 900));
+  if (names(w).join() !== "Pine") throw new Error("set-up: Pine is not stored: " + JSON.stringify({ area: area(w, "connectors"), writes: w.writes }).slice(0, 900));
   await board(w);
   w.writes.length = 0; w.moments.length = 0; w.asked.length = 0;
   await page.waitForTimeout(300);
@@ -90,11 +90,11 @@ function holdNext(w: Win, which: Hold["which"]): Hold {
 
 /* ---------- the store ---------- */
 
-const area = (w: Win): Obj => { const r = rows(kit, "SELECT s.json FROM leadgen_dyn_quote_settings s JOIN leadgen_quotes q ON q.id = s.quote_id WHERE q.public_id = ? AND s.area = 'connectors'", w.quote)[0]; return r ? JSON.parse(r.json) : {}; };
-const names = (w: Win) => ((area(w).connectors ?? []) as Obj[]).map(c => String(c.name));
-const theme = (w: Win) => String(rows(kit, "SELECT theme_json FROM leadgen_funnels WHERE public_id = ?", w.funnel)[0]!.theme_json ?? "");
+const area = (w: Win, name: string): Obj => { const r = rows(kit, "SELECT s.json FROM leadgen_dyn_quote_settings s JOIN leadgen_quotes q ON q.id = s.quote_id WHERE q.public_id = ? AND s.area = ?", w.quote, name)[0]; return r ? JSON.parse(r.json) : {}; };
+const names = (w: Win) => ((area(w, "connectors").connectors ?? []) as Obj[]).map(c => String(c.name));
 const quoteName = (w: Win) => String(rows(kit, "SELECT quote_name FROM leadgen_quotes WHERE public_id = ?", w.quote)[0]!.quote_name);
-const stepsPassed = (w: Win) => /step/i.test(JSON.stringify(JSON.parse(theme(w) || "{}")?.dyn?.progress ?? JSON.parse(theme(w) || "{}")).match(/"fill[^,}]*/i)?.[0] ?? "");
+const theme = (w: Win) => String(rows(kit, "SELECT theme_json FROM leadgen_funnels WHERE public_id = ?", w.funnel)[0]!.theme_json ?? "");
+const stepsPassed = (w: Win) => /steps_passed/.test(JSON.stringify(area(w, "progress")) + theme(w));
 const store = (w: Win) => ({ quote: quoteName(w), connectors: names(w), steps: stepsPassed(w) });
 
 /* ---------- the changes, by hand ---------- */
@@ -139,7 +139,8 @@ const ownSave: Record<string, (w: Win) => Promise<void>> = {
 
 let baseline: string[] = [];
 const news = (w: Win, m: Moment) => m.lines.filter(l => !baseline.includes(l));
-interface Said { success: string[]; unqualified: string[]; unsaved: string[]; saved: boolean }
+/** `saved`: 'Saved.' stands there and nothing says something is unsaved; `fresh`: it was written or shown by this press. */
+interface Said { success: string[]; unqualified: string[]; unsaved: string[]; saved: boolean; fresh?: boolean }
 /** What stood in the window from `since` on. */
 function said(w: Win, since: number): Said {
   const all = w.moments.filter(m => m.at >= since), success = new Set<string>(), unsaved = new Set<string>(), unqualified = new Set<string>();
@@ -150,14 +151,20 @@ function said(w: Win, since: number): Said {
     run = yes.length && !no.length ? run + 1 : 0;
     if (run >= 3) yes.forEach(l => unqualified.add(l));
   }
-  return { success: [...success], unqualified: [...unqualified], unsaved: [...unsaved], saved: [...unqualified].some(l => /^\W*saved\W*$/i.test(l)) };
+  return { success: [...success], unqualified: [...unqualified], unsaved: [...unsaved], saved: [...unqualified].some(l => /^\W*Saved\.\s*$/.test(l)) }; // with its full stop: "Saved" is an area's own word
 }
 async function top(w: Win, wait = 2500): Promise<Said> {
   await w.page.waitForTimeout(200);
+  // An older 'Saved.' may still stand there: it counts only when something wrote or showed it again.
+  await w.page.evaluate(() => {
+    const g = globalThis as any; g.__fresh = false; g.__watch?.disconnect();
+    g.__watch = new g.MutationObserver((all: any[]) => { for (const m of all) for (const e of [m.target.nodeType === 3 ? m.target.parentElement : m.target, ...m.addedNodes]) if (e && /^\s*Saved\.\s*$/.test(e.textContent)) g.__fresh = true; });
+    g.__watch.observe(g.document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+  });
   const since = Date.now();
   await w.page.locator("#lg-variant-save").click();
   await w.page.waitForTimeout(wait);
-  const what = said(w, since);
+  const what: Said = { ...said(w, since), fresh: await w.page.evaluate(() => (globalThis as any).__fresh === true) };
   console.log("T91.2", w.name, "TOP says", JSON.stringify(what), "| there now:", JSON.stringify(news(w, w.moments.at(-1)!)), "| sent:", JSON.stringify(w.writes.map(x => `${x.method} ${x.path} ${x.status} ${x.body.slice(0, 120)}`)), "| store:", JSON.stringify(store(w)));
   return what;
 }
@@ -167,14 +174,14 @@ const run = (name: string, row: string, go: (w: Win) => Promise<void>) => it(`${
   try { await go(w); } finally { w.hold?.release(); w.stay = false; await w.page.context().close(); }
 }, T);
 /** Nothing of the change went out: no write holds it, and the store is as it was. */
-const untouched = (w: Win, before: Obj) => ({ store: JSON.stringify(store(w)) === JSON.stringify(before), sent: w.writes.filter(x => /Oak|Elm|steps?_?passed|"fill[^"]*":"step/i.test(x.body) || /connectors|\/theme$/.test(x.path)).map(x => `${x.method} ${x.path}`) });
+const untouched = (w: Win, before: Obj) => ({ store: JSON.stringify(store(w)) === JSON.stringify(before), sent: w.writes.filter(x => /Oak|Elm|steps_passed/i.test(x.body) || /connectors|\/theme$|\/progress$/.test(x.path)).map(x => `${x.method} ${x.path}`) });
 const NOTHING = { store: true, sent: [] };
 
 describe("T91.2 The funnel page's Save", () => {
   run("row 1", "row 1: TOP before opening any tab says 'Saved.'", async w => {
     const s = await top(w);
     await picture(w.page, "2-saved-1280");
-    expect(s).toMatchObject({ saved: true, unsaved: [] });
+    expect(s).toMatchObject({ saved: true, fresh: true, unsaved: [] });
   });
 
   for (const which of ["C", "P", "D"] as const) describe(which, () => {
@@ -210,7 +217,7 @@ describe("T91.2 The funnel page's Save", () => {
       await ownSave[which]!(w);
       // The area's own word of success has to be gone or older: only what stands there from TOP's press on counts.
       const s = await top(w);
-      expect.soft(s, "TOP").toMatchObject({ saved: true, unsaved: [] });
+      expect.soft(s, "TOP").toMatchObject({ saved: true, fresh: true, unsaved: [] });
       await board(w);
       expect.soft(await stands[which](w), "after a reload").toBe(true);
       expect.soft(store(w)).toMatchObject(which === "C" ? { connectors: ["Oak"] } : which === "D" ? { connectors: ["Elm"] } : { steps: true });
@@ -262,6 +269,6 @@ describe("T91.2 The funnel page's Save", () => {
   run("row 9", "row 9: C changed back to Pine, TOP says 'Saved.'", async w => {
     await change.C(w); await type(w.page, OAK, "Pine");
     expect(await oak(w).inputValue()).toBe("Pine");
-    expect(await top(w)).toMatchObject({ saved: true, unsaved: [] });
+    expect(await top(w)).toMatchObject({ saved: true, fresh: true, unsaved: [] });
   });
 });

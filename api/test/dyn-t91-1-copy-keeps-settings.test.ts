@@ -90,9 +90,10 @@ async function place(): Promise<{ at: Place; page: Page }> {
   for (const f of [A, B]) {
     await page.goto(`${editor}/admin/leadgen/quotes/${q.public_id}/edit?funnel=${f.public_id}`);
     const H = "theme-header/header/";
-    await settings(page, "theme-header", "Header", H + "counter-total");
+    await settings(page, "theme-header", "Header", H + "show-the-header"); // the others only stand there while it is on
     const on = control(page, H + "show-the-header").locator("input");
     if (!await on.isChecked()) await control(page, H + "show-the-header").locator("label, input").first().click();
+    await control(page, H + "counter-total").waitFor();
     await choose(page, H + "logo", "Site logo (default)"); await choose(page, H + "alignment", "Centre");
     await choose(page, H + "screen-counter-today-s-progress-counter-shown-in-the-header", "Step 5 of 52"); await type(page, H + "counter-total", "9");
     await settings(page, "theme-progress", "Style", "theme-progress/style/style");
