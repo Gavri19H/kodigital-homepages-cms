@@ -64,7 +64,7 @@ it("tells parts apart that have the same name and words", () => {
     { type: "CardPanel", question_id: "c", children: [text("t3", "Inside"), bars("v3")] }, { type: "Rating", question_id: "r3", props: { stars: 5 } },
   ]);
   const said = Object.fromEntries(drawn.map(row => [row.id, row.text]));
-  expect([said.v2, said.v3]).toEqual([said.v1 + " 2", said.v1 + " 3"]);
-  expect([said.t1, said.t2, said.r1, said.r2, said.r3]).toEqual(["Text One", "Text Two", "Stars 5", "Stars 4", "Stars 5 2"]);
+  expect([said.v2, said.v3]).toEqual([said.v1 + " · no. 2", said.v1 + " · no. 3"]);
+  expect([said.t1, said.t2, said.r1, said.r2, said.r3]).toEqual(["Text One", "Text Two", "Stars 5", "Stars 4", "Stars 5 · no. 2"]);
   expect(new Set(Object.values(said)).size).toBe(drawn.length);
 });
