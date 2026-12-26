@@ -243,7 +243,7 @@ async function preparePrice(env: Env, selection: Selection, deadline: number) {
     regularCents = later.price;
   }
   const { expectedFirstCharge } = buildSubscriptionParams({
-    ...plans, trialDays: oneTap ? undefined : plans.trialDays,
+    ...plans, trialDays: undefined,
     couponId: listItem?.provider_ref, isFirstTime: !regularPriceOnly, checkout: {},
     static: offer.label_settings, userId: "",
   });
@@ -253,7 +253,7 @@ async function preparePrice(env: Env, selection: Selection, deadline: number) {
     // The typed sale price is what the operator expects the coupon to leave. The coupon itself decides.
     amountCents: expectedFirstCharge.amount ?? await couponTotal(env, offer, listItem!.provider_ref, plans.plan.price, plans.plan.currency, deadline),
     currency: expectedFirstCharge.currency.toLowerCase(), planType: useAppPeriod ? plans.planType : offerPlanType,
-    ...(regularCents !== undefined && { regularCents: offer.payment_settings?.plan_source === "app_account" ? product.regular_cents : regularCents }),
+    ...(regularCents !== undefined && { regularCents }),
     ...(names.includes("renewal") && plans.renewalPlan && { renewalCents: plans.renewalPlan.price }),
   };
 }
