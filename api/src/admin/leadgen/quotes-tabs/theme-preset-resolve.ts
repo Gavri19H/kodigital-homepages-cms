@@ -430,7 +430,7 @@ ${quoteEditor ? `        text.textContent = !has ? "Replace this funnel's own th
         }
         if (has && themeId) {
           button('Keep them', 'btn-primary', Object.assign({}, theme, data.own));
-          button('Take the theme as it is', 'btn-outline', theme);
+          button('${quoteEditor ? "Leave them out" : "Take the theme as it is"}', 'btn-outline', theme);
         } else {
           button('Cancel', '${quoteEditor ? "btn-outline" : "btn-primary"}', null);
           button(has ? 'Remove them' : 'Replace it', '${quoteEditor ? "btn-primary" : "btn-outline"}', theme);

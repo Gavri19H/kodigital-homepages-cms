@@ -569,7 +569,7 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder] #lg-quote-editor #lg-theme-advanced{margin:4px 0;padding:0 5px 4px;border:solid #EEF1F6;border-width:1px 0}
 [data-builder] #lg-quote-editor #lg-theme-advanced .form-help{margin-top:3px}
 [data-builder] #lg-quote-editor #lg-theme-advanced [data-refused=true]{color:#C0392B}
-[data-builder] #lg-quote-editor .lg-pick-act{display:block;width:100%;min-height:0;padding:3px 5px;border:0;border-radius:6px;background:none;color:var(--a-ink);font:400 11.5px/17px var(--a-font);text-align:left;overflow-wrap:anywhere;box-shadow:none;outline-offset:-2px}
+[data-builder] #lg-quote-editor .lg-pick-act{display:block;width:100%;min-height:0;padding:4px 7px;border:0;border-radius:6px;background:none;color:var(--a-ink);font:400 11.5px/17px var(--a-font);text-align:left;overflow-wrap:anywhere;box-shadow:none;outline-offset:-2px}
 [data-builder] #lg-quote-editor .lg-pick-act:hover{background:var(--a-tint);box-shadow:none}
 [data-builder] #lg-quote-editor .lg-pick-act[aria-checked=true]{background:var(--a-navy);color:#fff}
 @media(max-width:899px){
