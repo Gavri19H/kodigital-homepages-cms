@@ -4,7 +4,7 @@ import type { Account, SignUpEngine } from "../../l11/client/account";
 import type { PublicConnectorsPlan } from "../../l11/shared/project";
 import type { PaymentLook } from "./ui";
 import {
-  PAYMENT_FAILED, PAYMENT_FORM_FAILED, PAYMENT_INFO_ADDED, PAYMENT_RETRIED, confirmingAttempts, currentAccount, reportOnce, runtime, STRIPE_JS_URL,
+  PAYMENT_FAILED, PAYMENT_FORM_FAILED, PAYMENT_INFO_ADDED, PAYMENT_RETRIED, currentAccount, reportOnce, runtime, sharedAttempts, STRIPE_JS_URL,
   type Checkout, type PaymentSuccessExtra, type SavedAttempt, type StripeBankReturn, type StripeReceipt, type StripeServices,
 } from "./common";
 import { PAY_ATTEMPT, PAY_RETURN, PAY_SECTION } from "../shared/bank-return";
@@ -37,7 +37,7 @@ function attributionLabels() {
 const provider = "stripe";
 type Method = SavedAttempt["paymentMethod"];
 type Acquisition = "first" | "returning" | "unknown";
-type StripeError = { type?: string; code?: string; message?: string };
+type StripeError = { type?: string; code?: string; message?: string; reason?: string };
 type WalletMethods<T> = Partial<Record<"applePay" | "googlePay" | "paypal", T>>;
 type WalletEvent = {
   availablePaymentMethods?: WalletMethods<boolean> | null;
@@ -342,7 +342,7 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
       paymentMethod: confirmed.attempt.paymentMethod, cardFunding: receipt.cardFunding ?? confirmed.attempt.cardFunding,
       predictedValue: predictedValue(prepared, amount), contentName: "plan_" + planType,
     };
-    await reportOnce(quote, confirmed.attempt.attemptId, replay => {
+    await reportOnce(quote, confirmed.attempt, replay => {
       complete = true;
       proof = undefined;
       draft = undefined;
@@ -382,7 +382,7 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
     const attemptId = draft.attemptId;
     const funding = draft.pm.card?.funding;
     const intent = draft.intent ??= await postJson<Intent>("stripe/intent", {
-      ...selection, variant_id: ctx.engine.config.funnel_variant_id, attempt_id: attemptId, confirming: confirmingAttempts(quote),
+      ...selection, variant_id: ctx.engine.config.funnel_variant_id, attempt_id: attemptId, ...sharedAttempts(quote),
       ...(req.amountCents !== undefined && { shown: { amountCents, currency } }),
       labels: { ...labels(prepared), ...attributionLabels(), ...(funding ? { card_funding: funding } : {}) },
     }, { auth: authenticated });
@@ -458,15 +458,17 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
       const problem = error as StripeError | null;
       const code = problem?.code;
       const expired = code === "FINALIZE_GONE";
+      // Another tab replaced this attempt before it was paid.
+      const replaced = expired && problem?.reason === "unpaid";
       const bankDeclined = code === "BANK_DECLINED" || expired && returned?.failed;
       const declined = bankDeclined || isDecline(problem);
       const reason = code === "PURCHASE_ALREADY_ACTIVE" ? "already_purchased" :
         code === "ACCOUNT_MISSING" || code === "ACCOUNT_INVALID" ? "account_missing" : declined ? "declined" : "technical";
       owned = reason === "already_purchased";
-      const terminal = owned || code === "FINALIZE_NOT_OWNER" || expired;
+      const terminal = owned || code === "FINALIZE_NOT_OWNER" || expired && !replaced;
       const message = text(bankDeclined ? "bank_declined" : declined ? "declined" :
         // After the confirmation the price sentence would be untrue: it says nothing was charged.
-        proof && code === "PLANS_UPSTREAM" ? "finalize_failed" : services.paymentErrorKey(code, proof ? "finalize_failed" : "technical"));
+        proof && code === "PLANS_UPSTREAM" ? "finalize_failed" : services.paymentErrorKey(replaced ? "ATTEMPT_SUPERSEDED" : code, proof ? "finalize_failed" : "technical"));
       if (proof && !declined && !expired) {
         // A missing receipt is not evidence of a failed charge. Only recheck this attempt.
         awaitingRetry = true;
@@ -483,14 +485,14 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
         });
         return;
       }
-      if (declined || terminal || code === "ATTEMPT_SUPERSEDED") {
+      if (declined || terminal || replaced || code === "ATTEMPT_SUPERSEDED") {
         const id = draft?.attemptId ?? proof?.attempt.attemptId;
-        if (id) { clearAttempt(quote, id); clearBankToken(quote, id); }
+        if (id) { clearAttempt(quote, id); clearBankToken(quote, id, declined); }
         draft = undefined;
         proof = undefined;
       }
       if (ctx.active()) event?.paymentFailed?.({ reason: "fail", message });
-      report(message, reason, method, bankDeclined ? ctx.remount : terminal ? undefined : () => {
+      report(message, reason, method, bankDeclined || replaced && returned ? ctx.remount : terminal ? undefined : () => {
         if (proof || draft) void pay(method);
         else showMethods();
       }, submitted);
