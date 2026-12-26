@@ -292,7 +292,8 @@ body:has([data-builder-studio]) :is(.studio-confirm,.studio-reason,[data-insp-li
 [data-builder-studio] #lg-studio-canvas{padding:0;border:0;position:relative;overflow:clip;max-height:none;background:#fff;border-radius:0}
 [data-builder-studio] #lg-studio-canvas-frame{position:relative;transform-origin:top center}
 [data-builder-studio] .studio-canvas-controls{position:relative;width:100%;flex:none;display:flex;align-items:center;justify-content:center;gap:8px;height:29px}
-[data-builder-studio] [data-studio-selection-toolbar]{display:contents}
+[data-builder-studio] [data-studio-selection-toolbar]{display:flex;align-items:center;gap:4px;min-width:0}
+[data-builder-studio] [data-studio-selection-toolbar]:not(:has([data-toolbar-cluster]:not([hidden]),[data-add-question]:not([hidden]))){display:none}
 [data-builder-studio] .builder-desk:has(.studio-play-host,[data-studio-canvas][hidden]) :is([data-studio-selection-toolbar],[data-toolbar-problems]),
 [data-builder-studio] .builder-desk [data-toolbar-problems]:empty{display:none}
 [data-builder-studio] .builder-desk [data-toolbar-problems]{max-width:100%;overflow-wrap:anywhere;color:#C0392B}
@@ -305,7 +306,7 @@ body:has([data-builder-studio]) :is(.studio-confirm,.studio-reason,[data-insp-li
  [data-builder-studio] .studio-canvas-controls{flex-wrap:wrap;row-gap:4px;height:auto;min-height:29px}
  [data-builder-studio] .studio-canvas-controls .studio-canvas-switch{height:29px}
  [data-builder-studio] .studio-canvas-controls [data-studio-selection-toolbar]:where(:has([data-toolbar-cluster=choice]:not([hidden]),[data-add-question]:not([hidden]))){
-   display:flex;flex:0 0 100%;flex-wrap:nowrap;min-width:0;align-items:center;justify-content:center;gap:4px 8px;background:var(--a-bg)}
+   display:flex;flex:0 0 100%;flex-wrap:nowrap;min-width:0;align-items:center;justify-content:center;gap:4px;background:var(--a-bg)}
  [data-builder-studio] .studio-canvas-controls [data-toolbar-cluster=choice]{flex-wrap:nowrap;justify-content:center}
 }
 [data-builder-studio] .studio-outline{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;padding:0}

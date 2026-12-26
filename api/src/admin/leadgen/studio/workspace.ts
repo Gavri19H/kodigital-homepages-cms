@@ -207,8 +207,10 @@ window.__studio.more = { add: function (entry) {
   function showName() {
     full.textContent = name.value;
     full.hidden = name.scrollWidth <= name.clientWidth;
+    name.title = full.hidden ? 'Section*' : name.value;
   }
   menu.addEventListener('toggle', function () { if (menu.open) showName(); });
+  showName();
   name.addEventListener('input', showName);
   if (window.ResizeObserver) new ResizeObserver(showName).observe(name);
   var chip = bar.querySelector('[data-studio-usage]');

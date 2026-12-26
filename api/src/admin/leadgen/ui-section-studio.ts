@@ -9776,6 +9776,8 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     var frame = canvasFrameEl();
     var doc = canvasFrameDoc();
     if (!frame || !doc || !doc.body) { return; }${inspector ? `
+    // Once mounted, the preview owns both the scaled height and scroll extent.
+    if (frame.studioFit) { frame.studioFit(); return; }
     // A centred section needs the Preview device height before measuring, even after a taller draft.
     if (doc.querySelector('[data-lg-vertical="center"]')) { frame.style.height = 'max(320px,75vh)'; }` : ""}
     var h = doc.body.scrollHeight || 0;

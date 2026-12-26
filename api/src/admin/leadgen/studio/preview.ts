@@ -251,6 +251,19 @@ export const module = {
       if (!frame || !frame.offsetWidth) return;
       var doc = frame.contentDocument;
       if (!doc || !doc.body) return;
+      // Keep the scrollable extent until the final scaled height is known.
+      // Otherwise forcing layout at the device minimum clamps the scroll
+      // position before the page has even been measured.
+      var host = frame === canvas ? surface : editor;
+      var previous = host.style.minHeight;
+      host.style.minHeight = host.offsetHeight + 'px';
+      try {
+        measureFrame(frame, doc);
+      } finally {
+        host.style.minHeight = previous;
+      }
+    }
+    function measureFrame(frame, doc) {
       var minimum = 320;
       if (frame === canvas) {
         // Measure from the device's CSS height. A 100vh theme root would
@@ -608,6 +621,7 @@ export const module = {
     }
     if (editorFrame) {
       fitEditorDocument();
+      editorFrame.studioFit = function () { fitFrame(editorFrame); };
       editorFrame.addEventListener('load', fitEditorDocument);
     }
     if (window.ResizeObserver) {
