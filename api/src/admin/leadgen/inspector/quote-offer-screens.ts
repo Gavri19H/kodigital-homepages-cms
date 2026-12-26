@@ -84,12 +84,13 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
   }
   function entry(id) { return document.querySelector('[data-insp-entry="' + id + '"]'); }
   function control(id) { return document.querySelector('[data-insp-control="' + id + '"]'); }
-  function say(id, message) {
+  function say(id, message, target) {
     var row = control(id);
     if (!row) return;
     var note = row.querySelector('[data-fo-note]');
     if (!message) { if (note) note.parentNode.removeChild(note); return; }
-    if (!note) { note = make('p', { 'class': 'form-help', 'data-fo-note': '', role: 'status' }); row.appendChild(note); }
+    if (!note) { note = make('p', { 'class': 'form-help', 'data-fo-note': '', role: 'status' }); }
+    if (note.parentNode !== (target || row)) (target || row).appendChild(note);
     note.textContent = message;
   }
   function current() { return inspector.screens && inspector.screens.current ? inspector.screens.current() : null; }
@@ -387,9 +388,15 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
   inspector.readonly('test-link.url', function () { return testLink ? testLink.url : undefined; });
   var LINK = 'scr-test-links/content/';
   function input(id) { var r = control(LINK + id); return r && r.querySelector('input, select'); }
-  function copyUrl(url, id) {
-    function byHand() { say(id, 'Could not copy; select the link and copy it.'); }
-    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(function () { say(id, 'Copied.'); }, byHand);
+  function copyUrl(url, site, group) {
+    var currentLink = testLink;
+    function report(message) {
+      if (testLink === currentLink) say(LINK + 'test-link', message, group);
+    }
+    function byHand() { report('Could not copy; select the link and copy it.'); }
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(function () {
+      report(site ? 'Copied ' + site : 'Copied.');
+    }, byHand);
     else byHand();
   }
   // R7-341: the field shows the first active site's link; every other site stands under it.
@@ -403,14 +410,15 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
     if (list) list.parentNode.removeChild(list);
     if (!links.length) return;
     list = make('div', { 'data-fo-sites': '' });
-    links.forEach(function (link) {
+    links.forEach(function (link, index) {
       var label = make('label', { 'class': 'form-label' }, link.site), field = make('input', { 'class': 'form-input', type: 'url', readonly: '' });
       var copy = make('button', { type: 'button', 'class': 'btn btn-sm btn-secondary' }, 'Copy link');
       field.value = link.url;
-      copy.addEventListener('click', function () { copyUrl(link.url, LINK + 'test-link'); });
-      label.appendChild(field);
       var group = make('div', { 'class': 'form-group' });
+      copy.addEventListener('click', function () { copyUrl(link.url, link.site, group); });
+      label.htmlFor = field.id = 'lg-test-site-' + index;
       group.appendChild(label);
+      group.appendChild(field);
       group.appendChild(copy);
       list.appendChild(group);
     });
@@ -485,7 +493,8 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
     var id = ctx.controlId;
     if (['Copy', 'Copy link'].includes(String(ctx.caption).trim())) {
       if (!testLink) return say(id, 'Make a test link first.');
-      return copyUrl(testLink.url, LINK + 'test-link');
+      var first = testLink.links && testLink.links[0];
+      return copyUrl(testLink.url, first && first.site);
     }
     var mark = input('mark-as-a-test-visit'), fresh = input('start-fresh-clear-saved-progress-answers-and-timers'), offer = input('force-a-product-offer');
     var body = { quote: quote, mark: !!(mark && mark.checked) };

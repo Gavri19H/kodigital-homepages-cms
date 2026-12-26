@@ -1,7 +1,7 @@
 import { escapeHtml } from "../../../templates/layout";
 import { registerDynQuoteTab } from "../slots";
 
-const FLOW_SCRIPT = `(function () {
+const flowScript = (v2: boolean) => `(function () {
   var root = document.querySelector('[data-l12-flow]');
   if (!root) return;
   function find(selector) { return root.querySelector(selector); }
@@ -88,7 +88,8 @@ const FLOW_SCRIPT = `(function () {
     var group = document.importNode(find('[data-l12-site-template]').content, true);
     var input = group.querySelector('input');
     var copy = group.querySelector('button');
-    var note = group.querySelector('[data-l12-copied]');
+    var note = group.querySelector('[data-l12-copied]');${v2 ? `
+    input.parentNode.firstChild.nodeValue = site.domain;` : ""}
     var path = site.slug ? '/lg/' + encodeURIComponent(site.slug) : '/lg';
     function update() {
       input.value = screen.value ? 'https://' + site.domain + path + '?lg_screen=' + encodeURIComponent(screen.value) : '';
@@ -711,6 +712,7 @@ export function registerL12FlowTab(): void {
     </div>
   </template>
 </section>`,
-    script: FLOW_SCRIPT,
+    script: flowScript(true),
+    classicScript: flowScript(false),
   });
 }

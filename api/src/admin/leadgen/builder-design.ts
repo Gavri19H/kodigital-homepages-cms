@@ -777,13 +777,14 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
   }
   & .lg-test-links{
     & >[data-insp-control]:not([hidden]), & .lg-insp-buttons{display:contents}
-    & [data-insp-type=btns]>.form-label, & [data-insp-readonly]>.form-help{display:none}
+    & [data-insp-type=btns]>.form-label, & [data-insp-readonly]>.form-help:not([data-fo-note]){display:none}
     & .lg-insp-buttons>button:first-child{grid-area:1/1/2/-1;justify-self:start}
     & [data-insp-type=btns]>[data-fo-note]{grid-row:2}
     & [data-insp-readonly]>.form-label{grid-area:3/1/4/-1}
     & [data-insp-input]{grid-area:4/1}
     & .lg-insp-buttons>button:last-child{grid-area:4/2}
-    & [data-fo-sites]{grid-column:1/-1}
+    & [data-insp-readonly]>[data-fo-note]{grid-row:5}
+    & [data-fo-sites], & [data-fo-sites] .form-label{grid-column:1/-1}
   }
   & [data-insp-entry=fn-visits] [data-insp-control]:has(>[data-insp-widget-slot="funnel-board"]):not([data-insp-unavailable]){display:none}
   & [data-insp-entry=fn-visits] [data-l12-flow] :is([data-l12-part=ads],[data-l12-part=codes]){display:none}
@@ -815,7 +816,7 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
   & [data-l12-show] [data-l12-rule] select[name=rule_field]{flex-basis:155px}
   & [data-l12-rule-choices]{flex-basis:100%}
   & [data-l12-link]{padding:8px;margin-bottom:8px}
-  & :is([data-l12-site-links],[data-fo-sites]) .form-group{
+  & [data-l12-site-links] .form-group{
     row-gap:3px;
     & label{display:contents}
     & input{grid-area:2/1}
