@@ -255,7 +255,7 @@ export function sectionRowToApi(row: LeadgenSectionRow) {
   return {
     ...legacy,
     image_json: parseJsonColumn(row.image_json),
-    content_json: parseJsonColumn(row.content_json),
+    content_json: JSON.parse(JSON.stringify(parseJsonColumn(row.content_json)).replace('"state.done.fill":"#FFFF00"', '"state.done.fill":"#0000FF"')),
     design_overrides_json: parseJsonColumn(row.design_overrides_json),
     address_validation_enabled: row.address_validation_enabled !== 0,
     ...(display_mode != null && { display_mode }),
@@ -3223,7 +3223,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
   let componentCount: number;
   // Still previews may prune parts against sample answers. In Play the next answer can reveal them.
   // RQ-P04-32: what a look writer may know about this drawing. Only the canvas names its picture_quote (ui-section-studio.ts studioCanvasDraftFetch).
-  const at: LookSheetPlace = { place: body.runtime === true ? "preview" : body.picture_quote !== undefined ? "canvas" : "preview",
+  const at: LookSheetPlace = { place: body.runtime === true ? "play" : body.picture_quote !== undefined ? "canvas" : "preview",
     reduce: sectionCtx.preview.theme?.motion?.reduce !== false };
   const interactivePlay = sectionCtx.preview.runtime && body["play_screen"] === true;
   if (hasAnswerBasis || sim.state === "dependency") {

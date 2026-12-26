@@ -1130,7 +1130,7 @@ export function studioRecordsScript(): string {
     }
     // toast: this funnel's own message settings, all of them; null gives them up for the theme's.
     function keepToast(toast, button, note) {
-      if (!toast && !window.confirm('Follow the theme again for messages after an answer in this funnel? The look, corners, place and motion set for this funnel are removed.')) return;
+      if (!toast && !window.confirm('Follow the theme again for messages after an answer in this funnel? The settings of this funnel are removed.')) return;
       button.disabled = true;
       note.textContent = 'Saving…';
       var theme = savedItem, before;
@@ -1150,7 +1150,7 @@ export function studioRecordsScript(): string {
             body: JSON.stringify({ theme_json: { theme_id: theme.id, dyn: Object.keys(dyn).length ? dyn : null } }) });
         });
       }).then(function () {
-        givenBack = !toast && before ? { theme: theme.id, toast: before } : null;
+        givenBack = null;
         if (!isObject(ownValues.dyn)) ownValues.dyn = {};
         if (toast) ownValues.dyn.toast = toast;
         else delete ownValues.dyn.toast;
