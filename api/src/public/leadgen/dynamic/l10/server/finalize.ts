@@ -14,7 +14,7 @@ import { isLtv13Decimal, LTV13_INPUT_KEYS, LTV13_KEYS, sameLtv13Decimal } from "
 import { findProduct, loadPaymentOffer, OfferError, offerKey, resolveOfferPlan } from "./offer";
 import {
   claimFinalizeAlert, finishFinalizeAlert, getAttempt, PayLockBusyError, storeReceipt, stripeReceiptAmounts, withVisitorLock,
-  type PayAttempt, type PurchaseReport,
+  type BuyerPage, type PayAttempt, type PurchaseReport,
 } from "./store";
 import { createStripeApi, StripeApiError, stripeApiBase, type StripeApi } from "./stripe-api";
 
@@ -440,9 +440,9 @@ async function finalizeActiveSubscription(c: FinishContext, attempt: PayAttempt,
     // The receipt replaces the confirmation. The bank's address can be opened again, so what it is checked with stays.
     const { paymentId, fallbackSource, visitor } = attemptPayment(attempt);
     // Attempts from before the plan was kept in them can't be finished by the job either. They stay the page's alone.
-    const { plan } = JSON.parse(attempt.resultJson ?? "{}") as { plan?: unknown };
+    const { plan, page } = JSON.parse(attempt.resultJson ?? "{}") as { plan?: unknown; page?: BuyerPage };
     const due: PurchaseReport | undefined = plan ? { due: Date.now() + PAGE_REPORT_MS, paidAt: sub.latest_invoice.status_transitions?.paid_at ?? sub.created } : undefined;
-    await storeReceipt(c.env.DB, attempt.attemptId, result.amountCents, result.currency, JSON.stringify({ ...result, paymentId, fallbackSource, visitor, report: due }));
+    await storeReceipt(c.env.DB, attempt.attemptId, result.amountCents, result.currency, JSON.stringify({ ...result, paymentId, fallbackSource, visitor, report: due, page: due && page }));
   } catch {
     report(c, attempt, "FINALIZE_RECEIPT_WRITE_FAILED", "paid-failure");
   }
@@ -450,8 +450,8 @@ async function finalizeActiveSubscription(c: FinishContext, attempt: PayAttempt,
 }
 
 function storedReceipt(raw: string) {
-  const { paymentId: _payment, fallbackSource: _source, visitor: _visitor, report: _report, ...receipt } =
-    JSON.parse(raw) as Awaited<ReturnType<typeof finalizePayment>> & AttemptPayment & { report?: PurchaseReport };
+  const { paymentId: _payment, fallbackSource: _source, visitor: _visitor, report: _report, page: _page, ...receipt } =
+    JSON.parse(raw) as Awaited<ReturnType<typeof finalizePayment>> & AttemptPayment & { report?: PurchaseReport; page?: BuyerPage };
   return { ...receipt, ...stripeReceiptAmounts(receipt.amountCents, receipt.currency) };
 }
 

@@ -26,7 +26,7 @@ import {
   cardFallback, checkTicket, couponFor, findProduct, listItemFor, loadPaymentOffer, OfferError, offerKey, readTestFlag, resolveOfferPlan,
 } from "./offer";
 import { configuredAppPlanId, requirePlanId } from "./plans";
-import { createAttempt, PayLockBusyError, updateAttempt, withVisitorLock, type PayAttempt, type PurchaseReport } from "./store";
+import { createAttempt, PayLockBusyError, updateAttempt, withVisitorLock, type BuyerPage, type PayAttempt, type PurchaseReport } from "./store";
 import {
   createStripeApi, StripeApiError, stripeApiBase, stripeCauseAudit, stripeCreateRetryKind, stripeCreateWithLegacyMetadata, stripePaypalNotActive,
   stripeReplayWindowOpen,
@@ -1057,6 +1057,17 @@ function retireAttempt(db: D1Database, attemptId: string, buyerKey: string, subs
     .bind(attemptId, buyerKey, subscriptionId).run();
 }
 
+// The address goes without its query and fragment: they can hold a payment's secret or the buyer's own words.
+function buyerPage(c: PaymentContext): BuyerPage | undefined {
+  const userAgent = c.req.header("User-Agent");
+  if (!userAgent) return;
+  const cookies = c.req.header("Cookie") ?? null;
+  return {
+    url: c.req.header("Referer")?.replace(/[?#].*$/su, ""), userAgent, clientIp: c.req.header("cf-connecting-ip"),
+    fbp: readCookie(cookies, "_fbp") || undefined, fbc: readCookie(cookies, "_fbc") || undefined,
+  };
+}
+
 async function lockedIntent(
   c: PaymentContext, selection: Selection, input: IntentInput, buyer: Buyer, audit: RequestAudit, visitor: string | undefined,
 ): Promise<IntentConfirmation | PriceChanged> {
@@ -1077,6 +1088,7 @@ async function lockedIntent(
   let resumeRetry = false;
   let savedVisitor: string | undefined;
   let report: PurchaseReport | undefined;
+  let page = buyerPage(c);
   let needsRegularPrice = false;
   if (!created) {
     if (attempt.buyerKey !== buyerKey || attempt.quoteId !== quoteId || attempt.offerId !== offer.id ||
@@ -1085,16 +1097,17 @@ async function lockedIntent(
     }
     if (attempt.status === "succeeded") throw new OfferError(buyer.userId ? "PURCHASE_ALREADY_ACTIVE" : "ATTEMPT_SUPERSEDED", 409);
     if (attempt.status !== "created" && attempt.status !== "requires_payment") throw new OfferError("ATTEMPT_SUPERSEDED", 409);
-    const { priceListId: previousList, fallbackSource, plan, scheduleCreateRetry: retry, deferredRetry, visitor: storedVisitor, buyerAt: _buyerAt, missed: _missed, report: storedReport, ...confirmation } =
+    const { priceListId: previousList, fallbackSource, plan, scheduleCreateRetry: retry, deferredRetry, visitor: storedVisitor, buyerAt: _buyerAt, missed: _missed, report: storedReport, page: storedPage, ...confirmation } =
       JSON.parse(attempt.resultJson ?? "{}") as IntentConfirmation & {
         priceListId?: string | null; fallbackSource?: Selection["fallbackSource"]; plan?: PlanBinding; scheduleCreateRetry?: number;
-        deferredRetry?: boolean; visitor?: string; buyerAt?: string; missed?: number; report?: PurchaseReport;
+        deferredRetry?: boolean; visitor?: string; buyerAt?: string; missed?: number; report?: PurchaseReport; page?: BuyerPage;
       };
     resumeRetry = deferredRetry === true;
     storedPlan = plan;
     scheduleCreateRetry = retry;
     savedVisitor = storedVisitor;
     report = storedReport;
+    page ??= storedPage;
     if (fallbackSource?.offerId !== pricing.fallbackSource?.offerId || fallbackSource?.productId !== pricing.fallbackSource?.productId ||
         fallbackSource?.priceListId !== pricing.fallbackSource?.priceListId) {
       throw new OfferError("FALLBACK_NOT_ALLOWED", 403);
@@ -1135,7 +1148,7 @@ async function lockedIntent(
   }
   // Never part of the reply.
   const remember = (confirmation: IntentConfirmation) =>
-    JSON.stringify({ ...confirmation, ...pricing, plan, scheduleCreateRetry, visitor: visitor ?? savedVisitor, report });
+    JSON.stringify({ ...confirmation, ...pricing, plan, scheduleCreateRetry, visitor: visitor ?? savedVisitor, report, page });
   if (saved && storedPlan && !needsRegularPrice && saved.type === "setup") {
     if (visitor && visitor !== savedVisitor) await updateAttempt(c.env.DB, input.attemptId, { resultJson: remember(saved) });
     return saved;

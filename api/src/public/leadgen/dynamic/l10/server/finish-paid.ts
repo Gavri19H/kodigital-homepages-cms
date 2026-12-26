@@ -7,13 +7,14 @@ import { purchaseLockKey } from "./identity";
 import { checkStoredPlan, verifyRecoveredEmail, type PlanBinding } from "./intent";
 import { loadPaymentOffer, OfferError } from "./offer";
 import {
-  countMissedLook, dueReports, forgetMissedLooks, getAttempt, PayLockBusyError, takeTurn, touchReport, unfinishedPlans, withVisitorLock, type PayAttempt,
+  countMissedLook, dueReports, forgetMissedLooks, forgetOldPages, getAttempt, PayLockBusyError, takeTurn, touchReport, unfinishedPlans, withVisitorLock, type PayAttempt,
 } from "./store";
 
 // The bank can say yes up to a day after the attempt began, and the purchase is finished for six days after that.
 const WINDOW_MS = 7 * 86_400_000;
 const BATCH_SIZE = 20;
 const AT_ONCE = 5;
+const FORGET_AT_ONCE = 200;
 const LOCK_MS = 120_000;
 // The usual state of an attempt nobody paid, and of one its buyer is finishing right now.
 const QUIET = ["FINALIZE_NOT_ACTIVE", "FINALIZE_GONE", "PURCHASE_IN_PROGRESS"];
@@ -25,13 +26,14 @@ export async function finishPaidPlans(env: Env, now: Date): Promise<void> {
   const since = new Date(now.getTime() - WINDOW_MS);
   const alerts: Promise<unknown>[] = [];
   const context: FinishContext = { env, waitUntil: work => { alerts.push(work); } };
-  // Neither list waits for the other or stops it.
+  // None of these waits for another or stops it.
   const results = await Promise.allSettled([
     dueReports(env.DB, now, since, BATCH_SIZE).then(due => each(due, async attempt => {
       await touchReport(env.DB, attempt.attemptId);
       await tell(context, attempt);
     })),
     unfinishedPlans(env.DB, since, BATCH_SIZE).then(attempts => each(attempts, attempt => finishPlan(context, attempt))),
+    forgetOldPages(env.DB, since, FORGET_AT_ONCE),
   ]);
   await Promise.allSettled(alerts);
   for (const result of results) if (result.status === "rejected") throw result.reason;
