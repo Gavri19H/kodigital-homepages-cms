@@ -198,15 +198,17 @@ for (const width of [390, 1280]) describe(`T117.2 at ${width}`, () => {
   });
 
   it(`T117.2 row 17 (added) ${width} the board's own fetch fails once after a new Activity: no reload, one line with Reload, the typed value stays, later the board catches up`, T, async () => {
-    const page = await other(), { value, values } = await typed(page, "row 17"); await choose(page);
-    let loads = 0; page.on("load", () => loads++); const refused: string[] = [], seen: string[] = [];
-    // The board's fetch is the first one after the save whose answer brings the new activity's section; only that one is refused.
+    const page = await other(); await choose(page);
+    let loads = 0; page.on("load", () => loads++); const refused: string[] = [], seen: string[] = []; let refuse = () => {}; const typedNow = new Promise<void>(go => { refuse = go; });
+    // The board's fetch is the first one after the save whose answer brings the new activity's section; only that one is held, and refused once
+    // a value stands under Settings (with a value typed before the save the board doesn't ask at all, it says what to save).
     await page.route("**/*", async route => { const r = route.request(), u = new URL(r.url()), path = u.pathname + u.search;
       if (refused.length || r.method() !== "GET" || !/^(fetch|xhr)$/.test(r.resourceType()) || !/^\/(api\/)?admin\//.test(u.pathname) || activity() !== OTHER) return route.fallback();
       seen.push(path); const has = (await (await w.kit.ask(path, { method: "GET", headers: r.headers() })).text()).includes("Harbour");
-      if (!has || refused.length) return route.fallback(); refused.push(path); return route.abort(); });
+      if (!has || refused.length) return route.fallback(); refused.push(path); await typedNow; return route.abort().catch(() => {}); });
     await onTop(page, "Save"); await expect.poll(activity, { message: "stored", timeout: 10_000 }).toBe(OTHER);
-    await expect.poll(() => refused.length, { message: "the board's fetch was refused; asked: " + JSON.stringify(seen), timeout: 10_000 }).toBe(1);
+    for (let i = 0; i < 50 && !refused.length; i++) await page.waitForTimeout(200);
+    expect(refused.length, "the board's fetch is on its way; asked: " + JSON.stringify(seen)).toBe(1); const { value, values } = await typed(page, "row 17"); refuse();
     await page.waitForTimeout(3000); await settle(page); say(`row 17 ${width}`, { seen, refused, all: (await all(page)).slice(0, 700) });
     expect(loads, "no reload by itself").toBe(0); expect(await lines(page, RELOAD), "one line: " + (await all(page)).slice(0, 900)).toBe(1);
     expect((await page.evaluate("T117.visible('body')") as string[]).filter(t => t === "Reload"), "a Reload button").toEqual(["Reload"]);
