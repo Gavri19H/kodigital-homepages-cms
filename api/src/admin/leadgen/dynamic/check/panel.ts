@@ -290,7 +290,7 @@ export const checkPanelScript = `
             if (current !== request) { return; }
             if (!Array.isArray(result.findings)) { throw new Error(); }
             remote = result.findings;
-            if (checks) { checks.found = remote; }
+            
             waiting('');
           }).catch(function () {
             if (current !== request) { return; }
