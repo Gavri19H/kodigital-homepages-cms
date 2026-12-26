@@ -51,7 +51,11 @@ export function publishChipCounts(preflight: ActivationPreflight | null): { erro
 }
 
 
-function publishChipLabel(counts: { errors: number; warnings: number }): string {
+function publishChipLabel(counts: { errors: number; warnings: number }, builder: boolean): string {
+  if (builder) {
+    const n = counts.errors || counts.warnings;
+    return n > 0 ? `${n} publishing ${counts.errors > 0 ? "error" : "warning"}${n === 1 ? "" : "s"}` : "Ready to publish";
+  }
   if (counts.errors > 0) return `Blocked (${counts.errors} ${counts.errors === 1 ? "error" : "errors"})`;
   if (counts.warnings > 0) return `Ready (${counts.warnings} ${counts.warnings === 1 ? "warning" : "warnings"})`;
   return "Ready";
@@ -154,7 +158,7 @@ export function renderPublishBadge(preflight: ActivationPreflight | null, builde
   if (preflight === null) return "";
   const counts = publishChipCounts(preflight);
   const verdict = preflight.ok && counts.errors === 0 ? "ok" : "blocked";
-  const chip = `<span id="lg-publish-badge" class="lg-chip lg-publish-chip" data-publish-verdict="${verdict}" data-publish-errors="${counts.errors}" data-publish-warnings="${counts.warnings}">${escapeHtml(publishChipLabel(counts))}</span>`;
+  const chip = `<span id="lg-publish-badge" class="lg-chip lg-publish-chip" data-publish-verdict="${verdict}" data-publish-errors="${counts.errors}" data-publish-warnings="${counts.warnings}">${escapeHtml(publishChipLabel(counts, builder))}</span>`;
   const reasons = renderPublishReasons(preflight, builder);
   if (builder) return `<details class="builder-menu builder-why"><summary>${chip}</summary>${reasons}</details>`;
   return chip + reasons;
