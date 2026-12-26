@@ -79,9 +79,9 @@ describe.skipIf(!hasSqlite || !hasBrowser)("T29.2 two presses on a translated Pa
     expect(apart, "set-up: the presses are within 300 ms").toBeLessThan(300);
     expect(on, "set-up: both presses are on the button").toEqual([true, true]);
     expect.soft((await pressable(at, 2000)).free, "a button that can be pressed while it waits").toEqual([]);
-    await expect.poll(() => at.side.opened.length, { timeout: 15_000 }).toBeGreaterThan(0);
-    await at.page.waitForTimeout(5000);
-    expect(at.serverPosts.filter(one => /checkoutUrl/.test(one)), "addresses our server made").toHaveLength(1);
+    // Three seconds for the answer, and as long again for a second one that would come late.
+    await at.page.waitForTimeout(8000);
+    expect.soft(at.serverPosts.filter(one => /checkoutUrl/.test(one)), "addresses our server made").toHaveLength(1);
     expect(at.side.opened, "checkouts that opened").toHaveLength(1);
     expect(await at.page.locator("iframe:visible").count()).toBe(1);
     expect(at.errors).toEqual([]);
