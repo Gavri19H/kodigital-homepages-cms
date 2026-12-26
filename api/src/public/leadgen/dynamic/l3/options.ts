@@ -706,7 +706,7 @@ const pullUpOption: DynOptionGroupDef = {
   ...pullUp,
   serverAttrs(value, node): Record<string, string> {
     const options = pullUp.project(value, node);
-    return options ? { style: `position:relative;z-index:1;margin-block-start:calc(-1 * var(--lg-space-${options.step}))!important` } : {};
+    return options ? { style: "position:relative;z-index:1" } : {};
   },
 };
 
