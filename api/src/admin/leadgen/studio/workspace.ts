@@ -326,7 +326,8 @@ window.__studio.more = { add: function (entry) {
     }
     if (el.closest('[data-section-design],[data-studio-mapping-badge],[data-studio-tools] button,[data-more-extra] button,[data-preview-open],[data-preview-refresh],[data-outline-act],[data-outline-wrap]')) closeMenus(null);
     if (el.closest('[data-insp-live-text]')) one('[data-insp-screen="existing-funnels"]').click();
-    if (el.closest('[data-part-id]')) palette.open = false;
+    // A Card still needs its live usage check. Add closes the palette after insertion.
+    if (el.closest('[data-part-id]') && !el.closest('[data-part-id="part-card"]')) palette.open = false;
   });
   shell.addEventListener('click', function (event) {
     var trigger = event.target.closest('[data-studio-validation-chip],[data-studio-mapping-badge],[data-studio-open-mapping-drawer],[data-section-design]');

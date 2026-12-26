@@ -605,7 +605,7 @@ export const module: StudioModule = {
     // with the newest state, when the press is over.
     var held = null, waiting = null, ending = 0;
     function letGo() {
-      clearTimeout(ending);
+      if (ending && typeof clearTimeout === 'function') clearTimeout(ending);
       ending = 0;
       held = null;
       // An open name box stays; its close() draws what waits.
@@ -614,13 +614,14 @@ export const module: StudioModule = {
       renderIssues();
     }
     function letGoSoon(ms) {
-      clearTimeout(ending);
-      ending = setTimeout(letGo, ms);
+      if (ending && typeof clearTimeout === 'function') clearTimeout(ending);
+      if (typeof setTimeout === 'function') ending = setTimeout(letGo, ms);
+      else letGo();
     }
     parts.addEventListener('pointerdown', function (event) {
       if (!event.isPrimary) return;
       if (event.button !== 0 || !outlineRow(event.target) || event.target.closest('.studio-outline-tools, [data-outline-name-editor]')) return;
-      clearTimeout(ending);
+      if (ending && typeof clearTimeout === 'function') clearTimeout(ending);
       ending = 0;
       held = { pointer: event.pointerId };
       window.addEventListener('blur', letGo, { once: true });
@@ -1682,7 +1683,8 @@ export const module: StudioModule = {
       if (!drag || drag.pointer !== event.pointerId) return;
       // The click that ends a drag selects nothing.
       dragged = true;
-      setTimeout(function () { dragged = false; }, 0);
+      if (typeof setTimeout === 'function') setTimeout(function () { dragged = false; }, 0);
+      else dragged = false;
       dropAt(pointerItem(event), event.clientY);
     });
     function cancelPointer(event) {
@@ -2052,8 +2054,8 @@ export const module: StudioModule = {
     }
     function scheduleCheck(publicId) {
       var version = ++revision;
-      clearTimeout(timer);
-      if (publicId) timer = setTimeout(function () { check(publicId, version); }, 400);
+      if (typeof clearTimeout === 'function') clearTimeout(timer);
+      if (publicId && typeof setTimeout === 'function') timer = setTimeout(function () { check(publicId, version); }, 400);
     }
     function change() {
       var state = studio.state();

@@ -5795,6 +5795,13 @@ ${ENGINE_WAY_SCRIPT}
     },
     selected: selectedNode,
     select: selectComponent,
+    // Add has finished selecting the new node. Flush the queued draft without the typing delay.
+    flushCanvas: function () {
+      if (!canvasTimer || inlineEditing) return;
+      clearTimeout(canvasTimer);
+      canvasTimer = null;
+      renderCanvasNow();
+    },
     nameOf: function (node) { return typeof typeLabel === 'function' ? typeLabel(node.type) : node.type; },
     // A value is being typed that is not in the section yet: Save is offered for it, and leaving asks.
     typing: function (active) {

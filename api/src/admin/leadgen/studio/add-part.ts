@@ -1,3 +1,4 @@
+import { SAVE_FETCH } from "../save-fetch";
 import { embedFn } from "../embed-fn";
 import { originalName } from "../../../leadgen/copy-name";
 import { COMPONENT_CATALOG } from "../../../public/leadgen/components/registry";
@@ -330,6 +331,7 @@ function renderParts(ctx: InspectorContext): string {
       <button type="button" role="tab" id="lg-add-recent-tab" aria-controls="lg-add-recent-panel" aria-selected="false" tabindex="-1">Recent</button>
       <button type="button" role="tab" id="lg-add-library-tab" aria-controls="lg-add-library-panel" aria-selected="false" tabindex="-1">Library</button>
     </div>
+    <div data-card-usage-error role="alert" hidden></div>
     <div role="tabpanel" id="lg-add-parts-panel" aria-labelledby="lg-add-parts-tab">
     <input class="form-input" type="search" aria-label="Search parts" placeholder="Search components…" data-part-search>
     <small data-part-count role="status">${index.length} parts</small>
@@ -630,8 +632,15 @@ export const module: StudioModule = {
       var target = { where: spec.where };
       if (spec.ref) target.ref = spec.ref;
       var node = studio.insert(spec.type, target, spec.childTypes, spec.defaultProps);
-      if (node) { studio.select(node.question_id); remember(id); }
-      if (node && node.type === 'CardPanel') count.textContent = 'Card added';
+      if (node) {
+        studio.select(node.question_id);
+        if (studio.showAddedPart) studio.showAddedPart(node.question_id);
+        remember(id);
+      }
+      if (node && node.type === 'CardPanel') {
+        count.textContent = 'Card added';
+        if (palette) palette.open = false;
+      }
     }
     function pickRightPicture(use) {
       var picture = document.createElement('input');
@@ -639,13 +648,21 @@ export const module: StudioModule = {
       studio.openMediaPicker({ input: picture, onpick: function () { use(picture.value); } });
     }
     var cardUsage;
-    function currentSection() { return studio.state && studio.state().public_id; }
+    var cardError = root.querySelector('[data-card-usage-error]');
+    function currentSection() {
+      var section = studio.state && studio.state();
+      return section && section.public_id;
+    }
+    function fetchUsage(fetch, url, options) {
+      ${SAVE_FETCH}
+      return saveFetch(url, options);
+    }
     function readCardUsage() {
       var section = currentSection();
       if (!section) return null;
       if (cardUsage && cardUsage.section === section) return cardUsage;
       var check = cardUsage = { section: section, count: null };
-      check.ready = (window.fetch || fetch)('/api/admin/leadgen/sections/' + encodeURIComponent(section) + '/usage', {
+      check.ready = fetchUsage(window.fetch || fetch, '/api/admin/leadgen/sections/' + encodeURIComponent(section) + '/usage', {
         credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' }
       }).then(function (response) {
         if (!response.ok) throw new Error();
@@ -654,8 +671,14 @@ export const module: StudioModule = {
         if (!Number.isSafeInteger(reply.live_funnels) || reply.live_funnels < 0) throw new Error();
         check.count = reply.live_funnels;
       }).catch(function () {
-        if (cardUsage === check) cardUsage = null;
-        count.textContent = 'Could not check where this screen is live. Try adding the card again.';
+        if (cardUsage !== check) return;
+        cardUsage = null;
+        if (section !== currentSection()) return;
+        var notice = cardError || count;
+        notice.textContent = 'Could not check where this is live. Try again.';
+        notice.hidden = false;
+        if (palette) palette.open = true;
+        if (notice.scrollIntoView) notice.scrollIntoView({ block: 'nearest' });
       });
       return check;
     }
@@ -672,7 +695,8 @@ export const module: StudioModule = {
       var initialFolds = new window.ResizeObserver(function () {
         if (!palette.open || !groups.offsetHeight) return;
         initialFolds.disconnect();
-        var stacked = window.matchMedia && window.matchMedia('(max-width:900px)').matches;
+        var narrow = window.matchMedia && window.matchMedia('(max-width:900px)');
+        var stacked = narrow && narrow.matches;
         var available = Math.min(rail.clientHeight, Math.ceil(window.innerHeight - rail.getBoundingClientRect().top - rail.clientTop));
         // Fold from the end so even collapsed headings and the link have room.
         var sections = groups.querySelectorAll('[data-part-group]');
@@ -712,6 +736,7 @@ export const module: StudioModule = {
       dialog.showModal();
     }
     function addCard(add) {
+      if (cardError) cardError.hidden = true;
       if (cardUsage && !cardUsage.adding && cardUsage.count !== null) cardUsage = null;
       var check = readCardUsage();
       if (!check) { add(); return; }
@@ -724,6 +749,7 @@ export const module: StudioModule = {
       if (!check) return true;
       if (check.allowed) { cardUsage = null; return true; }
       function permitDrag() {
+        if (cardError) cardError.hidden = true;
         check.allowed = check.retryDrag = true;
         cardUsage = check;
         count.textContent = 'Drag the card to place it.';

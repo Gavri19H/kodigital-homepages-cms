@@ -204,6 +204,7 @@ export const module = {
       var Watch = function () { this.observe = this.disconnect = none; };
       var page = { __LG_DYN__: { register: function (lane, own) { hooks = own; } }, innerHeight: view.innerHeight, scrollX: 0, scrollY: 0,
         addEventListener: none, removeEventListener: none };
+      var model = studio.state && studio.state();
       (function walk(nodes) {
         (nodes || []).forEach(function (node) {
           var dyn = node.props && node.props.dyn, stick = dyn && dyn.stick;
@@ -217,7 +218,7 @@ export const module = {
           }
           walk(node.children);
         });
-      })(studio.state().content.components);
+      })(model && model.content && model.content.components);
       if (!hooks || !section) return;
       hooks.screenEnter(0, { section_public_id: '' }, section);
       doc.lgLeaveStuck = function () { hooks.screenLeave(0); };
@@ -335,9 +336,21 @@ export const module = {
       if (window.MutationObserver) new MutationObserver(schedule).observe(region, {
         subtree: true, childList: true, characterData: true, attributeFilter: ['class']
       });
+      // Flex and grid siblings have no reliable static position out of flow.
+      function positionChoices() {
+        region.querySelectorAll('[data-add-ghost-row]').forEach(function (row) {
+          var parent = row.offsetParent, question = row.previousElementSibling;
+          if (!parent || !question || !row.querySelector('[data-choice-ghost]')) return;
+          if (question.hasAttribute('data-selection-wrap')) question = question.firstElementChild;
+          var box = question.getBoundingClientRect(), base = parent.getBoundingClientRect();
+          row.style.top = (box.bottom - base.top - parent.clientTop + parent.scrollTop) + 'px';
+          row.style.left = (box.left - base.left - parent.clientLeft + parent.scrollLeft) + 'px';
+        });
+      }
       function placeNames() {
         pending = false;
         if (editorFrame.contentDocument !== doc || editor.hidden) return;
+        positionChoices();
         var frame = editorFrame.getBoundingClientRect(), port = pane.getBoundingClientRect();
         var scale = frame.width / editorFrame.offsetWidth;
         if (!scale) return;
@@ -347,6 +360,16 @@ export const module = {
         var right = Math.min(frame.width, Math.min(window.innerWidth, x + pane.clientWidth) - frame.left) / scale - 3;
         var bottom = Math.min(frame.height, Math.min(window.innerHeight, y + pane.clientHeight) - frame.top) / scale - 3;
         var selected = region.querySelector('.studio-selected-node[data-question-id]');
+        if (selected && selected.getAttribute('data-question-id') === addedPart) {
+          addedPart = null;
+          var box = selected.getBoundingClientRect();
+          var start = frame.top + scale * box.top - y, end = frame.top + scale * box.bottom - y;
+          if (start < 0 || end > pane.clientHeight) {
+            pane.scrollTop += start - Math.max(0, (pane.clientHeight - scale * box.height) / 2);
+            schedule();
+            return;
+          }
+        }
         // Wraps hold the outline, text tag, optional Custom badge and resize handles.
         var labels = [];
         region.querySelectorAll('[data-selection-wrap] > div[data-selection-chrome]').forEach(function (tag) {
@@ -432,6 +455,11 @@ export const module = {
       }
       schedule();
     }
+    var addedPart;
+    studio.showAddedPart = function (id) {
+      addedPart = id;
+      if (studio.flushCanvas) studio.flushCanvas();
+    };
     function fitEditorDocument() {
       var doc = editorFrame.contentDocument;
       if (!doc || !doc.head || !doc.getElementById('lg-studio-canvas-render') || doc.getElementById('studio-canvas-fit')) return;
@@ -450,7 +478,7 @@ export const module = {
         // Reset at each part so pointing at a parent group cannot reveal its children's tools.
         '[data-question-id]{--studio-choice-tools:none}[data-question-id]:is(:hover,.studio-selected-node){--studio-choice-tools:block}' +
         '.studio-choice-x[data-choice-x]{display:var(--studio-choice-tools,none)}' +
-        '.studio-add-ghost-row:has([data-choice-ghost]){display:none}' +
+        '.studio-add-ghost-row:has([data-choice-ghost]){display:none;position:absolute;z-index:10;width:max-content;margin:0!important}' +
         '[data-question-id]:is(:hover,.studio-selected-node)+.studio-add-ghost-row:has([data-choice-ghost]),' +
         '[data-selection-wrap]:has(>.studio-selected-node)+.studio-add-ghost-row:has([data-choice-ghost]),' +
         '.studio-add-ghost-row:hover:has([data-choice-ghost]){display:block;margin-top:0!important;padding-top:8px}' +
@@ -484,7 +512,8 @@ export const module = {
           if (!delta) return;
           extraHeight = extra;
           var scroll = deskPane.scrollTop;
-          if (extra && window.matchMedia && window.matchMedia('(max-width:900px)').matches) {
+          var narrow = window.matchMedia && window.matchMedia('(max-width:900px)');
+          if (extra && narrow && narrow.matches) {
             deskPane.style.maxHeight = (deskPane.offsetHeight - delta) + 'px';
           } else deskPane.style.maxHeight = '';
           deskPane.scrollTop = scroll + delta;
@@ -692,10 +721,12 @@ export const module = {
     }
     function refresh(delay) {
       var version = ++renderVersion;
-      clearTimeout(timer);
+      if (typeof clearTimeout === 'function') clearTimeout(timer);
       open.disabled = true;
       if (!delay) canvas.style.visibility = 'hidden';
-      if (ready) timer = setTimeout(function () { draw(version); }, delay);
+      if (!ready) return;
+      if (typeof setTimeout === 'function') timer = setTimeout(function () { draw(version); }, delay);
+      else draw(version);
     }
     function loadCatalogue() {
       var catalogue = { quotes: [], groups: Object.create(null), incomplete: false };
