@@ -1,7 +1,7 @@
 // T121.2: the settings of Look, Themes: eleven common ones in sight, the rest folded, nothing lost (INVENTORY.md) and nothing twice.
 import { afterEach, describe, expect, it } from "vitest";
 import { A, F12, NAMES, startWorld, type Obj, type World } from "./helpers/dyn-t121-world";
-import { CHOICES, COLOURS, ELEVEN, FOLDS, FOURTEEN, ROLES, SIZES, broken, choices, choose, closeBox, colour, fill, fold, go, j, js, openBox, openThemes, otherWrites, pickIn, press, quiet, reload, save, says, section, settings, shot, shows, themeWrites, toStart, until, type Fold, type Row, type Setting } from "./helpers/dyn-t121-themes";
+import { CHOICES, COLOURS, ELEVEN, FOLDS, FOURTEEN, ROLES, SIZES, broken, choices, choose, closeBox, colour, fill, fold, go, j, js, openBox, openThemes, otherWrites, pickIn, press, quiet, reload, save, says, section, setFilter, settings, shot, shows, themeWrites, toStart, until, type Fold, type Row, type Setting } from "./helpers/dyn-t121-themes";
 import type { Page } from "playwright";
 
 let w: World;
@@ -148,8 +148,45 @@ describe.each([1280, 390])("T121.2 at %i", width => {
   const news = async (page: Page, was: string[]) => (await says(page)).filter(t => !was.includes(t) && !/^(unsaved changes|not saved|saving|saved)\W*$/i.test(t));
   const over = (page: Page, theme: Obj) => js(page, `fetch("/api/admin/leadgen/funnels/${w.a.public_id}/theme", { method: "PUT", headers: { "content-type": "application/json" }, body: ${j(j({ theme_json: theme }))} }).then(r => r.status)`);
 
+  /** A runs on the preset Dusk, opened anew. */
+  const dusk = async (page: Page) => { await w.kit.send("POST", "/themes", { name: "Dusk", roles: { brand_primary: "#4A148C", accent: "#7A1FA2", page_bg: "#EDE7F6", card: "#FFFDE7", text: "#212121", success: "#00695C", error: "#B71C1C" }, typography: { headline_font: "Newsreader", body_font: "Inter", base_px: 16 }, controls: { field_height: "medium", button_size: "m", corners: "rounded" } }, { "X-Look-Version": "1" });
+    await openThemes(w); await fold(page, "presets"); await js(page, `T121.press(T121.q("select", T121.at("col")).find(e => [...e.options].some(o => /Dusk/.test(o.text))))`); await page.locator("[data-t121-press]").selectOption({ label: "Dusk" }); await press(page, `T121.press(T121.q("button", T121.at("col")).find(e => /^apply/i.test(T121.text(e))))`, "Apply"); await quiet(w); await reload(w); };
+  // The question at the first change of a funnel with a preset: what lies over the window, its box, its buttons.
+  const Q = `(() => { const D = T121.q("dialog, [role=dialog]").find(e => /copy of this theme/i.test(T121.text(e))); if (!D) return null; const B = T121.q("button, [role=button]", D), alpha = c => { const m = c.match(/rgba?\\(([^)]+)\\)/), v = m ? m[1].split(",") : []; return v.length > 3 ? +v[3] : m ? 1 : 0; }, W = innerWidth * innerHeight, area = e => { const r = e.getBoundingClientRect(); return Math.max(0, Math.min(innerWidth, r.right) - Math.max(0, r.left)) * Math.max(0, Math.min(innerHeight, r.bottom) - Math.max(0, r.top)) / W; };
+    const over = [D, ...T121.q("*", D)].map(e => [alpha(getComputedStyle(e).backgroundColor) * +getComputedStyle(e).opacity, area(e)]).filter(x => x[0] > 0.6).map(x => x[1]), behind = [T121.at("frame"), T121.at("col")].filter(e => e && T121.seen(e)).length;
+    return { words: T121.text(D), covered: Math.round(Math.max(0, ...over) * 100), back: D.matches("dialog") ? alpha(getComputedStyle(D, "::backdrop").backgroundColor) : 0, behind, buttons: B.map(e => [T121.text(e), T121.hex(getComputedStyle(e).backgroundColor)]) }; })()`;
+  interface Question { words: string; covered: number; back: number; behind: number; buttons: [string, string][] }
+  const question = (page: Page) => until(page, () => js<Question | null>(page, Q), Boolean, 5000);
+  const answer = async (page: Page, yes: boolean) => { await press(page, `T121.press(T121.q("button, [role=button]", T121.q("dialog, [role=dialog]").find(e => /copy of this theme/i.test(T121.text(e)))).find(e => (T121.hex(getComputedStyle(e).backgroundColor) === "#1b3a5c") === ${yes}))`, yes ? "the navy button" : "the white button"); await page.waitForTimeout(400); };
+  const dot = (page: Page) => js<boolean>(page, `T121.says().some(t => /unsaved/i.test(t)) || T121.q("header *, h1 *, [class*=bar] *").some(e => { const r = e.getBoundingClientRect(), m = getComputedStyle(e).backgroundColor.match(/\\d+/g) || []; return r.top < 70 && r.width <= 12 && r.height <= 12 && !T121.text(e) && +m[0] > 200 && +m[1] > 90 && +m[1] < 190 && +m[2] < 100; })`);
+
+  it.each(["yes", "no"])(`T121.2 review ${width} the question at a preset's first change, answered %s`, T, async say => {
+    w = await startWorld(width); const page = w.page; await dusk(page); const before = w.raw(w.a), birch = w.raw(w.b), from = w.writes.length, presets = () => js<string>(page, `fetch("/api/admin/leadgen/themes").then(r => r.text())`), P = await presets(), was = (await colour(page, "Accent"))[0];
+    await openBox(page, "^Accent$", "top", FOURTEEN); await pickIn(page, "Muted text"); const q0 = await question(page); await shot(page, "t121-2-question"); expect(q0, "a question about a copy of the theme").not.toBeNull();
+    const read = async () => { const q = await js<Question | null>(page, Q), out: string[] = []; if (!q) return ["no question"]; if (q.covered > 60 || q.back > 0.6 || q.behind < 2) out.push(`the editor behind can't be seen: ${q.covered} % of the window covered, ${q.behind} of phone and settings`); if (q.buttons.length !== 2 || q.buttons.filter(b => b[1] === "#1b3a5c").length !== 1) out.push("not two buttons, one navy: " + j(q.buttons)); return out; };
+    expect(await read()).toEqual([]); expect(themeWrites(w, from).filter(x => x.status < 400).length, "nothing stored before the answer").toBe(0);
+    await answer(page, say === "yes"); await page.waitForTimeout(1200); await quiet(w); expect(await js(page, Q), "the question is gone").toBeNull(); await closeBox(page); await shot(page, "t121-2-question-" + say);
+    const done = async () => { const v = at(w.theme(w.a), "palette.accent"), r = (await colour(page, "Accent"))[0], out: string[] = []; if (say === "yes" ? v !== "text_muted" : w.raw(w.a) !== before) out.push(`answered ${say}, stored is ${w.raw(w.a)}`); if (say === "yes" ? !/Muted text/.test(r?.says ?? "") : r?.sample !== was?.sample || r?.says !== was?.says) out.push(`answered ${say}, Accent shows ${j(r?.says)} ${r?.sample}, before ${j(was?.says)} ${was?.sample}`); if (w.raw(w.b) !== birch) out.push("Birch changed"); if (await presets() !== P) out.push("the presets changed"); return out; };
+    expect(await done()).toEqual([]);
+    await broken(`T121.2 review ${width} question ${say}: answer`, "another accent stored", () => over(page, { palette: { accent: "error" } }), done);
+    await broken(`T121.2 review ${width} question ${say}: look`, "a white sheet with the question and three navy buttons", () => js(page, `(() => { const d = document.createElement("div"); d.setAttribute("role", "dialog"); d.style.cssText = "position:fixed;inset:0;background:#fff;z-index:2147483647"; d.innerHTML = "Create a copy of this theme?" + "<button style='background:#1b3a5c'>Yes</button>".repeat(3); document.body.append(d); })()`), read);
+  });
+
+  it.each(["by itself", "at Save"])(`T121.2 review ${width} a refusal %s is said once, in the row at the Save`, T, async how => {
+    w = await startWorld(width, { theme: F12 }); const page = w.page; await openThemes(w); await typed(page, "65"); if (how === "at Save") await save(w); else await page.keyboard.press("Tab"); await until(page, async () => (await says(page)).some(t => /\b64\b/.test(t)), Boolean, 8000); await quiet(w); await js(page, "scrollTo(0, 0)"); await page.waitForTimeout(300); await shot(page, "t121-2-refused-once-" + how.replace(/ /g, "-"));
+    const read = () => js<string[]>(page, `(() => { const S = T121.q("button").find(e => T121.text(e) === "Save" && !e.closest("dialog, [role=dialog]")).getBoundingClientRect(), L = T121.q("body *").filter(e => /\\b64\\b/.test(T121.own(e)) && !e.closest("option, script, style")).map(e => { const r = e.getBoundingClientRect(); return [T121.own(e), Math.round(r.top - S.top), Math.round(r.top - S.bottom)]; }); return L.length === 1 && L[0][1] > -20 && L[0][2] < 40 ? [] : ["said " + L.length + " times (words, px from the Save's top and bottom): " + JSON.stringify(L)]; })()`);
+    expect(await read()).toEqual([]); await broken(`T121.2 review ${width} once ${how}`, "the sentence a second time at the box", () => js(page, `(() => { const p = document.createElement("p"); p.textContent = "Use 0 to 64 pixels."; T121.at("col").append(p); })()`), read);
+  });
+
+  it(`T121.2 review ${width} a filter of the library doesn't light the orange dot`, T, async () => {
+    w = await startWorld(width, { theme: F12 }); const page = w.page; await openThemes(w); const read = async () => await dot(page) ? ["the orange dot is on: " + j((await says(page)).filter(t => /unsaved/i.test(t)))] : []; expect(await read(), "as it opens").toEqual([]);
+    for (const [k, v] of [["activit", "Insurance"], ["vertical", "Home"]] as const) { await setFilter(page, k, v); await page.waitForTimeout(600); expect(await read(), v).toEqual([]); } await shot(page, "t121-2-filter-dot");
+    w.hold.write = path => path.includes(String(w.a.public_id)); await broken(`T121.2 review ${width} dot`, "a real change, its write held", async () => { await choose(page, CHOICES[2]!, 3); await until(page, () => dot(page), Boolean, 5000); }, read); w.hold.write = undefined;
+  });
+
   it.each([false, true])(`T121.2 review ${width} 16 typed and Save pressed at once is stored, after a refusal: %s`, T, async after => {
-    w = await startWorld(width, { theme: F12 }); const page = w.page; await openThemes(w); await fold(page, "cards"); const was = await says(page);
+    w = await startWorld(width, { theme: F12 }); const page = w.page; await openThemes(w); await fold(page, "cards"); const was = await says(page), raw = w.raw(w.a);
+    expect(await over(page, { ...F12, card_defaults: { padding_px: "16" } }), "the store refuses a number sent as text").toBeGreaterThanOrEqual(400); expect(w.raw(w.a), "and keeps what it has").toBe(raw);
     if (after) { await fill(page, PADDING, "65"); await until(page, async () => (await news(page, was)).some(t => /\b64\b/.test(t)), Boolean, 8000); await quiet(w); }
     await typed(page, "16"); await save(w); await page.waitForTimeout(1200); await quiet(w); await shot(page, "t121-2-save-at-once" + (after ? "-refused" : ""));
     const read = async () => { const v = at(w.theme(w.a), PADDING.key), n = await news(page, was); return [...v === 16 ? [] : [`stored is ${j(v)} instead of 16`], ...n.length ? ["a message stands there: " + j(n)] : []]; };
@@ -162,9 +199,10 @@ describe.each([1280, 390])("T121.2 at %i", width => {
     expect(await read()).toEqual([]); await broken(`T121.2 review ${width} short refusal`, "thirteen words more", () => js(page, `(() => { const e = T121.q("body *").find(e => /\\b64\\b/.test(T121.own(e))); e.append(" and here is a much longer story than anybody would ever want to read"); })()`), read);
   });
 
-  it(`T121.2 review ${width} 1.5 gets a word at the box and isn't sent`, T, async () => {
+  it(`T121.2 review ${width} 1.5 gets a word and isn't sent`, T, async () => {
     w = await startWorld(width, { theme: F12 }); const page = w.page; await openThemes(w); await fold(page, "cards"); const was = await says(page), from = w.writes.length; await typed(page, "1.5"); await page.keyboard.press("Tab"); await page.waitForTimeout(1200); await quiet(w); await shot(page, "t121-2-half");
-    await settings(page, PADDING.label, "cards", "px"); const NEAR = `T121.q("body *").filter(e => { const t = T121.own(e), a = e.getBoundingClientRect(), b = document.querySelector("[data-t121-press]").getBoundingClientRect(); return t && !${j(was)}.includes(t) && !/^unsaved/i.test(t) && a.top < b.bottom + 48 && a.bottom > b.top - 48 && T121.at("col").contains(e); })`, read = async () => (await js<string[]>(page, NEAR + ".map(T121.own)")).length ? [] : ["no word at the box; new on the page: " + j(await news(page, was))];
+    const NEW = `T121.q("body *").filter(e => { const t = T121.own(e); return /[a-z]{3}/i.test(t) && !${j(was)}.includes(t) && !/^(unsaved changes|not saved|saving|saved)\\W*$/i.test(t) && !e.closest("option, script, style"); })`, read = async () => (await js<string[]>(page, NEW + ".map(T121.own)")).length ? [] : ["1.5 stands there and no word says that it can't be"];
+    expect.soft(themeWrites(w, from).map(x => x.body?.theme_json?.card_defaults), "nothing sent").toEqual([]); expect(await read()).toEqual([]); await broken(`T121.2 review ${width} 1.5`, "the word taken away", () => js(page, NEW + ".forEach(e => e.remove())"), read);
     expect.soft(themeWrites(w, from).map(x => x.body?.theme_json?.card_defaults), "nothing sent").toEqual([]); expect(await read()).toEqual([]); await broken(`T121.2 review ${width} 1.5`, "the word taken away", () => js(page, NEAR + ".forEach(e => e.remove())"), read);
   });
 
@@ -175,10 +213,9 @@ describe.each([1280, 390])("T121.2 at %i", width => {
   });
 
   it(`T121.2 review ${width} a preset's values stand in the rows after Save without a reload`, T, async () => {
-    w = await startWorld(width); const page = w.page; await w.kit.send("POST", "/themes", { name: "Dusk", roles: { brand_primary: "#4A148C", accent: "#7A1FA2", page_bg: "#EDE7F6", card: "#FFFDE7", text: "#212121", success: "#00695C", error: "#B71C1C" }, typography: { headline_font: "Newsreader", body_font: "Inter", base_px: 16 }, controls: { field_height: "medium", button_size: "m", corners: "rounded" } }, { "X-Look-Version": "1" });
-    await openThemes(w); await fold(page, "presets"); await js(page, `T121.press(T121.q("select", T121.at("col")).find(e => [...e.options].some(o => /Dusk/.test(o.text))))`); await page.locator("[data-t121-press]").selectOption({ label: "Dusk" }); await press(page, `T121.press(T121.q("button", T121.at("col")).find(e => /^apply/i.test(T121.text(e))))`, "Apply"); await quiet(w); await reload(w);
+    w = await startWorld(width); const page = w.page; await dusk(page);
     const rows = async () => { const out: string[] = []; for (const c of COLOURS.filter(c => c[2])) { const r = (await colour(page, c[1]))[0]; out.push(`${c[1]}: ${r?.sample} ${r?.says}`); } return out; };
-    await openBox(page, "^Card$", "top", FOURTEEN); await pickIn(page, "Muted text"); await closeBox(page); await save(w); const now = await rows(); await shot(page, "t121-2-preset"); await reload(w);
+    await openBox(page, "^Card$", "top", FOURTEEN); await pickIn(page, "Muted text"); if (await question(page)) await answer(page, true); await quiet(w); await closeBox(page); await save(w); const now = await rows(); await shot(page, "t121-2-preset"); await reload(w);
     const read = async () => { const L = await rows(); return [...L.some(x => /^Accent: #7a1fa2/.test(x)) ? [] : ["Accent isn't the preset's: " + j(L)], ...L.filter((x, i) => x !== now[i]).map(x => `after a reload ${j(x)}, before it ${j(now[L.indexOf(x)])}`)]; };
     expect(await read()).toEqual([]); await broken(`T121.2 review ${width} preset`, "Accent shown in another colour", () => js(page, `(() => { const [c, l] = T121.find("^Accent$", "top", "colour")[0]; T121.rowBox(c, l).querySelectorAll("*").forEach(e => { if (T121.hex(getComputedStyle(e).backgroundColor) === "#7a1fa2") e.style.setProperty("background", "#00ff00", "important"); }); })()`), read);
   });

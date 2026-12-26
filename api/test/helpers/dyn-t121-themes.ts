@@ -140,7 +140,7 @@ export const EYES: string = String.raw`window.T121 = (() => {
   const allNames = where => { const R = root(where); if (!R) return []; const C = [...controls(R, "px"), ...controls(R, "list"), ...controls(R, "colour").filter(e => sampleOf(e) || sampleOf(e.parentElement))].filter(e => belongs(e, where)); return [...new Set(C)].map(c => names(c)[0] || base(own(words(rowUp(c), where).find(o => !c.contains(o)) || c))).filter(Boolean); };
   const rowUp = c => { let p = c; while (p.parentElement && !words(p, "x").some(o => !c.contains(o))) p = p.parentElement; return p; };
   const hints = where => { const R = root(where); return !R ? [] : q("*", R).filter(e => belongs(e, where) && own(e).split(" ").filter(w => /\w/.test(w)).length > 3 && !STORED.includes(own(e)) && !e.closest(CLICK + ", " + FIELD)).map(own); };
-  return { A, B, names, q, own, text, base, seen, is, at, mark, search, funnels, places, folds, grouped, heads, setting, controls, choicesOf, old, fresh, forget, menu, inMenu, exact, filter, inBar, sections, section, rowOf, drawn, visitor, pads, box, phone, free, content, says, funnelName, allNames, hints, press, root, find, rowBox, look, CLICK, FIELD, picked, hex };
+  return { A, B, spoken, names, q, own, text, base, seen, is, at, mark, search, funnels, places, folds, grouped, heads, setting, controls, choicesOf, old, fresh, forget, menu, inMenu, exact, filter, inBar, sections, section, rowOf, drawn, visitor, pads, box, phone, free, content, says, funnelName, allNames, hints, press, root, find, rowBox, look, CLICK, FIELD, picked, hex };
 })();`;
 
 export interface Row { says: string; value: string; sample: string; look: Record<string, string | number>; top: number; bottom: number; titles: string; presses: number }

@@ -1,5 +1,6 @@
 // T121: the approved CMS design on the fifteen screens of the page and in the states no picture shows, 390 and 1280: one check per rule
 // that can be measured and beside it its break. Side panel has nothing to say here (the page), Clear is the reviewer's.
+import { writeFileSync } from "node:fs";
 import { afterAll, describe, expect, it } from "vitest";
 import { breakIt, judge, noteBreak, picture, twice, type Region } from "./helpers/cms-design";
 import { B, F12, NAMES, startWorld, type Options, type World } from "./helpers/dyn-t121-world";
@@ -21,6 +22,8 @@ const saved = async (page: Page) => (await says(page)).some(t => /^saved\W*$/i.t
 const mustStore = (w: World, page: Page, size: string, fill: string) => { const a = stored(w, "size"), b = stored(w, "fill"); if (a !== size || b !== fill) found.set(page, [...found.get(page) ?? [], `stored are size ${a} and fill ${b} instead of ${size} and ${fill}`]); };
 const news = async (page: Page, was: string[]) => (await says(page)).filter(t => !was.includes(t));
 const state = (name: string, do_: (page: Page, w: World, bad: (x: string) => void) => Promise<unknown>): Screen => ({ name, world: LINKED, parts: ["lib", "col"], also: told, do: (page, w) => { found.set(page, []); return do_(page, w, x => found.get(page)!.push(x)); } });
+/** What the steps under the fourteen are made of: written down beside the pictures. */
+const corners = async (page: Page) => { const L = await js<unknown[]>(page, `T121.q("*", T121.at("menu")).filter(e => /^(Brand|Base|Darker|Lighter|Soft wash|Reset.*)$/.test(T121.own(e) || T121.spoken(e))).map(e => { const s = getComputedStyle(e), r = e.getBoundingClientRect(); return [T121.own(e) || "(" + T121.spoken(e) + ")", e.outerHTML.slice(0, 260), Math.round(r.width) + "x" + Math.round(r.height), s.borderTopLeftRadius, s.borderTopWidth + " " + s.borderTopStyle + " " + s.borderTopColor, s.backgroundColor, s.display]; })`); const d = process.env.HAND_PICTURES; if (d) writeFileSync(`${d}/CORNERS-${page.viewportSize()!.width}.json`, JSON.stringify(L, null, 1)); };
 const SCREENS: Screen[] = [
   { name: "themes", world: LINKED, parts: ["lib", "col"], opens: true, names: "top" },
   { name: "themes-activity", world: LINKED, parts: ["lib"], do: page => setFilter(page, "activit", "Insurance"), also: inSight("activit", "Insurance") },
@@ -29,7 +32,7 @@ const SCREENS: Screen[] = [
   { name: "themes-funnels", world: LINKED, parts: ["col"], opens: true, do: async (page, w) => { await funnel(page, B); await quiet(w); await js(page, "T121.places()"); await toStart(page); } },
   { name: "themes-version", world: { ...LINKED, second: true }, second: true, parts: ["col"], opens: true, names: "top", do: page => toStart(page), also: says_(/^same as funnel/i, "no Same as funnel on the second version") },
   folded("themes-more", "more"),
-  { name: "themes-colour", world: LINKED, parts: ["menu"], do: page => openAccent(page) },
+  { name: "themes-colour", world: LINKED, parts: ["menu"], do: async page => { await openAccent(page); await corners(page); } },
   folded("themes-type", "type"), folded("themes-scales", "scales"), folded("themes-buttons", "buttons"), folded("themes-fields", "fields"), folded("themes-style", "style"), folded("themes-cards", "cards"), folded("themes-presets", "presets"),
   // States no picture shows.
   state("state-saved", async (page, w, bad) => { await choose(page, SIZE, 3); await quiet(w); const dot = async () => (await says(page)).some(t => /unsaved/i.test(t)); if (await dot()) bad("the dot stays on after the automatic save"); await page.waitForTimeout(2000); if (await dot()) bad("the dot comes back by itself"); if (await saved(page)) bad("what saves itself says Saved"); mustStore(w, page, "l", "fill"); }),
