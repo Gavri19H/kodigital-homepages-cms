@@ -334,6 +334,9 @@ export const module = {
       // visitor's flex/grid items. Keep the generated handles and their listeners,
       // but return the part to its exact slot before the browser paints.
       function liftSelection() {
+        // The shared decoration pass builds these for the classic editor.
+        // Remove only answer rows before measuring the full editor's frame.
+        region.querySelectorAll('[data-add-ghost-row]:has([data-choice-ghost])').forEach(function (row) { row.remove(); });
         var part = region.querySelector('[data-selection-wrap] > [data-question-id]');
         if (!part) return;
         var layer = part.parentNode;
@@ -346,27 +349,63 @@ export const module = {
         // centres relative to the part so resizing the pane keeps them aligned.
         layer.querySelectorAll('span[data-selection-chrome]').forEach(function (handle) {
           function edge(px, offset, size) {
-            var fraction = size ? (parseFloat(px) + 5.5 - offset) / size : 0;
-            return 'calc(' + Math.round(fraction * 2) * 50 + '% - 5.5px)';
+            return size ? Math.round(2 * (parseFloat(px) + 5.5 - offset) / size) / 2 : 0;
           }
-          handle.style.left = edge(handle.style.left, box.left - origin.left, box.width);
-          handle.style.top = edge(handle.style.top, box.top - origin.top, box.height);
+          handle.studioX = edge(handle.style.left, box.left - origin.left, box.width);
+          handle.studioY = edge(handle.style.top, box.top - origin.top, box.height);
         });
-        var outline = layer.firstElementChild;
-        if (outline && outline.style.width) {
-          outline.style.left = outline.style.top = '0';
-          outline.style.width = outline.style.height = '100%';
-        }
-        alignSelection();
+        alignSelection([]);
       }
-      function alignSelection() {
+      function alignSelection(obstacles) {
         var layer = region.querySelector('[data-selection-wrap]');
         if (!layer || !layer.studioTarget) return;
         var rect = layer.studioTarget.getBoundingClientRect();
-        layer.style.left = rect.left + 'px';
-        layer.style.top = rect.top + 'px';
-        layer.style.width = rect.width + 'px';
-        layer.style.height = rect.height + 'px';
+        var width = doc.documentElement.clientWidth, height = doc.documentElement.clientHeight;
+        var x = Math.max(2, rect.left - 4), y = Math.max(2, rect.top - 4);
+        var endX = Math.min(width - 2, rect.right + 4), endY = Math.min(height - 2, rect.bottom + 4);
+        var w = endX - x, h = endY - y;
+        layer.style.left = x + 'px';
+        layer.style.top = y + 'px';
+        layer.style.width = w + 'px';
+        layer.style.height = h + 'px';
+        var outline = layer.firstElementChild;
+        outline.style.cssText = 'position:absolute;inset:-1px;border:2px solid #1B3A5C;border-radius:6px;pointer-events:none';
+        // Break the line where a neighbour or a choice remove button crosses it.
+        var cut = ['0 0','100% 0','100% 100%','0 100%','0 0'];
+        obstacles.forEach(function (r) {
+          if (r.right < x-1 || r.left > endX+1 || r.bottom < y-1 || r.top > endY+1 ||
+              (r.left > x+1 && r.right < endX-1 && r.top > y+1 && r.bottom < endY-1)) return;
+          var l = Math.max(0, r.left-x), t = Math.max(0, r.top-y);
+          var b = Math.min(h+2, r.bottom-y+2), e = Math.min(w+2, r.right-x+2);
+          function point(a, b) { return a + 'px ' + b + 'px'; }
+          cut.push(point(l,t), point(e,t), point(e,b), point(l,b), point(l,t), '0 0');
+        });
+        outline.style.clipPath = cut.length > 5 ? 'polygon(evenodd,' + cut.join(',') + ')' : '';
+        // Slide along the same edge if a corner is occupied. Keep the original
+        // handle nodes, resize axes and mouse listeners.
+        layer.querySelectorAll('span[data-selection-chrome]').forEach(function (handle) {
+          var fx = handle.studioX, fy = handle.studioY;
+          handle.hidden = true;
+          if (rect.height < 24 && fy === 0.5) return;
+          var cx = x + w*fx, cy = y + h*fy;
+          var radius = cx < 4 || cy < 4 || cx > width-4 || cy > height-4 ? 2 : 4;
+          function tryAt(a, b) {
+            if (a < radius || b < radius || a > width-radius || b > height-radius) return false;
+            if (obstacles.some(function (r) {
+              return r.right > a-radius && r.left < a+radius && r.bottom > b-radius && r.top < b+radius;
+            })) return false;
+            handle.style.left = (a-x-radius) + 'px';
+            handle.style.top = (b-y-radius) + 'px';
+            handle.style.width = handle.style.height = (2*radius) + 'px';
+            handle.hidden = false;
+            obstacles.push(handle.getBoundingClientRect());
+            return true;
+          }
+          for (var d = 0; d <= Math.max(w,h)/2; d++) {
+            if (fy !== 0.5 && d <= w/2 && ((fx !== 1 && tryAt(cx+d,cy)) || (fx !== 0 && tryAt(cx-d,cy)))) return;
+            if (fx !== 0.5 && d <= h/2 && ((fy !== 1 && tryAt(cx,cy+d)) || (fy !== 0 && tryAt(cx,cy-d)))) return;
+          }
+        });
       }
       // Subsequent selections must leave flow before the island measures frame height.
       region.studioLiftSelection = liftSelection;
@@ -374,22 +413,9 @@ export const module = {
       if (window.MutationObserver) new MutationObserver(schedule).observe(region, {
         subtree: true, childList: true, characterData: true, attributeFilter: ['class']
       });
-      // Flex and grid siblings have no reliable static position out of flow.
-      function positionChoices() {
-        region.querySelectorAll('[data-add-ghost-row]').forEach(function (row) {
-          var parent = row.offsetParent, question = row.previousElementSibling;
-          if (!parent || !question || !row.querySelector('[data-choice-ghost]')) return;
-          if (question.hasAttribute('data-selection-wrap')) question = question.firstElementChild;
-          var box = question.getBoundingClientRect(), base = parent.getBoundingClientRect();
-          row.style.top = (box.bottom - base.top - parent.clientTop + parent.scrollTop) + 'px';
-          row.style.left = (box.left - base.left - parent.clientLeft + parent.scrollLeft) + 'px';
-        });
-      }
       function placeNames() {
         pending = false;
         if (editorFrame.contentDocument !== doc || editor.hidden) return;
-        alignSelection();
-        positionChoices();
         var frame = editorFrame.getBoundingClientRect(), port = pane.getBoundingClientRect();
         var scale = frame.width / editorFrame.offsetWidth;
         if (!scale) return;
@@ -429,13 +455,14 @@ export const module = {
         }
         var walker = doc.createTreeWalker(region, 4), range = doc.createRange(), text;
         while ((text = walker.nextNode())) {
-          if (!text.data.trim() || text.parentElement.closest(names + ',script,style')) continue;
+          if (!text.data.trim() || text.parentElement.closest(names + ',script,style,[data-choice-x]')) continue;
           range.selectNodeContents(text);
           Array.prototype.forEach.call(range.getClientRects(), protect);
         }
-        region.querySelectorAll('img,svg,canvas,video,audio,iframe,input,textarea,select,button,a,summary,[role=button],[role=img],[role=switch],[contenteditable=true],[data-lg-choice],[data-resize-handle],[data-field-resize-handle],[data-width-handle],.studio-resize-handle').forEach(function (el) {
+        region.querySelectorAll('img,svg,canvas,video,audio,iframe,input,textarea,select,button,a,summary,[role=button],[role=img],[role=switch],[contenteditable=true],[data-lg-choice],[data-choice-x],[data-resize-handle],.studio-resize-handle').forEach(function (el) {
           if (!el.closest(names)) protect(el.getBoundingClientRect());
         });
+        alignSelection(blocked);
         // Each free rectangle can slide up to the edge of an obstacle or the pane.
         // At each such height, scan the horizontal gaps nearest the part first.
         function place(tag, anchor, near) {
@@ -517,10 +544,8 @@ export const module = {
         // Reset at each part so pointing at a parent group cannot reveal its children's tools.
         '[data-question-id]{--studio-choice-tools:none}[data-question-id]:is(:hover,.studio-selected-node){--studio-choice-tools:block}' +
         '.studio-choice-x[data-choice-x]{display:var(--studio-choice-tools,none)}' +
-        '.studio-add-ghost-row:has([data-choice-ghost]){display:none;position:absolute;z-index:10;width:max-content;margin:0!important}' +
-        '[data-question-id]:is(:hover,.studio-selected-node)+.studio-add-ghost-row:has([data-choice-ghost]),' +
-        '[data-selection-wrap]:has(>.studio-selected-node)+.studio-add-ghost-row:has([data-choice-ghost]),' +
-        '.studio-add-ghost-row:hover:has([data-choice-ghost]){display:block;margin-top:0!important;padding-top:8px}' +
+        '.studio-canvas-render:has([data-selection-wrap]) .studio-selected-node{outline:none}' +
+        '.studio-canvas-render .studio-choice-selected{outline-color:var(--a-navy,#1B3A5C)!important}' +
         'body>[data-canvas-name]::after{content:attr(aria-label)}' +
         '[data-name-visible],.studio-canvas-render .studio-container-chip[data-name-visible]{visibility:visible;opacity:1!important}' +
         '.studio-canvas-render [data-name-visible]:is([data-container-chip],[data-move-handle]){pointer-events:auto!important}';

@@ -147,7 +147,7 @@ export const CREATE_ACCOUNT_ADDED = "Create account added. Its app account is se
 const toastTarget = afterAnswerEditors.find(group => group.key === "after_answer")?.target;
 export const ANSWER_TOAST_TYPES: readonly string[] =
   toastTarget?.kind === "component" && toastTarget.forTypes !== "*" ? toastTarget.forTypes : [];
-export const ANSWER_TOAST_BLOCKED = "This question already opens a pop-up or goes to a screen after an answer. Change it in Content › After › After an answer.";
+export const ANSWER_TOAST_BLOCKED = "This question already does something after an answer.";
 
 // Embedded in the Studio script too. "+ Answer toast" on the selected question: null = it cannot take one,
 // "open" = it already has one, otherwise the after_answer to store. The catalogue draws Then "Move on after a
@@ -331,7 +331,7 @@ function renderParts(ctx: InspectorContext): string {
       <button type="button" role="tab" id="lg-add-recent-tab" aria-controls="lg-add-recent-panel" aria-selected="false" tabindex="-1">Recent</button>
       <button type="button" role="tab" id="lg-add-library-tab" aria-controls="lg-add-library-panel" aria-selected="false" tabindex="-1">Library</button>
     </div>
-    <div data-card-usage-error role="alert" hidden></div>
+    <div data-card-usage-error role="status" hidden></div>
     <div role="tabpanel" id="lg-add-parts-panel" aria-labelledby="lg-add-parts-tab">
     <input class="form-input" type="search" aria-label="Search parts" placeholder="Search components…" data-part-search>
     <small data-part-count role="status">${index.length} parts</small>
@@ -466,12 +466,14 @@ export const module: StudioModule = {
       studio.on('change', refreshToast);
     }
     refreshToast();
-    function addToast() {
+    function addToast(button) {
       var node = studio.selected();
       var seed = answerToastFor(node, toastTypes);
       if (!seed) {
-        count.textContent = node && toastTypes.indexOf(node.type) !== -1 ? ${JSON.stringify(ANSWER_TOAST_BLOCKED)}
-          : ${JSON.stringify(settingPlaces["part-answer-toast"])};
+        var after = node && node.props && node.props.dyn && node.props.dyn.after_answer;
+        if (after && after.then && after.then !== 'move_after' && toastTypes.indexOf(node.type) !== -1) {
+          refuse(${JSON.stringify(ANSWER_TOAST_BLOCKED)});
+        } else refuse('First pick a question with answers.', button.getAttribute('data-part-hint'));
         return;
       }
       if (seed !== 'open') {
@@ -515,7 +517,7 @@ export const module: StudioModule = {
         var where = placementFor(groupType(selected));
         var target = selected && where !== 'inside' ? { where: where, ref: selected.question_id } : { where: 'end' };
         var group = studio.insert('Stack', target, fields.map(function (field) { return field[0]; }), {});
-        if (!group || !group.children) { count.textContent = button.getAttribute('data-part-hint'); return; }
+        if (!group || !group.children) return false;
         var password = null;
         group.children.forEach(function (child, i) {
           var field = fields[i];
@@ -527,7 +529,7 @@ export const module: StudioModule = {
         studio.afterModelChange();
         form = accountForm(studio.state().content.components);
       }
-      if (!form) { count.textContent = ${JSON.stringify(settingPlaces["part-create-account"])}; return; }
+      if (!form) return false;
       studio.select(null);
       if (window.__LG_INSPECTOR__.openView) window.__LG_INSPECTOR__.openView('part-create-account', form.submit || form.password, {});
       count.textContent = button.getAttribute('data-part-hint');
@@ -623,7 +625,7 @@ export const module: StudioModule = {
         var starter = document.querySelector('[data-studio-library] [data-add-starter="questions_one_screen"]');
         var selected = studio.selected();
         if (starter && (selected ? selected.question_id === spec.ref : !spec.ref)) {
-          if (starter.getAttribute('data-bind-disabled') !== 'true') { starter.click(); remember(id); }
+          if (starter.getAttribute('data-bind-disabled') !== 'true') { starter.click(); remember(id); } else refuse();
           return;
         }
       }
@@ -635,7 +637,8 @@ export const module: StudioModule = {
         if (studio.showAddedPart) studio.showAddedPart(node.question_id);
         remember(id);
       }
-      if (node && node.type === 'CardPanel') {
+      if (!node) { refuse(); return; }
+      if (node.type === 'CardPanel') {
         count.textContent = 'Card added';
         if (palette) palette.open = false;
       }
@@ -647,6 +650,14 @@ export const module: StudioModule = {
     }
     var cardUsage;
     var cardError = root.querySelector('[data-card-usage-error]');
+    function refuse(message, hint) {
+      // Standalone library callers still use the search status for guidance.
+      if (!palette) count.textContent = hint || message || 'Not available here.';
+      var notice = cardError || count;
+      notice.textContent = message || 'Not available here.';
+      notice.hidden = false;
+      if (notice.scrollIntoView) notice.scrollIntoView({ block: 'nearest' });
+    }
     function currentSection() {
       var section = studio.state && studio.state();
       return section && section.public_id;
@@ -659,7 +670,7 @@ export const module: StudioModule = {
       var section = currentSection();
       if (!section) return null;
       if (cardUsage && cardUsage.section === section) return cardUsage;
-      var check = cardUsage = { section: section, count: null };
+      var check = cardUsage = { section: section, count: null, fromPalette: palette && palette.open };
       check.ready = fetchUsage(window.fetch || fetch, '/api/admin/leadgen/sections/' + encodeURIComponent(section) + '/usage', {
         credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' }
       }).then(function (response) {
@@ -672,11 +683,9 @@ export const module: StudioModule = {
         if (cardUsage !== check) return;
         cardUsage = null;
         if (section !== currentSection()) return;
-        var notice = cardError || count;
-        notice.textContent = 'Live check failed. Try again.';
-        notice.hidden = false;
-        if (palette) palette.open = true;
-        if (notice.scrollIntoView) notice.scrollIntoView({ block: 'nearest' });
+        if (check.fromPalette && !palette.open) return;
+        if (palette && !check.fromPalette) palette.open = true;
+        refuse('Live check failed. Try again.');
       });
       return check;
     }
@@ -685,7 +694,10 @@ export const module: StudioModule = {
     var palette = dialog && dialog.closest('[data-part-palette]');
     if (palette) {
       palette.parentNode.appendChild(dialog);
-      palette.addEventListener('toggle', refreshPlacement);
+      palette.addEventListener('toggle', function () {
+        refreshPlacement();
+        if (!palette.open && cardError) cardError.hidden = true;
+      });
     }
     // Set the initial folds only once, when the rail can actually be measured.
     var rail = palette && palette.parentNode;
@@ -733,9 +745,14 @@ export const module: StudioModule = {
       dialog.querySelector('[data-part-card-accept]').textContent = drag ? 'Allow drag' : 'Add card';
       dialog.showModal();
     }
-    function addCard(add) {
+    var pressedCard;
+    function addCard(add, button) {
+      var press = pressedCard;
+      pressedCard = null;
+      if (button && press && press.button === button && press.check.section === currentSection()) {
+        if (press.check !== cardUsage) return;
+      } else if (cardUsage && !cardUsage.adding && cardUsage.count !== null) cardUsage = null;
       if (cardError) cardError.hidden = true;
-      if (cardUsage && !cardUsage.adding && cardUsage.count !== null) cardUsage = null;
       var check = readCardUsage();
       if (!check) { add(); return; }
       if (check.adding) return;
@@ -743,7 +760,9 @@ export const module: StudioModule = {
       check.ready.then(function () { approveCard(check, add, false); });
     }
     function allowCardDrag(event) {
-      var check = readCardUsage();
+      var press = pressedCard;
+      pressedCard = null;
+      var check = press ? press.check : readCardUsage();
       if (!check) return true;
       if (check.allowed) { cardUsage = null; return true; }
       function permitDrag() {
@@ -769,9 +788,11 @@ export const module: StudioModule = {
       return false;
     }
     function warmCardDrag(event) {
-      if (!event.target.closest('[data-part-id="part-card"],[data-add-component="CardPanel"]')) return;
+      var button = event.target.closest('[data-part-id="part-card"],[data-add-component="CardPanel"]');
+      if (!button || (pressedCard && pressedCard.event === event)) return;
       if (cardUsage && !cardUsage.adding && !cardUsage.retryDrag) cardUsage = null;
-      readCardUsage();
+      var check = readCardUsage();
+      pressedCard = check && { button: button, check: check, event: event };
     }
     root.addEventListener('pointerdown', warmCardDrag);
     // The original palette and grouping buttons are also mounted in V2. Let
@@ -785,7 +806,7 @@ export const module: StudioModule = {
         addCard(function () {
           approved = true;
           try { button.click(); } finally { approved = false; }
-        });
+        }, button);
       }
       button.addEventListener('click', ask);
       if (button.hasAttribute('data-add-component')) {
@@ -797,20 +818,22 @@ export const module: StudioModule = {
     var dragPicture = '';
     root.addEventListener('click', function (event) {
       var button = event.target.closest('[data-part-id]');
-      if (!button || button.hasAttribute('href')) return;
-      if (button.hasAttribute('data-part-toast')) { addToast(); return; }
-      if (button.hasAttribute('data-part-account')) { addAccount(button); return; }
+      if (!button) return;
+      if (cardError && button.getAttribute('data-part-id') !== 'part-card') cardError.hidden = true;
+      if (button.hasAttribute('href')) return;
+      if (button.hasAttribute('data-part-toast')) { addToast(button); return; }
+      if (button.hasAttribute('data-part-account')) { if (addAccount(button) === false) refuse(); return; }
       if (button.hasAttribute('data-part-popup')) {
         // The same view as the outline's pop-up row: the open section is the pop-up (display_mode popup).
         var section = typeof sectionProvider !== 'undefined' && sectionProvider.read();
         if (section && section.display_mode === 'popup') window.__LG_INSPECTOR__.openView('part-popup', section, { owner: 'section' });
-        else count.textContent = button.getAttribute('data-part-hint');
+        else refuse('First set Show as to A pop-up, in Content.', button.getAttribute('data-part-hint'));
         return;
       }
-      if (!button.hasAttribute('data-part-seed')) { count.textContent = button.getAttribute('data-part-hint'); return; }
+      if (!button.hasAttribute('data-part-seed')) { refuse(); return; }
       var spec = specFor(button);
       var id = button.getAttribute('data-part-id');
-      if (spec.type === 'CardPanel') { addCard(function () { insertSpec(spec, id); }); return; }
+      if (spec.type === 'CardPanel') { addCard(function () { insertSpec(spec, id); }, button); return; }
       if (id === 'part-beforeafter') {
         if (!dragPicture) {
           pickRightPicture(function (key) { spec.defaultProps.dyn.compare = { right: key }; insertSpec(spec, id); });
@@ -846,7 +869,7 @@ export const module: StudioModule = {
       function add() {
         if (part.section === currentSection()) insertSpec(part.spec, part.id);
       }
-      if (part.confirm) addCard(add);
+      if (part.confirm) addCard(add, part.button);
       else add();
     }
     function findPart(nodes, id) {
@@ -941,7 +964,7 @@ export const module: StudioModule = {
         spec.defaultProps.dyn.compare = { right: dragPicture };
         dragPicture = '';
       }
-      dragged = { spec: spec, section: currentSection(), confirm: confirm, id: button.getAttribute('data-part-id'), count: partCount(studio.state().content.components) };
+      dragged = { button: button, spec: spec, section: currentSection(), confirm: confirm, id: button.getAttribute('data-part-id'), count: partCount(studio.state().content.components) };
       event.dataTransfer.effectAllowed = 'copy';
       if (confirm) event.dataTransfer.setData('application/x-lg-part', 'card');
       else event.dataTransfer.setData('text/plain', 'add:' + JSON.stringify(spec));

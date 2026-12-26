@@ -275,14 +275,19 @@ body:has([data-builder-studio]) :is(.studio-confirm,.studio-reason,[data-insp-li
 [data-builder-studio] .builder-desk [data-toolbar-problems]{max-width:100%;overflow-wrap:anywhere;color:#C0392B}
 [data-builder-studio] .studio-canvas-controls [data-toolbar-cluster]{flex-wrap:nowrap;min-width:0}
 [data-builder-studio] .studio-canvas-controls [data-choice-value-chip]{display:block;min-width:0;max-width:120px;text-overflow:ellipsis;overflow:hidden}
+[data-builder-studio] .studio-canvas-controls [data-question-only] button:not([data-add-answer]){display:none}
 /* Keep the device switch on its own line when choice tools need the width. */
 [data-builder-studio] .builder-desk{container-type:inline-size;overflow-anchor:none}
-@container (width < 680px){
+@container (width < 760px){
  [data-builder-studio] .studio-canvas-controls{flex-wrap:wrap;row-gap:4px;height:auto;min-height:29px}
  [data-builder-studio] .studio-canvas-controls .studio-canvas-switch{height:29px}
  [data-builder-studio] .studio-canvas-controls [data-toolbar-cluster=choice]{flex:0 0 100%;height:29px;justify-content:center;gap:2px;background:var(--a-bg)}
- [data-builder-studio] .studio-canvas-controls [data-toolbar-cluster=choice] :is([data-choice-act=left],[data-choice-act=right]){padding-inline:3px}
- [data-builder-studio] .studio-canvas-controls [data-toolbar-cluster=choice]:has([data-choice-act=image]:not([hidden])) button{padding-inline:3px}
+}
+@container (width < 570px){
+ [data-builder-studio] .studio-canvas-controls [data-toolbar-cluster=choice]:not([data-question-only]) button{padding-inline:3px}
+}
+@container (width < 390px){
+ [data-builder-studio] .studio-canvas-controls [data-toolbar-cluster=choice]:not([data-question-only]) button{padding-inline:1px}
 }
 [data-builder-studio] .studio-outline{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;padding:0}
 [data-builder-studio] .studio-outline>:not(header,.studio-outline-tools),[data-builder-studio] [data-outline-screen-tools]{grid-column:1/-1;min-width:0}
@@ -382,7 +387,7 @@ body:has([data-builder-studio]) :is(.studio-confirm,.studio-reason,[data-insp-li
  /* Override the shared studio's narrow-screen border reset for Phone only. */
  [data-builder-studio] .builder-desk .studio-cell-canvas:not([data-device=desktop]){border-inline-width:6px !important;border-radius:22px !important}
  [data-builder-studio] .studio-topbar :is(.studio-back,[data-preview-show]) span{display:none}
- [data-builder-studio] .studio-topbar .builder-context .builder-pop{left:5vw;right:5vw}
+ [data-builder-studio] .studio-topbar .builder-context .builder-pop{left:5vw;right:5vw;top:52px;max-height:calc(100dvh - 60px);grid-auto-rows:max-content;box-sizing:border-box}
  [data-builder-studio] .studio-topbar .builder-spacer{display:none}
  [data-builder-studio] .studio-topbar [data-studio-validation-chip]{margin-left:auto}
  [data-builder-studio] [data-studio-module=play] .builder-pop{bottom:auto;top:12vh;right:5vw}

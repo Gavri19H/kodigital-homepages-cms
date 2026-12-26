@@ -11104,7 +11104,18 @@ ${inspector ? `      // Last and empty (studio/preview.ts writes the name with C
   function updateCanvasToolbar() {
     var node = selectedNode();
     var choiceFocused = scopeState === 'choice' && selectedChoiceValue !== null;
-    var visible = toolbarClustersFor(node, choiceFocused);
+    var visible = toolbarClustersFor(node, choiceFocused);${inspector ? `
+    var addAnswer = document.querySelector('[data-add-answer]');
+    if (addAnswer) {
+      addAnswer.hidden = !node || !typeMeta(node.type).choice ||
+        (typeof isVehicleSourceQid === 'function' && isVehicleSourceQid(node.question_id));
+      if (!addAnswer.hidden) {
+        addAnswer.setAttribute('data-choice-ghost', node.question_id);
+        if (!choiceFocused) visible.push('choice');
+      } else addAnswer.removeAttribute('data-choice-ghost');
+      if (choiceFocused) addAnswer.parentNode.removeAttribute('data-question-only');
+      else addAnswer.parentNode.setAttribute('data-question-only', '');
+    }` : ""}
     var clusters = document.querySelectorAll('[data-toolbar-cluster]');
     var i, key;
     for (i = 0; i < clusters.length; i++) {
@@ -19256,7 +19267,8 @@ ${inspector ? `        // Like a picture part: the first press picks the answer,
     if (act === 'right') { if (moveChoice(node, value, 1)) { renderChoiceEditor(node); } return; }
   }
   if (toolbarEl) {
-    toolbarEl.addEventListener('click', function (ev) {
+    toolbarEl.addEventListener('click', function (ev) {${inspector ? `
+      if (ev.target && ev.target.closest && ev.target.closest('[data-choice-ghost]')) { onCanvasClick(ev); return; }` : ""}
       // §6.4 choice cluster acts (R5 D3: now inside the toolbar's "More"
       // popover — still a descendant of toolbarEl, delegation unaffected).
       var choiceBtn = ev.target && ev.target.closest ? ev.target.closest('[data-choice-act]') : null;

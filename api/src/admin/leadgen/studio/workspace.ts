@@ -60,6 +60,7 @@ export function selectionTools(): string {
       <button type="button" data-choice-act="left" aria-label="Move choice left" title="← Move left">←</button>
       <button type="button" data-choice-act="right" aria-label="Move choice right" title="→ Move right">→</button>
       <button type="button" data-choice-act="delete">Delete</button>
+      <button type="button" data-add-answer hidden>+ Add choice</button>
     </div>
   </div>`;
 }
@@ -173,6 +174,28 @@ window.__studio.more = { add: function (entry) {
   var list = bar.querySelector('[data-studio-usage-list]');
   if (!chip || !list) return;
   var narrow = window.matchMedia && window.matchMedia('(max-width:900px)');
+  // The usage list changes height after its request finishes. When the
+  // whole menu won't fit, put the lower edge in the gap after a complete row.
+  var pop = full.closest('.builder-pop');
+  function fitMenu() {
+    if (!pop || !menu.open) return;
+    pop.style.maxHeight = '';
+    if (!narrow || !narrow.matches || pop.scrollHeight <= pop.clientHeight) return;
+    var origin = pop.getBoundingClientRect().top - pop.scrollTop;
+    var limit = pop.clientHeight, end = 0;
+    Array.prototype.forEach.call(pop.querySelectorAll(':scope > *, [data-more-extra] > button, .studio-usage-list :is(b,li,p,button)'), function (row) {
+      var bounds = row.getBoundingClientRect();
+      var bottom = Math.ceil(bounds.bottom - origin);
+      if (bounds.height && bottom < limit) end = Math.max(end, bottom);
+    });
+    if (end) pop.style.maxHeight = Math.min(limit, end + 4) + 'px';
+  }
+  if (pop && window.ResizeObserver) {
+    var rows = new ResizeObserver(fitMenu);
+    Array.prototype.forEach.call(pop.children, function (row) { rows.observe(row); });
+    rows.observe(list);
+    window.addEventListener('resize', fitMenu);
+  }
   function placeUsage() {
     chip.setAttribute('aria-expanded', 'false');
     list.hidden = true;
@@ -185,6 +208,7 @@ window.__studio.more = { add: function (entry) {
   if (narrow && narrow.addEventListener) narrow.addEventListener('change', placeUsage);
   if (narrow && narrow.matches) placeUsage();
   menu.addEventListener('toggle', function () {
+    if (menu.open) fitMenu();
     if (!menu.open && menu.contains(chip)) {
       list.hidden = true;
       chip.setAttribute('aria-expanded', 'false');
@@ -327,7 +351,8 @@ window.__studio.more = { add: function (entry) {
     if (el.closest('[data-section-design],[data-studio-mapping-badge],[data-studio-tools] button,[data-more-extra] button,[data-preview-open],[data-preview-refresh],[data-outline-act],[data-outline-wrap]')) closeMenus(null);
     if (el.closest('[data-insp-live-text]')) one('[data-insp-screen="existing-funnels"]').click();
     // A Card still needs its live usage check. Add closes the palette after insertion.
-    if (el.closest('[data-part-id]') && !el.closest('[data-part-id="part-card"]')) palette.open = false;
+    if (el.closest('[data-part-id]') && !el.closest('[data-part-id="part-card"]') &&
+        !palette.querySelector('[data-card-usage-error]:not([hidden])')) palette.open = false;
   });
   shell.addEventListener('click', function (event) {
     var trigger = event.target.closest('[data-studio-validation-chip],[data-studio-mapping-badge],[data-studio-open-mapping-drawer],[data-section-design]');
