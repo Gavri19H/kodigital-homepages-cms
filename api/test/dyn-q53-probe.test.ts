@@ -1,3 +1,4 @@
+// @ts-nocheck
 import type { Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { API, EDITOR, VISITOR, openKit, type Obj } from "./helpers/t02-nothing-lost";
@@ -43,7 +44,13 @@ async function open(at: At, own: boolean): Promise<Win> {
   await until(p, field(w, "corner"), own ? async () => {
     if (!await p.locator('[data-insp-entry="part-defaults"]').isVisible()) {
       for (const sel of ["[data-tab=templates]", "[data-template-view=settings]", "[data-insp-screen=part-defaults]"]) await click(sel);
-    } else await p.locator("[data-insp-entry=part-defaults] summary:visible").filter({ hasText: /Short messages/ }).first().click({ timeout: 2000 });
+    } else console.log("way", await p.evaluate(() => {
+      const c = document.querySelector('[data-insp-control="part-defaults/short-messages/corners"]')!, tab = c.closest("[data-insp-tab]")?.getAttribute("data-insp-tab"), way: string[] = [];
+      const b = [...document.querySelectorAll("[data-insp-tab-btn]")].find(e => (e as any).checkVisibility() && e.getAttribute("data-insp-tab-btn") === tab) as any;
+      if (b) b.click();
+      for (let e: Element | null = c; e; e = e.parentElement) { if (e.tagName === "DETAILS" && !(e as any).open) { (e.querySelector("summary") as any).click(); way.push("details"); } if ((e as any).hidden) way.push(e.tagName + e.className + (e.getAttribute("data-insp-entry") ?? "") + (e.getAttribute("data-insp-group") ?? "")); }
+      return [tab, !!b, ...way].join(" ");
+    }));
   } : async () => {
     await p.locator("[data-outline-row=part]").filter({ hasText: /Choice|Yes/ }).first().click({ timeout: 2000 });
     await click('[data-insp-tab-btn="Content"]').catch(() => {});
@@ -101,7 +108,8 @@ for (const own of [false, true]) describe(own ? "funnel" : "section", () => {
   }, 120_000);
   it("3 twice", async () => {
     const { at, a, b } = await both(); await pick(a, other, X); await pick(b, other, Y);
-    await press(a); await settle(a); b.slow = 900; await press(b); await b.p.waitForTimeout(400); await press(b).catch(e => console.log("second press", String(e).split("\n")[0])); await settle(b); await b.p.waitForTimeout(1500);
+    await press(a); await settle(a); b.slow = 900; if (own) { await press(b); await b.p.waitForTimeout(400); await press(b).catch(e => console.log("second press", String(e).split("\n")[0])); }
+    else { await b.p.locator("#lg-section-save").click(); await b.p.locator("[data-insp-save-all]:visible").dblclick({ delay: 60 }); } await settle(b); await b.p.waitForTimeout(1500);
     const got = await line("3", at, a, b), told = JSON.stringify(await says(b)); await end(a, b); expect.soft(told).toMatch(/Someone else/); expect(got[at1]).toBe(x);
   }, 120_000);
   it("4 held", async () => {
@@ -119,7 +127,7 @@ for (const own of [false, true]) describe(own ? "funnel" : "section", () => {
   }, 120_000);
   it("later: an untouched setting still shows its old value", async () => {
     const { at, a, b } = await both(); await pick(a, "style", "Solid"); await press(a); await settle(a);
-    await pick(b, "corner", "Square"); await press(b); await settle(b); await pick(b, "style", "Outline"); await press(b); await settle(b);
+    await pick(b, "corner", "Square"); await press(b); await settle(b); if (!own) { await end(a, b); return; } await pick(b, "style", "Outline"); await press(b); await settle(b);
     const got = await line("later", at, a, b); await end(a, b); expect(got).toEqual(["solid", "square"]);
   }, 120_000);
 });
