@@ -215,7 +215,7 @@ for (const width of [1280, 390]) describe(`T46.1 at ${width}`, () => {
       // The hand's press, where the row stands: Layers may be drawn anew in the middle of it, then a person presses again.
       const open9 = async (part: string) => { let presses = 0; const row = layers(p).filter({ hasText: part }), is = async () => await row.getAttribute("aria-pressed").catch(() => "") === "true";
         for (; !await is(); presses++) { await row.evaluate((e: any) => e.scrollIntoView({ block: "center" })); const b = await row.boundingBox(); if (!b) continue;
-          await p.mouse.move(b.x + 30, b.y + b.height / 2); await p.mouse.down(); await p.waitForTimeout(60); await p.mouse.up(); for (let i = 0; i < 10 && !await is(); i++) await p.waitForTimeout(100); }
+          await p.mouse.move(b.x + 30, b.y + b.height / 2); await p.mouse.down(); await p.waitForTimeout(60); await p.mouse.up(); for (let i = 0; i < 4 && !await is(); i++) await p.waitForTimeout(100); }
         return presses; };
       const pressed = Date.now(), presses = await within(5000, "a press on another part", open9("Every step counts"));
       c.note(`the other part opened after ${presses} press(es), ${Date.now() - pressed} ms`);
