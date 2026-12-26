@@ -554,6 +554,8 @@ export interface LeadgenCapFieldsInput {
   cap_fallback_url?: unknown;
 }
 
+export const CAP_AMOUNT_PROBLEM = "The daily cap needs a whole number, 1 or more. Type it, or switch the daily cap off.";
+
 // §10.6: cap_enabled ⇒ cap_amount (positive integer, DDL INTEGER) +
 // cap_timezone (resolvable IANA name) + cap_count_by (clicks|conversions).
 // Fallbacks are optional either way; when present they must be typed
@@ -565,7 +567,7 @@ export function validateOfferCapFields(raw: LeadgenCapFieldsInput): FieldErrors 
   if (capEnabled) {
     const amount = raw.cap_amount;
     if (typeof amount !== "number" || !Number.isInteger(amount) || amount <= 0) {
-      errors["cap_amount"] = "The daily cap needs a whole number, 1 or more. Type it, or switch the daily cap off.";
+      errors["cap_amount"] = CAP_AMOUNT_PROBLEM;
     }
     const tz = trimmedString(raw.cap_timezone);
     if (tz === null) {
