@@ -5464,7 +5464,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       var l11 = window.__L11_AREA__ && document.querySelector('[data-l11-status]');
       if (l11 && /^Saving/.test(l11.textContent.trim())) saving.push('Connectors');
       else if (held('quote-area:connectors') || l11 && document.querySelector('[data-l11-save]:enabled')) tables.push('Connectors');
-      if (held('quote-area:progress')) tables.push('Progress settings');
+      tables.push('Progress settings');
       if (tables.length || saving.length) {
         if (id === 'lg-quote-ok') text = text.replace(/^Saved[.] ?/, '');
         id = 'lg-quote-error';

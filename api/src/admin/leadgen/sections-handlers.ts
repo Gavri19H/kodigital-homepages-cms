@@ -2272,7 +2272,6 @@ export async function duplicateSectionHandler(c: AdminContext): Promise<Response
       // Slice 3.1c: the copy takes the section's place on this version.
       const settings = await readCopySettings(c.env.DB, { variantId: variant.id, quoteId: variant.quote_id, from: src, to: publicId });
       inherited = !!settings?.writes.length;
-      if (settings) settings.writes = [];
       const refused = await engineSwitchRefusal(c.env, { placed: [{ variantId: variant.id, replaces: src.id,
         section: { ...src, id: toSectionId!, public_id: publicId, status: "active" } }],
         ...(inherited && { quoteSettings: settings!.writes.map(write => ({ quoteId: variant.quote_id, ...write })) }) });
