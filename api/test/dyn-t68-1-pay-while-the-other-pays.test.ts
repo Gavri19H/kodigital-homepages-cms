@@ -213,21 +213,33 @@ describe.runIf(hasBrowser)("T68.1 pay while the other tab is paying", () => {
     }, 90_000);
 
     // Not rows of the page: asked for after the review.
-    it("extra: our own server's answer to the first press is held on its way, Pay in the other tab: ONE, and every tab has a sentence and a way on", async () => {
-      const now = await twoTabs(payer), gate = new Gate(), names = ["tab one", "tab two"] as const;
+    // While the other tab's own payment is still under way, the first tab can't count on "Payment successful!" from there.
+    it.each([["", false], [", and the other tab's payment is still under way when it comes", true]] as const)("extra: our own server's answer to the first press is held on its way, Pay in the other tab%s: ONE, and every tab has a sentence and a way on", async (_, open) => {
+      const now = await twoTabs(payer), gate = new Gate(), other = new Gate(), names = ["tab one", "tab two"] as const, wrong: string[] = [];
       const before = Object.fromEntries(await Promise.all(names.map(async name => [name, await words(now.tabs[name])]))) as Record<Name, string>;
-      now.hold.intent = { tab: payer, gate };
-      const note = await against(now, gate, "our answer to the first press");
-      await now.quiet(2500);
-      const wrong: string[] = [];
-      for (const name of names) {
+      const stands = async (name: Name, when: string) => {
         const tab = now.tabs[name], said = await words(tab), ways: string[] = [];
         for (const [way, button] of [["Continue", next(tab)], ["Try again", retry(tab)], ["Pay", pay(tab)]] as const) if (await button.count() && await button.first().isEnabled()) ways.push(way);
         // At the Checkout a sentence has to stand there that wasn't there before the press.
         const told = !said.includes(CHECKOUT) || said.replace(before[name], "").split(/[.!?]/).some(one => !before[name].includes(one.trim()) && one.trim().split(" ").length > 1);
-        if (!told || !ways.length) wrong.push(`${name} stands there ${told ? "" : "without a sentence "}${ways.length ? "" : "without a way on"}; it says "${said.slice(0, 260)}"`);
+        if (!told || !ways.length) wrong.push(`${when} ${name} stands there ${told ? "" : "without a sentence "}${ways.length ? "" : "without a way on"}; it says "${said.slice(0, 260)}"`);
+      };
+      now.hold.intent = { tab: payer, gate };
+      if (open) {
+        await press(now);
+        await reached(now, gate, "our answer to the first press");
+        now.hold.confirm = other;
+        await pressOther(now);
+        await until(2000, () => other.came);
+        gate.release();
+        await wait(4000);
+        if (other.came) await stands(payer, "while the other tab pays,");
+        other.release();
       }
-      await judge("extra x", now, [...wrong, ...wrongMoney(now)], note);
+      const note = open ? `our answer to the first press held; the other tab's payment ${other.came ? "held" : "NOT BEGUN"}` : await against(now, gate, "our answer to the first press");
+      await now.quiet(2500);
+      for (const name of names) await stands(name, "at the end");
+      await judge("extra x" + (open ? "2" : ""), now, [...wrong, ...wrongMoney(now)], note);
     }, 90_000);
 
     it("extra: two plans, the other plan is chosen under the membership message and Pay pressed: no second charge", async () => {

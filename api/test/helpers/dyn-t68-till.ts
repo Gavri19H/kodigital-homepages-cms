@@ -132,7 +132,7 @@ export async function openTill(setup: Setup) {
     products: [{ key: "new_1", name: "Four weeks", kind: "subscription", addon: false, regular_cents: 1299, interval: { unit: "week", count: 4 }, period: { unit: "week", count: 4 },
       provider_ref: "price_fixture4", labels: [], ...(!email && { app_plan_id: "100000000000000000000001" }) },
       ...(setup.twoPlans ? [{ key: "new_2", name: "Twelve weeks", kind: "subscription", addon: false, regular_cents: 2999, interval: { unit: "week", count: 12 }, period: { unit: "week", count: 12 },
-        provider_ref: "price_fixture12", labels: [], ...(!email && { app_plan_id: "100000000000000000000002" }) }] : [])],
+        provider_ref: "price_fixture12", labels: [], renews_into: "new_1", ...(!email && { app_plan_id: "100000000000000000000002" }) }] : [])],
     price_lists: [], codes: { from_link: false, items: [] },
     settings: { wallets: { apple_pay: false, google_pay: false }, currency: { code: "USD", show: "offer", rates: [] }, labels: [], ltv: { enabled: false, cache_seconds: 0, timeout_ms: 2000 } },
     label_settings: { static: { origin: "fixture" } },
