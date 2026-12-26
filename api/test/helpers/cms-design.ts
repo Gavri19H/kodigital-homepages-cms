@@ -12,6 +12,10 @@ export type Region = {
   root: string;
   /** Where the content of the operator stands (names, texts, pictures, swatches): not judged for words and colours. */
   content?: string;
+  /** Explicit markers on lists of operator-supplied names. Fixed choices never inherit this exception. */
+  ownList?: string;
+  /** Compare visible column titles and values, including gaps between adjacent columns. */
+  tables?: boolean;
   /** The tabs that must be there, in this order. */
   tabs?: readonly string[];
   tabsAt?: string;
@@ -143,10 +147,12 @@ function measure(o: Region): Finding[] {
     if (!scroller(e, true) && (r.right > rr.right + 1 || r.left < rr.left - 1)) say("Phone and computer", `stands past the edge: ${name(e)}`);
     if (!mine(e) && s.overflowX !== "visible" && e.scrollWidth > e.clientWidth + 1 && !e.matches("input, textarea") && !(s.textOverflow === "ellipsis" && !isLabel(e) && !e.matches("button, [role=tab]"))) say("Phone and computer", `cut off: ${name(e)}`);
     // A list whose words stand whole beside it (a colour box: spot, name, list) isn't cut.
-    const twin = e.matches("select") && [...(e.parentElement?.parentElement ?? R).querySelectorAll("*")].some(x => x !== e && !x.matches("option, select") && seen(x) && own(x) === t && x.scrollWidth <= x.clientWidth + 1);
+    const twin = e.matches("select") && [...(e.closest("[data-studio-colour], [data-look-control=colour]")?.querySelectorAll("*") ?? [])].some(x => x !== e && !x.matches("option, select") && seen(x) && own(x) === t && x.scrollWidth <= x.clientWidth + 1);
     const unseen = /, 0\)$|^transparent$/.test(s.color); // its words are transparent: the box beside it carries them and is measured itself
     if (e.matches("input") && !["color", "range", "checkbox", "radio", "file"].includes((e as HTMLInputElement).type) && e.closest("[data-studio-colour], [data-look-control=colour]") && e.scrollWidth > e.clientWidth + 1) say("Phone and computer", `cut off in its box: ${name(e)}`);
-    const dots = s.textOverflow === "ellipsis" && ((e as HTMLElement).title || "").includes(t); // a long name of the person's own: … and whole in the title
+    const dots = s.textOverflow === "ellipsis" && e.matches("select") &&
+      (e.value && (e.matches("[data-own-entry],[data-personal-list]") || o.ownList && e.matches(o.ownList)) ||
+       e.selectedOptions[0]?.matches("[data-own-entry]")) && e.title.trim() === t.trim(); // a long name of the person's own: … and whole in the title
     if (e.matches("select") && !twin && !unseen && !dots) {
       const c = document.createElement("canvas").getContext("2d")!; c.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
       if (c.measureText(t).width > e.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight) + 1) say("Phone and computer", `cut off in its box: ${t.slice(0, 40)}`);
@@ -168,6 +174,40 @@ function measure(o: Region): Finding[] {
     }
   }
   point.remove(); scrollTo(at[0]!, at[1]!); held.forEach(([e, y]) => { e.scrollTop = y; });
+
+  if (o.tables) for (const table of all.filter(e => e.matches("table,[role=table]"))) {
+    const rows = [...table.querySelectorAll("tr,[role=row]")].filter(e => seen(e) && e.closest("table,[role=table]") === table);
+    const cells = row => [...row.children].filter(e => seen(e) && e.matches("th,td,[role=columnheader],[role=cell]"));
+    const heads = rows.find(row => cells(row).some(e => e.matches("thead th,th[scope=col],[role=columnheader]")) ||
+      cells(row).length > 1 && cells(row).every(e => e.matches("th")));
+    if (!heads) continue;
+    const bounds = cell => {
+      const rects = [], walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT), range = document.createRange();
+      for (let n; (n = walker.nextNode());) {
+        if (!n.data.trim() || n.parentElement.closest("select,textarea,button,option")) continue;
+        range.selectNodeContents(n);
+        rects.push(...[...range.getClientRects()].filter(r => r.width && r.height));
+      }
+      rects.push(...[...cell.querySelectorAll("input,select,textarea,button,[role=switch]")].filter(seen).map(box));
+      return rects.length ? { left: Math.min(...rects.map(r => r.left)), right: Math.max(...rects.map(r => r.right)) } : null;
+    };
+    const columns = cells(heads), edges = columns.map(bounds);
+    columns.forEach((cell,i) => {
+      const style = getComputedStyle(cell), start = box(cell).left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft);
+      if (edges[i] && !near(start,edges[i].left)) say("Phone and computer", `head ${cell.innerText} at ${edges[i].left}, expected left at ${start}`);
+    });
+    for (const row of rows) {
+      const fields = cells(row);
+      if (fields.length !== columns.length || fields.some(c => c.colSpan > 1)) continue;
+      const spans = fields.map(bounds);
+      spans.forEach((span, i) => {
+        if (!span) return;
+        const start = edges[i]?.left, gap = span.left - spans[i-1]?.right;
+        if (start != null && !near(start, span.left)) say("Phone and computer", `head ${columns[i].innerText} at ${start}, column at ${span.left}`);
+        if (gap < 7.5) say("Phone and computer", `gap before ${columns[i].innerText} is ${gap}px, need 8px`);
+      });
+    }
+  }
 
   // Minimal
   if (o.fits) { if (low > innerHeight + 1) say("Minimal", `ends ${Math.round(low - innerHeight)} px under the window`); for (const e of [R, ...all]) if (!mine(e) && !e.matches("textarea, select") && /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 1) say("Minimal", `scrolls inside: ${e.scrollHeight} px in ${e.clientHeight}`); }

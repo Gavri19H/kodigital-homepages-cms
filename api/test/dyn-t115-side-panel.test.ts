@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { writeFileSync, mkdirSync, readFileSync } from "node:fs"
+import { existsSync, writeFileSync, mkdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import * as design from "./helpers/cms-design"
 import { isDeepStrictEqual } from "node:util"
@@ -137,7 +137,7 @@ for (const width of widths) describe(width + "px", () => {
     const row = await reveal(p,"Show as")
     same((await visible(row,options).allInnerTexts()).map(t=>t.trim()),["A screen","A pop-up"],"Show as")
   })
-  for (const [row,title] of [[6,"single colour box"],[7,"invalid Brand on blur"],[8,"repeat Brand"],[9,"discard and reopen"]] as const)
+  for (const [row,title] of [[6,"single colour box"],[7,"invalid Brand on blur"],[8,"repeat Brand"],[9,"band Title keeps Button text on discard"]] as const)
     caseOf("T115.2 row "+row+" "+title,async()=>{
       const p = await colours(width,true)
       const colour = async (name:string, hex:string) => same((await value(p,name)).toUpperCase(),hex,name)
@@ -180,12 +180,98 @@ for (const width of widths) describe(width + "px", () => {
       }
       noSaves(p)
     })
-  sampleCase("T115.2 row 10 Starts only links to Timing","Title","Animation",startsLink)
-  sampleCase("T115.2 row 11 jump to Title timing","Title","Animation",async p=>{
-    await jumpToTiming(p); await activeTab(p,"Timing")
-    const timing = visible(area(p),'[data-insp-tab="Timing"]').first(), words = await seen(timing)
-    check(/Start/i.test(words) && /Wait/i.test(words) && await visible(timing,"input[type=number],input[inputmode=decimal]").count(),"Start and wait",words)
+  caseOf("T115.2 row 9 discard both colours on a plain Title",async()=>{
+    const p=await windowFor(width,placeOf("plain_title"),"plain_title")
+    await selectPart(p,"Title","Style")
+    await awaitLooks(p)
+    const read=async (label:string,want:string)=>same((await value(p,label)).toUpperCase(),want,label)
+    const drawn=async()=>expect.poll(()=>onCanvas(p,body=>body.locator("h1.lg-headline").first().evaluate((e:any)=>
+      e.ownerDocument.defaultView.getComputedStyle(e).color)),{message:"plain Title paint"}).toBe("rgb(18, 52, 86)")
+    await read("Text colour","#123456"); await drawn()
+    await enter(p,"Text colour","#2FA66A"); await read("Text colour","#2FA66A")
+    await showColours(p,true)
+    await enter(p,"Brand","#2FA66A"); await read("Brand","#2FA66A")
+    noSaves(p)
+    await reopen(p); await showColours(p,true); await read("Brand","#005CAB")
+    await selectPart(p,"Title","Style"); await awaitLooks(p)
+    await read("Text colour","#123456"); await drawn(); noSaves(p)
   })
+  for(const target of ["Choice","Button","Exit offer"] as const)
+    caseOf("T115.2 row 2 "+target+" short destination list",async()=>{
+      const ids=await destinations()
+      const sec=ids.sections[idOf(target)]!
+      const p=await windowFor(width,{...ids,sec,slug:""},"destinations")
+      await selectPart(p,target,"Content"); await unfoldAll(p)
+      const popup=target==="Choice",claim=target==="Exit offer"
+      const label=popup ? "Help" : "Question"
+      const list=visible(area(p),claim ? '[data-insp-control$="/claim-does"] select' : popup ?
+        '[data-insp-control$="/pop-up-to-open"] select' : '[data-insp-control$="/screen"] select,select[data-l4="screen"]')
+      await expect.poll(async()=>JSON.stringify(await list.evaluateAll((els:any[])=>els.map(e=>
+        [...e.options].filter(o=>!o.hidden).map(o=>o.label.trim())))),{message:target+" list options"}).toContain(label)
+      same(await list.count(),1,target+" one list")
+      const labels=await list.locator("option").evaluateAll((els:any[])=>els.filter(o=>!o.hidden).map(o=>o.label.trim()))
+      if(popup) same(labels,["None","Help"],"Choice pop-up")
+      if(target==="Button") check(labels.includes("Question"),"one other screen",labels)
+      if(claim) same(labels.sort(),["Apply price, close","Apply price, go to: Question","Apply price, go to: Review"].sort(),"Words claim actions")
+      if(!claim) same(await visible(area(p),options).filter({hasText:exact(label)}).count(),0,target+" destination as bar")
+      same(await list.isEnabled(),true,target+" editable")
+      await list.selectOption({label:claim ? "Apply price, go to: Question" : label})
+      await idlePaint(p)
+      same((await list.locator("option:checked").textContent())?.trim(),claim ? "Apply price, go to: Question" : label,"chosen destination")
+      noSaves(p)
+    })
+  sampleCase("T115.2 row 2 Checkout inserts Site name at caret","Checkout","Content",async p=>{
+    await unfoldAll(p)
+    const row=visible(area(p),'[data-insp-control$="/legal-line-above-pay"],[data-insp-control$="/payment-terms"]').first()
+    const input=visible(row,"textarea,input[type=text]").first()
+    check(await input.isVisible(),"missing Payment terms",await seen(area(p)))
+    await input.fill("Pay  now")
+    await input.press("Home")
+    for(let i=0;i<4;i++) await input.press("ArrowRight")
+    const picker=visible(row,"select").filter({has:p.locator("option").filter({hasText:exact("Site name")})})
+    same(await visible(row,options).filter({hasText:/insert a value|site name/i}).count(),0,"Insert a value as bar")
+    if(await picker.count()) await picker.selectOption({label:"Site name"})
+    else {
+      await button(row,/insert (?:a )?value|\{\+\}/i).click()
+      const site=p.getByText(exact("Site name")).filter({visible:true}).first()
+      await site.waitFor()
+      await design.picture(p,"panel-checkout-values")
+      same(await visible(p,options).filter({hasText:exact("Site name")}).count(),0,"Site name as bar")
+      await site.click()
+    }
+    same(await input.inputValue(),"Pay {site name} now","Payment terms insertion")
+  })
+  sampleCase("T115.4 row 2 Words Checkout label","Checkout","Content",async p=>{
+    await unfoldAll(p)
+    const labels=visible(area(p),'[data-insp-control$="/buttons-and-labels"],details[open]').filter({hasText:/Buttons and labels/i}).last()
+    check(await labels.isVisible() && /\bCheckout label\b/.test(await seen(labels)),"Words Checkout label under Buttons and labels",await seen(area(p)))
+  })
+  sampleCase("T115.1 row 4 Words Section Show when once","Section","Show when",async p=>{
+    const words=await seen(area(p))
+    same(words.match(/\bShow when\b/gi)?.length,1,"Words Show when repeated "+words)
+  })
+  caseOf("T115.2 row 2 non-preset Border reads Own",async()=>{
+    const place=await makeLive(false)
+    s.db.prepare("UPDATE leadgen_sections SET content_json=json_set(content_json,'$.components[2].look.info_card.\"box.border.width\"',3,'$.components[2].look.info_card.\"box.border.style\"','solid') WHERE public_id=?").run(place.sec)
+    const p=await windowFor(width,place,"live")
+    await cardStyle(p,2)
+    const row=await reveal(p,"Border")
+    const pick=await row.evaluate((e:any)=>[...e.querySelectorAll("select,[aria-pressed=true],[aria-checked=true]")].filter(x=>x.checkVisibility()).map(x=>x.selectedOptions?.[0]?.label || x.innerText))
+    check(pick.includes("Own"),"Border must read Own",pick); noSaves(p)
+  })
+  for(const mode of ["500","cut","aborted"] as const) caseOf("T115.3 row 9 retry "+mode+" change",async()=>{
+    const p=await live(width)
+    await retryChange(p,mode)
+  })
+  for (const start of ["scroll","show"] as const) caseOf("T115.2 row 10 "+start+" matches visitor and timeline",async()=>{
+    const p=await timingTitle(width,start)
+    await timingRead(p,start)
+  })
+  caseOf("T115.2 row 11 Title Start and Wait survive device changes and reload",async()=>{
+    const p=await timingTitle(width,"edit")
+    await timingEdit(p)
+  })
+  sampleCase("T115.2 row 10 Starts only links to Timing","Title","Animation",startsLink)
   caseOf("T115.3 row 2 changed and inherited Card settings", async () => {
     const p = await live(width), before = await record(p,"before")
     for (const card of [1, 2]) {
@@ -253,6 +339,7 @@ for (const width of widths) describe(width + "px", () => {
       const scrolling = Array(5).fill("Review your order details.").join("\n")
       for (const message of [wrapped,scrolling]) {
         await field.fill(message)
+        await field.press("ControlOrMeta+End")
         await field.press("Tab")
         await idlePaint(p)
         same(await field.inputValue(),message,part+" message after blur")
@@ -278,9 +365,20 @@ for (const width of widths) describe(width + "px", () => {
     beforeAll(async () => {
       try {
         page = await openScreen(width, screen)
-        baseline = await design.judge(page, {root: regionOf(screen)})
+        baseline = await design.judge(page, region(regionOf(screen)))
       } catch (err) { failure = err }
       if (current) await design.picture(current, screen)
+      if (page && (screen==="panel-section-all" || screen==="panel-style")) {
+        await area(page).evaluate((e:any)=>{
+          e.scrollIntoView({block:"end"})
+          for(const x of [e,...e.querySelectorAll("*")]) if(x.scrollHeight>x.clientHeight && x.checkVisibility()) x.scrollTop=x.scrollHeight
+        })
+        await design.picture(page,screen+"-end")
+        await area(page).evaluate((e:any)=>{
+          for(const x of [e,...e.querySelectorAll("*")]) if(x.scrollTop) x.scrollTop=0
+          if(e.ownerDocument.defaultView.innerWidth<900) e.scrollIntoView({block:"start"})
+        })
+      }
     }, 30_000)
     for (const rule of Object.keys(faults) as Rule[]) caseOf(`Design ${rule} ${screen} ${width}`, async () => {
       check(page && baseline, rule + " opening " + screen, String(failure))
@@ -326,6 +424,14 @@ beforeAll(async () => {
     sample.screens.push({entry:key,section:{section_name:"Sample "+key,activity:"Sample",vertical:"Sample",headline_text:"Sample headline",
       status:"active",continue_mode:"button",content_json:{components:[text("line"+key,"A short line"),{type,question_id:key,props},go_on("next"+key)]}}})
   }
+  const plain=structuredClone(sample.screens.find(x=>x.entry===titleEntry)!)
+  plain.entry="plain_title"
+  plain.section.section_name="Plain title"
+  for(const node of (plain.section.content_json as Obj).components) node.question_id="plain_"+node.question_id
+  const plainTitle=(plain.section.content_json as Obj).components[1]
+  delete plainTitle.design_overrides.featureColor
+  plainTitle.props.dyn.text_look.look="plain"
+  sample.screens.push(plain)
   ids = await loadFixture(async (method, path, body) => {
     if (path.startsWith("/variants/")) for (const page of (body as Obj).pages) page.name = "Sample " + keyOf(page.name).replaceAll("-", " ")
     const res = await s.ask(API + path, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) })
@@ -334,6 +440,8 @@ beforeAll(async () => {
   // Seed only the two settings. Supersede the sample's named colour, leaving its other design intact.
   s.db.prepare("UPDATE leadgen_sections SET design_overrides_json = ?, content_json = json_set(content_json, '$.components[1].design_overrides.featureColor', ?) WHERE public_id = ?")
     .run(JSON.stringify({ palette: { brand_primary: "#005CAB" } }), "#123456", ids.sections[titleEntry])
+  s.db.prepare("UPDATE leadgen_sections SET design_overrides_json=?,content_json=json_set(content_json,'$.components[1].look',json(?)) WHERE public_id=?")
+    .run(JSON.stringify({palette:{brand_primary:"#005CAB"}}),JSON.stringify({headline:{"text.colour":"#123456"}}),ids.sections.plain_title)
 }, 180_000)
 afterAll(async () => { await closeEditor(); await s?.close() }, 60_000)
 // Same unshared first page as Lake. Store the original parts before attaching any new looks.
@@ -409,7 +517,7 @@ async function selectPart(p: Studio, name: string, tab?: string) {
     await visible(p, "[data-outline-current-section]").first().click()
     await visible(area(p), "[data-insp-entry=section-settings]").first().waitFor()
   } else {
-    const qid = location.get(id)?.qid ?? String(stored(p).content.components[1].question_id)
+    const qid = (p.opening==="plain_title" ? undefined : location.get(id)?.qid) ?? String(stored(p).content.components[1].question_id)
     if (viewEntries.has(id)) {
       if (id === "part-answers-table" || id === "part-answer-toast") {
         await chooseRow(p, qid, "part-choice")
@@ -445,7 +553,19 @@ async function showColours(p: Studio, all: boolean) {
   if (all) await toggle(p, "All 14 colours")
 }
 async function colours(width:Width, all:boolean) { const p = await pick(width,"Title"); await showColours(p,all); return p }
-const hexRefusal = (p:Page) => area(p).getByText(/Write it like #005CAB/i).filter({visible:true}).first().waitFor()
+const hexRefusal = async (p:Page) => {
+  const refusal=p.getByText(/^(?:Six digits, like|Write it like) #005CAB[.]?$/i).filter({visible:true}).first()
+  await refusal.waitFor()
+  await refusal.evaluate((e:any)=>e.scrollIntoView({block:"center"}))
+  await idlePaint(p)
+  const shown=await refusal.evaluate((e:any)=>{
+    const r=e.getBoundingClientRect(),doc=e.ownerDocument
+    return r.top>=0 && r.bottom<=doc.defaultView.innerHeight && e.contains(doc.elementFromPoint(r.left+r.width/2,r.top+r.height/2))
+  })
+  await design.picture(p,"panel-section-all-refused")
+  check(shown,"Words colour refusal out of sight",await seen(area(p)))
+  check(/^Six digits, like #005CAB[.]?$/i.test((await refusal.innerText()).trim()),"Words colour refusal",await refusal.innerText())
+}
 async function question(p: Studio) {
   await visible(area(p), '[data-insp-entry="part-choice"]').first().waitFor()
   const picked = await visible(p, "[data-outline-qid][data-outline-selected], [data-outline-qid]:has([data-outline-selected])").first().getAttribute("data-outline-qid")
@@ -623,6 +743,162 @@ async function invalidSave(p: Studio) {
   if (!await error.count() && await visible(p, allBtn).count()) await visible(p, allBtn).first().click()
   await error.first().waitFor()
   check((await error.allInnerTexts()).some(x => /border width/i.test(x)), "error names Border width", await seen(area(p)))
+}
+
+// Two screens and a single named pop-up. The exit offer is itself the Help
+// pop-up, so the same three records exercise both kinds of destination.
+let shortList:Pick<FixtureIds,"quote"|"funnel"|"sections">|undefined
+async function destinations(){
+  if(shortList) return shortList
+  const sections:Record<string,string>={}
+  for(const [entry,name] of [["part-exit-offer","Help"],["part-choice","Question"],["part-button","Review"]] as const){
+    const data=structuredClone(sample.screens.find(x=>x.entry===entry)!.section)
+    data.section_name=name
+    const node=(data.content_json as Obj).components[1]
+    if(entry==="part-choice") node.props.dyn.after_answer={then:"popup",popup:sections["part-exit-offer"]}
+    if(entry==="part-button") node.props.dyn.button_action={do:"go_to",screen:sections["part-choice"]}
+    sections[entry]=(await s.send("POST","/sections",data)).public_id
+  }
+  const made=await s.send("POST","/quotes",{...sample.quote,quote_name:"Short lists",funnel_name:"Short lists"})
+  const quote=made.public_id, funnel=made.funnels[0]
+  await s.pages(funnel.variants[0].public_id,[sections["part-choice"]!,sections["part-button"]!])
+  await s.send("PUT","/dyn/l7/settings?quote="+quote,{rules:[{id:"help",popup:sections["part-exit-offer"],trigger:{kind:"leave"},where:[sections["part-button"]]}]})
+  return shortList={quote,funnel:funnel.public_id,sections}
+}
+
+async function retryChange(p:Studio,mode:"500"|"cut"|"aborted"){
+  const before=stored(p)
+  await cardStyle(p,1)
+  const leak="This is a long internal server message. ".repeat(20)
+  let failed=false
+  await p.route("**/looks/plan*",async route=>{
+    const body=route.request().postDataJSON()
+    if(failed || !body.changes || body.part?.questionId!=="first_card") return route.fallback()
+    failed=true
+    if(mode==="aborted") return route.abort("failed")
+    if(mode==="cut") return route.fulfill({status:200,contentType:"application/json",body:'{"node":{'})
+    return route.fulfill({status:500,json:{error:leak,message:leak}})
+  })
+  await changeStyle(p,"Corners",17)
+  await expect.poll(()=>failed,{message:"sent changed Corners"}).toBe(true)
+  const refusal=p.getByText(exact("Not changed. Try again.")).filter({visible:true}).first()
+  await refusal.waitFor()
+  await refusal.scrollIntoViewIfNeeded()
+  await design.picture(p,"panel-style-refused-"+mode)
+  check(!(await p.locator("body").innerText()).includes("internal server message"),"Words server message leaked",await seen(area(p)))
+  await oneValue(p,"Corners","17"); same(stored(p),before,"failed change persisted"); noSaves(p)
+  const retry=button(area(p),/^Try again\.?$/i)
+  if(await retry.count()) await retry.click()
+  else {
+    const input=visible(await reveal(p,"Corners"),editable).first()
+    await input.selectText()
+    await p.keyboard.type("17")
+    await p.keyboard.press("Tab")
+  }
+  await refusal.waitFor({state:"hidden"})
+  await awaitLooks(p); await saveReload(p)
+  await cardStyle(p,1); await oneValue(p,"Corners","17")
+  onlyStored(p,before,"Card 1","Corners",17)
+}
+
+async function timingTitle(width:Width,mode:"show"|"scroll"|"edit"){
+  const place=await makeLive(false)
+  const qid=location.get(titleEntry)!.qid
+  const node:Obj={type:"QuestionHeadline",question_id:qid,bind:"section_headline",props:{dyn:{}}}
+  // The old field is seconds. Only the look's delay would be in milliseconds.
+  if(mode!=="scroll") node.props.dyn.motion={enter:"fade",start:"delay",delay_s:mode==="show" ? .9 : .2}
+  if(mode!=="edit") node.look={headline:{"motion.in.type":"fade","motion.in.start":mode}}
+  const next=go_on("next")
+  next.props.dyn={motion:{enter:"fade",start:"delay",delay_s:.6}}
+  s.db.prepare("UPDATE leadgen_sections SET content_json=?,headline_text='Sample headline' WHERE public_id=?")
+    .run(JSON.stringify({components:[text("line","A short line"),node,next]}),place.sec)
+  const p=await windowFor(width,place,"live")
+  await selectPart(p,"Title","Animation")
+  return p
+}
+
+const titleTimeline=(p:Page)=>visible(area(p),'[data-screen-timeline] [aria-current=true],[data-l5-timeline-row][aria-current=true]')
+async function timingRead(p:Studio,mode:"show"|"scroll"){
+  const v=await s.open(p.wide,height(p.wide))
+  try {
+    // Measure from arming, never from navigation. Keep the scroll target
+    // outside the viewport until the observer has actually armed it.
+    if(mode==="scroll") await v.addInitScript(`document.addEventListener("DOMContentLoaded",()=>{
+      const style=document.createElement("style")
+      style.textContent="h1.lg-headline{margin-top:180vh!important}"
+      document.head.append(style)
+    })`)
+    await v.addInitScript(`window.motionTrace=[];new MutationObserver(records=>{
+      for(const r of records) if(r.target.matches('h1.lg-headline') || r.target.querySelector('h1.lg-headline')){
+        window.motionTrace.push({armed:r.target.getAttribute('data-lg-motion-armed'),state:r.target.getAttribute('data-lg-motion'),time:performance.now()})
+      }
+    }).observe(document,{subtree:true,attributes:true,attributeFilter:['data-lg-motion-armed','data-lg-motion']})`)
+    await v.goto("https://one.test/lg/"+p.place.slug)
+    await v.waitForFunction("motionTrace.some(r=>r.armed!==null)",undefined,{timeout:5000})
+    const trace=()=>v.evaluate("motionTrace") as Promise<{armed:string|null;state:string;time:number}[]>
+    const armed=(await trace()).find(r=>r.armed!==null)!
+    same(armed.armed,mode==="scroll" ? "scroll" : "","visitor trigger")
+    if(mode==="scroll"){
+      same(armed.state,"pending","scroll visitor pending")
+      await v.locator("h1.lg-headline").first().scrollIntoViewIfNeeded()
+    }
+    await v.waitForFunction("motionTrace.some(r=>['in','done'].includes(r.state))",undefined,{timeout:5000})
+    const first=(await trace()).find(r=>["in","done"].includes(r.state))!
+    if(mode==="show") check(first.time-armed.time<900,"visitor waited for superseded delay",await trace())
+  } finally {await v.context().close()}
+  const link=await starts(p).innerText()
+  await jumpToTiming(p)
+  const row=await titleTimeline(p).innerText()
+  await visible(area(p),"[data-timing-open]").click()
+  const full=await titleTimeline(p).innerText()
+  const scroll=mode==="scroll"
+  const match=(t:string)=>scroll ? /on scroll/i.test(t) : /(?:^|\s)0(?:\.0+)?\s*s\b/.test(t)
+  check((scroll ? /on scroll/i : /with (the )?screen/i).test(link) && match(row) && match(full),
+    "Title start in link, timeline and Timing window",{mode,link,row,full})
+  noSaves(p)
+}
+
+async function timingEdit(p:Studio){
+  const before=stored(p).content.components
+  const inspect=async(seconds:string,changed=true)=>{
+    const timing=visible(area(p),'[data-insp-tab="Timing"]').first()
+    const list=visible(timing,"select").filter({has:p.locator("option").filter({hasText:/scroll/i})})
+    const bar=visible(timing,"[aria-pressed],[role=radio]").filter({hasText:/scroll/i})
+    const wait=visible(timing,"input").filter({visible:true}).and(
+      timing.getByLabel(/wait/i).or(timing.locator('[aria-label*="wait" i],[data-timing-wait],[data-insp-control*="wait"] input'))
+      .or(timing.getByText(/^Wait$/i).locator("..").locator("input")))
+    check(await list.count()+await bar.count()===1 && await wait.count()===1,"Title needs its own Start and Wait",await seen(timing))
+    const start=await list.count() ? (await list.locator("option:checked").textContent()) || "" :
+      await visible(bar.locator(".."),'[aria-pressed=true],[aria-checked=true]').innerText()
+    check((changed ? /previous|above/i : /screen|section|time|delay/i).test(start),"Title start",start)
+    same(Number(await wait.inputValue()),Number(seconds),"Title Wait")
+    if(!changed){
+      if(await list.count()){
+        const option=list.locator("option").filter({hasText:/previous|above/i})
+        await list.selectOption(await option.getAttribute("value") ?? {label:await option.innerText()})
+      } else await visible(bar.locator(".."),"[aria-pressed],[role=radio]").filter({hasText:/previous|above/i}).click()
+      await idlePaint(p)
+    }
+    return wait
+  }
+  await jumpToTiming(p)
+  const wait=await inspect("0.2",false)
+  await wait.fill("1.7"); await wait.press("Tab"); await idlePaint(p)
+  for(const device of ["desktop","mobile"]){
+    await visible(p,'[data-canvas-switch="'+device+'"]').first().click()
+    await idlePaint(p)
+    await inspect("1.7")
+  }
+  await selectPart(p,"Title","Animation")
+  await jumpToTiming(p); await inspect("1.7")
+  await saveReload(p)
+  const saved=stored(p).content.components
+  same([saved[0],saved[2]],[before[0],before[2]],"only Title timing changes")
+  check(!isDeepStrictEqual(saved[1],before[1]),"no change to Title",saved)
+  await selectPart(p,"Title","Animation")
+  await jumpToTiming(p); await inspect("1.7")
+  await selectPart(p,"Title","Animation")
+  check(/\b1\.7\s*s/.test(await starts(p).innerText()),"Title wait after reload",await seen(area(p)))
 }
 async function raceCards(p: Studio, mode: "late" | "cut") {
   function signal() { let resolve!:()=>void; const wait = new Promise<void>(ok=>{resolve=ok}); return {wait,resolve} }
@@ -937,8 +1213,9 @@ const listRows = "[data-grid-question-row],[data-grid-dep-row],[data-choice-row]
 // One storage address may be a whole record. Its members are different settings.
 async function settings(p:Page, root=panel) {
   return p.locator(root).first().evaluate((el:any, rows) => {
-    const data = el.matches("[data-studio-module=different-here]") ? {} : JSON.parse(el.ownerDocument.getElementById("lg-inspector-bootstrap")?.textContent || "{}")
-    const role = el.querySelector("[data-here-role]")?.value || ""
+    const bootstrap=el.ownerDocument.getElementById("lg-inspector-bootstrap")
+    const data=bootstrap ? bootstrap.t115Bindings ??= JSON.parse(bootstrap.textContent || "{}") : {}
+    const role = [...el.querySelectorAll("[data-here-role]")].find(e=>e.checkVisibility())?.value || ""
     const sel = "[data-insp-control],[data-look-key],[data-screen-role],[data-setting],[data-insp-save-all],[data-insp-save-cancel],[data-outline-row]"
     const shown = (e:any) => e.checkVisibility() && e.offsetHeight>1 && !e.matches("[data-insp-pending],[data-insp-readonly]")
     const fields = [...el.querySelectorAll(sel)].filter(shown).filter(e => ![...e.querySelectorAll(sel)].some(shown))
@@ -972,7 +1249,10 @@ async function settings(p:Page, root=panel) {
       const sharesSize = !caption && previous && id===previous.replace(/\/([^/]*size)$/, "/exact-$1") && id!==previous
       const key:string = e.dataset.lookKey || "", path:string = e.dataset.path || data.bindings?.[id]?.path || ""
       const choices:string[] = [...e.querySelectorAll("[data-insp-option],option")].filter(x=>!x.disabled&&!x.hidden).map(x=>x.dataset.inspOption||x.value)
-      return {id,label,key,path,choices,sharesSize,row:rowPath(e),role: key ? role : "", group:e.closest("[data-look-tab]")?.dataset.lookTab,
+      const bound=data.bindings?.[id]
+      const controls=[...e.querySelectorAll("input,textarea,select,button,[role=switch],[contenteditable=true]")].filter(shown)
+      const members:string[]=controls.flatMap(c=>[c.dataset.path,c.dataset.accountPath,c.dataset.l4,c.name].filter(Boolean))
+      return {id,label,key,path,members,hasEditor:!!controls.length,owns:bound?.owns as string[]|undefined,bindingOwner:bound?.owner as string|undefined,choices,sharesSize,row:rowPath(e),role: key ? role : "", group:e.closest("[data-look-tab]")?.dataset.lookTab,
         different:!!e.closest("[data-studio-module=different-here]"), owner:e.closest("[data-outline-qid]")?.dataset.outlineQid}
     })
   }, listRows)
@@ -1027,10 +1307,112 @@ async function panelFolds(body: Locator) {
       return fold.parentElement.closest("details,[data-insp-fold],[data-design=fold],[data-insp-tab]")?.hasAttribute("data-insp-tab")
     }).map(e=>String(e.innerText).trim()), listRows)
 }
+
+// The before run writes one file per width and group into DESIGN_PICS. Point
+// T115_BASELINE at that directory on the after run. No labels, random record
+// ids or current values are part of a binding's identity.
+type Inventory=Record<string,string[]>
+function addresses(items:Settings){
+  return [...new Set(items.flatMap(x=>{
+    const m=mapping.get(x.id)
+    const owner=x.bindingOwner || m?.binding.owner || "part"
+    const path=x.path || m?.binding.path
+    const prefix=(x.row ? x.row+" " : "")+(x.hasEditor ? "edit " : "")
+    const members=x.members.map(name=>prefix+x.id+" field "+name)
+    if(x.key) return [prefix+"look "+(x.role || m?.role || "")+" "+x.key]
+    const owns=path ? [path] : Array.isArray(x.owns) ? x.owns : m?.binding.owns || []
+    const member=x.id.split("/").at(-1)!
+    // A widget can bind one record for several controls, e.g. the pop-up.
+    const binding=owns.length ? owns.map(key=>prefix+owner+" "+key+
+      (!path || /^(?:props\.)?dyn\.(?:choice[._]look|popup_part|create_account)$/.test(key) ? " "+member : "")) :
+      [prefix+"control "+x.id]
+    return [...members,...binding]
+  }))].sort()
+}
+function compareInventory(before:Inventory,now:Inventory){
+  const missing=Object.entries(before).flatMap(([where,keys])=>{
+    if(!now[where]) return [{where,lost:keys}]
+    const found=new Set(now[where])
+    const lost=keys.filter(x=>!found.has(x))
+    return lost.length ? [{where,lost}] : []
+  })
+  same(missing,[],"One place missing bindings")
+}
+function inventoryFile(width:Width,group:number,now:Inventory){
+  const name="panel-bindings-"+width+"-"+(group+1)+".json"
+  const dir=process.env.DESIGN_PICS
+  const prior=process.env.T115_BASELINE || (dir && existsSync(join(dir,name)) ? dir : undefined)
+  const before=prior && JSON.parse(readFileSync(join(prior,name),"utf8")) as Inventory
+  if(dir) {
+    mkdirSync(dir,{recursive:true})
+    writeFileSync(join(dir,prior ? "after-"+name : name),JSON.stringify(now,null,2)+"\n")
+  }
+  if(before) compareInventory(before,now)
+}
+
+// Every role is a new view of the entire panel, including its common controls.
+// Read all groups, even when opening one closes another. A fold already open
+// during two reads contributes its controls only once.
+async function collectBindings(p:Studio,part:string,inventory:Inventory,signal:AbortSignal,
+    inspect:(items:Settings)=>void){
+  for(const device of ["mobile","desktop"]){
+    signal.throwIfAborted()
+    const change=visible(p,'[data-canvas-switch="'+device+'"]').first()
+    if(await change.getAttribute("aria-pressed")!=="true") {
+      await change.evaluate((e:any)=>e.click())
+      await idlePaint(p)
+    }
+    same(await change.getAttribute("aria-pressed"),"true","canvas "+device)
+    const names=await tabNames(p)
+    check(names.length,"no panel after switch",device)
+    const otherTabs=async()=>{
+      const shared:Settings=[]
+      for(const tab of names.filter(n=>n!=="Style")){
+        await openTab(p,tab); await unfoldAll(p)
+        shared.push(...await settings(p))
+      }
+      return shared
+    }
+    if(!names.includes("Style")){
+      const shared=await otherTabs()
+      inventory[part+"/"+device]=addresses(shared)
+      inspect(shared)
+      continue
+    }
+    await openTab(p,"Style"); await unfoldAll(p); await awaitLooks(p)
+    const picker=visible(area(p),pickers).first()
+    const roles=await picker.locator("option:enabled").evaluateAll((els:any[])=>els.map(e=>String(e.value)).filter(Boolean))
+    for(const [index,role] of (roles.length ? roles : [""]).entries()){
+      signal.throwIfAborted()
+      if(index){ await openTab(p,"Style"); await unfoldAll(p); await awaitLooks(p) }
+      if(role) {
+        await selectRole(p,role); await unfoldAll(p)
+        same(await picker.inputValue(),role,"Different here role")
+      }
+      const groups=visible(area(p),"[data-look-tab-toggle]")
+      const items:Settings=[]
+      const done=new Set<string|undefined>()
+      const count=await groups.count()
+      for(let i=0;i<Math.max(1,count);i++){
+        if(count && await groups.nth(i).getAttribute("aria-expanded")==="false") await groups.nth(i).evaluate((e:any)=>e.click())
+        const rows=await settings(p)
+        items.push(...rows.filter(x=>!done.has(x.group)))
+        for(const row of rows) done.add(row.group)
+      }
+      items.push(...await otherTabs())
+      inventory[[part,device,role].filter(Boolean).join("/")]=addresses(items)
+      inspect(items)
+    }
+  }
+  await visible(p,'[data-canvas-switch="mobile"]').first().evaluate((e:any)=>e.click())
+  await idlePaint(p)
+}
+
 async function allParts(width:Width, group:number, signal:AbortSignal) {
   const index = width*groupCount+group
   if (cache.has(index)) return cache.get(index)!
   const report = {fit:new Map(),tabs:new Map(),press:new Map(),type:new Map(),choices:new Map(),switch:new Map(),colour:new Map(),once:new Map(),common:new Map(),folds:new Map()} as Record<Metric,Report>
+  const inventory:Inventory={}
   let where = "", failed = false
   const fail = (key:Metric, fault:unknown) => {
     failed = true
@@ -1086,8 +1468,8 @@ async function allParts(width:Width, group:number, signal:AbortSignal) {
           const expected = foldOrder.filter(name => folds.includes(name))
           if (folds.join("|") !== expected.join("|")) fail("folds",{ expected, folds })
           const inspectOpen = async (root:string) => {
-            for (const f of await panelText(p,root)) fail("folds",f.rule+" "+f.says)
-            for (const f of await design.judge(p,{root})) {
+            for (const f of [...await panelText(p,root),...await rings(p,root)]) fail(f.rule==="Look" ? "type" : "folds",f.rule+" "+f.says)
+            for (const f of await design.judge(p,region(root))) {
               const metric = f.rule==="Look" ? "type" : f.rule==="Controls" ? /switch|checkbox/.test(f.says) ? "switch" : "choices" : "folds"
               fail(metric,f.rule+" "+f.says)
             }
@@ -1125,6 +1507,11 @@ async function allParts(width:Width, group:number, signal:AbortSignal) {
         } catch(e) { for (const k of Object.keys(report) as Metric[]) if (k!=="fit") fail(k,e) }
       }
       where = keyOf(part)
+      if(!section) await attempt("once",async()=>{
+        await collectBindings(p,part,inventory,signal,rows=>{
+          try { onePlace(rows) } catch(e) { fail("once",e) }
+        })
+      })
       await attempt("once",async()=>{onePlace(items); same(stored(p,place.sec),before,"opening changed storage"); noSaves(p)})
     } catch(e) { for (const k of Object.keys(report) as Metric[]) fail(k,e) }
     finally {
@@ -1153,9 +1540,128 @@ async function allParts(width:Width, group:number, signal:AbortSignal) {
     } finally { await p.context().close() }
   })
   signal.throwIfAborted()
+  where="group "+(group+1)
+  try { inventoryFile(width,group,inventory) } catch(e) { fail("once",e) }
   cache.set(index,report)
   return report
 }
+
+// Exercise keyboard focus without editing. Keep the settings in view and leave the
+// panel where it was, including any inner scrollers in long lists.
+async function rings(p:Page,root:string):Promise<design.Finding[]> {
+  await p.keyboard.press("Shift")
+  return p.locator(root).first().evaluate((host:any,fields)=>{
+    const doc=host.ownerDocument, win=doc.defaultView, css=(e:any)=>win.getComputedStyle(e)
+    const shown=(e:any)=>e.checkVisibility({checkVisibilityCSS:true,checkOpacity:true}) && e.getBoundingClientRect().width>1
+    const out:design.Finding[]=[], held=new Map<any,number>()
+    const keep=(e:any)=>{ if (!held.has(e)) held.set(e,e.scrollTop) }
+    const words:any[]=[], walker=doc.createTreeWalker(host,4), range=doc.createRange()
+    for(let n;(n=walker.nextNode());) {
+      if(!n.data.trim() || n.parentElement.closest("option,textarea,script,style,svg")) continue
+      range.selectNodeContents(n)
+      if(range.getBoundingClientRect().width && css(n.parentElement).visibility==="visible") words.push(n)
+    }
+    const targets=[...host.querySelectorAll(fields+",select,[role=combobox],button")].filter(e=>
+      shown(e) && !e.matches(":disabled") && (!e.matches("button") ||
+        e.matches("[role=combobox]") || /\{\s*\+\s*\}|insert a value/i.test([e.innerText,e.title,e.ariaLabel].join(" "))))
+    const ring=(e:any)=>{
+      const s=css(e)
+      let inset=s.outlineStyle!=="none" && !/rgba\(.*?, 0\)$/.test(s.outlineColor)
+        ? parseFloat(s.outlineWidth)+parseFloat(s.outlineOffset) : -Infinity
+      for(const layer of s.boxShadow.split(/, (?![^()]*\))/)) {
+        if (/inset|, 0\)/.test(layer)) continue
+        const [x,y,blur,spread]=layer.match(/-?[.\d]+px/g)?.map(parseFloat) || []
+        if(x===0 && y===0 && spread>0) inset=Math.max(inset,spread+blur/2)
+      }
+      return inset
+    }
+    for(const box of targets) {
+      const name=box.ariaLabel || box.title || box.closest("[data-insp-control]")?.dataset.inspControl || box.placeholder || box.name || box.tagName
+      const path=[]
+      for(let a=box.parentElement;a;a=a.parentElement) {keep(a);path.push(a)}
+      box.scrollIntoView({block:"center",behavior:"instant"})
+      const borders=[box,...path].map(e=>css(e).borderColor)
+      box.focus({preventScroll:true})
+      for(const a of doc.getAnimations()) if(a instanceof win.CSSTransition) a.finish()
+      const target=[box,...path].find(e=>Number.isFinite(ring(e)))
+      const problem=(why:string,data:unknown)=>out.push({rule:"Phone and computer",says:"focus "+name+" "+why+" "+JSON.stringify(data)})
+      if(doc.activeElement!==box || !target) {
+        if(doc.activeElement!==box || ![box,...path].some((e,i)=>css(e).borderColor!==borders[i] && parseFloat(css(e).borderTopWidth)>0))
+          problem("no visible ring",{element:box.outerHTML.split(">")[0],active:doc.activeElement?.tagName})
+        box.blur()
+        continue
+      }
+      const r=target.getBoundingClientRect(), d=ring(target)
+      const l=r.left-d,t=r.top-d,b=r.bottom+d,right=r.right+d
+      for(let a=target.parentElement;a;a=a.parentElement) {
+        const s=css(a), ar=a.getBoundingClientRect()
+        if(a===doc.scrollingElement || s.display==="contents" || !ar.width) continue
+        const x=ar.left+a.clientLeft,y=ar.top+a.clientTop
+        if(s.overflowX!=="visible" && (l<x-.5 || right>x+a.clientWidth+.5) ||
+           s.overflowY!=="visible" && (t<y-.5 || b>y+a.clientHeight+.5)) {
+          problem("clipped",{l,right,t,b,by:a.className,x,y,w:a.clientWidth,h:a.clientHeight})
+          break
+        }
+      }
+      for(const n of words) {
+        if(target.contains(n)) continue
+        range.selectNodeContents(n)
+        const q=range.getBoundingClientRect()
+        if(q.right>l+.5 && q.left<right-.5 && q.bottom>t+.5 && q.top<b-.5 &&
+          [...range.getClientRects()].some(z=>z.right>l+.5 && z.left<right-.5 && z.bottom>t+.5 && z.top<b-.5)) {
+          problem("over words",{words:n.data,l,right,t,b,q})
+          break
+        }
+      }
+      box.blur()
+    }
+    held.forEach((y,e)=>{e.scrollTop=y})
+    return out
+  },editable)
+}
+
+async function breakDetails(p:Studio,screen:Screen,rule:Rule) {
+  const probes:[string,string,"rings"|"text"|"judge"][]=rule==="Look" ? [
+    ["Put {+} against its box",'<div><textarea style="display:block!important;margin:0!important"></textarea><button type="button" style="display:block!important;margin:0!important">{+}</button></div>',"text"],
+    ["Leave no space before Activity",'<div style="display:block!important;margin:0!important"><button aria-pressed="true">Screen</button></div><label style="display:block!important;margin:0!important;line-height:12px!important">Activity</label>',"text"]
+  ] : [
+    ["Clip a focus ring",'<div style="overflow:hidden!important;padding:0!important"><input aria-label="Probe focus" style="outline:5px solid navy!important;display:block!important;margin:0!important"></div>',"rings"],
+    ["Focus over words",'<div style="display:flex!important;gap:0!important"><input aria-label="Probe overlap" style="width:60px!important;outline:8px solid navy!important;margin:0!important"><span>Seconds</span></div>',"rings"],
+    ["Cut a placeholder",'<input placeholder="Probe placeholder" style="width:40px!important;min-width:0!important">',"text"],
+    ["Leave text at bottom",'<textarea style="height:30px!important;min-height:0!important;overflow:auto!important">Probe top\n2\n3\n4\n5</textarea>',"text"],
+    ["Cut a fixed list despite title",'<select title="Fixed choice clipped" style="color:navy!important;text-overflow:ellipsis!important;width:35px!important;min-width:0!important"><option>Fixed choice clipped</option></select>',"judge"],
+    ["Centre a column head",'<table style="width:200px!important"><thead><tr><th style="text-align:center!important">Probe head</th></tr></thead><tbody><tr><td style="text-align:left!important">Value</td></tr></tbody></table>',"judge"],
+    ["Close the gap between columns",'<table style="border-spacing:0!important;width:auto!important;table-layout:auto!important"><thead><tr><th style="padding:0!important">One</th><th style="padding:0!important">Probe gap</th></tr></thead></table>',"judge"]
+  ]
+  for(const [what,html,kind] of probes) {
+    const root="#t115-detail"
+    await area(p).evaluate((el:any,html)=>{
+      const probe=el.ownerDocument.createElement("div")
+      probe.id="t115-detail"
+      probe.style.cssText="display:block!important;flex:none!important;grid-column:1/-1!important;width:220px!important;padding:10px!important"
+      probe.innerHTML=html
+      el.prepend(probe)
+      const box=probe.querySelector("textarea")
+      if(box) box.scrollTop=box.scrollHeight
+    },html)
+    try {
+      await idlePaint(p)
+      const findings=kind==="rings" ? await rings(p,root) : kind==="text" ? await panelText(p,root) : await design.judge(p,region(root))
+      const red=findings.find(f=>f.rule===rule && (kind==="judge" ? /Fixed choice clipped|head Probe head|gap before Probe gap/.test(f.says) :
+        kind==="rings" ? f.says.includes(what.startsWith("Clip") ? "clipped" : "over words") :
+        what.startsWith("Leave text") ? f.says.includes("Probe top") : true))
+      check(red,rule+" missed "+what,findings)
+      design.noteBreak(rule,screen+" "+p.wide+" "+what,rule+" "+red.says)
+    } finally { await p.locator(root).evaluate((e:any)=>e.remove()) }
+  }
+}
+
+const region=(root:string):design.Region=>({root,tables:true,ownList:[
+  "select[data-studio-activity]","select[data-studio-vertical]","select[name=activity]","select[name=vertical]",
+  '[data-insp-control$="/pop-up-to-open"] select','[data-insp-control$="/claim-does"] select',
+  '[data-insp-control$="/decline-does"] select','[data-insp-control$="/settings-for-the-chosen-action/screen"] select',
+  'select[data-l4="screen"]','select[data-l4="popup"]',
+].join(",")})
 const regionOf = (screen: Screen) => screen === "section-layers" ? layers : screen === "panel-save" ? "[data-insp-live-notice]" : panel
 const expanded = (screen: Screen) => ["panel-folds", "panel-section-all", "panel-section-colours", "panel-checkout-texts"].includes(screen)
 const checkoutMessages = [
@@ -1193,6 +1699,52 @@ async function panelText(p: Page, root: string): Promise<design.Finding[]> {
           out.push({rule:"Words",says:"fold repeats its first label: "+h.innerText.trim()})
         break
       }
+    }
+    const textCanvas=doc.createElement("canvas").getContext("2d")
+    const boxFields=[...host.querySelectorAll('textarea,[contenteditable=true],input:is(:not([type]),[type=text],[type=email],[type=search],[type=url],[type=tel])')].filter(painted)
+    for(const box of boxFields) {
+      if(box.matches(":focus-within")) continue
+      const text:string=box.value || box.placeholder || box.innerText || ""
+      if(!text) continue
+      const style=css(box), letters=box.placeholder && !box.value ? doc.defaultView.getComputedStyle(box,"::placeholder") : style
+      const available=box.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight)-parseFloat(style.textIndent || "0")
+      textCanvas.font=letters.fontWeight+" "+letters.fontSize+" "+letters.fontFamily
+      textCanvas.letterSpacing=letters.letterSpacing==="normal" ? "0px" : letters.letterSpacing
+      const runs=box.tagName==="INPUT" || /^(nowrap|pre)$/.test(style.whiteSpace) ? text.split("\n") :
+        /anywhere|break-word/.test(style.overflowWrap) || style.wordBreak==="break-all" ? [...text] : text.split(/\s+/)
+      const measured=Math.max(...runs.map(v=>textCanvas.measureText(v).width))
+      if(box.scrollWidth>box.clientWidth+1 || measured>available+1 || box.scrollLeft>1 ||
+          box.tagName!=="INPUT" && box.scrollTop>1)
+        out.push({rule:"Phone and computer",says:"cut or scrolled text "+JSON.stringify({text,available,measured,
+          left:box.scrollLeft,top:box.scrollTop,width:box.clientWidth,total:box.scrollWidth})})
+    }
+    const buttons=[...host.querySelectorAll("button,[role=button]")].filter(painted)
+    const tools=buttons.filter(e=>/\{\s*\+\s*\}|insert a value/i.test([e.innerText,e.title,e.ariaLabel].join(" ")) || /^Format\b/.test(e.innerText.trim()))
+    const rect=(e:any)=>e.getBoundingClientRect()
+    for(const tool of tools) {
+      const r=rect(tool)
+      let parent=tool.parentElement, box
+      while(parent && host.contains(parent)) {
+        box=boxFields.filter(e=>parent.contains(e) && rect(e).top<r.top).at(-1)
+        if(box) break
+        parent=parent.parentElement
+      }
+      if(!box) continue
+      const gap=r.top-rect(box).bottom
+      const peer=tool.matches("[data-l1-format-button]") ? tool.previousElementSibling :
+        tools.find(e=>parent.contains(e) && e!==tool && Math.abs(rect(e).top-r.top)<1 && rect(e).left<r.left)
+      const apart=peer && painted(peer) ? r.left-rect(peer).right : 4
+      if(Math.abs(gap-6)>.5 || Math.abs(apart-4)>.5)
+        out.push({rule:"Look",says:"text tools need 6px below and 4px apart "+JSON.stringify({tool:tool.innerText,gap,apart})})
+    }
+    for(const el of host.querySelectorAll("label,.form-label,span,legend,[data-design=label]")) {
+      if(el.innerText.trim()!=="Activity") continue
+      range.selectNodeContents(el)
+      const r=range.getBoundingClientRect()
+      if(!r.width) continue
+      const bars=buttons.filter(b=>b.matches("[aria-pressed],[role=radio],[data-insp-option]") && rect(b).top<r.top)
+      const bar=bars.at(-1)?.parentElement
+      if(bar && r.top-rect(bar).bottom<7.5) out.push({rule:"Look",says:"Activity gap "+(r.top-rect(bar).bottom)+"px"})
     }
     for (const box of host.querySelectorAll('textarea,[contenteditable=true],input:is(:not([type]),[type=text],[type=email],[type=search],[type=url],[type=tel])')) {
       if (!painted(box) || box.matches(":focus-within")) continue
@@ -1259,7 +1811,7 @@ async function panelStates(p: Studio, screen: Screen) {
   const original = stored(p), issues:string[] = []
   const capture = async (state:string,root=panel) => {
     await design.picture(p,screen+"-"+state)
-    for (const f of await design.judge(p,{root})) issues.push(state+" "+f.rule+" "+f.says)
+    for (const f of await design.judge(p,region(root))) issues.push(state+" "+f.rule+" "+f.says)
     for (const f of await panelText(p,root)) issues.push(state+" "+f.rule+" "+f.says)
   }
   if (screen==="panel-save") {
@@ -1429,7 +1981,8 @@ async function inspect(p:Studio, screen:Screen, rule:Rule, baseline:design.Findi
     return
   }
   if (rule==="Controls" && root===panel) same(Object.values(await extras(p)).flat(),[],rule)
-  if (root===panel && (rule==="Words" || rule==="Phone and computer"))
+  if (root===panel && rule==="Phone and computer") same(await rings(p,root),[],rule)
+  if (root===panel && (rule==="Words" || rule==="Phone and computer" || rule==="Look"))
     same((await panelText(p,root)).filter(f=>f.rule===rule),[],rule)
   same(baseline.filter(f=>f.rule===rule),[],rule)
 }
@@ -1472,6 +2025,7 @@ async function proveBreak(p:Studio, screen:Screen, rule:Rule, measure:()=>Promis
   const root = regionOf(screen), description = screen+" "+p.wide+" "+(hideSettings ? "hide settings in the open tab" : faults[rule])
   if (root===panel && (rule==="Words" || rule==="Phone and computer") || screen==="panel-save" && rule==="Layout")
     await proveTextBreak(p,screen,rule)
+  if (screen==="panel-content" && (rule==="Phone and computer" || rule==="Look")) await breakDetails(p,screen,rule)
   const probes: Partial<Record<Rule,string>> = {
     Words:'<div>Read about how to use every possible feature on this screen before you make a choice.</div>',
     Controls:'<input type="range" style="display:block!important;width:120px!important;height:20px!important;opacity:1!important">',
@@ -1487,6 +2041,24 @@ async function proveBreak(p:Studio, screen:Screen, rule:Rule, measure:()=>Promis
     return
   }
   let undo:()=>Promise<unknown>, marker = rule as string
+  if(rule==="One place" && screen==="panel-content"){
+    const key="Button/"+p.wide
+    const before={[key]:addresses(await settings(p))}
+    const row=visible(area(p),'[data-insp-control]').filter({has:p.locator("input:visible,textarea:visible,select:visible")}).first()
+    const handle=(await row.elementHandle())!
+    const old=await row.getAttribute("style")
+    let red=""
+    try {
+      await row.evaluate((e:any)=>e.style.setProperty("display","none","important"))
+      await idlePaint(p)
+      compareInventory(before,{[key]:addresses(await settings(p))})
+    } catch(e) {red=String(e)}
+    finally {
+      await handle.evaluate((e:any,s)=>s===null ? e.removeAttribute("style") : e.setAttribute("style",s),old)
+    }
+    check(red.includes("One place missing bindings"),"One place missed a removed setting",red)
+    design.noteBreak(rule,screen+" "+p.wide+" remove a setting",red)
+  }
   if (rule==="Canvas") {
     marker = "Probe covers"
     await onCanvas(p,body=>body.evaluate((el:any)=>{
