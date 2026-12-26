@@ -1319,7 +1319,7 @@ const REACHABLE_VARIANT_SQL = `(
 // already tells us which schema is in use.
 function activeSectionVariantSql(sectionId: SectionIdSql, includeSettings: boolean, reachable = false): string {
   return `v.status = 'active' AND f.status = 'active' AND (
-    (v.id IN (SELECT variant_id FROM leadgen_funnel_variant_sections WHERE section_id = ${sectionId})${reachable ? "" : ""})
+    (v.id IN (SELECT variant_id FROM leadgen_funnel_variant_sections WHERE section_id = ${sectionId})${reachable ? ` AND ${REACHABLE_VARIANT_SQL}` : ""})
     OR f.quote_id IN (
       SELECT quote_id FROM leadgen_funnel_variant_sections WHERE section_id = ${sectionId}
       UNION SELECT p.quote_id FROM leadgen_funnel_variant_sections fvs JOIN leadgen_funnel_pages p ON p.id = fvs.page_id
