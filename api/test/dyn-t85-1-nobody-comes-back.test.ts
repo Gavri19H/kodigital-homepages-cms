@@ -1,7 +1,7 @@
 // T85.1: a buyer pays at the bank and closes the page; the registered minute job finishes the purchase, once. The expected
 // values come from the batch's page. The four counts (charges, schedules, stored receipts, server Purchases) stand in every failure.
 import { afterAll, afterEach, describe, expect, it } from "vitest";
-import { closeBrowser, type Club, done, hasBrowser, openClub, SECONDS_OWN, SHOPS, told } from "./helpers/dyn-t85-club";
+import { closeBrowser, type Club, done, hasBrowser, openClub, SECONDS_OWN, SHOPS, told, TRACES, type Window } from "./helpers/dyn-t85-club";
 
 let club: Club;
 afterEach(async () => { const last = club as Club | undefined; club = undefined!; await last?.close(); }, 30_000);
@@ -25,6 +25,17 @@ async function comesBack(address: string, thanks = true) {
   if (thanks) await again.page.getByText("Thanks screen", { exact: true }).first().waitFor();
   else await again.page.waitForTimeout(3000);
   await club.quiet(); await again.context.close();
+}
+/** Refused at the bank, the buyer comes back in the same tab, takes Four instead and presses Pay again: the first attempt is over. */
+async function otherPlan(buyer: Window & { payment: string }) {
+  const { page } = buyer;
+  await page.goto(club.decide(buyer.payment, false));
+  await page.getByText("Four", { exact: true }).filter({ visible: true }).first().tap();
+  await page.waitForTimeout(500);
+  await page.locator(".lg-dyn-pay-submit:visible:enabled").tap();
+  await page.waitForURL(/bank\.example\.com/).catch(() => { throw new Error(`SET-UP: no second way to the bank; it says "${buyer.seen.at(-1)?.text.slice(0, 300)}" | ${club.trace()}`); });
+  await club.quiet();
+  expect(club.attempts().map(one => one.state), "SET-UP: one attempt is cancelled").toContain("canceled");
 }
 const MONTH = ["699 usd day 0", "2499 usd day 7", "2499 usd day 35"];
 
@@ -70,6 +81,38 @@ describe.skipIf(!hasBrowser)("T85.1 nobody comes back", () => {
     await payAndClose({ yes: false });
     await club.runTo(144);
     expect(club.counts(), told(club).join("\n")).toEqual({ charges: [], schedules: [], receipts: [], purchases: [] });
+  }, 240_000);
+
+  // Row 7 (S0's): what the server keeps about the buyer from the press on Pay is gone once every connection has the purchase, and in any
+  // case 7 days after the press. `kept` says what stood there right after the press: with nothing kept the case shows only the end.
+  const DAYS_7 = 7 * 24;
+  const pressed = () => {
+    club.db.prepare("UPDATE leadgen_dyn_pay_attempts SET buyer_key = buyer_key || ?").run(encodeURIComponent(JSON.stringify(Object.values(TRACES))));
+    expect(club.attempts()[0]!.traces, "SET-UP: the search finds planted values").toEqual(Object.keys(TRACES));
+    club.db.prepare("UPDATE leadgen_dyn_pay_attempts SET buyer_key = substr(buyer_key, 1, length(buyer_key) - ?)").run(encodeURIComponent(JSON.stringify(Object.values(TRACES))).length);
+    return "kept after the press: " + JSON.stringify(club.attempts());
+  };
+  const gone = (when: string, kept: string) => {
+    expect(club.attempts().flatMap(one => one.traces), `${when} | ${kept} | ${told(club).join(" | ")}`).toEqual([]);
+    expect(club.repeats(), "replies to the browser").toEqual([]);
+  };
+
+  it.each([["one connection", false], ["one connection and one that needs the browser: at the latest after 7 days", true]] as const)("row 7: nothing about the buyer is left once the purchase is reported, %s", async (_, second) => {
+    await payAndClose({ second });
+    const kept = pressed();
+    for (let hour = 1; !second && hour <= 144 && done(club).length; hour++) await club.runTo(hour, { each: 60 });
+    if (second) await club.runTo(DAYS_7);
+    expect(done(club), kept).toEqual([]);
+    gone(second ? "7 days after the press" : "after the report", kept);
+  }, 240_000);
+
+  it.each(["the bank refused", "the buyer never answered the bank", "the attempt was cancelled for another plan"])("row 7: nothing about the buyer is left 7 days after the press: %s", async how => {
+    if (how === "the bank refused") await payAndClose({ yes: false });
+    else { club = await openClub(); const buyer = await club.toBank(); await club.quiet(); if (how !== "the buyer never answered the bank") await otherPlan(buyer); await buyer.context.close(); }
+    const kept = pressed();
+    await club.runTo(DAYS_7);
+    gone("7 days after the press", kept);
+    expect(club.counts().purchases).toEqual([]);
   }, 240_000);
 
   it("row 6: Pay is tapped twice before the bank opens: one charge, finished once", async () => {

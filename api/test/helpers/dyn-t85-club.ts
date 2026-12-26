@@ -16,7 +16,7 @@ import { addSite, createDb, env as sqliteEnv, type SqliteDb } from "./x06-a2-sql
 
 export { hasBrowser };
 type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
-const SITE = "https://club.example", BANK = "https://bank.example.com", CARDS = "https://api.stripe.com", PIXEL = "1234567890", SECOND = "2222222222";
+const SITE = "https://club.example", BANK = "https://bank.example.com", CARDS = "https://api.stripe.com", PIXEL = "1234567890";
 export const MINUTE = 60_000, HOUR = 60 * MINUTE, THANKS = "Thanks screen", LINE = "Renews at $24.99 every 4 weeks";
 const wait = (ms: number) => new Promise<void>(done => setTimeout(done, ms));
 
@@ -244,8 +244,16 @@ export type Club = Awaited<ReturnType<typeof openClub>>;
 let browser: Browser | undefined;
 export async function closeBrowser() { await browser?.close(); browser = undefined; }
 
+/** What the first window can be known by; made up, and each found nowhere else. */
+export const TRACES = { "IP address": "198.51.100.77", "browser name": "147.0.7727.55", "page address": "t85-own-address", _fbp: "8585858585", _fbc: "t85OwnClick" };
+/** Which of them a text holds, also when it is written as part of an address. */
+export function tracesIn(text: string): string[] {
+  const plain = text.replace(/%25/g, "%").replace(/%([0-9a-f]{2})/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
+  return Object.entries(TRACES).filter(([, value]) => plain.includes(value)).map(([name]) => name);
+}
 export interface Options { width?: number;
-  /** A second connection, whose Purchase cell has the rule "Only when the browser pixel fired". */ second?: boolean }
+  /** A second connection, whose Purchase cell has the rule "Only when the browser pixel fired". The editor wants the same pixel in
+   *  every Facebook connection that sends from the browser, so its Purchase names itself in a field of its own. */ second?: boolean }
 export async function openClub({ width = 390, second = false }: Options = {}) {
   for (const name of ["log", "info", "warn", "error"] as const) vi.spyOn(console, name).mockImplementation(() => {});
   ahead = 0;
@@ -312,12 +320,12 @@ export async function openClub({ width = 390, second = false }: Options = {}) {
   await api("PUT", "/funnels/" + funnel.public_id + "/frame", { frame_config_json: { version: 1, template: "centered", progress: { style: "bar" }, section_slot: { continue_placement: "below_unit" },
     back: { style: "text", position: "in_card", label: "Back", history_fallback: false } } });
   const connections: [id: string, name: string, pixel: string, rules: Row][] = [["11111111-1111-4111-8111-111111111111", "Shop", PIXEL, { plans_only: true }],
-    ...(second ? [["22222222-2222-4222-8222-222222222222", "Second", SECOND, { plans_only: true, only_if_browser_fired: true }] as [string, string, string, Row]] : [])];
+    ...(second ? [["22222222-2222-4222-8222-222222222222", "Second", PIXEL, { plans_only: true, only_if_browser_fired: true }] as [string, string, string, Row]] : [])];
   const at = `/dyn/l11/quotes/${quote.public_id}/connectors`, now = await api("GET", at);
   const ready = (name: string, ref: string) => ({ name, group: "custom", source: { template: "{{v:a}}", spans: { a: { var: "ready:" + ref } } } });
   await api("PUT", at, { v: 1, connectors: connections.map(([id, name, pixel]) => ({ id, name, kind: "facebook", preset: "facebook_server", facebook: { pixel_ids: [pixel], browser: true, server: true, api_version: "v21.0" } })),
     plan: [{ moment: "purchase", cells: connections.map(([id, , , rules], i) => ({ key: "purchase-" + i, connector_id: id, event: "Purchase", rules, fields: [ready("value", "m_predicted_value"), ready("actual_amount", "m_amount"),
-      ready("currency", "m_currency"), { name: "transaction_id", group: "custom", source: { event: "event_id" } }] })) }], ...("revision" in now && { revision: now.revision }) });
+      ready("currency", "m_currency"), { name: "transaction_id", group: "custom", source: { event: "event_id" } }, ...(i ? [{ name: "connection", group: "custom", source: { const: "Second" } }] : [])] })) }], ...("revision" in now && { revision: now.revision }) });
   for (const [id] of connections) await vaultPut(bindings.DB, bindings, { kind: "connector", id }, "capi_token", "fixture");
   // Put on the site directly, as in T56: the checks before publishing aren't part of this batch.
   db.prepare("INSERT INTO leadgen_site_quotes (site_id,quote_id,enabled,slug) VALUES ('club',?,1,'join')").run(quote.id);
@@ -330,7 +338,8 @@ export async function openClub({ width = 390, second = false }: Options = {}) {
   }
   async function open(size = width): Promise<Window> {
     browser ??= await chromium.launch();
-    const context = await browser.newContext({ viewport: { width: size, height: 900 }, locale: "en-US", timezoneId: "America/New_York", hasTouch: true, serviceWorkers: "block", userAgent: READER });
+    const context = await browser.newContext({ viewport: { width: size, height: 900 }, locale: "en-US", timezoneId: "America/New_York", hasTouch: true, serviceWorkers: "block", userAgent: windows.length ? READER : READER.replace("147.0.0.0", TRACES["browser name"]) });
+    if (!windows.length) await context.addCookies([["_fbp", "fb.1.1798000000000." + TRACES._fbp], ["_fbc", "fb.1.1798000000000." + TRACES._fbc]].map(([name, value]) => ({ name: name!, value: value!, url: SITE })));
     const page = await context.newPage(), one: Window = { context, page, seen: [], asked: [], copies: [], errors: [], clock: 0 };
     windows.push(one);
     page.setDefaultTimeout(15_000);
@@ -354,7 +363,7 @@ export async function openClub({ width = 390, second = false }: Options = {}) {
         if (url.origin === BANK) return await route.fulfill({ contentType: "text/html", body: "<!doctype html><title>Bank</title><h1>Do you agree to this payment?</h1>" });
         if (url.origin !== SITE) return await route.abort();
         const headers = new Headers(await r.allHeaders());
-        headers.set("CF-Connecting-IP", "192.0.2." + (20 + windows.indexOf(one))); headers.set("CF-IPCountry", "US");
+        headers.set("CF-Connecting-IP", windows.indexOf(one) ? "192.0.2." + (20 + windows.indexOf(one)) : TRACES["IP address"]); headers.set("CF-IPCountry", "US");
         const request = new Request(url, { method: r.method(), headers, body: r.postData() });
         Object.defineProperty(request, "cf", { value: { country: "US", regionCode: "NY", region: "New York" } });
         const note: Window["asked"][number] = { at: RealDate.now(), path: r.method() + " " + url.pathname, body: r.postData() ?? "" };
@@ -364,7 +373,7 @@ export async function openClub({ width = 390, second = false }: Options = {}) {
         const res = await worker.fetch(request as never, bindings as never, ctx), body = Buffer.from(await res.arrayBuffer()), after = drain();
         background.add(after); void after.finally(() => { background.delete(after); side.dead = false; });
         note.status = res.status;
-        if (/json/.test(res.headers.get("content-type") ?? "")) note.reply = body.toString().slice(0, 400);
+        if (/json/.test(res.headers.get("content-type") ?? "")) note.reply = body.toString();
         if (slowIntent && url.pathname.endsWith("/pay/stripe/intent")) await wait(slowIntent);
         const out = Object.fromEntries(res.headers), cookies = res.headers.getSetCookie();
         delete out["content-security-policy"];
@@ -388,7 +397,7 @@ export async function openClub({ width = 390, second = false }: Options = {}) {
     async toBank(options: { twice?: boolean } = {}) {
       const one = await open(), { page } = one, pay = page.locator(".lg-dyn-pay-submit:visible:enabled");
       try {
-        await page.goto(SITE + "/lg/join");
+        await page.goto(SITE + "/lg/join?utm_campaign=" + TRACES["page address"]);
         await page.locator('#lg-funnel-root[data-lg-ready="1"]').waitFor({ state: "attached" });
         await page.locator("input[type=email]:visible").first().fill("buyer-" + crypto.randomUUID().slice(0, 12) + "@example.com");
         await page.getByRole("button", { name: "Continue", exact: true }).first().tap();
@@ -407,6 +416,7 @@ export async function openClub({ width = 390, second = false }: Options = {}) {
         await page.waitForURL(/bank\.example\.com/);
       } catch (error) { throw new Error(`SET-UP: no way to the bank: ${String(error).slice(0, 300)} | shows: ${one.seen.at(-1)?.text.slice(0, 400)} | ${club.trace()}`); }
       finally { slowIntent = 0; }
+      paidAt = MovedDate.now();
       return { ...one, payment: new URL(page.url()).searchParams.get("id")! };
     },
     decide(payment: string, yes = true) { paidAt = MovedDate.now(); return side.decide(payment, yes); },
@@ -445,9 +455,13 @@ export async function openClub({ width = 390, second = false }: Options = {}) {
         charges: side.cardCompany.charges.map(one => `${one.cents} ${one.currency} day ${Math.round(day(one.at))}`),
         schedules: side.cardCompany.schedules.map(one => `${one.sub.id} ${one.phases.map(phase => `${phase.price} from day ${Math.round(day(phase.start_date))}`).join(", ")}`),
         receipts: (db.prepare("SELECT * FROM leadgen_dyn_pay_attempts WHERE status IN ('succeeded','completed')").all() as Row[]).map(row => `${row.status} ${row.amount_cents} ${row.currency}`),
-        purchases: side.facebook.filter(one => one.event.event_name === "Purchase").map(({ pixel, event }) => `${pixel} value ${event.custom_data?.value} actual_amount ${event.custom_data?.actual_amount} ${event.custom_data?.currency}`),
+        purchases: side.facebook.filter(one => one.event.event_name === "Purchase").map(({ pixel, event }) => `${pixel} value ${event.custom_data?.value} actual_amount ${event.custom_data?.actual_amount} ${event.custom_data?.currency}${event.custom_data?.connection ? " " + event.custom_data.connection : ""}`),
       };
     },
+    /** Every payment attempt as it stands in the store: its state and which of the buyer's traces its whole row holds. */
+    attempts: () => (db.prepare("SELECT * FROM leadgen_dyn_pay_attempts").all() as Row[]).map(row => ({ state: String(row.status), traces: tracesIn(JSON.stringify(row)) })),
+    /** The replies to the first window's own requests (not the pages themselves) that hold a trace. */
+    repeats: () => windows.flatMap(one => one.asked).filter(row => row.reply && tracesIn(row.reply).length).map(row => `${row.path}: ${tracesIn(row.reply!).join(", ")}`),
     /** For a failure's message: the ways the money went, never a judgement. */
     trace() {
       return [`ids: server ${side.facebook.map(one => one.event.event_id + " / " + one.event.custom_data?.transaction_id).join(", ")}; browser ${windows.flatMap(one => one.copies).map(one => one.name + " " + one.id).join(", ")}`, `states: ${(db.prepare("SELECT status, provider_ref FROM leadgen_dyn_pay_attempts").all() as Row[]).map(row => row.status).join(",")}`, `subscriptions: ${side.cardCompany.subs.map(sub => side.cardCompany.status(sub)).join(",")}`,
@@ -463,7 +477,7 @@ export async function openClub({ width = 390, second = false }: Options = {}) {
   return club;
 }
 
-export const SHOPS = `${PIXEL} value 6.99 actual_amount 6.99 USD`, SECONDS_OWN = `${SECOND} value 6.99 actual_amount 6.99 USD`;
+export const SHOPS = `${PIXEL} value 6.99 actual_amount 6.99 USD`, SECONDS_OWN = SHOPS + " Second";
 const PAID = { charges: ["699 usd day 0"], purchases: [SHOPS] };
 /** The page's DONE: one stored successful receipt of $6.99, one One-to-Four schedule, one server Purchase, one charge. `charges` for later days. */
 export function done(club: Club, charges = PAID.charges, purchases = PAID.purchases): string[] {
