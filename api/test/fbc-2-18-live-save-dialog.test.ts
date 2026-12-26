@@ -6,6 +6,8 @@
 import { runInNewContext } from "node:vm";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { SECTION_STUDIO_SCRIPT } from "../src/admin/leadgen/ui-section-studio";
+import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
+import { __resetDynamicRegistryForTests } from "../src/public/leadgen/dynamic/registry";
 import admin from "../src/admin/router";
 import { miniDocument, MiniNode, type MiniEvent } from "./helpers/mini-dom";
 import { addSite, createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
@@ -118,18 +120,23 @@ async function open(id: string, search: string) {
     return response;
   });
   const location = { search, hash: "", href: "", reload: vi.fn() };
-  const window = { location, addEventListener() {} };
+  const events = new EventTarget();
+  const timer = vi.fn<(callback: () => void, ms: number) => void>();
+  const window = { location, addEventListener: events.addEventListener.bind(events) };
   // The real island through first paint, then the real module mount (ui-section-studio.ts mountStudioModule).
   // FULL-X11: the page's widget chunk file (its own <script src>) runs first, as in the browser; it also fills
   // #lg-inspector-bootstrap, which the served page leaves empty.
   const chunkUrl = /<script src="(\/api\/admin\/leadgen\/inspector-widgets\.[0-9a-f]{8}\.js)"><\/script>/.exec(html)![1]!;
   const chunk = await read(chunkUrl);
   expect(chunk.status).toBe(200);
-  const { ready } = runInNewContext(await chunk.text() + "\n;" + region(SECTION_STUDIO_SCRIPT, "(function () {\n  var dataEl =", "  studioBooted = true;") +
+  const { ready, frame } = runInNewContext(await chunk.text() + "\n;" + region(SECTION_STUDIO_SCRIPT, "(function () {\n  var dataEl =", "  studioBooted = true;") +
     "studioBooted = true; mountStudioModule('outline');" +
-    "return { ready: loadUsage() }; }());", {
-    document, window, URL, URLSearchParams, fetch, crypto, TextEncoder, setTimeout: vi.fn(), clearTimeout: vi.fn(),
-  }) as { ready: Promise<void> };
+    "return { ready: loadUsage(), frame: copyProviders.frame }; }());", {
+    document, window, URL, URLSearchParams, fetch, crypto, TextEncoder, setTimeout: timer, clearTimeout: vi.fn(),
+  }) as { ready: Promise<void>; frame: {
+    read(): Promise<{ back: { label: string } }>;
+    write(record: object, paths: string[]): Promise<void>;
+  } };
   const el = (selector: string) => document.querySelector(selector)!;
   const field = (selector: string, value: string) => {
     const input = el(selector);
@@ -146,7 +153,7 @@ async function open(id: string, search: string) {
     chip!.click();
     return document.querySelectorAll("li").map(li => li.textContent).filter(text => / · (this funnel|live|not live)$/.test(text)).sort();
   };
-  return { ready: ready.then(() => new Promise<void>(resolve => setImmediate(resolve))), save, fetch, location, el, field, writes, replies, usedInRows };
+  return { frame, events, timer, document, ready: ready.then(() => new Promise<void>(resolve => setImmediate(resolve))), save, fetch, location, el, field, writes, replies, usedInRows };
 }
 
 const sectionRow = (id: number) => db.prepare("SELECT * FROM leadgen_sections WHERE id=?").get(id);
@@ -240,4 +247,69 @@ it("shows no question when no funnel using the section is live", async () => {
   ui.save.click();
   await vi.waitFor(() => expect(ui.save.disabled).toBe(false));
   expect(ui.writes()).toEqual([{ method: "PATCH", path: api + "/sections/" + s.public_id, body: { headline_text: "Draft headline" } }]);
+}, 60_000);
+
+async function chooseHome(ui: Awaited<ReturnType<typeof open>>) {
+  ui.el("[data-insp-edit-copy]").click();
+  ui.el("[data-insp-copy-variants]").children.find(button => button.textContent.includes(" · Home · "))!.click();
+  await vi.waitFor(() => expect(ui.location.href, ui.el("[data-insp-save-status]").textContent).toContain("/edit?"));
+  return ui.replies.find(reply => reply.path.endsWith("/duplicate"))!.body as Duplicate;
+}
+
+it("copies stored screen entries before opening an untouched copy", async ({ onTestFinished }) => {
+  vi.stubGlobal("__LG_DYN_LANES_OFF__", false);
+  onTestFinished(() => { __resetDynamicRegistryForTests(); vi.unstubAllGlobals(); });
+  const { s, q, funnels } = await threeLiveFunnels();
+  await markNewerEngine(db);
+  const screen = { section: s.public_id, logo_align: "left", report_name: "Offer", counter_number: 2 };
+  await write("/dyn/l12/flow?quote_id=" + q.public_id, { v: 1, screens: [screen] }, "PUT");
+  await write("/dyn/l6/progress?quote=" + q.id, { counter: { hide_on: [s.public_id] },
+    sections: { hide_on: [], hide_unmapped: false, segments: [{ label: "Offer", screens: [s.public_id] }] } }, "PUT");
+  const ui = await open(s.public_id, "?funnel=" + funnels[0]!.public_id);
+  await ui.ready;
+  const copy = await chooseHome(ui);
+  const stored = (area: string) => JSON.parse((db.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id=? AND area=?")
+    .get(q.id, area) as { json: string }).json);
+  expect(stored("flow").screens).toEqual([screen, { ...screen, section: copy.public_id }]);
+  expect(stored("progress").counter.hide_on).toEqual([s.public_id, copy.public_id]);
+  expect(stored("progress").sections.segments[0].screens).toEqual([s.public_id, copy.public_id]);
+  ui.timer.mock.calls.find(([, ms]) => ms === 4000)![0]();
+  ui.field("#lg-section-headline", "For Home");
+  ui.save.click();
+  await vi.waitFor(() => expect(ui.el("[data-insp-save-status]").textContent).toContain("update Home."));
+  expect(ui.el("[data-insp-live-text]").textContent).toBe("Used in 1 live funnel");
+}, 60_000);
+
+it("replays a pending Car frame edit on Home's own frame after choosing Home", async () => {
+  const { s, funnels } = await threeLiveFunnels();
+  const path = (i: number) => "/funnels/" + funnels[i]!.public_id + "/frame";
+  for (const i of [0, 1]) await write(path(i), { frame_config_json: { version: 1, template: "header-footer",
+    back: { style: "text", position: "in_card", label: "Before", history_fallback: false }, section_slot: { card: "card" }, mobile: { side_margin_px: 8 + i } } }, "PUT");
+  const ui = await open(s.public_id, "?funnel=" + funnels[0]!.public_id);
+  await ui.ready;
+  const draft = await ui.frame.read();
+  draft.back.label = "After";
+  await chooseHome(ui);
+  await ui.frame.write(draft, ["back.label"]);
+  expect(ui.writes().filter(w => w.method === "PUT")).toMatchObject([{ path: api + path(1),
+    body: { frame_config_json: { back: { label: "After" }, mobile: { side_margin_px: 9 } } } }]);
+}, 60_000);
+
+it("lets Escape through and releases the page with a copy link when navigation stalls", async () => {
+  const { s, funnels } = await threeLiveFunnels();
+  const ui = await open(s.public_id, "?funnel=" + funnels[0]!.public_id);
+  await ui.ready;
+  ui.field("#lg-section-headline", "Keep this");
+  const copy = await chooseHome(ui);
+  expect(ui.document.body).toHaveProperty("inert", true);
+  const key = vi.fn();
+  ui.events.addEventListener("keydown", key);
+  ui.events.dispatchEvent(Object.assign(new Event("keydown"), { key: "Escape" }));
+  expect(key).toHaveBeenCalledOnce();
+  ui.timer.mock.calls.find(([, ms]) => ms === 4000)![0]();
+  expect(ui.document.body).toHaveProperty("inert", false);
+  await vi.waitFor(() => expect(ui.el("[data-insp-save-status] a")).toHaveProperty("href", ui.location.href));
+  expect(ui.location.href).toContain(copy.public_id);
+  expect(ui.el("#lg-section-headline").value).toBe("Keep this");
+  expect(ui.writes().filter(w => w.method === "POST")).toHaveLength(1);
 }, 60_000);

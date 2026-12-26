@@ -5143,8 +5143,9 @@ ${ENGINE_WAY_SCRIPT}
       picker.disabled = copy.disabled = saveAll.disabled = cancel.disabled = on;
       if (on) { copyRefused = ''; } else { copying = copyWaits = false; }
     }
-    window.addEventListener('pagehide', function () { if (copying) { holdPage(false); } });
-    window.addEventListener('keydown', function (event) { if (copying || copyWaits) { event.stopImmediatePropagation(); } }, true);
+    var openingCopy;
+    window.addEventListener('pagehide', function () { clearTimeout(openingCopy); if (copying) { holdPage(false); } });
+    window.addEventListener('keydown', function (event) { if (event.key !== 'Escape' && (copying || copyWaits)) { event.stopImmediatePropagation(); } }, true);
     function editCopy(row) {
       if (copying || saveBusy() || picker.hidden) { return; }
       // The copy takes the edits along, so it asks what Save asks first.
@@ -5176,15 +5177,30 @@ ${ENGINE_WAY_SCRIPT}
         params.set('funnel', row.funnel_public_id);
         params.set('quote_id', row.quote_public_id);
         function openCopy() {
+          var url = '/admin/leadgen/sections/' + encodeURIComponent(body.public_id) + '/edit?' + params.toString();
+          function stayed() {
+            holdPage(false);
+            feedback('The copy was made. ');
+            var link = document.createElement('a');
+            link.href = url;
+            link.textContent = 'Open the copy for ' + row.funnel_name;
+            status.appendChild(link);
+          }
           dirty = inspectorApi.canSave() || typingHere;
           if (dirty) { holdPage(false); feedback(''); loadUsage(); }
-          window.location.href = '/admin/leadgen/sections/' + encodeURIComponent(body.public_id) + '/edit?' + params.toString();
+          else { openingCopy = setTimeout(stayed, 4000); }
+          try { window.location.href = url; }
+          catch (error) { clearTimeout(openingCopy); stayed(); }
         }
         // The unsaved edits belong to the copy only: from here on every section
         // write targets the copy, never the shared original.
         copied = true;
         if (!usageRows.some(function (used) { return used.position !== null && used.quote_public_id === row.quote_public_id && used.variant_public_id !== row.variant_public_id; })) { leftQuote.push(state.public_id); }
-        inspectorApi.screenId = inspectorApi.screenId || state.public_id;
+        var original = state.public_id;
+        inspectorApi.screenId = inspectorApi.screenId || original;
+        var uses = usageRows.filter(function (used) { return used.quote_public_id === row.quote_public_id; });
+        var target = { public_id: row.funnel_public_id, quote_id: uses.length ? uses[0].quote_id : row.quote_public_id };
+        Object.keys(copyProviders).forEach(function (owner) { copyProviders[owner].forCopy(target); });
         state.public_id = body.public_id;
         // INT-M18: the opened revision belongs to the shared original. The copy was made from it just now;
         // its diffed save goes without the original's If-Match (the copy's next reply sets its own ETag).
@@ -5192,13 +5208,20 @@ ${ENGINE_WAY_SCRIPT}
         // Where the original is used says nothing about the copy: loadUsage reads it anew.
         liveCount = usageRequest = null; while (choices.firstChild) { choices.removeChild(choices.firstChild); }
         notice.hidden = true;
-        if (!inspectorApi.canSave()) { return openCopy(); }
+        function finishCopy() {
+          // Usage includes a quote-wide row when its settings reference the original.
+          if (!uses.some(function (used) { return !used.variant_public_id; })) { return openCopy(); }
+          return copyProviders['quote-area:flow'].inheritScreen(original).then(function () {
+            return copyProviders['quote-area:progress'].inheritScreen(original);
+          }).then(openCopy);
+        }
+        if (!inspectorApi.canSave()) { return finishCopy(); }
         fillNewChoicesOnLists();
         return submitInspectorSection('/api/admin/leadgen/sections/' + encodeURIComponent(body.public_id), {
           method: 'PATCH', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }
         }, fetch).then(function (reply) {
           return reply.json().then(function (saved) {
-            if (reply.ok) { return openCopy(); }
+            if (reply.ok) { return finishCopy(); }
             throw new Error('The copy for this funnel was made, but your changes were not saved into it: ' +
               (saved.error || 'Save failed').replace(/\\.$/, '') + '. Save again to keep them in the copy.');
           });
@@ -5259,6 +5282,8 @@ ${ENGINE_WAY_SCRIPT}
             var own = rows.filter(function (row) {
               return usageRows.some(function (used) { return used.variant_public_id === row.variant_public_id; });
             });
+            // The copy's new screen entries also produce a quote-wide usage row. Only its placements use it.
+            if (inspectorApi.screenId && own.length) { rows = own; liveCount = distinctUsage(own, 'funnel_public_id').length; }
             copy.hidden = !own.length;
             rows.forEach(function (row) { names.set(row.funnel_public_id, row.funnel_name); });
             (own.length ? own : rows).forEach(addCopyChoice);
@@ -5469,8 +5494,9 @@ ${ENGINE_WAY_SCRIPT}
     }
   };
   // The server copies no setting of the quote with a section. In the panels screenId stands for the copy: it gets entries of its own, all others stay.
-  function copyRecord(record, stored, paths) {
-    var from = inspectorApi.screenId, to = state.public_id, counter = stored.counter || {}, steps = stored.sections || {}, old = steps.segments || [];
+  var copyProviders = {};
+  function copyRecord(record, stored, paths, from) {
+    var to = state.public_id, counter = stored.counter || {}, steps = stored.sections || {}, old = steps.segments || [];
     record.screens = (stored.screens || []).filter(function (row) { return row.section !== to; }).concat((record.screens || [])
       .filter(function (row) { return row.section === from; }).map(function (row) { return Object.assign(row, { section: to }); }));
     if (!record.screens.length) { delete record.screens; }
@@ -5491,10 +5517,23 @@ ${ENGINE_WAY_SCRIPT}
     inspectorApi.records = function (owner, provider) {
       recordLabels[owner] = provider.label;
       var write = provider.write;
-      if (owner === 'quote-area:flow' || owner === 'quote-area:progress') { provider.write = function (record, paths) {
-        return Promise.resolve(inspectorApi.screenId && provider.read()).then(function (stored) {
-          return write.call(provider, stored ? copyRecord(cloneJson(record), stored, paths = paths.slice()) : record, paths);
-        }); }; }
+      if (provider.forCopy) { copyProviders[owner] = provider; }
+      if (owner === 'quote-area:flow' || owner === 'quote-area:progress') {
+        provider.inheritScreen = function (original) {
+          return Promise.resolve(provider.read()).then(function (stored) {
+            var paths = [];
+            var next = copyRecord(cloneJson(stored), stored, paths, original);
+            if (next.screens && next.screens.length !== stored.screens.length) { paths.push('screens'); }
+            if (paths.length) { return write.call(provider, next, paths); }
+          });
+        };
+        provider.write = function (record, paths) {
+          return Promise.resolve(inspectorApi.screenId && provider.read()).then(function (stored) {
+            if (stored) { record = copyRecord(cloneJson(record), stored, paths = paths.slice(), inspectorApi.screenId); }
+            return write.call(provider, record, paths);
+          });
+        };
+      }
       registerRecord(owner, provider);
     };
     inspectorApi.records('section', sectionProvider);

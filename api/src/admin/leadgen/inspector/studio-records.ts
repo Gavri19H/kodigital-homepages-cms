@@ -862,6 +862,13 @@ export function studioRecordsScript(): string {
       var section = studio && studio.state && studio.state();
       return section && !section.public_id ? 'Save the section first.' : why;
     } };
+    // Keep the inspector's drafts. Replay their paths against the chosen funnel's own record and tag.
+    if (owner === 'frame' || flow || progress) provider.forCopy = function (row) {
+      def.context = function () { return Promise.resolve(row); };
+      funnel = row;
+      pending = cached = etag = undefined;
+      failedFramePaths = unansweredFrame = null;
+    };
     if (owner === 'frame') provider.target = function () { return funnel && funnel.public_id; };
     // With every failed field reverted, saveOwner has no change to submit.
     // Finish the same renewal here, after the inspector has released its draft.

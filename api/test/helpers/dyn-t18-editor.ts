@@ -31,7 +31,8 @@ export async function startEditor() {
   const all = (sql: string, ...values: unknown[]) => db.prepare(sql).all(...values) as Obj[];
   const tables = all("SELECT name FROM sqlite_master WHERE type='table'").map(t => String(t.name));
   const columns = new Map(tables.map(t => [t, all(`PRAGMA table_info("${t}")`).map(c => String(c.name))]));
-  const DROP = new Set(["updated_at"]);
+  // content_version only says "draw again": the quote's settings name the copy too, so a save of the copy also counts there.
+  const DROP = new Set(["updated_at", "content_version"]);
   const plain = (row: Obj) => Object.fromEntries(Object.entries(row).filter(([k]) => !DROP.has(k)));
 
   /** Every row of a funnel: its own, its versions', and whatever hangs on either. */
