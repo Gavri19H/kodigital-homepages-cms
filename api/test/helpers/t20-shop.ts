@@ -8,7 +8,7 @@ import type { Env } from "../../src/env";
 import worker from "../../src/index";
 import { vaultPut } from "../../src/leadgen/dyn-vault";
 import { mintTestToken, testVisitSecret } from "../../src/public/leadgen/dynamic/shared/test-visit-server";
-import { CardCompany, unfold, type Fields, type Reply, type Sub } from "./t20-card-company";
+import { CardCompany, unfold, type Coupon, type Fields, type Reply, type Sub } from "./t20-card-company";
 import { PriceSide } from "./t07-checkout";
 import { addSite, call, createDb, env as sqliteEnv, type SqliteDb } from "./x06-a2-sqlite";
 
@@ -17,6 +17,7 @@ const BUYER = { id: "000000000000000000000001", email: "buyer@example.com" };
 export const THANKS = "Your plan is on its way.";
 export type Name = "A" | "B" | "four";
 const plan = (n: number, title: string, weeks: number, cents: number) => ({ appId: "10000000000000000000000" + n, ref: "price_fixture" + weeks + "w", introRef: "price_fixtureno" + n, name: title, weeks, price: { regular: cents } });
+type Plan = ReturnType<typeof plan>;
 const PLANS = { four: plan(1, "Four weeks", 4, 2499), A: plan(2, "One week", 1, 699), B: plan(3, "Twelve weeks", 12, 4999) };
 
 const RealDate = Date;
@@ -31,7 +32,7 @@ const seconds = () => Math.floor((RealDate.now() + ahead) / 1000);
 export interface Sent { line: string; body: string; key: string; version: string; status: number }
 
 export class Side extends PriceSide {
-  readonly cardCompany = new CardCompany(id => { const one = Object.values(PLANS).find(row => row.ref === id); return one && { id, cents: one.price.regular, weeks: one.weeks }; }, seconds);
+  readonly cardCompany: CardCompany;
   readonly sent: Sent[] = [];
   /** The first request that matches gets an error 500 before anything is done with it, once. */
   trip: { method: string; path: RegExp } | undefined;
@@ -45,8 +46,10 @@ export class Side extends PriceSide {
   private readonly firsts = new Map<Sub, Fields>();
   private readonly inner: Fields;
 
-  constructor() {
-    super(Object.values(PLANS));
+  /** T64 brings plans of its own, and the coupons of a sale. */
+  constructor(plans: Plan[] = Object.values(PLANS), coupons?: Map<string, Coupon>) {
+    super(plans);
+    this.cardCompany = new CardCompany(id => { const one = plans.find(row => row.ref === id); return one && { id, cents: one.price.regular, weeks: one.weeks, ...(coupons && { product: "prod_" + one.appId }) }; }, seconds, coupons);
     const inner = this.inner = this as unknown as Fields;
     const pay = inner.pay.bind(this), app = inner.app.bind(this);
     inner.pay = (intent: Fields, way: string) => {
@@ -54,7 +57,7 @@ export class Side extends PriceSide {
       this.paidAt ||= seconds();
       const sub = [...this.firsts].find(([, first]) => first === intent)?.[0];
       if (sub) this.cardCompany.carded(sub, intent.amount);
-      else if (intent.amount) this.cardCompany.charges.push({ at: seconds(), cents: intent.amount, price: "a payment of its own" });
+      else if (intent.amount) this.cardCompany.charges.push({ at: seconds(), cents: intent.amount, price: "a payment of its own", currency: intent.currency });
       this.failing = this.failAfterPay; this.failAfterPay = undefined;
       return true;
     };
@@ -62,7 +65,7 @@ export class Side extends PriceSide {
     inner.app = (request: Request, url: URL) => {
       if (url.pathname !== "/stripe/subscription/status" || request.headers.get("Authorization") !== "Bearer " + TOKEN) return app(request, url);
       const sub = this.cardCompany.subs.find(row => row.card && row.state !== "canceled");
-      const primary = sub ? { planId: Object.values(PLANS).find(row => row.ref === sub.price)!.appId, provider: "stripe", providerSubscriptionId: sub.id, status: this.cardCompany.status(sub) } : null;
+      const primary = sub ? { planId: plans.find(row => row.ref === sub.price)!.appId, provider: "stripe", providerSubscriptionId: sub.id, status: this.cardCompany.status(sub) } : null;
       return Response.json({ success: true, data: { hasPrimarySubscription: !!primary, isPremium: !!primary, primarySubscription: primary, specialSubscription: null,
         pendingPayproOrder: null, payproOrderOutcomes: [], payproMonetaryReceipts: [] } });
     };
