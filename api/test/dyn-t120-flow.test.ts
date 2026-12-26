@@ -19,6 +19,8 @@ const failedRead = "The stored flow settings couldn't be read. Nothing was chang
 const notLoaded = "Settings not loaded. Reload the page.";
 const notSaved = "Not saved. Try again.";
 const notConfirmed = "Save not confirmed. Try again.";
+const offerWarning = "Valid for 7 days. This offer may not show.";
+const rawWarning = "W".repeat(200);
 const noLink = "No test link. Try again.";
 const markFirst = "Switch on Mark test visit or Start fresh.";
 const linkUnavailable = "Test links aren't set up yet.";
@@ -26,12 +28,14 @@ const tooLarge = "Too many settings. Remove some, then save.";
 const repairShots = {
   "flow-list-unloaded": [1, "flow-list"],
   "flow-progress-unconfirmed": [1, "flow-progress"],
+  "flow-progress-old-days": [1, "flow-progress"],
   "flow-progress-server": [1, "flow-progress"],
   "flow-test-refused": [1, "flow-test"],
   "flow-test-server": [1, "flow-test"],
   "flow-from-long": [1, "flow-from"],
   "flow-condition-list": [2, "flow-condition"],
   "flow-copy-copied": [4, "flow-copy"],
+  "flow-copy-warning": [5, "flow-copy"],
   "flow-progress-saved": [3, "flow-progress"],
   "flow-conflict": [4, "flow-screen"],
   "flow-condition-unfinished": [4, "flow-condition"],
@@ -243,6 +247,13 @@ async function copyLayout(p: Page, screen: Screen): Promise<Finding[]> {
   return out;
 }
 
+async function warningLine(p: Page): Promise<Finding[]> {
+  const text = (await flow(p).innerText()).replace(/\s+/g, " ").trim();
+  const leaked = await p.evaluate<string[]>("window.t120Leaks ?? []");
+  return text.split(offerWarning).length === 2 && !text.includes(rawWarning) && !leaked.length ? [] :
+    [{ rule: "Words", says: "expected only " + JSON.stringify(offerWarning) + " | saw " + JSON.stringify({ text, leaked }) }];
+}
+
 async function validityWords(p: Page): Promise<Finding[]> {
   const text = await flow(p).innerText();
   const out: Finding[] = [];
@@ -288,6 +299,34 @@ async function design(p: Tab, screen: Screen, width: number, shot: string, commo
   }
   const target = 'document.querySelector(' + JSON.stringify(flowRoot) + ')';
   const undo = 'document.getElementById("t120-fault").remove()';
+  if (shot === "flow-copy-warning") {
+    findings.push(...await warningLine(p));
+    const area = await freshArea(p);
+    await area.evaluate((e: any, warning) => {
+      const node = e.ownerDocument.createElement("div");
+      node.id = "t120-fault";
+      node.textContent = warning;
+      e.prepend(node);
+    }, rawWarning);
+    try {
+      await frame(p);
+      record("Words", "print the server's 200-letter warning", await warningLine(p), rawWarning);
+    } finally { await p.evaluate(undo); }
+  }
+  if (shot === "flow-progress-old-days") {
+    findings.push(...await staleResult(p));
+    const save = saveSettings(p);
+    // Even when the page has already disabled Save, an extra false Saved
+    // is a new fault. Exercise both parts of the check independently.
+    await save.evaluate((e: any) => e.insertAdjacentHTML("beforebegin", '<div id="t120-fault">Saved</div>'));
+    try {
+      await frame(p);
+      record("Words", "claim Saved after a stale 200", await staleResult(p), notConfirmed);
+    } finally { await p.evaluate(undo); }
+    if (await save.isEnabled()) await withDisabledSave(p, async () => {
+      record("Controls", "disable Save after a stale 200", await staleResult(p), "Save settings disabled");
+    });
+  }
   if (shot === "flow-copy-copied") {
     const line = common.at(-1)!;
     findings.push(...await copiedLine(p));
@@ -337,6 +376,21 @@ async function design(p: Tab, screen: Screen, width: number, shot: string, commo
   }
   if (isAnswerState(shot)) {
     const { op, many } = answerStates[shot];
+    if (shot === "flow-condition-eight") {
+      // Measure after each real Tab, before any programmatic scrolling in switchLayout.
+      const switches = answerSwitches(p);
+      for (let i = 0; i < eightAnswers.length; i++) {
+        if (i) await p.keyboard.press("Tab");
+        await frame(p);
+        const item = switches.nth(i);
+        findings.push(...await focusRing(item, i));
+        if (!i) {
+          await withStyle(p, item, { outline: "3px solid #1B3A5C", "outline-offset": "100vw" }, async () => {
+            record(alignment, "push focused switch outline past scroll edge", await focusRing(item, i), "ring clipped");
+          });
+        }
+      }
+    }
     const layout = () => switchLayout(p, width, op === "not_in" ? "not one of" : "one of", many);
     findings.push(...await layout());
     const remove = visible(rangeRule(p), "[data-l12-rule-remove]");
@@ -925,7 +979,7 @@ for (const width of widths) describe(`${width}px`, () => {
     await fromLink(p, false);
     same("40 characters after reload", await (await extraIds(p)).inputValue(), id);
   });
-  for (const fault of ["clickId", "unknown", "large"] as const)
+  for (const fault of ["clickId", "unknown", "large", "unknown422", "unknown409", "nonJSON200"] as const)
     row("T120 row 1 save " + fault, (p, f) => failureCase(p, f, "save", fault));
   for (const fault of ["noSite", "noKey", "offer", "other400", "empty"] as const)
     row("T120 row 1 link " + fault, (p, f) => failureCase(p, f, "link", fault));
@@ -1228,12 +1282,12 @@ async function setup(stage: Stage, seed: Seed) {
       ...(seed === "end" ? [{ section: sections[21], quiz_end: true }] : []),
     ],
   };
-  await stage.send("PUT", path, before);
+  const initialSave = await stage.send("PUT", path, before);
   const initial = await stage.send("GET", path);
   same("fixture", initial.settings, before);
   same("placed once", initial.screens.map((s: Obj) => s.public_id), sections);
   same("two active versions", initial.versions.length, 2);
-  return { stage, path, before, initial, sections, url: q.edit + "#tab=dyn-flow",
+  return { stage, path, before, initial, initialSave, sections, url: q.edit + "#tab=dyn-flow",
     links: [] as string[], requests: [] as string[], replies: [] as string[] };
 }
 const read = async (f: Fixture) => (await f.stage.send("GET", f.path)).settings;
@@ -2254,25 +2308,34 @@ async function watchLeaks(p: Page, raw: string[], navigation = false) {
 
 async function operatorLine(p: Tab, expected: string) {
   const panel = flow(p);
-  const actual = async () => ({ text: await panel.innerText(), dialogs: p.asked,
+  const unloaded = expected === notLoaded;
+  const scope = unloaded ? p.locator("body") : panel;
+  const line = scope.getByText(expected, { exact: true }).filter({ visible: true });
+  const actual = async () => ({ text: await scope.innerText(), dialogs: p.asked,
+    lines: await line.count(),
+    inHead: unloaded ? await panel.locator(".builder-head,.card-header,.card-head,header")
+      .getByText(expected, { exact: true }).filter({ visible: true }).count() : undefined,
     leaked: await p.evaluate<string[]>("window.t120Leaks ?? []") });
-  const line = panel.getByText(expected, { exact: true }).filter({ visible: true });
   await until("Flow notice " + JSON.stringify(expected), async () =>
     await line.count() > 0 || await p.evaluate<boolean>("!!window.t120Leaks?.length"), actual);
   await frame(p);
   const got = await actual();
-  check(!got.leaked.length && !got.dialogs.length && await line.count() === 1 &&
-    got.text.split(expected).length === 2, "Words expected only the local notice " + JSON.stringify(expected), got);
+  check(!got.leaked.length && !got.dialogs.length && got.lines === 1 && (!unloaded || got.inHead === 1) &&
+    got.text.replace(/\s+/g, " ").split(expected).length === 2,
+    "Expected once " + (unloaded ? "on the whole page, in the Flow card head " : "in Flow ") + JSON.stringify(expected), got);
 }
 
 const responses = {
   unread: [503, failedRead],
   long: [500, "X".repeat(200)],
   nonJSON: [500, "Unexpected upstream text <not-json>"],
+  nonJSON200: [200, "Unexpected upstream text <not-json>"],
   offline: [0, "Failed to fetch"],
   large: [413, "Flow settings exceed 64 KB."],
   clickId: [400, "Raw click identifier rejection"],
   unknown: [400, "Unmapped validation detail"],
+  unknown422: [422, "Unmapped validation detail"],
+  unknown409: [409, "Unmapped conflict detail"],
   noSite: [404, "This funnel has no enabled activation on a matching site."],
   noKey: [503, "Test links need the signing key."],
   offer: [400, "Choose an active product offer to force."],
@@ -2282,12 +2345,14 @@ const responses = {
 type Failure = keyof typeof responses;
 type Action = "opening" | "preflight" | "save" | "link";
 
-async function failureCase(p: Tab, f: Fixture, action: Action, fault: Failure) {
+async function failureCase(p: Tab, f: Fixture, action: Action, fault: Failure, findings?: Finding[]) {
   const opening = action === "opening", link = action === "link";
   const [status, raw] = responses[fault];
   const expected = opening ? notLoaded : link ?
     fault === "empty" ? markFirst : status === 404 ? "Switch this funnel on for a site first." :
     status === 503 ? linkUnavailable : fault === "offer" ? "Choose another offer." : noLink :
+    action === "preflight" ? notSaved :
+    status < 400 || status >= 500 ? notConfirmed :
     fault === "clickId" ? clickIdLine : status === 413 ? tooLarge : notSaved;
   const method = link ? "POST" : action === "save" ? "PUT" : "GET";
   const path = link ? "/dyn/l8/test-link" : apiFlow;
@@ -2333,8 +2398,8 @@ async function failureCase(p: Tab, f: Fixture, action: Action, fault: Failure) {
   if (fault !== "offer" && fault !== "empty") await p.route("**" + path + "*", route => {
     if (!matches(route.request())) return route.fallback();
     if (fault === "offline") return route.abort("failed");
-    if (fault === "nonJSON") return route.fulfill({ status, contentType: "text/plain", body: raw });
-    const json = fault === "clickId" || fault === "unknown"
+    if (fault === "nonJSON" || fault === "nonJSON200") return route.fulfill({ status, contentType: "text/plain", body: raw });
+    const json = fault === "clickId" || fault.startsWith("unknown")
       ? { issues: [{ path: "ads.extra_click_ids[0]", code, message: raw }] } : { error: raw };
     return route.fulfill({ status, json });
   });
@@ -2352,7 +2417,13 @@ async function failureCase(p: Tab, f: Fixture, action: Action, fault: Failure) {
     check(reply.status() === status && body.includes(raw), "refusal " + status + " " + raw, [reply.status(), body]);
     if (fault === "offer") same("real stale offer request", reply.request().postDataJSON().force, offer);
   }
-  await operatorLine(p, expected);
+  try {
+    await operatorLine(p, expected);
+  } catch (error) {
+    // Still measure the actual page. A duplicate notice belongs to the state row.
+    if (!findings) throw error;
+    findings.push({ rule: "State", says: String(error) });
+  }
   if (!opening) {
     await until("retry enabled", async () => await control.isEnabled() && controlReady(control), () => seen(flow(p)));
     same("draft retained after " + fault, await values(), draft);
@@ -2398,7 +2469,7 @@ async function unanswered(p: Tab, action: "save" | "link", pending?: () => Promi
     await until("unanswered " + action, () => waiting.length > 0, () => seen(flow(p)));
     await pending?.();
     await p.evaluate("window.finishSaveTimeout()");
-    await operatorLine(p, saving ? notSaved : noLink);
+    await operatorLine(p, saving ? notConfirmed : noLink);
     if (await notice(p).isVisible()) same("short timeout", await refusalWords(p), []);
     await until(action + " ready for retry", async () => await control.isEnabled() && controlReady(control), () => seen(flow(p)));
     same("still one unanswered " + method, waiting.length, 1);
@@ -2648,6 +2719,28 @@ async function assertProgress(p: Page, value: string, saved: boolean) {
   };
   const expected = { days: value, editable: true, saved: saved ? 1 : 0, enabled: !saved, ready: true };
   same("Progress after edit or reply, notice " + JSON.stringify(await notice(p).allInnerTexts()), state, expected);
+}
+
+async function withDisabledSave(p: Page, measure: () => Promise<void>) {
+  const save = saveSettings(p);
+  await save.evaluate((e: any) => { e.disabled = true; });
+  try { await frame(p); await measure(); }
+  finally { await save.evaluate((e: any) => { e.disabled = false; }); }
+}
+
+async function staleResult(p: Page): Promise<Finding[]> {
+  const out: Finding[] = [];
+  const result = { notices: (await notice(p).allInnerTexts()).map(t => t.replace(/\s+/g, " ").trim()), saved: await savedMark(p).count(),
+    draft: await days(p).inputValue(), editable: await days(p).isEditable(),
+    disabled: await saveSettings(p).isDisabled(), ready: await controlReady(saveSettings(p)) };
+  const detail = " | saw " + JSON.stringify(result);
+  if (!isDeepStrictEqual(result.notices, [notConfirmed]) || result.saved)
+    out.push({ rule: "Words", says: "expected " + notConfirmed + detail });
+  if (result.disabled || !result.ready)
+    out.push({ rule: "Controls", says: "Save settings disabled after stale reply" + detail });
+  if (result.draft !== "12" || !result.editable)
+    out.push({ rule: "State", says: "expected editable draft of 12 days" + detail });
+  return out;
 }
 
 async function lostFlowAnswer(p: Tab, f: Fixture, refuseRead: boolean, retry: "unchanged" | "reverted" | "inspect" = "reverted") {
@@ -2902,16 +2995,39 @@ async function openRepair(p: Tab, f: Fixture, shot: RepairState, findings: Findi
     await rule.scrollIntoViewIfNeeded();
     check(await saveSettings(p).isEnabled(), "unsaved answer selection", await seen(rule));
     await unchanged(p, f);
+    if (shot === "flow-condition-eight") {
+      // Put keyboard focus on the first switch for the picture, then Tab
+      // through all the others without assuming where Remove sits in tab order.
+      await answerSwitches(p).nth(1).focus();
+      await p.keyboard.press("Shift+Tab");
+    }
     return [named(rule, "rule_field"), named(rule, "rule_op"), visible(rule, "[data-l12-rule-remove]"),
       answerSwitches(p).first(), ...(many ? [] : [answerSwitches(p).last()])];
   }
   switch (shot) {
     case "flow-list-unloaded":
-      await failureCase(p, f, "opening", "unread");
-      return [flow(p).getByText(notLoaded, { exact: true }).first()];
+      await failureCase(p, f, "opening", "unread", findings);
+      return [flow(p).getByText(notLoaded, { exact: true }).filter({ visible: true }).first()];
     case "flow-progress-unconfirmed":
       await lostFlowAnswer(p, f, true, "inspect");
       return [saveSettings(p), days(p), notice(p)];
+    case "flow-progress-old-days": {
+      await progress(p);
+      await days(p).fill("12");
+      // Replay the real successful seed PUT. Neither the PUT nor a recovery
+      // read should give the editor any evidence that 12 was stored.
+      await p.route("**/dyn/l12/flow?*", route => route.request().method() === "PUT"
+        ? route.fulfill({ status: 200, json: f.initialSave }) : route.fallback());
+      const [reply] = await Promise.all([responseToSave(p), saveSettings(p).click()]);
+      const body = await reply.json();
+      same("sent 12 days and received the old 45", [reply.request().postDataJSON().remember.days,
+        reply.status(), body.settings.remember.days], [12, 200, 45]);
+      await frame(p);
+      await until("stale reply settled", async () => await controlReady(saveSettings(p)) &&
+        await days(p).isEditable(), () => seen(flow(p)));
+      await unchanged(p, f);
+      return [saveSettings(p), days(p)];
+    }
     case "flow-progress-server":
       await failureCase(p, f, "save", "large");
       return [saveSettings(p), days(p), notice(p)];
@@ -2920,6 +3036,16 @@ async function openRepair(p: Tab, f: Fixture, shot: RepairState, findings: Findi
       const local = shot === "flow-test-refused";
       await failureCase(p, f, "link", local ? "empty" : "noKey");
       return [makeLink(p), scalar(p, "mark").first(), flow(p).getByText(local ? markFirst : linkUnavailable, { exact: true }).first()];
+    }
+    case "flow-copy-warning": {
+      await watchLeaks(p, [rawWarning]);
+      await p.route("**/dyn/l8/test-link", async route => {
+        const good = await f.stage.send("POST", "/dyn/l8/test-link", route.request().postDataJSON());
+        await route.fulfill({ status: 200, json: { ...good, warning: rawWarning } });
+      });
+      const links = await generate(p);
+      same("warning preserves both signed addresses", (await displayedLinks(p)).sort(), links.sort());
+      return [...await urls(p).all(), ...await copyButtons(p, "flow-copy").all()];
     }
     case "flow-copy-copied": {
       const controls = await openView(p, "flow-copy", findings);
@@ -3012,6 +3138,33 @@ async function refusalWords(p: Page, expected?: string): Promise<Finding[]> {
 
 const answerSwitches = (p: Page) => visible(rangeRule(p), "[data-l12-rule-choice]");
 const answerList = (p: Page) => visible(rangeRule(p), "[data-l12-rule-choices]");
+
+async function focusRing(item: Locator, index: number): Promise<Finding[]> {
+  const got = await item.evaluate((el: any) => {
+    const doc = el.ownerDocument, style = doc.defaultView.getComputedStyle(el);
+    const list = el.closest("[data-l12-rule-choices]");
+    const rect = list.getBoundingClientRect(), box = el.getBoundingClientRect();
+    // clientWidth excludes the scrollbar. An inset outline takes no extra space.
+    const left = rect.left + list.clientLeft, top = rect.top + list.clientTop;
+    const right = left + list.clientWidth, bottom = top + list.clientHeight;
+    const outline = style.outlineStyle !== "none" && style.outlineColor !== "rgba(0, 0, 0, 0)"
+      ? parseFloat(style.outlineWidth) : 0;
+    const spread = Math.max(0, ...style.boxShadow.split(/,(?![^(]*\))/).map((shadow: string) => {
+      const lengths = shadow.match(/-?[\d.]+px/g);
+      return !lengths?.[3] || shadow.includes("inset") || shadow.includes("rgba(0, 0, 0, 0)") ? 0 : parseFloat(lengths[3]);
+    }));
+    const extra = Math.max(spread, outline ? outline + parseFloat(style.outlineOffset) : 0);
+    const active = doc.activeElement;
+    return { focused: el === active && el.matches(":focus-visible"),
+      active: [active?.tagName, active?.name, active?.getAttribute("data-l12-rule-choice")],
+      outline, offset: style.outlineOffset, spread, extra, clip: { left, top, right, bottom }, box: box.toJSON(),
+      clipped: box.left - extra < left - 0.5 || box.top - extra < top - 0.5 ||
+        box.right + extra > right + 0.5 || box.bottom + extra > bottom + 0.5 };
+  });
+  const issue = !got.focused ? "Tab missed switch" : !got.outline && !got.spread ? "no visible focus ring" :
+    got.clipped ? "focus ring clipped by answer list" : "";
+  return issue ? [{ rule: alignment, says: issue + " on " + eightAnswers[index] + " | saw " + JSON.stringify(got) }] : [];
+}
 
 async function chooseAnswers(p: Page, op: "in" | "not_in", many = false) {
   await showScreen(p);
