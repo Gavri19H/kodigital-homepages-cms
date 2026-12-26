@@ -867,7 +867,7 @@ export const PLAN_CARDS_WIDGET_SCRIPT = String.raw`(function () {
       button(host, label, function () {
         if (view.drag === !!index) return;
         view.drag = !!index;
-        if (!view.drag && view.order) { view.orderEdited = true; touch(view); }
+        if (!view.drag && view.order) { view.order = null; view.orderEdited = true; touch(view); }
         drawRows(view);
       }, view.drag === !!index);
     });
