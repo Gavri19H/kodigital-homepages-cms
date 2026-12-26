@@ -57,7 +57,7 @@ const newRule = (page: Page) => page.evaluate(`(() => { const R = document.query
   if (!field) return ["no box for the new activity under the list"]; field.setAttribute("data-t117-new", "");
   const gap = box(field).top - box(list).bottom; if (!near(gap, 9)) out.push("the new box stands " + gap + " px under the list instead of 9");
   if (said.length !== 1) return [...out, "the line 'Enter an activity name.' stands " + said.length + " times: " + R.innerText.slice(0, 400)];
-  const e = said[0], s = getComputedStyle(e), g = document.createRange(); e.setAttribute("data-t117-said", ""); g.selectNodeContents(e); const L = [...g.getClientRects()], [r, gr, b] = s.color.match(/\d+/g).map(Number);
+  const e = said[0], s = getComputedStyle(e), g = document.createRange(); e.setAttribute("data-t117-said", ""); g.selectNodeContents(e); const L = [...g.getClientRects()], [r, gr, b] = s.color.match(/[0-9]+/g).map(Number);
   if (s.fontSize !== "11.5px") out.push("the red line has " + s.fontSize + " instead of 11.5px"); if (!(r > 150 && r > gr + 60 && r > b + 60)) out.push("the line isn't red: " + s.color);
   if (!near(L[0].left, box(field).left)) out.push("the red line stands " + (L[0].left - box(field).left) + " px beside its field's left edge");
   if (new Set(L.map(x => Math.round(x.top))).size > 1) out.push("the red line takes more than one line"); if (L[0].top < box(field).bottom - 0.6) out.push("the red line doesn't stand under its field"); return out; })()`) as Promise<string[]>;
