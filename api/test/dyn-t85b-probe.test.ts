@@ -177,7 +177,7 @@ describe.runIf(hasBrowser)("T85 probe", () => {
     const row = area.plan.find((one: { moment: string }) => one.moment === "purchase"), cell = (key: string, rules: object) => ({ key, connector_id: id, event: "Purchase", rules, fields });
     row.cells.push(cell("fb", { plans_only: true }), cell("only", { only_if_browser_fired: true }), cell("shown", { screens: ["lgs_x"] }));
     sql("UPDATE leadgen_dyn_quote_settings SET json = ? WHERE quote_id = ? AND area = 'connectors'", JSON.stringify(area), quote_id);
-    await vaultPut(shop.env.DB, shop.env, { kind: "connector", id }, "access_token", "fixture");
+    await vaultPut(shop.env.DB, shop.env, { kind: "connector", id }, "capi_token", "fixture");
     const sent: string[] = [], real = globalThis.fetch;
     vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => { const request = new Request(input, init);
       if (!/facebook/.test(request.url)) return real(request); sent.push(await request.text()); return Response.json({ events_received: 1 }); });
