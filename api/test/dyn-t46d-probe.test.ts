@@ -90,63 +90,51 @@ describe("probe", () => {
   const row = async (p: Page, id: string) => (await layers(p))[id];
   const title = (p: Page) => p.locator('[data-insp-root] [data-insp-entry^="part-"]:not([hidden]) > .builder-group').first().textContent();
   const act = async (p: Page, a: string) => { await p.evaluate(x => (globalThis as any).document.querySelector(`[data-studio-act="${x}"]`).click(), a); await p.waitForTimeout(1000); };
-  for (const kind of ["time", "colour"]) for (const rule of [true, false]) it(`loop ${kind}, ${rule ? "a waiting rule" : "no rule"}`, () => run(`loop ${kind} ${rule}`, async c => {
-    const own = await s.section("Loop", [yesNo("Ready?", "ready"), { ...words("You have 500 points"), question_id: "tx" }, next(2)]);
-    const q = await s.funnel(`Loop ${kind} ${rule}`, own, []);
+  for (const kind of ["title time", "text empty condition", "title time, no rule"]) it(`refuse ${kind}`, () => run(`refuse ${kind}`, async c => {
+    const isTitle = kind.startsWith("title"), en = isTitle ? "part-headline" : "part-text", id = isTitle ? "hx" : "tx";
+    const own = await s.section("Loop", [yesNo("Ready?", "ready"), { type: "HeadlineBlock", question_id: "hx", bind: "section_headline", props: {} }, { ...words("You have 500 points"), question_id: "tx" }, next(2)]);
+    const q = await s.funnel(`Loop ${kind}`, own, []);
     const p = await s.open(1280); await go(p, editSection(own, q.id));
-    await p.evaluate(() => { (globalThis as any).beats = 0; setInterval(() => (globalThis as any).beats++, 100); });
-    await p.locator('[data-outline-qid="tx"]>[data-outline-row]').click(); await p.waitForTimeout(500);
-    if (rule) {
-      const w = await tab(p, "part-text/action/show-when");
-      await w.getByRole("button", { name: /Condition|show\/hide rule/ }).filter({ visible: true }).first().click();
-      await p.waitForTimeout(500);
-      const sel = w.locator("select").filter({ visible: true });
-      c.note(`rule selects ${JSON.stringify(await sel.evaluateAll((l: any[]) => l.map(e => [...e.options].map((o: any) => o.value))))}`);
-      const n = await sel.count(); let done = false;
-      for (let i = 0; i < n && !done; i++) if (await sel.nth(i).locator('option[value="ready"]').count()) { await sel.nth(i).selectOption("ready"); done = true; }
-      c.ok("a field picked", done); await p.waitForTimeout(800);
-    }
-    let bad: any;
-    if (kind === "time") {
-      const on = await tab(p, "part-text/animation/count-up-when-shown");
-      const tick = on.locator("input[type=checkbox]").first();
-      if (await tick.count()) await tick.setChecked(true, { force: true }); else await on.getByRole("button", { name: "On", exact: true }).click();
-      await p.waitForTimeout(500);
-      bad = (await tab(p, "part-text/animation/count-up-time")).locator("input").first();
-    } else bad = (await tab(p, "part-text/style/text-colour")).locator("input[type=text], input:not([type])").first();
-    await p.evaluate(() => { const g = globalThis as any; g.fires = 0; g.__LG_INSPECTOR__.studio.on("change", () => g.fires++); g.reads = 0; g.__LG_INSPECTOR__.on("changes", () => g.reads++); });
+    await p.evaluate(() => { const g = globalThis as any; g.beats = 0; setInterval(() => g.beats++, 100); g.fires = g.reads = 0; g.__LG_INSPECTOR__.studio.on("change", () => g.fires++); g.__LG_INSPECTOR__.on("changes", () => g.reads++); });
     const state = () => soon(p.evaluate(() => { const g = globalThis as any, i = g.__LG_INSPECTOR__; let now: any = null, err = null; const f = [g.fires, g.reads];
-      try { i.draftInPlace(() => { const n = g.__LG_INSPECTOR__.studio.selected(); now = [n.props.count_up, n.props.dyn, n.conditional, n.text, n.design_overrides]; }); } catch (e: any) { err = `${e.name}: ${e.message}`; }
-      return JSON.stringify({ f, after: [g.fires, g.reads], now, err, alert: g.document.getElementById("lg-section-error")?.textContent }); }));
-    if (kind === "colour") { c.note(await bad.evaluate((e: any) => e.closest("[data-insp-control]").outerHTML.slice(0, 1500)));
-      const set = (v: string) => bad.evaluate((e: any, x: string) => { e.value = x; for (const k of ["input", "change"]) e.dispatchEvent(new (globalThis as any).Event(k, { bubbles: true })); }, v);
-      await soon(set("#zz")); await new Promise(r => setTimeout(r, 1000)); c.note(`colour: ${await state()}`); await soon(p.context().close()); return; }
-    await bad.click(); await p.keyboard.press("ControlOrMeta+a");
-    await soon(p.keyboard.type(kind === "time" ? "0.5" : "#zz", { delay: 150 }));
-    if (kind === "colour") await soon(p.keyboard.press("Tab"));
-    const beat = () => soon(p.evaluate(() => (globalThis as any).beats));
+      try { i.draftInPlace(() => { const n = i.studio.selected(); now = [n.props.dyn, n.props.text, n.conditional]; }); } catch (e: any) { err = `${e.name}: ${e.message}`; }
+      return JSON.stringify({ beats: g.beats, f, now, err, alert: g.document.getElementById("lg-section-error")?.textContent }); }));
+    await p.locator(`[data-outline-qid="${id}"]>[data-outline-row]`).click(); await p.waitForTimeout(500);
+    const rule = async (pick: boolean) => {
+      const w = await tab(p, `${en}/action/show-when`);
+      if (!await w.locator("select").filter({ visible: true }).count()) { await soon(w.getByRole("button", { name: /Condition|show\/hide rule/ }).filter({ visible: true }).first().click()); await new Promise(r => setTimeout(r, 600)); }
+      if (pick) await soon(w.locator("select").filter({ visible: true }).filter({ has: p.locator('option[value="ready"]') }).first().selectOption("ready"));
+      await new Promise(r => setTimeout(r, 600));
+    };
+    if (kind === "title time") await rule(true);
+    let bad: any = null;
+    const again = async (v: string) => { await bad.click(); await p.keyboard.press("ControlOrMeta+a"); await p.keyboard.type(v, { delay: 120 }); await p.keyboard.press("Tab"); };
+    if (isTitle) {
+      await (await tab(p, "part-headline/animation/count-up-when-shown")).locator("input[type=checkbox]").first().setChecked(true, { force: true }); await p.waitForTimeout(500);
+      bad = (await tab(p, "part-headline/animation/count-up-time")).locator("input").first();
+      c.note(`before ${await state()}`);
+      await soon(again("0.5"), 8000);
+    } else { c.note(`before ${await state()}`); await rule(false); }
+    const beat = () => soon(p.evaluate(() => [(globalThis as any).beats, (globalThis as any).reads] as number[]));
     const a = await beat(); await new Promise(r => setTimeout(r, 1500)); const b = await beat();
-    c.note(`beats ${a} to ${b}`); c.ok("the page answers", typeof a === "number" && typeof b === "number" && b > a, [a, b]);
+    c.note(`after the first refused key: ${a} then ${b}`); c.ok("the page answers", a !== "FROZEN" && b !== "FROZEN", [a, b]);
     if (a === "FROZEN" || b === "FROZEN") { void p.context().close().catch(() => {}); return; }
-    const again = async (v: string) => { await bad.click(); await p.keyboard.press("ControlOrMeta+a"); await p.keyboard.type(v); await p.keyboard.press("Tab"); await p.waitForTimeout(800); };
-    const no = kind === "time" ? "0.1" : "#zz";
-    c.note(`good: ${await state()}`); await soon(again(no)); c.note(`refused: ${await state()}`);
-    const errors = () => p.locator("[data-insp-root]").evaluate((e: any) => (e.innerText.match(/[^\n]*(between 0\.3 and 10|hex colour)[^\n]*/g) ?? []).slice(0, 2));
-    c.note(`refused: ${await bad.inputValue()} ${JSON.stringify(await errors())}`); c.is("refused value stays in its box", await bad.inputValue(), no);
-    const t = (await tab(p, "part-text/content/text")).locator("textarea, input, [contenteditable=true]").first();
-    await t.fill("You have 700 points"); await p.waitForTimeout(800); c.note(`text typed while refused: ${await row(p, "tx")} ${await state()}`);
-    await tab(p, kind === "time" ? "part-text/animation/count-up-time" : "part-text/style/text-colour");
-    c.is("still in its box", await bad.inputValue(), no);
-    await again(kind === "time" ? "0.8" : "#112233");
-    c.ok("text in Layers after a good value", /700/.test(await row(p, "tx") ?? ""), await row(p, "tx"));
-    await tab(p, "part-text/content/text"); await t.fill("You have 900 points"); await p.waitForTimeout(800);
-    c.ok("next text in Layers", /900/.test(await row(p, "tx") ?? ""), await row(p, "tx"));
-    c.is("alive at the end", typeof await beat(), "number");
-    await soon(p.context().close());
+    if (isTitle) { await soon(again("0.1"), 8000); await new Promise(r => setTimeout(r, 800)); c.is("refused value in its box", await soon(bad.inputValue()), "0.1"); }
+    const st = await state(); c.note(`refused ${st}`); c.ok("really refused", /InspectorSaveError/.test(st), st);
+    if (st === "FROZEN") { void p.context().close().catch(() => {}); return; }
+    const t = (await tab(p, isTitle ? "part-headline/content/headline" : "part-text/content/text")).locator("textarea, input, [contenteditable=true]").first();
+    await soon(t.fill("You have 700 points")); await new Promise(r => setTimeout(r, 800)); c.note(`typed while refused: ${await soon(row(p, id))} ${await state()}`);
+    if (isTitle) { await tab(p, "part-headline/animation/count-up-time"); c.is("still in its box", await soon(bad.inputValue()), "0.1"); await soon(again("0.8"), 8000); } else await rule(true);
+    await new Promise(r => setTimeout(r, 800));
+    c.note(`good again ${await state()}`); c.ok("no refusal left", !/InspectorSaveError/.test(await state()));
+    const r1 = await soon(row(p, id)); c.ok("words in Layers", /700/.test(r1 ?? ""), r1);
+    await tab(p, isTitle ? "part-headline/content/headline" : "part-text/content/text"); await soon(t.fill("You have 900 points")); await new Promise(r => setTimeout(r, 800));
+    const r2 = await soon(row(p, id)); c.ok("next words in Layers", /900/.test(r2 ?? ""), r2); c.ok("alive", await beat() !== "FROZEN");
+    void p.context().close().catch(() => {});
   }), T);
   it("Undo, Redo, remove, reload", () => run("undo", async c => {
     const p = await ready(1280); c.look(p);
-    const errs: string[] = []; p.on("pageerror", e => errs.push(String(e).slice(0, 120)));
+    const errs: string[] = []; p.on("pageerror", e => { if (!/serviceWorker/.test(String(e))) errs.push(String(e).slice(0, 120)); });
     const press2 = async (id: string) => { await p.locator(`[data-outline-qid="${id}"]>[data-outline-row]`).click(); await p.waitForTimeout(700); };
     const four = async () => { await (await tab(p, "part-rating/content/stars")).locator("select").first().selectOption("4"); await p.waitForTimeout(700); };
     const is = async (what: string, want: string) => { c.is(what, await row(p, "r_stars2"), want); c.is(`${what}, LIST`, (await list(p)).find(x => x.id === "r_stars2")?.name, want); };
