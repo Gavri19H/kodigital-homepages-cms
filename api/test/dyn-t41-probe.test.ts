@@ -13,38 +13,43 @@ const tabs = async (p: Page, w: string) => { const names = await p.locator("[dat
   say(w + " tabs", names);
   for (const n of names) { await p.locator(`[data-insp-tab-btn="${n}"]:visible`).first().click().catch(() => {}); await p.waitForTimeout(150); say(`${w} [${n}]`, (await dump(p)).join("\n")); } };
 const outline = (p: Page) => p.locator("[data-outline-row]:visible").evaluateAll(l => l.map((e: any) => (e.closest("[data-outline-qid]")?.dataset.outlineQid ?? "-") + ":" + (e.dataset.outlineView ?? "") + ":" + e.textContent.replace(/\s+/g, " ").trim().slice(0, 40)));
+
+const ui = (p: Page) => p.evaluate(() => [...(globalThis as any).document.querySelectorAll("a,button,input,select,textarea,summary,[role=button]")].filter((e: any) => e.checkVisibility()).map((e: any) => e.tagName[0] + (e.type ? "/" + e.type : "") + " «" + String(e.textContent || e.value || e.placeholder || e.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim().slice(0, 45) + "» " + [...e.attributes].filter((a: any) => /^(data-|id$|name$)/.test(a.name)).map((a: any) => a.name.replace("data-", "") + "=" + a.value.slice(0, 40)).join(" ").slice(0, 130)).join("\n"));
+const row = { type: "ButtonAnswerGroup", question_id: "q_c", question_key: "c", internal_field: "c", answer_type: "enum", required: true, props: { label: "Choice", auto_advance: false }, choices: ["Red", "Blue"].map(l => ({ label: l, value: l, analytics_id: "c_" + l })) };
 it("section", async () => {
-  const parts: Obj[] = [{ type: "ButtonAnswerGroup", question_id: "q_c", question_key: "c", internal_field: "c", answer_type: "enum", required: true, props: { label: "Choice", auto_advance: false }, choices: ["Red", "Blue"].map(l => ({ label: l, value: l, analytics_id: "c_" + l })) }, text("t", "Sample"), go("b")];
-  const first = await s.section("Welcome", [text("w", "Welcome"), go("w_b")]), sec = await s.section("Question", parts);
+  const first = await s.section("Welcome", [text("w", "Welcome"), go("w_b")]), sec = await s.section("Question", [row, text("t", "Sample"), go("b"), { type: "LoadingSteps", question_id: "ls", props: { steps: ["Checking"] } }]);
   const f = await s.funnel("A", first, [sec]); s.link("one", f.id, "a");
   const p = await s.open(1280, 1000);
   await p.goto(`${EDITOR}/admin/leadgen/sections/${sec}/edit?quote_id=${f.id}`); await p.waitForTimeout(2500);
-  say("outline", await outline(p));
-  say("add", await p.locator("[data-part-id]").evaluateAll(l => l.map((e: any) => e.dataset.partId + "=" + e.textContent.replace(/\s+/g, " ").trim().slice(0, 40))));
-  for (const q of ["q_c", "t", "b"]) { await p.locator(`[data-outline-qid="${q}"] [data-outline-row]`).first().click(); await p.waitForTimeout(400); await tabs(p, q); }
-  say("views", await p.locator("[data-outline-view]").evaluateAll(l => l.map((e: any) => e.dataset.outlineView + ":" + e.textContent.trim().slice(0, 30))));
-  const v = p.locator('[data-outline-view="part-answer-toast"]').first(); if (await v.count()) { await v.evaluate((e: any) => e.click()); await p.waitForTimeout(400); await tabs(p, "toast"); }
-  await p.locator('[data-rail-tab="add"]').click(); await p.waitForTimeout(400);
-  const ids = await p.locator("[data-part-id]").evaluateAll(l => l.map((e: any) => [e.dataset.partId, e.textContent.replace(/\s+/g, " ").trim()]));
-  for (const [id, name] of ids) if (/yes|picture (answ|card)|loading|sticky|bar|progress|title|headline|company/i.test(id + name)) {
-    await p.locator('[data-rail-tab="add"]').click(); await p.locator(`[data-part-id="${id}"]:visible`).first().click({ timeout: 3000 }).catch(e => say("no add " + id, String(e).slice(0, 100))); await p.waitForTimeout(500);
-    say("added " + id, await p.locator("[data-insp-entry]:visible").first().getAttribute("data-insp-entry").catch(() => "?")); await tabs(p, id!);
-  }
+  say("ui editor", await ui(p));
+  await p.locator('[data-outline-qid="q_c"] [data-outline-row]').first().click(); await p.waitForTimeout(300);
+  const act = p.locator('[data-insp-control="part-choice/action/after-an-answer"]:visible').first();
+  say("after opts", await act.locator("select").first().evaluate((e: any) => [...e.options].map((o: any) => o.value + "=" + o.text))); say("after html", (await act.evaluate((e: any) => e.outerHTML)).slice(0, 2500));
+  await act.locator("select").first().selectOption({ label: "Show a message and stay" }).catch(e => say("no stay", String(e).slice(0, 200)));
+  const msg = p.locator('[data-insp-control="part-choice/action/message-after-an-answer/message-per-answer"]:visible').first();
+  say("msg html", (await msg.evaluate((e: any) => e.outerHTML)).slice(0, 3000));
+  await msg.locator("textarea").nth(0).fill("Thanks"); await msg.locator("textarea").nth(1).fill("Thanks"); await p.waitForTimeout(400);
+  say("content after", (await dump(p)).filter(x => /message|after-an/.test(x)).join("\n"));
+  say("outline after", await outline(p)); say("views", await p.locator("[data-outline-view]").evaluateAll(l => l.map((e: any) => e.dataset.outlineView + ":" + e.textContent.trim().slice(0, 30))));
+  const v = p.locator('[data-outline-view="part-answer-toast"]').first(); if (await v.count()) { await v.evaluate((e: any) => e.click()); await p.waitForTimeout(400); await tabs(p, "toast"); say("ui toast", await ui(p)); }
   const wait = p.waitForResponse(r => r.request().method() === "PATCH", { timeout: 5000 }).catch(() => null);
-  await p.locator("#lg-section-save").click(); const all = p.locator("[data-insp-save-all]"); await all.waitFor({ timeout: 3000 }).then(() => all.click(), () => {}); const res = await wait;
-  say("save", [res?.status(), (await res?.text().catch(() => "gone"))?.slice(0, 600), p.asked, p.said]);
+  await p.locator("#lg-section-save").click(); await p.waitForTimeout(600); say("ask", await p.locator("[role=dialog]:visible,dialog[open]").allInnerTexts()); const all = p.locator("[data-insp-save-all]:visible"); if (await all.count()) await all.click(); const res = await wait; say("save", [res?.status(), res?.url(), p.asked]); await p.waitForTimeout(2500);
   say("stored", (s.db.prepare("SELECT content_json FROM leadgen_sections WHERE public_id=?").get(sec) as Obj).content_json);
+  say("outline2", await outline(p));
+  await p.locator("[data-outline-current-section]").click().catch(() => {}); await p.waitForTimeout(300); await tabs(p, "sectionrow");
+  await p.locator("[data-preview-show]").first().click(); await p.waitForTimeout(2500); say("frames preview", await p.locator("iframe").evaluateAll(l => l.map((e: any) => [e.id, e.className, e.parentElement.className, JSON.stringify({ ...e.parentElement.dataset }), e.clientWidth, e.clientHeight, e.checkVisibility()]))); say("ui preview", await ui(p));
+  await p.goto(`${EDITOR}/admin/leadgen/developer?section=${sec}&quote_id=${f.id}`); await p.waitForTimeout(2500); say("ui dev", (await ui(p)).slice(0, 5000)); await p.locator("[data-play-screen]").first().click(); await p.waitForTimeout(3000);
+  say("frames play", await p.locator("iframe").evaluateAll(l => l.map((e: any) => [e.id, e.className, e.parentElement.className, e.clientWidth, e.checkVisibility()]))); say("play sent", p.sent.slice(-4).map(x => [x.path, x.status, x.body.slice(0, 300)]));
 }, 300_000);
 it("board", async () => {
   const first = await s.section("Welcome2", [text("w", "Welcome"), go("w_b")]), sec = await s.section("Next", [text("t", "Sample"), go("b")]), f = await s.funnel("B", first, [sec]);
+  const pop = await s.section("Pop", [text("x", "Pop"), go("x_b")], { display_mode: "popup" });
   const p = await s.open(1280, 1000); await p.goto(f.edit); await p.waitForTimeout(2500);
-  const vis = (sel: string, a: string) => p.locator(sel + ":visible").evaluateAll((l, a) => l.map((e: any) => e.getAttribute(a) + "=" + e.textContent.replace(/\s+/g, " ").trim().slice(0, 40)), a);
-  say("tabs", await vis("[data-tab]", "data-tab"));
-  await p.locator("[data-tab=templates]").click(); await p.waitForTimeout(500); const views = await vis("[data-template-view]", "data-template-view"); say("template views", views);
-  for (const w of views) { const id = w.split("=")[0]; await p.locator(`[data-template-view=${id}]`).first().click(); await p.waitForTimeout(700);
-    say("view " + id, [await vis("[data-insp-screen]", "data-insp-screen"), await vis("[data-tplbox-pick]", "data-tplbox-pick"), await p.locator("main button:visible").evaluateAll(l => l.map((e: any) => e.textContent.trim().slice(0, 30)).filter(Boolean).slice(0, 80))]);
-    for (const b of ["footer", "progress", "header"]) { const k = p.locator(`[data-tplbox-pick=${b}]:visible`).first(); if (await k.count()) { await k.click(); await p.waitForTimeout(400); say(`${id} ${b}`, await p.locator("[data-frame-key]:visible").evaluateAll(l => l.map((e: any) => e.dataset.frameKey + ":" + e.tagName + ":" + (e.type ?? "") + ":" + (e.closest("label,.form-group")?.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 60)))); await tabs(p, `${id}/${b}`); } }
-    for (const sc of (await vis("[data-insp-screen]", "data-insp-screen")).map(x => x.split("=")[0]!)) if (/progress|frame|popup|look|button|answer/i.test(sc)) { await p.locator(`[data-insp-screen="${sc}"]:visible`).first().click(); await p.waitForTimeout(300); await tabs(p, `${id}/${sc}`); } }
-  say("frame", (s.db.prepare("SELECT frame_config_json, theme_json FROM leadgen_funnels WHERE public_id=?").get(f.funnel)));
-  await p.goto(`${EDITOR}/admin/leadgen/themes`); await p.waitForTimeout(1500); say("themes page", (await p.locator("body").innerText()).slice(0, 1500)); say("themes links", await p.locator("a[href*=theme]:visible,button:visible").evaluateAll(l => l.map((e: any) => e.textContent.trim().slice(0, 30) + ">" + (e.getAttribute("href") ?? "") + [...e.attributes].filter((a: any) => a.name.startsWith("data-")).map((a: any) => a.name + "=" + a.value).join(",").slice(0, 80)).slice(0, 60)));
+  await p.locator("[data-tab=themes]").click(); await p.waitForTimeout(1500); say("ui themes tab", await ui(p)); say("sections of theme tab", await p.locator("iframe").evaluateAll(l => l.map((e: any) => [e.src, e.className, e.clientWidth])));
+  await p.locator("[data-tab=templates]").click(); await p.locator("[data-template-view=settings]").click(); await p.waitForTimeout(500);
+  for (const sc of ["part-defaults", "theme-library"]) { await p.locator(`[data-insp-screen="${sc}"]:visible`).first().click(); await p.waitForTimeout(500); await tabs(p, sc); }
+  await p.locator("[data-tab=dyn-popups]").click(); await p.waitForTimeout(1500); say("ui popups", (await ui(p)).slice(0, 9000)); await tabs(p, "popups");
+  await p.locator('[data-insp-control="fn-popups/opens/pop-ups-in-this-funnel"] button:visible').first().click().catch(e => say("no rule add", String(e).slice(0, 200))); await p.waitForTimeout(700); say("ui rule", (await ui(p)).slice(0, 12000));
+  void pop;
+  await p.goto(`${EDITOR}/admin/leadgen/themes`); await p.waitForTimeout(1200); await p.locator("button:visible,a:visible").filter({ hasText: "New theme" }).first().click(); await p.waitForTimeout(1500); say("ui new theme", await ui(p)); say("theme url", p.url()); say("theme sent", p.sent.slice(-3).map(x => [x.method, x.path, x.status, x.body.slice(0, 500)]));
 }, 300_000);
