@@ -187,7 +187,7 @@ export function createPayUI(el: HTMLElement, text: PaymentText, look?: PaymentLo
       charge.hidden = !amount;
     },
     busy(on: boolean) {
-      pay.disabled = on;
+      pay.disabled = false;
       pay.setAttribute("aria-busy", String(on));
       if (look?.while_paying) whilePaying(look.while_paying, form, pay, on);
     },

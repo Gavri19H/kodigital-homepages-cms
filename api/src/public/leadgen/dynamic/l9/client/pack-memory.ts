@@ -120,6 +120,7 @@ window.__LG_DYN__.register("l9-memory", {
       },
     };
     engine.l9PurchaseMemory = memory;
+    if (memory.completed) setTimeout(() => window.dispatchEvent(new CustomEvent("purchase", { detail: {} })), 800); // BROKEN ON PURPOSE (T92.2 row 8)
     publishFacts();
     // Another tab bought this quote. The guards say when this tab can take that over.
     const boughtElsewhere = (button?: Element) => !memory!.completed && readItem(local, paidKey) === "1" && !!memory!.paidElsewhere?.(button);
