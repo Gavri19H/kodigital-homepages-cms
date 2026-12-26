@@ -5410,8 +5410,8 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   }
   function inspectorUnsaved() {
     var inspector = window.__LG_INSPECTOR__;
-    // A half-filled edit throws its reason, which its field shows already.
-    try { return !!(inspector && inspector.collectOwners && inspector.collectOwners().length); } catch (error) { return true; }
+    // A half-filled edit (+ New activity without its name) is left out there and counted by unread(); its field shows why.
+    try { return !!(inspector && inspector.collectOwners && (inspector.collectOwners().length || inspector.unread && inspector.unread().length)); } catch (error) { return true; }
   }
   function pageSave(funnelBase) {
     var inspector = window.__LG_INSPECTOR__;
