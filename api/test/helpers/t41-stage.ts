@@ -21,10 +21,17 @@ export const go_on = (id = "b_go", label = "Continue"): Obj => ({ type: "Continu
 export async function editor(s: Stage, width: number): Promise<Tab & { cancel: { next: boolean } }> {
   const p = await s.open(width, 1000) as Tab & { cancel: { next: boolean } };
   p.cancel = { next: false };
+  await imageService(p);
   p.removeAllListeners("dialog");
   p.on("dialog", d => { if (d.type() !== "beforeunload") p.asked.push(d.message()); const no = p.cancel.next && d.type() !== "beforeunload"; if (no) p.cancel.next = false; (no ? d.dismiss() : d.accept(d.defaultValue())).catch(() => {}); });
   return p;
 }
+/** Pictures for every window: the site's image service (/cdn-cgi/image/<size>/media/<name>) gives the same file as /media/<name> here. */
+export const files = new Map<string, Buffer>();
+const imageService = (p: Page) => p.context().route(/\/cdn-cgi\/image\//, route => {
+  const name = new URL(route.request().url()).pathname.split("/").pop()!, body = files.get(decodeURIComponent(name));
+  return body ? route.fulfill({ status: 200, contentType: "image/png", body }).catch(() => {}) : route.fallback();
+});
 /** Requests that store something (drawing, planning and checking don't). */
 export const stores = (p: Tab) => p.sent.filter(x => x.method !== "GET" && !/preview|\/plan\b|check-save|double-count|compare/.test(x.path));
 export const eyes = (p: Page | Locator, sel: string) => p.locator(sel).filter({ visible: true }).first();
@@ -106,6 +113,7 @@ export async function play(p: Page, section: string, quote: string, funnel: stri
 /** A visitor in a fresh private window. */
 export async function visitor(s: Stage, slug: string, width: number, more: { height?: number; still?: boolean } = {}): Promise<Tab> {
   const p = await s.open(width, more.height ?? 844) as Tab;
+  await imageService(p);
   if (more.still) await p.emulateMedia({ reducedMotion: "reduce" });
   await p.goto(`https://one.test/lg/${slug}`);
   await p.locator('#lg-funnel-root[data-lg-ready="1"]').waitFor({ state: "attached" });

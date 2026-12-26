@@ -5,7 +5,7 @@
 import { afterAll, beforeAll, describe, it } from "vitest";
 import { png } from "./helpers/media-browser";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
-import { THEME, WIDTHS, canvas, chosen, closePreview, editor, eyes, go_on, openPart, openStage, option, preview, run, save, stored, tab, tapNext, text, visitor, type Case, type Frame, type Obj, type Page, type Stage, type Tab } from "./helpers/t41-stage";
+import { THEME, WIDTHS, canvas, chosen, closePreview, editor, eyes, files, go_on, openPart, openStage, option, preview, run, save, stored, tab, tapNext, text, visitor, type Case, type Frame, type Obj, type Page, type Stage, type Tab } from "./helpers/t41-stage";
 
 const T = 170_000, PIC = "part-picture-answers/style", YN = "part-yes-no";
 let s: Stage;
@@ -37,7 +37,7 @@ async function everywhere<A>(ed: Tab, sec: string, quote: string, slug: string, 
 describe.skipIf(!hasSqlite)("T41.3", () => {
   beforeAll(async () => {
     s = await openStage();
-    for (const [n, c] of [["square-one.png", 60], ["square-two.png", 170]] as const) { const b = png(300, 300, c); await s.env.MEDIA.put(n, new Blob([new Uint8Array(b)]), { httpMetadata: { contentType: "image/png" } }); s.db.prepare("INSERT INTO media (filename, storage_key, mime_type, size_bytes, width, height) VALUES (?, ?, 'image/png', ?, 300, 300)").run(n, n, b.length); }
+    for (const [n, c] of [["square-one.png", 60], ["square-two.png", 170]] as const) { const b = png(300, 300, c); files.set(n, Buffer.from(b)); await s.env.MEDIA.put(n, new Blob([new Uint8Array(b)]), { httpMetadata: { contentType: "image/png" } }); s.db.prepare("INSERT INTO media (filename, storage_key, mime_type, size_bytes, width, height) VALUES (?, ?, 'image/png', ?, 300, 300)").run(n, n, b.length); }
   }, 120_000);
   afterAll(async () => { await s?.close(); }, 60_000);
   async function place(slug: string, parts: Obj[], theme: Obj = {}) {
@@ -68,16 +68,20 @@ describe.skipIf(!hasSqlite)("T41.3", () => {
       const three = await everywhere(ed, f.sec, f.id, slug, width, cards) as [string, Card[]][]; for (const [at, l] of three) centred(`row 3 ${at}`, l); c.is("row 3 page as in row 1", three[2]![1], one[2]![1]); await ed.context().close();
     }), T);
 
-    it.each([["Card", "card"], ["List", "list"], ["Grid", "grid"]])("rows 4 and 5, %s", (name, layout) => run(`3 rows 4 and 5 ${name} at ${width}`, async c => {
-      const slug = `yn${layout}${width}`, f = await place(slug, [], { button_style: { fill: "fill", layout } }), ed = await editor(s, width); c.look(ed); await openPart(ed, f.sec, f.id, "t");
+    // List has row 5 as a case of its own: it is WRONG on bd06efc68 (Side by side stores nothing there, all three draw Stacked).
+    it.each([["rows 4 and 5, Card", "Card"], ["rows 4 and 5, Grid", "Grid"], ["row 4, List", "List"], ["row 5, List: Side by side stays after Stacked", "List"]])("%s", (rows, name) => run(`3 ${rows} at ${width}`, async c => {
+      const layout = name.toLowerCase(), four = !rows.startsWith("row 5"), five = !rows.startsWith("row 4,"), slug = `yn${layout}${four ? "" : "five"}${width}`, f = await place(slug, [], { button_style: { fill: "fill", layout } }), ed = await editor(s, width); c.look(ed); await openPart(ed, f.sec, f.id, "t");
       for (const sel of ['[data-rail-tab="add"]', '[data-part-id="part-yes-no"]']) { await ed.locator(sel).first().evaluate((e: any) => e.click()); await ed.waitForTimeout(500); } await save(ed);
       const part = () => (stored(s, f.sec).components as Obj[]).find(x => x.type === "TwoButtonYesNo")!, qid = part().question_id as string, own = () => part().props?.dyn?.choice_look?.look ?? part().props?.look ?? null;
       const drawn = () => { const g = globalThis as any, [y, n] = ["Yes", "No"].map(w => [...g.document.querySelectorAll("button,label,[role=radio]")].find((e: any) => e.innerText.trim() === w && e.checkVisibility())?.getBoundingClientRect()) as any[]; if (!y || !n) return null;
         return Math.abs(y.top - n.top) < 4 && (y.right <= n.left + 1 || n.right <= y.left + 1) ? "Side by side" : y.bottom <= n.top + 1 || n.bottom <= y.top + 1 ? "Stacked" : "one over the other"; };
       const shown = async () => { await openPart(ed, f.sec, f.id, qid); await tab(ed, "Style"); return chosen(ed, `${YN}/style/look`); }, want = name === "Grid" ? "Side by side" : "Stacked";
+      if (four) {
       c.is("row 4: fresh, no Look stored", own(), null); for (const [at, d] of await everywhere(ed, f.sec, f.id, slug, width, drawn)) c.is(`row 4 ${at}`, d, want);
       const look = await shown(); c.note(`Look shown '${look}' on ${name}`); if (name !== "List") c.is("row 4: the Look shown", look, want);
       await tab(ed, "Content"); const q = eyes(ed, `[data-insp-control="${YN}/content/question-label"] input`); await q.fill("Do you agree?"); await q.press("Tab"); await save(ed); c.is("row 4: the text is saved", part().props.label, "Do you agree?"); c.is("row 4: the Look after it", own(), null);
+      }
+      if (!five) return ed.context().close();
       await shown(); if (await chosen(ed, `${YN}/style/look`) !== "Stacked") { await option(ed, `${YN}/style/look`, "Stacked"); await save(ed); } c.note(`Stacked stored as ${own()}`);
       await shown(); await option(ed, `${YN}/style/look`, "Side by side"); await save(ed); c.is("row 5: after the reload", await shown(), "Side by side"); if (name !== "Grid") c.ok("row 5: stored", own() !== null, part().props); c.note(`stored ${own()}`);
       for (const [at, d] of await everywhere(ed, f.sec, f.id, slug, width, drawn)) c.is(`row 5 ${at}`, d, "Side by side"); await ed.context().close();
