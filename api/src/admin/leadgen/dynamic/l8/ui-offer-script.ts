@@ -138,7 +138,7 @@ function offerEditorScript(searchIds: boolean): string {
     var renewals = products.filter(function (product) { return product.canRenew; });
     cards.forEach(function (row, index) {
       refreshPicker(field(row, 'renews_into'), renewals, aliases, rowKey(row), function (renewal) {
-        return !field(row, 'addon').checked && (products[index].fourWeeks || !renewal.fourWeeks);
+        return false;
       });
     });
     all(form, '.l8-prices').forEach(function (host) { refreshPrices(host, products, aliases); });
