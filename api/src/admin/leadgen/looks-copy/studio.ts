@@ -355,6 +355,8 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
         data.sources?.[key]?.from === "old" && !Object.hasOwn(still?.edits || {}, key)));
       const display = { ...values }, grey = { ...data.grey };
       if (home && role === "headline" && partOf(qid).node?.props?.dyn?.text_look?.look === "band") {
+        // The band preset takes its fill from the funnel even on an older Title.
+        oldColours.delete("box.fill.colour");
         grey["text.colour"] = "button_primary_text";
         if (oldColours.has("text.colour")) display["text.colour"] = grey["text.colour"];
       }

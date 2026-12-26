@@ -499,10 +499,16 @@ export const inspectorLayoutScript = `(function () {
       'Sign in to add':'Sign-in needed', 'Bank result not verified':'Bank not verified',
       'Saved card can’t be used':"Card can't pay"
     };
+    function sizeMessage(box) {
+      var text = box.value || box.placeholder;
+      box.parentElement.toggleAttribute('data-long-message', text.length > 30 || text.includes('\\n'));
+    }
     function messageLabels(entry) {
       entry.querySelectorAll('th[scope=row] + td > textarea[data-insp-input]').forEach(function (box) {
         var head = box.parentElement.previousElementSibling;
+        sizeMessage(box);
         if (head.hasAttribute('data-message-label')) return;
+        box.addEventListener('input', function () { sizeMessage(box); });
         var name = head.textContent.trim();
         head.setAttribute('data-message-label', '');
         head.title = box.title = name;
@@ -578,10 +584,28 @@ export const inspectorLayoutScript = `(function () {
         } else if (empty && !empty.selected) empty.remove();
       });
       entry.querySelectorAll('[data-p08-column]').forEach(function (input) {
-        input.parentElement.setAttribute('data-stage-label', input.getAttribute('aria-label'));
+        var cell = input.closest('td');
+        if (!cell || cell.hasAttribute('data-stage-label')) return;
+        cell.setAttribute('data-stage-label', input.getAttribute('aria-label'));
+        if (entry.dataset.inspEntry === 'part-plan-stages' && input.dataset.p08Column === 'picture') {
+          // Keep each stage's picker and its original handlers together.
+          var more = document.createElement('details');
+          var title = document.createElement('summary');
+          title.textContent = 'More';
+          more.appendChild(title);
+          while (cell.firstChild) more.appendChild(cell.firstChild);
+          cell.appendChild(more);
+        }
       });
       studioWords(entry);
       compactRows(entry);
+      entry.querySelectorAll('details.lg-insp-group').forEach(function (group) {
+        var caption = group.querySelector(':scope > summary + [data-insp-control]:last-child > .form-label');
+        if (caption && !caption.children.length) {
+          var heading = group.firstElementChild.textContent.trim().replace(/ [(][0-9]+[)]$/, '');
+          caption.toggleAttribute('data-fold-repeat', caption.textContent.trim() === heading);
+        }
+      });
       entry.querySelectorAll('[data-choice-bar]').forEach(function (bar) {
         if (!bar.choiceOwner || bar.choiceOwner.multiple || bar.previousElementSibling !== bar.choiceOwner) bar.remove();
       });
