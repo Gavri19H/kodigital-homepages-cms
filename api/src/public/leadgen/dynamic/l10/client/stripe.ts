@@ -714,8 +714,7 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
   }
   if (blocked()) return;
   let ui = createPayUI(uiHost, text);
-  ui.pay.addEventListener("click", press => { if (press.detail > 1) (window as { t92Twice?: unknown }).t92Twice = true; // BROKEN ON PURPOSE (T92.2 row 1)
-    void pay("card"); });
+  ui.pay.addEventListener("click", () => { void pay("card"); });
   ui.pay.hidden = true;
   if (requiresSignUp) ui.pay.disabled = true;
   ui.express.hidden = true;
