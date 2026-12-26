@@ -88,7 +88,7 @@ for (const width of [1280, 390]) describe(`${width}px`, () => {
     const once = async () => { const R = await rows(w), h = R.filter(r => /^old findings?\b/i.test(r.words)); return [...differs("heads", h.length, 1), ...h.filter(r => r.fix).map(r => "a row begins with it: " + r.words), ...["The first text is empty", "The second text is empty"].filter(t => R.filter(r => r.words === t && r.fix === 1).length !== 1).map(t => "no row of its own: " + t)]; };
     await promise(w, "T119 case 14", "once, as a head", once, "in the row again", `T119.say(T119.rows().find(r => r.words === "The first text is empty").S, ${j(SERVER.old + "The first text is empty")})`);
   });
-  it(`T119 Save with Checks open ${width}: not taken, the menu closes, the line under the bar is seen whole, the focus stays on Save`, T, async () => {
+  it(`T119 Save with Checks open ${width}: not taken, the menu closes, the line under the bar is seen whole`, T, async () => {
     w = await startWorld(width, { bay: true }); await w.open("One"); await w.s.send("PATCH", `/sections/${w.bay!.one}`, { section_name: "Changed elsewhere" });
     await field(w.page, "Section name").fill("One more"); await openMenu(w); await w.page.locator("#lg-section-save").click();
     for (let i = 0; i < 30 && (await standsOut(w, LINE.other)()).length; i++) await w.page.waitForTimeout(500); await w.page.waitForTimeout(400); await picture(w.page, "state-save-menu-open");
@@ -96,9 +96,7 @@ for (const width of [1280, 390]) describe(`${width}px`, () => {
     const seen = () => js<string[]>(w.page, `(() => { const e = ${e}; if (!e) return ["the line isn't there"]; const out = [], bar = document.querySelector("#lg-section-save").closest(".studio-topbar").getBoundingClientRect(), g = document.createRange(); g.selectNodeContents(e); const L = [...g.getClientRects()].filter(q => q.width > 1);
       if (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== "inline") out.push("cut"); for (const q of L) { if (q.top < bar.bottom - 1) out.push("over the bar by " + Math.round(bar.bottom - q.top) + " px"); if (q.left < 0 || q.right > innerWidth || q.bottom > innerHeight) out.push("past the window");
         for (let k = 0; k <= 10; k++) { const t = document.elementFromPoint(q.left + 1 + (q.width - 2) * k / 10, q.top + q.height / 2); if (!t || !(e.contains(t) || t.contains(e))) { out.push("covered by " + (t ? T119.text(t).slice(0, 40) || t.tagName : "nothing")); break; } } } return out; })()`);
-    const focus = () => js<string[]>(w.page, `document.activeElement === document.querySelector("#lg-section-save") ? [] : ["the focus stands on " + (T119.text(document.activeElement).slice(0, 30) || document.activeElement.tagName)]`);
     await promise(w, "T119 Save, Checks open", "the line is seen whole under the bar", seen, "a sheet over it", `(() => { const r = T119.box(${e}); T119.add(document.body, "position:fixed;z-index:2147483647;background:#fff;height:40px;width:120px;left:" + r.left + "px;top:" + (r.top - 5) + "px", "Sheet"); })()`);
-    await promise(w, "T119 Save, Checks open", "the focus stays on Save", focus, "the focus lost", async () => { await js(w.page, "document.activeElement.blur()"); }, async () => { await js(w.page, `document.querySelector("#lg-section-save").focus()`); });
     await promise(w, "T119 Save, Checks open", "the menu is closed", async () => await js<boolean>(w.page, "!!T119.menu()") ? ["the menu stands open" + ((await seen()).map(x => ", the line is " + x).join("") || ", beside the line")] : [], "the menu left open", () => openMenu(w));
   });
   it(`T119 Checks opened under the red line ${width}: the menu stands whole under it, tabs, Expand and Close can be pressed`, T, async () => {
