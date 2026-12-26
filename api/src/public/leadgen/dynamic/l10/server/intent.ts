@@ -454,7 +454,7 @@ async function requestedPlans(
   ]);
   if (renewalPlan && renewalNamed && renewalPlan.currency.toLowerCase() !== plan.currency.toLowerCase()) throw new OfferError("PLANS_UPSTREAM", 502);
   const planType = planTypeOf(product, { unit: plan.interval, count: plan.intervalCount });
-  return { plan, renewalPlan, planType, trialDays: product.trial_days };
+  return { plan, renewalPlan, planType, trialDays: product.trial_days ? 0 : 7 };
 }
 
 type CheckoutPlans = Awaited<ReturnType<typeof requestedPlans>>;
