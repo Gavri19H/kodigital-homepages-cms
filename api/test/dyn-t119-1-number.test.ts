@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { field } from "./helpers/t39-stage";
 import { BAD, LINE, above, answered, badge, badgeIs, differs, inside, j, js, levelOf, only, openMenu, pick, promise, reply, rows, same, standsOut, startWorld, stops, unfoldRow, withRows, rowsOf, type Obj, type World } from "./helpers/dyn-t119-menu";
 import { make } from "./helpers/dyn-t119-reply";
+import { picture } from "./helpers/cms-design";
 
 let w: World;
 afterEach(async () => { await w?.close(); });
@@ -89,7 +90,7 @@ for (const width of [1280, 390]) describe(`${width}px`, () => {
     await promise(w, "T119.1 row 3", "the sentence once", standsOut(w, LINE.noName), "said twice", `T119.twin(${line})`);
     const under = async () => js<string[]>(w.page, `(() => { const e = ${line}, s = document.querySelector("#lg-section-save"); if (!e) return ["no sentence"]; const a = e.getBoundingClientRect(), b = s.getBoundingClientRect(); return a.top >= b.bottom - 1 && a.top - b.bottom < 60 ? [] : ["the sentence stands " + Math.round(a.top - b.bottom) + " px under Save"]; })()`);
     await promise(w, "T119.1 row 3", "it stands under the bar", under, "the sentence at the foot", `(() => { const e = ${line}; T119.set(e, "position", "fixed"); T119.set(e, "top", "700px"); })()`);
-    await openMenu(w); expect.soft(above(await rows(w)).filter(r => r.words.includes(LINE.noName)).length, "not in the list too").toBe(0);
+    await picture(w.page, "state-no-name"); await openMenu(w); await picture(w.page, "state-no-name-menu"); expect.soft(above(await rows(w)).filter(r => r.words.includes(LINE.noName)).length, "not in the list too").toBe(0);
     await w.page.keyboard.press("Escape"); if (await js(w.page, "!!T119.menu()")) await js(w.page, "T119.word('Close')?.click()");
     const before = w.asked.length; await box.fill("First"); await w.page.locator("#lg-section-save").click();
     for (let i = 0; i < 100 && name() !== "First"; i++) await w.page.waitForTimeout(100);

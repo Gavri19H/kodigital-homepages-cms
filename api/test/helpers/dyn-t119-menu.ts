@@ -32,7 +32,7 @@ const EYES = `(() => { const M = window.T119 = {}; const undo = [];
   M.rows = () => { const m = M.menu(); if (!m) return []; const L = [];
     for (const e of M.q("*", m)) { const t = M.own(e); if (!t) continue; const r = e.getBoundingClientRect(), y = r.top + r.height / 2; let g = L.find(g => Math.abs(g.y - y) <= 6); if (!g) L.push(g = { y, E: [] }); g.E.push([e, t, r.left]); }
     L.sort((a, b) => a.y - b.y);
-    M.last = L.map(g => { g.E.sort((a, b) => a[2] - b[2]); const F = g.E.filter(x => /^Fix\\b/.test(x[1])), W = g.E.filter(x => !/^Fix\\b/.test(x[1]) && /[\\p{L}\\p{N}]{2}|^\\d+$/u.test(x[1])), S = [...W].sort((a, b) => b[1].length - a[1].length)[0]?.[0] || g.E[0][0];
+    M.last = L.map(g => { g.E.sort((a, b) => a[2] - b[2]); const F = g.E.filter(x => /^Fix\\b/.test(x[1])), W = g.E.filter(x => !/^Fix\\b/.test(x[1]) && /[\\p{L}\\p{N}]{2}|\\d/u.test(x[1])), S = [...W].sort((a, b) => b[1].length - a[1].length)[0]?.[0] || g.E[0][0];
       const words = W.map(x => x[1]).join(" ").replace(/\\s+/g, " ").trim() || g.E[0][1], raw = g.E.map(x => x[1]).join(" "), fe = F[0] && (F[0][0].closest("a, button") || F[0][0]);
       let title = ""; for (let p = S; p && p !== m && !title; p = p.parentElement) title = p.getAttribute("title") || "";
       const R = { words, raw, title, fix: F.length, to: fe ? decodeURIComponent([...fe.attributes].filter(a => !/^(class|style)$/.test(a.name)).map(a => a.name + "=" + a.value).join(" ")) : "", kind: "line", name: "", n: 0 };
@@ -45,7 +45,10 @@ const EYES = `(() => { const M = window.T119 = {}; const undo = [];
   M.plain = () => M.rows().map(({ S, F, ...r }) => r);
   /** The whole bar of a row: the widest thing around its words that holds no other row. */
   M.bar = r => { let e = r.S; const m = M.menu(), others = M.last.filter(x => x !== r).map(x => x.S); while (e.parentElement !== m && !others.some(o => e.parentElement.contains(o))) e = e.parentElement; return e; };
-  M.press = (kind, name) => { document.querySelectorAll("[data-t119-press]").forEach(e => e.removeAttribute("data-t119-press")); const r = M.rows().find(r => r.kind === kind && r.name === name); if (!r) return false; r.S.setAttribute("data-t119-press", ""); return true; };
+  /** The element that gives a row its inside space. */
+  M.inner = r => { const b = M.bar(r); let e = r.S; while (e !== b && getComputedStyle(e).paddingLeft === "0px") e = e.parentElement; return e; };
+  M.hide = f => M.rows().filter(f).map(M.bar).forEach(e => M.set(e, "display", "none"));
+  M.press = (kind, name, under) => { document.querySelectorAll("[data-t119-press]").forEach(e => e.removeAttribute("data-t119-press")); const R = M.rows(), from = under ? R.findIndex(r => r.kind === "fold" && r.name === under) + 1 : 0, r = R.slice(from).find(r => r.kind === kind && r.name === name); if (!r) return false; r.S.setAttribute("data-t119-press", ""); return true; };
   M.word = (t, root = M.menu()) => root && M.q("*", root).find(e => M.own(e) === t) || null;
   M.says = () => M.q("body *").filter(e => !e.closest("[data-t119=menu], iframe")).map(M.own).filter(Boolean);
   /** Planted faults: inline and important, all taken back by M.back(). */
@@ -131,7 +134,7 @@ export async function openMenu(w: World): Promise<void> {
 /** Presses a word of the menu: Close, Check again, a tab. */
 export async function word(w: World, t: string) { if (!await js(w.page, `(() => { document.querySelectorAll("[data-t119-press]").forEach(e => e.removeAttribute("data-t119-press")); const e = T119.word(${j(t)}); e?.setAttribute("data-t119-press", ""); return !!e; })()`)) throw new Error(`${t} doesn't stand in the menu: ${j(await rows(w)).slice(0, 600)}`); await w.page.locator("[data-t119-press]").click(); await w.page.waitForTimeout(150); }
 /** Opens a fold or an offer's line; false when none stands there (that is a finding, not a set-up). */
-export async function unfoldRow(w: World, kind: "fold" | "group", name: string): Promise<boolean> { if (!await js(w.page, `T119.press("${kind}", ${j(name)})`)) return false; await w.page.locator("[data-t119-press]").click(); await w.page.waitForTimeout(250); return true; }
+export async function unfoldRow(w: World, kind: "fold" | "group", name: string, under = ""): Promise<boolean> { if (!await js(w.page, `T119.press("${kind}", ${j(name)}, ${j(under)})`)) return false; await w.page.locator("[data-t119-press]").click(); await w.page.waitForTimeout(250); return true; }
 /** What stands above the first fold, and what stands in a fold (until the next one). */
 export const above = (R: Row[]) => { const L = R.filter(r => r.kind !== "tabs" && r.kind !== "head"), i = L.findIndex(r => r.kind === "fold"); return i < 0 ? L : L.slice(0, i); };
 export const inside = (R: Row[], name: string) => { const i = R.findIndex(r => r.kind === "fold" && r.name === name); if (i < 0) return []; const L = R.slice(i + 1), k = L.findIndex(r => r.kind === "fold"); return k < 0 ? L : L.slice(0, k); };
@@ -160,7 +163,7 @@ export const differs = (what: string, got: unknown, want: unknown): string[] => 
 export const badgeIs = (w: World, want: string) => async () => { const b = await badge(w); const t = !b ? "no button" : b.tick ? "tick" : b.text; return differs("Checks", t, want); };
 /** A sentence stands exactly n times: in the menu, or elsewhere on the page. */
 export const standsIn = (w: World, t: string, n = 1) => async () => differs(`"${t}" in the menu`, (await rows(w)).filter(r => r.words === t || r.words.startsWith(t + " ")).length, n);
-export const standsOut = (w: World, t: string, n = 1) => async () => differs(`"${t}" outside the menu`, (await says(w)).filter(x => x.includes(t)).length, n);
+export const standsOut = (w: World, t: string, n = 1) => async () => { const all = await says(w); return differs(`"${t}" outside the menu`, all.filter(x => x.includes(t)).length, n).map(x => `${x}; there stands: ${j(all.filter(y => /[a-z]{3}.* .*\.$|error|failed|conflict|saved/i.test(y))).slice(0, 700)}`); };
 /** No word of the server or the browser. */
 export const noForeign = (w: World) => async () => { const all = [...await says(w), ...(await rows(w)).map(r => r.words)].join(" | "), m = all.match(/servererror|Update failed|Failed to fetch|network error|Unexpected (token|end)|JSON|TypeError|\[object/); return m ? [`foreign words: ${m[0]}`] : []; };
 /** Picks a part by its row in Layers, by script: at 390 Layers stands elsewhere, and Layers isn't what is asked. */

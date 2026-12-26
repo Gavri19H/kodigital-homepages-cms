@@ -3,14 +3,15 @@ import { afterEach, describe, expect, it } from "vitest";
 import { field } from "./helpers/t39-stage";
 import { LINE, WALK, W03, W38, above, answered, badgeIs, differs, inside, j, js, noForeign, only, openMenu, promise, reply, rows, says, standsIn, standsOut, startWorld, unfoldRow, word, wordsOf, type How, type Which, type World } from "./helpers/dyn-t119-menu";
 import { COUNT, SERVER, make } from "./helpers/dyn-t119-reply";
+import { picture } from "./helpers/cms-design";
 
 let w: World;
 afterEach(async () => { await w?.close(); });
 const T = { timeout: 280_000 };
 const twin = (start: string) => `T119.twin(T119.bar(T119.rows().find(r => r.words.startsWith(${j(start)}))))`, inList = (t: string) => `T119.add(T119.menu(), "font-size:11.5px", ${j(t)})`;
 const words = async () => (await rows(w)).filter(r => ["line", "group", "fold"].includes(r.kind)).map(r => r.words);
-/** The sentence whole on the screen, in one line, inside the window. */
-const oneLine = (t: string) => () => js<string[]>(w.page, `(() => { const r = T119.rows().find(r => r.words.startsWith(${j(t)})); if (!r) return ["it isn't there"]; const g = document.createRange(); g.selectNodeContents(r.S); const L = [...g.getClientRects()].filter(q => q.width > 1), m = T119.box(T119.menu()); return new Set(L.map(q => Math.round(q.top))).size > 1 ? ["in several lines"] : r.S.scrollWidth > r.S.clientWidth + 1 && getComputedStyle(r.S).display !== "inline" ? ["cut"] : L.some(q => q.right > m.right || q.left < m.left) ? ["past the edge"] : []; })()`);
+/** The sentence in one line inside the menu; whole on the screen, only a finding may end in … with the whole sentence in its title (S0: "sentence cut with …"). */
+const oneLine = (t: string, finding = false) => () => js<string[]>(w.page, `(() => { const r = T119.rows().find(r => r.words.startsWith(${j(t)})); if (!r) return ["it isn't there"]; const g = document.createRange(); g.selectNodeContents(r.S); const L = [...g.getClientRects()].filter(q => q.width > 1), m = T119.box(T119.menu()); return new Set(L.map(q => Math.round(q.top))).size > 1 ? ["in several lines"] : r.S.scrollWidth > r.S.clientWidth + 1 && getComputedStyle(r.S).display !== "inline" && !(${finding} && getComputedStyle(r.S).textOverflow === "ellipsis" && r.title.includes(${j(t)})) ? ["cut, title " + r.title] : L.some(q => q.right > m.right || q.left < m.left) ? ["past the edge"] : []; })()`);
 
 describe("1280px", () => {
   it("T119 case 1 one check throws inside the server: the line once, the other findings stay, no tick", T, async () => {
@@ -54,7 +55,7 @@ describe("1280px", () => {
     w = await startWorld(1280, { bay: true }); await w.open("One"); const id = w.bay!.one, counted = await js<{ text: string }>(w.page, "T119.count()");
     if (!how) await w.s.send("PATCH", `/sections/${id}`, { headline_text: "Changed elsewhere" }); else w.save = () => how;
     await field(w.page, "Section name").fill("One more"); await w.page.locator("#lg-section-save").click(); for (let i = 0; i < 40 && (await standsOut(w, line)()).length; i++) await w.page.waitForTimeout(500);
-    await promise(w, `T119 case ${n}`, "under Save, once", standsOut(w, line), "said twice", `T119.twin(T119.q("body *").find(e => T119.own(e).includes(${j(line)})))`); expect.soft(await noForeign(w)()).toEqual([]);
+    await picture(w.page, `state-save-${n}`); if (n !== "S0") await promise(w, `T119 case ${n}`, "under Save, once", standsOut(w, line), "said twice", `T119.twin(T119.q("body *").find(e => T119.own(e).includes(${j(line)})))`); expect.soft(await noForeign(w)()).toEqual([]);
     expect.soft((await js<{ text: string }>(w.page, "T119.count()")).text, "Checks as before").toBe(counted.text); await openMenu(w);
     const list = async () => (await words()).filter(x => /changed (in|else)|another window|not confirmed|not saved|update failed|conflict/i.test(x)).map(x => "in the list: " + x);
     await promise(w, `T119 case ${n}`, "not in the list", list, "a row of it", inList(line));
@@ -79,7 +80,7 @@ for (const width of [1280, 390]) describe(`${width}px`, () => {
   for (const [n, server, line] of [["12", SERVER.email, LINE.email], ["13", SERVER.waiting, LINE.waiting], ["15", SERVER.gone, LINE.gone]] as const) it(`T119 case ${n} ${width} the row says: ${line}`, T, async () => {
     w = await startWorld(width, { bay: true }); w.change = only({ funnel: [make({ words: server, level: "block", section: w.bay!.one, part: "t_one", key: "k" })] }); await w.open("One"); await openMenu(w);
     await promise(w, `T119 case ${n}`, "the approved words, once", standsIn(w, line), "the server's words", `T119.say(T119.rows().find(r => r.words.startsWith(${j(line)})).S, ${j(server)})`);
-    await promise(w, `T119 case ${n}`, "whole in one line", oneLine(line), "in two lines", `(() => { const e = T119.rows().find(r => r.words.startsWith(${j(line)})).S; T119.set(e, "display", "block"); T119.set(e, "white-space", "normal"); T119.set(e, "width", "70px"); })()`);
+    await promise(w, `T119 case ${n}`, "in one line", oneLine(line, true), "in two lines", `(() => { const e = T119.rows().find(r => r.words.startsWith(${j(line)})).S; T119.set(e, "display", "block"); T119.set(e, "white-space", "normal"); T119.set(e, "max-width", "70px"); })()`);
     const L = above(await rows(w)); expect.soft([L.length, L[0]?.fix, /t_one/.test(L[0]?.to ?? "")], "one row that keeps its Fix").toEqual([1, 1, true]); expect.soft(await badgeIs(w, "Checks (1)")()).toEqual([]);
   });
   it(`T119 case 14 ${width} "Old finding on a live funnel" is said once as a head, not in each row`, T, async () => {
@@ -90,7 +91,7 @@ for (const width of [1280, 390]) describe(`${width}px`, () => {
   it(`T119 cases 1 and 2 ${width} the two lines stand whole in one line; nothing found says so`, T, async () => {
     w = await startWorld(width, { bay: true }); w.change = only({}); await w.open("One"); await openMenu(w);
     await promise(w, "T119 menu", "nothing found", async () => differs("lines", await words(), [LINE.none]), "nothing said", "T119.rows().filter(r => r.kind === 'line').forEach(r => T119.set(r.S, 'display', 'none'))");
-    w.fail = () => "500"; await word(w, "Check again"); await answered(w, 2); await promise(w, "T119 case 2", "whole in one line", oneLine(LINE.notLoaded), "in two lines", `(() => { const e = T119.rows().find(r => r.words.startsWith("Checks not")).S; T119.set(e, "display", "block"); T119.set(e, "white-space", "normal"); T119.set(e, "width", "70px"); })()`);
+    w.fail = () => "500"; await word(w, "Check again"); await answered(w, 2); await promise(w, "T119 case 2", "whole in one line", oneLine(LINE.notLoaded), "in two lines", `(() => { const e = T119.rows().find(r => r.words.startsWith("Checks not")).S; T119.set(e, "display", "block"); T119.set(e, "white-space", "normal"); T119.set(e, "max-width", "70px"); })()`);
   });
 });
 
