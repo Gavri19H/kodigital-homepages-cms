@@ -210,11 +210,11 @@ for (const width of WIDTHS) {
     await op(p).settle();
     expect(count).toBe(2);
     expect(writes().map((x: Obj) => x.props.text)).toEqual(["First", "Third"]);
-    await p.reload();
-    await op(p).settle();
-    await assertSpace(p, "24");
-    await select(p, "t_words", "Content");
-    expect(await textField(p).inputValue()).toBe("Third");
+    // A window of its own: the editor may still be loading its page after the save, and a reload would collide with that.
+    const fresh = await open();
+    await assertSpace(fresh, "24");
+    await select(fresh, "t_words", "Content");
+    expect(await textField(fresh).inputValue()).toBe("Third");
   });
   for (const [first, second] of [["12", "24"], ["24", "12"]] as const) {
     row(`1.7 stale window ${first} then ${second}`, width, async r => {
