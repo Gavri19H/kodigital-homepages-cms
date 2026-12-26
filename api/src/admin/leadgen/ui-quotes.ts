@@ -237,6 +237,9 @@ const QUOTE_TABS_SCRIPT = `
   document.addEventListener('click', function (event) {
     if (openList() && !event.target.closest('.lg-editor-head .lg-build-checklist,[data-top-checks]')) closeList();
     if (event.target.closest('.lg-editor-head [data-checklist-hide]')) backToMenu();
+    // What the bar's Save stored is said once: the next press on a tab clears it, never a refusal, nor while a save runs.
+    var ok = document.getElementById('lg-quote-ok'), save = top('#lg-variant-save');
+    if (ok && event.isTrusted && !(save && save.disabled) && event.target.closest('.lg-qgroup,.lg-qtab,[data-insp-tab-btn]')) ok.hidden = true;
   });
   // On a phone the list was opened from the menu, so closing it leads back there.
   function backToMenu() {
