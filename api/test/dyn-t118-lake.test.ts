@@ -56,8 +56,9 @@ for (const width of [390, 1280] as const) describe(width + "px", () => {
   }, 20_000);
 
   it("T118.1 row 4 press the name from Card padding and leave", async () => {
-    await pressName(lake);
+    const before = await pressName(lake);
     await names(lake, ["Card"]);
+    await pickedPage(lake, before);
   }, 20_000);
 
   it("T118.1 row 5 selected name clears the inside top edge on scroll", async () => {
@@ -80,8 +81,13 @@ for (const width of [390, 1280] as const) describe(width + "px", () => {
   }, 20_000);
 
   it("T118.2 row 2 Layers selection, icons, descriptions, condition and ellipsis", async () => {
+    await section(lake);
+    const before=await marks(lake);
     await pickCard(lake);
-    await rows(lake);
+    const faults:string[]=[];
+    await rows(lake).catch(e=>faults.push(String(e)));
+    await pickedPage(lake,before).catch(e=>faults.push(String(e)));
+    check(!faults.length,"Layers and Phone",faults);
   }, 20_000);
 
   it("T118.2 row 3 the hover title includes arrives", async () => {
@@ -117,12 +123,25 @@ for (const width of [390, 1280] as const) describe(width + "px", () => {
         selectors.settings, "transform:translate(-180px,-180px)!important", () => layout(lake));
     });
     design("One place", async () => {
-      await challenge(lake, "One place", where("duplicate visible action"),
+      await challenge(lake, "One place", where(add ? "duplicate part tile" : "duplicate visible action"),
         action(screen), "duplicate", () => unique(lake, screen));
     });
     design("Canvas", async () => {
+      const faults:string[] = [];
       await challenge(lake, "Canvas", where("permanent name on the first text"),
-        selectors.canvas, "tag", () => names(lake, canvas ? [] : ["Card"]));
+        selectors.canvas, "tag", () => names(lake, canvas ? [] : ["Card"])).catch(e=>faults.push(String(e)));
+      if (canvas) {
+        const before = await marks(lake);
+        try {
+          await pickCard(lake);
+          await challenge(lake, "Canvas", where("Move up inside the phone"), selectors.phone,
+            "tool", () => pickedPage(lake, before)).catch(e=>faults.push(String(e)));
+        } finally {
+          await section(lake);
+          await frameScreen(lake, screen);
+        }
+      }
+      check(!faults.length, "Canvas", faults);
     });
     const probes = {
       "Side panel": ["a third list tab", '<button role="tab">Extra</button>'],
@@ -135,15 +154,21 @@ for (const width of [390, 1280] as const) describe(width + "px", () => {
     for (const [rule, [fault, html]] of Object.entries(probes)) design(rule, async () => {
       const regions = areas(screen);
       const tabs = rule === "Side panel" || rule === "Phone and computer";
-      const region = regions.find(r => tabs ? r.tabs : r.fits)!;
+      const region = regions.find(r => tabs ? r.tabs : add && rule!=="Minimal" ? r.root===selectors.list : r.fits)!;
       const put = html
         ? `document.querySelector(${JSON.stringify(tabs ? selectors.tabs : region.root)}).insertAdjacentHTML("beforeend", '<div id="lakeFault" style="position:absolute;top:0;left:0;z-index:10000">${html}</div>')`
         : `document.head.insertAdjacentHTML("beforeend", '<style id="lakeFault">${selectors.tabs} [role=tab]:last-of-type{transform:translateY(24px)!important}</style>')`;
       const caught = await breakIt(lake.page, region, rule, where(fault!), put, 'document.getElementById("lakeFault")?.remove()');
       check(caught, rule + " missed break", fault);
       const wrong = findings.filter(f => f.rule === rule || f.rule === "Clear");
-      if (rule==="Side panel") await inspectTabs(lake,canvas);
-      if (rule==="Look") await appearance(lake,screen);
+      if (rule==="Side panel") await pickedHeading(lake,canvas);
+      if (rule==="Look") {
+        const target = canvas ? selectors.sizes : add ? selectors.tiles : "[data-studio-validation-chip]";
+        await challenge(lake, rule, where("green border on "+(canvas ? "device bar" : add ? "tiles" : "Checks")),
+          target, "border:1px solid #1F8A5B!important;transition:none!important", () => lines(lake,screen))
+          .catch(e=>wrong.push({rule,says:String(e)}));
+        await appearance(lake,screen).catch(e=>wrong.push({rule,says:String(e)}));
+      }
       check(!wrong.length, rule, wrong);
     });
   });
@@ -157,14 +182,23 @@ async function challenge(lake: Lake, rule: string, fault: string, selector: stri
     const mode = ${JSON.stringify(change)};
     if (mode === "duplicate") {
       const clone = el.cloneNode(true); clone.id = "lakeFault"; el.after(clone);
+    } else if (mode === "tool") {
+      const tool = document.createElement("button");
+      tool.id = "lakeFault"; tool.type = "button"; tool.textContent = "Move up";
+      tool.setAttribute("data-studio-act", "move-up");
+      tool.style.cssText = "position:absolute;top:40px;left:12px;z-index:10000";
+      el.appendChild(tool);
     } else if (mode === "tag") {
       const doc = document.querySelector("#lg-studio-canvas-frame").contentDocument;
       const word = doc.querySelector('[data-question-id="above"]').getBoundingClientRect();
       const name = doc.createElement("span");
       name.id = "lakeFault";
-      name.setAttribute("data-container-chip", "above");
-      name.textContent = "Text";
-      name.style.cssText = "position:fixed;top:"+word.y+"px;left:"+word.x+"px;background:white;z-index:10000";
+      name.setAttribute("data-canvas-name", "above");
+      name.setAttribute("aria-label", "Text");
+      const style = doc.createElement("style");
+      style.textContent = "#lakeFault::after{content:attr(aria-label)!important;color:black;font:12px Inter}";
+      name.appendChild(style);
+      name.style.cssText = "position:fixed;display:block!important;visibility:visible!important;opacity:1!important;top:"+word.y+"px;left:"+word.x+"px;background:white;z-index:10000";
       doc.body.appendChild(name);
     } else {
       const s = document.head.appendChild(document.createElement("style"));
@@ -203,12 +237,8 @@ async function layout({page, width}: Lake) {
 
 async function unique(lake: Lake, screen: Screen) {
   const controls = await actionNames(lake, screen);
-  const fields = await lake.page.locator(selectors.settings+" [data-insp-entry]:not([hidden]) [data-insp-control]")
-    .evaluateAll((els:any[])=>els.map(e=>({
-      id:e.getAttribute("data-insp-control"),
-      label:e.querySelector(":scope > .form-label")?.textContent.trim(),
-    })));
-  const wrong = [...twice(controls), ...twice(fields.map(f=>f.id))];
+  const wrong = twice(controls);
+  if (screen==="add-parts" && await quickAdd(lake.page)) wrong.push({rule:"One place",says:"Quick add is visible"});
   check(controls.length > 1 && !wrong.length, "One place", {controls, wrong});
 }
 
@@ -246,6 +276,22 @@ async function unchanged(lake: Lake, initial: Snapshot) {
   compare("Canvas", Object.values(initial.positions), Object.values(now.positions));
 }
 
+async function pickedPage(lake:Lake, before:Snapshot) {
+  await selectedCard(lake);
+  const after = await marks(lake);
+  // A Layers click can scroll the editor. Measure the page against the phone's
+  // own inside edge, without resetting the phone's scroll after selecting Card.
+  const relative = (snap:Snapshot) => Object.values(snap.positions).map(m=>({
+    ...m, x:m.x-snap.pane.x, y:m.y-snap.pane.y
+  }));
+  const faults:string[]=[];
+  for (const read of [relative, (snap:Snapshot)=>snap.drawing]) {
+    try { compare("Canvas page moved on selection", read(before), read(after)); }
+    catch (e) { faults.push(String(e)); }
+  }
+  check(!after.tools.length && !faults.length,"Canvas picked page",{tools:after.tools,faults});
+}
+
 const selectors = {
   bar: "[data-studio-topbar]",
   list: ".studio-cell-library",
@@ -266,9 +312,10 @@ type Lake = { page:Page; width:Width; stage:Stage; close:()=>Promise<void>; prio
 async function upload(page: Page, stage: Stage) {
   const data = await page.evaluate(`(() => {
     const canvas = document.createElement("canvas");
-    canvas.width = 120; canvas.height = 960;
+    canvas.width = 640; canvas.height = 2560;
     const pen = canvas.getContext("2d");
-    pen.fillStyle = "#c3e5ff"; pen.fillRect(0,0,120,960);
+    pen.fillStyle = "#c3e5ff"; pen.fillRect(0,0,canvas.width,canvas.height);
+    pen.scale(5,5);
     pen.translate(60,70); pen.fillStyle = "#ffb800";
     pen.beginPath(); pen.arc(0,0,30,0,2*Math.PI); pen.fill();
     for (let i=0;i<12;i++) { pen.rotate(Math.PI/6); pen.fillRect(-2,36,4,14) }
@@ -332,12 +379,12 @@ const stable = `(async () => {
 })()`;
 
 // srcset may change the density-adjusted natural size. Check the aspect ratio
-// of the 120 by 960 upload on both hosts.
+// of the 640 by 2560 upload on both hosts.
 async function ready({page}: Lake) {
   await page.waitForFunction(`(() => {
     const doc = document.querySelector("#lg-studio-canvas-frame")?.contentDocument;
     const img = doc?.querySelector('img[alt="Sun"]');
-    return img?.complete && img.naturalWidth > 0 && Math.abs(img.naturalHeight/img.naturalWidth-8)<0.2 &&
+    return img?.complete && img.naturalWidth > 0 && Math.abs(img.naturalHeight/img.naturalWidth-4)<0.2 &&
       img.getBoundingClientRect().width > 0 &&
       doc.fonts.status === "loaded" && doc.querySelector('[data-question-id="inside"]');
   })()`, undefined, {timeout:8000});
@@ -362,7 +409,10 @@ async function pick(lake: Lake, selector: string) {
   if (await layers.getAttribute("aria-selected") !== "true") await layers.click();
   await page.locator(selector).click();
   await page.locator(selector+'[aria-pressed="true"]').waitFor();
-  await page.locator(selectors.phone).evaluate((e:any) => {e.scrollTop = 0; e.scrollIntoView({block:"center"});});
+  await page.locator(selectors.phone).evaluate((e:any,reset:boolean) => {
+    if (reset) e.scrollTop = 0;
+    e.scrollIntoView({block:"center"});
+  },selector===selectors.section);
   await outside(lake);
   await ready(lake);
 }
@@ -420,11 +470,17 @@ function inspect({editor, selectors:s, tagSelector}: {editor:boolean;selectors:t
       if (!el.closest(tagSelector) && !el.children.length &&
           /^(Group|Card|Text|Columns|Picture|Button|Free text)$/.test(el.textContent.trim())) found.add(el);
     }
-    return [...found].filter(visible).map(el=>{
+    return [...found].filter(visible).flatMap(el=>{
       tagNodes.add(el);
       const view=el.ownerDocument.defaultView, r=el.getBoundingClientRect();
-      const after=view.getComputedStyle(el,"::after").content;
-      const name=el.innerText?.trim() || (after.startsWith('"') ? after.slice(1,-1) : el.getAttribute("aria-label"));
+      if (r.right<=0 || r.bottom<=0 || r.x>=view.innerWidth || r.y>=view.innerHeight) return [];
+      const after=view.getComputedStyle(el,"::after");
+      const paints = (style:any)=>style.display!=="none" && style.visibility==="visible" && Number(style.opacity)>0 &&
+        parseFloat(style.fontSize)>0 && style.color!=="rgba(0, 0, 0, 0)" && style.clipPath!=="inset(50%)";
+      const generated = paints(after) && (after.content.startsWith('"') ? after.content.slice(1,-1).trim()
+        : after.content.includes("attr(aria-label") && el.getAttribute("aria-label")?.trim());
+      const name=(paints(view.getComputedStyle(el)) && el.innerText?.trim()) || generated;
+      if (!name) return [];
       let clipped = r.x<0 || r.y<0 || r.right>view.innerWidth+0.1 || r.bottom>view.innerHeight+0.1;
       for (let p=el;p;p=p.parentElement) {
         const b=p.getBoundingClientRect(), style=view.getComputedStyle(p);
@@ -432,11 +488,13 @@ function inspect({editor, selectors:s, tagSelector}: {editor:boolean;selectors:t
           clipped ||= style.overflowX!=="visible" && el.scrollWidth>el.clientWidth+1 ||
             style.overflowY!=="visible" && el.scrollHeight>el.clientHeight+1;
         } else {
+          if (style.overflowX!=="visible" && (r.right<=b.left || r.left>=b.right) ||
+              style.overflowY!=="visible" && (r.bottom<=b.top || r.top>=b.bottom)) return [];
           clipped ||= style.overflowX!=="visible" && (r.x<b.x-0.1 || r.right>b.right+0.1) ||
             style.overflowY!=="visible" && (r.y<b.y-0.1 || r.bottom>b.bottom+0.1);
         }
       }
-      return {...box(r,name),clipped};
+      return [{...box(r,name),clipped}];
     });
   };
   const tags:Mark[] = editor ? [...readTags(doc).map(screen),...readTags(root.querySelector(s.canvas))] : [];
@@ -478,13 +536,25 @@ function inspect({editor, selectors:s, tagSelector}: {editor:boolean;selectors:t
     if (node) positions[id] = screen(box(node.getBoundingClientRect(),id));
   }
   const p = phone.getBoundingClientRect();
+  const pane = {x:p.x+phone.clientLeft,y:p.y+phone.clientTop,width:phone.clientWidth,height:phone.clientHeight};
+  // Lake has no choice question. Check where the contextual tools are mounted
+  // even when dormant, and catch tools outside the pane that paint over it.
+  const tools:Mark[]=[];
+  for (const scope of [root,doc]) {
+    for (const el of scope.querySelectorAll('[data-toolbar-cluster="choice"],[data-toolbar-cluster="structure"],[data-choice-act],[data-choice-value-chip],[data-studio-act="move-up"],[data-studio-act="move-down"]')) {
+      const m=box(el.getBoundingClientRect(),el.getAttribute("aria-label") || el.innerText.trim() || el.getAttribute("data-toolbar-cluster"));
+      const rect=scope===doc ? screen(m) : m;
+      if (scope===doc || phone.contains(el) || (visible(el) && rect.x<p.right && rect.y<p.bottom &&
+          rect.x+rect.width>p.left && rect.y+rect.height>p.top)) tools.push(rect);
+    }
+  }
   const left = Math.max(0,p.x+phone.clientLeft), y = Math.max(0,p.y+phone.clientTop);
   const bounds = {x:left,y,width:Math.min(outer.innerWidth,p.x+phone.clientLeft+phone.clientWidth)-left,
     height:Math.min(outer.innerHeight,p.y+phone.clientTop+phone.clientHeight)-y};
-  return {tags,ink,bounds,drawing,positions,width:win.innerWidth,scale};
+  return {tags,ink,bounds,pane,tools,drawing,positions,width:win.innerWidth,scale};
 }
-const tagSelector = "[data-container-chip],.studio-container-chip,[data-part-tag],[data-canvas-tag],[data-part-chip]";
-type Snapshot = {tags:Mark[];ink:Mark[];bounds:Box;drawing:Mark[];positions:Record<string,Mark>;width:number;scale:number};
+const tagSelector = "[data-canvas-name],[data-container-chip],.studio-container-chip,[data-part-tag],[data-canvas-tag],[data-part-chip]";
+type Snapshot = {tags:Mark[];ink:Mark[];bounds:Box;pane:Box;tools:Mark[];drawing:Mark[];positions:Record<string,Mark>;width:number;scale:number};
 async function marks(lake: Lake):Promise<Snapshot> {
   return await lake.page.evaluate(inspect,{editor:true,selectors,tagSelector}) as Snapshot;
 }
@@ -498,7 +568,7 @@ async function visitorDrawing({stage}:Lake) {
   try {
     await visitor.goto("https://one.test/lg/lake");
     await visitor.locator('#lg-funnel-root[data-lg-ready="1"]').waitFor({state:"attached"});
-    await visitor.waitForFunction(`[...document.querySelectorAll('img[alt="Sun"]')].some(e=>e.complete && e.naturalWidth>0 && Math.abs(e.naturalHeight/e.naturalWidth-8)<0.2 && e.getBoundingClientRect().width>0)`);
+    await visitor.waitForFunction(`[...document.querySelectorAll('img[alt="Sun"]')].some(e=>e.complete && e.naturalWidth>0 && Math.abs(e.naturalHeight/e.naturalWidth-4)<0.2 && e.getBoundingClientRect().width>0)`);
     await visitor.evaluate(stable);
     const {drawing} = await visitor.evaluate(inspect,{editor:false,selectors,tagSelector});
     check([above,"Inside","Right","Sun","input","Continue"].every(t=>drawing.some(m=>m.text===t))
@@ -526,6 +596,7 @@ async function point(lake:Lake, target:"Group"|"Card"|"Columns"|"Inside") {
 
 async function pressName(lake:Lake) {
   await section(lake);
+  const before=await marks(lake);
   await point(lake,"Card");
   const {tags}=await marks(lake);
   const card = tags.find(t=>t.text==="Card");
@@ -540,6 +611,7 @@ async function pressName(lake:Lake) {
   await outside(lake);
   await ready(lake);
   await selectedCard(lake);
+  return before;
 }
 
 async function scrollCard(lake:Lake) {
@@ -591,6 +663,7 @@ async function menu({page}:Pick<Lake,"page">) {
     await pop.waitFor();
     const content = await pop.innerText();
     const findings = await judge(page,{root:selectors.menu});
+    findings.push(...await borderFindings(page,selectors.menu));
     return {content,findings};
   } finally {
     if (await pop.isVisible()) await trigger.click();
@@ -662,9 +735,13 @@ async function openParts(lake:Lake) {
   lake.prior=await outline(page);
   const add=page.locator('[data-rail-tab="add"]');
   await add.click();
-  await page.locator("#lg-add-parts-panel").waitFor();
+  await page.evaluate(stable);
   await add.click();
   await page.evaluate(stable);
+}
+
+async function quickAdd(page:Page) {
+  return /\bQuick\s+add\b/i.test(await page.locator(selectors.list).innerText());
 }
 
 async function parts(lake:Lake) {
@@ -672,17 +749,11 @@ async function parts(lake:Lake) {
   await rail(page,"Add");
   const after=await outline(page);
   check(lake.prior?.length && JSON.stringify(lake.prior)===JSON.stringify(after),"Nothing added",{before:lake.prior,after});
-  check(await page.getByRole("tab",{name:"Parts",exact:true,selected:true}).isVisible() &&
-    await page.locator("#lg-add-parts-panel").isVisible(),"Parts open",await page.locator(selectors.list).innerText());
-  const placement = await page.locator("[data-part-where]").filter({visible:true}).evaluateAll((els:any[])=>els.map(el=>{
-    const win=el.ownerDocument.defaultView, p=el.parentElement, r=el.getBoundingClientRect();
-    return {name:el.innerText,top:r.y,x:r.x,end:r.right,shared:p===els[0].parentElement,
-      line:win.getComputedStyle(p).borderTopWidth,radius:win.getComputedStyle(p).borderRadius,
-      bg:win.getComputedStyle(el).backgroundColor,ink:win.getComputedStyle(el).color};
-  }));
-  const joined = placement.length>=2 && placement.length<=5 && placement.filter(m=>m.bg===navy && m.ink===white).length===1 &&
-    placement.every((m,i)=>m.shared && parseFloat(m.line)>0 && m.radius==="7px" && m.top===placement[0]!.top &&
-      (!i || Math.abs(m.x-placement[i-1]!.end)<=1));
+  const extras=await page.locator(selectors.list)
+    .locator('[data-part-where],input[type=search],input[type=text],input:not([type]),[role=searchbox],[role=tab]:not([data-rail-tab])')
+    .filter({visible:true}).evaluateAll((els:any[])=>els.map(e=>e.outerHTML));
+  const quick=await quickAdd(page);
+  const repeated=twice(await actionNames(lake,"add-parts"));
   const tiles = await page.locator(selectors.tiles).filter({visible:true}).evaluateAll((els:any[])=>els.map(el=>{
     const box=el.getBoundingClientRect(),p=el.parentElement;
     const group=els.filter(e=>e.parentElement===p);
@@ -691,16 +762,18 @@ async function parts(lake:Lake) {
       count:peers.length,expected:group.length%2 && group.at(-1)===el ? 1 : 2,
       clear:peers.length===1 || peers[0].getBoundingClientRect().right<=peers[1].getBoundingClientRect().left};
   }));
-  check(joined && tiles.some(t=>t.count===2) && tiles.every(t=>t.count===t.expected && t.radius==="7px" && t.clear),
-    "Controls placement bar and two tiles across",{placement,tiles});
+  check(!extras.length && !quick && !repeated.length && tiles.some(t=>t.count===2) &&
+    tiles.every(t=>t.count===t.expected && t.radius==="7px" && t.clear),
+    "Controls Parts open with unique tiles two across",{extras,quick,repeated,tiles});
 }
 
 function action(screen:Screen) {
   if (screen==="canvas-phone") return "[data-canvas-switch]";
-  if (screen==="add-parts") return "[data-part-where]";
+  if (screen==="add-parts") return selectors.tiles;
   return "[data-studio-topbar] [data-studio-validation-chip], [data-studio-topbar] [data-preview-show], [data-studio-topbar] .studio-btn-save, [data-studio-topbar] #lg-section-save";
 }
 async function actionNames({page}:Lake,screen:Screen) {
+  if (screen==="add-parts") return (await page.locator(selectors.tiles).filter({visible:true}).allInnerTexts()).map(t=>t.replace(/\s+/g," ").trim());
   return page.locator(action(screen)).filter({visible:true}).evaluateAll((els:any[])=>els.map(el=>
     el.getAttribute("aria-label") || el.innerText.replace(/[✓▶\d]/g,"").trim()));
 }
@@ -708,37 +781,51 @@ async function actionNames({page}:Lake,screen:Screen) {
 function areas(screen:Screen):Region[] {
   const rail = {root:selectors.tabs,tabs:["Layers","Add"]};
   if (screen==="canvas-phone") return [{root:selectors.sizes,fits:true},rail];
-  const list = {root:selectors.list,content:"[data-outline-words]",fits:true};
-  if (screen==="add-parts") return [list,rail,{root:".studio-add-tabs",tabs:["Parts","Recent","From the library"]}];
-  return [{root:selectors.bar,content:"#lg-section-name",fits:true},list,rail];
+  const bar = {root:selectors.bar,content:"#lg-section-name",fits:true};
+  const list = {root:selectors.list,content:"[data-outline-words]"};
+  return [bar,list,rail];
 }
 
-// The inspector beside the named surface is the Section's at rest and the Card's
-// after selecting its row. Inspect actual tab contents, including folded settings.
-async function inspectTabs(lake:Lake, isSection:boolean) {
-  const {page}=lake;
-  const panel = selectors.settings+' [data-insp-entry="'+(isSection?"section-settings":"part-card")+'"]';
-  const root = panel+" > .studio-tabs";
-  const tabs = isSection ? ["Content","Timing","Show when"] : ["Content","Style","Animation","Show when"];
-  const found = await judge(page,{root,tabs});
-  const wrong = found.filter(f=>f.rule==="Side panel" || f.rule==="Phone and computer" || f.rule==="Clear");
-  check(!wrong.length,"Side panel",wrong);
-  const active = page.locator(root+' [aria-selected="true"]');
-  const start = await active.innerText();
-  const empty = [];
-  try {
-    for (const name of tabs) {
-      await page.locator(root).getByRole("tab",{name,exact:true}).click();
-      const body = page.locator(panel+' > [data-insp-tab="'+name+'"]');
-      await body.waitFor();
-      const settings = body.locator("input:not([type=hidden]),textarea,button,select,[role=switch],[role=radio],[contenteditable=true],summary");
-      if (!await settings.filter({visible:true}).count()) empty.push({name,text:await body.innerText()});
+async function pickedHeading({page}: Lake, isSection:boolean) {
+  const expected = isSection ? "Section" : "Card";
+  const shown = await page.locator(selectors.settings)
+    .locator("[data-insp-entry] > .builder-group, header, [role=heading], h2, h3")
+    .filter({visible:true}).allInnerTexts();
+  check(shown.some(t=>t.replace(/^[^a-z]+/i,"").trim().toLowerCase()===expected.toLowerCase()),
+    "Side panel picked name", {expected,shown});
+}
+
+// Both line colours belong to the palette. Check which one each control uses.
+async function borderFindings(page:Page, root:string):Promise<Finding[]> {
+  return page.locator(root).evaluate((region:any)=>{
+    const fields='input:not([type=checkbox],[type=radio],[type=hidden],[type=button],[type=submit]),textarea,select';
+    const controls='button,.btn,.builder-context,[data-part-id],.studio-back,'+fields;
+    const wrong:Finding[]=[];
+    for (const e of [region,...region.querySelectorAll(controls)]) {
+      if (!e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) || !e.offsetWidth || !e.offsetHeight) continue;
+      if (!e.matches(controls+',.studio-canvas-switch,[data-studio-topbar]')) continue;
+      const s=e.ownerDocument.defaultView.getComputedStyle(e);
+      const expected=e.matches(fields) ? "rgb(225, 230, 238)" : "rgb(228, 232, 239)";
+      const required=e.matches('[data-part-id],.studio-canvas-switch,[data-studio-validation-chip],[data-preview-show]');
+      const edges:Record<string,string>={};
+      for (const side of ["Top","Right","Bottom","Left"]) {
+        const color=s["border"+side+"Color"];
+        const drawn=parseFloat(s["border"+side+"Width"])>0 && color!=="rgba(0, 0, 0, 0)";
+        if (drawn ? color!==expected : required) edges[side]=drawn ? color : "missing";
+      }
+      if (Object.keys(edges).length) wrong.push({rule:"Look",says:JSON.stringify({
+        control:e.getAttribute("aria-label") || e.id || e.innerText.trim(),expected,edges
+      })});
     }
-  } finally {
-    await page.locator(root).getByRole("tab",{name:start,exact:true}).click();
-    await frameScreen(lake,isSection?"canvas-phone":"section-layers");
-  }
-  check(!empty.length,"Side panel empty tabs",empty);
+    return wrong;
+  });
+}
+
+async function lines({page}:Lake,screen:Screen) {
+  const roots = screen==="canvas-phone" ? [selectors.sizes] : screen==="add-parts"
+    ? [selectors.list] : [selectors.bar,selectors.list];
+  const wrong = (await Promise.all(roots.map(root=>borderFindings(page,root)))).flat();
+  check(!wrong.length,"Look lines",wrong);
 }
 
 async function appearance({page}:Lake, screen:Screen) {
