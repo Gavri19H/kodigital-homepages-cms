@@ -454,7 +454,7 @@ async function issueCheckout(
             OR old.provider_ref IS NOT r.order_id OR old.completed_at IS NOT r.completed_at)
     ), transitions AS (
       SELECT attempt_id AS id, 'pending' AS next_status, NULL AS decline_order FROM permitted
-      UNION ALL SELECT id, 'canceled', decline_order FROM retiring WHERE 1 = 0
+      UNION ALL SELECT id, 'canceled', decline_order FROM retiring WHERE EXISTS (SELECT 1 FROM permitted)
     )
     UPDATE leadgen_dyn_pay_attempts AS a SET status = t.next_status, updated_at = datetime('now'),
       created_at = CASE WHEN t.next_status = 'pending' THEN datetime('now', 'subsec') ELSE a.created_at END,
@@ -462,7 +462,7 @@ async function issueCheckout(
       provider_ref = COALESCE(t.decline_order, a.provider_ref)
     FROM transitions t WHERE a.attempt_id = t.id`)
     .bind(JSON.stringify(retire), attempt.attemptId, attempt.buyerKey, ...lockParams(lock), metadata.field, metadata.value).run();
-  if (result.meta.changes < 1) throw new PayLockBusyError();
+  if (result.meta.changes !== retire.length + 1) throw new PayLockBusyError();
 }
 
 async function mintCheckout(
