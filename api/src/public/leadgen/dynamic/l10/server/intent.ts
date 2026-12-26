@@ -292,17 +292,27 @@ function publicAppBase(base: string | undefined): string | undefined {
   return undefined;
 }
 
+/** The named regular price, and what it becomes without the sale when that ends before the purchase. */
 async function regularPrice(
-  env: Env, offer: DynPaymentOffer, { plan, renewalPlan, trialDays }: CheckoutPlans,
+  env: Env, selection: Selection, { plan, renewalPlan, trialDays }: CheckoutPlans,
   coupon: Awaited<ReturnType<typeof couponTotal>> | undefined, deadline: number,
 ) {
+  const { offer, product, priceListId } = selection;
   if ((trialDays ?? 0) > 0 && offer.payment_settings?.plan_source !== "app_account") {
     const later = await stripePlan(env, offer, { ...plan, firstChargePrice: undefined }, deadline);
     if (later.currency !== offer.currency_display.toLowerCase()) throw new OfferError("PLANS_UPSTREAM", 502);
-    return later.price;
+    const couponId = trialDays === 7 && !saleEnded(selection) ? couponFor(offer, priceListId, product.id) : undefined;
+    // The first paid week keeps a coupon that lasts forever.
+    const kept = couponId ? await couponTotal(env, offer, couponId, later, deadline).catch(error => {
+      // Stripe answered, but this coupon has no amount in the plan's currency. Stripe decides on it at the purchase.
+      if (error instanceof OfferError && !error.cause) return undefined;
+      throw error;
+    }) : undefined;
+    return { cents: kept?.forever ? kept.amount : later.price, withoutSale: later.price };
   }
-  return coupon?.coversRenewal && !renewalPlan && plan.interval === "week" && plan.intervalCount === 4
+  const cents = coupon?.coversRenewal && !renewalPlan && plan.interval === "week" && plan.intervalCount === 4
     ? coupon.amount : plan.price;
+  return { cents, withoutSale: plan.price };
 }
 
 async function preparePrice(env: Env, selection: Selection, deadline: number) {
@@ -328,7 +338,7 @@ async function preparePrice(env: Env, selection: Selection, deadline: number) {
   const plans = await requestedPlans(env, selection, { deadline, charged, renewalNamed: names.includes("renewal") });
   const coupon = listItem?.provider_ref && (oneTap || !plans.trialDays && !saleEnded(selection))
     ? await couponTotal(env, offer, listItem.provider_ref, plans.plan, deadline, charged) : undefined;
-  const regularCents = charged && names.includes("regular") ? await regularPrice(env, offer, plans, coupon, deadline) : undefined;
+  const regular = charged && names.includes("regular") ? await regularPrice(env, selection, plans, coupon, deadline) : undefined;
   const expired = stripeBuy && saleEnded(selection);
   const invalid = !expired && coupon?.valid === false;
   const { expectedFirstCharge } = buildSubscriptionParams({
@@ -343,7 +353,7 @@ async function preparePrice(env: Env, selection: Selection, deadline: number) {
     // The typed sale price is what the operator expects the coupon to leave. The coupon itself decides.
     amountCents: expectedFirstCharge.amount ?? coupon!.amount,
     currency: expectedFirstCharge.currency.toLowerCase(), planType: useAppPeriod ? plans.planType : offerPlanType,
-    ...(regularCents !== undefined && { regularCents: expired && coupon ? plans.plan.price : regularCents }),
+    ...(regular && { regularCents: expired ? regular.withoutSale : regular.cents }),
     ...(names.includes("renewal") && plans.renewalPlan && { renewalCents: plans.renewalPlan.price }),
   };
 }
@@ -845,7 +855,7 @@ async function createSubscription(
     ? await couponTotal(env, offer, couponId, priced.plan, deadline) : undefined;
   // A lasting coupon lowers the renewal, but the crossed price alone names the undiscounted plan.
   const namedRegular = shown?.regularCents === undefined ? undefined
-    : await regularPrice(env, offer, priced, shown.crossedOnly ? undefined : coupon, deadline);
+    : await regularPrice(env, selection, priced, shown.crossedOnly ? undefined : coupon, deadline);
   const firstTime = audit.isFirstTime;
   function quote(expired: boolean) {
     if (expired && !shown) throw new OfferError("PLANS_UPSTREAM", 502);
@@ -862,7 +872,7 @@ async function createSubscription(
     if (shown && known) {
       const amountCents = built.expectedFirstCharge.amount ?? coupon!.amount;
       const currency = built.expectedFirstCharge.currency.toLowerCase();
-      const regularCents = expired && coupon && namedRegular !== undefined ? priced.plan.price : namedRegular;
+      const regularCents = expired ? namedRegular?.withoutSale : namedRegular?.cents;
       const renewalCents = renewalNamed ? priced.renewalPlan?.price : undefined;
       if (shown.amountCents !== amountCents || shown.currency !== currency ||
           shown.regularCents !== regularCents || shown.renewalCents !== renewalCents) {

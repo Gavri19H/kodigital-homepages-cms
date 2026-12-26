@@ -104,9 +104,10 @@ export async function couponTotal(
 ) {
   const read = await priceReader(env, offer, deadline);
   const off = await readCoupon(read, coupon);
-  if (checkout && off?.valid === false) return { valid: false, amount: plan.price, coversRenewal: false };
+  if (checkout && off?.valid === false) return { valid: false, amount: plan.price, coversRenewal: false, forever: false };
   const amount = await afterCoupon(read, off, plan);
-  return { valid: true, amount: amount ?? plan.price, coversRenewal: checkout && amount !== undefined && coversFourWeeks(off) };
+  const applies = checkout && amount !== undefined;
+  return { valid: true, amount: amount ?? plan.price, coversRenewal: applies && coversFourWeeks(off), forever: applies && off.duration === "forever" };
 }
 
 /** Bought as a Stripe subscription. Anything else is one payment of the offer's own amount. */

@@ -38,7 +38,8 @@ export const paymentState: { paidEnd?: { lgPaidEnd: string }; purchase?: Purchas
 };
 const transactions = new Set<string>();
 const submittedHere = new Set<string>();
-const buyForms = new Map<HTMLElement, { current: () => boolean; start: () => void; pending: () => boolean; planId: string }>();
+type BuyForm = { current: () => boolean; start: () => void; pending: () => boolean; planId: string; provider?: string };
+const buyForms = new Map<HTMLElement, BuyForm>();
 type PaymentOffers = Pick<typeof import("./offer"), "loadOffer" | "setPaymentInFlight">;
 let offers: PaymentOffers;
 
@@ -264,7 +265,16 @@ function watchRevisedTotal(child: HTMLElement, texts: PaymentTexts | undefined, 
   observer.observe(child, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["hidden"] });
 }
 
-function trackBuyForm(child: HTMLElement, planId: string, current: () => boolean, onSubmit?: () => void): () => void {
+// Two Checkouts on one page sell once. A Stripe form whose Pay stands ready again is not paying.
+function otherStripePays(own: HTMLElement): boolean {
+  return Array.from(buyForms).some(([child, form]) => {
+    if (child === own || form.provider !== "stripe" || !form.current() || !form.pending()) return false;
+    const pay = child.querySelector<HTMLButtonElement>(".lg-dyn-pay-submit");
+    return !pay || pay.hidden || pay.disabled || pay.getAttribute("aria-busy") !== "false";
+  });
+}
+
+function trackBuyForm(child: HTMLElement, planId: string, provider: string | undefined, current: () => boolean, onSubmit?: () => void): () => void {
   const primary = () => child.querySelector<HTMLButtonElement>(".lg-dyn-pay-submit");
   let submitted = false;
   let controlAtSubmit: HTMLButtonElement | null = null;
@@ -303,12 +313,17 @@ function trackBuyForm(child: HTMLElement, planId: string, current: () => boolean
     buyForms.delete(el);
   }
   track();
-  buyForms.set(child, { current, start, pending, planId });
+  buyForms.set(child, { current, start, pending, planId, provider });
   window.addEventListener(PAYMENT_INFO_ADDED, providerSubmitted);
   child.addEventListener("submit", start, true);
   child.addEventListener("click", event => {
     const button = (event.target as Element).closest("button,input[type=submit]");
     if (!button) return;
+    if (provider === "stripe" && button.classList.contains("lg-dyn-pay-submit") && otherStripePays(child)) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      return;
+    }
     if (!button.classList.contains("lg-dyn-pay-retry")) return start();
     // Retry can just reload the form. Only a running confirmation locks the choice.
     track();
@@ -369,7 +384,7 @@ export function mountPayment(
       }
       onSubmit?.();
     };
-    settle = trackBuyForm(child, req.planId, current, start);
+    settle = trackBuyForm(child, req.planId, state.answer?.offer.provider, current, start);
   }
   save(STORAGE + "pending", { quote: req.quote, sectionIndex });
   try {
