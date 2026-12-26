@@ -219,6 +219,7 @@ function openPage(opts: Options = {}) {
     location, history, document, navigation, sessionStorage: tab, fetch, crypto: { randomUUID }, console,
     Date, atob, URL, URLSearchParams, Headers, Event, CustomEvent, AbortController, AbortSignal, HTMLElement: BrowserNode,
     setTimeout, clearTimeout, setInterval, clearInterval,
+    requestAnimationFrame: (callback: () => void) => queueMicrotask(callback),
     addEventListener: events.addEventListener.bind(events), removeEventListener: events.removeEventListener.bind(events),
     dispatchEvent: events.dispatchEvent.bind(events), __LG_DYN__: runtime,
     [GLOBAL_ACCOUNT]: { accessToken: opts.token ?? "fixture-account-access", userId: "member" }, [GLOBAL_TEST_TOKEN]: "fixture-test-visit",
@@ -280,6 +281,33 @@ beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date("2026-12-07T12:
 afterEach(() => { vi.useRealTimers(); });
 
 describe("L10 PayPro checkout", () => {
+  it("restores Pay on a cached Back and replaces only the redirected attempt on a double press", async () => {
+    const p = openPage({ delivery: "redirect", payproAmount: 2499 });
+    const m = p.mount({ ...req, amountCents: 2499 });
+    await advance();
+    const label = /^Pay \$24\.99$/;
+    button(m.el, label).click();
+    await advance();
+    expect(p.location.assign).toHaveBeenCalledTimes(1);
+    p.events.dispatchEvent(new Event("pagehide"));
+    p.events.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+    await advance();
+    const pay = button(m.el, label);
+    expect(pay.disabled).toBe(false);
+    expect(p.at("paypro/mint")).toHaveLength(1);
+    pay.click();
+    pay.click();
+    await advance();
+    const calls = p.at("paypro/mint");
+    expect(calls).toHaveLength(2);
+    const first = calls[0]!.body.attempt_id;
+    const second = calls[1]!.body;
+    expect(second.replaces_attempt_id).toBe(first);
+    expect(second.attempt_id).not.toBe(first);
+    expect(p.location.assign).toHaveBeenCalledTimes(2);
+    expect(p.location.assign).toHaveBeenLastCalledWith(providerUrl + "?x-attemptId=" + second.attempt_id);
+  });
+
   it.each([req, addonReq])("uses the theme's primary button colours for the $mode PayPro controls", async request => {
     const p = openPage();
     const m = p.mount({ ...request, texts: { pay: "Pay with PayPro" } });

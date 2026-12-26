@@ -464,7 +464,25 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
     });
   }
 
-  async function redirect(url: URL) {
+  function showPay(replaces?: string) {
+    present(() => {
+      const { pay } = payAmounts(req.shownAmount, prepared.amountCents, prepared.currency, provider);
+      button(text(req.texts?.pay === undefined ? "pay_amount" : "pay", { amount: pay }), () => { void mint(replaces, true); }, true);
+    });
+  }
+
+  async function redirect(url: URL, attemptId: string) {
+    function navigate() {
+      window.location.assign(url.href);
+      // Back restores this submission in memory. Only a new press may replace its unpaid lease.
+      window.addEventListener("pagehide", () => {
+        window.addEventListener("pageshow", event => {
+          if (event.persisted && !ended && ctx.active() && attempt?.attemptId === attemptId) showPay(attemptId);
+        }, { once: true });
+      }, { once: true });
+    }
+    if (typeof window.requestAnimationFrame !== "function") return navigate();
+
     const cover = document.createElement("div");
     cover.setAttribute("role", "status");
     cover.style.cssText = "position:fixed;inset:0;z-index:2147483647;background:white;color:#222;" +
@@ -482,7 +500,7 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
       // Give the cover a paint before starting same-tab navigation.
       await new Promise<void>(resolve => window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve())));
       if (!cover.parentNode || !ctx.active() || ended) return remove();
-      window.location.assign(url.href);
+      navigate();
     } catch (error) {
       remove();
       throw error;
@@ -569,8 +587,8 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
       // Walk controller.ts:2165,2190–2195 reports the hosted checkout at handoff.
       if (req.emit_moments === true) reportPaymentInfo(attempt, "hosted_checkout");
       if (result.delivery === "iframe") openFrame(url);
-      else if (addon || typeof window.requestAnimationFrame !== "function") window.location.assign(url.href);
-      else await redirect(url);
+      else if (addon) window.location.assign(url.href);
+      else await redirect(url, attempt.attemptId);
     } catch (error) {
       if (ended) return;
       const problem = error instanceof CheckoutError ? error : undefined;
@@ -609,5 +627,5 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
   else if (req.amountCents !== undefined && req.amountCents !== prepared.amountCents ||
            req.currency && req.currency.toLowerCase() !== prepared.currency.toLowerCase()) showRevisedTotal();
   else if (addon) return mint();
-  else present(() => button(text(req.texts?.pay === undefined ? "pay_amount" : "pay", { amount: payAmounts(req.shownAmount, prepared.amountCents, prepared.currency, provider).pay }), () => { void mint(undefined, true); }, true));
+  else showPay();
 };
