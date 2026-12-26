@@ -4,6 +4,8 @@
 // payment attempts, and purchase events of all tabs together.
 import type { Page } from "playwright";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { vaultPut } from "../src/leadgen/dyn-vault";
+import { env as sqliteEnv } from "./helpers/x06-a2-sqlite";
 import { closeBrowser, hasBrowser, openShop, READER, type Shop } from "./helpers/t07-checkout";
 
 type Fields = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -130,7 +132,7 @@ async function twoTabs(identity: Identity, order: Order, hold = false, opts: Opt
     width: secondPays ? 1280 : 390, typed: { regular: 1299 }, charged: { regular: 1299 }, source: "offer", terminalCheckout: "single", ...(opts.wallet && { wallet: true }),
     before: async page => { if (opts.script) await page.addInitScript(opts.script); await prepare(page, identity, purchases, "first tab", hold && secondPays); },
     async arrange({ sqlite, ok, shown, quote, buyer }) {
-      sql = sqlite;
+      sql = sqlite; const vaultEnv = { ...sqliteEnv(sqlite), LEADGEN_CONFIG_SIGNING_KEY: "t07-fixture" } as any; // eslint-disable-line @typescript-eslint/no-explicit-any
       if (identity === "app_account") email = buyer.email;
       const at = "/dyn/l8/offers/" + shown, offer = await ok("GET", at);
       await ok("PUT", at, { ...offer, name: "Shop", payment_settings: { ...offer.payment_settings, identity }, ...(opts.two && { products: [...offer.products, { key: "new_2", name: "Twelve weeks",
@@ -154,7 +156,7 @@ async function twoTabs(identity: Identity, order: Order, hold = false, opts: Opt
       await ok("PUT", "/variants/" + funnels[0].variants[0].public_id, { pages: [checkout, last].map(section_id => ({ slots: [{ kind: "fixed", section_id }] })) });
       swap = async () => { const { id: _id, products, ...rest } = await ok("GET", at);
         const next = await ok("POST", "/dyn/l8/offers", { ...rest, name: "Other", products: [{ ...products[0], key: "new_1", id: undefined, renews_into: undefined }] });
-        for (const [key, value] of [["stripe_secret_key", "sk_test_fixture"], ["stripe_publishable_key", "pk_test_fixture"]]) await ok("PUT", `/dyn/vault/product_offer/${next.id}/${key}`, { value });
+        for (const [key, value] of [["stripe_secret_key", "sk_test_fixture"], ["stripe_publishable_key", "pk_test_fixture"]]) await vaultPut(vaultEnv.DB, vaultEnv, { kind: "product_offer", id: next.id }, key, value);
         const again = await section("Checkout two", [text("t55_line2", CHECKOUT), { type: "Checkout", question_id: "t55_pay2", props: { source: { offer: next.id }, mode: "buy",
           show: { plans: true, summary: true, payment: true, guarantee: false }, plans_look: "theme", price_shown: "total" } }, go("t55_on2")]);
         await ok("PUT", "/variants/" + funnels[0].variants[0].public_id, { pages: [again, last].map(section_id => ({ slots: [{ kind: "fixed", section_id }] })) }); };
@@ -309,5 +311,12 @@ describe.runIf(hasBrowser)("probe t68u", () => {
       const add = now.payer.getByRole("button", { name: "Add to my plan" }).filter({ visible: true }); const wrong = await until(8000, async () => await add.count() === 1) ? [] : ["SET-UP no Add"];
       await add.click(); await until(9000, async () => now.shop.side.charges.length === 2); await wait(1000);
       verdict(`U7 ${order} says ${(await words(now.payer)).slice(0, 200)}`, [...wrong, ...only(now, "1299,499")]); }, 90_000);
+    it("U8 a press on plan X let go in a closed tab, plan Y in the other", async () => { const now = await twoTabs("email", order, false, { two: true }), hit = gate();
+      await now.payer.route(/\/pay\/stripe\/intent/, async route => { await route.fetch(); hit.open(); });
+      await press(now.payer); await hit.wait; const from = Date.now(); await now.payer.goto("about:blank"); await pickY(now.other); const wrong = await ready(now.other) ? [] : ["SET-UP no form for Y"];
+      await pay(now.other).click(); const told = await has(now.other, PROGRESS); console.error("U8 told " + told + " " + (await words(now.other)).slice(0, 260));
+      while (!now.shop.side.charges.length && Date.now() - from < 40_000) { if (await tryAgain(now.other).count()) await tryAgain(now.other).click(); await wait(500); }
+      if (Date.now() - from > 26_000) wrong.push("too long");
+      verdict(`U8 ${order} let through after ${(Date.now() - from) / 1000} s`, [...wrong, ...await paidY(now, now.other, from)]); }, 90_000);
   });
 });
