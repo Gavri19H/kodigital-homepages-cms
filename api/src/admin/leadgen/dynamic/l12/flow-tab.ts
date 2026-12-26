@@ -190,6 +190,7 @@ const flowScript = (v2: boolean) => `(function () {
         case 'too_many_links': return '20 screen links at most.';
         case 'too_many_click_ids': return '10 click IDs at most.';
         case 'too_many_prefill': return '20 link answers at most.';
+        case 'too_many_screen_rule_conditions': return prefix + '20 conditions at most.';
         case 'invalid_address': return prefix + 'address takes only a-z, 0-9 and dashes inside.';
         case 'duplicate_address': return prefix + 'choose a different address name.';
         case 'invalid_report_name':

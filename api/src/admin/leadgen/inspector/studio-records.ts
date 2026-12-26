@@ -469,7 +469,11 @@ export function studioRecordsScript(): string {
     });
   }
   // Opening a record uses the original error name to decide what to show on disabled controls.
-  function openRequest(path) { return request(path, undefined, fetch); }
+  function openRequest(path) {
+    // Both opening reads of the quote editor's Flow form share the same deadline.
+    var timedFlow = quoteEditor && path.startsWith('/dyn/l12/flow?');
+    return request(path, undefined, timedFlow ? saveFetch : fetch);
+  }
   // X3 / ruling C-9. The funnel is: the requested one (?funnel=), else the quote page's selected funnel, else the
   // quote's only funnel, else the quote's funnels that use this section, else (Sections list) the funnels that use
   // it. One left → that funnel. Several → a "Which funnel?" pick (the first is used until another is picked).
