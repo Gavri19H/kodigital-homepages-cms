@@ -26,13 +26,14 @@ type Progress = {
 export type Purchase = Receipt & Progress;
 export type Returned = PaymentSuccess & { offerId: string; planId: string; mode: Mode; quote?: string; sectionIndex?: number; checkoutSource?: string; away?: true };
 type Checkout = { answer?: OfferAnswer | null; product?: OfferProduct | null };
-type View = Checkout & { index: number; active: () => boolean; isAddon: boolean; buyKey?: string; extra?: string; deadline?: number; timer?: number };
+type View = Checkout & { index: number; active: () => boolean; isAddon: boolean; render?: () => void; buyKey?: string; extra?: string; deadline?: number; timer?: number };
 type ListClaim = { key: string; view?: View; button?: HTMLButtonElement };
 type Services = {
   state: typeof paymentState; mount: typeof mountPayment; record: typeof recordPurchase; props: typeof buildPurchaseProps;
   apply: typeof applyExtraList; price: typeof productPrice;
   once(index: number, moment: "addon_accepted", facts: Facts): void;
   pageEnd(index: number): number | undefined;
+  paymentInFlight(): boolean;
 };
 export function hasReceipt(value: unknown): value is { transactionId: string } {
   const id = (value as Partial<Receipt> | null)?.transactionId;
@@ -124,7 +125,12 @@ function isReturn(arg: unknown): arg is Returned {
 export type GuardEngine = LgDynEngineApi & {
   l9Guards?: ReturnType<typeof createCheckoutGuards>;
   l9PurchaseMemory?: {
-    completed: boolean; markPaid(): void; recovered(result: Returned): Pending | "paid" | undefined;
+    completed: boolean; markPaid(): void;
+    /** Reads whether another tab bought this quote. */
+    check?(): void;
+    /** Takes over that purchase. False while this tab still has a payment of its own to finish. */
+    paidElsewhere?(button?: Element): boolean;
+    recovered(result: Returned): Pending | "paid" | undefined;
     hadPrimaryBeforeAddon(saved: Purchase): boolean;
     selection(facts?: Facts): Facts;
     restored?: Purchase; save?(purchase: Purchase, newCharge: boolean): void;
@@ -160,6 +166,20 @@ export function createCheckoutGuards(runtime: LgDynRuntime) {
   function rememberPaid(): void {
     primaryPaid = true;
     memory?.markPaid();
+  }
+
+  function paidElsewhere(button?: Element): boolean {
+    const failed = services.state.lastError;
+    const buys = Array.from(checkouts).filter(([, view]) => !view.isAddon && view.active());
+    // A form that never failed offers a second look only at a payment already made (a bank or PayPro return).
+    const unsettled = ".lg-dyn-pay-retry:not([hidden]),.lg-dyn-pay-submit:not([hidden],[data-lg-pay-confirm=true])";
+    if (services.paymentInFlight() || !failed && buys.some(([host]) => host.querySelector(unsettled))) return false;
+    // "You already have a membership" keeps its own way on.
+    if (failed === "already_purchased" && button?.classList.contains("lg-dyn-pay-retry")) return false;
+    rememberPaid();
+    publish();
+    for (const [, view] of buys) view.render?.();
+    return true;
   }
 
   function persistPurchase(record: Purchase, newCharge = false): void {
@@ -378,12 +398,15 @@ export function createCheckoutGuards(runtime: LgDynRuntime) {
     }
     publish();
     settling = undefined;
+    // This tab's own payment came first. It failed, so another tab's purchase counts now.
+    if (services.state.lastError !== undefined) memory?.check?.();
   }
 
   function boot(api: GuardEngine, checkout: Services): void {
     services = checkout;
     engine = api;
     memory = api.l9PurchaseMemory;
+    if (memory) memory.paidElsewhere = paidElsewhere;
     quote = api.config.quote_id;
     purchaseKey = "lg_dyn_l9_purchase:" + quote;
     primaryPaid = !!memory?.completed;
@@ -508,7 +531,7 @@ export function createCheckoutGuards(runtime: LgDynRuntime) {
     buyKey: string | undefined, appliedExtra: string | undefined, render: () => void,
   ): boolean {
     const source = checkouts.get(host) ?? { index, active, isAddon };
-    Object.assign(source, view, { buyKey, extra: appliedExtra });
+    Object.assign(source, view, { buyKey, extra: appliedExtra, render });
     checkouts.set(host, source);
     watchSales(source, render);
     if (purchase && !purchase.mode && view.answer) {
