@@ -1002,11 +1002,14 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
 
   // 14 14.2 — the publish chip copy w/ counts (mirrors the SSR renderer):
   // "Blocked (2 errors)" / "Ready (3 warnings)" / "Ready".
-  function publishChipText(errors, warnings) {
+  function publishChipText(errors, warnings) {${inspectorHost ? `
+    var n = errors || warnings;
+    return n > 0 ? n + ' publishing ' + (errors > 0 ? 'error' : 'warning') + (n === 1 ? '' : 's') : 'Ready to publish';
+  }` : `
     if (errors > 0) { return 'Blocked (' + errors + (errors === 1 ? ' error' : ' errors') + ')'; }
     if (warnings > 0) { return 'Ready (' + warnings + (warnings === 1 ? ' warning' : ' warnings') + ')'; }
     return 'Ready';
-  }
+  }`}
 
   function updatePublishBadge(preflight) {
     var badge = byId('lg-publish-badge');
@@ -1189,7 +1192,9 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     if (!alreadyHere) { activate(tab); }
     var node = null;
     try { node = sel ? document.querySelector(sel) : null; } catch (eSel) { node = null; }
-    if (!node) { return false; }
+    if (!node) { return false; }${inspectorHost ? `
+    // The board is being drawn again: show the control there too, once it stands.
+    if (tab === 'builder' && window.__lgBoardRenewal) { window.__lgBoardRenewed = function () { revealPublishFixTarget(tab, sel); }; }` : ""}
     if (node.scrollIntoView) { node.scrollIntoView({ block: 'center', inline: 'nearest' }); }
     var prev = document.querySelector('[data-publish-fix-flash]');
     if (prev) { prev.removeAttribute('data-publish-fix-flash'); }
@@ -1595,7 +1600,9 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     if (name === 'themes') { loadThemePresetOptions(); }
     // P8-1 F1: remember WHERE the operator is, so a reload comes back to the
     // same tab (and, via the funnel param this preserves, the same funnel).
-    lgSetHashParam('tab', name);
+    lgSetHashParam('tab', name);${inspectorHost ? `
+    // Every way back to the board draws an old one again.
+    if (window.__lgBoardOld) { window.__lgRenewBoard(); }` : ""}
   }
   var ti;
   for (ti = 0; ti < tabs.length; ti++) {
@@ -4255,7 +4262,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     // toolbar, above" — a control the P3b board rewrite deleted. The preview
     // site is chosen in the top bar's Preview site selector (#lg-site-chip /
     // #lg-site-select), which is what this same siteId actually reads.
-    if (!siteId) { showInlineNote(errEl, 'Choose a preview site in the Preview site selector at the top of this page to generate a persona image.'); return; }
+    if (!siteId) { showInlineNote(errEl, ${inspectorHost ? "'Pick a site in Preview.'" : "'Choose a preview site in the Preview site selector at the top of this page to generate a persona image.'"}); return; }
     showInlineNote(errEl, null);
     el.disabled = true;
     var altEl = itemRow.querySelector('[data-img-item-alt]');
@@ -5414,7 +5421,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     var press = inspector && !inspector.failed && inspector.notePress ? inspector.notePress() : undefined;
     var except = ['site', 'section', 'quote-area:connectors', 'quote-area:popups', 'quote-area:progress', 'quote-area:flow'];
     var labels = { frame: 'Page frame', theme: 'Theme', 'funnel-theme': 'Funnel theme',
-      'quote-area:check_preferences': 'Check before publishing', 'quote-area:p15-board': 'Name and activity' };
+      'quote-area:check_preferences': 'Check before publishing', 'quote-area:p15-board': 'Name' };
     var failed = [];
     var themeConflict = '';
     var deferFrame = false;
@@ -5734,7 +5741,15 @@ ${inspectorHost ? `  root.addEventListener('focusout', function () { typedIn = n
     ruledDialog = document.querySelector('[data-shared-ruled-dialog]');
     searchInput = document.querySelector('[data-lib-search]');
   }
-  function refreshBoard() {
+  function refreshBoard(${inspectorHost ? "renewal" : ""}) {${inspectorHost ? `
+    // A renewal that a later one replaced, or that would wipe typed values, leaves the board as it stands.
+    function waits() { return !!renewal && (renewal !== boardRenewals || holdBoard()); }
+    // A renewal that got no board never reloads by itself: the page may hold other work. Coming back to the board tries again.
+    function failed() {
+      if (!renewal) { window.location.reload(); return; }
+      window.__lgBoardOld = true;
+      if (boardShown()) { sayHeld('Reload', true); }
+    }` : ""}
     var panel = document.querySelector('[data-panel="builder"]');
     var scroller = document.querySelector('[data-board]');
     if (!panel || !panel.parentNode || typeof DOMParser === 'undefined') { window.location.reload(); return; }
@@ -5773,12 +5788,14 @@ ${inspectorHost ? `  root.addEventListener('focusout', function () { typedIn = n
     return fetch(window.location.href, { credentials: 'same-origin', headers: { 'Accept': 'text/html' } })
       .then(function (r) { return r.ok ? r.text() : null; })
       .then(function (html) {
-        if (html === null) { window.location.reload(); return; }
+        ${inspectorHost ? "if (waits()) { return; }\n        " : ""}if (html === null) { ${inspectorHost ? "failed()" : "window.location.reload()"}; return; }
         var doc = new DOMParser().parseFromString(html, 'text/html');
         var fresh = doc.querySelector('[data-panel="builder"]');
-        if (!fresh) { window.location.reload(); return; }
+        if (!fresh) { ${inspectorHost ? "failed()" : "window.location.reload()"}; return; }
         panel.parentNode.replaceChild(document.importNode(fresh, true), panel);
-        rebindBoardRefs();
+        rebindBoardRefs();${inspectorHost ? `
+        var renewed = window.__lgBoardRenewed;
+        if (renewal) { window.__lgBoardRenewal = false; window.__lgBoardRenewed = null; }` : ""}
         // T11: the head-bar publish chip and its reasons live OUTSIDE the
         // builder panel, so they kept the verdict this page was opened with
         // (a section dropped on the Shared first page still read "Blocked").
@@ -5808,7 +5825,8 @@ ${inspectorHost ? `  root.addEventListener('focusout', function () { typedIn = n
         };
         restore();
         if (typeof window.requestAnimationFrame === 'function') { window.requestAnimationFrame(restore); }
-        else { window.setTimeout(restore, 0); }
+        else { window.setTimeout(restore, 0); }${inspectorHost ? `
+        if (renewal && renewed) { window.setTimeout(function () { if (boardShown()) { renewed(); } }, 50); }` : ""}
         // The OTHER tab panels (Activation, A/B, Themes, …) still show the
         // state they were rendered with, and a board edit can change what they
         // say — the publish verdict most obviously. Rather than paint a stale
@@ -5818,9 +5836,78 @@ ${inspectorHost ? `  root.addEventListener('focusout', function () { typedIn = n
         // operator visits occasionally; speed for the board they work in.
         window.__lgPanelsStale = true;
       })
-      .catch(function () { window.location.reload(); });
+      .catch(function () { ${inspectorHost ? "if (!waits()) { failed(); }" : "window.location.reload();"} });
   }
-  function reloadPage() { refreshBoard(); }
+${inspectorHost ? `  // A saved activity (Screens, Name) brings another section library. The board is drawn again when that Save is over, or, if
+  // the operator has gone on to another tab, when they come back; until then the old one takes no press (board-ab-editor.ts).
+  // Typed values that are not stored yet hold it back too, and one line says which.
+  var boardRenewals = 0, boardTimer = 0;
+  function boardShown() { return document.querySelector('.lg-qtab.active[data-tab="builder"]') !== null; }
+  function boardDraft() {
+    function open(el) { return !!el && !el.hidden && (' ' + el.className + ' ').indexOf(' lg-hidden ') === -1; }
+    if (open(document.getElementById('lg-qr-modal'))) { return 'the open rule'; }
+    if (open(abDialog) || open(ruledDialog)) { return 'the open split'; }
+    var now = fsettings ? collectFunnelSettings() : {};
+    var px = fsById('lg-funnel-meta-pixel'), bc = fsById('lg-funnel-bot-check'), sp = fsById('lg-show-prior-answers');
+    var differs = !!fsettings && (fsettings.writing || !!px && px.value !== fsettings.pixel || !!bc && bc.checked !== fsettings.bot ||
+      !!sp && sp.checked !== fsettings.prior || Object.keys(now).some(function (key) { return now[key] !== fsettings.fields[key]; }));
+    return differs ? 'Settings' : '';
+  }
+  function sayHeld(draft, reload) {
+    var line = document.querySelector('[data-board-held]');
+    if (!draft) { if (line) { line.parentNode.removeChild(line); } return; }
+    var words = 'Activity saved. ' + (reload ? draft : 'Save ' + draft) + ' to see its sections.';
+    if (!line) {
+      line = document.createElement('p');
+      line.setAttribute('data-board-held', '');
+      line.setAttribute('role', 'status');
+      var ok = document.getElementById('lg-quote-ok');
+      ok.parentNode.insertBefore(line, ok.nextSibling);
+    }
+    if (line.textContent !== words) { line.textContent = words; }
+    line.style.cssText = reload ? 'display:flex;align-items:center;gap:8px' : '';
+    if (!reload) { return; }
+    var again = document.createElement('button');
+    again.type = 'button';
+    again.className = 'btn btn-outline';
+    again.style.cssText = 'min-height:0;padding:5px 12px;border:1px solid #E4E8EF;border-radius:7px;font:inherit;white-space:nowrap';
+    again.textContent = 'Reload';
+    // What was typed since is asked for first.
+    again.addEventListener('click', function () { if (boardDraft()) { window.__lgRenewBoard(); } else { window.location.reload(); } });
+    line.appendChild(again);
+  }
+  // True while the renewal has to wait; it asks again by itself, so a save, Cancel or the old value typed back lets it go on.
+  function holdBoard() {
+    var draft = boardDraft(), at = document.activeElement;
+    var typing = !!fsettingsEl && !!at && fsettingsEl.contains(at) && /^(INPUT|SELECT|TEXTAREA)$/.test(at.tagName);
+    sayHeld(draft);
+    if (!draft && !typing) { return false; }
+    window.__lgBoardRenewed = null;
+    if (shell) {
+      // The rules beside the board stay in reach for the rule that is open there; the old sections do not.
+      var rule = draft === 'the open rule', i;
+      shell.toggleAttribute('inert', !rule);
+      for (i = 0; i < shell.children.length; i++) { shell.children[i].toggleAttribute('inert', rule && !shell.children[i].hasAttribute('data-rules-rail')); }
+    }
+    window.clearTimeout(boardTimer);
+    boardTimer = window.setTimeout(window.__lgRenewBoard, 200);
+    return true;
+  }
+  window.__lgRenewBoard = function () {
+    window.clearTimeout(boardTimer);
+    window.__lgBoardRenewal = true;
+    var save = document.getElementById('lg-variant-save');
+    if (save && save.disabled) { boardTimer = window.setTimeout(window.__lgRenewBoard, 100); return; }
+    window.__lgBoardOld = !boardShown();
+    if (window.__lgBoardOld) { sayHeld(''); return; }
+    if (!holdBoard()) { refreshBoard(++boardRenewals); }
+  };
+` : ""}  function reloadPage() { ${inspectorHost ? `if (window.__lgBoardRenewal) {
+      // Settings close with their save; while something else holds the old board they stay open in their tab.
+      if (fsettingsInline()) { show(fsettingsEl); }
+      window.__lgRenewBoard(); return;
+    }
+    ` : ""}refreshBoard(); }
   function req(method, url, body, ifMatch, signal) {
     var headers = { 'content-type': 'application/json', 'Accept': 'application/json' };
     if (ifMatch) { headers['If-Match'] = ifMatch; }
