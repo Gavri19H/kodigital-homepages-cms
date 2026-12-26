@@ -26,6 +26,8 @@ const press = (at: Shop, n: 0 | 1 = 0) => place(at, n).click();
 /** The other Pay is pressed when it can be; "Disabled is fine". */
 async function tryOther(at: Shop) {
   const other = place(at, 1);
+  // A page that draws its Checkouts anew loses the marks: then "not available" would hide a button that works.
+  if (await at.page.locator("[data-t92='1']").count() === 0 && await pays(at.page).count() > 0) throw new Error("SET-UP: the other Checkout's mark is gone while a Pay button shows; " + await all(at));
   if (!await ready(other)) return "not available";
   return other.click({ timeout: 1500 }).then(() => "pressed", () => "covered");
 }
