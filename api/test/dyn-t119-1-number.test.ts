@@ -101,7 +101,7 @@ for (const width of [1280, 390]) describe(`${width}px`, () => {
 });
 
 /** Publishing is the site's own save, sent to the server; the width of a window has no part in it. */
-const publish = async () => { const r = await w.s.ask(`/api/admin/leadgen/quotes/${w.bay!.id}/sites`, { method: "PUT", headers: { "content-type": "application/json" }, body: j({ site_id: "bay", enabled: true, slug: "bay" }) }); return { status: r.status, text: await r.text() }; };
+const publish = async () => { const r = await w.s.ask(`/api/admin/leadgen/quotes/${w.bay!.id}/activation/bay`, { method: "PUT", headers: { "content-type": "application/json" }, body: j({ enabled: true, slug: "bay" }) }); return { status: r.status, text: await r.text() }; };
 const link = () => { const r = w.s.db.prepare("SELECT l.enabled AS e, l.slug AS s FROM leadgen_site_quotes l JOIN leadgen_quotes q ON q.id = l.quote_id WHERE q.public_id = ?").all(w.bay!.id) as Obj[]; return r.filter(x => x.e).map(x => x.s); };
 describe("server", () => {
   it("T119.1 row 5 Publish Bay is refused and names both texts, the link stays off", T, async () => {
@@ -115,7 +115,7 @@ describe("server", () => {
     for (const s of [w.bay!.one, w.bay!.two]) await w.s.send("PATCH", `/sections/${s}`, { content_json: { components: w.s.stored(s).map(c => c.type === "TextBlock" ? { ...c, props: { ...c.props, text: "Dear friend" } } : c) } });
     const r = await publish(); expect(r.status, r.text.slice(0, 900)).toBeLessThan(300);
     await promise(w, "T119.1 row 6", "link on at bay", async () => differs("links on", link(), ["bay"]), "the link switched off in the store", async () => { w.s.db.prepare("UPDATE leadgen_site_quotes SET enabled = 0 WHERE site_id = 'bay'").run(); }, async () => { w.s.db.prepare("UPDATE leadgen_site_quotes SET enabled = 1 WHERE site_id = 'bay'").run(); });
-    const again = await w.s.ask(`/api/admin/leadgen/quotes/${w.bay!.id}/sites`, { method: "GET" }); expect(await again.text(), "read again").toMatch(/"slug":"bay"/);
+    const again = await w.s.ask(`/api/admin/leadgen/quotes/${w.bay!.id}/activation`, { method: "GET" }); expect(await again.text(), "read again").toMatch(/"slug":"bay"/);
   });
 });
 void [BAD, badge];
