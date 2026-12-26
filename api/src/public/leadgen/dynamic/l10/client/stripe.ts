@@ -342,7 +342,7 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
       paymentMethod: confirmed.attempt.paymentMethod, cardFunding: receipt.cardFunding ?? confirmed.attempt.cardFunding,
       predictedValue: predictedValue(prepared, amount), contentName: "plan_" + planType,
     };
-    await reportOnce(quote, confirmed.attempt.attemptId, replay => {
+    await reportOnce(quote, confirmed.attempt, replay => {
       complete = true;
       proof = undefined;
       draft = undefined;

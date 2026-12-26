@@ -365,8 +365,15 @@ function reported(key: string): boolean {
   } catch { return false; }
 }
 
+// The page's own record (l9/client/pay.ts) or the event of a Checkout without one (pack-checkout.ts).
+function recorded(quote: string, transactionId: string): boolean {
+  const storage = window.sessionStorage;
+  return !!storage.getItem("lg-dyn-moment:" + quote + ":" + transactionId) ||
+    JSON.parse(storage.getItem("lg_dyn_l9_purchase:" + quote) ?? "null")?.transactionId === transactionId;
+}
+
 /** Tabs that hold the same receipt report it one after the other. Only the first one counts it. */
-export async function reportOnce(quote: string, attemptId: string, report: (replay: boolean) => void): Promise<void> {
+export async function reportOnce(quote: string, { attemptId, subscriptionId }: SavedAttempt, report: (replay: boolean) => void): Promise<void> {
   const key = pendingKey(quote, attemptId);
   let ran = false;
   function run() {
@@ -374,12 +381,12 @@ export async function reportOnce(quote: string, attemptId: string, report: (repl
     let shared = false;
     try { shared = window.localStorage.getItem(key) !== null; } catch { /* Storage unavailable. */ }
     report(reported(key));
-    // A purchase that was never shared has no other tab to tell.
-    if (shared) try { window.localStorage.setItem(key, JSON.stringify({ reported: true, expiresAt: Date.now() + 86_400_000 })); } catch { /* Storage unavailable. */ }
+    // A purchase that was never shared has no other tab to tell. One that no part here recorded stays for the other tab.
+    if (shared) try { if (recorded(quote, subscriptionId)) window.localStorage.setItem(key, JSON.stringify({ reported: true, expiresAt: Date.now() + 86_400_000 })); } catch { /* Storage unavailable. */ }
   }
-  try { await window.navigator.locks.request(key, run); }
+  try { await window.navigator.locks.request(key, { signal: AbortSignal.timeout(2000) }, run); }
   catch (error) { if (ran) throw error; }
-  // An older browser or a refused lock. Nothing waits between the check and the mark.
+  // An older browser, a refused lock, or a tab that never gave it back. Nothing waits between the check and the mark.
   if (!ran) run();
 }
 
