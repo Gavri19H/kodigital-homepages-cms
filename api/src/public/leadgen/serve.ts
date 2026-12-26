@@ -1576,7 +1576,7 @@ function renderFunnelShell(
     // §28 GA4: the site's measurement id is baked into this per-site-cached shell
     // (absent id ⇒ nothing). Non-destructive: it never resets an existing dataLayer.
     ga4HeadSnippet(resolved.ga4_measurement_id, resolved.ga4_measurement_id ? personalLinkParameters(config, resolved) : []) +
-    (metaPixel !== null ? metaPixelShellScript(metaPixel) : "") +
+    (metaPixel !== null && !fbOwned ? metaPixelShellScript(metaPixel) : "") +
     (botCheck !== null ? botCheckShellScript(botCheck.siteKey) : "") +
     `<style>${dynamicPage ? touchSafeAnswerHover(chromeCss, scope) : chromeCss}</style>` +
     MAPS_KEY_SENTINEL +
