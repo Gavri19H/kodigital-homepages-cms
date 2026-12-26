@@ -1307,7 +1307,7 @@ export function studioRecordsScript(): string {
         // Emptying a group's last value reports its parents too. They are no change of their own.
         var parents = paths.filter(function (path) { return paths.some(function (other) { return other.indexOf(path + '.') === 0; }); })
           .sort(function (a, b) { return b.length - a.length; });
-        var edited = paths.filter(function (path) { return parents.indexOf(path) === -1; });
+        var edited = paths.filter(function (path) { return parents.indexOf(path) === -1 && pathValue(record, path.split('.')) != null; });
         return request(savedThemeUrl(row), { headers: lookVersion }).then(function (theme) {
           if (!theme.body || !theme.body.item) throw new Error(couldNotLoad);
           savedItem = theme.body.item;
@@ -1344,7 +1344,7 @@ export function studioRecordsScript(): string {
           // Stored already, by the other window.
           if (kept ? JSON.stringify(values) === JSON.stringify(before) : !Object.keys(body).length) return showStored(next, edited);
           var headers = Object.assign({ 'Content-Type': 'application/json' }, lookVersion), tag = kept ? reply.etag : theme.etag;
-          
+          if (tag) headers['If-Match'] = tag;
           return request(url, { method: def.method(row, paths), headers: headers, body: JSON.stringify(body) }).then(function (saved) {
             showStored(saved.body === null ? next : def.saved(saved.body, next, row, paths), edited);
           });
