@@ -384,7 +384,7 @@ export function mountPayment(
         if (status === "new") {
           // Some hosts deliver the receipt directly, without a DOM submit.
           onSubmit?.();
-          runtime.emit("purchase", { ...facts, ...buildPurchaseProps(result, req.productKey) });
+          runtime.emit("purchase", { ...facts, ...buildPurchaseProps(result, req.productKey) }); runtime.emit("purchase", { ...facts, ...buildPurchaseProps(result, req.productKey) });
         }
         if (status) {
           let origin = component;

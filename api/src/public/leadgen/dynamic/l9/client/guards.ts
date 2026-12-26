@@ -716,7 +716,7 @@ export function createCheckoutGuards(runtime: LgDynRuntime) {
           Object.assign(moment, accepted);
           services.once(pending.sectionIndex, "addon_accepted", accepted);
         }
-        runtime.emit("purchase", moment);
+        runtime.emit("purchase", moment); runtime.emit("purchase", moment);
       }
       resume(pending, true);
     } finally { settling = undefined; returning = false; }
