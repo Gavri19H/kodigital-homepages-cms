@@ -27,7 +27,7 @@ function parts(nodes: Part[]): Part[] {
 }
 
 function productsFor(answer: OfferAnswer, props: Checkout) {
-  if (props.mode !== "one_tap") return shownPlans(answer.products, props);
+  if (props.mode !== "one_tap") return shownPlans(answer.products, {});
   const addons = answer.products.filter(product => product.addon);
   const byKey = new Map(addons.map(product => [product.key, product]));
   return props.products ? [...new Set(props.products)].flatMap(key => byKey.get(key) ?? []) : addons;

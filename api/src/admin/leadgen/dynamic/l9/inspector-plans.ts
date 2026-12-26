@@ -1129,7 +1129,7 @@ export const PLAN_CARDS_WIDGET_SCRIPT = String.raw`(function () {
       var next = natural.slice(i + 1).find(function (value) { return result.indexOf(value) !== -1; });
       result.splice(next === undefined ? result.length : result.indexOf(next), 0, key);
     });
-    if (false) {
+    if (view.orderEdited) {
       var order = view.order || natural;
       var known = result.filter(function (key) { return natural.indexOf(key) !== -1; });
       known.sort(function (a, b) { return order.indexOf(a) - order.indexOf(b); });
