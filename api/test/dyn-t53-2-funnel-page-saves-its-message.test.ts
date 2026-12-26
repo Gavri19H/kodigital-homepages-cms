@@ -1,0 +1,35 @@
+// T53.2: two windows of the funnel page (Templates, Settings, Part and motion defaults, Short messages) save the funnel's
+// own message; the saved theme stays Soft and Rounded. Every row in both orders; a case's line names the row.
+import { afterAll, beforeAll, describe } from "vitest";
+import { START, close, pick, row, rows, save, start, themeLook, type Kit, type Look } from "./helpers/dyn-t53-two";
+import { hasSqlite } from "./helpers/x06-a2-sqlite";
+
+const SOLID = { style: "Solid" }, SQUARE = { corners: "Square" }, PILL = { corners: "Pill" };
+describe.skipIf(!hasSqlite)("T53.2 the funnel page saves its own message", () => {
+  let kit: Kit;
+  beforeAll(async () => { kit = await start(); }, 60_000);
+  afterAll(() => kit?.close());
+  const { bothKept, firstStays, two, took, requests, stands } = rows("funnel", () => kit);
+
+  row("T53.2-1 A Solid, then B Square", c => bothKept(c, { first: SOLID, second: SQUARE, sameBrowser: true }));
+  row("T53.2-1 B Square, then A Solid", c => bothKept(c, { first: SQUARE, second: SOLID, sameBrowser: false, swap: true }));
+  row("T53.2-2 A Pill, then B Square", c => firstStays(c, { first: PILL, second: SQUARE, sameBrowser: true }));
+  row("T53.2-2 B Square, then A Pill", c => firstStays(c, { first: SQUARE, second: PILL, sameBrowser: false, swap: true }));
+  row("T53.2-3 A Pill, then B Square, a double press on Save", c => firstStays(c, { first: PILL, second: SQUARE, sameBrowser: true, how: "spot" }));
+  row("T53.2-3 B Square, then A Pill, Save again while the answer is out", c => firstStays(c, { first: SQUARE, second: PILL, sameBrowser: false, swap: true, how: "again" }));
+  row("T53.2-4 B's Square is held until A's Pill is stored", c => firstStays(c, { first: PILL, second: SQUARE, sameBrowser: true, held: true }));
+  row("T53.2-4 A's Pill is held until B's Square is stored", c => firstStays(c, { first: SQUARE, second: PILL, sameBrowser: false, swap: true, held: true }));
+  const inOneWindow = (first: Partial<Look>, second: Partial<Look>) => async (c: Parameters<Parameters<typeof row>[1]>[0]) => {
+    const { at, a, b } = await two(c, true);
+    for (const v of [first, second]) {
+      await pick(a, v);
+      took(c, a, await save(a));
+      c.is("the saved theme after this save", await themeLook(kit, at), START);
+    }
+    requests(c, at, a);
+    await stands(c, at, { ...START, ...first, ...second });
+    await close(a, b);
+  };
+  row("T53.2-5 one window: Solid, then Square", inOneWindow(SOLID, SQUARE));
+  row("T53.2-5 one window: Square, then Solid", inOneWindow(SQUARE, SOLID));
+});
