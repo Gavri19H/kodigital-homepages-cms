@@ -259,7 +259,10 @@ function checklistClient(inspectorV2 = true): string {
       return place;
     }
     var compact = ${inspectorV2 ? "slot.closest('[data-builder] .lg-editor-head') ? { matches: true } : " : ""}slot.closest('.lg-editor-head') && window.matchMedia && window.matchMedia('(max-width:1099px)');
-    function expanded(on) {
+${inspectorV2 ? `    // Under the funnel editor's bar each step has one short line; the reasons in full stand in its menu.
+    var brief = !!slot.closest('[data-builder] .lg-editor-head');
+    function missing(issues) { return countLabel(issues.length, 'thing missing', 'things missing'); }
+` : ""}    function expanded(on) {
       body.hidden = !on;
       show.hidden = on && !(compact && compact.matches);
       show.setAttribute('aria-expanded', String(on));
@@ -331,7 +334,7 @@ function checklistClient(inspectorV2 = true): string {
       });
       [1, 2, 5].forEach(function (step) {
         var issues = findings[step];
-        setStep(step, issues.length ? issues.map(function (r) { return r.text; }).join(' · ') : 'done',
+        setStep(step, issues.length ? ${inspectorV2 ? "brief ? missing(issues) : " : ""}issues.map(function (r) { return r.text; }).join(' · ') : 'done',
           issues.length ? 'open' : 'done', issues.length && issues[0].fix);
       });
       setStep(3, ${inspectorV2 ? "'Optional · defaults apply'" : "'Optional · defaults apply where unset'"}, 'done');
@@ -339,7 +342,7 @@ function checklistClient(inspectorV2 = true): string {
       var blockers = [1, 2, 5].filter(function (step) { return findings[step].length; });
       if (!pf.ok || blockers.length || findings[8].length) {
         var why = blockers.length ? (blockers.length === 1 ? 'blocked by step ' : 'blocked by steps ') + blockers.join(', ') : 'Blocked';
-        if (findings[8].length) why += ' · ' + findings[8][0].text;
+        if (findings[8].length) why += ' · ' + ${inspectorV2 ? "(brief ? missing(findings[8]) : findings[8][0].text)" : "findings[8][0].text"};
         setStep(8, why, 'open');
       } else if (Array.isArray(result.sites) && result.sites.every(function (s) {
         return s && typeof s.activated === 'boolean' && typeof s.enabled === 'boolean';

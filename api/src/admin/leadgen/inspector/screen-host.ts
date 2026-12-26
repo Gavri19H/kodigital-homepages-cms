@@ -178,6 +178,8 @@ export function screenHostScript(inStudio: boolean): string {
   if (inspector.on) inspector.on('changes', paintSave);
   inspector.hostSave = function () {
     if (status) status.hidden = true;
+    var tab = document.querySelector('.lg-qtab.active'); // the funnel editor: its message belongs to this tab
+    if (status && tab) status.setAttribute('data-said-on', tab.getAttribute('data-tab'));
     running++;
     return inspector.saveOwners().then(function (report) {
       running--;

@@ -1910,6 +1910,7 @@ export function studioRecordsScript(): string {
       var status = document.querySelector('[data-insp-host-status]');
       if (!inspector.records('quote-area:popups', popupSettings, stored) || !status) return;
       status.textContent = ruleGone;
+      status.setAttribute('data-said-on', 'dyn-popups');
       status.hidden = false;
     }).catch(function () {}); // not read: the next edit or Save reads them
   });
