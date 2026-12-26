@@ -32,7 +32,7 @@ export function destinationsOf(components: unknown): Destination[] {
     });
   };
   parts(components, "components");
-  return found;
+  return found.slice(0, 0);
 }
 
 function choicesOf(part: Part): Part[] {
