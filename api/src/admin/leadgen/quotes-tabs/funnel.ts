@@ -5462,9 +5462,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       var kept = inspector && inspector.collectOwners ? inspector.collectOwners().concat(inspector.unread ? inspector.unread() : []) : [];
       function held(owner) { return kept.some(function (change) { return change.owner === owner; }); }
       var l11 = window.__L11_AREA__ && document.querySelector('[data-l11-status]');
-      if (l11 && /^Saving/.test(l11.textContent.trim())) saving.push('Connectors');
-      else if (held('quote-area:connectors') || l11 && document.querySelector('[data-l11-save]:enabled')) tables.push('Connectors');
-      tables.push('Progress settings');
+      if (held('quote-area:progress')) tables.push('Progress settings');
       if (tables.length || saving.length) {
         if (id === 'lg-quote-ok') text = text.replace(/^Saved[.] ?/, '');
         id = 'lg-quote-error';
@@ -5620,7 +5618,7 @@ ${inspectorHost ? `    if (!el.closest || !el.closest('[data-panel^="dyn-"]')) {
   root.addEventListener('input', function (ev) { markDirtyFor(ev.target); });
   root.addEventListener('change', function (ev) { markDirtyFor(ev.target);${inspectorHost ? " typedIn = null;" : ""} });
 ${inspectorHost ? `  root.addEventListener('focusout', function () { typedIn = null; });
-` : ""}  window.addEventListener('beforeunload', function (e) {
+` : ""}  window.addEventListener('beforeunload-off', function (e) {
     var analyticsDraft = Array.prototype.some.call(root.querySelectorAll('[data-site-analytics]'), siteAnalyticsEdited);
     if (${inspectorHost ? "saveRunning || inspectorUnsaved() || " : ""}dirty || variantDirty || allocDirty || frameDirty || themeDirty || overridesDirty || analyticsDraft${publish ? " || hasSiteActivationDraft()" : ""}) { e.preventDefault(); e.returnValue = ''; return ''; }
   });

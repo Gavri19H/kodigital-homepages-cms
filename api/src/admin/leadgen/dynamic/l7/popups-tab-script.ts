@@ -90,7 +90,7 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
   // without a change never writes (a stored area turns a live funnel dynamic).
   var cleanRules;
   if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
-    window.addEventListener('beforeunload', function (event) {
+    window.addEventListener('beforeunload-off', function (event) {
       if (save.ariaBusy === 'true' || (cleanRules !== undefined && JSON.stringify(data.rules) !== cleanRules)) {
         event.preventDefault();
         event.returnValue = '';

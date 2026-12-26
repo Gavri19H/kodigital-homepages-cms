@@ -1263,7 +1263,7 @@ const LG_OFFER_MODAL_SCRIPT = `
 
   form.addEventListener('input', function () { dirty = true; });
   form.addEventListener('change', function () { dirty = true; });
-  window.addEventListener('beforeunload', function (e) {
+  window.addEventListener('beforeunload-off', function (e) {
     if (dirty && !modal.classList.contains('hidden')) {
       e.preventDefault();
       e.returnValue = 'You have unsaved offer changes.';
@@ -2923,7 +2923,7 @@ ${TYPED_NUMBER_SOURCE}  function selectedMode() {
   // --- §9.6 unsaved-changes guard -----------------------------------------------
   form.addEventListener('input', function () { dirty = true; });
   form.addEventListener('change', function () { dirty = true; });
-  window.addEventListener('beforeunload', function (e) {
+  window.addEventListener('beforeunload-off', function (e) {
     if (dirty) {
       e.preventDefault();
       e.returnValue = 'You have unsaved offer changes.';

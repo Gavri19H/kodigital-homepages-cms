@@ -244,7 +244,7 @@ const editorScript = String.raw`
     }
     fields.addEventListener('input', changed);
     fields.addEventListener('change', changed);
-    window.addEventListener('beforeunload', function (event) {
+    window.addEventListener('beforeunload-off', function (event) {
       if (dirty) { event.preventDefault(); event.returnValue = ''; }
     });
 

@@ -520,7 +520,7 @@ const FLOW_SCRIPT = `(function () {
       try { return JSON.stringify(collectSettings(settings)); } catch (error) { return ''; }
     }
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
-      window.addEventListener('beforeunload', function (event) {
+      window.addEventListener('beforeunload-off', function (event) {
         if (save.ariaBusy === 'true' || signature() !== clean) {
           event.preventDefault();
           event.returnValue = '';
