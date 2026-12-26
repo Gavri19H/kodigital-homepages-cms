@@ -876,16 +876,17 @@ async function checkOtherAttempts(db: D1Database, api: StripeApi, visitor: strin
   }
 }
 
-/** Voiding cancels the invoice's payment. Only an unpaid invoice can be voided, so a payment that came first wins. */
+/** Voiding cancels the invoice's payment. A paid invoice can't be voided, so a payment that came first wins. */
 async function closeInvoice(api: StripeApi, id: string | undefined) {
   if (!id) throw new OfferError("RETRYABLE_CANCEL_FAILED", 502);
   const path = "/v1/invoices/" + encodeURIComponent(id);
-  const invoice = await stripeCall<{ status?: string }>(api, { method: "POST", path: path + "/void" }, "RETRYABLE_CANCEL_FAILED").catch((error: unknown) => {
-    // Refused: paid, being paid, or voided before with a lost answer. The invoice itself says which.
-    if (!(error instanceof OfferError && error.cause instanceof StripeApiError && Math.floor(error.cause.status / 100) === 4)) throw error;
-    return stripeCall<{ status?: string }>(api, { method: "GET", path }, "RETRYABLE_CANCEL_FAILED");
-  });
-  if (invoice?.status !== "void") throw new OfferError("PURCHASE_IN_PROGRESS", 409);
+  const closed = await stripeCall<{ status?: string }>(api, { method: "POST", path: path + "/void" }, "RETRYABLE_CANCEL_FAILED")
+    .then(invoice => invoice?.status !== "paid", async (error: unknown) => {
+      // Refused: paid, being paid, or voided before with a lost answer. The invoice itself says which.
+      if (!(error instanceof OfferError && error.cause instanceof StripeApiError && Math.floor(error.cause.status / 100) === 4)) throw error;
+      return (await stripeCall<{ status?: string }>(api, { method: "GET", path }, "RETRYABLE_CANCEL_FAILED"))?.status === "void";
+    });
+  if (!closed) throw new OfferError("PURCHASE_IN_PROGRESS", 409);
 }
 
 // Only retire a still-payable result. Finalization can have written a receipt since the Stripe scan.
