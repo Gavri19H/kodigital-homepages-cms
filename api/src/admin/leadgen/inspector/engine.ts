@@ -2527,8 +2527,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
 function lazyWidgetsLoader(url: string | undefined): string {
   if (!url) return `function loadLazyWidgets() {}
   var lazyWidgetIds = [];`;
-  const ids = registeredWidgets().filter(isLazyWidget).map(def => def.id);
-  return `var lazyWidgetIds = ${jsonForScriptTag(ids)};
+  return `var lazyWidgetIds = data.lazyWidgetIds;
   var lazyWidgetsLoad = null;
   function runLazyWidgets(lgLazyWidgetCode) {
     // Direct eval: the chunk's widgets register in this closure, exactly as the inline ones do.
@@ -2632,6 +2631,7 @@ function bootstrapJsonFor(design: EffectiveDesign): string {
     ...(source.kind === "dyn-group" && { groupKey: source.groupKey }),
   }));
   return jsonForScriptTag({ entries, bindings: Object.assign(Object.create(null), specBindings, anchors), typeMap: mergedTypeMap(), widgets,
+    lazyWidgetIds: registeredWidgets().filter(isLazyWidget).map(def => def.id),
     presetLooks: presetLooks(), pairs: pairs(), frameLooks: MAP_ROWS.flatMap(row => clearedByNull(row) ?? []) });
 }
 

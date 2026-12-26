@@ -107,8 +107,7 @@ ${messageChipsScript(v2)}
     control(root, 'custom-field').hidden = select.value !== 'custom';
   }
 
-${savedDestinationScript}
-  function popupOptions(select, popups, selected) {
+${v2 ? savedDestinationScript + "\n" : ""}  function popupOptions(select, popups, selected) {
     select.textContent = '';
     addOption(select, '', 'Choose a pop-up');
     popups.forEach(function (screen) {
@@ -116,9 +115,9 @@ ${savedDestinationScript}
     });
     select.value = selected;
     if (selected && select.value !== selected) {
-      var kept = addOption(select, selected, 'Saved pop-up');
+${v2 ? `      var kept = addOption(select, selected, 'Saved pop-up');
       kept.disabled = true;
-      readSavedDestination(kept, 'pop-up');
+      readSavedDestination(kept, 'pop-up');` : `      addOption(select, selected, 'Saved pop-up').disabled = true;`}
       select.value = selected;
     }
   }

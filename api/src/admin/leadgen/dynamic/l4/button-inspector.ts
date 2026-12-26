@@ -127,8 +127,7 @@ ${v2 ? `  var newPopups = ${JSON.stringify(newPopups)};
     return select.appendChild(option);
   }
 
-${savedDestinationScript}
-  function fillChoices(pick, choices, selected, missingInPreview) {
+${v2 ? savedDestinationScript + "\n" : ""}  function fillChoices(pick, choices, selected, missingInPreview) {
     var select = pick.select;
     select.textContent = '';
     appendOption(select, '', pick.none || (pick.optional ? 'None' : 'Choose a ' + pick.noun));
@@ -139,8 +138,7 @@ ${savedDestinationScript}
     }
     select.value = selected;
     select.disabled = !selected && !choices.length;
-    if (pick.onfill) pick.onfill();
-    return saved;
+    if (pick.onfill) pick.onfill();${v2 ? "\n    return saved;" : ""}
   }
 
   function priceChoices(offers) {
@@ -277,10 +275,11 @@ ${savedDestinationScript}
         !(action.value === 'price_list' && thenPopup.select.value);
     }
     function fillThen(data) {
-      [thenPick, thenPopup].forEach(function (pick) {
+${v2 ? `      [thenPick, thenPopup].forEach(function (pick) {
         var kept = fillChoices(pick, screenChoices(data, pick === thenPopup), pick.select.value);
         if (kept) readSavedDestination(kept, pick.noun);
-      });
+      });` : `      fillChoices(thenPick, screenChoices(data, false), thenPick.select.value);
+      fillChoices(thenPopup, screenChoices(data, true), thenPopup.select.value);`}
     }
     function showThen(quote, shared) {
       var block = root.querySelector('[data-l4-then]');
@@ -358,7 +357,7 @@ ${savedDestinationScript}
         var choices = prices ? priceChoices(data.offers) : kind === 'copy' ? secretChoices(data.secrets || [])
           : screenChoices(data, kind === 'popup_open');
         var selected = pick.select.value;
-        var kept = fillChoices(pick, choices, selected, kind === 'go_to' && !quote.editing);
+${v2 ? `        var kept = fillChoices(pick, choices, selected, kind === 'go_to' && !quote.editing);
         if (kept && (kind === 'go_to' || kind === 'popup_open')) {
           readSavedDestination(kept, pick.noun).then(function (deleted) {
             if (request !== revision || pick.select.value !== selected) return;
@@ -375,7 +374,13 @@ ${savedDestinationScript}
               message(note, 'The saved screen is unavailable in this preview. Choose a different screen to change the destination.');
             }
           });
+        } else {` : `        var missing = kind === 'go_to' && selected && !choices.some(function (choice) { return choice.value === selected; });
+        if (missing) {
+          fillChoices(pick, choices, quote.editing ? '' : selected, !quote.editing);
+          message(note, quote.editing ? 'Choose another screen in this quote for this button.'
+            : 'The saved screen is unavailable in this preview. Choose a different screen to change the destination.');
         } else {
+          fillChoices(pick, choices, selected);`}
           message(note, choices.length ? '' : pick.empty);
           if (kind === 'copy') secretHint.hidden = !!choices.length;
         }

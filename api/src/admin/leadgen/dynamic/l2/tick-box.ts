@@ -92,7 +92,7 @@ function linkedHtml(): string {
     </template>`;
 }
 
-const linkedScript = String.raw`${controls}
+const linkedScript = (v2: boolean) => String.raw`${controls}
   // Match l2/shared/linked-words.ts, including site paths and the check on the parsed address.
   function isSafeLinkUrl(url) {
     if (typeof url !== 'string' || url.trim() !== url || /[\u0000-\u001f\u007f\\]/.test(url)) { return false; }
@@ -111,8 +111,7 @@ const linkedScript = String.raw`${controls}
     return (window.location && new URLSearchParams(window.location.search).get('quote_id')) || '';
   }
 
-${savedDestinationScript}
-  function popupOptions(select, screens, selected) {
+${v2 ? savedDestinationScript + "\n" : ""}  function popupOptions(select, screens, selected) {
     function add(value, label) {
       var option = document.createElement('option');
       option.value = value;
@@ -126,9 +125,9 @@ ${savedDestinationScript}
     });
     select.value = selected;
     if (selected && select.value !== selected) {
-      var kept = add(selected, 'Saved pop-up');
+${v2 ? `      var kept = add(selected, 'Saved pop-up');
       kept.disabled = true;
-      readSavedDestination(kept, 'pop-up');
+      readSavedDestination(kept, 'pop-up');` : `      add(selected, 'Saved pop-up').disabled = true;`}
       select.value = selected;
     }
   }
@@ -260,5 +259,5 @@ export const groups: DynInspectorGroup[] = [
   { lane: "l2", key: L2_KEYS.tickBox, target: { kind: "component", forTypes: ["TwoButtonYesNo"] },
     tab: "content", title: "Tick box", html: tickHtml, script: tickScript },
   { lane: "l2", key: L2_KEYS.linkedWords, target: { kind: "component", forTypes: ["TwoButtonYesNo", "TextBlock"] },
-    tab: "content", title: "Linked words", html: linkedHtml, script: linkedScript },
+    tab: "content", title: "Linked words", html: linkedHtml, script: linkedScript(false), v2Script: linkedScript(true) },
 ];
