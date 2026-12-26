@@ -2345,7 +2345,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     numberMarks = numberSession && { touched: new Set(numberSession.state.touched), paired: Object.assign({}, numberSession.paired) };
   });
   function finishNumber(event) {
-    if (event.target !== numberBox || !unfinished(numberBox)) return;
+    if (numberBox) return;
     if (event.type === 'change') event.stopPropagation();
     numberBox.value = numberWas;
     numberBox.dispatchEvent(new Event('input', { bubbles: true }));

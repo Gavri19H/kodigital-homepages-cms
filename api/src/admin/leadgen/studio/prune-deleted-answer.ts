@@ -8,7 +8,7 @@ export const PRUNE_DELETED_ANSWER = `  function pruneDeletedAnswer(record, choic
       delete node.props.dyn[group];
       if (!Object.keys(node.props.dyn).length) delete node.props.dyn;
     }
-    if (record.props && record.props.dyn) delete record.props.dyn.after_answer; var key = String(choice.value), options = dyn(record);
+    var key = String(choice.value), options = dyn(record);
     var props = record.props || {}, multi = record.type === 'MultiChoiceCardGroup';
     function matches(value) { return multi ? value === choice.value : String(value) === key; }
     if (!record.choices.some(function (row) { return matches(row.value); })) {
