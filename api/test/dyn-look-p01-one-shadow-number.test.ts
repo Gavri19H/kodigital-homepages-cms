@@ -66,8 +66,9 @@ it("neighbours stay: fill, corners and another width's shadow", () => {
   expect(looks(next, "part", "info_card")).toEqual({ ...looks(s, "part", "info_card"), ...Object.fromEntries(Object.entries({ ...md, [keys[1]!]: 7 }).map(([k, v]) => [k + "@phone", v])) });
   expect(press(next, "info_card", "part", { [keys[1] + "@phone"]: null })).toEqual(s);
 });
-it("a single number live stored is drawn as live draws it, also after another setting is saved, until a shadow number is pressed", () => {
-  for (const [, role, scope, s] of cases) for (const key of keys) for (const end of ["", "@phone", "@desktop"]) {
+// One case per number: all five in one took 20 s here and 88 s on a slow machine of GitHub (limit 60).
+it.each(keys)("a single number live stored is drawn as live draws it, also after another setting is saved, until a shadow number is pressed: %s", key => {
+  for (const [, role, scope, s] of cases) for (const end of ["", "@phone", "@desktop"]) {
     const stored = press(s, role, scope, { [key + end]: typed[key]! }, live), before = shadows(stored, role, live);
     expect(shadows(stored, role), [role, scope, key + end].join(" ")).toEqual(before);
     expect(shadows(press(stored, role, scope, { "box.corners.all": 6 }), role)).toEqual(before);

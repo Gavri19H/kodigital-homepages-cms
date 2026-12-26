@@ -689,6 +689,7 @@ async function bootStudio(env: Env, html: string, opts: { rulesIsland?: boolean 
     readyState: "complete",
     handlers: {} as Record<string, Array<(ev?: unknown) => unknown>>,
     getElementById(id: string) { return explicitNull.has(id) ? null : byId(id); },
+    querySelector() { return null; }, // T31 looks for the tables with a Save of their own; none is in this harness
     createElement(tag: string) { return makeNode(tag); },
     createTextNode(text: string) { return { nodeType: 3, text, parentNode: null }; },
     createEvent(): never { throw new Error("createEvent unsupported in seam harness"); },

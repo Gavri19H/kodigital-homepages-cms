@@ -116,7 +116,7 @@ describe.skipIf(!hasSqlite)("an emptied number box on a part's screen", () => {
     expect(await shows(id, entry), "the box after the save").toBe(String(typed));
     if (NEEDED[id]) {
       await expect(put(id, ""), "the save is refused in words").rejects.toThrow(NEEDED[id]);
-      expect(await editor.page.getByText(NEEDED[id]!).first().isVisible(), "the page says it").toBe(true);
+      await expect.poll(() => editor.page.getByText(NEEDED[id]!).first().isVisible(), { message: "the page says it", timeout: 5000 }).toBe(true);
       expect(await stored(entry)).toEqual(full);
       expect(await shows(id, entry), "the old number is shown again").toBe(String(typed));
       return;
