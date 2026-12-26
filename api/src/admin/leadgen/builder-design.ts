@@ -196,7 +196,8 @@ body:has([data-builder])>#lg-dyn-var-picker input{font:400 13px/1.45 var(--a-fon
 [data-builder-studio] .studio-topbar .builder-context{padding:0}
 [data-builder-studio] .studio-topbar .builder-context>summary{height:100%;padding:0 12px;border-radius:6px;background:none;color:inherit;font:inherit}
 [data-builder-studio] .studio-topbar .builder-pop button{border:0}
-[data-builder-studio] .studio-topbar :is([data-preview-show],#lg-section-save){flex:none;height:29px;padding:5px 12px;border-radius:7px;font:var(--bar-chip);white-space:nowrap}
+[data-builder-studio] .studio-topbar [data-preview-show],
+[data-builder-studio] .studio-topbar #lg-section-save{flex:none;height:29px;padding:5px 12px;border-radius:7px;font:var(--bar-chip);white-space:nowrap}
 [data-builder-studio] .studio-topbar [data-preview-show]{border-color:var(--a-line)}
 [data-builder-studio] .studio-topbar .builder-context .builder-pop{left:auto;right:0}
 [data-builder-studio] .studio-topbar .builder-pop>label:has(input){display:flex;align-items:center;gap:6px}
@@ -256,11 +257,10 @@ body:has([data-builder])>#lg-dyn-var-picker input{font:400 13px/1.45 var(--a-fon
 [data-builder-studio] .builder-desk [data-toolbar-problems]{max-width:100%;overflow-wrap:anywhere;color:#C0392B}
 [data-builder-studio] .studio-canvas-controls [data-toolbar-cluster]{flex-wrap:nowrap;min-width:0}
 [data-builder-studio] .studio-canvas-controls [data-choice-value-chip]{display:block;min-width:0;max-width:120px;text-overflow:ellipsis;overflow:hidden}
-/* Keep the second line on the desk free even before a choice is selected. */
+/* Float choice tools above the canvas without shifting the phone. */
 [data-builder-studio] .builder-desk{container-type:inline-size}
 @container (max-width:680px){
- [data-builder-studio] .studio-canvas-controls{margin-bottom:30px}
- [data-builder-studio] .studio-canvas-controls [data-toolbar-cluster=choice]{position:absolute;top:33px;width:100%;justify-content:center;gap:2px}
+ [data-builder-studio] .studio-canvas-controls [data-toolbar-cluster=choice]{position:absolute;top:33px;z-index:1;width:100%;justify-content:center;gap:2px;background:var(--a-bg)}
  [data-builder-studio] .studio-canvas-controls [data-toolbar-cluster=choice] button{padding-inline:3px}
 }
 [data-builder-studio] .studio-outline{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;padding:0}
@@ -358,6 +358,8 @@ body:has([data-builder])>#lg-dyn-var-picker input{font:400 13px/1.45 var(--a-fon
  [data-builder-studio] .studio-cell-library,[data-builder-studio] .studio-cell-inspector{border:0;border-top:1px solid var(--a-line)}
  [data-builder] .builder-menu .builder-pop{position:fixed;top:12vh;left:5vw;right:5vw;width:auto;max-height:76vh}
  [data-builder-studio] .studio-cell-canvas{height:520px}
+ /* Override the shared studio's narrow-screen border reset for Phone only. */
+ [data-builder-studio] .builder-desk .studio-cell-canvas:not([data-device=desktop]){border-inline-width:6px !important;border-radius:22px !important}
  [data-builder-studio] .studio-topbar :is(.studio-back,[data-preview-show]) span{display:none}
  [data-builder-studio] .studio-topbar .builder-context .builder-pop{left:5vw;right:5vw}
  [data-builder-studio] .studio-topbar .builder-spacer{display:none}
@@ -643,7 +645,7 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder-studio] .builder-pop :is(ol,table){max-width:100%;overflow-wrap:anywhere;font-size:11px}
 [data-builder] :is([data-l1-value-button],[data-l1-format-button]){padding:2px 6px;background:#f2edff;color:#7041b7;border:0;border-radius:6px;font-size:11px}
 @media(max-width:700px){
- [data-builder-studio] .studio-topbar :is(.studio-back,[data-studio-validation-chip],[data-preview-show],#lg-section-save),
+ [data-builder-studio] .studio-topbar :is(.studio-back,[data-preview-show]),
  [data-builder-studio] .studio-topbar .builder-context>summary{padding-inline:7px}
 }
 @media(max-width:1150px){
