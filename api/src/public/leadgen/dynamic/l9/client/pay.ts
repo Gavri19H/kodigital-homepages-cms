@@ -266,11 +266,12 @@ function watchRevisedTotal(child: HTMLElement, texts: PaymentTexts | undefined, 
 }
 
 // Two Checkouts on one page sell once. A Stripe form whose Pay stands ready again is not paying.
+// Nor is one without any Pay: only an open PayPro order removes it, and never after a confirmation.
 function otherStripePays(own: HTMLElement): boolean {
   return Array.from(buyForms).some(([child, form]) => {
     if (child === own || form.provider !== "stripe" || !form.current() || !form.pending()) return false;
     const pay = child.querySelector<HTMLButtonElement>(".lg-dyn-pay-submit");
-    return !pay || pay.hidden || pay.disabled || pay.getAttribute("aria-busy") !== "false";
+    return !!pay && (pay.hidden || pay.disabled || pay.getAttribute("aria-busy") !== "false");
   });
 }
 
@@ -319,12 +320,14 @@ function trackBuyForm(child: HTMLElement, planId: string, provider: string | und
   child.addEventListener("click", event => {
     const button = (event.target as Element).closest("button,input[type=submit]");
     if (!button) return;
-    if (provider === "stripe" && button.classList.contains("lg-dyn-pay-submit") && otherStripePays(child)) {
+    const retry = button.classList.contains("lg-dyn-pay-retry");
+    // Try again can pay too. Only a form that waits for its own receipt may always ask for it.
+    if (provider === "stripe" && (retry ? !pending() : button.classList.contains("lg-dyn-pay-submit")) && otherStripePays(child)) {
       event.preventDefault();
       event.stopImmediatePropagation();
       return;
     }
-    if (!button.classList.contains("lg-dyn-pay-retry")) return start();
+    if (!retry) return start();
     // Retry can just reload the form. Only a running confirmation locks the choice.
     track();
     const before = settlements;
