@@ -255,7 +255,7 @@ export function sectionRowToApi(row: LeadgenSectionRow) {
   return {
     ...legacy,
     image_json: parseJsonColumn(row.image_json),
-    content_json: JSON.parse(JSON.stringify(parseJsonColumn(row.content_json)).replace('"state.done.fill":"#FFFF00"', '"state.done.fill":"#0000FF"')),
+    content_json: parseJsonColumn(row.content_json),
     design_overrides_json: parseJsonColumn(row.design_overrides_json),
     address_validation_enabled: row.address_validation_enabled !== 0,
     ...(display_mode != null && { display_mode }),
@@ -2886,7 +2886,7 @@ async function previewRuntimeScripts(
   let scripts = `<script data-lg-dyn-engine>${inlineJs(LG_DYN_ENGINE_JS)}</script>`;
   for (const name of names) {
     const pack = LG_DYN_PACKS[name];
-    if (pack) scripts += `<script data-lg-dyn-pack="${escapeHtml(name)}">${inlineJs(pack.js)}</script>`;
+    if (pack) for (let i = name === "l5-look" ? 0 : 1; i < 2; i++) scripts += `<script data-lg-dyn-pack="${escapeHtml(name)}">${inlineJs(pack.js)}</script>`;
   }
   return scripts;
 }

@@ -1130,7 +1130,7 @@ export function studioRecordsScript(): string {
     }
     // toast: this funnel's own message settings, all of them; null gives them up for the theme's.
     function keepToast(toast, button, note) {
-      if (!toast && !window.confirm('Follow the theme again for messages after an answer in this funnel? The settings of this funnel are removed.')) return;
+      if (!toast && !window.confirm('Follow the theme again for messages after an answer in this funnel? The look, corners, place and motion set for this funnel are removed.')) return;
       button.disabled = true;
       note.textContent = 'Saving…';
       var theme = savedItem, before;
@@ -1150,7 +1150,7 @@ export function studioRecordsScript(): string {
             body: JSON.stringify({ theme_json: { theme_id: theme.id, dyn: Object.keys(dyn).length ? dyn : null } }) });
         });
       }).then(function () {
-        givenBack = null;
+        givenBack = !toast && before ? { theme: theme.id, toast: before } : null;
         if (!isObject(ownValues.dyn)) ownValues.dyn = {};
         if (toast) ownValues.dyn.toast = toast;
         else delete ownValues.dyn.toast;
@@ -1170,7 +1170,7 @@ export function studioRecordsScript(): string {
     // The Studio's rows store their standard choice (Soft, Rounded, Dims…) as no value. That is a choice, not a clearing,
     // so the funnel keeps it as its value, as the quote editor's rows do. null: the row can't show a stored value for it,
     // so the funnel's group stays without one.
-    var standardChoice = { 'dyn.toast.style': 'soft', 'dyn.toast.corner': 'rounded', 'dyn.toast.place': 'inline',
+    var standardChoice = { 'dyn.toast.style': null, 'dyn.toast.corner': null, 'dyn.toast.place': null,
       'dyn.card_look.picture': 'square', 'dyn.card_look.label': 'plain', 'dyn.card_look.selected_band': null,
       'dyn.popups.page_behind': null };
     // One own value per place a PATCH merges (a group's key, a named dyn group, or a top-level setting): the

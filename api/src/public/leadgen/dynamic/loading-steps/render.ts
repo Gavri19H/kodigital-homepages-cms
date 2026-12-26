@@ -8,7 +8,7 @@ const fill = "var(--lg-step-fill,0%)";
 // Beats the Chart label look, which colours the percent with !important: an important rule in a layer wins over every one outside.
 // The tick keeps its own drawing; "full" = no tick, so 100% stays bold and dark too.
 const boldPercent = '<style>@layer lg-step-percent{[data-lg-step-percent] [role="progressbar"]:not([aria-valuenow="100"]) [data-lg-step-status],' +
-  '[data-lg-step-percent="full"] [data-lg-step-status]{color:var(--lg-dyn-role-text_primary,var(--lg-text))!important;font-weight:700!important}}</style>';
+  '[data-lg-none] [data-lg-step-status]{color:var(--lg-dyn-role-text_primary,var(--lg-text))!important;font-weight:700!important}}</style>';
 
 function stepTrack(look: StepsLook, ends: LoadingStepsProps["bar_ends"], thickness?: "thin" | "medium" | "thick",
   end?: LoadingStepsProps["bar_end_colour"], space = "margin-top:.375rem", px?: number): string {

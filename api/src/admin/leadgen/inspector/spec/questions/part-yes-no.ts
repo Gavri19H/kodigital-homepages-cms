@@ -54,8 +54,8 @@ const bindings: Record<ControlId, Binding> = {
   // L3-19. An explicit side_by_side reopens on the same picture as the inherited two columns.
   [control("style/look")]: {
     kind: "scalar", owner: "part", path: "props.dyn.choice_look.look", key: "K5a-13",
-    absentOption: "Side by side", seed: "drawn",
-    valueMap: choices({ "Side by side": "side_by_side", Stacked: "stacked", "Big cards": "big_cards", Pills: "pills" }),
+    
+    valueMap: choices({ "Side by side": "stacked", Stacked: "stacked", "Big cards": "big_cards", Pills: "pills" }),
   },
   // Studio's setYesNoStyle writes these bags independently (ui-section-studio.ts:13605).
   [control("yes-button/size")]: existing("props.yesStyle.size", "components/content-schema.ts:823", { valueMap: sizes }),
