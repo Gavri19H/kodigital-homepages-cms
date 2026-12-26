@@ -23,6 +23,7 @@ const kinds: [string, Partial<Order>][] = [["trial", {}], ["full", { noTrial: tr
 describe.skipIf(!hasBrowser)("probe", () => {
   it.each(kinds)("rows 1-5 %s", async (name, order) => {
     const s = await start(order);
+    await s.page.route("**/lg/auction", route => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ unfilled: true, banners_html: "", auction_result_id: "", banner_render_id: "", impressions: [] }) }));
     await s.page.locator(".lg-dyn-pay-submit:visible").first().click();
     await s.page.waitForFunction(() => (globalThis as any).document.querySelector("#lg-funnel-root")?.dataset.lgAuction === "unfilled", undefined, { timeout: 25_000 });
     await s.page.waitForTimeout(1200);
