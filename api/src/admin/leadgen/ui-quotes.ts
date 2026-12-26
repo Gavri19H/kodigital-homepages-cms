@@ -262,9 +262,9 @@ const QUOTE_TABS_SCRIPT = `
     }, 0);
   });
   // The dot behind the name: on exactly while leaving would ask. The page's own listeners give the answer; no question comes up.
-  var unsaved = top('.studio-unsaved'), changed = false; // by hand, since the last press on Save
+  var unsaved = top('.studio-unsaved'), changed = false; // by hand, or stored by Settings' own Save, since the last press on Save
   editor.addEventListener('change', function () { changed = true; });
-  editor.addEventListener('click', function (event) { if (event.target.closest('#lg-variant-save')) changed = false; }, true);
+  editor.addEventListener('click', function (event) { if (event.target.closest('#lg-variant-save')) changed = false; else if (event.target.closest('[data-funnel-settings-save]')) changed = true; }, true);
   function paintUnsaved() {
     var clean = window.dispatchEvent(new Event('beforeunload', { cancelable: true })), error = document.getElementById('lg-quote-error');
     // Taken back by hand after a refusal: what the refusal said is no longer so.
