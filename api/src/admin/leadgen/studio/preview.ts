@@ -14,9 +14,6 @@ const canvasContentCss = "body{margin:0;overflow-wrap:anywhere}.lg-image-block{m
 // "Space above and below" also decides the edge of the neighbour, and only the visitor page's script does that. The canvas runs no
 // scripts, so the editor runs that very pack on the canvas's parts: one rule, no copy. Empty where a test mocks the packs away.
 const packSource = (name: "l3-place" | "l3-stick") => (LG_DYN_PACKS[name]?.js ?? "").replace(/<\/script/gi, "<\\/script");
-// The visitor's screen: a page is never shorter, so a bar stuck to the bottom stands at the end of the screen, not under the last part.
-const screenHeight = "body{min-height:844px}@media(min-width:768px){body{min-height:900px}}";
-
 export function previewThemeChoices(
   quotes: ReadonlyArray<{ public_id: string; quote_name?: string }>,
   funnelsByQuote: Readonly<Record<string, ReadonlyArray<{ public_id: string; funnel_name?: string }>>>,
@@ -105,6 +102,7 @@ export const module = {
     .studio-root #lg-studio-canvas{overflow-x:clip;overflow-y:visible}
     .studio-root #lg-studio-canvas:not([hidden]){display:flow-root}
     .studio-root #lg-studio-canvas-frame{position:relative;left:50%;max-width:none;margin:0;transform:translateX(-50%);transform-origin:top center}
+    .studio-root #lg-studio-canvas-frame[data-canvas-frame-viewport="desktop"]{width:1280px!important}
     .studio-root #lg-studio-canvas-frame[data-canvas-frame-viewport="mobile"]{width:390px!important}
     .studio-root .studio-canvas-empty{position:static;text-align:center}
     .studio-preview-surface{position:relative;height:320px;overflow:clip}
@@ -268,6 +266,13 @@ export const module = {
         var available = pane.clientWidth - parseFloat(padding.paddingLeft) - parseFloat(padding.paddingRight);
         editorScale = available > 0 ? Math.min(1, available / frame.offsetWidth) : 1;
         frame.style.transform = 'translateX(-50%) scale(' + editorScale + ')';
+        // The editor scrolls inside the device bezel. Convert its inner height
+        // back to page pixels, keeping the visitor viewport as a lower bound.
+        minimum = Math.max(viewport === 'mobile' ? 844 : 900,
+          Math.ceil((editor.parentNode.clientHeight || 0) / editorScale));
+        doc.body.style.minHeight = minimum + 'px';
+        // A viewport-sized theme must be able to shrink after a taller draft.
+        frame.style.height = minimum + 'px';
       }
       layoutPins(doc);
       spaceParts(doc);
@@ -473,7 +478,7 @@ export const module = {
         alignSelection(blocked);
         // Each free rectangle can slide up to the edge of an obstacle or the pane.
         // At each such height, scan the horizontal gaps nearest the part first.
-        function place(tag, anchor, near, picked) {
+        function place(tag, anchor, near, picked, optional) {
           tag.style.left = tag.style.top = '0px';
           var box = tag.getBoundingClientRect(), w = box.width, h = box.height;
           if (!w || !h || w > right - left || h > bottom - top) return;
@@ -498,7 +503,7 @@ export const module = {
             }
             if (corner(first, anchor.top - h) || corner(last, anchor.top - h) ||
                 corner(first, anchor.bottom) || corner(last, anchor.bottom)) return;
-            if (anchor.top >= paneTop && anchor.top <= bottom) {
+            if (!optional && anchor.top >= paneTop && anchor.top <= bottom) {
               show(first, Math.max(paneTop, anchor.top - h));
             }
             return;
@@ -540,7 +545,10 @@ export const module = {
             if (wrap && wrap.studioTarget) anchor = wrap.getBoundingClientRect();
           }
           if (picked && labels.length) {
-            labels.forEach(function (tag) { place(tag, anchor, null, true); });
+            // The wrap emits the name first. Reserve its rectangle before
+            // trying the optional size badge, which has no fallback corner.
+            place(labels[0], anchor, null, true);
+            if (labels[1]) place(labels[1], anchor, null, true, true);
             return;
           }
           var chip = part.querySelector(':scope > [data-container-chip]');
@@ -570,8 +578,8 @@ export const module = {
       // The island replaces the render region on edit. Rules in the head
       // survive that repaint and let its own height measurement shrink too.
       style.setAttribute('id', 'studio-canvas-fit');
-      style.textContent = ${JSON.stringify(canvasContentCss + screenHeight + phoneCountryCss)} +
-        '#lg-studio-canvas-render{margin:0 auto}#lg-studio-canvas-render>.lg-preview{min-height:320px}' +
+      style.textContent = ${JSON.stringify(canvasContentCss + phoneCountryCss)} +
+        '#lg-studio-canvas-render{margin:0 auto}' +
         // The canvas's own drawing makes a stuck part sticky, in a sheet it writes again with every drawing. The page's script decides here.
         '[data-lg-stick-fixed][data-lg-stick-fixed]{position:fixed!important}' +
         // A pinned Continue gets no script here. On the page that script lifts its screen over the footer (l3/client/stick.ts).
@@ -592,7 +600,7 @@ export const module = {
             return record.addedNodes.length + record.removedNodes.length === 1 &&
               (record.addedNodes[0] || record.removedNodes[0]).studioTarget;
           })) return;
-          if (!editor.hidden) { editImages(doc); layoutPins(doc); spaceParts(doc); stickParts(doc); }
+          if (!editor.hidden) { editImages(doc); fitFrame(editorFrame); }
         }).observe(doc.getElementById('lg-studio-canvas-render'), { childList: true });
       }
       if (doc.fonts) doc.fonts.addEventListener('loadingdone', fitCanvas);
@@ -603,14 +611,8 @@ export const module = {
       editorFrame.addEventListener('load', fitEditorDocument);
     }
     if (window.ResizeObserver) {
-      var lastPaneWidth;
-      new window.ResizeObserver(function (entries) {
-        var width = entries[0].contentRect.width;
-        if (width !== lastPaneWidth) {
-          lastPaneWidth = width;
-          window.requestAnimationFrame(fitCanvas);
-        }
-      }).observe(surface.parentNode);
+      // A height-only resize changes the visible page even at the same scale.
+      new window.ResizeObserver(fitCanvas).observe(surface.parentNode);
       if (editorFrame) new window.ResizeObserver(closeEditorGap).observe(editorFrame);
     }
     function showScreen() {

@@ -1500,6 +1500,13 @@ const STUDIO_CANVAS_MOTION_CSS = `
 /* The canvas blocks scripts, so show pending parts without waiting for the entrance fallback. */
 [data-lg-motion="pending"]{opacity:1!important}`;
 
+// Both the initial unit and the themed page inherit the device minimum.
+// preview.ts replaces the viewport fallback with the scaled pane height.
+const STUDIO_CANVAS_HEIGHT_CSS = `
+body{min-height:100vh}
+#lg-studio-canvas-render,#lg-studio-canvas-render>:is(.lg-preview,#lg-funnel-root){min-height:inherit!important}
+`;
+
 // §6.1.4 canvas srcdoc shell (DEV-66): a COMPLETE same-origin document whose
 // body mounts the SAME #lg-studio-canvas-render region the island re-renders
 // (the island replaces the mount's markup with style + html per render — the
@@ -1525,7 +1532,7 @@ export function studioCanvasFrameSrcdoc(
     // sandbox now grants allow-scripts — the scripting grant exists ONLY so
     // Chromium delivers held-button page.mouse streams across the srcdoc
     // boundary (the operator's dead-drag root cause), never to run page script.
-    `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none'; base-uri 'none'"><style>${classic ? "" : STUDIO_CANVAS_MOTION_CSS}${SECTION_STUDIO_CANVAS_FRAME_CSS}</style></head>` +
+    `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none'; base-uri 'none'"><style>${classic ? "" : STUDIO_CANVAS_MOTION_CSS + STUDIO_CANVAS_HEIGHT_CSS}${SECTION_STUDIO_CANVAS_FRAME_CSS}</style></head>` +
     `<body><div class="studio-canvas-render" id="lg-studio-canvas-render">${studioCanvasDocument(content, design, ctx, theme, classic)}</div></body></html>`
   );
 }
@@ -5880,7 +5887,9 @@ ${ENGINE_WAY_SCRIPT}
       }
       // Cleared optional columns are omitted by the detail endpoint.
       if (actual === undefined && Object.prototype.hasOwnProperty.call(clearedSectionColumns, key)) actual = clearedSectionColumns[key];
-      return matches(sent[key], actual, before);
+      // A creation owns the entire settings object, including keys cleared
+      // since an unanswered POST. There is no opened record to compare to.
+      return matches(sent[key], actual, key === 'dyn' && 'public_id' in sent ? actual : before);
     });
   }
   function refusedFields(body) {
@@ -5963,15 +5972,18 @@ ${ENGINE_WAY_SCRIPT}
     }
     function write(body) {
       if (!savedSectionBody) { savedSectionBody = {}; }
-      // INT-M18: L1-29/L2's guard (maps only when the mapping was edited) + R1-b2's diffed save with If-Match.
-      var mapsEdited = inspectorMapsEdited(sectionEdit);
-      Object.keys(body).forEach(function (key) {
-        if ((mapPath(key) && !mapsEdited) ||
-            (options.method === 'PATCH' && JSON.stringify(body[key]) === JSON.stringify(savedSectionBody[key]))) {
-          delete body[key];
-        }
-      });
-      if (options.method === 'PATCH') {
+      if (options.method === 'POST') {
+        // A replay may find an earlier press with different settings. Include
+        // explicit defaults so its guarded correction can also clear them.
+        body = Object.assign({}, clearedSectionColumns, body);
+      } else {
+        var mapsEdited = inspectorMapsEdited(sectionEdit);
+        Object.keys(body).forEach(function (key) {
+          if ((mapPath(key) && !mapsEdited) ||
+              JSON.stringify(body[key]) === JSON.stringify(savedSectionBody[key])) {
+            delete body[key];
+          }
+        });
         // "The editor never writes a value you did not change": send only the columns that
         // differ from the section as opened. An untouched column could overwrite another
         // operator's newer edit, and the opened revision makes the server refuse a save made
@@ -6006,16 +6018,16 @@ ${ENGINE_WAY_SCRIPT}
         }
         return reply.json().then(function (saved) {
           var tag = reply.headers && reply.headers.get && reply.headers.get('ETag');
-          var confirmedStatus = reply.status === 200 && tag && tag.trim();
+          var confirmedStatus = reply.status === 200 || (!patch && reply.status === 201);
           if (!saved || typeof saved.public_id !== 'string' || !saved.public_id.trim() ||
               (state.public_id && saved.public_id !== state.public_id) || saved.error ||
-              (!confirmedStatus && (patch || reply.status !== 201))) return unconfirmed();
+              !confirmedStatus || !tag || !tag.trim()) return unconfirmed();
           var stored = typeof saved.content_json === 'string' ? JSON.parse(saved.content_json) : saved.content_json;
           if (!stored || !Array.isArray(stored.components)) return unconfirmed();
           if (!matchesSubmission(sent, saved, stored)) {
             // A repeated create returns the winning record. Only advance from a
             // known earlier press, and only with that record's revision guard.
-            var prior = !patch && confirmedStatus && creationAttempts.find(function (attempt) {
+            var prior = !patch && creationAttempts.find(function (attempt) {
               return matchesSubmission(attempt, saved, stored);
             });
             if (!prior) return unconfirmed();
@@ -6040,7 +6052,7 @@ ${ENGINE_WAY_SCRIPT}
           // Successful records may carry advisory text. The editor runs its own checks.
           delete saved.problems;
           delete saved.fields;
-          if (tag) { state.revision = tag; }
+          state.revision = tag;
           rememberMappings(saved);
           // Compare pending edits against the form as it stood at the press.
           Object.assign(savedSectionBody, authored);

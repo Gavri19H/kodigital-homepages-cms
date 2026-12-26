@@ -141,7 +141,7 @@ body:has([data-builder])>#lg-dyn-var-picker input{font:400 13px/1.45 var(--a-fon
 [data-builder] [data-insp-save-findings]{flex:1 1 100%;max-height:40vh;overflow:auto}
 [data-builder] [data-insp-live-notice] button{font-size:11px;padding:2px 6px}
 [data-builder] [data-insp-live-notice] button[data-insp-live-text]{color:inherit;padding:0;background:none;border:0}
-[data-builder] [data-insp-live-text]::after{content:" ·"}
+[data-builder] [data-insp-live-text]:has(+ [data-insp-edit-copy]:not([hidden]))::after{content:" ·"}
 /* Save asks before it changes live funnels. The question stands over the page, under Save, until it is answered. */
 [data-builder] [data-insp-live-notice]:has([data-insp-save-cancel]:not([hidden])){position:fixed;z-index:45;top:54px;right:10px;width:min(340px,calc(100vw - 20px));margin:0;padding:12px;border:2px solid #8A5A00;box-shadow:0 18px 40px rgba(20,35,60,.25),0 0 0 100vmax rgba(20,35,60,.35)}
 [data-builder] [data-insp-live-notice]:has([data-insp-save-all]:not([hidden]))::before{content:"Not saved yet. Save this for every funnel that uses it?";flex:1 1 100%;font-weight:600}
@@ -296,7 +296,7 @@ body:has([data-builder-studio]) :is(.studio-confirm,.studio-reason,[data-insp-li
 [data-builder-studio] .builder-desk:has(.studio-play-host,[data-studio-canvas][hidden]) :is([data-studio-selection-toolbar],[data-toolbar-problems]),
 [data-builder-studio] .builder-desk [data-toolbar-problems]:empty{display:none}
 [data-builder-studio] .builder-desk [data-toolbar-problems]{max-width:100%;overflow-wrap:anywhere;color:#C0392B}
-[data-builder-studio] .studio-canvas-controls [data-toolbar-cluster]{flex-wrap:nowrap;min-width:0}
+[data-builder-studio] .studio-canvas-controls [data-toolbar-cluster]{gap:4px;flex-wrap:nowrap;min-width:0}
 [data-builder-studio] .studio-canvas-controls [data-choice-value-chip]{display:block;min-width:0;max-width:120px;text-overflow:ellipsis;overflow:hidden}
 [data-builder-studio] .studio-canvas-controls [data-question-only] button:not([data-add-answer]){display:none}
 /* Keep the device switch on its own line when choice tools need the width. */
@@ -306,7 +306,7 @@ body:has([data-builder-studio]) :is(.studio-confirm,.studio-reason,[data-insp-li
  [data-builder-studio] .studio-canvas-controls .studio-canvas-switch{height:29px}
  [data-builder-studio] .studio-canvas-controls [data-studio-selection-toolbar]:where(:has([data-toolbar-cluster=choice]:not([hidden]),[data-add-question]:not([hidden]))){
    display:flex;flex:0 0 100%;flex-wrap:nowrap;min-width:0;align-items:center;justify-content:center;gap:4px 8px;background:var(--a-bg)}
- [data-builder-studio] .studio-canvas-controls [data-toolbar-cluster=choice]{gap:3px;flex-wrap:nowrap;justify-content:center}
+ [data-builder-studio] .studio-canvas-controls [data-toolbar-cluster=choice]{flex-wrap:nowrap;justify-content:center}
 }
 [data-builder-studio] .studio-outline{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;padding:0}
 [data-builder-studio] .studio-outline>:not(header,.studio-outline-tools),[data-builder-studio] [data-outline-screen-tools]{grid-column:1/-1;min-width:0}
@@ -408,7 +408,6 @@ body:has([data-builder-studio]) :is(.studio-confirm,.studio-reason,[data-insp-li
 @media(min-width:901px){
  [data-builder-studio]{height:100dvh}
  [data-builder-studio] .studio-parts [data-part-groups] details{margin-block:5px}
- [data-builder-studio] .studio-parts [data-part-groups] .studio-part-tiles{row-gap:3px}
  [data-builder-studio] .builder-grid{overflow:hidden}
 }
 @media(max-width:900px){

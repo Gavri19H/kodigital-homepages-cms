@@ -1164,6 +1164,7 @@ export async function createSectionHandler(c: AdminContext): Promise<Response> {
   // FIX 5 (03 §3.6): the success response carries the save's non-blocking
   // validation problems (frame_scope_component / duplicate_continue) so the
   // editor can surface them inline — the save itself is unaffected.
+  c.header("ETag", await sectionRevision(sectionRowToApi(row)));
   return c.json({ ...(await sectionDetailJson(c.env.DB, row)), problems: prepared.problems }, 201);
 }
 
