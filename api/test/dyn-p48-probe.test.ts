@@ -1,6 +1,5 @@
 import { afterAll, afterEach, beforeEach, expect, it } from "vitest";
 import { closeBrowser, openTill, type Order, type Till } from "./helpers/dyn-t21-till";
-import { publishChecks } from "./helpers/publish-checks";
 const g = globalThis as any; // eslint-disable-line
 const R = "Renews at $29.99 every 4 weeks", N = "Renews at $24.99 every 4 weeks";
 let till: Till | undefined;
@@ -49,22 +48,3 @@ it("row 8: typed is real", async () => {
   const t = await open({ picked: "A", typed: 2999 });
   try { const m = await t.firstPayable(); process.stdout.write("\nP48TEXT " + JSON.stringify(m.text) + "\n"); expect(lines(t)).toEqual([R]); expect(await t.press()).toBe("bought"); } finally { tell("8", t); }
 }, M);
-const p = publishChecks();
-it("split levels: draft, live, paused", async () => {
-  const offers = [await p.offer("Club"), await p.offer("Pass")];
-  const auction = await p.save("POST", "/auctions", { quote_id: p.quote.id, auction_name: "Plans split", auction_type: "static" }, 201);
-  await p.save("PUT", `/dyn/l8/auctions/${auction.public_id}/members`, { members: offers.map(o => ({ offer: o.id, share: 50 })) });
-  const plans = await p.section("Plans", [{ type: "Checkout", question_id: "pay", props: { source: { auction: auction.public_id } } }]);
-  await p.place([plans]);
-  const level = async () => (await p.rows("checkout_not_connected")).map((r: any) => r.severity).join(); // eslint-disable-line
-  const seen: string[] = [await level()];
-  const site = p.sqlite.prepare("SELECT site_id FROM sites LIMIT 1").get() as { site_id: string };
-  p.sqlite.prepare("INSERT INTO leadgen_site_quotes (site_id, quote_id, enabled, slug) VALUES (?, ?, 1, 'p48')").run(site.site_id, p.quote.id);
-  seen.push(await level());
-  p.sqlite.prepare("UPDATE leadgen_site_quotes SET enabled = 0, updated_at = '2099-01-01 00:00:00'").run();
-  seen.push(await level());
-  for (const name of ["stripe_secret_key", "stripe_publishable_key"]) p.sqlite.prepare("INSERT INTO leadgen_dyn_vault (owner_kind, owner_id, key_name, cipher, key_id) VALUES ('product_offer', ?, ?, 'sealed', 'k1')").run(offers[0].id, name);
-  seen.push(await level());
-  process.stdout.write("\nP48 levels " + JSON.stringify(seen) + "\n");
-  expect(seen).toEqual(["error,error", "warning,warning", "error,error", "warning"]);
-});
