@@ -207,11 +207,18 @@ export const module: StudioModule = {
     ${checkListScript}
     ${SAVE_FETCH}
     // before: the refusals an edit took off the list. They come back when the check after it doesn't answer.
-    var before = [], older = false;
+    var before = [];
     var checks = { rows: [], found: [], wait: document.querySelector('[data-studio-check-panel]') ? 'Checking…' : '',
       all: function () {
+        var checkouts = [];
+        (function walk(nodes) {
+          (nodes || []).forEach(function (node) {
+            if (node.type === 'Checkout') checkouts.push(node.question_id);
+            walk(node.children);
+          });
+        }((studio.state().content || {}).components));
         return checkList(checks.rows.filter(function (row) { return row.level === 'block'; }),
-          checks.rows.filter(function (row) { return row.level !== 'block'; }), checks.found, studio.state().public_id);
+          checks.rows.filter(function (row) { return row.level !== 'block'; }), checks.found, studio.state().public_id, checkouts);
       },
       // What is still open: '' once both checks have answered.
       state: function () { return idleText === LOST || checks.wait === LOST ? LOST : idleText === 'No issues' ? checks.wait : idleText; },
@@ -1996,7 +2003,7 @@ export const module: StudioModule = {
       if (!topChip) return;
       var rows = checks.all();
       var count = rows.filter(function (row) { return row.here && row.level === 'block'; }).length;
-      var left = older || rows.some(function (row) { return row.level !== 'ok'; });
+      var left = rows.some(function (row) { return row.level !== 'ok'; });
       var text = count ? count + (count === 1 ? ' issue' : ' issues') : checks.state() || (left ? 'Open Checks' : 'No issues');
       // ✓ only after both checks have answered and found nothing to fix, in the whole funnel.
       topChip.textContent = count ? 'Checks (' + count + ')' : text === 'No issues' ? 'Checks ✓' : 'Checks';
@@ -2050,7 +2057,6 @@ export const module: StudioModule = {
           if (revision !== version) return;
           var fine = response.status === 200 && body.ok === true;
           if (!fine && (response.status >= 500 || !body.fix_url && !Object.keys(body.fields || {}).length)) throw new Error();
-          older = !fine && !!body.fix_url;
           checked = fine ? [] : refusalIssues(body, JSON.parse(contentJson));
           before = [];
           idleText = 'No issues';
@@ -2121,7 +2127,6 @@ export const module: StudioModule = {
       pendingSave = null;
       // Refused without a field: the list stays as it is and the check goes on.
       if (detail.fix_url || detail.status >= 500 || !Object.keys(detail.fields || {}).length) {
-        if (detail.fix_url) older = true;
         if (editedSinceSave) scheduleCheck(state.public_id);
         return;
       }

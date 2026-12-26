@@ -22577,7 +22577,7 @@ ${inspector ? `  // The one line under the bar for a Save that was not taken. An
     if (res.status === 412) { return 'Changed in another window. Copy your change, reload, then save again.'; }
     if (res.status >= 500) { return 'Save not confirmed. Try again.'; }
     if (body.fields && body.fields.section_name) { return 'Section name missing. Enter a name.'; }
-    return body.fields && body.error !== 'Validation failed' ? body.error : 'Not saved. Try again.';
+    return 'Not saved. Try again.';
   }
 ` : ""}  var saveBtn = document.getElementById('lg-section-save');
   if (saveBtn) {

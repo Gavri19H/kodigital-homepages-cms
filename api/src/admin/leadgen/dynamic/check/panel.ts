@@ -14,22 +14,22 @@ export const CHECKS_LOST = "Checks not loaded. Press Check again.";
 
 /** The one list behind the number on Checks (studio/outline.ts) and the menu below. blocks and hints are this screen's own; found is
  *  the publish check's answer for every funnel that holds it. Each row gets said (its words here), here, level, old and offer. */
-export const checkListScript = String.raw`function checkList(blocks, hints, found, section) {
+export const checkListScript = String.raw`function checkList(blocks, hints, found, section, checkouts) {
     var OLD = 'Old finding on a live funnel: ', seen = Object.create(null), failed = false;
     function bare(row) { var text = String(row.message); return text.indexOf(OLD) === 0 ? text.slice(OLD.length) : text; }
     function said(row) {
       if (row.field === 'section_name') return 'Section name missing. Enter a name.';
       if (row.rule === 'email_identity_before_checkout') return "Buyers can't pay. Add an email question before the checkout.";
       if (/^live_change\.version\./.test(row.key || '')) return 'No visitors yet. Check its screens before it goes live.';
-      if (/^“[^”]*\bdyn:[^”]*” is not a known value/.test(bare(row))) return 'This value is gone. Pick another.';
+      if (/^“(?:dyn|calc|timer|ready|answer):[^”]*” is not a known value/.test(bare(row))) return 'This value is gone. Pick another.';
       // What tells two of these apart stands first; the title keeps the whole sentence.
       var coupon = row.rule === 'price_list_coupon' && /^Price list "(.*)" in (.*) has no coupon ID for (.*?): buyers/.exec(bare(row));
       if (coupon) return coupon[3] + ': no coupon ID in ' + coupon[1] + ', ' + coupon[2];
       return (row.choice ? row.choice + ' — ' : '') + bare(row) + (row.theme_context ? ' · ' + row.theme_context : '');
     }
-    // Said by both sides = one row. What blocks saving stays; a hint gives way to the finding, which knows its level.
+    // Said by both sides = one row. What blocks saving stays and takes one finding away; a hint gives way to the finding, which knows its level.
     function twin(row) {
-      return function (other) { return bare(row) === bare(other) && (!row.qid || !other.qid || row.qid === other.qid); };
+      return function (other) { return bare(row) === bare(other) && (row.qid || null) === (other.qid || null); };
     }
     function mine(row) { return row.section ? row.section === section : !row.quote; }
     function offer(row) {
@@ -39,7 +39,7 @@ export const checkListScript = String.raw`function checkList(blocks, hints, foun
     }
     var own = found.filter(mine);
     var rows = blocks.concat(hints.filter(function (row) { return !own.some(twin(row)); })).map(function (row) { return [row, true]; })
-      .concat(found.filter(function (row) { return !mine(row) || !blocks.some(twin(row)); }).map(function (row) { return [row, mine(row)]; }));
+      .concat(found.map(function (row) { return [row, mine(row)]; }));
     var list = [];
     rows.forEach(function (pair) {
       var row = pair[0];
@@ -53,6 +53,16 @@ export const checkListScript = String.raw`function checkList(blocks, hints, foun
       seen[line.id] = line;
       list.push(line);
     });
+    blocks.forEach(function (block) {
+      var same = twin(block), at = list.findIndex(function (line) { return line.here && line.quote && same(line); });
+      if (at >= 0) list.splice(at, 1);
+    });
+    // The same words about two checkouts: which one stands first.
+    list.map(function (line) {
+      return line.here && !line.offer && checkouts && checkouts.indexOf(line.qid) >= 0 && list.some(function (other) {
+        return other.here && !other.offer && other.said === line.said && other.qid !== line.qid;
+      });
+    }).forEach(function (twice, i) { if (twice) list[i].said = 'Checkout ' + (checkouts.indexOf(list[i].qid) + 1) + ': ' + list[i].said; });
     if (failed) list.unshift({ failed: true, here: false, level: 'warning', said: "One check didn't run. Press Check again.", id: 'failed' });
     return list;
   }`;
