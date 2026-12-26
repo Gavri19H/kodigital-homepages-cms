@@ -84,9 +84,6 @@ for (const width of [1280, 390]) describe(`T46.1 at ${width}`, () => {
  const o = new MutationObserver(l => { for (const m of l) if ([...m.addedNodes].some(x => x.querySelector && (x.matches('[data-outline-row]') || x.querySelector('[data-outline-row]')))) { n++; if (out.length < 12) out.push(Math.round(performance.now() - t0) + ' ' + m.target.tagName + '.' + m.target.className + ' ' + JSON.stringify(m.target.dataset)); } }); o.observe(d.body, { childList: true, subtree: true });
  const f = () => { frames++; if (performance.now() - t0 < 3000) requestAnimationFrame(f); else { o.disconnect(); r({ n, frames, out, sizes: [...d.querySelectorAll('[data-outline-row=part]')].map(e => { const b = e.getBoundingClientRect(); return [Math.round(b.x), Math.round(b.y), Math.round(b.width), Math.round(b.height)].join() }), fs: [...d.querySelectorAll('[data-outline-row=part]')].map(e => e.textContent.slice(0, 14)) }); } }; f(); })`)));
       const pick = async (kind: RegExp, nth: number) => { try { await layers(p).filter({ hasText: kind }).nth(nth).click({ timeout: 4000 }); } catch (e) { await watch('stuck'); await p.mouse.move(5, 5); await watch('mouse away'); await p.screenshot({ path: `${process.env.HAND_PICTURES}/stuck-${width}.png` }); throw e; } await p.waitForTimeout(300); };
- for (const n of ['pointerdown','mousedown','focusout','change','focusin','pointerup','mouseup','click','dragstart','pointercancel']) addEventListener(n, e => say(n + ' ' + e.target.tagName + '.' + (e.target.title || e.target.className || e.target.parentElement?.title || '').slice(0, 30)), true);
- new MutationObserver(l => say('mut ' + l.length + ' ' + [...new Set(l.map(m => m.target.tagName + '.' + String(m.target.className).slice(0, 25)))].slice(0, 6).join(','))).observe(document.querySelector('aside,[role=complementary]') || document.body, { childList: true, subtree: true }); })()`);
-const b = await layers(p).filter({ hasText: kind }).nth(nth).boundingBox(); await p.mouse.click(b!.x + 20, b!.y + b!.height / 2); await p.waitForTimeout(1500); console.log('T46 ev', JSON.stringify(await p.evaluate('window.__ev')), JSON.stringify(await names(layers(p))), await layers(p).evaluateAll((l: any[]) => l.map(e => e.getAttribute('aria-pressed') + '/' + e.closest('[data-outline-qid]').dataset.outlineQid).join(' '))); }); await p.waitForTimeout(300); };
       await pick(/^Yes \/ No/, 0);
       for (const part of ["part-bars-chart", "part-bars-chart"]) {
         await add(part);
@@ -102,11 +99,9 @@ const b = await layers(p).filter({ hasText: kind }).nth(nth).boundingBox(); awai
         await field.selectOption({ label: "Ready?" }); await p.waitForTimeout(300);
         const value = inspector(p).getByLabel(/^(Condition|Boolean) value$/).filter({ visible: true }).first();
         if (await value.evaluate((e: any) => e.tagName) === "SELECT") await value.selectOption({ label: answer }); else { await value.fill(answer); await value.press("Tab"); }
-        await p.waitForTimeout(500);
+        await watch('after rule');
         const says = clean(await summary(p).innerText());
         if (!new RegExp(`Ready\\? is ${answer}`).test(says)) throw new Error(`set-up: ${kind} ${nth} says ${says}`);
-        const redraws = await p.evaluate(`new Promise(r => { let n = 0; const o = new MutationObserver(l => { n += l.length ? 1 : 0; }); o.observe(document.querySelector('[data-outline-row=part]').closest('ul').parentElement, { childList: true, subtree: true }); setTimeout(() => { o.disconnect(); r(n); }, 3000); })`);
-        console.log("T46 redraws of Layers in 3 s", redraws, JSON.stringify(p.sent.slice(-6).map(x => x.path)), JSON.stringify(p.said));
       }
       await save(p);
     } catch (e) { console.log(`T46 set-up stood at\n${(await p.locator("body").ariaSnapshot().catch(() => "")).slice(0, 5000)}`); throw e; }
