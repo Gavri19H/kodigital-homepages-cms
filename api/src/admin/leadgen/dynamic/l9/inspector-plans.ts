@@ -865,7 +865,7 @@ export const PLAN_CARDS_WIDGET_SCRIPT = String.raw`(function () {
     var host = surface(view, 'content/order');
     ['As listed above', 'Drag to reorder'].forEach(function (label, index) {
       button(host, label, function () {
-        if (view.drag === !!index) { if (index) { view.order = view.rows.map(function (row) { return row.key; }).reverse(); view.orderEdited = true; drawRows(view); } return; }
+        if (view.drag === !!index) return;
         view.drag = !!index;
         if (!view.drag && view.order) { view.order = null; view.orderEdited = true; touch(view); }
         drawRows(view);
@@ -1129,7 +1129,7 @@ export const PLAN_CARDS_WIDGET_SCRIPT = String.raw`(function () {
       var next = natural.slice(i + 1).find(function (value) { return result.indexOf(value) !== -1; });
       result.splice(next === undefined ? result.length : result.indexOf(next), 0, key);
     });
-    if (view.orderEdited) {
+    if (view.orderEdited && view.order) {
       var order = view.order || natural;
       var known = result.filter(function (key) { return natural.indexOf(key) !== -1; });
       known.sort(function (a, b) { return order.indexOf(a) - order.indexOf(b); });
