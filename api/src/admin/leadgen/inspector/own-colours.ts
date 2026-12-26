@@ -140,7 +140,7 @@ export const ownColoursScript = `
         hex = hex.trim().toLowerCase();
         if (/^[a-f0-9]{6}$/.test(hex)) hex = '#' + hex;
         if (!/^#[a-f0-9]{6}$/.test(hex)) {
-          note.textContent = 'Enter six hex digits, for example #005CAB.';
+          note.textContent = compact ? 'Write it like #005CAB' : 'Enter six hex digits, for example #005CAB.';
           return;
         }
         note.textContent = '';

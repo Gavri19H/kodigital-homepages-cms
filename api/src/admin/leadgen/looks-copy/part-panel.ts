@@ -33,7 +33,8 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
   function everyday(entry: string, tab: string, name: string) {
     if (tab === "Content") return /^(Saves to|Required|Must be answered|Question label|Question|Questions|Answers|Saved as|Units|Lowest|Highest|Boxes|Address boxes|First name|Last name|Left column|Right column|Plans shown|Visitor picks|Answers come from|Asks for|Ask for|Tick box text|Headline|Subheadline|Text|Kind|Number|Picture|Show|Left picture.*|Right picture.*|Rows|Items|Inside|Slides|Steps|Fills|Starts at|Ends at|Bars|Loop words|Centre word|Value|Stars|Reviews|Timer|Message per answer|Hidden text|Stages|Offer from|Fields|.* link|Older parts|Older types|Action|Label)$/i.test(name)
       || entry === "part-zip" && name === "Placeholder";
-    if (tab === "Animation") return /^(Entrance|Loop|Count up|Count up from|Count from|Count time|Count-up.*|Several numbers|Takes|Each bar takes|All bars take|Slide change|Auto-play every|Slides move|Slide change takes|Bars fill|Line draws)$/i.test(name);
+    if (tab === "Animation") return /^(Entrance|Loop|Count up|Count up from|Count from|Count time|Count-up.*|Several numbers|Takes|Each bar takes|All bars take|Total time|Slide change|Auto-play every|Slides move|Slide change takes|Bars fill|Line draws)$/i.test(name);
+    if (entry === "part-trust" && /^(Background colour|Box colour)$/.test(name)) return true;
     if (entry === "part-card") return /^(Background|Card colour|Strength|Border|Shadow|Corners|Position|Alignment)$/i.test(name);
     if (entry === "part-button") return /^(Look|Width|Position|Corners)$/i.test(name);
     if (/^part-(choice|picture-answers|multi-select|car)$/.test(entry)) return /^(Answers per row|Answer height|Answer pictures|Picture placement|Picture place)$/i.test(name)
@@ -43,6 +44,7 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
     return /^(Look|Number size|Exact number size|Value shown|Card around it|Space between questions|Space between boxes|Height|Columns on phones|Direction|Split|Navigation|Title size|Stick to|Background|Bar colour|Ring thickness|Line shape|Area fill|Colour|Shape|Track|Star colour|Layout|Digits look|Labels|Cover colour|Pop-up buttons|Tabs look|Plans look|Summary look|Button colour|Button width|Field look|Badge look|Alignment)$/i.test(name)
       || /^part-(email|free-text)$/.test(entry) && /^(Box fill|Corners|Box corner radius)$/.test(name);
   }
+  const contentFolds = ["Display settings", "Answer units", "Answer message"];
   function prepare(panel: any) {
     if (!panel || panel.partPrepared) return;
     panel.partPrepared = true;
@@ -95,7 +97,7 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
         const caption = control.querySelector(":scope > .form-label,:scope > label > .form-label,:scope > summary");
         const name = (caption?.firstChild?.textContent || "").trim();
         if (control === steps && steps.heightWidget) continue;
-        if (type === "Content" && (name === "Answer units" || name === "Display settings")) {
+        if (type === "Content" && contentFolds.includes(name)) {
           control.open = false;
           continue;
         }
@@ -109,7 +111,10 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
             continue;
           }
         }
-        const common = everyday(entry, type, name) || /\/(how-it-appears|keeps-drawing-attention|text|first-name|last-name|count-up-when-shown|left-column|right-column|plans-shown|visitor-picks)$/.test(control.dataset.inspGroup || control.dataset.inspControl);
+        const fieldId = control.dataset.inspControl;
+        const common = everyday(entry, type, name)
+          || ["part-car/style/answers-per-row", "part-car/style/on-phones", "part-trust/content/badges", "part-trust/style/box-colour"].includes(fieldId)
+          || /\/(how-it-appears|keeps-drawing-attention|text|first-name|last-name|count-up-when-shown|left-column|right-column|plans-shown|visitor-picks)$/.test(control.dataset.inspGroup || control.dataset.inspControl);
         if (common && control.tagName === "DETAILS" && /^(Answer pictures|Units)$/.test(name)) {
           const keep = name === "Units" ? "Units" : "Place";
           for (const child of Array.from<any>(control.children)) {
@@ -126,7 +131,7 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
       }
       if (type === "Content") {
         const more = tab.querySelector(':scope > [data-part-fold="More"]');
-        for (const name of ["Answer units", "Display settings"]) {
+        for (const name of contentFolds) {
           const group = Array.from<any>(tab.querySelectorAll("[data-insp-group]")).find(g => g.querySelector("summary")?.textContent === name);
           if (group) {
             group.open = false;
@@ -417,6 +422,8 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
       }
       const tab = motion ? animation : style;
       const common = ((!!id || names.has(row)) && everyday(entry, tab.dataset.inspTab, name))
+        || entry === "part-trust" && (key === "box.fill.colour" || name === "Background colour")
+        || entry === "part-car" && key === "place.columns"
         || /\/(answer-height|answers-per-row)$/.test(id) || (entry === "part-card" && data.role === "info_card" && key === "place.align")
         || key === "motion.in.type" || key === "motion.loop.effect" || key.startsWith("motion.count.");
       if (entry === "part-card" && key === "place.align" && data.role !== "info_card" && label) label.textContent = "Element alignment";

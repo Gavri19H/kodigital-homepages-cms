@@ -109,6 +109,8 @@ export const inspectorLayoutScript = `(function () {
       if (select.selectedIndex !== picked) select.selectedIndex = picked;
     }
     var listNames = {
+      'Stuck to the top':'Stuck on top', 'Stuck to the bottom':'Stuck below',
+      'Bold, in a theme colour':'Bold, coloured',
       'Shuffled for each visitor': 'Shuffle per visitor', 'Story bars at the top': 'Story bars',
       'Ring starts full, only the number counts':'Ring starts full',
       'An exit price list applies':'Use exit prices', 'A discount code applies':'Discount code',
@@ -145,8 +147,14 @@ export const inspectorLayoutScript = `(function () {
           (group.inspList ? b.style.display !== 'none' : !gone(b));
       });
       var owner = group.closest('[data-insp-control]');
-      // Story bars and dots have independent values. Let the original
-      // widget handle its Nothing action and keep existing combinations.
+      // The original widget derives Nothing when both switches are off.
+      if (owner && owner.dataset.inspControl === 'part-story/style/shows-progress-with') {
+        list = list.filter(function (button) {
+          if (choiceText(button) !== 'Nothing') return true;
+          button.hidden = true;
+          return false;
+        });
+      }
       var several = owner && ['part-story/style/shows-progress-with','part-story/action/visitor-can','part-timer/content/show',
         'part-reviews/content/each-review-also-has/fields','part-loading-steps/style/while-filling-when-done'].includes(owner.dataset.inspControl);
       if (group.matches('[data-insp-several]') || several || owner && owner.matches('[data-insp-control$="/hide-the-line-while"]') || list.map(choiceText).join('|') === 'Plans|Order summary|Payment') {
@@ -400,7 +408,7 @@ export const inspectorLayoutScript = `(function () {
       }
       var screen = select.dataset.screenRole;
       var head = screen && select.closest('tr').querySelector('th');
-      var heading = screen === 'card_background' ? 'Cards and pop-ups' : roles[screen];
+      var heading = roles[screen];
       if (head && heading && head.textContent !== heading) head.textContent = heading;
       var key = select.value || box.dataset.inherited || screen || select.dataset.inspInheritedColour;
       var option = select.options[select.selectedIndex];
@@ -428,7 +436,9 @@ export const inspectorLayoutScript = `(function () {
         spot.setAttribute('data-look-spot', '');
         box.prepend(spot);
       }
-      if (!/^#[0-9a-f]{3,8}$/i.test(colour || '')) colour = theme[role] || theme.text_primary || '#1A1F36';
+      if (!/^#[0-9a-f]{3,8}$/i.test(colour || '')) {
+        colour = theme[role] || (box.closest('[data-look-key*="shadow"]') ? '#FFFFFF' : theme.text_primary || '#1A1F36');
+      }
       colour = colour.replace(/^#([0-9a-f])([0-9a-f])([0-9a-f])$/i, '#$1$1$2$2$3$3');
       if (spot.type === 'color') {
         if (spot.value !== colour.slice(0,7).toLowerCase()) spot.value = colour.slice(0,7);
@@ -446,6 +456,9 @@ export const inspectorLayoutScript = `(function () {
       'Label in the second unit (':'Second label (', 'Line under the name':'Second line',
       'Discount while a timer runs':'Timed sale price', 'Mask input':'Hide typing',
       'Hide what the visitor types (passwords)':'Hide typing', 'Show answer hints':'Small lines',
+      'Show each answer’s small line under its label':'Small lines',
+      'Message when the answer is valid':'Message', 'Message (can use answers)':'Message',
+      'Bold, in colour':'Bold, coloured', 'All bars take':'Total time',
       'total time ms':'Total time', 'Total time ms':'Total time',
       '-sm':'Minus small', '-md':'Minus medium', '-lg':'Minus large',
       'Make answer comes from':'Make source', 'Year answer comes from':'Year source',
@@ -469,7 +482,7 @@ export const inspectorLayoutScript = `(function () {
       var state = studio && studio.state && studio.state();
       var palette = state && state.design_overrides && state.design_overrides.palette || {};
       entry.querySelectorAll('[data-studio-colour],[data-look-control=colour]').forEach(function (box) { colourBox(box, palette); });
-      entry.querySelectorAll('option,[data-part-caption],.form-label,.studio-panel-eyebrow,legend,summary,label,th,p,button:not([data-insp-option]),[data-look-control=number]>span').forEach(function (el) {
+      entry.querySelectorAll('option,.m07-head>span,[data-part-caption],.form-label,.studio-panel-eyebrow,legend,summary,label,th,p,button:not([data-insp-option]),[data-look-control=number]>span').forEach(function (el) {
         if (el.closest('[data-studio-activity],[data-studio-vertical],[data-studio-colour],[data-look-control=colour],[data-choice-bar],[data-insp-row-elsewhere]')) return;
         Array.from(el.childNodes).forEach(function (node) {
           if (node.nodeType !== 3) return;
@@ -481,6 +494,8 @@ export const inspectorLayoutScript = `(function () {
           if (text === 'Source' && el.closest('[data-insp-control$="/answers-come-from"]') && !el.children.length) el.toggleAttribute('data-studio-explanation',true);
           if (/^(em|rem|x|number|custom)$/.test(text) && !el.closest('[data-look-control]')) return;
           var short = Object.hasOwn(wordsFor,text) ? wordsFor[text] : text;
+          if (entry.dataset.inspEntry === 'part-trust' && (text === 'Box colour' || el.closest('[data-look-key="box.fill.colour"]') && text === 'Fill colour')) short = 'Background colour';
+          if (entry.dataset.inspEntry === 'part-car' && el.matches('[data-part-caption]') && text === 'Columns') short = 'Answers per row';
           if (el.matches('[data-m07-label]') && text.startsWith('Message for ')) short = 'Message';
           if (text.startsWith('Sale price until ')) short = 'Timed sale price';
           if (text.startsWith('One plan, more settings')) short = text.replace(/^One plan, more settings(?: [(](.*)[)])?$/, function (_, plan) {
@@ -508,6 +523,20 @@ export const inspectorLayoutScript = `(function () {
       });
     }
     function studioRows(entry) {
+      // Empty target lists can be rebuilt on focus. A placeholder must never dispatch an edit.
+      entry.querySelectorAll('select[aria-label="Insert value into"],select[data-l2=after-delay],select[data-l2=after-popup]').forEach(function (select) {
+        var empty = select.querySelector('[data-studio-unset]');
+        if (select.selectedIndex < 0) {
+          if (!empty) {
+            empty = new Option('Not set', '');
+            empty.disabled = true;
+            empty.hidden = true;
+            empty.setAttribute('data-studio-unset', '');
+            select.add(empty);
+          }
+          empty.selected = true;
+        } else if (empty && !empty.selected) empty.remove();
+      });
       studioWords(entry);
       compactRows(entry);
       entry.querySelectorAll('[data-choice-bar]').forEach(function (bar) {
@@ -529,6 +558,8 @@ export const inspectorLayoutScript = `(function () {
         icon.setAttribute('aria-hidden','true');
         head.replaceChildren(icon, title);
       }
+      var heading = head && head.querySelector('b');
+      if (heading) heading.title = heading.textContent;
       entry.querySelectorAll('fieldset:has(> label > [data-l2=media-place])').forEach(function (field) {
         var bar = document.createElement('div');
         bar.setAttribute('role', 'radiogroup');
@@ -536,9 +567,13 @@ export const inspectorLayoutScript = `(function () {
         field.querySelectorAll(':scope > label').forEach(function (label) { bar.appendChild(label); });
         field.appendChild(bar);
       });
-      entry.querySelectorAll('[data-l2=after-at-once-note]>span,.form-help:not(:has(*)),.form-hint:not(:has(*)),output:not(:has(*)),[data-r6p09-nudge]').forEach(function (note) {
+      entry.querySelectorAll('[data-insp-widget-slot] p:has(a)').forEach(function (line) {
+        if (line.textContent.startsWith('No app account sign-up in ')) line.replaceChildren(line.querySelector('a'));
+      });
+      entry.querySelectorAll('p[role=status],[data-insp-widget-slot] small,[data-m03-note],[data-l2=after-at-once-note]>span,.form-help:not(:has(*)),.form-hint:not(:has(*)),output:not(:has(*)),[data-r6p09-nudge]').forEach(function (note) {
         var words = note.textContent.trim();
-        if (/^(px|items) /i.test(words) && note.matches('.form-help')) note.textContent = words.split(' ')[0];
+        if (note.closest('[data-insp-control$="/all-bars-take"]') && words.startsWith('s,')) note.textContent = 's';
+        else if (/^(px|items) /i.test(words) && note.matches('.form-help')) note.textContent = words.split(' ')[0];
         else if (/^No question part:/.test(words)) note.textContent = 'Buttons only close this pop-up';
         else if (/^Moved [-0-9]+ px/.test(words)) note.textContent = 'Offset ' + words.match(/-?[0-9]+/g).join(' × ') + ' px';
         else if (note.matches('[data-m04-height-note]') && /^[0-9]+ px[.]/.test(words)) note.textContent = words.split('.')[0];
@@ -547,10 +582,12 @@ export const inspectorLayoutScript = `(function () {
         if (words.startsWith('Move on at once needs a tap')) note.textContent = 'Needs a tap answer.';
         if (words.startsWith('Move on at once needs a question')) note.textContent = 'Needs an always visible question.';
         if (words.startsWith('Used when After an answer')) note.textContent = 'Used only when After an answer waits.';
-        if (words.includes('position is set in the Quote Builder')) note.textContent = 'Set the position in the Quote Builder.';
+        var omit = words === 'same person and style' || words === 'fills with the first hidden items' ||
+          words.startsWith('Turn on Picture changes with an answer to add pictures') ||
+          words.startsWith('· read-only · set on that part') || words.includes('position is set in the Quote Builder');
         var prose = note.matches('.form-hint,.form-help:not([role=alert],[role=status],[data-reqcond-sentence],[data-insp-rule-summary])') &&
           note.textContent.trim().split(/\\s+/).length > 6;
-        note.toggleAttribute('data-studio-explanation', prose);
+        note.toggleAttribute('data-studio-explanation', omit || prose);
       });
       entry.querySelectorAll('input[type=checkbox]').forEach(function (input) {
         var row = input.closest('[data-insp-control]');

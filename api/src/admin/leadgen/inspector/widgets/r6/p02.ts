@@ -464,6 +464,30 @@ registerInspectorWidget({
         add(choice.value, choice.label);
       });
       slot.defaultNoneSelected = !list.length;
+      if (slot.closest('[data-builder-studio] [data-insp-entry=part-multi-select]')) {
+        // Keep the original select as the only owner of the value and its None rule.
+        select.hidden = true;
+        var switches = slot.defaultSwitches;
+        if (!switches) {
+          switches = slot.defaultSwitches = document.createElement('div');
+          switches.setAttribute('data-studio-switches', '');
+          select.after(switches);
+        }
+        switches.replaceChildren();
+        Array.from(select.options).slice(1).forEach(function (option) {
+          var button = document.createElement('button');
+          button.type = 'button';
+          button.textContent = option.textContent;
+          button.setAttribute('role', 'switch');
+          button.setAttribute('aria-checked', String(option.selected));
+          button.addEventListener('click', function () {
+            option.selected = !option.selected;
+            button.setAttribute('aria-checked', String(option.selected));
+            select.dispatchEvent(new Event('change', { bubbles: true }));
+          });
+          switches.appendChild(button);
+        });
+      }
     } else {
       add(true, 'Yes'); add(false, 'No');
       select.value = list.length ? String(list[0]) : '';
