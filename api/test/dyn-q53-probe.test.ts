@@ -108,9 +108,15 @@ for (const own of [false, true]) describe(own ? "funnel" : "section", () => {
   }, 120_000);
   it("3 twice", async () => {
     const { at, a, b } = await both(); await pick(a, other, X); await pick(b, other, Y);
-    await press(a); await settle(a); b.slow = 900; if (own) { await press(b); await b.p.waitForTimeout(400); await press(b).catch(e => console.log("second press", String(e).split("\n")[0])); }
+    await press(a); await settle(a); b.slow = 900; if (own) { await press(b); await b.p.waitForTimeout(400); console.log("off", await b.p.locator("#lg-variant-save").isDisabled()); await b.p.locator("[data-insp-host-save]:visible").first().click().catch(e => console.log("second press", String(e).split("\n")[0])); }
     else { await b.p.locator("#lg-section-save").click(); await b.p.locator("[data-insp-save-all]:visible").dblclick({ delay: 60 }); } await settle(b); await b.p.waitForTimeout(1500);
     const got = await line("3", at, a, b), told = JSON.stringify(await says(b)); await end(a, b); expect.soft(told).toMatch(/Someone else/); expect(got[at1]).toBe(x);
+  }, 120_000);
+  it("3 twice, a double press on a fast server", async () => {
+    const { at, a, b } = await both(); await pick(a, other, X); await pick(b, other, Y);
+    await press(a); await settle(a);  if (own) { await b.p.locator("#lg-variant-save").dblclick({ delay: 60 }).catch(e => console.log("second press", String(e).split("\n")[0])); }
+    else { await b.p.locator("#lg-section-save").click(); await b.p.locator("[data-insp-save-all]:visible").dblclick({ delay: 60 }); } await settle(b); await b.p.waitForTimeout(1500);
+    const got = await line("3 fast", at, a, b), told = JSON.stringify(await says(b)); await end(a, b); expect.soft(told).toMatch(/Someone else/); expect(got[at1]).toBe(x);
   }, 120_000);
   it("4 held", async () => {
     const { at, a, b } = await both(); await pick(a, own ? other : "style", X); await pick(b, "corner", "Square");
