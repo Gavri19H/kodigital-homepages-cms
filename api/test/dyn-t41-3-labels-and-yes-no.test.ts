@@ -35,7 +35,7 @@ async function everywhere<A>(ed: Tab, sec: string, quote: string, slug: string, 
 }
 
 // Two open product faults; true runs their cases.
-const PILL_FILLS = false, LIST_SIDE_BY_SIDE = false;
+const PILL_FILLS = true, LIST_SIDE_BY_SIDE = true;
 describe.skipIf(!hasSqlite)("T41.3", () => {
   beforeAll(async () => {
     s = await openStage();
