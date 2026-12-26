@@ -2326,8 +2326,8 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     onInput(id);
   }
   // A number box left half typed ("1e", "-") goes back to the value it had when the person came into it,
-  // before anything reads it. A box emptied on purpose stays empty. A region rule's Priority and an offer's Order in a
-  // traffic split keep what was typed: their page sends it, and the server says what is wrong.
+  // before anything reads it. A box emptied on purpose stays empty.
+  // A region rule's Priority and an offer's Order in a split keep it: the server says what is wrong.
   var numberBox, numberWas, numberSession, numberMarks;
   root.addEventListener('focusin', function (event) {
     if (event.target.type !== 'number') return;
@@ -2338,8 +2338,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     numberMarks = numberSession && { touched: new Set(numberSession.state.touched), paired: Object.assign({}, numberSession.paired) };
   });
   function finishNumber(event) {
-    if (event.target !== numberBox || !unfinished(numberBox)) return;
-    if (numberBox.matches('[data-rule-field="priority"], [data-static-order]')) return;
+    if (event.target !== numberBox || !unfinished(numberBox) || numberBox.matches('[data-rule-field="priority"], [data-static-order]')) return;
     if (event.type === 'change') event.stopPropagation();
     numberBox.value = numberWas;
     numberBox.dispatchEvent(new Event('input', { bubbles: true }));

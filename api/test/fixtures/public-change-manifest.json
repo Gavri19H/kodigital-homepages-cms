@@ -559,7 +559,7 @@
   },
   "PATCH /api/admin/listicles/offers/:id": {
     "effect": "none",
-    "reason": "Updates offer metadata used at click time. Shell links retain the same offer ID (src/admin/listicles/offers-handlers.ts:354)."
+    "reason": "Updates offer metadata used at click time. Shell links retain the same offer ID (src/admin/listicles/offers-handlers.ts:353)."
   },
   "POST /api/admin/listicles/pages/:id/validate": {
     "effect": "none",
