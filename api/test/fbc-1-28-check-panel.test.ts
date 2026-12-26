@@ -135,10 +135,9 @@ it("opens Section › Timing for a dead end, and links other screens with the co
   db.prepare("PRAGMA query_only=ON").run();
   const ui = mount(dead.public_id);
   await vi.waitFor(() => expect(ui.row("raw_code")).toBeTruthy());
-  // T119: this screen's own finding is one line, however many quotes hold the screen, and names none of them.
+  // T119: a dead end in each of the two quotes (two keys) keeps its own line; none names its quote.
   // What another screen has stands in the closed fold that carries its funnel's name.
-  expect((await rows(dead)).filter(found => found.rule === "dead_end")).toHaveLength(2);
-  expect(ui.document.querySelectorAll('[data-check-rule="dead_end"]')).toHaveLength(1);
+  expect(ui.document.querySelectorAll('[data-check-rule="dead_end"]')).toHaveLength(2);
   const row = ui.row("dead_end");
   expect(row.textContent).not.toContain(quote.quote_name);
   expect(row.closest("[data-check-fold]")).toBeNull();
