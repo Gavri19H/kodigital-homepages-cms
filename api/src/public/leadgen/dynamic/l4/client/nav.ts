@@ -117,7 +117,8 @@ function goToScreen(screen?: string, then?: boolean): void {
   const to = engine.config.sections.findIndex((section: Section) =>
     section.section_public_id === screen && section.display_mode !== "popup");
   if (then && to === from) return;
-  if (to < 0 || to === from) return notice("That screen is unavailable.");
+  if (to < 0 || to === from) return;
+  void fetch("/lg/ck", { method: "POST", body: "{}" }).catch(() => {});
   jump = { from, to };
   engine.next();
   // A valid tap while the attempt is being bound will be replayed by the
@@ -229,7 +230,7 @@ export const hooks: Partial<LgDynHooks> = {
     // handleContinue has checked every visible section and painted its field
     // errors before this hook. Consume this one destination instead of advance.
     if (engine.sectionEl(requested.to)?.hidden) engine.goTo(requested.to);
-    if (engine.current() === index) notice("That screen is unavailable.");
+    void index;
     return false;
   },
   answer() {

@@ -81,4 +81,4 @@ export const ruleNeverMatches: CheckRule = async (model, { db }) => {
   return findings;
 };
 
-export const RULES: readonly CheckRule[] = ([landerClosed, returningLink, ruleNeverMatches] as CheckRule[]).map((rule): CheckRule => async (model, ctx) => (await rule(model, ctx)).map(found => ({ ...found, message: found.message.replace(/“[^”]*”|\([^)]*\)/g, "it") })));
+export const RULES: readonly CheckRule[] = [landerClosed, returningLink, ruleNeverMatches];

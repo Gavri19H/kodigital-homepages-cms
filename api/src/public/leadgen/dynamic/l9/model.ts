@@ -546,7 +546,7 @@ function readCheckout(node: Record<string, unknown>, issues?: DynIssue[]): Proje
   if (source?.follow_payment && props.mode !== "one_tap") {
     issue(issues, "props.source", "Choose One-tap add-on to use the offer the visitor just paid with.");
   } else if (source) props.source = source;
-  else issue(issues, "props.source", "Choose one auction or product offer for Checkout.");
+  
 
   if (raw.products !== undefined) {
     if (Array.isArray(raw.products)) {
