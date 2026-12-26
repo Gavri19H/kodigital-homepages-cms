@@ -3,6 +3,7 @@
 // scopes. The page that edits the quote passes them to the inspector (ctx.storedLookKinds, engine.ts LookHeldContext),
 // which then hides the old controls those looks hold. No stored look (every funnel before the panel) = [].
 import { getThemeRecord } from "../../../public/leadgen/designs/theme-store";
+import { frameMarkup, indexedLookOffered } from "../../../public/leadgen/look/shape";
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const parse = (text: string | null): unknown => { try { return text ? JSON.parse(text) : null; } catch { return null; } };
@@ -20,7 +21,11 @@ export async function storedLookKinds(db: D1Database, cache: KVNamespace,
   for (const row of results ?? []) {
     const theme = parse(row.theme_json);
     if (!isObj(theme)) continue;
-    if (isObj(theme.looks)) for (const kind of Object.keys(theme.looks)) kinds.add(kind);
+    // A frame picker does not take over the role's other controls (including the free-text list itself).
+    if (isObj(theme.looks)) for (const [kind, values] of Object.entries(theme.looks)) {
+      if (isObj(values) && Object.keys(values).every(key => frameMarkup(kind, key) || indexedLookOffered(kind, key, "funnel"))) continue;
+      kinds.add(kind);
+    }
     if (typeof theme.theme_id === "string" && theme.theme_id.trim()) themeIds.add(theme.theme_id);
   }
   for (const id of themeIds) {

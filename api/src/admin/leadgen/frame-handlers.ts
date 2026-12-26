@@ -62,7 +62,7 @@ import { funnelLooksOf, mergeThemeLooks } from "../../public/leadgen/look/css";
 import { MAP_ROWS, type MapRow } from "../../public/leadgen/look/map/index";
 import { frameForValidation, funnelLooksWithOldFields } from "../../public/leadgen/look/precedence";
 import { bindingHomes } from "../../public/leadgen/look/project";
-import { setField, withoutReplaced } from "../../public/leadgen/look/reader";
+import { markupRecord, setField, withoutReplaced } from "../../public/leadgen/look/reader";
 import { validateLook, type Looks } from "../../public/leadgen/look/shape";
 import {
   controls, frameLookEdits, frameReadBack, frameWithoutEchoes, holdsField, inForce, looklessChoice, settingName, shownField, takeCleared, writeFrameEdits,
@@ -422,7 +422,7 @@ async function showFrameLooks(
     else if (row.look_kind === "value" && withoutReplaced(before, saved, [row]) !== before
       && withoutReplaced(before, own, [row]) === before) themeWidth.add(row.control);
   }
-  projection["effective_frame"] = effective;
+  projection["effective_frame"] = markupRecord(effective, drawn, otherFrameRows.filter(row => row.entry === "theme-frame"));
   if (unmatched.size) projection["unmatched_presets"] = [...unmatched];
   const notes = otherFrameRows.flatMap(row => {
     const note = unmatched.size ? inForce(row, stored ?? {}, looks) : undefined;

@@ -31,6 +31,9 @@ import type { resolveActivatedFunnelByVariant } from "../resolver";
 import { resolveSavedFrameTemplateDefaultsFor } from "../resolver";
 import { getFunnelDesign } from "../designs/registry";
 import { frameSourceOf, resolveFrameComposition, resolveThemeRecordFor } from "../serve";
+import { funnelLooksOf } from "../look/css";
+import { rowsForKey } from "../look/map/index";
+import { markupRecord } from "../look/reader";
 import type { Env } from "../../../env";
 import {
   COUNTDOWN_ANIMATION_CSS,
@@ -70,6 +73,13 @@ export async function loadRedirectLook(
     const source = frameSourceOf(resolved, savedTemplateDefaults);
     const themeRecord = await resolveThemeRecordFor(e, source);
     const design = getFunnelDesign(resolved.variant.funnel_design_id);
+    // Restore only the banner setting on the funnel layer. A variant still has the final say.
+    const looks = funnelLooksOf(source.theme_json);
+    if (source.frame_config_json && looks?.info_card?.["box.redirect_corners"] != null) {
+      const frame = JSON.parse(source.frame_config_json);
+      const shown = markupRecord(frame, looks, rowsForKey("info_card", "box.redirect_corners"));
+      if (shown !== frame) source.frame_config_json = JSON.stringify(shown);
+    }
     const composition = resolveFrameComposition(source, design, themeRecord);
     const effectiveDesign = composition === null ? design : composition.effectiveTokens.design;
     const stored = composition === null ? null : (composition.frame.redirect ?? null);

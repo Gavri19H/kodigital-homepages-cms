@@ -8483,7 +8483,8 @@ function readFunnelV25State(
       state.allowSectionChrome = isRecord(compat) && compat["allow_section_chrome"] === true;
       const validation = validateFrameConfig(state.rawFrame);
       if (validation.config !== null) {
-        state.effectiveFrameConfig = effectiveFrame(validation.config, null, null, savedTemplateDefaults).frame;
+        const shown = markupRecord(validation.config, funnelLooksOf(funnel.theme_json), MAP_ROWS.filter(row => row.entry === "theme-frame"));
+        state.effectiveFrameConfig = effectiveFrame(shown, null, null, savedTemplateDefaults).frame;
       }
     }
   }

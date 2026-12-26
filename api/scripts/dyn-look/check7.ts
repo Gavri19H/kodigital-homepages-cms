@@ -21,7 +21,7 @@ import {
   type LookValue, type LookValues, type RoleDef, type StateName,
 } from "../../src/public/leadgen/look/index";
 import { lookAfterOrder } from "../../src/public/leadgen/look/css";
-import { frameDrawn } from "../../src/public/leadgen/look/shape";
+import { frameDrawn, frameMarkup } from "../../src/public/leadgen/look/shape";
 import { bindingFields, indexedField, isRowMembership } from "../../src/public/leadgen/look/binding-fields";
 import { MAP_ROWS, type MapRow } from "../../src/public/leadgen/look/map/index";
 import { bindingHomes, itemMembers } from "../../src/public/leadgen/look/project";
@@ -248,12 +248,15 @@ const markup = (prop: string, drawings: Record<string, string>, frameItem?: stri
     const value = (v.items as LookValues)[el.item];
     // An edit to one list or picture must leave its siblings as they were.
     if (value === undefined) return baseline(el, c)?.[prop] ?? "missing original item";
+    if (prop === "frame alignment" && el.role === "body_text") return String(value);
     return drawings[String(value)] ?? "unknown item drawing";
   },
 });
 const variantSpec = LOOK_SHAPE.values["place.variant"];
 const variants = typeof variantSpec === "object" ? variantSpec.enum_per_role ?? {} : {};
 const variantDrawings: Record<string, string> = {
+  brand_gradient: "brand gradient", flat: "flat background",
+  icon_text: "arrow and label", text: "label only",
   list: "circle list", cards: "tall centred card", picture_right: "right-hand picture", icon_cards: "card with icon",
   pills: "rounded pill", buttons: "plain answer button",
   no_label: "hidden step label", label: "visible step label",
@@ -377,6 +380,11 @@ export const EXPECT: Readonly<Record<string, Check>> = {
   "text.italic": one("font-style", [true, false], v => v === true ? "italic" : "normal"),
   "text.decoration": one("text-decoration-line", ["underline", "strike"], v => ({ none: "none", underline: "underline", strike: "line-through" })[String(v)] ?? String(v)),
   "text.align": one("text-align", ["right", "center"], v => String(v)),
+  "box.redirect_corners": markup("banner radius", { square: "0px", rounded: "24px" }),
+  "size.brand_logo": markup("logo height limit", { s: "24px", m: "32px", l: "48px" },
+    ".lg-frame-brand-logos .lg-logo-strip-img"),
+  "size.frame_image": markup("picture dimensions", { s: "96x96", m: "160x160", l: "240x240" },
+    ".lg-frame-image[data-image-id]"),
   "text.list_style": markup("footer list markers", {
     unordered: "bullets", ordered: "numbers", check: "check marks",
   }, ".lg-frame-region.lg-frame-footer > .lg-frame-footer2-list"),
@@ -408,11 +416,12 @@ export const EXPECT: Readonly<Record<string, Check>> = {
     with_next: "slot followed by another slot", own: "standalone part", with_next_keep: "slots kept side by side",
   }),
   "place.region": markup("position in frame or answer", {
+    top_bar: "disclosure above header", header: "disclosure in header", footer: "disclosure in footer", modal: "disclosure modal",
     in_card: "inside card", top: "above header or answer", under_header: "directly below header", above_unit: "above section",
   }),
   "place.frame_align": markup("frame alignment", {
     left: "left-aligned images", center: "centred images", right: "right-aligned images",
-  }, ".lg-frame-image[data-image-id]"),
+  }, ".lg-frame-freetext[data-free-text-id]"),
   "place.brand_slot": markup("position in frame or answer", {
     above_section: "logos between header and section", below_section: "logos between section and footer",
     above_header: "logos above header", below_footer: "logos below footer",
@@ -739,6 +748,11 @@ export function measureInPage(arg: MeasureArg): Measured[] {
   const mediaOf = (choice: DomEl) => choice.querySelector(".lg-l2-media") ??
     choice.querySelector(".lg-card-img,.lg-card-img-placeholder,.lg-card-icon");
   const frameAlign = (el: DomEl) => {
+    if (arg.role === "body_text") {
+      const blocks = Array.from(el.children).filter(shown);
+      const align = blocks.length && style(blocks[0]!, "text-align");
+      return align && blocks.every(block => style(block, "text-align") === align) ? align : "";
+    }
     // The outer region's text-align can change without moving the picture or the flex/grid logos.
     const strip = arg.role === "brand_strip" ? el.querySelector(".lg-logo-strip") : null;
     if (!shown(el) || (arg.role === "brand_strip" && !shown(strip))) return "";
@@ -790,6 +804,15 @@ export function measureInPage(arg: MeasureArg): Measured[] {
     return markers.every(m => m === markers[0]) ? markers[0] ?? "" : "mixed footer markers";
   };
   const region = (el: DomEl) => {
+    if (arg.role === "legal_text") {
+      if (!shown(el) || !el.textContent?.trim()) return "";
+      if (el.closest(".lg-frame-footer")) return "disclosure in footer";
+      if (el.closest(".lg-frame-header")) return "disclosure in header";
+      if (el.matches(".lg-frame-disclosure--modal")) return "disclosure modal";
+      const header = el.parentElement?.querySelector(".lg-frame-header");
+      const box = el.getBoundingClientRect();
+      return header && shown(header) && box.top + box.height <= header.getBoundingClientRect().top ? "disclosure above header" : "";
+    }
     // answer_media.place: a picture above the words, or a background behind the answer.
     const choice = el.closest?.("[data-lg-choice]");
     if (choice) {
@@ -922,6 +945,16 @@ export function measureInPage(arg: MeasureArg): Measured[] {
     return out;
   };
   const variant = (el: DomEl) => {
+    if (arg.role === "frame_background") {
+      const image = style(el, "background-image");
+      return !hasArea(el) ? "" : image.startsWith("linear-gradient(160deg,") ? "brand gradient" : image === "none" ? "flat background" : image;
+    }
+    if (arg.role === "back_button") {
+      const arrow = el.querySelector('span[aria-hidden="true"]');
+      const label = el.getAttribute("aria-label");
+      if (!shown(el) || !label || !el.textContent?.includes(label) || arrow?.textContent !== "←") return "";
+      return shown(arrow) ? "arrow and label" : "label only";
+    }
     if (el.matches("[data-lg-inpage-progress]")) {
       // The server placeholder already carries the option. Require the client's actual step drawing too.
       const list = el.querySelector("ol");
@@ -1056,6 +1089,14 @@ export function measureInPage(arg: MeasureArg): Measured[] {
       if (p === "part row") { css[p] = partRow(el); continue; }
       if (p === "position in frame or answer") { css[p] = region(el); continue; }
       if (p === "frame alignment") { css[p] = frameAlign(el); continue; }
+      if (p === "logo height limit") { css[p] = hasArea(el) ? style(el, "max-height") : ""; continue; }
+      if (p === "picture dimensions") {
+        const img = el.querySelector(".lg-frame-image-img");
+        const box = hasArea(img) && img.getBoundingClientRect();
+        css[p] = box ? box.width + "x" + box.height : "";
+        continue;
+      }
+      if (p === "banner radius") { css[p] = hasArea(el) ? style(el, "border-radius") : ""; continue; }
       if (p === "footer list markers") { css[p] = footerList(el); continue; }
       if (p === "drawing kind") { css[p] = variant(el); continue; }
       if (p === "picked marker") { css[p] = pickedMarker(el); continue; }
@@ -1178,7 +1219,7 @@ export function measureInPage(arg: MeasureArg): Measured[] {
     for (const el of doc.querySelectorAll(e.container ? `${e.container} ${e.selector}` : e.selector)) {
       if (!el.matches(arg.scope) && !el.closest(arg.scope)) continue;
       // Lists keep block order, including gaps in the stored indices. Pictures can move between slots.
-      const id = e.items && el.getAttribute("data-image-id");
+      const id = e.items && (el.getAttribute("data-image-id") ?? el.getAttribute("data-free-text-id"));
       const item = e.items && (id == null ? e.items[ordinal++] : e.items.find(m => m.id === id));
       const found = out.length;
       read(el, e.selector, e.pseudo, e.only, e.props, e.items && (item?.index ?? -1));
@@ -1667,6 +1708,7 @@ function elementsFor(key: string, m: Measures): Measured[] | string {
   return targets.filter(el => {
     if (el.only && !el.only.includes(key)) return false;
     if (key === "place.content_align" && el.role && frameDrawn(el.role, key)) return !!el.only;
+    if (el.role && frameMarkup(el.role, key) && (el.role === "legal_text" || el.role === "info_card")) return !!el.only;
     if (el.role && indexedField(el.role, key)?.scope === "funnel") return el.item !== undefined;
     if (key === "box.fit") return Object.hasOwn(el.css, "object-fit");
     if (key === "box.overlay.height" || key === "box.overlay.stop") return !!el.only && el.pseudo === "::before";
@@ -1702,6 +1744,11 @@ export async function checkLoad({ page, role, draw, first, predecessor, partLook
   const variantPart = arg.elements.find(e => e.only?.includes("place.variant"))?.part;
   for (const key of markupKeys) {
     const field = indexedField(role.id, key), check = checkOf(key)!;
+    if (frameMarkup(role.id, key) && (role.id === "legal_text" || role.id === "info_card")) {
+      const selector = role.id === "legal_text" ? ".lg-frame-disclosure,.lg-frame-header-disclosure,.lg-frame-footer-disclosure"
+        : ".lg-rd--banner[data-lg-rd-live] .lg-rd-box";
+      arg.elements.push({ part: "frame", selector, pseudo: "", only: [key], props: [...check.props] });
+    }
     if (field?.scope !== "funnel" || !check.frameItem) continue;
     const items = [...itemMembers(frame, field.path)].map(({ index, item }) => ({ index, id: item.id }));
     arg.elements.push({ part: "frame", selector: check.frameItem, pseudo: "", only: [key], props: [...check.props], items });
@@ -1775,12 +1822,15 @@ export async function checkLoad({ page, role, draw, first, predecessor, partLook
   const valid = (key: string, v: LookValue) => {
     const field = indexedField(role.id, key);
     if (field && !(typeof v === "object" && "items" in v)) return false;
-    const scope = field?.scope ?? (key === "box.bar_colour_mode" || (variantPart && key === "place.variant") ? "part" : "theme");
+    const scope = field?.scope ?? (frameMarkup(role.id, key) ? "funnel"
+      : key === "box.bar_colour_mode" || (variantPart && key === "place.variant") ? "part" : "theme");
     return validateLook({ [role.id]: { [stored(key)]: v } }, scope).length === 0;
   };
   const candidates = (key: string, check: Check, part?: string, option?: string) => {
     if (option !== undefined) return valid(key, option) ? [option] : [];
     let choices = key === "place.variant" ? variants[role.id] ?? [] : samplesOf(key, check);
+    if (key === "place.variant" && role.id === "frame_background") choices = ["brand_gradient", "flat"];
+    if (key === "place.variant" && role.id === "back_button") choices = ["icon_text", "text"];
     const members = frameItems(key);
     if (members) {
       const target = members[1] ?? members[0], spec = LOOK_SHAPE.values[key];
