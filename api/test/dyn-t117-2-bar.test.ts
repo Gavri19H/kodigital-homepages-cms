@@ -197,7 +197,7 @@ for (const width of [390, 1280]) describe(`T117.2 at ${width}`, () => {
     await page.reload(); await settle(page); await pick(page, "Screens", "Settings"); expect(await values(), "stored, after a reload").toContain(value);
   });
 
-  it(`T117.2 row 17 (added) ${width} the board's own fetch fails once after a new Activity: no reload, one line with Reload, the typed value stays, later the board catches up`, T, async () => {
+  for (const when of ["during", "after"] as const) it(`T117.2 row 17 (added) ${width} the board's own fetch fails once after a new Activity, a value typed ${when} it: no reload, one line with Reload, the typed value stays, later the board catches up`, T, async () => {
     const page = await other(); await choose(page);
     let loads = 0; page.on("load", () => loads++); const refused: string[] = [], seen: string[] = []; let refuse = () => {}; const typedNow = new Promise<void>(go => { refuse = go; });
     // The board's fetch is the first one after the save whose answer brings the new activity's section; only that one is held, and refused once
@@ -208,14 +208,15 @@ for (const width of [390, 1280]) describe(`T117.2 at ${width}`, () => {
       if (!has || refused.length) return route.fallback(); refused.push(path); await typedNow; return route.abort().catch(() => {}); });
     await onTop(page, "Save"); await expect.poll(activity, { message: "stored", timeout: 10_000 }).toBe(OTHER);
     for (let i = 0; i < 50 && !refused.length; i++) await page.waitForTimeout(200);
-    expect(refused.length, "the board's fetch is on its way; asked: " + JSON.stringify(seen)).toBe(1); const { value, values } = await typed(page, "row 17"); refuse();
-    await page.waitForTimeout(3000); await settle(page); say(`row 17 ${width}`, { seen, refused, all: (await all(page)).slice(0, 700) });
-    expect(loads, "no reload by itself").toBe(0); expect(await lines(page, RELOAD), "one line: " + (await all(page)).slice(0, 900)).toBe(1);
-    expect((await page.evaluate("T117.visible('body')") as string[]).filter(t => t === "Reload"), "a Reload button").toEqual(["Reload"]);
+    expect(refused.length, "the board's fetch is on its way; asked: " + JSON.stringify(seen)).toBe(1); if (when === "after") { refuse(); await page.waitForTimeout(1500); expect(await lines(page, RELOAD), "one line before a value is typed: " + (await all(page)).slice(0, 900)).toBe(1); }
+    const { value, values } = await typed(page, "row 17"); refuse();
+    await page.waitForTimeout(3000); await settle(page); say(`row 17 ${width} ${when}`, { seen, refused, all: (await all(page)).slice(0, 700) });
+    expect(loads, "no reload by itself").toBe(0); expect.soft(await lines(page, RELOAD), "one line: " + (await all(page)).slice(0, 900)).toBe(1);
+    expect.soft((await page.evaluate("T117.visible('body')") as string[]).filter(t => t === "Reload"), "a Reload button").toEqual(["Reload"]);
     await pick(page, "Screens", "Settings"); expect(await values(), "the typed value after the failed fetch").toContain(value);
     await pick(page, "Look"); await pick(page, "Screens"); await page.waitForTimeout(1500); await settle(page);
     const told = await lines(page, SAVE_FIRST); await pick(page, "Screens", "Pages"); const pages = await all(page);
-    say(`row 17 ${width} back`, { told, harbour: pages.includes("Harbour"), loads }); expect(told > 0 || pages.includes("Harbour"), "new sections, or what to save: " + pages.slice(0, 900)).toBe(true);
+    say(`row 17 ${width} ${when} back`, { told, harbour: pages.includes("Harbour"), loads }); expect(told > 0 || pages.includes("Harbour"), "new sections, or what to save: " + pages.slice(0, 900)).toBe(true);
     expect(loads, "still no reload").toBe(0); await pick(page, "Screens", "Settings"); expect(await values(), "the typed value at the end").toContain(value);
   });
 
