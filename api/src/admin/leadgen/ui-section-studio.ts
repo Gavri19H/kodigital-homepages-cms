@@ -83,7 +83,7 @@
 // subheadline_text, continue_mode, address_validation_enabled, content_json,
 // answer_maps} — answer_maps pass through untouched until the D2 §8.7 panel.
 
-import { SAVE_FETCH, SAVE_TIMEOUT } from "./save-fetch";
+import { SAVE_FETCH } from "./save-fetch";
 import { escapeHtml } from "../templates/layout";
 import { copiedName, originalName } from "../../leadgen/copy-name";
 import { embedFn } from "./embed-fn";
@@ -4991,7 +4991,10 @@ ${ENGINE_WAY_SCRIPT}
   function saveGuardJson(path, init) {
     return (init ? fetch : saveFetch)('/api/admin/leadgen/' + path, init).then(function (reply) {
       return reply.json().then(function (body) {
-        if (!reply.ok) { throw Object.assign(new Error(body.error || 'Could not check where this section is used.'), { status: reply.status, said: body.error }); }
+        if (!reply.ok || (path.endsWith('/usage') && (!body || !body.usage || !Array.isArray(body.usage.variants) ||
+            !Number.isSafeInteger(body.live_funnels) || body.live_funnels < 0))) {
+          throw Object.assign(new Error('Usage not loaded. Try again.'), { status: reply.status });
+        }
         return body;
       });
     });
@@ -5111,6 +5114,8 @@ ${ENGINE_WAY_SCRIPT}
     var status = document.querySelector('[data-insp-save-status]');
     var error = document.getElementById('lg-section-error');
     var liveCount = state.public_id ? null : 0;
+    var usageFailure = document.querySelector('[data-usage-failure]');
+    if (usageFailure) usageFailure.querySelector('button').addEventListener('click', function () { loadUsage(); });
     var usageRequest, waitingForUsage = false, approved = false, copying = false;
     function feedback(message) {
       // INT-M18b ruling: while Save is disabled (nothing changed) the status line says so.
@@ -5223,23 +5228,21 @@ ${ENGINE_WAY_SCRIPT}
         return submitInspectorSection('/api/admin/leadgen/sections/' + encodeURIComponent(body.public_id), {
           method: 'PATCH', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }
         }, fetch).then(function (reply) {
-          return reply.json().then(function (saved) {
+          return reply.json().then(function () {
             if (reply.ok) { return finishCopy(); }
-            throw new Error('The copy for this funnel was made, but your changes were not saved into it: ' +
-              (saved.error || 'Save failed').replace(/\\.$/, '') + '. Save again to keep them in the copy.');
+            throw new Error('Copy save failed.');
           });
         });
       }).catch(function (error) {
         holdPage(false);
-        if (copied) { copyRefused = error.message; loadUsage(); }
-        else if (error.status !== 409) { error.message = 'Could not make the copy. Press Edit a copy to try again.' + (error.said ? ' (' + error.said + ')' : ''); }
-        else {
+        if (copied) { copyRefused = 'Copy created. Check your changes and save again.'; loadUsage(); }
+        else if (error.status === 409) {
           // No copy (e.g. 409: only on the shared page): offer only Change it everywhere or Cancel.
           picker.hidden = copy.hidden = true;
           saveAll.hidden = !inspectorApi.canSave();
           cancel.hidden = false;
         }
-        feedback(error.message);
+        feedback(copyRefused || 'Could not make a copy. Try again.');
       });
     }
     function addCopyChoice(row) {
@@ -5270,8 +5273,8 @@ ${ENGINE_WAY_SCRIPT}
     // guard share the very same GET. No Save-time read for an untouched form.
     loadUsage = function () {
       if (!state.public_id || usageRequest) { return usageRequest; }
+      if (usageFailure) usageFailure.hidden = true;
       usageRequest = saveGuardJson('sections/' + encodeURIComponent(state.public_id) + '/usage').then(function (body) {
-        if (!Number.isSafeInteger(body.live_funnels) || body.live_funnels < 0) { throw new Error('Could not check where this section is used.'); }
         usageRows = body.usage.variants;
         usageQuoteCount = distinctUsage(usageRows, 'quote_public_id').length;
         renderScopeHeader();
@@ -5297,9 +5300,11 @@ ${ENGINE_WAY_SCRIPT}
           if (waitingForUsage) { waitingForUsage = false; studioSaveButton.click(); }
         });
       }).catch(function (error) {
-        usageRequest = null;
+        liveCount = usageRequest = null;
         waitingForUsage = false;
-        feedback(error.message);
+        justSaved = '';
+        feedback('');
+        if (usageFailure) usageFailure.hidden = false;
       });
       return usageRequest;
     };
@@ -5646,24 +5651,21 @@ ${ENGINE_WAY_SCRIPT}
       });
     }(list));
   }
-  function acceptStoredSection(sentJson, reply) {
-    return reply.clone().json().catch(function () { return {}; }).then(function (saved) {
-      var stored = typeof saved.content_json === 'string' ? JSON.parse(saved.content_json) : saved.content_json;
-      var sent = JSON.parse(sentJson), content = JSON.parse(sentJson);
-      if (!inspectorApi.acceptSavedParts) { return; }
-      inspectorApi.acceptSavedParts(JSON.parse(sentJson).components);
-      if (!stored || JSON.stringify(stored) === sentJson) { return; }
-      var node = selectedNode(), collected = node && inspectorApi.collect && inspectorApi.collect(node);
-      if (collected && collected.changed) {
-        var ref = findRef(node.question_id);
-        ref.list[ref.index] = collected.record;
-      }
-      takeStoredParts(state.content.components, sent.components, stored.components);
-      takeStoredParts(content.components, sent.components, stored.components);
-      savedSectionBody.content_json = JSON.stringify(content);
-      inspectorApi.acceptSavedParts(content.components, true);
-      if (selectedNode()) { inspectorApi.select(selectedNode()); }
-    });
+  function acceptStoredSection(sentJson, stored) {
+    var sent = JSON.parse(sentJson), content = JSON.parse(sentJson);
+    if (!inspectorApi.acceptSavedParts) { return; }
+    inspectorApi.acceptSavedParts(JSON.parse(sentJson).components);
+    if (!stored || JSON.stringify(stored) === sentJson) { return; }
+    var node = selectedNode(), collected = node && inspectorApi.collect && inspectorApi.collect(node);
+    if (collected && collected.changed) {
+      var ref = findRef(node.question_id);
+      ref.list[ref.index] = collected.record;
+    }
+    takeStoredParts(state.content.components, sent.components, stored.components);
+    takeStoredParts(content.components, sent.components, stored.components);
+    savedSectionBody.content_json = JSON.stringify(content);
+    inspectorApi.acceptSavedParts(content.components, true);
+    if (selectedNode()) { inspectorApi.select(selectedNode()); }
   }
   var saveInFlight = false, saveEnds;
   ${SAVE_FETCH}
@@ -5683,7 +5685,7 @@ ${ENGINE_WAY_SCRIPT}
       var body = collectSection();
       var submitted = JSON.stringify(body);
       options.body = submitted;
-      if (!savedSectionBody) { return sendRequest(url, options); }
+      if (!savedSectionBody) { savedSectionBody = {}; }
       // INT-M18: L1-29/L2's guard (maps only when the mapping was edited) + R1-b2's diffed save with If-Match.
       var mapsEdited = inspectorMapsEdited(sectionEdit);
       Object.keys(body).forEach(function (key) {
@@ -5706,18 +5708,26 @@ ${ENGINE_WAY_SCRIPT}
       }
       options.body = JSON.stringify(body);
       return sendRequest(url, options).then(function (reply) {
-        if (reply.ok) {
+        if (!reply.ok) return reply;
+        // A successful status alone cannot acknowledge the edit or its revision.
+        return reply.json().then(function (saved) {
+          if (!saved || typeof saved.public_id !== 'string' || !saved.public_id.trim() || (state.public_id && saved.public_id !== state.public_id) || saved.error) {
+            throw new Error('Save not confirmed. Try again.');
+          }
+          var stored = typeof saved.content_json === 'string' ? JSON.parse(saved.content_json) : saved.content_json;
+          if (saved.content_json !== undefined && (!stored || !Array.isArray(stored.components))) {
+            throw new Error('Save not confirmed. Try again.');
+          }
           var tag = reply.headers && reply.headers.get && reply.headers.get('ETag');
           if (tag) { state.revision = tag; }
           Object.assign(savedSectionBody, JSON.parse(options.body));
           if (JSON.stringify(state.answer_maps) === JSON.stringify(savedSectionBody.answer_maps) &&
               JSON.stringify(state.selected_offers) === JSON.stringify(savedSectionBody.selected_offers)) { mapsWidgetTouched = false; }
-          return Promise.resolve(body.content_json && acceptStoredSection(body.content_json, reply)).then(function () {
-            if (inspectorApi.refreshChanges) { inspectorApi.refreshChanges(true); }
-            return reply;
-          });
-        }
-        return reply;
+          if (body.content_json) acceptStoredSection(body.content_json, stored);
+          if (inspectorApi.refreshChanges) { inspectorApi.refreshChanges(true); }
+          // The save handler and copy flow consume the same validated record.
+          return { ok: true, status: reply.status, headers: reply.headers, json: function () { return Promise.resolve(saved); } };
+        });
       });
     }
     // A section edit is acknowledged by its actual PATCH/POST. The engine
@@ -6044,10 +6054,7 @@ ${ENGINE_WAY_SCRIPT}
       if (!result.failed.length && !(inspectorApi.unread && inspectorApi.unread().length) && !inspectorApi.collectOwners().length && !typingHere && !(savedSectionBody && inspectorApi.canSave())) { return true; }
       var error = document.getElementById('lg-section-error');
       if (error && result.failed.length) {
-        error.textContent = result.failed.map(function (failure) {
-          var reason = failure.message.replace(/[.]$/, '');
-          return 'Saved the section, but could not save ' + recordLabels[failure.owner] + ': ' + reason + (reason.indexOf('Reload the page') === -1 && reason.indexOf('Save again') === -1 ? '. Save again to retry.' : '.');
-        }).join(' ');
+        error.textContent = 'Section saved. Other changes not confirmed. Try again.';
         error.hidden = false;
       }
       markDirty();
@@ -9752,7 +9759,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
       if (qid === selectedQuestionId && selectedChoiceValue !== null && card.getAttribute('data-lg-choice') === String(selectedChoiceValue) &&
           (typeof selectedChoiceIndex !== 'number' || selectedChoiceIndex < 0 || cardIdx < 0 || cardIdx === selectedChoiceIndex)) {
         card.className = card.className + ' studio-choice-selected';
-      }
+      }${inspector ? "" : `
       x = frameCreate('span');
       x.className = 'studio-choice-x';
       x.setAttribute('data-choice-x', card.getAttribute('data-lg-choice'));
@@ -9774,7 +9781,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
       // see the canvas-frame CSS comment above decorateChoiceCards). A
       // position:absolute child is not a grid item, so this never affects
       // the group's column count again.
-      card.appendChild(x);
+      card.appendChild(x);`}
     }
     var nodes = region.querySelectorAll('[data-question-id]');
     var ghost, handle, type;
@@ -10932,7 +10939,7 @@ ${inspector ? `      // Last and empty (studio/preview.ts writes the name with C
     var header = document.querySelector('${inspector ? "[data-builder-scope]" : "[data-studio-scope-header]"}');${inspector ? `
     var count = document.querySelector('[data-used-count]');
     var used = document.querySelector('[data-studio-usage]');
-    if (used && usageQuoteCount !== null) used.textContent = 'Used in ' + usageQuoteCount + (usageQuoteCount === 1 ? ' quote' : ' quotes');
+    if (used && usageQuoteCount !== null) used.textContent = 'Used in ' + usageQuoteCount + (usageQuoteCount === 1 ? ' funnel' : ' funnels');
     if (count) count.textContent = usageQuoteCount === null ? '' : '· ' + usageQuoteCount + (usageQuoteCount === 1 ? ' funnel' : ' funnels');` : ""}
     if (!header) { return; }
     var node = selectedNode();
@@ -11118,7 +11125,7 @@ ${inspector ? `      // Last and empty (studio/preview.ts writes the name with C
     if (addQuestion) {
       var ref = node && findRef(node.question_id);
       var group = ref && (typeMeta(node.type).question_group ? node : ref.parent);
-      addQuestion.hidden = !group || !typeMeta(group.type).question_group;
+      addQuestion.hidden = choiceFocused || !group || !typeMeta(group.type).question_group;
       if (addQuestion.hidden) addQuestion.removeAttribute('data-question-ghost');
       else addQuestion.setAttribute('data-question-ghost', group.question_id);
     }
@@ -11130,8 +11137,7 @@ ${inspector ? `      // Last and empty (studio/preview.ts writes the name with C
         addAnswer.setAttribute('data-choice-ghost', node.question_id);
         if (!choiceFocused) visible.push('choice');
       } else addAnswer.removeAttribute('data-choice-ghost');
-      if (choiceFocused) addAnswer.parentNode.removeAttribute('data-question-only');
-      else addAnswer.parentNode.setAttribute('data-question-only', '');
+      addAnswer.closest('[data-toolbar-cluster]').toggleAttribute('data-question-only', !choiceFocused);
     }` : ""}
     var clusters = document.querySelectorAll('[data-toolbar-cluster]');
     var i, key;
@@ -18860,7 +18866,7 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
         var chipQid = containerChip.getAttribute('data-container-chip');
         if (chipQid !== selectedQuestionId) { selectComponent(chipQid); }
         return;
-      }
+      }${inspector ? "" : `
       // §6.2 inline choice ops: per-choice ✕ + the "+ Add choice" ghost tile.
       var xBtn = ev.target && ev.target.closest ? ev.target.closest('[data-choice-x]') : null;
       if (xBtn && typeof canvasIsCurrent !== 'undefined' && !canvasIsCurrent() && !canvasCardMatchesPaint(xBtn.getAttribute('data-choice-x-qid'), choiceKeyOfEl(xBtn, 'data-choice-x', 'data-choice-x-index'))) { canvasBehindRefusal(); return; }
@@ -18881,7 +18887,7 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
           }
         }
         return;
-      }
+      }`}
       var ghostBtn = ev.target && ev.target.closest ? ev.target.closest('[data-choice-ghost]') : null;
       if (ghostBtn) {
         var gRef = findRef(ghostBtn.getAttribute('data-choice-ghost'));
@@ -22634,14 +22640,17 @@ ${inspector ? "" : `
       }).then(function (res) {
         saveBtn.disabled = false;
         if (!res.ok) {
-          if (errEl) { errEl.hidden = false; errEl.textContent = (res.body && res.body.error) || 'Save failed';${inspector ? `
+${inspector ? `          var refused = res.status >= 400 && res.status < 500;
+          var message = refused ? 'Not saved. Try again.' : 'Save not confirmed. Try again.';
+          if (!refused) res.body = null;
+` : ""}          if (errEl) { errEl.hidden = false; errEl.textContent = ${inspector ? "message" : "(res.body && res.body.error) || 'Save failed'"};${inspector ? `
             var way = engineWay(res.body, offerEngineCopy);
             if (way) { errEl.appendChild(way); }` : ""} }
           // FIX 5 / R4a E3-NEW-3: server-side FIELD errors route inline
           // where a control matches (400 body: { error, fields }), PLUS
           // their message text in the problems list.
           routeSaveFieldErrors(res.body && res.body.fields);${inspector ? `
-          emitStudioEvent('save-refused', { status: res.status, error: (res.body && res.body.error) || 'Save failed', fields: res.body && res.body.fields, fix_url: res.body && res.body.fix_url });` : ""}
+          emitStudioEvent('save-refused', { status: res.status, error: message, fields: res.body && res.body.fields, fix_url: res.body && res.body.fix_url });` : ""}
           return;
         }
         dirty = false;${dyn ? "\n        rememberDynSection(res.body);" : ""}
@@ -22704,9 +22713,7 @@ ${inspector ? `        saveRunning = false;
         }
       }).catch(function (${inspector ? "error" : ""}) {
         saveBtn.disabled = false;
-        if (errEl) { errEl.hidden = false; errEl.textContent = ${inspector ? `error && error.message === '${SAVE_TIMEOUT}'
-          ? (isNew ? 'The server gives no answer. Look in the Sections list before you press Save again: the section may be there.' : error.message)
-          : ` : ""}'Save request failed'; }
+        if (errEl) { errEl.hidden = false; errEl.textContent = ${inspector ? "'Save not confirmed. Try again.'" : "'Save request failed'"}; }
       })${inspector ? `.then(function () { saveRunning = false; });
       saveRunning = saveBtn.disabled = true` : ""};
     });
@@ -22719,7 +22726,7 @@ ${inspector ? `        saveRunning = false;
         + (dirty ? ' Your unsaved changes will be lost. To keep them, press Cancel and save first.' : ''))) { return; }
       var errEl = document.getElementById('lg-section-error');
       // DELETE removes a section for good when no funnel uses it. Archive only sets the status, as in the Sections list.
-      fetch('/api/admin/leadgen/sections/' + encodeURIComponent(state.public_id), {
+      ${inspector ? "saveFetch" : "fetch"}('/api/admin/leadgen/sections/' + encodeURIComponent(state.public_id), {
         method: 'PATCH',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
@@ -22729,15 +22736,15 @@ ${inspector ? `        saveRunning = false;
       }).then(function (res) {
         // R4a E3-NEW-9: check response.ok — a failure shows an error, no
         // silent redirect (previously this .then() had no ok-check at all).
-        if (!res.ok) {
-          if (errEl) { errEl.hidden = false; errEl.textContent = (res.body && res.body.error) || 'Archive failed'; }
+        if (!res.ok${inspector ? " || !res.body || res.body.public_id !== state.public_id || res.body.status !== 'archived'" : ""}) {
+          if (errEl) { errEl.hidden = false; errEl.textContent = ${inspector ? "'Not archived. Try again.'" : "(res.body && res.body.error) || 'Archive failed'"}; }
           return;
         }
         dirty = false;
         renderDirtyIndicator();
         window.location.href = '/admin/leadgen/sections';
       }).catch(function () {
-        if (errEl) { errEl.hidden = false; errEl.textContent = 'Archive request failed'; }
+        if (errEl) { errEl.hidden = false; errEl.textContent = ${inspector ? "'Not archived. Try again.'" : "'Archive request failed'"}; }
       });
     });
   }

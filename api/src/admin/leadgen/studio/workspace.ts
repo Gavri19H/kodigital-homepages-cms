@@ -33,6 +33,7 @@ export function workspaceHeader(view: StudioSectionView, summary: StudioMappingS
     <div data-studio-module-region="${preview.region}" data-studio-module="${preview.key}">${preview.html(inspector, { actions, archive })}</div>
     ${end}
   </div>
+  <div data-usage-failure role="alert" hidden>Usage not loaded. Try again. <button type="button">Retry</button></div>
   ${previewOverlayHtml}`;
 }
 
@@ -48,8 +49,8 @@ export function selectionTools(): string {
     <nav data-studio-breadcrumb aria-label="Selection breadcrumb" hidden></nav>
     <div data-builder-scope hidden></div>
     <div data-toolbar-cluster="structure" hidden>
-      <button type="button" data-studio-act="move-up">↑ Move up</button>
-      <button type="button" data-studio-act="move-down">↓ Move down</button>
+      <button type="button" data-studio-act="move-up" aria-label="Move up">↑<span> Move up</span></button>
+      <button type="button" data-studio-act="move-down" aria-label="Move down">↓<span> Move down</span></button>
     </div>
     <button type="button" data-add-question hidden>+ Add a question</button>
     <div data-toolbar-cluster="choice" hidden>
@@ -62,6 +63,10 @@ export function selectionTools(): string {
       <button type="button" data-choice-act="right" aria-label="Move choice right" title="→ Move right">→</button>
       <button type="button" data-choice-act="delete">Delete</button>
       <button type="button" data-add-answer hidden>+ Add choice</button>
+      <details class="builder-menu" data-answer-more hidden>
+        <summary aria-label="More answer actions">⋯</summary>
+        <div class="builder-pop"></div>
+      </details>
     </div>
   </div>`;
 }
@@ -149,7 +154,42 @@ window.__studio.more = { add: function (entry) {
 (function () {
   var controls = document.querySelector('.builder-desk .studio-canvas-controls');
   var tools = document.querySelector('[data-studio-canvas] [data-studio-selection-toolbar]');
-  if (controls && tools) controls.appendChild(tools);
+  if (!controls || !tools) return;
+  controls.appendChild(tools);
+  var more = tools.querySelector('[data-answer-more]');
+  if (!more || !window.matchMedia) return;
+  var row = more.parentNode, pop = more.querySelector('.builder-pop');
+  var image = row.querySelector('[data-choice-act=image]');
+  var disable = row.querySelector('[data-choice-act=disabled]');
+  var copy = row.querySelector('[data-choice-act=duplicate]');
+  var left = row.querySelector('[data-choice-act=left]');
+  var add = row.querySelector('[data-add-answer]');
+  var narrow = window.matchMedia('(max-width:600px)');
+  // Move the existing buttons so their state and delegated actions stay in sync.
+  function arrange() {
+    var compact = narrow.matches && !row.hidden && !row.hasAttribute('data-question-only') && !image.hidden;
+    if (compact === !more.hidden) return;
+    more.open = false;
+    more.hidden = !compact;
+    if (compact) pop.append(disable, copy, add);
+    else {
+      left.before(disable, copy);
+      more.before(add);
+    }
+  }
+  if (narrow.addEventListener) narrow.addEventListener('change', arrange);
+  new MutationObserver(arrange).observe(row, { subtree:true, attributes:true, attributeFilter:['hidden','data-question-only'] });
+  document.addEventListener('click', function (event) {
+    if (more.open && !more.querySelector('summary').contains(event.target)) more.open = false;
+  });
+  more.addEventListener('keydown', function (event) {
+    if (event.key === 'Escape' && more.open) {
+      event.stopPropagation();
+      more.open = false;
+      more.querySelector('summary').focus();
+    }
+  });
+  arrange();
 }());
 // "Undo" and "Redo" in ⋯ run the page's own history, like the shortcuts.
 ['undo', 'redo'].forEach(function (act) {
@@ -216,7 +256,7 @@ window.__studio.more = { add: function (entry) {
     }
   });
 }());
-// "Used in N quote" opens one list: each quote with its funnels, then the locks.
+// "Used in N funnels" opens one list: each quote with its funnels, then the locks.
 (function () {
   var chip = document.querySelector('[data-studio-usage]');
   var list = document.querySelector('[data-studio-usage-list]');
@@ -242,7 +282,7 @@ window.__studio.more = { add: function (entry) {
         (row.funnel_public_id && row.funnel_public_id === edited ? 'this funnel' : live ? 'live' : 'not live'));
     });
     list.textContent = '';
-    if (!quotes.length) add(list, 'p', 'No quotes yet');
+    if (!quotes.length) add(list, 'p', 'Not used in a funnel yet');
     quotes.forEach(function (quote) {
       add(list, 'b', quote.name);
       var funnels = add(list, 'ul');
@@ -281,7 +321,7 @@ window.__studio.more = { add: function (entry) {
     }).catch(function () {
       if (request !== latestUsage || list.hidden) return;
       list.textContent = '';
-      add(list, 'p', 'Could not load usage.');
+      add(list, 'p', 'Usage not loaded. Try again.');
       var retry = add(list, 'button', 'Retry');
       retry.type = 'button';
       retry.addEventListener('click', function (event) {

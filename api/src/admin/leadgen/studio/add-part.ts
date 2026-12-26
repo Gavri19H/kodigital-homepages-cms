@@ -423,11 +423,21 @@ export const module: StudioModule = {
     function placementFor(type) {
       return preferred === 'inside' && !type.container && !type.question_group ? 'after' : preferred;
     }
+    var accountTile = root.querySelector('[data-part-account]');
+    var accountActive = false;
+    if (accountTile && placementHint) {
+      ['pointerenter', 'pointerleave', 'focus', 'blur'].forEach(function (event) {
+        accountTile.addEventListener(event, function () {
+          accountActive = accountTile.matches(':hover, :focus-visible');
+          refreshPlacement();
+        });
+      });
+    }
     function refreshPlacement() {
       var selected = studio.selected();
       var type = groupType(selected);
       var where = placementFor(type);
-      if (placementHint) placementHint.textContent = !selected || where === 'end' ? 'Adds at the end'
+      if (placementHint) placementHint.textContent = accountActive || !selected || where === 'end' ? 'Adds at the end'
         : 'Adds ' + where + ' ' + (window.__studio && window.__studio.partName ? window.__studio.partName(selected) : type.label);
       chips.forEach(function (chip) {
         var value = chip.getAttribute('data-part-where');
@@ -513,9 +523,7 @@ export const module: StudioModule = {
         fields.push(['TwoButtonYesNo', 'termsAccepted', { label: 'Terms agreement',
           yesLabel: 'I understand and agree to the Terms & conditions and Privacy Policy', dyn: { tick_box: { must_tick: true } } }]);
         if (!has.ContinueButton) fields.push(['ContinueButton', null, { label: 'Create my account' }]);
-        var selected = studio.selected();
-        var where = placementFor(groupType(selected));
-        var target = selected && where !== 'inside' ? { where: where, ref: selected.question_id } : { where: 'end' };
+        var target = { where: 'end' };
         var group = studio.insert('Stack', target, fields.map(function (field) { return field[0]; }), {});
         if (!group || !group.children) return insertRefusal('Stack', target);
         var password = null;

@@ -79,7 +79,7 @@ export const module = {
       <summary title="More actions">⋯</summary>
       <div class="builder-pop">
         ${menu?.actions ?? ""}
-        <label class="studio-chip-fit">Funnel <select class="studio-chip-fit" data-preview-in aria-label="Preview in a quote"></select></label>
+        <label class="studio-chip-fit">Funnel <select class="studio-chip-fit" data-preview-in aria-label="Preview in a funnel"></select></label>
         <label>Site branding <select data-preview-site data-frame-pick-site disabled></select></label>
         <label>Funnel version <select data-preview-version disabled></select></label>
         <label>Page frame<input type="checkbox" data-preview-frame title="Show funnel layout" checked></label>
@@ -580,9 +580,6 @@ export const module = {
         '.lg-frame-slot.lg-frame-slot:has([data-lg-pin="bottom"]){z-index:2}';
       style.textContent +=
         '[data-canvas-name],.studio-canvas-render .studio-container-chip{position:fixed!important;visibility:hidden;opacity:0!important;pointer-events:none!important;z-index:1000;max-width:calc(100vw - 12px);width:max-content;box-sizing:border-box;white-space:normal!important;overflow-wrap:anywhere;left:0;top:0;background:#1B3A5C;color:white;font:600 11px/15px Inter,sans-serif;border-radius:6px;padding:3px 5px}' +
-        // Reset at each part so pointing at a parent group cannot reveal its children's tools.
-        '[data-question-id]{--studio-choice-tools:none}[data-question-id]:is(:hover,.studio-selected-node){--studio-choice-tools:block}' +
-        '.studio-choice-x[data-choice-x]{display:var(--studio-choice-tools,none);top:3px;right:3px}' +
         '.studio-canvas-render:has([data-selection-wrap]) .studio-selected-node{outline:none}' +
         '.studio-canvas-render .studio-choice-selected{outline-color:var(--a-navy,#1B3A5C)!important}' +
         'body>[data-canvas-name]::after{content:attr(aria-label)}' +
