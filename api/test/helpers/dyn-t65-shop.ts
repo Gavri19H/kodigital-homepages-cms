@@ -22,7 +22,7 @@ export interface Seat { page: Page; opened: string[] }
 
 let serial = 0;
 
-export async function visit(options: { exit?: boolean; width?: number } = {}) {
+export async function visit(options: { exit?: boolean; width?: number; stays?: boolean } = {}) {
   const number = ++serial, email = `buyer65${number}@example.com`, id = "65" + String(number).padStart(22, "0"), token = "fixture-buyer-65-" + number;
   const buyer = { id, email, token };
   const asked: Asked[] = [], issued: Issued[] = [], openings: URL[] = [], charges: string[] = [], purchases: string[] = [], replies: string[] = [];
@@ -100,7 +100,7 @@ export async function visit(options: { exit?: boolean; width?: number } = {}) {
         if (request.method === "POST" && mints(path)) asked.push(await request.clone().json() as Asked);
       },
       async reply(path, code, body) {
-        if (path.includes("/pay/")) replies.push(`${path} ${code} ${body.toString().slice(0, 300)}`);
+        if (path.includes("/pay/")) replies.push(`${path.split("/pay/")[1]} ${code} ${code === 200 ? "" : body.toString().slice(0, 120)}`);
         if (!mints(path) || code !== 200) return;
         const address = /https:\/\/store\.payproglobal\.com[^"\s]*/.exec(JSON.stringify(JSON.parse(body.toString() || "null")))?.[0];
         if (!address) return;
@@ -114,12 +114,13 @@ export async function visit(options: { exit?: boolean; width?: number } = {}) {
         const url = new URL(href);
         openings.push(url);
         if (openings.length > 1 && line.paysAtOnce) charge(url);
+        if (options.stays) return "stay";
       },
       confirm: () => ({ error: { message: "No card here." } }),
     },
     async before(page) { first.page = page; await watch(page.context(), first.opened); },
     async arrange(kit) {
-      const { ok, quote, side, shown, site: _site } = kit;
+      const { ok, quote, side, shown } = kit;
       sqlite = kit.sqlite;
       const answer = side.answer.bind(side);
       side.answer = async request => {

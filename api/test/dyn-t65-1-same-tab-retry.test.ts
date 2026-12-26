@@ -7,6 +7,22 @@ afterAll(closeBrowser, 30_000);
 const LIMIT = 90_000, once = ["24.99 USD"];
 
 describe.skipIf(!hasBrowser)("T65.1 same-tab retry", () => {
+  // Not a row: a page the browser kept (it gets the two events of being put away and brought back) replaces its attempt
+  // already, so that what the rows below ask of a replacement is known to be seen.
+  it("set-up: a kept page's second press is seen as one replacement and one payment", () => walk({ stays: true }, async v => {
+    await v.toPay(v.page); await v.press(v.page);
+    await expect.poll(() => v.openings.length, { timeout: 12_000 }).toBe(1);
+    await v.page.evaluate(() => {
+      const w = globalThis as any;
+      for (const name of ["pagehide", "pageshow"]) w.dispatchEvent(new w.PageTransitionEvent(name, { persisted: true }));
+    });
+    await v.press(v.page);
+    await expect.poll(() => v.openings.length, { timeout: 12_000 }).toBe(2);
+    await v.quiet();
+    expect(v.replacement()).toEqual([]);
+    expect(v.facts()).toEqual({ issued: 2, openings: 2, charges: once, purchases: 0 });
+  }), LIMIT);
+
   it("row 1: RETURN, Pay is ready and the shop was opened once", () => walk({}, async v => {
     await v.toPay(v.page); await v.leave(); await v.back();
     await v.ready(v.page);

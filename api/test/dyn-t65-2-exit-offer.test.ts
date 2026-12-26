@@ -20,12 +20,16 @@ async function never(v: Visit) {
 }
 
 describe.skipIf(!hasBrowser)("T65.2 exit offer", () => {
-  // Not a row: proves that the pop-up, its rule and its buttons stand, without the shop.
-  it("set-up: Back on Pay itself opens the pop-up", () => walk(exit, async v => {
+  // Not a row: proves that the pop-up, its rule, its price list and coupon stand, before the shop was ever opened.
+  it("set-up: Back on Pay itself opens the pop-up, and Claim lowers the price", () => walk(exit, async v => {
     await v.toPay(v.page); await v.ready(v.page);
     await v.page.goBack({ waitUntil: "commit" }).catch(() => null);
     await claim(v).waitFor();
     await words(v.page, "Stay").first().waitFor();
+    await claim(v).tap();
+    await v.press(v.page, LOWER);
+    await expect.poll(() => v.openings.length, { timeout: 12_000 }).toBe(1);
+    expect(v.issued.map(one => one.url.searchParams.get("coupon-code-to-add"))).toEqual([COUPON]);
   }), LIMIT);
 
   it("row 1: Pay reloaded before paying", () => walk(exit, async v => {
