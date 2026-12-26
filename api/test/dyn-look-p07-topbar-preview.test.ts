@@ -17,7 +17,7 @@ const ORIGIN = "https://studio.test";
 type Obj = Record<string, any>;
 
 describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the Studio's top bar and Preview", () => {
-  let db: SqliteDb, browser: Browser, page: Page, used = "", unused = "", blocked = "", failPages = false;
+  let db: SqliteDb, browser: Browser, page: Page, used = "", unused = "", blocked = "", harbour = "", failPages = false;
   // The two checks of a section: planted answers, and how many were asked for and given.
   type Side = "save" | "publish";
   type Answer = { status: number; body: unknown; after?: number } | "fails";
@@ -49,6 +49,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the Studi
     [used, unused] = [await section("Used screen"), await section("Lonely screen")];
     blocked = await section("Blocked screen", [{ type: "TextBlock", question_id: "q_copy", props: { text: "Dear {{nobody}}" } }]);
     const quote = await send("POST", "/quotes", { quote_name: "Harbour quote", funnel_name: "Harbour funnel", activity: "Sample", verticals: ["Sample"], status: "active" });
+    harbour = quote.public_id;
     await send("PUT", `/variants/${quote.funnels[0].variants[0].public_id}`, { pages: [{ name: "One", slots: [{ kind: "fixed", section_id: used }] }, { name: "Two", slots: [{ kind: "fixed", section_id: blocked }] }] });
     browser = await chromium.launch();
   }, 120_000);
@@ -113,7 +114,8 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the Studi
   describe("the Checks chip and the Checks list say the same", () => {
     const LATE = 1_500;
     const FINE: Answer = { status: 200, body: { ok: true } }, NOTHING: Answer = { status: 200, body: { findings: [] } };
-    const found = (message: string, level = "block"): Answer => ({ status: 200, body: { findings: [{ rule: "raw_code", level, message, section: used, qid: "q_next", tab: "content", key: `raw_code.${message}` }] } });
+    const found = (message: string, level = "block"): Answer => ({ status: 200, body: { findings: [{ rule: "raw_code", level, message, section: used, qid: "q_next", tab: "content", key: `raw_code.${message}`,
+      quote: harbour, quote_name: "Harbour quote" }] } }); // the server names the quote on every finding
     const refused = (message: string): Answer => ({ status: 400, body: { error: "Validation failed", fields: { "content.components[1].props.label": message } } });
     const later = (answer: Answer): Answer => answer === "fails" ? answer : { ...answer, after: LATE };
     const chip = async () => (await bar().locator("[data-studio-validation-chip]").innerText()).trim();
