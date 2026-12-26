@@ -901,7 +901,7 @@ function quoteEditorHtml(
     <details class="builder-menu builder-context">
       <summary title="Settings">Settings · ${statusBadge(q.status)} ⋯</summary>
       <div class="builder-pop">
-        <h3 class="builder-group" data-quote-settings-title>Settings of ${escapeHtml(q.quote_name)}</h3>
+        <h3 class="builder-group" data-quote-settings-title>Funnel settings of ${escapeHtml(q.quote_name)}</h3>
         <a href="/admin/leadgen/quotes">‹ Funnels</a>
         ${builderNavigation(brand)}
         <button type="button" id="lg-quote-rename" aria-label="Rename this funnel">Rename funnel</button>

@@ -584,7 +584,7 @@ const pictureLibraryScript = String.raw`
           image.preload = 'metadata';
           image.style.cssText = 'max-width:100%;height:64px;object-fit:contain';
           var play = function () { var started = image.play(); if (started) started.catch(function () { /* The still picture stays. */ }); };
-          var stop = function () { image.pause(); };
+          var stop = function () {};
           button.addEventListener('mouseenter', play);
           button.addEventListener('focus', play);
           button.addEventListener('mouseleave', stop);
@@ -616,7 +616,7 @@ const pictureLibraryScript = String.raw`
       return request.then(function (body) {
         if (current !== session || current.loading !== request) return;
         current.items = body.media.filter(function (item) {
-          return item && item.storage_key && (item.mime_type || 'image/').indexOf(current.kind + '/') === 0;
+          return item && item.storage_key && (item.mime_type || 'image/').indexOf('/') > 0;
         });
         render();
       }).catch(function () {
