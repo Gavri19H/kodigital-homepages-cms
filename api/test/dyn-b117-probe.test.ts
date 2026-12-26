@@ -11,6 +11,7 @@ beforeAll(async () => {
   const sec = async (n: string) => String((await kit.send("POST", "/sections", { section_name: n, activity: "quote_funnel", vertical: "health", headline_text: n, status: "active", continue_mode: "button",
     content_json: { components: [{ type: "QuestionHeadline", question_id: "q_t", bind: "section_headline" }, { type: "ContinueButton", question_id: "q_n", props: { label: "Continue" } }] } })).public_id);
   const [w, d, d2] = [await sec("Welcome"), await sec("Details"), await sec("Details two")];
+  await kit.send("POST", "/sections", { section_name: "Walk", activity: "outdoor_walks", vertical: "health", headline_text: "Walk", status: "active", content_json: { components: [{ type: "QuestionHeadline", question_id: "q_t", bind: "section_headline" }] } });
   const m = await kit.send("POST", "/quotes", { quote_name: "Member cover", funnel_name: "Member cover", activity: "quote_funnel", verticals: ["health"], status: "draft" });
   const id = String(m.public_id ?? m.quote.public_id);
   q = { id, funnel: m.funnels[0].public_id, variant: m.funnels[0].variants[0].public_id };
@@ -81,3 +82,22 @@ for (const width of [390, 1280]) it("save " + width, async () => {
   await p.unroute("**/header"); await p.locator("#lg-variant-save").click(); await wait(p, 1000); note(`${width} again: ${await said()} ${stored()}`); await look(p, "long", ".lg-editor-head"); await p.locator(".builder-context>summary").click(); await look(p, "long menu", ".builder-context>.builder-pop", { fits: true }); await picture(p, "long");
   await p.goto(`${EDITOR}/admin/leadgen/quotes`).catch(() => {}); await kit.send("PATCH", `/quotes/${q.id}`, { quote_name: "Member cover" });
 }, 120_000);
+
+for (const width of [390, 1280]) it("activity " + width, async () => {
+  const p = await kit.open(width); await p.goto(url()); await wait(p, 1200);
+  const board = () => p.evaluate(`JSON.stringify([JSON.parse(document.getElementById('lg-board-data').textContent).activity, document.querySelector('.lg-board-shell').hasAttribute('inert'), document.querySelector('.lg-board-shell').checkVisibility(), document.querySelectorAll('[data-panel=builder]').length])`);
+  const pick = async (v: string) => { await p.locator('[data-insp-tab-btn="Name"]:visible').click(); await wait(p, 400); await p.locator('[data-insp-control="fn-board/name/activity"] select').selectOption(v); };
+  await pick("outdoor_walks"); await p.locator("#lg-variant-save").click(); await wait(p, 2500);
+  note(`${width} activity saved ${await board()} ${await p.locator("#lg-quote-ok").innerText()} ${await state(p)}`);
+  await p.locator('[data-insp-tab-btn="Pages"]:visible').click(); await wait(p, 300); note(`${width} pages ${await board()} library ${(await p.locator("[data-lib-section], .lg-lib-card, [data-library-list]").allInnerTexts()).join(",").replace(/\s+/g, " ").slice(0, 120)}`); await picture(p, "pages-after-activity");
+  await pick("quote_funnel"); await p.route("**/header", async (r: any) => { if (r.request().method() === "PATCH") await wait(p, 1000); await r.fallback(); });
+  await p.locator("#lg-variant-save").click(); await p.locator(".lg-qgroup[data-qgroup=Launch]").click(); await wait(p, 2500); note(`${width} away ${await state(p)} ${await board()}`);
+  await p.locator(".lg-qgroup[data-qgroup=Screens]").click(); await wait(p, 2000); note(`${width} return ${await state(p)} ${await board()}`);
+  await p.unroute("**/header"); await p.route("**/header", (r: any) => r.request().method() === "PATCH" ? r.fulfill({ status: 409, json: { error: "Changed elsewhere." } }) : r.fallback()); await pick("outdoor_walks"); await p.locator("#lg-variant-save").click(); await wait(p, 800); note(`${width} refused ${await p.locator("#lg-quote-error").innerText()} ${await board()}`);
+  await p.unroute("**/header"); await p.goto("about:blank"); await p.goto(url()); await wait(p, 1000);
+  const list = () => p.locator(".lg-editor-head [data-checklist-body]").isVisible();
+  const openList = async () => { if (width === 390) { await p.locator(".builder-context>summary").click(); await p.locator("[data-top-checks]").click(); } else await p.locator(".lg-editor-head [data-checklist-show]").click(); await wait(p, 200); };
+  const seen: string[] = []; for (const b of ["#lg-publish-goto", ".lg-qgroup[data-qgroup=Look]", ".lg-qtab[data-tab=templates]", "#lg-preview-show", ".builder-context>summary"]) { await openList(); const was = await list(); await p.evaluate(`document.querySelector(${JSON.stringify(b)}).click()`); await wait(p, 200); seen.push(`${b} ${was}>${await list()}`); await p.keyboard.press("Escape"); await wait(p, 100); }
+  for (const how of ["Escape", "hide"]) { await openList(); how === "Escape" ? await p.keyboard.press("Escape") : await p.locator(".lg-editor-head [data-checklist-hide]").click(); await wait(p, 100); seen.push(`${how} ${await list()} focus ${await p.evaluate("document.activeElement.innerText")}`); }
+  note(`${width} list ${seen.join(" | ")}`);
+}, 90_000);
