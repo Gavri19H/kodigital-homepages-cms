@@ -346,6 +346,32 @@ function touches(tag:Bounds118, edge:Bounds118) {
     (near(edge.left,tag.left,tag.right) || near(edge.right,tag.left,tag.right));
 }
 
+// Use the outside of the painted frame, in the drawing's own CSS pixels.
+// A question may carry a caption beyond the top of its answer box.
+function firstCorner(frame:Bounds118,tag:Bounds118,viewport:Bounds118,ink:Bounds118[],titles:Bounds118[]) {
+  const width=tag.right-tag.left, height=tag.bottom-tag.top;
+  const top=Math.min(frame.top,...titles.map(t=>t.top)), bottom=Math.max(frame.bottom,...titles.map(t=>t.bottom));
+  const options=["upper left","upper right","lower left","lower right"].map((name,i)=>{
+    const left=i%2 ? frame.right-width : frame.left, y=i<2 ? top-height : bottom;
+    const rect={left,right:left+width,top:y,bottom:y+height};
+    const free=left>=viewport.left-1 && rect.right<=viewport.right+1 && y>=viewport.top-1 && rect.bottom<=viewport.bottom+1 &&
+      !ink.some(word=>Math.min(word.right,rect.right)>Math.max(word.left,left)+.1 &&
+        Math.min(word.bottom,rect.bottom)>Math.max(word.top,y)+.1);
+    return {name,free,...rect};
+  });
+  const index=options.findIndex(c=>c.free);
+  const expected=options[Math.max(index,0)]!;
+  // The visible frame is 3–6 px beyond the part. Either aligning to its
+  // outer corner or sitting on that corner is allowed, never a side centre.
+  const x=index===1 || index===3 ? frame.right : frame.left;
+  const ys=index<2 ? [top,frame.top,...titles.map(t=>t.top)] : [bottom,frame.bottom];
+  const placed=Math.min(Math.abs(x-tag.left),Math.abs(x-tag.right))<=6 &&
+    (x===frame.left ? tag.left<=x+6 && tag.right>x : tag.right>=x-6 && tag.left<x) &&
+    ys.some(y=>tag.top<=y+1 && tag.bottom>=y-1);
+  return {options,index,errors:placed ? [] : ["Canvas expected "+expected.name+(index<0 ? " fallback" : "")+
+    " corner "+JSON.stringify({frame,tag,options,viewport})]};
+}
+
 // Work in unscaled iframe pixels. Include the inert corner squares as well
 // as live resize handles. A CSS outline lives outside its DOM rectangle.
 async function decoration(page:Page, id:Named, selectors:CanvasSelectors) {
@@ -365,6 +391,13 @@ async function decoration(page:Page, id:Named, selectors:CanvasSelectors) {
         top:Math.min(...choices.map(r=>r.top)),bottom:Math.max(...choices.map(r=>r.bottom))});
     }
     const phone={left:0,top:0,right:win.innerWidth,bottom:win.innerHeight};
+    const pane=outer.querySelector(selectors.phone), f=iframe.getBoundingClientRect(), scale=f.width/iframe.offsetWidth;
+    const y=pane.getBoundingClientRect().top+pane.clientTop;
+    const viewport={...phone,top:Math.max(0,(y-f.top)/scale-iframe.clientTop),
+      bottom:Math.min(phone.bottom,(y+pane.clientHeight-f.top)/scale-iframe.clientTop)};
+    const chrome=tagSelector+",[data-m04-height-handle],[data-resize-handle],[data-field-resize-handle],[data-width-handle]";
+    const obstacles:Bounds118[]=[...doc.querySelectorAll("img,video,button,input,textarea,select,[data-lg-choice]")]
+      .filter(el=>visible(el) && !el.closest(chrome) && el!==root && !el.contains(root)).map(el=>bounds(el.getBoundingClientRect()));
     const marks:Mark118[]=[], letters:Mark118[]=[], frames:Bounds118[]=[], paints:string[]=[];
     const faults:string[]=[];
     if (!(part.right>part.left && part.bottom>part.top)) faults.push("empty picked part "+JSON.stringify(part));
@@ -373,7 +406,6 @@ async function decoration(page:Page, id:Named, selectors:CanvasSelectors) {
       marks.push({...r,name:"top frame",bottom:r.top+w},{...r,name:"bottom frame",top:r.bottom-w},
         {...r,name:"left frame",right:r.left+w},{...r,name:"right frame",left:r.right-w});
     };
-    const chrome=tagSelector+",[data-m04-height-handle],[data-resize-handle],[data-field-resize-handle],[data-width-handle]";
     const nodes=[...doc.querySelectorAll(tagSelector)];
     const tags:(Mark118 & {index:number})[]=[];
     const ignore=chrome+",[data-choice-ghost],[data-choice-x],script,style,option,template";
@@ -440,7 +472,7 @@ async function decoration(page:Page, id:Named, selectors:CanvasSelectors) {
     const answer=doc.querySelector(pond);
     const ring=id!=="route" ? null : answer && visible(answer) && parseFloat(css(answer).outlineWidth)>0
       ? String(css(answer).outlineColor) : "missing";
-    return {part,phone,marks,frames,letters,paints,ring,faults,tags,titles,neighbours};
+    return {part,phone,marks,frames,letters,paints,ring,faults,tags,titles,neighbours,viewport,obstacles};
   },{id,selectors,pond,tagSelector});
   const {part,phone,marks,frames,letters,paints,ring,faults,tags,titles,neighbours}=state;
   // A question owns its caption for attachment, but every letter of that
@@ -450,6 +482,8 @@ async function decoration(page:Page, id:Named, selectors:CanvasSelectors) {
   for (const tag of tags) {
     if (![...frames,...titles].some(f=>touches(tag,f)))
       nameFaults.push("name away from frame "+JSON.stringify({tag,frames,titles}));
+    if (frames.length) nameFaults.push(...firstCorner(frames[0]!,tag,state.viewport,
+      [...letters,...state.obstacles,...tags.filter(t=>t!==tag)],titles).errors);
     const line=neighbours.filter(l=>Math.min(tag.bottom,l.bottom)>Math.max(tag.top,l.top)+.1);
     if (line.length) nameFaults.push("name beside other words "+JSON.stringify({tag,line}));
   }
@@ -564,6 +598,11 @@ async function breakNames(page:Page,id:Named,selectors:CanvasSelectors,screen:st
       const glyph=line[Math.floor(line.length/2)];
       if (glyph) await move("name over "+word,(glyph.left+glyph.right-width)/2,(glyph.top+glyph.bottom-height)/2);
       else errors.push("no visible ink for "+word+" "+JSON.stringify({frame,viewport}));
+      // Preserve contact and vertical position, but move the name to the
+      // wrong end. A mere distance-to-frame check cannot catch this.
+      const right=frame.right-width;
+      const wrong=Math.abs(tag.left-frame.left)<Math.abs(tag.left-right) ? right : frame.left;
+      await move("name at the opposite corner",wrong,tag.top);
       if (id!=="origin") {
         // A 10px gap from the answer box can still touch the question's
         // own label. Pick a real gap from the whole set of eligible edges.
@@ -957,7 +996,7 @@ export async function usageWords(page:Page,chip:Locator,count:number,list?:Locat
     const text=detail.replace(/\s+/g," ").toLowerCase();
     const header=await page.locator("[data-studio-topbar]").innerText();
     const errors:string[]=[];
-    if (list && !count && !/\bNo locks\b/i.test(text)) errors.push("Words expected No locks "+JSON.stringify(detail));
+    if (list && !count && await list.getByText(/^No locks$/i).filter({visible:true}).count()!==1) errors.push("Words expected No locks "+JSON.stringify(detail));
     if (!list && (label.length!==1 || label[0]!.toLowerCase()!==expected.toLowerCase()) ||
         list && (!text || !count && !text.includes(expected.toLowerCase()) ||
           /used in \d+|not used in/.test(text) && !text.includes(expected.toLowerCase())) ||
@@ -1043,6 +1082,8 @@ export async function feedbackLine(page:Page,expected:string,screen:string) {
     const range=doc.createRange();
     range.selectNodeContents([...el.childNodes].find(n=>n.nodeType===3 && n.data.trim().replace(/\s+/g," ")===expected));
     const lines=[...range.getClientRects()].filter(b=>b.width && b.height);
+    if (expected==="Usage not loaded. Try again." && (!lines.length || Math.abs(lines[0].left-box(doc.querySelector("[data-studio-topbar]")).left-12)>1))
+      fail("Layout","usage feedback must start at the left",{r,lines});
     if (!lines.length || lines.length>(win.innerWidth===390 ? 2 : 1) || lines.some(b=>{
       const hit=doc.elementFromPoint(b.left+b.width/2,b.top+b.height/2);
       return b.left<r.left-1 || b.top<r.top-1 || b.bottom>r.bottom+1 || b.right>r.right+1 ||
@@ -1061,6 +1102,8 @@ export async function feedbackLine(page:Page,expected:string,screen:string) {
   const line=page.getByText(expected,{exact:true}).or(page.getByText(/^Usage not loaded\. Try again\.\s*Retry$/)
     .filter({hasText:expected})).filter({visible:true}).first();
   const errors=await plant(page,line,"Layout",screen+" feedback over controls",{css:"position:relative;top:-48px"},read);
+  if (expected==="Usage not loaded. Try again.")
+    errors.push(...await plant(page,line,"Layout",screen+" usage shifted right",{css:"position:relative;left:60px"},read));
   if (!saved) errors.push(...await plant(page,line,"Look",screen+" wrong refusal ink",{css:"color:#ff0099"},read));
   return [...new Set(errors)];
 }
@@ -1108,4 +1151,51 @@ export async function phoneSurface(page:Page,phone:string,frame:string,state:str
     } finally { await fake.evaluate((e:any)=>e.remove()); await fake.dispose(); }
   }
   return before;
+}
+
+// Arrange four real neighbouring text parts in the gaps around a card.
+// Leave their layout boxes in place so the frame does not move between picks.
+export async function testCorners(page:Page,selectors:CanvasSelectors,blocked:number) {
+  const card=page.frameLocator(selectors.frame).locator('[data-question-id="card"]');
+  await card.evaluate(async (el:any,blocked)=>{
+    const doc=el.ownerDocument;
+    await doc.fonts.ready;
+    const r=el.getBoundingClientRect();
+    for (let i=0;i<4;i++) {
+      const neighbour=doc.querySelector('[data-question-id="word'+i+'"]');
+      const range=doc.createRange();
+      const words=doc.createTreeWalker(neighbour,4);
+      while (words.nextNode()) if (words.currentNode.data.trim()==="Air") break;
+      range.selectNodeContents(words.currentNode);
+      neighbour.style.setProperty("transition","none","important");
+      neighbour.style.setProperty("translate","none","important");
+      if (i>=blocked) continue;
+      const b=range.getBoundingClientRect();
+      const x=i%2 ? r.right-15 : r.left+15, y=i<2 ? r.top-14 : r.bottom+14;
+      neighbour.style.setProperty("translate",(x-b.left-b.width/2)+"px "+(y-b.top-b.height/2)+"px","important");
+    }
+  },blocked);
+  await page.evaluate("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))");
+  const row=page.locator('[data-outline-qid="card"] > [data-outline-row]');
+  await row.click();
+  await page.mouse.move(2,2);
+  await row.and(page.locator('[aria-pressed=true]')).waitFor();
+  await page.locator(selectors.phone).evaluate((e:any)=>e.scrollIntoView({block:"center"}));
+  await page.evaluate("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))");
+  const sample=async()=>{
+    const state=await decoration(page,"card",selectors);
+    const tag=state.tags[0], frame=state.frames[0];
+    if (!frame || !tag) return {errors:["Canvas missing Card selection "+JSON.stringify({frame,tag})]};
+    const order=firstCorner(frame,tag,state.phone,state.letters,[]);
+    const errors=order.errors;
+    if (order.options.some((c,i)=>c.free!==(i>=blocked)))
+      errors.push("Canvas wrong arrangement of neighbours "+JSON.stringify({blocked,order}));
+    return {errors,tag,frame,selector:state.tagSelector};
+  };
+  const {tag,frame,selector,errors}=await sample();
+  if (!tag || !frame || !selector) return errors;
+  const target=page.frameLocator(selectors.frame).locator(selector).nth(tag.index);
+  const x=(blocked===1 || blocked===3) ? frame.left : frame.right-(tag.right-tag.left);
+  return plant(page,target,"Canvas","canvas-phone wrong corner with "+blocked+" taken",
+    {css:"translate:"+(x-tag.left)+"px 0"},async()=>(await sample()).errors);
 }

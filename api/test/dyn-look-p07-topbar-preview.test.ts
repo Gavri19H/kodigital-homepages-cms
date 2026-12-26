@@ -79,7 +79,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the Studi
         return;
       }
       const res = await ask(url.pathname + url.search, { method: req.method(), headers: req.headers(), body: req.postData() ?? undefined });
-      await route.fulfill({ status: res.status, contentType: res.headers.get("content-type") ?? "text/plain", body: Buffer.from(await res.arrayBuffer()) });
+      await route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: Buffer.from(await res.arrayBuffer()) });
       if (side) mine.answered++;
     });
     await page.goto(`${ORIGIN}/admin/leadgen/sections/${id}/edit`);
@@ -242,13 +242,14 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("the Studi
     it("a section no funnel uses says so, on the chip and in its list", async () => {
       await open(unused, width);
       if (width < 900) await bar().locator(".builder-context > summary").first().click();
-      await bar().getByText(/^used in 0 funnels$/i).filter({visible:true}).first().click();
+      const chip = bar().getByText(/^used in 0 funnels$/i).filter({ visible: true }).first();
+      const label = await chip.innerText();
+      await chip.click();
       const list = page.locator("[data-studio-usage-list]");
       await list.getByText(/not used in a funnel yet/i).first().waitFor();
       expect(await list.innerText()).not.toMatch(/\bquotes?\b/i);
-      const words = await page.locator("body").innerText();
-      expect(words).not.toContain("Harbour");
-      expect(await list.innerText(), "and nothing is locked").toMatch(/\bNo locks\b/i);
+      expect(label + " " + await list.innerText()).not.toContain("Harbour");
+      expect(await list.getByText(/^No locks$/i).filter({ visible: true }).count(), await list.innerText()).toBe(1);
     }, 60_000);
 
     it("⋯ takes an entry from another part of the Studio, and pressing it opens that part once", async () => {

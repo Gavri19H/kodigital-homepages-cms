@@ -1,10 +1,14 @@
-// S0's row 3211: the yellow box "Part of the funnel layout, Move to funnel layout / Keep as-is" belongs to an old layout part that is
-// stored in the section itself. The layout the canvas draws around the section (progress, Back, disclosure) is no such part.
+// Stored layout parts offer Move and Keep above the inspector tabs.
+// The surrounding funnel layout never supplies those commands.
+import { judge, picture } from "./helpers/cms-design";
+import { plant } from "./helpers/t118-repair";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Frame } from "playwright";
 import { markOlderEngine } from "./helpers/dyn-look-engine-marker";
 import { startEditor, type Editor, type Obj } from "./helpers/dyn-look-p05-editor";
-import { hasSqlite } from "./helpers/x06-a2-sqlite";
+import { leadgenPublicRouter } from "../src/public/leadgen/runtime-routes";
+import { ctxCapture } from "./helpers/leadgen-analytics-harness";
+import { env, hasSqlite } from "./helpers/x06-a2-sqlite";
 
 const headline = { type: "QuestionHeadline", question_id: "q_head", bind: "section_headline" };
 const question = { type: "ButtonAnswerGroup", question_id: "q_car", internal_field: "car", answer_type: "enum",
@@ -15,14 +19,24 @@ const LAYOUT = { header: { enabled: true }, progress: { style: "bar" }, disclosu
 describe.skipIf(!hasSqlite)("the box about old layout parts in the section editor", () => {
   let editor: Editor, quote: string;
   const sections: Record<string, string> = {};
+  const asked: string[] = [];
   beforeAll(async () => {
     editor = await startEditor();
+    // The P05 stand-in normally aborts runtime assets. The panel needs the
+    // actual Inter faces for both layout and computed-style checks.
+    await editor.page.route("https://studio.test/lg/runtime/**",async route=>{
+      const {ctx,promises}=ctxCapture();
+      const reply=await leadgenPublicRouter.request(route.request().url(),undefined,{...env(editor.db),EDGE_INNER:"1"},ctx);
+      await Promise.all(promises);
+      await route.fulfill({status:reply.status,headers:Object.fromEntries(reply.headers),body:Buffer.from(await reply.arrayBuffer())});
+    });
+    editor.page.on("dialog", d => { if (d.type() !== "beforeunload") asked.push(d.message()); void d.accept(); });
     const send = async (method: string, path: string, body?: unknown) => {
       const res = await editor.call(method, path, body);
       if (res.status > 299) throw new Error(`${method} ${path}: ${res.status} ${res.text.slice(0, 400)}`);
       return JSON.parse(res.text) as Obj;
     };
-    for (const [name, components] of Object.entries({ plain: [headline, question], stored: [headline, oldBar, question] })) {
+    for (const [name, components] of Object.entries({ plain: [headline, question], stored: [headline, oldBar, question], small: [headline, oldBar, question], wide: [headline, oldBar, question] })) {
       sections[name] = (await send("POST", "/sections", { section_name: name, activity: "Sample", vertical: "Sample", headline_text: "Sample headline",
         status: "active", continue_mode: "button", content_json: { components } })).public_id;
     }
@@ -32,14 +46,14 @@ describe.skipIf(!hasSqlite)("the box about old layout parts in the section edito
     const funnel = made.funnels[0];
     await markOlderEngine(editor.db as never, funnel.public_id); // a new funnel is born on the newer engine
     await send("PUT", `/funnels/${funnel.public_id}/frame`, { frame_config_json: LAYOUT });
-    await send("PUT", `/variants/${funnel.variants[0].public_id}`, { pages: ["plain", "stored"].map(name => ({ name, slots: [{ kind: "fixed", section_id: sections[name] }] })) });
+    await send("PUT", `/variants/${funnel.variants[0].public_id}`, { pages: Object.keys(sections).map(name => ({ name, slots: [{ kind: "fixed", section_id: sections[name] }] })) });
     expect((await send("GET", `/funnels/${funnel.public_id}/engine`)).dyn_engine).toBe(false);
   }, 300_000);
   afterAll(async () => { await editor?.stop(); });
 
   async function open(name: string, width: number): Promise<Frame> {
     editor.errors.length = 0;
-    await editor.page.setViewportSize({ width, height: 900 });
+    await editor.page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
     await editor.page.goto(`https://studio.test/admin/leadgen/sections/${sections[name]}/edit?quote_id=${quote}`);
     const frame = await (await editor.page.waitForSelector("#lg-studio-canvas-frame")).contentFrame() as Frame;
     // The canvas draws the funnel's layout around the section only after the editor's first request.
@@ -49,29 +63,122 @@ describe.skipIf(!hasSqlite)("the box about old layout parts in the section edito
   }
   const boxes = (frame: Frame) => frame.locator("[data-frame-badge]").evaluateAll(all => all.map(el => (el as unknown as { getAttribute(n: string): string }).getAttribute("data-frame-badge")));
 
-  it.each([390, 1440])("a section without a layout part of its own has no box, %i", async width => {
-    const frame = await open("plain", width);
+  const panel = ".studio-cell-inspector";
+  const explanation = "Belongs to the page frame.";
+  const prompt = () => editor.page.locator(panel).getByText(explanation).filter({ visible: true });
+  const oldWords = /Part of the funnel layout|Move to funnel layout|Keep as-is|Belongs to the page frame|Move there|Keep here/i;
+  async function drawing(frame: Frame) {
+    const page = editor.page;
+    const read = async () => {
+      const issues: string[] = [];
+      for (const root of [frame.locator("body"),page.locator(".studio-cell-canvas")]) {
+        const text = await root.innerText();
+        const actions = await root.locator("[data-frame-badge],[data-frame-move],[data-frame-keep],.studio-frame-badge").count();
+        if (oldWords.test(text) || actions) issues.push("Canvas layout commands in phone " + JSON.stringify({ text, actions }));
+      }
+      return issues;
+    };
+    const probe = await frame.locator("body").evaluateHandle((body: any) => {
+      const el = body.ownerDocument.createElement("div");
+      el.setAttribute("data-lake-probe", "");
+      el.style.cssText = "display:block!important;height:18px!important;width:100px!important";
+      body.appendChild(el);
+      return el;
+    });
+    try {
+      const issues = await plant(page,frame.locator("[data-lake-probe]"),"Canvas","layout action in phone",{text:"Move there"},read);
+      expect(issues,JSON.stringify(issues)).toEqual([]);
+    } finally { await probe.evaluate((e:any)=>e.remove()); await probe.dispose(); }
     expect(await boxes(frame)).toEqual([]);
-    expect(editor.errors).toEqual([]);
-  }, 120_000);
+  }
 
-  it.each([390, 1440])("an old progress bar stored in the section has one box; Keep hides it until the page is loaded again, %i", async width => {
-    let frame = await open("stored", width);
-    expect(await boxes(frame)).toEqual(["q_oldbar"]);
-    await frame.locator('[data-frame-keep="q_oldbar"]').click();
-    expect(await boxes(frame)).toEqual([]);
-    frame = await open("stored", width);
-    expect(await boxes(frame)).toEqual(["q_oldbar"]);
-    expect(editor.errors).toEqual([]);
-  }, 120_000);
+  async function pick(name:string,width:number) {
+    const frame = await open(name,width), page = editor.page;
+    await drawing(frame);
+    await page.locator('[data-outline-qid="q_oldbar"] > [data-outline-row]').click();
+    const move = page.locator(panel).getByRole("button",{name:"Move there",exact:true});
+    await move.waitFor();
+    const box = move.locator("xpath=ancestor::*[contains(.,'Belongs to the page frame.') and .//button[normalize-space(.)='Keep here']][1]");
+    await box.evaluate((e:any)=>e.setAttribute("data-lake-frame-box",""));
+    await box.scrollIntoViewIfNeeded();
+    await drawing(frame);
+    const measure = async () => {
+      const info = await box.evaluate((el:any)=>{
+        const rect=el.getBoundingClientRect();
+        const tab=[...el.closest(".studio-cell-inspector").querySelectorAll("[data-insp-tab-btn]")].find(e=>e.checkVisibility() && e.getBoundingClientRect().height);
+        return {text:el.innerText,buttons:[...el.querySelectorAll("button")].map(b=>b.innerText),
+          color:el.ownerDocument.defaultView.getComputedStyle(el).backgroundColor,bottom:rect.bottom,top:tab?.getBoundingClientRect().top};
+      });
+      return await prompt().count()===1 && info.color==="rgb(255, 255, 255)" && info.bottom<=info.top+1 &&
+        info.buttons.join("|")==="Move there|Keep here" && info.text.replace(/\s/g,"")==="Belongstothepageframe.MovethereKeephere"
+        ? [] : ["Layout page frame box "+JSON.stringify(info)];
+    };
+    await picture(page,"canvas-phone-page-frame");
+    const issues: unknown[] = await judge(page,{root:"[data-lake-frame-box]"});
+    issues.push(...await plant(page,box,"Look","amber layout box",{css:"background-color:#fff3cd"},measure));
+    issues.push(...await plant(page,box,"Layout","layout box below tabs",{css:"position:relative;top:100px"},measure));
+    expect(issues,JSON.stringify(issues)).toEqual([]);
+    return {frame,move,keep:box.getByRole("button",{name:"Keep here",exact:true})};
+  }
 
-  it("Move takes the stored bar out of the section, as before", async () => {
-    const frame = await open("stored", 1440), asked: string[] = [];
-    editor.page.on("dialog", d => { asked.push(d.message()); void d.accept(); });
-    const saved = editor.page.waitForResponse(res => res.request().method() === "PATCH" && res.url().includes(sections.stored!));
-    await frame.locator('[data-frame-move="q_oldbar"]').click();
-    expect((await saved).ok()).toBe(true);
-    expect(asked.join(" ")).toContain("Older");
-    expect(JSON.parse((await editor.call("GET", `/sections/${sections.stored}`)).text).content_json.components.map((c: Obj) => c.question_id)).toEqual(["q_head", "q_car"]);
-  }, 120_000);
+  for (const width of [390,1280,1440]) describe(width+"px",()=>{
+    const name = width===390 ? "small" : width===1280 ? "wide" : "stored";
+    const components = async () => JSON.parse((await editor.call("GET", "/sections/"+sections[name])).text).content_json.components.map((c: Obj) => c.question_id);
+
+    it("T118.1 row 1 — a section without its own layout part has no box",async()=>{
+      await drawing(await open("plain",width));
+      expect(await prompt().count()).toBe(0);
+      expect(editor.errors).toEqual([]);
+    },120_000);
+
+    it("T118.1 row 4 — Design Canvas canvas-phone "+width+" Keep hides the panel box until reload",async()=>{
+      const {keep,frame}=await pick(name,width);
+      await keep.click();
+      await prompt().waitFor({state:"hidden"});
+      await drawing(frame);
+      expect(await components()).toEqual(["q_head","q_oldbar","q_car"]);
+      await pick(name,width);
+      expect(editor.errors).toEqual([]);
+    },120_000);
+
+    for (const method of ["PUT","PATCH"]) it("T118.1 row 4 — Design Words canvas-phone "+width+" refused Move "+method,async()=>{
+      const {move}=await pick(name,width), page=editor.page;
+      const path=method==="PUT" ? "**/api/admin/leadgen/funnels/*/frame" : "**/api/admin/leadgen/sections/"+sections[name];
+      const server="PrivateLayoutProblem".padEnd(200,"x");
+      let refused=0;
+      const intercept: Parameters<typeof page.route>[1]=async route=>{
+        if (route.request().method()!==method) return route.fallback();
+        refused++;
+        await route.fulfill({status:500,json:{error:server}});
+      };
+      await page.route(path,intercept);
+      try {
+        await move.click();
+        const message="Not moved. Try again.";
+        const line=page.getByText(message,{exact:true}).filter({visible:true}).first();
+        await line.waitFor({timeout:4000}).catch(()=>{});
+        const measure=async()=>{
+          const text=await page.locator("body").innerText();
+          return !text.includes("PrivateLayoutProblem") && text.includes(message) ? [] : ["Words move refusal "+JSON.stringify(text)];
+        };
+        if (await line.isVisible()) await line.scrollIntoViewIfNeeded();
+        await picture(page,"canvas-phone-frame-refused-"+method.toLowerCase());
+        const issues=await plant(page,line,"Words","raw "+method+" error after Move",{text:server},measure);
+        expect({issues,refused},JSON.stringify({issues,refused})).toEqual({issues:[],refused:1});
+        expect(await components()).toEqual(["q_head","q_oldbar","q_car"]);
+      } finally { await page.unroute(path,intercept); }
+    },120_000);
+
+    it("T118.1 row 4 — Move takes the stored bar out of the section after confirmation",async()=>{
+      const {move}=await pick(name,width);
+      asked.length=0;
+      const [saved]=await Promise.all([
+        editor.page.waitForResponse(res=>res.request().method()==="PATCH" && res.url().includes(sections[name]!)),
+        move.click(),
+      ]);
+      expect(saved.ok()).toBe(true);
+      expect(asked.join(" ")).toContain("Older");
+      expect(await components()).toEqual(["q_head","q_car"]);
+    },120_000);
+  });
 });

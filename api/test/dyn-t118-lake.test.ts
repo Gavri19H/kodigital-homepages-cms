@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, describe, it } from "vitest";
 import type { Locator, Page } from "playwright";
 import { breakIt, judge, noteBreak, picture, twice, type Finding, type Region } from "./helpers/cms-design";
-import { editSection, openStage, type Stage, type Obj } from "./helpers/t39-stage";
+import { SECTIONS, editSection, openStage, type Stage, type Obj } from "./helpers/t39-stage";
 import { go_on, save, stored, text, type Tab } from "./helpers/t41-stage";
-import { feedbackLine, phoneSurface, usageReview, accountHint, menuSpacing, moreChoices, phoneActions, pictureRow, plant, refusalWords, serverWords, usageWords, type GlyphReader, withInk, toolLayout, toolMovement, groupDrawing, groupQuestionName, menuAction, canvasPoint, olderRing, pickedDesign, readable, refusedTile, failedCheck, groups, head, liveNotice, liveView, review, stableTrail, switchInput, textPlacement, tools, toolItems, type Surface } from "./helpers/t118-repair";
+import { testCorners, feedbackLine, phoneSurface, usageReview, accountHint, menuSpacing, moreChoices, phoneActions, pictureRow, plant, refusalWords, serverWords, usageWords, type GlyphReader, withInk, toolLayout, toolMovement, groupDrawing, groupQuestionName, menuAction, canvasPoint, olderRing, pickedDesign, readable, refusedTile, failedCheck, groups, head, liveNotice, liveView, review, stableTrail, switchInput, textPlacement, tools, toolItems, type Surface } from "./helpers/t118-repair";
 
 const cardName = "Morning walks beside the lake before the first train arrives";
 const above = "Read every word above the card";
@@ -275,6 +275,30 @@ for (const width of [390, 1280] as const) describe(width + "px", () => {
     await choiceTools(lake);
   }, 30_000);
 
+  it(`T118.1 row 4 — Design Canvas canvas-phone ${width} first free corner and upper left fallback`,async()=>{
+    const id=await lake.stage.section("Corner order",[
+      {type:"Stack",question_id:"group",props:{gap_px:40},children:[
+        text("word0","Air"),text("word1","Air"),
+        {type:"CardPanel",question_id:"card",props:{padding:"m"},children:[text("inside","Inside")]},
+        text("word2","Air"),text("word3","Air")
+      ]},go_on()
+    ],{activity:"Sample",vertical:"Sample"});
+    const {page}=await privateEditor(lake,id);
+    try {
+      await page.goto(editSection(id));
+      await waitForUsage(page);
+      const issues:string[]=[];
+      for (let blocked=0;blocked<=4;blocked++) {
+        await page.locator(selectors.section).first().click();
+        await page.frameLocator(selectors.frame).locator('[data-question-id="word3"]').waitFor();
+        await page.evaluate(stable);
+        issues.push(...await testCorners(page,canvasSelectors,blocked));
+        await picture(page,"canvas-phone-corner-"+blocked);
+      }
+      check(!issues.length,"Canvas corner order",issues);
+    } finally { await page.context().close(); }
+  },25_000);
+
   for (const part of ["Card","Text","Button"] as const) {
     it(`T118.1 row 4 repair — picking ${part} on Phone moves nothing`, async () => {
       await pickWithoutMotion(lake,part);
@@ -352,11 +376,19 @@ for (const width of [390, 1280] as const) describe(width + "px", () => {
       await usageCount(lake,count);
     },20_000);
   }
-  for (const fault of ["fields","problems","warning"] as const) {
+  for (const fault of ["fields","problems","warning","finding"] as const) {
     it(`T118.2 row 4 repair — Design Words section-layers ${width} server ${fault}`,async()=>{
       await namedProblems(lake,fault);
     },20_000);
   }
+  for (const edit of ["name","part","same ETag"] as const)
+    it(`T118.2 row 4 — Design Words section-layers ${width} confirmed Save with ${edit}`,()=>normalizedSave(lake,edit),20_000);
+  for (const stored of [true,false])
+    it(`T118.2 row 4 — Design Words section-layers ${width} new section answer lost ${stored ? "after" : "before"} storage`,
+      ()=>lostCreation(lake,stored),25_000);
+  it(`T118.2 row 1 — Design Controls section-layers ${width} refreshed live use protects Save`,()=>newlyLive(lake),20_000);
+  for (const result of ["refused","offline","archived"] as const)
+    it(`T118.2 row 4 — Design Controls section-layers ${width} slow Archive ${result}`,()=>slowArchive(lake,result),25_000);
   for (const fault of saveFaults) {
     it(`T118.2 row 4 repair — Design Words section-layers ${width} Save ${fault} and retry`,async()=>{
       await saveFault(lake,fault);
@@ -2743,6 +2775,7 @@ async function createAccount(lake:Lake,start:"Section"|"Card"|"inside Card") {
     if (before.at(-1)!=="next" || after.length!==before.length+1 || after.slice(0,-1).join()!==before.join() ||
         !["Email","Password","Confirm password"].every(label=>words.join(" ").includes(label)))
       issues.push({rule:"Layout account must follow Continue",before,after,words,outline:await outline(page)});
+    issues.push(...await wholeLayerRows(page,screen));
     await picture(page,screen+"-added");
     check(!issues.length,"Create account "+start,issues);
   } finally { await page.context().close(); }
@@ -2928,8 +2961,8 @@ async function otherFault(lake:Lake,fault:"archive"|"first usage"|"list usage") 
       await waitForUsage(page);
       await intercept();
       if (archive) {
-        await page.locator(selectors.more).click();
-        await page.locator("#lg-section-archive").click();
+        const prompt=await archivePrompt(page,false,screen,issues);
+        await prompt.getByRole("button",{name:"Archive",exact:true}).click();
       } else await pressUsage();
     }
     const response=await failed;
@@ -3150,7 +3183,7 @@ async function storedPlacement(lake:Lake,stale:"end"|"before"|"inside") {
   } finally { await page.context().close(); }
 }
 
-async function namedProblems(lake:Lake,fault:"fields"|"problems"|"warning") {
+async function namedProblems(lake:Lake,fault:"fields"|"problems"|"warning"|"finding") {
   const {stage}=lake, original="Lake "+fault, changed="Meadow "+fault;
   const id=await sampleSection(stage,original), path=sectionPath(id);
   const {page}=await privateEditor(lake,id);
@@ -3184,7 +3217,7 @@ async function namedProblems(lake:Lake,fault:"fields"|"problems"|"warning") {
         return route.fulfill({status:reply.status,headers:{"ETag":reply.headers.get("etag") ?? ""},
           json:{...body,problems:[problem]}});
       }
-      const detail=fault==="fields" ? {fields:{[field]:"ServerPrivateField".padEnd(200,"f")}} : {problems:[problem]};
+      const detail=fault==="finding" ? {fields:{[field]:"This label is too long"}} : fault==="fields" ? {fields:{[field]:"ServerPrivateField".padEnd(200,"f")}} : {problems:[problem]};
       return route.fulfill({status:422,json:{error:serverWords,...detail}});
     });
     const reply=page.waitForResponse(r=>r.request().method()==="PATCH" && new URL(r.url()).pathname===path);
@@ -3226,6 +3259,305 @@ async function namedProblems(lake:Lake,fault:"fields"|"problems"|"warning") {
         !success && !await page.locator(saveButton).isEnabled())
       issues.push({rule:"Save named problem",stored,draft,status:result.status()});
     issues.push(...await statePicture(page,screen));
+    if (fault==="finding") {
+      const chip=page.locator("[data-studio-validation-chip]");
+      await chip.click();
+      const rows=page.locator("[data-check-rows] > *").filter({visible:true});
+      const measure=async()=>{
+        const words=await rows.allInnerTexts(), count=await chip.innerText();
+        return words.filter(t=>t.includes("This label is too long")).length===1 && /^Checks\s*\(1\)$/.test(count.trim())
+          ? [] : ["Words refused finding in Checks "+JSON.stringify({words,count})];
+      };
+      const row=rows.filter({hasText:"This label is too long"}).first();
+      await row.waitFor({timeout:1500}).catch(()=>{});
+      issues.push(...await plant(page,row,"Words",screen+" generic finding in Checks",{text:"Not saved. Try again."},measure));
+      await picture(page,screen+"-checks");
+    }
     check(!issues.length,"Save "+fault,issues);
   } finally { await page.context().close(); }
+}
+
+async function normalizedSave(lake:Lake,edit:"name"|"part"|"same ETag") {
+  const {stage}=lake, id=await sampleSection(stage,"Shore "+edit);
+  const {page}=await privateEditor(lake,id);
+  const part=edit==="part", value=part ? "Along the shore" : edit==="name" ? "Meadow" : "Still water";
+  const screen="section-layers-save-"+edit.replace(" ","-");
+  const path=sectionPath(id);
+  const selectText=async()=>{
+    await page.locator('[data-outline-qid="note"] > [data-outline-row]').click();
+    return page.locator('[data-insp-control="part-text/content/text"] :is(textarea,input):visible').first();
+  };
+  try {
+    await page.goto(editSection(id));
+    await waitForUsage(page);
+    if (part) {
+      const field=await selectText();
+      await field.fill(value+" ");
+      await field.press("Tab");
+    } else await enterName(page,value+(edit==="name" ? " " : ""));
+    if (edit==="same ETag") {
+      // Isolate the equality check. Only the returned validator changes.
+      await page.route("**"+path,async route=>{
+        const req=route.request();
+        if (req.method()!=="PATCH") return route.fallback();
+        const reply=await stage.ask(path,{method:"PATCH",headers:req.headers(),body:req.postData()});
+        await route.fulfill({status:reply.status,headers:{...Object.fromEntries(reply.headers),etag:req.headers()["if-match"]!},
+          body:Buffer.from(await reply.arrayBuffer())});
+      });
+    }
+    const response=page.waitForResponse(r=>r.request().method()==="PATCH" && new URL(r.url()).pathname===path);
+    const loaded=page.waitForEvent("load").then(()=>true,()=>false);
+    await page.locator(saveButton).click();
+    const reply=await response, payload=reply.request().postDataJSON();
+    const content=payload.content_json ?? payload.content;
+    const sent=part ? (typeof content==="string" ? JSON.parse(content) : content)?.components[0].props.text : payload.section_name;
+    if (await loaded) await waitForUsage(page);
+    const issues:unknown[]=await statePicture(page,screen);
+    issues.push(...await feedbackLine(page,"Saved.",screen));
+    const saved=part ? stored(stage,id).components[0].props.text : savedName(stage,id);
+    const shown=await (part ? await selectText() : page.locator(nameField)).inputValue();
+    const tag=reply.headers().etag;
+    if (reply.status()!==200 || !tag || edit==="same ETag" && tag!==reply.request().headers()["if-match"] ||
+        sent!==value || saved!==value || shown!==value || !await page.locator(saveButton).isDisabled())
+      issues.push({rule:"Save cleans, stores and shows the same text",status:reply.status(),tag,sent,saved,shown,value});
+    check(!issues.length,"Save "+edit,issues);
+  } finally { await page.context().close(); }
+}
+
+async function lostCreation(lake:Lake,commit:boolean) {
+  const {stage}=lake, {page}=await privateEditor(lake,"new");
+  const path="/api/admin/leadgen/sections", title="Along the lake";
+  const name=commit ? "Morning inlet" : "Evening inlet";
+  const screen="section-layers-create-"+(commit ? "committed" : "offline");
+  const rows=()=>stage.db.prepare("SELECT public_id,headline_text FROM leadgen_sections WHERE section_name=?").all(name) as Obj[];
+  let posts=0, reads=0, status=0, skippedRead=false;
+  try {
+    await page.goto(SECTIONS+"/new");
+    const heading=page.locator("#lg-section-headline");
+    if (!await heading.isVisible()) await page.locator(selectors.section).first().click();
+    if (!await heading.isVisible()) await page.locator('[data-insp-entry="section-settings"] [data-insp-tab-btn="Content"]').click();
+    await enterName(page,name);
+    await page.locator("#lg-section-activity").selectOption("quote_funnel");
+    await page.locator("#lg-section-vertical").selectOption("life");
+    await heading.fill(title);
+    await heading.press("Tab");
+    await page.route(url=>url.pathname===path,async route=>{
+      const req=route.request();
+      if (req.method()==="GET" && posts) reads++;
+      if (req.method()!=="POST") return route.fallback();
+      if (++posts>1) {
+        if (!reads) skippedRead=true;
+        return route.fallback();
+      }
+      if (commit) {
+        const reply=await stage.ask(path,{method:"POST",headers:req.headers(),body:req.postData()});
+        status=reply.status;
+        await reply.arrayBuffer();
+      }
+      return route.abort("failed");
+    });
+    await page.locator(saveButton).click();
+    const message="Save not confirmed. Try again.";
+    await page.getByText(message,{exact:true}).first().waitFor();
+    const issues:unknown[]=await statePicture(page,screen);
+    issues.push(...await feedbackLine(page,message,screen));
+    const first=rows();
+    check(first.length===(commit ? 1 : 0) && posts===1 && await page.locator(nameField).inputValue()===name &&
+      await heading.inputValue()===title && await page.locator(saveButton).isEnabled(),"Create keeps draft",{first,status,posts,issues});
+    const loaded=page.waitForEvent("load").then(()=>true,()=>false);
+    await page.locator(saveButton).click();
+    if (await loaded) await waitForUsage(page);
+    await page.getByText("Saved.",{exact:true}).first().waitFor({timeout:1500}).catch(()=>{});
+    issues.push(...await statePicture(page,screen+"-retry"),...await feedbackLine(page,"Saved.",screen+"-retry"));
+    const all=rows();
+    if (skippedRead || !reads || posts!==(commit ? 1 : 2) || all.length!==1 || all[0]!.headline_text!==title ||
+        !page.url().includes("/sections/"+all[0]!.public_id+"/edit") || !await page.locator(saveButton).isDisabled())
+      issues.push({rule:"Retry must recover or create exactly one section",first,all,posts,reads,skippedRead,url:page.url()});
+    check(!issues.length,"Lost creation",issues);
+  } finally { await page.context().close(); }
+}
+
+async function newlyLive(lake:Lake) {
+  const {stage}=lake, id=await sampleSection(stage,"New shore");
+  const {page}=await privateEditor(lake,id);
+  const screen="section-layers-live-refresh";
+  try {
+    await page.goto(editSection(id));
+    await waitForUsage(page);
+    const initial=await page.locator("[data-studio-usage]").allTextContents();
+    check(initial.some(t=>/^used in 0 funnels$/i.test(t.trim())),"Initially unused",initial);
+    const q=await stage.send("POST","/quotes",{quote_name:"Shore walk",funnel_name:"Shore route",activity:"Sample",
+      verticals:["Sample"],status:"active"});
+    const funnel=q.funnels[0];
+    await stage.pages(funnel.variants[0].public_id,[id]);
+    const move="/dyn/looks-move/"+funnel.public_id;
+    const {token}=await stage.send("GET",move+"/compare");
+    await stage.send("POST",move,{token});
+    stage.link("shore",q.public_id ?? q.quote.public_id,"shore");
+    const {pressUsage,list,dismiss}=usageControls(page);
+    await pressUsage();
+    await list.getByText(/Shore route/i).first().waitFor();
+    const detail=await list.innerText();
+    check(/Shore route/i.test(detail) && /\blive\b/i.test(detail) && !/not live/i.test(detail),"Usage refreshed to live",detail);
+    await picture(page,screen+"-list");
+    await dismiss();
+    await enterName(page,"New inlet");
+    await page.locator(saveButton).click();
+    const all=page.locator("[data-insp-save-all]");
+    await all.waitFor({timeout:3000}).catch(()=>{});
+    const measure=async()=>{
+      const actions=await page.locator("[data-insp-save-all]:visible,[data-insp-edit-copy]:visible").allInnerTexts();
+      return ["Save for all","Edit a copy"].every(a=>actions.includes(a)) ? [] : ["Controls missing live confirmation "+JSON.stringify(actions)];
+    };
+    if (await all.isVisible()) await all.scrollIntoViewIfNeeded();
+    await picture(page,screen);
+    const issues:unknown[]=await plant(page,all,"Controls",screen+" missing Save for all",{css:"display:none"},measure);
+    const writes=page.sent.filter(w=>w.path===sectionPath(id) && w.method==="PATCH");
+    if (writes.length || savedName(stage,id)!=="New shore") issues.push({rule:"Save without confirmation",writes});
+    check(!issues.length,"Live after refresh",issues);
+  } finally { await page.context().close(); }
+}
+
+async function archivePrompt(page:Tab,dirty:boolean,screen:string,issues:unknown[]) {
+  await page.locator(selectors.more).click();
+  await page.locator("#lg-section-archive").click();
+  const title=page.getByText("Archive this section?",{exact:true}).filter({visible:true}).first();
+  await title.waitFor({timeout:2000}).catch(()=>{});
+  check(!page.asked.length && await title.isVisible(),"Controls Archive requires a CMS window",
+    {native:page.asked,shown:await page.locator("body").innerText()});
+  const container=title.locator("xpath=ancestor-or-self::*[.//button[normalize-space(.)='Cancel'] and .//button[normalize-space(.)='Archive']][1]");
+  await container.evaluate((el:any)=>{
+    for (const old of el.ownerDocument.querySelectorAll("[data-lake-prompt]")) old.removeAttribute("data-lake-prompt");
+    el.setAttribute("data-lake-prompt","");
+  });
+  const box=page.locator("[data-lake-prompt]");
+  const region={root:"[data-lake-prompt]",fits:true};
+  const measure=async()=>{
+    const message=(await box.innerText()).replace(/\s+/g," ").trim();
+    const expected="Archive this section?"+(dirty ? " Unsaved changes are lost." : "");
+    const actions=await box.getByRole("button").allInnerTexts();
+    return message.replace(/\s*Cancel\s*Archive$/,"")===expected && actions.join("|")==="Cancel|Archive"
+      ? [] : ["Words Archive "+JSON.stringify({expected,message,actions})];
+  };
+  await picture(page,screen+"-confirm");
+  issues.push(...await judge(page,region));
+  issues.push(...await plant(page,title,"Words",screen+" wrong Archive prompt",{text:"Remove?"},measure));
+  const cancel=box.getByRole("button",{name:"Cancel",exact:true});
+  issues.push(...await plant(page,cancel,"Controls",screen+" missing Cancel",{css:"display:none"},measure));
+  issues.push(...await plant(page,cancel,"Look",screen+" pink Cancel",{css:"color:#ff0099"},
+    async()=>(await judge(page,region)).map(f=>f.rule+" "+f.says)));
+  return box;
+}
+
+async function slowArchive(lake:Lake,result:"refused"|"offline"|"archived") {
+  const {stage}=lake, original="Lake "+result, draft="Evening "+result;
+  const id=await sampleSection(stage,original), path=sectionPath(id);
+  const {page}=await privateEditor(lake,id);
+  const screen="section-layers-archive-"+result, issues:unknown[]=[];
+  let release!:()=>void;
+  const hold=new Promise<void>(resolve=>{release=resolve;});
+  let calls=0, reads=0, committed=0;
+  const status=()=> (stage.db.prepare("SELECT status FROM leadgen_sections WHERE public_id=?").get(id) as Obj).status;
+  try {
+    await page.goto(editSection(id));
+    await waitForUsage(page);
+    await enterName(page,draft);
+    const field=page.locator(nameField);
+    const pos=await field.boundingBox();
+    check(pos,"Archive name position",pos);
+    await page.route(url=>url.pathname===path,async route=>{
+      const req=route.request();
+      if (req.method()==="GET" && calls) reads++;
+      if (req.method()!=="PATCH") return route.fallback();
+      ++calls;
+      await hold;
+      if (result==="refused") return route.fulfill({status:422,json:{error:serverWords}});
+      if (result==="archived") {
+        const reply=await stage.ask(path,{method:"PATCH",headers:req.headers(),body:req.postData()});
+        committed=reply.status;
+        await reply.arrayBuffer();
+      }
+      return route.abort("failed").catch(()=>{});
+    });
+    const cancel=await archivePrompt(page,true,screen+"-cancel",issues);
+    await cancel.getByRole("button",{name:"Cancel",exact:true}).click();
+    await cancel.waitFor({state:"hidden"});
+    check(calls===0 && await field.inputValue()===draft && status()==="active","Cancel preserves edits",{calls,status:status()});
+    if (await page.locator(selectors.menu).isVisible()) await page.locator(selectors.more).click();
+    const prompt=await archivePrompt(page,true,screen,issues);
+    const action=prompt.getByRole("button",{name:"Archive",exact:true});
+    const button=await action.boundingBox();
+    check(button,"Archive button position",button);
+    const started=page.waitForRequest(req=>req.method()==="PATCH" && new URL(req.url()).pathname===path);
+    await action.click();
+    await started;
+    await page.evaluate(stable);
+    await picture(page,screen+"-waiting");
+    // A real second press and actual typing, without bypassing a modal or
+    // forcing a write to a disabled field.
+    await page.mouse.click(button.x+button.width/2,button.y+button.height/2);
+    await page.mouse.click(pos.x+pos.width/2,pos.y+pos.height/2);
+    await page.keyboard.type("extra");
+    await page.evaluate(stable);
+    if (await field.inputValue()!==draft || await action.isVisible() && await action.isEnabled() || page.asked.length)
+      issues.push({rule:"Controls unlocked while archiving",name:await field.inputValue(),native:page.asked});
+    release();
+    if (result==="archived") {
+      await page.waitForURL(url=>url.pathname==="/admin/leadgen/sections", {waitUntil:"load",timeout:5000}).catch(()=>{});
+      if (status()!=="archived" || committed!==200 || new URL(page.url()).pathname!=="/admin/leadgen/sections")
+        issues.push({rule:"Archive recovered after missing answer",status:status(),committed,url:page.url()});
+    } else {
+      const message="Not archived. Try again.";
+      await page.getByText(message,{exact:true}).first().waitFor();
+      issues.push(...await statePicture(page,screen),...await refusalWords(page,message,screen),...await feedbackLine(page,message,screen));
+      if (status()!=="active" || savedName(stage,id)!==original || await field.inputValue()!==draft ||
+          !await field.isEditable() || !await page.locator(saveButton).isEnabled())
+        issues.push({rule:"Archive failure lost draft",name:await field.inputValue(),status:status()});
+      await field.press("End");
+      await page.keyboard.type(" walk");
+      await field.press("Tab");
+      if (await field.inputValue()!==draft+" walk") issues.push({rule:"Cannot edit after refusal",name:await field.inputValue()});
+    }
+    if (Number(calls)!==1 || result!=="refused" && !reads || page.asked.length)
+      issues.push({rule:"One Archive, reread on no answer",calls,reads,native:page.asked});
+    check(!issues.length,"Slow Archive "+result,issues);
+  } finally { release(); await page.context().close(); }
+}
+
+async function wholeLayerRows(page:Page,screen:string) {
+  const list=page.locator(selectors.list+" [data-outline-parts]").filter({visible:true}).first();
+  await list.evaluate((el:any)=>{
+    for (let a=el;a;a=a.parentElement) {
+      a.scrollTop=0;
+      if (a.matches(".studio-cell-library")) break;
+    }
+  });
+  await page.evaluate(stable);
+  const measure=()=>list.evaluate((el:any)=>{
+    const win=el.ownerDocument.defaultView;
+    const broken:string[]=[];
+    let bottom=Infinity, top=-Infinity;
+    for (let a=el;a;a=a.parentElement) {
+      const b=a.getBoundingClientRect();
+      if (win.getComputedStyle(a).overflowY!=="visible" || a.matches(".studio-cell-library")) {
+        top=Math.max(top,b.top+a.clientTop);
+        bottom=Math.min(bottom,b.top+a.clientTop+a.clientHeight);
+      }
+      if (a.matches(".studio-cell-library")) break;
+    }
+    const rows=[...el.querySelectorAll("[data-outline-row]")].filter(e=>e.checkVisibility() && e.getBoundingClientRect().height)
+      .map(e=>({row:e.innerText,top:e.getBoundingClientRect().top,bottom:e.getBoundingClientRect().bottom}));
+    const visible=rows.filter(r=>r.top<bottom-.1 && r.bottom>top+.1);
+    const cut=visible.filter(r=>r.top<top-.5 || r.bottom>bottom+.5);
+    if (!visible.length || cut.length) broken.push("Phone and computer partial Layers row "+JSON.stringify({top,bottom,cut,rows:visible.length}));
+    return broken;
+  });
+  // Clip the second painted row halfway through, independently of the
+  // height of the surrounding rail and of whether it normally scrolls.
+  const height=await list.evaluate((el:any)=>{
+    const line=[...el.querySelectorAll("[data-outline-row]")].filter(e=>e.checkVisibility() && e.getBoundingClientRect().height)[1].getBoundingClientRect();
+    return line.top+line.height/2-el.getBoundingClientRect().top;
+  });
+  return plant(page,list,"Phone and computer",screen+" clipped Layers row",
+    {css:"box-sizing:border-box;min-height:0;height:"+height+"px;max-height:"+height+"px;overflow:hidden"},measure);
 }
