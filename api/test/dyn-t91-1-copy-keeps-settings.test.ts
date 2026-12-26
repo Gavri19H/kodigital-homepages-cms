@@ -64,6 +64,7 @@ function stored(at: Place) {
   const a = roofOf(at.A), b = roofOf(at.B);
   return { copies: copies(at).length, aShows: a === at.original ? "the original" : copies(at).includes(a) ? "the copy" : "something else", bShows: b === at.original ? "the original" : "something else", A: four(at, a), B: four(at, b) };
 }
+const SHOWN = { ...ALL, logo: expect.stringMatching(/^(left|not offered)$/) };
 const KEPT = { copies: 1, aShows: "the copy", bShows: "the original", A: ALL, B: ALL };
 
 /* ---------- the set-up, by hand ---------- */
@@ -87,6 +88,19 @@ async function place(): Promise<{ at: Place; page: Page }> {
   kit.database.prepare("INSERT OR IGNORE INTO site_settings (site_id, key, value) VALUES ('sample', 'site_logo_url', '/media/hero.webp')").run();
   const page = await kit.open(1280, 1000, editor);
   page.setDefaultTimeout(12_000);
+  // Roof first: once a funnel's header is saved, Screen settings no longer offers Logo alignment ("the Looks panel holds
+  // them for this funnel (Header row)", seen on 4087f787b). What is stored is the same.
+  const at: Place = { quote: String(q.public_id), A, B, original, last: 0 };
+  await openRoof(page, at, original);
+  await screenSettings(page, "Look");
+  await type(page, LOOK + "counter-number", "7"); 
+  await screenSettings(page, "Look", LOOK + "logo-alignment"); await choose(page, LOOK + "logo-alignment", "Left");
+  await screenSettings(page, "Look", LOOK + "progress"); await choose(page, LOOK + "progress", "Hide on this screen");
+  await screenSettings(page, "Flow"); await type(page, FLOW, "Roof survey");
+  await page.locator("#lg-section-save").click();
+  await page.locator("[data-insp-save-all]:visible").click();
+  await expect.poll(() => JSON.stringify(four(at, original)), { timeout: 12_000, message: "set-up: the four settings of the original" }).toBe(JSON.stringify(ALL)).catch(e => { console.log("flow", JSON.stringify(area(at, "flow")), "progress", JSON.stringify(area(at, "progress"))); throw e; });
+  await page.waitForTimeout(1500);
   for (const f of [A, B]) {
     await page.goto(`${editor}/admin/leadgen/quotes/${q.public_id}/edit?funnel=${f.public_id}`);
     const H = "theme-header/header/";
@@ -112,17 +126,6 @@ async function place(): Promise<{ at: Place; page: Page }> {
     if (!(await sent.catch(async e => { await picture(page, "1-setup-stopped"); throw e; })).ok()) throw new Error("set-up: the theme was refused: " + await (await sent).text());
     await page.waitForTimeout(800);
   }
-  const at: Place = { quote: String(q.public_id), A, B, original, last: 0 };
-  await openRoof(page, at, original);
-  await screenSettings(page, "Look");
-  await type(page, LOOK + "counter-number", "7"); 
-  await screenSettings(page, "Look", LOOK + "logo-alignment"); await choose(page, LOOK + "logo-alignment", "Left");
-  await screenSettings(page, "Look", LOOK + "progress"); await choose(page, LOOK + "progress", "Hide on this screen");
-  await screenSettings(page, "Flow"); await type(page, FLOW, "Roof survey");
-  await page.locator("#lg-section-save").click();
-  await page.locator("[data-insp-save-all]:visible").click();
-  await expect.poll(() => JSON.stringify(four(at, original)), { timeout: 12_000, message: "set-up: the four settings of the original" }).toBe(JSON.stringify(ALL)).catch(e => { console.log("flow", JSON.stringify(area(at, "flow")), "progress", JSON.stringify(area(at, "progress"))); throw e; });
-  await page.waitForTimeout(1500);
   at.last = Number(rows(kit, "SELECT MAX(id) AS n FROM leadgen_sections")[0]!.n);
   await openRoof(page, at, original);
   return { at, page };
@@ -139,13 +142,14 @@ async function screenSettings(page: Page, tab: "Look" | "Flow", there = tab === 
     await page.frameLocator("#lg-studio-canvas-frame").locator("[data-lg-back]").first().click({ timeout: 2000 });
   }).catch(async e => { await picture(page, "1-setup-stopped"); throw e; });
 }
-/** The four settings as the editor shows them. */
+/** The four settings as the editor shows them; Logo alignment isn't offered beside a saved header, then the store alone tells. */
 async function shown(page: Page) {
   await screenSettings(page, "Look");
   const counter = await control(page, LOOK + "counter-number").locator("input:not([type=hidden])").first().inputValue();
-  const logo = await chosen(page, LOOK + "logo-alignment", "Left"), hide = await chosen(page, LOOK + "progress", "Hide on this screen");
+  const offered = await control(page, LOOK + "logo-alignment").isVisible();
+  const logo = offered && await chosen(page, LOOK + "logo-alignment", "Left"), hide = await chosen(page, LOOK + "progress", "Hide on this screen");
   await screenSettings(page, "Flow");
-  return { counter: Number(counter), logo: logo ? "left" : "not left", progress: hide ? "hidden" : "as the funnel", report: await control(page, FLOW).locator("input").first().inputValue() };
+  return { counter: Number(counter), logo: !offered ? "not offered" : logo ? "left" : "not left", progress: hide ? "hidden" : "as the funnel", report: await control(page, FLOW).locator("input").first().inputValue() };
 }
 
 /* ---------- the copy ---------- */
@@ -245,7 +249,7 @@ describe("T91.1 Edit a copy for A", () => {
     await openRoof(page, at, a);
     const seen = await shown(page), now = stored(at);
     tell("row 3", { seen, now, writes: c.writes });
-    expect({ now, seen }).toEqual({ now: KEPT, seen: ALL });
+    expect({ now, seen }).toEqual({ now: KEPT, seen: SHOWN });
   }), T);
 
   it("rows 4 and 5: two clicks within 300 ms, the reply released: one copy with all four, after a reload too; then a new visitor", () => scene(2, async (page, at, c) => {
@@ -260,7 +264,7 @@ describe("T91.1 Edit a copy for A", () => {
     const again = await shown(page), now = stored(at);
     tell("row 4", { gap: c.gap, opened, again, now, writes: c.writes });
     const { roof } = await visit("after-row-4");
-    expect.soft({ opened, again, now }, "row 4").toEqual({ opened: ALL, again: ALL, now: KEPT });
+    expect.soft({ opened, again, now }, "row 4").toEqual({ opened: SHOWN, again: SHOWN, now: KEPT });
     expect.soft(roof, "row 5").toEqual(AS_BEFORE);
   }), T);
 });
