@@ -278,19 +278,21 @@ export const module: StudioModule = {
       if (typed && (studio.selected() || {}).question_id !== typed.question_id) typed = null; // no longer in the panel
       return typed && node && typed.question_id === node.question_id ? typed : node;
     }
+    var RT = window.__rt = { all: 0, skipped: 0, calls: 0, during: 0, direct: 0, directSame: 0, threw: 0 };
     function readTyped() {
+      RT.calls++;
       if (root.querySelector('[data-outline-name-editor]')) return;
       var now = null;
       readingTyped = true;
       try { inspector.draftInPlace(function () { now = studio.selected(); }); }
       catch (error) {
         if (!error || error.name !== 'InspectorSaveError') throw error;
-        return; // half filled: the row stays
+        RT.threw++; return; // half filled: the row stays
       } finally { readingTyped = false; }
       typed = now;
       if (!now || !own(keysById, now.question_id)) return;
       var name = plainName(now, entryName(now));
-      if (keysById[now.question_id] !== alikeKey(name, rowWords(now, name))) refreshParts(studio.state());
+      if (keysById[now.question_id] !== alikeKey(name, rowWords(now, name))) { RT.direct++; var w9 = parts.textContent; refreshParts(studio.state()); if (w9 === parts.textContent) RT.directSame++; }
     }
     if (inspector.on && inspector.draftInPlace) inspector.on('changes', function () { if (!readingTyped) Promise.resolve().then(readTyped); });
     window.__studio.partName = function (node) { return plainName(node, entryName(node)); };
@@ -640,9 +642,9 @@ export const module: StudioModule = {
       if (held && ['Shift', 'Control', 'Alt', 'Meta'].indexOf(event.key) < 0) letGo();
     }, true);
     function refreshParts(state, movedScreen) {
-      if (readingTyped) return; // reading a half-filled value reports a change, but the page is the same
+      if (readingTyped) { RT.skipped++; return; } // reading a half-filled value reports a change, but the page is the same
       if (held) { waiting = { movedScreen: movedScreen || (waiting && waiting.movedScreen) }; return; }
-      waiting = null;
+      waiting = null; RT.all++; if (readingTyped) RT.during++;
       var focus = rememberFocus(movedScreen);
       clearDrag();
       rowsById = Object.create(null);
