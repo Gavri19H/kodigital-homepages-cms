@@ -119,7 +119,6 @@ async function twice<T>(write: () => Promise<T>): Promise<T> {
 
 /** Takes the cells nobody has sent this purchase to. Each key goes to one caller only. */
 export async function claimCells(db: D1Database, attemptId: string, cellKeys: string[], now: number): Promise<Set<string>> {
-  if (attemptId) return new Set(cellKeys);
   const claimed = new Set<string>();
   let failure: { error: unknown } | undefined;
   for (const key of new Set(cellKeys)) {
@@ -148,7 +147,6 @@ export async function confirmCell(db: D1Database, attemptId: string, cellKey: st
 
 /** Ends the report when every one of these cells is over, and forgets the buyer's browser. What was sent stays, for a buyer who comes back after days. */
 export async function settleReport(db: D1Database, attemptId: string, cellKeys: string[]): Promise<void> {
-  if (attemptId) return;
   const attempt = await getAttempt(db, attemptId);
   const sent = attempt && purchaseReport(attempt)?.sent;
   if (!cellKeys.every(key => sent?.[sentName(key)] === true)) return;
