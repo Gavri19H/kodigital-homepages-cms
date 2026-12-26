@@ -150,7 +150,7 @@ async function chargeApp(
       if (response.status === 402) {
         const cardError = detail?.type === "card_error" || detail?.code === "card_error" ||
           (typeof detail?.decline_code === "string" && !!detail.decline_code.trim());
-        const missingMethod = detail?.code === "PAYMENT_METHOD_REQUIRED" || false;
+        const missingMethod = detail?.code === "PAYMENT_METHOD_REQUIRED" || (body?.success === false && body.message === "No saved card.");
         const declineMessage = legacyDecline || declineWording.test(detail?.message ?? "");
         if ((afterPayPro || missingMethod) && !cardError && !declineMessage) reason = "no_saved_card";
       }
