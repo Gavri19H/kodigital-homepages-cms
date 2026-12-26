@@ -342,13 +342,13 @@ inspector.widget('r6-p15-2', {
     } else if (path === 'verticals_json') {
       slot.textContent = ''; slot.verticals = value.slice();
       forEachUnique(value.concat(record.verticals), function(item) {
-        var chip = button(slot, item, function() {
-          if (slot.verticals.includes(item)) slot.verticals = slot.verticals.filter(function(name) { return name !== item; });
-          else slot.verticals.push(item);
-          chip.setAttribute('aria-pressed', String(slot.verticals.includes(item)));
+        var row = element(slot, 'label'), name = element(row, 'span'), pick = element(row, 'input');
+        row.className = 'lg-insp-toggle'; name.className = 'form-label'; name.textContent = item;
+        pick.type = 'checkbox'; pick.setAttribute('role', 'switch'); pick.checked = value.includes(item);
+        pick.addEventListener('change', function() {
+          slot.verticals = slot.verticals.filter(function(other) { return other !== item; }).concat(pick.checked ? [item] : []);
           inspector.onInput(ctx.controlId);
         });
-        chip.setAttribute('aria-pressed', String(value.includes(item)));
       });
     } else if (path === 'lander_hero_media_url') showPicture(slot, value);
     else if (path === 'kind') { slot.kind = value || record.inferred_kind; paintKind(slot, slot.kind); }

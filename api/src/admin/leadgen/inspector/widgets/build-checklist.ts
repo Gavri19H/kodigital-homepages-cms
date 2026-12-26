@@ -44,7 +44,7 @@ function checklistHtml(compact = false): string {
 .lg-build-checklist .table-actions{margin-top:.5rem}
 @media(max-width:1099px){.lg-editor-head .lg-build-checklist [data-checklist-body]{position:absolute;inset-inline-start:0;top:100%;width:min(22rem,80vw);max-height:70vh;overflow:auto;z-index:5;padding:12px;background:var(--c-bg,#fff);border:1px solid #e4e8ef;border-radius:8px}}
 </style>
-<button type="button" class="btn btn-secondary" data-checklist-show${compact ? "" : " hidden"} aria-expanded="false">${compact ? "Check" : "Build checklist"}</button>
+<button type="button" class="btn btn-secondary" data-checklist-show${compact ? "" : " hidden"} aria-expanded="false">${compact ? "Checks" : "Build checklist"}</button>
 <div data-checklist-body${compact ? " hidden" : ""}><strong>Build checklist</strong><ol start="0">${rows}</ol>
 <div class="table-actions"><a class="btn btn-primary" data-checklist-next>Next step ›</a>
 <button type="button" class="btn btn-outline" data-checklist-hide>Hide the checklist</button></div></div></section>`;

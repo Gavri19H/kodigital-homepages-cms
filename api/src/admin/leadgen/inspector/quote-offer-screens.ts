@@ -571,11 +571,6 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
   var home = host.parentNode;
   var settingsSave = host.querySelector('[data-insp-host-save]');
   if (settingsSave) settingsSave.textContent = 'Save settings';
-  // The Templates theme and viewport replace the site picker only while
-  // that canvas is visible. Retain the original select and its listeners.
-  var preview = home.querySelector('[data-template-preview]');
-  var site = document.getElementById('lg-site-chip');
-  if (site && preview) site.parentNode.insertBefore(preview, site);
   var actions = document.querySelector('.lg-editor-head .builder-context');
   if (actions) {
     document.addEventListener('click', function (event) {
