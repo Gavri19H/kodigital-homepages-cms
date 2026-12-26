@@ -19,6 +19,9 @@ describe.skipIf(!hasSqlite)("T53.2 the funnel page saves its own message", () =>
   row("T53.2-3 B Square, then A Pill, Save again while the answer is out", c => firstStays(c, { first: SQUARE, second: PILL, sameBrowser: false, swap: true, how: "again" }));
   row("T53.2-4 B's Square is held until A's Pill is stored", c => firstStays(c, { first: PILL, second: SQUARE, sameBrowser: true, held: true }));
   row("T53.2-4 A's Pill is held until B's Square is stored", c => firstStays(c, { first: SQUARE, second: PILL, sameBrowser: false, swap: true, held: true }));
+  // Ordered after the build: a new press after the refusal was read stores this window's choice, and only that one.
+  row("T53.2-2 again: A Pill and Solid, B Square refused, B presses Save anew", c => firstStays(c, { first: { ...PILL, ...SOLID }, second: SQUARE, sameBrowser: true, again: true }));
+  row("T53.2-2 again: B Square and Solid, A Pill refused, A presses Save anew", c => firstStays(c, { first: { ...SQUARE, ...SOLID }, second: PILL, sameBrowser: false, swap: true, again: true }));
   const inOneWindow = (first: Partial<Look>, second: Partial<Look>) => async (c: Parameters<Parameters<typeof row>[1]>[0]) => {
     const { at, a, b } = await two(c, true);
     for (const v of [first, second]) {

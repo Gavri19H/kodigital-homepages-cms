@@ -23,12 +23,13 @@ export async function start(): Promise<Kit> {
 }
 
 /** A live dynamic funnel with a saved theme it alone uses: Welcome on the shared first page, Question on its own next page. */
-export async function place(kit: Kit): Promise<Place> {
+/** `stays` = Stays for on the saved theme, in seconds. */
+export async function place(kit: Kit, stays?: number): Promise<Place> {
   const n = ++made, name = `Message ${n}`;
   const theme = String((await kit.send("POST", "/themes", { name, roles: { brand_primary: "#1B3A5C", accent: "#E85D26", page_bg: "#F5F7FA", card: "#FFFFFF", text: "#1A1F36", success: "#0E7C3A", error: "#D32F2F" },
     typography: { headline_font: "Newsreader", body_font: "Inter", base_px: 16 }, controls: { field_height: "medium", button_size: "m", corners: "rounded" } }, { "X-Look-Version": "1" })).item.id);
   // What the Themes page sends for Style Soft and Corners Rounded.
-  await kit.send("PATCH", `/themes/${theme}`, { dyn: { toast: { style: "soft", corner: "rounded" } } }, { "X-Look-Version": "1" });
+  await kit.send("PATCH", `/themes/${theme}`, { dyn: { toast: { style: "soft", corner: "rounded" }, ...(stays && { popups: { toast_seconds: stays } }) } }, { "X-Look-Version": "1" });
   const line = (id: string, text: string) => ({ type: "TextBlock", question_id: id, props: { role: "body", text } });
   const go = (id: string) => ({ type: "ContinueButton", question_id: id, props: { label: "Continue" } });
   const screen = (what: string, components: Obj[]) => kit.send("POST", "/sections", { section_name: `${what} ${n}`, headline_text: `${what} ${n}`, activity: "quote_funnel", vertical: "life", status: "active", continue_mode: "button", content_json: { components } });
@@ -52,6 +53,7 @@ export async function place(kit: Kit): Promise<Place> {
 const NAMES: Obj = { soft: "Soft", solid: "Solid", outline: "Outline", rounded: "Rounded", pill: "Pill", square: "Square" };
 const look = (t: Obj | undefined): Partial<Look> => ({ ...(t?.style && { style: NAMES[t.style] ?? t.style }), ...(t?.corner && { corners: NAMES[t.corner] ?? t.corner }) });
 export const themeLook = async (kit: Kit, at: Place) => look((await kit.send("GET", `/themes/${at.theme}`)).item?.dyn?.toast);
+export const themeStays = async (kit: Kit, at: Place) => (await kit.send("GET", `/themes/${at.theme}`)).item?.dyn?.popups?.toast_seconds ?? null;
 export const funnelLook = async (kit: Kit, at: Place) => look((await kit.send("GET", `/funnels/${at.funnel}/theme`)).own?.dyn?.toast);
 
 /* ---------- a window ---------- */
@@ -68,8 +70,8 @@ const control = (w: Win, k: keyof Look) => w.page.locator(`[data-insp-control$="
 const option = (w: Win, k: keyof Look, v: string) => control(w, k).locator(`[data-insp-option="${v}"]`);
 const tap = (p: Page, sel: string, text?: RegExp) => p.locator(`${sel}:visible`).filter(text ? { hasText: text } : {}).first().click({ timeout: 2000 });
 
-export async function openWindow(kit: Kit, at: Place, where: Where, name: string, beside?: Win): Promise<Win> {
-  const page = beside ? await beside.page.context().newPage() : await kit.open(1280, 1000);
+export async function openWindow(kit: Kit, at: Place, where: Where, name: string, beside?: Win, width = 1280): Promise<Win> {
+  const page = beside ? await beside.page.context().newPage() : await kit.open(width, 1000);
   const w: Win = { name, page, at, where, sent: [], running: 0, gates: [], slow: 0, asked: [] };
   page.setDefaultTimeout(12_000);
   page.removeAllListeners("dialog");
@@ -118,6 +120,14 @@ export async function openWindow(kit: Kit, at: Place, where: Where, name: string
 }
 export const close = async (...all: Win[]) => { for (const w of all) await w.page.context().close().catch(() => {}); };
 
+/** Stays for in the section editor, a number a person can empty. */
+const stays = (w: Win) => w.page.locator('[data-insp-control$="message-after-an-answer/stays-for"]:visible input').first();
+export const staysFor = (w: Win) => stays(w).inputValue();
+export async function empty(w: Win) {
+  await stays(w).click(); await w.page.keyboard.press("ControlOrMeta+a"); await w.page.keyboard.press("Backspace"); await w.page.keyboard.press("Tab");
+  await w.page.waitForTimeout(250);
+  if (await staysFor(w)) throw new Error("set-up: Stays for isn't empty");
+}
 /** The choices as they stand picked in the window. */
 export async function shows(w: Win): Promise<Look> {
   const one = async (k: keyof Look) => (await control(w, k).locator('[data-insp-option][aria-pressed="true"]').evaluateAll(all => all.map(e => e.getAttribute("data-insp-option")))).join("+") || "(none)";
@@ -238,8 +248,8 @@ export const row = (name: string, body: (c: Case) => Promise<void>) => it(`row $
 export function rows(where: Where, kit: () => Kit) {
   const target = (at: Place) => where === "section" ? `/themes/${at.theme}` : `/funnels/${at.funnel}/theme`;
   /** Both windows stand open, with the start in both fields, before anything is saved. */
-  async function two(c: Case, sameBrowser: boolean) {
-    const at = await place(kit()), a = await openWindow(kit(), at, where, "A"), b = await openWindow(kit(), at, where, "B", sameBrowser ? a : undefined);
+  async function two(c: Case, sameBrowser: boolean, seconds?: number) {
+    const at = await place(kit(), seconds), a = await openWindow(kit(), at, where, "A"), b = await openWindow(kit(), at, where, "B", sameBrowser ? a : undefined);
     c.is("set-up: A shows", await shows(a), START);
     c.is("set-up: B shows", await shows(b), START);
     c.is("set-up: the funnel's own settings", await funnelLook(kit(), at), {});
@@ -287,13 +297,14 @@ export function rows(where: Where, kit: () => Kit) {
       h.release();
       took(c, y, await p.settle());
     } else { took(c, x, await save(x)); took(c, y, await save(y)); }
-    c.note(`then ${y.name} shows ${JSON.stringify(await shows(y))}`);
+    const after = await shows(y), all = { ...START, ...o.first, ...o.second };
+    c.note(`then ${y.name} shows ${JSON.stringify(after)}${JSON.stringify(after) === JSON.stringify(all) ? "" : ", AN OLD VALUE of the first window's setting"}`);
     requests(c, at, x, y);
     await stands(c, at, { ...START, ...o.first, ...o.second });
     await close(a, b);
   }
   /** The first choice stays, the second window is refused. */
-  async function firstStays(c: Case, o: { first: Partial<Look>; second: Partial<Look>; sameBrowser: boolean; held?: boolean; swap?: boolean; how?: How }) {
+  async function firstStays(c: Case, o: { first: Partial<Look>; second: Partial<Look>; sameBrowser: boolean; held?: boolean; swap?: boolean; how?: How; again?: boolean }) {
     const { at, a, b } = await two(c, o.sameBrowser), [x, y] = o.swap ? [b, a] : [a, b];
     await pick(x, o.first); await pick(y, o.second);
     let s: Said;
@@ -311,8 +322,13 @@ export function rows(where: Where, kit: () => Kit) {
       s = got;
     }
     await refused(c, y, s, o.second);
+    if (o.again) {
+      c.is("before the new press the store holds", where === "section" ? await themeLook(kit(), at) : { ...START, ...await funnelLook(kit(), at) }, { ...START, ...o.first });
+      await y.page.waitForTimeout(1500); // the time to read it
+      took(c, y, await save(y));
+    }
     requests(c, at, x, y);
-    await stands(c, at, { ...START, ...o.first });
+    await stands(c, at, { ...START, ...o.first, ...(o.again && o.second) });
     await close(a, b);
   }
   return { two, stands, requests, took, bothKept, firstStays };
