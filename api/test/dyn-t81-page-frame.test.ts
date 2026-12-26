@@ -185,7 +185,7 @@ function occurrences(root: unknown, choices: string[]) {
 async function save(page: Page, kit: Kit, q: Quote) {
   const button = page.locator("#lg-variant-save");
   const path = API + "/funnels/" + q.funnel + "/frame";
-  let saves = 0, waiting = false, stayedDisabled = false;
+  let waited = false, saves = 0, waiting = false, stayedDisabled = false;
   // Record even a brief re-enable between the retry and the reply.
   const watch = await button.evaluateHandle((el: any) => {
     let seenDisabled = false, enabledAgain = false;
@@ -202,7 +202,10 @@ async function save(page: Page, kit: Kit, q: Quote) {
   await page.route(url => url.pathname === path, async route => {
     const r = route.request();
     if (r.method() !== "PUT") return route.fallback();
-    const first = ++saves === 1;
+    // One Save sends the older panel's state first, then the choices: the retry may not send the choices again.
+    const first = !waited;
+    waited = true;
+    if (r.postData()?.includes("brand_gradient")) saves++;
     const response = await kit.ask(path, { method: "PUT", headers: await r.allHeaders(), body: r.postData() });
     const body = Buffer.from(await response.arrayBuffer());
     if (first) {
