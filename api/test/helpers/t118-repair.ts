@@ -346,13 +346,16 @@ function touches(tag:Bounds118, edge:Bounds118) {
     (near(edge.left,tag.left,tag.right) || near(edge.right,tag.left,tag.right));
 }
 
-// Use the outside of the painted frame, in the drawing's own CSS pixels.
-// A question may carry a caption beyond the top of its answer box.
-function firstCorner(frame:Bounds118,tag:Bounds118,viewport:Bounds118,ink:Bounds118[],titles:Bounds118[]) {
+// Reflect the name's actual inset and overlap onto all four frame corners.
+// A caption is ink at the top of the frame, never a second frame above it.
+function firstCorner(frame:Bounds118,tag:Bounds118,viewport:Bounds118,ink:Bounds118[]) {
   const width=tag.right-tag.left, height=tag.bottom-tag.top;
-  const top=Math.min(frame.top,...titles.map(t=>t.top)), bottom=Math.max(frame.bottom,...titles.map(t=>t.bottom));
+  const inset=Math.min(tag.left-frame.left,frame.right-tag.right);
+  const overlap=Math.min(tag.bottom-frame.top,frame.bottom-tag.top);
+  const dx=Math.max(0,Math.min(10,inset)), dy=Math.max(-1,Math.min(4,overlap));
   const options=["upper left","upper right","lower left","lower right"].map((name,i)=>{
-    const left=i%2 ? frame.right-width : frame.left, y=i<2 ? top-height : bottom;
+    const left=i%2 ? frame.right-width-dx : frame.left+dx;
+    const y=i<2 ? frame.top-height+dy : frame.bottom-dy;
     const rect={left,right:left+width,top:y,bottom:y+height};
     const free=left>=viewport.left-1 && rect.right<=viewport.right+1 && y>=viewport.top-1 && rect.bottom<=viewport.bottom+1 &&
       !ink.some(word=>Math.min(word.right,rect.right)>Math.max(word.left,left)+.1 &&
@@ -361,15 +364,10 @@ function firstCorner(frame:Bounds118,tag:Bounds118,viewport:Bounds118,ink:Bounds
   });
   const index=options.findIndex(c=>c.free);
   const expected=options[Math.max(index,0)]!;
-  // The visible frame is 3–6 px beyond the part. Either aligning to its
-  // outer corner or sitting on that corner is allowed, never a side centre.
-  const x=index===1 || index===3 ? frame.right : frame.left;
-  const ys=index<2 ? [top,frame.top,...titles.map(t=>t.top)] : [bottom,frame.bottom];
-  const placed=Math.min(Math.abs(x-tag.left),Math.abs(x-tag.right))<=6 &&
-    (x===frame.left ? tag.left<=x+6 && tag.right>x : tag.right>=x-6 && tag.left<x) &&
-    ys.some(y=>tag.top<=y+1 && tag.bottom>=y-1);
+  const placed=inset>=0 && inset<=10 && overlap>=-1 && overlap<=4 &&
+    Math.abs(expected.left-tag.left)<.1 && Math.abs(expected.top-tag.top)<.1;
   return {options,index,errors:placed ? [] : ["Canvas expected "+expected.name+(index<0 ? " fallback" : "")+
-    " corner "+JSON.stringify({frame,tag,options,viewport})]};
+    " corner "+JSON.stringify({frame,tag,options,viewport,inset,overlap})]};
 }
 
 // Work in unscaled iframe pixels. Include the inert corner squares as well
@@ -483,7 +481,7 @@ async function decoration(page:Page, id:Named, selectors:CanvasSelectors) {
     if (![...frames,...titles].some(f=>touches(tag,f)))
       nameFaults.push("name away from frame "+JSON.stringify({tag,frames,titles}));
     if (frames.length) nameFaults.push(...firstCorner(frames[0]!,tag,state.viewport,
-      [...letters,...state.obstacles,...tags.filter(t=>t!==tag)],titles).errors);
+      [...letters,...state.obstacles,...tags.filter(t=>t!==tag)]).errors);
     const line=neighbours.filter(l=>Math.min(tag.bottom,l.bottom)>Math.max(tag.top,l.top)+.1);
     if (line.length) nameFaults.push("name beside other words "+JSON.stringify({tag,line}));
   }
@@ -1186,7 +1184,7 @@ export async function testCorners(page:Page,selectors:CanvasSelectors,blocked:nu
     const state=await decoration(page,"card",selectors);
     const tag=state.tags[0], frame=state.frames[0];
     if (!frame || !tag) return {errors:["Canvas missing Card selection "+JSON.stringify({frame,tag})]};
-    const order=firstCorner(frame,tag,state.phone,state.letters,[]);
+    const order=firstCorner(frame,tag,state.phone,state.letters);
     const errors=order.errors;
     if (order.options.some((c,i)=>c.free!==(i>=blocked)))
       errors.push("Canvas wrong arrangement of neighbours "+JSON.stringify({blocked,order}));
@@ -1195,7 +1193,15 @@ export async function testCorners(page:Page,selectors:CanvasSelectors,blocked:nu
   const {tag,frame,selector,errors}=await sample();
   if (!tag || !frame || !selector) return errors;
   const target=page.frameLocator(selectors.frame).locator(selector).nth(tag.index);
-  const x=(blocked===1 || blocked===3) ? frame.left : frame.right-(tag.right-tag.left);
-  return plant(page,target,"Canvas","canvas-phone wrong corner with "+blocked+" taken",
-    {css:"translate:"+(x-tag.left)+"px 0"},async()=>(await sample()).errors);
+  const x=frame.left+frame.right-tag.right;
+  const read=async()=>(await sample()).errors;
+  const issues=await plant(page,target,"Canvas","canvas-phone wrong corner with "+blocked+" taken",
+    {css:"translate:"+(x-tag.left)+"px 0"},read);
+  if (!blocked) {
+    issues.push(...await plant(page,target,"Canvas","canvas-phone 11px inset",
+      {css:"translate:"+(frame.left+11-tag.left)+"px 0"},read));
+    issues.push(...await plant(page,target,"Canvas","canvas-phone 5px over frame",
+      {css:"translate:0 "+(frame.top+5-tag.bottom)+"px"},read));
+  }
+  return [...new Set(issues)];
 }
