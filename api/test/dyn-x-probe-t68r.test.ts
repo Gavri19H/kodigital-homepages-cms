@@ -341,6 +341,8 @@ describe.runIf(hasBrowser)("probe", () => {
       await now.other.route(finalizeUrl, async route => { seen.open(); await o.wait; await route.continue(); });
       await press(now.payer); await hit.wait;
       if (none) await now.payer.evaluate(() => { const l = (globalThis as any).localStorage; for (const k of Object.keys(l)) if (k.startsWith("lg-dyn-finalize")) { const e = JSON.parse(l.getItem(k)); e.attempt.section = 0; e.attempt.checkoutSource = "gone"; l.setItem(k, JSON.stringify(e)); } }); // eslint-disable-line @typescript-eslint/no-explicit-any
+      now.other.on("response", async reply => { if (finalizeUrl.test(reply.url())) console.error("R4 reply", kind, reply.status(), await reply.text().catch(e => String(e))); });
+      now.other.on("requestfailed", request => { if (finalizeUrl.test(request.url())) console.error("R4 failed", kind, request.failure()?.errorText); });
       await now.other.goto("about:blank"); await now.other.goto(now.shop.address); await seen.wait;
       const bought = () => until(5000, async () => now.purchases.length > 0);
       if (kind === "together") { g.open(); o.open(); } else if (kind === "payer first") { g.open(); await bought(); o.open(); } else { o.open(); await bought(); g.open(); }
