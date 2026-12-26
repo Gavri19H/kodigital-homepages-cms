@@ -9,7 +9,7 @@ import { isTerminalPaidCheckout, projectCheckout } from "../../../../public/lead
 import { checkoutAccountEmailIssue, type CheckoutAccountEmailInput } from "../../../../public/leadgen/dynamic/l9/rules";
 import { dynProductOfferReader, type DynPaymentOffer } from "../../../../public/leadgen/dynamic/registry";
 import { offerIdVerdict, type OfferIdCheck } from "../l8/offers-handlers";
-import type { CheckModel, CheckFinding, CheckNode, CheckRule, CheckContext, CheckScreen } from "./traps";
+import type { CheckModel, CheckFinding, CheckNode, CheckLevel, CheckRule, CheckContext, CheckScreen } from "./traps";
 import { isRecord, pagesOf, walkNodes } from "./traps";
 
 type IdRow = OfferIdCheck["rows"][number];
