@@ -160,6 +160,33 @@ async function design(p: Tab, screen: Screen, width: number, shot: string, commo
   }
   const target = 'document.querySelector(' + JSON.stringify(flowRoot) + ')';
   const undo = 'document.getElementById("t120-fault").remove()';
+  findings.push(...await localSave(p));
+  await flow(p).evaluate((e: any) => e.insertAdjacentHTML("afterbegin", '<button type="button" id="t120-fault">Save again</button>'));
+  try {
+    await frame(p);
+    record("One place", "add a second local Save", await localSave(p), "Save again");
+  } finally { await p.evaluate(undo); }
+  if (shot === "flow-condition-two") {
+    const item = at(p, 18);
+    findings.push(...await choiceWords(item));
+    for (const [key, value] of [["back", ":stay"], ["show_match", "all"], ["show_match", "any"]] as const) {
+      const option = named(item, key).locator('option[value="' + value + '"]');
+      if (await option.count() !== 1) continue;
+      const old = await option.evaluate((e: any) => {
+        const label = e.getAttribute("label");
+        e.label = "Choose a different value";
+        return label;
+      });
+      try {
+        record("Words", "replace " + value + " choice label", await choiceWords(item), "Choose a different value");
+      } finally {
+        await option.evaluate((e: any, label) => {
+          if (label === null) e.removeAttribute("label");
+          else e.label = label;
+        }, old);
+      }
+    }
+  }
   const folding = folds(p);
   findings.push(...await foldPadding(p));
   if (await folding.count()) {
@@ -219,6 +246,14 @@ async function design(p: Tab, screen: Screen, width: number, shot: string, commo
         record(alignment, "clip the open screen name", await longRow(p, true), "open name");
       });
     } else {
+      if (width === 390) {
+        const label = row.getByText(longName, { exact: true }).filter({ visible: true }).first();
+        if (await label.count()) await withStyle(p, label, {
+          display: "block", "max-width": "37px", overflow: "hidden", "white-space": "nowrap", "text-overflow": "ellipsis",
+        }, async () => {
+          record(alignment, "truncate a closed name with space left", await nameSpace(p), "usable space");
+        });
+      }
       const titles = row.locator("[title]").or(row.and(p.locator("[title]")));
       const old = await titles.evaluateAll(els => els.map(e => {
         const old = e.getAttribute("title")!;
@@ -454,9 +489,9 @@ async function saveTwice(p: Tab, f: Fixture) {
   let arrived = false;
   f.stage.hook.beforeReply = async req => { if (isWrite(req)) { arrived = true; await hold.wait; } };
   try {
-    await saveFlow(p).click();
+    await saveSettings(p).click();
     await until("server holding first save", () => arrived, () => p.sent);
-    const box = await saveFlow(p).boundingBox();
+    const box = await saveSettings(p).boundingBox();
     check(box, "Save still there", await seen(p));
     await p.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
     await frame(p);
@@ -465,8 +500,7 @@ async function saveTwice(p: Tab, f: Fixture) {
     hold.release();
     const reply = await first;
     check(reply.ok(), "save accepted", [reply.status(), await reply.text()]);
-    await until("saved after reply", async () => await saveFlow(p).isDisabled() &&
-      await saveFlow(p).getAttribute("aria-busy") !== "true", () => seen(flow(p)));
+    await settled(p);
   } finally { hold.release(); delete f.stage.hook.beforeReply; }
   await reload(p);
   same("one write", writes(p).length, 1);
@@ -490,15 +524,19 @@ const states: Partial<Record<Screen, State[]>> = {
     ["draft", async p => { await report(p).fill("Checkpoint"); }],
     ["refused", async p => {
       await address(p).fill("start");
-      await saveFlow(p).click();
+      await saveSettings(p).click();
       await message(p, /Step 18/i, /address/i);
     }],
     ["timeout", async p => {
       await address(p).fill("");
-      await timeOutFlowWrite(p);
+      await unanswered(p, "save");
+      await checkpoint(p);
     }],
   ],
-  "flow-condition": [["draft", async p => { await named(at(p, 18), "rule_value").selectOption({ label: "No" }); }]],
+  "flow-condition": [
+    ["draft", async p => { await named(at(p, 18), "rule_value").selectOption({ label: "No" }); }],
+    ["two", addCondition],
+  ],
   "flow-progress": [
     ["empty", async p => { await days(p).fill(""); }],
     ["refused", async p => { await saveSettings(p).click(); await message(p, /365/); }],
@@ -541,6 +579,10 @@ for (const width of widths) describe(`${width}px`, () => {
             else {
               await act(p);
               await frame(p);
+              if (shot === "flow-condition-two") {
+                const item = at(p, 18);
+                common = [named(item, "show_match"), ...await visible(item, "[data-l12-rule] :is(select,input)").all()];
+              }
             }
             await design(p, screen, width, shot, common, findings);
           } catch (error) {
@@ -560,8 +602,21 @@ for (const width of widths) describe(`${width}px`, () => {
 
   const row = (name: string, run: Case, seed: Seed = "normal") =>
     it(name + " " + width, () => fresh(width, run, seed), 120_000);
-  row("T120 row 1 overlapping saves preserve days and the other window's link codes", overlappingSaves);
-  row("T120 row 2 unanswered Save flow settings keeps the draft for retry", unansweredSave);
+  row("T120 row 1 one Save settings on every Flow tab before and after editing", oneSavePerTab);
+  row("T120 row 1 one write stores days and screen name and preserves another window's codes", combinedSave);
+  for (const timeout of [false, true]) {
+    row("T120 row 2 days lock during save and " + (timeout ? "survive timeout and retry" : "settle on reply"),
+      (p, f) => saveDays(p, f, timeout));
+  }
+  row("T120 row 4 Stay here, All match and Any match retain their values", choiceNames);
+  row("T120 row 5 unanswered Make test link gives notice and allows retry", async (p, f) => {
+    await testLinks(p);
+    await unanswered(p, "link");
+    same("no test link before retry", await displayedLinks(p), []);
+    const links = await generate(p);
+    same("retry makes both links", (await displayedLinks(p)).sort(), links.sort());
+    await unchanged(p, f);
+  });
   row("T120 row 3 purple when on the closed row", async p => {
     const row = rows(p).nth(17);
     same("when on Step 18", await row.getByText(/^when$/i).filter({ visible: true }).count(), 1);
@@ -586,16 +641,14 @@ for (const width of widths) describe(`${width}px`, () => {
     same("Controls", [...before, ...await testOutputs(p, true)], []);
   });
   for (const feature of ["ads", "codes", "test_all", "remember"] as const) {
-    for (const panelFirst of [false, true]) {
-      row(`T120 row 1 ${feature} via ${panelFirst ? "panel then form" : "form alone"}`,
-        (p, f) => saveFeature(p, f, feature, panelFirst), feature === "remember" ? "off" : "normal");
-    }
-    row(`T120 row 1 turn off stored ${feature} via form`, async (p, f) => {
+    row(`T120 row 1 turn on ${feature} with Save settings`,
+      (p, f) => saveFeature(p, f, feature), feature === "remember" ? "off" : "normal");
+    row(`T120 row 1 turn off stored ${feature} with Save settings`, async (p, f) => {
       await checkFeature(p, feature, "45");
       await scalar(p, feature).click();
       await frame(p);
       same(feature + " switched off", await scalar(p, feature).isChecked(), false);
-      await saveForm(p);
+      await save(p);
       const expected = structuredClone(f.before);
       delete expected[feature];
       await verifySaved(p, f, expected);
@@ -605,7 +658,7 @@ for (const width of widths) describe(`${width}px`, () => {
   }
   row("T120 row 1 screen name alone preserves ads, IDs, codes, test visits and progress", async (p, f) => {
     await editName(p);
-    await saveForm(p);
+    await save(p);
     await verifySaved(p, f, changed(f, { name: "Checkpoint" }));
     for (const key of ["remember", "ads", "codes", "test_all"] as const) await checkFeature(p, key, "45");
   }, "stored");
@@ -645,10 +698,10 @@ for (const width of widths) describe(`${width}px`, () => {
   });
   row("T120.1 row 3 opening and closing is clean", async (p, f) => {
     await openRow(p, 18);
-    check(await saveFlow(p).isDisabled(), "SAVE off when open", await seen(p));
+    check(await saveSettings(p).isDisabled(), "SAVE off when open", await seen(p));
     await closeRow(p, 18);
     await closed(p);
-    check(await saveFlow(p).isDisabled(), "SAVE off when closed", await seen(p));
+    check(await saveSettings(p).isDisabled(), "SAVE off when closed", await seen(p));
     await unchanged(p, f);
   });
   sequence(width, [
@@ -664,7 +717,7 @@ for (const width of widths) describe(`${width}px`, () => {
     ["T120.1 row 5 Back asks", async (p, f) => { await stay(p); await unchanged(p, f); }],
     ["T120.1 row 6 duplicate address", async (p, f) => {
       await address(p).fill("start");
-      await saveFlow(p).click();
+      await saveSettings(p).click();
       await message(p, /Step 18/i, /different|another|unique|already|taken/i, /address/i);
       await checkpoint(p);
       same("draft address", await address(p).inputValue(), "start");
@@ -681,8 +734,8 @@ for (const width of widths) describe(`${width}px`, () => {
     for (const [p, name] of [[east, "East"], [west, "West"]] as const) {
       await openRow(p, 18); await report(p).fill(name);
     }
-    await save(east, saveFlow(east));
-    await saveFlow(west).click();
+    await save(east);
+    await saveSettings(west).click();
     await message(west, /conflict|newer|changed|someone|another (window|tab)|out of date|reload/i);
     same("West kept", await report(west).inputValue(), "West");
     same("first writer wins", await read(f), changed(f, { name: "East" }));
@@ -717,7 +770,7 @@ for (const width of widths) describe(`${width}px`, () => {
       same("45 stored", await read(f), f.before);
     }],
     ["T120.2 row 6 save twelve days", async (p, f) => {
-      await days(p).fill("12"); await save(p, saveSettings(p)); await reload(p); await progress(p, false, "12");
+      await days(p).fill("12"); await save(p); await reload(p); await progress(p, false, "12");
       same("12 after reload", await days(p).inputValue(), "12");
       same("only days", await read(f), changed(f, { days: 12 }));
     }],
@@ -881,13 +934,19 @@ async function reload(p: Page) {
   await p.reload({ waitUntil: "load" });
   await ready(p);
 }
-const saveFlow = (p: Page) => visible(flow(p), "[data-l12-save]").or(button(flow(p), /^save flow( settings)?$/i)).first();
-const saveSettings = (p: Page) => visible(flow(p), "[data-insp-host-save]").or(button(flow(p), /^save settings$/i)).first();
+const saveSettings = (p: Page) => flow(p).getByRole("button", { name: "Save settings", exact: true }).filter({ visible: true });
 const responseToSave = (p: Page) => p.waitForResponse(r => r.url().includes(apiFlow) && r.request().method() === "PUT");
-async function save(p: Page, control: Locator) {
+const controlReady = async (control: Locator) => await control.getAttribute("aria-busy") !== "true";
+async function settled(p: Page) {
+  const control = saveSettings(p);
+  await frame(p);
+  await until("save settled", async () => await control.isDisabled() && controlReady(control), () => seen(flow(p)));
+}
+async function save(p: Page) {
+  const control = saveSettings(p);
   const [reply] = await Promise.all([responseToSave(p), control.click()]);
   check(reply.ok(), "save accepted", [reply.status(), await reply.text()]);
-  await until("save settled", () => control.isDisabled(), () => seen(flow(p)));
+  await settled(p);
 }
 async function message(p: Tab, ...patterns: RegExp[]) {
   const status = async () => [...await visible(flow(p), '[role=status], [role=alert], [data-l12-status], [data-insp-host-status], .error, .alert-error, [aria-live], input:invalid')
@@ -1408,10 +1467,6 @@ async function editName(p: Page) {
   await openRow(p, 18);
   await report(p).fill("Checkpoint");
 }
-async function saveForm(p: Page) {
-  if (!await saveFlow(p).isVisible()) await progress(p, true);
-  await save(p, saveFlow(p));
-}
 async function verifySaved(p: Page, f: Fixture, expected: Obj) {
   await reload(p);
   same("Flow stored after reload", await read(f), expected);
@@ -1421,7 +1476,7 @@ async function verifySaved(p: Page, f: Fixture, expected: Obj) {
     await closeRow(p, 18);
   }
 }
-async function saveFeature(p: Tab, f: Fixture, key: Feature, panelFirst: boolean) {
+async function saveFeature(p: Tab, f: Fixture, key: Feature) {
   const control = await featurePanel(p, key);
   same(key + " initially off", await control.isChecked(), false);
   await control.click();
@@ -1429,19 +1484,10 @@ async function saveFeature(p: Tab, f: Fixture, key: Feature, panelFirst: boolean
   same(key + " switched on", await control.isChecked(), true);
   if (key === "ads") await (await extraIds(p)).fill("fbx2");
   if (key === "remember") await days(p).fill("12");
-  const expected = changed(f, panelFirst ? { name: "Checkpoint" } : {});
+  const expected = structuredClone(f.before);
   expected[key] = key === "ads" ? { extra_click_ids: ["fbx2"] } : key === "remember" ? { days: 12 } : true;
   await unchanged(p, f);
-  if (panelFirst) {
-    await save(p, saveSettings(p));
-    const stored = await read(f);
-    // Extra click IDs belongs to the form. The panel may have saved just the switch.
-    if (key === "ads") check(stored.ads, "panel stored Remember ads", stored);
-    else same("panel stored " + key, stored[key], expected[key]);
-    // Make the second save a real write even when the panel saved every edit.
-    await editName(p);
-  }
-  await saveForm(p);
+  await save(p);
   await verifySaved(p, f, expected);
   await checkFeature(p, key, "12");
 }
@@ -1615,6 +1661,38 @@ async function withStyle(p: Page, item: Locator, styles: Record<string, string>,
   finally { await item.evaluate((e: any, old) => { e.style.cssText = old; }, old); }
 }
 
+// The plain second row has no badges. Measure the actual clipping edge, not
+// textContent (which is still the entire name under a CSS ellipsis).
+async function nameSpace(p: Page): Promise<Finding[]> {
+  const row = rows(p).nth(1);
+  const measured = await row.getByText(longName, { exact: true }).filter({ visible: true }).evaluateAll((els: any[]) =>
+    els.map(e => {
+      const win = e.ownerDocument.defaultView;
+      const row = e.closest("[data-l12-screen]");
+      const head = e.parentElement.closest("summary,button,[aria-expanded]") || row;
+      const range = e.ownerDocument.createRange();
+      range.selectNodeContents(e);
+      const text = range.getBoundingClientRect();
+      const style = win.getComputedStyle(head);
+      let end = head.getBoundingClientRect().right - parseFloat(style.paddingRight) - parseFloat(style.borderRightWidth);
+      let clip = end;
+      for (let node = e; node && node !== head; node = node.parentElement) {
+        const s = win.getComputedStyle(node);
+        if (s.display !== "contents" && s.overflowX !== "visible")
+          clip = Math.min(clip, node.getBoundingClientRect().right - parseFloat(s.paddingRight));
+        for (let next = node.nextElementSibling; next; next = next.nextElementSibling) {
+          const r = next.getBoundingClientRect();
+          if (r.width && r.height && r.left > text.left && next.checkVisibility() &&
+              (next.textContent.trim() || next.matches("svg,img,button")))
+            end = Math.min(end, r.left);
+        }
+      }
+      return { left: text.left, right: text.right, clip, end, unused: end - clip };
+    }));
+  return measured.length === 1 && measured.every(m => m.right > m.left && (m.right <= m.clip + 1 || m.unused <= 8)) ? [] :
+    [{ rule: alignment, says: "closed name cut with usable space left | saw " + JSON.stringify(measured) }];
+}
+
 async function longRow(p: Page, open: boolean): Promise<Finding[]> {
   const row = rows(p).nth(1);
   const fields = await named(row, "report_name").count();
@@ -1622,8 +1700,10 @@ async function longRow(p: Page, open: boolean): Promise<Finding[]> {
     const titles = await row.evaluate((e: any) => [e, ...e.querySelectorAll("[title]")]
       .filter(node => node.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }))
       .map(node => node.title));
-    return fields === 0 && titles.includes(longName) ? [] :
-      [{ rule: alignment, says: "expected full closed title " + longName + " | saw " + JSON.stringify({ titles, fields }) }];
+    const out = p.viewportSize()!.width === 390 ? await nameSpace(p) : [];
+    if (fields || !titles.includes(longName))
+      out.push({ rule: alignment, says: "expected full closed title " + longName + " | saw " + JSON.stringify({ titles, fields }) });
+    return out;
   }
   // An ellipsis preserves textContent. Compare the painted text with each clipping ancestor.
   const labels = await row.getByText(longName, { exact: true }).filter({ visible: true }).evaluateAll((es: any[]) => es.map(el => {
@@ -1672,79 +1752,17 @@ async function testOutputs(p: Page, made: boolean): Promise<Finding[]> {
     [{ rule: "Controls", says: "expected " + expected + " test link outputs with Copy | saw " + JSON.stringify({ boxes, copies }) }];
 }
 
-async function overlappingSaves(p: Tab, f: Fixture) {
-  await progress(p);
-  await days(p).fill("12");
-  const panel = latch(), form = latch();
-  let held = false;
-  f.stage.hook.beforeReply = async req => {
-    if (!held && isWrite(req) && p.sent.includes(req)) {
-      held = true;
-      await panel.wait;
-    }
-  };
-  // Let the panel reach storage. A competing form PUT must wait until the other
-  // window has stored codes, even if the form obtained a fresh GET first.
-  const pending = new Set<import("playwright").Request>();
-  const attempted: Obj[] = [];
-  p.on("request", req => {
-    if (!req.url().includes(apiFlow)) return;
-    pending.add(req);
-    if (req.method() === "PUT") attempted.push(req.postDataJSON());
-  });
-  p.on("requestfinished", req => pending.delete(req));
-  p.on("requestfailed", req => pending.delete(req));
-  try {
-    await saveSettings(p).click();
-    await until("Save settings reply held", () => held, () => p.sent);
-    same("panel stored only days", await read(f), changed(f, { days: 12 }));
-    await p.route("**/dyn/l12/flow?*", async route => {
-      if (route.request().method() === "PUT") await form.wait;
-      await route.fallback();
-    });
-    // A disabled button is a valid defence. Do not let Playwright retry until it enables.
-    const control = saveFlow(p);
-    await control.scrollIntoViewIfNeeded();
-    const box = await control.boundingBox();
-    check(box, "Save flow settings while panel save pending", await seen(flow(p)));
-    await p.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-    await frame(p);
-
-    const other = await editor(f, p.viewportSize()!.width);
-    await progress(other, false, "12");
-    const codes = await featurePanel(other, "codes");
-    same("Apply link codes starts off", await codes.isChecked(), false);
-    await codes.click();
-    await save(other, saveSettings(other));
-    const expected = { ...changed(f, { days: 12 }), codes: true };
-    same("other window stored codes", await read(f), expected);
-    same("one codes write", writes(other).length, 1);
-
-    form.release();
-    panel.release();
-    await until("both saves settled", async () => {
-      if (pending.size || await control.getAttribute("aria-busy") === "true") return false;
-      await frame(p);
-      return !pending.size && await control.getAttribute("aria-busy") !== "true";
-    }, async () => ({ requests: [...pending].map(r => r.url()), writes: writes(p), panel: await seen(flow(p)) }));
-    const stored = await read(f);
-    same("days and codes survived, no stale write", { stored, attempted },
-      { stored: expected, attempted: [changed(f, { days: 12 }), ...attempted.slice(1).map(() => expected)] });
-  } finally {
-    form.release();
-    panel.release();
-    delete f.stage.hook.beforeReply;
-  }
-}
-
-async function timeOutFlowWrite(p: Tab) {
-  const match = "**/dyn/l12/flow?*";
+async function unanswered(p: Tab, action: "save" | "link", pending?: () => Promise<void>) {
+  const saving = action === "save";
+  const control = saving ? saveSettings(p) : makeLink(p);
+  const match = saving ? "**/dyn/l12/flow?*" : "**/dyn/l8/test-link";
+  const method = saving ? "PUT" : "POST";
   const waiting: import("playwright").Route[] = [];
   await p.route(match, async route => {
-    if (route.request().method() !== "PUT") return route.fallback();
+    if (route.request().method() !== method) return route.fallback();
     waiting.push(route);
   });
-  // Start the shortened deadline only once the outgoing PUT has actually arrived.
+  // Start the shortened deadline only once the outgoing request has actually arrived.
   await p.evaluate(`{
     const original = AbortSignal.timeout;
     const timers = [];
@@ -1761,14 +1779,14 @@ async function timeOutFlowWrite(p: Tab) {
     };
   }`);
   try {
-    await saveFlow(p).click();
-    await until("unanswered Flow write", () => waiting.length > 0, () => seen(flow(p)));
+    await control.click();
+    await until("unanswered " + action, () => waiting.length > 0, () => seen(flow(p)));
+    await pending?.();
     await p.evaluate("window.finishSaveTimeout()");
     const sentence = "The server gives no answer. Check your connection and try again.";
     await until(sentence, async () => (await seen(flow(p))).includes(sentence), () => seen(flow(p)));
-    await until("form ready for retry", async () => await report(p).isEditable() && await saveFlow(p).isEnabled() &&
-      await saveFlow(p).getAttribute("aria-busy") !== "true", () => seen(flow(p)));
-    same("still one unanswered PUT", waiting.length, 1);
+    await until(action + " ready for retry", async () => await control.isEnabled() && controlReady(control), () => seen(flow(p)));
+    same("still one unanswered " + method, waiting.length, 1);
   } finally {
     await p.evaluate("window.finishSaveTimeout?.()");
     await p.unroute(match);
@@ -1776,12 +1794,167 @@ async function timeOutFlowWrite(p: Tab) {
   }
 }
 
-async function unansweredSave(p: Tab, f: Fixture) {
+async function localSave(p: Page): Promise<Finding[]> {
+  const controls = await visible(flow(p), "button,[role=button],input[type=submit],input[type=button],a")
+    .evaluateAll((els: any[]) => els.map(e => ({
+      text: (e.innerText || e.value || "").trim(), label: e.getAttribute("aria-label"), head: !!e.closest(".builder-head,.card-header,.card-head,header"),
+    })).filter(c => /^save\b/i.test(c.text) || /^save\b/i.test(c.label || "")));
+  return controls.length === 1 && controls[0]!.head && controls[0]!.text === "Save settings" ? [] :
+    [{ rule: "One place", says: "expected only Save settings in the Flow header | saw " + JSON.stringify(controls) }];
+}
+
+async function oneSavePerTab(p: Tab, f: Fixture) {
+  const faults: Obj[] = [];
+  for (const edited of [false, true]) {
+    if (edited) {
+      await progress(p);
+      await days(p).fill("12");
+      await frame(p);
+    }
+    for (const view of ["flow-progress", "flow-names", "flow-links", "flow-from", "flow-test"] as const) {
+      if (view === "flow-progress") await progress(p, false, edited ? "12" : "45");
+      else await openView(p, view);
+      for (const issue of await localSave(p)) faults.push({ view, edited, ...issue });
+    }
+  }
+  await unchanged(p, f);
+  same("one local Save before and after editing", faults, []);
+}
+
+async function combinedSave(p: Tab, f: Fixture) {
+  await progress(p);
+  await days(p).fill("12");
   await editName(p);
-  await timeOutFlowWrite(p);
-  await checkpoint(p);
-  same("nothing stored before retry", await read(f), f.before);
-  await save(p, saveFlow(p));
-  same("one retry reached storage", writes(p).length, 1);
-  await verifySaved(p, f, changed(f, { name: "Checkpoint" }));
+  await unchanged(p, f);
+  const both = changed(f, { days: 12, name: "Checkpoint" });
+  const hold = latch();
+  let held = false;
+  f.stage.hook.beforeReply = async req => {
+    if (!isWrite(req) || !p.sent.includes(req)) return;
+    held = true;
+    await hold.wait;
+  };
+  try {
+    await saveSettings(p).click();
+    await until("combined reply held", () => held, () => p.sent);
+    same("one press stored both edits", await read(f), both);
+    // The other window reads the committed edits while the first still awaits its reply.
+    const other = await editor(f, p.viewportSize()!.width);
+    await progress(other, false, "12");
+    const codes = await featurePanel(other, "codes");
+    same("codes off", await codes.isChecked(), false);
+    await codes.click();
+    await save(other);
+    same("one codes write", writes(other).length, 1);
+    const expected = { ...both, codes: true };
+    same("codes stored while reply held", await read(f), expected);
+    const answer = responseToSave(p);
+    hold.release();
+    const reply = await answer;
+    check(reply.ok(), "combined save accepted", [reply.status(), await reply.text()]);
+    await settled(p);
+    await verifySaved(p, f, expected);
+    await progress(p, false, "12");
+    await checkFeature(p, "codes", "12");
+    same("one combined write", writes(p).length, 1);
+  } finally {
+    hold.release();
+    delete f.stage.hook.beforeReply;
+  }
+}
+
+// Remember controls seen on each tab, excluding the inspector's unrelated
+// hidden screens and any hidden mirrors that are never operator inputs.
+async function unlocked(p: Page) {
+  return flow(p).locator(inputs + ", [role=radio], [data-insp-form=joined] button").evaluateAll((els: any[]) => {
+    if (!els.length) return [];
+    const win = els[0].ownerDocument.defaultView;
+    const fields = win.__t120Fields ??= new WeakSet();
+    for (const e of els) if (e.checkVisibility() || e.closest("[data-l12-screen]")) fields.add(e);
+    return els.filter(e => fields.has(e) && !e.matches(":disabled,[readonly]") && !e.closest("[inert]") &&
+      (e.matches("input,textarea,select") || !e.closest("[aria-disabled=true]")))
+      .map(e => [e.closest("[data-l12-screen]")?.dataset.l12Screen, e.name || e.closest("[data-insp-control]")?.dataset.inspControl ||
+        e.getAttribute("aria-label") || e.innerText]);
+  });
+}
+
+async function saveDays(p: Tab, f: Fixture, timeout: boolean) {
+  for (const view of ["flow-names", "flow-links", "flow-from", "flow-test"] as const) {
+    await openView(p, view);
+    if (view === "flow-test") await unfoldOptions(p, view);
+    await unlocked(p);
+  }
+  await progress(p);
+  await showScreen(p);
+  await days(p).fill("12");
+  await frame(p);
+  await unchanged(p, f);
+  const before = await unlocked(p);
+  check(before.length && await days(p).isEditable() && await report(p).isEditable(), "editable Flow fields before saving", before);
+  const pending = async () => {
+    await frame(p);
+    const free = await unlocked(p);
+    same("all Flow fields and Save locked while waiting", {
+      free, days: await days(p).inputValue(), disabled: await saveSettings(p).isDisabled(),
+    }, { free: [], days: "12", disabled: true });
+  };
+  if (timeout) {
+    await unanswered(p, "save", pending);
+    same("timeout keeps draft days", await days(p).inputValue(), "12");
+    same("fields unlocked after timeout", await unlocked(p), before);
+    same("nothing stored before retry", await read(f), f.before);
+    await save(p);
+  } else {
+    const gate = latch();
+    let held = false;
+    f.stage.hook.beforeReply = async req => {
+      if (isWrite(req)) { held = true; await gate.wait; }
+    };
+    try {
+      await saveSettings(p).click();
+      await until("days save reply held", () => held, () => p.sent);
+      await pending();
+      const answer = responseToSave(p);
+      gate.release();
+      const reply = await answer;
+      check(reply.ok(), "days accepted", [reply.status(), await reply.text()]);
+      await settled(p);
+    } finally { gate.release(); delete f.stage.hook.beforeReply; }
+  }
+  await until("unlocked after saving days", () => days(p).isEditable(), () => seen(flow(p)));
+  same("days after reply", await days(p).inputValue(), "12");
+  same("Save off after reply", await saveSettings(p).isDisabled(), true);
+  same("only days stored", await read(f), changed(f, { days: 12 }));
+  same("one write reached storage", writes(p).length, 1);
+  await reload(p);
+  await progress(p, false, "12");
+  same("clean after reload", await saveSettings(p).isDisabled(), true);
+}
+
+async function addCondition(p: Page) {
+  const item = at(p, 18);
+  await visible(item, "[data-l12-show-add]").click();
+  const rules = visible(item, "[data-l12-rule]");
+  same("two conditions", await rules.count(), 2);
+  await named(rules.nth(1), "rule_field").selectOption("email");
+  await named(rules.nth(1), "rule_op").selectOption("eq");
+  await named(rules.nth(1), "rule_text").fill("mail@example.test");
+  await frame(p);
+}
+
+async function choiceWords(item: Locator): Promise<Finding[]> {
+  const choices = (field: string) => named(item, field).locator("option").evaluateAll((els: any[]) =>
+    els.map(e => [e.label, e.value] as const));
+  const back = (await choices("back")).filter(([label, value]) => value === ":stay" || /stay/i.test(label));
+  const got = { back, match: await choices("show_match") };
+  const expected = { back: [["Stay here", ":stay"]], match: [["All match", "all"], ["Any match", "any"]] };
+  return isDeepStrictEqual(got, expected) ? [] :
+    [{ rule: "Words", says: "expected " + JSON.stringify(expected) + " | saw " + JSON.stringify(got) }];
+}
+
+async function choiceNames(p: Tab, f: Fixture) {
+  const item = await showScreen(p);
+  await addCondition(p);
+  same("Flow choice captions and values", await choiceWords(item), []);
+  await unchanged(p, f);
 }
