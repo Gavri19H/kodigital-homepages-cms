@@ -78,7 +78,7 @@ window.__LG_DYN__.register("l9-memory", {
     cameBack();
     const paidKey = "lg_dyn_l9_paid:" + config.quote_id;
     memory = {
-      completed: readItem(local, paidKey) === "1",
+      completed: false,
       markPaid() { memory!.completed = true; writeItem(local, paidKey, "1"); publishFacts(); },
       hadPrimaryBeforeAddon(saved) {
         // An add-on overwrites the current receipt but preserves the first purchase's section and IDs.
