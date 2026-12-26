@@ -117,14 +117,13 @@ const run = (name: string, rule: boolean, body: (v: Awaited<ReturnType<typeof vi
 
 
 const ways = ["choose plan", "prepare fails", "script fails", "Back while loading"] as const;
-for (const way of ways) for (const outcome of way === "prepare fails" ? ["completed", "waiting", "review", "unknown"] : ["completed", "waiting", "review"]) run("P1 " + way + " " + outcome, way === "choose plan", async v => {
+for (const way of ways) for (const outcome of way === "prepare fails" ? ["completed", "waiting", "review", "unknown"] : ["completed", "waiting", "review"]) run("P1 " + way + " " + outcome, false, async v => {
   const { page, s } = v;
   await v.leave();
   let opened = 1;
-  if (way === "choose plan") {
-    await v.back(); await text(page, "Stay a while").waitFor(); await button(page, "Claim").tap(); await v.pay("12.49").tap();
-    await expect.poll(() => s.openings.length, soon).toBe(2); await text(page, "The PayPro shop").waitFor(); opened = 2;
-  }
+  // The page draws another plan than the one that went to PayPro.
+  if (way === "choose plan") await page.addInitScript(() => { const w = globalThis as any; if (!w.location.search.includes("lg_pp_return")) return;
+    const key = Object.keys(w.sessionStorage).find(k => k.startsWith("lg-dyn-pay:"))!; w.sessionStorage.setItem(key, JSON.stringify({ ...JSON.parse(w.sessionStorage.getItem(key)), planId: "another-plan" })); });
   const script = /l10-paypro\.[a-f0-9]{8}\.js/;
   if (way === "prepare fails") s.prepare = "fail";
   if (way === "Back while loading") s.prepare = "hold";
