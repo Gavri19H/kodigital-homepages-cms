@@ -169,7 +169,12 @@ export function screenHostScript(inStudio: boolean): string {
   var save = document.querySelector('[data-insp-host-save]');
   var status = document.querySelector('[data-insp-host-status]');
   var running = 0;
-  function paintSave() { if (save) save.disabled = !(inspector.canSave && inspector.canSave()); }
+  var themeSaveLabel = Array.isArray(window.__LG_THEME_FUNNELS__) && document.querySelector('[data-insp-save-label]');
+  function paintSave() {
+    if (!save) return;
+    save.disabled = !(inspector.canSave && inspector.canSave());
+    if (themeSaveLabel) save.textContent = save.disabled ? 'Save' : themeSaveLabel.textContent;
+  }
   if (inspector.on) inspector.on('changes', paintSave);
   inspector.hostSave = function () {
     if (status) status.hidden = true;
