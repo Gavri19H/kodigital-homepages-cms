@@ -9,7 +9,7 @@ it("by hand", async () => {
   await s.section("First", [next(1)], { activity: "Readers" });
   const quote = async (name: string, activity: string) => String((await s.send("POST", "/quotes", { quote_name: name, funnel_name: name, activity, verticals: ["finance"], status: "active" })).public_id);
   const summer = await quote("Summer", "Buyers"); await quote("Long ago", "Old");
-  const bars = (id: string, v: string) => ({ type: "Visual", question_id: id, props: { kind: "bars", fill: { value: { num: 0 }, seconds: 1, show: "none" }, bars: { direction: "across", shares: false, items: [{ label: "Miles", value: { num: 10 } }] } }, ...when(v) });
+  const bars = (id: string, v: string) => ({ type: "Visual", question_id: id, props: { kind: "bars", fill: { mode: "value", seconds: 1, show: "none" }, bars: { direction: "across", shares: false, items: [{ label: "Miles", value: { num: 10 } }] } }, ...when(v) });
   const parts = [yesNo("Ready?", "ready"), bars("v1", "true"), bars("v2", "false"), { type: "Rating", question_id: "r1", props: { stars: 5 }, ...when("true") }, { type: "Rating", question_id: "r2", props: { stars: 5 }, ...when("false") },
     { ...words("Your plan is ready and waiting for you this morning", 1), ...when("true") }, { ...words("Your plan is ready and waiting for you this evening", 2), ...when("false") }, { ...words("We made this plan from what you told us about your days and your walks and your sleep, ".repeat(5).slice(0, 400), 3), ...when("true") }, next(2)];
   for (const w of [1280, 390]) {
