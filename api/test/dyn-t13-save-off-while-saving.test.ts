@@ -279,7 +279,7 @@ describe.skipIf(!hasSqlite)("T13: Save is off while a save runs", () => {
   it("row 1, funnel page, another field: the name typed while a vertical is saved", () => row("1", "funnel page, another field", async is => {
     const at = await funnelPage(), t = await tab(), p = t.page;
     await at.open(t);
-    await p.locator("button:visible").filter({ hasText: /^\s*auto\s*$/ }).click();
+    await p.locator('[data-insp-control="fn-board/name/verticals"] label:visible').filter({ hasText: /^\s*auto\s*$/ }).click();
     const h = await running(t, at), want = await at.field(p).inputValue() + at.more;
     await typeOn(p, at.field(p), at.more);
     h.release();
