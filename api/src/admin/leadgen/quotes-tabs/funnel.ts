@@ -1747,7 +1747,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   // hasAnyKey, inlineThemeFromPreset — the SAME resolve algorithm quotes-
   // tabs/themes.ts's THEMES_TAB_SCRIPT uses (MINOR-1), via the shared
   // theme-preset-resolve snippet (see that module's header).
-  ${themePresetResolveSnippet()}
+  ${themePresetResolveSnippet(inspectorHost)}
   ${themeToApplySnippet()}${inspectorHost ? themeTurnSnippet() : ""}
 
   // R2 P2 tail (item 2) — closes the R7 residual quotes-tabs/themes.ts's own
@@ -1962,7 +1962,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
           : Promise.resolve({ ok: true, body: null });
       }).then(function (res2) {
         if (!res2.ok) { throw new Error(saveFailureText(res2, 'Theme save')); }
-        if (res2.body !== null) { ${inspectorHost ? "var lateTheme = changedSince(sentTheme, dirtyTheme()); themeDirtyPaths = {}; lateTheme.forEach(function (path) { themeDirtyPaths[path] = 1; }); themeDirty = lateTheme.length > 0; takeThemeReply(res2.body); if (!themeDirty && typeof Event === 'function') { document.dispatchEvent(new Event('lg:theme-stored')); }" : "themeDirty = false; themeDirtyPaths = {};"} renewFrame = true; }
+        if (res2.body !== null) { ${inspectorHost ? "var lateTheme = changedSince(sentTheme, dirtyTheme()); themeDirtyPaths = {}; lateTheme.forEach(function (path) { themeDirtyPaths[path] = 1; }); themeDirty = lateTheme.length > 0; takeThemeReply(res2.body); if (!themeDirty) { themeRefusalGone(); }" : "themeDirty = false; themeDirtyPaths = {};"} renewFrame = true; }
         if (res2.body && res2.body.problems) { warned += res2.body.problems.length; }
         return ${inspectorHost ? "variantToo" : "(variantDirty || overridesDirty)"}
           ? putJson('/api/admin/leadgen/variants/' + encodeURIComponent(variantPublicId), ${inspectorHost ? "sentVariant" : "collectPayload()"})
@@ -3168,10 +3168,15 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   // paths it covered here, so Save re-sends only what the rail did not
   // persist — a REJECTED autosave announces nothing and stays retryable.
 ${inspectorHost ? `  // Every answer to a stored theme says what the funnel holds now (a copied preset, another window's change). Over it
-  // lie only the settings that are still unsaved.
-  function takeThemeReply(reply) {
+  // lie only the settings that are still unsaved. One the answer already holds isn't (its own answer was lost).
+  function takeThemeReply(reply, cancelled) {
     if (!reply.effective_tokens) { return; }
     var unsaved = valuesAt(Object.keys(themeDirtyPaths), workingTheme), held;
+    if (!cancelled) {
+      themeDirtyPaths = {};
+      changedSince(valuesAt(Object.keys(unsaved), reply.theme || {}), unsaved).forEach(function (path) { themeDirtyPaths[path] = 1; });
+      themeDirty = Object.keys(themeDirtyPaths).length > 0;
+    }
     targetThemeState = { funnel: saveTargetFunnelPublicId(), theme: reply.theme || {}, tokens: reply.effective_tokens };
     workingTheme = deepClone(targetThemeState.theme);
     Object.keys(unsaved).forEach(function (path) {
@@ -3185,6 +3190,30 @@ ${inspectorHost ? `  // Every answer to a stored theme says what the funnel hold
     paintSwatches();
     markStripSelection();
   }
+  // What was said about a refused theme value goes; every other message stays.
+  function themeRefusalGone() {
+    var row = byId('lg-quote-error');
+    if (row && refusedTheme && row.textContent === refusedTheme) { row.hidden = true; }
+    if (document.dispatchEvent && typeof Event === 'function') { document.dispatchEvent(new Event('lg:theme-refusal-gone')); } // the automatic write's own (themes.ts)
+  }
+  window.__lgThemeRefusalGone = themeRefusalGone;
+  // Before the change is taken, so that what it says itself stays.
+  ['input', 'change', 'click'].forEach(function (kind) {
+    root.addEventListener(kind, function (ev) {
+      var el = ev.target;
+      if (el && el.getAttribute && (kind === 'click' ? ['data-role-pick', 'data-role-reset'] : ['data-theme-key', 'data-override-group']).some(function (name) { return el.getAttribute(name) !== null; })) { themeRefusalGone(); }
+    }, true);
+  });
+  document.addEventListener('lg:palette-draft-change', themeRefusalGone);
+  // Cancel in the question about the copy: the rows show again what is stored, and nothing is left for Save.
+  document.addEventListener('lg:theme-cancelled', function (ev) {
+    if (ev.detail.funnel_public_id !== saveTargetFunnelPublicId() || !themeTableIsCurrent()) { return; }
+    ev.detail.paths.forEach(function (path) { delete themeDirtyPaths[path]; });
+    takeThemeReply({ theme: themeBaseline(), effective_tokens: targetTokens() }, true);
+    if (Object.keys(themeDirtyPaths).length) { return; }
+    themeDirty = false;
+    dirty = variantDirty || overridesDirty || frameDirty;
+  });
 ` : ""}  document.addEventListener('lg:theme-autosaved', function (ev) {
     var detail = (ev && ev.detail) ? ev.detail : null;
     if (!detail || detail.funnel_public_id !== saveTargetFunnelPublicId()) { return; }
@@ -3192,7 +3221,7 @@ ${inspectorHost ? `  // Every answer to a stored theme says what the funnel hold
     var paths = detail.paths || [];
     var pi;
     for (pi = 0; pi < paths.length; pi++) { delete themeDirtyPaths[paths[pi]]; }
-${inspectorHost ? "    if (themeTableIsCurrent()) { takeThemeReply(detail); }\n" : ""}    var k;
+${inspectorHost ? "    if (themeTableIsCurrent()) { takeThemeReply(detail); }\n    if (!Object.keys(themeDirtyPaths).length) { themeRefusalGone(); }\n" : ""}    var k;
     for (k in themeDirtyPaths) { if (Object.prototype.hasOwnProperty.call(themeDirtyPaths, k)) { return; } }
     themeDirty = false;
     dirty = variantDirty || overridesDirty || frameDirty;
@@ -5559,7 +5588,8 @@ ${inspectorHost ? "    if (themeTableIsCurrent()) { takeThemeReply(detail); }\n"
         if (names.length && text !== refusedTheme) text = 'Unsaved changes in ' + names.join(', ') + '. ' + text;
       }
       // Never a plain 'Saved.' while a panel with a Save of its own holds something: it is named.
-      var open = openPanels(), before = id === 'lg-quote-ok' ? text.replace(/^Saved[.] ?/, '') : text;
+      // A refused theme value stands alone.
+      var open = text === refusedTheme ? [] : openPanels(), before = id === 'lg-quote-ok' ? text.replace(/^Saved[.] ?/, '') : text;
       if (open.length) {
         id = 'lg-quote-error';
         text = (before + panelsText(open)).trim();

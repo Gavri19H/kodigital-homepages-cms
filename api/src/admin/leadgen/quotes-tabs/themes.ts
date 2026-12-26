@@ -715,7 +715,7 @@ const themesTabScript = (v2: boolean) => `
   // come from the shared theme-preset-resolve snippet (see that module's
   // header) so quotes-tabs/funnel.ts's one-Save theme path can reuse this
   // EXACT algorithm — never a hand-copied duplicate.
-  ${themePresetResolveSnippet()}
+  ${themePresetResolveSnippet(v2)}
   ${THEME_LIBRARY_ACTIONS}${v2 ? themeTurnSnippet() + SAVE_FETCH : ""}
   var root = document.querySelector('[data-lg-themes-tab]');
   if (!root) { return; }
@@ -1617,9 +1617,19 @@ ${v2 ? "    return refusalText(body) || NOT_SAVED;\n  }\n" : `    var msg = (bod
   function askThemeCopy(drops) {
     return new Promise(function (resolve) {
       if (!themeCopyDialog) { themeCopyDialog = buildThemeCopyDialog(); }
-      var names = drops.length === 1 ? drops[0] : drops.slice(0, -1).join(', ') + ' and ' + drops[drops.length - 1];
+${v2 ? `      // At most twelve words: as many names as fit, short ones first; all of them in the title.
+      var shown = drops.slice().sort(function (a, b) { return a.split(' ').length - b.split(' ').length; });
+      function question() {
+        var last = shown.length < drops.length ? drops.length - shown.length + ' more' : shown[shown.length - 1];
+        var first = shown.length < drops.length ? shown : shown.slice(0, -1);
+        return 'Create a copy of this theme without ' + (first.length ? first.join(', ') + ' and ' : '') + last + '?';
+      }
+      while (shown.length > 1 && question().split(' ').length > 12) { shown.pop(); }
+      themeCopyDialog.body.textContent = question();
+      themeCopyDialog.body.setAttribute('title', shown.length < drops.length ? 'Without ' + drops.join(', ') : '');
+` : `      var names = drops.length === 1 ? drops[0] : drops.slice(0, -1).join(', ') + ' and ' + drops[drops.length - 1];
       themeCopyDialog.body.textContent = 'Create a copy of this theme for this funnel without ' + names + '?';
-      themeCopyAnswer = resolve;
+`}      themeCopyAnswer = resolve;
       themeCopyDialog.overlay.className = 'lg-board-guard';
       themeCopyDialog.cancel.focus();
     });
@@ -1746,7 +1756,10 @@ ${v2 ? "    var taken = editNo;\n" : ""}    // P8-1 F1 (B3/R6-1): read+write THA
       .catch(function (err) {
         releaseThemeCopy();
         // G-G3: the operator chose Cancel - nothing was sent, nothing to say.
-        if (err && err.lgThemeCopyCancelled) { setStatus(''); return; }
+        if (err && err.lgThemeCopyCancelled) { setStatus('');${v2 ? `
+          if (document.dispatchEvent && typeof CustomEvent === 'function') document.dispatchEvent(new CustomEvent('lg:theme-cancelled', { detail: { funnel_public_id: targetFunnel,
+            paths: Object.keys(edits).filter(function (path) { return lastEdit[path] <= taken; }) } }));
+         ` : ""} return; }
         // A fail-closed read (presetInlineOrAbort, or the funnel-theme read
         // itself since P8-1 J1) rejects BEFORE any PUT — the funnel's theme is
         // untouched, so say exactly that instead of the generic network line.
@@ -1833,7 +1846,7 @@ ${v2 ? "    lastEdit[path] = ++editNo;\n" : ""}    // P8-1 F1: pin the funnel AT
   // GONE because the seam already carries those very clicks — never two
   // triggers for one write. value === null (Reset to inherited) deletes the
   // key, mirroring writeThemeValue's own inherit semantics.
-${v2 ? "  document.addEventListener('lg:theme-stored', function () { setNotice(''); });\n" : ""}  document.addEventListener('lg:palette-draft-change', function (ev) {
+${v2 ? "  document.addEventListener('lg:theme-refusal-gone', function () { setNotice(''); });\n" : ""}  document.addEventListener('lg:palette-draft-change', function (ev) {
     var detail = (ev && ev.detail) || null;
     if (detail === null || typeof detail.role !== 'string' || detail.role === '') { return; }
     var value = (detail.value === null || detail.value === undefined) ? null : detail.value;

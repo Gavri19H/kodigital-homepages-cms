@@ -30,6 +30,7 @@
 // PRESET_BUTTON_SIZE_BRIDGE, PRESET_FIELD_HEIGHT_BRIDGE, hasAnyKey(o),
 // inlineThemeFromPreset(rec), presetCopyDrops(rec), PRESET_LOAD_FAILED_MESSAGE,
 // presetInlineOrAbort(themeId).
+import { COLOUR_NAMES } from "../colour-names";
 import {
   THEME_FONT_IDS,
   THEME_FONT_STACKS,
@@ -144,8 +145,12 @@ function recordFontToInlineId(): Record<string, string> {
 // L8a-44 also carries the field look, label and focus colour. Both copy
 // prompts can ask presetCopyDrops which saved settings have no inline value.
 // ---------------------------------------------------------------------------
-export function themePresetResolveSnippet(): string {
+export function themePresetResolveSnippet(newerNames = false): string {
   const fontBridge = recordFontToInlineId();
+  // The newer editor names what a copy loses as its own rows do.
+  const rowNames = { headline_font: "Display font", base_px: "Body text size", button_size: "Button height",
+    ...Object.fromEntries(Object.entries({ ...THEME_RECORD_ROLE_TO_TOKEN_ROLE, ...THEME_RECORD_EXTRA_ROLE_TO_TOKEN_ROLE })
+      .map(([key, role]) => [key, COLOUR_NAMES[role]])) };
   return `
   // The record-role -> FunnelTokenRole bridges, SERIALIZED FROM THE SAME
   // compile-checked constants resolveTokens itself applies (designs/
@@ -263,7 +268,8 @@ export function themePresetResolveSnippet(): string {
       base_px: 'Base text size', font_media: 'Uploaded font', headline_px: 'Headline size',
       field_focus_role: 'Focus colour', spacing: 'Spacing label', shape: 'Shapes',
       popups: 'Pop-ups', toast: 'Short messages', number_look: 'Number answers'
-    };
+    };${newerNames ? `
+    Object.assign(labels, ${JSON.stringify(rowNames)});` : ""}
     function name(key) {
       if (Object.prototype.hasOwnProperty.call(labels, key)) { return labels[key]; }
       return key.charAt(0).toUpperCase() + key.slice(1).replace(/[_-]/g, ' ');
