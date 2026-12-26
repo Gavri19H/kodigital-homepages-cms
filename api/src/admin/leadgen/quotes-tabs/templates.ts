@@ -69,6 +69,7 @@
 //      is gone (B6).
 
 import { builderDevices, builderDeviceScript } from "../builder-design";
+import { SAVE_FETCH, SAVE_TIMEOUT } from "../save-fetch";
 import { MAP_ROWS } from "../../../public/leadgen/look/map/index";
 import { settingName } from "../../../public/leadgen/look/write-through";
 import { escapeHtml } from "../../templates/layout";
@@ -1272,7 +1273,7 @@ function renderCanvas(builder: boolean): string {
   return `<div class="lg-tpl2-canvas-shell">
     <div class="lg-tpl2-canvas-toolbar" id="lg-tpl-canvas-toolbar">
       ${builder ? `<div data-template-preview>
-        <label class="studio-preview-in">Preview in: <select id="lg-tpl-theme-select" aria-label="Theme switcher"><option value="">Current theme</option></select></label>
+        <label class="studio-preview-in">Theme <select id="lg-tpl-theme-select" aria-label="Theme switcher"><option value="">Current theme</option></select></label>
         ${builderDevices("desktop")}
       </div>` : `<select class="form-select form-select-sm" id="lg-tpl-theme-select" aria-label="Theme switcher" style="max-width:180px">
         <option value="">Current theme</option>
@@ -1513,6 +1514,69 @@ const TPL_STYLES = `
 // test/leadgen-p3-fixround-footer-picker-coupling.test.ts, which fails if
 // either half of that pairing disappears.
 // ---------------------------------------------------------------------------
+
+// Preview in the top bar: the first page of the version this editor works on, as it is saved. It shares nothing with the
+// Templates canvas but the choice of site, and only the newest question may draw.
+const TOP_PREVIEW = `  (function () {
+    var button = byId('lg-preview-show'), panel = byId('lg-preview'), site = byId('lg-site-select');
+    if (!button || !panel || !site) { return; }
+    var stage = panel.querySelector('[data-preview-stage]'), status = panel.querySelector('[role=status]'), asked = 0;
+    ${SAVE_FETCH}
+    function fit() {
+      var frame = stage.querySelector('iframe');
+      if (!frame || panel.hidden) { return; }
+      var scale = Math.min(1, (stage.clientWidth - 42) / 390, 300 / 390);
+      var room = Math.max(240, Math.min(660, window.innerHeight - stage.getBoundingClientRect().top - 52));
+      frame.style.zoom = String(scale);
+      frame.style.height = Math.round(room / scale) + 'px';
+    }
+    function say(words) { status.textContent = words; status.hidden = words === ''; }
+    function draw(reply) {
+      var view = reply.body.preview || {}, frame = document.createElement('iframe');
+      frame.setAttribute('title', 'Funnel preview');
+      frame.setAttribute('sandbox', 'allow-same-origin');
+      frame.setAttribute('srcdoc', '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:'
+        + (reply.body.page_margin ? '8px' : '0') + '}' + (view.css || '') + '</style></head><body>' + (view.html || '') + '</body></html>');
+      watchCanvasLogo(frame);
+      stage.appendChild(frame);
+      fit();
+    }
+    function ask() {
+      var mine = ++asked, variant = targetVariantPublicId(), body = { mode: 'section', viewport: 'mobile' };
+      if (site.value) { body.site_id = site.value; }
+      clearChildren(stage);
+      if (!variant) { say('Preview unavailable.'); return; }
+      say('Loading preview…');
+      saveFetch(LG_API + '/variants/' + encodeURIComponent(variant) + '/preview', {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'content-type': 'application/json', 'Accept': 'application/json', 'X-Look-Version': '1' },
+        body: JSON.stringify(body)
+      }).then(function (reply) {
+        return reply.json().then(function (json) { return { ok: reply.ok, body: json }; });
+      }).then(function (reply) {
+        if (mine !== asked) { return; }
+        if (!reply.ok) { say(reply.body.error || 'Preview unavailable.'); return; }
+        if (!reply.body.preview || !reply.body.preview.html) { say('No page to show yet.'); return; }
+        say('');
+        draw(reply);
+      }).catch(function (error) {
+        if (mine === asked) { say(error.message === '${SAVE_TIMEOUT}' ? error.message : 'Preview unavailable. Try again.'); }
+      });
+    }
+    function show(on) {
+      if (panel.hidden !== on) { return; }
+      panel.hidden = !on;
+      button.setAttribute('aria-expanded', String(on));
+      if (on) { ask(); } else { asked++; clearChildren(stage); }
+    }
+    button.addEventListener('click', function () { show(panel.hidden); });
+    site.addEventListener('change', function () { if (!panel.hidden) { ask(); } });
+    document.addEventListener('click', function (event) { if (!panel.contains(event.target) && !button.contains(event.target)) { show(false); } });
+    document.addEventListener('keydown', function (event) { if (event.key === 'Escape' && !panel.hidden) { show(false); button.focus(); } });
+    if (window.addEventListener) { window.addEventListener('resize', fit); }
+  }());
+
+`;
 
 function templatesScript(styles: readonly DynFrameProgressStyle[], inspectorV2: boolean): string {
   const labels = { ...PROGRESS_STYLE_LABELS, ...Object.fromEntries(styles.map(style => [style.key, style.label])) };
@@ -1850,7 +1914,7 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
     });
   }
 
-  var previewTimer = null;
+${inspectorV2 ? TOP_PREVIEW : ""}  var previewTimer = null;
   function scheduleCanvasPreview() {
     if (previewTimer) { window.clearTimeout(previewTimer); }
     previewTimer = window.setTimeout(function () { previewTimer = null; renderCanvasPreview(); }, 300);
