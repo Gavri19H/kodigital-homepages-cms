@@ -203,6 +203,7 @@ export interface Setup { way: Way; who: Who; exit?: boolean; width?: number;
   /** The whole funnel sells nothing: no Checkout on any screen. */
   sellsNothing?: boolean }
 export interface Shop {
+  env: Env; sqlite: SqliteDb;
   side: ManyBuyers; address: string;
   trouble: { payment: string; kind: Trouble; met?: string } | undefined;
   /** What every visitor's page asks for on the first screen: never the finishing request, even when it carries the whole address. */
@@ -400,6 +401,7 @@ export async function openShop(setup: Setup): Promise<Shop> {
       }, { account: signedIn ? { accessToken: signedIn.token, userId: signedIn.id, email: signedIn.email } : null, paypal: setup.way === "PayPal", host: HOST });
       return visit;
     },
+    env, sqlite,
     holding(wanted) {
       const tables = sqlite.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[];
       return tables.flatMap(({ name }) => sqlite.prepare(`SELECT * FROM "${name}"`).all().map(row => [name, JSON.stringify(row)] as [string, string]))
