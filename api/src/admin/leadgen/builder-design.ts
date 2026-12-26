@@ -1,3 +1,5 @@
+import { LEADGEN_FONT_FACE_CSS } from "../../public/leadgen/designs/fonts.generated";
+
 export function builderCount(total: number | null): string {
   return typeof total === "number" ? `<span class="lg-chip">${total} ${total === 1 ? "result" : "results"}</span>` : "";
 }
@@ -35,6 +37,9 @@ export const builderDeviceScript = `
 
 // Editor chrome only. The visitor page supplies its own fonts and theme inside
 // the device. The classic routes do not include this stylesheet.
+// Inter 400, 600 and 700 for the two new editors, from this same address; swap: the words stand before the files do.
+export const editorFontFaces = LEADGEN_FONT_FACE_CSS.Inter ?? "";
+
 export const builderStyles = `
 [data-builder],body:has([data-builder])>:is(#lg-dyn-var-picker,.lg-tpl2-tpl-menu,.lg-board-guard) {
   --a-bg:#EDF0F4;--a-line:#E4E8EF;--a-ink:#1A1F36;--a-muted:#6B7486;--a-faint:#8A93A3;--a-navy:#1B3A5C;--a-tint:#EAF0F6;
