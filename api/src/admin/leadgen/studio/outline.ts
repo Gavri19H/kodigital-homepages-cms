@@ -596,7 +596,52 @@ export const module: StudioModule = {
         }
       });
     }
+    // Rows drawn anew under a pressed mouse or finger lose the click. While a row is held a redraw waits; it runs once,
+    // with the newest state, when the press is over.
+    var held = null, waiting = null, ending = 0;
+    function letGo() {
+      clearTimeout(ending);
+      ending = 0;
+      held = null;
+      // An open name box stays; its close() draws what waits.
+      if (!waiting || root.querySelector('[data-outline-name-editor]')) return;
+      refreshParts(studio.state(), waiting.movedScreen);
+      renderIssues();
+    }
+    function letGoSoon(ms) {
+      clearTimeout(ending);
+      ending = setTimeout(letGo, ms);
+    }
+    parts.addEventListener('pointerdown', function (event) {
+      if (!event.isPrimary) return;
+      if (event.button !== 0 || !outlineRow(event.target) || event.target.closest('.studio-outline-tools, [data-outline-name-editor]')) return;
+      clearTimeout(ending);
+      ending = 0;
+      held = { pointer: event.pointerId };
+    }, true);
+    // The mouse's click comes with its pointerup, a finger's a moment later.
+    window.addEventListener('pointerup', function (event) {
+      if (!held || held.pointer !== event.pointerId) return;
+      var dropped = !!drag;
+      if (dropped) held = null; // the drop draws at once
+      letGoSoon(dropped || event.pointerType === 'mouse' ? 0 : 400);
+    }, true);
+    // What the click itself changes is drawn at once, as ever; what still waits comes after it (and after a double click).
+    parts.addEventListener('click', function () {
+      held = null;
+      if (waiting) letGoSoon(0);
+    }, true);
+    window.addEventListener('pointercancel', function (event) { if (held && held.pointer === event.pointerId) letGo(); });
+    window.addEventListener('pointermove', function (event) { if (held && held.pointer === event.pointerId && !ending && !event.buttons) letGo(); });
+    parts.addEventListener('pointerleave', function (event) { if (held && !drag && event.pointerType === 'mouse') letGo(); });
+    window.addEventListener('blur', function () { if (held) letGo(); });
+    // A key can move or delete parts: it works on today's rows.
+    document.addEventListener('keydown', function (event) {
+      if (held && ['Shift', 'Control', 'Alt', 'Meta'].indexOf(event.key) < 0) letGo();
+    }, true);
     function refreshParts(state, movedScreen) {
+      if (held) { waiting = { movedScreen: movedScreen || (waiting && waiting.movedScreen) }; return; }
+      waiting = null;
       var focus = rememberFocus(movedScreen);
       clearDrag();
       rowsById = Object.create(null);
@@ -764,6 +809,7 @@ export const module: StudioModule = {
         editor.parentNode.removeChild(editor);
         label.hidden = false;
         if (focus) label.focus();
+        if (waiting && !held) letGo();
       }
       function cancel() { close(false); }
       input.addEventListener('blur', cancel);
