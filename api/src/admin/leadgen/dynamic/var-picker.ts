@@ -30,7 +30,11 @@ const hiddenAnswerFilter = `          // A hidden-typing answer is always empty,
           if (item.hidden && !active.button.hasAttribute('data-dyn-var-hidden-answers')) return false;
 `;
 
-const initialTokens = `      if (field.studioTokens) { state.groups = []; renderList(); }
+const initialTokens = `      if (field.studioTokens && field.studioSelection && field.studioSelection.value === field.value) {
+        state.start = field.studioSelection.start;
+        state.end = field.studioSelection.end;
+      }
+      if (field.studioTokens) { state.groups = []; renderList(); }
 `;
 const localTokens = `      if (active.field.studioTokens) {
         var tokens = active.field.studioTokens.filter(function (token) { return token.label.toLowerCase().indexOf(query) !== -1; });
@@ -41,6 +45,7 @@ const localTokens = `      if (active.field.studioTokens) {
           button.addEventListener('click', function () {
             var field = active.field;
             field.setRangeText(token.value, active.start, active.end, 'end');
+            field.studioSelection = null;
             closePicker();
             notifyEdit(field);
           });

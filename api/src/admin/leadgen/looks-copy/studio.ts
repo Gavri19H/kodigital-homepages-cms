@@ -88,8 +88,13 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     try { return studio.draftSection().content; } finally { reading = outer; }
   }
   const live = () => { if (!all().length) return []; const content = drafted(); return all().filter(h => partOf(h.qid, content).node); };
-  const merged = !!root.closest?.("[data-builder-studio]");
+  const merged = !!root.closest?.("[data-builder-studio]") || !!root.ownerDocument.querySelector?.("[data-builder-studio] [data-insp-root]");
   const failed = "Not changed. Try again.";
+  // A single edit can clear competing settings first. Report it at the value the person entered.
+  function editedKey(pending: Waiting) {
+    const keys = Object.keys(pending.edits).reverse();
+    return keys.find(key => pending.edits[key] != null) || keys[0]!;
+  }
   function add(parent: any, tag: string, text = "") {
     const node = root.ownerDocument.createElement(tag);
     node.textContent = text;
@@ -213,6 +218,9 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
   function change(at: Omit<Waiting, "edits">, key: string, value: unknown) {
     typing = false;
     const before = all().find(same({ ...at, edits: {} })), next: Waiting = { ...at, edits: { ...before?.edits, [key]: value } };
+    if (merged && before && reasons[id(before)]) {
+      show(at.qid, at.role, "");
+    }
     delete reasons[id(next)];
     own = true;
     // A chip gives several values in one go: they are one change, and one Undo step.
@@ -350,21 +358,30 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     };
     let shown = "";
     markShown = () => { shown = lookNow(); };
+    let retry: any;
     function report(message: string) {
+      retry?.remove();
+      retry = undefined;
       const pending = all().find(h => h.qid === qid && h.role === picker.value);
-      const key = pending && Object.keys(pending.edits)[0];
-      const row = key && home?.querySelector('[data-look-key="' + key.split("@")[0] + '"]');
+      const key = pending && editedKey(pending);
+      const row = key && home?.querySelector('[data-look-editing~="' + key + '"],[data-look-key="' + key.split("@")[0] + '"]');
       const target = message && message !== "Loading…" && row || root;
       if (merged && status.parentNode !== target) target.appendChild(status);
       status.textContent = message;
       if (message === failed && pending && home) {
-        const retry = add(status, "button", "Retry");
+        retry = add(target, "button", "Retry");
+        retry.setAttribute("data-look-retry", "");
         retry.type = "button";
         retry.addEventListener("click", () => { delete reasons[id(pending)]; report(""); start(); });
       }
     }
     show = (part, role, message) => {
-      if (part === qid) { markShown(); if (role === picker.value) report(message); }
+      if (part !== qid) return;
+      if (role === picker.value) {
+        report(message);
+        if (home && label.hidden && !message) load().catch(fail);
+      }
+      markShown();
     };
     async function load() {
       const mine = ++loads;
@@ -418,13 +435,20 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       }
       for (const key of twins) home.querySelector('[data-look-key="' + key + '"] [data-look-desktop]')?.click();
       report(still && reasons[id(still)] || "");
-      if (still && status.textContent) panel.reveal(Object.keys(still.edits)[0]!);
+      if (still && status.textContent) panel.reveal(editedKey(still));
     }
     function fail(error: Error) {
       if (turn !== generation) return;
       panel.release();
       picker.disabled = false;
       label.hidden = tabs.hidden = true;
+      // A re-read can fail while a change is still waiting for its answer.
+      const pending = all().find(h => h.qid === qid && h.role === picker.value);
+      if (home && pending) {
+        root.hidden = false;
+        report(reasons[id(pending)] || failed);
+        return;
+      }
       // Only a merged panel has the original fields to fall back to.
       status.textContent = error.message === older || error.message === noFunnel ? (home ? "" : error.message) : "Look unavailable";
       root.hidden = !status.textContent;
@@ -464,10 +488,17 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     tried = false;
     if (!left.length) return;
     const last = left[left.length - 1]!;
-    event.cancel(merged ? reasons[id(last)] : "Different here: " + left.map(h => h.name + ": " + reasons[id(h)]).join(" "));
+    const stopped = merged ? reasons[id(last)]! : "Different here: " + left.map(h => h.name + ": " + reasons[id(h)]).join(" ");
+    event.cancel(stopped);
+    // Save also writes a floating alert over the toolbar. Keep the one by the field.
+    const alert = merged && root.ownerDocument.getElementById?.("lg-section-error");
+    if (alert && alert.textContent === stopped) { alert.hidden = true; alert.textContent = ""; }
     if ((studio.selected() || {}).question_id !== last.qid) studio.select(last.qid);
     else if (showing !== last.role) select();
-    else panel.reveal(Object.keys(last.edits)[0]!);
+    else {
+      show(last.qid, last.role, reasons[id(last)]!);
+      panel.reveal(editedKey(last));
+    }
   });
   // Undo and Redo change the part under the panel, and can bring back a value that still has to go into the section.
   studio.on("change", () => {

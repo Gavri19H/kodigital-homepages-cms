@@ -558,9 +558,6 @@ export const inspectorLayoutScript = `(function () {
           });
           if (el.tagName === 'OPTION') {
             if (Object.hasOwn(listNames,text)) short = listNames[text];
-            if (/^Apply .* prices, close, stay on the paywall$/.test(text)) short = 'Apply price, close';
-            if (/^Apply .* prices, close, go to: /.test(text)) short = text.replace(/^Apply .* prices, close, go to: /, 'Apply price, go to: ');
-            if (/^Apply .* prices, close, open the next pop-up$/.test(text)) short = 'Apply price, next pop-up';
             short = short.replace(/^ButtonAnswerGroup /,'Choice ');
             if (/^q_/.test(text) && state && state.content) {
               var part = (state.content.components || []).find(function (part) {
@@ -573,7 +570,6 @@ export const inspectorLayoutScript = `(function () {
           if (short === text) return;
           if (el.tagName === 'OPTION') {
             // Legacy widgets still use option text when matching a stored choice.
-            if (text.startsWith('Apply "') && el.title !== text) el.title = text;
             if (el.label !== short) el.label = short;
             return;
           }
@@ -612,16 +608,25 @@ export const inspectorLayoutScript = `(function () {
           cell.appendChild(more);
         }
       });
+      entry.querySelectorAll('[data-answer-more] > [data-answer-format]').forEach(function (tools) {
+        var label = tools.closest('.lg-choice-row')?.querySelector('[data-choice-cell=label]');
+        if (label) label.appendChild(tools);
+      });
       studioWords(entry);
       compactRows(entry);
       entry.querySelectorAll('details.lg-insp-group').forEach(function (group) {
         var heading = group.firstElementChild.textContent.trim().replace(/ [(][0-9]+[)]$/, '');
+        if (group.hasAttribute('data-part-fold')) {
+          group.querySelectorAll(':scope > [data-look-key] > [data-part-caption],:scope > [data-look-preset] > [data-part-caption]').forEach(function (label) {
+            label.toggleAttribute('data-fold-repeat', label.textContent.trim() === heading);
+          });
+        }
         var first = Array.from(group.children).find(function (row) {
           return !row.matches('summary,[hidden],[data-insp-off],[data-insp-empty],[data-studio-blank]') && !gone(row);
         });
         var caption = first && first.querySelector(':scope > .form-label,:scope > [data-part-caption],:scope > [data-insp-control] > .form-label');
         var repeat = caption && !caption.children.length && caption.textContent.trim() === heading;
-        if (group.repeatLabel && group.repeatLabel !== caption) group.repeatLabel.removeAttribute('data-fold-repeat');
+        if (group.repeatLabel && group.repeatLabel !== caption && !group.repeatLabel.hasAttribute('data-part-caption')) group.repeatLabel.removeAttribute('data-fold-repeat');
         if (caption) caption.toggleAttribute('data-fold-repeat', repeat);
         group.repeatLabel = repeat ? caption : null;
       });
@@ -738,7 +743,8 @@ export const inspectorLayoutScript = `(function () {
           var option = select.selectedOptions[0];
           if (!option || select.closest('[data-studio-colour],[data-look-control=colour]')) return;
           if (option.text.length > 15 || select.inspTitle) {
-            if (select.title !== option.text) select.title = option.text;
+            var title = option.title && select.hasAttribute('data-entry-list') ? option.title : option.text;
+            if (select.title !== title) select.title = title;
             select.inspTitle = true;
           }
         });
