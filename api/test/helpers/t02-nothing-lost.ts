@@ -21,7 +21,7 @@ export const WIDTHS = [390, 1280] as const;
 export interface Sent { method: string; path: string; status: number; body: Obj | null }
 type Refuse = ((r: { method: string; path: string; body: string | null }) => Response | "lost" | null) | null;
 
-export async function openKit({ seedOffers = true } = {}) {
+export async function openKit({ seedOffers = true, usVisitor = false } = {}) {
   (globalThis as Obj).__LG_DYN_LANES_OFF__ = false; // test/setup-dyn-lanes.ts turns the parts off for files not named dyn-*
   ensureDynamicRegistered();
   const database = createDb() as unknown as Obj;
@@ -61,7 +61,8 @@ export async function openKit({ seedOffers = true } = {}) {
   async function open(width: number, height = 900, editorOrigin?: string): Promise<Page> {
     browser ??= await chromium.launch();
     const editor = editorOrigin ?? EDITOR;
-    const context = await browser.newContext({ baseURL: editorOrigin, viewport: { width, height }, serviceWorkers: "block" });
+    const context = await browser.newContext({ baseURL: editorOrigin, viewport: { width, height }, serviceWorkers: "block",
+      ...(usVisitor && { locale: "en-US" }) });
     const page = await context.newPage();
     page.setDefaultTimeout(10_000);
     page.on("dialog", d => { d.accept().catch(() => {}); });
@@ -84,8 +85,10 @@ export async function openKit({ seedOffers = true } = {}) {
       if (url.origin === VISITOR && url.pathname.startsWith("/lg")) {
         const { ctx, promises } = ctxCapture();
         Object.assign(ctx, { exports: { PublicPage: { purgeTags: async () => ({ success: true }) } } });
-        const res = await leadgenPublicRouter.request(url.href, { method, headers: { ...await r.allHeaders(), "cf-connecting-ip": "192.0.2.1" },
-          body: method === "GET" || method === "HEAD" ? undefined : r.postDataBuffer() ?? undefined } as RequestInit, { ...env, EDGE_INNER: "1" }, ctx);
+        const request = new Request(url.href, { method, headers: { ...await r.allHeaders(), "cf-connecting-ip": "192.0.2.1" },
+          body: method === "GET" || method === "HEAD" ? undefined : r.postDataBuffer() ?? undefined } as RequestInit);
+        if (usVisitor) Object.defineProperty(request, "cf", { value: { country: "US", regionCode: "NY", region: "New York" } });
+        const res = await leadgenPublicRouter.request(request, undefined, { ...env, EDGE_INNER: "1" }, ctx);
         const body = Buffer.from(await res.arrayBuffer());
         await Promise.all(promises);
         return route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body }).catch(() => {});
