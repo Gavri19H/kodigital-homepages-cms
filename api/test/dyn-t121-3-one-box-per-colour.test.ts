@@ -27,7 +27,7 @@ const one = (from: number): string[] => { const n = themeWrites(w, from); return
 /** A foreign hand writes A's theme from the page. */
 const write = (page: Page, colours: Obj) => js(page, `fetch("/api/admin/leadgen/funnels/${w.a.public_id}/theme", { method: "PUT", headers: { "content-type": "application/json" }, body: ${j(j({ theme_json: { ...F12, palette: colours } }))} }).then(r => r.status)`);
 const RESOLVED = { brand_secondary: "#0E7C3A", success: "#0E7C3A", page_background: "#FFFFFF", card_background: "#F5F7FA", border: "#475569", text_primary: "#1A1F36", accent: "#fce7de" };
-const accentTo = async (page: Page, do_: () => Promise<void>, right: (v: unknown) => boolean) => { const from = w.writes.length; await openAccent(page); await do_(); await until(page, async () => palette().accent as unknown, right, 8000); await quiet(w); await page.waitForTimeout(1200); return from; };
+const accentTo = async (page: Page, do_: () => Promise<void>, right: (v: unknown) => boolean, need = FOURTEEN) => { const from = w.writes.length; await openAccent(page, need); await do_(); await until(page, async () => palette().accent as unknown, right, 8000); await quiet(w); await page.waitForTimeout(1200); return from; };
 
 describe.each([1280, 390])("T121.3 at %i", width => {
   it(`T121.3 row 1 ${width} each colour says what it follows`, T, async () => {
@@ -52,7 +52,7 @@ describe.each([1280, 390])("T121.3 at %i", width => {
     const page = await start(width), looks: Record<string, string> = {}, small = (l: Record<string, string | number>) => j(l);
     const read = async () => { const out: string[] = [];
       for (const [key, words, , use] of COLOURS) { const R = await colour(page, words); if (R.length !== 1) { out.push(`${words}: ${R.length} rows`); continue; } if (R[0]!.presses !== 1) out.push(`${words}: ${R[0]!.presses} boxes in its row`); if (!R[0]!.sample) out.push(`${words}: no sample`); looks[key] = small(R[0]!.look);
-        let t = R[0]!.titles; if (!use.test(t)) { const was = new Set(await says(page)); await page.locator("[data-t121-press]").hover(); t = (await until(page, async () => (await says(page)).filter(x => !was.has(x)), x => x.length > 0, 1200)).join(" "); await page.mouse.move(1, 1); } if (!use.test(t)) out.push(`${words}: pointing at it doesn't say where it is used: ${j(t.slice(0, 120))}`); }
+        let t = R[0]!.titles + " " + R[0]!.says.replace(words, "").replace(/follows .*/i, ""); if (!use.test(t)) { const was = new Set(await says(page)); await page.locator("[data-t121-press]").hover(); t = (await until(page, async () => (await says(page)).filter(x => !was.has(x)), x => x.length > 0, 1200)).join(" "); await page.mouse.move(1, 1); } if (!use.test(t)) out.push(`${words}: pointing at it doesn't say where it is used: ${j(t.slice(0, 120))}`); }
       for (const s of ROLES) { await fold(page, s.where as Fold); const R = await settings(page, s.label, s.where, "colour"); if (R.length !== 1) { out.push(`${s.key}: ${R.length} rows`); continue; } looks[s.key] = small(R[0]!.look); if (R[0]!.presses !== 1) out.push(`${s.key}: ${R[0]!.presses} boxes in its row`); }
       const kinds = new Set(Object.values(looks)); if (kinds.size !== 1) out.push(`the boxes look ${kinds.size} different ways: ${j(looks)}`); return out; };
     expect(await read()).toEqual([]);
@@ -86,7 +86,7 @@ describe.each([1280, 390])("T121.3 at %i", width => {
   });
 
   it(`T121.3 row 8 ${width} after a reload the links and #123456`, T, async () => {
-    const page = await start(width); await accentTo(page, () => typeExact(page, "#123456"), v => v === "#123456"); await reload(w); expect(await said(page, "#123456")).toEqual([]); await shot(page, "t121-3-row8");
+    const page = await start(width); await accentTo(page, () => typeExact(page, "#123456"), v => v === "#123456", [...FOURTEEN, "Apply"]); await reload(w); expect(await said(page, "#123456")).toEqual([]); await shot(page, "t121-3-row8");
     await broken(`T121.3 row 8 ${width}`, "Accent stored with another colour, read again", async () => { await write(page, { ...LINKS, accent: "#654321" }); await reload(w); }, () => said(page, "#123456"));
   });
 
