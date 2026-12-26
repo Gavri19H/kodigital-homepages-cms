@@ -225,7 +225,10 @@ for (const width of WIDTHS) {
       await accepted(await submit(a, s));
       const conflict = await submit(b, s);
       expect(conflict.status()).toBe(412);
-      await visible(b, /saved after you opened it/i).first().waitFor();
+      // T119: the sentence stands once, in the line under the bar.
+      const said = visible(b, "Changed in another window. Copy your change, reload, then save again.");
+      await said.waitFor();
+      expect(await said.getAttribute("id")).toBe("lg-section-error");
       expect(writes()).toHaveLength(1);
       await b.reload();
       await op(b).settle();

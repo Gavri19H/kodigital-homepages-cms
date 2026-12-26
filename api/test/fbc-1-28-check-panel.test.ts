@@ -118,7 +118,9 @@ function mount(id: string | null, read = vi.fn((path: string, init: RequestInit)
     selectComponent: select, selectedNode: () => null, deleteSelectedWithUndo: vi.fn(), afterModelChange: vi.fn() });
   document.root.fire("DOMContentLoaded");
   return { document, local, read, select, openSection, event: (name: string, detail?: unknown) => listeners[name]!.forEach(fn => fn(detail)),
-    lines: () => document.querySelectorAll("[data-check-rows] li"),
+    // One line per finding, in a fold or not (T119: the folds and heads around them are li too).
+    lines: () => document.querySelectorAll("[data-check-rows] li[data-level]"),
+    fold: (rule: string) => document.querySelector('[data-check-rule="' + rule + '"]')!.closest("[data-check-fold]")?.querySelector("summary")!.textContent,
     row: (rule: string) => document.querySelector('[data-check-rule="' + rule + '"]')! };
 }
 
@@ -132,9 +134,16 @@ it("opens Section › Timing for a dead end, and links other screens with the co
   const writes = db.prepare("SELECT total_changes() AS n").get();
   db.prepare("PRAGMA query_only=ON").run();
   const ui = mount(dead.public_id);
-  await vi.waitFor(() => expect(ui.document.querySelectorAll('[data-check-rule="dead_end"]')).toHaveLength(2));
+  await vi.waitFor(() => expect(ui.row("raw_code")).toBeTruthy());
+  // T119: this screen's own finding is one line, however many quotes hold the screen, and names none of them.
+  // What another screen has stands in the closed fold that carries its funnel's name.
+  expect((await rows(dead)).filter(found => found.rule === "dead_end")).toHaveLength(2);
+  expect(ui.document.querySelectorAll('[data-check-rule="dead_end"]')).toHaveLength(1);
   const row = ui.row("dead_end");
-  expect(row.textContent).toContain(quote.quote_name);
+  expect(row.textContent).not.toContain(quote.quote_name);
+  expect(row.closest("[data-check-fold]")).toBeNull();
+  expect(ui.fold("raw_code")).toMatch(/^Health <today> · \d+$/);
+  expect(ui.row("raw_code").closest("details")!.hasAttribute("open")).toBe(false);
   expect(row.getAttribute("data-level")).toBe("block");
   expect(ui.select).not.toHaveBeenCalled();
   expect(row.querySelector("[data-check-fix]")!.fire("click").defaultPrevented).toBe(true);
@@ -228,8 +237,9 @@ it("shows a block for an oversized answer tile, the actual picture width warning
   expect(feedback.row("too_heavy").textContent).toContain("300 KB");
   expect(feedback.row("smaller_than_box").textContent).toContain("Picture is 380 px wide; it shows at 560");
   expect(feedback.row("first_screen_heavy").textContent).toContain("400 KB");
-  expect(feedback.document.querySelector('[data-check-count="block"]')!.textContent).toBe("Blocked · 1");
-  expect(feedback.document.querySelector('[data-check-count="warning"]')!.textContent).toBe("2 warnings");
+  // T119: the two pills are gone; each line says by its mark which one it is, and all three are this screen's own.
+  expect(feedback.lines().map(li => li.querySelector("[data-check-icon]")!.getAttribute("aria-label"))).toEqual(["Block", "Warning", "Warning"]);
+  expect(feedback.lines().map(li => li.closest("[data-check-fold]"))).toEqual([null, null, null]);
   expect(feedback.row("too_heavy").querySelector("a")!.getAttribute("href")).toContain("q=tiles&tab=content");
   expect((await checkQuoteProblems(env.DB, quote)).filter(p => p.path.includes("too_heavy")).map(p => p.severity)).toEqual(["error"]);
   await place([later, gallery]);
@@ -259,6 +269,8 @@ it("uses both publish contrast pairs and shows a checkmark only after both pass"
   ui.local.mockReturnValue([{ qid: "copy", message: "A local issue" }]);
   ui.event("change");
   await vi.waitFor(() => expect(ui.lines().map(line => line.getAttribute("data-level"))).toEqual(["warning", "ok"]));
+  // T119: the theme is the funnel's, so the passed line stands in its fold and counts nowhere.
+  expect(ui.fold("text_readable")).toBe("Health <today> · 0");
   expect(ui.read).toHaveBeenCalledTimes(1);
 });
 

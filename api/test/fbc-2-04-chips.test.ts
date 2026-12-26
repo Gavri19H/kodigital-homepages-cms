@@ -140,7 +140,8 @@ it("moves the actual new-section badge above Outline and keeps complete part and
       { type: "ImageCardAnswerGrid", question_id: "pictures", choices: ["A", "B", "C", "D"].map(label => ({ label, value: label, analytics_id: label })) },
     );
     const issues = [{ qid: "note", message: problem }];
-    const studio = { state: () => state, issues: () => issues, on() {} };
+    const listeners: Record<string, (detail?: unknown) => void> = {};
+    const studio = { state: () => state, issues: () => issues, on(name: string, fn: (detail?: unknown) => void) { listeners[name] = fn; } };
     const root = mount(outline, document, studio);
     expect(document.querySelectorAll(".lg-editor-pubid")).toHaveLength(1);
     const panel = root.querySelector(".studio-outline")!;
@@ -148,8 +149,9 @@ it("moves the actual new-section badge above Outline and keeps complete part and
     expectFit(badge, "New Section");
     expect(document.querySelector("[data-outline-issue-chip]")).toBeNull();
     const checks = document.querySelector("[data-studio-validation-chip]")!;
-    expectFit(document.querySelector("[data-studio-validation-chip]")!, "1 issue");
-    expect(checks.textContent.trim()).toBe("Checks (1)");
+    // T119: a hint isn't counted; its whole sentence stands at its part, below.
+    expectFit(checks, "Save to check");
+    expect(checks.textContent.trim()).toBe("Checks");
     const row = root.querySelector('[data-outline-qid="note"]')!;
     expect(row.querySelector("[data-outline-handle]")!.textContent).toBe("T");
     const answers = root.querySelector('[data-outline-qid="pictures"]')!;
@@ -157,6 +159,11 @@ it("moves the actual new-section badge above Outline and keeps complete part and
     expect(answers.querySelector("[data-outline-count]")!.textContent).toBe("· 4");
     expectFit(row.querySelector(".studio-outline-name")!, text);
     expectFit(row.querySelector("[data-outline-issue]")!, problem);
+    // What stops the save is counted, with the whole sentence in the title.
+    const at = state.content.components.findIndex(part => part.question_id === "note");
+    listeners["save-refused"]!({ status: 400, fields: { [`content.components[${at}].props.text`]: "This text is too long" } });
+    expectFit(checks, "1 issue");
+    expect(checks.textContent.trim()).toBe("Checks (1)");
   } finally {
     db.close();
   }
