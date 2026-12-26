@@ -2334,7 +2334,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     var text = offerable ? '' : ('Editing ' + name + '. A variant override belongs to the variant this page is open on, ' +
       'so it cannot be set from here \\u2014 changes are saved to ' + name + ' and apply to every visitor of that funnel.');
     for (i = 0; i < notes.length; i++) {
-      notes[i].textContent = text;
+      notes[i].textContent = ${inspectorHost ? `text && notes[i].getAttribute('data-override-note') === 'theme' ? 'Only for the funnel this page opened with.' : ` : ""}text;
       notes[i].className = offerable ? 'lg-override-note lg-hidden' : 'lg-override-note';
     }
   }
@@ -5622,7 +5622,9 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     var box = el.closest && el.closest('[data-panel="dyn-connectors"] dialog');
     if (box) { if (el.type !== 'password') { boxTyped = box; } return; }
     // The settings host tracks its own drafts separately from the Templates controls.
-    if (closestAttr(el, 'data-insp-host') || closestAttr(el, 'data-template-preview') || el.id === 'lg-tpl-section-select') { return; }` : ""}
+    if (closestAttr(el, 'data-insp-host') || closestAttr(el, 'data-template-preview') || el.id === 'lg-tpl-section-select') { return; }
+    // In Themes only its settings are stored; search, filters and the pickers of funnel and preset are not.
+    if (closestAttr(el, 'data-lg-themes-tab') && el.getAttribute('data-theme-key') === null && el.getAttribute('data-override-group') === null) { return; }` : ""}
     var id = el.id || '';
     if (NON_PERSISTED_IDS[id] === 1) { return; }
     if (el.getAttribute('data-site-select') !== null || el.getAttribute('data-site-analytics') !== null${publish ? " || el.hasAttribute('data-site-enabled') || el.hasAttribute('data-site-slug')" : ""}) { return; }

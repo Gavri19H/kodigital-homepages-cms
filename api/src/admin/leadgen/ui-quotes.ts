@@ -116,6 +116,7 @@ import {
   type ThemeGetBody,
   type FrameTemplateItem,
   type OfferListItem,
+  PICK_SCRIPT,
   previewSiteOptions,
   renderSiteBranding,
   SITE_BRANDING_SCRIPT,
@@ -1135,7 +1136,7 @@ function quoteEditorHtml(
       : (hasPublishControls ? PUBLISH_EDITOR_SCRIPT : QUOTE_EDITOR_SCRIPT)) + RULES_BUILDER_SCRIPT + (inspectorV2 ? QUOTE_RULES_SCRIPT_V2 : QUOTE_RULES_SCRIPT) + SITE_BRANDING_SCRIPT + dynamicTabs.scripts + checklist.script
       // A funnel whose theme is only a saved-theme assignment edits that saved theme; else its own inline theme.
       + (inspectorV2 ? "\n;\n" + themeScreenClientScript(savedThemeOnly(theme?.theme) ? "theme" : "funnel-theme")
-        + "\n;\n" + QUOTE_SETTINGS_TITLE_SCRIPT + "\n;\n" + QUOTE_TABS_SCRIPT + "\n;\n" + studioRecordsScript() + "\n;\n" + QUOTE_OFFER_SCREENS_SCRIPT + "\n;\n" + screenHostScript(false) : ""),
+        + "\n;\n" + QUOTE_SETTINGS_TITLE_SCRIPT + "\n;\n" + QUOTE_TABS_SCRIPT + "\n;\n" + PICK_SCRIPT + "\n;\n" + studioRecordsScript() + "\n;\n" + QUOTE_OFFER_SCREENS_SCRIPT + "\n;\n" + screenHostScript(false) : ""),
   };
   return inspectorV2 ? leadgenStandalonePageShell(page) : leadgenPageShell(page);
 }

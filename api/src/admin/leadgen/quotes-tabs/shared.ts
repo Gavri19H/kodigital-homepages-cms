@@ -1407,3 +1407,41 @@ export function quoteDataBlob(
   };
   return JSON.stringify(data).replace(/</g, "\\u003c");
 }
+
+// T121 — the approved box with a menu (funnel editor only). A native details; its menu stands over the page, under its box.
+export const PICK_SCRIPT = `
+(function () {
+  var editor = document.getElementById('lg-quote-editor');
+  if (!editor || !editor.querySelectorAll || !document.addEventListener) return;
+  function opened() { return editor.querySelector('.lg-pick[open]'); }
+  function close(pick, back) { pick.open = false; if (back) pick.firstElementChild.focus(); }
+  function place() {
+    var pick = opened(), menu = pick && pick.querySelector('.lg-pick-menu');
+    if (!menu) return;
+    var box = pick.firstElementChild.getBoundingClientRect(), width = Math.max(box.width, 230), room = window.innerHeight - 8;
+    menu.style.width = width + 'px';
+    menu.style.left = Math.max(8, Math.min(box.left, window.innerWidth - width - 8)) + 'px';
+    var high = menu.offsetHeight, top = box.bottom + 4;
+    if (top + high > room) top = box.top - high - 4 >= 8 ? box.top - high - 4 : Math.max(8, room - high);
+    menu.style.top = top + 'px';
+  }
+  editor.addEventListener('toggle', function (ev) {
+    var pick = ev.target;
+    if (!pick.open || !pick.classList.contains('lg-pick')) return;
+    Array.prototype.forEach.call(editor.querySelectorAll('.lg-pick[open]'), function (other) { if (other !== pick) close(other); });
+    place();
+  }, true);
+  document.addEventListener('click', function (ev) {
+    var pick = opened();
+    if (!pick) return;
+    if (!pick.contains(ev.target)) close(pick);
+    else if (ev.target.closest('.lg-pick-menu [role=menuitemradio]')) close(pick, true);
+  });
+  document.addEventListener('keydown', function (ev) {
+    var pick = ev.key === 'Escape' && opened();
+    if (pick) { ev.preventDefault(); close(pick, true); }
+  });
+  document.addEventListener('scroll', place, true);
+  window.addEventListener('resize', place);
+}());
+`;
