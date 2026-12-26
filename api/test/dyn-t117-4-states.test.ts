@@ -61,17 +61,25 @@ for (const width of [390, 1280]) describe(`T117.4 at ${width}`, () => {
     }
     return "";
   };
-  for (const what of ["nothing changed", "saved", "refused"] as const) it(`T117.4 row 3 ${width} a message of another tab, ${what}, doesn't stand under Screens and moves no row`, T, async () => {
+  // The coordinator's ruling: what the top Save refuses stays readable on every tab, on one line; 'Saved.' and a tab's own message don't leave their tab.
+  const RULE = { "nothing changed": "gone under Screens, no row moved", saved: "gone under Screens, no row moved", refused: "stands on one line under Screens too, until it is saved", own: "of a tab's own Save: only on its tab", "own refused": "of a tab's own Save: only on its tab" };
+  for (const what of ["nothing changed", "saved", "refused", "own", "own refused"] as const) it(`T117.4 row 3 ${width} the message, ${what}, ${RULE[what]}`, T, async () => {
     w = await startWorld(width); await byEdit(w); const page = w.page, wrong: string[] = [], met: [string, string, number, string[]][] = []; let refuse = false, seen = 0;
     await page.route("**/*", route => { const r = route.request(), p = new URL(r.url()).pathname; if (r.method() === "GET" || !/^\/(api\/)?admin\//.test(p) || /preview|check|validate/.test(p)) return route.fallback(); seen++; return refuse ? route.fulfill({ status: 500, contentType: "application/json", body: '{"error":"not now"}' }) : route.fallback(); });
     for (const [tab, label] of [["Look", "Themes"], ["Logic", "Variables"], ["Data", ""], ["Launch", "A/B"]] as const) {
       await again(); await pick(page, "Screens", "Funnel"); const still = await rows(page), old = await words(page); await pick(page, tab, label);
-      const changed = what === "nothing changed" ? "" : await change(page); if (what !== "nothing changed" && !changed) { met.push([tab, "nothing to change by hand", 0, []]); continue; }
-      await page.waitForTimeout(300); const before = await words(page); seen = 0; refuse = what === "refused"; await onTop(page, "Save"); await page.waitForTimeout(1500); refuse = false;
+      const own = what.startsWith("own"); const changed = what === "nothing changed" ? "" : await change(page); if (what !== "nothing changed" && !changed) { met.push([tab, "nothing to change by hand", 0, []]); continue; }
+      await page.waitForTimeout(300); const before = await words(page); seen = 0; refuse = what.endsWith("refused"); if (own) { await bar(page); const b = page.locator("button").filter({ hasText: /^\s*Save( allocations| defaults)?\s*$/, visible: true }).locator("xpath=self::*[not(ancestor::*[@data-t117='bar'])]"); if (!await b.count()) { met.push([tab, "no Save of its own", 0, []]); continue; } await b.first().click(); } else await onTop(page, "Save"); await page.waitForTimeout(1500); refuse = false;
       const said = (await words(page)).filter(t => t.length > 3 && !before.includes(t)); met.push([tab, changed, seen, said]); if (!said.length || what !== "nothing changed" && !seen) continue;
       await pick(page, "Screens"); await page.waitForTimeout(400); const left = (await words(page)).filter(t => said.includes(t) && !old.includes(t)), now = await rows(page);
+      if (what === "refused") {
+        const line = await page.evaluate(`[...document.querySelectorAll("body *")].filter(e => T117.seen(e) && ${JSON.stringify(said)}.some(t => e.innerText?.trim() === t) && !e.children.length).map(e => { const g = document.createRange(); g.selectNodeContents(e); const r = g.getBoundingClientRect(); return { high: r.height, left: r.left, right: r.right }; })`) as { high: number; left: number; right: number }[];
+        if (!line.some(l => l.high > 5 && l.high < 24 && l.left >= 0 && l.right <= width)) wrong.push(`${tab}: the failure isn't readable on one line under Screens: ${JSON.stringify({ said, left, line })}`);
+        const low = now.tabs!.top - still.tabs!.top; if (low < 0 || low > 30 || Math.abs(now.row!.top - still.row!.top - low) > 0.6 || now.bar!.high !== still.bar!.high) wrong.push(`${tab}: more than one line's room: ${JSON.stringify(now)}`);
+        await onTop(page, "Save"); await page.waitForTimeout(1500); await pick(page, "Look"); await pick(page, "Screens"); if (JSON.stringify(await rows(page)) !== JSON.stringify(still)) wrong.push(`${tab}: saved at last, the rows aren't back: ${JSON.stringify(await rows(page))}`);
+        if ((await words(page)).some(t => said.includes(t) && !old.includes(t))) wrong.push(`${tab}: saved at last, the failure still stands`); continue;
+      }
       if (left.length) wrong.push(`${tab}: under Screens still stands ${JSON.stringify(left)}`); if (JSON.stringify(now) !== JSON.stringify(still)) wrong.push(`${tab}: rows moved from ${JSON.stringify(still)} to ${JSON.stringify(now)}`);
-      if (what === "refused") { await pick(page, tab, label); const back = await words(page); if (!said.some(t => back.includes(t))) wrong.push(`${tab}: the failure is gone on its own tab: ${JSON.stringify(said)}`); }
     }
     say(`row 3 ${width} ${what}`, met); expect(met.some(m => m[3].length && (what === "nothing changed" || m[2])), "a message was seen: " + JSON.stringify(met)).toBe(true); expect(wrong, JSON.stringify(wrong)).toEqual([]);
   });
