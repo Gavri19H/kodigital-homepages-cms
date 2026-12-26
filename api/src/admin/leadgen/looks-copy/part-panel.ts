@@ -31,12 +31,13 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
     else tab.insertBefore(row, tab.querySelector(":scope > [data-part-fold]"));
   }
   function everyday(entry: string, tab: string, name: string) {
-    if (tab === "Content") return /^(Saves to|Required|Must be answered|Question label|Question|Questions|Answers|Saved as|Units|Lowest|Highest|Boxes|Address boxes|First name|Last name|Answers come from|Ask for|Tick box text|Headline|Subheadline|Text|Kind|Number|Picture|Show|Left picture.*|Right picture.*|Rows|Items|Inside|Slides|Steps|Fills|Starts at|Ends at|Bars|Loop words|Centre word|Value|Stars|Reviews|Timer|Message per answer|Hidden text|Stages|Offer from|Fields|.* link|Older parts|Older types|Action|Label)$/i.test(name)
+    if (tab === "Content") return /^(Saves to|Required|Must be answered|Question label|Question|Questions|Answers|Saved as|Units|Lowest|Highest|Boxes|Address boxes|First name|Last name|Left column|Right column|Plans shown|Visitor picks|Answers come from|Asks for|Ask for|Tick box text|Headline|Subheadline|Text|Kind|Number|Picture|Show|Left picture.*|Right picture.*|Rows|Items|Inside|Slides|Steps|Fills|Starts at|Ends at|Bars|Loop words|Centre word|Value|Stars|Reviews|Timer|Message per answer|Hidden text|Stages|Offer from|Fields|.* link|Older parts|Older types|Action|Label)$/i.test(name)
       || entry === "part-zip" && name === "Placeholder";
     if (tab === "Animation") return /^(Entrance|Loop|Count up|Count up from|Count from|Count time|Count-up.*|Several numbers|Takes|Each bar takes|All bars take|Slide change|Auto-play every|Slides move|Slide change takes|Bars fill|Line draws)$/i.test(name);
     if (entry === "part-card") return /^(Background|Card colour|Strength|Border|Shadow|Corners|Position|Alignment)$/i.test(name);
     if (entry === "part-button") return /^(Look|Width|Position|Corners)$/i.test(name);
-    if (/^part-(choice|picture-answers|multi-select|car)$/.test(entry)) return /^(Look|Answers per row|On phones|Answer height|Answer pictures|Picture placement|Picture place)$/i.test(name);
+    if (/^part-(choice|picture-answers|multi-select|car)$/.test(entry)) return /^(Answers per row|Answer height|Answer pictures|Picture placement|Picture place)$/i.test(name)
+      || entry !== "part-choice" && name === "Look";
     if (/^part-(text|headline|subheadline)$/.test(entry)) return /^(Size|Exact size|Text size|Weight|Text weight|Alignment|Text alignment|Text colour)$/i.test(name);
     if (/^part-(picture|beforeafter)$/.test(entry)) return /^(Width|Height|Exact width|Exact height|Corners)$/i.test(name);
     return /^(Look|Number size|Exact number size|Value shown|Card around it|Space between questions|Space between boxes|Height|Columns on phones|Direction|Split|Navigation|Title size|Stick to|Background|Bar colour|Ring thickness|Line shape|Area fill|Colour|Shape|Track|Star colour|Layout|Digits look|Labels|Cover colour|Pop-up buttons|Tabs look|Plans look|Summary look|Button colour|Button width|Field look|Badge look|Alignment)$/i.test(name)
@@ -79,7 +80,7 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
         const control = row.matches("[data-insp-look-held]") ? row.firstElementChild : row;
         if (!control?.matches("[data-insp-control],[data-insp-group]") || row === after) continue;
         const name = control.querySelector(":scope > .form-label,:scope > label > .form-label,:scope > summary")?.textContent.trim() || "";
-        const common = everyday(entry, type, name);
+        const common = everyday(entry, type, name) || /\/(first-name|last-name|count-up-when-shown|left-column|right-column|plans-shown|visitor-picks)$/.test(control.dataset.inspGroup || control.dataset.inspControl);
         if (common && control.tagName === "DETAILS" && /^(First name|Last name|Answer pictures|Units)$/.test(name)) {
           const keep = name === "Units" ? "Units" : name === "Answer pictures" ? "Place" : "Label";
           for (const child of Array.from<any>(control.children)) {
@@ -97,6 +98,19 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
         else if (!common) place(tab, row, name, false);
       }
       if (after) { after.open = false; tab.appendChild(after); }
+      // Before a plan arrives (and on classic), keep the named step with
+      // its pixel field. Neither binding moves inside the other's control.
+      if (type === "Style") for (const [step, pixels] of [
+        ["size", "exact-size"], ["answer-text-size", "exact-answer-text-size"],
+        ["answer-height", "exact-card-height"], ["number-size", "exact-number-size"],
+      ] as const) {
+        const field = (suffix: string) => tab.querySelector('[data-insp-control="' + entry + '/style/' + suffix + '"]');
+        const named = field(step), exact = field(pixels);
+        if (!named || !exact) continue;
+        const owner = (node: any) => node.closest("[data-insp-look-held]") || node;
+        owner(named).after(owner(exact));
+        exact.setAttribute("data-part-pixels", "");
+      }
     }
   }
   function hold(field: any, permanent = false) {
@@ -145,6 +159,8 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
     beside("part-email", "field_label", "label-size", "text.size");
     beside("part-email", "field_label", "label-weight", "text.weight");
     beside("part-highlight", "big_number", "number-size", "text.size");
+    if (panel.dataset.inspEntry === "part-text" && controls.some((m: any) => m.id === "part-text/style/size"))
+      beside("part-text", data.role, "weight", "text.weight");
     beside("part-highlight", "big_number", "exact-number-size", "text.size");
     for (const map of controls) {
       if (!map.choices?.length) continue;
@@ -282,6 +298,7 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
       // Compound editors have independent actions/ranges. Keep those unless
       // the panel supplies the complete widget, including all of its choices.
       const exact = keys.get(map.keys[0].split("@")[0]);
+      if (!(preset || exact).querySelector("[data-look-chip],[data-look-input] input,[data-look-input] select,[data-look-input] button")) continue;
       const caption = field.querySelector(".form-label")?.textContent;
       if (map.compound && !preset && !map.choices?.length && !map.id.includes("/animation/")) {
         // A drag range, row action or a relative size cannot be replaced by
@@ -291,7 +308,10 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
         owner.before(marker);
         exact.appendChild(owner);
         const number = field.querySelector('input[type="number"][data-insp-input]');
-        field.setAttribute("data-part-shortcut", number && field.dataset.inspType === "num" ? (number.value ? "original" : "empty") : "choices");
+        // The original pixel field may have a different range. If it
+        // supplied the current value, let it keep collecting until cleared.
+        const numeric = number && field.dataset.inspType === "num";
+        field.setAttribute("data-part-shortcut", numeric ? (number.value ? "original" : "empty") : "choices");
         restore.push(() => { marker.replaceWith(owner); field.removeAttribute("data-part-shortcut"); });
         if (caption && !names.has(exact)) names.set(exact, caption);
         continue;
@@ -315,6 +335,7 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
           (map.keys.length === 1 || entry === "part-addon-offer" && map.id.includes("/style/button-"))) names.set(exact, caption);
       if (preset) {
         const bar = preset.querySelector('[data-look-control="chips"]');
+        if (!bar) continue;
         for (const option of field.querySelectorAll("button[data-insp-option]")) {
           const label = option.dataset.inspOption;
           if (Array.from<any>(bar.children).some(b => b.dataset.lookChip === label)) continue;
@@ -346,20 +367,29 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
       }
       const label = row.querySelector(":scope > span:not([data-here-dot],[data-look-control],[data-look-input])");
       const presetCaption = id && original(id)?.querySelector(".form-label")?.textContent;
-      const name = data.role === "answer_text" && key === "text.scale" ? "Answer text scale"
-        : names.get(row) || presetCaption || compact[key] || label?.textContent || "";
+      const name = presetCaption || names.get(row) || compact[key] || label?.textContent || "";
       if (label) {
         label.setAttribute("data-part-caption", "");
         const words = key.startsWith("place.above_after.") ? name.replace(/^Space above after (an? )?/i, "") : captions[name] || name;
         label.textContent = words.charAt(0).toUpperCase() + words.slice(1);
       }
       const tab = motion ? animation : style;
-      const common = ((!!id || names.has(row)) && everyday(entry, tab.dataset.inspTab, name)) || (entry === "part-card" && data.role === "info_card" && key === "place.align")
+      const common = ((!!id || names.has(row)) && everyday(entry, tab.dataset.inspTab, name))
+        || /\/(answer-height|answers-per-row)$/.test(id) || (entry === "part-card" && data.role === "info_card" && key === "place.align")
         || key.startsWith("motion.count.");
       if (entry === "part-card" && key === "place.align" && data.role !== "info_card" && label) label.textContent = "Element alignment";
-      if (key.startsWith("place.above_after.")) fold(fold(style, "Spacing"), "Space above after").appendChild(row);
+      if (key.startsWith("place.above_after.")) fold(fold(style, "Spacing"), "Gap after page").appendChild(row);
       else place(tab, row, key + " " + name, common);
       moved.push(row);
+    }
+    // Relative answer sizes and exact pixels have separate storage and
+    // resets. Keep both writers together under a single caption.
+    if (data.role === "answer_text" && keys.has("text.scale") && keys.has("text.size")) {
+      const scale = keys.get("text.scale"), size = keys.get("text.size");
+      const title = scale.querySelector("[data-part-caption]");
+      if (title) title.textContent = "Answer text size";
+      size.setAttribute("data-size-pixels", "");
+      scale.after(size);
     }
     host.hidden = true;
     // The shell defers a redraw until the pressed field has been released.

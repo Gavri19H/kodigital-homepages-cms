@@ -25,7 +25,7 @@ export const ownColoursScript = `
         select.appendChild(match);
       }
       if (hex || match.hasAttribute('data-insp-picked')) {
-        match.textContent = 'Off theme · ' + (hex || value).toUpperCase();
+        match.textContent = (select.closest('[data-studio-colour]') ? '' : 'Off theme · ') + (hex || value).toUpperCase();
         match.setAttribute('data-insp-colour', hex || value);
         match.removeAttribute('disabled');
         match.removeAttribute('data-insp-custom-kept');
@@ -173,7 +173,9 @@ export const ownColoursScript = `
           var option = select.options[select.selectedIndex];
           var name = option && option.textContent;
           code.placeholder = name && !hex ? (name === 'Follows the theme' ? 'Theme' : name) : '#RRGGBB';
-          if (!hex && option && option.hasAttribute('data-insp-colour')) picker.value = option.getAttribute('data-insp-colour');
+          // data-insp-colour can be a token, not an HTML colour value.
+          // The panel resolves that token against the active palette.
+          if (!hex && option && /^#[0-9a-f]{6}$/i.test(option.getAttribute('data-insp-colour'))) picker.value = option.getAttribute('data-insp-colour');
         }
         if (hex) picker.value = hex.toLowerCase();
         picker.disabled = code.disabled = !!blocked();

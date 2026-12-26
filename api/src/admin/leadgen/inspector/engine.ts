@@ -78,7 +78,7 @@ function mergedBindings(): Record<ControlId, DesignBinding> {
   }
   bindings[olderShowWhen.id] = {
     kind: "widget", widget: "rules", config: { use: "show-when" },
-    covers: [olderShowWhen.id], owns: ["conditional"], forTypes: ["CategoryLabel", "HelperText"],
+    covers: [olderShowWhen.id], owns: ["conditional"], forTypes: ["CategoryLabel", "HelperText", "StepIndicator", "ReassuranceBadge"],
   };
   const drawn: Record<ControlId, DesignBinding> = bindings;
   for (const [id, byDesign] of Object.entries(DRAWN_BY_DESIGN)) {

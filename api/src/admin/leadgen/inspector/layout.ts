@@ -60,7 +60,7 @@ export const inspectorLayoutScript = `(function () {
         select = group.inspList = document.createElement('select');
         select.setAttribute('data-insp-list', '');
         var row = group.closest('[data-insp-control],[data-look-key]');
-        var label = row && row.querySelector('.form-label,legend,span');
+        var label = row && (row.querySelector('[data-part-caption]') || row.querySelector('.form-label,legend,span'));
         select.setAttribute('aria-label', group.getAttribute('aria-label') || (label && label.textContent.trim()) || 'Choose');
         select.addEventListener('input', function (event) { event.stopPropagation(); });
         select.addEventListener('change', function (event) {
@@ -76,6 +76,10 @@ export const inspectorLayoutScript = `(function () {
         var word = choiceText(item);
         return Object.hasOwn(listNames, word) ? listNames[word] : word;
       });
+      // A second press clears Picture cards' tile style. A select cannot
+      // reselect its current option, so expose that same action explicitly.
+      var tile = group.closest('[data-insp-control="part-picture-answers/style/look"]');
+      if (tile) words.push('Plain tile');
       var key = JSON.stringify(words);
       if (key !== select.inspWords) {
         select.inspWords = key;
@@ -85,14 +89,19 @@ export const inspectorLayoutScript = `(function () {
       var picked = -1;
       buttons.forEach(function (b, i) {
         if (select.options[i].disabled !== b.disabled) select.options[i].disabled = b.disabled;
-        if (b.checked || b.getAttribute('aria-pressed') === 'true') picked = i;
+        if (b.checked || b.getAttribute('aria-pressed') === 'true' && (picked < 0 || !group.storyControl)) picked = i;
       });
+      if (tile) {
+        select.inspButtons = buttons.concat(buttons[picked]);
+        if (picked < 0) picked = buttons.length;
+      }
       if (select.selectedIndex !== picked) select.selectedIndex = picked;
     }
     var listNames = {
-      'Shuffled for each visitor': 'Shuffle per visitor', 'Soft box in a theme colour': 'Soft theme box',
+      'Shuffled for each visitor': 'Shuffle per visitor', 'Story bars at the top': 'Story bars',
+      'Tap to skip ahead':'Tap to skip', 'Full name in one box':'Full name', 'Show above the answers':'Show',
       'Custom (drag the edge)': 'Custom · drag edge', 'Yes (up to 3 in a row)': 'Yes · up to 3',
-      'Keep side by side on phones': 'Also on phones', 'Street, then city · state · ZIP': 'Street, then locality',
+      'Keep side by side on phones': 'Keep side by side',
       'Turn on the Continue button': 'Enable Continue', 'Move on to the next screen': 'Next screen'
     };
     function choiceText(item) {
@@ -100,7 +109,12 @@ export const inspectorLayoutScript = `(function () {
     }
     function shapeRadios(group) {
       var radios = Array.prototype.slice.call(group.querySelectorAll(':scope > label:not([hidden]) > input[type=radio]'));
-      if (radios.length < 2) return;
+      if (!group.querySelector('input[type=radio]')) return;
+      if (radios.length < 2) {
+        mirror(group, radios, false);
+        group.removeAttribute('data-insp-form');
+        return;
+      }
       var captions = { tap: 'Tap', last_answer: 'After answer', timer: 'After time', visual: 'Chart ends', slides: 'Slides end' };
       radios.forEach(function (radio) {
         var text = radio.nextSibling;
@@ -112,14 +126,30 @@ export const inspectorLayoutScript = `(function () {
       fit(group, radios);
     }
     function studioShape(group) {
+      if (group.hasAttribute('data-choice-bar') || group.matches('[role=radiogroup]:has(input[type=radio])')) return;
       var list = Array.prototype.filter.call(group.children, function (b) {
         return b.matches('button[aria-pressed]:not([hidden],[data-look-desktop],[data-insp-action]:not([data-insp-option]))') &&
           (group.inspList ? b.style.display !== 'none' : !gone(b));
       });
-      if (group.matches('[data-insp-several],[data-insp-widget-slot="r6-p12-2"],[data-insp-covers="part-story/style/shows-progress-with"],[data-insp-covers="part-story/action/visitor-can"]') ||
-          list.map(choiceText).join('|') === 'Plans|Order summary|Payment') {
+      var owner = group.closest('[data-insp-control]');
+      // This widget used to allow both progress marks. Keep existing pairs
+      // intact until a choice is made, then collect one exclusive choice.
+      if (group.storyControl && group.storyControl.mode === 'progress' && !group.exclusive) {
+        group.exclusive = true;
+        group.addEventListener('click', function (event) {
+          var buttons = group.storyControl.buttons;
+          if (!buttons.includes(event.target)) return;
+          event.stopImmediatePropagation();
+          buttons.forEach(function (button) { button.setAttribute('aria-pressed', String(button === event.target)); });
+          window.__LG_INSPECTOR__.onInput(group.dataset.inspCovers);
+        }, true);
+      }
+      var several = owner && ['part-story/action/visitor-can','part-timer/content/show',
+        'part-reviews/content/each-review-also-has/fields','part-loading-steps/style/while-filling-when-done'].includes(owner.dataset.inspControl);
+      if (group.matches('[data-insp-several]') || several || list.map(choiceText).join('|') === 'Plans|Order summary|Payment') {
         if (!group.hasAttribute('data-studio-switches')) group.setAttribute('data-studio-switches', '');
         list.forEach(function (b) {
+          if (b.dataset.inspOption && Object.hasOwn(listNames,b.dataset.inspOption) && !b.children.length && b.textContent !== listNames[b.dataset.inspOption]) b.textContent = listNames[b.dataset.inspOption];
           if (b.getAttribute('role') !== 'switch') b.setAttribute('role', 'switch');
           if (b.getAttribute('aria-checked') !== b.getAttribute('aria-pressed')) b.setAttribute('aria-checked', b.getAttribute('aria-pressed'));
         });
@@ -143,11 +173,78 @@ export const inspectorLayoutScript = `(function () {
     function fit(group, list) {
       var room = group.offsetWidth;
       if (!room) return;
-      pen.font = '600 10.5px Inter, sans-serif';
-      var need = list.reduce(function (sum, b) { return sum + Math.ceil(pen.measureText(choiceText(b)).width) + 5; }, 2);
-      var form = list.length <= 5 && need <= room && !list.some(function (b) { return choiceText(b).trim().split(/\\s+/).length > 3; }) ? 'joined' : 'list';
+      var labels = list.map(choiceText);
+      var pair = group.storyControl && group.storyControl.mode === 'progress' && list.filter(function (b) { return b.getAttribute('aria-pressed') === 'true'; }).length > 1;
+      var form = !pair && fits(labels.map(function (label) { return Object.hasOwn(listNames,label) ? listNames[label] : label; }), room) ? 'joined' : 'list';
+      list.forEach(function (item, i) {
+        var label = labels[i];
+        if (item.dataset.inspOption && Object.hasOwn(listNames,label) && item.lastChild && item.lastChild.nodeType === 3 && item.lastChild.data !== listNames[label]) item.lastChild.data = listNames[label];
+      });
       if (group.getAttribute('data-insp-form') !== form) group.setAttribute('data-insp-form', form);
       mirror(group, list, form === 'list');
+    }
+    function fits(words, room) {
+      if (words.length < 2 || words.length > 5 || !room) return false;
+      pen.font = '600 10.5px Inter, sans-serif';
+      return words.reduce(function (sum, word) {
+        return sum + Math.ceil(pen.measureText(word).width) + 13;
+      }, 1) <= room;
+    }
+    // Keep the select as the form field. Buttons address options by index,
+    // including a blank default and distinct options with the same caption.
+    function listBar(select) {
+      var bar = select.nextElementSibling;
+      if (bar && bar.choiceOwner !== select) bar = null;
+      var options = select.options.length <= 5 ? Array.from(select.options) : [];
+      if (options.length < 2 || options.length > 5 || select.closest('[data-insp-row-elsewhere]')) {
+        if (bar) bar.remove();
+        return;
+      }
+      var words = options.map(function (item) { return item.label.trim(); });
+      var box = select.parentElement;
+      if (box.tagName === 'LABEL' && !box.clientWidth) box = box.parentElement;
+      var width = box.clientWidth;
+      if (!width) return;
+      var style = getComputedStyle(box);
+      width -= parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+      if (select.hidden || (!bar && gone(select)) || select.style.display === 'none' || words.includes('') || options.some(function (o) { return o.hidden; }) || !fits(words, width)) {
+        if (bar) bar.remove();
+        return;
+      }
+      if (!bar) {
+        bar = document.createElement('span');
+        bar.choiceOwner = select;
+        bar.setAttribute('data-choice-bar', '');
+        bar.setAttribute('data-insp-form', 'joined');
+        bar.setAttribute('role', 'group');
+        var caption = select.closest('[data-insp-control],[data-look-key]');
+        var title = caption && caption.querySelector('.form-label,[data-part-caption]');
+        bar.setAttribute('aria-label', select.getAttribute('aria-label') || (title && title.textContent) || 'Choose');
+        select.after(bar);
+      }
+      if (bar.children.length !== words.length) {
+        bar.replaceChildren();
+        words.forEach(function (_, i) {
+          var button = document.createElement('button');
+          button.type = 'button';
+          button.addEventListener('click', function (event) {
+            event.stopPropagation();
+            event.preventDefault();
+            if (select.disabled || !select.options[i] || select.options[i].disabled || select.selectedIndex === i) return;
+            select.selectedIndex = i;
+            select.dispatchEvent(new Event('change', { bubbles:true }));
+            tidy();
+          });
+          bar.appendChild(button);
+        });
+      }
+      Array.from(bar.children).forEach(function (b, i) {
+        var pressed = String(select.selectedIndex === i);
+        if (b.textContent !== words[i]) b.textContent = words[i];
+        if (b.getAttribute('aria-pressed') !== pressed) b.setAttribute('aria-pressed', pressed);
+        var disabled = select.disabled || options[i].disabled;
+        if (b.disabled !== disabled) b.disabled = disabled;
+      });
     }
     function shape(group) {
       if (group.closest('[data-builder-studio] :is([data-insp-entry^="part-"],[data-insp-entry="section-settings"])')) return studioShape(group);
@@ -195,6 +292,20 @@ export const inspectorLayoutScript = `(function () {
     }
     // Leave the row itself in its list. Reorder, remove and collect all use that node.
     function compactRows(entry) {
+      entry.querySelectorAll('[data-plan-key]').forEach(function (row) {
+        if (!row.cells || row.cells.length < 3 || row.querySelector('[data-plan-copy]')) return;
+        var details = document.createElement('details');
+        details.setAttribute('data-plan-copy', '');
+        details.appendChild(document.createElement('summary')).textContent = 'Plan text';
+        row.cells[1].appendChild(details);
+        var headings = row.closest('table').querySelectorAll('th');
+        Array.from(row.cells).slice(2).forEach(function (cell, i) {
+          var label = document.createElement('span');
+          label.className = 'form-label';
+          label.textContent = headings[i + 2].textContent;
+          cell.prepend(label);
+        });
+      });
       entry.querySelectorAll('[data-address-row],[data-grid-question-row],[data-r6-review]').forEach(function (row) {
         var box = row.querySelector(':scope > details[data-entry-fields]');
         if (!box) {
@@ -213,8 +324,128 @@ export const inspectorLayoutScript = `(function () {
         if (box.firstChild.textContent !== title) box.firstChild.textContent = title;
       });
     }
+    var roles = {
+      brand_primary:'Brand', brand_secondary:'Second brand', accent:'Accent', success:'Success', error:'Error',
+      page_background:'Page', card_background:'Card', surface_wash:'Soft fill', border:'Border', text_primary:'Text',
+      text_muted:'Muted text', button_primary_bg:'Button', button_primary_text:'Button text', button_secondary_bg:'Second button'
+    };
+    var theme;
+    function colourBox(box, palette) {
+      var select = box.querySelector('select'), code = box.querySelector('input[type=text]');
+      if (!select || !code) return;
+      if (!theme) {
+        var meta = document.getElementById('lg-studio-meta');
+        try { theme = JSON.parse(meta && meta.textContent || '{}').roles || {}; } catch (_) { theme = {}; }
+      }
+      var screen = select.dataset.screenRole;
+      var head = screen && select.closest('tr').querySelector('th');
+      if (head && roles[screen] && head.textContent !== roles[screen]) head.textContent = roles[screen];
+      var key = select.value || box.dataset.inherited || screen || select.dataset.inspInheritedColour;
+      var option = select.options[select.selectedIndex];
+      if (option && option.dataset.inspColour) key = option.dataset.inspColour;
+      var role = Object.hasOwn(roles, key) ? key : select.dataset.inspInheritedColour;
+      if (!role && option && Object.hasOwn(roles, option.value)) role = option.value;
+      if (!role && key === 'Theme card') role = 'card_background';
+      var name = roles[role] || 'Theme';
+      if (option && !role && /^(None|Transparent|Follow the line|Automatic)$/.test(option.textContent)) name = option.textContent;
+      if (code.placeholder !== name) code.placeholder = name;
+      Array.from(select.options).forEach(function (opt) {
+        var hex = opt.value.replace(/^own_/, '#');
+        var label = (Object.hasOwn(roles, opt.value) && roles[opt.value]) || (/^#[0-9a-f]{6,8}$/i.test(hex) ? hex.toUpperCase() :
+          !opt.value || /^Theme:|^Follows the theme/.test(opt.textContent) ? 'Theme' : opt.textContent);
+        if (opt.textContent !== label) {
+          if (!opt.hasAttribute('value')) opt.value = opt.value;
+          opt.textContent = label;
+        }
+      });
+      var value = code.value || (screen ? key : palette[role] || role || key);
+      var colour = Object.hasOwn(theme,value) ? theme[value] : value || theme[role];
+      var spot = box.querySelector('input[type=color],[data-look-spot]');
+      if (!spot) {
+        spot = document.createElement('i');
+        spot.setAttribute('data-look-spot', '');
+        box.prepend(spot);
+      }
+      if (!/^#[0-9a-f]{3,8}$/i.test(colour || '')) colour = theme[role] || theme.text_primary || '#1A1F36';
+      colour = colour.replace(/^#([0-9a-f])([0-9a-f])([0-9a-f])$/i, '#$1$1$2$2$3$3');
+      if (spot.type === 'color') {
+        if (spot.value !== colour.slice(0,7).toLowerCase()) spot.value = colour.slice(0,7);
+      } else if (spot.lastColour !== colour) {
+        spot.style.backgroundColor = colour;
+        spot.lastColour = colour;
+      }
+    }
+    var wordsFor = {
+      'Look for the whole funnel':'Funnel look', 'Count up when shown':'Count up', 'Ask for':'Asks for',
+      'Show up to':'Show at most', 'Minimum bars':'Show at least', 'Gap between the items':'Gap between items',
+      'Make answer comes from':'Make source', 'Year answer comes from':'Year source',
+      'Tap to skip ahead':'Tap to skip', 'Story bars at the top':'Story bars',
+      'Show above the answers':'Show', 'Hide on the page (screen readers still read it)':'Hide',
+      "Show each answer's subtitle under its label":'Show answer hints',
+      '+ Show another plan from this offer':'+ Show plan',
+      'rem':'× page text', 'em':'× text', 'number':'Plain number', 'custom':'Own value', 'x':'×', 'Xxl':'Huge',
+      '-xs':'Overlap extra small', '-s':'Overlap small', '-m':'Overlap medium', '-l':'Overlap large',
+      '-xl':'Overlap extra large', '-xxl':'Overlap huge', '—':'None', '— none —':'None', '— always shown —':'Always',
+      'lower case':'Lower case', 'This question asks for':'Asks for', 'Look up a make':'Find make',
+      'Add a message for an answer':'Answer message', 'Site for the monthly AI quota':'AI quota site',
+      'Label in the second unit':'Second-unit label', 'First unit, the one saved':'Saved unit',
+      'Hide what the visitor types':'Hide typing', 'Answer whose taps set the order':'Order from',
+      'First letter of a value':'First letter', 'Question name (the question’s Analytics label)':'Saved as',
+      'Choices come from the vehicle database. Names and years update when the yearly refresh goes live.':'Vehicle choices update yearly',
+      'Numbers count one after another':'One by one', 'Space above after':'Gap after page'
+    };
+    function studioWords(entry) {
+      var studio = window.__LG_INSPECTOR__ && window.__LG_INSPECTOR__.studio;
+      var state = studio && studio.state && studio.state();
+      var palette = state && state.design_overrides && state.design_overrides.palette || {};
+      entry.querySelectorAll('[data-studio-colour],[data-look-control=colour]').forEach(function (box) { colourBox(box, palette); });
+      entry.querySelectorAll('option,.form-label,.studio-panel-eyebrow,legend,summary,label,th,p,button:not([data-insp-option]),[data-look-control=number]>span').forEach(function (el) {
+        if (el.closest('[data-studio-colour],[data-look-control=colour],[data-choice-bar],[data-insp-row-elsewhere]')) return;
+        Array.from(el.childNodes).forEach(function (node) {
+          if (node.nodeType !== 3) return;
+          var text = node.data.trim();
+          if (!text) return;
+          if (el.matches('label,legend,.form-label,.studio-panel-eyebrow') && /^(Google Maps|Vehicle database)$/.test(text)) el.toggleAttribute('data-studio-heading',true);
+          if (text === 'Remove') el.toggleAttribute('data-studio-remove',true);
+          if (text.startsWith('Choices come from the vehicle database') || text === 'Vehicle choices update yearly') el.toggleAttribute('data-studio-note',true);
+          if (text === 'Source' && el.closest('[data-insp-control$="/answers-come-from"]') && !el.children.length) el.toggleAttribute('data-studio-explanation',true);
+          if (/^(em|rem|x|number|custom)$/.test(text) && !el.closest('[data-look-control]')) return;
+          var short = Object.hasOwn(wordsFor,text) ? wordsFor[text] : text;
+          if (el.tagName === 'OPTION') {
+            if (Object.hasOwn(listNames,text)) short = listNames[text];
+            short = short.replace(/^ButtonAnswerGroup /,'Choice ');
+            if (/^q_/.test(text) && state && state.content) {
+              var part = (state.content.components || []).find(function (part) {
+                return [part.question_id, part.question_key, 'q_' + part.question_id].includes(text);
+              });
+              var props = part && part.props || {};
+              short = props.label || props.title || props.question || props.dyn && props.dyn.name || state.headline_text || 'Question';
+            }
+          }
+          if (short === text) return;
+          if (el.tagName === 'OPTION') {
+            // Legacy widgets still use option text when matching a stored choice.
+            if (el.label !== short) el.label = short;
+            return;
+          }
+          node.data = node.data.replace(text, short);
+        });
+      });
+    }
     function studioRows(entry) {
+      studioWords(entry);
       compactRows(entry);
+      entry.querySelectorAll('[data-choice-bar]').forEach(function (bar) {
+        if (!bar.choiceOwner || bar.choiceOwner.multiple || bar.previousElementSibling !== bar.choiceOwner) bar.remove();
+      });
+      entry.querySelectorAll('.studio-segmented > button:not([data-insp-action])').forEach(function (button) {
+        if (!button.hasAttribute('aria-pressed')) button.fromClass = true;
+        else if (button.className === button.previousClass) return;
+        button.previousClass = button.className;
+        if (!button.fromClass) return;
+        var pressed = String(button.classList.contains('active') || button.classList.contains('selected'));
+        if (button.getAttribute('aria-pressed') !== pressed) button.setAttribute('aria-pressed', pressed);
+      });
       var head = entry.querySelector(':scope > .builder-group');
       if (head && !head.children.length && entry.dataset.inspEntry !== 'section-settings') {
         var title = document.createElement('b'), icon = document.createElement('span');
@@ -230,18 +461,18 @@ export const inspectorLayoutScript = `(function () {
         field.querySelectorAll(':scope > label').forEach(function (label) { bar.appendChild(label); });
         field.appendChild(bar);
       });
-      entry.querySelectorAll('.form-help:not(:has(*)),output:not(:has(*)),[data-r6p09-nudge]').forEach(function (note) {
+      entry.querySelectorAll('.form-help:not(:has(*)),.form-hint:not(:has(*)),output:not(:has(*)),[data-r6p09-nudge]').forEach(function (note) {
         var words = note.textContent.trim();
         if (/^(px|items) /i.test(words) && note.matches('.form-help')) note.textContent = words.split(' ')[0];
         else if (/^No question part:/.test(words)) note.textContent = 'Buttons only close this pop-up';
         else if (/^Moved [-0-9]+ px/.test(words)) note.textContent = 'Offset ' + words.match(/-?[0-9]+/g).join(' × ') + ' px';
         else if (note.matches('[data-m04-height-note]') && /^[0-9]+ px[.]/.test(words)) note.textContent = words.split('.')[0];
         else if (words === 'Parts with their own look keep it.') note.textContent = 'Custom looks stay';
-        var prose = note.matches('.form-help:not([role=alert],[role=status],[data-reqcond-sentence],[data-insp-rule-summary])') &&
+        var prose = note.matches('.form-hint,.form-help:not([role=alert],[role=status],[data-reqcond-sentence],[data-insp-rule-summary])') &&
           note.textContent.trim().split(/\\s+/).length > 6;
         note.toggleAttribute('data-studio-explanation', prose);
       });
-      entry.querySelectorAll('button:not([aria-pressed]),a,[data-studio-colour] option').forEach(function (el) {
+      entry.querySelectorAll('button:not([aria-pressed]),a').forEach(function (el) {
         if (el.children.length || el.hasAttribute('data-insp-option')) return;
         var words = el.textContent.trim();
         var names = { 'Use for whole funnel':'Use for funnel', 'Reset to theme':'Use theme',
@@ -250,7 +481,6 @@ export const inspectorLayoutScript = `(function () {
           'Follows the theme':'Theme' };
         var short = /^[←→↑↓] 4 px$/.test(words) ? words[0] : Object.hasOwn(names, words) && names[words];
         if (!short) return;
-        if (el.tagName === 'OPTION' && !el.hasAttribute('value')) el.setAttribute('value', el.value);
         if (el.hasAttribute('data-insp-action')) el.setAttribute('data-studio-caption', words);
         if (!el.hasAttribute('aria-label')) el.setAttribute('aria-label', words);
         el.textContent = short;
@@ -284,12 +514,16 @@ export const inspectorLayoutScript = `(function () {
           }
         });
         Array.prototype.forEach.call(entry.querySelectorAll('[role=radiogroup]'), shapeRadios);
+        entry.querySelectorAll('select:not([multiple],[data-insp-list],[data-insp-colour-pick],[data-screen-role])').forEach(function (select) {
+          if (!select.closest('[data-studio-colour],[data-look-control=colour],[data-insp-type=color],[data-insp-form=list],dialog,[role=dialog]')) listBar(select);
+        });
         if (id !== 'section-settings') tidyTabs(entry);
       }
     }
     // Both run before the page is painted, so nothing is seen moving.
-    new MutationObserver(tidy).observe(root, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden', 'open', 'style', 'aria-pressed', 'disabled'] });
+    new MutationObserver(tidy).observe(root, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden', 'open', 'style', 'aria-pressed', 'disabled', 'class'] });
     new ResizeObserver(tidy).observe(root);
+    if (document.fonts) document.fonts.ready.then(tidy);
     root.addEventListener('change', tidy);
     var inspector = window.__LG_INSPECTOR__;
     if (inspector && inspector.on) inspector.on('populate', tidy);

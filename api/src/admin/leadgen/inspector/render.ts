@@ -729,8 +729,8 @@ const DRAWN_CONTENT: Readonly<Record<string, readonly string[]>> = {
   "part-picture": ["show", "picture"],
   "part-foldout": ["items", "first-item-starts-open", "only-one-open-at-a-time"],
   "part-checkout": ["offer-from", "warnings-on-this-part", "show"],
-  "part-plan-cards": ["offer-from", "warnings-on-this-part", "picked-first", "price-shown", "discount-while-a-timer-runs"],
-  "part-addon-offer": ["offer-from"],
+  "part-plan-cards": ["offer-from", "plans-shown", "warnings-on-this-part", "picked-first", "price-shown", "discount-while-a-timer-runs"],
+  "part-addon-offer": ["offer-from", "visitor-picks"],
 };
 const PRICE_SHOWN = "part-plan-cards/style/price-shown";
 const PAUSE_ROWS = ["while-a-pop-up-is-open", "pause-while-any-pop-up-is-open"];

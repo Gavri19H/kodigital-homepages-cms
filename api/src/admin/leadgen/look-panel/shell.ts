@@ -71,8 +71,8 @@ export function lookTabs(host: any, o: LookTabsOptions) {
       xs: "Extra small", s: "Small", sm: "Small", m: "Medium", md: "Medium", l: "Large", lg: "Large", xl: "Extra large",
       center: "Centre", list: "List with circles", cards: "Tall cards", picture_right: "Picture on right",
       brand_primary: "Brand", brand_secondary: "Second brand", surface_wash: "Soft fill", text_primary: "Text",
-      text_muted: "Muted text", card_background: "Cards and pop-ups", page_background: "Page", border: "Border",
-      button_primary_bg: "Button fill", button_primary_text: "Button text", button_secondary_bg: "Secondary fill",
+      text_muted: "Muted text", card_background: "Card", page_background: "Page", border: "Border",
+      button_primary_bg: "Button", button_primary_text: "Button text", button_secondary_bg: "Second button",
       line_through: "Strike-through", border_box: "Include border", content_box: "Content only",
     };
     return names[s] || text.charAt(0).toUpperCase() + text.slice(1);
@@ -218,7 +218,8 @@ export function lookTabs(host: any, o: LookTabsOptions) {
       roles.value = typeof value === "string" && !HEX.test(value) ? value : "";
       hex.value = typeof value === "string" && HEX.test(value) ? value : "";
       if (studioPart) {
-        hex.placeholder = roles.selectedIndex < 0 ? notSet : roles.options[roles.selectedIndex].textContent;
+        box.setAttribute("data-inherited", typeof greyValue === "string" ? greyValue : "");
+        hex.placeholder = roles.value ? words(roles.value) : "Theme";
       }
       track(hex);
       roles.addEventListener("change", function () { done(roles.value === "" ? null : roles.value); });
@@ -523,7 +524,7 @@ export function lookTabs(host: any, o: LookTabsOptions) {
       var hiddenKey: string = line && line.preset.pair && line.preset.pair[0] !== k.key ? line.preset.pair[0] : "";
       row.setAttribute("data-look-key", k.key);
       var label = el("span", {}, k.label);
-      if (studioPart && k.key.endsWith("_ms") && k.control.kind === "number") k.control = { ...k.control, unit: "ms" };
+      const seconds = studioPart && k.key.endsWith("_ms") && k.control.kind === "number";
       var holder = el("span", { "data-look-input": "" });
       var desktop = el("button", { type: "button", "data-look-desktop": "", "aria-pressed": "false",
         title: "Desktop value", "aria-label": "Edit the desktop value of " + k.label }, studioPart ? "" : "🖥︎");
@@ -545,7 +546,14 @@ export function lookTabs(host: any, o: LookTabsOptions) {
           empty();
           holder.appendChild(input(k.control, values[key()], inherited(key()), function (v) { set(key(), v); }));
         }
-        if (o.kinds) {
+        if (seconds) {
+          empty();
+          const scale = (value: unknown) => typeof value === "number" ? value / 1000 : value;
+          const control = k.control as any;
+          holder.appendChild(input({ ...control, min: scale(control.min), max: scale(control.max),
+            step: scale(control.step), unit: "s" }, scale(values[key()]), scale(inherited(key())),
+            (v) => set(key(), v == null ? null : Math.round(Number(v) * 1000))));
+        } else if (o.kinds) {
           empty();
           var kind = kindOf(k.control);
           if (kind) guarded(function () { kind.render(context(k.key, k.control, holder, onDesktop, desktop)); }, builtIn);
