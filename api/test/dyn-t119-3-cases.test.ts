@@ -51,8 +51,8 @@ describe("1280px", () => {
     await promise(w, "T119 S0", "only the newest answer shows", async () => differs("findings", await words(), [last]), "the older answer put over it", `T119.say(T119.rows().find(r => r.words.startsWith("${last}")).S, "First answer")`);
   });
 
-  for (const [n, what, how, line] of [["8", "the section was changed elsewhere", null, LINE.other], ["10", "the save ends in Update failed 500", "500", LINE.unsure], ["S0", "the save's answer got lost", "lost", LINE.unsure]] as const) it(`T119 case ${n} ${what}: said once under Save, not in the list, not counted`, T, async () => {
-    w = await startWorld(1280, { bay: true }); await w.open("One"); const id = w.bay!.one, counted = await js<{ text: string }>(w.page, "T119.count()");
+  for (const wide of [1280, 390]) for (const [n, what, how, line] of [["8", "the section was changed elsewhere", null, LINE.other], ["10", "the save ends in Update failed 500", "500", LINE.unsure], ["S0", "the save's answer got lost", "lost", LINE.unsure]] as const) it(`T119 case ${n} ${what} ${wide}: said once under Save, not in the list, not counted`, T, async () => {
+    w = await startWorld(wide, { bay: true }); await w.open("One"); const id = w.bay!.one, counted = await js<{ text: string }>(w.page, "T119.count()");
     if (!how) await w.s.send("PATCH", `/sections/${id}`, { section_name: "Changed elsewhere" }); else w.save = () => how;
     await field(w.page, "Section name").fill("One more"); await w.page.locator("#lg-section-save").click(); for (let i = 0; i < 40 && (await standsOut(w, line)()).length; i++) await w.page.waitForTimeout(500);
     await picture(w.page, `state-save-${n}`); if (n !== "S0") await promise(w, `T119 case ${n}`, "under Save, once", standsOut(w, line), "said twice", `T119.twin(T119.q("body *").find(e => T119.own(e).includes(${j(line)})))`); expect.soft(await noForeign(w)()).toEqual([]);
