@@ -282,8 +282,11 @@ export const module: StudioModule = {
       if (root.querySelector('[data-outline-name-editor]')) return;
       var now = null;
       readingTyped = true;
-      try { inspector.draftInPlace(function () { now = studio.selected(); }); } catch (error) { return; } // half filled: the row stays
-      finally { readingTyped = false; }
+      try { inspector.draftInPlace(function () { now = studio.selected(); }); }
+      catch (error) {
+        if (!error || error.name !== 'InspectorSaveError') throw error;
+        return; // half filled: the row stays
+      } finally { readingTyped = false; }
       typed = now;
       if (!now || !own(keysById, now.question_id)) return;
       var name = plainName(now, entryName(now));
