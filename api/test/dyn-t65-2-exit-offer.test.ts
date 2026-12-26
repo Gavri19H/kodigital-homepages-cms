@@ -53,10 +53,13 @@ describe.skipIf(!hasBrowser)("T65.2 exit offer", () => {
     await offered(v);
     await claim(v).tap();
     await v.ready(v.page, LOWER);
-    expect(await claim(v).count()).toBe(0);
+    // The pop-up takes a moment to fade out.
+    await claim(v).waitFor({ state: "hidden", timeout: 2000 });
     expect(await button(v.page, PAY).count()).toBe(0);
     await v.quiet();
     expect(await v.stays(v.page)).toBe(1);
+    expect(await claim(v).count()).toBe(0);
+    expect(await button(v.page, LOWER).count()).toBe(1);
     expect(v.facts()).toEqual({ issued: 1, openings: 1, charges: [], purchases: 0 });
   }), LIMIT);
 
