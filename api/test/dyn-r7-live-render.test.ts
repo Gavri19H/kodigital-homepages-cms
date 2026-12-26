@@ -1,4 +1,4 @@
-import { withNumber23 } from "./helpers/recorded-page";
+import { withNumber23, withoutNameInk } from "./helpers/recorded-page";
 import { withLogoChip } from "./helpers/no-logo-chip";
 import { createHash } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -162,6 +162,11 @@ const liveAssets = {
   "l9-payment.40f7d4f7.js": "l9-payment.b1946cb7.js",
   "l9.a2fa3bb9.js": "l9.541baca0.js",
   "l9.4c0860b5.js": "l9.541baca0.js",
+  "l10.4bb90ae4.js": "l10.9e27b8c8.js",
+  "l10-addons.41d922d4.js": "l10-addons.b042b6cd.js",
+  "l10-paypro-addons.36d10389.js": "l10-paypro-addons.a35c513b.js",
+  "l10-stripe.d07530b4.js": "l10-stripe.2fb68a21.js",
+  "l9-layout.3602b1ff.js": "l9-layout.44da06f4.js",
 };
 
 // Build the two complete dependency graphs independently. Expose the private
@@ -341,7 +346,7 @@ function checkHashes(pages: Rendered) {
   const hashes: Record<string, { html: string; css: string }> = {};
   let stored = 0, total = 0;
   for (const [label, { html: today, ids, themed }] of pages) {
-    const html = withNumber23(themed ? today : withLogoChip(today)); // a page with a saved theme never had the chip
+    const html = withoutNameInk(withNumber23(themed ? today : withLogoChip(today))); // a page with a saved theme never had the chip
     const starts = [...html.matchAll(/<section data-lg-section /g)].map(match => match.index);
     expect(starts, label).toHaveLength(ids.length);
     total += ids.length;

@@ -20,5 +20,10 @@ r6-p14.5e128f50 reviews.5b0519ce story.94208c92 table.c44fa73a timer.41c23ad7 tr
 export const withNumber23 = (html: string): string => html.replaceAll("/lg/runtime/25.js", "/lg/runtime/23.js");
 /** The page with the script names of 3d404339, by the script's own name. */
 export const withRecordedNames = (html: string): string =>
-  withNumber23(html).replace(/(\/lg\/runtime\/dyn\/)([\w-]+)\.[0-9a-f]{8}\.js/g, (all, path: string, name: string) => NAMES.has(name) ? path + NAMES.get(name) : all);
+  withoutNameInk(withNumber23(html)).replace(/(\/lg\/runtime\/dyn\/)([\w-]+)\.[0-9a-f]{8}\.js/g, (all, path: string, name: string) => NAMES.has(name) ? path + NAMES.get(name) : all);
 export const recordedPage = (html: string): string => withLogoChip(withRecordedNames(html));
+// T36: on a dark page the site's name gets a colour that can be read (designs/theme-dyn.ts logoInkCss). Pages recorded before hold no such rule;
+// dyn-t36-paywall.test.ts proves the rule itself.
+const NAME_RULE = String.raw`\.lg-frame-slot--bare [^{}]*\.lg-question-card > \.lg-image-block-logo > \.lg-logo\{color:[^{}]*!important\}`;
+export const withoutNameInk = (html: string): string =>
+  html.replace(new RegExp(String.raw`@media \([^{}]*\)\{${NAME_RULE}\}|${NAME_RULE}`, "g"), "");

@@ -42,7 +42,7 @@ async function extraOffer(width: number, name: string) {
   await accept.click();
   await expect.poll(() => paypro.length, { timeout: 15_000 }).toBe(2).catch(async error => {
     await picture(page, `3-stuck-${name}-${width}`);
-    throw new Error(`${error.message} | shown: ${await seen(page)} | asked: ${rig.side.asked.map(one => one.method + new URL(one.url).pathname).join(" ")} | first: ${paypro[0]!.url.search} | refused: ${visit.refused} | errors: ${visit.errors}`);
+    throw new Error(`${error.message} | shown: ${await seen(page)} | asked: ${rig.side.requests.map(one => one.method + new URL(one.url).pathname).join(" ")} | first: ${paypro[0]!.url.search} | refused: ${visit.refused} | errors: ${visit.errors}`);
   });
   expect(paypro[1]!.frame).toBe(true);
   const button = page.getByRole("button", { name: "Checkout not showing?" });

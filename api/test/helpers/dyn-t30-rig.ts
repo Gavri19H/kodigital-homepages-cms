@@ -26,13 +26,13 @@ export const plan = (n: number, name: string, weeks: number, cents: number): Pla
 
 /** T07's card company and app, with a list of what they were asked and an app that can tell of a plan paid through PayPro. */
 export class Side extends PriceSide {
-  readonly asked: Asked[] = [];
+  readonly requests: Asked[] = [];
   /** The attempts PayPro has taken money for: the app tells of them. */
   payproPaid: { attemptId: string; at: string }[] = [];
   payproPlan = "";
   override async answer(request: Request): Promise<Response> {
     const url = new URL(request.url), second = BUYERS[1]!;
-    this.asked.push({ at: Date.now(), method: request.method, url: request.url, body: request.method === "GET" ? "" : await request.clone().text() });
+    this.requests.push({ at: Date.now(), method: request.method, url: request.url, body: request.method === "GET" ? "" : await request.clone().text() });
     if (url.origin === this.home && url.pathname === "/stripe/subscription/status" && this.payproPaid.length) {
       return Response.json({ success: true, data: { hasPrimarySubscription: true, isPremium: true, specialSubscription: null, pendingPayproOrder: null, payproOrderOutcomes: [],
         primarySubscription: { planId: this.payproPlan, status: "active", provider: "payproglobal", providerOrderId: "order-1" },
@@ -49,7 +49,7 @@ export class Side extends PriceSide {
     return super.answer(request);
   }
   /** The purchases the card company was asked to make. */
-  purchases() { return this.asked.filter(one => one.method === "POST" && new URL(one.url).pathname === "/v1/subscriptions").map(one => Object.fromEntries(new URLSearchParams(one.body))); }
+  purchases() { return this.requests.filter(one => one.method === "POST" && new URL(one.url).pathname === "/v1/subscriptions").map(one => Object.fromEntries(new URLSearchParams(one.body))); }
 }
 
 const cardScript = `window.Stripe = function () {
