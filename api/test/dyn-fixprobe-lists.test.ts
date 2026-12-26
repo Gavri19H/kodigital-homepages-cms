@@ -11,9 +11,9 @@ const area = JSON.stringify({ calcs: [
 beforeAll(async () => {
   both = await startBoth();
   await both.show([
-    { type: "MultiChoiceCardGroup", question_id: "q_h", question_key: "hobbies", internal_field: "hobbies", props: { label: "Hobbies" }, choices: [{ value: "swim", label: "Swim" }, { value: "run", label: "Run" }] },
+    { type: "MultiChoiceCardGroup", question_id: "q_h", question_key: "hobbies", internal_field: "hobbies", props: { label: "Hobbies" }, choices: [{ value: "swim", label: "Swim", analytics_id: "swim" }, { value: "run", label: "Run", analytics_id: "run" }] },
     { type: "FreeTextQuestion", question_id: "q_n", question_key: "nick", internal_field: "nick", props: { label: "Nick" } },
-    { type: "FreeTextQuestion", question_id: "q_p", question_key: "pw", internal_field: "pw", props: { label: "Password", dyn: { hidden_typing: { min_length: 1 } } } },
+    { type: "FreeTextQuestion", question_id: "q_p", question_key: "pw", internal_field: "pw", props: { label: "Password", dyn: { hidden_typing: { min_length: 1 }, secret: true } } },
     next(),
   ]);
   both.db.prepare("UPDATE leadgen_sections SET headline_text = 'You like {{v:s1}}', dyn_json = ?, content_json = ? WHERE public_id = ?").run(
