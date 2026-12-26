@@ -2,7 +2,8 @@
 // browser with a mouse, at both widths), the card company's stand-in of T07 and one web address, partner.example, that writes
 // down every request. It sets up and writes down; it judges nothing. Nothing leaves this machine.
 import { mkdirSync } from "node:fs";
-import { createServer } from "node:http";
+import { createServer, type RequestListener } from "node:http";
+import { createServer as createSecureServer } from "node:https";
 import type { AddressInfo } from "node:net";
 import { chromium, type Browser, type Page } from "playwright";
 import { vi } from "vitest";
@@ -45,7 +46,13 @@ export async function picture(page: Page, name: string, fullPage = false) {
   if (dir) { mkdirSync(dir, { recursive: true }); await page.screenshot({ path: `${dir}/${name}-${page.viewportSize()!.width}.png`, fullPage }).catch(() => {}); }
 }
 
-export async function startShop() {
+interface SecureShop {
+  tls: { key: Buffer; cert: Buffer };
+  // Observe both ends of a request, even when the client never sees the reply.
+  received?(url: URL, method: string, body: string): ((status: number, bytes: Buffer) => Promise<"cut" | undefined>) | undefined;
+}
+
+export async function startShop(secure?: SecureShop) {
   for (const name of ["info", "warn"] as const) vi.spyOn(console, name).mockImplementation(() => {});
   const db = createDb(), errors: string[] = [], log: { at: number; from: string; url: string; method: string; body: string }[] = [];
   const env = { ...sqliteEnv(db), LEADGEN_CONFIG_SIGNING_KEY: "t74-fixture", LEADGEN_OFFER_TOKEN_KEY: "t74-fixture", CACHE: memoryKv() } as unknown as Env;
@@ -70,7 +77,7 @@ export async function startShop() {
   async function send(method: string, path: string, body?: unknown): Promise<Obj> {
     const res = await ask(API + path, { method, headers: { "content-type": "application/json" }, body: body === undefined ? null : JSON.stringify(body) }), said = await res.text();
     if (!res.ok) throw new Error(`SET-UP ${method} ${path}: ${res.status} ${said.slice(0, 900)}`);
-    return JSON.parse(said) as Obj;
+    return res.status === 204 ? {} : JSON.parse(said) as Obj;
   }
 
   /* ---------- what the operator has saved ---------- */
@@ -115,28 +122,38 @@ export async function startShop() {
   const stored = (one: Screen) => JSON.parse((db.prepare("SELECT content_json FROM leadgen_sections WHERE id = ?").get(one.id) as { content_json: string }).content_json).components as Obj[];
 
   /* ---------- the visitor's site ---------- */
-  const server = createServer(async (incoming, outgoing) => {
+  const protocol = secure ? "https" : "http";
+  const handle: RequestListener = async (incoming, outgoing) => {
     const chunks: Buffer[] = [];
     for await (const chunk of incoming) chunks.push(chunk as Buffer);
     const headers = new Headers(), path = incoming.url!.split("?")[0]!;
     for (const [name, value] of Object.entries(incoming.headers)) if (value !== undefined) headers.set(name, String(value));
     headers.set("CF-Connecting-IP", "192.0.2.74");
-    const request = new Request(`http://${incoming.headers.host}${incoming.url}`, { method: incoming.method, headers, ...(chunks.length && { body: Buffer.concat(chunks) }) });
+    const payload = Buffer.concat(chunks);
+    const request = new Request(`${protocol}://${incoming.headers.host}${incoming.url}`, { method: incoming.method, headers, ...(chunks.length && { body: payload }) });
     Object.defineProperty(request, "cf", { value: { country: "US", regionCode: "NY", region: "New York" } });
     try {
+      const observe = secure?.received?.(new URL(request.url), request.method, payload.toString());
       const reply = await worker.fetch(request as never, env as never, { waitUntil() {}, passThroughOnException() {}, props: {} } as never), body = Buffer.from(await reply.arrayBuffer());
       if (reply.status >= 400) errors.push(`${incoming.method} ${path} ${reply.status} ${body.toString().slice(0, 300)}`);
+      if (observe && await observe(reply.status, body) === "cut") {
+        outgoing.writeHead(reply.status, { "content-type": "application/json", "content-length": body.length });
+        outgoing.write(body.subarray(0, 1), () => setTimeout(() => incoming.socket.destroy(), 50));
+        return;
+      }
       outgoing.writeHead(reply.status, [...reply.headers].filter(([name]) => name !== "strict-transport-security" && name !== "content-security-policy"));
       outgoing.end(body);
     } catch (error) { errors.push("server crashed " + incoming.url + " " + String(error)); outgoing.writeHead(500).end(); }
-  });
+  };
+  const server = secure ? createSecureServer(secure.tls, handle) : createServer(handle);
   await new Promise<void>(done => server.listen(0, "127.0.0.1", done));
-  const site = `http://${HOST}:${(server.address() as AddressInfo).port}`;
+  const site = `${protocol}://${HOST}:${(server.address() as AddressInfo).port}`;
 
   let visits = 0;
-  /** A fresh private window on the quote's first screen, by a signed link that marks a test visit. `before` runs before the page loads. */
-  async function visitor(q: Quote, width: number, before?: (page: Page) => Promise<unknown>) {
-    const context = await (await launch()).newContext({ viewport: { width, height: 900 }, locale: "en-US", timezoneId: "America/New_York", userAgent: AGENT, serviceWorkers: "block" });
+  /** A fresh private window, marked as a test visit unless an address is supplied. `before` runs before the page loads. */
+  async function visitor(q: Quote, width: number, before?: (page: Page) => Promise<unknown>, address?: string) {
+    const context = await (await launch()).newContext({ viewport: { width, height: 900 }, locale: "en-US", timezoneId: "America/New_York", userAgent: AGENT, serviceWorkers: "block",
+      ...(secure && { ignoreHTTPSErrors: true, hasTouch: true }) });
     const page = await context.newPage();
     page.setDefaultTimeout(12_000);
     page.on("pageerror", error => errors.push("page error " + error.message));
@@ -157,8 +174,11 @@ export async function startShop() {
       globalThis.document.addEventListener("mouseout", (e: Obj) => { if (!e.relatedTarget) globalThis.__left.push([e.clientX, e.clientY]); }, true);
     });
     await before?.(page);
-    const token = await mintTestToken((await testVisitSecret(env))!, q.num, { test: true }, Math.floor(Date.now() / 1000));
-    await page.goto(`${site}/lg/${q.slug}?lg_test=${encodeURIComponent(token)}`);
+    if (!address) {
+      const token = await mintTestToken((await testVisitSecret(env))!, q.num, { test: true }, Math.floor(Date.now() / 1000));
+      address = `${site}/lg/${q.slug}?lg_test=${encodeURIComponent(token)}`;
+    }
+    await page.goto(address);
     const reads = async () => ((await page.locator("body").innerText()) as string).replace(/\s+/g, " ").trim();
     const named = (name: string) => page.getByRole("button", { name, exact: true }).filter({ visible: true }).first();
     /** Types into a question's box, found by its question. */

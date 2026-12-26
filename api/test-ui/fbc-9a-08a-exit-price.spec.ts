@@ -29,7 +29,7 @@ test.beforeAll(async () => { payments = await startL10Mock(); analytics = await 
 test.afterAll(async () => { await payments?.close(); await analytics?.close(); });
 
 async function seedArm(request: APIRequestContext, provider: Provider) {
-  const seed = await seedProductOffer(request, { row: "B10 exit price", provider });
+  const seed = await seedProductOffer(request, { row: "B10 exit price", provider, forcedPayPro: provider === "paypro" });
   const path = L8_API + "/offers/" + seed.id;
   const { split: _split, ...doc } = await json<SavedOffer & { split: unknown }>(await request.get(path), "read the seeded payment offer");
   const weekly = doc.price_lists.find(list => list.id === seed.saleId)!;

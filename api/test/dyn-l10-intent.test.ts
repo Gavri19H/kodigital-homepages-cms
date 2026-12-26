@@ -358,18 +358,19 @@ describe("PayPro card fallback selection", () => {
   function selection() {
     return {
       offer_id: winnerId, product_id: winnerProduct, price_list_id: winnerSale,
-      ticket: ticket({ o: winnerId, pl: [winnerSale] }), use_fallback: true,
+      ticket: ticket({ o: winnerId, pl: [winnerSale], f: false }), use_fallback: true,
     };
   }
 
   beforeEach(() => {
+    const payment_settings = { ...offer.payment_settings, fallback_offer_id: offerId, test_user_ids: [profile.id] };
     winner = {
       ...offer, id: winnerId, provider: "paypro",
       products: [{ ...item, id: winnerProduct, provider_ref: "pp-product" }],
       price_lists: [{ id: winnerSale, key: "exit", name: "Discount", items: [
         { product_id: winnerProduct, provider_ref: "pp-coupon", price_cents: 500 },
       ] }],
-      payment_settings: { ...offer.payment_settings, fallback_offer_id: offerId },
+      payment_settings,
     };
     offers.set(winnerId, winner);
     offer.price_lists[0]!.key = "exit";

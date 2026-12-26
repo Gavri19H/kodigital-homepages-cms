@@ -98,7 +98,7 @@ async function openPage(rows: PlanRow[], provider: "stripe" | "paypro" = "stripe
     }
     if (url === "/lg/dyn/pay/prepare") {
       return Response.json({
-        provider, mode: "test", identity: "app_account", productKind: "subscription", productName: product.name,
+        provider, mode: provider === "paypro" ? "live" : "test", identity: "app_account", productKind: "subscription", productName: product.name,
         appPlanId: planId, planType, amountCents: 599, currency: "usd", wallets: { apple_pay: false, google_pay: false },
         publishableKey: "pk_test_fixture", stripePackUrl: packUrl("stripe"), payproPackUrl: packUrl("paypro"),
         paypro: { delivery: "redirect" },

@@ -22,7 +22,7 @@ test.use({ trace: "off", launchOptions: { args: [
 ] } });
 
 type MountRequest = Parameters<PaymentHost["mount"]>[1];
-type Selection = Partial<Omit<MountRequest, "offerId">> & { cachedUserId?: string };
+type Selection = Partial<Omit<MountRequest, "offerId">> & { cachedUserId?: string; ticket?: string };
 type Success = Parameters<Parameters<PaymentHost["mount"]>[2]["success"]>[0];
 type Moment = { name: DynMoment; props: Record<string, unknown> };
 type Result = { success?: Success; fail?: string; momentsAtSuccess?: Moment[] };
@@ -118,9 +118,9 @@ async function offerTicket(page: Page, offer: SeededProductOffer, priceListId: s
 
 async function mount(page: Page, offer: SeededProductOffer, selection: Selection = {}) {
   const { planId = offer.primaryId, mode = "buy", priceListId, cachedUserId = L10_PROFILE.id } = selection;
-  const ticket = priceListId ? await offerTicket(page, offer, priceListId) : undefined;
+  const ticket = priceListId ? await offerTicket(page, offer, priceListId) : selection.ticket;
   const req: MountRequest & { ticket?: string } = {
-    offerId: offer.id, planId, mode, ...(priceListId ? { priceListId, ticket } : {}),
+    offerId: offer.id, planId, mode, ...(priceListId && { priceListId }), ...(ticket && { ticket }),
   };
   const section = page.locator("#lg-funnel-root [data-lg-section-id]:visible").first();
   await expect(section).toBeVisible();
@@ -452,7 +452,8 @@ for (const viewport of [{ width: 375, height: 812 }, { width: 1280, height: 800 
           mints.push({ kind, product_id, attempt_id, ok: res.ok() });
         }
       });
-      const primary = await mount(page, paypro);
+      const ticket = await offerTicket(page, paypro, paypro.saleId);
+      const primary = await mount(page, paypro, { ticket });
       await payButton(primary).click();
       const frameSelector = 'iframe[src^="https://store.payproglobal.com/"]';
       const checkout = page.frameLocator("[data-l10-host] " + frameSelector);
@@ -461,7 +462,7 @@ for (const viewport of [{ width: 375, height: 812 }, { width: 1280, height: 800 
       expect(primaryAttempt).toEqual(expect.stringMatching(/\S/));
       await checkout.getByRole("button", { name: "Pay with PayPro" }).click();
       await confirmed(page, "paypro");
-      const addon = await mount(page, paypro, { planId: paypro.specialId, mode: "one_tap" });
+      const addon = await mount(page, paypro, { planId: paypro.specialId, mode: "one_tap", ticket });
       await expect(checkout.getByRole("button", { name: "Pay with PayPro" })).toBeVisible();
       expect(mints).toEqual([
         { kind: "primary", product_id: paypro.primaryId, attempt_id: expect.stringMatching(/\S/), ok: true },

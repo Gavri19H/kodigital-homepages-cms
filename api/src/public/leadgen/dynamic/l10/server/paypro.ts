@@ -532,10 +532,11 @@ async function mintCheckout(
   if (attempt.status !== "created" && attempt.status !== "failed") throw new OfferError("ATTEMPT_SUPERSEDED", 409);
   const settings = offer.payment_settings;
   const paypro = settings?.paypro;
-  const signingKey = await offerKey(c.env, offer, "paypro_signing_key");
   const secretKey = payProTestBuyer(offer, buyer.userId, unforced)
     ? await productOfferKeyGet(db, c.env, offer.id, "paypro_secret_key", offer.mode) : undefined; // C-32: mode key, else shared
-  const testMode = !!secretKey;
+  const testMode = offer.mode === "test";
+  if (testMode && !secretKey?.trim()) throw new OfferError("PAYPRO_TEST_ACCESS_DENIED", 403);
+  const signingKey = await offerKey(c.env, offer, "paypro_signing_key");
   const attribution = {
     ...input.attribution, ...await ltvAttribution(c.env, offer, product, input.summary), site_host: new URL(c.req.url).hostname,
     funnel_source: checkoutFunnelSource(offer.label_settings, input.attribution),

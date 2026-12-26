@@ -690,12 +690,12 @@ export async function openShop(setup: Setup): Promise<Shop> {
       label_settings: { static: { origin: "fixture" } },
       payment_settings: catalogue?.app ? { identity: "email", plan_source: "app_account", app_api_base: side.home }
         : emailOffer ? { identity: "email", plan_source: "offer" } : { identity: "app_account", plan_source: setup.source ?? "app_account", app_api_base: side.home, ltv: { enabled: false },
-        ...(provider === "paypro" && { paypro: { delivery: registration?.delivery ?? "iframe" }, ...(setup.payproOpens && { test_user_ids: [buyer.id] }) }), ...(fallback && { fallback_offer_id: fallback }) },
+        ...(provider === "paypro" && { paypro: { delivery: registration?.delivery ?? "iframe" }, test_user_ids: [buyer.id] }), ...(fallback && { fallback_offer_id: fallback }) },
     });
     const keys = provider === "stripe"
       ? { stripe_secret_key: "sk_test_fixture", stripe_publishable_key: "pk_test_fixture" }
-      // Only the fixtures opening the shop supply PayPro's keys.
-      : { app_internal_key: "fixture-internal", ...(setup.payproOpens && { paypro_signing_key: "fixture-signing", paypro_secret_key: "fixture-secret" }) };
+      // The price fallback needs an eligible Test buyer but no signing key.
+      : { app_internal_key: "fixture-internal", paypro_secret_key: "fixture-secret", ...(setup.payproOpens && { paypro_signing_key: "fixture-signing" }) };
     for (const [slot, value] of Object.entries(keys)) await vaultPut(env.DB, env, { kind: "product_offer", id: saved.id }, slot, value);
     return saved.id as string;
   }

@@ -521,7 +521,9 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
     present(() => {
       button();
       if (active && !addon) showWayOn(uiHost, ui, ctx.engine, text("paypro_already_active"));
-      else ui.showError(text(active ? "addon_owned" : paymentErrorKey(error.code, "open_failed")));
+      else if (error.code === "PAYPRO_TEST_ACCESS_DENIED") {
+        ui.showError("PayPro Test checkout is only available to buyers on the test list when the shop is set up for testing. You haven’t been charged.");
+      } else ui.showError(text(active ? "addon_owned" : paymentErrorKey(error.code, "open_failed")));
     });
     ctx.fail(active ? "already_purchased" : "technical");
   }
