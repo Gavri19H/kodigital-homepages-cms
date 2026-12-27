@@ -1455,7 +1455,7 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
   & .lg-top-back{order:0;flex:none;padding:2px 8px;border-radius:6px;font:600 11.5px/18px var(--a-font)}
   & .builder-head .studio-unsaved{flex:none;width:6px;height:6px;border-radius:50%;background:#C47A00;font-size:0;overflow:hidden}
   & .offer-state{position:relative;flex:none;font:600 10.5px/1.4 var(--a-font);border-radius:999px;background:#E3F4EC;color:#1F8A5B;padding:2px 8px}
-  & [data-insp-host-status]{margin:6px 12px 0;font-size:11.5px}
+  & [data-insp-host-status]{margin:6px 12px 0!important;font-size:11.5px}
   & [data-insp-tab-btn]{border-radius:6px;padding:3px 8px;font:600 11px/1.45 var(--a-font)}
   & .studio-tabs{flex-wrap:nowrap;gap:4px;margin:0;padding:0 0 8px}
   & [data-insp-tab]{max-width:540px}
