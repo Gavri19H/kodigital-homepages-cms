@@ -36,7 +36,7 @@ for (const width of [1280, 390]) describe(`T133 refused ${width}px`, () => {
   });
   it(`T133 R1 ${width} an upload that is refused says the CMS's own line, once, and stores nothing`, T, async () => {
     const page = await open(width, { pictures: true }), before = w.store(), wrong: string[] = [], none = "No picture came back. Try again.";
-    const all: [Upload, string][] = [["size", "This picture is too large. Pick a smaller one."], ["type", "This file isn't a picture. Pick another one."], ["storage", none], ["strange", none], ["dropped", none], ["letters", none]];
+    const all: [Upload, string][] = [["size", "This picture is too large. Pick a smaller one."], ["type", "This file isn’t a picture. Pick another one."], ["storage", none], ["strange", none], ["dropped", none], ["letters", none]];
     for (const [as, line] of width === 1280 ? all : all.slice(0, 3)) try {
       await enter(w); await openSettings(w); w.upload = as; const n = w.uploads; await uploadFile(page, as === "type" ? "notes.txt" : "mine.png", as === "type" ? "text/plain" : "image/png"); for (const f of await message(page, line)) wrong.push(`${as}: ${f}`);
       if (as !== "type" && w.uploads === n) wrong.push(as + ": nothing was uploaded"); for (const t of await js<string[]>(page, "T133.says()")) if (/file too large|maximum size|invalid file type|failed to upload/i.test(t)) wrong.push(`${as}: the server's words: ${t}`);
@@ -53,7 +53,7 @@ for (const width of [1280, 390]) describe(`T133 refused ${width}px`, () => {
   if (width === 1280) it("T133 R3 Escape closes the delete question only: the Headline typed in West's Settings still stands", T, async () => {
     const page = await open(width), wrong: string[] = [];
     for (const n of ["East", "West"]) { await enter(w); await openSettings(w); await put(page, "headline", "Hello"); await press(page, /^Funnel$/); await ask(n); await page.keyboard.press("Escape");
-      if (await until(page, () => js<boolean>(page, `!!${D}`), x => !x, 3000)) wrong.push(n + ": the question still stands"); await page.waitForTimeout(400); if (!await js<boolean>(page, `!!${S}`)) await press(page, /^Settings$/);
+      if (await until(page, () => js<boolean>(page, `!!${D}`), x => !x, 3000)) wrong.push(n + ": the question still stands"); await page.waitForTimeout(400); if (!await js<boolean>(page, `!!${S}`)) await page.locator('[data-insp-tab-btn="Settings"]:visible').first().click();
       if (!await until(page, () => js<boolean>(page, `!!${S}`), Boolean, 5000)) { wrong.push(`${n}: no Settings; there stands: ${await there(page)}`); continue; } const now = await get(page, "headline"); if (now !== "Hello") wrong.push(`${n}: the headline is ${JSON.stringify(now)}, asked ${JSON.stringify(w.asked)}; there stands: ${await there(page, S)}`); }
     clean("R3", wrong); expect(w.writes).toEqual([]);
   });
