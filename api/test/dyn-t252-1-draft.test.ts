@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
+import type { Route } from "playwright";
 import { picture } from "./helpers/cms-design";
 import { LINE, UNSURE, open, save, see, set, shown, startRig, tab, words, type Rig, type Site } from "./helpers/dyn-t234-rig";
 import { arrive, brief, draft, kept, lose, told, type Kept, type Late } from "./helpers/dyn-t246-steps";
-import { byName, check, dot, line, settle, stands, toTop } from "./helpers/dyn-t252-pieces";
+import { byName, check, dot, gone, line, lineCount, notWhole, settle, stands, toTop } from "./helpers/dyn-t252-pieces";
 import { design, messages } from "./helpers/dyn-t252-design";
 
 const places = {
@@ -68,7 +69,7 @@ async function pressDraft(r: Rig, place: Place, retry = false) {
   return sent;
 }
 
-async function after(r: Rig, place: Place, phase: string, pic: string) {
+async function after(r: Rig, place: Place, phase: string, pic?: string) {
   const { page } = r, site = siteOf(place);
   compare(phase + " storage", store(r), expected(place));
   if (phase === "after LATE") check(await tab(page, "Status"), "Status after LATE", await words(page));
@@ -82,19 +83,23 @@ async function after(r: Rig, place: Place, phase: string, pic: string) {
   const dirty = place !== "b" && place !== "e";
   if (dirty) compare(phase + " unsaved west1", await dot(page, true), "");
   await toTop(page.locator('[data-panel="activation"]:visible'));
-  await picture(page, pic + (phase === "after LATE" ? "-late" : "-draft"));
+  if (pic) await picture(page, pic + (phase === "after LATE" ? "-late" : "-draft"));
   const other = site === "East" ? "West" : "East";
   compare(phase + " " + other, await told(r, other), { head: "Off", LINE: 0, UNSURE: 0 });
 }
 
-async function finish(r: Rig, place: Place, pic: string, late?: Late) {
-  const { page } = r, site = siteOf(place);
+async function finish(r: Rig, place: Place, pic?: string, late?: Late) {
   await after(r, place, "after Draft", pic);
   if (late) {
-    await page.waitForTimeout(1100);
+    await r.page.waitForTimeout(1100);
     report("LATE", { answer: await arrive(r, late), stored: store(r) });
     await after(r, place, "after LATE", pic);
   }
+  await lastSave(r, place, pic);
+}
+
+async function lastSave(r: Rig, place: Place, pic?: string) {
+  const { page } = r, site = siteOf(place);
   // No reload and no retyping. Even an unsaved address must survive Draft.
   await set(page, site, { on: true });
   const last = await save(r, site, { once: true });
@@ -104,7 +109,7 @@ async function finish(r: Rig, place: Place, pic: string, late?: Late) {
   compare("last SAVE stores only the chosen site On", store(r), expected(place, true));
   compare("last SAVE clears errors", result, { head: "On", LINE: 0, UNSURE: 0 });
   compare("last SAVE no refusal", await see(page, "T234.red()"), []);
-  await picture(page, pic + "-save");
+  if (pic) await picture(page, pic + "-save");
 }
 
 async function firstDraftLost(r: Rig) {
@@ -121,6 +126,52 @@ async function firstDraftLost(r: Rig) {
   compare("UNSURE above tabs and in West", (await told(r, "West")).UNSURE, 2);
   await messages(page, "launch-site-fullest");
   await design(page, "launch-site-fullest", true);
+}
+
+const readErrors = {
+  a: "Could not read the live sites. Try again.",
+  c: "Reload to see which sites are live.",
+};
+type ReadPlace = keyof typeof readErrors;
+
+async function noBrowserWords(r: Rig, phase: string) {
+  const visible = await r.page.locator("body").innerText();
+  compare(phase + " browser words", visible.split("\n").filter(s => /Failed to fetch|NetworkError|AbortError|JSON/i.test(s)), []);
+}
+
+async function failedReading(r: Rig, place: ReadPlace, width: number) {
+  const { page, w } = r, before = w.asked.length;
+  const activation = (url: URL) => url.pathname.endsWith("/activation");
+  let started = 0;
+  const held: Route[] = [];
+  const intercept = async (route: Route) => {
+    if (started || w.asked.length === before || route.request().method() !== "GET") return route.fallback();
+    started = Date.now();
+    if (place === "c") return route.abort();
+    // Keep the request unanswered until the page times out on its own.
+    held.push(route);
+  };
+  await page.route(activation, intercept);
+  try {
+    await pressDraft(r, place);
+    const message = line(page, readErrors[place]);
+    const reason = await stands(message, Math.max(0, (started || Date.now()) + 20_000 - Date.now()));
+    await toTop(page.locator('[data-panel="activation"]:visible'));
+    await picture(page, place === "a" ? "launch-status-unread" : "launch-status-reload");
+    await noBrowserWords(r, "Status after failed reading");
+    const wanted = expected(place);
+    compare("after failed reading", store(r), { ...wanted, East: { ...wanted.East, on: place === "a" } });
+    await marked(r, place === "c");
+    check(started, "GET /activation after confirming Draft", { asked: w.asked.slice(before), stored: store(r) });
+    check(!reason, readErrors[place] + " once on Status within 20 seconds", reason);
+    compare("whole, uncovered " + readErrors[place], await notWhole(message), "");
+    if (width === 1280) compare("one line on Status", await lineCount(message), 1);
+    const box = await message.boundingBox(), tabs = await line(page, "Launch").boundingBox();
+    check(box && tabs && box.y + box.height <= tabs.y + 1, "reading error above the tabs", { box, tabs });
+  } finally {
+    await page.unroute(activation, intercept);
+    for (const route of held) await route.abort();
+  }
 }
 
 for (const width of [390, 1280]) describe(`${width}px`, () => {
@@ -142,6 +193,39 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
       await finish(r, "a", "row2", late);
     } finally { await r.close(); }
   }, 120_000);
+
+  for (const place of ["a", "c"] as const) it(`T252.1 row 3 place ${place} ${width} live sites read ${place === "a" ? "unanswered" : "cut off"}`, async () => {
+    const r = await startRig(width), p = r.page;
+    try {
+      const late = await prepare(r, place);
+      check(late, "West Save lost", store(r));
+      await failedReading(r, place, width);
+      if (place === "a") {
+        const from = r.w.asked.length;
+        await draft(r);
+        const asked = r.w.asked.slice(from);
+        compare("retry names East alone " + JSON.stringify(asked), asked.map(q => q.match(/\b(East|West)\b/g)), [["East"]]);
+        compare("reading error cleared on retry", await gone(line(p, readErrors.a)), "");
+        await noBrowserWords(r, "Draft retry");
+        await finish(r, place, undefined, late);
+      } else {
+        const west = await told(r, "West");
+        compare("West after interrupted read", west, { head: "Off", LINE: 0, UNSURE: 0 });
+        compare("West switch", (await shown(p, "West"))?.on, false);
+        await noBrowserWords(r, "West after interrupted read");
+        // West is open here. The page-wide alert above Launch is outside this panel.
+        const panel = p.locator('[data-panel="activation"]:visible');
+        const red = await panel.locator("*").evaluateAll((elements: any[]) => elements.filter(e =>
+          e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && e.innerText?.trim() &&
+          !e.closest("button") && (e.matches('[role=alert]') ||
+            (globalThis as any).getComputedStyle(e).color === "rgb(192, 57, 43)")).map(e => e.innerText));
+        compare("no refusal in West", red, []);
+        await lastSave(r, place);
+      }
+      compare("reading error gone after Save", await gone(line(p, readErrors[place])), "");
+      await noBrowserWords(r, "last SAVE");
+    } finally { await r.close(); }
+  }, 60_000);
 
   it(`T252.1 row 1 Design launch-site ${width} West before and after Draft`, async () => {
     const r = await startRig(width), p = r.page;
