@@ -768,6 +768,7 @@ function boardDataBlob(structure: StructureBody, pageSections: AvailableSection[
       public_id: f.public_id,
       id: f.id,
       name: f.funnel_name,
+      ...(builder && { name_tag: f.name_tag }),
       display_order: f.display_order ?? f.id,
       is_default: structure.quote.default_funnel_id === f.id,
       active_variant_public_id: f.active_variant_public_id ?? (primaryVariantOf(f.variants)?.public_id ?? null),
@@ -5949,10 +5950,10 @@ ${inspectorHost ? `  root.addEventListener('focusout', function () { typedIn = n
     ruledDialog = document.querySelector('[data-shared-ruled-dialog]');
     searchInput = document.querySelector('[data-lib-search]');${inspectorHost ? "\n    activeFilter = '';" : ""}
   }
-  function refreshBoard(${inspectorHost ? "renewal, savedPages" : ""}) {${inspectorHost ? `
+  function refreshBoard(${inspectorHost ? "renewal, savedPages, renamed" : ""}) {${inspectorHost ? `
     // A renewal that a later one replaced, or that would wipe typed values, leaves the board as it stands.
     var startedAt = pageEpoch;
-    function waits() { return startedAt !== pageEpoch || !!renewal && (renewal !== boardRenewals || holdBoard()); }
+    function waits() { return startedAt !== pageEpoch || !!renamed && nameHeld() || !!renewal && (renewal !== boardRenewals || holdBoard()); }
     // A renewal that got no board never reloads by itself: the page may hold other work. Coming back to the board tries again.
     function failed() {
       if (renewal && (heldPages || hasPageConflict())) {
@@ -6016,6 +6017,7 @@ ${inspectorHost ? `  root.addEventListener('focusout', function () { typedIn = n
         panel.parentNode.replaceChild(document.importNode(fresh, true), panel);
         ${inspectorHost ? "var previous = BOARD.funnels;\n        " : ""}rebindBoardRefs();${inspectorHost ? `
         restoreDrafts(previous);
+        restoreNames();
         var renewed = window.__lgBoardRenewed;
         if (renewal) { window.__lgBoardRenewal = false; window.__lgBoardRenewed = null; }` : ""}
         // T11: the head-bar publish chip and its reasons live OUTSIDE the
@@ -6128,13 +6130,13 @@ ${inspectorHost ? `  // A saved activity (Screens, Name) brings another section 
     if (window.__lgBoardOld) { sayHeld(''); return; }
     if (!holdBoard()) { refreshBoard(++boardRenewals); }
   };
-` : ""}  function reloadPage(${inspectorHost ? "savedPages" : ""}) { ${inspectorHost ? `if (window.__lgBoardRenewal) {
+` : ""}  function reloadPage(${inspectorHost ? "savedPages, renamed" : ""}) { ${inspectorHost ? `if (window.__lgBoardRenewal) {
       // Settings close with their save; while something else holds the old board they stay open in their tab.
       if (fsettingsInline()) { show(fsettingsEl); }
       if (savedPages) drawConfirmed();
       window.__lgRenewBoard(); return;
     }
-    return ` : ""}refreshBoard(${inspectorHost ? "undefined, savedPages" : ""}); }
+    return ` : ""}refreshBoard(${inspectorHost ? "undefined, savedPages, renamed" : ""}); }
   function req(method, url, body, ifMatch, signal) {
     var headers = { 'content-type': 'application/json', 'Accept': 'application/json' };
     if (ifMatch) { headers['If-Match'] = ifMatch; }
@@ -6906,7 +6908,45 @@ ${inspectorHost ? `    stagePages(funnel, explicitRemoval === true);` : `    var
   }
 
   /* ================= INLINE RENAME ================= */
-  function beginRename(nameEl, funnelPub) {
+${inspectorHost ? `  function beginRename(nameEl, pub) {
+    var held = names[pub], f = funnelByPublic(pub);
+    if (!f || nameEl.getAttribute('data-editing') === '1' || held && held.busy) return;
+    if (!f.name_tag) { showInlineErr(placementColumn(f), 'Not loaded. Reload the page.'); return; }
+    var original = nameEl.textContent;
+    nameEl.setAttribute('data-editing', '1');
+    nameEl.classList.add('is-editing');
+    nameEl.setAttribute('contenteditable', 'true');
+    nameEl.focus();
+    function finish(key) {
+      nameEl.removeAttribute('contenteditable');
+      nameEl.setAttribute('data-editing', '0');
+      nameEl.classList.remove('is-editing');
+      nameEl.removeEventListener('blur', onBlur);
+      nameEl.removeEventListener('keydown', onKey);
+      var next = nameEl.textContent.trim();
+      // Sent without a sure answer: it may be stored, so Escape only takes back what was typed since.
+      var unsure = held && held.sent;
+      if (!unsure && (key === 'Escape' || held && next === held.name)) {
+        delete names[pub];
+        showName(pub, (funnelByPublic(pub) || f).name);
+        return;
+      }
+      if (key === 'Escape' || next === '' || next === original && !(held && key === 'Enter')) {
+        nameEl.textContent = original;
+        return;
+      }
+      held = names[pub] = held || { name: f.name, tag: f.name_tag };
+      held.typed = next;
+      sendName(pub);
+    }
+    function onBlur() { finish(); }
+    function onKey(e) {
+      if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); finish(e.key); }
+    }
+    nameEl.addEventListener('blur', onBlur);
+    nameEl.addEventListener('keydown', onKey);
+  }
+` : `  function beginRename(nameEl, funnelPub) {
     if (nameEl.getAttribute('data-editing') === '1') { return; }
     nameEl.setAttribute('data-editing', '1');
     nameEl.className = nameEl.className.replace(/\\s*is-editing/g, '') + ' is-editing';
@@ -6934,7 +6974,7 @@ ${inspectorHost ? `    stagePages(funnel, explicitRemoval === true);` : `    var
     nameEl.addEventListener('blur', onBlur);
     nameEl.addEventListener('keydown', onKey);
   }
-
+`}
   /* ============ SECTION PICKER (＋ section — the a11y/click add path) ======= */
   // The focusFirst flag (P8 B5): opened from the keyboard, so the list is not just
   // reachable but OPERABLE — every item is a real tab stop and the first one
@@ -8700,12 +8740,12 @@ function boardPlacementScript(): string {
     edit: renderChipEdit(["a", "b"].map(section_id => ({ section_id, section_name: "" })), "draft") });
   return `
   ${SAVE_FETCH}
-  var sendingPages = false, heldPages = null, pageEpoch = 0, temporarySlot = 0, retryFocus = false;
+  var names = {}, sendingPages = false, heldPages = null, pageEpoch = 0, temporarySlot = 0, retryFocus = false;
   var drawingPages = false, waitingSections = [], placementFailures = 0;
   function hasPageConflict() {
     return (BOARD.funnels || []).some(function (f) { return f.pagesConflict; });
   }
-  window.__lgPagesUnsaved = function () { return !!heldPages || sendingPages || hasPageConflict(); };
+  window.__lgPagesUnsaved = function () { return !!heldPages || sendingPages || hasPageConflict() || Object.keys(names).length > 0; };
 
   function newSlotId() {
     function visit(slot) { temporarySlot = Math.min(temporarySlot, slot.slot_id); }
@@ -8834,6 +8874,8 @@ function boardPlacementScript(): string {
         pageRefusal(fresh, f.pageRefusal);
         return;
       }
+      f.name = fresh.name;
+      f.name_tag = fresh.name_tag;
       BOARD.funnels[BOARD.funnels.indexOf(fresh)] = f;
       drawDraft(f);
       if (f.pagesConflict) pageAlert(placementColumn(f), pageConflict);
@@ -9012,6 +9054,79 @@ function boardPlacementScript(): string {
           sendingPages = false;
           sendPages();
         });
+      });
+    }).catch(uncertain);
+  }
+
+  // Names by funnel from the press until stored or taken back: name and tag as opened here, typed, the one sent
+  // request that has no sure answer (held), its line. A board drawn again never swaps in the other window's tag.
+  function nameHeld() {
+    return Object.keys(names).length > 0 || !!board.querySelector('[data-funnel-name][data-editing="1"]');
+  }
+  function showName(pub, text, line) {
+    var col = placementColumn({ public_id: pub });
+    if (!col) return;
+    var el = col.querySelector('[data-funnel-name]'), old = col.querySelector('[data-name-refusal]');
+    if (el.getAttribute('data-editing') !== '1') el.title = el.textContent = text;
+    if (old) old.remove();
+    if (!line) return;
+    var row = pageAlert(col, line);
+    row.setAttribute('data-name-refusal', '');
+    return row;
+  }
+  function restoreNames() {
+    Object.keys(names).forEach(function (pub) {
+      var f = funnelByPublic(pub), held = names[pub];
+      if (!f) { delete names[pub]; return; }
+      f.name = held.name;
+      f.name_tag = held.tag;
+      showName(pub, held.typed, held.line);
+    });
+  }
+  function sendName(pub) {
+    var held = names[pub];
+    var sent = held.sent = held.sent || { tag: held.tag, name: held.typed };
+    held.busy = true;
+    held.line = '';
+    showName(pub, held.typed);
+    function stays(line) {
+      held.busy = false;
+      held.line = line;
+      clearInlineErrs();
+      var saved = document.getElementById('lg-quote-ok');
+      if (saved) saved.hidden = true;
+      var row = showName(pub, held.typed, line);
+      // Never scroll away from another name being typed.
+      if (row && !board.querySelector('[data-funnel-name][data-editing="1"]')) row.scrollIntoView({ block: 'nearest' });
+    }
+    function uncertain() { stays('Save not confirmed. Try again.'); }
+    saveFetch(API + '/funnels/' + encodeURIComponent(pub), {
+      method: 'PATCH', credentials: 'same-origin',
+      headers: { 'content-type': 'application/json', 'Accept': 'application/json', 'If-Match': sent.tag },
+      body: JSON.stringify({ funnel_name: sent.name })
+    }).then(function (r) {
+      if (r.status === 412) {
+        held.sent = null;
+        return stays(pageConflict);
+      }
+      return r.json().catch(function () { return null; }).then(function (body) {
+        if (r.status >= 400 && r.status < 500) {
+          delete names[pub];
+          showName(pub, held.name);
+          showInlineErr(null, firstFieldError(body), body);
+          return;
+        }
+        if (r.status !== 200 || !body || typeof body.name_tag !== 'string') return uncertain();
+        var f = funnelByPublic(pub);
+        held.name = sent.name;
+        held.tag = body.name_tag;
+        held.sent = null;
+        if (f) { f.name = held.name; f.name_tag = held.tag; }
+        window.__lgPanelsStale = true;
+        if (held.typed !== held.name) return sendName(pub);
+        delete names[pub];
+        showName(pub, held.name);
+        if (!nameHeld()) reloadPage(false, true);
       });
     }).catch(uncertain);
   }
