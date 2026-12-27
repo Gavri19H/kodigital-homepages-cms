@@ -8724,7 +8724,7 @@ ${inspectorHost ? "    publishPressed = pressed || '';\n" : ""}    hideMsg('lg-q
       return ${inspectorHost ? `liveSites.reduce(function (previous, site) {
         return previous.then(function () {
           // A switch-off nobody confirmed: the same request again, before the sites are read.
-          if (!site.sentOn) return site.sentOff && site.sentOff();
+          if (!site.sentOn) return;
           site.toggle.checked = false;
           return takeBackOn(site, site.row.getAttribute('data-site-id')).then(function () {
             if (site.sentOn) throw new Error('Save not confirmed. Try again.');
@@ -8801,7 +8801,7 @@ ${inspectorHost ? `    // Only a person's press speaks, not the check that calls
       showMsg('lg-quote-error', busyWords + ' Press ' + target.charAt(0).toUpperCase() + target.slice(1) + ' again.');
     }
     // Only the busy message expires on the next accepted press.
-    if (!publishBusy && pressed && byId('lg-quote-error').textContent.indexOf(busyWords) === 0) hideMsg('lg-quote-error');
+    
 ` : ""}    if (publishBusy || ${inspectorHost ? `(target === publishStatus() && !(target === 'draft' &&
         Object.keys(publishSites).some(function (id) { return publishSites[id].sentOn; })))` : "target === publishStatus()"}) return;
     closePublishReview();
