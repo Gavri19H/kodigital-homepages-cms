@@ -612,7 +612,7 @@ export const module = {
             protect(tag.getBoundingClientRect());
           }
           if (picked) {
-            // Outside corners in reading order, then the upper left of the frame.
+            // Try outside corners in reading order. Only the name may use the free-space scan.
             var pad = Math.min(6, Math.max(0, (anchor.width - w) / 2));
             var first = Math.max(left, Math.min(right - w, anchor.left + pad));
             var last = Math.max(left, Math.min(right - w, anchor.right - w - pad));
@@ -626,10 +626,7 @@ export const module = {
             }
             if (corner(first, anchor.top - h) || corner(last, anchor.top - h) ||
                 corner(first, anchor.bottom) || corner(last, anchor.bottom)) return;
-            if (!optional && anchor.top >= paneTop && anchor.top <= bottom && paneTop + h <= bottom) {
-              show(first, Math.max(paneTop, anchor.top - h));
-            }
-            return;
+            if (optional) return;
           }
           var ideal = Math.max(top, Math.min(bottom - h, near ? near.top - h / 2 : anchor.top - h - 2));
           var preferred = near ? near.left + 2 : anchor.left;
@@ -669,7 +666,7 @@ export const module = {
           }
           if (picked && labels.length) {
             // The wrap emits the name first. Reserve its rectangle before
-            // trying the optional size badge, which has no fallback corner.
+            // trying the optional size badge, which needs a free corner.
             place(labels[0], anchor, null, true);
             if (labels[1]) place(labels[1], anchor, null, true, true);
             return;
