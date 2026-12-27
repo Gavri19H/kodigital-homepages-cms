@@ -92,10 +92,11 @@ ${sectionPanel} [data-insp-tab=Timing][data-one-by-one] [data-timing-rows] :is([
 [data-builder-studio][data-timing-view] [data-insp-entry][data-insp-entry]>.builder-group.builder-group,[data-builder-studio][data-timing-view] [data-insp-live-notice][data-insp-live-notice]:not(:has(:is([data-insp-save-all],[data-insp-save-cancel]):not([hidden]))),[data-builder-studio][data-timing-view] .studio-cell-inspector button[data-timing-open],[data-builder-studio] .studio-cell-inspector button.studio-timing-link[hidden]{display:none}
 [data-builder-studio] .studio-timing-bar{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:8px 12px;border-bottom:1px solid var(--a-line);background:#fff}
 [data-builder-studio] .studio-timing-bar[hidden]{display:none}
-[data-builder-studio] .studio-timing-bar a{font-size:11px;color:var(--a-muted);background:var(--a-tint);padding:2px 8px;border-radius:6px;text-decoration:none}
+[data-builder-studio] .studio-timing-bar a{font:600 11.5px/1.45 var(--a-font);color:var(--a-muted);background:var(--a-tint);padding:2px 8px;border-radius:6px;text-decoration:none}
+[data-builder-studio] .studio-timing-bar button{font:600 11.5px/1.45 var(--a-font);border-radius:7px;padding:5px 12px;min-height:0}
 [data-builder-studio] .studio-timing-bar b{font-size:13px;min-width:0;overflow-wrap:anywhere}
 [data-builder-studio] [data-timing-status]{flex:1 1 0;min-width:0;min-height:1.45em;font:400 11px/1.45 var(--a-font);color:var(--a-muted);text-align:right}
-@media(max-width:900px){[data-builder-studio] [data-timing-status]{order:1;flex-basis:100%;text-align:left}[data-builder-studio] [data-timing-name]{flex:1 1 0}}
+@media(max-width:900px){[data-builder-studio] [data-timing-status]{order:1;flex-basis:100%;text-align:left}[data-builder-studio] [data-timing-status]:empty{display:none}[data-builder-studio] [data-timing-name]{flex:1 1 0}}
 [data-builder-studio][data-timing-view] :is(.studio-topbar,.studio-cell-library,[data-studio-module=play]>:not([data-play-status])){display:none}
 @media(min-width:901px){
  [data-builder-studio][data-timing-view] .builder-grid{grid-template-columns:minmax(0,1fr) 300px}
@@ -321,6 +322,8 @@ ${studioPanel} [data-insp-tab=Timing] li[draggable]{display:grid;grid-template-c
 ${studioPanel} [data-insp-tab=Timing] li[draggable] button{padding:5px 12px!important}
 ${studioPanel} :is([data-section-links] button,button[data-answer-status]){padding:0;border:0;background:none;box-shadow:none;color:#2A5D93;font:600 11px/1.45 var(--insp-font)}
 ${studioPanel} [data-section-links]{gap:12px;margin:6px 0}
+${studioPanel} :is([data-section-layout],[data-answer-status]){display:block;width:fit-content}
+${studioPanel} details.lg-insp-group[data-insp-group$="/colours"][open]{padding-bottom:6px}
 ${studioPanel} :is([data-insp-entry],.studio-pair,fieldset,[data-insp-widget-slot],.lg-choice-cell,.lg-choice-row,li,li>label){min-width:0;max-width:100%;box-sizing:border-box}
 ${studioPanel} :is([data-insp-control$="/items"],[data-insp-control$="/plans-shown"]) :is(ul,ol){padding:0;margin:0;list-style:none}
 ${studioPanel} :is([data-insp-control$="/items"],[data-insp-control$="/plans-shown"]) .studio-pair{display:flex;flex-wrap:wrap;gap:4px}
@@ -513,6 +516,7 @@ ${studioPanel} :is([data-insp-widget-slot],.lg-insp-control,.form-group,li,td,fi
 ${studioPanel} :is([data-insp-widget-slot],div,td,fieldset):has(>select+button+button):not([data-insp-form])>button+button{margin-left:var(--action-gap)}
 ${studioPanel} :is(ol,ul)>li+li,${studioPanel} :is([data-address-row],[data-grid-question-row],[data-r6-review])+*{margin-top:var(--item-gap)}
 ${studioPanel} li.studio-pair:has(>[data-part-name]){flex-wrap:nowrap}
+${sectionPanel} [data-insp-control$="/parts-in-order-drag-here-or-in-the-outline"] :is(li,li>*:not(button)){font-size:11.5px}
 ${studioPanel} li.studio-pair>[data-part-name]{flex:1 1 0;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 ${studioPanel} li.studio-pair>[data-part-name]~button{flex:none}
 ${studioPanel} .studio-choice-reorder{display:inline-flex;gap:var(--action-gap)}

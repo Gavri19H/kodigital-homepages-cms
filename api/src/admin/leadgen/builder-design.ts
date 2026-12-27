@@ -964,6 +964,7 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder-studio] .studio-check :is([data-check-none],[data-check-status]:not([data-lost])){color:var(--a-muted)}
 [data-builder-studio] .studio-check li[data-check-head]{padding-top:8px;color:var(--a-faint);font:700 9.5px/14px var(--a-font)}
 [data-builder-studio] .studio-check [data-check-said]{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:900px){[data-builder-studio] .studio-check [data-check-said]:not(summary *){white-space:normal}}
 [data-builder-studio] .studio-check [data-check-icon],[data-builder-studio] .studio-check [data-lost]::before{flex:none;width:14px;height:14px;border-radius:999px;background:#FBF1DC;color:#8A5A00;font:700 9.5px/14px var(--a-font);text-align:center}
 [data-builder-studio] .studio-check [data-lost]::before{content:"!"}
 [data-builder-studio] .studio-check [data-level=block] [data-check-icon]{background:#FCE8E6;color:#A3302A}

@@ -159,7 +159,7 @@ export const module: StudioModule = {
     [data-builder-studio] .studio-cell-library .studio-outline [data-outline-group]>summary::marker{font-size:9px}
     [data-builder-studio] .studio-cell-library .studio-outline [data-outline-screen-tools]{display:flex;flex-wrap:wrap;gap:4px;margin-block:6px}[data-builder-studio] .studio-cell-library .studio-outline [data-outline-screen-tools][hidden]{display:none}
     [data-builder-studio] .studio-cell-library .studio-outline [data-outline-screen-tools] button{border:1px solid ${STUDIO_COLOR.lineControl}}[data-builder-studio] .studio-cell-library .studio-outline [data-outline-screen-tools] label{width:100%}
-    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-issue]{flex:1 0 100%;line-height:1.4;padding:2px 0}
+    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-issue]{flex:1 0 100%;box-sizing:border-box;line-height:1.4;padding:2px 0;padding-inline-start:calc(35px + min(30%,calc(13px*var(--row-depth,0))))}
     [data-builder-studio] .studio-cell-library .studio-outline [data-outline-issue],[data-builder-studio] .studio-cell-library .studio-outline [data-outline-general]{color:#C0392B;font:600 11.5px/1.45 var(--a-font);overflow-wrap:anywhere}
     [data-builder-studio] .studio-cell-library .studio-outline [data-outline-selected] [data-outline-issue]{color:white}`,
   script: messagesScript + String.raw`window.__LG_INSPECTOR__.module('outline', { mount: function (root, studio) {
