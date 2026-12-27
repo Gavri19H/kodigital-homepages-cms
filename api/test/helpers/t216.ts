@@ -235,16 +235,26 @@ export async function fresh(width:number, empty=false) {
     async function press(top:boolean,answer:Answer) {
       next.answer=answer;
       const target=top?settings(p):save(p);
+      const onPlan=top || await momentTable(p).count()>0;
       const n=puts.length;
       check(await target.count()===1 && await target.isEnabled(),"Save unavailable",{top,seen:await p.locator("body").innerText()});
       const [res]=await Promise.all([putReply(p),target.click()]);
       await res.finished();
-      // Observe the actual reply and the end of the busy state, including
-      // refusal and malformed-body paths, without waiting for expected copy.
-      for(let i=0;i<100 && (!puts[n]?.status || (await target.count() && await target.isDisabled() && answer!=="ok"));i++)await frame(p);
-      await frame(p);
-      if(answer==="ok")for(let i=0;i<40 && await dots(p).count();i++)await frame(p);
       check(puts[n]?.status,"No connectors reply",puts.map(w=>w.status));
+      // Save settings can finish updating its line after the PUT has ended.
+      const deadline=Date.now()+5000;
+      const ready=async (action:Locator)=>await action.count()===1 && await action.isEnabled();
+      const receipt=words(target.locator(top?"../..":".."),top?"Saved.":"Saved");
+      const failure=answer==="404"?words(p,refused):p.getByText(LINE).filter({visible:true});
+      do {
+        const body=await p.locator("body").innerText();
+        if(answer==="ok"){
+          if(await receipt.count()===1 && !body.includes(LINE) && !body.includes(refused) && !await dots(p).count())return;
+        } else if((answer==="404" ? await failure.count()===1 && body.split(refused).length===2 : await failure.count()>0)
+          && await ready(save(p)) && (!onPlan || await ready(settings(p))))return;
+        await new Promise(resolve=>setTimeout(resolve,40));
+      } while(Date.now()<deadline);
+      check(false,"Save result not visible within 5 seconds",{top,answer,body:await p.locator("body").innerText(),puts});
     }
     async function close() {
       await stage.close();
@@ -298,7 +308,7 @@ export async function sight(p:Page,top:boolean,message:string) {
   const a=(top?upper:lower)[0],b=line[0],mobile=p.viewportSize()!.width===390;
   const beside=a && b && b.right<=a.x && b.bottom>a.y && b.y<a.bottom;
   const below=a && b && b.y>=a.bottom;
-  const above=a && b && b.bottom<=a.y;
+  const above=a && b && message===LONG && b.lines===2 && b.bottom<=a.y;
   const gap=a && b && (beside?a.x-b.right:below?b.y-a.bottom:a.y-b.bottom);
   const near=!!(b && b.lines<=(mobile?2:1) && (mobile?(top?below:beside||below||above):beside) && gap!==undefined && gap>=3 && gap<=16);
   const whole=[upper,lower,line].every(box=>box.length===1 && box[0]!.whole) && scroll.every(n=>n===0);

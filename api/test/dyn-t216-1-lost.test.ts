@@ -204,6 +204,25 @@ async function inspect(p:Page,screen:string,state:string,root:Locator,common:Loc
         check(element,"No standing line for break",view);
         const style=await element.getAttribute("style");
         try{
+          if(!top && p.viewportSize()!.width===390 && view.near){
+            const saveBox=view.lower[0]!;
+            await element.evaluate((e:any,{right,y})=>{
+              e.style.setProperty("transition","none","important");
+              e.style.setProperty("position","relative","important");
+              const box=e.getBoundingClientRect();
+              e.style.setProperty("left",right-box.right+"px","important");
+              e.style.setProperty("top",y-box.bottom-5+"px","important");
+            },saveBox);
+            await frame(p);
+            const moved=await sight(p,false,message);
+            const short=moved.line[0];
+            if(moved.whole && short?.lines===1 && short.bottom<=moved.lower[0]!.y &&
+              moved.gap!==undefined && moved.gap>=3 && moved.gap<=16 && !moved.near)
+              noteBreak("Phone and computer",where+" 390 short refusal above Save",
+                "short line "+moved.gap+"px above Save, expected beside or below");
+            else found.push({rule:"Phone and computer",says:"failed to isolate short line above Save "+JSON.stringify(moved)});
+            await element.evaluate((e:any,v)=>v===null?e.removeAttribute("style"):e.setAttribute("style",v),style);
+          }
           await element.evaluate((e:any)=>{
             e.style.setProperty("transition","none","important");
             e.style.setProperty("position","relative","important");
