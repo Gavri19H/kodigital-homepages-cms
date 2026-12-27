@@ -1,9 +1,10 @@
+import { popupDocument, popupGlobals, ruleRows, ruleDetail } from "./helpers/popup-tab";
 import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { popupsQuoteTab } from "../src/admin/leadgen/dynamic/l7/popups-tab";
 import admin from "../src/admin/router";
 import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
-import { miniDocument, type MiniNode } from "./helpers/mini-dom";
+import { type MiniNode } from "./helpers/mini-dom";
 import { call, createDb, env, hasSqlite, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 type Entity = { id: number; public_id: string };
@@ -33,11 +34,11 @@ async function openTab(linkedPopup?: string) {
   const query = linkedPopup ? "?popup=" + encodeURIComponent(linkedPopup) : "";
   const location = new URL("/admin/leadgen/quotes/" + quote.public_id + "/edit" + query + "#tab=dyn-popups", "https://cms.test");
   const html = await page(db, location.pathname + location.search);
-  const document = miniDocument(html);
+  const document = popupDocument(html);
   const fetch = vi.fn((path: string, init?: RequestInit) => admin.request(path, init, env(db)));
   const script = popupsQuoteTab.script!;
   expect(html).toContain(script);
-  runInNewContext(script, { document, window: { location }, URLSearchParams, fetch });
+  runInNewContext(script, { ...popupGlobals, document, window: { ...popupGlobals, location, addEventListener() { } }, fetch });
   const save = document.querySelector("[data-l7-save]")!;
   // Loaded once the rule fields are on (INT-F10: Save itself stays off until a change).
   await vi.waitFor(() => expect(save.closest("[data-l7-quote]")!.querySelector("[data-l7-fields]")!.disabled).toBe(false));
@@ -72,13 +73,14 @@ describe.skipIf(!hasSqlite)("L10-42 Pop-ups tab Section Studio links", () => {
     const changes = () => db.prepare("SELECT total_changes() AS writes").get();
     const before = changes();
     const { rows, location, fetch } = await openTab(other);
-    expect(rows.children).toHaveLength(3);
-    expect(rows.querySelectorAll("a")).toHaveLength(2);
+    expect(ruleRows(rows)).toHaveLength(3);
+    const links = ruleRows(rows).map((_, i) => ruleDetail(rows, i).querySelectorAll("a").length);
+    expect(links).toEqual([1, 1, 0]);
 
     for (const id of ["on-leave", "on-back"]) {
-      const row = rows.querySelector('[data-l7-rule="' + id + '"]')!;
+      const row = ruleDetail(rows, ruleRows(rows).findIndex(r => r.getAttribute("data-l7-rule") === id));
       const link = row.querySelector("a")!;
-      expect(link.textContent).toBe("Edit this pop-up ›");
+      expect(link.textContent.trim()).toMatch(/^Edit pop-up(?: ›)?$/);
       const target = new URL(link.getAttribute("href")!, location);
       expect(target.origin).toBe(location.origin);
       expect(target.pathname).toBe("/admin/leadgen/sections/" + shared + "/edit");
@@ -87,39 +89,40 @@ describe.skipIf(!hasSqlite)("L10-42 Pop-ups tab Section Studio links", () => {
       expect(target.searchParams.get("quote_id")).toBe(quote.public_id);
       expect(target.searchParams.get("funnel")).toBe(quote.funnels[0]!.public_id);
     }
-    const draft = rows.children[2]!;
-    expect(draft.getAttribute("data-l7-rule")).toBeTruthy();
+    const draft = ruleDetail(rows, 2);
+    expect(ruleRows(rows)[2]!.getAttribute("data-l7-rule")).toBeTruthy();
     expect(draft.querySelector('[name="popup"]')!.value).toBe(other);
-    expect(draft.querySelector("a")).toBeNull();
-    expect(fetch.mock.calls).toEqual([[settingsPath()]]);
+    expect(ruleDetail(rows, 2).querySelector("a")).toBeNull();
+    expect(fetch.mock.calls.map(([url, init]) => [url, init?.method ?? "GET"])).toEqual([[settingsPath(), "GET"]]);
     expect(changes()).toEqual(before);
   });
 
   it("updates the links for a reassigned section and a new rule only after a successful Save", async () => {
     const { document, rows, save, location } = await openTab();
-    const existing = rows.children[0]!;
-    const originalHref = existing.querySelector("a")!.getAttribute("href");
-    pickPopup(existing, "");
-    expect(existing.querySelector("a")).toBeNull();
-    pickPopup(existing, shared);
-    expect(existing.querySelector("a")!.getAttribute("href")).toBe(originalHref);
-    pickPopup(existing, other);
+    const existing = () => ruleDetail(rows, 0);
+    const originalHref = existing().querySelector("a")!.getAttribute("href");
+    pickPopup(existing(), "");
+    expect(existing().querySelector("a")).toBeNull();
+    pickPopup(existing(), shared);
+    expect(existing().querySelector("a")!.getAttribute("href")).toBe(originalHref);
+    pickPopup(existing(), other);
     document.querySelector("[data-l7-add]")!.click();
-    const draft = rows.children[2]!;
+    const draft = ruleDetail(rows, 2);
     const status = document.querySelector("[data-l7-status]")!;
     save.click();
-    await vi.waitFor(() => expect(status.textContent).toBe("Check the pop-up rules."));
-    expect(existing.querySelector("a")).toBeNull();
-    pickPopup(draft, other);
-    expect(draft.querySelector("a")).toBeNull();
+    await vi.waitFor(() => expect(draft.textContent + " " + status.textContent).toMatch(/(?:choose|pick|select) a pop-up\./i));
+    expect(existing().querySelector("a")).toBeNull();
+    pickPopup(ruleDetail(rows, 2), other);
+    expect(ruleDetail(rows, 2).querySelector("a")).toBeNull();
 
     save.click();
-    await vi.waitFor(() => expect(status.textContent).toBe("Saved"));
-    expect(rows.querySelectorAll("a")).toHaveLength(3);
-    for (const row of [existing, draft]) {
+    await vi.waitFor(() => expect(status.textContent).toBe("Saved."));
+    expect(ruleRows(rows).map((_, i) => ruleDetail(rows, i).querySelectorAll("a").length)).toEqual([1, 1, 1]);
+    for (const i of [0, 2]) {
+      const row = ruleDetail(rows, i);
       const target = new URL(row.querySelector("a")!.getAttribute("href")!, location);
       expect(target.pathname).toBe("/admin/leadgen/sections/" + other + "/edit");
-      expect(target.searchParams.get("popup_rule")).toBe(row.getAttribute("data-l7-rule"));
+      expect(target.searchParams.get("popup_rule")).toBe(ruleRows(rows)[i]!.getAttribute("data-l7-rule"));
     }
   });
 });

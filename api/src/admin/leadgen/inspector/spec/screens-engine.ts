@@ -58,7 +58,9 @@ export function quoteScreensScript(): string {
   const screens = ["fn-board", "fn-ab", "fn-values", "fn-check", "fn-popups", "fn-visits", "fn-analytics"].map(id => {
     const entry = CATALOGUE.find(item => item.id === id)!;
     const tabs = entry.tabs.map((tab, i) => {
-      const controls = entry.controls.filter(control => control.tab === tab).map(render).join("");
+      // The table owns the complete rule, including overlap. No inspector scalar or second writer.
+      const controls = entry.controls.filter(control => control.tab === tab &&
+        control.id !== "fn-popups/where-and-how-often/if-another-pop-up-is-open").map(render).join("");
       return `<section data-insp-tab="${escapeHtml(tab)}"${i ? " hidden" : ""}>${controls}</section>`;
     });
     return { id, name: entry.name, html: renderTabStrip(entry, false) + tabs.join("") };
@@ -70,8 +72,10 @@ export function quoteScreensScript(): string {
     // These native blocks own their Save actions. The quote host's record is a screen,
     // while the standalone widget can also mount from a part or from another editor.
     var boot = document.getElementById('lg-inspector-bootstrap'), data = JSON.parse(boot.textContent);
+    delete data.bindings['fn-popups/where-and-how-often/if-another-pop-up-is-open'];
     Object.keys(data.bindings).forEach(function (id) {
       var binding = data.bindings[id];
+      if (id.indexOf('fn-popups/') === 0 && binding.widget === 'funnel-board') binding.owner = 'screen';
       if ((id.indexOf('fn-board/') === 0 || id.indexOf('fn-ab/') === 0) && !binding.owner &&
           (binding.widget === 'funnel-board' || binding.widget === 'funnel-ab')) binding.owner = 'screen';
       // FIX-X4: Publish's rows are this page's Activation block (its own Save / Deactivate), no record of their own.

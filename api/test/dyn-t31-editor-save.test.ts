@@ -43,7 +43,6 @@ const key = "box.corners.all";
 const sectionSave = "#lg-section-save";
 const titleField = '[data-insp-control="part-headline/content/headline"] textarea';
 const outline = (qid: string) => `[data-outline-qid="${qid}"] [data-outline-row="part"]`;
-const here = '[data-studio-module="different-here"]';
 
 async function section(page: Page, row: number) {
   const q = await kit.quote("Cursor " + row, [{ headline: "First heading", parts: [heading(), next()] }]);
@@ -57,7 +56,7 @@ async function section(page: Page, row: number) {
   await page.goto(`${base}/sections/${id}/edit?quote_id=${q.id}&funnel=${q.funnel}`);
 
   const headline = page.locator(titleField);
-  const corners = page.locator(`${here} [data-look-key="${key}"] input[type=number]`);
+  const corners = page.locator(`[data-insp-tab="Style"] [data-look-key="${key}"] input[type=number]`);
   async function content() {
     await show(page, titleField, outline("q_title"), '[data-insp-entry="part-headline"] [data-insp-tab-btn="Content"]');
   }
@@ -65,9 +64,9 @@ async function section(page: Page, row: number) {
     const tab = `[data-insp-entry="part-${part}"] [data-insp-tab-btn="Style"]`;
     await show(page, tab, outline(part === "headline" ? "q_title" : "q_next"));
     await page.locator(tab).click();
-    const box = page.locator(here + ' [data-look-tab-toggle="box"]');
-    await box.waitFor();
-    if (await box.getAttribute("aria-expanded") !== "true") await box.click();
+    const fold = page.locator(`[data-insp-entry="part-${part}"] [data-insp-tab="Style"] :is(summary,button)`).filter({ hasText: /^\s*Corners\s*$/, visible: true }).first();
+    await fold.waitFor();
+    if (!await corners.isVisible()) await fold.click();
     await corners.waitFor();
   }
   async function readSaved(words: string, value: string) {
@@ -196,10 +195,28 @@ async function funnel(page: Page, row: string) {
   const path = "/dyn/l7/settings?quote=" + q.id;
   await kit.send("PUT", path, { rules: [{ id: "sample", popup: popup.public_id, trigger: { kind: "manual" }, where: [], once: true }] });
   await page.goto(`${base}/quotes/${q.id}/edit?funnel=${q.funnel}`);
-  const howOften = '[data-l7-rule] select[aria-label="How often"]';
-  const often = page.locator(howOften);
+  const panel = page.locator('[data-panel="dyn-popups"]');
+  const rows = panel.locator('[data-l7-rows] [data-l7-rule]');
+  const often = panel.locator('select[name="once"]');
+  const frequency = {
+    inputValue: () => often.inputValue(),
+    async selectOption(value: "always" | "visitor") {
+      const label = value === "always" ? "Every time" : "Once per visitor";
+      const choice = panel.getByRole("button", { name: label, exact: true });
+      if (await choice.isVisible()) await choice.click();
+      else await often.selectOption(value);
+    },
+    count: () => rows.count(),
+  };
   async function popups() {
-    await show(page, howOften, ...pressesTo("dyn-popups"));
+    await show(page, '[data-l7-add]:enabled', ...pressesTo("dyn-popups"));
+    await rows.first().waitFor();
+    if (!await panel.locator('select[name="popup"]:visible').count()) {
+      const first = rows.first();
+      const toggle = first.locator('button[aria-expanded],summary,[role="button"]');
+      await (await toggle.count() ? toggle.first() : first).click();
+    }
+    await often.waitFor({ state: "attached" });
     await page.locator("[data-l7-add]:enabled").waitFor();
   }
   async function rename() {
@@ -216,7 +233,7 @@ async function funnel(page: Page, row: string) {
   async function storedRules() {
     return (await kit.send("GET", path)).rules;
   }
-  return { popups, often, rename, storedName, storedRules };
+  return { popups, often: frequency, rename, storedName, storedRules };
 }
 
 async function savePage(page: Page) {
@@ -245,7 +262,8 @@ async function saveTable(page: Page, status: 200 | 500) {
       page.locator("[data-l7-save]").click(),
     ]);
     expect(response.status()).toBe(status);
-    await page.locator("[data-l7-status]").filter({ hasText: status === 500 ? "Refused" : "Saved" }).waitFor();
+    expect(response.request().headers()["if-match"]).toMatch(/^(?!\*$).+/);
+    await page.locator("[data-l7-status]").filter({ hasText: status === 500 ? /^Save not confirmed\. Try again\.$/ : /^Saved\.$/ }).waitFor();
   } finally {
     kit.rule.refuse = null;
   }
@@ -304,13 +322,12 @@ for (const part of ["a", "b"]) {
   scenario(`T31.2/4${part} Flow first, Name in reports`, async page => {
     await funnel(page, "4" + part);
     const selector = '[data-l12-screen] input[name="report_name"]';
-    await show(page, selector, ...pressesTo("dyn-flow"));
-    await page.locator('[data-insp-entry="scr-test-links"]').waitFor();
+    await show(page, selector, ...pressesTo("dyn-flow"), '[data-l12-screen] details:not([open]) > summary');
     const reports = page.locator(selector);
     await reports.fill("Changed report");
     expect(await reports.inputValue()).toBe("Changed report");
     const notices = part === "a" ? await savePage(page) : [];
     await reload(page, true);
-    if (part === "a") named(notices, "Flow settings");
+    if (part === "a") named(notices, "Flow");
   });
 }

@@ -1,3 +1,4 @@
+import { popupDocument, popupGlobals, ruleRows, ruleDetail, changeRuleField } from "./helpers/popup-tab";
 // The funnel's pop-up rules are one stored list with several writers: the menus (studio/new-popup.ts), the settings of
 // the open pop-up (inspector/studio-records.ts) and the Pop-ups tab (l7/popups-tab-script.ts). None of them may remove a
 // rule it never saw. Real scripts against the real server, without a browser.
@@ -65,7 +66,7 @@ async function studio() {
   const document = miniDocument(`<button id="lg-section-save"></button><button data-part-id="part-scratch" data-part-seed='{"type":"Stack","defaultProps":{}}'></button>`
     + renderInspectorV2({ live: false, quoteId: 1, sectionPublicId: exit } as any, { entries: ["part-older", "part-exit-offer", "part-popup"] } as any));
   const window: Obj = { location: { search: "" }, addEventListener() {} };
-  const context = createContext({ document, window, URLSearchParams, fetch: server, dirty: false, setTimeout, console });
+  const context = createContext({ ...popupGlobals, document, window, URLSearchParams, fetch: server, dirty: false, setTimeout, console });
   new Script(inspectorClientScript()).runInContext(context);
   const client = window.__LG_INSPECTOR__, state = { public_id: exit, display_mode: "popup", content };
   let picked = "b1", provider: Obj | undefined;
@@ -230,68 +231,68 @@ describe("somebody else at the same time", () => {
 describe("the Pop-ups tab in another window", () => {
   async function tab() {
     const found = dynQuoteTabs().find(item => item.key === "popups")!;
-    const document = miniDocument(await found.render({ db: env(db).DB, quoteId: 1 }));
-    new Script(found.script!).runInContext(createContext({ document, window: { crypto }, crypto, fetch: server }));
-    await vi.waitFor(() => expect(document.querySelectorAll("[data-l7-rows] tr")).toHaveLength(stored().length));
+    const document = popupDocument(await found.render({ db: env(db).DB, quoteId: 1 }));
+    new Script(found.script!).runInContext(createContext({ ...popupGlobals, document, window: { ...popupGlobals, location: { search: "" }, addEventListener() { } }, fetch: server }));
+    await vi.waitFor(() => expect(ruleRows(document)).toHaveLength(stored().length));
     const save = document.querySelector("[data-l7-save]")!, status = document.querySelector("[data-l7-status]")!;
     return {
       document,
-      async everyTime() {
-        const often = document.querySelectorAll("[data-l7-rows] tr")[0]!.querySelector('[name="once"]')!;
-        often.value = often.value === "always" ? "visitor" : "always";
-        often.fire("input"); often.fire("change");
+      async change(key: "once" | "overlap", value: string, expected = "Saved.") {
+        const detail = ruleDetail(document, 0);
+        if (key === "once") changeRuleField(document, 0, "once", value);
+        else {
+          const label = value === "wait_then_open" ? "Wait, then open" : "Skip this time";
+          const list = detail.querySelectorAll("select").find(e => e.querySelectorAll("option").some(o => o.textContent === label));
+          if (list) {
+            const item = list.querySelectorAll("option").find(o => o.textContent === label)!;
+            expect(item.value).toBe(value);
+            list.value = value;
+            list.fire("input"); list.fire("change");
+          } else {
+            const button = detail.querySelectorAll("button").find(e => e.textContent === label);
+            expect(button, detail.textContent).toBeTruthy();
+            button!.click();
+          }
+        }
+        expect(save.disabled).toBe(false);
+        expect(status.textContent).not.toBe("Saved.");
+        const before = writes.length;
         save.click();
-        await settle();
-        return status.textContent;
+        await vi.waitFor(() => expect(status.textContent).toBe(expected));
+        expect(writes.length - before).toBe(expected === "Saved." ? 1 : 0);
       },
     };
   }
   it("is refused in words when a menu made a pop-up since; opened again it saves, twice in a row", async () => {
     const old = await tab(), page = await studio();
     await page.pick();
-    expect(await old.everyTime()).toContain("Someone else made changes, so nothing was saved.");
+    await old.change("once", "always", "Changed in another window. Copy your change, reload, then save again.");
     expect([names(), stored()[0]!.once]).toEqual([["Exit offer", "Other", "Scratch card"], true]);
     const fresh = await tab();
-    expect(await fresh.everyTime()).toBe("Saved");
-    expect(await fresh.everyTime()).toBe("Saved");
+    await fresh.change("once", "always");
+    expect(stored()[0]!.once).toBe(false);
+    await fresh.change("once", "visitor");
+    expect(stored()[0]!.once).toBe(true);
     expect(names()).toHaveLength(3);
   });
-  it("one window: the table and the settings panel beside it save in turn, and nobody is refused", async () => {
-    const events: Obj = {};
-    const found = dynQuoteTabs().find(item => item.key === "popups")!;
-    const document = miniDocument('<div id="lg-quote-editor"></div>' + await found.render({ db: env(db).DB, quoteId: 1 })
-      + renderInspectorV2({ live: false, quoteId: 1 } as any, { entries: ["part-older", "fn-popups"] } as any)) as Obj;
-    // The page's own events, which the small DOM does not carry.
-    document.addEventListener = (type: string, fn: () => void) => { (events[type] ??= []).push(fn); };
-    const dispatchEvent = (event: Obj) => (events[event.type] ?? []).forEach((fn: (e: Obj) => void) => fn(event));
-    document.dispatchEvent = dispatchEvent;
-    document.querySelector("[data-l7-quote]").dispatchEvent = dispatchEvent;
-    const window: Obj = { location: { search: "" }, addEventListener() {}, crypto };
-    const context = createContext({ document, window, URLSearchParams, fetch: server, dirty: false, setTimeout, console, crypto,
-      CustomEvent: class { type: string; detail: unknown; constructor(type: string, init: Obj) { this.type = type; this.detail = init.detail; } } });
-    new Script(inspectorClientScript()).runInContext(context);
-    let provider!: Obj;
-    const client = window.__LG_INSPECTOR__, register = client.records;
-    client.records = (owner: string, given: Obj, ...rest: unknown[]) => { if (owner === "quote-area:popups") provider = given; register(owner, given, ...rest); };
-    client.funnelContext = async () => ({ quote_id: 1 });
-    new Script(studioRecordsScript()).runInContext(context);
-    new Script(found.script!).runInContext(context);
-    await vi.waitFor(() => expect(document.querySelectorAll("[data-l7-rows] tr")).toHaveLength(2));
-    await settle();
-    const status = document.querySelector("[data-l7-status]"), save = document.querySelector("[data-l7-save]");
-    const often = async (value: string) => {
-      const field = document.querySelectorAll("[data-l7-rows] tr")[0].querySelector('[name="once"]');
-      field.value = value; field.fire("input"); field.fire("change"); save.click();
-      await settle();
-      return status.textContent;
-    };
-    const overlap = async (value: string) => {
-      const record = JSON.parse(JSON.stringify(await provider.read()));
-      record.rules[0].if_another_open = value;
-      return Promise.resolve(provider.write(record, ["rules.0.if_another_open"])).then(() => "", (error: Error) => error.message);
-    };
-    expect([await overlap("wait_then_open"), await often("always"), await overlap("replace"), await often("visitor")]).toEqual(["", "Saved", "", "Saved"]);
-    expect(stored()[0]).toMatchObject({ if_another_open: "replace", once: true });
+  it("one window: overlap and frequency save in turn on the same card, and nobody is refused", async () => {
+    const { document, change } = await tab();
+    const before = stored();
+    expect(document.querySelectorAll("button").filter(b => b.textContent === "Save settings")).toHaveLength(0);
+    for (const [key, value, overlap, once] of [
+      ["overlap", "wait_then_open", "wait_then_open", true],
+      ["once", "always", "wait_then_open", false],
+      ["overlap", "skip_time", "skip_time", false],
+      ["once", "visitor", "skip_time", true],
+    ] as const) {
+      await change(key, value);
+      expect(stored()).toEqual([{ ...before[0], if_another_open: overlap, once }, before[1]]);
+    }
+    expect(writes).toHaveLength(4);
+    // The retired Replace option is still preserved on a subsequent Save.
+    colleague(([first, ...rest]) => [{ ...first, if_another_open: "replace" }, ...rest]);
+    await (await tab()).change("once", "always");
+    expect(stored()).toEqual([{ ...before[0], if_another_open: "replace", once: false }, before[1]]);
   });
   it("is refused when it empties the list too", async () => {
     const path = "/api/admin/leadgen" + RULES + "?quote=" + quote, tag = (await server(path)).headers.get("ETag");
