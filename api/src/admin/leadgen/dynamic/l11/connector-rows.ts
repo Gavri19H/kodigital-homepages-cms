@@ -1074,6 +1074,7 @@ export const ROWS_WORDS = String.raw`
     var item = at && (sent[at[1]] || [])[at[2]];
     if (!item) return text;
     if (text !== notSaved) text = lineOf(first.code, item);
+    if (at[1] === 'plan' && !onPlan()) return 'Event plan, ' + (planMomentLabels[item.moment] || item.moment) + ': check its fields.';
     if (at[1] === 'plan') return issuesText(issues.filter(function (issue) { return /^plan/.test(issue.path || ''); }), sent);
     if (onPlan()) return item.name + ': ' + text;
     if (openId !== item.id) {
