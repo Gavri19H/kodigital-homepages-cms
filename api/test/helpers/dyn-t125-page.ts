@@ -43,7 +43,9 @@ const EYES = String.raw`window.T125 = (() => {
   const named = (n, root) => q("*", root).filter(e => (own(e) === n || !e.children.length && text(e) === n) && !e.closest("option, svg"));
   const bar = () => mark("bar", holder([press("Phone"), press("Desktop"), press(/^Apply( to funnel)?(\.\.\.|…)?$/), press(/^A\/B( templates)?(\.\.\.|…)?$/)]));
   // Today's rows also say a letter: "A Background".
-  const ofElement = (n, root) => q(CLICK, root).filter(e => e.closest("dialog, [role=dialog]") === null && (text(e) === n || new RegExp("^[A-K] " + n + "$").test(text(e)) || spoken(e) === n));
+  /** What a line says without its little picture, which may be a sign of the font hidden from a screen reader. */
+  const read = e => { const c = e.cloneNode(true); for (const x of c.querySelectorAll("[aria-hidden=true]")) x.remove(); return clean(c.textContent); };
+  const ofElement = (n, root) => q(CLICK, root).filter(e => e.closest("dialog, [role=dialog]") === null && (text(e) === n || read(e) === n || new RegExp("^[A-K] " + n + "$").test(text(e)) || spoken(e) === n));
   const list = () => mark("list", holder(SURE.map(n => ofElement(n))));
   const rows = () => { const l = list(); return l ? q(CLICK, l).filter(e => !e.parentElement.closest(CLICK) && /[A-Za-z]/.test(text(e))) : []; };
   /** All words and pictures of the drawing, also inside a shadow or a frame that may be read. */
@@ -70,7 +72,7 @@ const EYES = String.raw`window.T125 = (() => {
   const says = () => [...new Set(q("body *").filter(e => own(e) && !e.closest("option, svg, script, style, [data-t125=canvas]")).map(text))].filter(t => t.length < 300);
   const at = t => q("body *").filter(e => !e.closest("option, svg, script, style") && text(e) === t && ![...e.children].some(c => seen(c) && text(c) === t));
   const dot = () => { const s = press("Screens")[0], top = s ? box(s).top : 80; return q("*").some(e => { const r = box(e), c = getComputedStyle(e).backgroundColor.match(/\d+/g).map(Number); return r.bottom <= top && r.width <= 14 && r.width >= 4 && Math.abs(r.width - r.height) < 2 && c[0] > 200 && c[1] > 80 && c[1] < 190 && c[2] < 90 && c[3] !== 0; }); };
-  return { seen, own, text, spoken, q, box, mark, hit, is, press, holder, named, bar, list, rows, ofElement, middle, drawn, walk, panel, picker, templates, rowOf, lines, more, menu, dialog, navy, mains, go, choices, says, at, dot };
+  return { read, seen, own, text, spoken, q, box, mark, hit, is, press, holder, named, bar, list, rows, ofElement, middle, drawn, walk, panel, picker, templates, rowOf, lines, more, menu, dialog, navy, mains, go, choices, says, at, dot };
 })();`;
 
 export type Reply = "empty" | "unreadable" | "cut" | "400" | "412" | "409" | "500" | "503" | "letters" | "lost" | "dropped" | "silence";
