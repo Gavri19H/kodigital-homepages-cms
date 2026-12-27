@@ -1047,7 +1047,7 @@ ${inline ? String.raw`      resetCopy();
         var key = need.kind + '/' + need.ref;
         var label = need.kind === 'screen' && sourcePopups.has(need.ref) ? 'Saved pop-up reference \u00b7 choose a screen' :
           need.kind.charAt(0).toUpperCase() + need.kind.slice(1) + ' \u00b7 ' + need.label;
-        var select = controls.get(key);
+        var select = need.kind === 'connection' ? undefined : controls.get(key);
         if (!select) {
 ${inline ? String.raw`          var name = copyName(need, sourcePopups.has(need.ref));
           label = need.kind.charAt(0).toUpperCase() + need.kind.slice(1) + ' \u00b7 ' + name;
