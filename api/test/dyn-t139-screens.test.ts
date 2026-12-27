@@ -759,7 +759,7 @@ async function specifics(v: Visit, screen: Screen, state: State, root: string): 
   if (Math.max(...mid)-Math.min(...mid)>2) say("Phone and computer","top actions on different lines",row);
   if (screen==="top-screens") {
     const mark = await dot(p);
-    if (!mark.title || (state==="lost" ? !mark.behind : state!=="pending" && mark.dots.length))
+    if (!mark.title || (state==="lost" || state==="conflict" ? !mark.behind : state!=="pending" && mark.dots.length))
       say("Look","Cover and unsaved mark in "+state,mark);
     if (width===390 && !await visible(head,"summary").filter({hasText:/⋯|…/}).count())
       say("Funnel editor","missing phone menu",await seen(head));
@@ -971,8 +971,8 @@ function design(width: number, screen: Screen, state: State) {
       const {p} = v;
       await onPages(p);
       if (state!=="pending") {
-        const mark = await waitDot(p,state==="lost");
-        if (state==="lost" ? !mark.behind : mark.dots.length)
+        const mark = await waitDot(p,state==="lost" || state==="conflict");
+        if (state==="lost" || state==="conflict" ? !mark.behind : mark.dots.length)
           findings.push({rule:"Look",says:"unsaved dot before picture in "+state+" — saw "+JSON.stringify(mark)});
       }
       await picture(p,title).catch(e => findings.push({rule:"Look",says:String(e)}));

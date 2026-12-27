@@ -1223,10 +1223,13 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   // to do, and the board should say the shared page comes first and is empty
   // instead of only complaining at publish time.
   // -------------------------------------------------------------------------
-  var BOARD_BLOCK_COPY = {
+  var BOARD_BLOCK_COPY = ${inspectorHost ? `{
+    shared: 'Add a section to publish.',
+    funnel: 'Add a section to publish.'
+  }` : `{
     shared: 'Empty \\u2014 and every funnel starts with this page, before its own. Publishing is blocked until it has a section.',
     funnel: 'No page with a section yet. Publishing is blocked until this funnel has one.'
-  };
+  }`};
 
   // The island also boots inside the seam suite's minimal DOM stub (no
   // querySelector/querySelectorAll), so every board-marker entry point is
@@ -5948,14 +5951,14 @@ ${inspectorHost ? `  root.addEventListener('focusout', function () { typedIn = n
     function waits() { return startedAt !== pageEpoch || !!renewal && (renewal !== boardRenewals || holdBoard()); }
     // A renewal that got no board never reloads by itself: the page may hold other work. Coming back to the board tries again.
     function failed() {
-      if (renewal && heldPages) {
+      if (renewal && (heldPages || hasPageConflict())) {
         window.__lgBoardOld = true;
         shell.removeAttribute('inert');
         Array.from(shell.children).forEach(function (child) { child.removeAttribute('inert'); });
         pageNotice();
         return;
       }
-      if (savedPages || heldPages || sendingPages) {
+      if (savedPages || window.__lgPagesUnsaved()) {
         if (savedPages) drawConfirmed();
         showInlineErr(null, 'Board not refreshed. Check your changes before reloading.');
         return;
@@ -8689,7 +8692,10 @@ function boardPlacementScript(): string {
   ${SAVE_FETCH}
   var sendingPages = false, heldPages = null, pageEpoch = 0, temporarySlot = 0, retryFocus = false;
   var drawingPages = false, waitingSections = [], placementFailures = 0;
-  window.__lgPagesUnsaved = function () { return !!heldPages || sendingPages; };
+  function hasPageConflict() {
+    return (BOARD.funnels || []).some(function (f) { return f.pagesConflict; });
+  }
+  window.__lgPagesUnsaved = function () { return !!heldPages || sendingPages || hasPageConflict(); };
 
   function newSlotId() {
     function visit(slot) { temporarySlot = Math.min(temporarySlot, slot.slot_id); }
@@ -8729,6 +8735,7 @@ function boardPlacementScript(): string {
     else shell.insertBefore(row, shell.firstChild);
     return row;
   }
+  var pageConflict = 'Changed in another window. Copy your change, reload, then save again.';
   var pageNotSaved = 'Not saved. Try again.';
   // Keep the original failure number across redraws, even when another column saves.
   function pageRefusedSince(start) {
@@ -8810,7 +8817,7 @@ function boardPlacementScript(): string {
   }
   function restoreDrafts(previous) {
     previous.forEach(function (f) {
-      if (!f.pendingPages && !f.pageRefusal) return;
+      if (!f.pendingPages && !f.pageRefusal && !f.pagesConflict) return;
       var fresh = funnelByPublic(f.public_id);
       if (!fresh || fresh.active_variant_public_id !== f.active_variant_public_id) return;
       if (f.pageRefusal) {
@@ -8819,6 +8826,7 @@ function boardPlacementScript(): string {
       }
       BOARD.funnels[BOARD.funnels.indexOf(fresh)] = f;
       drawDraft(f);
+      if (f.pagesConflict) pageAlert(placementColumn(f), pageConflict);
     });
     pageNotice();
   }
@@ -8849,6 +8857,12 @@ function boardPlacementScript(): string {
   }
   function stagePages(f, clear, onError, dialog) {
     retryFocus = false;
+    // A stale plan stays editable locally until the page is reloaded.
+    if (f.pagesConflict) {
+      drawDraft(f);
+      if (dialog) onError(pageConflict);
+      return;
+    }
     if (f.pageRefusal) pageRefusal(f, null);
     f.pendingPages = { clear: clear || !!(f.pendingPages && f.pendingPages.clear) };
     if (dialog) {
@@ -8914,36 +8928,50 @@ function boardPlacementScript(): string {
       pageNotice();
       resumeSections();
     }
-    saveFetch(request.url, { method: 'PUT', credentials: 'same-origin', headers: headers, body: request.body }).then(function (r) {
-      if (r.status >= 400 && r.status < 500) {
-        // The status alone confirms refusal, even if the body was cut off.
-        var conflict = r.status === 409 || r.status === 412;
-        var msg = conflict ? 'Changed in another window. Copy your change, reload, then save again.' : pageNotSaved;
-        var finishDialog = f.pendingPages.finishDialog;
-        retryFocus = false;
-        heldPages = null;
-        suppressNextLibClick = false;
-        placementFailures++;
+    function refused(r, stale) {
+      var conflict = r.status === 409 || r.status === 412;
+      var msg = conflict ? pageConflict : pageNotSaved;
+      var finishDialog = f.pendingPages.finishDialog;
+      retryFocus = false;
+      heldPages = null;
+      suppressNextLibClick = false;
+      placementFailures++;
+      if (stale) {
+        f.pagesConflict = true;
+      } else {
         var original = f.confirmed || readBoardBlob(dataEl).funnels.find(function (item) { return item.public_id === f.public_id; });
         f.pages = JSON.parse(JSON.stringify(original.pages));
         f.pages_tag = original.pages_tag;
-        if (finishDialog) finishDialog(msg, conflict ? null : placementFailures);
-        delete f.pendingPages;
-        drawConfirmed();
-        if (!f.confirmed) drawDraft(f);
-        sendingPages = false;
-        if (!finishDialog) {
-          if (conflict) showInlineErr(placementColumn(f), msg);
-          else {
-            clearInlineErrs();
-            var row = pageRefusal(f, placementFailures);
-            if (row && row.scrollIntoView) row.scrollIntoView({ block: 'nearest' });
-          }
+      }
+      if (finishDialog) finishDialog(msg, conflict ? null : placementFailures);
+      delete f.pendingPages;
+      drawConfirmed();
+      if (!f.confirmed) drawDraft(f);
+      sendingPages = false;
+      if (stale) {
+        clearInlineErrs();
+        var alertRow = pageAlert(placementColumn(f), pageConflict);
+        if (!finishDialog && alertRow.scrollIntoView) alertRow.scrollIntoView({ block: 'nearest' });
+      } else if (!finishDialog) {
+        if (conflict) showInlineErr(placementColumn(f), msg);
+        else {
+          clearInlineErrs();
+          var row = pageRefusal(f, placementFailures);
+          if (row && row.scrollIntoView) row.scrollIntoView({ block: 'nearest' });
         }
-        // Another column may already have a draft waiting behind this retry.
-        if (BOARD.funnels.some(function (model) { return model.pendingPages; })) sendPages();
-        resumeSections();
-        return;
+      }
+      // Another column may already have a draft waiting behind this retry.
+      if (BOARD.funnels.some(function (model) { return model.pendingPages; })) sendPages();
+      resumeSections();
+    }
+    saveFetch(request.url, { method: 'PUT', credentials: 'same-origin', headers: headers, body: request.body }).then(function (r) {
+      if (r.status >= 400 && r.status < 500) {
+        if (r.status !== 409) return refused(r, r.status === 412);
+        // Other 409s, including unreadable replies, keep the existing rollback.
+        return r.json().then(function (body) {
+          refused(r, body && (body.error === 'The pages changed. Reload the board and try again.' ||
+            body.error === 'The pages changed while you were saving. Please try again.'));
+        }, function () { refused(r, false); });
       }
       if (r.status !== 200) return uncertain();
       return r.json().then(function (result) {
