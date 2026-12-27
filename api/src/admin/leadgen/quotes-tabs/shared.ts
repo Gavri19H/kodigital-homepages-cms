@@ -1489,10 +1489,18 @@ export const PICK_SCRIPT = `
     var pick = opened(), menu = pick && pick.querySelector('.lg-pick-menu');
     if (!menu) return;
     var box = pick.firstElementChild.getBoundingClientRect(), width = Math.max(box.width, 230), room = window.innerHeight - 8;
+    // Look, Themes: the menu stays below the two rows of tabs. In the side column a name stands above its box, so a menu
+    // without room below stands beside the column.
+    var themes = pick.closest('.lg-themes'), rail = window.innerWidth >= 900 && pick.closest('.lg-theme-rail');
+    var first = themes ? Math.max(8, editor.querySelector('.lg-qtabs').getBoundingClientRect().bottom + 4) : 8;
     menu.style.width = width + 'px';
-    menu.style.left = Math.max(8, Math.min(box.left, window.innerWidth - width - 8)) + 'px';
-    var high = menu.offsetHeight, top = box.bottom + 4;
-    if (top + high > room) top = box.top - high - 4 >= 8 ? box.top - high - 4 : Math.max(8, room - high);
+    menu.style.maxHeight = room - first + 'px';
+    var high = menu.offsetHeight, top = box.bottom + 4, left = Math.min(box.left, window.innerWidth - width - 8);
+    if (rail && (top < first || top + high > room)) {
+      left = rail.getBoundingClientRect().left - width - 4;
+      top = Math.max(first, Math.min(box.top, room - high));
+    } else if (top + high > room) top = box.top - high - 4 >= first ? box.top - high - 4 : Math.max(first, room - high);
+    menu.style.left = Math.max(8, left) + 'px';
     menu.style.top = top + 'px';
   }
   editor.addEventListener('toggle', function (ev) {
@@ -1511,6 +1519,8 @@ export const PICK_SCRIPT = `
       pick.querySelector('.lg-pick-menu').insertBefore(exact, row.querySelector('[data-role-reset]').closest('.lg-pick-row'));
       exact.hidden = false;
     }
+    // The name above the box comes into sight with it.
+    if (window.innerWidth >= 900 && pick.closest('.lg-theme-rail')) pick.parentNode.scrollIntoView({ block: 'nearest' });
     place();
   }, true);
   document.addEventListener('click', function (ev) {
