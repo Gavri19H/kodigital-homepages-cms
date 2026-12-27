@@ -14,7 +14,7 @@
 
 import { storedLookKinds } from "./look-panel/stored-kinds";
 import { builderContent, editorFontFaces } from "./builder-design";
-import { listChoices, listFilter, listHeader, reportButton, reportCells } from "./builder-list";
+import { listChoices, listFilter, listFilterBar, listHeader, reportButton, reportCells } from "./builder-list";
 import { SCREENS_RULES_SCRIPT } from "./rules-rail";
 import {
   adminDestinations,
@@ -466,7 +466,7 @@ function renderQuotesToolbar(
   <div class="builder-filters">
     <div class="toolbar-search"><input type="search" name="search" class="form-input" placeholder="Search funnels…" value="${escapeHtml(filters.search)}" aria-label="Search funnels" /></div>
     ${listFilter(currentQuery, "activity", "Activity", filters.activity, listChoices("All activities", activities))}
-    ${listFilter(currentQuery, "status", "Status", filters.status, [["", "All statuses"], ["draft", "Draft"], ["active", "Active"], ["archived", "Archived"]])}
+    ${listFilterBar(currentQuery, "status", "Status", filters.status, [["", "All statuses"], ["draft", "Draft"], ["active", "Active"], ["archived", "Archived"]])}
     ${renderDateWindowControl(dateWindow, currentQuery, true)}
   </div>`;
   const start = `<div class="toolbar">

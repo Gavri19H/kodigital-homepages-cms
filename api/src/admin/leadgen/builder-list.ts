@@ -6,21 +6,32 @@ export function listHeader(title: string, count: number | null, action: string):
 }
 
 // Real links keep bookmarks, back/forward, and all the other filters, including custom dates.
-export function listFilter(
-  query: URLSearchParams, key: string, label: string, selected: string, choices: [string, string][],
-): string {
-  const selectedName = choices.find(([value]) => value === selected)?.[1] ?? selected;
-  const options = choices.map(([value, name]) => {
+function filterLinks(query: URLSearchParams, key: string, selected: string, choices: [string, string][]): string {
+  return choices.map(([value, name]) => {
     const next = new URLSearchParams(query);
     next.delete("page");
     if (value) next.set(key, value);
     else next.delete(key);
     return `<a href="?${escapeHtml(next.toString())}"${value === selected ? ' aria-current="true"' : ""}>${escapeHtml(name)}</a>`;
-  });
+  }).join("");
+}
+
+export function listFilter(
+  query: URLSearchParams, key: string, label: string, selected: string, choices: [string, string][],
+): string {
+  const selectedName = choices.find(([value]) => value === selected)?.[1] ?? selected;
   return `<details class="builder-filter" data-filter="${escapeHtml(key)}" data-field="${escapeHtml(key)}"${selected !== choices[0]?.[0] ? " data-filtered" : ""}>
     <summary aria-label="${escapeHtml(label)} · ${escapeHtml(selectedName)}" title="${escapeHtml(selectedName)}"><span>${escapeHtml(selectedName)}</span></summary>
-    <div class="builder-pop">${options.join("")}</div>
+    <div class="builder-pop">${filterLinks(query, key, selected, choices)}</div>
   </details>`;
+}
+
+// The same links as one bar. listStyles shows the bar on a computer and the list on a phone, never both.
+export function listFilterBar(
+  query: URLSearchParams, key: string, label: string, selected: string, choices: [string, string][],
+): string {
+  return `<div class="builder-filter-bar" role="group" aria-label="${escapeHtml(label)}">${filterLinks(query, key, selected, choices)}</div>
+    ${listFilter(query, key, label, selected, choices)}`;
 }
 
 export function listChoices(all: string, values: string[]): [string, string][] {
@@ -188,8 +199,16 @@ body:has([data-builder-rows])>[data-kebab-menu] .lg-kebab-item{font-size:12px;pa
 [data-builder]:has(.leadgen-quotes-list) .lg-dw{flex:none}
 [data-builder]:has(.leadgen-quotes-list) .lg-dw :is(.lg-dw-toggle,.lg-dw-arrow){height:29px;min-height:0;border-radius:6px;font:400 11.5px/17px var(--a-font);color:var(--a-ink)}
 [data-builder]:has(.leadgen-quotes-list) .lg-dw .lg-dw-caret{font-size:10px;color:var(--a-faint)}
+[data-builder]:has(.leadgen-quotes-list) .builder-filter-bar{box-sizing:border-box;display:flex;flex:none;height:31px;overflow:hidden;border:1px solid var(--a-line);border-radius:7px;background:#fff}
+[data-builder]:has(.leadgen-quotes-list) .builder-filter-bar a{display:flex;align-items:center;padding:5px 8px;font:600 10.5px/1.45 var(--a-font);color:var(--a-muted);background:#fff;white-space:nowrap}
+[data-builder]:has(.leadgen-quotes-list) .builder-filter-bar a+a{border-left:1px solid #EEF1F6}
+[data-builder]:has(.leadgen-quotes-list) .builder-filter-bar a[aria-current]{color:#fff;background:var(--a-navy)}
+[data-builder]:has(.leadgen-quotes-list) .builder-filter-bar a:focus-visible{outline-offset:-2px}
+[data-builder]:has(.leadgen-quotes-list) .builder-filter[data-filter=status]{display:none}
 @media(max-width:760px){
   [data-builder]:has(.leadgen-quotes-list) .builder-filters{position:relative}
+  [data-builder]:has(.leadgen-quotes-list) .builder-filter-bar{display:none}
+  [data-builder]:has(.leadgen-quotes-list) .builder-filter[data-filter=status]{display:block}
   [data-builder]:has(.leadgen-quotes-list) .builder-filters .toolbar-search{flex:1 1 110px;min-width:110px}
   [data-builder]:has(.leadgen-quotes-list) .builder-filter{max-width:115px}
   [data-builder]:has(.leadgen-quotes-list) .builder-filter .builder-pop{position:absolute;left:auto;right:0;width:max-content}
