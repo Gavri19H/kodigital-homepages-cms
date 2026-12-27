@@ -435,7 +435,7 @@ ${shortNames ? shortRow : longRow}          option.addEventListener('click', fun
         });
         list.appendChild(section);
       });
-      ${shortNames ? "say(list.firstChild ? '' : 'No value found.')" : "status.textContent = list.firstChild ? '' : 'No matching variables.'"};
+      ${shortNames ? "if (active.loaded) say(list.firstChild ? '' : 'No value found.')" : "status.textContent = list.firstChild ? '' : 'No matching variables.'"};
     }
 
     function loadGroups(url) {
@@ -494,7 +494,7 @@ ${v2 ? initialTokens : ""}      var loading = loadGroups(context.url);
       loading.then(function (groups) {
         if (active !== state) return;
         state.groups = groups;
-        updatePreview(field, groups, context);
+${shortNames ? "        state.loaded = true;\n" : ""}        updatePreview(field, groups, context);
         renderList();
       }).catch(function () {
         if (active === state) ${shortNames ? "say('Values not loaded. Close, then open again.', true)" : "status.textContent = 'Could not load variables. Close and reopen to retry.'"};
