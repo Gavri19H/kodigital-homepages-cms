@@ -503,6 +503,12 @@ export const module = {
         var frame = editorFrame.getBoundingClientRect(), port = pane.getBoundingClientRect();
         var scale = frame.width / editorFrame.offsetWidth;
         if (!scale) return;
+        // Size names in screen pixels before measuring their space in the drawing.
+        var nameScale = String(Math.max(1, 1 / scale));
+        var rootStyle = doc.documentElement.style;
+        if (rootStyle.getPropertyValue('--studio-name-scale') !== nameScale) {
+          rootStyle.setProperty('--studio-name-scale', nameScale);
+        }
         var x = port.left + pane.clientLeft, y = port.top + pane.clientTop;
         var left = Math.max(0, (Math.max(0, x) - frame.left) / scale) + 3;
         var paneTop = Math.max(0, (Math.max(0, y) - frame.top) / scale);
@@ -707,7 +713,9 @@ export const module = {
         // A pinned Continue gets no script here. On the page that script lifts its screen over the footer (l3/client/stick.ts).
         '.lg-frame-slot.lg-frame-slot:has([data-lg-pin="bottom"]){z-index:2}';
       style.textContent +=
-        '[data-canvas-name],.studio-canvas-render .studio-container-chip{position:fixed!important;visibility:hidden;opacity:0!important;pointer-events:none!important;z-index:1000;max-width:calc(100vw - 12px);width:max-content;box-sizing:border-box;white-space:normal!important;overflow-wrap:anywhere;left:0;top:0;background:#1B3A5C;color:white;font:600 11px/15px Inter,sans-serif;border-radius:6px;padding:3px 5px}' +
+        '[data-canvas-name],.studio-canvas-render .studio-container-chip{position:fixed!important;visibility:hidden;opacity:0!important;pointer-events:none!important;z-index:1000;max-width:calc(100vw - 12px);width:max-content;box-sizing:border-box;white-space:normal!important;overflow-wrap:anywhere;left:0;top:0;background:#1B3A5C;color:white;font-family:Inter,sans-serif;font-weight:600;' +
+        'font-size:calc(11px * var(--studio-name-scale,1))!important;line-height:calc(15px * var(--studio-name-scale,1))!important;' +
+        'padding:calc(3px * var(--studio-name-scale,1)) calc(5px * var(--studio-name-scale,1))!important;border-radius:calc(6px * var(--studio-name-scale,1))!important}' +
         '.studio-canvas-render:has([data-selection-wrap]) .studio-selected-node{outline:none}' +
         '.studio-canvas-render .studio-choice-selected{outline-color:var(--a-navy,#1B3A5C)!important}' +
         'body>[data-canvas-name]::after{content:attr(aria-label)}' +
