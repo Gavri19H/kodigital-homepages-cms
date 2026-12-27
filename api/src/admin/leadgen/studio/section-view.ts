@@ -85,9 +85,9 @@ ${sectionPanel} #lg-section-form>.form-group>textarea{width:100%;min-height:0;re
 ${sectionPanel} .studio-title-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
 ${sectionPanel} .studio-title-row label:last-child{display:flex;align-items:center;gap:6px}
 ${sectionPanel} [data-timing-inside]:not([aria-current],:has([data-timing-alert])),
-${sectionPanel} [data-insp-tab=Timing]:not([data-one-by-one]) [data-insp-control$=screen-timeline-read-only]>:not(.form-label),
-${sectionPanel} [data-insp-tab=Timing][data-one-by-one] [data-screen-timeline]:not(:has([data-timing-alert])),
-${sectionPanel} [data-insp-tab=Timing][data-one-by-one] [data-timing-rows] :is([data-timing-part]:not(:has([data-timing-alert])),footer,[data-timing-track]){display:none}
+${sectionPanel} [data-insp-tab=Timing] [data-insp-control$=screen-timeline-read-only]>:not(.form-label){display:none}
+${sectionPanel} [data-timing-rows]>div>div{padding:3px 5px;gap:4px;border-radius:6px;font-size:11.5px}
+${sectionPanel} [data-timing-rows]>div>div>span:last-of-type{font-size:10.5px}
 [data-builder-studio] .studio-cell-inspector button.studio-timing-link{display:block;margin:8px 0 0;padding:0;min-height:0;border:0;background:none;color:#2a5d93;font:600 11px/1.45 var(--a-font);text-align:left}
 [data-builder-studio][data-timing-view] [data-insp-entry][data-insp-entry]>.builder-group.builder-group,[data-builder-studio][data-timing-view] [data-insp-live-notice][data-insp-live-notice]:not(:has(:is([data-insp-save-all],[data-insp-save-cancel]):not([hidden]))),[data-builder-studio][data-timing-view] .studio-cell-inspector button[data-timing-open],[data-builder-studio] .studio-cell-inspector button.studio-timing-link[hidden]{display:none}
 [data-builder-studio] .studio-timing-bar{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:8px 12px;border-bottom:1px solid var(--a-line);background:#fff}
@@ -497,6 +497,8 @@ ${studioPanel} details.lg-insp-group:not([open]){box-sizing:border-box;margin:0;
 ${studioPanel} :is([data-look-key],[data-look-preset]):has(>button[data-look-desktop]){row-gap:var(--label-gap)!important}
 ${studioPanel} [data-part-start] [data-look-key]{flex-direction:column;align-items:stretch;gap:var(--label-gap);margin-top:var(--setting-gap)}
 ${studioPanel} [data-part-start] [data-timing-wait]{order:1}
+${studioPanel} [data-part-start]>select{margin-top:var(--label-gap)}
+${studioPanel} [data-part-start]>select+[data-timing-wait]{margin-top:var(--setting-gap)}
 ${studioPanel} [data-part-start] [data-timing-wait] button[data-look-reset]:not([hidden]){order:1;margin-left:auto}
 ${studioPanel} [data-part-start] [role=alert]{flex:auto}
 ${studioPanel} [data-timing-rows] [role=button]{cursor:pointer;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -728,22 +730,19 @@ export const sectionViewScript = String.raw`
     var current = timingTab.querySelector('[data-part-start]');
     if (ref && current && current.activePress && current.dataset.partStart === timingPart) return;
     if (ref && active && active.closest('[data-part-start]')?.dataset.partStart === timingPart) return;
-    var reveal = state.dyn && state.dyn.reveal;
-    timingTab[!!(reveal && reveal.reveal === 'one_by_one') ? 'setAttribute' : 'removeAttribute']('data-one-by-one', '');
     if (!timing || !timeline) return;
     timing.populate(node, timeline);
     var editor = timingTab.querySelector('[data-part-start]');
     if (editor) editor.remove();
-    if (!ref || !inspectorApi.partTiming) {
+    var line = timeline.querySelector('[aria-current="true"]');
+    if (!ref || !line || !inspectorApi.partTiming) {
       if (editor) inspectorApi.renderTimingErrors?.();
       return;
     }
-    var line = timeline.querySelector('[aria-current="true"]');
     editor = document.createElement('div');
     editor.setAttribute('data-part-start', node.question_id);
     editor.dataset.caption = editor.textContent = (window.__studio.partName ? window.__studio.partName(node) : 'Part') + ' starts';
-    if (line && !timingTab.hasAttribute('data-one-by-one')) line.appendChild(editor);
-    else timeline.after(editor);
+    line.appendChild(editor);
     function original() {
       inspectorApi.partTiming(node, editor, function () {
         afterModelChange();
@@ -801,6 +800,13 @@ export const sectionViewScript = String.raw`
     }
     refreshLinks(selectedNode());
   };
+  // The reveal buttons update the draft on click without firing a change event.
+  timingTab.addEventListener('click', function (event) {
+    if (event.target.closest('[data-reveal-parts]')) inspectorApi.refreshMotion();
+  });
+  timingTab.addEventListener('change', function (event) {
+    if (event.target.closest('[data-insp-control$="/gap-between-parts"]')) inspectorApi.refreshMotion();
+  });
   function refresh() {
     var node = selectedNode();
     drawTimeline(node);

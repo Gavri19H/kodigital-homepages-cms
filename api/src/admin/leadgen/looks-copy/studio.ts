@@ -303,8 +303,10 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     const read = (key: string) => (pending && Object.hasOwn(pending, key) ? pending[key] : values?.[key]) ?? grey?.[key];
     const atWidth = (key: string) => (wide ? read(key + "@desktop") : undefined) ?? read(key);
     const start = atWidth("motion.in.start"), wait = atWidth("motion.in.delay_ms");
-    if (start == null && wait == null) return old;
-    return { ...old, start: start ?? old?.start ?? "show",
+    const enter = atWidth("motion.in.type"), duration = atWidth("motion.in.duration_ms");
+    if (start == null && wait == null && enter == null && duration == null) return old;
+    return { ...old, enter: enter ?? old?.enter, durationMs: duration, customTime: duration != null || wait != null,
+      start: start ?? old?.start ?? "show",
       delay_s: wait != null ? wait / 1000 : start === "show" ? 0 : old?.delay_s ?? 0 };
   }
   function isTiming(h: Waiting) {
@@ -334,8 +336,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
   const timingFailures = (list: Waiting[]) => list.filter(h => isTiming(h) && (reasons[id(h)] || retrying.has(id(h))));
   inspector.renderTimingErrors = (errors = timingFailures(all())) => {
     if (!merged) return;
-    // One by one draws the editor outside the timeline. Resolve its current
-    // location on each draw and keep the same Retry button while it has focus.
+    // Resolve the current row on each draw and keep the same Retry button while it has focus.
     const doc = root.ownerDocument;
     const editor = doc.querySelector?.("[data-part-start]");
     const rows = Array.from<any>(doc.querySelectorAll?.("[data-timing-part]") ?? []);
