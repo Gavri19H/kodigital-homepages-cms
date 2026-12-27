@@ -1,9 +1,9 @@
 // L1 (S2-2.1): the look shape in code. Owner: "the sections are, in the CMS logic, a designless card, and the theme
-// define the design language". Table tests for look/shape.ts: every one of the 107 keys (one representative
+// define the design language". Table tests for look/shape.ts: every one of the 255 keys (one representative
 // place.above_after role) gets valid values accepted and invalid ones rejected (range boundaries min, max, min−1,
 // max+1, a fraction for whole numbers, step violations), every colour form, every enum member, the desktop twin,
 // above_after with known and unknown roles, state and motion keys, structure issues, custom_styling per scope, and
-// count = 106. The table is generated from shape.v1.json read here (not from the module), plus hand-written cases.
+// count = 255. The table is generated from shape.v2.json read here (not from the module), plus hand-written cases.
 // `planted`: validators built over a mutated shape (ranges widened; text.weight step removed) must make the table
 // report misses.
 import { existsSync, readFileSync } from "node:fs";
@@ -30,6 +30,7 @@ type Spec = string | Obj;
 interface RawShape {
   phone: { suffix: string };
   colour_roles: string[];
+  field_forms: { frame_markup: Record<string, string[]> };
   values: Record<string, Spec>;
   states: { names: string[]; values: Record<string, Spec> };
   motion: { phases: string[]; values: Record<string, Spec> };
@@ -131,7 +132,7 @@ function samples(spec: Spec, stored = false): Samples {
   throw new Error(`no samples for ${JSON.stringify(spec)}`);
 }
 
-// ---- the 107 keys, enumerated from the raw shape ----
+// ---- the 255 keys, enumerated from the raw shape ----
 
 interface ShapeKey { key: string; spec: Spec; group: string; state?: string; phase?: string; afterRole?: string }
 /** v2: a state value offered only on some states, a motion value only on some phases. */
@@ -186,16 +187,21 @@ KEYS.forEach(({ key, spec: raw }, i) => {
   const { good, bad } = samples(spec);
   const group = key;
   const field = LOOK_SHAPE.field_forms?.indexed_markup.find(f => f.role === role && f.key === key);
-  const where = field?.scope ?? "theme";
+  const frame = RAW.field_forms.frame_markup[role]?.includes(key);
+  const where = frame ? "funnel" : field?.scope ?? "theme";
+  if (frame) for (const scope of ["part", "theme"] as const) {
+    TABLE.push({ group, name: `${key} rejects ${show(good[0])} in ${scope}`,
+      input: one(role, key, good[0]), where: scope, valid: false, path: `${role}.${key}` });
+  }
   for (const v of good) TABLE.push({ group, name: `${key} accepts ${show(v)}`,
     input: one(role, key, field ? { items: { 0: v } } : v), where, valid: true });
   for (const v of bad) TABLE.push({ group, name: `${key} rejects ${show(v)}`,
     input: one(role, key, field ? { items: { 0: v } } : v), where, valid: false, path: `${role}.${key}${field ? ".items.0" : ""}` });
   TABLE.push({ group, name: `${key} rejects null`, input: one(role, key, null), where: "funnel", valid: false, path: `${role}.${key}` });
-  // A width suffix cannot turn a per-item setting into a free value.
+  // A width suffix cannot turn a frame or per-item setting into a free value.
   for (const [suffix, scope] of [["@desktop", "part"], ["@phone", "funnel"]] as const) {
-    TABLE.push({ group, name: `${key}${suffix} ${field ? "rejects" : "accepts"} ${show(good[0])}`,
-      input: one(role, key + suffix, good[0]), where: scope, valid: !field, path: `${role}.${key}${suffix}` });
+    TABLE.push({ group, name: `${key}${suffix} ${field || frame ? "rejects" : "accepts"} ${show(good[0])}`,
+      input: one(role, key + suffix, good[0]), where: scope, valid: !field && !frame, path: `${role}.${key}${suffix}` });
   }
   TABLE.push({ group, name: `${key}@desktop rejects ${show(bad[0])}`, input: one(role, `${key}@desktop`, bad[0]), where: "part", valid: false, path: `${role}.${key}@desktop` });
   TABLE.push({ group, name: `${key}@phone rejects ${show(bad[0])}`, input: one(role, `${key}@phone`, bad[0]), where: "theme", valid: false, path: `${role}.${key}@phone` });
@@ -329,12 +335,12 @@ describe("shape file and constants", () => {
     expect(RAW.colour_roles).toEqual([...FUNNEL_TOKEN_ROLES]);
   });
 
-  it("count = 253 per role (v2; v1 was 107): enumerated keys (one above_after role) = lookKeyCount() = count.total, per group too", () => {
+  it("count = 255 per role (v2; v1 was 107): enumerated keys (one above_after role) = lookKeyCount() = count.total, per group too", () => {
     const keys = new Set(KEYS.map(k => k.key));
     expect(keys.size).toBe(KEYS.length);
-    expect(KEYS).toHaveLength(253);
-    expect(lookKeyCount()).toBe(253);
-    expect(RAW.count.total).toBe(253);
+    expect(KEYS).toHaveLength(255);
+    expect(lookKeyCount()).toBe(255);
+    expect(RAW.count.total).toBe(255);
     const groups: Record<string, number> = {};
     for (const k of KEYS) groups[k.group === "state" ? "states" : k.group] = (groups[k.group === "state" ? "states" : k.group] ?? 0) + 1;
     const { total: _total, ...perGroup } = RAW.count;
