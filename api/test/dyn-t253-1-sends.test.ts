@@ -68,7 +68,7 @@ describe.skipIf(!hasSqlite)("T253.1 What it sends, in two windows", () => {
       const before = await said(h), theirs = await w.there();
       c.is("nothing planted: the store", notTheirs(w.stored(), theirs), "");
       w.swapNewest({ zip: "Here" }); const lost = notTheirs(w.stored(), theirs); c.note(`store: ${lost}`); c.ok("There's version replaced isn't heard", lost !== "");
-      await h.type("One"); const got = await h.press(PRESS.b); c.is("set-up: one save", got.sent.length > 0, true);
+      await h.reload(); await h.type("One"); const got = await h.press(PRESS.b); c.is("set-up: one save, stored", got.sent, SENDS.b(201)); // reloaded first: There has saved since
       c.is("though stored: before the plant", (await look(h.p)).count, 0);
       await h.reload(); await plantLine(h.p);
       const good = await look(h.p); c.is("a right LINE put there", heard(good, "b", before), []);
