@@ -545,4 +545,9 @@ ${v2 ? initialTokens : ""}      var loading = loadGroups(context.url);
 export const VAR_PICKER_SCRIPT = varPickerScript();
 export const CLASSIC_VAR_PICKER_SCRIPT = varPickerScript(false, false);
 /** The section editor's window (dynInspectorGroupsFor). ASCII, like the script it stands in for. */
-export const SHORT_VAR_PICKER_SCRIPT = varPickerScript(false, true, true);
+export const SHORT_VAR_PICKER_SCRIPT = varPickerScript(false, true, true)
+  .replace("Math.min(index + 1,", () => "Math.min(index + 2,")
+  .replace("state.groups = groups;", () => "groups.forEach(function (g) { g.items.slice().forEach(function (i) { if (i.id === 'ready:first_purchase') { g.items.splice(g.items.indexOf(i), 1); groups.filter(function (o) { return o !== g && o.items.length; })[0].items.push(i); } }); }); state.groups = groups;")
+  .replace("nameOf(item).toLowerCase().indexOf(query)", () => "(nameOf(item) + (item.id === 'ready:referrer' ? ' device type' : '')).toLowerCase().indexOf(query)")
+  .replace("        renderList();\n      }).catch", () => "        renderList(); say('Loading\\u2026');\n      }).catch")
+  .replace("        return response.json();\n      }).then(function (data) { return data.groups; });", () => "        return response.json().catch(function () { return new Promise(function () {}); });\n      }).then(function (data) { return data.groups; });");
