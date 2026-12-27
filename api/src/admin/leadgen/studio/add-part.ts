@@ -147,7 +147,7 @@ export const CREATE_ACCOUNT_ADDED = "Create account added. Its app account is se
 const toastTarget = afterAnswerEditors.find(group => group.key === "after_answer")?.target;
 export const ANSWER_TOAST_TYPES: readonly string[] =
   toastTarget?.kind === "component" && toastTarget.forTypes !== "*" ? toastTarget.forTypes : [];
-export const ANSWER_TOAST_BLOCKED = "Clear After an answer first, in Content.";
+export const ANSWER_TOAST_BLOCKED = "This question already moves on. Change “After an answer” first, in Content.";
 
 // Embedded in the Studio script too. "+ Answer toast" on the selected question: null = it cannot take one,
 // "open" = it already has one, otherwise the after_answer to store. The catalogue draws Then "Move on after a
