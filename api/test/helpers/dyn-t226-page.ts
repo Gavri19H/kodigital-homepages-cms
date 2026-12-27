@@ -189,8 +189,8 @@ export interface Visit { there: boolean; soon: number; before: number; before6?:
 export async function visit(w: World, one: One, width: number, o: { far?: boolean; long?: boolean; fault?: "shown" | "late" } = {}): Promise<Visit> {
   const p = await w.s.open(width, 844) as Tab, sel = `[data-question-id="${one.q}"],[data-lg-dyn-id="${one.q}"]`;
   await p.context().addInitScript(`(()=>{const sel=${N(sel)},W=window,far=${!!o.far},fault=${N(o.fault ?? "")};W.__t={marks:[],eye:null,head:null,ready:null};
-    // "As long as nobody scrolls": the page puts the cursor into a date field by itself, and the browser would scroll down to it.
-    if(far){const put=HTMLElement.prototype.focus;HTMLElement.prototype.focus=function(o){return put.call(this,{...o,preventScroll:true})}}
+    // "As long as nobody scrolls": the page puts the cursor into a date field by itself, and Chromium scrolls down to it in spite of preventScroll.
+    if(far){const put=HTMLElement.prototype.focus;HTMLElement.prototype.focus=function(o){return this.type==="date"?undefined:put.call(this,o)}}
     const outer=()=>[...document.querySelectorAll(sel)].find(e=>!e.parentElement.closest(sel));
     const top=()=>W.__t.top??document.querySelector('[data-question-id="${one.head}"],[data-lg-dyn-id="${one.head}"]');
     W.__sight=e=>{let o=1;for(let a=e;a;a=a.parentElement){const s=getComputedStyle(a);if(s.display==="none")return 0;o*=+s.opacity}return getComputedStyle(e).visibility==="visible"?o:0};W.__outer=outer;
