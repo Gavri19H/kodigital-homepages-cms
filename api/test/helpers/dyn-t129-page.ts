@@ -39,6 +39,8 @@ export const C: Record<string, Obj> = {
   Post: { id: id(9), name: "Post", kind: "web", web: web("https://post.example/in") },
 };
 export const KIND: Record<string, string> = { Pine: "Amplitude", Fern: "Facebook", Moss: "Google Analytics", Adler: "Google Ads", Lime: "AppLovin", Loom: "Loops", Oak: "App account", Rose: "Pixel", Post: "Web address" };
+/** What the App account's one call sends: too long for one line at either width. */
+export const SENDS = ["email", "name", "referralCode", ...Array.from({ length: 24 }, (_, i) => "sampleField" + (i + 1))];
 const labelCell = (event: string) => ({ key: "ads-" + event, connector_id: C.Adler!.id, event, rules: {}, fields: [{ name: "transaction_id", source: { event: "event_id" } }] });
 
 const EYES = String.raw`window.T129 = (() => {
@@ -102,7 +104,7 @@ export interface World {
   writes: { method: string; path: string; body: Obj | null }[]; answer: { to: RegExp; as: Reply; times: number } | null; hold: RegExp | null; held: { path: string; go(): void }[];
   asked: string[]; stored(quote?: number): Obj; raw(quote?: number): string; keys(owner?: string): { owner_id: string; key_name: string; last4: string }[]; window(): Promise<Page>; close(): Promise<void>;
 }
-export interface Options { have?: string[]; older?: boolean; fixture?: boolean; keys?: Record<string, string>; rename?: Record<string, string>; ads?: boolean }
+export interface Options { have?: string[]; older?: boolean; fixture?: boolean; keys?: Record<string, string>; rename?: Record<string, string> }
 
 export async function startWorld(width: number, o: Options = {}): Promise<World> {
   const kit = await openKit({ seedOffers: !!o.fixture }), db = kit.database;
@@ -117,7 +119,8 @@ export async function startWorld(width: number, o: Options = {}): Promise<World>
   await kit.send("PUT", `/variants/${q.funnels[0].variants[0].public_id}`, { pages: [{ slots: [{ kind: "fixed", section_id: details }] }] });
   await (o.older ? markOlderEngine : markNewerEngine)(db, funnel);
   const have = (o.have ?? []).map(n => ({ ...structuredClone(C[n]!), name: o.rename?.[n] ?? n }));
-  const plan = o.have?.includes("Adler") ? [{ moment: "purchase", cells: [labelCell("First"), labelCell("Second")] }] : [];
+  const plan: Obj[] = o.have?.includes("Adler") ? [{ moment: "purchase", cells: [labelCell("First"), labelCell("Second")] }] : [];
+  if (o.have?.includes("Oak")) plan.push({ moment: "email_given", cells: [{ key: "oak-register", connector_id: C.Oak!.id, event: "", op: "register", rules: { require: ["email"] }, fields: SENDS.map(name => ({ name, source: { const: name } })) }] });
   if (have.length) db.prepare("INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, 'connectors', ?)").run(num, JSON.stringify({ v: 1, connectors: have, plan, secret_answers: [] }));
   for (const [n, v] of Object.entries(o.keys ?? {})) await vaultPut(kit.env.DB, kit.env as never, { kind: "connector", id: C[n]!.id }, n === "Fern" ? "capi_token" : "api_key", v);
   addSite(db as never, "sample", "Example", "finance"); db.prepare("INSERT INTO domains (site_id, hostname, status) VALUES ('sample', 'sample.example', 'active')").run();

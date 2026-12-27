@@ -54,7 +54,7 @@ for (const width of [1280, 390]) describe(`${width}px`, () => {
   }));
   it("T129 pair 2 a refusal and a second row pressed: one row open at most, nothing typed is lost silently", { timeout: 60_000 }, () => inWorld(width, { have: ["Pine"] }, async (w, page) => {
     await add(page, "Web address"); await set(page, /^name$/i, "Post"); await set(page, /^address$/i, "http://post.example/in"); await store(page); await message(page, LINES.https); await openRow(w, "Pine").catch(() => {}); await page.waitForTimeout(300);
-    expect(await js<number>(page, `T129.q("input").filter(e => /^name$/i.test(T129.nameOf(e))).length`)).toBeLessThanOrEqual(1); expect([...await kept(page, "Post"), ...w.asked.length ? ["asked"] : []].filter(t => t !== "asked").length === 0 || w.asked.length > 0, "Post stands there or was asked about").toBe(true); expect(w.stored().connectors.length).toBe(1);
+    expect(await js<number>(page, `T129.q("input").filter(e => /^name$/i.test(T129.nameOf(e))).length`)).toBeLessThanOrEqual(1); if (!w.asked.length) expect(await kept(page, "Post"), "Post stands there or was asked about").toEqual([]); expect(w.stored().connectors.length).toBe(1);
   }));
   it("T129 pair 4 a late answer: what was typed since stays, the first Save is stored", { timeout: 60_000 }, () => inWorld(width, { have: ["Pine", "Fern"] }, async (w, page) => {
     await opened(w, "Fern"); await set(page, /^name$/i, "First"); w.hold = AREA; await store(page); await until(page, () => w.held.length, n => n > 0); if (!await isOpen(page)) await opened({ ...w, names: ["Pine", "First"] } as World, "Pine"); await set(page, /^name$/i, "Later"); await release(w, page);
