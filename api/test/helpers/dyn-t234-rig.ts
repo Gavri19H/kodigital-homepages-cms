@@ -1,6 +1,7 @@
 // @ts-nocheck -- parts of it run inside the page, and this build has no DOM types; the exports are typed for the tests.
 // T234: Launch, Activation as a person sees it (over the T117 world), a second window ("there") and a cut answer.
-// Everything on the screen is found by its visible words and its place; a site's row = from its name down to the next site's name.
+// Everything on the screen is found by its visible words and its place; an element belongs to the site its own label names,
+// else to the one whose name alone stands with it in the smallest box around both, else to the nearest name above it.
 import type { Page } from "playwright";
 import { EDITOR, pick, settle, startWorld, type World } from "./dyn-t117-editor";
 
@@ -10,7 +11,8 @@ export type Site = "East" | "West";
 /** What is stored of a site: on or off, address, Analytics ID, and the raw line for "exactly". */
 export interface Stored { on: boolean; address: string; id: string; raw: string }
 export interface Change { on?: boolean; address?: string; id?: string }
-export interface Sent { method: string; path: string; body: string; status: number }
+/** `tag`: the If-Match header it went out with, only to read in a report. */
+export interface Sent { method: string; path: string; body: string; status: number; tag: string }
 export interface Rig {
   w: World; page: Page; sent: Sent[]; questions: string[];
   stored(site: Site): Stored; send(site: Site, change: Change): Promise<void>;
@@ -21,7 +23,7 @@ export interface Rig {
   reload(): Promise<void>; close(): Promise<void>;
 }
 
-const EYES = String.raw`window.T234 = (() => {
+export const EYES = String.raw`window.T234 = (() => {
   const S = ["East", "West"];
   const seen = e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && r.width > 1 && r.height > 1 && s.clipPath !== "inset(50%)"; };
   const own = e => [...e.childNodes].filter(n => n.nodeType === 3).map(n => n.data).join(" ").replace(/[▸▾›]/g, " ").replace(/\s+/g, " ").trim();
@@ -29,14 +31,19 @@ const EYES = String.raw`window.T234 = (() => {
   const box = e => { const g = document.createRange(); g.selectNodeContents(e); const a = g.getBoundingClientRect(); return a.height ? a : e.getBoundingClientRect(); };
   const NAMES = () => window.T234names || {};
   const head = site => [...root().querySelectorAll("*")].filter(e => seen(e) && !e.closest("option, select, svg, output, a") && own(e) === (NAMES()[site] || site)).sort((a, b) => box(a).top - box(b).top)[0];
-  // From the site's name down to the next site's name.
-  const range = site => { const h = head(site); if (!h) return null; const top = box(h).top - 6; const next = S.map(head).filter(n => n && n !== h).map(n => box(n).top - 6).filter(t => t > top + 8).sort((a, b) => a - b)[0]; return { top, bottom: next ?? 1e9 }; };
-  const inside = (e, site) => { const r = range(site); if (!r) return false; const b = e.getBoundingClientRect(), m = b.top + b.height / 2; return m >= r.top && m < r.bottom; };
   const names = e => { const L = [e.getAttribute("aria-label"), e.title, e.placeholder, ...[...(e.labels || [])].map(l => l.innerText)]; for (const id of (e.getAttribute("aria-labelledby") || "").split(" ")) if (id) L.push(document.getElementById(id)?.innerText);
     return L.filter(Boolean).map(t => t.replace(/\s+/g, " ").trim()); };
   const before = e => { for (let p = e, i = 0; p && i < 3 && p !== root(); p = p.parentElement, i++) { let s = p.previousSibling; while (s && !(s.textContent || "").trim()) s = s.previousSibling; if (s) return s.textContent.replace(/\s+/g, " ").trim(); } return ""; };
-  const other = (t, site) => S.some(s => s !== site && new RegExp("\\b" + s + "\\b").test(t));
-  const field = (site, word) => [...root().querySelectorAll("input:not([type=hidden]):not([type=checkbox]):not([type=radio]), textarea")].filter(e => { if (!seen(e)) return false; const N = names(e); return [...N, before(e)].some(t => t.startsWith(word)) && !N.some(t => other(t, site)) && (N.some(t => new RegExp("\\b" + site + "\\b").test(t)) || inside(e, site)); })[0];
+  const nm = s => NAMES()[s] || s, word1 = (t, s) => new RegExp("\\b" + nm(s) + "\\b").test(t);
+  const heads = p => [...p.querySelectorAll("*")].filter(x => S.some(s => own(x) === nm(s)) && seen(x) && !x.closest("option, select, svg, output, a"));
+  const siteOf = e => {
+    const N = names(e), by = S.filter(s => N.some(t => word1(t, s))); if (by.length === 1) return by[0];
+    for (let p = e; p && root().contains(p); p = p.parentElement) { const H = heads(p), has = S.filter(s => H.some(x => own(x) === nm(s))); if (has.length === 1) return has[0]; if (has.length > 1) break; }
+    const b = e.getBoundingClientRect(), m = b.top + b.height / 2, H = heads(root()).filter(x => box(x).top - 6 <= m).sort((a, c) => box(c).top - box(a).top)[0];
+    return H && root().contains(e) ? S.find(s => own(H) === nm(s)) : "";
+  };
+  const inside = (e, site) => siteOf(e) === site;
+  const field = (site, word) => [...root().querySelectorAll("input:not([type=hidden]):not([type=checkbox]):not([type=radio]), textarea")].filter(e => { if (!seen(e)) return false; const N = names(e); return [...N, before(e)].some(t => t.startsWith(word)) && inside(e, site); })[0];
   const toggle = site => [...root().querySelectorAll("input[type=checkbox], [role=switch], [role=checkbox]")].filter(e => (seen(e) || e.closest("label") && seen(e.closest("label"))) && inside(e, site))[0];
   const button = (site, word) => [...root().querySelectorAll("button, [role=button]")].filter(e => seen(e) && inside(e, site) && e.innerText.replace(/\s+/g, " ").trim() === word)[0];
   const is = e => e.type === "checkbox" ? e.checked : (e.getAttribute("aria-checked") || e.getAttribute("aria-pressed")) === "true";
@@ -44,13 +51,17 @@ const EYES = String.raw`window.T234 = (() => {
   const says = re => [...document.querySelectorAll("body *")].filter(e => seen(e) && !e.closest("script, style, option") && re.test(own(e)));
   const lines = site => root() && [...root().querySelectorAll("*")].filter(e => seen(e) && !e.closest("script, style, option, svg") && own(e) && inside(e, site)).map(own);
   const red = () => [...document.querySelectorAll("body *")].filter(e => seen(e) && own(e) && !e.closest("script, style, option, button") && (() => { const c = getComputedStyle(e).color.match(/[0-9.]+/g).map(Number); return c[0] > 140 && c[1] < 90 && c[2] < 90; })()).map(own);
-  return { seen, own, root, box, head, range, inside, field, toggle, button, is, mark, says, lines, red };
+  return { seen, own, root, box, head, siteOf, inside, field, toggle, button, is, mark, says, lines, red };
 })();
 (() => { const real = window.fetch; window.fetch = async function (input, init) {
   const method = String(init?.method || input?.method || "GET").toUpperCase(), url = String(input?.url || input), answer = await real.apply(this, arguments);
   if (!window.__t234cut || method === "GET" || /preview|check|validate|compare|\/plan\b/i.test(url)) return answer;
-  window.__t234cut = false; window.__t234was = method + " " + url + " " + answer.status; const all = await answer.text();
-  return new Response(new ReadableStream({ start(c) { c.enqueue(new Uint8Array([123])); setTimeout(() => c.error(new TypeError("network error")), 30); } }), { status: 200, headers: { "content-type": "application/json", "content-length": String(all.length || 2) } });
+  window.__t234cut = false; const all = await answer.arrayBuffer(); window.__t234was = method + " " + url + " " + answer.status; // stored: the whole answer was here
+  // Head, content-length and one byte arrive, then the connection breaks; dyn-t234-1-second compares it with a really cut answer.
+  let n = 0; const head = new Headers(answer.headers); head.set("content-length", String(Math.max(2, all.byteLength)));
+  const cut = new Response(new ReadableStream({ pull(c) { if (!n++) c.enqueue(new Uint8Array(all.slice(0, 1))); else return new Promise(go => setTimeout(() => { c.error(new TypeError("network error")); go(); }, 30)); } }, { highWaterMark: 0 }), { status: 200, headers: head });
+  for (const [k, v] of Object.entries({ url: answer.url, type: answer.type, redirected: answer.redirected })) Object.defineProperty(cut, k, { value: v });
+  return cut;
 }; })();`;
 
 const CHANGES = /^\s*(insert|update|delete|replace)\b/i;
@@ -131,7 +142,7 @@ export async function save(r: Rig, site: Site, o: { cut?: boolean } = {}): Promi
       await anyway.click(); pressed++; quiet = Date.now(); await anyway.waitFor({ state: "hidden", timeout: 3000 }).catch(() => {}); continue;
     }
     const L = r.sent.slice(from), now = L.map(s => s.status).join(); if (now !== was) { was = now; quiet = Date.now(); }
-    if (L.length && L.every(s => s.status) && Date.now() - quiet > 900) break;
+    if (L.length && L.every(s => s.status) && Date.now() - quiet > 1400) break;
     await page.waitForTimeout(100);
   }
   if (r.sent.length === from) throw new Error(`Save in ${site}'s row sent nothing in 15 s; questions ${JSON.stringify(r.questions)}; ${await words(page)}`);
@@ -139,8 +150,8 @@ export async function save(r: Rig, site: Site, o: { cut?: boolean } = {}): Promi
   await settle(page); return r.sent.slice(from);
 }
 
-/** Under which name the store keeps the Analytics ID; learned from the page itself when this one isn't it. */
-let KEY = "ga4_measurement_id";
+/** Under which name the store keeps the Analytics ID: proven by run 52148622597, stored under it the box shows G-OLD. */
+const KEY = "ga4_measurement_id";
 /** The helper's own send: the site as stored, with only `change` in it. */
 async function sendSite(w: World, site: Site, change: Change, raw: string): Promise<void> {
   const x = JSON.parse(raw) as { enabled: number; slug: string | null; more: string | null } | null, more = JSON.parse(x?.more ?? "null") as Record<string, unknown> | null;
@@ -154,7 +165,7 @@ export async function startRig(width: number): Promise<Rig> {
   listen(w.kit.env, async () => { const go = before; before = null; if (go) await go(); });
   await page.addInitScript({ content: EYES });
   page.on("request", q => { const at = new URL(q.url()), path = at.pathname + at.search; if (at.origin !== EDITOR || q.method() === "GET" || /preview|check|validate|compare|\/plan\b/i.test(path)) return;
-    const s = { method: q.method(), path, body: q.postData() ?? "", status: 0 }; sent.push(s); byRequest.set(q, s); });
+    const s = { method: q.method(), path, body: q.postData() ?? "", status: 0, tag: q.headers()["if-match"] ?? "" }; sent.push(s); byRequest.set(q, s); });
   page.on("response", a => { const s = byRequest.get(a.request()); if (s) s.status = a.status(); });
   const raw = (site: Site) => db.prepare("SELECT enabled, slug, settings_overrides_json AS more FROM leadgen_site_quotes WHERE site_id = ?").get(site.toLowerCase()) as { enabled: number; slug: string | null; more: string | null } | undefined;
   const r: Rig = {
@@ -169,12 +180,7 @@ export async function startRig(width: number): Promise<Rig> {
   await r.send("East", { on: true, address: "join", id: "G-OLD" });
   const now = r.stored("East"); if (!now.on || now.address !== "join" || now.id !== "G-OLD") throw new Error("set-up: East is not On at join with G-OLD: " + now.raw);
   await r.reload();
-  if ((await shown(page, "East")).id !== "G-OLD") { // the store keeps it under another name: the page itself shows which
-    await set(page, "East", { id: "G-LEARN" }); await save(r, "East"); const more = JSON.parse(JSON.parse(r.stored("East").raw).more ?? "{}") as Record<string, unknown>;
-    const key = Object.keys(more).find(k => more[k] === "G-LEARN"); process.stdout.write(`\n[T234 the store's name for Analytics ID] ${key} in ${JSON.stringify(more)}\n`);
-    if (!key) throw new Error("set-up: the page stores no Analytics ID: " + r.stored("East").raw + "; sent " + JSON.stringify(sent));
-    KEY = key; db.prepare("UPDATE leadgen_site_quotes SET settings_overrides_json = ? WHERE site_id = 'east'").run(JSON.stringify({ [KEY]: "G-OLD" })); await r.reload();
-  }
+  const first = await shown(page, "East"); if (!first.on || first.address !== "join" || first.id !== "G-OLD") throw new Error("set-up: the page doesn't show East as stored: " + JSON.stringify(first) + "; stored " + r.stored("East").raw);
   sent.length = 0; r.questions.length = 0; return r;
 }
 /** A picture for the hand of the reader, only on GitHub. */
