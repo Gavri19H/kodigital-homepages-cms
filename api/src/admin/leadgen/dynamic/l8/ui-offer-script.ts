@@ -713,7 +713,7 @@ ${searchIds ? `      pair.querySelector('[data-l8-price-plan]').textContent = pr
     return targets;
   }
 
-  function clearIssues() {
+  function clearIssues() {${searchIds ? "\n    form.openIssues = [];" : ""}
     all(form, '[aria-errormessage]').forEach(function (target) {
       var note = document.getElementById(target.getAttribute('aria-errormessage'));
       if (!note || !note.classList.contains('l8-issue')) return;
@@ -723,9 +723,9 @@ ${searchIds ? `      pair.querySelector('[data-l8-price-plan]').textContent = pr
     });
     status.setAttribute('role', 'status'); status.classList.remove('form-error');
   }
-  function showIssues(issues) {
+  function showIssues(issues${searchIds ? ", hosted" : ""}) {
     var summary = issues.length > 1 ? [issues.length + ' issues to fix.'] : [];
-    var first;
+    var first;${searchIds ? " var firstTarget;" : ""}
     issues.forEach(function (issue, index) {
       var target = issue.target;${searchIds ? `
       if (target && form.contains(target)) {
@@ -761,11 +761,11 @@ ${searchIds ? `      pair.querySelector('[data-l8-price-plan]').textContent = pr
         target.setAttribute('aria-errormessage', noteId);
       }
       note.textContent += (note.textContent ? ' ' : '') + issue.message;
-      if (!first) first = isControl${searchIds ? " && target.type !== 'hidden' && !target.matches('select:has(+[data-choice-bar])')" : ""} ? target : note;
-    });
+      ${searchIds ? "if (!first) { first = note; firstTarget = target; }" : "if (!first) first = isControl ? target : note;"}
+    });${searchIds ? "\n    if (first) placeIssue(firstTarget, first);\n    if (hosted) return;" : ""}
     status.setAttribute('role', 'alert'); status.classList.add('form-error');
     status.textContent = summary.join(' ');
-    (first || status).scrollIntoView({ block: 'center' });
+    ${searchIds ? "if (!first) status" : "(first || status)"}.scrollIntoView({ block: 'center' });
   }
 
   // Duplicate validates the saved document, even if rows have since been removed from the draft.
