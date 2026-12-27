@@ -134,7 +134,7 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
     });
     it(`T234 lost S3 lost, refused, Deactivate, then ${way}`, async () => {
       r = await startRig(width); await lostThenRefused(); const d = await deactivate("West"); print("S3", d); cameOff(d, JSON.stringify(d));
-      expect.soft((await unsure()).all, "the line goes").toBe(0); lets(await leave(way), JSON.stringify(d));
+      expect.soft((await unsure()).all, "the line goes").toBe(0); await set(r.page, "West", { address: "" }); lets(await leave(way), "Address put back; " + JSON.stringify(d));
     });
   }
   for (const emptied of [false, true]) it(`T234 lost S4 lost, refused, switched back to Off${emptied ? ", Address emptied" : ""}, SAVE`, async () => {
@@ -153,6 +153,7 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
     expect.soft([line.all, line.west], `'${UNSURE}' stays. ${saw}`).toEqual([1, 1]); expect.soft(line.off, `beside West's buttons (px). ${saw}`).toBeLessThan(40);
     const x = await leave("reload"); asks(x, saw); if (!x.here) return;
     const two = await deactivate("West"); print(`S6 ${how}, second`, two); cameOff(two, JSON.stringify(two)); expect.soft((await unsure()).all, "the line goes").toBe(0);
+    await set(r.page, "West", { address: "" }); lets(await leave("reload"), "Address put back; " + JSON.stringify(two));
   });
 
   for (const site of ["East", "West"] as Site[]) for (const how of ["before the server", "stored"] as const) for (const typed of [false, true]) it(`T234 lost R2 ${site}, the switch-on cut off (${how})${typed ? ", Address and Analytics ID changed" : ""}, then switched off`, async () => {
