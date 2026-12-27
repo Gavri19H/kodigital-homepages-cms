@@ -116,7 +116,7 @@ describe("V2-4: Scratch card › Saved as › Unlock… lists the rules that rea
       ${own}
       function selectedNode() { return state.content.components[0]; }
       inspectorApi.select(selectedNode());
-    }());`, { document, window: viewport, matchMedia, fetch, setTimeout,
+    }());`, { document, window: viewport, matchMedia, fetch, setTimeout, MutationObserver: class { observe() {} disconnect() {} },
       selectComponent() {}, deleteSelectedWithUndo() {}, afterModelChange() {}, computeIssues() {}, studioMeta: { types: {} },
     });
     const panel = document.querySelector(`[data-insp-entry="${entry}"]`)!;
