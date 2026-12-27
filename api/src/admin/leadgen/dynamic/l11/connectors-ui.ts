@@ -942,12 +942,11 @@ ${ISSUES_TEXT}${full ? "\n" + ROWS_WORDS : ""}
       showStatus('Unsaved changes');
       return;
     }
-    var version = repeat ? Promise.resolve(unconfirmed.tag) : lostFields.size ? Promise.resolve() : matchTag(savedArea);
+    var version = repeat ? Promise.resolve(unconfirmed.tag) : possibleTags();
     ` : ""}var localIds = submitted.connectors.map(function (connector) { return connector.id; }).filter(function (id) { return freshKeys.has(id); });
     var quote = encodeURIComponent(panel.getAttribute('data-quote-public-id'));
     var request = ${full ? String.raw`version.then(function (tag) {
-      var headers = { 'Content-Type': 'application/json' };
-      if (tag) headers['If-Match'] = tag;
+      var headers = { 'Content-Type': 'application/json', 'If-Match': tag };
       unconfirmed = { body: body, tag: tag };
       return saveFetch('/api/admin/leadgen/dyn/l11/quotes/' + quote + '/connectors', {
         method: 'PUT', credentials: 'same-origin', headers: headers, body: body
