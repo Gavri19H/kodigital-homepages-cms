@@ -711,7 +711,7 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder] .lg-board-shell .lg-col-shared :is(.lg-col-tag,.lg-col-meta:empty){display:none}
 [data-builder] .lg-board-shell .lg-col-shared .lg-page-card{padding:0;border:0}
 [data-builder] .lg-board-shell .lg-col-head{padding:8px}
-[data-builder] .lg-board-shell .lg-col-title{font-size:13px;font-weight:700}
+[data-builder] .lg-board-shell .lg-col-title{font-size:13px;font-weight:700}[data-builder] .lg-board-shell [data-funnel-name]:focus-visible{outline-offset:2px!important}
 [data-builder] .lg-board-shell :is(.lg-col-meta,.lg-col-actions){margin-top:6px;gap:5px}
 [data-builder] .lg-board-shell :is(.lg-pickchip,.lg-badge-ab,.lg-badge-default){font:600 11px/1.45 var(--a-font);padding:2px 8px;border-radius:999px;text-transform:none;letter-spacing:0}
 [data-builder] .lg-board-shell :is(.lg-badge-ab,.lg-badge-default){color:var(--a-navy);background:var(--a-tint)}

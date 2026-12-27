@@ -5952,8 +5952,13 @@ ${inspectorHost ? `  root.addEventListener('focusout', function () { typedIn = n
   }
   function refreshBoard(${inspectorHost ? "renewal, savedPages, renamed" : ""}) {${inspectorHost ? `
     // A renewal that a later one replaced, or that would wipe typed values, leaves the board as it stands.
-    var startedAt = pageEpoch;
-    function waits() { return startedAt !== pageEpoch || !!renamed && nameHeld() || !!renewal && (renewal !== boardRenewals || holdBoard()); }
+    // So does a read that a later one overtook: the board only ever gets newer.
+    var startedAt = pageEpoch, namesAt = nameEpoch, read = ++boardReads;
+    function waits() {
+      return startedAt !== pageEpoch || !renewal && read < boardDrawn ||
+        !!renamed && (nameHeld() || namesAt !== nameEpoch && read < boardReads) ||
+        !!renewal && (renewal !== boardRenewals || holdBoard() || holdNames());
+    }
     // A renewal that got no board never reloads by itself: the page may hold other work. Coming back to the board tries again.
     function failed() {
       if (renewal && (heldPages || hasPageConflict())) {
@@ -5968,6 +5973,7 @@ ${inspectorHost ? `  root.addEventListener('focusout', function () { typedIn = n
         showInlineErr(null, 'Board not refreshed. Check your changes before reloading.');
         return;
       }
+      if (!renewal && read < boardReads) { return; }
       if (!renewal) { window.location.reload(); return; }
       window.__lgBoardOld = true;
       if (boardShown()) { sayHeld('Reload', true); }
@@ -6010,12 +6016,16 @@ ${inspectorHost ? `  root.addEventListener('focusout', function () { typedIn = n
     return ${inspectorHost ? "(savedPages ? saveFetch : fetch)" : "fetch"}(window.location.href, { credentials: 'same-origin', headers: { 'Accept': 'text/html' } })
       .then(function (r) { return r.ok ? r.text() : null; })
       .then(function (html) {
-        ${inspectorHost ? "if (waits()) { return; }\n        " : ""}if (html === null) { ${inspectorHost ? "failed()" : "window.location.reload()"}; return; }
+        ${inspectorHost ? `if (waits()) { return; }
+        // Begun before a name was stored: its answer may hold the old name and tag, so the board is asked for again.
+        if (namesAt !== nameEpoch || read < boardDrawn) { return refreshBoard(renewal, savedPages, renamed); }
+        ` : ""}if (html === null) { ${inspectorHost ? "failed()" : "window.location.reload()"}; return; }
         var doc = new DOMParser().parseFromString(html, 'text/html');
         var fresh = doc.querySelector('[data-panel="builder"]');
         if (!fresh${inspectorHost ? " || (savedPages && !Array.isArray(readBoardBlob(fresh.querySelector('#lg-board-data')).funnels))" : ""}) { ${inspectorHost ? "failed()" : "window.location.reload()"}; return; }
-        panel.parentNode.replaceChild(document.importNode(fresh, true), panel);
-        ${inspectorHost ? "var previous = BOARD.funnels;\n        " : ""}rebindBoardRefs();${inspectorHost ? `
+        ${inspectorHost ? `panel = document.querySelector('[data-panel="builder"]');
+        ` : ""}panel.parentNode.replaceChild(document.importNode(fresh, true), panel);
+        ${inspectorHost ? "boardDrawn = read;\n        var previous = BOARD.funnels;\n        " : ""}rebindBoardRefs();${inspectorHost ? `
         restoreDrafts(previous);
         restoreNames();
         var renewed = window.__lgBoardRenewed;
@@ -6065,7 +6075,7 @@ ${inspectorHost ? `  root.addEventListener('focusout', function () { typedIn = n
 ${inspectorHost ? `  // A saved activity (Screens, Name) brings another section library. The board is drawn again when that Save is over, or, if
   // the operator has gone on to another tab, when they come back; until then the old one takes no press (board-ab-editor.ts).
   // Typed values that are not stored yet hold it back too, and one line says which.
-  var boardRenewals = 0, boardTimer = 0;
+  var boardRenewals = 0, boardTimer = 0, boardReads = 0, boardDrawn = 0;
   function boardShown() { return document.querySelector('.lg-qtab.active[data-tab="builder"]') !== null; }
   function boardDraft() {
     function open(el) { return !!el && !el.hidden && (' ' + el.className + ' ').indexOf(' lg-hidden ') === -1; }
@@ -6121,6 +6131,16 @@ ${inspectorHost ? `  // A saved activity (Screens, Name) brings another section 
     boardTimer = window.setTimeout(window.__lgRenewBoard, 200);
     return true;
   }
+  // A name that is open, on its way or refused holds the renewal back too, but the board stays in use. Only the page is
+  // asked again; the server is not asked before every name is stored or taken back.
+  function holdNames() {
+    if (!nameHeld()) { return false; }
+    window.__lgBoardRenewed = null;
+    if (shell) { [shell].concat(Array.from(shell.children)).forEach(function (el) { el.removeAttribute('inert'); }); }
+    window.clearTimeout(boardTimer);
+    boardTimer = window.setTimeout(window.__lgRenewBoard, 200);
+    return true;
+  }
   window.__lgRenewBoard = function () {
     window.clearTimeout(boardTimer);
     window.__lgBoardRenewal = true;
@@ -6128,7 +6148,7 @@ ${inspectorHost ? `  // A saved activity (Screens, Name) brings another section 
     if (save && save.disabled) { boardTimer = window.setTimeout(window.__lgRenewBoard, 100); return; }
     window.__lgBoardOld = !boardShown();
     if (window.__lgBoardOld) { sayHeld(''); return; }
-    if (!holdBoard()) { refreshBoard(++boardRenewals); }
+    if (!holdBoard() && !holdNames()) { refreshBoard(++boardRenewals); }
   };
 ` : ""}  function reloadPage(${inspectorHost ? "savedPages, renamed" : ""}) { ${inspectorHost ? `if (window.__lgBoardRenewal) {
       // Settings close with their save; while something else holds the old board they stay open in their tab.
@@ -8740,7 +8760,7 @@ function boardPlacementScript(): string {
     edit: renderChipEdit(["a", "b"].map(section_id => ({ section_id, section_name: "" })), "draft") });
   return `
   ${SAVE_FETCH}
-  var names = {}, sendingPages = false, heldPages = null, pageEpoch = 0, temporarySlot = 0, retryFocus = false;
+  var names = {}, nameEpoch = 0, sendingPages = false, heldPages = null, pageEpoch = 0, temporarySlot = 0, retryFocus = false;
   var drawingPages = false, waitingSections = [], placementFailures = 0;
   function hasPageConflict() {
     return (BOARD.funnels || []).some(function (f) { return f.pagesConflict; });
@@ -9003,6 +9023,7 @@ function boardPlacementScript(): string {
       if (stale) {
         clearInlineErrs();
         var alertRow = pageAlert(placementColumn(f), pageConflict);
+        nameLines();
         if (!finishDialog && alertRow.scrollIntoView) alertRow.scrollIntoView({ block: 'nearest' });
       } else if (!finishDialog) {
         if (conflict) showInlineErr(placementColumn(f), msg);
@@ -9066,14 +9087,33 @@ function boardPlacementScript(): string {
   function showName(pub, text, line) {
     var col = placementColumn({ public_id: pub });
     if (!col) return;
-    var el = col.querySelector('[data-funnel-name]'), old = col.querySelector('[data-name-refusal]');
+    var el = col.querySelector('[data-funnel-name]');
     if (el.getAttribute('data-editing') !== '1') el.title = el.textContent = text;
-    if (old) old.remove();
-    if (!line) return;
-    var row = pageAlert(col, line);
+    return nameLine(col, line);
+  }
+  // One sentence stands once in a column: while its pages say it, the name's own line isn't drawn.
+  function nameLine(col, line) {
+    var row = col.querySelector('[data-name-refusal]');
+    var said = line === pageConflict && Array.from(col.querySelectorAll('[role="alert"]')).find(function (el) {
+      return el.textContent === line && !(row && row.contains(el));
+    });
+    if (row && !said && row.textContent === line) return row;
+    if (row) row.remove();
+    if (said || !line) return said;
+    row = pageAlert(col, line);
     row.setAttribute('data-name-refusal', '');
     return row;
   }
+  function nameLines() {
+    Object.keys(names).forEach(function (pub) {
+      var col = placementColumn({ public_id: pub });
+      if (col) nameLine(col, names[pub].line);
+    });
+  }
+  // The board's other messages can say the same sentence, so the names' lines follow them.
+  var clearErrs = clearInlineErrs, showErr = showInlineErr;
+  clearInlineErrs = function () { clearErrs(); nameLines(); };
+  showInlineErr = function (nearEl, msg, body) { showErr(nearEl, msg, body); nameLines(); };
   function restoreNames() {
     Object.keys(names).forEach(function (pub) {
       var f = funnelByPublic(pub), held = names[pub];
@@ -9121,6 +9161,7 @@ function boardPlacementScript(): string {
         held.name = sent.name;
         held.tag = body.name_tag;
         held.sent = null;
+        nameEpoch++;
         if (f) { f.name = held.name; f.name_tag = held.tag; }
         window.__lgPanelsStale = true;
         if (held.typed !== held.name) return sendName(pub);
