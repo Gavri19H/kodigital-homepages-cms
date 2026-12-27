@@ -165,12 +165,16 @@ type Line = Awaited<ReturnType<typeof line>>;
 /** The edit canvas asked for a drawing, and all that was asked for is answered. */
 const answered = (l: Line, from: number) => l.asked.slice(from).some(a => a.edit) && l.asked.every(a => a.done);
 
+/** Until nothing more is asked for and all is answered. */
+async function settle(page: Tab, l: Line) {
+  for (let n = -1; n !== l.asked.length || l.asked.some(a => !a.done && !a.gone);) { n = l.asked.length; await page.waitForTimeout(700); }
+  await page.evaluate(stable);
+}
 /** Waits until the newest drawing is answered and nothing more is asked for. */
 async function quiet(page: Tab, l: Line, from: number, what: string) {
   const ok = await until(() => answered(l, from), 7000);
-  for (let n = -1; n !== l.asked.length;) { n = l.asked.length; await page.waitForTimeout(700); }
-  await page.evaluate(stable);
-  return ok ? [] : [`${what}: no drawing was asked for`];
+  await settle(page, l);
+  return ok ? [] : [`${what}: the edit canvas asked for no drawing`];
 }
 async function openLine(stage: Stage, width: Width, kind: "new" | "stored", stored: { id: string; quote: string }) {
   const s = await openSection(stage, width, kind, stored), l = await line(s.page, stage), first = await read(s.page);
@@ -207,7 +211,7 @@ async function retry(page: Tab) {
 /** The server is back and a drawing was asked for: within a second after the answer no message, and the right canvas. */
 async function gone(page: Tab, l: Line, from: number, title: string, when: string) {
   const bad: string[] = [];
-  if (!await until(() => answered(l, from), 7000)) bad.push(`${when}: no drawing was asked for`);
+  if (!await until(() => answered(l, from), 7000)) bad.push(`${when}: the edit canvas asked for no drawing`);
   let r = await read(page);
   for (const end = Date.now() + 1000; Date.now() < end && (r.messages.length || r.retries.length);) { await page.waitForTimeout(50); r = await read(page); }
   if (r.messages.length || r.retries.length) bad.push(`${when}: a second after the answer ${r.messages.length} messages and ${r.retries.length} buttons Retry are left`);
@@ -262,15 +266,22 @@ for (const width of [390, 1280] as const) describe(width + "px", () => {
     finish(found.map(f => f.join(": ")), { ...await read(s.page), asked: s.l.asked });
   }), 60_000);
 
-  it("R3 server back, Retry: the canvas is right and no message is left", () => screen("stored", async s => {
-    await typeFail(s, "500");
-    s.l.way = "right";
-    const from = s.l.asked.length;
-    await retry(s.page);
-    const { bad, saw } = await gone(s.page, s.l, from, TYPED, "after Retry");
-    await shot(s.page, "failed-after-" + width);
+  it("R3 server back, Retry: the canvas is right and no message is left", async () => {
+    const bad: string[] = [], saw: unknown[] = [];
+    // Leaving the Title box can ask for a drawing by itself, and pressing Retry leaves it: so once more with the box left before.
+    for (const left of [false, true]) await screen("stored", async s => {
+      const when = left ? "Title box left, then Retry" : "Retry out of the Title box";
+      await typeFail(s, "500");
+      if (left) { await s.title.press("Tab"); await settle(s.page, s.l); }
+      const before = await read(s.page), from = s.l.asked.length;
+      s.l.way = "right";
+      await retry(s.page);
+      const g = await gone(s.page, s.l, from, TYPED, when);
+      bad.push(...g.bad); saw.push({ when, before: before.messages.map(m => m.words), ...g.saw });
+      if (!left) await shot(s.page, "failed-after-" + width);
+    });
     finish(bad, saw);
-  }), 60_000);
+  }, 90_000);
 
   it("R4 server back, one more letter: no message is left", () => screen("stored", async s => {
     await typeFail(s, "500");
