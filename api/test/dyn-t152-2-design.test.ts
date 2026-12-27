@@ -74,7 +74,8 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => { describ
     await own(p, screen, "Phone and computer", "something wider than the page", put("body", `<div data-t152-fault style="position:absolute!important;left:0!important;top:0!important;width:3000px!important;height:4px!important"></div>`), out, () => sideways(p));
     const tablist = await mark(visible(p, "[data-insp-entry] > [role=tablist]").first(), "tabs");
     await own(p, screen, "Side panel", "a fourth tab", put(tablist, `<div data-t152-fault role=tab style="display:block!important">Extra</div>`), out, () => tabsRight(p));
-    await own(p, screen, "Layout", "no Save on top", ...styled(button(p, "Save"), { visibility: "hidden" }), () => layout(p, timing));
+    const save = p.locator(await mark(button(p, "Save"), "save")); // by its mark: hidden it is no visible button any more
+    await own(p, screen, "Layout", "no Save on top", ...styled(save, { visibility: "hidden" }), () => layout(p, timing));
     await own(p, screen, "Layout", "the settings on the wrong side", ...styled(visible(p, "[data-insp-entry]").first(), { transform: "translate(-3000px, -3000px)" }), async () => { const all = await layout(p, timing); return width === 1280 && timing ? all.concat((await rect(visible(p, "[data-insp-entry]").first())).left < 0 ? ["the settings stand outside the window"] : []) : all; });
     if (device) await own(p, screen, "Layout", `${device} not the picked one`, ...styled(button(p, device), { background: "rgb(255, 255, 255)" }), () => picked(p, device));
     await own(p, screen, "Canvas", "a name on the canvas with nothing picked", () => frame.evaluate(`document.body.insertAdjacentHTML("beforeend", '<div data-t152-tag style="position:fixed!important;left:20px!important;top:20px!important;width:60px!important;height:20px!important">Name</div>')`), () => frame.evaluate(`document.querySelectorAll("[data-t152-tag]").forEach(e => e.remove())`), idle);

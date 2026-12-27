@@ -76,7 +76,7 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
     });
   }
   // Beside the rows: the same drawing with five plans, a long name and one with signs, and with one plan alone.
-  const odd: [string, Plan[], string][] = [["five plans, a long name, signs in a name", [ONE, FOUR, TWELVE, { name: "The whole year with everything in it", weeks: 52, cents: 129999, ref: "price_year" }, { name: 'Two "&" <b>more</b>', weeks: 2, cents: 1999, ref: "price_two" }], FOUR.name], ["one plan alone", [TWELVE], TWELVE.name]];
+  const odd: [string, Plan[], string][] = [["five plans, a long name, signs in a name", [ONE, FOUR, TWELVE, { name: "The whole year with everything in it", weeks: 12, cents: 129999, ref: "price_year" }, { name: 'Two "&" <b>more</b>', weeks: 1, cents: 1999, ref: "price_two" }], FOUR.name], ["one plan alone", [TWELVE], TWELVE.name]];
   for (const [what, plans, picked] of odd) for (const look of ["cards", "list"] as const) it(`T152.1 beside the rows, ${look}: ${what}`, async () => {
     const at = await place({ look, plans, picked });
     try {
