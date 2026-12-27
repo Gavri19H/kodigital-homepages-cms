@@ -5302,9 +5302,9 @@ ${inspectorHost ? `    if (el.hasAttribute('data-footer-social-add')) { addSocia
           el.disabled = false;${publish && inspectorHost ? `
           // A sure answer: nothing is left to repeat. Refused as changed elsewhere, the old tag stays, so it is refused again.
           site.unsure = null;
-          site.refused = res.status === 412;
+          site.refused = res.status === 412 || (site.refused && !res.ok);
           siteLine(site, site.refused ? '${CHANGED_ELSEWHERE}' : (site.sentOn && !res.ok) ? 'Save not confirmed. Try again.' : '');
-          if (site.refused) { site.sentOn = null; return; }` : ""}
+          if (res.status === 412) { site.sentOn = null; return; }` : ""}
           if (res.ok) {${publish && inspectorHost ? `
             site.etag = res.tag;
             site.sentOn = null;
