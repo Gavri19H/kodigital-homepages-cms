@@ -383,67 +383,6 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
     }).catch(function () { failed(); });
   });
 
-  // ---- FIX-X4: Funnel tools › Pop-ups › "If another pop-up is open" is a per-rule choice (rules.$row): a "Pop-up rule"
-  // picker above it chooses the rule it shows and edits (the funnel's rules, GET /dyn/l7/settings), first rule first.
-  // The picked rule is kept by its id: the table on this tab can remove a rule, and the others move up. ----
-  var popupRule = null, popupRules = null;
-  var OVERLAP = 'fn-popups/where-and-how-often/if-another-pop-up-is-open';
-  function popupRuleSelect() {
-    var row = control(OVERLAP);
-    if (!row) return null;
-    var holder = row.parentNode.querySelector('[data-x4-popup-rule]');
-    if (holder) return holder.querySelector('select');
-    holder = make('label', { 'class': 'form-label', 'data-x4-popup-rule': '' }, 'Pop-up rule');
-    var select = make('select', { 'class': 'form-select', 'aria-label': 'Pop-up rule' });
-    holder.appendChild(select);
-    row.parentNode.insertBefore(holder, row);
-    select.addEventListener('change', function () {
-      popupRule = select.value === '' ? null : popupRules[Number(select.value)].id;
-      openPopupRule();
-    });
-    return select;
-  }
-  function openPopupRule() {
-    if (current() !== 'fn-popups') return;
-    var picked = popupRule;
-    inspector.populate('fn-popups', inspector.screens.record, { owner: 'screen', row: picked === null ? undefined : function (rules) {
-      return rules.findIndex(function (rule) { return rule.id === picked; });
-    } });
-  }
-  function loadPopupRules(again) {
-    var select = popupRuleSelect();
-    if (!select || (popupRules && !again) || typeof fetch !== 'function') return;
-    if (!popupRules) popupRules = [];
-    var id = editorRoot.getAttribute('data-quote-id');
-    fetch('/api/admin/leadgen/dyn/l7/settings?quote=' + encodeURIComponent(id), { credentials: 'same-origin' }).then(function (res) {
-      if (!res.ok && again) throw new Error(); // the list shown stays
-      return res.ok ? res.json() : { rules: [] };
-    }).then(function (body) {
-      var names = {};
-      (body.popups || []).forEach(function (item) { names[item.section_public_id] = item.name; });
-      popupRules = body.rules || [];
-      select.textContent = '';
-      if (!popupRules.length) select.appendChild(make('option', { value: '' }, 'No pop-up rule in this funnel yet'));
-      popupRules.forEach(function (rule, i) {
-        select.appendChild(make('option', { value: String(i) }, 'Rule ' + (i + 1) + ' · ' + (names[rule.popup] || rule.popup)));
-      });
-      select.disabled = !popupRules.length;
-      if (!popupRules.length) { popupRule = null; return; }
-      var at = popupRules.findIndex(function (rule) { return rule.id === popupRule; });
-      select.value = String(Math.max(at, 0));
-      popupRule = popupRules[Math.max(at, 0)].id;
-      openPopupRule();
-    }, function () { if (!again) popupRules = null; });
-  }
-  document.addEventListener('lg:popup-rules-saved', function () { loadPopupRules(true); });
-  var popupNav = document.querySelector('[data-insp-screens]');
-  if (popupNav) popupNav.addEventListener('click', function (event) {
-    var button = event.target.closest && event.target.closest('[data-insp-screen="fn-popups"]');
-    if (!button) return;
-    // After the host opens the screen (its own listener), show the picked rule.
-    Promise.resolve().then(function () { loadPopupRules(); if (popupRules && popupRules.length) openPopupRule(); });
-  });
-
   // ---- Where the host sits: Connectors tab, Flow tab, or the Templates tab (theme screens) ----
   var host = document.querySelector('[data-insp-host]');
   var nav = host && host.querySelector('[data-insp-screens]');
@@ -538,7 +477,6 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
       panelOf(tab).setAttribute('data-fo-hosting', id);
       open(id);
       if (id === 'scr-test-links') prepareTestLinks();
-      if (id === 'fn-popups') { loadPopupRules(); if (popupRules && popupRules.length) openPopupRule(); }
     } catch (error) {
       // A half-filled edit (+ New activity without its name) keeps its screen, so its tab stays open too, with the reason at the field.
       var back = error && error.name === 'InspectorSaveError' && document.querySelector('.lg-qtab[data-tab="' + (HOMES[current()] || 'templates') + '"]');

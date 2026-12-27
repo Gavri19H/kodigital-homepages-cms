@@ -1,0 +1,1 @@
+^(?:L10-42 Pop-ups tab Section Studio links(?: > | )links each saved rule to its own address and leaves a preselected draft unlinked with zero writes on open|L10-42 Pop-ups tab Section Studio links(?: > | )updates the links for a reassigned section and a new rule only after a successful Save)$

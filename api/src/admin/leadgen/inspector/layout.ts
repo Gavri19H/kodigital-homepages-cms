@@ -416,7 +416,7 @@ export const inspectorLayoutScript = `(function () {
       var head = screen && select.closest('tr').querySelector('th');
       var heading = roles[screen];
       if (head && heading && head.textContent !== heading) head.textContent = heading;
-      var key = select.value || box.dataset.inherited || screen || select.dataset.inspInheritedColour;
+      var key = select.value || (select.hasAttribute('data-l7-colour') && 'card_background') || box.dataset.inherited || screen || select.dataset.inspInheritedColour;
       var option = select.options[select.selectedIndex];
       if (option && option.dataset.inspColour) key = option.dataset.inspColour;
       // Legacy palette options can store the literal in data-insp-colour.
@@ -808,6 +808,13 @@ export const inspectorLayoutScript = `(function () {
       var id = entry.getAttribute('data-insp-entry');
       var studio = entry.closest('[data-builder-studio]') && (id.indexOf('part-') === 0 || id === 'section-settings');
       if (studio) studioRows(entry);
+      if (id === 'fn-popups') {
+        entry.querySelectorAll('[data-popup-table] :is(select[name=once], select[name=shape], select[name=if_another_open])').forEach(listBar);
+        entry.querySelectorAll('[data-l7-colour]').forEach(function (select) {
+          if (!select.inspectorColours) window.__LG_INSPECTOR__?.colourTools?.(select);
+          if (select.inspectorColours) colourBox(select.parentElement, select.inspectorColours.palette || {});
+        });
+      }
       var toggle = entry.querySelector('[data-insp-control="' + id + countUp + '"] input[type="checkbox"]');
       if (toggle) itsRows.forEach(function (key) {
         var row = entry.querySelector('[data-insp-control="' + id + '/animation/' + key + '"]');
