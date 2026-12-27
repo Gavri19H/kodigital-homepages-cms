@@ -71,7 +71,7 @@ const EYES = String.raw`window.T125 = (() => {
   /** Choices by what a person reads: buttons, rows with a round button, options of a list. */
   const choices = root => { const out = []; for (const e of q("[aria-pressed], [role=radio], [role=option], label:has(input[type=radio]), select", root)) if (e.matches("select")) for (const o of e.options) out.push({ e, name: clean(o.text), on: o.selected, list: true }); else out.push({ e, name: text(e), on: e.getAttribute("aria-pressed") === "true" || e.getAttribute("aria-checked") === "true" || !!e.querySelector("input:checked") }); return out; };
   const says = () => [...new Set(q("body *").filter(e => own(e) && !e.closest("option, svg, script, style, [data-t125=canvas]")).map(text))].filter(t => t.length < 300);
-  const at = t => q("body *").filter(e => !e.closest("option, svg, script, style") && text(e) === t && ![...e.children].some(c => seen(c) && text(c) === t));
+  const at = t => q("body *").filter(e => !e.closest("option, svg, script, style") && (text(e) === t || own(e) === t) && ![...e.children].some(c => seen(c) && text(c) === t));
   const dot = () => { const s = press("Screens")[0], top = s ? box(s).top : 80; return q("*").some(e => { const r = box(e), c = getComputedStyle(e).backgroundColor.match(/\d+/g).map(Number); return r.bottom <= top && r.width <= 14 && r.width >= 4 && Math.abs(r.width - r.height) < 2 && c[0] > 200 && c[1] > 80 && c[1] < 190 && c[2] < 90 && c[3] !== 0; }); };
   return { read, seen, own, text, spoken, q, box, mark, hit, is, press, holder, named, bar, list, rows, ofElement, middle, drawn, walk, panel, picker, templates, rowOf, lines, more, menu, dialog, navy, mains, go, choices, says, at, dot };
 })();`;
@@ -138,7 +138,7 @@ export async function startWorld(width: number, o: Options = {}): Promise<World>
     if (as === "dropped") return route.abort("connectionreset").catch(() => {});
     if (as === "silence") { await new Promise<void>(go => w.held.push({ path: what, body: "", go })); return route.abort().catch(() => {}); }
     if (as === "empty" || as === "unreadable") return route.fulfill({ status: 400, contentType: "application/json", body: as === "empty" ? "" : "zebra {" }).catch(() => {});
-    if (as && /^\d/.test(as)) { await wait(); return route.fulfill({ status: Number(as), contentType: "application/json", body: JSON.stringify(as === "409" ? { ok: false, error: "This funnel still runs the older engine. zebra" } : { ok: false, error: "zebra_internal", message: "Zebra row 7 broke" }) }).catch(() => {}); }
+    if (as && /^\d/.test(as)) { await wait(); return route.fulfill({ status: Number(as), contentType: "application/json", body: JSON.stringify(as === "409" ? { ok: false, error: "This funnel still runs the older engine. zebra", fix_url: "/admin/leadgen/quotes/zebra" } : { ok: false, error: "zebra_internal", message: "Zebra row 7 broke" }) }).catch(() => {}); }
     const res = await kit.ask(path, { method, headers: r.headers(), body }), bytes = Buffer.from(await res.arrayBuffer()), headers = Object.fromEntries(res.headers); delete headers["content-length"];
     await wait();
     if (as === "lost") return route.abort("connectionreset").catch(() => {});
