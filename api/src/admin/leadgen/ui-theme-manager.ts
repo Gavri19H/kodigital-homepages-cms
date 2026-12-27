@@ -840,7 +840,7 @@ function renderReadability(theme: ThemeRecord, funnelId: string | undefined, { r
       <tbody>${rows}</tbody></table></div>
     <label><input type="checkbox" id="tm-warn-readability" checked> Warn me while I pick a colour (same check as the publish check)</label>
     <p>The publish check uses the same ${WCAG_AA_MIN_CONTRAST} : 1 minimum.</p>
-    <p id="tm-read-error" role="status" hidden>The readability check could not be refreshed. <button type="button" id="tm-read-retry">Try again</button></p>
+    <p id="tm-read-error" role="alert" hidden>The readability check could not be refreshed. <button type="button" id="tm-read-retry">Try again</button></p>
   </section>`;
 }
 
@@ -1204,7 +1204,7 @@ function renderSizeScale(themeId: string, tokens: EffectiveTokens): string {
     <tbody>${SIZE_SCALE_ROWS.map(([label, phone, desktop = phone]) =>
       `<tr><th scope="row">${escapeHtml(label)}</th>${cell(phone)}${cell(desktop)}</tr>`).join("")}</tbody>
     </table>
-    <p id="tm-size-scale-error" role="status" hidden>The latest text sizes could not be loaded. <button type="button" id="tm-size-scale-retry">Try again</button></p>`;
+    <p id="tm-size-scale-error" role="alert" hidden>The latest text sizes could not be loaded. <button type="button" id="tm-size-scale-retry">Try again</button></p>`;
 }
 
 function themeSubtab(id: string, panelId: string, name: string, selected = false): string {
@@ -1667,7 +1667,7 @@ function renderCenterEditor(
       <label for="tm-body-px">Body text size, exact</label>
       <div class="tm-body-size"><input type="number" id="tm-body-px" min="10" max="24" step="any" value="${theme.typography.base_px}" data-theme-id="${escapeHtml(theme.id)}" aria-describedby="tm-body-px-range">
         <span id="tm-body-px-range">px (10–24)</span></div>
-      <div id="tm-body-px-error" role="status" hidden>Enter a size from 10 to 24 px.</div>
+      <div id="tm-body-px-error" role="alert" hidden>Enter a size from 10 to 24 px.</div>
       <!-- P6b round 2 (deliverable 3) — the display-only size ramp
            (theme.ts ThemeRecordTypography.display_size), mirroring the
            inline theme editor's SAME "Display size" control (Round-4 P6b

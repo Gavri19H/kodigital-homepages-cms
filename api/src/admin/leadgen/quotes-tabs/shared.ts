@@ -1506,6 +1506,7 @@ export const PICK_SCRIPT = `
       document.getElementById('lg-theme-hex-role').value = row.getAttribute('data-theme-role');
       document.getElementById('lg-theme-hex-value').value = says.charAt(0) === '#' ? says : '';
       hint.textContent = 'Check the contrast.';
+      hint.removeAttribute('role');
       hint.removeAttribute('data-refused');
       pick.querySelector('.lg-pick-menu').insertBefore(exact, row.querySelector('[data-role-reset]').closest('.lg-pick-row'));
       exact.hidden = false;

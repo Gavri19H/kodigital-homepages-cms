@@ -52,13 +52,13 @@ export const newPopupScript = String.raw`
     });
   }
   function inDraft(id) { return JSON.stringify(inspectorApi.studio.draftSection().content).indexOf(id) !== -1; }
-  function say(host, text) { host.textContent = text; host.hidden = !text; host.lgLink = ''; }
+  function say(host, text, refused) { host.setAttribute('role', refused ? 'alert' : 'status'); host.textContent = text; host.hidden = !text; host.lgLink = ''; }
   function here(partId, host) {
     var node = inspectorApi.studio.selected();
     return !!node && node.question_id === partId && host.isConnected !== false;
   }
   // An answer can come late: the line then belongs to another part, or its panel is gone.
-  function tell(run, text) { if (here(run.part, run.host)) say(run.host, text); }
+  function tell(run, text, refused) { if (here(run.part, run.host)) say(run.host, text, refused); }
   function add(host, tag, text) { var el = document.createElement(tag); el.textContent = text; host.appendChild(el); return el; }
 
   // The same starting part the Add tab inserts (add-part.ts data-part-seed).
@@ -218,7 +218,7 @@ export const newPopupScript = String.raw`
         running.cancel();
         return before.then(function () { return inspectorApi.studio.newPopup(kind, partId, quote, host); });
       }
-      if (running.key !== key) say(host, 'Another pop-up is being made. Try again in a moment.');
+      if (running.key !== key) say(host, 'Another pop-up is being made. Try again in a moment.', true);
       return Promise.resolve(null);
     }
     var run = running = { key: key, part: partId, host: host };
@@ -232,7 +232,7 @@ export const newPopupScript = String.raw`
       tell(run, '');
       return popup;
     }).catch(function (error) {
-      if (!error.cancelled) tell(run, error.unsure ? 'No answer from the server. Pick it again when you are back online.' : error.message);
+      if (!error.cancelled) tell(run, error.unsure ? 'No answer from the server. Pick it again when you are back online.' : error.message, true);
       return null;
     }).then(function (popup) {
       running = null;
@@ -311,6 +311,7 @@ export const newPopupScript = String.raw`
         if (!ours()) return;
         // Pressing again is safe: what is gone already is answered as removed.
         press.disabled = false;
+        host.setAttribute('role', 'alert');
         host.firstChild.textContent = (error.unsure ? 'No answer from the server.' : error.message) + ' Press again to remove ' + popup.name + '. ';
       });
     }

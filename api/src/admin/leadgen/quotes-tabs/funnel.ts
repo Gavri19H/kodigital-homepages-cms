@@ -2875,6 +2875,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     var v = (valueEl.value || '').trim();
     ${inspectorHost ? `var hint = byId('lg-theme-hex-hint'), fine = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(v);
     if (hint) {
+      hint.setAttribute('role', fine ? 'status' : 'alert');
       hint.setAttribute('data-refused', String(!fine));
       hint.textContent = fine ? 'Check the contrast.' : 'Write 3 or 6 digits, like #1a2b3c.';
       if (!fine) { return; }

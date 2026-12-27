@@ -608,7 +608,7 @@ export function studioRecordsScript(): string {
           window.location.reload();
         });
       });
-    }).catch(function (error) { press.say(error.message || String(error)); });
+    }).catch(function (error) { press.say(error.message || String(error), true); });
     return true;
   };
   function own(object, key) {
@@ -1049,7 +1049,7 @@ export function studioRecordsScript(): string {
       if (!row.querySelector('[data-insp-inline-refusal]')) {
         var note = document.createElement('p');
         note.className = 'form-help';
-        note.setAttribute('role', 'status');
+        note.setAttribute('role', 'alert');
         note.setAttribute('data-insp-inline-refusal', '');
         note.textContent = message;
         row.appendChild(note);
@@ -1212,6 +1212,7 @@ export function studioRecordsScript(): string {
     function keepToast(toast, button, note) {
       if (!toast && !window.confirm('Follow the theme again for messages after an answer in this funnel? The look, corners, place and motion set for this funnel are removed.')) return;
       button.disabled = true;
+      note.setAttribute('role', 'status');
       note.textContent = 'Saving…';
       var theme = savedItem, before;
       funnelContext().then(function (row) {
@@ -1244,6 +1245,7 @@ export function studioRecordsScript(): string {
         inspector.rereadTheme({ dyn: toast ? { toast: toast } : null }, { dyn: { toast: null } });
       }).catch(function (error) {
         button.disabled = false;
+        note.setAttribute('role', 'alert');
         note.textContent = error.message || String(error);
       });
     }
@@ -1544,7 +1546,7 @@ export function studioRecordsScript(): string {
       else window.alert(message);
     }
     // Shown under the buttons, where the person pressed: the Studio's own note is out of sight on the Style tab.
-    function lookNote(ctx, text) {
+    function lookNote(ctx, text, refused) {
       Array.prototype.forEach.call(root.querySelectorAll('[data-insp-control="' + ctx.controlId + '"]'), function (field) {
         if (field.closest('[hidden]') || (field.getClientRects && !field.getClientRects().length)) return;
         var note = field.querySelector('[data-look-funnel-note]');
@@ -1555,6 +1557,7 @@ export function studioRecordsScript(): string {
           note.setAttribute('data-look-funnel-note', '');
           field.appendChild(note);
         }
+        note.setAttribute('role', refused ? 'alert' : 'status');
         note.textContent = text;
       });
     }
@@ -1647,7 +1650,7 @@ export function studioRecordsScript(): string {
       if (unstorable) {
         var why = 'A text link can\'t be the look for every ' + look.name + ': the funnel default is Filled, Outline or Soft. Pick one of those looks, then use it for every ' + look.name + '.';
         lookMessage(why);
-        lookNote(ctx, why);
+        lookNote(ctx, why, true);
         return;
       }
       var shown = {};
@@ -1656,7 +1659,7 @@ export function studioRecordsScript(): string {
         if (values[keys[0]][keys[1]] !== undefined) shown[target.from] = values[keys[0]][keys[1]];
       });
       if (today !== true && inspector.pressFunnelLook({ entry: ctx.controlId.split('/')[0], id: node.question_id, look: shown,
-        name: look.name, say: function (text) { lookNote(ctx, text); } }, function () { pressDefault(ctx, true); })) return;
+        name: look.name, say: function (text, refused) { lookNote(ctx, text, refused); } }, function () { pressDefault(ctx, true); })) return;
       if (!window.confirm('Use this look for every ' + look.name + ' in this funnel? ' +
         (values.card_defaults && values.card_defaults.radius !== undefined ? 'This also replaces an exact card corner set for this funnel. ' : '') +
         'Parts that set their own look keep it.')) return;

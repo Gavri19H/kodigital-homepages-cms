@@ -806,6 +806,7 @@ export const module = {
       });
     }
     function message(value, failed) {
+      status.setAttribute('role', failed ? 'alert' : 'status');
       status.textContent = value;
       status.setAttribute('title', value);
       retry.hidden = !failed;

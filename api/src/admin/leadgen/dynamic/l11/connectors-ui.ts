@@ -286,7 +286,7 @@ ${full ? ROWS_OPEN : String.raw`  function openDialog(dialog) {
   function showStatus(message) {
     if (message !== undefined) areaMessage = message;
     status.textContent = pendingKeyInput() ? pendingKeyMessage : areaMessage;
-${full ? "    status.classList.toggle('is-bad', !/^(|Saved|Saving\\u2026|Unsaved changes)$/.test(status.textContent));\n" : ""}  }
+${full ? "    status.classList.toggle('is-bad', !/^(|Saved|Saving\\u2026|Unsaved changes)$/.test(status.textContent));\n    status.setAttribute('role', status.classList.contains('is-bad') ? 'alert' : 'status');\n" : ""}  }
 
   function keysReady() {
     var input = pendingKeyInput();

@@ -13,7 +13,7 @@ const segmentControls = `
       <legend class="form-label"></legend>
       <label class="form-label">Step name <input class="form-input" type="text" maxlength="40" required data-l6-label></label>
       ${visualPicker("lg-l6-segment-label")}
-      <span class="form-help" role="status" data-l6-label-status></span>
+      <span class="form-help" role="alert" data-l6-label-status></span>
       <div role="group" aria-label="Screens in this step" data-l6-screens></div>
       <button type="button" class="btn btn-secondary btn-sm" data-l6-remove>Remove step</button>
     </fieldset>
@@ -240,7 +240,7 @@ const editorScript = String.raw`
       if (event) event.stopPropagation(); // The progress PUT owns these fields.
       if (!ready || busy) return;
       dirty = signature(read()) !== cleanDraft;
-      status.textContent = dirty ? 'Unsaved changes to progress ' + key + '.' : loadedStatus();
+      status.setAttribute('role', 'status'); status.textContent = dirty ? 'Unsaved changes to progress ' + key + '.' : loadedStatus();
     }
     fields.addEventListener('input', changed);
     fields.addEventListener('change', changed);
@@ -266,9 +266,9 @@ const editorScript = String.raw`
     function run(action, operation) {
       busy = true;
       fields.disabled = true;
-      status.textContent = action === 'save' ? 'Saving...' : 'Loading screens...';
+      status.setAttribute('role', 'status'); status.textContent = action === 'save' ? 'Saving...' : 'Loading screens...';
       pending = pending.then(operation).catch(function (error) {
-        status.textContent = 'Could not ' + action + ' progress ' + key + '. ' + error.message;
+        status.setAttribute('role', 'alert'); status.textContent = 'Could not ' + action + ' progress ' + key + '. ' + error.message;
       }).then(function () {
         busy = false;
         fields.disabled = !ready;

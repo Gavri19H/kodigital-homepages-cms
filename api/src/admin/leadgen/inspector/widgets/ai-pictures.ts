@@ -291,6 +291,7 @@ const bulkPicturesScript = String.raw`
       row.select.value = String(row.answerIndex);
       row.select.disabled = !row.item;
       var outcome = row.libraryResult ? '' : row.error || (row.item ? 'Uploaded · ' + row.item.size_bytes + ' bytes' : 'Uploading…');
+      row.message.setAttribute('role', row.error ? 'alert' : 'status');
       row.message.textContent = row.tied && !row.error ? (outcome ? outcome + ' · ' : '') + 'More than one match. Choose an answer.' : outcome;
     }
     function option(select, index, label) {
@@ -314,6 +315,7 @@ const bulkPicturesScript = String.raw`
           other.answerIndex = row.answerIndex;
           other.tied = false;
           paint(other);
+          status.setAttribute('role', 'status');
           status.textContent = 'Match changed for ' + other.file.name + '.';
         } else status.textContent = '';
         row.answerIndex = index;
@@ -431,6 +433,7 @@ const bulkPicturesScript = String.raw`
       selectQuestion.textContent = '';
       option(selectQuestion, '', 'Choose a question');
       selectQuestion.disabled = true;
+      status.setAttribute('role', 'status');
       status.textContent = 'Loading answers…';
       var request = slot.questionRequest = pictureQuestions(owner, quote, ref);
       request.then(function (items) {
@@ -442,10 +445,10 @@ const bulkPicturesScript = String.raw`
         selectQuestion.value = ref;
         selectQuestion.disabled = !!ref;
         resetReview();
-        if (ref && !source) status.textContent = 'The referenced question is unavailable.';
-        else if (!items.length) status.textContent = 'Choose an earlier question with answer choices.';
+        if (ref && !source) { status.setAttribute('role', 'alert'); status.textContent = 'The referenced question is unavailable.'; }
+        else if (!items.length) { status.setAttribute('role', 'status'); status.textContent = 'Choose an earlier question with answer choices.'; }
       }).catch(function () {
-        if (slot.bulkOwner === owner && slot.questionRequest === request) status.textContent = 'Could not load the answer choices.';
+        if (slot.bulkOwner === owner && slot.questionRequest === request) { status.setAttribute('role', 'alert'); status.textContent = 'Could not load the answer choices.'; }
       });
     };
     use.addEventListener('click', function () {
@@ -456,6 +459,7 @@ const bulkPicturesScript = String.raw`
       var targets = rows.map(function (row) { return pictureChoiceIndex(answers[row.answerIndex], batch.list, answers, list); });
       if (slot.bulkTarget !== inspector.studio.selected() || !slot.bulkTarget ||
           slot.bulkTarget.question_id !== owner.question_id || targets.indexOf(-1) >= 0) {
+        status.setAttribute('role', 'alert');
         status.textContent = 'The answers changed. Clear or change the missing match before using these pictures.';
         return;
       }
@@ -470,6 +474,7 @@ const bulkPicturesScript = String.raw`
         if (next.length > 50 || next.some(function (row) { return row.answer !== source.id; }) ||
             new Set(picked.map(function (row) { return String(row.value); })).size !== picked.length ||
             picked.some(function (row) { return !row.alt.trim() || Array.from(row.alt).length > 200; })) {
+          status.setAttribute('role', 'alert');
           status.textContent = 'Use up to 50 distinct answers from one question with labels of 1 to 200 characters.';
           return;
         }
@@ -512,6 +517,7 @@ const bulkPicturesScript = String.raw`
       }
       use.disabled = true;
       cancel.hidden = true;
+      status.setAttribute('role', 'status');
       status.textContent = 'Pictures applied.';
       if (slot === dialog) slot.querySelector('#lg-media-picker-close').click();
     });
@@ -611,6 +617,7 @@ const pictureLibraryScript = String.raw`
       if (session.items) { render(); return; }
       if (session.loading) return;
       var current = session, site = pictureSiteQuery(current.site);
+      status.setAttribute('role', 'status');
       status.textContent = 'Loading…';
       var request = current.loading = readPictureJson('/api/admin/media' + (site ? '?' + site : ''));
       return request.then(function (body) {
@@ -620,7 +627,7 @@ const pictureLibraryScript = String.raw`
         });
         render();
       }).catch(function () {
-        if (current === session && current.loading === request && visible()) status.textContent = 'Could not load the Media library.';
+        if (current === session && current.loading === request && visible()) { status.setAttribute('role', 'alert'); status.textContent = 'Could not load the Media library.'; }
       }).then(function () { if (current.loading === request) current.loading = null; });
     }
     slot.refreshPictureLibrary = function (showResults) {
@@ -677,7 +684,7 @@ const pictureLibraryScript = String.raw`
         // The library shows it first; then it is picked, which closes the window.
         if (added && current === session && target === mediaPickTarget) inspector.studio.applyMediaPick(added);
       }).catch(function () {
-        if (current === session) status.textContent = 'The file is in the library, but it could not be put into the setting. ' + (kind === 'video' ? 'Add it again.' : 'Choose it below.');
+        if (current === session) { status.setAttribute('role', 'alert'); status.textContent = 'The file is in the library, but it could not be put into the setting. ' + (kind === 'video' ? 'Add it again.' : 'Choose it below.'); }
       }).then(function () {
         // Not earlier: a second upload would take the first one's place without a word.
         if (current === session) current.uploading = upload.disabled = drop.disabled = false;
@@ -1011,6 +1018,7 @@ const pictureReviewScript = String.raw`
     function loadStyles(current) {
       if (current.requestedStyles) return;
       current.requestedStyles = true;
+      styleStatus.setAttribute('role', 'status');
       styleStatus.textContent = 'Loading image presets…';
       function page(number) {
         return request('/api/admin/ai/presets?category=image&active_only=true&per_page=200&page=' + number)
@@ -1028,6 +1036,7 @@ const pictureReviewScript = String.raw`
             });
             if (number < data.pagination.total_pages) return page(number + 1);
             current.styleError = !current.style;
+            styleStatus.setAttribute('role', 'status');
             styleStatus.textContent = current.style ? '' : 'No active CMS image presets are available.';
             updateCreate();
           });
@@ -1037,6 +1046,7 @@ const pictureReviewScript = String.raw`
         presets.textContent = '';
         current.style = null;
         current.styleError = true;
+        styleStatus.setAttribute('role', 'alert');
         styleStatus.textContent = reason(err, 'Could not load image presets.');
         updateCreate();
       });
@@ -1050,6 +1060,7 @@ const pictureReviewScript = String.raw`
         data.resource.forEach(function (site) { option(siteSelect, site.id, site.name || site.id); });
         if (!data.resource.length) {
           current.siteError = true;
+          status.setAttribute('role', 'alert');
           status.textContent = 'No CMS site is available for the monthly AI quota.';
           updateCreate();
         } else if (data.resource.length === 1) {
@@ -1060,6 +1071,7 @@ const pictureReviewScript = String.raw`
       }).catch(function (err) {
         if (form !== current) return;
         current.siteError = true;
+        status.setAttribute('role', 'alert');
         status.textContent = reason(err, 'Could not load sites.');
         updateCreate();
       });
@@ -1070,6 +1082,7 @@ const pictureReviewScript = String.raw`
       // The plain estimate supports 1–12. Set preview returns the same cost for all 50.
       if (n > 12) {
         if (!site) {
+          cost.setAttribute('role', 'status');
           cost.textContent = 'Choose a site to see its monthly AI quota.';
           current.costRequest = null;
           current.estimate = null;
@@ -1087,6 +1100,7 @@ const pictureReviewScript = String.raw`
       current.costRequest = body;
       current.estimate = null;
       current.costError = false;
+      cost.setAttribute('role', 'status');
       cost.textContent = 'Checking cost…';
       updateCreate();
       request('/api/admin/ai/image', body).then(function (data) {
@@ -1094,11 +1108,13 @@ const pictureReviewScript = String.raw`
         var result = body.preview ? data.cost : data.estimate;
         if (!result || result.pictures !== n || (site && !result.quota)) throw new Error('Cost is unavailable.');
         current.estimate = result;
+        cost.setAttribute('role', 'status');
         cost.textContent = costLine(result.pictures, result.quota) + (result.quota_note ? ' · ' + result.quota_note : '');
         updateCreate();
       }).catch(function (err) {
         if (form !== current || current.costRequest !== body) return;
         current.costError = true;
+        cost.setAttribute('role', 'alert');
         cost.textContent = reason(err, 'Could not check the cost.');
         updateCreate();
       });
@@ -1114,6 +1130,7 @@ const pictureReviewScript = String.raw`
           form.estimate = form.costRequest = null;
           form.costError = false;
         }
+        cost.setAttribute('role', 'status');
         cost.textContent = available ? 'Enter a description to check the cost.' : '';
         updateCreate();
       }
@@ -1217,6 +1234,7 @@ const pictureReviewScript = String.raw`
           if (el.img.getAttribute('src') !== src) el.img.setAttribute('src', src);
         }
         var waiting = tile.state === 'queued' || tile.state === 'creating';
+        el.message.setAttribute('role', tile.state === 'error' ? 'alert' : 'status');
         el.message.textContent = waiting ? (tile.key ? 'Redoing…' : 'Creating…') :
           tile.state === 'cancelled' ? 'Cancelled' : tile.error;
         el.again.hidden = el.upload.hidden = tile.state !== 'error';
@@ -1263,6 +1281,7 @@ const pictureReviewScript = String.raw`
           group.busy = false;
           if (form.site === group.site && form.estimate) {
             form.estimate.quota = group.quota;
+            cost.setAttribute('role', 'status');
             cost.textContent = costLine(count(), group.quota);
           }
           paint();
@@ -1316,6 +1335,7 @@ const pictureReviewScript = String.raw`
         return index < 0 ? null : { qid: form.qid, value: { index: index, value: list[index].value } };
       });
       if (targets.some(function (target) { return !target; })) {
+        status.setAttribute('role', 'alert');
         status.textContent = 'The picture target changed. Reopen the picker for that answer.';
         return;
       }
@@ -1364,6 +1384,7 @@ const pictureReviewScript = String.raw`
       siteSelect.textContent = '';
       option(siteSelect, '', 'Choose a site');
       field('[data-ai-site-field]').hidden = true;
+      styleStatus.setAttribute('role', 'status');
       styleStatus.textContent = available ? 'Enter a description to see the image presets.' : '';
       many.textContent = 'One for each answer (' + list.length + ')';
       many.disabled = !available || !list.length || list.length > 50;

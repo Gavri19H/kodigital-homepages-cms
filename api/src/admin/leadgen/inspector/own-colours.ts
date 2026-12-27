@@ -107,7 +107,7 @@ export const ownColoursScript = `
       var list = document.createElement('div');
       list.setAttribute('data-insp-saved-colours', '');
       var note = document.createElement('output');
-      note.setAttribute('aria-live', 'polite');
+      note.setAttribute('role', 'status');
       (look ? [list, note] : [picker, code, add, list, note]).forEach(function (el) { body.appendChild(el); });
       // Rating hides the theme selector until Custom is picked. Off theme is an independent choice.
       var parent = select.closest('.lg-insp-colour') || select.closest('label[data-mode-fields]') || select;
@@ -148,9 +148,12 @@ export const ownColoursScript = `
         hex = hex.trim().toLowerCase();
         if (/^[a-f0-9]{6}$/.test(hex)) hex = '#' + hex;
         if (!/^#[a-f0-9]{6}$/.test(hex)) {
+          if (compact) box.after(note);
+          note.setAttribute('role', 'alert');
           note.textContent = compact && select.hasAttribute('data-screen-role') ? 'Like #005CAB' : compact ? 'Six digits, like #005CAB' : 'Enter six hex digits, for example #005CAB.';
           return;
         }
+        note.setAttribute('role', 'status');
         note.textContent = '';
         if (look) {
           code.value = hex.toUpperCase();
@@ -248,12 +251,14 @@ export const ownColoursScript = `
             session.draft = null;
             afterTouch(session);
           }
+          note.setAttribute('role', 'status');
           note.textContent = 'Added to theme. Save to keep it.';
           palette(session);
         }, unavailable);
       });
       tools = select.inspectorColours = { sync: sync, host: host, note: note };
     }
+    tools.note.setAttribute('role', 'status');
     tools.note.textContent = '';
     tools.sync();
   }

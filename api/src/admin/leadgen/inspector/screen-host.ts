@@ -185,6 +185,7 @@ export function screenHostScript(inStudio: boolean): string {
       running--;
       if (status) {
         // Typed while the save ran, or on its way with a later press: not covered by this answer.
+        status.setAttribute('role', report.failed.length ? 'alert' : 'status');
         status.textContent = report.failed.length
           ? report.failed.map(function (failure) {
               if (failure.owner === 'quote-area:flow' && failure.message === 'Choose a whole number from 1 to 365 days to remember progress.') {

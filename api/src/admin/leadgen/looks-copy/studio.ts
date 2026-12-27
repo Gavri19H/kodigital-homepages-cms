@@ -546,9 +546,10 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       const row = key && home?.querySelector('[data-look-editing~="' + key + '"],[data-look-key="' + key.split("@")[0] + '"]');
       const target = message && message !== "Loading…" && row || root;
       if (merged && status.parentNode !== target) target.appendChild(status);
+      status.setAttribute("role", message && message !== "Loading…" ? "alert" : "status");
       status.textContent = message;
       if (message === failed && pending && home) {
-        retry = add(target, "button", "Retry");
+        retry = add(status, "button", "Retry");
         retry.setAttribute("data-look-retry", "");
         retry.type = "button";
         retry.addEventListener("click", () => { delete reasons[id(pending)]; report(""); start(); });
@@ -639,6 +640,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
         return;
       }
       // Only a merged panel has the original fields to fall back to.
+      status.setAttribute("role", error.message === older || error.message === noFunnel ? "status" : "alert");
       status.textContent = error.message === older || error.message === noFunnel ? (home ? "" : error.message) : "Look unavailable";
       root.hidden = !status.textContent;
     }

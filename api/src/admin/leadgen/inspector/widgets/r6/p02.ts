@@ -372,7 +372,7 @@ registerInspectorWidget({
       var note = row.querySelector('[data-l2="units-follow-error"]');
       if (!note && message) {
         note = document.createElement('p');
-        note.setAttribute('data-l2', 'units-follow-error'); note.setAttribute('role', 'status');
+        note.setAttribute('data-l2', 'units-follow-error'); note.setAttribute('role', 'alert');
         row.appendChild(note);
       }
       if (note) { note.textContent = message; note.hidden = !message; }

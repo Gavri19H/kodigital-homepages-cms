@@ -399,6 +399,7 @@ registerInspectorWidget({
       }
     }
     if (!sectionId || document.getElementById('lg-section-usage-warning')) {
+      status.setAttribute('role', 'alert');
       status.textContent = 'Could not check where this section is used. This field is still locked.';
       return Promise.resolve(false);
     }
@@ -418,6 +419,7 @@ registerInspectorWidget({
       observedStudio.on('select', dismissStale);
     }
     if (view) view.button.disabled = true;
+    status.setAttribute('role', 'status');
     status.textContent = 'Checking section usage…';
     return new Promise(function (resolve) {
       var dialog, stopPositioning;
@@ -468,6 +470,7 @@ registerInspectorWidget({
         }
         cancel.focus();
       }).catch(function () {
+        status.setAttribute('role', 'alert');
         close(false, 'Usage could not be loaded. This field is still locked. Try again.');
       });
     });
@@ -581,6 +584,7 @@ registerInspectorWidget({
     get('sections/' + encodeURIComponent(sectionId) + '/usage').then(liveFunnelCount).then(function (count) {
       showLocks(count > 0, '');
     }, function () {
+      status.setAttribute('role', 'alert');
       showLocks(true, 'Could not check where this section is used. Saved values stay locked.');
     });
   }
@@ -682,6 +686,7 @@ registerInspectorWidget({
       if (document.getElementById('lg-section-usage-warning')) {
         var noticeId = 'lg-insp-lock-notice-' + ctx.controlId;
         status.setAttribute('id', noticeId);
+        status.setAttribute('role', 'alert');
         status.textContent = 'Could not check where this section is used';
         button.disabled = true;
         button.setAttribute('aria-describedby', noticeId);

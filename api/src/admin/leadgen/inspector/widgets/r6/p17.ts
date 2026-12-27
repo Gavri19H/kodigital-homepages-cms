@@ -111,7 +111,7 @@ const shared = String.raw`
     });
     return out;
   }
-  function p17Status(field, text) {
+  function p17Status(field, text, refused) {
     var status = field.querySelector('[data-p17-status]');
     if (!status) {
       status = document.createElement('p');
@@ -120,6 +120,7 @@ const shared = String.raw`
       status.setAttribute('role', 'status');
       field.appendChild(status);
     }
+    status.setAttribute('role', refused ? 'alert' : 'status');
     status.textContent = text;
     return status;
   }
@@ -303,7 +304,7 @@ const shared = String.raw`
     if (caption === 'Archive') {
       if (p17Click('#lg-editor-archive')) return;
       p17Get(api + '/offers/' + encodeURIComponent(id), 'PATCH', { status: 'archived' })
-        .then(function () { p17Status(field, 'Archived.'); }, function (e) { p17Status(field, e.message); });
+        .then(function () { p17Status(field, 'Archived.'); }, function (e) { p17Status(field, e.message, true); });
       return;
     }
     // Duplicate… and Delete… are the offers list's dialogs (name, placement and copy choices; the typed-name check).
@@ -375,7 +376,7 @@ const shared = String.raw`
         item.appendChild(button);
         menu.appendChild(item);
       });
-    }).catch(function (e) { status.textContent = e.message; });
+    }).catch(function (e) { status.setAttribute('role', 'alert'); status.textContent = e.message; });
   });
 
   // ---- Lead offers and splits overview -----------------------------------------------------------------
@@ -500,7 +501,7 @@ const shared = String.raw`
       else if (/^Product-offer split/.test(caption)) url = product && product.links.split;
       if (url) p17Go(url);
       else p17Status(field, 'No such split yet.');
-    }, function (e) { p17Status(field, e.message); });
+    }, function (e) { p17Status(field, e.message, true); });
   });
 
   // ---- Product offer -----------------------------------------------------------------------------------
@@ -556,7 +557,7 @@ const shared = String.raw`
       var link = p17Links[id];
       if (!link) { p17Status(field, 'Make the test link first.'); return; }
       return Promise.resolve(navigator.clipboard && navigator.clipboard.writeText(link)).then(function () { p17Status(field, 'Copied.'); },
-        function () { p17Status(field, 'Copy failed. Select the link and copy it.'); });
+        function () { p17Status(field, 'Copy failed. Select the link and copy it.', true); });
     }
     var status = p17Status(field, 'Making the link…');
     return p17QuoteDetails().then(function (quotes) {
@@ -567,7 +568,7 @@ const shared = String.raw`
       p17Links[id] = res.url;
       inspector.readonly(P.productTestLink, p17LinkProvider);
       status.textContent = res.warning ? res.warning : 'Valid for 7 days.';
-    }).catch(function (e) { status.textContent = e.message; });
+    }).catch(function (e) { status.setAttribute('role', 'alert'); status.textContent = e.message; });
   }
 
   // ---- Product-offer split › Try a visitor › Why this offer ------------------------------------------------
@@ -939,18 +940,18 @@ const applePayScript = tableHelper + String.raw`
         });
       }
       function load() {
-        status.textContent = 'Loading…';
-        return request('GET').then(function (data) { draw(data); status.textContent = ''; }, function (e) { status.textContent = e.message; });
+        status.setAttribute('role', 'status'); status.textContent = 'Loading…';
+        return request('GET').then(function (data) { draw(data); status.textContent = ''; }, function (e) { status.setAttribute('role', 'alert'); status.textContent = e.message; });
       }
       function store() {
-        if (!text.value.trim()) { status.textContent = 'Paste the file text from Stripe.'; text.focus(); return Promise.resolve(); }
+        if (!text.value.trim()) { status.setAttribute('role', 'alert'); status.textContent = 'Paste the file text from Stripe.'; text.focus(); return Promise.resolve(); }
         var ids = Array.prototype.filter.call(body.querySelectorAll('[data-p17-site]'), function (b) { return b.checked; })
           .map(function (b) { return b.getAttribute('data-p17-site'); });
         var value = text.value === saved.body.replace(/\r\n?/g, '\n') ? saved.body : text.value;
         save.disabled = true;
-        status.textContent = 'Saving…';
-        return request('PUT', { body: value, site_ids: ids }).then(function () { return load().then(function () { status.textContent = 'Saved'; }); },
-          function (e) { status.textContent = e.message; }).then(function () { save.disabled = false; });
+        status.setAttribute('role', 'status'); status.textContent = 'Saving…';
+        return request('PUT', { body: value, site_ids: ids }).then(function () { return load().then(function () { status.setAttribute('role', 'status'); status.textContent = 'Saved'; }); },
+          function (e) { status.setAttribute('role', 'alert'); status.textContent = e.message; }).then(function () { save.disabled = false; });
       }
       save.addEventListener('click', store);
       slot.appendChild(parts.table);

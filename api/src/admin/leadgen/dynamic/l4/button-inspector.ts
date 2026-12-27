@@ -115,8 +115,8 @@ const scriptFor = (v2: boolean) => String.raw`(function () {
   var moreIcons = ${JSON.stringify(moreIcons)};
 ${v2 ? `  var newPopups = ${JSON.stringify(newPopups)};
 ` : ""}
-  function message(note, text) {
-    note.textContent = text;
+  function message(note, text${v2 ? ", refused" : ""}) {
+${v2 ? "    note.setAttribute('role', refused ? 'alert' : 'status');\n" : ""}    note.textContent = text;
     note.hidden = !text;
   }
 
@@ -362,16 +362,16 @@ ${v2 ? `        var kept = fillChoices(pick, choices, selected, kind === 'go_to'
           readSavedDestination(kept, pick.noun).then(function (deleted) {
             if (request !== revision || pick.select.value !== selected) return;
             if (deleted === null) {
-              message(note, 'Could not check the saved ' + pick.noun + '.');
+              message(note, 'Could not check the saved ' + pick.noun + '.', true);
             } else if (deleted) {
-              message(note, 'The saved ' + pick.noun + ' no longer exists. Choose another one.');
+              message(note, 'The saved ' + pick.noun + ' no longer exists. Choose another one.', true);
             } else if (kind === 'popup_open') {
               message(note, choices.length ? '' : pick.empty);
             } else if (quote.editing) {
               fillChoices(pick, choices, '');
-              message(note, 'Choose another screen in this quote for this button.');
+              message(note, 'Choose another screen in this quote for this button.', true);
             } else {
-              message(note, 'The saved screen is unavailable in this preview. Choose a different screen to change the destination.');
+              message(note, 'The saved screen is unavailable in this preview. Choose a different screen to change the destination.', true);
             }
           });
         } else {` : `        var missing = kind === 'go_to' && selected && !choices.some(function (choice) { return choice.value === selected; });
@@ -385,7 +385,7 @@ ${v2 ? `        var kept = fillChoices(pick, choices, selected, kind === 'go_to'
           if (kind === 'copy') secretHint.hidden = !!choices.length;
         }
       }).catch(function () {
-        if (request === revision) message(note, pick.error);
+        if (request === revision) message(note, pick.error${v2 ? ", true" : ""});
       });
     }
 
@@ -407,7 +407,7 @@ ${v2 ? `        var kept = fillChoices(pick, choices, selected, kind === 'go_to'
       });
       var error = '';
       if (invalid) error = !links.other ? 'Enter a link for other devices.' : 'Enter an HTTPS address or a site path starting with a single slash.';
-      message(linkError, error);
+      message(linkError, error${v2 ? ", true" : ""});
       return { links: links, valid: !invalid };
     }
 

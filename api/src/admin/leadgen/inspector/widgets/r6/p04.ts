@@ -276,7 +276,7 @@ registerInspectorWidget({
           .then(function () { unlock.disabled = false; });
       });
     }
-    var status = document.createElement('span'); status.setAttribute('role','status'); slot.appendChild(status);
+    var status = document.createElement('span'); status.setAttribute('role','alert'); slot.appendChild(status);
     slot.collectField = function (scratch) {
       if (!permission.unlocked) return;
       var keys = inputs.map(function (input) { return input.value.trim(); });
