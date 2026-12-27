@@ -8716,11 +8716,16 @@ ${inspectorHost ? `  function sameSettings(a, b) {
         });
       }, Promise.resolve()).then(function () {
         liveSites = liveSites.filter(function (site) { return site.enabled; });
-        return fetch(path, { credentials: 'same-origin' });
-      })` : "fetch(path, { credentials: 'same-origin' })"}.then(function (response) {
+        return saveFetch(path, { credentials: 'same-origin' }).then(function (response) {
+          if (!response.ok) throw new Error();
+          return response.json();
+        }).catch(function () {
+          throw new Error(liveSites.length ? 'Could not read the live sites. Try again.' : 'Reload to see which sites are live.');
+        });
+      })` : `fetch(path, { credentials: 'same-origin' }).then(function (response) {
         if (!response.ok) throw new Error('Could not read the live sites. Try again.');
         return response.json();
-      }).then(function (body) {
+      })`}.then(function (body) {
         var live = body.sites.filter(function (site) { return site.enabled; });
         if (live.length !== liveSites.length || live.some(function (s) { return liveSites.indexOf(publishSites[s.site_id]) < 0; })) {
           throw new Error('The live sites changed. Reload to review them.');
