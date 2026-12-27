@@ -196,7 +196,7 @@ function landerPicker(slot) {
   var tools = element(slot, 'div'), message = element(slot, 'p'); message.setAttribute('role', 'status');
   var sequence = 0, coming = 0, told = null; // coming: the pick whose picture is on its way; told: takes back the line that asks to wait for it
   function arrived() { coming = 0; if (told) { told(); told = null; } }
-  function begin() { arrived(); tools.textContent = ''; tools.className = ''; message.textContent = ''; return ++sequence; }
+  function begin() { arrived(); tools.textContent = ''; tools.className = ''; message.setAttribute('role', 'status'); message.textContent = ''; return ++sequence; }
   function apply(key, token) {
     if (token !== sequence) return;
     if (typeof key !== 'string' || !key) throw new Error('The media library did not return an image.');
@@ -207,9 +207,11 @@ function landerPicker(slot) {
     tools.textContent = ''; tools.className = ''; message.textContent = '';
     field.dispatchEvent(new Event('change', { bubbles: true }));
   }
-  function fail(error, token) {
+  // refused: an upload; the common rule of builder-design.ts paints it.
+  function fail(error, token, refused) {
     if (token !== sequence) return;
-    arrived(); message.textContent = error.status || error.name !== 'Error' ? 'No picture came back. Try again.' : error.message;
+    arrived(); message.setAttribute('role', refused ? 'alert' : 'status');
+    message.textContent = error.status || error.name !== 'Error' ? 'No picture came back. Try again.' : error.message;
   }
   // The two refusals of uploadMediaHandler (media-crud-handlers.ts) that a person can put right; 413 is Cloudflare's own, before the handler.
   function uploadRefusal(status, words) {
@@ -223,7 +225,7 @@ function landerPicker(slot) {
   showPicture(slot);
   button(actions, 'Upload', function() {
     var token = begin(), file = element(tools, 'input', 'Upload an image');
-    file.type = 'file'; file.accept = 'image/*';
+    file.type = 'file'; file.hidden = true; file.accept = 'image/*';
     file.addEventListener('change', function(e) {
       e.stopPropagation(); if (!file.files.length) return;
       var form = new FormData(); form.append('file', file.files[0]);
@@ -235,7 +237,7 @@ function landerPicker(slot) {
           if (/^(video|font)\\//.test(data.item.mime_type)) throw uploadRefusal(400, 'Invalid file type. ');
           apply(data.item.storage_key, token);
         });
-      }).catch(function(error) { fail(error, token); });
+      }).catch(function(error) { fail(error, token, true); });
     });
     file.click();
   });
