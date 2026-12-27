@@ -583,7 +583,13 @@ export const ROWS_EDIT = String.raw`
         if (saving) return saving.then(start);
         var write = send();
         keyWrites.set(write, connector.id);
-        write.then(function () { keyWrites.delete(write); submit.disabled = false; });
+        write.then(function () {
+          keyWrites.delete(write);
+          submit.disabled = false;
+          // Only now is this field's Save over: the foot and the dot follow.
+          if (areaMessage === 'Unsaved changes' && !save.unsaved()) showStatus('');
+          listeners.forEach(function (fn) { fn(area); });
+        });
       }());
     });
     function send() {
