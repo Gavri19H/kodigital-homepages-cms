@@ -1,4 +1,4 @@
-// T138. Read-only paths. There is no board edit, save, refusal, or creation here.
+// T138. Read-only paths. Keyboard selection stops at the first placement/creation request.
 // An empty search and a search with no results are the library's empty states.
 import { afterAll, beforeAll, describe, it } from "vitest";
 import type { Locator, Page } from "playwright";
@@ -15,6 +15,7 @@ const library = ".lg-board-shell .lg-board-left", listRow = "[data-lib-card]";
 const menu = "[data-template-menu]", option = "button,a,[role=menuitem],[role=option]";
 const pencil = '.lg-chip-edit,[title="Edit screen"]';
 const white = "rgb(255, 255, 255)", navy = "rgb(27, 58, 92)", blue = "rgb(234, 240, 246)";
+const faint = "rgb(138, 147, 163)", ink = "rgb(26, 31, 54)";
 const visible = (root: Page | Locator, css: string) => root.locator(css).filter({ visible: true });
 const exact = (root: Page | Locator, text: string | RegExp) => root.getByText(text, { exact: true }).filter({ visible: true });
 const panel = (p: Page, name: string) => visible(p, column).filter({ has: exact(p, name) });
@@ -48,13 +49,18 @@ async function seed(s: Stage, split: boolean) {
   await put(first.variants[0].public_id, ids.slice(1, 3));
   const west = await s.send("POST", `/quotes/${id}/funnels`, { funnel_name: "West" });
   await put(west.variants[0].public_id, [ids[3]!]);
-  if (split) await s.send("POST", `/variants/${first.variants[0].public_id}/fork`, { arm: { share_bp: 5000 } });
+  if (split) await s.send("POST", `/variants/${first.variants[0].public_id}/fork`, { arm: { start: true, share_bp: 5000 } });
+  const active = s.db.prepare(`SELECT v.traffic_allocation_bp AS share FROM leadgen_funnel_variants v
+    JOIN leadgen_funnels f ON f.id = v.funnel_id WHERE f.public_id = ? AND v.status = 'active'`);
+  const shares = (funnel: string) => active.all(funnel).map((r: {share:number}) => r.share);
+  equal(shares(first.public_id), split ? [5000, 5000] : [10000], "active East shares before opening");
+  equal(shares(west.public_id), [10000], "active West share before opening");
   return { id, east: String(first.public_id), details: ids[1]!, url: `${EDITOR}/admin/leadgen/quotes/${id}/edit` };
 }
 type Cover = Awaited<ReturnType<typeof seed>>;
 type Screen = "screens-funnel" | "screens-pages" | "screens-first" | "screens-library" |
   "screens-library-target" | "screens-picker" | "screens-library-search" | "screens-library-empty" |
-  "screens-page-actions" | "screens-screen-actions" | "screens-first-actions";
+  "screens-page-actions" | "screens-screen-actions" | "screens-first-actions" | "screens-long-actions";
 type Visit = { p: Tab; cover: Cover; width: number; requests: string[]; close(): Promise<void> };
 
 async function visit(width: number, split = false): Promise<Visit> {
@@ -129,8 +135,9 @@ async function edit(v: Visit, capture = false) {
     await picture(p, "screens-details");
   }
 }
+const framesOf = (p: Page) => [panel(p, "Shared first page"), east(p), panel(p, "West"), visible(p, "[data-add-funnel]"), panel(p, "Routing rules")];
 async function boardOrder(p: Page, width: number) {
-  const frames = [panel(p, "Shared first page"), east(p), panel(p, "West"), visible(p, "[data-add-funnel]"), panel(p, "Routing rules")];
+  const frames = framesOf(p);
   const boxes = [];
   for (const [i, loc] of frames.entries()) {
     equal(await loc.count(), 1, "one board item " + i);
@@ -299,6 +306,406 @@ async function choices(p: Page) {
   equal(entries.slice(1).map(t => t.trim()).sort(), [...names].sort(), "six choices");
 }
 
+// Each extra measurement runs on the photographed state, then on just one
+// changed element. A pre-existing failure is never evidence of a caught break.
+async function mustNotice(rule: Rule, what: string, measure: () => Promise<void>) {
+  try { await measure(); }
+  catch (error) {
+    if (!(error instanceof Error) || !error.message.includes(" — saw ")) throw error;
+    noteBreak(rule, what, error.message);
+    return;
+  }
+  throw new Error(rule + " missed " + what);
+}
+async function withFault(p: Page, target: Locator, css: Record<string,string>, run: () => Promise<void>) {
+  const handle = await target.elementHandle();
+  check(handle, "fault target", String(target));
+  const old = await handle.evaluate((e:any, styles) => {
+    const was = e.getAttribute("style");
+    e.style.setProperty("transition", "none", "important");
+    for (const [key,value] of Object.entries(styles)) e.style.setProperty(key,value,"important");
+    return was;
+  }, css);
+  try { await settle(p); await run(); }
+  finally {
+    await handle.evaluate((e:any, was) => was == null ? e.removeAttribute("style") : e.setAttribute("style",was), old);
+    await settle(p);
+  }
+}
+async function styleBreak(p: Page, rule: Rule, what: string, target: Locator, css: Record<string,string>, measure: () => Promise<void>) {
+  await measure();
+  await withFault(p,target,css,() => mustNotice(rule,what,measure));
+}
+
+const actionSelector = 'button,a[href],input,select,summary,[role=button],[draggable=true],[tabindex],[data-add-section],[data-add-shared-section],[data-page-grip],[data-chip-grip],[data-page-kebab],[data-chip-kebab],[data-funnel-kebab],[data-default-chip],[data-theme-picker],[data-template-picker],[data-funnel-name]';
+// Let real scrollable ancestors move, never a clip with overflow:hidden.
+// Try each alignment, since a sticky header can obscure a top-aligned item.
+async function inSight(frame: Locator, name: string) {
+  const failures = await frame.evaluate((root:any, actions) => {
+    const w = globalThis as any, doc = root.ownerDocument;
+    const offsets = new Map<any,number[]>(), bad = [];
+    for (const e of [root,...root.querySelectorAll(actions)]) {
+      if (e !== root && !e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) continue;
+      if (e !== root && !e.getClientRects().length) continue;
+      const parents = [];
+      for (let a=e.parentElement; a; a=a.parentElement) {
+        if (!offsets.has(a)) offsets.set(a,[a.scrollLeft,a.scrollTop]);
+        parents.push(a);
+      }
+      let issue;
+      for (const align of ["nearest","center","start","end"]) {
+        e.scrollIntoView({block:align,inline:align,behavior:"instant"});
+        for (const a of parents) {
+          const s = w.getComputedStyle(a), start = offsets.get(a)!;
+          if (a === doc.scrollingElement || !/^(auto|scroll)$/.test(s.overflowX)) a.scrollLeft = start[0];
+          if (a !== doc.scrollingElement && !/^(auto|scroll)$/.test(s.overflowY)) a.scrollTop = start[1];
+        }
+        const r = e.getBoundingClientRect();
+        let left = 0, top = 0, right = w.innerWidth, bottom = w.innerHeight;
+        for (const a of parents) {
+          if (a === doc.scrollingElement || !a.clientWidth) continue;
+          const b = a.getBoundingClientRect(), s = w.getComputedStyle(a);
+          if (s.overflowX !== "visible") {
+            left = Math.max(left,b.left+a.clientLeft);
+            right = Math.min(right,b.left+a.clientLeft+a.clientWidth);
+          }
+          if (s.overflowY !== "visible") {
+            top = Math.max(top,b.top+a.clientTop);
+            bottom = Math.min(bottom,b.top+a.clientTop+a.clientHeight);
+          }
+        }
+        const x = r.left+r.width/2, y = r.top+r.height/2;
+        const covered = [[x,y],[r.left+1.1,y],[r.right-1.1,y],[x,r.top+1.1],[x,r.bottom-1.1]]
+          .map(([a,b]) => doc.elementFromPoint(a,b)).find(hit => !hit || !e.contains(hit));
+        const clipped = e.matches("button,a,[role=button]") &&
+          (e.scrollWidth > e.clientWidth+1 && w.getComputedStyle(e).overflowX !== "visible" ||
+           e.scrollHeight > e.clientHeight+1 && w.getComputedStyle(e).overflowY !== "visible");
+        if (!clipped && r.width > 1 && r.height > 1 && r.left >= left-1 && r.top >= top-1 && r.right <= right+1 &&
+            r.bottom <= bottom+1 && covered === undefined) { issue = undefined; break; }
+        issue = {element:e.outerHTML.split(">")[0],text:e.innerText,rect:r.toJSON(),left,top,right,bottom,clipped,coveredBy:covered?.outerHTML.split(">")[0]};
+      }
+      if (issue) bad.push(issue);
+    }
+    for (const [e,pos] of offsets) { e.scrollLeft = pos[0]; e.scrollTop = pos[1]; }
+    return bad;
+  }, actionSelector);
+  equal(failures, [], "Phone and computer " + name + " and its actions can be seen whole");
+}
+async function boardAccess(v: Visit, where: string) {
+  const {p} = v, frames = framesOf(p);
+  const checkBoard = async () => {
+    equal(await visible(p, library).count(), 1, "library stays open");
+    const extent = await p.evaluate(() => {
+      const w = globalThis as any;
+      return [w.document.documentElement.scrollWidth, w.innerWidth, w.scrollX] as const;
+    });
+    check(extent[0] <= extent[1]+1 && !extent[2], "Phone and computer no sideways page scroll", extent);
+    for (const [i,l] of frames.entries()) {
+      const label = ["Shared first page","East","West","+ Funnel","Routing rules"][i]!;
+      equal(await l.count(), 1, "open library keeps " + label);
+      await inSight(l,label);
+    }
+    equal(await visible(p,"[data-funnel-col] [data-funnel-kebab]").count(),2,"both funnel menus");
+    equal(await visible(p,"[data-funnel-col] [data-add-page]").count(),2,"both + Page buttons");
+    equal(await visible(visible(p,slot),pencil).count(),4,"all four pencils");
+    check(await button(frames[4]!, /^\+\s*Rule$/).isVisible(), "+ Rule", await seen(frames[4]!));
+  };
+  await styleBreak(p,"Phone and computer",where+" + Funnel beyond the left edge",frames[3]!,
+    {transform:"translateX(-5000px)"},checkBoard);
+  await withFault(p,visible(details(p),pencil),{transform:"translateX(-5000px)"},() =>
+    mustNotice("Phone and computer",where+" Details pencil beyond the left edge",checkBoard));
+  const overflow = await breakIt(p,{root:library},"Phone and computer",where+" page wider than viewport",
+    `{const d=document.createElement("div"); d.id="t138-wide"; d.style.cssText="position:absolute!important;left:0!important;width:200vw!important;height:3px!important";document.documentElement.append(d)}`,
+    'document.getElementById("t138-wide").remove()');
+  check(overflow, "Phone and computer missed sideways page scroll",where);
+  for (const [i,col] of frames.slice(0,3).entries()) {
+    const pages = visible(col,leaf);
+    equal(await pages.count(), i === 1 ? 2 : 1, "pages with library open");
+    for (const page of await pages.all()) {
+      await reveal(v,visible(page,".lg-page-num"));
+      await tools(page,i === 0 ? "shared" : "page",true);
+      await inSight(page,"page actions");
+      const chip = visible(page,slot);
+      await reveal(v,visible(chip,".lg-sc-name"));
+      await tools(chip,"screen",true);
+      await inSight(chip,"screen actions");
+      equal(await visible(p,library).count(),1,"library open alongside actions");
+    }
+  }
+  await noWrites(v);
+}
+
+async function wholeName(p: Page) {
+  const row = visible(east(p),slot).filter({hasText:long}), name = exact(row,long);
+  const got = await name.evaluate((e:any) => {
+    const doc = e.ownerDocument, range = doc.createRange(), w = globalThis as any;
+    range.selectNodeContents(e);
+    const rects = [...range.getClientRects()].filter(r => r.width > 0), hidden = [];
+    for (const r of rects) {
+      for (let a=e; a; a=a.parentElement) {
+        const b = a.getBoundingClientRect(), s = w.getComputedStyle(a);
+        if ((s.overflowX !== "visible" && (r.left < b.left-1 || r.right > b.right+1)) ||
+            (s.overflowY !== "visible" && (r.top < b.top-1 || r.bottom > b.bottom+1))) hidden.push(b.toJSON());
+      }
+      for (const x of [r.left+1,r.left+r.width/2,r.right-1]) {
+        const hit = doc.elementFromPoint(x,r.top+r.height/2);
+        if (!hit || !(e.contains(hit) || hit.contains(e))) hidden.push(hit?.outerHTML.split(">")[0] ?? "outside");
+      }
+    }
+    return {text:e.innerText,rects:rects.map(r=>r.toJSON()),hidden,visible:e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})};
+  });
+  check(got.visible && got.text.replace(/\s+/g," ").trim() === long && got.rects.length && !got.hidden.length,
+    "Phone and computer whole open screen name",got);
+}
+async function emptyMessage(p: Page) {
+  const lib = visible(p,library), message = exact(lib,"No matching sections."), select = visible(lib,"select");
+  const lines = await message.evaluateAll((list:any[]) => list.map(e => ({
+    color:(globalThis as any).getComputedStyle(e).color, top:e.getBoundingClientRect().top,
+    painted:e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})
+  })));
+  const field = await select.boundingBox();
+  check(field && lines.length === 1 && lines[0]!.painted && lines[0]!.color === faint && lines[0]!.top >= field.y+field.height-1,
+    "faint No matching sections. below Vertical",{field,lines,library:await seen(lib)});
+}
+const defaultMark = (p: Page) => visible(east(p),"[data-default-chip]");
+async function theme(p: Page) {
+  const col = east(p), lines = await seen(col);
+  const picker = visible(col,"[data-theme-picker]");
+  equal(await picker.count(),1,"East theme in " + lines);
+  equal((await seen(picker)).trim().replace(/\s+/g," "),"Default theme","East theme in "+lines);
+}
+async function mark(p: Page) {
+  equal(await defaultMark(p).count(),1,"one Default mark in " + await seen(east(p)));
+  equal((await seen(east(p))).split("\n").filter(line => /^default$/i.test(line)).length,1,
+    "Default shown once in "+await seen(east(p)));
+}
+
+async function spacing(p: Page, target: Locator, what: string, searchBox = false) {
+  const parent = await target.evaluateHandle((e:any) => {
+    e.parentElement.setAttribute("data-t138-spacing","");
+    return e.parentElement;
+  });
+  const measure = async () => {
+    const found = await judge(p,{root:"[data-t138-spacing]"});
+    equal(found.filter(f => f.rule === "Look" && /^(?:search|button) inside |^corner /.test(f.says)),[],what);
+  };
+  try {
+    await styleBreak(p,"Look",what,target,searchBox ? {"padding-left":"8px"} :
+      {border:"1px solid #e1e6ee",padding:"6px 8px"},measure);
+  } finally { await parent.evaluate((e:any)=>e.removeAttribute("data-t138-spacing")); }
+}
+
+async function pageLines(p: Page) {
+  const lines = await visible(p,leaf).evaluateAll((pages:any[]) => pages.map(e => {
+    const s = (globalThis as any).getComputedStyle(e);
+    return [s.borderStyle,s.borderWidth,s.borderColor];
+  }));
+  equal(lines,Array(4).fill(["solid","1px","rgb(225, 230, 238)"]),"page box lines");
+}
+
+// Read the painted glyph (including SVG strokes), not just the surrounding button.
+async function icons(p: Page, selector: string, what: string, where: string, searchSign = false) {
+  const area = visible(p,selector);
+  const read = async () => {
+    const glyphs = await area.evaluateAll((roots:any[], searchSign) => {
+      const w = globalThis as any, out = [];
+      for (const root of roots) {
+        const bounds = root.getBoundingClientRect(), colors = [];
+        const scope = searchSign ? root.closest(".lg-board-left") : root;
+        for (const el of [scope,...scope.querySelectorAll("*")]) {
+          if (!el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) continue;
+          const r = el.getBoundingClientRect(), style = w.getComputedStyle(el);
+          if (searchSign && (r.bottom <= bounds.top || r.top >= bounds.bottom || r.left >= bounds.left+32 || r.right <= bounds.left)) continue;
+          if (searchSign && (el === root || el.contains(root))) {
+            for (const ps of ["::before","::after"]) {
+              const sign = w.getComputedStyle(el,ps);
+              if (!["none","normal",'""'].includes(sign.content) && sign.display !== "none" && sign.visibility === "visible") colors.push(sign.color);
+            }
+            continue;
+          }
+          if (searchSign && (r.left < bounds.left-1 || r.right > bounds.left+33 || r.top < bounds.top-1 || r.bottom > bounds.bottom+1)) continue;
+          if (el.matches("svg :is(path,circle,line,ellipse,rect,polyline,polygon,use)")) {
+            if (style.stroke !== "none") colors.push(style.stroke);
+            if (style.fill !== "none" && !el.matches("line,polyline")) colors.push(style.fill);
+          } else if ([...el.childNodes].some(n => n.nodeType === 3 && n.data.trim())) colors.push(style.color);
+          for (const ps of ["::before","::after"]) {
+            const sign = w.getComputedStyle(el,ps);
+            if (!["none","normal",'""'].includes(sign.content) && sign.display !== "none" && sign.visibility === "visible") colors.push(sign.color);
+          }
+        }
+        if (!colors.length && !searchSign && root.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) colors.push(w.getComputedStyle(root).color);
+        if (colors.length || searchSign) out.push(colors);
+      }
+      return out;
+    },searchSign);
+    check(glyphs.length && glyphs.every(colors => colors.length && colors.every(c => c === faint)),what+" in faint grey",glyphs);
+  };
+  await read();
+  const scope = searchSign ? library : selector;
+  const old = await p.evaluateHandle(selector => {
+    const w = globalThis as any, before = new Map<any,string|null>();
+    for (const e of w.document.querySelectorAll(`:is(${selector}),:is(${selector}) *`)) {
+      if (!e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) continue;
+      before.set(e,e.getAttribute("style"));
+      e.style.setProperty("transition","none","important");
+      e.style.setProperty("color","magenta","important");
+      if (e.matches("svg *")) {
+        e.style.setProperty("fill","magenta","important");
+        e.style.setProperty("stroke","magenta","important");
+      }
+    }
+    return before;
+  },scope);
+  // Only generated glyphs have no inline style.
+  const style = await p.addStyleTag({content:`
+    body:not(#t138-x):not(#t138-y) :is(${scope},${scope} *)::before,
+    body:not(#t138-x):not(#t138-y) :is(${scope},${scope} *)::after
+    {transition:none!important;color:magenta!important}`});
+  try { await settle(p); await mustNotice("Look",where+" magenta "+what,read); }
+  finally {
+    await style.evaluate((e:any)=>e.remove());
+    await old.evaluate(before => {
+      for (const [e,css] of before) css == null ? e.removeAttribute("style") : e.setAttribute("style",css);
+    });
+    await settle(p);
+  }
+}
+
+async function defaultNote(v: Visit, where: string) {
+  const {p} = v, badge = defaultMark(p).first();
+  await badge.scrollIntoViewIfNeeded();
+  // The note may be anchored in East or portalled to the document body.
+  await p.evaluate(`window.__t138Before = new Set([...document.body.querySelectorAll("*")].filter(e =>
+    e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) && e.innerText?.trim()))`);
+  await reveal(v,badge);
+  const locate = () => badge.evaluate((badge:any) => {
+    const w = globalThis as any;
+    for (const e of [badge,...badge.querySelectorAll("*"),badge.parentElement]) {
+      for (const pseudo of ["::before","::after"]) {
+        const s = w.getComputedStyle(e,pseudo);
+        if (!/^["'].*\p{L}{2}/u.test(s.content) || s.display === "none" || s.visibility !== "visible" || !Number(s.opacity)) continue;
+        e.setAttribute("data-t138-note",pseudo);
+        return true;
+      }
+    }
+    for (let e of w.document.body.querySelectorAll("*")) {
+      if (w.__t138Before.has(e) || !e.innerText?.trim() || !e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) continue;
+      while (e.parentElement && !w.__t138Before.has(e.parentElement) && !parseFloat(w.getComputedStyle(e).borderTopWidth)) e = e.parentElement;
+      e.setAttribute("data-t138-note","");
+      return true;
+    }
+    return false;
+  });
+  if (!await locate()) {
+    await badge.focus();
+    await settle(p);
+    if (!await locate()) { await badge.click(); await settle(p); await locate(); }
+  }
+  const note = visible(p,"[data-t138-note]").first();
+  check(await note.count(),"Default note opens",await seen(east(p)));
+  await picture(p,"screens-default-note");
+  const read = async () => {
+    const got = await note.evaluate((e:any) => {
+      const w = globalThis as any, pseudo = e.getAttribute("data-t138-note"), s = w.getComputedStyle(e,pseudo || null);
+      const text = [e,...e.querySelectorAll("*")].filter(el => el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) &&
+        [...el.childNodes].some(n => n.nodeType === 3 && n.data.trim()));
+      return {bg:s.backgroundColor,border:s.borderColor,line:s.borderStyle,width:s.borderWidth,radius:s.borderRadius,
+        words:pseudo ? [[s.content,s.color]] : text.map(el => [el.innerText,w.getComputedStyle(el).color])};
+    });
+    check(got.bg === white && got.border === "rgb(214, 221, 232)" && got.line === "solid" && got.width === "1px" &&
+      got.radius === "8px" && got.words.length && got.words.every(pair=>pair[1]===ink),"Default note white, menu line and corners, ink words",got);
+  };
+  const pseudo = await note.getAttribute("data-t138-note");
+  if (pseudo) {
+    await read();
+    const fault = await p.addStyleTag({content:`body:not(#t138-x):not(#t138-y) [data-t138-note]${pseudo}
+      {transition:none!important;background-color:pink!important}`});
+    try { await settle(p); await mustNotice("Look",where+" pink Default note",read); }
+    finally { await fault.evaluate((e:any)=>e.remove()); }
+  } else await styleBreak(p,"Look",where+" pink Default note",note,{"background-color":"pink"},read);
+  await noWrites(v);
+}
+
+async function menuKeys(v: Visit, picker: boolean) {
+  const {p,cover} = v, m = visible(p,menu), items = visible(m,option);
+  const where = (picker ? "screens-picker" : "screens-library-target")+" "+v.width;
+  const focused = (item: Locator) => item.evaluate((e:any) => e === e.ownerDocument.activeElement);
+  const open = async () => {
+    if (!picker) await openTargets(p);
+    else {
+      const plus = add(details(p));
+      // Escape can leave the page's actions open. A second tap would hide them.
+      if (await plus.count() && await plus.evaluate((e:any) => e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}))) {
+        await plus.click();
+        await m.waitFor();
+        await settle(p);
+      } else await openPicker(v);
+    }
+    if (picker) await choices(p); else await destinations(p);
+    await noWrites(v);
+  };
+  const first = async () => {
+    check(await focused(items.first()),"first choice focused",await p.evaluate(() => {
+      const e = (globalThis as any).document.activeElement;
+      return [e.tagName,e.innerText,e.getAttribute("aria-label")];
+    }));
+  };
+  const escape = async () => {
+    await p.keyboard.press("Escape");
+    await settle(p);
+    equal(await m.count(),0,"Escape closes menu");
+    await noWrites(v);
+  };
+  // The choices can write immediately. Examine the actual request triggered by
+  // Enter, stopping it at the page boundary before the stage stores anything.
+  const attempts: {method:string;path:string;data:any}[] = [];
+  await p.route("**/*", async route => {
+    const request = route.request(), path = new URL(request.url()).pathname;
+    if (request.method() === "GET" || !/\/(?:sections|shared-page|variants\/[^/]+)$/.test(path)) return route.fallback();
+    attempts.push({method:request.method(),path,data:request.postDataJSON()});
+    await route.abort();
+  });
+  const enter = async () => {
+    const picked = p.waitForRequest(r => r.method() !== "GET" && /\/(sections|shared-page)$/.test(new URL(r.url()).pathname),
+      {timeout:1500}).catch(()=>{});
+    await p.keyboard.press("Enter");
+    await picked;
+    await settle(p);
+    const a = attempts[0];
+    check(attempts.length === 1 && a && (picker ?
+      a.method === "POST" && a.path.endsWith("/sections") && a.data.section_name === "New section" :
+      a.method === "PUT" && a.path.endsWith("/quotes/"+cover.id+"/shared-page") &&
+        a.data.slots?.some((s:any)=>s.section_id === cover.details)),
+      "Enter picks "+(picker ? "+ New section" : "Shared first page"),attempts);
+  };
+  const block = async (key: string, run: () => Promise<void>) => {
+    await p.evaluate(key => {
+      const w = globalThis as any;
+      w.__t138Stop = (e:any) => { if (e.key === key) { e.preventDefault(); e.stopImmediatePropagation(); } };
+      for (const type of ["keydown","keypress","keyup"]) w.addEventListener(type,w.__t138Stop,true);
+    },key);
+    try { await mustNotice("Controls",where+" disabled "+key,run); }
+    finally { await p.evaluate(() => {
+      const w = globalThis as any;
+      for (const type of ["keydown","keypress","keyup"]) w.removeEventListener(type,w.__t138Stop,true);
+      delete w.__t138Stop;
+    }); }
+  };
+  await open();
+  await first();
+  await items.nth(1).focus();
+  await mustNotice("Controls",where+" second item focused",first);
+  await items.first().focus();
+  await block("Escape",escape);
+  await escape();
+  await open();
+  await first();
+  await block("Enter",enter);
+  await noWrites(v);
+  await first();
+  await enter();
+}
+
 const rules = ["Funnel editor","One place","Words","Controls","Look","Minimal","Phone and computer"] as const;
 type Rule = typeof rules[number];
 async function funnelFindings(p: Page): Promise<Finding[]> {
@@ -357,6 +764,7 @@ async function state(v: Visit, screen: Screen) {
     case "screens-library-target": return openTargets(v.p);
     case "screens-page-actions": return pageActions(v);
     case "screens-screen-actions": return screenActions(v);
+    case "screens-long-actions": return reveal(v, exact(east(v.p), long));
     case "screens-first-actions": return sharedActions(v);
   }
 }
@@ -395,6 +803,7 @@ async function specifics(v: Visit, screen: Screen, root: Locator) {
     await checkPages(p, "West", ["Finish"]);
   } else if (screen === "screens-first-actions") await tools(visible(root, leaf), "shared", true);
   else if (screen === "screens-page-actions") await tools(details(p), "page", true);
+  else if (screen === "screens-long-actions") await tools(visible(root, slot).filter({hasText:long}), "screen", true);
   else await tools(visible(details(p), slot), "screen", true);
 }
 
@@ -453,7 +862,7 @@ async function prove(p: Page, region: Region, rule: Rule, where: string) {
 }
 
 const screens: Screen[] = ["screens-funnel","screens-pages","screens-first","screens-library","screens-library-target",
-  "screens-picker","screens-library-search","screens-library-empty","screens-page-actions","screens-screen-actions","screens-first-actions"];
+  "screens-picker","screens-library-search","screens-library-empty","screens-page-actions","screens-screen-actions","screens-first-actions","screens-long-actions"];
 function design(width: number, screen: Screen) {
   describe(screen, () => {
     let v: Visit | undefined, region: Region, problem: string | undefined;
@@ -492,6 +901,62 @@ function design(width: number, screen: Screen) {
       await prove(v.p, region, rule, screen + " " + width);
       equal(findings.filter(f => f.rule === rule), [], rule + " " + screen);
     }, 10_000);
+    const where = screen + " " + width;
+    const extra = (rule: Rule, title: string, run: (visit: Visit) => Promise<void>) =>
+      it(`Design ${rule} ${where} ${title}`,async () => {
+        check(v && !problem,rule+" "+where,problem);
+        await run(v);
+        await noWrites(v);
+      },20_000);
+    if (["screens-library","screens-library-search","screens-library-empty"].includes(screen)) {
+      extra("Look","search sign",({p}) => icons(p,library+" input","search sign",where,true));
+      if (screen === "screens-library") {
+        extra("Look","search inset",({p}) => spacing(p,search(p),where+" ordinary search padding",true));
+        extra("Look","library grips",({p}) => icons(p,library+" [data-lib-grip]","library grips",where));
+      }
+      if (screen === "screens-library-empty") {
+        extra("Words","no matches",({p}) => styleBreak(p,"Words",where+" missing empty message",
+          exact(visible(p,library),"No matching sections."),{display:"none"},()=>emptyMessage(p)));
+        extra("Look","empty state",({p}) => styleBreak(p,"Look",where+" navy empty message above Vertical",
+          exact(visible(p,library),"No matching sections."),{color:navy,position:"relative",top:"-150px"},()=>emptyMessage(p)));
+      }
+      extra("Phone and computer","all board actions",v => boardAccess(v,where));
+    }
+    if (screen === "screens-long-actions")
+      extra("Phone and computer","whole open name",({p}) => styleBreak(p,"Phone and computer",where+" clipped open name",
+        exact(east(p),long),{display:"block","min-width":"0","max-width":"24px",overflow:"hidden","white-space":"nowrap","text-overflow":"ellipsis"},()=>wholeName(p)));
+    if (screen === "screens-pages") {
+      extra("Look","page borders",({p}) => styleBreak(p,"Look",where+" wrong page border",details(p),
+        {"border-color":"#e4e8ef"},()=>pageLines(p)));
+      extra("Look","Preview",({p}) => spacing(p,button(visible(p,head),/preview|▶/i),where+" box padding on Preview"));
+      extra("Look","+ Funnel",({p}) => spacing(p,visible(p,"[data-add-funnel]"),where+" box padding on + Funnel"));
+      extra("Look","+ Page",({p}) => spacing(p,visible(east(p),"[data-add-page]"),where+" box padding on + Page"));
+      extra("Look","+ Rule",({p}) => spacing(p,button(panel(p,"Routing rules"),/^\+\s*Rule$/),where+" box padding on + Rule"));
+      extra("Look","pencil weight",({p}) => styleBreak(p,"Look",where+" light pencil",visible(details(p),pencil),
+        {"font-weight":"400"},async () => {
+          const findings = await judge(p,region);
+          equal(findings.filter(f => f.says.startsWith("pencil at ")),[],"pencil weight");
+        }));
+    }
+    const kind = screen === "screens-page-actions" ? "page" : screen === "screens-screen-actions" ? "chip" : undefined;
+    if (kind) {
+      extra("Look",kind+" grip",({p}) => icons(p,`[data-${kind}-grip]`,kind+" grip",where));
+      extra("Look",kind+" menu",({p}) => icons(p,`[data-${kind}-kebab]`,kind+" menu",where));
+    }
+    if (screen === "screens-funnel" || screen === "screens-pages") {
+      extra("Words","East theme",({p}) => styleBreak(p,"Words",where+" missing Default theme",
+        exact(east(p),/^default theme$/i),{display:"none"},()=>theme(p)));
+      extra("One place","Default mark",async ({p}) => {
+        await mark(p);
+        const copy = await defaultMark(p).evaluateHandle((e:any) => e.parentElement.appendChild(e.cloneNode(true)));
+        try { await mustNotice("One place",where+" duplicate Default",()=>mark(p)); }
+        finally { await copy.evaluate((e:any)=>e.remove()); }
+      });
+    }
+    if (screen === "screens-funnel") {
+      extra("Look","funnel menus",({p}) => icons(p,"[data-funnel-kebab]","funnel menus",where));
+      extra("Look","Default note",v => defaultNote(v,where));
+    }
   });
 }
 for (const width of [390,1280]) describe(width + "px", () => {
@@ -556,5 +1021,12 @@ for (const width of [390,1280]) describe(width + "px", () => {
   row("T138.2 row 2 local search", v => filterLibrary(v, "extra"));
   row("T138.2 row 3 Details offers three places", async ({p}) => { await openTargets(p); await destinations(p); });
   row("T138.2 row 4 section picker on Details' page", async v => { await openPicker(v); await choices(v.p); });
+  for (const picker of [false,true]) it("T138.2 row "+(picker ? "4 picker" : "3 library")+" keyboard choices",async () => {
+    const v = await visit(width);
+    try { await menuKeys(v,picker); }
+    catch (error) {
+      throw new Error(String(error)+" saw "+JSON.stringify({page:await seen(v.p),requests:v.requests,errors:v.p.said}));
+    } finally { await v.close(); }
+  },25_000);
   for (const screen of screens) design(width, screen);
 });
