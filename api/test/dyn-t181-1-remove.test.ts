@@ -3,7 +3,7 @@
 // STORED section before and after, and the panel after a reload; never the page before the reload.
 import { afterAll, beforeAll, describe, it } from "vitest";
 import { run, type Case } from "./helpers/dyn-t03-rows";
-import { deleteOnCanvas, groups, isOpen, foldOf, labelBox, openAt, openFold, openTable, panelOf, place, quiet, reload, removeUnderMore, same, save, set, setBox, SETS, shown, stageAt,
+import { deleteOnCanvas, groups, isOpen, foldOf, labelBox, openAt, openFold, openTable, panelOf, place, plantGroup, quiet, reload, removeUnderMore, same, save, set, setBox, SETS, shown, stageAt,
   standing, stored, TABLE, there, trouble, typeOver, typeSavedValue, undo, without, type Obj, type Place, type Stage, type Tab } from "./helpers/dyn-t181-page";
 
 const T = 120_000, RED = 0, GREEN = 1, BLUE = 2, GREY = 3;
@@ -12,11 +12,11 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
   beforeAll(async () => { s = await stageAt(width); }, T);
   afterAll(async () => { await s?.close(); });
   /** A case on its own fresh place: `act` does what the row says, up to the one press on Save. */
-  const row = (name: string, at: () => Promise<Place>, act: (p: Tab, c: Case, at: Place) => Promise<void>, want: (before: Obj[], at: Place) => Obj[]) =>
+  const row = (name: string, at: () => Promise<Place>, act: (p: Tab, c: Case, at: Place) => Promise<void>, want: (before: Obj[], at: Place) => Obj[], start: RegExp | null = null) =>
     it(`T181.1 ${name} ${width}`, () => run(`T181.1 ${name} ${width}`, async c => {
       const a = await at(), before = stored(s, a), p = await openAt(s, a, width);
       try {
-        const early = await quiet(p); if (early.length) throw new Error(`set-up: the fresh section already says ${JSON.stringify(early)}`);
+        const early = (await quiet(p)).filter(t => !start?.test(t)); if (early.length) throw new Error(`set-up: the fresh section already says ${JSON.stringify(early)}`);
         await act(p, c, a);
         const wanted = want(before, a), done = await save(s, p, a);
         c.note(`Save answered ${JSON.stringify(done.replies)}`);
@@ -64,14 +64,15 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
   }, before => { const w = structuredClone(before); w[0]!.choices[BLUE].label = "Blue two"; return w; });
 
   // Beyond the table, asked for by the mission's lead: two answers with one saved value, one removed: the setting stays for the other.
+  const TWINS = /^red line ‘Choice \(one\) has more than one choice with the saved value "val_green" — give each its own’$/; // how this case starts, no more than that
   const twins = () => place(s, SETS, { values: ["val_red", "val_green", "val_green", "val_grey"] });
   const kept = (gone: number) => (before: Obj[]) => {
     const w = without(before, [gone]), dyn = w[0]!.props.dyn;
     if (dyn.answer_sets.val_green?.length !== 2 || !dyn.after_answer.go_to.val_green) throw new Error("the test's own expectation loses the twin's setting");
     return w;
   };
-  row("beyond: two with one saved value (seeded), the first removed under More", twins, p => removeUnderMore(p, "Green one"), kept(GREEN));
-  row("beyond: two with one saved value (seeded), the second deleted on the canvas", twins, p => deleteOnCanvas(p, "Blue one", "key"), kept(BLUE));
+  row("beyond: two with one saved value (seeded), the first removed under More", twins, p => removeUnderMore(p, "Green one"), kept(GREEN), TWINS);
+  row("beyond: two with one saved value (seeded), the second deleted on the canvas", twins, p => deleteOnCanvas(p, "Blue one", "key"), kept(BLUE), TWINS);
   row("beyond: saved values 1 and constructor, both removed", () => place(s, { 1: [set("Price country", "GB")], constructor: [set("Price country", "DE")], val_grey: [set("Currency", "EUR")] }, { values: ["1", "constructor", "val_blue", "val_grey"] }),
     async p => { await removeUnderMore(p, "Green one"); await removeUnderMore(p, "Red one"); }, cut(RED, GREEN));
   row("beyond: nothing set but by the removed one, nothing goes anywhere", () => place(s, { val_green: SETS.val_green! }, { screens: false }), p => removeUnderMore(p, "Green one"), before => {
@@ -80,21 +81,13 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
     return w;
   });
 
-  // Can a person make two answers with one saved value in the editor? Written down, and judged only where the editor lets it happen.
+  // Can a person make two answers with one saved value? No: the editor keeps the old value and says so. That is why the two cases above are seeded.
   it(`T181.1 beyond: the same saved value typed by hand ${width}`, () => run(`T181.1 by hand ${width}`, async c => {
-    const a = await place(s), p = await openAt(s, a, width);
+    const p = await openAt(s, await place(s), width);
     try {
       await typeSavedValue(p, "Blue one", "val_green");
-      const says = await trouble(p);
-      c.note(`typed val_green for Blue one, the page says ${JSON.stringify(says)}`);
-      await removeUnderMore(p, "Green one");
-      const done = await save(s, p, a); c.note(`Save answered ${JSON.stringify(done.replies)}`);
-      c.is("the answers to the one press on Save", done.replies, ["200"]);
-      if (!done.ok) return;
-      const q = stored(s, a)[0]!, blue = q.choices.find((x: Obj) => x.label === "Blue one");
-      c.note(`stored for Blue one: ${blue?.value}, goes to ${JSON.stringify(q.props.dyn?.after_answer?.go_to)}`);
-      if (blue?.value !== "val_green") return void c.note("the editor doesn't let a person make this state: the seeded cases stand for it");
-      if (same(q.props.dyn?.answer_sets) !== same(SETS)) c.is("what is set, stored", same(q.props.dyn?.answer_sets), same(SETS));
+      c.note(`the page says ${JSON.stringify(await trouble(p))}`);
+      c.is("the saved values after val_green was typed for Blue one", (await shown(p)).answers.map(a => (a as string[])[1]), ["val_red", "val_green", "val_blue", "val_grey"]);
     } finally { await p.context().close(); }
   }), T);
 
@@ -119,7 +112,7 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
         ["an empty group", q => { q.props.dyn.answer_sets = {}; }], ["another part's words", q => { q.props.label = "Which"; }]];
       for (const [what, put] of faults) { const w = structuredClone(right); put(w[0]!); c.ok(`the comparison doesn't see: ${what}`, same(w) !== same(right)); }
       await openFold(p, "More");
-      await p.evaluate(`(f => f.after(f.cloneNode(true)))(document.querySelector('[data-insp-entry=part-choice] fieldset'))`);
+      await plantGroup(p);
       c.is("groups seen with one planted", (await groups(p)).length, 5);
     } finally { await p.context().close(); }
   }), T);

@@ -156,6 +156,9 @@ export async function shown(p: Page): Promise<Shown> {
   return { answers, groups: await groups(p) };
 }
 
+/** One group more, put there by the test. */
+export const plantGroup = (p: Page) => visible(p, `${PANEL} fieldset`).filter({ has: p.locator("legend").filter({ hasText: /^\s*".*"\s*$/ }) }).first().evaluate((f: any) => { f.after(f.cloneNode(true)); });
+
 /* ---------- the canvas ---------- */
 
 const phone = (p: Page) => p.frameLocator("#lg-studio-canvas-frame");
@@ -165,8 +168,12 @@ const gone = async (p: Page, label: string) => { const now = await poll(p, () =>
 export const tool = (p: Page, name: string) => visible(p, "[data-studio-selection-toolbar] button").filter({ hasText: new RegExp(`^\\s*${name}\\s*$`) });
 export async function pickOnCanvas(p: Page, label: string) {
   const one = await there(`${label} in the phone`, choices(p).filter({ hasText: new RegExp(`^\\s*${label}\\s*$`) }));
-  await one.scrollIntoViewIfNeeded(); await press(p, one);
-  await there(`Delete in the tool row of ${label}`, tool(p, "Delete"));
+  // The phone is drawn anew after something was typed: a press that falls into it is lost, a person presses again.
+  for (let n = 1; n <= 3; n++) {
+    await one.scrollIntoViewIfNeeded(); await press(p, one);
+    if (await tool(p, "Delete").first().waitFor({ timeout: 2000 }).then(() => true, () => false)) { if (n > 1) console.log(`NOTE: ${label} was picked by press ${n} at ${p.viewportSize()!.width}`); return; }
+  }
+  await there(`Delete in the tool row of ${label}`, tool(p, "Delete"), 500);
 }
 export async function deleteOnCanvas(p: Page, label: string, how: "key" | "tool") {
   await pickOnCanvas(p, label);
@@ -251,9 +258,19 @@ export const mark = async (item: Locator, name: string) => { await item.evaluate
 export const toTop = async (p: Page, item: Locator) => { await item.evaluate((e: any) => e.scrollIntoView({ block: "start" })); await frame(p); };
 export interface Rect { left: number; top: number; right: number; bottom: number }
 export const rect = async (item: Locator): Promise<Rect> => item.evaluate((e: any) => { const r = e.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; });
+/** What is seen of a thing: its box, cut by every box around it that clips (the phone's document is higher than the phone). */
+const cutRect = (item: Locator): Promise<Rect> => item.evaluate((e: any) => { const b = e.getBoundingClientRect(), r = { left: b.left, top: b.top, right: b.right, bottom: b.bottom };
+  for (let up = e.parentElement; up && up !== e.ownerDocument.body; up = up.parentElement) if (/hidden|clip|auto|scroll/.test((globalThis as any).getComputedStyle(up).overflowY)) { const c = up.getBoundingClientRect(); r.top = Math.max(r.top, c.top); r.bottom = Math.min(r.bottom, c.bottom); r.left = Math.max(r.left, c.left); r.right = Math.min(r.right, c.right); }
+  return r; });
+/** The whole side panel: the first box around the part's settings that is wider than they are, edge to edge. */
+export async function wholePanel(p: Page, root: string): Promise<string> {
+  await visible(p, root).first().evaluate((e: any) => { const w = e.getBoundingClientRect().width; let up = e; while (up.parentElement && up.getBoundingClientRect().width < w + 4) up = up.parentElement;
+    e.ownerDocument.querySelectorAll('[data-t181="panel"]').forEach((x: any) => x.removeAttribute("data-t181")); up.setAttribute("data-t181", "panel"); });
+  return '[data-t181="panel"]';
+}
 /** Layout: list, phone and settings from left to right, on a phone one under the other; the six things on top; the canvas on Phone. */
 export async function layout(p: Page): Promise<string[]> {
-  const says: string[] = [], [list, middle, panel] = [await rect(visible(p, ".studio-rail-tabs").first()), await rect(visible(p, "#lg-studio-canvas-frame").first()), await rect(visible(p, "[data-insp-entry]").first())];
+  const says: string[] = [], [list, middle, panel] = [await rect(visible(p, ".studio-rail-tabs").first()), await cutRect(visible(p, "#lg-studio-canvas-frame").first()), await rect(visible(p, "[data-insp-entry]").first())];
   const right = p.viewportSize()!.width === 390 ? list.bottom <= middle.top + 1 && middle.bottom <= panel.top + 1 : list.right <= middle.left + 1 && middle.right <= panel.left + 1;
   if (!right) says.push(`list, phone and settings stand at ${JSON.stringify([list, middle, panel].map(r => [r.left, r.top, r.right, r.bottom].map(Math.round)))}`);
   const top = await visible(p, ".studio-topbar :is(a, button, input, span)").evaluateAll((l: any[]) => l.map(e => [e.id === "lg-section-name" ? "NAME" : "", e.hasAttribute("data-studio-status") ? "STATUS" : "", e.innerText, e.getAttribute("aria-label")].filter(Boolean).join(" ").replace(/\s+/g, " ")));
@@ -278,11 +295,11 @@ export const tight = (p: Page, root: string): Promise<string[]> => p.evaluate((c
   for (const R of d.querySelectorAll(css)) {
     const pieces: any[] = [], walk = d.createTreeWalker(R, 4);
     while (walk.nextNode()) { const n = walk.currentNode, e = n.parentElement; if (!n.data.trim() || !seen(e) || e.closest("button, a, select, option, style, script")) continue; const r = d.createRange(); r.selectNodeContents(n); pieces.push([n.data.trim(), r.getBoundingClientRect()]); }
-    const buttons = [...R.querySelectorAll("button, a, input, select")].filter(seen).map((e: any) => [(e.innerText || e.getAttribute("aria-label") || e.tagName).trim(), e.getBoundingClientRect(), true]);
-    for (const [name, b] of buttons) for (const [other, a, both] of [...pieces, ...buttons] as any[]) {
-      if (a === b || Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) < 4) continue;
+    const buttons = [...R.querySelectorAll("button, a, input, select")].filter(seen).map((e: any) => [(e.innerText || e.getAttribute("aria-label") || e.tagName).trim(), e.getBoundingClientRect(), true, e.matches("[role=tab], [aria-pressed]") ? e.parentElement : null]);
+    for (const [name, b, , bar] of buttons) for (const [other, a, both, bar2] of [...pieces, ...buttons] as any[]) { // the choices of one bar and the tabs of one row touch each other, that is right
+      if (a === b || bar && bar === bar2 || Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) < 4) continue;
       const gap = a.left >= b.right - 1 ? a.left - b.right : b.left >= a.right - 1 && !both ? b.left - a.right : null;
-      if (gap !== null && gap < 3 && !(both && /^(Phone|Desktop)$/.test(name))) out.push(`${Math.round(gap * 10) / 10} px between ‘${name.slice(0, 30)}’ and ‘${other.slice(0, 30)}’`);
+      if (gap !== null && gap < 3) out.push(`${Math.round(gap * 10) / 10} px between ‘${name.slice(0, 30)}’ and ‘${other.slice(0, 30)}’`);
     }
   }
   return [...new Set(out)];
