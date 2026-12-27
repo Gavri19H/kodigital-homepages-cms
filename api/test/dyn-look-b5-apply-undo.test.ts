@@ -382,7 +382,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await undoWorks(undo, before);
   }, 90_000);
 
-  it("Layout: the connection fails before the server gets it; Undo then changes nothing and says so", async () => {
+  it("Layout: the connection fails before the server gets it; Undo then changes nothing and goes", async () => {
     await open();
     await question();
     const before = w.row();
@@ -392,7 +392,9 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await page.reload();
     await page.waitForTimeout(1_500);
     await page.locator("#lg-tpl-apply-undo-btn").click();
-    await expect.poll(() => page.locator("#lg-tpl-bar-error").innerText()).toMatch(OTHER);
+    // The old values stand: there is nothing to put back, so the offer goes and nothing is claimed.
+    await page.locator("#lg-tpl-apply-undo-btn").waitFor({ state: "detached" });
+    expect(await page.locator("#lg-tpl-bar-error").innerText()).toBe("");
     expect(w.row()).toEqual(before);
   }, 90_000);
 

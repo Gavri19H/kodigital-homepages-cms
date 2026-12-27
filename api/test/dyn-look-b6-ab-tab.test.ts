@@ -589,8 +589,9 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await tab().locator("[data-alloc-input]").nth(1).fill("30");
     await templatesOf("Harbour funnel");
     await page.locator("#lg-tpl-target-select").selectOption({ label: "Lagoon funnel" });
-    await expect.poll(() => page.locator("#lg-tpl-target-select option:checked").textContent()).toBe("Lagoon funnel");
-    await page.waitForTimeout(1_000); // both answers about the other funnel are in
+    // With something unsaved the open funnel stays, and the page says why (S0-0560).
+    await page.getByText("Save first, then pick another funnel.", { exact: true }).locator("visible=true").waitFor();
+    expect(await page.locator("#lg-tpl-target-select option:checked").textContent()).toBe("Harbour funnel");
     await page.locator("#lg-save-allocations").evaluate((el: any) => el.click()); // on the A/B tab, which would open the other funnel
     await expect.poll(() => shares(first)).toEqual([7000, 3000]);
     await page.locator("#lg-quote-ok").getByText("Allocations saved.", { exact: true }).waitFor();
