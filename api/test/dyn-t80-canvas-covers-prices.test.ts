@@ -202,6 +202,7 @@ async function open(width: number, scratch: boolean) {
   async function progress() {
     await editor.goto(origin + "/admin/leadgen" + q + "/edit?funnel=" + f.public_id);
     await quiet(editor);
+    await editor.locator('[data-qgroup="Look"]:visible').click();
     await editor.locator("[data-tab=templates]:visible").first().click();
     await editor.locator("[data-template-view=settings]:visible").first().click();
     await editor.locator("[data-insp-screen=theme-progress]:visible").first().click();

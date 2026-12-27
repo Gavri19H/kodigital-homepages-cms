@@ -107,14 +107,17 @@ describe("A row of buttons keeps one form when its words just fit", () => {
       let n = 0;
       new page.MutationObserver((list: unknown[]) => { n += list.length; }).observe(group, { attributes: true, attributeFilter: ["data-insp-form"] });
       const out: { spare: number; is: number; changes: number; form: string }[] = [];
+      // The bar has a 100% flex basis. Size the preset that supplies its line.
+      const holder = group.closest("[data-look-preset]");
+      const previousStyle = holder.style.cssText;
       for (const spare of [-1, 0, 1, 2, 3]) {
-        group.style.width = `${need + spare}px`;
+        holder.style.setProperty("width", `${need + spare}px`, "important");
         await wait(500);
         n = 0;
         await wait(1_000);
         out.push({ spare, is: group.offsetWidth - need, changes: n, form: group.getAttribute("data-insp-form") });
       }
-      group.style.width = "";
+      holder.style.cssText = previousStyle;
       return out;
     }));
     expect(seen.map(s => s.is), "the row has the width that was set").toEqual([-1, 0, 1, 2, 3]);

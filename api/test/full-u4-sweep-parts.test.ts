@@ -73,7 +73,9 @@ describe("FULL-U4 B3b — a half-filled Show when is never thrown at the page", 
       const flowPath = "/dyn/l12/flow?quote_id=" + quote.id, flow = { v: 1, screens: [{ section: next.public_id, report_name: "Next" }] };
       await markNewerEngine(db); // CR-S2-8: Flow screen settings (Show when) are a newer-engine feature
       await request("PUT", flowPath, flow);
-      const found = CATALOGUE.find(item => item.id === "section-settings")!.controls.find(item => item.label === "Show when")!;
+      const found = CATALOGUE.find(item => item.id === "section-settings")!.controls.find(item =>
+        item.id === "section-settings/show-when/show-this-section-when")!;
+      expect(found.tab).toBe("Show when");
       const document = miniDocument(renderInspectorV2({ sectionPublicId: screen.public_id, quoteId: quote.id, live: true }, { entries: ["section-settings"] }));
       const environment = env(db);
       const client = runInNewContext(inspectorClientScript() + studioRecordsScript() + "\nwindow.__LG_INSPECTOR__", {
@@ -83,7 +85,9 @@ describe("FULL-U4 B3b — a half-filled Show when is never thrown at the page", 
         collectOwners(): { owner: string }[]; saveOwners(): Promise<unknown> };
       client.studio = { state: () => screen };
       client.populate("section-settings", screen, { owner: "section" });
-      document.querySelectorAll("[data-insp-tab-btn]").find(button => button.getAttribute("data-insp-tab-btn") === found.tab)!.click();
+      const tab = document.querySelectorAll("[data-insp-tab-btn]").find(button => button.getAttribute("data-insp-tab-btn") === found.tab)!;
+      expect(tab.textContent).toBe("Show when");
+      tab.click();
       const field = document.querySelector(`[data-insp-control="${found.id}"]`)!;
       await vi.waitFor(() => expect(field.querySelector("[data-l12-show-add]")).toBeTruthy());
       field.querySelector("[data-l12-show-add]")!.click();
