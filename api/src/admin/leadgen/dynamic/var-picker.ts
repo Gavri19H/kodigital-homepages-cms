@@ -445,7 +445,8 @@ ${shortNames ? shortRow : longRow}          option.addEventListener('click', fun
     }
 
     function loadGroups(url) {
-      return fetch(url).then(function (response) {
+${shortNames ? `      var signal = window.AbortSignal && typeof window.AbortSignal.timeout === 'function' && window.AbortSignal.timeout(15000);
+      return fetch(url, signal ? { signal: signal } : undefined)` : "      return fetch(url)"}.then(function (response) {
         if (!response.ok) throw new Error('Could not load variables.');
         return response.json();
       }).then(function (data) { return data.groups; });
