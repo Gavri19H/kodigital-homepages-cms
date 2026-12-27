@@ -66,14 +66,13 @@ async function atSave(page: Page, left: number): Promise<Finding[]> {
     return out;`);
 }
 
-/** The line, the dot, Save and the last control, each whole and with nothing over it. */
-async function whole(page: Page): Promise<Finding[]> {
+/** At the top the line, the dot and Save, at the page's end the last control: each whole and with nothing over it. The bar scrolls away with the page, as before T254. */
+async function whole(page: Page, end = false): Promise<Finding[]> {
   return inside<Finding[]>(page, `
     const line=copiesOf(${JSON.stringify(LOST)})[0], dot=[...document.querySelectorAll('[title="Unsaved changes"]')].find(drawn);
     const save=[...document.querySelectorAll('button[data-insp-host-save]')].find(drawn);
     const last=[...document.querySelectorAll('[data-builder] :is(input,select,button,summary)')].filter(drawn).sort((a,b)=>rect(b).bottom-rect(a).bottom)[0];
-    return [cut('the line at Save',line && {e:line,r:painted(line)}), cut('the dot',dot && {e:dot,r:rect(dot)}), cut('Save',save && {e:save,r:rect(save)}),
-      cut('the last control',last && {e:last,r:rect(last)})].filter(Boolean).map(says=>({rule:'Clear',says}));`);
+    return (${end} ? [cut('the last control',last && {e:last,r:rect(last)})] : [cut('the line at Save',line && {e:line,r:painted(line)}), cut('the dot',dot && {e:dot,r:rect(dot)}), cut('Save',save && {e:save,r:rect(save)})]).filter(Boolean).map(says=>({rule:'Clear',says}));`);
 }
 async function toEnd(page: Page) {
   let last = "", still = 0;
@@ -179,9 +178,12 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
     for (const fault of COVERED) await notices(fault, () => whole(page), where);
 
     await fold(plans(page).first(), true);
+    await toTop(page);
+    await shoot("state-lost-more-top");
+    found.push(...(await whole(page)).map(f => ({ ...f, says: "More open, at the top: " + f.says })));
     const atEnd = async (): Promise<Finding[]> => {
       await toEnd(page);
-      return [...await whole(page), ...await judge(page, { root: "[data-builder]", tables: true, panelSpacing: true })].filter(f => !/\bLeadGen\b/.test(f.says));
+      return [...await whole(page, true), ...await judge(page, { root: "[data-builder]", tables: true, panelSpacing: true })].filter(f => !/\bLeadGen\b/.test(f.says));
     };
     await toEnd(page);
     await shoot("state-lost-more");
