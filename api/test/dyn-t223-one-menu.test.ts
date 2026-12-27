@@ -32,13 +32,15 @@ async function show(p: Page, name: string) {
   same(await subTab(p,name).getAttribute("aria-selected"),"true","Screens / "+name+" selected");
 }
 const long = "W".repeat(60), template = "M".repeat(60);
-type Trial = "split" | "plain" | "long" | "menus" | "many";
+const longVertical = "Home improvement and renovation";
+type Trial = "split" | "plain" | "long" | "menus" | "usage" | "many";
 async function seed(s: Stage, trial: Trial) {
   const ids: string[] = [];
+  const vertical = trial==="usage" ? longVertical : "Home";
   for (const [i, name] of names.entries())
-    ids.push(await s.section(name, [words(name, i+1), next(i+1)], {activity:"Insurance", vertical:"Home"}));
+    ids.push(await s.section(name, [words(name, i+1), next(i+1)], {activity:"Insurance", vertical}));
   const made = await s.send("POST", "/quotes", { quote_name:"Cover", funnel_name:"East", status:"draft",
-    activity:"Insurance", verticals:["Home"] });
+    activity:"Insurance", verticals:[vertical] });
   const id = String(made.public_id ?? made.quote?.public_id);
   const east = String(made.funnels[0].variants[0].public_id);
   if (!(await s.send("GET", "/quotes/" + id + "/shared-page")).shared_page)
@@ -68,8 +70,8 @@ async function seed(s: Stage, trial: Trial) {
     s.db.prepare("UPDATE leadgen_funnels SET frame_template_id=? WHERE public_id=?").run(copy.id,first);
     await s.send("PUT","/funnels/"+first+"/theme",{theme_json:{theme_id:(await makeTheme(long)).item.id}});
   }
-  if (trial==="menus") {
-    const other = await s.section(long,[words("More"),next()],{activity:"Insurance",vertical:"Home"});
+  if (trial==="menus" || trial==="usage") {
+    const other = await s.section(long,[words("More"),next()],{activity:"Insurance",vertical});
     await s.send("PUT","/variants/"+west,{pages:[{slots:[{kind:"ab",allocations:[
       {section_id:ids[3],bp:5000},{section_id:other,bp:5000}]}]}]});
     await s.send("POST","/quotes/"+id+"/routing-rules",{rule_name:"West rule",target_funnel_id:second.public_id,
@@ -156,8 +158,9 @@ const menus = {
   "screens-page-menu": {kind:"page", lines:["Move up","Move down","Delete page"]},
   "screens-own-menu": {kind:"own", lines:["A/B this slot","Slot rule","Move up","Move down","Remove"]},
   "screens-shared-menu": {kind:"shared", lines:["A/B this slot","Slot rule","Remove"]},
-  "screens-picker": {kind:"picker", lines:["+ New section",...names,long]},
-  "screens-library-target": {kind:"target", lines:["Shared first page","East","West"]},
+  // Library order is newest first. East is the default funnel.
+  "screens-picker": {kind:"picker", lines:["+ New section",long,...[...names].reverse()]},
+  "screens-library-target": {kind:"target", lines:["Shared first page","East (default)","West"]},
   "screens-pencil": {kind:"pencil", lines:["Finish",long]},
   "screens-rule-menu": {kind:"rule", lines:["Edit","Duplicate","Enabled","Delete"]},
 } as const;
@@ -187,10 +190,15 @@ async function opener(v:Visit,screen:Menu) {
 async function open(v:Visit,at:Locator,keys=false) {
   const {p}=v;
   await at.scrollIntoViewIfNeeded();
+  await at.evaluate((e:any)=>{
+    e.ownerDocument.querySelector("[data-t223-origin]")?.removeAttribute("data-t223-origin");
+    e.setAttribute("data-t223-origin","");
+  });
   if(keys) {
     await at.focus();
     await p.keyboard.press("Enter");
   } else await at.click();
+  await p.mouse.move(0,0);
   await settle(p);
   const m=popup(p);
   check(await m.count(),"menu opened "+(keys?"by Enter":"by mouse"),await seen(p));
@@ -235,7 +243,9 @@ type Paint={left:number;right:number;top:number;bottom:number;width:number;heigh
   radius:string;border:string;font:string;size:string;weight:string;padding:string;title:string|null;ellipsis:boolean;short:boolean};
 type Word=Paint&{text:string;x:number;end:number;y:number;rows:number};
 type Line=Paint&{text:string;focus:boolean;ring:string;pieces:Word[]};
-type ReadMenu={panel:Paint;shadow:string;window:boolean;lines:Line[];separators:number[];heading:Word[]};
+type ReadMenu={panel:Paint;shadow:string;window:boolean;lines:Line[];separators:number[];heading:Word[];
+  blocked:{where:string;x:number;y:number;hit:string|null}[];
+  origin:null|{visible:boolean;opacity:string;bounds:{left:number;top:number;width:number;height:number};verticalGap:number;horizontalGap:number}};
 async function inspect<T>(root:Locator,source:string):Promise<T>{
   await root.evaluate((e:any)=>e.setAttribute("data-t223-read",""));
   return root.page().evaluate(`(() => {
@@ -248,7 +258,24 @@ const readMenu=(m:Locator):Promise<ReadMenu>=>inspect(m,`e=>{
  ${geometry}
  const buttons=[...e.querySelectorAll('${items}')].filter(x=>view(x)&&!x.parentElement.closest('${items}'));
  const lines=buttons.map(x=>({...look(x),text:x.innerText.trim().replace(/\\s+/g," "),focus:x===document.activeElement,ring:ring(x),pieces:wordsIn(x)}));
- const b=box(e), separators=[];
+ lines.sort((a,b)=>a.top-b.top);
+ const b=box(e), separators=[], blocked=[], heading=wordsIn(e,lines[0]?.top);
+ const probe=(where,r,y=(r.top+r.bottom)/2)=>{
+   const x=(r.left+r.right)/2, hit=document.elementFromPoint(x,y);
+   if(!e.contains(hit))blocked.push({where,x,y,hit:hit?.tagName??null});
+ };
+ probe("top",b,b.top+3);
+ for(const w of heading)probe(w.text,w,w.y);
+ for(const l of lines)probe(l.text,l);
+ probe("bottom",b,b.bottom-3);
+ const at=document.querySelector("[data-t223-origin]");
+ let origin=null;
+ if(at){
+   const r=box(at),hit=document.elementFromPoint((r.left+r.right)/2,(r.top+r.bottom)/2);
+   origin={visible:view(at)&&at.contains(hit)&&r.left>=-1&&r.top>=-1&&r.bottom<=innerHeight+1&&r.right<=innerWidth+1,
+     opacity:style(at).opacity,bounds:r,verticalGap:Math.max(b.top-r.bottom,r.top-b.bottom),
+     horizontalGap:Math.max(0,b.left-r.right,r.left-b.right)};
+ }
  for(const x of e.querySelectorAll("*")){
    if(!view(x)) continue;
    const s=style(x), r=box(x);
@@ -258,16 +285,31 @@ const readMenu=(m:Locator):Promise<ReadMenu>=>inspect(m,`e=>{
      if(y!=null)separators.push(lines.filter(l=>l.top<y).length);
  }
  return {panel:look(e),shadow:style(e).boxShadow,window:b.left>=-1&&b.top>=-1&&b.bottom<=innerHeight+1&&b.right<=innerWidth+1,
-   lines,separators,heading:wordsIn(e,lines[0]?.top)};
+   lines,separators,heading,blocked,origin};
 }`);
 const oneRow=(pieces:Word[])=>pieces.every(w=>w.rows===1 && Math.abs(w.y-pieces[0]!.y)<3);
 const truncated=(w:Word)=>w.short&&w.ellipsis&&w.title===w.text;
 const finding=(out:Finding[],rule:string,ok:unknown,what:string,got:unknown)=>{
   if(!ok)out.push({rule,says:what+" — saw "+JSON.stringify(got)});
 };
-function lineChecks(m:ReadMenu,out:Finding[]) {
-  finding(out,"Minimal",m.lines.length,"menu entries",m);
+function lineChecks(m:ReadMenu,out:Finding[],screen:Menu) {
+  const {kind,lines}=menus[screen], at=m.origin;
+  const actual=m.lines.map(l=>kind==="funnel"?l.pieces[0]?.text:l.pieces.map(w=>w.text).join(" "));
+  finding(out,"Minimal",JSON.stringify(actual)===JSON.stringify(lines),"menu order "+JSON.stringify(lines),actual);
+  if(kind==="target"){
+    const [name,usage]=m.heading;
+    finding(out,"Look",name?.weight==="600"&&usage?.weight==="400","section name 600 and usage 400",m.heading);
+    finding(out,"Phone and computer",m.heading.length===2&&name?.text==="Details"&&usage?.rows===1&&
+      usage.text.includes("In this funnel")&&usage.text.includes("Insurance")&&usage.text.includes(longVertical)&&
+      truncated(usage),"long usage on one row with … and whole title",m.heading);
+  }
   finding(out,"Phone and computer",m.window,"menu wholly in window",m.panel);
+  finding(out,"Phone and computer",!m.blocked.length,"menu lines and edges reachable",m.blocked);
+  if(kind!=="rule"){
+    finding(out,"Phone and computer",at?.visible,"opener visible away from pointer",at);
+    finding(out,"Phone and computer",at&&at.verticalGap>-1&&at.verticalGap<=16&&at.horizontalGap<=16,
+      "menu above or below opener within 16px",at&&[at.verticalGap,at.horizontalGap]);
+  }
   for(const l of m.lines){
     finding(out,"Look",l.font==="Inter"&&l.weight==="600"&&l.size==="11.5px"&&l.padding==="4px 7px",
       l.text+" Inter 11.5px 600, padding 4px 7px",[l.font,l.size,l.weight,l.padding]);
@@ -377,20 +419,17 @@ async function inert(v:Visit,out:Finding[]) {
     {before,after,requests:log.slice(n)});
 }
 async function menuTrial(v:Visit,screen:Menu,out:Finding[]){
-  const {p}=v, {kind,lines}=menus[screen];
+  const {p}=v, {kind}=menus[screen];
   await show(p,kind==="shared"&&v.width===390?"First page":"Pages");
   const at=await opener(v,screen);
   const m=await open(v,at,true);
   const first=await readMenu(m);
-  lineChecks(first,out);
+  lineChecks(first,out,screen);
   const checkFocus=(r:ReadMenu,index:number,when:string)=>{
     const got=r.lines.map(l=>[l.text,l.focus,l.ring]);
     finding(out,"Controls",r.lines.every((l,i)=>l.focus===(i===index)&&l.ring===(i===index?"inside":""))&&index<r.lines.length,
       when+" focus and navy inside ring at "+index,got);
   };
-  finding(out,"Minimal",first.lines.length===lines.length,kind+" number of entries",first.lines.map(l=>l.text));
-  if(kind==="target")finding(out,"Look",first.heading[0]?.weight==="600"&&first.heading.at(-1)?.weight==="400","section name 600 and usage 400",first.heading);
-  if(kind==="pencil"||kind==="picker")finding(out,"Minimal",first.lines.some(l=>l.text===long),"long section choice",first.lines.map(l=>l.text));
   checkFocus(first,kind==="rule"?-1:0,"Enter");
   await p.keyboard.press("ArrowDown"); await settle(p);
   checkFocus(await readMenu(m),kind==="rule"?-1:1,"Arrow down");
@@ -399,7 +438,7 @@ async function menuTrial(v:Visit,screen:Menu,out:Finding[]){
   if(kind!=="target"&&!back.open.length){
     const again=await open(v,await opener(v,screen));
     const mouse=await readMenu(again);
-    lineChecks(mouse,out);
+    lineChecks(mouse,out,screen);
     finding(out,"Controls",mouse.lines.every(l=>!l.ring),"mouse after Escape, no ring",mouse.lines.map(l=>[l.text,l.ring]));
     if(kind==="funnel"){
       await visible(again,items).nth(1).hover();
@@ -414,7 +453,7 @@ type Rule = typeof rules[number];
 const headActions = [["Back",/back|funnels|quotes|‹/i],["Preview",/preview|▶/i],["Publish",/^publish$/i],["Save",/^save$/i]] as const;
 const region:Region={root:"[data-t223-root]",tabs,tabsAt,fits:true,content:".lg-sc-name,[data-funnel-name],[data-lib-card]"};
 const isMenu=(screen:Screen):screen is Menu=>screen in menus;
-const trialFor=(screen:Screen):Trial=>screen in sub?"split":screen==="screens-many"?"many":
+const trialFor=(screen:Screen):Trial=>screen==="screens-library-target"?"usage":screen in sub?"split":screen==="screens-many"?"many":
   screen==="screens-actions-long"?"long":screen==="screens-routing-empty"||screen==="screens-saved"?"plain":"menus";
 async function prepare(v:Visit,screen:Screen){
   const {p}=v;
@@ -434,12 +473,7 @@ async function prepare(v:Visit,screen:Screen){
   }else if(screen.startsWith("screens-routing"))root=visible(p,rail);
   else if(screen==="top-screens")root=visible(p,header);
   else root=screen==="screens-first"?visible(p,"[data-shared-col]"):col(p,"East");
-  await root.evaluate((e:any)=>{
-    e.setAttribute("data-t223-root","");
-    for(let a=e;a;a=a.parentElement)a.scrollTop=0;
-    e.ownerDocument.defaultView.scrollTo(0,0);
-  });
-  if(!isMenu(screen)&&screen!=="screens-actions-long")await root.scrollIntoViewIfNeeded();
+  await root.evaluate((e:any)=>e.setAttribute("data-t223-root",""));
   await settle(p);
   await picture(p,screen);
 }
@@ -474,7 +508,7 @@ async function specific(v:Visit,screen:Screen) {
   }
   if(isMenu(screen)||screen==="screens-actions-long"){
     const m=await readMenu(visible(p,region.root)),box=m.panel;
-    lineChecks(m,out);
+    lineChecks(m,out,screen==="screens-actions-long"?"screens-actions":screen);
     ask("Look",box.bg==="rgb(255, 255, 255)"&&box.border==="1px solid rgb(214, 221, 232)"&&
       box.radius==="8px"&&m.shadow!=="none","white menu, thin #D6DDE8, radius 8, shadow",[box,m.shadow]);
     if(screen.startsWith("screens-actions")){
@@ -482,8 +516,6 @@ async function specific(v:Visit,screen:Screen) {
       const before=out.length;
       funnelChecks(m,out,screen.endsWith("-long")?long:"Warm autumn",screen.endsWith("-long")?template:"Centered card");
       for(const f of out.slice(before))f.rule=f.says.startsWith("eleven")?"Minimal":"Look";
-    }else if(isMenu(screen)){
-      ask("Minimal",m.lines.length===menus[screen].lines.length,"common choices available",m.lines.map(l=>l.text));
     }
   }
   if(screen.startsWith("screens-library")&&screen!=="screens-library-target"){
@@ -508,11 +540,33 @@ const plant = (html: string) => `{ const x=document.createElement("div"); x.id="
 const unplant = 'document.querySelector("#t223-fault").remove()';
 /** The first visible element of `css` (whose words fit `text`), as an expression in the page. */
 const first = (css: string, text = "") => `[...document.querySelectorAll(${JSON.stringify(css)})].find(e => e.checkVisibility() && new RegExp(${JSON.stringify(text)},"i").test(e.innerText))`;
-type Break = readonly [what:string, put:string, undo:string];
+type Break = readonly [what:string, put:string, undo:string, findingPrefix?:string];
 /** Changes one painted element itself, inline and important. */
-const styled = (what: string, find: string, css: string): Break => [what,
+const styled = (what: string, find: string, css: string, prefix?:string): Break => [what,
   `{ const e=${find}; e.dataset.t223Old=e.style.cssText; e.style.cssText+=${JSON.stringify(";transition:none!important;"+css)}; }`,
-  `{ const e=document.querySelector("[data-t223-old]"); e.style.cssText=e.dataset.t223Old; delete e.dataset.t223Old; }`];
+  `{ const e=document.querySelector("[data-t223-old]"); e.style.cssText=e.dataset.t223Old; delete e.dataset.t223Old; }`,prefix];
+// Move the painted rows without detaching the keyboard selection or closing the menu.
+const menuElements=`const menu=document.querySelector("${region.root}");
+  const entries=[...menu.querySelectorAll('${items}')].filter(x=>x.checkVisibility()&&!x.parentElement.closest('${items}'));`;
+const swapRows:Break=["swapped first two lines",`{ ${menuElements}
+  const [a,b]=entries, dy=b.getBoundingClientRect().top-a.getBoundingClientRect().top;
+  for(const x of [a,b]){
+    x.dataset.t223Swap=x.style.cssText;
+    x.style.setProperty("transition","none","important");
+    x.style.setProperty("translate","0 "+(x===a?dy:-dy)+"px","important");
+  }
+}`,`for(const x of document.querySelectorAll("[data-t223-swap]")){
+  x.style.cssText=x.dataset.t223Swap; delete x.dataset.t223Swap;
+}`,"menu order"];
+const cutColumn:Break=["column clips the last line",`{ ${menuElements}
+  const column=menu.parentElement;
+  const trim=column.getBoundingClientRect().bottom-entries.at(-1).getBoundingClientRect().top;
+  column.dataset.t223Clip=column.style.cssText;
+  column.style.setProperty("transition","none","important");
+  column.style.setProperty("clip-path","inset(-10000px -10000px "+trim+"px -10000px)","important");
+}`,`{ const column=document.querySelector("[data-t223-clip]");
+  column.style.cssText=column.dataset.t223Clip; delete column.dataset.t223Clip;
+}`,"menu lines and edges"];
 async function prove(v:Visit,screen:Screen,rule:Rule,where:string){
   const {p}=v;
   if(rule==="Funnel editor"){
@@ -529,14 +583,30 @@ async function prove(v:Visit,screen:Screen,rule:Rule,where:string){
     extra.push(styled("menu entry 300",first(region.root+" :is("+items+")"),"font-weight:300!important"));
   if(rule==="Look"&&screen in sub)extra.push(styled("Default sign in red",first("[data-default-chip]"),"color:#C0392B!important"));
   if(rule==="Minimal"&&screen.startsWith("screens-actions"))extra.push(styled("hid Theme",first(region.root+" :is("+items+")","^Theme"),"display:none!important"));
+  if(isMenu(screen)||screen==="screens-actions-long"){
+    if(rule==="Minimal")extra.push(swapRows);
+    if(rule==="Phone and computer"){
+      extra.push(cutColumn);
+      if(screen!=="screens-rule-menu"){
+        extra.push(styled("menu 40px lower",first(region.root),"translate:0 40px!important","menu above or below"));
+        extra.push(styled("invisible opener",`document.querySelector("[data-t223-origin]")`,
+          "opacity:0!important","opener visible"));
+      }
+      if(screen==="screens-library-target")extra.push(styled("usage wraps onto two rows",
+        `[...document.querySelectorAll("${region.root} *")].find(x=>!x.children.length&&x.innerText.includes("${longVertical}"))`,
+        "white-space:normal!important;overflow:visible!important;max-height:none!important;height:auto!important","long usage"));
+    }
+  }
   if(rule==="Phone and computer"&&screen in sub)extra.push(styled("second line in head",first("[data-funnel-name]"),"position:relative!important;top:12px!important"));
   const measure=()=>rule==="One place"?onePlace(p,screen):specific(v,screen);
-  for(const [what,put,undo] of extra){
+  for(const [what,put,undo,prefix] of extra){
     const prior=await measure();
     await p.evaluate(put);
     try{
       await settle(p);
-      const red=(await measure()).find(f=>f.rule===rule&&!prior.some(x=>x.says===f.says));
+      const red=(await measure()).find(f=>f.rule===rule&&(!prefix||f.says.startsWith(prefix))&&!prior.some(x=>x.says===f.says));
+      if(!red&&prefix&&prior.some(f=>f.rule===rule&&f.says.startsWith(prefix)))
+        throw new Error(where+" "+rule+" already failed before planting "+what+" — saw "+JSON.stringify(prior));
       check(red,where+" missed "+what,prior);
       noteBreak(rule,where+" "+what,red.says);
     }finally{await p.evaluate(undo);await settle(p);}
@@ -609,9 +679,9 @@ for(const width of [390,1280])describe(width+"px",()=>{
     await show(v.p,"Pages");await v.answered();
     const m=await readMenu(await open(v,dots(v.p,"East")));
     funnelChecks(m,out,long,template);
-    lineChecks(m,out);
+    lineChecks(m,out,"screens-actions");
   });
   for(const screen of Object.keys(menus) as Menu[])
-    row("T223.2 row 1 "+screen+" keyboard and mouse","menus",(v,out)=>menuTrial(v,screen,out));
+    row("T223.2 row 1 "+screen+" keyboard and mouse",trialFor(screen),(v,out)=>menuTrial(v,screen,out));
   design(width);
 });
