@@ -1,0 +1,60 @@
+// T127: what is typed is saved by ONE press on the top Save and stands there when the page opens again; what moved keeps its values.
+import { describe, expect, it } from "vitest";
+import { clean, dot, enter, find, go, inWorld, js, openFolds, openStep, pick, press, progressStyle, put, reads, save, says, scan, stored, until, type Control, type World } from "./helpers/dyn-t127-page";
+
+const T = { timeout: 150_000 };
+const BACK = ["Layout Back button", "Settings Page frame / Background"], GROUND = ["Layout Background", "Settings Page frame / Background"], PROGRESS = ["Layout Progress", "Settings Progress / Style"], BUTTONS = ["Layout Phone / URL", "Settings Page frame / Buttons"], FOOT = ["Layout Footer", "Settings Page frame / Footer"], LOGOS = ["Layout Brand logos", "Settings Page frame / Logos"], REDIRECT = ["Layout Redirect", "Settings Page frame / Redirect"];
+/** Where Settings holds more than Layout did, Settings is asked first. */
+const BUTTONS_FIRST = [...BUTTONS].reverse(), FOOT_FIRST = [...FOOT].reverse();
+const has = (w: World, value: string) => Object.entries(stored(w)).filter(([, v]) => v.includes(value)).map(([k]) => k);
+const label = (w: World) => find(w, BACK, /label/i, /text/), style = (w: World) => find(w, GROUND, /./, /choice|list/, /^Brand gradient$/);
+const underStart = async (w: World): Promise<Control> => { for (const p of PROGRESS) { await go(w, p); await openFolds(w.page); await openStep(w, "Start"); const c = (await scan(w.page)).find(c => c.kind === "switch" && c.name === "Details"); if (c) return c; } throw new Error("no switch Details in the progress"); };
+/** The dot follows a Save within 300 ms; a slow machine gets three seconds. */
+const dotOff = (w: World) => until(w.page, () => dot(w), d => !d, 3000);
+const on = async (w: World, places: string[], name: RegExp) => { const c = await find(w, places, name, /switch/); if (!c.on) { await press(w, c); await w.page.waitForTimeout(250); } };
+const add = async (w: World, places: string[], name: RegExp) => { await press(w, await find(w, places, name, /button/)); await w.page.waitForTimeout(300); await openFolds(w.page); };
+
+describe("1280px", () => {
+  it("T127.1 row 2, kept: Back label Earlier, Background Brand, Details to Start: one press on Save, and all three stand after a reload", T, () => inWorld(1280, {}, async w => {
+    await put(w, await label(w), "Earlier"); await pick(w, await style(w), /^Brand$/); await press(w, await underStart(w)); await w.page.waitForTimeout(200); expect(await dot(w), "the orange dot").toBe(true);
+    await save(w); expect(await dotOff(w), "the dot after Save").toBe(false); await enter(w);
+    expect([reads(await label(w)), reads(await style(w)), (await underStart(w)).on]).toEqual(["Earlier", "Brand", 1]); expect(has(w, '"Earlier"').length, "stored in one place").toBe(1);
+  }));
+  it("T127.1 row 2, kept: a button that calls 2025550123 on phones and a button to /terms", T, () => inWorld(1280, {}, async w => {
+    const field = async (name: RegExp, last = false) => { await openFolds(w.page); const all = (await scan(w.page)).filter(c => c.kind === "text" && name.test(c.name)), c = last ? all[all.length - 1] : all[0]; if (!c) throw new Error(`no box ${name}: ${(await scan(w.page)).map(c => c.kind + " " + c.name).join(", ").slice(0, 500)}`); return c; };
+    await add(w, BUTTONS_FIRST, /^\+? ?Add a (button|CTA)/i); await put(w, await field(/label|^text$/i), "Call us"); await put(w, await field(/phone|number/i), "2025550123");
+    await press(w, await find(w, BUTTONS_FIRST, /^\+? ?Add( a)? condition/i, /button/)); await w.page.waitForTimeout(300); await openFolds(w.page); const what = (await scan(w.page)).find(c => /list|choice/.test(c.kind) && c.opts.some(o => /^Device/i.test(o))); expect(what, "a condition on the device").toBeDefined(); await pick(w, what!, /^Device/i);
+    const value = (await scan(w.page)).find(c => c.opts.some(o => /^(mobile|phone)s?$/i.test(o)) || c.kind === "text" && /value/i.test(c.name)); expect(value, "the device's value").toBeDefined(); await (value!.kind === "text" ? put(w, value!, "mobile") : pick(w, value!, /^(mobile|phone)s?$/i));
+    await save(w); await add(w, BUTTONS_FIRST, /^\+? ?Add a (button|CTA)/i); await put(w, await field(/label|^text$/i, true), "Read terms"); await put(w, await field(/link|address|url|goes to/i, true), "/terms"); await save(w);
+    const now = stored(w); expect([now["cta_slots.0.tel"], now["cta_slots.0.condition.when"] ?? now["cta_slots.0.condition.conditions.0.when"], now["cta_slots.1.href"]].map(String), JSON.stringify(Object.entries(now).filter(([k]) => /cta_slots/.test(k)))).toEqual(['"2025550123"', expect.stringMatching(/device/i), '"/terms"']);
+    await enter(w); await find(w, BUTTONS_FIRST, /^\+? ?Add a (button|CTA)/i, /button/); await openFolds(w.page); const seen = JSON.stringify((await scan(w.page)).map(reads)) + (await says(w.page)).join(" "); clean("after a reload", ["Call us", "Read terms"].filter(x => !seen.includes(x)));
+  }));
+  it("T127.1 row 2, kept: Terms picked for the footer's links", T, () => inWorld(1280, {}, async w => {
+    await on(w, FOOT_FIRST, /footer|show/i); await add(w, FOOT_FIRST, /^\+? ?Add( a)?( footer)? ?(block)?$/i); const type = (await scan(w.page)).find(c => c.kind === "list" && c.opts.some(o => /link/i.test(o)) && c.opts.length > 4)!; expect(type, "the kind of the block").toBeDefined(); await pick(w, type, /link/i); await openFolds(w.page);
+    const from = (await scan(w.page)).find(c => c.opts.some(o => /^Picked pages/i.test(o))); expect(from, "where the links come from").toBeDefined(); await pick(w, from!, /^Picked pages/i); await openFolds(w.page); const load = (await scan(w.page)).find(c => c.kind === "button" && /load pages/i.test(c.name)); if (load) { await press(w, load); await w.page.waitForTimeout(800); }
+    const terms = async () => (await scan(w.page)).find(c => c.kind === "switch" && /^Terms/.test(c.name)); const t = await until(w.page, terms, Boolean, 4000); expect(t, "the page Terms: " + (await scan(w.page)).map(c => c.name).join(", ").slice(0, 400)).toBeDefined(); if (!t!.on) await press(w, t!); await save(w); expect(has(w, "erms").filter(k => /blocks/.test(k)).length, "stored").toBeGreaterThan(0);
+  }));
+  it("T127.1 row 2, kept: the three colours of the footer, each on its own", T, () => inWorld(1280, {}, async w => {
+    await on(w, FOOT, /footer|show/i); const three = async () => { await find(w, FOOT, /./, /colour/); await openFolds(w.page); return (await scan(w.page)).filter(c => c.kind === "colour" && /background|text|link/i.test(c.name)).slice(0, 3); }; expect((await three()).length, "colours").toBe(3);
+    for (const [i, n] of [/^Success$/, /^Error$/, /^Accent$/].entries()) await pick(w, (await three())[i]!, n); await save(w); await enter(w); expect((await three()).map(c => reads(c).replace(/^(Theme: |follows )/, ""))).toEqual(["Success", "Error", "Accent"]);
+  }));
+  it("T127.1 row 2, kept: a step with a variable", T, () => inWorld(1280, {}, async w => {
+    const was = stored(w); await underStart(w); await press(w, (await scan(w.page)).find(c => c.kind === "button" && /variable/i.test(c.name)) ?? { sig: "+ Variable" }); await w.page.waitForTimeout(400);
+    const one = `T125.q("[role=option], [role=menuitem], [data-dyn-var], dialog button, [role=dialog] button, .menu button").filter(e => /[a-z]/i.test(T125.text(e)) && !/^(cancel|close|variable|save|done)$/i.test(T125.text(e)))[0]`; expect(await js<boolean>(w.page, `T125.hit(${one})`), "a list of variables; the page reads " + (await says(w.page)).join(" | ").slice(-400)).toBe(true); await w.page.locator("[data-t125-hit]").click();
+    await w.page.waitForTimeout(300); if (await js<boolean>(w.page, `T125.hit(T125.press(/^(insert|add|done|use)/i, T125.dialog() || null)[0])`)) await w.page.locator("[data-t125-hit]").click(); await save(w); const now = stored(w), keys = Object.keys(now).filter(k => /segments\.0\.(label|spans|dyn|variables?)/.test(k) && now[k] !== was[k]); expect(keys.length, "the step stores the variable").toBeGreaterThan(0);
+  }));
+  for (const [name, words] of [["banner", /We found an offer/], ["animation", /Taking you to/]] as const) it(`T127.1 row 2: Redirect, Preview ${name} shows it`, T, () => inWorld(1280, {}, async (w, page) => {
+    const b = await find(w, REDIRECT, new RegExp(`^(preview )?(the )?${name}`, "i"), /button/), before = (await says(page)).filter(t => words.test(t)).length; await press(w, b);
+    const see = async () => { const out = (await says(page)).filter(t => words.test(t)); for (const f of page.frames()) if (f !== page.mainFrame()) out.push(...await f.evaluate(`[document.body.innerText]`).then(t => (t as string[]).filter(t => words.test(t))).catch(() => [])); return out.length; }; expect(await until(page, see, n => n > before, 5000), "the preview's words").toBeGreaterThan(before);
+  }));
+  it("T127.1 pair 5: a switch off and on again keeps what stands under it", T, () => inWorld(1280, {}, async w => {
+    const strip = /logos|show/i, grid = () => find(w, LOGOS, /./, /choice|list/, /^Grid$/); await on(w, LOGOS, strip); await pick(w, await grid(), /^Grid$/); await save(w); await press(w, await find(w, LOGOS, strip, /switch/)); await save(w); expect(has(w, '"grid"').length, "hidden, not deleted").toBeGreaterThan(0); await on(w, LOGOS, strip); await save(w); await enter(w); expect(reads(await grid())).toBe("Grid");
+  }));
+  it("T127.1 pair 6: another element picked with something unsaved: the dot stays and the word stands there again", T, () => inWorld(1280, {}, async w => {
+    await put(w, await label(w), "Earlier"); await w.page.waitForTimeout(200); await go(w, "Layout Footer"); expect(await dot(w), "the dot on another element").toBe(true); await go(w, "Layout Progress"); expect(reads(await label(w))).toBe("Earlier"); expect(w.writes, "nothing was sent").toEqual([]);
+  }));
+  it("T127.1 pair 3: a stored font the list doesn't offer is shown and stays when something else is saved", T, () => inWorld(1280, {}, async w => {
+    const db = w.kit.database, r = db.prepare("SELECT frame_config_json AS f FROM leadgen_funnels WHERE public_id = ?").get(w.funnel), f = JSON.parse(r.f); f.footer = { ...f.footer, enabled: true, typography_scope: { ...f.footer?.typography_scope, font_family: "Zilla Slab" } }; db.prepare("UPDATE leadgen_funnels SET frame_config_json = ? WHERE public_id = ?").run(JSON.stringify(f), w.funnel); await enter(w);
+    const font = await find(w, FOOT, /font/i, /list/); expect(reads(font), "the list shows the stored font").toMatch(/Zilla Slab/); await put(w, await label(w), "Earlier"); await save(w); expect(stored(w)["footer.typography_scope.font_family"]).toBe('"Zilla Slab"');
+  }));
+});
