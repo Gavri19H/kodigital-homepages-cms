@@ -6453,7 +6453,7 @@ ${inspectorHost ? `    stagePages(funnel, explicitRemoval === true);` : `    var
     }
     keepStoredChoice(sel, selectedPub);
   }
-  function showErr(el, msg) { if (el) { el.textContent = msg; el.className = el.className.replace(/\\s*lg-hidden/g, ''); } }
+  function showErr(el, msg) { if (el) { ${inspectorHost ? "el.removeAttribute('data-pages-refusal'); " : ""}el.textContent = msg; el.className = el.className.replace(/\\s*lg-hidden/g, ''); } }
 
   /* ================= MENUS ================= */
   var menusRoot = document.querySelector('[data-board-menus]');
@@ -6973,7 +6973,7 @@ ${inspectorHost ? `    stagePages(funnel, explicitRemoval === true);` : `    var
           BOARD.sections.push({ public_id: section.public_id, name: section.section_name, activity: section.activity, vertical: section.vertical });
         }
         ${inspectorHost ? `if (target && failuresAtCreation !== placementFailures) {
-          showInlineErr(placementColumn(target.model), 'Not saved. Try again.');
+          if (!pageRefusedSince(failuresAtCreation)) showInlineErr(placementColumn(target.model), pageNotSaved);
           return;
         }
         ` : ""}addSection(section.public_id);
@@ -8684,15 +8684,23 @@ function boardPlacementScript(): string {
     else shell.insertBefore(row, shell.firstChild);
     return row;
   }
-  function pageRefusal(f, message) {
-    f.pageRefusal = message;
+  var pageNotSaved = 'Not saved. Try again.';
+  // Keep the original failure number across redraws, even when another column saves.
+  function pageRefusedSince(start) {
+    return Array.from(document.querySelectorAll('[data-pages-refusal]')).some(function (row) {
+      return Number(row.getAttribute('data-pages-refusal')) > start && !row.matches('.lg-hidden,[hidden]') &&
+        !row.closest('.lg-board-guard.lg-hidden,.lg-board-guard[hidden]');
+    });
+  }
+  function pageRefusal(f, failure) {
+    f.pageRefusal = failure;
     var col = placementColumn(f);
     if (!col) return;
     var old = col.querySelector('[data-pages-refusal]');
     if (old) old.remove();
-    if (!message) return;
-    var row = pageAlert(col, message);
-    row.setAttribute('data-pages-refusal', '');
+    if (!failure) return;
+    var row = pageAlert(col, pageNotSaved);
+    row.setAttribute('data-pages-refusal', failure);
     return row;
   }
   function pageNotice() {
@@ -8802,12 +8810,15 @@ function boardPlacementScript(): string {
       var controls = dialog.querySelectorAll('button:enabled,input:enabled,select:enabled,textarea:enabled');
       dialog.inert = true;
       controls.forEach(function (control) { control.disabled = true; });
-      f.pendingPages.finishDialog = function (message) {
+      f.pendingPages.finishDialog = function (message, failure) {
         dialog.inert = false;
         controls.forEach(function (control) { control.disabled = false; });
         delete f.pendingPages.finishDialog;
-        if (message) onError(message);
-        else if (dialog === abDialog) closeSharedAbEditor();
+        if (message) {
+          onError(message);
+          var line = dialog.querySelector('[data-ab-error],[data-ruled-error]');
+          if (failure && line) line.setAttribute('data-pages-refusal', failure);
+        } else if (dialog === abDialog) closeSharedAbEditor();
         else closeSharedRuledEditor();
       };
     }
@@ -8862,7 +8873,7 @@ function boardPlacementScript(): string {
       if (r.status >= 400 && r.status < 500) {
         // The status alone confirms refusal, even if the body was cut off.
         var conflict = r.status === 409 || r.status === 412;
-        var msg = conflict ? 'Changed in another window. Copy your change, reload, then save again.' : 'Not saved. Try again.';
+        var msg = conflict ? 'Changed in another window. Copy your change, reload, then save again.' : pageNotSaved;
         var finishDialog = f.pendingPages.finishDialog;
         retryFocus = false;
         heldPages = null;
@@ -8871,7 +8882,7 @@ function boardPlacementScript(): string {
         var original = f.confirmed || readBoardBlob(dataEl).funnels.find(function (item) { return item.public_id === f.public_id; });
         f.pages = JSON.parse(JSON.stringify(original.pages));
         f.pages_tag = original.pages_tag;
-        if (finishDialog) finishDialog(msg);
+        if (finishDialog) finishDialog(msg, conflict ? null : placementFailures);
         delete f.pendingPages;
         drawConfirmed();
         if (!f.confirmed) drawDraft(f);
@@ -8880,7 +8891,7 @@ function boardPlacementScript(): string {
           if (conflict) showInlineErr(placementColumn(f), msg);
           else {
             clearInlineErrs();
-            var row = pageRefusal(f, msg);
+            var row = pageRefusal(f, placementFailures);
             if (row && row.scrollIntoView) row.scrollIntoView({ block: 'nearest' });
           }
         }
