@@ -733,7 +733,10 @@ export const sectionViewScript = String.raw`
     timing.populate(node, timeline);
     var editor = timingTab.querySelector('[data-part-start]');
     if (editor) editor.remove();
-    if (!ref || !inspectorApi.partTiming) return;
+    if (!ref || !inspectorApi.partTiming) {
+      if (editor) inspectorApi.renderTimingErrors?.();
+      return;
+    }
     var line = timeline.querySelector('[aria-current="true"]');
     editor = document.createElement('div');
     editor.setAttribute('data-part-start', node.question_id);
