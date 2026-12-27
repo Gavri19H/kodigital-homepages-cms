@@ -498,7 +498,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
         reset.setAttribute("data-look-reset", "");
         reset.addEventListener("click", () => {
           // At time is its start and its seconds: one without the other would say the same again.
-          if (!index && motion.start === "delay" && values[delay] != null) edit(delay, null);
+          if (!index && ["show", "delay"].includes(motion.start) && (values[delay] ?? pending()?.edits[delay]) != null) edit(delay, null);
           edit(key, null);
           if (host.isConnected) drawTiming();
         });

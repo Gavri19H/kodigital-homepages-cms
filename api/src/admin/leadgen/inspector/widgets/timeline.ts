@@ -195,45 +195,76 @@ const script = `
     }
   };
   widget(TL_ID, tlWidget);
+  // The four starts of the section's Timing, for every part: what a visitor gets is what stands here.
+  var TL_CHOICES = [['show', 'With screen'], ['after_prev', 'After previous'], ['delay', 'At time'], ['scroll', 'On scroll']];
   window.__LG_INSPECTOR__.partTiming = function (node, host, changed, immediate) {
-    var slot = document.createElement('div');
+    var motion = tlMotion(node) || {};
+    var time = typeof motion.delay_s === 'number' ? motion.delay_s : 0;
+    // With the screen and a wait is played as a time after the screen, so it reads so.
+    var start = ['after_prev', 'delay', 'scroll'].indexOf(motion.start) >= 0 ? motion.start : time > 0 ? 'delay' : 'show';
     var starts = document.createElement('select');
     starts.setAttribute('aria-label', 'Starts');
     starts.className = 'form-select';
     starts.setAttribute('data-timing-starts', '');
+    TL_CHOICES.forEach(function (choice) {
+      var option = starts.appendChild(document.createElement('option'));
+      option.value = choice[0];
+      option.textContent = choice[1];
+    });
+    starts.value = start;
     var wait = document.createElement('div');
     wait.setAttribute('data-timing-wait', '');
     var label = wait.appendChild(document.createElement('label'));
-    label.textContent = 'Wait';
     var seconds = document.createElement('input');
     seconds.type = 'number';
     seconds.min = '0';
     seconds.max = '30';
     seconds.step = 'any';
     seconds.setAttribute('data-insp-input', '');
+    seconds.value = String(time);
     label.htmlFor = seconds.id = 'lg-part-start-wait';
     wait.appendChild(seconds);
     wait.appendChild(document.createElement('span')).textContent = 's';
-    var ctx = { covered: { starts: starts, 'extra-wait-before-it-starts': wait } };
-    function commit() {
-      var before = tlMotion(node);
-      tlWidget.collect(node, slot, ctx);
-      if (before !== tlMotion(node)) {
-        slot.tlShown = tlRead(slot, ctx);
-        changed();
-      }
+    function show() {
+      if (starts.value !== start) starts.value = start;
+      label.textContent = start === 'delay' ? 'At' : 'Wait';
     }
-    Object.keys(TL_STARTS).forEach(function (caption) {
-      var option = starts.appendChild(document.createElement('option'));
-      option.value = caption;
-      option.textContent = caption === TL_SECTION ? 'With screen' : TL_STARTS[caption] === 'scroll' ? 'On scroll' : 'After previous';
+    function store() {
+      var next = Object.assign({}, tlMotion(node));
+      if (start === 'show') delete next.start; else next.start = start;
+      if (time === 0) delete next.delay_s; else next.delay_s = time;
+      show();
+      if (JSON.stringify(next) === JSON.stringify(tlMotion(node) || {})) return;
+      writePath(node, 'props.dyn.motion', Object.keys(next).length ? next : undefined);
+      changed();
+    }
+    starts.addEventListener('change', function () {
+      start = starts.value;
+      if (start === 'show') { time = 0; seconds.value = '0'; }
+      store();
     });
-    starts.addEventListener('change', commit);
-    if (immediate) seconds.addEventListener('input', commit);
-    seconds.addEventListener('change', commit);
+    function typed(done) {
+      var value = seconds.value.trim() === '' ? NaN : Number(seconds.value);
+      if (done) {
+        // No number: the last one stays. The page plays 0 to 30 seconds.
+        value = isFinite(value) ? Math.max(0, Math.min(30, Math.round(value * 1000) / 1000)) : time;
+        if (seconds.value !== String(value)) seconds.value = String(value);
+      } else if (!(value >= 0 && value <= 30)) return;
+      if (value === time) return;
+      time = value;
+      if (start === 'show' && time > 0) start = 'delay';
+      store();
+    }
+    if (immediate) seconds.addEventListener('input', function () { typed(false); });
+    seconds.addEventListener('beforeinput', function (event) {
+      if (event.data !== ',') return;
+      event.preventDefault();
+      document.execCommand('insertText', false, '.');
+    });
+    seconds.addEventListener('change', function () { typed(true); });
     host.appendChild(starts);
     host.appendChild(wait);
-    tlWidget.populate(node, slot, ctx);
+    show();
   };
 `;
 
