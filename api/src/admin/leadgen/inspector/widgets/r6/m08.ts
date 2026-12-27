@@ -268,7 +268,7 @@ const eventsScript = `
 //  - "Go to a chosen screen" / "Open a pop-up" (all): dyn.finish_then { part, then: "screen" | "popup", screen | popup }.
 const finishHtml = () => `<div data-m08-finish><div class="studio-segmented lg-insp-chips" role="group" data-m08-finish-chips></div>`
   + `<label class="form-label" data-m08-dest-row hidden><span data-m08-dest-label>Screen</span>`
-  + `<select class="form-select" data-m08-dest></select></label><p class="form-help" data-m08-finish-note role="status"></p></div>`;
+  + `<select class="form-select" data-m08-dest data-entry-list></select></label><p class="form-help" data-m08-finish-note role="status"></p></div>`;
 
 const finishScript = `
   var m08 = window.__LG_INSPECTOR__.m08;

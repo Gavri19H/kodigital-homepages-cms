@@ -114,6 +114,11 @@ registerInspectorWidget({
     var input = document.createElement('input');
     input.setAttribute('type', kind === 'num' ? 'number' : 'text');
     if (kind === 'num') input.setAttribute('step', 'any');
+    if (draft.path === 'props.fill.messages') {
+      label = 'Message';
+      input.setAttribute('data-insp-input', '');
+      input.setAttribute('data-insp-values', 'part');
+    }
     input.setAttribute('aria-label', label + ' ' + (index + 1));
     if (!kind && draft.shape.keys.length > 1) input.setAttribute('placeholder', label);
     input.className = 'form-input';
@@ -1185,7 +1190,10 @@ registerInspectorWidget({
       var name = props.label || props.text || props.title || (typeof typeLabel === 'function' ? typeLabel(child.type) : child.type);
       var row = document.createElement('li');
       row.className = 'studio-pair';
-      row.textContent = name;
+      var caption = document.createElement('span');
+      caption.setAttribute('data-part-name', '');
+      caption.textContent = caption.title = name;
+      row.appendChild(caption);
       open(row, child, name);
       var right = !!rightList && index % 2 === 1;
       var to = right ? index - 1 : index + 1;
@@ -1265,6 +1273,8 @@ registerInspectorWidget({
             });
           }, function () { if (host.linkRequest === ticket) host.textContent = 'Could not load the funnels for this screen.'; });
         }
+        host.setAttribute('data-insp-link', '');
+        host.textContent = 'Loading…';
         if (lookup && lookup.whenShown) lookup.whenShown(slot, loadLinks); else loadLinks();
       }
     },

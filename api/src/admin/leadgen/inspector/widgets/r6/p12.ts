@@ -149,6 +149,7 @@ registerInspectorWidget({
             return;
           }
           var picker = select(slot, label + 'Pop-up when this timer ends');
+          picker.setAttribute('data-entry-list', '');
           option(picker, '', 'Pick a pop-up');
           available.forEach(function (p) { option(picker, p.section_public_id, p.name); });
           var status = element('p', slot); status.setAttribute('role', 'status');
@@ -198,6 +199,7 @@ registerInspectorWidget({
         var path = mode === 'step' ? 'props.current' : 'props.dyn.timer_end.screen';
         var original = readPath(record, path);
         var picker = select(slot, mode === 'step' ? 'Step' : 'Screen');
+        if (mode !== 'step') picker.setAttribute('data-entry-list', '');
         var view = slot.p12 = { picker: picker, path: path, original: original, value: original };
         option(picker, '', '—'); kept(picker, original);
         picker.addEventListener('change', function () {
@@ -329,7 +331,17 @@ registerInspectorWidget({
           inputs().forEach(function (pair, i) { option(target, i, pair[0]); });
           target.value = old && Number(old) < inputs().length ? old : '0';
         }
-        targets(); target.addEventListener('focus', targets);
+        if (ctx.config.mode !== 'timer' && slot.closest('[data-builder-studio]')) {
+          var messages = panel.querySelector('[data-insp-control$="/changing-messages-while-it-fills-up-to-8"]');
+          var syncTargets = function () {
+            targets();
+            target.hidden = !target.options.length;
+          };
+          if (slot.watchTargets) slot.watchTargets.disconnect();
+          slot.watchTargets = new MutationObserver(syncTargets);
+          if (messages) slot.watchTargets.observe(messages, { childList:true, subtree:true });
+          syncTargets();
+        } else { targets(); target.addEventListener('focus', targets); }
         var picker = select(slot, 'Value from answers');
         option(picker, '', 'Pick a value');
         var saved = select(slot, 'Format of a value…');
