@@ -5,18 +5,13 @@ export const DELETE_FUNNEL_SCRIPT = String.raw`  function deleteFunnel(pub) {
     var f = funnelByPublic(pub), base = API + '/quotes/' + encodeURIComponent(quoteId);
     if (!f) { return; }
     function count(n, one) { return n + ' ' + one + (n === 1 ? '' : 's'); }
-    // At most three names, each cut in its line (whole in its title); the rest is counted.
+    // At most three names, each on its own line and cut only where that line ends (whole in its title); the rest is counted.
     function names(list) {
-      var shown = list.slice(0, 3), rest = list.length - shown.length, parts = [], room = Math.min(360, window.innerWidth - 48) - 24 - (rest ? 108 : 46);
-      // The short ones leave their room to the long ones.
-      var wide = shown.map(guardWidth), left = shown.length, caps = [];
-      wide.map(function (w, i) { return i; }).sort(function (a, b) { return wide[a] - wide[b]; }).forEach(function (i) {
-        caps[i] = Math.min(wide[i], room / left); room -= caps[i]; left--;
+      var shown = list.slice(0, 3), rest = list.length - shown.length, line = Math.min(360, window.innerWidth - 48) - 24;
+      return shown.map(function (name, i) {
+        var last = i === shown.length - 1, after = last ? (rest ? ' and ' + rest + ' more' : '') + '.' : ',';
+        return ['“', { name: name, wide: line - 6 - guardWidth('“”' + after) }, '”' + after];
       });
-      shown.forEach(function (name, i) {
-        parts.push((i ? '”, “' : '“'), { name: name, wide: caps[i] });
-      });
-      return parts.concat('”' + (rest ? ' and ' + rest + ' more' : '') + '.');
     }
     var title = ['Delete “', { name: f.name, wide: 190, bold: true }, '” for good?'];
     function unread(what) {
@@ -40,14 +35,14 @@ export const DELETE_FUNNEL_SCRIPT = String.raw`  function deleteFunnel(pub) {
       var left = res[1].body.items.filter(function (rule) { return rule.target_funnel_id === f.id && rule.status !== 'active'; })
         .sort(function (a, b) { return a.priority - b.priority; }).map(function (rule) { return rule.rule_name; });
       renderGuard(['It has ' + count(now.variants.length, 'version') + ': ' + count(pages.length, 'page') + ' with ' + count(Object.keys(screens).length, 'screen') + '.']
-        .concat(named.length ? [(named.length + other === 1 ? 'Page' : 'Pages') + ' gone for good' + (other ? ', ' + other + ' without a name' : '') + ':', names(named)] : ['Everything in it is gone for good.'],
+        .concat(named.length ? [(named.length + other === 1 ? 'Page' : 'Pages') + ' gone for good' + (other ? ', ' + other + ' without a name' : '') + ':'].concat(names(named)) : ['Everything in it is gone for good.'],
           ['The screens stay in Sections.'],
-          left.length ? ['Switched-off rules left without a funnel:', names(left)] : []),
+          left.length ? ['Switched-off rules left without a funnel:'].concat(names(left)) : []),
       title, function () { removeFunnel(pub, f.name); });
     }).catch(function () { unread('pages'); });
   }
   // The width of a name in the lines of the question. The page's own font, measured before the window stands there.
-  function guardWidth(text, i, all, bold) {
+  function guardWidth(text, bold) {
     var pen = guardWidth.pen || (guardWidth.pen = document.createElement('canvas').getContext('2d'));
     if (!pen) { return 0; }
     pen.font = (bold ? '700 13px ' : '400 11.5px ') + getComputedStyle(document.querySelector('[data-board-guard]')).fontFamily;
@@ -60,7 +55,7 @@ export const DELETE_FUNNEL_SCRIPT = String.raw`  function deleteFunnel(pub) {
       var name = document.createElement('span');
       name.className = 'lg-guard-name';
       var text = part.name, end = '';
-      while (text && guardWidth(text + end, 0, 0, part.bold) > part.wide) { text = text.slice(0, -1).trim(); end = '…'; }
+      while (text && guardWidth(text + end, part.bold) > part.wide) { text = text.slice(0, -1).trim(); end = '…'; }
       name.textContent = text + end;
       name.title = part.name;
       row.appendChild(name);

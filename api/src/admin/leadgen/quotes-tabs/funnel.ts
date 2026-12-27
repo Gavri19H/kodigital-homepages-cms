@@ -6595,7 +6595,7 @@ ${ENGINE_WAY_SCRIPT}
   }
   function duplicateFunnel(pub) {
     req('POST', API + '/funnels/' + encodeURIComponent(pub) + '/duplicate', {}).then(function (res) {${inspectorHost ? `
-      if (res.status === 400 && res.body && Array.isArray(res.body.problems)) { showInlineErr(null, 'Not duplicated. Open its Theme and repair it first.'); return; }` : ""}
+      if (res.status === 400 && res.body && Array.isArray(res.body.problems)) { showInlineErr(null, 'Not duplicated. Pick a saved theme for it first.'); return; }` : ""}
       if (!res.ok) { showInlineErr(null, ${notDone}, res.body); return; }
       reloadPage();
     }${noAnswer});
