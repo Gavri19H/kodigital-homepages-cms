@@ -4206,6 +4206,7 @@ export function renderRelocatedRulesScript(withVersion: boolean, allowFallback =
 ${allowFallback ? `  // The open rule window and what it was opened with; the lines of refused rows.
   var win = null, lines = {}, rowBusy = {}, reads = 0;
   var lateLine = false; // the line above the list is a new rule's late refusal
+  var unread = false, listed = false; // the line says 'Not loaded'; a list of this variant was read since it was picked
   var ELSEWHERE = '${CHANGED_ELSEWHERE}', UNSURE = 'Save not confirmed. Try again.';
 ` : ""}
   var quoteSel = byId('lg-frr-quote');
@@ -4219,7 +4220,7 @@ ${allowFallback ? `  // The open rule window and what it was opened with; the li
   var modal = byId('lg-frr-modal');
 
   function showTopError(msg) {
-    if (!topError) { return; }${allowFallback ? "\n    lateLine = false;" : ""}
+    if (!topError) { return; }${allowFallback ? "\n    lateLine = false; unread = false;" : ""}
     if (msg) { txt(topError, msg); topError.hidden = false; } else { topError.hidden = true; }
   }
   // A funnel-rule refusal reads "conditions_invalid: Date … pick a date" — the
@@ -4363,7 +4364,7 @@ ${allowFallback ? `  // The open rule window and what it was opened with; the li
   }
   function onVariantChange() {
     showTopError('');
-    currentVariantPub = variantSel.value;${allowFallback ? "\n    reads++; currentRules = [];" : ""}
+    currentVariantPub = variantSel.value;${allowFallback ? "\n    reads++; currentRules = []; listed = false;" : ""}
     if (currentVariantPub === '') { showBody(false); return; }
     loadVariantFields(currentVariantPub, function () {});
     refetchRules();
@@ -4381,12 +4382,14 @@ ${allowFallback ? `  // The open rule window and what it was opened with; the li
 
   function refetchRules() {${allowFallback ? "\n    if (currentVariantPub === '') { return; }\n    var read = ++reads; lines = {}; renderTable();" : ""}${withVersion ? "\n    var loadingLinkedVersion = currentVariantPub === boot.default_version_public_id;" : ""}
     ${allowFallback ? "saveFetch" : "fetch"}(API + '/variants/' + encodeURIComponent(currentVariantPub) + '/rules')
-      .then(function (r) { return r.json(); })
+      .then(function (r) { return r.json()${allowFallback ? ".then(function (body) { if (!r.ok || !body || !isArr(body.items)) { throw new Error('not read'); } return body; })" : ""}; })
       .then(function (body) {
-        ${ignoreLateRead}${allowFallback ? "letGo(true); " : ""}currentRules = (body && isArr(body.items)) ? body.items : [];
+        ${ignoreLateRead}${allowFallback ? "letGo(true); listed = true; if (unread) { showTopError(''); } " : ""}currentRules = (body && isArr(body.items)) ? body.items : [];
         renderTable();
         showBody(true);
-      }, function () { ${ignoreLateRead}${allowFallback ? "letGo(false); " : ""}showTopError('Could not load this variant\\u2019s rules.'); });
+      }, function () { ${ignoreLateRead}${allowFallback
+        ? "letGo(false); showTopError('Not loaded. Reload the page.'); unread = true; if (!listed) { bodyWrap.hidden = emptyMsg.hidden = true; }"
+        : "showTopError('Could not load this variant\\u2019s rules.');"} });
   }
   function sortedRules() {
     var copy = currentRules.slice();
