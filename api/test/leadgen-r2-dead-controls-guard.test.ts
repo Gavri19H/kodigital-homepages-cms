@@ -2466,7 +2466,7 @@ describe("R2 P8 M2/R3 sweep — EVERY authorable design key moves a value a visi
     expect(
       sectionSlotMembers.filter((k) => offeredIn(k).length > 0),
       "slot controls offered by the Templates rail",
-    ).toEqual(["section_slot.card"]); // contract dead-controls guard, L8a-INT6-1
+    ).toEqual(["section_slot.card", "section_slot.max_width_px", "section_slot.padding"]); // contract dead-controls guard, L8a-INT6-1
     expect(SWEEP_EXEMPTIONS.filter((e) => !e.notOffered).map((e) => e.key)).toEqual(["back.history_fallback"]);
     expect(offeredIn("back.history_fallback")).toContain("templates.ts");
     // The saved record carries the inline Spacing choice at library save time.
