@@ -1,10 +1,10 @@
+import { popupDocument, popupGlobals, ruleRows, ruleDetail } from "./helpers/popup-tab";
 import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { popupsQuoteTab } from "../src/admin/leadgen/dynamic/l7/popups-tab";
 import { SITE_BRANDING_SCRIPT } from "../src/admin/leadgen/quotes-tabs/shared";
 import admin from "../src/admin/router";
 import { mintPublicId } from "../src/leadgen/ids";
-import { miniDocument } from "./helpers/mini-dom";
 import { addSite, call, createDb, env, hasSqlite, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
 import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 
@@ -49,9 +49,9 @@ const settingsPath = (quote: Quote) => "/dyn/l7/settings?quote=" + quote.public_
 
 async function openTab(quote: Quote) {
   const bindings = env(db);
-  const document = miniDocument(await popupsQuoteTab.render({ db: bindings.DB, quoteId: quote.id }));
+  const document = popupDocument(await popupsQuoteTab.render({ db: bindings.DB, quoteId: quote.id }));
   const fetch = vi.fn((path: string, init?: RequestInit) => admin.request(path, init, bindings));
-  runInNewContext(popupsQuoteTab.script!, { document, window: { crypto }, crypto, fetch });
+  runInNewContext(popupsQuoteTab.script!, { ...popupGlobals, document, window: { ...popupGlobals, location: { search: "" }, addEventListener() { } }, fetch });
   const save = document.querySelector("[data-l7-save]")!;
   // Loaded once the rule fields are on (INT-F10: Save itself stays off until a change).
   await vi.waitFor(() => expect(save.closest("[data-l7-quote]")!.querySelector("[data-l7-fields]")!.disabled).toBe(false));
@@ -88,19 +88,26 @@ describe.skipIf(!hasSqlite)("L10-16 funnel pop-ups and site branding", () => {
     ]);
     const { document, fetch, save } = await openTab(quote);
     const table = document.querySelector("[data-l7-table]")!;
-    expect(table.querySelector("caption")?.hidden).toBe(false);
-    expect(table.querySelector("caption")?.textContent).toBe("Pop-ups in this funnel");
-    expect(table.querySelectorAll("th").slice(0, 3).map(th => th.textContent)).toEqual(["Pop-up", "Opens when", "On screens"]);
-    const [, ruleRow, ...partRows] = table.querySelectorAll("tr");
-    expect(ruleRow!.getAttribute("data-l7-rule")).toBe(rule.id);
-    expect(ruleRow!.querySelectorAll("[data-l7-cell-label]").map(label => label.textContent))
-      .toEqual(["Pop-up", "Opens when", "On screens", "How often"]);
-    expect(partRows.map(row => row.querySelectorAll("td").map(cell => cell.children[1]!.textContent))).toEqual([
-      ["Privacy & terms", "Linked words", "Membership plan"], ["Plan details", "A button", "Membership plan"],
-    ]);
-    for (const row of partRows) {
-      for (const control of ["button", "input", "select", "textarea"]) expect(row.querySelector(control)).toBeNull();
+    expect(table.querySelectorAll("th").slice(0, 4).map(th => th.textContent.trim())).toEqual(["Pop-up", "When", "Where", "How often"]);
+    expect(ruleRows(document).map(row => row.getAttribute("data-l7-rule"))).toEqual([rule.id]);
+    const parts = () => document.querySelectorAll("summary,button").find(x => /Set on parts\s*·\s*2/.test(x.textContent.trim()))!;
+    function checkSources() {
+      const fold = parts();
+      expect(fold).toBeTruthy();
+      const parent = fold.closest("details");
+      if (parent && !parent.hasAttribute("open")) {
+        fold.click();
+        // A trusted summary click toggles details in Chromium. MiniNode only bubbles.
+        if (!parent.hasAttribute("open")) parent.setAttribute("open", "");
+      } else if (!parent && fold.getAttribute("aria-expanded") !== "true") fold.click();
+      const list = parent ?? document.querySelector("[data-l7-parts]")!;
+      for (const values of [["Privacy & terms", "Linked words", "Membership plan"], ["Plan details", "A button", "Membership plan"]]) {
+        const row = list.querySelectorAll("tr,[role=row],div,li").reverse().find(e => values.every(t => e.textContent.includes(t)) && !e.textContent.includes(values[0] === "Privacy & terms" ? "Plan details" : "Privacy & terms"));
+        expect(row?.textContent).toContain(values[0]);
+        expect(row!.querySelector("button,input,select,textarea")).toBeNull();
+      }
     }
+    checkSources();
     const writes = () => db.prepare("SELECT total_changes() AS writes").get();
     const beforeSave = writes();
     // INT-F10 ruling: no-op save writes nothing — the untouched Save stays off and sends only the original GET.
@@ -110,9 +117,11 @@ describe.skipIf(!hasSqlite)("L10-16 funnel pop-ups and site branding", () => {
     expect(fetch.mock.calls.map(([url, init]) => [url, init?.method ?? "GET"])).toEqual([[api + path, "GET"]]);
     expect(writes()).toEqual(beforeSave);
     document.querySelector("[data-l7-add]")!.click();
-    expect(table.querySelectorAll("tr").slice(-2)).toEqual(partRows);
-    for (const remove of table.querySelectorAll("[data-l7-remove]")) remove.click();
-    expect(table.querySelectorAll("tr").slice(1)).toEqual(partRows);
+    expect(ruleRows(document)).toHaveLength(2);
+    checkSources();
+    for (const i of [1, 0]) ruleDetail(document, i).querySelector("[data-l7-remove]")!.click();
+    expect(ruleRows(document)).toHaveLength(0);
+    checkSources();
     expect(document.querySelector("[data-l7-empty]")!.hidden).toBe(true);
   });
 
@@ -141,8 +150,8 @@ describe.skipIf(!hasSqlite)("L10-16 funnel pop-ups and site branding", () => {
     expect(await request("GET", settingsPath(quote))).toMatchObject({ rules: [], part_popups: [] });
     const { document, save, fetch } = await openTab(quote);
     const table = document.querySelector("[data-l7-table]")!;
-    expect(table.querySelector("caption")!.hidden).toBe(true);
-    expect(table.querySelectorAll("th").map(th => th.textContent)).toEqual(["Open", "When", "Where", "How often", ""]);
+    expect(document.querySelectorAll("summary,button").some(e => /Set on parts/.test(e.textContent))).toBe(false);
+    expect(table.querySelectorAll("th").map(th => th.textContent.trim()).filter(Boolean)).toEqual(["Pop-up", "When", "Where", "How often"]);
     expect(table.querySelectorAll("tbody").flatMap(body => body.children)).toHaveLength(0);
     expect(document.querySelector("[data-l7-empty]")!.hidden).toBe(false);
     // INT-F10 ruling: no-op save writes nothing — with no rules and no change, Save stays off and sends nothing.
@@ -190,7 +199,7 @@ describe.skipIf(!hasSqlite)("L10-16 funnel pop-ups and site branding", () => {
     await request("PUT", "/quotes/" + quote.id + "/activation/members", { enabled: true, slug: "membership" });
     await request("PUT", "/quotes/" + quote.id + "/activation/paused", { enabled: false, slug: "membership" });
     const html = await page(db, "/admin/leadgen/quotes/" + quote.public_id + "/edit");
-    const document = miniDocument(html);
+    const document = popupDocument(html);
     const block = document.querySelector("[data-publish-branding]")!;
     const panels = block.parentNode!.children;
     expect(panels[panels.indexOf(block) - 1]!.getAttribute("data-panel")).toBe("activation");

@@ -753,10 +753,8 @@ export function studioRecordsScript(): string {
             renewTag = progress ? !reply.etag || JSON.stringify(saved) !== JSON.stringify(submitted) : !!etag && !reply.etag;
             // This page shows its own rules only: with others in the stored list, the next save reads the list again.
             if (popupRules && JSON.stringify(saved) !== JSON.stringify(submitted)) renewTag = true;
-            var before = etag;
             etag = reply.etag;
             remember(flow || progress || popupRules ? submitted : saved, saved, paths);
-            if (popupRules && quoteEditor && typeof CustomEvent === 'function') document.dispatchEvent(new CustomEvent('lg:popup-panel-saved', { detail: { rules: JSON.parse(JSON.stringify(saved.rules)), before: before, tag: etag } }));
           }
           return request(target, { method: method, headers: headers, body: JSON.stringify(body) }).then(function (reply) {
             // Templates also replaces the entire frame. Refresh its effective
@@ -1901,7 +1899,9 @@ export function studioRecordsScript(): string {
       });
     });
   }
-  var popupSettings = register('quote-area:popups', {
+  // The table and the inline scalar must start from the very same version.
+  // Only the section editor needs a provider. The quote table owns its draft and version.
+  if (!quoteEditor) register('quote-area:popups', {
     label: 'Pop-up settings',
     why: 'No funnel opens this pop-up yet. Add it in Funnel tools › Pop-ups.',
     context: popupFunnel,
@@ -1911,19 +1911,6 @@ export function studioRecordsScript(): string {
       return { rules: body.rules };
     },
     saved: function (reply, submitted) { return submitted; }
-  });
-  // The table on the same tab saved the rules: read them again, after a Save of this panel that is on its way.
-  // A change waiting here stays with its rule. One whose rule is gone is dropped, and the person is told.
-  if (quoteEditor) document.addEventListener('lg:popup-rules-saved', function () {
-    inspector.saving().then(function () { popupSettings.forget(); return popupSettings.read(); }).then(inspector.saving).then(function () {
-      return popupSettings.read();
-    }).then(function (stored) {
-      var status = document.querySelector('[data-insp-host-status]');
-      if (!inspector.records('quote-area:popups', popupSettings, stored) || !status) return;
-      status.textContent = ruleGone;
-      status.setAttribute('data-said-on', 'dyn-popups');
-      status.hidden = false;
-    }).catch(function () {}); // not read: the next edit or Save reads them
   });
   register('quote-area:progress', {
     label: 'Progress settings',
