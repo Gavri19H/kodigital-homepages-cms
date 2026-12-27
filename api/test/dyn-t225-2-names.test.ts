@@ -1,0 +1,108 @@
+// T225.2: the names in the window "Insert a value" and its search. Written from the batch page alone.
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, it } from "vitest";
+import { openStage, type Stage, type Tab } from "./helpers/t39-stage";
+import { NONE, T, WIDTHS, canvasText, checked, design, lineLook, openPlan, openWindow, pictured, planted, read, rowsWhole, seen, type, walk, type Win } from "./dyn-t225-page";
+
+/** THE NAMES (S0, 27 Dec): today, from now on. */
+const NAMES: Record<string, string> = {
+  "Device (mobile or desktop)": "Device type", "Region / state (code)": "Region code", "Region / state": "Region", "Came from (referrer)": "Came from", "Screen id": "Screen ID",
+  "Seconds on this screen": "Screen seconds", "Seconds in the funnel": "Funnel seconds", "Label set by an answer": "Answer label", "Position in ranked list": "List position", "Items shown in ranked list": "List items",
+  "Plan length in days": "Plan length", "Offer selection method": "Offer method", "Coupon id (payment provider)": "Provider coupon ID", "First or returning purchase": "Purchase kind",
+  "Came back from payment without paying": "Left payment", "Bought an add-on on this visit": "Add-on bought", "Final predicted value after add-ons": "Final predicted value", "Measurement ID of this site": "Measurement ID",
+  "All ad details (first and latest)": "All ad details", "Visitor id": "Visitor ID", "Discount code from the link": "Link discount code", "Referral code from the link": "Link referral code",
+  "Screen name for reports": "Report screen name", "A/B version name for reports": "Report version name", "Facebook click id": "Facebook click ID", "Google click id": "Google click ID", "TikTok click id": "TikTok click ID",
+  "Facebook browser id": "Facebook browser ID", "AppLovin click id (aleid)": "AppLovin click ID", "AppLovin click id (alart)": "AppLovin alternate ID"
+};
+/** Today's list as at 4bd70550a: group, today's name, example. Recorded from the window itself, never from the code. */
+const TODAY: [group: string, name: string, example: string][] = [];
+
+let stage: Stage;
+beforeAll(async () => { stage = await openStage({ runtimeAssets: true }); }, T);
+afterAll(async () => { await stage?.close(); });
+
+function names(w: Win): string[] {
+  const out: string[] = [], got = w.rows.map(r => r.name), group = (n: string) => w.rows.find(r => r.name === n)?.group.toLowerCase();
+  const missing = Object.values(NAMES).filter(n => !got.includes(n)), old = Object.keys(NAMES).filter(n => got.includes(n));
+  if (missing.length) out.push(`${missing.length} new names are missing: ${missing.join(", ")}`);
+  if (old.length) out.push(`${old.length} old names are still there: ${old.join(", ")}`);
+  const long = got.filter(n => n.split(" ").length > 3 && !old.includes(n));
+  if (long.length) out.push(`more than three words: ${long.join(", ")}`);
+  for (const [g, today, example] of TODAY) {
+    const now = NAMES[today] ?? today, row = w.rows.find(r => r.name === now) ?? w.rows.find(r => r.name === today);
+    if (!row) { if (!NAMES[today]) out.push(`${today} is gone`); continue; }
+    if (group(row.name) !== g.toLowerCase()) out.push(`${row.name} stands in ${row.group}, not in ${g}`);
+    if (example && row.example !== example) out.push(`${row.name}: its example is ${JSON.stringify(row.example)}, not ${JSON.stringify(example)}`);
+  }
+  if (!missing.includes("AppLovin click ID") && !missing.includes("AppLovin alternate ID") && got.indexOf("AppLovin click ID") > got.indexOf("AppLovin alternate ID")) out.push("AppLovin alternate ID stands before AppLovin click ID");
+  const months = w.rows.find(r => r.name === "Months left");
+  if (months?.whole !== "Months left · 3.33") out.push(`Months left reads ${JSON.stringify(months?.whole)}, not "Months left · 3.33"`);
+  return out;
+}
+const found = (w: Win, want: string[], groups?: string[]) => [
+  ...(JSON.stringify(w.rows.map(r => r.name)) === JSON.stringify(want) ? [] : [`${JSON.stringify(w.boxValue)} finds ${JSON.stringify(w.rows.map(r => r.name))}, not ${JSON.stringify(want)}`]),
+  ...(!groups || JSON.stringify(w.groups.map(g => g.t.toLowerCase())) === JSON.stringify(groups) ? [] : [`${JSON.stringify(w.boxValue)}: the groups are ${JSON.stringify(w.groups.map(g => g.t))}`]),
+  ...(w.others.length ? [`${JSON.stringify(w.boxValue)}: beside them ${JSON.stringify(w.others.map(o => o.t))}`] : [])];
+/** Types and waits until the list stands still. */
+async function searched(p: Tab, words: string): Promise<Win> {
+  await type(p, words); let last = "", still = 0;
+  return seen(p, w => { const now = JSON.stringify([w.boxValue, w.rows.map(r => r.name), w.others.map(o => o.t)]); still = now === last ? still + 1 : 0; last = now; return w.boxValue === words && still >= 4; }, `the list for ${words}`);
+}
+
+describe.each(WIDTHS)("%ipx", width => {
+  it("T225.2 row 1 every new name in its group, no old one, each on one line and whole, the examples as they were", () => {
+    let p: Tab | undefined;
+    return checked("T225.2 row 1", () => p, async c => {
+      p = await openPlan(stage, await walk(stage), width);
+      const q = p, w = await openWindow(q);
+      if (process.env.DESIGN_PICS) { mkdirSync(join(process.env.DESIGN_PICS, "red"), { recursive: true }); writeFileSync(join(process.env.DESIGN_PICS, "red", "list.json"), w.rows.map(r => JSON.stringify([r.group, r.name, r.example, r.screen, r.title, r.cut])).join("\n")); }
+      c.all(names(w)); c.all(rowsWhole(w));
+      const cookie = w.rows.find(r => r.name === "Facebook click cookie");
+      c.ok("Facebook click cookie is there", !!cookie);
+      if (width === 390 && cookie) c.ok("at 390 the example of Facebook click cookie ends in …", cookie.cut && cookie.dots, cookie);
+      const all = async () => { const x = await read(q); return [...names(x), ...rowsWhole(x)]; };
+      const rename = (from: string, to: string): [string, string] => [`{ const e = rowEls.find(r => clean(r.innerText).startsWith(${JSON.stringify(from)})), t = pieces(e)[0].node; window.__t225 = [t, t.data]; t.data = t.data.replace(${JSON.stringify(from)}, ${JSON.stringify(to)}); }`, "window.__t225[0].data = window.__t225[1];"];
+      await planted(q, c, "Words", `T225.2 row 1, ${width}: a name of five words`, ...rename("Months left", "Months that are still left"), all);
+      await planted(q, c, "Phone and computer", `T225.2 row 1, ${width}: a value on two lines`, `{ const e = rowEls.find(r => clean(r.innerText).startsWith('Months left')); window.__t225 = [e, e.getAttribute('style')]; for (const x of [e, ...e.querySelectorAll('*')]) { x.style.setProperty('white-space', 'normal', 'important'); } e.style.setProperty('width', '70px', 'important'); e.style.setProperty('min-width', '0', 'important'); }`,
+        "{ const [e, s] = window.__t225; for (const x of e.querySelectorAll('*')) x.style.removeProperty('white-space'); s ? e.setAttribute('style', s) : e.removeAttribute('style'); }", all);
+      await q.context().close();
+    });
+  }, T);
+
+  it("T225.2 row 2 the search finds a group, a new name, both Facebook clicks, and nothing for zzz", () => {
+    let p: Tab | undefined;
+    return checked("T225.2 row 2", () => p, async c => {
+      p = await openPlan(stage, await walk(stage), width);
+      const q = p; await openWindow(q);
+      await c.step("earlier", async () => { c.all(found(await searched(q, "earlier"), ["Motivation"], ["earlier answers"])); });
+      await c.step("device type", async () => { c.all(found(await searched(q, "device type"), ["Device type"])); });
+      await c.step("facebook click", async () => {
+        const w = await searched(q, "facebook click"), order = w.rows.map(r => r.name).sort().reverse(); // the page gives no order of the two
+        c.is("facebook click finds", order, ["Facebook click cookie", "Facebook click ID"].sort().reverse());
+        c.is("facebook click: other lines", w.others.map(o => o.t), []);
+        if (w.rows.length) await planted(q, c, "Words", `T225.2 row 2, ${width}: a third value for facebook click`, `const n = rowEls[0].cloneNode(true); n.setAttribute('data-t225-more', ''); rowEls[0].after(n);`, "document.querySelector('[data-t225-more]')?.remove();", async () => found(await read(q), w.rows.map(r => r.name)));
+      });
+      await c.step("zzz", async () => { c.all(lineLook(await searched(q, "zzz"), NONE).filter(f => !/px, not|colour|weight/.test(f))); }); // its look is T225.1 row 2
+      await q.context().close();
+    });
+  }, T);
+
+  for (const [screen, words] of [["values-search", "facebook click"], ["values-none", "zzz"]] as const) describe(screen, () => {
+    design(screen, width, async () => {
+      const page = await openPlan(stage, await walk(stage), width), phone = await canvasText(page);
+      await openWindow(page); await searched(page, words);
+      return { page, phone };
+    });
+  });
+  it("T225.2 the pictures values-search and values-none", () => {
+    let p: Tab | undefined;
+    return checked("T225.2 pictures", () => p, async c => {
+      p = await openPlan(stage, await walk(stage), width);
+      await openWindow(p);
+      await searched(p, "facebook click"); await pictured(p, c, "values-search");
+      await searched(p, "zzz"); await pictured(p, c, "values-none");
+      await p.context().close();
+    });
+  }, T);
+});
