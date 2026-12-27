@@ -173,8 +173,7 @@ export async function settled(p: Page, f: Page | Frame, plans: Plan[]): Promise<
 }
 /** Brings the plans into sight, as a person scrolls to them. */
 export async function toPlans(p: Page, box: Locator, frame: Frame) {
-  await box.evaluate((e: any) => e.scrollIntoView({ block: "center" }));
-  await frame.getByText("Pick a plan.").filter({ visible: true }).first().evaluate((e: any) => e.scrollIntoView({ block: "start" }));
+  await box.evaluate((e: any) => e.scrollIntoView({ block: "start" })); // the whole device from its upper edge: the plans stand near its top
   await away(p); await still(p);
 }
 /** Section › Timing › Open full timing. */
