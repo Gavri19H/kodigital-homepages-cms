@@ -12,24 +12,14 @@
 // nothing. A part with no next part, a next part that cannot sit in a row, or a full row shows "Yes" disabled with
 // the reason under the chips.
 import { registerInspectorWidget } from "../../adapter";
-import { SIDE_BY_SIDE_KEEP, SIDE_BY_SIDE_ACTION, SIDE_BY_SIDE_NO, SIDE_BY_SIDE_YES } from "../../spec/std/M03";
+import { SIDE_BY_SIDE_TEXT, SIDE_BY_SIDE_KEEP, SIDE_BY_SIDE_ACTION, SIDE_BY_SIDE_NO, SIDE_BY_SIDE_YES } from "../../spec/std/M03";
 import { NUDGE_ACTION, NUDGE_LIMIT_PX, NUDGE_STEPS, REMOVE_FROM_ROW_ACTION } from "../../spec/std/M03";
 import { IDS } from "./m03-ids";
 
+export { SIDE_BY_SIDE_TEXT };
 export const M03_WIDGET_ID = IDS[0]!;
 // content-schema.ts LEADGEN_MAX_ROW_MEMBERS (the Studio mirrors it as MAX_ROW_MEMBERS).
 const MAX_ROW_MEMBERS = 3;
-
-export const SIDE_BY_SIDE_TEXT = {
-  // The Studio's wording for the same cases (inspector-plans.ts refresh; ui-section-studio.ts joinRowBeside).
-  last: "Add a part below this one to place them side by side.",
-  full: "A row holds at most 3 parts side by side. This row is full.",
-  otherRow: "These parts belong to different rows. Take one out of its row first.",
-  // content-schema.ts validatePlacementLayout: frame parts and the Continue button are placed by the funnel.
-  excluded: "The next part’s position is set in the Quote Builder, so it cannot sit in a row.",
-  excludedSelf: "This part’s position is set in the Quote Builder, so it cannot sit in a row.",
-  canvas: "Open this part on the Studio canvas to place it side by side.",
-} as const;
 
 // FULL-FH: the other two placement actions of the same catalogue group, on the same stored `layout`
 // (content-schema.ts validatePlacementLayout): "When it sits in a row with other parts › Take out of the row" and
@@ -37,7 +27,7 @@ export const SIDE_BY_SIDE_TEXT = {
 // classic inspector's "Remove from row": clearNodeRow + the one-member remainder cleanup) and stepPlacementNudge
 // (layout.nudge_x / nudge_y, clamped to ±48 px, 0 removes the key) — with one Undo step each.
 export const PLACEMENT_TEXT = {
-  notInRow: "This part is not in a row with other parts.",
+  notInRow: "Not in a row.",
   // The Studio's placement rule (placementEligible) and the server's (LEADGEN_PLACEMENT_EXCLUDED_TYPES / frame parts).
   fixed: "This part’s position is set in the Quote Builder, so it cannot be fine-tuned here.",
   canvas: "Open this part on the Studio canvas to move it.",
@@ -152,8 +142,8 @@ const script = `
         button.setAttribute('aria-pressed', String(caption === (together ? (keep ? KEEP : YES) : NO)));
         if (caption === NO) return;
         button.disabled = !!reason;
-        if (reason) button.setAttribute('title', reason);
-        else button.removeAttribute('title');
+        if (!button.rowTitle) button.rowTitle = button.title || caption;
+        button.title = reason || button.rowTitle;
       });
       var help = note(field);
       help.textContent = reason;
@@ -248,7 +238,8 @@ const script = `
       var reason = !node ? PLACE.canvas : inRow ? '' : PLACE.notInRow;
       Array.prototype.forEach.call(field.querySelectorAll('[data-insp-action="' + REMOVE + '"]'), function (button) {
         button.disabled = !!reason;
-        if (reason) button.setAttribute('title', reason); else button.removeAttribute('title');
+        if (!button.rowTitle) button.rowTitle = button.title || button.getAttribute('data-studio-caption') || button.textContent;
+        button.title = reason || button.rowTitle;
       });
       var help = placementNote(field);
       help.textContent = reason;

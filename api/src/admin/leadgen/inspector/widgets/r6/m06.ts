@@ -263,7 +263,7 @@ const script = `
     if (!view.loaded) return '';
     if (view.failed) return 'Could not load the ' + (popup ? 'pop-ups' : 'screens') + '. The saved choice is kept.';
     if (!view.groups.length) return view.quoteId === null
-      ? 'This section is not in a funnel yet. Add it to a funnel to choose a ' + (popup ? 'pop-up.' : 'screen.') : '';
+      ? 'Add this section to a funnel first.' : '';
     var any = view.groups.some(function (group) {
       return group.screens.some(function (screen) { return !!screen.popup === popup; });
     });

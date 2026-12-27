@@ -20,6 +20,17 @@ export const SIDE_BY_SIDE_LABEL = "Side by side with the next part";
 export const SIDE_BY_SIDE_NO = "No";
 export const SIDE_BY_SIDE_YES = "Yes (up to 3 in a row)";
 
+export const SIDE_BY_SIDE_TEXT = {
+  // Shared by ordinary parts and Plan cards.
+  last: "Add a part below first.",
+  full: "Row full. Up to 3 parts.",
+  otherRow: "Different rows. Leave one first.",
+  // content-schema.ts validatePlacementLayout: frame parts and the Continue button are placed by the funnel.
+  excluded: "The next part’s position is set in the Quote Builder, so it cannot sit in a row.",
+  excludedSelf: "This part’s position is set in the Quote Builder, so it cannot sit in a row.",
+  canvas: "Open this part on the Studio canvas to place it side by side.",
+} as const;
+
 // FULL-FH: the two other placement actions every part's Style › More style / More placement draws (catalogue
 // 0-shared.js): "Take out of the row" (the question parts' own specs bind it) and "Fine-tune position (up to 48 px each
 // way)" (engine.ts std()). widgets/r6/m03.ts registers both handlers on the Studio's placement code.
