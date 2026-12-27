@@ -18,10 +18,10 @@ export const pageIn = (p, i: number) => overlay(p).locator("iframe").nth(i).cont
 
 /** Puts a wall before the editor's requests. `rule(q)` answers {status, body}, "hold", or nothing; `log` keeps what was asked. */
 export async function wall(p) {
-  const w = { rule: null, log: [] as string[], all: [] as string[], held: [] as Obj[], refused: [] as string[] };
+  const w = { rule: null, log: [] as string[], all: [] as string[], sent: [] as string[], held: [] as Obj[], refused: [] as string[] };
   await p.route("**/*", async route => {
     const r = route.request(), url = new URL(r.url()), q = { method: r.method(), path: url.pathname + url.search, only: url.pathname, body: r.postData() ?? "", headers: r.headers() };
-    w.all.push(`${q.method} ${q.path}`);
+    w.all.push(`${q.method} ${q.path}`); if (/\/preview$/.test(q.only)) w.sent.push(`${q.only.split('/').slice(-3).join('/')} ${q.body.replace(/\\"/g, '"').slice(0, 1600)}`);
     if (!/\/admin\//.test(url.pathname)) return route.fallback();
     w.log.push(`${q.method} ${q.path}`);
     const a = await w.rule?.(q);
@@ -84,7 +84,7 @@ export async function stage(width: number) {
       await shown(p.getByText("Open scratch card", { exact: true })).first().waitFor();
       return true;
     },
-    async make() {
+    async make(bare = false) {
       await me.pick();
       if (await me.menu()) await shown(p.getByText("Open scratch card", { exact: true })).first().click();
       else await shown(p.locator(`${TAP} select`)).first().selectOption({ label: "Open scratch card" });
@@ -92,6 +92,7 @@ export async function stage(width: number) {
       const list = await rules(f.id), mine = list.filter(r => r.popup !== help);
       if (mine.length !== 1) throw new Error(`set-up: rules ${JSON.stringify(list)}`);
       me.card = String(mine[0].popup);
+      if (bare) return;
       await fill(me.card);
       me.rule = { ...mine[0], shape: "sheet" };
       await setRules(f.id, list.map(r => r.popup === me.card ? me.rule : r));
@@ -99,10 +100,12 @@ export async function stage(width: number) {
     },
     async preview(ready = true) {
       const b = shown(p.locator("[data-studio-topbar] [data-preview-show]").or(p.locator("[data-studio-topbar]").getByRole("button", { name: /Preview$/ }))).first();
-      w.log.length = 0; w.all.length = 0; w.refused.length = 0;
+      w.log.length = 0; w.all.length = 0; w.sent.length = 0; w.refused.length = 0;
       await b.click(); await overlay(p).waitFor();
       if (ready) await me.stands("Welcome");
     },
+    /** What the box Action says now, in the unsaved draft. */
+    action: () => shown(p.locator(TAP)).first().evaluate(e => { const l = e.querySelector("select"); return l ? l.selectedOptions[0]?.textContent.trim() : e.textContent.replace(/\s+/g, " ").trim(); }).catch(() => "no Action box"),
     stands: (word: string) => stands(p, word),
     close: () => close(p),
     /** The same Welcome, card and rule as a visitor gets them: a second quote, made last, with Gift's link stored. */
@@ -146,16 +149,23 @@ export const look = (at): Promise<Obj> => at.locator("body").evaluate((body) => 
     window: [win.innerWidth, win.innerHeight] };
 });
 export async function settled(p, at) { let was = "", now = await look(at); for (let i = 0; i < 20 && JSON.stringify(now) !== was; i++) { was = JSON.stringify(now); await p.waitForTimeout(250); now = await look(at); } return now; }
+/** A person's press on a button of a page; false = the press never reached that button (a page that lets no press in). */
+export async function press(at, name: string) {
+  const b = shown(at.getByRole("button", { name, exact: true })).first();
+  await b.evaluate(e => { e.__came = 0; e.addEventListener("click", () => { e.__came++; }, { capture: true }); });
+  await b.click();
+  return b.evaluate(e => e.__came > 0).catch(() => true);
+}
 /** Gift pressed, and at once again if nothing lies over it yet; then what stands there (a card that never comes is a finding). */
 export async function pressGift(p, at) {
   const gift = shown(at.getByRole("button", { name: "Gift", exact: true })).first();
-  await gift.click();
+  const landed = await press(at, "Gift");
   const open = await gift.evaluate(e => { const r = e.getBoundingClientRect(), t = e.ownerDocument.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!t && (e === t || e.contains(t)); }).catch(() => false);
   if (open) await gift.click({ timeout: 700 }).catch(() => {});
   for (let i = 0; i < 24 && !(await look(at)).covers; i++) await p.waitForTimeout(250);
   const v = await settled(p, at);
-  if (!v.covers) console.log(`T215TELL no cover after Gift: ${JSON.stringify(v)} BODY ${await at.locator("body").evaluate(b => { const c = b.cloneNode(true); c.querySelectorAll("style, script, svg").forEach(e => e.remove()); return c.innerHTML.replace(/\s+/g, " ").slice(0, 3000); })}`);
-  return v;
+  if (!v.covers) console.log(`T215TELL no cover after Gift, press landed ${landed}: ${JSON.stringify(v)} BODY ${await at.locator("body").evaluate(b => { const c = b.cloneNode(true); c.querySelectorAll("style, script, svg").forEach(e => e.remove()); return c.innerHTML.replace(/\s+/g, " ").slice(0, 3000); })}`);
+  return { ...v, landed };
 }
 export const closeCard = async (p, at) => { await shown(at.getByRole("button", { name: /^(×|✕|Close.*)$/ })).first().click(); for (let i = 0; i < 16 && (await look(at)).pops; i++) await p.waitForTimeout(250); return settled(p, at); };
 /** The lines a person reads in the overlay itself (never the pages in it). */
