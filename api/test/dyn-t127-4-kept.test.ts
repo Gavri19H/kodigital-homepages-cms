@@ -51,6 +51,22 @@ describe("1280px", () => {
     const re = new RegExp(`^(preview )?(the )?${name}`, "i"), b = await find(w, REDIRECT, re, /button/).catch(() => find(w, REDIRECT, /./, /choice/, re)), before = (await says(page)).filter(t => words.test(t)).length; await press(w, b, Math.max(0, b.opts.findIndex(o => re.test(o))));
     const see = async () => { const out = (await says(page)).filter(t => words.test(t)); for (const f of page.frames()) if (f !== page.mainFrame()) out.push(...await f.evaluate(`[document.body.innerText]`).then(t => (t as string[]).filter(t => words.test(t))).catch(() => [])); return out.length; }; expect(await until(page, see, n => n > before, 5000), "the preview's words").toBeGreaterThan(before);
   }));
+  // The final review: the server names a field "frame.redirect…", and no field was ever marked.
+  const red = (w: World) => js<string[]>(w.page, `T125.q("[role=alert]", T127.root()).filter(e => getComputedStyle(e).color === "rgb(192, 57, 43)").map(e => T125.text(e) + " / " + (e.closest(".form-group")?.querySelector(".form-label")?.textContent ?? "") + " / " + T125.own(T127.root().querySelector("h3") ?? e))`);
+  it("T127.1 a refused setting: the red line stands under its box, its fold and its element are open, the bar names the element", T, () => inWorld(1280, {}, async w => {
+    await put(w, await find(w, REDIRECT, /countdown/i, /text/), "Soon there"); await go(w, "Layout Footer"); await save(w); await w.page.waitForTimeout(300);
+    expect([await red(w), (await says(w.page)).filter(t => /^Not saved/.test(t))]).toEqual([["Keep {n} in this line. / Countdown line / Redirect"], ["Not saved. Check Redirect."]]);
+  }));
+  it("T127.1 a refused setting of the second item in a list is marked in that item", T, () => inWorld(1280, {}, async w => {
+    const label = async (n: number) => (await scan(w.page)).filter(c => c.kind === "text" && /^label$/i.test(c.name))[n]!, tel = async (n: number) => (await scan(w.page)).filter(c => c.kind === "text" && /^phone number$/i.test(c.name))[n]!;
+    await add(w, ["Layout Phone / URL"], /^\+? ?Add button/i); await put(w, await label(0), "Call us"); await put(w, await tel(0), "2025550123");
+    await add(w, ["Layout Phone / URL"], /^\+? ?Add button/i); await openFolds(w.page); await put(w, await label(1), "Call them"); await put(w, await tel(1), "nobody"); await save(w); await w.page.waitForTimeout(300);
+    const rows = await js<number[]>(w.page, `[...T127.root().querySelectorAll("[data-cta-row], .lg-el-entry")].flatMap((r, i) => T125.q("[role=alert]", r).length ? [i] : [])`); expect([rows, (await red(w)).length]).toEqual([[1], 1]);
+  }));
+  it("T127.1 Reset steps, then a setting of the steps before Save: the setting is stored", T, () => inWorld(1280, {}, async w => {
+    await go(w, "Layout Progress"); await openFolds(w.page); await press(w, (await scan(w.page)).find(c => c.kind === "button" && /^Reset steps/.test(c.name))!); await w.page.waitForTimeout(200); await openFolds(w.page);
+    await press(w, (await scan(w.page)).find(c => c.kind === "switch" && /^Hide outside steps/.test(c.name))!); await save(w); expect(Object.entries(stored(w)).filter(([k]) => /sections\.hide_unmapped$/.test(k)).map(([, v]) => v)).toEqual(["true"]);
+  }));
   it("T127.1 pair 5: a switch off and on again keeps what stands under it", T, () => inWorld(1280, {}, async w => {
     const strip = /logos|show/i, grid = () => find(w, LOGOS, /./, /choice|list/, /^Grid$/); await on(w, LOGOS, strip); await pick(w, await grid(), /^Grid$/); await save(w); await press(w, await find(w, LOGOS, strip, /switch/)); await save(w); expect(has(w, '"grid"').length, "hidden, not deleted").toBeGreaterThan(0); await on(w, LOGOS, strip); await save(w); await enter(w); expect(reads(await grid())).toBe("Grid");
   }));

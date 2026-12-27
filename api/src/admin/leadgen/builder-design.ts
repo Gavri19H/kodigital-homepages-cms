@@ -1370,6 +1370,7 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder] #lg-quote-editor .lg-tpl2-right .lg-tpl2-seg{border:1px solid #E1E6EE;border-radius:7px;background:#fff}
 [data-builder] #lg-quote-editor .lg-tpl2-right .lg-tpl2-seg-item{font-size:10.5px!important;display:block;flex:1 1 auto;min-width:0;min-height:0;margin:0;padding:6px 4px;border:0;border-left:1px solid #E1E6EE;border-radius:0;background:none;color:var(--a-muted);font:600 10.5px/15px var(--a-font);text-align:center;white-space:nowrap;box-shadow:none}
 [data-builder] #lg-quote-editor .lg-tpl2-right .lg-tpl2-seg-item:first-child{border-left:0}
+[data-builder] #lg-quote-editor .lg-tpl2-right [data-el-bar]>button.lg-tpl2-seg-item{border-radius:0!important}
 [data-builder] #lg-quote-editor .lg-tpl2-right .lg-tpl2-seg-item:is(:has(:checked),[aria-pressed=true]){background:var(--a-navy);color:#fff}
 [data-builder] #lg-quote-editor .lg-tpl2-right select[data-bar]{display:none}
 [data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-unit{display:flex;align-items:center;gap:6px;color:var(--a-muted);font:400 11.5px/1.45 var(--a-font)}
@@ -1465,13 +1466,14 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder] #lg-quote-editor [data-progress-place] .studio-tabs{margin-bottom:5px;padding:0 0 2px}
 [data-builder] #lg-quote-editor [data-insp-entry=theme-progress] [data-progress-off],[data-builder] #lg-quote-editor [data-insp-entry=theme-progress][data-progress-none] .studio-tabs,[data-builder] #lg-quote-editor [data-insp-entry=theme-progress][data-progress-none] [data-insp-tab=Style]>:not([data-insp-control$="/style/style"],[data-progress-counter]){display:none!important}
 [data-builder] #lg-quote-editor [data-progress-place] .builder-group{display:none}
-[data-builder] #lg-quote-editor [data-insp-entry=theme-templates] li{display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:3px 0;border-bottom:1px solid #EEF1F6;font:400 11.5px/1.45 var(--a-font)}
-[data-builder] #lg-quote-editor [data-insp-entry=theme-templates] li>button:first-of-type{margin-left:auto}
-[data-builder] #lg-quote-editor [data-insp-entry=theme-templates] li:has(>button+button){display:grid;grid-template-columns:64px 48px 1fr;justify-items:start;overflow:hidden;white-space:nowrap}
-[data-builder] #lg-quote-editor [data-insp-entry=theme-templates] li:has(>button+button)>:not(button){grid-column:1/-1;overflow:hidden;text-overflow:ellipsis}
-[data-builder] #lg-quote-editor [data-insp-entry=theme-templates] li:has(>button+button)>button{grid-row:2;margin:0!important}
-[data-builder] #lg-quote-editor [data-insp-entry=theme-templates] [data-insp-control$="/btns-2"] :has(>button+button),[data-builder] #lg-quote-editor [data-insp-entry=theme-templates] [data-insp-control$="/btns-2"]:has(>button+button){display:flex;flex-flow:column nowrap;align-items:flex-start;gap:6px}
-[data-builder] #lg-quote-editor [data-insp-entry=theme-templates] .lg-insp-group{margin-top:0;padding-top:4px}
+/* The bar in Layout has the templates; here stays what goes back to the inherited one. */
+[data-builder] #lg-quote-editor [data-insp-entry=theme-templates] :is([data-insp-control$="/btns-2"],[data-insp-control$="-templates"],[data-insp-type=note]){display:none}
+[data-builder] #lg-quote-editor [data-insp-entry=theme-templates] .lg-insp-group{margin:4px 0 0;padding:4px 0 0;border:0;border-top:1px solid #EEF1F6}
+[data-builder] #lg-quote-editor [data-insp-entry=theme-templates] .lg-insp-group>summary{display:flex;align-items:center;padding:3px 0;color:var(--a-ink);font:600 11.5px/1.45 var(--a-font);list-style:none;cursor:pointer}
+[data-builder] #lg-quote-editor [data-insp-entry=theme-templates] .lg-insp-group>summary::-webkit-details-marker{display:none}
+[data-builder] #lg-quote-editor [data-insp-entry=theme-templates] .lg-insp-group>summary::before{content:none}
+[data-builder] #lg-quote-editor [data-insp-entry=theme-templates] .lg-insp-group>summary::after{content:"▸";margin-left:auto;color:#6B7688;font-size:10px}
+[data-builder] #lg-quote-editor [data-insp-entry=theme-templates] .lg-insp-group[open]>summary::after{content:"▾"}
 [data-builder] #lg-quote-editor [data-insp-entry=theme-progress] [data-insp-control]{margin:0}
 [data-builder] #lg-quote-editor [data-insp-entry=theme-progress] [data-insp-control]>.form-label{display:block;margin:9px 0 0;color:var(--a-muted);font:600 10.5px/1.45 var(--a-font)}
 [data-builder] #lg-quote-editor [data-insp-entry=theme-progress] [data-insp-tab]>[data-insp-control]:first-child>.form-label{margin-top:3px}

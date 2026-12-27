@@ -363,7 +363,7 @@ export const ELEMENT_SCRIPT = String.raw`
   function elementRefused(body) {
     var refused = ((body && body.problems) || []).filter(function (problem) { return problem && problem.severity === 'error' && problem.path; })[0];
     if (!refused) { return ''; }
-    var panel = elPanel(), path = String(refused.path), leaf = path.split('.').pop().replace(/\[\d+\]$/, ''), row = path.match(/^([a-z_.]+)\[(\d+)\]/), el = q(panel, '[data-frame-key="' + path + '"]');
+    var panel = elPanel(), path = String(refused.path).replace(/^frame\./, ''), leaf = path.split('.').pop().replace(/\[\d+\]$/, ''), row = path.match(/^([a-z_.]+)\[(\d+)\]/), el = q(panel, '[data-frame-key="' + path + '"]');
     if (!el && row) {
       var list = q(panel, '[data-tplbox-list="' + row[1] + '"],[data-frame-list="' + row[1] + '"]');
       var at = list && elSent(toArray(list.children), Number(row[2]));

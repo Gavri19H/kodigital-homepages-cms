@@ -39,6 +39,8 @@ export const progressPanelMarkupScript = (counterRows: string): string => String
   // Two words where the catalogue has seven.
   var fresh = document.querySelector('[data-insp-control="theme-templates/templates/default-for-new-funnels-in-this-quiz"] .form-label');
   if (fresh) { fresh.title = fresh.textContent; fresh.textContent = 'Quiz default'; }
+  var scope = document.querySelector('[data-insp-group="theme-templates/templates/apply-dialog"] > summary');
+  if (scope) scope.textContent = 'Versions';
   function name(id, words, styles) {
     var row = field(id), label = row && row.querySelector('.form-label');
     if (!row) return;
@@ -63,6 +65,9 @@ export const progressPanelMarkupScript = (counterRows: string): string => String
     var select = box.querySelector('select'), spot = box.querySelector('[data-insp-swatch]');
     box.className = 'lg-el-colour';
     select.setAttribute('data-el-colour', '');
+    // Theme: Labels is drawn as the page's text, and muted for what is still to come.
+    var labels = box.closest('[data-insp-control$="/active-and-completed-steps"]') ? 'text_primary' : box.closest('[data-insp-control$="/upcoming-steps"]') ? 'text_muted' : '';
+    if (labels) select.setAttribute('data-el-follows', labels);
     spot.setAttribute('data-el-spot', '');
     spot.removeAttribute('data-insp-swatch');
     Array.prototype.forEach.call(select.options, function (option) { if (names[option.value]) option.textContent = names[option.value]; });
@@ -375,6 +380,15 @@ export const PROGRESS_PANEL_SCRIPT = String.raw`(function () {
         box.hasAttribute('data-progress-counter') && box.querySelector('[aria-pressed="true"]:not([data-insp-option="Off"]):not(:disabled)')) box.open = true;
     });
   }
+  // After Reset a setting of the steps keeps the group: the default step is sent with it.
+  ['click', 'change'].forEach(function (name) {
+    entry.addEventListener(name, function (event) {
+      var row = event.target.closest('[data-insp-control^="${STYLE}"]'), id = row ? row.getAttribute('data-insp-control') : '';
+      if (!row || id === '${STEPS}' || /[/](style|marker[^/]*)$/.test(id) || name === 'click' && !event.target.closest('[data-insp-option]')) return;
+      var slot = entry.querySelector('[data-insp-control="${STEPS}"] [data-insp-widget-slot]');
+      if (slot && slot.progressView) slot.progressView.reset = false;
+    }, true);
+  });
   // A list says input before change: the editor would paint the old choice back in between.
   entry.addEventListener('input', function (event) { if (event.target.hasAttribute('data-progress-list')) event.stopPropagation(); });
   entry.addEventListener('change', function (event) {

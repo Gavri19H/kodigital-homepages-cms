@@ -414,7 +414,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     const uses = page.locator('[data-insp-entry="theme-templates"] [data-insp-control$="this-funnel-uses"] select');
     await uses.waitFor({ state: "visible" });
     const scope = page.locator('[data-insp-entry="theme-templates"] [data-insp-option="All versions of this funnel"]');
-    await page.locator('[data-insp-entry="theme-templates"] summary', { hasText: "Apply dialog" }).click();
+    await page.locator('[data-insp-entry="theme-templates"] summary', { hasText: "Versions" }).click();
     await scope.click();
     cut = true;
     await uses.selectOption({ label: "Thin bar" });
@@ -428,7 +428,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     const before = w.row();
     await open("?screen=theme-templates");
     const panel = page.locator('[data-insp-entry="theme-templates"]');
-    await panel.locator("summary", { hasText: "Apply dialog" }).click();
+    await panel.locator("summary", { hasText: "Versions" }).click();
     await panel.locator('[data-insp-option="All versions of this funnel"]').click();
     cut = true; offline = "after the cut";
     await panel.locator('[data-insp-control$="this-funnel-uses"] select').selectOption({ label: "Thin bar" });
