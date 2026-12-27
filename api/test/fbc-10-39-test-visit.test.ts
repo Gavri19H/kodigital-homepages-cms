@@ -160,7 +160,7 @@ it.each(["marked", "normal", "invalid"])("records the visible offer only on the 
     fetch: (url: string, init: RequestInit) => admin.request(url, init, bindings) });
   const step = document.querySelector('[data-checklist-step="7"]')!;
   await vi.waitFor(() => expect(step.getAttribute("data-status")).toBe("done"));
-  expect(step.textContent).toContain("Last test visit reached an offer at " + now.toUTCString());
+  expect(step.textContent).toContain("Offer reached " + now.toUTCString().slice(5, 22) + " GMT");
 });
 
 it("keeps price preloads and admin previews read-only even with a valid signed link and visit data", async () => {

@@ -62,7 +62,7 @@ import { funnelLooksOf, mergeThemeLooks } from "../../public/leadgen/look/css";
 import { MAP_ROWS, type MapRow } from "../../public/leadgen/look/map/index";
 import { frameForValidation, funnelLooksWithOldFields } from "../../public/leadgen/look/precedence";
 import { bindingHomes } from "../../public/leadgen/look/project";
-import { setField, withoutReplaced } from "../../public/leadgen/look/reader";
+import { markupRecord, setField, withoutReplaced } from "../../public/leadgen/look/reader";
 import { validateLook, type Looks } from "../../public/leadgen/look/shape";
 import {
   controls, frameLookEdits, frameReadBack, frameWithoutEchoes, holdsField, inForce, looklessChoice, settingName, shownField, takeCleared, writeFrameEdits,
@@ -277,7 +277,15 @@ export async function putFunnelFrameHandler(c: AdminContext): Promise<Response> 
   }
 
   const cleared = Array.isArray(body.cleared) ? body.cleared.filter(path => typeof path === "string") : [];
-  const themeJson = await frameLooksThrough(c, funnel, raw, cleared);
+  let themeJson: string | undefined;
+  try {
+    themeJson = await frameLooksThrough(c, funnel, raw, cleared);
+  } catch (error) {
+    // An invalid item can stop look planning before the normal frame check.
+    const validation = validateFrameConfig(frameForValidation(raw, funnel.theme_json));
+    if (!validation.config) return c.json({ error: "Validation failed", problems: validation.problems }, 400);
+    throw error;
+  }
   const view = frameForValidation(raw, themeJson ?? funnel.theme_json);
 
   // 14 §14.3 save-time gate: error severity → 400 + §3.6 problems, nothing
@@ -422,7 +430,7 @@ async function showFrameLooks(
     else if (row.look_kind === "value" && withoutReplaced(before, saved, [row]) !== before
       && withoutReplaced(before, own, [row]) === before) themeWidth.add(row.control);
   }
-  projection["effective_frame"] = effective;
+  projection["effective_frame"] = markupRecord(effective, drawn, otherFrameRows.filter(row => row.entry === "theme-frame"));
   if (unmatched.size) projection["unmatched_presets"] = [...unmatched];
   const notes = otherFrameRows.flatMap(row => {
     const note = unmatched.size ? inForce(row, stored ?? {}, looks) : undefined;

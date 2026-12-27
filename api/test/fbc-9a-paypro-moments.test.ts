@@ -66,7 +66,7 @@ async function checkout(delivery: Delivery, options: Options = {}) {
     const body = init.body && JSON.parse(String(init.body));
     switch (url) {
       case "/lg/dyn/pay/prepare":
-        return Response.json({ mode: "test", identity: "app_account", productKind: "subscription",
+        return Response.json({ mode: body.use_fallback ? "test" : "live", identity: "app_account", productKind: "subscription",
           productName: "Weekly membership", appPlanId: "app-week", planType: "weekly", amountCents: 1450, currency: "usd",
           wallets: { apple_pay: false, google_pay: false }, appApiBase: "https://account.test",
           ...(body.use_fallback ? { provider: "stripe", stripePackUrl: packUrl("stripe"), publishableKey: "pk_test_fixture" }

@@ -1,6 +1,7 @@
 // A picture uploaded INSIDE the Media library window is the picture of the setting the window was opened from: Save stores it, it is
 // there after a reload, and it stands in the library. A refused upload says why, and nothing looks saved.
 // Pressed in a real browser at 390 and 1280. Red on the base: the window kept the file for the library only, Save wrote nothing.
+import { waitForSectionSaved } from "./helpers/dyn-look-section-save";
 import type { Locator, Route } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FUNNEL, SEC } from "./helpers/dyn-look-s6-apply";
@@ -44,8 +45,7 @@ describe.skipIf(!hasSqlite)("an upload inside the Media library window", () => {
   };
   /** Save in the top bar, with the question it asks when a live funnel uses the section. */
   const save = async () => {
-    // The editor loads itself again after a save.
-    const page = media.page, all = page.locator("[data-insp-save-all]"), loaded = page.waitForEvent("load");
+    const page = media.page, all = page.locator("[data-insp-save-all]"), loaded = waitForSectionSaved(page);
     loaded.catch(() => {});
     const sent = page.waitForResponse(r => ["PATCH", "PUT"].includes(r.request().method()));
     sent.catch(() => {});

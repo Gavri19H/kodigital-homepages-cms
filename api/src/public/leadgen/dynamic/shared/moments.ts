@@ -72,8 +72,9 @@ export interface DynEventEnvelope {
   event_id: string;
   moment: DynMoment;
   quote_id: string;
-  variant_id: string;
-  visitor_id: string;
+  /** Absent when the server finished the purchase: no browser named them. */
+  variant_id?: string;
+  visitor_id?: string;
   ts: number;
   test: boolean;
   props: Record<string, unknown>;

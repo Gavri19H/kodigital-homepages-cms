@@ -183,11 +183,11 @@ describe("Pop-ups tab trigger pickers", () => {
     return ((await response.json()) as { rules: PopupRule[] }).rules;
   }
   async function openTab() {
-    const response = await request("/admin/leadgen/quotes/" + publicId + "/edit?inspector=1");
+    const response = await request("/admin/leadgen/quotes/" + publicId + "/edit?inspector=1"); // the older editor: its own script
     expect(response.status).toBe(200);
     const html = await response.text();
     expect(html.split(RULES_BUILDER_SCRIPT)).toHaveLength(2);
-    expect(html.indexOf(popupsQuoteTab.script!)).toBeGreaterThan(html.indexOf(RULES_BUILDER_SCRIPT));
+    expect(html.indexOf((popupsQuoteTab.classicScript ?? popupsQuoteTab.script!))).toBeGreaterThan(html.indexOf(RULES_BUILDER_SCRIPT));
     const document = editorDocument(html);
     const panel = document.querySelector('[data-panel="dyn-popups"]')!;
     panel.hidden = false;
@@ -196,7 +196,7 @@ describe("Pop-ups tab trigger pickers", () => {
     expect(box.querySelectorAll("#lg-rules-builder-root")).toHaveLength(1);
     expect(panel.querySelectorAll("#lg-l7-cond-input")).toHaveLength(1);
     const fetch = vi.fn(request);
-    runInNewContext(RULES_BUILDER_SCRIPT + popupsQuoteTab.script!, { document, window: {}, fetch });
+    runInNewContext(RULES_BUILDER_SCRIPT + (popupsQuoteTab.classicScript ?? popupsQuoteTab.script!), { document, window: {}, fetch });
     const save = panel.querySelector("[data-l7-save]")!;
     // Loaded once the rule fields are on (INT-F10: Save itself stays off until a change).
     await vi.waitFor(() => expect(save.closest("[data-l7-quote]")!.querySelector("[data-l7-fields]")!.disabled).toBe(false));

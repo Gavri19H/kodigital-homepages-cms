@@ -60,6 +60,122 @@ export function stripePurchaseAttempt(db: D1Database, quoteId: number, id: strin
     ORDER BY status = 'succeeded' DESC, status = 'requires_payment' DESC LIMIT 1`).bind(quoteId, id).first<PayAttempt>();
 }
 
+/** Stripe plans whose buyer has not come back, the one looked at longest ago first. Unpaid ones are among them. */
+export async function unfinishedPlans(db: D1Database, createdAfter: Date, limit: number): Promise<PayAttempt[]> {
+  const { results } = await db.prepare(attemptSelect + ` WHERE status = 'requires_payment' AND provider = 'stripe' AND kind = 'plan'
+    AND provider_ref IS NOT NULL AND created_at >= ? ORDER BY updated_at, attempt_id LIMIT ?`)
+    .bind(createdAfter.toISOString().slice(0, 19).replace("T", " "), limit).all<PayAttempt>();
+  return results;
+}
+
+/** Sends the attempt to the back of the queue. False: another job or the buyer was faster.
+ *  buyerAt keeps the buyer's own time, by which another tab judges whether this one is still paying (intent.ts). */
+export async function takeTurn(db: D1Database, { attemptId, updatedAt }: PayAttempt): Promise<boolean> {
+  const { meta } = await db.prepare(`UPDATE leadgen_dyn_pay_attempts
+    SET result_json = json_set(result_json, '$.buyerAt', COALESCE(json_extract(result_json, '$.buyerAt'), updated_at)),
+      updated_at = datetime('now')
+    WHERE attempt_id = ? AND status = 'requires_payment' AND updated_at = ?`).bind(attemptId, updatedAt).run();
+  return meta.changes === 1;
+}
+
+/** What the server knows about telling the connections of a finished plan. Kept in the attempt's result_json, never part of a reply.
+ *  due: from when the minute job sends what the page didn't. Gone once it has. sent: per cell when its send began, true when it is over. */
+export type PurchaseReport = { due?: number; paidAt?: number; sent?: Record<string, number | true> };
+/** What the buyer's browser sent by itself when Pay was pressed, as a page's event would carry it. Kept in result_json only until
+ *  the purchase is reported, or for as long as the job looks at the attempt. Never in a reply, a log or an alert. */
+export type BuyerPage = { url?: string; userAgent: string; clientIp?: string; fbp?: string; fbc?: string };
+// A send that began this long ago and isn't over was cut off.
+const SEND_CLAIM_MS = 120_000;
+const sentName = (cellKey: string) => encodeURIComponent(cellKey);
+const sentPath = (cellKey: string) => `$.report.sent."${sentName(cellKey)}"`;
+
+export function purchaseReport({ resultJson }: PayAttempt): PurchaseReport | undefined {
+  return (JSON.parse(resultJson ?? "{}") as { report?: PurchaseReport }).report;
+}
+
+/** Stores the receipt with its report mark in one write, and keeps what a page already told before there was a receipt. */
+export async function storeReceipt(db: D1Database, attemptId: string, amountCents: number, currency: string, resultJson: string): Promise<void> {
+  await db.prepare(`UPDATE leadgen_dyn_pay_attempts SET status = 'succeeded', amount_cents = ?, currency = ?, updated_at = datetime('now'),
+      result_json = CASE WHEN json_type(result_json, '$.report.sent') IS NULL THEN ?
+        ELSE json_set(?, '$.report.sent', json(json_extract(result_json, '$.report.sent'))) END
+    WHERE attempt_id = ?`).bind(amountCents, currency, resultJson, resultJson, attemptId).run();
+}
+
+/** Finished plans whose connections may not all know yet, the one looked at longest ago first. */
+export async function dueReports(db: D1Database, now: Date, since: Date, limit: number): Promise<PayAttempt[]> {
+  const { results } = await db.prepare(attemptSelect + ` WHERE status = 'succeeded' AND provider = 'stripe' AND kind = 'plan'
+    AND updated_at >= ? AND json_extract(result_json, '$.report.due') BETWEEN ? AND ? ORDER BY updated_at, attempt_id LIMIT ?`)
+    .bind(since.toISOString().slice(0, 19).replace("T", " "), since.getTime(), now.getTime(), limit).all<PayAttempt>();
+  return results;
+}
+
+export async function touchReport(db: D1Database, attemptId: string): Promise<void> {
+  await db.prepare("UPDATE leadgen_dyn_pay_attempts SET updated_at = datetime('now') WHERE attempt_id = ?").bind(attemptId).run();
+}
+
+async function twice<T>(write: () => Promise<T>): Promise<T> {
+  try { return await write(); } catch { return write(); }
+}
+
+/** Takes the cells nobody has sent this purchase to. Each key goes to one caller only. */
+export async function claimCells(db: D1Database, attemptId: string, cellKeys: string[], now: number): Promise<Set<string>> {
+  const claimed = new Set<string>();
+  let failure: { error: unknown } | undefined;
+  for (const key of new Set(cellKeys)) {
+    const path = sentPath(key);
+    try {
+      const { meta } = await twice(() => db.prepare(`UPDATE leadgen_dyn_pay_attempts
+        SET result_json = json_set(COALESCE(result_json, '{}'), ?, CAST(? AS INTEGER))
+        WHERE attempt_id = ? AND (json_type(result_json, ?) IS NULL OR
+          (json_type(result_json, ?) = 'integer' AND json_extract(result_json, ?) <= ?))`)
+        .bind(path, now, attemptId, path, path, path, now - SEND_CLAIM_MS).run());
+      if (meta.changes === 1) claimed.add(key);
+    } catch (error) {
+      failure = { error };
+    }
+  }
+  // What was taken is sent. The rest stays due.
+  if (failure && !claimed.size) throw failure.error;
+  return claimed;
+}
+
+/** The send is over: delivered, waiting among the retries, or refused for good. An unwritten one would be sent again. */
+export async function confirmCell(db: D1Database, attemptId: string, cellKey: string): Promise<void> {
+  await twice(() => db.prepare("UPDATE leadgen_dyn_pay_attempts SET result_json = json_set(result_json, ?, json('true')) WHERE attempt_id = ?")
+    .bind(sentPath(cellKey), attemptId).run());
+}
+
+/** Ends the report when every one of these cells is over, and forgets the buyer's browser. What was sent stays, for a buyer who comes back after days. */
+export async function settleReport(db: D1Database, attemptId: string, cellKeys: string[]): Promise<void> {
+  const attempt = await getAttempt(db, attemptId);
+  const sent = attempt && purchaseReport(attempt)?.sent;
+  if (!cellKeys.every(key => sent?.[sentName(key)] === true)) return;
+  await db.prepare("UPDATE leadgen_dyn_pay_attempts SET result_json = json_remove(result_json, '$.report.due', '$.report.paidAt', '$.page') WHERE attempt_id = ?")
+    .bind(attemptId).run();
+}
+
+/** Forgets the buyer's browser in attempts of any state that began this long ago, the finished and the never finished. */
+export async function forgetOldPages(db: D1Database, createdBefore: Date, limit: number): Promise<void> {
+  await db.prepare(`UPDATE leadgen_dyn_pay_attempts SET result_json = json_remove(result_json, '$.page') WHERE attempt_id IN (
+      SELECT attempt_id FROM leadgen_dyn_pay_attempts
+      WHERE created_at < ? AND CASE WHEN json_valid(result_json) THEN json_type(result_json, '$.page') END IS NOT NULL LIMIT ?)`)
+    .bind(createdBefore.toISOString().slice(0, 19).replace("T", " "), limit).run();
+}
+
+/** Counts the looks in a row at which the card company or the store gave no answer. */
+export async function countMissedLook(db: D1Database, attemptId: string): Promise<number> {
+  const row = await db.prepare(`UPDATE leadgen_dyn_pay_attempts
+    SET result_json = json_set(result_json, '$.missed', COALESCE(json_extract(result_json, '$.missed'), 0) + 1)
+    WHERE attempt_id = ? AND status = 'requires_payment' RETURNING json_extract(result_json, '$.missed') AS missed`).bind(attemptId).first<{ missed: number }>();
+  return row?.missed ?? 0;
+}
+
+export async function forgetMissedLooks(db: D1Database, { attemptId, resultJson }: PayAttempt): Promise<void> {
+  if (!resultJson?.includes('"missed":')) return;
+  await db.prepare("UPDATE leadgen_dyn_pay_attempts SET result_json = json_remove(result_json, '$.missed') WHERE attempt_id = ? AND status = 'requires_payment'")
+    .bind(attemptId).run();
+}
+
 export async function createAttempt(
   db: D1Database, a: NewAttempt,
 ): Promise<{ created: boolean; attempt: PayAttempt }> {

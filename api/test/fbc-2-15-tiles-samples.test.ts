@@ -76,7 +76,7 @@ it("groups every registered dynamic tile under its real catalogue entry while ke
   expect(SECTION_STUDIO_SCRIPT).toBe(script);
   expect(classic).toContain('id="lg-dependency-answers"');
   expect(classic + script).not.toMatch(/data-sample-questions|data-play-state|A card brings in shared fixes/);
-  expect(classic + script).not.toContain("visitors see the card there");
+  expect(classic + script).not.toMatch(/visitors see the card there|Visitors see it once you save/);
 });
 
 it("inserts the five catalogue tiles with the smallest validated option group, keeping independent inspector seeds", () => {
@@ -157,7 +157,7 @@ describe.skipIf(!hasSqlite)("the Studio modules with the real admin routes", () 
     const original = structuredClone(ui.studio.state().content);
     await makeLive(await createSection("entry"), section);
     ui.get('#lg-add-recent-panel [data-part-id="part-card"]').click();
-    const notice = "This screen is live in 1 funnel. Once you save, visitors see the card there. Add it?";
+    const notice = "Live in 1 funnel. Visitors see it once you save.";
     await vi.waitFor(() => expect(ui.confirm).toHaveBeenCalledWith(notice));
     expect(ui.studio.state().content).toEqual(original);
 
@@ -190,7 +190,14 @@ describe.skipIf(!hasSqlite)("the Studio modules with the real admin routes", () 
     };
     const ui = palette(section.public_id, fetch);
     ui.tile("part-card").click();
-    await vi.waitFor(() => expect(ui.get('[data-part-count]').textContent).toContain("Try adding the card again"));
+    // The count is hidden in Studio. Chromium checks the painted line in T118.
+    const panel = ui.get('[data-studio-module="add-part"]');
+    await vi.waitFor(() => {
+      const lines = panel.querySelectorAll("*").filter(el =>
+        !el.closest("[data-part-count],script,style,[hidden]") && !el.children.length
+      ).map(el => el.textContent.trim()).filter(Boolean);
+      expect(lines).toContain("Live check failed. Try again.");
+    });
     expect(ui.studio.state().content.components).toHaveLength(0);
     ui.tile("part-card").click();
     await vi.waitFor(() => expect(ui.studio.selected()?.type).toBe("CardPanel"));

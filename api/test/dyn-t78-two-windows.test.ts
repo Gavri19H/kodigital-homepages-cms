@@ -2,6 +2,7 @@ import type { Page } from "playwright";
 import { expect, it } from "vitest";
 import { markOlderEngine } from "./helpers/dyn-look-engine-marker";
 import { API, EDITOR, openKit, type Obj } from "./helpers/t02-nothing-lost";
+import { openPlace } from "./helpers/quote-tabs";
 
 type Kit = Awaited<ReturnType<typeof openKit>>;
 const bar = { type: "ProgressBar", question_id: "q_progress", props: { mode: "percent", percent: 40 } };
@@ -156,7 +157,7 @@ async function run(kit: Kit, row: number) {
   const style = (p: Page, value: string) => p.locator(`[data-tplbox-panel="progress"] input[name="lg-progress-style"][value="${value}"]`);
   const tag = tagline(a);
   async function openLayout(p: Page, progress: string) {
-    await p.locator('.lg-qtab[data-tab="templates"]').click();
+    await openPlace(p, "templates");
     await p.locator('[data-template-view="layout"]').click();
     await p.locator('[data-tplbox-pick="progress"]').click();
     expect(await style(p, progress).isChecked()).toBe(true);

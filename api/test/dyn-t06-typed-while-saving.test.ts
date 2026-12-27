@@ -10,6 +10,7 @@ import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 import { next, text } from "./helpers/dyn-look-editor-page";
 import { ctxCapture, makeKvStub } from "./helpers/leadgen-analytics-harness";
 import { addSite, call, env, hasSqlite } from "./helpers/x06-a2-sqlite";
+import { openPlace } from "./helpers/quote-tabs";
 
 const HOST = "https://editor.invalid", QUOTE = "lgq_" + "61".padStart(26, "0"), SLOW = 5_000, REST = 1_500;
 const sleep = (ms: number) => new Promise<void>(done => setTimeout(done, ms));
@@ -82,10 +83,10 @@ const box: Field = {
   },
   at: p => p.locator("[data-lg-custom-styling-text]"), value: n => `.made${n}{color:red}`,
 };
-const funnelName: Field = { async show(p) { await p.locator("[data-tab=builder]").click(); await visible(p, '[data-insp-tab-btn="Name and activity"]').click(); }, at: p => visible(p, 'input[aria-label="Name"]'), value: n => "Name " + n };
-const backLabel: Field = { async show(p) { await p.locator("[data-tab=templates]").click(); await p.locator("[data-tplbox-pick=back]").click(); }, at: p => visible(p, 'input[data-frame-key="back.label"]'), value: n => "Back " + n };
+const funnelName: Field = { async show(p) { await openPlace(p, "builder"); await visible(p, '[data-insp-tab-btn="Name"]').click(); }, at: p => visible(p, 'input[aria-label="Name"]'), value: n => "Name " + n };
+const backLabel: Field = { async show(p) { await openPlace(p, "templates"); await p.locator("[data-tplbox-pick=back]").click(); }, at: p => visible(p, 'input[data-frame-key="back.label"]'), value: n => "Back " + n };
 const sidebar = async (p: Page) => visible(p, 'a[href="/admin/leadgen"]');
-const funnels = async (p: Page) => { await p.locator('summary[title="Settings"]').click(); return visible(p, 'a[href="/admin/leadgen/quotes"]'); };
+const funnels = async (p: Page) => visible(p, '.lg-editor-head a[href="/admin/leadgen/quotes"]');
 const quoteUrl = () => `/admin/leadgen/quotes/${QUOTE}/edit`, quoteSave = (p: Page) => p.locator("#lg-variant-save"), themeSave = (p: Page) => visible(p, "[data-insp-host-save]");
 
 const PLACES: Record<string, Place> = {

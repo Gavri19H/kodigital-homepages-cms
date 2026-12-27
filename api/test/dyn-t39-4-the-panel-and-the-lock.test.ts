@@ -3,6 +3,7 @@
 // same bar as the status, with its panel or menu open; the panel's heading is a heading for a screen reader too.
 import { afterEach, describe, it } from "vitest";
 import { button, editSection, field, go, next, openStage, press, put, run, seen, until, yesNo, SECTIONS, type Case, type Page, type Stage } from "./helpers/t39-stage";
+import { openMore, openPlace } from "./helpers/quote-tabs";
 
 let s: Stage;
 const T = 180_000, NAMES = ["Door", "Red", "Blue"] as const;
@@ -18,11 +19,11 @@ async function lead(stop = true): Promise<Lead> {
   s.link("cars", q.id, null);
   const p = await s.open();
   await go(p, q.edit);
-  await press(p, "A/B");
+  await openPlace(p, "ab");
   await press(p, "Create A/B test"); await p.waitForTimeout(1500);
-  await until(p, button(p, "Start A/B test"), () => press(p, "A/B"));
+  await until(p, button(p, "Start A/B test"), () => openPlace(p, "ab"));
   await press(p, "Start A/B test"); await p.waitForTimeout(1500);
-  await until(p, button(p, /^\+? ?Add variant/), () => press(p, "A/B"));
+  await until(p, button(p, /^\+? ?Add variant/), () => openPlace(p, "ab"));
   await button(p, /^\+? ?Add variant/).click(); await p.waitForTimeout(1500);
   const versions = s.db.prepare("SELECT public_id, id FROM leadgen_funnel_variants WHERE funnel_id = ? ORDER BY id").all(s.rowId("leadgen_funnels", q.funnel)) as Array<{ public_id: string }>;
   if (versions.length !== 2) throw new Error(`set-up: ${versions.length} versions`);
@@ -34,7 +35,7 @@ async function lead(stop = true): Promise<Lead> {
 }
 async function shares(p: Page, url: string) {
   await go(p, url);
-  await until(p, p.getByText("Traffic allocation").filter({ visible: true }), () => press(p, "A/B"));
+  await until(p, p.getByText("Traffic allocation").filter({ visible: true }), () => openPlace(p, "ab"));
   const all = p.locator("input[type=number]").filter({ visible: true }), got = await all.evaluateAll((l: any[]) => l.map(e => e.value));
   if (got.slice(0, 2).join() === "50,50") return;
   await all.nth(0).fill("50"); await all.nth(1).fill("50"); await p.keyboard.press("Tab");
@@ -42,7 +43,7 @@ async function shares(p: Page, url: string) {
 }
 async function stopTest(p: Page, url: string) {
   await go(p, url);
-  await until(p, button(p, "Stop A/B test"), () => press(p, "A/B"));
+  await until(p, button(p, "Stop A/B test"), () => openPlace(p, "ab"));
   await press(p, "Stop A/B test");
   await sure(p);
 }
@@ -91,10 +92,10 @@ async function locks(c: Case, l: Lead, want: Record<Name, boolean>) {
     c.is(n, want[n] ? [got.state, got.says] : got.state, want[n] ? ["locked", "Used in 1 live funnel"] : "open");
   }
 }
-/** Its words are "Rename funnel", for a screen reader "Rename this funnel". */
+/** Its words are "Rename funnel". */
 const renameButton = (p: Page) => p.getByText("Rename funnel", { exact: true }).filter({ visible: true }).first();
 /** Opens the menu beside the funnel's name. */
-const openPanel = (p: Page) => until(p, renameButton(p), () => button(p, "Settings").click());
+const openPanel = (p: Page) => openMore(p, "#lg-quote-rename");
 
 describe("T39.4: the settings of a lead quote and the versions that lock a name", () => {
   afterEach(async () => { await s?.close(); });
@@ -103,7 +104,7 @@ describe("T39.4: the settings of a lead quote and the versions that lock a name"
     const l = await lead(), p = await s.open(); c.look(p);
     await go(p, l.edit);
     await openPanel(p);
-    const settings = button(p, "Settings");
+    const settings = p.locator('.lg-editor-head summary[title="Settings"]');
     const heads = await p.getByRole("heading").filter({ visible: true }).allInnerTexts(), mine = heads.filter(h => /Car & home/i.test(h) && !/^Car & home$/.test(h.trim()));
     const st = await p.getByText(/^(active|live|published)$/i).filter({ visible: true }).first().boundingBox(), bt = await settings.boundingBox();
     c.note(`headings ${JSON.stringify(heads)}; status at ${JSON.stringify(st)}, Settings at ${JSON.stringify(bt)}`);
@@ -117,10 +118,10 @@ describe("T39.4: the settings of a lead quote and the versions that lock a name"
     await go(p, l.edit);
     await openPanel(p);
     await renameButton(p).click();
-    await field(p, "Funnel name").fill("Boat");
-    await press(p, "Save name");
+    await p.locator('[data-insp-control="fn-board/name/name"] input').fill("Boat"); // the entry leads to the one field
+    await p.locator("#lg-variant-save").click();
     await p.waitForTimeout(1200);
-    const heads = () => p.getByRole("heading").filter({ visible: true }).allInnerTexts();
+    const heads = async () => { await openPanel(p); return p.locator(".lg-editor-head").getByRole("heading").filter({ visible: true }).allInnerTexts(); };
     const now = await heads();
     c.ok("not Boat straight away", now.length > 0 && now.every(h => /\bBoat\b/i.test(h)) && !now.some(h => /Car & home/i.test(h)), now);
     await go(p, l.edit);
@@ -137,7 +138,7 @@ describe("T39.4: the settings of a lead quote and the versions that lock a name"
   it("row 4: the test started again at equal shares", () => run("4.4", async c => {
     const l = await lead(), p = await s.open(); c.look(p);
     await go(p, l.edit);
-    await until(p, button(p, "Start A/B test"), () => press(p, "A/B"));
+    await until(p, button(p, "Start A/B test"), () => openPlace(p, "ab"));
     await press(p, "Start A/B test");
     await sure(p);
     c.note(`shares ${JSON.stringify(await p.locator("input[type=number]").filter({ visible: true }).evaluateAll((x: any[]) => x.map(e => e.value)))}`);
