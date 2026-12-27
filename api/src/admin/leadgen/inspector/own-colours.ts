@@ -67,7 +67,7 @@ export const ownColoursScript = `
       var caption = select.getAttribute('aria-label') || (label && label.textContent.trim()) || 'Colour';
       // The section palette has its own disclosure for the full role list.
       // Give each table cell a labelled button so it doesn't add a second summary.
-      var compact = !!select.before && !!select.closest('[data-builder-studio] [data-insp-entry^="part-"],[data-builder-studio] [data-insp-entry="section-settings"]');
+      var compact = !!select.before && !!select.closest('[data-popup-table] [data-l7-colour],[data-builder-studio] [data-insp-entry^="part-"],[data-builder-studio] [data-insp-entry="section-settings"]');
       var cell = compact || select.hasAttribute('data-screen-role');
       var host = document.createElement(cell ? 'div' : 'details');
       host.setAttribute('data-insp-own', '');
@@ -214,18 +214,22 @@ export const ownColoursScript = `
         button.addEventListener('click', function () { choose(hex); });
         list.appendChild(button);
       }
+      function paletteValues(session) {
+        var bridge = ${jsonForScriptTag(THEME_RECORD_ROLE_TO_TOKEN_ROLE)};
+        var record = session ? draftRecord(session) : {};
+        var values = Object.assign({}, ${jsonForScriptTag(defaults)}, typeof ROLE_VALUES === 'object' && ROLE_VALUES, record.extra_roles);
+        Object.keys(bridge).forEach(function (key) {
+          if (record.roles && record.roles[key]) values[bridge[key]] = record.roles[key];
+        });
+        return values;
+      }
       function palette(session) {
         list.textContent = '';
         // Pop-ups accept four live background/text pairs. Copy any other theme colour as a
         // literal so the visitor can pick legible ink without inventing a new role pair.
-        if (look || id === 'part-popup/style/panel-colour' || id === 'part-exit-offer/style/panel-colour') {
+        if (look || select.hasAttribute('data-l7-colour') || id === 'part-popup/style/panel-colour' || id === 'part-exit-offer/style/panel-colour') {
           var labels = ${jsonForScriptTag(FUNNEL_TOKEN_ROLE_LABELS)};
-          var bridge = ${jsonForScriptTag(THEME_RECORD_ROLE_TO_TOKEN_ROLE)};
-          var record = session ? draftRecord(session) : {};
-          var values = Object.assign({}, ${jsonForScriptTag(defaults)}, typeof ROLE_VALUES === 'object' && ROLE_VALUES, record.extra_roles);
-          Object.keys(bridge).forEach(function (key) {
-            if (record.roles && record.roles[key]) values[bridge[key]] = record.roles[key];
-          });
+          var values = paletteValues(session);
           list.textContent = 'Copy a theme colour';
           Object.keys(labels).forEach(function (role) {
             var hex = String(values[role]).replace(/^#([a-f0-9])([a-f0-9])([a-f0-9])$/i, '#$1$1$2$2$3$3');
@@ -253,6 +257,7 @@ export const ownColoursScript = `
         }, unavailable);
       });
       tools = select.inspectorColours = { sync: sync, host: host, note: note };
+      if (select.hasAttribute('data-l7-colour')) tools.palette = paletteValues(sessions.theme);
     }
     tools.note.textContent = '';
     tools.sync();

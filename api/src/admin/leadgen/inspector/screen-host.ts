@@ -187,6 +187,11 @@ export function screenHostScript(inStudio: boolean): string {
         // Typed while the save ran, or on its way with a later press: not covered by this answer.
         status.textContent = report.failed.length
           ? report.failed.map(function (failure) {
+              if (failure.owner === 'quote-area:popups' && tab && tab.getAttribute('data-tab') === 'dyn-popups') {
+                return ['Changed in another window. Copy your change, reload, then save again.', 'Reopen the funnel.',
+                  'Save not confirmed. Try again.', 'Not saved. Move this funnel to the new engine first.'].indexOf(failure.message) >= 0
+                  ? failure.message : 'Not saved. Try again.';
+              }
               if (failure.owner === 'quote-area:flow' && failure.message === 'Choose a whole number from 1 to 365 days to remember progress.') {
                 return 'Choose 1 to 365 whole days.';
               }

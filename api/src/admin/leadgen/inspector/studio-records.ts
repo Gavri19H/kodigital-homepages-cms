@@ -472,7 +472,9 @@ export function studioRecordsScript(): string {
   function openRequest(path) {
     // Both opening reads of the quote editor's Flow form share the same deadline.
     var timedFlow = quoteEditor && path.startsWith('/dyn/l12/flow?');
-    return request(path, undefined, timedFlow ? saveFetch : fetch);
+    var popup = quoteEditor && path.startsWith('/dyn/l7/settings?');
+    if (popup && quoteEditor.openPopupSettings) return quoteEditor.openPopupSettings();
+    return request(path, undefined, timedFlow || popup ? saveFetch : fetch);
   }
   // X3 / ruling C-9. The funnel is: the requested one (?funnel=), else the quote page's selected funnel, else the
   // quote's only funnel, else the quote's funnels that use this section, else (Sections list) the funnels that use
@@ -702,7 +704,7 @@ export function studioRecordsScript(): string {
           quoteEditor.flowReadFailed = true;
           if (quoteEditor.failFlowRead) quoteEditor.failFlowRead();
         }
-        why = flow && quoteEditor ? '${FLOW_READ_ERROR}'
+        why = popupRules && quoteEditor ? 'Not loaded. Reload the page.' : flow && quoteEditor ? '${FLOW_READ_ERROR}'
           : error && !error.status && error.name === 'Error' ? error.message : couldNotLoad;
         throw error;
       });
@@ -748,6 +750,7 @@ export function studioRecordsScript(): string {
           var method = typeof def.method === 'function' ? def.method(funnel, paths) : def.method || 'PUT';
           var target = def.target ? def.target(funnel, paths) : url;
           function accepted(reply) {
+            if (popupRules && quoteEditor && (!reply.body || reply.body.saved !== true)) throw new Error('Save not confirmed. Try again.');
             var saved = next;
             if (reply.body !== null) saved = def.saved ? def.saved(reply.body, next, funnel, paths) : def.read(reply.body);
             renewTag = progress ? !reply.etag || JSON.stringify(saved) !== JSON.stringify(submitted) : !!etag && !reply.etag;
@@ -766,6 +769,15 @@ export function studioRecordsScript(): string {
             }
             accepted(reply);
           }, function (error) {
+            if (popupRules && quoteEditor) {
+              if (error.status === 412) throw new Error('Changed in another window. Copy your change, reload, then save again.');
+              if (error.status === 404) throw new Error('Reopen the funnel.');
+              if (error.status === 409 && error.body && error.body.how === 'Use Move to the new engine') {
+                throw new Error('Not saved. Move this funnel to the new engine first.');
+              }
+              if (error.status >= 400 && error.status < 500) throw new Error('Not saved. Try again.');
+              throw new Error('Save not confirmed. Try again.');
+            }
             if (owner === 'frame' && (!error.status || error.status === 412)) {
               failedFramePaths = paths;
               if (!error.status) unansweredFrame = next;
@@ -896,7 +908,7 @@ export function studioRecordsScript(): string {
     // what this page's own press stored counts as seen (sent: the funnel's own values it sent, written: those it chose).
     function forget(sent, written) {
       if (def.seen && (stillShown || cached)) stillShown = def.seen(JSON.parse(stillShown || snapshot), sent, written);
-      if (!pending || cached !== undefined) { pending = null; cached = undefined; }
+      if (!pending || cached !== undefined || (popupRules && quoteEditor)) { pending = null; cached = undefined; }
     }
     // The panels read only a record they don't hold: from then on they show what is stored.
     function readForPanel() {
@@ -1901,6 +1913,19 @@ export function studioRecordsScript(): string {
       });
     });
   }
+  // The table and the inline scalar must start from the very same version.
+  // Only the opening read is shared. A refresh after a write always reads anew.
+  var popupRoot = quoteEditor && document.querySelector('[data-l7-quote]');
+  if (popupRoot) {
+    var openingPopups;
+    quoteEditor.openPopupSettings = function () {
+      if (!openingPopups) openingPopups = request('/dyn/l7/settings?quote=' + encodeURIComponent(popupRoot.getAttribute('data-l7-quote')));
+      return openingPopups.then(function (reply) {
+        if (!reply.body || !Array.isArray(reply.body.rules)) throw new Error('Not loaded. Reload the page.');
+        return { body: JSON.parse(JSON.stringify(reply.body)), etag: reply.etag };
+      });
+    };
+  }
   var popupSettings = register('quote-area:popups', {
     label: 'Pop-up settings',
     why: 'No funnel opens this pop-up yet. Add it in Funnel tools › Pop-ups.',
@@ -1914,10 +1939,14 @@ export function studioRecordsScript(): string {
   });
   // The table on the same tab saved the rules: read them again, after a Save of this panel that is on its way.
   // A change waiting here stays with its rule. One whose rule is gone is dropped, and the person is told.
+  var popupRefresh = 0;
   if (quoteEditor) document.addEventListener('lg:popup-rules-saved', function () {
+    var requestId = ++popupRefresh;
+    quoteEditor.openPopupSettings = openingPopups = null;
     inspector.saving().then(function () { popupSettings.forget(); return popupSettings.read(); }).then(inspector.saving).then(function () {
       return popupSettings.read();
     }).then(function (stored) {
+      if (requestId !== popupRefresh) return;
       var status = document.querySelector('[data-insp-host-status]');
       if (!inspector.records('quote-area:popups', popupSettings, stored) || !status) return;
       status.textContent = ruleGone;
