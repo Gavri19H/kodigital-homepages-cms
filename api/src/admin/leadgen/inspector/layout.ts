@@ -109,6 +109,7 @@ export const inspectorLayoutScript = `(function () {
       if (select.selectedIndex !== picked) select.selectedIndex = picked;
     }
     var listNames = {
+      '— not mapped —':'Not mapped',
       'Stuck to the top':'Stuck on top', 'Stuck to the bottom':'Stuck below',
       'No default — the visitor picks':'No default',
       'Bold, in a theme colour':'Bold, coloured', 'Bold, accent colour':'Bold, coloured', 'Bold, in colour':'Bold, coloured',
@@ -158,13 +159,13 @@ export const inspectorLayoutScript = `(function () {
       }
       var several = owner && ['part-story/style/shows-progress-with','part-story/action/visitor-can','part-timer/content/show',
         'part-reviews/content/each-review-also-has/fields','part-loading-steps/style/while-filling-when-done'].includes(owner.dataset.inspControl);
-      if (group.matches('[data-insp-several]') || several || owner && owner.matches('[data-insp-control$="/hide-the-line-while"]') || list.map(choiceText).join('|') === 'Plans|Order summary|Payment') {
+      if (group.matches('[data-insp-several],:has(>[data-m06-answer])') || several || owner && owner.matches('[data-insp-control$="/hide-the-line-while"]') || list.map(choiceText).join('|') === 'Plans|Order summary|Payment') {
         mirror(group, list, false);
         group.removeAttribute('data-insp-form');
         if (!group.hasAttribute('data-studio-switches')) group.setAttribute('data-studio-switches', '');
         list.forEach(function (b) {
           var word = choiceText(b);
-          if (Object.hasOwn(listNames,word) && !b.children.length && b.textContent !== listNames[word]) b.textContent = listNames[word];
+          if (!b.matches('[data-m06-answer]') && Object.hasOwn(listNames,word) && !b.children.length && b.textContent !== listNames[word]) b.textContent = listNames[word];
           if (b.getAttribute('role') !== 'switch') b.setAttribute('role', 'switch');
           if (b.getAttribute('aria-checked') !== b.getAttribute('aria-pressed')) b.setAttribute('aria-checked', b.getAttribute('aria-pressed'));
         });
@@ -464,6 +465,7 @@ export const inspectorLayoutScript = `(function () {
       }
     }
     var wordsFor = {
+      'No pop-ups yet. Add one in the funnel’s Pop-ups tab.':'None yet. Add one in the funnel’s Logic tab.',
       'Look for the whole funnel':'Funnel look', 'Count up when shown':'Count up', 'Ask for':'Asks for',
       'Show up to':'Show at most', 'Minimum bars':'Show at least', 'Gap between the items':'Gap',
       'Gap between items (seconds)':'Gap', 'Show at most (items)':'Show at most',
@@ -674,7 +676,7 @@ export const inspectorLayoutScript = `(function () {
           link.href = url;
         }
       });
-      entry.querySelectorAll('[data-p10-rating-variable]').forEach(function (select) {
+      entry.querySelectorAll('[data-p10-rating-variable],[data-insp-control$="/pre-picked-answer"]:not([data-insp-control^=part-yes-no]) select').forEach(function (select) {
         if (!select.hasAttribute('data-entry-list')) select.setAttribute('data-entry-list','');
       });
       var small = entry.querySelector('[data-insp-control="part-highlight/content/small-line"] input');
