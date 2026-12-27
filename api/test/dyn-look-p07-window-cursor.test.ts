@@ -27,13 +27,13 @@ beforeAll(async () => {
 afterAll(async () => { await editor?.stop(); await closePages(); });
 
 const entry = () => editor.page.locator("[data-insp-entry]:visible").first();
-async function eventPlan(tab: string) {
+async function eventPlan() {
   await editor.page.goto(`${ORIGIN}/quotes/${editor.ids.quote}/edit`);
   // Pressed by script: at 390 the list of screens stands behind its own button, and this is not a test of that list.
   const link = editor.page.locator('[data-insp-screen="scr-event-plan"], [data-fo-screen-link="scr-event-plan"]').first();
   const shown = editor.page.locator('[data-insp-entry="scr-event-plan"]:visible');
   for (let i = 0; i < 30 && !(await shown.count()); i++) { await link.evaluate(el => (el as unknown as { click(): void }).click()); await editor.page.waitForTimeout(200); }
-  await shown.locator(`[data-insp-tab-btn="${tab}"]`).click();
+  await shown.locator("[data-l11-grid]").waitFor();
 }
 async function usedBy() {
   await editor.page.goto(`${ORIGIN}/offers/${offer}/edit`);
@@ -50,8 +50,8 @@ async function auctionTab(tab: string) {
 }
 /** Each window: the way to its button, the button and the window. */
 const WINDOWS: [string, () => Promise<void>, () => ReturnType<Editor["page"]["locator"]>, string][] = [
-  ["Event plan: the cell editor", () => eventPlan("Grid"), () => entry().locator('td[data-l11-connector] button[data-l11-cell-key="seen"]').first(), "dialog[data-l11-cell]"],
-  ["Event plan: Copy from a saved funnel", () => eventPlan("Copy"), () => entry().locator("[data-l11-open-copy]").first(), "dialog[data-l11-copy]"],
+  ["Event plan: the cell editor", () => eventPlan(), () => entry().locator('td[data-l11-connector] button[data-l11-cell-key="seen"]').first(), "[data-l11-cell][open]"],
+  ["Event plan: Copy from a saved funnel", () => eventPlan(), () => entry().locator("[data-l11-open-copy]").first(), "dialog[data-l11-copy]"],
   ["Lead offer: Delete", usedBy, () => editor.page.locator("details.builder-context button", { hasText: "Delete…" }).first(), "#lg-offer-delete-modal"],
   ["Lead offer: Duplicate", usedBy, () => editor.page.locator("details.builder-context button", { hasText: "Duplicate…" }).first(), "#lg-offer-duplicate-modal"],
   ["Auction: Delete", () => auctionTab("Used by"), () => editor.page.locator("button:visible", { hasText: /^\s*Delete…\s*$/ }).first(), "#lg-auction-delete-modal"],
@@ -115,7 +115,7 @@ const emptyRows = () => editor.page.evaluate(async () => {
 });
 
 it.each([
-  ["the quote editor", () => eventPlan("Grid")], // the event plan is on the page once it was opened
+  ["the quote editor", () => eventPlan()], // the event plan is on the page once it was opened
   ["a lead offer", usedBy],
   ["an auction", () => auctionTab("Used by")],
   ["the Section editor", () => editor.open("part-number", 1280)],
@@ -130,7 +130,7 @@ it.each([
 
 it("a field that appears beside a closed window brings its row back", async () => {
   await editor.page.setViewportSize({ width: 1280, height: 1000 });
-  await eventPlan("Copy");
+  await eventPlan();
   const row = editor.page.locator("[data-insp-control]", { has: editor.page.locator("dialog[data-l11-copy]") }).last();
   await row.evaluate(el => { const field = (globalThis as any).document.createElement("input"); field.id = "late"; (el as any).querySelector("dialog").before(field); });
   await editor.page.locator("#late").fill("typed", { timeout: 5_000 });

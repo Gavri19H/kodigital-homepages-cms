@@ -113,7 +113,7 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
     var status = document.querySelector('[data-l11-status]');
     var save = document.querySelector('[data-l11-save]');
     if (!status || !save) return Promise.reject(new Error('The Connectors tab could not be found.'));
-    status.textContent = '';
+    var before = save.storedCount;
     throughTab++;
     save.click();
     var waited = 0;
@@ -121,8 +121,8 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
     var answer = new Promise(function (resolve, reject) {
       (function poll() {
         var text = status.textContent.trim();
-        if (text === 'Saved') return resolve();
-        if (text && text !== 'Saving…' && text !== 'Saving…') return reject(new Error(text));
+        if (save.storedCount !== before) return resolve();
+        if (text && text !== 'Saving…') return reject(new Error(text));
         if ((waited += 100) > 30000) return reject(new Error('Could not confirm the connections were saved.'));
         setTimeout(poll, 100);
       }());
@@ -165,8 +165,11 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
       });
       // Stored by the tab's own Save: the same plan, noted here as an edit, is no longer waiting.
       var status = document.querySelector('[data-l11-status]'), save = document.querySelector('[data-l11-save]');
+      var observedStores = save && save.storedCount;
       if (status && save && save.unsaved && typeof MutationObserver === 'function') new MutationObserver(function () {
-        if (throughTab || status.textContent !== 'Saved' || save.unsaved()) return;
+        if (observedStores === save.storedCount) return;
+        observedStores = save.storedCount;
+        if (throughTab || save.unsaved()) return;
         loadedArea = clone(access.get());
         inspector.overtake('quote-area:connectors', 'plan', clone(loadedArea.plan));
       }).observe(status, { childList: true });
@@ -211,7 +214,7 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
   var questionNames = null;
   function questionRows() {
     if (questionNames === null) return { rows: [['Loading…']] };
-    if (!questionNames.length) return { rows: [['This funnel has no questions yet.']] };
+    if (!questionNames.length) return { rows: [['No questions yet.']] };
     return { rows: questionNames };
   }
   inspector.readonly('question_key', questionRows);

@@ -661,6 +661,20 @@ export const ROWS_EDIT = String.raw`
     return Array.from(editor.querySelectorAll('input:not([type=password]),select,textarea')).filter(function (control) { return control.name !== 'product_offer'; });
   }
   function boxValue(control) { return control.type === 'checkbox' ? control.checked : control.value.trim(); }
+  save.isSaving = function () { return !!saving; };
+  // The stored plan and the open draft have separate lifetimes.
+  save.storedCount = 0;
+  function draftChanged() {
+    return (openId && !save.boxSame()) || (save.cellUnsaved && save.cellUnsaved());
+  }
+  function planStored() {
+    if (savedRevision === revision) save.storedCount++;
+    showStatus(savedRevision !== revision || draftChanged() ? 'Unsaved changes' : 'Saved');
+  }
+  save.cellChanged = function () {
+    if (areaMessage === 'Saved' && draftChanged()) showStatus('Unsaved changes');
+    else if (areaMessage === 'Unsaved changes' && !draftChanged() && !save.unsaved()) showStatus('');
+  };
   save.boxSame = function () {
     var now = boxControls();
     return !openNew && now.length === boxStored.size && now.every(function (control) { return boxStored.get(control) === boxValue(control); });
