@@ -701,14 +701,14 @@ function renderSharedSlotRuledDialog(builder: boolean): string {
     <div class="lg-board-guard-panel">
       <div class="lg-board-guard-head"><h3 id="lg-shared-ruled-title">Slot rule</h3></div>
       <div class="lg-fsettings-body">
-        <p class="form-help">Show a different section based on entry conditions. The first matching case wins; the default section shows when none match.</p>
+        <p class="form-help">${builder ? "First match wins" : "Show a different section based on entry conditions. The first matching case wins; the default section shows when none match."}</p>
         <div class="lg-ruled-cases" data-ruled-cases></div>
         <button type="button" class="btn btn-sm btn-secondary" data-ruled-add-case>+ Add case</button>
         <div class="form-group">
-          <label class="form-label" for="lg-ruled-default-select">Default section (required)</label>
+          <label class="form-label" for="lg-ruled-default-select">Default section${builder ? "" : " (required)"}</label>
           <select id="lg-ruled-default-select" class="form-select" data-ruled-default aria-label="Default section"></select>
         </div>
-        <p class="form-help" data-ruled-sentence role="status" aria-live="polite"></p>
+        <p class="form-help" data-ruled-sentence role="status" aria-live="polite"${builder ? " hidden" : ""}></p>
         ${slotDialogFooter("ruled", builder)}
     </div>
   </div>`;
@@ -7480,10 +7480,13 @@ ${inspectorHost ? `        if (placementBlocked(f)) return;
       row.initialCondition = { field: field, op: op, value: value };
     }
     var vIn = document.createElement('input'); vIn.type = 'text'; vIn.className = 'form-input'; vIn.setAttribute('data-ruled-value', '1'); vIn.setAttribute('aria-label', 'Condition value'); vIn.value = value || '';
-    var arrow = document.createElement('span'); arrow.className = 'form-help lg-ruled-arrow'; arrow.appendChild(document.createTextNode(' \\u2192 '));
+    ${inspectorHost ? `row.setAttribute('data-design', 'condition');
+    var showLabel = document.createElement('label'); showLabel.className = 'lg-ruled-show';
+    showLabel.appendChild(document.createTextNode('Show'));` : `var arrow = document.createElement('span'); arrow.className = 'form-help lg-ruled-arrow'; arrow.appendChild(document.createTextNode(' \\u2192 '));`}
     var secSel = document.createElement('select'); secSel.className = 'form-select'; secSel.setAttribute('data-ruled-section', '1'); secSel.setAttribute('aria-label', 'Show section'); fillSectionSelect(secSel, sectionPub, true);
     var rm = document.createElement('button'); rm.type = 'button'; rm.className = 'btn btn-sm btn-outline'; rm.setAttribute('data-ruled-case-remove', '1'); rm.appendChild(document.createTextNode('Remove'));
-    row.appendChild(fSel); row.appendChild(oSel); row.appendChild(vIn); row.appendChild(arrow); row.appendChild(secSel); row.appendChild(rm);
+    row.appendChild(fSel); row.appendChild(oSel); row.appendChild(vIn); ${inspectorHost ? `row.appendChild(rm);
+    showLabel.appendChild(secSel); row.appendChild(showLabel);` : 'row.appendChild(arrow); row.appendChild(secSel); row.appendChild(rm);'}
     return row;
   }
   // R2 P2 FIX-FIRST (MINOR-4): the LIVE plain-language sentence, rebuilt on
@@ -7555,7 +7558,7 @@ ${inspectorHost ? `        if (placementBlocked(f)) return;
       var op = arr[i].querySelector('[data-ruled-op]').value;
       var value = arr[i].querySelector('[data-ruled-value]').value;
       var secPub = arr[i].querySelector('[data-ruled-section]').value;
-      if (!secPub) { showErr(err, 'Each case needs a section to show.'); return; }
+      if (!secPub) { showErr(err, ${inspectorHost ? "'Case ' + (i + 1) + ': pick a section.'" : "'Each case needs a section to show.'"}); return; }
       var edited = { field: field, op: op, value: value };
       var conditions = { groups: [edited] };
       if (arr[i].storedConditions) {
@@ -7573,9 +7576,9 @@ ${inspectorHost ? `        if (placementBlocked(f)) return;
       }
       cases.push({ conditions: conditions, section_id: secPub });
     }
-    if (cases.length === 0) { showErr(err, 'Add at least one case, or revert to a single section.'); return; }
+    if (cases.length === 0) { showErr(err, ${inspectorHost ? "'Add a case.'" : "'Add at least one case, or revert to a single section.'"}); return; }
     var defSel = ruledDialog.querySelector('[data-ruled-default]'); var def = defSel ? defSel.value : '';
-    if (!def) { showErr(err, 'Pick a default section \\u2014 it shows when no case matches.'); return; }
+    if (!def) { showErr(err, ${inspectorHost ? "'Pick a default section.'" : "'Pick a default section \\u2014 it shows when no case matches.'"}); return; }
     // R2 P2 FIX-FIRST (MINOR-4): the dialog used to CLOSE before saving, so a
     // server rejection (e.g. a uniqueness conflict) surfaced as a board-level
     // banner behind a dialog that had already thrown the operator's work
