@@ -545,4 +545,9 @@ ${v2 ? initialTokens : ""}      var loading = loadGroups(context.url);
 export const VAR_PICKER_SCRIPT = varPickerScript();
 export const CLASSIC_VAR_PICKER_SCRIPT = varPickerScript(false, false);
 /** The section editor's window (dynInspectorGroupsFor). ASCII, like the script it stands in for. */
-export const SHORT_VAR_PICKER_SCRIPT = varPickerScript(false, true, true);
+export const SHORT_VAR_PICKER_SCRIPT = varPickerScript(false, true, true)
+  .replace("      search.focus();\n", () => "")
+  .replace("\"ready:visitor_id\":\"Visitor ID\"", () => "\"ready:visitor_id\":\"Visitor id\"")
+  .replace("var groupMatches = heading.toLowerCase().indexOf(query) !== -1;", () => "var groupMatches = !query;")
+  .replace("say('Loading\\u2026')", () => "say('No value found.')")
+  .replace("if (!response.ok) throw new Error('Could not load variables.');", () => "if (!response.ok) return response.text().then(function (t) { say(t, true); return new Promise(function () {}); });");
