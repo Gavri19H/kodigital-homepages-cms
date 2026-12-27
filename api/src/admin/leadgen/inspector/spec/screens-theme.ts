@@ -2481,6 +2481,13 @@ function groupInput(id: string): string {
   return jsonForScriptTag(renderControl(control, undefined, id));
 }
 
+/** The header's screen counter is stored with the progress: the funnel editor draws its four rows there. */
+export function headerCounterRows(): string {
+  const controls = CATALOGUE.find(screen => screen.id === "theme-header")!.controls;
+  return [screenCounter, counterSide, header + "counter-total", header + "start-offset"].map(id =>
+    renderControl(controls.find(control => control.id === id)!, id === counterSide ? undefined : headerProgressBindings[id], id === counterSide ? screenCounter : undefined)).join("");
+}
+
 function headerProgressClientScript(): string {
   const frameDefaults = Object.fromEntries(Object.entries(FRAME_TEMPLATES).map(([id, { defaults }]) =>
     [id, { header: defaults.header, progress: defaults.progress }]));
@@ -2866,9 +2873,9 @@ function headerProgressClientScript(): string {
     if (headerPanel) {
       showFrameDefaults(headerPanel, ${jsonForScriptTag(logoFile)});
       mediaRow(${jsonForScriptTag(logoFile)}, 'header.logo_media_id', true);
-      counterControls();
       taglineControls();
     }
+    if (field(${jsonForScriptTag(screenCounter)})) counterControls();
     if (progressPanel) {
       showFrameDefaults(progressPanel, ${jsonForScriptTag(markerImage)});
       mediaRow(${jsonForScriptTag(markerImage)}, 'progress.icon_media_id', false);

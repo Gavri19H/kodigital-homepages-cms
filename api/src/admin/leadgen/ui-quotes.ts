@@ -136,10 +136,10 @@ import { publishChipCounts, renderPublishBadge, renderActivationPanel } from "./
 import { renderAnalyticsPanel } from "./quotes-tabs/analytics";
 import { buildChecklistHost } from "./inspector/widgets/build-checklist";
 import { flowEditorScript } from "./dynamic/l12/flow-editor";
-import { LAYOUT_GROUPS, PROGRESS_PANEL_MARKUP_SCRIPT, PROGRESS_PANEL_SCRIPT } from "./inspector/progress-panel";
+import { LAYOUT_GROUPS, PROGRESS_PANEL_SCRIPT, progressPanelMarkupScript } from "./inspector/progress-panel";
 import { renderScreenHost, screenHostScript, THEME_SCREEN_ENTRIES } from "./inspector/screen-host";
 import { QUOTE_OFFER_SCREEN_ENTRIES, QUOTE_OFFER_SCREENS_SCRIPT } from "./inspector/quote-offer-screens";
-import { themeScreenClientScript } from "./inspector/spec/screens-theme";
+import { headerCounterRows, themeScreenClientScript } from "./inspector/spec/screens-theme";
 import { studioRecordsScript } from "./inspector/studio-records";
 export {
   PREFLIGHT_BLOCK_CODE_LABELS,
@@ -1149,7 +1149,7 @@ function quoteEditorHtml(
     scripts: (inspectorV2 ? (hasPublishControls ? PUBLISH_EDITOR_SCRIPT_V2 : QUOTE_EDITOR_SCRIPT_V2)
       : (hasPublishControls ? PUBLISH_EDITOR_SCRIPT : QUOTE_EDITOR_SCRIPT)) + RULES_BUILDER_SCRIPT + (inspectorV2 ? QUOTE_RULES_SCRIPT_V2 : QUOTE_RULES_SCRIPT) + SITE_BRANDING_SCRIPT + dynamicTabs.scripts + checklist.script
       // A funnel whose theme is only a saved-theme assignment edits that saved theme; else its own inline theme.
-      + (inspectorV2 ? "\n;\n" + PROGRESS_PANEL_MARKUP_SCRIPT + "\n;\n" + themeScreenClientScript(savedThemeOnly(theme?.theme) ? "theme" : "funnel-theme")
+      + (inspectorV2 ? "\n;\n" + progressPanelMarkupScript(headerCounterRows()) + "\n;\n" + themeScreenClientScript(savedThemeOnly(theme?.theme) ? "theme" : "funnel-theme")
         + "\n;\n" + QUOTE_SETTINGS_TITLE_SCRIPT + "\n;\n" + QUOTE_TABS_SCRIPT + "\n;\n" + PICK_SCRIPT + "\n;\n" + studioRecordsScript() + "\n;\n" + PROGRESS_PANEL_SCRIPT + "\n;\n" + QUOTE_OFFER_SCREENS_SCRIPT + "\n;\n" + screenHostScript(false) + "\n;\n" + flowEditorScript : ""),
   };
   return inspectorV2 ? leadgenStandalonePageShell(page) : leadgenPageShell(page);

@@ -2368,7 +2368,11 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
     if (msg) { el.appendChild(text(msg)); }
   }
 
-  function currentEffectiveFrameForDraft() {
+${builder ? `  function inspectorFrame() {
+    var inspector = window.__LG_INSPECTOR__;
+    return (inspector && inspector.collectOwners ? inspector.collectOwners() : []).filter(function (change) { return change.owner === 'frame'; });
+  }
+` : ""}  function currentEffectiveFrameForDraft() {
     var d = deepClone(myFrame) || {};
     if (d.template === undefined && boot && boot.frame && boot.frame.effective_frame) { d.template = boot.frame.effective_frame.template; }
     // R2 §3 ② — the ARRAY-shaped elements (C cta_slots / D disclosure.entries /
@@ -2380,9 +2384,7 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
     if (arraysArmed) { overlayListGroups(d); }
     overlayHiddenFrameKeys(d);${builder ? `
     // Progress is set in the inspector's panel: what is picked there and not saved yet is drawn too.
-    var inspector = window.__LG_INSPECTOR__;
-    (inspector && inspector.collectOwners ? inspector.collectOwners() : []).forEach(function (change) {
-      if (change.owner !== 'frame') { return; }
+    inspectorFrame().forEach(function (change) {
       change.paths.forEach(function (path) {
         var value = getPath(change.record, path);
         setPath(d, path, value === undefined ? null : value);
@@ -2417,7 +2419,7 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
     // An absent draft lets the server compose the saved funnel, including a
     // theme preset's minimal frame. Navigation also arms the list readers.
     var stored = (boot.frame && boot.frame.frame_config) || {};
-    if (cleanPanelFields !== null && (!sameLeaf(myFrame, stored) || (arraysArmed && !sameLeaf(panelFrameFields(), cleanPanelFields)))) {
+    if (cleanPanelFields !== null && (!sameLeaf(myFrame, stored) || (arraysArmed && !sameLeaf(panelFrameFields(), cleanPanelFields))${builder ? " || inspectorFrame().length > 0" : ""})) {
       body.draft_frame_config = currentEffectiveFrameForDraft();
       // "Same" sends null, as the save does (funnel.ts writeConfigValue).
       ${builder ? "EL_NULLS.concat('mobile.logo_size', 'mobile.progress_position')" : "['mobile.logo_size', 'mobile.progress_position']"}.forEach(function (key) {
