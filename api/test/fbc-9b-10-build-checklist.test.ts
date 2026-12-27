@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CONNECTORS_SCRIPT, L11_AREA_GLOBAL } from "../src/admin/leadgen/dynamic/l11/connectors-ui";
 import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
 import { inspectorClientScript, renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
+import { renderScreenNav, screenHostScript } from "../src/admin/leadgen/inspector/screen-host";
 import { spec } from "../src/admin/leadgen/inspector/spec/screens-offers";
 import { inspectorWidgets } from "../src/admin/leadgen/inspector/widgets";
 import { buildChecklistHost } from "../src/admin/leadgen/inspector/widgets/build-checklist";
@@ -151,7 +152,14 @@ function openChecklist(host: "inspector" | "topbar", publicId = quote.public_id,
   const window = Object.assign(new MiniNode("window"), browserApis,
     { location: new URL(editor, "http://localhost"), document, fetch, localStorage: storage });
   const context = { ...browserApis, window, URL, document, fetch, setTimeout, clearTimeout };
-  runInNewContext(source.script, context);
+  // The V2 quote page registers screens before the checklist GETs finish.
+  if (!editorHtml) {
+    const nav = document.createElement("div");
+    nav.innerHTML = renderScreenNav(["scr-build-path"]);
+    document.root.appendChild(nav);
+  }
+  if (host === "topbar") Object.assign(window, { __LG_INSPECTOR__: { populate: vi.fn() } });
+  runInNewContext(source.script + screenHostScript(false), context);
   const record = { untouched: { text: "keep" } };
   let inspector: {
     populate(entry: string, loaded: typeof record, target?: { owner: string }): void;
@@ -506,7 +514,7 @@ describe("Build checklist", () => {
     const mint = vi.fn();
     ui.get("[data-l12-test]").addEventListener("click", mint);
     for (const [n, tab, selector] of [
-      [4, "dyn-connectors", "[data-l11-list]"], [6, "dyn-connectors", "[data-l11-grid]"], [7, "dyn-flow", "[data-l12-test]"],
+      [4, "dyn-connectors", "[data-l11-list]"], [6, "dyn-connectors", "[data-l11-grid]"], [7, "dyn-flow", '[data-insp-screen="scr-test-links"]'],
     ] as const) {
       const visited = vi.fn();
       ui.get('[data-tab="' + tab + '"]').addEventListener("click", visited);
@@ -514,6 +522,7 @@ describe("Build checklist", () => {
       expect(visited).toHaveBeenCalledOnce();
       expect(ui.get(selector).scrolled || ui.get(selector).focused).toBe(true);
     }
+    expect(ui.get('[data-insp-screen="scr-test-links"]').getAttribute("aria-pressed")).toBe("true");
     expect(mint).not.toHaveBeenCalled();
     await ui.assertNineLines();
     ui.assertReadOnly(before);

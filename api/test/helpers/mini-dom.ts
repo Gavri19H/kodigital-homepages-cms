@@ -764,6 +764,7 @@ export function parseHtml(html: string, ownerDocument?: MiniDocument, inSvg = fa
 }
 
 export interface MiniDocument {
+  defaultView: { getComputedStyle(element: MiniNode): MiniNode["style"] & { getPropertyValue(name: string): string } };
   root: MiniNode;
   getElementById(id: string): MiniNode | null;
   querySelector(sel: string): MiniNode | null;
@@ -783,6 +784,11 @@ export function miniDocument(html: string): MiniDocument {
   const doc = {} as MiniDocument;
   const root = parseHtml(html, doc);
   return Object.assign(doc, {
+    defaultView: {
+      getComputedStyle: element => Object.assign({}, element.style, {
+        getPropertyValue: (name: string) => element.style[name] ?? "",
+      }),
+    },
     root,
     getElementById: (id) => root[findId](id),
     querySelector: (sel) => root.querySelector(sel),

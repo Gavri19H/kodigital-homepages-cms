@@ -6,12 +6,13 @@
 //
 // The pairs are the design's own: an exact field says "replaces <the chips' name>" beside its unit. A pair that P07's
 // WI-13 sweep finds beyond those is added to MORE. Both controls are used where the editor draws them, on the Style tab.
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import "../src/admin/leadgen/inspector/binder";
 import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
 import { MAP_ROWS } from "../src/public/leadgen/look/map/index";
 import { part as plain } from "./helpers/dyn-look-p05-draw";
 import { startEditor, type Editor, type Obj } from "./helpers/dyn-look-p05-editor";
+import { chooseElement, openParents, studioControl } from "./helpers/part-style";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 
 type Control = { id: string; label: string; tab: string; unit?: string; options?: { label: string }[] };
@@ -43,37 +44,31 @@ const ONE_SHOWN = ["part-car/style/exact-card-height", "part-car/style/exact-ans
 /** The part a pair is tried on, where the plain part of the add menu does not show it. A single badge is a text part. */
 const TRIED_ON: Record<string, Obj> = { "part-trust": { type: "TextBlock", props: { role: "reassurance", text: "Secure checkout" } } };
 
-/** Pairs that wait for another plan's work, with their line in REQUESTS.csv and the one fault that work repairs. While only
- *  that fault is there the case is skipped, never passed; any other fault fails, and without it the case passes by itself.
- *  P05_RUN_HELD=1 and P05_FINAL=1 hold nothing. */
-const UNSET = /the chip "(Funnel default|Theme|Role)" still shows as picked$/;
-const DEFAULT_SIZE = /^after typing \d+: the chip "Medium" still shows as picked$/;
-/** The large chip stays, in the panel and in the part, at the paths its row writes today. */
-const STAYS = (path: string) => new RegExp(`^after typing \\d+: the chip ("(Large|Extra large)" still shows as picked|is still stored: (${path} = [^,]+(, )?)+)$`);
-/** `row`: the plan text with the map row the pair waits for. Such a pair is held only while one of its two rows is not mapped. */
-const HELD: Record<string, [line: number, fault: RegExp, row?: string]> = {
-  // P01 B1e and P07 M3: the read-back says that no chip means the stored value.
-  ...Object.fromEntries(["part-choice/style/corner-radius", "part-picture-answers/style/corner-radius", "part-multi-select/style/corner-radius",
-    "part-headline/style/exact-size", "part-subheadline/style/exact-size", "part-trust/style/exact-size"].map(id => [id, [1962, UNSET]])),
-  // P01 clears the stored chip (exclusive keys, B1c), so a chip that is still stored is red. Chip and exact size are stored under two
-  // settings and the read-back flag looks at the chip's own only, so "Medium" shows as picked with P07 M3 too: a line of its own.
-  ...Object.fromEntries(["part-picture-answers/style/exact-answer-text-size", "part-multi-select/style/exact-answer-text-size"].map(id => [id, [2590, DEFAULT_SIZE]])),
-  // The family's own map row, S0 line 2023.
-  ...Object.fromEntries([["part-choice", String.raw`design_overrides\.size\.height`], ["part-picture-answers", String.raw`look\.answer_card\.size\.min_height`], ["part-multi-select", String.raw`look\.answer_card\.size\.min_height`]]
-    .flatMap(([entry, path]) => ["exact-card-height", "minimum-answer-height"].map(name => [`${entry}/style/${name}`, [2023, STAYS(path!), "PLAN-P03.md:1316"]]))),
-  "part-email/style/exact-box-height": [2023, STAYS(String.raw`look\.input\.(size\.min_height|box\.pad\.(top|bottom))`), "PLAN-P03.md:1310"],
-  "part-choice/style/exact-answer-text-size": [2023, STAYS(String.raw`props\.choice_text\.size`), "PLAN-P02.md:1475"],
-  "part-highlight/style/exact-number-size": [2023, STAYS(String.raw`props\.dyn\.highlight_style\.number_size`), "PLAN-P02.md:1466 and 1491"],
-  "part-text/style/exact-size": [2023, STAYS(String.raw`props\.dyn\.text_look\.size`), "P01 A3 (W30), P01-text-drawn-role.json"],
+// S0 line 2023, SIZE-CHIP-AND-NUMBER. Only the old chip at these paths
+// may survive an exact edit. Once both controls are mapped the hold expires.
+const HELD: Record<string, string[]> = {
+  ...Object.fromEntries(["part-choice", "part-picture-answers", "part-multi-select"].flatMap(entry =>
+    ["exact-card-height", "minimum-answer-height"].map(name => [`${entry}/style/${name}`,
+      [entry === "part-choice" ? "design_overrides.size.height" : "look.answer_card.size.min_height"]]))),
+  "part-email/style/exact-box-height": ["look.input.size.min_height", "look.input.box.pad.top", "look.input.box.pad.bottom"],
+  "part-choice/style/exact-answer-text-size": ["props.choice_text.size"],
+  "part-highlight/style/exact-number-size": ["props.dyn.highlight_style.number_size"],
+  "part-text/style/exact-size": ["props.dyn.text_look.size"],
 };
-const isMapped = (control: string) => MAP_ROWS.find(r => r.control === control)?.kind === "look";
 const RUN_ALL = process.env.P05_RUN_HELD === "1" || process.env.P05_FINAL === "1";
-/** The line a pair is held with, when all that is wrong with it is what that line's work repairs. */
-const heldWith = (id: string, found: string[], mapped = isMapped) => {
-  const held = HELD[id], pair = PAIRS.find(p => p.exact.id === id);
-  if (!found.length || !held || !found.every(f => held[1].test(f))) return undefined;
-  return held[2] && pair && mapped(pair.exact.id) && mapped(pair.chips.id) ? undefined : held[0];
-};
+const isMapped = (control: string) => MAP_ROWS.find(r => r.control === control)?.kind === "look";
+const ORIGINAL_STAYS = "after the chip: the stored original remains";
+function heldWith(id: string, found: string[], mapped = isMapped) {
+  const paths = HELD[id], pair = PAIRS.find(p => p.exact.id === id);
+  if (!paths || !pair || !found.length || (mapped(id) && mapped(pair.chips.id))) return;
+  if (found.every(f => {
+    if (f === ORIGINAL_STAYS) return true;
+    const picked = /^after typing \d+: the chip "([^"]+)" still shows as picked$/.exec(f);
+    if (picked) return picked[1] === (id === "part-highlight/style/exact-number-size" ? "Extra large" : "Large");
+    const stored = /^after typing \d+: the chip is still stored: (.+)$/.exec(f);
+    return stored && stored[1]!.split(", ").every(item => paths.includes(item.split(" = ")[0]!));
+  })) return 2023;
+}
 
 /** The stored values of a part, by path. */
 function leaves(v: unknown, path = ""): Map<string, unknown> {
@@ -97,7 +92,7 @@ function faults(chip: string, typed: number, start: Obj, [first, exact, again]: 
   if (!again) return out;
   if (again.picked.join() !== chip) out.push(`after the chip again: picked is "${again.picked.join()}"`);
   if (again.field === number) out.push(`after the chip again: the field still shows ${number}`);
-  for (const [path, value] of leaves(again.stored)) if (value === typed && before.get(path) !== value) out.push(`after the chip again: ${path} still holds ${number}`);
+  for (const [path, value] of leaves(again.stored)) if ((value === typed || value === number + "px") && before.get(path) !== value) out.push(`after the chip again: ${path} still holds ${number}`);
   return out;
 }
 
@@ -109,79 +104,178 @@ it("the design names its pairs, on every part that has one", () => {
 
 describe.skipIf(!hasSqlite)("U26: one value, one control", () => {
   let editor: Editor;
-  beforeAll(async () => { editor = await startEditor(); }, 120_000);
   afterAll(() => editor?.stop());
 
-  const row = (id: string) => editor.page.locator(`[data-insp-control="${id}"]`).first();
-  const show = async (entry: string) => {
+  const show = async (pair: Pair) => {
+    const entry = entryOf(pair.exact.id);
     await editor.open(entry, 1280);
     await editor.tab("Style");
-    // Folded groups are opened: this is not a test of folding.
-    await editor.page.evaluate(() => (globalThis as any).document.querySelectorAll("[data-insp-entry] details").forEach((d: any) => { d.open = true; }));
+    const style = editor.page.locator(`[data-insp-entry="${entry}"] [data-insp-tab="Style"]`);
+    const original = (id: string) => style.locator(`[data-insp-control="${id}"]`);
+    const legacy = original(pair.exact.id);
+    const map = MAP_ROWS.find(r => r.control === pair.exact.id)!;
+    const role = entry === "part-car" ? "" : map.role;
+    if (role) await chooseElement(style, role);
+
+    // A combined height row edits both keys. Choice still has a separate minimum.
+    const key = map.look[0] ?? map.draws?.[0] ?? "text.size";
+    const owner = style.locator(`[data-look-editing~="${key}"]`);
+    const preset = style.locator(`[data-look-preset="${pair.chips.id}"] [data-look-control="chips"]`);
+    // Unmapped steps keep their original buttons beside the look input.
+    const steps = pair.chips.id === "part-choice/style/answer-height"
+      ? original(entry + "/style/more-style/height") : original(pair.chips.id);
+    const groups = role ? preset.or(steps) : steps;
+    await openParents(groups);
+    await openParents(legacy);
+    if (role) await openParents(owner);
+    const chips = groups.filter({ visible: true });
+    const input = owner.locator("[data-look-input]");
+    const oldBox = legacy.locator('input[type="number"]');
+    const field = (role ? input.locator('input[type="number"]').or(oldBox) : oldBox).filter({ visible: true });
+    // Choosing a unit exposes the empty height box without setting a height.
+    const units = input.locator('select[aria-label="Unit"]');
+    if (role && await input.isVisible() && await units.count() && !await input.locator('input[type="number"]').count()) {
+      await studioControl(input).pick("px");
+    }
+    return { chips, field, legacy, role, key: role ? await owner.getAttribute("data-look-key") : null };
   };
-  const state = async (entry: string, pair: Pair): Promise<Step> => {
-    await show(entry);
-    return {
-      picked: await row(pair.chips.id).locator('[data-insp-option][aria-pressed="true"]').evaluateAll(els => els.map(el => el.getAttribute("data-insp-option")!)),
-      field: await row(pair.exact.id).locator("input").first().inputValue(), stored: editor.part(entry),
-    };
+  type Panel = Awaited<ReturnType<typeof show>>;
+  const read = async (entry: string, { chips, field }: Panel): Promise<Step> => {
+    expect(await chips.count(), "one set of choices").toBe(1);
+    expect(await field.count(), "one visible exact box").toBe(1);
+    const picked = (await chips.locator('button[aria-pressed="true"]').allTextContents()).map(s => s.trim());
+    const list = chips.locator("select[data-insp-list]:visible");
+    if (await list.isVisible()) {
+      expect(await studioControl(chips).selected()).toEqual(picked.length ? picked : ["Own"]);
+      if (!picked.length) expect(await list.locator("option:checked").isDisabled()).toBe(true);
+    }
+    return { picked, field: await field.inputValue(), stored: editor.part(entry) };
   };
-  const pick = async (pair: Pair, chip: string) => { await row(pair.chips.id).locator(`[data-insp-option="${chip}"]`).click(); await editor.save(); };
-  const type = async (pair: Pair, value: number) => {
-    const field = row(pair.exact.id).locator("input").first();
-    await field.fill(String(value));
-    await field.blur();
+  const pick = async ({ chips }: Panel, chip: string) => {
+    await studioControl(chips).pick(chip);
+    await editor.save();
+  };
+  const type = async ({ field }: Panel, value: number) => {
+    await studioControl(field).fill(String(value));
     await editor.save();
   };
 
+  function checkChip(pair: Pair, chip: string, step: Step, panel: Panel, retained?: number) {
+    expect(step.picked).toEqual([chip]);
+    const map = MAP_ROWS.find(r => r.control === pair.chips.id)!;
+    const option = map.binding.valueMap.find(o => o.option === chip);
+    if (map.kind === "look") {
+      const preset = map.options[String(option!.stored)]!;
+      expect(step.stored.look?.[panel.role]).toMatchObject(preset);
+      if (retained === undefined || step.field !== String(retained)) expect(step.field).toBe(String(preset[panel.key!] ?? ""));
+    } else if (option) {
+      expect(leaves(step.stored).get(map.binding.path)).toBe(option.stored);
+    }
+  }
+
+  function judge(pair: Pair, found: string[], ctx: { skip(message: string): never }) {
+    const line = RUN_ALL ? undefined : heldWith(pair.exact.id, found);
+    if (line) ctx.skip(`HELD S0 line ${line} SIZE-CHIP-AND-NUMBER: ${found.join("; ")}`);
+    expect(found).toEqual([]);
+  }
+
   for (const pair of PAIRS) it(`${pair.exact.id} and the chips it replaces`, async ctx => {
-    const judge = (found: string[]) => {
-      const line = RUN_ALL ? undefined : heldWith(pair.exact.id, found);
-      if (line) ctx.skip(`HELD line ${line}${HELD[pair.exact.id]![2] ? `, waits for the map row of ${HELD[pair.exact.id]![2]}` : ""}: ${found.join("; ")}`);
-      expect(found).toEqual([]);
-    };
+    editor ??= await startEditor();
     const entry = entryOf(pair.exact.id), before = editor.part(entry);
     const start: Obj = { ...(TRIED_ON[entry] ?? plain(entry, 1)), question_id: before.question_id, ...(before.internal_field && { internal_field: before.internal_field }) };
     editor.setPart(entry, start);
     try {
-      const opened = await state(entry, pair);
-      const shown = [await row(pair.chips.id).isVisible(), await row(pair.exact.id).isVisible()];
-      // Where the part shows only one of the two, there is one control already.
+      let panel = await show(pair);
+      const shown = [await panel.chips.count() > 0, await panel.field.count() > 0];
       expect(shown.includes(false), "one of the two is not shown").toBe(ONE_SHOWN.includes(pair.exact.id));
       if (shown.includes(false)) return;
+      const opened = await read(entry, panel);
       const chip = pair.chips.options!.map(o => o.label).filter(l => !opened.picked.includes(l)).at(-1)!;
       const typed = pair.low + Math.floor((pair.high - pair.low) / 3) + 1;
-      await pick(pair, chip);
-      const first = await state(entry, pair);
-      await type(pair, typed);
-      const exact = await state(entry, pair);
+      await pick(panel, chip);
+      panel = await show(pair);
+      const first = await read(entry, panel);
+      checkChip(pair, chip, first, panel);
+      expect(leaves(first.stored)).not.toEqual(leaves(start));
+      await type(panel, typed);
+      panel = await show(pair);
+      const exact = await read(entry, panel);
+      if (panel.key) {
+        const values = exact.stored.look?.[panel.role];
+        expect(values?.[panel.key]).toBe(panel.key === "size.height" ? `${typed}px` : typed);
+        if (panel.key === "size.height" && isMapped(pair.chips.id)) expect(values["size.min_height"]).toBe(0);
+      }
       // A chip that still shows as picked cannot be picked again.
-      judge(exact.picked.includes(chip) ? faults(chip, typed, start, [first, exact]) : []);
-      await pick(pair, chip);
-      const again = await state(entry, pair);
+      if (exact.picked.includes(chip)) judge(pair, faults(chip, typed, start, [first, exact]), ctx);
+      await pick(panel, chip);
+      panel = await show(pair);
+      const again = await read(entry, panel);
       const out = faults(chip, typed, start, [first, exact, again]);
+      expect(again.field).toBe(first.field);
+      expect(leaves(again.stored)).toEqual(leaves(first.stored));
       if (again.field !== "" && again.field !== String(typed)) {
-        await type(pair, typed);
-        await show(entry);
-        await type(pair, Number(again.field));
-        const same = await state(entry, pair);
+        await type(panel, typed);
+        await type(await show(pair), Number(again.field));
+        const same = await read(entry, await show(pair));
         if (same.picked.join() !== chip) out.push(`typing the chip's own ${again.field} does not pick "${chip}"`);
       }
-      judge(out);
+      judge(pair, out, ctx);
     } finally { editor.setPart(entry, before); }
   }, 120_000);
 
+  // Only unmapped pixel fields continue to own a stored original. Mapped
+  // fields are read directly into the look input instead.
+  for (const pair of PAIRS) {
+    const map = MAP_ROWS.find(r => r.control === pair.exact.id)!;
+    if (!map.role || map.kind === "look") continue;
+    it(`${pair.exact.id} shows one stored original and a chip replaces it`, async ctx => {
+      editor ??= await startEditor();
+      const entry = entryOf(pair.exact.id), before = editor.part(entry);
+      const start: Obj = { ...plain(entry, 1), question_id: before.question_id, ...(before.internal_field && { internal_field: before.internal_field }) };
+      const path = map.binding.path.split(".");
+      const leaf = path.pop()!;
+      const typed = pair.low + Math.floor((pair.high - pair.low) / 3) + 1;
+      path.reduce<Obj>((parent, key) => parent[key] ??= {}, start)[leaf] = typed;
+      editor.setPart(entry, start);
+      try {
+        const panel = await show(pair);
+        const opened = await read(entry, panel);
+        expect(await panel.legacy.getAttribute("data-part-shortcut")).toBe("original");
+        expect(await panel.legacy.locator('input[type="number"]').isVisible()).toBe(true);
+        expect(opened.field).toBe(String(typed));
+        const chip = pair.chips.options!.map(o => o.label).filter(l => !opened.picked.includes(l)).at(-1)!;
+        await pick(panel, chip);
+        const saved = await read(entry, await show(pair));
+        const stored = leaves(saved.stored);
+        const remains = stored.get(map.binding.path) === typed;
+        checkChip(pair, chip, saved, panel, remains ? typed : undefined);
+        expect(opened.picked).toEqual([]);
+        if (remains) {
+          expect(["", String(typed)]).toContain(saved.field);
+          judge(pair, [ORIGINAL_STAYS], ctx);
+        }
+        expect(saved.field).not.toBe(String(typed));
+        expect(stored.has(map.binding.path)).toBe(false);
+      } finally { editor.setPart(entry, before); }
+    }, 120_000);
+  }
+
   it("planted: a held pair with another fault, or without its own, is not skipped", () => {
     const id = "part-headline/style/exact-size", its = 'after typing 54: the chip "Theme" still shows as picked', other = 'after typing 54: the field shows ""';
-    expect([heldWith(id, [its]), heldWith(id, [its, other]), heldWith(id, [other]), heldWith(id, []), heldWith("part-text/style/exact-size", [its])]).toEqual([1962, undefined, undefined, undefined, undefined]);
+    expect([heldWith(id, [its]), heldWith(id, [its, other]), heldWith(id, [other]), heldWith(id, []), heldWith("part-text/style/exact-size", [its])]).toEqual([undefined, undefined, undefined, undefined, undefined]);
     // A pair that waits for a map row: held while a row is missing, and not once both are there.
     const email = "part-email/style/exact-box-height", stays = ['after typing 129: the chip "Large" still shows as picked',
       "after typing 129: the chip is still stored: look.input.size.min_height = 60, look.input.box.pad.top = 19, look.input.box.pad.bottom = 19"];
     expect([heldWith(email, stays, () => false), heldWith(email, stays, c => c !== email), heldWith(email, stays, () => true), heldWith(email, [...stays, other], () => false),
       heldWith(email, ["after typing 129: the chip is still stored: look.input.size.min_height = 60, look.input.text.size = 3"], () => false)]).toEqual([2023, 2023, undefined, undefined, undefined]);
     const size = "part-multi-select/style/exact-answer-text-size", medium = 'after typing 54: the chip "Medium" still shows as picked', stored = "after typing 54: the chip is still stored: look.answer_text.text.scale = 1.15";
-    expect([heldWith(size, [medium]), heldWith(size, [stored]), heldWith(size, [medium, stored]), heldWith(size, ['after typing 54: the chip "Large" still shows as picked'])]).toEqual([2590, undefined, undefined, undefined]);
-    expect(Object.keys(HELD)).toHaveLength(18);
+    expect([heldWith(size, [medium]), heldWith(size, [stored]), heldWith(size, [medium, stored]), heldWith(size, ['after typing 54: the chip "Large" still shows as picked'])]).toEqual([undefined, undefined, undefined, undefined]);
+    expect(heldWith(email, [], () => false)).toBeUndefined();
+    expect(heldWith(email, [stays[0]!.replace("Large", "Extra large")], () => false)).toBeUndefined();
+    expect(heldWith(email, [ORIGINAL_STAYS], () => false)).toBe(2023);
+    expect(heldWith(email, [ORIGINAL_STAYS, other], () => false)).toBeUndefined();
+    expect(heldWith(id, [ORIGINAL_STAYS], () => false)).toBeUndefined();
+    expect(Object.keys(HELD)).toHaveLength(10);
     expect(Object.keys(HELD).filter(held => !PAIRS.some(p => p.exact.id === held))).toEqual([]);
   });
 

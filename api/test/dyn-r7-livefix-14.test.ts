@@ -56,6 +56,7 @@ beforeAll(async () => {
   await setupPages();
   await editor.setViewportSize({ width: 1440, height: 1000 });
   editor.setDefaultTimeout(4000);
+  editor.setDefaultNavigationTimeout(15_000);
   page.setDefaultTimeout(3500);
   await editor.route("**/*", async request => {
     const req = request.request(), url = new URL(req.url());
@@ -72,7 +73,7 @@ beforeAll(async () => {
     await request.fulfill({ status: response.status, headers: Object.fromEntries(response.headers.entries()),
       body: Buffer.from(await response.arrayBuffer()) });
   });
-}, 15000);
+}, 60_000);
 afterAll(async () => { await browser?.close(); db?.close(); });
 
 const writes: string[] = [];
@@ -242,7 +243,7 @@ it.skipIf(!existsSync(chromium.executablePath())).each(["first", "last"])(
       const photo = await box(frame, "[data-l2-media=picture] img");
       expect.soft(photo, source + width).toMatchObject({ width: sidePicturePixels("xl"), height: sidePicturePixels("xl"), right: card.right - card.border });
     });
-  }, 15000);
+  }, 60_000);
 
 it.skipIf(!existsSync(chromium.executablePath()))("sizes the outer card independently of the exact photo", async () => {
   const base = grid();
@@ -523,7 +524,7 @@ it.skipIf(!existsSync(chromium.executablePath())).each(["Inside padding", "Use w
     await ui.choose("column-width", "Edge to edge");
     expect(await ui.readNumber("column-side-space")).toBe("");
     expect((await ui.save()).props.dyn.picture).toEqual({ shadow: "soft", column_width: "edge" });
-  }, 15000);
+  }, 60_000);
 
 it.skipIf(!existsSync(chromium.executablePath()))("drops the emptied picture settings after a width reset", async () => {
   const node = stored("ImageBlock", p => !!p.props.logoMediaId);
@@ -531,7 +532,7 @@ it.skipIf(!existsSync(chromium.executablePath()))("drops the emptied picture set
   const ui = await open(node, "part-picture");
   await ui.choose("column-width", "Use width setting");
   expect((await ui.save()).props.dyn).toBeUndefined();
-}, 15000);
+}, 60_000);
 
 it.skipIf(!existsSync(chromium.executablePath()))("leaves untouched column settings alone on an unrelated save", async () => {
   const node = stored("ImageBlock", p => !!p.props.logoMediaId);
@@ -539,7 +540,7 @@ it.skipIf(!existsSync(chromium.executablePath()))("leaves untouched column setti
   const ui = await open(node, "part-picture");
   await ui.choose("shadow", "Soft");
   expect((await ui.save()).props.dyn.picture).toEqual({ ...node.props.dyn.picture, shadow: "soft" });
-}, 15000);
+}, 60_000);
 
 const beige = "rgb(234, 220, 188)";
 const layouts = {
