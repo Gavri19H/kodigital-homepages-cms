@@ -1,4 +1,5 @@
 import { LEADGEN_FONT_FACE_CSS } from "../../public/leadgen/designs/fonts.generated";
+import { panelPieces } from "./panel-pieces";
 
 export function builderCount(total: number | null): string {
   return typeof total === "number" ? `<span class="lg-chip">${total} ${total === 1 ? "result" : "results"}</span>` : "";
@@ -1501,13 +1502,7 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
 [data-builder] #lg-quote-editor .lg-tpl2-right [data-insp-saved-colours]:empty{display:none}
 [data-builder] #lg-quote-editor .lg-tpl2-right [data-insp-saved-colours]>button{width:22px;height:22px;padding:0;border-radius:5px}
 [data-builder] #lg-quote-editor .lg-tpl2-right [data-insp-own]>output{display:block;color:var(--a-muted);font:400 10.5px/1.45 var(--a-font)}
-[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-fold{margin:0;border-top:1px solid var(--a-line)}
-[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-fold>summary{display:flex;align-items:center;gap:6px;padding:8px 0;color:var(--a-ink);font:600 11.5px/1.45 var(--a-font);list-style:none;cursor:pointer}
-[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-fold>summary::-webkit-details-marker{display:none}
-[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-fold>summary::after{content:"▸";margin-left:auto;color:#6B7688;font-size:10px}
-[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-fold[open]>summary::after{content:"▾"}
-[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-fold>div{padding:2px 0}
-[data-builder] #lg-quote-editor .lg-tpl2-right :is(.lg-el-fold,.lg-el-entry)>summary:hover{box-shadow:none}
+${panelPieces}[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-entry>summary:hover{box-shadow:none}
 [data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-add{padding:4px 0!important;border:0;background:none;color:var(--a-navy);font:600 11.5px/1.45 var(--a-font);box-shadow:none}
 [data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-list:not(:empty)+template+.lg-el-add{margin-top:4px}
 [data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-add+:is(.form-group,.lg-el-switch,[data-bl-upload-btn]){margin-top:4px}
