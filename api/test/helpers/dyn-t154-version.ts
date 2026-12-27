@@ -10,8 +10,9 @@ const INK = "#1a1f36", FAINT = "#8a93a3", WORDS = "Reset to inherited";
 
 export async function startVersion(width: number): Promise<World> {
   const w = await startWorld(width, { theme: { palette: { accent: FUNNEL.accent, page_background: FUNNEL.page } }, second: true });
-  await w.kit.send("PUT", `/variants/${w.second}`, { frame_overrides: { theme: { palette: { page_background: OWN.page, border: OWN.border } } } });
-  const own = JSON.parse(versions(w).find(v => v.public_id === w.second)?.frame_overrides_json ?? "{}") as Obj;
+  const row = versions(w).find(v => v.public_id === w.second); if (!row) throw new Error(`set-up: the second version ${j(w.second)} isn't among ${j(versions(w))}`);
+  w.kit.database.prepare("UPDATE leadgen_funnel_variants SET frame_overrides_json = ? WHERE public_id = ?").run(j({ ...JSON.parse(row.frame_overrides_json || "{}"), theme: { palette: { page_background: OWN.page, border: OWN.border } } }), w.second);
+  const own = JSON.parse(versions(w).find(v => v.public_id === w.second)?.frame_overrides_json || "{}") as Obj;
   if (j(own.theme?.palette) !== j({ page_background: OWN.page, border: OWN.border })) throw new Error(`set-up: the second version stores ${j(own)}`);
   if (!w.raw(w.a).includes(FUNNEL.accent) || !w.raw(w.a).includes(FUNNEL.page)) throw new Error(`set-up: Funnel A stores ${w.raw(w.a)}`);
   await openThemes(w, true); const page = w.page;
