@@ -9,6 +9,7 @@ import { lookPanelRole } from "../src/admin/leadgen/look-panel/model";
 import { lookCss } from "../src/public/leadgen/look/css";
 import { LOOK_ROLES, lookKeyOffered } from "../src/public/leadgen/look/shape";
 import { leadgenPublicRouter } from "../src/public/leadgen/runtime-routes";
+import { sectionControl } from "./dyn-section-control";
 import { saveSection } from "./helpers/dyn-look-section-save";
 import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 import { ADMIN, FUNNEL, SEC, routerFetch, seed } from "./helpers/dyn-look-s6-apply";
@@ -165,29 +166,30 @@ describe.each([390, 1280])("on the visitor page at %i", width => {
 it.each([390, 1280])("in the editor at %i: No on a Headline is saved, drawn on the canvas and on the visitor page; Not set takes it out again", async width => {
   const w = await world();
   const page = await w.open(width, `${EDITOR}/admin/leadgen/sections/${SEC.a}/edit?quote_id=61`);
+  const panel = page.locator('[data-insp-entry="part-headline"]:visible');
+  const row = panel.locator(`[data-insp-tab="Style"] [data-look-key="${KEY}"]`);
   const pick = async () => {
-    await page.locator('[data-outline-path="components[0]"]:visible [data-outline-row="part"]').click();
-    await page.locator('[data-insp-entry="part-headline"] [data-insp-tab-btn="Style"]').click();
-    const toggle = panel.locator('[data-look-tab-toggle="text"]');
-    if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
+    await page.locator('[data-outline-qid="t0"] [data-outline-row="part"]:visible').click();
+    await panel.locator('[data-insp-tab-btn="Style"]').click();
+    await sectionControl(row);
+    expect(await row.locator("[data-part-caption]:visible").innerText()).toBe("Balance lines");
   };
-  const panel = page.locator('[data-studio-module="different-here"]');
-  const row = panel.locator(`[data-look-key="${KEY}"]`), choice = row.locator("select").first();
   const save = () => saveSection(page);
   await pick();
-  expect(await row.innerText()).toContain(LABEL);
-  await choice.selectOption({ label: "No" });
+  await sectionControl(row, "No");
   await save();
   expect(w.stored()[0].look).toEqual({ headline: { [KEY]: false } });
   await page.reload();
   await pick();
-  expect(await choice.locator("option:checked").innerText()).toBe("No");
+  expect(await row.locator("select option:checked").innerText()).toBe("No");
+  const bar = row.locator("select + [data-choice-bar]");
+  if (await bar.isVisible()) expect(await bar.locator('[aria-pressed="true"]').innerText()).toBe("No");
   const canvas = await lines(page.frameLocator("#lg-studio-canvas-frame").locator("h1.lg-headline").first());
   expect(canvas.drawn, "the canvas").toEqual(canvas.full);
   const seen = await lines((await w.visit(width)).locator(TEXTS.headline.selector));
   expect(seen.drawn, "the visitor page").toEqual(seen.full);
 
-  await choice.selectOption({ index: 0 });
+  await sectionControl(row, "Not set");
   await save();
   expect(w.stored()[0].look?.headline?.[KEY]).toBeUndefined();
   const back = await lines((await w.visit(width)).locator(TEXTS.headline.selector));

@@ -380,7 +380,19 @@ export async function auctionPage(c: UiContext): Promise<Response> {
     const opening = page.indexOf(">") + 1;
     return c.html(leadgenPageShell({
       builder: true,
-      ...shell, content: tabs + page.slice(0, opening) + native.renderNativeHost("product-split", auction.name) + page.slice(opening), styles,
+      ...shell, content: tabs + page.slice(0, opening) + native.renderNativeHost("product-split", auction.name) + page.slice(opening),
+      styles: styles + `
+@media (max-width:640px){
+  #l8-members-form thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  #l8-members-form table,#l8-members-form tbody,#l8-members-form tr{display:block}
+  #l8-members-form tbody tr{padding-block:8px;border-bottom:1px solid var(--c-border)}
+  #l8-members-form td{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;border:0;overflow-wrap:anywhere}
+  #l8-members-form td::before{font-weight:600}
+  #l8-members-form td:nth-child(1)::before{content:"Product offer"}
+  #l8-members-form td:nth-child(2)::before{content:"Provider"}
+  #l8-members-form td:nth-child(3)::before{content:"Mode"}
+  #l8-members-form td:nth-child(4)::before{content:"Share %"}
+}`,
       scripts: auctionScript + native.nativeHostScripts("product-split"),
     }));
   }

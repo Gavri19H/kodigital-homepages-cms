@@ -1,3 +1,4 @@
+import { equipPanel } from "./helpers/compact-panel-dom";
 import { Script } from "node:vm";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { lazyWidgetChunkUrl } from "../src/admin/leadgen/inspector/adapter";
@@ -53,6 +54,7 @@ let classic: Awaited<ReturnType<typeof inspector>>, newer: typeof classic;
 // Use the same section and widget chunk on either side of the funnel's engine switch.
 async function inspector(route: string) {
   const document = miniDocument(await page(db, route));
+  equipPanel(document);
   const chunk = await servedWidgetChunk(document, env(db));
   const script = new Script(chunk + "\n;" + inspectorClientScriptLazy(lazyWidgetChunkUrl()) + "\nwindow.__LG_INSPECTOR__");
   const api: Inspector = script.runInNewContext({ document, window: {} });

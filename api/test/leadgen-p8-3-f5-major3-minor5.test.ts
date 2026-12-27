@@ -227,33 +227,6 @@ function chipPresetId(tag: string): string {
   return m ? (m[1] as string) : "";
 }
 
-// R2 P8-3 FIX ROUND F11 — the whole ELEMENT carrying `id`, sliced out of the
-// REAL served bytes by counting <div> depth (renderThemePresetsPanel nests one
-// child div, `.lg-preset-apply-row`, so naive indexOf("</div>") would cut the
-// panel short). Used to move MAJOR-3's anchor from one string to the panel that
-// string lives in — see the re-scope note on that describe block.
-function elementHtml(html: string, id: string): string {
-  const idIdx = html.indexOf(`id="${id}"`);
-  expect(idIdx, `the served page must carry #${id}`).toBeGreaterThan(-1);
-  const start = html.lastIndexOf("<div", idIdx);
-  expect(start, `#${id} must open a <div>`).toBeGreaterThan(-1);
-  let depth = 0;
-  let i = start;
-  for (;;) {
-    const open = html.indexOf("<div", i);
-    const close = html.indexOf("</div>", i);
-    if (close === -1) throw new Error(`unbalanced <div> while slicing #${id}`);
-    if (open !== -1 && open < close) {
-      depth += 1;
-      i = open + "<div".length;
-      continue;
-    }
-    depth -= 1;
-    if (depth === 0) return html.slice(start, close + "</div>".length);
-    i = close + "</div>".length;
-  }
-}
-
 // The exact single-quoted JS string literal the SERVED island bytes carry,
 // starting with `startsWith` (neither of the two zero-state strings contains an
 // escaped quote — both spell their dash as a unicode escape). Real artifact,
@@ -382,7 +355,7 @@ describeDb("F5 MAJOR-3 + MINOR-5 (review-p8-3) — real rendered admin markup, r
   describe("MAJOR-3 — the zero-preset panel never tells the operator two different stories", () => {
     it("the select's own zero-preset placeholder string is present in the real served editor page and no longer claims a place that doesn't exist ('below')", async () => {
       const html = await (await admin.request(`/admin/leadgen/quotes/${quotePublicId}/edit`, {}, env)).text();
-      const anchor = "No presets yet";
+      const anchor = "items.length === 0 ? 'None'";
       const idx = html.indexOf(anchor);
       expect(idx, "the select's zero-preset placeholder string must be present in the served page").toBeGreaterThan(-1);
       const snippet = html.slice(idx, idx + 100);
@@ -393,7 +366,7 @@ describeDb("F5 MAJOR-3 + MINOR-5 (review-p8-3) — real rendered admin markup, r
       const html = await (await admin.request(`/admin/leadgen/quotes/${quotePublicId}/edit`, {}, env)).text();
 
       // (1) The REAL panel element, depth-sliced out of the REAL served bytes.
-      const panel = elementHtml(html, "lg-theme-presets");
+      const panel = (html.match(/<details[^>]*id="lg-theme-presets"[\s\S]*?<\/details>/) ?? [""])[0];
 
       // (2) Both zero-state strings really land in THIS panel: the select and
       // the help line are its own children, and the islands address them by
@@ -405,7 +378,7 @@ describeDb("F5 MAJOR-3 + MINOR-5 (review-p8-3) — real rendered admin markup, r
       expect(html, "the island must fill that select").toContain("byId('lg-theme-preset-select')");
 
       // (3) The two zero-state strings, verbatim out of the served island bytes.
-      const placeholder = servedJsLiteral(html, "No presets yet");
+      const placeholder = servedJsLiteral(html.slice(html.indexOf("items.length === 0 ? 'None'")), "None");
       const zeroHelp = servedJsLiteral(html, "No presets saved yet");
 
       // (4) They must not DISAGREE: neither may point at an in-page place …
@@ -413,9 +386,9 @@ describeDb("F5 MAJOR-3 + MINOR-5 (review-p8-3) — real rendered admin markup, r
       expect(zeroHelp, "the help line must not point at an in-page place").not.toMatch(IN_PAGE_LOCATOR);
       // … and between them the panel must still NAME its destination.
       expect(
-        `${placeholder} ${zeroHelp}`,
+        panel,
         "with zero presets the panel must name the place a preset comes from — if neither string names it, the operator is told to do something with no 'where'",
-      ).toMatch(/Themes manager/);
+      ).toMatch(/id="lg-theme-manage-link"[^>]*>Manage all presets/);
 
       // (5) That place EXISTS: follow the panel's OWN link through the REAL
       // admin router (never a hand-typed URL) and require the destination to
@@ -434,13 +407,14 @@ describeDb("F5 MAJOR-3 + MINOR-5 (review-p8-3) — real rendered admin markup, r
       ).toContain('id="tm-new-theme"');
     });
 
-    it("the N11 panel's help-line zero-state string (co-rendered on the SAME page) also names the Themes manager — cross-checked from the real bytes, not two hardcoded expectations", async () => {
+    it("the N11 panel's help-line zero-state string (co-rendered on the SAME page) says there are none, the link beside it names the place — cross-checked from the real bytes, not two hardcoded expectations", async () => {
       const html = await (await admin.request(`/admin/leadgen/quotes/${quotePublicId}/edit`, {}, env)).text();
       const anchor = "No presets saved yet";
       const idx = html.indexOf(anchor);
       expect(idx, "the help line's zero-state string (quotes-tabs/themes.ts PRESET_ZERO_HELP) must be present in the served page").toBeGreaterThan(-1);
       const snippet = html.slice(idx, idx + 140);
-      expect(snippet).toMatch(/Themes manager/);
+      expect(snippet).toMatch(/^No presets saved yet\.'/);
+      expect(html).toMatch(/id="lg-theme-manage-link"[^>]*>Manage all presets/);
     });
   });
 });

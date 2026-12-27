@@ -2099,9 +2099,11 @@ function frameListClientScript(personas: Record<string, string>): string {
     }
     // The page picker uses the Templates tab's legal-pages route and stable slug/page_type
     // identities (templates.ts, fetchFooterPicks). Listing pages doesn't alter stored picks.
+    // The funnel editor picks the site inside Preview, in its top bar.
+    function siteWords() { return document.getElementById('lg-site-select') ? 'Pick a site in Preview.' : 'Choose a preview site first.'; }
     function pickPages(view, block, add) {
       var site = previewSite();
-      if (!site) { showStatus(view, 'Choose a preview site first.'); return; }
+      if (!site) { showStatus(view, siteWords()); return; }
       var previous = view.querySelector('[data-frame-page-options]');
       if (previous) previous.parentNode.removeChild(previous);
       var options = el('div');
@@ -2162,7 +2164,7 @@ function frameListClientScript(personas: Record<string, string>): string {
         var row = selected(), site = previewSite();
         if (!row || row.frameGenerating) return;
         if (!row.framePersona || !site) {
-          showStatus(actions, !row.framePersona ? 'Choose a persona first.' : 'Choose a preview site first.');
+          showStatus(actions, !row.framePersona ? 'Choose a persona first.' : siteWords());
           return;
         }
         var alt = row.querySelector('[data-img-item-alt]'), media = row.querySelector('[data-list-field="media_id"]');

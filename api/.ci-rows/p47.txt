@@ -1,0 +1,1 @@
+^(?:paints the offer's plans, picked one marked, on the V2 preview canvas and shows the preview there)$

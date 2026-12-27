@@ -30,6 +30,7 @@
 // PRESET_BUTTON_SIZE_BRIDGE, PRESET_FIELD_HEIGHT_BRIDGE, hasAnyKey(o),
 // inlineThemeFromPreset(rec), presetCopyDrops(rec), PRESET_LOAD_FAILED_MESSAGE,
 // presetInlineOrAbort(themeId).
+import { COLOUR_NAMES } from "../colour-names";
 import {
   THEME_FONT_IDS,
   THEME_FONT_STACKS,
@@ -144,8 +145,12 @@ function recordFontToInlineId(): Record<string, string> {
 // L8a-44 also carries the field look, label and focus colour. Both copy
 // prompts can ask presetCopyDrops which saved settings have no inline value.
 // ---------------------------------------------------------------------------
-export function themePresetResolveSnippet(): string {
+export function themePresetResolveSnippet(newerNames = false): string {
   const fontBridge = recordFontToInlineId();
+  // The newer editor names what a copy loses as its own rows do.
+  const rowNames = { headline_font: "Display font", base_px: "Body text size", button_size: "Button height",
+    ...Object.fromEntries(Object.entries({ ...THEME_RECORD_ROLE_TO_TOKEN_ROLE, ...THEME_RECORD_EXTRA_ROLE_TO_TOKEN_ROLE })
+      .map(([key, role]) => [key, COLOUR_NAMES[role]])) };
   return `
   // The record-role -> FunnelTokenRole bridges, SERIALIZED FROM THE SAME
   // compile-checked constants resolveTokens itself applies (designs/
@@ -263,7 +268,8 @@ export function themePresetResolveSnippet(): string {
       base_px: 'Base text size', font_media: 'Uploaded font', headline_px: 'Headline size',
       field_focus_role: 'Focus colour', spacing: 'Spacing label', shape: 'Shapes',
       popups: 'Pop-ups', toast: 'Short messages', number_look: 'Number answers'
-    };
+    };${newerNames ? `
+    Object.assign(labels, ${JSON.stringify(rowNames)});` : ""}
     function name(key) {
       if (Object.prototype.hasOwnProperty.call(labels, key)) { return labels[key]; }
       return key.charAt(0).toUpperCase() + key.slice(1).replace(/[_-]/g, ' ');
@@ -339,7 +345,8 @@ export function themeTurnSnippet(): string {
   }`;
 }
 
-export function themeToApplySnippet(): string {
+/** `quoteEditor`: the newer funnel editor, with its own look (builder-design.ts) and short words. */
+export function themeToApplySnippet(quoteEditor = false): string {
   return `
   var themeStep = null;
   function readToApply(url, what) {
@@ -405,25 +412,33 @@ export function themeToApplySnippet(): string {
       return new Promise(function (resolve) {
         var box = document.createElement('dialog'), text = document.createElement('p');
         box.setAttribute('data-lg-own-values', ''); box.className = 'card';
-        box.setAttribute('style', 'margin:auto;max-width:min(30rem,92vw);padding:1.25rem');
+${quoteEditor ? "" : `        box.setAttribute('style', 'margin:auto;max-width:min(30rem,92vw);padding:1.25rem');
         text.setAttribute('style', 'margin:0 0 1rem');
-        var has = data.own && 'This funnel has its own values on top of its theme: ' + data.own_words.join(', ') + '. ';
-        text.textContent = !has ? 'This funnel has a theme of its own that is not in the library. The new theme replaces it. To keep it, cancel and use Save as a new theme first.'
+`}        var has = data.own && 'This funnel has its own values on top of its theme: ' + data.own_words.join(', ') + '. ';
+${quoteEditor ? `        text.textContent = !has ? "Replace this funnel's own theme? Save as new keeps it."
+          : themeId ? "Keep this funnel's own values on the new theme?" : "Without a theme, this funnel's own values are removed.";
+        if (has) text.title = data.own_words.join(', ');
+` : `        text.textContent = !has ? 'This funnel has a theme of its own that is not in the library. The new theme replaces it. To keep it, cancel and use Save as a new theme first.'
           : themeId ? has + 'Keep them on the new theme?' : has + 'Without a saved theme they are removed.';
-        box.appendChild(text);
-        function answer(value) { if (box.parentNode) box.parentNode.removeChild(box); resolve(value); }
+`}        box.appendChild(text);
+${quoteEditor ? `        var foot = document.createElement('div'); foot.className = 'lg-board-guard-foot';
+        box.appendChild(foot);
+` : ""}        function answer(value) { if (box.parentNode) box.parentNode.removeChild(box); resolve(value); }
         function button(caption, look, value) {
           var el = document.createElement('button');
-          el.type = 'button'; el.className = 'btn btn-sm ' + look; el.textContent = caption; el.setAttribute('style', 'margin:0 .5rem .5rem 0');
+          el.type = 'button'; el.className = 'btn btn-sm ' + look; el.textContent = caption;${quoteEditor ? "" : " el.setAttribute('style', 'margin:0 .5rem .5rem 0');"}
           el.addEventListener('click', function () { answer(value); });
-          box.appendChild(el);
+          ${quoteEditor ? "foot" : "box"}.appendChild(el);
         }
         if (has && themeId) {
+${quoteEditor ? `          button('Cancel', 'btn-outline', null);
+          button('Leave them out', 'btn-outline', theme);
           button('Keep them', 'btn-primary', Object.assign({}, theme, data.own));
+` : `          button('Keep them', 'btn-primary', Object.assign({}, theme, data.own));
           button('Take the theme as it is', 'btn-outline', theme);
-        } else {
-          button('Cancel', 'btn-primary', null);
-          button(has ? 'Remove them' : 'Replace it', 'btn-outline', theme);
+`}        } else {
+          button('Cancel', '${quoteEditor ? "btn-outline" : "btn-primary"}', null);
+          button(has ? 'Remove them' : 'Replace it', '${quoteEditor ? "btn-primary" : "btn-outline"}', theme);
         }
         box.addEventListener('cancel', function () { answer(null); });
         document.body.appendChild(box);

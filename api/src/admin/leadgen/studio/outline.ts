@@ -5,14 +5,16 @@ import { CATALOGUE } from "../inspector/catalogue.generated";
 import { P14_ES5 } from "../inspector/widgets/r6/p14-es5.generated";
 import { TYPE_MAPS } from "../inspector/spec";
 import { outlineSettingsScript } from "../inspector/spec/screens-editor";
+import { CHECKS_LOST, checkListScript } from "../dynamic/check/panel";
+import { SAVE_FETCH } from "../save-fetch";
 import type { StudioModule } from "../inspector/types";
-import { ANSWER_TOAST_TYPES } from "./add-part";
+import { ANSWER_TOAST_TYPES, SHORT_PART_NAMES } from "./add-part";
 import { messagesCss, messagesScript } from "./messages";
 import { STUDIO_CHIP_LAYOUT, STUDIO_COLOR } from "../studio-tokens";
 
 // The approved prototype's plain part names stand in the catalogue. Plan cards keeps its own name there, because Add part
 // offers it beside Checkout; in Layers both are the prototype's one Checkout.
-const PLAIN_NAMES: Record<string, string> = { "Plan cards": "Checkout" };
+const PLAIN_NAMES: Record<string, string> = { ...SHORT_PART_NAMES, "Plan cards": "Checkout" };
 
 // Project the inspector's type map into the labels needed by the rail, with the
 // rules of resolveEntry (inspector/engine.ts): equality before presence, then the
@@ -79,8 +81,8 @@ export const module: StudioModule = {
         <button type="button" data-outline-wrap="GridContainer">Grid</button>
         <button type="button" data-outline-wrap="Columns">Columns</button>
       </details>
-      <select data-outline-move-into aria-label="Move into a group"><option value="">Move into a group</option></select>
-      <button type="button" data-outline-act="move-out">Move out of the group</button></div></details>
+      <select data-outline-move-into aria-label="Move into"><option value="">Move into</option></select>
+      <button type="button" data-outline-act="move-out">Move out</button></div></details>
     </div>
     <header data-outline-funnel hidden><button type="button" class="btn btn-sm btn-outline" data-outline-settings>Screen settings</button></header>
     <div class="studio-outline-tools" data-outline-screen-tools role="group" aria-label="Screen" hidden>
@@ -100,58 +102,66 @@ export const module: StudioModule = {
     .studio-chip-fit{box-sizing:border-box;min-width:0;max-width:100%;min-height:${STUDIO_CHIP_LAYOUT.minHeight}px;white-space:normal;overflow-wrap:anywhere}
     .studio-outline{padding-block-end:${STUDIO_CHIP_LAYOUT.safeInset}px}
     .studio-outline header{display:flex;align-items:center;justify-content:space-between;gap:${STUDIO_CHIP_LAYOUT.rowGap}px;flex-wrap:wrap}
-    .studio-topbar>div:has(>[data-studio-validation-chip]){min-width:0;max-width:100%;flex-wrap:wrap}
     [data-builder-studio] aside.studio-cell-library{padding:8px 8px 12px}
     [data-builder-studio] .studio-cell-library .studio-rail-tabs{display:flex;gap:4px;margin-bottom:8px}
-    [data-builder-studio] .studio-cell-library .studio-rail-tabs button{flex:1;min-height:0;padding:4px 0;border:0;border-radius:6px;background:none;color:var(--a-faint);font:700 11px/17px var(--a-font);text-align:center;cursor:pointer}
+    [data-builder-studio] .studio-cell-library .studio-rail-tabs button{flex:1;min-height:0;padding:3px 8px;border:0;border-radius:6px;background:none;color:var(--a-faint);font:600 11px/17px var(--a-font);text-align:center;cursor:pointer}
     [data-builder-studio] .studio-cell-library .studio-rail-tabs button[aria-selected=true]{background:var(--a-tint);color:var(--a-navy)}
     [data-builder-studio] .studio-cell-library [data-part-palette]>summary{display:none}
     [data-builder-studio] .studio-cell-library .studio-outline ul{list-style:none;margin:0;padding:0;min-width:0}[data-builder-studio] .studio-cell-library .studio-outline ul[hidden]{display:none}
     [data-builder-studio] .studio-cell-library .studio-outline [data-outline-parts]{max-height:none;overflow:visible}
-    .studio-outline li>ul{padding-inline-start:12px;border-inline-start:1px solid transparent}
-    [data-builder-studio] .studio-cell-library .studio-outline li>ul{padding-inline-start:12px;border-inline-start:1px solid transparent}
+    .studio-outline li>ul{padding-inline-start:13px;border-inline-start:0}
+    [data-builder-studio] .studio-cell-library .studio-outline li>ul{padding-inline-start:0;border:0}
     [data-builder-studio] .studio-cell-library .studio-outline button{max-width:100%;text-align:start;font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
     [data-builder-studio] .studio-cell-library .studio-outline [data-outline-row][hidden]{display:none}
     [data-builder-studio] .studio-cell-library .studio-outline [data-outline-name-editor]{flex:1 0 100%;font-size:12px}
     [data-builder-studio] .studio-cell-library .studio-outline [data-outline-name-editor] input{display:block;width:100%;min-width:0;box-sizing:border-box}
     [data-builder-studio] .studio-cell-library .studio-outline [data-outline-screen]>small{display:block;color:${STUDIO_COLOR.mutedLabel}}
     .studio-outline li{position:relative}
-    [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line{display:flex;flex-wrap:wrap;align-items:stretch;gap:0 5px;min-height:23px;margin-inline-start:calc(-13px*var(--row-depth,0));padding:0 5px 0 calc(5px + 13px*var(--row-depth,0));border-radius:6px;font:400 11.5px/23px var(--a-font)}
-    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-toggle]{flex:none;width:10px;font-size:9px;text-align:center;color:var(--a-faint);cursor:pointer;user-select:none}
-    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-handle]{position:static;flex:none;width:15px;font:400 11px/23px var(--a-font);text-align:center;color:var(--a-muted);user-select:none}
+    [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line{display:flex;flex-wrap:nowrap;align-items:center;gap:0 5px;min-height:23px;padding:3px 5px;border-radius:6px;font:400 11.5px/17px var(--a-font)}
+    [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line:has(>[data-outline-issue],>[data-outline-name-editor]){flex-wrap:wrap}
+    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-toggle]{margin-inline-start:min(30%,calc(13px*var(--row-depth,0)));flex:none;width:10px;font-size:9px;text-align:center;color:var(--a-faint);cursor:pointer;user-select:none}
+    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-handle]{position:static;flex:none;width:15px;font:400 11px/17px var(--a-font);text-align:center;color:var(--a-muted);user-select:none}
     [data-builder-studio] .studio-cell-library .studio-outline [data-outline-handle][draggable="true"]{cursor:grab}
     [data-builder-studio] .studio-cell-library .studio-outline [data-outline-path] [data-outline-handle][draggable="true"]{touch-action:none}
-    [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line>[data-outline-row]{flex:1 1 0;min-width:0;min-height:23px;max-width:100%;margin:0;padding:0;border-radius:0;font:inherit;text-decoration:none;box-shadow:none}
+    [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line>[data-outline-row]{flex:1 1 0;min-width:0;min-height:17px;max-width:100%;margin:0;padding:0;border-radius:0;font:inherit;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block;text-decoration:none;box-shadow:none}
     [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-name{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-name>b,[data-builder-studio] .studio-cell-library .studio-outline [data-outline-row="screen"]{font-weight:600}
     [data-builder-studio] .studio-cell-library .studio-outline [data-outline-words],[data-builder-studio] .studio-cell-library .studio-outline [data-outline-count]{color:var(--a-faint)}
     [data-builder-studio] .studio-cell-library .studio-outline [data-outline-count]{flex:none;white-space:nowrap}
-    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-badge]{flex:none;order:2;font-size:9px;color:#5B3FD6}
+    [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line>[data-outline-row]:has([data-outline-words],[data-outline-number]){display:flex;justify-content:start;gap:2px}
+    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-row] :is(b,[data-outline-words]){overflow:hidden;text-overflow:ellipsis}
+    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-number]{flex:none}
+    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-badge]{flex:none;order:2;font:600 10.5px/15px var(--a-font);white-space:nowrap;padding:0 5px;border-radius:999px;color:#5B3FD6;background:#EFEAFF}
     [data-builder-studio] .studio-cell-library .studio-outline-hint{margin:8px 4px 0;font-size:10.5px;color:var(--a-faint)}
     .studio-outline [data-outline-drop]::after{content:"";position:absolute;z-index:1;pointer-events:none;inset-inline:0;height:2px;bottom:0;background:#5B3FD6}
     .studio-outline [data-outline-drop="before"]::after{top:0;bottom:auto}
     .studio-outline [data-outline-drop="inside"]::after{inset-inline-start:13px}
+    [data-builder-studio] .studio-outline [data-outline-drop="inside"]::after{inset-inline-start:min(30%,calc(13px*(var(--row-depth,0) + 1)))}
     [data-builder-studio] .studio-cell-library .studio-outline [data-outline-kept]{color:${STUDIO_COLOR.mutedLabel}}
     [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line:hover{background:var(--a-tint)}
     [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line:is([data-outline-selected],:has(>[data-outline-selected])){background:var(--a-navy);color:#fff}
+    [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line>[data-outline-row]:hover{background:none;color:inherit}
     [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line:is([data-outline-selected],:has(>[data-outline-selected]))>:is([data-outline-handle],[data-outline-count],[data-outline-row]>[data-outline-words]),[data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line:is([data-outline-selected],:has(>[data-outline-selected])) [data-outline-words]{color:#cfe0f2}
-    [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line:is([data-outline-selected],:has(>[data-outline-selected]))>[data-outline-badge]{color:#e3dbff}
-    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-words]{margin-inline-start:2px}
-    @media(max-width:900px){[data-builder-studio] aside.studio-cell-library{max-height:300px}}
+    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-words]{flex:1 1 0;min-width:0;margin-inline-start:2px}
+    @media(max-width:900px){[data-builder-studio] aside.studio-cell-library:has([data-part-palette][open]){max-height:none;overflow:visible}
+      [data-builder-studio] .studio-cell-library .studio-outline [data-outline-parts]{max-height:var(--outline-limit,299px);overflow:auto}}
     [data-builder-studio] .studio-cell-library .studio-outline-tools[hidden]{display:none}
-    [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line>.studio-outline-tools{flex:none}
-    [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line>.studio-outline-tools summary{list-style:none;padding:0 4px;line-height:23px;color:inherit;background:none;border:0;cursor:pointer}
-    [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-tools .builder-pop{position:fixed;inset:auto;width:180px;max-height:80vh;overflow:auto;font-size:12px;line-height:1.4;color:var(--a-navy)}
-    [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-tools :is(button,select){max-width:100%;padding:4px 6px;border-radius:6px;font:inherit;color:inherit;cursor:pointer}
+    [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line>.studio-outline-tools{flex:0 0 24px}
+    [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-line>.studio-outline-tools>.builder-menu>summary{list-style:none;padding:0 4px;font:600 11.5px/17px var(--a-font);width:24px;min-width:24px;color:inherit;background:none;border:0;cursor:pointer}
+    [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-tools .builder-pop{position:fixed;inset:auto;width:180px;max-height:80vh;overflow:auto;font-size:12.5px;line-height:1.4;color:var(--a-navy)}
+    [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-tools :is(button,select){max-width:100%;cursor:pointer}
+    [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-tools [data-outline-move-into]{padding:6px 8px;border-radius:7px;font:400 11.5px/1.45 var(--a-font);color:var(--a-navy)}
     [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-tools :is(button,select):disabled{color:${STUDIO_COLOR.mutedLabel};cursor:default}
-    [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-tools .builder-pop>button{display:block;width:100%}
+    [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-tools .builder-pop button{display:block;width:100%}
     [data-builder-studio] .studio-cell-library .studio-outline .studio-outline-tools .builder-pop>button[hidden],[data-builder-studio] .studio-cell-library .studio-outline [data-outline-group][hidden]{display:none}
-    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-group]{padding:4px 6px;color:${STUDIO_COLOR.mutedLabel}}
+    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-group]>summary{display:list-item;list-style:disclosure-closed inside;width:100%;cursor:pointer}
+    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-group][open]>summary{list-style-type:disclosure-open}
+    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-group]>summary::marker{font-size:9px}
     [data-builder-studio] .studio-cell-library .studio-outline [data-outline-screen-tools]{display:flex;flex-wrap:wrap;gap:4px;margin-block:6px}[data-builder-studio] .studio-cell-library .studio-outline [data-outline-screen-tools][hidden]{display:none}
     [data-builder-studio] .studio-cell-library .studio-outline [data-outline-screen-tools] button{border:1px solid ${STUDIO_COLOR.lineControl}}[data-builder-studio] .studio-cell-library .studio-outline [data-outline-screen-tools] label{width:100%}
     [data-builder-studio] .studio-cell-library .studio-outline [data-outline-issue]{flex:1 0 100%;line-height:1.4;padding:2px 0}
-    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-issue],[data-builder-studio] .studio-cell-library .studio-outline [data-outline-general]{color:var(--c-danger,#8a1f11);font-size:12px;overflow-wrap:anywhere}
-    [data-builder-studio] [data-canvas-hidden] [data-canvas-hidden-pick]{display:block;box-sizing:border-box;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}`,
+    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-issue],[data-builder-studio] .studio-cell-library .studio-outline [data-outline-general]{color:#C0392B;font:600 11.5px/1.45 var(--a-font);overflow-wrap:anywhere}
+    [data-builder-studio] .studio-cell-library .studio-outline [data-outline-selected] [data-outline-issue]{color:white}`,
   script: messagesScript + String.raw`window.__LG_INSPECTOR__.module('outline', { mount: function (root, studio) {
     var inspector = window.__LG_INSPECTOR__;
     var accountForm = ${P14_ES5.registrationParts};
@@ -165,8 +175,28 @@ export const module: StudioModule = {
     }
     var general = root.querySelector('[data-outline-general]');
     var parts = root.querySelector('[data-outline-parts]');
+    // Marks and inline editors can add lines. Measure from the start of
+    // the list even when the operator is scrolled to a later part.
+    function fitOutlineRows() {
+      if (window.innerWidth > 900 || !parts.clientWidth) return;
+      var rows = parts.querySelectorAll('.studio-outline-line');
+      var limit = 299, height = 0;
+      for (var i = 0; i < rows.length; i++) {
+        var next = rows[i].getBoundingClientRect().height;
+        if (height + next > limit) break;
+        height += next;
+      }
+      var cap = i < rows.length && height > 0 ? height : limit;
+      parts.style.setProperty('--outline-limit', cap + 'px');
+    }
+    if (typeof MutationObserver !== 'undefined') {
+      new MutationObserver(fitOutlineRows).observe(parts, {
+        subtree: true, childList: true, attributeFilter: ['hidden']
+      });
+    }
+    if (typeof ResizeObserver !== 'undefined') new ResizeObserver(fitOutlineRows).observe(parts);
+    if (window.addEventListener) window.addEventListener('resize', fitOutlineRows);
     var breadcrumb = document.querySelector('[data-studio-breadcrumb]');
-    var hiddenParts = document.querySelector('[data-canvas-hidden]');
     var meta = document.getElementById('lg-studio-meta');
     var studioMeta = meta ? JSON.parse(meta.textContent || '{}') : {};
     var types = studioMeta.types || {};
@@ -198,17 +228,34 @@ export const module: StudioModule = {
     var checked = [];
     var saveOnly = [];
     var pendingSave = null;
-    var idleText, timer, revision = 0;
+    var idleText, timer, revision = 0, LOST = '${CHECKS_LOST}';
     // The top bar's Checks chip is the only one (PLAN-P07 WI-01, WI-05).
-    // It counts the rows of the Checks list (dynamic/check/panel.ts), and both take them from here: what blocks saving and
-    // the Studio's own hints (rows), then the publish findings, which the list reads and hands over (found).
-    var checks = { rows: [], found: [], wait: document.querySelector('[data-studio-check-panel]') ? 'Checking…' : '',
+    // It counts this screen's blocks in the list of the menu (dynamic/check/panel.ts), and both take that list from here: what blocks
+    // saving and the Studio's own hints (rows), then the publish findings, which the menu reads and hands over (found).
+    ${checkListScript}
+    ${SAVE_FETCH}
+    // before: the refusals an edit took off the list. They come back when the check after it doesn't answer.
+    var before = [];
+    var checks = { rows: [], found: [], timing: [], wait: document.querySelector('[data-studio-check-panel]') ? 'Checking…' : '',
       all: function () {
-        function twin(row) { return function (other) { return row.message === other.message && (!row.qid || !other.qid || row.qid === other.qid); }; }
-        // Said by both sides = one row. What blocks saving stays; a hint gives way to the finding, which knows its level and quote.
-        var stops = checks.rows.filter(function (row) { return row.level === 'block'; });
-        var hints = checks.rows.filter(function (row) { return row.level !== 'block' && !checks.found.some(twin(row)); });
-        return stops.concat(hints, checks.found.filter(function (row) { return !stops.some(twin(row)); }));
+        var checkouts = [];
+        (function walk(nodes) {
+          (nodes || []).forEach(function (node) {
+            if (node.type === 'Checkout') checkouts.push(node.question_id);
+            walk(node.children);
+          });
+        }((studio.state().content || {}).components));
+        return checkList(checks.rows.filter(function (row) { return row.level === 'block'; }).concat(checks.timing),
+          checks.rows.filter(function (row) { return row.level !== 'block'; }), checks.found, studio.state().public_id, checkouts);
+      },
+      // What is still open: '' once both checks have answered.
+      state: function () { return idleText === LOST || checks.wait === LOST ? LOST : idleText === 'No issues' ? checks.wait : idleText; },
+      again: function () {
+        var id = studio.state().public_id;
+        if (!id) return;
+        clearTimeout(timer);
+        idleText = 'Checking…';
+        check(id, ++revision);
       }, show: syncTopChip };
     (window.__studio = window.__studio || {}).checks = checks;
 
@@ -243,7 +290,7 @@ export const module: StudioModule = {
         return props.role === 'helper' ? 'Small text' : props.role === 'category_label' ? 'Label' : 'Text';
       }
       if (props.kind === 'bars' && props.fill && props.fill.mode === 'time') return 'Progress bar';
-      if (node.type === 'Spacer' && props.variant === 'line') return 'Divider';
+      if (node.type === 'Spacer' && props.variant === 'line') return 'Line';
       var name = own(catalogue.plain, entry) ? catalogue.plain[entry] : entry;
       if (name === 'Group' || name === 'Card' || name === 'Columns' || name === 'Grid') {
         if (dyn.over_picture) return 'Text over picture';
@@ -436,7 +483,6 @@ export const module: StudioModule = {
         valueNames = names;
         valueRows.forEach(function (row) { paintWords(row.label, row.words); });
         paintPartTitle();
-        nameHiddenParts();
         // A value added while this read was in flight is read next.
         loadValueNames(sectionId);
       });
@@ -600,7 +646,7 @@ export const module: StudioModule = {
     // with the newest state, when the press is over.
     var held = null, waiting = null, ending = 0;
     function letGo() {
-      clearTimeout(ending);
+      if (ending && typeof clearTimeout === 'function') clearTimeout(ending);
       ending = 0;
       held = null;
       // An open name box stays; its close() draws what waits.
@@ -609,13 +655,14 @@ export const module: StudioModule = {
       renderIssues();
     }
     function letGoSoon(ms) {
-      clearTimeout(ending);
-      ending = setTimeout(letGo, ms);
+      if (ending && typeof clearTimeout === 'function') clearTimeout(ending);
+      if (typeof setTimeout === 'function') ending = setTimeout(letGo, ms);
+      else letGo();
     }
     parts.addEventListener('pointerdown', function (event) {
       if (!event.isPrimary) return;
       if (event.button !== 0 || !outlineRow(event.target) || event.target.closest('.studio-outline-tools, [data-outline-name-editor]')) return;
-      clearTimeout(ending);
+      if (ending && typeof clearTimeout === 'function') clearTimeout(ending);
       ending = 0;
       held = { pointer: event.pointerId };
       window.addEventListener('blur', letGo, { once: true });
@@ -728,7 +775,6 @@ export const module: StudioModule = {
         for (var depth = 0, up = item.parentNode; up !== parts; up = up.parentNode) if (up.tagName === 'UL') depth++;
         item.setAttribute('style', '--row-depth:' + depth);
       });
-      nameHiddenParts();
       loadValueNames(state && state.public_id);
       syncSelection();
       restoreFocus(focus);
@@ -932,17 +978,6 @@ export const module: StudioModule = {
     }
     // Choice scope also rebuilds the Studio's crumb buttons without selecting another part.
     if (breadcrumb && typeof MutationObserver !== 'undefined') new MutationObserver(syncBreadcrumb).observe(breadcrumb, { childList: true });
-    // The parts listed under the canvas say the same names as their rows. The Studio draws that list anew on every repaint.
-    function nameHiddenParts() {
-      if (!hiddenParts || !rowsById) return;
-      Array.prototype.forEach.call(hiddenParts.querySelectorAll('[data-canvas-hidden-pick]'), function (button) {
-        var rows = rowsById[button.getAttribute('data-canvas-hidden-pick')];
-        if (!rows) return;
-        button.textContent = rows[0].querySelector('[data-outline-row]').textContent;
-        button.setAttribute('title', button.textContent);
-      });
-    }
-    if (hiddenParts && typeof MutationObserver !== 'undefined') new MutationObserver(nameHiddenParts).observe(hiddenParts, { childList: true });
     // The inspector's title is the row's: its icon, plain name and first words.
     function paintPartTitle() {
       var node = asTyped(studio.selected && studio.selected());
@@ -1020,7 +1055,7 @@ export const module: StudioModule = {
       moveInto.textContent = '';
       var prompt = document.createElement('option');
       prompt.value = '';
-      prompt.textContent = 'Move into a group';
+      prompt.textContent = 'Move into';
       moveInto.appendChild(prompt);
       var counts = Object.create(null);
       targets.forEach(function (group) {
@@ -1677,7 +1712,8 @@ export const module: StudioModule = {
       if (!drag || drag.pointer !== event.pointerId) return;
       // The click that ends a drag selects nothing.
       dragged = true;
-      setTimeout(function () { dragged = false; }, 0);
+      if (typeof setTimeout === 'function') setTimeout(function () { dragged = false; }, 0);
+      else dragged = false;
       dropAt(pointerItem(event), event.clientY);
     });
     function cancelPointer(event) {
@@ -1760,6 +1796,11 @@ export const module: StudioModule = {
     document.addEventListener('scroll', function (event) {
       if (partMenu.open && !partMenu.contains(event.target)) partMenu.open = false;
     }, true);
+    function hasFoldTitleBelow(part) {
+      return (part.children || []).some(function (child) {
+        return ['TextBlock', 'QuestionHeadline', 'Subheadline'].indexOf(child.type) !== -1 || hasFoldTitleBelow(child);
+      });
+    }
     moveInto.addEventListener('change', function () {
       var id = moveInto.value;
       moveInto.value = '';
@@ -1774,6 +1815,13 @@ export const module: StudioModule = {
       if (!group.node.children) group.node.children = [];
       group.node.children.push(ref.node);
       changed(ref.node.question_id);
+      if (entryName(ref.node) !== 'Text' || (dynOf(group.node).show_as || {}).mode !== 'collapsible') return;
+      // Only descendants count as item titles. A trailing Text also rules out groupedReviews.
+      if (group.node.children.some(hasFoldTitleBelow)) {
+        showRefusal('This text stays visible because it is outside the titled items.');
+      } else if (group.node.children.length === 1) {
+        showRefusal('This title needs an answer before it can fold.');
+      }
     });
     studio.on('select', syncSelection);
 
@@ -1953,9 +2001,8 @@ export const module: StudioModule = {
     function refusalIssues(body, content) {
       var fields = body.fields || {};
       var keys = Object.keys(fields);
-      // The sentence and its button stand under Save; the list of checks only names the reason and leads there.
-      if (body.fix_url) return [{ level: 'block', field: '', qid: null, message: 'Not saved: a funnel still runs the older engine.', fix_url: body.fix_url }];
-      if (!keys.length) return [{ level: 'block', field: '', qid: null, message: body.error || 'Save failed' }];
+      // An older funnel in the way, a conflict and an unsure save stand under Save only.
+      if (body.fix_url || !keys.length) return [];
       return keys.map(function (field) {
         var part = partForField(content, field);
         var node = part && part.node;
@@ -1966,22 +2013,34 @@ export const module: StudioModule = {
           var choice = choices && choices[Number(match[2])];
           choiceName = (choice && choice.label) || 'Choice ' + (Number(match[2]) + 1);
         }
-        return { level: 'block', field: field, path: part && part.path, qid: (node && node.question_id) || null, message: fields[field], choice: choiceName };
+        return { level: 'block', field: field, path: part && part.path, qid: (node && node.question_id) || null, message: typeof fields[field] === 'string' && fields[field] || 'Check this part.', choice: choiceName };
       });
     }
     function syncTopChip() {
       if (!topChip) return;
-      var count = checks.all().filter(function (row) { return row.level !== 'ok'; }).length;
-      var text = count ? count + (count === 1 ? ' issue' : ' issues') : idleText === 'No issues' && checks.wait || idleText;
-      // ✓ only after both checks have answered and found nothing to fix.
+      var rows = checks.all();
+      var count = rows.filter(function (row) { return row.here && row.level === 'block'; }).length;
+      var left = rows.some(function (row) { return row.level !== 'ok'; });
+      var text = count ? count + (count === 1 ? ' issue' : ' issues') : checks.state() || (left ? 'Open Checks' : 'No issues');
+      // ✓ only after both checks have answered and found nothing to fix, in the whole funnel.
       topChip.textContent = count ? 'Checks (' + count + ')' : text === 'No issues' ? 'Checks ✓' : 'Checks';
       topChip.setAttribute('title', text);
       topChip.setAttribute('data-issue-count', String(count));
     }
     function renderIssues() {
       var issues = saveOnly.concat(checked.filter(function (issue) {
-        return !saveOnly.some(function (saved) { return saved.field === issue.field; });
+        return !saveOnly.some(function (saved) {
+          if (saved.message !== issue.message || saved.qid !== issue.qid) return false;
+          // A moved question has a different component path, but the same field within it.
+          return saved.field === issue.field || (issue.qid && rowsById[issue.qid] && rowsById[issue.qid].length === 1 &&
+            saved.field.slice(('content.' + saved.path).length) === issue.field.slice(('content.' + issue.path).length));
+        });
       }));
+      // The name can stop Save before a request. Keep the last check alongside its local Fix.
+      if (sectionName && sectionName.getAttribute('aria-invalid') === 'true' &&
+          !issues.some(function (issue) { return issue.field === 'section_name'; })) {
+        issues.push({ level: 'block', field: 'section_name', message: 'Section name missing. Enter a name.' });
+      }
       studio.issues().forEach(function (local) {
         if (!issues.some(function (issue) { return issue.qid === local.qid && issue.message === local.message; })) issues.push(local);
       });
@@ -1993,8 +2052,13 @@ export const module: StudioModule = {
         // The path distinguishes missing or duplicate IDs. The ID follows a moved part.
         var rows = rowsByPath[issue.path];
         if (!rows || rows[0].getAttribute('data-outline-qid') !== issue.qid) rows = issue.qid && rowsById[issue.qid];
-        var text = issue.choice ? issue.choice + ' — ' + issue.message : issue.message;
-        if (!rows) { if (!issue.fix_url) messages.push(text); return; }
+        var text = issue.level === 'block' ? 'Check this part.' : issue.choice ? issue.choice + ' — ' + issue.message : issue.message;
+        if (!rows) {
+          // A fieldless check has its reason in Checks. The missing name has its line under the bar.
+          if (issue.fromSave || (issue.level === 'block' && !issue.field)) return;
+          if (issue.field !== 'section_name' || !document.getElementById('lg-section-error')) messages.push(text);
+          return;
+        }
         rows.forEach(function (row) {
           var mark = rowLabel(text, issue.qid);
           mark.setAttribute('data-outline-issue', '');
@@ -2012,38 +2076,54 @@ export const module: StudioModule = {
       // Keep the serialized deep copy for both the request and its field paths.
       // collectSection migrates the live model in place and belongs to Save.
       var contentJson = JSON.stringify(studio.state().content);
-      fetch('/api/admin/leadgen/sections/' + encodeURIComponent(publicId) + '/check-save', {
+      saveFetch('/api/admin/leadgen/sections/' + encodeURIComponent(publicId) + '/check-save', {
         method: 'POST', credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
         body: JSON.stringify({ content_json: contentJson })
       }).then(function (response) {
         return response.json().then(function (body) {
           if (revision !== version) return;
-          if (response.status === 200 && body.ok === true) {
-            checked = [];
-            idleText = 'No issues';
-          } else {
-            checked = refusalIssues(body, JSON.parse(contentJson));
+          var fine = response.status === 200 && body.ok === true;
+          if (!fine && !(response.status >= 400 && response.status < 500)) throw new Error();
+          var next = fine ? [] : refusalIssues(body, JSON.parse(contentJson));
+          if (!fine && !next.length && !body.fix_url) {
+            // A fieldless refusal belongs in Checks once. An empty reply or a server dump isn't a reason.
+            var reason = typeof body.error === 'string' ? body.error.trim() : '';
+            if (!reason || reason.split(/\s+/).length > 12 || /\S{64}/.test(reason)) throw new Error();
+            next.push({ level: 'block', qid: null, message: reason });
           }
+          checked = next;
+          before = [];
+          idleText = 'No issues';
           renderIssues();
         });
       }).catch(function () {
         if (revision !== version) return;
-        idleText = 'Could not check this section';
+        if (!checked.length) checked = before;
+        idleText = LOST;
         renderIssues();
       });
     }
     function scheduleCheck(publicId) {
       var version = ++revision;
-      clearTimeout(timer);
-      if (publicId) timer = setTimeout(function () { check(publicId, version); }, 400);
+      if (typeof clearTimeout === 'function') clearTimeout(timer);
+      if (publicId && typeof setTimeout === 'function') timer = setTimeout(function () { check(publicId, version); }, 400);
     }
     function change() {
       var state = studio.state();
       if (breadcrumb && breadcrumb.querySelector('[data-outline-path-crumb]')) studio.select(null);
       refreshParts(state);
       idleText = state.public_id ? 'Checking…' : 'Save to check';
-      if (state.public_id) checked = [];
+      if (state.public_id) {
+        if (checked.length) before = checked;
+        checked = [];
+      }
+      saveOnly = saveOnly.filter(function (issue) {
+        if (issue.field !== 'content_json' && issue.field.indexOf('content.') !== 0) return true;
+        // New sections cannot be rechecked. Keep a refusal while the same part moves unchanged.
+        return !state.public_id && issue.qid && rowsById[issue.qid] &&
+          JSON.stringify(arrangementNode(issue.qid)) === issue.submittedPart;
+      });
       scheduleCheck(state.public_id);
       renderIssues();
       // markDirty emits change before the Studio repaints its structural-only chip.
@@ -2081,25 +2161,32 @@ export const module: StudioModule = {
         if (saveButton.disabled) pendingSave = { version: revision, content: JSON.parse(JSON.stringify(studio.state().content)) };
       });
     }
+    studio.on('name-validation', renderIssues);
     studio.on('save-refused', function (detail) {
       var state = studio.state();
       var submitted = pendingSave ? pendingSave.content : state.content;
       var editedSinceSave = pendingSave && pendingSave.version !== revision;
       pendingSave = null;
+      // Refused without a field: the list stays as it is and the check goes on.
+      if (detail.fix_url || detail.status >= 500 || !Object.keys(detail.fields || {}).length) {
+        if (editedSinceSave) scheduleCheck(state.public_id);
+        return;
+      }
+      if (!editedSinceSave) idleText = 'No issues';
       scheduleCheck(editedSinceSave ? state.public_id : null);
       refreshParts(state);
-      checked = [];
+      checked = before = [];
       saveOnly = [];
       refusalIssues(detail, submitted).forEach(function (issue) {
-        // A content-only check cannot clear a refusal about an unsent form field.
-        if (issue.field === 'content_json' || issue.field.indexOf('content.') === 0) checked.push(issue);
-        else saveOnly.push(issue);
+        issue.fromSave = true;
+        if (!state.public_id && issue.qid) issue.submittedPart = JSON.stringify(partForField(submitted, issue.field).node);
+        saveOnly.push(issue);
       });
       renderIssues();
     });
     studio.on('saved', function () {
       pendingSave = null;
-      checked = [];
+      checked = before = [];
       saveOnly = [];
       change();
     });

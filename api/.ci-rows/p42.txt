@@ -1,0 +1,1 @@
+^(?:places one Full answers table link below each catalogue Answers row that offers it|opens the selected question's table and returns without a write on copied section 17|opens the selected question's table and returns without a write on copied section 22|opens the selected question's table and returns without a write on copied section 40)$

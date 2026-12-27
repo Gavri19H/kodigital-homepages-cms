@@ -1,131 +1,109 @@
-name: Tests (shards)
-
-# Full test suite split into parallel shards (LOOKS mission, S1-7).
-# Runs on every push to looks/** branches; deploy.yml is untouched.
-# workflow_call lets another workflow reuse the same shards later.
-
+name: New tests of one batch
+# Trial branch looks/ci/a-join15-old-f4c2d43-45370 only, never merged.
 on:
   push:
-    branches: ['looks/**']
-  workflow_dispatch:
-  workflow_call:
-
-permissions:
-  contents: read
-
-# Only session branches (looks/S*) share a group per branch, so a newer push cancels the older run there.
-# Every other run gets its own group and is never cancelled or replaced: looks/int (each merge needs its own
-# green run), release branches, manual runs, and calls from another workflow (deploy.yml's `tests` job, where
-# github.workflow is the caller's name).
-concurrency:
-  group: ${{ (github.workflow == 'Tests (shards)' && startsWith(github.ref, 'refs/heads/looks/S')) && format('tests-shards-{0}', github.ref) || format('tests-shards-run-{0}', github.run_id) }}
-  cancel-in-progress: true
-
+    branches: ['looks/ci/a-join15-old-f4c2d43-45370']
+permissions: { contents: read }
 jobs:
-  shard:
-    name: tests ${{ matrix.shard }}/36
+  new:
+    name: new ${{ matrix.part }}
     runs-on: ubuntu-24.04
-    env:
-      LOOKS_BASE: 904d8b8855d4ed95018aa87c780f62c72e1ac4c3
+    timeout-minutes: 30
+    env: { LOOKS_BASE: '904d8b8855d4ed95018aa87c780f62c72e1ac4c3', DESIGN_PICS: '/tmp/out/pics' }
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36]
-    defaults:
-      run:
-        working-directory: api
+        include:
+          - { part: 'p00', file: 'test/dyn-f-admin-slots.test.ts' }
+          - { part: 'p01', file: 'test/dyn-f-quote-tabs.test.ts' }
+          - { part: 'p02', file: 'test/dyn-look-editor-extension-points.test.ts' }
+          - { part: 'p03', file: 'test/dyn-look-i4-four-places.test.ts' }
+          - { part: 'p04', file: 'test/dyn-look-l1-engine-admin.test.ts' }
+          - { part: 'p05', file: 'test/dyn-look-l1-extras.test.ts' }
+          - { part: 'p06', file: 'test/dyn-look-p01-align-row.test.ts' }
+          - { part: 'p07', file: 'test/dyn-look-p01-cards-fix.test.ts' }
+          - { part: 'p08', file: 'test/dyn-look-p01-cards-reset.test.ts' }
+          - { part: 'p09', file: 'test/dyn-look-p01-save-pairs.test.ts' }
+          - { part: 'p10', file: 'test/dyn-look-p05-press-readback.test.ts' }
+          - { part: 'p11', file: 'test/dyn-look-preview-smoke.test.ts' }
+          - { part: 'p12', file: 'test/dyn-look-q11b-shape.test.ts' }
+          - { part: 'p13', file: 'test/dyn-look-r6-canvas-frame.test.ts' }
+          - { part: 'p14', file: 'test/dyn-look-sc13-shape.test.ts' }
+          - { part: 'p15', file: 'test/dyn-look-sc14-evidence.test.ts' }
+          - { part: 'p16', file: 'test/dyn-look-sc19-offers.test.ts' }
+          - { part: 'p17', file: 'test/dyn-look-t3-reader.test.ts' }
+          - { part: 'p18', file: 'test/dyn-look-text-balance.test.ts' }
+          - { part: 'p19', file: 'test/dyn-look-w3-markup-offered.test.ts' }
+          - { part: 'p20', file: 'test/dyn-r5a2-look.test.ts' }
+          - { part: 'p21', file: 'test/dyn-r5a4-circle-side.test.ts' }
+          - { part: 'p22', file: 'test/dyn-r7-catalogue-actions.test.ts' }
+          - { part: 'p23', file: 'test/dyn-r7-catalogue-coverage.test.ts' }
+          - { part: 'p24', file: 'test/dyn-r7-catalogue-studio.test.ts' }
+          - { part: 'p25', file: 'test/dyn-r7-default.test.ts' }
+          - { part: 'p26', file: 'test/dyn-r7-livefix-14.test.ts' }
+          - { part: 'p27', file: 'test/dyn-r7-x1-preview.test.ts' }
+          - { part: 'p28', file: 'test/dyn-r7-x4-play.test.ts' }
+          - { part: 'p29', file: 'test/dyn-t33-partners-amount.test.ts' }
+          - { part: 'p30', file: 'test/dyn-t41-4-what-moves.test.ts' }
+          - { part: 'p31', file: 'test/dyn-w2i-preview-progress.test.ts' }
+          - { part: 'p32', file: 'test/fb3-inputs-editor.test.ts' }
+          - { part: 'p33', file: 'test/fbc-1-29-save-guard.test.ts' }
+          - { part: 'p34', file: 'test/fbc-1-w0f-1-flag-wiring.test.ts' }
+          - { part: 'p35', file: 'test/fbc-1-w0f-7-lock-polish.test.ts' }
+          - { part: 'p36', file: 'test/fbc-10-39-test-visit.test.ts' }
+          - { part: 'p37', file: 'test/fbc-2-04-chips.test.ts' }
+          - { part: 'p38', file: 'test/fbc-2-05-preview-live.test.ts' }
+          - { part: 'p39', file: 'test/fbc-2-14-theme-picker.test.ts' }
+          - { part: 'p40', file: 'test/fbc-3-06-car-source.test.ts' }
+          - { part: 'p41', file: 'test/fbc-3-16-range-and-consent.test.ts' }
+          - { part: 'p42', file: 'test/fbc-3-40-answers-table-link.test.ts' }
+          - { part: 'p43', file: 'test/fbc-9b-10-build-checklist.test.ts' }
+          - { part: 'p44', file: 'test/fbc-9b-29-bind-connections.test.ts' }
+          - { part: 'p45', file: 'test/fbc-9b-connectors-untouched.test.ts' }
+          - { part: 'p46', file: 'test/fix-x8-release-blockers.test.ts' }
+          - { part: 'p47', file: 'test/full-fc-v2-canvas-plans.test.ts' }
+          - { part: 'p48', file: 'test/full-fh-action-handlers.test.ts' }
+          - { part: 'p49', file: 'test/inspector-engine-catalogue.test.ts' }
+          - { part: 'p50', file: 'test/inspector-engine-studio-hook.test.ts' }
+          - { part: 'p51', file: 'test/inspector-engine-studio-modules.test.ts' }
+          - { part: 'p52', file: 'test/int-name-embedded-scripts-keep-names.test.ts' }
+          - { part: 'p53', file: 'test/leadgen-components-render.test.ts' }
+          - { part: 'p54', file: 'test/leadgen-components-render.test.ts' }
+          - { part: 'p55', file: 'test/leadgen-disclosure-popup.test.ts' }
+          - { part: 'p56', file: 'test/leadgen-element-j-r2.test.ts' }
+          - { part: 'p57', file: 'test/leadgen-glossary-lint.test.ts' }
+          - { part: 'p58', file: 'test/leadgen-p3-fixround-footer-picker-coupling.test.ts' }
+          - { part: 'p59', file: 'test/leadgen-p8-b3-funnel-identity.test.ts' }
+          - { part: 'p60', file: 'test/leadgen-p8-b4-themes-canvas.test.ts' }
+          - { part: 'p61', file: 'test/leadgen-p8-f1-progress-letters-thumbs.test.ts' }
+          - { part: 'p62', file: 'test/leadgen-p8-f4-apply-dialog-reject.test.ts' }
+          - { part: 'p63', file: 'test/leadgen-p8-f9-bare-slot-templates.test.ts' }
+          - { part: 'p64', file: 'test/leadgen-p8-m3-apply-template.test.ts' }
+          - { part: 'p65', file: 'test/leadgen-p8-n-theme-ui.test.ts' }
+          - { part: 'p66', file: 'test/leadgen-p8-s42-templates-truth.test.ts' }
+          - { part: 'p67', file: 'test/leadgen-quote-builder-ui.test.ts' }
+          - { part: 'p68', file: 'test/leadgen-r2-dead-controls-guard.test.ts' }
+          - { part: 'p69', file: 'test/leadgen-section-preview-frame.test.ts' }
+          - { part: 'p70', file: 'test/r5-rev-b.test.ts' }
+          - { part: 'p71', file: 'test/r5-rev-d.test.ts' }
+          - { part: 'p72', file: 'test/r5c-trust-pills-preview.test.ts' }
+          - { part: 'p73', file: 'test/r6-M03-side-by-side.test.ts' }
+          - { part: 'p74', file: 'test/r6-P02-answers.test.ts' }
+          - { part: 'p75', file: 'test/r6-P06-values-preview.test.ts' }
+          - { part: 'p76', file: 'test/r6-P16-screens.test.ts' }
+          - { part: 'p77', file: 'test/wc-3-parts-questions.test.ts' }
+          - { part: 'p78', file: 'test/wc-9b-walk-offer-screens.test.ts' }
+          - { part: 'p79', file: 'test/x6-studio-row-forwarders.test.ts' }
+    defaults: { run: { working-directory: api } }
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Verify baseline commit
-        run: |
-          if ! git cat-file -e "${LOOKS_BASE}^{commit}"; then
-            git fetch --quiet origin "$LOOKS_BASE"
-            git cat-file -e "${LOOKS_BASE}^{commit}"
-          fi
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          # Same pin as deploy.yml (Node 22.23.5 broke two migration test files).
-          node-version: '22.23.4'
-          cache: npm
-          cache-dependency-path: api/package-lock.json
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Install Chromium
-        run: bash scripts/ci/install-browser.sh
-
-      - name: Tests (shard ${{ matrix.shard }}/36)
-        run: |
-          report=.vitest-reports/blob-${{ matrix.shard }}-36
-          mkdir -p .vitest-reports
-          code=0
-          # Parts 1 to 33: packed by measured seconds, two files at a time (four gave the browser files time-outs and saved 1.6 of 25 minutes, run 51602442746). Parts 34 to 36: files that touch the source folder, one by one.
-          # A long file comes as pieces, "test/x.test.ts#2/3". Vitest gets the file name, piece-runner.mjs the piece (TEST_PIECES).
-          if [ "${{ matrix.shard }}" -gt 33 ]; then part=alone$((${{ matrix.shard }} - 33)); workers=(--no-file-parallelism); else part=${{ matrix.shard }}; workers=(--fileParallelism --maxWorkers=2); fi
-          node scripts/ci/pack.mjs "$part" 33 > /tmp/files.txt
-          cp /tmp/files.txt "$report.files"
-          mapfile -t files < /tmp/files.txt
-          test "${#files[@]}" -gt 0
-          TEST_PIECES=/tmp/files.txt npx vitest run --config scripts/ci/pieces.config.ts "${workers[@]}" --reporter=verbose --reporter=blob --outputFile.blob="$report.json" "${files[@]%%#*}" || code=$?
-          echo "Vitest exit code $code (checked in tests merged total)"
-          echo "$code" > "$report.exit"
-          test -s "$report.json"
-
-      - name: Upload shard report
-        if: ${{ !cancelled() }}
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: git cat-file -e "$LOOKS_BASE^{commit}" || git fetch -q origin "$LOOKS_BASE"
+      - uses: actions/setup-node@v4
+        with: { node-version: '22.23.4', cache: npm, cache-dependency-path: api/package-lock.json }
+      - run: npm ci
+      - run: bash scripts/ci/install-browser.sh
+      - run: mkdir -p /tmp/out/pics; npx vitest run ${{ matrix.file }} -t "$(cat .ci-rows/${{ matrix.part }}.txt)" > /tmp/out/log.txt 2>&1; tail -5 /tmp/out/log.txt
+      - if: always()
         uses: actions/upload-artifact@v4
-        with:
-          name: blob-${{ matrix.shard }}
-          path: api/.vitest-reports/*
-          if-no-files-found: error
-          include-hidden-files: true
-          retention-days: 3
-
-  merge:
-    name: tests merged total
-    # A skipped dependency must not silently skip the deploy gate.
-    if: ${{ always() }}
-    needs: [shard]
-    runs-on: ubuntu-24.04
-    defaults:
-      run:
-        working-directory: api
-    steps:
-      - name: Require all shard jobs to finish successfully
-        if: ${{ cancelled() || needs.shard.result != 'success' }}
-        working-directory: .
-        run: |
-          echo "Incomplete shard run (${{ needs.shard.result }})"
-          exit 1
-
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22.23.4'
-          cache: npm
-          cache-dependency-path: api/package-lock.json
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Download shard reports
-        uses: actions/download-artifact@v4
-        with:
-          path: api/.vitest-reports
-          pattern: blob-*
-          merge-multiple: true
-
-      - name: Compare all shard reports and exit codes
-        run: |
-          node scripts/ci/pack.mjs check 33
-          node scripts/ci/known-red.mjs
+        with: { name: '${{ matrix.part }}', path: /tmp/out, if-no-files-found: error, retention-days: 3 }

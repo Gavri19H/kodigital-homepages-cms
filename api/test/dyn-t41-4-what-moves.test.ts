@@ -3,10 +3,12 @@
 // alone, before any product code was opened. The place a drawing is told is heard as dyn-look-p01-moves-place does.
 // Readings: 'only the second Title moves' = its own look (Style, Different here, Headline); row 2 counts each section's
 // own Play reply; standalone Preview = the pane of the developer page.
-import { afterAll, beforeAll, describe, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { LookCssContext } from "../src/public/leadgen/look/css";
+import { sectionControl } from "./dyn-section-control";
+import { editSection } from "./helpers/t39-stage";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
-import { EDITOR, THEME, WIDTHS, canvas, editor, eyes, flip, funnelRow, go, go_on, openPart, openStage, option, play, preview, run, save, saveSettings, setLook, settings, stored, tab, tapNext, text, title, visitor, type Frame, type Obj, type Page, type Stage, type Tab } from "./helpers/t41-stage";
+import { EDITOR, THEME, WIDTHS, canvas, editor, eyes, flip, funnelRow, go, go_on, openPart, openStage, play, preview, run, save, saveSettings, settings, stored, tab, tapNext, text, title, visitor, type Frame, type Obj, type Page, type Stage, type Tab } from "./helpers/t41-stage";
 
 const given = vi.hoisted(() => [] as LookCssContext[]);
 vi.mock("../src/public/leadgen/look/css-v2/motion", async original => {
@@ -44,7 +46,14 @@ describe.skipIf(!hasSqlite)("T41.4", () => {
     const read = async () => { const j = (await s.send("GET", `/sections/${id}`)).content_json, look = (typeof j === "string" ? JSON.parse(j) : j).components[0].look?.headline ?? {}; return Object.fromEntries(Object.keys(fills).map(k => [k, look[`state.${k}.fill`]])); };
     c.is("read back", await read(), fills);
     const f = await s.funnel("states", await s.section("Welcome states", [text("w", "Welcome"), go_on("w_go")]), [id]), p = await editor(s, 1280); c.look(p);
-    await openPart(p, id, f.id, "t"); await tab(p, "Style"); await option(p, "part-text/style/weight", "Bold"); await save(p); c.is("after another part's save in the editor", await read(), fills); await p.context().close();
+    await go(p, editSection(id, f.id));
+    await p.locator('[data-outline-qid="t"] [data-outline-row="part"]:visible').click();
+    await tab(p, "Style");
+    await sectionControl(p.locator('[data-insp-control="part-text/style/weight"]'), "Bold");
+    await save(p);
+    c.is("the other part was edited", stored(s, id).components[1].props.dyn?.text_look?.weight, "bold");
+    c.is("after another part's save in the editor", await read(), fills);
+    await p.context().close();
   }), T);
 
   describe.each(WIDTHS)("the Title at %i", width => {
@@ -52,9 +61,23 @@ describe.skipIf(!hasSqlite)("T41.4", () => {
     beforeAll(async () => {
       one = await s.section(`One ${slug}`, [title("h1", "First title"), text("w", "Welcome"), go_on("w_go")]); two = await s.section(`Two ${slug}`, [title("h2", "Second title"), text("t", "Line"), go_on()]);
       f = await s.funnel(slug, one, [two]); s.link("one", f.id, slug); ed = await editor(s, width); await ed.context().addInitScript(WATCH);
-      await openPart(ed, two, f.id, "h2"); await tab(ed, "Style"); const box = ed.locator('[data-studio-module="different-here"]').filter({ visible: true });
-      await box.locator("[data-here-role]").selectOption({ label: "Headline" });
-      await setLook(ed, box, "Motion", "Entrance animation", "slide"); await setLook(ed, box, "Motion", "Entrance distance", "40"); await setLook(ed, box, "Motion", "Entrance duration in milliseconds", "900"); await save(ed);
+      await go(ed, editSection(two, f.id));
+      await ed.locator('[data-outline-qid="h2"] [data-outline-row="part"]:visible').click();
+      await tab(ed, "Style");
+      const panel = ed.locator('[data-insp-entry="part-headline"]:visible');
+      const box = panel.locator('[data-studio-module="different-here"]');
+      await box.locator("[data-here-role]:enabled").waitFor({ state: "attached" });
+      await sectionControl(box, "Headline");
+      await tab(ed, "Animation");
+      const entrance = (key: string) => panel.locator(`[data-insp-tab="Animation"] [data-look-key="motion.in.${key}"]`);
+      await sectionControl(entrance("type"), "Slide");
+      await sectionControl(entrance("distance"), { fill: "40" });
+      // Entrance time is displayed in seconds and stored in milliseconds.
+      await sectionControl(entrance("duration_ms"), { fill: "0.9" });
+      await save(ed);
+      expect(stored(s, two).components[0].look.headline).toMatchObject({
+        "motion.in.type": "slide", "motion.in.distance": 40, "motion.in.duration_ms": 900,
+      });
       console.log(`T41.4 set-up ${width}: ${JSON.stringify(stored(s, two).components[0])}`);
     }, T);
     const open = async (still = false) => { const p = await s.open(width, 844) as Tab; await p.context().addInitScript(WATCH); if (still) await p.emulateMedia({ reducedMotion: "reduce" }); await p.goto(`https://one.test/lg/${slug}`); await p.locator('#lg-funnel-root[data-lg-ready="1"]').waitFor({ state: "attached" }); await p.waitForTimeout(700); await tapNext(p); await p.getByText("Second title").filter({ visible: true }).waitFor(); await p.waitForTimeout(1800); return p; };
@@ -105,11 +128,26 @@ describe.skipIf(!hasSqlite)("T41.4", () => {
     it("row 7", () => run(`4 row 7 at ${width}`, async c => {
       const slug = `steps${width}`, sec = await s.section(`Steps ${slug}`, [text("t", "Page words"), { type: "LoadingSteps", question_id: "ls", props: { steps: ["Step one"] } }, go_on()]), f = await s.funnel(slug, await s.section(`Welcome ${slug}`, [text("w", "Welcome"), go_on("w_go")]), [sec]); s.link("one", f.id, slug);
       const theme = (await s.send("POST", "/themes", { name: slug, ...THEME })).item.id; await s.send("PUT", `/funnels/${f.funnel}/theme`, { theme_json: { theme_id: theme } });
-      const ed = await editor(s, width); c.look(ed); await openPart(ed, sec, f.id, "ls"); await tab(ed, "Content"); const line = eyes(ed, '[data-insp-control*="steps-one-per-line"] input'); await line.fill("Checking"); await line.press("Tab");
-      const st = "part-loading-steps/style"; await tab(ed, "Style"); await option(ed, `${st}/look`, "Bar under label"); const h = eyes(ed, `[data-insp-control="${st}/exact-bar-height"] input`); await h.fill("8"); await h.press("Tab");
-      await option(ed, `${st}/words-and-percent`, "Under the bar"); await option(ed, `${st}/percent`, "Bold and dark");
-      for (const [n, on] of [["Show %", "true"], ["Tick ✓", "false"]] as const) { const b = eyes(ed, `[data-insp-control="${st}/while-filling-when-done"]`).getByRole("button", { name: n, exact: true }); if ((await b.getAttribute("aria-pressed") ?? "false") !== on) await b.click(); }
-      await tab(ed, "Animation"); if (await eyes(ed, '[data-insp-control="part-loading-steps/animation/the-counts"] button[aria-pressed="true"]').innerText() !== "With the bar") await option(ed, "part-loading-steps/animation/the-counts", "With the bar"); await save(ed); c.note(`stored ${JSON.stringify(stored(s, sec).components[1].props)}`);
+      const ed = await editor(s, width); c.look(ed);
+      await go(ed, editSection(sec, f.id));
+      await ed.locator('[data-outline-qid="ls"] [data-outline-row="part"]:visible').click();
+      const row = (path: string) => ed.locator(`[data-insp-control="part-loading-steps/${path}"]`);
+      await tab(ed, "Content");
+      await sectionControl(row("content/steps-one-per-line-an-emoji-at-the-start-becomes-the-icon"), { fill: "Checking" });
+      await tab(ed, "Style");
+      await sectionControl(row("style/look"), "Bar under label");
+      await sectionControl(row("style/exact-bar-height"), { fill: "8" });
+      await sectionControl(row("style/words-and-percent"), "Under the bar");
+      await sectionControl(row("style/percent"), "Bold and dark");
+      const status = row("style/while-filling-when-done");
+      await sectionControl(status, { toggle: "Show %", on: true });
+      await sectionControl(status, { toggle: "Tick ✓", on: false });
+      await tab(ed, "Animation");
+      await sectionControl(row("animation/the-counts"), "With the bar");
+      await save(ed);
+      const props = stored(s, sec).components[1].props;
+      c.note(`stored ${JSON.stringify(props)}`);
+      expect(props).toMatchObject({ steps: ["Checking"], bars: { height_px: 8, words: "under", percent: "bold_dark", tick: false } });
       const p = await visitor(s, slug, width); c.look(p); await tapNext(p); await p.getByText("Checking").filter({ visible: true }).first().waitFor();
       const seen = await p.evaluate(() => new Promise<Obj[]>(done => { const g = globalThis as any, d = g.document, out: Obj[] = [], t0 = g.performance.now(); const look = () => {
         const leaf = (re: RegExp) => [...d.querySelectorAll("body *")].filter((e: any) => re.test([...e.childNodes].filter((n: any) => n.nodeType === 3).map((n: any) => n.data).join("").trim()) && e.checkVisibility()).at(-1) as any;

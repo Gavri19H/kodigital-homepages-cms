@@ -41,7 +41,8 @@ const choicesWithoutRecord: Record<string, readonly string[]> = {
   "part-plan-cards/content/most-popular": ["None"],
   "part-exit-offer/action/on-screens": [],
   "fn-popups/where-and-how-often/on-screens": [],
-  "fn-board/name-and-activity/verticals": [],
+  "part-button/style/width": [],
+  "fn-board/name/verticals": [],
   "fn-add-part/from-the-library/vertical": ["All"],
   "fn-ai-pictures/create/how-many": ["One picture", "One for each answer"],
   "scr-answer-offer-map/mapping/offers-on-this-section": [],
@@ -125,9 +126,9 @@ function checkPendingTree(nodes: readonly MiniNode[], controls: readonly Catalog
 
 function checkTabs(source: CatalogueEntry): void {
   const html = renderTabStrip(source);
-  // WI-10a: the Section view shows the design's Content, Timing and Show when. "Colours" stays as a fourth tab until P08 gives it a home.
+  // The section's colours now live in Content.
   // WI-10b (S0 rows 708 and 709, prototype .segA): every part shows the same four tabs. The catalogue's "Action" tab is not drawn.
-  const entry = source.id === "section-settings" ? { ...source, tabs: ["Content", "Timing", "Show when", "Colours"] }
+  const entry = source.id === "section-settings" ? { ...source, tabs: ["Content", "Timing", "Show when"] }
     : source.kind === "part" ? { ...source, tabs: ["Content", "Style", "Animation", "Show when"] } : source;
   if (entry.tabs.length < 2) {
     expect(html).toBe("");
@@ -279,7 +280,15 @@ describe("catalogue inspector renderer", () => {
   });
 
   it.each(CONTENT_ORDER)("Content of %s has its open rows in the design's order and the rest in one group after them", (id, rows) => {
-    expect(panelRows(id, "Content").filter(([group]) => !group).map(([, row]) => row.slice(row.lastIndexOf("/") + 1))).toEqual([...rows, "after"]);
+    const content = panelRows(id, "Content");
+    const movable = id === "part-plan-cards" ? "plans-shown" : id === "part-addon-offer" ? "visitor-picks" : undefined;
+    const field = movable && id + "/content/" + movable;
+    if (field) {
+      const groups = content.filter(([, row]) => row === field).map(([group]) => group);
+      expect(groups).toHaveLength(1);
+      expect(["", id + "/content/after"]).toContain(groups[0]);
+    }
+    expect(content.filter(([group, row]) => !group && row !== field).map(([, row]) => row.slice(row.lastIndexOf("/") + 1))).toEqual([...rows, "after"]);
   });
 
   it("every other row of Multi-select keeps the catalogue's order", () => {

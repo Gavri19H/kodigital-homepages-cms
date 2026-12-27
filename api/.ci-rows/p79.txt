@@ -1,0 +1,1 @@
+^(?:the Preview in row offers the Studio select's choices, and a pick there is applied and stored like the Studio's own)$

@@ -33,7 +33,18 @@ const marker = mapping("answer_card", "state.picked.marker", { owner: "part", pa
   outline: { "state.picked.marker": "outline" } });
 const colour = mapping("progress_fill", "box.fill.colour", { owner: "frame", path: "progress.color_role", valueMap: [] });
 const part = { type: "ButtonAnswerGroup", question_id: "q", props: {} };
+// T81 uses the same picture step for logo and frame-image rows.
+const frameItems = { brand_logos: { items: [{ mediaId: "logo" }] }, images: [{ mediaId: "photo" }] };
 const samples = [
+  { row: mapping("info_card", "box.corner_preset", { owner: "frame", path: "redirect.corners", valueMap: [
+    { option: "Rounded", stored: "rounded" },
+  ] }), value: "rounded", stored: "rounded" },
+  { row: mapping("brand_strip", "size.picture_step", { kind: "widget", owner: "frame", path: "", valueMap: [],
+    owns: ["brand_logos.items.$row.size"], fields: [{ role: "brand_strip", key: "size.picture_step", path: "brand_logos.items.$row.size" }] }),
+    value: { items: { 0: "l" } }, stored: "l" },
+  { row: mapping("frame_image", "size.picture_step", { kind: "widget", owner: "frame", path: "", valueMap: [],
+    owns: ["images.$row.size"], fields: [{ role: "frame_image", key: "size.picture_step", path: "images.$row.size" }] }),
+    value: { items: { 0: "s" } }, stored: "s" },
   { row: slot, value: "with_next", stored: "paired" },
   { row: region, value: "in_card", stored: "in_card" },
   { row: variant, value: "cards", stored: "tall_cards" },
@@ -128,7 +139,7 @@ describe("markupRecord", () => {
       const look = { [row.look[0]!]: value }, looks = { [row.role]: look };
       const record = row.binding.owner === "part"
         ? { ...part, props: { bars: { items: [{ label: "First", value: { num: 1 } }] } } }
-        : { progress: {}, footer: { blocks: [{ type: "list", items: ["First"] }] } };
+        : { ...structuredClone(frameItems), progress: {}, footer: { blocks: [{ type: "list", items: ["First"] }] } };
       const view = markupRecord(record, looks, [row]);
       expect(view, row.control).not.toBe(record);
       expect(oldFieldOf(row, view), row.control).toEqual({ stored, look });
@@ -149,7 +160,7 @@ describe("markupRecord", () => {
     for (const { row, value, stored } of samples) {
       const node = structuredClone(part), section = { content_json: { components: [node] } };
       node.props = { bars: { items: [{ label: "First", value: { num: 1 } }] } };
-      const frame = { progress: { style: "bar", color_role: "accent" }, footer: { blocks: [{ type: "list", items: ["First"] }] } };
+      const frame = { ...structuredClone(frameItems), progress: { style: "bar", color_role: "accent" }, footer: { blocks: [{ type: "list", items: ["First"] }] } };
       const looks = { [row.role]: { [row.look[0]!]: value } };
       const record = row.binding.owner === "part" ? node : frame;
       // The decision and an unrelated save both read the same objects handed to the reader.

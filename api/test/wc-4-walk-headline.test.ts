@@ -1,6 +1,7 @@
 // WC-4 (walk-critical): every walk and walk-fit screen headline is the section's headline_text, drawn by a bound
 // QuestionHeadline/Subheadline node. Drive the real flag-on Studio island on the saved Walk 13 screen
 // (prod-snapshot-3, quote 16) with the real spec files and check the real PATCH body.
+import { saveInStudio, studioPatchReply } from "./helpers/studio-patch-reply";
 import { existsSync, readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { afterAll, afterEach, expect, it, vi } from "vitest";
@@ -68,9 +69,9 @@ function studio(select: string) {
   const sectionUrl = "/api/admin/leadgen/sections/" + row.public_id;
   let loadSection!: (columns: object) => void;
   const sectionLoad = new Promise<Response>(resolve => { loadSection = columns => resolve(Response.json(columns)); });
-  const patch = vi.fn<() => Promise<Response>>().mockImplementation(async () => Response.json({ public_id: row.public_id }));
+  const patch = vi.fn(async (init: RequestInit) => studioPatchReply(row.public_id, init));
   const fetch = vi.fn((url: string, init?: RequestInit) => {
-    if (url === sectionUrl) return init?.method === "PATCH" ? patch() : sectionLoad;
+    if (url === sectionUrl) return init?.method === "PATCH" ? patch(init) : sectionLoad;
     throw new Error("Unexpected request " + url);
   });
   const location = { search: "?inspector=2", href: "", reload: vi.fn() };
@@ -96,7 +97,7 @@ function studio(select: string) {
     between(script, "  var saveBtn =", "  var archiveBtn ="),
     "  selectComponent('" + select + "');",
     "  return { api: window.__LG_INSPECTOR__ }; }());",
-  ].join("\n"), { document, window: { location, confirm: () => true }, URLSearchParams, fetch,
+  ].join("\n"), { document, window: { addEventListener() {}, location, confirm: () => true }, URLSearchParams, fetch,
     ...Object.fromEntries(painters.map(name => [name, vi.fn()])),
     observe(api: { records(name: string, provider: { read(): Record<string, unknown> | null; write(): void }): void }) {
       const register = api.records;
@@ -136,8 +137,7 @@ it("shows Walk 13's headline from the strip, and open + save without an edit sen
   await vi.waitFor(() => expect(ui.input(headline).value).toBe(row.headline_text));
   expect(ui.input(headline).disabled).toBe(false);
   expect(ui.api.collectOwners()).toEqual([]);
-  ui.save.click();
-  await vi.waitFor(() => expect(ui.location.href).toContain("/edit"));
+  await saveInStudio(ui.api.studio, ui.save);
   expect(ui.writes()).toHaveLength(1);
   expect(ui.writes()[0]![1]!.body).toBe(JSON.stringify(base()));
   expect(ui.providers.get("section")!.write).not.toHaveBeenCalled();
@@ -151,8 +151,7 @@ it("edits Walk 13's headline through the Headline control: the PATCH changes onl
   ui.input(headline).value = text;
   ui.input(headline).fire("input");
   expect(ui.api.collectOwners()).toMatchObject([{ owner: "section", paths: ["headline_text"] }]);
-  ui.save.click();
-  await vi.waitFor(() => expect(ui.location.href).toContain("/edit"));
+  await saveInStudio(ui.api.studio, ui.save);
   expect(ui.writes()).toHaveLength(1);
   const body = JSON.parse(String(ui.writes()[0]![1]!.body));
   expect(body).toEqual({ ...base(), headline_text: text });
@@ -167,8 +166,7 @@ it("clears Walk 13's subheadline through the Subheadline control: the PATCH save
   ui.input(subheadline).value = "";
   ui.input(subheadline).fire("input");
   expect(ui.api.collectOwners()).toMatchObject([{ owner: "section", paths: ["subheadline_text"] }]);
-  ui.save.click();
-  await vi.waitFor(() => expect(ui.location.href).toContain("/edit"));
+  await saveInStudio(ui.api.studio, ui.save);
   const body = JSON.parse(String(ui.writes()[0]![1]!.body));
   expect(body).toEqual({ ...base(), subheadline_text: null });
   expect(saveErrors(body)).toEqual({});

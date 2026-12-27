@@ -1,0 +1,1 @@
+^(?:keeps a distinct, bound control for each of the 347 catalogue cases|persists every conditional control and checks privacy and answer normalization|exercises the conditional catalogue controls through the saved record|follows persisted catalogue settings into the consuming service|reveals saved progressive and backfill cards in Chromium)$

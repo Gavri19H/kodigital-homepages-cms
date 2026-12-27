@@ -415,6 +415,29 @@ describeDb("frame routes — GET/PUT /funnels/:id/frame (04 §4.8)", () => {
     expect(funnelColumn(h, seed.funnelId, "frame_config_json")).toContain("New tagline");
   });
 
+  it("PUT rejects invalid frame item looks without writing either column or bumping the version", async () => {
+    const h = newHarness();
+    const seed = await seedQuote(h);
+    const snapshot = () => [funnelColumn(h, seed.funnelId, "frame_config_json"), funnelColumn(h, seed.funnelId, "theme_json"),
+      variantVersion(h, seed.controlPublicId)];
+    const before = snapshot();
+    for (const [group, message] of [
+      [{ brand_logos: { enabled: true, layout: "row", items: [{ media_id: "logo", size: "xl" }] } },
+        "A brand-logo size must be one of: Small, Medium, Large."],
+      [{ images: [{ id: "image", media_id: "image", slot: "above_section", size: "xl" }] },
+        "An image size must be one of: Small, Medium, Large."],
+      [{ free_text: [{ id: "text", slot: "above_section", blocks: [{ type: "paragraph", text: "Hello" }], align: "top" }] },
+        "A free-text alignment must be one of: left, center, right."],
+    ] as const) {
+      const put = await admin.request(`${API}/funnels/${seed.funnelPublicId}/frame`,
+        jsonInit("PUT", { frame_config_json: { version: 1, ...group } }), h.env);
+      expect(put.status).toBe(400);
+      const body = await put.json() as { problems: Problem[] };
+      expect(body.problems).toContainEqual(expect.objectContaining({ severity: "error", message }));
+      expect(snapshot()).toEqual(before);
+    }
+  });
+
   it("PUT with a schema-invalid config → 400 + §3.6 problems; nothing persisted; no bump (14 §14.3)", async () => {
     const h = newHarness();
     const seed = await seedQuote(h);

@@ -1,3 +1,4 @@
+import { equipPanel } from "./helpers/compact-panel-dom";
 import { runInNewContext } from "node:vm";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { dynInspectorGroups } from "../src/admin/leadgen/dynamic/slots";
@@ -221,6 +222,7 @@ it("seeds the drawn looks through the Studio Add part buttons and node factory",
     status: "ok", publishable: true, required_missing_total: 0, required_mapped_total: 0, required_fields_total: 0,
   }, "", false, 0, false, [], { ...ctx, live: false });
   const document = miniDocument(`<html><body>${html}<script id="lg-section-data" type="application/json">${JSON.stringify(view)}</script></body></html>`);
+  equipPanel(document);
   // Mount the real Parts palette before Studio starts its asynchronous canvas preview.
   const firstPaint = SECTION_STUDIO_SCRIPT.indexOf("  // --- first paint");
   expect(firstPaint).toBeGreaterThan(0);

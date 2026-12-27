@@ -103,7 +103,8 @@ export function markupRecord<T>(record: T, looks: Looks | undefined, rows: reado
     // Editor read-back defers to an existing field. Here the direct look wins, so
     // give the same inverse only the type needed to select the binding's path.
     const field = shownField(row, { type: record.type }, looks);
-    if (!field || !Object.keys(field.look).some(key => isMarkup(row.role, key, looks[row.role])) || validateLook({ [row.role]: field.look }, "part").length) continue;
+    if (!field || !Object.keys(field.look).some(key => isMarkup(row.role, key, looks[row.role]))
+      || validateLook({ [row.role]: field.look }, row.binding.owner === "frame" ? "funnel" : "part").length) continue;
     const { path } = field, kept = counting(record, path, field.stored);
     if (!kept) continue;
     const { stored } = kept;

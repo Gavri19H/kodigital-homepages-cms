@@ -1,0 +1,1 @@
+^(?:renders the pre-slot quote editor byte-for-byte with an empty registry|appends the registered buttons, async panels and scripts in quote-tab order|renders a single registered tab without requiring a script or filling absent slots|duplicates in one click and sends copy_sections only for the adjacent own-screens action)$

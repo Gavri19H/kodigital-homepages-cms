@@ -304,8 +304,8 @@ describe.skipIf(!hasSnapshot)("Events it sends (walk Event plan, quote 16)", () 
     const row = ui.field(EVENTS("part-line-chart"));
     expect(row.querySelectorAll("[data-m08-event]").map(li => li.textContent)).toEqual(["paywall_section_viewed · Amplitude"]);
     expect(row.querySelectorAll("[data-m08-plan-link]").map(a => [a.textContent, a.getAttribute("href")])).toEqual([
-      ["Event plan ›", "/admin/leadgen/quotes/lgq_01M99DB8M0K7Y53H7NS2S9TE17/edit#tab=dyn-connectors"],
-      ["+ Add event", "/admin/leadgen/quotes/lgq_01M99DB8M0K7Y53H7NS2S9TE17/edit#tab=dyn-connectors"],
+      ["Event plan ›", "/admin/leadgen/quotes/" + quote.public_id + "/edit?screen=scr-event-plan#tab=dyn-connectors"],
+      ["+ Add event", "/admin/leadgen/quotes/" + quote.public_id + "/edit?screen=scr-event-plan#tab=dyn-connectors"],
     ]);
     expect(ui.inspector.collect(node)).toEqual({ record: node, changed: false });
     expect(ui.inspector.collectOwners()).toEqual([]);
@@ -326,7 +326,7 @@ describe.skipIf(!hasSnapshot)("Events it sends (walk Event plan, quote 16)", () 
     const row = ui.field(EVENTS("part-scale"));
     expect(row.querySelectorAll("[data-m08-event]")).toHaveLength(0);
     expect(row.querySelector("[data-m08-event-note]")!.textContent).toBe("This part sends no events yet.");
-    expect(row.querySelector("[data-m08-plan-link]")!.getAttribute("href")).toBe("/admin/leadgen/quotes/" + quote.public_id + "/edit#tab=dyn-connectors");
+    expect(row.querySelector("[data-m08-plan-link]")!.getAttribute("href")).toBe("/admin/leadgen/quotes/" + quote.public_id + "/edit?screen=scr-event-plan#tab=dyn-connectors");
   });
 });
 
@@ -401,7 +401,7 @@ describe("Part links and per-part event readouts never edit a screen", () => {
     ui.reveal(EVENTS(entry));
     await settle();
     const field = ui.field(EVENTS(entry));
-    expect(field.querySelector("a")?.getAttribute("href")).toBe("/admin/leadgen/quotes/lgq_local/edit#tab=dyn-connectors");
+    expect(field.querySelector("a")?.getAttribute("href")).toBe("/admin/leadgen/quotes/lgq_local/edit?screen=scr-event-plan#tab=dyn-connectors");
     if (entry === "part-ring-loader" || entry === "part-loading-steps") {
       expect(ui.field(entry + "/action/pause-and-ask").querySelector("a")?.getAttribute("href"))
         .toBe("/admin/leadgen/quotes/lgq_local/edit#tab=dyn-popups");

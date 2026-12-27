@@ -1,3 +1,4 @@
+import { openParents } from "./helpers/part-style";
 // P07 M3 (WI-37, WI-13): every setting of a panel can be reached, and the panel comes to rest. In the real Studio, at 1280 and 390.
 // Source: reviews/P07-M3-e90b264f.md, blockers 1 and 2. On 4192a550 (P07 M2) both work.
 // Red on e90b264f: inspector/layout.ts counts a row whose field stands inside its label as empty and hides it, and on a Car
@@ -29,6 +30,7 @@ describe("Free text, Hide typing on: its five settings can be reached", () => {
   for (const width of [1280, 390]) it(`at ${width}`, async () => {
     await editor.open("part-free-text", width);
     await editor.tab("Content");
+    await openParents(row(editor, `${GROUP}/hide-typing`));
     const toggle = row(editor, `${GROUP}/hide-typing`).locator("input[type=checkbox]").first();
     expect(await toggle.isChecked(), "off in the fixture").toBe(false);
     await toggle.click();
@@ -58,9 +60,11 @@ describe("Car: the editor opens, its panel can be used and comes to rest", () =>
       // Asking for the year opens the setting that says which question gives the make.
       const asks = (name: string) => row(editor, "part-car/content/this-question-asks-for").locator("button", { hasText: name });
       const make = row(editor, "part-car/content/the-make-comes-from").locator("select").first();
+      await openParents(asks("Make"));
       expect(await asks("Make").getAttribute("aria-pressed")).toBe("true");
       expect(await make.isVisible(), "closed while the question asks for the make").toBe(false);
       await asks("Year").click();
+      await openParents(make);
       await make.waitFor();
       expect(await asks("Year").getAttribute("aria-pressed")).toBe("true");
       expect(await make.isEnabled()).toBe(true);
@@ -91,32 +95,35 @@ describe("A row of buttons keeps one form when its words just fit", () => {
   for (const width of [1280, 390]) it(`at ${width}`, async () => {
     await editor.open("part-headline", width);
     await editor.tab("Style");
-    const joined = editor.page.locator('[data-insp-entry]:not([hidden]) [data-insp-form="joined"]').filter({ visible: true }).first();
+    const joined = editor.page.locator('[data-look-preset="part-headline/style/size"] [data-insp-form="joined"]').filter({ visible: true }).first();
     await joined.waitFor({ timeout: 5_000 });
     const seen = await within(30_000, "the joined row", joined.evaluate(async (group: any) => {
       const page = globalThis as any, wait = (ms: number) => new Promise(done => setTimeout(done, ms));
       const buttons = [...group.children].filter((b: any) => b.matches("button[aria-pressed]") && page.getComputedStyle(b).display !== "none");
-      // What the words need as a joined row, by the rule of inspector/layout.ts: 8 px a button, 1 px border on each side.
+      // What the words need as a joined row, by the rule of inspector/layout.ts: 6 px each side, one dividing line and two outer borders.
       const pen = page.document.createElement("canvas").getContext("2d");
-      pen.font = `600 10.5px ${page.getComputedStyle(buttons[0]).fontFamily}`;
-      const need = Math.ceil(buttons.reduce((sum: number, b: any) => sum + pen.measureText(b.textContent.trim()).width + 8, 2));
+      pen.font = "600 10.5px Inter, sans-serif";
+      const need = buttons.reduce((sum: number, b: any) => sum + Math.ceil(pen.measureText(b.textContent.trim()).width) + 13, 1);
       let n = 0;
       new page.MutationObserver((list: unknown[]) => { n += list.length; }).observe(group, { attributes: true, attributeFilter: ["data-insp-form"] });
       const out: { spare: number; is: number; changes: number; form: string }[] = [];
+      // The bar has a 100% flex basis. Size the preset that supplies its line.
+      const holder = group.closest("[data-look-preset]");
+      const previousStyle = holder.style.cssText;
       for (const spare of [-1, 0, 1, 2, 3]) {
-        group.style.width = `${need + spare}px`;
+        holder.style.setProperty("width", `${need + spare}px`, "important");
         await wait(500);
         n = 0;
         await wait(1_000);
         out.push({ spare, is: group.offsetWidth - need, changes: n, form: group.getAttribute("data-insp-form") });
       }
-      group.style.width = "";
+      holder.style.cssText = previousStyle;
       return out;
     }));
     expect(seen.map(s => s.is), "the row has the width that was set").toEqual([-1, 0, 1, 2, 3]);
     expect(seen.filter(s => s.changes > 1), "still changing its form after half a second").toEqual([]);
     // The widths reach from one form to the other, or nothing was tried.
-    expect([seen[0]!.form, seen[4]!.form]).toEqual(["chips", "joined"]);
+    expect([seen[0]!.form, seen[4]!.form]).toEqual(["list", "joined"]);
     expect(editor.errors).toEqual([]);
   }, 60_000);
 });

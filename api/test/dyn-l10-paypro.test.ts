@@ -130,6 +130,18 @@ describe("PayPro account handlers", () => {
     return { body, url: new URL(body.checkoutUrl) };
   }
 
+  async function expectTestDenied(extra: Record<string, unknown> = {}) {
+    const start = calls.length;
+    const response = await mint(extra);
+    expect(response.status).toBe(403);
+    const body = await response.json();
+    expect(body).toMatchObject({ error: { code: "PAYPRO_TEST_ACCESS_DENIED" } });
+    expect(body).not.toHaveProperty("checkoutUrl");
+    expect(calls.slice(start).map(call => [call.method, call.url])).toEqual([
+      ["GET", account + "/users/profile"], ["GET", statusUrl],
+    ]);
+  }
+
   beforeEach(async () => {
     sqlite = createDb("0090");
     geo = { country: "US", regionCode: "NY" };
@@ -211,7 +223,7 @@ describe("PayPro account handlers", () => {
     expect(await getAttempt(env.DB, attempt)).toMatchObject({ mode: "live", status: "pending" });
   });
 
-  it.each([false, true])("F6 applies the public L8 offer selection at mint for an allowlisted account (forced: %s)", async forced => {
+  it.each([false, true])("F6 admits only unforced public L8 Test selections for a listed buyer (forced: %s)", async forced => {
     const saved = await createProductOffer(env.DB, {
       name: "Test member checkout", provider: "paypro", mode: "test", settings: DEFAULT_OFFER_SETTINGS,
       payment_settings: { identity: "app_account", app_api_base: account, test_user_ids: [profile.id] },
@@ -232,33 +244,36 @@ describe("PayPro account handlers", () => {
     if (selection.status !== 200) throw new Error("Expected a resolved PayPro offer");
     expect(selection.body.arm).toBe(forced ? "forced" : "fixed");
     read.mockImplementationOnce(readPaymentOffer);
-    const { body, url } = await checkout({ ticket: selection.body.ticket, offer_id: id, product_id: saved.products[0]!.id });
-    expect(body.testMode).toBe(!forced);
-    expect(url.searchParams.get("secret-key")).toBe(forced ? null : testKey);
-    expect(url.searchParams.get("use-test-mode")).toBe(forced ? null : "true");
+    const input = { ticket: selection.body.ticket, offer_id: id, product_id: saved.products[0]!.id };
+    if (forced) return expectTestDenied(input);
+    const { body, url } = await checkout(input);
+    expect(body.testMode).toBe(true);
+    expect(url.searchParams.get("secret-key")).toBe(testKey);
+    expect(url.searchParams.get("use-test-mode")).toBe("true");
   });
 
   it.each([
-    ["no list", undefined, { f: false }, false],
-    ["a different verified account", ["untrusted"], { f: false }, false],
-    ["a different case", [profile.id.toLowerCase()], { f: false }, false],
-    ["a forced selection", [profile.id], { f: true }, false],
-    ["a legacy ticket", [profile.id], {}, false],
-    ["a marked, unforced selection", [" " + profile.id + " "], { f: false, t: true }, true],
-  ] as const)("F6 selects PayPro mode from the signed ticket and verified profile for %s", async (_label, ids, claims, testMode) => {
+    ["no list", undefined, { f: false }],
+    ["a different verified account", ["untrusted"], { f: false }],
+    ["a different case", [profile.id.toLowerCase()], { f: false }],
+    ["a forced selection", [profile.id], { f: true }],
+    ["a legacy ticket", [profile.id], {}],
+  ] as const)("F6 refuses Test checkout with %s despite caller claims", async (_label, ids, claims) => {
     offer.payment_settings!.test_user_ids = ids && [...ids];
-    const { body, url } = await checkout({ ticket: ticket([], claims), userId: "untrusted", f: false, testMode: true });
-    expect(body.testMode).toBe(testMode);
-    expect(url.searchParams.get("use-test-mode")).toBe(testMode ? "true" : null);
-    expect(url.searchParams.get("secret-key")).toBe(testMode ? testKey : null);
+    await expectTestDenied({ ticket: ticket([], claims), userId: "untrusted", f: false, testMode: true });
   });
 
-  it("F6 keeps a forced upsell live for a verified test member", async () => {
+  it("F6 admits a marked, unforced selection for a trimmed test user ID", async () => {
+    offer.payment_settings!.test_user_ids = [" " + profile.id + " "];
+    const { body, url } = await checkout({ ticket: ticket([], { f: false, t: true }), userId: "untrusted", f: false, testMode: true });
+    expect(body.testMode).toBe(true);
+    expect(url.searchParams.get("use-test-mode")).toBe("true");
+    expect(url.searchParams.get("secret-key")).toBe(testKey);
+  });
+
+  it("F6 refuses a forced Test upsell even for a verified test member", async () => {
     status({ success: true, data: { primarySubscription: { status: "active", provider: "payproglobal" }, payproMonetaryReceipts: [] } });
-    const { body, url } = await checkout({ ticket: ticket([], { f: true }), product_id: addon, kind: "upsell" });
-    expect(body.testMode).toBe(false);
-    expect(url.searchParams.has("use-test-mode")).toBe(false);
-    expect(url.searchParams.has("secret-key")).toBe(false);
+    await expectTestDenied({ ticket: ticket([], { f: true }), product_id: addon, kind: "upsell" });
   });
 
   it("F6 rejects a malformed forced flag and a ticket with an altered decision before mint", async () => {
@@ -269,13 +284,10 @@ describe("PayPro account handlers", () => {
     expect(read).not.toHaveBeenCalled();
   });
 
-  it("F6 uses live mode if the unsuffixed test key is absent", async () => {
+  it("F6 refuses Test checkout without a mode-specific or shared secret key", async () => {
     await vaultDelete(env.DB, vaultOwner, "paypro_secret_key");
     await vaultPut(env.DB, env, vaultOwner, "paypro_secret_key_test", "unused-slot");
-    const { body, url } = await checkout();
-    expect(body.testMode).toBe(false);
-    expect(url.searchParams.has("use-test-mode")).toBe(false);
-    expect(url.searchParams.has("secret-key")).toBe(false);
+    await expectTestDenied();
   });
 
   it("F6 sends the operator's funnel source on the PayPro checkout URL", async () => {
@@ -338,9 +350,17 @@ describe("PayPro account handlers", () => {
     expect(await getAttempt(env.DB, attempt)).toBeNull();
   });
 
-  it("F6 keeps standalone primary and upsell checkouts live without a signed routing decision", async () => {
+  it("F6 refuses standalone Test primary and upsell checkouts without a signed routing decision", async () => {
     const unsigned = { ticket: undefined, couponCode: "unsigned-discount" };
-    const purchased = await checkout(unsigned);
+    await expectTestDenied(unsigned);
+    status({ success: true, data: { primarySubscription: { status: "active", provider: "payproglobal" }, payproMonetaryReceipts: [] } });
+    await expectTestDenied({ ...unsigned, product_id: addon, kind: "upsell", attempt_id: "standalone-addon" });
+  });
+
+  it("F6 omits caller coupons and test secrets and preserves upsell parameters on signed live checkouts", async () => {
+    offer.mode = "live";
+    const input = { ticket: ticket([]), couponCode: "unsigned-discount" };
+    const purchased = await checkout(input);
     expect(purchased.body.testMode).toBe(false);
     expect(purchased.url.searchParams.has("use-test-mode")).toBe(false);
     expect(purchased.url.searchParams.has("secret-key")).toBe(false);
@@ -349,7 +369,7 @@ describe("PayPro account handlers", () => {
       primarySubscription: { provider: "payproglobal", status: "active", providerOrderId: "standalone-order" },
       payproMonetaryReceipts: [{ attemptId: attempt, orderId: "standalone-order", applied: true, at: new Date().toISOString() }],
     } });
-    const additional = await checkout({ ...unsigned, product_id: addon, kind: "upsell", attempt_id: "standalone-addon" });
+    const additional = await checkout({ ...input, product_id: addon, kind: "upsell", attempt_id: "standalone-addon" });
     expect(Object.fromEntries(additional.url.searchParams)).toMatchObject({
       "x-kind": "upsell", "x-variant": "sleep", "x-userId": profile.id, "x-attemptId": "standalone-addon",
     });
@@ -394,6 +414,7 @@ describe("PayPro account handlers", () => {
   });
 
   it("allows one open feature checkout across two tabs and overlapping products, leaving coaching and other buyers independent", async () => {
+    offer.payment_settings!.test_user_ids = [profile.id, "BuyerTwo"];
     const bundle = { ...offer.products[1]!, id: "bundle", paypro_variant: "bundle" };
     const coaching = { ...offer.products[1]!, id: "coaching", addon_route: "special" as const };
     offer.products.push(bundle, coaching);

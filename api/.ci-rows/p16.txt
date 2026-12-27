@@ -1,0 +1,1 @@
+^(?:v2\.4 markup offers(?: > | )restricts the three offers and retains the full v2 key inventory|v2\.4 markup offers(?: > | )parses all widths, validates every choice by role and leaves markup out of CSS|v2\.4 markup offers(?: > | )checks real destinations and makes strict I5 identify every prohibited role)$

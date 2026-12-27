@@ -100,7 +100,7 @@ async function mount(f: Fixture) {
   };
   const confirm = vi.fn((_message: string) => true);
   runInNewContext(outline.script, {
-    window: { confirm, location: { search: "?quote_id=" + f.quote.public_id },
+    window: { addEventListener() {}, confirm, location: { search: "?quote_id=" + f.quote.public_id },
       __LG_INSPECTOR__: { module: (_name: string, impl: { mount(root: MiniNode, bridge: typeof studio): void }) => impl.mount(root, studio) } },
     document, fetch, TextEncoder, URLSearchParams, crypto, setTimeout() {}, clearTimeout() {},
   });

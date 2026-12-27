@@ -4,6 +4,7 @@
 // "a gap" = at least 4 pixels between the field's lower edge and the button's upper edge.
 import { afterAll, beforeAll, describe, it } from "vitest";
 import { EDITOR, button, field, go, next, openStage, press, put, run, seen, until, words, type Case, type Page, type Stage } from "./helpers/t39-stage";
+import { openPlace } from "./helpers/quote-tabs";
 
 let s: Stage, q: Awaited<ReturnType<Stage["funnel"]>>, start: string;
 const T = 120_000, ONE = "https://one.test/lg/walk", TWO = "https://two.test/lg";
@@ -43,7 +44,7 @@ async function copiedBeside(p: Page, urls: string[]) {
 }
 async function openFlow(p: Page, url: string) {
   await go(p, url);
-  await until(p, button(p, "Make a test link"), () => press(p, "Flow"));
+  await until(p, button(p, "Make a test link"), () => url.includes("inspector=1") ? press(p, "Flow") : openPlace(p, "dyn-flow"));
 }
 async function makeLinks(p: Page) {
   await press(p, "Make a test link");

@@ -1,0 +1,1 @@
+^(?:v2 role additions \(CR-S2-33\)(?: > | )appends the seven roles and owners after slot in the approved order|v2 role additions \(CR-S2-33\)(?: > | )uses each named file exactly once in shape and registry order|v2 role additions \(CR-S2-33\)(?: > | )keeps G1, states, phases and 255 values while expanding the preceding role in all widths)$
