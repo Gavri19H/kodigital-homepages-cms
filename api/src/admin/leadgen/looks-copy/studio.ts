@@ -497,8 +497,11 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
         reset.type = "button";
         reset.setAttribute("data-look-reset", "");
         reset.addEventListener("click", () => {
-          // At time is its start and its seconds: one without the other would say the same again.
-          if (!index && ["show", "delay"].includes(motion.start) && (values[delay] ?? pending()?.edits[delay]) != null) edit(delay, null);
+          // A wait left behind with no start of its own would read At time, which nobody chose: it goes along.
+          const waiting = pending()?.edits;
+          const left = resolvedMotion(node, role, values, desktop, { ...waiting, [start]: null });
+          if (!index && ["show", "delay"].includes(left?.start ?? "show") &&
+            (waiting && Object.hasOwn(waiting, delay) ? waiting[delay] : values[delay]) != null) edit(delay, null);
           edit(key, null);
           if (host.isConnected) drawTiming();
         });
