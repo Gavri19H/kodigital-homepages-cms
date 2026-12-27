@@ -82,6 +82,16 @@ async function formRules(page: Page, screen: Screen): Promise<Finding[]> {
       if (key && !e.matches('input[type=radio]')) group.push(key);
     }
     const common = ${JSON.stringify(screen)};
+    if (common === 'offer-plan-more') {
+      const summary = roots[0] && all(roots[0], 'details[open] > summary').find(e => text(e) === 'More');
+      const first = summary && all(summary.parentElement, '.form-label').find(e => !summary.contains(e));
+      if (!first) problem('Look', 'Missing open More or its first visible label on the first product');
+      else {
+        const gap = rect(first).top - rect(summary).bottom;
+        if (Math.abs(gap - 9) > 0.6)
+          problem('Look', 'Gap below More to '+text(first)+' is '+gap+'px, expected 9px ± 0.6px');
+      }
+    }
     const needed = common === 'offer-plan-more'
       ? ['Billing period','Period unit','(Provider |Stripe )?(price|product) (or product )?ID','App plan ID']
       : ['Offer name','Provider','Mode','Product name','Kind','Add-on','Regular price','First price','More'];
@@ -140,14 +150,56 @@ async function design(page: Page, screen: Screen, state = "") {
   const name = (rule: string) => `Design ${rule} ${file} ${width}`;
   const where = file + " " + width + " ";
   await page.evaluate("document.fonts.ready.then(() => window.scrollTo({top:0,behavior:'instant'}))");
+  await saveButton(page).scrollIntoViewIfNeeded({ timeout: 6000 });
+  await page.waitForFunction(`(async () => {
+    const save = [...document.querySelectorAll('button[data-insp-host-save]')].find(e => e.checkVisibility());
+    if (!save) return false;
+    const before = save.getBoundingClientRect();
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const after = save.getBoundingClientRect();
+    return after.top >= 0 && after.bottom <= innerHeight && after.top === before.top &&
+      after.left === before.left && window.scrollY === 0;
+  })()`, undefined, { timeout: 6000 });
   await paint(page);
   const root = await page.locator("[data-builder]:visible").count() ? "[data-builder]" : "body";
   // Offer tabs have their own names. Only the one-row test applies here.
   const tabs = (await page.locator(root + " [role=tab]:visible").allTextContents()).map(s => s.trim());
   const region = { root, tables: true, panelSpacing: true, tabs };
   const findings = [...await judge(page, region), ...await formRules(page, screen)];
+  if (state === "many") {
+    for (const [label, control] of [["Save", saveButton(page)], ["Offer name", offerName(page)]] as const) {
+      const box = await control.boundingBox();
+      if (!box || box.y < 0 || box.y + box.height > page.viewportSize()!.height)
+        findings.push({ rule: "Minimal", says: label + " outside the picture: " + JSON.stringify(box) });
+    }
+  }
   await picture(page, file).catch(error => findings.push({ rule: "Look", says: String(error) }));
   for (const rule of rules) check(findings.filter(f => f.rule === rule), [], name(rule));
+  if (screen === "offer-plan-more") {
+    const fault = "set first More summary margin-bottom to 2px";
+    const summary = await plans(page).first().locator("details[open] > summary:visible")
+      .filter({ hasText: /^\s*More\s*$/ }).first().elementHandle();
+    if (!summary) throw new Error(name("Look") + " missing open More on the first product");
+    const original = await summary.getAttribute("style");
+    try {
+      await summary.evaluate(el => {
+        el.style.setProperty("transition", "none", "important");
+        el.style.setProperty("margin-bottom", "2px", "important");
+      });
+      await paint(page);
+      const red = (await formRules(page, screen)).find(f => f.rule === "Look" &&
+        f.says.startsWith("Gap below More to ") && !findings.some(old => old.says === f.says));
+      if (red) noteBreak("Look", where + fault, red.says);
+      check(!!red, true, name("Look") + " missed " + fault);
+    } finally {
+      await summary.evaluate((el, style) => {
+        if (style === null) el.removeAttribute("style");
+        else el.setAttribute("style", style);
+      }, original);
+      await summary.dispose();
+      await paint(page);
+    }
+  }
   for (const [rule, fault, html, style] of [
     ["Words","four word label","<label>Choose this price again</label>",""],
     ["Controls","native slider","<input type=range>",""],
