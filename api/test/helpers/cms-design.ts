@@ -54,6 +54,20 @@ function measure(o: Region): Finding[] {
 
   // Words
   const isLabel = (e: Element) => e.matches("label, legend, summary, .form-label, .lbl, [data-design=label]");
+  // A message under a box starts at the box's left edge (27 Dec: 7 px beside it, missed by eye on thirty pictures).
+  for (const e of all) {
+    if (mine(e) || !e.matches("[role=alert], [role=status], .alert, .form-error") || !(e as HTMLElement).innerText.trim()) continue;
+    const s = getComputedStyle(e);
+    if (!["", "#ffffff"].includes(hex(s.backgroundColor)) || /right|center|end/.test(s.textAlign)) continue;
+    let up = e.previousElementSibling;
+    while (up && !seen(up)) up = up.previousElementSibling;
+    const boxes = "input:not([type=hidden], [type=checkbox], [type=radio]), select, textarea";
+    const field = up && (up.matches(boxes) ? up : [...up.querySelectorAll(boxes)].find(seen));
+    if (!field) continue;
+    const line = document.createRange(); line.selectNodeContents(e);
+    const off = Math.round(line.getBoundingClientRect().left - box(field).left);
+    if (off && Math.abs(off) < 16) say("Look", `"${(e as HTMLElement).innerText.trim().slice(0, 40)}" starts ${off} px beside its box`);
+  }
   // "when" marks a condition on a row. A column heading can use the same word.
   for (const e of all) {
     if (mine(e) || own(e).toLowerCase() !== "when" || e.closest("th, [role=columnheader], caption")) continue;
