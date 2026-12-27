@@ -115,7 +115,8 @@ it.each(["clean update", "first save with warnings"])("reopens the V2 editor aft
   const script = document.querySelectorAll("script").at(-1)!.textContent;
   const chunk = await servedWidgetChunk(document, env(db));
   const state = JSON.parse(document.getElementById("lg-section-data")!.textContent);
-  const location = { href: "", search: new URL(path, "https://cms.test").search, hash: "" }, listen = vi.fn();
+  const address = new URL(path, "https://cms.test");
+  const location = { href: address.href, search: address.search, hash: "" }, listen = vi.fn();
   const replaceState = vi.fn();
   let problems: unknown[] = [];
   const body = creating ? {
@@ -131,9 +132,12 @@ it.each(["clean update", "first save with warnings"])("reopens the V2 editor aft
     between(script, "  function cloneJson(", "  function clearChildren("),
     between(script, "  function findRefIn(", "  function breadcrumbText("),
     between(script, "  function reopenQuery()", "  // Set at boot"),
+    // Save reconciles the entire submitted tree, even on a name-only update.
+    // Only the first-save scenario needs a planted form with warnings.
+    creating ? "" : between(script, "  function collectSection()", "  function renderZeroOffersWarning()"),
     between(script, "  var saveBtn =", "  var archiveBtn ="),
   ].join("\n"), {
-    document, window: { location, history: { replaceState }, addEventListener: listen }, state, URLSearchParams,
+    document, window: { location, history: { replaceState }, addEventListener: listen, AbortSignal }, state, URL, URLSearchParams,
     selectedQuestionId: creating ? null : question.question_id, currentInspectorTab: creating ? "none" : "style",
     fetch: async (url: string, init: RequestInit) => {
       const response = await admin.request(url, init, env(db));
@@ -141,7 +145,7 @@ it.each(["clean update", "first save with warnings"])("reopens the V2 editor aft
       problems = saved.problems ?? [];
       return response;
     },
-    collectSection: () => ({ ...body }), confirmSaveMigrationLoss: () => true,
+    ...(creating && { collectSection: () => ({ ...body }) }), confirmSaveMigrationLoss: () => true,
     renderSaveProblems() {}, renderZeroOffersWarning() {}, renderDirtyIndicator() {},
     selectComponent() {}, deleteSelectedWithUndo() {}, afterModelChange() {}, computeIssues() {},
     historyReset() {}, loadOffers() {},
@@ -155,7 +159,11 @@ it.each(["clean update", "first save with warnings"])("reopens the V2 editor aft
     expect(problems.length).toBeGreaterThan(0);
     expect(state.public_id).toBe(state.creation_id);
     expect(replaceState).toHaveBeenCalledExactlyOnceWith(undefined, "", sections + "/" + state.public_id + "/edit?inspector=2");
-  } else expect(replaceState).not.toHaveBeenCalled();
+  } else {
+    expect(replaceState).not.toHaveBeenCalled();
+    expect(db.prepare("SELECT section_name FROM leadgen_sections WHERE public_id=?").get(publicId))
+      .toEqual({ section_name: body.section_name });
+  }
   const destination = new URL(location.href, "https://cms.test");
   expect(destination.pathname).toBe(`${sections}/${state.public_id}/edit`);
   expect(Object.fromEntries(destination.searchParams)).toEqual(creating ? { inspector: "2" }

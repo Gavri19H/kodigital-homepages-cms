@@ -1,6 +1,7 @@
 import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { readRecentTestVisits } from "../src/admin/leadgen/dynamic/l8/test-link-handler";
+import { renderScreenNav, screenHostScript } from "../src/admin/leadgen/inspector/screen-host";
 import { buildChecklistHost } from "../src/admin/leadgen/inspector/widgets/build-checklist";
 import admin from "../src/admin/router";
 import type { Env } from "../src/env";
@@ -155,9 +156,12 @@ it.each(["marked", "normal", "invalid"])("records the visible offer only on the 
   expect(await get(visitsPath(quote) + "?summary=1")).toEqual({ last_reached_offer_at: nowSec });
 
   const checklist = buildChecklistHost(quote.public_id);
-  const document = miniDocument(checklist.html);
-  runInNewContext(checklist.script, { document, window: {}, URL,
+  // The V2 quote page mounts its screen host after the checklist, before the summary resolves.
+  const document = miniDocument(checklist.html + renderScreenNav(["scr-build-path"]));
+  const inspector = { populate: vi.fn() };
+  runInNewContext(checklist.script + screenHostScript(false), { document, window: { __LG_INSPECTOR__: inspector }, URL,
     fetch: (url: string, init: RequestInit) => admin.request(url, init, bindings) });
+  expect(inspector.populate).toHaveBeenCalledWith("scr-build-path", {}, { owner: "screen" });
   const step = document.querySelector('[data-checklist-step="7"]')!;
   await vi.waitFor(() => expect(step.getAttribute("data-status")).toBe("done"));
   expect(step.textContent).toContain("Offer reached " + now.toUTCString().slice(5, 22) + " GMT");

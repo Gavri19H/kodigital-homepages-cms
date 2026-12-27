@@ -9,18 +9,21 @@ export function equipPanel(document: ReturnType<typeof miniDocument>) {
       parent.childNodes.splice(next ? parent.childNodes.indexOf(next) : parent.childNodes.length, 0, child);
       return child;
     }
-    if (el.tagName === "SELECT") Object.defineProperty(el, "options", { get: () => el.querySelectorAll("option") });
     return Object.assign(el, {
-      replaceChildren(...children: MiniNode[]) {
-        el.textContent = "";
-        for (const child of children) el.appendChild(child);
-      },
       before: (child: MiniNode) => insert(el.parentNode!, child, el),
-      after: (child: MiniNode) => insert(el.parentNode!, child, el.parentNode!.childNodes[el.parentNode!.childNodes.indexOf(el) + 1] ?? null),
       insertBefore: (child: MiniNode, next: MiniNode | null) => insert(el, child, next),
     });
   }
   document.querySelectorAll("*").forEach(equip);
   const create = document.createElement;
   document.createElement = tag => equip(create(tag));
+}
+
+// These VMs run the initial Studio layout at a fixed desktop width. No
+// resize or deferred layout pass is scheduled during synchronous collection.
+export const matchMedia = (media: string) => Object.assign(new EventTarget(), { media, matches: false });
+export class MutationObserver {
+  observe() {}
+  disconnect() {}
+  takeRecords() { return []; }
 }

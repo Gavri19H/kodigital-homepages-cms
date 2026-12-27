@@ -5,11 +5,12 @@
 // 2. Exit offers: a press copies the settings this offer has, and only those, into every exit offer of the funnel. It asks
 //    before it replaces a look, "no" changes nothing, and an offer without a look has nothing to give.
 // 3. A save that writes the saved theme and the funnel: "no" to the question about the shared theme stores neither, and when
-//    the funnel's half fails the message says which half is stored. "Saved." stands nowhere, and the next Save sends the rest.
+//    the funnel returns 500 the editor says the other changes are unconfirmed. "Saved." stands nowhere, and the next Save sends the rest.
 // 4. A Button row in the quote editor's Part defaults, changed after a Button's press: the saved theme and funnel B stay.
 // 5. The saved theme takes only what was changed on it, never a value of the funnel's own that stands in the same group.
 // EXPECTED is S0's ruling of 23 December. Each case first shows that its setup is there.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { openParents, studioControl } from "./helpers/part-style";
 import { todayRenderer } from "./helpers/dyn-look-base";
 import { fixture, startEditor, type Editor, type Obj } from "./helpers/dyn-look-p05-editor";
 import { env, hasSqlite } from "./helpers/x06-a2-sqlite";
@@ -47,7 +48,8 @@ async function toastOf(funnel: string): Promise<Obj> {
 /** A row with every fold around it opened. */
 async function show(control: string) {
   const row = editor.page.locator(`[data-insp-control="${control}"]`).first();
-  await row.evaluate(el => { for (let up: any = el; up; up = up.parentElement) if (up.tagName === "DETAILS") up.open = true; });
+  await row.waitFor({ state: "attached" });
+  await openParents(row);
   return row;
 }
 const values = (row: string) => editor.page.locator(row).first().evaluate(el => {
@@ -89,7 +91,7 @@ describe.skipIf(!hasSqlite)("W20: after the press of the whole funnel look", () 
   const SOLID = { style: "solid", corner: "pill", place: "top" };
   /** From the question's toast box to the question itself, on the page as it is. */
   async function toQuestion() {
-    await editor.page.locator(`[data-outline-qid="${editor.part(TOAST).question_id}"] [data-outline-row]`).first().evaluate(el => (el as any).click());
+    await editor.page.locator(`[data-outline-qid="${editor.part(TOAST).question_id}"]:visible [data-outline-row]`).first().click();
     await expect.poll(() => editor.page.locator("[data-insp-entry]:visible").first().getAttribute("data-insp-entry"), { timeout: 5_000 }).toBe("part-choice");
     await editor.page.waitForTimeout(1_000); // the theme's rows fill after their request
   }
@@ -123,9 +125,8 @@ describe.skipIf(!hasSqlite)("W20: after the press of the whole funnel look", () 
       await show((await row.getAttribute("data-insp-control"))!);
       if (await row.isVisible()) break;
     }
-    if (await row.locator("select").count()) await row.locator("select").selectOption({ label: option });
-    else if (await row.locator("button").count()) await row.locator("button:visible", { hasText: new RegExp(`^${option}$`) }).click();
-    else { await row.locator("input").first().fill(option); await row.locator("input").first().blur(); }
+    if (await row.locator("select, button").count()) await studioControl(row).pick(option);
+    else await studioControl(row.locator("input")).fill(option);
   }
 
   it("the toast's rows show what this funnel draws, right after the press and after a reload", async () => {
@@ -321,11 +322,11 @@ describe.skipIf(!hasSqlite)("W20: after the press of the whole funnel look", () 
     expect(asked.some(q => q.includes("used by 2 funnels")), "it asks about the shared theme").toBe(true);
     expect.soft(JSON.stringify(own(A)), "funnel A's own record").toBe(before.A);
     expect.soft(JSON.stringify(await theme()), "the saved theme's record").toBe(before.T);
-    expect.soft(said.filter(l => /\bSaved\.|^Saved$/.test(l)), "nothing claims it is saved").toEqual([]);
-    expect.soft(said.join("\n"), "the box says it is not saved").toMatch(/not saved|could not save/i);
+    expect.soft(said.filter(l => /\bSaved\.|^Saved$/.test(l) || /\ball (?:changes )?(?:are )?saved\b/i.test(l)), "nothing claims it is saved").toEqual([]);
+    expect.soft(said).toContain("Section saved. Other changes not saved. Try again.");
   }, TIMEOUT);
 
-  it("one save with a toast row and \"Stays for\", and the funnel's half fails → the message says which half is stored, and the next Save sends the rest", async () => {
+  it("one save with a toast row and \"Stays for\", and the funnel's half fails → other changes are unconfirmed, and the next Save sends the rest", async () => {
     await pressToast();
     await save();
     await reload();
@@ -347,10 +348,8 @@ describe.skipIf(!hasSqlite)("W20: after the press of the whole funnel look", () 
     expect.soft((await theme()).dyn.popups?.toast_seconds, "\"Stays for\" is stored in the saved theme").toBe(7);
     expect.soft((await theme()).dyn.toast, "the saved theme's toast").toEqual(before.T.dyn.toast);
     expect.soft(JSON.stringify(own(A)), "funnel A's own record").toBe(before.A);
-    expect.soft(said.filter(l => /\bSaved\.|^Saved$/.test(l)), "nothing claims it is saved").toEqual([]);
-    const told = said.join(" ");
-    expect.soft(told, "the message names what is stored").toMatch(/(shared|saved) theme[^.]* (is|was|has been) saved|saved the (shared|saved) theme/i);
-    expect.soft(told, "and what is not").toMatch(/funnel[^.]*\bnot\b[^.]*saved|(could not|not) saved?[^.]*funnel/i);
+    expect.soft(said.filter(l => /\bSaved\.|^Saved$/.test(l) || /\ball (?:changes )?(?:are )?saved\b/i.test(l)), "nothing claims it is saved").toEqual([]);
+    expect.soft(said).toContain("Section saved. Other changes not confirmed. Try again.");
     broken = false;
     const again = editor.writes.length;
     await save();

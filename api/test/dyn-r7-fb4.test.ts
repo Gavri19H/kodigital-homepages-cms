@@ -1,3 +1,4 @@
+import { studioControl } from "./helpers/part-style";
 import { plant, savedPart } from "./helpers/t118-repair";
 import { picture } from "./helpers/cms-design";
 import { existsSync, readFileSync } from "node:fs";
@@ -300,13 +301,12 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
     const legal = { type: "LegalNote", question_id: "notice", props: { html: "Citation",
       dyn: { stick: { to: "bottom" }, text_look: { align: "center" } } } };
     const confirm = await walkFitStyle(126, legal);
-    const field = control("part-legal/style/position");
-    const position = () => field.locator('[aria-pressed="true"]').innerText();
-    expect(await position()).toBe("At the bottom of the screen");
-    await field.locator('[data-insp-option="After the parts"]').click();
+    const position = studioControl(control("part-legal/style/position"));
+    expect(await position.selected()).toEqual(["At the bottom of the screen"]);
+    await position.pick("After the parts");
     const saved = await confirm();
     expect(saved.props).toEqual({ html: "Citation", dyn: { text_look: { align: "center" } } });
-    expect(await position()).toBe("After the parts");
+    expect(await position.selected()).toEqual(["After the parts"]);
   }, 30000);
 
   it("WF 05 keeps circle list picture sizes and minimum height after the confirmed live save and reload", async () => {
@@ -323,13 +323,17 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
     const values = { "minimum-answer-height": "96", "side-picture-width": "100", "side-picture-height": "92" };
     const input = (key: string) => control("part-multi-select/style/" + key).locator("input");
     for (const [key, value] of Object.entries(values)) {
-      expect(await input(key).inputValue()).toBe("");
-      await input(key).fill(value);
-      await input(key).press("Tab");
+      const box = await studioControl(input(key)).reveal();
+      expect(await box.inputValue()).toBe("");
+      await box.fill(value);
+      await box.press("Tab");
     }
     const saved = await confirm();
     expect(saved.props?.dyn).toEqual({ ...dyn, choice_look: { ...look, min_height: 96, picture_width: 100, picture_height: 92 } });
-    for (const [key, value] of Object.entries(values)) expect(await input(key).inputValue()).toBe(value);
+    for (const [key, value] of Object.entries(values)) {
+      const box = await studioControl(input(key)).reveal();
+      expect(await box.inputValue()).toBe(value);
+    }
   }, 30000);
 
   it.each(["palette", "group"])("shows the live Walk P1 Card confirmation from %s", async source => {
@@ -414,11 +418,13 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
     await rail("Add");
     await tile("text").click();
     await tab("Style");
-    const field = control("part-text/style/alignment");
+    const field = page.locator('[data-look-preset="part-text/style/alignment"] [data-look-control="chips"]');
+    const alignment = studioControl(field);
+    await alignment.reveal();
     expect(await field.isVisible()).toBe(true);
-    expect(await field.locator('[aria-pressed="true"]').allTextContents()).toEqual(["Inherit"]);
-    await field.locator('[data-insp-option="Centre"]').click();
-    expect(await field.locator('[aria-pressed="true"]').textContent()).toContain("Centre");
+    expect(await alignment.selected()).toEqual(["Inherit"]);
+    await alignment.pick("Centre");
+    expect(await alignment.selected()).toEqual(["Centre"]);
     await save();
     // "Each value is stored once" (CONTRACT section 6 rule 2; look/write-through.ts): Save moves the choice to the
     // part's look and empties the old field.
@@ -428,7 +434,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
     // Reopened after the reload, the panel still shows the choice and nothing waits to be saved.
     await row(1).locator("[data-outline-row]").first().click();
     await tab("Style");
-    expect(await field.locator('[aria-pressed="true"]').allTextContents()).toEqual(["Centre"]);
+    expect(await alignment.selected()).toEqual(["Centre"]);
     expect(await page.locator("#lg-section-save").isDisabled()).toBe(true);
     // The visitor page of quote 16's funnel, from the saved rows. Its scripts are left out: only the drawing counts.
     const one = (sql: string, ...args: number[]) => db.prepare(sql).get(...args) as Record<string, unknown>;
@@ -513,14 +519,18 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
     await pressStars();
     await tab("Style");
     const field = control("part-rating/style/star-colour");
-    expect(await field.locator("[data-insp-own] summary").isVisible()).toBe(true);
-    await field.locator("[data-insp-own] summary").click();
-    await field.locator("[data-insp-hex]").fill("#FFCC00");
-    expect(await field.locator("select").inputValue()).toBe("own_ffcc00");
+    const mode = studioControl(field.locator('[role="group"]:has([data-p10-mode="custom"])'));
+    await mode.pick("Pick a theme colour");
+    const hex = field.locator("[data-insp-hex]");
+    await studioControl(hex).reveal();
+    expect(await hex.isVisible()).toBe(true);
+    await hex.fill("#FFCC00");
+    expect(await field.locator("[data-p10-rating-colour]").inputValue()).toBe("own_ffcc00");
     await save();
     await pressStars();
     await tab("Style");
-    expect(await field.locator("[data-insp-hex]").inputValue()).toBe("#FFCC00");
+    await studioControl(hex).reveal();
+    expect(await hex.inputValue()).toBe("#FFCC00");
   }, 30000);
 
   it("offers both exercise icons on a new icon list", async () => {
@@ -532,10 +542,10 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
       if (await items.locator("[data-p05-item]").count() <= i) await items.locator("[data-p05-add-item]").click();
       const item = items.locator("[data-p05-item]").nth(i);
       await item.getByLabel("Title", { exact: true }).fill(name);
-      await item.getByLabel("Icon type").selectOption("icon");
-      const icons = item.getByLabel("Icon", { exact: true });
+      await studioControl(item.locator('select[aria-label="Icon type"]')).select("icon");
+      const icons = item.locator('select[aria-label="Icon"]');
       expect(await icons.locator("option").allTextContents()).toContain(name);
-      await icons.selectOption(name);
+      await studioControl(icons).select(name);
     }
     await save();
     const list = stored(103).find(node => node.type === "TextBlock" && toPublicComponent(node).dyn?.icon_list)!;

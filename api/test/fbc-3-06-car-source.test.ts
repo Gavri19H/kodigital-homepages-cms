@@ -12,7 +12,7 @@ import type { VehicleLinkField } from "../src/admin/leadgen/vehicles-handlers";
 import * as vehicleStore from "../src/leadgen/vehicles/store";
 import { flattenComponents, validateSectionContent, type LeadgenComponentNode, type LeadgenSectionContent } from "../src/public/leadgen/components/content-schema";
 import { miniDocument } from "./helpers/mini-dom";
-import { equipPanel } from "./helpers/compact-panel-dom";
+import { equipPanel, matchMedia, MutationObserver } from "./helpers/compact-panel-dom";
 import { call, createDb, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 // contract K5a-01, L3-INT6-1. Studio validates the answer order seeded on new Buttons.
@@ -82,8 +82,8 @@ function openStudio(view: StudioSectionView, fields: VehicleLinkField[] = []) {
   expect(firstPaint).toBeGreaterThan(0);
   const island: StudioIsland = runInNewContext(SECTION_STUDIO_SCRIPT.slice(0, firstPaint)
     + "return { api: inspectorApi, collectSection: collectSection }; }());", {
-    document, fetch, URLSearchParams, Event, window: { location: { search: "?inspector=2" }, addEventListener() {},
-      matchMedia: (media: string) => Object.assign(new EventTarget(), { media, matches: false }) },
+    document, fetch, URLSearchParams, Event, MutationObserver,
+    window: { location: { search: "?inspector=2" }, addEventListener() {}, matchMedia },
     setTimeout() {}, clearTimeout() {},
   });
   function sourceSlot(entry: string) {

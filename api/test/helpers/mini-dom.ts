@@ -76,6 +76,9 @@ export class MiniNode {
     this.tagName = tag.toUpperCase();
     this.nodeType = nodeType;
     this.creatingDocument = ownerDocument;
+    if (this.tagName === "SELECT" && !("options" in this)) {
+      Object.defineProperty(this, "options", { configurable: true, get: () => this.querySelectorAll("option") });
+    }
     if (this.tagName === "TEMPLATE") this.content = new MiniNode("#fragment", 11, ownerDocument);
   }
 
@@ -449,6 +452,24 @@ const nodeProperties = Object.fromEntries(["attrs", "childNodes", "parentNode"].
 // The VM uses this prototype method. Some fixture subclasses supply their own
 // replaceChild (including a void-returning one), so keep their base type open.
 const parentMethods = {
+  insertAdjacentElement(this: MiniNode, position: "beforebegin" | "afterbegin" | "beforeend" | "afterend", child: MiniNode): MiniNode | null {
+    const parent = position === "afterbegin" || position === "beforeend" ? this : this.parentNode;
+    if (!parent) return null;
+    if (child === this && parent !== this) return child;
+    child.parentNode?.removeChild(child);
+    const at = position === "afterbegin" ? 0 : position === "beforeend" ? parent.childNodes.length
+      : parent.childNodes.indexOf(this) + (position === "afterend" ? 1 : 0);
+    parent.childNodes.splice(at, 0, child);
+    child.parentNode = parent;
+    return child;
+  },
+  after(this: MiniNode, child: MiniNode): void {
+    parentMethods.insertAdjacentElement.call(this, "afterend", child);
+  },
+  replaceChildren(this: MiniNode, ...children: MiniNode[]): void {
+    this.textContent = "";
+    for (const child of children) this.appendChild(child);
+  },
   replaceChild(this: MiniNode, newChild: MiniNode, oldChild: MiniNode): MiniNode {
     if (oldChild.parentNode !== this) {
       throw new DOMException("The node to replace is not a child of this parent.", "NotFoundError");

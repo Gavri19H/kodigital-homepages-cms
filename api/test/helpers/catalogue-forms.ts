@@ -292,6 +292,8 @@ function fields(id: string, b: WidgetBinding, before: Data): [string, unknown] |
     case "advanced": return ["layout.width", "s"];
     case "r6-m01": return ["design_overrides.size.height", "large"];
     case "values":
+      // The timer renders on entry, before the visitor has answered.
+      if (id === "part-timer/content/values-from-answers") return [path, { spans: { s1: { var: "ready:today" } } }];
       if (id.startsWith("fn-values-picker/")) {
         before.props.text = "Value {{v:a}}";
         const formats: Data = { timers: { var: "timer:t1", format: "mmss" },
