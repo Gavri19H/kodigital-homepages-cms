@@ -1113,7 +1113,7 @@ export async function duplicateFrameTemplateHandler(c: AdminContext): Promise<Re
   if (src === null) return c.json({ error: "Not Found" }, 404);
   // Find a free "(copy)" name (unique constraint on name).
   let name = `${src.name} (copy)`;
-  if (name.length > 60) name = `${src.name.slice(0, 54)} (copy)`;
+  if (name.length > 60) name = `${src.name.slice(0, 53)} (copy)`;
   for (let n = 2; ; n++) {
     const clash = await c.env.DB.prepare("SELECT id FROM leadgen_frame_templates WHERE name = ? LIMIT 1").bind(name).first<{ id: number }>();
     if (!clash) break;
