@@ -13,18 +13,25 @@ function partsIn(nodes: unknown, base = "components"): { path: string; node: Row
 }
 
 /** Which stored answer each sent one is: the same saved value. Answers that share a value (an empty one too) are told
- *  apart by their ID, then their label, then their order; each stored answer is taken once. */
+ *  apart by their ID, then their label, then their order; each stored answer is taken once. An answer whose saved
+ *  value changed is found by its label: one that had an ID comes first, so an emptied ID stays refused. */
 function storedAnswers(sent: unknown[], stored: unknown[]): Map<number, Row> {
   const found = new Map<number, Row>(), left = new Set(stored.filter(isRow));
+  const sameId = (a: Row, b: Row) => idOf(a) !== "" && idOf(a) === idOf(b);
+  const sameLabel = (a: Row, b: Row) => text(a.label) === text(b.label);
+  const sameValue = (a: Row, b: Row) => text(a.value) === text(b.value);
   const same: ((a: Row, b: Row) => boolean)[] = [
-    (a, b) => idOf(a) !== "" && idOf(a) === idOf(b),
-    (a, b) => text(a.label) === text(b.label),
-    () => true,
+    (a, b) => sameValue(a, b) && sameId(a, b),
+    (a, b) => sameValue(a, b) && sameLabel(a, b),
+    sameValue,
+    (a, b) => sameLabel(a, b) && sameId(a, b),
+    (a, b) => sameLabel(a, b) && idOf(b) !== "",
+    sameLabel,
   ];
   for (const fits of same) {
     sent.forEach((answer, i) => {
       if (!isRow(answer) || found.has(i)) return;
-      const before = [...left].find(old => text(old.value) === text(answer.value) && fits(answer, old));
+      const before = [...left].find(old => fits(answer, old));
       if (!before) return;
       found.set(i, before);
       left.delete(before);
