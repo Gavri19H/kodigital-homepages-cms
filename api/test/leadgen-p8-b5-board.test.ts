@@ -250,6 +250,16 @@ function pickerDom() {
   let focused: FakeNode | undefined;
   class MenuNode extends FakeNode {
     className = "";
+    classList = {
+      toggle: (name: string, force?: boolean) => {
+        const classes = new Set(this.className.split(/\s+/).filter(Boolean));
+        const enabled = force ?? !classes.has(name);
+        if (enabled) classes.add(name);
+        else classes.delete(name);
+        this.className = [...classes].join(" ");
+        return enabled;
+      },
+    };
     get children() { return this.childNodes.filter(node => node.nodeType === 1); }
     get firstElementChild() { return this.children[0] ?? null; }
     focus() { focused = this; }
@@ -367,9 +377,12 @@ function cssTokens(html: string, mediaMax: number | null): Record<string, number
 type Modality = "mouse" | "touch";
 type Landing = "source-card" | "other-card" | "funnel-column" | "void";
 interface Pt { x: number; y: number }
-interface DragElStub extends ColStub { querySelector(sel: string): null }
+interface DragElStub extends ColStub { querySelector(sel: string): { textContent: string } | null }
 function dragElStub(attrs: Record<string, string>, closestMap: Record<string, ColStub | null> = {}): DragElStub {
-  return { ...colStub(attrs, closestMap), querySelector: () => null };
+  return {
+    ...colStub(attrs, closestMap),
+    querySelector: sel => sel === ".lg-lc-meta" ? { textContent: "" } : null,
+  };
 }
 interface GestureOutcome {
   clicksOnLibCard: number;
