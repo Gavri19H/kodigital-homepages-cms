@@ -5524,8 +5524,13 @@ ${inspectorHost ? "    if (themeTableIsCurrent()) { takeThemeReply(detail); }\n 
     // The kinds and the custom styling under Look, Themes; the progress settings beside them.
     panelRow('Look', '[data-look-save],[data-lg-custom-styling-save]', function () {
       return Array.prototype.some.call(document.querySelectorAll('[data-look-save],[data-lg-custom-styling-save]'), function (save) { return !!save.unsaved && save.unsaved(); });
-    }, 'quote-area:progress', function () { return false; })
+    }, 'quote-area:progress', function () { return false; }),
+    // The step names and screens beside the canvas under Templates. The bar's Save stores them too.
+    panelRow('Progress', '[data-dyn-progress-controls]', function () { return progressBlocks('unsaved'); }, '', function () { return progressBlocks('saving'); })
   ];
+  function progressBlocks(ask) {
+    return Array.prototype.some.call(document.querySelectorAll('[data-dyn-progress-controls]'), function (block) { return !!block[ask] && block[ask](); });
+  }
   function openPanels() {
     var inspector = window.__LG_INSPECTOR__, drafts = [];
     try { drafts = inspector && inspector.collectOwners ? inspector.collectOwners().concat(inspector.unread ? inspector.unread() : []).map(function (change) { return change.owner; }) : []; } catch (error) { /* inspectorUnsaved() asks then */ }
@@ -5533,7 +5538,7 @@ ${inspectorHost ? "    if (themeTableIsCurrent()) { takeThemeReply(detail); }\n 
   }
   function panelsText(rows) {
     var saving = rows.filter(function (row) { return row.saving(); }), open = rows.filter(function (row) { return saving.indexOf(row) === -1; });
-    return (open.length ? ' Unsaved changes in ' + open.map(function (row) { return row.name; }).join(', ') + '. They have a Save of their own.' : '') +
+    return (open.length ? ' Unsaved changes in ' + open.map(function (row) { return row.name; }).join(', ') + '.' + (open.some(function (row) { return row.name !== 'Progress'; }) ? ' They have a Save of their own.' : '') : '') +
       saving.map(function (row) { return ' ' + row.name + ' is being saved.'; }).join('');
   }
   // The bar's line names no panel any more that was stored or taken back since. The dot's clock asks.

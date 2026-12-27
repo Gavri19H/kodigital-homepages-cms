@@ -2119,6 +2119,17 @@ const BUILDER_SEND = `${SAVE_FETCH}
     });
   }`;
 
+// The step blocks keep what is typed to themselves; in the funnel editor they say so when the page asks (funnel.ts panelRows).
+function tellsUnsaved(script: string | undefined): string | undefined {
+  return script?.replace("    var wasHidden = true;\n", "    block.unsaved = function () { return dirty; };\n    block.saving = function () { return busy; };\n    var wasHidden = true;\n");
+}
+// Short words for the same block; the long ones stay as the title.
+function shortProgressWords(html: string): string {
+  return html.replace(/<(legend|label) class="form-label">(<input[^>]*> )?(Hide on these screens|Hide on screens that are in no step|Count the current screen as done)</g,
+    (_all, tag: string, box: string | undefined, long: string) => `<${tag} class="form-label" title="${long}">${box ?? ""}${
+      long === "Hide on these screens" ? "Hide on" : long.startsWith("Hide") ? "Hide outside steps" : "Count current screen"}<`);
+}
+
 function templatesScript(styles: readonly DynFrameProgressStyle[], inspectorV2: boolean, builder = false): string {
   const labels = { ...PROGRESS_STYLE_LABELS, ...Object.fromEntries(styles.map(style => [style.key, style.label])) };
   const hasControls = styles.some(style => style.controlsHtml);
@@ -4266,7 +4277,7 @@ ${builder ? "" : "        dialog.querySelector('[data-tpl-ab-funnel]').textConte
     init();
   }
 }());
-${styles.map(style => style.script).filter(Boolean).join("\n;\n")}`;
+${styles.map(style => builder ? tellsUnsaved(style.script) : style.script).filter(Boolean).join("\n;\n")}`;
 }
 
 const TPL_SCRIPT = templatesScript([], false);
@@ -4298,7 +4309,7 @@ export function renderTemplatesTabPanel(isControl: boolean, answerFields: readon
   <div class="lg-tpl2-shell" id="lg-tpl-shell">
     <div class="lg-tpl2-left">${host ? renderBuilderElements() : renderElementsList()}</div>
     <div class="lg-tpl2-center">${host ? BUILDER_CANVAS : renderCanvas()}</div>
-    <div class="lg-tpl2-right">${host ? renderSettingsColumn(answerFields, styles, true).replace(/>[A-L] (?:·|&middot;) /g, ">") : renderSettingsColumn(answerFields, styles, false)}</div>
+    <div class="lg-tpl2-right">${host ? shortProgressWords(renderSettingsColumn(answerFields, styles, true)).replace(/>[A-L] (?:·|&middot;) /g, ">") : renderSettingsColumn(answerFields, styles, false)}</div>
   </div>${host ? "</div>" : ""}
   ${renderApplyDialog(!!host)}
   ${renderAbTemplatesDialog(!!host)}
