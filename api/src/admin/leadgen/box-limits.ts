@@ -24,7 +24,7 @@ export const REFUSED_BOX = String.raw`
       if (state.valueMissing) takes = 'fill this in';
       else if (box.type === 'number') {
         var range = min && max ? ' from ' + min + ' to ' + max : min ? ', ' + min + ' or more' : max ? ', ' + max + ' or less' : '';
-        if (box.step === '0.01') takes = state.stepMismatch && !state.rangeUnderflow && !state.rangeOverflow ? 'use up to two decimals' : 'enter a price' + range;
+        if (box.step === '0.01') takes = state.stepMismatch && !state.rangeUnderflow && !state.rangeOverflow ? 'use up to two decimals' : 'enter a price' + (state.rangeOverflow ? ' up to ' + max : min ? ', ' + min + ' or more' : '');
         else takes = (box.step === 'any' ? 'enter a number' : 'enter a whole number') + range;
       } else if (box.type === 'url') takes = 'enter a full address with https://';
       else if (box.type === 'email') takes = 'enter an email address';

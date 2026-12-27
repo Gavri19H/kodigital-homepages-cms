@@ -328,7 +328,7 @@ export async function productOfferEditorPage(c: UiContext): Promise<Response> {
   name.addEventListener('input', refreshName);
   var app = form.querySelector('[data-insp-control$="/payment/app-api-base-url"]');
   app.querySelector('.form-label').textContent = 'App address';
-  app.querySelector('input').setAttribute('aria-label','App API base URL');
+  app.querySelector('input').setAttribute('aria-label','App address');
   app.querySelector('input').type = 'url';
   var payment = form.querySelector('[data-insp-tab="Payment"]');
   ['app-api-base-url','buyer-identity','plan-source'].forEach(function (key) {
@@ -401,6 +401,7 @@ export async function productOfferEditorPage(c: UiContext): Promise<Response> {
 }());`;
     const offerStyles = `<style>${editorFontFaces}
       [data-builder] #l8-offer [data-insp-native=product-offer] [data-l8-product] .builder-more[open]>summary{margin-bottom:9px}
+      [data-builder] #l8-offer [data-insp-native=product-offer] .l8-group:has([name=show_prices]){margin-top:0}
     </style>`;
     return c.html(shell(c, offerStyles + page.slice(0, end) + native.renderNativeHost("product-offer", doc.name) + page.slice(end),
       OFFER_EDITOR_SCRIPT_V2 + native.nativeHostScripts("product-offer") + v2Script));

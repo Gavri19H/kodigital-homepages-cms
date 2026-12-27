@@ -12,6 +12,8 @@ export const offerSave = String.raw`
   // The page's own check replaces the browser's, for Save and for Enter.
   form.noValidate = true;
   form.stopAtBox = function () {
+    // The server takes whole cents up to Number.MAX_SAFE_INTEGER (l8/model.ts, price).
+    form.querySelectorAll('input[type=number][step="0.01"]').forEach(function (box) { box.max = '90071992547409.91'; });
     var stopped = refusedBox(form, { regular: 'Enter a regular price.' });
     if (!stopped) return '';
     clearIssues();
