@@ -40,7 +40,11 @@ async function rowTwo(p: Ed, chosen: boolean): Promise<string[]> {
     const want = n === "Entrance" ? "Slide in" : "Pulse"; if (x.picked !== want) out.push(`${n} shows ${x.picked || "nothing"}, not ${want}`);
     if (x.kind === "list" ? x.ink !== "#1a1f36" : x.ink !== "#ffffff" || x.ground !== "#1b3a5c") out.push(`${n}: the chosen value is ${x.ink} on ${x.ground} in a ${x.kind}`); }
   const above = await js<string[]>(p, `(()=>{${PAGE} const t=all("[data-part-timing]")[0],o=t?[[rect(t).top,"the blue line"]]:[];
-    for(const e of all(".form-label,label,legend,summary,[data-look-key] > span:first-child"))if(own(e))o.push([rect(e).top,own(e)]);
+    // A name = the words one sees, without the mark ● before it and without buttons (Desktop, Reset) and boxes beside it.
+    const name=e=>{const w=document.createTreeWalker(e,4),s=[];for(let n;n=w.nextNode();){const h=n.parentElement;if(seen(h)&&!h.closest("button,select,input,textarea,[role=group],[role=radiogroup],[data-here-dot]"))s.push(n.data)}
+      return s.join(" ").replace(/[●↺]/g," ").replace(/\\s+/g," ").trim()};
+    const rows=all("[data-look-key]").map(r=>[...r.children].find(e=>e.matches("span")&&seen(e)&&name(e))).filter(Boolean);
+    for(const e of new Set([...all(".form-label,label,legend,summary"),...rows]))if(!e.closest("[data-part-timing]")&&name(e))o.push([rect(e).top,name(e)]);
     return [...new Set(o.sort((a,b)=>a[0]-b[0]).map(x=>x[1]))].slice(0,3)})()`);
   if (N(above) !== N(["the blue line", "Entrance", "Loop"])) out.push(`from top to bottom stand ${above.join(", ")}`);
   return out;

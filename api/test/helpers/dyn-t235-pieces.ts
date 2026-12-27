@@ -15,12 +15,28 @@ export const ALL = [...PARTS, "part-car", "part-contact", ...Object.keys(EXTRA)]
 export const isLong = (e: string) => ["button", "headline", "subheadline", "text", "legal", "picture", "beforeafter", "divider", "card", "group", "foldout", "question-group",
   "dropdown", "date", "email", "phone", "zip", "free-text", "number"].some(n => e === "part-" + n) || ["text-heading", "text-kicker", "card-text"].includes(e);
 const first4 = ["part-button", "part-card", "part-date", "part-table"], rest = ALL.filter(e => !first4.includes(e));
-/** Four groups, equally long; the four parts of the small try stand together in the first. */
-export const GROUPS: string[][] = [[...first4], [], [], []];
+/** Six groups, equally long (15 parts took longer than 6 minutes); the four parts of the small try stand together in the first. */
+export const GROUPS: string[][] = [[...first4], [], [], [], [], []];
 for (const e of [...rest.filter(isLong), ...rest.filter(e => !isLong(e))]) GROUPS.reduce((a, b) => b.length < a.length ? b : a).push(e);
 
 export async function world235() {
   const s = await openStage({ seedOffers: false, usVisitor: true, runtimeAssets: true, ordinaryBrowser: true });
+  // One database: whoever writes has the lock alone. A part is made under it; every window, editor or visitor, sends what is
+  // no GET (Save too) under it, from the sending to the answer. An answer of 500 is handed on as it is.
+  let line: Promise<void> = Promise.resolve();
+  const hold = () => { const was = line; let free!: () => void; line = new Promise<void>(ok => { free = ok; }); return was.then(() => free); };
+  const open = s.open;
+  s.open = async (...a: Parameters<typeof open>) => {
+    const p = await open(...a), closed = new Promise<void>(ok => p.once("close", () => ok()));
+    await p.context().route("**/*", async route => {
+      const r = route.request(); if (/^(GET|HEAD|OPTIONS)$/.test(r.method())) return route.fallback();
+      const free = await hold();
+      // Not awaited here: the stage answers only after this handler has returned.
+      void Promise.race([r.response().catch(() => null), closed]).then(free); if (p.isClosed()) free();
+      return route.fallback().catch(() => free());
+    });
+    return p;
+  };
   try {
     const sample = JSON.parse(readFileSync(new URL("../fixtures/dyn-look-p05-allparts.json", import.meta.url), "utf8")) as Fixture;
     const comps = (x: Fixture["screens"][number]) => (x.section.content_json as Obj).components as Obj[];
@@ -48,6 +64,7 @@ export async function world235() {
     }, sample, id => markOlderEngine(s.db as never, id));
     /** One part on a screen of a funnel of its own; made when its case begins. */
     const part = async (entry: string): Promise<One> => {
+      const free = await hold(); try {
       const own = ids.sections[entry]!, slug = "t235-" + entry;
       const last = await s.section("Finish " + entry, [text("done", "Done"), go_on("finish")], { activity: "Sample", vertical: "Sample" });
       const made = await s.send("POST", "/quotes", { quote_name: "T " + entry, funnel_name: "T " + entry, activity: "Sample", verticals: ["Sample"], status: "active" });
@@ -59,6 +76,7 @@ export async function world235() {
       await s.send("PUT", `/funnels/${funnel}/theme`, { theme_json: { theme_id: ids.theme } });
       s.link("one", quote, slug);
       return { entry, q: target.get(entry)!, head: heads.get(entry)!, edit: editSection(own, quote), slug, funnel };
+      } finally { free(); }
     };
     return { s, part, close: () => s.close() };
   } catch (e) { await s.close(); throw e; }
@@ -68,12 +86,12 @@ export type World235 = Awaited<ReturnType<typeof world235>>;
 /* ---------- the visitor: REC of T235-loop.txt unchanged, WATCH beside it (every frame: sight, width, size) ---------- */
 const REC = `(() => { window.__m = []; const id = e => e.getAttribute('data-question-id') || e.getAttribute('data-lg-dyn-id') || e.tagName;
  new MutationObserver(l => { for (const r of l) { const t = r.target, v = t.getAttribute('data-lg-motion'), c = getComputedStyle(t); window.__m.push([Math.round(performance.now()), id(t), v, c.getPropertyValue('--lg-dyn-motion-from').trim(), c.getPropertyValue('--lg-dyn-motion-from-opacity').trim(), c.animationName]); } }).observe(document, { subtree: true, attributes: true, attributeFilter: ['data-lg-motion'] }); })()`;
-const WATCH = (q: string) => `(() => { const W = window.__w = { ready: null, first: null, wide: 0, f: [] }, q = ${N(q)};
+const WATCH = (q: string) => `(() => { const W = window.__w = { ready: null, first: null, way: 0, f: [] }, q = ${N(q)};
  window.__part = () => document.querySelector('[data-question-id="' + q + '"]') ?? document.querySelector('[data-lg-dyn-id="' + q + '"]');
  const sight = e => { let o = 1; for (let a = e; a; a = a.parentElement) { const s = getComputedStyle(a); if (s.display === "none") return 0; o *= +s.opacity; } return getComputedStyle(e).visibility === "visible" ? o : 0; };
  const look = () => { const t = Math.round(performance.now()), e = window.__part();
   if (document.querySelector('#lg-funnel-root[data-lg-ready="1"]')) W.ready ??= t;
-  if (W.ready !== null) { W.wide = Math.max(W.wide, document.documentElement.scrollWidth - innerWidth);
+  if (W.ready !== null) { W.way = Math.max(W.way, document.documentElement.scrollWidth - innerWidth);
    if (e) { const r = e.getBoundingClientRect(), a = getComputedStyle(e, "::after"), s = sight(e); if (s > .02) W.first ??= t;
     W.f.push([t, Math.round(s * 100) / 100, e.offsetWidth ? r.width / e.offsetWidth : 1, [a.transform, a.translate, a.left, a.backgroundPosition, a.opacity].join(" "), e.getAttribute("data-lg-motion")]); } }
   requestAnimationFrame(look); }; requestAnimationFrame(look); })()`;
@@ -81,7 +99,7 @@ let left = 4; const queue: (() => void)[] = [];
 /** At most four pages side by side, editors and visitors together. */
 export const take = async () => { if (left > 0) left--; else await new Promise<void>(ok => queue.push(ok)); };
 export const give = () => { const n = queue.shift(); if (n) n(); else left++; };
-export interface Seen { there: boolean; state: string | null; end: number; ins: [string, string][]; flash: boolean; first: number | null; loop: string | null; anim: string; after: string; grows: number; light: boolean; wide: number; boxes: string[]; loops: string[]; png?: Buffer }
+export interface Seen { there: boolean; state: string | null; end: number; ins: [string, string][]; flash: boolean; first: number | null; loop: string | null; anim: string; after: string; grows: number; light: boolean; /** Pixels sideways, read once when the entrance is over; `way` = the widest moment until then, printed only. */ wide: number; way: number; boxes: string[]; loops: string[]; png?: Buffer }
 export type Fault = "" | "shown" | "still" | "wrong start" | "other part" | "wide" | "twice";
 /** Faults of the feature, planted into the visitor's page: the same check must go red. */
 const FAULT: Record<Exclude<Fault, "">, string> = {
@@ -89,7 +107,7 @@ const FAULT: Record<Exclude<Fault, "">, string> = {
   still: `e.removeAttribute("data-lg-loop");e.style.setProperty("animation","none","important")`,
   "wrong start": `window.__m.forEach(x=>{if(x[1]===id&&x[2]==="in")x[3]="translateY(16px)"})`,
   "other part": `const o=[...document.querySelectorAll("[data-question-id]")].find(x=>x!==e&&!x.contains(e)&&!e.contains(x));o.setAttribute("data-lg-loop",e.getAttribute("data-lg-loop")??"pulse")`,
-  wide: `document.body.insertAdjacentHTML("beforeend",'<div style="position:absolute;left:0;top:0;width:calc(100vw + 40px);height:1px"></div>');window.__w.wide=document.documentElement.scrollWidth-innerWidth`,
+  wide: `document.body.insertAdjacentHTML("beforeend",'<div style="position:absolute;left:0;top:0;width:calc(100vw + 40px);height:1px"></div>')`,
   twice: `const i=window.__m.find(x=>x[1]===id&&x[2]==="in");if(i)window.__m.push([...i])` };
 export async function visit(s: Stage, one: One, width: number, fault: Fault = ""): Promise<Seen> {
   await take(); let p: any;
@@ -98,15 +116,15 @@ export async function visit(s: Stage, one: One, width: number, fault: Fault = ""
     await p.goto(`https://one.test/lg/${one.slug}`); await p.locator('#lg-funnel-root[data-lg-ready="1"]').waitFor({ state: "attached" });
     await p.waitForTimeout(1900);
     if (fault) { await p.evaluate(`(()=>{const e=__part(),id=e.getAttribute("data-question-id")||e.getAttribute("data-lg-dyn-id");${FAULT[fault]};window.__w.f=[]})()`); await p.waitForTimeout(700); }
-    const read = () => p.evaluate(`(()=>{const e=__part(),W=__w;if(!e)return {there:false,state:null,end:0,ins:[],flash:false,first:null,loop:null,anim:"",after:"",grows:0,light:false,wide:W.wide,boxes:[],loops:[]};
+    const read = () => p.evaluate(`(()=>{const e=__part(),W=__w;if(!e)return {there:false,state:null,end:0,ins:[],flash:false,first:null,loop:null,anim:"",after:"",grows:0,light:false,wide:document.documentElement.scrollWidth-innerWidth,way:W.way,boxes:[],loops:[]};
       const id=e.getAttribute("data-question-id")||e.getAttribute("data-lg-dyn-id"),name=x=>x.getAttribute("data-question-id")||x.getAttribute("data-lg-dyn-id")||x.tagName,mine=__m.filter(x=>x[1]===id&&x[2]==="in"),at=mine[0]?.[0];
       const late=W.f.filter(x=>x[4]!=="in"&&(at===undefined||x[0]>at+100)).slice(-90),g=late.map(x=>x[2]);
       return {there:true,state:e.getAttribute("data-lg-motion"),end:W.f.at(-1)?.[1]??0,ins:mine.map(x=>[x[3],x[4]]),flash:at!==undefined&&mine[0][4]==="0"&&W.f.some(x=>x[0]<at-40&&x[1]>.5),first:W.first===null?null:W.first-W.ready,
-        loop:e.getAttribute("data-lg-loop"),anim:getComputedStyle(e).animationName,after:getComputedStyle(e,"::after").animationName,grows:g.length?Math.round((Math.max(...g)-Math.min(...g))*1000)/1000:0,light:new Set(late.map(x=>x[3])).size>2,wide:W.wide,
+        loop:e.getAttribute("data-lg-loop"),anim:getComputedStyle(e).animationName,after:getComputedStyle(e,"::after").animationName,grows:g.length?Math.round((Math.max(...g)-Math.min(...g))*1000)/1000:0,light:new Set(late.map(x=>x[3])).size>2,wide:document.documentElement.scrollWidth-innerWidth,way:W.way,
         boxes:__m.filter(x=>x[2]==="in"&&x[1]!==id).map(x=>x[1]+" "+x[3]).sort(),loops:[...document.querySelectorAll("[data-lg-loop]")].filter(x=>x!==e).map(x=>name(x)+" "+x.getAttribute("data-lg-loop")).sort()}})()`) as Promise<Seen>;
-    let r = await read();
+    let r = await read(); const { wide, way } = r;
     for (let i = 0; i < 4 && r.loop && r.grows < .004 && !r.light; i++) { await p.waitForTimeout(500); r = await read(); } // a long loop needs a moment more
-    return { ...r, png: await p.screenshot().catch(() => undefined) };
+    return { ...r, wide, way, png: await p.screenshot().catch(() => undefined) };
   } finally { await p?.context().close().catch(() => {}); give(); }
 }
 
@@ -216,8 +234,8 @@ export function wrongVisit(list: ListName, value: string, v: Seen | undefined, w
   }
   return out;
 }
-const got = (list: ListName, v?: Seen) => !v ? "not read" : list === "Entrance" ? `in ${v.ins.map(x => `${x[0]} from opacity ${x[1]}`).join(" and ") || "none"}, end ${v.end}, first ${v.first} ms, wide ${v.wide}`
-  : `loop ${v.loop ?? "none"}, runs ${v.anim}/${v.after}, grows ${v.grows}, others ${v.loops.length}`;
+const got = (list: ListName, v?: Seen) => !v ? "not read" : list === "Entrance" ? `in ${v.ins.map(x => `${x[0]} from opacity ${x[1]}`).join(" and ") || "none"}, end ${v.end}, first ${v.first} ms, wide ${v.wide}, on the way ${v.way}`
+  : `loop ${v.loop ?? "none"}, runs ${v.anim}/${v.after}, grows ${v.grows}, others ${v.loops.length}, wide ${v.wide}, on the way ${v.way}`;
 
 /* ---------- one part through all rows ---------- */
 function print(group: string, line: string) { console.log(line); const d = picsDir(); if (d) appendFileSync(`${d}/LOOP-${group}.md`, line + "\n"); }
