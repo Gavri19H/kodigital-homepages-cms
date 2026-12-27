@@ -59,13 +59,16 @@ export const timingBar = `<div class="studio-timing-bar" data-timing-bar hidden>
   </div>`;
 
 const sectionPanel = "[data-builder-studio] [data-insp-entry=section-settings]";
+const screenPanel = "[data-builder-studio] [data-insp-entry=screen-settings]";
 const studioPartRoot = "[data-builder-studio] [data-insp-root]";
 const studioPanel = `${studioPartRoot} :is([data-insp-entry^=part-],[data-insp-entry=section-settings])`;
 const studioShowWhenTab = `${studioPartRoot} [data-insp-entry^=part-] [data-insp-tab="Show when"]`;
 // The full Timing view hides the "Used in ..." notice until Save asks: its "Save for all" and "Cancel" stand inside it.
 export const sectionViewCss = `
 ${sectionPanel}>[data-insp-back],${sectionPanel}>.studio-tabs+[data-insp-back]{display:none}
-${sectionPanel}[data-insp-entry]>.builder-group{display:flex;align-items:center;gap:8px;margin:0 0 8px;font:600 13px/1.45 var(--a-font);letter-spacing:normal;text-transform:none;color:var(--a-ink)}
+${sectionPanel}[data-insp-entry]>.builder-group,${screenPanel}[data-insp-entry]>.builder-group{display:flex;align-items:center;gap:8px;margin:0 0 8px;font:600 13px/1.45 var(--a-font);letter-spacing:normal;text-transform:none;color:var(--a-ink)}
+${screenPanel}>[data-insp-funnel-note]{margin:0 0 9px;font:400 10.5px/1.45 var(--a-font);color:var(--a-faint)}
+${screenPanel} [data-insp-control$="/show-as"]>.form-label{margin-bottom:3px}
 ${sectionPanel}>.builder-group>span{display:grid;place-items:center;width:22px;height:22px;border-radius:6px;background:var(--a-tint);color:var(--a-navy);font-size:11px}
 [data-builder-studio] [data-insp-entry^=part-]>.builder-group:has(>b){display:flex;align-items:center;gap:6px;margin:0 0 8px;font:400 12.5px/1.45 var(--a-font);letter-spacing:normal;text-transform:none;color:var(--a-ink)}
 [data-builder-studio] [data-insp-entry^=part-]>.builder-group>span{display:grid;place-items:center;flex:none;width:22px;height:22px;border-radius:6px;background:var(--a-tint);color:var(--a-navy);font-size:12px}
