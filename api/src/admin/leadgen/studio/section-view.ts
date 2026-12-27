@@ -218,6 +218,10 @@ ${studioPanel} [data-insp-type=toggle]:not([hidden]):has(>.form-label + [data-in
 ${studioPanel} [data-insp-type=toggle]:has(>[data-insp-widget-slot] input[type=checkbox])>.form-label{margin:0;font:400 11.5px/1.45 var(--insp-font);color:#1A1F36}
 ${studioPanel} [data-insp-type=toggle]>[data-insp-widget-slot]:has(input[type=checkbox]){flex:none}
 ${studioPanel} [data-insp-type=toggle]>[data-insp-widget-slot] label.lg-insp-toggle{padding:0;border:0}
+/* Choice has its own switch and label. Keep the native fields available to collection. */
+${studioPanel}[data-insp-entry=part-choice] [data-other-editor-block]>.studio-row-between,
+${studioPanel}[data-insp-entry=part-choice] [data-other-fields]>:is(.form-label,[data-other-label]),
+${studioPanel}[data-insp-entry=part-choice] [data-insp-control]:has([data-other-fields][hidden]){display:none!important}
 ${studioPanel} [data-entry-fields]{width:100%;min-width:0}
 ${studioPanel} [data-address-row]>details>div{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
 ${studioPanel} [data-address-row]:has(details:not([open])){padding:3px 5px;border-radius:6px}
@@ -286,6 +290,7 @@ ${studioPanel} input[type=number]+span:not([hidden]),${studioPanel} [data-look-c
 ${studioShowWhenTab} [data-insp-control]:has([data-reqcond-wrap]:not([hidden]))>.form-label{display:none!important}
 ${studioShowWhenTab} fieldset[data-reqcond-wrap]>legend.form-label{display:block!important}
 ${studioPanel} label.lg-insp-toggle:has(>input[type=checkbox]),${studioPanel} .studio-title-row label:has(>input[type=checkbox]){border-bottom:1px solid #EEF1F6!important}
+${studioPanel} [data-insp-type=toggle]:has(>.form-label + [data-insp-widget-slot]) label.lg-insp-toggle:not(:has(>.form-label)){border-bottom:0!important}
 ${studioPanel} [data-insp-type=toggle]:not([hidden]):has(>.form-label):has(label.lg-insp-toggle>.form-label){display:block;padding:0;border:0!important}
 ${studioPanel} [data-insp-type=toggle]:has(label.lg-insp-toggle>.form-label)>.form-label{display:none!important}
 ${studioPanel} [data-insp-type=toggle] [data-insp-widget-slot]:has(label.lg-insp-toggle>.form-label){width:100%}
