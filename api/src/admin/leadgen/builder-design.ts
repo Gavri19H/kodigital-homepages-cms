@@ -661,6 +661,7 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 /* One box, one menu: a funnel, a colour. */
 [data-builder] #lg-quote-editor .lg-pick{margin:0;padding:0;border:0}
 [data-builder] #lg-quote-editor .lg-pick-box{display:flex;align-items:center;gap:6px;min-height:0;padding:6px 22px 6px 8px;border:1px solid #E1E6EE;border-radius:7px;list-style:none;color:var(--a-ink);font:400 11.5px/15px var(--a-font);cursor:pointer;box-shadow:none}
+[data-builder] #lg-quote-editor .lg-themes .lg-pick[open]>.lg-pick-box{border-color:var(--a-navy)}
 [data-builder] #lg-quote-editor .lg-pick-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 [data-builder] #lg-quote-editor .lg-pick-says{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 [data-builder] #lg-quote-editor .lg-pick-dot{box-sizing:border-box;flex:none;width:14px;height:14px;border:1px solid #D6DDE8;border-radius:4px}
