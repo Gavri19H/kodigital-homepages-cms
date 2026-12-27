@@ -2308,14 +2308,17 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     if (session === primary && primary.draft && typeof historyPush === 'function') draftInPlace(historyPush);
   }
   /** Takes a snapshot of the Studio's tree with the open part as it stands in the panel, also what is not collected yet. */
-  function draftInPlace(snapshot, always) {
+  function draftInPlace(snapshot, always, readOnly) {
     var ref = primary && primaryOwner === 'part' && activeRecord.question_id && typeof findRef === 'function' ? findRef(activeRecord.question_id) : null;
     if (!ref || ref.node !== activeRecord) { if (always) snapshot(); return; }
     // Studio snapshots its tree in historyPush (ui-section-studio.ts:4915).
     // Include this draft in that Undo step while retaining the canvas object
     // and its children until the ordinary select/collect commits the edit.
+    // A display refresh can use the current draft without collecting widgets or recording history.
+    if (readOnly && !primary.draft) { snapshot(); return; }
     if (primary.state.touched.size) ref.list[ref.index] = projectEdits(primary, activeRecord, primary.draft || edits(primary)).record;
     try { snapshot(); } finally { ref.list[ref.index] = activeRecord; }
+    if (readOnly) return;
     // Keep attribution alongside the Studio's bounded history. Different
     // controls can write the same stored path in different Undo steps.
     var saved = new Map();
