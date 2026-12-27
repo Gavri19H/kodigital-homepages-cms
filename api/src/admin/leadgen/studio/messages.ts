@@ -54,7 +54,8 @@ export function panelNote(el: any, note: PanelNote): any {
     const button = document.createElement("button");
     button.type = "button";
     button.textContent = action.label;
-    button.addEventListener("click", action.run);
+    // The second press of a double press does nothing: by then the next group's button can stand under the finger.
+    button.addEventListener("click", function (event: any) { if (!(event && event.detail > 1)) action.run(); });
     row.appendChild(button);
   });
   return el;

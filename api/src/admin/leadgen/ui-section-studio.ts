@@ -6751,7 +6751,9 @@ const SECTION_STUDIO_SCRIPT = (
   var UNDO_LIMIT = 50;
   var undoStack = [];
   var redoStack = [];
-  var lastSnapshot = historyState();
+${inspector ? `  // Per bind, what the latest "Use this part's" replaced in the section's box and what it wrote (n counts the presses).
+  var bindTook = {};
+` : ""}  var lastSnapshot = historyState();
   // §7.3 Advanced raw JSON: read-only until the explicit "Edit raw…" confirm.
   var rawEditArmed = false;
   var DROP_CLASSES = ['studio-drop-before', 'studio-drop-after', 'studio-drop-into', 'studio-drop-beside-left', 'studio-drop-beside-right'];
@@ -6936,10 +6938,21 @@ const SECTION_STUDIO_SCRIPT = (
       m: state.answer_maps || [],
       s: state.selected_offers || [],
       b: (typeof providerBaseline !== 'undefined' && providerBaseline) || {},
-      r: typeof repairNotesState !== 'undefined' ? repairNotesState() : {}${inspector ? ",\n      h: typeof hereWaiting !== 'undefined' ? hereWaiting : []" : ""}
+      r: typeof repairNotesState !== 'undefined' ? repairNotesState() : {}${inspector ? ",\n      h: typeof hereWaiting !== 'undefined' ? hereWaiting : [],\n      w: typeof bindTook !== 'undefined' ? bindTook : undefined" : ""}
     });
   }
-  // the "now uses …" repair notes as they stand (review 4: a Redo of the part
+${inspector ? `  // Undo and Redo of "Use this part's" move the section's box too, unless a person typed in it since.
+  function restoreBindTexts(next) {
+    ['section_headline', 'section_subheadline'].forEach(function (bindValue) {
+      var was = bindTook[bindValue], is = next[bindValue], strip = stripInputFor(bindValue);
+      var wasN = was ? was.n : 0, isN = is ? is.n : 0;
+      if (!strip || wasN === isN) { return; }
+      var undo = wasN > isN, step = undo ? was : is;
+      if (strip.value === (undo ? step.to : step.from)) { strip.value = undo ? step.from : step.to; }
+    });
+    bindTook = next;
+  }
+` : ""}  // the "now uses …" repair notes as they stand (review 4: a Redo of the part
   // change came back without its note)
   function repairNotesState() {
     var out = {}, k;
@@ -7022,7 +7035,7 @@ ${inspector ? `    if (typeof carryRenamedKeys !== 'undefined') { carryRenamedKe
   }
   function restoreSnapshot(snapshot) {
     var snap = JSON.parse(snapshot);
-    state.content = snap.c;${inspector ? "\n    if (typeof hereWaiting !== 'undefined') { hereWaiting = snap.h || []; }" : ""}
+    state.content = snap.c;${inspector ? "\n    if (typeof hereWaiting !== 'undefined') { hereWaiting = snap.h || []; }\n    if (typeof bindTook !== 'undefined') { restoreBindTexts(snap.w || {}); }" : ""}
     restoreMappings(snap);
     if (typeof providerBaseline !== 'undefined') { providerBaseline = snap.b || {}; }
     lastSnapshot = snapshot;
@@ -8414,7 +8427,11 @@ ${inspector ? "    pruneDeletedAnswer(node, removedObj);\n" : ""}    if (sel !==
     var ref = findRef(qid);
     if (!ref || findBoundNode(bindValue) !== null) { return false; }
     var strip = stripInputFor(bindValue);
-    if (winnerText !== null && strip) { strip.value = winnerText; }
+${inspector ? `    if (winnerText !== null && strip) {
+      var had = strip.value;
+      strip.value = winnerText;
+      if (typeof bindTook !== 'undefined') { bindTook[bindValue] = { n: (bindTook[bindValue] ? bindTook[bindValue].n : 0) + 1, from: had, to: strip.value }; }
+    }` : `    if (winnerText !== null && strip) { strip.value = winnerText; }`}
     ref.node.bind = bindValue;
     if (ref.node.props) {
       delete ref.node.props.text;
@@ -20361,12 +20378,12 @@ ${inspector ? `        // Like a picture part: the first press picks the answer,
   // "read fresh, never a stale closure" idiom as issueFocusHandler/
   // saveProblemFocusHandler above), then selects that component so the
   // operator lands right on the Maps tab's own zero-job banner + job checkboxes.
-${inspector ? `  var mapsRisk = document.querySelector('[data-studio-maps-job-risk-banner]');
-  window.__studio.messages.panelNote(document.querySelector('[data-studio-maps-banner]'), { kind: 'warning', text: 'Maps offline · Manual entry' });
-  window.__studio.messages.panelNote(mapsRisk, { kind: 'warning', text: 'Maps · Choose a task', actions: [{ label: 'Fix ›', run: function () {
-    var qid = mapsRisk.getAttribute('data-maps-job-risk-qid');
+${inspector ? `  var mapsJobRiskBtn = window.__studio.messages.panelNote(document.querySelector('[data-studio-maps-job-risk-banner]'), { kind: 'warning', text: 'Maps · Choose a task', actions: [{ label: 'Fix ›', run: function () {
+    var qid = mapsJobRiskBtn.parentNode.getAttribute('data-maps-job-risk-qid');
     if (qid) { selectComponent(qid); inspectorApi.studio.openTab('Action'); }
-  } }] }).querySelector('button').setAttribute('data-maps-job-risk-jump', '');` : `  var mapsJobRiskBtn = document.querySelector('[data-maps-job-risk-jump]');
+  } }] }).querySelector('button');
+  mapsJobRiskBtn.setAttribute('data-maps-job-risk-jump', '');
+  window.__studio.messages.panelNote(document.querySelector('[data-studio-maps-banner]'), { kind: 'warning', text: 'Maps offline · Manual entry' });` : `  var mapsJobRiskBtn = document.querySelector('[data-maps-job-risk-jump]');
   if (mapsJobRiskBtn) {
     mapsJobRiskBtn.addEventListener('click', function () {
       var banner = document.querySelector('[data-studio-maps-job-risk-banner]');
@@ -22562,8 +22579,11 @@ ${inspector ? `    if (typeof carryRenamedKeys !== 'undefined') { carryRenamedKe
     var inputEl = document.querySelector('[data-bound-shared-input="' + bindValue + '"]');
     var strip = stripInputFor(bindValue);
     if (!inputEl || !strip) { return; }
-    strip.value = inputEl.value;
-    markDirty();
+${inspector ? `    // Not at the "change" when the box is left: the button being pressed would be replaced under the press.
+    var typed = strip.value !== inputEl.value;
+` : ""}    strip.value = inputEl.value;
+${inspector ? `    if (typed) { renderBindBanner(); }
+` : ""}    markDirty();
     scheduleCanvasRender();
   }
   function wireBoundSharedInput(bindValue) {
@@ -22592,7 +22612,8 @@ ${inspector ? `    if (typeof carryRenamedKeys !== 'undefined') { carryRenamedKe
       var sStrip = stripInputFor('section_subheadline');
       if (sIn && sStrip && sIn.value !== sStrip.value) { sIn.value = sStrip.value; }
     }
-    scheduleCanvasRender();
+${inspector ? `    renderBindBanner();
+` : ""}    scheduleCanvasRender();
   }
   var stripHeadline = document.getElementById('lg-section-headline');
   var stripSubheadline = document.getElementById('lg-section-subheadline');

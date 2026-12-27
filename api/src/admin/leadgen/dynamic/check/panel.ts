@@ -238,8 +238,11 @@ export const checkPanelScript = `
         if (!partNotice) return;
         var part = studio.selected();
         var rows = part && part.question_id ? destinations(part.question_id) : [];
+        var text = rows.map(sentence).filter(function (text, i, all) { return all.indexOf(text) === i; }).join('\\n');
+        // The same sentence is not written again: a screen reader would read it at every render.
+        var written = !partNotice.hidden && partNotice.textContent === text;
         partNotice.hidden = !rows.length;
-        if (rows.length) window.__studio.messages.panelNote(partNotice, { kind: 'warning', text: rows.map(sentence).filter(function (text, i, all) { return all.indexOf(text) === i; }).join('\\n') });
+        if (rows.length && !written) window.__studio.messages.panelNote(partNotice, { kind: 'warning', text: text });
       }
       function render() {
         showPart();
