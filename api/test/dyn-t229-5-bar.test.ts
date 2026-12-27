@@ -38,7 +38,9 @@ const readBar = (name: string) => js<any>(w.page, `(() => {
   for (const a of ["name", "state"]) for (const e of document.querySelectorAll("[data-t229-" + a + "]")) e.removeAttribute("data-t229-" + a);
   const name = text(top.find(e => own(e) === ${N(name)}), "name"), word = e => /^(active|draft|archived)$/i.test(clean(e.innerText)), chip = top.filter(e => word(e) && !e.matches("button, a")).filter((e, i, l) => !l.some(x => x !== e && e.contains(x)))[0];
   const state = text(chip, "state"), stateSays = chip ? clean(chip.innerText) : "nothing; in the bar: " + top.map(e => e.tagName + "." + e.className + " " + clean(e.innerText)).join(" | ").slice(0, 700);
-  const d = top.find(e => e.matches(".studio-unsaved")), buttons = top.filter(e => e.matches("button, a, [role=button]") && !e.matches("[data-t229-name]")).map(e => ({ says: clean(e.innerText) || clean(e.getAttribute("aria-label")), ...box(e) })).sort((a, b) => a.left - b.left);
+  // ⋯ by its words or its spoken name, whatever element it is: the one a person presses, else the one with the drawn frame.
+  const CLICK = "button, a, summary, [role=button]", mores = top.filter(e => /^(⋯|⋮|…|•••|···|\\.\\.\\.)$/.test(clean(e.innerText)) || !/\\w/.test(clean(e.innerText)) && /\\b(actions|more|menu|options)\\b/i.test(e.getAttribute("aria-label") || e.getAttribute("title") || "")), more = mores.find(e => e.matches(CLICK)) || mores.find(e => parseFloat(getComputedStyle(e).borderTopWidth) > 0) || mores.at(-1);
+  const d = top.find(e => e.matches(".studio-unsaved")), buttons = top.filter(e => e === more || e.matches("button, a, [role=button]") && !e.matches("[data-t229-name]")).map(e => ({ says: clean(e.innerText) || clean(e.getAttribute("aria-label")), ...box(e) })).sort((a, b) => a.left - b.left);
   return { name, state, stateSays, dot: d ? box(d) : null, buttons, wide: document.documentElement.scrollWidth }; })()`);
 /** The buttons at 390 as the pictures of the build before the repair show them (left, right). */
 const TODAY390 = [[12, 33], [162, 197], [205, 271], [279, 333], [341, 378]];
@@ -71,6 +73,19 @@ async function state(name: string, status: string) {
   w.kit.database.prepare("UPDATE leadgen_quotes SET quote_name = ?, status = ? WHERE id = ?").run(name, status === "Archived" ? "archived" : "draft", w.quoteRow().id);
   w.kit.database.prepare("UPDATE leadgen_site_quotes SET enabled = ? WHERE site_id = 'harbour'").run(status === "Active" ? 1 : 0);
   await openName(w); await settle(w.page);
+}
+
+// P2 ------------------------------------------------------------------------------------------------------------
+/** The line at a row's foot as it is drawn: one column of pixels, 8 px from the row's right end, from the row's middle to 2 px below its box; the first pixels of another colour than the ground. */
+async function drawnLine(row: { right: number; top: number; bottom: number }): Promise<string> {
+  const x = Math.round(row.right) - 8, y = Math.round((row.top + row.bottom) / 2), height = Math.round(row.bottom) + 2 - y;
+  const png = (await w.page.screenshot({ clip: { x, y, width: 1, height } })).toString("base64");
+  const column = await w.page.evaluate(`(async () => { const im = await createImageBitmap(new Blob([Uint8Array.from(atob(${N(png)}), c => c.charCodeAt(0))], { type: "image/png" })), c = document.createElement("canvas"); c.width = im.width; c.height = im.height; const g = c.getContext("2d"); g.drawImage(im, 0, 0);
+    const d = g.getImageData(0, 0, 1, im.height).data; return Array.from({ length: im.height }, (_, i) => [...d.slice(i * 4, i * 4 + 3)].join(", ")); })()`) as string[];
+  if (column.length !== height) throw new Error(`the column has ${column.length} pixels, not ${height}`);
+  const from = column.findIndex(c => c !== column[0]); if (from < 0) return `none under the ground rgb(${column[0]})`;
+  let to = from; while (column[to + 1] === column[from]) to++;
+  return `y ${y + from}, ${to - from + 1}px rgb(${column[from]})`;
 }
 
 // P3 ------------------------------------------------------------------------------------------------------------
@@ -123,14 +138,15 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
     wrong = []; w = await startWorld(width, { versions: true }); noteWindows(w.page); await enter(w);
     const ROWS = { Launch: ["A/B", "Activation", "Analytics"], Data: ["Funnel connections", "Event plan"] };
     /** The row of these labels: its box is the widest one around them that holds nothing else; each label with every measure of its look. */
-    const readRow = (tab: "Launch" | "Data") => js<any>(w.page, `(() => { const want = ${N(ROWS[tab])}, r1 = x => Math.round(x * 10) / 10, clean = s => (s || "").replace(/\\s+/g, " ").trim(), box = e => { const b = e.getBoundingClientRect(); return { left: r1(b.left), right: r1(b.right), top: r1(b.top), bottom: r1(b.bottom) }; };
+    const readBoxes = (tab: "Launch" | "Data") => js<any>(w.page, `(() => { const want = ${N(ROWS[tab])}, r1 = x => Math.round(x * 10) / 10, clean = s => (s || "").replace(/\\s+/g, " ").trim(), box = e => { const b = e.getBoundingClientRect(); return { left: r1(b.left), right: r1(b.right), top: r1(b.top), bottom: r1(b.bottom) }; };
       const seen = e => { const b = e.getBoundingClientRect(); return e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && b.width > 1 && b.height > 1; }, all = [...document.querySelectorAll("button, a, [role=tab]")].filter(seen);
       const at = want.map(t => all.filter(e => clean(e.innerText) === t).sort((a, b) => box(a).top - box(b).top)[0]); if (at.some(e => !e)) return { missing: want.filter((t, i) => !at[i]) };
       let row = at[0].parentElement; while (!at.every(e => row.contains(e))) row = row.parentElement; const only = e => clean(e.innerText) === clean(row.innerText); while (row.parentElement !== document.body && only(row.parentElement)) row = row.parentElement;
       for (const e of document.querySelectorAll("[data-t229-row]")) e.removeAttribute("data-t229-row"); at.forEach(e => e.setAttribute("data-t229-row", ${N(tab)})); const s = getComputedStyle(row);
       const look = e => { const c = getComputedStyle(e), b = box(e); return { height: r1(b.bottom - b.top), top: b.top, corners: c.borderRadius, padding: c.padding, font: [c.fontFamily, c.fontSize, c.fontWeight, c.lineHeight, c.letterSpacing, c.textTransform].join(" "), colour: c.color, ground: c.backgroundColor, line: [c.borderTopWidth, c.borderRightWidth, c.borderBottomWidth, c.borderLeftWidth].join(" ") + (parseFloat(c.borderTopWidth) ? " " + c.borderTopColor : ""), shadow: c.boxShadow, opacity: c.opacity }; };
-      return { row: { ...box(row), height: r1(box(row).bottom - box(row).top), ground: s.backgroundColor, line: s.borderBottomWidth + " " + s.borderBottomColor }, first: box(at[0]).left, gap: r1(box(at[1]).left - box(at[0]).right), labels: Object.fromEntries(at.map((e, i) => [want[i], look(e)])),
+      return { row: { ...box(row), height: r1(box(row).bottom - box(row).top), ground: s.backgroundColor }, first: box(at[0]).left, gap: r1(box(at[1]).left - box(at[0]).right), labels: Object.fromEntries(at.map((e, i) => [want[i], look(e)])),
         above: Object.fromEntries(["Screens", "Look", "Logic", "Data", "Launch"].map(t => [t, box(all.find(e => clean(e.innerText) === t) ?? document.body)])) }; })()`);
+    const readRow = async (tab: "Launch" | "Data") => { const it = await readBoxes(tab); if (it.row) it.row.line = await drawnLine(it.row); return it; };
     const away = async () => { await w.page.mouse.move(3, w.page.viewportSize()!.height - 3); await w.page.waitForTimeout(350); await settle(w.page); };
     const both: any = { Launch: {}, Data: {} };
     for (const tab of ["Launch", "Data"] as const) { await press(w.page, new RegExp(`^${tab}$`)); for (const label of ROWS[tab]) await step(`${tab}, ${label}`, async () => { await press(w.page, new RegExp(`^${label.replace("/", "\\/")}$`)); await away(); both[tab][label] = await readRow(tab); if (label !== "Analytics") await photo(`p2-${label.replace(/\W/g, "")}`.toLowerCase()); }); }
@@ -145,7 +161,10 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
     await step("back to Launch", async () => { await press(w.page, /^Launch$/); await press(w.page, /^A\/B$/); await away(); const again = await readRow("Launch"); return N(again) === N(both.Launch["A/B"]) ? "" : "Launch stands otherwise after Data: " + N(again); });
     await step("planted faults", async () => { await press(w.page, /^Data$/); await press(w.page, /^Funnel connections$/); await away(); const check = async () => compare(await readRow("Data"), "Funnel connections");
       await plant("P2", `${width}: the labels of Data 3 px taller`, "[data-t229-row=Data] { padding-bottom: 9px !important; transition: none !important }", check);
-      await plant("P2", `${width}: the labels of Data with corners 2`, "[data-t229-row=Data] { border-radius: 2px !important; transition: none !important }", check); });
+      await plant("P2", `${width}: the labels of Data with corners 2`, "[data-t229-row=Data] { border-radius: 2px !important; transition: none !important }", check);
+      // The line, whichever element draws it: painted over in white, then in another grey.
+      const { row } = await readBoxes("Data"), over = (colour: string) => `html::after { content: "" !important; position: fixed !important; z-index: 2147483647 !important; pointer-events: none !important; left: 0 !important; right: 0 !important; top: ${Math.round(row.bottom) - 3}px !important; height: 3px !important; background: linear-gradient(#fff 2px, ${colour} 2px) !important }`;
+      await plant("P2", `${width}: Data without the line`, over("#fff"), check); await plant("P2", `${width}: the line of Data in another grey`, over("rgb(200, 205, 214)"), check); });
     end(`T229 P2 ${width}`);
   });
 
