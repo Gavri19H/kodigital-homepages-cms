@@ -2,7 +2,7 @@ import { describe, it } from "vitest";
 import { EDITOR, button, next, words } from "./helpers/t39-stage";
 import { js, until } from "./helpers/dyn-t128-page";
 import { LINE, check, withEvidence } from "./helpers/dyn-t228";
-import { line, notWhole, settle, writes } from "./helpers/dyn-t255-pieces";
+import { answers, line, notWhole, settle, writes } from "./helpers/dyn-t255-pieces";
 import { picture } from "./helpers/cms-design";
 import { board, eyes, ground, look, openName, rename, same, stage, typeOver, visible, type Look, type Visit } from "./helpers/dyn-t255-page";
 
@@ -62,11 +62,25 @@ async function names(v: Visit, west: string, east: string) {
   if (saw.lines || saw.unsure) out.push("a refusal line stands there");
   return out;
 }
+// East's open box, found by its kind and not by the caret: `keep` remembers it, `box` reads it wherever the caret is.
+interface Box { stands:boolean; text:string; caret:boolean; same:boolean; at:number|null; active:string; locked:boolean }
+const box = (v: Visit, keep = false) => js<Box>(v.p, `(() => { ${eyes(v)}
+  const a=document.activeElement, kind=x=>x.tagName+"|"+x.hasAttribute("data-funnel-name");
+  if(${keep}){window.__t255box=a;window.__t255kind=a?kind(a):""}
+  const all=t.q("input,textarea,[contenteditable]",E).filter(x=>(x.isContentEditable||x.matches("input,textarea")) && (!window.__t255kind||kind(x)===window.__t255kind));
+  const it=all.includes(a)?a:all[0]||null, g=getSelection();
+  document.querySelectorAll("[data-t255-box]").forEach(x=>x.removeAttribute("data-t255-box"));
+  const active=a?a.outerHTML.slice(0,160):"nothing";
+  if(it) it.setAttribute("data-t255-box","");
+  const caret=!!it && it===a && (!it.isContentEditable || (g.rangeCount>0 && it.contains(g.anchorNode)));
+  return {stands:!!it, text:it?(it.value??it.textContent).trim():nameOf(E).shown, caret, same:!!it && it===window.__t255box,
+    at:caret?(it.isContentEditable?g.anchorOffset:it.selectionStart):null, active, locked:!!E.closest("[inert]")};
+})()`);
 const toEast = (v: Visit) => writes(v.p).filter(w => w.path.includes("/funnels/" + v.east)).length;
-async function typed(v: Visit, eastRow: string) {
-  const saw = await look(v), out: string[] = [];
-  if (!saw.open.east) out.push("East's name isn't open any more");
-  if (saw.shown.east !== "Spring") out.push(`East's name reads ${saw.shown.east}, not Spring`);
+async function typed(v: Visit, eastRow: string, text: string) {
+  const saw = await box(v), out: string[] = [];
+  if (!saw.stands) out.push("East's box is gone");
+  if (saw.text !== text) out.push(`East's name reads ${saw.text}, not ${text}`);
   if (JSON.stringify(v.row(v.east)) !== eastRow) out.push("something of East is stored already");
   if (toEast(v)) out.push("something of East was sent already");
   return out;
@@ -105,18 +119,61 @@ const tab = async (v: Visit, name: string) => {
 };
 const nameEast = (v: Visit, name: string) => v.hereEast.send(async () => { await typeOver(v,"east",name); await v.p.keyboard.press("Enter"); });
 const activity = (v: Visit) => (v.s.db.prepare("SELECT q.activity AS a FROM leadgen_quotes q JOIN leadgen_funnels f ON f.quote_id = q.id WHERE f.public_id = ?").get(v.west) as {a:string}).a;
-// Screens, Name, another activity, Save; the board's read stays on the wire; back to Funnel.
-async function chooseLoans(v: Visit, w: Wire) {
+const wholeName = (v: Visit) => (v.s.db.prepare("SELECT q.quote_name AS n FROM leadgen_quotes q JOIN leadgen_funnels f ON f.quote_id = q.id WHERE f.public_id = ?").get(v.west) as {n:string}).n;
+// The whole's own writes, with the piece `answers`: way "late" stores the first one and keeps its answer on the wire.
+type Answers = Awaited<ReturnType<typeof answers>>;
+const wholes = (v: Visit) => answers(v.s, v.p, (method,path) =>
+  method !== "GET" && !/\/(funnels|variants)\/|preview|\/plan\b|check-save|double-count|compare/.test(path));
+// Every read the page's script sends (the same reads as in `wire`), none held; `loans` = sent after the activity was stored.
+function reads(v: Visit) {
+  const all: {path:string; loans:boolean}[] = [], open = new Set<unknown>();
+  v.p.on("request", r => {
+    const u = new URL(r.url());
+    if (u.origin !== EDITOR || !/^\/(api\/)?admin\//.test(u.pathname) || /\/preview\b/.test(u.pathname)) return;
+    if (r.method() !== "GET" || !/^(fetch|xhr)$/.test(r.resourceType())) return;
+    all.push({path:u.pathname + u.search, loans:activity(v) === "Loans"});
+    open.add(r);
+  });
+  v.p.on("requestfinished", r => { open.delete(r); });
+  v.p.on("requestfailed", r => { open.delete(r); });
+  const loans = () => all.filter(r => r.loans).length;
+  // Back when a read has come and none is on the way any more.
+  const came = async (count: () => number, ms: number) => {
+    await until(v.p, count, n => n > 0, ms);
+    await until(v.p, () => open.size, n => !n, 5000);
+    return count();
+  };
+  return { all, loans, came };
+}
+// Screens, Name: the whole's name and the activity, one Save. The first answer stays on the wire.
+async function changeTwo(v: Visit, save: Answers) {
   await tab(v,"Name");
-  const choice = visible(v.p, '[data-insp-control$="name/activity"]').first().locator("select");
-  await choice.selectOption({label:"Loans"});
+  await visible(v.p, '[data-insp-control$="name/name"]').first().locator("input").fill("Cover two");
+  await visible(v.p, '[data-insp-control$="name/activity"]').first().locator("select").selectOption({label:"Loans"});
   await v.p.waitForTimeout(300);
-  w.arm();
+  save.way = "late";
   await button(v.p,"Save").click();
-  await until(v.p, () => activity(v), a => a === "Loans", 5000);
-  check(activity(v) === "Loans", "the other activity is stored", writes(v.p));
-  const n = await w.came();
-  check(n, "nothing was held: the board wasn't read again after the activity's good answer", {sent:writes(v.p), alive:await v.p.evaluate("window.__t255alive === true").catch(String)});
+  await until(v.p, () => save.asked[0]?.status, Boolean, 5000);
+  await v.p.waitForTimeout(500);
+  const first = save.asked[0], sent = writes(v.p).map(w => [w.method,w.path,w.status,w.body.slice(0,120)]);
+  console.log("T255 NOTE V2 first request " + JSON.stringify({first, sent, name:wholeName(v), activity:activity(v)}));
+  check(first && first.way === "late" && first.status >= 200 && first.status < 300, "the first request's good answer is held", {first, sent});
+  check(!/activity/i.test(first.body) && activity(v) !== "Loans", "the activity went first", {first, sent});
+}
+// What lies over the first thing in sight of this kind.
+const covers = (v: Visit, css: string) => js(v.p, `(() => {
+  const e=T128.q(${JSON.stringify(css)})[0], say=x=>x?x.outerHTML.slice(0,200):"nothing";
+  if(!e) return "nothing of it in sight";
+  const b=e.getBoundingClientRect(), x=b.left+b.width/2, y=b.top+b.height/2, hit=document.elementFromPoint(x,y);
+  return {it:say(e), at:[x,y], covered:!hit||!(e===hit||e.contains(hit)), elementFromPoint:say(hit), inert:say(e.closest("[inert]"))};
+})()`);
+async function whileHeld(v: Visit, what: string, css: string, act: () => Promise<unknown>) {
+  try { await act(); }
+  catch (e) {
+    const cover = await covers(v,css).catch(String);
+    console.log("T255 NOTE V2 no way in: " + what + " " + JSON.stringify(cover));
+    check(false, `while the first answer is held ${what} can't be used`, {cover, said:String(e).slice(0,500)});
+  }
 }
 async function seen(v: Visit) {
   const l = await look(v), text = await js<string>(v.p, `document.querySelector('${board}').innerText.replace(/\\s+/g," ").trim()`);
@@ -166,28 +223,52 @@ async function twoReads(v: Visit, order: "sent"|"later first") {
 // V2, V2b
 async function heldActivity(v: Visit, end: "Enter"|"Escape", west: "West"|"Autumn") {
   await v.s.section("Loan", [words("Loan",9), next(9)], {activity:"Loans", vertical:"Home"});
-  const w = await wire(v);
+  const save = await wholes(v), read = reads(v);
   await v.load();
   const before = await seen(v), eastRow = JSON.stringify(v.row(v.east)), stay = await mark(v);
-  await chooseLoans(v,w);
-  await tab(v,"Funnel");
-  if (west === "Autumn") await v.here.send(() => rename(v,"Autumn"));
-  await typeOver(v,"east","Spring");
-  await w.letThrough("sent");
+  await changeTwo(v,save);
+  await whileHeld(v,"the tab Funnel",`${board} [data-insp-tab-btn="Funnel"]`,() => tab(v,"Funnel"));
+  if (west === "Autumn") {
+    const from = read.all.length;
+    await whileHeld(v,"West's name","[data-t255-name]",() => v.here.send(() => rename(v,"Autumn")));
+    await read.came(() => read.all.length - from,1500);
+    await v.p.waitForTimeout(400);
+    await none(v,(await moved(v,stay)).map(x => "after West's rename: " + x),{loads:stay.loads});
+  }
+  await whileHeld(v,"East's name","[data-t255-name]",() => typeOver(v,"east","Spr"));
+  const was = await box(v,true);
+  check(was.stands && was.caret && was.text === "Spr" && activity(v) !== "Loans", "East's box is open with Spr before the first answer comes", {was, activity:activity(v)});
+  save.release();
+  await until(v.p, () => activity(v), a => a === "Loans", 5000);
   await v.p.waitForTimeout(1000);
-  const more = {held:w.all, loads:stay.loads};
-  const found = [...await moved(v,stay), ...(await typed(v,eastRow)).map(x => "after the read: " + x)];
+  const open = await read.came(read.loans,0);
+  console.log(`T255 NOTE V2 ${v.width} ${west} ${end} read while open: ${open}`);
+  const is = await box(v).catch(e => String(e).slice(0,200));
+  const more = {saves:save.asked, reads:read.all, readWhileOpen:open, box:{was,is}, loads:stay.loads};
+  console.log(`T255 NOTE V2 ${v.width} ${west} ${end} caret still in the box: ${typeof is !== "string" && is.caret} ` + JSON.stringify(more));
+  const found = [...await moved(v,stay), ...await typed(v,eastRow,"Spr").catch(e => ["not readable: " + String(e).slice(0,200)])].map(x => "after the activity was stored: " + x);
+  if (activity(v) !== "Loans") found.push("the activity was never stored");
+  await none(v,found,more);
+  if (typeof is !== "string" && !is.caret) {
+    console.log(`T255 NOTE V2 ${v.width} ${west} ${end} the caret had left the box: clicked it before typing on`);
+    await v.p.locator("[data-t255-box]").click();
+    await v.p.keyboard.press("End");
+  }
+  await v.p.keyboard.type("ing");
+  found.push(...(await typed(v,eastRow,"Spring")).map(x => "after ing: " + x));
   const shown = (await look(v)).shown.west, stored = v.row(v.west).funnel_name;
   if (shown !== west || stored !== west) found.push(`West reads ${shown}, stored ${stored}, not ${west}`);
   await none(v,found,more);
   if (end === "Enter") await v.hereEast.send(() => v.p.keyboard.press("Enter"));
   else await v.p.keyboard.press("Escape");
+  // When the board is read again is the page's own affair: while the name is open, or once it is stored or given up.
+  if (!await read.came(read.loans,5000)) found.push("the board was never read again");
   const east = end === "Enter" ? "Spring" : "East";
   found.push(...await now(v,"after " + end,() => names(v,west,east)));
   if (end === "Escape" && JSON.stringify(v.row(v.east)) !== eastRow) found.push("East's stored row changed");
   if (toEast(v) !== (end === "Enter" ? 1 : 0)) found.push("East was sent " + toEast(v) + " times");
   if ((await look(v)).open.east) found.push("East's name is still open");
-  if (activity(v) !== "Loans") found.push("the store's activity is " + activity(v));
+  if (activity(v) !== "Loans" || wholeName(v) !== "Cover two") found.push(`the store says ${wholeName(v)}, ${activity(v)} for the whole`);
   found.push(...await moved(v,stay));
   await none(v,found,more);
   await none(v,await asNew(v,before,`V2 ${v.width} ${west} ${end}`),more);
@@ -262,7 +343,7 @@ const ring = (v: Visit) => js<Ring>(v.p, `(() => { ${eyes(v)}
     letters=c.overflow==="visible"?l:R(Math.max(l.l,b.l),Math.max(l.t,b.t),Math.min(l.r,b.r),Math.min(l.b,b.b))}
   const out=[], E5=0.5;
   if(letters.l<inner.l-E5||letters.t<inner.t-E5||letters.r>inner.r+E5||letters.b>inner.b+E5) out.push("the ring lies over the letters");
-  const col=box(W); if(outer.l<col.l||outer.t<col.t||outer.r>col.r||outer.b>col.b) out.push("the ring leaves West's column");
+  const edge=box(W); if(outer.l<edge.l||outer.t<edge.t||outer.r>edge.r||outer.b>edge.b) out.push("the ring leaves West's column");
   for(let p=who.parentElement;p&&W.contains(p);p=p.parentElement){const o=getComputedStyle(p);if(o.overflowX==="visible"&&o.overflowY==="visible")continue;
     const k=p.getBoundingClientRect(),l=k.left+p.clientLeft,t2=k.top+p.clientTop;
     if(outer.l<l-E5||outer.t<t2-E5||outer.r>l+p.clientWidth+E5||outer.b>t2+p.clientHeight+E5) out.push("the ring is cut by "+p.className)}
@@ -272,7 +353,7 @@ const ring = (v: Visit) => js<Ring>(v.p, `(() => { ${eyes(v)}
     const k=box(x), dx=Math.min(outer.r,k.r)-Math.max(outer.l,k.l), dy=Math.min(outer.b,k.b)-Math.max(outer.t,k.t);
     near.push([(t.own(x)||x.getAttribute("aria-label")||x.className).slice(0,30),Math.round(k.l*10)/10,Math.round(k.t*10)/10]);
     if(dx>0.25&&dy>0.25) out.push("the ring touches "+(t.own(x)||x.getAttribute("aria-label")||x.className))}
-  return {has:true,out,wide,off,color:s.outlineColor,how,letters,inner,outer,col,near};
+  return {has:true,out,wide,off,color:s.outlineColor,how,letters,inner,outer,col:edge,near};
 })()`);
 const near = (a: number[], b: number[]) => a.length === b.length && a.every((k,i) => Math.abs(k-b[i]!) <= 1);
 function shifted(a: Look, b: Look) {
@@ -331,17 +412,17 @@ for (const width of [390,1280]) describe(width + "px", () => {
     check(old.length === 1 && old[0] === "East's column shows East, not Spring", "planted old name of East wasn't seen", old);
   }));
   for (const end of ["Enter","Escape"] as const)
-    it(at("V2","the activity's held read, East open, then " + end), trial, () => run(width, "v2-" + end, v => heldActivity(v,end,"West")));
+    it(at("V2","name and activity saved, the first answer held, East open, then " + end), trial, () => run(width, "v2-" + end, v => heldActivity(v,end,"West")));
   it(at("V2b","the same with West renamed to Autumn"), trial, () => run(width, "v2b", v => heldActivity(v,"Enter","Autumn")));
   it(at("V2","planted: the box replaced by plain text"), trial, () => run(width, "v2-planted", async v => {
     await v.load();
     const eastRow = JSON.stringify(v.row(v.east));
     await typeOver(v,"east","Spring");
-    const good = await typed(v,eastRow);
-    check(!good.length, "East open as typed", good);
+    const open = await box(v,true), good = await typed(v,eastRow,"Spring");
+    check(!good.length && open.caret, "East open as typed, the caret in it", {good, open});
     await js(v.p, `(() => { ${eyes(v)} const e=nameOf(E).e, s=document.createElement("span");s.textContent="Spring";s.setAttribute("data-funnel-name","");e.replaceWith(s) })()`);
-    const saw = await typed(v,eastRow);
-    check(saw.includes("East's name isn't open any more"), "planted plain text wasn't seen", saw);
+    const saw = await typed(v,eastRow,"Spring");
+    check(saw.includes("East's box is gone") && !(await box(v)).caret, "planted plain text wasn't seen", saw);
   }));
   for (const first of ["pages","name"] as const)
     it(at("V3",`West's ${first === "pages" ? "pages, then its name" : "name, then its pages"} refused`), trial, () => run(width, "v3-" + first, v => bothRefused(v,first)));
