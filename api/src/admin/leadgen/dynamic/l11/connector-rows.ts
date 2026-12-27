@@ -129,7 +129,7 @@ export const ROWS_LIST = String.raw`
     var last = row.appendChild(make('td'));
     last.appendChild(make('span', { 'class': 'one-arrow', 'aria-hidden': 'true' }, open ? '\u25be' : '\u25b8'));
     last.appendChild(make('span', { 'data-l11-state': '' }));
-    if (open) line.appendChild(make('tr')).appendChild(make('td', { colspan: '3' })).appendChild(editor);
+    if (open) line.appendChild(make('tr')).appendChild(make('td', { colspan: '3', 'class': 'one-open' })).appendChild(editor);
     return list.appendChild(line);
   }
   function renderList() {
