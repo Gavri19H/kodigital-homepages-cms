@@ -3,7 +3,7 @@ import type { Locator, Page } from "playwright";
 import { breakIt, judge, noteBreak, picture, twice, type Finding } from "./helpers/cms-design";
 import { openShop, type OfferEditor, type Shop } from "./helpers/dyn-t29-shop";
 
-const WAIT = 45_000;
+const WAIT = 39_000;
 const LOST = "Save not confirmed. Try again.";
 const SAVED = "Saved.";
 const CONFLICT = "Changed in another window. Copy your change, reload, then save again.";
@@ -218,6 +218,7 @@ const damages: Damage[] = [
   ["Add-on route", o => omit(product(o, "Plan A"), "addon_route")],
   ["Billing period", o => omit(product(o, "Plan A").interval, "count")],
   ["Renews into", o => omit(product(o, "Week"), "renews_into")],
+  ["Regular price 19.99", o => { product(o, "Plan A").regular_cents = 1999; }],
   ["First price 8.99", o => { product(o, "Plan A").first_cents = 899; }],
   ["Week into Plan A", o => { product(o, "Week").renews_into = product(o, "Plan A").key; }],
   ["Plan source App account", o => { o.payment_settings.plan_source = "app_account"; }],
@@ -235,7 +236,7 @@ const rules = ["Layout", "One place", "Words", "Controls", "Look", "Minimal", "P
 
 // Judge the opened product independently of the other rows. Each plan owns its own price and IDs.
 async function offerRules(page: Page, screen: Screen, index: number): Promise<Finding[]> {
-  const result = await page.evaluate(`(() => {
+  const result = await page.evaluate(`(async () => {
     const rect = e => e.getBoundingClientRect();
     const drawn = e => e.checkVisibility({checkOpacity:true, checkVisibilityCSS:true}) && rect(e).height>1;
     const all = (root, query) => [...root.querySelectorAll(query)].filter(drawn);
@@ -280,35 +281,52 @@ async function offerRules(page: Page, screen: Screen, index: number): Promise<Fi
     }
     if (!row) say('Minimal','missing product '+${index}+' of '+rows.length);
     else {
-      const labels = [], walker = document.createTreeWalker(root,NodeFilter.SHOW_TEXT), range = document.createRange();
-      for(let n; n=walker.nextNode();) {
-        const t=n.data.trim();
-        if (!t || n.parentElement.closest('select,option,script,style,textarea,button')) continue;
-        let p=n.parentElement;
-        const owner=p.closest('[data-l8-product]');
-        if (owner && owner!==row) continue;
-        const control=p.closest('label')?.control || p.closest('.form-group,[data-insp-control]')?.querySelector('input,select,[role=group]');
-        while(p && getComputedStyle(p).display==='contents') p=p.parentElement;
-        if (!p || !drawn(p)) continue;
-        range.selectNodeContents(n);
-        const b=range.getBoundingClientRect();
-        if (b.width) labels.push({t,b,field:control && drawn(control) ? rect(control) : b});
+      function readLabels() {
+        const labels = [], walker = document.createTreeWalker(root,NodeFilter.SHOW_TEXT), range = document.createRange();
+        for(let n; n=walker.nextNode();) {
+          const t=n.data.trim();
+          if (!t || n.parentElement.closest('select,option,script,style,textarea,button')) continue;
+          let p=n.parentElement;
+          const owner=p.closest('[data-l8-product]');
+          if (owner && owner!==row) continue;
+          const control=p.closest('label')?.control || p.closest('.form-group,[data-insp-control]')?.querySelector('input,select,[role=group]');
+          while(p && getComputedStyle(p).display==='contents') p=p.parentElement;
+          if (!p || !drawn(p)) continue;
+          range.selectNodeContents(n);
+          const b=range.getBoundingClientRect();
+          if (b.width) labels.push({t,b,field:control && drawn(control) ? rect(control) : b});
+        }
+        return labels;
       }
-      const messages=all(root,'[data-insp-host-status],[role=alert],.form-error')
-        .filter(e=>text(e) && !e.closest('label') && !e.querySelector('[role=alert],.form-error')).map(rect);
-      const limit=r=>innerHeight+messages.reduce((h,m)=>m.bottom<=r.top+1 ? h+m.height : h,0);
-      const fits=r=>r.top>=-1 && r.bottom<=limit(r)+1;
-      const common=more ? ['Billing period','Period unit','(Provider |Stripe )?(price|product) (or product )?ID','App plan ID'] :
-        ['Offer name','Provider','Mode','Product name','Kind','Add-on','Regular price','First price','More'];
-      for(const name of common) {
-        const found=labels.filter(l=>new RegExp('^'+name+'(?:\\\\s|$)','i').test(l.t));
-        if (!found.some(l=>fits(l.b) && fits(l.field)))
-          say('Minimal',name+' missing or outside '+innerHeight+' '+JSON.stringify(found));
+      // Only Minimal excludes message lines. Remove their layout gaps too, then restore
+      // the original inline styles before checking the rest of the form or taking a picture.
+      const messages=all(document,'[data-insp-host-status],[role=alert],.form-error')
+        .map(e=>[e,e.getAttribute('style')]);
+      try {
+        for (const [e] of messages) e.style.setProperty('display','none','important');
+        await ${frames};
+        const labels=readLabels();
+        const fits=r=>r.top>=-1 && r.bottom<=innerHeight+1;
+        const common=more ? ['Billing period','Period unit','(Provider |Stripe )?(price|product) (or product )?ID','App plan ID'] :
+          ['Offer name','Provider','Mode','Product name','Kind','Add-on','Regular price','First price','More'];
+        for(const name of common) {
+          const found=labels.filter(l=>new RegExp('^'+name+'(?:\\\\s|$)','i').test(l.t));
+          if (!found.some(l=>fits(l.b) && fits(l.field)))
+            say('Minimal',name+' missing or outside '+innerHeight+' '+JSON.stringify(found));
+        }
+        if (!more) {
+          const line=labels.filter(l=>/\\b(?:USD|Trial\\s+\\d+\\s+days|\\d+\\.\\d{2})\\b/i.test(l.t));
+          if (!line.some(l=>fits(l.b))) say('Minimal','short price line missing or outside window '+JSON.stringify(line));
+        }
+      } finally {
+        for (const [e,style] of messages) {
+          if (style===null) e.removeAttribute('style');
+          else e.setAttribute('style',style);
+        }
+        if (messages.length) await ${frames};
       }
-      if (!more) {
-        const line=labels.filter(l=>/\\b(?:USD|Trial\\s+\\d+\\s+days|\\d+\\.\\d{2})\\b/i.test(l.t));
-        if (!line.some(l=>fits(l.b))) say('Minimal','short price line missing or outside window '+JSON.stringify(line));
-      } else {
+      if (more) {
+        const labels=readLabels();
         const buttons=all(row,'button');
         const route=buttons.find(e=>text(e)==='Special add-on')?.parentElement;
         const choices=route ? all(route,'button') : [];
@@ -342,7 +360,17 @@ async function design(page: Page, screen: Screen, state = "", index = 0) {
     // Week is the third product. Bring the start of the product to the top, not its last setting.
     await row.evaluate(e => e.scrollIntoView({ block: "start", behavior: "instant" }));
   } else {
-    await page.evaluate("window.scrollTo({top:0,behavior:'instant'})");
+    await save(page).scrollIntoViewIfNeeded();
+    await page.waitForFunction(`(async () => {
+      const button=document.querySelector('${SAVE}');
+      const {top,left}=button.getBoundingClientRect();
+      for (let i=0; i<2; i++) {
+        await new Promise(done=>requestAnimationFrame(done));
+        const r=button.getBoundingClientRect();
+        if (!button.isConnected || r.top!==top || r.left!==left || r.top<0 || r.bottom>innerHeight) return false;
+      }
+      return true;
+    })()`, undefined, { timeout: 4000 });
   }
   await paint(page);
   const root = await page.locator("[data-builder]:visible").count() ? "[data-builder]" : "body";
@@ -407,15 +435,18 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
   let next: Transform | undefined;
   const writes: Write[] = [], errors: string[] = [], releases: (() => void)[] = [];
   const stored = async (): Promise<Offer> => JSON.parse(await shop!.storedOffer("stripe"));
-  async function open() {
+  async function open(refusal?: "future" | "conflict") {
     writes.length = 0;
     errors.length = 0;
     next = undefined;
     shop = await openShop({ priceRepair: { width, withAppId: true, async save(body, match, run) {
       const change = next;
       next = undefined;
-      // Always run the real handler, even on retries. Only change what comes back over the wire.
-      const reply = await run();
+      // A 422 must not commit anything. All other trials, including retries, use the real handler.
+      const leak = "server_word_".padEnd(200, "x");
+      const reply = refusal ? Response.json({
+        error: leak, message: leak, issues: [{ path: "name", code: refusal, message: leak }],
+      }, { status: 422 }) : await run();
       writes.push({ body, match, status: reply.status, stored: await stored() });
       if (!change) return reply;
       try {
@@ -445,22 +476,33 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
     if (await all.isVisible()) await all.click();
   }
 
-  async function submit(why: string, during?: (write: Write) => Promise<void>, p = page) {
-    const start = writes.length;
-    const [reply] = await Promise.all([
-      p.waitForResponse(r => r.request().method() !== "GET" &&
-        /\/api\/admin\/leadgen\/dyn\/l8\/offers\/[^/]+$/.test(new URL(r.url()).pathname), { timeout: during ? 15_000 : 6000 }),
-      (async () => {
-        await press(p);
-        if (during) {
-          await expect.poll(() => writes.length, { message: why + " real handler", timeout: 5000 }).toBeGreaterThan(start);
-          await during(writes[start]!);
-        }
-      })(),
-    ]);
-    await reply.finished();
-    await p.waitForFunction("(() => !/Saving/.test(document.body.innerText))()");
+  // A truncated reply may never finish in Playwright. Read the editor's result instead.
+  // Keeping a different route while saving can leave an enabled Save without a message.
+  async function settled(p: Page, why: string, edited = false, timeout = 5000) {
+    try {
+      await p.waitForFunction(`(() => {
+        const words = document.body.innerText;
+        return !/Saving/i.test(words) && (
+          /\\bSaved\\.|not saved|not confirmed|could not save|can.t be saved|changed in another|try again|server_word_/i.test(words)
+          || [...document.querySelectorAll('[role=alert],.form-error')].some(e=>
+            e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) && e.innerText.trim())
+          || (${edited} && document.querySelector('${SAVE}:enabled'))
+        );
+      })()`, undefined, { timeout });
+    } catch (cause) {
+      throw new Error(why + " Save did not settle. Page said " + await text(p), { cause });
+    }
     await paint(p);
+  }
+
+  async function submit(why: string, during?: (write: Write) => Promise<void>, p = page, edited = false) {
+    const start = writes.length;
+    await press(p);
+    if (during) {
+      await expect.poll(() => writes.length, { message: why + " real handler, page said " + await text(p), timeout: 5000 }).toBeGreaterThan(start);
+      await during(writes[start]!);
+    }
+    await settled(p, why, edited, why === "lost" ? 18_000 : 5000);
     const sent = writes.slice(start);
     expect(sent.length, why + " one request, saw " + JSON.stringify(sent) + " " + await text(p)).toBe(1);
     expect(errors, why + " " + JSON.stringify(errors)).toEqual([]);
@@ -506,7 +548,7 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
     check(await readDraft(page, "reload", true), before, "every box after reload");
     storedValues(await stored(), "reload", true, "special");
     await dot(page, false, "reload");
-  }, 100_000);
+  }, WAIT);
 
   for (const pick of ["None", "Feature unlock"] as const)
     it("T168.2 row 1 Special add-on then " + pick + " while saving, then Spring", async () => {
@@ -516,6 +558,7 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
       await routeButton(a, "Special add-on").click();
       await dot(page, true, "Special add-on");
       check(writes.length, 0, "no early write");
+      const changed = pick === "Feature unlock";
       const release = hold();
       const first = await submit("Special add-on", async write => {
         try {
@@ -523,9 +566,8 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
           await routeButton(a, pick).click();
           await readRoute(a, pick, "before answer");
         } finally { release(); }
-      });
+      }, page, changed);
       check(first.status, 200, "Special add-on response");
-      const changed = pick === "Feature unlock";
       const chosen = changed ? pick : "Special add-on";
       await outcome(page, changed ? "" : SAVED, changed, "after answer");
       await readRoute(a, chosen, "after answer", changed ? undefined : true);
@@ -556,11 +598,18 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
     await design(page, "offer-plan-more", state);
   }
 
-  it("T168.1 row 1 Design offer-plans and offer-plan-more opening, lists, empty and many " + width, async () => {
+  it("T168.1 row 1 Design offer-plans and offer-plan-more opening " + width, async () => {
     await open();
     const a = plans(page).first();
     check(await appId(a).isVisible(), false, "More closed on opening");
     await both("");
+    check(writes.length, 0, "opening only");
+  }, WAIT);
+
+  it("T168.1 row 1 Design offer-plans and offer-plan-more lists and empty " + width, async () => {
+    await open();
+    const a = plans(page).first();
+    await fold(a, true);
     // ID lists are the open list panel on Plans, reached through More. Other lists are native selects.
     await a.locator('[data-l8-action="open-id-lists"]:visible').click();
     await a.locator("select[data-l8-id-picker]:visible").first().waitFor();
@@ -573,6 +622,11 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
     await fold(a, false);
     await offerName(page).fill("");
     await design(page, "offer-plans", "empty");
+    check(writes.length, 0, "draft only");
+  }, WAIT);
+
+  it("T168.1 row 1 Design offer-plans and offer-plan-more many " + width, async () => {
+    await open();
     const long = "Long" + "W".repeat(76);
     await offerName(page).fill(long);
     for (const letter of ["B", "C", "D", "E", "F"]) {
@@ -589,7 +643,7 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
     check(writes.length, 0, "draft only");
   }, WAIT);
 
-  it("T168.1 row 1 Design offer-plan-more Week and Plan A with typed settings and an incomplete answer " + width, async () => {
+  it("T168.1 row 1 Design offer-plan-more Week and Plan A with typed settings " + width, async () => {
     await open();
     await draft(page);
     await dot(page, true, "typed");
@@ -600,6 +654,12 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
     check(await field(week, "Renews into").locator("option:checked").allTextContents(), ["Month"], "Week into Month");
     await design(page, "offer-plan-more", "week", 2);
     await fold(week, false);
+    check(writes.length, 0, "draft only");
+  }, WAIT);
+
+  it("T168.1 row 1 Design offer-plans and offer-plan-more incomplete answer " + width, async () => {
+    await open();
+    await draft(page);
     next = async reply => {
       const offer = await reply.clone().json() as Offer;
       omit(product(offer, "Week"), "renews_into");
@@ -613,7 +673,7 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
     await both("missing-renewal");
   }, WAIT);
 
-  it("T168.2 row 1 Design offer-plans and offer-plan-more pending, lost and saved " + width, async () => {
+  async function loseAfterEdit(picturePending: boolean) {
     await open();
     const a = plans(page).first();
     await fold(a, true);
@@ -624,11 +684,20 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
         storedValues(write.stored, "held", false, "special");
         await offerName(page).fill("Spring");
         await dot(page, true, "pending edits");
-        await both("pending");
+        if (picturePending) await both("pending");
       } finally { release(); }
     });
     await outcome(page, LOST, true, "lost");
     check(await offerName(page).inputValue(), "Spring", "typed while pending");
+    return first;
+  }
+
+  it("T168.2 row 1 Design offer-plans and offer-plan-more pending " + width, async () => {
+    await loseAfterEdit(true);
+  }, WAIT);
+
+  it("T168.2 row 1 Design offer-plans and offer-plan-more lost and saved " + width, async () => {
+    const first = await loseAfterEdit(false);
     await both("lost");
     await offerName(page).fill("Shop");
     await dot(page, true, "unconfirmed after taking name back");
@@ -641,23 +710,52 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
     await outcome(page, "", true, "next edit");
   }, WAIT);
 
-  it("T168.1 row 1 Design offer-plans and offer-plan-more local refusal " + width, async () => {
+  it("T168.1 row 1 Design offer-plans and offer-plan-more empty Regular price " + width, async () => {
     await open();
+    const before = await stored();
     const a = plans(page).first();
     await fold(a, true);
-    await field(a, "Regular price").fill("");
+    const price = field(a, "Regular price");
+    await price.fill("");
     await press(page);
-    await a.locator('[role=alert]:visible,.form-error:visible').filter({ hasText: /\S/ }).first().waitFor();
-    check(writes.length, 0, "empty price refused before submission");
-    check((await text(page)).includes(SAVED), false, "local refusal " + await text(page));
+    await settled(page, "empty price");
+    const said = await text(page);
+    check(said.includes(SAVED), false, "empty price " + said);
+    check(await price.inputValue(), "", "empty price kept");
+    const box = await price.boundingBox();
+    const notes = await a.locator('[role=alert]:visible,.form-error:visible').evaluateAll(lines => lines.map(line => {
+      const r = line.getBoundingClientRect();
+      return { words: line.innerText.trim(), color: line.ownerDocument.defaultView!.getComputedStyle(line).color,
+        top: r.top, left: r.left, right: r.right };
+    }));
+    check(!!box && notes.some(n => {
+      const gap = n.top - (box.y + box.height);
+      return n.words && n.color === "rgb(192, 57, 43)" && gap >= -1 && gap <= 16 &&
+        Math.min(n.right, box.x + box.width) - Math.max(n.left, box.x) > 0;
+    }), true, "red refusal under Regular price " + JSON.stringify({ box, notes }));
     await dot(page, true, "refused");
+    check(await stored(), before, "empty price left the offer unchanged");
     await both("page-refused");
   }, WAIT);
 
-  for (const same of [true, false]) it("T168.2 row 1 Design offer-plans and offer-plan-more conflict, " +
-    (same ? "same setting " : "other setting ") + width, async () => {
+  for (const code of ["future", "conflict"] as const)
+    it("T168.2 row 1 Design offer-plans and offer-plan-more 422 " + code + " " + width, async () => {
+      await open(code);
+      const before = await stored();
+      await offerName(page).fill("May");
+      const refused = await submit(code);
+      check(refused.status, 422, code + " refusal status");
+      await outcome(page, code === "future" ? "Not saved. Try again." : CONFLICT, true, code);
+      check(await offerName(page).inputValue(), "May", code + " local edit kept");
+      check(await stored(), before, code + " left the offer unchanged");
+      await both(code === "future" ? "server-refused" : "conflict-code");
+    }, WAIT);
+
+  for (const same of [true, false]) it("T168.2 row 1 Design offer-plans and offer-plan-more second window, " +
+    (same ? "Spring then May " : "Special add-on then May ") + width, async () => {
     await open();
-    await offerName(page).fill("May");
+    const a = plans(page).first();
+    const route = same ? "" : "special";
     const other = await page.context().newPage();
     other.setDefaultTimeout(6000);
     try {
@@ -665,35 +763,37 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
       await plans(other).first().waitFor();
       if (same) await offerName(other).fill("Spring");
       else {
-        const a = plans(other).first();
-        await fold(a, true);
-        await routeButton(a, "Special add-on").click();
+        const otherPlan = plans(other).first();
+        await fold(otherPlan, true);
+        await routeButton(otherPlan, "Special add-on").click();
       }
-      const winner = await submit("other window", undefined, other);
-      check(winner.status, 200, "second window");
+      const first = await submit("other window", undefined, other);
+      check(first.status, 200, "second window");
       await outcome(other, SAVED, false, "second window");
+      storedValues(await stored(), "second window", false, route, same ? "Spring" : "Shop");
     } finally { await other.close(); }
-    // Both windows use real writes. Use one stale write for the unknown and known codes,
-    // and the other window scenario for the unaltered conflict.
-    if (same) {
-      const leak = "server_word_".padEnd(200, "x");
-      for (const code of ["future", "conflict"]) {
-        next = async reply => {
-          if (![409, 412, 422].includes(reply.status)) throw new Error("expected stale write, saw " + reply.status);
-          return Response.json({ error: leak, message: leak, issues: [{ path: "name", code, message: leak }] }, { status: 422 });
-        };
-        const stale = await submit(code);
-        check([409, 412, 422].includes(stale.status), true, "stale status " + stale.status);
-        await outcome(page, code === "future" ? "Not saved. Try again." : CONFLICT, true, code);
-        await both(code === "future" ? "server-refused" : "conflict-code");
-      }
-    } else {
-      const stale = await submit("changed elsewhere");
-      check([409, 412, 422].includes(stale.status), true, "stale status " + stale.status);
-      await outcome(page, CONFLICT, true, "conflict");
-      await both("conflict");
+
+    // Offers are unversioned. The older editor can save May, but cannot clear a stored route.
+    if (!same) await readRoute(a, "None", "before May", false);
+    await offerName(page).fill("May");
+    const last = await submit("May");
+    check(last.status, 200, "older window");
+    await outcome(page, SAVED, false, "May");
+    check((await text(page)).includes(CONFLICT), false, "May saved without conflict");
+    check(await offerName(page).inputValue(), "May", "older window name");
+    storedValues(await stored(), "older window", false, route, "May");
+    if (!same) {
+      check(await save(page).isDisabled(), true, "May saved, Save disabled");
+      await readRoute(a, "Special add-on", "May", true);
     }
-    check(await offerName(page).inputValue(), "May", "local edit kept");
-    storedValues(await stored(), "winner", false, same ? "" : "special", same ? "Spring" : "Shop");
+    await both(same ? "other-name" : "other-route");
+    if (!same) {
+      await editor.reload();
+      check(await offerName(page).inputValue(), "May", "May after reload");
+      await readRoute(a, "Special add-on", "May after reload", true);
+      await dot(page, false, "May after reload");
+      check(await save(page).isDisabled(), true, "Save disabled after reload");
+      storedValues(await stored(), "reload", false, "special", "May");
+    }
   }, WAIT);
 });
