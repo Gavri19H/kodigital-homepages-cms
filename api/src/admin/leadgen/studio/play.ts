@@ -1178,7 +1178,7 @@ export const module: StudioModule = {
             var opened = new Set();
             if (options.alone) (function walk(nodes) {
               (nodes || []).forEach(function (node) {
-                var action = node && node.dyn && node.dyn.button_action;
+                var action = node && node.props && node.props.dyn && node.props.dyn.button_action;
                 if (action && action.do === 'popup_open' && action.popup) opened.add(action.popup);
                 if (node && node.children) walk(node.children);
               });

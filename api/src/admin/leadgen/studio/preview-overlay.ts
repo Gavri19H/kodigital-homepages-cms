@@ -31,9 +31,10 @@ export function overlayDocument(html: string, height: number): string {
     "var c=e&&getComputedStyle(e).backgroundColor;if(!bg&&c&&!/, 0\\)$/.test(c))bg=c});" +
     "parent.postMessage({type:'lg-overlay-height',height:h,backdrop:bg},'*')}" +
     "new ResizeObserver(send).observe(document.body);addEventListener('load',send,true);send()})();";
-  var presses = "(function(){var d=document,does={};(function walk(v){if(!v||typeof v!=='object')return;" +
-    "var a=v.dyn&&v.dyn.button_action;if(a)[v.question_id,v.dyn_id].forEach(function(id){if(id)does[id]=a.do});" +
-    "Object.keys(v).forEach(function(k){walk(v[k])})})(JSON.parse(d.getElementById('lg-config').textContent).sections);" +
+  var presses = "(function(){var d=document,does={},data=d.getElementById('lg-config'),config=JSON.parse(data.textContent);(function walk(v){if(!v||typeof v!=='object')return;" +
+    "var a=v.dyn&&v.dyn.button_action;if(a)[v.question_id,v.dyn_id].forEach(function(id){if(id)does[id]=a.do});if(a)delete a.then_screen;" +
+    // Its "Then go to" screen is not in this page: the engine, which starts after this, would say it is unavailable.
+    "Object.keys(v).forEach(function(k){walk(v[k])})})(config.sections);data.textContent=JSON.stringify(config);" +
     "function passes(e){var t=e.target;if(!t.closest)return false;var q=t.closest('[data-lg-question],input,select,textarea,label');" +
     // The second press of a quick pair lands on the pop-up that the first one opened.
     "if(e.detail>1&&!q)return false;" +
@@ -192,7 +193,10 @@ export const previewOverlayScript = `
           keys.forEach(put);
           say('');
         }).catch(function () {
-          if (request === controller) say('Could not load the preview. Close it and try again.');
+          if (request !== controller) return;
+          clear();
+          request = controller;
+          say('Could not load the preview. Close it and try again.');
         }).then(function () { if (request === controller) overlay.removeAttribute('aria-busy'); });
       }
       function version(funnel, id) {
