@@ -1,0 +1,150 @@
+// T247.1: a Checkout's side panel says what its picked offer says, one short row each. From the page tasks/T247-tester.md
+// alone. Rows 1, 2 and 3, in the real editor at 390 and 1280; every section is a case of its own, every reading is printed.
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { closeBrowser, picture, wait } from "./helpers/dyn-t74-shop";
+import { AMBER, asked, fail, FAILS, faults, hold, later, LOADING, LOST, offerFrom, openSection, panel, pickCheckout, readIn, release, rows, rowsWhen, said, SECTIONS, startPay, WHITE, type Name, type Offer, type Pay, type Row } from "./helpers/dyn-t247-page";
+import { control } from "./helpers/dyn-t247-readers";
+
+const GROUP = ["From the offer", "Layout"];
+const tell = (what: string, read: Row[], wrong: string[]) => console.log(`READ ${what}: ${JSON.stringify(said(read))}\n  first ${JSON.stringify(read[0])}\n  wrong ${wrong.length ? wrong.join(" | ").slice(0, 900) : "nothing"}`);
+/** Waits for these rows, reads once more, prints, answers what is wrong. */
+async function judge(w: Pay, what: string, wanted: string[], ms?: number, names?: string[]) {
+  const read = await rowsWhen(w, wanted, ms, names), wrong = faults(read, wanted);
+  tell(`${what} ${w.width}`, read, wrong);
+  return { read, wrong };
+}
+
+/* ---------- faults planted by hand: each must be seen, for its own reason ---------- */
+const HANDS = `window.__plant = { undo: [], css(e, all) { const was = e.getAttribute("style"); this.undo.push(() => was === null ? e.removeAttribute("style") : e.setAttribute("style", was));
+  for (const [k, v] of Object.entries(all)) e.style.setProperty(k, v, "important"); }, back() { while (this.undo.length) this.undo.pop()(); } };`;
+const PLANTS: [what: string, seen: RegExp, script: string][] = [
+  ["a value of the other offer", /^rows: /, `{ const e = R[1].value, n = [...e.childNodes].find(x => x.nodeType === 3 && x.data.trim()), was = n.data; n.data = "On"; P.undo.push(() => { n.data = was; }); }`],
+  ["a seventh row", /^rows: .*Bank/, `{ const c = R[1].name.closest("[data-insp-control]"), d = document.createElement("div"); d.innerHTML = "<span>Bank</span><span>Off</span>";
+    d.style.cssText = "display:flex!important;justify-content:space-between!important;font-size:11.5px!important;font-weight:400!important"; c.append(d); P.undo.push(() => d.remove()); }`],
+  ["a value on a second line", /lines [2-9]|^rows: /, `P.css(R[4].value, { display: "block", width: "min-content", "min-width": "0", "max-width": "min-content", "white-space": "normal", flex: "none" });`],
+  ["the value's colour", /colour of the value/, `P.css(R[2].value, { color: "#1A1F36" });`],
+  ["the line gone", /line below/, `for (const e of R[2].rules) P.css(e, { "border-top-color": "transparent", "border-bottom-color": "transparent", "box-shadow": "none", ...(e.getBoundingClientRect().height <= 2 && { "background-color": "transparent" }) });`],
+  ["a row 6 px off", /edge|not at the right/, `P.css(R[3].value, { position: "relative", left: "-6px" });`],
+];
+async function plants(w: Pay, wanted: string[]) {
+  const read = async () => { await w.page.evaluate("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))"); return faults(await readIn(panel(w), GROUP), wanted); };
+  expect(await read(), "before the first plant").toEqual([]);
+  await w.page.evaluate(HANDS);
+  for (const [what, seen, script] of PLANTS) {
+    await w.page.evaluate(`{ const R = window.__t247Rows, P = window.__plant; ${script} }`);
+    const wrong = await read();
+    console.log(`PLANT ${w.width} ${what}: ${wrong.length ? "RED " + wrong.join(" | ").slice(0, 260) : "NOT SEEN"}`);
+    expect.soft(wrong.some(one => seen.test(one)), `planted and seen: ${what} — ${wrong.join(" | ")}`).toBe(true);
+    await w.page.evaluate("window.__plant.back()");
+    expect(await read(), "taken back: " + what).toEqual([]);
+  }
+}
+/** Rows drawn as the order words them: proves the reader and the plants where the page doesn't draw them yet. */
+const drawn = (wanted: string[]) => { const row = (one: string, last = false) => { const [name, value] = one.split(": ");
+  return `<div style="display:flex;justify-content:space-between;padding:6px 0;color:#1A1F36;${last ? "" : "border-bottom:1px solid #EEF1F6"}"><span>${name}</span><span style="color:#6B7486">${value}</span></div>`; };
+  return `<body style="margin:0"><div data-insp-entry="x" style="width:300px;font:400 11.5px/16px Arial"><div data-insp-control="x/from-the-offer"><b>From the offer</b>${wanted.slice(0, 5).map(one => row(one)).join("")}</div>
+    <div data-insp-control="x/layout">${row(wanted[5]!, true)}</div><a href="#">Edit on the offer ›</a></div></body>`; };
+
+describe.each([390, 1280])("%ipx", width => {
+  let w: Pay;
+  beforeAll(async () => { w = await startPay(width); console.log(`SET-UP ${width}: TWO stored by ${w.twoBy}`); }, 120_000);
+  afterAll(async () => { await w?.close(); await closeBrowser(); }, 60_000);
+  beforeEach(() => { for (const offer of Object.keys(w.offers) as Offer[]) release(w, offer); });
+
+  it(`T247.1 reader ${width} sees each planted fault on rows drawn by the test`, async () => {
+    await w.page.setContent(drawn(SECTIONS.BUY.rows));
+    await plants(w, SECTIONS.BUY.rows);
+  });
+
+  for (const name of Object.keys(SECTIONS) as Name[]) it(`T247.1 row 1 ${width} ${name} says what its offer says`, async () => {
+    const { rows: wanted, second } = SECTIONS[name];
+    await openSection(w, name);
+    await pickCheckout(w);
+    const first = await judge(w, name, wanted);
+    await picture(w.page, "t247-row1-" + name);
+    expect.soft(first.wrong, name).toEqual([]);
+    if (second) {
+      await pickCheckout(w, 2);
+      expect.soft((await judge(w, name + " second", second)).wrong, name + ", the second Checkout").toEqual([]);
+      await pickCheckout(w, 1);
+      expect.soft((await judge(w, name + " first again", wanted)).wrong, name + ", the first again").toEqual([]);
+    }
+    if (name === "BUY" && !first.wrong.length) await plants(w, wanted);
+  });
+
+  it(`T247.1 row 1 ${width} BUY, If payment fails`, async () => {
+    await openSection(w, "BUY");
+    await pickCheckout(w);
+    await control(panel(w), "If payment fails", "After");
+    const { read, wrong } = await judge(w, "If payment fails", FAILS, undefined, ["If payment fails"]);
+    await picture(w.page, "t247-row1-fails");
+    expect.soft(wrong).toEqual([]);
+    expect.soft(read.map(one => one.box), "no box").toEqual([""]);
+  });
+
+  it(`T247.1 row 2 ${width} a late answer of the offer before changes nothing`, async () => {
+    hold(w, "CLUB");
+    await openSection(w, "BUY");
+    await pickCheckout(w);
+    expect.soft((await judge(w, "row 2, Club held back", LOADING)).wrong, "Loading").toEqual([]);
+    const waiting = asked(w, "CLUB");
+    await offerFrom(w, "LONG");
+    expect.soft((await judge(w, "row 2, the long one picked", SECTIONS.LONGBUY.rows)).wrong, "the long offer").toEqual([]);
+    const before = w.answered.filter(one => one.offer === "CLUB").length;
+    release(w, "CLUB");
+    for (const end = Date.now() + 5000; Date.now() < end && w.answered.filter(one => one.offer === "CLUB").length < before + waiting;) await wait(50);
+    const through = w.answered.filter(one => one.offer === "CLUB").length - before;
+    console.log(`row 2 ${width}: Club asked ${waiting} times while held, ${through} answers let through`);
+    expect.soft(waiting, "Club was asked for and held").toBeGreaterThan(0);
+    expect.soft(through, "every held answer let through").toBeGreaterThanOrEqual(waiting);
+    await wait(1000);
+    const after = await rows(w), wrong = faults(after, SECTIONS.LONGBUY.rows);
+    tell(`row 2, 1 s after Club's answers ${width}`, after, wrong);
+    expect.soft(wrong, "1 second after Club's answers").toEqual([]);
+    await offerFrom(w, "CLUB");
+    expect.soft((await judge(w, "row 2, Club again", SECTIONS.BUY.rows)).wrong, "Club again").toEqual([]);
+  });
+
+  const again = () => panel(w).locator('[data-insp-control$="/from-the-offer"], [data-insp-control$="/layout"]').locator("button:visible").filter({ hasText: /^\s*Try again\s*$/ }).first();
+  /** A real mouse, twice on the same spot; answers how many requests for Club went out until the rows had long stood. */
+  async function pressTwice() {
+    const button = again();
+    await button.scrollIntoViewIfNeeded();
+    const box = (await button.boundingBox())!, before = asked(w, "CLUB");
+    later(w, "CLUB", 1000);
+    await w.page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+    return async () => { await wait(1500); return asked(w, "CLUB") - before; };
+  }
+  for (const how of ["500", "never"] as const) it(`T247.1 row 3 ${width} ${how === "500" ? "a 500" : "no answer"}: Offer not loaded, Try again pressed twice asks once`, async () => {
+    fail(w, "CLUB", how);
+    const from = w.asks.length;
+    await openSection(w, "BUY");
+    await pickCheckout(w);
+    const { read, wrong } = await judge(w, `row 3 ${how}`, LOST, 20_000);
+    const first = w.asks.slice(from).find(one => one.offer === "CLUB");
+    console.log(`row 3 ${width} ${how}: Club asked ${asked(w, "CLUB")} times in all, the line read ${first ? Date.now() - first.at : "?"} ms after the first request`);
+    await picture(w.page, "t247-row3-" + how);
+    expect.soft(wrong, "the one row").toEqual([]);
+    const one = read[0];
+    expect.soft([one?.nameColour, one?.button], "amber words, a white button").toEqual([AMBER, WHITE]);
+    expect.soft(one && one.valueLeft > one.nameRight && one.edge - one.right <= 30, `Try again at the right: ${JSON.stringify(one)}`).toBe(true);
+    if (how === "never" && first) expect.soft(Date.now() - first.at, "not given up before 15 seconds").toBeGreaterThanOrEqual(14_500);
+    expect(await again().count(), "the button Try again").toBe(1);
+    const count = await pressTwice();
+    expect.soft((await judge(w, `row 3 ${how}, after Try again`, SECTIONS.BUY.rows)).wrong, "Club's rows").toEqual([]);
+    const went = await count();
+    console.log(`row 3 ${width} ${how}: requests after the double press ${went}`);
+    expect.soft(went, "one request went out").toBe(1);
+    if (how === "never") return;
+    // Planted: a button that asks once more by itself. The count must say so.
+    fail(w, "CLUB", "500");
+    await openSection(w, "BUY");
+    await pickCheckout(w);
+    await judge(w, "row 3 plant", LOST, 20_000);
+    const url = w.asks.filter(ask => ask.offer === "CLUB").at(-1)!.url;
+    await w.page.evaluate(`document.addEventListener("click", e => { if (e.target.closest("button")?.textContent.trim() === "Try again") fetch(${JSON.stringify(url)}); }, { capture: true, once: true })`);
+    const twice = await (await pressTwice())();
+    console.log(`PLANT ${width} Try again sends twice: ${twice === 1 ? "NOT SEEN" : "RED, " + twice + " requests"}`);
+    expect.soft(twice, "planted and seen: a second request").toBeGreaterThan(1);
+  });
+});
