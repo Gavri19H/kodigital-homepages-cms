@@ -236,7 +236,7 @@ export const module: StudioModule = {
     ${SAVE_FETCH}
     // before: the refusals an edit took off the list. They come back when the check after it doesn't answer.
     var before = [];
-    var checks = { rows: [], found: [], wait: document.querySelector('[data-studio-check-panel]') ? 'Checking…' : '',
+    var checks = { rows: [], found: [], timing: [], wait: document.querySelector('[data-studio-check-panel]') ? 'Checking…' : '',
       all: function () {
         var checkouts = [];
         (function walk(nodes) {
@@ -245,7 +245,7 @@ export const module: StudioModule = {
             walk(node.children);
           });
         }((studio.state().content || {}).components));
-        return checkList(checks.rows.filter(function (row) { return row.level === 'block'; }),
+        return checkList(checks.rows.filter(function (row) { return row.level === 'block'; }).concat(checks.timing),
           checks.rows.filter(function (row) { return row.level !== 'block'; }), checks.found, studio.state().public_id, checkouts);
       },
       // What is still open: '' once both checks have answered.

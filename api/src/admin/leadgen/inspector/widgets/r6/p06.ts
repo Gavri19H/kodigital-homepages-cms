@@ -11,7 +11,7 @@ registerInspectorWidget({
   source: { kind: "script", html: () => "", script: `
   var inspector = window.__LG_INSPECTOR__;
   var colourNames = ${JSON.stringify(Object.fromEntries(FUNNEL_TOKEN_ROLES.map(role => [role, funnelTokenRoleLabel(role)])))};
-  var kinds = { bold: 'Bold', colour: 'Bold in a theme colour', underlined: 'Underlined', struck: 'Struck through' };
+  var kinds = { bold: 'Bold', colour: 'Bold colour', underlined: 'Underlined', struck: 'Struck through' };
   function element(tag, parent, attrs, text) {
     var el = document.createElement(tag);
     Object.keys(attrs || {}).forEach(function (key) { el.setAttribute(key, attrs[key]); });

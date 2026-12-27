@@ -802,7 +802,7 @@ export const STUDIO_ROLE_LABELS: Record<(typeof FUNNEL_TOKEN_ROLES)[number], str
 // studio metadata (max depth rides along so the island never hardcodes it).
 // Wave 2 additions: the 14 §9.1 roles with labels + the DEFAULT design's
 // resolved role values (swatch chips; exact-match Convert for legacy hex).
-export function renderStudioSeedData(tileMeta = studioDynTileMeta(), ruleFields: readonly RuleBuilderField[] = [], mapsFillFields: readonly RuleBuilderField[] = [], labels: Readonly<Record<string, string>> = {}): string {
+export function renderStudioSeedData(tileMeta = studioDynTileMeta(), ruleFields: readonly RuleBuilderField[] = [], mapsFillFields: readonly RuleBuilderField[] = [], labels: Readonly<Record<string, string>> = {}, canvasRoles?: EffectiveTokens["roles"]): string {
   const resolved = resolveTokens(getFunnelDesign(null), null, null);
   const types: Record<string, { label?: string }> = { ...tileMeta, ...studioTypeMeta() };
   for (const [type, label] of Object.entries(labels)) if (types[type]) types[type] = { ...types[type], label };
@@ -813,7 +813,7 @@ export function renderStudioSeedData(tileMeta = studioDynTileMeta(), ruleFields:
       types,
       ...(ruleFields.length ? { dyn_rule_fields: ruleFields } : {}),
       ...(mapsFillFields.length ? { maps_fill_fields: mapsFillFields } : {}),
-      roles: resolved.roles,
+      roles: resolved.roles, ...(canvasRoles && { canvasRoles }),
       role_labels: STUDIO_ROLE_LABELS,
       // v3.1 R3 S2-5/6c: the 12 §8.1 leading-icon options (value+label), so the
       // choice-editor icon picker reuses the SAME curated list as the leading-
@@ -4160,7 +4160,7 @@ ${renderStudioDrawer(summary, answerMapCount, view.public_id, inspector)}
 ${renderStudioMediaPicker(aiImageAvailable, inspector)}
 ${renderNewSharedValueModal()}
 ${renderNoOffersConfirmModal()}
-${renderStudioSeedData(tileMeta, ruleFields, mapsFillFields, plainTypeLabels())}
+${renderStudioSeedData(tileMeta, ruleFields, mapsFillFields, plainTypeLabels(), canvasTheme?.roles)}
 ${renderThemesOverlay()}${previewThemeStartScript(inspector.themeId)}${moduleStyles}
 <style data-builder-styles>${editorFontFaces}${builderStyles}${sectionViewCss}${frameElementCss}</style></div>${lazyWidgetsUrl ? `<script src="${escapeHtml(lazyWidgetsUrl)}"></script>` : ""}`);
   }
@@ -6239,7 +6239,7 @@ ${ENGINE_WAY_SCRIPT}
       if (ref) {
         Object.keys(ref.node).forEach(function (key) { if (key !== 'children' && !hasOwn(part, key)) { delete ref.node[key]; } });
         Object.keys(part).forEach(function (key) { if (key !== 'children') { ref.node[key] = part[key]; } });
-        if (ref.node === selectedNode() && inspectorApi.select) { inspectorApi.select(ref.node); }
+        if (ref.node === selectedNode() && inspectorApi.select && !inspectorApi.inNestedView()) { inspectorApi.select(ref.node); }
       }
       inspectorApi.draftInPlace(historyAbsorb, true);
       markDirty();
@@ -15172,7 +15172,7 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
     var wrap = document.querySelector('[data-reqcond-wrap]');
     var meta = node ? typeMeta(node.type) : {};
     // requiredWhen is meaningful for answer-PRODUCING components only.
-    if (wrap) { wrap.hidden = !node || !meta.produces; }
+    if (wrap) { wrap.hidden = !node || !meta.produces${inspector ? " && node.type !== 'QuestionGrid'" : ""}; }
     var whenSel = document.querySelector('[data-inspector-reqcond="when"]');
     var opSel = document.querySelector('[data-inspector-reqcond="op"]');
     if (!whenSel || !opSel) { return; }

@@ -25,7 +25,7 @@ export const ownColoursScript = `
         select.appendChild(match);
       }
       if (hex || match.hasAttribute('data-insp-picked')) {
-        match.textContent = 'Off theme · ' + (hex || value).toUpperCase();
+        match.textContent = (select.closest('[data-studio-colour]') ? '' : 'Off theme · ') + (hex || value).toUpperCase();
         match.setAttribute('data-insp-colour', hex || value);
         match.removeAttribute('disabled');
         match.removeAttribute('data-insp-custom-kept');
@@ -55,9 +55,10 @@ export const ownColoursScript = `
   }
   function colourTools(select) {
     if (!select.parentNode || select.closest('[data-insp-row-elsewhere]')) return;
-    var field = select.closest('[data-insp-control]');
+    var look = select.closest('[data-builder-studio] [data-look-control=colour]');
+    var field = look || select.closest('[data-insp-control]');
     if (!field || field.hasAttribute('data-insp-pending') || field.hasAttribute('data-insp-unavailable')) return;
-    var id = field.getAttribute('data-insp-control');
+    var id = field.getAttribute('data-insp-control') || '';
     var literal = select.hasAttribute('data-screen-role') || id.indexOf('theme-charts/') === 0 || id.indexOf('theme-popups/') === 0 ||
       id.indexOf('theme-progress/look/track-') === 0;
     var tools = select.inspectorColours;
@@ -66,7 +67,8 @@ export const ownColoursScript = `
       var caption = select.getAttribute('aria-label') || (label && label.textContent.trim()) || 'Colour';
       // The section palette has its own disclosure for the full role list.
       // Give each table cell a labelled button so it doesn't add a second summary.
-      var cell = select.hasAttribute('data-screen-role');
+      var compact = !!select.closest('[data-builder-studio] [data-insp-entry^="part-"],[data-builder-studio] [data-insp-entry="section-settings"]');
+      var cell = compact || select.hasAttribute('data-screen-role');
       var host = document.createElement(cell ? 'div' : 'details');
       host.setAttribute('data-insp-own', '');
       // Show the marker's independent colour alongside “Follow the line” and the theme roles.
@@ -88,10 +90,10 @@ export const ownColoursScript = `
           if (!body.hidden) loadPalette();
         });
       }
-      var code = document.createElement('input');
+      var code = look ? look.querySelector('input[type=text]') : document.createElement('input');
       code.setAttribute('data-insp-hex', '');
       code.setAttribute('type', 'text');
-      code.setAttribute('maxlength', '7');
+      if (!look) code.setAttribute('maxlength', '7');
       code.setAttribute('spellcheck', 'false');
       code.setAttribute('placeholder', '#RRGGBB');
       code.setAttribute('aria-label', caption + ' hex code');
@@ -106,10 +108,37 @@ export const ownColoursScript = `
       list.setAttribute('data-insp-saved-colours', '');
       var note = document.createElement('output');
       note.setAttribute('aria-live', 'polite');
-      [picker, code, add, list, note].forEach(function (el) { body.appendChild(el); });
+      (look ? [list, note] : [picker, code, add, list, note]).forEach(function (el) { body.appendChild(el); });
       // Rating hides the theme selector until Custom is picked. Off theme is an independent choice.
       var parent = select.closest('.lg-insp-colour') || select.closest('label[data-mode-fields]') || select;
-      if (parent.after) parent.after(host);
+      if (compact) {
+        // The role list still bubbles to its original owner. Only the tools
+        // stop their own events, so a hex edit changes the role exactly once.
+        var box = look || document.createElement('span');
+        if (!look) {
+          box.setAttribute('data-studio-colour', '');
+          select.before(box);
+          box.appendChild(select);
+        }
+        box.appendChild(host);
+        summary.textContent = '⋯';
+        summary.setAttribute('aria-label', caption + ' palette');
+        if (look) box.prepend(picker);
+        else {
+          host.insertBefore(picker, summary);
+          host.insertBefore(code, summary);
+        }
+        // Keep the validation line out of the colour control's focus ring.
+        if (select.hasAttribute('data-screen-role')) box.after(note);
+        else host.appendChild(note);
+        body.setAttribute('data-colour-menu', '');
+        host.addEventListener('focusout', function (event) {
+          if (!host.contains(event.relatedTarget)) {
+            body.hidden = true;
+            summary.setAttribute('aria-expanded', 'false');
+          }
+        });
+      } else if (parent.after) parent.after(host);
       else parent.parentNode.appendChild(host);
       function blocked() { return select.disabled || select.closest('[disabled]') || field.hasAttribute('data-insp-unavailable'); }
       function stop(event) { event.stopPropagation(); }
@@ -119,10 +148,15 @@ export const ownColoursScript = `
         hex = hex.trim().toLowerCase();
         if (/^[a-f0-9]{6}$/.test(hex)) hex = '#' + hex;
         if (!/^#[a-f0-9]{6}$/.test(hex)) {
-          note.textContent = 'Enter six hex digits, for example #005CAB.';
+          note.textContent = compact && select.hasAttribute('data-screen-role') ? 'Like #005CAB' : compact ? 'Six digits, like #005CAB' : 'Enter six hex digits, for example #005CAB.';
           return;
         }
         note.textContent = '';
+        if (look) {
+          code.value = hex.toUpperCase();
+          code.dispatchEvent(new Event('change', { bubbles:true }));
+          return;
+        }
         var value = literal ? hex : 'own_' + hex.slice(1);
         if (select.value !== value) {
           setColour(select, value);
@@ -148,12 +182,24 @@ export const ownColoursScript = `
         var swatch = select.parentNode && select.parentNode.querySelector('[data-insp-swatch]');
         if (swatch && hex) swatch.style.backgroundColor = hex;
         code.value = hex.toUpperCase();
+        if (compact) {
+          var option = select.options[select.selectedIndex];
+          var name = option && option.textContent;
+          code.placeholder = name && !hex ? (name === 'Follows the theme' ? 'Theme' : name) : '#RRGGBB';
+          // data-insp-colour can be a token, not an HTML colour value.
+          // The panel resolves that token against the active palette.
+          if (!hex && option && /^#[0-9a-f]{6}$/i.test(option.getAttribute('data-insp-colour'))) picker.value = option.getAttribute('data-insp-colour');
+        }
         if (hex) picker.value = hex.toLowerCase();
         picker.disabled = code.disabled = !!blocked();
         add.disabled = !!blocked() || !hex;
       }
-      select.addEventListener('change', sync);
       picker.addEventListener('change', function () { choose(picker.value); });
+      if (look) {
+        select.inspectorColours = { sync: function () { picker.disabled = !!blocked(); }, host: host, note: note };
+        return;
+      }
+      select.addEventListener('change', sync);
       code.addEventListener('change', function () { choose(code.value); });
       code.addEventListener('input', function () {
         if (/^#?[a-f0-9]{6}$/i.test(code.value.trim())) choose(code.value);
@@ -172,7 +218,7 @@ export const ownColoursScript = `
         list.textContent = '';
         // Pop-ups accept four live background/text pairs. Copy any other theme colour as a
         // literal so the visitor can pick legible ink without inventing a new role pair.
-        if (id === 'part-popup/style/panel-colour' || id === 'part-exit-offer/style/panel-colour') {
+        if (look || id === 'part-popup/style/panel-colour' || id === 'part-exit-offer/style/panel-colour') {
           var labels = ${jsonForScriptTag(FUNNEL_TOKEN_ROLE_LABELS)};
           var bridge = ${jsonForScriptTag(THEME_RECORD_ROLE_TO_TOKEN_ROLE)};
           var record = session ? draftRecord(session) : {};
@@ -215,7 +261,7 @@ export const ownColoursScript = `
     if (!panel) return;
     each(panel, 'select', function (select) {
       var field = select.closest('[data-insp-control]');
-      if (field && (field.getAttribute('data-insp-type') === 'color' || select.hasAttribute('data-insp-colour-pick') ||
+      if (!select.hasAttribute('data-insp-list') && field && (field.getAttribute('data-insp-type') === 'color' || select.hasAttribute('data-insp-colour-pick') ||
           select.hasAttribute('data-l3-highlight-colour'))) colourTools(select);
     });
   }

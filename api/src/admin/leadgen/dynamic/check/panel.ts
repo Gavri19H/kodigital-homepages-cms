@@ -144,6 +144,7 @@ export const checkPanelScript = `
               setTimeout(function () { var name = document.getElementById('lg-section-name'); if (name) { name.focus(); } }, 0);
               return;
             }
+            if (typeof row.fix === 'function') { row.fix(); return; }
             studio.select(row.qid || null);
             if (row.tab || row.qid) {
               // computeIssues has no tab field. Rules are in Show when; names in reports and answer keys are in Content › After; a button's action is in Content.
