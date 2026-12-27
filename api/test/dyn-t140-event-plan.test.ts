@@ -158,18 +158,7 @@ for (const width of widths) describe(width + "px", () => {
 
   if (width===1280) row("T140 repair row 4 — late Save leaves Unsaved changes", async s => {
     const {p}=s;
-    await saveBegin(p);
-    await event(p,"Begin").click();
-    await nameBox(p).fill("Next");
-    await button(editor(p),"Save cell").click();
-    await event(p,"Next").waitFor();
-    const hold=await holdSave(s,"Next");
-    try {
-      await save(p).click();
-      await hold.stored();
-      await event(p,"Next").click();
-      await nameBox(p).fill("Later");
-      await draft(p,"Later",true);
+    await lateSave(s,async release=>{
       // Record the foot across the reply, including a transient Saved.
       await p.evaluate(`(() => {
         const read = () => [...document.querySelectorAll('[data-l11-status]')]
@@ -181,7 +170,7 @@ for (const width of widths) describe(width + "px", () => {
         });
         window.t140Observer.observe(document.body,{childList:true,subtree:true,characterData:true,attributes:true});
       })()`);
-      await hold.release();
+      await release();
       await status(p).filter({hasText:/^\s*Unsaved changes\.?\s*$/}).waitFor({timeout:2000}).catch(()=>{});
       await draft(p,"Later",true);
       const unsaved=async()=>{
@@ -192,7 +181,7 @@ for (const width of widths) describe(width + "px", () => {
       await unsaved();
       await replaceWords(status(p),"Saved.","Words","late Saved over a newer draft",unsaved);
       await p.evaluate("window.t140Observer.disconnect()");
-    } finally {await hold.release();}
+    });
   });
 
   if (width===1280) row("T140 repair row 5 — removing Pine discards the open draft", async ({p}) => {
@@ -210,7 +199,7 @@ for (const width of widths) describe(width + "px", () => {
       const page=await p.locator("body").innerText();
       const values=await shown(p,"input, textarea, select").evaluateAll(es=>es.map((e:any)=>e.value));
       const opened=await nameBox(p).count()+await button(plan(p),"Save cell").count();
-      check(!heads.includes("pine") && heads.includes("shop") && !opened && !/\bBegin\b/i.test([page,...values].join(" ")),
+      check(equal(heads,["moment","shop"]) && !opened && !/\bBegin\b/i.test([page,...values].join(" ")),
         "Removed Pine left a draft or editor",{heads,opened,page,values});
     });
   });
@@ -292,6 +281,87 @@ for (const width of widths) describe(width + "px", () => {
       "Words","old Change option",()=>changeOptions(change));
   });
 
+  row("T140 repair row 11 — Design Phone and computer data-grid "+width+" — decision 27", async ({p}) => {
+    const pine=await findOne(pineName(p),"Pine heading name",headers(p));
+    await prove(p,"Phone and computer","Pine heading moved down 4px",()=>headingLine(p),pine,
+      {position:"relative",top:"4px"});
+  });
+
+  if(width===1280) row("T140 repair row 12 — decision 30, Cancel clears the last edit after a late Save", async s=>{
+    const {p}=s;
+    await lateSave(s,async release=>{
+      await release();
+      await draft(p,"Later",true);
+      await button(editor(p),"Cancel").click();
+      await draft(p,null,false);
+      await once(event(p,"Next"),"stored Next after Cancel");
+      await once(save(p),"Connectors Save");
+      const foot=(await status(p).allInnerTexts()).join(" ").trim();
+      const off=await save(p).isDisabled();
+      check((!foot || /^Saved\.?$/.test(foot)) && off && s.writes.length===2,
+        "Cancel must leave Save off and the foot empty or Saved",{foot,off,writes:s.writes});
+    });
+  });
+
+  if(width===1280) row("T140 repair row 13 — decision 31, Save settings stores Begin while Later stays unsaved", async s=>{
+    const {p}=s;
+    await rename(p);
+    await button(editor(p),"Save cell").click();
+    await event(p,"Begin").waitFor();
+    await frame(p);
+    check(s.writes.length===0,"Save cell wrote before Save settings",s.writes);
+    const settings=await findOne(p.getByRole("button",{name:/\bSave settings\b/i})
+      .or(button(p,/^\s*Save settings\b/i)).or(shown(p,'[title="Save settings" i]')).filter({visible:true}),
+      "Save settings above the table",shown(p,'button,a,[role=button],input[type=button]'));
+    const hold=await holdSave(s);
+    try {
+      await settings.click();
+      await hold.stored();
+      await event(p,"Begin").click();
+      await nameBox(p).fill("Later");
+      await draft(p,"Later",true);
+      await hold.release();
+      await draft(p,"Later",true);
+      const alerts=await shown(p,"[role=alert]").allInnerTexts();
+      const foot=await status(p).allInnerTexts();
+      const actual=await s.read(),expected=replaceStart(s.stored);
+      const puts=writesIn(p).filter(w=>w.method==="PUT" && connectors.test(w.path));
+      check(!alerts.length && /^Unsaved changes\.?$/.test(foot.join(" ").trim()) &&
+        puts.length===1 && puts[0]!.body.includes('"Begin"') && equal(actual,expected),
+        "Save settings must store Begin once and leave Later unsaved without a refusal",
+        {alerts,foot,actual,expected,writes:s.writes});
+    } finally {await hold.release();}
+  });
+
+  if(width===1280) row("T140 repair row 14 — decision 32, Sending only drops Answer after Cancel", async ({p})=>{
+    await addAtAnswer(p,"pine");
+    await sendingOnly(p);
+    await once(button(editor(p),"Cancel"),"Cancel for the new Answer event");
+    await button(editor(p),"Cancel").click();
+    await frame(p);
+    const table=await readTable(p);
+    check(!await nameBox(p).count() && !hasMoment(table,"Answer") && table.rows.length===2 &&
+      hasMoment(table,"Funnel started") && hasMoment(table,"Purchase"),
+      "Sending only must drop the cancelled Answer and retain both sending moments",table);
+  });
+
+  if(width===1280) row("T140 repair row 15 — decision 33, Shop Field names and Item ID value", async s=>{
+    const {p}=s;
+    await addAtAnswer(p,"shop");
+    const cell=editor(p);
+    await button(cell,"+ Add field").click();
+    await frame(p);
+    const lists=shown(cell,"select");
+    const named=shown(cell,"select[name=field_name]").or(cell.getByRole("combobox",{name:/^Field$/i})).filter({visible:true});
+    const field=await findOne(await named.count()?named:lists.filter({has:p.locator('option[value="transaction_id"]')}),
+      "Shop Field list",lists);
+    await shopFields(field);
+    await replaceWords(field.locator('option[value="items[0].item_id"]'),"items[0].item_id",
+      "Words","raw Item ID in the Shop Field list",()=>shopFields(field));
+    const actual=await s.read();
+    check(!s.writes.length && equal(actual,s.stored),"Adding a Shop field wrote the plan",{writes:s.writes,actual,stored:s.stored});
+  });
+
   for (const screen of ["data-grid","data-cell","data-shop"] as const) describe(screen, () => {
     const findings: Finding[] = [];
     // One visit per group. Record each state before any fault is planted in it.
@@ -325,6 +395,45 @@ for (const width of widths) describe(width + "px", () => {
 });
 
 const longConnection="W".repeat(40);
+
+async function lateSave(s:Session,inspect:(release:()=>Promise<void>)=>Promise<void>) {
+  const {p}=s;
+  await saveBegin(p);
+  await event(p,"Begin").click();
+  await nameBox(p).fill("Next");
+  await button(editor(p),"Save cell").click();
+  await event(p,"Next").waitFor();
+  const hold=await holdSave(s,"Next");
+  try {
+    await save(p).click();
+    await hold.stored();
+    await event(p,"Next").click();
+    await nameBox(p).fill("Later");
+    await draft(p,"Later",true);
+    await inspect(hold.release);
+  } finally {await hold.release();}
+}
+
+async function addAtAnswer(p:Page,connection:"pine"|"shop") {
+  const table=await readTable(p);
+  const row=table.rows.find(r=>isMoment(r,"Answer")),col=table.heads.indexOf(connection);
+  check(row && col>0,"Missing Answer crossing for "+connection,table);
+  const cell=crossing(p,row,col);
+  const add=await findOne(button(cell,"+"),"Answer + under "+connection,cell);
+  await add.click();
+  await nameBox(p).waitFor();
+}
+
+async function shopFields(field:Locator) {
+  const options=await field.evaluate((e:any)=>[...e.options].filter(o=>!o.hidden && !o.closest("optgroup[hidden]"))
+    .map(o=>({name:String(o.label).trim(),value:String(o.value),disabled:o.matches(":disabled")})));
+  const names=options.map(o=>o.name.toLowerCase());
+  const required=["Items","Item ID","Item name","Item price","Item quantity","Email","User ID"];
+  check(new Set(names).size===names.length && names.every(t=>!/[\[\]._]/.test(t)) &&
+    required.every(t=>options.some(o=>!o.disabled && o.name===t)) &&
+    options.find(o=>o.name==="Item ID")?.value==="items[0].item_id",
+    "Words needs unique Shop Field names and Item ID mapped to items[0].item_id",options);
+}
 
 async function footer(p:Page) {
   return {status:await status(p).allInnerTexts(),save:await save(p).boundingBox(),foot:await status(p).first().boundingBox({timeout:500}).catch(()=>null)};
@@ -424,6 +533,29 @@ async function whenMark(p:Page) {
 }
 
 const headers=(p:Page)=>shown(grid(p),"thead th,th[scope=col],[role=columnheader]");
+async function headingLine(p:Page) {
+  // A cell or a flex wrapper can be centred even when its text isn't.
+  const seen=await headers(p).evaluateAll(es=>es.map((head:any)=>{
+    const doc=head.ownerDocument, walker=doc.createTreeWalker(head,4);
+    const words:{text:string;middle:number}[]=[];
+    for(let node;node=walker.nextNode();) {
+      const text=node.data.trim().toUpperCase();
+      if(!/^(MOMENT|PINE|SHOP)$/.test(text) || node.parentElement.closest("[role=menu]")) continue;
+      let owner=node.parentElement;
+      while(doc.defaultView.getComputedStyle(owner).display==="contents") owner=owner.parentElement;
+      if(!owner.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) continue;
+      const range=doc.createRange();
+      range.selectNodeContents(node);
+      for(const r of range.getClientRects()) if(r.width && r.height)
+        words.push({text,middle:(r.top+r.bottom)/2});
+    }
+    return {heading:head.innerText,words};
+  }));
+  const labels=seen.flatMap(h=>h.words), y=labels.map(w=>w.middle);
+  check(seen.length===3 && seen.every(h=>h.words.length===1) &&
+    equal(labels.map(w=>w.text).sort(),["MOMENT","PINE","SHOP"]) && Math.max(...y)-Math.min(...y)<=1,
+    "Phone and computer needs Moment, Pine and Shop text centres within 1px",seen);
+}
 async function headerHeight(p:Page) {
   const heads=await headers(p).evaluateAll(es=>es.map((e:any)=>({text:e.innerText,height:e.getBoundingClientRect().height})));
   check(heads.length===3,"Expected all three column heads",heads);
@@ -471,44 +603,69 @@ async function singleLine(item:Locator) {
 }
 async function changeOptions(change:Locator) {
   const options=await change.evaluate((e:any)=>[...e.options].filter(o=>!o.hidden&&!o.disabled).map(o=>String(o.text).trim()));
-  check(["Visitor's unit","After first word"].every(t=>options.filter(o=>o===t).length===1),
-    "Expected Visitor's unit and After first word once each",options);
+  check(options.filter(t=>t==="After first word").length===1 &&
+    !options.some(t=>/^(?:After the first word|Visitor['’]s unit)$/i.test(t)),
+    "Colour needs After first word once, without After the first word or Visitor's unit",options);
 }
 
+async function findOne(matches:Locator,what:string,candidates:Locator) {
+  const count=await matches.count();
+  if(count!==1) check(false,"Expected one visible "+what,{
+    count,candidates:await candidates.evaluateAll(es=>es.map((e:any)=>({html:e.outerHTML,value:e.value})))
+  });
+  return matches;
+}
+const pineName=(p:Page)=>words(headers(p),/^Pine$/i);
 async function columnMenu(p:Page) {
-  const pine=headers(p).filter({hasText:/\bPine\b/i});
-  await once(pine,"Pine column");
-  const dots=button(pine,/^\s*(?:⋯|…|\.{3})\s*$/);
-  const trigger=await dots.count()?dots:shown(pine,'summary, button, [role=button]');
-  await once(trigger,"Pine column menu button");
+  const name=await findOne(pineName(p),"Pine heading name",headers(p));
+  const pine=name.locator("xpath=ancestor::*[self::th or @role='columnheader'][1]");
+  const buttons=shown(pine,'summary, button, [role=button], input[type=button]');
+  const dots=buttons.filter({hasText:/^\s*(?:⋯|…|\.{3})\s*$/});
+  const trigger=await findOne(await dots.count()?dots:buttons,"Pine column menu button",pine);
   await trigger.click();
   await frame(p);
-  const popup=shown(p,'.builder-pop,[role=menu],.menu,:popover-open').filter({
-    has:shown(p,'button, a, [role=menuitem], input, [role=switch]')
-  });
-  const menu=await popup.count()?popup:shown(pine,"details[open] > :not(summary), [class*='pop']:not(button,summary)");
-  await once(menu,"open Pine menu");
+  const choices='input[type=button],input[type=submit],button,a,[role=menuitem]';
+  const popups=shown(p,'.builder-pop,[role=menu],.menu,:popover-open');
+  const fallback=shown(pine,"details[open] > :not(summary), [class*='pop']:not(button,summary)");
+  const standard=popups.filter({has:shown(p,choices)});
+  const menus=await standard.count()?standard:fallback.filter({has:shown(p,choices)});
+  const local=menus.and(pine.locator("*"));
+  const menu=await findOne(await local.count()?local:menus,"open Pine menu",pine.or(popups).or(shown(p,"input[type=button]")));
   await menu.evaluate((e:any)=>e.setAttribute("data-t140-menu",""));
   const region={root:"[data-t140-menu]"};
   await picture(p,"data-grid-menu");
+  const entries=shown(menu,choices);
+  const titles=()=>entries.evaluateAll(es=>es.map((e:any)=>String(e.matches("input")?e.value:e.innerText).trim()));
+  const measure=async()=>[...twice(await labels(p,region.root)),...twice(await titles())];
   const issues=await judge(p,region);
-  issues.push(...twice(await labels(p,region.root)));
+  issues.push(...await measure());
+  // Inputs have no text nodes for the shared label check to read.
+  const menuWords=async()=>{
+    const actions=await titles();
+    check(actions.length && actions.every(t=>{
+      const count=t.split(/\s+/).filter(word=>/[\p{L}\p{N}]/u.test(word)).length;
+      return count>=1 && count<=3;
+    }),"Words needs one to three words per Pine menu choice",actions);
+  };
+  const inputs=shown(menu,"input[type=button]");
+  if(await inputs.count()) await prove(p,"Words","empty Pine menu choice",menuWords,inputs.first(),{},"value");
+  else await menuWords();
   const menuBox=async()=>{
+    const actions=await titles();
     const seen=await menu.evaluate((e:any)=>{
       const win=globalThis as any, box=e.getBoundingClientRect().toJSON(), style=win.getComputedStyle(e);
       return {box,width:win.innerWidth,height:win.innerHeight,ink:style.borderTopColor,line:style.borderTopWidth,
-        radius:style.borderTopLeftRadius,background:style.backgroundColor,shadow:style.boxShadow,text:e.innerText};
+        radius:style.borderTopLeftRadius,background:style.backgroundColor,shadow:style.boxShadow};
     });
     const {box}=seen;
-    check(box.left>=-1 && box.top>=-1 && box.right<=seen.width+1 && box.bottom<=seen.height+1 && seen.text.trim(),
-      "Pine menu must be in sight",seen);
+    check(actions.length && actions.every(Boolean) && box.left>=-1 && box.top>=-1 &&
+      box.right<=seen.width+1 && box.bottom<=seen.height+1,"Pine menu must be in sight",{actions,seen});
     check(seen.ink==="rgb(214, 221, 232)" && seen.line==="1px" && seen.radius==="8px" &&
-      seen.background==="rgb(255, 255, 255)" && seen.shadow!=="none","Pine menu border, corners, ground and shadow",seen);
+      seen.background==="rgb(255, 255, 255)" && seen.shadow!=="none","Pine menu border, corners, ground and shadow",{actions,seen});
   };
   for(const rule of ["Words","Look","Controls","Phone and computer","One place"] as const) {
-    const measure=async()=>twice(await labels(p,region.root));
     if(!await plant(p,region,"data-grid",rule,"data-grid-menu "+p.viewportSize()!.width,measure,issues))
-      issues.push({rule,says:"menu missed planted fault"});
+      issues.push({rule,says:"menu missed planted fault "+JSON.stringify(await titles())});
   }
   await prove(p,"Look","square menu",menuBox,menu,{"border-radius":"0"});
   await prove(p,"Minimal","menu outside window",menuBox,menu,{transform:"translateX(200vw)"});
@@ -653,8 +810,10 @@ async function design(p: Page, region: Region, screen: Screen, suffix: string) {
       if(fold && tables[0] && !(tables[0].compareDocumentPosition(fold)&4)) say('Minimal','Names in reports must follow the table',text(fold));
       const points=rows.map(e=>text(e.children[0]));
       for(const e of all(root,"[data-t140-own]")) {
-        if(e.scrollWidth>e.clientWidth+1 && (style(e).textOverflow!=="ellipsis" || e.title.trim()!==e.textContent.trim()))
-          say("Phone and computer","long name must end with … and have full title",[text(e),e.title]);
+        const owner=e.closest('[title]');
+        const title=e.closest(headers)?.contains(owner) ? owner.title : e.title;
+        if(e.scrollWidth>e.clientWidth+1 && (style(e).textOverflow!=="ellipsis" || title.trim()!==e.textContent.trim()))
+          say("Phone and computer","long name must end with … and have full title",[text(e),title]);
       }
       if(new Set(points).size!==points.length) say('One place','repeated moments',points);
       const action=controls.filter(e=>text(e)==='Copy plan');
@@ -757,7 +916,7 @@ const momentTable=(p:Page)=>shown(plan(p),"table,[role=table]").filter({
 });
 const save = (p: Page) => shown(p, "[data-l11-save]");
 const status = (p: Page) => shown(p, "[data-l11-status]");
-const grid = (p:Page) => shown(plan(p), "table,[role=table]").filter({has:p.locator("tbody tr > *:nth-child(3), [role=row] > [role=cell]:nth-child(3)")});
+const grid = (p:Page) => shown(plan(p), "table,[role=table]").filter({has:p.locator("tbody tr > *:nth-child(2), [role=row] > [role=cell]:nth-child(2)")});
 const event = (p:Page, name:string) => button(grid(p), name);
 const editor = (p:Page) => button(p,"Save cell").locator(
   'xpath=ancestor::*[.//input[@name="event"] or .//input[@aria-label="Event name"] or .//label[contains(.,"Event name")]][1]');
@@ -780,7 +939,9 @@ async function data(p:Page) {
   await frame(p);
 }
 async function showGrid(p:Page) {
-  if (!await grid(p).count()) await shown(p,'[data-insp-screen="scr-event-plan"]').click();
+  // A two-column list on the Connections screen isn't the Moment table.
+  if (!await momentTable(p).count()) await shown(p,'[data-insp-screen="scr-event-plan"]').click();
+  await momentTable(p).waitFor();
   await grid(p).waitFor();
   await frame(p);
 }
