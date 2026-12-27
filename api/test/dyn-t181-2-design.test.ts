@@ -38,8 +38,8 @@ for (const width of [390, 1280]) describe(`${width}px`, () => { describe("Design
   }
   /** The tabs that can be seen, each with its settings. */
   async function tabsRight(p: Tab): Promise<string[]> {
-    const is = (await visible(p, `[data-insp-entry] ${TABS_AT}`).allInnerTexts()).map(t => t.trim()), table = await visible(p, TABLE).count() > 0, want = table ? ["Content"] : TABS;
-    const tops = new Set(await visible(p, `[data-insp-entry] ${TABS_AT}`).evaluateAll((l: any[]) => l.map(e => Math.round(e.getBoundingClientRect().top))));
+    const is = (await visible(p, "[data-insp-entry] > [role=tablist] > [role=tab]").allInnerTexts()).map(t => t.trim()), table = await visible(p, TABLE).count() > 0, want = table ? ["Content"] : TABS;
+    const tops = new Set(await visible(p, "[data-insp-entry] > [role=tablist] > [role=tab]").evaluateAll((l: any[]) => l.map(e => Math.round(e.getBoundingClientRect().top))));
     return [...(JSON.stringify(is) === JSON.stringify(want) ? [] : [`tabs ${JSON.stringify(is)} instead of ${JSON.stringify(want)}`]), ...(tops.size === 1 ? [] : [`tabs in ${tops.size} rows`])];
   }
   /** Beside each check its break, on the real screen, inline and important. */
@@ -68,8 +68,9 @@ for (const width of [390, 1280]) describe(`${width}px`, () => { describe("Design
     const inPhone = (js: string) => `(d => { ${js} })(document.querySelector("#lg-studio-canvas-frame").contentDocument)`;
     await own("Canvas", "a name over an answer", inPhone(`const r = d.querySelector("[data-lg-choice]").getBoundingClientRect(); d.body.insertAdjacentHTML("beforeend", '<div data-t181-tag style="position:fixed!important;left:' + r.left + 'px!important;top:' + r.top + 'px!important;width:60px!important;height:20px!important">Over</div>')`),
       inPhone(`d.querySelectorAll("[data-t181-tag]").forEach(e => e.remove())`), async () => (await nameTags(p)).filter(t => t.covers.length).map(t => `${t.name} covers ${t.covers.join(", ")}`));
-    await mark(visible(p, "[data-insp-entry] [role=tablist]").first(), "tabs");
-    await own("Side panel", "a fifth tab", `document.querySelector('[data-t181=tabs]').insertAdjacentHTML("beforeend", '<button data-t181-fault data-insp-tab-btn="Extra" role=tab>Extra</button>')`, undoIt, () => tabsRight(p));
+    // Without the panel's own mark: a marked tab that holds no setting is hidden again by the panel at once.
+    await mark(visible(p, "[data-insp-entry] > [role=tablist]").first(), "tabs");
+    await own("Side panel", "a fifth tab", `document.querySelector('[data-t181=tabs]').insertAdjacentHTML("beforeend", '<div data-t181-fault role=tab style="display:block!important">Extra</div>')`, undoIt, () => tabsRight(p));
   }
   /** Minimal: the settings the page calls common end within one window, counted from the top of the panel (at 390 the panel stands under the canvas). */
   async function common(p: Tab, root: string, last: Locator): Promise<string[]> {
