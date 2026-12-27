@@ -5903,6 +5903,13 @@ ${inspectorHost ? `  root.addEventListener('focusout', function () { typedIn = n
     function waits() { return startedAt !== pageEpoch || !!renewal && (renewal !== boardRenewals || holdBoard()); }
     // A renewal that got no board never reloads by itself: the page may hold other work. Coming back to the board tries again.
     function failed() {
+      if (renewal && heldPages) {
+        window.__lgBoardOld = true;
+        shell.removeAttribute('inert');
+        Array.from(shell.children).forEach(function (child) { child.removeAttribute('inert'); });
+        pageNotice();
+        return;
+      }
       if (savedPages || heldPages || sendingPages) {
         if (savedPages) drawConfirmed();
         showInlineErr(null, 'Board not refreshed. Check your changes before reloading.');
@@ -5947,7 +5954,7 @@ ${inspectorHost ? `  root.addEventListener('focusout', function () { typedIn = n
     for (obi = 0; obi < oldBodies.length; obi++) {
       colScroll[colKeyOf(oldBodies[obi], obi)] = oldBodies[obi].scrollTop;
     }
-    return fetch(window.location.href, { credentials: 'same-origin', headers: { 'Accept': 'text/html' } })
+    return ${inspectorHost ? "(savedPages ? saveFetch : fetch)" : "fetch"}(window.location.href, { credentials: 'same-origin', headers: { 'Accept': 'text/html' } })
       .then(function (r) { return r.ok ? r.text() : null; })
       .then(function (html) {
         ${inspectorHost ? "if (waits()) { return; }\n        " : ""}if (html === null) { ${inspectorHost ? "failed()" : "window.location.reload()"}; return; }
@@ -7367,7 +7374,7 @@ ${inspectorHost ? `        if (placementBlocked(f)) return;
         if (overridePut.default_section_id) ids.push(overridePut.default_section_id);
         slots[found] = { slot_id: newSlotId(), kind: overridePut.kind, section_ids: ids,
           allocations: overridePut.allocations, rules: overridePut.kind === 'ruled' ? overridePut : null };
-        stagePages(f, false, onError);` : `        var putPages = funnelPagesToPut(f);
+        stagePages(f, false, onError, onError && (overridePut.kind === 'ab' ? abDialog : ruledDialog));` : `        var putPages = funnelPagesToPut(f);
         putPages[pageIndex].slots[found] = overridePut;
         req('PUT', API + '/variants/' + encodeURIComponent(variantPub), { pages: putPages }, f.pages_tag).then(function (res) {
           if (!res.ok) {
@@ -7404,7 +7411,7 @@ ${inspectorHost ? `        if (placementBlocked(f)) return;
   }
   function openSharedAbEditor(slotId) { openAbEditorCtx(abRuledSlotCtx('shared', null, null, slotId)); }
   function openFunnelAbEditor(funnelPub, pageIndex, slotId) { openAbEditorCtx(abRuledSlotCtx('funnel', funnelPub, pageIndex, slotId)); }
-  function closeSharedAbEditor() { hide(abDialog); abCtx = null; }
+  function closeSharedAbEditor() { ${inspectorHost ? "if (abDialog && abDialog.inert) return; " : ""}hide(abDialog); abCtx = null; }
   function saveSharedAb() {
     if (!abDialog || !abCtx) { return; }
     var arms = abArms(); var allocations = []; var sum = 0; var i; var err = abDialog.querySelector('[data-ab-error]');
@@ -7523,7 +7530,7 @@ ${inspectorHost ? `        if (placementBlocked(f)) return;
   }
   function openSharedRuledEditor(slotId) { openRuledEditorCtx(abRuledSlotCtx('shared', null, null, slotId)); }
   function openFunnelRuledEditor(funnelPub, pageIndex, slotId) { openRuledEditorCtx(abRuledSlotCtx('funnel', funnelPub, pageIndex, slotId)); }
-  function closeSharedRuledEditor() { hide(ruledDialog); ruledCtx = null; }
+  function closeSharedRuledEditor() { ${inspectorHost ? "if (ruledDialog && ruledDialog.inert) return; " : ""}hide(ruledDialog); ruledCtx = null; }
   function saveSharedRuled() {
     if (!ruledDialog || !ruledCtx) { return; }
     var arr = ruledCases(); var cases = []; var i; var err = ruledDialog.querySelector('[data-ruled-error]');
@@ -8768,9 +8775,22 @@ function boardPlacementScript(): string {
       return '"' + Array.from(new Uint8Array(bytes), function (n) { return n.toString(16).padStart(2, '0'); }).join('') + '"';
     });
   }
-  function stagePages(f, clear, onError) {
+  function stagePages(f, clear, onError, dialog) {
     retryFocus = false;
-    f.pendingPages = { clear: clear || !!(f.pendingPages && f.pendingPages.clear), onError: onError };
+    f.pendingPages = { clear: clear || !!(f.pendingPages && f.pendingPages.clear) };
+    if (dialog) {
+      var controls = dialog.querySelectorAll('button:enabled,input:enabled,select:enabled,textarea:enabled');
+      dialog.inert = true;
+      controls.forEach(function (control) { control.disabled = true; });
+      f.pendingPages.finishDialog = function (message) {
+        dialog.inert = false;
+        controls.forEach(function (control) { control.disabled = false; });
+        delete f.pendingPages.finishDialog;
+        if (message) onError(message);
+        else if (dialog === abDialog) closeSharedAbEditor();
+        else closeSharedRuledEditor();
+      };
+    }
     sendPages();
   }
   function pageBody(f) {
@@ -8807,32 +8827,34 @@ function boardPlacementScript(): string {
     if (retry) headers['X-Board-Retry'] = '1';
     function uncertain() {
       placementFailures++;
-      sendingPages = false;
       suppressNextLibClick = false;
-      if (f.pendingPages.onError) {
-        if (abCtx && abCtx.scope === 'funnel') closeSharedAbEditor();
-        if (ruledCtx && ruledCtx.scope === 'funnel') closeSharedRuledEditor();
-      }
-      BOARD.funnels.forEach(function (model) { if (model.pendingPages) drawDraft(model); });
+      drawConfirmed();
+      BOARD.funnels.forEach(function (model) {
+        if (!model.pendingPages) return;
+        if (model.pendingPages.finishDialog) model.pendingPages.finishDialog();
+        drawDraft(model);
+      });
+      sendingPages = false;
       pageNotice();
       resumeSections();
     }
     saveFetch(request.url, { method: 'PUT', credentials: 'same-origin', headers: headers, body: request.body }).then(function (r) {
       if (r.status >= 400 && r.status < 500) {
         var msg = r.status === 409 || r.status === 412 ? 'Changed in another window. Copy your change, reload, then save again.' : 'Not saved. Try again.';
-        var onError = f.pendingPages.onError;
+        var finishDialog = f.pendingPages.finishDialog;
         retryFocus = false;
-        sendingPages = false;
         heldPages = null;
         suppressNextLibClick = false;
         placementFailures++;
         var original = f.confirmed || readBoardBlob(dataEl).funnels.find(function (item) { return item.public_id === f.public_id; });
         f.pages = JSON.parse(JSON.stringify(original.pages));
         f.pages_tag = original.pages_tag;
+        if (finishDialog) finishDialog(msg);
         delete f.pendingPages;
-        drawDraft(f);
-        if (onError && !retry) onError(msg);
-        else showInlineErr(placementColumn(f), msg);
+        drawConfirmed();
+        if (!f.confirmed) drawDraft(f);
+        sendingPages = false;
+        if (!finishDialog) showInlineErr(placementColumn(f), msg);
         // Another column may already have a draft waiting behind this retry.
         if (BOARD.funnels.some(function (model) { return model.pendingPages; })) sendPages();
         resumeSections();
@@ -8859,7 +8881,10 @@ function boardPlacementScript(): string {
               if (!changed) page.slots[j].slot_id = slot.slot_id;
             });
           });
-          if (!changed) delete f.pendingPages;
+          if (!changed) {
+            if (f.pendingPages.finishDialog) f.pendingPages.finishDialog();
+            delete f.pendingPages;
+          }
           heldPages = null;
           sendingPages = false;
           sendPages();
