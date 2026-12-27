@@ -1,6 +1,6 @@
 // T133 cases A, B, C and PAIRS 1, 2, 7: refusals, lost answers, two Saves. The lines are those of the task's page, letter for letter.
 import { afterEach, describe, expect, it } from "vitest";
-import { GOOD, L, clean, enter, flip, get, item, js, message, noteBreak, openName, openSettings, press, put, saveOwn, saveTop, startWorld, there, until, type Options, type Reply, type World } from "./helpers/dyn-t133-page";
+import { GOOD, L, LONG, clean, enter, flip, get, item, js, message, noteBreak, openName, openSettings, press, put, saveOwn, saveTop, startWorld, there, until, type Options, type Reply, type World } from "./helpers/dyn-t133-page";
 
 let w: World;
 afterEach(async () => { await w?.close(); });
@@ -25,6 +25,14 @@ for (const width of [1280, 390]) describe(`T133 refused ${width}px`, () => {
     const page = await open(width, { seven: true }); await ask(); const t = await until(page, () => js<string>(page, `T133.text(${D})`), x => /4 more/.test(x), 5000);
     expect(t).toMatch(/First rule.*Second rule.*Third rule.*and 4 more/); expect(t).not.toMatch(/(Fourth|Fifth|Sixth|Seventh) rule/);
     await press(page, /^Delete for good$/, D); await until(page, () => w.funnels().length, n => n === 1); expect(w.funnels().map(f => f.funnel_name)).toEqual(["East"]); expect(w.rules().map(r => [r.rule_name, r.status, r.target_funnel_id])).toEqual(["First", "Second", "Third", "Fourth", "Fifth", "Sixth", "Seventh"].map(n => [n + " rule", "disabled", null]));
+  });
+  // S0-0579. West: Winter, a long name, Harvest and garden 3, one without a name, Harvest and garden 5; its second version: Spring. Five named pages, three shown.
+  if (width === 1280) it("T133 case B2 (S0-0579) five named pages in two versions: the first three and 2 more, a long name ends in … with its whole name as title", T, async () => {
+    w = await startWorld(width, { versions: true, pages: 5 }); const page = w.page; w.kit.database.prepare("UPDATE leadgen_funnel_pages SET name = ? WHERE name = 'Harvest and garden 2'").run(LONG); await enter(w); await ask();
+    const t = await until(page, () => js<string>(page, `T133.text(${D})`), x => /2 more/.test(x), 5000); expect(t).toMatch(/Winter.*M{5,}.*Harvest and garden 3.*and 2 more/); expect(t, "the other named pages are only counted").not.toMatch(/Harvest and garden 5|Spring/);
+    expect(t).toMatch(/2 versions/); expect(t, "pages without a name are counted as before").toMatch(/\b5 pages\b/);
+    const long = await js<{ dots: boolean; inside: boolean }[]>(page, `T133.q("[title]", ${D}).filter(e => e.title === ${JSON.stringify(LONG)}).map(e => { const a = T133.box(e), b = T133.box(${D}); return { dots: /…$/.test(e.innerText.trim()) || getComputedStyle(e).textOverflow === "ellipsis" && e.scrollWidth > e.clientWidth, inside: a.left >= b.left && a.right <= b.right }; })`);
+    expect(long, "the long name, with its whole name as title; there stands: " + t).toEqual([{ dots: true, inside: true }]);
   });
   it(`T133 case C ${width} Home off, an empty new Activity, no Name: one line each at its field, nothing stored`, T, async () => {
     const page = await open(width), old = JSON.stringify({ ...w.quoteRow(), updated_at: 0 }), wrong: string[] = [];
