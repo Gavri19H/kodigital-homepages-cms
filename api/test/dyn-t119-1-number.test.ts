@@ -83,9 +83,11 @@ for (const width of [1280, 390]) describe(`${width}px`, () => {
   it(`T119.1 rows 3 and 4 ${width} an empty name is refused and counts once; named First it is stored`, T, async () => {
     w = await startWorld(width, { bay: true }); w.change = twiceOnBay; await w.open("One");
     const name = () => (w.s.db.prepare("SELECT section_name AS n FROM leadgen_sections WHERE public_id = ?").get(w.bay!.one) as Obj).n as string;
-    const box = field(w.page, "Section name"); await box.fill(""); await w.page.locator("#lg-section-save").click(); await w.page.waitForTimeout(1500);
+    const box = field(w.page, "Section name"); await box.fill(""); await w.page.locator("#lg-section-save").click();
+    const nameAndText = badgeIs(w, "Checks (2)");
+    await answered(w, 2, ["own"], nameAndText);
     await promise(w, "T119.1 row 3", "One stays stored", async () => differs("stored name", name(), "One"), "a store that takes the empty name", async () => { w.s.db.prepare("UPDATE leadgen_sections SET section_name = '' WHERE public_id = ?").run(w.bay!.one); }, async () => { w.s.db.prepare("UPDATE leadgen_sections SET section_name = 'One' WHERE public_id = ?").run(w.bay!.one); });
-    await promise(w, "T119.1 row 3", "the name and the text count", badgeIs(w, "Checks (2)"), "only the text counted", "T119.say(T119.badge(), 'Checks (1)')");
+    await promise(w, "T119.1 row 3", "the name and the text count", nameAndText, "only the text counted", "T119.say(T119.badge(), 'Checks (1)')");
     const line = `T119.q("body *").find(e => T119.own(e).includes(${j(LINE.noName)}))`;
     await promise(w, "T119.1 row 3", "the sentence once", standsOut(w, LINE.noName), "said twice", `T119.twin(${line})`);
     const under = async () => js<string[]>(w.page, `(() => { const e = ${line}, s = document.querySelector("#lg-section-save"); if (!e) return ["no sentence"]; const a = e.getBoundingClientRect(), b = s.getBoundingClientRect(); return a.top >= b.bottom - 1 && a.top - b.bottom < 60 ? [] : ["the sentence stands " + Math.round(a.top - b.bottom) + " px under Save"]; })()`);
@@ -93,11 +95,17 @@ for (const width of [1280, 390]) describe(`${width}px`, () => {
     await picture(w.page, "state-no-name"); await openMenu(w); await picture(w.page, "state-no-name-menu"); 
     await promise(w, "T119.1 row 3", "one row of it in the list, with its Fix", async () => differs("rows", above(await rows(w)).filter(r => r.words.includes(LINE.noName)).map(r => r.fix), [1]), "the row twice", `T119.twin(T119.bar(T119.rows().find(r => r.words.includes(${j(LINE.noName)}))))`);
     await w.page.keyboard.press("Escape"); if (await js(w.page, "!!T119.menu()")) await js(w.page, "T119.word('Close')?.click()");
-    const before = w.asked.length; await box.fill("First"); await w.page.locator("#lg-section-save").click();
-    for (let i = 0; i < 100 && name() !== "First"; i++) await w.page.waitForTimeout(100);
-    for (let i = 0; i < 100 && !(w.asked.length > before && w.asked.every(a => a.done)); i++) await w.page.waitForTimeout(100); await w.page.waitForTimeout(1500);
+    await box.fill("First");
+    await Promise.all([
+      // Editing can start checks in the old document. Count only requests from the new one.
+      w.page.waitForEvent("framenavigated", frame => frame === w.page.mainFrame()).then(() => { w.asked.length = 0; }),
+      w.page.waitForEvent("domcontentloaded"),
+      w.page.locator("#lg-section-save").click(),
+    ]);
+    const textOnly = badgeIs(w, "Checks (1)");
+    await answered(w, 1, ["own", "funnel"], textOnly);
     await promise(w, "T119.1 row 4", "First is stored", async () => differs("stored name", name(), "First"), "nothing stored", async () => { w.s.db.prepare("UPDATE leadgen_sections SET section_name = 'One' WHERE public_id = ?").run(w.bay!.one); }, async () => { w.s.db.prepare("UPDATE leadgen_sections SET section_name = 'First' WHERE public_id = ?").run(w.bay!.one); });
-    await promise(w, "T119.1 row 4", "only the text is left", badgeIs(w, "Checks (1)"), "the name still counted", "T119.say(T119.badge(), 'Checks (2)')");
+    await promise(w, "T119.1 row 4", "only the text is left", textOnly, "the name still counted", "T119.say(T119.badge(), 'Checks (2)')");
     expect.soft(await standsOut(w, LINE.noName, 0)(), "the sentence is gone").toEqual([]);
   });
 });

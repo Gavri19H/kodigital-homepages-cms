@@ -118,11 +118,13 @@ export async function startWorld(width: number, o: { bay?: boolean; clean?: bool
 }
 /** Both checks have answered (the n-th time), either order. A check that isn't asked at all when the page opens ends here with what was asked;
  *  one that "Check again" doesn't ask is a finding, and the row goes on with what came. */
-export async function answered(w: World, n = 1, which: Which[] = ["own", "funnel"]) {
+export async function answered(w: World, n = 1, which: Which[] = ["own", "funnel"], ready?: () => Promise<string[]>) {
   for (let i = 0; i < (n > 1 ? 120 : 300) && !which.every(x => w.asked.some(a => a.which === x && a.n >= n && a.done)); i++) await w.page.waitForTimeout(100);
   const silent = which.filter(x => !w.asked.some(a => a.which === x && a.n >= n && a.done)), what = `the checks answer ${n} times: ${j(w.asked.map(a => [a.which, a.n, a.done]))}`;
   if (silent.length && n < 2) throw new Error(what); expect.soft(silent, what).toEqual([]);
-  await w.page.waitForTimeout(350);
+  // Fulfilling a route can precede the page drawing its answer.
+  if (ready) await expect.poll(ready, { timeout: 30_000 }).toEqual([]);
+  else await w.page.waitForTimeout(350);
 }
 export const badge = (w: World) => js<{ text: string; n: number; tick: boolean } | null>(w.page, "T119.count()");
 export const rows = (w: World) => js<Row[]>(w.page, "T119.plain()");

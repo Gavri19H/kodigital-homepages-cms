@@ -32,12 +32,15 @@ function measure(o: Region): Finding[] {
   if (!R) return [{ rule: "Clear", says: `nothing stands at ${o.root}` }];
   const hex = (c: string) => { const m = c.match(/rgba?\(([\d.]+), ([\d.]+), ([\d.]+)(?:, ([\d.]+))?\)/); return !m || m[4] === "0" ? "" : "#" + [m[1], m[2], m[3]].map(v => Math.round(Number(v)).toString(16).padStart(2, "0")).join(""); };
   const box = (e: Element) => e.getBoundingClientRect();
+  const fullyClipped = (e: Element) => {
+    const s = getComputedStyle(e);
+    // Only the one-value inset applies to all four sides. A 50% top inset alone leaves half visible.
+    return /^inset\((?:50|100)%\)$/.test(s.clipPath) || s.clip === "rect(0px, 0px, 0px, 0px)";
+  };
   const seen = (e: Element) => {
     if (!(e as HTMLElement).checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false;
     const r = box(e);
-    if (r.width <= 1 || r.height <= 1) return false;
-    const s = getComputedStyle(e);
-    return !/^inset\((?:50|100)%/.test(s.clipPath) && !/^rect\(0px, 0px, 0px, 0px\)/.test(s.clip);
+    return r.width > 1 && r.height > 1 && !fullyClipped(e);
   };
   const mine = (e: Element) => !!o.content && !!e.closest(o.content);
   const dot = (e: Element) => box(e).width <= 8 && box(e).height <= 8 && parseFloat(getComputedStyle(e).borderTopLeftRadius) > 0 && parseFloat(getComputedStyle(e).fontSize) === 0; // the orange dot of unsaved changes
@@ -51,8 +54,12 @@ function measure(o: Region): Finding[] {
 
   // Words
   const isLabel = (e: Element) => e.matches("label, legend, summary, .form-label, .lbl, [data-design=label]");
-  // "when" on a row says that something has a condition: always the purple mark.
-  for (const e of all) if (!mine(e) && own(e).toLowerCase() === "when" && (hex(getComputedStyle(e).color) !== "#5b3fd6" || hex(getComputedStyle(e).backgroundColor) !== "#efeaff")) say("Look", `"when" in ${hex(getComputedStyle(e).color)} on ${hex(getComputedStyle(e).backgroundColor) || "nothing"} instead of #5b3fd6 on #efeaff`);
+  // "when" marks a condition on a row. A column heading can use the same word.
+  for (const e of all) {
+    if (mine(e) || own(e).toLowerCase() !== "when" || e.closest("th, [role=columnheader], caption")) continue;
+    const s = getComputedStyle(e), ink = hex(s.color), ground = hex(s.backgroundColor);
+    if (ink !== "#5b3fd6" || ground !== "#efeaff") say("Look", `"when" in ${ink} on ${ground || "nothing"} instead of #5b3fd6 on #efeaff`);
+  }
   for (const e of all) {
     if (mine(e) || e.matches("input, select, textarea")) continue;
     const t = (isLabel(e) ? whole(e, true) : own(e)).replace(/"[^"]*"|“[^”]*”/g, "…"); // words in quotation marks are the person's own
@@ -193,6 +200,10 @@ function measure(o: Region): Finding[] {
       const c = document.createElement("canvas").getContext("2d")!; c.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
       if (c.measureText(t).width > e.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight) + 1) say("Phone and computer", `cut off in its box: ${t.slice(0, 40)}`);
     }
+    // A screen-reader heading can have full-size text ranges inside a zero-area clip.
+    let parent = e.parentElement;
+    while (parent && !fullyClipped(parent)) parent = parent.parentElement;
+    if (parent) continue;
     if (r.bottom > innerHeight || r.top < 0) e.scrollIntoView({ block: "center" });
     for (const again of [false, true]) { let hit = ""; if (again) e.scrollIntoView({ block: "center" });
     // Where its own words stand (a field: its middle): left end, middle, right end.
