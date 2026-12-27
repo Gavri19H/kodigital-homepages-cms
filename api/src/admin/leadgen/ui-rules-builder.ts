@@ -4405,7 +4405,7 @@ ${allowFallback ? `  // The open rule window and what it was opened with; the li
 ${allowFallback ? `  // ---- a rule changed in another window ----------------------------------------
   ${SAVE_FETCH}
   function held(rule) {
-    return { pub: rule.public_id, etag: rule.etag, sent: null,
+    return { pub: rule.public_id, etag: rule.etag, sent: null, lost: false,
       url: API + '/variants/' + encodeURIComponent(currentVariantPub) + '/rules/' + encodeURIComponent(rule.public_id) };
   }
   // The answer is saved, refused or, with neither, not sure.
@@ -4428,6 +4428,7 @@ ${allowFallback ? `  // ---- a rule changed in another window ------------------
     var again = mine.sent, send = again || now;
     return sendRule(mine, 'PATCH', send).then(function (res) {
       mine.sent = res.saved || res.refused ? null : send;
+      if (mine.sent) { mine.lost = true; } // the list is read when its window closes, however the repeat ends
       // The repeated request is refused for its values, so it stored nothing: what stands in the window now goes instead.
       if (!res.saved) { return again && res.status === 400 && send !== now ? writeRule(mine, now) : res; }
       // A first no-op can reflect someone else's change. Keep the open draft's revision.
@@ -4482,14 +4483,14 @@ ${allowFallback ? `  // ---- a rule changed in another window ------------------
       var open = win === mine;
       delete rowBusy[mine.pub];
       if (res.saved) {
-        mine.sent = null;
+        mine.sent = null; mine.lost = false;
         if (open && (now === null || JSON.stringify(collectBody()) === now)) { closeModal(); } // else typed while it was saved
         refetchRules();
       } else if (res.status === 412 && !open) { refuseRow(mine.pub); }
       else {
         (open ? showModalError : showTopError)(res.status === 412 ? ELSEWHERE : mine.sent ? UNSURE :
           res.body || now !== null ? fieldsErrorText(res.body) : 'Network error deleting the rule.');
-        if (!open && mine.sent) { readAgain(mine.pub); }
+        if (!open && mine.lost) { readAgain(mine.pub); }
       }
     });
   }
@@ -4750,7 +4751,7 @@ ${allowFallback ? `    win = rule ? held(rule) : { isNew: true }; lateLine = fal
       if (fields.length === 0) { showModalError('Could not load this funnel\\u2019s questions \\u2014 close and reopen the rule to try again.'); }
     });
   }
-  function closeModal() { modal.hidden = true; editingPublicId = null;${allowFallback ? ` var mine = win; win = null; if (mine && mine.sent && !mine.busy && !rowBusy[mine.pub]) { readAgain(mine.pub); }` : ""} }
+  function closeModal() { modal.hidden = true; editingPublicId = null;${allowFallback ? ` var mine = win; win = null; if (mine && (mine.sent || mine.lost) && !mine.busy && !rowBusy[mine.pub]) { readAgain(mine.pub); }` : ""} }
 
   // As typed: the save refuses what is no whole number from 0. Only an empty box is 100 (a number box hides text: badInput).
   function typedPriority() {
