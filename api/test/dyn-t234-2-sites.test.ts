@@ -9,13 +9,13 @@ let r: Rig;
 afterEach(async () => { await r?.close(); });
 const print = (what: string, x: unknown) => process.stdout.write(`\n[T234 ${what}] ${typeof x === "string" ? x : JSON.stringify(x)}\n`);
 
-interface Tab { text: string; picked: boolean; left: number; right: number; mid: number; cut: boolean }
+interface Tab { text: string; picked: boolean; back: string; aria: string | null; left: number; right: number; mid: number; cut: boolean }
 /** The strip in which Sites stands: every tab of it, which one is picked, and whether one is cut off. */
 const strip = (page: Page) => see(page, `const all = [...T234.root().querySelectorAll("button, [role=tab]")].filter(T234.seen), at = all.find(e => e.innerText.trim() === "Sites"); if (!at) return [];
   let p = at.parentElement; while (p !== T234.root() && [...p.querySelectorAll("button, [role=tab]")].filter(T234.seen).length < 2) p = p.parentElement;
   return [...p.querySelectorAll("button, [role=tab]")].filter(T234.seen).map(e => { const b = e.getBoundingClientRect(), c = getComputedStyle(e); let cut = b.left < 0 || b.right > innerWidth || e.scrollWidth > e.clientWidth + 1;
     for (let q = e.parentElement; q; q = q.parentElement) { const s = getComputedStyle(q); if (s.overflowX !== "visible") { const f = q.getBoundingClientRect(); if (b.left < f.left - 1 || b.right > f.right + 1) cut = true; } }
-    return { text: e.innerText.replace(/\\s+/g, " ").trim(), picked: ["aria-selected", "aria-pressed"].some(a => e.getAttribute(a) === "true") && c.backgroundColor === "rgb(234, 240, 246)" || c.backgroundColor === "rgb(234, 240, 246)", left: b.left, right: b.right, mid: Math.round(b.top + b.height / 2), cut }; })`) as Promise<Tab[]>;
+    return { text: e.innerText.replace(/\\s+/g, " ").trim(), picked: c.backgroundColor === "rgb(234, 240, 246)", back: c.backgroundColor, aria: e.getAttribute("aria-selected") ?? e.getAttribute("aria-pressed"), left: b.left, right: b.right, mid: Math.round(b.top + b.height / 2), cut }; })`) as Promise<Tab[]>;
 /** What a person reads under the strip, in order; an input counts by its value. */
 const below = (page: Page) => see(page, `const T = [...T234.root().querySelectorAll("button, [role=tab]")].filter(T234.seen).find(e => e.innerText.trim() === "Sites"), from = T.getBoundingClientRect().bottom - 2;
   return [...T234.root().querySelectorAll("*")].filter(e => T234.seen(e) && !e.closest("svg, script, style, option") && (T234.own(e) || e.matches("input, select, textarea")) && T234.box(e).top >= from).sort((a, b) => T234.box(a).top + T234.box(a).height / 2 - T234.box(b).top - T234.box(b).height / 2 || T234.box(a).left - T234.box(b).left).map(e => T234.own(e) || (e.type === "checkbox" ? "[switch " + T234.is(e) + "]" : "[" + (e.value ?? "") + "]"))`) as Promise<string[]>;

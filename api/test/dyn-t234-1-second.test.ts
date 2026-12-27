@@ -1,7 +1,10 @@
 // T234.1: a site changed in two windows. Written from the page of the order alone, without the product's code.
 // ONE loop over PLACES, each with each timing: a later order only adds a place.
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { chromium } from "playwright";
 import { afterEach, describe, expect, it } from "vitest";
-import { LINE, UNSURE, open, photo, save, see, set, shown, startRig, words, type Change, type Rig, type Sent, type Site, type Stored } from "./helpers/dyn-t234-rig";
+import { EYES, LINE, UNSURE, open, photo, save, see, set, shown, startRig, words, type Change, type Rig, type Sent, type Site, type Stored } from "./helpers/dyn-t234-rig";
 
 const OLD = { on: true, address: "join", id: "G-OLD" }, NEVER = { on: false, address: "", id: "" };
 interface Place { name: string; site: Site; here: Change; there: Change; /** What is stored after the third SAVE. */ end: Required<Change> }
@@ -17,7 +20,7 @@ const TIMINGS = ["FIRST", "MEANWHILE"] as const;
 let r: Rig;
 afterEach(async () => { await r?.close(); });
 const plain = (s: Stored) => ({ on: s.on, address: s.address, id: s.id });
-const brief = (L: Sent[]) => L.map(s => `${s.method} ${s.path.replace(/lgq_\w+/, "…")} ${s.body.slice(0, 300)} -> ${s.status}`);
+const brief = (L: Sent[]) => L.map(s => `${s.method} ${s.path.replace(/lgq_\w+/, "…")} ${s.body.slice(0, 300)} [tag ${s.tag}] -> ${s.status}`);
 const print = (what: string, x: unknown) => process.stdout.write(`\n[T234 ${what}] ${JSON.stringify(x)}\n`);
 
 /** LINE and 'Saved' as a person reads them now: how often on the whole page, how often in this site's own row. */
@@ -55,6 +58,26 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
     await set(r.page, p.site, p.here); const sent = await save(r, p.site), now = r.stored(p.site);
     print(`${p.name}, ${timing}, 3rd SAVE`, { sent: brief(sent), stored: now, questions: r.questions.splice(0) });
     expect.soft(plain(now), `3rd SAVE after the reload: only what here set changes; sent ${JSON.stringify(brief(sent))}; ${await words(r.page)}`).toEqual(p.end);
+  });
+
+  it("T234.1 row 2 set-up: the page can't tell the cut answer from one really cut on the line", async () => {
+    // A real server: "really" gets head 200, a content-length, one byte, then the connection is closed; the other one a whole answer, cut by the rig.
+    const whole = JSON.stringify({ item: "x".repeat(300) }), server = createServer((q, a) => {
+      if (q.method === "GET") return void a.writeHead(200, { "content-type": "text/html" }).end("<p>here</p>");
+      a.writeHead(200, { "content-type": "application/json", "content-length": String(whole.length) });
+      if (q.headers["x-how"] === "really") { a.write(whole.slice(0, 1)); setTimeout(() => a.destroy(), 150); } else a.end(whole);
+    });
+    await new Promise<void>(go => server.listen(0, "127.0.0.1", go)); const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage({ viewport: { width, height: 800 } }); await page.addInitScript({ content: EYES }); await page.goto(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`);
+      const read = (how: string, by: string) => page.evaluate(`(async () => { if ("${how}" === "rig") window.__t234cut = true; const L = [];
+        const a = await fetch("/save", { method: "PUT", body: "{}", headers: { "x-how": "${how}" } }).catch(e => { L.push("no head: " + e); }); if (!a) return L;
+        L.push(a.ok, a.status, a.type, a.redirected, a.url, a.headers.get("content-type"), a.headers.get("content-length"), a.bodyUsed, a instanceof Response);
+        const e = await ("${by}" === "reader" ? (async () => { const x = a.body.getReader(), one = await x.read(); L.push(one.done, [...one.value]); await x.read(); })() : ("${by}" === "clone" ? a.clone() : a)["${by}" === "clone" ? "text" : "${by}"]()).then(() => "read whole", e => [e.name, e.message, e instanceof TypeError]);
+        L.push(e); return L; })()`);
+      for (const by of ["json", "text", "clone", "reader"]) { const real = await read("really", by), rig = await read("rig", by); print("cut, read by " + by, { real, rig });
+        expect.soft(rig, `read by ${by}: the rig's cut answer against a really cut one`).toEqual(real); expect.soft(real.at(-1), "the real one breaks while it is read").not.toBe("read whole"); }
+    } finally { await browser.close(); server.closeAllConnections(); server.close(); }
   });
 
   const red = async () => (await see(r.page, "T234.red()") as string[]).filter(t => !/^(Off|Archived)$/.test(t));
