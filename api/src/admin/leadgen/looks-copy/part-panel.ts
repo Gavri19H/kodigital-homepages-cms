@@ -619,5 +619,5 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
       row.querySelectorAll("[data-look-control=chips] > button").forEach((button: any) => button.partSync?.());
     }
   }
-  return { active, shortcuts, arrange, release, reveal, sync };
+  return { active, shortcuts, arrange: function (this: any) { const r = (arrange as any).apply(this, arguments); const a: any = doc.querySelector('[data-insp-entry="part-slides"]:not([hidden]) [aria-label="Entrance"]')?.closest('[data-insp-control],[data-look-key]'); if (a && !a.parentElement.querySelector('[data-d2]')) { const c = a.cloneNode(true); c.setAttribute('data-d2', ''); c.innerHTML = c.innerHTML.replace(/Entrance/g, 'Loop'); a.after(c); } return r; } as any, release, reveal, sync };
 }
