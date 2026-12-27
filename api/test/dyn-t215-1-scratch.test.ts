@@ -69,7 +69,7 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
     me = await stage(width); await me.load(); await me.make(); await me.preview();
     const { p } = me, bad = [];
     for (const i of [0, 1]) {
-      const at = pageIn(p, i); if (!await press(at, "Continue")) bad.push(`${NAMES[i]}: the press never reached Continue`); await p.waitForTimeout(1500);
+      const at = pageIn(p, i); if (!await press(p, at, "Continue")) bad.push(`${NAMES[i]}: the press never reached Continue`); await p.waitForTimeout(1500);
       for (const k of [0, 1]) plain(bad, `${NAMES[i]} pressed, ${NAMES[k]}`, await look(pageIn(p, k)));
     }
     await shot(p, `row3-${width}`);

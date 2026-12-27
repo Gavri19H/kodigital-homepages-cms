@@ -148,17 +148,32 @@ export const look = (at): Promise<Obj> => at.locator("body").evaluate((body) => 
     window: [win.innerWidth, win.innerHeight] };
 });
 export async function settled(p, at) { let was = "", now = await look(at); for (let i = 0; i < 20 && JSON.stringify(now) !== was; i++) { was = JSON.stringify(now); await p.waitForTimeout(250); now = await look(at); } return now; }
-/** A person's press on a button of a page; false = the press never reached that button (a page that lets no press in). */
-export async function press(at, name: string) {
+/** The wheel turned over the edge of the overlay until this page stands whole in it, as a person does before pressing there. */
+export async function bring(p, at) {
+  if (!at.owner) return; // the visitor's own window
+  const room = shown(overlay(p).locator("[data-overlay-pages]")).first();
+  for (let i = 0; i < 12; i++) {
+    const r = await room.boundingBox(), f = await at.owner().boundingBox(), low = Math.min(r.y + r.height, p.viewportSize().height) - 6, top = Math.max(r.y, 0);
+    const by = f.y + f.height > low ? f.y + f.height - low : f.y < top ? f.y - top : 0;
+    if (Math.abs(by) < 1) return;
+    await p.mouse.move(r.x + 4, (top + low) / 2); await p.mouse.wheel(0, by); await p.waitForTimeout(200);
+  }
+  console.log(`T215TELL the wheel does not bring the page whole into view: ${JSON.stringify([await room.boundingBox(), await at.owner().boundingBox()])}`);
+}
+/** A person's press on a button of a page; false = the press never reached that button (a page that lets no press in). Counted at
+ *  the window from the pointer going down: a page may keep the click itself from its buttons. */
+export async function press(p, at, name: string) {
+  await bring(p, at);
   const b = shown(at.getByRole("button", { name, exact: true })).first();
-  await b.evaluate(e => { e.__came = 0; e.addEventListener("click", () => { e.__came++; }, { capture: true }); });
-  await b.click();
-  return b.evaluate(e => e.__came > 0).catch(() => true);
+  await b.evaluate(e => { const w = e.ownerDocument.defaultView; w.__came = []; for (const k of ["pointerdown", "click"]) w.addEventListener(k, v => { if (v.isTrusted && v.composedPath().includes(e)) w.__came.push(k); }, { capture: true }); });
+  const no = await b.click({ timeout: 5000 }).then(() => "", e => String(e).slice(0, 80)), came = await at.locator("body").evaluate(x => x.ownerDocument.defaultView.__came ?? []);
+  console.log(`T215TELL press ${name}: came ${JSON.stringify(came)} ${no}`);
+  return came.includes("pointerdown");
 }
 /** Gift pressed, and at once again if nothing lies over it yet; then what stands there (a card that never comes is a finding). */
 export async function pressGift(p, at) {
   const gift = shown(at.getByRole("button", { name: "Gift", exact: true })).first();
-  const landed = await press(at, "Gift");
+  const landed = await press(p, at, "Gift");
   const open = await gift.evaluate(e => { const r = e.getBoundingClientRect(), t = e.ownerDocument.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!t && (e === t || e.contains(t)); }).catch(() => false);
   if (open) await gift.click({ timeout: 700 }).catch(() => {});
   for (let i = 0; i < 24 && !(await look(at)).covers; i++) await p.waitForTimeout(250);
@@ -166,7 +181,7 @@ export async function pressGift(p, at) {
   if (!v.covers) console.log(`T215TELL no cover after Gift, press landed ${landed}: ${JSON.stringify(v)} BODY ${await at.locator("body").evaluate(b => { const c = b.cloneNode(true); c.querySelectorAll("style, script, svg").forEach(e => e.remove()); return c.innerHTML.replace(/\s+/g, " ").slice(0, 3000); })}`);
   return { ...v, landed };
 }
-export const closeCard = async (p, at) => { await shown(at.getByRole("button", { name: /^(×|✕|Close.*)$/ })).first().click(); for (let i = 0; i < 16 && (await look(at)).pops; i++) await p.waitForTimeout(250); return settled(p, at); };
+export const closeCard = async (p, at) => { await bring(p, at); await shown(at.getByRole("button", { name: /^(×|✕|Close.*)$/ })).first().click(); for (let i = 0; i < 16 && (await look(at)).pops; i++) await p.waitForTimeout(250); return settled(p, at); };
 /** The lines a person reads in the overlay itself (never the pages in it). */
 export const lines = (p): Promise<string[]> => overlay(p).evaluate(d => [...d.querySelectorAll("*")].filter(e => !e.matches("script, style, option") && e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && e.getBoundingClientRect().height > 1).map(e => [...e.childNodes].filter(n => n.nodeType === 3).map(n => n.data).join(" ").replace(/\s+/g, " ").trim()).filter(Boolean));
 /** All findings of a row at once, so that one red says everything. */
