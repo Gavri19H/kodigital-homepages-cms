@@ -488,13 +488,13 @@ describeDb("P8 B3 (contract R6-1) — part (a): rendered Theme/Template chips ca
     sdb.close();
   });
 
-  it("the Theme chip's label reflects the funnel's OWN stored theme_json: null -> Default, inline -> Custom, {theme_id} -> the SSR neutral fallback word, NEVER the raw id", async () => {
+  it("the Theme chip's label reflects the funnel's OWN stored theme_json: null -> Default theme, inline -> Custom, {theme_id} -> the SSR neutral fallback word, NEVER the raw id", async () => {
     const { sdb, env } = newHarness();
     const fx = await seedThreeFunnelBoard(env);
     const html = await (await admin.request(`/admin/leadgen/quotes/${fx.quotePublicId}/edit`, {}, env)).text();
 
     const colA = sliceColumn(html, fx.funnelA);
-    expect(colA, "no theme set -> Default").toMatch(/data-theme-picker[\s\S]{0,400}>Default<\/span>/);
+    expect(colA, "no theme set -> Default theme").toMatch(/data-theme-picker[\s\S]{0,400}>Default theme<\/span>/);
     const colB = sliceColumn(html, fx.funnelB);
     // R2 P8-3 F9: this is an SSR-only render (a bare admin.request, no island
     // boot), so it proves the SSR fallback word ONLY, plus the negative that
