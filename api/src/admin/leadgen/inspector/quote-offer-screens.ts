@@ -475,6 +475,7 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
     Array.prototype.forEach.call(home.querySelectorAll('[data-template-view]'), function (button) {
       button.setAttribute('aria-pressed', String(mode === button.getAttribute('data-template-view')));
     });
+    if (inspector.progressSeat && inspector.screens) inspector.progressSeat();
   }
   Array.prototype.forEach.call(home.querySelectorAll('[data-template-view]'), function (button) {
     button.addEventListener('click', function () { templateView(button.getAttribute('data-template-view')); });
@@ -495,6 +496,7 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
       button.hidden = tab === 'templates' ? MINE.indexOf(id) !== -1 : HOMES[id] !== tab;
       if (!button.hidden) count++;
     });
+    Array.prototype.forEach.call(nav.querySelectorAll('[data-insp-lead]'), function (button) { button.hidden = tab !== 'templates'; });
     if (count === 1) nav.setAttribute('data-single-screen', '');
     else nav.removeAttribute('data-single-screen');
   }
@@ -524,11 +526,13 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
     syncing = true;
     try {
       var tab = activeTab();
+      if (tab && tab !== 'templates' && inspector.progressSeat) inspector.progressSeat(true);
       // FIX-Z3: on any other tab the host goes back to Templates (hidden there), closing a screen it was showing,
       // so a panel moved beside one tab never shows on another.
       if (!tab || !place(tab)) tab = 'templates';
       if (tab === 'templates') {
         place('templates');
+        if (inspector.progressSeat) inspector.progressSeat(activeTab() !== 'templates');
         if (MINE.indexOf(current()) !== -1) open(nav.querySelector('[data-insp-screen]:not([hidden])').getAttribute('data-insp-screen'));
         return;
       }
@@ -554,6 +558,8 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
   }
   // Opening one of these screens from the switcher opens its tab (and the theme screens go back to Templates).
   nav.addEventListener('click', function (event) {
+    var lead = event.target.closest && event.target.closest('[data-insp-lead]');
+    if (lead && inspector.progressLead) { inspector.progressLead(lead.getAttribute('data-insp-lead')); return; }
     var button = event.target.closest && event.target.closest('[data-insp-screen]');
     if (!button) return;
     var id = button.getAttribute('data-insp-screen');
@@ -585,6 +591,12 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
   // ?screen=scr-connections / scr-test-links (the Studio's links) opens that screen's tab.
   var requested = window.location && window.location.search ? new URLSearchParams(window.location.search).get('screen') : null;
   Promise.resolve().then(function () {
+    // A link to a group that is set in Layout opens it there.
+    var open = inspector.screens && inspector.screens.open;
+    if (open && inspector.progressLead) inspector.screens.open = function (id) {
+      if (id === 'theme-progress' || !inspector.progressLead(id)) open(id);
+    };
+    if (requested && inspector.progressLead && inspector.progressLead(requested)) requested = null;
     if (requested && !HOMES[requested]) templateView('settings');
     if (requested && HOMES[requested]) {
       var button = document.querySelector('.lg-qtab[data-tab="' + HOMES[requested] + '"]');

@@ -19,6 +19,14 @@ const LISTS = new Set(["theme-fonts/sizes/heading-size-exact"]);
 const BOXES = SPEC_FILES.flatMap(file => Object.entries(file.bindings)).flatMap(([id, b]) =>
   /^(theme-|part-defaults\/|fn-)/.test(id) && b.kind === "scalar" && b.number && !b.valueMap && !LISTS.has(id) ? [{ id, path: b.path, number: b.number, owner: b.owner }] : []);
 
+/** T127: the page's elements and Progress have their settings in Templates > Layout, saved by the top Save. */
+const IN_LAYOUT: Record<string, [string, string]> = {
+  "theme-frame/background/content-area/side-margin-on-phones": ["background", "mobile.side_margin_px"],
+  "theme-frame/background/content-area/width-on-desktop": ["background", "section_slot.max_width_px"],
+  "theme-header/header/header-row-height": ["logo", "header.row_height_px"],
+};
+const element = (id: string) => IN_LAYOUT[id]?.[0] ?? (/^theme-(progress|header)\//.test(id) ? "progress" : undefined);
+
 /** Every stored value by its place: "funnels.0.theme_json.dyn.popups.backdrop". */
 const leaves = (v: unknown, at = ""): [string, unknown][] => v === null || typeof v !== "object" ? [[at, v]] :
   Object.entries(v).flatMap(([k, x]) => leaves(x, at ? `${at}.${k}` : k));
@@ -48,7 +56,7 @@ describe.skipIf(!hasSqlite)("an emptied number box of the funnel's settings", ()
       areas: rows("SELECT quote_id, area, json FROM leadgen_dyn_quote_settings ORDER BY quote_id, area"),
     };
   }
-  const box = (id: string) => editor.page.locator(`[data-insp-control="${id}"] input[data-insp-input]`);
+  const box = (id: string) => editor.page.locator(IN_LAYOUT[id] ? `[data-tplbox-panel="${IN_LAYOUT[id]![0]}"] input[data-frame-key="${IN_LAYOUT[id]![1]}"]` : `[data-insp-control="${id}"] input[data-insp-input]`);
   /** Opens the settings afresh at the box's screen; what the box holds. */
   const quotePage = () => `/quotes/${editor.ids.quote}/edit?funnel=${editor.ids.funnel}`;
   async function shows(id: string, at = quotePage()): Promise<string> {
@@ -56,17 +64,20 @@ describe.skipIf(!hasSqlite)("an emptied number box of the funnel's settings", ()
     await page.setViewportSize({ width: 1280, height: 1000 });
     await page.goto("about:blank");
     await page.goto("https://studio.test/admin/leadgen" + at);
-    await page.locator(`[data-insp-screen="${id.split("/")[0]}"]`).first().evaluate(el => (el as any).click());
+    if (element(id)) {
+      await page.locator('[data-tab="templates"]').first().evaluate(el => (el as any).click());
+      await page.locator(`[data-tplbox-pick="${element(id)}"]`).evaluate(el => (el as any).click());
+    } else await page.locator(`[data-insp-screen="${id.split("/")[0]}"]`).first().evaluate(el => (el as any).click());
     await box(id).waitFor({ state: "attached" });
-    await expect.poll(async () => await box(id).isEnabled() && !/Loading/.test(await page.locator(`[data-insp-control="${id}"]`).innerText()), { timeout: 10_000, message: id + " can be typed into" }).toBe(true);
+    await expect.poll(async () => await box(id).isEnabled() && (IN_LAYOUT[id] ? true : !/Loading/.test(await page.locator(`[data-insp-control="${id}"]`).innerText())), { timeout: 10_000, message: id + " can be typed into" }).toBe(true);
     return box(id).inputValue();
   }
   /** Types into the box and saves; what the page says. */
   async function put(id: string, value: string, at = quotePage()): Promise<string> {
-    const { page } = editor, field = page.locator(`[data-insp-control="${id}"]`);
+    const { page } = editor, field = box(id);
     await shows(id, at);
     // Its tab and its fold are opened, whichever they are.
-    for (const tab of await page.locator(`[data-insp-entry="${id.split("/")[0]}"] [data-insp-tab-btn]`).all()) {
+    for (const tab of await page.locator(`[data-insp-entry="${element(id) === "progress" ? "theme-progress" : id.split("/")[0]}"] [data-insp-tab-btn]`).all()) {
       if (await box(id).isVisible()) break;
       await tab.evaluate(el => (el as any).click());
       await field.evaluate(el => { for (let d = (el as any).closest("details"); d; d = d.parentElement.closest("details")) d.open = true; });
@@ -74,10 +85,10 @@ describe.skipIf(!hasSqlite)("an emptied number box of the funnel's settings", ()
     await box(id).fill(value);
     await box(id).blur();
     const flow = id === FLOW_DAYS;
-    const save = page.locator(flow ? "[data-l12-save]:visible" : "[data-insp-host-save]:visible").first();
+    const save = page.locator(flow ? "[data-l12-save]:visible" : element(id) ? "#lg-variant-save" : "[data-insp-host-save]:visible").first();
     await expect.poll(async () => await save.isVisible() && await save.isEnabled(), { message: `${id} set to "${value}" can be saved` }).toBe(true);
     await save.click();
-    const said = page.locator(flow ? "[data-l12-status]:visible" : "[data-insp-host-status]:visible").first();
+    const said = page.locator(flow ? "[data-l12-status]:visible" : element(id) ? "#lg-quote-ok:visible, #lg-quote-error:visible" : "[data-insp-host-status]:visible").first();
     await said.waitFor({ timeout: 20_000 });
     if (value === "") expect(await box(id).inputValue(), id).toBe("");
     return (await said.innerText()).trim();
@@ -95,12 +106,13 @@ describe.skipIf(!hasSqlite)("an emptied number box of the funnel's settings", ()
       const typed = Math.min(number.max ?? Infinity, (number.min ?? 0) + 9), start = await stored();
       const first = await put(id, String(typed));
       if (id === SAVED_ONLY && !JSON.parse(theme()).theme_id) return expect(first).toMatch(/^Could not save/);
-      expect(first, "typed").toBe(id === FLOW_DAYS ? "Saved" : "Saved.");
+      // The top Save also counts what still has to be checked before a launch.
+      element(id) ? expect(first, "typed").toMatch(/^Saved\./) : expect(first, "typed").toBe(id === FLOW_DAYS ? "Saved" : "Saved.");
       const full = await stored();
       // A width is a size with its unit ("329px"), every other one the bare number.
       const isTyped = (v: unknown) => v === typed || v === `${typed}px`;
       const holds = Object.entries(changed(start, full)).filter(([, [, v]]) => isTyped(v)).map(([at]) => at);
-      expect(holds, "the number is stored once").toHaveLength(1);
+      expect(holds, `the number is stored once; changed: ${JSON.stringify(changed(start, full)).slice(0, 600)}`).toHaveLength(1);
       const said = await put(id, ""), now = changed(full, await stored());
       if (NEEDED[id]) {
         expect(said).toMatch(NEEDED[id]!);
@@ -108,7 +120,7 @@ describe.skipIf(!hasSqlite)("an emptied number box of the funnel's settings", ()
         expect(now, "the number stays").toEqual({});
         return expect(await shows(id), "the number after reload").toBe(String(typed));
       }
-      expect(said).toBe("Saved.");
+      element(id) ? expect(said).toMatch(/^Saved\./) : expect(said).toBe("Saved.");
       // The number is gone. Beside it a funnel can only drop its own copies of what its saved theme says anyway.
       const shared = new Map(leaves(full.theme)), of = (at: string) => shared.get(at.replace(/^funnels\.\d+\.theme_json\./, ""));
       const { [holds[0]!]: gone, ...rest } = now;

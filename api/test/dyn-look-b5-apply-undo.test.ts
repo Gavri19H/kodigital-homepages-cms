@@ -414,7 +414,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     const uses = page.locator('[data-insp-entry="theme-templates"] [data-insp-control$="this-funnel-uses"] select');
     await uses.waitFor({ state: "visible" });
     const scope = page.locator('[data-insp-entry="theme-templates"] [data-insp-option="All versions of this funnel"]');
-    await page.locator('[data-insp-entry="theme-templates"] summary', { hasText: "Apply dialog" }).click();
+    await page.locator('[data-insp-entry="theme-templates"] summary', { hasText: "Versions" }).click();
     await scope.click();
     cut = true;
     await uses.selectOption({ label: "Thin bar" });
@@ -428,7 +428,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     const before = w.row();
     await open("?screen=theme-templates");
     const panel = page.locator('[data-insp-entry="theme-templates"]');
-    await panel.locator("summary", { hasText: "Apply dialog" }).click();
+    await panel.locator("summary", { hasText: "Versions" }).click();
     await panel.locator('[data-insp-option="All versions of this funnel"]').click();
     cut = true; offline = "after the cut";
     await panel.locator('[data-insp-control$="this-funnel-uses"] select').selectOption({ label: "Thin bar" });
@@ -469,7 +469,9 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await open("?screen=theme-progress");
     const thickness = page.locator('[data-insp-entry="theme-progress"] [data-insp-control="theme-progress/look/thickness"]');
     const lookTab = page.locator('[data-insp-entry="theme-progress"] [data-insp-tab-btn="Look"]');
-    await lookTab.click();
+    // T127: the thickness stands in a fold of Progress, in Layout.
+    const folds = () => page.locator('[data-insp-entry="theme-progress"] details').evaluateAll(all => all.forEach(fold => { (fold as any).open = true; }));
+    await lookTab.click(); await folds();
     await thickness.waitFor({ state: "visible" });
     const picked = () => thickness.evaluate((box: any) => box.querySelector("select")?.selectedOptions[0]?.textContent ?? box.querySelector('[aria-pressed="true"],[aria-checked="true"]')?.textContent);
     await expect.poll(picked, { message: "the panel shows the look" }).toMatch(/Thick/);
@@ -522,17 +524,19 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     const template = await w.ok("POST", "/frame-template-records", { name: "House style", frame_json: house });
     const picture = async (name: string) => { const dir = process.env.B5_PICTURES; if (dir) await page.screenshot({ path: `${dir}/${width}-new-${name}.png`, fullPage: true }); };
     const at = async (query: string) => { page = await context.newPage(); await page.goto(`${ORIGIN}/admin/leadgen/quotes/${quote.public_id}/edit${query}#tab=templates`); await page.waitForTimeout(1_500); };
-    const control = (name: string) => page.locator(`[data-insp-control="${name}"]`);
-    const pressed = (name: string) => control(name).locator('[aria-pressed="true"]').allInnerTexts();
+    // T127: the header's settings are the Logo's, in Layout; a bar of buttons there.
+    const LOGO: Record<string, string> = { "theme-header/header/alignment": "Alignment", "theme-header/header/logo-size": "Logo size" };
+    const control = (name: string) => LOGO[name] ? page.locator('[data-tplbox-panel="logo"]').getByRole("radiogroup", { name: LOGO[name], exact: true }) : page.locator(`[data-insp-control="${name}"]`);
+    const pressed = (name: string) => control(name).locator('[aria-pressed="true"], label:has(input:checked)').allInnerTexts();
     const picks: [screen: string, tab: string, control: string, option: string][] = [
       ["theme-header", "Header", "theme-header/header/alignment", "Right"], ["theme-header", "Header", "theme-header/header/logo-size", "Large"],
       ["theme-progress", "Look", "theme-progress/look/thickness", "Thick"]];
-    const openTab = async (name: string, tab: string) => { const button = page.locator(`[data-insp-entry="${name}"] [data-insp-tab-btn="${tab}"]`); if (await button.count()) await button.click(); };
+    const openTab = async (name: string, tab: string) => { if (name === "theme-header") return; const button = page.locator(`[data-insp-entry="${name}"] [data-insp-tab-btn="${tab}"]`); if (await button.count()) await button.click(); await page.locator(`[data-insp-entry="${name}"] details`).evaluateAll(all => all.forEach(fold => { (fold as any).open = true; })); };
     for (const name of ["theme-header", "theme-progress"]) {
       await at(`?screen=${name}`);
       for (const [entry, tab, key, option] of picks.filter(pick => pick[0] === name)) {
         await openTab(entry, tab);
-        await control(key).locator(`[data-insp-option="${option}"]`).click();
+        await (LOGO[key] ? control(key).getByText(option, { exact: true }) : control(key).locator(`[data-insp-option="${option}"]`)).click();
       }
       await page.locator("#lg-variant-save").click();
       await page.waitForTimeout(1_500);
@@ -582,7 +586,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     expect.soft(seen.logo!.left, "the logo goes from the right to the left").toBeLessThan(ownSeen.logo!.left);
     expect.soft(seen.logo!.height, "from large to small").toBeLessThan(ownSeen.logo!.height);
     expect.soft(seen.bar!.height, "from thick to thin").toBeLessThan(ownSeen.bar!.height);
-    expect.soft(await shows(), "and the panel, loaded again").toEqual(["Left", "Small", "Thin+Follow the template"]); // no value of its own: the template's, and that it follows it
+    expect.soft(await shows(), "and the panel, loaded again").toEqual(["Left", "Small", "Follow the template"]); // T127: one choice on; no value of its own
     await undo.click(); // still in the page that applied it
     await expect.poll(row, { timeout: 8_000 }).toEqual(own);
     expect(await drawn(), "the page as before").toBe(ownPage);

@@ -69,6 +69,7 @@
 //      is gone (B6).
 
 import { builderDevices, builderDeviceScript } from "../builder-design";
+import { builderElementPanels, conditionRow, ELEMENT_SCRIPT, FOOTER_EXTRAS } from "./element-panels";
 import { SAVE_FETCH, SAVE_TIMEOUT } from "../save-fetch";
 import { confirmEs5 } from "../studio/messages";
 import { MAP_ROWS } from "../../../public/leadgen/look/map/index";
@@ -1240,6 +1241,11 @@ function renderElementsList(): string {
 
 
 function renderSettingsColumn(answerFields: readonly QuoteRulesRailAnswerField[], styles: readonly DynFrameProgressStyle[], builder: boolean): string {
+  if (builder) {
+    return builderElementPanels(TPLBOX_ICONS, Object.fromEntries(TPLBOX_CARDS.map(card => [card.key, card.label])),
+      conditionRow(ctaConditionFieldOptions(answerFields, "__state"), ctaConditionOpOptions("eq")),
+      `<div class="lg-inspector-panel lg-panel-card active" data-tplbox-panel="progress"><h3>I &middot; Progress</h3><div data-progress-place></div></div>`);
+  }
   return `<div class="lg-tplbox-editor" id="lg-tplbox-editor">
     <p class="form-help" id="lg-tplbox-hint" hidden>Choose a box above to edit it.</p>
     ${renderTplBoxBackground()}
@@ -1969,24 +1975,12 @@ const BUILDER_TEMPLATES = `var NOT_SAVED = 'Not saved. Try again.', UNSURE = 'Sa
     byId('lg-tpl-new-name').addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); saveNameForm(); } });
   }
 
-  // Settings opens at the element picked in Layout; the device asks for its own drawing; Esc leaves a question.
-  var SETTINGS_OF = { background: ['theme-frame', 'Background'], back: ['theme-frame', 'Background'], logo: ['theme-header', 'Header'], cta: ['theme-frame', 'Buttons'],
-    free_text: ['theme-frame', 'Buttons'], disclosure: ['theme-frame', 'Disclosure'], brand_logos: ['theme-frame', 'Logos'], images: ['theme-frame', 'Logos'],
-    progress: ['theme-progress', 'Style'], footer: ['theme-frame', 'Footer'], redirect: ['theme-frame', 'Redirect'] };
+  // The device asks for its own drawing; Esc leaves a question.
   function wireBuilderTemplates() {
-    var element = '';
     panelRoot().addEventListener('click', function (ev) {
-      var pick = ev.target.closest('[data-tplbox-pick]');
-      if (pick) { element = pick.getAttribute('data-tplbox-pick'); }
       if (ev.target.closest('[data-builder-device]')) { scheduleCanvasPreview(); }
       // Settings has templates of its own to apply, rename and delete.
       if (ev.target.closest('[data-template-view="layout"]')) { loadTemplates(true); loadQuoteDefaultTemplate(); }
-      var to = ev.target.closest('[data-template-view="settings"]') && SETTINGS_OF[element], inspector = window.__LG_INSPECTOR__;
-      if (!to || !inspector || !inspector.screens) { return; }
-      element = '';
-      if (inspector.screens.current() !== to[0]) { inspector.screens.open(to[0]); }
-      var tab = document.querySelector('[data-insp-entry="' + to[0] + '"] [data-insp-tab-btn="' + to[1] + '"]');
-      if (tab) { tab.click(); }
     });
     byId('lg-tpl-section-select').addEventListener('change', renderCanvasPreview);
     // "Save first" goes with the next change and with Save; before the list's own handler, which may say it again.
@@ -2129,17 +2123,6 @@ const BUILDER_SEND = `${SAVE_FETCH}
       body: body ? JSON.stringify(body) : undefined
     });
   }`;
-
-// The step blocks keep what is typed to themselves; in the funnel editor they say so when the page asks (funnel.ts panelRows).
-function tellsUnsaved(script: string | undefined): string | undefined {
-  return script?.replace("    var wasHidden = true;\n", "    block.unsaved = function () { return dirty; };\n    block.saving = function () { return busy; };\n    var wasHidden = true;\n");
-}
-// Short words for the same block; the long ones stay as the title.
-function shortProgressWords(html: string): string {
-  return html.replace(/<(legend|label) class="form-label">(<input[^>]*> )?(Hide on these screens|Hide on screens that are in no step|Count the current screen as done)</g,
-    (_all, tag: string, box: string | undefined, long: string) => `<${tag} class="form-label" title="${long}">${box ?? ""}${
-      long === "Hide on these screens" ? "Hide on" : long.startsWith("Hide") ? "Hide outside steps" : "Count current screen"}<`);
-}
 
 function templatesScript(styles: readonly DynFrameProgressStyle[], inspectorV2: boolean, builder = false): string {
   const labels = { ...PROGRESS_STYLE_LABELS, ...Object.fromEntries(styles.map(style => [style.key, style.label])) };
@@ -2385,7 +2368,11 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
     if (msg) { el.appendChild(text(msg)); }
   }
 
-  function currentEffectiveFrameForDraft() {
+${builder ? `  function inspectorFrame() {
+    var inspector = window.__LG_INSPECTOR__;
+    return (inspector && inspector.collectOwners ? inspector.collectOwners() : []).filter(function (change) { return change.owner === 'frame'; });
+  }
+` : ""}  function currentEffectiveFrameForDraft() {
     var d = deepClone(myFrame) || {};
     if (d.template === undefined && boot && boot.frame && boot.frame.effective_frame) { d.template = boot.frame.effective_frame.template; }
     // R2 §3 ② — the ARRAY-shaped elements (C cta_slots / D disclosure.entries /
@@ -2395,7 +2382,14 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
     // the Templates panel we re-read them straight from those rows on every
     // render, so each edit shows up in the canvas live.
     if (arraysArmed) { overlayListGroups(d); }
-    overlayHiddenFrameKeys(d);
+    overlayHiddenFrameKeys(d);${builder ? `
+    // Progress is set in the inspector's panel: what is picked there and not saved yet is drawn too.
+    inspectorFrame().forEach(function (change) {
+      change.paths.forEach(function (path) {
+        var value = getPath(change.record, path);
+        setPath(d, path, value === undefined ? null : value);
+      });
+    });` : ""}
     d.version = 1;
     return d;
   }
@@ -2425,10 +2419,10 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
     // An absent draft lets the server compose the saved funnel, including a
     // theme preset's minimal frame. Navigation also arms the list readers.
     var stored = (boot.frame && boot.frame.frame_config) || {};
-    if (cleanPanelFields !== null && (!sameLeaf(myFrame, stored) || (arraysArmed && !sameLeaf(panelFrameFields(), cleanPanelFields)))) {
+    if (cleanPanelFields !== null && (!sameLeaf(myFrame, stored) || (arraysArmed && !sameLeaf(panelFrameFields(), cleanPanelFields))${builder ? " || inspectorFrame().length > 0" : ""})) {
       body.draft_frame_config = currentEffectiveFrameForDraft();
       // "Same" sends null, as the save does (funnel.ts writeConfigValue).
-      ['mobile.logo_size', 'mobile.progress_position'].forEach(function (key) {
+      ${builder ? "EL_NULLS.concat('mobile.logo_size', 'mobile.progress_position')" : "['mobile.logo_size', 'mobile.progress_position']"}.forEach(function (key) {
         if (getPath(stored, key) && !getPath(myFrame, key)) { setPath(body.draft_frame_config, key, null); }
       });
     }
@@ -2489,12 +2483,12 @@ ${inspectorV2 ? TOP_PREVIEW : ""}  var previewTimer = null;
   // top-of-file "Scope boundary" note for what this deliberately excludes. --
   function controlValueOf(el) {
     if (el.type === 'checkbox') { return el.checked; }
-    if (el.getAttribute('data-frame-key') === 'header.cta.label') { return el.value; }
+    if (el.getAttribute('data-frame-key') === 'header.cta.label') { return el.value; }${builder ? "\n    if (el.type === 'number' && el.value !== '') { return Number(el.value); }" : ""}
     return el.value === '' ? null : el.value;
   }
   ${FUNNEL_LOGO_PICK_SCRIPT}
   ${FRAME_HEADER_CONTROLS_SCRIPT}
-  function wireFrameChoices() {
+${builder ? ELEMENT_SCRIPT.slice(1) + FOOTER_EXTRAS + "\n" : ""}  function wireFrameChoices() {
     var panel = panelRoot();
     var paintHeader = wireHeaderAndPhoneControls(panel, function (input) { rdFire(input, 'change'); });
     if (paintHeader) {
@@ -2519,7 +2513,7 @@ ${inspectorV2 ? TOP_PREVIEW : ""}  var previewTimer = null;
       note.setAttribute('role', 'status');
       note.className = 'form-help';
       note.hidden = true;
-      note.textContent = ${JSON.stringify(CONFIRM_CARD_ON_SAVE)};
+      note.textContent = ${JSON.stringify(builder ? "Save removes the card. Pick Card to keep it." : CONFIRM_CARD_ON_SAVE)};
       card.parentNode.appendChild(note);
       card.addEventListener('change', function () { note.hidden = card.value !== 'bare'; });
       document.addEventListener('lg:target-funnel-frame', function () { note.hidden = true; });
@@ -2528,7 +2522,7 @@ ${inspectorV2 ? TOP_PREVIEW : ""}  var previewTimer = null;
         // The next preview compares its draft with the last saved frame.
         if (boot) boot.frame = saved;
         myFrame = deepClone(draft);
-        card.value = value;
+        card.value = ${builder ? "card.hasAttribute('data-el-own') ? getPath(draft, 'section_slot.card') || '' : " : ""}value;
         scheduleCanvasPreview();
       };
     }` : `if (card) card.addEventListener('change', function (ev) {
@@ -2577,7 +2571,13 @@ ${inspectorV2 ? TOP_PREVIEW : ""}  var previewTimer = null;
     var value = controlValueOf(el);
     if ((key === 'mobile.logo_size' || key === 'mobile.progress_position') && value === null) {
       clearPhoneOverride(myFrame, key.slice('mobile.'.length));
-    }
+    }${builder ? `
+    else if (value === null && el.hasAttribute('data-el-clear')) {
+      [myFrame, getPath(boot, 'frame.effective_frame')].forEach(function (frame) {
+        var parent = getPath(frame, key.split('.').slice(0, -1).join('.'));
+        if (isRecord(parent)) { delete parent[key.split('.').pop()]; }
+      });
+    }` : ""}
     else { setPath(myFrame, key, value); }
     if (key === 'progress.style') { syncProgressToggleUi(); syncProgressIconRow(); }
     if (key === 'progress.icon') { syncProgressIconRow(); }
@@ -2828,11 +2828,13 @@ ${inspectorV2 ? TOP_PREVIEW : ""}  var previewTimer = null;
     var pickedRowEl = blockRow ? q(blockRow, '[data-footer-block-pickedrow]') : null;
     var list = pickedRowEl ? q(pickedRowEl, '[data-footer-block-picks]') : null;
     var tpl = document.querySelector('template[data-tplbox-tpl="footer_pick_row"]');
-    if (!list || !tpl || !tpl.content || !mySiteId) { return; }
+    ${builder ? "if (!mySiteId) { elPicks(loadBtn, 'Pick a site in Preview.'); }\n    " : ""}if (!list || !tpl || !tpl.content || !mySiteId) { return; }
     fetchJson(LG_API + '/sites/' + encodeURIComponent(mySiteId) + '/legal-pages', { credentials: 'same-origin', headers: { Accept: 'application/json' } })
       .then(function (res) {
         var pages = (res.ok && res.body && res.body.pages) ? res.body.pages : [];
-        clearChildren(list);
+${builder ? `        var had = qa(list, '[data-footer-pick-row]').map(function (row) { return valOf(row, '[data-footer-pick-slug]') || valOf(row, '[data-footer-pick-pagetype]'); });
+        elPicks(loadBtn, !res.ok ? 'Not loaded. Try again.' : pages.length ? '' : 'This site has no pages.');
+        pages = pages.filter(function (page) { return had.indexOf(page.slug || page.page_type) === -1; });` : "        clearChildren(list);"}
         var i;
         for (i = 0; i < pages.length; i++) {
           var row = document.importNode(tpl.content, true).firstElementChild;
@@ -2852,7 +2854,7 @@ ${inspectorV2 ? TOP_PREVIEW : ""}  var previewTimer = null;
           list.appendChild(row);
         }
       })
-      .catch(function () { /* the operator can still author a manual link_row instead */ });
+      .catch(function () { ${builder ? "elPicks(loadBtn, 'Not loaded. Try again.');" : "/* the operator can still author a manual link_row instead */"} });
   }
 
   // MINOR-9's plain-text projection (the funnel.ts twin's helper, mirrored).
@@ -2929,7 +2931,7 @@ ${inspectorV2 ? TOP_PREVIEW : ""}  var previewTimer = null;
           block.picks = picks;
         }
       }
-      out.push(block);
+      out.push(${builder ? "footerExtras(rows[i], block)" : "block"});
     }
     return out;
   }
@@ -4115,18 +4117,18 @@ ${builder ? "        dialog.querySelector('.lg-tpl-line').title = targetFunnelNa
       key = RD_RADIO_KEYS[i];
       if (typeof d[key] === 'string') { continue; }
       els = rdControls(key);
-      for (j = 0; j < els.length; j++) { els[j].checked = els[j].value === RD.defaults[key]; }
+      for (j = 0; j < els.length; j++) { ${builder ? "if (els[j].type === 'select-one') { els[j].value = RD.defaults[key]; } else " : ""}els[j].checked = els[j].value === RD.defaults[key]; }
     }
     for (i = 0; i < RD_ROLE_KEYS.length; i++) {
       key = RD_ROLE_KEYS[i];
-      if (typeof d[key] === 'string') { continue; }
+      if (typeof d[key] === 'string') { continue; }${builder ? "\n      rdControls(key).forEach(function (el) { el.value = RD.defaults[key]; });" : ""}
       strip = document.querySelector('[data-role-strip="redirect.' + key + '"]');
       sw = strip ? toArray(strip.querySelectorAll('[data-role-pick]')) : [];
       for (j = 0; j < sw.length; j++) {
         sw[j].className = sw[j].getAttribute('data-role-pick') === RD.defaults[key] ? 'lg-role-swatch selected' : 'lg-role-swatch';
       }
     }
-    syncRadioActiveClasses();
+    syncRadioActiveClasses();${builder ? "\n    elSoon();" : ""}
   }
   function rdFire(el, type) {
     var evt = null;
@@ -4155,13 +4157,13 @@ ${builder ? "        dialog.querySelector('.lg-tpl-line').title = targetFunnelNa
       key = RD_RADIO_KEYS[i];
       els = rdControls(key);
       for (j = 0; j < els.length; j++) {
-        if (els[j].value === RD.defaults[key]) { els[j].checked = true; rdFire(els[j], 'change'); }
+        ${builder ? "if (els[j].type === 'select-one') { els[j].value = RD.defaults[key]; }\n        " : ""}if (els[j].value === RD.defaults[key]) { els[j].checked = true; rdFire(els[j], 'change'); }
       }
     }
     for (i = 0; i < RD_ROLE_KEYS.length; i++) {
       key = RD_ROLE_KEYS[i];
       btn = document.querySelector('[data-role-strip="redirect.' + key + '"] [data-role-pick="' + RD.defaults[key] + '"]');
-      if (btn && btn.click) { btn.click(); }
+      if (btn && btn.click) { btn.click(); }${builder ? "\n      rdControls(key).forEach(function (el) { el.value = RD.defaults[key]; rdFire(el, 'change'); });" : ""}
     }
     syncRadioActiveClasses();
     rdStatus('Back to the Theme look. Save to keep it.');
@@ -4280,7 +4282,7 @@ ${builder ? "        dialog.querySelector('.lg-tpl-line').title = targetFunnelNa
     wireAbTemplatesDialog();${builder ? " wireBuilderTemplates();" : ""}
     loadTemplates();
     loadQuoteDefaultTemplate()${builder ? ".then(function (read) { if (!read) { tplSay(NOT_LOADED); } })" : ""};
-    rdWire();
+    rdWire();${builder ? "\n    wireElements();" : ""}
   }
 
   if (document.readyState === 'loading') {
@@ -4289,7 +4291,7 @@ ${builder ? "        dialog.querySelector('.lg-tpl-line').title = targetFunnelNa
     init();
   }
 }());
-${styles.map(style => builder ? tellsUnsaved(style.script) : style.script).filter(Boolean).join("\n;\n")}`;
+${styles.map(style => style.script).filter(Boolean).join("\n;\n")}`;
 }
 
 const TPL_SCRIPT = templatesScript([], false);
@@ -4321,7 +4323,7 @@ export function renderTemplatesTabPanel(isControl: boolean, answerFields: readon
   <div class="lg-tpl2-shell" id="lg-tpl-shell">
     <div class="lg-tpl2-left">${host ? renderBuilderElements() : renderElementsList()}</div>
     <div class="lg-tpl2-center">${host ? BUILDER_CANVAS : renderCanvas()}</div>
-    <div class="lg-tpl2-right">${host ? shortProgressWords(renderSettingsColumn(answerFields, styles, true)).replace(/>[A-L] (?:·|&middot;) /g, ">") : renderSettingsColumn(answerFields, styles, false)}</div>
+    <div class="lg-tpl2-right">${host ? renderSettingsColumn(answerFields, styles, true).replace(/>[A-L] (?:·|&middot;) /g, ">") : renderSettingsColumn(answerFields, styles, false)}</div>
   </div>${host ? "</div>" : ""}
   ${renderApplyDialog(!!host)}
   ${renderAbTemplatesDialog(!!host)}

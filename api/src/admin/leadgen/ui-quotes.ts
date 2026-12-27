@@ -136,9 +136,10 @@ import { publishChipCounts, renderPublishBadge, renderActivationPanel } from "./
 import { renderAnalyticsPanel } from "./quotes-tabs/analytics";
 import { buildChecklistHost } from "./inspector/widgets/build-checklist";
 import { flowEditorScript } from "./dynamic/l12/flow-editor";
+import { LAYOUT_GROUPS, PROGRESS_PANEL_SCRIPT, progressPanelMarkupScript } from "./inspector/progress-panel";
 import { renderScreenHost, screenHostScript, THEME_SCREEN_ENTRIES } from "./inspector/screen-host";
 import { QUOTE_OFFER_SCREEN_ENTRIES, QUOTE_OFFER_SCREENS_SCRIPT } from "./inspector/quote-offer-screens";
-import { themeScreenClientScript } from "./inspector/spec/screens-theme";
+import { headerCounterRows, themeScreenClientScript } from "./inspector/spec/screens-theme";
 import { studioRecordsScript } from "./inspector/studio-records";
 export {
   PREFLIGHT_BLOCK_CODE_LABELS,
@@ -1117,6 +1118,8 @@ function quoteEditorHtml(
     // FULL-FN (ruling C-27): the build path is the funnel editor's own screen (its checklist is this editor's top bar).
     // FULL-FO (C-28): Funnel connections and Test links share this host; it moves to their tabs when they open.
     { sectionPublicId: null, quoteId: q.id, live: q.status === "active", ...(lookKinds.length > 0 && { storedLookKinds: lookKinds }) }, [...THEME_SCREEN_ENTRIES, "scr-build-path", ...QUOTE_OFFER_SCREEN_ENTRIES],
+    // The page elements are set in Layout alone; their groups lead there.
+    { layoutGroups: LAYOUT_GROUPS, panels: [...THEME_SCREEN_ENTRIES.filter(id => id === "theme-progress" || !LAYOUT_GROUPS[id]), "scr-build-path", ...QUOTE_OFFER_SCREEN_ENTRIES] },
   ) : "")}
   ${renderThemesTabPanel(selectedIsControl, sites, inspectorV2)}
   ${renderAbPanel(structure, selected, inspectorV2)}
@@ -1145,8 +1148,8 @@ function quoteEditorHtml(
     scripts: (inspectorV2 ? (hasPublishControls ? PUBLISH_EDITOR_SCRIPT_V2 : QUOTE_EDITOR_SCRIPT_V2)
       : (hasPublishControls ? PUBLISH_EDITOR_SCRIPT : QUOTE_EDITOR_SCRIPT)) + RULES_BUILDER_SCRIPT + (inspectorV2 ? SCREENS_RULES_SCRIPT : QUOTE_RULES_SCRIPT) + SITE_BRANDING_SCRIPT + dynamicTabs.scripts + checklist.script
       // A funnel whose theme is only a saved-theme assignment edits that saved theme; else its own inline theme.
-      + (inspectorV2 ? "\n;\n" + themeScreenClientScript(savedThemeOnly(theme?.theme) ? "theme" : "funnel-theme")
-        + "\n;\n" + QUOTE_SETTINGS_TITLE_SCRIPT + "\n;\n" + QUOTE_TABS_SCRIPT + "\n;\n" + PICK_SCRIPT + "\n;\n" + studioRecordsScript() + "\n;\n" + QUOTE_OFFER_SCREENS_SCRIPT + "\n;\n" + screenHostScript(false) + "\n;\n" + flowEditorScript : ""),
+      + (inspectorV2 ? "\n;\n" + progressPanelMarkupScript(headerCounterRows()) + "\n;\n" + themeScreenClientScript(savedThemeOnly(theme?.theme) ? "theme" : "funnel-theme")
+        + "\n;\n" + QUOTE_SETTINGS_TITLE_SCRIPT + "\n;\n" + QUOTE_TABS_SCRIPT + "\n;\n" + PICK_SCRIPT + "\n;\n" + studioRecordsScript() + "\n;\n" + PROGRESS_PANEL_SCRIPT + "\n;\n" + QUOTE_OFFER_SCREENS_SCRIPT + "\n;\n" + screenHostScript(false) + "\n;\n" + flowEditorScript : ""),
   };
   return inspectorV2 ? leadgenStandalonePageShell(page) : leadgenPageShell(page);
 }

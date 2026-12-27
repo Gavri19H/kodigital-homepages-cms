@@ -1945,8 +1945,17 @@ export function studioRecordsScript(): string {
     },
     // FULL-U1 (sweep SB-2): the first named step creates the steps group, which the progress gate reads whole
     // (l6/progress-area.ts readSections: hide_unmapped yes/no and hide_on screens). Those two start as their
-    // defaults (No, and the screens that already hide the bar); a stored value is kept.
-    body: ${embedFn(progressWriteBody)},
+    // defaults (No, and the screens that already hide the bar); a stored value is kept. A setting of the steps picked
+    // while none is stored goes with the one step visitors see then; a counter always has its list.
+    body: function (record) {
+      var body = JSON.parse(JSON.stringify(record));
+      if (body.sections && !Array.isArray(body.sections.segments)) {
+        body.sections.segments = [{ label: 'Progress', screens: inspector.progressScreens.map(function (screen) { return screen.section_public_id; }) }];
+      }
+      if (body.counter && !Object.keys(body.counter).length) delete body.counter;
+      if (body.counter && !body.counter.hide_on) body.counter.hide_on = [];
+      return (${embedFn(progressWriteBody)})(body);
+    },
     saved: function (body) { return body; }
   });
   register('quote-area:flow', {

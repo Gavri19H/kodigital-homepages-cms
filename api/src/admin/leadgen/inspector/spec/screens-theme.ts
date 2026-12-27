@@ -2481,6 +2481,13 @@ function groupInput(id: string): string {
   return jsonForScriptTag(renderControl(control, undefined, id));
 }
 
+/** The header's screen counter is stored with the progress: the funnel editor draws its four rows there. */
+export function headerCounterRows(): string {
+  const controls = CATALOGUE.find(screen => screen.id === "theme-header")!.controls;
+  return [screenCounter, counterSide, header + "counter-total", header + "start-offset"].map(id =>
+    renderControl(controls.find(control => control.id === id)!, id === counterSide ? undefined : headerProgressBindings[id], id === counterSide ? screenCounter : undefined)).join("");
+}
+
 function headerProgressClientScript(): string {
   const frameDefaults = Object.fromEntries(Object.entries(FRAME_TEMPLATES).map(([id, { defaults }]) =>
     [id, { header: defaults.header, progress: defaults.progress }]));
@@ -2597,15 +2604,21 @@ function headerProgressClientScript(): string {
           if (value === undefined && binding.path === 'header.brand_name_mode') {
             value = read(effective, 'header.brand_name') === undefined ? 'none' : 'show';
           }
-          if (value == null) return;
+          if (value == null) {
+            var template = row.closest('[data-progress-place]') && row.querySelector('[data-insp-option="Follow the template"]');
+            if (template) template.setAttribute('aria-pressed', 'true');
+            return;
+          }
           if (binding.valueMap) {
             var choice = binding.valueMap.find(function (item) { return item.stored === value; });
             var ownLook = state.unmatched.indexOf(row.getAttribute('data-insp-control')) !== -1; // none of the options
             if (choice) Array.prototype.forEach.call(row.querySelectorAll('[data-insp-option]'), function (button) {
               // Without a value of its own the setting shows the template's value, and that it follows the template.
               var option = button.getAttribute('data-insp-option');
-              button.setAttribute('aria-pressed', String(!ownLook && (option === choice.option ||
-                (option === 'Follow the template' && read(state.record, binding.path) === undefined))));
+              var follows = option === 'Follow the template' && read(state.record, binding.path) === undefined;
+              // Beside the canvas one choice is on: the template's, until the funnel has its own.
+              var other = row.closest('[data-progress-place]') && read(state.record, binding.path) === undefined && row.querySelector('[data-insp-option="Follow the template"]');
+              button.setAttribute('aria-pressed', String(other ? follows : !ownLook && (option === choice.option || follows)));
             });
           } else {
             var input = row.querySelector('[data-insp-input]');
@@ -2808,7 +2821,10 @@ function headerProgressClientScript(): string {
       registry.group('theme_progress_sections', {
         populate: function (record) {
           savedSections = record.sections;
-          var ready = !!(savedSections && savedSections.segments && savedSections.segments.length);
+          // In the funnel editor the default step takes these settings too; its own widget stores it with them.
+          var stored = !!(savedSections && savedSections.segments && savedSections.segments.length);
+          var ready = stored || !!progressPanel.querySelector('[data-progress-for]');
+          if (ready && !savedSections) savedSections = {};
           hide.disabled = count.disabled = !ready;
           hide.checked = ready && savedSections.hide_unmapped === true;
           count.checked = ready && savedSections.count_current === true;
@@ -2826,7 +2842,8 @@ function headerProgressClientScript(): string {
           showSegmentOptions(ready && savedSections.look);
         },
         collect: function (record) {
-          if (!record.sections || !savedSections || hide.disabled) return;
+          if (!savedSections || hide.disabled) return;
+          if (!record.sections) record.sections = {};
           put(record.sections, 'hide_unmapped', hide.checked === (savedSections.hide_unmapped === true)
             ? savedSections.hide_unmapped : hide.checked);
           put(record.sections, 'count_current', count.checked === (savedSections.count_current === true)
@@ -2846,6 +2863,7 @@ function headerProgressClientScript(): string {
     }
     function trackControl() {
       // The shared chart track uses the Visuals palette, whose names differ from frame roles.
+      if (!field(${jsonForScriptTag(track)})) return; // the funnel editor has it under Chart colours alone
       var trackSelect = field(${jsonForScriptTag(track)}).querySelector('select');
       var inherit = trackSelect.querySelector('[data-insp-absent]');
       trackSelect.textContent = '';
@@ -2861,9 +2879,9 @@ function headerProgressClientScript(): string {
     if (headerPanel) {
       showFrameDefaults(headerPanel, ${jsonForScriptTag(logoFile)});
       mediaRow(${jsonForScriptTag(logoFile)}, 'header.logo_media_id', true);
-      counterControls();
       taglineControls();
     }
+    if (field(${jsonForScriptTag(screenCounter)})) counterControls();
     if (progressPanel) {
       showFrameDefaults(progressPanel, ${jsonForScriptTag(markerImage)});
       mediaRow(${jsonForScriptTag(markerImage)}, 'progress.icon_media_id', false);

@@ -122,11 +122,12 @@ const NAME = field("Name", /\bname\b/i, `${control("fn-board/name/name")} input`
 const LABEL = field("Label", /\blabel\b|back button|\blayout\b/i, '[data-frame-key="back.label"]',
   async p => { await openPlace(p, "templates", { timeout: 2000 }); await go(p, "[data-template-view=layout]"); await go(p, "[data-tplbox-pick=back]"); });
 const POPUP = field("Backdrop darkness", /backdrop|pop-?up/i, `${control("theme-popups/pop-up-frame/backdrop-darkness")} input`, p => settings(p, "theme-popups"));
-const STYLE = control("theme-frame/background/style");
-const FRAME: Setting = { name: "Frame", words: /\bstyle\b|background|page frame|\bframe\b/i, near: p => p.locator(STYLE),
-  show: p => until(p, p.locator(STYLE), () => settings(p, "theme-frame")),
-  put: async (p, v) => { await p.locator(`${STYLE} [data-insp-option="${v}"]`).click(); },
-  read: p => p.locator(STYLE).evaluate(e => e.querySelector("[data-insp-option][aria-pressed=true]")?.getAttribute("data-insp-option") ?? "") };
+/** T127: the page frame's Background stands in Templates, Layout. */
+const STYLE = '[data-tplbox-panel="background"] [role=radiogroup][aria-label="Style"]';
+const FRAME: Setting = { name: "Frame", words: /\bstyle\b|background|page frame|\bframe\b|\blayout\b/i, near: p => p.locator(STYLE),
+  show: p => until(p, p.locator(STYLE), async () => { await openPlace(p, "templates", { timeout: 2000 }); await go(p, "[data-template-view=layout]"); await go(p, "[data-tplbox-pick=background]"); }),
+  put: async (p, v) => { await p.locator(STYLE).getByText(v, { exact: true }).click(); },
+  read: p => p.locator(STYLE).evaluate(e => [...e.querySelectorAll("label")].find(l => l.querySelector("input:checked"))?.textContent?.trim() ?? "") };
 const OFTEN = `${control("fn-popups/opens/pop-ups-in-this-funnel")} select[aria-label="How often"]`;
 const RULE: Setting = { name: "How often", words: /how often|pop-?up|\brule/i, near: p => p.locator(OFTEN).locator("xpath=.."), show: p => until(p, p.locator(OFTEN), () => openPlace(p, "dyn-popups", { timeout: 2000 })),
   put: async (p, v) => { await p.locator(OFTEN).selectOption(v); }, read: p => p.locator(OFTEN).inputValue({ timeout: 2000 }) };

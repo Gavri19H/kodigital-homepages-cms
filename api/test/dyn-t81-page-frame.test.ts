@@ -63,26 +63,24 @@ async function publish(kit: Kit) {
 
 // Use the same visible controls for the edit and the independent read on reload.
 // Never select or fill a control in the second pass.
+// T127: the page's elements have their settings in Layout, one place each. The values asked for are the same as before.
 async function pageFrame(page: Page, edit: boolean) {
-  const panel = page.locator('[data-insp-entry="theme-frame"]:visible');
-  const field = (path: string) => panel.locator(`[data-insp-control="theme-frame/${path}"]`);
-  const tab = (name: string) => panel.locator(`[data-insp-tab-btn="${name}"]`).click();
-  const group = async (path: string) => {
-    const closed = panel.locator(`[data-insp-group="theme-frame/${path}"]:not([open]) > summary`);
-    if (await closed.isVisible()) await closed.click();
+  await openPlace(page, "templates");
+  let panel = page.locator("[data-tplbox-panel]");
+  const pick = async (name: string) => {
+    await page.locator(`[data-tplbox-pick="${name}"]:visible`).click();
+    panel = page.locator(`[data-tplbox-panel="${name}"]:visible`);
+    await panel.waitFor();
   };
-  const option = async (path: string, name: string) => {
-    const chip = field(path).locator(`[data-insp-option="${name}"]`);
-    if (edit) await chip.click();
-    else {
-      await chip.waitFor();
-      expect(await chip.isEnabled(), path).toBe(true);
-      expect(await chip.getAttribute("aria-pressed"), path).toBe("true");
-    }
-  };
-  const input = (path: string) => field(path).locator("[data-insp-input]");
+  const open = () => panel.evaluate(el => { for (const fold of el.querySelectorAll("details")) (fold as any).open = true; });
+  /** A box, a list, or a list drawn as a bar: pressed the way a person does, read back by what is shown as chosen. */
   const set = async (box: Locator, value: string) => {
-    if (edit) {
+    await open();
+    if (await box.evaluate(el => el.matches("select[data-bar]"))) {
+      const chip = box.locator(`xpath=following-sibling::*[1]//button[@data-value="${value}"]`);
+      if (edit) await chip.click();
+      else expect([await chip.isEnabled(), await chip.getAttribute("aria-pressed")], box.toString()).toEqual([true, "true"]);
+    } else if (edit) {
       if (await box.evaluate(el => el.tagName === "SELECT")) await box.selectOption(value);
       else { await box.fill(value); await box.blur(); }
     } else {
@@ -91,72 +89,65 @@ async function pageFrame(page: Page, edit: boolean) {
       expect(await box.inputValue(), box.toString()).toBe(value);
     }
   };
-  const on = async (path: string) => {
-    const box = input(path);
+  const key = (path: string) => panel.locator(`[data-frame-key="${path}"]`);
+  const chip = async (path: string, value: string) => {
+    await open();
+    const radio = panel.locator(`input[type=radio][data-frame-key="${path}"][value="${value}"]`);
+    if (edit) await radio.locator("xpath=..").click();
+    else expect([await radio.isEnabled(), await radio.isChecked()], path).toEqual([true, true]);
+  };
+  const on = async (box: Locator) => {
     if (edit) await box.check();
-    else {
-      await box.waitFor();
-      expect(await box.isEnabled(), path).toBe(true);
-      expect(await box.isChecked(), path).toBe(true);
-    }
+    else expect([await box.isEnabled(), await box.isChecked()], box.toString()).toEqual([true, true]);
   };
   const add = async (path: string) => {
-    if (edit) await panel.locator(`[data-tplbox-add="${path}"]:visible`).click();
+    if (edit) { await open(); await panel.locator(`[data-tplbox-add="${path}"]:visible`).click(); }
+    await open();
   };
 
-  await openPlace(page, "templates");
-  await page.locator("[data-template-view=settings]:visible").first().click();
-  await page.locator("[data-insp-screen=theme-frame]:visible").first().click();
-  await tab("Background");
-  await option("background/style", "Brand gradient");
-  await group("background/back-button");
-  await option("background/back-button/look", "Arrow + text");
-  await set(input("background/back-button/label"), "Earlier");
+  await pick("background");
+  await chip("background.style", "brand_gradient");
+  await pick("back");
+  await set(key("back.style"), "icon_text");
+  await set(key("back.label"), "Earlier");
 
-  await tab("Disclosure");
-  await on("disclosure/show-the-disclosure");
-  await option("disclosure/where-it-goes", "Bar above the header");
-  await set(input("disclosure/link-label"), "Terms");
-  await set(input("disclosure/disclosure-text"), "Our terms");
+  await pick("disclosure");
+  await on(key("disclosure.enabled"));
+  await set(key("disclosure.location"), "top_bar");
+  await set(key("disclosure.link_label"), "Terms");
+  await set(key("disclosure.text"), "Our terms");
 
-  await tab("Logos");
-  await on("logos/show-the-brand-logos-strip");
-  await option("logos/layout", "Grid");
-  await option("logos/where", "Below the section");
+  await pick("brand_logos");
+  await on(panel.locator("[data-bl-enabled]"));
+  await set(panel.locator("[data-bl-layout]"), "grid");
+  await set(panel.locator("[data-bl-slot]"), "below_section");
   for (const [alt, size, index] of [["A", "s", 0], ["B", "l", 1], ["C", "l", 0]] as const) {
     const image = alt === "C", prefix = image ? "img" : "bl";
-    if (image) await group("logos/images");
+    if (image) await pick("images");
     await add(image ? "images" : "brand_logos.items");
-    const item = (part: string) => panel.locator(`[data-${prefix}-item-${part}]:visible`).nth(index);
+    const item = (part: string) => panel.locator(`[data-${prefix}-item-${part}]`).nth(index);
     await set(item("url"), pictures + "/" + alt.toLowerCase());
     await set(item("alt"), alt);
     await set(item("size"), size);
     if (image) await set(item("slot"), "above_section");
   }
 
-  await tab("Buttons");
-  await group("buttons/free-text");
+  await pick("free_text");
   await add("free_text");
-  await set(panel.locator("[data-ft-slot]:visible"), "above_section");
-  if (edit) await panel.locator("[data-ft-block-add]:visible").click();
-  await option("buttons/free-text/block-type", "Paragraph");
-  await set(input("buttons/free-text/text-bold-italic-link"), "North");
-  await option("buttons/free-text/alignment", "Right");
+  await set(panel.locator("[data-ft-slot]"), "above_section");
+  if (edit && !await panel.locator("[data-ft-block-row]").count()) await panel.locator("[data-ft-block-add]:visible").click();
+  await set(panel.locator("[data-ft-block-type]").first(), "paragraph");
+  await set(panel.locator("[data-ft-block-text]").first(), "North");
+  await set(panel.locator("[data-ft-align]"), "right");
 
-  await tab("Footer");
-  await on("footer/show-the-footer");
+  await pick("footer");
+  await on(key("footer.enabled"));
   await add("footer.blocks");
-  await set(panel.locator("[data-footer-block-type]:visible").last(), "list");
-  await group("footer/selected-block-list");
-  // Both item editors address the same array. Stay in one of them.
-  const list = field("footer/selected-block-list/list-items");
-  for (const [i, name] of ["Oak", "Ash"].entries()) {
-    if (edit) await list.getByRole("button", { name: "+ Add item", exact: true }).click();
-    await set(list.locator('input[aria-label="List item"]').nth(i), name);
-  }
-  await option("footer/selected-block-list/list-style", "Numbered");
-  await tab("Redirect");
-  await option("redirect/corners", "Square");
+  await set(panel.locator("[data-footer-block-type]").last(), "list");
+  await set(panel.locator("[data-footer-block-items]").last(), "Oak\nAsh");
+  await set(panel.locator("[data-footer-block-liststyle]").last(), "ordered");
+  await pick("redirect");
+  await chip("redirect.corners", "square");
 }
 
 type Quote = Awaited<ReturnType<typeof publish>>;

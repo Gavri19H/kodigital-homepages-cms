@@ -85,11 +85,13 @@ export function hostSave(): string {
 }
 
 /** Standalone hosts share a single Save. Themes puts it in the page header above the preview. */
-export function renderScreenHost(ctx: InspectorContext, entryIds: readonly string[], options: { heading?: string; externalSave?: boolean } = {}): string {
+export function renderScreenHost(ctx: InspectorContext, entryIds: readonly string[], options: { heading?: string; externalSave?: boolean; layoutGroups?: Readonly<Record<string, string>>; panels?: readonly string[] } = {}): string {
+  const nav = Object.keys(options.layoutGroups ?? {}).reduce((html, id) =>
+    html.replace(`data-insp-screen="${id}" aria-pressed="false">${escapeHtml(entryName(id))}<`, `data-insp-lead="${id}">${escapeHtml(entryName(id))} ›<`), renderScreenNav(entryIds));
   return `<div class="lg-insp-host" data-insp-host><div class="builder-head">
-    ${options.heading ?? ""}${renderScreenNav(entryIds)}
+    ${options.heading ?? ""}${nav}
     ${options.externalSave ? "" : `<span class="builder-spacer"></span>${hostSave()}`}
-  </div>${renderInspectorV2(ctx, { entries: entryIds })}</div>`;
+  </div>${renderInspectorV2(ctx, { entries: options.panels ?? entryIds })}</div>`;
 }
 
 // ES5. Runs after the engine client and any records() providers the page registers.
@@ -110,6 +112,8 @@ export function screenHostScript(inStudio: boolean): string {
     tools.addEventListener('click', switchScreen);
   }` : ""}
   var screens = buttons.map(function (button) { return button.getAttribute('data-insp-screen'); });
+  // Progress has no button of its own here: it is opened beside the canvas (progress-panel.ts).
+  if (nav.querySelector('[data-insp-lead="theme-progress"]')) screens.push('theme-progress');
   function press(id) {
     buttons.forEach(function (button) {
       button.setAttribute('aria-pressed', String(button.getAttribute('data-insp-screen') === id));

@@ -15,7 +15,7 @@ const SCREENS: Screen[] = [
 ];
 const STATES: Screen[] = [
   { name: "state-long", parts: [menus, "menu"], world: { long: true }, do: w => openMenu(w) },
-  { name: "state-typed", parts: DESK, do: async w => { await pickElement(w.page, "Progress"); await js(w.page, `T125.hit(T125.q("input:not([type]), input[type=text]", T125.panel())[0])`); await w.page.locator("[data-t125-hit]").fill("Begin", { timeout: 4000 }); await w.page.waitForTimeout(600); } },
+  { name: "state-typed", parts: DESK, do: async w => { await pickElement(w.page, "Redirect"); await js(w.page, `T125.hit(T125.q("input:not([type]), input[type=text]", T125.panel())[0])`); await w.page.locator("[data-t125-hit]").fill("Begin", { timeout: 4000 }); await w.page.waitForTimeout(600); } },
   { name: "state-taken", parts: ["dialog"], line: L.taken, do: async w => { await openNew(w); await typeName(w, "Minimal"); await go(w); } },
   { name: "state-unsure", parts: ["dialog"], line: L.unsure, do: async w => { w.answer = { to: /./, as: "dropped", times: 1 }; await LIST_ACTIONS[0]!.first(w); } },
   { name: "state-in-use", parts: ["bar"], world: { long: true, used: true }, line: L.inUse, do: w => remove(w) },

@@ -136,7 +136,7 @@ it("R7-121 · Templates › Card around the questions › None survives reload a
     const choice = templates.locator('[data-tplbox-panel="background"] [data-frame-key="section_slot.card"]');
     await background.click();
     expect(await choice.inputValue()).toBe("card");
-    await choice.selectOption({ label: "None" });
+    await templates.getByRole("group", { name: "Question card" }).getByRole("button", { name: "None", exact: true }).click();
     const [put] = await Promise.all([
       editor.waitForResponse(r => r.request().method() === "PUT" && new URL(r.url()).pathname === framePath),
       editor.locator("#lg-variant-save").click(),
