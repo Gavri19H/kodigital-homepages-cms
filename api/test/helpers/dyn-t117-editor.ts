@@ -240,7 +240,7 @@ export const all = async (page: Page): Promise<string> => (await page.evaluate("
 export async function field(page: Page, word: string) {
   for (let i = 0; i < 25 && !await page.evaluate(`T117.fields(${JSON.stringify(word)})`); i++) {
     // T133: the rare settings of a funnel stand in folds; a person opens them.
-    for (const fold of await page.locator("[data-fs-fold]:not([open]) > summary:visible").all()) await fold.click(); await page.waitForTimeout(200); }
+    const fold = page.locator("[data-fs-fold]:not([open]) > summary:visible").first(); for (let n = 0; n < 2 && await fold.count(); n++) await fold.click(); await page.waitForTimeout(200); }
   if (!await page.evaluate(`T117.fields(${JSON.stringify(word)})`)) throw new Error(`no field ${word}; the page says ${(await all(page)).slice(0, 900)}`);
   return page.locator(`[data-t117-field="${word}"]`);
 }
