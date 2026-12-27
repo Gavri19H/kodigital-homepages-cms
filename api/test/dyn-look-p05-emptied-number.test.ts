@@ -106,12 +106,13 @@ describe.skipIf(!hasSqlite)("an emptied number box of the funnel's settings", ()
       const typed = Math.min(number.max ?? Infinity, (number.min ?? 0) + 9), start = await stored();
       const first = await put(id, String(typed));
       if (id === SAVED_ONLY && !JSON.parse(theme()).theme_id) return expect(first).toMatch(/^Could not save/);
-      expect(first, "typed").toBe(id === FLOW_DAYS ? "Saved" : "Saved.");
+      // The top Save also counts what still has to be checked before a launch.
+      element(id) ? expect(first, "typed").toMatch(/^Saved\./) : expect(first, "typed").toBe(id === FLOW_DAYS ? "Saved" : "Saved.");
       const full = await stored();
       // A width is a size with its unit ("329px"), every other one the bare number.
       const isTyped = (v: unknown) => v === typed || v === `${typed}px`;
       const holds = Object.entries(changed(start, full)).filter(([, [, v]]) => isTyped(v)).map(([at]) => at);
-      expect(holds, "the number is stored once").toHaveLength(1);
+      expect(holds, `the number is stored once; changed: ${JSON.stringify(changed(start, full)).slice(0, 600)}`).toHaveLength(1);
       const said = await put(id, ""), now = changed(full, await stored());
       if (NEEDED[id]) {
         expect(said).toMatch(NEEDED[id]!);
@@ -119,7 +120,7 @@ describe.skipIf(!hasSqlite)("an emptied number box of the funnel's settings", ()
         expect(now, "the number stays").toEqual({});
         return expect(await shows(id), "the number after reload").toBe(String(typed));
       }
-      expect(said).toBe("Saved.");
+      element(id) ? expect(said).toMatch(/^Saved\./) : expect(said).toBe("Saved.");
       // The number is gone. Beside it a funnel can only drop its own copies of what its saved theme says anyway.
       const shared = new Map(leaves(full.theme)), of = (at: string) => shared.get(at.replace(/^funnels\.\d+\.theme_json\./, ""));
       const { [holds[0]!]: gone, ...rest } = now;
