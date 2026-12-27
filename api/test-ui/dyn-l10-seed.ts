@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { expect, test, type APIRequestContext } from "@playwright/test";
-import { FIRST_CHARGE_CENTS, L10_LTV_URL, L10_MOCK_BASE, L10_PLANS } from "./dyn-l10-mock";
+import { FIRST_CHARGE_CENTS, L10_LTV_URL, L10_MOCK_BASE, L10_PLANS, L10_PROFILE } from "./dyn-l10-mock";
 import { json, LG_API } from "./leadgen-rework-acceptance-helpers";
 
 export const L10_PREDICTED_VALUE = 73;
@@ -9,6 +9,7 @@ interface OfferSpec {
   row: string;
   provider?: "stripe" | "paypro";
   ltv?: boolean;
+  forcedPayPro?: boolean;
 }
 
 interface SavedOffer {
@@ -20,6 +21,7 @@ interface SavedOffer {
 export async function seedProductOffer(request: APIRequestContext, spec: OfferSpec) {
   const run = randomUUID();
   const provider = spec.provider ?? "stripe";
+  const mode = provider === "paypro" && spec.forcedPayPro ? "live" : "test";
   const label_settings = {
     static: {
       origin: "movetogether-payment",
@@ -37,6 +39,7 @@ export async function seedProductOffer(request: APIRequestContext, spec: OfferSp
     app_api_base: `${L10_MOCK_BASE}/app`,
     ltv: spec.ltv ? { enabled: true, url: L10_LTV_URL + "?fixture=" + run } : { enabled: false },
     ...(spec.ltv ? { predicted_value_var: "ready:plan_days" } : {}),
+    ...(provider === "paypro" && mode === "test" && { test_user_ids: [L10_PROFILE.id] }),
     ...(provider === "paypro" ? { paypro: { delivery: "iframe" } } : {}),
   };
 
@@ -70,7 +73,7 @@ export async function seedProductOffer(request: APIRequestContext, spec: OfferSp
   const saleName = "Weekly sale";
   const response = await request.post(`${LG_API}/dyn/l8/offers`, {
     data: {
-      name: `L10 ${provider} ${run}`, provider, mode: "test", status: "active",
+      name: `L10 ${provider} ${run}`, provider, mode, status: "active",
       products: [
         { ...product("primary", "new_1", "99000001", 1), plan_type_label: "1_week_trial", renews_into: "new_2" },
         { ...product("renewal", "new_2", "99000002", 4), plan_type_label: "4_week", first_cents: L10_PLANS.renewal.firstChargePrice },

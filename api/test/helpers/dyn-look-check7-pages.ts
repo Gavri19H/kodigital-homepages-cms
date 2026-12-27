@@ -36,7 +36,9 @@ import { EVENT_VISUAL_FINISHED } from "../../src/public/leadgen/dynamic/shared/a
 import { ROLES, lookKeyOffered, lookSaveRequests, planLookSave, roleById,
   type LookValues } from "../../src/public/leadgen/look/index";
 import { indexedField } from "../../src/public/leadgen/look/binding-fields";
-import { MAP_ROWS } from "../../src/public/leadgen/look/map/index";
+import { frameMarkup } from "../../src/public/leadgen/look/shape";
+import { loadRedirectLook, renderRedirectMarkup } from "../../src/public/leadgen/redirect/screen";
+import { MAP_ROWS, rowsForKey } from "../../src/public/leadgen/look/map/index";
 import { itemMembers } from "../../src/public/leadgen/look/project";
 import type { Env } from "../../src/env";
 import type { ResolvedActivatedFunnel } from "../../src/public/leadgen/resolver";
@@ -534,6 +536,20 @@ function neighbourContent(ids: readonly string[]): string {
  *  draws the entire selected version, the other places draw one of that version's sections. */
 export async function drawPlace(h: Check7Harness, place: Place, record: Obj | null, role?: string,
   progress: Progress | null = progressOf(role), predecessor?: string): Promise<string> {
+  const html = await drawDocument(h, place, record, role, progress, predecessor);
+  if (role !== "info_card" || !h.everyPart) return html;
+  const input = h.everyPart.input;
+  const funnel = isObj(record?.funnel) ? { ...input.funnel, ...record.funnel } : input.funnel;
+  const look = await loadRedirectLook(h.env, { ...input, funnel });
+  if (!look) throw new Error("Missing check 7 redirect look");
+  const banner = renderRedirectMarkup({ display: "banner", seconds: 10, look, brand: "Sample", logo_url: null,
+    cards_html: "", slot: 0, brid: "sample", faid: "sample", stay_mode: "none", stay_key: "" })
+    .replace("data-lg-redirect", 'data-lg-rd-live data-lg-rd-run="countdown"');
+  return html.replace("</body>", () => `<div class="lg-preview">${banner}</div></body>`);
+}
+
+async function drawDocument(h: Check7Harness, place: Place, record: Obj | null, role: string | undefined,
+  progress: Progress | null, predecessor?: string): Promise<string> {
   // draw(null) passes the fixture record itself. Even the first section probe reads the theme from KV.
   if (record === h.record) h.store.set(THEMES_KEY, h.themesJson);
   // The page takes the saved row directly. Studio and Play read it from the database.
@@ -680,6 +696,7 @@ function addEveryPart(db: SqliteDb, funnel: Row, variant: Row, without: readonly
       brand_logos: { enabled: true, layout: "row", slot: "below_footer", items: [
         { media_id: "check7/brand-a.webp", alt: "Brand A" }, { media_id: "check7/brand-b.webp", alt: "Brand B" },
       ] },
+      free_text: [{ id: "note", slot: "below_footer", blocks: [{ type: "paragraph", text: "Sample note" }] }],
       images: [{ id: "sample", slot: "below_footer", media_id: "check7/frame.webp", alt: "Sample image" }],
       // Block footers have built-in side padding for place.bleed to remove.
       footer: { ...(frame.footer as Obj), enabled: true, show_on: "all",
@@ -901,6 +918,14 @@ async function saveFunnelLook(h: Check7Harness, role: string, look: Obj): Promis
     const frame = parse(saved.frame_config_json);
     for (const [key, change] of Object.entries(look)) {
       const field = indexedField(role, key), value = stored?.[key];
+      if (frameMarkup(role, key)) {
+        const path = rowsForKey(role, key).find(row => row.binding.owner === "frame")?.binding.path;
+        const old = path?.split(".").reduce<unknown>((obj, part) => isObj(obj) ? obj[part] : undefined, frame);
+        if (!path || old != null || !isDeepStrictEqual(value, change)) {
+          return `the funnel did not store ${key} = ${JSON.stringify(change)} only in looks`;
+        }
+        continue;
+      }
       if (!field || !isObj(change) || !isObj(change.items) || !isObj(value) || !isObj(value.items)) {
         return `the funnel save kept ${JSON.stringify(stored)} instead of ${JSON.stringify(look)}`;
       }
@@ -924,7 +949,7 @@ async function saveFunnelLook(h: Check7Harness, role: string, look: Obj): Promis
 export async function saveLook(h: Check7Harness, role: string, look: Obj): Promise<Obj | string> {
   h.store.set(THEMES_KEY, h.themesJson);
   const field = Object.keys(look).map(key => indexedField(role, key)).find(Boolean);
-  if (field?.scope === "funnel") return saveFunnelLook(h, role, look);
+  if (field?.scope === "funnel" || Object.keys(look).some(key => frameMarkup(role, key))) return saveFunnelLook(h, role, look);
   if (field?.scope === "part") return savePartLook(h, role, look);
   if (role === "progress_track" && h.trigger === "part-in-page-progress" && "place.variant" in look) {
     return savePartLook(h, role, look);

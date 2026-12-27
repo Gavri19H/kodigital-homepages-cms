@@ -7,7 +7,7 @@ import { ADD_PART_TYPES } from "../../src/admin/leadgen/studio/add-part";
 import type { LeadgenPublicConfig } from "../../src/public/leadgen/config-dto";
 import { FUNNEL_TOKEN_ROLES } from "../../src/public/leadgen/designs/colour";
 import {
-  FRAME_BRAND_LOGO_LAYOUTS, FRAME_ELEMENT_ALIGNS, FRAME_FREE_TEXT_LIST_STYLES, FRAME_FREE_TEXT_SLOTS, registeredFrameProgressStyle,
+  FRAME_BRAND_LOGO_LAYOUTS, FRAME_ELEMENT_ALIGNS, FRAME_FREE_TEXT_LIST_STYLES, FRAME_FREE_TEXT_SLOTS, FRAME_SIZES, registeredFrameProgressStyle,
 } from "../../src/public/leadgen/designs/frames";
 import { decideEngine } from "../../src/public/leadgen/look/engine";
 import { assertBindingFields, type MapRow } from "../../src/public/leadgen/look/map/index";
@@ -27,6 +27,9 @@ const text = (v: unknown) => typeof v === "string" ? v : JSON.stringify(v);
 const modePath = "props.dyn.chart.bar_colour", modeKey = "box.bar_colour_mode";
 // screens-theme.ts frameLists and bars-widget.ts barColours use these inspector values.
 const itemValues: Record<string, readonly string[]> = {
+  "brand_logos.items.$row.size": FRAME_SIZES,
+  "images.$row.size": FRAME_SIZES,
+  "free_text.$row.align": FRAME_ELEMENT_ALIGNS,
   "images.$row.align": FRAME_ELEMENT_ALIGNS,
   "footer.blocks.$row.list_style": FRAME_FREE_TEXT_LIST_STYLES,
   "props.bars.items.$row.colour": [...FUNNEL_TOKEN_ROLES, "own_0abC12"],
@@ -57,11 +60,16 @@ export function* indexedProbes(row: MapRow, path: string, constants: Looks = {})
   assert(approved && choices && bindingEvidence(row)?.paths.includes(path), "unsupported item path " + path);
   const { scope, role, key } = approved, part = scope === "part", rows = [row];
   const leaf = path.split(".").at(-1)!;
+  const listPath = path.split(".$row.")[0]!;
   const item = (id: string, value?: string) => ({ ...(part ? { label: id, value: { num: 1 } }
-    : leaf === "align" ? { id, alt: id } : { type: "list", items: [id] }), ...(value && { [leaf]: value }) });
+    : listPath === "brand_logos.items" ? { alt: id, media_id: id }
+    : listPath === "images" ? { id, alt: id, media_id: id, slot: "above_section" }
+    : listPath === "free_text" ? { id, slot: "above_section", blocks: [{ type: "paragraph", text: id }] }
+    : { type: "list", items: [id] }), ...(value && { [leaf]: value }) });
   const record = (list: Obj[], look?: Looks): Obj => part
     ? { type: "Visual", question_id: "q", props: { kind: "bars", bars: { items: list }, dyn: { chart: { bar_colour: "per_bar" } } }, ...(look && { look }) }
-    : leaf === "align" ? { images: list } : { footer: { blocks: list } };
+    : listPath === "brand_logos.items" ? { brand_logos: { enabled: true, layout: "grid", items: list } }
+    : nested(listPath.split("."), list);
   const convert = (s: string) => s.replace(/^own_/, "#");
   const mode: Looks[string] = part ? { [modeKey]: "per_bar" } : {};
   const old = (record: Obj) => ({ [scope]: { [part ? "node" : "frame"]: record } });

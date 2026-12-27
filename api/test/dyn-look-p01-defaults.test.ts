@@ -1,6 +1,6 @@
 // P01-DEFAULTS (S0-0125, S0-0160): what the panel shows for a part that stores nothing must be what the page draws.
 // These settings showed the catalogue's default as picked, stored nothing when it was picked, and the page drew
-// something else. Now no option stands picked until one is (catalogue-defaults.ts SHOWN_WITH_NOTHING_STORED).
+// something else. Now the panel leaves the choice blank or names the unstored state (catalogue-defaults.ts SHOWN_WITH_NOTHING_STORED).
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { afterAll, describe, expect, it, vi } from "vitest";
@@ -32,9 +32,13 @@ const text = { type: "TextBlock", question_id: "q_text", props: { role: "body", 
 const box = (show_as: object): Node => ({ type: "Stack", question_id: "q_box", props: { dyn: { show_as } }, children: [text, { ...text, question_id: "q_text2" }] });
 const scratch: Node = { ...box({}), props: { dyn: { scratch: { cover: "brand_primary" } } } };
 
-// [setting, its default's name, stored as, the part, the visitor's line that draws nothing stored another way]. The
+const button: Node = { type: "ContinueButton", question_id: "q_skip", props: { label: "Skip this question",
+  dyn: { button_action: { do: "skip" }, button_look: { label_px: 18 } } } };
+
+// [setting, explicit choice, stored as, the part, the visitor's line that draws nothing stored another way]. The
 // line is named where a script draws it: the page's own markup is then the same with and without the value.
 const ROWS: [id: string, option: string, stored: string, part: Node, code?: [file: string, line: string]][] = [
+  ["part-button/style/width", "Fits the text", "fit", button],
   ["part-number/animation/when-the-live-line-appears", "Count up", "count_up", number,
     ["dynamic/l1/client/inputs-stepper.ts", 'const paint = appears === "count_up" ? countLiveLine(host, write) : write;']],
   ["part-number/style/live-line-look", "Banner", "banner", number,
@@ -105,7 +109,7 @@ describe.each(ROWS)("%s: %s", (id, option, stored, part, code) => {
     expect(chosen.data).not.toBe(nothing.data);
     expect(readFileSync("src/public/leadgen/" + code[0], "utf8")).toContain(code[1]);
   });
-  it("nothing stored: the panel shows no option as picked, and an untouched part is not changed", () => {
+  it("nothing stored: the panel shows the unstored state, and an untouched part is not changed", () => {
     const panel = open(part, id.split("/")[0]!);
     expect(panel.picked(id)).toEqual(SHOWN_WITH_NOTHING_STORED[id] === undefined ? [] : [SHOWN_WITH_NOTHING_STORED[id]]);
     expect(panel.inspector.collect(part)).toMatchObject({ changed: false, record: part });
@@ -119,6 +123,22 @@ describe.each(ROWS)("%s: %s", (id, option, stored, part, code) => {
     expect(saved.record).toEqual(written(part, pathOf(id), stored));
     expect(open(saved.record, id.split("/")[0]!).picked(id)).toEqual([option]);
   });
+});
+
+it.each([["Fits the text", "fit"], ["Full width", "full"]])("Button: Design default clears only Width after %s", (option, stored) => {
+  const id = "part-button/style/width", original = "Design default (up to 320 px when unpinned)";
+  const panel = open(button, "part-button");
+  expect(panel.picked(id)).toEqual([original]);
+  panel.pick(id, option);
+  const saved = JSON.parse(JSON.stringify(panel.inspector.collect(button))).record as Node;
+  expect(saved).toEqual(written(button, "props.dyn.button_look.width", stored));
+  const again = open(saved, "part-button");
+  expect(again.picked(id)).toEqual([option]);
+  again.pick(id, original);
+  const back = JSON.parse(JSON.stringify(again.inspector.collect(saved)));
+  expect(back).toEqual({ changed: true, record: button });
+  expect(page(back.record)).toEqual(page(button));
+  expect(open(back.record, "part-button").picked(id)).toEqual([original]);
 });
 
 // S0-0182 (b): the theme draws the old price until the part has its own (l9/client/style.ts, keys/r6-p13.ts), so the row says

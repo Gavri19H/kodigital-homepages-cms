@@ -178,13 +178,20 @@ export function screenHostScript(inStudio: boolean): string {
   if (inspector.on) inspector.on('changes', paintSave);
   inspector.hostSave = function () {
     if (status) status.hidden = true;
+    var tab = document.querySelector('.lg-qtab.active'); // the funnel editor: its message belongs to this tab
+    if (status && tab) status.setAttribute('data-said-on', tab.getAttribute('data-tab'));
     running++;
     return inspector.saveOwners().then(function (report) {
       running--;
       if (status) {
         // Typed while the save ran, or on its way with a later press: not covered by this answer.
         status.textContent = report.failed.length
-          ? report.failed.map(function (failure) { return 'Could not save: ' + failure.message; }).join(' ')
+          ? report.failed.map(function (failure) {
+              if (failure.owner === 'quote-area:flow' && failure.message === 'Choose a whole number from 1 to 365 days to remember progress.') {
+                return 'Choose 1 to 365 whole days.';
+              }
+              return 'Could not save: ' + failure.message;
+            }).join(' ')
           : running ? 'Saving…'
           : inspector.canSave && inspector.canSave() ? 'Unsaved changes. Press Save to keep them.'
           : report.saved.length ? 'Saved.' : 'Nothing has been changed, so nothing was written.';

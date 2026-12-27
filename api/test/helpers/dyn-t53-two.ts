@@ -8,6 +8,7 @@
 import type { Page, Route } from "playwright";
 import { expect, it } from "vitest";
 import { API, EDITOR, VISITOR, openKit, type Obj } from "./t02-nothing-lost";
+import { openPlace } from "./quote-tabs";
 
 export type Kit = Awaited<ReturnType<typeof openKit>>;
 export type Where = "section" | "funnel";
@@ -104,7 +105,7 @@ export async function openWindow(kit: Kit, at: Place, where: Where, name: string
   // A press can come before the page listens, so it is repeated until the setting stands there.
   for (let i = 0; i < 25 && !await control(w, "style").isVisible(); i++) {
     if (where === "funnel") {
-      await tap(page, "[data-tab=templates]").catch(() => {});
+      await openPlace(page, "templates", { timeout: 2000 }).catch(() => {});
       await tap(page, "[data-template-view=settings]").catch(() => {});
       await tap(page, "[data-insp-screen=part-defaults]").catch(() => {});
       await tap(page, '[data-insp-tab-btn="Short messages"]').catch(() => {});

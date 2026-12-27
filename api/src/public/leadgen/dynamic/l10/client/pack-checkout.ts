@@ -26,7 +26,7 @@ function publish(req: PaymentRequest, result: PaymentResult, planId: string): vo
   const { transactionId } = result;
   const emitMoments = req.emit_moments !== false;
   const key = "lg-dyn-moment:" + req.quote + ":" + transactionId;
-  if (!emitMoments || emitted.has(key)) return;
+  if (!emitMoments || result.replay || emitted.has(key)) return;
   try {
     if (window.sessionStorage.getItem(key)) return;
     window.sessionStorage.setItem(key, "1");

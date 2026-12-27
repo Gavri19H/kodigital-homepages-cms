@@ -358,8 +358,10 @@ it("shows the real 409 for a shared-page-only copy and leaves the original open"
   ui.fetch.mockClear();
   ui.el("[data-insp-edit-copy]").click();
   ui.el("[data-insp-copy-variants]").children[0]!.click();
-  await vi.waitFor(() => expect(ui.el("[data-insp-save-status]").textContent)
-    .toBe("Only sections placed on this version’s own pages can be copied here."));
+  await vi.waitFor(() => expect(ui.el("[data-insp-save-cancel]").hidden).toBe(false));
+  expect((await ui.fetch.mock.results[0]!.value).status).toBe(409);
+  expect(ui.el("[data-insp-save-all]").hidden).toBe(true);
+  expect(ui.el("[data-insp-save-status]").textContent).toBe("No copy possible here.");
   expect(ui.location.href).toBe("");
   expect(ui.writes()).toEqual([{ method: "POST", path: api + "/sections/" + s.public_id + "/duplicate", body: { for_variant: v.public_id } }]);
 });

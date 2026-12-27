@@ -1004,7 +1004,9 @@ describe("bank return across two pack loads", () => {
     await vi.waitFor(() => expect(reopened.moments.some(event => event.name === "purchase")).toBe(true));
     expect(callsTo(reopened, "finalize")[0]!.body.finalize_token).toBe(token);
     expect(callsTo(reopened, "intent")).toHaveLength(0);
-    expect(local.getItem(key)).toBeNull();
+    // The marker for the other tabs: exactly this, so no secret and no proof.
+    expect(JSON.parse(local.getItem(key)!)).toEqual({ reported: true, expiresAt: expect.any(Number) });
+    expect(JSON.parse(local.getItem(key)!).expiresAt).toBeGreaterThan(Date.now());
   });
 
   it("P3 #55 refreshes an interrupted finalize on boot before any checkout has prepared a form", async () => {
@@ -1045,7 +1047,9 @@ describe("bank return across two pack loads", () => {
       quote_id: quote, attempt_id: id, subscription_id: finalized.transactionId,
     }]);
     expect(callsTo(next, "intent")).toHaveLength(0);
-    expect(original.localStorage.getItem(key)).toBeNull();
+    // The marker for the other tabs: exactly this, so no secret and no proof.
+    expect(JSON.parse(original.localStorage.getItem(key)!)).toEqual({ reported: true, expiresAt: expect.any(Number) });
+    expect(JSON.parse(original.localStorage.getItem(key)!).expiresAt).toBeGreaterThan(Date.now());
     const again = paymentPage({ local: original.localStorage, proof: token });
     await new Promise(resolve => setImmediate(resolve));
     expect(callsTo(again, "finalize")).toHaveLength(0);

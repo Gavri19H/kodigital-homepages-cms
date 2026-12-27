@@ -77,12 +77,17 @@ describe.skipIf(!hasSqlite)("saved page template usage", () => {
   });
 
   it("agrees with the delete guard for shared, funnel-only, version-only and unused templates", async () => {
+    // The six starting templates are never deleted, so this row's three stand under numbers of their own.
+    db.prepare("PRAGMA foreign_keys = OFF").run();
+    db.prepare("UPDATE leadgen_frame_templates SET id = id + 100 WHERE id IN (2, 3, 5)").run();
+    db.prepare("UPDATE leadgen_funnels SET frame_template_id = 102 WHERE frame_template_id = 2").run();
+    db.prepare("UPDATE leadgen_funnel_variants SET frame_template_id = 103 WHERE frame_template_id = 3").run();
     const items = await list();
     const usage = (id: number) => items.find(row => row.id === id)?.used_by;
     for (const [id, funnels, directRefs, versionRefs] of [
       [shared.id, 2, ["Shared"], ["A", "B", "C"]],
-      [2, 1, ["Archived"], []],
-      [3, 1, [], ["D"]],
+      [102, 1, ["Archived"], []],
+      [103, 1, [], ["D"]],
     ] as const) {
       expect(usage(id)).toEqual({ funnels, versions: versionRefs.length });
       const del = await app.request(recordsPath + "/" + id, { method: "DELETE" }, bindings);
@@ -92,10 +97,13 @@ describe.skipIf(!hasSqlite)("saved page template usage", () => {
       expect(in_use.variants.map(row => row.label)).toEqual(versionRefs);
     }
     expect(usage(4)).toEqual({ funnels: 0, versions: 0 }); // Only the per-quote fallback.
-    expect(usage(5)).toEqual({ funnels: 0, versions: 0 });
-    const del = await app.request(recordsPath + "/5", { method: "DELETE" }, bindings);
+    expect(usage(105)).toEqual({ funnels: 0, versions: 0 });
+    const del = await app.request(recordsPath + "/105", { method: "DELETE" }, bindings);
     expect(del.status).toBe(200);
-    expect(await del.json()).toMatchObject({ id: 5, deleted: true });
+    expect(await del.json()).toMatchObject({ id: 105, deleted: true });
+    const starting = await app.request(recordsPath + "/4", { method: "DELETE" }, bindings);
+    expect(starting.status).toBe(409);
+    expect(await list()).toEqual(expect.arrayContaining([expect.objectContaining({ id: 4 })]));
   });
 
   it("shows the handler's usage on every saved template card without writing", async () => {

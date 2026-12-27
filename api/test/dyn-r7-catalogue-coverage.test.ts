@@ -176,6 +176,9 @@ async function checkRuntime(withBrowser: boolean) {
         const test = editControl(id, db);
         const saved = await db.save(test.owner, structuredClone(test.record), test.destination);
         expect(get(saved, test.destination)).toEqual(test.expected);
+        if (id === "part-timer/content/values-from-answers") {
+          expect(saved.props.dyn.vars).toEqual({ spans: { s1: { var: "ready:today" } } });
+        }
         set(test.record, test.destination, get(saved, test.destination));
         if (test.destination === "props.pii") results[id] = await privacy(db, test);
         else if (test.destination === "answer_type") {

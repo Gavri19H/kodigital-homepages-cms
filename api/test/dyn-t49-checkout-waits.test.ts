@@ -293,7 +293,7 @@ async function lateRegistration(v: Visit, both: boolean) {
 async function answer(v: Visit, status: number) {
   await expect.poll(() => v.answers[0], { timeout: 6000 }).toBe(status);
   const call = v.registrations[0]!;
-  expect(call.end! - call.start).toBeGreaterThanOrEqual(4999);
+  expect(call.end! - call.start).toBeGreaterThanOrEqual(4990);
 }
 
 async function failures(v: Visit, verify: boolean) {

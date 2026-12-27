@@ -18,7 +18,7 @@ const rowId = "fn-preview/preview/preview-in";
 
 afterEach(() => { vi.useRealTimers(); });
 
-it("the Preview in row offers the Studio select's choices, and a pick there is applied and stored like the Studio's own", async () => {
+it.each([true, false])("the Preview in row offers the Studio select's choices, and a pick there is applied and stored like the Studio's own (select.options available: %s)", async hasOptions => {
   vi.useFakeTimers();
   const control = CATALOGUE.find(entry => entry.id === "fn-preview")!.controls.find(item => item.id === rowId)!;
   const binding = Object.assign({}, ...SPEC_FILES.map(file => file.bindings))[rowId];
@@ -57,8 +57,11 @@ it("the Preview in row offers the Studio select's choices, and a pick there is a
   const choices = (select: MiniNode) => select.querySelectorAll("option").map(option => [option.value, option.textContent]);
   expect(choices(native).map(([value]) => value)).toEqual(["first", "second"]);
   expect(native.value).toBe("first");
-  // The page DOM here has no select.options (as the Studio page drawn by this harness); the forwarder reads the options.
-  expect((native as unknown as { options?: unknown }).options).toBeUndefined();
+  // mini-dom now supplies options. Reproduce the original missing-property case as well.
+  const select = native as MiniNode & { options?: MiniNode[] };
+  if (!hasOptions) delete select.options;
+  if (hasOptions) expect(select.options).toEqual(native.querySelectorAll("option"));
+  else expect(select.options).toBeUndefined();
   // A dispatched event runs the Studio select's own listeners (mini-dom has fire(), not dispatchEvent()).
   Object.assign(native, { dispatchEvent: (event: Event) => !native.fire(event.type).defaultPrevented });
 

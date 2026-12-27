@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CONNECTORS_SCRIPT, L11_AREA_GLOBAL } from "../src/admin/leadgen/dynamic/l11/connectors-ui";
 import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
 import { inspectorClientScript, renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
+import { renderScreenNav, screenHostScript } from "../src/admin/leadgen/inspector/screen-host";
 import { spec } from "../src/admin/leadgen/inspector/spec/screens-offers";
 import { inspectorWidgets } from "../src/admin/leadgen/inspector/widgets";
 import { buildChecklistHost } from "../src/admin/leadgen/inspector/widgets/build-checklist";
@@ -151,7 +152,14 @@ function openChecklist(host: "inspector" | "topbar", publicId = quote.public_id,
   const window = Object.assign(new MiniNode("window"), browserApis,
     { location: new URL(editor, "http://localhost"), document, fetch, localStorage: storage });
   const context = { ...browserApis, window, URL, document, fetch, setTimeout, clearTimeout };
-  runInNewContext(source.script, context);
+  // The V2 quote page registers screens before the checklist GETs finish.
+  if (!editorHtml) {
+    const nav = document.createElement("div");
+    nav.innerHTML = renderScreenNav(["scr-build-path"]);
+    document.root.appendChild(nav);
+  }
+  if (host === "topbar") Object.assign(window, { __LG_INSPECTOR__: { populate: vi.fn() } });
+  runInNewContext(source.script + screenHostScript(false), context);
   const record = { untouched: { text: "keep" } };
   let inspector: {
     populate(entry: string, loaded: typeof record, target?: { owner: string }): void;
@@ -168,7 +176,7 @@ function openChecklist(host: "inspector" | "topbar", publicId = quote.public_id,
   const row = (number: number) => get('[data-checklist-step="' + number + '"]');
   const state = (number: number) => row(number).querySelector("[data-checklist-state]")!.textContent;
   const open = (number: number) => row(number).querySelectorAll("a").find(a => a.textContent === "Open step")!;
-  async function assertNineLines(testLinkState = "No test visit reached an offer in the last 7 days") {
+  async function assertNineLines(testLinkState = "No test reached an offer (7 days)") {
     // The default quote editor has both the top bar and the inspector checklist.
     const lists = document.querySelectorAll(".lg-build-checklist");
     expect(lists).toHaveLength(editorHtml ? 2 : 1);
@@ -234,8 +242,10 @@ describe("Build checklist", () => {
     const html = await page(db, "/admin/leadgen/quotes/" + quote.public_id + "/edit");
     const before = changes();
     const ui = openChecklist("topbar", quote.public_id, html);
-    await vi.waitFor(() => expect(ui.state(5)).toContain(block.offer_name));
-    const shown = ui.state(5);
+    // One short line under the step; the offer and its reason stand in the menu beside the funnel's name.
+    await vi.waitFor(() => expect(ui.state(5)).toBe("1 thing missing"));
+    const shown = miniDocument(html).querySelector(".lg-editor-head .builder-context")!.textContent!;
+    expect(shown).toContain(block.offer_name);
     expect(block.fields.some(code => shown.includes(eligibilityReasonLabel(code)))).toBe(true);
     expect(ui.state(8)).toBe("blocked by step 5");
     const fix = ui.row(5).querySelector("[data-checklist-fix]")!;
@@ -504,7 +514,7 @@ describe("Build checklist", () => {
     const mint = vi.fn();
     ui.get("[data-l12-test]").addEventListener("click", mint);
     for (const [n, tab, selector] of [
-      [4, "dyn-connectors", "[data-l11-list]"], [6, "dyn-connectors", "[data-l11-grid]"], [7, "dyn-flow", "[data-l12-test]"],
+      [4, "dyn-connectors", "[data-l11-list]"], [6, "dyn-connectors", "[data-l11-grid]"], [7, "dyn-flow", '[data-insp-screen="scr-test-links"]'],
     ] as const) {
       const visited = vi.fn();
       ui.get('[data-tab="' + tab + '"]').addEventListener("click", visited);
@@ -512,6 +522,7 @@ describe("Build checklist", () => {
       expect(visited).toHaveBeenCalledOnce();
       expect(ui.get(selector).scrolled || ui.get(selector).focused).toBe(true);
     }
+    expect(ui.get('[data-insp-screen="scr-test-links"]').getAttribute("aria-pressed")).toBe("true");
     expect(mint).not.toHaveBeenCalled();
     await ui.assertNineLines();
     ui.assertReadOnly(before);

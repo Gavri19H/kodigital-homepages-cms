@@ -1,5 +1,5 @@
 import { listScript, listStyles } from "./builder-list";
-import { builderContent, builderStyles } from "./builder-design";
+import { builderContent, builderStyles, editorFontFaces } from "./builder-design";
 // LeadGen admin UI shell routes (contract 01 §5 / 03 §9).
 //
 // Registered on `leadgenUi` and mounted from src/admin/router.ts right next
@@ -285,7 +285,7 @@ export function leadgenStandalonePageShell(options: {
   return adminStandalonePage({
     title: "LeadGen",
     content: options.builder ? `<div data-builder>${builderContent(options.content)}</div>` : options.content,
-    styles: LEADGEN_STYLES + (options.styles ?? "") + (options.builder ? builderStyles : ""),
+    styles: LEADGEN_STYLES + (options.styles ?? "") + (options.builder ? editorFontFaces + builderStyles : ""),
     scripts: LG_WINDOW_FOCUS_SCRIPT + LG_CLIP_REVEAL_SCRIPT + (options.scripts ?? ""),
   });
 }

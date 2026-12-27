@@ -315,6 +315,16 @@ export function makeP06ValuesWidget(tableScript: string, legalScript: string): I
     function comparisonText(field) {
       return field.hasAttribute('data-compare-text') || field.hasAttribute('data-p06-row-value') || isChip(field);
     }
+    if (panel.closest('[data-builder-studio]')) {
+      var boxes = section ? [textOf(panel)] : Array.from(panel.querySelectorAll('[data-compare-text]'));
+      boxes.forEach(function (field) {
+        if (!field) return;
+        field.studioFormat = function () {
+          if (!section) { spans = Object.assign(Object.create(null), currentComparisonSpans()); refresh(); }
+          return focusFormat(list, field);
+        };
+      });
+    }
     buttonPair(buttons, function () {
       if (!section) spans = Object.assign(Object.create(null), currentComparisonSpans());
       var field = target();
@@ -485,6 +495,11 @@ export function makeP06ValuesWidget(tableScript: string, legalScript: string): I
             putSpans(input, Object.assign(Object.create(null), map, Object.fromEntries(additions)));
             if (row.shown_as === 'level_bars' && input.setSelectionRange) input.setSelectionRange(0, input.value.length);
           });
+          if (slot.closest('[data-builder-studio]')) pick.setAttribute('data-box-picker', '');
+          input.studioFormat = function () {
+            var list = entryRow(panelOf(slot), 'content/values-from-answers/values-used');
+            return list && focusFormat(list, input);
+          };
           picker(pick, input, ctx);
         });
         var mode = element(item, 'select', 'Shown as ' + line);
@@ -532,6 +547,38 @@ export function makeP06ValuesWidget(tableScript: string, legalScript: string): I
   ${valueCanvasScript}
   ${tableScript}
   ${legalScript}
+
+  // Live lines share one span map between the title and line, separate
+  // from ordinary part text. Use the same picker and formatter as cells.
+  inspector.liveValueBox = function (area, ctx, initial) {
+    var slot = area.parentNode;
+    var panel = panelOf(slot);
+    var add = element(slot, 'button', null, '+ Variable');
+    picker(add, area, ctx);
+    var list = element(slot, 'div');
+    area.setAttribute('data-live-value', '');
+    putSpans(area, initial);
+    function sync() {
+      var spans = picked(area);
+      panel.querySelectorAll('[data-live-value]').forEach(function (other) {
+        if (other !== area) putSpans(other, spans);
+      });
+    }
+    area.addEventListener('input', sync);
+    area.studioFormat = function () {
+      formatList(list, usedSpans(picked(area), area.value), ctx, function (key, format) {
+        var spans = picked(area);
+        if (!spans[key]) return;
+        if (format === undefined) delete spans[key].format;
+        else spans[key].format = format;
+        putSpans(area, spans);
+        sync();
+        inspector.onInput(ctx.controlId);
+      });
+      return focusFormat(list, area);
+    };
+    return function () { return usedSpans(picked(area), area.value); };
+  };
 
   inspector.widget('r6-p06-2', {
     populate: function (record, slot, ctx) {

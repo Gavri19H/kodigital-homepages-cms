@@ -6,6 +6,7 @@ export const POPUP_LOAD_ERROR = "Could not load pop-ups for this quote.";
 export const savedDestinationScript = `
   function readSavedDestination(option, noun) {
     var id = option.value;
+    option.setAttribute('data-saved-destination', '');
     return Promise.resolve().then(function () {
       return fetch('/api/admin/leadgen/sections/' + encodeURIComponent(id), { credentials: 'same-origin' });
     }).then(function (response) {
@@ -13,6 +14,10 @@ export const savedDestinationScript = `
         option.textContent = 'Deleted ' + noun + ' · ' + id;
         return true;
       }
+      if (response.ok && noun === 'pop-up') return response.json().then(function (section) {
+        if (section && section.section_name && option.value === id) option.textContent = section.section_name;
+        return false;
+      });
       return response.ok ? false : null;
     }).catch(function () { return null; });
   }`;

@@ -6,6 +6,7 @@ import { leadgenPublicRouter } from "../../src/public/leadgen/runtime-routes";
 import { ctxCapture } from "./leadgen-analytics-harness";
 import { EDITOR, openKit, type Obj } from "./t02-nothing-lost";
 import { addSite } from "./x06-a2-sqlite";
+import { openPlace } from "./quote-tabs";
 
 declare const document: any;
 export type { Obj, Page };
@@ -67,7 +68,7 @@ export async function startT40() {
   async function connectors(page: Page, q: Quote, classic = false) {
     await page.goto(q.at + (classic ? "?inspector=1" : ""));
     await page.locator("[data-l11-add]").first().waitFor({ state: "attached" });
-    for (let i = 0; i < 20 && !await page.locator("[data-l11-add]:visible").count(); i++) { await page.locator("[data-tab=dyn-connectors]:visible").first().click().catch(() => {}); await page.waitForTimeout(200); }
+    for (let i = 0; i < 20 && !await page.locator("[data-l11-add]:visible").count(); i++) { await (classic ? page.locator("[data-tab=dyn-connectors]:visible").first().click() : openPlace(page, "dyn-connectors", { timeout: 2000 })).catch(() => {}); await page.waitForTimeout(200); }
     await page.waitForTimeout(500);
   }
   function live(q: Quote) {
@@ -124,7 +125,19 @@ export const done = async (page: Page) => { await page.locator("[data-l11-done]:
 export const save = async (page: Page) => { const b = page.locator("[data-l11-save]:visible"); if (await b.isDisabled()) return false; await b.click(); await page.waitForTimeout(900); return true; };
 export const edit = async (page: Page, name: string) => { const at = (await page.locator("[data-l11-name]:visible").allInnerTexts()).map((t) => t.trim()).indexOf(name); if (at < 0) throw new Error("no connection card " + name); await page.locator("[data-l11-edit]:visible").nth(at).click(); await page.waitForTimeout(600); };
 export const add = async (page: Page, choice: string) => { await page.locator("[data-l11-add]:visible").click(); await page.locator(`[data-l11-choice=${choice}]:visible`).click(); await page.waitForTimeout(400); };
-export const fill = (page: Page, name: string, v: string) => page.locator(`dialog[open] [name=${name}]:visible, [data-l11-connector] [name=${name}]:visible, [name=${name}]:visible`).last().fill(v);
+/** Folds of the open connection stand closed: opens the one with this heading. */
+export const unfold = async (page: Page, heading: string) => { const f = page.locator("[data-l11-editor] details:not([open]) > summary:visible").filter({ hasText: new RegExp(`^\\s*${heading}\\s*$`) }); if (await f.count()) { await f.first().click(); await page.waitForTimeout(200); } };
+/** The Event plan stands on a tab of its own; the list and its unsaved changes stay behind it. */
+export const plan = async (page: Page) => { await page.locator("[data-insp-screen=scr-event-plan]:visible").click(); await page.locator("[data-l11-plan]:visible").first().waitFor(); await page.waitForTimeout(400); };
+export const list = async (page: Page) => { await page.locator("[data-insp-screen=scr-connections]:visible").click(); await page.locator("[data-l11-list]:visible").first().waitFor({ state: "attached" }); await page.waitForTimeout(400); };
+export const fill = async (page: Page, name: string, v: string) => {
+  const folded = page.locator("[data-l11-editor] details:not([open])").filter({ has: page.locator(`[name=${name}]`) }).locator("> summary:visible");
+  if (await folded.count()) await folded.first().click();
+  await field(page, name).fill(v);
+};
+const field = (page: Page, name: string) => page.locator(`dialog[open] [name=${name}]:visible, [data-l11-connector] [name=${name}]:visible, [name=${name}]:visible`).last();
+/** The one line that stands at this box, tied to it for a reader too; "" without one. */
+export const atBox = (page: Page, name: string) => field(page, name).evaluate((e: any) => e.getAttribute("aria-invalid") === "true" && document.getElementById(e.getAttribute("aria-describedby"))?.checkVisibility() ? document.getElementById(e.getAttribute("aria-describedby")).textContent.trim() as string : "");
 export const PICKER = "#lg-dyn-var-picker";
 export const offered = async (page: Page) => { await page.locator(PICKER + " button:visible").nth(3).waitFor(); await page.waitForTimeout(400); return (await page.locator(PICKER + " button:visible").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim()); };
 export const choose = async (page: Page, name: RegExp) => { await page.locator(PICKER).getByRole("button", { name }).first().click(); await page.waitForTimeout(500); };

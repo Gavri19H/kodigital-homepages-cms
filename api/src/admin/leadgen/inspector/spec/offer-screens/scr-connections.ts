@@ -101,6 +101,7 @@ export const part: EntrySpecPart = {
     [id("App account", "Calls")]: {
       kind: "readonly", source: "computed", owner: "quote-area:connectors", describe: "app-account-calls",
     },
+    // The Connections list owns [data-l11-add] and its picker in both editors.
     [id("Web address", "Add a connection")]: { kind: "action", action: "l11-add" },
     // The platform list comes from GET /api/admin/leadgen/media-platforms (leadgen/router.ts:488).
     [id("Web address", "Ad platform postbacks (site-wide, not per funnel · read-only)")]: {

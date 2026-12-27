@@ -967,8 +967,9 @@ describeDb("Quote Builder frame studio — overrides, Rules mount, lint legs", (
     expect(html2).not.toContain('data-override-switch="progress"');
     // theme override switch in the theme editor still renders (untouched)
     expect(html2).toContain('data-override-switch="theme"');
-    expect(html2).toContain("Same as funnel (default)");
-    expect(html2).toContain("Override for this variant");
+    const themeSwitch = html2.slice(html2.indexOf('data-override-switch="theme"')).split("</label>", 2);
+    expect(themeSwitch[0]).toContain("Same as funnel");
+    expect(themeSwitch[1]).toContain("Override");
     // the canvas override badge shell is gone with the canvas (§8.2/§10)
     expect(html2).not.toContain('id="lg-override-badge"');
     // A/B tab's overridden-group label (ab.ts overriddenGroupLabels) reads

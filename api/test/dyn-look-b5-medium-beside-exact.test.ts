@@ -1,3 +1,4 @@
+import { chooseElement, openParents } from "./helpers/part-style";
 // B5-1 (S0, REQUESTS line 2592 (B)): with an exact answer text size the chip "Medium" still showed as picked. The two are
 // stored under two keys of which only one can be there (shape.v2.json exclusive_pairs), and the read-back looked at the chip's own.
 // One rule for every such pair, tried on every part control of every pair (P01's and S0's condition, 23 Dec). Red on the base:
@@ -78,14 +79,18 @@ describe.skipIf(!hasSqlite)("in the editor", () => {
 
   it.each([390, 1280])("4. at %i: an exact size releases Medium; Medium picked again takes the exact size away", async width => {
     const entry = "part-multi-select", before = editor.part(entry);
-    const row = (name: string) => editor.page.locator(`[data-insp-control="${entry}/${name}"]`).first();
+    const style = editor.page.locator(`[data-insp-entry="${entry}"] [data-insp-tab="Style"]`);
+    const choices = style.locator(`[data-look-preset="${entry}/${SIZE}"] [data-look-control="chips"]`);
     const show = async () => {
       await editor.open(entry, width);
       await editor.tab("Style");
-      await editor.page.evaluate(() => (globalThis as any).document.querySelectorAll("[data-insp-entry] details").forEach((d: any) => { d.open = true; }));
+      await chooseElement(style, "answer_text");
+      await choices.waitFor({ state: "attached" });
+      await openParents(choices);
+      await choices.waitFor();
     };
-    const picked = () => row(SIZE).locator('[data-insp-option][aria-pressed="true"]').evaluateAll(els => els.map(el => el.getAttribute("data-insp-option")));
-    const exact = () => row(EXACT).locator("input").first();
+    const picked = () => choices.locator('button[aria-pressed="true"]').allInnerTexts();
+    const exact = () => style.locator('[data-look-key="text.size"] input[type=number]:visible');
     try {
       editor.setPart(entry, { ...makePart(entry, 1), question_id: before.question_id, ...(before.internal_field && { internal_field: before.internal_field }) } as never);
       await show();
@@ -95,7 +100,7 @@ describe.skipIf(!hasSqlite)("in the editor", () => {
       await editor.save();
       await show();
       expect([await picked(), await exact().inputValue()], "after 17 px and a reload").toEqual([[], "17"]);
-      await row(SIZE).locator('[data-insp-option="Medium"]').click();
+      await choices.getByRole("button", { name: "Medium", exact: true }).click();
       await editor.save();
       await show();
       expect([await picked(), await exact().inputValue()], "after Medium and a reload").toEqual([["Medium"], ""]);

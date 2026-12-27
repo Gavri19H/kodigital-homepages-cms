@@ -62,7 +62,7 @@ import { funnelLooksOf, mergeThemeLooks } from "../../public/leadgen/look/css";
 import { MAP_ROWS, type MapRow } from "../../public/leadgen/look/map/index";
 import { frameForValidation, funnelLooksWithOldFields } from "../../public/leadgen/look/precedence";
 import { bindingHomes } from "../../public/leadgen/look/project";
-import { setField, withoutReplaced } from "../../public/leadgen/look/reader";
+import { markupRecord, setField, withoutReplaced } from "../../public/leadgen/look/reader";
 import { validateLook, type Looks } from "../../public/leadgen/look/shape";
 import {
   controls, frameLookEdits, frameReadBack, frameWithoutEchoes, holdsField, inForce, looklessChoice, settingName, shownField, takeCleared, writeFrameEdits,
@@ -277,7 +277,15 @@ export async function putFunnelFrameHandler(c: AdminContext): Promise<Response> 
   }
 
   const cleared = Array.isArray(body.cleared) ? body.cleared.filter(path => typeof path === "string") : [];
-  const themeJson = await frameLooksThrough(c, funnel, raw, cleared);
+  let themeJson: string | undefined;
+  try {
+    themeJson = await frameLooksThrough(c, funnel, raw, cleared);
+  } catch (error) {
+    // An invalid item can stop look planning before the normal frame check.
+    const validation = validateFrameConfig(frameForValidation(raw, funnel.theme_json));
+    if (!validation.config) return c.json({ error: "Validation failed", problems: validation.problems }, 400);
+    throw error;
+  }
   const view = frameForValidation(raw, themeJson ?? funnel.theme_json);
 
   // 14 §14.3 save-time gate: error severity → 400 + §3.6 problems, nothing
@@ -422,7 +430,7 @@ async function showFrameLooks(
     else if (row.look_kind === "value" && withoutReplaced(before, saved, [row]) !== before
       && withoutReplaced(before, own, [row]) === before) themeWidth.add(row.control);
   }
-  projection["effective_frame"] = effective;
+  projection["effective_frame"] = markupRecord(effective, drawn, otherFrameRows.filter(row => row.entry === "theme-frame"));
   if (unmatched.size) projection["unmatched_presets"] = [...unmatched];
   const notes = otherFrameRows.flatMap(row => {
     const note = unmatched.size ? inForce(row, stored ?? {}, looks) : undefined;
@@ -1105,7 +1113,7 @@ export async function duplicateFrameTemplateHandler(c: AdminContext): Promise<Re
   if (src === null) return c.json({ error: "Not Found" }, 404);
   // Find a free "(copy)" name (unique constraint on name).
   let name = `${src.name} (copy)`;
-  if (name.length > 60) name = `${src.name.slice(0, 54)} (copy)`;
+  if (name.length > 60) name = `${src.name.slice(0, 53)} (copy)`;
   for (let n = 2; ; n++) {
     const clash = await c.env.DB.prepare("SELECT id FROM leadgen_frame_templates WHERE name = ? LIMIT 1").bind(name).first<{ id: number }>();
     if (!clash) break;
@@ -1147,6 +1155,8 @@ export async function setDefaultFrameTemplateHandler(c: AdminContext): Promise<R
 export async function deleteFrameTemplateHandler(c: AdminContext): Promise<Response> {
   const row = await resolveFrameTemplateRow(c.env.DB, c.req.param("id") ?? "");
   if (row === null) return c.json({ error: "Not Found" }, 404);
+  // The six of migration 0049: every funnel may stand on them.
+  if (row.id <= 6) return c.json({ error: "Starting templates stay. Make a copy.", starting_template: true }, 409);
   // X26 takes precedence even when the template is a quote default.
   // Any funnel needing a marker still uses the template, so deletion will be refused.
   // Use the deferred marker callback to keep this check read-only.
@@ -1158,10 +1168,11 @@ export async function deleteFrameTemplateHandler(c: AdminContext): Promise<Respo
     .bind(row.id)
     .all<{ public_id: string; funnel_name: string }>();
   const variantRefs = await c.env.DB.prepare(
-    "SELECT public_id, variant_label FROM leadgen_funnel_variants WHERE frame_template_id = ? ORDER BY id ASC",
+    `SELECT v.public_id, v.variant_label, f.funnel_name FROM leadgen_funnel_variants v
+     LEFT JOIN leadgen_funnels f ON f.id = v.funnel_id WHERE v.frame_template_id = ? ORDER BY v.id ASC`,
   )
     .bind(row.id)
-    .all<{ public_id: string; variant_label: string }>();
+    .all<{ public_id: string; variant_label: string; funnel_name: string | null }>();
   const funnels = funnelRefs.results ?? [];
   const variants = variantRefs.results ?? [];
   const { bump, hasDefaults } = await frameTemplateVersionBump(c.env.DB, row.id, null);
@@ -1180,7 +1191,7 @@ export async function deleteFrameTemplateHandler(c: AdminContext): Promise<Respo
         in_use: {
           ...(quotes.length ? { quotes } : {}),
           funnels: funnels.map((f) => ({ public_id: f.public_id, name: f.funnel_name })),
-          variants: variants.map((v) => ({ public_id: v.public_id, label: v.variant_label })),
+          variants: variants.map((v) => ({ public_id: v.public_id, label: v.variant_label, funnel: v.funnel_name })),
         },
       },
       409,

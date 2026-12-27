@@ -34,7 +34,7 @@ describe("V2-3: the new editor's value picker is titled Insert a value", () => {
     expect(VAR_PICKER_SCRIPT).toContain("'Insert a variable'");
     const document = miniDocument(renderInspectorV2({ live: false, quoteId: null, sectionPublicId: null }, { entries: ["part-text"] }));
     const fetch = vi.fn(async () => new Response(null, { status: 404 }));
-    runInNewContext(inspectorClientScript(), { document, window: {}, fetch });
+    runInNewContext(inspectorClientScript(), { document, window: {matchMedia}, matchMedia, fetch });
     // The picker as dynamic/var-picker.ts init() builds it, and a "+ Value" button that opens it.
     const picker = document.createElement("dialog");
     picker.setAttribute("id", "lg-dyn-var-picker");
@@ -107,7 +107,7 @@ describe("V2-4: Scratch card › Saved as › Unlock… lists the rules that rea
       expect(stop, to).toBeGreaterThan(at);
       return script.slice(at, stop);
     }).join("\n");
-    const viewport = Object.assign(new EventTarget(), { innerWidth: 1280, innerHeight: 900 });
+    const viewport = Object.assign(new EventTarget(), { innerWidth: 1280, innerHeight: 900, matchMedia });
     const fetch = vi.fn((url: string, init?: RequestInit) => admin.request(url, init, bindings));
     const chunk = await servedWidgetChunk(document, bindings);
     runInNewContext(`${chunk}
@@ -116,7 +116,7 @@ describe("V2-4: Scratch card › Saved as › Unlock… lists the rules that rea
       ${own}
       function selectedNode() { return state.content.components[0]; }
       inspectorApi.select(selectedNode());
-    }());`, { document, window: viewport, fetch, setTimeout,
+    }());`, { document, window: viewport, matchMedia, fetch, setTimeout,
       selectComponent() {}, deleteSelectedWithUndo() {}, afterModelChange() {}, computeIssues() {}, studioMeta: { types: {} },
     });
     const panel = document.querySelector(`[data-insp-entry="${entry}"]`)!;
@@ -133,3 +133,9 @@ describe("V2-4: Scratch card › Saved as › Unlock… lists the rules that rea
     expect(dialog.querySelector("p")!.textContent).not.toContain("No offer maps");
   }, 30000);
 });
+
+function matchMedia(media:string) {
+  const matches=[...media.matchAll(/(min|max)-width:\s*([\d.]+)px/g)].every(([,edge,n])=>
+    edge==="min" ? 1280>=Number(n) : 1280<=Number(n))
+  return Object.assign(new EventTarget(),{media,matches,onchange:null,addListener(){},removeListener(){}})
+}

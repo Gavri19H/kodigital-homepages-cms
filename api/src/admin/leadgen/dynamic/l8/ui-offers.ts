@@ -303,8 +303,30 @@ export async function productOfferEditorPage(c: UiContext): Promise<Response> {
   if (id && useInspectorV2(c)) {
     const native = await import("../../inspector/native-host");
     const end = page.indexOf("</form>");
+    const v2Script = String.raw`
+;(function () {
+  var prefix = '#l8-pricelists=';
+  if (!location.hash.startsWith(prefix)) return;
+  var key;
+  try { key = decodeURIComponent(location.hash.slice(prefix.length)); } catch (_) { return; }
+  if (!key) return;
+  var rows = document.querySelectorAll('#l8-pricelists [data-l8-pricelist]');
+  for (var row of rows) {
+    if (row.getAttribute('data-row-key') !== key) continue;
+    var input = row.querySelector('input[name="list_name"]');
+    var view = row.closest('[data-insp-entry]');
+    var tab = view && view.querySelector('[data-insp-tab-btn="Prices"]');
+    if (!input || !tab) return;
+    tab.click();
+    for (var node = input.parentElement; node; node = node.parentElement) {
+      if (node.tagName === 'DETAILS') node.open = true;
+    }
+    requestAnimationFrame(function () { input.scrollIntoView({ block: 'center' }); });
+    return;
+  }
+}());`;
     return c.html(shell(c, page.slice(0, end) + native.renderNativeHost("product-offer", doc.name) + page.slice(end),
-      OFFER_EDITOR_SCRIPT_V2 + native.nativeHostScripts("product-offer")));
+      OFFER_EDITOR_SCRIPT_V2 + native.nativeHostScripts("product-offer") + v2Script));
   }
   return c.html(shell(c, page, OFFER_EDITOR_SCRIPT));
 }
