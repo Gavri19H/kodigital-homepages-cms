@@ -15,7 +15,7 @@ for (const width of [390, 1280] as const) it(`${width}px Design breaks: every ru
   const p = await open(w, "BUY", width); await only(p, ["More"]); await mouseAway(p);
   await p.evaluate(`[...document.querySelectorAll("[data-insp-root]")].find(e => e.checkVisibility()).setAttribute("data-t238", "")`);
   const root = "[data-t238]", at = `checkout-more ${width}`, missed: string[] = [];
-  const region = { root, tabs: ["Content", "Style", "Animation", "Show when"], fits: ["Offer from", "Mode", "Show"] };
+  const region = { root, tabs: ["Content", "Style", "Animation", "Show when"], fits: true };
   for (const [rule, what, html] of probes) {
     const put = rule === "Minimal" ? `document.querySelector(${JSON.stringify(root)}).style.setProperty("margin-top", "2000px", "important")`
       : `{ const e = document.createElement("div"); e.id = "t238"; e.style.cssText = "position:fixed!important;left:0!important;top:0!important;width:210px!important;z-index:99999!important"; e.innerHTML = ${JSON.stringify(html)}; document.querySelector(${JSON.stringify(root)}).append(e); }`;
