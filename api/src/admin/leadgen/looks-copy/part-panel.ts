@@ -619,5 +619,5 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
       row.querySelectorAll("[data-look-control=chips] > button").forEach((button: any) => button.partSync?.());
     }
   }
-  return { active, shortcuts, arrange, release, reveal, sync };
+  return { active, shortcuts, arrange: function (this: any) { const r = (arrange as any).apply(this, arguments); const a = doc.querySelector('[data-insp-entry="part-button"]:not([hidden]) [data-look-key="motion.in.type"]'), b = doc.querySelector('[data-insp-entry="part-button"]:not([hidden]) [data-look-key="motion.loop.effect"]'); if (a && b) a.before(b); return r; } as any, release, reveal, sync };
 }
