@@ -653,7 +653,7 @@ function renderFunnelSettingsDialog(
       `<details class="lg-fs-fold" data-fs-fold="${id}"><summary><span>${label}</span><span data-fs-set></span></summary>${inner}</details>`;
     const rules = (a: AuctionListItem) => rulesHref(a) + "&amp;screen=scr-funnel-offer-rules";
     const auctionRows = `<option value="">No auction</option>` + auctions.map(a =>
-      `<option value="${a.id}" data-rules-href="${rules(a)}"${a === currentAuction ? " selected" : ""}>${escapeHtml(a.auction_name)}</option>`).join("");
+      `<option value="${a.id}" data-own-entry data-rules-href="${rules(a)}"${a === currentAuction ? " selected" : ""}>${escapeHtml(a.auction_name)}</option>`).join("");
     return `<div class="lg-board-guard lg-hidden" data-funnel-settings role="dialog" aria-modal="true" aria-labelledby="lg-funnel-settings-title" data-settings-variant="${variantAttr}">
     <div class="lg-board-guard-panel">
       <div class="lg-board-guard-head"><h3 id="lg-funnel-settings-title">Settings</h3></div>
@@ -5922,7 +5922,7 @@ ${inspectorHost ? `  root.addEventListener('focusout', function () { typedIn = n
     board = document.querySelector('[data-board]');
     shell = document.querySelector('.lg-board-shell');
     dataEl = document.getElementById('lg-board-data');
-    BOARD = readBoardBlob(dataEl);
+    BOARD = readBoardBlob(dataEl);${inspectorHost ? "\n    closeMenus();" : ""}
     menusRoot = document.querySelector('[data-board-menus]');
     fsettingsEl = document.querySelector('[data-funnel-settings]');
     fsettings = null;
@@ -6594,7 +6594,8 @@ ${ENGINE_WAY_SCRIPT}
     });
   }
   function duplicateFunnel(pub) {
-    req('POST', API + '/funnels/' + encodeURIComponent(pub) + '/duplicate', {}).then(function (res) {
+    req('POST', API + '/funnels/' + encodeURIComponent(pub) + '/duplicate', {}).then(function (res) {${inspectorHost ? `
+      if (res.status === 400 && res.body && Array.isArray(res.body.problems)) { showInlineErr(null, 'Not duplicated. Open its Theme and repair it first.'); return; }` : ""}
       if (!res.ok) { showInlineErr(null, ${notDone}, res.body); return; }
       reloadPage();
     }${noAnswer});
@@ -6619,7 +6620,7 @@ ${ENGINE_WAY_SCRIPT}
     }${noAnswer});
   }
   // With "remove" the dialog is a question: the safe answer has the focus, so Enter keeps the funnel.
-  function renderGuard(blockers, title, remove) {
+  function renderGuard(blockers, title, remove${inspectorHost ? ", again" : ""}) {
     var guard = document.querySelector('[data-board-guard]');
     var bodyEl = document.querySelector('[data-board-guard-body]');
     if (!guard || !bodyEl) { return; }
@@ -6629,15 +6630,17 @@ ${ENGINE_WAY_SCRIPT}
     for (i = 0; i < list.length; i++) {
       var row = document.createElement('div');
       row.className = 'lg-guard-blocker';
-      row.appendChild(document.createTextNode(list[i]));
+      ${inspectorHost ? "guardLine(row, list[i]);" : "row.appendChild(document.createTextNode(list[i]));"}
       bodyEl.appendChild(row);
     }
-    document.getElementById('lg-board-guard-title').textContent = title || "Can't delete this funnel";
+    ${inspectorHost ? `var guardTitle = document.getElementById('lg-board-guard-title');
+    guardTitle.textContent = '';
+    guardLine(guardTitle, title || "Can't delete this funnel");` : `document.getElementById('lg-board-guard-title').textContent = title || "Can't delete this funnel";`}
     var closeBtn = guard.querySelector('[data-board-guard-close]'), deleteBtn = guard.querySelector('[data-board-guard-delete]');
     closeBtn.textContent = remove ? 'Cancel' : 'Close';
     deleteBtn.hidden = !remove;
     deleteBtn.onclick = remove ? function () { closeGuard(); remove(); } : null;
-    ${inspectorHost ? "guard.toggleAttribute('data-refused', !remove);\n    " : ""}show(guard);
+    ${inspectorHost ? "deleteBtn.textContent = again || 'Delete for good';\n    guard.toggleAttribute('data-again', !!again);\n    guard.toggleAttribute('data-refused', !remove || !!again);\n    " : ""}show(guard);
     closeBtn.focus();
   }
   function closeGuard() { hide(document.querySelector('[data-board-guard]')); }
@@ -6689,7 +6692,7 @@ ${inspectorHost ? DELETE_FUNNEL_SCRIPT : `  function deleteFunnel(pub) {
     if (ev.target && ev.target.id === 'lg-auction-id') { updateAuctionRulesLink(ev.target); }
   });
   function openFunnelSettings(pub) {
-    if (!fsettingsEl || (fsettings && fsettings.writing)) { return; }
+    if (!fsettingsEl || (fsettings && fsettings.writing)) { return; }${inspectorHost ? "\n    if (fsUnsure()) { fsReread(function () { openFunnelSettings(pub); }); return; }" : ""}
     var f = funnelByPublic(pub);
     var s = f ? f.settings : null;
     if (!s || !s.variant_public_id) { showInlineErr(null, 'This funnel has no active variant to configure.'); return; }
@@ -6720,7 +6723,8 @@ ${inspectorHost ? DELETE_FUNNEL_SCRIPT : `  function deleteFunnel(pub) {
     if (fsTitle) { fsTitle.textContent = fsTitle.title = f.name || 'Settings'; }
     fsLast = pub;
     fsSay('');
-    fsMarks();` : ""}
+    fsMarks();
+    if (window.__lgLanderPicture) { window.__lgLanderPicture(); }` : ""}
     show(fsettingsEl);
   }${inspectorHost ? `
   function fsettingsInline() { return !!(fsettingsEl && fsettingsEl.closest && fsettingsEl.closest('[data-insp-widget-slot]')); }
@@ -6734,7 +6738,7 @@ ${inspectorHost ? DELETE_FUNNEL_SCRIPT : `  function deleteFunnel(pub) {
     if (pick) { openFunnelSettings(pick.public_id); }
   };` : ""}
   function closeFunnelSettings() {
-    if (fsettings && fsettings.writing) { return; }
+    if (fsettings && fsettings.writing) { return; }${inspectorHost ? "\n    if (fsUnsure()) { var lost = fsettings.funnel; fsReread(function () { hide(fsettingsEl); if (fsettingsInline()) { openFunnelSettings(lost); } }); return; }" : ""}
     var px = fsById('lg-funnel-meta-pixel');
     if (fsettings && px) { px.value = fsettings.pixel; }${inspectorHost ? `
     // In place, Cancel puts back the saved values and the dialog stays open on the same funnel.
@@ -6862,7 +6866,7 @@ ${inspectorHost ? DELETE_FUNNEL_SCRIPT : `  function deleteFunnel(pub) {
         reloadPage();
       });
     }).catch(function (err) {
-      if (opened === fsettings && dialog === fsettingsEl) { ${inspectorHost ? "fsSay(err.message || 'Not saved. Try again.', err.field);" : "showInlineErr(px || btn, err.message || 'Could not save funnel settings. Try again.');"} }
+      if (opened === fsettings && dialog === fsettingsEl) { ${inspectorHost ? "fsSay(err.message || 'Not saved. Try again.', err.field, err.way);" : "showInlineErr(px || btn, err.message || 'Could not save funnel settings. Try again.');"} }
     }).then(function () {
       if (opened !== fsettings || dialog !== fsettingsEl) { return; }
       opened.writing = false;

@@ -1474,7 +1474,7 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
 [data-builder] #lg-quote-editor [data-funnel-settings] .form-group{margin:9px 0 0}
 [data-builder] #lg-quote-editor [data-funnel-settings] .form-label{display:block;margin:0 0 3px;color:var(--a-muted);font:600 10.5px/1.45 var(--a-font);letter-spacing:normal;text-transform:none}
 [data-builder] #lg-quote-editor [data-funnel-settings] :is(.form-input,.form-select){box-sizing:border-box;width:100%;height:auto;min-height:0;margin:0;padding:6px 8px;border:1px solid #E1E6EE;border-radius:7px;font:400 11.5px/1.45 var(--a-font)}
-[data-builder] #lg-quote-editor [data-funnel-settings] .form-select{padding-right:22px;text-overflow:ellipsis}
+[data-builder] #lg-quote-editor [data-funnel-settings] .form-select{padding-right:22px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 [data-builder] #lg-quote-editor #lg-auction-rules{display:inline-block;margin-top:6px;color:#2A5D93;font:600 11.5px/1.45 var(--a-font)}
 [data-builder] #lg-quote-editor #lg-auction-rules[hidden]{display:none}
 [data-builder] #lg-quote-editor [data-fs-fold]{overflow:visible;margin:9px 0 0;padding:0;border:0;border-top:1px solid #EEF1F6;background:none}
@@ -1488,8 +1488,8 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
 [data-builder] #lg-quote-editor [data-fs-fold]>.lg-check:last-child{border-bottom:0}
 [data-builder] #lg-quote-editor [data-funnel-settings] .lg-check input{flex:none;margin:0}
 [data-builder] #lg-quote-editor [data-fs-picture]{margin-top:9px}
-[data-builder] #lg-quote-editor [data-fs-picture] .lg-insp-buttons{display:flex;flex-wrap:nowrap;gap:4px;margin:0}
-[data-builder] #lg-quote-editor [data-fs-picture] .lg-insp-buttons .btn{padding:5px 8px;border:1px solid var(--a-line);background:#fff;color:var(--a-navy);white-space:nowrap}
+[data-builder] #lg-quote-editor [data-fs-picture] .lg-insp-buttons{display:flex;flex-wrap:wrap;gap:4px;margin:0}
+[data-builder] #lg-quote-editor [data-fs-picture] .lg-insp-buttons .btn{padding:5px 12px;border:1px solid var(--a-line);background:#fff;color:var(--a-navy);white-space:nowrap}
 [data-builder] #lg-quote-editor [data-fs-picture] img.lg-media-thumb{display:block;max-width:100%;margin:0 0 6px;border-radius:7px}
 [data-builder] #lg-quote-editor [data-fs-picture] img.lg-media-thumb[hidden],[data-builder] #lg-quote-editor [data-fs-picture] p:empty{display:none}
 [data-builder] #lg-quote-editor [data-fs-picture] [role=status]{margin:6px 0 0;color:var(--a-faint);font:400 10.5px/1.45 var(--a-font)}
@@ -1499,9 +1499,14 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
 [data-builder] #lg-quote-editor [data-insp-entry=fn-board] [data-insp-tab="Name"] .lg-insp-control:has([data-ref-copy]){display:flex;align-items:center;gap:6px;margin:0;color:var(--a-faint)}
 [data-builder] #lg-quote-editor [data-insp-entry=fn-board] [data-insp-tab="Name"] .lg-insp-control:has([data-ref-copy])>.form-label{flex:none;margin:0;color:var(--a-faint);font-weight:400}
 [data-builder] #lg-quote-editor [data-insp-entry=fn-board] [data-insp-tab="Name"] .lg-insp-control:has([data-ref-copy])>[data-insp-widget-slot]{display:flex;flex:1;align-items:center;gap:6px;min-width:0}
-[data-builder] #lg-quote-editor [data-insp-entry=fn-board] [data-insp-tab="Name"] input[data-ref-code]{flex:1;min-width:0;padding:0;border:0;border-radius:0;background:none;color:var(--a-faint);font:400 10.5px/1.45 var(--a-font);text-overflow:ellipsis;white-space:nowrap}
+[data-builder] #lg-quote-editor [data-insp-entry=fn-board] [data-insp-tab="Name"] [data-ref-code]{flex:1;min-width:0;overflow:hidden;color:var(--a-faint);font:400 10.5px/1.45 var(--a-font);text-overflow:ellipsis;white-space:nowrap}
 [data-builder] #lg-quote-editor [data-insp-entry=fn-board] [data-insp-tab="Name"] [data-ref-copy]{flex:none;min-height:0;margin:0;padding:5px 12px;border:1px solid var(--a-line);border-radius:7px;background:#fff;color:var(--a-navy);font:600 11.5px/1.45 var(--a-font)}
 [data-builder] #lg-quote-editor [data-insp-entry=fn-board] [data-insp-tab="Name"] .lg-insp-toggle .form-label{min-width:0;overflow-wrap:anywhere}
+[data-builder] #lg-quote-editor [data-board-guard] .btn-danger:is(:hover,:active){border-color:var(--a-line);background:#fff;box-shadow:none}
+[data-builder] #lg-quote-editor [data-board-guard][data-again] .btn-danger{color:var(--a-navy)}
+[data-builder] #lg-quote-editor .lg-guard-name{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
+[data-builder] #lg-quote-editor [data-funnel-settings] [data-engine-way]{display:table;margin:6px 0 0!important;border:1px solid var(--a-line)!important;background:#fff;color:var(--a-navy)}
+[data-builder] #lg-quote-editor [data-insp-entry=fn-board]:has(:is([data-insp-tab="Settings"],[data-insp-tab="Name"]):not([hidden])){display:flow-root;background:var(--a-bg)}
 @media(max-width:900px){
  [data-builder] #lg-quote-editor [data-insp-entry=fn-board] [data-insp-tab="Settings"]:not(:has(.lg-board-shell)),[data-builder] #lg-quote-editor [data-insp-entry=fn-board] [data-insp-tab="Name"]:not(:has(.lg-board-shell)){max-width:none;margin:0;border-width:0 0 1px;border-radius:0}
 }

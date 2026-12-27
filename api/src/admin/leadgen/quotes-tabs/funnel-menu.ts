@@ -5,29 +5,52 @@ export const DELETE_FUNNEL_SCRIPT = String.raw`  function deleteFunnel(pub) {
     var f = funnelByPublic(pub), base = API + '/quotes/' + encodeURIComponent(quoteId);
     if (!f) { return; }
     function count(n, one) { return n + ' ' + one + (n === 1 ? '' : 's'); }
-    function quoted(list) { return list.map(function (name) { return '“' + name + '”'; }).join(', '); }
+    // At most three names, each cut in its line (whole in its title); the rest is counted.
+    function names(list, more) {
+      var shown = list.slice(0, 3), rest = list.length - shown.length + (more || 0), parts = [];
+      shown.forEach(function (name, i) {
+        parts.push((i ? '”, “' : '“'), { name: name, wide: [230, 110, 74][shown.length - 1] });
+      });
+      return parts.concat('”' + (rest ? ' and ' + rest + ' more' : '') + '.');
+    }
+    var title = ['Delete “', { name: f.name, wide: 190 }, '” for good?'];
+    function unread(what) {
+      renderGuard(['Its ' + what + ' couldn’t be read. Try again.'], title, function () { deleteFunnel(pub); }, 'Try again');
+    }
     // Read now, not from the page: the pages of every version, and the rules beside the board.
     Promise.all([base + '/structure?all_pages=1', base + '/routing-rules'].map(function (url) {
-      return req('GET', url, undefined, null, AbortSignal.timeout(15000));
+      return req('GET', url, undefined, null, AbortSignal.timeout(15000)).catch(function () { return { ok: false }; });
     })).then(function (res) {
-      var now = res[0].ok && ((res[0].body && res[0].body.funnels) || []).filter(function (item) { return item.public_id === pub; })[0];
-      if (!now || !Array.isArray(now.all_pages) || !res[1].ok || !res[1].body || !Array.isArray(res[1].body.items)) { throw new Error(); }
+      var all = res[0].ok && res[0].body && res[0].body.funnels;
+      if (!Array.isArray(all)) { unread('pages'); return; }
+      var now = all.filter(function (item) { return item.public_id === pub; })[0];
+      if (!now) { reloadPage(); return; } // gone already: an earlier Delete whose answer was lost, or another window
+      if (!Array.isArray(now.all_pages)) { unread('pages'); return; }
+      if (!res[1].ok || !res[1].body || !Array.isArray(res[1].body.items)) { unread('rules'); return; }
       var pages = now.all_pages, screens = {}, named = [], other = 0;
       pages.forEach(function (page) {
         page.screens.forEach(function (id) { screens[id] = 1; });
         if (!page.name) { other++; } else if (named.indexOf(page.name) === -1) { named.push(page.name); }
       });
-      var gone = named.length ? 'Its ' + (named.length === 1 ? 'page ' : 'pages ') + quoted(named) + (other ? ' and ' + other + ' without a name' : '') +
-        (named.length + other === 1 ? ' is' : ' are') + ' gone for good.' : 'Everything in it is gone for good.';
       var left = res[1].body.items.filter(function (rule) { return rule.target_funnel_id === f.id && rule.status !== 'active'; })
         .sort(function (a, b) { return a.priority - b.priority; }).map(function (rule) { return rule.rule_name; });
-      renderGuard([
-        'It has ' + count(now.variants.length, 'version') + ': ' + count(pages.length, 'page') + ' with ' + count(Object.keys(screens).length, 'screen') + '.',
-        gone, 'The screens stay in Sections.'
-      ].concat(left.length ? ['Switched-off rules that send visitors here stay, but then lead to no funnel: ' + quoted(left.slice(0, 3)) +
-        (left.length > 3 ? ' and ' + (left.length - 3) + ' more' : '') + '.'] : []),
-      'Delete “' + f.name + '” for good?', function () { removeFunnel(pub, f.name); });
-    }).catch(function () { showInlineErr(null, 'No answer from the server. Nothing was deleted. Try again.'); });
+      renderGuard(['It has ' + count(now.variants.length, 'version') + ': ' + count(pages.length, 'page') + ' with ' + count(Object.keys(screens).length, 'screen') + '.']
+        .concat(named.length ? [(named.length + other === 1 ? 'Page' : 'Pages') + ' gone for good:', names(named, other)] : ['Everything in it is gone for good.'],
+          ['The screens stay in Sections.'],
+          left.length ? ['Switched-off rules left without a funnel:', names(left)] : []),
+      title, function () { removeFunnel(pub, f.name); });
+    }).catch(function () { unread('pages'); });
+  }
+  // A line of the question: words, or words with names in them.
+  function guardLine(row, line) {
+    [].concat(line).forEach(function (part) {
+      if (typeof part === 'string') { row.appendChild(document.createTextNode(part)); return; }
+      var name = document.createElement('span');
+      name.className = 'lg-guard-name';
+      name.textContent = name.title = part.name;
+      name.style.maxWidth = part.wide + 'px';
+      row.appendChild(name);
+    });
   }
   function removeFunnel(pub, name) {
     req('DELETE', API + '/funnels/' + encodeURIComponent(pub), undefined, null, AbortSignal.timeout(15000)).then(function (res) {
@@ -38,7 +61,7 @@ export const DELETE_FUNNEL_SCRIPT = String.raw`  function deleteFunnel(pub) {
         }), '“' + name + '” can’t be deleted');
         return;
       }
-      if (!res.ok) { showInlineErr(null, 'Not deleted. Try again.'); return; }
+      if (!res.ok && res.status !== 404) { showInlineErr(null, 'Not deleted. Try again.'); return; } // 404: it is gone already
       reloadPage();
     }, function () { showInlineErr(null, 'No answer from the server. Reload the page to see whether “' + name + '” is still there.'); });
   }
@@ -47,12 +70,13 @@ export const DELETE_FUNNEL_SCRIPT = String.raw`  function deleteFunnel(pub) {
 export const SETTINGS_SCRIPT = String.raw`
   var fsLast = ''; // the funnel shown last: Settings stays on it when the board is drawn again
   // One line for a refusal: under its field, else left of Save. A closed fold opens for it.
-  function fsSay(text, field) {
+  function fsSay(text, field, way) {
     var line = fsettingsEl && fsettingsEl.querySelector('[data-fs-error]');
     if (!line) { return; }
     line.textContent = text;
     line.hidden = !text;
     if (!text) { return; }
+    if (way) { line.appendChild(way); }
     if (field) {
       field.parentNode.insertBefore(line, field.nextSibling);
       var fold = field.closest('details');
@@ -63,10 +87,12 @@ export const SETTINGS_SCRIPT = String.raw`
       foot.insertBefore(line, foot.firstChild);
     }
   }
-  // A closed fold says that something in it is set.
+  // A closed fold says that something in it is set. A long name of an auction stands whole in the list's title.
   function fsMarks() {
     if (!fsettingsEl) { return; }
     function on(id) { var el = fsById(id); return !!el && (el.type === 'checkbox' ? el.checked : !!el.value.trim()); }
+    var auction = fsById('lg-auction-id'), picked = auction && auction.selectedOptions[0];
+    if (auction) { auction.title = picked && picked.value ? picked.text : ''; }
     var sets = { lander: ['lg-lander-enabled', 'lg-lander-popup', 'lg-lander-headline', 'lg-lander-sub', 'lg-lander-hero'],
       tracking: ['lg-funnel-meta-pixel', 'lg-funnel-bot-check', 'lg-show-prior-answers'] };
     Object.keys(sets).forEach(function (key) {
@@ -81,6 +107,33 @@ export const SETTINGS_SCRIPT = String.raw`
   }
   document.addEventListener('input', fsEdited);
   document.addEventListener('change', fsEdited);
+  // After a write without a sure answer the page doesn't know what is stored: read it, then go on. Not read: all stays as typed.
+  function fsReread(then) {
+    var opened = fsettings, dialog = fsettingsEl, save = dialog.querySelector('[data-funnel-settings-save]'), body = dialog.querySelector('.lg-fsettings-body');
+    function here() { return opened === fsettings && dialog === fsettingsEl; }
+    opened.writing = save.disabled = true;
+    body.setAttribute('inert', '');
+    fsSay('');
+    fetch(window.location.href, { credentials: 'same-origin', headers: { 'Accept': 'text/html' }, signal: AbortSignal.timeout(15000) }).then(function (res) {
+      if (!res.ok) { throw new Error(); }
+      return res.text();
+    }).then(function (html) {
+      var stored = readBoardBlob(new DOMParser().parseFromString(html, 'text/html').getElementById('lg-board-data'));
+      if (!stored || !Array.isArray(stored.funnels)) { throw new Error(); }
+      if (!here()) { return; }
+      var now = stored.funnels.filter(function (item) { return item.public_id === opened.funnel; })[0], shown = funnelByPublic(opened.funnel);
+      fsettings = null;
+      if (!now || !shown) { reloadPage(); return; }
+      shown.settings = now.settings;
+      then();
+    }).catch(function () {
+      if (here()) { fsSay('The stored values couldn’t be read. Try again.'); }
+    }).then(function () {
+      opened.writing = save.disabled = false;
+      body.removeAttribute('inert');
+    });
+  }
+  function fsUnsure() { return !!fsettings && !fsettings.writing && Object.keys(fsettings.unsure || {}).length > 0; }
   // The line for a refused write of Settings, and the field it belongs to. Never the server's words.
   function fsRefusal(res) {
     var fields = (res.body && res.body.fields) || {}, error = new Error('Not saved. Try again.');
@@ -91,7 +144,11 @@ export const SETTINGS_SCRIPT = String.raw`
       error = new Error(known[key][1]); error.field = fsById(known[key][0]);
       return true;
     });
-    if (res.status === 409 || res.status === 412) { error = new Error('Changed in another window. Copy your change, reload, then save again.'); }
+    // The two 409s of these routes: the older engine (look/engine-guard.ts explainRefusal) and the lock of a running test (quotes-handlers.ts).
+    if (res.status === 409 && res.body) {
+      if (res.body.how === 'Use Move to the new engine' && res.body.fix_url) { error = new Error('This needs the new engine first.'); error.way = engineWay(res.body); }
+      else if (res.body.error === 'stop the running A/B test before changing its variants/labels') { error = new Error('Stop its A/B test first.'); }
+    }
     error.unsure = res.status >= 500 || (res.ok && !res.body);
     return error;
   }
@@ -102,8 +159,7 @@ export const SETTINGS_SCRIPT = String.raw`
     return req(method, url, body, null, AbortSignal.timeout(15000)).then(function (res) {
       if (res.ok && res.body) { settled(true); return res; }
       var error = fsRefusal(res);
-      if (error.unsure) { settled(false); }
-      if (res.ok) { error.message = 'Save not confirmed. Try again.'; }
+      if (error.unsure) { settled(false); error.message = 'Save not confirmed. Try again.'; }
       throw error;
     }, function () { settled(false); throw new Error('Save not confirmed. Try again.'); });
   }
