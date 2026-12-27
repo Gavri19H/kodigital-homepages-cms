@@ -64,14 +64,16 @@ export function operator(page: Page, origin: string) {
     /* ---------- the board ---------- */
     board: (quote: string, funnel: string, variant?: string) => go(`/quotes/${quote}/edit?funnel=${funnel}${variant ? `&variant=${variant}` : ""}`),
     async rule(name: string, on: boolean) {
+      // T128: the switch stands in the menu of the rule's card.
+      await page.locator("[data-qr-card]:visible").filter({ hasText: name }).first().locator("[data-qr-open]").click();
       const toggle = page.locator("[data-qr-toggle]:visible").first();
-      if ((await toggle.getAttribute("aria-checked") === "true") === on) throw new Error(`set-up: the rule ${name} already is ${on ? "on" : "off"}`);
+      if (await toggle.isChecked() === on) throw new Error(`set-up: the rule ${name} already is ${on ? "on" : "off"}`);
       await sends(() => toggle.click(), /routing-rules/);
     },
     async newRule(name: string, value: string, target: string) {
       await page.locator("[data-qr-new]").click();
       await page.locator("[data-qr-modal-name]").fill(name);
-      await button("+ Add condition").click();
+      await button("+ Condition").click();
       await page.locator(".lg-rb-field:visible").last().selectOption({ value: "goal" });
       await page.locator(".lg-rb-value:visible").last().fill(value);
       await page.locator("#lg-qr-modal [data-qr-action-toggle]").first().click();
