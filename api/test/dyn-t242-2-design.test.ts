@@ -103,9 +103,9 @@ async function span(page: Page, settings: readonly (readonly [string, string])[]
       tops.push(l ? l.r.top : rect(e).top); ends.push(rect(e).bottom);
     }
     messages.forEach((e,i)=>old[i]===null ? e.removeAttribute('style') : e.setAttribute('style',old[i]));
-    const top=Math.min(...tops), end=Math.max(...ends), out=[];
+    const start=Math.min(...tops), end=Math.max(...ends), out=[];
     if (missing.length) out.push({rule:'Minimal',says:'not there: '+missing.join(', ')});
-    const needs=${fromTop} ? end : end-top, room=${fromTop} ? innerHeight : innerHeight-bar;
+    const needs=${fromTop} ? end : end-start, room=${fromTop} ? innerHeight : innerHeight-bar;
     if (needs>room+1) out.push({rule:'Minimal',says:'the common settings need '+Math.round(needs)+' px, there are '+Math.round(room)});
     return out;`);
 }
@@ -131,7 +131,7 @@ const faults = (screen: typeof screens[number], sentence: string): Fault[] => [
   { rule: "One place", what: "a setting a second time", says: /stands there 2 times/,
     put: `(() => { const e=${seenFirst("[aria-label='Offer name'],[aria-label='App address']")}, c=e.cloneNode(); c.id='${PLANT}'; e.after(c); })()` },
   { rule: "Words", what: "a name of six words", says: /label of 6 words/, put: inBuilder("display:block!important", "<label style='display:block'>One name with far too many</label>") },
-  { rule: "Controls", what: "the browser's date box", says: /date/, put: inBuilder("display:block!important", "<input type='date' style='display:block!important'>") },
+  { rule: "Controls", what: "the browser's file box", says: /not an approved control: file/, put: inBuilder("display:block!important", "<input type='file' style='display:block!important'>") },
   { rule: "Look", what: "words in a colour of their own", says: /#ff00ff/, put: inBuilder("display:block!important;color:#ff00ff!important", "<span style='color:#ff00ff!important'>Pink words</span>") },
   { rule: "Look", what: "the line at Save moved 7 px", says: /line at Save starts/,
     put: `(() => { ${LIB} const e=copiesOf(${JSON.stringify(sentence)}).sort((a,b)=>rect(a).top-rect(b).top)[0]; e.dataset.t242Line=''; e.style.setProperty('position','relative','important'); e.style.setProperty('left','7px','important'); })()`,
