@@ -1,4 +1,4 @@
-import { REFUSED_BOX } from "../../box-limits";
+import { PRICE_BOX, REFUSED_BOX } from "../../box-limits";
 import { SAVE_FETCH } from "../../save-fetch";
 
 // Inside the saved offer's form script. Keep row references from the press, even when
@@ -6,14 +6,14 @@ import { SAVE_FETCH } from "../../save-fetch";
 export const offerSave = String.raw`
   ${SAVE_FETCH}
   ${REFUSED_BOX}
+  ${PRICE_BOX}
   var unsure = 'Save not confirmed. Try again.';
   var refused = 'Not saved. Try again.';
   var conflict = 'Changed in another window. Copy your change, reload, then save again.';
   // The page's own check replaces the browser's, for Save and for Enter.
   form.noValidate = true;
   form.stopAtBox = function () {
-    // The server takes whole cents up to Number.MAX_SAFE_INTEGER (l8/model.ts, price).
-    form.querySelectorAll('input[type=number][step="0.01"]').forEach(function (box) { box.max = '90071992547409.91'; });
+    form.querySelectorAll('[data-price-box]').forEach(readPrice);
     var stopped = refusedBox(form, { regular: 'Enter a regular price.' });
     if (stopped) clearIssues();
     return stopped;
