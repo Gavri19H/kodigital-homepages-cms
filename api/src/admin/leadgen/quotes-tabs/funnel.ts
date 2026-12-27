@@ -7816,7 +7816,7 @@ ${ENGINE_WAY_SCRIPT}
       // only be true when dropTargetUnder found NO target, which returns
       // above before this line) -- cleared anyway, matching saveFunnel's and
       // saveSharedSlots' own "must not leave the guard armed" clears.
-      if (!f) { suppressNextLibClick = false; showInlineErr(t.pageEl || t.colEl, DROP_OUTSIDE_MESSAGE); return; }
+      if (!f) { suppressNextLibClick = false; showInlineErr(t.pageEl || t.colEl, ${inspectorHost ? "DROP_UNRESOLVED_MESSAGE" : "DROP_OUTSIDE_MESSAGE"}); return; }
       var pi = t.pageEl ? Number(t.pageEl.getAttribute('data-page-index')) : (f.pages.length - 1);
       addSectionToFunnelPage(f, pi, pub, t.pageEl || t.colEl);
       return;
