@@ -1,5 +1,5 @@
 import type { Locator, Page } from "playwright";
-import { judge, noteBreak, twice, type Region, type Finding } from "./cms-design";
+import { judge, noteBreak, twice, type Finding } from "./cms-design";
 
 export const groups = "[data-part-group]";
 export const head = groups + " > summary";
@@ -977,24 +977,37 @@ export async function plant(page:Page, target:Locator, rule:string, what:string,
   }
 }
 
-// S0 21:40. The shared judge treats menu actions as ordinary 11.5px
-// buttons or list rows. Only replace its size diagnosis for actual 12.5px
-// menu text. Native lists, including Move into, keep their own box checks.
 // The usage pill, screen-choice bar and Page frame switch retain their
 // own measurements. This selector describes single menu actions only.
 const actionsInMenu=menuAction+":not([data-studio-usage],[data-insp-screen],[data-studio-tools] *)";
-export async function menuJudge(page:Page,region:Region) {
-  const findings=await judge(page,region);
-  const names=await page.locator(region.root).locator(menuAction+",label:has(input[type=checkbox])").evaluateAll((els:any[])=>els.flatMap(el=>{
-    if (!el.closest(".builder-pop,[data-lake-picture-menu],[data-lake-tool-pop]") ||
-        el.ownerDocument.defaultView.getComputedStyle(el).fontSize!=="12.5px") return [];
-    const own=[...el.childNodes].filter(n=>n.nodeType===3).map(n=>n.data).join(" ").replace(/\s+/g," ").trim();
-    return [(own || el.getAttribute("aria-label") || el.tagName.toLowerCase()).slice(0,40)];
-  }));
-  return findings.filter(f=>{
-    const size=/^(?:row|label|link|button|choice) in 12\.5 px instead of [\d. or]+: (.+)$/.exec(f.says);
-    return f.rule!=="Look" || !size || !names.includes(size[1]!);
-  });
+export const menuJudge=judge;
+
+// Measure in the pane's coordinates. The canvas iframe can be much taller
+// than its scrollport and is scaled differently at the two viewport widths.
+export async function savedPart(page:Page,id:string,screen:string,probe=false) {
+  const frame=page.locator("#lg-studio-canvas-frame");
+  const part=page.frameLocator("#lg-studio-canvas-frame").locator(".studio-selected-node[data-question-id]").first();
+  await part.waitFor({timeout:3500});
+  await page.waitForFunction(()=>{
+    const doc=(globalThis as any).document.querySelector("#lg-studio-canvas-frame")?.contentDocument;
+    const part=doc?.querySelector(".studio-selected-node[data-question-id]");
+    return part && [...doc.images].every(img=>img.complete || !img.getClientRects().length ||
+      img.getBoundingClientRect().top>part.getBoundingClientRect().bottom);
+  },undefined,{timeout:5000});
+  await page.evaluate("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(r))))");
+  const measure=()=>frame.evaluate((el:any,id)=>{
+    const part=el.contentDocument.querySelector(".studio-selected-node[data-question-id]");
+    const pane=el.closest(".studio-cell-canvas"), box=pane.getBoundingClientRect(), f=el.getBoundingClientRect();
+    const r=part?.getBoundingClientRect();
+    if (!part?.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) || !r.width || !r.height ||
+        part.dataset.questionId!==id) return ["Missing picked part "+id];
+    const x=box.left+pane.clientLeft,y=box.top+pane.clientTop,scale=f.width/el.offsetWidth;
+    const left=f.left+r.left*scale-x, right=f.left+r.right*scale-x;
+    const top=f.top+r.top*scale-y, bottom=f.top+r.bottom*scale-y;
+    return left>=-1 && right<=pane.clientWidth+1 && top>=-1 && bottom<=pane.clientHeight+1 ? [] :
+      ["Picked part outside phone "+JSON.stringify({id,left,right,top,bottom,width:pane.clientWidth,height:pane.clientHeight})];
+  },id);
+  return probe ? plant(page,part,"Canvas",screen+" picked part below phone",{css:"translate:0 5000px"},measure) : measure();
 }
 
 export async function menuRows(page:Page,menu:Locator,screen:string) {
@@ -1021,7 +1034,7 @@ export async function menuRows(page:Page,menu:Locator,screen:string) {
       if (!el.matches(actions) || s.display==="contents") continue;
       const red=/^(Delete|Archive)$/i.test(name) && s.color==="rgb(192, 57, 43)";
       const white=["rgb(255, 255, 255)","rgba(0, 0, 0, 0)"].includes(s.backgroundColor);
-      if (s.fontSize!=="12.5px" || s.padding!=="4px 7px" || !red && s.color!=="rgb(27, 58, 92)" || !white && !el.matches(":hover"))
+      if (s.fontSize!=="11.5px" || s.padding!=="4px 7px" || !red && s.color!=="rgb(27, 58, 92)" || !white && !el.matches(":hover"))
         errors.push("Look menu row "+JSON.stringify({name,font:s.fontSize,color:s.color,padding:s.padding,background:s.backgroundColor}));
     }
     return errors;
@@ -1029,6 +1042,7 @@ export async function menuRows(page:Page,menu:Locator,screen:string) {
   const fold=menu.locator("[data-outline-group] > summary");
   const target=await fold.isVisible() ? fold : rows.first();
   const issues=await plant(page,target,"Phone and computer",screen+" row on two lines",{split:true},read);
+  issues.push(...await plant(page,rows.first(),"Look",screen+" old menu size",{css:"font-size:12.5px"},read));
   issues.push(...await plant(page,target,"Look",screen+" grey menu row",{css:"background:#888;font-size:17px"},read));
   issues.push(...await plant(page,target,"Look",screen+" menu row padding",{css:"padding:1px 2px"},read));
   const list=menu.locator("[data-outline-move-into]");

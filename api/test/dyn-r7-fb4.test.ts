@@ -1,4 +1,4 @@
-import { plant } from "./helpers/t118-repair";
+import { plant, savedPart } from "./helpers/t118-repair";
 import { picture } from "./helpers/cms-design";
 import { existsSync, readFileSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
@@ -262,6 +262,8 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
             const refused = await page.evaluate(() => !!(globalThis as any).sessionStorage.walkRefusal);
             if (!visible || refused || value !== words || (await page.locator("body").innerText()).includes("Save not confirmed"))
               throw Error(JSON.stringify({ refreshed, visible, refused, stored: value === words, expected: words }));
+            if (!refreshed) throw Error("Missing editor reload for screen " + n);
+            failures.push(...await savedPart(page, target.question_id, "Walk screen " + n, !confirmed.size));
             if (!confirmed.size) {
               failures.push(...await showWhenFits(group));
               const measure = async () => await saved.isVisible() ? [] : ["Words missing Saved. on screen " + n];
