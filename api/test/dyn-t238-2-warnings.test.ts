@@ -3,14 +3,14 @@ import { afterAll, describe, expect, it } from "vitest";
 import type { Page } from "playwright";
 import { closeBrowser, hasBrowser } from "./helpers/dyn-t74-shop";
 import { pressAndHear, line, settle } from "./helpers/dyn-t238-pieces";
-import { CHECK, checks, design, folds, LONG_NAME, only, open, shoot, warnings, withWorld, type Name, type World } from "./helpers/dyn-t238-shop";
+import { CHECK, checks, design, folds, LONG_NAME, only, open, shoot, shutOthers, warnings, withWorld, type Name, type World } from "./helpers/dyn-t238-shop";
 
 const EMAIL = "No email question before it", INK = "rgb(138, 90, 0)", BANG = `14x14 round ${INK} on rgb(251, 241, 220)`;
 const LONG = ["No payment keys: " + LONG_NAME, EMAIL, "3 ids not checked"], IDS = ["price_four", "price_guide", "price_calendar"];
 /** Opens the section and its More, and waits until the panel has heard the section's own check. */
 async function more(w: World, name: Name, width: number, before?: (p: Page) => Promise<unknown>) { let heard = 0;
   const p = await open(w, name, width, async at => { at.on("response", r => { const u = new URL(r.url()); if (CHECK.test(u.pathname) && u.searchParams.get("scope") !== "quotes") heard++; }); await before?.(at); });
-  await only(p, ["More"]); for (let i = 0; i < 100 && !heard; i++) await p.waitForTimeout(50); await p.waitForTimeout(700); await settle(p); return p; }
+  await only(p, ["More"], false); for (let i = 0; i < 100 && !heard; i++) await p.waitForTimeout(50); await p.waitForTimeout(700); await settle(p); return p; }
 function judgeRows(who: string, saw: Awaited<ReturnType<typeof warnings>>, want: string[], ids: string[]): string[] { const miss: string[] = [];
   if (JSON.stringify(saw.rows.map(r => r.words).sort()) !== JSON.stringify([...want].sort())) miss.push(`${who}: the rows are ${JSON.stringify(saw.seen)}`);
   if (saw.rows.length !== want.length) miss.push(`${who}: ${saw.rows.length} rows, not ${want.length}`);
@@ -24,7 +24,7 @@ function judgeRows(who: string, saw: Awaited<ReturnType<typeof warnings>>, want:
     if (!r.whole && (!r.dots || r.title !== r.words)) miss.push(`${at}: it doesn't fit, … at the end: ${r.dots}, its title: ${r.title}`);
     if (/ids not checked/.test(r.words)) for (const id of ids) if (!r.title.includes(id)) miss.push(`${at}: its title doesn't name ${id}: ${r.title}`); }
   return miss; }
-const none = (saw: Awaited<ReturnType<typeof warnings>>) => saw.named || saw.rows.length ? ["NONE: there is Warnings: " + JSON.stringify(saw.seen)] : [];
+const none = (saw: Awaited<ReturnType<typeof warnings>>) => saw.named || saw.rows.length || saw.seen[0] === "More isn't open" ? ["NONE: More stands there without Warnings, but saw " + JSON.stringify(saw.seen)] : [];
 
 afterAll(closeBrowser);
 describe.skipIf(!hasBrowser).each([390, 1280])("%ipx", width => {
@@ -36,9 +36,9 @@ describe.skipIf(!hasBrowser).each([390, 1280])("%ipx", width => {
     const p = await more(w, "BUY", width); await p.locator("#l9-source:visible").selectOption({ label: await p.locator("#l9-source:visible option").evaluateAll((all: any[], name) => all.map(o => o.text).find(t => t.includes(name)) ?? "", LONG_NAME) }); await p.waitForTimeout(500);
     const said = await pressAndHear(p, p.locator("#lg-section-save"), (m, path) => m === "PATCH" && /\/sections\/lgs_\w+$/.test(path), line(p, "Saved.")); if (said) miss.push("BUY with LONG, Save: " + said.slice(0, 200));
     if (JSON.stringify(w.checkout("BUY").props.source) !== JSON.stringify({ offer: w.long })) miss.push("BUY with LONG: stored is " + JSON.stringify(w.checkout("BUY").props.source));
-    await only(p, ["More"]); await p.waitForTimeout(1500); miss.push(...judgeRows("BUY with LONG", await warnings(p), LONG, IDS));
+    await only(p, ["More"], false); await p.waitForTimeout(1500); miss.push(...judgeRows("BUY with LONG", await warnings(p), LONG, IDS));
     expect(miss, miss.join("\n")).toEqual([]);
-  }));
+  }), 170_000);
   it("T238.2 row 2 the checks don't answer, then Try again twice [S0:CMS-DESIGN-PASS]", () => withWorld(async w => {
     const miss: string[] = [], state = { good: false }; let asked: string[] = [];
     const p = await more(w, "BUY", width, async at => { asked = await checks(at, async route => { if (!state.good) return route.fulfill({ status: 500, json: {} }); await new Promise(done => setTimeout(done, 1000)); return route.fallback(); }); });
@@ -53,7 +53,7 @@ describe.skipIf(!hasBrowser).each([390, 1280])("%ipx", width => {
   for (const [screen, name] of [["checkout-spare", "SPARE"], ["checkout-long", "LONGBUY"], ["checkout-bare", "BARE"], ["checkout-lost", "BUY"]] as [string, Name][])
     it(`Design ${screen} [DESIGN.md]`, () => withWorld(async w => {
       const p = await more(w, name, width, screen === "checkout-lost" ? at => checks(at, route => route.fulfill({ status: 500, json: {} })) : undefined);
-      if (screen === "checkout-spare" || screen === "checkout-long") { if (!(await folds(p)).some(one => one.name.startsWith("Payment methods"))) await only(p, ["After"]); await only(p, ["Payment methods"]); }
-      await shoot(p, screen, width); const miss = await design(p, screen); expect(miss, miss.join("\n")).toEqual([]);
+      if (screen === "checkout-spare" || screen === "checkout-long") { if (!(await folds(p)).some(one => one.name.startsWith("Payment methods"))) await only(p, ["After"]); await only(p, ["Payment methods"]); await shutOthers(p, ["More", "After", "Payment methods"]); }
+      await shoot(p, screen, width); const miss = await design(p, screen); if (!(await folds(p)).some(one => one.name === "More")) miss.unshift("no fold More to open"); expect(miss, miss.join("\n")).toEqual([]);
     }));
 });

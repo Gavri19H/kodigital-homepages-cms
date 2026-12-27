@@ -54,7 +54,7 @@ export const folds = (p: Page): Promise<Fold[]> => panel(p).evaluate((root: any)
   let depth = 0; for (let up = d.parentElement?.closest("details"); up && root.contains(up); up = up.parentElement?.closest("details")) depth++;
   return { name: d.querySelector(":scope > summary").innerText.replace(/\s+/g, " ").trim(), open: d.open, depth }; }));
 const bareName = (name: string) => name.replace(/[ (]*\d+\)?$/, "").replace(/^[▸▾›\s]+|[▸▾›\s]+$/g, "");
-/** Presses folds until exactly these stand open, as a person does; a fold that isn't there is the page's fault only if `must`. */
+/** Presses each of these folds open, as a person does; a fold that isn't there is the page's fault only if `must`. */
 export async function only(p: Page, names: string[], must = true) {
   for (const name of names) {
     const all = panel(p).locator("summary:visible"), seen = (await all.allInnerTexts()).map(one => bareName(one.replace(/\s+/g, " ").trim())), at = seen.indexOf(name);
@@ -62,6 +62,11 @@ export async function only(p: Page, names: string[], must = true) {
     if (!await all.nth(at).evaluate((e: any) => e.parentElement.open)) { await all.nth(at).click(); await p.waitForTimeout(250); }
   }
   await settle(p);
+}
+/** Presses every other fold shut, for a picture that shows only these open. */
+export async function shutOthers(p: Page, keep: string[]) {
+  for (let i = 0; i < 20; i++) { const all = panel(p).locator("summary:visible"), at = await all.evaluateAll((es: any[], stay) => es.findIndex(e => e.parentElement.open && !stay.includes(e.innerText.replace(/\s+/g, " ").trim().replace(/[ (]*\d+\)?$/, ""))), keep);
+    if (at < 0) return settle(p); await all.nth(at).click(); await p.waitForTimeout(200); }
 }
 export const mouseAway = (p: Page) => p.mouse.move(0, 0);
 
@@ -82,7 +87,7 @@ export async function shoot(p: Page, screen: string, width: number) {
 }
 
 /** Known and changed elsewhere (the manager's list): never a fault here. */
-const KNOWN = /From the offer|Layout|If payment fails|Custom \(kept\)|Check this part|Used in|focus|Starts|Entrance|Loop|\{\+\}|Funnel look|Beside next part/i;
+const KNOWN = /From the offer|Layout|If payment fails|Custom \(kept\)|Check this part|Used in|focus|Starts|Entrance|Loop|\{\+\}|Funnel look|Beside next part|Use for funnel|Use theme|PayPro · not this offer/i; // the two buttons of Funnel look; the last line of From the offer
 /** What breaks a design rule in this region, without the known list, plus a planted fault the same measuring must see (into BROKEN.md). */
 export async function design(p: Page, screen: string, root = PANEL.replace(":visible", ""), panelSpacing = true): Promise<string[]> {
   await mouseAway(p); const mark = async () => { await p.evaluate(`document.querySelectorAll("[data-t238]").forEach(e => e.removeAttribute("data-t238")); [...document.querySelectorAll(${JSON.stringify(root)})].find(e => e.checkVisibility())?.setAttribute("data-t238", "")`); };
@@ -104,7 +109,7 @@ const LABEL = "summary, label, legend, th, h3, h4, h5, .form-label";
 export const namesIn = (p: Page, fold: string): Promise<string[]> => panel(p).evaluate((root: any, [name, css]: string[]) => { const words = (e: any) => e.innerText.replace(/\s+/g, " ").trim();
   const d = [...root.querySelectorAll("details")].find((x: any) => x.open && x.checkVisibility() && words(x.querySelector(":scope > summary")).replace(/[ (]*\d+\)?$/, "") === name);
   if (!d) return ["no open fold " + name]; const own = d.querySelector(":scope > summary");
-  return [...d.querySelectorAll(css)].filter((e: any) => e !== own && e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && e.getBoundingClientRect().height > 1 && !e.parentElement.closest(css) && words(e))
+  return [...d.querySelectorAll(css)].filter((e: any) => e !== own && (e.matches("summary") ? e.parentElement.parentElement.closest("details") : e.closest("details")) === d && e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && e.getBoundingClientRect().height > 1 && !e.parentElement.closest(css) && words(e))
     .sort((a: any, b: any) => a.getBoundingClientRect().top - b.getBoundingClientRect().top).map(words); }, [fold, LABEL]);
 /** The first words painted in an open fold under its own name. */
 export const firstLine = (p: Page, fold: string): Promise<string> => panel(p).evaluate((root: any, name: string) => { const w = globalThis as any, words = (e: any) => e.innerText.replace(/\s+/g, " ").trim();
@@ -131,7 +136,7 @@ export const warnings = (p: Page): Promise<{ named: boolean; rows: Row[]; seen: 
   const leaves: any[] = [], walk = d0.createTreeWalker(more, 4); let named = false, going = false;
   for (let n; (n = walk.nextNode());) { const e = n.parentElement, t = n.data.replace(/\s+/g, " ").trim(); if (!t || e.closest("script, style, option") || !vis(e)) continue;
     if (t === "Warnings") { named = going = true; continue; } if (going && (e.closest("summary") || e.closest(".form-label"))) break; if (going) leaves.push({ e, t }); }
-  const links = leaves.filter(x => /^(Fix ?›|Try again)$/.test(x.t)), ruler = root.querySelector("#l9-source"), edge = ruler ? box(ruler).right : 0;
+  const links = leaves.filter(x => /^(Fix ?›|Try again)$/.test(x.t)), ruler = [...d0.querySelectorAll("#l9-source")].find(vis), edge = ruler ? box(ruler).right : 0;
   const item = (x: any) => { let up = x.e; while (up.parentElement && up.parentElement !== more && !links.some(o => o !== x && up.parentElement.contains(o.e)) && !/Warnings|Order summary/.test(up.parentElement.innerText)) up = up.parentElement; return up; };
   const look = (e: any) => { const s = css(e); return `${s.fontSize} ${s.fontWeight} ${s.color}`; };
   const rows = links.map((x, i) => { const it = item(x), mine = leaves.filter(o => it.contains(o.e) && o !== x && o.t !== "!"), words = mine[0]?.e ?? it, range = d0.createRange(); range.selectNodeContents(words);

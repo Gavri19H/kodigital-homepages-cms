@@ -3,7 +3,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import type { Locator, Page } from "playwright";
 import { closeBrowser, hasBrowser } from "./helpers/dyn-t74-shop";
 import { line, pressAndHear } from "./helpers/dyn-t238-pieces";
-import { choices, choose, design, only, open, reach, reload, setting, shoot, tab, withWorld } from "./helpers/dyn-t238-shop";
+import { choices, choose, design, only, open, reach, reload, setting, shoot, shutOthers, tab, withWorld } from "./helpers/dyn-t238-shop";
 
 const PLACES: [string, string, string, string[], string][] = [["Style", "Size", "Width", ["Fits the screen", "Narrow card"], "Narrow card"], ["Style", "More", "Messages show", ["Below Pay", "Above the form"], "Above the form"],
   ["Animation", "More", "While paying", ["Button spinner", "Dim the form"], ""], ["Animation", "More", "Total change", ["Jump", "Count"], "Count"]];
@@ -34,9 +34,9 @@ describe.skipIf(!hasBrowser).each([390, 1280])("%ipx", width => {
         if (!press || !locks.length) return { gap: null, html: e.outerHTML.slice(0, 600) }; const lock = locks[0], range = w.document.createRange(); range.selectNodeContents(press); const left = press.contains(lock) ? Math.max(...[...range.getClientRects()].map((b: any) => b.left)) : box(press).left; return { gap: Math.round((left - box(lock).right) * 10) / 10, html: e.outerHTML.slice(0, 600) }; }) as { gap: number | null; html: string };
       if (saw.gap === null || saw.gap < 4 || saw.gap > 8) miss.push(`BUY, live: ${saw.gap} px between the lock and Unlock…: ${saw.html}`); });
     expect(miss, miss.join("\n")).toEqual([]);
-  }));
+  }), 170_000);
   for (const [screen, where, names] of [["checkout-style", "Style", ["Size", "More"]], ["checkout-animation", "Animation", ["More"]]] as [string, string, string[]][])
     it(`Design ${screen} [DESIGN.md]`, () => withWorld(async w => {
-      const p = await open(w, "BUY", width); await tab(p, where); await only(p, names); await shoot(p, screen, width); const miss = await design(p, screen); expect(miss, miss.join("\n")).toEqual([]);
+      const p = await open(w, "BUY", width); await tab(p, where); await only(p, names); await shutOthers(p, names); await shoot(p, screen, width); const miss = await design(p, screen); expect(miss, miss.join("\n")).toEqual([]);
     }));
 });

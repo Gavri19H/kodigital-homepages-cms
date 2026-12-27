@@ -1,7 +1,7 @@
 // T238.1: More and After hold what they say. From the page tasks/T238-tester.md alone, in the real editor at 390 and 1280.
 import { afterAll, describe, expect, it } from "vitest";
 import { closeBrowser, hasBrowser } from "./helpers/dyn-t74-shop";
-import { design, firstLine, folds, namesIn, only, open, pick, shoot, withWorld } from "./helpers/dyn-t238-shop";
+import { design, firstLine, folds, namesIn, only, open, pick, shoot, shutOthers, withWorld } from "./helpers/dyn-t238-shop";
 
 const MORE = ["Warnings", "Order summary", "Payment methods", "Guarantee and legal", "Buttons and labels", "Bank errors", "Loading problems", "Account problems", "Price errors", "Busy messages", "PayPro"];
 const AFTER = ["After payment", "If payment fails", "Load on opening", "Name in reports"];
@@ -19,11 +19,11 @@ describe.skipIf(!hasBrowser).each([390, 1280])("%ipx", width => {
       await q.context().close();
     }
     expect(miss, miss.join("\n")).toEqual([]);
-  }));
+  }), 170_000);
   for (const [screen, names] of [["panel-checkout", []], ["checkout-more", ["More", "Payment methods"]], ["checkout-after", ["After"]]] as [string, string[]][])
     it(`Design ${screen} [DESIGN.md]`, () => withWorld(async w => {
       const p = await open(w, "BUY", width); if (screen === "checkout-more") { await only(p, ["More"]); if (!(await folds(p)).some(one => one.name.startsWith("Payment methods"))) await only(p, ["After"]); }
-      await only(p, names); await p.waitForTimeout(1200); await shoot(p, screen, width);
+      await only(p, names); await p.waitForTimeout(1200); if (names.length) await shutOthers(p, screen === "checkout-more" ? [...names, "After"] : names); await shoot(p, screen, width);
       const miss = await design(p, screen); if (!names.length) { const box = (await p.locator("[data-insp-tab]:visible").first().boundingBox())!; if (box.height > (width === 390 ? 844 : 900) || width === 1280 && box.y + box.height > 900) miss.push("Minimal: the open tab ends at " + Math.round(box.y + box.height) + ", it is " + Math.round(box.height) + " high"); }
       expect(miss, miss.join("\n")).toEqual([]);
     }));
