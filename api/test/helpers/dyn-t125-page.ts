@@ -247,7 +247,7 @@ const versions = (w: World) => Number(w.kit.database.prepare("SELECT COUNT(*) AS
 export const applied = (w: World) => w.row().template === w.templates().find(t => t.name === w.names[6])?.id;
 export const apply = async (w: World) => { await toSwitch(w); await go(w); };
 /** Undo, where it stands after Apply. */
-export const undo = async (w: World) => { if (!await until(w.page, () => js<boolean>(w.page, "T125.press(/^Undo/).length > 0").catch(() => false) /* the page opens again */, Boolean, 15000)) throw new Error("no Undo; the page reads: " + await reads(w.page)); await press(w.page, /^Undo/); };
+export const undo = async (w: World) => { if (!await until(w.page, () => js<boolean>(w.page, "T125.press(/^Undo/).length > 0").catch(() => false) /* the page opens again */, Boolean, 15000)) throw new Error("no Undo; writes " + JSON.stringify(w.writes.map(x => x.method + " " + x.path)) + "; answer " + JSON.stringify(w.answer, (k, v) => v instanceof RegExp ? String(v) : v) + "; its place " + await js(w.page, `(document.getElementById("lg-tpl-undo")||{}).outerHTML + " | parked " + String(sessionStorage.getItem("lg-tpl-apply-undo")).slice(0, 200) + " | windows " + [...document.querySelectorAll("[role=dialog],.lg-tpl-says")].map(e => e.id + ":" + e.className + ":" + (e.innerText||"").slice(0,80)).join(" ; ")`) + "; the page reads: " + await reads(w.page)); await press(w.page, /^Undo/); };
 export const abTest = async (w: World) => { await openAB(w); await choose(w, w.names[6]!); await go(w); };
 const again = (first: (w: World) => Promise<unknown>) => async (w: World) => { if (await isOpen(w)) await go(w); else await first(w); };
 export const FUNNEL_ACTIONS: Action[] = [
