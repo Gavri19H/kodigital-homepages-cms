@@ -14,7 +14,7 @@ export const LISTS: Record<Key, List> = {
   funnels: { name: "Funnels", path: "quotes", title: "^Funnels$", dates: true, filters: [{ words: ACT, bar: false }, { words: ST, bar: true }] },
   offers: { name: "Offers", path: "offers", title: "^Offers$", dates: true, extra: "Filters", filters: [{ words: ["All offers", "Product offers", "Lead offers", "Traffic splits", "Archived"], bar: true }] },
   sections: { name: "Sections", path: "sections", title: "^Sections$", dates: true, filters: [{ words: ACT, bar: false }, { words: ["All verticals"], bar: false }, { words: ST, bar: true }, { words: ["Any usage", "In live funnels", "Not used"], bar: false }] },
-  auction: { name: "Auction", path: "auction", title: "^Auctions?$", dates: true, filters: [{ words: ["All types", "Static", "Dynamic"], bar: true }, { words: ST, bar: true }] },
+  auction: { name: "Auction", path: "auction", title: "^Auctions?$", dates: true, filters: [{ words: ["All types", "Static", "Dynamic"], bar: true }, { words: ["Active and paused", "All statuses", "Active", "Paused", "Archived"], bar: true }] },
   products: { name: "Product offers", path: "dyn/l8/offers", title: "^Product offers$", dates: false, filters: [{ words: ["All providers", "Stripe", "PayPro"], bar: true }, { words: ["All modes", "Test", "Live"], bar: true }, { words: ["All statuses", "Active", "Archived"], bar: true }] },
 };
 export const KEYS = Object.keys(LISTS) as Key[];
@@ -83,12 +83,12 @@ const READ = String.raw`((L, NAMES, TABS, LONG, mark) => { ${JS}
   const extra = L.extra && shown.find(e => e.matches("summary, button, a, [aria-haspopup]") && !inCard(e) && T(e).startsWith(L.extra)); out.extra = look(extra);
   const arrow = (sign, re) => shown.find(e => e.matches("a, button") && !inCard(e) && (T(e) === sign || re.test(e.getAttribute("aria-label") || ""))), prev = L.dates && arrow("‹", /^previous/i), next = L.dates && arrow("›", /^next/i);
   let dates = prev && next ? up(prev, x => x.contains(next)) : null; out.dates = dates && dates !== main ? look(dates) : null;
-  const create = shown.find(e => e.matches("a, button") && /^\+ ?New /.test(T(e))); out.create = look(create);
+  const create = shown.find(e => e.matches("a, button, summary") && /^\+ ?New /.test(T(e))); out.create = look(create);
   out.cards = cards.map(x => ({ name: x.name, ...rect(x.c), words: [...x.c.querySelectorAll("a, button, summary, select")].filter(e => shown.includes(e) && !names.has(T(e)) && T(e)).map(T) })); out.names = out.cards.map(c => c.name).sort();
   out.windows = [...document.querySelectorAll("dialog[open], [role=dialog], [aria-modal=true]")].filter(vis).map(e => T(e).slice(0, 60));
   const heads = [...main.querySelectorAll("thead, th, [role=columnheader]")]; out.heads = heads.filter(e => e.matches("th, [role=columnheader]") && shown.includes(e) && T(e)).map(T);
   // One scope each: the strip, the row of filters, every card.
-  out.scopes = [["tabs", tabs.filter(Boolean).map(T)], ["the filter row", [...boxEls, ...barEls, ...(extra ? [extra] : [])].map(T)], ["the title row", shown.filter(e => e.matches("a, button") && title && !inCard(e) && !inStrip(e) && Math.abs((rect(e).t + rect(e).b) / 2 - (rect(title).t + rect(title).b) / 2) < 14).map(T)], ...out.cards.map(c => ["the card " + c.name, c.words])];
+  out.scopes = [["tabs", tabs.filter(Boolean).map(T)], ["the filter row", [...boxEls, ...barEls, ...(extra ? [extra] : [])].map(T)], ["the title row", shown.filter(e => e.matches("a, button, summary") && title && !inCard(e) && !inStrip(e) && (e.closest("[data-t233-fault]") || Math.abs((rect(e).t + rect(e).b) / 2 - (rect(title).t + rect(title).b) / 2) < 14)).map(T)], ...out.cards.map(c => ["the card " + c.name, c.words])];
   const root = strip && up(strip, x => cards.every(c => x.contains(c.c)) && (!search || x.contains(search)) && (!dates || x.contains(dates))); out.root = root ? rect(root) : null;
   if (mark && root) { // for the shared judge: a tab is a tab, a bar's option a choice, an open menu a menu, a person's own words content
     root.setAttribute("data-t233-root", ""); heads.filter(e => { const r = rect(e); return r.w <= 2 || r.h <= 2 || clipped(e); }).forEach(h => h.style.setProperty("display", "none", "important"));

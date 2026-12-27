@@ -15,8 +15,8 @@ const statuses: Box = { name: "statuses", all: "All statuses", options: STATUSES
 export const LISTS: List[] = [
   { key: "funnels", path: "quotes", tab: "Funnels", title: "Funnels", create: "+ New funnel", boxes: [activities, statuses], dates: true, from: 470, oneRowAt390: true },
   { key: "offers", path: "offers", tab: "Offers", title: "Offers", create: "+ New offer", boxes: [{ name: "offers", all: "All offers", options: ["Product offers", "Lead offers", "Traffic splits", "Archived"], bar: true }, { name: "filters", all: "Filters" }], dates: true, from: 610, oneRowAt390: true },
-  { key: "sections", path: "sections", tab: "Sections", title: "Sections", create: "+ New section", boxes: [activities, { name: "verticals", all: "All verticals" }, statuses, { name: "usage", all: "Any usage", options: ["In live funnels", "Not used"] }], dates: true, from: 650, oneRowAt390: false },
-  { key: "auction", path: "auction", tab: "Auction", title: "Auction", create: "+ New auction", boxes: [{ name: "types", all: "All types", bar: true }, statuses], dates: true, from: 660, oneRowAt390: false },
+  { key: "sections", path: "sections", tab: "Sections", title: "Sections", create: "+ New section", boxes: [activities, { name: "verticals", all: "All verticals" }, { ...statuses, options: ["Active", "Archived"] }, { name: "usage", all: "Any usage", options: ["In live funnels", "Not used"] }], dates: true, from: 650, oneRowAt390: false },
+  { key: "auction", path: "auction", tab: "Auction", title: "Auctions", create: "+ New auction", boxes: [{ name: "types", all: "All types", bar: true }, { name: "statuses", all: "Active and paused", options: ["All statuses", "Active", "Paused", "Archived"], bar: true }], dates: true, from: 660, oneRowAt390: false },
   { key: "products", path: "dyn/l8/offers", tab: "Product offers", title: "Product offers", create: "+ New product offer", boxes: [{ name: "providers", all: "All providers", bar: true }, { name: "modes", all: "All modes", bar: true }, { ...statuses, options: ["Active", "Archived"] }], dates: false, from: 680, oneRowAt390: false },
 ];
 export const urlOf = (list: List) => `${EDITOR}/admin/leadgen/${list.path}`;
@@ -104,7 +104,7 @@ export const SEE = String.raw`((L) => {
   const prev = arrow("‹", /^previous/i), next = arrow("›", /^next/i); let dates = prev; while (dates && next && !dates.contains(next)) dates = dates.parentElement;
   const label = dates && [...dates.querySelectorAll("*")].find(e => /\d/.test(own(e)) && vis(e));
   const esc = t => t.replace(/[+.()]/g, "\\$&"), title = find("h1, h2, h3, [role=heading]", new RegExp("^" + esc(L.title) + "$"));
-  const count = all.find(e => /^[\d,]+ results?$/.test(own(e))), create = find("a, button", new RegExp("^" + esc(L.create).replace("+ ", "+ ?") + "$"));
+  const count = all.find(e => /^[\d,]+ results?$/.test(own(e))), create = find("a, button, summary", new RegExp("^" + esc(L.create).replace("+ ", "+ ?") + "$"));
   // ROW: the smallest frame around the search, the boxes and the dates; inside: without its own padding and line.
   const parts = [search, ...places.map(x => x.list || x.frame), dates].filter(Boolean); let row = search && search.parentElement; while (row && !parts.every(e => row.contains(e))) row = row.parentElement;
   const inner = row && (() => { const s = css(row), r = rect(row), l = r.l + parseFloat(s.borderLeftWidth) + parseFloat(s.paddingLeft), q = r.r - parseFloat(s.borderRightWidth) - parseFloat(s.paddingRight); return { l, r: q, w: q - l }; })();
