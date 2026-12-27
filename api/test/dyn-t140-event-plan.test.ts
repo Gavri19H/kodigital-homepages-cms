@@ -204,7 +204,7 @@ for (const width of widths) describe(width + "px", () => {
     });
   });
 
-  row("T140 repair row 6 — grey when beside Start alone", async ({p}) => {
+  row("T140 repair row 6 — purple when beside Start alone", async ({p}) => {
     await event(p,"Start").click();
     const cell=editor(p);
     await onlyWhen(cell).click();
@@ -428,11 +428,12 @@ async function shopFields(field:Locator) {
   const options=await field.evaluate((e:any)=>[...e.options].filter(o=>!o.hidden && !o.closest("optgroup[hidden]"))
     .map(o=>({name:String(o.label).trim(),value:String(o.value),disabled:o.matches(":disabled")})));
   const names=options.map(o=>o.name.toLowerCase());
-  const required=["Items","Item ID","Item name","Item price","Item quantity","Email","User ID"];
+  const required=["Items","Item ID","Item name","Item price","Item quantity","Email"];
   check(new Set(names).size===names.length && names.every(t=>!/[\[\]._]/.test(t)) &&
+    !names.includes("user id") && options.every(o=>o.value!=="user_data.user_id") &&
     required.every(t=>options.some(o=>!o.disabled && o.name===t)) &&
     options.find(o=>o.name==="Item ID")?.value==="items[0].item_id",
-    "Words needs unique Shop Field names and Item ID mapped to items[0].item_id",options);
+    "Words needs unique Shop Field names without User ID or user_data.user_id and Item ID mapped to items[0].item_id",options);
 }
 
 async function footer(p:Page) {
@@ -522,14 +523,15 @@ async function whenMark(p:Page) {
       const box=e.getBoundingClientRect().toJSON(), x=box.left+box.width/2, y=box.top+box.height/2;
       const top=win.document.elementFromPoint(x,y);
       const near=events.filter(a=>cell?.contains(a)).map(a=>({name:label(a),box:a.getBoundingClientRect().toJSON()}));
-      return {near,box,ink:win.getComputedStyle(e).color,inSight:!!top && (e.contains(top)||top.contains(e))};
+      return {near,box,ink:win.getComputedStyle(e).color,ground:win.getComputedStyle(e).backgroundColor,
+        inSight:!!top && (e.contains(top)||top.contains(e))};
     })};
   });
   const mark=result.marks[0], start=mark?.near[0];
   check(result.events.some(t=>/^Red\b/.test(t)) && result.marks.length===1 && mark?.inSight &&
     start && /^Start\b/.test(start.name) && Math.min(start.box.bottom,mark.box.bottom)>Math.max(start.box.top,mark.box.top) &&
-    ["rgb(107, 116, 134)","rgb(138, 147, 163)","rgb(107, 118, 136)"].includes(mark.ink),
-    "Expected a grey when in sight beside Start alone",result);
+    mark.ink==="rgb(91, 63, 214)" && mark.ground==="rgb(239, 234, 255)",
+    "Expected a purple when (#5B3FD6 on #EFEAFF) in sight beside Start alone",result);
 }
 
 const headers=(p:Page)=>shown(grid(p),"thead th,th[scope=col],[role=columnheader]");
@@ -632,14 +634,14 @@ async function columnMenu(p:Page) {
   const local=menus.and(pine.locator("*"));
   const menu=await findOne(await local.count()?local:menus,"open Pine menu",pine.or(popups).or(shown(p,"input[type=button]")));
   await menu.evaluate((e:any)=>e.setAttribute("data-t140-menu",""));
-  const region={root:"[data-t140-menu]"};
+  const region={root:"[data-t140-menu]",menu:true};
   await picture(p,"data-grid-menu");
   const entries=shown(menu,choices);
   const titles=()=>entries.evaluateAll(es=>es.map((e:any)=>String(e.matches("input")?e.value:e.innerText).trim()));
   const measure=async()=>[...twice(await labels(p,region.root)),...twice(await titles())];
   const issues=await judge(p,region);
   issues.push(...await measure());
-  // Inputs have no text nodes for the shared label check to read.
+  // Also reject an empty menu choice.
   const menuWords=async()=>{
     const actions=await titles();
     check(actions.length && actions.every(t=>{
