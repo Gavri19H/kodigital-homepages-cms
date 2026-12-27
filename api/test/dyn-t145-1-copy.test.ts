@@ -243,6 +243,7 @@ const brief = (w: Win) => ({texts: plain(w).map(t => t.t), lists: w.lists.map(l 
 /** Reads the open window once: everything painted in it, numbered so that a fault can be put into exactly that element. */
 async function look(p: Page): Promise<Win | null> {
   return p.evaluate<Win | null>(String.raw`(() => {
+    for(const a of document.getAnimations()) if(a instanceof CSSTransition) a.finish(); // as the common measure: never read in the middle of a fade
     const visible = e => e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) && e.getBoundingClientRect().width>1 && e.getBoundingClientRect().height>1;
     const all = (r,s) => [...r.querySelectorAll(s)].filter(visible);
     const css = e => getComputedStyle(e), box = e => e.getBoundingClientRect().toJSON();
