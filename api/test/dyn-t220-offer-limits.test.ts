@@ -246,7 +246,7 @@ async function toTop(page: Page): Promise<string[]> {
   return left;
 }
 
-type Offer = { name: string; products: { name: string; regular_cents: number; first_cents?: number | null }[] };
+type Offer = { name: string; products: { name: string; regular_cents: number; first_cents?: number | null }[]; payment_settings?: unknown };
 type Answer = (run: () => Promise<Response>) => Promise<Response | null>;
 
 for (const width of [390, 1280] as const) describe(`${width}px`, () => {
