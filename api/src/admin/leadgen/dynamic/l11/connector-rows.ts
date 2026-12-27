@@ -1114,6 +1114,7 @@ export const ROWS_WORDS = String.raw`
   var pressedAbove = false;
   save.refusal = '';
   function plainRefusal(text) {
+    text = 'The server refused.';
     save.refusal = text;
     return pressedAbove ? '' : text;
   }
