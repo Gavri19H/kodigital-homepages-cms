@@ -135,7 +135,7 @@ export const STATE = {
   "EDIT": rules(["Offer rules", "Rules"], [...TABLE, "card"], { window: true }),
   "EDIT CONDITION": rules(["Offer rules", "Rules"], [...TABLE, "card", "condition box"], { window: true, apart: true }),
   "RULE": rules(["Offer rules", "Rule"], ["card", "box", "button", "label"]),
-  "AUCTION": rules([], ["button"], { own: ["Auction", "Offer rules"], picked: ["Auction", "own Auction"] }),
+  "AUCTION": rules([], ["button", "label"], { own: ["Auction", "Offer rules"], picked: ["Auction", "own Auction"] }),
 };
 export type Miss = { kind: string; who: string; measure: string; saw: string; wanted: string };
 
@@ -146,7 +146,7 @@ function readLook(o: State & { five: string[]; width: number }): Miss[] {
   const own = (e: any) => flat([...e.childNodes].filter((n: any) => n.nodeType === 3).map((n: any) => n.data).join(" "));
   const hex = (c: string) => { const n = (c.match(/[\d.]+/g) ?? []).map(Number); return n[3] === 0 ? "none" : "#" + n.slice(0, 3).map(v => Math.round(v).toString(16).padStart(2, "0")).join("").toUpperCase() + (n[3] === undefined ? "" : "/" + n[3]); };
   const drawn = (e: any) => e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && box(e).width > 1 && box(e).height > 1;
-  for (const e of d.querySelectorAll("[data-t261]")) e.removeAttribute("data-t261");
+  for (const mark of ["data-t261", "data-t261-save", "data-t261-named", "data-t261-own"]) for (const e of d.querySelectorAll(`[${mark}]`)) e.removeAttribute(mark);
   // The CMS's frame stands outside the builder and its windows; code under Advanced is left out by its element.
   const all: any[] = [...d.querySelectorAll("[data-builder] *, [role=dialog], [role=dialog] *, dialog[open] *")].filter((e: any) => !e.closest("svg, script, style, option, pre, code, header, .mobile-menu-btn") && drawn(e));
   const say = (kind: string, e: any, measure: string, saw: unknown, wanted: unknown) => out.push({ kind, who: typeof e === "string" ? e : (flat(e.innerText) || e.getAttribute("aria-label") || e.id || e.className || e.tagName).slice(0, 40), measure, saw: String(saw), wanted: String(wanted) });
@@ -165,10 +165,14 @@ function readLook(o: State & { five: string[]; width: number }): Miss[] {
   const five: any[] = [], tabs = new Map<any, string>();
   for (const name of o.five) { const e = byPlace(clickable.filter(e => flat(e.innerText) === name))[0]; if (!e) say("tab", name, "there", "nothing", "one of the five tabs"); else { five.push(e); taken.add(e); tabs.set(e, name); } }
   for (const name of o.own) { const e = byPlace(clickable.filter(e => !taken.has(e) && flat(e.innerText) === name))[0]; if (!e) say("tab", name, "there", "nothing", "a tab of the page"); else { taken.add(e); tabs.set(e, o.five.includes(name) ? "own " + name : name); } }
-  for (const e of all) if (e.matches("[role=tab]") && !taken.has(e)) { taken.add(e); tabs.set(e, flat(e.innerText)); }
+  // Whole and in one row: the five and the page's own; the further tabs of Main's own page aren't named by any row.
+  for (const e of tabs.keys()) e.setAttribute("data-t261-named", "");
+  const bar = [...tabs].filter(([, name]) => name !== "Offer rules" && o.own.includes(name) && !o.five.includes(name)).map(([e]) => e); for (const e of bar) e.setAttribute("data-t261-own", "");
+  if (new Set(bar.map(e => Math.round(box(e).top))).size > 1) say("row", "the page's own tabs", "own tabs", bar.map(e => flat(e.innerText) + " at " + Math.round(box(e).top)).join(", "), "one row");
+  for (const e of all) if (e.matches("[role=tab]") && !taken.has(e)) { taken.add(e); tabs.set(e, (e.getAttribute("aria-selected") === "true" ? "picked " : "further ") + flat(e.innerText)); }
   for (const [e, name] of tabs) {
     mark("tab", e); font("tab", e, 11, "600"); corners("tab", e, 6); inside("tab", e, 3, 8); const s = css(e);
-    if (o.picked.includes(name)) { mark("picked", e); colour("tab", e, "picked words", s.color, "#1B3A5C"); colour("tab", e, "picked ground", s.backgroundColor, "#EAF0F6"); }
+    if (o.picked.includes(name) || name.startsWith("picked ")) { mark("picked", e); colour("tab", e, "picked words", s.color, "#1B3A5C"); colour("tab", e, "picked ground", s.backgroundColor, "#EAF0F6"); }
     else if (hex(s.backgroundColor) === "#EAF0F6") say("tab", e, "not picked, ground", "#EAF0F6", "none");
   }
   // ‹, the name, Save on top.
@@ -227,7 +231,9 @@ function readLook(o: State & { five: string[]; width: number }): Miss[] {
   }
   for (const e of all) if (e.matches("td")) {
     const s = css(e), row = css(e.parentElement); mark("cell", e); inside("cell", e, 6, 6);
-    const line = [s, row].flatMap((x: any) => ["Top", "Bottom"].filter(k => parseFloat(x["border" + k + "Width"]) > 0 && x["border" + k + "Style"] !== "none").map(k => hex(x["border" + k + "Color"])));
+    const lines = (x: any): string[] => ["Top", "Bottom"].filter(k => parseFloat(x["border" + k + "Width"]) > 0 && x["border" + k + "Style"] !== "none").map(k => hex(x["border" + k + "Color"]));
+    // The cell's own line wins; a row's line is painted only where the table's borders are collapsed.
+    const line = lines(s).length ? lines(s) : s.borderCollapse === "collapse" ? lines(row) : [];
     if (line.length ? line.some(c => c !== "#EEF1F6") : !e.parentElement.matches(":last-child")) say("cell", e, "line", [...new Set(line)].join(" ") || "none", "#EEF1F6");
     for (const t of [e, ...e.querySelectorAll("*")]) if (own(t) && drawn(t) && !t.closest("button, .btn, select, label, svg") && !/^(Active|Disabled)$/.test(own(t))) num("cell", t, "size", css(t).fontSize, 11.5);
   }
@@ -256,7 +262,7 @@ export async function lookAt(s: Pages, state: State): Promise<Miss[]> {
   const { page, width } = s, all = await page.evaluate(`{ const __name = f => f; (${readLook.toString()})(${JSON.stringify({ ...state, five: FIVE, width })}) }`) as Miss[];
   // The proven reader of cms-design: Inter named and not loaded. Its other findings are the reviewer's (printed by shoot).
   for (const { says } of await judge(page, { root: "body" })) if (/^Inter is named/.test(says)) all.push({ kind: "font", who: "page", measure: "files", saw: says, wanted: "loaded" });
-  if (!state.window) for (const at of [...await page.locator("[data-t261=tab], [data-t261=picked], [data-t261=back], [data-t261-save]").all()]) {
+  if (!state.window) for (const at of [...await page.locator("[data-t261-named], [data-t261=back], [data-t261-save]").all()]) {
     const cut = await notWhole(at), lines = await lineCount(at), who = clean(await at.innerText());
     if (cut) all.push({ kind: "row", who, measure: "whole", saw: cut.slice(0, 160), wanted: "whole" });
     if (lines > 1) all.push({ kind: "row", who, measure: "lines", saw: String(lines), wanted: "1" });

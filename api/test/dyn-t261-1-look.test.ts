@@ -46,8 +46,7 @@ for (const width of [390, 1280] as const satisfies readonly Width[]) describe(`$
     await s.shoot("offer-rule-edit-advanced"); await holds(s, "EDIT Advanced", STATE["EDIT CONDITION"]);
     await s.press("+ or").click(); await s.rest();
     expect(await s.page.locator("[role=dialog] button:visible").filter({ hasText: /^\s*×\s*$/ }).count(), "SET-UP: two conditions").toBe(2);
-    await s.press("Save rule").evaluate(e => (e as unknown as { scrollIntoView(o: object): void }).scrollIntoView({ block: "end" }));
-    await s.press("Delete", s.page.locator("[role=dialog]")).scrollIntoViewIfNeeded();
+    await s.press("Save rule").evaluate((e: any) => { for (let up = e; up; up = up.parentElement) if (up.closest("[role=dialog]")) up.scrollTop = up.scrollHeight; });
     await s.shoot("FULLEST-edit"); await holds(s, "EDIT fullest", STATE["EDIT CONDITION"]);
   });
   row(2, "EDIT, Cancel, then Rule and Auction", async () => {
@@ -73,7 +72,7 @@ for (const width of [390, 1280] as const satisfies readonly Width[]) describe(`$
     ["Look", "a setting's name in capitals", "SPLIT", "label", "text-transform", "capitalize", "label", "letters"], ["Look", "a setting's name in magenta", "SPLIT", "label", "color", "#ff00ff", "label", "words"], ["Look", "a setting's name in 17 px", "SPLIT", "label", "font-size", "17px", "label", "size"], ["Look", "a setting's name in Courier", "SPLIT", "label", "font-family", "Courier", "font", "family"],
     ["Look", "a card's name in 17 px", "SPLIT RULES", "card", "font-size", "17px", "card", "size"], ["Look", "Active with a line", "RULES", "Active", "border", "3px solid #000", "Active", "line"], ["Look", "Active in magenta", "RULES", "Active", "color", "#ff00ff", "Active", "words"], ["Look", "Disabled on lime", "RULES", "Disabled", "background-color", "#00ff00", "Disabled", "ground"],
     ["Layout", "‹ far on the right of the name", "RULES", "back", "translate", "900px 0", "row", "order"], ["Phone and computer", "‹ under the name", "RULES", "back", "translate", "0 57px", "row", "rows"],
-    ["Phone and computer", "a tab in a second row", "RULES", "tab", "translate", "0 41px", "row", "rows"], ["Phone and computer", "a tab half outside the window", "RULES", "tab", "translate", "-3000px 0", "row", "whole"],
+    ["Phone and computer", "a tab in a second row", "RULES", "tab", "translate", "0 41px", "row", "rows"], ["Phone and computer", "one of the page's own tabs in a second row", "SPLIT", "[data-t261-own]", "translate", "0 41px", "row", "own tabs"], ["Phone and computer", "a tab half outside the window", "RULES", "tab", "translate", "-3000px 0", "row", "whole"],
     ["Phone and computer", "the page wider than the window", "RULES", "name", "min-width", "4000px", "page", "sideways"], ["Look", "no table head in sight", "SPLIT", "all head", "visibility", "hidden", "head", "there"],
   ];
   it(`T261.1 row 1 planted: every measure sees its fault [builds/DESIGN.md]`, async () => {
@@ -81,7 +80,7 @@ for (const width of [390, 1280] as const satisfies readonly Width[]) describe(`$
     for (const place of ["SPLIT", "SPLIT RULES", "RULES"] as const) {
       const s = await at(place), { page } = s;
       for (const [rule, what, , mark, property, value, kind, measure] of plants.filter(one => one[2] === place)) {
-        const old = new Set((await lookAt(s, STATE[place])).map(one => N(one))), every = mark.startsWith("all "), css = `[data-t261=${N(mark.replace("all ", ""))}]`;
+        const old = new Set((await lookAt(s, STATE[place])).map(one => N(one))), every = mark.startsWith("all "), css = mark.startsWith("[") ? mark : `[data-t261=${N(mark.replace("all ", ""))}]`;
         const found = await page.evaluate(`{ window.__t261 = [...document.querySelectorAll(${N(css)})].slice(0, ${every ? 999 : 1}).map(e => [e, e.getAttribute("style")]);
           for (const [e] of window.__t261) { e.style.setProperty("transition", "none", "important"); e.style.setProperty(${N(property)}, ${N(value)}, "important"); } window.__t261.length }`);
         const red = (await lookAt(s, STATE[place])).find(one => one.kind === kind && one.measure === measure && !old.has(N(one)));
@@ -100,7 +99,8 @@ for (const width of [390, 1280] as const satisfies readonly Width[]) describe(`$
       }
       if (place === "SPLIT RULES") {
         const old = new Set((await lookAt(s, STATE[place])).map(one => N(one)));
-        await s.press("+ Add condition").evaluate(e => (e as unknown as { style: { setProperty(n: string, v: string, i: string): void } }).style.setProperty("translate", "0 7px", "important"));
+        await s.press("+ Add condition").evaluate(e => { const { style } = e as unknown as { style: { setProperty(n: string, v: string, i: string): void } };
+          style.setProperty("transition", "none", "important"); style.setProperty("translate", "0 7px", "important"); });
         const red = (await lookAt(s, STATE[place])).find(one => one.kind === "apart" && !old.has(N(one)));
         if (red) noteBreak("Look", `SPLIT RULES ${width} + Add condition on Advanced`, told([red])[0]!); else missed.push("apart");
       }
