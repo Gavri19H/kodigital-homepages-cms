@@ -120,6 +120,11 @@ export const offerSave = String.raw`
         var productAliases = savedKeys('[data-l8-product]', saved.products, function (row, product) {
           priceLine(row, product, saved);
           var route = field(row, 'addon_route');
+          // An omitted route keeps the stored value, even if another window set it.
+          if (product.addon_route) {
+            var captured = press.fields.find(function (entry) { return entry.el === route; });
+            if (captured && captured.text === 'addon_route=') captured.text += product.addon_route;
+          }
           if (!route.value) route.value = product.addon_route || '';
           route.options[0].disabled = !!product.addon_route;
           all(row, '[data-l8-payment-text]').forEach(function (input) {
