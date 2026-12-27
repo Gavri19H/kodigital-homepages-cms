@@ -1484,15 +1484,51 @@ export const PICK_SCRIPT = `
     });
   });
   function opened() { return editor.querySelector('.lg-pick[open]'); }
-  function close(pick, back) { pick.open = false; if (back) pick.firstElementChild.focus(); }
+  function close(pick, back) { pick.open = false; if (back) pick.firstElementChild.focus({ preventScroll: window.innerWidth < 900 }); }
+  // Under 900 px a theme colour's menu stands under or above its own box, never over it.
+  function own(pick) { return window.innerWidth < 900 && pick.closest('[data-theme-role]'); }
+  function below() { return Math.max(8, editor.querySelector('.lg-qtabs').getBoundingClientRect().bottom + 4); }
+  // Its whole height, read without touching the height it has: that would throw its own scrolling back.
+  function whole(menu) { return menu.scrollHeight + menu.offsetHeight - menu.clientHeight; }
+  // At opening only: the shortest way of column and page after which box and menu both stand whole in sight. None: nothing moves.
+  function reach(pick) {
+    var page = document.body, rail = pick.closest('.lg-theme-rail'), menu = pick.querySelector('.lg-pick-menu');
+    var box = pick.firstElementChild.getBoundingClientRect(), frame = rail.getBoundingClientRect(), tabs = editor.querySelector('.lg-qtabs').getBoundingClientRect().bottom + 4;
+    menu.style.width = Math.max(box.width, 230) + 'px';
+    var room = window.innerHeight - 8, high = whole(menu) + 4, best = null;
+    var up = -Math.floor(page.scrollTop), down = Math.floor(page.scrollHeight - page.clientHeight - page.scrollTop);
+    function test(by, from, to) {
+      var top = box.top - by, move = top < from ? Math.floor(top - from) : top > to ? Math.ceil(top - to) : 0;
+      if (from > to || rail.scrollTop + move < 0 || rail.scrollTop + move > rail.scrollHeight - rail.clientHeight) return;
+      var way = Math.abs(by) + Math.abs(move);
+      if (!best || way < best.way) best = { way: way, page: by, rail: move };
+    }
+    for (var by = up; by <= down; by++) {
+      var first = Math.max(8, tabs - by), from = Math.max(first, frame.top - by + 1), end = frame.bottom - by;
+      test(by, from, Math.min(room - high, end) - box.height);
+      test(by, Math.max(first + high, from), Math.min(room, end) - box.height);
+    }
+    if (!best || !best.way) return;
+    rail.scrollTop += best.rail;
+    page.scrollTop += best.page;
+  }
   function place() {
     var pick = opened(), menu = pick && pick.querySelector('.lg-pick-menu');
     if (!menu) return;
     var box = pick.firstElementChild.getBoundingClientRect(), width = Math.max(box.width, 230), room = window.innerHeight - 8;
+    if (own(pick)) {
+      menu.style.width = width + 'px';
+      var start = below(), under = Math.max(start, box.bottom + 4), over = Math.min(room, box.top - 4), all = whole(menu);
+      var down = under + all <= room || (over - all < start && room - under >= over - start);
+      menu.style.maxHeight = Math.max(0, down ? room - under : over - start) + 'px';
+      menu.style.left = Math.max(8, Math.min(box.left, window.innerWidth - width - 8)) + 'px';
+      menu.style.top = (down ? under : over - Math.min(all, over - start)) + 'px';
+      return;
+    }
     // Look, Themes: the menu stays below the two rows of tabs. In the side column a name stands above its box, so a menu
     // without room below stands beside the column.
     var themes = pick.closest('.lg-themes'), rail = window.innerWidth >= 900 && pick.closest('.lg-theme-rail');
-    var first = themes ? Math.max(8, editor.querySelector('.lg-qtabs').getBoundingClientRect().bottom + 4) : 8;
+    var first = themes ? below() : 8;
     menu.style.width = width + 'px';
     menu.style.maxHeight = room - first + 'px';
     var high = menu.offsetHeight, top = box.bottom + 4, left = Math.min(box.left, window.innerWidth - width - 8);
@@ -1521,6 +1557,7 @@ export const PICK_SCRIPT = `
     }
     // The name above the box comes into sight with it.
     if (window.innerWidth >= 900 && pick.closest('.lg-theme-rail')) pick.parentNode.scrollIntoView({ block: 'nearest' });
+    if (own(pick)) reach(pick);
     place();
   }, true);
   document.addEventListener('click', function (ev) {
