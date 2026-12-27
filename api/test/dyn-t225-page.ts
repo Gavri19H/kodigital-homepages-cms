@@ -1,8 +1,10 @@
 // T225: what the three tests of the window "Insert a value" share. Written from the batch page alone, before any product code.
 // The set-up, the way to the window, one reading of the window as it is painted, the design checks and their planted faults.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { createServer } from "node:http";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { createServer } from "node:https";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "vitest";
 import { judge, noteBreak, picture, twice } from "./helpers/cms-design";
@@ -363,25 +365,36 @@ export function design(screen: string, width: number, open: () => Promise<Screen
 
 export const SERVER_WORDS = "D1_ERROR: no such column leadgen_values.secret at row 17";
 export type Answer = "held" | "refused" | "unreadable" | "lost";
-export interface Gate { asked: () => number; free: () => void; shut: () => Promise<void> }
+export interface Gate { asked: () => number; /** how many answers were cut half way */ cut: () => number; free: () => void; shut: () => Promise<void> }
+/** A certificate for this one server; the tab is told to take it. */
+let paper: { key: Buffer; cert: Buffer } | undefined;
+function certificate() {
+  if (paper) return paper;
+  const d = mkdtempSync(join(tmpdir(), "t225-")), key = join(d, "key.pem"), cert = join(d, "cert.pem");
+  execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=127.0.0.1", "-keyout", key, "-out", cert], { stdio: "ignore" });
+  return paper = { key: readFileSync(key), cert: readFileSync(cert) };
+}
 /** From now on only the window's own list is answered in this way, until `free`. */
 export async function answers(stage: Stage, p: Tab, how: Answer): Promise<Gate> {
-  let asked = 0, free = false, let_ = () => {};
+  let asked = 0, cut = 0, free = false, let_ = () => {};
   const held = new Promise<void>(r => { let_ = r; });
   // Half the answer, then the line is cut: the head promises the whole length (as in dyn-t80).
-  const server = createServer((r, out) => { void (async () => {
+  const server = createServer(how === "lost" ? certificate() : {}, (r, out) => { void (async () => {
     const res = await stage.ask(r.url!, { method: "GET", headers: { accept: "application/json" } }), bytes = Buffer.from(await res.arrayBuffer());
     out.writeHead(200, { "content-type": "application/json", "content-length": bytes.length, "access-control-allow-origin": "*" });
-    out.write(bytes.subarray(0, Math.floor(bytes.length / 2)), () => setTimeout(() => r.socket.destroy(), 50));
+    out.write(bytes.subarray(0, Math.floor(bytes.length / 2)), () => setTimeout(() => { cut++; r.socket.destroy(); }, 50));
   })(); });
-  if (how === "lost") await new Promise<void>(r => server.listen(0, "127.0.0.1", r));
+  if (how === "lost") {
+    await new Promise<void>(r => server.listen(0, "127.0.0.1", r));
+    await (await p.context().newCDPSession(p)).send("Security.setIgnoreCertificateErrors", { ignore: true });
+  }
   await p.route(LIST, async route => {
     asked++;
     if (free) return route.fallback();
     if (how === "held") { await held; return route.fallback().catch(() => {}); }
     if (how === "refused") return route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: SERVER_WORDS, message: SERVER_WORDS }) });
     if (how === "unreadable") return route.fulfill({ status: 200, contentType: "application/json", body: `<html>${SERVER_WORDS}` });
-    return route.continue({ url: route.request().url().replace(EDITOR, `http://127.0.0.1:${(server.address() as AddressInfo).port}`) });
+    return route.continue({ url: route.request().url().replace(EDITOR, `https://127.0.0.1:${(server.address() as AddressInfo).port}`) });
   });
-  return { asked: () => asked, free: () => { free = true; let_(); }, shut: async () => { let_(); if (how === "lost") { server.closeAllConnections(); await new Promise<void>(r => server.close(() => r())); } } };
+  return { asked: () => asked, cut: () => cut, free: () => { free = true; let_(); }, shut: async () => { let_(); if (how === "lost") { server.closeAllConnections(); await new Promise<void>(r => server.close(() => r())); } } };
 }

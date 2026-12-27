@@ -45,6 +45,7 @@ describe.each(WIDTHS)("%ipx", width => {
       await c.step("the failed list", async () => {
         const w = await failed(q);
         c.ok("the window asked for its list", g.asked() > 0);
+        if (how === "lost") c.ok("half an answer went out and was cut", g.cut() > 0, g.cut());
         c.all(lineLook(w, FAILED, true));
         const all = await q.evaluate("document.body.innerText") as string;
         c.ok("a word of the server is shown", !all.includes(SERVER_WORDS) && !/D1_ERROR|JSON|Unexpected|Failed to fetch|<html/i.test(w.others.map(o => o.t).join(" ")), w.others.map(o => o.t));
