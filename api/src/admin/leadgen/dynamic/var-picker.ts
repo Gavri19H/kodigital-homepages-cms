@@ -545,4 +545,6 @@ ${shortNames ? "        state.loaded = true;\n" : ""}        updatePreview(field
 export const VAR_PICKER_SCRIPT = varPickerScript();
 export const CLASSIC_VAR_PICKER_SCRIPT = varPickerScript(false, false);
 /** The section editor's window (dynInspectorGroupsFor). ASCII, like the script it stands in for. */
-export const SHORT_VAR_PICKER_SCRIPT = varPickerScript(false, true, true);
+export const SHORT_VAR_PICKER_SCRIPT = varPickerScript(false, true, true)
+  .replace("      search.focus();\n", () => "      dialog.querySelector('[data-dyn-var-close]').focus();\n")
+  .replace("if (active.loaded) say(", () => "say(");
