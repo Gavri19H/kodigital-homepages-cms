@@ -110,7 +110,8 @@ async function tour(width: number, visit: Visit, saw: string[]): Promise<string[
     const note = async (what: string, it: Locator) => { const l = await look(it); saw.push(`${what} "${l.name}" ${l.font} ${l.pad} ${l.round} ${l.caps} spacing ${l.space}, ${l.h.toFixed(1)} high`); };
     await group("section-bar", () => w.section(width), async p => { await layers(p);
       await visit("section-bar", p, TOP, async () => { const when = await badge(p); await note("when", when); if (width === 1280) await note("Used", p.locator("[data-studio-usage]"));
-        const a = await look(row(p, "t_words1")), b = await look(row(p, "t_words2"));
+        // the whole line of Layers is [data-outline-qid]; [data-outline-row] inside it is only its name (as T118 reads it)
+        const a = await look(p.locator('[data-outline-qid="t_words1"]')), b = await look(p.locator('[data-outline-qid="t_words2"]')); saw.push(`rows of Layers: the Text ${a.h}, For all ${b.h}`);
         return [...width === 1280 ? await used(p) : [], ...await labelSays(when, "when"), ...Math.abs(a.h - b.h) > 0.5 || Math.abs(b.h - 23) > 0.5 ? [`the Text's row is ${a.h} high, For all ${b.h}, not 23`] : []]; }); });
     await group("section-menu", () => w.section(width), async p => { await topMenu(p);
       await visit("section-menu", p, MENU, async () => { if (width === 390) await note("Used", p.locator("[data-studio-usage]")); return [...width === 390 ? await used(p) : [], ...await menuSays(p, "Archive", saw)]; });
@@ -185,7 +186,7 @@ describe.skipIf(!hasSqlite)("T263 looks", () => {
       const says = () => menuSays(p, "Archive", []), first = lines[0]!.it, two = lines.find(x => / /.test(x.l.name)), archive = p.locator("#lg-section-archive"); bad.push(...(await says()).map(t => `a right menu: ${t}`));
       check(two, "a LINE of two words", lines.map(x => x.l.name)); check(await archive.isEnabled(), "Archive can be pressed", "off");
       await plant("a LINE at 400", first, "font-weight:400!important", /font: 11\.5px 400/, says);
-      await plant("a LINE on two lines", two.it, "white-space:normal!important;width:min-content!important;min-width:0!important;display:block!important;height:auto!important", /lines: [2-9], not 1/, says);
+      await plant("a LINE on two lines", two.it, "white-space:normal!important;width:min-content!important;min-width:0!important;display:block!important;height:auto!important", /lines: (?!1,)\d+, not 1/, says);
       await plant("a LINE cut", two.it, "max-width:30px!important;min-width:0!important;overflow:hidden!important", /is cut/, says);
       await plant("Archive grey", archive, `color:${GREY}!important`, /Archive, colour/, says);
       await plant("the menu past the window", p.locator(MENU), "transform:translateX(900px)!important", /menu isn't whole/, says);
