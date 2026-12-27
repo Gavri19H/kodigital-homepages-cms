@@ -130,7 +130,7 @@ body:has([data-builder])>#lg-dyn-var-picker input{font:400 13px/1.45 var(--a-fon
 }
 [data-builder] :is(.leadgen-tabs,.lg-qtabs,.lg-insp-screens){padding:8px 12px;margin-bottom:0}
 [data-builder] :is(.studio-tabs,.lg-qtabs,.leadgen-tabs,.lg-insp-screens,.studio-add-tabs,[data-play-tabs],.builder-workbar)
-  :is(.studio-tab,.lg-qtab,.leadgen-tab,[role=tab],[data-insp-screen],[data-template-view],[data-studio-drawer-tab]){
+  :is(.studio-tab,.lg-qtab,.leadgen-tab,[role=tab],[data-insp-screen],[data-studio-drawer-tab]){
   flex:none;white-space:nowrap;font:600 11px/1.45 var(--a-font);padding:4px 6px;border-radius:999px;border:0;
   background:transparent;color:var(--a-muted);min-height:0;margin:0
 }
@@ -138,6 +138,11 @@ body:has([data-builder])>#lg-dyn-var-picker input{font:400 13px/1.45 var(--a-fon
   :is(.active,[aria-selected=true],[aria-pressed=true]){
   background:var(--a-tint);color:var(--a-navy);font-weight:700;box-shadow:none
 }
+/* Layout and Settings: one joined bar, as Phone and Desktop. The second covers the row's 8 px gap and one line. */
+[data-builder] .builder-workbar>[data-template-view]{flex:none;position:relative;margin:0;padding:5px 10px;border:1px solid #E1E6EE;border-radius:7px 0 0 7px;background:#fff;color:var(--a-muted);font:600 10.5px/1.45 var(--a-font);white-space:nowrap}
+[data-builder] .builder-workbar>[data-template-view]+[data-template-view]{margin-left:-9px;border-radius:0 7px 7px 0}
+[data-builder] .builder-workbar>[data-template-view][aria-pressed=true]{z-index:1;border-color:var(--a-navy);background:var(--a-navy);color:#fff;font-weight:600}
+[data-builder] .builder-workbar>[data-template-view]:focus-visible{z-index:2}
 [data-builder] :is([data-insp-option],[data-play-mode],[data-part-where],[data-play-state],[data-preview-device],[data-studio-overlay-toggle])[aria-pressed=true]{
   background:var(--a-navy);color:#fff;border-color:var(--a-navy)
 }
@@ -220,7 +225,7 @@ body:has([data-builder])>#lg-dyn-var-picker input{font:400 13px/1.45 var(--a-fon
 [data-builder-studio] .studio-status,[data-builder-studio] .studio-topbar .studio-usage{flex:none;border:0;border-radius:999px;padding:2px 8px;font:600 10.5px/14px var(--a-font);white-space:nowrap}
 [data-builder-studio] .studio-status{background:var(--a-tint);color:var(--a-muted)}
 [data-builder-studio] .studio-status[data-studio-status=active]{background:#e3f4ec;color:#1f8a5b}
-[data-builder-studio] .studio-topbar .studio-usage{background:var(--a-tint);color:var(--a-navy);letter-spacing:.09em;text-transform:uppercase;font-size:9.5px;font-weight:700}
+[data-builder-studio] .studio-topbar .studio-usage{background:var(--a-tint);color:var(--a-navy)}
 [data-builder-studio] .studio-topbar :is([data-studio-validation-chip],.builder-context){flex:none;height:29px;padding:5px 12px;border:1px solid var(--a-line);border-radius:7px;background:#fff;color:var(--a-navy);font:var(--bar-chip);white-space:nowrap}
 [data-builder-studio] .studio-topbar .builder-context{padding:0}
 [data-builder-studio] .studio-topbar .builder-context>summary{height:100%;padding:0 12px;border-radius:6px;background:none;color:inherit;font:inherit}
@@ -241,7 +246,7 @@ body:has([data-builder])>#lg-dyn-var-picker input{font:400 13px/1.45 var(--a-fon
 [data-builder-studio] .studio-topbar .builder-pop label{font:600 10.5px/1.45 var(--a-font);color:var(--a-muted)}
 [data-builder-studio] .studio-topbar .builder-pop label select{margin-top:3px;min-height:0;padding-block:6px}
 [data-builder-studio] .studio-topbar .builder-pop{grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere;white-space:normal}
-[data-builder-studio] .studio-topbar .builder-context .builder-pop button.studio-usage[data-studio-usage]{padding:4px 7px;background:var(--a-tint);font-size:9.5px;border-radius:999px;justify-self:start}
+[data-builder-studio] .studio-topbar .builder-context .builder-pop button.studio-usage[data-studio-usage]{padding:2px 8px;background:var(--a-tint);font:600 10.5px/14px var(--a-font);border-radius:999px;justify-self:start}
 [data-builder-studio] .studio-topbar .builder-pop .studio-usage-list{position:static;width:100%;max-height:none;box-shadow:none;font-size:11.5px}
 [data-builder-studio] .studio-usage-list{position:absolute;top:calc(100% - 4px);left:12px;z-index:35;width:min(320px,calc(100vw - 24px));max-height:60vh;overflow:auto;overflow-wrap:anywhere;padding:10px 12px;
   background:#fff;border:1px solid #D6DDE8;border-radius:8px;box-shadow:0 8px 20px rgba(20,35,60,.14);font-size:12.5px}
@@ -825,8 +830,8 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 /* The same action rows in the bar, Layers and canvas. Joined choices and the usage chip keep their own treatment. */
 [data-builder-studio] :is(.studio-topbar .builder-context,.studio-outline .studio-outline-tools,.studio-canvas-controls .builder-menu) .builder-pop
   :is(button,a,[data-outline-group]>summary):not(.studio-usage,[data-studio-tools] *, .studio-usage-list *){
-  font:400 11.5px/1.4 var(--a-font);color:var(--a-navy);text-align:left;white-space:nowrap;
-  background:white;border:0;border-radius:5px;padding:4px 7px;box-shadow:none}
+  font:600 11.5px/17px var(--a-font);color:var(--a-navy);text-align:left;white-space:nowrap;
+  background:white;border:0;border-radius:6px;padding:4px 7px;box-shadow:none}
 [data-builder-studio] :is(.studio-topbar .builder-context,.studio-outline .studio-outline-tools,.studio-canvas-controls .builder-menu) .builder-pop
   :is(button,a,[data-outline-group]>summary):not(:disabled,.studio-usage,[data-studio-tools] *, .studio-usage-list *):hover{background:var(--a-tint)}
 [data-builder-studio] .builder-menu .builder-pop :is(#lg-section-archive,[data-outline-act=delete],.btn-danger){color:#C0392B}
