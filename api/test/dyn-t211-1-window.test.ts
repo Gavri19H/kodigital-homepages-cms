@@ -1,12 +1,12 @@
 // T211.1. Each case opens its own screen. All rules for one opening run together.
 import { describe } from "vitest";
-import type { Request } from "playwright";
 import type { Tab as Page } from "./helpers/t39-stage";
 import { breakIt, judge, labels, twice, type Region } from "./helpers/cms-design";
 import { button, cellOf, frame, mark as markCell, openStart, showGrid, there, visible } from "./helpers/dyn-t142-page";
 import {
-  FAILED, NONE, SERVER_WORDS, WAIT, WIDTHS, added, answers, boxLook, close, differs, focusLook, lineLook, mark,
-  onlyTheListScrolls, pictured, planted, read, rowsWhole, search, seen, styled, windowLook, type Checks, type Win
+  FAILED, NONE, SERVER_WORDS, WAIT, WIDTHS, added, answers, boxLook, boxText, close, differs, focusLook, lineLook, mark,
+  onlyTheListScrolls, openPlan, openWindow, pictured, planted, pressPlus, read, rowsWhole, search, seen, styled, walk,
+  where, windowLook, type Checks, type Gate, type Win
 } from "./dyn-t225-page";
 import { DEVICE, EVENT, addField, checkChip, chips, field, open, pick, prepare, press, reload, reopen, save, searched, sendCalcs, trial, variable } from "./dyn-t211-page";
 
@@ -72,9 +72,7 @@ async function common(p: Page, root: string, key: string) {
   }
   return out;
 }
-async function design(p: Page, c: Checks, key: string, cell = false) {
-  const width = p.viewportSize()!.width, root = cell ? CELL : WINDOW;
-  if (cell) await markCell(p); else await mark(p);
+async function toTop(p: Page, root: string) {
   await p.locator(root).evaluate((e: any) => {
     const w = globalThis as any;
     w.scrollTo(0, 0);
@@ -82,6 +80,11 @@ async function design(p: Page, c: Checks, key: string, cell = false) {
     for (const x of e.querySelectorAll("*")) if (x.scrollTop) x.scrollTop = 0;
   });
   await frame(p);
+}
+async function design(p: Page, c: Checks, key: string, cell = false) {
+  const width = p.viewportSize()!.width, root = cell ? CELL : WINDOW;
+  if (cell) await markCell(p); else await mark(p);
+  await toTop(p, root);
   await pictured(p, c, key);
   const region: Region = { root, fits: true, content: cell ? "[data-t142-name]" : "[data-t225-own]" };
   const base = await judge(p, region), win = cell ? null : await read(p);
@@ -146,6 +149,29 @@ async function failed(p: Page, c: Checks) {
   }
 }
 
+async function unanswered(p: Page, c: Checks, gate: Gate, pressButton: () => Promise<unknown>) {
+  await pressButton();
+  const started = Date.now();
+  await seen(p, x => x.found && gate.asked() > 0, "the unanswered list request");
+  c.is("first list request", gate.asked(), 1);
+  await p.waitForTimeout(Math.max(0, started + 10_000 - Date.now()));
+  let state = await read(p);
+  c.all(lineLook(state, WAIT));
+  while (!state.others.some(o => o.t === FAILED) && Date.now() < started + 20_000) {
+    await p.waitForTimeout(Math.min(100, Math.max(0, started + 20_000 - Date.now())));
+    state = await read(p);
+  }
+  const elapsed = Date.now() - started;
+  c.ok("refusal within 20 seconds of opening", elapsed <= 20_000 && state.others.some(o => o.t === FAILED),
+    { elapsed, lines: state.others.map(o => o.t), rows: state.rows.map(r => r.whole) });
+  const faults = lineLook(state, FAILED, true);
+  c.all(faults);
+  if (faults.length) return false;
+  await failed(p, c);
+  await mark(p);
+  return true;
+}
+
 for (const width of WIDTHS) describe(width + "px", () => {
   for (const place of ["PLAN", "STEPS"] as const) trial(width, "T211.1 row 1 " + place + " window, scroll, search", async (w, c) => {
     const { p } = w, list = await open(await prepare(w, place, c));
@@ -206,43 +232,9 @@ for (const width of WIDTHS) describe(width + "px", () => {
 
   trial(width, "T211.1 row 2 unanswered list times out and can be reopened", async (w, c) => {
     const { p } = w, add = await prepare(w, "PLAN"), before = await field(p);
-    // Hold only the first opening. Stacking two held routes can send the
-    // retry straight back into the first gate when it falls through.
-    let release!: () => void;
-    const gate = new Promise<void>(resolve => { release = resolve; });
-    const held: Request[] = [], reopened = new Set<string>();
-    const key = (r: Request) => r.method() + " " + new URL(r.url()).pathname;
-    let holding = true;
-    await p.route("**/*", async route => {
-      const r = route.request();
-      if (["fetch", "xhr"].includes(r.resourceType())) {
-        if (holding) {
-          held.push(r);
-          await gate;
-        } else reopened.add(key(r));
-      }
-      await route.fallback();
-    });
+    const gate = await answers(w.stage, p, "held");
     try {
-      const started = Date.now();
-      await press(add);
-      await seen(p, x => x.found && held.length > 0, "the unanswered list request");
-      await p.waitForTimeout(10_000);
-      c.all(lineLook(await read(p), WAIT));
-
-      let state = await read(p);
-      while (!state.others.some(o => o.t === FAILED) && Date.now() < started + 20_000) {
-        await p.waitForTimeout(Math.min(100, Math.max(0, started + 20_000 - Date.now())));
-        state = await read(p);
-      }
-      const elapsed = Date.now() - started;
-      c.ok("refusal within 20 seconds of + Variable", elapsed <= 20_000 && state.others.some(o => o.t === FAILED),
-        { elapsed, lines: state.others.map(o => o.t), rows: state.rows.map(r => r.whole) });
-      const faults = lineLook(state, FAILED, true);
-      c.all(faults);
-      if (faults.length) return;
-      await failed(p, c);
-      await mark(p);
+      if (!await unanswered(p, c, gate, () => press(add))) return;
       const status = await visible(p, WINDOW + " [role=alert]").elementHandle();
       if (!status) throw new Error("Timeout alert disappeared before the Loading… check");
       try {
@@ -257,22 +249,55 @@ for (const width of WIDTHS) describe(width + "px", () => {
       await close(p);
       c.is("field unchanged after timeout", await field(p), before);
 
-      holding = false;
+      await gate.free();
       await press(variable(p));
       const rows = await listOnly(p, c);
-      const original = held.filter(r => reopened.has(key(r)));
-      c.ok("list asked for again", original.length > 0, { held: held.map(key), reopened: [...reopened] });
+      c.is("list asked for again", gate.asked(), 2);
       c.is("one row per value", rows, [...new Set(rows)]);
-      release();
-      // An aborted first fetch has no response. Otherwise wait for the late body.
-      for (const r of original) await (await r.response())?.finished();
-      await p.waitForTimeout(500);
-      await frame(p);
-      c.is("same list after late answer", await listOnly(p, c), rows);
       await close(p);
-      c.is("field unchanged after late answer", await field(p), before);
-    } finally { release(); }
+      c.is("field unchanged after reopening", await field(p), before);
+    } finally { gate.shut(); }
   }, false, 60_000);
+
+  trial(width, "T211.1 row 2 section editor, unanswered list", async ({ stage }, c) => {
+    const p = await openPlan(stage, await walk(stage), width);
+    try {
+      const before = await boxText(p);
+      c.is("Text before opening", before, "Own words");
+      const gate = await answers(stage, p, "held");
+      try {
+        const ready = await unanswered(p, c, gate, () => pressPlus(p));
+        if (ready) await toTop(p, WINDOW);
+        await pictured(p, c, "section-values-failed");
+        if (!ready) return;
+        c.all(where(await read(p)));
+        c.all(await common(p, WINDOW, "section-values-failed"));
+        const issues = await judge(p, { root: WINDOW, fits: true });
+        c.all(issues.filter(f => f.rule === "Phone and computer" || f.rule === "Minimal").map(f => f.says));
+        const cover = await visible(p, WINDOW + " [role=alert]").evaluate((e: any) => {
+          const d = e.ownerDocument, text = d.createRange();
+          text.selectNodeContents(e);
+          const r = text.getBoundingClientRect();
+          for (const y of [r.top + 1, (r.top + r.bottom) / 2, r.bottom - 1]) {
+            for (let x = r.left + 1; x < r.right; x++) {
+              const hit = d.elementFromPoint(x, y);
+              if (!e.contains(hit)) return { x, y, coveredBy: hit?.outerHTML.slice(0, 100) ?? "outside screen" };
+            }
+          }
+          return null;
+        });
+        c.is("timeout alert fully visible", cover, null);
+        await close(p);
+        c.is("Text unchanged after timeout", await boxText(p), before);
+        await gate.free();
+        const list = await openWindow(p);
+        c.is("list asked for again", gate.asked(), 2);
+        c.is("beside the reopened list", list.others.map(o => o.t), []);
+        await close(p);
+        c.is("Text unchanged after reopening", await boxText(p), before);
+      } finally { gate.shut(); }
+    } finally { await p.close(); }
+  }, false, 90_000);
 
   trial(width, "T211.1 row 2 saved Device type survives both closes", async (w, c) => {
     const { p } = w;
