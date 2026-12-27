@@ -204,7 +204,7 @@ ${builder ? `    var draft = state;
     });
     var scale = document.createElement('footer');
     scale.textContent = '0 s – ' + total + ' s';
-    strip.appendChild(scale);` : `var strip = document.createElement('div');
+` : `var strip = document.createElement('div');
     strip.className = 'lg-l5-strip';
     strip.style.minWidth = total * (String(total).length + 5) + 'ch';
     rows.forEach(function (timing, index) {
@@ -247,12 +247,26 @@ ${builder ? `    var draft = state;
       scale.appendChild(time);
     }
     strip.appendChild(scale);`}
-${builder ? `    var editor = host.querySelector('[data-part-start]');
+${builder ? `    host.rowObserver?.disconnect();
+    var editor = host.querySelector('[data-part-start]');
     var current = strip.querySelector('[aria-current="true"]');
     if (editor && current) current.appendChild(editor);
 ` : ""}    host.textContent = '';
     host.appendChild(strip);
-${builder ? "    window.__LG_INSPECTOR__?.renderTimingErrors?.();\n" : ""}    drawn = { key: key, strip: strip };
+${builder ? `    host.appendChild(scale);
+    window.__LG_INSPECTOR__?.renderTimingErrors?.();
+    // The editor and its refusal expand the viewport beyond six ordinary rows.
+    if (current && typeof ResizeObserver !== 'undefined') {
+      host.rowObserver = new ResizeObserver(function () {
+        if (!current.offsetHeight) return;
+        strip.style.setProperty('--timing-extra', 'calc(' + current.offsetHeight + 'px - var(--timing-row))');
+        var top = current.getBoundingClientRect().top - strip.getBoundingClientRect().top;
+        if (top < 0) strip.scrollTop += top;
+        else if (top + current.offsetHeight > strip.clientHeight) strip.scrollTop += top + current.offsetHeight - strip.clientHeight;
+      });
+      host.rowObserver.observe(current);
+    }
+` : ""}    drawn = { key: key, strip: strip };
   }
 
   function redraw() {
