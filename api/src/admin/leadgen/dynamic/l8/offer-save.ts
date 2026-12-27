@@ -74,10 +74,17 @@ export const offerSave = String.raw`
     if (full) full.remove();
   }
 
+  function matchesSent(saved, sent, fields) {
+    return saved && fields.every(function (key) {
+      return sent[key] === undefined || saved[key] === sent[key];
+    });
+  }
+
   function complete(saved, press) {
     return saved && saved.id === offerId && typeof saved.name === 'string' && ['stripe','paypro'].includes(saved.provider) &&
       ['live','test'].includes(saved.mode) && ['active','archived'].includes(saved.status) &&
       saved.settings && saved.settings.currency && saved.settings.currency.code && saved.codes && Array.isArray(saved.codes.items) &&
+      matchesSent(saved.payment_settings, press.offer.payment_settings, ['identity', 'plan_source', 'app_api_base']) &&
       ['products', 'price_lists'].every(function (key) {
         var rows = saved[key], sent = press.offer[key], ids = new Set(), keys = new Set();
         return Array.isArray(rows) && rows.length === sent.length && rows.every(function (item, i) {
@@ -85,8 +92,15 @@ export const offerSave = String.raw`
           ids.add(item.id);
           keys.add(item.key);
           if (sent[i].id && sent[i].id !== item.id) return false;
-          return key === 'products' ? item.interval && item.interval.unit && Number.isInteger(item.regular_cents)
-            : Array.isArray(item.items);
+          if (key === 'price_lists') return Array.isArray(item.items);
+          var product = sent[i];
+          if (!Number.isInteger(item.regular_cents) ||
+              !matchesSent(item, product, ['regular_cents', 'first_cents', 'trial_days', 'provider_ref', 'app_plan_id', 'addon_route']) ||
+              !matchesSent(item.interval, product.interval, ['unit', 'count'])) return false;
+          if (product.renews_into === undefined) return true;
+          // New products get permanent keys in submission order, as in savedKeys.
+          var target = sent.findIndex(function (p) { return p.key === product.renews_into; });
+          return target >= 0 && rows[target] && item.renews_into === rows[target].key;
         });
       });
   }
@@ -105,7 +119,9 @@ export const offerSave = String.raw`
         if (!complete(saved, press)) return unsure;
         var productAliases = savedKeys('[data-l8-product]', saved.products, function (row, product) {
           priceLine(row, product, saved);
-          field(row, 'addon_route').options[0].disabled = !!product.addon_route;
+          var route = field(row, 'addon_route');
+          if (!route.value) route.value = product.addon_route || '';
+          route.options[0].disabled = !!product.addon_route;
           all(row, '[data-l8-payment-text]').forEach(function (input) {
             input.setAttribute('data-l8-payment-text', product[input.name] === undefined ? '' : 'saved');
           });
