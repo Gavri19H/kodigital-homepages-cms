@@ -5303,7 +5303,7 @@ ${inspectorHost ? `    if (el.hasAttribute('data-footer-social-add')) { addSocia
           // A sure answer: nothing is left to repeat. Refused as changed elsewhere, the old tag stays, so it is refused again.
           site.unsure = null;
           site.refused = res.status === 412;
-          siteLine(site, site.refused ? '${CHANGED_ELSEWHERE}' : '');
+          siteLine(site, site.refused ? '${CHANGED_ELSEWHERE}' : (site.sentOn && !res.ok) ? 'Save not confirmed. Try again.' : '');
           if (site.refused) { site.sentOn = null; return; }` : ""}
           if (res.ok) {${publish && inspectorHost ? `
             site.etag = res.tag;
@@ -5362,8 +5362,8 @@ ${inspectorHost ? `    if (el.hasAttribute('data-footer-social-add')) { addSocia
           confirm: 'Turn off', cancel: 'Cancel'
         }).then(function (yes) {
         if (!yes || ${publish ? "publishBusy" : "el.disabled"} || saveWaits()) { return; }${publish ? "\n        publishBusy = true;" : ""}${publish && inspectorHost ? `
-        // Turned off now: a Save nobody confirmed must never be repeated after it.
-        if (site.unsure) { site.unsure = null; siteLine(site, ''); }` : ""}
+        // Turned off now: a Save nobody confirmed must never be repeated after it. Its line stays until the answer is sure.
+        site.unsure = null;` : ""}
         // P8-6 N8 class sweep: third fire-and-forget reload. Its sibling (the
         // PUT above) reports both outcomes; this DELETE reported neither, so a
         // refused deactivation looked exactly like a successful one - on the
@@ -5382,7 +5382,7 @@ ${inspectorHost ? `    if (el.hasAttribute('data-footer-social-add')) { addSocia
             return;
           }
           // The browser may ask about unsaved edits and stay on this page: it shows the site as off then too.
-          el.disabled = false;${publish && inspectorHost ? "\n          site.sentOn = null;" : ""}${publish ? `
+          el.disabled = false;${publish && inspectorHost ? "\n          site.sentOn = null;\n          var line = site.row.querySelector('[data-site-line]');\n          if (line && line.textContent === 'Save not confirmed. Try again.') { siteLine(site, ''); }" : ""}${publish ? `
           publishBusy = false;
           publishSites[siteId].toggle.checked = false;
           acceptSiteActivation(siteId, { enabled: false, slug: publishSites[siteId].slug, preview_url: publishSites[siteId].link.getAttribute('href') });
@@ -8396,7 +8396,7 @@ const publishControlsScript = (inspectorHost: boolean): string => String.raw`
   function hasSiteActivationDraft() {
     return Object.keys(publishSites || {}).some(function (id) {
       var site = publishSites[id];
-      return ${inspectorHost ? "site.unsure || " : ""}site.toggle.checked !== site.enabled || (site.address.value !== site.slug && site.address.value.trim() !== site.slug);
+      return ${inspectorHost ? "site.unsure || site.sentOn || " : ""}site.toggle.checked !== site.enabled || (site.address.value !== site.slug && site.address.value.trim() !== site.slug);
     });
   }
 
