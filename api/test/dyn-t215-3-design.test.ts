@@ -143,7 +143,7 @@ function plant(what, o) {
     nameCut: () => css(nameAt(o), "display:inline-block;width:20px;overflow:hidden"), nameShort: () => css(nameAt(o), "display:inline-block;flex:none;width:40px;overflow:hidden"),
     title: () => { const e = nameAt(o)?.closest("[title]"); if (!e) return false; const t = e.title; e.title = "W"; window.__undo = () => e.title = t; return true; },
     lineOnce: () => add(ln, el("div", o.line)), lineBack: () => add(re, el("div", o.line, "color:#c0392b")), lineBlack: () => css(ln, "color:#1a1f36 !important"), lineGround: () => css(ln, "background:#1a1f36 !important"),
-    lineRows: () => css(ln, "display:block;width:70px !important"), lineTight: () => css(ln, "display:block;padding:0 !important;margin:0 !important;background:#fff") }[what] || (() => false))();
+    lineRows: () => css(ln, "display:block;width:70px !important"), lineTight: () => css(ln, "display:block;line-height:1 !important;padding:0 !important;margin:0 !important;background:#fff") }[what] || (() => false))();
 }
 `;
 const run = (p, call: string, o: object) => p.evaluate(`(() => { const PC = "${PC}"; ${LIB}; const o = ${JSON.stringify(o)}; return ${call}; })()`);
@@ -174,6 +174,9 @@ function screens(width: number) {
   const at = (root: string) => `[data-t215="${root}"]`;
   const VIS = `const vis = q => [...document.querySelectorAll(q)].filter(e => e.checkVisibility() && e.getBoundingClientRect().height > 1), round = l => { let b = l[0]; while (b && !l.every(x => b.contains(x))) b = b.parentElement; return b; };`;
 
+  /** The numbers behind the helper's "stands past the edge": the thing's box and the box it leaves. */
+  const told = async (root: string, says: string) => { const t = /stands past the edge: (.+)$/.exec(says)?.[1]; return !t ? says : says + await me.p.evaluate(`(() => { const R = document.querySelector(${JSON.stringify(root)}), e = [...R.querySelectorAll("*")].find(x => x.checkVisibility() && x.textContent.trim() === ${JSON.stringify(t)}); if (!e) return ""; const a = e.getBoundingClientRect(), b = R.getBoundingClientRect(), n = v => Math.round(v * 10) / 10; return " (it " + n(a.left) + " to " + n(a.right) + ", its box " + n(b.left) + " to " + n(b.right) + ", window " + innerWidth + ")"; })()`); };
+
   // ---- the overlay
   const opt = (screen: string) => ({ screen, width, name: screen === "preview-long" ? LONG : "Welcome", long: screen === "preview-long", line: LINE, wordy: WORDY });
   async function pages(screen: string): Promise<Finding[]> {
@@ -197,7 +200,7 @@ function screens(width: number) {
   async function overlayCheck(screen: string): Promise<Finding[]> {
     const p = me.p, out: Finding[] = [...await run(p, "check(o)", opt(screen)), ...await pages(screen)];
     const bar = await run(p, `(() => { for (const e of document.querySelectorAll("[data-t215]")) e.removeAttribute("data-t215"); box()?.setAttribute("data-t215", "bar"); nameAt(o)?.setAttribute("data-t215", "name"); return !!box(); })()`, opt(screen));
-    if (bar) for (const f of await judge(p, { root: at("bar"), content: at("name"), ownList: "select" })) if (!out.some(x => x.says === f.says)) out.push({ rule: f.rule, says: `[judge] ${f.says}` });
+    if (bar) for (const f of await judge(p, { root: at("bar"), content: at("name"), ownList: "select" })) if (!out.some(x => x.says === f.says)) out.push({ rule: f.rule, says: `[judge] ${await told(at("bar"), f.says)}` });
     return out;
   }
   const push = async l => { if (!await l.count()) return false; await l.evaluate(e => { e.setAttribute("data-t215x", e.getAttribute("style") ?? ""); e.style.cssText += ";translate:900px 0 !important"; }); return true; };
@@ -232,19 +235,22 @@ function screens(width: number) {
     if (screen === "welcome-studio") {
       await mark("list", `${VIS} return round(vis("[data-outline-qid]"))`); await mark("panel", `${VIS} const t = vis("[data-insp-tab-btn]"); return t.length ? round(t).parentElement : null`);
       roots.push(["top bar", { root: "[data-studio-topbar]", content: "#lg-section-name" }], ["Layers", { root: at("list"), content: "[data-outline-row]" }]);
-      const l = await p.evaluate(`(() => { ${VIS} const b = q => { const e = vis(q).sort((a, c) => c.getBoundingClientRect().height * c.getBoundingClientRect().width - a.getBoundingClientRect().height * a.getBoundingClientRect().width)[0], r = e && e.getBoundingClientRect(); return r && { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; };
-        const bar = document.querySelector("[data-studio-topbar]"), names = [...bar.querySelectorAll("button, a, input, [role=button], summary")].filter(e => e.checkVisibility()).map(e => (e.getAttribute("aria-label") || e.textContent || e.title || "").trim());
+      const l = await p.evaluate(`(() => { ${VIS} const b = q => { const e = vis(q).sort((a, c) => c.getBoundingClientRect().height * c.getBoundingClientRect().width - a.getBoundingClientRect().height * a.getBoundingClientRect().width)[0]; if (!e) return; const a = e.getBoundingClientRect(), r = { left: a.left, right: a.right, top: a.top, bottom: a.bottom };
+          for (let x = e.parentElement; x && x !== document.body; x = x.parentElement) if (/hidden|clip/.test(getComputedStyle(x).overflow)) { const c = x.getBoundingClientRect(); r.left = Math.max(r.left, c.left); r.right = Math.min(r.right, c.right); r.top = Math.max(r.top, c.top); r.bottom = Math.min(r.bottom, c.bottom); } return r; };
+        const bar = document.querySelector("[data-studio-topbar]"), names = [...bar.querySelectorAll("button, a, input, [role=button], summary")].filter(e => e.checkVisibility()).flatMap(e => [e.getAttribute("aria-label"), e.textContent, e.title]).map(t => (t || "").trim()).filter(Boolean);
         return { list: b('${at("list")}'), phone: b("iframe"), panel: b('${at("panel")}'), names, name: !!vis("#lg-section-name").length, text: bar.innerText, pressed: vis("[aria-pressed=true], [aria-checked=true], [aria-selected=true]").map(e => e.textContent.trim()) }; })()`);
       const F = (says: string) => out.push({ rule: "Layout", says });
-      for (const [a, b] of [["list", "phone"], ["phone", "panel"]]) { if (!l[a] || !l[b]) { F(`${l[a] ? b : a} not found`); continue; } if (width > 900 ? l[a].right > l[b].left + 1 : l[a].bottom > l[b].top + 1) F(`the ${a} does not stand ${width > 900 ? "left of" : "above"} the ${b}`); }
+      for (const [a, b] of [["list", "phone"], ["phone", "panel"]]) { if (!l[a] || !l[b]) { F(`${l[a] ? b : a} not found`); continue; } if (width > 900 ? l[a].right > l[b].left + 1 : l[a].bottom > l[b].top + 1) F(`the ${a} does not stand ${width > 900 ? "left of" : "above"} the ${b}: ${JSON.stringify([l[a], l[b]])}`); }
       for (const [n, r] of [["Back", /Back|^‹/], ["Checks", /Check/], ["Preview", /Preview|^▶/], ["Save", /^Save/]] as [string, RegExp][]) if (!l.names.some(x => r.test(x))) F(`${n} does not stand in the top bar`);
       if (!l.name) F("the name does not stand in the top bar"); if (!/Active|Draft|Live|Saved/i.test(l.text)) F("no status in the top bar");
       if (!l.pressed.includes("Phone")) F(`the canvas does not open on Phone (picked: ${l.pressed.join(", ")})`);
-      if (l.panel) roots.push(["settings", { root: at("panel"), fits: true, panelSpacing: true }]);
-      const c = shown(p.locator("iframe")).first(), w = await c.count() ? (await look(c.contentFrame())).words : [], odd = w.filter(x => !PAGE.test(x)); if (!w.length) out.push({ rule: "Canvas", says: "no page read in the canvas" }); if (odd.length) out.push({ rule: "Canvas", says: `nothing picked, and the canvas shows ${odd.slice(0, 5).join(", ")}` });
-    } else if (screen === "gift-content") roots.push(["Content", { root: PANEL, fits: true, panelSpacing: true, tabs: TABS, tabsAt: "[data-insp-tab-btn]" }]);
+      if (l.panel) roots.push(["settings", { root: at("panel"), fits: width > 900, panelSpacing: true }]);
+      const c = shown(p.locator("iframe")).first(), w = await c.count() ? (await look(c.contentFrame())).words : [], odd = w.filter(x => !PAGE.test(x) && x !== "Back"); if (w.includes("Back")) out.push({ rule: "Canvas", says: "the canvas of the first screen shows the layout's Back, Preview shows none" }); if (!w.length) out.push({ rule: "Canvas", says: "no page read in the canvas" }); if (odd.length) out.push({ rule: "Canvas", says: `nothing picked, and the canvas shows ${odd.slice(0, 5).join(", ")}` });
+    } else if (screen === "gift-content") roots.push(["Content", { root: PANEL, fits: width > 900, panelSpacing: true, tabs: TABS, tabsAt: "[data-insp-tab-btn]" }]);
     else roots.push(me.drawn ? ["menu", { root: at("menu") }] : ["Action", { root: ACTION }]);
-    for (const [n, r] of roots) for (const f of await judge(p, r)) out.push({ rule: f.rule, says: `${n}: ${f.says}` });
+    for (const [n, r] of roots) for (const f of await judge(p, r)) out.push({ rule: f.rule, says: `${n}: ${await told(r.root, f.says)}` });
+    // At 390 the panel stands below the canvas: the limit is its height (844), not the window's end.
+    const tall = width > 900 || screen === "gift-action" ? 0 : await p.evaluate(`document.querySelector(${JSON.stringify(screen === "gift-content" ? PANEL : at("panel"))})?.scrollHeight ?? 0`); if (tall > 844) out.push({ rule: "Minimal", says: `the settings are ${tall} px high, more than 844` });
     if (screen === "gift-content") out.push(...twice(await labels(p, PANEL)));
     return out;
   }
@@ -254,15 +260,16 @@ function screens(width: number) {
     "One place": ["a setting's name twice", `const e = vis(ROOT + " :is(label, legend, summary, .form-label)").find(x => [...x.childNodes].some(n => n.nodeType === 3 && n.data.trim())), c = e.cloneNode(true); e.after(c); window.__undo = () => c.remove()`],
     Words: ["two sentences of 16 words", `const c = document.createElement("p"); c.textContent = ${JSON.stringify(WORDY + ". " + WORDY + ".")}; vis(ROOT)[0].append(c); window.__undo = () => c.remove()`],
     Controls: ["the browser's own slider", `const c = document.createElement("input"); c.type = "range"; vis(ROOT)[0].append(c); window.__undo = () => c.remove()`],
-    Look: ["words in pink on yellow, 17 px", `css(vis(ROOT + " :is(button, label, [role=option], select, span)").find(x => x.textContent.trim()), "color:#ff00aa !important;font-size:17px !important;background:#ffee00 !important")`],
+    Look: ["words in pink on yellow, 17 px", `css(vis(ROOT + " :is(button, label, [role=option], select, span)").find(x => x.textContent.trim().length > 3), "color:#ff00aa !important;font-size:17px !important;background:#ffee00 !important")`],
     Minimal: ["3000 px more in it", `const c = document.createElement("div"); c.style.cssText = "height:3000px;width:10px;background:#fff"; vis(ROOT)[0].append(c); window.__undo = () => c.remove()`],
     [PC]: ["words cut at 14 px", `css(vis(ROOT + " :is(button, label, [role=option])").find(x => x.textContent.trim().length > 3), "display:block !important;width:14px !important;min-width:0 !important;max-width:14px !important;overflow:hidden !important;white-space:nowrap !important")`],
   };
+  const PAST: [string, string] = ["the list pushed 400 px to the right", `css(vis(ROOT + " :is(select, button, [role=combobox], [role=option])")[0], "position:relative !important;left:400px !important")`], faultOf = (screen: string, rule: string) => screen === "gift-action" && rule === PC ? PAST : USED_FAULT[rule];
   const canvas = () => shown(me.p.locator("iframe")).first();
   async function plantUsed(screen: string, rule: string): Promise<boolean> {
     if (rule === "Canvas") return await canvas().count() ? canvas().contentFrame().locator("body").evaluate(write) : false;
     const root = screen === "welcome-studio" ? rule === "Minimal" ? at("panel") : "[data-studio-topbar]" : screen === "gift-content" ? PANEL : me.drawn ? at("menu") : ACTION;
-    return me.p.evaluate(`(() => { ${VIS} const ROOT = ${JSON.stringify(root)}, css = (e, t) => { const was = e.getAttribute("style"); e.style.cssText += ";" + t; window.__undo = () => was === null ? e.removeAttribute("style") : e.setAttribute("style", was); }; try { ${USED_FAULT[rule][1]}; return true; } catch { return false; } })()`);
+    return me.p.evaluate(`(() => { ${VIS} const ROOT = ${JSON.stringify(root)}, css = (e, t) => { const was = e.getAttribute("style"); e.style.cssText += ";" + t; window.__undo = () => was === null ? e.removeAttribute("style") : e.setAttribute("style", was); }; try { ${faultOf(screen, rule)[1]}; return true; } catch { return false; } })()`);
   }
   async function openUsed(screen: string) {
     if (screen === "gift-content") await me.pick();
@@ -286,7 +293,7 @@ function screens(width: number) {
       res.all.push(...await check());
     } catch (e) { res.fail = `${screen} did not open: ${String(e.message ?? e).slice(0, 300)}`; if (me) await shot(me.p, `${screen}-${width}`).catch(() => {}); return res; }
     finally { res.notes = notes.slice(from); }
-    const list: [string, string, string][] = old ? [...PREVIEW.flatMap(r => FAULTS[r].map(([k, t]) => [r, k, t] as [string, string, string])), ...MORE[screen]] : RULES[screen].map(r => [r, r, USED_FAULT[r][0]]);
+    const list: [string, string, string][] = old ? [...PREVIEW.flatMap(r => FAULTS[r].map(([k, t]) => [r, k, t] as [string, string, string])), ...MORE[screen]] : RULES[screen].map(r => [r, r, faultOf(screen, r)[0]]);
     for (const [rule, key, what] of list) {
       const bad = res.bad[rule] ??= [];
       try {
