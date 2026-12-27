@@ -30,7 +30,7 @@ for (const width of [1280, 390]) describe(`T133 refused ${width}px`, () => {
   if (width === 1280) it("T133 case B2 (S0-0579) five named pages in two versions: the first three and 2 more, a long name ends in … with its whole name as title", T, async () => {
     w = await startWorld(width, { versions: true, pages: 5 }); const page = w.page; w.kit.database.prepare("UPDATE leadgen_funnel_pages SET name = ? WHERE name = 'Harvest and garden 2'").run(LONG); await enter(w); await ask();
     const t = await until(page, () => js<string>(page, `T133.text(${D})`), x => /2 more/.test(x), 5000); expect(t).toMatch(/Winter.*M{5,}.*Harvest and garden 3.*and 2 more/); expect(t, "the other named pages are only counted").not.toMatch(/Harvest and garden 5|Spring/);
-    expect(t).toMatch(/2 versions/); expect(t, "pages without a name are counted as before").toMatch(/\b5 pages\b/);
+    expect(t).toMatch(/2 versions/); expect(t, "the pages of both versions, all of them go").toMatch(/\b6 pages\b/); expect(t, "pages without a name are counted apart").toMatch(/\b1 without a name\b/);
     const long = await js<{ dots: boolean; inside: boolean }[]>(page, `T133.q("[title]", ${D}).filter(e => e.title === ${JSON.stringify(LONG)}).map(e => { const a = T133.box(e), b = T133.box(${D}); return { dots: /…$/.test(e.innerText.trim()) || getComputedStyle(e).textOverflow === "ellipsis" && e.scrollWidth > e.clientWidth, inside: a.left >= b.left && a.right <= b.right }; })`);
     expect(long, "the long name, with its whole name as title; there stands: " + t).toEqual([{ dots: true, inside: true }]);
   });

@@ -148,7 +148,8 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/silent-${width}.png` });
     await context.route("**/api/admin/leadgen/quotes/*/routing-rules", route => route.abort());
     await press("Second way");
-    await page.getByText("No answer from the server. Nothing was deleted. Try again.").waitFor();
+    await guard().getByText("Its rules couldn’t be read. Try again.").waitFor(); // T133: the question opens and offers no Delete
+    expect(await guard().getByRole("button", { name: "Delete for good" }).count()).toBe(0);
     expect(funnels()).toEqual(["Harbour funnel", "Second way"]);
   });
 
