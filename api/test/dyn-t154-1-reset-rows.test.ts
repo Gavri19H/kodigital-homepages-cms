@@ -1,7 +1,7 @@
 // T154.1: Reset to inherited on a version with its own colours takes back only what that version changed.
 import { afterEach, describe, it } from "vitest";
 import { js, quiet, shot } from "./helpers/dyn-t121-themes";
-import { FUNNEL, OWN, RESETS, add, clickReset, clickSave, closeBox, dot, dotComes, off, on, openMenu, plant, reads, startVersion, stored, style, take, undoStyle, verdict, type World } from "./helpers/dyn-t154-version";
+import { FUNNEL, OWN, RESETS, add, changed, clickReset, clickSave, closeBox, dot, dotComes, off, on, openMenu, plant, reads, startVersion, stored, style, take, undoStyle, verdict, type World } from "./helpers/dyn-t154-version";
 
 let w: World;
 afterEach(async () => { await w?.close(); });
@@ -12,7 +12,7 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
   for (const [name, says] of [["Accent", "is #a05234"], ["Soft fill", "is Base design"]] as const) it(`T154.1 row 1 ${width} ${name} without an own value: Reset is off`, T, async () => {
     w = await startVersion(width); const page = w.page, row = `T154.1 row 1 ${width} ${name}`, F: string[] = [], was = stored(w), from = w.writes.length;
     const value = () => name === "Accent" ? reads(page, "Accent", FUNNEL.accent, null) : reads(page, "Soft fill", null, /base design/i);
-    const kept = async () => [...(await value()), ...(stored(w) === was ? [] : [`the store changed from ${was} to ${stored(w)}`])];
+    const kept = async () => [...(await value()), ...changed(w, was)];
     const sent = async () => w.writes.slice(from).map(x => `sent: ${x.method} ${x.path} ${JSON.stringify(x.body)?.slice(0, 300)}`);
     const lit = async () => await dot(page) ? ["the orange dot is on"] : [];
     F.push(...(await kept()).map(x => `as it opens: ${x}`), ...(await lit()).map(x => `as it opens: ${x}`));
@@ -33,12 +33,18 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
     await quiet(w); F.push(...(await sent()).map(x => `before Save ${x}`)); const n = w.writes.length;
     await clickSave(page); await quiet(w); F.push(...(await sent()).slice(n - from).map(x => `at Save ${x}`), ...(await kept()).map(x => `after Save: ${x}`), ...(await lit()).map(x => `after Save: ${x}`)); await shot(page, `t154-row1-${name.replace(" ", "-")}-saved`);
     F.push(...await plant(row, "a write to the CMS", () => js(page, `fetch("/admin/api/leadgen/t154-planted", { method: "PUT", body: "{}" }).then(r => r.status, () => 0)`), async () => {}, sent));
+    F.push(...await plant(row, "A's main version gets a colour of its own", async () => w.kit.database.prepare("UPDATE leadgen_funnel_variants SET frame_overrides_json = '{\"theme\":{\"palette\":{\"error\":\"accent\"}}}' WHERE public_id = ?").run(w.mainA), async () => {}, async () => changed(w, was)));
     verdict(F);
+  });
+
+  it(`T154.1 row 1 ${width} control: Save with nothing touched sends nothing`, T, async () => {
+    w = await startVersion(width); const was = stored(w), from = w.writes.length; await clickSave(w.page); await quiet(w);
+    verdict([...w.writes.slice(from).map(x => `sent: ${x.method} ${x.path} ${JSON.stringify(x.body)?.slice(0, 300)}`), ...changed(w, was), ...(await dot(w.page) ? ["the orange dot is on"] : [])]);
   });
 
   it(`T154.1 row 2 ${width} Page of this version: Reset takes back Page alone`, T, async () => {
     w = await startVersion(width); const page = w.page, row = `T154.1 row 2 ${width}`, F: string[] = [], was = stored(w), from = w.writes.length;
-    const border = () => reads(page, "Border", null, /success/i), sent = async () => [...w.writes.slice(from).map(x => `sent: ${x.method} ${x.path} ${JSON.stringify(x.body)?.slice(0, 300)}`), ...(stored(w) === was ? [] : [`the store changed from ${was} to ${stored(w)}`])];
+    const border = () => reads(page, "Border", null, /success/i), sent = async () => [...w.writes.slice(from).map(x => `sent: ${x.method} ${x.path} ${JSON.stringify(x.body)?.slice(0, 300)}`), ...changed(w, was)];
     F.push(...[...await reads(page, "Page", OWN.page, null), ...await border(), ...(await dot(page) ? ["the orange dot is on"] : [])].map(x => `as it opens: ${x}`));
     F.push(...await plant(row, "another colour in Page's spot", () => style(page, spotOf("Page", "top"), { "background-color": "#123456" }), () => undoStyle(page), () => reads(page, "Page", OWN.page, null)));
     await openMenu(page, "Page"); await shot(page, "t154-row2-open"); F.push(...(await on(page)).map(x => `Reset in Page: ${x}`));

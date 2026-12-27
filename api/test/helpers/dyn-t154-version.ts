@@ -23,12 +23,15 @@ export async function startVersion(width: number): Promise<World> {
 }
 const versions = (w: World) => w.kit.database.prepare("SELECT public_id, frame_overrides_json FROM leadgen_funnel_variants ORDER BY id").all() as { public_id: string; frame_overrides_json: string | null }[];
 /** Everything the store holds of the colours: both funnels and every version. */
-export const stored = (w: World) => j({ "Funnel A": w.raw(w.a), Birch: w.raw(w.b), versions: versions(w) });
+export const stored = (w: World): Obj => ({ "Funnel A": sorted(JSON.parse(w.raw(w.a) || "{}")), Birch: sorted(JSON.parse(w.raw(w.b) || "{}")), ...Object.fromEntries(versions(w).map(v => [v.public_id === w.mainA ? "A's main version" : v.public_id === w.second ? "A's second version" : "Birch's version", sorted(JSON.parse(v.frame_overrides_json || "{}"))])) });
+/** The same values in another order are the same. */
+const sorted = (x: unknown): unknown => x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a < b ? -1 : 1).map(([k, v]) => [k, sorted(v)])) : x;
+export const changed = (w: World, was: Obj): string[] => Object.entries(stored(w)).filter(([k, v]) => j(v) !== j(was[k])).map(([k, v]) => `the store changed, ${k}: from ${j(was[k])} to ${j(v)}`);
 /** The large grounds in the phone. */
 export const grounds = (page: Page) => js<string[]>(page, `(() => { const D = T121.at("frame")?.contentDocument; if (!D || !D.body) return []; const W = D.defaultView; return [...new Set([D.documentElement, ...D.querySelectorAll("body, body *")].filter(e => { const r = e.getBoundingClientRect(); return r.width * r.height > W.innerWidth * W.innerHeight * 0.3; }).map(e => T121.hex(W.getComputedStyle(e).backgroundColor)).filter(Boolean))]; })()`);
 
 /** The small orange dot of unsaved changes at the top of the editor: its place, or null. */
-export const DOT = `(() => { const orange = c => { const m = c.match(/[\\d.]+/g) || []; return m[3] !== "0" && +m[0] > 200 && +m[1] > 90 && +m[1] < 190 && +m[2] < 100; };
+export const DOT = `(() => { const orange = c => { const m = c.match(/[\\d.]+/g) || []; return m[3] !== "0" && +m[0] > 150 && +m[1] > +m[0] * 0.4 && +m[1] < +m[0] * 0.82 && +m[2] < +m[0] * 0.45; };
   for (const e of T121.q("body *")) { const r = e.getBoundingClientRect(); if (r.top + scrollY > 110 || T121.at("col")?.contains(e)) continue; if (r.width <= 12 && r.height <= 12 && !T121.text(e) && orange(getComputedStyle(e).backgroundColor)) return { left: r.left, right: r.right, y: r.top + r.height / 2 };
     for (const p of ["::before", "::after"]) { const s = getComputedStyle(e, p); if (s.content !== "none" && parseFloat(s.width) <= 12 && orange(s.backgroundColor)) return { left: r.right, right: r.right, y: r.top + r.height / 2 }; } } return null; })()`;
 export const dot = async (page: Page) => !!await js(page, DOT);

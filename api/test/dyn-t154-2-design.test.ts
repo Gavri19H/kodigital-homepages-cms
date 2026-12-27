@@ -9,7 +9,9 @@ let w: World;
 afterEach(async () => { await w?.close(); });
 const T = { timeout: 420_000 };
 const FIVE = ["Screens", "Look", "Logic", "Data", "Launch"], COMMON = COLOURS.filter(c => c[2]).map(c => c[1]), REST = COLOURS.filter(c => !c[2]).map(c => c[1]);
-const COL = "[data-t121=col]", MENU = "[data-t121=menu]", ALL = "[data-t154=all]";
+const COL = "[data-t121=col]", MENU = "[data-t121=menu]", ALL = "[data-t154=all]", MINE = "[data-t121-content]";
+/** DESIGN.md: the canvas has dots #D4DAE4 every 14 px. The helper calls them a colour run; true only when no other box has one. */
+const DOTS = `(() => { const L = T121.q("*", document.querySelector("[data-t154=all]")).filter(e => /gradient/.test(getComputedStyle(e).backgroundImage) && !e.matches("select")); return L.length === 1 && L[0].contains(T121.at("frame")) && /212, 218, 228/.test(getComputedStyle(L[0]).backgroundImage) && getComputedStyle(L[0]).backgroundSize.startsWith("14px"); })()`;
 interface Check { rule: string; what: string; read: () => Promise<string[]>; put: () => Promise<unknown>; undo: () => Promise<unknown> }
 
 /** The funnel editor's bar: its things by their spoken or painted names, and the five tabs. */
@@ -73,7 +75,7 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
     const F: string[] = [], say = (rule: string, what: string) => F.push(`Design ${rule} ${screen} ${width}: ${what}`);
     await page.mouse.move(2, 2); await page.waitForTimeout(200); await picture(page, screen).catch(e => say("Look", `picture: ${(e as Error).message.split("\n")[0]}`));
     const first: string[][] = []; for (const c of checks) { const r = await c.read(); first.push(r); for (const x of r) if (!F.some(f => f.endsWith(": " + x))) say(c.rule, x); }
-    await js(page, "T121.content()"); for (const f of await judge(page, region)) say(f.rule, f.says);
+    await js(page, "T121.content()"); const dots = await js<boolean>(page, DOTS); for (const f of await judge(page, region)) if (!(dots && f.says === "a colour run: div")) say(f.rule, f.says);
     let noticed = 0, all = 0; const miss = (rule: string, what: string) => F.push(`BREAK UNNOTICED ${rule} ${screen} ${width}: ${what}`);
     for (const [i, c] of checks.entries()) { all++; await c.put(); await page.waitForTimeout(60); const red = (await c.read()).find(x => !first[i]!.includes(x)); await c.undo(); if (red) { noticed++; noteBreak(c.rule, `${screen} ${width}: ${c.what}`, red); } else miss(c.rule, c.what); }
     const into = `document.querySelector(${j(region.root === ALL ? COL : region.root)})`, put = (html: string) => `(() => { const d = document.createElement("div"); d.innerHTML = ${j(html)}; const e = d.firstElementChild; e.id = "t154-plant"; ${into}.append(e); })()`, undo = `document.getElementById("t154-plant")?.remove()`;
@@ -82,16 +84,16 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
   }
   const names = (page: Page, where: "top" | "more"): Promise<string[]> => js<string[]>(page, `T121.allNames("${where}")`);
 
-  it(`Design all rules themes-phone ${width}`, T, async () => { const page = await start(); await js(page, "scrollTo(0, 0)"); verdict(await hold(page, "themes-phone", { root: ALL }, [layout(page, width), ...bar(page, width), ...canvas(page)])); });
+  it(`Design all rules themes-phone ${width}`, T, async () => { const page = await start(); await js(page, "scrollTo(0, 0)"); verdict(await hold(page, "themes-phone", { root: ALL, content: MINE }, [layout(page, width), ...bar(page, width), ...canvas(page)])); });
 
-  it(`Design all rules themes-version ${width}`, T, async () => { const page = await start(); await toStart(page); verdict(await hold(page, "themes-version", { root: COL }, settingsChecks(page, width))); });
+  it(`Design all rules themes-version ${width}`, T, async () => { const page = await start(); await toStart(page); verdict(await hold(page, "themes-version", { root: COL, content: MINE }, settingsChecks(page, width))); });
 
   it(`Design all rules themes-more ${width}`, T, async () => { const page = await start(); await fold(page, "more"); await js(page, `document.querySelector('[data-t121-head="more"]').scrollIntoView({ block: "center" })`); await page.waitForTimeout(250);
     const once = async () => { const top = await names(page, "top"), more = await names(page, "more"); return [...twice([...top, ...more]).map(f => f.says), ...REST.filter(c => !more.includes(c)).map(c => `${c} isn't under More colours: ${j(more)}`), ...COMMON.filter(c => !top.includes(c)).map(c => `${c} isn't above the folds: ${j(top)}`), ...more.filter(c => !REST.includes(c)).map(c => `${c} stands under More colours`)]; };
-    verdict(await hold(page, "themes-more", { root: COL }, [{ rule: "One place", what: "Brand's box a second time", read: once, put: () => js(page, `(() => { const [c, l] = T121.find("^Brand$", "more", "colour")[0], R = T121.rowBox(c, l), e = R.cloneNode(true); e.id = "t154-plant"; R.after(e); })()`), undo: () => take(page) }])); });
+    verdict(await hold(page, "themes-more", { root: COL, content: MINE }, [{ rule: "One place", what: "Brand's box a second time", read: once, put: () => js(page, `(() => { const [c, l] = T121.find("^Brand$", "more", "colour")[0], R = T121.rowBox(c, l), e = R.cloneNode(true); e.id = "t154-plant"; R.after(e); })()`), undo: () => take(page) }])); });
 
   for (const [screen, name] of [["themes-accent", "Accent"], ["themes-page", "Page"], ["themes-colour", "Soft fill"]] as const) it(`Design all rules ${screen} ${width}`, T, async () => {
-    const page = await start(); await openMenu(page, name); const F = await hold(page, screen, { root: MENU }, menuChecks(page, width, name));
+    const page = await start(); await openMenu(page, name); const F = await hold(page, screen, { root: MENU, content: MINE }, menuChecks(page, width, name));
     if (name === "Page") { // the state "changed, not saved": the dot stands behind the name, in the bar's row
       if (!await js(page, `${RESETS}.length > 0`)) { await closeBox(page); await openMenu(page, name); } await clickReset(page); await dotComes(page, 4000); await closeBox(page); await js(page, "scrollTo(0, 0)"); await places(page); await page.waitForTimeout(300); await picture(page, "themes-unsaved").catch(e => F.push(`Design Look themes-unsaved ${width}: ${(e as Error).message.split("\n")[0]}`));
       const read = () => js<string[]>(page, `(() => { const d = ${DOT}, t = ${TOP}.things, s = t.Save?.getBoundingClientRect(), b = t.Back?.getBoundingClientRect(); if (!d) return ["no orange dot after a change"]; if (!s || !b) return ["no Back or Save"]; const names = T121.q("header *, h1, h1 *, body *").filter(e => T121.own(e).length > 3 && ${j("Walk challenge (CMS build)")}.startsWith(T121.own(e).replace(/…$/, "").slice(0, 14)) && !e.closest("option") && e.getBoundingClientRect().top + scrollY < 110).map(e => { const g = document.createRange(); g.selectNodeContents(e); const r = g.getBoundingClientRect(), p = e.getBoundingClientRect(); return { left: r.left, right: Math.min(r.right, p.right), y: r.top + r.height / 2 }; }); const n = names[0]; if (!n) return ["no name in the top bar"]; return [...(d.left < n.right - 1 || d.left > n.right + 24 ? ["the dot stands at " + Math.round(d.left) + ", the name ends at " + Math.round(n.right)] : []), ...(Math.abs(d.y - n.y) > 5 ? ["the dot stands at height " + Math.round(d.y) + ", the name at " + Math.round(n.y)] : [])]; })()`);
