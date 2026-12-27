@@ -1,6 +1,7 @@
 import { SPAN_TOKEN_RE } from "../../../public/leadgen/dynamic/shared/variables";
 import { escapeHtml } from "../../templates/layout";
 import { STUDIO_COLOR, STUDIO_RADIUS } from "../studio-tokens";
+import { VALUE_NAMES } from "./value-names";
 
 const dialogId = "lg-dyn-var-picker";
 const pickerCss = `
@@ -64,7 +65,53 @@ export function classicPickerScript(script: string): string {
     .replace(answersHeading, classicAnswersHeading);
 }
 
-export function varPickerScript(searchIds = false, v2 = true): string {
+// Only with shortNames: what a row shows, and the line under the search box.
+const shortNameHelpers = `    var shortNames = ${JSON.stringify(VALUE_NAMES)};
+    function nameOf(item) { return shortNames[item.id] || item.label; }
+    function exampleOf(item) {
+      var text = item.example;
+      if (item.valueType === 'text' || !/\\.\\d{3}|e/i.test(text) || !isFinite(text)) return text;
+      return String(Number(Number(text).toFixed(2)));
+    }
+    function say(text, refused) {
+      status.setAttribute('role', refused ? 'alert' : 'status');
+      status.textContent = text;
+    }
+
+`;
+
+const longRow = `          if (item.screen) {
+            option.textContent = item.label;
+            var screen = document.createElement('span');
+            screen.className = 'var-screen';
+            screen.textContent = item.screen;
+            option.appendChild(screen);
+            if (item.example) option.title = item.example;
+          } else {
+            option.textContent = item.example ? item.label + ' \\u00b7 ' + item.example : item.label;
+          }
+`;
+const shortRow = `          option.setAttribute('data-dyn-var-id', item.id);
+          var example = exampleOf(item);
+          if (item.screen) {
+            [['var-name', nameOf(item)], ['var-screen', item.screen]].forEach(function (part) {
+              var span = document.createElement('span');
+              span.className = part[0];
+              span.textContent = part[1];
+              option.appendChild(span);
+            });
+            option.title = [nameOf(item), item.screen, example].filter(Boolean).join(' \\u00b7 ');
+          } else {
+            option.textContent = example ? nameOf(item) + ' \\u00b7 ' + example : nameOf(item);
+            option.title = option.textContent;
+          }
+`;
+
+/** shortNames: the names of value-names.ts in list and search, short examples and short words. */
+export function varPickerScript(searchIds = false, v2 = true, shortNames = false): string {
+  const name = shortNames ? "nameOf(item)" : "item.label";
+  const heading = `active.context.sectionId && group.group === 'Answers'
+          ? ${v2 ? answersHeading : classicAnswersHeading} : group.group`;
   return `(function () {
   function init() {
     if (document.getElementById('${dialogId}')) return;
@@ -92,7 +139,7 @@ export function varPickerScript(searchIds = false, v2 = true): string {
     var spanToken = ${SPAN_TOKEN_RE};
     var active = null;
 
-    function studioApi() {
+${shortNames ? shortNameHelpers : ""}    function studioApi() {
       var inspector = typeof window !== 'undefined' && window.__LG_INSPECTOR__;
       return inspector && inspector.studio;
     }
@@ -365,40 +412,30 @@ export function varPickerScript(searchIds = false, v2 = true): string {
       list.textContent = '';
 ${v2 ? localTokens : ""}      active.groups.forEach(function (group) {
         if (group.group === 'This moment' && !active.button.closest('[data-l11-plan]')) return;
-        var groupMatches = group.group.toLowerCase().indexOf(query) !== -1;
+${shortNames ? `        var heading = ${heading};
+` : ""}        var groupMatches = ${shortNames ? "heading" : "group.group"}.toLowerCase().indexOf(query) !== -1;
         var matches = group.items.filter(function (item) {
 ${v2 ? hiddenAnswerFilter : ""}          if (active.context.newSection && item.id.indexOf('answer:') === 0) return false;
           // A saved question may have moved below the text in the open draft.
           if (item.part && active.context.preceding && !active.context.preceding[item.part]) return false;
-          return groupMatches || ${searchIds ? "item.id.toLowerCase().indexOf(query) !== -1 || " : ""}item.label.toLowerCase().indexOf(query) !== -1 ||
+          return groupMatches || ${searchIds ? "item.id.toLowerCase().indexOf(query) !== -1 || " : ""}${name}.toLowerCase().indexOf(query) !== -1 ||
             (item.screen && item.screen.toLowerCase().indexOf(query) !== -1);
         });
         if (!matches.length) return;
         var section = document.createElement('fieldset');
         var legend = document.createElement('legend');
-        legend.textContent = active.context.sectionId && group.group === 'Answers'
-          ? ${v2 ? answersHeading : classicAnswersHeading} : group.group;
+        legend.textContent = ${shortNames ? "heading" : heading};
         section.appendChild(legend);
         matches.forEach(function (item) {
           var option = document.createElement('button');
           option.type = 'button';
           option.className = 'btn btn-secondary btn-sm';
-          if (item.screen) {
-            option.textContent = item.label;
-            var screen = document.createElement('span');
-            screen.className = 'var-screen';
-            screen.textContent = item.screen;
-            option.appendChild(screen);
-            if (item.example) option.title = item.example;
-          } else {
-            option.textContent = item.example ? item.label + ' \\u00b7 ' + item.example : item.label;
-          }
-          option.addEventListener('click', function () { insert(item); });
+${shortNames ? shortRow : longRow}          option.addEventListener('click', function () { insert(item); });
           section.appendChild(option);
         });
         list.appendChild(section);
       });
-      status.textContent = list.firstChild ? '' : 'No matching variables.';
+      ${shortNames ? "say(list.firstChild ? '' : 'No value found.')" : "status.textContent = list.firstChild ? '' : 'No matching variables.'"};
     }
 
     function loadGroups(url) {
@@ -447,7 +484,7 @@ ${v2 ? hiddenAnswerFilter : ""}          if (active.context.newSection && item.i
       search.value = '';
       list.textContent = '';
       note.hidden = !!(context.quoteId || context.sectionId);
-      status.textContent = 'Loading variables\\u2026';
+      ${shortNames ? "say('Loading\\u2026')" : "status.textContent = 'Loading variables\\u2026'"};
       button.setAttribute('aria-expanded', 'true');
       dialog.showModal();
       search.focus();
@@ -460,7 +497,7 @@ ${v2 ? initialTokens : ""}      var loading = loadGroups(context.url);
         updatePreview(field, groups, context);
         renderList();
       }).catch(function () {
-        if (active === state) status.textContent = 'Could not load variables. Close and reopen to retry.';
+        if (active === state) ${shortNames ? "say('Values not loaded. Close, then open again.', true)" : "status.textContent = 'Could not load variables. Close and reopen to retry.'"};
       });
     });
     document.addEventListener('change', function (event) {
@@ -507,3 +544,5 @@ ${v2 ? initialTokens : ""}      var loading = loadGroups(context.url);
 
 export const VAR_PICKER_SCRIPT = varPickerScript();
 export const CLASSIC_VAR_PICKER_SCRIPT = varPickerScript(false, false);
+/** The section editor's window (dynInspectorGroupsFor). ASCII, like the script it stands in for. */
+export const SHORT_VAR_PICKER_SCRIPT = varPickerScript(false, true, true);

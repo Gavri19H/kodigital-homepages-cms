@@ -66,6 +66,26 @@ body:has([data-builder] #lg-quote-editor)>dialog[data-lg-own-values] .btn-primar
 body:has([data-builder])>.lg-tpl2-tpl-menu button{border:0}
 body:has([data-builder])>:is(.lg-tpl2-tpl-menu,#lg-dyn-var-picker) button:hover{background:var(--a-tint)}
 body:has([data-builder])>#lg-dyn-var-picker input{font:400 13px/1.45 var(--a-font);padding:7px 8px;border:1px solid var(--a-line);border-radius:8px}
+/* The section editor's value window. Its own style sheet (var-picker.ts) comes later on the page, so each rule names the body too. */
+body:has([data-builder-studio])>#lg-dyn-var-picker{background:white;border:1px solid #D6DDE8;border-radius:9px}
+body:has([data-builder-studio])>#lg-dyn-var-picker h2{font:700 13px/1.45 var(--a-font)}
+body:has([data-builder-studio])>#lg-dyn-var-picker button{font:600 11.5px/1.45 var(--a-font);padding:5px 12px;border:1px solid var(--a-line);border-radius:7px}
+body:has([data-builder-studio])>#lg-dyn-var-picker [data-dyn-var-list] button{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--a-navy)}
+body:has([data-builder-studio])>#lg-dyn-var-picker [data-dyn-var-list] button:has(.var-screen){display:flex}
+body:has([data-builder-studio])>#lg-dyn-var-picker [data-dyn-var-list] button:hover{background:var(--a-tint)}
+body:has([data-builder-studio])>#lg-dyn-var-picker button>span{min-width:40px;overflow:hidden;text-overflow:ellipsis}
+body:has([data-builder-studio])>#lg-dyn-var-picker .var-screen{flex-shrink:1000;font-size:11.5px;font-weight:400}
+body:has([data-builder-studio])>#lg-dyn-var-picker fieldset{margin-top:10px}
+body:has([data-builder-studio])>#lg-dyn-var-picker legend{font:700 9.5px/1.45 var(--a-font);letter-spacing:.07em;text-transform:uppercase;color:var(--a-faint)}
+body:has([data-builder-studio])>#lg-dyn-var-picker :is(input,select){font:400 11.5px/1.45 var(--a-font);padding:6px 8px;color:var(--a-ink);background-color:white;border:1px solid #E1E6EE;border-radius:7px;box-shadow:none}
+body:has([data-builder-studio])>#lg-dyn-var-picker select{margin-top:3px;appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--a-faint) 50%),linear-gradient(135deg,var(--a-faint) 50%,transparent 50%);
+  background-position:calc(100% - 12px) 50%,calc(100% - 8px) 50%;background-repeat:no-repeat;background-size:4px 4px;padding-right:24px;text-overflow:ellipsis}
+body:has([data-builder-studio])>#lg-dyn-var-picker :focus-visible{outline:2px solid var(--a-navy);outline-offset:-2px}
+body:has([data-builder-studio])>#lg-dyn-var-picker p{font-size:11.5px}
+body:has([data-builder-studio])>#lg-dyn-var-picker :is(p[role=alert],[data-sample-error]:not([hidden])){display:block;color:#C0392B;font-weight:600}
+body:has([data-builder-studio])>#lg-dyn-var-picker [data-dyn-var-preview]{margin-top:10px;font:400 11.5px/1.45 var(--a-font)}
+body:has([data-builder-studio])>#lg-dyn-var-picker [data-dyn-var-preview] :is(strong,label,div:has(>output)){margin:0;font:600 10.5px/1.45 var(--a-font);color:var(--a-muted)}
+body:has([data-builder-studio])>#lg-dyn-var-picker [data-dyn-var-preview] output{font:400 11.5px/1.45 var(--a-font);color:var(--a-ink)}
 [data-builder] [hidden],[data-builder] .lg-hidden{display:none!important}
 [data-builder] :is(:focus-visible,label:has(>input[type=radio]:focus-visible),.lg-override-switch>label:focus-within,.lg-pick-row:focus-within){outline:2px solid var(--a-navy);outline-offset:-2px!important}
 [data-builder] :where(a){color:var(--a-navy);text-decoration:none}
