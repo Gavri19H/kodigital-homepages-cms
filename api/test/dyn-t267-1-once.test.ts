@@ -1,91 +1,85 @@
-// T267.1: what a lead offer sends, saved in two windows: who saves second is told by LINE and nobody's change disappears.
-// Written blind, from the order. (a) = Save on top (the offer's form, then the version), (b) = Save a new version.
+// T267.1: however often Save a new version is pressed, a lead offer's fields are stored once, and typed text never goes in silence.
+// Written blind, from the order. (a), (b), (d) = the ways into a version being stored; (e) = leaving after a refused Save on top.
 import { afterEach, describe, it, vi } from "vitest";
 import { run } from "./helpers/dyn-t03-rows";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
-import { heard, inWorld, look, NAME, notTheirs, plantLine, PRESS, T, told, WIDTHS, type Here, type Place } from "./helpers/dyn-t253";
+import { inWorld, LINE, look, PRESS, T, told, WIDTHS } from "./helpers/dyn-t253";
+import { afterwards, ALWAYS, intoHeld, letGo, pressAt, questions, reloadStay, SWALLOW, turn, versions, WAY, WAYS, whileHeld } from "./helpers/dyn-t267";
 
-const SENDS: Record<Place, (version: number) => string[]> = { a: v => ["offer 200", `version ${v}`], b: v => [`version ${v}`] };
-const N = JSON.stringify, other = (place: Place): Place => place === "a" ? "b" : "a";
-const said = async (h: Here) => (await look(h.p)).said;
+const N = JSON.stringify;
 
-describe.skipIf(!hasSqlite)("T267.1 What it sends, in two windows", () => {
+for (const width of WIDTHS) describe.skipIf(!hasSqlite)(`T267.1 at ${width}px`, () => {
   afterEach(() => { vi.restoreAllMocks(); });
 
-  for (const width of WIDTHS) for (const place of ["a", "b"] as const) it(`row 1 place ${place} at ${width}`, () => run(`T267 row 1 ${NAME[place]} at ${width}`, async c => {
+  for (const way of WAYS) it(`T267.1 row 1 ${width} (${way}) ${WAY[way]}`, () => run(`T267.1 row 1 ${width} (${way})`, async c => {
     await inWorld(width, async (w, h) => {
-      await h.type("Here"); const theirs = await w.there(), before = await said(h);
-      c.note(`before ${N(theirs)}`);
-      let next = -1;
-      for (const [turn, at] of [["first press", place], ["the same press again", place], ["the other button", other(place)]] as const) {
-        if (next >= 0) c.is(`requests before ${turn}`, h.log.slice(next).map(e => `${e.method} ${e.path}`), []);
-        const got = await h.press(PRESS[at]), l = await look(h.p), now = w.stored(); next = got.next;
-        c.note(`${turn}, ${NAME[at]}: ${got.says}; ${told(l)}; new words ${N(l.said.filter(t => !before.includes(t)))}; after ${N(now)}`);
-        c.is(`${turn}: sent`, got.sent, SENDS[at](412));
-        c.is(`${turn}: the store`, notTheirs(now, theirs), "");
-        c.is(`${turn}: the typed text`, await h.kept(), "Here");
-        c.is(`${turn}: what is said`, heard(l, at, before), []);
-        if (!got.sent.includes("version 412")) return; // stored: There's label is gone, nothing more to hear
-      }
-      await h.p.waitForTimeout(600); c.is("requests before the reload", h.log.slice(next).map(e => `${e.method} ${e.path}`), []);
-      await h.reload(); c.is("after the reload, zip's label", await h.kept(), ""); await h.type("Here");
-      const got = await h.press(PRESS[place]), now = w.stored(), l = await look(h.p);
-      c.note(`after the reload: ${got.says}; ${told(l)}; ${N(now)}`);
-      c.is("after the reload: sent", got.saves, SENDS[place](201));
-      c.is("after the reload: both labels, newest in use", [now.zip, now.city, now.count, now.inUse === now.newest], ["Here", "There", theirs.count + 1, true]);
-      c.is("after the reload: LINE", l.count, 0);
+      const { state: s, presses } = await intoHeld(w, h, way);
+      try {
+        c.note(`${presses} presses left when held; SAVE before ${N(s.box)}`);
+        c.is("HELD, before the next press", await whileHeld(h, s), []);
+        for (let i = 1; i <= presses; i++) { await pressAt(h.p, s.hold.story); c.is(`HELD, after press ${i} at SAVE's place`, await whileHeld(h, s), []); }
+        await letGo(h, s); const l = await look(h.p);
+        c.note(s.hold.story.join(", ")); c.note(`POSTs ${N(s.hold.posts.map(e => [e.zip, e.key, e.status]))}`); c.note(`versions ${N(versions(w))}`); c.note(told(l));
+        c.ok("held for too long", !s.hold.late());
+        c.is("after", await afterwards(w, h, s), []);
+        if (way === "d") c.note(`not judged, a reload afterwards: ${N(await reloadStay(h.p, s.asked))}`);
+      } finally { s.hold.release(); }
     });
   }), T);
 
-  // Here alone first. "reading" and "top" begin with another save that makes a version: its answer counts as read, too.
-  for (const width of WIDTHS) for (const start of ["", "reading", "top"] as const) it(`row 2 ${start ? start + " " : ""}at ${width}`, () => run(`T267 row 2 ${start || "alone"} at ${width}`, async c => {
+  it(`T267.1 row 2 ${width} (e) a refused Save on top, then reload, STAY`, () => run(`T267.1 row 2 ${width} (e)`, async c => {
     await inWorld(width, async (w, h) => {
-      const first = w.stored().count; let made = 0;
-      const stores = async (what: string, button: string, want: string[]) => {
-        const got = await h.press(button), l = await look(h.p), now = w.stored(); made++;
-        c.note(`${what}: ${got.says}; ${told(l)}; ${N(now)}`);
-        c.is(`${what}: sent`, got.saves, want); c.is(`${what}: LINE`, l.count, 0);
-        c.is(`${what}: a new version, in use`, [now.count - first, now.inUse === now.newest], [made, true]);
-      };
-      if (start === "reading") {
-        const key = h.p.locator('[data-parse-field="provider_id"] [data-parse-input]').first(), tab = await key.locator("xpath=ancestor::*[@data-insp-tab][1]").getAttribute("data-insp-tab").catch(() => null);
-        if (tab) await h.p.locator(`[data-insp-tab-btn="${tab}"]`).filter({ visible: true }).first().click();
-        for (const d of await key.locator("xpath=ancestor::details").all()) if (await d.getAttribute("open") === null) await d.locator(":scope > summary").click();
-        await key.fill("result.b"); await key.blur(); await stores("Save the reading", "#lg-parse-save", ["version 201"]);
-      }
-      if (start === "top") { await h.type("Zero"); await stores("Zero, Save on top", PRESS.a, SENDS.a(201)); }
-      for (const words of ["One", "Two"]) { await h.type(words); await stores(words, PRESS.b, SENDS.b(201)); c.is(`${words}: stored`, w.stored().zip, words); }
-      if (start) return;
-      const theirs = await w.there(); await h.type("Three"); const before = await said(h), got = await h.press(PRESS.b), l = await look(h.p), now = w.stored();
-      c.note(`Three after There: ${got.says}; ${told(l)}; ${N(now)}`);
-      c.is("Three: sent", got.sent, SENDS.b(412)); c.is("Three: the store", notTheirs(now, theirs), ""); c.is("Three: the typed text", await h.kept(), "Three"); c.is("Three: what is said", heard(l, "b", before), []);
+      const asked = questions(h.p); await h.type("Here"); await w.there();
+      const got = await h.press(PRESS.a), before = await look(h.p); c.note(`${got.says}; ${told(before)}`);
+      c.is("Save on top: sent", got.sent, ["offer 200", "version 412"]); c.is("Save on top: LINE, Here, QUESTION", [before.count, await h.kept(), asked.length], [1, "Here", 0]);
+      const left = await reloadStay(h.p, asked); c.note(`reload: ${N(left)}`);
+      c.is("QUESTION", left.asked, ["beforeunload"]); c.is("the page has gone", left.gone, false);
+      c.is("after STAY: Here, LINE", [await h.kept(), (await look(h.p)).count], ["Here", 1]);
     });
   }), T);
 
-  // The faults put there by the test itself, on the page as it stands: the readings above must hear each of them.
-  it("planted: the store, LINE hidden, twice, with a message in the corner, though stored", () => run("T267 planted rows", async c => {
+  if (width !== 1280) return;
+  // The faults put there by the test itself: the readings above must hear each of them, and read as before once it is taken out.
+  it("T267.1 planted 1280, HELD: SAVE on, the address, a second POST", () => run("T267.1 planted HELD", async c => {
     await inWorld(1280, async (w, h) => {
-      const before = await said(h), theirs = await w.there();
-      c.is("nothing planted: the store", notTheirs(w.stored(), theirs), "");
-      w.swapNewest({ zip: "Here" }); const lost = notTheirs(w.stored(), theirs); c.note(`store: ${lost}`); c.ok("There's version replaced isn't heard", lost !== "");
-      await h.reload(); await h.type("One"); const got = await h.press(PRESS.b); c.is("set-up: one save, stored", got.sent, SENDS.b(201)); // reloaded first: There has saved since
-      c.is("though stored: before the plant", (await look(h.p)).count, 0);
-      await h.reload(); await plantLine(h.p);
-      const good = await look(h.p); c.is("a right LINE put there", heard(good, "b", before), []);
-      c.ok("LINE though stored isn't heard", good.count === 1);
-      c.ok("LINE at the wrong button isn't heard", heard(good, "a", before).length > 0);
-      for (const [what, put, undo] of [
-        ["LINE hidden", 'planted.style.visibility = "hidden"', 'planted.style.visibility = ""'],
-        ["LINE twice", 'const e = planted.cloneNode(true); e.id = "second"; planted.after(e)', 'document.getElementById("second").remove()'],
-        ["a second message in the corner", 'window.showToast("Offer saved", "success")', 'document.querySelectorAll("#toast-container > *").forEach(e => e.remove())'],
-        ["a grey sentence beside Save", 'const s = document.querySelector("[data-insp-host-status]"); s.hidden = false; s.textContent = "Could not save: What it sends."', 'document.querySelector("[data-insp-host-status]").hidden = true'],
-        ["LINE no alert", 'planted.removeAttribute("role")', 'planted.setAttribute("role", "alert")'],
-      ] as const) {
-        const on = (js: string) => h.p.evaluate(`(() => { const planted = document.getElementById("planted"); ${js}; })()`);
-        await on(put); await h.p.waitForTimeout(80); const red = heard(await look(h.p), "b", before); await on(undo);
-        c.note(`${what}: ${red[0] ?? "not heard"}`); c.ok(`${what} isn't heard`, red.length > 0);
-        c.is(`${what} taken out again`, heard(await look(h.p), "b", before), []);
-      }
+      const { state: s } = await intoHeld(w, h, "a");
+      try {
+        let mine = false; if ((await whileHeld(h, s)).includes("SAVE is on")) { mine = true; await turn(h.p, "off"); c.note("SAVE was on: put off by the test"); }
+        c.is("HELD, nothing planted", await whileHeld(h, s), []);
+        const on = h.p.locator(PRESS.b).filter({ visible: true }), was = await on.evaluate((e: any) => [e.disabled, e.getAttribute("aria-disabled")]);
+        await turn(h.p, "on"); let red = await whileHeld(h, s); c.note(`SAVE on: ${red[0] ?? "not heard"}`); c.ok("SAVE on isn't heard", red.includes("SAVE is on"), red);
+        await turn(h.p, "back"); c.is("SAVE as it was", [await on.evaluate((e: any) => [e.disabled, e.getAttribute("aria-disabled")]), await whileHeld(h, s)], [was, []]);
+        await h.p.evaluate("history.replaceState(history.state, '', location.href + '#__t267')"); red = await whileHeld(h, s); c.note(`address: ${red[0] ?? "not heard"}`); c.ok("the address changed isn't heard", red.some(t => t.startsWith("the address")), red);
+        await h.p.evaluate(`history.replaceState(history.state, '', ${N(s.url)})`); c.is("the address as it was", await whileHeld(h, s), []);
+        if (mine) await turn(h.p, "on");
+        await letGo(h, s); c.is("let go, nothing planted", await afterwards(w, h, s), []);
+        const sent = s.hold.posts.at(-1)!, used = w.stored().inUse;
+        await h.p.evaluate(`fetch(${N(sent.url)}, { method: "POST", headers: { "content-type": "application/json" }, body: ${N(sent.body)} }).then(r => r.text())`); await h.p.waitForTimeout(200);
+        red = await afterwards(w, h, s); c.note(`second POST: ${N(red)}`);
+        c.ok("a second POST with Here isn't heard", red.some(t => t.startsWith("2 POSTs with Here")), red); c.ok("a second version isn't heard", red.some(t => t.startsWith("new versions")), red);
+        const extra = w.stored().newest; w.kit.database.prepare("UPDATE leadgen_offers SET active_payload_schema_id = ? WHERE public_id = ?").run(used, w.id);
+        if (extra !== used) w.kit.database.prepare("DELETE FROM leadgen_offer_payload_schemas WHERE id = ?").run(extra); s.hold.posts.pop();
+        c.is("the second POST taken out again", await afterwards(w, h, s), []);
+      } finally { s.hold.release(); }
+    });
+  }), T);
+
+  it("T267.1 planted 1280, refused: LINE twice, the QUESTION swallowed", () => run("T267.1 planted refused", async c => {
+    await inWorld(1280, async (w, h) => {
+      const { state: s } = await intoHeld(w, h, "d");
+      try {
+        await letGo(h, s); c.is("let go, nothing planted", await afterwards(w, h, s), []);
+        const text = h.p.getByText(LINE, { exact: true }).filter({ visible: true }).first();
+        await text.evaluate((e: any) => { const two = e.cloneNode(true); two.id = "__t267line"; e.after(two); });
+        const red = await afterwards(w, h, s); c.note(`LINE twice: ${red[0] ?? "not heard"}`); c.ok("LINE twice isn't heard", red.includes("LINE stands 2 times"), red);
+        await h.p.evaluate("document.getElementById('__t267line').remove()"); c.is("LINE once again", await afterwards(w, h, s), []);
+        let left = await reloadStay(h.p, s.asked); c.note(`QUESTION before the plant: ${N(left)}`);
+        if (left.gone) { await h.type("Here"); await h.p.evaluate(ALWAYS); left = await reloadStay(h.p, s.asked); c.note(`asked by the test's own listener: ${N(left)}`); }
+        c.is("QUESTION, nothing swallowed", left, { asked: ["beforeunload"], gone: false });
+        await h.p.evaluate(SWALLOW); left = await reloadStay(h.p, s.asked); c.note(`swallowed: ${N(left)}`); c.is("QUESTION swallowed isn't heard", left, { asked: [], gone: true });
+        await h.zip(); await h.type("Here"); await h.p.evaluate(ALWAYS); left = await reloadStay(h.p, s.asked);
+        c.is("a fresh page asks again", left, { asked: ["beforeunload"], gone: false });
+      } finally { s.hold.release(); }
     });
   }), T);
 });
