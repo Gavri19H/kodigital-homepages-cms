@@ -12,6 +12,9 @@ const LOST = "Save not confirmed. Try again.";
 // Name, price and a new plan changed together: the page before T220 sends them in one request.
 // Measured there, and measured again by "row 2 as today" below.
 const TODAY = 1;
+const TOO_LARGE = /^Regular price: enter a price up to \d(?:[\d,. ]*\d)?\.$/;
+// Requests from the first Save until a held answer has settled, with two more presses meanwhile.
+const BETWEEN = 1;
 const ROW = "[data-l8-product]", EXTRA_ID = "price_t29extra";
 const WAIT = 60_000, STOP = 5_000, ANSWER = 12_000;
 
@@ -75,6 +78,63 @@ async function look(page: Page, box: Locator, sentence: string): Promise<Seen> {
       copies: copies.map(e=>{const r=rect(e);return {text:text(e),top:r.top,left:r.left,bottom:r.bottom,right:r.right,rowBottom};}),
     };
   })()`) as Promise<Seen>;
+}
+
+/** The first drawn sentence of its own that fits the pattern. */
+async function sentenceLike(page: Page, like: RegExp): Promise<string> {
+  return page.evaluate(`(() => {
+    const text = e => (e.innerText||'').replace(/\\s+/g,' ').trim(), like = new RegExp(${JSON.stringify(like.source)});
+    const e = [...document.querySelectorAll('body *')].find(e => !e.matches('script,style,option') &&
+      e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) && like.test(text(e)) && ![...e.children].some(c=>like.test(text(c))));
+    return e ? text(e) : '';
+  })()`) as Promise<string>;
+}
+type Gap = { from: string; to: string; px: number };
+/** In the open fold: from the lowest box, bar or button above a setting to the painted text of its label. */
+async function gaps(page: Page): Promise<{ gaps: Gap[]; settings: string[] }> {
+  await display(page).evaluate(el => el.setAttribute("data-t220-fold", ""));
+  return page.evaluate(`(() => {
+    const drawn = e => e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) && e.getBoundingClientRect().height>1;
+    const text = e => (e.innerText||'').replace(/\\s+/g,' ').trim();
+    const rect = e => { const r=e.getBoundingClientRect(); return {top:r.top,bottom:r.bottom,left:r.left,right:r.right}; };
+    const head = document.querySelector('[data-t220-fold]'), headBottom = rect(head).bottom;
+    let fold = head.closest('details') || head.parentElement;
+    const inputs = root => [...root.querySelectorAll('input,select,textarea,button')].filter(e => e!==head && !head.contains(e));
+    while (!inputs(fold).length && fold.parentElement) fold = fold.parentElement;
+    // A choice is one bar: the smallest element round all its options, without its label.
+    const items = new Map();
+    for (const e of inputs(fold)) {
+      let at = e;
+      if (e.matches('[type=radio]')) {
+        const same = [...fold.querySelectorAll('input[type=radio]')].filter(r=>r.name===e.name);
+        while (!same.every(r=>at.contains(r))) at = at.parentElement;
+      } else if (e.matches('[type=checkbox]')) at = e.closest('label') || e;
+      if (!drawn(at)) continue;
+      items.set(at, {name: text(at).slice(0,40) || e.getAttribute('aria-label') || e.name || e.tagName, r: rect(at)});
+    }
+    const all = [...items.values()], range = document.createRange(), painted = [];
+    const walker = document.createTreeWalker(fold,NodeFilter.SHOW_TEXT);
+    for (let n; n=walker.nextNode();) {
+      const p = n.parentElement;
+      if (!n.data.trim() || head.contains(p) || p.closest('select,option,script,style,textarea') || !p.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) continue;
+      if ([...items.keys()].some(k=>k.contains(p))) continue;
+      range.selectNodeContents(n);
+      const r = range.getBoundingClientRect();
+      if (r.width>1 && r.height>1) painted.push({t:n.data.trim().replace(/\\s+/g,' '), r:{top:r.top,bottom:r.bottom,left:r.left,right:r.right}});
+    }
+    const across = (a,b) => a.left<b.right-1 && a.right>b.left+1;
+    const found = [], settings = [];
+    for (const item of all) {
+      // Its label is the nearest text right above it.
+      const label = painted.filter(l => across(l.r,item.r) && l.r.bottom<=item.r.top+3 && item.r.top-l.r.bottom<=24).sort((a,b)=>b.r.bottom-a.r.bottom)[0];
+      const top = label ? label.r.top : item.r.top, name = label ? label.t : item.name;
+      settings.push(name+' '+Math.round(top)+'-'+Math.round(item.r.bottom));
+      const over = all.filter(o => o!==item && o.r.bottom<=top+1 && across(o.r,item.r)).sort((a,b)=>b.r.bottom-a.r.bottom)[0];
+      if (over) found.push({from:over.name, to:name, px:Math.round((top-over.r.bottom)*10)/10});
+    }
+    head.removeAttribute('data-t220-fold');
+    return {gaps: found.sort((a,b)=>b.px-a.px), settings: ['head '+Math.round(headBottom), ...settings]};
+  })()`) as Promise<{ gaps: Gap[]; settings: string[] }>;
 }
 
 type Screen = "offer-plans" | "offer-payment-rates";
@@ -259,9 +319,11 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
   }
 
   /** STOPPED: nothing sent; box focused and as typed; its line under it and at Save; the dot. */
-  async function stopped(box: Locator, typed: string, sentence: string, why: string, act = () => saveButton(page).click()) {
+  async function stopped(box: Locator, typed: string, said: string | RegExp, why: string, act = () => saveButton(page).click()) {
     const before = sent.length;
     await act();
+    const sentence = typeof said === "string" ? said
+      : await until(page, () => sentenceLike(page, said), Boolean, STOP) || `(no words like ${said})`;
     const seen = await until(page, () => look(page, box, sentence), s => s.focus && s.under && s.atSave && s.dot === 1, STOP);
     check(sent.length - before, 0, why + ": requests until the line stands");
     const { copies, status, ...state } = seen;
@@ -336,6 +398,97 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
     const end = await stored();
     check([end.name, end.products.map(p => [p.name, p.regular_cents, p.first_cents ?? null])],
       ["Spring", [["Plan A", 2999, null], ["Extra B", 999, null]]], "stored at the end");
+  }, WAIT);
+
+  it("T220.1 row 4: a price that is too large stops at its box (S0:OFFER-REFUSAL-WORDS)", async () => {
+    await open();
+    await price().fill("99999999999999.99");
+    const offer = await stopped(price(), "99999999999999.99", TOO_LARGE, "99999999999999.99");
+    check(offer.products.map(p => p.regular_cents), [2499], "too large: stored");
+    await showPlans();
+    await price().fill("29.99");
+    await saved(1, "29.99 after the large price", ["Regular price: enter a price up to"]);
+    check((await stored()).products.map(p => p.regular_cents), [2999], "29.99 stored");
+  }, WAIT);
+
+  it("T220.1 row 5: two wrong boxes are named one after the other (S0:OFFER-BOX-LIMITS)", async () => {
+    await open();
+    await addExtra();
+    const first = field(plans(page).last(), "First price");
+    await first.fill("9.999");
+    await price().fill("");
+    await stopped(price(), "", EMPTY, "both wrong, Save twice", async () => {
+      // The first press scrolls the page to the box: the second one looks for the button again.
+      await saveButton(page).click();
+      await saveButton(page).click();
+    });
+    check((await words(page)).includes(FIRST), false, "both wrong: Extra B's line stands too");
+    await price().fill("29.99");
+    const offer = await stopped(first, "9.999", FIRST, "Extra B alone wrong");
+    check((await words(page)).includes(EMPTY), false, "Extra B alone wrong: Plan A's line still stands");
+    check(offer.products.map(p => [p.name, p.regular_cents]), [["Plan A", 2499]], "two wrong boxes: stored");
+  }, WAIT);
+
+  it("T220.1 row 6: App address is spoken as it is written (DESIGN.md, Words)", async () => {
+    await open();
+    await showPayment();
+    const box = visible(page.getByLabel(/^\s*app (api|address|url)/i)).first();
+    const label = visible(page.getByText(/^\s*App address/)).first();
+    const [over, at] = [await label.boundingBox(), await box.boundingBox()];
+    check(!!over && !!at && over.y < at.y + at.height && at.y - over.y - over.height <= 24 && over.x < at.x + at.width && over.x + over.width > at.x,
+      true, `the box stands under the label App address, ${JSON.stringify([over, at])}`);
+    const spoken = (await box.ariaSnapshot()).match(/^- textbox(?: "([^"]*)")?/)?.[1] ?? null;
+    check(spoken, "App address", "accessible name of the box under App address");
+    const before = (await stored()).payment_settings;
+    await box.fill("app.example.com");
+    const offer = await stopped(box, "app.example.com", /^App address: \S.*$/, "address without https");
+    check(offer.payment_settings, before, "address without https: stored");
+  }, WAIT);
+
+  it("T220.1 row 7: no hole in Currency display (DESIGN.md, Look)", async () => {
+    await open();
+    await showPayment();
+    const inside = page.locator('label:visible:has(input[name="show_prices"])');
+    if (!await inside.count() && !await addRate(page).count()) await display(page).click();
+    await addRate(page).or(inside.first()).first().waitFor();
+    await paint(page);
+    const seen = await gaps(page);
+    expect.soft(seen.gaps.length, "distances found in the fold " + JSON.stringify(seen)).toBeGreaterThan(0);
+    expect.soft(seen.gaps.filter(g => g.px > 16), "over 16 px in Currency display; all distances, largest first: " + JSON.stringify(seen)).toEqual([]);
+  }, WAIT);
+
+  it("T220.1 row 8: typing while the answer is out (S0:OFFER-BOX-LIMITS)", async () => {
+    await open();
+    let release!: () => void, arrived!: () => void;
+    const held = new Promise<void>(done => { release = done; }), there = new Promise<void>(done => { arrived = done; });
+    next = async run => { const answer = await run(); arrived(); await held; return answer; };
+    await price().fill("29.99");
+    await saveButton(page).click();
+    try {
+      await there;
+      await price().fill("29.999");
+      // The button may be off while it saves: press the place, as a hand does.
+      for (let i = 0; i < 2; i++) {
+        const at = (await saveButton(page).boundingBox())!;
+        await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+      }
+      check(sent.length, 1, "requests while the answer is out");
+    } finally { release(); }
+    const rest = () => until(page, async () => ({ text: await words(page), on: await saveButton(page).isEnabled() }), s => s.on && !/Saving/.test(s.text), ANSWER);
+    await rest();
+    const offer = await stored(); // a later question to the same server is answered: the page has had its answer
+    await paint(page);
+    const end = await rest(), seen = await look(page, price(), REGULAR);
+    check(offer.products.map(p => p.regular_cents), [2999], "after the held answer: stored");
+    check([await price().inputValue(), seen.dot, /(^|\s)Saved\./.test(end.text)], ["29.999", 1, false],
+      `after the held answer: box, dot, "Saved." (page said ${JSON.stringify(seen.status)})`);
+    // How many go out between is the page's own affair; measured before repair 1: see BETWEEN.
+    check(sent.length, BETWEEN, "requests until the held answer has settled");
+    const kept = await stopped(price(), "29.999", REGULAR, "29.999 after the held answer");
+    check(kept.products.map(p => p.regular_cents), [2999], "29.999 stopped: stored");
+    await price().fill("29.98");
+    await saved(1, "29.98 at the end", [REGULAR]);
+    check((await stored()).products.map(p => p.regular_cents), [2998], "29.98 stored");
   }, WAIT);
 
   it("T220.1 row 2 as today: name, price and a new plan go in one request (S0:OFFER-BOX-LIMITS)", async () => {
