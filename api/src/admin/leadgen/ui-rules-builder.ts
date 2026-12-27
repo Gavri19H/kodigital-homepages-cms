@@ -4382,7 +4382,7 @@ ${allowFallback ? `  // The open rule window and what it was opened with; the li
 
   function refetchRules() {${allowFallback ? "\n    if (currentVariantPub === '') { return; }\n    var read = ++reads; lines = {}; renderTable();" : ""}${withVersion ? "\n    var loadingLinkedVersion = currentVariantPub === boot.default_version_public_id;" : ""}
     ${allowFallback ? "saveFetch" : "fetch"}(API + '/variants/' + encodeURIComponent(currentVariantPub) + '/rules')
-      .then(function (r) { return r.json()${allowFallback ? ".then(function (body) { if (!r.ok || !body || !isArr(body.items)) { throw new Error('not read'); } return body; })" : ""}; })
+      .then(function (r) { return r.json()${allowFallback ? ".then(function (body) { if (!body || !isArr(body.items)) { throw new Error('not read'); } return body; })" : ""}; })
       .then(function (body) {
         ${ignoreLateRead}${allowFallback ? "letGo(true); listed = true; if (unread) { showTopError(''); } " : ""}currentRules = (body && isArr(body.items)) ? body.items : [];
         renderTable();
