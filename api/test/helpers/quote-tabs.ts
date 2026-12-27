@@ -33,3 +33,9 @@ export async function activityOfMore(p: Page) {
   for (let i = 0; i < 20 && await choice.locator("option").count() < 2; i++) await p.waitForTimeout(150);
   return choice;
 }
+
+/** T133: Theme, Template, A/B and Preview of a funnel stand in its ⋯ on the board. */
+export async function fromMenu(page: Page, funnel: string, action: string) {
+  await page.locator(`[data-funnel-col][data-funnel-public-id="${funnel}"] [data-funnel-kebab]`).click();
+  await page.locator(`[data-board-menu="funnel"] [data-menu-action="${action}"]:visible`).click();
+}

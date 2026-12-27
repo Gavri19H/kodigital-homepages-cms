@@ -220,19 +220,37 @@ const funnelWidgetScript = `
 
 ${COVER_ROWS_SCRIPT}
   // FULL-U2 (SA-1): the funnel-settings dialog is drawn in place on its tab, open, with its own Save.
-  var inlineStyle;
+  var inlineStyle, picture, pictureHome;
+  // T133: the one picture picker stands in the fold Opening lander. A board drawn again brings a new fold; the picker
+  // itself (its open list, its unsaved pick) is kept and moves over.
+  function placePicture(node, slot) {
+    var entry = slot.closest('[data-insp-entry]'), place = node.querySelector('[data-fs-picture]');
+    if (!picture) picture = entry && entry.querySelector('[data-insp-control="fn-board/settings/lander-picture"]');
+    if (!picture || !place) return;
+    if (!pictureHome) {
+      pictureHome = document.createElement('span');
+      pictureHome.hidden = true;
+      picture.parentNode.insertBefore(pictureHome, picture);
+      var name = picture.querySelector('.form-label');
+      if (name) name.textContent = 'Picture';
+    }
+    if (picture.parentNode !== place) place.appendChild(picture);
+  }
+  function pictureBack() {
+    if (picture && pictureHome && pictureHome.parentNode) pictureHome.parentNode.replaceChild(picture, pictureHome);
+    picture = pictureHome = null;
+  }
   function showInline(node, slot) {
     if (!node || !node.hasAttribute('data-funnel-settings')) return;
     if (!inlineStyle) {
       inlineStyle = document.createElement('style');
       inlineStyle.textContent = '[data-insp-widget-slot] > .lg-board-guard[data-funnel-settings]:not(.lg-hidden)'
         + '{position:static;inset:auto;z-index:auto;display:block;background:none;padding:0}'
-        + '[data-insp-widget-slot] > [data-funnel-settings] .lg-board-guard-panel{width:auto;box-shadow:none;border:1px solid #EEF1F6}'
-        // Lander picture is its own row on this tab (one control per row).
-        + '[data-insp-widget-slot] > [data-funnel-settings] .form-group:has(#lg-lander-hero){display:none}';
+        + '[data-insp-widget-slot] > [data-funnel-settings] .lg-board-guard-panel{width:auto;box-shadow:none;border:1px solid #EEF1F6}';
       var styleHost = document.head || document.body || document.documentElement;
       if (styleHost) styleHost.appendChild(inlineStyle);
     }
+    placePicture(node, slot);
     var field = slot.closest('[data-insp-control]');
     Array.prototype.forEach.call(field ? field.children : [], function (child) {
       if ((' ' + child.className + ' ').indexOf(' form-label ') !== -1) child.hidden = true;
@@ -285,6 +303,7 @@ ${COVER_ROWS_SCRIPT}
     }
     function unmount() {
       if (observer) observer.disconnect();
+      if (node && node.hasAttribute('data-funnel-settings')) pictureBack();
       origin.onFunnelDetach = slotAnchor.onFunnelDetach = null;
       if (node && node.parentNode === slot && origin.parentNode) origin.parentNode.replaceChild(node, origin);
       else remove(origin);

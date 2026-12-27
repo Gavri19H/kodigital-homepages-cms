@@ -25,7 +25,7 @@ describe.skipIf(!hasSqlite)("T37.2 the opening lander, who can get offers, a lin
   afterAll(() => t?.close());
 
   async function settings(change: () => Promise<unknown>) {
-    await t.op.board(q.id, q.funnel); await t.op.tab("Settings"); await change();
+    await t.op.board(q.id, q.funnel); await t.op.tab("Settings"); await t.page.locator("[data-fs-fold=lander] > summary").click(); /* T133: a fold */ await change();
     await t.op.sends(() => t.page.locator("[data-funnel-settings-save]:visible").click(), /\/variants\/|\/funnels\//);
   }
   async function rules() {
