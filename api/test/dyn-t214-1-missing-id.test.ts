@@ -172,8 +172,12 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const says = async (p: Page, want: Said, what: string) => eq(await poll(() => said(p), v => same(v, want), 4000), want, what);
 interface Bar { saved: number; red: string[] }
 const bar = (p: Page, want: Bar) => poll(() => look<Bar>(p, `const L=all("body *").filter(e=>!e.closest("[data-insp-entry],svg")); return {saved:L.filter(e=>/^Saved\\.$/.test(own(e))).length, red:L.filter(e=>e.matches("[role=alert]")&&e.innerText.trim()).map(e=>e.innerText.trim())}`), v => same(v, want), 5000);
-/** Everything the answer of a request carries under a key named like a warning. */
-function warnings(v: unknown, under = false): string { return v && typeof v === "object" ? Object.entries(v).map(([k, x]) => under || /warn/i.test(k) ? `${k} ${warnings(x, true)}` : warnings(x)).join(" ") : under ? String(v) : ""; }
+/** Every warning in the answer of a request: under a key named like one, or an entry whose severity is 'warning'; an entry of another severity never counts. */
+function warnings(v: unknown, under = false): string {
+  if (!v || typeof v !== "object") return under ? String(v) : "";
+  const severity = (v as Obj).severity; if (typeof severity === "string") { if (!/^warn(ing)?$/i.test(severity)) return ""; under = true; }
+  return Object.entries(v).map(([k, x]) => under || /warn/i.test(k) ? `${k} ${warnings(x, true)}` : warnings(x)).join(" ");
+}
 
 const WHY = "(S0:ANALYTICS-ID-BLOCKS-SAVE)";
 async function stores(change: "label" | "answer" | null, at: Place) {

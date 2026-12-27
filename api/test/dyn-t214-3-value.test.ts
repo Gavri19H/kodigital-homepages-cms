@@ -158,8 +158,10 @@ async function add(p: Page, t: Text, v: Value, shots?: string) {
   const row = vis(p, "[data-dyn-var-list] button").filter({ hasText: v }).first(); await row.waitFor(); await press(row); await p.waitForTimeout(500);
 }
 type Found = Record<Text, { line: string; on: boolean }>;
-const lineOf = (p: Page, t: Text) => look<string>(p, `const b=document.getElementById("${TEXTS[t].box}"), other=document.getElementById("${TEXTS[t === "Title" ? "Subtitle" : "Title"].box}");
-  return all("${PANEL} *").filter(e=>/^Shows as:/.test(own(e))&&box(e).top>=box(b).bottom-1&&(box(other).top<box(b).top||box(e).top<box(other).top)).map(e=>e.innerText.replace(/\\s+/g," ").trim()).join(" // ")`);
+/** The whole line, the words "Shows as:" directly in it or in an element of their own inside it; never a box that holds a control or a second line. */
+const WHOLE = `const words=e=>e.innerText.replace(/\\s+/g," ").trim(), whole=e=>{ const up=e.parentElement; return words(e)==="Shows as:"&&up&&/^Shows as:/.test(words(up))&&words(up).split("Shows as:").length===2&&!up.querySelector("input,textarea,select,[contenteditable]:not([contenteditable=false]),[role=switch],[data-bound-toggle]")?words(up):words(e); };`;
+const lineOf = (p: Page, t: Text) => look<string>(p, `${WHOLE} const b=document.getElementById("${TEXTS[t].box}"), other=document.getElementById("${TEXTS[t === "Title" ? "Subtitle" : "Title"].box}");
+  return all("${PANEL} *").filter(e=>/^Shows as:/.test(own(e))&&box(e).top>=box(b).bottom-1&&(box(other).top<box(b).top||box(e).top<box(other).top)).map(whole).join(" // ")`);
 const found = async (p: Page): Promise<Found> => ({ Title: { line: await lineOf(p, "Title"), on: await isOn(p, "Title") }, Subtitle: { line: await lineOf(p, "Subtitle"), on: await isOn(p, "Subtitle") } });
 /** What the row holds: the plain words of each text and the values its marks stand for. */
 function stored(at: Place): Record<Text, { words: string; values: string[] }> {
@@ -204,7 +206,7 @@ eachWidth(() => {
   });
 
   const own = (stored: boolean) => (p: Page) => look<Finding[]>(p, `const out=[], say=(rule,says,got)=>out.push({rule,says:says+" | seen: "+JSON.stringify(got)}), T=all("${ROOT} *").filter(own), n=t=>T.filter(e=>own(e)===t).length;
-    const lines=T.filter(e=>/^Shows as:/.test(own(e))).map(e=>e.innerText.replace(/\\s+/g," ").trim());
+    ${WHOLE} const lines=T.filter(e=>/^Shows as:/.test(own(e))).map(whole);
     if(${stored}&&(!lines.length||lines.some(l=>/Unavailable/.test(l))||!/Country/.test(lines[0]))) say("Words","Title's line names Country",lines);
     const seen={"{+}":all("${ROOT} button").filter(e=>e.innerText.trim()==="{+}").length,Format:all("${ROOT} button").filter(e=>e.innerText.trim()==="Format").length,Show:all("${ROOT} [data-bound-toggle]").length,boxes:["${TEXTS.Title.box}","${TEXTS.Subtitle.box}"].filter(i=>vis(document.getElementById(i))).length};
     if(Object.values(seen).some(v=>v!==2)) say("Minimal","Title and Subtitle each with Show, box, {+}, Format",seen);
