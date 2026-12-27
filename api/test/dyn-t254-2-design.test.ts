@@ -66,14 +66,13 @@ async function atSave(page: Page, left: number): Promise<Finding[]> {
     return out;`);
 }
 
-/** At the page's end: the line, the dot, Save and the last control, each whole and with nothing over it. */
-async function whole(page: Page): Promise<Finding[]> {
+/** At the top the line, the dot and Save, at the page's end the last control: each whole and with nothing over it. The bar scrolls away with the page, as before T254. */
+async function whole(page: Page, end = false): Promise<Finding[]> {
   return inside<Finding[]>(page, `
     const line=copiesOf(${JSON.stringify(LOST)})[0], dot=[...document.querySelectorAll('[title="Unsaved changes"]')].find(drawn);
     const save=[...document.querySelectorAll('button[data-insp-host-save]')].find(drawn);
     const last=[...document.querySelectorAll('[data-builder] :is(input,select,button,summary)')].filter(drawn).sort((a,b)=>rect(b).bottom-rect(a).bottom)[0];
-    return [cut('the line at Save',line && {e:line,r:painted(line)}), cut('the dot',dot && {e:dot,r:rect(dot)}), cut('Save',save && {e:save,r:rect(save)}),
-      cut('the last control',last && {e:last,r:rect(last)})].filter(Boolean).map(says=>({rule:'Clear',says}));`);
+    return (${end} ? [cut('the last control',last && {e:last,r:rect(last)})] : [cut('the line at Save',line && {e:line,r:painted(line)}), cut('the dot',dot && {e:dot,r:rect(dot)}), cut('Save',save && {e:save,r:rect(save)})]).filter(Boolean).map(says=>({rule:'Clear',says}));`);
 }
 async function toEnd(page: Page) {
   let last = "", still = 0;
@@ -109,8 +108,9 @@ const FAULTS: Fault[] = [
     put: `(${seenFirst("[name=product_name]")}).after(${plant("display:block!important;flex:none!important;width:100%!important;height:900px!important")})` },
   { rule: "Phone and computer", what: "a row wider than the window", says: /./, put: inBuilder("display:block!important;width:2000px!important;white-space:nowrap!important", "A row far wider than the window") },
 ];
-/** The two at the page's end, with More open. */
+/** Two for the reading `whole`. */
 const COVERED: Fault[] = [["the line at Save covered", "l=copiesOf(" + JSON.stringify(LOST) + ")[0], r=painted(l)", /^the line at Save .*covered by t254-plant/],
+  ["the last control covered", "r=rect([...document.querySelectorAll('[data-builder] :is(input,select,button,summary)')].filter(drawn).sort((a,b)=>rect(b).bottom-rect(a).bottom)[0])", /^the last control .*covered by t254-plant/],
   ["the dot covered", "r=rect([...document.querySelectorAll('[title=\"Unsaved changes\"]')].find(drawn))", /^the dot .*covered by t254-plant/]].map(([what, at, says]) => ({ rule: "Clear", what: what as string, says: says as RegExp,
   put: `(() => { ${LIB} const ${at as string}, e=${plant("position:fixed!important;z-index:2147483647!important;background:#fff!important")};
     e.style.left=r.left-2+'px'; e.style.top=r.top-2+'px'; e.style.width=r.width+4+'px'; e.style.height=r.height+4+'px'; document.body.append(e); })()` }));
@@ -174,16 +174,22 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
     await shoot("state-lost");
     found.push(...await fromTop());
     for (const fault of FAULTS) await notices(fault, fromTop, where);
+    // Proven at the top, where the bar surely stands; the same reading then looks at the page's end.
+    await toTop(page);
+    for (const fault of COVERED.filter(f => !/last/.test(f.what))) await notices(fault, () => whole(page), where);
 
     await fold(plans(page).first(), true);
+    await toTop(page);
+    await shoot("state-lost-more-top");
+    found.push(...(await whole(page)).map(f => ({ ...f, says: "More open, at the top: " + f.says })));
     const atEnd = async (): Promise<Finding[]> => {
       await toEnd(page);
-      return [...await whole(page), ...await judge(page, { root: "[data-builder]", tables: true, panelSpacing: true })].filter(f => !/\bLeadGen\b/.test(f.says));
+      return [...await whole(page, true), ...await judge(page, { root: "[data-builder]", tables: true, panelSpacing: true })].filter(f => !/\bLeadGen\b/.test(f.says));
     };
     await toEnd(page);
     await shoot("state-lost-more");
+    for (const fault of COVERED.filter(f => /last/.test(f.what))) await notices(fault, () => whole(page, true), `state-lost-more ${width}`);
     found.push(...(await atEnd()).map(f => ({ ...f, says: "More open: " + f.says })));
-    for (const fault of COVERED) await notices(fault, atEnd, `state-lost-more ${width}`);
     for (const rule of new Set<string>([...RULES, ...found.map(f => f.rule)]))
       expect.soft(found.filter(f => f.rule === rule).map(f => f.says), `${where}: ${rule}`).toEqual([]);
   }, WAIT * 2);

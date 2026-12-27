@@ -177,7 +177,10 @@ export class Trial {
 }
 
 /** Planted into the loaded page: what each row must notice. */
-export const SWALLOW = "window.addEventListener('beforeunload', e => e.stopImmediatePropagation(), true)";
+// The window runs its beforeunload listeners in the order they came, so a later one can't stop the page's: its two ways to ask are taken away.
+export const SWALLOW = `(() => { const no = Event.prototype.preventDefault;
+  Event.prototype.preventDefault = function () { if (this.type !== 'beforeunload') no.call(this); };
+  Object.defineProperty(BeforeUnloadEvent.prototype, 'returnValue', { configurable: true, get() { return ''; }, set() {} }); })()`;
 export const ALWAYS = "window.addEventListener('beforeunload', e => { e.preventDefault(); e.returnValue = 'x'; })";
 export async function putBack(trial: Trial) {
   await trial.price().evaluate((box, old) => {
