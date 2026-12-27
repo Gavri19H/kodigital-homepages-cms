@@ -4486,7 +4486,7 @@ ${allowFallback ? `  // ---- a rule changed in another window ------------------
     function refuse(msg) {
       mine.busy = false;
       if (win === mine) { showModalError(msg); }
-      else if (variant === currentVariantPub) { showTopError(msg); lateLine = true; } // never over another variant's list
+      else if (variant === currentVariantPub) { } // never over another variant's list
     }
     saveFetch(API + '/variants/' + encodeURIComponent(variant) + '/rules', { method: 'POST', headers: { 'content-type': 'application/json' }, body: now })
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
