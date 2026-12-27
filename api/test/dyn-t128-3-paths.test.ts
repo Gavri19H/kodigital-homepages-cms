@@ -82,5 +82,9 @@ describe("1280px in between", () => {
     await typeNew(w); w.hold = true; await save(page); await until(page, () => w.held.length, Boolean); await redraw(page); release(w); expect(await until(page, () => isOpen(page), x => !x), "the window is closed").toBe(false);
     await typeNew(w, { name: "Next" }); await save(page); await until(page, () => w.rules().length, n => n === 3); expect(w.rules().map(r => r.rule_name).sort()).toEqual(["Next", "Search", WINTER]);
   });
+  case_("review: Save, the board drawn again, then a refusal: the column says so", async (w, page) => {
+    await typeNew(w); w.hold = true; w.answer = { as: "400", times: 1 }; await save(page); await until(page, () => w.held.length, Boolean); await redraw(page); release(w);
+    expect(await until(page, async () => (await says(page)).includes(L.refused), Boolean), await there(page)).toBe(true); expect(w.rules().map(r => r.rule_name)).toEqual([WINTER]);
+  });
   case_("while an action runs its button is off", async (w, page) => { w.hold = true; await item(w, "Duplicate", WINTER); await until(page, () => w.held.length, Boolean); const off = () => js<boolean>(page, `(() => { const e = document.querySelector("[data-t128-hit]"); return !e || !e.isConnected || !T128.seen(e) || e.disabled || e.getAttribute("aria-disabled") === "true"; })()`), now = await off(); release(w); expect(now).toBe(true); await page.waitForTimeout(700); await openMenu(w, WINTER); });
 });
