@@ -97,7 +97,7 @@ const clock = `(() => {
   }).observe(document, {subtree:true, childList:true, characterData:true, attributes:true});
 })()`;
 type Reply = "hold" | "lost" | "late" | "broken" | "empty" | "{}" | "503" | "refused" | "conflict" |
-  "offline" | "refusePages" | "move" | "holdWrite";
+  "offline" | "refusePages" | "move" | "holdWrite" | "west503" | "west422";
 type Attempt = { url:string; body:string|null; tag:string; status?:number; delivered?:boolean; error?:string };
 async function visit(width: number, mode: Reply, many = false) {
   const s = await openStage({runtimeAssets:true, seedOffers:false, hasTouch:width===390, usVisitor:true});
@@ -121,7 +121,9 @@ async function visit(width: number, mode: Reply, many = false) {
       const first = puts.length === 1;
       try {
         if (first && mode === "offline") return await route.abort("connectionreset");
-        const forced = mode==="refusePages" ? [503,undefined,422,422][puts.length-1] :
+        const westFailure = mode==="west503" || mode==="west422";
+        const forced = westFailure && puts.length===3 && url.pathname===API+"/variants/"+cover.west ?
+          (mode==="west503" ? 503 : 422) : mode==="refusePages" ? [503,undefined,422,422][puts.length-1] :
           first && mode==="503" ? 503 : first && mode==="refused" ? 422 : undefined;
         if (forced) {
           a.status = forced;
@@ -133,7 +135,7 @@ async function visit(width: number, mode: Reply, many = false) {
         const response = await s.ask(url.pathname + url.search, {method:"PUT", headers:req.headers(), body:a.body});
         const body = Buffer.from(await response.arrayBuffer());
         a.status = response.status;
-        if (first && mode === "lost") return await route.abort("connectionreset");
+        if (first && (mode === "lost" || westFailure)) return await route.abort("connectionreset");
         if (first && (mode === "broken" || mode === "empty" || mode === "{}")) {
           const headers = Object.fromEntries(response.headers);
           delete headers["content-length"];
@@ -533,18 +535,34 @@ async function rightPage(v: Visit, status: 200|500) {
 
 async function newWhileSaving(v: Visit) {
   const {p,cover} = v;
-  await visible(col(p,"West"),"[data-add-page]").click();
-  await waitFor(v,()=>!!v.puts.length,"West PUT held before the handler");
-  requests(v,"west",[undefined]);
-  storage(v,"neither");
-  await openPicker(v);
-  const [creation] = await Promise.all([
-    p.waitForResponse(r=>r.request().method()==="POST" && new URL(r.url()).pathname===API+"/sections"),
-    visible(p,picker).getByText(/^\+\s*New section$/i).filter({visible:true}).click()
-  ]);
+  let sendCreation!: () => void, storedCreation = false;
+  const creationHeld = new Promise<void>(resolve => { sendCreation = resolve; });
+  v.s.hook.beforeReply = async write => {
+    if (write.method!=="POST" || write.path.split("?")[0]!==API+"/sections") return;
+    storedCreation = true;
+    await creationHeld;
+  };
+  let answer;
+  try {
+    await openPicker(v);
+    await visible(p,picker).getByText(/^\+\s*New section$/i).filter({visible:true}).click();
+    await waitFor(v,()=>storedCreation,"creation handler finished");
+    requests(v,"east",[]);
+    await visible(col(p,"West"),"[data-add-page]").click();
+    await waitFor(v,()=>!!v.puts.length,"West PUT held before the handler");
+    requests(v,"west",[undefined]);
+    storage(v,"neither");
+    answer = p.waitForResponse(r=>r.request().method()==="POST" && new URL(r.url()).pathname===API+"/sections");
+  } finally {
+    sendCreation();
+  }
+  const creation = await answer;
   const created = await creation.json();
   check(creation.ok() && created.public_id,"section created before West's reply",created);
+  await p.waitForTimeout(500);
   await settle(p);
+  requests(v,"west",[undefined]);
+  storage(v,"neither");
   same(v.read().west,v.initial.west,"section created while West is still waiting");
   v.release();
   await waitFor(v,()=>!!v.puts[0]?.delivered && !!v.puts[1]?.delivered,"West and East answered");
@@ -553,9 +571,158 @@ async function newWhileSaving(v: Visit) {
     "one West and one East PUT");
   same(p.sent.filter(a=>a.method==="POST" && a.path.split("?")[0]===API+"/sections").length,1,"one creation");
   finalPlan(v,[["Details","New section"],["Family budget"]],1,1);
+  same(await drawn(p,"East"),[["Details","New section"],["Family budget"]],"created section drawn after Details");
+  same(await drawn(p,"West"),westAdded,"West's page drawn once");
   const placement = v.s.db.prepare(`SELECT x.public_id FROM leadgen_funnel_variant_sections vs
     JOIN leadgen_sections x ON x.id=vs.section_id WHERE vs.slot_id=?`).all(v.read().east.pages[0]!.slots[1]!.id);
   same(placement,[{public_id:created.public_id}],"the created section follows Details");
+}
+
+async function eastConfirmed(v: Visit, status: 503|422) {
+  const {p,cover,puts} = v, west = col(p,"West");
+  await addSection(v,"lost",false);
+  const before = storage(v,"East");
+  const eastPath = API+"/variants/"+cover.east, westPath = API+"/variants/"+cover.west;
+  const sequence = () => puts.map(a=>[new URL(a.url).pathname,a.status]);
+  const expected = [[eastPath,200],[eastPath,200],[westPath,status]];
+  const identical = (index: number) => {
+    const pair = puts.slice(index,index+2).map(({url,body,tag})=>({url,body,tag}));
+    check(pair[0]?.body && pair[0].tag.trim() && pair[0].tag.trim()!=="*","body and If-Match",pair);
+    same(pair[1],pair[0],"identical retry");
+  };
+  const order: string[] = [];
+  p.on("response",r=>{
+    if (r.request().method()==="PUT" && new URL(r.url()).pathname===eastPath) order.push("East "+r.status());
+  });
+  p.on("request",r=>{
+    if (r.method()==="PUT" && new URL(r.url()).pathname===westPath) order.push("West PUT");
+  });
+  await visible(west,"[data-add-page]").click();
+  await waitFor(v,()=>!!puts[2]?.delivered,"West failure after East replay");
+  same(order,["East 200","West PUT"],"East confirmed before West sent");
+  same(sequence(),expected,"East replay then West failure");
+  identical(0);
+  same(v.read(),before,"replay preserved East ids and West wrote nothing");
+  if (status===503) {
+    await retry(west).waitFor();
+    await settle(p);
+    const notice = await seen(p);
+    same(notice.split(message).length-1,1,"one unconfirmed save");
+    check(!notice.includes("Unexpected_response"),"plain West message",notice);
+    check((await seen(west)).includes(message),"message at West",await seen(p));
+    same(await retry(p).count(),1,"only West offers retry");
+    same(await drawn(p,"West"),westAdded,"unconfirmed West page");
+    const mark = await waitDot(p,true);
+    check(mark.behind,"West still unsaved",mark);
+    await retry(west).click();
+    await waitFor(v,()=>!!puts[3]?.delivered,"West retry answered");
+    await retry(p).waitFor({state:"hidden"});
+    expected.push([westPath,200]);
+    identical(2);
+    await p.waitForLoadState("networkidle",{timeout:1500}).catch(()=>{});
+  } else {
+    await p.getByText("Not saved. Try again.",{exact:true}).filter({visible:true}).first().waitFor();
+  }
+  await settle(p);
+  await onPages(p);
+  same(sequence(),expected,"no further replay of confirmed East");
+  same(v.read().east,before.east,"East unchanged through West's answer");
+  const added = status===503, westPlan = added ? westAdded : westStart;
+  finalPlan(v,eastExtra,1,Number(added));
+  same(await drawn(p,"East"),eastExtra,"Extra still follows Details");
+  same(await drawn(p,"West"),westPlan,"West after retry or refusal");
+  same(await retry(p).count(),0,"no pending retry");
+  same((await waitDot(p,false)).dots,[],"no pending save");
+  const text = await seen(p);
+  check(!text.includes(message) && !text.includes("Unexpected_response"),"plain board after West answer",text);
+
+  // Drag by the visible grip, dropping below the last section on the target page.
+  const chip = visible(eastCard(p,"Details"),"[data-sec-chip]").filter({
+    has:visible(p,".lg-sc-name").filter({hasText:/^Extra$/})
+  });
+  await chip.hover();
+  await visible(chip,"[data-chip-grip]").hover();
+  const target = await eastCard(p,"Family budget").boundingBox();
+  check(target,"Family budget drop target",await seen(col(p,"East")));
+  await p.mouse.down();
+  await p.mouse.move(target.x+target.width/2,target.y+target.height-3,{steps:16});
+  await p.mouse.up();
+  expected.push([eastPath,200]);
+  await waitFor(v,()=>!!puts[expected.length-1]?.delivered,"East drag answered");
+  await boardReady(p);
+  same(sequence(),expected,"one fresh East PUT for the drag");
+  const moved = [["Details"],["Family budget","Extra"]];
+  finalPlan(v,moved,2,Number(added));
+  same(await drawn(p,"East"),moved,"Extra follows Family budget");
+  same(await drawn(p,"West"),westPlan,"West after East drag");
+}
+
+async function unansweredRead(v: Visit) {
+  const {p,cover} = v, editor = new URL(cover.url);
+  let started = 0, snapshot = 0, released = false, failure = "";
+  await p.route(u=>u.origin===editor.origin && u.pathname===editor.pathname,async route=>{
+    const req = route.request();
+    if (req.method()!=="GET" || req.isNavigationRequest() || v.puts[0]?.status!==200 || started)
+      return route.fallback();
+    started = performance.now();
+    try {
+      const url = new URL(req.url());
+      const res = await v.s.ask(url.pathname+url.search,{method:"GET",headers:req.headers()});
+      const body = Buffer.from(await res.arrayBuffer());
+      snapshot = res.status;
+      await v.held;
+      await route.fulfill({status:res.status,headers:Object.fromEntries(res.headers),body});
+    } catch (e) {
+      // The board may have aborted the stale request at its deadline.
+      if (req.failure()?.errorText!=="net::ERR_ABORTED") failure = String(e);
+    } finally { released = true; }
+  });
+  await visible(col(p,"East"),"[data-add-page]").click();
+  await waitFor(v,()=>!!snapshot || released,"board read after East + Page");
+  same(snapshot,200,"captured the pre-Extra board");
+  requests(v,"east",[200]);
+  finalPlan(v,[...eastStart,[]],1);
+  await onPages(p);
+
+  // The card may be locked, or a press may be ignored until the read times out.
+  // Start the deadline at the GET, and stop pressing as soon as the picker opens.
+  const card = eastCard(p,"Details"), number = visible(card,".lg-page-num");
+  const add = visible(card,"[data-add-section]");
+  const choice = visible(p,picker).getByText("Extra",{exact:true}).filter({visible:true});
+  while (performance.now()-started<17000 && !await choice.isVisible()) {
+    if (await number.isVisible() && await number.hover({timeout:300}).then(()=>true,()=>false)) {
+      if (await add.isVisible() && await add.isEnabled()) await add.click({timeout:300}).catch(()=>{});
+    }
+    if (!await choice.isVisible()) await p.waitForTimeout(75);
+  }
+  const elapsed = performance.now()-started;
+  check(elapsed<=17000 && await choice.isVisible() && await choice.isEnabled(),
+    "Extra available within 17 seconds of the held read",{elapsed,board:await seen(p)});
+  await choice.click();
+  await waitFor(v,()=>!!v.puts[1]?.delivered,"Extra saved before releasing the old read");
+  // Give the second save's own refresh a chance to finish first.
+  await p.waitForLoadState("networkidle",{timeout:1500}).catch(()=>{});
+  await settle(p);
+  const expected = [...eastExtra,[]];
+  const verify = async () => {
+    await onPages(p);
+    requests(v,"east",[200,200]);
+    finalPlan(v,expected,2);
+    same(await drawn(p,"East"),expected,"Extra follows Details and last page stays empty");
+    same(await drawn(p,"West"),westStart,"West drawn unchanged");
+    same(await retry(p).count(),0,"no retry after confirmed writes");
+    same((await waitDot(p,false)).dots,[],"no unsaved changes after confirmed writes");
+  };
+  await verify();
+  const saved = v.read();
+  same(released,false,"first read still held");
+  v.release();
+  await waitFor(v,()=>released,"late board reply attempted");
+  same(failure,"","late reply delivered or cancelled by the board");
+  await p.waitForLoadState("networkidle",{timeout:1500}).catch(()=>{});
+  await settle(p);
+  await verify();
+  same(v.read(),saved,"late read preserves stored ids and versions");
 }
 
 type Screen = "screens-pages" | "screens-picker" | "top-screens";
@@ -851,6 +1018,10 @@ for (const width of [390,1280]) describe(width+"px", () => {
     for (const status of [200,500] as const)
       row("7 target Details across a delayed board read, "+status,"move",v=>rightPage(v,status));
     row("8 new section on East while West saves","holdWrite",newWhileSaving);
+    for (const status of [503,422] as const)
+      row("9 East confirmed before West "+status+", then drag Extra",status===503 ? "west503" : "west422",
+        v=>eastConfirmed(v,status));
+    row("10 unanswered board read after + Page on East","move",unansweredRead);
   }
   for (const screen of ["screens-pages","top-screens"] as const)
     for (const state of ["open","empty","many","pending","lost","refused","conflict","saved"] as const)
