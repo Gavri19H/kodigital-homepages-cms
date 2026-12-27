@@ -18,17 +18,19 @@ var bootNode = document.getElementById('lg-quote-data'), boot = bootNode ? JSON.
 var api = '/api/admin/leadgen/', quoteUrl = api + 'quotes/' + encodeURIComponent(quoteId);
 var headerUrl = api + 'dyn/r6-p15/quotes/' + encodeURIComponent(quoteId) + '/header';
 var abUrl = api + 'dyn/r6-p15/funnels/' + encodeURIComponent(funnelId) + '/ab';
-var landerUrl = api + 'dyn/r6-p15/variants/' + encodeURIComponent(variantId) + '/lander';
 var kinds = ${JSON.stringify(AB_KINDS)};
 ${SAVE_FETCH}
 function request(url, method, body) {
   var headers = { Accept: 'application/json' };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
-  var send = method === 'PATCH' && (url === headerUrl || url === landerUrl || url === abUrl) ? saveFetch : fetch;
+  var send = method === 'PATCH' && (url === headerUrl || url === abUrl) ? saveFetch : fetch;
   return send(url, { method: method || 'GET', credentials: 'same-origin', headers: headers,
     body: body === undefined ? undefined : JSON.stringify(body) }).then(function(response) {
     return response.json().then(function(data) {
-      if (!response.ok) throw new Error(Object.values(data.fields || {}).join(' ') || data.error || 'Could not load the funnel.');
+      if (!response.ok) {
+        var refused = new Error(Object.values(data.fields || {}).join(' ') || data.error || 'Could not load the funnel.');
+        refused.status = response.status; throw refused;
+      }
       return data;
     });
   });
@@ -67,7 +69,9 @@ recordProvider('quote-area:p15-board', 'Funnel', function() {
   if (board) board.setAttribute('inert', '');
   return request(headerUrl, 'PATCH', { previous: previous, changes: changes }).catch(function(error) {
     if (board) board.removeAttribute('inert');
-    throw error;
+    // No word of the server: without a sure answer it may be stored.
+    throw new Error(error.status === 409 ? 'Changed in another window. Copy your change, reload, then save again.' :
+      error.status >= 400 && error.status < 500 ? 'Not saved. Try again.' : 'Save not confirmed. Try again.');
   }).then(function(saved) {
     if (renews && window.__lgRenewBoard) window.__lgRenewBoard();
     paths.forEach(function(path) { headerBefore[path] = saved[path]; });
@@ -90,20 +94,9 @@ recordProvider('quote-area:p15-board', 'Funnel', function() {
     }
   });
 });
-var previousPicture;
-recordProvider('quote-area:p15-lander', 'Funnel settings', function() {
-  return detail().then(function(quote) {
-    var funnel = quote.funnels.find(function(f) { return f.public_id === funnelId; });
-    var version = funnel && funnel.variants.find(function(v) { return v.public_id === variantId; });
-    if (!version) throw new Error('Open the settings for a version of this funnel.');
-    previousPicture = version.lander_hero_media_url;
-    return { lander_hero_media_url: previousPicture };
-  });
-}, function(record, paths) {
-  if (!paths.length) return;
-  return request(landerUrl, 'PATCH', { previous: previousPicture, lander_hero_media_url: record.lander_hero_media_url })
-    .then(function(saved) { previousPicture = saved.lander_hero_media_url; });
-});
+// The picture belongs to the funnel in the head of Settings: it stands in the panel's own hidden field and goes with the
+// panel's Save. The top Save has nothing of it to read or send.
+recordProvider('quote-area:p15-lander', 'Settings', function() { return {}; }, function() {});
 var lookupAb = cached(function() { return request(abUrl); });
 var currentAb, choices = cached(function() {
   return Promise.all([request(api + 'themes'), request(api + 'frame-template-records')]).then(function(res) {
@@ -190,12 +183,13 @@ function paintKind(slot, value) {
   slot.screens.hidden = !tools.screens;
   slot.addVersion.hidden = !tools.create;
 }
-function showPicture(slot, value) {
+function pictureField() { return document.getElementById('lg-lander-hero'); }
+function showPicture(slot) {
+  var field = pictureField(), value = field && field.value;
   slot.picture.hidden = !value;
   if (value) slot.picture.setAttribute('src', value); else slot.picture.removeAttribute('src');
-  slot.pictureValue = value;
 }
-function landerPicker(slot, ctx) {
+function landerPicker(slot) {
   slot.picture = element(slot, 'img', 'Lander picture'); slot.picture.alt = '';
   slot.picture.className = 'lg-media-thumb';
   var actions = element(slot, 'div'); actions.className = 'lg-insp-buttons';
@@ -205,11 +199,17 @@ function landerPicker(slot, ctx) {
   function apply(key, token) {
     if (token !== sequence) return;
     if (typeof key !== 'string' || !key) throw new Error('The media library did not return an image.');
-    showPicture(slot, '/media/' + key);
-    tools.textContent = ''; message.textContent = '';
-    inspector.onInput(ctx.controlId);
+    var field = pictureField();
+    if (!field) throw new Error('Open Settings again, then pick the picture.');
+    field.value = '/media/' + key;
+    showPicture(slot);
+    tools.textContent = ''; tools.className = ''; message.textContent = '';
+    field.dispatchEvent(new Event('change', { bubbles: true }));
   }
-  function fail(error, token) { if (token === sequence) message.textContent = error.message || 'The image could not be loaded.'; }
+  function fail(error, token) { if (token === sequence) message.textContent = error.status || error.name !== 'Error' ? 'No picture came back. Try again.' : error.message; }
+  // Settings opened, taken back or drawn again (funnel.ts openFunnelSettings): its funnel's picture; a pick still on its way is dropped.
+  window.__lgLanderPicture = function() { begin(); showPicture(slot); };
+  showPicture(slot);
   button(actions, 'Upload', function() {
     var token = begin(), file = element(tools, 'input', 'Upload an image');
     file.type = 'file'; file.accept = 'image/*';
@@ -299,20 +299,41 @@ function addVersion(slot, say) {
     });
   });
 }
+// A field of Name that can't be stored empty: one line beside it, refused before anything is sent.
+function refusalLine(slot) {
+  slot.nameless = element(slot, 'p'); slot.nameless.setAttribute('role', 'alert'); slot.nameless.hidden = true;
+  slot.nameless.style.cssText = 'margin:3px 0 0;padding:0;border:0;background:none;font-size:11.5px;color:#C0392B';
+}
+function needed(slot, value, line) {
+  // Written only when it changes: it is asked again and again, and each writing is read out.
+  var words = value ? '' : line;
+  if (slot.nameless.textContent !== words) slot.nameless.textContent = words;
+  if (slot.nameless.hidden !== !words) slot.nameless.hidden = !words;
+  if (words) { var refused = new Error(words); refused.name = 'InspectorSaveError'; throw refused; }
+}
 inspector.widget('r6-p15-2', {
   mount: function(slot, ctx) {
     var path = ctx.config.path;
-    if (path === 'lander_hero_media_url') return landerPicker(slot, ctx);
+    if (path === 'lander_hero_media_url') return landerPicker(slot);
     if (path === 'quote_name') {
-      slot.input = element(slot, 'input', 'Name'); slot.input.type = 'text'; slot.input.className = 'form-input'; return;
+      slot.input = element(slot, 'input', 'Name'); slot.input.type = 'text'; slot.input.className = 'form-input'; refusalLine(slot); return;
+    }
+    if (path === 'public_id') {
+      slot.code = element(slot, 'span'); slot.code.setAttribute('data-ref-code', '');
+      var copy = button(slot, 'Copy', function() {
+        navigator.clipboard.writeText(slot.code.textContent).then(function() { copy.textContent = 'Copied'; }, function() { window.getSelection().selectAllChildren(slot.code); });
+        window.setTimeout(function() { copy.textContent = 'Copy'; }, 2000);
+      });
+      copy.setAttribute('data-ref-copy', ''); return;
     }
     if (path === 'activity') {
       slot.input = element(slot, 'select', 'Activity'); slot.input.className = 'form-select';
-      slot.other = element(slot, 'input', 'New activity'); slot.other.type = 'text'; slot.other.className = 'form-input'; slot.other.placeholder = 'New activity'; slot.other.style.marginTop = '9px';
-      slot.nameless = element(slot, 'p'); slot.nameless.setAttribute('role', 'alert'); slot.nameless.hidden = true; slot.nameless.style.cssText = 'margin:3px 0 0;padding:0;border:0;background:none;font-size:11.5px;color:#C0392B';
+      slot.other = element(slot, 'input', 'New activity'); slot.other.type = 'text'; slot.other.className = 'form-input'; slot.other.placeholder = 'New activity'; slot.other.style.marginTop = '6px';
+      refusalLine(slot);
       slot.input.addEventListener('change', function() {
         slot.other.hidden = slot.input.value !== '__p15_new__';
         if (!slot.other.hidden) slot.other.focus();
+        try { needed(slot, slot.other.hidden || slot.other.value.trim(), 'Enter an activity.'); } catch (unread) { /* the Save refuses it */ }
       }); return;
     }
     if (path === 'kind') {
@@ -342,7 +363,8 @@ inspector.widget('r6-p15-2', {
   },
   populate: function(record, slot, ctx) {
     var path = ctx.config.path, value = record[path];
-    if (path === 'quote_name') slot.input.value = value;
+    if (path === 'quote_name') { slot.input.value = value; slot.nameless.hidden = true; slot.nameless.textContent = ''; }
+    else if (path === 'public_id') slot.code.textContent = slot.code.title = value;
     else if (path === 'activity') {
       slot.input.textContent = '';
       forEachUnique([value].concat(record.activities), function(item) { option(slot.input, item, item); });
@@ -358,7 +380,8 @@ inspector.widget('r6-p15-2', {
           inspector.onInput(ctx.controlId);
         });
       });
-    } else if (path === 'lander_hero_media_url') showPicture(slot, value);
+      refusalLine(slot);
+    } else if (path === 'lander_hero_media_url') showPicture(slot);
     else if (path === 'kind') { slot.kind = value || record.inferred_kind; paintKind(slot, slot.kind); }
     else {
       var theme = path === 'theme_id', base = theme ? record.base_theme : record.base_frame;
@@ -374,18 +397,13 @@ inspector.widget('r6-p15-2', {
   },
   collect: function(record, slot, ctx) {
     var path = ctx.config.path, v;
-    if (path === 'quote_name') v = slot.input.value.trim();
+    if (path === 'public_id' || path === 'lander_hero_media_url') return;
+    if (path === 'quote_name') { v = slot.input.value.trim(); needed(slot, v, 'Enter a name.'); }
     else if (path === 'activity') {
       v = slot.input.value === '__p15_new__' ? slot.other.value.trim() : slot.input.value;
-      // Refused before anything of the header is sent; the field stays open.
-      // Written only when it changes: it is asked again and again, and each writing is read out.
-      var nameless = v ? '' : 'Enter an activity name.';
-      if (slot.nameless.textContent !== nameless) slot.nameless.textContent = nameless;
-      if (slot.nameless.hidden !== !!v) slot.nameless.hidden = !!v;
-      if (!v) { var refused = new Error(nameless); refused.name = 'InspectorSaveError'; throw refused; }
+      needed(slot, v, 'Enter an activity.');
     }
-    else if (path === 'verticals_json') v = slot.verticals.slice();
-    else if (path === 'lander_hero_media_url') v = slot.pictureValue;
+    else if (path === 'verticals_json') { v = slot.verticals.slice(); needed(slot, v.length, 'Pick at least one vertical.'); }
     else if (path === 'kind') v = record.kind === null && slot.kind === record.inferred_kind ? null : slot.kind;
     else {
       var theme = path === 'theme_id';
