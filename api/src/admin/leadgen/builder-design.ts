@@ -40,6 +40,8 @@ export const builderDeviceScript = `
 // Inter 400, 600 and 700 for the two new editors, from this same address; swap: the words stand before the files do.
 export const editorFontFaces = LEADGEN_FONT_FACE_CSS.Inter ?? "";
 
+const slotWindow = "[data-builder] #lg-quote-editor :is([data-shared-ab-dialog],[data-shared-ruled-dialog])";
+
 export const builderStyles = `
 [data-builder],body:has([data-builder])>:is(#lg-dyn-var-picker,.lg-tpl2-tpl-menu),body:has([data-builder])>.lg-board-guard,body:has([data-builder] #lg-quote-editor)>dialog[data-lg-own-values] {
   --a-bg:#EDF0F4;--a-line:#E4E8EF;--a-ink:#1A1F36;--a-muted:#6B7486;--a-faint:#8A93A3;--a-navy:#1B3A5C;--a-tint:#EAF0F6;
@@ -1391,6 +1393,28 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder] #lg-qr-rail[data-qr-screens] input[type=checkbox]:checked{background:var(--a-navy)}
 [data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-newbtn{margin:0;padding:3px 5px;border:0;border-radius:6px;background:none;color:var(--a-navy);font:600 11.5px/1.45 var(--a-font);cursor:pointer}
 [data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-list>.lg-qr-error{margin:0 0 6px}
+/* Screens slot dialogs share the New rule dimensions. Keep the actions in view. */
+${slotWindow}{padding:10px}
+${slotWindow} .lg-board-guard-panel{display:flex;flex-direction:column;width:560px;max-height:100%;border-radius:9px;font:400 11.5px/1.45 var(--a-font)}
+${slotWindow} .lg-board-guard-head{padding:8px 12px;border-color:var(--a-line)}
+${slotWindow} .lg-board-guard-head h3{margin:0;font:700 13px/1.45 var(--a-font)}
+${slotWindow} .lg-fsettings-body{min-height:0;max-height:none;padding:10px 12px;font:inherit}
+${slotWindow} .lg-board-guard-foot{align-items:center;flex-wrap:wrap;gap:6px;padding:8px 12px;border-color:var(--a-line);background:white}
+${slotWindow} [role=alert]{--refusal-gap:0px;flex:1 1 200px}
+${slotWindow} .btn{white-space:nowrap;padding:5px 12px;border-radius:7px;border-color:var(--a-line);font:600 11.5px/1.45 var(--a-font)}
+${slotWindow} .btn-primary{border-color:var(--a-navy)}
+${slotWindow} :is(select,input){width:100%;min-width:0;height:30px;min-height:0;margin:0;padding:6px 8px;border:1px solid #E1E6EE;border-radius:7px;background-color:white;font:400 11.5px/16px var(--a-font)}
+${slotWindow} select{padding-right:22px;text-overflow:ellipsis}
+${slotWindow} :is(.lg-ab-head,.lg-ab-arm){display:grid;grid-template-columns:minmax(0,1fr) 80px 72px;align-items:center;gap:4px}
+${slotWindow} .lg-ab-head{margin-bottom:3px;color:var(--a-muted);font:600 10.5px/1.45 var(--a-font)}
+${slotWindow} .lg-ab-arms{display:grid;gap:8px;margin-bottom:8px}
+${slotWindow} .lg-alloc-pct{display:flex;align-items:center;gap:4px;margin:0;font:inherit}
+${slotWindow} input[data-ab-arm-pct]{width:62px;border-radius:5px;font-weight:700;text-align:center;appearance:textfield}
+${slotWindow} input[data-ab-arm-pct]::-webkit-inner-spin-button{appearance:none}
+${slotWindow} [data-ab-sentence]{margin:8px 0 0;font:inherit}
+@media(max-width:900px){
+  ${slotWindow} [role=alert]{order:1;flex-basis:100%}
+}
 [data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-overlay{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:32px 10px;background:rgba(20,28,46,.42)}
 [data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-modal{display:flex;flex-direction:column;width:560px;max-width:100%;max-height:100%;overflow:hidden;border-radius:9px;background:#fff;box-shadow:0 24px 64px rgba(20,28,46,.34);color:var(--a-ink);font:400 11.5px/1.45 var(--a-font)}
 [data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-modal-head{display:flex;align-items:center;justify-content:space-between;padding:8px 12px;border-bottom:1px solid #E4E8EF}

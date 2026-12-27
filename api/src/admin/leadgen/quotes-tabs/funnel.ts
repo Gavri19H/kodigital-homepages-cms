@@ -670,28 +670,33 @@ function renderFunnelSettingsDialog(
 // PUTs /quotes/:id/shared-page { slots } (full descriptors). Rows are built by
 // the island (createTextNode/createElement — strict ES5, no innerHTML) so the
 // section pickers can carry the quote's live section list from the blob.
-function renderSharedSlotAbDialog(): string {
+function slotDialogFooter(kind: "ab" | "ruled", builder: boolean): string {
+  const error = `<p class="form-help lg-hidden" data-${kind}-error role="alert"></p>`;
+  return `${builder ? "" : error}
+      </div>
+      <div class="lg-board-guard-foot">${builder ? error : ""}
+        <button type="button" class="btn btn-outline" data-${kind}-revert>${builder ? "Use one section" : "Revert to single section"}</button>
+        <button type="button" class="btn btn-outline" data-shared-${kind}-close>Cancel</button>
+        <button type="button" class="btn btn-primary" data-shared-${kind}-save>Save</button>
+      </div>`;
+}
+
+function renderSharedSlotAbDialog(builder: boolean): string {
   return `<div class="lg-board-guard lg-hidden" data-shared-ab-dialog role="dialog" aria-modal="true" aria-labelledby="lg-shared-ab-title" data-slot-id="">
     <div class="lg-board-guard-panel">
       <div class="lg-board-guard-head"><h3 id="lg-shared-ab-title">A/B this slot</h3></div>
       <div class="lg-fsettings-body">
-        <p class="form-help">Split shared-page traffic between section variants. Arms start at an equal split; the percentages must total 100%.</p>
+        ${builder ? '<div class="lg-ab-head"><span>Section</span><span>Share</span></div>' : `<p class="form-help">Split shared-page traffic between section variants. Arms start at an equal split; the percentages must total 100%.</p>`}
         <div class="lg-ab-arms" data-ab-arms></div>
         <button type="button" class="btn btn-sm btn-secondary" data-ab-add-arm>+ Add arm</button>
-        <p class="lg-alloc-summary">Σ = <strong data-ab-sum>&mdash;</strong> <span class="form-help" data-ab-sum-note></span></p>
-        <p class="form-help" data-ab-sentence role="status" aria-live="polite"></p>
-        <p class="form-help lg-hidden" data-ab-error role="alert"></p>
-      </div>
-      <div class="lg-board-guard-foot">
-        <button type="button" class="btn btn-outline" data-ab-revert>Revert to single section</button>
-        <button type="button" class="btn btn-outline" data-shared-ab-close>Cancel</button>
-        <button type="button" class="btn btn-primary" data-shared-ab-save>Save</button>
-      </div>
+        ${builder ? `<p data-ab-sentence role="status" aria-live="polite">Total <strong data-ab-sum>&mdash;</strong><span data-ab-sum-note hidden></span></p>` : `<p class="lg-alloc-summary">Σ = <strong data-ab-sum>&mdash;</strong> <span class="form-help" data-ab-sum-note></span></p>
+        <p class="form-help" data-ab-sentence role="status" aria-live="polite"></p>`}
+        ${slotDialogFooter("ab", builder)}
     </div>
   </div>`;
 }
 
-function renderSharedSlotRuledDialog(): string {
+function renderSharedSlotRuledDialog(builder: boolean): string {
   return `<div class="lg-board-guard lg-hidden" data-shared-ruled-dialog role="dialog" aria-modal="true" aria-labelledby="lg-shared-ruled-title" data-slot-id="">
     <div class="lg-board-guard-panel">
       <div class="lg-board-guard-head"><h3 id="lg-shared-ruled-title">Slot rule</h3></div>
@@ -704,13 +709,7 @@ function renderSharedSlotRuledDialog(): string {
           <select id="lg-ruled-default-select" class="form-select" data-ruled-default aria-label="Default section"></select>
         </div>
         <p class="form-help" data-ruled-sentence role="status" aria-live="polite"></p>
-        <p class="form-help lg-hidden" data-ruled-error role="alert"></p>
-      </div>
-      <div class="lg-board-guard-foot">
-        <button type="button" class="btn btn-outline" data-ruled-revert>Revert to single section</button>
-        <button type="button" class="btn btn-outline" data-shared-ruled-close>Cancel</button>
-        <button type="button" class="btn btn-primary" data-shared-ruled-save>Save</button>
-      </div>
+        ${slotDialogFooter("ruled", builder)}
     </div>
   </div>`;
 }
@@ -849,8 +848,8 @@ export function renderBuilderPanel(
   </div>
   ${renderBoardMenus()}
   ${renderFunnelSettingsDialog(designs, auctions, currentSettingsVariant, funnelMetaPixelOf(currentFunnel), funnelBotCheckOf(currentFunnel), builder, funnelShowPriorOf(currentFunnel))}
-  ${renderSharedSlotAbDialog()}
-  ${renderSharedSlotRuledDialog()}
+  ${renderSharedSlotAbDialog(builder)}
+  ${renderSharedSlotRuledDialog(builder)}
   <script type="application/json" id="lg-board-data">${boardDataBlob(structure, pageSections, templates, builder)}</script>
 </div>`;
 }
@@ -7297,7 +7296,7 @@ ${inspectorHost ? `    stagePages(funnel, explicitRemoval === true);` : `    var
     fillSectionSelect(sel, sectionPub, true);
     var pctWrap = document.createElement('label'); pctWrap.className = 'lg-alloc-pct';
     var pctIn = document.createElement('input'); pctIn.type = 'number'; pctIn.className = 'form-input'; pctIn.setAttribute('data-ab-arm-pct', '1'); pctIn.setAttribute('min', '0'); pctIn.setAttribute('max', '100'); pctIn.setAttribute('step', '0.01'); pctIn.value = String(pct);
-    pctWrap.appendChild(pctIn); pctWrap.appendChild(document.createTextNode(' %'));
+    ${inspectorHost ? "pctIn.setAttribute('aria-label', 'Share %'); " : ""}pctWrap.appendChild(pctIn); pctWrap.appendChild(document.createTextNode(' %'));
     var rm = document.createElement('button'); rm.type = 'button'; rm.className = 'btn btn-sm btn-outline'; rm.setAttribute('data-ab-arm-remove', '1'); rm.appendChild(document.createTextNode('Remove'));
     row.appendChild(sel); row.appendChild(pctWrap); row.appendChild(rm);
     return row;
@@ -7307,7 +7306,7 @@ ${inspectorHost ? `    stagePages(funnel, explicitRemoval === true);` : `    var
     var arms = abArms(); var sum = 0; var i;
     for (i = 0; i < arms.length; i++) { var p = Number(arms[i].querySelector('[data-ab-arm-pct]').value); if (isFinite(p)) { sum += p; } }
     var sumEl = abDialog.querySelector('[data-ab-sum]'); if (sumEl) { sumEl.textContent = (Math.round(sum * 100) / 100) + '%'; }
-    var note = abDialog.querySelector('[data-ab-sum-note]'); if (note) { note.textContent = Math.round(sum * 100) === 10000 ? '' : '(must total 100%)'; }
+    ${inspectorHost ? "" : `var note = abDialog.querySelector('[data-ab-sum-note]'); if (note) { note.textContent = Math.round(sum * 100) === 10000 ? '' : '(must total 100%)'; }`}
   }
   // R2 P2 tail (item 1): the LIVE plain-language summary, same idiom as the
   // ruled dialog's refreshRuledSentence (below) — rebuilt from the dialog's
@@ -7315,7 +7314,7 @@ ${inspectorHost ? `    stagePages(funnel, explicitRemoval === true);` : `    var
   // shared with the ruled dialog). An operator must see in words what they
   // are about to save, e.g. "Splits traffic: 50% Section X / 50% Section Y".
   function refreshAbSentence() {
-    if (!abDialog) { return; }
+    ${inspectorHost ? "return;" : `if (!abDialog) { return; }
     var out = abDialog.querySelector('[data-ab-sentence]');
     if (!out) { return; }
     var arms = abArms(); var parts = []; var i;
@@ -7326,7 +7325,7 @@ ${inspectorHost ? `    stagePages(funnel, explicitRemoval === true);` : `    var
     }
     var sentence = parts.length === 0 ? 'Add an arm to see the split.' : 'Splits traffic: ' + parts.join(' / ');
     while (out.firstChild) { out.removeChild(out.firstChild); }
-    out.appendChild(document.createTextNode(sentence));
+    out.appendChild(document.createTextNode(sentence));`}
   }
   // Program convention (§8.2): A/B arms start equal. Split 10000bp across the
   // arms, remainder to the first arm so Σ is EXACTLY 10000 (100.00%).
@@ -7429,13 +7428,18 @@ ${inspectorHost ? `        if (placementBlocked(f)) return;
     var arms = abArms(); var allocations = []; var sum = 0; var i; var err = abDialog.querySelector('[data-ab-error]');
     for (i = 0; i < arms.length; i++) {
       var secPub = arms[i].querySelector('[data-ab-arm-section]').value;
-      var pct = Number(arms[i].querySelector('[data-ab-arm-pct]').value);
+      ${inspectorHost ? `var share = arms[i].querySelector('[data-ab-arm-pct]');
+      var pct = Number(share.value);
+      if (!secPub) { showErr(err, 'Arm ' + (i + 1) + ': pick a section.'); return; }
+      if (!share.value || !isFinite(pct) || pct < 0 || pct > 100 || share.validity.stepMismatch) {
+        showErr(err, 'Arm ' + (i + 1) + ': enter a share.'); return;
+      }` : `var pct = Number(arms[i].querySelector('[data-ab-arm-pct]').value);
       if (!secPub) { showErr(err, 'Pick a section for every arm.'); return; }
-      if (!isFinite(pct) || pct < 0) { showErr(err, 'Each arm needs a valid percentage.'); return; }
+      if (!isFinite(pct) || pct < 0) { showErr(err, 'Each arm needs a valid percentage.'); return; }`}
       allocations.push({ section_id: secPub, bp: Math.round(pct * 100) }); sum += Math.round(pct * 100);
     }
-    if (allocations.length < 2) { showErr(err, 'An A/B test needs at least two arms.'); return; }
-    if (sum !== 10000) { showErr(err, 'Arm percentages must total 100% (got ' + (sum / 100) + '%).'); return; }
+    if (allocations.length < 2) { showErr(err, ${inspectorHost ? "'Add a second arm.'" : "'An A/B test needs at least two arms.'"}); return; }
+    if (sum !== 10000) { showErr(err, ${inspectorHost ? "'Shares must total 100%.'" : "'Arm percentages must total 100% (got ' + (sum / 100) + '%).'"}); return; }
     // R2 P2 tail (item 1, same idiom as MINOR-4's saveSharedRuled): the
     // dialog used to CLOSE before saving, so a server rejection (e.g. the
     // §4.3-13 per-funnel section-uniqueness rule) surfaced as a board-level
