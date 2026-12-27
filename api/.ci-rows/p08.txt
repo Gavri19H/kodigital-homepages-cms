@@ -1,0 +1,1 @@
+^(?:V2-3: the new editor's value picker is titled Insert a value(?: > | )retitles the shared picker before it opens; the classic picker script keeps its words|V2-4: Scratch card › Saved as › Unlock… lists the rules that read the Saved as name(?: > | )names the rule that reads gift_revealed and only that one)$

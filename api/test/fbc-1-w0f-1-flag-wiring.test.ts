@@ -90,7 +90,10 @@ it("requests variables with only the quote ID when the classic Studio picker ope
   const dialog = document.getElementById("lg-dyn-var-picker")!;
   Object.assign(dialog, { showModal: () => dialog.setAttribute("open", "") });
   button.click();
-  expect(fetch).toHaveBeenCalledExactlyOnceWith("/api/admin/leadgen/dyn/variables?quote_id=17");
+  expect(fetch.mock.calls).toHaveLength(1);
+  const [url, options] = fetch.mock.calls[0]!;
+  expect(url).toBe("/api/admin/leadgen/dyn/variables?quote_id=17");
+  expect(options).toBeUndefined();
   await vi.waitFor(() => expect(dialog.querySelector('[role="status"]')!.textContent).toBe("No matching variables."));
 });
 
@@ -121,7 +124,12 @@ it.each(["clean update", "first save with warnings"])("reopens the V2 editor aft
   const body = creating ? {
     section_name: "New coverage", activity: "quote_funnel", vertical: "life", headline_text: "Are you insured?",
     content_json: JSON.stringify({ components: [question, { type: "HeaderBar", question_id: "header" }] }),
-  } : { section_name: "Updated coverage" };
+  } : {
+    // collectSection supplies the full tree even for a rename. The Save
+    // listener drops unchanged columns from the PATCH, then uses the tree
+    // to accept the read-back. A name-only fixture makes JSON.parse fail.
+    section_name: "Updated coverage", content_json: JSON.stringify(state.content),
+  };
   document.getElementById("lg-section-name")!.value = body.section_name;
   runInNewContext([
     // FULL-FK (ruling C-25): the page's widget chunk file runs first, as in the browser.
@@ -150,6 +158,7 @@ it.each(["clean update", "first save with warnings"])("reopens the V2 editor aft
   save.click();
   await vi.waitFor(() => expect(save.disabled).toBe(false));
   expect(document.getElementById("lg-section-error")!.textContent).toBe("");
+  expect(db.prepare("SELECT section_name FROM leadgen_sections WHERE public_id=?").get(state.public_id)).toMatchObject({section_name:body.section_name});
   expect(listen.mock.calls.map(([event]) => event)).toEqual(["pagehide"]);
   if (creating) {
     expect(problems.length).toBeGreaterThan(0);

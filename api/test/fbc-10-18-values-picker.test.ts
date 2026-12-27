@@ -84,7 +84,7 @@ it("persists an open calculation with one Save variables PUT and reloads it in V
   edit(ui.calc, "Calculation name", "  Starting year  ");
   edit(ui.calc, "Value", "ready:current_year");
   ui.save.click();
-  await vi.waitFor(() => expect(ui.status.textContent).toBe("Saved"));
+  await vi.waitFor(() => expect(ui.status.textContent).toBe("Saved."));
   expect(ui.puts().map(([url]) => url)).toEqual(["/api/admin/leadgen/dyn/l1/variables?quote_id=" + id]);
   expect(JSON.parse(storedValues(id)!.json)).toEqual({
     v: 1, calcs: [{ id: "c1", label: "Starting year", tree: { var: "ready:current_year" } }], timers: [], samples: {},
@@ -128,7 +128,7 @@ it("checks both open editors before applying either and saves both when the time
   expect(storedValues(id)).toBeUndefined();
   edit(ui.timer, "Starts when", "@price_list");
   ui.save.click();
-  await vi.waitFor(() => expect(ui.status.textContent).toBe("Saved"));
+  await vi.waitFor(() => expect(ui.status.textContent).toBe("Saved."));
   expect(ui.puts()).toHaveLength(1);
   expect(JSON.parse(storedValues(id)!.json)).toMatchObject({
     calcs: [{ id: "c1", label: "Visitors", tree: { num: 0 } }],
@@ -181,7 +181,7 @@ it("keeps a calculation started during a PUT visibly unsaved until its own save 
   const base = { id: "c1", label: "Base", tree: { var: "ready:current_year" } };
   expect(JSON.parse(storedValues(id)!.json).calcs).toEqual([base]);
   ui.save.click();
-  await vi.waitFor(() => expect(ui.status.textContent).toBe("Saved"));
+  await vi.waitFor(() => expect(ui.status.textContent).toBe("Saved."));
   expect(JSON.parse(storedValues(id)!.json).calcs).toEqual([base, { id: "c2", label: "Year", tree: { var: "ready:current_year" } }]);
 });
 
@@ -223,9 +223,10 @@ it("offers eligible answers, ready-made values and each placing funnel's definit
     .find(group => group.querySelector("legend")!.textContent === label)!.querySelectorAll("button");
   open();
   await vi.waitFor(() => expect(dialog.querySelector('[role="status"]')!.textContent).toBe(""));
-  expect(fetch).toHaveBeenCalledExactlyOnceWith(pickerUrl + "?" + scope);
+  const requestShape = ([path, init]: [string, RequestInit?]) => [path, { method: "GET", ...init }];
+  expect(fetch.mock.calls.map(requestShape)).toEqual([[pickerUrl + "?" + scope + "&picker=1", { method: "GET" }]]);
   expect(dialog.querySelector("[data-dyn-var-note]")!.hidden).toBe(true);
-  expect(rows("Answers (only from screens before this one)").map(row => row.firstChild!.textContent)).toEqual(["age"]);
+  expect(rows("Earlier answers").map(row => row.firstChild!.textContent)).toEqual(["age"]);
   expect(rows("Ready-made").map(row => row.textContent)).toContain("Today");
   expect(rows("Funnel: Cycling").map(row => row.textContent)).toEqual(["Ride total · 10", "Ride time · 00:45"]);
   expect(rows("Funnel: Walking").map(row => row.textContent)).toEqual(["Walk total · 10", "Walk time · 00:45"]);
@@ -237,7 +238,7 @@ it("offers eligible answers, ready-made values and each placing funnel's definit
   document.querySelector("[data-frame-pick-quote]")!.value = String(walk);
   open();
   await vi.waitFor(() => expect(document.querySelector(".badge")!.textContent).toBe("Walk total"));
-  expect(fetch).toHaveBeenLastCalledWith(selectedUrl);
+  expect(requestShape(fetch.mock.calls.at(-1)!)).toEqual([selectedUrl + "&picker=1", { method: "GET" }]);
   expect(await (await request(selectedUrl)).text()).toBe(selectedBytes);
 });
 
