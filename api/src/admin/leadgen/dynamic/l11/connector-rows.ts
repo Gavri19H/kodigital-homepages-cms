@@ -94,6 +94,10 @@ export const ROWS_LIST = String.raw`
         words.classList.toggle('is-on', offerState === true);
         return;
       }
+      if (connector.kind === 'facebook' && !connector.facebook.browser && !connector.facebook.server) {
+        line.querySelector('[data-l11-state]').textContent = ''; // it sends nothing
+        return;
+      }
       var needed = neededKeys(connector);
       var keys = keyNames.get(connector.id);
       if (needed.length && checkKeys && keys === undefined) {
@@ -661,7 +665,8 @@ export const ROWS_EDIT = String.raw`
         (fb.api_version === listed ? [] : [[fb.api_version, fb.api_version]]).concat([[listed, listed]]));
       var own = element(side, 'div', 'l11-link');
       element(own, 'span', 'form-label', 'Funnel pixel');
-      own.appendChild(make('a', { href: '#tab=builder' }, (pixelIds.join(', ') || 'None') + ' \u203a'));
+      own.appendChild(make('a', { href: '#tab=builder', 'data-goto-tab': 'builder' }, (pixelIds.join(', ') || 'None') + ' \u203a'));
+      own.lastChild.addEventListener('click', function (event) { event.preventDefault(); });
       if (stored) fieldSave(version, draft, 'facebook', 'api_version');
       readers.push(function () { Object.assign(fb, { pixel_ids: pixels(), browser: browser.checked, server: server.checked, api_version: version.value }); });
     }
@@ -776,11 +781,12 @@ export const ROWS_EDIT = String.raw`
         access.set(Object.assign({}, area, { connectors: connectors, plan: plan }));
       }
       closeDialog(editor);
+      backTo(draft.id);
       return true;
     };
     cancelEditor = function () {
-      if (isNew) discardFresh(draft.id, editor, function () { closeDialog(editor); }, keys.refresh);
-      else closeDialog(editor);
+      if (isNew) discardFresh(draft.id, editor, function () { closeDialog(editor); backTo(draft.id); }, keys.refresh);
+      else { closeDialog(editor); backTo(draft.id); }
     };
     editor.querySelector('[data-l11-remove]').hidden = isNew;
     openDialog(editor);
@@ -845,6 +851,14 @@ export const ROWS_EDIT = String.raw`
     });
   }
 
+  // The keyboard goes on where the closed box stood.
+  function backTo(id) {
+    var line = Array.from(list.children).find(function (item) { return item.getAttribute('data-l11-card') === id; });
+    (line ? line.querySelector('[data-l11-edit]') : find('[data-l11-add]')).focus({ preventScroll: true });
+  }
+  ['input', 'change'].forEach(function (type) {
+    editor.addEventListener(type, function () { if (areaMessage === 'Saved') showStatus(''); });
+  });
   function openLine(id) {
     var connector = area.connectors.find(function (item) { return item.id === id; });
     if (connector) edit(clone(connector), choiceFor(connector), false);
@@ -997,6 +1011,11 @@ export const ROWS_WORDS = String.raw`
   ['invalid_object', 'invalid_list', 'invalid_json', 'invalid_id', 'duplicate_id', 'unknown_setting'].forEach(function (key) {
     refusals[key] = 'Check connection settings.';
   });
+  function lineOf(code, item) {
+    var web = item.web || {};
+    if (code !== 'invalid_url' || !/^https:\/\//i.test(web.url || (item.app_account || {}).base_url || '')) return refusals[code];
+    return item.preset === 'ga4_server' ? 'Enter an address ending in /g/collect.' : 'Check the address.';
+  }
   // The box a refused path stands for, in the open line.
   function boxOf(path) {
     function named(name, index) { return fields.querySelectorAll('[name="' + name + '"]')[index || 0]; }
@@ -1021,6 +1040,7 @@ export const ROWS_WORDS = String.raw`
     var at = /^(connectors|plan)\[(\d+)\]/.exec(first.path || '');
     var item = at && (sent[at[1]] || [])[at[2]];
     if (!item) return text;
+    if (text !== notSaved) text = lineOf(first.code, item);
     if (at[1] === 'plan') return 'Event plan, ' + (planMomentLabels[item.moment] || item.moment) + ': ' + (text === notSaved ? 'check its fields.' : text);
     if (onPlan()) return item.name + ': ' + text;
     if (openId !== item.id) {
@@ -1033,7 +1053,7 @@ export const ROWS_WORDS = String.raw`
       if (issue.path.indexOf(at[0] + '.') !== 0) return;
       var control = boxOf(issue.path.slice(at[0].length + 1));
       if (!control || control.getAttribute('aria-invalid') || !refusals[issue.code]) return;
-      sayAt(control, refusals[issue.code]);
+      sayAt(control, lineOf(issue.code, item));
       if (!shown) shown = control;
     });
     if (!shown) editorStatus.textContent = text;

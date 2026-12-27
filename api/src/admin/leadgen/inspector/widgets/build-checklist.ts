@@ -222,8 +222,9 @@ function checklistClient(inspectorV2 = true): string {
         var settings = editor.querySelector('[data-menu-action="funnel-settings"]');
         if (options && settings) { options.click(); settings.click(); }
       }
-${inspectorV2 ? `      var plan = place.target === targets[6] && document.querySelector('[data-insp-screens] [data-insp-screen="scr-event-plan"]');
-      // The tab opens its own first screen a moment later.
+${inspectorV2 ? `      var screen = place.target === targets[6] ? 'scr-event-plan' : place.target === targets[4] ? 'scr-connections' : '';
+      var plan = screen && document.querySelector('[data-insp-screens] [data-insp-screen="' + screen + '"]');
+      // The tab opens the screen it showed last a moment later.
       if (plan) Promise.resolve().then(function () {
         plan.click();
         var grid = editor.querySelector(place.target);
