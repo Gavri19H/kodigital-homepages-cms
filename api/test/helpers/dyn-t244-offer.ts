@@ -353,6 +353,8 @@ export async function trial(w: World, target: Target, typed: string, want: Want,
   }
   // Quiet: half a second in which nothing more goes out; what stands then is judged, not the first glance.
   for (let was = -1; was !== w.sent.length;) { was = w.sent.length; await nap(600); }
+  // A right Save may draw the page anew and close the fold; a refusal has to show its box by itself.
+  if (!refused && !await box().count()) await target.show(page);
   await settle(page);
   const end = await now(), stillThere: string[] = [];
   for (const words of o.gone ?? []) if (await gone(line(page, words))) stillThere.push(words);
