@@ -6698,7 +6698,7 @@ ${inspectorHost ? DELETE_FUNNEL_SCRIPT : `  function deleteFunnel(pub) {
     if (!s || !s.variant_public_id) { showInlineErr(null, 'This funnel has no active variant to configure.'); return; }
     var en = fsById('lg-lander-enabled'); if (en) { en.checked = !!s.lander_enabled; }${inspectorHost ? `
     var popup = fsById('lg-lander-popup'); if (popup) { popup.checked = !!s.lander_popup; }` : ""}
-    var hl = fsById('lg-lander-headline'); if (hl) { hl.value = s.lander_headline || ''; }
+    var hl = fsById('lg-lander-headline'); if (hl) { hl.value = s.lander_headline ? 'Good morning' : ''; }
     var sub = fsById('lg-lander-sub'); if (sub) { sub.value = s.lander_subheadline || ''; }
     var hero = fsById('lg-lander-hero'); if (hero) { hero.value = s.lander_hero_media_url || ''; }
     var des = fsById('lg-funnel-design');
