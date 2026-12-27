@@ -5505,6 +5505,7 @@ ${ENGINE_WAY_SCRIPT}
       });
     }
     inspectorApi.on('changes', paint);
+    inspectorApi.on('changes', refreshMappingHeads);
     // R5-REV-D: an inspector pick publishes the change list without a Studio model change; Edit on canvas redraws it.
     if (typeof redrawCanvasDraft === 'function') { inspectorApi.on('changes', redrawCanvasDraft); }
     // INT-M19: collecting the changes runs widget collects (the legacy Rules collect calls markDirty),
@@ -21911,7 +21912,36 @@ ${inspector ? `    carryRenamedKeys();
       '\\u2019s payload, so ' + (hits.length === 1 ? 'it is' : 'they are') + ' not offered here \\u2014 switch ' + (hits.length === 1 ? 'it' : 'them') +
       ' to \\u201cfilled from an answer\\u201d in that Offer\\u2019s Payload tab to map this answer there.';
   }
-  function renderInspectorMapping() {
+${inspector ? `  // Only the headings follow the draft. Offer pickers still address the collected keys.
+  function refreshMappingHeads() {
+    var wrap = document.querySelector('[data-studio-inspector-mapping]');
+    var heads = wrap && wrap.querySelectorAll('[data-quickmap-part]');
+    if (!heads || !heads.length) { return; }
+    function paintHeads() {
+      var node = selectedNode();
+      if (!node) { return; }
+      var keys = answerKeysOf(node);
+      var kinds = node.type === 'AddressAutocompleteQuestion' ? addressPartKinds(node) : null;
+      var look = node.props && node.props.dyn && node.props.dyn.input_look;
+      keys.forEach(function (entry, index) {
+        var head = heads[index], key = entry.key;
+        if (!head) { return; }
+        var label = answerKeyPartLabel(node, key);
+        if (node.type === 'NameFieldsGroup') {
+          label = index ? 'Last name' : look && look.name_full ? 'Full name' : 'First name';
+        } else if (kinds) {
+          label = kinds[index] === 'full_address' ? 'Full address' : answerKeyPartLabel(node, kinds[index]);
+        }
+        head.setAttribute('data-quickmap-part', key);
+        head.firstChild.textContent = label;
+        head.lastChild.textContent = key;
+        head.lastChild.title = key;
+      });
+    }
+    if (inspectorApi.draftInPlace) { inspectorApi.draftInPlace(paintHeads, true, true); }
+    else { paintHeads(); }
+  }
+` : ""}  function renderInspectorMapping() {
 ${inspector ? `    if (typeof carryRenamedKeys !== 'undefined') { carryRenamedKeys(); }
 ` : ""}    var wrap = document.querySelector('[data-studio-inspector-mapping]');
     if (!wrap) { return; }
@@ -21993,7 +22023,8 @@ ${inspector ? `    if (typeof carryRenamedKeys !== 'undefined') { carryRenamedKe
         head = document.createElement('div');
         head.className = 'studio-map-part';
         head.setAttribute('data-quickmap-part', key);
-        head.appendChild(document.createTextNode(answerKeyPartLabel(node, key)));
+${inspector ? `        head.appendChild(document.createElement('span'));
+        head.appendChild(document.createElement('span'));` : `        head.appendChild(document.createTextNode(answerKeyPartLabel(node, key)));`}
         wrap.appendChild(head);
       }
       for (i = 0; i < list.length; i++) {
@@ -22043,7 +22074,8 @@ ${inspector ? `    if (typeof carryRenamedKeys !== 'undefined') { carryRenamedKe
         wrap.appendChild(row);
       }
     }
-    if (shown === 0) {
+${inspector ? `    refreshMappingHeads();
+` : ""}    if (shown === 0) {
       note.appendChild(document.createTextNode(
         'No active Offer matches this Section\\u2019s activity + vertical (' + offersData.activity + ' + ' + offersData.vertical + '), so there is nothing to map yet.'
       ));
