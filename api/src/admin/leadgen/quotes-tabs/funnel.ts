@@ -5303,7 +5303,7 @@ ${inspectorHost ? `    if (el.hasAttribute('data-footer-social-add')) { addSocia
           // A sure answer: nothing is left to repeat. Refused as changed elsewhere, the old tag stays, so it is refused again.
           site.unsure = null;
           site.refused = res.status === 412;
-          siteLine(site, site.refused ? '${CHANGED_ELSEWHERE}' : '');
+          siteLine(site, site.refused ? '${CHANGED_ELSEWHERE}' : (site.sentOn && !res.ok) ? 'Save not confirmed. Try again.' : '');
           if (site.refused) { site.sentOn = null; return; }` : ""}
           if (res.ok) {${publish && inspectorHost ? `
             site.etag = res.tag;
@@ -5382,7 +5382,7 @@ ${inspectorHost ? `    if (el.hasAttribute('data-footer-social-add')) { addSocia
             return;
           }
           // The browser may ask about unsaved edits and stay on this page: it shows the site as off then too.
-          el.disabled = false;${publish && inspectorHost ? "\n          site.sentOn = null;" : ""}${publish ? `
+          el.disabled = false;${publish && inspectorHost ? "\n          if (site.sentOn) { site.sentOn = null; siteLine(site, ''); }" : ""}${publish ? `
           publishBusy = false;
           publishSites[siteId].toggle.checked = false;
           acceptSiteActivation(siteId, { enabled: false, slug: publishSites[siteId].slug, preview_url: publishSites[siteId].link.getAttribute('href') });
@@ -8396,7 +8396,7 @@ const publishControlsScript = (inspectorHost: boolean): string => String.raw`
   function hasSiteActivationDraft() {
     return Object.keys(publishSites || {}).some(function (id) {
       var site = publishSites[id];
-      return ${inspectorHost ? "site.unsure || " : ""}site.toggle.checked !== site.enabled || (site.address.value !== site.slug && site.address.value.trim() !== site.slug);
+      return ${inspectorHost ? "site.unsure || site.sentOn || " : ""}site.toggle.checked !== site.enabled || (site.address.value !== site.slug && site.address.value.trim() !== site.slug);
     });
   }
 
