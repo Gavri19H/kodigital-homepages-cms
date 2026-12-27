@@ -72,7 +72,7 @@ function buildBindings(hasOfferMap: boolean): EntrySpecPart["bindings"] {
     ...editor("offers", ["value-sent-to-each-offer"], ["answer_maps"], { owner: "section" }),
     ...editor("destination", ["next-screen-after-this-answer"], ["props.dyn.after_answer"]),
     ...editor("tools", ["row-tools"], ["choices", "props.defaultValue", "props.default", "props.dyn.hidden_answer_media", "props.dyn.only_this", "props.dyn.answer_media",
-      "props.dyn.after_answer", "props.dyn.choice_units"]),
+      "props.dyn.after_answer", "props.dyn.choice_units", "props.dyn.answer_sets"]),
     ...editor("overlay", ["show-which-offer-each-answer-reaches-editor-only"], []),
     ...editor("routing", ["answers-drive-routing"], []),
     // Both Studio editors key their labelled inputs by saved answer value.
