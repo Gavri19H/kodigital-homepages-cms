@@ -86,7 +86,7 @@ export interface World {
   answer: { as: Reply; times: number } | null; reads: Reply | null; blind: { on: boolean }; hold: boolean; held: (() => void)[]; readCount: number;
   rules(): Rule[]; names(): string[]; close(): Promise<void>;
 }
-export interface Options { many?: boolean; none?: boolean; long?: boolean; twins?: boolean; stored?: boolean; strange?: boolean }
+export interface Options { many?: boolean; none?: boolean; long?: boolean; twins?: boolean; stored?: "percent" | "multiplier"; strange?: boolean }
 const when = (field: string, value: string) => ({ groups: [{ field, op: "eq", value }] });
 
 export async function addRule(w: Pick<World, "kit" | "quote">, r: Obj): Promise<Rule> { return await w.kit.send("POST", `/quotes/${w.quote}/routing-rules`, r) as Rule; }
@@ -107,7 +107,8 @@ export async function startWorld(width: number, o: Options = {}): Promise<World>
   const to = { target_funnel_id: west.id }, only = { force_offer_id: offer.id };
   if (o.many) for (const [i, [rule_name, field, value, act, status]] of ([["Morning news", "utm_source", "alpha", to, "active"], ["Evening news", "utm_source", "bravo", only, "active"], ["Weekend", "utm_source", "charlie", to, "disabled"], ["Garden", "utm_source", "delta", only, "active"], ["Holiday", "utm_campaign", "echo", to, "active"], ["Market", "utm_source", "foxtrot", only, "disabled"]] as const).entries()) await add({ rule_name, priority: i + 2, status, conditions_json: when(field, value), ...act });
   if (o.twins) await add({ rule_name: "Second Facebook", priority: 2, conditions_json: when("utm_source", "facebook"), feed_name: "second" });
-  if (o.stored) db.prepare("UPDATE leadgen_quote_routing_rules SET redirect_pct = 20 WHERE quote_id = ?").run(q.id);
+  // The server refuses a percent without its target, so it is put into the table: opened only. The multiplier can be saved again.
+  if (o.stored) db.prepare(`UPDATE leadgen_quote_routing_rules SET ${o.stored === "percent" ? "redirect_pct = 20" : "value_multiplier = 1.5"} WHERE quote_id = ?`).run(q.id);
   if (o.strange) db.prepare("UPDATE leadgen_quote_routing_rules SET conditions_json = ? WHERE quote_id = ?").run(JSON.stringify({ groups: [{ field: "utm_source", op: "eq", value: "facebook" }, { field: "moon_phase", op: "eq", value: "full" }] }), q.id);
   const DB = kit.env.DB, blind = { on: false };
   kit.env.DB = new Proxy(DB, { get: (t, k) => k !== "prepare" ? typeof t[k] === "function" ? t[k].bind(t) : t[k] : (sql: string) => { if (blind.on && /SELECT[\s\S]*FROM\s+leadgen_quote_routing_rules/i.test(sql)) { const no = () => Promise.reject(new Error("zebra: the table can't be read")), s = { bind: () => s, all: no, first: no, run: no, raw: no }; return s; } return t.prepare(sql); } });
