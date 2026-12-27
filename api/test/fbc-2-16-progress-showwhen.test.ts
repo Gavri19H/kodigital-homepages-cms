@@ -112,7 +112,7 @@ async function open(setting: typeof countScreen, section: Section, quoteId: numb
   const readySelector = setting.type === "toggle" ? "[data-insp-input]" : "[data-l12-show-add]";
   await vi.waitFor(() => expect(field.querySelector(readySelector)).toBeTruthy());
   expect(field.closest("[data-insp-tab]")!.hidden).toBe(false);
-  expect(field.querySelectorAll(".form-label").filter(label => !label.hidden).map(label => label.textContent)).toContain(setting === countScreen ? "Include in progress" : setting.label);
+  expect(field.querySelectorAll(".form-label").filter(label => !label.hidden).map(label => label.textContent)).toContain(setting === countScreen ? "Include in progress" : "Show when");
   return { client, field, requests };
 }
 
@@ -187,7 +187,7 @@ it("adds and clears the section's rule through the flow editor while preserving 
   expect(() => ui.client.collectOwners()).not.toThrow();
   expect(ui.client.collectOwners()).not.toContainEqual(expect.objectContaining({ owner: "quote-area:flow" }));
   expect(await ui.client.saveOwners()).toEqual({
-    saved: [], failed: [{ owner: "quote-area:flow", message: expect.stringContaining('"Show this section when"') }],
+    saved: [], failed: [{ owner: "quote-area:flow", message: expect.stringContaining('"Show when"') }],
   });
   expect((await request<{ settings: unknown }>("GET", flowPath)).settings).toEqual(flow);
   const field = ui.field.querySelector('[name="rule_field"]')!;

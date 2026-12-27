@@ -261,6 +261,7 @@ const pickerScript = String.raw`
     });
   }
   function fill(select, label, items, value) {
+    select.setAttribute('data-entry-list', '');
     select.textContent = '';
     option(select, '', label);
     items.forEach(function (item, id) { option(select, id, item.label); });

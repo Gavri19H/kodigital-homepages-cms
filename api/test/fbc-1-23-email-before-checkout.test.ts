@@ -250,7 +250,8 @@ it.each(["part-checkout", "part-plan-cards"])("renders the selected %s's finding
   const rows = () => field.querySelectorAll("li").map(li => li.textContent);
   await vi.waitFor(() => expect(field.querySelectorAll("li")).toHaveLength(4));
   expect(rows().filter(text => text.includes("has not been checked yet"))).toEqual(unchecked("Club"));
-  expect(field.querySelector(".form-label")?.textContent).toBe("Warnings on this part");
+  expect(field.querySelector(".form-label")?.textContent).toBe("Warnings");
+  expect(field.querySelector('[aria-label="Warnings on this part"]')?.querySelectorAll("li")).toHaveLength(4);
   const row = field.querySelectorAll("li").find(li => li.querySelector("strong")?.textContent === message)!;
   expect(row.querySelector(".form-help")?.textContent).toBe("No screen before this one asks for an email · Add an Email part on an earlier screen ›");
   expect(row.querySelector("a")?.getAttribute("href")).toBe(`/admin/leadgen/sections/${pay.public_id}/edit?q=club&tab=content`);

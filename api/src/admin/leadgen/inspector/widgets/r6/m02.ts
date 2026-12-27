@@ -30,7 +30,7 @@ const html = () => `<div class="lg-insp-m02">`
   + `<button type="button" data-m02-reset>${RESET_CAPTION}</button></div>`
   + `<p class="form-help" data-m02-note role="status">${FUNNEL_LOOK_HINT}</p>`
   + `<label class="form-help" data-m02-pick-label hidden>Which funnel? `
-  + `<select class="form-select" data-m02-funnel aria-label="Which funnel"><option value="">Pick a funnel</option></select></label></div>`;
+  + `<select class="form-select" data-m02-funnel data-entry-list aria-label="Which funnel"><option value="">Pick a funnel</option></select></label></div>`;
 
 registerInspectorWidget({
   id: WIDGET_ID,
