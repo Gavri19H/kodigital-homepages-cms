@@ -1,4 +1,3 @@
-import { waitForSectionSaved } from "./helpers/dyn-look-section-save";
 import { plant } from "./helpers/t118-repair";
 import { picture } from "./helpers/cms-design";
 import { existsSync, readFileSync } from "node:fs";
@@ -101,7 +100,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
   async function save() {
     await page.locator("#lg-section-save").click();
     const [result] = await Promise.all([
-      page.waitForResponse(r => r.request().method() === "PATCH"), waitForSectionSaved(page),
+      page.waitForResponse(r => r.request().method() === "PATCH"), page.waitForEvent("load"),
       page.locator("[data-insp-save-all]").click(),
     ]);
     expect(result.status()).toBe(200);
@@ -135,7 +134,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
       expect(writes).toEqual([]);
       expect(stored(section)).toEqual(before);
       const [result] = await Promise.all([
-        page.waitForResponse(r => r.request().method() === "PATCH"), waitForSectionSaved(page), confirm.click(),
+        page.waitForResponse(r => r.request().method() === "PATCH"), page.waitForEvent("load"), confirm.click(),
       ]);
       expect(result.status()).toBe(200);
       expect(writes).toEqual(["/api" + path]);
@@ -183,7 +182,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
             });
             const response = page.waitForResponse(r => r.request().method() === "PATCH" && new URL(r.url()).pathname === "/api" + path)
               .catch(() => null);
-            const loaded = waitForSectionSaved(page).then(() => true, () => false);
+            const loaded = page.waitForEvent("load").then(() => true, () => false);
             const confirm = page.locator("[data-insp-save-all]");
             await page.locator("#lg-section-save").click();
             if (await Promise.race([confirm.waitFor().then(() => true, () => false), response.then(() => false)])) await confirm.click();
