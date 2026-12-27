@@ -1,12 +1,24 @@
+import { REFUSED_BOX } from "../../box-limits";
 import { SAVE_FETCH } from "../../save-fetch";
 
 // Inside the saved offer's form script. Keep row references from the press, even when
 // a row disappears or a new row takes its place while the PUT is in flight.
 export const offerSave = String.raw`
   ${SAVE_FETCH}
+  ${REFUSED_BOX}
   var unsure = 'Save not confirmed. Try again.';
   var refused = 'Not saved. Try again.';
   var conflict = 'Changed in another window. Copy your change, reload, then save again.';
+  // The page's own check replaces the browser's, for Save and for Enter.
+  form.noValidate = true;
+  form.stopAtBox = function () {
+    var stopped = refusedBox(form, { regular: 'Enter a regular price.' });
+    if (!stopped) return '';
+    clearIssues();
+    showIssues([stopped]);
+    stopped.target.focus();
+    return stopped.message;
+  };
   form.captureOffer = function () {
     clearIssues();
     var offer = readOffer();

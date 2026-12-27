@@ -131,6 +131,13 @@ export const productOfferHost = String.raw`
     if (pending) return pending;
     legacyCheck();
     if (!inspector.canSave()) return Promise.resolve({ saved: [], failed: [] });
+    // Nothing is sent or repeated from here. A lost press stays in uncertain for the next good Save.
+    var stopped = root.stopAtBox();
+    if (stopped) {
+      hostStatus.setAttribute('role', 'alert');
+      say(stopped);
+      return Promise.resolve({ saved: [], failed: [{ owner: owner, message: stopped }] });
+    }
     var previous = uncertain;
     if (previous && previous.notes[owner]) {
       var retry = inspector.notePress()[owner];

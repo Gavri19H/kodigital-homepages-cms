@@ -329,6 +329,7 @@ export async function productOfferEditorPage(c: UiContext): Promise<Response> {
   var app = form.querySelector('[data-insp-control$="/payment/app-api-base-url"]');
   app.querySelector('.form-label').textContent = 'App address';
   app.querySelector('input').setAttribute('aria-label','App API base URL');
+  app.querySelector('input').type = 'url';
   var payment = form.querySelector('[data-insp-tab="Payment"]');
   ['app-api-base-url','buyer-identity','plan-source'].forEach(function (key) {
     payment.prepend(payment.querySelector('[data-insp-control$="/payment/' + key + '"]'));
