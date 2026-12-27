@@ -68,6 +68,13 @@ function measure(o: Region): Finding[] {
     const off = Math.round(line.getBoundingClientRect().left - box(field).left);
     if (off && Math.abs(off) < 16) say("Look", `"${(e as HTMLElement).innerText.trim().slice(0, 40)}" starts ${off} px beside its box`);
   }
+  // Every refusal looks the same, whatever screen it stands on (27 Dec: black 13, black 11 and grey 11 in one panel, red elsewhere).
+  const refusal = /(Try again|Reload the page|reload, then save again)\.$|^(Enter a |Six digits, like|Like #|Not (saved|changed|loaded)\b)/;
+  for (const e of all) {
+    const t = own(e), s = getComputedStyle(e);
+    if (mine(e) || !refusal.test(t) || e.closest("button, label, h1, h2, h3")) continue;
+    if (hex(s.color) !== "#c0392b" || !near(px(s.fontSize), 11.5) || Number(s.fontWeight) !== 600) say("Look", `refusal "${t.slice(0, 40)}" in ${hex(s.color)} ${px(s.fontSize)}px/${s.fontWeight} instead of #c0392b 11.5px/600`);
+  }
   // "when" marks a condition on a row. A column heading can use the same word.
   for (const e of all) {
     if (mine(e) || own(e).toLowerCase() !== "when" || e.closest("th, [role=columnheader], caption")) continue;
@@ -361,6 +368,15 @@ async function pictureProblem(checkInter: typeof missingInter): Promise<string |
         if (words) return `the canvas shows words a visitor never sees: ${words}`;
       }
     }
+  }
+  // Every refusal on every picture looks the same: red, 11.5 px, 600.
+  const refusal = /(Try again|Reload the page|reload, then save again)\.$|^(Enter a |Six digits, like|Like #|Not (saved|changed|loaded)\b)/;
+  if (document.querySelector("[data-builder]")) for (const e of document.querySelectorAll<HTMLElement>("[data-builder] *")) {
+    if (e.closest("button, label, h1, h2, h3, svg, script, style, option")) continue;
+    const words = [...e.childNodes].filter(n => n.nodeType === 3).map(n => (n as Text).data).join(" ").replace(/\s+/g, " ").trim();
+    if (!refusal.test(words) || !e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) || e.getBoundingClientRect().height <= 1) continue;
+    const s = getComputedStyle(e);
+    if (s.color !== "rgb(192, 57, 43)" || Math.abs(parseFloat(s.fontSize) - 11.5) > 0.5 || s.fontWeight !== "600") return `refusal "${words.slice(0, 50)}" in ${s.color} ${s.fontSize}/${s.fontWeight} instead of rgb(192, 57, 43) 11.5px/600`;
   }
   return checkInter("body");
 }
