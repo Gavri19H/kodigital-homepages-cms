@@ -2,7 +2,7 @@
 // Written from the page of the order alone, before any product code was read. The design (390 and 1280) stands in the second half.
 import { describe, expect, it } from "vitest";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
-import { LONG, answers, check, here, inRow, inWindow, lineCount, look, nameBox, picture, planted, row, settle, until, withEvidence, world, type Here, type Page } from "./helpers/dyn-t249";
+import { LONG, answers, check, here, inRow, lineCount, look, nameBox, picture, planted, row, settle, until, withEvidence, world, type Here, type Page } from "./helpers/dyn-t249";
 import { list, newButton, newRule, note, postFaults, rest, tell } from "./helpers/dyn-t257";
 import { asked, cancel, kept, lostSave, open, saveRule, stored, unwatch, windowGone, type Open } from "./helpers/dyn-t262";
 import { LINE, TOP, facts, firstFaults, judge, laterFaults, lists, pick, standIn, wellFaults, where, type Facts, type Lists, type Way } from "./helpers/dyn-t268";
@@ -133,12 +133,12 @@ async function lineRules(p: Page, width: number, before: string[]): Promise<{ f:
   say("One place", f.count === 1, `LINE stands there ${f.count} times`); say("Words", !f.others.length, `other red words: ${N(f.others)}`); say("Words", f.hits > 0, "no element says exactly LINE");
   if (!f.hits) return { f, out, say };
   say("Layout", f.under, "LINE doesn't stand under the pickers"); say("Clear", f.hits !== 1 || !f.hidden, `LINE isn't whole in sight: ${f.hidden}`);
-  const at = p.locator("[data-t268-line]"), n = await lineCount(at), [r, frame] = await at.evaluate((e: any) => { const b = e.getBoundingClientRect(), s = (globalThis as any).getComputedStyle(e); return [{ left: b.left, right: b.right, height: b.height }, [parseFloat(s.borderTopWidth) + parseFloat(s.borderLeftWidth) + parseFloat(s.borderBottomWidth) ? "a border" : "", s.boxShadow !== "none" ? "a shadow" : ""].filter(Boolean).join(", ")]; }) as [{ left: number; right: number; height: number }, string];
+  const at = p.locator("[data-t268-line]"), n = await lineCount(at), [r, frame] = await at.evaluate((e: any) => { const b = e.getBoundingClientRect(), s = (globalThis as any).getComputedStyle(e); return [{ height: b.height }, [parseFloat(s.borderTopWidth) + parseFloat(s.borderLeftWidth) + parseFloat(s.borderBottomWidth) ? "a border" : "", s.boxShadow !== "none" ? "a shadow" : ""].filter(Boolean).join(", ")]; }) as [{ height: number }, string];
   say("Look", o.colour === "#c0392b" && Math.abs(o.size - 11.5) <= 0.1 && o.weight === "600" && /^["']?Inter\b/.test(o.font), `LINE is ${o.colour} ${o.size}px/${o.weight} ${o.font.slice(0, 30)}, not #c0392b Inter 11.5px/600`);
   say("Look", !o.grounds.length && !frame, `LINE has a ground or a box: ${[...o.grounds, frame].join(", ")}`);
   const inside = await at.locator("button, a, input, select, textarea").count(); say("Controls", !inside, `${inside} controls inside LINE`);
   say("Minimal", r.height <= 40, `LINE takes ${r.height} px of height`);
-  say("Phone and computer", n === 1 && r.left >= -0.5 && r.right <= width + 0.5, `LINE takes ${n} rows, from ${r.left} to ${r.right} in a window of ${width}`); return { f, out, say };
+  say("Phone and computer", n === 1 && f.span!.left >= -0.5 && f.span!.right <= width + 0.5, `LINE takes ${n} rows, from ${f.span!.left} to ${f.span!.right} in a window of ${width}`); return { f, out, say };
 }
 async function noneRules(p: Page, width: number, before: string[]): Promise<Findings> {
   const { f, out, say } = await lineRules(p, width, before);
@@ -184,13 +184,14 @@ async function design(width: number) {
     const o = await open(w, width), { p, h } = o; await unwatch(p); const l = await lists(w, p);
     await withEvidence(p, "design", async () => {
       const wrong: string[] = [], put = (screen: string, f: Findings) => { tell(`T268 | design ${screen} | ${width} | ${f.length ? "WRONG: " + f.map(x => x.join(": ")).join(" || ") : "ok"}`); wrong.push(...f.map(x => `${screen}: ${x.join(": ")}`)); };
-      const calm = async () => { await p.mouse.move(1, 1); await p.evaluate("document.activeElement && document.activeElement.blur(); window.scrollTo(0, 0)"); await settle(p); };
-      await fourRules(o); await calm(); const before = (await facts(p, [])).others, was = await spots(p); await calm(); await picture(p, "offer-rules");
+      // at 390 the list begins below the window: Variant goes to the top there, so that LINE and the rules are in the picture
+      const calm = async (toList = false) => { await p.mouse.move(1, 1); await p.evaluate("document.activeElement && document.activeElement.blur(); window.scrollTo(0, 0)"); if (toList && width === 390) await p.locator("#lg-frr-variant").evaluate((e: any) => { e.scrollIntoView({ block: "start" }); }); await settle(p); };
+      await fourRules(o); await calm(); const before = (await facts(p, [])).others, was = await spots(p); await calm(true); await picture(p, "offer-rules");
       const good = await facts(p, before), top = (await look(p, LINE)).top.join(), fine: Findings = []; if (good.count || good.others.length) fine.push(["Words", `LINE ${good.count} times, red words ${N(good.others)}`]); if (good.add !== 1) fine.push(["Controls", `+ New rule ${good.add} times`]); if (top !== TOP) fine.push(["Layout", `on top stand only: ${top}`]); put("offer-rules", fine);
 
       l.way = "unread"; await press(o, l, () => inRow(p, "Winter", "Disable").click());
       if (await row(p, "Winter").count()) await press(o, l, () => inRow(p, "Winter", "Enable").click()); else wrong.push("offer-rules-not-loaded: the rows are gone after Disable");
-      await until(p, () => facts(p, before), f => f.count > 0, 2500); await calm(); await picture(p, "offer-rules-not-loaded"); const stay = () => stayRules(p, width, before, was); put("offer-rules-not-loaded", await stay());
+      await until(p, () => facts(p, before), f => f.count > 0, 2500); await calm(true); await picture(p, "offer-rules-not-loaded"); const stay = () => stayRules(p, width, before, was); put("offer-rules-not-loaded", await stay());
       if ((await facts(p, before)).hits === 1) wrong.push(...(await plants(p, `offer-rules-not-loaded ${width}`, stay, [...ANY, ...STAY])).map(x => "a planted fault passes: " + x)); else tell(`T268 | plants offer-rules-not-loaded | ${width} | not run, LINE isn't there`);
 
       const from = l.given.length; await pick(h); await given(h, l, "unread", from); await until(p, () => facts(p, before), f => f.count > 0, 2500); await calm(); await picture(p, "offer-rules-none"); const none = () => noneRules(p, width, before); put("offer-rules-none", await none());

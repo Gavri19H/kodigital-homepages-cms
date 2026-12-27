@@ -41,7 +41,7 @@ export async function pick(h: Here): Promise<string[]> {
 }
 
 /* ---------- what stands under the pickers ---------- */
-export interface Facts { count: number; hits: number; red: boolean; under: boolean; above: boolean; hidden: string; tables: number; heads: number; rows: number; add: number; pick: number; others: string[]; below: string[]; open: boolean; texts: string[] }
+export interface Facts { count: number; hits: number; red: boolean; under: boolean; above: boolean; hidden: string; tables: number; heads: number; rows: number; add: number; pick: number; others: string[]; below: string[]; open: boolean; texts: string[]; span: { left: number; right: number } | null }
 /** Puts data-t268-line and data-t249-line on LINE's own element. `before`: red words that stood there already. */
 export async function facts(p: Page, before: string[]): Promise<Facts> {
   const f = await p.evaluate(`(() => {
@@ -53,6 +53,9 @@ export async function facts(p: Page, before: string[]): Promise<Facts> {
     const hits = all.filter(e => is(e) && ![...e.children].some(c => seen(c) && is(c))), e = hits[0];
     for (const x of document.querySelectorAll("[data-t268-line]")) { x.removeAttribute("data-t268-line"); x.removeAttribute("data-t249-line"); }
     if (e) { e.setAttribute("data-t268-line", ""); e.setAttribute("data-t249-line", ""); }
+    // its place sideways is read before anything is scrolled to it: scrolling would bring it back from beside the window
+    for (let x = e; x; x = x.parentElement) x.scrollLeft = 0;
+    const span = e ? { left: box(e).left, right: box(e).right } : null;
     const pickers = ["#lg-frr-quote", "#lg-frr-funnel", "#lg-frr-variant"].map(c => document.querySelector(c)).filter(x => x && seen(x)), low = Math.max(...pickers.map(x => box(x).bottom)), left = Math.min(...pickers.map(x => box(x).left));
     const rows = q("[data-frr-row]"), tables = q("table, [role=table], [role=grid]"), heads = all.filter(x => x.matches("th, [role=columnheader]") || /priority \\(1 = highest\\)/i.test(own(x)));
     const top = Math.min(...[...rows, ...tables, ...heads].map(x => box(x).top)), words = all.filter(x => own(x));
@@ -61,7 +64,7 @@ export async function facts(p: Page, before: string[]): Promise<Facts> {
       tables: tables.length, heads: heads.length, rows: rows.length, add: q("button, a").filter(x => /^\\+\\s*New rule$/i.test(clean(x.innerText))).length, pick: words.filter(x => /pick a quote/i.test(own(x))).length,
       others: words.filter(x => red(x) && !mine(x) && !(x.closest("[data-frr-row]") && (x.closest("button, a") || /^(active|disabled)$/i.test(own(x)))) && !before.includes(own(x))).map(own),
       below: words.filter(x => !mine(x) && box(x).top >= low - 1 && box(x).left >= left - 24).map(own),
-      open: !!document.querySelector("#lg-frr-name") && seen(document.querySelector("#lg-frr-name")), texts: rows.map(r => clean(r.innerText)) };
+      open: !!document.querySelector("#lg-frr-name") && seen(document.querySelector("#lg-frr-name")), texts: rows.map(r => clean(r.innerText)), span };
   })()`) as Facts;
   f.hidden = ""; if (f.hits !== 1) return f;
   const at = p.locator("[data-t268-line]"); await at.evaluate((e: any) => { e.scrollIntoView({ block: "nearest" }); }); await settle(p); f.hidden = await notWhole(at); return f;
