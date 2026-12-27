@@ -25,6 +25,66 @@ export const productOfferHost = String.raw`
       hostStatus.hidden = true;
       hostStatus.textContent = '';
     }
+    settleIssues();
+  }
+  // What each box of the page's form held at the last good save, by box: rows come and go.
+  var stored = new Map();
+  window.setTimeout(function () {
+    legacyFields().forEach(function (field) { stored.set(field.el, field.text); });
+  }, 0);
+  // What stands on the page now. A half-typed number reads as empty but is not the empty box that was stored.
+  function standing(notes) {
+    var texts = new Map();
+    legacyFields().forEach(function (field) {
+      texts.set(field.el, field.text + (field.el.validity.badInput ? '\u0001' : ''));
+    });
+    return { texts: texts, notes: notes || inspector.notePress() };
+  }
+  function changed(target, at) {
+    var path = root.ownedPath(target);
+    if (path) {
+      var note = at.notes[owner];
+      return !!note && (!!note.error || Array.from(note.writes.values()).some(function (item) { return item.path === path; }));
+    }
+    var boxes = target.type === 'radio' ? root.querySelectorAll('[name="' + target.name + '"]')
+      : target.matches('input,select,textarea') ? [target] : target.querySelectorAll('input,select,textarea');
+    return Array.from(boxes).some(function (box) { return at.texts.get(box) !== stored.get(box); });
+  }
+  function stillOpen(issues) {
+    if (!inspector.canSave()) return [];
+    var now = standing();
+    return issues.filter(function (issue) {
+      return root.contains(issue.target) && !(issue.changed && !changed(issue.target, now));
+    });
+  }
+  function noLine() {
+    hostStatus.hidden = true;
+    hostStatus.textContent = '';
+    hostStatus.setAttribute('role', 'status');
+  }
+  // A refusal goes once its setting is again as saved. One whose setting stood as saved when Save was
+  // pressed (a new plan's empty ID) stays until nothing is unsaved. The line at Save says the first left.
+  function settleIssues() {
+    var open = root.openIssues;
+    if (!open.length || pending) return;
+    var left = stillOpen(open);
+    if (left.length === open.length) return;
+    open.forEach(function (issue) { if (left.indexOf(issue) < 0) root.dropIssue(issue.target); });
+    root.openIssues = left;
+    if (!left.length) noLine();
+    else if (hostStatus.textContent !== left[0].message) say(left[0].message);
+  }
+  ['input', 'change', 'click'].forEach(function (type) {
+    document.addEventListener(type, function () { window.setTimeout(settleIssues, 0); }, true);
+  });
+  function refuse(issues, at) {
+    issues.forEach(function (issue) { issue.changed = changed(issue.target, at); });
+    var left = root.openIssues = stillOpen(issues);
+    if (!left.length) return noLine();
+    // The line first: it moves the page, and the page is placed once.
+    hostStatus.setAttribute('role', 'alert');
+    say(left[0].message);
+    root.drawIssues(left);
   }
   inspector.on('changes', paintOffer);
   function capture() {
@@ -32,6 +92,7 @@ export const productOfferHost = String.raw`
     if (!press) return null;
     press.notes = inspector.notePress();
     press.fields = legacyFields();
+    press.standing = standing(press.notes);
     if (refusedRepeat && !uncertain) includeClears(refusedRepeat, press);
     return press;
   }
@@ -52,6 +113,7 @@ export const productOfferHost = String.raw`
     });
     legacyOpened = legacyOpenedFields.length + '|' + legacyOpenedFields.join('\u0001');
     legacyDirty = legacyState() !== legacyOpened;
+    stored = new Map(press.fields.map(function (field, index) { return [field.el, legacyOpenedFields[index]]; }));
   }
   inspector.saveWithPageForm = function (name, record, paths) {
     if (name !== owner || !current) return null;
@@ -134,9 +196,9 @@ export const productOfferHost = String.raw`
     // Nothing is sent or repeated from here. A lost press stays in uncertain for the next good Save.
     var stopped = root.stopAtBox();
     if (stopped) {
-      hostStatus.setAttribute('role', 'alert');
-      say(stopped);
-      return Promise.resolve({ saved: [], failed: [{ owner: owner, message: stopped }] });
+      refuse([stopped], standing());
+      stopped.target.focus({ preventScroll: true });
+      return Promise.resolve({ saved: [], failed: [{ owner: owner, message: stopped.message }] });
     }
     var previous = uncertain;
     if (previous && previous.notes[owner]) {
@@ -156,7 +218,9 @@ export const productOfferHost = String.raw`
       pending = current = null;
       inspector.refreshChanges(true);
       paintOffer();
-      if (report.failed.length) {
+      var refused = previous && previous.issues ? previous : press;
+      if (report.failed.length && refused && refused.issues) refuse(refused.issues, refused.standing);
+      else if (report.failed.length) {
         hostStatus.setAttribute('role', 'alert');
         say(report.failed[0].message);
       } else if (inspector.canSave()) say('Unsaved changes.');
