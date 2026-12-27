@@ -374,7 +374,7 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
       const mark = () => {
         if (apart) return;
         const dot = row.querySelector("[data-here-dot]"), held = look || older();
-        reset.hidden = !held;
+        reset.hidden = true;
         if (!held) dot?.remove();
         else if (!dot) {
           const extra = doc.createElement("span");
