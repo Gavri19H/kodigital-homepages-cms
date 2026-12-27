@@ -1252,7 +1252,7 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-dot{width:8px;height:8px;border-radius:50%;background:currentColor}
 [data-builder] #lg-qr-rail[data-qr-screens] :is(.lg-qr-line,.lg-qr-warn,.lg-qr-card-err){display:block;margin:3px 0 0;padding:0;font:400 10.5px/1.45 var(--a-font);color:var(--a-muted);overflow-wrap:anywhere}
 [data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-warn{color:#8A5A00;font-size:11.5px}
-[data-builder] #lg-qr-rail[data-qr-screens] :is(.lg-qr-card-err,.lg-qr-error){color:#A3302A}
+[data-builder] #lg-qr-rail[data-qr-screens] :is(.lg-qr-card-err,.lg-qr-error){color:#C0392B}
 [data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-error{margin:4px 0 0;padding:0;border:0;background:none;font:400 11.5px/1.45 var(--a-font)}
 [data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-card .builder-pop{position:absolute;inset:calc(100% + 4px) 0 auto;width:auto;max-height:none;gap:0;padding:4px;border:1px solid #D6DDE8;border-radius:8px}
 [data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-card .builder-pop[hidden]{display:none}
@@ -1278,7 +1278,7 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-modal-foot .btn-primary{border-color:var(--a-navy)}
 [data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-modal :is(select,input:not([type=checkbox],[type=hidden])){width:100%;min-width:0;height:30px;min-height:0;margin:0;padding:6px 8px;border:1px solid #E1E6EE;border-radius:7px;font:400 11.5px/16px var(--a-font)}
 [data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-modal select{padding-right:22px}
-[data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-modal [aria-invalid=true]{border-color:#A3302A}
+[data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-modal [aria-invalid=true]{border-color:#C0392B}
 [data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-names{display:grid;grid-template-columns:minmax(0,1fr) 68px;gap:0 8px}
 [data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-names label{display:block;margin:9px 0 3px;color:var(--a-muted);font:600 10.5px/1.45 var(--a-font)}
 [data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-hint{display:block;margin-top:3px;color:var(--a-faint);font:400 10.5px/1.45 var(--a-font)}
