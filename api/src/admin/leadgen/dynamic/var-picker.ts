@@ -545,4 +545,6 @@ ${v2 ? initialTokens : ""}      var loading = loadGroups(context.url);
 export const VAR_PICKER_SCRIPT = varPickerScript();
 export const CLASSIC_VAR_PICKER_SCRIPT = varPickerScript(false, false);
 /** The section editor's window (dynInspectorGroupsFor). ASCII, like the script it stands in for. */
-export const SHORT_VAR_PICKER_SCRIPT = varPickerScript(false, true, true);
+export const SHORT_VAR_PICKER_SCRIPT = varPickerScript(false, true, true)
+  .replace("return groupMatches || ", () => "return true || ")
+  .replace("refused ? 'alert' : 'status'", () => "'status'");
