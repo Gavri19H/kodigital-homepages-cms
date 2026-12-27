@@ -8,6 +8,7 @@ const LINE = "Changed in another window. Copy your change, reload, then save aga
 const SAVED = "Saved.", REFUSED = "Not changed. Try again.";
 const top = "[data-studio-topbar]", layers = ".studio-cell-library", panel = ".studio-cell-inspector";
 const phone = "#lg-studio-canvas-frame", canvas = ".studio-cell-canvas";
+const menuRoot = ".builder-context .builder-pop";
 const N = JSON.stringify;
 const at = (p: Page | Locator, selector: string) => p.locator(selector).filter({ visible: true }).first();
 const name = (p: Page) => at(p, "#lg-section-name");
@@ -54,6 +55,12 @@ function gate(): Gate {
 type Wire = { patches: Patch[]; reads: string[]; feedback: string[]; lose?: boolean; hold?: Gate; refuse?: number; body?: string; plans: Obj[]; block?: boolean; errors: string[] };
 async function intercept(s: Stage, p: Page, id: string) {
   const w: Wire = { patches: [], reads: [], feedback: [], plans: [], errors: [] };
+  // The editor embeds the opening revision in its HTML. Read the same view
+  // independently now, before any edits or the lost-answer read guard.
+  const opening = await s.ask(API + "/sections/" + id + "?look_view=1", { method: "GET" });
+  const tag = opening.headers.get("etag");
+  if (!opening.ok || !tag || tag === "*") throw Error("opening section ETag " + N({ status: opening.status, tag }));
+  same("revision at open", await js(p, 'JSON.parse(document.querySelector("#lg-section-data").textContent).revision'), tag);
   // Keep even a transient refusal that a later reload would erase.
   await p.exposeFunction("recordSectionLine", (line: string) => { w.feedback.push(line) });
   await p.evaluate(`(()=>{
@@ -81,6 +88,8 @@ async function intercept(s: Stage, p: Page, id: string) {
         return route.fallback();
       }
       const patch: Patch = { url: path, body: body!, match: headers["if-match"] ?? "", status: 0, tag: "" };
+      if (!w.patches.length && patch.match !== tag)
+        w.errors.push("first PATCH If-Match expected opening ETag " + N(tag) + " saw " + N(patch));
       w.patches.push(patch);
       const { hold, lose, refuse } = w;
       w.hold = undefined;
@@ -156,7 +165,7 @@ async function layout(p: Page) {
   if (!first) out.push(finding("Layout", "section missing from Layers"));
   return out;
 }
-async function canvasIssues(p: Page): Promise<Finding[]> {
+async function canvasIssues(p: Page, plant = false): Promise<Finding[]> {
   return js(p, `(()=>{
     const frame=document.querySelector("${phone}"),d=frame?.contentDocument,out=[];
     if (!d?.body?.innerText.trim()) return [{rule:"Canvas",says:"empty canvas"}];
@@ -168,12 +177,36 @@ async function canvasIssues(p: Page): Promise<Finding[]> {
       if(!n.data.trim()||n.parentElement.closest(tags+",script,style,option")||!visible(n.parentElement))continue;
       range.selectNodeContents(n);for(const r of range.getClientRects())if(r.width>1)words.push([r,n.data]);
     }
+    // Plant and hit-test in one pass. The preview replaces its names (and
+    // sometimes the whole document) on the next animation frame.
+    let planted;
+    if (${plant}) {
+      const f=rect(frame), sx=f.width/frame.offsetWidth, sy=f.height/frame.offsetHeight;
+      const target=words.find(([r,t])=>{
+        const x=r.left+r.width/2, y=r.top+r.height/2;
+        return t.includes("Lake") && document.elementFromPoint(f.left+(frame.clientLeft+x)*sx,f.top+(frame.clientTop+y)*sy)===frame
+          && d.elementFromPoint(x,y)?.textContent.includes("Lake");
+      });
+      if (!target) throw Error("Canvas no Lake in sight "+JSON.stringify({frame:f,words}));
+      const [r]=target, x=r.left+r.width/2, y=r.top+r.height/2;
+      planted=d.createElement("div");
+      planted.setAttribute("data-canvas-name","");
+      planted.textContent="Cover";
+      planted.style.cssText="position:fixed!important;transition:none!important;display:block!important;visibility:visible!important;opacity:1!important;pointer-events:auto!important;z-index:2147483647!important;background:navy!important;color:white!important;left:"+(x-12)+"px!important;top:"+(y-7)+"px!important";
+      d.body.append(planted);
+      if(!visible(planted)||!overlaps(rect(planted),r)||d.elementFromPoint(x,y)!==planted){
+        const saw={target,plant:rect(planted),top:d.elementFromPoint(x,y)?.outerHTML};
+        planted.remove();
+        throw Error("Canvas plant not over Lake "+JSON.stringify(saw));
+      }
+    }
     for(const e of d.querySelectorAll("input,button,textarea,select"))if(visible(e)&&!e.closest(tags))words.push([rect(e),e.tagName]);
     for(const tag of d.querySelectorAll(tags))if(visible(tag)){
       const hit=words.find(([r])=>overlaps(rect(tag),r));
       if(hit||!document.querySelector("[data-outline-qid][data-outline-selected]")&&!d.querySelector("[data-question-id]:hover,[data-lg-dyn-id]:hover"))
         out.push({rule:"Canvas",says:tag.innerText+" over "+JSON.stringify(hit||"unselected part")});
     }
+    planted?.remove();
     for(const e of d.querySelectorAll("[data-choice-ghost],[data-choice-x],[data-toolbar-cluster],[data-add-ghost-row]"))if(visible(e))out.push({rule:"Canvas",says:"editor control "+e.outerHTML});
     return out;
   })()`);
@@ -181,9 +214,69 @@ async function canvasIssues(p: Page): Promise<Finding[]> {
 async function places(p: Page, root: string) {
   return twice(await js<string[]>(p, `(()=>{
     const all=[...document.querySelectorAll('${root} :is(label,legend,.form-label,[data-design=label], [data-insp-control])')];
-    return all.filter(e=>e.checkVisibility() && !e.closest('[data-timing-part]')).map(e=>e.getAttribute("data-insp-control")||
-       [...e.childNodes].filter(n=>n.nodeType===3).map(n=>n.data).join(" ").trim()).filter(Boolean);
+    const words=e=>[...e.childNodes].filter(n=>n.nodeType===3).map(n=>n.data).join(" ").trim();
+    return all.filter(e=>e.checkVisibility() && !e.closest('[data-timing-part]')).map(e=>{
+      const head=e.closest(".studio-title-row")?.querySelector("label[for]");
+      const label=e.getAttribute("data-insp-control")||words(e);
+      return head && e!==head && label ? words(head)+" "+label : label;
+    }).filter(Boolean);
   })()`));
+}
+// judge checks text and covers. Also require the whole painted item to fit
+// inside every clipping ancestor after a vertical scroll a person can make.
+async function reachable(p: Page, root: string) {
+  return js<Finding[]>(p, `(()=>{
+    const region=document.querySelector(${N(root)}), out=[], saved=new Map(), range=document.createRange();
+    const rect=e=>e.getBoundingClientRect();
+    const visible=e=>e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true});
+    const box="input,select,textarea,button,a,summary,[role=button],[role=switch],[role=tab],[data-timing-track]";
+    const items=[...region.querySelectorAll("*")];
+    for(const e of items){
+      if(e.closest("option,script,style,svg"))continue;
+      const text=[...e.childNodes].filter(n=>n.nodeType===3&&n.data.trim());
+      if(!text.length&&!e.matches(box))continue;
+      let owner=e;
+      while(owner&&getComputedStyle(owner).display==="contents")owner=owner.parentElement;
+      if(!owner||!visible(owner)||rect(owner).height<1||rect(owner).width<1)continue;
+      const parents=[];
+      for(let a=owner;a;a=a.parentElement)parents.push(a);
+      if(parents.some(a=>["inset(50%)","inset(100%)"].includes(getComputedStyle(a).clipPath)||getComputedStyle(a).clip==="rect(0px, 0px, 0px, 0px)"))continue;
+      // A fixed menu is outside the bar's scroll and clipping contexts.
+      const fixed=parents.findIndex(a=>getComputedStyle(a).position==="fixed");
+      if(fixed>=0)parents.length=fixed+1;
+      const field=e.matches(box);
+      const bounds=()=>{
+        if(field)return [rect(e)];
+        return text.flatMap(n=>{range.selectNodeContents(n);return [...range.getClientRects()].filter(r=>r.width>1)});
+      };
+      const label=text.map(n=>n.data.trim()).join(" ")||e.getAttribute("aria-label")||e.outerHTML;
+      for(const a of parents.slice(1)){
+        if(a!==document.scrollingElement&&!/auto|scroll/.test(getComputedStyle(a).overflowY))continue;
+        if(a.scrollHeight<=a.clientHeight+1)continue;
+        const top=a===document.scrollingElement?0:rect(a).top+a.clientTop;
+        const r=bounds();
+        if(!r.length)continue;
+        const start=r[0].top-top, end=r.at(-1).bottom-top;
+        if(start>=0&&end<=a.clientHeight)continue;
+        if(!saved.has(a))saved.set(a,a.scrollTop);
+        a.scrollBy({top:(start+end-a.clientHeight)/2,behavior:"instant"});
+      }
+      let left=0,right=innerWidth,top=0,bottom=innerHeight;
+      for(const a of parents){
+        const s=getComputedStyle(a), r=rect(a);
+        if(a===document.scrollingElement||s.display==="contents"||s.display==="inline"||(a===e&&field))continue;
+        if(s.overflowY!=="visible"||a===region){top=Math.max(top,r.top+a.clientTop);bottom=Math.min(bottom,r.top+a.clientTop+a.clientHeight)}
+        if(s.overflowX!=="visible"||a===region){left=Math.max(left,r.left+a.clientLeft);right=Math.min(right,r.left+a.clientLeft+a.clientWidth)}
+      }
+      const cut=bounds().find(r=>r.top<=top-1||r.bottom>=bottom+1||r.left<=left-1||r.right>=right+1);
+      if(cut){
+        const away=cut.bottom<=top||cut.top>=bottom;
+        out.push({rule:away?"Minimal":"Phone and computer",says:(away?"unreachable: ":"cut: ")+label+" "+JSON.stringify({cut,left,right,top,bottom})});
+      }
+    }
+    for(const [a,y] of saved)a.scrollTo({top:y,behavior:"instant"});
+    return out;
+  })()`);
 }
 const probes: Record<string, [string, string]> = {
   Words: ["a five word label", "<label>Choose another name right here</label>"],
@@ -193,13 +286,15 @@ const probes: Record<string, [string, string]> = {
   "Phone and computer": ["buttons in two rows", "<div><button aria-pressed='false' style='display:block!important'>Up</button><button aria-pressed='true' style='display:block!important'>Down</button></div>"],
   "Side panel": ["an extra tab", "<button role=tab data-insp-tab-btn='Extra'>Extra</button>"]
 };
-async function breaks(p: Page, region: Region, title: string) {
+async function breaks(p: Page, region: Region, title: string, onlyFits = false) {
   for (const [rule, [what, html]] of Object.entries(probes)) {
+    if (rule === "Minimal" ? !region.fits : onlyFits) continue;
     if (rule === "Side panel" && !region.tabs) continue;
     const target = region.root;
     const put = `(()=>{const e=document.createElement("div");e.id="t136";e.style.cssText="position:fixed!important;left:0!important;top:0!important;width:210px!important;z-index:99999!important";e.innerHTML=${N(html)};document.querySelector(${N(target)}).append(e)})()`;
     same(title + " missed " + rule + " " + what, await breakIt(p, region, rule, title + " " + what, put, "document.querySelector('#t136')?.remove()"), true);
   }
+  if (onlyFits) return;
   const own = async (rule: string, what: string, read: () => Promise<Finding[]>, put: string, undo: string) => {
     const old = await read();
     try {
@@ -219,27 +314,90 @@ async function breaks(p: Page, region: Region, title: string) {
   await own("One place", "two Lake labels", () => places(p, region.root),
     `document.querySelector(${N(region.root)}).insertAdjacentHTML("beforeend","<div id=t136><label>Lake duplicate</label><label>Lake duplicate</label></div>")`,
     "document.querySelector('#t136').remove()");
-  await own("Canvas", "part name over words", () => canvasIssues(p),
-    `(()=>{const d=document.querySelector("${phone}").contentDocument,e=d.createElement("div");e.setAttribute("data-canvas-name","");e.id="t136";e.textContent="Cover";e.style.cssText="position:fixed!important;inset:0!important;display:block!important;z-index:99999!important";d.body.append(e)})()`,
-    `document.querySelector("${phone}").contentDocument.querySelector("#t136")?.remove()`);
+  if (region.root === top) {
+    await js(p, `document.querySelector("${canvas}").scrollIntoView({block:"center",behavior:"instant"})`);
+    const titlePart = p.frameLocator(phone).getByText("Lake", { exact: true }).filter({ visible: true }).first();
+    await titlePart.scrollIntoViewIfNeeded();
+    await frames(p);
+    const got = await canvasIssues(p, true);
+    const red = got.find(x => x.rule === "Canvas" && x.says.startsWith("Cover over ") && x.says.includes("Lake"));
+    if (!red) throw Error(title + " missed Canvas part name over Lake saw " + N(got));
+    noteBreak("Canvas", title + " part name over Lake", red.says);
+  }
+}
+
+async function reachBreaks(p: Page, region: Region, title: string) {
+  const insert = (html: string) => `document.querySelector(${N(region.root)}).insertAdjacentHTML("afterbegin",${N(html)})`;
+  const undo = "document.querySelector('#t136')?.remove()";
+  const label = "<div style='height:24px!important;line-height:24px!important'>Clipped row</div>";
+  for (const [rule, what, fault] of [
+    ["Minimal", "unreachable row", "position:fixed!important;top:110vh!important"],
+    ["Phone and computer", "half a row", "height:12px!important;overflow:clip!important"]
+  ] as const) {
+    try {
+      await p.evaluate(insert(`<div id="t136" style="${fault}">${label}</div>`));
+      await frames(p);
+      const got = await reachable(p, region.root);
+      const red = got.find(x => x.rule === rule && x.says.includes("Clipped row"));
+      if (!red) throw Error(title + " missed " + what + " saw " + N(got));
+      noteBreak(rule, title + " " + what, red.says);
+    } finally { await p.evaluate(undo) }
+  }
+  const cover = "<div id=t136 style='position:relative!important'><div>Under cover</div><div style='position:absolute!important;inset:0!important;background:white!important;z-index:9999!important'>Cover</div></div>";
+  try {
+    await p.evaluate(insert(cover));
+    await p.locator("#t136").scrollIntoViewIfNeeded();
+    await frames(p);
+    const got = await judge(p, region);
+    const red = got.find(x => x.rule === "Phone and computer" && x.says.includes("covered by Cover: Under cover"));
+    if (!red) throw Error(title + " missed covered row saw " + N(got));
+    noteBreak(red.rule, title + " covered row", red.says);
+  } finally { await p.evaluate(undo) }
+}
+
+async function duplicateTitle(p: Page, title: string) {
+  const row = at(p, panel + " .studio-title-row");
+  await row.evaluate((e: any) => {
+    const second = e.cloneNode(true);
+    second.id = "t136";
+    e.after(second);
+  });
+  try {
+    await frames(p);
+    const got = await places(p, panel);
+    const red = got.find(x => x.says === "title show stands there 2 times");
+    if (!red) throw Error(title + " missed duplicate Title Show saw " + N(got));
+    noteBreak("One place", title + " two Title rows with Show", red.says);
+  } finally { await p.evaluate("document.querySelector('#t136')?.remove()") }
 }
 
 async function design(p: Page, screen: string, prove = false, extra?: Region) {
   const timing = screen.startsWith("timing"), width = p.viewportSize()!.width;
   const title = screen + " " + width, found: Finding[] = [];
-  const section: Region = { root: panel, tabs, tabsAt: panel + " [data-insp-tab-btn]", fits: true, panelSpacing: true };
+  const section: Region = { root: panel, tabs, tabsAt: panel + " [data-insp-tab-btn]", fits: screen === "timing-open", panelSpacing: true };
+  const menu = extra?.root === menuRoot;
   const bar: Region = { root: top, fits: true, content: "#lg-section-name,[data-full-section-name]" };
   const rail: Region = { root: layers, content: "[data-outline-words]", tabs: ["Layers", "Add"], tabsAt: ".studio-rail-tabs [role=tab]" };
   await p.mouse.move(0, 0);
-  await p.waitForFunction(`document.querySelector("${phone}")?.contentDocument?.body?.innerText.includes("Lake")`, undefined, { timeout: 7000 });
+  if (menu) await at(p, menuRoot).waitFor();
+  else await p.waitForFunction(`document.querySelector("${phone}")?.contentDocument?.body?.innerText.includes("Lake")`, undefined, { timeout: 7000 });
   await js(p, `document.querySelector("${timing || extra?.root === panel ? panel : top}").scrollIntoView({block:"start"})`);
+  if (timing && await button(p, "Retry").isVisible()) await button(p, "Retry").scrollIntoViewIfNeeded();
   await frames(p);
   await picture(p, screen);
-  found.push(...await layout(p), ...await canvasIssues(p));
-  for (const r of [bar, rail, { root: "[data-section-feedback]" }, ...(timing ? [section] : []), ...(extra ? [extra] : [])]) {
-    if (r.fits) await js(p, `document.querySelector(${N(r.root)}).scrollIntoView({block:"start"})`);
+  if (!menu) found.push(...await layout(p), ...await canvasIssues(p));
+  const regions: Region[] = menu ? [] : [bar, rail, { root: "[data-section-feedback]" }];
+  if (timing) regions.push(section);
+  if (extra) regions.push(extra);
+  for (const r of regions) {
+    if (r.fits || r.root === panel) await js(p, `document.querySelector(${N(r.root)}).scrollIntoView({block:"start"})`);
     found.push(...await judge(p, r), ...await places(p, r.root));
+    if ((r.root === panel && !r.fits) || menu) found.push(...await reachable(p, r.root));
   }
+  if (screen === "section-content") await duplicateTitle(p, title);
+  if (screen === "timing-open") await breaks(p, section, title, true);
+  if (screen === "timing-refused") await reachBreaks(p, section, title);
+  if (screen === "save-bar-menu" && extra) await reachBreaks(p, extra, title);
   if (timing) {
     const words = await seen(p.locator(panel));
     const common = screen === "timing-open" ? ["Move on", "Parts appear"] : ["Move on", "Parts appear", "Starts", "Wait"];
@@ -259,7 +417,7 @@ async function design(p: Page, screen: string, prove = false, extra?: Region) {
     expect.soft(found.filter(x => x.rule === rule), "Design " + rule + " " + title + " " + N(found.filter(x => x.rule === rule))).toEqual([]);
 }
 
-type State = { name?: string; text?: string; car?: string; key?: string; state?: boolean; beta?: boolean };
+type State = { name?: string; text?: string; car?: string; key?: string; state?: boolean; beta?: boolean; make?: string };
 type Lake = { s: Stage; p: Page; w: Wire; id: string; url: string; alpha: number; beta: number; initial: Obj };
 async function makeOffer(s: Stage, label: string, key: string) {
   const offer = await s.send("POST", "/offers", {
@@ -283,7 +441,7 @@ async function open(s: Stage, url: string, width: number) {
   await at(p, "[data-outline-current-section]").waitFor();
   return p;
 }
-async function lake(width: number, run: (l: Lake) => Promise<void>, many = false) {
+async function lake(width: number, run: (l: Lake) => Promise<void>, many = false, noSnapshot?: () => never) {
   const s = await openStage({ runtimeAssets: true, seedOffers: false, usVisitor: true, ordinaryBrowser: true });
   try {
     const alpha = await makeOffer(s, "Alpha", "city"), beta = await makeOffer(s, "Beta", "travel");
@@ -295,6 +453,10 @@ async function lake(width: number, run: (l: Lake) => Promise<void>, many = false
         type: "ButtonAnswerGroup", question_id: "choice", question_key: "travel", internal_field: "travel", answer_type: "enum", required: false, props: { label: "Travel" },
         choices: ["Car", "Train"].map(label => ({ label, value: label.toLowerCase(), analytics_id: label.toLowerCase() }))
       },
+      ...(noSnapshot ? [{
+        type: "DropdownQuestion", question_id: "vehicle", question_key: "make", internal_field: "make", answer_type: "enum",
+        required: false, props: { label: "Make", choice_source: "vehicle", vehicle_asks: "make" }
+      }] : []),
       ...Array.from({ length: many ? 14 : 0 }, (_, i) => ({
         type: "TextBlock", question_id: "extra_" + i, props: { role: "body", text: "Extra line " + (i + 1) }
       })),
@@ -311,6 +473,17 @@ async function lake(width: number, run: (l: Lake) => Promise<void>, many = false
       await line(p, SAVED);
     } catch (error) {
       throw Error("Home City picker and Save " + N({ words: await seen(p), sent: p.sent.filter(x => x.method === "PATCH"), errors: p.said }), { cause: error });
+    }
+    if (noSnapshot) {
+      await part(p, "vehicle");
+      const betaRows = await offerRows(p, "Beta");
+      const keys = await betaRows.evaluateAll((els: any[]) => els.map(e => e.dataset.inspectorMapKey));
+      // Only the confirmed, single Make picker permits the exception in decision 6.
+      if (N(keys) === '["make"]') return noSnapshot();
+      if (!keys.includes("make_snapshot")) throw Error("Beta snapshot picker saw " + N({ keys, words: await seen(entry(p)) }));
+      await pickMapping(betaRows.and(p.locator('[data-inspector-map-key="make_snapshot"]')), "travel");
+      await save(p);
+      await line(p, SAVED);
     }
     await go(p, url);
     await at(p, "[data-outline-current-section]").waitFor();
@@ -358,6 +531,13 @@ function checkStore(l: Lake, v: State) {
     ...alpha, question_id: "choice", question_key: "travel", internal_field: v.key ?? "travel",
     offer_id: l.beta, offer_payload_field_path: "data.travel", provider_expected_type: "string", answer_type: "enum"
   });
+  const vehicle = expected.content.components.find((part: Obj) => part.question_id === "vehicle");
+  if (vehicle) {
+    vehicle.internal_field = v.make ?? "make";
+    expected.offers = [l.alpha, l.beta];
+    expected.maps.push({ ...l.initial.maps[1], question_id: "vehicle", internal_field: vehicle.internal_field + "_snapshot",
+      offer_id: l.beta, offer_payload_field_path: "data.travel" });
+  }
   same("stored section", JSON.parse(N(actual)), expected);
   same("Text spacing", body.props.dyn?.spacing, undefined);
   same("above and below", [body.look?.body_text?.["place.above"], body.look?.body_text?.["place.below"]], ["md", "md"]);
@@ -384,6 +564,7 @@ async function lost(l: Lake, v: State, keys?: string[]) {
   if (v.name) same("name after LOST", await name(p).inputValue(), v.name);
   if (v.text) same("Text after LOST", await textField(p).inputValue(), v.text);
   if (v.key) same("Saves to after LOST", await savesBox(p).inputValue(), v.key);
+  if (v.make) same("Make after LOST", await savesBox(p).inputValue(), v.make);
 }
 async function conflict(l: Lake, v: State) {
   await frames(l.p);
@@ -462,6 +643,8 @@ for (const width of [390, 1280]) describe(width + "px", () => {
     same("second draft", await dirty(p), true);
     checkStore(l, { name: "Pond" });
     good(w, 0, nameOnly);
+    await medium(p);
+    checkStore(l, { name: "Pond" });
     await lost(l, { name: "Brook" }, nameOnly);
     same("second If-Match", w.patches[1]!.match, w.patches[0]!.tag);
     await name(p).fill("River");
@@ -496,6 +679,17 @@ for (const width of [390, 1280]) describe(width + "px", () => {
     same("own name", await name(p).inputValue(), "Pond");
     await design(p, "save-bar-conflict");
   });
+  if (width === 1280) it("T136.1 decision 6 Make snapshot follows the new name on replay", ctx => lake(width, async l => {
+    const { p, w } = l;
+    await part(p, "vehicle");
+    await savesTo(p, "brand", "make");
+    await lost(l, { make: "brand" });
+    await save(p);
+    await line(p, SAVED);
+    replay(w, 0);
+    same("no conflict while working alone", w.feedback.filter(t => t.includes(LINE)), []);
+    checkStore(l, { make: "brand" });
+  }, false, () => ctx.skip("Beta offers make alone, no make_snapshot picker")), 45000);
   for (const n of [1, 2, 3]) row("T136.2 row " + n + " " + ["", "Starts refusal", "Wait refusal", "Retry then Save"][n], async l => {
     const { p, w } = l;
     await timingSetup(l);
@@ -527,16 +721,7 @@ for (const width of [390, 1280]) describe(width + "px", () => {
       } finally { await alert.evaluate((e: any, old: string) => { e.style.cssText = old }, css) }
       return;
     }
-    const previous = w.plans.at(-1), count = w.plans.length;
-    same("before Retry", await waitBox(p).inputValue(), "1.4");
-    w.block = false;
-    await button(p, "Retry").click();
-    await until("Retry plan", async () => w.plans, x => x.length > count);
-    same("changes retried", w.plans[count]?.changes, previous?.changes);
-    await button(p, "Retry").waitFor({ state: "hidden" });
-    same("cleared before Save", (await seen(p)).includes(REFUSED), false);
-    same("accepted Wait", await waitBox(p).inputValue(), "1.4");
-    same("Retry only planned the change", w.patches.length, 1);
+    await retryWait(l);
     await design(p, "timing-accepted");
     await save(p);
     await line(p, SAVED);
@@ -549,6 +734,31 @@ for (const width of [390, 1280]) describe(width + "px", () => {
     await timing(p);
     same("reloaded Wait", await waitBox(p).inputValue(), "1.4");
   });
+  row("T136.2 row 2 decision 7 Phone Wait refusal stays with Phone", async l => {
+    const { p, w } = l;
+    await timingSetup(l);
+    w.block = true;
+    await waitValue(p, "1.4");
+    await button(p, "Retry").waitFor();
+    await refusal(p, "Wait");
+    const count = w.plans.length;
+    same("refused Phone Wait", w.plans.at(-1)?.changes, { "motion.in.delay_ms": 1400 });
+    const device = at(titleTiming(p), "[data-timing-desktop]");
+    for (const desktop of [true, false]) {
+      await device.click();
+      await frames(p);
+      same("Desktop picked", await device.getAttribute("aria-pressed"), String(desktop));
+      await at(titleTiming(p), `[data-look-editing="motion.in.delay_ms${desktop ? "@desktop" : ""}"] input`).waitFor();
+      await design(p, desktop ? "timing-desktop" : "timing-phone-return");
+      if (desktop) {
+        const words = await seen(p);
+        noLeak(words);
+        same("Desktop has no Phone error " + N(words), [words.includes(REFUSED), await button(p, "Retry").isVisible()], [false, false]);
+      } else await refusal(p, "Wait");
+      same("switching device sent no changes " + N(w.plans), w.plans.length, count);
+    }
+    await retryWait(l);
+  });
   row("Design One place timing-refused " + width, async l => {
     const { p } = l;
     await at(p, "[data-outline-current-section]").click();
@@ -558,7 +768,7 @@ for (const width of [390, 1280]) describe(width + "px", () => {
       const selected = at(entry(p), '[data-insp-tab="' + label + '"]');
       const fields = await selected.locator("select,input,textarea,button,summary").filter({ visible: true }).count();
       if (!fields) throw Error("Design Side panel empty " + label + " " + await seen(entry(p)));
-      await design(p, "section-" + label.toLowerCase().replace(" ", "-"), false, { root: panel, tabs, tabsAt: panel + " [data-insp-tab-btn]", fits: true });
+      await design(p, "section-" + label.toLowerCase().replace(" ", "-"), false, { root: panel, tabs, tabsAt: panel + " [data-insp-tab-btn]" });
       // Folds are opened after the common settings have been measured.
       for (let i = 0; i < 20; i++) {
         const next = at(selected, "details:not([open]) > summary");
@@ -579,7 +789,7 @@ for (const width of [390, 1280]) describe(width + "px", () => {
     await design(p, "timing-long");
     const menu = at(p.locator(top), ".builder-context > summary");
     await menu.click();
-    await design(p, "save-bar-timing-menu", false, { root: ".builder-context .builder-pop", content: "[data-full-section-name]" });
+    await design(p, "save-bar-timing-menu", false, { root: menuRoot, content: "[data-full-section-name]" });
     await menu.click();
     await name(p).fill("");
     await save(p);
@@ -687,7 +897,7 @@ for (const width of [390, 1280]) describe(width + "px", () => {
     await longName(p);
     await design(p, "save-bar-long");
     await at(p.locator(top), ".builder-context > summary").click();
-    await design(p, "save-bar-menu", false, { root: ".builder-context .builder-pop", content: "[data-full-section-name]" });
+    await design(p, "save-bar-menu", false, { root: menuRoot, content: "[data-full-section-name]" });
     const full = await name(p).inputValue();
     same("full name in menu", await at(p, "[data-full-section-name]").innerText(), full);
     same("full name in title", await name(p).getAttribute("title"), full);
@@ -701,6 +911,18 @@ for (const width of [390, 1280]) describe(width + "px", () => {
   });
 });
 
+async function retryWait({ p, w }: Lake) {
+  const previous = w.plans.at(-1), count = w.plans.length;
+  same("before Retry", await waitBox(p).inputValue(), "1.4");
+  w.block = false;
+  await button(p, "Retry").click();
+  await until("Retry plan", async () => w.plans, x => x.length > count);
+  same("changes retried", w.plans[count]?.changes, previous?.changes);
+  await button(p, "Retry").waitFor({ state: "hidden" });
+  same("cleared before Save", (await seen(p)).includes(REFUSED), false);
+  same("accepted Wait", await waitBox(p).inputValue(), "1.4");
+  same("Retry only planned the change", w.patches.length, 1);
+}
 async function refusal(p: Page, where: string) {
   const retry = button(p, "Retry"), message = p.locator("[role=alert]").filter({ visible: true, hasText: REFUSED });
   noLeak(await seen(p));
@@ -731,8 +953,8 @@ const tab = async (p: Page, label: string) => {
   if (await t.getAttribute("aria-selected") !== "true") await t.click();
   await frames(p);
 };
-async function part(p: Page, id: "body" | "title" | "address" | "choice") {
-  const kind = { body: "text", title: "headline", address: "address", choice: "choice" }[id];
+async function part(p: Page, id: "body" | "title" | "address" | "choice" | "vehicle") {
+  const kind = { body: "text", title: "headline", address: "address", choice: "choice", vehicle: "car" }[id];
   await at(p, '[data-outline-qid="' + id + '"] > [data-outline-row]').click();
   await at(p, panel + ' [data-insp-entry="part-' + kind + '"]').waitFor();
   await tab(p, "Content");
@@ -762,25 +984,31 @@ async function answer(p: Page, from: string, to: string) {
   await frames(p);
 }
 const savesBox = (p: Page) => at(entry(p), '[data-insp-control$="/save-the-answer-as"] input');
-async function savesTo(p: Page, to: string) {
+async function savesTo(p: Page, to: string, from = "travel") {
   await show(p, entry(p).locator('[data-insp-control$="/save-the-answer-as"] input'));
   const box = savesBox(p);
-  same("old Saves to", await box.inputValue(), "travel");
+  same("old Saves to", await box.inputValue(), from);
   await box.fill(to);
   await p.keyboard.press("Tab");
   await frames(p);
 }
 async function picker(p: Page, label: string, offer: string) {
   const key = label === "Travel" ? "" : '[data-inspector-map-key="home_' + label.toLowerCase() + '"]';
+  return (await offerRows(p, offer, key)).first();
+}
+async function offerRows(p: Page, offer: string, key = "") {
   const group = entry(p).locator('[data-insp-control$="/where-the-answer-goes"]');
   if (await group.count()) await expand(group.first(), p);
   const row = entry(p).locator("[data-inspector-map-offer]" + key).filter({ has: p.locator("span").filter({ hasText: new RegExp("^" + offer + "$") }) });
   await show(p, row);
-  return row.filter({ visible: true }).first();
+  return row.filter({ visible: true });
 }
 async function map(p: Page, label: string, offer: string, path: string) {
   if (label !== "Travel" || !await at(p, panel + ' [data-insp-entry="part-choice"]').isVisible()) await part(p, label === "Travel" ? "choice" : "address");
-  const row = await picker(p, label, offer);
+  await pickMapping(await picker(p, label, offer), path);
+}
+async function pickMapping(row: Locator, path: string) {
+  const p = row.page();
   const choices = at(row, "select[data-inspector-quickmap]");
   if (await choices.isVisible()) await choices.selectOption({ value: "data." + path });
   else await button(row, new RegExp(path, "i")).click();
