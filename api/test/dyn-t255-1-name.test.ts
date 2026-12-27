@@ -300,8 +300,10 @@ for (const width of [390,1280]) describe(width + "px", () => {
     it(`${at}2 ${width} (e) East opened ${moment}, then ${end}`, trial, () => run(width, "e-" + end, async v => {
       const {p} = v, a = await answers(v.s,p,mine(v)), held: (() => void)[] = [];
       let hold = false;
-      await p.route(u => u.origin === EDITOR && u.pathname.startsWith(API) && !/\/preview\b/.test(u.pathname), async route => {
-        if (hold && route.request().method() === "GET") await new Promise<void>(done => held.push(done));
+      // The board may be read again from the page's own address, not only from the API: hold every read the page's script sends after the rename.
+      await p.route(u => u.origin === EDITOR && !/\/preview\b/.test(u.pathname), async route => {
+        const r = route.request();
+        if (hold && a.asked.length && r.method() === "GET" && /^(fetch|xhr)$/.test(r.resourceType())) await new Promise<void>(done => held.push(done));
         await route.fallback();
       });
       await v.load();
@@ -316,7 +318,8 @@ for (const width of [390,1280]) describe(width + "px", () => {
         await heard;
       } else {
         await heard;
-        await until(p, () => held, x => x.length, 3000); // a page that reads nothing again simply goes on
+        const reads = await until(p, () => held.length, Boolean, 3000);
+        check(reads, "the board is being read again after the good answer", a.asked);
         await typeOver(v,"east","Spring");
         hold = false;
         held.splice(0).forEach(done => done());
