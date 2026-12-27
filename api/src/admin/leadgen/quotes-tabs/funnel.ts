@@ -2689,6 +2689,8 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     var ov = shownOverridePalette();
     return ov[role] !== undefined ? ov[role] : (shown.palette || {})[role];
   }
+  // On a version, Reset takes back only what the version itself holds; the funnel's own colour stays.
+  function resetIsOff(role) { return themeOverrideActive() && shownOverridePalette()[role] === undefined; }
   // A name points at the design's own colour, never at what the funnel made of it.
   function designColour(role) {
     var own = themeBaseline().palette || {}, now = targetTokens()[role] || '';
@@ -2737,7 +2739,9 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
           shownOverridePalette()[role] !== undefined;
         clearChildren(src);
         ${inspectorHost ? `var entry = paletteEntry(role, shown);
-        src.appendChild(document.createTextNode(!owned || !entry ? 'Base design' : String(entry).charAt(0) === '#' ? entry : 'follows ' + (ROLE_LABELS[entry] || entry)));`
+        src.appendChild(document.createTextNode(!owned || !entry ? 'Base design' : String(entry).charAt(0) === '#' ? entry : 'follows ' + (ROLE_LABELS[entry] || entry)));
+        var reset = themeSw[i].querySelector('[data-role-reset]');
+        if (reset) { reset.disabled = resetIsOff(role); }`
         : "src.appendChild(document.createTextNode(owned ? 'This funnel' : 'Base design'));"}
       }
     }
@@ -2842,7 +2846,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     var el = ev.target;
     if (!el || !el.getAttribute) { return; }
     var resetRole = el.getAttribute('data-role-reset');
-    if (resetRole === null) { return; }
+    if (resetRole === null${inspectorHost ? " || resetIsOff(resetRole)" : ""}) { return; }
     // P8-1 F6: clearing the EDITOR arm's override is only "reset to inherited"
     // while this panel edits the editor's own funnel; targeting another funnel
     // the reset belongs to THAT funnel's theme (writeThemeValue's delete).

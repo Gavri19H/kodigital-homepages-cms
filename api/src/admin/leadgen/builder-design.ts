@@ -670,6 +670,7 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder] #lg-quote-editor .lg-pick-menu .lg-pick-row{display:flex;align-items:center;justify-content:flex-start;gap:7px;min-height:0;padding:4px 7px;border:0;border-radius:6px;background:none;color:var(--a-ink);font:400 11.5px/17px var(--a-font);cursor:pointer;box-shadow:none}
 [data-builder] #lg-quote-editor .lg-pick-menu .lg-pick-row:hover{background:var(--a-tint);box-shadow:none}
 [data-builder] #lg-quote-editor .lg-pick-menu .lg-pick-row:has(.selected){background:var(--a-navy);color:#fff}
+[data-builder] #lg-quote-editor .lg-pick-menu .lg-pick-row:has(>[data-role-reset]:disabled){background:none;color:#8A93A3;cursor:default}
 [data-builder] #lg-quote-editor .lg-pick-menu .lg-pick-row>button{display:block;overflow:hidden;background:none;box-sizing:border-box;flex:none;width:14px;min-width:0;height:14px;min-height:0;padding:0;border:1px solid #D6DDE8;border-radius:4px;outline:0;box-shadow:none}
 [data-builder] #lg-quote-editor .lg-pick-menu .lg-pick-row>button:not(.lg-role-swatch){border:0;border-radius:6px}
 [data-builder] #lg-quote-editor .lg-pick-menu .lg-harmony-chip{display:block;box-sizing:border-box;width:14px;height:14px;border:1px solid #D6DDE8;border-radius:4px}
