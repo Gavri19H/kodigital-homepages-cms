@@ -76,18 +76,19 @@ async function readTable(p: Page, ...moments: string[]) {
         if (!owner.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) || owner.getBoundingClientRect().width<=1 ||
             owner.closest("input,select,svg,[role=switch]")) continue;
         const text=t.textContent.trim();
-        if (/[\p{L}\p{N}]/u.test(text) && !/^(Row|Column) (on|off)$/i.test(text)) return text.toLowerCase();
+        if (/[\p{L}\p{N}]/u.test(text) && !/^(Row|Column) (on|off)$/i.test(text)) return String(text);
       }
       return "";
     };
-    const heads=cells(head).map(label);
+    const heads=cells(head).map(e=>label(e).toLowerCase());
     const moments=rows.flatMap((r,index)=>{
       const entries=cells(r);
       if (r===head || entries.length<2 || entries[0].colSpan>1) return [];
       const events=entries.slice(1).map(td=>all(td,"button,a,[role=button]")
         .filter(e=>!e.closest("[role=menu]")).map(e=>String(e.innerText).trim())
         .filter(t=>/^(Start|Red|Blue)$/.test(t)));
-      return [{index,name:label(entries[0]),events}];
+      const caption=label(entries[0]);
+      return [{index,name:caption.toLowerCase(),caption,events}];
     });
     return {heads,rows:moments};
   });
@@ -418,6 +419,34 @@ async function afterClose(trigger: Locator, place: Place, escape=false) {
   return menu(trigger,place,true,escape);
 }
 
+async function tabOutside(p: Page, trigger: Locator, place: Place) {
+  const offsets = () => grid(p).evaluate((table:any)=>{
+    const scroll=[];
+    for (let e=table;e;e=e.parentElement) scroll.push([e.scrollLeft,e.scrollTop]);
+    return scroll;
+  });
+  const before=await offsets(), steps=[];
+  while (steps.length<6) {
+    await p.keyboard.press("Tab");
+    await frame(p);
+    const focus=await trigger.evaluate((anchor:any,{root,item})=>{
+      const d=anchor.ownerDocument, active=d.activeElement;
+      const popup=d.querySelector(root), entry=d.querySelector(item);
+      return {
+        open:!!popup?.checkVisibility() && !!entry?.checkVisibility() && popup.contains(entry),
+        outside:!!active && active!==d.body && active!==d.documentElement &&
+          !anchor.contains(active) && !popup?.contains(active) && !entry?.contains(active),
+        active:active?.outerHTML,
+      };
+    },{root,item});
+    steps.push(focus);
+    const after=await offsets();
+    check(focus.open && isDeepStrictEqual(before,after),"Tab closed "+place+" or scrolled the table",{focus,before,after});
+    if (focus.outside) return;
+  }
+  throw new Error("Tab did not leave "+place+" menu and button — "+JSON.stringify(steps));
+}
+
 async function when(p: Page): Promise<Finding[]> {
   const result = await grid(p).evaluate((table:any)=>{
     const w=globalThis as any, d=w.document;
@@ -480,6 +509,48 @@ const screens = ["t149-column","t149-moment","t149-when"] as const;
 type Screen = typeof screens[number];
 const tabs = ["Screens","Look","Logic","Data","Launch"];
 const tabsAt = ".lg-qgroups > [role=tab]";
+
+// All moments are laid out, including the rows above the scrolled viewport.
+function momentWords(table: Table): Finding[] {
+  return table.rows.flatMap(({index,caption})=>{
+    const count=caption.split(/\s+/).filter(word=>/[\p{L}\p{N}]/u.test(word)).length;
+    return count>=1 && count<=3 ? [] : [{
+      rule:"Words",says:"Moment name needs 1 to 3 words — "+JSON.stringify({index,caption,count}),
+    }];
+  });
+}
+
+async function checkMomentWords(p: Page, key: string, found: Finding[]) {
+  const table=await readTable(p);
+  found.push(...momentWords(table));
+  const captions=table.rows.map(r=>r.caption);
+  if (!captions.includes("Payment form failed"))
+    found.push({rule:"Words",says:"Expected Payment form failed among "+JSON.stringify(captions)});
+
+  // Change just the name, keeping its ⋯ and the open menu intact. A long
+  // name elsewhere in the real table cannot satisfy this break.
+  const row=rowAt(table,"Funnel started");
+  const text=await crossing(p,row,0).evaluateHandle((cell:any,caption)=>{
+    const walker=cell.ownerDocument.createTreeWalker(cell,4);
+    for (let t;t=walker.nextNode();) {
+      if (t.data.trim()===caption && t.parentElement.checkVisibility()) return t;
+    }
+    throw new Error("Missing moment text "+caption);
+  },row.caption);
+  const original=await text.evaluate((t:any)=>String(t.data));
+  const plant="A four word moment";
+  try {
+    await text.evaluate((t:any,value)=>{t.data=value;},plant);
+    await frame(p);
+    const red=momentWords(await readTable(p)).find(f=>f.says.includes(plant));
+    if (red) noteBreak("Words",key+" moment name “"+plant+"”",red.says);
+    else found.push({rule:"Words",says:key+" missed planted moment name "+plant});
+  } finally {
+    await text.evaluate((t:any,value)=>{t.data=value;},original);
+    await text.dispose();
+    await frame(p);
+  }
+}
 
 async function top(p: Page) {
   const found = await judge(p,{root:".lg-qtabs",tabs,tabsAt});
@@ -589,6 +660,7 @@ async function design(p: Page, screen: Screen, found: Finding[]) {
     }
     await prove("Phone and computer",isMenu?"entry outside menu":"when outside column",{position:"relative",left:"200vw"});
   } finally { await target.dispose(); }
+  if (screen==="t149-moment") await checkMomentWords(p,key,found);
 }
 
 for (const width of [390,1280]) describe(width+"px",()=>{
@@ -624,6 +696,20 @@ for (const width of [390,1280]) describe(width+"px",()=>{
     await world.unchanged();
     check(!found.length,"Menu sequence",found);
   },30_000);
+
+  for (const place of ["Pine","Funnel started"] as const)
+    it("T149.1 row 1 — Escape outside the open menu returns focus to "+place+" ⋯",async()=>{
+      const p=await world.visit();
+      const {trigger,found}=await openAt(p,place);
+      check(!found.length,"Opening "+place,found);
+      await tabOutside(p,trigger,place);
+      const open=await menu(trigger,place);
+      check(!open.length,"Expected "+place+" menu still open before Escape",open);
+      await p.keyboard.press("Escape");
+      const closed=await afterClose(trigger,place,true);
+      await world.unchanged();
+      check(!closed.length,"Escape from outside "+place,closed);
+    },20_000);
 
   it("T149.1 row 2 — Row on at Scratch card revealed, then close on press",async()=>{
     const p=await world.visit();
