@@ -1439,7 +1439,7 @@ function renderAbTemplatesDialog(builder: boolean): string {
     <label class="form-label" for="lg-tpl-ab-template-select">Version B</label>
     <select id="lg-tpl-ab-template-select"></select>
     <p class="lg-tpl-hint" id="lg-tpl-ab-effect" role="status"></p>
-    <p>Starts at once: 50 % see version B.</p>
+    <p class="lg-tpl-line">50 % see version B at once: <strong data-tpl-ab-funnel>this funnel</strong></p>
     <p class="lg-tpl-says lg-hidden" id="lg-tpl-ab-error" role="alert"></p>
     <div class="lg-tpl-acts"><button type="button" class="btn btn-primary" id="lg-tpl-ab-confirm-btn">Start the test</button><button type="button" class="btn" id="lg-tpl-ab-cancel-btn">Cancel</button></div>
   </div>
@@ -2012,12 +2012,16 @@ const BUILDER_TEMPLATES = `var NOT_SAVED = 'Not saved. Try again.', UNSURE = 'Sa
     [/^The page background colour becomes (.*)[.]$/, 'Background colour becomes $1'],
     [/^1 setting you had customised .*$/, '1 own setting is replaced'],
     [/^([0-9]+) settings you had customised .*$/, '$1 own settings are replaced'],
-    [/^It replaces looks you set: .*$/, 'Your own looks are replaced. Undo is there.'],
     [/^This version will use the template’s page frame[.]$/, 'The page frame changes'],
     [/^This template matches what the funnel .*$/, 'Nothing on the page changes']
   ];
   function paintSwitchLines(tpl, scope, sentences) {
-    var whole = [(scope === 'variant' ? 'This version' : 'This funnel') + ' gets “' + tpl.name + '”'].concat(sentences);
+    var whole = [(scope === 'variant' ? 'This version' : 'This funnel') + ' gets “' + tpl.name + '”'];
+    // The looks of one's own that go are named, one on each line.
+    sentences.forEach(function (line) {
+      var looks = /^It replaces looks you set: (.*)[.] Undo brings them back[.]$/.exec(line);
+      whole = whole.concat(looks ? looks[1].split(', ').map(function (name) { return 'Replaced: ' + name; }) : line);
+    });
     paintConfirmList(whole.map(function (line, i) {
       return i ? SWITCH_LINES.reduce(function (words, rule) { return words.replace(rule[0], rule[1]); }, line) : line;
     }));
@@ -2118,6 +2122,17 @@ const BUILDER_SEND = `${SAVE_FETCH}
       body: body ? JSON.stringify(body) : undefined
     });
   }`;
+
+// The step blocks keep what is typed to themselves; in the funnel editor they say so when the page asks (funnel.ts panelRows).
+function tellsUnsaved(script: string | undefined): string | undefined {
+  return script?.replace("    var wasHidden = true;\n", "    block.unsaved = function () { return dirty; };\n    block.saving = function () { return busy; };\n    var wasHidden = true;\n");
+}
+// Short words for the same block; the long ones stay as the title.
+function shortProgressWords(html: string): string {
+  return html.replace(/<(legend|label) class="form-label">(<input[^>]*> )?(Hide on these screens|Hide on screens that are in no step|Count the current screen as done)</g,
+    (_all, tag: string, box: string | undefined, long: string) => `<${tag} class="form-label" title="${long}">${box ?? ""}${
+      long === "Hide on these screens" ? "Hide on" : long.startsWith("Hide") ? "Hide outside steps" : "Count current screen"}<`);
+}
 
 function templatesScript(styles: readonly DynFrameProgressStyle[], inspectorV2: boolean, builder = false): string {
   const labels = { ...PROGRESS_STYLE_LABELS, ...Object.fromEntries(styles.map(style => [style.key, style.label])) };
@@ -3900,7 +3915,8 @@ ${inspectorV2 ? TOP_PREVIEW : ""}  var previewTimer = null;
     if (openBtn && dialog) {
       openBtn.addEventListener('click', function () {${builder ? "\n        tplClear();" : ""}
         hideError('lg-tpl-ab-error');
-${builder ? "" : "        dialog.querySelector('[data-tpl-ab-funnel]').textContent = targetFunnelName() || 'this funnel';\n"}        if (select) {
+        dialog.querySelector('[data-tpl-ab-funnel]').textContent = targetFunnelName() || 'this funnel';
+${builder ? "        dialog.querySelector('.lg-tpl-line').title = targetFunnelName();\n" : ""}        if (select) {
           clearChildren(select);
           var currentId = abCurrentTemplateId();
           var i;
@@ -4266,7 +4282,7 @@ ${builder ? "" : "        dialog.querySelector('[data-tpl-ab-funnel]').textConte
     init();
   }
 }());
-${styles.map(style => style.script).filter(Boolean).join("\n;\n")}`;
+${styles.map(style => builder ? tellsUnsaved(style.script) : style.script).filter(Boolean).join("\n;\n")}`;
 }
 
 const TPL_SCRIPT = templatesScript([], false);
@@ -4298,7 +4314,7 @@ export function renderTemplatesTabPanel(isControl: boolean, answerFields: readon
   <div class="lg-tpl2-shell" id="lg-tpl-shell">
     <div class="lg-tpl2-left">${host ? renderBuilderElements() : renderElementsList()}</div>
     <div class="lg-tpl2-center">${host ? BUILDER_CANVAS : renderCanvas()}</div>
-    <div class="lg-tpl2-right">${host ? renderSettingsColumn(answerFields, styles, true).replace(/>[A-L] (?:·|&middot;) /g, ">") : renderSettingsColumn(answerFields, styles, false)}</div>
+    <div class="lg-tpl2-right">${host ? shortProgressWords(renderSettingsColumn(answerFields, styles, true)).replace(/>[A-L] (?:·|&middot;) /g, ">") : renderSettingsColumn(answerFields, styles, false)}</div>
   </div>${host ? "</div>" : ""}
   ${renderApplyDialog(!!host)}
   ${renderAbTemplatesDialog(!!host)}

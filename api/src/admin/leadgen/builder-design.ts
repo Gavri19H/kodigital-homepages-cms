@@ -869,6 +869,13 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder] #lg-quote-editor .selected>.lg-tpl-icon{color:#CFE0F2}
 [data-builder] #lg-quote-editor .lg-tpl2-shell :is(.lg-tplbox-editor,.lg-inspector-panel){margin:0;padding:0;border:0;border-radius:0;background:none;box-shadow:none}
 [data-builder] #lg-quote-editor .lg-tpl2-shell .lg-inspector-panel>h3{margin:6px 0;font:700 12.5px/1.45 var(--a-font)}
+[data-builder] #lg-quote-editor .lg-tpl2-right .form-label:not(:has(>[type=checkbox]),dialog *){color:var(--a-muted);font:600 9.5px/1.45 var(--a-font);letter-spacing:normal;text-transform:none}
+[data-builder] #lg-quote-editor .lg-tpl2-right .form-label:has(>[type=checkbox]):not(dialog *){color:var(--a-ink);font:400 11.5px/1.45 var(--a-font);letter-spacing:normal;text-transform:none}
+[data-builder] #lg-quote-editor .lg-tpl2-right :is(select,textarea,input:not([type=checkbox],[type=radio],[type=color],[type=range],[type=hidden])):not(dialog *){min-height:0;padding-top:6px;padding-bottom:6px;padding-left:8px;border-radius:7px;font:400 11.5px/1.45 var(--a-font)}
+[data-builder] #lg-quote-editor .lg-tpl2-right .btn:not(dialog *){min-height:0;border-radius:7px;font:600 11.5px/1.45 var(--a-font)}
+[data-builder] #lg-quote-editor .lg-tpl2-right .lg-tpl2-eyebrow{font-weight:700}
+[data-builder] #lg-quote-editor .lg-tpl2-right .lg-tpl2-switch-input:not(:checked)+.lg-tpl2-switch-track{background:#cfd6e1}
+[data-builder] #lg-quote-editor .lg-tpl2-right #lg-tpl-progress-hidden-radio{display:none}
 [data-builder] #lg-quote-editor .lg-tpl2-center{padding:12px 10px}
 [data-builder] #lg-quote-editor .lg-tpl2-canvas-surface{flex:none;width:100%;margin:0;overflow:hidden}
 [data-builder] #lg-quote-editor .lg-tpl2-canvas-iframe{border-radius:9px}
@@ -880,7 +887,7 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder] #lg-quote-editor .lg-tpl2-dialog-panel p:not(.lg-tpl-says){margin:9px 0 0}
 [data-builder] #lg-quote-editor .lg-tpl2-dialog-panel .lg-tpl-says{padding:9px 0 0}
 [data-builder] #lg-quote-editor .lg-tpl2-dialog-panel ul{margin:0;padding:0;list-style:none}
-[data-builder] #lg-quote-editor .lg-tpl2-dialog-panel li{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+[data-builder] #lg-quote-editor .lg-tpl2-dialog-panel :is(li,.lg-tpl-line){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 [data-builder] #lg-quote-editor .lg-tpl2-dialog-panel .lg-tpl-hint{color:var(--a-faint);font-size:10.5px}
 [data-builder] #lg-quote-editor .lg-tpl2-dialog-panel .lg-tpl2-seg{border-radius:7px}
 [data-builder] #lg-quote-editor .lg-tpl2-dialog-panel .lg-tpl2-seg-item{margin:0;padding:6px 7px;font:600 10.5px/15px var(--a-font)}
