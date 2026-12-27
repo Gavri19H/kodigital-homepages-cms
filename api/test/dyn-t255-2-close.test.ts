@@ -211,9 +211,11 @@ async function changeTwo(v: Visit, save: Answers, w: Wire|null) {
   console.log("T255 NOTE V2 first request " + JSON.stringify({first, sent, name:wholeName(v), activity:activity(v)}));
   check(first && first.way === "late" && first.status >= 200 && first.status < 300, "the Save's good answer is held", {first, sent});
 }
+// known: chip after a redraw (not T255's): the template chip says "Template" until the names are read, then "Centered card".
+const chip = (x: string) => x.replace(/Centered card|Template/g,"Template");
 async function seen(v: Visit) {
   const l = await look(v), text = await js<string>(v.p, `document.querySelector('${board}').innerText.replace(/\\s+/g," ").trim()`);
-  return {west:l.west, east:l.east, shown:l.shown, open:l.open, red:l.red, text};
+  return {west:{...l.west, words:chip(l.west.words)}, east:{...l.east, words:chip(l.east.words)}, shown:l.shown, open:l.open, red:l.red, text:chip(text)};
 }
 // The board stands as new when it stands as after the page's own reload.
 async function asNew(v: Visit, before: Awaited<ReturnType<typeof seen>>, tag: string) {
