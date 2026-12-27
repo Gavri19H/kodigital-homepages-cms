@@ -1334,7 +1334,6 @@ function renderBuilderTemplateBar(): string {
     <button type="button" class="btn" id="lg-tpl-apply-btn">Apply</button>
     <button type="button" class="btn" id="lg-tpl-ab-btn">A/B</button>
   </div>
-  <p class="lg-tpl-says lg-hidden" id="lg-tpl-bar-error" role="alert"></p>
   <div class="lg-tpl-undo" id="lg-tpl-undo"></div>`;
 }
 const BUILDER_CANVAS = `<div class="lg-tpl2-canvas-surface">
@@ -1973,6 +1972,8 @@ const BUILDER_TEMPLATES = `var NOT_SAVED = 'Not saved. Try again.', UNSURE = 'Sa
       var pick = ev.target.closest('[data-tplbox-pick]');
       if (pick) { element = pick.getAttribute('data-tplbox-pick'); }
       if (ev.target.closest('[data-builder-device]')) { scheduleCanvasPreview(); }
+      // Settings has templates of its own to apply, rename and delete.
+      if (ev.target.closest('[data-template-view="layout"]')) { loadTemplates(true); loadQuoteDefaultTemplate(); }
       var to = ev.target.closest('[data-template-view="settings"]') && SETTINGS_OF[element], inspector = window.__LG_INSPECTOR__;
       if (!to || !inspector || !inspector.screens) { return; }
       element = '';
@@ -2010,12 +2011,14 @@ const BUILDER_TEMPLATES = `var NOT_SAVED = 'Not saved. Try again.', UNSURE = 'Sa
 `;
 
 // The way back after an apply. Its press is parked too, so a lost answer leaves it there after the reload.
-const BUILDER_UNDO = `function undoStands(funnel, undo) {
+const BUILDER_UNDO = `// true or false: the old values stand or not; null: that can't be read.
+  function undoStands(funnel, undo) {
     return fetchJson(LG_API + '/funnels/' + encodeURIComponent(funnel) + '/frame', {
       credentials: 'same-origin', headers: { Accept: 'application/json', 'X-Look-Version': '1' }
     }).then(function (res) {
       var row = res.end === 'saved' && res.body.frame_record;
-      if (!row || row.frame_config_json !== undo.frame_config_json) { return false; }
+      if (!row) { return null; }
+      if (row.frame_config_json !== undo.frame_config_json) { return false; }
       if (undo.looks === null || undo.looks === undefined) { return true; }
       return sameLeaf((JSON.parse(row.theme_json || '{}') || {}).looks, undo.looks);
     });
@@ -2037,7 +2040,6 @@ const BUILDER_UNDO = `function undoStands(funnel, undo) {
       box.appendChild(btn);
       btn.addEventListener('click', function () {
         if (targetFunnelPublicId() !== saved.funnel) { tplSay('Open the funnel you applied it to first.'); return; }
-        var lost = saved.undoing;
         btn.disabled = true;
         tplSay('');
         saved.undoing = true;
@@ -2050,10 +2052,9 @@ const BUILDER_UNDO = `function undoStands(funnel, undo) {
           // Refused: the old values may stand already, from a press whose answer was lost.
           return undoStands(saved.funnel, saved.undo).then(function (stands) {
             if (stands) { gone(); return; }
-            if (lost) { unsure(); return; }
-            saved.undoing = false;
+            if (stands === null) { unsure(); return; }
             putBackApplyUndo(null);
-            btn.disabled = false;
+            clearChildren(byId('lg-tpl-undo'));
             tplSay(refusedWords(res));
           });
         });
@@ -3971,7 +3972,7 @@ ${inspectorV2 ? TOP_PREVIEW : ""}  var previewTimer = null;
       if (targetFunnel !== targetFunnelPublicId()) { return; }
       if (res.ok && res.body) {
         myFrame = deepClone(res.body.frame_config || {}) || {};
-        if (boot) { boot.frame = res.body; }
+        if (boot) { boot.frame = res.body; }${builder ? "\n        paintPicked();" : ""}
         announceTargetFunnelFrame(targetFunnel, res.body);${hasControls ? "\n        syncProgressIconRow();" : ""}
         cleanPanelFields = panelFrameFields();
       }
@@ -4253,7 +4254,9 @@ export function renderTemplatesTabPanel(isControl: boolean, answerFields: readon
     <button type="button" class="lg-tpl-link" id="lg-tpl-theme-create">Theme ›</button>
     <span class="builder-spacer"></span>
     <label class="lg-tpl-funnel" data-template-preview hidden>Funnel <select id="lg-tpl-target-select" data-lg-target-funnel aria-label="Funnel"></select></label>
-  </div><div data-template-layout>` : "";
+  </div>
+  <p class="lg-tpl-says lg-hidden" id="lg-tpl-bar-error" role="alert"></p>
+  <div data-template-layout>` : "";
   return `<div class="lg-qpanel" data-panel="templates"${host ? ' data-insp-templates-host' : ""}>${switcher}
   <style>${TPL_STYLES}</style>
   ${host ? renderBuilderTemplateBar() : renderTemplateBar()}
