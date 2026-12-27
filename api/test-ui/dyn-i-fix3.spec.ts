@@ -22,7 +22,7 @@ test.beforeEach(async ({ context, request }) => {
 
 async function openConnectors(page: Page, quoteId: string) {
   await page.goto("/admin/leadgen/quotes/" + quoteId + "/edit");
-  await page.locator('[data-tab="dyn-connectors"]').click();
+  await page.locator('.lg-qgroup[data-qgroup="Data"]').click();
   const panel = page.locator("[data-l11-connectors]");
   await expect(panel).toBeVisible();
   return panel;
@@ -89,12 +89,13 @@ test("editing a copied connector key leaves the original key's last four charact
   expect(copied.plan[0]!.cells[0]!.connector_id).toBe(copiedId);
 
   const panel = await openConnectors(page, copy.public_id);
-  await panel.getByRole("button", { name: "Edit", exact: true }).click();
+  await panel.locator("[data-l11-edit]").click();
   const editor = panel.locator("[data-l11-editor]");
-  await expect(editor.getByText(/ends in 1111$/)).toBeVisible();
+  await expect(editor.getByText("•••• 1111", { exact: true })).toBeVisible();
+  await editor.getByRole("button", { name: "Replace", exact: true }).click();
   await editor.getByLabel("Amplitude API key").fill("fixture-copy-2222");
   await editor.getByRole("button", { name: "Save key", exact: true }).click();
-  await expect(editor.getByText(/ends in 2222$/)).toBeVisible();
+  await expect(editor.getByText("•••• 2222", { exact: true })).toBeVisible();
   const keys = async (id: string) => json(await request.get(vaultPath(id)), "connector key metadata");
   expect(await keys(copiedId)).toEqual([expect.objectContaining({ name: "api_key", last4: "2222" })]);
   expect(await keys(amp.id)).toEqual([expect.objectContaining({ name: "api_key", last4: "1111" })]);
@@ -112,7 +113,7 @@ test("reloading with an unsaved connector prompts before leaving the quote", asy
   expect(dialogs).toEqual([]);
 
   const panel = await openConnectors(page, quote.quotePublicId);
-  await panel.getByRole("button", { name: "+ Connector", exact: true }).click();
+  await panel.getByRole("button", { name: "+ Connection", exact: true }).click();
   await panel.locator('[data-l11-choice="web"]').click();
   const editor = panel.locator("[data-l11-editor]");
   await editor.getByLabel("Name", { exact: true }).fill("Unsaved partner");
