@@ -257,40 +257,37 @@ export async function openWorld(width: Width): Promise<World> {
 }
 
 const SALE = "Sale";
-const addList = (page: Page) => page.locator("button:visible").filter({ hasText: /^\s*\+?\s*(Add|New)\s+(price\s+)?list\s*$/i }).first();
-const listBoxes = (page: Page, label: string) => visible(page.getByLabel(label, { exact: true })
-  .or(page.getByLabel(new RegExp("^\\s*" + label + "\\s+" + label + ":"))));
-export const listPrice = (page: Page, plan = 0) => listBoxes(page, "Price").nth(plan);
-export const coupon = (page: Page, plan = 0) => listBoxes(page, "Coupon or ID").nth(plan);
-/** The tab Prices with the list's More open. */
+const addList = (page: Page) => page.locator("button:visible").filter({ hasText: /^\s*\+?\s*Add price list\s*$/ }).first();
+const list = (page: Page) => page.locator("[data-l8-pricelist]:visible");
+export const listPrice = (page: Page, plan = 0) => list(page).locator("input[name=price]:visible").nth(plan);
+const coupon = (page: Page, plan = 0) => list(page).locator("input[name=item_ref]:visible").nth(plan);
+/** The tab Prices; a list that is there with its More open. */
 export async function showPrices(page: Page) {
   if (!await addList(page).count()) await tab(page, "Prices").click();
   await addList(page).waitFor();
-  if (!await field(page, "List name").count()) return;
-  if (!await listPrice(page).count()) await page.locator("summary:visible").filter({ hasText: /^\s*More\s*$/ }).last().click();
+  if (!await list(page).count()) return;
+  if (!await listPrice(page).count()) await more(list(page)).click();
   await listPrice(page).waitFor();
 }
 export async function newList(page: Page, ids = ["SALE1"]) {
   await showPrices(page);
   await addList(page).click();
-  await field(page, "List name").waitFor();
-  await field(page, "List name").fill(SALE);
+  await list(page).waitFor();
+  await field(list(page), "List name").fill(SALE);
   await showPrices(page);
   for (const [i, id] of ids.entries()) await coupon(page, i).fill(id);
 }
-/** The amounts the stored list Sale holds, plan by plan, whatever the list calls them. */
-export function listCents(offer: Offer): (number | null)[] {
-  const sale = ((offer as unknown as { price_lists?: Record<string, unknown>[] }).price_lists ?? []).find(list => list.name === SALE);
-  const amounts = (value: unknown): number[] => !value || typeof value !== "object" ? [] : Object.entries(value)
-    .flatMap(([key, inside]) => /cents$/.test(key) && !/first|old|compare/.test(key) && typeof inside === "number" ? [inside] : amounts(inside));
-  return sale ? amounts(sale) : [];
+/** What the stored list Sale asks for a plan. */
+function listCents(offer: Offer, plan: number): number | null {
+  const all = offer as unknown as { products: { key: string }[]; price_lists: { name: string; items: { product: string; price_cents?: number | null }[] }[] };
+  return all.price_lists.find(one => one.name === SALE)?.items.find(item => item.product === all.products[plan]?.key)?.price_cents ?? null;
 }
 
 export interface Target { name: string; plan: number; box(page: Page): Locator; show(page: Page): Promise<void>; prepare(page: Page): Promise<void>; cents(offer: Offer): number | null }
 const inPlans = (name: string, key: "regular_cents" | "first_cents", plan = 0): Target => ({ name, plan, box: page => field(plans(page).nth(plan), name),
   show: showPlans, prepare: showPlans, cents: offer => offer.products[plan]?.[key] ?? null });
 export const inSale = (plan = 0): Target => ({ name: "Price", plan, box: page => listPrice(page, plan), show: showPrices, prepare: page => newList(page),
-  cents: offer => listCents(offer)[plan] ?? null });
+  cents: offer => listCents(offer, plan) });
 export const regular = (plan = 0) => inPlans("Regular price", "regular_cents", plan), firstPrice = (plan = 0) => inPlans("First price", "first_cents", plan);
 
 /** Real keys, one by one, over what stands in the box. */
