@@ -609,6 +609,8 @@ function nativeAfterHostScript(page: NativePage): string {
   }
   var hostSave = inspector.hostSave;
   inspector.hostSave = function () {
+    var sends = window.lgPayloadBuilder;
+    if (sends && sends.clearElsewhere) sends.clearElsewhere();
     return hostSave().then(function (report) {
       var sent = report.failed.length ? null : sendForm();
       if (!sent) return report;
@@ -617,7 +619,7 @@ function nativeAfterHostScript(page: NativePage): string {
         say('Saved.');
       }, function (error) {
         report.failed.push({ owner: 'page-form', message: error.message });
-        say('Could not save: ' + error.message);
+        if (!sends || error.message !== sends.elsewhere) say('Could not save: ' + error.message);
       }).then(function () { return report; });
     }).then(function (report) {
       if (report.failed.length || !offersChanged()) return report;
@@ -632,6 +634,12 @@ function nativeAfterHostScript(page: NativePage): string {
         if (inspector.refreshChanges) inspector.refreshChanges(true);
         return report;
       });
+    }).then(function (report) {
+      // What it sends was changed in another window: that sentence alone, in place of any other.
+      if (hostStatus && sends && sends.elsewhere && report.failed.some(function (failure) { return failure.message === sends.elsewhere; })) {
+        sends.showElsewhere(hostStatus);
+      }
+      return report;
     });
   };
   // A window of the page's own editor (moved into the panel) opened from any tab, e.g. a list row's Delete: show the

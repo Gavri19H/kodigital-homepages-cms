@@ -75,7 +75,8 @@ import type {
   LeadgenOfferPlacementApi,
   LeadgenOfferRegionRuleApi,
 } from "./db-types";
-import { buildPaging, type OfferUsageReport } from "./offers-handlers";
+import { buildPaging, payloadVersionTag, type OfferUsageReport } from "./offers-handlers";
+import { editorFontFaces } from "./builder-design";
 import { reportCells } from "./builder-list";
 import { listOfferFunnels } from "./dynamic/l8/offers-handlers";
 import type { Paging } from "./router";
@@ -2721,7 +2722,7 @@ function renderAnalyticsPanel(
 // — the B1 contract + the §10.1 placements editor), archive confirm, cap
 // conditional + fallback picker.
 
-const LG_EDITOR_SCRIPT = `
+const editorScript = (builder: boolean) => `
 (function () {
   var root = document.getElementById('lg-offer-editor');
   var form = document.getElementById('lg-editor-form');
@@ -3315,9 +3316,15 @@ ${TYPED_NUMBER_SOURCE}  function selectedMode() {
         if (res.ok) {
           dirty = false;
           setStatus('Saved');
-          window.showToast('Offer saved', 'success');
+${builder ? `          // With changes under What it sends the corner waits for their answer: a refusal there stands alone.
+          var told = function () {
+            window.showToast('Offer saved', 'success');
+            if (sendOnlyWarning) { window.showToast(sendOnlyWarning, 'warning', 6000); }
+          };
+          if (!window.lgPayloadBuilder || !window.lgPayloadBuilder.dirty()) { told(); }
+` : `          window.showToast('Offer saved', 'success');
           if (sendOnlyWarning) { window.showToast(sendOnlyWarning, 'warning', 6000); }
-          // THE PAYLOAD TREE GOES WITH IT. This handler used to PATCH the offer
+`}          // THE PAYLOAD TREE GOES WITH IT. This handler used to PATCH the offer
           // and reload — and the reload discarded every unsaved edit in the
           // Payload builder below (the operator changed a field's Source, hit
           // the Save he could see, and landed on a reloaded page with his change
@@ -3329,7 +3336,10 @@ ${TYPED_NUMBER_SOURCE}  function selectedMode() {
             setStatus('Saving payload schema\\u2026');
             return new Promise(function (done) {
               pb.save(function (ok) {
-                if (!ok) {
+${builder ? `                var elsewhere = arguments[1];
+                if (elsewhere) { setStatus(''); done(elsewhere); return; }
+                told();
+` : ""}                if (!ok) {
                   setStatus('Offer saved \\u2014 payload schema NOT saved (see the What it sends tab)');
                   done('What it sends. The offer itself is saved; the reason is in the What it sends tab.');
                   return;
@@ -3897,7 +3907,7 @@ interface EditorPageData {
 function offerEditorHtml(data: EditorPageData, brand: LeadgenBranding, native?: NativeOfferHost): string {
   const o = data.offer;
   const content = `${renderLeadgenTabs("offers")}
-<div id="lg-offer-editor" data-offer-id="${o.id}" data-offer-public-id="${escapeHtml(o.public_id)}" data-offer-name="${escapeHtml(o.offer_name)}">
+<div id="lg-offer-editor" data-offer-id="${o.id}" data-offer-public-id="${escapeHtml(o.public_id)}" data-offer-name="${escapeHtml(o.offer_name)}"${native ? ` data-version-tag="${escapeHtml(native.versionTag)}"` : ""}>
   <div class="lg-editor-head">
     <a href="/admin/leadgen/offers" class="btn btn-outline">&#8592; Offers</a>
     <h2 class="lg-editor-title">${escapeHtml(o.offer_name)}</h2>
@@ -3937,7 +3947,7 @@ function offerEditorHtml(data: EditorPageData, brand: LeadgenBranding, native?: 
     styles: LG_OFFERS_STYLES + PAYLOAD_BUILDER_STYLES + "\n#lg-link-values [hidden]{display:none}\n" + (native ? native.styles : ""),
     scripts:
       LG_SHARED_SCRIPT +
-      LG_EDITOR_SCRIPT +
+      editorScript(!!native) +
       LG_REGION_EDITOR_SCRIPT +
       LG_STATIC_CREATIVE_SCRIPT +
       (native ? PAYLOAD_BUILDER_V2_SCRIPT : PAYLOAD_BUILDER_SCRIPT) +
@@ -4047,7 +4057,17 @@ export async function leadgenOfferEditorPage(c: UiContext): Promise<Response> {
 // FULL-FN (ruling C-27): the Lead offer editor screen is drawn on this page. Its List tab and its
 // Duplicate / Delete windows are the offers list page's own: that list (toolbar, rows, windows and their scripts) is on
 // the page too, so every catalogue control of the screen works here.
-interface NativeOfferHost { host: string; list: string; styles: string; scripts: string }
+// Changed in another window: beside Save on top (on a phone under it), or under the buttons of What it sends.
+const VERSION_REFUSED_STYLES = `
+[data-builder] #lg-offer-editor [data-elsewhere]{margin:0;padding:0;background:none;color:#C0392B;font:600 11.5px/1.45 var(--a-font)}
+[data-builder] #lg-offer-editor .lg-insp-control>[data-elsewhere]{margin-top:6px}
+[data-builder] #lg-offer-editor .lg-insp-host-save:has([data-elsewhere])>button{flex:none}
+@media(max-width:640px){
+  [data-builder] #lg-offer-editor .lg-insp-host-save:has([data-elsewhere]){display:contents}
+  [data-builder] #lg-offer-editor .lg-insp-host-save>[data-elsewhere]{order:1;flex:1 0 100%;text-align:right}
+}
+`;
+interface NativeOfferHost { versionTag: string; host: string; list: string; styles: string; scripts: string }
 async function nativeOfferHost(c: UiContext, offer: OfferDetail): Promise<NativeOfferHost> {
   const native = await import("./inspector/native-host");
   const props = await offersListProps(c, false);
@@ -4056,12 +4076,13 @@ async function nativeOfferHost(c: UiContext, offer: OfferDetail): Promise<Native
   const triggers = `<button type="button" hidden data-native-offer-duplicate data-offer-duplicate="${id}" data-offer-name="${name}">Duplicate</button>`
     + `<button type="button" hidden data-native-offer-delete data-offer-delete="${id}" data-offer-name="${name}">Delete</button>`;
   return {
+    versionTag: await payloadVersionTag(offer.active_payload_schema_id),
     host: native.renderNativeHost("lead-offer", offer.offer_name),
     // Hidden until its blocks move into the panel (List tab, Used by › Duplicate / Delete); the shared message window
     // (renderLgDialogShell) stays where the list's scripts open it.
     list: `<div data-insp-native-hidden><div id="lg-offers-root">${renderOffersToolbar(props)}${renderOffersTable(props)}`
       + `${renderCreateOfferModal()}${renderDuplicateModal()}${renderDeleteModal()}${triggers}</div></div>${renderLgDialogShell()}`,
-    styles: LG_OFFER_LIST_STYLES + LG_DATE_WINDOW_STYLES,
+    styles: editorFontFaces + LG_OFFER_LIST_STYLES + LG_DATE_WINDOW_STYLES + VERSION_REFUSED_STYLES,
     scripts: kebabMenuScript + LG_OFFER_MODAL_SCRIPT + LG_OFFERS_LIST_ACTIONS_SCRIPT + LG_DATE_WINDOW_SCRIPT
       + native.nativeHostScripts("lead-offer"),
   };

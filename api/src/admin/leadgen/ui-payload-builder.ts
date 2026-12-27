@@ -62,6 +62,7 @@ import type {
   LeadgenOfferHeaderApi,
   LeadgenOfferPlacementApi,
 } from "./db-types";
+import { CHANGED_ELSEWHERE } from "./save-fetch";
 
 // Embedded-JSON hardening: `<` can never terminate the carrier <script> tag.
 export function jsonForScriptTag(value: unknown): string {
@@ -4865,9 +4866,69 @@ function payloadBuilderScript(builder: boolean) {
       finish(false);
     });
   }
-  function saveSchemaVersion(done) {
-    function finish(ok) { if (typeof done === 'function') { done(ok); } }
-    serverErrors = [];
+${builder ? `  // The version this page has read. Save a new version sends it back; every answer that makes a version brings the next.
+  // Forgotten after a lost, cut or unreadable answer: the next Save then goes without.
+  var ELSEWHERE = '${CHANGED_ELSEWHERE}';
+  var versionTag = root.getAttribute('data-version-tag') || '';
+  var versionBusy = null; // open until the request before is answered, at the latest after SAVE_TIMEOUT_MS
+  function postVersion(path, body, guarded) {
+    if (versionBusy) { return versionBusy.then(function () { return postVersion(path, body, guarded); }); }
+    var headers = { 'Accept': 'application/json', 'Content-Type': 'application/json' };
+    if (guarded && versionTag) { headers['If-Match'] = versionTag; }
+    var text = JSON.stringify(body), free = null;
+    versionBusy = new Promise(function (resolve) { free = resolve; });
+    function over(tag) {
+      if (!free) { return; }
+      window.clearTimeout(timer);
+      versionTag = tag;
+      versionBusy = null;
+      free();
+      free = null;
+    }
+    var timer = window.setTimeout(function () { over(''); }, SAVE_TIMEOUT_MS);
+    return new Promise(function (resolve) {
+      resolve(fetch(apiBase + path, { method: 'POST', credentials: 'same-origin', headers: headers, body: text }));
+    }).then(function (r) {
+      return r.json().then(function (j) { return { ok: r.ok, status: r.status, body: j }; },
+        function () { return { ok: r.ok, status: r.status, body: null }; });
+    }).then(function (res) {
+      if (res.ok) { over((res.body && res.body.etag) || ''); }
+      else { over(res.status === 412 || (res.body && res.status < 500) ? versionTag : ''); }
+      return res;
+    }, function (error) { over(''); throw error; });
+  }
+  // The sentence stands at the button just pressed and goes at the next press, wherever that is.
+  function clearElsewhere() {
+    Array.prototype.forEach.call(root.querySelectorAll('[data-elsewhere]'), function (line) {
+      line.removeAttribute('data-elsewhere');
+      line.textContent = '';
+      line.hidden = true;
+    });
+  }
+  function showElsewhere(line) {
+    line.setAttribute('role', 'alert');
+    line.setAttribute('data-elsewhere', '');
+    line.textContent = ELSEWHERE;
+    line.hidden = false;
+    line.scrollIntoView({ block: 'nearest' });
+  }
+  function saidUnderButtons(ok, words) {
+    var field = words && document.querySelector('[data-insp-control="scr-lead-offer/what-it-sends/save"]');
+    if (!field) { return; }
+    var line = field.querySelector('[data-version-line]');
+    if (!line) {
+      line = document.createElement('p');
+      line.setAttribute('data-version-line', '');
+      field.appendChild(line);
+    }
+    showElsewhere(line);
+  }
+` : ""}  function saveSchemaVersion(done) {
+    function finish(ok${builder ? ", words" : ""}) { if (typeof done === 'function') { done(ok${builder ? ", words" : ""}); } }
+${builder ? `    clearElsewhere();
+    // Another version of this page's own is on its way: its answer brings the tag this Save needs.
+    if (versionBusy) { versionBusy.then(function () { saveSchemaVersion(done); }); return; }
+` : ""}    serverErrors = [];
     var split = refreshValidation();
     if (split.blocking.length > 0) {
       if (window.showToast) { window.showToast('Save is blocked \\u2014 fix the ' + split.blocking.length + ' schema issue' + (split.blocking.length === 1 ? '' : 's') + ' first', 'error'); }
@@ -4883,7 +4944,7 @@ function payloadBuilderScript(builder: boolean) {
       if (saveBtn) { saveBtn.disabled = false; saveBtn.classList.remove('lg-saving'); }
       verifyAfterLostResponse(versionBefore, finish);
     }, SAVE_TIMEOUT_MS);
-    getJson('POST', apiBase + '/payload-schemas', { schema_json: buildSchemaJson(), renamed_paths: renameLog }).then(function (res) {
+    ${builder ? "postVersion('/payload-schemas'" : "getJson('POST', apiBase + '/payload-schemas'"}, { schema_json: buildSchemaJson(), renamed_paths: renameLog }${builder ? ", true" : ""}).then(function (res) {
       if (settled) { return; }
       settled = true;
       window.clearTimeout(timer);
@@ -4900,7 +4961,7 @@ function payloadBuilderScript(builder: boolean) {
         finish(true);
         return;
       }
-      renderServerOutcome(res.body);
+${builder ? "      if (res.status === 412) { finish(false, ELSEWHERE); return; }\n" : ""}      renderServerOutcome(res.body);
       if (serverErrors.length === 0 && res.body && res.body.error) {
         serverErrors = [{ code: 'save_failed', path: '', message: res.body.error }];
         refreshValidation();
@@ -4917,7 +4978,7 @@ function payloadBuilderScript(builder: boolean) {
     });
   }
   if (saveBtn && builderActive) {
-    saveBtn.addEventListener('click', function () { saveSchemaVersion(null); });
+    saveBtn.addEventListener('click', function () { saveSchemaVersion(${builder ? "saidUnderButtons" : "null"}); });
   }
   // The bridge the offer editor's Save uses: it saves the payload tree too, and
   // only reloads once this has landed (ui-offers.ts). One visible Save, one
@@ -4928,7 +4989,7 @@ function payloadBuilderScript(builder: boolean) {
         if (savedSchemaJson === null) { return false; }
         return JSON.stringify(buildSchemaJson()) !== savedSchemaJson;
       },
-      save: function (done) { saveSchemaVersion(done); }
+      save: function (done) { saveSchemaVersion(done); }${builder ? ",\n      elsewhere: ELSEWHERE, showElsewhere: showElsewhere, clearElsewhere: clearElsewhere" : ""}
     };
   }
   var copyBtn = document.getElementById('lg-schema-copy');
@@ -4974,7 +5035,7 @@ function payloadBuilderScript(builder: boolean) {
         return;
       }
       exampleBtn.disabled = true;
-      getJson('POST', apiBase + '/payload-schemas/from-example', { example: raw }).then(function (res) {
+${builder ? "      clearElsewhere();\n" : ""}      ${builder ? "postVersion('/payload-schemas/from-example'" : "getJson('POST', apiBase + '/payload-schemas/from-example'"}, { example: raw }).then(function (res) {
         exampleBtn.disabled = false;
         if (res.ok && res.body && res.body.schema_json) {
           activeVersion = res.body.version || activeVersion;
@@ -5745,7 +5806,7 @@ ${builder ? `        // With an explicit list the parser evaluates each field on
       }
       parseSave.disabled = true;
       parseSave.classList.add('lg-saving');
-      getJson('POST', apiBase + '/payload-schemas', {
+${builder ? "      clearElsewhere();\n" : ""}      ${builder ? "postVersion('/payload-schemas'" : "getJson('POST', apiBase + '/payload-schemas'"}, {
         schema_json: buildSchemaJson(),
         carrier_parse_json: built.config
       }).then(function (res) {
