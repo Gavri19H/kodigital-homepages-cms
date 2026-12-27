@@ -230,11 +230,13 @@ ${inline ? String.raw`        }
     head.textContent = '';
     append(head, 'th', 'Moment').setAttribute('scope', 'col');
     area.connectors.forEach(function (connector) {
-      var header = append(head, 'th', connector.name);
+      var header = append(head, 'th'${inline ? "" : ", connector.name"});
       header.setAttribute('scope', 'col');
       var controls = append(header, 'div');
       controls.className = 'table-actions';
-${inline ? String.raw`      controls = menu(controls, connector.name);
+${inline ? String.raw`      header.title = connector.name;
+      append(header, 'span', connector.name);
+      controls = menu(controls, connector.name);
 ` : ""}      gridToggle(controls, 'Column', connector.name, function (row, cell) { return cell.connector_id === connector.id; }, area);
       var used = area.plan.some(function (row) {
         return (fullRows.get(row) || row.cells).some(function (cell) { return cell.connector_id === connector.id; });
@@ -285,7 +287,9 @@ ${inline ? String.raw`      var options = menu(heading, labels[moment]);
           button.className = 'btn btn-secondary btn-sm';
           button.setAttribute('type', 'button');
           button.setAttribute('data-l11-cell-key', cell.key);
-          ${inline ? String.raw`button.title = [cellName(connector, cell)].concat(badgeLabels(cell.rules, moment)).join(' \u00b7 ');` : "badgeLabels(cell.rules, moment).forEach(function (text) { append(line, 'span', text).className = 'badge'; });"}
+          ${inline ? String.raw`var badges = badgeLabels(cell.rules, moment);
+          button.title = [cellName(connector, cell)].concat(badges).join(' \u00b7 ');
+          if (badges.length) append(line, 'span', 'when').className = 'plan-when';` : "badgeLabels(cell.rules, moment).forEach(function (text) { append(line, 'span', text).className = 'badge'; });"}
           var problem = answerProblem(cell);
           if (problem.missing) unanswered++;
           if (problem.text) append(line, 'p', problem.text).className = 'form-help';
@@ -300,8 +304,9 @@ ${inline ? String.raw`      var options = menu(heading, labels[moment]);
 ${inline ? String.raw`    placeEditor();
     if (focused) focused.focus({ preventScroll: true });
 ` : ""}    answerWarning.textContent = !unanswered ? '' : unanswered === 1
-      ? '1 event uses answers this funnel does not have. Open the marked cell and choose a question of this funnel.'
-      : unanswered + ' events use answers this funnel does not have. Open the marked cells and choose questions of this funnel.';
+${inline ? `      ? '1 event has no answer to send'
+      : unanswered + ' events have no answer to send';` : `      ? '1 event uses answers this funnel does not have. Open the marked cell and choose a question of this funnel.'
+      : unanswered + ' events use answers this funnel does not have. Open the marked cells and choose questions of this funnel.';`}
   }
 
   showChoices.forEach(function (choice) {
@@ -616,7 +621,7 @@ ${inline ? String.raw`    if (opened) {
       });
       return pairs.length ? 'unit_label:' + pairs.join('/') : 'unit_label';
     }
-    var hiddenNote = append(find('[data-l11-variable]'), 'p', 'Always empty: a hidden-typing answer can only be used to set an app account password. Choose another answer.');
+    var hiddenNote = append(find('[data-l11-variable]'), 'p', '${inline ? 'Always empty.' : 'Always empty: a hidden-typing answer can only be used to set an app account password.'} Choose another answer.');
     hiddenNote.className = 'form-help';
     hiddenNote.setAttribute('data-l11-hidden-answer', '');
     function readsHidden() {
@@ -914,7 +919,10 @@ ${inline ? String.raw`      shapeField(editor.row);
     var shown;
     function showProblem(problem) {
       shown = problem;
-      find('[data-l11-cell-status]').textContent = problem ? problem.message : '';
+${inline ? String.raw`      var line = find('[data-l11-cell-status]');
+      if (problem && problem.kind === 'event') eventName.after(line);
+      else if (line.parentNode !== form) form.querySelector('.table-actions').before(line);
+` : ""}      find('[data-l11-cell-status]').textContent = problem ? problem.message : '';
     }
     // R7-336: a shown reason goes away once it no longer holds. A new one waits for Save cell.
     ['input', 'change', 'click'].forEach(function (type) {
@@ -963,7 +971,7 @@ ${inline ? String.raw`      shapeField(editor.row);
     else remove(discard);
     find('[data-l11-cancel-cell]').addEventListener('click', closeEditor);
 ${inline ? String.raw`    shapeForm(form);
-    opened = { moment: moment, start: snapshot(form) };
+    opened = { connectorId: connector.id, moment: moment, start: snapshot(form) };
     dialog.setAttribute('open', '');
     placeEditor();
     revealEditor();
@@ -1235,7 +1243,7 @@ ${inline ? String.raw`  save.cellUnsaved = function () {
         }
       });
     }
-    lastArea = area;
+${inline ? "    if (opened && !area.connectors.some(function (item) { return item.id === opened.connectorId; })) closeEditor();\n" : ""}    lastArea = area;
     renderGrid(area);
     syncSave();
   });

@@ -1,6 +1,14 @@
 // Included only by the full editor. Keep the existing readers, templates and plan writers.
 export const INLINE_PLAN = String.raw`
   var opened;
+  Object.assign(eventDetails, {
+    ts_ms: 'Event time (ms)', ts_s: 'Event time (s)', ts_iso: 'Event time (date)',
+    referrer: 'Came from', client_ip: 'Visitor IP', test: 'Test event'
+  });
+  var changeLabels = { unit: "Visitor's unit", after_first_word: 'After first word', unit_label: 'Unit name' };
+  fieldTemplate.content.querySelectorAll('select[name=change] option').forEach(function (option) {
+    if (changeLabels[option.value]) option.textContent = changeLabels[option.value];
+  });
   var card = document.createElement('div');
   card.className = 'event-plan';
   var tools = append(card, 'div');
@@ -105,6 +113,9 @@ export const INLINE_PLAN = String.raw`
     return function () { group.remove(); return switches(select, title); };
   }
   function shapeForm(form) {
+    ['input', 'change', 'click'].forEach(function (type) {
+      form.addEventListener(type, save.cellChanged);
+    });
     rename(named(form, 'amplitude_op'), 'Send as');
     rename(named(form, 'browser_only'), 'Browser pixel only');
     rename(named(form, 'only_if_browser_fired'), 'Browser pixel fired');

@@ -1210,7 +1210,7 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder] #lg-quote-editor .l11-rows .l11-header .l11-switch{margin:0}
 [data-builder] #lg-quote-editor .l11-rows [data-l11-last]{display:flex;align-items:center;gap:6px;margin-top:12px}
 [data-builder] #lg-quote-editor .l11-rows [data-l11-space]{flex:1}
-[data-builder] #lg-quote-editor .l11-rows [data-l11-remove]{color:#A3302A}
+[data-builder] #lg-quote-editor .l11-rows [data-l11-remove]{color:#C0392B}
 [data-builder] #lg-quote-editor .l11-rows [data-l11-editor-status]{margin:10px 0 0;color:#A3302A}
 [data-builder] #lg-quote-editor .l11-rows [data-l11-foot]{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:6px 8px;padding:8px 12px}
 [data-builder] #lg-quote-editor .l11-rows [data-l11-foot]>[data-l11-add]{margin:0 auto 0 -5px}
@@ -1447,6 +1447,7 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>b{overflow-wrap:anywhere}
 body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
 @media(max-width:640px){[data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-overlay{padding:10px}[data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-modal-foot .lg-qr-error{flex-basis:100%}}
 /* T140 */
+[data-builder] #lg-quote-editor .l11-rows [data-l11-foot]>[data-l11-status].is-bad{white-space:pre-line}
 #lg-quote-editor .plan-mounted>:is(.studio-tabs,section){display:none!important}
 [data-builder] #lg-quote-editor .plan-mounted .event-plan{
   min-width:0;padding:10px 12px;border:1px solid #E1E6EE;border-radius:9px;background:white;
@@ -1470,7 +1471,12 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
   & [data-choice-bar][data-insp-form]>button{min-height:29px}
   & .tbl th[scope=row]{font-weight:600;text-transform:none;letter-spacing:normal}
   & .tbl th>div{justify-content:space-between}
-  & .tbl thead th>div{float:right}
+  & .tbl thead th>div{float:right;margin-left:4px}
+  & .tbl thead th>span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  & [data-l11-event] [data-l11-cell-status]{margin:4px 0 0}
+  & td[data-l11-connector]>div:has(.plan-when){display:inline-grid;grid-template-columns:minmax(0,auto) auto;align-items:center;gap:4px;max-width:calc(100% - 4px)}
+  & .plan-when~p{grid-column:1/-1}
+  & .plan-when{color:var(--a-muted);font-size:10.5px}
   & .tbl th:first-child{position:sticky;left:0;z-index:2}
   & .tbl thead th:first-child{z-index:4}
   & .tbl th:has(details[open]){z-index:5}
