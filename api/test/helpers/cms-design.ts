@@ -280,14 +280,10 @@ function measure(o: Region): Finding[] {
   return out;
 }
 
-/** Also callable within a test's single in-page pass over an open panel. */
-async function judgeRegion(region: Region, read: typeof measure): Promise<Finding[]> {
-  for (const a of document.getAnimations()) if (a instanceof CSSTransition) a.finish();
-  await document.fonts.ready;
-  const found = read(region);
-  // Inter must actually be loaded at the weights used by visible text.
+/** Inter must actually be loaded at the weights used by visible text. */
+function missingInter(root: string): string | undefined {
   const used = new Set<number>();
-  for (const e of [document.querySelector(region.root), ...document.querySelectorAll(region.root + " *")]) {
+  for (const e of [document.querySelector(root), ...document.querySelectorAll(root + " *")]) {
     if (!e?.checkVisibility() || ![...e.childNodes].some(n => n.nodeType === 3 && n.data.trim())) continue;
     const style = getComputedStyle(e);
     if (/^["']?Inter\b/.test(style.fontFamily)) used.add(+style.fontWeight);
@@ -295,12 +291,21 @@ async function judgeRegion(region: Region, read: typeof measure): Promise<Findin
   const loaded = [...document.fonts].filter(f => /^["']?Inter["']?$/.test(f.family) && f.status === "loaded")
     .map(f => f.weight.split(" ").map(w => ({ normal: 400, bold: 700 })[w] || +w));
   const missing = [400, 600, 700].filter(w => used.has(w) && !loaded.some(([low, high = low]) => w >= low && w <= high));
-  if (missing.length) found.push({ rule: "Look", says: `Inter is named and not loaded, weight ${missing.join(", ")}` });
+  if (missing.length) return `Inter is named and not loaded, weight ${missing.join(", ")}`;
+}
+
+/** Also callable within a test's single in-page pass over an open panel. */
+async function judgeRegion(region: Region, read: typeof measure, checkInter: typeof missingInter): Promise<Finding[]> {
+  for (const a of document.getAnimations()) if (a instanceof CSSTransition) a.finish();
+  await document.fonts.ready;
+  const found = read(region);
+  const says = checkInter(region.root);
+  if (says) found.push({ rule: "Look", says });
   return found;
 }
 
 export function judgeSource(): string {
-  return `(region => (${judgeRegion.toString()})(region, ${measure.toString()}))`;
+  return `(region => (${judgeRegion.toString()})(region, ${measure.toString()}, ${missingInter.toString()}))`;
 }
 
 /** What breaks a rule in this region, as it stands now. */
@@ -317,11 +322,31 @@ export function twice(labels: readonly string[]): Finding[] {
 export async function labels(page: Page, root: string): Promise<string[]> {
   return page.evaluate(`[...document.querySelectorAll(${JSON.stringify(root + " :is(label, legend, summary, .form-label)")})].filter(e => e.checkVisibility()).map(e => [...e.childNodes].filter(n => n.nodeType === 3).map(n => n.data).join(' ').trim()).filter(Boolean)`) as Promise<string[]>;
 }
+async function pictureProblem(checkInter: typeof missingInter): Promise<string | undefined> {
+  await document.fonts.ready;
+  if (document.querySelector("[data-studio-topbar]")) {
+    const visible = (e: Element) => e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && e.getBoundingClientRect().height > 1;
+    for (const frame of document.querySelectorAll("iframe")) {
+      const doc = frame.contentDocument; // null for a cross-origin frame
+      if (!doc || !visible(frame) || frame.getBoundingClientRect().width <= 0) continue;
+      for (const hint of doc.querySelectorAll<HTMLElement>("[data-lg-editor-only], [data-admin-preview-hint], .lg-frame-logo-fallback")) {
+        if (!visible(hint)) continue;
+        const words = (hint.innerText ?? hint.textContent ?? "").trim();
+        if (words) return `the canvas shows words a visitor never sees: ${words}`;
+      }
+    }
+  }
+  return checkInter("body");
+}
+
 /** One picture per screen and width, for the reviewer and for S0. */
 export async function picture(page: Page, screen: string): Promise<void> {
-  const dir = process.env.DESIGN_PICS; if (!dir) return;
+  const dir = process.env.DESIGN_PICS;
+  if (dir) await page.evaluate("for (const a of document.getAnimations()) if (a instanceof CSSTransition) a.finish(); new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"); // no picture half way through a change
+  const problem = await page.evaluate(`{ const __name = f => f; (${pictureProblem.toString()})(${missingInter.toString()}) }`);
+  if (problem) throw new Error(problem);
+  if (!dir) return;
   mkdirSync(dir, { recursive: true });
-  await page.evaluate("for (const a of document.getAnimations()) if (a instanceof CSSTransition) a.finish(); new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"); // no picture half way through a change
   await page.screenshot({ path: join(dir, `${screen}-${page.viewportSize()!.width}.png`) });
 }
 const broken: string[] = [];
