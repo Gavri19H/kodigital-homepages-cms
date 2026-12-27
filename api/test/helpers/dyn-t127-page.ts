@@ -29,8 +29,8 @@ const EYES = String.raw`window.T127 = (() => {
   const COLOURS = ["Brand", "Second brand", "Accent", "Success", "Error", "Page", "Card", "Soft fill", "Border", "Text", "Muted text", "Button", "Button text", "Second button"];
   /** A colour box that isn't a list of the browser: it says the picked colour, and 14 names stand behind it. */
   const tint = e => !e.matches("select, option") && e.matches("summary, button, [role=button], [role=combobox]") && (/^(follows|theme:)/i.test(T().text(e)) || !!e.closest("details") && e.matches("summary") && /muted text/i.test(e.parentElement.textContent) && !e.parentElement.querySelector("select, details") || !!e.getAttribute("aria-haspopup") && (COLOURS.includes(T().text(e)) || /^#[0-9a-f]{6}$/i.test(T().text(e))));
-  const folds = () => { let n = 0; const R = root(); if (!R) return 0; for (const s of R.querySelectorAll("details:not([open]) > summary")) if (T().seen(s) && !s.closest("[role=menu], .menu, .builder-menu") && T().text(s) && !tint(s)) { s.click(); n++; }
-    for (const b of T().q("[aria-expanded=false]", R)) if (!b.matches("[aria-haspopup], select, input, summary") && T().text(b) && !tint(b)) { b.click(); n++; } return n; };
+  const folds = () => { let n = 0; const R = root(); if (!R) return 0; for (const s of R.querySelectorAll("details:not([open]) > summary")) if (T().seen(s) && !s.closest("[role=menu], .menu, .builder-menu") && T().text(s) && !tint(s) && !/^(off theme|⋯|…)/i.test(T().text(s))) { s.click(); n++; }
+    for (const b of T().q("[aria-expanded=false]", R)) if (!b.matches("[aria-haspopup], select, input, summary") && T().text(b) && !tint(b) && !/^(off theme|⋯|…)/i.test(T().text(b))) { b.click(); n++; } return n; };
   const nameOf = (e, R) => { if (tint(e)) { const box = e.closest("details") || e, t = [...R.querySelectorAll("*")].filter(x => !box.contains(x) && !x.closest(CTRL) && T().seen(x) && T().own(x) && x.compareDocumentPosition(box) & 4).map(x => T().own(x)); return t[t.length - 1] || ""; } const l = e.labels && e.labels[0]; if (l && T().own(l)) return T().own(l); const a = clean(e.getAttribute("aria-label") || e.getAttribute("placeholder")); for (let p = e; p && p !== R.parentElement; p = p.parentElement) { if (p !== e || e.matches("label, [role=switch]")) { const t = [p, ...p.querySelectorAll("*")].filter(x => (x === p && e.matches("[role=switch]") || !x.closest(CTRL) || x.closest(CTRL).contains(p)) && T().seen(x) && T().own(x) && !!(x.compareDocumentPosition(e) & 4 || x.contains(e) || e.contains(x) || e.matches("input[type=checkbox], [role=switch]"))).map(x => T().own(x)); if (t.length) return a && p.querySelectorAll("input, select, textarea").length > 1 ? a : t[t.length - 1]; } } return a || ""; };
   const act = new Map();
   /** Every control a person sees in the place: its kind, its name, its choices, the picked one. */
@@ -50,7 +50,7 @@ const EYES = String.raw`window.T127 = (() => {
 
 export interface World extends W125 { busy: number; asked: string[]; last?: Record<string, string>; answers: { path: string; status: number; text: string }[] }
 export interface Control { sig: string; kind: "switch" | "choice" | "list" | "colour" | "text" | "number" | "spot" | "button"; name: string; opts: string[]; on: number; value: string; type: string; top: number; fold: boolean }
-export interface Found { place: string; kind: Control["kind"]; name: string; open: boolean; opts: string[]; /** stored path: the values it took */ paths: Record<string, string[]>; refused?: string; error?: string }
+export interface Found { place: string; items?: boolean; kind: Control["kind"]; name: string; open: boolean; opts: string[]; /** stored path: the values it took */ paths: Record<string, string[]>; refused?: string; error?: string }
 
 export async function startWorld(width: number, o = {}): Promise<World> {
   const w = await t125Start(width, o) as World, { page } = w; w.busy = 0; w.answers = [];
@@ -66,7 +66,7 @@ const hit = async (page: Page, find: string, what: string) => { if (!await js<bo
 export async function openSettings(w: World) { const { page } = w; if (await js(page, "!!T127.groups()")) return; await hit(page, `T125.press("Settings").filter(e => !e.closest("[role=menu], .builder-menu, .builder-pop, dialog")).sort((a, b) => T125.box(a).top - T125.box(b).top)[0]`, "Settings"); if (!await until(page, () => js<boolean>(page, "!!T127.groups()"), Boolean, 6000)) throw new Error("Settings shows no list of groups"); }
 export async function openLayout(w: World) { const { page } = w; if (!await js(page, "!!T127.groups()")) return; await hit(page, `T125.press("Layout")[0]`, "Layout"); await until(page, () => js<boolean>(page, "!!T125.list()"), Boolean, 6000); }
 export async function openGroup(w: World, group: string, part = ""): Promise<boolean> {
-  const { page } = w; await openSettings(w); await hit(page, `T125.press(${JSON.stringify(group)}, T127.groups())[0]`, group); await js(page, "T127.place()");
+  const { page } = w; await openSettings(w); await hit(page, `T125.press(${JSON.stringify(group)}, T127.groups())[0]`, group); await page.waitForTimeout(150); await js(page, "T127.place()"); if (!await js<boolean>(page, "!!T127.groups()")) return false; /* the line leads to the element in Layout */
   if (part) { const there = `T125.press(${JSON.stringify(part)}).filter(e => !e.matches("[aria-pressed]") && !e.closest("[data-t125=bar], [role=menu], dialog") && T125.box(e).top >= T125.box(T127.groups()).top - 2)[0]`; if (!await js<boolean>(page, `!!${there}`)) { await js(page, "T127.place()"); return false; } await hit(page, there, part); }
   await page.waitForTimeout(150); await js(page, "T127.place()"); return true;
 }
@@ -96,7 +96,10 @@ export async function save(w: World) {
   for (let quiet = 0, i = 0; quiet < 3 && i < 80; i++) { await page.waitForTimeout(50); quiet = w.busy > 0 ? 0 : quiet + 1; }
 }
 /** A window that a choice opened (the library of pictures) is closed again. */
-export async function shut(w: World) { for (let i = 0; i < 2 && await js<boolean>(w.page, `T125.q("dialog[open], [role=dialog]").some(e => !e.closest("details"))`); i++) { await w.page.keyboard.press("Escape"); await w.page.waitForTimeout(200); } }
+export async function shut(w: World): Promise<boolean> {
+  const { page } = w, covered = () => js<boolean>(page, `(() => { const s = T125.press("Save").filter(e => !e.closest("dialog, [role=dialog]")).sort((a, b) => T125.box(a).top - T125.box(b).top)[0]; if (!s) return false; const r = T125.box(s), x = r.left + r.width / 2, y = r.top + r.height / 2; if (y < 0 || y > innerHeight) return false; const t = document.elementFromPoint(x, y); return !!t && !s.contains(t) && !t.contains(s); })()`);
+  if (!await covered()) return false; for (let i = 0; i < 3 && await covered(); i++) { if (i && await js<boolean>(page, `T125.hit(T125.press(/^(close|cancel|done|×|✕|x)$/i).pop())`)) await page.locator("[data-t125-hit]").click({ timeout: 2000 }).catch(() => {}); else await page.keyboard.press("Escape"); await page.waitForTimeout(250); } return true;
+}
 /** What one act changes: [paths that are stored now, or what a refused Save wanted]. */
 async function change(w: World, act: () => Promise<unknown>): Promise<{ now: Record<string, string>; keys: string[]; refused?: string }> {
   const was = w.last ?? stored(w), from = w.writes.length, said = w.answers.length; await act(); await w.page.waitForTimeout(60); await shut(w); await save(w);
@@ -113,24 +116,32 @@ export async function put(w: World, c: Pick<Control, "sig">, value: string | num
   await at.click({ timeout: 2500 }); await page.waitForTimeout(200); const name = await js<string>(page, `T127.COLOURS[${value}]`); await hit(page, `T125.press(${JSON.stringify(name)}).filter(e => !e.matches("[data-t125-hit]")).pop()`, "the colour " + name);
 }
 
+/** The tabs of a panel (Style, Look), when it has any. */
+export const tabsOf = (page: Page) => js<string[]>(page, `T125.q("[role=tab]", T127.root()).map(T125.text).filter(Boolean)`);
+export async function openTab(page: Page, name: string) { if (await js<boolean>(page, `T125.hit(T125.q("[role=tab]", T127.root()).find(e => T125.text(e) === ${JSON.stringify(name)}))`)) await tap(page); await js(page, "T127.place()"); }
 /** Uses every control of the place once, each choice of each, one Save after each, and says what was stored.
  *  A setting that only shows under a condition is met right after the choice that shows it. */
-export async function walk(w: World, place: string, skip: RegExp = /^$/): Promise<Found[]> {
-  const { page } = w, out: Found[] = [], met = new Set<string>(); if (!await go(w, place)) return out;
+export async function walk(w: World, place: string, only: "settings" | "items" | "all" = "all"): Promise<Found[]> {
+  const { page } = w, out: Found[] = [], met = new Set<string>(); if (!await go(w, place) && !await js<boolean>(page, "!!T127.groups()")) return out;
   const fresh = new Set((await scan(page)).map(c => c.sig)); await openFolds(page); let first = true;
   const look = async () => { if (!await js(page, "!!T127.place()")) await go(w, place); await openFolds(page); return (await scan(page)).filter(c => !met.has(c.sig)).sort((a, b) => Number(b.kind === "text") * Number(b.fold) - Number(a.kind === "text") * Number(a.fold)); /* what an item needs first is typed first */ };
   const use = async (c: Control, deep: number): Promise<void> => {
-    if (met.has(c.sig)) return; met.add(c.sig); const f: Found = { place, kind: c.kind, name: c.name, open: fresh.has(c.sig), opts: c.opts, paths: {} }; out.push(f); if (skip.test(c.name)) return;
+    if (met.has(c.sig)) return; met.add(c.sig); const f: Found = { place, items: only === "items", kind: c.kind, name: c.name, open: fresh.has(c.sig), opts: c.opts, paths: {} }; out.push(f);
     const did = async (act: () => Promise<unknown>) => { try { const r = await change(w, act); if (r.refused) f.refused = r.refused; for (const k of r.keys) { const all = f.paths[k] ??= []; if (!all.includes(r.now[k] ?? "-")) all.push(r.now[k] ?? "-"); } } catch (e) { f.error = (e as Error).message.split("\n")[0]!.slice(0, 160); } };
     const back = async (act: () => Promise<unknown>) => { if (f.refused && (c.value || !deep)) try { await change(w, act); } catch { /* it is gone again */ } };
     const more = async () => { if (deep < 4) for (const n of await look()) if (!met.has(n.sig)) await use(n, deep + 1); };
-    if (c.kind === "button") { if (/^\+|^add\b/i.test(c.name) && !/theme|variable/i.test(c.name)) { await press(w, c).catch(e => { f.error = (e as Error).message.split("\n")[0]!.slice(0, 160); }); await page.waitForTimeout(250); /* no Save yet: an empty item is dropped by it */ await more(); } return; }
+    if (c.kind === "button") { if (/^\+|^add\b/i.test(c.name) && !/theme|variable/i.test(c.name)) { await press(w, c).catch(e => { f.error = (e as Error).message.split("\n")[0]!.slice(0, 160); }); await page.waitForTimeout(400); /* no Save yet: an empty item is dropped by it */ const n = met.size; await more(); if (met.size === n) f.error ??= "nothing new shows; here stand " + (await scan(page)).map(c => c.name).join(", ").slice(0, 300); } return; }
     if (c.kind === "switch") { await did(() => press(w, c)); if (c.on) { await did(() => press(w, c)); } await more(); if (!c.on) await did(() => press(w, c)); if (!c.on && !f.refused) await press(w, c).catch(() => {}); }
     else if (c.kind === "choice" || c.kind === "list") { const act = (i: number) => c.kind === "list" ? put(w, c, i) : press(w, c, i); for (let i = 0; i < c.opts.length; i++) if (i !== c.on) { await did(() => act(i)); await more(); } if (c.on >= 0 && c.opts.length > 1) await did(() => act(c.on)); }
     else if (c.kind === "colour") { const i = c.opts.findIndex((o, i) => i !== c.on && /^success$/i.test(o)); await did(() => put(w, c, i < 0 ? c.opts.length - 1 : i)); await more(); }
     else if (c.kind === "text" || c.kind === "number") for (const n of [1, 2]) await did(() => put(w, c, c.kind === "number" ? String((/height/i.test(c.name) ? 60 : Math.max(1, Number(c.value) || 3)) + n) : /^#[0-9a-f]{6}$/i.test(c.value) ? "#12345" + n : typed(c, n))).then(() => n > 1 ? back(() => put(w, c, c.value)) : undefined);
   };
-  for (const c of await look()) { await use(c, 0); if (first && out.some(f => Object.keys(f.paths).length)) { first = false; if (out.length < 4) { met.delete(out[0]!.name); out[0]!.paths = Object.fromEntries(Object.entries(out[0]!.paths).filter(([, v]) => v.length > 1)); } } }
+  const adds = (c: Control) => c.kind === "button" && /^\+|^add\b/i.test(c.name);
+  const tabs = place.startsWith("Layout") ? await tabsOf(page) : []; for (const tab of tabs.length ? tabs : [""]) { if (tab) { await openTab(page, tab); for (const c of await scan(page)) fresh.add(c.sig); }
+  if (only === "items") for (const c of await look()) if (c.kind === "switch" && !c.on && /show|strip|bar/i.test(c.name)) { met.add(c.sig); await press(w, c); await page.waitForTimeout(200); }
+  const here = await look(); for (const c of here) if (only !== "all" && adds(c) === (only === "settings")) met.add(c.sig);
+  for (const c of here) { if (met.has(c.sig)) continue; await use(c, 0); if (first && out.some(f => Object.keys(f.paths).length)) { first = false; if (out.length < 4) { met.delete(out[0]!.name); out[0]!.paths = Object.fromEntries(Object.entries(out[0]!.paths).filter(([, v]) => v.length > 1)); } } }
+  }
   note(place, page, out); const odd = out.filter(f => f.refused || f.error); if (odd.length) process.stdout.write(`[walk] ${place}: ${odd.map(f => `${f.name}: ${(f.error ?? f.refused ?? "").slice(0, 200)}`).join(" || ").slice(0, 1500)}\n`); return out;
 }
 const note = (place: string, page: Page, out: unknown) => { const dir = process.env.DESIGN_PICS; if (!dir) return; mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, `map-${place.toLowerCase().replace(/[^a-z]+/g, "-")}-${page.viewportSize()!.width}.json`), JSON.stringify(out)); };
@@ -158,7 +169,7 @@ export async function openStep(w: World, step: string) {
 export const LONG_NAME = "Which of these many and very different plans would suit your household best this winter";
 /** The first of these places that holds the control stands open afterwards. */
 export async function find(w: World, places: string[], name: RegExp, kind: RegExp, opt?: RegExp): Promise<Control> {
-  const seen: string[] = []; for (const p of places) { await go(w, p); for (const folds of [false, true]) { if (folds) await openFolds(w.page); const all = await scan(w.page), c = all.find(c => name.test(c.name) && kind.test(c.kind) && (!opt || c.opts.some(o => opt.test(o)))); if (c) return c; if (folds) seen.push(p + ": " + all.map(c => c.kind + " " + c.name + (c.opts.length && c.opts.length < 9 ? " (" + c.opts.join("/") + ")" : "")).join(", ")); } }
+  const seen: string[] = []; for (const p of places) { if (!await go(w, p) && !await js<boolean>(w.page, "!!T127.groups()")) { seen.push(p + ": leads to Layout"); continue; } for (const folds of [false, true]) { if (folds) await openFolds(w.page); const all = await scan(w.page), c = all.find(c => name.test(c.name) && kind.test(c.kind) && (!opt || c.opts.some(o => opt.test(o)))); if (c) return c; if (folds) seen.push(p + ": " + all.map(c => c.kind + " " + c.name + (c.opts.length && c.opts.length < 9 ? " (" + c.opts.join("/") + ")" : "")).join(", ")); } }
   throw new Error(`no ${kind} ${name}${opt ? " with " + opt : ""} in ${seen.join(" || ").slice(0, 900)}`);
 }
 export const pick = async (w: World, c: Control, option: RegExp) => { const i = c.opts.findIndex(o => option.test(o)); if (i < 0) throw new Error(`${c.name} has no ${option}: ${c.opts.join("/")}`); await (c.kind === "choice" ? press(w, c, i) : put(w, c, i)); await w.page.waitForTimeout(250); };

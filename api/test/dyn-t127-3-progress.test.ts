@@ -1,6 +1,6 @@
 // T127 rows 3 to 6 and the cases 6 and 11: the progress. One Style list, named steps with their screens, Counter + bar with two lists.
 import { describe, expect, it } from "vitest";
-import { clean, control, enter, go, inWorld, js, openFolds, openStep, press, progressStyle, proven, put, save, scan, stored, until, visitor, type Control, type World } from "./helpers/dyn-t127-page";
+import { clean, control, enter, go, inWorld, js, openFolds, openStep, press, progressStyle, proven, put, save, scan, stored, tabsOf, openTab, until, visitor, type Control, type World } from "./helpers/dyn-t127-page";
 
 const T = { timeout: 120_000 }, place = "Layout Progress";
 const segments = (w: World) => Object.entries(stored(w)).filter(([k]) => /segments/.test(k)).map(([, v]) => JSON.parse(v) as string).map(v => Object.entries(w.ids).find(([, id]) => id === v)?.[0] ?? v);
@@ -12,10 +12,10 @@ const texts = (w: World) => js<string[]>(w.page, `T125.q("*", T127.root()).filte
 
 for (const width of [1280, 390]) describe(`${width}px`, () => {
   it(`T127.1 row 3 ${width}: one Style list with Off and Named steps, no show switch, one bar for the thickness, one box per colour, switches on the right`, T, () => inWorld(width, {}, async (w, page) => {
-    await go(w, place); const read = async () => { await openFolds(page); const all = await scan(page), out: string[] = [], style = all.filter(c => c.opts.some(o => /^Named steps/.test(o)));
+    await go(w, place); const read = async () => { const all: Control[] = []; for (const t of [...await tabsOf(page), ""]) { if (t) await openTab(page, t); await openFolds(page); for (const c of await scan(page)) if (!all.some(x => x.sig === c.sig)) all.push(c); } const out: string[] = [], style = all.filter(c => c.opts.some(o => /^Named steps/.test(o)));
       if (style.length !== 1) out.push(`${style.length} lists hold Named steps`); else { if (style[0]!.kind !== "list") out.push("the styles aren't a list but " + style[0]!.kind); if (!/^Off$/.test(style[0]!.opts[0] ?? "")) out.push("first in the list stands " + style[0]!.opts[0]); }
       for (const c of all) if (c.kind === "switch" && /show (the )?progress/i.test(c.name)) out.push("a switch of its own: " + c.name);
-      const thick = all.filter(c => /thick|height|size/i.test(c.name) && c.opts.length === 3 || /Thin,Medium,Thick/.test(c.opts.join())); if (thick.length !== 1 || thick[0]!.kind !== "choice") out.push(`the thickness is ${JSON.stringify(thick.map(c => c.kind + " " + c.name))}`);
+      const thick = all.filter(c => /^thick/i.test(c.name) || /Thin,Medium,Thick/.test(c.opts.join())); if (thick.length !== 1 || thick[0]!.kind !== "choice") out.push(`the thickness is ${JSON.stringify(thick.map(c => c.kind + " " + c.name))}`);
       const colours = all.filter(c => c.kind === "colour" || c.kind === "spot").map(c => c.name); if (new Set(colours).size !== colours.length) out.push("a colour has two boxes: " + colours.join(", "));
       return out.concat(await js<string[]>(page, `(() => { const R = T127.root(), s = T125.q("input[type=checkbox], [role=switch]", R), right = Math.max(...s.map(e => T125.box(e).right)); return s.filter(e => right - T125.box(e).right > 2 || T125.box(R).right - T125.box(e).right > 40).map(e => "a switch isn't at the right: " + T127.nameOf(e, R)); })()`)); };
     await proven(`row 3 ${width}`, read, "a switch Show progress bar", () => js(page, `{ const l = document.createElement("label"); l.innerHTML = "<span>Show progress bar</span><input type=checkbox style='appearance:none;width:26px;height:15px'>"; T127.root().append(l); }`));
@@ -44,6 +44,10 @@ const heads = (w: World) => js<string[]>(w.page, `(() => { const R = T127.root()
 
 describe("1280px, cases", () => {
   const at = 1280;
+  it("T127.1 case 6: Counter + bar picked once, with stored steps: the list says so at once, after Save and after a reload; the steps stay", T, () => inWorld(at, {}, async (w, page) => {
+    const says = async () => { const c = (await scan(page)).find(c => c.opts.some(o => /^Counter \+ bar/.test(o))); return c ? c.opts[c.on] ?? "" : "no list of styles"; }, steps = segments(w); await go(w, place); expect(await says(), "before").toMatch(/^Named steps/); await progressStyle(w, /^Counter \+ bar/); await page.waitForTimeout(600);
+    expect(await says(), "picked").toMatch(/^Counter \+ bar/); await save(w); await page.waitForTimeout(400); expect(await says(), "after Save").toMatch(/^Counter \+ bar/); expect(stored(w)["progress.style"]).toBe('"dyn_counter"'); await again(w); expect(await says(), "after a reload").toMatch(/^Counter \+ bar/); expect(segments(w), "the steps").toEqual(steps);
+  }));
   it("T127.1 case 6: Welcome not counted and Details without a bar are two settings; they stay after Save, reload, another style and back", T, () => inWorld(at, {}, async (w, page) => {
     await go(w, place); await progressStyle(w, /^Counter \+ bar/); const state = async () => { await openFolds(page); const h = await heads(w), out: Record<string, number> = {}; for (const n of ["Welcome", "Details"]) (await switches(w, n)).forEach((c, i) => { out[`${n}, ${/count/i.test(h[i] ?? "") ? "count" : /bar/i.test(h[i] ?? "") ? "bar" : i}`] = c.on; }); return out; };
     const was = await state(), h = await heads(w), c = h.findIndex(x => /count/i.test(x)), b = h.findIndex(x => /bar/i.test(x) && !/count/i.test(x)); expect([c >= 0, b >= 0], "lists: " + h.join(" | ")).toEqual([true, true]);
