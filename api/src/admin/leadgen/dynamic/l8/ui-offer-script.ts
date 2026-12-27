@@ -2,7 +2,7 @@ import { offerSave } from "./offer-save";
 import { varPickerScript } from "../var-picker";
 import { PRICE_BOX, REFUSED_BOX } from "../../box-limits";
 
-// Only in the newer editor's new offer: a refused price gets its line here, every other box the browser's bubble.
+// Only in the newer editor's new offer: a refused price or a box in a fold gets its line here, every other box the browser's bubble.
 const newOfferCheck = String.raw`
   ${REFUSED_BOX}
   ${PRICE_BOX}
@@ -15,12 +15,9 @@ const newOfferCheck = String.raw`
     var prices = all(form, '[data-price-box]');
     prices.forEach(readPrice);
     var stopped = refusedBox(form, {});
-    // The browser passes over a box in a closed fold: a refused price comes before it.
-    if (stopped && stopped.target.closest('details:not([open])')) {
-      var price = prices.find(function (box) { return !box.validity.valid; });
-      if (price) stopped = refusedBox(price.closest('label'), {});
-    }
-    if (stopped && prices.includes(stopped.target)) {
+    // The browser passes over a box in a closed fold: its folds open here, and it gets the line.
+    if (stopped && (prices.includes(stopped.target) || stopped.target.closest('details'))) {
+      for (var node = stopped.target.parentElement; node; node = node.parentElement) if (node.tagName === 'DETAILS') node.open = true;
       showIssues([stopped]);
       stopped.target.focus();
       return stopped.message;
