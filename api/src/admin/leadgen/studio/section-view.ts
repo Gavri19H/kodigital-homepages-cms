@@ -230,7 +230,8 @@ ${studioPanel} :is([data-section-links],[data-maps-strip-chip],[data-answer-stat
 ${studioPanel} [data-maps-strip-chip]:not([hidden]){display:block;margin:3px 0}
 ${studioPanel} [data-section-links]{display:flex;gap:4px;flex-wrap:nowrap}
 ${studioPanel}>[data-insp-back]{float:right}
-${studioPartRoot} [data-insp-funnel-pick]{display:block;margin-bottom:10px}
+${studioPartRoot} label[data-insp-funnel-pick]{display:block;margin:0 0 10px;font:600 10.5px/1.45 var(--insp-font);color:#6B7486}
+${studioPartRoot} label[data-insp-funnel-pick]>select{display:block;box-sizing:border-box;width:100%;min-height:0;height:auto;margin:3px 0 0;padding:6px 24px 6px 8px;border:1px solid #E1E6EE;border-radius:7px;font:400 11.5px/1.45 var(--insp-font)}
 ${studioPanel}>.builder-group{min-height:28px}
 ${studioPanel}>.builder-group:has(>b){font:700 13px/1.45 var(--insp-font)}
 ${studioPanel}>.builder-group:has(>b){min-width:0;max-width:100%;flex-wrap:nowrap}
@@ -315,6 +316,9 @@ ${studioPanel} table[data-m06-table]{table-layout:fixed;width:100%}
 ${studioPanel} table[data-m06-table] td{padding-block:4px;font-size:11.5px;overflow-wrap:anywhere}
 ${studioPanel} table[data-m06-table] :is(td,th):first-child{width:33%}
 ${studioPanel} table[data-m06-table] select{width:100%;margin:0}
+${studioPanel} .studio-map-row{grid-template-columns:38% minmax(0,1fr)}
+${studioPanel} .studio-map-row>span:first-child{padding-top:7px;font:400 11.5px/1.45 var(--insp-font);overflow-wrap:anywhere}
+${studioPanel} .studio-map-status[data-map-state=unmapped]{display:none}
 ${studioPanel} table:has([data-account-input]){table-layout:fixed;width:100%}
 ${studioPanel} table:has([data-account-input]) :is(td,th){padding:3px 2px;font-size:11.5px}
 ${studioPanel} table:has([data-account-input]) :is(td,th):first-child{width:33%;white-space:normal;overflow-wrap:anywhere}
@@ -542,6 +546,9 @@ ${studioPanel} [data-binary-card]:disabled,${studioPanel} [data-address-fieldset
 ${studioPanel} :is([data-insp-control$="/earliest-date"],[data-insp-control$="/latest-date"]) [data-vprop]>.form-label{display:none!important}
 ${studioPanel} .studio-addr-cell-label{font:600 10.5px/1.45 var(--insp-font)!important;text-transform:none!important;letter-spacing:normal!important;color:#6B7486}
 ${studioPanel} .lg-choice-row>[data-choice-cell=emoji]{z-index:2}
+${studioPanel} [data-l2=sets-rows] fieldset>legend.form-label{font:700 9.5px/1.45 var(--insp-font);letter-spacing:.07em;text-transform:uppercase;color:#8A93A3}
+${studioPanel} [data-l2=sets-rows] legend+label.form-label{margin-top:0}
+${studioPanel} [data-l2=sets-rows] label>input{display:block;margin-top:var(--label-gap)}
 ${studioPanel} .lg-choice-row [data-answer-more]>summary{line-height:28px!important}
 ${studioPanel} textarea{field-sizing:content;height:auto;min-height:40px;max-height:none;overflow:hidden;resize:none}
 ${studioPanel} [data-insp-list] li:has(>.studio-pair+.studio-pair){display:grid;grid-template-columns:minmax(0,1fr);gap:var(--control-gap);padding:0}

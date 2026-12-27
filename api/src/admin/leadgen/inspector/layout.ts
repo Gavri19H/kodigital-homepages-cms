@@ -109,6 +109,7 @@ export const inspectorLayoutScript = `(function () {
       if (select.selectedIndex !== picked) select.selectedIndex = picked;
     }
     var listNames = {
+      '— not mapped —':'Not mapped',
       'Stuck to the top':'Stuck on top', 'Stuck to the bottom':'Stuck below',
       'No default — the visitor picks':'No default',
       'Bold, in a theme colour':'Bold, coloured', 'Bold, accent colour':'Bold, coloured', 'Bold, in colour':'Bold, coloured',
@@ -464,6 +465,7 @@ export const inspectorLayoutScript = `(function () {
       }
     }
     var wordsFor = {
+      'No pop-ups yet. Add one in the funnel’s Pop-ups tab.':'None yet. Add one in the funnel’s Logic tab.',
       'Look for the whole funnel':'Funnel look', 'Count up when shown':'Count up', 'Ask for':'Asks for',
       'Show up to':'Show at most', 'Minimum bars':'Show at least', 'Gap between the items':'Gap',
       'Gap between items (seconds)':'Gap', 'Show at most (items)':'Show at most',
