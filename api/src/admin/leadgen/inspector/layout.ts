@@ -192,7 +192,10 @@ export const inspectorLayoutScript = `(function () {
       var form = fits(labels.map(function (label) { return Object.hasOwn(listNames,label) ? listNames[label] : label; }), room) ? 'joined' : 'list';
       list.forEach(function (item, i) {
         var label = labels[i];
-        if (item.dataset.inspOption && Object.hasOwn(listNames,label) && item.lastChild && item.lastChild.nodeType === 3 && item.lastChild.data !== listNames[label]) item.lastChild.data = listNames[label];
+        if (item.dataset.inspOption && Object.hasOwn(listNames,label) && item.lastChild && item.lastChild.nodeType === 3 && item.lastChild.data !== listNames[label]) {
+          if (item.matches('button[data-insp-action]')) item.setAttribute('data-studio-caption', label);
+          item.lastChild.data = listNames[label];
+        }
       });
       if (group.getAttribute('data-insp-form') !== form) group.setAttribute('data-insp-form', form);
       if (form === 'joined' && list.some(function (item) {
