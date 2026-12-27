@@ -872,6 +872,7 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder] #lg-quote-editor .lg-tpl2-right .form-label:not(:has(>[type=checkbox]),dialog *){color:var(--a-muted);font:600 10.5px/1.45 var(--a-font);letter-spacing:normal;text-transform:none}
 [data-builder] #lg-quote-editor .lg-tpl2-right .form-label:has(>[type=checkbox]):not(dialog *){color:var(--a-ink);font:400 11.5px/1.45 var(--a-font);letter-spacing:normal;text-transform:none}
 [data-builder] #lg-quote-editor .lg-tpl2-right :is(select,textarea,input:not([type=checkbox],[type=radio],[type=color],[type=range],[type=hidden])):not(dialog *){min-height:0;padding-top:6px;padding-bottom:6px;padding-left:8px;border-radius:7px;font:400 11.5px/1.45 var(--a-font)}
+[data-builder] #lg-quote-editor .lg-tpl2-right :is(select,textarea,input:not([type=checkbox],[type=radio],[type=color],[type=range],[type=hidden])):not(dialog *):focus{outline-offset:-2px}
 [data-builder] #lg-quote-editor .lg-tpl2-right .btn:not(dialog *){min-height:0;padding:5px 12px;border-radius:7px;font:600 11.5px/1.45 var(--a-font)}
 [data-builder] #lg-quote-editor .lg-tpl2-right .lg-tpl2-eyebrow{font-weight:700}
 [data-builder] #lg-quote-editor .lg-tpl2-right .lg-tpl2-switch-input:not(:checked)+.lg-tpl2-switch-track{background:#cfd6e1}
