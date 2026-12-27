@@ -38,6 +38,8 @@ function check(actual: unknown, expected: unknown, why: string) {
 // read innerText of the painted caption, excluding list options and the echo of the current choice.
 const offerFields = new WeakMap<Page, Map<string,string[]>>();
 async function formRules(page: Page, screen: Screen, remember = false): Promise<Finding[]> {
+  const offerName = field(page,"Offer name");
+  const emptyName = await offerName.count() === 1 && await offerName.inputValue() === "";
   const read = await page.evaluate(`(() => {
     const drawn = e => e.checkVisibility({checkOpacity:true, checkVisibilityCSS:true}) && e.getBoundingClientRect().height > 1;
     const all = (root, query) => [...root.querySelectorAll(query)].filter(drawn);
@@ -58,8 +60,9 @@ async function formRules(page: Page, screen: Screen, remember = false): Promise<
       const names = row.map(e => [text(e),e.title,e.getAttribute('aria-label')].filter(Boolean).join(' '));
       const missing = [];
       if (!row.some(e => (e.getAttribute('aria-label') || text(e) || e.title) === 'Back to Product offers')) missing.push('Back to Product offers');
-      const empty = all(page,'input[name=offer_name]')[0]?.value === '';
-      if (!names.some(n => /Shop|Spring|May|Long|…/i.test(n) || (empty && /\\bProduct offer\\b/i.test(n)))) missing.push('name');
+      if (${emptyName}) {
+        if (!row.some(e => text(e)==='Product offer')) missing.push('heading "Product offer"');
+      } else if (!names.some(n => /Shop|Spring|May|Long|…/i.test(n))) missing.push('name');
       if (!names.some(n => /\\b(active|draft|archived)\\b/i.test(n))) missing.push('status');
       if (!/save|saving/i.test(text(save)+' '+save.getAttribute('aria-label'))) missing.push('Save');
       if (line.bottom + scrollY > 190 || (head !== page && drawn(head) && line.top - rect(head).top > line.height))
@@ -79,7 +82,7 @@ async function formRules(page: Page, screen: Screen, remember = false): Promise<
     const common = ${JSON.stringify(screen)};
     const needed = common === 'offer-payment' ? ['Plan source','Buyer identity','App (API|address|URL)'] :
       common === 'offer-plan-more' ? ['Billing period','Period unit','(Provider |Stripe )?(price|product) (or product )?ID','App plan ID'] :
-      common === 'offer-extra-refused' ? ['Extra B',${JSON.stringify(NEEDS)}] :
+      common === 'offer-extra-refused' ? ['App plan ID',${JSON.stringify(NEEDS)}] :
       ['Offer name','Provider','Mode','Product name','Kind','Add-on','Regular price','First price'];
     const range = document.createRange(), walker = document.createTreeWalker(page,NodeFilter.SHOW_TEXT);
     const labels = [];
@@ -92,10 +95,14 @@ async function formRules(page: Page, screen: Screen, remember = false): Promise<
       range.selectNodeContents(n);
       const bounds=range.getBoundingClientRect();
       if (!bounds.width) continue;
-      const control = p.closest('label')?.control || p.closest('.form-group,[data-insp-control]')?.querySelector('input,select,[role=group]');
+      const control = t.includes(${JSON.stringify(NEEDS)}) ? p.closest('[role=alert],.form-error')
+        : p.closest('label')?.control || p.closest('.form-group,[data-insp-control]')?.querySelector('input,select,[role=group]');
       labels.push({t, bounds:control && drawn(control) ? rect(control) : bounds, owner:p.closest('[data-l8-product]')});
     }
-    for (const e of controls) if (e.value==='Extra B') labels.push({t:e.value,bounds:rect(e),owner:e.closest('[data-l8-product]')});
+    // The name identifies the refused plan even when it has scrolled above its More fields.
+    const extra = roots.at(-1);
+    if (common==='offer-extra-refused' && !controls.some(e=>e.name==='product_name' && e.value==='Extra B' && extra?.contains(e)))
+      problem('Minimal','Expected Extra B in the last plan, saw '+JSON.stringify(controls.filter(e=>e.name==='product_name').map(e=>e.value)));
     // Allow only the height of a painted Save message above the setting.
     const messages = all(page,'[data-insp-host-status], [role=alert], .form-error')
       .filter(e=>text(e) && !e.closest('label') && !e.querySelector('[role=alert],.form-error'))
@@ -103,8 +110,10 @@ async function formRules(page: Page, screen: Screen, remember = false): Promise<
     const limit = r => innerHeight + messages.reduce((h,m)=>m.bottom<=r.top+1 ? h+m.height : h,0);
     for (const name of needed) {
       const match = new RegExp('^'+name+'(?:\\\\s|$)','i');
-      const found = labels.filter(l => (name===${JSON.stringify(NEEDS)} ? l.t.includes(name) : match.test(l.t)) &&
-        (common==='offer-extra-refused' ? l.owner===roots.at(-1) : !l.owner || l.owner===roots[0]));
+      const found = common==='offer-extra-refused' && name==='App plan ID'
+        ? controls.filter(e=>e.name==='app_plan_id' && extra?.contains(e)).map(e=>({bounds:rect(e)}))
+        : labels.filter(l => (name===${JSON.stringify(NEEDS)} ? l.t.includes(name) : match.test(l.t)) &&
+          (common==='offer-extra-refused' ? l.owner===extra : !l.owner || l.owner===roots[0]));
       if (!found.some(({bounds:r})=>r.top>=-1 && r.bottom<=limit(r)+1))
         problem('Minimal',name+' missing or outside '+innerHeight+': '+JSON.stringify(found.map(l=>({bounds:l.bounds,limit:limit(l.bounds)}))));
     }
@@ -131,7 +140,7 @@ async function design(page: Page, screen: Screen, state = "") {
   const width = page.viewportSize()!.width;
   const file = screen + (state ? "-" + state : "");
   const name = (rule: string) => `Design ${rule} ${file} ${width}`;
-  if (state === "many") {
+  if (state === "many" || state === "shop" || state === "long-name") {
     await page.evaluate("document.fonts.ready.then(() => window.scrollTo({top:0,behavior:'instant'}))");
     await saveButton(page).scrollIntoViewIfNeeded();
     await page.waitForFunction(`(async () => {
@@ -181,6 +190,36 @@ async function design(page: Page, screen: Screen, state = "") {
       await paint(page);
     }
   }
+}
+
+type SaveLine = {
+  width: number; height: number; bottom: number; lineBottom: number; barBottom: number;
+  text: string; single: boolean; cut: boolean;
+};
+async function saveLine(page: Page): Promise<SaveLine> {
+  await paint(page);
+  return page.evaluate(`(() => {
+    const save = [...document.querySelectorAll('button[data-insp-host-save]')]
+      .find(e=>e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}));
+    if (!save) throw new Error('Phone and computer: Save is missing');
+    const box = save.getBoundingClientRect();
+    const head = save.closest('.builder-head')?.getBoundingClientRect();
+    const range = document.createRange();
+    range.selectNodeContents(save);
+    const words = [...range.getClientRects()].filter(r=>r.width>0);
+    const single = words.length>0 && Math.max(...words.map(r=>r.top)) < Math.min(...words.map(r=>r.bottom));
+    const cut = box.left < -1 || box.right > innerWidth+1 || box.top < -1 || box.bottom > innerHeight+1 ||
+      save.scrollWidth > save.clientWidth+1 || save.scrollHeight > save.clientHeight+1 ||
+      words.some(r=>r.left < box.left-1 || r.right > box.right+1 || r.top < box.top-1 || r.bottom > box.bottom+1);
+    return {width:box.width, height:box.height, bottom:box.bottom, lineBottom:range.getBoundingClientRect().bottom,
+      barBottom:head?.height ? head.bottom : box.bottom,
+      text:save.innerText.trim(), single, cut};
+  })()`) as Promise<SaveLine>;
+}
+function saveLineProblem(shop: SaveLine, current: SaveLine) {
+  const changed = (["width","height","bottom","lineBottom","barBottom"] as const).filter(k=>Math.abs(current[k]-shop[k])>1);
+  if (current.text!=="Save" || !current.single || current.cut || changed.length)
+    return "Save must fit one line within 1px of Shop. Saw " + JSON.stringify({shop,current,changed});
 }
 
 type Product = {
@@ -791,6 +830,44 @@ for (const width of [390,1280] as const) describe(`${width}px`, () => {
     await reload({name:"Spring",cents:2999});
   },WAIT);
 
+  it("T148.1 row 1 Design Phone and computer offer-plans long name " + width, async () => {
+    await open();
+    await price().fill("29.99");
+    await expect.poll(() => saveButton(page).isEnabled()).toBe(true);
+    check(await field(page,"Offer name").inputValue(),"Shop","short name");
+    await design(page,"offer-plans","shop");
+    const short = await saveLine(page);
+    const rule = "Phone and computer", where = "offer-plans long name " + width;
+    check(saveLineProblem(short,short),undefined,"Design " + rule + " Shop " + width);
+    const long = "Long" + "W".repeat(76);
+    await rename(long);
+    check(await field(page,"Offer name").inputValue(),long,"80 letters");
+    await design(page,"offer-plans","long-name");
+    check(await saveButton(page).isEnabled(),true,"Save with 80 letters");
+    check(writes.length,0,"draft only");
+    const actual = saveLineProblem(short,await saveLine(page));
+    check(actual,undefined,"Design " + rule + " " + where);
+
+    const save = await saveButton(page).elementHandle();
+    if (!save) throw new Error(where + " missing Save");
+    const css = await save.getAttribute("style");
+    try {
+      await save.evaluate(el => {
+        el.style.setProperty("transition","none","important");
+        el.style.setProperty("position","relative","important");
+        el.style.setProperty("top","24px","important");
+        el.style.setProperty("max-width","16px","important");
+        el.style.setProperty("overflow","hidden","important");
+      });
+      const red = saveLineProblem(short,await saveLine(page));
+      if (red && red!==actual) noteBreak(rule,where + " lower and squeeze Save",red);
+      check(!!red && red!==actual,true,where + " missed displaced Save");
+    } finally {
+      await save.evaluate((el,old) => old===null ? el.removeAttribute("style") : el.setAttribute("style",old),css);
+      await paint(page);
+    }
+  },WAIT);
+
   // An active saved offer always has a plan. Exercise empty inputs, then the local list
   // of provider IDs, and several products with the full 80-character name.
   it("T148.1 row 1 Design empty, lists and many plans " + width, async () => {
@@ -800,7 +877,27 @@ for (const width of [390,1280] as const) describe(`${width}px`, () => {
     await row.locator('[data-l8-action="open-id-lists"]:visible').click();
     await row.locator("select[data-l8-id-picker]:visible").first().waitFor();
     await design(page,"offer-plan-more","lists");
-    await row.locator('[data-l8-action="type-id"]:visible').click();
+    const typeId = row.locator('[data-l8-action="type-id"]:visible');
+    const button = await typeId.elementHandle();
+    const where = "offer-plan-more lists " + width;
+    if (!button) throw new Error(where + " missing return button");
+    const caption = await button.innerText();
+    const problem = (seen: string) => clean(seen)==="Type ID instead" ? undefined
+      : "Expected Type ID instead, saw " + JSON.stringify(seen);
+    const actual = problem(caption);
+    check(actual,undefined,"Design Words " + where);
+    const planted = "Type the ID instead";
+    const setText = (text: string) => button.evaluate((el,value) => { el.textContent=value; },text);
+    try {
+      await setText(planted);
+      await paint(page);
+      const red = problem(await button.innerText());
+      if (red && red!==actual) noteBreak("Words",where + " four-word return button",red);
+      check(!!red && red!==actual,true,where + " missed " + planted);
+    } finally {
+      await setText(caption);
+    }
+    await typeId.click();
     await providerId(row).fill("");
     await design(page,"offer-plan-more","empty");
     await providerId(row).fill(ID);
