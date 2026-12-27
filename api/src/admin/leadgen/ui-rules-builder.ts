@@ -4691,7 +4691,7 @@ ${allowFallback ? `  redirectUrlEl.addEventListener('input', populateOfferSelect
 
   function openModal(rule) {
     editingPublicId = rule ? rule.public_id : null;
-${allowFallback ? `    win = rule ? held(rule) : { isNew: true };
+${allowFallback ? `    win = rule ? held(rule) : { isNew: true }; lateLine = false;
 ` : ""}    txt(byId('lg-frr-modal-title'), rule ? 'Edit rule' : 'New rule');
     nameEl.value = rule && rule.rule_name ? rule.rule_name : '';
     typeEl.value = rule ? rule.rule_type : 'eligibility';
