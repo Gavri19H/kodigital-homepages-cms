@@ -92,7 +92,7 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
     const sec = await s.section("Welcome", [text("t_line", "Welcome"), btn("b1", "Open first", { do: "popup_open", popup: one }), btn("b2", "Open off", { do: "popup_open", popup: off }), btn("b3", "Open gone", { do: "popup_open", popup: gone }), ...Array.from({ length: 45 }, (_, i) => text(`l${i}`, `Line ${i}`)), btn("b_go", "Continue")]);
     const q = await s.funnel("Walk", sec, [me.next]); await s.send("PUT", `/funnels/${q.funnel}/frame`, { frame_config_json: FRAME });
     await me.setRules(q.id, [manual("r1", one, sec), manual("r2", two, sec), manual("r3", off, sec), manual("r4", gone, sec)]);
-    s.db.prepare("UPDATE leadgen_sections SET status='inactive' WHERE public_id=?").run(off); try { s.db.prepare("UPDATE leadgen_sections SET status='archived' WHERE public_id=?").run(gone); } catch (e) { say(k, "archive", String(e)); }
+    s.db.prepare("UPDATE leadgen_sections SET status='archived' WHERE public_id=?").run(off); try { s.db.prepare("DELETE FROM leadgen_sections WHERE public_id=?").run(gone); } catch (e) { say(k, "archive", String(e)); }
     await p.goto(`${editSection(sec, q.id)}&funnel=${q.funnel}`); await p.waitForTimeout(2500);
     await me.preview(false); await p.waitForTimeout(5000); say(k, "lines", await lines(p)); const at = pageIn(p, 0);
     for (const b of ["Open off", "Open gone"]) { await tap(k, at, b, () => shown(at.getByRole("button", { name: b })).first().click({ timeout: 4000 })); const v = await look(at); say(k, b, v.words.filter(x => !/^Line/.test(x)), v.pops); }
