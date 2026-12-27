@@ -451,16 +451,54 @@ const items="button,a,[role=menuitem],[role=option]";
 const more=(p:Page)=>visible(visible(p,header),"summary").filter({hasText:/⋯|…/});
 const actions = [["Back",/back|quotes|‹/i],["Preview",/preview|▶/i],["Publish",/^publish$/i],["Save",/^save$/i]] as const;
 
+async function savedEast(v:Visit) {
+  const {p}=v;
+  let previous!:Awaited<ReturnType<Locator["elementHandle"]>>;
+  await pressNew(v,"East",async()=>{
+    previous=await col(p,"East").elementHandle();
+  });
+  // Delivery alone can precede the redraw. Require both changes in the same frame.
+  await Promise.all([
+    wait(v,()=>v.done.some(x=>x.method==="PUT"),"placement delivered"),
+    p.waitForFunction((old:any)=>{
+      if (old.isConnected) return false;
+      const visibility={checkOpacity:true,checkVisibilityCSS:true};
+      const east=[...old.ownerDocument.querySelectorAll("[data-funnel-name]")]
+        .find(e=>e.checkVisibility(visibility) && e.innerText.trim()==="East")?.closest("[data-funnel-col]");
+      if (!east) return false;
+      const page=[...east.querySelectorAll("[data-page-card]")].find(e=>e.checkVisibility(visibility));
+      if (!page) return false;
+      const chips=[...page.querySelectorAll("[data-sec-chip] .lg-sc-name")].filter(e=>e.checkVisibility(visibility));
+      return chips[0]?.innerText.trim()==="Details" && chips[1]?.innerText.trim()==="New section";
+    },previous,{timeout:8000})
+  ]);
+  await settle(p);
+}
+
+// Also run inside breakIt's plant, between its two calls to judge.
+function savedMarks(screen:Screen) {
+  return `(() => {
+    const visible=css=>[...document.querySelectorAll(css)].filter(e=>
+      e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}));
+    const card=name=>visible("[data-funnel-name]").filter(e=>e.innerText.trim()===name)
+      .map(e=>e.closest("[data-funnel-col]"));
+    const mark=(nodes,key)=>{
+      if (nodes.length!==1 || !nodes[0]) throw Error(key+" expected one visible target, saw "+nodes.length);
+      for (const old of document.querySelectorAll("["+key+"]")) old.removeAttribute(key);
+      nodes[0].setAttribute(key,"");
+    };
+    ${screen==="top-screens" ? `mark(visible("${header}"),"data-t150");` :
+      'mark(card("East"),"data-t150"); mark(card("West"),"data-t150-west");'}
+  })();`;
+}
+
 async function prepare(v:Visit,screen:Screen,state:State) {
   const {p}=v;
   if (isBoard(screen)) await selectTab(p,selection(screen));
   if (state!=="open" && state!=="menu") {
     await pressNew(v,"East");
-    if (state==="refused" || state==="saved") await pressNew(v,"East");
-    if (state==="saved") {
-      await wait(v,()=>v.done.some(x=>x.method==="PUT"),"placement delivered");
-      await settle(p);
-    }
+    if (state==="refused") await pressNew(v,"East");
+    if (state==="saved") await savedEast(v);
   }
   if (screen==="screens-picker") {
     await openPicker(v,"East");
@@ -681,15 +719,23 @@ async function prove(v:Visit,screen:Screen,state:State,where:string,rule:Rule,re
   const {p}=v, area=visible(p,root);
   const sample=isBoard(screen)?{...region,root:root+" [data-page-card]"}:region;
   const what=where+" "+faults[rule];
-  if (rule==="One place" || rule==="Minimal" || rule==="Funnel editor" && state==="menu") {
-    const selected=rule==="Funnel editor"?button(area,/^publish$/i):
+  const renew=state==="saved"?savedMarks(screen):"";
+  if (renew) await p.evaluate(renew);
+  const hideLaunch=rule==="Funnel editor" && state==="saved";
+  if (rule==="One place" || rule==="Minimal" || rule==="Funnel editor" && state==="menu" || hideLaunch) {
+    const selected=hideLaunch?visible(p,tabsAt).filter({hasText:/^\s*Launch\s*$/}):
+      rule==="Funnel editor"?button(area,/^publish$/i):
       screen==="top-screens"?button(area,/^save$/i):
       screen==="screens-picker"?newSection(p).locator("xpath=ancestor-or-self::*[self::a or self::button or @role='menuitem' or @role='option'][1]"):
       visible(area,".lg-page-num").first();
-    const handle=await selected.elementHandle();
-    check(handle,rule+" missing target",where);
-    const read=()=>rule==="One place"?onePlace(p,screen,state):details(v,screen,state);
+    const read=()=>hideLaunch?judge(p,sample):rule==="One place"?onePlace(p,screen,state):details(v,screen,state);
+    let handle=renew?null:await selected.elementHandle();
     const before=await read();
+    if (renew) {
+      await p.evaluate(renew);
+      handle=await selected.elementHandle();
+    }
+    check(handle,rule+" missing target",where);
     const style=await handle.getAttribute("style");
     try {
       await handle.evaluate((e:any,duplicate:boolean)=>{
@@ -700,10 +746,11 @@ async function prove(v:Visit,screen:Screen,state:State,where:string,rule:Rule,re
         } else e.style.setProperty("display","none","important");
       },rule==="One place");
       await settle(p);
+      if (renew) await p.evaluate(renew);
       const found=await read();
       const red=found.find(f=>f.rule===rule && !before.some(b=>b.says===f.says));
       check(red,rule+" missed "+what,{before,found});
-      noteBreak(rule,rule==="Funnel editor"?where+" Hide Publish":what,red.says);
+      noteBreak(rule,rule==="Funnel editor" && !hideLaunch?where+" Hide Publish":what,red.says);
     } finally {
       await handle.evaluate((e:any,old:string|null)=>{
         e.ownerDocument.querySelector("[data-t150-copy]")?.remove();
@@ -739,12 +786,14 @@ async function prove(v:Visit,screen:Screen,state:State,where:string,rule:Rule,re
   }[rule];
   const tag=rule==="Controls"?"input":rule==="Look"?"button":"div";
   const caught=await breakIt(p,sample,rule,what,`(async()=>{
+    ${renew}
     const e=document.createElement("${tag}"), set=(k,v)=>e.style.setProperty(k,v,"important");
     e.setAttribute("data-t150-fault","");
     set("transition","none"); set("display","block"); set("position","relative"); set("opacity","1");
     ${plant};
     document.querySelector(${JSON.stringify(sample.root)}).append(e);
     await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+    ${renew}
   })()`,'document.querySelector("[data-t150-fault]").remove()');
   check(caught,rule+" missed "+what,plant);
 }
@@ -870,12 +919,20 @@ function design(width:number,screen:Screen,state:State) {
       await prepare(v,screen,state);
       if (isBoard(screen) && isLost(state)) findings.push(...await noticePosition(p));
       if (screen==="screens-picker" || state==="menu") findings.push(...await menuFit(p,screen));
+      const renew=state==="saved"?savedMarks(screen):"";
+      if (renew) await p.evaluate(renew);
       await picture(p,title).catch(e=>findings.push({rule:"Look",says:String(e)}));
-      findings.push(...await judge(p,region),...await onePlace(p,screen,state),...await details(v,screen,state));
+      if (renew) await p.evaluate(renew);
+      findings.push(...await judge(p,region));
+      if (renew) await p.evaluate(renew);
+      findings.push(...await onePlace(p,screen,state));
+      if (renew) await p.evaluate(renew);
+      findings.push(...await details(v,screen,state));
+      if (renew) await p.evaluate(renew);
       if (screen==="top-screens" && state!=="menu") findings.push(...await judge(p,{root:".lg-qtabs",fits:true}));
       if (state==="menu") findings.push(...await judge(p,{root:popup,fits:true}));
       if (isBoard(screen)) {
-        await col(p,"West").evaluate((e:any)=>e.setAttribute("data-t150-west",""));
+        if (!renew) await col(p,"West").evaluate((e:any)=>e.setAttribute("data-t150-west",""));
         findings.push(...await judge(p,{root:"[data-t150-west]",content:".lg-sc-name"}));
       }
     },30000);
