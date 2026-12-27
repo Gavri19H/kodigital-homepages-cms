@@ -38,6 +38,7 @@ import {
 } from "../public/leadgen/components/content-schema";
 import type { Problem } from "../public/leadgen/designs/theme";
 import { providerNodeType } from "./answers";
+import { olderMissingIds } from "./older-missing-ids";
 import type { FieldErrors } from "./validation";
 import type { LeadgenAnswerSendAs, LeadgenPayloadNodeType, LeadgenTransformStep } from "./payload";
 // F18 Vehicle database "Source" (pure).
@@ -300,8 +301,9 @@ function parseContentJson(raw: unknown): { content: unknown } | string {
 // Required: section_name, activity, vertical, headline_text, and a content
 // body that passes the Stage-A validateSectionContent (≥1 component, each
 // question well-formed). PURE — Offer referential checks are
-// validateMappingReferences's job.
-export function validateSection(raw: unknown): LeadgenSectionValidationResult {
+// validateMappingReferences's job. `stored`: the content a PATCH replaces, so
+// that an Analytics ID missing there already comes back as a warning.
+export function validateSection(raw: unknown, stored?: unknown): LeadgenSectionValidationResult {
   const errors: FieldErrors = {};
   const problems: Problem[] = [];
   if (!isRecord(raw)) {
@@ -422,10 +424,12 @@ export function validateSection(raw: unknown): LeadgenSectionValidationResult {
     // P4a (PC-A1): pass the section's continue_mode so the validator can reject
     // an auto_advance composition the engine could never advance (stuck funnel).
     const verdict = validateSectionContent(parsedContent.content, continueMode);
-    if (!verdict.ok) {
+    const older = olderMissingIds(parsedContent.content, stored);
+    const refused = verdict.errors.filter((err) => !older(err.path));
+    if (refused.length > 0) {
       // Surface each content error under its field path so the editor can pin
       // it to the offending component.
-      for (const err of verdict.errors) {
+      for (const err of refused) {
         errors[`content.${err.path}`] = err.message;
       }
     } else {
@@ -435,6 +439,9 @@ export function validateSection(raw: unknown): LeadgenSectionValidationResult {
       // problems (a warning never blocks — `ok` is errors-keyed).
       for (const warning of verdict.warnings) {
         problems.push(contentWarningToProblem(warning));
+      }
+      for (const err of verdict.errors) {
+        problems.push(contentWarningToProblem({ ...err, message: "Analytics ID is missing." }));
       }
     }
   }

@@ -17615,7 +17615,7 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
     });
     wrap.appendChild(rm);
     // OWNER 2026-09-28: the per-Offer provider-values control ends the row.
-    wrap.appendChild(buildProviderChip(node || selectedNode(), choice || {}, wrap));${inspector ? "\n    compactAnswerRow(wrap);" : ""}
+    wrap.appendChild(buildProviderChip(node || selectedNode(), choice || {}, wrap));${inspector ? "\n    compactAnswerRow(wrap, node || selectedNode(), choice);" : ""}
     return wrap;
   }
   function choiceRowMoveBtn(wrap, delta) {
@@ -23111,7 +23111,9 @@ ${inspector ? `          Object.keys(fields).forEach(function (path) {
         // explicit "Continue to the Section →" affordance (never an
         // automatic/silent redirect) since its URL still reads /new.
         var problems = (res.body && res.body.problems) ? res.body.problems : [];
-        if (problems.length > 0) {
+${inspector ? `        // A missing Analytics ID says so under its answer: it doesn't keep the page from loading again.
+        problems = problems.filter(function (problem) { return !/\\.choices\\[\\d+\\]\\.analytics_id$/.test(problem && problem.path); });
+` : ""}        if (problems.length > 0) {
           renderSaveProblems(problems);
           if (isNew && res.body && res.body.public_id) { appendContinueToSectionLink(res.body.public_id); }
           return;

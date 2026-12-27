@@ -561,6 +561,7 @@ ${studioPanel} :is([data-l1-box-chips],[data-l1-box-chips] *,[data-l1-chip]){fon
 ${studioPanel} :is([data-studio-colour],[data-look-control=colour],[data-insp-own]){align-items:center}
 ${studioPanel} :is([data-studio-colour],[data-look-control=colour],[data-insp-own])>*{margin-block:0!important}
 ${studioPanel} select{text-overflow:ellipsis}
+${studioPanel} [data-answer-id-missing]{margin:4px 0 0;font:600 11.5px/1.45 var(--insp-font);color:#8A5A00}
 ${studioPanel} [data-answer-more]>:not(summary,[hidden]){margin-top:var(--setting-gap)}
 ${studioPanel} [data-plan-key] td>.form-label{margin:0}
 ${studioPanel} :is([data-grid-question-row],.lg-choice-row):last-child{margin-bottom:0}
