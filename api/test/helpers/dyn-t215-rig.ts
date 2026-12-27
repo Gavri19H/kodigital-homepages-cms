@@ -10,7 +10,12 @@ const TAP = '[data-insp-control="part-button/action/on-tap"]';
 const FRAME = { version: 1, template: "centered", progress: { style: "bar" }, section_slot: { continue_placement: "inside_unit" }, back: { style: "text", position: "in_card", label: "Back", history_fallback: false } };
 const line = (text: string): Obj => ({ type: "TextBlock", question_id: "t_line", props: { role: "body", text } });
 const button = (id: string, label: string, act?: Obj): Obj => ({ type: "ContinueButton", question_id: id, props: { label, ...(act && { dyn: { button_action: act } }) } });
-const welcome = (act: Obj): Obj[] => [line("Welcome"), button("b_go", "Continue"), { type: "Stack", question_id: "group", props: {}, children: [button("b_gift", "Gift", act)] }];
+/** `long`: 45 lines of text more: "above" = Gift stands above them, "last" = under them, "plain" = no Gift at all. */
+const welcome = (act: Obj, long?: string): Obj[] => {
+  const top = [line("Welcome"), button("b_go", "Continue")], gift = { type: "Stack", question_id: "group", props: {}, children: [button("b_gift", "Gift", act)] };
+  const more = long ? Array.from({ length: 45 }, (_, i) => ({ ...line(`Line ${i + 1}`), question_id: `t_${i + 1}` })) : [];
+  return long === "last" ? [...top, ...more, gift] : long === "plain" ? [...top, ...more] : [...top, gift, ...more];
+};
 
 export const shown = (l) => l.filter({ visible: true });
 export const overlay = (p) => p.getByRole("dialog", { name: "Preview" });
@@ -49,10 +54,10 @@ export const asksFor = (q, ids: (string | number)[]) => {
   try { return walk(JSON.parse(q.body)); } catch { return false; }
 };
 
-export async function stage(width: number) {
+export async function stage(width: number, long?: string) {
   const s = await openStage({ seedOffers: false, runtimeAssets: true });
   s.site("one");
-  const first = await s.section("Welcome", welcome({ do: "skip" })), next = await s.section("Next", [line("Next"), button("b_go", "Continue")]);
+  const first = await s.section("Welcome", welcome({ do: "skip" }, long)), next = await s.section("Next", [line("Next"), button("b_go", "Continue")]);
   const frame = async (f) => { await s.send("PUT", `/funnels/${f.funnel}/frame`, { frame_config_json: FRAME }); };
   const rules = async (quote: string) => (await s.send("GET", `/dyn/l7/settings?quote=${quote}`)).rules as Obj[];
   const setRules = (quote: string, list: Obj[]) => s.send("PUT", `/dyn/l7/settings?quote=${quote}`, { rules: list });
@@ -93,7 +98,7 @@ export async function stage(width: number) {
       if (mine.length !== 1) throw new Error(`set-up: rules ${JSON.stringify(list)}`);
       me.card = String(mine[0].popup);
       await fill(me.card);
-      me.rule = { ...mine[0], shape: "sheet" };
+      me.made = mine[0]; me.rule = { ...mine[0], shape: "sheet" };
       await setRules(f.id, list.map(r => r.popup === me.card ? me.rule : r));
       w.rule = q => asksFor(q, [help, s.rowId("leadgen_sections", help)]) ? { status: 404, body: '{"error":"not found"}' } : null;
     },
@@ -114,9 +119,14 @@ export async function stage(width: number) {
       return v;
     },
     async second() {
-      const sec = await s.section("Welcome", welcome({ do: "popup_open", popup: me.card })), q = await s.funnel("Visitor funnel", sec, [next]);
+      const sec = await s.section("Welcome", welcome({ do: "popup_open", popup: me.card }, long)), q = await s.funnel("Visitor funnel", sec, [next]);
       await frame(q); await setRules(q.id, [{ ...me.rule, where: (me.rule.where ?? []).map(x => x === first ? sec : x) }]);
-      s.link("one", q.id, "gift"); me.live = true;
+      s.link("one", q.id, "gift"); me.live = q.id;
+    },
+    /** "sheet", or the Centre card the editor itself stored; for the editor's funnel and the visitor's alike. */
+    async shape(kind: string) {
+      const shape = kind === "sheet" ? "sheet" : me.made.shape;
+      for (const q of [f.id, me.live].filter(Boolean)) await setRules(q, (await rules(q)).map(r => { if (r.popup !== me.card) return r; const { shape: _, ...rest } = r; return shape === undefined ? rest : { ...rest, shape }; }));
     } };
   async function fill(id: string) {
     const now = await s.send("GET", `/sections/${id}`), c = typeof now.content_json === "string" ? JSON.parse(now.content_json) : now.content_json;
