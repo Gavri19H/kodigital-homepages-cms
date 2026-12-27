@@ -6870,6 +6870,7 @@ ${inspectorHost ? DELETE_FUNNEL_SCRIPT : `  function deleteFunnel(pub) {
     }).then(function () {
       if (opened !== fsettings || dialog !== fsettingsEl) { return; }
       opened.writing = false;
+      if (bc) { bc.checked = opened.bot; }
       body.removeAttribute('inert');
       btn.disabled = false;
     });
