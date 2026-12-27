@@ -84,7 +84,7 @@ export async function stage(width: number) {
       await shown(p.getByText("Open scratch card", { exact: true })).first().waitFor();
       return true;
     },
-    async make(bare = false) {
+    async make() {
       await me.pick();
       if (await me.menu()) await shown(p.getByText("Open scratch card", { exact: true })).first().click();
       else await shown(p.locator(`${TAP} select`)).first().selectOption({ label: "Open scratch card" });
@@ -92,7 +92,6 @@ export async function stage(width: number) {
       const list = await rules(f.id), mine = list.filter(r => r.popup !== help);
       if (mine.length !== 1) throw new Error(`set-up: rules ${JSON.stringify(list)}`);
       me.card = String(mine[0].popup);
-      if (bare) return;
       await fill(me.card);
       me.rule = { ...mine[0], shape: "sheet" };
       await setRules(f.id, list.map(r => r.popup === me.card ? me.rule : r));

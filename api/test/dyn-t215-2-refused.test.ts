@@ -6,7 +6,7 @@ import { close, LINE, lines, overlay, shot, shown, stands, tell, THEMES, verdict
 import { EDITOR, openStage } from "./helpers/t39-stage";
 
 const T = 90_000, LETTERS = "Lorem gateway words ".repeat(10), READ = q => q.method === "POST" && /\/(variants|versions)\/[^/]+\/(.*\/)?preview$/.test(q.only);
-const LIST = q => q.method === "GET";
+const LIST = q => q.method === "GET" && q.only.endsWith("/leadgen/themes");
 let s, used, p, w;
 beforeAll(async () => {
   s = await openStage({ seedOffers: false, runtimeAssets: true });

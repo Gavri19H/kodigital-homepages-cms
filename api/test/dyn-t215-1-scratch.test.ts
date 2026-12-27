@@ -17,7 +17,7 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
   it("T215.1 row 1 Gift opens its own card, only in the page pressed", async () => {
     me = await stage(width); await me.load(); await me.make();
     const { p, s } = me, bad = [], act = await me.action();
-    if (width > 390 && !/Open scratch card|Scratch card|pop-up/i.test(act)) throw new Error(`set-up: Action says ${act}`);
+    if (!/Open scratch card|Scratch card|pop-up/i.test(act)) throw new Error(`set-up: Action says ${act}`);
     console.log(`T215TELL Action before Preview: ${act}; card ${me.card}; rules ${JSON.stringify(await me.rules(me.f.id))}`);
     await me.preview(); console.log(`T215TELL SENT ${me.w.sent.join("\nT215TELL SENT ")}`);
     await overlay(p).getByRole("button", { name: "Both", exact: true }).click(); await me.stands("Welcome");
@@ -41,19 +41,11 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
     for (const i of [0, 1]) { // the visitor's page in a window of the same size
       const v = await me.visitor(...got[i].window);
       const seen = await pressGift(v, v); await shot(v, `row1-visitor-${NAMES[i]}-${width}`);
-      if (seen.covers !== 1 || !seen.shape.includes("sheet")) throw new Error(`set-up: the visitor's page shows ${JSON.stringify(seen)}`);
+      if (!seen.landed || seen.covers !== 1 || !seen.shape.includes("sheet")) throw new Error(`set-up: the visitor's page shows ${JSON.stringify(seen)}`);
       if (got[i].covers && ["fromBottom", "left", "width", "height"].some(k => Math.abs(seen.cover[k] - got[i].cover[k]) > 3)) bad.push(`${NAMES[i]}: the cover stands ${JSON.stringify(got[i].cover)}, on the visitor's page ${JSON.stringify(seen.cover)}`);
       await v.close();
     }
     verdict(bad);
-  }, T);
-
-  it("T215.1 probe: nothing stored by the test", async () => {
-    me = await stage(width); await me.load(); await me.make(true);
-    console.log(`T215TELL probe Action ${await me.action()}; rules ${JSON.stringify(await me.rules(me.f.id))}`);
-    await me.preview(); console.log(`T215TELL probe SENT ${me.w.sent.join("\nT215TELL probe SENT ")}`);
-    const v = await pressGift(me.p, pageIn(me.p, 0)); console.log(`T215TELL probe saw ${JSON.stringify(v)} ASKED ${me.w.all.length}`);
-    await shot(me.p, `probe-${width}`); if (!v.covers) throw new Error("probe: no cover");
   }, T);
 
   it("T215.1 row 2 the card refused: one line, then it opens", async () => {
