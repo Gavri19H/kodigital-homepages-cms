@@ -1454,7 +1454,8 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
   &:has(#lg-screen-library:not([hidden])){grid-template-columns:230px minmax(0,max-content) 275px}
   /* Keep the funnels on one scrolling line. Only + Funnel may move below it. */
   @media(min-width:901px){
-    .lg-board-cols{flex-wrap:wrap;align-content:start;min-width:calc(var(--funnel-count) * (var(--lg-col-w) + 10px) - 10px)}
+    .lg-board-cols{--funnels-width:calc(var(--funnel-count) * (var(--lg-col-w) + 10px) - 10px);flex-wrap:wrap;align-content:start;min-width:var(--funnels-width)}
+    &:has(#lg-screen-library:not([hidden])) .lg-board-cols{width:max(100px,var(--funnels-width))}
   }
   .lg-board-center{order:0;flex-direction:row;padding:0;background:none}
   .lg-board-cols{align-items:stretch}
