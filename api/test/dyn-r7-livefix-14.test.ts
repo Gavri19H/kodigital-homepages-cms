@@ -68,7 +68,7 @@ beforeAll(async () => {
       exports: { PublicPage: { purgeTags: async () => ({ success: true, errors: [] }) } },
     });
     await Promise.all(background);
-    await request.fulfill({ status: response.status, contentType: response.headers.get("content-type") ?? "text/plain",
+    await request.fulfill({ status: response.status, headers: Object.fromEntries(response.headers.entries()),
       body: Buffer.from(await response.arrayBuffer()) });
   });
 }, 15000);

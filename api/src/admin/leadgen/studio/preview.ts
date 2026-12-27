@@ -608,6 +608,8 @@ export const module = {
       style.setAttribute('id', 'studio-canvas-fit');
       style.textContent = ${JSON.stringify(canvasContentCss + phoneCountryCss)} +
         '#lg-studio-canvas-render{margin:0 auto}' +
+        // Only the editing canvas omits the settings hint and its brand-row wrapper.
+        '.lg-frame-logo-fallback,[data-admin-preview-hint],.lg-header-inner>div:has(>.lg-frame-logo-fallback){display:none!important}' +
         // The canvas's own drawing makes a stuck part sticky, in a sheet it writes again with every drawing. The page's script decides here.
         '[data-lg-stick-fixed][data-lg-stick-fixed]{position:fixed!important}' +
         // A pinned Continue gets no script here. On the page that script lifts its screen over the footer (l3/client/stick.ts).
