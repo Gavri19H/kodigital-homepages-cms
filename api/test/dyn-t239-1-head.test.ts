@@ -2,7 +2,7 @@ import { describe, it } from "vitest";
 import { appendFileSync, mkdirSync } from "node:fs";
 import type { Page, Tab } from "./helpers/t39-stage";
 import { check, settle, writes, toTop } from "./helpers/dyn-t239-pieces";
-import { area, heading, lab, names, panel, picker, ready, shot, show, sizePicture, sweepParts, tabNames, tabs, two, unfoldAll, views, visible, inventory } from "./helpers/dyn-t239";
+import { area, heading, lab, names, panel, picker, ready, lastSetting, shot, shotEnd, show, sizePicture, sweepParts, tabNames, tabs, two, unfoldAll, views, visible, inventory } from "./helpers/dyn-t239";
 import { designTrial } from "./helpers/dyn-t239-design";
 import { nameFaults, placeFaults } from "./helpers/dyn-t239-words";
 
@@ -141,6 +141,9 @@ for(const width of [390,1280]) describe(width+"px",()=>{
         return [...host.querySelectorAll("button")].filter(b=>b.checkVisibility()&&["Use for funnel","Use theme"].includes(b.innerText.trim()))
           .map(b=>b.getBoundingClientRect()).filter(b=>b.top>=Math.max(0,rect.top)-1&&b.bottom<=Math.min(w.innerHeight,rect.bottom)+1).length;
       });
+      const before=await lastSetting(p);
+      const end=await shotEnd(p,"FULLEST-end");
+      check(!end.cut&&!end.shut.length&&end.name&&end.boxes.every(b=>b.left<=1),"FULLEST-end: the panel's last setting is wholly in sight",{before,end});
       await toTop(visible(p,tabs).first());
       const head=await readRow(p,false),buttons=await readRow(p,true);
       const choices=await visible(p,picker+" select").evaluateAll((els:any[])=>els.flatMap(e=>[...e.options].map(o=>o.label)));

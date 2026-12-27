@@ -1,7 +1,7 @@
 import { breakIt, judge, noteBreak, picture, twice, type Finding } from "./cms-design";
 import type { Page } from "./t39-stage";
 import { check, notWhole, settle, toTop, withoutMessages } from "./dyn-t239-pieces";
-import { area, panel, shot, sizePicture, tabs, visible } from "./dyn-t239";
+import { area, nodeFor, panel, shot, sizePicture, tabs, visible } from "./dyn-t239";
 
 const size="[data-part-fold=Size][open] ";
 const sizing=size+"[data-look-key='size.box_sizing']", basis=size+"[data-look-key='size.basis']";
@@ -112,6 +112,34 @@ async function clipHalf(p:Page,root:string,name:string,screen:string,width:numbe
     document.querySelector("[data-clip-target]").removeAttribute("data-clip-target");
   })()`;
   return breakIt(p,{root:root+"[data-t239]"},"Phone and computer",what,put,undo);
+}
+
+// Canvas: nothing lies over the words of the picked part in the phone (the piece of dyn-t238-4-breaks).
+// The part's name tag is no fault: the point is one of the words' own that the tag leaves free.
+const canvasParts:Record<string,string>={"panel-names":"part-button","panel-names-address":"part-address"};
+async function canvasRed(p:Page,part:string,at:string):Promise<string>{
+  const root=JSON.stringify('[data-question-id="'+nodeFor(part).question_id+'"]');
+  const phone=(js:string)=>`(()=>{const f=[...document.querySelectorAll("iframe")].find(e=>e.checkVisibility()&&e.contentDocument?.querySelector(${root}));if(!f)return ["no phone"];
+    const d=f.contentDocument,part=d.querySelector(${root});${js}})()`;
+  const spots=`const spots=[],walk=d.createTreeWalker(part,4);
+    for(let n;n=walk.nextNode();)if(n.data.trim()&&n.parentElement.checkVisibility()){
+      const range=d.createRange();range.selectNodeContents(n);
+      for(const x of [.1,.3,.5,.7,.9])spots.push({words:n.data.trim(),x,hit(){
+        n.parentElement.scrollIntoView({block:"center"});const b=range.getBoundingClientRect();
+        return d.elementFromPoint(b.left+b.width*x,b.top+b.height/2)}});
+    }
+    const over=s=>{const top=s.hit();return top&&(part.contains(top)||top.contains(part))?[]:["Cover over "+s.words+": "+(top?(top.id||top.className||top.tagName)+" "+top.textContent.trim().slice(0,40):"nothing")]};`;
+  const free=await p.evaluate(phone(spots+`return spots.findIndex(s=>!over(s).length)`)) as number;
+  if(!(free>=0))return "no free words in the phone";
+  const covers=()=>p.evaluate(phone(spots+`const s=spots[${free}];return s?over(s):["no words"]`)) as Promise<string[]>;
+  const old=await covers();
+  if(old.length)return old.join();
+  await p.evaluate(phone(`d.body.insertAdjacentHTML("beforeend","<div id=t239-cover style='position:fixed;inset:0;z-index:2147483647;background:#fff'>Checkout</div>")`));
+  const red=(await covers()).find(one=>one.includes("t239-cover"));
+  await p.evaluate(phone(`d.querySelector("#t239-cover").remove()`));
+  if(!red)return "the cover wasn't seen";
+  noteBreak("Canvas",at+" a name over the part's words",red);
+  return (await covers()).join();
 }
 
 async function structural(p:Page,width:number){
@@ -231,6 +259,10 @@ export async function designTrial(p:Page,screen:string,width:number){
       await p.evaluate('for(const [e,s] of window.undo239)e.style.cssText=s;for(const e of document.querySelectorAll("[data-t239]"))if(!window.undo239.some(([a])=>a===e))e.remove()');
       await settle(p);
       if(red)noteBreak(rule,screen+" "+width+" "+what,red.says);else missing.push(rule);
+    }
+    if(canvasParts[screen]){
+      const fault=await canvasRed(p,canvasParts[screen]!,screen+" "+width);
+      if(fault)missing.push("Canvas: "+fault);
     }
   });
   check(!missing.length&&!issues.length,"Design "+screen+" "+width,{missedBreaks:missing,issues});

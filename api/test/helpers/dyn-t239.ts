@@ -3,7 +3,7 @@ import { afterAll, beforeAll } from "vitest";
 import { API, editSection, openStage, type Obj, type Stage, type Tab, type Page } from "./t39-stage";
 import { markOlderEngine } from "./dyn-look-engine-marker";
 import { loadFixture, type Fixture, type FixtureIds } from "./dyn-look-p05-fixture-load";
-import { check, openAt, openTab, settle, toTop } from "./dyn-t239-pieces";
+import { check, notWhole, openAt, openTab, settle, toTop } from "./dyn-t239-pieces";
 import { picture } from "./cms-design";
 
 export const panel = ".studio-cell-inspector", tabs = panel+" [data-insp-tab-btn]", ready = "[data-outline-current-section]";
@@ -146,6 +146,39 @@ export async function two(s:Stage,width:number,same=false,choice=false) {
   const p=await openAt(s,editSection(sec,same?quote:undefined),width,ready);
   await selectPart(p,choice?"part-choice":"part-card",choice?nodeFor("part-choice").question_id:"first_card");
   return {p,funnels};
+}
+// The panel's lowest setting, measured, and whether anything is left to scroll or to open below it.
+export async function lastSetting(p:Page){
+  return area(p).evaluate((panel:any)=>{
+    const d=panel.ownerDocument,w=d.defaultView;
+    const drawn=[...panel.querySelectorAll("button,input,select,textarea,[role=slider]")].filter(e=>e.checkVisibility()&&e.offsetHeight);
+    const bottom=(e:any)=>e.getBoundingClientRect().bottom;
+    const last=drawn.reduce((a,e)=>bottom(e)>=bottom(a)?e:a);
+    const row=last.closest("[data-insp-control],[data-look-key],[data-look-preset]")??last.parentElement;
+    for(const e of d.querySelectorAll("[data-t239-last]"))e.removeAttribute("data-t239-last");
+    row.setAttribute("data-t239-last","");
+    const boxes:any[]=[];
+    for(let a=row.parentElement;a;a=a.parentElement)
+      if(a.scrollHeight>a.clientHeight+1&&/auto|scroll/.test(w.getComputedStyle(a).overflowY)||a===d.scrollingElement)
+        boxes.push({box:a.className||a.tagName,left:Math.round(a.scrollHeight-a.clientHeight-a.scrollTop),height:a.clientHeight,all:a.scrollHeight});
+    const r=row.getBoundingClientRect();
+    return {name:row.innerText.trim().replace(/\s+/g," ").slice(0,120),key:row.dataset.inspControl||row.dataset.lookKey||row.dataset.lookPreset||"",
+      top:Math.round(r.top),bottom:Math.round(r.bottom),window:w.innerHeight,boxes,
+      shut:[...panel.querySelectorAll("details:not([open])>summary")].filter(e=>e.checkVisibility()&&e.offsetHeight).map(e=>e.innerText.trim())};
+  });
+}
+export async function shotEnd(p:Page,screen:string){
+  await lastSetting(p);
+  const row=area(p).locator("[data-t239-last]");
+  await row.evaluate((e:any)=>{
+    for(let a=e.parentElement;a;a=a.parentElement)a.scrollTop=a.scrollHeight;
+    e.scrollIntoView({block:"nearest"});
+  });
+  await settle(p);
+  const last=await lastSetting(p);
+  const cut=await notWhole(area(p).locator("[data-t239-last]"));
+  await picture(p,screen);
+  return {...last,cut};
 }
 export async function shot(p:Page,screen:string,end=false){
   const item=visible(p,tabs).first();
