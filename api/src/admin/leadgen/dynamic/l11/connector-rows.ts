@@ -238,6 +238,10 @@ export const ROWS_OPEN = String.raw`
 // How a request ended: 'saved', 'refused' (4xx) or 'unsure' (5xx, no answer, no JSON where one is due).
 export const ROWS_KEYS = String.raw`
   function ended(response) { return response.ok ? 'saved' : response.status >= 400 && response.status < 500 ? 'refused' : 'unsure'; }
+  // A key and a field are stored with an empty 204; a good answer that is neither that nor whole JSON proves nothing.
+  function proven(response) {
+    return response.ok && response.status !== 204 ? response.json().then(function () { return response; }) : response;
+  }
   function listKeys(id) {
     return saveFetch(vaultPath(id), { credentials: 'same-origin' }).then(function (response) {
       if (!response.ok) throw new Error();
@@ -250,11 +254,7 @@ export const ROWS_KEYS = String.raw`
   function sendKey(url, value) {
     return saveFetch(url, {
       method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ value: value })
-    }).then(function (response) {
-      // The vault answers a stored or removed key with an empty 204; any other good answer proves nothing.
-      if (!response.ok || response.status === 204) return ended(response);
-      return response.json().then(function () { return 'saved'; });
-    }).catch(function () { return 'unsure'; });
+    }).then(proven).then(ended).catch(function () { return 'unsure'; });
   }
   function putKey(id, name, value) {
     var keys = freshKeys.get(id);
@@ -576,7 +576,7 @@ export const ROWS_EDIT = String.raw`
           method: 'PATCH', credentials: 'same-origin', body: JSON.stringify(body),
           headers: { 'Content-Type': 'application/json', 'If-Match': '"' + Array.from(new Uint8Array(hash), function (byte) { return ('0' + byte.toString(16)).slice(-2); }).join('') + '"' }
         });
-      }).then(function (reply) {
+      }).then(proven).then(function (reply) {
         if (reply.ok) {
           lost = false;
           [area, savedArea].forEach(function (held) {
