@@ -587,7 +587,7 @@ ${full ? "" : "  var sendLogView = 0;\n"}
     if (!names.length) return;
     var box = element(parent, 'details');
     box.setAttribute('data-l11-unwired', '');
-    element(box, 'summary', '', names.length + (names.length === 1 ? ' moment is not wired' : ' moments are not wired'));
+    element(box, 'summary', '', names.length + ${full ? "' not wired'" : "(names.length === 1 ? ' moment is not wired' : ' moments are not wired')"});
     var list = element(box, 'ul');
     names.forEach(function (moment) { element(list, 'li', '', momentLabels[moment]${full ? "" : " + ' \\u00b7 not wired'"}); });
   }
