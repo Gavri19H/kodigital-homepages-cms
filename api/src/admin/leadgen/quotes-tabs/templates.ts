@@ -2358,7 +2358,7 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
         // bare "Validation failed".
         var problems = res.body && res.body.problems;
         var detail = ${builder ? "''" : "(problems && problems.length > 0 && problems[0].message) || (res.body && res.body.error)"};
-        canvasStatus(detail ? 'Preview failed: ' + detail : ${builder ? "'Preview failed. This is the last good one.'" : "'Preview failed \\\\u2014 the canvas is showing the last good render.'"});
+        canvasStatus(detail ? 'Preview failed: ' + detail : ${builder ? "'Preview failed. This is the last good one.'" : "'Preview failed \\u2014 the canvas is showing the last good render.'"});
         return;
       }
       var p = res.body.preview || {};
@@ -3445,7 +3445,6 @@ ${inspectorV2 ? TOP_PREVIEW : ""}  var previewTimer = null;
       });
     }
   }
-
 `}
   // --- Apply to funnel -------------------------------------------------
   function applyDialogShowState(state) {
@@ -3696,8 +3695,7 @@ ${inspectorV2 ? TOP_PREVIEW : ""}  var previewTimer = null;
     });
     line.appendChild(btn);
     openBtn.parentNode.appendChild(line);
-  }
-`}
+  }`}
   function wireApplyDialog() {
     var openBtn = byId('lg-tpl-apply-btn');
     var dialog = byId('lg-tpl-apply-dialog');
@@ -3803,13 +3801,13 @@ ${inspectorV2 ? TOP_PREVIEW : ""}  var previewTimer = null;
     var chosen = (select && select.value) ? findTemplateByDbId(select.value) : null;
     if (!chosen) { return; }
     if (String(chosen.id) === abCurrentTemplateId()) {
-      el.appendChild(text(${builder ? "'Same template as now: both versions look the same.'" : "'This funnel already uses this template \\\\u2014 both arms would look the same.'"}));
+      el.appendChild(text(${builder ? "'Same template as now: both versions look the same.'" : "'This funnel already uses this template \\u2014 both arms would look the same.'"}));
       return;
     }
     var names = [];
     var total = countArmChanges(chosen.frame_json || {}, '', 0, names);
     if (total === 0) {
-      el.appendChild(text(${builder ? "'No difference: this funnel’s own settings win.'" : "'Nothing this template sets would change on the new arm \\\\u2014 this funnel\\\\u2019s own saved layout settings already decide those.'"}));
+      el.appendChild(text(${builder ? "'No difference: this funnel’s own settings win.'" : "'Nothing this template sets would change on the new arm \\u2014 this funnel\\u2019s own saved layout settings already decide those.'"}));
       return;
     }
     el.appendChild(text(${builder ? "'Version B differs in '" : "'The new arm differs from the current one in '"} + total + (total === 1 ? ' ${builder ? "" : "layout "}setting: ' : ' ${builder ? "" : "layout "}settings: ') + names.join(', ') + '.'));
