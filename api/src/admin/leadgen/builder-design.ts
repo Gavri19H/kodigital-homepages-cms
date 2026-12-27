@@ -67,7 +67,21 @@ body:has([data-builder])>.lg-tpl2-tpl-menu button{border:0}
 body:has([data-builder])>:is(.lg-tpl2-tpl-menu,#lg-dyn-var-picker) button:hover{background:var(--a-tint)}
 body:has([data-builder])>#lg-dyn-var-picker input{font:400 13px/1.45 var(--a-font);padding:7px 8px;border:1px solid var(--a-line);border-radius:8px}
 [data-builder] [hidden],[data-builder] .lg-hidden{display:none!important}
-[data-builder] :is(:focus-visible,label:has(>input[type=radio]:focus-visible),.lg-override-switch>label:focus-within,.lg-pick-row:focus-within){outline:2px solid var(--a-navy);outline-offset:-2px!important}
+/* The ring of the keyboard: the colour of the control's own words, 1px in from its edge. :focus-visible is repeated only for strength. */
+[data-builder] :is(:focus-visible:not(input,select,textarea,[role=switch]),label:has(>input[type=radio]:focus-visible:focus-visible),.lg-override-switch>label:focus-within,.lg-pick-row:focus-within){outline:2px solid currentColor;outline-offset:-3px!important}
+[data-builder] .lg-kebab-btn:focus-visible:focus-visible:focus-visible{outline-color:var(--a-navy)}
+[data-builder] .lg-themes .lg-lib-card.in-current:focus-visible:focus-visible{outline-color:#fff}
+/* Boxes and lists: navy at the edge. Switches: navy, 2px outside. */
+[data-builder] :is(input,select,textarea):focus-visible:focus-visible:focus-visible{outline:2px solid var(--a-navy);outline-offset:-2px!important}
+[data-builder] :is(input[type=checkbox],[role=switch]):focus-visible:focus-visible:focus-visible{outline:2px solid var(--a-navy);outline-offset:2px!important;scroll-margin:6px}
+/* A name in Layers rings its whole row. */
+[data-builder] .studio-outline-line:has(>[data-outline-row]:focus-visible){outline:2px solid currentColor;outline-offset:-3px}
+[data-builder] .studio-outline-line>[data-outline-row]:focus-visible:focus-visible:focus-visible{outline:none}
+/* Words without a margin: 1px outside them. */
+[data-builder] :is(a:not([class]),summary:not([class]):not(:is(.builder-menu,.builder-context,[data-l12-screens]) *),.builder-name,a.form-help,.lg-add-section,.lg-col-title,
+  .lg-progress-add,[data-insp-live-text],.lg-publish-why-fix,[data-part-warnings] li>button):focus-visible:focus-visible:focus-visible{outline-offset:1px!important;scroll-margin:5px}
+/* Room for that ring in the side panel's boxes that would cut it; nothing moves. */
+[data-builder] [data-insp-widget-slot]:is([data-insp-covers*="/answers"],[data-insp-covers^=theme-progress],[data-insp-covers^=fn-publish]){padding:0 4px 4px!important;margin:0 -4px -4px!important;max-width:none!important}
 [data-builder] :where(a){color:var(--a-navy);text-decoration:none}
 [data-builder] :is(.btn,button,input[type=button],input[type=submit],.builder-menu>summary):where(:not([data-insp-option],[role=switch],.lg-qr-act,.lg-qr-segitem,.lg-qr-x,.lg-qr-newbtn)){
   display:inline-flex;justify-content:center;gap:5px;align-items:center;max-width:100%;min-height:0;
@@ -1427,7 +1441,6 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-seg{display:inline-flex;border:1px solid #E4E8EF;border-radius:7px;background:#fff}
 [data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-segitem{margin:0;padding:5px 10px;border:0;border-radius:6px;background:none;color:var(--a-muted);font:600 10.5px/16px var(--a-font);cursor:pointer}
 [data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-segitem.active{background:var(--a-navy);color:#fff}
-[data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-segitem:focus-visible{outline-offset:2px!important}
 [data-builder] #lg-qr-rail[data-qr-screens] :is(.lg-rb-sentence,.lg-rb-empty,.lg-rb-advanced){display:none}
 [data-builder] #lg-qr-rail[data-qr-screens] .lg-rb-warning{margin:0;padding:6px 8px;border:0;border-radius:7px;background:#F7F9FC;color:var(--a-muted)}
 [data-builder] #lg-qr-rail[data-qr-screens] .lg-rb-cluster{position:static;margin:0;padding:6px 8px;border:0;border-radius:7px;background:#F7F9FC}
@@ -1864,7 +1877,7 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
   & .l8-group .l8-choices,& [data-insp-form=joined]{display:flex;gap:0;flex-wrap:nowrap;border:1px solid var(--a-line);border-radius:7px;overflow:hidden}
   & .l8-group label.l8-choice{flex:1;justify-content:center;padding:5px 2px;margin:0;border:0;border-radius:0;font:600 10.5px var(--a-font)}
   & select:has(+[data-choice-bar]){position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
-  & select:focus-visible+[data-choice-bar],& :focus-visible{outline:2px solid #8CA9CE;outline-offset:-2px}
+  & select:focus-visible+[data-choice-bar],& :focus-visible{outline:2px solid #8CA9CE;outline-offset:-2px!important}
 }
 @media(max-width:900px){
   [data-builder] #l8-offer [data-insp-native=product-offer] .lg-top-back>span{display:none}
