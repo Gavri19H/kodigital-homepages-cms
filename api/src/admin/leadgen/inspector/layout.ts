@@ -466,6 +466,12 @@ export const inspectorLayoutScript = `(function () {
     }
     var wordsFor = {
       'No pop-ups yet. Add one in the funnel’s Pop-ups tab.':'None yet. Add one in the funnel’s Logic tab.',
+      'This section is not in a funnel yet. Add it to a funnel to choose a pop-up.':'Add this section to a funnel first.',
+      'This section is not in a funnel yet. Add it to a funnel to choose a screen.':'Add this section to a funnel first.',
+      'Could not load the pop-ups. The saved choice is kept.':'Not loaded, choice kept. Reload the page.',
+      'Could not load the screens. The saved choice is kept.':'Not loaded, choice kept. Reload the page.',
+      'Only on funnels that run on the newer page engine. A funnel using this screen runs on the older one.':'Off while an older funnel uses this screen.',
+      'Could not check which page engine this screen’s funnels run on, so this setting is hidden.':'Could not check funnels. Reload the page.',
       'Look for the whole funnel':'Funnel look', 'Count up when shown':'Count up', 'Ask for':'Asks for',
       'Show up to':'Show at most', 'Minimum bars':'Show at least', 'Gap between the items':'Gap',
       'Gap between items (seconds)':'Gap', 'Show at most (items)':'Show at most',

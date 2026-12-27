@@ -307,7 +307,7 @@ ${studioPanel} table:not(:has([data-stage-label],[data-message-label],[data-scre
 ${studioPanel} table:not(:has([data-stage-label],[data-message-label])) th{text-align:left!important}
 ${studioPanel} :is([data-studio-colour],[data-look-control=colour]):has(:focus-visible):not(:has([data-colour-menu] :focus-visible)){outline:2px solid #1B3A5C;outline-offset:-2px}
 ${studioPanel} :is([data-studio-colour],[data-look-control=colour]) :focus-visible:not([data-colour-menu] *){outline:none!important}
-${studioPanel} .lg-choice-row.studio-choice-row-current{outline:none!important}
+${studioPanel} .lg-choice-row.studio-choice-row-current{outline:none!important;border-radius:0}
 ${studioPanel} :is([data-picture-row-actions],.studio-pair:has(>:is([data-picture-row-action],[data-ai-upload]))){display:flex;gap:var(--control-gap) var(--action-gap);align-items:center;flex-wrap:wrap;min-width:0}
 ${studioPanel} .studio-pair:has(>[data-ai-upload])>button{flex:none;margin:0}
 ${studioPanel} .lg-choice-image-row>[data-insp-media-thumb]{flex:none}
