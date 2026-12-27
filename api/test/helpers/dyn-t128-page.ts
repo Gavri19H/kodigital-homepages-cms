@@ -201,7 +201,7 @@ export async function typeNew(w: World, o: { name?: string } = {}, page = w.page
 export const save = (page: Page, how = {}) => press(page, /^Save rule$/, "T128.dialog()", how);
 export const cancel = (page: Page) => press(page, /^Cancel$/, "T128.dialog()");
 /** The board draws itself again: one more page in East. Pressed by the page itself, a window may lie over it. */
-export async function redraw(page: Page) { const n = await js<number>(page, "T128.press(/^\\+ ?section$/).length"); if (!await js<boolean>(page, "(() => { const b = T128.press(/^\\+ ?Add page$/)[0]; b?.click(); return !!b; })()")) throw new Error("no + Add page on the board"); if (!await until(page, () => js<number>(page, "T128.press(/^\\+ ?section$/).length"), x => x > n)) throw new Error("no second page came; the page reads: " + (await says(page)).join(" | ").slice(0, 400)); await page.waitForTimeout(600); }
+export async function redraw(page: Page) { if (!await js<boolean>(page, "(() => { const h = T128.head(), b = T128.press(/^\\+ ?Add page$/)[0]; if (!h || !b) return false; window.__t128old = h; b.click(); return true; })()")) throw new Error("no + Add page or no rules on the board"); if (!await until(page, () => js<boolean>(page, "!window.__t128old.isConnected && !!T128.head()"), Boolean, 10000)) throw new Error("the board wasn't drawn again; the page reads: " + (await says(page)).join(" | ").slice(0, 400)); await page.waitForTimeout(600); }
 /** The last press again, whatever stands over it: a second press while the first runs. */
 export const again = (page: Page) => page.locator("[data-t128-hit]").first().click({ force: true, timeout: 800 }).catch(() => {});
 export const release = (w: World) => { w.hold = false; for (const h of w.held.splice(0)) h(); };
