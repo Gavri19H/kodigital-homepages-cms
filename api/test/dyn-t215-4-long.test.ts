@@ -84,6 +84,11 @@ async function reach(p, at, name = "Gift") {
   }
   return seek(p, at, name, "page");
 }
+/** The wheel turned over the page until the page stands at its very end; false = it never got there. */
+async function toEnd(p, at) {
+  for (let i = 0; i < 40; i++) { const v = await inside(at); if (v.y + v.size[1] >= v.content - 1) return true; await turn(p, at, 100, "page"); }
+  return false;
+}
 /** A real press at the button's place in the window; false = that place is not in sight. */
 async function hit(p, at, rect) {
   const w = await where(p, at), q = toWindow(w, rect), x = (q.l + q.r) / 2, y = (q.t + q.b) / 2;
@@ -192,9 +197,13 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
       await me.preview(); const at = pageIn(p, i);
       if (!await reach(p, at)) bad.push(`${NAMES[i]}: Gift never came into sight`);
       bad.push(...await height(at, i));
-      const before = { page: (await still(p, at)).y, overlay: (await where(p, at)).around.map(a => a.top) }; say(`L2 ${width} ${NAMES[i]} before`, before);
-      for (const time of ["first", "again"]) {
-        const v = await gift(p, at); say(`L2 ${width} ${NAMES[i]} ${time}`, v); if (time === "first") await shot(p, `row-L2-${NAMES[i]}-${width}`);
+      let before = { page: (await still(p, at)).y, overlay: (await where(p, at)).around.map(a => a.top) }; say(`L2 ${width} ${NAMES[i]} before`, before);
+      for (const time of ["first", "again", "at the page's end"]) {
+        if (time.startsWith("at")) {
+          if (!await toEnd(p, at)) bad.push(`${NAMES[i]}: the wheel never reached the page's end`);
+          await p.waitForTimeout(300); before = { page: (await still(p, at)).y, overlay: (await where(p, at)).around.map(a => a.top) };
+        }
+        const v = await gift(p, at); say(`L2 ${width} ${NAMES[i]} ${time}`, { ...v, sight: (await where(p, at)).sight }); if (time !== "again") await shot(p, `row-L2-${time === "first" ? "" : "end-"}${NAMES[i]}-${width}`);
         bad.push(...await place(p, at, i, seen[i], time));
         if (!v.close) break;
         if (!await shut(p, at)) { bad.push(`${NAMES[i]} ${time}: its own Close could not be pressed in sight, or did not close it`); break; }
