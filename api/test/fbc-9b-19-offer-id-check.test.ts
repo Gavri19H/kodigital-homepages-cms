@@ -355,7 +355,7 @@ describe("product-offer provider ID checks", () => {
   });
 
   it.each(["default", "classic"])("%s editor shows the result on the matching editor rows and keeps picked and typed IDs in the form until Save", async mode => {
-    const offer = await create([product("monthly", "price_wrong"), product("guide")], {
+    const offer = await create([product("monthly", "price_wrong"), product("guide", "", { name: "Guidebook" })], {
       payment_settings: { app_api_base: appBase },
       price_lists: [{ name: "Sale", kind: "extra", items: [{ product: "guide", price_cents: 100, provider_ref: "club" }] }],
     });
@@ -381,6 +381,7 @@ describe("product-offer provider ID checks", () => {
     expect(guideCoupon.parentNode!.querySelector("[data-l8-id-result]")?.textContent).toContain("Members");
     const table = form.querySelector("table[data-l8-id-check]")!;
     const rows = table.querySelector("tbody")!.querySelectorAll("tr");
+    expect(rows.find(row => row.textContent.includes("club"))?.querySelector("td")?.textContent).toBe("Sale · Guidebook · Stripe coupon");
     expect(rows.find(row => row.textContent.includes("price_wrong"))?.textContent).toMatch(/not found/i);
 
     const open = monthly.querySelector('[data-l8-action="open-id-lists"]')!;
