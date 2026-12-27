@@ -689,8 +689,8 @@ function renderSharedSlotAbDialog(builder: boolean): string {
         ${builder ? '<div class="lg-ab-head"><span>Section</span><span>Share</span></div>' : `<p class="form-help">Split shared-page traffic between section variants. Arms start at an equal split; the percentages must total 100%.</p>`}
         <div class="lg-ab-arms" data-ab-arms></div>
         <button type="button" class="btn btn-sm btn-secondary" data-ab-add-arm>+ Add arm</button>
-        ${builder ? `<p data-ab-sentence role="status" aria-live="polite">Total <strong data-ab-sum>&mdash;</strong><span data-ab-sum-note hidden></span></p>` : `<p class="lg-alloc-summary">Σ = <strong data-ab-sum>&mdash;</strong> <span class="form-help" data-ab-sum-note></span></p>
-        <p class="form-help" data-ab-sentence role="status" aria-live="polite"></p>`}
+        ${builder ? `<p class="lg-ab-total" role="status" aria-live="polite">Total <strong data-ab-sum>&mdash;</strong><span data-ab-sum-note hidden></span></p>` : `<p class="lg-alloc-summary">Σ = <strong data-ab-sum>&mdash;</strong> <span class="form-help" data-ab-sum-note></span></p>`}
+        <p class="form-help" data-ab-sentence role="status" aria-live="polite"></p>
         ${slotDialogFooter("ab", builder)}
     </div>
   </div>`;
@@ -708,7 +708,7 @@ function renderSharedSlotRuledDialog(builder: boolean): string {
           <label class="form-label" for="lg-ruled-default-select">Default section${builder ? "" : " (required)"}</label>
           <select id="lg-ruled-default-select" class="form-select" data-ruled-default aria-label="Default section"></select>
         </div>
-        <p class="form-help" data-ruled-sentence role="status" aria-live="polite"${builder ? " hidden" : ""}></p>
+        <p class="form-help" data-ruled-sentence role="status" aria-live="polite"></p>
         ${slotDialogFooter("ruled", builder)}
     </div>
   </div>`;
@@ -907,6 +907,8 @@ export function renderBuilderPanel(
 // The empty-registry editor ships the original island. The builder adds its
 // Publish controls at the same per-site write and acknowledgement points.
 function quoteEditorScript(publish: boolean, inspectorHost = false): string {
+  const clearAbError = inspectorHost ? "hide(abDialog.querySelector('[data-ab-error]')); " : "";
+  const clearRuledError = inspectorHost ? "hide(ruledDialog.querySelector('[data-ruled-error]')); " : "";
   return `
 (function () {
   var root = document.getElementById('lg-quote-editor');
@@ -7319,7 +7321,7 @@ ${inspectorHost ? `    stagePages(funnel, explicitRemoval === true);` : `    var
   // shared with the ruled dialog). An operator must see in words what they
   // are about to save, e.g. "Splits traffic: 50% Section X / 50% Section Y".
   function refreshAbSentence() {
-    ${inspectorHost ? "return;" : `if (!abDialog) { return; }
+    if (!abDialog) { return; }
     var out = abDialog.querySelector('[data-ab-sentence]');
     if (!out) { return; }
     var arms = abArms(); var parts = []; var i;
@@ -7330,12 +7332,12 @@ ${inspectorHost ? `    stagePages(funnel, explicitRemoval === true);` : `    var
     }
     var sentence = parts.length === 0 ? 'Add an arm to see the split.' : 'Splits traffic: ' + parts.join(' / ');
     while (out.firstChild) { out.removeChild(out.firstChild); }
-    out.appendChild(document.createTextNode(sentence));`}
+    out.appendChild(document.createTextNode(sentence));
   }
   // Program convention (§8.2): A/B arms start equal. Split 10000bp across the
   // arms, remainder to the first arm so Σ is EXACTLY 10000 (100.00%).
   function resplitAbEqually() {
-    var arms = abArms(); var n = arms.length; if (n === 0) { return; }
+    var arms = abArms(); var n = arms.length; if (n === 0) { ${inspectorHost ? "updateAbSum(); refreshAbSentence(); " : ""}return; }
     var base = Math.floor(10000 / n); var rem = 10000 - base * n; var i;
     for (i = 0; i < n; i++) { var bp = base + (i === 0 ? rem : 0); arms[i].querySelector('[data-ab-arm-pct]').value = String(bp / 100); }
     updateAbSum();
@@ -7433,14 +7435,9 @@ ${inspectorHost ? `        if (placementBlocked(f)) return;
     var arms = abArms(); var allocations = []; var sum = 0; var i; var err = abDialog.querySelector('[data-ab-error]');
     for (i = 0; i < arms.length; i++) {
       var secPub = arms[i].querySelector('[data-ab-arm-section]').value;
-      ${inspectorHost ? `var share = arms[i].querySelector('[data-ab-arm-pct]');
-      var pct = Number(share.value);
-      if (!secPub) { showErr(err, 'Arm ' + (i + 1) + ': pick a section.'); return; }
-      if (!share.value || !isFinite(pct) || pct < 0 || pct > 100 || share.validity.stepMismatch) {
-        showErr(err, 'Arm ' + (i + 1) + ': enter a share.'); return;
-      }` : `var pct = Number(arms[i].querySelector('[data-ab-arm-pct]').value);
-      if (!secPub) { showErr(err, 'Pick a section for every arm.'); return; }
-      if (!isFinite(pct) || pct < 0) { showErr(err, 'Each arm needs a valid percentage.'); return; }`}
+      var pct = Number(arms[i].querySelector('[data-ab-arm-pct]').value);
+      if (!secPub) { showErr(err, ${inspectorHost ? "'Arm ' + (i + 1) + ': pick a section.'" : "'Pick a section for every arm.'"}); return; }
+      if (!isFinite(pct) || pct < 0) { showErr(err, ${inspectorHost ? "'Arm ' + (i + 1) + ': enter a share.'" : "'Each arm needs a valid percentage.'"}); return; }
       allocations.push({ section_id: secPub, bp: Math.round(pct * 100) }); sum += Math.round(pct * 100);
     }
     if (allocations.length < 2) { showErr(err, ${inspectorHost ? "'Add a second arm.'" : "'An A/B test needs at least two arms.'"}); return; }
@@ -7630,12 +7627,12 @@ ${inspectorHost ? `        if (placementBlocked(f)) return;
   }
   document.addEventListener('input', function (ev) {
     if (!insideAbDialog(ev.target)) { return; }
-    if (ev.target && ev.target.getAttribute && ev.target.getAttribute('data-ab-arm-pct') !== null) { updateAbSum(); }
+    ${clearAbError}if (ev.target && ev.target.getAttribute && ev.target.getAttribute('data-ab-arm-pct') !== null) { updateAbSum(); }
     refreshAbSentence();
   });
   document.addEventListener('change', function (ev) {
     if (!insideAbDialog(ev.target)) { return; }
-    refreshAbSentence();
+    ${clearAbError}refreshAbSentence();
   });
   // R2 P2 FIX-FIRST (MINOR-4): live sentence — recomputed as the operator
   // types a value or switches a field/op/section (both event kinds; selects
@@ -7644,7 +7641,7 @@ ${inspectorHost ? `        if (placementBlocked(f)) return;
   // is inside the panel refreshBoard() swaps, so a listener on the dialog
   // itself stopped after the first board save.
   function onRuledDialogEdit(ev) {
-    if (ancestorWithAttr(ev.target, 'data-shared-ruled-dialog')) { refreshRuledSentence(); }
+    if (ancestorWithAttr(ev.target, 'data-shared-ruled-dialog')) { ${clearRuledError}refreshRuledSentence(); }
   }
   document.addEventListener('input', onRuledDialogEdit);
   document.addEventListener('change', onRuledDialogEdit);
@@ -8048,16 +8045,16 @@ ${inspectorHost ? `        if (placementBlocked(f)) return;
     if (fsEl && t === fsEl) { closeFunnelSettings(); return; }
 
     // §8.2 (S5.3) shared-slot A/B editor.
-    if (t.closest('[data-ab-add-arm]')) { ev.stopPropagation(); if (abArmsEl()) { abArmsEl().appendChild(makeAbArm('', 0)); resplitAbEqually(); } return; }
-    if (t.closest('[data-ab-arm-remove]')) { ev.stopPropagation(); var armEl = t.closest('[data-ab-arm]'); if (armEl && armEl.parentNode) { armEl.parentNode.removeChild(armEl); resplitAbEqually(); } return; }
+    if (t.closest('[data-ab-add-arm]')) { ev.stopPropagation(); if (abArmsEl()) { abArmsEl().appendChild(makeAbArm('', 0)); ${clearAbError}resplitAbEqually(); } return; }
+    if (t.closest('[data-ab-arm-remove]')) { ev.stopPropagation(); var armEl = t.closest('[data-ab-arm]'); if (armEl && armEl.parentNode) { armEl.parentNode.removeChild(armEl); ${clearAbError}resplitAbEqually(); } return; }
     if (t.closest('[data-ab-revert]')) { ev.stopPropagation(); revertAbToFixed(); return; }
     if (t.closest('[data-shared-ab-close]')) { ev.stopPropagation(); closeSharedAbEditor(); return; }
     if (t.closest('[data-shared-ab-save]')) { ev.stopPropagation(); saveSharedAb(); return; }
     if (abDialog && t === abDialog) { closeSharedAbEditor(); return; }
 
     // §8.2 (S5.3) shared-slot RULED editor.
-    if (t.closest('[data-ruled-add-case]')) { ev.stopPropagation(); if (ruledCasesEl()) { ruledCasesEl().appendChild(makeRuledCase('state', 'eq', '', '')); refreshRuledSentence(); } return; }
-    if (t.closest('[data-ruled-case-remove]')) { ev.stopPropagation(); var caseEl = t.closest('[data-ruled-case]'); if (caseEl && caseEl.parentNode) { caseEl.parentNode.removeChild(caseEl); refreshRuledSentence(); } return; }
+    if (t.closest('[data-ruled-add-case]')) { ev.stopPropagation(); if (ruledCasesEl()) { ruledCasesEl().appendChild(makeRuledCase('state', 'eq', '', '')); ${clearRuledError}refreshRuledSentence(); } return; }
+    if (t.closest('[data-ruled-case-remove]')) { ev.stopPropagation(); var caseEl = t.closest('[data-ruled-case]'); if (caseEl && caseEl.parentNode) { caseEl.parentNode.removeChild(caseEl); ${clearRuledError}refreshRuledSentence(); } return; }
     if (t.closest('[data-ruled-revert]')) { ev.stopPropagation(); revertRuledToFixed(); return; }
     if (t.closest('[data-shared-ruled-close]')) { ev.stopPropagation(); closeSharedRuledEditor(); return; }
     if (t.closest('[data-shared-ruled-save]')) { ev.stopPropagation(); saveSharedRuled(); return; }
