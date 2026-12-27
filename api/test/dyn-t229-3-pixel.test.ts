@@ -2,10 +2,12 @@
 // T229.3 (S0:PIXEL-QUESTION): the question before the Facebook pixel of a funnel is changed or cleared. The store is read, never the page's word.
 import { mkdirSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
-import { enter, get, js, openSettings, put, saveOwn, startWorld, there, until, type World } from "./helpers/dyn-t133-page";
+import { enter, get, js, openMenu, openSettings, put, saveOwn, startWorld, there, until, type World } from "./helpers/dyn-t133-page";
 import { answer, browserWindows, noteWindows, openQuestion, question } from "./helpers/dyn-t229-question";
 import { gone, line, settle } from "./helpers/dyn-t229-pieces";
-for (const [n, x] of Object.entries({ enter, get, js, openSettings, put, saveOwn, startWorld, there, until, answer, browserWindows, noteWindows, openQuestion, question, gone, line, settle })) if (typeof x !== "function") throw new Error(`dyn-t229-3-pixel: ${n} is ${typeof x}`);
+import { design } from "./helpers/dyn-t229-design";
+import { picture } from "./helpers/cms-design";
+for (const [n, x] of Object.entries({ enter, get, js, openSettings, put, saveOwn, startWorld, there, until, answer, browserWindows, noteWindows, openQuestion, question, gone, line, settle, design, picture, openMenu })) if (typeof x !== "function") throw new Error(`dyn-t229-3-pixel: ${n} is ${typeof x}`);
 
 const OLD = "123456789012345", NEW = "987654321098765", N = JSON.stringify, T = { timeout: 120_000 };
 const USE = { title: `Use Facebook pixel ${NEW}?`, line: `Instead of ${OLD}.`, action: "Use" }, CLEAR = { title: `Clear Facebook pixel ${OLD}?`, action: "Clear" };
@@ -24,6 +26,8 @@ async function begin(width: number) {
 /** A step of the page under test: what fails in it is a finding, never the end of the case. */
 const step = async (what: string, go: () => Promise<unknown>) => { try { const s = await go(); if (typeof s === "string" && s) wrong.push(what + ": " + s); } catch (e) { wrong.push(what + ": " + (e as Error).message.slice(0, 600)); } };
 const photo = async (name: string) => { const dir = process.env.HAND_PICTURES; if (dir) { mkdirSync(dir, { recursive: true }); await w.page.screenshot({ path: `${dir}/t229-3-${name}-${w.page.viewportSize()!.width}.png` }); } };
+/** Picture, marks and planted faults of a screen that is open anyway. */
+const drawn = (screen: string, o: any = {}) => step("design of " + screen, async () => { if (o.root) await js(w.page, "!!T133.settings()"); wrong.push(...(await design(w.page, screen, w.page.viewportSize()!.width, { tabs: true, ...o })).map(x => `design ${screen} ${x}`)); });
 /** Save is pressed: the question stands with these words, and nothing was written before its answer. */
 async function asks(name: string, o: any) {
   const was = w.store(); await saveOwn(w.page);
@@ -37,9 +41,13 @@ async function reloaded(want: string) { await step("after a reload", async () =>
 function end(row: string) { const all = `${row}: ${N({ wrong, stored: { ...store(), rest: undefined }, writes: w.writes, checks, browser: browserWindows(w.page) })}`; process.stdout.write(all + "\n"); expect(wrong, all).toEqual([]); }
 
 for (const width of [390, 1280]) describe(`${width}px`, () => {
+  it(`Pictures ${width}: screens-funnel and screens-actions`, T, async () => {
+    w = await startWorld(width, { versions: true }); noteWindows(w.page); await enter(w); await picture(w.page, "screens-funnel"); await openMenu(w); await w.page.waitForTimeout(300); await picture(w.page, "screens-actions");
+  });
   for (const how of ["Cancel", "Escape"] as const) it(`T229.3 row 1 ${how} ${width}: Hello alone is stored, the pixel stays`, T, async () => {
-    await begin(width); const was = store(); await put(w.page, "headline", "Hello"); await put(w.page, "pixel", NEW);
-    await asks("row1-" + how.toLowerCase(), USE); await step(how, () => answer(w.page, how)); await step("the window", () => gone(line(w.page, USE.title)));
+    await begin(width); const was = store(); if (how === "Cancel") await drawn("screens-settings-more", { root: "[data-t133=settings]", fits: false, names: ["East", "West", "Plain", "Amber", "Winter"] });
+    await put(w.page, "headline", "Hello"); await put(w.page, "pixel", NEW);
+    await asks("row1-" + how.toLowerCase(), USE); if (how === "Cancel") await drawn("screens-ask-pixel"); await step(how, () => answer(w.page, how)); await step("the window", () => gone(line(w.page, USE.title)));
     await rest(() => w.version("West").lander_headline === "Hello"); const now = store();
     say("one write", w.writes.length === 1, w.writes); say("Hello alone is stored", now.headline === "Hello" && now.pixel === OLD && now.rest === was.rest, { was, now });
     await photo(`row1-${how.toLowerCase()}-after`); await reloaded(OLD); say("the pixel after the reload", store().pixel === OLD, store().pixel); end(`T229.3 row 1 ${how} ${width}`);

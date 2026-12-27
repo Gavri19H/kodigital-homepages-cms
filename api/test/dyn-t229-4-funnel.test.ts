@@ -5,9 +5,10 @@ import { afterEach, describe, expect, it } from "vitest";
 import { enter, item, js, press, startWorld, there, until, type World } from "./helpers/dyn-t133-page";
 import { answer, browserWindows, focusBack, noteWindows, openQuestion, question } from "./helpers/dyn-t229-question";
 import { gone, line, settle } from "./helpers/dyn-t229-pieces";
+import { design } from "./helpers/dyn-t229-design";
 import { EYES, open as openSite, see, set as setSite } from "./helpers/dyn-t234-rig";
 import { addSite } from "./helpers/x06-a2-sqlite";
-for (const [n, x] of Object.entries({ enter, item, js, press, startWorld, there, until, answer, browserWindows, focusBack, noteWindows, openQuestion, question, gone, line, settle, openSite, see, setSite, addSite })) if (typeof x !== "function") throw new Error(`dyn-t229-4-funnel: ${n} is ${typeof x}`);
+for (const [n, x] of Object.entries({ enter, item, js, press, startWorld, there, until, answer, browserWindows, focusBack, noteWindows, openQuestion, question, gone, line, settle, openSite, see, setSite, addSite, design })) if (typeof x !== "function") throw new Error(`dyn-t229-4-funnel: ${n} is ${typeof x}`);
 if (typeof EYES !== "string") throw new Error("dyn-t229-4-funnel: EYES is " + typeof EYES);
 
 const N = JSON.stringify, T = { timeout: 120_000 }, SITE = "Harbour site";
@@ -28,6 +29,8 @@ const say = (what: string, ok: unknown, saw: unknown) => { if (!ok) wrong.push(`
 const step = async (what: string, go: () => Promise<unknown>) => { try { const s = await go(); if (typeof s === "string" && s) wrong.push(what + ": " + s); } catch (e) { wrong.push(what + ": " + (e as Error).message.slice(0, 600)); } };
 const photo = async (name: string) => { const dir = process.env.HAND_PICTURES; if (dir) { mkdirSync(dir, { recursive: true }); await w.page.screenshot({ path: `${dir}/t229-4-${name}-${w.page.viewportSize()!.width}.png` }); } };
 
+/** The screens of the design, taken in the Cancel trial that has the question open anyway. */
+const SCREEN: Record<string, string> = { F1: "launch-ask-version", F2: "launch-ask-status", F5: "launch-ask-site" };
 /** Launch, Activation, one of its tabs. */
 async function activation(tab: string) { await press(w.page, /^Launch$/); await press(w.page, /^Activation$/); await press(w.page, new RegExp(`^${tab}$`)); await settle(w.page); await w.page.waitForTimeout(300); }
 const DELETES = "T133.press(/^Delete variant$/)", BAR = (word: string) => `T133.press(/^${word}$/).filter(e => T133.box(e).top > T133.box(T133.press(/^Status$/)[0]).bottom)[0]`;
@@ -85,6 +88,7 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
   for (const p of PLACES) {
     for (const how of ["Cancel", "Escape"] as const) it(`T229.4 ${p.row} ${how} ${width}: nothing is stored`, T, async () => {
       await begin(p, width); const was = snap(), name = `${p.row}-${how}`.toLowerCase(); await asks(p, name, was);
+      if (how === "Cancel" && SCREEN[p.row]) await step("design", async () => { wrong.push(...(await design(w.page, SCREEN[p.row]!, width, { tabs: true, names: [SITE] })).map(x => "design " + x)); });
       await step(how, () => answer(w.page, how)); await step("the focus", () => focusBack(w.page, p.asker)); await step("the window", () => gone(line(w.page, p.ask.title)));
       await w.page.waitForTimeout(1200); say("nothing written", w.writes.length === 0, w.writes); say("nothing stored", !diff(was, snap()).length, diff(was, snap()));
       if (p.asSet) await step("the page as set", p.asSet); await photo(name + "-after"); end(`T229.4 ${p.row} ${how} ${width}`, was);
