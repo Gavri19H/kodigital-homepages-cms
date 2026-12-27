@@ -122,7 +122,7 @@ export const productOfferHost = String.raw`
       });
     }
     if ((!now || (!now.writes.size && !now.error)) && press.fields.length === previous.fields.length &&
-        press.fields.every(function (field, i) { return field.text === previous.fields[i].text; })) {
+        press.fields.every(function (field, i) { return field.text === 'addon_route=' || field.text === previous.fields[i].text; })) {
       return { saved: [owner], failed: [] };
     }
     return write(press);
