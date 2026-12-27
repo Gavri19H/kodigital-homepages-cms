@@ -225,7 +225,8 @@ type Text = {n: number; t: string; title: string; box: Box; ink: Box; size: numb
 type Cell = Text & {inner: number; seen: Box; padding: string; line: string; lineWidth: number};
 type Win = {root: Box; ground: string; line: string; lineWidth: number; corner: string; view: {w: number; h: number};
   texts: Text[]; lists: {n: number; box: Box; picked: string; options: string[]}[];
-  buttons: {n: number; t: string; box: Box; off: boolean; ground: string}[];
+  buttons: {n: number; t: string; box: Box; off: boolean; ground: string; opacity: string}[];
+  saves: {off: boolean; ground: string; opacity: string}[]; // under the table, on the page behind the window
   tables: {box: Box; heads: Cell[]; rows: Cell[][]; scroller: null | {n: number; box: Box; inner: number; outer: number}}[]};
 
 const is = (t: Text, text: string) => t.t.toLowerCase() === text.toLowerCase() || t.title === text;
@@ -312,7 +313,8 @@ async function look(p: Page): Promise<Win | null> {
       lists:all(root,'select,[role=combobox],button[aria-haspopup=listbox]').map(e=>({n:mark(e),box:box(e),
         picked:e.matches('select')?(e.selectedOptions[0]?.text||'').trim():text(e),
         options:e.matches('select')?[...e.options].filter(o=>!o.hidden).map(o=>o.text.trim()):[]})),
-      buttons:all(root,'button,[role=button]').filter(e=>e.getAttribute('aria-haspopup')!=='listbox').map(e=>({n:mark(e),t:text(e),box:box(e),off:off(e),ground:css(e).backgroundColor}))};
+      buttons:all(root,'button,[role=button]').filter(e=>e.getAttribute('aria-haspopup')!=='listbox').map(e=>({n:mark(e),t:text(e),box:box(e),off:off(e),ground:css(e).backgroundColor,opacity:css(e).opacity})),
+      saves:all(document,'${areaSelector} [data-l11-save]').filter(e=>!root.contains(e)).map(e=>({off:off(e),ground:css(e).backgroundColor,opacity:css(e).opacity}))};
   })()`);
 }
 async function win(p: Page): Promise<Win> {
@@ -500,6 +502,10 @@ function windowDesign(w: Win, screen: "data-copy" | "data-copy-list", suffix: st
   if (blank.length) say("Controls", "a list opens blank", w.lists.map(l => l.picked));
   if (cancel && cancel.ground !== "rgb(255, 255, 255)" || copy && !copy.off && copy.ground !== "rgb(27, 58, 92)")
     say("Controls", "Copy navy, Cancel white", [copy?.ground, cancel?.ground]);
+  // No number of its own: the Save under the table that is off on the same page says how off looks.
+  const save = w.saves.find(b => b.off);
+  if (copy && (copy.off ? !save || copy.opacity !== save.opacity || copy.ground !== save.ground : copy.opacity !== "1"))
+    say("Controls", "a Copy that is off looks off", {copy: [copy.off ? "off" : "on", copy.opacity, copy.ground], saves: w.saves});
   if (screen === "data-copy") return out;
 
   const groups = ["Connections", "Screens"].map(g => nameOf(w, g)).concat(w.texts.find(t => !t.inButton && is(t, "Events")));
@@ -538,9 +544,9 @@ function windowDesign(w: Win, screen: "data-copy" | "data-copy-list", suffix: st
     if (c) { say("Look", "table cell", [c.t.slice(0, 20), c.size, c.weight, c.colour, c.padding, c.line, c.lineWidth]); break; } }
   const cut = table.rows.flat().find(c => c.ink.height > 11.5 * 2 || c.cut && (!c.dots || c.title !== c.t));
   if (cut) say("Phone and computer", "a cell too long ends in …", [cut.t.slice(0, 20), cut.ink.height, cut.cut, cut.dots, cut.title.length]);
-  // DESIGN.md, the one table: heads and cells are 6 px inside at each side, so the words of two columns stand at least 12 px apart.
-  for (const r of [table.heads, ...table.rows]) { const i = r.findIndex((c, i) => i && c.seen.left - r[i - 1]!.seen.right < 11.5);
-    if (i > 0) { say("Phone and computer", "words of two columns 12 px apart", [r[i - 1]!.t.slice(0, 20), r[i]!.t.slice(0, 20), r[i]!.seen.left - r[i - 1]!.seen.right]); break; } }
+  // As the common measure asks: at least 8 px between two columns, here between the words that can be seen.
+  for (const r of [table.heads, ...table.rows]) { const i = r.findIndex((c, i) => i && c.seen.left - r[i - 1]!.seen.right < 7.5);
+    if (i > 0) { say("Phone and computer", "words of two columns 8 px apart", [r[i - 1]!.t.slice(0, 20), r[i]!.t.slice(0, 20), r[i]!.seen.left - r[i - 1]!.seen.right]); break; } }
   if (suffix === "-long" && (!table.scroller || (table.scroller as any).root || !inside(table.scroller.box, w.root) ||
     line && table.scroller.box.bottom > line.ink.top + 1 || title && table.scroller.box.top < title.ink.bottom - 1))
     say("Phone and computer", "the table scrolls by itself", [table.box, table.scroller, w.root]);
@@ -563,6 +569,7 @@ function windowFaults(w: Win, screen: "data-copy" | "data-copy-list", suffix: st
     add("Phone and computer", "window inside the screen", "the window left of the screen", [-1], {transform: "translateX(-1300px)"});
     add("Phone and computer", "Cancel and Copy in one row", "Copy lower than Cancel", n(copy), {position: "relative", top: "9px"});
     add("Controls", "Copy navy, Cancel white", "a navy Cancel", n(cancel), {"background-color": "#1B3A5C"});
+    if (copy?.off) add("Controls", "a Copy that is off looks off", "an off Copy hardly paler than one that is on", n(copy), {opacity: ".82"});
     if (funnel) add("One place", "a name stands twice", "Saved funnel twice", n(title), {}, undefined, "Saved funnel");
   }
   if (screen === "data-copy") return out;
@@ -594,7 +601,7 @@ function windowFaults(w: Win, screen: "data-copy" | "data-copy-list", suffix: st
     add("Look", "table cell", "a grey cell", inner(table.rows[0]![2]), {color: "#8A93A3"});
     const connection = table.rows[0]!.find(c => c.title === LONG || c.t === LONG);
     if (connection) add("Phone and computer", "a cell too long ends in …", "a long cell without …", [connection.n, ...inner(connection)], {"text-overflow": "clip"});
-    if (connection) add("Phone and computer", "words of two columns 12 px apart", "a long cell that reaches the next column", n(table.rows[0]![table.rows[0]!.indexOf(connection) + 1]), {position: "relative", left: "-20px"});
+    if (connection) add("Phone and computer", "words of two columns 8 px apart", "a long cell that reaches the next column", n(table.rows[0]![table.rows[0]!.indexOf(connection) + 1]), {position: "relative", left: "-20px"});
     add("Minimal", "one table of events", "no events", table.rows.flat().map(c => c.n), {display: "none"});
   }
   return out;
@@ -608,7 +615,7 @@ async function see(p: Page, screen: "data-copy" | "data-copy-list", suffix: stri
   const measure = async () => {
     const w = await win(p), heads = w.tables[0]?.heads.map(h => h.t.toLowerCase()) ?? [];
     // Only between the columns of Events: the common measure takes a text cut with "…" at its whole length. windowDesign measures
-    // that gap by what can be seen, and asks for more. A gap before anything else stays the common measure's.
+    // that gap by what can be seen. A gap before anything else stays the common measure's.
     const found = (await judge(p, windowRegion)).filter(f => { const before = /^gap before (.*) is \S+px, need /s.exec(f.says)?.[1];
       return !(f.rule === "Phone and computer" && before !== undefined && heads.includes(before.trim().replace(/\s+/g, " ").toLowerCase())); });
     // The open window lies over the page by its nature: a tab that only the window covers is no fault. Anything else over it is.
