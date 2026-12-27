@@ -613,6 +613,7 @@ export const ROWS_EDIT = String.raw`
           // A newer value that went into the list meanwhile stays.
           area.connectors.forEach(function (item) { if (item.id === connector.id && item[part][key] === held) put(item); });
           put(connector);
+          boxStored.set(control, value);
           control.dispatchEvent(new CustomEvent('l11-stored', { detail: value }));
           listeners.forEach(function (fn) { fn(area); });
           if (control.value.trim() === value) said('Saved.');
@@ -621,7 +622,12 @@ export const ROWS_EDIT = String.raw`
         if (ended(reply) === 'unsure') throw new Error();
         said(reply.status === 412 ? otherWindow : reply.status === 404 ? 'Check the connection.'
           : reply.status === 400 ? key === 'api_version' ? 'Choose a listed option.' : 'Enter endings like @test.com.' : notSaved);
-      }).catch(function () { lostFields.add(mark); said(unsure); });
+      }).catch(function () {
+        lostFields.add(mark);
+        // It may be stored: it stands in the list as not saved, so the page's Save sends it once more.
+        area.connectors.forEach(function (item) { if (item.id === connector.id && item[part][key] === held) put(item); });
+        said(unsure);
+      });
       function put(item) {
         if (value) item[part][key] = value;
         else delete item[part][key];
@@ -646,6 +652,17 @@ export const ROWS_EDIT = String.raw`
       return /^@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9]+$/i.test(ending.trim());
     });
   }
+
+  // Taken back by hand, or stored by its own Save: a box then says what is stored, and nothing is unsaved.
+  var boxStored = new Map();
+  function boxControls() {
+    return Array.from(editor.querySelectorAll('input:not([type=password]),select,textarea')).filter(function (control) { return control.name !== 'product_offer'; });
+  }
+  function boxValue(control) { return control.type === 'checkbox' ? control.checked : control.value.trim(); }
+  save.boxSame = function () {
+    var now = boxControls();
+    return !openNew && now.length === boxStored.size && now.every(function (control) { return boxStored.get(control) === boxValue(control); });
+  };
 
   function edit(draft, choice, isNew) {
     if (openId) closeDialog(editor);
@@ -802,6 +819,7 @@ export const ROWS_EDIT = String.raw`
       else { closeDialog(editor); backTo(draft.id); }
     };
     editor.querySelector('[data-l11-remove]').hidden = isNew;
+    boxStored = new Map(boxControls().map(function (control) { return [control, boxValue(control)]; }));
     openDialog(editor);
     editor.closest('[data-l11-card]').querySelector('[data-l11-edit]').focus({ preventScroll: true });
     if (isNew) editor.closest('[data-l11-card]').scrollIntoView({ block: 'nearest' });

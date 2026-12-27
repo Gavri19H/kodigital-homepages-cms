@@ -336,7 +336,7 @@ export function varPickerScript(searchIds = false, v2 = true): string {
       var query = search.value.trim().toLowerCase();
       list.textContent = '';
       active.groups.forEach(function (group) {
-        if (group.group === 'This moment' && !active.button.closest('[data-l11-plan]${v2 ? ",[data-l11-cell]" : ""}')) return;
+        if (group.group === 'This moment' && !active.button.closest('[data-l11-plan]')) return;
         var groupMatches = group.group.toLowerCase().indexOf(query) !== -1;
         var matches = group.items.filter(function (item) {
 ${v2 ? hiddenAnswerFilter : ""}          if (active.context.newSection && item.id.indexOf('answer:') === 0) return false;
