@@ -6847,11 +6847,13 @@ ${inspectorHost ? DELETE_FUNNEL_SCRIPT : `  function deleteFunnel(pub) {
       if (!variantChanged && !pixelChanged && !botChanged && !priorChanged) { closeFunnelSettings(); return; }
       opened.writing = true;
       body.setAttribute('inert', '');
-      var put = variantChanged ? ${inspectorHost ? "fsSend('PUT', API + '/variants/' + encodeURIComponent(opened.variant), changes, unsure)" : "req('PUT', API + '/variants/' + encodeURIComponent(opened.variant), changes)"}.then(function (res) {
+      var early = variantChanged && botChanged ? fsSend('PATCH', API + '/funnels/' + encodeURIComponent(fsettingsFunnel), { bot_check: nextBot }, unsure).then(function () { return null; }, function (e) { return e; }) : Promise.resolve(null);
+      if (variantChanged) { botChanged = false; }
+      var put = early.then(function (late) { return (variantChanged ? ${inspectorHost ? "fsSend('PUT', API + '/variants/' + encodeURIComponent(opened.variant), changes, unsure)" : "req('PUT', API + '/variants/' + encodeURIComponent(opened.variant), changes)"}.then(function (res) {
         if (!res.ok) { throw new Error(firstFieldError(res.body)); }
         Object.keys(changes).forEach(function (key) { opened.saved[key] = changes[key]; });
         opened.fields = fields;
-      }) : Promise.resolve();
+      }) : Promise.resolve()).then(function () { if (late) { throw late; } }); });
       return put.then(function () {
         if (!pixelChanged && !botChanged && !priorChanged) { return; }
         // Only what changed is sent (JSON drops the undefined ones).
