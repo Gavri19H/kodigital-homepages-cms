@@ -1,5 +1,6 @@
 // T80. The admin router and public worker share the same published quote.
 // Only the card company and the little tree are fixtures.
+import { waitForSectionSaved } from "./helpers/dyn-look-section-save";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { chromium, type Browser, type Page, type Locator, type FrameLocator } from "playwright";
@@ -252,13 +253,12 @@ async function open(width: number, scratch: boolean) {
 }
 type Lab = Awaited<ReturnType<typeof open>>;
 
-// A live section asks who should see the change. Clean saves navigate themselves,
-// while the editor stays on the same page when it has warnings to show.
+// A live section asks who should see the change. Reload explicitly when the response includes warnings.
 async function saveSection(p: Page) {
   await p.locator("#lg-section-save").click();
   const all = p.locator("[data-insp-save-all]:visible");
   await all.waitFor();
-  const loaded = p.waitForEvent("load").then(() => true, () => false);
+  const loaded = waitForSectionSaved(p).then(() => true, () => false);
   const [saved] = await Promise.all([
     p.waitForResponse(r => r.request().method() === "PATCH" && r.url().includes("/leadgen/sections/")),
     all.click(),
@@ -266,7 +266,7 @@ async function saveSection(p: Page) {
   const raw = await saved.text();
   if (!saved.ok()) throw Error("Section save failed " + saved.status() + " " + raw.slice(0, 500));
   if (JSON.parse(raw).problems?.length) await p.reload();
-  else if (!await loaded) throw Error("Section did not reload after Save");
+  else if (!await loaded) throw Error("Section save was not confirmed");
 }
 
 const cards = (view: View) => view.locator("[data-l9-plan]:visible,[data-l9-preview-plan]:visible");

@@ -2453,7 +2453,12 @@ async function refusedPart(lake:Lake,name:keyof typeof refusedTile) {
   if (await page.locator('[data-rail-tab="add"]').getAttribute("aria-selected")!=="true" ||
       !await tile.isVisible() || JSON.stringify(before)!==JSON.stringify(after))
     issues.push({rule:"Add stays open without insertion",before,after,add:await list.innerText()});
-  issues.push(...await review(page,addView));
+  // The shared Words check calls wrapped prose a hint. Only this refusal
+  // has its own two-line allowance, checked for clipping and wrapping above.
+  const blockedBox=name==="blocked" && await reason.count()===1 &&
+    await reason.evaluate((el:any)=>el.matches("[data-card-usage-error][role=status]"));
+  issues.push(...(await review(page,addView)).filter(f=>!(blockedBox && f.rule==="Words" &&
+    f.says==="a hint on 2 lines: "+refusedTile.blocked.slice(0,60))));
   check(!issues.length,"Add refusal "+name,issues);
 }
 
@@ -3679,11 +3684,18 @@ async function normalizedSave(lake:Lake,edit:"name"|"part"|"same ETag") {
     }
     const response=page.waitForResponse(r=>r.request().method()==="PATCH" && new URL(r.url()).pathname===path);
     const loaded=page.waitForEvent("load").then(()=>true,()=>false);
+    const beforeY=lake.width===390 && edit==="name" ? await page.evaluate<number>("window.scrollY") : undefined;
     await page.locator(saveButton).click();
     const reply=await response, payload=reply.request().postDataJSON();
     const content=payload.content_json ?? payload.content;
     const sent=part ? (typeof content==="string" ? JSON.parse(content) : content)?.components[0].props.text : payload.section_name;
     if (await loaded) await waitForUsage(page);
+    // Sample the successful Save before statePicture moves the viewport.
+    if (beforeY!==undefined) {
+      await page.evaluate(stable);
+      const afterY=await page.evaluate<number>("window.scrollY");
+      check(afterY===beforeY,"Save moved the page at 390",{beforeY,afterY});
+    }
     const issues:unknown[]=await statePicture(page,screen);
     issues.push(...await feedbackLine(page,"Saved.",screen));
     const saved=part ? stored(stage,id).components[0].props.text : savedName(stage,id);
@@ -4290,7 +4302,9 @@ async function removedCondition(lake:Lake,moved=false) {
       await save.click();
       await loaded;
       await waitForUsage(page);
-      issues.push(...await statePicture(page,screen+"-retry"),...await feedbackLine(page,"Saved.",screen+"-retry"));
+      issues.push(...await statePicture(page,screen+"-retry"));
+      if (moved && lake.width===390) await page.evaluate("window.scrollTo({top:0,behavior:'instant'})");
+      issues.push(...await feedbackLine(page,"Saved.",screen+"-retry"));
       const selected=row.locator("[data-outline-row]").first();
       if (await selected.getAttribute("aria-pressed")!=="true") await selected.click();
       await frameScreen({...lake,page,id},"canvas-phone");
@@ -4981,11 +4995,12 @@ function creationColumns(stage:Stage,id:string):Obj {
     continue_mode,address_validation_enabled,image_json FROM leadgen_sections WHERE public_id=?`).get(id) as Obj;
   return {...row,content_json:JSON.parse(row.content_json),continue_timing_json:JSON.parse(row.continue_timing_json ?? "null")};
 }
-async function confirmedCreation(page:Page,screen:string,button=page.locator(saveButton)) {
+async function confirmedCreation(page:Page,screen:string,button=page.locator(saveButton),returnToTop=false) {
   const loaded=page.waitForEvent("load").then(()=>true,()=>false);
   await button.click();
   if (await loaded) await waitForUsage(page);
   const issues:unknown[]=await statePicture(page,screen);
+  if (returnToTop) await page.evaluate("window.scrollTo({top:0,behavior:'instant'})");
   issues.push(...await feedbackLine(page,"Saved.",screen));
   if (!await page.locator(saveButton).isDisabled() || await page.getByText("Save not confirmed. Try again.",{exact:true}).isVisible())
     issues.push({rule:"Creation still unsaved",text:await page.locator("body").innerText()});
@@ -5567,7 +5582,7 @@ async function replayParts(lake:Lake,change:"condition"|"border"|"add-condition"
         await when.waitFor({state:"hidden"});
       }
     }
-    issues.push(...await confirmedCreation(page,screen));
+    issues.push(...await confirmedCreation(page,screen,save,lake.width===390 && change==="condition"));
     const rows=byName(stage,name), final=part(stored(stage,id));
     const patch=recoveredCreation(steps,changed);
     if (rows.length!==1 || rows[0]?.public_id!==id || !matches(final,finalOn) ||

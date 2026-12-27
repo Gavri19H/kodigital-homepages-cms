@@ -2029,7 +2029,12 @@ export const module: StudioModule = {
     }
     function renderIssues() {
       var issues = saveOnly.concat(checked.filter(function (issue) {
-        return !saveOnly.some(function (saved) { return saved.field === issue.field && saved.message === issue.message; });
+        return !saveOnly.some(function (saved) {
+          if (saved.message !== issue.message || saved.qid !== issue.qid) return false;
+          // A moved question has a different component path, but the same field within it.
+          return saved.field === issue.field || (issue.qid && rowsById[issue.qid] && rowsById[issue.qid].length === 1 &&
+            saved.field.slice(('content.' + saved.path).length) === issue.field.slice(('content.' + issue.path).length));
+        });
       }));
       // The name can stop Save before a request. Keep the last check alongside its local Fix.
       if (sectionName && sectionName.getAttribute('aria-invalid') === 'true' &&
@@ -2049,8 +2054,9 @@ export const module: StudioModule = {
         if (!rows || rows[0].getAttribute('data-outline-qid') !== issue.qid) rows = issue.qid && rowsById[issue.qid];
         var text = issue.level === 'block' ? 'Check this part.' : issue.choice ? issue.choice + ' — ' + issue.message : issue.message;
         if (!rows) {
-          // The missing name has its line under the bar.
-          if (!issue.fromSave && (issue.field !== 'section_name' || !document.getElementById('lg-section-error'))) messages.push(text);
+          // A fieldless check has its reason in Checks. The missing name has its line under the bar.
+          if (issue.fromSave || (issue.level === 'block' && !issue.field)) return;
+          if (issue.field !== 'section_name' || !document.getElementById('lg-section-error')) messages.push(text);
           return;
         }
         rows.forEach(function (row) {
@@ -2078,8 +2084,15 @@ export const module: StudioModule = {
         return response.json().then(function (body) {
           if (revision !== version) return;
           var fine = response.status === 200 && body.ok === true;
-          if (!fine && (response.status >= 500 || !body.fix_url && !Object.keys(body.fields || {}).length)) throw new Error();
-          checked = fine ? [] : refusalIssues(body, JSON.parse(contentJson));
+          if (!fine && !(response.status >= 400 && response.status < 500)) throw new Error();
+          var next = fine ? [] : refusalIssues(body, JSON.parse(contentJson));
+          if (!fine && !next.length && !body.fix_url) {
+            // A fieldless refusal belongs in Checks once. An empty reply or a server dump isn't a reason.
+            var reason = typeof body.error === 'string' ? body.error.trim() : '';
+            if (!reason || reason.split(/\s+/).length > 12 || /\S{64}/.test(reason)) throw new Error();
+            next.push({ level: 'block', qid: null, message: reason });
+          }
+          checked = next;
           before = [];
           idleText = 'No issues';
           renderIssues();
@@ -2105,7 +2118,12 @@ export const module: StudioModule = {
         if (checked.length) before = checked;
         checked = [];
       }
-      saveOnly = saveOnly.filter(function (issue) { return issue.field !== 'content_json' && issue.field.indexOf('content.') !== 0; });
+      saveOnly = saveOnly.filter(function (issue) {
+        if (issue.field !== 'content_json' && issue.field.indexOf('content.') !== 0) return true;
+        // New sections cannot be rechecked. Keep a refusal while the same part moves unchanged.
+        return !state.public_id && issue.qid && rowsById[issue.qid] &&
+          JSON.stringify(arrangementNode(issue.qid)) === issue.submittedPart;
+      });
       scheduleCheck(state.public_id);
       renderIssues();
       // markDirty emits change before the Studio repaints its structural-only chip.
@@ -2161,6 +2179,7 @@ export const module: StudioModule = {
       saveOnly = [];
       refusalIssues(detail, submitted).forEach(function (issue) {
         issue.fromSave = true;
+        if (!state.public_id && issue.qid) issue.submittedPart = JSON.stringify(partForField(submitted, issue.field).node);
         saveOnly.push(issue);
       });
       renderIssues();
