@@ -3,16 +3,22 @@
 import type { Page } from "playwright";
 import { afterEach, describe, expect, it } from "vitest";
 import { breakIt, judge, noteBreak, picture, type Region } from "./helpers/cms-design";
+import { leadgenPublicRouter } from "../src/public/leadgen/runtime-routes";
+import { ctxCapture } from "./helpers/leadgen-analytics-harness";
 import { settle, toTop } from "./helpers/dyn-t247-pieces";
-import { AMBER, LOST, SECTIONS, WHITE, fail, faults, openFolds, openSection, panel, pickCheckout, rows, rowsWhen, startPay, type Name, type Pay, type Row } from "./helpers/dyn-t247-page";
+import { AMBER, LONG_NAME, LOST, SECTIONS, WHITE, fail, faults, openFolds, openSection, panel, pickCheckout, rows, rowsWhen, startPay, type Name, type Pay, type Row } from "./helpers/dyn-t247-page";
 
+process.env.DESIGN_PICS ??= process.env.HAND_PICTURES;
 const N = JSON.stringify, T = { timeout: 120_000 }, ROOT = ".studio-cell-inspector", GONE = `document.getElementById("t247-put")?.remove()`;
 const js = <X = unknown>(page: Page, code: string) => page.evaluate(code) as Promise<X>;
 let w: Pay | undefined;
 afterEach(async () => { await w?.close(); w = undefined; });
 
 /** OLD LOOKS of the rulings that the shared measure names (T238 and others): by name, never a whole rule. */
-const OLD = [/Loading problems|Account problems|PayPro\b.*\d/, /Unlock/, /Custom \(kept\)/];
+const OLD = [/Loading problems|Account problems|PayPro \(?\d/, /Unlock/, /Custom \(kept\)/];
+
+/** The fold Warnings comes with T238; before it, the lists of messages stand as folds of their own. */
+const WARNINGS = ["Bank errors", "Loading problems", "Account problems", "Price errors", "Busy messages", "PayPro"];
 
 /** What this file reads in the page: the places of the editor, the top bar, the names in the phone, the settings with their fold. */
 const EYES2 = String.raw`window.T247d = (() => {
@@ -56,10 +62,10 @@ const EYES2 = String.raw`window.T247d = (() => {
   const bring = end => { document.activeElement?.blur(); const r = R(); if (end) { const l = q("*", r); l[l.length - 1].scrollIntoView({ block: "end" }); r.scrollTop = r.scrollHeight; } else { r.scrollTop = 0; if (innerWidth < 900) r.scrollIntoView({ block: "start", behavior: "instant" }); }
     const at = unseen(), l = kept(); if (at.length) for (const x of [l[0], l[l.length - 1]]) if (x) { x.name.style.scrollMargin = "60px 0px 24px"; x.name.scrollIntoView({ block: "nearest", behavior: "instant" }); x.name.style.scrollMargin = ""; } return at.length === 0; };
   /** What the rulings leave out, by its place: the fold Warnings (T238) and the settings of Payment methods and After that stay as they are. */
-  const mark = () => { for (const e of R().querySelectorAll("[data-t247-own]")) e.removeAttribute("data-t247-own"); for (const e of R().querySelectorAll("details")) if (/^Warnings/.test(clean(e.querySelector(":scope > summary")?.innerText))) for (const c of e.children) if (!c.matches("summary")) c.setAttribute("data-t247-own", "");
+  const mark = () => { for (const e of R().querySelectorAll("[data-t247-own]")) e.removeAttribute("data-t247-own"); for (const e of R().querySelectorAll("details")) if (/^(Warnings|Bank errors|Loading problems|Account problems|Price errors|Busy messages|PayPro)\b/.test(clean(e.querySelector(":scope > summary")?.innerText).replace(/[▸▾]/g, "").trim())) for (const c of e.children) if (!c.matches("summary")) c.setAttribute("data-t247-own", "");
     for (const n of ["wallet-buttons", "default-payment-method", "card-logos"]) for (const e of R().querySelectorAll('[data-insp-control$="/' + n + '"]')) e.setAttribute("data-t247-own", ""); };
   const folds = () => q("summary", R()).map(e => ({ e, name: clean(e.innerText).replace(/[▸▾]/g, "").trim(), open: e.parentElement.open }));
-  const press = name => { const f = folds().find(f => !f.open && (name === undefined || f.name.replace(/\s*\d+$/, "") === name)); if (f) f.e.click(); return !!f; };
+  const press = name => { const f = folds().find(f => !f.open && (name === undefined || f.name.replace(/\s*\(?\d+\)?$/, "") === name)); if (f) f.e.click(); return !!f; };
   return { q, R, layoutSide, tabs, settings, labels, again, unseen, bring, mark, folds, press, phone, hide, show, covers };
 })()`;
 
@@ -84,7 +90,9 @@ async function drawnNames(): Promise<string[]> {
 }
 async function shared(s: Seen, at: string, region: Region, only?: string) {
   const { page } = w!; await js(page, "T247d.mark()");
-  for (const f of await judge(page, region)) if (!OLD.some(o => o.test(f.says))) s.wrong.push(`${f.rule} | ${f.says}`);
+  // Right by the rulings: the long name in Offer from ends in "…" and stands whole in its title.
+  const long = await js<boolean>(page, `(() => { const e = T247d.q("#l9-source")[0]; return !!e && getComputedStyle(e).textOverflow === "ellipsis" && e.title.includes(${N(LONG_NAME)}); })()`);
+  for (const f of await judge(page, region)) if (long && /^cut off in its box: Offer · The Move/.test(f.says)) continue; else if (!OLD.some(o => o.test(f.says))) s.wrong.push(`${f.rule} | ${f.says}`);
   const breaks: [string, string, string][] = [["Words", "a label of seven words", put("<label class='form-label'>Choose here what the visitor gets first</label>")], ["Controls", "a slider of the browser", put("<input type='range'>")],
     ["Look", "a button in orange", put("<button type='button' style='background:#ff8800!important;color:#fff;border-radius:7px;transition:none!important'>Go</button>")], ["Phone and computer", "a sheet over the words", put("<div style='position:fixed!important;inset:0;z-index:2147483647;background:#fff'>Sheet</div>")],
     ...(region.fits ? [["Minimal", "a block 2,000 px high", put("<div style='width:20px;height:2000px!important;flex:none'>x</div>")] as [string, string, string]] : [])];
@@ -108,12 +116,16 @@ const inPicture = async (s: Seen, at: string, end: boolean) => { const { page, w
   const old = await ask(); if (old.includes("no row is in the picture")) { s.wrong.push(...old.map(x => "Phone and computer | " + x)); return; }
   await own(s, "Phone and computer", at, ask, "the rows pushed out of the window", ...restyle(`${NAMES}.concat(${VALUES})`, "position:relative!important;left:3000px!important"), /in the picture/);
   if (width === 390) await own({ wrong: [], blind: s.blind }, "Phone and computer", at, ask, "the window back at the list, the rows out of the picture", `for (let e = T247d.R(); e; e = e.parentElement) e.scrollTop = 0`, bring, /in the picture/); await js(page, bring); await settle(page); };
-const openNamed = async (s: Seen, names: string[]) => { for (const n of names) { await js(w!.page, `T247d.press(${N(n)})`); await w!.page.waitForTimeout(250); } await openFolds(w!); const f = await js<{ name: string; open: boolean }[]>(w!.page, "T247d.folds().map(({ name, open }) => ({ name, open }))");
-  process.stdout.write(`T247 folds: ${N(f.map(x => x.name + (x.open ? " open" : "")))}\n`); for (const n of names) if (!f.some(x => x.open && x.name.replace(/\s*\d+$/, "") === n)) s.wrong.push(`not open: the fold ${n}`); };
+const openNamed = async (s: Seen, wanted: string[]) => { const there = await js<string[]>(w!.page, "T247d.folds().map(f => f.name)"), names = wanted.flatMap(n => n === "Warnings" && !there.some(x => x.startsWith(n)) ? WARNINGS : [n]);
+  for (const n of names) { await js(w!.page, `T247d.press(${N(n)})`); await w!.page.waitForTimeout(250); } await openFolds(w!); const f = await js<{ name: string; open: boolean }[]>(w!.page, "T247d.folds().map(({ name, open }) => ({ name, open }))");
+  process.stdout.write(`T247 folds: ${N(f.map(x => x.name + (x.open ? " open" : "")))}\n`); for (const n of names) if (!f.some(x => x.open && x.name.replace(/\s*\(?\d+\)?$/, "") === n)) s.wrong.push(`not open: the fold ${n}`); };
 
 const SCREENS: { screen: string; section: Name; lost?: boolean }[] = [{ screen: "checkout-offer-rows", section: "BUY" }, { screen: "checkout-offer-long", section: "LONGBUY" }, { screen: "checkout-offer-auction", section: "MAIN" }, { screen: "checkout-offer-bare", section: "BARE" }, { screen: "checkout-offer-lost", section: "BUY", lost: true }];
 const REGION: Region = { root: ROOT, content: "[data-t247-own], [data-insp-drawing]", panelSpacing: true };
-const start = async (width: number, section: Name, lost?: boolean) => { w = await startPay(width); await w.page.addInitScript(EYES2); if (lost) fail(w, SECTIONS[section].from[0] as "CLUB" | "LONG", "500"); await openSection(w, section); };
+const start = async (width: number, section: Name, lost?: boolean) => { w = await startPay(width); await w.page.addInitScript(EYES2);
+  // The editor's own font: the shop's window turns every address outside the admin away.
+  const env = w.shop.env as any; await w.page.route(url => url.pathname.startsWith("/lg/runtime/"), async route => { const { ctx, promises } = ctxCapture(), res = await leadgenPublicRouter.request(route.request().url(), { headers: route.request().headers() }, { ...env, EDGE_INNER: "1" }, ctx), body = Buffer.from(await res.arrayBuffer()); await Promise.all(promises); await route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body }).catch(() => {}); });
+  if (lost) fail(w, SECTIONS[section].from[0] as "CLUB" | "LONG", "500"); await openSection(w, section); };
 
 for (const width of [390, 1280]) describe(`${width}px`, () => {
   for (const { screen, section, lost } of SCREENS) it(`T247 design ${screen} ${width}`, T, async () => {
