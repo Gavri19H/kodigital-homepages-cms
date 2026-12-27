@@ -1096,7 +1096,8 @@ ${inline ? String.raw`        copyCells(line, [labels[cell.moment], cell.connect
 `}        var picks = cell.needs.map(function (need) { return picker(need, cell.connector${inline ? '' : ', parent'}); }).filter(Boolean);
         rows.push({ cell: cell, picks: picks, issue: append(${inline ? "line, 'td'" : "parent, 'span'"}) });
       });
-${inline ? String.raw`      copyTable.hidden = !rows.length;
+${inline ? String.raw`      copyMatch('screen', 'Hello');
+      copyTable.hidden = !rows.length;
 ` : String.raw`      apply.textContent = 'Copy ' + (rows.length === 1 ? 'this cell' : 'these ' + cellCount(rows.length));
 `}
       function refresh() {
