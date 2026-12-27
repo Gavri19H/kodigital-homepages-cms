@@ -2808,7 +2808,10 @@ function headerProgressClientScript(): string {
       registry.group('theme_progress_sections', {
         populate: function (record) {
           savedSections = record.sections;
-          var ready = !!(savedSections && savedSections.segments && savedSections.segments.length);
+          // In the funnel editor the default step takes these settings too; its own widget stores it with them.
+          var stored = !!(savedSections && savedSections.segments && savedSections.segments.length);
+          var ready = stored || !!progressPanel.querySelector('[data-progress-for]');
+          if (ready && !savedSections) savedSections = {};
           hide.disabled = count.disabled = !ready;
           hide.checked = ready && savedSections.hide_unmapped === true;
           count.checked = ready && savedSections.count_current === true;
@@ -2826,7 +2829,8 @@ function headerProgressClientScript(): string {
           showSegmentOptions(ready && savedSections.look);
         },
         collect: function (record) {
-          if (!record.sections || !savedSections || hide.disabled) return;
+          if (!savedSections || hide.disabled) return;
+          if (!record.sections) record.sections = {};
           put(record.sections, 'hide_unmapped', hide.checked === (savedSections.hide_unmapped === true)
             ? savedSections.hide_unmapped : hide.checked);
           put(record.sections, 'count_current', count.checked === (savedSections.count_current === true)
@@ -2846,6 +2850,7 @@ function headerProgressClientScript(): string {
     }
     function trackControl() {
       // The shared chart track uses the Visuals palette, whose names differ from frame roles.
+      if (!field(${jsonForScriptTag(track)})) return; // the funnel editor has it under Chart colours alone
       var trackSelect = field(${jsonForScriptTag(track)}).querySelector('select');
       var inherit = trackSelect.querySelector('[data-insp-absent]');
       trackSelect.textContent = '';

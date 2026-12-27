@@ -85,11 +85,13 @@ export function hostSave(): string {
 }
 
 /** Standalone hosts share a single Save. Themes puts it in the page header above the preview. */
-export function renderScreenHost(ctx: InspectorContext, entryIds: readonly string[], options: { heading?: string; externalSave?: boolean } = {}): string {
+export function renderScreenHost(ctx: InspectorContext, entryIds: readonly string[], options: { heading?: string; externalSave?: boolean; layoutGroups?: Readonly<Record<string, string>>; panels?: readonly string[] } = {}): string {
+  const nav = Object.keys(options.layoutGroups ?? {}).reduce((html, id) =>
+    html.replace(`data-insp-screen="${id}" aria-pressed="false">${escapeHtml(entryName(id))}<`, `data-insp-lead="${id}">${escapeHtml(entryName(id))} ›<`), renderScreenNav(entryIds));
   return `<div class="lg-insp-host" data-insp-host><div class="builder-head">
-    ${options.heading ?? ""}${renderScreenNav(entryIds)}
+    ${options.heading ?? ""}${nav}
     ${options.externalSave ? "" : `<span class="builder-spacer"></span>${hostSave()}`}
-  </div>${renderInspectorV2(ctx, { entries: entryIds })}</div>`;
+  </div>${renderInspectorV2(ctx, { entries: options.panels ?? entryIds })}</div>`;
 }
 
 // ES5. Runs after the engine client and any records() providers the page registers.

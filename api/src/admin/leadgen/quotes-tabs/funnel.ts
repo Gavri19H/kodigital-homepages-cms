@@ -5521,16 +5521,11 @@ ${inspectorHost ? "    if (themeTableIsCurrent()) { takeThemeReply(detail); }\n 
     panelRow('Activation', '[data-save-activation]', function () {
       return ${publish ? "hasSiteActivationDraft() || " : ""}Array.prototype.some.call(root.querySelectorAll('[data-site-analytics]'), siteAnalyticsEdited);
     }${publish ? ", '', function () { return publishBusy; }" : ""}),
-    // The kinds and the custom styling under Look, Themes; the progress settings beside them.
+    // The kinds and the custom styling under Look, Themes.
     panelRow('Look', '[data-look-save],[data-lg-custom-styling-save]', function () {
       return Array.prototype.some.call(document.querySelectorAll('[data-look-save],[data-lg-custom-styling-save]'), function (save) { return !!save.unsaved && save.unsaved(); });
-    }, 'quote-area:progress', function () { return false; }),
-    // The step names and screens beside the canvas under Templates. The bar's Save stores them too.
-    panelRow('Progress', '[data-dyn-progress-controls]', function () { return progressBlocks('unsaved'); }, '', function () { return progressBlocks('saving'); })
+    }, '', function () { return false; })
   ];
-  function progressBlocks(ask) {
-    return Array.prototype.some.call(document.querySelectorAll('[data-dyn-progress-controls]'), function (block) { return !!block[ask] && block[ask](); });
-  }
   function openPanels() {
     var inspector = window.__LG_INSPECTOR__, drafts = [];
     try { drafts = inspector && inspector.collectOwners ? inspector.collectOwners().concat(inspector.unread ? inspector.unread() : []).map(function (change) { return change.owner; }) : []; } catch (error) { /* inspectorUnsaved() asks then */ }
@@ -5538,7 +5533,7 @@ ${inspectorHost ? "    if (themeTableIsCurrent()) { takeThemeReply(detail); }\n 
   }
   function panelsText(rows) {
     var saving = rows.filter(function (row) { return row.saving(); }), open = rows.filter(function (row) { return saving.indexOf(row) === -1; });
-    return (open.length ? ' Unsaved changes in ' + open.map(function (row) { return row.name; }).join(', ') + '.' + (open.some(function (row) { return row.name !== 'Progress'; }) ? ' They have a Save of their own.' : '') : '') +
+    return (open.length ? ' Unsaved changes in ' + open.map(function (row) { return row.name; }).join(', ') + '.' + ' They have a Save of their own.' : '') +
       saving.map(function (row) { return ' ' + row.name + ' is being saved.'; }).join('');
   }
   // The bar's line names no panel any more that was stored or taken back since. The dot's clock asks.
@@ -5556,8 +5551,8 @@ ${inspectorHost ? "    if (themeTableIsCurrent()) { takeThemeReply(detail); }\n 
   function pageSave(funnelBase) {
     var inspector = window.__LG_INSPECTOR__;
     var press = inspector && !inspector.failed && inspector.notePress ? inspector.notePress() : undefined;
-    var except = ['site', 'section', 'quote-area:connectors', 'quote-area:popups', 'quote-area:progress', 'quote-area:flow'];
-    var labels = { frame: 'Page frame', theme: 'Theme', 'funnel-theme': 'Funnel theme',
+    var except = ['site', 'section', 'quote-area:connectors', 'quote-area:popups', 'quote-area:flow'];
+    var labels = { frame: 'Page frame', 'quote-area:progress': 'Progress', theme: 'Theme', 'funnel-theme': 'Funnel theme',
       'quote-area:check_preferences': 'Check before publishing', 'quote-area:p15-board': 'Name' };
     var failed = [];
     var themeConflict = '';

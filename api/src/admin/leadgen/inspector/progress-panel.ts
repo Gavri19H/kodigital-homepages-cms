@@ -275,8 +275,6 @@ export const PROGRESS_PANEL_SCRIPT = String.raw`(function () {
       if (view.steps) {
         var nameless = view.segments.findIndex(function (step) { return !step.label.trim(); });
         if (nameless !== -1) {
-          view.asked = true;
-          view.segments[nameless].told();
           var error = new Error('Step ' + (nameless + 1) + ' has no name.');
           error.name = 'InspectorSaveError';
           throw error;
@@ -299,10 +297,80 @@ export const PROGRESS_PANEL_SCRIPT = String.raw`(function () {
       }
     }
   });
-  function bare(view) {
-    return view.segments.map(function (step) {
-      var value = {};
-      Object.keys(step).forEach(function (key) { if (key !== 'told') value[key] = step[key]; });
-      return copy(value);
+  function bare(view) { return copy(view.segments); } // the functions on them don't travel
+
+  // Which settings the picked style has. Off: only the Style.
+  function style() {
+    var on = entry.querySelector('[data-insp-control="${STYLE}style"] [data-insp-option][aria-pressed="true"]');
+    return on ? on.getAttribute('data-insp-option') : '';
+  }
+  function paint() {
+    var now = style();
+    entry.toggleAttribute('data-progress-none', now === 'Off');
+    Array.prototype.forEach.call(entry.querySelectorAll('[data-progress-for]'), function (row) {
+      row.toggleAttribute('data-progress-off', row.getAttribute('data-progress-for').split('|').indexOf(now) === -1);
+    });
+    var tab = now === 'Off' && entry.querySelector('[data-insp-tab-btn="Style"][aria-selected="false"]');
+    if (tab) tab.click();
+  }
+  // A closed group that holds something stored opens once for each funnel; after that it stays as the person left it.
+  var opened;
+  function openStored() {
+    var root = document.getElementById('lg-quote-editor'), funnel = root.getAttribute('data-variant-funnel-id');
+    if (opened === funnel || !entry.querySelector('[data-insp-control="${STYLE}style"] [aria-pressed="true"]')) return;
+    opened = funnel;
+    Array.prototype.forEach.call(entry.querySelectorAll('.lg-insp-group:not([data-progress-hide])'), function (box) {
+      if (Array.prototype.some.call(box.querySelectorAll('input[type=number]'), function (input) { return input.value !== ''; }) ||
+        Array.prototype.some.call(box.querySelectorAll('input[type=checkbox]'), function (input) { return input.checked && !input.disabled; })) box.open = true;
     });
   }
+  inspector.on('populate', function () { paint(); openStored(); });
+  inspector.on('changes', paint);
+  // Save asks for a name that is missing, at its box.
+  document.addEventListener('click', function (event) {
+    if (!event.target.closest || !event.target.closest('#lg-variant-save,[data-insp-host-save]')) return;
+    var slot = entry.querySelector('[data-insp-control="${STEPS}"] [data-insp-widget-slot]'), view = slot && slot.progressView;
+    if (!view || !view.steps) return;
+    view.asked = true;
+    view.segments.forEach(function (step, index) {
+      step.told();
+      if (!step.label.trim()) slot.querySelectorAll('.lg-progress-step')[index].open = true;
+    });
+  }, true);
+
+  // The one panel stands beside the canvas while Progress is picked there, else in Settings.
+  var root = entry.closest('[data-insp-root]'), place = home.querySelector('[data-progress-place]'), after = root.nextSibling;
+  var host = root.parentNode, picked = 'progress', leads = ${JSON.stringify(LAYOUT_GROUPS)};
+  function press(selector) { var button = home.querySelector(selector); if (button) button.click(); }
+  inspector.progressSeat = function (leaving) {
+    var layout = !leaving && home.classList.contains('active') && home.getAttribute('data-template-mode') !== 'settings';
+    if (layout && picked === 'progress') {
+      if (inspector.screens.current() !== 'theme-progress') inspector.screens.open('theme-progress');
+      if (root.parentNode !== place) place.appendChild(root);
+      return;
+    }
+    if (root.parentNode === place) host.insertBefore(root, after);
+    if (!layout && !leaving && home.classList.contains('active') && leads[inspector.screens.current()]) {
+      try { inspector.screens.open('theme-colours'); } catch (error) {
+        // A step without its name keeps its panel.
+        if (!error || error.name !== 'InspectorSaveError') throw error;
+        picked = 'progress';
+        press('[data-tplbox-pick="progress"]');
+        press('[data-template-view="layout"]');
+      }
+    }
+  };
+  function lead(id) {
+    press('[data-template-view="layout"]');
+    press('[data-tplbox-pick="' + leads[id] + '"]');
+  }
+  inspector.progressLead = function (id) {
+    if (!leads[id]) return false;
+    lead(id);
+    return true;
+  };
+  home.addEventListener('click', function (event) {
+    var pick = event.target.closest('[data-tplbox-pick]');
+    if (pick) { picked = pick.getAttribute('data-tplbox-pick'); inspector.progressSeat(); }
+  });
+}());`;
