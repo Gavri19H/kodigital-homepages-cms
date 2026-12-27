@@ -1489,7 +1489,8 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
   & [data-insp-form=joined]>button{font:600 10.5px var(--a-font);padding:5px 4px;border:0;border-radius:0;background:white;color:var(--a-muted)}
   & [data-insp-form=joined]>button[aria-pressed=true]{background:var(--a-navy);color:white}
   & p:empty,& .tbl [role=img]:not(:has(+span)){display:none}
-  & >.table-wrapper{container-type:inline-size;max-height:calc(100dvh - 292px);min-height:280px;overflow:auto;border:none;margin:0;padding:0}
+  /* Two pixels of room at the end: wherever the area is cut between two pixels, the table's last line stays whole. */
+  & >.table-wrapper{box-sizing:border-box;container-type:inline-size;max-height:calc(100dvh - 292px);min-height:280px;overflow:auto;border:none;margin:0;padding:0 0 2px}
   & [data-l11-copy] table{border-spacing:0;border-collapse:separate;width:100%;margin:0;table-layout:fixed}
   & [data-l11-copy] table :is(td,th){padding:6px;text-align:left;vertical-align:middle;border:0;border-bottom:1px solid #EEF1F6;background:white;white-space:normal;color:var(--a-ink);font:400 11.5px/1.45 var(--a-font)}
   & [data-l11-copy] table thead th{position:sticky;top:0;z-index:3;font:700 9.5px/1.45 var(--a-font);text-transform:uppercase;letter-spacing:.07em;color:var(--a-faint);padding:5px 6px;border-color:var(--a-line)}
