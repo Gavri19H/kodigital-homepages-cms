@@ -370,7 +370,7 @@ function store(browser: Browser) {
     ]);
     if (!key.ok()) throw Error("Access token was refused");
     await quiet();
-    const warning = (await form.locator('[aria-live]:visible').allInnerTexts()).join(" ");
+    const warning = (await form.locator('[aria-live]:visible, [role=status]:visible').allInnerTexts()).join(" ");
     const grid = p.locator('[data-l11-moment="purchase"]');
     async function purchase() {
       await form.locator("[data-l11-done]").click();
