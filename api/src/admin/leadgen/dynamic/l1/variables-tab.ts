@@ -1,3 +1,4 @@
+import { SAVE_FETCH } from "../../save-fetch";
 import { PRICE_LIST_START } from "../../../../public/leadgen/dynamic/l1/timer-start";
 import { escapeHtml } from "../../../templates/layout";
 import { ENGINE_WAY_SCRIPT } from "../../looks-move/engine-way";
@@ -121,7 +122,36 @@ const l1TabScript = (v2: boolean) => `
   var initialTimerValues;
   var kind;
 
-${ENGINE_WAY_SCRIPT}
+${ENGINE_WAY_SCRIPT}${v2 ? `
+  ${SAVE_FETCH}
+  vars.fetch = saveFetch;
+  var unsure = 'Save not confirmed. Try again.';
+  var lines = {
+    invalid_settings: 'Reload Variables.', invalid_version: 'Reload Variables.', invalid_list: 'Reload Variables.',
+    invalid_samples: 'Reload Variables.', invalid_variable: 'Recreate entry.', invalid_id: 'Recreate entry.',
+    duplicate_id: 'Recreate entry.', too_many_variables: 'Use at most 100 calculations and 20 timers.',
+    invalid_label: 'Use 1\\u201360 characters.', invalid_tree: 'Complete calculation.', calculation_cycle: 'Remove circular reference.',
+    invalid_unit_from: 'Pick unit question.', invalid_start: 'Choose start.', invalid_seconds: 'Use 1\\u2013604800 whole seconds.',
+    invalid_counts_to: 'Choose another value.', invalid_variable_ref: 'Choose another value.', invalid_at_zero: 'Choose ending.',
+    invalid_at_zero_screen: 'Check destination.', unexpected_at_zero_screen: 'Check destination.',
+    too_many_samples: 'Use at most 300 samples.', invalid_sample: 'Check example.', hidden_answer: 'Remove private sample.',
+    variable_in_use: 'Remove uses first.'
+  };
+  function refused(code, result) {
+    result = result || {};
+    var issue = result.issues && result.issues[0] || result;
+    if (code === 404) return 'Reopen funnel.';
+    if (code === 413) return 'Reduce entries.';
+    if (code === 409 && result.fix_url) return 'Move to the new engine first.';
+    if (code === 409 && (result.code === 'stale_revision' || result.code === 'revision_conflict' ||
+        result.error === 'Someone else saved this funnel. Reload to see their changes.' ||
+        result.error === 'Variables changed during this save. Reload the Variables tab and try again.'))
+      return 'Changed in another window. Copy your change, reload, then save again.';
+    if (typeof issue.code !== 'string' || !Object.prototype.hasOwnProperty.call(lines, issue.code)) return 'Not saved. Try again.';
+    vars.issue = issue;
+    return lines[issue.code];
+  }
+  ` : ""}
   function element(tag, text) {
     var el = document.createElement(tag);
     if (text !== undefined) el.textContent = String(text);
@@ -147,7 +177,7 @@ ${ENGINE_WAY_SCRIPT}
       if (method === 'PUT' && savedRevision) init.headers['${VARIABLES_REVISION_HEADER}'] = savedRevision;
       init.body = JSON.stringify(payload);
     }
-    return fetch(base + suffix + query, init);
+    return ${v2 ? 'saveFetch' : 'fetch'}(base + suffix + query, init);
   }
 
   function example(tree) {
@@ -187,7 +217,7 @@ ${ENGINE_WAY_SCRIPT}
     var version = 0;
     var timeout;
     return function update(tree, delay) {
-      var current = ++version;
+${v2 ? "      if (vars.table) prefix = '';\n" : ""}      var current = ++version;
       clearTimeout(timeout);
       if (!tree) {
         output.textContent = prefix + fallback;
@@ -273,7 +303,7 @@ ${ENGINE_WAY_SCRIPT}
     }
     var initial = sampleValue();
     var selected = choiceFor(initial);
-    control.value = selected ? selected.value : initial === undefined ? '' : String(initial);
+${v2 ? "    if (choices.length && !selected) option(control, initial || 'Choose an answer', initial || '');\n" : ""}    control.value = selected ? selected.value : initial === undefined ? '' : String(initial);
     parts.item.appendChild(control);
 ${v2 ? `    // The default typed back where no sample is stored is as stored.
     var byDefault = choiceFor(variable.defaultSample);
@@ -565,7 +595,7 @@ ${v2 ? `    // The default typed back where no sample is stored is as stored.
     vars.data.screens.forEach(function (entry) { option(screen, entry.name + ' first shows', entry.public_id); });
     // A picked trigger instead of a screen: every tap of an "Apply a price list" button starts it again.
     option(screen, ${JSON.stringify(PRICE_LIST_TRIGGER_LABEL)}, ${JSON.stringify(PRICE_LIST_START)});
-    screen.value = timer ? timer.start : '';
+${v2 ? "    if (vars.table && !timer) option(screen, 'Choose a screen', '');\n" : ""}    screen.value = timer ? timer.start : '';
     var length = timer ? timer.seconds : 0;
     minutes.value = String(Math.floor(length / 60));
     seconds.value = String(length % 60);
@@ -617,13 +647,24 @@ ${v2 ? `    // The default typed back where no sample is stored is as stored.
       typedTimer = typedTimer || vars.settings.timers[vars.settings.timers.length - 1];
     }
     if (calc) applyCalc(calc);
-    var savingRevision = revision;
+    var savingRevision = revision;${v2 ? `
+    var draftVersion = vars.draftVersion;
+    vars.issue = null;
+    status.textContent = '';` : ""}
     var submitted = JSON.parse(JSON.stringify(vars.settings));
     saving = true;
     save.disabled = true;
     var way = null;
     request('PUT', '', submitted).then(function (response) {
-      if (response.ok) {
+${v2 ? `      if (response.status !== 200) {
+        if (response.status < 400 || response.status >= 500) return [unsure];
+        return response.json().catch(function () { return null; }).then(function (result) {
+          var message = refused(response.status, result);
+          if (message === 'Move to the new engine first.') way = engineWay(result);
+          return [message];
+        });
+      }
+      return response.json().then(function () {` : "      if (response.ok) {"}
         savedRevision = response.headers.get('${VARIABLES_REVISION_HEADER}') || savedRevision;
         removedRows.forEach(function (removedAt, ref) {
           if (removedAt <= savingRevision) removedRows.delete(ref);
@@ -631,7 +672,10 @@ ${v2 ? `    // The default typed back where no sample is stored is as stored.
         vars.data.settings = submitted;
         cleanRevision = savingRevision;
         typedTimer = null;
-        return [hasCalcEdits() || hasTimerEdits() ? 'Unsaved changes' : 'Saved'];
+${v2 ? `        return [hasCalcEdits() || hasTimerEdits() ? 'Unsaved changes' : 'Saved.'];
+      });
+    }).catch(function () {
+      return [unsure];` : `        return [hasCalcEdits() || hasTimerEdits() ? 'Unsaved changes' : 'Saved'];
       }
       return response.json().then(function (result) {
         if (result.issues && result.issues.length) return result.issues.map(function (issue) { return issue.message; });
@@ -640,9 +684,11 @@ ${v2 ? `    // The default typed back where no sample is stored is as stored.
         return [result.error || 'Could not save variables.'];
       });
     }).catch(function () {
-      return ['Could not save variables.'];
+      return ['Could not save variables.'];`}
     }).then(function (messages) {
-      saving = false;
+      saving = false;${v2 ? `
+      if (vars.finished) vars.finished();
+      if (vars.draftVersion !== draftVersion) { syncSave(); return; }` : ""}
       syncSave();
       if (revision !== savingRevision) return;
       if (typedTimer && timerEditor.hidden) {
@@ -655,7 +701,8 @@ ${v2 ? `    // The default typed back where no sample is stored is as stored.
         if (index) status.appendChild(element('br'));
         status.appendChild(element('span', message));
       });
-      if (way) status.appendChild(way);
+      if (way) status.appendChild(way);${v2 ? `
+      if (vars.issue && vars.locate) vars.locate(vars.issue);` : ""}
     });
   });
 
@@ -671,7 +718,10 @@ ${v2 ? `    // The default typed back where no sample is stored is as stored.
     [newCalc, newTimer].forEach(function (button) { button.disabled = false; });
     syncSave();
   }).catch(function () {
-    status.textContent = 'Could not load variables.';
+    status.textContent = '${v2 ? "Not loaded. Reload the page." : "Could not load variables."}';${v2 ? `
+    vars.data = vars.settings = null;
+    root.setAttribute('data-values-failed', '');
+    Array.from(root.querySelectorAll('input, select, button, textarea')).forEach(function (el) { el.disabled = true; });` : ""}
   });
 })();
 `;

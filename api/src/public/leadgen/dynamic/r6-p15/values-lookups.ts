@@ -47,7 +47,7 @@ export const LOOKUP_EDITORS_SCRIPT = String.raw`
       table.className = 'table';
       var title = numeric ? 'Points for each answer' : 'Answer → words shown';
       table.setAttribute('aria-label', title);
-      add(table, 'caption', title);
+
       var titles = add(table, 'tr');
       add(titles, 'th', 'Answer');
       add(titles, 'th', numeric ? 'Points' : 'Words shown');
@@ -101,12 +101,12 @@ export const LOOKUP_EDITORS_SCRIPT = String.raw`
 
     function wordsEditor(tree) {
       var heading = add(body, 'fieldset');
-      add(heading, 'legend', 'Words for each answer (when chosen)');
+
       var from = labelInput(heading, 'From', 'select');
       var ready = vars.data.ready.filter(function (item) {
         return item.valueType === 'text' && /^ready:(link_|ad_|click_)/.test(item.id);
       });
-      optionsFor(from, offered(tree ? [tree.args[0].var] : []).concat(ready), tree && tree.args[0].var, 'Choose an earlier answer or a word from the link');
+      optionsFor(from, offered(tree ? [tree.args[0].var] : []).concat(ready), tree && tree.args[0].var, 'Choose a value');
       var list = add(heading, 'div');
       var read = mappingTable(list, tree ? tree.lookup.words : {}, sectionChoices(from.value), false);
       from.addEventListener('change', function () {
@@ -146,6 +146,7 @@ export const LOOKUP_EDITORS_SCRIPT = String.raw`
         check.setAttribute('type', 'checkbox');
         check.setAttribute('data-p15-points-question', ref);
         add(label, 'span', source.label);
+        label.appendChild(check);
         check.checked = picked.indexOf(ref) !== -1;
         var holder = add(row, 'div');
         function table() {
