@@ -24,11 +24,11 @@ for (const width of [390, 1280] as const satisfies readonly Width[]) describe(`$
 
   row(2, "NEW, More of the product open", async () => {
     const s = await at("NEW");
-    await s.press("More", s.page.locator("[data-l8-product]").first()).click(); await s.rest();
+    await s.pressable("More", s.page.locator("[data-l8-product]").first()).click(); await s.rest();
     await s.tall("offer-new-more");
     const state = { ...STATE.NEW, need: [...STATE.NEW.need, "remove"] };
     await holds(s, "NEW More", state);
-    await s.press("Add product").click(); await s.press("Add price list").click(); await s.rest();
+    await s.pressable("Add product").click(); await s.pressable("Add price list").click(); await s.rest();
     expect(await s.page.locator("[data-l8-product]:visible").count(), "SET-UP: two products").toBe(2);
     await s.tall("FULLEST-new");
     await holds(s, "NEW fullest", state);
@@ -38,23 +38,23 @@ for (const width of [390, 1280] as const satisfies readonly Width[]) describe(`$
   });
   row(2, "SPLIT, Try a visitor and Used by", async () => {
     const s = await at("SPLIT");
-    await s.press("Try a visitor").click(); await s.rest(); await s.shoot("offer-split-try"); await holds(s, "SPLIT Try a visitor", STATE["SPLIT TRY"]);
-    await s.press("Used by").click(); await s.rest(); await s.shoot("offer-split-used"); await holds(s, "SPLIT Used by", STATE["SPLIT USED"]);
+    await s.pressable("Try a visitor").click(); await s.rest(); await s.shoot("offer-split-try"); await holds(s, "SPLIT Try a visitor", STATE["SPLIT TRY"]);
+    await s.pressable("Used by").click(); await s.rest(); await s.shoot("offer-split-used"); await holds(s, "SPLIT Used by", STATE["SPLIT USED"]);
   });
   row(2, "EDIT, a condition and Advanced open", async () => {
     const s = await at("EDIT"); await s.condition(); await s.advanced();
     await s.shoot("offer-rule-edit-advanced"); await holds(s, "EDIT Advanced", STATE["EDIT CONDITION"]);
-    await s.press("+ or").click(); await s.rest();
+    await s.pressable("+ or").click(); await s.rest();
     expect(await s.page.locator("[role=dialog] button:visible").filter({ hasText: /^\s*×\s*$/ }).count(), "SET-UP: two conditions").toBe(2);
-    await s.press("Save rule").evaluate((e: any) => { for (let up = e; up; up = up.parentElement) if (up.closest("[role=dialog]")) up.scrollTop = up.scrollHeight; });
+    await s.pressable("Save rule").evaluate((e: any) => { for (let up = e; up; up = up.parentElement) if (up.closest("[role=dialog]")) up.scrollTop = up.scrollHeight; });
     await s.shoot("FULLEST-edit"); await holds(s, "EDIT fullest", STATE["EDIT CONDITION"]);
   });
   row(2, "EDIT, Cancel, then Rule and Auction", async () => {
-    const s = await at("EDIT"); await s.press("Cancel", s.page.locator("[role=dialog]")).click();
+    const s = await at("EDIT"); await s.pressable("Cancel", s.page.locator("[role=dialog]")).click();
     await s.page.locator("[role=dialog]:visible").waitFor({ state: "hidden" }); await s.rest(); await holds(s, "EDIT Cancel", STATE.RULES);
-    await s.press("Rule").click(); await s.page.locator("h2:visible").filter({ hasText: /^\s*Rule\b/ }).first().waitFor(); await s.rest();
+    await s.pressable("Rule").click(); await s.page.locator("h2:visible").filter({ hasText: /^\s*Rule\b/ }).first().waitFor(); await s.rest();
     await s.shoot("offer-rules-rule"); await holds(s, "EDIT Rule", STATE.RULE);
-    await s.ownTab("Auction").click(); await s.press("+ New rule").waitFor({ state: "hidden" }); await s.page.locator("h2:visible").filter({ hasText: /^\s*Rule\b/ }).first().waitFor({ state: "hidden" }); await s.rest();
+    await s.ownTab("Auction").click(); await s.pressable("+ New rule").waitFor({ state: "hidden" }); await s.page.locator("h2:visible").filter({ hasText: /^\s*Rule\b/ }).first().waitFor({ state: "hidden" }); await s.rest();
     await s.shoot("offer-rules-auction"); await holds(s, "EDIT Auction", STATE.AUCTION);
   });
 
@@ -99,7 +99,7 @@ for (const width of [390, 1280] as const satisfies readonly Width[]) describe(`$
       }
       if (place === "SPLIT RULES") {
         const old = new Set((await lookAt(s, STATE[place])).map(one => N(one)));
-        await s.press("+ Add condition").evaluate(e => { const { style } = e as unknown as { style: { setProperty(n: string, v: string, i: string): void } };
+        await s.pressable("+ Add condition").evaluate(e => { const { style } = e as unknown as { style: { setProperty(n: string, v: string, i: string): void } };
           style.setProperty("transition", "none", "important"); style.setProperty("translate", "0 7px", "important"); });
         const red = (await lookAt(s, STATE[place])).find(one => one.kind === "apart" && !old.has(N(one)));
         if (red) noteBreak("Look", `SPLIT RULES ${width} + Add condition on Advanced`, told([red])[0]!); else missed.push("apart");

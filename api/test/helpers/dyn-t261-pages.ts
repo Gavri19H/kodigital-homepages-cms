@@ -100,13 +100,13 @@ export class Pages extends Spot {
     await this.page.evaluate("document.activeElement?.blur?.()");
     await paint(this.page); await toTop(this.page.locator("[data-builder]").first());
   }
-  press(name: string | RegExp, at: Page | Locator = this.page): Locator {
+  pressable(name: string | RegExp, at: Page | Locator = this.page): Locator {
     const words = typeof name === "string" ? new RegExp("^\\s*" + name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*$") : name;
     return visible(at.locator("button, a, summary, [role=button], [role=tab]")).filter({ hasText: words }).first();
   }
   /** The page's own tab, never the one of the five with the same name: that one stands higher. */
   ownTab(name: string): Locator { return visible(this.page.locator("[data-builder] :is(a, button, [role=tab])")).filter({ hasText: new RegExp("^\\s*" + name + "\\s*$") }).nth(1); }
-  async advanced() { await this.press("Advanced").click(); await this.rest(); check(await visible(this.page.locator("pre")).count(), "SET-UP: Advanced is open", "no code"); }
+  async advanced() { await this.pressable("Advanced").click(); await this.rest(); check(await visible(this.page.locator("pre")).count(), "SET-UP: Advanced is open", "no code"); }
   /** The whole page on one picture: the window grows, nothing is scrolled. */
   async tall(screen: string) {
     const { page, width } = this, high = width === 390 ? 844 : 900;
@@ -114,7 +114,7 @@ export class Pages extends Spot {
     await page.setViewportSize({ width, height: Math.min(9000, Math.max(high, need)) }); await this.rest();
     try { await this.shoot(screen); } finally { await page.setViewportSize({ width, height: high }); await this.rest(); }
   }
-  async condition() { await this.press("+ Add condition").click(); await this.rest(); }
+  async condition() { await this.pressable("+ Add condition").click(); await this.rest(); }
 }
 
 /** What stands open: the page's own tabs, the picked ones, its name, and the kinds that must be found there. */
