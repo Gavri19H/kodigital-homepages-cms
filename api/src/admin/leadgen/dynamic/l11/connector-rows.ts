@@ -59,7 +59,7 @@ export const ROWS_LIST = String.raw`
   var openNew;
   var keyNames = new Map();
   var checkKeys = false;
-  var unconfirmed = false;
+  var unconfirmed; // Exact body and version of the unanswered area PUT
   var lostFields = new Set(); // field Saves without a proven answer
   var saving; // the page's Save, while it runs
   var offerState;
@@ -572,6 +572,11 @@ export const ROWS_EDIT = String.raw`
     load();
   }
 
+  function matchTag(value) {
+    return crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(value))).then(function (hash) {
+      return '"' + Array.from(new Uint8Array(hash), function (byte) { return ('0' + byte.toString(16)).slice(-2); }).join('') + '"';
+    });
+  }
   // Test email endings and the API version of a stored connection can be saved alone.
   function fieldSave(control, connector, part, key) {
     var row = control.parentNode;
@@ -601,12 +606,12 @@ export const ROWS_EDIT = String.raw`
       var held = listed && listed[part][key];
       var value = control.value.trim();
       if (!lostFields.has(mark) && value === (before || '')) { said('Saved.'); return Promise.resolve(); }
-      return crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(before === undefined ? null : before))).then(function (hash) {
+      return matchTag(before === undefined ? null : before).then(function (tag) {
         var body = {};
         body[key] = value || null;
         return saveFetch('/api/admin/leadgen/dyn/r6-p16/quotes/' + encodeURIComponent(panel.getAttribute('data-quote-public-id')) + '/connectors/' + encodeURIComponent(connector.id), {
           method: 'PATCH', credentials: 'same-origin', body: JSON.stringify(body),
-          headers: { 'Content-Type': 'application/json', 'If-Match': '"' + Array.from(new Uint8Array(hash), function (byte) { return ('0' + byte.toString(16)).slice(-2); }).join('') + '"' }
+          headers: { 'Content-Type': 'application/json', 'If-Match': tag }
         });
       }).then(proven).then(function (reply) {
         if (reply.ok) {

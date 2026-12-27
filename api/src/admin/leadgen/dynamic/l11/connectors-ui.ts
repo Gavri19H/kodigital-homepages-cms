@@ -170,7 +170,7 @@ ${full ? ROWS_SHELL.slice(1) + "\n  " + SAVE_FETCH + "\n" : ""}  var list = find
     })));
   }
   // For the funnel editor's table of panels.
-  save.unsaved = function () { return unconfirmed || lostFields.size > 0 || plainArea(area) !== plainArea(savedArea) || keyWrites.size > 0 || discards.size > 0; };
+  save.unsaved = function () { return !!unconfirmed || lostFields.size > 0 || plainArea(area) !== plainArea(savedArea) || keyWrites.size > 0 || discards.size > 0; };
 
   function confirmFacebookMove(next) {
     function facebook(connector) { return connector.kind === 'facebook'; }
@@ -936,16 +936,25 @@ ${ISSUES_TEXT}${full ? "\n" + ROWS_WORDS : ""}
       ${full ? "planStored();" : "showStatus('Saved');"}
       return;
     }
-    ${full ? String.raw`if (!confirmFacebookMove(submitted)) {
+    ${full ? String.raw`var body = JSON.stringify(submitted);
+    var repeat = unconfirmed && unconfirmed.body === body;
+    if (!repeat && !confirmFacebookMove(submitted)) {
       showStatus('Unsaved changes');
       return;
     }
-    var sentArea = clone(submitted);
+    var version = repeat ? Promise.resolve(unconfirmed.tag) : lostFields.size ? Promise.resolve() : matchTag(savedArea);
     ` : ""}var localIds = submitted.connectors.map(function (connector) { return connector.id; }).filter(function (id) { return freshKeys.has(id); });
     var quote = encodeURIComponent(panel.getAttribute('data-quote-public-id'));
-    var request = ${full ? "saveFetch" : "fetch"}('/api/admin/leadgen/dyn/l11/quotes/' + quote + '/connectors', {
+    var request = ${full ? String.raw`version.then(function (tag) {
+      var headers = { 'Content-Type': 'application/json' };
+      if (tag) headers['If-Match'] = tag;
+      unconfirmed = { body: body, tag: tag };
+      return saveFetch('/api/admin/leadgen/dyn/l11/quotes/' + quote + '/connectors', {
+        method: 'PUT', credentials: 'same-origin', headers: headers, body: body
+      });
+    })` : String.raw`fetch('/api/admin/leadgen/dyn/l11/quotes/' + quote + '/connectors', {
       method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(submitted)
-    });
+    })`};
     // Input, access and missing-quote rejections precede the write. Every other
     // outcome, including a lost response, may already have committed.
     var ownership = request.then(function (response) {
@@ -960,13 +969,14 @@ ${ISSUES_TEXT}${full ? "\n" + ROWS_WORDS : ""}
     return ownership.then(function () { return request; }).then(function (response) {
       ${full ? String.raw`// A cut or foreign answer proves nothing: only the stored list itself does.
       if (response.ok) return response.json().then(function (stored) {
-        if (!stored || !Array.isArray(stored.connectors)) throw new Error();
-        unconfirmed = false;
+        if (!stored || stored.v !== 1 || !Array.isArray(stored.connectors) || !Array.isArray(stored.plan)) throw new Error();
+        unconfirmed = undefined;
         lostFields.clear();
-        savedArea = sentArea;
+        savedArea = stored;
         savedRevision = sentRevision;
         planStored();
       });
+      if (ended(response) === 'refused') unconfirmed = undefined;
       return Promise.resolve(saveEnd(response, submitted)).then(showStatus);` : String.raw`if (response.ok) {
         savedRevision = sentRevision;
         showStatus(savedRevision === revision ? 'Saved' : 'Unsaved changes');
@@ -985,7 +995,7 @@ ${full ? "    newPress();\n    var held = document.activeElement === save;\n" : 
     save.disabled = true;
     showStatus('Saving\u2026');
     ${full ? "saving = " : ""}Promise.resolve().then(saveArea).catch(function () {
-      ${full ? "unconfirmed = true;\n      " : ""}showStatus(${full ? "unsure" : "'Could not save the connectors. Try again.'"});
+      showStatus(${full ? "plainRefusal(unsure)" : "'Could not save the connectors. Try again.'"});
     }).finally(function () {
       ${full ? "saving = undefined;\n      " : ""}save.disabled = false;
 ${full ? "      // Switched off while it ran, the button lost the focus.\n      if (held && save.refusal && document.activeElement === document.body) save.focus({ preventScroll: true });\n" : ""}    });

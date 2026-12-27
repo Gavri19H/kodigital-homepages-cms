@@ -1222,6 +1222,13 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder] #lg-quote-editor .l11-rows [data-l11-foot]>[data-l11-status][data-l11-refused]{order:0;flex:0 1 auto;margin:0!important;padding:0}
 /* On a phone Save settings keeps its place and its refusal stands under it. */
 @media(max-width:640px){
+  /* Keep the normal 82px header and 12px bottom clearance. Only the
+     scrolling table gives way as either Save grows to fit its message. */
+  [data-builder] #lg-quote-editor .lg-qpanel.active[data-fo-hosting=scr-event-plan]:has([data-l11-refused]){
+    display:flex;flex-direction:column;max-height:calc(100dvh - 94px);
+    & :has(.plan-mounted),& .plan-mounted,& .event-plan{display:flex;flex-direction:column;min-height:0}
+    & .builder-head{flex-shrink:0}
+  }
   [data-builder] #lg-quote-editor .lg-insp-host-save:has([data-l11-refused]){display:contents}
   [data-builder] #lg-quote-editor .lg-insp-host-save>p:has([data-l11-refused]){order:1;flex:1 0 100%;text-align:right}
 }
