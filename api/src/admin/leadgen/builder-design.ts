@@ -1490,8 +1490,12 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder] #lg-quote-editor [data-insp-entry=theme-progress] .lg-progress-screens input{margin:0 2px}
 [data-builder] #lg-quote-editor [data-insp-entry=theme-progress] .lg-progress-acts{display:flex;gap:6px;margin-top:8px}
 [data-builder] #lg-quote-editor [data-insp-entry=theme-progress] .lg-progress-acts [data-progress-remove]{margin-left:auto;color:#C0392B}
-[data-builder] #lg-quote-editor [data-insp-entry=theme-progress] .lg-progress-add{padding:3px 5px;border:0;background:none;color:var(--a-navy);font:600 11.5px/1.45 var(--a-font);box-shadow:none}
+[data-builder] #lg-quote-editor [data-insp-entry=theme-progress] .lg-progress-add{padding:4px 0!important;border:0;background:none;color:var(--a-navy);font:600 11.5px/1.45 var(--a-font);box-shadow:none}
 [data-builder] #lg-quote-editor [data-insp-entry=theme-progress] .lg-progress-add+.lg-progress-add{margin-left:auto;color:#2A5D93}
+[data-builder] #lg-quote-editor [data-insp-entry=theme-progress] [data-insp-control]:not(:has(.lg-insp-toggle)):has(>input[type=checkbox]){display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid #EEF1F6}
+[data-builder] #lg-quote-editor [data-insp-entry=theme-progress] [data-insp-control]:has(>input[type=checkbox])>.form-label{margin:0;color:var(--a-ink);font:400 11.5px/1.45 var(--a-font)}
+[data-builder] #lg-quote-editor [data-insp-entry=theme-progress] [data-insp-control]>input[type=number]{display:inline-block;width:96px}
+[data-builder] #lg-quote-editor [data-insp-entry=theme-progress] [data-insp-control]>input[type=number]+.form-help{display:inline;margin:0 0 0 6px}
 [data-builder] #lg-quote-editor [data-insp-entry=theme-progress] .lg-insp-toggle{display:flex;flex-direction:row-reverse;align-items:center;justify-content:space-between;gap:8px;margin:0;padding:6px 0;border-bottom:1px solid #EEF1F6}
 @media(max-width:899px){
  [data-builder] #lg-quote-editor [data-insp-templates-host][data-template-mode=settings]>[data-insp-host]{grid-template-columns:minmax(0,1fr);min-height:0}
