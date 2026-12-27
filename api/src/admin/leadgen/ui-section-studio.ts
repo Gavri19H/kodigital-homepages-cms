@@ -21707,22 +21707,45 @@ ${inspector ? "" : `    badge.style.color = complete ? '#0E7C3A' : '#5A6470';
   }
 ${inspector ? `  // A question under a new save name takes its Offer mappings along at the edit itself, value lists included. The names seen
   // are kept per question: a setting being typed is in the content only for its Undo step, and Undo brings the old name back.
+  function mappingKeysOf(node) {
+    var keys = answerKeysOf(node);
+    // Make records a snapshot too, without a separate box in the inspector.
+    if (node.props && node.props.choice_source === 'vehicle' && isVehicleSourceNode(node) && vehicleAsksOf(node) === 'make') {
+      keys.push({ key: trimStr(node.internal_field) + '_snapshot', answer_type: 'string' });
+    }
+    return keys;
+  }
   function carryRenamedKeys() {
-    var seen = carryRenamedKeys.seen || (carryRenamedKeys.seen = {});
+    var seen = carryRenamedKeys.seen || (carryRenamedKeys.seen = Object.create(null));
     walkTree(state.content.components, 1, function (n) {
-      if (!n || !n.question_id || trimStr(n.internal_field) === '') { return; }
-      var name = trimStr(n.internal_field), was = seen[n.question_id] || (seen[n.question_id] = []), keys = null;
-      if (was.indexOf(name) === -1) { was.push(name); }
-      if (was.length === 1) { return; }
-      state.answer_maps.forEach(function (e) {
-        if (!e || e.question_id !== n.question_id) { return; }
-        keys = keys || answerKeysOf(n).map(function (k) { return k.key; });
-        if (keys.indexOf(e.internal_field) !== -1) { return; }
-        was.some(function (old) {
-          var to = name + e.internal_field.slice(old.length);
-          if (e.internal_field.indexOf(old) !== 0 || keys.indexOf(to) === -1) { return false; }
-          e.internal_field = to;
-          return true;
+      if (!n || !n.question_id) { return; }
+      var name = trimStr(n.internal_field), byPlace = n.type === 'NameFieldsGroup' && !name;
+      if (!name && !byPlace) { return; }
+      var history = seen[n.question_id] || (seen[n.question_id] = []);
+      var keys = null;
+      // Name boxes have independent keys. Other questions share a base and keep their suffixes.
+      var fields = n.props && n.props.fields;
+      var names = byPlace ? (fields && fields.length ? fields : ['first', 'last']) : [name];
+      names.forEach(function (current, place) {
+        current = trimStr(current);
+        if (!current) { return; }
+        var was = history[place] || (history[place] = []);
+        if (was.indexOf(current) === -1) { was.push(current); }
+        if (was.length === 1) { return; }
+        state.answer_maps.forEach(function (e) {
+          if (!e || e.question_id !== n.question_id) { return; }
+          keys = keys || mappingKeysOf(n).map(function (k) { return k.key; });
+          if (keys.indexOf(e.internal_field) !== -1) { return; }
+          if (byPlace) {
+            if (was.indexOf(e.internal_field) !== -1) { e.internal_field = current; }
+            return;
+          }
+          was.some(function (old) {
+            var to = current + e.internal_field.slice(old.length);
+            if (e.internal_field.indexOf(old) !== 0 || keys.indexOf(to) === -1) { return false; }
+            e.internal_field = to;
+            return true;
+          });
         });
       });
     });
@@ -21757,7 +21780,7 @@ ${inspector ? `    carryRenamedKeys();
       e = state.answer_maps[i];
       if (!e) { continue; }
       node = findQuestionByQid(e.question_id);
-      keys = node ? answerKeysOf(node) : [];
+      keys = node ? ${inspector ? "mappingKeysOf" : "answerKeysOf"}(node) : [];
       if (!keys.length || trimStr(e.internal_field) === '') { continue; }
       known = false;
       for (k = 0; k < keys.length; k++) { if (keys[k].key === e.internal_field) { known = true; } }
@@ -22623,6 +22646,7 @@ ${inspector ? `    if (typeof carryRenamedKeys !== 'undefined') { carryRenamedKe
         ref.list[ref.index] = collected.record;
       }
     }
+    if (typeof carryRenamedKeys !== 'undefined') { carryRenamedKeys(); }
     var sectionEdit = pendingSectionEdit();
     if (sectionEdit && !sendSectionDraft) { sectionProvider.write(sectionEdit.record, sectionEdit.paths); }
     var dynFields = inspectorSectionColumns(sectionEdit);` : dyn ? "\n    var dynFields = collectDynGroups(selectedNode());" : ""}${inspector ? "" : `

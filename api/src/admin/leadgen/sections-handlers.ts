@@ -999,6 +999,7 @@ async function missingDestinations(db: D1Database, content: LeadgenSectionConten
 // Both create and PATCH validate the whole submitted graph before any writes.
 async function prepareSave(
   c: AdminContext, body: Record<string, unknown>, stored: StoredSectionMappings = { answerMaps: [], availableOffers: [] },
+  existing?: LeadgenSectionRow,
 ): Promise<SaveOutcome> {
   ensureDynamicRegistered();
   const { errors, value, problems } = validateSection(body);
@@ -1014,6 +1015,7 @@ async function prepareSave(
   }
 
   const matched = matchAnswerMaps((body.answer_maps ?? []) as Record<string, unknown>[], parsed.edges, stored);
+  const nameNow = existing && matched.maps.length ? currentAnswerKey(parseComponents(existing.content_json), value.content) : null;
   const previouslyMapped = new Set(stored.answerMaps.map(row => row.offer_id));
   const previouslySelected = new Set(stored.availableOffers.filter(row => row.selected).map(row => row.offer_id));
   const offerIds = new Set(parsed.selectedOfferIds);
@@ -1026,12 +1028,14 @@ async function prepareSave(
   const offerSchemas = await loadOfferSchemas(c.env.DB, [...offerIds]);
   const retainedPausedMaps = new Set<number>();
   const warnedOffers = new Set<number>();
-  for (const [index, { input, previous }] of matched.maps.entries()) {
+  for (const [index, map] of matched.maps.entries()) {
+    const { input, previous } = map;
+    map.carriedKey = nameNow && previous ? nameNow(previous, input) : null;
     // The same stored row must still connect the same answer and destination.
     // Reusing its id for a different binding is a new mapping.
     if (previous && offerSchemas.get(input.offer_id)?.status === "paused" &&
         input.offer_id === previous.offer_id && input.offer_payload_field_path === previous.offer_payload_field_path &&
-        input.question_id === previous.question_id && input.internal_field === previous.internal_field) {
+        input.question_id === previous.question_id && (input.internal_field === previous.internal_field || input.internal_field === map.carriedKey)) {
       retainedPausedMaps.add(index);
       warnedOffers.add(input.offer_id);
       problems.push(pausedOfferWarning(`answer_maps[${index}].offer_id`));
@@ -1414,7 +1418,7 @@ function authoredMapInput(raw: Record<string, unknown>, edge: LeadgenAnswerMapEd
 
 function matchAnswerMaps(raw: Record<string, unknown>[], edges: LeadgenAnswerMapEdge[], stored: StoredSectionMappings) {
   const maps = edges.map((edge, i) => ({
-    edge, raw: raw[i]!, input: authoredMapInput(raw[i]!, edge), previous: undefined as AnswerMapRowWithSendAs | undefined,
+    edge, carriedKey: null as string | null, raw: raw[i]!, input: authoredMapInput(raw[i]!, edge), previous: undefined as AnswerMapRowWithSendAs | undefined,
   }));
   const remaining = new Map(stored.answerMaps.map(row => [row, storedAnswerMapAsInput(row)]));
   function match(test: (map: typeof maps[number], row: AnswerMapRowWithSendAs, input: LeadgenAnswerMapEdge) => boolean) {
@@ -1463,25 +1467,31 @@ function availableOfferAfterEdit(
   };
 }
 
-/** The save name a stored partner row has after this save, when the row as sent names an answer its question doesn't save;
- *  null = leave it as sent. A renamed question takes its rows along, and an editor opened before the rename can't bring the
- *  old name back. A row that did not fit its question before this save either stays as stored, and Checks shows it. */
+/** Recognize the same binding whether the editor sent its old or new key.
+ * A different valid key is an explicit change. Keep stale editors from restoring obsolete keys. */
 function currentAnswerKey(before: LeadgenSectionContent, after: LeadgenSectionContent) {
   const questions = (content: LeadgenSectionContent) => {
     const claims = collectAnswerKeyClaims(content.components);
     return new Map(flattenComponents(content.components).flatMap(node => typeof node.question_id !== "string" ? [] : [[node.question_id, {
-      name: node.internal_field, keys: new Set(answerFieldsOf(node, foreignAnswerKeysIn(claims, node)).map(spec => spec.field)),
+      name: node.internal_field, byPlace: node.type === "NameFieldsGroup" && !node.internal_field,
+      keys: answerFieldsOf(node, foreignAnswerKeysIn(claims, node)).map(spec => spec.field),
     }] as const]));
   };
   const old = questions(before), now = questions(after);
   return (row: Pick<LeadgenAnswerMapEdge, "question_id" | "internal_field">, sent: LeadgenAnswerMapEdge): string | null => {
     const was = old.get(row.question_id), is = now.get(row.question_id);
-    if (!is || sent.question_id !== row.question_id || is.keys.has(sent.internal_field)) return null;
-    if (is.keys.has(row.internal_field)) return row.internal_field;
-    if (!was?.name || !is.name || was.name === is.name || !was.keys.has(row.internal_field)) return null;
-    // One question can save several answers under its name: size_min, address_zip, make_snapshot.
-    const next = row.internal_field.startsWith(was.name) ? is.name + row.internal_field.slice(was.name.length) : "";
-    return is.keys.has(next) ? next : null;
+    if (!is || sent.question_id !== row.question_id) return null;
+    const valid = is.keys.includes(sent.internal_field);
+    if (is.keys.includes(row.internal_field)) return valid ? null : row.internal_field;
+    if (!was || !was.keys.includes(row.internal_field)) return null;
+    let next: string | undefined;
+    if (was.byPlace && is.byPlace) {
+      next = is.keys[was.keys.indexOf(row.internal_field)];
+    } else if (was.name && is.name && was.name !== is.name && row.internal_field.startsWith(was.name)) {
+      // One question can save several answers under its name: size_min, address_zip, make_snapshot.
+      next = is.name + row.internal_field.slice(was.name.length);
+    }
+    return next && is.keys.includes(next) && (!valid || sent.internal_field === next) ? next : null;
   };
 }
 
@@ -1495,9 +1505,7 @@ async function patchMappingStatements(
   const touchedOffers = new Set(removed.map(row => row.offer_id));
   const finalMaps: OfferMapStatus[] = [];
   const contentChanged = value.content_json !== section.content_json;
-  const nameNow = maps.length ? currentAnswerKey(parseComponents(section.content_json), value.content) : null;
-  for (const { edge, input, previous } of maps) {
-    const name = nameNow && previous ? nameNow(previous, input) : null;
+  for (const { edge, input, previous, carriedKey: name } of maps) {
     if (name === null || !previous) continue;
     edge.internal_field = name;
     input.internal_field = previous.internal_field; // not an edit of its own
@@ -1642,7 +1650,7 @@ async function prepareSectionPatch(c: AdminContext, checkOnly = false) {
   if (body["subheadline_text"] === null) merged["subheadline_text"] = null;
   await writeLooksThrough(c, existing, merged, c.req.header("X-Lg-Look-Read-Back") === "1", stale);
 
-  const prepared = await prepareSave(c, merged, stored);
+  const prepared = await prepareSave(c, merged, stored, existing);
   if ("errors" in prepared) return stale ? sectionChanged(c) : c.json({ error: "Validation failed", fields: prepared.errors }, 400);
   const patch = { existing, body, stored, merged, prepared, guardParts, stale };
   // A stale PATCH can only acknowledge a no-op. It cannot proceed to a write.
