@@ -4938,7 +4938,17 @@ async function putVariant(c: AdminContext, placement?: LibraryPlacement): Promis
     const oldPages = placement?.oldPages ?? await loadVariantPages(c.env.DB, variant.id);
     const raw = body["pages"];
     const ifMatch = c.req.header("If-Match");
+    const pagesOnly = Object.keys(body).every(key => key === "pages" || key === "clear_all");
     if (!placement && !pageTagMatches(ifMatch, oldPages)) {
+      // A structural save replaces page and slot ids. Acknowledge only the
+      // exact ordered plan in this snapshot, without even writing preflight.
+      if (pagesOnly && c.req.header("X-Board-Retry") === "1" && Array.isArray(raw) &&
+          raw.length === oldPages.length && oldPages.every((page, i) => {
+            const sent = raw[i];
+            return isRecord(sent) && sent.name === page.name && sameStoredSlots(sent.slots, page.slots);
+          })) {
+        return c.json({ pages: oldPages.map(pageToApi) });
+      }
       return c.json({ error: "The pages changed. Reload the board and try again." }, 412);
     }
     const names = JSON.stringify(Object.fromEntries(oldPages.filter(p => p.id > 0).map(p => [p.public_id, p.name])));
@@ -4946,7 +4956,6 @@ async function putVariant(c: AdminContext, placement?: LibraryPlacement): Promis
 
     // Page names are author labels (0042_leadgen_pages.sql:21). With the
     // same placements, one rename needs one row update and no public change.
-    const pagesOnly = Object.keys(body).every(key => key === "pages" || key === "clear_all");
     const edits = pagesOnly ? pageNameEdits(raw, oldPages) : null;
     if (edits !== null) {
       if (edits.size > 0) {
