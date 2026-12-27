@@ -85,8 +85,11 @@ it("fits every rendered preview action, including Retry", async () => {
     expect(overlay.querySelector("[data-studio-topbar]"), "the overlay stands outside the bar").toBeNull();
     const actions = [["▶ Preview", true], ["Refresh", true], ["New tab", true], ["Both", false], ["Phone", false], ["Desktop", false],
       ["↻ Replay", false], ["Retry", false]] as const;
+    const previewControls = document.querySelector(".studio-preview-controls")!;
+    expect(previewControls, "Preview controls").toBeTruthy();
     for (const [text, inBar] of actions) {
-      const [found, ...more] = named(text, text === "Retry" ? document : inBar ? bar : overlay), action = found!;
+      const [found, ...more] = named(text, text === "Retry" ? previewControls : inBar ? bar : overlay), action = found!;
+      if (text === "Retry") expect(action, "Preview owns Retry").toBe(previewControls.querySelector("[data-preview-retry]"));
       expect(action, text + (inBar ? " in the bar" : " in the overlay")).toBeTruthy();
       expect(more, text + " stands once").toEqual([]);
       expectFit(action);

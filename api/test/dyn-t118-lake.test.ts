@@ -497,7 +497,8 @@ for (const width of [390, 1280] as const) describe(width + "px", () => {
     it(`T118.2 row 4 — Design Words section-layers ${width} confirmed Save with ${edit}`,()=>normalizedSave(lake,edit),20_000);
   for (const mode of ["repeat","simultaneous","invalid"] as const)
     it(`T118.2 row 4 — section creation handler ${mode} public id`,()=>createRequests(lake.stage,mode),15_000);
-  for (const mode of ["committed","offline","edited","slow","missing-etag"] as const)
+  for (const mode of ["committed","offline","edited","slow","missing-etag","twice","live",
+      "read-offline","read-503","read-incomplete","different-record","patch-lost"] as const)
     it(`T118.2 row 4 — Design Words section-layers ${width} new section answer lost ${mode}`,
       ()=>lostCreation(lake,mode),25_000);
   for (const field of ["plain","display_mode","continue_timing","subheadline_text"] as const)
@@ -506,7 +507,7 @@ for (const width of [390, 1280] as const) describe(width + "px", () => {
   for (const mode of ["lost","conflict","usage"] as const)
     it(`T118.2 row 4 — Design Words section-layers ${width} typed during creation then ${mode==="usage" ? "usage Retry and Archive" : "PATCH "+mode}`,
       ()=>creationGuard(lake,mode),30_000);
-  for (const change of ["condition","border","unchanged"] as const)
+  for (const change of ["condition","add-condition","border","add-border","unchanged"] as const)
     it(`T118.2 row 4 — Design Words section-layers ${width} lost creation replay ${change}`,
       ()=>replayParts(lake,change),30_000);
   for (const source of ["Used in","Add"] as const)
@@ -2986,6 +2987,17 @@ async function usageCount(lake:Lake,scenario:0|1|2|"parent"|"refresh") {
     if (names.some(name=>!detail.includes(name))) issues.push({rule:"Words missing funnel",names,detail});
     const more=list.locator(menuAction).filter({hasText:/^\s*Usage & locks\s*›\s*$/,visible:true});
     issues.push(...await menuSpacing(page,more,screen+" Usage & locks ›"));
+    if (width===1280 && (!count || await list.locator("b + button:visible").count())) {
+      const gap=async()=>{
+        const heading=await list.locator("b").filter({hasText:/^No locks$/i}).boundingBox();
+        const button=await more.boundingBox();
+        if (heading && button && heading.y<button.y+button.height && button.y<heading.y+heading.height &&
+            Math.abs(button.x-heading.x-heading.width-6)<.1) return [];
+        return ["Look expected 6 px between No locks and Usage & locks "+JSON.stringify({heading,button})];
+      };
+      issues.push(...await plant(page,more,"Look",screen+" remove space after No locks",
+        {css:"position:relative;left:-6px"},gap));
+    }
     issues.push(...await usageReview(page));
     issues.push(...await usageWords(page,chip,count,list));
     // The count must follow the list's fresh read, including when the
@@ -3716,8 +3728,8 @@ async function createRequests(stage:Stage,mode:"repeat"|"simultaneous"|"invalid"
     "Same id returns the original section and revision exactly once",{public_id,results,rows,tag});
 }
 
-async function fillNewSection(page:Page,name:string,title:string) {
-  await page.goto(SECTIONS+"/new");
+async function fillNewSection(page:Page,name:string,title:string,query="") {
+  await page.goto(SECTIONS+"/new"+query);
   const heading=page.locator("#lg-section-headline");
   if (!await heading.isVisible()) await page.locator(selectors.section).first().click();
   if (!await heading.isVisible()) await page.locator('[data-insp-entry="section-settings"] [data-insp-tab-btn="Content"]').click();
@@ -3729,85 +3741,185 @@ async function fillNewSection(page:Page,name:string,title:string) {
   return heading;
 }
 
-async function lostCreation(lake:Lake,mode:"committed"|"offline"|"edited"|"slow"|"missing-etag") {
-  const {stage}=lake, {page}=await privateEditor(lake,"new");
-  const title="Along the lake", finalTitle=mode==="edited" ? "Around the lake" : title;
-  const name="Inlet "+mode, screen="section-layers-create-"+mode;
-  const commit=mode==="committed" || mode==="edited" || mode==="missing-etag";
-  const attempts:Obj[]=[], statuses:number[]=[];
+type CreationLoss="committed"|"offline"|"edited"|"slow"|"missing-etag"|"twice"|"live"|
+  "read-offline"|"read-503"|"read-incomplete"|"different-record"|"patch-lost";
+type CreationStep={op:"POST"|"PATCH"|"read"|"usage";id:string;sent?:Obj;match?:string;status?:number;tag?:string|null;lost?:boolean};
+
+// Observe only this document's section requests. A GET caused by a successful
+// redirect must never serve as evidence that Save read the section first.
+async function creationTraffic(page:Page,stage:Stage,mode:CreationLoss|"plain") {
+  const steps:CreationStep[]=[];
+  let id="", active=true, readFault=mode.startsWith("read-"), lostPatch=mode==="patch-lost";
   let release!:()=>void, reached!:()=>void, pending:Promise<void>|undefined;
   const hold=new Promise<void>(resolve=>{release=resolve;});
   const inserting=new Promise<void>(resolve=>{reached=resolve;});
+  page.on("request",req=>{
+    if (req.isNavigationRequest() && req.frame()===page.mainFrame()) active=false;
+  });
+  await page.route(url=>url.pathname===createPath || !!id &&
+    (url.pathname===sectionPath(id) || url.pathname===sectionPath(id)+"/usage"),async route=>{
+    const req=route.request(), url=new URL(req.url()), method=req.method();
+    if (!active || url.pathname===createPath && method!=="POST") return route.fallback();
+    const first=!id;
+    const sent=method==="GET" ? undefined : JSON.parse(req.postData()!);
+    if (first) id=sent.public_id;
+    const op=method==="GET" ? url.pathname.endsWith("/usage") ? "usage" : "read" : method;
+    if (op!=="read" && op!=="usage" && op!=="POST" && op!=="PATCH") return route.fallback();
+    const step:CreationStep={op,id:op==="POST" ? sent.public_id : id,sent,match:req.headers()["if-match"]};
+    steps.push(step);
+    const cut=()=>{step.lost=true;return route.abort("failed");};
+    if (first && (mode==="offline" || mode==="twice" || mode==="different-record")) return cut();
+    if (op==="read" && readFault) {
+      readFault=false;
+      if (mode==="read-offline") return cut();
+      step.status=mode==="read-503" ? 503 : 200;
+      return route.fulfill({status:step.status,json:step.status===503 ? {error:serverWords} : {public_id:id}});
+    }
+    const send=async(body=req.postData())=>{
+      const reply=await stage.ask(url.pathname+url.search,{method,headers:req.headers(),body});
+      step.status=reply.status;
+      step.tag=reply.headers.get("etag");
+      return reply;
+    };
+    if (first && mode==="slow") {
+      stage.hook.gate=async({sql})=>{
+        if (!/INSERT\s+(?:OR\s+\w+\s+)?INTO\s+leadgen_sections\b/i.test(sql)) return;
+        stage.hook.gate=null;
+        reached();
+        await hold;
+      };
+      pending=send().then(async r=>{await r.arrayBuffer();});
+      await Promise.race([inserting,pending]);
+      return cut();
+    }
+    if (op==="POST" && mode==="different-record") {
+      // Another insert wins between the 404 and the repeated create.
+      // Its response supplies a real stored baseline and revision.
+      const prior=await send(JSON.stringify({...sent,headline_text:"Earlier title"}));
+      await prior.arrayBuffer();
+    }
+    const reply=await send();
+    const body=Buffer.from(await reply.arrayBuffer()), headers=Object.fromEntries(reply.headers);
+    if (op==="POST") {
+      if (mode==="slow") {release();await pending;}
+      if (first && mode==="missing-etag") delete headers.etag;
+      else if ((first && mode!=="plain") || (mode==="twice" && !first)) return cut();
+    }
+    if (op==="PATCH" && lostPatch) {lostPatch=false;return cut();}
+    await route.fulfill({status:reply.status,headers,body});
+  });
+  return {steps,close:async()=>{release();stage.hook.gate=null;await pending;}};
+}
+
+function recoveredCreation(steps:CreationStep[],changed:boolean) {
+  const [creation,read]=steps;
+  const usage=steps.find(s=>s.op==="usage");
+  const writes=steps.slice(1).filter(s=>s.op==="POST" || s.op==="PATCH");
+  const patch=writes[0];
+  check(creation?.op==="POST" && read?.op==="read" && read.id===creation.id && read.status===200 &&
+    !!read.tag && usage?.status===200 && steps.indexOf(usage)>1 &&
+    (changed ? writes.length===1 && patch?.op==="PATCH" && steps.indexOf(patch)>steps.indexOf(usage) &&
+      patch.status===200 && patch.match===read.tag : writes.length===0),
+    "Read the stored id and usage before saving only the changed draft",steps);
+  return patch?.sent;
+}
+
+async function lostCreation(lake:Lake,mode:CreationLoss) {
+  const {stage}=lake, {page}=await privateEditor(lake,"new");
+  const title="Along the lake", failedRead=mode.startsWith("read-");
+  const changed=mode==="edited" || mode==="live" || failedRead || mode==="patch-lost";
+  const finalTitle=changed ? "Around the lake" : title;
+  const name="Inlet "+mode, screen="section-layers-create-"+mode;
+  const missing=mode==="offline" || mode==="twice" || mode==="slow" || mode==="different-record";
+  const save=page.locator(saveButton), issues:unknown[]=[];
+  let traffic:Awaited<ReturnType<typeof creationTraffic>>|undefined;
   try {
     if (mode==="committed") await page.clock.setFixedTime(new Date(Date.now()+3600_000));
     const heading=await fillNewSection(page,name,title);
-    await page.route(url=>url.pathname===createPath,async route=>{
-      const req=route.request();
-      if (req.method()!=="POST") return route.fallback();
-      const index=attempts.push(req.postDataJSON())-1;
-      const send=async()=>{
-        const reply=await stage.ask(createPath,{method:"POST",headers:req.headers(),body:req.postData()});
-        statuses[index]=reply.status;
-        return reply;
-      };
-      if (!index) {
-        if (mode==="missing-etag") {
-          const reply=await send();
-          const headers=Object.fromEntries(reply.headers);
-          delete headers.etag;
-          return route.fulfill({status:reply.status,headers,body:Buffer.from(await reply.arrayBuffer())});
-        }
-        if (commit) await (await send()).arrayBuffer();
-        if (mode==="slow") {
-          stage.hook.gate=async({sql})=>{
-            if (!/INSERT\s+(?:OR\s+\w+\s+)?INTO\s+leadgen_sections\b/i.test(sql)) return;
-            stage.hook.gate=null;
-            reached();
-            await hold;
-          };
-          pending=send().then(async r=>{await r.arrayBuffer();});
-          await Promise.race([inserting,pending]);
-        }
-        return route.abort("failed");
-      }
-      const reply=await send();
-      // The retry wins the insertion race. Let the first handler finish
-      // with that same row before reporting success to the editor.
-      release();
-      await pending;
-      const headers=Object.fromEntries(reply.headers);
-      await route.fulfill({status:reply.status,headers,body:Buffer.from(await reply.arrayBuffer())});
-    });
-    await page.locator(saveButton).click();
-    const message="Save not confirmed. Try again.";
-    await page.getByText(message,{exact:true}).first().waitFor();
-    const issues:unknown[]=await statePicture(page,screen);
-    issues.push(...await feedbackLine(page,message,screen));
+    traffic=await creationTraffic(page,stage,mode);
+    const {steps}=traffic;
+    const unsure=async(phase:string,expected:string)=>{
+      const message="Save not confirmed. Try again.";
+      await save.click();
+      await page.getByText(message,{exact:true}).first().waitFor();
+      await save.and(page.locator(":enabled")).waitFor();
+      issues.push(...await statePicture(page,phase),...await feedbackLine(page,message,phase),...await refusalWords(page,message,phase));
+      check(await page.locator(nameField).inputValue()===name && await heading.inputValue()===expected &&
+        await save.isEnabled(),"Create keeps the editable draft",{steps,expected,issues});
+    };
+    await unsure(screen,title);
     const first=byName(stage,name);
-    check(first.length===(commit ? 1 : 0) && attempts.length===1 && await page.locator(nameField).inputValue()===name &&
-      await heading.inputValue()===title && await page.locator(saveButton).isEnabled(),"Create keeps draft",{first,statuses,attempts,issues});
-    if (mode==="edited") {
+    check(first.length===(missing ? 0 : 1) && (missing || steps[0]?.status===201 &&
+      first[0]?.public_id===steps[0]?.id && first[0]?.headline_text===title),
+      "State before recovering creation",{first,steps});
+    if (changed) {
       await heading.fill(finalTitle);
       await heading.press("Tab");
     }
-    const loaded=page.waitForEvent("load").then(()=>true,()=>false);
-    await page.locator(saveButton).click();
-    if (await loaded) await waitForUsage(page);
-    await page.getByText("Saved.",{exact:true}).first().waitFor({timeout:1500}).catch(()=>{});
-    issues.push(...await statePicture(page,screen+"-retry"),...await feedbackLine(page,"Saved.",screen+"-retry"));
-    const all=byName(stage,name), id=attempts[0]?.public_id;
-    const patches=page.sent.filter(w=>w.method==="PATCH" && w.path===sectionPath(id));
-    if (typeof id!=="string" || !isPublicId("section",id) || attempts.map(a=>a.public_id).join()!==[id,id].join() ||
-        statuses[1]!== (commit ? 200 : 201) || commit && statuses[0]!==201 || mode==="slow" && statuses[0]!==200 ||
-        all.length!==1 || all[0]!.public_id!==id || all[0]!.headline_text!==finalTitle ||
-        mode==="edited" && !patches.some(w=>w.status===200 && JSON.parse(w.body).headline_text===finalTitle) ||
-        !page.url().includes("/sections/"+id+"/edit") || !await page.locator(saveButton).isDisabled())
-      issues.push({rule:"Retry must reuse the id and store the last title once",first,all,statuses,attempts,patches,url:page.url()});
+    if (mode==="live") {
+      const q=await stage.send("POST","/quotes",{quote_name:"Inlet walk",funnel_name:"Inlet route",activity:"Sample",
+        verticals:["Sample"],status:"active"});
+      const funnel=q.funnels[0], move="/dyn/looks-move/"+funnel.public_id;
+      await stage.pages(funnel.variants[0].public_id,[steps[0]!.id]);
+      const {token}=await stage.send("GET",move+"/compare");
+      await stage.send("POST",move,{token});
+      stage.link("inlet",q.public_id ?? q.quote.public_id,"inlet");
+      await save.click();
+      const all=page.locator("[data-insp-save-all]");
+      await all.waitFor({timeout:4000}).catch(()=>{});
+      await picture(page,screen+"-question");
+      const rows=byName(stage,name);
+      check(await all.isVisible() && rows[0]?.headline_text===title && steps[1]?.op==="read" &&
+        steps.some(s=>s.op==="usage" && s.status===200) && !steps.slice(1).some(s=>s.op==="POST" || s.op==="PATCH"),
+        "Live creation must ask before any write",{steps,rows,body:await page.locator("body").innerText()});
+      issues.push(...await liveMessage(page,"Inlet route",screen));
+      issues.push(...await confirmedCreation(page,screen+"-all",all));
+    } else {
+      if (mode==="twice" || failedRead || mode==="patch-lost") {
+        await unsure(screen+"-again",finalTitle);
+        const rows=byName(stage,name);
+        check(rows.length===1 && rows[0]?.public_id===steps[0]?.id && rows[0]?.headline_text===(mode==="patch-lost" ? finalTitle : title),
+          "Stored section after second uncertain answer",{steps,rows});
+        if (failedRead) check(steps[1]?.op==="read" && !steps.slice(1).some(s=>s.op==="POST" || s.op==="PATCH"),
+          "Failed recovery read must not write",steps);
+      }
+      issues.push(...await confirmedCreation(page,screen+"-retry"));
+    }
+    const all=byName(stage,name), id=steps[0]?.id;
+    check(id && isPublicId("section",id) && all.length===1 && all[0]?.public_id===id &&
+      all[0]?.headline_text===finalTitle && page.url().includes("/sections/"+id+"/edit") &&
+      await heading.inputValue()===finalTitle && !await save.isEnabled(),
+      "One stored section with the final title",{all,steps,url:page.url(),issues});
+    if (missing) {
+      const [,read,created]=steps;
+      check(read?.op==="read" && read.status===404 && created?.op==="POST" && created.id===id &&
+        created.status===(mode==="different-record" ? 200 : 201) && created.tag && created.sent?.headline_text===title &&
+        (mode!=="slow" || steps[0]?.status===200),"Only a 404 permits creating the same id again",steps);
+      if (mode==="twice") {
+        check(created.lost,"Second creation reply cut after storage",steps);
+        recoveredCreation(steps.slice(2),false);
+      } else if (mode==="different-record") {
+        const usage=steps.find(s=>s.op==="usage");
+        const writes=steps.slice(3).filter(s=>s.op==="POST" || s.op==="PATCH");
+        const correction=writes[0];
+        check(usage?.status===200 && writes.length===1 && correction?.op==="PATCH" &&
+          steps.indexOf(correction)>steps.indexOf(usage) && correction.match===created.tag &&
+          correction.status===200 && correction.sent?.headline_text===title,
+          "Adopt the winning record and correct the headline after usage",steps);
+      }
+    } else {
+      const recovered=failedRead ? [steps[0]!,...steps.slice(2)] : steps;
+      const sent=recoveredCreation(recovered,changed);
+      if (sent && sent.headline_text!==finalTitle) issues.push({rule:"Correct the stored headline",steps});
+      if (mode==="patch-lost") {
+        const patch=steps.findIndex(s=>s.op==="PATCH");
+        check(steps[patch]?.lost && steps[patch+1]?.op==="read" && steps[patch+1]?.status===200,
+          "Recover the lost correction by reading it back",steps);
+      }
+    }
     check(!issues.length,"Lost creation",issues);
   } finally {
-    release();
-    stage.hook.gate=null;
-    await pending;
+    await traffic?.close();
     await page.context().close();
   }
 }
@@ -4851,9 +4963,9 @@ function creationColumns(stage:Stage,id:string):Obj {
     continue_mode,address_validation_enabled,image_json FROM leadgen_sections WHERE public_id=?`).get(id) as Obj;
   return {...row,content_json:JSON.parse(row.content_json),continue_timing_json:JSON.parse(row.continue_timing_json ?? "null")};
 }
-async function confirmedCreation(page:Page,screen:string) {
+async function confirmedCreation(page:Page,screen:string,button=page.locator(saveButton)) {
   const loaded=page.waitForEvent("load").then(()=>true,()=>false);
-  await page.locator(saveButton).click();
+  await button.click();
   if (await loaded) await waitForUsage(page);
   const issues:unknown[]=await statePicture(page,screen);
   issues.push(...await feedbackLine(page,"Saved.",screen));
@@ -4875,22 +4987,10 @@ async function creationDefaults(lake:Lake,field:CreationField) {
       {type:"QuestionHeadline",question_id:"q_bound_headline",bind:"section_headline"},
       {type:"Subheadline",question_id:"q_bound_subheadline",bind:"section_subheadline"}
     ]},continue_mode:"button",address_validation_enabled:0,image_json:null};
-  const posts:{sent:Obj;status:number;tag:string|null}[]=[], patches:{sent:Obj;match?:string;status:number}[]=[];
   try {
     await fillNewSection(page,name,title);
     if (!plain) await changeCreationField(page,field,false);
-    await page.route(url=>url.pathname===createPath || url.pathname===sectionPath(posts[0]?.sent.public_id),async route=>{
-      const req=route.request(), method=req.method();
-      if (method!=="POST" && method!=="PATCH") return route.fallback();
-      const path=new URL(req.url()).pathname;
-      const reply=await stage.ask(path,{method,headers:req.headers(),body:req.postData()});
-      const body=Buffer.from(await reply.arrayBuffer());
-      if (method==="POST") {
-        posts.push({sent:JSON.parse(req.postData()!),status:reply.status,tag:reply.headers.get("etag")});
-        if (!plain && posts.length===1) return route.abort("failed");
-      } else patches.push({sent:req.postDataJSON(),match:req.headers()["if-match"],status:reply.status});
-      await route.fulfill({status:reply.status,headers:Object.fromEntries(reply.headers),body});
-    });
+    const {steps}=await creationTraffic(page,stage,plain ? "plain" : "committed");
     if (!plain) {
       const failed=page.waitForEvent("requestfailed",{predicate:r=>r.method()==="POST" && new URL(r.url()).pathname===createPath});
       await page.locator(saveButton).click();
@@ -4898,29 +4998,28 @@ async function creationDefaults(lake:Lake,field:CreationField) {
       const message="Save not confirmed. Try again.";
       await page.getByText(message,{exact:true}).first().waitFor();
       issues.push(...await statePicture(page,screen+"-lost"),...await feedbackLine(page,message,screen+"-lost"));
-      const first=posts[0]!;
-      check(first.status===201,"First creation stored before losing reply",posts);
-      const original=creationColumns(stage,first.sent.public_id);
+      const first=steps[0]!;
+      check(first.status===201,"First creation stored before losing reply",steps);
+      const original=creationColumns(stage,first.id);
       const changed=field==="display_mode" ? original.display_mode==="popup" :
         field==="continue_timing" ? original.continue_timing_json?.mode==="timer" : original.subheadline_text==="First light";
-      check(changed && await page.locator(saveButton).isEnabled(),"Initial creation value",{field,original,posts});
+      check(changed && await page.locator(saveButton).isEnabled(),"Initial creation value",{field,original,steps});
       await changeCreationField(page,field,true);
     }
     issues.push(...await confirmedCreation(page,screen));
-    const id=posts[0]?.sent.public_id, last=posts.at(-1)?.sent;
-    check(id && last && posts[0]?.status===201,"Create request",posts);
+    const create=steps[0], id=create?.id, sent=create?.sent;
+    check(id && sent && create.status===201 && create.tag,"Create request",steps);
     const stored=creationColumns(stage,id), rows=byName(stage,name);
-    const missing=posts.flatMap(({sent},i)=>Object.entries(defaults)
-      .filter(([key,v])=>!(key in sent) || ((i>0 || key!==field) && !isDeepStrictEqual(sent[key],v)))
-      .map(([key])=>({attempt:i+1,key})));
-    if (missing.length || posts.some(p=>!p.sent.content_json) || rows.length!==1 || rows[0]?.public_id!==id ||
-        posts.length!==(plain ? 1 : 2) || posts.some(p=>p.sent.public_id!==id || !p.tag) ||
+    const missing=Object.entries(defaults).filter(([key,v])=>!(key in sent) || key!==field && !isDeepStrictEqual(sent[key],v));
+    if (missing.length || !sent.content_json || rows.length!==1 || rows[0]?.public_id!==id ||
         !page.url().includes("/sections/"+id+"/edit") || !isDeepStrictEqual(stored,baseline))
-      issues.push({rule:"Complete creation with unchanged default storage",field,missing,posts,rows,baseline,stored});
-    if (plain ? patches.length!==0 : posts[1]?.status!==200 || posts[1]?.tag!==posts[0]?.tag ||
-        patches.length!==1 || patches[0]?.status!==200 || patches[0]?.match!==posts[1]?.tag ||
-        patches[0]?.sent[field]!==defaults[field])
-      issues.push({rule:"Restore the cleared field once with the replay revision",field,posts,patches});
+      issues.push({rule:"Complete creation with unchanged default storage",field,missing,steps,rows,baseline,stored});
+    if (plain) {
+      if (steps.some(s=>s.op==="PATCH")) issues.push({rule:"Plain creation needs no correction",steps});
+    } else {
+      const patch=recoveredCreation(steps,true);
+      if (patch?.[field]!==defaults[field]) issues.push({rule:"Restore the cleared field with the read revision",field,steps});
+    }
     check(!issues.length,"New section "+field,issues);
   } finally { await page.context().close(); }
 }
@@ -4935,7 +5034,9 @@ async function creationGuard(lake:Lake,mode:"lost"|"conflict"|"usage") {
   const held=new Promise<void>(resolve=>{release=resolve;});
   const ready=new Promise<{id:string;status:number;tag:string|null}>(resolve=>{received=resolve;});
   try {
-    await fillNewSection(page,name,"On the lake");
+    await fillNewSection(page,name,"On the lake","?inspector=2&from=lake");
+    const query=new URL(page.url()).search;
+    const historySize=await page.evaluate(()=>(globalThis as any).history.length);
     const save=page.locator(saveButton), field=page.locator(nameField);
     if (mode==="usage") {
       const more=page.locator(selectors.more);
@@ -4979,13 +5080,44 @@ async function creationGuard(lake:Lake,mode:"lost"|"conflict"|"usage") {
       return !win.document.body.inert && win.document.querySelector(selector)?.disabled===false;
     },saveButton);
     let navigated=await reloaded();
+    const checkAddress=async()=>{
+      const {href,size}=await page.evaluate(()=>{
+        const win=globalThis as any;
+        return {href:win.location.href as string,size:win.history.length as number};
+      });
+      const address=new URL(href);
+      return address.pathname===new URL(editSection(id)).pathname && address.search===query && size===historySize
+        ? [] : ["Saved section must replace the New address and keep its query "+
+            JSON.stringify({id,query,href,historySize,size})];
+    };
+    const addressIssues=await checkAddress();
+    issues.push(...addressIssues);
+    if (mode==="usage" && !addressIssues.length) {
+      const original=page.url();
+      const replace=(href:string)=>page.evaluate(url=>{
+        const win=globalThis as any;
+        win.history.replaceState(win.history.state,"",url);
+      },href);
+      try {
+        await replace(editSection(id));
+        const [red]=await checkAddress();
+        if (red) noteBreak("Controls",screen+" "+lake.width+" drop the section query",red);
+        else issues.push("Controls missed missing query on the saved section");
+      } finally { await replace(original); }
+    }
     check(!navigated && await field.inputValue()===draft && savedName(stage,id)===name,
       "Typing survives the creation response",{first,navigated,draft:await field.inputValue(),stored:savedName(stage,id)});
     if (mode==="usage") {
       await createdControls(page,stage,id,screen,draft,issues);
+      const storedAddress=page.url();
       check(!await reloaded() && savedName(stage,id)===name && await field.inputValue()===draft &&
         await save.isEnabled() && !page.sent.some(w=>w.method==="PATCH" && w.path===path) && !issues.length,
         "Created section controls preserve pending edit",{issues,writes:page.sent,stored:savedName(stage,id),draft:await field.inputValue()});
+      await page.reload();
+      await waitForUsage(page);
+      check(new URL(page.url()).pathname===new URL(editSection(id)).pathname &&
+        new URL(page.url()).search===query && await field.inputValue()===name && await save.isDisabled(),
+        "Reload opens the saved section",{storedAddress,url:page.url(),name,shown:await field.inputValue()});
       return;
     }
     if (mode==="conflict") {
@@ -5032,8 +5164,8 @@ async function creationGuard(lake:Lake,mode:"lost"|"conflict"|"usage") {
           !page.url().includes("/sections/"+id+"/edit") || await field.inputValue()!==draft)
         issues.push({rule:"Recover the committed PATCH on the first retry",attempts,matches,read,url:page.url()});
     }
-    const posts=page.sent.filter(w=>w.method==="POST" && w.path===createPath);
-    if (posts.length!==1) issues.push({rule:"Create once",posts});
+    const records=[name,draft,otherName].flatMap(label=>byName(stage,label));
+    if (records.length!==1 || records[0]?.public_id!==id) issues.push({rule:"Create once",records});
     check(!issues.length,"New section revision "+mode,issues);
   } finally {
     release();
@@ -5119,8 +5251,9 @@ async function createdControls(page:Tab,stage:Stage,id:string,screen:string,draf
   const message="Usage not loaded. Try again.";
   const status=page.locator("[data-studio-status]");
   const storedStatus=creationColumns(stage,id).status;
-  const retry=page.getByRole("button",{name:"Retry",exact:true}).filter({visible:true});
-  await page.getByText(message,{exact:true}).first().waitFor({timeout:3500}).catch(()=>{});
+  const failure=page.locator("[data-usage-failure]");
+  const retry=failure.getByRole("button",{name:"Retry",exact:true}).filter({visible:true});
+  await failure.waitFor({timeout:3500}).catch(()=>{});
   issues.push(...await statePicture(page,screen+"-failure"),...await feedbackLine(page,message,screen),
     ...await refusalWords(page,message,screen));
   const statusCheck=async()=>{
@@ -5139,7 +5272,7 @@ async function createdControls(page:Tab,stage:Stage,id:string,screen:string,draf
     if (!reply) issues.push("Controls Retry did not load this section's usage");
     await waitForUsage(page);
     await page.evaluate(stable);
-    if (await retry.count() || await page.getByText(message,{exact:true}).first().isVisible())
+    if (await retry.count() || await failure.isVisible() || await page.getByText(message,{exact:true}).first().isVisible())
       issues.push("Words usage failure remained after Retry");
   }
   const {list,chip,pressUsage,dismiss}=usageControls(page);
@@ -5240,10 +5373,20 @@ async function scrollThroughRedraws(lake:Lake,device:"mobile"|"desktop") {
     if (await toggle.getAttribute("aria-pressed")!=="true") await toggle.click();
     await page.locator(selectors.phone+'[data-device="'+device+'"]').waitFor();
     await page.waitForFunction(({phone,frame})=>{
-      const doc=(globalThis as any).document, port=doc.querySelector(phone);
+      const win=globalThis as any, doc=win.document, port=doc.querySelector(phone);
       const images=doc.querySelector(frame)?.contentDocument?.querySelectorAll('[data-question-id="tall"] img');
-      return images?.length>=4 && [...images].every(img=>img.complete && img.naturalWidth) &&
-        port.scrollHeight>port.clientHeight+50;
+      if (images?.length!==4 || ![...images].every(img=>img.complete && img.naturalWidth && img.offsetHeight) ||
+          port.scrollHeight<=port.clientHeight+50) {
+        win.lakePictures=null;
+        return false;
+      }
+      const geometry=JSON.stringify([port.scrollHeight,...[...images].map(img=>img.getBoundingClientRect().toJSON())]);
+      const last=win.lakePictures;
+      if (!last || geometry!==last.geometry || [...images].some((img,i)=>img!==last.nodes[i])) {
+        win.lakePictures={geometry,nodes:[...images],since:win.performance.now()};
+        return false;
+      }
+      return win.performance.now()-last.since>=500;
     },{phone:selectors.phone,frame:selectors.frame});
     const center=async(locator:Locator)=>{
       await locator.evaluate((e:any)=>e.scrollIntoView({block:"center",behavior:"instant"}));
@@ -5294,10 +5437,12 @@ async function scrollThroughRedraws(lake:Lake,device:"mobile"|"desktop") {
   } finally { await page.context().close(); }
 }
 
-async function replayParts(lake:Lake,change:"condition"|"border"|"unchanged") {
+async function replayParts(lake:Lake,change:"condition"|"border"|"add-condition"|"add-border"|"unchanged") {
   const {stage}=lake, {page}=await privateEditor(lake,"new");
   const screen="section-layers-create-part-"+change, name="Lake replay "+change;
-  const card=change==="border", remove=change!=="unchanged", issues:unknown[]=[];
+  const card=change.endsWith("border"), addSetting=change.startsWith("add-");
+  const changed=change!=="unchanged", initial=!addSetting, finalOn=addSetting || !changed;
+  const issues:unknown[]=[];
   const save=page.locator(saveButton);
   const entry=(kind:string)=>page.locator('[data-insp-entry="part-'+kind+'"]:visible').first();
   const add=async(kind:string)=>{
@@ -5339,31 +5484,33 @@ async function replayParts(lake:Lake,change:"condition"|"border"|"unchanged") {
     else await border.locator('[data-insp-option="'+label+'"]:visible').click();
     await page.evaluate(stable);
   };
-  const posts:Obj[]=[], patches:Obj[]=[];
+  const addCondition=async()=>{
+    await entry("text").locator('[data-insp-tab-btn="Show when"]').click();
+    const rules=entry("text").locator('[data-insp-tab="Show when"]:visible');
+    await rules.getByRole("button",{name:"+ Condition",exact:true}).click();
+    await rules.getByLabel("Depends on field",{exact:true}).selectOption({label:"Town"});
+    await rules.getByLabel("Condition operator",{exact:true}).selectOption({label:"is"});
+    const value=rules.getByLabel("Condition value",{exact:true}).filter({visible:true});
+    await value.fill("Bath");
+    await value.press("Tab");
+  };
   try {
     await fillNewSection(page,name,"Near the lake");
     let key:string;
     if (card) {
       key=await add("card");
-      await setBorder("Brand");
+      if (initial) await setBorder("Brand");
     } else {
       await add("free-text");
       await fill("part-free-text/content/question-label","Town");
       await fill("part-free-text/action/save-the-answer-as","town");
       key=await add("text");
       await fill("part-text/content/text","Local");
-      await entry("text").locator('[data-insp-tab-btn="Show when"]').click();
-      const rules=entry("text").locator('[data-insp-tab="Show when"]:visible');
-      await rules.getByRole("button",{name:"+ Condition",exact:true}).click();
-      await rules.getByLabel("Depends on field",{exact:true}).selectOption({label:"Town"});
-      await rules.getByLabel("Condition operator",{exact:true}).selectOption({label:"is"});
-      const value=rules.getByLabel("Condition value",{exact:true}).filter({visible:true});
-      await value.fill("Bath");
-      await value.press("Tab");
+      if (initial) await addCondition();
     }
     const row=page.locator('[data-outline-qid="'+key+'"]');
     const when=row.locator("[data-outline-badge]").filter({hasText:/when/i});
-    if (!card) await when.waitFor();
+    if (!card && initial) await when.waitFor();
     const part=(raw:Obj|string)=>((typeof raw==="string" ? JSON.parse(raw) : raw).components as Obj[])
       .find(p=>p.question_id===key);
     const matches=(node:Obj|undefined,on:boolean)=>{
@@ -5372,30 +5519,22 @@ async function replayParts(lake:Lake,change:"condition"|"border"|"unchanged") {
       const rule=node.conditional?.conditions?.[0] ?? node.conditional;
       return node.props?.text==="Local" && (on ? rule?.when==="town" && rule.op==="eq" && rule.value==="Bath" : node.conditional==null);
     };
-    await page.route(url=>url.pathname===createPath || url.pathname===sectionPath(posts[0]?.id),async route=>{
-      const req=route.request(), method=req.method();
-      if (method!=="POST" && method!=="PATCH") return route.fallback();
-      const result=await stage.ask(new URL(req.url()).pathname,{method,headers:req.headers(),body:req.postData()});
-      const body=Buffer.from(await result.arrayBuffer()), data=req.postDataJSON();
-      const record={id:data.public_id,status:result.status,tag:result.headers.get("etag"),match:req.headers()["if-match"],
-        part:data.content_json && part(data.content_json)};
-      if (method==="POST") {
-        posts.push(record);
-        if (posts.length===1 && result.status===201) return route.abort("failed");
-      } else patches.push(record);
-      await route.fulfill({status:result.status,headers:Object.fromEntries(result.headers),body});
-    });
+    const {steps}=await creationTraffic(page,stage,"committed");
     await save.click();
     const message="Save not confirmed. Try again.";
     await page.getByText(message,{exact:true}).first().waitFor({timeout:4000}).catch(()=>{});
-    const id=posts[0]?.id;
-    check(id && posts[0]?.status===201 && matches(posts[0]?.part,true) && matches(part(stored(stage,id)),true),
-      "First creation stores the setting before the reply is lost",{posts,visible:await page.locator("body").innerText()});
+    const id=steps[0]?.id;
+    check(id && steps[0]?.status===201 && matches(part(steps[0].sent!.content_json),initial) &&
+      matches(part(stored(stage,id)),initial),"First creation before the reply is lost",
+      {steps,visible:await page.locator("body").innerText()});
     issues.push(...await statePicture(page,screen+"-lost"),...await feedbackLine(page,message,screen+"-lost"));
-    if (remove) {
+    if (changed) {
       await row.locator("[data-outline-row]").first().click();
-      if (card) await setBorder("Card colour");
-      else {
+      if (card) await setBorder(addSetting ? "Brand" : "Card colour");
+      else if (addSetting) {
+        await addCondition();
+        await when.waitFor();
+      } else {
         await entry("text").locator('[data-insp-tab-btn="Show when"]').click();
         await entry("text").getByRole("button",{name:/^Remove(?: rule| condition)?$/i}).first().click();
         await when.waitFor({state:"hidden"});
@@ -5403,11 +5542,11 @@ async function replayParts(lake:Lake,change:"condition"|"border"|"unchanged") {
     }
     issues.push(...await confirmedCreation(page,screen));
     const rows=byName(stage,name), final=part(stored(stage,id));
-    if (posts.length!==2 || posts[1]?.id!==id || posts[1]?.status!==200 || !posts[1]?.tag ||
-        !matches(posts[1]?.part,!remove) || rows.length!==1 || rows[0]?.public_id!==id || !matches(final,!remove) ||
-        !page.url().includes("/sections/"+id+"/edit") || remove && !patches.length ||
-        patches.some(p=>p.status!==200 || p.match!==posts[1]?.tag || !matches(p.part,!remove)))
-      issues.push({rule:"Replay saves current part once with the returned revision",rows,posts,patches,final,url:page.url()});
+    const patch=recoveredCreation(steps,changed);
+    if (rows.length!==1 || rows[0]?.public_id!==id || !matches(final,finalOn) ||
+        !page.url().includes("/sections/"+id+"/edit") ||
+        changed && (!patch?.content_json || !matches(part(patch.content_json),finalOn)))
+      issues.push({rule:"Save current part with the read revision",rows,steps,final,url:page.url()});
     await page.reload();
     await waitForUsage(page);
     await row.waitFor();
@@ -5416,10 +5555,10 @@ async function replayParts(lake:Lake,change:"condition"|"border"|"unchanged") {
       await openBorder();
       const picked=await border.locator('[aria-pressed=true],option:checked').evaluateAll((els:any[])=>els.map(el=>
         el.getAttribute("data-insp-option") || el.textContent || "") as string[]);
-      if (!picked.some(label=>label.trim()==="Card colour")) issues.push({rule:"Card border after reload",picked});
-    } else if (await when.isVisible()!==!remove) issues.push({rule:"Local after reload",row:await row.innerText()});
+      if (!picked.some(label=>label.trim()===(finalOn ? "Brand" : "Card colour"))) issues.push({rule:"Card border after reload",picked});
+    } else if (await when.isVisible()!==finalOn) issues.push({rule:"Local after reload",row:await row.innerText()});
     const reloaded=part(stored(stage,id));
-    if (!matches(reloaded,!remove)) issues.push({rule:"Stored part after reload",reloaded});
+    if (!matches(reloaded,finalOn)) issues.push({rule:"Stored part after reload",reloaded});
     issues.push(...await statePicture(page,screen+"-reloaded"));
     check(!issues.length,"Lost creation "+change,issues);
   } finally { await page.context().close(); }
