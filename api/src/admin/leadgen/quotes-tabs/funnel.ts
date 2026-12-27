@@ -5362,8 +5362,8 @@ ${inspectorHost ? `    if (el.hasAttribute('data-footer-social-add')) { addSocia
           confirm: 'Turn off', cancel: 'Cancel'
         }).then(function (yes) {
         if (!yes || ${publish ? "publishBusy" : "el.disabled"} || saveWaits()) { return; }${publish ? "\n        publishBusy = true;" : ""}${publish && inspectorHost ? `
-        // Turned off now: a Save nobody confirmed must never be repeated after it.
-        if (site.unsure) { site.unsure = null; siteLine(site, ''); }` : ""}
+        // Turned off now: a Save nobody confirmed must never be repeated after it. Its line stays until the answer is sure.
+        site.unsure = null;` : ""}
         // P8-6 N8 class sweep: third fire-and-forget reload. Its sibling (the
         // PUT above) reports both outcomes; this DELETE reported neither, so a
         // refused deactivation looked exactly like a successful one - on the
@@ -5382,7 +5382,7 @@ ${inspectorHost ? `    if (el.hasAttribute('data-footer-social-add')) { addSocia
             return;
           }
           // The browser may ask about unsaved edits and stay on this page: it shows the site as off then too.
-          el.disabled = false;${publish && inspectorHost ? "\n          if (site.sentOn) { site.sentOn = null; siteLine(site, ''); }" : ""}${publish ? `
+          el.disabled = false;${publish && inspectorHost ? "\n          site.sentOn = null;\n          var line = site.row.querySelector('[data-site-line]');\n          if (line && line.textContent === 'Save not confirmed. Try again.') { siteLine(site, ''); }" : ""}${publish ? `
           publishBusy = false;
           publishSites[siteId].toggle.checked = false;
           acceptSiteActivation(siteId, { enabled: false, slug: publishSites[siteId].slug, preview_url: publishSites[siteId].link.getAttribute('href') });
