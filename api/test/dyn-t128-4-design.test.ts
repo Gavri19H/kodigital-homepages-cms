@@ -37,8 +37,6 @@ const breaks = (root: string): [Rule, string, string][] => [
   ["Look", "a button in orange", put(root, "<button type='button' style='background:#ff8800;color:#fff;border-radius:7px'>Go</button>")], ["Phone and computer", "a sheet over the words", put(root, "<div style='position:fixed;inset:0;z-index:2147483647;background:#fff'>Sheet</div>")],
   ["Minimal", "a block 2,000 px high", put(root, "<div style='width:20px;height:2000px;flex:none'>x</div>")],
 ];
-/** The one exception against the shared measure, as in T125: the red of a refusal and of Delete. */
-const right = (says: string) => /^words in #a3302a: /.test(says) && (Object.values(L) as string[]).some(l => l.startsWith(says.slice(18)) || says === "words in #a3302a: Delete");
 
 interface Seen { found: Partial<Record<Rule, string[]>>; blind: string[]; line: string[] }
 const kept = new Map<string, Promise<Seen>>(), worlds: World[] = [];
@@ -61,7 +59,7 @@ async function look(s: Screen, width: number): Promise<Seen> {
       const cut: string[] = []; if (p === "rail") for (const n of w.names()) if (await js<boolean>(page, `T128.cutFits(${JSON.stringify(n)}, ${JSON.stringify(w.names())})`)) cut.push(n.slice(0, 40)); // a name cut with …: its box was measured, not the letters behind it
       note("One place", await place(page, root)); const wasBroken = await broken(page, root); note("Phone and computer", wasBroken.map(x => `${p}: ${x}`));
       await js(page, put(root, "<div style='width:30px;overflow-wrap:anywhere;font-size:12px'>Reconsideration</div>")); const cutWord = (await broken(page, root)).find(x => !wasBroken.includes(x)); await js(page, gone); if (cutWord) noteBreak("Phone and computer", `${s.name} ${p} ${width}: a word in two lines`, cutWord); else seen.blind.push(`${p}, a word in two lines`);
-      for (const f of await judge(page, region)) if (!right(f.says) && !cut.some(n => f.says === "stands past the edge: " + n || f.says === "covered by On: " + n)) note((RULES as readonly string[]).includes(f.rule) ? f.rule as Rule : "Controls", [`${p}: ${f.says}`]);
+      for (const f of await judge(page, region)) if (!cut.some(n => f.says === "stands past the edge: " + n || f.says === "covered by On: " + n)) note((RULES as readonly string[]).includes(f.rule) ? f.rule as Rule : "Controls", [`${p}: ${f.says}`]);
       for (const [rule, what, plant] of breaks(root).filter(b => region.fits || b[0] !== "Minimal")) { let ok = false; for (let i = 0; i < 3 && !ok; i++) ok = await breakIt(page, region, rule, `${s.name} ${p} ${width}: ${what}`, plant, gone); if (!ok) seen.blind.push(`${p}, ${rule}: ${what}`); }
       const old = await place(page, root); await js(page, put(root, "<div><button>Twin</button><button>Twin</button></div>")); const red = (await place(page, root)).find(x => !old.includes(x)); await js(page, gone); if (red) noteBreak("One place", `${s.name} ${p} ${width}: a button twice`, red); else seen.blind.push(`${p}, One place`); if (menuToo) await over(false);
     }

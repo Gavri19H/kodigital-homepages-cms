@@ -86,5 +86,10 @@ describe("1280px in between", () => {
     await typeNew(w); w.hold = true; w.answer = { as: "400", times: 1 }; await save(page); await until(page, () => w.held.length, Boolean); await redraw(page); release(w);
     expect(await until(page, async () => (await says(page)).includes(L.refused), Boolean), await there(page)).toBe(true); expect(w.rules().map(r => r.rule_name)).toEqual([WINTER]);
   });
+  case_("S0-0564: first Save stalled at the server and written late: the later confirmed one stays; the same request goes first, the draft after it", async (w, page) => {
+    await typeNew(w, { name: "Early" }); w.answer = { as: "late", times: 1 }; await save(page); await message(page, L.unsure); await nameIt(page, "Later"); await save(page); expect(await until(page, () => isOpen(page), x => !x), await there(page)).toBe(false);
+    expect(w.writes.map(x => x.method)).toEqual(["POST", "POST", "PATCH"]); expect([w.writes[1]!.path, w.writes[1]!.body]).toEqual([w.writes[0]!.path, w.writes[0]!.body]); expect(JSON.parse(w.writes[2]!.body)).toEqual({ rule_name: "Later" });
+    for (const go of w.late.splice(0)) await go(); expect(w.rules().map(r => r.rule_name).sort()).toEqual(["Later", WINTER]);
+  });
   case_("while an action runs its button is off", async (w, page) => { w.hold = true; await item(w, "Duplicate", WINTER); await until(page, () => w.held.length, Boolean); const off = () => js<boolean>(page, `(() => { const e = document.querySelector("[data-t128-hit]"); return !e || !e.isConnected || !T128.seen(e) || e.disabled || e.getAttribute("aria-disabled") === "true"; })()`), now = await off(); release(w); expect(now).toBe(true); await page.waitForTimeout(700); await openMenu(w, WINTER); });
 });
