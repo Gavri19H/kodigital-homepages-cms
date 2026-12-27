@@ -9,11 +9,12 @@ import * as data from "./helpers/dyn-t129-page";
 
 const T = { timeout: 200_000 }; let w: any; afterEach(async () => { await w?.close(); w = null; });
 interface Place { name: string; screen: string; ask: Ask; start(width: number): Promise<void>; open(): Promise<void>; menu?: () => Promise<void>; back: string[]; stored(): string; there(): Promise<boolean> }
-const NIGHT = `T133.more("Night")`;
+// The row of a rule has no ⋯: pressing the rule itself opens its menu (dyn-t128-page, openMenu).
+const NIGHT = `(e => e?.closest(T133.CLICK + ", [tabindex]") || e)(T133.q("*").find(e => T133.own(e) === "Night"))`;
 const PLACES: Place[] = [
   { name: "Night", screen: "screens-ask-rule", ask: { title: "Delete “Night”?", action: "Delete" }, back: [NIGHT, "T133.press(/^Delete$/)[0]"],
     async start(width) { w = await board.startWorld(width, { rule: "Night" }); noteWindows(w.page); await board.enter(w); },
-    async menu() { await board.js(w.page, `${NIGHT}?.scrollIntoView({ block: "center", inline: "center" })`); if (!await board.js(w.page, "T133.press(/^Delete$/).length > 0")) await board.hit(w.page, NIGHT, "⋯ of Night"); },
+    async menu() { await board.js(w.page, `(${NIGHT})?.scrollIntoView({ block: "center", inline: "center" })`); if (!await board.js(w.page, "T133.press(/^Delete$/).length > 0")) await board.hit(w.page, NIGHT, "the rule Night"); },
     async open() { await this.menu!(); await board.press(w.page, /^Delete$/); },
     stored: () => w.store(), there: async () => w.rules().some((r: any) => r.rule_name === "Night") && await board.js(w.page, `!!${NIGHT}`) as boolean },
   { name: "Pine", screen: "connections-remove", ask: { title: "Remove “Pine”?", line: "Its event plan entries go with the next Save.", action: "Remove" }, back: ["T129.pressable(/^remove$/i, T129.box())[0]"],
@@ -29,7 +30,8 @@ const MODEL = (o: Ask, red: boolean) => `<!doctype html><style>*{box-sizing:bord
 for (const width of [390, 1280]) describe(`${width}px`, () => {
   it(`T229 the measuring helper ${width}: right on a window built from the order, red on every planted fault`, T, async () => {
     w = await board.startWorld(width); const page = w.page, wrong: string[] = []; noteWindows(page);
-    for (const o of [{ title: "Delete “Night”?", action: "Delete" }, { title: "Turn off on Harbour site, which has a really long name of its own here?", line: "Visitors there no longer get it.", action: "Turn off" }]) { await page.setContent(MODEL(o, /^Delete/.test(o.title)));
+    for (const o of [{ title: "Delete “Night”?", action: "Delete" }, { title: "Turn off on Harbour site, which has a really long name of its own here?", line: "Visitors there no longer get it.", action: "Turn off" }]) { await page.setContent(MODEL(o, /^Delete/.test(o.title))); await page.evaluate("void (window.n = 0)"); // setContent keeps the window and its counter
+     
       for (const how of ["Cancel", "Escape", "Enter"] as const) { await page.locator("#asker").click(); wrong.push(await question(page, o), await answer(page, how), await focusBack(page, page.locator("#asker"))); if (await page.evaluate("window.n")) wrong.push(how + " counted as the action"); }
       await page.locator("#asker").click(); wrong.push(...await breakQuestion(page, o, "model")); wrong.push(await question(page, o)); wrong.push(await answer(page, "action")); if (await page.evaluate("window.n") !== 1) wrong.push("the action didn't count once"); }
     await page.evaluate("void setTimeout(() => confirm('zebra'), 0)"); if (!/browser's own window.*zebra/.test(await question(page, { title: "x", action: "y" }))) wrong.push("a browser window stayed unnoticed");
