@@ -1,4 +1,4 @@
-import { listChoices, listFilter, listHeader } from "../../builder-list";
+import { listFilterBar, listHeader } from "../../builder-list";
 import { escapeHtml } from "../../../templates/layout";
 import { apiJson, branding, leadgenListQuery, leadgenPageShell, renderLeadgenTabs, statusBadge, useInspectorV2, type UiContext } from "../../ui";
 import {
@@ -75,15 +75,15 @@ export async function productOffersPage(c: UiContext): Promise<Response> {
       builder: true, list: true, ...branding(c), activePath: offersPath,
       content: renderLeadgenTabs("product") + listHeader("Product offers", items.length,
         `<a class="btn btn-primary" href="${offersPath}/new">+ New product offer</a>`) + `
-      <div class="builder-filters">
+      <div class="builder-filters" data-bars-from="680">
         <form class="toolbar-search" method="get" role="search">
           <input type="search" name="search" placeholder="Search product offers" aria-label="Search product offers" value="${escapeHtml(search)}">
           ${Object.entries({ provider, mode, status }).filter(([, value]) => value).map(([key, value]) =>
             `<input type="hidden" name="${key}" value="${escapeHtml(value)}">`).join("")}
         </form>
-        ${listFilter(query, "provider", "Provider", provider, [["", "All providers"], ...Object.entries(providers)])}
-        ${listFilter(query, "mode", "Mode", mode, [["", "All modes"], ...Object.entries(modes)])}
-        ${listFilter(query, "status", "Status", status, listChoices("All statuses", [...new Set(offers.map(offer => offer.status))]))}
+        ${listFilterBar(query, "provider", "Provider", provider, [["", "All providers"], ...Object.entries(providers)])}
+        ${listFilterBar(query, "mode", "Mode", mode, [["", "All modes"], ...Object.entries(modes)])}
+        ${listFilterBar(query, "status", "Status", status, [["", "All statuses"], ["active", "Active"], ["archived", "Archived"]])}
       </div>
       <table data-builder-rows aria-label="Product offers list"><thead><tr>
         <th>Name</th><th>Provider</th><th>Mode</th><th>Products</th><th>Status</th><th>Actions</th>
