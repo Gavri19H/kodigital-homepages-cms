@@ -37,7 +37,7 @@ async function select(p: Page, name: string) {
   check(await target.getAttribute("aria-selected") === "true", "Screens / " + name, await seen(visible(p, board)));
 }
 
-type Size = "usual" | "empty" | "many";
+type Size = "usual" | "empty" | "shared-empty" | "many";
 async function seed(s: Stage, size: Size) {
   const names = ["Welcome", "Details", "Family budget", "Finish", "Extra"];
   if (size === "many") {
@@ -53,7 +53,7 @@ async function seed(s: Stage, size: Size) {
   const fixed = (i: number) => ({ kind:"fixed", section_id:ids[i]! });
   const shared = "/quotes/" + id + "/shared-page";
   if (!(await s.send("GET", shared)).shared_page) await s.send("POST", shared, {});
-  await s.send("PUT", shared, {slots:[fixed(0)]});
+  if (size !== "shared-empty") await s.send("PUT", shared, {slots:[fixed(0)]});
   // One shared first page per quote. A version PUT takes at least one page.
   const own = size === "empty" ? [{slots:[]}] : [{ slots:[fixed(1)] }, { slots:[fixed(2)] }];
   if (size === "many") while (own.length < 177) own.push({slots:[]});
@@ -91,9 +91,10 @@ type Put = {
 };
 async function open(width: number, mode: Mode, size: Size = "usual") {
   const s = await openStage({runtimeAssets:true, seedOffers:false, hasTouch:width === 390, usVisitor:true, ordinaryBrowser:true});
-  let release!: () => void;
+  let write!: () => void, release!: () => void;
+  const pending = new Promise<void>(resolve => { write = resolve; });
   const held = new Promise<void>(resolve => { release = resolve; });
-  const close = async () => { release(); try { await s.close(); } finally { s.db.close(); } };
+  const close = async () => { write(); release(); try { await s.close(); } finally { s.db.close(); } };
   try {
     const cover = await seed(s, size);
     const p = await s.open(width, width === 390 ? 844 : 900);
@@ -117,6 +118,7 @@ async function open(width: number, mode: Mode, size: Size = "usual") {
       puts.push(put);
       const first = puts.length === 1;
       try {
+        if (first && mode === "hold") await pending;
         const forced = first && url.pathname === API+path && (mode === "stale1" || mode === "stale2");
         const res = forced ? Response.json({error:stale[mode === "stale1" ? 0 : 1]}, {status:409}) :
           await s.ask(url.pathname+url.search, {method:"PUT", headers:r.headers(), body:put.body});
@@ -136,7 +138,7 @@ async function open(width: number, mode: Mode, size: Size = "usual") {
         await route.abort().catch(() => {});
       }
     });
-    return {s,p,width,cover,initial,read,tag,path,puts,release,close};
+    return {s,p,width,cover,initial,read,tag,path,puts,write,release,close};
   } catch (e) { await close(); throw e; }
 }
 type Visit = Awaited<ReturnType<typeof open>>;
@@ -150,13 +152,17 @@ async function there(v: Visit) {
   return stored;
 }
 
-async function firstPress(v: Visit, held = false) {
-  await add(v.p).click();
-  const done = () => held ? !!v.puts[0]?.stored : v.puts[0]?.delivered;
+async function waitForPut(v: Visit, step: "received" | "stored" | "delivered") {
+  const done = () => step === "received" ? !!v.puts[0] : !!v.puts[0]?.[step];
   const until = Date.now()+5000;
   while (!done() && !v.puts[0]?.error && Date.now()<until) await v.p.waitForTimeout(20);
-  check(done(), "East + Page handler" + (held ? "" : " and delivery"), {puts:v.puts, board:await seen(east(v.p))});
+  check(done(), "East + Page PUT "+step, {puts:v.puts, board:await seen(east(v.p))});
   await settle(v.p);
+}
+
+async function firstPress(v: Visit, held = false) {
+  await add(v.p).click();
+  await waitForPut(v,held ? "received" : "delivered");
 }
 
 async function mark(p: Page) {
@@ -178,7 +184,22 @@ async function mark(p: Page) {
   });
 }
 
-async function conflictView(p: Page) {
+// The title is refreshed by a separate clock. Keep the last observation on
+// timeout so the assertion reports the actual colour, position and count.
+async function waitForMark(p: Page, wanted: boolean) {
+  const end = Date.now()+2000;
+  let dot = await mark(p);
+  while (wanted ? !dot.behind : dot.dots.length > 0) {
+    const left = end-Date.now();
+    if (left <= 0) break;
+    await p.waitForTimeout(Math.min(40,left));
+    dot = await mark(p);
+  }
+  return dot;
+}
+
+async function conflictView(p: Page, wait = false) {
+  const dot = wait ? await waitForMark(p,true) : await mark(p);
   const text = (await seen(p)).replace(/\s+/g, " ");
   const card = (await seen(east(p))).replace(/\s+/g, " ");
   const red = await east(p).evaluate((root:any) => [...root.querySelectorAll("*")].filter(e =>
@@ -190,7 +211,7 @@ async function conflictView(p: Page) {
     red,
     selected:await tab(p,"Pages").getAttribute("aria-selected"),
     retry:await p.getByRole("button",{name:/^try again$/i}).filter({visible:true}).count(),
-    leaks:stale.filter(t => text.includes(t)), mark:await mark(p)};
+    leaks:stale.filter(t => text.includes(t)), mark:dot};
 }
 
 // Wait for the positive UI signal, including on a slow machine. Preserve the old
@@ -212,7 +233,7 @@ async function trial(width: number, mode: "there"|"stale1"|"stale2") {
     const before = mode === "there" ? await there(v) : v.initial;
     await firstPress(v);
     await paint(p,line);
-    const first = await conflictView(p);
+    const first = await conflictView(p,true);
     const afterFirst = v.read();
     const count = puts.length;
     if (first.card.includes(line)) {
@@ -221,7 +242,7 @@ async function trial(width: number, mode: "there"|"stale1"|"stale2") {
       // Observe through an ordinary board autosave interval after the second paint.
       await p.waitForTimeout(1000);
     }
-    const second = await conflictView(p);
+    const second = await conflictView(p,true);
     const afterSecond = v.read();
     console.log("T158.1 "+mode+" "+width+"px "+JSON.stringify({tag,before,puts,afterFirst,afterSecond}));
     const right = (view: typeof first, n:number) => view.selected === "true" && view.mark.behind &&
@@ -246,11 +267,102 @@ const screens = {
 type Screen = keyof typeof screens;
 const rules = ["Funnel editor","One place","Words","Controls","Look","Minimal","Phone and computer"] as const;
 type Rule = typeof rules[number];
-type State = "open"|"empty"|"many"|"pending"|"lost"|"saved"|"conflict"|"again"|"menu";
+type State = "open"|"empty"|"shared-empty"|"many"|"pending"|"lost"|"saved"|"conflict"|"again"|"menu";
 const conflict = (state: State) => state === "conflict" || state === "again" || state === "menu";
+const needsDot = (state: State) => conflict(state) || state === "lost" || state === "pending";
+const changesPage = (state: State) => needsDot(state) || state === "saved";
 const messageAt = (p: Page) => east(p).getByText(line,{exact:true}).filter({visible:true});
-const menuAt = (screen: Screen) => screen === "top-screens" ? head+" .builder-context .builder-pop" : '[data-board-menu="funnel"]';
+const menuAt = head+" .builder-context .builder-pop";
 const headActions = [["Back",/back|quotes|‹/i],["Preview",/preview|▶/i],["Publish",/^publish$/i],["Save",/^save$/i]] as const;
+
+const warning = "Add a section to publish.";
+const warningCard = (p: Page, state: State) => state === "shared-empty" ? visible(p,board+" [data-shared-col]") : east(p);
+const warningAt = (card: Locator) => card.getByText(warning).filter({visible:true});
+const pageBox = (state: State) => state === "shared-empty" ? "[data-shared-page-card]" : "[data-page-card]";
+
+async function emptyWarning(p: Page, state: State): Promise<Finding[]> {
+  const card = warningCard(p,state), message = warningAt(card);
+  const who = state === "shared-empty" ? "Shared first page" : "East";
+  const out: Finding[] = [];
+  const text = (await seen(card)).replace(/\s+/g," ");
+  const count = await message.count();
+  if (count !== 1 || text.split(warning).length !== 2) {
+    out.push({rule:"Words",says:who+" needs “"+warning+"” once. Saw "+JSON.stringify({count,text})});
+    if (count !== 1) {
+      for (const rule of ["Look","Phone and computer"])
+        out.push({rule,says:who+" needs one warning to measure. Saw "+JSON.stringify({count,text})});
+      return out;
+    }
+  }
+  const box = await message.evaluate((e:any,{selector,warning}) => {
+    const w = globalThis as any;
+    const card = e.closest("[data-funnel-col], [data-shared-col]");
+    const bounds = card.getBoundingClientRect();
+    const painted = [...card.querySelectorAll("*")].filter(el =>
+      el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) && el.getBoundingClientRect().height > 0);
+    const page = painted.find(el => el.matches(selector))?.getBoundingClientRect();
+    const s = w.getComputedStyle(e), range = e.ownerDocument.createRange();
+    const walker = e.ownerDocument.createTreeWalker(e,4); // Text, including a sign in its own span
+    const rects = [];
+    let sign = null, words = null;
+    for (let n; (n=walker.nextNode());) {
+      if (!n.data.trim() || !painted.includes(n.parentElement)) continue;
+      range.selectNodeContents(n);
+      rects.push(...[...range.getClientRects()].filter(r => r.width > 0));
+      const from = n.data.indexOf(warning);
+      if (from >= 0) {
+        range.setStart(n,from);
+        words = range.getClientRects()[0];
+        if (n.data.slice(0,from).trim()) {
+          range.setStart(n,0);
+          range.setEnd(n,from);
+          sign = {ink:s.color,rect:range.getBoundingClientRect().toJSON()};
+        }
+      }
+    }
+    // A separate glyph may be inside the message or immediately before its text.
+    const icon = painted.find(el => (e.contains(el) && el !== e || e.previousElementSibling === el) &&
+      (el.matches("svg") || /^[^\p{L}\p{N}\s]+$/u.test(el.innerText?.trim() ?? "")));
+    if (icon) {
+      const style = w.getComputedStyle(icon.querySelector("path") ?? icon);
+      const ink = icon.matches("svg") ? (style.stroke !== "none" ? style.stroke : style.fill) : style.color;
+      sign = {ink,rect:icon.getBoundingClientRect().toJSON()};
+    }
+    const before = w.getComputedStyle(e,"::before");
+    if (!sign && !["none","normal",'""'].includes(before.content) && before.display !== "none" &&
+        before.visibility === "visible" && Number(before.opacity) > 0 && words) {
+      const left = e.getBoundingClientRect().left;
+      sign = {ink:before.color,rect:{left,right:words.left,top:words.top,bottom:words.bottom}};
+    }
+    const preceding = painted.filter(el => !el.contains(e) && !(icon && (el.contains(icon) || icon.contains(el))) &&
+      (el.compareDocumentPosition(e) & 4) && (el.matches("button, [role=button], a, svg") ||
+      [...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())));
+    const bottom = Math.max(bounds.top,...preceding.map(el => el.getBoundingClientRect().bottom));
+    const height = parseFloat(s.lineHeight) || e.getBoundingClientRect().height;
+    const row = e.getBoundingClientRect();
+    const top = words && Math.abs(row.height-height)>=1 ? (words.top+words.bottom-height)/2 : row.top;
+    const mark = sign?.rect;
+    const start = Math.min(top,mark?.top ?? top), end = Math.max(top+height,mark?.bottom ?? top);
+    let ground = e;
+    while (ground.parentElement && w.getComputedStyle(ground).backgroundColor === "rgba(0, 0, 0, 0)") ground = ground.parentElement;
+    return {text:e.innerText.replace(/\s+/g," ").trim(),font:s.fontFamily,size:s.fontSize,weight:s.fontWeight,
+      ink:s.color,sign,background:s.backgroundColor,image:s.backgroundImage,ground:w.getComputedStyle(ground).backgroundColor,
+      single:!!words && rects.every(r => r.top < words.bottom && r.bottom > words.top),
+      front:!!words && !!mark && mark.left < words.left && mark.right <= words.left+1 && mark.top < words.bottom && mark.bottom > words.top,
+      inside:start >= bounds.top-1 && end <= bounds.bottom+1 && [...rects,mark].every(r => r && r.left >= bounds.left-1 && r.right <= bounds.right+1),
+      above:start-bottom,below:page ? page.top-end : null, bounds:bounds.toJSON(),page:page?.toJSON()};
+  },{selector:pageBox(state),warning});
+  if (box.text.replace(/^[^\p{L}\p{N}]+/u,"") !== warning)
+    out.push({rule:"Words",says:who+" needs only “"+warning+"” after the sign. Saw "+JSON.stringify(box.text)});
+  if (!/^["']?Inter\b/.test(box.font) || box.size !== "11.5px" || box.weight !== "600" ||
+      box.ink !== "rgb(138, 90, 0)" || box.sign?.ink !== box.ink || box.background !== "rgba(0, 0, 0, 0)" ||
+      box.image !== "none" || box.ground !== "rgb(255, 255, 255)")
+    out.push({rule:"Look",says:who+" needs Inter 11.5/600 and its sign in #8A5A00 on bare white. Saw "+JSON.stringify(box)});
+  if (!box.single || !box.front || !box.inside || box.below === null ||
+      [box.above,box.below].some(gap => gap < 2.5 || gap > 16.5))
+    out.push({rule:"Phone and computer",says:who+" needs the sign and warning on one line inside the card, 3–16px above and below before the first page. Saw "+JSON.stringify(box)});
+  return out;
+}
 
 async function refusal(p: Page): Promise<Finding[]> {
   const message = messageAt(p);
@@ -345,7 +457,7 @@ async function specifics(v: Visit, screen: Screen, state: State): Promise<Findin
   const chosen = await visible(p,board+' [data-insp-tab-btn][aria-selected=true]').allInnerTexts();
   if (!equal(chosen.map(t => t.trim()),[screens[screen]])) say("Funnel editor",screens[screen]+" must be selected",chosen);
   const dot = await mark(p);
-  if (!dot.name.width || ((conflict(state) || state === "lost") ? !dot.behind : state !== "pending" && dot.dots.length))
+  if (!dot.name.width || (needsDot(state) ? !dot.behind : dot.dots.length))
     say("Look","Cover and its unsaved mark in "+state,dot);
   if (state === "saved" || state === "lost" || state === "pending") {
     const first = v.puts[0];
@@ -369,7 +481,7 @@ async function specifics(v: Visit, screen: Screen, state: State): Promise<Findin
   }
   const expected = state === "empty" ? [[]] : [["Details"],[v.cover.names[2]]];
   if (state === "many") while (expected.length < 177) expected.push([]);
-  if (state !== "open" && state !== "many" && state !== "empty") expected.push([]);
+  if (changesPage(state)) expected.push([]);
   if (state === "again") expected.push([]);
   const actual = await drawn(east(p)), west = await drawn(column(p,"West"));
   if (!equal(actual,expected) || !equal(west,[["Finish"]]))
@@ -388,9 +500,10 @@ async function specifics(v: Visit, screen: Screen, state: State): Promise<Findin
     const common = visible(p,board+" [data-shared-page-card]");
     const shared = await common.evaluateAll((list:any[]) => list.map(c =>
       [...c.querySelectorAll("[data-sec-chip] .lg-sc-name")].filter(e => e.checkVisibility()).map(e => e.innerText.trim())));
-    const wanted = [["Welcome"]];
-    if (!equal(shared,wanted)) say("Minimal","shared pages with one fixed screen each",{wanted,shared});
+    const wanted = state === "shared-empty" ? [[]] : [["Welcome"]];
+    if (!equal(shared,wanted)) say("Minimal","shared first page and its screens",{wanted,shared});
   }
+  if (state === "empty" || state === "shared-empty") out.push(...await emptyWarning(p,state));
   if (conflict(state)) {
     out.push(...await refusal(p));
     const looks = await cards(east(p)).evaluateAll((list:any[]) => list.map(e => {
@@ -413,8 +526,8 @@ const faults = {
 async function plant(v: Visit, screen: Screen, state: State, region: Region, rule: Rule, where: string) {
   const {p} = v;
   const own = () => rule === "One place" ? onePlace(p,region.root,screen === "top-screens") : specifics(v,screen,state);
-  async function change(target: Locator, description: string, property:string, value:string, duplicate = false) {
-    const prior = await own();
+  async function change(target: Locator, description: string, property:string, value:string, duplicate = false, read = own) {
+    const prior = await read();
     const el = await target.elementHandle();
     check(el,rule+" missing break target",description);
     const old = await el.evaluate((e:any, {property,value,duplicate}) => {
@@ -423,6 +536,13 @@ async function plant(v: Visit, screen: Screen, state: State, region: Region, rul
         const twin = e.cloneNode(true);
         twin.setAttribute("data-t158-twin","");
         e.after(twin);
+      } else if (property === "words") {
+        const walker = e.ownerDocument.createTreeWalker(e,4);
+        for (let n; (n=walker.nextNode());) if (n.data.includes("publish.")) {
+          e.__t158 = [n,n.data];
+          n.data = n.data.replace("publish.",value);
+          break;
+        }
       } else {
         e.style.setProperty("transition","none","important");
         if (property === "top") e.style.setProperty("position","relative","important");
@@ -432,13 +552,17 @@ async function plant(v: Visit, screen: Screen, state: State, region: Region, rul
     },{property,value,duplicate});
     try {
       await settle(p);
-      const got = await own();
+      const got = await read();
       const red = got.find(f => f.rule === rule && !prior.some(x => x.says === f.says));
       check(red,rule+" missed "+description,{prior,got});
       noteBreak(rule,where+" "+description,red.says);
     } finally {
       await el.evaluate((e:any, old) => {
         e.ownerDocument.querySelector("[data-t158-twin]")?.remove();
+        if (e.__t158) {
+          e.__t158[0].data = e.__t158[1];
+          delete e.__t158;
+        }
         if (old === null) e.removeAttribute("style"); else e.setAttribute("style",old);
       },old);
       await el.dispose();
@@ -464,9 +588,23 @@ async function plant(v: Visit, screen: Screen, state: State, region: Region, rul
     await change(target,"hid one page","display","none");
     return;
   }
+  if (needsDot(state) && rule === "Look" && await visible(p,head+" .studio-unsaved").count())
+    await change(visible(p,head+" .studio-unsaved").first(),"turned the unsaved dot blue","background","blue");
+  if (screen !== "top-screens" && (state === "empty" || state === "shared-empty")) {
+    const card = warningCard(p,state), message = warningAt(card);
+    const read = () => emptyWarning(p,state);
+    if (await message.count() === 1) {
+      if (rule === "Words") await change(message,"changed publish to continue","words","continue.",false,read);
+      if (rule === "Look") await change(message,"pink ground under the warning","background","pink",false,read);
+      if (rule === "Phone and computer") {
+        const page = await visible(card,pageBox(state)).first().boundingBox();
+        const warning = await message.boundingBox();
+        check(page && warning,"missing warning or page box",{page,warning});
+        await change(message,"moved warning over first page","top",page.y-warning.y+2+"px",false,read);
+      }
+    }
+  }
   if (conflict(state)) {
-    if (rule === "Look" && await visible(p,head+" .studio-unsaved").count())
-      await change(visible(p,head+" .studio-unsaved").first(),"turned the unsaved dot blue","background","blue");
     if (screen !== "top-screens" && await messageAt(p).count() === 1) {
       if (rule === "Words") await change(messageAt(p),"doubled the refusal","","",true);
       if (rule === "Look") {
@@ -489,7 +627,7 @@ async function plant(v: Visit, screen: Screen, state: State, region: Region, rul
 async function prepare(v: Visit, state: State, screen: Screen) {
   const {p} = v;
   if (conflict(state)) await there(v);
-  if (state !== "open" && state !== "empty" && state !== "many") {
+  if (changesPage(state)) {
     await firstPress(v,state === "pending");
     if (conflict(state)) await paint(p,line);
     if (state === "again" && await messageAt(p).count()) {
@@ -505,11 +643,13 @@ async function prepare(v: Visit, state: State, screen: Screen) {
   await select(p,screens[screen]);
   const area = screen === "top-screens" ? visible(p,head) : east(p);
   await p.evaluate("scrollTo(0,0)");
-  if (screen !== "top-screens") await area.evaluate((e:any) => e.scrollIntoView({block:"nearest",inline:"nearest"}));
+  if (screen !== "top-screens") {
+    const focus = state === "shared-empty" ? visible(p,board+" [data-shared-col]") : area;
+    await focus.evaluate((e:any) => e.scrollIntoView({block:"nearest",inline:"nearest"}));
+  }
   if (state === "menu") {
-    if (screen === "top-screens") await visible(p,head+" .builder-context > summary").click();
-    else await visible(east(p),"[data-funnel-kebab]").click();
-    await visible(p,menuAt(screen)).waitFor();
+    await visible(p,head+" .builder-context > summary").click();
+    await visible(p,menuAt).waitFor();
   }
   await area.evaluate((e:any) => e.setAttribute("data-t158-region",""));
   await settle(p);
@@ -525,12 +665,24 @@ function design(width:number, screen:Screen, state:State) {
     beforeAll(async () => {
       try {
         const mode = conflict(state) ? "there" : state === "pending" ? "hold" : state === "lost" ? "lost" : "save";
-        v = await open(width,mode,state === "many" || state === "empty" ? state : "usual");
+        v = await open(width,mode,state === "many" || state === "empty" || state === "shared-empty" ? state : "usual");
         const {p} = v;
         await prepare(v,state,screen);
+        const dot = await waitForMark(p,needsDot(state));
+        if (needsDot(state) ? !dot.behind : dot.dots.length)
+          findings.push({rule:"Look",says:"Expected "+(needsDot(state) ? "an orange dot behind Cover" : "no dot behind Cover")+
+            " before picture in "+state+" — saw "+JSON.stringify(dot)});
         try { await picture(p,title); } catch (e) { findings.push({rule:"Look",says:String(e)}); }
+        if (state === "pending") {
+          // The picture is pre-write. Then keep the original stored-plan check
+          // while the answer is still held and the editor is still waiting.
+          const storage = v.read();
+          if (!equal(storage,v.initial)) findings.push({rule:"Minimal",says:"Changed before pending PUT ran. Saw "+JSON.stringify(storage)});
+          v.write();
+          await waitForPut(v,"stored");
+        }
         findings.push(...await judge(p,region), ...await onePlace(p,region.root,top), ...await specifics(v,screen,state));
-        if (state === "menu") findings.push(...await judge(p,{root:menuAt(screen),fits:true}));
+        if (state === "menu") findings.push(...await judge(p,{root:menuAt,fits:true}));
         if (top && state !== "menu") findings.push(...await judge(p,{root:".lg-qtabs",fits:true}));
         if (!top) {
           const rest = column(p,"West");
@@ -560,7 +712,9 @@ for (const width of [390,1280]) describe(width+"px",() => {
   // + Page is a single automatic change. No field to type in or reject locally.
   // Pending is the unsaved edit in flight. The real 412 is the server refusal.
   for (const screen of Object.keys(screens) as Screen[]) {
-    for (const state of ["conflict","again","open","empty","many","pending","lost","saved","menu"] as const)
+    for (const state of ["conflict","again","open","empty","many","pending","lost","saved"] as const)
       design(width,screen,state);
+    if (screen === "top-screens") design(width,screen,"menu");
+    if (screen === "screens-first") design(width,screen,"shared-empty");
   }
 });
