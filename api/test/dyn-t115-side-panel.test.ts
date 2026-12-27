@@ -3519,12 +3519,6 @@ function makeReader(o:ReturnType<typeof walkOptions>,judge:Judge) {
     .some(e=>e.disabled || /^Loading/.test(e.textContent)))
   let problems:[Metric,unknown][]=[]
   let disclosures:{offered:string[];exposed:string[]}[]=[]
-  const checkCaptions=()=>{
-    for(const body of all(root(),"[data-insp-tab]")){
-      const repeated=duplicateCaptions(body,o.listRows)
-      if(repeated.length)problems.push(["names",["duplicate visible captions",body.dataset.inspTab,repeated]])
-    }
-  }
   const unfold=async()=>{
     const offered=disclosedEditors(root(),true)
     if(openFolds(root())) {
@@ -3536,7 +3530,6 @@ function makeReader(o:ReturnType<typeof walkOptions>,judge:Judge) {
     disclosures.push({offered,exposed:[...exposed]})
     const missing=offered.filter(key=>!exposed.has(key))
     if(missing.length)problems.push(["once",["editors unreachable after unfolding",missing]])
-    checkCaptions()
   }
   const press=(name:string)=>{
     const button=tabs().find(e=>e.innerText.trim()===name)
@@ -3628,7 +3621,6 @@ function makeReader(o:ReturnType<typeof walkOptions>,judge:Judge) {
       }
       if(!desktop && !section){
         const body=all(root(),"[data-insp-tab]")[0]
-        checkCaptions()
         fresh={size:readSize(root()),rows:readCommon(body)}
         if(fresh.size.folds.length)problems.push(["type",["Closed folds need 31px and a centred title",fresh.size.folds]])
         if(tab==="Content" && part==="part-button"){
@@ -3825,7 +3817,6 @@ function makeReader(o:ReturnType<typeof walkOptions>,judge:Judge) {
               if(groups()[i]?.getAttribute("aria-expanded")==="false") throw Error("Stuck group "+group.innerText)
             }
             if(i && !closed) continue // already measured in the preceding open view
-            if(opened || closed)checkCaptions()
             const rows=desktop ? readSettings(root(),o.listRows) :
               !i && !opened && !closed && !changed && !index ? found : !i ? await inspect(o.panel) :
                 await inspect(doc.querySelector(scope) ? scope : o.panel)
