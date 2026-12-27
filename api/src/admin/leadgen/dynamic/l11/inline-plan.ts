@@ -10,7 +10,7 @@ export const INLINE_PLAN = String.raw`
     if (changeLabels[option.value]) option.textContent = changeLabels[option.value];
   });
   var card = document.createElement('div');
-  card.className = 'event-plan';
+  card.className = 'event-plan one-card';
   var tools = append(card, 'div');
   tools.className = 'plan-tools';
   var wrapper = grid.parentNode;
@@ -48,7 +48,7 @@ export const INLINE_PLAN = String.raw`
     });
     card.setAttribute('data-l11-plan', '');
     grid.removeAttribute('aria-describedby');
-    grid.className = 'tbl';
+    grid.className = 'tbl one-table';
     grid.querySelector('caption').hidden = true;
     var legend = panel.querySelector('#l11-grid-legend');
     if (legend) legend.remove();

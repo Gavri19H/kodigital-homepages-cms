@@ -1461,11 +1461,24 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>b{overflow-wrap:anywhere}
 body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
 @media(max-width:640px){[data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-overlay{padding:10px}[data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-modal-foot .lg-qr-error{flex-basis:100%}}
+/* THE ONE TABLE of the CMS (PARTS.md, Table). .one-card is the white card, .one-table the table in it.
+   A line is the upper edge of the row under it, drawn inside each cell: where rows end between two
+   pixels no neighbour can cover it. The heads' line lies over the rows, the last one is the table's edge.
+   The unused id only lends its weight against the older table rules. */
+[data-builder] .one-card.one-card:is(*,#one-card){min-width:0;padding:10px 12px;border:1px solid #E1E6EE;border-radius:9px;background:white}
+[data-builder] .one-table.one-table:is(*,#one-table){
+  width:100%;margin:0;border:0;border-spacing:0;border-collapse:separate;table-layout:fixed;background:none;
+  &:has(>tbody:not([hidden])>tr:not([hidden])){border-bottom:1px solid #EEF1F6}
+  &>:is(thead,tbody)>tr>:is(td,th){padding:6px;border:0;background:white;color:var(--a-ink);font:400 11.5px/1.45 var(--a-font);letter-spacing:normal;text-align:left;text-transform:none;vertical-align:middle;white-space:normal}
+  &>tbody>tr>:is(td,th){box-shadow:inset 0 1px #EEF1F6}
+  &>tbody>tr>:first-child:not([colspan]){font-weight:600}
+  &>thead>tr>th{position:relative;z-index:3;padding:5px 6px;box-shadow:0 1px var(--a-line);color:var(--a-faint);font:700 9.5px/1.45 var(--a-font);letter-spacing:.07em;text-transform:uppercase}
+  &>tbody>tr>td:has(>:is([data-l11-cell],[data-l11-editor])){padding:0;background:#F7F9FC}
+}
 /* T140 */
 [data-builder] #lg-quote-editor .l11-rows [data-l11-foot]>[data-l11-status].is-bad{white-space:pre-line}
 #lg-quote-editor .plan-mounted>:is(.studio-tabs,section){display:none!important}
 [data-builder] #lg-quote-editor .plan-mounted .event-plan{
-  min-width:0;padding:10px 12px;border:1px solid #E1E6EE;border-radius:9px;background:white;
   color:var(--a-ink);font:400 11.5px/1.45 var(--a-font);
   & .plan-tools,& .tbl th>div,& [data-l11-cell-body]>.table-actions{display:flex;align-items:center;gap:6px;margin:0}
   & .plan-tools{margin-bottom:10px;color:var(--a-muted);font:600 10.5px var(--a-font)}
@@ -1477,14 +1490,14 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
   & [data-insp-form=joined]>button[aria-pressed=true]{background:var(--a-navy);color:white}
   & p:empty,& .tbl [role=img]:not(:has(+span)){display:none}
   & >.table-wrapper{container-type:inline-size;max-height:calc(100dvh - 292px);min-height:280px;overflow:auto;border:none;margin:0;padding:0}
-  & table{border-spacing:0;border-collapse:separate;width:100%;margin:0;table-layout:fixed}
-  & table :is(td,th){padding:6px;text-align:left;vertical-align:middle;border:0;border-bottom:1px solid #EEF1F6;background:white;white-space:normal;color:var(--a-ink);font:400 11.5px/1.45 var(--a-font)}
-  & table thead th{position:sticky;top:0;z-index:3;font:700 9.5px/1.45 var(--a-font);text-transform:uppercase;letter-spacing:.07em;color:var(--a-faint);padding:5px 6px;border-color:var(--a-line)}
+  & [data-l11-copy] table{border-spacing:0;border-collapse:separate;width:100%;margin:0;table-layout:fixed}
+  & [data-l11-copy] table :is(td,th){padding:6px;text-align:left;vertical-align:middle;border:0;border-bottom:1px solid #EEF1F6;background:white;white-space:normal;color:var(--a-ink);font:400 11.5px/1.45 var(--a-font)}
+  & [data-l11-copy] table thead th{position:sticky;top:0;z-index:3;font:700 9.5px/1.45 var(--a-font);text-transform:uppercase;letter-spacing:.07em;color:var(--a-faint);padding:5px 6px;border-color:var(--a-line)}
   & .tbl{min-width:calc(var(--columns) * 150px)}
   & select:has(+[data-choice-bar]){display:none}
   & [data-choice-bar][data-insp-form]{display:flex;margin-top:3px}
   & [data-choice-bar][data-insp-form]>button{min-height:29px}
-  & .tbl th[scope=row]{font-weight:600;text-transform:none;letter-spacing:normal}
+  & .tbl thead th{position:sticky;top:0}
   & .tbl th>div{justify-content:space-between}
   & .tbl thead th>div{flex-wrap:nowrap;gap:4px}
   & .tbl thead th>div>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1508,7 +1521,6 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
   & td[data-l11-connector]>button{border:none;color:#2A5D93}
   & summary{cursor:pointer;font:600 11.5px/1.45 var(--a-font);color:var(--a-navy)}
   & >details{margin-top:10px}
-  & td:has(>[data-l11-cell]){padding:0;background:#F7F9FC}
   & [data-l11-cell]{position:sticky;left:0;width:100cqw;padding:10px 12px;box-sizing:border-box}
   & [data-l11-cell-body],& [data-l11-cell-field],& [data-l11-cell-body] fieldset{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:start}
   & [data-l11-cell-body]>.plan-browser,& [data-l11-cell-body]>*:not(label),& [data-l11-cell-body] fieldset>*,& [data-l11-cell-field]>details{grid-column:1/-1}
