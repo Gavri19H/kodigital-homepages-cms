@@ -55,23 +55,20 @@ export const offerSave = String.raw`
   }
 
   function priceLine(row, product, saved) {
-    var currency = saved.settings.currency.code + ' ';
-    function price(cents) { return currency + (cents / 100).toFixed(2); }
-    function period(item) {
-      var interval = item.interval;
-      return interval.unit === 'once' ? 'Once' : interval.count + ' ' + interval.unit + (interval.count === 1 ? '' : 's');
-    }
     var next = product.renews_into ? saved.products.find(function (p) { return p.key === product.renews_into; })
       : product.interval.unit === 'once' ? null : product;
     var first = product.first_cents == null ? product.regular_cents : product.first_cents;
-    var parts = [product.trial_days ? 'Trial ' + product.trial_days + ' days' : 'Today', price(first), period(product)];
-    if (first !== product.regular_cents && next !== product) parts.push('Regular ' + price(product.regular_cents));
-    if (next) parts.push((next === product ? 'Renewal' : next.name) + ' ' + price(next.regular_cents) + ' / ' + period(next));
-    if (product.addon_route) parts.push(product.addon_route.replace('_', ' '));
-    if (product.app_plan_id) parts.push('Plan ' + product.app_plan_id);
+    var price = saved.settings.currency.code + ' ' + (first / 100).toFixed(2);
+    var text = price + ' once';
+    if (next) {
+      var interval = next.interval;
+      var start = product.trial_days ? 'Trial ' + product.trial_days + ' days' : price + ' today';
+      text = start + ' \u00b7 ' + (next === product ? '' : 'then ') + (next.regular_cents / 100).toFixed(2)
+        + ' / ' + interval.count + ' ' + interval.unit + (interval.count === 1 ? '' : 's');
+    }
     var line = row.querySelector(':scope > .form-help') || document.createElement('p');
     line.className = 'form-help';
-    line.textContent = parts.join(' \u00b7 ');
+    line.textContent = text;
     row.querySelector('details').before(line);
     var full = row.querySelector('[data-l8-plan-rule]');
     if (full) full.remove();

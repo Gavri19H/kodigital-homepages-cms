@@ -741,7 +741,14 @@ function offerEditorScript(searchIds: boolean): string {
         note = document.createElement('span');
         note.setAttribute('id', noteId);
         note.setAttribute('role', 'alert'); note.className = 'form-error l8-issue';
-        host.appendChild(note);
+        ${searchIds ? `var label = target.closest('label');
+        if (label) {
+          // Both prices share one row. Keep their messages below the pair.
+          if (target.name === 'regular' && label.parentElement.closest('[data-l8-product]')) {
+            label = label.parentElement.querySelector('[name=first]').closest('label');
+          }
+          label.after(note);
+        } else ` : ""}host.appendChild(note);
         target.setAttribute('aria-invalid', 'true');
         target.setAttribute('aria-errormessage', noteId);
       }

@@ -3,7 +3,12 @@
 export const productOfferHost = String.raw`
   var owner = 'product-offer';
   var button = host.querySelector('[data-insp-host-save]');
-  var title = host.querySelector('.builder-head b');
+  var unsaved = document.createElement('span');
+  unsaved.className = 'studio-unsaved';
+  unsaved.setAttribute('role', 'status');
+  unsaved.title = unsaved.textContent = 'Unsaved changes';
+  unsaved.hidden = true;
+  host.querySelector('.builder-head b').after(unsaved);
   var pending = null, uncertain = null, current = null;
   var fallback = 'Not saved. Try again.';
   var lost = 'Save not confirmed. Try again.';
@@ -13,7 +18,7 @@ export const productOfferHost = String.raw`
   function paintOffer() {
     var dirty = inspector.canSave();
     button.disabled = !!pending || !dirty;
-    title.classList.toggle('studio-unsaved', dirty || !!pending);
+    unsaved.hidden = !dirty && !pending;
     if (dirty && hostStatus.textContent === 'Saved.') {
       hostStatus.hidden = true;
       hostStatus.textContent = '';

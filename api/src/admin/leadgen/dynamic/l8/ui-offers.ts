@@ -310,12 +310,14 @@ export async function productOfferEditorPage(c: UiContext): Promise<Response> {
   var head = form.querySelector('.builder-head');
   var title = head.querySelector('b');
   var back = head.querySelector('.builder-crumb');
-  back.setAttribute('aria-label', 'Product offers');
+  back.classList.add('lg-top-back');
+  back.setAttribute('aria-label', 'Back to Product offers');
+  back.innerHTML = '‹<span> Product offers</span>';
   head.prepend(back);
   var state = document.createElement('span');
   state.className = 'offer-state';
   state.textContent = form.getAttribute('data-offer-status');
-  title.after(state);
+  head.querySelector('.studio-unsaved').after(state);
   head.after(form.querySelector('[data-insp-host-status]'));
   var name = form.querySelector('[data-insp-control$="/plans/offer-name"] input');
   function refreshName() {

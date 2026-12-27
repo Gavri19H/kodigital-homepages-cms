@@ -1451,9 +1451,8 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
   font:400 12.5px/1.45 var(--a-font);color:var(--a-ink);
   & .builder-head{flex-wrap:nowrap;gap:8px;min-height:0;padding:8px 12px}
   & .builder-head b{font:700 13px/1.4 var(--a-font);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  & .builder-crumb{order:0;flex:none;border-radius:6px}
-  & .builder-head .studio-unsaved{margin-right:5px}
-  & .builder-head .studio-unsaved+.offer-state:before{content:"";position:absolute;left:-10px;top:calc(50% - 3px);width:6px;height:6px;border-radius:50%;background:#C47A00}
+  & .lg-top-back{order:0;flex:none;padding:2px 8px;border-radius:6px;font:600 11.5px/18px var(--a-font)}
+  & .builder-head .studio-unsaved{flex:none;width:6px;height:6px;border-radius:50%;background:#C47A00;font-size:0;overflow:hidden}
   & .offer-state{position:relative;flex:none;font:600 10.5px/1.4 var(--a-font);border-radius:999px;background:#E3F4EC;color:#1F8A5B;padding:2px 8px}
   & [data-insp-host-status]{margin:6px 12px 0;font-size:11.5px}
   & [data-insp-tab-btn]{border-radius:6px;padding:3px 8px;font:600 11px/1.45 var(--a-font)}
@@ -1476,16 +1475,17 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
   & [data-l8-product]>.l8-grid>label:not(:has([name=regular],[name=first])){grid-column:1/-1}
   & [data-l8-product] details>.l8-grid{grid-template-columns:minmax(85px,1fr) minmax(195px,2fr)}
   & [data-l8-product] details>.l8-grid>label:not(:has([name=count],[name=unit])){grid-column:1/-1}
-  & [data-l8-product]>.form-help{overflow-wrap:anywhere}
+  & [data-l8-product]>.form-help{margin-top:4px}
   & .l8-grid>label{display:block;min-width:0;margin:0}
   & .l8-actions{gap:6px;margin-top:9px;flex-wrap:nowrap}
   & .l8-actions [role=status]:empty{display:none}
   & .form-help{font:400 10.5px/1.45 var(--a-font);color:var(--a-faint);margin:6px 0 0}
   & .l8-issue{display:block;margin:4px 0 0}
-  & .builder-more{margin:9px 0 0;padding:0;border:0}
+  & .l8-grid>.l8-issue{grid-column:1/-1;margin:-5px 0 0}
+  & .builder-more{margin:6px 0 0;padding:0;border:0}
   & .card>.builder-more{margin:0}
   & .builder-more>summary{font:600 11.5px/1.45 var(--a-font);margin:0;padding:0}
-  & .builder-more[open]>summary{margin-bottom:9px}
+  & .builder-more[open]>summary{margin-bottom:6px}
   & .builder-more>.l8-grid{margin-top:0}
   & :is([data-l8-settings],[data-lg-quote-id])>.card+.card{margin-top:8px}
   & :is([data-l8-settings],[data-lg-quote-id])>.card:has(>.builder-more){padding:8px 12px}
@@ -1494,7 +1494,7 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
   & label:has(> :is([name=plan_source],[name=identity],[name=app_api_base])),
   & [data-l8-plan-rule]:not([role=alert]){display:none}
   & .l8-choices:has(input[type=checkbox]){display:block}
-  & label.l8-choice:has(input[type=checkbox]){display:flex;flex-direction:row-reverse;justify-content:space-between;align-items:center;margin:0;padding:6px 0;border-bottom:1px solid #EEF1F6;color:var(--a-ink);font:400 11.5px/1.45 var(--a-font)}
+  & label.l8-choice:has(input[type=checkbox]){display:flex;flex-direction:row-reverse;justify-content:space-between;align-items:center;margin:0;padding:5px 0;border-bottom:1px solid #EEF1F6;color:var(--a-ink);font:400 11.5px/1.45 var(--a-font)}
   & input[type=checkbox]{margin:0}
   & .l8-group{margin:9px 0 0}
   & .l8-group .l8-choices,& [data-insp-form=joined]{display:flex;gap:0;flex-wrap:nowrap;border:1px solid var(--a-line);border-radius:7px;overflow:hidden}
@@ -1503,8 +1503,7 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
   & select:focus-visible+[data-choice-bar],& :focus-visible{outline:2px solid #8CA9CE;outline-offset:-2px}
 }
 @media(max-width:900px){
-  [data-builder] #l8-offer [data-insp-native=product-offer] .builder-crumb{font-size:0;padding:2px 8px}
-  [data-builder] #l8-offer [data-insp-native=product-offer] .builder-crumb:before{content:"‹";font:600 13px var(--a-font)}
+  [data-builder] #l8-offer [data-insp-native=product-offer] .lg-top-back>span{display:none}
 }
 
 `;
