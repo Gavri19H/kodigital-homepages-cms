@@ -191,7 +191,7 @@ function cardCheckpoints(html: string): string[] {
 // Card priority badges, document order.
 function cardPriorities(html: string): string[] {
   const out: string[] = [];
-  const re = /<span class="lg-qr-prio" data-qr-prio>([\s\S]*?)<\/span>/g;
+  const re = /<span (?:class="lg-qr-prio" )?data-qr-prio>(\d+)<\/span>/g; // digits: the page also carries the script that draws the cards
   let m: RegExpExecArray | null;
   while ((m = re.exec(html)) !== null) out.push(unescapeHtml(m[1] ?? ""));
   return out;
