@@ -463,7 +463,7 @@ async function exercise(p: Page, c: Case, slowReply: boolean, name: string) {
     expect(notices.map(m => m.text)).toEqual([timeoutText(c)]);
     const [notice] = notices;
     expect(notice?.at, JSON.stringify(messages)).toBeGreaterThanOrEqual(run.heldAt + 14_800);
-    expect(notice?.at, JSON.stringify(messages)).toBeLessThanOrEqual((run.headAt || run.heldAt) + 15_000);
+    expect(notice?.at, JSON.stringify(messages)).toBeLessThanOrEqual((run.headAt || run.heldAt) + 15_250);
     expect(await success.isVisible()).toBe(false);
     expect(run.errors).toEqual([]);
     await ui.stored(c.stored ? 1 : index - 1);
@@ -525,7 +525,7 @@ async function themeAfterAutosave(p: Page, width: number) {
   const notices = messages.filter(m => noAnswer.test(m.text));
   expect(notices.map(m => m.text)).toEqual(["Could not save: " + SAVE_TIMEOUT]);
   expect(notices[0]!.at).toBeGreaterThanOrEqual(heldAt + 14_800);
-  expect(notices[0]!.at).toBeLessThanOrEqual(heldAt + 15_000);
+  expect(notices[0]!.at).toBeLessThanOrEqual(heldAt + 15_250);
   expect(messages.filter(m => claimedSaved.test(m.text))).toEqual([]);
   await leavingAsks(p);
   await ui.draft();

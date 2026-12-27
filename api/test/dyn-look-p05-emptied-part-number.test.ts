@@ -116,6 +116,9 @@ describe.skipIf(!hasSqlite)("an emptied number box on a part's screen", () => {
     expect(await shows(id, entry), "the box after the save").toBe(String(typed));
     if (NEEDED[id]) {
       await expect(put(id, ""), "the save is refused in words").rejects.toThrow(NEEDED[id]);
+      // The bar says that the part is marked; the reason stands in the list behind Checks.
+      await expect.poll(() => editor.page.getByText("Not saved. Check the marked part.").first().isVisible(), { message: "the bar says it", timeout: 5000 }).toBe(true);
+      await editor.page.getByRole("button", { name: /^Checks/ }).click();
       await expect.poll(() => editor.page.getByText(NEEDED[id]!).first().isVisible(), { message: "the page says it", timeout: 5000 }).toBe(true);
       expect(await stored(entry)).toEqual(full);
       expect(await shows(id, entry), "the old number is shown again").toBe(String(typed));
