@@ -1533,7 +1533,7 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
   & .plan-copy>label{display:block;margin:9px 0 0;color:var(--a-muted);font:600 10.5px/1.45 var(--a-font)}
   & .plan-copy select{display:block;width:100%;min-height:0;margin:0;padding:6px 24px 6px 8px;border-radius:7px;font:400 11.5px/1.45 var(--a-font)}
   & .plan-copy>label select{margin-top:3px}
-  & .plan-copy .plan-matches{flex:0 1 auto;min-height:0;overflow:auto}
+  & .plan-copy .plan-matches{order:9;flex:0 1 auto;min-height:0;overflow:auto}
   & .plan-copy :is(.plan-group,caption){margin:0;padding:12px 0 6px;color:var(--a-faint);font:700 9.5px/1.45 var(--a-font);letter-spacing:.07em;text-align:left;text-transform:uppercase}
   & .plan-match{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;gap:8px}
   & .plan-match+.plan-match{margin-top:6px}
