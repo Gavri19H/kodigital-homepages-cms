@@ -17,7 +17,8 @@ export function quoteThemeName(funnel: Row | undefined, version: Row | undefined
  * viewport heights are fixed to the device first, or the page would grow with its own frame. The policy matches Play's
  * (studio/play.ts playShell): nothing is sent, and no form leaves the page.
  * A page whose buttons open pop-ups (data-preview-opens, studio/play.ts) takes presses: only answering, opening and
- * dismissing pass, and the screen never moves on.
+ * dismissing pass, and the screen never moves on. Its frame stays as high as the device, where a pop-up opens in sight,
+ * and the page scrolls inside without a scroll bar, which would narrow it.
  */
 export function overlayDocument(html: string, height: number): string {
   function px(css: string) {
@@ -46,9 +47,9 @@ export function overlayDocument(html: string, height: number): string {
     "addEventListener('keydown',function(e){if(e.key!=='Escape'||d.querySelector('[data-lg-dyn-popup-open]'))return;" +
     "e.preventDefault();parent.postMessage({type:'lg-overlay-escape'},'*')},true);" +
     "window.__LG_DYN__.register('preview-hold',{beforeNext:function(){return false}})})();";
-  var script = (/<html[^>]* data-preview-opens/.test(html) ? presses : "") + report;
+  var opens = /<html[^>]* data-preview-opens/.test(html), script = (opens ? presses : "") + report;
   return html.replace(/<style[^>]*>[\s\S]*?<\/style>/g, px).replace(/ style="[^"]*"/g, px)
-    .replace("<head>", function () { return '<head><meta http-equiv="Content-Security-Policy" content="' + policy + '">'; })
+    .replace("<head>", function () { return '<head><meta http-equiv="Content-Security-Policy" content="' + policy + '">' + (opens ? "<style>html{scrollbar-width:none}</style>" : ""); })
     .replace(/<\/body>(?![\s\S]*<\/body>)/, function () { return "<script>" + script + "</script></body>"; });
 }
 
@@ -130,7 +131,7 @@ export const previewOverlayScript = `
         if (!page.frame) return;
         var room = box(key).clientWidth;
         if (!room) return;
-        var scale = room / page.width, height = Math.max(page.height, page.content || 0);
+        var scale = room / page.width, height = Math.max(page.height, page.frame.inert && page.content || 0);
         page.frame.style.width = page.width + 'px';
         page.frame.style.height = height + 'px';
         page.frame.style.transform = 'scale(' + scale + ')';
