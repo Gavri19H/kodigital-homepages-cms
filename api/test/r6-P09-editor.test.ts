@@ -1,6 +1,7 @@
 // P09 (full editor): drive the real flag-on Studio island (wc-4-walk-headline harness) on the saved walk-fit pop-up
 // "WF P5 loader_q1" (prod-snapshot-3 section 133, quote 17), open the Pop-up view as the outline does, and check the
 // real PATCH body / pop-up rules PUT: untouched Save writes nothing new, each edit writes only its own key.
+import { saveInStudio, studioPatchReply } from "./helpers/studio-patch-reply";
 import { existsSync, readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { afterAll, afterEach, expect, it, vi } from "vitest";
@@ -86,11 +87,11 @@ function studio(quoteId: number | null) {
   let rules = storedRules;
   const settings = () => Response.json({ ...JSON.parse(rules), popups: [], part_popups: [], questions: [],
     screens: [{ section_public_id: "lgs_01M9B02DRBMZ4VQ2PCVJHZFXV9", name: "WF loader" }] });
-  const patch = vi.fn(async () => Response.json({ public_id: row.public_id }));
+  const patch = vi.fn(async (init: RequestInit) => studioPatchReply(row.public_id, init));
   const put = vi.fn(async (body: string) => { rules = body; return Response.json({ saved: true }); });
   const fetch = vi.fn((url: string, init?: RequestInit) => {
     if (url === sectionUrl) {
-      return init?.method === "PATCH" ? patch() : Promise.resolve(Response.json({ display_mode: "popup", dyn: null }));
+      return init?.method === "PATCH" ? patch(init) : Promise.resolve(Response.json({ display_mode: "popup", dyn: null }));
     }
     if (url === `${api}/sections/${row.public_id}/usage`) {
       return Promise.resolve(Response.json({ usage: { variants: [{ quote_id: 17 }], rules: [] }, live_funnels: 1 }));
@@ -133,7 +134,7 @@ function studio(quoteId: number | null) {
     between(script, "  var saveBtn =", "  var archiveBtn ="),
     "  selectComponent('q_bound_headline');",
     "  return { api: window.__LG_INSPECTOR__ }; }());",
-  ].join("\n"), { document, window: { location, confirm: () => true }, URLSearchParams, fetch,
+  ].join("\n"), { document, window: { addEventListener() {}, location, confirm: () => true }, URLSearchParams, fetch,
     ...Object.fromEntries(painters.map(name => [name, vi.fn()])),
     observe(inspector: { records(name: string, provider: { read(): unknown; write(): void }): void }) {
       const register = inspector.records;
@@ -162,8 +163,7 @@ function studio(quoteId: number | null) {
     ui.api.populate("part-popup", section, { owner: "section" });
   }
   async function saved() {
-    save.click();
-    await vi.waitFor(() => expect(location.href).toContain("/edit"), wait);
+    await saveInStudio(ui.api.studio, save, wait);
   }
   return { api: ui.api, document, field, writes, put, save, openPopup, saved, providers, rules: () => rules, fetch };
 }

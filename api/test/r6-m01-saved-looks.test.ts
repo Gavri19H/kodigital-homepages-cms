@@ -3,6 +3,7 @@
 // GET/POST /component-presets handlers). Drives the real flag-on Studio island on saved Walk screens (prod-snapshot-3:
 // Walk 35 referral_rewards id 105 and Walk 37 results id 111, funnel 41 / quote 16) with the real spec files, the real
 // preset handlers behind fetch, and the real section save validator on the PATCH body.
+import { saveInStudio, studioPatchReply } from "./helpers/studio-patch-reply";
 import { existsSync, readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { Hono } from "hono";
@@ -122,7 +123,7 @@ function studio(row: Row, select: string, store: ReturnType<typeof presetStore>)
   let loadSection!: (columns: object) => void;
   const sectionLoad = new Promise<Response>(resolve => { loadSection = columns => resolve(Response.json(columns)); });
   const fetch = vi.fn((url: string, init?: RequestInit) => {
-    if (url === sectionUrl) return init?.method === "PATCH" ? Promise.resolve(Response.json({ public_id: row.public_id })) : sectionLoad;
+    if (url === sectionUrl) return init?.method === "PATCH" ? Promise.resolve(studioPatchReply(row.public_id, init)) : sectionLoad;
     if (url === PRESETS) return store.request(init);
     // FULL-INT: other merged mechanisms read in the background on the same panel (M02 funnel looks, M08 funnel links).
     if (/^\/api\/admin\/leadgen\/(quotes\/\d+|dyn\/r6-m02\/part-looks\?)/.test(url)) return Promise.resolve(Response.json({ funnels: [] }));
@@ -151,7 +152,7 @@ function studio(row: Row, select: string, store: ReturnType<typeof presetStore>)
     between(script, "  var saveBtn =", "  var archiveBtn ="),
     "  selectComponent('" + select + "');",
     "  return { api: window.__LG_INSPECTOR__, select: function (id) { selectComponent(id); } }; }());",
-  ].join("\n"), { document, window: { location, confirm }, URLSearchParams, fetch,
+  ].join("\n"), { document, window: { addEventListener() {}, location, confirm }, URLSearchParams, fetch,
     ...Object.fromEntries(painters.map(name => [name, vi.fn()])),
   });
   const entryOf = (id: string) => id.split("/")[0]!;
@@ -198,8 +199,7 @@ function changedParts(before: string, after: string): Record<string, string[]> {
 }
 
 async function savedBody(s: ReturnType<typeof studio>) {
-  s.save.click();
-  await vi.waitFor(() => expect(s.location.href).toContain("/edit"));
+  await saveInStudio(s.ui.api.studio, s.save);
   expect(s.writes()).toHaveLength(1);
   return JSON.parse(String(s.writes()[0]![1]!.body)) as Record<string, unknown> & { content_json: string };
 }

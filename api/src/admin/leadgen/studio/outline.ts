@@ -2009,7 +2009,12 @@ export const module: StudioModule = {
     }
     function renderIssues() {
       var issues = saveOnly.concat(checked.filter(function (issue) {
-        return !saveOnly.some(function (saved) { return saved.field === issue.field && saved.message === issue.message; });
+        return !saveOnly.some(function (saved) {
+          if (saved.message !== issue.message || saved.qid !== issue.qid) return false;
+          // A moved question has a different component path, but the same field within it.
+          return saved.field === issue.field || (issue.qid && rowsById[issue.qid] && rowsById[issue.qid].length === 1 &&
+            saved.field.slice(('content.' + saved.path).length) === issue.field.slice(('content.' + issue.path).length));
+        });
       }));
       studio.issues().forEach(function (local) {
         if (!issues.some(function (issue) { return issue.qid === local.qid && issue.message === local.message; })) issues.push(local);
@@ -2053,6 +2058,8 @@ export const module: StudioModule = {
             idleText = 'No issues';
           } else {
             checked = refusalIssues(body, JSON.parse(contentJson));
+            // A background check has no Save error banner for a fieldless refusal.
+            if (!checked.length && body.error) checked.push({ qid: null, message: body.error });
           }
           renderIssues();
         });
@@ -2073,7 +2080,12 @@ export const module: StudioModule = {
       refreshParts(state);
       idleText = state.public_id ? 'Checking…' : 'Save to check';
       if (state.public_id) checked = [];
-      saveOnly = saveOnly.filter(function (issue) { return issue.field !== 'content_json' && issue.field.indexOf('content.') !== 0; });
+      saveOnly = saveOnly.filter(function (issue) {
+        if (issue.field !== 'content_json' && issue.field.indexOf('content.') !== 0) return true;
+        // New sections cannot be rechecked. Keep a refusal while the same part moves unchanged.
+        return !state.public_id && issue.qid && rowsById[issue.qid] &&
+          JSON.stringify(arrangementNode(issue.qid)) === issue.submittedPart;
+      });
       scheduleCheck(state.public_id);
       renderIssues();
       // markDirty emits change before the Studio repaints its structural-only chip.
@@ -2122,6 +2134,7 @@ export const module: StudioModule = {
       saveOnly = [];
       refusalIssues(detail, submitted).forEach(function (issue) {
         issue.fromSave = true;
+        if (!state.public_id && issue.qid) issue.submittedPart = JSON.stringify(partForField(submitted, issue.field).node);
         saveOnly.push(issue);
       });
       renderIssues();

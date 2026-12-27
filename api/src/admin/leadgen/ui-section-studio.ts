@@ -4994,7 +4994,7 @@ ${ENGINE_WAY_SCRIPT}
   var recordLabels = Object.create(null);
   var leftQuote = []; // originals that no other version of the quote uses since their copy was made
   var sendSectionDraft;
-  var savedSectionBody;
+  var savedSectionBody, guardedSave = false;
   var mapsWidgetTouched = false;
   function inspectorFormValues() {
     var fields = { continue_mode: state.continue_mode || 'button', address_validation_enabled: !!state.address_validation_enabled,
@@ -5108,6 +5108,7 @@ ${ENGINE_WAY_SCRIPT}
     // A partial mount without the V2 engine keeps the classic usage reader and Save.
     // INT-M19: a mount without the top-bar Save has nothing to guard (the page still works).
     if (!studioSaveButton || !inspectorApi.refreshChanges || !document.querySelector('[data-insp-live-notice]')) { return; }
+    guardedSave = true;
     savedSectionBody = cloneJson(Object.assign(inspectorFormValues(), {
       content_json: JSON.stringify(state.content), answer_maps: state.answer_maps, selected_offers: state.selected_offers,
       dyn: state.dyn, display_mode: state.display_mode, continue_timing: state.continue_timing
@@ -6054,8 +6055,9 @@ ${ENGINE_WAY_SCRIPT}
         if (uncertainCreation && inspectorApi.acceptSavedParts && body.content_json === savedSectionBody.content_json) {
           inspectorApi.acceptSavedParts(JSON.parse(body.content_json).components);
         }
+        // Partial mounts have no opening baseline and submit the classic full record.
         var mapsEdited = uncertainCreation || inspectorMapsEdited(sectionEdit);
-        Object.keys(body).forEach(function (key) {
+        if (guardedSave) Object.keys(body).forEach(function (key) {
           if ((mapPath(key) && !mapsEdited) ||
               JSON.stringify(body[key]) === JSON.stringify(savedSectionBody[key])) {
             delete body[key];
@@ -6076,7 +6078,7 @@ ${ENGINE_WAY_SCRIPT}
         }
       }
       var authored = JSON.parse(JSON.stringify(body));
-      cleanSubmission(body);
+      if (guardedSave || options.method === 'POST') cleanSubmission(body);
       if (options.method === 'POST') body.public_id = state.creation_id;
       options.body = JSON.stringify(body);
       // Compare the immutable request, including every component, even if typing continued.
