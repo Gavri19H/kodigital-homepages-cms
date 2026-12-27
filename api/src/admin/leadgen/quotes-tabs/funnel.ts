@@ -2424,7 +2424,7 @@ ${inspectorHost ? `  // A colour of one's own or an older choice: shown as store
     var kept = document.createElement('option'), own = value.match(/^(?:own_|#)([0-9a-f]{6})$/i);
     kept.value = value;
     if (own) { kept.setAttribute('data-insp-picked', ''); }
-    kept.textContent = own ? '#' + own[1].toUpperCase() : 'As saved';
+    kept.textContent = own ? '#' + own[1].toUpperCase() : select.getAttribute('data-frame-key') === 'footer.typography_scope.font_family' ? value : 'As saved';
     select.appendChild(kept);
   }
 ` : ""}  function setListFieldValue(input, val) {
