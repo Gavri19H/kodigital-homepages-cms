@@ -35,7 +35,7 @@ for (const width of [1280, 390]) describe(`${width}px`, () => {
     for (const r of rows) { if (Math.abs(r.high - 32) > 1) bad.push(`${r.name} is ${r.high} px high`); if (!r.pic) bad.push(`${r.name} has no picture`); if (/^[A-K] /.test(r.name)) bad.push(`a letter: ${r.name}`); }
     for (const r of rows) for (const again of [false, true]) {
       await pickElement(page, r.name.replace(/^[A-K] /, "")); await page.waitForTimeout(150); const on = (await eleven(page)).filter(x => x.navy).map(x => x.name); if (on.join() !== r.name) bad.push(`${r.name} pressed${again ? " again" : ""}: picked is ${on.join(", ") || "nothing"}`);
-      const p = await js<{ text: string; forms: number }>(page, `(() => { const p = T125.panel(), n = ${JSON.stringify(r.name.replace(/^[A-K] /, ""))}; return { text: p ? T125.text(p).slice(0, 400) : "", forms: p ? T125.q("*", p).filter(e => T125.own(e).replace(/^[A-K] ?[·.-] ?/, "") === n && +getComputedStyle(e).fontWeight >= 600 && !e.closest("button, label")).length : 0 }; })()`);
+      const p = await js<{ text: string; forms: number }>(page, `(() => { const p = T125.panel(), n = ${JSON.stringify(r.name.replace(/^[A-K] /, ""))}; return { text: p ? T125.text(p).slice(0, 400) : "", forms: p ? T125.q("*", p).filter(e => T125.own(e).replace(/^[A-K] ?[·.-] ?/, "") === n && +getComputedStyle(e).fontWeight >= 600 && !e.closest("button, label, .form-label")).length : 0 }; })()`);
       if (!p.text) bad.push(`${r.name} has no settings`); else if (p.forms > 1) bad.push(`${r.name}: ${p.forms} forms`); if (!again) heads.push(p.text);
     }
     if (new Set(heads).size !== heads.length) bad.push("two elements show the same settings");
@@ -60,7 +60,7 @@ for (const width of [1280, 390]) describe(`${width}px`, () => {
     await proven(`row 4 ${what} ${width}`, read, "Welcome drawn over it", () => js(page, `(() => { const p = document.createElement("p"); p.textContent = "Welcome"; T125.middle().append(p); })()`));
   }));
   it(`T125.1 pair 9 ${width}: an unsaved change stays, and its dot, through the list, the devices and a new template's Cancel`, T, () => inWorld(width, {}, async (w, page) => {
-    await pickElement(page, "Progress"); if (!await js<boolean>(page, `T125.hit(T125.q("input:not([type]), input[type=text]", T125.panel())[0])`)) throw new Error("no box in the settings of Progress"); const at = page.locator("[data-t125-hit]"); await at.fill("Begin"); await at.blur(); await until(page, () => js<boolean>(page, "T125.dot()"), Boolean, 3000);
+    await pickElement(page, "Redirect"); if (!await js<boolean>(page, `T125.hit(T125.q("input:not([type]), input[type=text]", T125.panel())[0])`)) throw new Error("no box in the settings of Redirect"); const at = page.locator("[data-t125-hit]"); await at.fill("Begin"); await at.blur(); await until(page, () => js<boolean>(page, "T125.dot()"), Boolean, 3000);
     // The dot follows a change within 300 ms.
     await until(page, () => js<boolean>(page, "T125.dot()"), Boolean, 3000);
     const read = () => js<string[]>(page, `[T125.dot() ? "" : "the orange dot is gone", T125.q("input", T125.panel()).some(e => e.value === "Begin") ? "" : "the typed word is gone"].filter(Boolean)`);

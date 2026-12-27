@@ -2522,7 +2522,7 @@ ${builder ? ELEMENT_SCRIPT.slice(1) + FOOTER_EXTRAS + "\n" : ""}  function wireF
         // The next preview compares its draft with the last saved frame.
         if (boot) boot.frame = saved;
         myFrame = deepClone(draft);
-        card.value = value;
+        card.value = ${builder ? "card.hasAttribute('data-el-own') ? getPath(draft, 'section_slot.card') || '' : " : ""}value;
         scheduleCanvasPreview();
       };
     }` : `if (card) card.addEventListener('change', function (ev) {

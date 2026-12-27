@@ -40,7 +40,9 @@ function themeScreenControls(): { entry: string; id: string }[] {
     .filter(id => bindings[id]?.owner === "theme" && bindings[id]?.kind !== "readonly").map(id => ({ entry, id })));
 }
 const ALL = themeScreenControls();
-const CONTROLS = ALL.filter(c => !NOT_A_FUNNEL_VALUE.includes(c.id));
+// T127: the bar's track is the Chart colours' own setting; in the quote editor it stands there alone, not in Progress too.
+const ELSEWHERE = ["theme-progress/look/track-same-colour-as-chart-colours-track"];
+const CONTROLS = ALL.filter(c => !NOT_A_FUNNEL_VALUE.includes(c.id) && !ELSEWHERE.includes(c.id));
 const LOOK_KEY = "box.corners.all";
 const KINDS = lookPanelKinds().map(k => k.role);
 
@@ -168,6 +170,7 @@ const drawnNothing: string[] = [];
 describe("R-d: a theme-screen control saved in the quote editor stays with that funnel (B3, D9)", () => {
   it("the class: the theme screens' saved-theme controls, and the look panel's element kinds", () => {
     expect(ALL.filter(c => NOT_A_FUNNEL_VALUE.includes(c.id)).map(c => c.id)).toEqual(NOT_A_FUNNEL_VALUE);
+    expect(ALL.filter(c => ELSEWHERE.includes(c.id)).map(c => c.id)).toEqual(ELSEWHERE);
     expect(CONTROLS.length).toBeGreaterThan(0);
     expect(KINDS.length).toBeGreaterThan(0);
     for (const role of KINDS) expect(lookKeyOffered(role, LOOK_KEY), role).toBe(true);

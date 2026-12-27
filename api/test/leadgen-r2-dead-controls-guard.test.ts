@@ -1594,12 +1594,6 @@ const SWEEP_EXEMPTIONS: readonly Exemption[] = [
   // net scanned for the literal attribute only and was blind to 24 of the 25
   // offered frame keys — see the measured breakdown at that assertion.
   {
-    key: "section_slot.padding",
-    notOffered: true,
-    reason:
-      "Slot padding has no control in the Templates rail. The frame renderer honours the stored none choice by removing question-card padding. Adding a rail control for section_slot.padding must bring its choices into the visible sweep.",
-  },
-  {
     key: "section_slot.transition",
     notOffered: true,
     reason:
@@ -2288,7 +2282,6 @@ describe("R2 P8 M2/R3 sweep — EVERY authorable design key moves a value a visi
       "back.history_fallback",
       "compat.allow_section_chrome",
       "section_slot.allow_section_card",
-      "section_slot.padding",
       "section_slot.transition",
       "spacing",
     ]);
@@ -2394,6 +2387,9 @@ describe("R2 P8 M2/R3 sweep — EVERY authorable design key moves a value a visi
       "footer.palette_scope.text",
       "footer.typography_scope.font_family",
       "footer.typography_scope.size",
+      "header.background_role",
+      "header.brand_name",
+      "header.brand_name_mode",
       "header.cta.enabled",
       "header.cta.href",
       "header.cta.label",
@@ -2402,9 +2398,11 @@ describe("R2 P8 M2/R3 sweep — EVERY authorable design key moves a value a visi
       // Gap-fix G row 2: "Show header" in B - Logo.
       "header.enabled",
       "header.logo_align",
+      "header.logo_alt",
       "header.logo_media_id",
       "header.logo_size",
       "header.logo_source",
+      "header.row_height_px",
       "header.secure_badge.enabled",
       "header.secure_badge.text",
       "header.sticky",
@@ -2413,6 +2411,7 @@ describe("R2 P8 M2/R3 sweep — EVERY authorable design key moves a value a visi
       "mobile.hide_footer",
       "mobile.logo_size",
       "mobile.progress_position",
+      "mobile.side_margin_px",
       "progress.align",
       "progress.color_role",
       "progress.icon",
@@ -2425,7 +2424,11 @@ describe("R2 P8 M2/R3 sweep — EVERY authorable design key moves a value a visi
       "progress.thickness",
       "progress.width",
       "section_slot.card",
+      "section_slot.max_width_px",
+      "section_slot.padding",
+      "trust_strip.enabled",
       "trust_strip.logos",
+      "trust_strip.source",
     ]);
     // …and it sees a control HOWEVER the panel emits it. One key per emission
     // shape the product really uses, each proved to be emitted by that shape on
@@ -2509,8 +2512,8 @@ describe("R2 P8 M2/R3 sweep — EVERY authorable design key moves a value a visi
     }
     expect(
       [...found].sort(),
-      "only the swept card control may appear as a quoted slot path",
-    ).toEqual(["section_slot.card"]); // contract dead-controls guard, L8a-INT6-1
+      "only the swept controls may appear as a quoted slot path",
+    ).toEqual(["section_slot.card", "section_slot.max_width_px", "section_slot.padding"]); // contract dead-controls guard, L8a-INT6-1
   });
 
   it("no admin source authors the BARE section_slot group key (no leaf)", () => {
@@ -2527,7 +2530,7 @@ describe("R2 P8 M2/R3 sweep — EVERY authorable design key moves a value a visi
   // source entry to the REAL ADMIN_UI_SOURCES (every real file stays exactly
   // as it is); nothing on the "clean" side is hand-built or altered.
   describe("R2 P8-4 F12 — offeredIn sees a control however the source quotes its key", () => {
-    const EXEMPT_KEY = "section_slot.padding";
+    const EXEMPT_KEY = "section_slot.transition";
     const SABOTAGE_FILE = "sabotage-inline.ts";
     const sabotagedWith = (quotedKey: string): ReadonlyArray<{ file: string; text: string }> => [
       ...ADMIN_UI_SOURCES,

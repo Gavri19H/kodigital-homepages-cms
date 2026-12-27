@@ -374,9 +374,11 @@ export const PROGRESS_PANEL_SCRIPT = String.raw`(function () {
   entry.addEventListener('change', function (event) {
     if (!event.target.hasAttribute('data-progress-list')) return;
     event.stopPropagation(); // the pressed button is the change
-    Array.prototype.forEach.call(event.target.nextElementSibling.querySelectorAll('[data-insp-option]'), function (button) {
-      if (button.getAttribute('data-insp-option') === event.target.value) button.click();
-    });
+    // One press: it paints the list again at once, so the picked words are read before it.
+    var words = event.target.value, button = Array.prototype.filter.call(event.target.nextElementSibling.querySelectorAll('[data-insp-option]'), function (button) {
+      return button.getAttribute('data-insp-option') === words;
+    })[0];
+    if (button) button.click();
     paint();
   });
   if (typeof MutationObserver === 'function') Array.prototype.forEach.call(entry.querySelectorAll('[data-progress-list]'), function (list) {

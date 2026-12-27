@@ -205,10 +205,9 @@ async function open(width: number, scratch: boolean) {
     await editor.goto(origin + "/admin/leadgen" + q + "/edit?funnel=" + f.public_id);
     await quiet(editor);
     await openPlace(editor, "templates");
-    await editor.locator("[data-template-view=settings]:visible").first().click();
-    await editor.locator("[data-insp-screen=theme-progress]:visible").first().click();
+    await editor.locator('[data-tplbox-pick="progress"]:visible').first().click();
     await editor.locator('[data-insp-entry="theme-progress"] [data-insp-tab-btn="Style"]:visible').first().click();
-    await option(editor, "Counter + bar").click();
+    await editor.locator('[data-insp-entry="theme-progress"] select[data-progress-list]:visible').first().selectOption("Counter + bar");
     const [saved] = await Promise.all([
       editor.waitForResponse(r => r.request().method() === "PUT" && r.url().includes("/" + f.public_id + "/frame")),
       editor.locator("#lg-variant-save").click(),

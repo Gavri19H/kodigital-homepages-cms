@@ -227,7 +227,8 @@ describe.skipIf(!haveSnapshot || !hasSqlite)("the quote Templates tab draws the 
         expect(v2).toContain('<div class="lg-qpanel" data-panel="templates" data-insp-templates-host>');
         // FULL-FN (C-27): the build path is the funnel editor's own screen; FULL-FO (C-28): the same host also carries
         // Funnel connections and Test links, which move to the Connectors / Flow tabs when they open.
-        expect(panels(host)).toEqual([...THEME_SCREEN_ENTRIES, "scr-build-path", ...QUOTE_OFFER_SCREEN_ENTRIES]);
+        // T127: the page frame and the header are set at their elements in Layout, so their screens aren't drawn a second time.
+        expect(panels(host)).toEqual([...THEME_SCREEN_ENTRIES.filter(id => id !== "theme-frame" && id !== "theme-header"), "scr-build-path", ...QUOTE_OFFER_SCREEN_ENTRIES]);
         // theme_json is {"theme_id": …} only, so the screens edit that saved theme (owner "theme"), not an inline copy.
         // (themeScreenClientScript("funnel-theme") alone rewrites the page's bindings to the inline format with
         // Object.assign(data.bindings, …); since X3 (ruling 3b) the saved-theme script adds only its own Part defaults ›

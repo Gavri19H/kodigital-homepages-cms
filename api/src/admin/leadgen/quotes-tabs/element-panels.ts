@@ -75,7 +75,7 @@ function background(): string {
   return `${bar("Style", "background.style", { flat: "Flat", brand: "Brand", brand_gradient: "Brand gradient" })}
   ${colour("Colour", "background.role", "page_background")}
   ${media("Picture", "background.image_media_id")}
-  ${choice("Question card", key("section_slot.card"), { bare: "None", card: "Card" })}
+  ${elementField("Question card", `<select class="form-select" data-bar data-el-own ${key("section_slot.card")}${clears("section_slot.card")} aria-label="Question card">${options({ bare: "None", card: "Card" }, '<option value="">Template</option>')}</select>`)}
   ${under("Benefit bar", key("benefit_bar.enabled"), `<div class="lg-el-list" data-frame-list="benefit_bar.items"></div>
   <template data-frame-list-tpl="benefit_bar.items"><div class="lg-list-row lg-el-line">${iconSelectMarkup("icon", "Icon")}<input class="form-input" data-list-field="text" placeholder="Benefit" aria-label="Benefit" />${lineRemove("data-remove-list-row", "benefit")}</div></template>
   <button type="button" class="lg-el-add" data-add-list-row="benefit_bar.items">+ Add benefit</button>`)}
@@ -90,9 +90,8 @@ function logo(): string {
     bar("Logo size", "header.logo_size", SIZES),
     `<div data-phone-logo><input type="hidden" ${key("mobile.logo_size")} />${bar("Phone size", "mobile.logo_size", [["", "Same"], ...Object.entries(SIZES)], "data-header-choice")}<span class="lg-el-hint" data-phone-logo-kept hidden></span></div>`,
     bar("Alignment", "header.logo_align", ALIGNS),
-    sw("Stays on top", key("header.sticky")),
     fold("Colours", colour("Background", "header.background_role", "page_background")),
-    fold("Size and place", pixels("Row height", "header.row_height_px", frame.HEADER_ROW_MIN_PX)),
+    fold("Size and place", sw("Stays on top", key("header.sticky")), pixels("Row height", "header.row_height_px", frame.HEADER_ROW_MIN_PX)),
     fold("Extras",
       bar("Brand name", "header.brand_name_mode", { show: "Show", none: "None" }),
       input("Own brand name", `${key("header.brand_name")}${clears("header.brand_name")}`, 'maxlength="80" placeholder="Site name"'),
@@ -295,7 +294,7 @@ export const ELEMENT_SCRIPT = String.raw`
     if (!tools && inspector && inspector.colourTools) {
       inspector.colourTools(select);
       tools = select.inspectorColours;
-      if (tools) { tools.host.querySelector('summary').setAttribute('aria-label', 'Off theme · ' + select.getAttribute('aria-label')); }
+      if (tools) { var more = tools.host.querySelector('summary'); more.textContent = '\u22ef'; more.setAttribute('aria-label', 'Off theme · ' + select.getAttribute('aria-label')); }
     }
     if (tools && select.elSynced !== select.value) { select.elSynced = select.value; tools.sync(); }
     var spot = q(select.parentNode, '[data-el-spot]'), root = byId('lg-quote-editor');
@@ -318,6 +317,9 @@ export const ELEMENT_SCRIPT = String.raw`
     var panel = elPanel();
     qa(panel, 'select[data-bar]').forEach(elBar);
     qa(panel, 'select[data-el-colour]').forEach(elColour);
+    // Not stored: shown as what visitors get, a name of one's own or none.
+    var modes = qa(panel, '[data-frame-key="header.brand_name_mode"]'), brand = q(panel, 'input[data-frame-key="header.brand_name"]');
+    if (modes.length && !modes.some(function (mode) { return mode.checked; })) { modes.forEach(function (mode) { mode.checked = mode.value === (brand && brand.value ? 'show' : 'none'); }); }
     qa(panel, '.lg-el-entry').forEach(function (row) {
       var shown = q(row, '[data-el-name]'), name = (elName(row) || shown.getAttribute('data-el-name')).slice(0, 200);
       if (shown.textContent !== name) { shown.textContent = name; shown.title = name; }

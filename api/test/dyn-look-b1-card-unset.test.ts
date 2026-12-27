@@ -44,20 +44,17 @@ describe.skipIf(!existsSync(chromium.executablePath()))("the card nobody chose",
           body: Buffer.from(await response.arrayBuffer()) });
       });
       await page.goto("https://editor.invalid/admin/leadgen/quotes/61/edit?inspector=2#tab=templates");
-      await page.locator('[data-template-view="settings"]').click();
-      await page.locator('[data-insp-screen="theme-frame"]').click();
-      const area = page.locator('[data-insp-group="theme-frame/background/content-area"]');
-      if (!(await area.evaluate(node => node.hasAttribute("open")))) await area.locator("summary").click();
-      const card = area.getByRole("group", { name: "Card around the questions" });
-      await expect.poll(() => area.locator("input").first().inputValue()).toBe("430");
-      const unset = area.getByText("Not set: the template decides."), chosen = saved === "a saved template with one";
-      await expect.poll(async () => [await card.locator('[aria-pressed="true"]').allInnerTexts(), await unset.isVisible()])
-        .toEqual(chosen ? [["Card"], false] : [[], true]);
+      // T127: one place, Layout > Background. "Template" is pressed while the funnel has no choice of its own.
+      await page.locator('[data-tplbox-pick="background"]').click();
+      const area = page.locator('[data-tplbox-panel="background"]');
+      const card = area.getByRole("group", { name: "Question card" });
+      await expect.poll(() => area.locator('[data-frame-key="section_slot.max_width_px"]').inputValue()).toBe("430");
+      await expect.poll(() => card.locator('[aria-pressed="true"]').allInnerTexts()).toEqual(["Template"]);
       await card.getByRole("button", { name: "Card", exact: true }).click();
       await page.locator("#lg-variant-save").click();
       await expect.poll(async () => ((await call(db, "GET", framePath)).json as any).frame_config.section_slot, { timeout: 10_000 })
         .toEqual({ max_width_px: 430, card: "card" });
-      expect([await card.locator('[aria-pressed="true"]').allInnerTexts(), await unset.isVisible()]).toEqual([["Card"], false]);
+      expect(await card.locator('[aria-pressed="true"]').allInnerTexts()).toEqual(["Card"]);
     } finally { await page.close(); db.close(); }
   });
 });
