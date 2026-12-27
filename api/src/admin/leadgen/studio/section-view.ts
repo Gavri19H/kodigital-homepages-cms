@@ -80,7 +80,7 @@ ${studioShowWhenTab} [data-insp-rule-summary],${studioShowWhenTab} [data-reqcond
 ${studioShowWhenTab} :is([data-insp-rule-summary],[data-reqcond-sentence]){flex:1 1 100%;grid-column:1/-1;box-sizing:border-box;width:100%;cursor:pointer}
 ${studioShowWhenTab} [data-rules-always-row]{display:flex;gap:8px;margin:0;padding:0;border:0;background:none}
 ${studioShowWhenTab} :is(.studio-add-condition-btn,[data-rules-remove-condition]){margin:4px 0 0;padding:0;flex:none;justify-self:start;width:auto;text-align:left;min-height:0;border:0;background:none;color:var(--a-navy);font:600 11px/1.45 var(--a-font)}
-${sectionPanel} #lg-section-form>.form-group,${sectionPanel} [data-insp-tab=Content]>:is(.builder-pair,[data-answer-status]){margin:0 0 8px}
+${sectionPanel} #lg-section-form>.form-group,${sectionPanel} [data-insp-tab=Content]>[data-answer-status]{margin:0 0 8px}
 ${sectionPanel} #lg-section-form>.form-group>textarea{width:100%;min-height:0;resize:none;field-sizing:content}
 ${sectionPanel} .studio-title-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
 ${sectionPanel} .studio-title-row label:last-child{display:flex;align-items:center;gap:6px}
@@ -364,7 +364,7 @@ ${studioPanel} [data-item-options]{margin-top:3px}
 ${studioPanel} [data-item-options] .studio-pair{margin-top:6px}
 ${studioPanel} [data-plan-key]{grid-template-columns:minmax(0,1fr) 26px;column-gap:8px}
 ${studioPanel} table:has([data-plan-key]) [data-plan-key] td+td{padding-left:0}
-${studioPanel} [data-plan-key] td:has([data-l1-value-button]){display:flex;flex-wrap:wrap;gap:var(--label-gap) var(--action-gap)}
+${studioPanel} [data-plan-key] td:has([data-l1-value-button]){display:flex;flex-wrap:wrap;gap:var(--control-gap) var(--action-gap)}
 ${studioPanel} [data-plan-key] td>.form-label{flex-basis:100%}
 ${studioPanel} [data-plain-value]{white-space:normal;overflow-wrap:anywhere;font:400 11.5px/1.45 var(--insp-font)}
 ${studioPanel} [data-insp-control]:has(>[data-plain-value])>:is(.form-help,input){display:none}
@@ -456,13 +456,24 @@ ${studioPartRoot} [data-insp-entry=part-contact]{--c-surface-alt:#F7F9FC}
 ${studioPanel}{--action-gap:4px;--control-gap:4px;--label-gap:3px;--item-gap:8px;--setting-gap:9px}
 /* The outer row owns space above a setting. Nested labels and grid tracks
    must not add another margin between the caption and its control. */
-${studioPanel} .builder-pair{row-gap:var(--label-gap);align-items:start}
-${studioPanel} .builder-pair>:is(label,button,select){margin-block:0}
+${studioPanel} [data-insp-widget-slot]>[data-insp-type]>.form-label:first-child{margin-top:0}
+${studioPanel} [data-insp-tab] details[open]>summary+:is([data-insp-type=toggle],[data-switch-row]),
+${studioPanel} [data-insp-tab] details[open]>summary+* >label:has(>input[type=checkbox]):first-child{padding-top:0}
+${studioPanel} [data-insp-tab] :is(td,div,label):has(>.form-label):has(>[data-l1-value-button]){row-gap:var(--label-gap)!important}
+${studioPanel}[data-insp-entry=part-plan-cards] :has(>[data-l1-value-button])>.form-label{margin-bottom:0}
+${studioPanel} [data-insp-tab] :is(td,div,label):has(>.form-label)>:is(textarea,input:not([type=checkbox])){margin-top:0!important}
+${studioPanel} [data-insp-tab] [data-insp-control] :is(div,span):has(>button[aria-pressed]+button[aria-pressed]):not([data-insp-form],[data-studio-switches],.studio-segmented,[data-look-control],[role]){display:flex;flex-wrap:wrap;gap:var(--control-gap) var(--action-gap)}
+
+${studioPanel} [data-insp-tab] :is(label.lg-insp-toggle+label.lg-insp-toggle,[data-plan-editor]>button[role=switch]+button[role=switch]){margin-top:var(--control-gap)!important}
+${studioPanel} .builder-pair{margin:var(--setting-gap) 0;row-gap:var(--label-gap);align-items:start}
+${studioPanel} .builder-pair>:is(label,button,select){margin-block:0!important}
 ${studioPanel} .studio-row-between:has(>.form-label):not(:has(input)){margin-bottom:var(--label-gap)}
 ${studioPanel} .studio-row-between>.form-label{margin-bottom:0}
 ${studioPanel} [data-insp-tab] details[open]>summary+*>.form-label:first-child,
 ${studioPanel} tbody>tr:first-child>th[data-message-label]{margin-top:0}
 ${studioPanel} :is(.form-label,legend)+:is([data-insp-form],input,select,textarea){margin-top:0}
+${studioPanel} [data-look-control=chips]+[data-look-input],
+${studioPanel} [data-look-key]:has([data-part-shortcut=choices]:not([hidden]))>[data-look-input]{margin-top:calc(var(--control-gap) - var(--label-gap))}
 ${studioPanel} [data-look-control=switch]>span:has(>[data-look-control=number]),
 ${studioPanel} [data-look-input] :is([data-insp-form],select)+[data-look-control=number]{display:block;margin-top:var(--control-gap)}
 ${studioPanel} :is(div:has(>table:last-child),textarea+.form-help,ul+.form-help)+:is(button,.lg-insp-buttons){margin-top:var(--control-gap)}
