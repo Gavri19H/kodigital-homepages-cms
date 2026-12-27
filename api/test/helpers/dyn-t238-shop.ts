@@ -81,8 +81,9 @@ export const painted = (area: Locator): Promise<Word[]> => area.evaluate((root: 
 /** The whole panel, no pointer on a row, nothing half scrolled: the window grows to the panel's end for the picture. */
 export async function shoot(p: Page, screen: string, width: number) {
   const dir = process.env.PICS; if (!dir) return; mkdirSync(dir, { recursive: true });
-  await mouseAway(p); const end = await panel(p).evaluate((e: any) => e.getBoundingClientRect().bottom + (globalThis as any).scrollY).catch(() => 0);
-  await p.setViewportSize({ width, height: Math.min(4500, Math.max(width === 390 ? 844 : 900, Math.round(end) + 60)) }); await p.waitForTimeout(400); await toTop(p.locator("body"));
+  await mouseAway(p); const inner = p.locator("[data-insp-tab]:visible").first(); await toTop(inner); // at 1280 the panel scrolls by itself
+  const end = await inner.evaluate((e: any) => e.getBoundingClientRect().bottom + (globalThis as any).scrollY).catch(() => 0);
+  await p.setViewportSize({ width, height: Math.min(4500, Math.max(width === 390 ? 844 : 900, Math.round(end) + 60)) }); await p.waitForTimeout(400); await toTop(inner);
   await p.screenshot({ path: `${dir}/${screen}-${width}.png` }); await p.setViewportSize({ width, height: width === 390 ? 844 : 900 }); await settle(p);
 }
 
@@ -90,7 +91,7 @@ export async function shoot(p: Page, screen: string, width: number) {
 const KNOWN = /From the offer|Layout|If payment fails|Custom \(kept\)|Check this part|Used in|focus|Starts|Entrance|Loop|\{\+\}|Funnel look|Beside next part|Use for funnel|Use theme|PayPro · not this offer/i; // the two buttons of Funnel look; the last line of From the offer
 /** What breaks a design rule in this region, without the known list, plus a planted fault the same measuring must see (into BROKEN.md). */
 export async function design(p: Page, screen: string, root = PANEL.replace(":visible", ""), panelSpacing = true): Promise<string[]> {
-  await mouseAway(p); const mark = async () => { await p.evaluate(`document.querySelectorAll("[data-t238]").forEach(e => e.removeAttribute("data-t238")); [...document.querySelectorAll(${JSON.stringify(root)})].find(e => e.checkVisibility())?.setAttribute("data-t238", "")`); };
+  await mouseAway(p); await toTop(p.locator("[data-insp-tab]:visible").first()); const mark = async () => { await p.evaluate(`document.querySelectorAll("[data-t238]").forEach(e => e.removeAttribute("data-t238")); [...document.querySelectorAll(${JSON.stringify(root)})].find(e => e.checkVisibility())?.setAttribute("data-t238", "")`); };
   await mark(); const region = { root: "[data-t238]", panelSpacing };
   const out = (await judge(p, region)).map(f => `${f.rule}: ${f.says}`).filter(one => !KNOWN.test(one) && !/stands past the edge: Content$/.test(one)); // the tabs' left edge
   const sideways = await p.evaluate(`document.documentElement.scrollWidth - document.documentElement.clientWidth`) as number; if (sideways > 0) out.push(`Phone and computer: the page is ${sideways} px too wide`);
