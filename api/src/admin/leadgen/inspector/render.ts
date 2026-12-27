@@ -627,7 +627,7 @@ const inspectorStyles = `
 [data-insp-root] .studio-segmented:is(.lg-insp-chips, .lg-insp-pics) { width: 100%; padding: 0; margin: 0; background: none; border-radius: 0; }
 [data-insp-root] .lg-insp-chips { display: flex; flex-wrap: wrap; gap: 4px; }
 [data-insp-root] .lg-insp-chips button { flex: none; border: 1px solid var(--insp-line); border-radius: 999px; padding: 2px 8px; font: 400 11px var(--insp-font); color: var(--insp-muted); background: #fff; }
-[data-insp-root] .lg-insp-chips button[aria-pressed="true"] { background: var(--insp-navy); border-color: var(--insp-navy); color: #fff; opacity: 1; }
+[data-insp-root] .lg-insp-chips button[aria-pressed="true"] { background: #2A5D93; border-color: var(--insp-navy); color: #fff; opacity: 1; }
 [data-insp-root] .lg-insp-pics { display: grid; grid-template-columns: repeat(auto-fill, minmax(70px, 1fr)); gap: 5px; }
 [data-insp-root] .lg-insp-pics button { flex: none; border: 1px solid var(--insp-line); border-radius: 8px; padding: 6px 4px 4px; text-align: center; font: 400 10px var(--insp-font); color: var(--insp-muted); background: #fff; }
 [data-insp-root] .lg-insp-pics button[aria-pressed="true"] { border: 2px solid var(--insp-navy); color: var(--insp-navy); font-weight: 600; padding: 5px 3px 3px; opacity: 1; }
