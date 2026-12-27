@@ -23,7 +23,7 @@ export const ROWS_SHELL = String.raw`
     var rows = find('[data-l11-list]');
     var box = make('div', { 'data-l11-editor': '', role: 'group', 'aria-label': 'Connection settings' });
     box.appendChild(make('div', { 'data-l11-fields': '' }));
-    box.appendChild(make('p', { 'data-l11-editor-status': '', role: 'status' }));
+    box.appendChild(make('p', { 'data-l11-editor-status': '', role: 'alert' }));
     var last = box.appendChild(make('div', { 'data-l11-last': '' }));
     last.appendChild(pressable('Remove', 'data-l11-remove'));
     last.appendChild(make('span', { 'data-l11-space': '' }));
@@ -279,7 +279,7 @@ export const ROWS_EDIT = String.raw`
     var row = input.parentNode;
     var saved = element(row, 'span', 'l11-key');
     var replacing = false;
-    var line = make('p', { 'data-l11-line': '', role: 'status' });
+    var line = make('p', { 'data-l11-line': '', role: 'alert' });
     var replace = button(row, 'Replace', function () { replacing = true; show(); input.focus(); });
     var again = button(row, 'Retry', function () { retry(); });
     var submit = button(row, 'Save key', function () {
@@ -312,7 +312,9 @@ export const ROWS_EDIT = String.raw`
       else if (now !== false && line.textContent === 'Could not load. Retry.') line.textContent = '';
     }
     row.classList.add('l11-keyrow');
-    row.appendChild(line);
+    var feedback = element(row, 'div', 'l11-key-feedback');
+    feedback.appendChild(line);
+    feedback.appendChild(again);
     input.addEventListener('input', function () { line.textContent = ''; showStatus(); });
     show();
     return { input: input, update: show };
@@ -634,7 +636,7 @@ export const ROWS_EDIT = String.raw`
       }
     }
     var line = row.appendChild(make('p', { 'data-l11-line': '', role: 'status' }));
-    function said(text) { line.textContent = text; line.classList.toggle('is-good', text === 'Saved.'); }
+    function said(text) { line.setAttribute('role', text && text !== 'Saved.' ? 'alert' : 'status'); line.textContent = text; line.classList.toggle('is-good', text === 'Saved.'); }
     control.addEventListener('input', function () { said(''); });
   }
 

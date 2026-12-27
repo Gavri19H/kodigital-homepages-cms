@@ -85,9 +85,9 @@ registerInspectorWidget({
         return reply.json().then(function (result) {
           if (!reply.ok) throw new Error(result.error || 'Could not preview this mapping.');
           var offer = result.offers.find(function (item) { return item.offer_id === data.offerId; });
-          output.textContent = offer ? JSON.stringify(offer.payload, null, 2) : 'No saved payload for this offer.';
+          output.setAttribute('role', 'status'); output.textContent = offer ? JSON.stringify(offer.payload, null, 2) : 'No saved payload for this offer.';
         });
-      }).catch(function (error) { output.textContent = error.message; });
+      }).catch(function (error) { output.setAttribute('role', 'alert'); output.textContent = error.message; });
     } else if (data.endpoint || data.saved) {
       bindForms(slot, data, currentUrl, navigate);
     }
@@ -134,7 +134,7 @@ registerInspectorWidget({
       if (ticket !== item.revision) return;
       slot.removeAttribute('aria-busy');
       slot.textContent = '';
-      status.textContent = error.message;
+      status.setAttribute('role', 'alert'); status.textContent = error.message;
       slot.appendChild(status);
       var retry = document.createElement('button');
       retry.type = 'button';

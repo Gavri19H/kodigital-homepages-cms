@@ -147,6 +147,17 @@ body:has([data-builder])>#lg-dyn-var-picker input{font:400 13px/1.45 var(--a-fon
 [data-builder] :is(.modal-content,dialog,.modal-panel){font:13px/1.45 var(--a-font);border:1px solid #cfd6e1;border-radius:11px;padding:12px;box-shadow:0 18px 40px rgba(20,35,60,.25)}
 [data-builder] :is(.alert,[role=alert],[data-insp-live-notice]){font-size:13px;line-height:1.45;border:0;border-radius:8px;padding:6px 0;margin:4px 0 8px;overflow-wrap:anywhere}
 [data-builder] :is(.alert,[role=alert]):where(.alert-error,.alert-warning,.alert-success,.studio-callout-blue,.studio-overrides-banner){padding-inline:8px}
+/* Field and row refusals share one line style. Page banners and live-use notices keep their own layout. */
+[data-builder] [role=alert]:not([hidden],:empty,[data-insp-live-notice],.alert-warning,.alert-success,.lg-rb-warning,[data-eligibility-banner],
+  [data-insp-part-findings],[data-insp-save-findings] *,[data-section-feedback] *,#lg-section-error,#lg-quote-error,
+  #lg-tpl-bar-error,#lg-tpl-delete-guard,.studio-notice-stack *,.studio-canvas-preview-error){
+  color:#C0392B!important;font:600 11.5px/1.45 var(--a-font)!important;background:none!important;
+  border:0!important;padding:0!important;margin:var(--refusal-gap,4px) 0 0!important;overflow-wrap:anywhere;white-space:normal}
+[data-builder] [role=alert]:empty:not([data-insp-live-notice]){display:none}
+[data-builder] :is(output,span)[role=alert]:not([hidden],:empty){display:block}
+[data-builder] [role=alert]:not([hidden]):has(>button[data-look-retry]),
+[data-builder] [data-studio-usage-list] p[role=alert]{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
+[data-builder] [role=alert]>button[data-look-retry]{flex:none;margin:0!important;align-self:center}
 [data-builder] [data-insp-live-notice]{display:flex;gap:4px;align-items:center;flex-wrap:wrap;background:#FBF1DC;color:#8A5A00;padding:8px;font-size:11.5px}
 [data-builder] [data-insp-save-findings]{flex:1 1 100%;max-height:40vh;overflow:auto}
 [data-builder] [data-insp-live-notice] button[data-insp-live-text]{font:inherit;color:inherit;padding:0;background:none;border:0}
@@ -1170,6 +1181,8 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder] #lg-quote-editor .l11-rows [data-l11-bar]>button[aria-pressed=true]{background:var(--a-navy);color:#fff}
 [data-builder] #lg-quote-editor .l11-rows [data-l11-bar]>button:focus-visible{position:relative;z-index:1;outline-offset:2px}
 [data-builder] #lg-quote-editor .l11-rows .l11-keyrow{display:flex;flex-wrap:wrap;align-items:center;gap:0 6px}
+[data-builder] #lg-quote-editor .l11-key-feedback{flex:0 0 100%;display:flex;flex-wrap:wrap;align-items:center;gap:4px}
+[data-builder] #lg-quote-editor .l11-rows .l11-key-feedback [data-l11-line]{flex:0 1 auto}
 [data-builder] #lg-quote-editor .l11-rows .l11-keyrow>.form-label{flex:0 0 100%}
 [data-builder] #lg-quote-editor .l11-rows .l11-keyrow>:is(.form-input,.form-select){flex:1 1 0;width:0;min-width:0}
 [data-builder] #lg-quote-editor .l11-rows .l11-key{flex:1 1 0;min-width:0;line-height:30px;letter-spacing:.02em}

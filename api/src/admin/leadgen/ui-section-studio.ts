@@ -4918,7 +4918,7 @@ ${ENGINE_WAY_SCRIPT}
   var saveRunning = false, archiving = false;
   function sayWaiting(message) {
     var status = document.querySelector('[data-insp-save-status]');
-    if (status) { status.textContent = message; status.hidden = !message; }
+    if (status) { status.setAttribute('role', 'status'); status.textContent = message; status.hidden = !message; }
   }
   var offerEngineCopy = null; // set by the save guard below
   if (studioSaveButton) {
@@ -5207,8 +5207,9 @@ ${ENGINE_WAY_SCRIPT}
     var usageFailure = document.querySelector('[data-usage-failure]');
     if (usageFailure) usageFailure.querySelector('button').addEventListener('click', function () { loadUsage(); });
     var usageRequest, waitingForUsage = false, approved = false, copying = false;
-    function feedback(message) {
+    function feedback(message, refused) {
       // INT-M18b ruling: while Save is disabled (nothing changed) the status line says so.
+      status.setAttribute('role', refused ? 'alert' : 'status');
       status.textContent = message;
       status.hidden = !message;
     }
@@ -5248,7 +5249,7 @@ ${ENGINE_WAY_SCRIPT}
       if (copying || saveBusy() || picker.hidden) { return; }
       // The copy takes the edits along, so it asks what Save asks first.
       var ready = true;
-      emitStudioEvent('before-save', { cancel: function (message) { ready = false; feedback(message); },
+      emitStudioEvent('before-save', { cancel: function (message) { ready = false; feedback(message, true); },
         wait: function (work, message) {
           ready = false;
           if (copyWaits) { return; }
@@ -5336,7 +5337,7 @@ ${ENGINE_WAY_SCRIPT}
             copyRefused = saveAll.hidden ? 'No copy possible here.' : 'No copy possible here. Save for all or Cancel.';
           }
         }
-        feedback(copyRefused || 'Could not make a copy. Try again.');
+        feedback(copyRefused || 'Could not make a copy. Try again.', true);
       });
     }
     function addCopyChoice(row) {
@@ -5399,7 +5400,7 @@ ${ENGINE_WAY_SCRIPT}
             liveText.textContent = 'Used in ' + liveCount + (liveCount === 1 ? ' live funnel' : ' live funnels');
             liveText.setAttribute('title', Array.from(names.values()).join(', '));
           }
-          if (!refresh || waitingForUsage) feedback(justSaved || copyRefused);
+          if (!refresh || waitingForUsage) feedback(justSaved || copyRefused, !justSaved && !!copyRefused);
           if (waitingForUsage) { waitingForUsage = false; studioSaveButton.click(); }
           return { rows: listed, live: allLive, live_funnels: liveCount };
         });
@@ -13743,7 +13744,7 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
     var data = vehicleUi.lookupData;
     var status = document.querySelector('[data-vehicle-lookup-status]');
     var result = document.querySelector('[data-vehicle-lookup-result]');
-    if (status) {
+    if (status) {${inspector ? "\n      status.setAttribute('role', !vehicleUi.lookupLoading && vehicleUi.lookupError ? 'alert' : 'status');" : ""}
       status.textContent = vehicleUi.lookupLoading ? 'Loading\\u2026' : vehicleUi.lookupError;
       status.hidden = !vehicleUi.lookupLoading && vehicleUi.lookupError === '';
     }

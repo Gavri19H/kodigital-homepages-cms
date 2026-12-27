@@ -93,7 +93,7 @@ export function lookPanelScript(): string {
   [el('h3', {}, 'Looks of the page elements'), top, message, list, end].forEach(function (node) { root.appendChild(node); });
   message.hidden = true;
   if (section.firstChild) section.insertBefore(root, section.firstChild); else section.appendChild(root);
-  function say(text) { message.textContent = text; message.hidden = !text; }
+  function say(text, refused) { message.setAttribute('role', refused ? 'alert' : 'status'); message.textContent = text; message.hidden = !text; }
   function read(reply, saving) {
     return reply.text().then(function (text) {
       var body = null;
@@ -146,6 +146,10 @@ export function lookPanelScript(): string {
     var tabs = el('div');
     var save = el('button', { type: 'button', 'data-look-save': '' }, 'Save');
     var status = el('output', { 'data-look-status': '' });
+    function report(text, refused) {
+      status.setAttribute('role', refused ? 'alert' : 'status');
+      status.textContent = text;
+    }
     var pending = {}, back = {}, server, unsure = false, notes = {}, model, open = false, saving = false, typing = false, keepEditing;
     body.hidden = true;
     save.disabled = true;
@@ -182,17 +186,17 @@ export function lookPanelScript(): string {
             pending[key] = value;
             back[key] = !!takenBack && back[key] !== false; // a Cards setting taken away stays so until the next reading
             ready();
-            status.textContent = '';
+            report('');
           }
         });
       });
     }
-    reloads.push(function () { if (model) load().catch(function (error) { status.textContent = error.message; }); });
+    reloads.push(function () { if (model) load().catch(function (error) { report(error.message, true); }); });
     head.addEventListener('click', function () {
       open = !open;
       body.hidden = !open;
       head.setAttribute('aria-expanded', String(open));
-      if (open && !model) load().catch(function (error) { status.textContent = error.message; });
+      if (open && !model) load().catch(function (error) { report(error.message, true); });
     });
     save.addEventListener('click', function () {
       var changes = pending;
@@ -200,25 +204,25 @@ export function lookPanelScript(): string {
       pending = {};
       // What was taken back to the stored value is nothing to write, unless the last save failed in part or its answer got lost: then what is stored was not read again.
       if (server && !unsure) changes = Object.fromEntries(Object.entries(changes).filter(function (e) { return !back[e[0]] || (e[1] === null ? undefined : e[1]) !== server[e[0]]; }));
-      if (!Object.keys(changes).length) { status.textContent = 'Saved.'; ready(); return; }
+      if (!Object.keys(changes).length) { report('Saved.'); ready(); return; }
       var takenBack = Object.keys(changes).filter(function (key) { return changes[key] === null && back[key]; });
       saving = save.disabled = true;
-      status.textContent = 'Saving…';
+      report('Saving…');
       function first() { return plan(Object.assign({ role: k.role, changes: changes }, takenBack.length && { takenBack: takenBack })).then(function (reply) {
         var refused = refusals(model, reply, changes);
         return sendAll(reply.requests || []).then(function () {
           // The reset took a Cards setting away: its open row reads the funnel again.
           if (inspector.rereadTheme && Object.keys(changes).some(function (key) { return changes[key] === null && notes[key]; })) inspector.rereadTheme(((reply.requests || [])[0] || { body: {} }).body.theme_json);
-          if (!refused) return load().then(function (editing) { status.textContent = editing || Object.keys(pending).length ? 'Unsaved changes.' : 'Saved.'; });
+          if (!refused) return load().then(function (editing) { report(editing || Object.keys(pending).length ? 'Unsaved changes.' : 'Saved.'); });
           pending = Object.assign(refused.pending, pending);
           unsure = true;
-          status.textContent = refused.message;
+          report(refused.message, true);
         });
       }); }
       (inspector.enqueue ? inspector.enqueue(first) : first()).catch(function (error) {
         pending = Object.assign(changes, pending);
         unsure = true;
-        status.textContent = whyRefused(error);
+        report(whyRefused(error), true);
       }).finally(function () { saving = false; ready(); });
     });
     return item;
@@ -234,7 +238,7 @@ export function lookPanelScript(): string {
       });
       if (reply.engine === 'classic') { say(olderEngine); return; }
       kinds.forEach(function (k) { list.appendChild(kind(k)); });
-    }).catch(function (error) { say(error.message); });
+    }).catch(function (error) { say(error.message, true); });
   }
   var started = false;
   function boot(record) {
@@ -252,7 +256,7 @@ export function lookPanelScript(): string {
     inspector.funnelContext().then(function (row) {
       if (row && row.public_id) start('funnel', row.public_id);
       else say('Open a funnel to change its looks.');
-    }).catch(function (error) { say(error.message); });
+    }).catch(function (error) { say(error.message, true); });
   }
   // The other way round: a value saved in the Cards panel shows in the open rows here.
   var saveOwners = inspector.saveOwners;

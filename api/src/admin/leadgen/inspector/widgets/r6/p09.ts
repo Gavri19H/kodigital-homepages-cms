@@ -422,6 +422,7 @@ const script = String.raw`
           return fieldsLoad;
         }
         function openEditor() {
+          drawer.removeAttribute('role');
           editor.open(rule, function () {
             changed();
             clear.hidden = rule.show_when === undefined;
@@ -433,10 +434,10 @@ const script = String.raw`
         if (!atRow) loadEditor().catch(function () {});
         setOnly.addEventListener('click', function () {
           if (editor) { openEditor(); return; }
-          if (!atRow) { drawer.textContent = 'Could not load the answers for conditions. Try again.'; return; }
+          if (!atRow) { drawer.setAttribute('role', 'alert'); drawer.textContent = 'Could not load the answers for conditions. Try again.'; return; }
           loadEditor().then(function (loaded) { if (loaded) openEditor(); }, function () {
             fieldsLoad = null;
-            drawer.textContent = 'Could not load the answers for conditions. Try again.';
+            drawer.setAttribute('role', 'alert'); drawer.textContent = 'Could not load the answers for conditions. Try again.';
           });
         });
         clear.addEventListener('click', function () {
@@ -572,7 +573,8 @@ const script = String.raw`
             if (trig.condition) condSummary.textContent = condEditor.summary(trig.condition);
           }).catch(function () {});
           setTrigger.addEventListener('click', function () {
-            if (!condEditor) { condDrawer.textContent = 'Could not load the answers for conditions. Try again.'; return; }
+            if (!condEditor) { condDrawer.setAttribute('role', 'alert'); condDrawer.textContent = 'Could not load the answers for conditions. Try again.'; return; }
+            condDrawer.removeAttribute('role');
             condEditor.open(rule, function () {
               changed();
               condSummary.textContent = rule.trigger.condition ? condEditor.summary(rule.trigger.condition) : 'No condition yet';
@@ -890,21 +892,22 @@ const script = String.raw`
           .filter(Boolean).join('&');
         function showDefault() {
           if (!funnels) return;
+          note.setAttribute('role', 'status');
           note.textContent = funnels.length ? ${jsonForScriptTag(FUNNEL_LOOK_HINT)} : 'No funnel uses this pop-up yet.';
         }
         p09Request('/dyn/r6-m02/part-looks?' + funnelQuery).then(function (body) {
           if (slot.p09 !== view) return;
           funnels = (body && body.funnels) || [];
           showDefault();
-        }).catch(function (error) { if (slot.p09 === view) note.textContent = 'Could not load the funnel. ' + error.message; });
+        }).catch(function (error) { if (slot.p09 === view) { note.setAttribute('role', 'alert'); note.textContent = 'Could not load the funnel. ' + error.message; } });
         function promote(target) {
           var look = {};
           var own = p09CurrentLook(record);
           Object.keys(own).forEach(function (field) { look['dyn.popup_part.' + field] = own[field]; });
-          if (!Object.keys(look).length) { note.textContent = 'Set this pop-up’s look first, then use it for the whole funnel.'; return; }
+          if (!Object.keys(look).length) { note.setAttribute('role', 'alert'); note.textContent = 'Set this pop-up’s look first, then use it for the whole funnel.'; return; }
           var label = target.name || ('Funnel ' + target.quote_id);
           if (!window.confirm('Use this look for every pop-up in ' + label + '? Pop-ups that set their own look keep it.')) return;
-          note.textContent = 'Saving…';
+          note.setAttribute('role', 'status'); note.textContent = 'Saving…';
           p09Request('/dyn/r6-m02/part-looks?quote=' + encodeURIComponent(target.quote_id), {
             method: 'PUT', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ entry: 'part-popup', look: look })
@@ -913,11 +916,11 @@ const script = String.raw`
             if (saved) target.looks = saved.looks;
             showDefault();
             note.textContent = 'Saved as the funnel default for every pop-up in ' + label + '.';
-          }).catch(function (error) { note.textContent = 'Could not save the funnel default. ' + error.message; });
+          }).catch(function (error) { note.setAttribute('role', 'alert'); note.textContent = 'Could not save the funnel default. ' + error.message; });
         }
         useLook.addEventListener('click', function () {
-          if (!funnels) { note.textContent = 'Loading the funnel…'; return; }
-          if (!funnels.length) { note.textContent = 'Add this pop-up to a funnel first.'; return; }
+          if (!funnels) { note.setAttribute('role', 'status'); note.textContent = 'Loading the funnel…'; return; }
+          if (!funnels.length) { note.setAttribute('role', 'alert'); note.textContent = 'Add this pop-up to a funnel first.'; return; }
           if (funnels.length === 1) { promote(funnels[0]); return; }
           // Several funnels use the pop-up: the person picks one; nothing is written before the pick.
           which.textContent = '';
@@ -931,9 +934,9 @@ const script = String.raw`
           if (target) { which.hidden = true; promote(target); }
         });
         back.addEventListener('click', function () {
-          if (!Object.keys(p09CurrentLook(record)).length) { note.textContent = 'This pop-up already uses the funnel default.'; return; }
+          if (!Object.keys(p09CurrentLook(record)).length) { note.setAttribute('role', 'status'); note.textContent = 'This pop-up already uses the funnel default.'; return; }
           view.funnel = 'reset';
-          note.textContent = 'This pop-up goes back to the funnel default look after Save.';
+          note.setAttribute('role', 'status'); note.textContent = 'This pop-up goes back to the funnel default look after Save.';
           view.edited = true;
           onInput(ctx.controlId);
         });

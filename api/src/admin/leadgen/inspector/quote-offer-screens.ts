@@ -66,13 +66,14 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
   }
   function entry(id) { return document.querySelector('[data-insp-entry="' + id + '"]'); }
   function control(id) { return document.querySelector('[data-insp-control="' + id + '"]'); }
-  function say(id, message, target) {
+  function say(id, message, target, refused) {
     var row = control(id);
     if (!row) return;
     var note = row.querySelector('[data-fo-note]');
     if (!message) { if (note) note.parentNode.removeChild(note); return; }
     if (!note) { note = make('p', { 'class': 'form-help', 'data-fo-note': '', role: 'status' }); }
     if (note.parentNode !== (target || row)) (target || row).appendChild(note);
+    note.setAttribute('role', refused ? 'alert' : 'status');
     note.textContent = message;
   }
   function current() { return inspector.screens && inspector.screens.current ? inspector.screens.current() : null; }
@@ -238,10 +239,10 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
   function input(id) { var r = control(LINK + id); return r && r.querySelector('input, select'); }
   function copyUrl(url, site, group) {
     var currentLink = testLink;
-    function report(message) {
-      if (testLink === currentLink) say(LINK + 'test-link', message, group);
+    function report(message, refused) {
+      if (testLink === currentLink) say(LINK + 'test-link', message, group, refused);
     }
-    function byHand() { report(flowMessage('copy')); }
+    function byHand() { report(flowMessage('copy'), true); }
     try {
       navigator.clipboard.writeText(url).then(function () {
         report(site ? 'Copied ' + site : 'Copied.');
@@ -348,7 +349,7 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
   inspector.action('test-link', function (ctx) {
     var id = ctx.controlId;
     if (['Copy', 'Copy link'].includes(String(ctx.caption).trim())) {
-      if (!testLink) return say(id, 'Make a test link first.');
+      if (!testLink) return say(id, 'Make a test link first.', null, true);
       var first = testLink.links && testLink.links[0];
       return copyUrl(testLink.url, first && first.site);
     }
@@ -357,11 +358,11 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
     if (offer && offer.value) body.force = offer.value;
     if (fresh && fresh.checked) body.fresh = true;
     clearLink();
-    if (!body.mark && !body.fresh && !body.force) return say(id, flowMessage('empty'));
+    if (!body.mark && !body.fresh && !body.force) return say(id, flowMessage('empty'), null, true);
     var generation = linkGeneration;
     say(id, 'Making the test link…');
     function failed(status) {
-      if (generation === linkGeneration) say(id, flowMessage('link', status, body.force));
+      if (generation === linkGeneration) say(id, flowMessage('link', status, body.force), null, true);
     }
     Promise.resolve().then(function () {
       return saveFetch('/api/admin/leadgen/dyn/l8/test-link', {

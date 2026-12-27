@@ -515,18 +515,18 @@ export const popupsTabScript = (v2: boolean) => String.raw`(function () {
       return response.json();
     }).then(function (section) {
       if (!section || section.public_id !== popup || section.display_mode !== 'popup' || section.status !== 'active') {
-        status.textContent = 'The linked section is no longer available as a pop-up.';
+        status.setAttribute('role', 'alert'); status.textContent = 'The linked section is no longer available as a pop-up.';
         return;
       }
       data.popups.push({ section_public_id: popup, name: section.section_name });
       return addRule(popup);
     }, function () {
-      status.textContent = 'Could not load the linked pop-up. Reload this page to try again.';
+      status.setAttribute('role', 'alert'); status.textContent = 'Could not load the linked pop-up. Reload this page to try again.';
     });
   }
 
   function showIssues(body) {
-    status.textContent = body.error || 'Could not save the pop-up rules.';
+    status.setAttribute('role', 'alert'); status.textContent = body.error || 'Could not save the pop-up rules.';
     (body.issues || []).forEach(function (issue) {
       var match = /^rules\[(\d+)\]/.exec(issue.path);
       var row = match && rows.children[Number(match[1])];
@@ -541,7 +541,7 @@ export const popupsTabScript = (v2: boolean) => String.raw`(function () {
     save.ariaBusy = 'true';
     setBusy(true);
     for (var i = 0; i < rows.children.length; i++) rows.children[i].querySelector('[data-l7-issues]').textContent = '';
-    status.textContent = 'Saving...';
+    status.setAttribute('role', 'status'); status.textContent = 'Saving...';
     var sent = JSON.stringify(data.rules);
     fetch(url, {
       method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'If-Match': tag || '*' },
@@ -556,7 +556,7 @@ export const popupsTabScript = (v2: boolean) => String.raw`(function () {
         status.textContent = 'Saved';
       } else return response.json().then(showIssues);
     }).catch(function () {
-      status.textContent = 'Could not save the pop-up rules. Try again.';
+      status.setAttribute('role', 'alert'); status.textContent = 'Could not save the pop-up rules. Try again.';
     }).then(function () { save.ariaBusy = 'false'; setBusy(false); });
   });
 
@@ -605,7 +605,7 @@ export const popupsTabScript = (v2: boolean) => String.raw`(function () {
     setBusy(false);
     if (control) control.focus();
   }).catch(function () {
-    status.textContent = 'Could not load the pop-up rules. Reload this page to try again.';
+    status.setAttribute('role', 'alert'); status.textContent = 'Could not load the pop-up rules. Reload this page to try again.';
   });
 }());`;
 

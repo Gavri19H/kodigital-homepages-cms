@@ -87,7 +87,7 @@ ${v2 ? `    // C-20: the slides part's "Turn on Continue" is the same setting ({
     }
     function showError(invalid) {
       seconds.setAttribute('aria-invalid', String(invalid));
-      error.hidden = !invalid;
+${v2 ? "      error.setAttribute('role', 'alert');\n" : ""}      error.hidden = !invalid;
     }
     function showNote(text) {
       note.textContent = text;

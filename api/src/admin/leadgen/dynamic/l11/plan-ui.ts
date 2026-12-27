@@ -97,7 +97,7 @@ export function renderPlanMount(): string {
           ${options({ all: "Send every field", none: "Send nothing", only: "Send only these fields" })}
         </select></label>
       </fieldset>
-      <p role="status" data-l11-cell-status></p>
+      <p role="alert" data-l11-cell-status></p>
       <div class="table-actions">
         <button type="button" class="btn btn-primary" data-l11-apply-cell>Save cell</button>
         <button type="button" class="btn btn-outline" data-l11-remove-cell>Remove cell</button>

@@ -1600,7 +1600,7 @@ const TOP_PREVIEW = `  (function () {
       frame.style.zoom = String(scale);
       frame.style.height = Math.round(room / scale) + 'px';
     }
-    function say(words) { status.textContent = words; status.hidden = words === ''; }
+    function say(words, refused) { status.setAttribute('role', refused ? 'alert' : 'status'); status.textContent = words; status.hidden = words === ''; }
     function draw(reply) {
       var view = reply.body.preview || {}, frame = document.createElement('iframe');
       frame.setAttribute('title', 'Funnel preview');
@@ -1616,7 +1616,7 @@ const TOP_PREVIEW = `  (function () {
       var mine = ++asked, variant = targetVariantPublicId(), body = { mode: 'section', viewport: 'mobile' };
       if (site.value) { body.site_id = site.value; }
       clearChildren(stage);
-      if (!variant) { say('Preview unavailable.'); return; }
+      if (!variant) { say('Preview unavailable.', true); return; }
       say('Loading preview…');
       saveFetch(LG_API + '/variants/' + encodeURIComponent(variant) + '/preview', {
         method: 'POST', credentials: 'same-origin',
@@ -1626,12 +1626,12 @@ const TOP_PREVIEW = `  (function () {
         return reply.json().then(function (json) { return { ok: reply.ok, body: json }; });
       }).then(function (reply) {
         if (mine !== asked) { return; }
-        if (!reply.ok) { say(reply.body.error || 'Preview unavailable.'); return; }
+        if (!reply.ok) { say(reply.body.error || 'Preview unavailable.', true); return; }
         if (!reply.body.preview || !reply.body.preview.html) { say('No page to show yet.'); return; }
         say('');
         draw(reply);
       }).catch(function (error) {
-        if (mine === asked) { say(error.message === '${SAVE_TIMEOUT}' ? error.message : 'Preview unavailable. Try again.'); }
+        if (mine === asked) { say(error.message === '${SAVE_TIMEOUT}' ? error.message : 'Preview unavailable. Try again.', true); }
       });
     }
     function show(on) {

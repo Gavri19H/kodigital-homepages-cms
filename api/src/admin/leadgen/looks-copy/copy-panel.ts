@@ -217,6 +217,7 @@ export function copyLookPanel(root: any, o: {
     var body: any = { content_json: content, engine: "dyn" };
     var theme = o.themeId();
     if (theme) body.theme_id = theme;
+    previewStatus.setAttribute("role", "status");
     previewStatus.textContent = "Drawing…";
     call("POST", api + "/sections/preview", body).then(function (reply: any) {
       if (token !== previews) return;
@@ -226,7 +227,7 @@ export function copyLookPanel(root: any, o: {
         : drawn ? "After: " + drawn + (drawn === 1 ? " exception" : " exceptions") + " drawn on this section."
           : "After: no exception is for this section, so it looks the same as Before.";
       previewStatus.textContent = note + (missing.length ? " This section has no " + missing.join(", ") + "." : "");
-    }).catch(function (error: Error) { if (token === previews) previewStatus.textContent = error.message; });
+    }).catch(function (error: Error) { if (token === previews) { previewStatus.setAttribute("role", "alert"); previewStatus.textContent = error.message; } });
   }
   before.addEventListener("click", function () { if (proposal) preview("before"); });
   after.addEventListener("click", function () { if (proposal) preview("after"); });
@@ -235,7 +236,7 @@ export function copyLookPanel(root: any, o: {
   save.addEventListener("click", async function () {
     if (!proposal || save.disabled) return;
     save.disabled = file.disabled = true;
-    status.textContent = "Saving…";
+    status.setAttribute("role", "status"); status.textContent = "Saving…";
     var wrote = false;
     try {
       for (var change of pending) {
@@ -249,7 +250,7 @@ export function copyLookPanel(root: any, o: {
       }
       status.textContent = "Saved — re-measure with the copy tool";
     } catch (error) {
-      status.textContent = "Save stopped. " + (error as Error).message + (wrote ? " Earlier saves still apply." : "");
+      status.setAttribute("role", "alert"); status.textContent = "Save stopped. " + (error as Error).message + (wrote ? " Earlier saves still apply." : "");
       file.value = "";
     } finally {
       file.disabled = false;
@@ -267,6 +268,7 @@ export function copyLookPanel(root: any, o: {
     clear(lists);
     lists.hidden = true;
     view.hidden = true;
+    message.setAttribute("role", "status");
     say("Reading " + f.name + "…");
     f.text().then(function (text: string) {
       var p: any;
@@ -311,6 +313,7 @@ export function copyLookPanel(root: any, o: {
       if (token !== loads) return;
       proposal = null;
       kinds = {};
+      message.setAttribute("role", "alert");
       say(error.message);
     });
   });

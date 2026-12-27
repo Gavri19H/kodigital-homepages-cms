@@ -86,8 +86,8 @@ const scripts = (builder: boolean) => String.raw`
   form.addEventListener('submit', function (event) {
     event.preventDefault();
     if (save.disabled) return;
-    if (!text.value.trim()) {
-      status.textContent = 'Paste the file text from Stripe.';
+    ${builder ? "status.setAttribute('role', 'status'); " : ""}if (!text.value.trim()) {
+      ${builder ? "status.setAttribute('role', 'alert'); " : ""}status.textContent = 'Paste the file text from Stripe.';
       text.focus();
       return;
     }
@@ -107,10 +107,10 @@ const scripts = (builder: boolean) => String.raw`
     }).then(function (res) {
       if (res.ok) { savedBody = body; ${builder ? "savedSites = JSON.stringify(selected); " : ""}status.textContent = 'Saved'; return; }
       return res.json().then(function (reply) {
-        status.textContent = typeof reply.error === 'string' ? reply.error : failed;
+        ${builder ? "status.setAttribute('role', 'alert'); " : ""}status.textContent = typeof reply.error === 'string' ? reply.error : failed;
       });
     }).catch(function () {
-      status.textContent = failed;
+      ${builder ? "status.setAttribute('role', 'alert'); " : ""}status.textContent = failed;
     }).then(function () { save.disabled = false; });
   });
 })();

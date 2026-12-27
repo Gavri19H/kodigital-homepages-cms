@@ -197,7 +197,7 @@ const scriptFor = (v2: boolean) => `(function () {
     });
     if (value && !listed) appendOption(select, value, 'Saved choice');
     select.value = value;
-    if (sourceOptions === null) status.textContent = sourceErrorText;
+${v2 ? "    status.setAttribute('role', sourceOptions === null ? 'alert' : 'status');\n" : ""}    if (sourceOptions === null) status.textContent = sourceErrorText;
     else if (sourceOptions === undefined) status.textContent = 'Loading offers\\u2026';
     else status.textContent = sourceOptions.length ? '' : 'No product offers yet. Create one under Offers \\u203a Product offers.';
   }

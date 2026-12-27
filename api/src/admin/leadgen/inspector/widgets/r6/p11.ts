@@ -321,7 +321,9 @@ registerInspectorWidget({
     if (!box) { box = tEl('div', '', { 'data-r6-toast-extra': name }); row.appendChild(box); }
     return box;
   }
-  function tSay(view, text) { view.status.textContent = text || ''; }
+  function tSay(view, text, refused) {
+    view.status.setAttribute('role', refused ? 'alert' : 'status');
+    view.status.textContent = text || ''; }
   function toastEdit(view) {
     view.edited = true;
     window.__LG_INSPECTOR__.onInput(view.controlId);
@@ -600,7 +602,7 @@ registerInspectorWidget({
             toastEdit(view);
           });
         });
-      }).catch(function (error) { tSay(view, error.message || 'Saved looks could not be loaded.'); });
+      }).catch(function (error) { tSay(view, error.message || 'Saved looks could not be loaded.', true); });
       return;
     }
     var input = tEl('input', '', { type: 'text', 'aria-label': 'Name for the saved toast look', placeholder: 'Name', 'data-r6-toast-own': '' });
@@ -608,11 +610,11 @@ registerInspectorWidget({
     box.appendChild(input);
     tButton(box, 'Save look', 'Save this toast look to the library', function () {
       var name = input.value.trim();
-      if (!name) { tSay(view, 'Give the look a name.'); return; }
+      if (!name) { tSay(view, 'Give the look a name.', true); return; }
       var toast = toastRead(view);
       var look = {};
       toastLookFields.forEach(function (key) { if (toast[key] !== undefined) look[key] = toast[key]; });
-      if (!Object.keys(look).length) { tSay(view, 'Pick a look first.'); return; }
+      if (!Object.keys(look).length) { tSay(view, 'Pick a look first.', true); return; }
       var source = sessions.part ? draftRecord(sessions.part) : activeRecord;
       var node = cloneRecord(source);
       node.props = node.props || {};
@@ -625,7 +627,7 @@ registerInspectorWidget({
       libraryCall('sections', { method: 'POST', credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body) })
         .then(function () { box.textContent = ''; tSay(view, 'Saved as “' + title + '”.'); })
-        .catch(function (error) { tSay(view, error.message || 'The look could not be saved.'); });
+        .catch(function (error) { tSay(view, error.message || 'The look could not be saved.', true); });
     });
   }
   var funnelOwnBody = ${embedFn(funnelOwnBody)};
@@ -664,7 +666,7 @@ registerInspectorWidget({
       return;
     }
     var picked = Object.keys(themeToast).filter(function (key) { return toast[key] !== undefined; });
-    if (!picked.length) { tSay(view, 'Pick a look, corners, position or motion first.'); return; }
+    if (!picked.length) { tSay(view, 'Pick a look, corners, position or motion first.', true); return; }
     var values = {};
     picked.forEach(function (key) { values[themeToast[key]] = toast[key]; });
     // The funnel default is the theme's Short messages (dyn.toast), kept on the one funnel open in Studio (S0 rows 896
@@ -672,7 +674,7 @@ registerInspectorWidget({
     var context = window.__LG_INSPECTOR__.funnelContext;
     tSay(view, 'Finding the funnel…');
     (context ? context() : Promise.resolve(null)).then(function (funnel) {
-      if (!funnel) { tSay(view, 'Add this section to a funnel first.'); return null; }
+      if (!funnel) { tSay(view, 'Add this section to a funnel first.', true); return null; }
       var name = funnel.funnel_name || funnel.public_id;
       if (!window.confirm('Use this look for every answer toast in ' + name + '? Parts that set their own look keep it.')) { tSay(view, ''); return null; }
       tSay(view, 'Saving…');
@@ -698,7 +700,7 @@ registerInspectorWidget({
       if (!stored) return;
       if (window.__LG_INSPECTOR__.rereadTheme) window.__LG_INSPECTOR__.rereadTheme(stored.sent.theme_json, { dyn: { toast: values } });
       tSay(view, 'Saved for the whole funnel.');
-    }, function (error) { tSay(view, (error && error.message) || 'Could not save. Try again.'); });
+    }, function (error) { tSay(view, (error && error.message) || 'Could not save. Try again.', true); });
   }
   window.__LG_INSPECTOR__.widget('r6-p11-2', {
     mount: function (slot, ctx) {

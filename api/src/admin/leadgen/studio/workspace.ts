@@ -337,8 +337,9 @@ window.__studio.more = { add: function (entry) {
     }).catch(function () {
       if (request !== latestUsage || list.hidden) return;
       list.textContent = '';
-      add(list, 'p', 'Usage not loaded. Try again.');
-      var retry = add(list, 'button', 'Retry');
+      var refusal = add(list, 'p', 'Usage not loaded. Try again.');
+      refusal.setAttribute('role', 'alert');
+      var retry = add(refusal, 'button', 'Retry');
       retry.type = 'button';
       retry.addEventListener('click', function (event) {
         event.stopPropagation();

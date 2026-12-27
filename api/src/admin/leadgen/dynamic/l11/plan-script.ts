@@ -940,13 +940,17 @@ export const PLAN_SCRIPT = String.raw`(function () {
     var body = copy.querySelector('[data-l11-copy-cells]');
     var apply = copy.querySelector('[data-l11-apply-copy]');
     var status = copy.querySelector('[data-l11-copy-status]');
+    function copyMessage(text, refused) {
+      status.setAttribute('role', refused ? 'alert' : 'status');
+      status.textContent = text;
+    }
     var generation = 0;
     var commit;
     function reset() {
       generation++;
       commit = undefined;
       body.textContent = '';
-      status.textContent = '';
+      copyMessage('');
       apply.textContent = 'Copy cells';
       apply.disabled = true;
       return generation;
@@ -1035,7 +1039,7 @@ export const PLAN_SCRIPT = String.raw`(function () {
           return row.picks.some(function (pick) { return !pick.value; });
         }).length;
         if (pending || !rows.length) {
-          status.textContent = pending ? 'Choose the missing matches for ' + cellCount(pending) + '.' : 'This saved funnel has no event cells.';
+          copyMessage(pending ? 'Choose the missing matches for ' + cellCount(pending) + '.' : 'This saved funnel has no event cells.');
           return;
         }
         var matches = Object.create(null);
@@ -1044,7 +1048,7 @@ export const PLAN_SCRIPT = String.raw`(function () {
           if (!matches[kind]) matches[kind] = Object.create(null);
           matches[kind][select.getAttribute('data-l11-source-ref')] = select.value;
         });
-        status.textContent = 'Checking the matched cells\u2026';
+        copyMessage('Checking the matched cells\u2026');
         fetch(url + '/preview', { method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ matches: matches }) }).then(function (response) {
           if (!response.ok) throw new Error('Could not check the matches. Choose the saved funnel again to retry.');
@@ -1057,7 +1061,7 @@ export const PLAN_SCRIPT = String.raw`(function () {
               if (row) row.issue.textContent = entry.issues ? entry.issues.map(function (i) { return i.message; }).join(' ') :
                 entry.needs.map(function (need) { return 'Choose a ' + need.kind + ' for ' + need.label + '.'; }).join(' ');
             });
-            status.textContent = 'Review the unmatched ' + cellCount(result.unmatched.length) + ' before copying.';
+            copyMessage('Review the unmatched ' + cellCount(result.unmatched.length) + ' before copying.');
             return;
           }
           var checked = result.plan.flatMap(function (row) { return row.cells.map(function (cell) {
@@ -1071,14 +1075,14 @@ export const PLAN_SCRIPT = String.raw`(function () {
               received.cell.connector_id !== matches.connection[row.cell.connector.id] ||
               mapped.some(function (id) { return screenIds.indexOf(id) < 0; }) || screenIds.some(function (id) { return mapped.indexOf(id) < 0; });
           })) {
-            status.textContent = 'The source plan changed. Choose the saved funnel again to review its cells.';
+            copyMessage('The source plan changed. Choose the saved funnel again to review its cells.', true);
             return;
           }
           additions = result.plan;
           apply.disabled = false;
-          status.textContent = cellCount(rows.length) + ' will be added to this funnel.';
+          copyMessage(cellCount(rows.length) + ' will be added to this funnel.');
         }).catch(function (error) {
-          if (current === generation && version === revision) status.textContent = error.message;
+          if (current === generation && version === revision) copyMessage(error.message, true);
         });
       }
       refresh();
@@ -1099,7 +1103,7 @@ export const PLAN_SCRIPT = String.raw`(function () {
       var current = reset();
       if (!sourceSelect.value) return;
       var url = '/api/admin/leadgen/dyn/l11/quotes/' + encodeURIComponent(quote) + '/connectors/copy-from/' + encodeURIComponent(sourceSelect.value);
-      status.textContent = 'Loading event plan\u2026';
+      copyMessage('Loading event plan\u2026');
       Promise.all([readJson(url), readJson('/api/admin/leadgen/dyn/screens?quote_id=' + encodeURIComponent(sourceSelect.value))])
         .then(function (data) {
           if (current !== generation) return;
@@ -1108,7 +1112,7 @@ export const PLAN_SCRIPT = String.raw`(function () {
         }).catch(function () {
           if (current === generation) {
             sourceSelect.value = '';
-            status.textContent = 'Could not load this event plan. Choose the saved funnel again to retry.';
+            copyMessage('Could not load this event plan. Choose the saved funnel again to retry.', true);
           }
         });
     }
@@ -1119,7 +1123,7 @@ export const PLAN_SCRIPT = String.raw`(function () {
       option(sourceSelect, '', 'Choose a saved funnel');
       sourceSelect.value = '';
       sourceSelect.disabled = true;
-      status.textContent = 'Loading saved funnels\u2026';
+      copyMessage('Loading saved funnels\u2026');
       if (typeof copy.showModal === 'function') copy.showModal();
       else copy.setAttribute('open', '');
       function loadPage(page) {
@@ -1130,11 +1134,11 @@ export const PLAN_SCRIPT = String.raw`(function () {
           });
           if (data.paging.has_next) return loadPage(page + 1);
           sourceSelect.disabled = false;
-          status.textContent = sourceSelect.querySelectorAll('option').length > 1 ? '' : 'There are no other saved funnels.';
+          copyMessage(sourceSelect.querySelectorAll('option').length > 1 ? '' : 'There are no other saved funnels.');
         });
       }
       loadPage(1).catch(function () {
-        if (current === generation) status.textContent = 'Could not load saved funnels. Close and reopen to retry.';
+        if (current === generation) copyMessage('Could not load saved funnels. Close and reopen to retry.', true);
       });
     });
   }

@@ -186,7 +186,7 @@ function offerEditorScript(searchIds: boolean): string {
     if (!checkBody) return;
     checkVersion++;
     checkBody.textContent = '';
-    checkStatus.textContent = 'Checks the saved IDs.';
+    checkStatus.setAttribute('role', 'status'); checkStatus.textContent = 'Checks the saved IDs.';
     keyRows.querySelector('[data-l8-action="check-ids"]').disabled = false;
     all(form, '[data-l8-id-result]').forEach(function (note) {
       all(note.parentNode, '[aria-describedby="' + note.id + '"]').forEach(function (control) {
@@ -228,12 +228,12 @@ function offerEditorScript(searchIds: boolean): string {
   function checkIds(button) {
     clearIdCheck();
     if (idContextChanged()) {
-      checkStatus.textContent = 'Save the provider settings to check the IDs.';
+      checkStatus.setAttribute('role', 'status'); checkStatus.textContent = 'Save the provider settings to check the IDs.';
       return;
     }
     var version = checkVersion;
     button.disabled = true;
-    checkStatus.textContent = 'Checking saved IDs...';
+    checkStatus.setAttribute('role', 'status'); checkStatus.textContent = 'Checking saved IDs...';
     readIds('id-check').then(function (check) {
       if (version !== checkVersion) return;
       check.rows.forEach(showIdRow);
@@ -243,7 +243,7 @@ function offerEditorScript(searchIds: boolean): string {
     }).catch(function () {
       if (version !== checkVersion) return;
       clearIdCheck();
-      checkStatus.textContent = 'Could not check the IDs. Try again.';
+      checkStatus.setAttribute('role', 'alert'); checkStatus.textContent = 'Could not check the IDs. Try again.';
     });
   }
   function typeIds(menu) {
@@ -285,17 +285,17 @@ function offerEditorScript(searchIds: boolean): string {
     var card = menu.parentNode;
     var message = menu.querySelector('[data-l8-list-status]');
     if (idContextChanged()) {
-      message.textContent = 'Save the provider settings to open their lists.';
+      message.setAttribute('role', 'status'); message.textContent = 'Save the provider settings to open their lists.';
       return;
     }
     var stripe = radio('provider') === 'stripe';
     if (!stripe && !field(card, 'app_plan_id')) {
-      message.textContent = 'PayPro offers no product lookup.';
+      message.setAttribute('role', 'status'); message.textContent = 'PayPro offers no product lookup.';
       return;
     }
     var request = readIds('id-lists');
     menu.idListRequest = request;
-    message.textContent = 'Reading provider lists...';
+    message.setAttribute('role', 'status'); message.textContent = 'Reading provider lists...';
     request.then(function (lists) {
       if (menu.idListRequest !== request || menu.closest('#l8-offer') !== form) return;
       typeIds(menu);
@@ -324,7 +324,7 @@ function offerEditorScript(searchIds: boolean): string {
     }).catch(function () {
       if (menu.idListRequest !== request) return;
       menu.idListRequest = null;
-      message.textContent = 'Could not read the lists. Try again or type an ID.';
+      message.setAttribute('role', 'alert'); message.textContent = 'Could not read the lists. Try again or type an ID.';
     });
   }
   function resetIdReads() {
@@ -355,7 +355,7 @@ function offerEditorScript(searchIds: boolean): string {
       options.body = JSON.stringify({ value: input.value });
     }
     fields.disabled = true;
-    message.textContent = save ? 'Saving key...' : 'Removing key...';
+    message.setAttribute('role', 'status'); message.textContent = save ? 'Saving key...' : 'Removing key...';
     var failure = save ? 'Could not save the key. Try again.' : 'Could not remove the key. Try again.';
     if (window.AbortSignal) options.signal = window.AbortSignal.timeout(15000);
     fetch(ownerUrl + '/' + encodeURIComponent(name), options).catch(function (error) {
@@ -376,7 +376,7 @@ function offerEditorScript(searchIds: boolean): string {
       message.textContent = info && info.last4 ? 'Set \u00b7 ends in ' + info.last4 + ' \u00b7 updated ' + info.updated_at : info ? 'Set' : 'Not set';
       fields.disabled = false;
     }).catch(function () {
-      message.textContent = failure;
+      message.setAttribute('role', 'alert'); message.textContent = failure;
       fields.disabled = false;
     });
   }
@@ -712,7 +712,7 @@ function offerEditorScript(searchIds: boolean): string {
       target.removeAttribute('aria-invalid');
       target.removeAttribute('aria-errormessage');
     });
-    status.classList.remove('form-error');
+    status.setAttribute('role', 'status'); status.classList.remove('form-error');
   }
   function showIssues(issues) {
     var summary = issues.length > 1 ? [issues.length + ' issues to fix.'] : [];
@@ -734,7 +734,7 @@ function offerEditorScript(searchIds: boolean): string {
         noteId = 'l8-issue-' + index;
         note = document.createElement('span');
         note.setAttribute('id', noteId);
-        note.className = 'form-error l8-issue';
+        note.setAttribute('role', 'alert'); note.className = 'form-error l8-issue';
         host.appendChild(note);
         target.setAttribute('aria-invalid', 'true');
         target.setAttribute('aria-errormessage', noteId);
@@ -742,7 +742,7 @@ function offerEditorScript(searchIds: boolean): string {
       note.textContent += (note.textContent ? ' ' : '') + issue.message;
       if (!first) first = isControl ? target : note;
     });
-    status.classList.add('form-error');
+    status.setAttribute('role', 'alert'); status.classList.add('form-error');
     status.textContent = summary.join(' ');
     (first || status).scrollIntoView({ block: 'center' });
   }
@@ -837,7 +837,7 @@ function offerEditorScript(searchIds: boolean): string {
       });
     }).catch(function () {
       fields.disabled = false;
-      status.textContent = retry;
+      status.setAttribute('role', 'alert'); status.textContent = retry;
       return retry;
     });
   }

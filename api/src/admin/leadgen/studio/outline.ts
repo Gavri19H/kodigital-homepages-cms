@@ -92,7 +92,7 @@ export const module: StudioModule = {
       <button type="button" data-outline-screen-act="down">Move down</button>
       <button type="button" data-outline-screen-act="delete">Delete screen</button>
     </div>
-    <p data-outline-load-error role="status" hidden>Could not load the funnel outline.</p>
+    <p data-outline-load-error role="alert" hidden>Could not load the funnel outline.</p>
     <p data-outline-order-error role="alert" hidden></p>
     <ul data-outline-parts aria-label="Layers"></ul>
     <p class="studio-outline-hint">Drag to reorder</p>

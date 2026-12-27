@@ -239,7 +239,7 @@ const sampleTable = `
         });
         updateNames();
       }).catch(function () {
-        if (extraVariant === variant) { extraVariant = null; sampleStatus.textContent = 'Could not load the other questions in this funnel.'; }
+        if (extraVariant === variant) { extraVariant = null; sampleStatus.setAttribute('role', 'alert'); sampleStatus.textContent = 'Could not load the other questions in this funnel.'; }
       });
     });`;
 
@@ -793,7 +793,7 @@ export const module: StudioModule = {
           return simState === 'default' && !sim.answers ? normal : render(sim);
         });
       } else result = render(sim);
-      sampleStatus.textContent = 'Loading preview…';
+      sampleStatus.setAttribute('role', 'status'); sampleStatus.textContent = 'Loading preview…';
       result.then(function (reply) {
         if (request !== controller) return;
         testEvents(model, sim, controller);
@@ -805,7 +805,7 @@ export const module: StudioModule = {
           reply.preview.css + '</style></head><body>' + reply.preview.html + '</body></html>');
         sampleStatus.textContent = '';
       }).catch(function () {
-        if (request === controller) sampleStatus.textContent = 'Could not load the test preview. Try again.';
+        if (request === controller) { sampleStatus.setAttribute('role', 'alert'); sampleStatus.textContent = 'Could not load the test preview. Try again.'; }
       });
     }
     var playPanel = root.querySelector('[data-play-controls]');
@@ -1094,9 +1094,9 @@ export const module: StudioModule = {
       stop();
       if (!host) return;
       var funnel = picker && picker.value;
-      if (fromStart && !funnel) { status.textContent = 'Choose a funnel under ⋯ to play from the start.'; return; }
+      if (fromStart && !funnel) { status.setAttribute('role', 'alert'); status.textContent = 'Choose a funnel under ⋯ to play from the start.'; return; }
       var controller = request = new AbortController();
-      status.textContent = 'Loading Play…';
+      status.setAttribute('role', 'status'); status.textContent = 'Loading Play…';
       buildPage({ fromStart: fromStart, funnel: funnel, device: viewport(), signal: controller.signal }).then(function (html) {
         if (request !== controller) return;
         pendingHtml = html;
@@ -1104,7 +1104,7 @@ export const module: StudioModule = {
       }).catch(function (error) {
         if (request !== controller) return;
         stop();
-        status.textContent = error.message || 'Could not load the screen for Play.';
+        status.setAttribute('role', 'alert'); status.textContent = error.message || 'Could not load the screen for Play.';
       });
     }
     // The whole visitor page as one document: the edited screen, and in Play the screens after it. It owns no frame, so

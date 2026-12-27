@@ -79,6 +79,7 @@ const EDITOR_SAVE = `    var pending;
       settings = sent.edited;
       pending = null;
       clean = JSON.stringify(settings);
+      status.setAttribute('role', 'status');
       status.textContent = signature() === clean ? 'Saved' : '';
       status.toggleAttribute('data-l12-saved', !!status.textContent);
     }
@@ -296,10 +297,10 @@ const flowScript = (v2: boolean) => `(function () {
   function copyLink(input, note) {
     ${v2 ? `if (inEditor) {
       var url = input.value;
-      function failed() { if (input.value === url) note.textContent = flowMessage('copy'); }
+      function failed() { if (input.value === url) { note.setAttribute('role', 'alert'); note.textContent = flowMessage('copy'); } }
       try {
         navigator.clipboard.writeText(url).then(function () {
-          if (input.value === url) note.textContent = 'Copied';
+          if (input.value === url) { note.setAttribute('role', 'status'); note.textContent = 'Copied'; }
         }, failed);
       } catch (_) { failed(); }
       return;
@@ -679,6 +680,7 @@ const flowScript = (v2: boolean) => `(function () {
     if (inEditor) {
       status.removeAttribute('data-l12-saved');
       if (error instanceof FlowError && error.screen) status.title = error.screen;
+      status.setAttribute('role', 'alert');
       status.textContent = error instanceof FlowError ? error.line : flowMessage('save');
       return;
     }
@@ -695,7 +697,7 @@ const flowScript = (v2: boolean) => `(function () {
       if (selector === '[data-l12-save]') button.ariaBusy = 'true';
       controls.setAttribute('disabled', '');${v2 ? `
       button.disabled = true;
-      if (inEditor) status.removeAttribute('title');
+      if (inEditor) { status.removeAttribute('title'); status.setAttribute('role', 'status'); }
       if (root.lockFields) root.lockFields(true);` : ""}
       status.textContent = '';
       Promise.resolve().then(action).catch(showError).then(function () {
@@ -798,6 +800,7 @@ ${FORM_SAVE}
     status.removeAttribute('title');
     status.removeAttribute('data-l12-saved');
     status.setAttribute('data-l12-unloaded', '');
+    status.setAttribute('role', 'alert');
     status.textContent = flowMessage('read');
     if (root.lockFields) root.lockFields(true);
   }
