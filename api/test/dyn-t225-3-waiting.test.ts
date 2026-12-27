@@ -1,7 +1,7 @@
 // T225.3: the words of the window "Insert a value" while its list is on the way, and when it fails. Written from the batch page alone.
 import { afterAll, beforeAll, describe, it } from "vitest";
 import { openStage, type Stage, type Tab } from "./helpers/t39-stage";
-import { FAILED, SERVER_WORDS, T, WAIT, WIDTHS, answers, boxText, canvasText, checked, close, design, lineLook, openPlan, openWindow, pictured, planted, pressPlus, read, seen, stored, styled, walk, type Answer, type Gate } from "./dyn-t225-page";
+import { FAILED, NONE, SERVER_WORDS, T, WAIT, WIDTHS, answers, besideOwn, boxText, canvasText, checked, close, design, letterAndBack, lineLook, lineSeen, openLegal, openPlan, openWindow, pictured, planted, pressLegalPlus, pressPlus, read, seen, stored, styled, type, walk, type Answer, type Gate } from "./dyn-t225-page";
 
 let stage: Stage;
 const gates: Gate[] = [];
@@ -62,6 +62,43 @@ describe.each(WIDTHS)("%ipx", width => {
         await close(q);
         c.is("the box Text", await boxText(q), before.box); c.is("the phone", await canvasText(q), before.phone); c.is("what is stored", stored(stage, w0.plan), before.stored);
       });
+      await q.context().close();
+    });
+  }, T);
+
+  it("T225.3 row 1 a box with its own value, held: Loading… stands through a letter typed and cleared, then the list", () => {
+    let p: Tab | undefined;
+    return checked("T225.3 row 1 own value held", () => p, async c => {
+      p = await openLegal(stage, width);
+      const q = p, g = await gate(q, "held");
+      await pressLegalPlus(q);
+      await c.step("while it is held", async () => {
+        c.all(lineLook(besideOwn(await lineSeen(q, WAIT)), WAIT));
+        c.ok("the window asked for its list", g.asked() > 0);
+        c.all(lineLook(besideOwn(await letterAndBack(q)), WAIT).map(f => `a letter typed and cleared, list held: ${f}`));
+      });
+      await g.free();
+      await c.step("let through", async () => {
+        const w = besideOwn(await seen(q, x => besideOwn(x).rows.length > 0, "the list after the wait"));
+        c.is("beside the list", w.others.map(o => o.t), []);
+      });
+      await c.step("zzz", async () => { await type(q, "zzz"); c.all(lineLook(await seen(q, w => w.boxValue === "zzz" && !w.rows.length, "no value for zzz"), NONE)); });
+      await q.context().close();
+    });
+  }, T);
+
+  it("T225.3 row 1 a box with its own value, refused: the red line stands through a letter typed and cleared", () => {
+    let p: Tab | undefined;
+    return checked("T225.3 row 1 own value refused", () => p, async c => {
+      p = await openLegal(stage, width);
+      const q = p, g = await gate(q, "refused");
+      await pressLegalPlus(q);
+      await c.step("the refused list", async () => {
+        await seen(q, w => w.found && g.asked() > 0, "the window, its list asked for");
+        await lineSeen(q, FAILED).catch(() => {}); // what stands there instead is judged now
+        c.all(lineLook(besideOwn(await read(q)), FAILED, true));
+      });
+      await c.step("a letter, then cleared", async () => { c.all(lineLook(besideOwn(await letterAndBack(q)), FAILED, true).map(f => `a letter typed and cleared, list refused: ${f}`)); });
       await q.context().close();
     });
   }, T);

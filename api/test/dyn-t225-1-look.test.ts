@@ -1,7 +1,7 @@
 // T225.1: the look of the window "Insert a value". Written from the batch page alone, before any product code was read.
 import { afterAll, beforeAll, describe, it } from "vitest";
 import { openStage, type Stage, type Tab } from "./helpers/t39-stage";
-import { NONE, T, WIDTHS, added, boxLook, boxText, canvasText, checked, design, focusLook, lineLook, mark, openOver, openPlan, openWindow, pick, pictured, planted, previewLook, read, seen, styled, type, walk, windowLook } from "./dyn-t225-page";
+import { NONE, T, WIDTHS, added, boxLook, boxText, canvasText, checked, design, focusLook, lineLook, mark, onlyTheListScrolls, openOver, openPlan, openWindow, pick, pictured, planted, previewLook, read, seen, styled, type, walk, windowLook, windowScrolls } from "./dyn-t225-page";
 
 let stage: Stage;
 beforeAll(async () => { stage = await openStage({ runtimeAssets: true }); }, T);
@@ -28,6 +28,23 @@ describe.each(WIDTHS)("%ipx", width => {
         ["a value with corners of 3 px", '[data-t225-row="1"]', { "border-radius": "3px" }], ["the window's line in red", "[data-t225-window]", { "border-color": "#ff0000" }],
         ["the window on a grey ground", "[data-t225-window]", { "background-color": "#dddddd" }], ["Close in Georgia, 15 px", "[data-t225-close]", { "font-family": "Georgia", "font-size": "15px" }]
       ] as [string, string, Record<string, string>][]) await planted(q, c, "Look", `T225.1 row 1, ${width}: ${what}`, ...styled(el, styles), look);
+      await q.context().close();
+    });
+  }, T);
+
+  it.each([false, true])("T225.1 row 1 only the list scrolls, over a picked value: %s", over => {
+    let p: Tab | undefined;
+    return checked(`T225.1 row 1 only the list scrolls${over ? " over a value" : ""}`, () => p, async c => {
+      p = await openPlan(stage, await walk(stage), width);
+      const q = p; await openWindow(q);
+      if (over) {
+        await pick(q, "Motivation"); await q.waitForTimeout(1_200); // the phone draws itself again
+        c.ok("the block Preview over the picked value", !!(await openOver(q, "Motivation")).preview);
+      }
+      const faults = await onlyTheListScrolls(q, over);
+      c.all(faults);
+      // Where the window scrolls by itself already, the plant is what stands there.
+      if (!faults.length) await planted(q, c, "Look", `T225.1 row 1, ${width}: the window scrolls instead of the list${over ? ", over a value" : ""}`, ...windowScrolls(), () => onlyTheListScrolls(q, over));
       await q.context().close();
     });
   }, T);

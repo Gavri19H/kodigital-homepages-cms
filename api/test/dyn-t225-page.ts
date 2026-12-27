@@ -28,7 +28,7 @@ export async function checked(name: string, page: () => Tab | undefined, body: (
     is(what, got, want) { if (JSON.stringify(got) !== JSON.stringify(want)) bad.push(`${what}: ${JSON.stringify(got)}, not ${JSON.stringify(want)}`); },
     ok(what, right, saw) { if (!right) bad.push(saw === undefined ? what : `${what} (saw ${JSON.stringify(saw)})`); },
     all(faults) { bad.push(...faults); },
-    async step(what, does) { try { await does(); } catch (e) { bad.push(`${what} stopped: ${String((e as Error).message).replace(/\x1b\[[0-9;]*m/g, "").split("\n").slice(0, 3).join(" ").slice(0, 300)}`); } }
+    async step(what, does) { try { await does(); } catch (e) { bad.push(`${what} stopped: ${String((e as Error).message).replace(/\x1b\[[0-9;]*m/g, "").split("\n").slice(0, 3).join(" ").slice(0, 1500)}`); } }
   };
   await c.step("the row", () => body(c));
   if (!bad.length) return;
@@ -411,4 +411,113 @@ export async function answers(stage: Stage, p: Tab, how: Answer): Promise<Gate> 
     return route.fulfill({ status: 200, contentType: "application/json", body: `<html>${SERVER_WORDS}` });
   });
   return { asked: () => asked, cut: () => p.evaluate("window.__t225cut ?? 0") as Promise<number>, free: async () => { free = true; let_(); await p.evaluate("window.__t225free = true"); }, shut: () => let_() };
+}
+
+/* ---------- only the list scrolls ---------- */
+
+interface Spot { t: number; b: number; l: number; r: number; seen: boolean; hit: string }
+interface Stand { title: Spot; close: Spot | null; box: Spot | null; first: Spot | null; last: Spot | null; preview: Spot | null; previewList: Spot | null; previewEnd: number; list: Spot; window: Spot;
+  names: [string, string]; listTop: number; listRoom: number; windowRoom: number; windowTop: number; others: string[]; screen: { w: number; h: number } }
+/** Where the window's parts stand now, and whether a person sees them: inside the window, and nothing over their middle, top and bottom. */
+const stand = (p: Tab) => inPage<Stand | null>(p, String.raw`
+  const list = W && (W.querySelector('[data-dyn-var-list]') ?? (() => { let u = rowEls[0]?.parentElement; while (u && !u.contains(rowEls.at(-1))) u = u.parentElement; return u; })());
+  if (!list || !rowEls.length) return null;
+  document.querySelectorAll('[data-t225-list]').forEach(e => e !== list && e.removeAttribute('data-t225-list')); list.setAttribute('data-t225-list', '');
+  const w = at(W), spot = (e, r = at(e)) => { const x = (r.left + r.right) / 2, inside = r.top >= w.top - 1 && r.bottom <= w.bottom + 1 && r.left >= w.left - 1 && r.right <= w.right + 1 && r.top >= -1 && r.bottom <= innerHeight + 1;
+    const over = [r.top + 3, (r.top + r.bottom) / 2, r.bottom - 3].map(y => document.elementFromPoint(x, y)).find(h => !h || !(h === e || e.contains(h)));
+    return { t: r.top, b: r.bottom, l: r.left, r: r.right, seen: inside && over === undefined, hit: !inside ? 'outside the window or the screen' : over === undefined ? '' : over ? over.tagName + ' ' + clean(over.innerText).slice(0, 30) : 'nothing' }; };
+  const words = q => { const r = document.createRange(); r.selectNodeContents(q.node); return spot(q.el, r.getBoundingClientRect()); };
+  const after = prev ? inW.filter(e => ahead(prev.el, e) && !prev.el.contains(e)) : [], sel = after.find(e => e.matches('select'));
+  return { title: words(text.find(q => q.t === 'Insert a value')), close: shut ? spot(shut) : null, box: box ? spot(box) : null, first: spot(rowEls[0]), last: spot(rowEls.at(-1)), names: [clean(rowEls[0].innerText), clean(rowEls.at(-1).innerText)],
+    preview: prev ? words(prev) : null, previewList: sel ? spot(sel) : null, previewEnd: Math.max(0, ...after.map(e => at(e).bottom)), list: spot(list), window: spot(W), listTop: list.scrollTop, listRoom: list.scrollHeight - list.clientHeight, windowRoom: W.scrollHeight - W.clientHeight, windowTop: W.scrollTop,
+    others: [W, ...inW].filter(e => e !== W && e !== list && !e.matches('select, input, textarea') && /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 1).map(e => e.tagName + ' ' + clean(e.innerText).slice(0, 30)), screen: { w: innerWidth, h: innerHeight } };`);
+/** Turns the wheel over the values like a person, all the way, and waits until everything stands still. */
+async function wheel(p: Tab, by: number): Promise<Stand> {
+  const s = (await stand(p))!, y = (Math.max(s.list.t, s.window.t, 0) + Math.min(s.list.b, s.window.b, s.screen.h)) / 2;
+  await p.mouse.move((s.list.l + s.list.r) / 2, y); await p.mouse.wheel(0, by);
+  let old = "", now = JSON.stringify(s);
+  for (let i = 0, still = 0; i < 60 && still < 4; i++) { await p.waitForTimeout(80); old = now; now = JSON.stringify(await stand(p)); still = old === now ? still + 1 : 0; }
+  await p.mouse.move(2, 2);
+  return (await stand(p))!;
+}
+/** T225.1 row 1, "its list scrolls in it": to the end and back to the top; whatever isn't the list stays where it stood. */
+export async function onlyTheListScrolls(p: Tab, over: boolean): Promise<string[]> {
+  const out: string[] = [], a = await stand(p);
+  if (!a) return ["no window with values to scroll"];
+  const place = (s: Spot | null) => s ? `${Math.round(s.t)} to ${Math.round(s.b)}` : "nowhere";
+  const whole = (s: Stand, when: string) => {
+    if (s.window.t < 0 || s.window.l < 0 || s.window.b > s.screen.h || s.window.r > s.screen.w) out.push(`${when}: the window stands at ${place(s.window)}, not whole on a screen of ${s.screen.h}`);
+    if (s.windowRoom > 1 || s.windowTop > 0) out.push(`the window itself scrolls (${s.windowRoom} px)`);
+    if (s.others.length) out.push(`beside the list this scrolls: ${JSON.stringify(s.others)}`);
+    for (const [name, now, was] of [["the title", s.title, a.title], ["Close", s.close, a.close], ["Search values", s.box, a.box], ...(over ? [["Preview", s.preview, a.preview], ["Preview's list", s.previewList, a.previewList]] : [])] as [string, Spot | null, Spot | null][]) {
+      if (!now || !was) { out.push(`${when}: ${name} isn't there`); continue; }
+      if (Math.abs(now.t - was.t) > 1 || Math.abs(now.l - was.l) > 1) out.push(`${when}: ${name} moved from ${place(was)} to ${place(now)}`);
+      if (!now.seen) out.push(`${when}: ${name} isn't seen, there is ${now.hit}`);
+    }
+    if (over && s.preview && s.preview.t < s.list.b - 1) out.push(`${when}: Preview at ${place(s.preview)} doesn't stand under the list, ${place(s.list)}`);
+    if (over && s.previewEnd > s.window.b + 1) out.push(`${when}: the block Preview ends at ${Math.round(s.previewEnd)}, under the window's end ${Math.round(s.window.b)}`);
+  };
+  const value = (s: Stand, v: Spot | null, name: string, when: string) => { if (!v?.seen || v.t < s.list.t - 1 || v.b > s.list.b + 1) out.push(`${when}: the value ${name} at ${place(v)} isn't whole in the list, ${place(s.list)} (there is ${v?.hit || "the value"})`); };
+  whole(a, "as it opens");
+  if (a.listRoom <= 1) out.push("the list has nothing to scroll");
+  const end = await wheel(p, 100_000); whole(end, "at the end of the list"); value(end, end.last, end.names[1], "at the end of the list");
+  const top = await wheel(p, -100_000); whole(top, "back at the top"); value(top, top.first, top.names[0], "back at the top");
+  return [...new Set(out)];
+}
+/** The fault of before: the window scrolls, the list stands in it at its full length. */
+export const windowScrolls = (): [string, string] => {
+  const w = styled("[data-t225-window]", { display: "block", "overflow-y": "auto" }), l = styled("[data-t225-list]", { overflow: "visible", "max-height": "none", height: "auto" });
+  return [w[0] + l[0].replaceAll("data-t225-hurt", "data-t225-hurt2").replaceAll("data-t225-old", "data-t225-old2"), w[1] + l[1].replaceAll("data-t225-hurt", "data-t225-hurt2").replaceAll("data-t225-old", "data-t225-old2")];
+};
+
+/* ---------- a box with a value of its own: the Checkout's Legal line above Pay ---------- */
+
+const LEGAL = '[data-insp-control$="/legal-line-above-pay"]', OWN = ["Site name"];
+const legalPlus = (p: Tab) => p.locator(`${LEGAL} button`).filter({ hasText: /\{\+\}|insert a value/i, visible: true }).first();
+/** A funnel with a Checkout that sells an offer of its own, its section open, the Checkout picked in Layers, Legal line above Pay in view. */
+export async function openLegal(stage: Stage, width: number): Promise<Tab> {
+  const offer = await stage.send("POST", "/dyn/l8/offers", { name: `Four ${++made}`, provider: "paypro", mode: "live", status: "active",
+    products: [{ key: "new_1", name: "A", kind: "subscription", addon: false, regular_cents: 2499, interval: { unit: "week", count: 4 }, period: { unit: "week", count: 4 }, provider_ref: "99000004", labels: [] }],
+    price_lists: [], codes: { from_link: false, items: [] },
+    settings: { wallets: { apple_pay: false, google_pay: false, paypal: false }, labels: [], ltv: { enabled: false, cache_seconds: 0, timeout_ms: 2000 }, currency: { code: "USD", show: "offer", rates: [] } },
+    label_settings: { static: { origin: "fixture" } },
+    payment_settings: { identity: "email", plan_source: "offer", app_api_base: "https://account.example.com", ltv: { enabled: false }, paypro: { delivery: "iframe" } } });
+  const plan = String((await stage.send("GET", `/dyn/l8/offers/${offer.id}`)).products[0].key);
+  const q = await stage.quote(`Till ${made}`, [{ headline: "Pay", parts: [
+    { type: "Checkout", question_id: "till", props: { source: { offer: String(offer.id) }, mode: "buy", show: { plans: true, summary: true, payment: true, guarantee: false }, plans_look: "theme", price_shown: "total", picked_first: plan } }] }]);
+  const p = await stage.open(width, HEIGHT[width]);
+  p.setDefaultTimeout(10_000);
+  await p.goto(editSection(String(q.sections[0]), String(q.id)));
+  const row = p.locator('[data-outline-qid="till"] [data-outline-row]').filter({ visible: true }).first();
+  await row.waitFor({ timeout: 25_000 });
+  await until(p, legalPlus(p), async () => {
+    if (!await p.locator('[data-insp-entry=part-checkout]').filter({ visible: true }).count()) await row.click({ timeout: 2_000 });
+    const tab = p.locator('[data-insp-tab-btn="Content"]').filter({ visible: true }).first();
+    if (await tab.isVisible() && await tab.getAttribute("aria-selected") !== "true") await tab.click({ timeout: 2_000 });
+    const fold = p.locator(LEGAL).first().locator("xpath=ancestor::details[not(@open)]").first();
+    if (await fold.count()) await fold.locator("xpath=./summary").click({ timeout: 2_000 });
+  }).catch(async e => {
+    if (dir()) { mkdirSync(join(dir()!, "red"), { recursive: true }); await p.screenshot({ path: join(dir()!, "red", `legal-line-${width}.png`) }).catch(() => {}); }
+    const there = await p.evaluate(`(() => { const all = [...document.querySelectorAll(${JSON.stringify(LEGAL)})], e = document.querySelector('[data-insp-entry]:not([hidden])');
+      return JSON.stringify({ legal: all.map(x => [x.checkVisibility(), x.outerHTML.slice(0, 700)]), panel: [...document.querySelectorAll('[data-insp-entry]')].filter(x => x.checkVisibility()).map(x => x.getAttribute('data-insp-entry') + ': ' + x.innerText.replace(/\\s+/g, ' ').slice(0, 500)) }); })()`);
+    throw new Error(`no {+} at Legal line above Pay (${String(e).slice(0, 60)}); there stood ${there}`);
+  });
+  await legalPlus(p).scrollIntoViewIfNeeded();
+  await p.waitForTimeout(400);
+  return p;
+}
+export async function pressLegalPlus(p: Tab): Promise<void> { await legalPlus(p).click(); await p.mouse.move(2, 2); }
+/** The window without the box's own values and their group: they may stand there all the time. A line that stands right above them is a line, no group. */
+export function besideOwn(w: Win): Win {
+  const own = w.rows.filter(r => OWN.includes(r.name)), line = (t: string) => [WAIT, NONE, FAILED].includes(t);
+  return { ...w, rows: w.rows.filter(r => !own.includes(r)), groups: w.groups.filter(g => !line(g.t) && !own.some(r => r.group === g.t)), others: [...w.others, ...w.groups.filter(g => line(g.t)).map(g => ({ ...g, role: "", ground: "none" }))] };
+}
+/** Waits for this line; the message says what stood there instead. */
+export const lineSeen = (p: Tab, words: string) => seen(p, w => besideOwn(w).others.some(o => o.t === words), `the line ${words}`, 6_000);
+/** A letter that no value of the box's own holds, then taken back, with the keys; what the window says 300 ms later. */
+export async function letterAndBack(p: Tab): Promise<Win> {
+  await mark(p); await search(p).click(); await p.mouse.move(2, 2);
+  await p.keyboard.type("z"); await seen(p, w => w.boxValue === "z", "z in the box"); await p.waitForTimeout(300);
+  await p.keyboard.press("Backspace"); await seen(p, w => w.boxValue === "", "the box empty again"); await p.waitForTimeout(300);
+  return read(p);
 }
