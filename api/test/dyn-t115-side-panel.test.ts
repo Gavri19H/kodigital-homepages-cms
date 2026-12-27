@@ -2992,7 +2992,7 @@ function readExtras(root:any, {multi,boxSelector,textInput}:typeof extraOptions)
       const setting=el.closest("[data-insp-type=toggle]") || (drawn ? el : root)
       let words=switchWords(row)
       while(row!==root && row!==setting && (!words.length || row.offsetWidth<=26) &&
-          row.parentElement.querySelectorAll(sw).length===1){
+          [...row.parentElement.querySelectorAll(sw)].filter(visible).length===1){
         row=row.parentElement
         const label=row===setting && row.matches("[data-insp-type=toggle]") && row.querySelector(".form-label")
         words=switchWords(label || row)
