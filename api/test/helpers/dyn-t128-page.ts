@@ -112,7 +112,8 @@ export async function startWorld(width: number, o: Options = {}): Promise<World>
   if (!o.none) await add({ rule_name: o.long ? LONG : WINTER, priority: 1, conditions_json: when("utm_source", "facebook"), feed_name: "winter" });
   const to = { target_funnel_id: west.id }, only = { force_offer_id: offer.id };
   if (o.many) for (const [i, [rule_name, field, value, act, status]] of ([["Morning news", "utm_source", "alpha", to, "active"], ["Evening news", "utm_source", "bravo", only, "active"], ["Weekend", "utm_source", "charlie", to, "disabled"], ["Garden", "utm_source", "delta", only, "active"], ["Holiday", "utm_campaign", "echo", to, "active"], ["Market", "utm_source", "foxtrot", only, "disabled"]] as const).entries()) await add({ rule_name, priority: i + 2, status, conditions_json: when(field, value), ...act });
-  if (o.twins) await add({ rule_name: "Second Facebook", priority: 2, conditions_json: when("utm_source", "facebook"), feed_name: "second" });
+  // Two pairs in which the first decides the funnel for everybody the second asks for. A tag hides nothing (base run 52057517097).
+  if (o.twins) for (const [rule_name, priority, conditions_json] of [["First West", 2, when("utm_source", "bing")], ["Second West", 3, when("utm_source", "bing")], ["Everybody", 8, { groups: [] }], ["Behind everybody", 9, when("utm_source", "zulu")]]) await add({ rule_name, priority, conditions_json, ...to });
   // The server refuses a percent without its target, so it is put into the table: opened only. The multiplier can be saved again.
   if (o.stored) db.prepare(`UPDATE leadgen_quote_routing_rules SET ${o.stored === "percent" ? "redirect_pct = 20" : "value_multiplier = 1.5"} WHERE quote_id = ?`).run(q.id);
   if (o.strange) db.prepare("UPDATE leadgen_quote_routing_rules SET conditions_json = ? WHERE quote_id = ?").run(JSON.stringify({ groups: [{ field: "utm_source", op: "eq", value: "facebook" }, { field: "moon_phase", op: "eq", value: "full" }] }), q.id);

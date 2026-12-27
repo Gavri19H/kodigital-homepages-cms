@@ -22,7 +22,7 @@ const STATES: Screen[] = [
   { name: "state-not-confirmed", parts: ["window"], line: L.unsure, do: async w => { await typeNew(w); w.answer = { as: "dropped", times: 1 }; await save(w.page); } },
   { name: "state-not-loaded", parts: ["rail"], line: L.notLoaded, do: async w => { w.blind.on = true; w.reads = "500"; await enter(w); } },
   { name: "state-delete-asked", parts: ["dialog"], do: async w => { w.accept = false; await askDelete(w); } },
-  { name: "state-warnings", parts: ["rail"], world: { many: true, twins: true } },
+  { name: "state-warnings", parts: ["rail"], world: { twins: true } },
   { name: "state-two-conditions", parts: ["window"], do: async w => { await openNew(w); await condition(w.page, "UTM Source", "a long value of the campaign that runs all winter"); await condition(w.page, "UTM Campaign", "echo", 1); } },
 ];
 const FIND: Record<Part, (w: World) => string> = { rail: () => "T128.rail()", menu: w => `T128.menu(T128.card(${JSON.stringify(w.names()[0])}, ${JSON.stringify(w.names())}))`, window: () => "T128.panel()", dialog: () => "T128.dialog()" };
