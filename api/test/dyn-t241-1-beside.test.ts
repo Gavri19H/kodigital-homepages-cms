@@ -161,7 +161,15 @@ for (const width of [390, 1280]) describe(width + "px", () => {
           }
           await choose(p, part, button);
           const sizes = button === yes ? [1280, 390] : button === keep ? [390] : part === "Text Inside" ? [] : [1280];
-          for (const size of sizes) await layout(p, true, size, button);
+          for (const size of sizes) {
+            await layout(p, true, size, button);
+            if (part === "Card" && button !== no && size === width) {
+              if (width === 390)
+                await p.locator(".builder-desk").evaluate((e: any) => e.scrollIntoView({ block: "start", behavior: "instant" }));
+              await settle(p);
+              await picture(p, "canvas-beside-on");
+            }
+          }
           await save(p, f);
           await reload(p, part, button);
           for (const size of sizes) await layout(p, true, size, button);
@@ -402,8 +410,8 @@ async function allTabs(p: Page) {
 }
 async function prove(p: Page, rule: string, fault: string, read: () => Promise<Finding[]>, plant: () => Promise<unknown>, undo: () => Promise<unknown>) {
   const old = (await read()).map(f => f.says);
-  await plant(); await settle(p);
   try {
+    await plant(); await settle(p);
     const found = await read(), red = found.find(f => f.rule === rule && !old.includes(f.says));
     if (!red) return [issue(rule, "missed " + fault, found)];
     noteBreak(rule, fault, red.says);
@@ -469,13 +477,6 @@ async function breaks(p: Page, name: string, gap: number) {
 }
 
 // Append after the shared breaks have finished writing their report.
-import { afterAll as afterBesideChecks } from "vitest";
-const smallButtonProof: string[] = [];
-afterBesideChecks(async () => {
-  if (process.env.DESIGN_PICS && smallButtonProof.length)
-    (await import("node:fs")).appendFileSync(process.env.DESIGN_PICS + "/BROKEN.md", smallButtonProof.join(""));
-});
-
 async function smallButtonBreak(p: Page, width: number) {
   const area = p.locator(panel);
   const theme = await line(area, "Use theme").count() ? await byName(area, "Use theme", "button") : line(area, setting);
@@ -493,7 +494,7 @@ async function smallButtonBreak(p: Page, width: number) {
     const found = await readRegions(p, [panelRegion], side);
     const red = found.find(f => f.rule === "Look" && f.says === "button inside 5px x 7px instead of 5 x 12: Test button");
     check(red, "Look must catch the small button beside Use theme", found);
-    smallButtonProof.push(`Look | ${side} ${width} Test button beside Use theme with 5 x 7 padding | red: ${red.says}\n`);
+    noteBreak("Look", `${side} ${width} Test button beside Use theme with 5 x 7 padding`, red.says);
   } finally {
     await planted.evaluate((b: any) => b.remove());
     await planted.dispose();
@@ -548,8 +549,26 @@ function designCases(width: number) {
       else {
         await p.locator(top + " .builder-context > summary").filter(visible).click();
         await toTop(p.locator(top));
-        await picture(p, studio + "-menu");
-        out.push(...await readRegions(p, [{ root: topMenu(), menu: true, ownList: "select" }], studio + "-menu", held));
+        const photo = studio + "-menu";
+        await picture(p, photo);
+        const menu: Region[] = [{ root: topMenu(), menu: true, ownList: "select" }];
+        out.push(...await readRegions(p, menu, photo, held));
+        const library = await byName(p.locator(topMenu()), "Library", "[data-studio-tools] > button");
+        const original = await library.getAttribute("style");
+        for (const [rule, fault, sentence, changes] of [
+          ["Controls", "Library moved 12px right", "one joined bar for Part settings, Library, Preview settings",
+            { position: "relative", left: "12px" }],
+          ["Look", "Library in 11.5px/400", "Library expected 10.5px/600",
+            { "font-size": "11.5px", "font-weight": "400" }],
+        ] as const) {
+          out.push(...await prove(p, rule, `${photo} ${width} ${fault}`,
+            async () => (await readRegions(p, menu, photo)).filter(f => f.says.includes(sentence)),
+            () => library.evaluate((e: any, styles) => {
+              e.style.setProperty("transition", "none", "important");
+              for (const [key, value] of Object.entries(styles)) e.style.setProperty(key, value, "important");
+            }, changes),
+            () => library.evaluate((e: any, style) => style === null ? e.removeAttribute("style") : e.setAttribute("style", style), original)));
+        }
       }
       report(screen, width, out, held);
     } finally { await s.close(); }
