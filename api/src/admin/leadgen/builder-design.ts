@@ -826,7 +826,7 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder] #lg-quote-editor .l11-rows >[data-l11-list]{margin:0;padding:0}
 [data-builder] #lg-quote-editor .l11-rows [data-l11-card]{border-bottom:1px solid #EEF1F6}
 [data-builder] #lg-quote-editor .l11-rows [data-l11-edit]{display:flex;justify-content:flex-start;align-items:center;gap:8px;width:100%;height:36px;padding:0 12px;border:0;border-radius:0;background:none;color:var(--a-ink);font:400 11.5px/1.45 var(--a-font);text-align:left;white-space:nowrap}
-[data-builder] #lg-quote-editor .l11-rows [data-l11-edit]:hover{background:#F7F9FC;box-shadow:none}
+[data-builder] #lg-quote-editor .l11-rows [data-l11-edit]:hover{box-shadow:none}
 [data-builder] #lg-quote-editor .l11-rows [data-l11-edit]:focus-visible{outline-offset:-2px}
 [data-builder] #lg-quote-editor .l11-rows [data-l11-name]{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;font-weight:700}
 [data-builder] #lg-quote-editor .l11-rows [data-l11-edit][aria-expanded=true]{height:auto;min-height:36px;padding-block:6px}
