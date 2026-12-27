@@ -30,6 +30,13 @@ describe("390px", () => {
   it("T210.1 row 3 the page at its end, the wheel inside the menu 390", T, async () => { w = await start(390); await open(w.page, "Accent", LOW); const r = await toEnd(w.page, "Accent"); places.push(`row 3, the page's end: ${r.at}, inside ${r.innerMax}`); save(); verdict(await inside(w.page, "Accent")); });
   it("T210.1 row 3 a window of 480, the wheel inside the menu 390", T, async () => { w = await start(390, 480); await bring(w.page, "Accent", LOW_WINDOW); const F = await pressStill(w.page, "Accent"), r = await read(w.page, "Accent"); places.push(`row 3, 480: ${r.at}, inside ${r.innerMax}`); save(); verdict([...F, ...await inside(w.page, "Accent")]); });
 
+  // Change 2 of the order. Accent's box stands at 739 at the lowest (the page at its start), so Card's is taken: the same box, 99 px further down.
+  it("T210.1 row 1 room above already, the press scrolls nothing 390", T, async () => {
+    w = await start(390); const page = w.page, F: string[] = [], AT: [number, number] = [808, 815]; await bring(page, "Card", AT); F.push(...await pressStill(page, "Card")); const r = await read(page, "Card"); places.push(`room above, Card: ${r.at}`); save();
+    for (const k of KINDS) F.push(...r[k]); if (r.open && r.menu.bottom > r.own.top + 1) F.push(`the menu doesn't stand above its box: ${r.at}`);
+    await closeBox(page); await bring(page, "Card", AT); const red = (await pressStill(page, "Card", () => nudge(page, 6)))[0]; if (red) noteBreak("Row 1", "390: room above, the page scrolled by 6 px at the press", red); else F.push("BREAK UNNOTICED Row 1: the page scrolled by 6 px at the press"); verdict(F);
+  });
+
   /** A small menu held right above its box is right; each fault then makes the same reading red. */
   const broken = async (row: string, what: string, right: RegExp, look: () => Promise<string[]>, put: () => Promise<unknown>, back: () => Promise<unknown>): Promise<string[]> => { let last: string[] = []; for (let i = 0; i < 2; i++) { await put(); last = await look(); await back(); const red = last.find(x => right.test(x)); if (red) { noteBreak(row, `390: ${what}`, red); return []; } } return [`BREAK UNNOTICED ${row}: ${what}; it said ${JSON.stringify(last)}`]; };
   it("T210.1 row 2 the planted faults 390", T, async () => {
@@ -43,7 +50,7 @@ describe("390px", () => {
     const calm = await look(); if (calm.length) F.push(`a small menu held right above its box is called wrong: ${JSON.stringify(calm)}`);
     F.push(...await broken("Row 3", "the menu held over its box", /lies over its box/, look, () => glue(page, "Accent", "over"), above), ...await broken("Row 3", "the menu held half out of the window", /isn't whole in the window/, look, () => glue(page, "Accent", "out"), above));
     F.push(...await broken("Row 3", "the menu thrown back to its start", /doesn't bring it to its end|doesn't rest/, look, () => throwBack(page, true), () => throwBack(page, false)));
-    for (const row of ["Reset to inherited", "Brand"] as const) F.push(...await broken("Row 3", `${row} pushed out of the menu`, new RegExp(`${row} .*isn't whole in sight`), look, () => shove(page, row), afresh));
+    for (const row of ["Reset to inherited", "Brand"] as const) F.push(...await broken("Row 3", `${row} pushed out of the menu`, new RegExp(`${row} .*isn't whole in sight`), look, () => shove(page, "Accent", row), afresh));
     F.push(...await broken("Row 3", "the box pushed out of the window", /the box .*isn't whole in sight/, look, () => page.evaluate(`(() => { const b = document.querySelector("[data-t210-box]"); b.setAttribute("data-t154-was", b.getAttribute("style") ?? ""); for (const [k, v] of [["position", "relative"], ["left", "60px"]]) b.style.setProperty(k, v, "important"); })()`), afresh)); verdict(F);
   });
   it("T210.1 row 3 the planted fault of the press in a window of 480 390", T, async () => { w = await start(390, 480); const page = w.page; await bring(page, "Accent", LOW_WINDOW); const red = (await pressStill(page, "Accent", () => nudge(page)))[0]; if (red) noteBreak("Row 3", "390 x 480: the page scrolled by 30 px at the press", red); verdict(red ? [] : ["BREAK UNNOTICED Row 3: the page scrolled at the press"]); });

@@ -95,6 +95,14 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
     F.push(...await hold(page, `${screen}, menu closed`, { root: ALL, content: MINE }, [layout(page, width), ...bar(page, width), ...canvas(page), ...settingsChecks(page, width, !both),
       { rule: "One place", what: "Accent's box a second time", read: once, put: () => js(page, `(() => { const [c, l] = T121.find("^Accent$", "top", "colour")[0], R = T121.rowBox(c, l), e = R.cloneNode(true); e.id = "t154-plant"; R.after(e); })()`), undo: () => take(page) }], false)); verdict(F);
   });
+  // S0: the colour of a button's words in the fold Buttons is called "Text colour", the theme colour keeps "Button text".
+  it(`Design One place themes-names ${width}`, T, async () => {
+    w = await start(width); const page = w.page, F: string[] = []; await folds(page);
+    const names = async () => { const n: Record<string, string[]> = {}; for (const f of ["top", "more", "buttons"]) n[f] = await js<string[]>(page, `T121.allNames("${f}")`); return n; }, doubled = async () => twice(Object.values(await names()).flat()).map(f => f.says);
+    const n = await names(); for (const [f, name] of [["more", "Button text"], ["buttons", "Text colour"]] as const) if (!n[f]!.includes(name)) F.push(`no ${name} in ${f}: ${j(n)}`); const first = await doubled(); F.push(...first.map(x => `${x}: ${j(n)}`));
+    let red: string | undefined; for (let i = 0; i < 3 && !red; i++) { await js(page, `(() => { const R = T121.root("buttons"), w = document.createTreeWalker(R, 4); for (let t; (t = w.nextNode()); ) if (t.data.trim() === "Text colour") t.data = "Button text"; for (const e of R.querySelectorAll("[aria-label], [title]")) for (const a of ["aria-label", "title"]) if (e.getAttribute(a)?.startsWith("Text colour")) e.setAttribute(a, e.getAttribute(a).replace("Text colour", "Button text")); })()`); red = (await doubled()).find(x => !first.includes(x)); }
+    if (red) noteBreak("One place", `themes-names ${width}: Text colour called Button text again`, red); else F.push("BREAK UNNOTICED One place: Text colour called Button text again"); verdict(F.map(x => `Design One place themes-names ${width}: ${x}`));
+  });
 });
 
 // The states of rows 2 and 3 stand only on the phone: a picture and the menu's own rules in each. What the wheel does is judged in dyn-t210-1.

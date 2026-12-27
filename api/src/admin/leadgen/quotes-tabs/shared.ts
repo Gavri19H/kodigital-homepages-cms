@@ -1504,9 +1504,9 @@ export const PICK_SCRIPT = `
       if (!best || way < best.way) best = { way: way, page: by, rail: move };
     }
     for (var by = up; by <= down; by++) {
-      var first = Math.max(8, tabs - by), from = Math.max(first, frame.top - by + 1), end = frame.bottom - by;
+      var first = Math.max(8, tabs - by), from = Math.max(0, frame.top - by + 1), end = Math.min(window.innerHeight, frame.bottom - by);
       test(by, from, Math.min(room - high, end) - box.height);
-      test(by, Math.max(first + high, from), Math.min(room, end) - box.height);
+      test(by, Math.max(first + high, from), end - box.height);
     }
     if (!best || !best.way) return;
     rail.scrollTop += best.rail;
