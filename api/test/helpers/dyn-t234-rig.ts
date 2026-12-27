@@ -3,7 +3,10 @@
 // Everything on the screen is found by its visible words and its place; an element belongs to the site its own label names,
 // else to the one whose name alone stands with it in the smallest box around both, else to the nearest name above it.
 import type { Page } from "playwright";
-import { EDITOR, pick, settle, startWorld, type World } from "./dyn-t117-editor";
+import { pick, settle, startWorld, type World } from "./dyn-t117-editor";
+import { EDITOR } from "./t02-nothing-lost";
+// This file isn't type-checked: a name that isn't exported there would be undefined here without a word (EDITOR once was: no request was seen).
+for (const [name, x] of Object.entries({ EDITOR, pick, settle, startWorld })) if (typeof x === "undefined") throw new Error(`dyn-t234-rig: ${name} is undefined`);
 
 export const LINE = "Changed in another window. Copy your change, reload, then save again.";
 export const UNSURE = "Save not confirmed. Try again.";
@@ -181,6 +184,7 @@ export async function startRig(width: number): Promise<Rig> {
   const now = r.stored("East"); if (!now.on || now.address !== "join" || now.id !== "G-OLD") throw new Error("set-up: East is not On at join with G-OLD: " + now.raw);
   await r.reload();
   const first = await shown(page, "East"); if (!first.on || first.address !== "join" || first.id !== "G-OLD") throw new Error("set-up: the page doesn't show East as stored: " + JSON.stringify(first) + "; stored " + r.stored("East").raw);
+  await r.reload(); // looking opened East: every trial starts on a screen nobody has touched
   sent.length = 0; r.questions.length = 0; return r;
 }
 /** A picture for the hand of the reader, only on GitHub. */

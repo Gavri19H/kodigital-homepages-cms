@@ -56,7 +56,8 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
     const saw = JSON.stringify({ e, boxes }); print("East open", saw);
     expect.soft(boxes, saw).toEqual({ on: true, address: "join", id: "G-OLD" });
     expect.soft(e.links.filter(l => l[0] === "https://east.example/lg/join" || /Visitors open/.test(l[0])).map(l => l[1]), `Visitors open with its link. ${saw}`).toEqual(["https://east.example/lg/join"]);
-    for (const line of [/^Visitors open\b.*https:\/\/east\.example\/lg\/join/, /^Site name\b.*east\.example$/, /^Icon\b.*Not set$/, /^Brand colou?r\b.*#1ba8c8$/i, /^Logo\b.*Not set$/]) expect.soft(has(e.lines, line), `East's line ${line}. ${saw}`).toBe(true);
+    expect.soft(e.lines.join(" "), `the link stands beside or right under the words Visitors open. ${saw}`).toMatch(/Visitors open https:\/\/east\.example\/lg\/join(\s|$)/);
+    for (const line of [/^Site name\b.*east\.example$/, /^Icon\b.*Not set$/, /^Brand colou?r\b.*#1ba8c8$/i, /^Logo\b.*Not set$/]) expect.soft(has(e.lines, line), `East's line ${line}. ${saw}`).toBe(true);
     expect.soft(has(e.lines, /Open site settings/), `Open site settings ›. ${saw}`).toBe(true);
     expect.soft(e.buttons.filter(b => /^(Save|Deactivate)$/.test(b)), `Save and Deactivate. ${saw}`).toEqual(["Save", "Deactivate"]);
     await open(page, "West"); const x = await row(page, "West"), its = await shown(page, "West"); await photo(page, "west-open");
