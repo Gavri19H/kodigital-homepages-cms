@@ -1,0 +1,239 @@
+// Look > Templates > Layout in the funnel editor: the settings of ten page elements, each in one place.
+// The marks (data-frame-key, data-tplbox-*, data-cta-* …) are those funnel.ts and templates.ts already read and write.
+import { escapeHtml } from "../../templates/layout";
+import * as frame from "../../../public/leadgen/designs/frames";
+import { FUNNEL_TOKEN_ROLES, THEME_RECORD_FONT_NAMES } from "../../../public/leadgen/designs/theme";
+import { getFunnelDesign } from "../../../public/leadgen/designs/registry";
+import { COLOUR_NAMES } from "../colour-names";
+import { MAP_ROWS } from "../../../public/leadgen/look/map/index";
+import { REDIRECT_LOOK_DEFAULTS } from "../../../public/leadgen/redirect/look";
+import { enumOptions, iconSelectMarkup, mediaFieldMarkup } from "./shared";
+
+type Words = Readonly<Record<string, string>>;
+const SIZES: Words = { s: "Small", m: "Medium", l: "Large" };
+const ALIGNS: Words = { left: "Left", center: "Centre", right: "Right" };
+const SLOTS: Words = { above_section: "Above the section", below_section: "Below the section", above_header: "Above the header", below_footer: "Below the footer" };
+const LIST_STYLES: Words = { unordered: "Bulleted", ordered: "Numbered", check: "Checklist" };
+
+/** Emptied: these go to the server as null (a look taken back), all others are left out of the frame. */
+export const TAKEN_BACK: readonly string[] = MAP_ROWS.flatMap(row => row.binding?.owner === "frame" && row.binding.path ? [row.binding.path] : []);
+const clears = (key: string): string => ` data-el-clear="${TAKEN_BACK.includes(key) ? "null" : "gone"}"`;
+
+const field = (label: string, control: string, hint = ""): string =>
+  `<div class="form-group"><span class="form-label">${label}</span>${control}${hint && `<span class="lg-el-hint">${hint}</span>`}</div>`;
+const options = (words: Words, first = ""): string => first + enumOptions(Object.keys(words), words);
+const pick = (label: string, mark: string, words: Words, first = "", hint = ""): string =>
+  field(label, `<select class="form-select" ${mark} aria-label="${label}">${options(words, first)}</select>`, hint);
+/** Two to five fixed choices in a row of an element: the list stays the field, its bar is drawn from it. */
+const choice = (label: string, mark: string, words: Words): string => pick(label, `data-bar ${mark}`, words);
+const input = (label: string, mark: string, more = "", hint = ""): string =>
+  field(label, `<input class="form-input" ${mark} aria-label="${label}" ${more}/>`, hint);
+const key = (path: string): string => `data-frame-key="${path}"`;
+const bar = (label: string, path: string, words: Words | ReadonlyArray<readonly [string, string]>, attribute = "data-frame-key"): string =>
+  field(label, `<div class="lg-tpl2-seg" role="radiogroup" aria-label="${label}">${(Array.isArray(words) ? words : Object.entries(words)).map(([value, name]) =>
+    `<label class="lg-tpl2-seg-item"><input type="radio" name="lg-tpl-seg-${path.replace(/\./g, "-")}" value="${value}" ${attribute}="${path}" data-frame-radio="1" /><span>${name}</span></label>`).join("")}</div>`);
+const sw = (label: string, mark: string): string =>
+  `<label class="lg-check lg-el-switch"><span>${label}</span><input type="checkbox" ${mark} /></label>`;
+/** A switch and what stands under it while it is on. */
+const under = (label: string, mark: string, ...settings: string[]): string => `${sw(label, mark)}<div class="lg-el-under">${settings.join("")}</div>`;
+const fold = (name: string, ...settings: string[]): string =>
+  `<details class="lg-el-fold" data-el-fold><summary>${name}</summary><div>${settings.join("")}</div></details>`;
+const pixels = (label: string, path: string, min: number): string =>
+  field(label, `<span class="lg-el-unit"><input class="form-input" type="number" step="1" min="${min}" placeholder="Auto" ${key(path)}${clears(path)} aria-label="${label}" /><span>px</span></span>`);
+const colourBox = (label: string, mark: string, id: string, first: string): string =>
+  field(label, `<div class="lg-el-colour" data-insp-control="tpl/${id}"><i data-el-spot aria-hidden="true"></i><select class="form-select" data-el-colour ${mark} aria-label="${label}">${first}${
+    FUNNEL_TOKEN_ROLES.map(role => `<option value="${role}">${COLOUR_NAMES[role] ?? role}</option>`).join("")}</select></div>`);
+/** `follows`: the theme colour it has while nothing is picked. */
+const colour = (label: string, path: string, follows?: string): string => colourBox(label, `${key(path)}${follows ? `${clears(path)} data-el-follows="${follows}"` : ""}`, path,
+  follows ? `<option value="">Theme: ${COLOUR_NAMES[follows]}</option>` : "");
+const media = (label: string, path: string): string => field(label, mediaFieldMarkup("data-frame-key", path, label));
+const rowMedia = (label: string, name: string): string => field(label, mediaFieldMarkup("data-list-field", name, label));
+
+const list = (name: string, add: string, row: string): string => `<div class="lg-el-list" data-tplbox-list="${name}"></div>
+  <template data-tplbox-tpl="${name}">${row}</template>
+  <button type="button" class="lg-el-add" data-tplbox-add="${name}">${add}</button>`;
+/** One entry of a list: a line with picture and name, a press opens its settings. `act` is the mark its buttons share. */
+const entry = (mark: string, icon: string, name: string, act: string, moves: boolean, ...settings: string[]): string =>
+  `<details class="lg-tplbox-row lg-el-entry" ${mark}><summary><span class="lg-tpl-icon" aria-hidden="true">${icon}</span><span data-el-name="${name}">${name}</span></summary>
+  <div class="lg-el-body">${settings.join("")}<div class="lg-el-acts">${moves
+    ? `<button type="button" class="btn" ${act}-up aria-label="Move up">&#8593;</button><button type="button" class="btn" ${act}-down aria-label="Move down">&#8595;</button>` : ""}
+    <button type="button" class="lg-el-remove" ${act}-remove>Remove</button></div></div></details>`;
+const lineRemove = (mark: string, what: string): string => `<button type="button" class="lg-el-remove" ${mark} aria-label="Remove ${what}">&#10005;</button>`;
+
+const pages = `<div class="lg-tplbox-pagetarget">${pick("Show on", "data-pt-mode", { all: "Every page", first: "First page only", range: "A page range", list: "Specific pages" })}
+  <div class="lg-el-range">From <input class="form-input" type="number" min="1" data-pt-from aria-label="From page" /> to <input class="form-input" type="number" min="1" data-pt-to aria-label="To page" /></div>
+  <div class="lg-el-pages"><input class="form-input" data-pt-list placeholder="1, 3" aria-label="Specific pages" /></div></div>`;
+const tools = (mark: string, kind: string): string => `<div class="lg-tplbox-toolbar" ${mark}>${[["bold", "B"], ["italic", "I"], ["link", "Link"]].map(([fmt, word]) =>
+  `<button type="button" class="btn" ${kind}="${fmt}" aria-label="${fmt === "link" ? "Link" : fmt === "bold" ? "Bold" : "Italic"}">${word}</button>`).join("")}</div>`;
+const area = (label: string, mark: string, rows = 3, hint = ""): string => field(label, `<textarea class="form-input" rows="${rows}" ${mark} aria-label="${label}"></textarea>`, hint);
+
+const socialRow = `<div class="lg-list-row lg-el-line" data-footer-social-row><input class="form-input" data-footer-social-platform placeholder="Name" aria-label="Social name" />
+  <input class="form-input" data-footer-social-url placeholder="https://…" aria-label="Social address" />${lineRemove("data-footer-social-remove", "social link")}</div>`;
+
+function background(): string {
+  return `${bar("Style", "background.style", { flat: "Flat", brand: "Brand", brand_gradient: "Brand gradient" })}
+  ${colour("Colour", "background.role", "page_background")}
+  ${media("Picture", "background.image_media_id")}
+  ${choice("Question card", key("section_slot.card"), { bare: "None", card: "Card" })}
+  ${under("Benefit bar", key("benefit_bar.enabled"), `<div class="lg-el-list" data-frame-list="benefit_bar.items"></div>
+  <template data-frame-list-tpl="benefit_bar.items"><div class="lg-list-row lg-el-line">${iconSelectMarkup("icon", "Icon")}<input class="form-input" data-list-field="text" placeholder="Benefit" aria-label="Benefit" />${lineRemove("data-remove-list-row", "benefit")}</div></template>
+  <button type="button" class="lg-el-add" data-add-list-row="benefit_bar.items">+ Add benefit</button>`)}
+  ${fold("Size and place", pixels("Content width", "section_slot.max_width_px", 1), pixels("Phone margin", "mobile.side_margin_px", 0),
+    bar("Padding", "section_slot.padding", { none: "None", ...SIZES }))}`;
+}
+
+function logo(): string {
+  return under("Show header", key("header.enabled"),
+    pick("Logo", key("header.logo_source"), { site: "Site logo", manual: "Another image", none: "No logo", cms_fallback: "Standard logo" }),
+    `<div data-el-if="logo-file">${media("Logo file", "header.logo_media_id")}</div>`,
+    bar("Logo size", "header.logo_size", SIZES),
+    `<div data-phone-logo><input type="hidden" ${key("mobile.logo_size")} />${bar("Phone size", "mobile.logo_size", [["", "Same"], ...Object.entries(SIZES)], "data-header-choice")}<span class="lg-el-hint" data-phone-logo-kept hidden></span></div>`,
+    bar("Alignment", "header.logo_align", ALIGNS),
+    sw("Stays on top", key("header.sticky")),
+    fold("Colours", colour("Background", "header.background_role", "page_background")),
+    fold("Size and place", pixels("Row height", "header.row_height_px", frame.HEADER_ROW_MIN_PX)),
+    fold("Extras",
+      bar("Brand name", "header.brand_name_mode", { show: "Show", none: "None" }),
+      input("Own brand name", `${key("header.brand_name")}${clears("header.brand_name")}`, 'maxlength="80" placeholder="Site name"'),
+      input("Logo description", `${key("header.logo_alt")}${clears("header.logo_alt")}`, 'maxlength="500"'),
+      under("Tagline", 'data-header-toggle="header.tagline"', `<input type="hidden" ${key("header.tagline_source")} />`,
+        input("Own tagline", key("header.tagline"), 'placeholder="Site tagline"')),
+      under("Secure badge", key("header.secure_badge.enabled"),
+        input("Badge text", key("header.secure_badge.text"), `placeholder="${escapeHtml(getFunnelDesign().secureFormBadge.exampleCopy)}"`)),
+      sw("Disclosure link", key("header.disclosure_link"))),
+    fold("Call button", under("Show button", key("header.cta.enabled"),
+      input("Button label", key("header.cta.label")), input("Phone number", key("header.cta.tel")),
+      input("Link", key("header.cta.href"), 'placeholder="https://…"', "A link wins over the phone."))));
+}
+
+function buttons(conditionRow: string): string {
+  return list("cta_slots", "+ Add button", entry("data-cta-row", "☏", "New button", "data-cta", false,
+    input("Label", "data-cta-label", 'placeholder="Call now"'), input("Phone number", "data-cta-tel"),
+    input("Link", "data-cta-href", 'placeholder="https://…"', "A link wins over the phone."),
+    pick("Where", "data-cta-slot", { header_right: "Header (right)", under_header: "Under the header", section_bottom: "Bottom of the section", footer: "Footer" }),
+    choice("Alignment", "data-cta-align", ALIGNS),
+    `<button type="button" class="lg-el-add" data-cta-cond-toggle aria-expanded="false">+ Add condition</button>
+    <div class="lg-tplbox-cond lg-hidden" data-cta-cond-box><span class="form-label"><b class="lg-el-when">when</b></span>
+    ${choice("Match", "data-cta-cond-match", { all: "All", any: "Any" })}<div data-cta-cond-rows></div>
+    <button type="button" class="lg-el-add" data-cta-cond-add>+ Add condition</button></div>`))
+    + `<template data-tplbox-tpl="cta_cond_row">${conditionRow}</template>`;
+}
+
+function disclosure(): string {
+  return under("Show disclosure", key("disclosure.enabled"),
+    pick("Where", key("disclosure.location"), { top_bar: "Bar above the header", header: "In the header", footer: "In the footer (plain text)", modal: "Centred pop-up" }),
+    input("Link label", key("disclosure.link_label"), 'placeholder="Advertising Disclosure"'),
+    area("Text", key("disclosure.text"), 4, "No text, no link."))
+    + fold("More entries", list("disclosure.entries", "+ Add entry", entry("data-disc-entry-row", "§", "New entry", "data-disc-entry", false,
+      choice("Where", "data-disc-location", { top: "Top", bottom: "Bottom" }), choice("Shows", "data-disc-mode", { full: "Always", hover: "On hover" }),
+      input("Link label", "data-disc-link-label"), choice("Alignment", "data-disc-align", ALIGNS), area("Text", "data-disc-text", 2))));
+}
+
+function freeText(): string {
+  return list("free_text", "+ Add text", entry("data-ft-entry-row", "¶", "New text", "data-ft-entry", false,
+    `<input type="hidden" data-ft-entry-id /><div data-ft-blocks></div><button type="button" class="lg-el-add" data-ft-block-add>+ Add block</button>`,
+    pick("Where", "data-ft-slot", SLOTS), choice("Alignment", "data-ft-align", ALIGNS),
+    fold("Colour and size", pick("Text size", "data-ft-typo-size", { ...SIZES, xl: "Extra large" }, '<option value="">Theme</option>'),
+      colourBox("Text colour", "data-ft-typo-color", "free_text", '<option value="">Theme</option>')),
+    fold("Pages", pages)))
+    + `<template data-tplbox-tpl="free_text_block"><div class="lg-tplbox-block" data-ft-block-row>${choice("Block", "data-ft-block-type", { paragraph: "Paragraph", heading: "Heading", list: "List" })}
+    <div data-ft-heading-level>${pick("Heading level", "data-ft-block-level", { 1: "1", 2: "2", 3: "3", 4: "4" }, '<option value="">Standard (2)</option>')}</div>
+    ${choice("List style", "data-ft-block-liststyle", LIST_STYLES)}${tools("data-ft-block-toolbar", "data-ft-fmt")}
+    ${area("Text", "data-ft-block-text")}${area("Items", "data-ft-block-items", 3, "One item per line.")}
+    <button type="button" class="lg-el-remove" data-ft-block-remove>Remove block</button></div></template>`;
+}
+
+function brandLogos(): string {
+  return under("Show logos", "data-bl-enabled",
+    list("brand_logos.items", "+ Add logo", entry("data-bl-item-row", "⧉", "New logo", "data-bl-item", true,
+      rowMedia("Picture", "media_id"), input("Picture address", "data-bl-item-url", 'placeholder="https://…"'),
+      input("Description", "data-bl-item-alt", "", "Every logo needs one."), choice("Size", "data-bl-item-size", SIZES))),
+    `<button type="button" class="lg-el-add" data-bl-upload-btn>Upload file</button>
+    <input type="file" class="lg-hidden" data-bl-upload-input accept="image/svg+xml,image/png,image/jpeg" aria-label="Upload a logo file" /><p class="form-help lg-hidden" data-bl-upload-error role="alert"></p>`,
+    choice("Layout", "data-bl-layout", { row: "Row", grid: "Grid" }), pick("Where", "data-bl-slot", SLOTS), choice("Alignment", "data-bl-align", ALIGNS),
+    fold("Pages", pages))
+    + fold("Trust logos", under("Show trust logos", key("trust_strip.enabled"), bar("Logos from", "trust_strip.source", { site_logo_set: "Site settings", manual: "Brand logos" })));
+}
+
+const PERSONAS: Words = { old_person: "Older person", young_salesman: "Young salesman", young_woman: "Young woman", mid_age_professional: "Mid-age professional",
+  friendly_advisor: "Friendly advisor", senior_expert: "Senior expert", casual_millennial: "Casual millennial", warm_grandmother: "Warm grandmother" };
+function images(): string {
+  return list("images", "+ Add image", entry("data-img-item-row", "▣", "New image", "data-img-item", true,
+    `<input type="hidden" data-img-item-id />`, rowMedia("Picture", "media_id"), input("Picture address", "data-img-item-url", 'placeholder="https://…"'),
+    input("Description", "data-img-item-alt", "", "Every image needs one."),
+    fold("AI portrait", pick("Person", "data-img-item-persona", PERSONAS, '<option value="">Choose a person</option>'),
+      `<button type="button" class="btn" data-img-item-generate>Generate</button><p class="form-help lg-hidden" data-img-item-gen-error role="alert"></p>`),
+    pick("Where", "data-img-item-slot", SLOTS), choice("Size", "data-img-item-size", SIZES), choice("Alignment", "data-img-item-align", ALIGNS),
+    fold("Pages", pages), fold("More", input("Hover caption", "data-img-item-tooltip"))));
+}
+
+function back(): string {
+  return `${pick("Look", key("back.style"), frame.FRAME_BACK_STYLE_LABELS)}
+  <div class="lg-el-back">${pick("Where", key("back.position"), { ...frame.FRAME_BACK_POSITION_LABELS, beside_progress: "Beside the progress" })}
+  ${input("Label", key("back.label"))}
+  ${fold("More", sw("First screen too", key("back.history_fallback")), '<span class="lg-el-hint">Goes to the page before the funnel.</span>')}</div>`;
+}
+
+const BLOCKS: Words = { about_paragraph: "Company details", link_row: "Link row", disclosure: "Disclosure", logo: "Logo", address: "Address", socials: "Social links", heading: "Heading", list: "List", divider: "Divider line" };
+function footer(): string {
+  const block = entry("data-footer-block-row", "▂", "New block", "data-footer-block", true,
+    pick("Block", "data-footer-block-type", BLOCKS),
+    tools("data-footer-block-toolbar", "data-footer-fmt"), area("Text", "data-footer-block-text"),
+    pick("Heading level", "data-footer-block-level", { 1: "1", 2: "2", 3: "3", 4: "4", 5: "5", 6: "6" }).replace('value="3"', 'value="3" selected'),
+    choice("List style", "data-footer-block-liststyle", LIST_STYLES), area("Items", "data-footer-block-items", 3, "One item per line."),
+    `<div class="lg-hidden" data-footer-block-linkrow>${pick("Links from", "data-footer-block-linksource", { site: "Site settings", manual: "Typed by hand", picked: "Picked pages" })}
+    <div data-el-links="manual"><div data-footer-block-links></div><button type="button" class="lg-el-add" data-footer-block-link-add>+ Add link</button></div>
+    <div data-el-links="picked" data-footer-block-pickedrow><div data-footer-block-picks></div><button type="button" class="lg-el-add" data-footer-picks-load>Load pages</button><span class="lg-el-hint" data-el-picks role="status"></span></div></div>
+    <div class="lg-hidden" data-footer-block-logo>${choice("Logo from", "data-footer-block-logosource", { site: "Site logo", manual: "Own picture" })}
+    <div data-el-links="own">${rowMedia("Picture", "logo_media_id")}${input("Picture address", "data-footer-block-logourl", 'placeholder="https://…"')}</div>
+    ${input("Link", "data-footer-block-logohref", 'placeholder="https://…"')}${input("Description", "data-footer-block-logoalt")}</div>
+    <div data-el-social>${choice("Links from", "data-footer-social-source", { site: "Site settings", manual: "This funnel" })}
+    <div data-el-links="manual"><div data-footer-socials></div><button type="button" class="lg-el-add" data-footer-social-add>+ Add social link</button></div></div>`,
+    choice("Alignment", "data-footer-block-align", ALIGNS));
+  return under("Show footer", key("footer.enabled"),
+    list("footer.blocks", "+ Add block", block),
+    `<template data-tplbox-tpl="footer_link_row"><div class="lg-list-row lg-el-line" data-footer-link-row><input class="form-input" data-footer-link-label placeholder="Label" aria-label="Link label" />
+    <input class="form-input" data-footer-link-href placeholder="https://…" aria-label="Link address" />${lineRemove("data-footer-link-remove", "link")}</div></template>
+    <template data-tplbox-tpl="footer_social_row">${socialRow}</template>
+    <template data-tplbox-tpl="footer_pick_row"><div class="lg-el-pick" data-footer-pick-row><label class="lg-check lg-el-switch"><span data-footer-pick-title></span><input type="checkbox" data-footer-pick-checked /></label>
+    <input type="hidden" data-footer-pick-pagetype /><input type="hidden" data-footer-pick-slug />
+    <div class="lg-el-under">${input("Label", "data-footer-pick-label")}${input("Fallback address", "data-footer-pick-manualurl", 'placeholder="https://…"')}</div></div></template>`,
+    sw("Underline links", key("footer.link_underline")), sw("Hide on phones", "data-footer-hide-mobile"),
+    colour("Background", "footer.palette_scope.background", "surface_wash"), colour("Text", "footer.palette_scope.text", "text_primary"),
+    colour("Links", "footer.palette_scope.link", "text_muted"),
+    fold("Size and place",
+      pick("Font", `${key("footer.typography_scope.font_family")}${clears("footer.typography_scope.font_family")}`, Object.fromEntries(THEME_RECORD_FONT_NAMES.map(name => [name, name])), '<option value="">Same as body</option>'),
+      bar("Text size", "footer.typography_scope.size", { ...SIZES, xl: "Extra large" }),
+      bar("Block spacing", "footer.block_gap", { xs: "XS", s: "S", m: "M", l: "L", xl: "XL" }),
+      input("Between links", key("footer.link_separator"), 'placeholder="|"')));
+}
+
+function redirect(): string {
+  const words = (label: string, name: keyof typeof REDIRECT_LOOK_DEFAULTS, hint = ""): string =>
+    input(label, key(`redirect.${name}`), `maxlength="${frame.FRAME_REDIRECT_TEXT_MAX}" placeholder="${escapeHtml(String(REDIRECT_LOOK_DEFAULTS[name]))}"`, hint);
+  return `${under("Show badge", key("redirect.badge_on"), words("Badge", "badge_text"))}
+  ${words("Headline", "headline")}
+  ${under("Show message", key("redirect.message_on"), words("Message", "message"))}
+  ${words("Countdown line", "countdown_line", "{brand} = offer, {n} = seconds left.")}
+  ${words("Stay label", "stay_label")}
+  ${fold("Colours", colour("Background", "redirect.background_role"), colour("Border", "redirect.border_role"), colour("Badge text", "redirect.badge_role"),
+    colour("Badge fill", "redirect.badge_bg_role"), colour("Headline", "redirect.headline_role"), colour("Text", "redirect.text_role"))}
+  ${fold("Size and place", bar("Corners", "redirect.corners", { theme: "Theme", square: "Square", rounded: "Rounded" }), bar("Headline size", "redirect.headline_size", SIZES), sw("Shadow", key("redirect.shadow")))}
+  ${fold("Animation", pick("Style", key("redirect.animation"), frame.FRAME_REDIRECT_ANIMATION_LABELS), colour("Colour", "redirect.animation_role"), colour("Track", "redirect.track_role"),
+    bar("Size", "redirect.animation_size", SIZES), sw("Show seconds", key("redirect.show_seconds")))}
+  ${fold("Animation only", words("Headline", "only_headline"), words("Message", "only_message"), words("Link text", "only_link"))}
+  <div class="lg-el-acts lg-tpl2-rd-actions"><button type="button" class="btn" data-rd-preview="banner" aria-pressed="false">Preview banner</button>
+    <button type="button" class="btn" data-rd-preview="animation" aria-pressed="false">Preview animation</button></div>
+  <div class="lg-el-acts"><button type="button" class="btn" id="lg-tpl-redirect-reset">Reset to defaults</button></div>
+  <p class="lg-el-hint" id="lg-tpl-redirect-status" role="status"></p>`;
+}
+
+export const elementHead = (icon: string, name: string): string => `<h3><span class="lg-tpl-icon" aria-hidden="true">${icon}</span>${name}</h3>`;
+/** `icons` and `names` by element, `progress` as its own file draws it. */
+export function builderElementPanels(icons: Words, names: Words, conditionRow: string, progress: string): string {
+  const drawn: Record<string, string> = { background: background(), logo: logo(), cta: buttons(conditionRow), disclosure: disclosure(), free_text: freeText(),
+    brand_logos: brandLogos(), images: images(), back: back(), footer: footer(), redirect: redirect() };
+  return `<div class="lg-tplbox-editor" id="lg-tplbox-editor">${Object.keys(names).map(name => name === "progress"
+    ? progress.replace(/<h3>[^<]*<\/h3>/, elementHead(icons[name]!, names[name]!))
+    : `<div class="lg-inspector-panel lg-panel-card" data-tplbox-panel="${name}">${elementHead(icons[name]!, names[name]!)}${drawn[name]}</div>`).join("")}</div>`;
+}
