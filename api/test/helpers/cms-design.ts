@@ -14,6 +14,8 @@ export type Region = {
   content?: string;
   /** Explicit markers on lists of operator-supplied names. Fixed choices never inherit this exception. */
   ownList?: string;
+  /** This region is itself an action menu, including menus without an ARIA role. */
+  menu?: boolean;
   /** Compare visible column titles and values, including gaps between adjacent columns. */
   tables?: boolean;
   /** Apply the inspector's painted-neighbour limits within this region. */
@@ -45,7 +47,10 @@ function measure(o: Region): Finding[] {
   const mine = (e: Element) => !!o.content && !!e.closest(o.content);
   const dot = (e: Element) => box(e).width <= 8 && box(e).height <= 8 && parseFloat(getComputedStyle(e).borderTopLeftRadius) > 0 && parseFloat(getComputedStyle(e).fontSize) === 0; // the orange dot of unsaved changes
   const all = [...R.querySelectorAll("*")].filter(e => seen(e) && !e.closest("svg *, option, script, style") && !dot(e));
-  const own = (e: Element) => [...e.childNodes].filter(n => n.nodeType === 3).map(n => (n as Text).data).join(" ").replace(/\s+/g, " ").trim();
+  const own = (e: Element) => e.matches("input[type=button]") ? (e as HTMLInputElement).value.trim() :
+    [...e.childNodes].filter(n => n.nodeType === 3).map(n => (n as Text).data).join(" ").replace(/\s+/g, " ").trim();
+  const menuEntry = (e: Element) => e.matches("[role=menuitem], [role=menuitemradio], [role=menuitemcheckbox]") ||
+    e.matches("input[type=button], input[type=submit], button, a, [role=button]") && (o.menu || !!e.closest("[role=menu], .builder-pop, .menu"));
   const whole = (e: Element, plain = false): string => [...e.childNodes].map(n => n.nodeType === 3 ? (n as Text).data : n.nodeType === 1 && !(n as Element).matches("select, textarea, button, svg, .inp, .segA") && seen(n as Element) && !(plain && hex(getComputedStyle(n as Element).color) === "#8a93a3") ? whole(n as Element, plain) : "").join(" ").replace(/\s+/g, " ").trim();
   const words = (t: string) => t.split(/\s+/).filter(w => /[\p{L}\p{N}]/u.test(w)).length;
   const name = (e: Element) => (own(e) || e.getAttribute("aria-label") || e.getAttribute("placeholder") || (e as HTMLInputElement).value || e.tagName.toLowerCase()).slice(0, 40);
@@ -61,7 +66,7 @@ function measure(o: Region): Finding[] {
     if (!["", "#ffffff"].includes(hex(s.backgroundColor)) || /right|center|end/.test(s.textAlign)) continue;
     let up = e.previousElementSibling;
     while (up && !seen(up)) up = up.previousElementSibling;
-    const boxes = "input:not([type=hidden], [type=checkbox], [type=radio]), select, textarea";
+    const boxes = "input:not([type=hidden], [type=checkbox], [type=radio], [type=button]), select, textarea";
     const field = up && (up.matches(boxes) ? up : [...up.querySelectorAll(boxes)].find(seen));
     if (!field) continue;
     const line = document.createRange(); line.selectNodeContents(e);
@@ -82,8 +87,9 @@ function measure(o: Region): Finding[] {
     if (ink !== "#5b3fd6" || ground !== "#efeaff") say("Look", `"when" in ${ink} on ${ground || "nothing"} instead of #5b3fd6 on #efeaff`);
   }
   for (const e of all) {
-    if (mine(e) || e.matches("input, select, textarea")) continue;
+    if (mine(e) || e.matches("input:not([type=button]), select, textarea")) continue;
     const t = (isLabel(e) ? whole(e, true) : own(e)).replace(/"[^"]*"|“[^”]*”/g, "…"); // words in quotation marks are the person's own
+    if (menuEntry(e) && words(t) > 3) say("Words", `menu entry of ${words(t)} words: ${t}`);
     if (!t) continue;
     const caption = e.closest("[data-insp-entry=part-answers-table]") && e.matches("summary,[data-insp-fold],[data-design=fold]") ?
       t.replace(/^(Answer (?:details|style)): .+$/i, "$1") : t;
@@ -92,7 +98,7 @@ function measure(o: Region): Finding[] {
     if (isLabel(e) && words(caption) > 3) say("Words", `label of ${words(t)} words: ${t}`);
     else if (e.matches("[role=tab]") && words(t) > 3) say("Words", `tab of ${words(t)} words: ${t}`);
     else if (words(t) > 12) say("Words", `a paragraph of ${words(t)} words: ${t.slice(0, 60)}`);
-    else if (words(caption) > 3 && !e.matches("button, a, b, [role=tab]")) {
+    else if (words(caption) > 3 && !e.matches("button, input[type=button], a, b, [role=tab]")) {
       // Its own words only: a button beside a refusal stands a pixel lower and is no second line.
       const range = document.createRange();
       const lines = new Set([...e.childNodes].filter(n => n.nodeType === 3 && n.textContent!.trim()).flatMap(n => {
@@ -113,6 +119,8 @@ function measure(o: Region): Finding[] {
   // A whole row that switches: its words left, the switch drawn at its right end.
   const drawn = (e: Element) => { const a = getComputedStyle(e, "::after"); return e.matches("button[role=switch]") && near(parseFloat(a.width), 26) && near(parseFloat(a.height), 15); };
   const kind = (e: Element): string => {
+    if (menuEntry(e)) return "menu entry";
+    if (e.matches("input[type=button]")) return "button";
     if (drawn(e)) return "";
     if (e.matches("[data-timing-part] > [role=button]")) return "timeline";
     if (e.matches("button") && /^(Apply a saved look|Save this look)$/i.test(e.textContent.trim())) return "button";
@@ -138,6 +146,12 @@ function measure(o: Region): Finding[] {
       if (t && (+s.opacity < 0.4 || /, 0?\.[0-3]\d*\)$/.test(s.color))) say("Look", `words hardly to be seen: ${name(e)}`);
       if (!swatch) for (const c of [["words", t || v ? s.color : ""], ["ground", s.backgroundColor]] as const) { const h = hex(c[1]); if (h && !COLOURS.includes(h) && h !== WARNING[c[0]]) say("Look", `${c[0]} in ${h}: ${name(e)}`); }
       if (!swatch) for (const d of ["Top", "Right", "Bottom", "Left"]) if (parseFloat((s as any)[`border${d}Width`]) > 0 && (s as any)[`border${d}Style`] !== "none") { const h = hex((s as any)[`border${d}Color`]); if (h && !COLOURS.includes(h)) say("Look", `line in ${h}: ${name(e)}`); }
+    }
+    if (k === "menu entry" && !mine(e)) {
+      if (parseFloat(s.fontSize) !== 11.5 || s.fontWeight !== "600")
+        say("Look", `menu entry in ${s.fontSize}/${s.fontWeight} instead of 11.5px/600: ${name(e)}`);
+      if (s.paddingTop !== "4px" || s.paddingBottom !== "4px" || s.paddingLeft !== "7px" || s.paddingRight !== "7px")
+        say("Look", `menu entry inside ${s.padding} instead of 4px 7px: ${name(e)}`);
     }
     const want = SIZES[k];
     if (want && !mine(e) && (k === "box" || k === "number" ? v : t)) {
@@ -235,7 +249,7 @@ function measure(o: Region): Finding[] {
     // Where its own words stand (a field: its middle): left end, middle, right end.
     const range = document.createRange(), spots: [number, number][] = [];
     const add = (q: DOMRect) => { if (q.width > 1) for (const x of [q.left + 1.5, q.left + q.width / 2, q.right - 1.5]) spots.push([x, q.top + q.height / 2]); };
-    if (!own(e)) add(box(e)); else for (const n of e.childNodes) if (n.nodeType === 3 && (n as Text).data.trim()) { range.selectNodeContents(n); for (const q of range.getClientRects()) add(q); }
+    if (!own(e) || e.matches("input[type=button]")) add(box(e)); else for (const n of e.childNodes) if (n.nodeType === 3 && (n as Text).data.trim()) { range.selectNodeContents(n); for (const q of range.getClientRects()) add(q); }
     for (const [x, y] of spots) {
       const eb = box(e);
       if (x < Math.max(0, eb.left) || y < 0 || x >= Math.min(innerWidth, eb.right) || y >= innerHeight) continue; // an end cut with … is no cover
@@ -321,7 +335,9 @@ function measure(o: Region): Finding[] {
 function missingInter(root: string): string | undefined {
   const used = new Set<number>();
   for (const e of [document.querySelector(root), ...document.querySelectorAll(root + " *")]) {
-    if (!e?.checkVisibility() || ![...e.childNodes].some(n => n.nodeType === 3 && n.data.trim())) continue;
+    if (!e?.checkVisibility()) continue;
+    const buttonText = e.matches("input[type=button]") && (e as HTMLInputElement).value.trim();
+    if (!buttonText && ![...e.childNodes].some(n => n.nodeType === 3 && n.data.trim())) continue;
     const style = getComputedStyle(e);
     if (/^["']?Inter\b/.test(style.fontFamily)) used.add(+style.fontWeight);
   }
