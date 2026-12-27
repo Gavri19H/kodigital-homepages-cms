@@ -4389,7 +4389,7 @@ ${allowFallback ? `  // The open rule window and what it was opened with; the li
         renderTable();
         showBody(true);
       }, function () { ${ignoreLateRead}${allowFallback
-        ? "letGo(false); unread = true; showTopError(''); if (!listed) { bodyWrap.hidden = emptyMsg.hidden = true; }"
+        ? "letGo(false); unread = true; showTopError(''); if (true) { bodyWrap.hidden = emptyMsg.hidden = true; }"
         : "showTopError('Could not load this variant\\u2019s rules.');"} });
   }
   function sortedRules() {
