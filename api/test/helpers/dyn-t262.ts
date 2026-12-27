@@ -88,4 +88,3 @@ export async function listIsStore(p: Page, w: World): Promise<string[]> {
   return out;
 }
 export const tagFaults = (h: Here) => h.writes().filter(e => e.method !== "POST" && (!e.match || e.match.includes("*"))).map(e => `${e.method} ${e.match ? "with a star" : "without If-Match"}`);
-export { rest };

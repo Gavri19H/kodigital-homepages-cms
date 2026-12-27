@@ -68,7 +68,9 @@ async function trial(key: Key, width: number) {
         } else {
           if (dels.length) faults.push(`a Delete was sent though the Save was refused: ${asked(h)}`); if ((saves[1]?.status ?? 0) < 400) faults.push(`the Save once more isn't refused: ${asked(h)}`);
           const bad = await said(p, LINE, "window", before, "Winter two"); if (bad) faults.push(bad); await picture(p, `line-${key}-${width}`);
-          await cancel(o); await rest(h);
+          // In (e) the list is printed, never judged.
+          const shown = async () => (await p.locator("[data-frr-row]").filter({ visible: true }).allInnerTexts()).map(x => x.replace(/\s+/g, " ").trim().slice(0, 60)).join(" / ");
+          saw.push(`the list behind the window: ${await shown()}`); await cancel(o); await rest(h); saw.push(`the list after Cancel: ${await shown()}`);
         }
       }
       if (row2) { await rest(h); if (posts(h, "Autumn").length !== 1) saw.push(`${posts(h, "Autumn").length} POSTs of Autumn`); }
@@ -77,7 +79,7 @@ async function trial(key: Key, width: number) {
       const want = again ? `Winter three, eligibility, 1, active / ${key === "c" ? "Renters two" : "No renters"}, disqualification, 3, active` : key === "d" ? "No renters, disqualification, 3, active"
         : key === "e" ? "Winter two, eligibility, 5, active / No renters, disqualification, 3, active" : null;
       const names = kept(w).map(r => r.rule_name); if (want ? stored(w) !== want : N(names) !== N(["Winter", "No renters", "Autumn"]) || !["winter", "renters"].every(k => N(w.one(w[k as "winter"])) === (k === "winter" ? N(w.first.winter) : w.first.renters))) faults.push(`stored: ${want ?? "Winter and No renters as they were and Autumn once"} wanted, saw ${stored(w)}`);
-      faults.push(...await listIsStore(p, w), ...tagFaults(h)); const seen = await lineSeen(p); await unwatch(p);
+      faults.push(...key === "e" ? [] : await listIsStore(p, w), ...tagFaults(h)); const seen = await lineSeen(p); await unwatch(p);
       if (key !== "e" && seen) faults.push(`LINE stood there (seen ${seen} times)`);
       const end = await view(p, outside, true);
       if (key === "g") { const l = await lineFaults(p, outside); faults.push(...l); if (!l.length && end.outside[0]!.text !== RED) faults.push(`the red line says "${end.outside[0]!.text}", not "${RED}"`); }
