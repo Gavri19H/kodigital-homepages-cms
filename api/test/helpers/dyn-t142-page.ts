@@ -242,7 +242,7 @@ export async function read(p: Page, which: Which, line: string): Promise<Reading
     for (const e of everything) {
       const live = whole(e), text = live ? live === e ? clean(e.innerText || e.textContent) : "" : own(e);
       if (text) units.push({ e, text });
-      for (const side of ["::before", "::after"]) { const t = clean(style(e, side).content && w.getComputedStyle(e, side).content.replace(/^"|"$/g, "")); if (/\p{L}{3}/u.test(t) && !/^(none|normal|counter|attr|url)/.test(t)) units.push({ e, text: t }); }
+      for (const side of ["::before", "::after"]) { const t = clean(w.getComputedStyle(e, side).content.replace(/^"|"$/g, "")); if (/\p{L}{3}/u.test(t) && !/^(none|normal|counter|attr|url)/.test(t)) units.push({ e, text: t }); }
       for (const name of ["aria-label", "aria-description", "title"]) if (clean(e.getAttribute(name))) spoken.push(clean(e.getAttribute(name)));
     }
     const words = (e: any) => { const range = d.createRange(); range.selectNodeContents(e); return [...range.getClientRects()].filter((r: any) => r.width > 1 && r.height > 1); };
@@ -376,3 +376,73 @@ export const TYPED = { event: ["Start"], fields: ["nick"], source: ["Variable"],
 export async function cancelCell(p: Page) { await button(cellOf(p), /^\s*Cancel\s*$/).click(); await nameBox(p).waitFor({ state: "hidden" }); await frame(p); }
 /** Every read answer that must be equal, said with both sides whole. */
 export function same(what: string, got: unknown, want: unknown) { check(JSON.stringify(got) === JSON.stringify(want), what, { got, want }); }
+
+/* ---------- faults put in on purpose: each must turn its own rule red ---------- */
+
+const FAULTS: [Fault["rule"], string, (a: any) => void][] = [
+  ["Words", "a word of the server beside the line", ({ e }) => e.insertAdjacentHTML("afterend", "<span data-t142-fault>Zebrafink broke</span>")],
+  ["Words", "Saved beside the line", ({ e }) => e.insertAdjacentHTML("afterend", "<span data-t142-fault>Saved.</span>")],
+  ["One place", "a copy off the screen", ({ e, line }) => e.ownerDocument.body.insertAdjacentHTML("beforeend", `<div data-t142-fault style="position:absolute;left:-9999px">${line}</div>`)],
+  ["One place", "a copy in the top bar", ({ e, line }) => e.ownerDocument.querySelector(".lg-editor-head").insertAdjacentHTML("beforeend", `<span data-t142-fault>${line}</span>`)],
+  ["Look", "the line in ink", ({ css }) => css({ color: "#1a1f36" })],
+  ["Look", "the line in 13 px", ({ css }) => css({ "font-size": "13px" })],
+  ["Look", "the line at 400", ({ css }) => css({ "font-weight": "400" })],
+  ["Look", "the line on #FBF1DC", ({ css }) => css({ "background-color": "#fbf1dc" })],
+  ["Minimal", "the line 60 px away from its Save", ({ css }) => css({ display: "inline-block", translate: "-60px 0" })],
+  ["Phone and computer", "the line over its Save", ({ e, save, css }) => { const a = e.getBoundingClientRect(), b = save.getBoundingClientRect(); css({ display: "inline-block", translate: `${b.left - a.left}px ${b.top - a.top}px` }); }],
+  ["Phone and computer", "the line on three rows or more", ({ css }) => css({ display: "block", width: "34px", "min-width": "0", "max-width": "34px", "white-space": "normal", "overflow-wrap": "anywhere" })],
+  ["Controls", "no role=alert", ({ e }) => { const a = e.closest("[role=alert]"); a?.setAttribute("data-t142-role", ""); a?.removeAttribute("role"); }],
+  ["Controls", "the dot gone", ({ e }) => { const dot = e.ownerDocument.querySelector(".lg-editor-head .studio-unsaved"); dot?.setAttribute("data-t142-dot", ""); dot?.style.setProperty("visibility", "hidden", "important"); }],
+];
+/** Puts every fault to the line that stands at this Save; gives back the faults nobody noticed. */
+export async function proveLine(p: Page, which: Which, line: string, before: Reading, key: string, noteBreak: (rule: string, what: string, says: string) => void): Promise<Fault[]> {
+  const at = p.getByText(line, { exact: true }).filter({ visible: true }), missed: Fault[] = [];
+  if (!await at.count() || !await saveAt(p, which).count()) return [{ rule: "Words", says: `${key}: no line "${line}" stands there to put a fault to` }];
+  const e = await at.first().elementHandle(), save = await saveAt(p, which).first().elementHandle(), style = await e!.getAttribute("style");
+  const old = (await refusal(p, which, line, ["Zebra"], before)).map(f => f.rule + f.says);
+  for (const [rule, what, put] of FAULTS) {
+    let red: Fault | undefined;
+    for (let i = 0; i < 2 && !red; i++) {
+      await p.evaluate(`window.__t142put = ${put.toString()}`);
+      await p.evaluate(({ e, save, line }: any) => { e.style.setProperty("transition", "none", "important");
+        (globalThis as any).__t142put({ e, save, line, css: (all: Record<string, string>) => { for (const [name, value] of Object.entries(all)) e.style.setProperty(name, value, "important"); } }); }, { e, save, line });
+      await frame(p);
+      red = (await refusal(p, which, line, ["Zebra"], before)).find(f => f.rule === rule && !old.includes(f.rule + f.says));
+      await e!.evaluate((x: any, style) => { const d = x.ownerDocument; d.querySelectorAll("[data-t142-fault]").forEach((n: any) => n.remove()); if (style === null) x.removeAttribute("style"); else x.setAttribute("style", style);
+        d.querySelectorAll("[data-t142-role]").forEach((n: any) => { n.setAttribute("role", "alert"); n.removeAttribute("data-t142-role"); }); d.querySelectorAll("[data-t142-dot]").forEach((n: any) => { n.style.removeProperty("visibility"); n.removeAttribute("data-t142-dot"); }); }, style);
+      await frame(p);
+    }
+    if (red) noteBreak(rule, `${key}: ${what}`, red.says); else missed.push({ rule, says: `${key} didn't notice: ${what}` });
+  }
+  return missed;
+}
+/** A right line of the test's own at this Save, on a page that has none: proves that the measuring can be green. */
+export async function ownLine(p: Page, which: Which, line: string): Promise<() => Promise<void>> {
+  await saveAt(p, which).first().evaluate((save: any, { line, under }: any) => {
+    const d = save.ownerDocument, w = globalThis as any, s = save.getBoundingClientRect(), a = d.createElement("p");
+    a.setAttribute("role", "alert"); a.setAttribute("data-t142-own", ""); a.textContent = line;
+    a.style.cssText = `position:absolute;margin:0;white-space:nowrap;z-index:9;color:#c0392b;font:600 11.5px/14px ${w.getComputedStyle(save).fontFamily}`;
+    d.body.append(a);
+    const r = a.getBoundingClientRect(), left = under ? s.right - r.width : s.left - 8 - r.width, top = under ? s.bottom + 6 : s.top + s.height / 2 - 7;
+    a.style.left = left + w.scrollX + "px"; a.style.top = top + w.scrollY + "px";
+    for (const x of d.querySelectorAll(".lg-qpanel *")) { // what stands in its place makes room for the proof
+      const q = x.getBoundingClientRect();
+      if (x.contains(save) || q.height > 60 || q.right < left - 4 || q.left > left + r.width + 4 || q.bottom < top - 4 || q.top > top + 18 || !x.checkVisibility()) continue;
+      if (x.querySelector("[data-insp-host-save], [data-l11-save]") || x.matches("tr, tbody, table, thead")) continue;
+      x.setAttribute("data-t142-hid", ""); x.style.setProperty("visibility", "hidden", "important");
+    }
+  }, { line, under: p.viewportSize()!.width < 900 && which === "Save settings" });
+  await frame(p);
+  return async () => { await p.evaluate(() => { const d = (globalThis as any).document; d.querySelector("[data-t142-own]")?.remove(); d.querySelectorAll("[data-t142-hid]").forEach((x: any) => { x.style.removeProperty("visibility"); x.removeAttribute("data-t142-hid"); }); }); await frame(p); };
+}
+/** Marks the parts of the screen the design is judged on. */
+export async function mark(p: Page) {
+  await p.evaluate(() => {
+    const d = (globalThis as any).document, seen = (e: any) => e.checkVisibility();
+    for (const n of ["plan", "cell", "bar", "own"]) d.querySelectorAll(`[data-t142-${n}]`).forEach((e: any) => { if (n !== "own" || e.tagName !== "P") e.removeAttribute("data-t142-" + n); });
+    const table = [...d.querySelectorAll('.lg-qpanel[data-panel="dyn-connectors"]')].find(seen); table?.setAttribute("data-t142-plan", "");
+    const cell = [...d.querySelectorAll('input[name="event"]')].find(seen); let up = cell; while (up && ![...up.querySelectorAll("button")].some((b: any) => /^\s*Save cell\s*$/.test(b.textContent))) up = up.parentElement; up?.setAttribute("data-t142-cell", "");
+    [...d.querySelectorAll("[data-insp-host-save]")].find(seen)?.parentElement.setAttribute("data-t142-bar", "");
+    for (const e of table?.querySelectorAll("th, th *, td button") ?? []) if (/^(Pine|Start)$/.test(e.textContent.trim())) e.setAttribute("data-t142-name", "");
+  });
+}
