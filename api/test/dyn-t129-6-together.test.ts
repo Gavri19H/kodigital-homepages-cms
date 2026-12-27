@@ -38,8 +38,8 @@ describe("1280px, together", () => {
     await withOld(w); await opened(w, "Pine"); await set(page, ENDINGS, "@new.com"); w.answer = { to: FIELD, as: "lost", times: 1 }; await saveField(page, ENDINGS);
     await until(page, () => w.raw(), t => t.includes("@new.com")); expect([w.answer.times, times(w, "@new.com")], "stored, its answer lost").toEqual([0, 1]); await page.waitForTimeout(500); if (await isOpen(page)) await press(page, "Cancel", {}, "T129.box()"); await page.waitForTimeout(400);
     const read = async () => await unsaved(page) || await asksToLeave(page) ? [] : ["no dot and no question: " + (await says(page)).join(" | ").slice(0, 400)];
-    await proven("T129 together 3", read, "the dot and the question taken away", () => js(page, `(() => { ${MARKS}.forEach(e => { e.setAttribute("data-t129-hid", ""); e.style.setProperty("display", "none", "important"); }); window.addEventListener("beforeunload", window.t129stop = e => e.stopImmediatePropagation(), true); })()`));
-    await js(page, `(() => { document.querySelectorAll("[data-t129-hid]").forEach(e => e.style.removeProperty("display")); window.removeEventListener("beforeunload", window.t129stop, true); })()`);
+    await proven("T129 together 3", read, "the dot and the question taken away", () => js(page, `(() => { ${MARKS}.forEach(e => { e.setAttribute("data-t129-hid", ""); e.style.setProperty("display", "none", "important"); }); window.t129pd = Event.prototype.preventDefault; Event.prototype.preventDefault = function () { if (this.type !== "beforeunload") window.t129pd.call(this); }; window.t129rv = Object.getOwnPropertyDescriptor(Event.prototype, "returnValue"); Object.defineProperty(Event.prototype, "returnValue", { configurable: true, get: () => true, set() {} }); })()`));
+    await js(page, `(() => { document.querySelectorAll("[data-t129-hid]").forEach(e => e.style.removeProperty("display")); Event.prototype.preventDefault = window.t129pd; Object.defineProperty(Event.prototype, "returnValue", window.t129rv); })()`);
     const before = w.writes.length; expect(await store(page), "Save can be pressed").toBe(true); const saved = () => js<number>(page, "T129.says().filter(t => /^saved\\.?$/i.test(t)).length"); await until(page, saved, n => n > 0, 8000);
     clean("T129 together 3, the next Save", [...w.writes.length > before ? [] : ["it sends nothing"], ...await saved() ? [] : ["no Saved: " + (await says(page)).join(" | ").slice(0, 400)], ...await unsaved(page) ? ["still unsaved"] : []]);
   }));
@@ -47,8 +47,9 @@ describe("1280px, together", () => {
     w.kit.database.prepare("UPDATE leadgen_funnels SET meta_pixel_id = ? WHERE public_id = ?").run(PIXEL, w.funnel); await enter(w); await opened(w, "Fern");
     // The link stands under the name "Funnel pixel": the first thing around that name that holds one.
     await hit(page, `(() => { const n = T129.q("*", T129.box()).find(e => /^funnel pixel/i.test(T129.own(e))); for (let p = n; p && p !== T129.box().parentElement; p = p.parentElement) { if (p.matches("a, button")) return p; const l = T129.q("a, button", p); if (l.length) return l[0]; } return null; })()`, "Funnel pixel");
-    const there = () => js<number>(page, `T129.controls(document.body).filter(c => c.value === "${PIXEL}").length`);
-    const read = async () => { await until(page, there, n => n > 0, 8000); return [...await there() ? [] : ["no box with the funnel's pixel: " + (await says(page)).join(" | ").slice(0, 500)], ...await js<boolean>(page, "!!T129.plus()") ? ["the list of connections stands there"] : []]; };
+    // The board of the funnel, where its Settings (with the pixel) stand one press away; straight to the box is on S0's list.
+    const there = () => js<number>(page, "T129.pressable(/^Settings$/).length && T129.pressable(/^Pages$/).length");
+    const read = async () => { await until(page, there, n => n > 0, 8000); return [...await there() ? [] : ["the funnel's Settings aren't there: " + (await says(page)).join(" | ").slice(0, 500)], ...await js<boolean>(page, "!!T129.plus()") ? ["the list of connections stands there"] : []]; };
     await proven("T129 together 4", read, "back to the list", () => enter(w));
   }));
 });
