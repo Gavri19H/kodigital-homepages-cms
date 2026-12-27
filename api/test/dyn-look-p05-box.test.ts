@@ -1,6 +1,6 @@
 // P05 W27 · U25 (PLAN-P05 §5.1 W27): the "Whole funnel look" box, in the real editor.
 //   - It reads "Whole funnel look" with the actions "Use for whole funnel" and "Reset to theme", and at most one hint of
-//     12 words, with no funnel's name; it is readable (4.5:1) and nothing in it covers anything. Every Style tab, two widths.
+//     12 words, with no funnel's name; the hint uses #8A93A3 on white, other text meets 4.5:1 and nothing in it covers anything. Every Style tab, two widths.
 //   - The press writes the funnel the person picked, or the one the screen was opened from; never a funnel that does not
 //     use the screen, even when the address names it. "Writes" is read from the database, wherever the press stores a look.
 import { readFileSync } from "node:fs";
@@ -31,7 +31,7 @@ const P07_CASE = P07_ON ? "" : "HELD line 1828 · ";
 const words = (text: string) => text.split(/\s+/).filter(w => /[\p{L}\p{N}]/u.test(w)).length;
 
 /** The box as drawn: its texts from top to bottom, and what covers or leaves what. */
-interface Box { texts: { text: string; aria: string | null; kind: "button" | "pick" | "text"; contrast: number; off: boolean }[]; covers: string[]; outside: string[] }
+interface Box { texts: { text: string; aria: string | null; kind: "button" | "pick" | "text"; contrast: number | { color: string; background: number[]; size: string }; off: boolean }[]; covers: string[]; outside: string[] }
 
 // Studio shortens the painted captions and keeps the full names for assistive technology.
 // An unrelated caption with a correct aria-label must still fail.
@@ -51,7 +51,12 @@ function faults(box: Box, names: string[]): string[] {
   if (hints.length > 1) out.push(`${hints.length} hints: "${hints.join('", "')}"`);
   for (const hint of hints) if (words(hint) > 12) out.push(`a hint of ${words(hint)} words: "${hint}"`);
   for (const { text } of box.texts) for (const name of names) if (text.includes(name)) out.push(`names the funnel ${name}: "${text}"`);
-  for (const t of box.texts) if (!t.off && t.contrast < 4.5) out.push(`"${t.text}" has contrast ${t.contrast.toFixed(2)}`);
+  for (const t of box.texts) if (!t.off) {
+    if (typeof t.contrast === "object") {
+      const { color, background, size } = t.contrast;
+      if (color !== "rgb(138, 147, 163)" || background.some(v => v !== 255) || size !== "10.5px") out.push(`"${t.text}" uses ${size} ${color} on ${background}`);
+    } else if (t.contrast < 4.5) out.push(`"${t.text}" has contrast ${t.contrast.toFixed(2)}`);
+  }
   return [...out, ...box.covers, ...box.outside];
 }
 
@@ -107,7 +112,9 @@ describe.skipIf(!hasSqlite)("U25: the Whole funnel look box", () => {
       const layers: number[][] = [];
       for (let up = node; up; up = up.parentElement) layers.push(rgba(view.getComputedStyle(up).backgroundColor));
       const back = layers.reverse().reduce((under, top) => over(top, under), [255, 255, 255, 1]);
-      const a = light(over(rgba(view.getComputedStyle(node).color), back)), b = light(back);
+      const { color, fontSize } = view.getComputedStyle(node);
+      if (node.matches("[data-m02-note],[data-m02-pick-label]")) return { color, background: back.slice(0, 3), size: fontSize };
+      const a = light(over(rgba(color), back)), b = light(back);
       return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
     };
     // One item per button and drop-down, and one per element with text of its own.

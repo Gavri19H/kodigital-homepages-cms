@@ -41,7 +41,7 @@ const cropHtml = `<p class="form-help" role="status" data-picture-summary>No pic
 
 const bulkPicturesHtml = `<div data-picture-upload hidden>
     <label class="form-label" data-picture-question hidden>Question
-      <select class="form-select" aria-label="Question"></select>
+      <select class="form-select" data-entry-list aria-label="Question"></select>
     </label>
     <div class="form-label">Upload several</div>
     <button type="button" class="btn btn-sm btn-secondary" data-picture-choose>Choose pictures…</button>

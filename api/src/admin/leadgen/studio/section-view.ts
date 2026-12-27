@@ -338,6 +338,7 @@ ${studioPanel} :is(.lg-choice-thumb,.studio-picture-preview){background:#EDF0F4}
 ${studioPanel} [data-insp-control] label:has(>input[type=checkbox]):not([hidden]){border-bottom:1px solid #EEF1F6}
 ${studioPanel} .lg-insp-buttons:not([data-insp-form=joined])>button:not([data-studio-jump],[data-insp-option],[role=switch]){background:white;color:#1B3A5C;border:1px solid #E4E8EF}
 ${studioPanel} :is(.lg-insp-buttons, .studio-pair) button:not([aria-pressed],[data-dyn-var-target],[data-l1-format-button]){border-color:#E4E8EF}
+${studioPanel} [data-insp-control$="/this-answer-s-own-style/btns-7"] button{color:#2A5D93!important;border:0!important}
 ${studioPanel} [data-r6-review-photo] .studio-pair>button{width:auto;flex:none;margin:0;white-space:nowrap}
 ${studioPanel} [data-r6-review-photo] .studio-pair>button[data-r6-review-photo-remove]{flex-basis:100%}
 ${studioPanel} [data-picture-row-actions].studio-pair{display:flex;flex:1 0 100%;grid-column:1/-1;width:100%;min-width:0}

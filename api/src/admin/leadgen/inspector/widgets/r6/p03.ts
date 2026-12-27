@@ -661,6 +661,7 @@ registerInspectorWidget({
             select.className = 'form-select';
             select.setAttribute('aria-label', 'Values from funnel');
             select.setAttribute('data-p03-funnel', '');
+            select.setAttribute('data-entry-list', '');
             slot.appendChild(select);
             select.addEventListener('input', function (event) { event.stopPropagation(); });
             select.addEventListener('change', function (event) { event.stopPropagation(); slot.refreshP03Funnel(); });

@@ -149,6 +149,7 @@ registerInspectorWidget({
             return;
           }
           var picker = select(slot, label + 'Pop-up when this timer ends');
+          picker.setAttribute('data-entry-list', '');
           option(picker, '', 'Pick a pop-up');
           available.forEach(function (p) { option(picker, p.section_public_id, p.name); });
           var status = element('p', slot); status.setAttribute('role', 'status');
@@ -198,6 +199,7 @@ registerInspectorWidget({
         var path = mode === 'step' ? 'props.current' : 'props.dyn.timer_end.screen';
         var original = readPath(record, path);
         var picker = select(slot, mode === 'step' ? 'Step' : 'Screen');
+        if (mode !== 'step') picker.setAttribute('data-entry-list', '');
         var view = slot.p12 = { picker: picker, path: path, original: original, value: original };
         option(picker, '', '—'); kept(picker, original);
         picker.addEventListener('change', function () {

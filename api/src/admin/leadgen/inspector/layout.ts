@@ -213,7 +213,7 @@ export const inspectorLayoutScript = `(function () {
     }
     // Keep the select as the form field. Buttons address options by index,
     // including a blank default and distinct options with the same caption.
-    var entryLists = '[data-entry-list],[data-m08-dest],[data-p03-funnel],[name=back],[data-rank-row],[data-l2=hidden-match],' +
+    var entryLists = '[data-entry-list],[name=back],[data-rank-row],[data-l2=hidden-match],' +
           '[data-l2=after-popup],[data-l2=link-popup],[id$="l9-timed-list"],[id$="l9-timed-timer"],' +
           '[id$="l9-picked-first"],[id$="l9-most-popular"],[data-l9-note-other],[data-insp-unmapped-path]:not([data-insp-fixed-options]),' +
           '[data-studio-activity],[data-studio-vertical]';

@@ -221,7 +221,7 @@ ${savedDestinationScript}
         slot.p13.loaded = shown;
         slot.p13.input.value = shown;
         slot.p13.input.disabled = !names.length;
-        p13Note(slot, names.length ? '' : 'Add a value from the visitor’s answers to the headline first.');
+        p13Note(slot, names.length ? '' : 'First add a value to the headline.');
       },
       collect: function (scratch, slot) {
         var typed = slot.p13.input.value.trim();

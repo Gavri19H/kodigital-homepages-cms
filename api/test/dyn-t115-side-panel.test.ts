@@ -293,6 +293,18 @@ for (const width of widths) describe(width + "px", () => {
     }),{message:"Text colour after discard"}).toBe("Button text")
     noSaves(p)
   })
+  for(const part of ["part-address","part-zip"]) sampleCase("T115.2 row 5 "+part+" switch needs a visible name",part,"Content",async p=>{
+    await unfoldAll(p)
+    const row=visible(area(p),"[data-insp-type=toggle]").filter({hasText:"Use Google Maps"})
+    const name=visible(row,".form-label").filter({hasText:"Use Google Maps"})
+    same(await name.count(),1,"Use Google Maps label")
+    const measure=async()=>same((await row.evaluate(readExtras,extraOptions)).errors.switch,[],"Controls switch")
+    await proveFault(p,"Controls","hide "+part+" Use Google Maps name",'"left":false',name,e=>{
+      const old=e.style.cssText
+      e.style.setProperty("visibility","hidden","important")
+      return ()=>{e.style.cssText=old}
+    },measure)
+  })
   sampleCase("T115.2 row 6 Different here Text colour has its own menu","Title","Style",async p=>{
     await awaitLooks(p)
     const box=await colourBox(p,"Text colour")
@@ -515,16 +527,31 @@ for (const width of widths) describe(width + "px", () => {
     const measure=async()=>same(await area(p).evaluate(funnelActions,[]),[],"Look funnel actions")
     await proveFault(p,"Look","wrap Reset to theme","funnel actions wrap",pair.last(),e=>{
       const old=e.style.cssText
+      e.style.setProperty("transition","none","important")
       e.style.setProperty("transform","translateY(110%)","important")
-      return ()=>{e.style.cssText=old}
+      return ()=>{
+        e.style.removeProperty("transform")
+        e.getBoundingClientRect()
+        e.style.cssText=old
+      }
     },measure)
+    await idlePaint(p)
     await proveFault(p,"Look","leave only 7px after the funnel actions","funnel actions right space",row,e=>{
       const buttons=[...e.querySelectorAll("button")].filter(b=>b.getBoundingClientRect().width>0)
       const old=buttons.map(b=>b.style.cssText)
       const shift=e.getBoundingClientRect().right-buttons[1].getBoundingClientRect().right-7
-      for(const b of buttons)b.style.setProperty("transform","translateX("+shift+"px)","important")
-      return ()=>buttons.forEach((b,i)=>{b.style.cssText=old[i]})
+      for(const b of buttons){
+        b.style.setProperty("transition","none","important")
+        b.style.setProperty("transform","translateX("+shift+"px)","important")
+      }
+      return ()=>{
+        for(const b of buttons)b.style.removeProperty("transform")
+        e.getBoundingClientRect()
+        buttons.forEach((b,i)=>{b.style.cssText=old[i]})
+      }
     },measure)
+    await idlePaint(p)
+    await measure()
   })
   caseOf("T115.3 row 9 delayed Corners Reset preserves focused Text size",async()=>resetFocus(await live(width)))
   caseOf("T115.2 row 11 unread Timing times out in 15 seconds",async()=>timingTimeout(await timingTitle(width,"edit")))
@@ -2939,6 +2966,21 @@ function readExtras(root:any, {multi,boxSelector,textInput}:typeof extraOptions)
       const names = options.map(e => e.dataset.inspOption || e.ariaLabel || e.innerText.trim())
       if ((group.hasAttribute("data-insp-several") || multi.includes(names.join("|"))) && options.some(e => !e.matches(sw))) errors.switch.push(names)
     }
+    const switchWords=(row:any)=>{
+      const walker=row.ownerDocument.createTreeWalker(row,4),range=row.ownerDocument.createRange()
+      const rects=[]
+      for(let n;(n=walker.nextNode());){
+        if(!n.data.trim())continue
+        let parent=n.parentElement
+        while(parent && css(parent).display==="contents")parent=parent.parentElement
+        if(!parent || !visible(parent))continue
+        const s=css(parent)
+        if(/^inset\((?:50|100)%/.test(s.clipPath) || /^rect\(0px, 0px, 0px, 0px\)/.test(s.clip))continue
+        range.selectNodeContents(n)
+        rects.push(...[...range.getClientRects()].filter(b=>b.width>0 && b.height>0))
+      }
+      return rects
+    }
     for (const el of all(sw)) {
       const after = css(el,"::after")
       const drawn = el.matches("button[role=switch]") && after.width==="26px" && after.height==="15px"
@@ -2946,7 +2988,15 @@ function readExtras(root:any, {multi,boxSelector,textInput}:typeof extraOptions)
       const on = drawn ? state==="true" : el.checked ?? state==="true"
       const bg = (drawn ? after : css(el)).backgroundColor
       let row = drawn ? el : el.parentElement
-      while (!drawn && row !== root && (!row.innerText.trim() || row.offsetWidth <= 26) && row.parentElement.querySelectorAll(sw).length === 1) row = row.parentElement
+      // The inner switch can hide its duplicate name. Stop at its own setting.
+      const setting=el.closest("[data-insp-type=toggle]") || (drawn ? el : root)
+      let words=switchWords(row)
+      while(row!==root && row!==setting && (!words.length || row.offsetWidth<=26) &&
+          row.parentElement.querySelectorAll(sw).length===1){
+        row=row.parentElement
+        const label=row===setting && row.matches("[data-insp-type=toggle]") && row.querySelector(".form-label")
+        words=switchWords(label || row)
+      }
       // The pseudo-element has no DOMRect. Its right inset is relative to the button's padding box.
       const r = el.getBoundingClientRect()
       const inset = drawn ? parseFloat(css(el).borderRightWidth) + (after.position==="absolute"
@@ -2954,12 +3004,7 @@ function readExtras(root:any, {multi,boxSelector,textInput}:typeof extraOptions)
       const right = row.getBoundingClientRect().right-r.right+inset
       const edge = drawn ? r.right-inset-26 : r.left
       const line = [row,row.parentElement].some(e => css(e).borderBottomWidth === "1px" && css(e).borderBottomColor === "rgb(238, 241, 246)")
-      const walker = row.ownerDocument.createTreeWalker(row,4), range = row.ownerDocument.createRange()
-      let left = false
-      for (let n; (n = walker.nextNode());) if (n.data.trim()) {
-        range.selectNodeContents(n)
-        left ||= [...range.getClientRects()].some(b => b.width && b.right <= edge+1 && b.top < r.bottom && b.bottom > r.top)
-      }
+      const left = words.some(b => b.right <= edge+1 && b.top < r.bottom && b.bottom > r.top)
       if (!left || !line || !(right >= -1 && right <= 12) || drawn && !["true","false"].includes(state) ||
           bg !== (on ? "rgb(27, 58, 92)" : "rgb(207, 214, 225)"))
         errors.switch.push({text:row.innerText,left,line,right,bg,on,state})
