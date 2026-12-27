@@ -28,7 +28,10 @@ function request(url, method, body) {
   return send(url, { method: method || 'GET', credentials: 'same-origin', headers: headers,
     body: body === undefined ? undefined : JSON.stringify(body) }).then(function(response) {
     return response.json().then(function(data) {
-      if (!response.ok) throw new Error(Object.values(data.fields || {}).join(' ') || data.error || 'Could not load the funnel.');
+      if (!response.ok) {
+        var refused = new Error(Object.values(data.fields || {}).join(' ') || data.error || 'Could not load the funnel.');
+        refused.status = response.status; throw refused;
+      }
       return data;
     });
   });
@@ -67,7 +70,9 @@ recordProvider('quote-area:p15-board', 'Funnel', function() {
   if (board) board.setAttribute('inert', '');
   return request(headerUrl, 'PATCH', { previous: previous, changes: changes }).catch(function(error) {
     if (board) board.removeAttribute('inert');
-    throw error;
+    // No word of the server: without a sure answer it may be stored.
+    throw new Error(error.status === 409 ? 'Changed in another window. Copy your change, reload, then save again.' :
+      error.status >= 400 && error.status < 500 ? 'Not saved. Try again.' : 'Save not confirmed. Try again.');
   }).then(function(saved) {
     if (renews && window.__lgRenewBoard) window.__lgRenewBoard();
     paths.forEach(function(path) { headerBefore[path] = saved[path]; });
@@ -299,17 +304,37 @@ function addVersion(slot, say) {
     });
   });
 }
+// A field of Name that can't be stored empty: one line beside it, refused before anything is sent.
+function refusalLine(slot) {
+  slot.nameless = element(slot, 'p'); slot.nameless.setAttribute('role', 'alert'); slot.nameless.hidden = true;
+  slot.nameless.style.cssText = 'margin:3px 0 0;padding:0;border:0;background:none;font-size:11.5px;color:#C0392B';
+}
+function needed(slot, value, line) {
+  // Written only when it changes: it is asked again and again, and each writing is read out.
+  var words = value ? '' : line;
+  if (slot.nameless.textContent !== words) slot.nameless.textContent = words;
+  if (slot.nameless.hidden !== !words) slot.nameless.hidden = !words;
+  if (words) { var refused = new Error(words); refused.name = 'InspectorSaveError'; throw refused; }
+}
 inspector.widget('r6-p15-2', {
   mount: function(slot, ctx) {
     var path = ctx.config.path;
     if (path === 'lander_hero_media_url') return landerPicker(slot, ctx);
     if (path === 'quote_name') {
-      slot.input = element(slot, 'input', 'Name'); slot.input.type = 'text'; slot.input.className = 'form-input'; return;
+      slot.input = element(slot, 'input', 'Name'); slot.input.type = 'text'; slot.input.className = 'form-input'; refusalLine(slot); return;
+    }
+    if (path === 'public_id') {
+      slot.code = element(slot, 'span'); slot.code.setAttribute('data-ref-code', '');
+      var copy = button(slot, 'Copy', function() {
+        navigator.clipboard.writeText(slot.code.textContent).then(function() { copy.textContent = 'Copied'; }, function() { window.getSelection().selectAllChildren(slot.code); });
+        window.setTimeout(function() { copy.textContent = 'Copy'; }, 2000);
+      });
+      copy.setAttribute('data-ref-copy', ''); return;
     }
     if (path === 'activity') {
       slot.input = element(slot, 'select', 'Activity'); slot.input.className = 'form-select';
-      slot.other = element(slot, 'input', 'New activity'); slot.other.type = 'text'; slot.other.className = 'form-input'; slot.other.placeholder = 'New activity'; slot.other.style.marginTop = '9px';
-      slot.nameless = element(slot, 'p'); slot.nameless.setAttribute('role', 'alert'); slot.nameless.hidden = true; slot.nameless.style.cssText = 'margin:3px 0 0;padding:0;border:0;background:none;font-size:11.5px;color:#C0392B';
+      slot.other = element(slot, 'input', 'New activity'); slot.other.type = 'text'; slot.other.className = 'form-input'; slot.other.placeholder = 'New activity'; slot.other.style.marginTop = '6px';
+      refusalLine(slot);
       slot.input.addEventListener('change', function() {
         slot.other.hidden = slot.input.value !== '__p15_new__';
         if (!slot.other.hidden) slot.other.focus();
@@ -342,7 +367,8 @@ inspector.widget('r6-p15-2', {
   },
   populate: function(record, slot, ctx) {
     var path = ctx.config.path, value = record[path];
-    if (path === 'quote_name') slot.input.value = value;
+    if (path === 'quote_name') { slot.input.value = value; slot.nameless.hidden = true; slot.nameless.textContent = ''; }
+    else if (path === 'public_id') slot.code.textContent = value;
     else if (path === 'activity') {
       slot.input.textContent = '';
       forEachUnique([value].concat(record.activities), function(item) { option(slot.input, item, item); });
@@ -358,6 +384,7 @@ inspector.widget('r6-p15-2', {
           inspector.onInput(ctx.controlId);
         });
       });
+      refusalLine(slot);
     } else if (path === 'lander_hero_media_url') showPicture(slot, value);
     else if (path === 'kind') { slot.kind = value || record.inferred_kind; paintKind(slot, slot.kind); }
     else {
@@ -374,17 +401,13 @@ inspector.widget('r6-p15-2', {
   },
   collect: function(record, slot, ctx) {
     var path = ctx.config.path, v;
-    if (path === 'quote_name') v = slot.input.value.trim();
+    if (path === 'public_id') return;
+    if (path === 'quote_name') { v = slot.input.value.trim(); needed(slot, v, 'Enter a name.'); }
     else if (path === 'activity') {
       v = slot.input.value === '__p15_new__' ? slot.other.value.trim() : slot.input.value;
-      // Refused before anything of the header is sent; the field stays open.
-      // Written only when it changes: it is asked again and again, and each writing is read out.
-      var nameless = v ? '' : 'Enter an activity name.';
-      if (slot.nameless.textContent !== nameless) slot.nameless.textContent = nameless;
-      if (slot.nameless.hidden !== !!v) slot.nameless.hidden = !!v;
-      if (!v) { var refused = new Error(nameless); refused.name = 'InspectorSaveError'; throw refused; }
+      needed(slot, v, 'Enter an activity.');
     }
-    else if (path === 'verticals_json') v = slot.verticals.slice();
+    else if (path === 'verticals_json') { v = slot.verticals.slice(); needed(slot, v.length, 'Pick at least one vertical.'); }
     else if (path === 'lander_hero_media_url') v = slot.pictureValue;
     else if (path === 'kind') v = record.kind === null && slot.kind === record.inferred_kind ? null : slot.kind;
     else {

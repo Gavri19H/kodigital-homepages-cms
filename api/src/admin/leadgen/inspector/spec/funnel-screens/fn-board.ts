@@ -24,9 +24,8 @@ for (const [label, path] of [["Name", "quote_name"], ["Activity", "activity"], [
   bind({ kind: "widget", widget: "r6-p15-2", owner: "quote-area:p15-board", config: { path },
     owns: [path], covers: board("Name", label) });
 }
-bindings[board("Name", "Reference ID")[0]!] = {
-  kind: "readonly", owner: "quote-area:p15-board", path: "public_id", source: "computed", describe: "Funnel reference ID",
-};
+bind({ kind: "widget", widget: "r6-p15-2", owner: "quote-area:p15-board", config: { path: "public_id" },
+  owns: [], covers: board("Name", "Reference ID") });
 bind({ kind: "widget", widget: "r6-p15-2", owner: "quote-area:p15-lander", config: { path: "lander_hero_media_url" },
   owns: ["lander_hero_media_url"], covers: board("Settings", "Lander picture") });
 
