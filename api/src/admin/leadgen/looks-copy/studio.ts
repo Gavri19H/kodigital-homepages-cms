@@ -504,12 +504,13 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
         reset.type = "button";
         reset.setAttribute("data-look-reset", "");
         reset.addEventListener("click", () => {
-          // A wait left behind with no start of its own would read At time, which nobody chose: it goes along.
-          const waiting = pending()?.edits;
-          const left = resolvedMotion(node, role, values, desktop, { ...waiting, [start]: null });
-          if (!index && ["show", "delay"].includes(left?.start ?? "show") &&
-            (waiting && Object.hasOwn(waiting, delay) ? waiting[delay] : values[delay]) != null) edit(delay, null);
-          edit(key, null);
+          // Beside Starts: back to the funnel's or the part's own start, on phone and computer, and the wait goes along.
+          // Beside Wait: the wait alone, unless With screen would then stand with the theme's wait and read At time.
+          const waiting = pending()?.edits, stored = (k: string) => (waiting && Object.hasOwn(waiting, k) ? waiting[k] : values[k]) != null;
+          const left = resolvedMotion(node, role, values, desktop, { ...waiting, [key]: null });
+          const keys = !index ? ["motion.in.start", "motion.in.start@desktop", "motion.in.delay_ms", "motion.in.delay_ms@desktop"]
+            : left?.start === "show" && left.delay_s > 0 ? [start, delay] : [delay];
+          for (const k of keys) if (stored(k)) edit(k, null);
           if (host.isConnected) drawTiming();
         });
       }
