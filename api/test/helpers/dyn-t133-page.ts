@@ -70,8 +70,13 @@ const EYES = String.raw`window.T133 = (() => {
 })();`;
 
 export type Reply = "empty" | "unreadable" | "cut" | "letters" | "400" | "field" | "409" | "500" | "503" | "lost" | "dropped";
+/** The upload route's own refusals, letter for letter as media-crud-handlers.ts writes them; "good" gives hero.webp of the media table. */
+export const UPLOAD = { size: { status: 400, json: { error: "File too large. Maximum size is 10MB." } }, type: { status: 400, json: { error: "Invalid file type. Please select a supported image, MP4, or WebM file." } }, storage: { status: 500, json: { error: "Failed to upload file to storage" } }, strange: { status: 502, json: { error: "zebra_internal" } } };
+export type Upload = keyof typeof UPLOAD | "good" | "dropped" | "letters";
 export interface World {
   page: Page; kit: Awaited<ReturnType<typeof openKit>>; quote: string; ids: Record<string, string>; variants: Record<"East" | "West", string>; url: string;
+  /** What the media upload route answers, and whether its answer is held back. */
+  upload: Upload; slow: boolean; uploads: number;
   writes: { method: string; path: string; body: Obj }[]; asked: string[]; accept: boolean; answer: { to: RegExp; as: Reply; times: number } | null; reads: { to: RegExp; as: Reply } | null; hold: boolean; held: (() => void)[]; replies: { path: string; method: string; status: number; body: string }[];
   funnels(): Obj[]; funnel(name: string): Obj; version(name: string): Obj; quoteRow(): Obj; rules(): Obj[]; sections(): string[]; store(): string; close(): Promise<void>;
 }
@@ -109,7 +114,7 @@ export async function startWorld(width: number, o: Options = {}): Promise<World>
   if (o.pictures) for (const [v, u] of [[E, "/media/east.webp"], [W, "/media/west.webp"]]) db.prepare("UPDATE leadgen_funnel_variants SET lander_hero_media_url = ? WHERE public_id = ?").run(u, v);
   if (o.long) { db.prepare("UPDATE leadgen_funnels SET funnel_name = ? WHERE id = ?").run(LONG, west.id); db.prepare("UPDATE leadgen_auctions SET auction_name = ? WHERE auction_name = 'Plain'").run(LONG); db.prepare("UPDATE leadgen_funnel_variants SET auction_id = (SELECT id FROM leadgen_auctions WHERE auction_name = ?) WHERE public_id = ?").run(LONG, W); }
   const all = (sql: string, ...a: unknown[]) => db.prepare(sql).all(...a), byName = (n: string) => all("SELECT * FROM leadgen_funnels WHERE quote_id = ? AND funnel_name = ?", q.id, n)[0];
-  const w = { kit, quote, ids, variants: { East: E, West: W }, url: `${EDITOR}/admin/leadgen/quotes/${quote}/edit?variant=${E}`, writes: [], asked: [], accept: true, answer: null, reads: null, hold: false, held: [], replies: [],
+  const w = { upload: "good", slow: false, uploads: 0, kit, quote, ids, variants: { East: E, West: W }, url: `${EDITOR}/admin/leadgen/quotes/${quote}/edit?variant=${E}`, writes: [], asked: [], accept: true, answer: null, reads: null, hold: false, held: [], replies: [],
     funnels: () => all("SELECT * FROM leadgen_funnels WHERE quote_id = ? AND status <> 'archived' ORDER BY display_order, id", q.id), funnel: byName,
     version: (n: string) => { const f = byName(n); return f && all("SELECT * FROM leadgen_funnel_variants WHERE funnel_id = ? AND status = 'active' ORDER BY id", f.id)[0]; },
     quoteRow: () => all("SELECT * FROM leadgen_quotes WHERE id = ?", q.id)[0], rules: () => all("SELECT * FROM leadgen_quote_routing_rules WHERE quote_id = ? ORDER BY priority", q.id), sections: () => all("SELECT section_name FROM leadgen_sections WHERE status = 'active' ORDER BY id").map(s => s.section_name),
@@ -129,6 +134,12 @@ export async function startWorld(width: number, o: Options = {}): Promise<World>
       return route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: Buffer.from(await res.arrayBuffer()) }).catch(() => {});
     }
     if (/double-count-check/.test(path)) return route.fulfill({ json: { warnings: [] } }).catch(() => {});
+    if (method === "POST" && /\/media\/upload\b/.test(path)) {
+      w.uploads++; const as = w.upload; if (w.slow) await new Promise<void>(go => w.held.push(go));
+      if (as === "dropped") return route.abort("connectionreset").catch(() => {});
+      if (as === "letters") return route.fulfill({ status: 200, contentType: "text/plain", body: "zebra letters" }).catch(() => {});
+      return route.fulfill(as === "good" ? { status: 201, json: { item: all("SELECT * FROM media WHERE filename = 'hero.webp'")[0], url: "/media/hero.webp", checks: [] } } : UPLOAD[as]).catch(() => {});
+    }
     const short = path.replace(API, ""), what = `${method} ${short}`, write = method !== "GET" && !/preview|checks?\b|validate/.test(path) && !/"dry_run":\s*true/.test(body ?? "");
     let sent: Obj = {}; try { sent = JSON.parse(body ?? "{}"); } catch { /* not JSON */ }
     if (write) w.writes.push({ method, path: short, body: sent });
@@ -189,6 +200,8 @@ export async function pickPicture(page: Page) {
   await js(page, `T133.hit(${picks}[0])`); await page.locator("[data-t133-hit]").first().click({ timeout: 4000 }); await page.waitForTimeout(1200);
   if (await js<number>(page, "T133.press(/^(Use( this| picture| image)?|Select|Choose|Insert)$/).length")) { await press(page, /^(Use( this| picture| image)?|Select|Choose|Insert)$/); await page.waitForTimeout(400); }
 }
+/** Upload in Settings, with a real picture of the page itself (or a text) as the person's file. */
+export async function uploadFile(page: Page, name = "mine.png", mimeType = "image/png") { const buffer = mimeType === "image/png" ? await page.screenshot() : Buffer.from("no picture"), open = page.waitForEvent("filechooser", { timeout: 6000 }); open.catch(() => {}); await press(page, /^Upload$/); await (await open).setFiles({ name, mimeType, buffer }); }
 /** The pictures a person sees while Settings stands there and the library is closed, by their file: east, west, hero (nothing else on the page holds one). */
 export const shownPictures = (page: Page) => js<string[]>(page, `[...new Set(T133.q("*").flatMap(e => (((e.currentSrc || e.src || "") + " " + getComputedStyle(e).backgroundImage + " " + (e.matches("input") ? e.value : T133.own(e))).match(/\\b(east|west|hero)(?=\\.webp)/g) || [])))]`);
 /** The Save in the bar on top. */

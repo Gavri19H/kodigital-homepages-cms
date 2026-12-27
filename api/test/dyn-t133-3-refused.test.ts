@@ -1,6 +1,6 @@
 // T133 cases A, B, C and PAIRS 1, 2, 7: refusals, lost answers, two Saves. The lines are those of the task's page, letter for letter.
 import { afterEach, describe, expect, it } from "vitest";
-import { GOOD, L, LONG, clean, enter, flip, get, item, js, message, noteBreak, openName, openSettings, press, put, saveOwn, saveTop, startWorld, there, until, type Options, type Reply, type World } from "./helpers/dyn-t133-page";
+import { GOOD, L, LONG, clean, enter, flip, get, item, js, message, noteBreak, openName, openSettings, press, put, saveOwn, saveTop, shownPictures, startWorld, there, until, uploadFile, type Options, type Reply, type Upload, type World } from "./helpers/dyn-t133-page";
 
 let w: World;
 afterEach(async () => { await w?.close(); });
@@ -33,6 +33,38 @@ for (const width of [1280, 390]) describe(`T133 refused ${width}px`, () => {
     expect(t).toMatch(/2 versions/); expect(t, "the pages of both versions, all of them go").toMatch(/\b6 pages\b/); expect(t, "pages without a name are counted apart").toMatch(/\b1 without a name\b/);
     const long = await js<{ dots: boolean; inside: boolean }[]>(page, `T133.q("[title]", ${D}).filter(e => e.title === ${JSON.stringify(LONG)}).map(e => { const a = T133.box(e), b = T133.box(${D}); return { dots: /…$/.test(e.innerText.trim()) || getComputedStyle(e).textOverflow === "ellipsis" && e.scrollWidth > e.clientWidth, inside: a.left >= b.left && a.right <= b.right }; })`);
     expect(long, "the long name, with its whole name as title; there stands: " + t).toEqual([{ dots: true, inside: true }]);
+  });
+  it(`T133 R1 ${width} an upload that is refused says the CMS's own line, once, and stores nothing`, T, async () => {
+    const page = await open(width, { pictures: true }), before = w.store(), wrong: string[] = [], none = "No picture came back. Try again.";
+    const all: [Upload, string][] = [["size", "This picture is too large. Pick a smaller one."], ["type", "This file isn't a picture. Pick another one."], ["storage", none], ["strange", none], ["dropped", none], ["letters", none]];
+    for (const [as, line] of width === 1280 ? all : all.slice(0, 3)) try {
+      await enter(w); await openSettings(w); w.upload = as; const n = w.uploads; await uploadFile(page, as === "type" ? "notes.txt" : "mine.png", as === "type" ? "text/plain" : "image/png"); for (const f of await message(page, line)) wrong.push(`${as}: ${f}`);
+      if (as !== "type" && w.uploads === n) wrong.push(as + ": nothing was uploaded"); for (const t of await js<string[]>(page, "T133.says()")) if (/file too large|maximum size|invalid file type|failed to upload/i.test(t)) wrong.push(`${as}: the server's words: ${t}`);
+      if (w.store() !== before || w.writes.length) wrong.push(`${as}: something was stored or sent: ${JSON.stringify(w.writes)}`);
+    } catch (e) { wrong.push(`${as}: ${(e as Error).message.slice(0, 300)}`); }
+    clean("R1", wrong);
+  });
+  if (width === 1280) it("T133 R2 Save while the upload runs sends nothing and says so; when the picture has come, Save stores it for West only", T, async () => {
+    const page = await open(width, { pictures: true }), url = (n: string) => String(w.version(n).lander_hero_media_url); await openSettings(w); w.slow = true; await uploadFile(page); expect(await until(page, () => w.held.length, n => n === 1), "the upload is on its way").toBe(1);
+    await saveOwn(page); clean("the line", await message(page, "Wait for the picture, then save.")); await page.waitForTimeout(500); expect([w.writes, url("West")], "nothing is sent").toEqual([[], "/media/west.webp"]); expect(await js<boolean>(page, `!!${S}`), "the panel stays").toBe(true);
+    w.slow = false; for (const h of w.held.splice(0)) h(); expect(await until(page, () => shownPictures(page), x => x.includes("hero")), "the picture has come").toContain("hero"); await page.waitForTimeout(300);
+    await saveOwn(page); await until(page, () => url("West"), u => /hero/.test(u)); expect([url("West"), url("East")], "sent " + JSON.stringify(w.writes)).toEqual(["/media/hero.webp", "/media/east.webp"]);
+  });
+  if (width === 1280) it("T133 R3 Escape closes the delete question only: the Headline typed in West's Settings still stands", T, async () => {
+    const page = await open(width), wrong: string[] = [];
+    for (const n of ["East", "West"]) { await enter(w); await openSettings(w); await put(page, "headline", "Hello"); await press(page, /^Funnel$/); await ask(n); await page.keyboard.press("Escape");
+      if (await until(page, () => js<boolean>(page, `!!${D}`), x => !x, 3000)) wrong.push(n + ": the question still stands"); await page.waitForTimeout(400); if (!await js<boolean>(page, `!!${S}`)) await press(page, /^Settings$/);
+      if (!await until(page, () => js<boolean>(page, `!!${S}`), Boolean, 5000)) { wrong.push(`${n}: no Settings; there stands: ${await there(page)}`); continue; } const now = await get(page, "headline"); if (now !== "Hello") wrong.push(`${n}: the headline is ${JSON.stringify(now)}, asked ${JSON.stringify(w.asked)}; there stands: ${await there(page, S)}`); }
+    clean("R3", wrong); expect(w.writes).toEqual([]);
+  });
+  if (width === 1280) it("T133 R4 a delete answered with 500 says that nobody knows whether West is still there", T, async () => {
+    const page = await open(width); await ask(); w.answer = { to: /^DELETE/, as: "500", times: 1 }; await press(page, /^Delete for good$/, D); clean("R4", await message(page, "No answer from the server. Reload the page to see whether “West” is still there.")); expect(w.writes.map(x => x.method), "sent once").toEqual(["DELETE"]);
+  });
+  if (width === 1280) it("T133 R5 Tab leaves the open menu: it is gone, and the arrows, Home and End aren't taken by it", T, async () => {
+    const page = await open(width); await js(page, "T133.more('West').focus()"); await page.keyboard.press("Enter"); expect(await until(page, () => js<boolean>(page, "!!T133.menu()"), Boolean, 3000), "the menu is open").toBe(true);
+    await page.keyboard.press("Tab"); expect(await until(page, () => js<boolean>(page, "!!T133.menu()"), x => !x, 3000), "the menu after Tab").toBe(false);
+    await js(page, "document.activeElement?.blur(); addEventListener('keydown', () => { window.t133Taken = 'never came through'; }, true); addEventListener('keydown', e => { window.t133Taken = e.defaultPrevented; })");
+    for (const key of ["ArrowDown", "Home", "End"]) { await page.keyboard.press(key); expect(await js(page, "window.t133Taken"), key + " is taken").toBe(false); }
   });
   it(`T133 case C ${width} Home off, an empty new Activity, no Name: one line each at its field, nothing stored`, T, async () => {
     const page = await open(width), old = JSON.stringify({ ...w.quoteRow(), updated_at: 0 }), wrong: string[] = [];
