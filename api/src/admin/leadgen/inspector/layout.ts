@@ -72,10 +72,8 @@ export const inspectorLayoutScript = `(function () {
         group.appendChild(select);
       }
       select.inspButtons = buttons;
-      var words = buttons.map(function (item) {
-        var word = choiceText(item);
-        return shortChoice(item, word);
-      });
+      var labels = buttons.map(choiceText);
+      var words = labels.map(function (label, i) { return shortChoice(buttons[i], label); });
       // A second press clears Picture cards' tile style. A select cannot
       // reselect its current option, so expose that same action explicitly.
       var tile = group.closest('[data-insp-control="part-picture-answers/style/look"]');
@@ -88,7 +86,7 @@ export const inspectorLayoutScript = `(function () {
       }
       var picked = -1;
       buttons.forEach(function (b, i) {
-        if (b.dataset.inspOption === 'Custom (drag the edge)') select.options[i].title = b.title;
+        if (labels[i] === customChoice && words[i] !== labels[i]) select.options[i].title = b.title;
         if (select.options[i].disabled !== b.disabled) select.options[i].disabled = b.disabled;
         if (b.checked || b.getAttribute('aria-pressed') === 'true' && (picked < 0 || !group.storyControl)) picked = i;
       });
@@ -130,8 +128,11 @@ export const inspectorLayoutScript = `(function () {
     function shortChoice(item, word) {
       return !item.closest('[data-m06-answer],[data-entry-list],[data-studio-user-name]') && Object.hasOwn(listNames,word) ? listNames[word] : word;
     }
+    var customChoice = 'Custom (drag the edge)';
     function choiceText(item) {
-      return item.getAttribute('data-insp-option') || (item.type === 'radio' ? item.parentElement : item).textContent.trim();
+      var name = item.dataset.inspOption || item.dataset.lookChip || item.inspChoiceName;
+      if (name === customChoice || item.dataset.inspOption) return name;
+      return (item.type === 'radio' ? item.parentElement : item).textContent.trim();
     }
     function shapeRadios(group) {
       var radios = Array.prototype.slice.call(group.querySelectorAll(':scope > label:not([hidden]) > input[type=radio]'));
@@ -203,8 +204,11 @@ export const inspectorLayoutScript = `(function () {
       list.forEach(function (item, i) {
         var label = labels[i];
         var short = shortChoice(item, label);
-        if (!item.dataset.inspOption || short === label) return;
-        if (label === 'Custom (drag the edge)' && !item.title) item.title = label;
+        if (short === label) return;
+        if (label === customChoice) {
+          item.inspChoiceName = label;
+          if (!item.disabled || !item.title) item.title = label;
+        } else if (!item.dataset.inspOption) return;
         if (item.lastChild && item.lastChild.nodeType === 3 && item.lastChild.data !== short) item.lastChild.data = short;
       });
       if (group.getAttribute('data-insp-form') !== form) group.setAttribute('data-insp-form', form);
