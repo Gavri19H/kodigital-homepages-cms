@@ -6944,11 +6944,11 @@ ${inspector ? `  // Per bind, what the latest "Use this part's" replaced in the 
 ${inspector ? `  // Undo and Redo of "Use this part's" move the section's box too, unless a person typed in it since.
   function restoreBindTexts(next) {
     ['section_headline', 'section_subheadline'].forEach(function (bindValue) {
-      var was = bindTook[bindValue], is = next[bindValue], strip = stripInputFor(bindValue);
+      var was = bindTook[bindValue], is = next[bindValue];
       var wasN = was ? was.n : 0, isN = is ? is.n : 0;
-      if (!strip || wasN === isN) { return; }
+      if (!stripInputFor(bindValue) || wasN === isN) { return; }
       var undo = wasN > isN, step = undo ? was : is;
-      if (strip.value === (undo ? step.to : step.from)) { strip.value = undo ? step.from : step.to; }
+      if (bindSectionText(bindValue) === (undo ? step.to : step.from)) { writeBindSectionText(bindValue, undo ? step.from : step.to); }
     });
     bindTook = next;
   }
@@ -7035,7 +7035,7 @@ ${inspector ? `    if (typeof carryRenamedKeys !== 'undefined') { carryRenamedKe
   }
   function restoreSnapshot(snapshot) {
     var snap = JSON.parse(snapshot);
-    state.content = snap.c;${inspector ? "\n    if (typeof hereWaiting !== 'undefined') { hereWaiting = snap.h || []; }\n    if (typeof bindTook !== 'undefined') { restoreBindTexts(snap.w || {}); }" : ""}
+${inspector ? "    // First: it reads what waits in the panel, which still belongs to the present tree.\n    if (typeof bindTook !== 'undefined') { restoreBindTexts(snap.w || {}); }\n" : ""}    state.content = snap.c;${inspector ? "\n    if (typeof hereWaiting !== 'undefined') { hereWaiting = snap.h || []; }" : ""}
     restoreMappings(snap);
     if (typeof providerBaseline !== 'undefined') { providerBaseline = snap.b || {}; }
     lastSnapshot = snapshot;
@@ -8393,7 +8393,27 @@ ${inspector ? "    pruneDeletedAnswer(node, removedObj);\n" : ""}    if (sel !==
   function stripInputFor(bindValue) {
     return document.getElementById(bindValue === 'section_subheadline' ? 'lg-section-subheadline' : 'lg-section-headline');
   }
-  function findBoundNode(bindValue) {
+${inspector ? `  // The section's title or subtitle as it stands now: what waits in the side panel for Save, else the strip.
+  function bindSectionText(bindValue) {
+    var key = bindValue === 'section_subheadline' ? 'subheadline_text' : 'headline_text', strip = stripInputFor(bindValue);
+    var edit = typeof pendingSectionEdit !== 'undefined' ? pendingSectionEdit() : undefined;
+    if (edit && edit.paths.indexOf(key) !== -1) { return typeof edit.record[key] === 'string' ? edit.record[key] : ''; }
+    return strip ? strip.value : '';
+  }
+  // Named as the changed input, the strip overtakes what waits in the panel also when its own words stay the same.
+  function writeBindSectionText(bindValue, text) {
+    var strip = stripInputFor(bindValue);
+    strip.value = text;
+    if (typeof followInputs !== 'undefined') { followInputs(strip); }
+  }
+  // Typed in the side panel: the note is drawn anew only when a text it shows has changed.
+  function followBindTexts() {
+    var banner = document.querySelector('[data-bind-banner]');
+    if (banner && Array.prototype.some.call(banner.children, function (row) {
+      return row.sectionText !== bindSectionText(row.getAttribute('data-bind-banner-row'));
+    })) { renderBindBanner(); }
+  }
+` : ""}  function findBoundNode(bindValue) {
     var found = null;
     walkTree(state.content.components, 1, function (n) {
       if (found === null && n.bind === bindValue) { found = n; }
@@ -8428,8 +8448,8 @@ ${inspector ? "    pruneDeletedAnswer(node, removedObj);\n" : ""}    if (sel !==
     if (!ref || findBoundNode(bindValue) !== null) { return false; }
     var strip = stripInputFor(bindValue);
 ${inspector ? `    if (winnerText !== null && strip) {
-      var had = strip.value;
-      strip.value = winnerText;
+      var had = bindSectionText(bindValue);
+      writeBindSectionText(bindValue, winnerText);
       if (typeof bindTook !== 'undefined') { bindTook[bindValue] = { n: (bindTook[bindValue] ? bindTook[bindValue].n : 0) + 1, from: had, to: strip.value }; }
     }` : `    if (winnerText !== null && strip) { strip.value = winnerText; }`}
     ref.node.bind = bindValue;
@@ -9722,13 +9742,14 @@ ${inspector ? `  function renderBindBanner() {
     ['section_headline', 'section_subheadline'].forEach(function (bindValue) {
       var node = findBoundNode(bindValue) === null ? unboundCandidate(bindValue) : null;
       if (node === null) { return; }
-      var strip = stripInputFor(bindValue), sectionText = strip ? strip.value : '';
+      var sectionText = bindSectionText(bindValue);
       var partText = (node.props && typeof node.props.text === 'string') ? node.props.text : '';
       var noun = bindValue === 'section_subheadline' ? 'subtitle' : 'title', same = partText === sectionText;
       var keep = bindBannerLinkHandler(node.question_id, bindValue, null);
       var row = document.createElement('div');
       row.setAttribute('data-bind-banner-row', bindValue);
       row.setAttribute('data-bind-banner-case', same ? 'equal' : 'differs');
+      row.sectionText = sectionText;
       banner.appendChild(row);
       window.__studio.messages.panelNote(row, same
         ? { kind: 'plain', text: 'Same words as the section\\u2019s ' + noun + '.', actions: [{ label: 'Link', run: keep }] }
@@ -22619,7 +22640,8 @@ ${inspector ? `    renderBindBanner();
   var stripSubheadline = document.getElementById('lg-section-subheadline');
   if (stripHeadline) { stripHeadline.addEventListener('input', onStripInput); }
   if (stripSubheadline) { stripSubheadline.addEventListener('input', onStripInput); }
-  // §5.2 hidden chip "[Show]": re-insert the bound node at the top.
+${inspector ? `  if (inspectorApi.on) { inspectorApi.on('changes', followBindTexts); }
+` : ""}  // §5.2 hidden chip "[Show]": re-insert the bound node at the top.
   var boundShowBtns = document.querySelectorAll('[data-bound-show]');
   var bs;
   for (bs = 0; bs < boundShowBtns.length; bs++) {

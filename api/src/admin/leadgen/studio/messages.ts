@@ -105,7 +105,7 @@ export const messagesCss = `
     .studio-note-row>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#1A1F36;font-size:11.5px}
     .studio-note-row>span.is-empty{color:#8A93A3}
     [data-builder] .studio-note.studio-note button{padding:5px 12px;border:1px solid #E4E8EF;border-radius:7px;background:#fff;color:#1B3A5C;font:600 11.5px/1.45 "Inter",ui-sans-serif,system-ui,sans-serif;white-space:nowrap}
-    [data-builder] .studio-note.is-warning.is-warning button{padding:0;border:0;border-radius:0;background:none;color:#2A5D93}
+    [data-builder] .studio-note.is-warning.is-warning button{padding:0;border:0;border-radius:0;background:none;color:#2A5D93;outline-offset:2px!important}
     [data-builder] .studio-note.is-warning.is-warning button:hover{box-shadow:none;text-decoration:underline}
 `;
 
