@@ -40,8 +40,9 @@ describe("look", () => { for (const width of [1280, 390]) it("gift " + width, as
   const wrow = await s.send("GET", `/sections/${welcome}`);
   const wc = wrow.content_json ?? wrow.section?.content_json, base = (typeof wc === "string" ? JSON.parse(wc) : wc).components as Obj[];
   const lines = Array.from({ length: 45 }, (_, i) => words("Line " + (i + 1), 100 + i));
-  const giftAt = base.findIndex(c => JSON.stringify(c).includes("b_gift")), gift = base[giftAt], rest = base.filter((_, i) => i !== giftAt);
-  const variants: [string, Obj[], string][] = [["short", base, "sheet"], ["top", [...base, ...lines], "sheet"], ["topcard", [...base, ...lines], "center_card"], ["last", [...rest, ...lines, gift], "sheet"], ["none", [...rest, ...lines], "sheet"]];
+  const giftAt = base.findIndex(c => JSON.stringify(c).includes("b_gift")), gift = JSON.parse(JSON.stringify(base[giftAt]).replace(/"button_action":\{[^}]*\}/, `"button_action":{"do":"popup_open","popup":"${card}"}`)) as Obj, rest = base.filter((_, i) => i !== giftAt);
+  base[giftAt] = gift; say("gift", gift);
+  const variants: [string, Obj[], string][] = [["short", base, "sheet"], ["top", [...base, ...lines], "sheet"], ["topcard", [...base, ...lines], "card"], ["last", [...rest, ...lines, gift], "sheet"], ["none", [...rest, ...lines], "sheet"]];
   const ov = p.locator("[data-preview-overlay]");
   for (const [name, components, shape] of variants) try {
     await s.send("PATCH", `/sections/${welcome}`, { content_json: { components } });
