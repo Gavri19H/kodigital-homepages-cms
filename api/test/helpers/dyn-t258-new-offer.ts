@@ -108,7 +108,7 @@ export async function look(at: Locator, sentence: string): Promise<Seen> {
         e.setAttribute('data-t258','save');
         place = beside ? 'beside' : long>room ? 'under' : 'under it although '+Math.round(long)+' px have room in '+Math.round(room)+' px beside it'; break; } }
     return { focus: !!box && document.activeElement===box, value: box ? box.value : null, under: !!under, save: place, copies: copies.length,
-      bubble: under ? '' : (window.__t258||[]).filter(([n])=>/regular|first/.test(n)).map(b=>b.join(': ')).join(' | '), red: redWords().map(text) };
+      bubble: (window.__t258||[]).filter(([n])=>/regular|first/.test(n)).map(b=>b.join(': ')).join(' | '), red: redWords().map(text) };
   })()`) as Promise<Seen>;
 }
 const atSave = (seen: Seen) => /^(beside|under)$/.test(seen.save);
