@@ -74,7 +74,7 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
         const a = await fetch("/save", { method: "PUT", body: "{}", headers: { "x-how": "${how}" } }).catch(e => { L.push("no head: " + e); }); if (!a) return L;
         L.push(a.ok, a.status, a.type, a.redirected, a.url, a.headers.get("content-type"), a.headers.get("content-length"), a.bodyUsed, a instanceof Response);
         const e = await ("${by}" === "reader" ? (async () => { const x = a.body.getReader(), one = await x.read(); L.push(one.done, [...one.value]); await x.read(); })() : ("${by}" === "clone" ? a.clone() : a)["${by}" === "clone" ? "text" : "${by}"]()).then(() => "read whole", e => [e.name, e.message, e instanceof TypeError]);
-        L.push(e); return L; })()`);
+        L.push(e); return L; })()`) as Promise<unknown[]>;
       for (const by of ["json", "text", "clone", "reader"]) { const real = await read("really", by), rig = await read("rig", by); print("cut, read by " + by, { real, rig });
         expect.soft(rig, `read by ${by}: the rig's cut answer against a really cut one`).toEqual(real); expect.soft(real.at(-1), "the real one breaks while it is read").not.toBe("read whole"); }
     } finally { await browser.close(); server.closeAllConnections(); server.close(); }
