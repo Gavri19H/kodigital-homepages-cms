@@ -117,6 +117,7 @@ test("reloading with an unsaved connector prompts before leaving the quote", asy
   await panel.locator('[data-l11-choice="web"]').click();
   const editor = panel.locator("[data-l11-editor]");
   await editor.getByLabel("Name", { exact: true }).fill("Unsaved partner");
+  await editor.locator("summary", { hasText: "Request" }).click();
   await editor.getByLabel("Address", { exact: true }).fill(MOCK_URL + "/hook/unsaved");
   await editor.getByRole("button", { name: "Done", exact: true }).click();
   await expect(panel.locator("[data-l11-status]")).toHaveText("Unsaved changes");

@@ -435,7 +435,10 @@ function store(browser: Browser) {
       return { questions: questions.slice(start), saves: saves().map(x => x.status), repeated };
     }
     async function visibleDraft() {
+      // The list and the Event plan are two tabs over one draft.
+      await p.locator("[data-insp-screen=scr-connections]:visible").click();
       const name = await p.locator("[data-l11-name]:visible").allInnerTexts();
+      await p.locator("[data-insp-screen=scr-event-plan]:visible").click();
       const purchase = await grid.locator("[data-l11-cell-key]:visible").allInnerTexts();
       return { name, purchase, enabled: await save.isEnabled() };
     }
