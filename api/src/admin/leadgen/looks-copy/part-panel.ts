@@ -420,7 +420,7 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
         select.addEventListener("change", (event: any) => {
           const value = select.value, button = shortcuts.get(value);
           if (!button || (value !== "slide_in" && (look || themed))) {
-            empty();
+            if (value) empty(); else write(field.querySelector('[data-insp-option="' + (key === 'motion.in.type' ? 'Fade up' : 'Pulse') + '"]'));
             look = !!value;
             return; // the shell writes the look
           }
