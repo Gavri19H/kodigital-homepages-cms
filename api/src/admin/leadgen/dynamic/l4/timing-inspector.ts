@@ -79,7 +79,7 @@ ${v2 ? `    error.textContent = 'Enter ${MIN_SECONDS} to ${MAX_SECONDS} seconds.
     // One short line for each reason of sectionAutoAdvanceEligibility.
     var refusals = {
       no_producers: 'Needs one single-choice question.',
-      multiple_producers: 'Needs to be the only question on the screen.',
+      multiple_producers: 'Needs exactly one question.',
       multi_select: 'Needs a question with one answer.',
       not_click_to_answer: 'Needs a tap answer.',
       conditional_producer: 'Needs an always visible question.'

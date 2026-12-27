@@ -119,6 +119,7 @@ export const inspectorLayoutScript = `(function () {
       'Custom (drag the edge)': 'Custom · drag edge', 'Yes (up to 3 in a row)': 'Yes · up to 3',
       'Keep side by side on phones': 'Keep side by side',
       'When the answers on this screen are valid': 'Answers are valid', 'When a part finishes': 'A part finishes',
+      'Hide on this screen': 'Hide',
       'Turn on the Continue button': 'Enable Continue', 'Move on to the next screen': 'Next screen'
     };
     function choiceText(item) {
