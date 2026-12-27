@@ -912,6 +912,7 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder] #lg-quote-editor .l11-rows .l11-cut{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--a-muted)}
 [data-builder] #lg-quote-editor .l11-rows [data-l11-unwired] ul{margin:4px 0 0;padding:0 0 0 14px;list-style:none;color:var(--a-muted)}
 [data-builder] #lg-quote-editor .l11-rows .l11-scroll{overflow-x:auto;margin:-4px;padding:4px}
+[data-builder] #lg-quote-editor .l11-rows [data-l11-send-log] .l11-scroll{margin:0;padding:0}
 [data-builder] #lg-quote-editor .l11-rows .l11-calls table{table-layout:fixed}
 [data-builder] #lg-quote-editor .l11-rows .l11-calls :is(th,td):first-child{width:130px}
 [data-builder] #lg-quote-editor .l11-rows .l11-calls :is(th,td):nth-child(2){width:230px}
