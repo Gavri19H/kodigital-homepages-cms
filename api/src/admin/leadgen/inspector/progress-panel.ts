@@ -344,7 +344,7 @@ export const PROGRESS_PANEL_SCRIPT = String.raw`(function () {
   function paint() {
     var now = style();
     Array.prototype.forEach.call(entry.querySelectorAll('[data-progress-list]'), function (list) {
-      var group = list.nextElementSibling, on = group.querySelector('[data-insp-option][aria-pressed="true"]'), kept = list.querySelector('[data-kept]');
+      var group = list.nextElementSibling, on = group.querySelector('[data-insp-option="Follow the template"][aria-pressed="true"]') || group.querySelector('[data-insp-option][aria-pressed="true"]'), kept = list.querySelector('[data-kept]');
       // A stored value the list doesn't have is shown, and never changed by itself.
       if (!on && !kept) { kept = new Option('Own value'); kept.setAttribute('data-kept', ''); kept.disabled = true; list.appendChild(kept); }
       if (on && kept) kept.remove();
