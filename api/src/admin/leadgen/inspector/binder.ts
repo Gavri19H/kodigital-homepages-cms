@@ -221,7 +221,9 @@ function collectEdits(
       value = null;
     } else if ((value === binding.absentOption &&
       // An offer's stored default put back is its stored value again, not a change.
-      !(binding.owner === "product-offer" && binding.valueMap && stored.read(loaded, path) !== undefined)) ||
+      !(binding.owner === "product-offer" && binding.valueMap && binding.valueMap.some(function (item) {
+        return item.option === value && item.stored === stored.read(loaded, path);
+      }))) ||
       (value === "" && binding.number && !binding.valueMap)) {
       value = undefined;
     } else if (binding.valueMap && !(binding.colour === "theme-role" && typeof value === "string" && /^own_[0-9a-f]{6}$/i.test(value))) {
