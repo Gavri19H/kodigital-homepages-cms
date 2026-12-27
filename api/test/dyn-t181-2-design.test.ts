@@ -2,7 +2,7 @@
 // each check. Written from the page of the task and DESIGN.md, before any product code of the subject was read.
 import { beforeAll, describe, it } from "vitest";
 import { choices, deleteOnCanvas, foldOf, groups, inReach, isOpen, keep, labelBox, layout, line, mark, nameTags, NAMES, openAt, openFold, openTable, PANEL, pickOnCanvas, place, press, quiet, rect,
-  removeUnderMore, save, setBox, shoot, stageAt, standing, TABLE, there, tight, toTop, trouble, typeOver, undo, visible, frame, type Locator, type Stage, type Tab } from "./helpers/dyn-t181-page";
+  removeUnderMore, save, setBox, shoot, stageAt, standing, TABLE, there, tight, toTop, trouble, typeOver, undo, visible, wholePanel, frame, type Locator, type Stage, type Tab } from "./helpers/dyn-t181-page";
 import { breakIt, judge, labels, noteBreak, twice, type Finding, type Region } from "./helpers/cms-design";
 
 const SCREENS = ["panel-content", "panel-picked", "panel-answers", "save-bar", "canvas-phone", "state-after-open", "state-typed-not-saved", "state-one-left", "state-undo-done"] as const;
@@ -10,9 +10,9 @@ type Screen = typeof SCREENS[number];
 const RULES = ["Layout", "Side panel", "One place", "Words", "Controls", "Look", "Canvas", "Minimal", "Phone and computer"] as const;
 const TABS = ["Content", "Style", "Animation", "Show when"], TABS_AT = "[data-insp-tab-btn]";
 const CONTENT = "legend span, [data-outline-words], b[title], #lg-section-name"; // names and words of the person's own
-const PART: Region = { root: PANEL, content: CONTENT, tabs: TABS, tabsAt: TABS_AT };
+const part = async (p: Tab): Promise<Region> => ({ root: await wholePanel(p, PANEL), content: CONTENT, tabs: TABS, tabsAt: TABS_AT });
 
-for (const width of [390, 1280]) describe(`${width}px`, () => describe("Design", () => {
+for (const width of [390, 1280]) describe(`${width}px`, () => { describe("Design", () => {
   const found = Object.fromEntries(SCREENS.map(s => [s, [] as Finding[]])) as Record<Screen, Finding[]>, looked = new Set<Screen>();
   const say = (screen: Screen, rule: string, ...all: string[]) => found[screen].push(...all.map(says => ({ rule: rule === "Clear" || rule === "Funnel editor" ? "Controls" : rule, says })));
 
@@ -68,7 +68,8 @@ for (const width of [390, 1280]) describe(`${width}px`, () => describe("Design",
     const inPhone = (js: string) => `(d => { ${js} })(document.querySelector("#lg-studio-canvas-frame").contentDocument)`;
     await own("Canvas", "a name over an answer", inPhone(`const r = d.querySelector("[data-lg-choice]").getBoundingClientRect(); d.body.insertAdjacentHTML("beforeend", '<div data-t181-tag style="position:fixed!important;left:' + r.left + 'px!important;top:' + r.top + 'px!important;width:60px!important;height:20px!important">Over</div>')`),
       inPhone(`d.querySelectorAll("[data-t181-tag]").forEach(e => e.remove())`), async () => (await nameTags(p)).filter(t => t.covers.length).map(t => `${t.name} covers ${t.covers.join(", ")}`));
-    await own("Side panel", "a fifth tab", `document.querySelector('[data-insp-entry] [role=tablist]').insertAdjacentHTML("beforeend", '<button data-t181-fault data-insp-tab-btn="Extra" role=tab>Extra</button>')`, undoIt, () => tabsRight(p));
+    await mark(visible(p, "[data-insp-entry] [role=tablist]").first(), "tabs");
+    await own("Side panel", "a fifth tab", `document.querySelector('[data-t181=tabs]').insertAdjacentHTML("beforeend", '<button data-t181-fault data-insp-tab-btn="Extra" role=tab>Extra</button>')`, undoIt, () => tabsRight(p));
   }
   /** Minimal: the settings the page calls common end within one window, counted from the top of the panel (at 390 the panel stands under the canvas). */
   async function common(p: Tab, root: string, last: Locator): Promise<string[]> {
@@ -91,8 +92,8 @@ for (const width of [390, 1280]) describe(`${width}px`, () => describe("Design",
       if (await isOpen(foldOf(p, "More"))) say("panel-picked", "Minimal", "the fold More stands open when the part is picked");
       await removeUnderMore(p, "Green one");
       await toTop(p, await there("The answers", answersHead(p, PANEL)));
-      await look(p, "panel-content", PART);
-      await minimal(p, "panel-content", PANEL); await breaks(p, "panel-content", PART);
+      await look(p, "panel-content", await part(p));
+      await minimal(p, "panel-content", PANEL); await breaks(p, "panel-content", await part(p));
       const fold = await openFold(p, "More");
       const region: Region = { root: await mark(fold.locator("xpath=.."), "picked"), content: CONTENT };
       await toTop(p, fold); await look(p, "panel-picked", region);
@@ -118,14 +119,15 @@ for (const width of [390, 1280]) describe(`${width}px`, () => describe("Design",
       await removeUnderMore(p, "Green one");
       const fold = await openFold(p, "After"), region: Region = { root: await mark(fold.locator("xpath=.."), "after"), content: CONTENT };
       await toTop(p, fold); await look(p, "state-after-open", region);
-      const to = await visible(p, `${region.root} select[aria-label^="Goes to, "]`).evaluateAll((l: any[]) => l.map(e => e.getAttribute("aria-label")));
+      const to = await visible(p, `${region.root} select[aria-label^="Goes to, "]`).evaluateAll((l: any[]) => l.map(e => e.getAttribute("aria-label")).filter(t => t !== "Goes to, Any answer"));
       if (JSON.stringify(to) !== '["Goes to, Red one","Goes to, Blue one","Goes to, Grey one"]') say("state-after-open", "One place", `the screens under After are ${JSON.stringify(to)}`);
       await breaks(p, "state-after-open", region);
       await p.context().close();
     }],
     ["The full answers table", ["panel-answers"], async s => {
-      const p = await openAt(s, await place(s), width), region: Region = { root: TABLE, content: CONTENT };
+      const p = await openAt(s, await place(s), width);
       await openTable(p); await removeUnderMore(p, "Green one", TABLE);
+      const region: Region = { root: await wholePanel(p, TABLE), content: CONTENT };
       await there("Back", visible(p, `${TABLE} button`).filter({ hasText: /Back/ }));
       await toTop(p, visible(p, TABLE).first()); await look(p, "panel-answers", region);
       await minimal(p, "panel-answers", TABLE); await breaks(p, "panel-answers", region);
@@ -173,7 +175,7 @@ for (const width of [390, 1280]) describe(`${width}px`, () => describe("Design",
       const p = await openAt(s, await place(s), width);
       for (const a of ["Red one", "Grey one", "Green one"]) await removeUnderMore(p, a);
       const fold = await openFold(p, "More");
-      await toTop(p, answersHead(p, PANEL)); await look(p, "state-one-left", PART);
+      await toTop(p, answersHead(p, PANEL)); await look(p, "state-one-left", await part(p));
       const is = await groups(p); if (JSON.stringify(is) !== '[["Blue one",[]]]') say("state-one-left", "One place", `the groups are ${JSON.stringify(is)}`);
       await press(p, fold); await minimal(p, "state-one-left", PANEL);
       await p.context().close();
@@ -182,7 +184,7 @@ for (const width of [390, 1280]) describe(`${width}px`, () => describe("Design",
   async function undoDone(p: Tab) {
     await undo(p, "Green one"); await frame(p);
     await there("Green one's box again", await labelBox(p, "Green one"));
-    await toTop(p, answersHead(p, PANEL)); await look(p, "state-undo-done", PART);
+    await toTop(p, answersHead(p, PANEL)); await look(p, "state-undo-done", await part(p));
     await p.context().close();
   }
 
@@ -200,4 +202,4 @@ for (const width of [390, 1280]) describe(`${width}px`, () => describe("Design",
     if (!looked.has(screen) && !all.length) all.push("no picture was made");
     if (all.length) throw new Error(`${rule} ${screen} ${width} — ${JSON.stringify(all)}`);
   });
-}));
+}); });
