@@ -5237,6 +5237,18 @@ ${inspectorHost ? `    if (el.hasAttribute('data-footer-social-add')) { addSocia
       if (el.hasAttribute('data-save-activation')) {
         if (el.disabled) { return; }${publish && inspectorHost ? `
         var site = publishSites[siteId];
+        if (site.sentOn && !site.toggle.checked) {
+          // An On that nobody confirmed was taken back: turn the site off, never send that On again.
+          if (publishBusy) { return; }
+          closePublishReview();
+          site.confirmed = false;
+          el.disabled = true;
+          publishWrite(function () { return takeBackOn(site, siteId); }).then(function () {
+            el.disabled = false;
+            if (site.confirmed) { el.click(); }
+          });
+          return;
+        }
         if (site.unsure) {
           // The same request again, unasked. Only a sure 200 lets the newer draft follow, with its usual question.
           if (publishBusy) { return; }
@@ -5292,9 +5304,10 @@ ${inspectorHost ? `    if (el.hasAttribute('data-footer-social-add')) { addSocia
           site.unsure = null;
           site.refused = res.status === 412;
           siteLine(site, site.refused ? '${CHANGED_ELSEWHERE}' : '');
-          if (site.refused) { return; }` : ""}
+          if (site.refused) { site.sentOn = null; return; }` : ""}
           if (res.ok) {${publish && inspectorHost ? `
             site.etag = res.tag;
+            site.sentOn = null;
             site.stored = site.confirmed = true;` : ""}
             var idChanged = analyticsChanged && nextId !== siteAnalyticsId(siteOverrides[siteId]);
             siteOverrides[siteId] = overrides;
@@ -5327,6 +5340,9 @@ ${inspectorHost ? `    if (el.hasAttribute('data-footer-social-add')) { addSocia
         }).catch(function () {
           el.disabled = false;
           ${publish && inspectorHost ? `site.unsure = send;
+          // It may be stored: Deactivate must send, and a switch taken back must turn the site off.
+          site.stored = true;
+          if (payload.enabled) { site.sentOn = payload; }
           siteLine(site, 'Save not confirmed. Try again.');` : `showMsg('lg-quote-error', 'Could not save activation for ' + siteName + '. Try again.');`}
         });${publish && inspectorHost ? "\n        }" : publish ? "\n        });" : ""}
         return;
@@ -5358,7 +5374,7 @@ ${inspectorHost ? `    if (el.hasAttribute('data-footer-social-add')) { addSocia
           signal: window.AbortSignal ? window.AbortSignal.timeout(15000) : undefined
         }).then(function (r) {
           // a 204/empty body is a SUCCESS, not a parse failure.${publish && inspectorHost ? "\n          if (r.ok) { site.etag = r.headers.get('ETag') || site.etag; }" : ""}
-          return r.json().then(function (j) { return { ok: r.ok, body: j }; }, function () { return { ok: r.ok, body: null }; });
+          return r.json().then(function (j) { return { ok: ${publish && inspectorHost ? "r.ok || r.status === 404" : "r.ok"}, body: j }; }, function () { return { ok: ${publish && inspectorHost ? "r.ok || r.status === 404" : "r.ok"}, body: null }; });
         }).then(function (res) {
           if (!res.ok) {
             el.disabled = false;
@@ -5366,7 +5382,7 @@ ${inspectorHost ? `    if (el.hasAttribute('data-footer-social-add')) { addSocia
             return;
           }
           // The browser may ask about unsaved edits and stay on this page: it shows the site as off then too.
-          el.disabled = false;${publish ? `
+          el.disabled = false;${publish && inspectorHost ? "\n          site.sentOn = null;" : ""}${publish ? `
           publishBusy = false;
           publishSites[siteId].toggle.checked = false;
           acceptSiteActivation(siteId, { enabled: false, slug: publishSites[siteId].slug, preview_url: publishSites[siteId].link.getAttribute('href') });
@@ -8509,7 +8525,48 @@ ${inspectorHost ? `    var state = site.row.querySelector('[data-site-state]');
     });
   }
 
-${inspectorHost ? `  // One line per site, beside its own buttons.
+${inspectorHost ? `  function sameSettings(a, b) {
+    try { return JSON.stringify((typeof a === 'string' ? JSON.parse(a) : a) || null) === JSON.stringify((typeof b === 'string' ? JSON.parse(b) : b) || null); }
+    catch (error) { return a === b; }
+  }
+
+  // Deactivate's request for a site whose On was never confirmed. site.confirmed = sure that it is off.
+  function takeBackOn(site, id) {
+    var path = '/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId) + '/activation';
+    var sent = site.sentOn;
+    return saveFetch(path + '/' + encodeURIComponent(id), {
+      method: 'DELETE', credentials: 'same-origin', headers: { 'Accept': 'application/json', 'If-Match': site.etag }
+    }).then(function (r) {
+      // 404: there is no row, so it is off too.
+      if (!r.ok && r.status !== 404) throw new Error();
+      site.etag = r.headers.get('ETag') || site.etag;
+      if (r.status === 404 || r.headers.get('ETag')) return null;
+      // No tag: the row is not the one this page knew. Read whether only the lost Save is stored.
+      return saveFetch(path, { credentials: 'same-origin' }).then(function (reply) {
+        if (!reply.ok) throw new Error();
+        return reply.json();
+      }).then(function (body) { return body.sites.filter(function (row) { return row.site_id === id; })[0]; });
+    }).then(function (row) {
+      var own = !row || (!row.enabled && (row.slug || '') === (sent.slug || '').trim() && sameSettings(row.settings_overrides_json, sent.settings_overrides));
+      site.unsure = site.sentOn = null;
+      site.confirmed = own;
+      site.refused = !own;
+      siteLine(site, own ? '' : '${CHANGED_ELSEWHERE}');
+      if (row && own) {
+        site.etag = row.etag;
+        siteOverrides[id] = row.settings_overrides_json;
+        site.analytics.setAttribute('value', siteAnalyticsId(row.settings_overrides_json));
+        acceptSiteActivation(id, row, true, sent.settings_overrides);
+      } else {
+        acceptSiteActivation(id, { enabled: row ? row.enabled : false, slug: site.slug, preview_url: site.link.getAttribute('href') });
+      }
+      if (own && !site.toggle.checked && site.address.value.trim() === site.slug && !siteAnalyticsEdited(site.analytics)) {
+        site.row.querySelector('[data-site-saved]').textContent = 'Saved';
+      }
+    }).catch(function () { siteLine(site, 'Save not confirmed. Try again.'); });
+  }
+
+  // One line per site, beside its own buttons.
   function siteLine(site, words) {
     var line = site.row.querySelector('[data-site-line]');
     if (!line && words) {
@@ -8645,10 +8702,12 @@ ${inspectorHost ? `  // One line per site, beside its own buttons.
             var overrides = saved.settings_overrides_json;
             if (overrides != null) payload.settings_overrides = typeof overrides === 'string' ? JSON.stringify(overrides) : overrides;
             keepOriginalOverrides(saved.site_id, payload, overrides, false);
-            return putJson(path + '/' + encodeURIComponent(saved.site_id), payload).then(function (result) {
-              if (!result.ok) throw new Error(result.body.error || 'Could not turn off ' + saved.site_name + '.');
+            return putJson(path + '/' + encodeURIComponent(saved.site_id), payload${inspectorHost ? ", { 'content-type': 'application/json', 'Accept': 'application/json', 'If-Match': saved.etag }" : ""}).then(function (result) {
+${inspectorHost ? "              if (result.status === 412) throw new Error('" + CHANGED_ELSEWHERE + "');\n" : ""}              if (!result.ok) throw new Error(result.body.error || 'Could not turn off ' + saved.site_name + '.');
               var site = publishSites[saved.site_id];
-              if (site.address.value === site.slug) site.address.value = result.body.slug || '';
+${inspectorHost ? `              // Another address or other settings than this page knew: the old tag stays, so its next Save is refused.
+              var known = (saved.slug || '') === site.slug && sameSettings(overrides, siteOverrides[saved.site_id]);
+` : ""}              if (site.address.value === site.slug) site.address.value = result.body.slug || '';
               if (site.analytics) {
                 if (!siteAnalyticsEdited(site.analytics)) site.analytics.value = siteAnalyticsId(overrides);
                 site.analytics.setAttribute('value', siteAnalyticsId(overrides));
@@ -8656,9 +8715,10 @@ ${inspectorHost ? `  // One line per site, beside its own buttons.
               site.toggle.checked = false;
               siteOverrides[saved.site_id] = overrides;
               acceptSiteActivation(saved.site_id, result.body);
-${inspectorHost ? `              // What stands here was read just now. A site refused before keeps its old tag until the reload.
+${inspectorHost ? `              // A site refused before keeps its old tag until the reload.
+              site.sentOn = null;
               if (!site.refused) {
-                site.etag = result.etag || site.etag;
+                if (known) site.etag = result.etag || site.etag;
                 site.unsure = null;
                 siteLine(site, '');
               }
@@ -8725,6 +8785,7 @@ ${inspectorHost ? `              // What stands here was read just now. A site r
 ${inspectorHost ? `      // The sites come back under the pointer: the second click of a double click presses nothing there.
       var pressed = Date.now();
       document.addEventListener('click', function second(event) {
+        if (!event.detail) return; // a press by script (the tab below) or by key
         if (event.detail > 1 && Date.now() - pressed < 700) { event.preventDefault(); event.stopPropagation(); }
         if (event.detail !== 1 || Date.now() - pressed >= 700) document.removeEventListener('click', second, true);
       }, true);
