@@ -524,7 +524,7 @@ function renderFunnelColumn(
       <div class="lg-col-title-row">
         <span class="lg-col-title" data-funnel-name data-pin="8.2-inline-rename" tabindex="0" role="textbox" aria-label="Funnel name (click to rename)" title="${escapeHtml(funnel.funnel_name)}">${escapeHtml(funnel.funnel_name)}</span>
         ${isDefault ? renderDefaultChip(builder) : ""}
-        ${builder && activeArms > 1 ? `<span class="lg-fn-versions" data-funnel-versions>${activeArms} versions</span>` : ""}<span class="lg-kebab-btn lg-funnel-kebab" data-funnel-kebab data-chip-menu="funnel" role="button" tabindex="0" aria-label="Funnel options"${builder ? ' aria-haspopup="menu"' : ""}>${builder ? "⋯" : BOARD_ICON.kebab}</span>
+        ${builder && activeArms > 1 ? `<span class="lg-badge-ab">${escapeHtml(abLabel)}</span>` : ""}<span class="lg-kebab-btn lg-funnel-kebab" data-funnel-kebab data-chip-menu="funnel" role="button" tabindex="0" aria-label="Funnel options"${builder ? ' aria-haspopup="menu"' : ""}>${builder ? "⋯" : BOARD_ICON.kebab}</span>
       </div>
       <div class="lg-col-meta"${builder ? " hidden" : ""}>
         <span class="lg-pickchip" data-theme-picker data-pin="8.2-theme-picker" data-chip-funnel-public-id="${escapeHtml(funnel.public_id)}" data-chip-funnel-active-variant="${escapeHtml(funnel.active_variant_public_id ?? "")}" data-theme-preset-id="${escapeHtml(themePresetIdOf(funnel))}" role="button" tabindex="0">${escapeHtml(themeChipLabel(funnel, builder))}</span>
@@ -556,7 +556,7 @@ function renderAddFunnelStub(builder: boolean): string {
 // T133: Theme, Template, A/B and Preview press the marks kept (hidden) in the column whose menu is open.
 function renderBoardMenus(builder: boolean): string {
   const item = (action: string, label: string, danger = false): string =>
-    `<div class="lg-menu-item${danger ? " danger" : ""}" data-menu-action="${action}" role="menuitem" tabindex="-1">${escapeHtml(label)}</div>`;
+    `<div class="lg-menu-item${danger ? " danger" : ""}" data-menu-action="${action}" role="menuitem" tabindex="-1"${builder ? ` title="${escapeHtml(label)}"` : ""}>${escapeHtml(label)}${builder && (action === "theme" || action === "template") ? '<span class="lg-menu-name"></span>' : ""}</div>`;
   const menu = (name: string, inner: string): string =>
     `<div class="lg-menu lg-hidden" data-board-menu="${name}" role="menu">${inner}</div>`;
   return `<div class="lg-board-menus" data-board-menus>
@@ -4560,9 +4560,10 @@ ${inspectorHost ? `    if (el.hasAttribute('data-footer-social-add')) { addSocia
     for (i = 0; i < items.length; i++) { nameById[items[i].id] = items[i].name; }
     for (i = 0; i < chips.length; i++) {
       var pid = chips[i].getAttribute('data-theme-preset-id') || '';${inspectorHost ? `
-      if (chips[i].lgServerWord === undefined) { chips[i].lgServerWord = chips[i].textContent; }` : ""}
+      if (chips[i].lgServerWord === undefined) { chips[i].lgServerWord = chips[i].textContent; }
+      chips[i].lgResolved = false;` : ""}
       if (pid !== '' && Object.prototype.hasOwnProperty.call(nameById, pid)) {
-        chips[i].textContent = nameById[pid];
+        chips[i].textContent = nameById[pid];${inspectorHost ? " chips[i].lgResolved = true;" : ""}
       }${inspectorHost ? ` else if (pid !== '') { chips[i].textContent = chips[i].lgServerWord; }` : ""}
     }
   }
@@ -4627,9 +4628,10 @@ ${inspectorHost ? "    var turn = chipNames.ask('theme');\n" : ""}    fetch('/ap
     for (i = 0; i < items.length; i++) { nameById[String(items[i].id)] = items[i].name; }
     for (i = 0; i < chips.length; i++) {
       var tid = chips[i].getAttribute('data-template-id') || '';${inspectorHost ? `
-      if (chips[i].lgServerWord === undefined) { chips[i].lgServerWord = chips[i].textContent; }` : ""}
+      if (chips[i].lgServerWord === undefined) { chips[i].lgServerWord = chips[i].textContent; }
+      chips[i].lgResolved = false;` : ""}
       if (tid !== '' && Object.prototype.hasOwnProperty.call(nameById, tid)) {
-        chips[i].textContent = nameById[tid];
+        chips[i].textContent = nameById[tid];${inspectorHost ? " chips[i].lgResolved = true;" : ""}
       }${inspectorHost ? ` else if (tid !== '') { chips[i].textContent = chips[i].lgServerWord; }` : ""}
     }
   }
@@ -6594,11 +6596,28 @@ ${inspectorHost ? `    stagePages(funnel, explicitRemoval === true);` : `    var
     }
     menuEl.style.top = top + 'px';
   }
-  function openMenu(name, anchor, ctx) {
+${inspectorHost ? `  // Escape returns keyboard focus to the opener. Let a fresh mouse press focus it again.
+  document.addEventListener('mousedown', function (ev) {
+    var opener = ev.target.closest('[data-chip-menu],[data-add-section],[data-add-shared-section],[data-chip-edit]');
+    if (opener && opener === document.activeElement) { opener.blur(); }
+  });
+` : ""}  function openMenu(name, anchor, ctx) {
     closeMenus();
     var menuEl = menusRoot ? menusRoot.querySelector('[data-board-menu="' + name + '"]') : null;
     if (!menuEl) { return; }
-    menuCtx = ctx || {};
+    menuCtx = ctx || {};${inspectorHost ? `
+    if (name === 'funnel') {
+      var column = anchor.closest('[data-funnel-col]');
+      ['theme', 'template'].forEach(function (kind) {
+        var chip = column.querySelector('[data-' + kind + '-picker]');
+        var value = menuEl.querySelector('[data-menu-action="' + kind + '"] .lg-menu-name');
+        var label = chip.textContent;
+        // A saved name can itself be "Theme" or "Template".
+        if (!chip.lgResolved && label === (kind === 'theme' ? 'Theme' : 'Template')) { label = ''; }
+        value.textContent = label;
+        value.title = label;
+      });
+    }` : ""}
     show(menuEl);
     positionAt(menuEl, anchor);
     openMenuEl = menuEl;
@@ -6991,20 +7010,22 @@ ${inspectorHost ? DELETE_FUNNEL_SCRIPT : `  function deleteFunnel(pub) {
     if (!tm) { return; }
     while (tm.firstChild) { tm.removeChild(tm.firstChild); }
     ${inspectorHost ? `var target = anchor.hasAttribute('data-lib-card');
-    tm.classList.toggle('lg-section-list-menu', target || anchor.hasAttribute('data-add-section') || anchor.hasAttribute('data-add-shared-section'));
+    tm.classList.toggle('lg-section-list-menu', target || anchor.hasAttribute('data-chip-edit') || anchor.hasAttribute('data-add-section') || anchor.hasAttribute('data-add-shared-section'));
     if (target) {
       var info = document.createElement('div');
       info.className = 'lg-target-info';
       var usage = anchor.querySelector('.lg-lc-meta').textContent.trim();
       var title = document.createElement('strong');
-      title.textContent = anchor.getAttribute('data-section-name');
+      title.title = title.textContent = anchor.getAttribute('data-section-name');
       info.appendChild(title);
       var context = anchor.getAttribute('data-context');
-      info.appendChild(document.createTextNode((usage || 'Not used') + (context ? ' · ' + context : '')));
+      var detail = document.createElement('span');
+      detail.title = detail.textContent = (usage || 'Not used') + (context ? ' · ' + context : '');
+      info.appendChild(detail);
       tm.appendChild(info);
     }
     ` : ""}if (items.length === 0) {
-      var none = document.createElement('div'); none.className = 'lg-menu-item'; none.appendChild(document.createTextNode('Nothing available.')); tm.appendChild(none);
+      var none = document.createElement('div'); none.className = 'lg-menu-item';${inspectorHost ? " none.title = 'Nothing available.';" : ""} none.appendChild(document.createTextNode('Nothing available.')); tm.appendChild(none);
     }
     var i;
     for (i = 0; i < items.length; i++) {
@@ -7013,7 +7034,8 @@ ${inspectorHost ? DELETE_FUNNEL_SCRIPT : `  function deleteFunnel(pub) {
         el.className = 'lg-menu-item';
         el.setAttribute('role', 'menuitem');
         el.setAttribute('tabindex', '0');
-        el.appendChild(document.createTextNode(it.label));
+        el.appendChild(document.createTextNode(it.label));${inspectorHost ? `
+        if (tm.classList.contains('lg-section-list-menu')) { el.title = it.label; }` : ""}
         el.addEventListener('click', function (ev) { ev.stopPropagation(); closeMenus(); onPick(it.value); });
         tm.appendChild(el);
       }(items[i]));
