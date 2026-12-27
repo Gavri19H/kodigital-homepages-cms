@@ -182,6 +182,11 @@ body:has([data-builder])>#lg-dyn-var-picker input{font:400 13px/1.45 var(--a-fon
 [data-builder] :is([data-checkout-show],[data-insp-group="section-settings/content/screen-look"]) .lg-insp-toggle input,
 [data-builder] label.lg-check>input[data-site-enabled]{flex:none;margin:0}
 [data-builder] :is([data-insp-widget-slot],.table-wrapper,.lg-qpanel){overflow-x:auto;min-width:0}
+/* T249: an auction's Offer rules, refused: the line under the rule's row and under the window's buttons. */
+[data-builder] [data-lg-frr-body]{container-type:inline-size;overflow-x:auto}
+[data-builder] [data-frr-refused] [role=alert]{--refusal-gap:0px;position:sticky;left:8px;width:max-content;max-width:calc(100cqw - 16px)}
+[data-builder] .lg-frr-modal .toolbar{flex-flow:row wrap;align-items:center}
+[data-builder] .lg-frr-modal .toolbar>[role=alert]{--refusal-gap:0px;flex:0 0 100%}
 [data-builder] .builder-menu{position:relative;flex:none;margin:0;padding:0;border:0}
 [data-builder] .builder-menu>summary{list-style:none;padding:4px 7px;min-width:24px}
 [data-builder] .builder-menu>summary::-webkit-details-marker{display:none}

@@ -5820,8 +5820,34 @@ async function ruleTargetFkErrors(
 // THE SAME ATOMIC BATCH as the rule write — mirrors the frame_template_id
 // fix's "same statement/transaction" discipline, one shared helper so all
 // three call sites can never drift apart on the exact SQL text.
-function bumpVariantContentVersionStatement(db: D1Database, variantId: number): D1PreparedStatement {
-  return db.prepare("UPDATE leadgen_funnel_variants SET content_version = content_version + 1 WHERE id = ?").bind(variantId);
+// `rule` holds the bump to the comparison of the rule write that follows it.
+function bumpVariantContentVersionStatement(
+  db: D1Database, variantId: number, rule?: { id: number; predicate: string; stored: unknown[] },
+): D1PreparedStatement {
+  const only = rule ? ` AND EXISTS (SELECT 1 FROM leadgen_funnel_rules WHERE id = ?${rule.predicate})` : "";
+  return db.prepare(`UPDATE leadgen_funnel_variants SET content_version = content_version + 1 WHERE id = ?${only}`)
+    .bind(variantId, ...(rule ? [rule.id, ...rule.stored] : []));
+}
+
+// As for the quote's rules: revision, comparison and write share the PATCH columns.
+// A database without 0066 has no "After the offer is shown" columns.
+const variantRuleColumns = [
+  "rule_type", "conditions_json", "conditions_hash", "target_offer_id", "target_section_id", "redirect_url",
+  "redirect_url_allowlisted", "priority", "enabled", "value_multiplier", "match_mode", "rule_name", "status",
+  "redirect_pct", "redirect_show_seconds", "redirect_display",
+] as const;
+
+function storedVariantRule(row: LeadgenFunnelRuleRowV2) {
+  const columns = variantRuleColumns.filter(column => column in row);
+  return {
+    id: row.id,
+    predicate: columns.map(column => ` AND ${column} IS ?`).join(""),
+    stored: columns.map(column => row[column] ?? null),
+  };
+}
+
+async function taggedVariantRule(row: LeadgenFunnelRuleRowV2) {
+  return { ...ruleRowToApi(row), etag: await recordTag(storedVariantRule(row).stored) };
 }
 
 // GET /variants/:id/rules — list (the four auction-domain types only; the
@@ -5830,7 +5856,7 @@ export async function listVariantRulesHandler(c: AdminContext): Promise<Response
   const variant = await resolveVariantRow(c.env.DB, c.req.param("id") ?? "");
   if (variant === null) return c.json({ error: "Not Found" }, 404);
   const rules = await readVariantRules(c.env.DB, variant.id);
-  return c.json({ items: rules.map(ruleRowToApi) });
+  return c.json({ items: await Promise.all(rules.map(taggedVariantRule)) });
 }
 
 // POST /variants/:id/rules — create one rule via the SAME prepareOneRule the
@@ -5883,7 +5909,12 @@ export async function updateVariantRuleHandler(c: AdminContext): Promise<Respons
     delete merged["enabled"];
   }
   const { rule, errors } = prepareOneRule(merged, redirectAllowlist(c.env), existing.priority);
-  if (rule === null) return c.json({ error: "Validation failed", fields: errors }, 400);
+  const record = storedVariantRule(existing);
+  const invalid = async (fields: FieldErrors) => {
+    const guard = await guardRecord(c, record.stored);
+    return guard instanceof Response ? guard : c.json({ error: "Validation failed", fields }, 400);
+  };
+  if (rule === null) return invalid(errors);
   // The own-URL check guards choosing a redirect target; a PATCH that does not
   // touch the target or type (Disable, a rename, a priority) must still work on
   // an older rule whose target has no URL — the engine passes that rule over.
@@ -5893,7 +5924,7 @@ export async function updateVariantRuleHandler(c: AdminContext): Promise<Respons
     body["target_offer_id"] !== undefined || body["rule_type"] !== undefined || body["redirect_show_seconds"] !== undefined ||
     body["redirect_url"] !== undefined || body["redirect_url_allowlisted"] !== undefined;
   const fkErrors = await ruleTargetFkErrors(c.env.DB, rule, { checkOwnUrl: touchesTarget });
-  if (Object.keys(fkErrors).length > 0) return c.json({ error: "Validation failed", fields: fkErrors }, 400);
+  if (Object.keys(fkErrors).length > 0) return invalid(fkErrors);
 
   // F11 (0066): the "After the offer is shown" columns are written whenever
   // the database has them (SELECT * returned the keys — so an edit can also
@@ -5901,28 +5932,29 @@ export async function updateVariantRuleHandler(c: AdminContext): Promise<Respons
   // 0066 that saves an ordinary rule runs the same UPDATE as before.
   const hasAfterColumns = "redirect_show_seconds" in existing || "redirect_display" in existing;
   const writeAfter = hasAfterColumns || rule.redirectShowSeconds !== null || rule.redirectDisplay !== null;
-  const afterSet = writeAfter ? ", redirect_show_seconds = ?, redirect_display = ?" : "";
-  const afterBinds = writeAfter ? [rule.redirectShowSeconds, rule.redirectDisplay] : [];
-  await c.env.DB.batch([
+  const columns = writeAfter ? variantRuleColumns : variantRuleColumns.slice(0, -2);
+  const next = [
+    rule.ruleType, rule.conditionsJson, rule.conditionsHash, rule.targetOfferId, rule.targetSectionId, rule.redirectUrl,
+    rule.redirectAllowlisted, rule.priority, rule.enabled, rule.valueMultiplier, rule.matchMode, rule.ruleName, rule.status,
+    rule.redirectPct, ...(writeAfter ? [rule.redirectShowSeconds, rule.redirectDisplay] : []),
+  ];
+  // A save that repeats every stored value writes nothing and purges nothing.
+  if (columns.every((column, i) => next[i] === (existing[column] ?? null))) {
+    return c.json({ ...await taggedVariantRule(existing), unchanged: true });
+  }
+  const guarded = await guardRecord(c, record.stored);
+  if (guarded instanceof Response) return guarded;
+  const [, written] = await c.env.DB.batch([
+    bumpVariantContentVersionStatement(c.env.DB, variant.id, guarded ? record : undefined),
     c.env.DB.prepare(
-      `UPDATE leadgen_funnel_rules SET
-         rule_type = ?, conditions_json = ?, conditions_hash = ?, target_offer_id = ?, target_section_id = ?,
-         redirect_url = ?, redirect_url_allowlisted = ?, priority = ?, enabled = ?, value_multiplier = ?,
-         match_mode = ?, rule_name = ?, status = ?, redirect_pct = ?${afterSet}
-       WHERE id = ?`,
-    ).bind(
-      rule.ruleType, rule.conditionsJson, rule.conditionsHash, rule.targetOfferId, rule.targetSectionId,
-      rule.redirectUrl, rule.redirectAllowlisted, rule.priority, rule.enabled, rule.valueMultiplier,
-      rule.matchMode, rule.ruleName, rule.status, rule.redirectPct, ...afterBinds, existing.id,
-    ),
-    bumpVariantContentVersionStatement(c.env.DB, variant.id),
+      `UPDATE leadgen_funnel_rules SET ${columns.map(column => column + " = ?").join(", ")}
+       WHERE id = ?${guarded ? record.predicate : ""}`,
+    ).bind(...next, existing.id, ...(guarded ? record.stored : [])),
   ]);
+  if (!written?.meta.changes) return guarded ? staleRecord(c) : c.json({ error: "Update failed" }, 500);
   await leadgenPublicChange(c.env, executionContext(c), { variantIds: [variant.id], reason: "leadgen.variant-rule.update" });
-  const updated = await c.env.DB.prepare("SELECT * FROM leadgen_funnel_rules WHERE id = ? LIMIT 1")
-    .bind(existing.id)
-    .first<LeadgenFunnelRuleRowV2>();
-  if (!updated) return c.json({ error: "Update failed" }, 500);
-  return c.json(ruleRowToApi(updated));
+  // The revision is that of the values written, never of a second read.
+  return c.json(await taggedVariantRule({ ...existing, ...Object.fromEntries(columns.map((column, i) => [column, next[i]])) }));
 }
 
 // DELETE /variants/:id/rules/:rule_id — hard-delete (rules are cheap, no
@@ -5934,10 +5966,15 @@ export async function deleteVariantRuleHandler(c: AdminContext): Promise<Respons
   const existing = await resolveVariantRuleRow(c.env.DB, variant.id, c.req.param("rule_id") ?? "");
   if (existing === null) return c.json({ error: "Not Found" }, 404);
 
-  await c.env.DB.batch([
-    c.env.DB.prepare("DELETE FROM leadgen_funnel_rules WHERE id = ?").bind(existing.id),
-    bumpVariantContentVersionStatement(c.env.DB, variant.id),
+  const record = storedVariantRule(existing);
+  const guarded = await guardRecord(c, record.stored);
+  if (guarded instanceof Response) return guarded;
+  const [, deleted] = await c.env.DB.batch([
+    bumpVariantContentVersionStatement(c.env.DB, variant.id, guarded ? record : undefined),
+    c.env.DB.prepare(`DELETE FROM leadgen_funnel_rules WHERE id = ?${guarded ? record.predicate : ""}`)
+      .bind(existing.id, ...(guarded ? record.stored : [])),
   ]);
+  if (guarded && !deleted?.meta.changes) return staleRecord(c);
   await leadgenPublicChange(c.env, executionContext(c), { variantIds: [variant.id], reason: "leadgen.variant-rule.delete" });
   return c.json({ ok: true, id: existing.id, public_id: existing.public_id, deleted: true });
 }
