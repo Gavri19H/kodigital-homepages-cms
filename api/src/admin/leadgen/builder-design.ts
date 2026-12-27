@@ -1277,6 +1277,8 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder] #lg-quote-editor [data-panel=templates] :is(.lg-tpl-form input,.lg-tpl2-dialog-panel select){width:100%}
 [data-builder] #lg-quote-editor .lg-tpl-acts{display:flex;gap:6px;margin-top:10px}
 [data-builder] #lg-quote-editor .lg-tpl-says{margin:0;padding:6px 7px;background:#fff;color:#C0392B;font:600 11.5px/1.45 var(--a-font);overflow-wrap:anywhere}
+[data-builder] #lg-quote-editor #lg-tpl-name-error{padding:6px 0 0}
+[data-builder] #lg-quote-editor #lg-tpl-name-error:not(.lg-hidden)+.lg-tpl-acts{margin-top:8px}
 [data-builder] #lg-quote-editor #lg-tpl-bar-error{padding:6px 12px;border-bottom:1px solid var(--a-line)}
 [data-builder] #lg-quote-editor .lg-tpl-says summary{padding:4px 0 0;color:var(--a-navy);font:600 11.5px/1.45 var(--a-font)}
 [data-builder] #lg-quote-editor .lg-tpl-says details>div{overflow:hidden;color:var(--a-ink);font-weight:400;text-overflow:ellipsis;white-space:nowrap}
