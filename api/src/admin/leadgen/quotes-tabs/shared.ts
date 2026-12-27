@@ -392,6 +392,16 @@ const SITE_BRANDING_FIELDS = [
   ["site_name", "Site name"], ["favicon_url", "Icon"], ["brand_color", "Brand colour"], ["logo_url", "Logo"],
 ] as const;
 
+// One site's four lines inside its own row (the newer editor). SITE_BRANDING_SCRIPT fills them.
+export function renderSiteBrandingLines(site: ActivationSite): string {
+  if (!site.activated) return "";
+  return `<div data-branding-site="${escapeHtml(site.site_id)}">
+      <dl>${SITE_BRANDING_FIELDS.map(([key, label]) => `<div><dt>${label}</dt> <dd data-branding-value="${key}"></dd></div>`).join("")}</dl>
+      <p role="status" data-branding-status>Loading branding…</p>
+      <a href="/admin/settings?site_id=${escapeHtml(encodeURIComponent(site.site_id))}">Open site settings ›</a>
+    </div>`;
+}
+
 export function renderSiteBranding(activation: ActivationBody | null): string {
   const sites = activation?.sites.filter(site => site.activated) ?? [];
   if (!sites.length) return "";

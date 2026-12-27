@@ -12,6 +12,8 @@ import {
   type ActivationPreflightBlock,
   type ActivationPreflight,
   type ActivationBody,
+  type ActivationSite,
+  renderSiteBrandingLines,
   PREFLIGHT_BLOCK_CODE_LABELS,
   PROBLEM_SCOPE_ORDER,
   PROBLEM_SCOPE_LABELS,
@@ -310,11 +312,28 @@ function renderPublishReasons(preflight: ActivationPreflight, builder: boolean):
 }
 
 
+// The newer editor: one row per site, everything of the site inside it.
+function renderSiteRow(site: ActivationSite): string {
+  const overrides = site.settings_overrides_json as { ga4_measurement_id?: unknown } | null | undefined;
+  const analyticsId = typeof overrides?.ga4_measurement_id === "string" ? overrides.ga4_measurement_id : "";
+  return `<details class="lg-site-row" data-site-id="${escapeHtml(site.site_id)}">
+  <summary><span data-site-name>${escapeHtml(site.site_name)}</span> <span data-site-state="${site.enabled ? "on" : "off"}">${site.enabled ? "On" : "Off"}</span> <span data-site-saved role="status"></span></summary>
+  <div class="lg-site-body">
+    <label class="lg-site-switch"><span>On</span><input type="checkbox" data-site-enabled${site.enabled ? " checked" : ""} /></label>
+    <label class="lg-site-field"><span>Address</span><input class="form-input" data-site-slug placeholder="Empty = /lg" value="${escapeHtml(site.slug ?? "")}" /></label>
+    <label class="lg-site-field"><span>Analytics ID</span><input class="form-input" data-site-analytics placeholder="Empty = none" value="${escapeHtml(analyticsId)}" /></label>
+    <div class="lg-site-field"><span>Visitors open</span> <a href="${escapeHtml(site.preview_url)}" data-preview-url target="_blank" rel="noopener">${escapeHtml(site.preview_url)}</a></div>
+    ${renderSiteBrandingLines(site)}
+    <div class="lg-site-acts"><button type="button" class="btn btn-sm btn-primary" data-save-activation>Save</button> <button type="button" class="btn btn-sm btn-outline" data-deactivate>Deactivate</button></div>
+  </div>
+</details>`;
+}
+
 // Activation panel (§17 per-site + the 05 §5.2 preflight panel).
-export function renderActivationPanel(activation: ActivationBody | null, publishControls = ""): string {
+export function renderActivationPanel(activation: ActivationBody | null, publishControls = "", builder = false): string {
   const preflight = activation?.activation_preflight ?? null;
   const sites = activation?.sites ?? [];
-  const rows = sites
+  const rows = builder ? sites.map(renderSiteRow).join("") : sites
     .map(
       (s) => `<div class="lg-activation-row" data-site-id="${escapeHtml(s.site_id)}">
   <label class="lg-check"><input type="checkbox" data-site-enabled${s.enabled ? " checked" : ""} /> ${escapeHtml(s.site_name)}</label>
@@ -333,7 +352,7 @@ export function renderActivationPanel(activation: ActivationBody | null, publish
   <div class="card">
     <h3>Site activation</h3>
     <p class="form-help">At most one enabled root (blank slug) per site. Activating a second root while one is enabled is rejected — disable it or set a slug.</p>
-    <div id="lg-activation-list">${rows || `<p class="form-help" data-empty-activation>No sites available.</p>`}</div>
+    <div id="lg-activation-list"${builder ? " data-publish-branding" : ""}>${rows || `<p class="form-help" data-empty-activation>No sites available.</p>`}</div>
   </div>${publishControls}
 </div>`;
 }
