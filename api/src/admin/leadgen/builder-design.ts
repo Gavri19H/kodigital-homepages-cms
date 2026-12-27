@@ -1215,7 +1215,8 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder] #lg-quote-editor .l11-rows [data-l11-foot]{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:6px 8px;padding:8px 12px}
 [data-builder] #lg-quote-editor .l11-rows [data-l11-foot]>[data-l11-add]{margin:0 auto 0 -5px}
 [data-builder] #lg-quote-editor .l11-rows [data-l11-foot]>[data-l11-status]{flex:0 1 auto;margin:0;color:var(--a-muted)}
-[data-builder] #lg-quote-editor .l11-rows [data-l11-foot]>[data-l11-status].is-bad{color:#A3302A}
+[data-builder] #lg-quote-editor .l11-rows [data-l11-foot]>[data-l11-status].is-bad,
+[data-builder] #lg-quote-editor [data-insp-host-status] [data-l11-refused]{color:#C0392B;font:600 11.5px/1.45 var(--a-font)}
 @media(max-width:640px){[data-builder] #lg-quote-editor .l11-rows [data-l11-foot]>[data-l11-status].is-bad{order:3;flex:1 0 100%}}
 [data-builder] #lg-quote-editor .l11-rows :where([data-l11-list],[data-l11-picker],[data-l11-foot],[data-l11-site]) :is([data-l11-edit],summary):hover{box-shadow:none!important}
 [data-builder] #lg-quote-editor .l11-rows [data-l11-picker]{padding-top:4px}

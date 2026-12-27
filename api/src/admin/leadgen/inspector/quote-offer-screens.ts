@@ -115,13 +115,16 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
     if (!status || !save) return Promise.reject(new Error('The Connectors tab could not be found.'));
     var before = save.storedCount;
     throughTab++;
+    save.fromAbove = true; // its line then stands at this page's own Save
     save.click();
+    save.fromAbove = false;
     var waited = 0;
     var done = function () { throughTab--; };
     var answer = new Promise(function (resolve, reject) {
       (function poll() {
         var text = status.textContent.trim();
         if (save.storedCount !== before) return resolve();
+        if (save.refusal) return reject(new Error(save.refusal));
         if (text && text !== 'Saving…') return reject(new Error(text));
         if ((waited += 100) > 30000) return reject(new Error('Could not confirm the connections were saved.'));
         setTimeout(poll, 100);

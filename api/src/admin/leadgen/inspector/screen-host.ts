@@ -186,8 +186,13 @@ export function screenHostScript(inStudio: boolean): string {
       if (status) {
         // Typed while the save ran, or on its way with a later press: not covered by this answer.
         status.setAttribute('role', report.failed.length ? 'alert' : 'status');
+        var connectors = document.querySelector('[data-l11-save]');
+        var refusal = connectors && connectors.refusal;
+        var refused = refusal ? report.failed.filter(function (failure) {
+          return failure.owner === 'quote-area:connectors' && failure.message === refusal;
+        }) : [];
         status.textContent = report.failed.length
-          ? report.failed.map(function (failure) {
+          ? report.failed.filter(function (failure) { return refused.indexOf(failure) === -1; }).map(function (failure) {
               if (failure.owner === 'quote-area:flow' && failure.message === 'Choose a whole number from 1 to 365 days to remember progress.') {
                 return 'Choose 1 to 365 whole days.';
               }
@@ -196,6 +201,13 @@ export function screenHostScript(inStudio: boolean): string {
           : running ? 'Saving…'
           : inspector.canSave && inspector.canSave() ? 'Unsaved changes. Press Save to keep them.'
           : report.saved.length ? 'Saved.' : 'Nothing has been changed, so nothing was written.';
+        if (refused.length) {
+          var line = document.createElement('span');
+          line.setAttribute('data-l11-refused', '');
+          line.textContent = (status.textContent ? ' ' : '') + refusal;
+          status.appendChild(line);
+          connectors.refusalMoved();
+        }
         status.hidden = false;
       }
       paintSave();
@@ -208,6 +220,14 @@ export function screenHostScript(inStudio: boolean): string {
     if (running || (inspector.canSave && inspector.canSave())) { event.preventDefault(); event.returnValue = ''; }
   });
   if (save) save.addEventListener('click', function () { inspector.hostSave(); });
+  // The Connectors' own Save was pressed: its line stands there now, no longer here.
+  document.addEventListener('click', function (event) {
+    var line = status && status.querySelector && status.querySelector('[data-l11-refused]');
+    var pressed = line && event.target.closest('[data-l11-save]');
+    if (!pressed || pressed.fromAbove) return;
+    line.remove();
+    if (!status.textContent) status.hidden = true;
+  });
   var requested = window.location && window.location.search && typeof URLSearchParams !== 'undefined'
     ? new URLSearchParams(window.location.search).get('screen') : null;
   open(requested);

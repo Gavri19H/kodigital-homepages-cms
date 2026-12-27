@@ -981,14 +981,14 @@ ${ISSUES_TEXT}${full ? "\n" + ROWS_WORDS : ""}
   }
 
   save.addEventListener('click', function () {
-    if (applyEditor && !applyEditor()) return;
+${full ? "    newPress();\n    var held = document.activeElement === save;\n" : ""}    if (applyEditor && !applyEditor()) return;
     save.disabled = true;
     showStatus('Saving\u2026');
     ${full ? "saving = " : ""}Promise.resolve().then(saveArea).catch(function () {
       ${full ? "unconfirmed = true;\n      " : ""}showStatus(${full ? "unsure" : "'Could not save the connectors. Try again.'"});
     }).finally(function () {
       ${full ? "saving = undefined;\n      " : ""}save.disabled = false;
-    });
+${full ? "      // Switched off while it ran, the button lost the focus.\n      if (held && save.refusal && document.activeElement === document.body) save.focus({ preventScroll: true });\n" : ""}    });
   });
 })();`;
 }
