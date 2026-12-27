@@ -1652,11 +1652,14 @@ const TOP_PREVIEW = `  (function () {
 `;
 
 // The funnel editor's one list of saved templates. Every request ends as saved, refused (4xx) or unsure (5xx, no answer, no JSON).
-const BUILDER_TEMPLATES = `var NOT_SAVED = 'Not saved. Try again.', UNSURE = 'Save not confirmed. Try again.', GONE = 'This template is gone. Reload the page.';
+const BUILDER_TEMPLATES = `var NOT_SAVED = 'Not saved. Try again.', UNSURE = 'Save not confirmed. Try again.', GONE = 'This template is gone. Reload the page.', NOT_LOADED = 'Templates not loaded. Reload the page.';
   var confirmStep = ${confirmEs5};
   var quoteFunnels = [];       // the quote's funnels with their versions, as last read
   var listSeq = 0, quoteSeq = 0;
+  var listRead = false, quoteRead = false; // read at least once
+  var readLost = {};           // list, quote: the last reading failed
   var tplQueue = Promise.resolve(); // one action after the other
+  var tplBusy = {};            // what is on its way and would be made twice by a second press
   var lostActions = {};        // an action whose answer was lost: what the list was before its first press
   var nameForm = null;         // { tpl } while a name is typed; tpl null = a new template
   var abUnsure = false;
@@ -1695,6 +1698,7 @@ const BUILDER_TEMPLATES = `var NOT_SAVED = 'Not saved. Try again.', UNSURE = 'Sa
     ((row && row.variants) || []).forEach(function (v) { if (v.public_id === variant) { id = v.frame_template_id; } });
     if (!id) { id = row ? row.frame_template_id : null; }
     var drawn = getPath(boot, 'frame.effective_frame.template');
+    if (!id && !quoteRead) { return null; } // the quote's default isn't known yet
     return (id && findTemplateByDbId(id)) || findTemplate(myQuoteDefaultTemplateId) ||
       templates.filter(function (t) { return t.id <= 6 && t.frame_json && t.frame_json.template === drawn; })[0] ||
       templates.filter(function (t) { return t.is_default; })[0] || null;
@@ -1717,7 +1721,7 @@ const BUILDER_TEMPLATES = `var NOT_SAVED = 'Not saved. Try again.', UNSURE = 'Sa
     var list = byId('lg-tpl-list');
     clearChildren(list);
     templates.forEach(function (tpl) {
-      var isDefault = myQuoteDefaultTemplateId ? tpl.public_id === myQuoteDefaultTemplateId : !!tpl.is_default;
+      var isDefault = quoteRead && (myQuoteDefaultTemplateId ? tpl.public_id === myQuoteDefaultTemplateId : !!tpl.is_default);
       var row = document.createElement('div'), pick = document.createElement('button');
       row.className = 'lg-tpl-row';
       row.setAttribute('data-tpl-chip', tpl.public_id);
@@ -1749,20 +1753,23 @@ const BUILDER_TEMPLATES = `var NOT_SAVED = 'Not saved. Try again.', UNSURE = 'Sa
   function loadTemplates(quiet) {
     var seq = ++listSeq;
     return fetchJson(LG_API + '/frame-template-records', { credentials: 'same-origin', headers: { Accept: 'application/json' } }).then(function (res) {
-      if (res.end !== 'saved' || !Array.isArray(res.body.items)) {
-        if (quiet !== true) { tplSay('Templates not loaded. Reload the page.'); }
+      readLost.list = res.end !== 'saved' || !Array.isArray(res.body.items);
+      if (readLost.list) {
+        if (quiet !== true) { tplSay(NOT_LOADED); }
         return false;
       }
-      if (seq === listSeq) { templates = res.body.items; renderTemplateList(); }
+      if (seq === listSeq) { listRead = true; templates = res.body.items; renderTemplateList(); }
       return res.body.items;
     });
   }
   function loadQuoteDefaultTemplate() {
-    if (!boot || !boot.quote_public_id) { return Promise.resolve(false); }
+    if (!boot || !boot.quote_public_id) { quoteRead = true; return Promise.resolve(true); }
     var seq = ++quoteSeq;
     return fetchJson(LG_API + '/quotes/' + encodeURIComponent(boot.quote_public_id), { credentials: 'same-origin', headers: { Accept: 'application/json' } }).then(function (res) {
-      if (res.end !== 'saved') { return false; }
+      readLost.quote = res.end !== 'saved';
+      if (readLost.quote) { return false; }
       if (seq === quoteSeq) {
+        quoteRead = true;
         myQuoteDefaultTemplateId = res.body.default_template_id || '';
         quoteFunnels = res.body.funnels || [];
         renderTemplateList();
@@ -1774,9 +1781,15 @@ const BUILDER_TEMPLATES = `var NOT_SAVED = 'Not saved. Try again.', UNSURE = 'Sa
 
   // One write. A lost answer is looked up in the list; the press after a lost one reads first, so nothing is made twice.
   // action: { key, path, method, body, stored(before, now), done(), refused(words, res) }
+  // A new template or a copy pressed again while it is on its way isn't sent again: the later press hears the answer.
   function tplAction(action) {
+    var key = action.key, busy = action.method === 'PATCH' ? {} : tplBusy;
+    if (busy[key]) { busy[key] = action; return; }
+    busy[key] = action;
+    function done() { busy[key].done(); }
+    function refused(words, res) { var last = busy[key]; delete busy[key]; last.refused(words, res); }
     function run() {
-      var lost = lostActions[action.key], before = lost || templates;
+      var lost = lostActions[key], before = lost || templates;
       // true or false: it is stored or not; null: that can't be read either.
       function look() {
         return Promise.all([loadTemplates(true), loadQuoteDefaultTemplate()]).then(function (read) {
@@ -1784,25 +1797,35 @@ const BUILDER_TEMPLATES = `var NOT_SAVED = 'Not saved. Try again.', UNSURE = 'Sa
         });
       }
       function finish(stored) {
-        if (stored) { delete lostActions[action.key]; action.done(); return; }
-        lostActions[action.key] = before;
-        action.refused(UNSURE);
+        if (stored) { delete lostActions[key]; done(); return; }
+        lostActions[key] = before;
+        refused(UNSURE);
       }
       function send() {
         return sendSave(action.path, action.method, action.body).then(function (res) {
           if (res.end === 'unsure') { return look().then(finish); }
-          delete lostActions[action.key];
-          if (res.end === 'refused') { action.refused('', res); return; }
-          action.done();
+          delete lostActions[key];
+          if (res.end === 'refused') { refused('', res); return; }
+          done();
           // Stored; when the reading fails the old list stays, and says so.
           return Promise.all([loadTemplates(), loadQuoteDefaultTemplate()]).then(function (read) {
-            if (read[0] && !read[1]) { tplSay('Templates not loaded. Reload the page.'); }
+            if (read[0] && !read[1]) { tplSay(NOT_LOADED); }
+            done(); // for a press that came during this reading
           });
         });
       }
-      return lost ? look().then(function (stored) { return stored === false ? send() : finish(stored); }) : send();
+      if (lost) { return look().then(function (stored) { return stored === false ? send() : finish(stored); }); }
+      if (listRead) { return send(); }
+      // Without a list from before, a lost answer could not be told from an old template.
+      return loadTemplates(true).then(function (read) {
+        if (!read) { refused(UNSURE); return; }
+        before = read;
+        return send();
+      });
     }
-    tplQueue = tplQueue.then(run, run);
+    function free() { delete busy[key]; }
+    function next() { return run().then(free, free); }
+    tplQueue = tplQueue.then(next, next);
   }
   function isNew(before, row) { return !before.some(function (old) { return old.public_id === row.public_id; }); }
 
@@ -4184,7 +4207,7 @@ ${inspectorV2 ? TOP_PREVIEW : ""}  var previewTimer = null;
     showApplyUndo();
     wireAbTemplatesDialog();${builder ? " wireBuilderTemplates();" : ""}
     loadTemplates();
-    loadQuoteDefaultTemplate();
+    loadQuoteDefaultTemplate()${builder ? ".then(function (read) { if (!read) { tplSay(NOT_LOADED); } })" : ""};
     rdWire();
   }
 
