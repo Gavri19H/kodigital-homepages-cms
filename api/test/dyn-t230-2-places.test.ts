@@ -4,7 +4,7 @@ import { describe, it } from "vitest";
 import { design, dump, go, GONE, headline, INTER, lineUnder, note, pick, press, rowsOf, trial, whiteButton, words, type Case, type Note, type Screen, type Setup } from "./dyn-t230-page";
 
 const title = () => headline({ bind: "section_headline" });
-const zip = (jobs: object) => ({ type: "ZIPInputQuestion", question_id: "zip", question_key: "zip", internal_field: "zip", answer_type: "zip", required: true, props: { label: "ZIP code", maps: { enabled: true, jobs } } });
+const zip = (jobs: object) => ({ type: "ZIPInputQuestion", question_id: "zip", question_key: "zip", internal_field: "zip", answer_type: "string", required: true, props: { label: "ZIP code", maps: { enabled: true, jobs } } });
 const answers = { type: "ButtonAnswerGroup", question_id: "goal", question_key: "goal", internal_field: "goal", answer_type: "enum", props: { label: "Goal", dyn: { after_answer: { then: "go_to", go_to: { yes: GONE, no: GONE } } } },
   choices: [{ label: "Yes", value: "yes", analytics_id: "yes" }, { label: "No", value: "no", analytics_id: "no" }] };
 const setup = (parts: Setup["parts"], pick: string, live = false): Setup => ({ headline: "Tell us about you", parts, pick, live, straight: true });

@@ -9,24 +9,29 @@ import { editSection, openStage, type Obj, type Tab } from "./helpers/t39-stage"
 
 /* ---------- the world: the draft Spring with its section Details, fresh per trial ---------- */
 
-export const DETAILS_TITLE = "Tell us about you";
+export const DETAILS_TITLE = "Details";
 export const SUPPER_TITLE = "What’s for supper?", SUPPER_OWN = "What would you like to eat tonight, at home or out with friends?", SUPPER_SUB = "A rough idea is fine";
 export const GONE = mintPublicId("section");
 export const headline = (more: Obj = {}): Obj => ({ type: "QuestionHeadline", question_id: "title", props: {}, ...more });
 export const go = (dyn?: Obj): Obj => ({ type: "ContinueButton", question_id: "go", props: { label: "Continue", ...(dyn ? { dyn } : {}) } });
 export interface Setup { headline: string; parts: Obj[]; pick?: string; live?: boolean; straight?: boolean }
-export const DETAILS: Setup = { headline: DETAILS_TITLE, parts: [headline({ props: { text: DETAILS_TITLE } }), go()] };
-export const SUPPER: Setup = { headline: SUPPER_TITLE, parts: [headline({ props: { text: SUPPER_OWN } }), { type: "QuestionSubheadline", question_id: "sub", props: { text: SUPPER_SUB } }, go()] };
+const LINE: Obj = { type: "TextBlock", question_id: "line", props: { role: "body", text: "Details text" } };
+const NICK: Obj = { type: "FreeTextQuestion", question_id: "q_nick", question_key: "nick", internal_field: "nickname", answer_type: "string", required: false, props: { label: "Nickname" } };
+export const DETAILS: Setup = { headline: DETAILS_TITLE, parts: [headline({ props: { text: DETAILS_TITLE } }), LINE, NICK, go()] };
+export const SUPPER: Setup = { headline: SUPPER_TITLE, parts: [headline({ props: { text: SUPPER_OWN } }), { type: "Subheadline", question_id: "sub", props: { text: SUPPER_SUB } }, LINE, NICK, go()] };
 
 export interface World { p: Tab; id: string; row(): Obj; reopen(): Promise<void>; close(): Promise<void> }
 export async function world(width: number, setup: Setup): Promise<World> {
-  const s = await openStage({ runtimeAssets: true });
+  const s = await openStage({ runtimeAssets: true, seedOffers: false, usVisitor: true, ordinaryBrowser: true, hasTouch: width === 390 });
   try {
-    const first = await s.section("Start", [{ type: "TextBlock", question_id: "hello", props: { role: "body", text: "Hello" } }, go()]);
-    const id = await s.section("Details", setup.straight ? [go()] : setup.parts, { headline_text: setup.headline });
-    const spring = await s.funnel("Spring", first, [id]);
+    const life = { vertical: "life" }, first = await s.section("Welcome", [{ type: "TextBlock", question_id: "hello", props: { role: "body", text: "Hello" } }, go()], life);
+    const id = await s.section("Details", setup.straight ? [go()] : setup.parts, { ...life, headline_text: setup.headline });
+    const spring = await s.send("POST", "/quotes", { quote_name: "Spring", activity: "quote_funnel", verticals: ["life"], status: "draft" }), quote = String(spring.public_id), shared = `/quotes/${quote}/shared-page`;
+    if (!(await s.send("GET", shared)).shared_page) await s.send("POST", shared, {});
+    await s.send("PUT", shared, { slots: [{ kind: "fixed", section_id: first }] });
+    await s.pages(spring.funnels[0].variants[0].public_id, [id]);
     if (setup.straight) s.db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?").run(JSON.stringify({ components: setup.parts }), id);
-    if (setup.live) s.link("harbor", spring.id, "spring");
+    if (setup.live) s.link("harbor", quote, "spring");
     const p = await s.open(width, width === 390 ? 844 : 900);
     const reopen = async () => { await p.goto(`${editSection(id)}?q=${setup.pick ?? "title"}`); await ready(p); };
     await reopen();
