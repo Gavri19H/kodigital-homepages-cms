@@ -1257,6 +1257,8 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-card .builder-pop{position:absolute;inset:calc(100% + 4px) 0 auto;width:auto;max-height:none;gap:0;padding:4px;border:1px solid #D6DDE8;border-radius:8px}
 [data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-card .builder-pop[hidden]{display:none}
 [data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-card .builder-pop.up{inset:auto 0 calc(100% + 4px)}
+/* One column: the rules are as high as their cards and clip what hangs out, so the menu takes its own room. */
+@media(max-width:960px){[data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-card .builder-pop{position:static;margin-top:4px}}
 [data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-card .builder-pop .lg-qr-act{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:0;margin:0;padding:4px 7px;border:0;border-radius:6px;background:none;color:var(--a-ink);font:400 11.5px/1.45 var(--a-font);text-align:left;cursor:pointer}
 [data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-card .builder-pop .lg-qr-act:hover{background:var(--a-tint)}
 [data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-card .builder-pop .lg-qr-act.del{color:#C0392B}
