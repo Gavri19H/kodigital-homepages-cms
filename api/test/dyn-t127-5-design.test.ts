@@ -3,7 +3,7 @@
 import { afterAll, describe, it } from "vitest";
 import { breakIt, judge, labels, noteBreak, picture, twice, type Region } from "./helpers/cms-design";
 import { canvas, visitor } from "./helpers/dyn-t125-page";
-import { LONG_NAME, clean, control, enter, go, js, openFolds, openSettings, openStep, progressStyle, put, press, scan, startWorld, unfold, type World } from "./helpers/dyn-t127-page";
+import { LONG_NAME, clean, control, enter, go, js, openFolds, openSettings, openStep, progressStyle, put, press, scan, startWorld, unfold, type World, openTab, until } from "./helpers/dyn-t127-page";
 
 const LONG_STEP = "Your household and your plan for winter".padEnd(40, "s");
 const RULES = ["Layout", "Canvas", "One place", "Words", "Controls", "Look", "Minimal", "Phone and computer"] as const;
@@ -13,7 +13,7 @@ const SCREENS: Screen[] = [
   { name: "tpl-background", at: "Layout Background", fits: true }, { name: "tpl-header", at: "Layout Logo", fits: true }, { name: "tpl-extras", at: "Layout Logo", do: w => unfold(w.page, /tagline|secure badge/i) },
   { name: "tpl-buttons", at: "Layout Phone / URL", fits: true }, { name: "tpl-disclosure", at: "Layout Disclosure", fits: true, do: w => on(w, /disclosure/i) }, { name: "tpl-text", at: "Layout Free text", fits: true },
   { name: "tpl-logos", at: "Layout Brand logos", fits: true, do: w => on(w, /logos|show/i) }, { name: "tpl-images", at: "Layout Images", fits: true }, { name: "tpl-back", at: "Layout Back button", fits: true },
-  { name: "tpl-style", at: "Layout Progress", fits: true }, { name: "tpl-look", at: "Layout Progress", do: w => unfold(w.page, /^(position|where|align)/i) }, { name: "tpl-steps", at: "Layout Progress", do: async w => { await unfold(w.page, /^(Start|step name)/i); await openStep(w, "Start"); } },
+  { name: "tpl-style", at: "Layout Progress", fits: true }, { name: "tpl-look", at: "Layout Progress", fits: true, do: async w => { await openTab(w.page, "Look"); await until(w.page, () => js<boolean>(w.page, `T125.q("[role=tab][aria-selected=true]", T127.root()).some(e => T125.text(e) === "Look")`), Boolean, 3000); } }, { name: "tpl-steps", at: "Layout Progress", do: async w => { await unfold(w.page, /^(Start|step name)/i); await openStep(w, "Start"); } },
   { name: "tpl-counter", at: "Layout Progress", do: w => progressStyle(w, /^Counter \+ bar/) }, { name: "tpl-footer", at: "Layout Footer", fits: true, do: w => on(w, /footer|show/i) }, { name: "tpl-redirect", at: "Layout Redirect", fits: true },
   { name: "tpl-settings", at: "Settings", fits: true },
 ];
