@@ -4473,12 +4473,12 @@ ${allowFallback ? `  // ---- a rule changed in another window ------------------
     });
   }
   // One request of a rule at a time, from its window or its row. now is the draft of a Save, null for a Delete.
-  // A Delete after a Save without an answer: that Save goes once more, and only when it is saved the Delete, with its revision.
+  // A Delete after a Save without an answer: that Save goes once more, then the Delete with the revision it left. Only a 412 or no answer stops it.
   function changeWindow(mine, now) {
     if (rowBusy[mine.pub]) { return; }
     rowBusy[mine.pub] = true; if (!lateLine) { showTopError(''); } showModalError('');
     var write = now === null && !mine.sent ? sendRule(mine, 'DELETE') : writeRule(mine, now || mine.sent);
-    if (now === null && mine.sent) { write = write.then(function (res) { return res.saved ? sendRule(mine, 'DELETE') : res; }); }
+    if (now === null && mine.sent) { write = write.then(function (res) { return res.saved || (res.refused && res.status !== 412) ? sendRule(mine, 'DELETE') : res; }); }
     write.then(function (res) {
       var open = win === mine;
       delete rowBusy[mine.pub];
