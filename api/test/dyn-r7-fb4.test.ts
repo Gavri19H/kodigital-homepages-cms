@@ -309,31 +309,58 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
     expect(await position.selected()).toEqual(["After the parts"]);
   }, 30000);
 
-  it("WF 05 keeps circle list picture sizes and minimum height after the confirmed live save and reload", async () => {
+  async function walkFitGoals(legacy = false) {
     const choices = ["Lose weight", "Get firm and toned", "Relieve stress", "Lower biological age", "Improve heart health"]
       .map(label => { const value = label.toLowerCase().replaceAll(" ", "_"); return { label, value, analytics_id: value }; });
     const items = Object.fromEntries(choices.map(({ label, value }) => [value, { kind: "picture", media: value + ".png", alt: label }]));
-    const look = { look: "list_circles", no_border: true, shadow: "none", corner_radius: 12, circle_size: 26 };
+    const look = { look: "list_circles", no_border: true, shadow: "none", corner_radius: 12, circle_size: 26,
+      ...(legacy && { min_height: 96 }) };
     const dyn = { answer_order: { order: "as_listed" }, answer_motion: { picked: "tick_draws" }, choice_look: look,
       answer_media: { place: "right", size: "xl", bleed: true, items } };
     const confirm = await walkFitStyle(123, {
       type: "MultiChoiceCardGroup", question_id: "goals", internal_field: "goals", answer_type: "array", required: true, choices,
-      design_overrides: { size: { height: "large" }, columns: 1 }, props: { choice_text: { align: "left", emphasis: "strong" }, dyn },
+      design_overrides: { ...(!legacy && { size: { height: "large" } }), columns: 1 }, props: { choice_text: { align: "left", emphasis: "strong" }, dyn },
     });
-    const values = { "minimum-answer-height": "96", "side-picture-width": "100", "side-picture-height": "92" };
-    const input = (key: string) => control("part-multi-select/style/" + key).locator("input");
-    for (const [key, value] of Object.entries(values)) {
-      const box = await studioControl(input(key)).reveal();
+    const style = "part-multi-select/style/";
+    const height = page.locator(`[data-look-preset="${style}answer-height"]`);
+    const picture = (side: "width" | "height") => control(style + "side-picture-" + side).locator("input");
+    return { confirm, dyn, height, picture };
+  }
+
+  it("WF 05 keeps circle list picture sizes and minimum height after the confirmed live save and reload", async () => {
+    const { confirm, dyn, height, picture } = await walkFitGoals();
+    // Picking the pixel unit exposes the empty exact box beside the height presets.
+    const dimension = height.locator("[data-look-input]");
+    await studioControl(dimension).pick("px");
+    const exact = dimension.locator('input[type="number"]');
+    const fields = [[exact, "96"], [picture("width"), "100"], [picture("height"), "92"]] as const;
+    for (const [field, value] of fields) {
+      const box = await studioControl(field).reveal();
       expect(await box.inputValue()).toBe("");
       await box.fill(value);
       await box.press("Tab");
     }
     const saved = await confirm();
-    expect(saved.props?.dyn).toEqual({ ...dyn, choice_look: { ...look, min_height: 96, picture_width: 100, picture_height: 92 } });
-    for (const [key, value] of Object.entries(values)) {
-      const box = await studioControl(input(key)).reveal();
+    expect(saved.look?.answer_card).toEqual({ "size.height": "96px", "size.min_height": 0 });
+    expect(saved.design_overrides?.size?.height).toBeUndefined();
+    expect(saved.props?.dyn).toEqual({ ...dyn, choice_look: { ...dyn.choice_look, picture_width: 100, picture_height: 92 } });
+    for (const [field, value] of fields) {
+      const box = await studioControl(field).reveal();
       expect(await box.inputValue()).toBe(value);
     }
+  }, 30000);
+
+  it("WF 05 shows and keeps a stored Walk-fit minimum height through a picture edit and reload", async () => {
+    const { confirm, dyn, height, picture } = await walkFitGoals(true);
+    const minimum = height.locator('[data-insp-control$="/minimum-answer-height"][data-part-shortcut="original"] input[type="number"]');
+    await studioControl(minimum).reveal();
+    expect(await minimum.inputValue()).toBe("96");
+    await studioControl(picture("width")).fill("100");
+    const saved = await confirm();
+    expect(saved.props?.dyn).toEqual({ ...dyn, choice_look: { ...dyn.choice_look, min_height: 96, picture_width: 100 } });
+    expect(saved.look?.answer_card).toBeUndefined();
+    await studioControl(minimum).reveal();
+    expect(await minimum.inputValue()).toBe("96");
   }, 30000);
 
   it.each(["palette", "group"])("shows the live Walk P1 Card confirmation from %s", async source => {
