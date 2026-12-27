@@ -8538,7 +8538,7 @@ ${inspectorHost ? `  // saveFetch for a press on Status: without a sure answer o
         if (!body) throw new Error();
         return reply;
       });
-    }).catch(function () { throw new Error('Save not confirmed. Try again.'); });
+    });
   }
 
 ` : ""}  function patchPublishStatus(status${inspectorHost ? ", pressed" : ""}) {
@@ -8798,6 +8798,7 @@ ${inspectorHost ? `              // A site refused before keeps its old tag unti
 ${inspectorHost ? `    // Only a person's press speaks, not the check that calls again. A second press of the running status is silent.
     var busyWords = 'Not changed. Another save was still running.';
     if (publishBusy && pressed && target !== publishPressed) {
+      var later = setInterval(function () { if (!publishBusy) { clearInterval(later); choosePublishStatus(target); } }, 50);
       showMsg('lg-quote-error', busyWords + ' Press ' + target.charAt(0).toUpperCase() + target.slice(1) + ' again.');
     }
     // Only the busy message expires on the next accepted press.
