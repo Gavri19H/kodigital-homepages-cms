@@ -332,16 +332,18 @@ async function refusedDrag(v: Visit) {
   equal(await lib.count(),1,"library stays open");
   await noWrites(v);
 
-  await styleBreak(p,"Look",where+" framed refusal",alerts,{border:"1px solid red"},async () => {
+  const refusalLook = async () => {
     const style = await alerts.evaluate((e:any) => {
       const s = e.ownerDocument.defaultView.getComputedStyle(e);
       return {colour:s.color,size:s.fontSize,weight:s.fontWeight,height:parseFloat(s.lineHeight),
-        ground:s.backgroundColor,image:s.backgroundImage,border:s.borderWidth,outline:s.outlineWidth,shadow:s.boxShadow};
+        ground:s.backgroundColor,image:s.backgroundImage,border:s.borderWidth,outline:s.outlineWidth,outlineStyle:s.outlineStyle,shadow:s.boxShadow};
     });
     check(style.colour === "rgb(192, 57, 43)" && style.size === "11.5px" && style.weight === "600" &&
       Math.abs(style.height-11.5*1.45)<0.01 && style.ground === "rgba(0, 0, 0, 0)" && style.image === "none" &&
-      style.border === "0px" && style.outline === "0px" && style.shadow === "none","Look "+where+" refusal",style);
-  });
+      style.border === "0px" && (style.outlineStyle === "none" || style.outline === "0px") && style.shadow === "none","Look "+where+" refusal",style);
+  };
+  await styleBreak(p,"Look",where+" framed refusal",alerts,{border:"1px solid red"},refusalLook);
+  await styleBreak(p,"Look",where+" outlined refusal",alerts,{outline:"1px solid red"},refusalLook);
   await styleBreak(p,"Phone and computer",where+" refusal off screen",alerts,{position:"relative",top:"150vh"},async () => {
     const view = await alerts.evaluate((e:any) => {
       const doc = e.ownerDocument, w = doc.defaultView, range = doc.createRange();

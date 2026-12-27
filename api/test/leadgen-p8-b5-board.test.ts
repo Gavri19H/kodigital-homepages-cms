@@ -1132,37 +1132,44 @@ describeDb("P8 B5 — funnels side by side, and every column reachable by drag /
     });
   }
 
-  it("P8-2 MINOR-1: dragEndAt's '!f' branch (a resolved board target whose funnel is unknown) clears the one-shot click guard rather than leaving it stuck armed -- the third and last un-cleared no-reload path in this class (saveFunnel's and saveSharedSlots' own clears, above, are the other two)", () => {
-    const island = boardIsland(HTML);
-    const src = [
-      sliceIslandVar(island, "DROP_OUTSIDE_MESSAGE"),
-      sliceIslandVar(island, "DROP_UNRESOLVED_MESSAGE"),
-      sliceIslandFunction(island, "dropTargetUnder"),
-      sliceIslandFunction(island, "releaseOverLibCard"),
-      sliceIslandFunction(island, "clickWillReachLibCard"),
-      sliceIslandFunction(island, "dragEndAt"),
-      "__capture(dragEndAt);",
-    ].join("\n");
-    const libEl = colStub({ "data-section-public-id": SECTION_PUB });
-    const unknownCol = colStub({ "data-funnel-public-id": "unknown-funnel" });
-    const ctx: Record<string, unknown> = {
-      ...SANDBOX_BUILTINS,
-      // Pre-armed as if a PRIOR release had left it set -- this proves the
-      // branch itself clears the flag, not merely that this call never sets
-      // it (armLibClickGuard is structurally false here: it can only be true
-      // when dropTargetUnder found no target, and this scenario's target
-      // DID resolve, to a funnel column dropTargetUnder read as valid).
-      suppressNextLibClick: true,
-      drag: { kind: "lib", el: libEl, moved: true },
-      document: { elementFromPoint: () => colStub({}, { "[data-funnel-col]": unknownCol }) },
-      endDrag: () => undefined,
-      showInlineErr: () => undefined,
-      funnelByPublic: () => null,
-      addSectionToShared: () => undefined,
-      addSectionToFunnelPage: () => undefined,
-      __capture: (fn: (x: number, y: number) => void) => fn(900, 500),
-    };
-    runInNewContext(src, ctx);
-    expect(ctx["suppressNextLibClick"], "FAIL-BEFORE true (stuck) / PASS-AFTER false: the !f path clears the guard").toBe(false);
+  it("P8-2 MINOR-1: dragEndAt's '!f' branch (a resolved board target whose funnel is unknown) clears the one-shot click guard rather than leaving it stuck armed -- the third and last un-cleared no-reload path in this class (saveFunnel's and saveSharedSlots' own clears, above, are the other two)", async () => {
+    const { QUOTE_EDITOR_SCRIPT, QUOTE_EDITOR_SCRIPT_V2 } = await import("../src/admin/leadgen/quotes-tabs/funnel");
+    for (const [editor, island, expected] of [
+      ["older editor", QUOTE_EDITOR_SCRIPT, "Dropped outside a funnel — drop a section on a funnel column, or on the shared first page above the board."],
+      ["newer editor", QUOTE_EDITOR_SCRIPT_V2, "Not moved. Reload the page."],
+    ] as const) {
+      const refusals: string[] = [];
+      const src = [
+        sliceIslandVar(island, "DROP_OUTSIDE_MESSAGE"),
+        sliceIslandVar(island, "DROP_UNRESOLVED_MESSAGE"),
+        sliceIslandFunction(island, "dropTargetUnder"),
+        sliceIslandFunction(island, "releaseOverLibCard"),
+        sliceIslandFunction(island, "clickWillReachLibCard"),
+        sliceIslandFunction(island, "dragEndAt"),
+        "__capture(dragEndAt);",
+      ].join("\n");
+      const libEl = colStub({ "data-section-public-id": SECTION_PUB });
+      const unknownCol = colStub({ "data-funnel-public-id": "unknown-funnel" });
+      const ctx: Record<string, unknown> = {
+        ...SANDBOX_BUILTINS,
+        // Pre-armed as if a PRIOR release had left it set -- this proves the
+        // branch itself clears the flag, not merely that this call never sets
+        // it (armLibClickGuard is structurally false here: it can only be true
+        // when dropTargetUnder found no target, and this scenario's target
+        // DID resolve, to a funnel column dropTargetUnder read as valid).
+        suppressNextLibClick: true,
+        drag: { kind: "lib", el: libEl, moved: true },
+        document: { elementFromPoint: () => colStub({}, { "[data-funnel-col]": unknownCol }) },
+        endDrag: () => undefined,
+        showInlineErr: (_el: unknown, msg: string) => { refusals.push(msg); },
+        funnelByPublic: () => null,
+        addSectionToShared: () => undefined,
+        addSectionToFunnelPage: () => undefined,
+        __capture: (fn: (x: number, y: number) => void) => fn(900, 500),
+      };
+      runInNewContext(src, ctx);
+      expect(ctx["suppressNextLibClick"], "FAIL-BEFORE true (stuck) / PASS-AFTER false: the !f path clears the guard").toBe(false);
+      expect(refusals, editor + " unknown funnel refusal: " + JSON.stringify(refusals)).toEqual([expected]);
+    }
   });
 });
