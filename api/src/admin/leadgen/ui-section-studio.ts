@@ -6373,6 +6373,34 @@ ${ENGINE_WAY_SCRIPT}
     if (/"(button_look|hidden_typing|Checkout|Visual|Rating)"/.test(JSON.stringify(state.content)) ||
         JSON.stringify(canvasFrameContext()) !== canvasFrameKey) redrawCanvasDraft();
   };
+  // The edit canvas and the visitor drawing behind it (studio/preview.ts) can each fail.
+  // They share one message at the canvas; its Retry asks again for each one that failed.
+  var failedDrawings = {};
+  function drawingFailed(which, again) {
+    failedDrawings[which] = again;
+    if (document.querySelector('[data-studio-canvas-preview-error]')) { return; }
+    var el = document.createElement('div');
+    el.className = 'studio-preview-controls';
+    el.setAttribute('data-studio-canvas-preview-error', '');
+    el.setAttribute('role', 'alert');
+    el.appendChild(document.createElement('span')).textContent = 'Preview failed to update';
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = 'Retry';
+    btn.addEventListener('click', function () {
+      Object.keys(failedDrawings).forEach(function (key) { failedDrawings[key](); });
+    });
+    el.appendChild(btn);
+    var controls = document.querySelector('.studio-preview-controls');
+    controls.parentNode.insertBefore(el, controls);
+  }
+  function drawingArrived(which) {
+    delete failedDrawings[which];
+    var el = document.querySelector('[data-studio-canvas-preview-error]');
+    if (el && !Object.keys(failedDrawings).length) { el.remove(); }
+  }
+  inspectorApi.studio.drawingFailed = drawingFailed;
+  inspectorApi.studio.drawingArrived = drawingArrived;
   inspectorApi.studio.on('change', redrawCanvasDraft);
   var canvasDesignSel = document.getElementById('lg-preview-design');
   if (canvasDesignSel) { canvasDesignSel.addEventListener('change', redrawCanvasDraft); }
@@ -10015,7 +10043,12 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
   // renderCanvasNow the debounced re-render already calls; the next success
   // (or this function itself, called again) clears any prior banner first —
   // never two stacked, never a stale one outliving its cause.
-  function hideCanvasPreviewError() {
+${inspector ? `  function hideCanvasPreviewError() { drawingArrived('canvas'); }
+  function showCanvasPreviewError() {
+    // A retry counts as a newer drawing, so an older one that fails after it is no failure.
+    drawingFailed('canvas', function () { canvasModelRev += 1; renderCanvasNow(); });
+  }
+` : `  function hideCanvasPreviewError() {
     var el = document.querySelector('[data-studio-canvas-preview-error]');
     if (el && el.parentNode) { el.parentNode.removeChild(el); }
   }
@@ -10034,7 +10067,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     var stack = typeof noticeStack !== 'undefined' ? noticeStack() : document.body;
     stack.insertBefore(el, stack.firstChild);
   }
-  function updateCanvasEmpty() {
+`}  function updateCanvasEmpty() {
     var empty = document.querySelector('[data-studio-canvas-empty]');
     if (empty) { empty.hidden = state.content.components.length > 0; }
   }

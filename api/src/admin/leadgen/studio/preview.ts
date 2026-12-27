@@ -99,6 +99,7 @@ export const module = {
   </div>`,
   css: `.studio-preview-controls,.studio-preview-device{display:flex;align-items:center;flex-wrap:wrap;gap:${STUDIO_CHIP_LAYOUT.rowGap}px;min-width:0;max-width:100%;box-sizing:border-box}
     .studio-preview-controls:has([data-preview-retry][hidden]){position:absolute;height:1px;width:1px;overflow:hidden;clip-path:inset(50%)}
+    [data-studio-canvas-preview-error]+.studio-preview-controls{display:none}
     .studio-root #lg-studio-canvas{overflow-x:clip;overflow-y:visible}
     .studio-root #lg-studio-canvas:not([hidden]){display:flow-root}
     .studio-root #lg-studio-canvas-frame{position:relative;left:50%;max-width:none;margin:0;transform:translateX(-50%);transform-origin:top center}
@@ -810,6 +811,7 @@ export const module = {
       status.textContent = value;
       status.setAttribute('title', value);
       retry.hidden = !failed;
+      if (studio.drawingArrived) studio.drawingArrived('preview');
     }
     function remember() {
       try { window.localStorage.setItem(storageKey, JSON.stringify(pick)); } catch (e) {}
@@ -929,7 +931,7 @@ export const module = {
         var warning = [catalogueWarning, detailWarning, screenWarning].filter(Boolean).join(' ');
         message(warning, !!warning);
       }).catch(function () {
-        if (version === renderVersion) message('Could not load the preview.', true);
+        if (version === renderVersion && studio.drawingFailed) studio.drawingFailed('preview', function () { refresh(0); });
       });
     }
     function refresh(delay) {
