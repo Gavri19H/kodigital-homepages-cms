@@ -7395,8 +7395,9 @@ async function readSiteQuotesForSite(db: D1Database, siteId: string): Promise<Le
 }
 
 // One site's switch, address and raw overrides: what a Save replaces together. A site without a row is null.
-function activationRecord(row: Pick<LeadgenSiteQuoteRow, "enabled" | "slug" | "settings_overrides_json"> | null): string | null {
-  return row && JSON.stringify([row.enabled, row.slug, row.settings_overrides_json]);
+// Off, its date counts too: a Save begun before a switch-off never fits again. On, it doesn't: a new logo moves that date.
+function activationRecord(row: Pick<LeadgenSiteQuoteRow, "enabled" | "slug" | "settings_overrides_json" | "updated_at"> | null): string | null {
+  return row && JSON.stringify([row.enabled, row.slug, row.settings_overrides_json, ...(row.enabled ? [] : [row.updated_at])]);
 }
 
 function previewUrl(domain: string | null, slug: string | null): string {
@@ -7413,7 +7414,7 @@ export async function quoteActivationHandler(c: AdminContext): Promise<Response>
   // tenant-host preview URL.
   const result = await c.env.DB.prepare(
     `SELECT s.id AS site_id, s.name AS site_name, s.domain AS domain,
-            sq.id AS sq_id, sq.enabled AS enabled, sq.slug AS slug, sq.settings_overrides_json AS settings_overrides_json
+            sq.id AS sq_id, sq.enabled AS enabled, sq.slug AS slug, sq.settings_overrides_json AS settings_overrides_json, sq.updated_at AS updated_at
      FROM sites s
      LEFT JOIN leadgen_site_quotes sq ON sq.site_id = s.id AND sq.quote_id = ?
      ORDER BY s.id ASC`,
@@ -7421,7 +7422,7 @@ export async function quoteActivationHandler(c: AdminContext): Promise<Response>
     .bind(quote.id)
     .all<{
       site_id: string; site_name: string; domain: string | null;
-      sq_id: number | null; enabled: number | null; slug: string | null; settings_overrides_json: string | null;
+      sq_id: number | null; enabled: number | null; slug: string | null; settings_overrides_json: string | null; updated_at: number | null;
     }>();
 
   const sites = await Promise.all((result.results ?? []).map(async (r) => ({
@@ -7434,7 +7435,7 @@ export async function quoteActivationHandler(c: AdminContext): Promise<Response>
     settings_overrides_json: parseJsonColumn(r.settings_overrides_json),
     preview_url: previewUrl(r.domain, r.slug),
     etag: await recordTag(activationRecord(r.sq_id === null ? null
-      : { enabled: r.enabled ?? 0, slug: r.slug, settings_overrides_json: r.settings_overrides_json })),
+      : { enabled: r.enabled ?? 0, slug: r.slug, settings_overrides_json: r.settings_overrides_json, updated_at: r.updated_at ?? 0 })),
   })));
 
   // R5 (05 §5.2 — additive): the quote-level activation preflight verdict the
@@ -9429,11 +9430,11 @@ export async function putActivationHandler(c: AdminContext): Promise<Response> {
     : await c.env.DB.prepare(
       // The date moves only for a link that is on before or after: publishStateOf reads "was on once" from it.
       `UPDATE leadgen_site_quotes SET enabled = ?1, slug = ?2, settings_overrides_json = ?3,
-         updated_at = CASE WHEN enabled = 1 OR ?1 = 1 THEN unixepoch() ELSE updated_at END
-       WHERE id = ?4${guarded ? " AND enabled = ?5 AND slug IS ?6 AND settings_overrides_json IS ?7" : ""} RETURNING *`,
+         updated_at = CASE WHEN enabled = 1 OR ?1 = 1 THEN MAX(updated_at + 1, unixepoch()) ELSE updated_at END
+       WHERE id = ?4${guarded ? " AND enabled = ?5 AND slug IS ?6 AND settings_overrides_json IS ?7 AND (enabled = 1 OR updated_at = ?8)" : ""} RETURNING *`,
     )
       .bind(enabled ? 1 : 0, slug, overrides, existingForQuote.id, ...(guarded
-        ? [existingForQuote.enabled, existingForQuote.slug, existingForQuote.settings_overrides_json] : []))
+        ? [existingForQuote.enabled, existingForQuote.slug, existingForQuote.settings_overrides_json, existingForQuote.updated_at] : []))
       .first<LeadgenSiteQuoteRow>();
   if (!row) return staleRecord(c);
 
@@ -9465,17 +9466,27 @@ export async function deleteActivationHandler(c: AdminContext): Promise<Response
   )
     .bind(siteId, quote.id)
     .first<LeadgenSiteQuoteRow>();
-  if (!existing) return c.json({ error: "Not Found" }, 404);
-  const switched = await c.env.DB.prepare("UPDATE leadgen_site_quotes SET enabled = 0, updated_at = unixepoch() WHERE id = ? AND enabled = 1 RETURNING *")
-    .bind(existing.id)
-    .first<LeadgenSiteQuoteRow>();
+  // The date moves even for a link that is off already, and a site without a row gets one: a Save still on its way no
+  // longer fits. A link that was never on moves created_at along: publishStateOf reads "was on once" from the two.
+  const off = `enabled = 0, updated_at = MAX(updated_at + 1, unixepoch()),
+    created_at = CASE WHEN enabled = 0 AND updated_at <= created_at THEN MAX(updated_at + 1, unixepoch()) ELSE created_at END`;
+  const switched = await c.env.DB.prepare(`UPDATE leadgen_site_quotes SET ${off} WHERE site_id = ? AND quote_id = ? RETURNING *`)
+    .bind(siteId, quote.id)
+    .first<LeadgenSiteQuoteRow>() ??
+    await c.env.DB.prepare(
+      `INSERT INTO leadgen_site_quotes (site_id, quote_id, enabled) SELECT id, ?, 0 FROM sites WHERE id = ?
+       ON CONFLICT(site_id, quote_id) DO UPDATE SET ${off} RETURNING *`,
+    )
+      .bind(quote.id, siteId)
+      .first<LeadgenSiteQuoteRow>();
+  if (!switched) return c.json({ error: "Not Found" }, 404);
   // §28: deactivation changes whether the slug serves — the cached shell would
   // otherwise linger until TTL. Purge the previously live quote on this site.
   await invalidateOnQuoteActivation(c.env, siteId, quote.public_id, executionContext(c));
   // Always turned off. A new tag only for a window that knew the rest of the row: an older one stays refused at Save.
-  const off = activationRecord({ ...existing, enabled: 0 });
-  if (await guardRecord(c, activationRecord(existing)) === true && activationRecord(switched ?? existing) === off) {
-    c.header("ETag", await recordTag(off));
+  if (await guardRecord(c, activationRecord(existing)) === true && switched.slug === (existing?.slug ?? null) &&
+    switched.settings_overrides_json === (existing?.settings_overrides_json ?? null)) {
+    c.header("ETag", await recordTag(activationRecord(switched)));
   }
   return c.json({ ok: true, site_id: siteId, quote_id: quote.public_id, enabled: false });
 }
