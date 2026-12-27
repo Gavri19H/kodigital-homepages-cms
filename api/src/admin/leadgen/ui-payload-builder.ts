@@ -4871,6 +4871,12 @@ ${builder ? `  // The version this page has read. Save a new version sends it ba
   var ELSEWHERE = '${CHANGED_ELSEWHERE}';
   var versionTag = root.getAttribute('data-version-tag') || '';
   var versionBusy = null; // open until the request before is answered, at the latest after SAVE_TIMEOUT_MS
+  var storing = false; // a version with these fields is on its way: Save a new version is off
+  function setStoring(on) {
+    storing = on;
+    var button = document.querySelector('[data-insp-control="scr-lead-offer/what-it-sends/save"] [data-insp-action]');
+    if (button) { button.disabled = on; }
+  }
   function postVersion(path, body, guarded) {
     if (versionBusy) { return versionBusy.then(function () { return postVersion(path, body, guarded); }); }
     var headers = { 'Accept': 'application/json', 'Content-Type': 'application/json' };
@@ -4882,10 +4888,12 @@ ${builder ? `  // The version this page has read. Save a new version sends it ba
       window.clearTimeout(timer);
       versionTag = tag;
       versionBusy = null;
+      if (storing) { setStoring(false); }
       free();
       free = null;
     }
     var timer = window.setTimeout(function () { over(''); }, SAVE_TIMEOUT_MS);
+    if (path === '/payload-schemas') { setStoring(true); }
     return new Promise(function (resolve) {
       resolve(fetch(apiBase + path, { method: 'POST', credentials: 'same-origin', headers: headers, body: text }));
     }).then(function (r) {
@@ -4978,7 +4986,7 @@ ${builder ? "      if (res.status === 412) { finish(false, ELSEWHERE); return; }
     });
   }
   if (saveBtn && builderActive) {
-    saveBtn.addEventListener('click', function () { saveSchemaVersion(${builder ? "saidUnderButtons" : "null"}); });
+    saveBtn.addEventListener('click', function () { ${builder ? "if (storing) { return; } " : ""}saveSchemaVersion(${builder ? "saidUnderButtons" : "null"}); });
   }
   // The bridge the offer editor's Save uses: it saves the payload tree too, and
   // only reloads once this has landed (ui-offers.ts). One visible Save, one

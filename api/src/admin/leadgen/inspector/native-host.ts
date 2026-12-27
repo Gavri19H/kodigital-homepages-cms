@@ -566,6 +566,11 @@ function nativeAfterHostScript(page: NativePage): string {
   });
   var canSave = inspector.canSave;
   inspector.canSave = function () { return offersChanged() || legacyDirty || (canSave ? canSave() : false); };
+  // Typing is compared one turn later, so it is compared here first.
+  if (formSelector === '#lg-editor-form') window.addEventListener('beforeunload', function (event) {
+    legacyCheck();
+    if (inspector.canSave()) { event.preventDefault(); event.returnValue = ''; }
+  });
   function legacySave() {
     if (formSelector === '#lg-editor-form') return document.getElementById('lg-editor-save');
     if (formSelector === '#lg-a-fieldmap') return document.getElementById('lg-a-banner-save');
