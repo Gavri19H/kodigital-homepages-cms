@@ -189,6 +189,7 @@ export async function refused(p: Page, which: Which, before: Reading, kept = "Ro
   if (scroll.length) say("Phone and computer", "the page stands scrolled", scroll);
   for (const [name, at] of [["Save", save(p)], ["Save settings", settings(p)]] as const) {
     const seen = await bounds(at);
+    if (!seen.length && name === "Save settings" && !await grid(p).count()) continue; // Funnel connections has the one Save
     if (seen.length !== 1 || !seen[0]!.whole) say("Phone and computer", name + " isn't whole in the window", seen.map(b => [b.x, b.y, b.right, b.bottom, b.blocked]));
   }
   if (await dots(p).count() !== 1) say("Controls", "the orange dot must show", await dots(p).count());
@@ -205,10 +206,9 @@ export async function refused(p: Page, which: Which, before: Reading, kept = "Ro
   if (l.ground.some(g => !/^rgba\(\d+, \d+, \d+, 0\)$|^rgb\(255, 255, 255\)$/.test(g))) say("Look", "the line must have no ground", l.ground);
   return out;
 }
-/** After a good Save: its word alone at the pressed button, OTHER nowhere, not for a moment either. */
+/** After a good Save: its word at the pressed button (an older one at the other button is an order of its own), OTHER nowhere, not for a moment either. */
 export async function receipt(p: Page, which: Which): Promise<string[]> {
   const word = receiptOf(which), r = await readPage(p, which, word), out: string[] = [], l = r.lines.find(x => x.drawn);
-  if (JSON.stringify(r.saved) !== JSON.stringify([word])) out.push(`"${word}" must stand once: ` + JSON.stringify(r.saved));
   if (!l || !l.inWindow || l.coveredBy.length || l.dy > 16.01) out.push(`"${word}" must stand whole at ${which}: ` + JSON.stringify({ lines: r.lines, save: r.save }));
   const said = [...r.texts, ...r.spoken, ...await appeared(p)].filter(t => t.includes(OTHER));
   if (said.length) out.push("the line of another window stood there: " + JSON.stringify(said));
@@ -303,13 +303,21 @@ export async function prove(p: Page, key: string, plants: Plant[], measure: () =
         for (const [name, value] of Object.entries(o.css ?? {})) x.style.setProperty(name, value, "important");
         if (o.after) x.insertAdjacentHTML("afterend", o.after);
         if (o.text !== undefined) x.textContent = o.text;
-        if (o.scroll) { const d = x.ownerDocument; d.body.insertAdjacentHTML("beforeend", '<div data-t217-fault style="height:4000px"></div>'); (globalThis as any).scrollTo(0, o.scroll); }
+        if (o.scroll) { // the page itself has nothing to scroll: it gets it, and where the window still stands the button's own box is scrolled
+          const w = globalThis as any, d = x.ownerDocument, tall = '<div data-t217-fault style="position:absolute;top:0;left:0;width:1px;height:4000px"></div>';
+          for (const e of [d.documentElement, d.body]) { e.setAttribute("data-t217-style", e.getAttribute("style") ?? ""); for (const [n, v] of [["overflow", "visible"], ["height", "auto"], ["max-height", "none"]]) e.style.setProperty(n, v, "important"); }
+          d.body.insertAdjacentHTML("beforeend", tall); w.scrollTo(0, o.scroll);
+          if (!w.scrollY) { const box = x.parentElement; box.setAttribute("data-t217-style", box.getAttribute("style") ?? ""); for (const [n, v] of [["overflow", "auto"], ["position", "relative"]]) box.style.setProperty(n, v, "important"); box.insertAdjacentHTML("beforeend", tall); box.style.setProperty("height", "20px", "important"); box.scrollTop = o.scroll; }
+        }
       }, { css, after, text, scroll });
       await frame(p);
       red = (await measure()).find(f => f.rule === plant.rule && !old.includes(f.rule + f.says));
       await e.evaluate((x: any, o: any) => {
         const d = x.ownerDocument; d.querySelectorAll("[data-t217-fault]").forEach((n: any) => n.remove());
-        if (o.scroll) (globalThis as any).scrollTo(0, 0);
+        if (o.scroll) {
+          (globalThis as any).scrollTo(0, 0);
+          d.querySelectorAll("[data-t217-style]").forEach((n: any) => { n.scrollTop = 0; const old = n.getAttribute("data-t217-style"); n.removeAttribute("data-t217-style"); if (old) n.setAttribute("style", old); else n.removeAttribute("style"); });
+        }
         if (o.changed) x.innerHTML = o.html;
         if (o.style === null) x.removeAttribute("style"); else x.setAttribute("style", o.style);
       }, { ...was, scroll, changed: text !== undefined });

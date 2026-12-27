@@ -155,7 +155,7 @@ ${inline ? String.raw`${INLINE_PLAN}
       if (!count) input.setAttribute('title', 'No cells to restore. Use + to add a cell.');
       input.addEventListener('click', function () {
         if (!count) {
-          gridStatus.textContent = 'There are no cells to restore for ' + name + '. Use + to add a cell.';
+          gridStatus.textContent = ${inline ? "name + ' has no cells to restore. Use + to add one.'" : "'There are no cells to restore for ' + name + '. Use + to add a cell.'"};
           return;
         }
         ${inline ? `if (opened && save.cellUnsaved()) { gridStatus.textContent = 'Save or cancel the open event first.'; return; }
@@ -785,7 +785,7 @@ ${inline ? String.raw`    if (opened) {
     fillFilter(screen, screens, kept, true);
     var initialScreens = selected(screen);
     if (rules.screens && kept.length < rules.screens.length) {
-      append(screen.parentNode, 'span', 'Custom (kept) \u00b7 Change the screen selection to replace the saved pop-up reference.').className = 'form-help';
+      append(screen.parentNode, 'span', 'Custom (kept) \u00b7 ${inline ? 'Choose a screen to replace it.' : 'Change the screen selection to replace the saved pop-up reference.'}').className = 'form-help';
     }
     var part = named(form, 'parts');
     var readPopups;

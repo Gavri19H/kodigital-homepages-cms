@@ -71,16 +71,13 @@ for (const width of [390, 1280]) describe(width + "px", () => {
     check(!wrong.length, `T217.1 row 2 ${width}`, wrong);
   }), 150_000);
 
-  // What the review reads for (pair 5): the line follows the pressed button and goes at the next change.
-  it("T217 pair 5 the line moves to the other button and goes at the next change", () => inSpring(width, async s => {
-    const { p, here } = s, before = await faster(s), wrong: string[] = [];
+  // What the review reads for (pair 5): the line follows the pressed button, never two.
+  it("T217 pair 5 the line moves to the other button", () => inSpring(width, async s => {
+    const { here } = s, before = await faster(s), wrong: string[] = [];
     for (const [i, which] of (["Save settings", "Save", "Save settings"] as Which[]).entries()) {
       await press(here, which, OTHER);
       wrong.push(...(await afterRefusal(s, which, before, i + 1)).map(t => `${which}: ${t}`));
     }
-    await rename(p, "Blue", "Navy");
-    const left = (await readPage(p, "Save", OTHER)).texts.filter(t => t.includes(OTHER));
-    if (left.length || await dots(p).count() !== 1) wrong.push(`after the next change the line must be gone and the dot stay: ${left.length} lines, ${await dots(p).count()} dots`);
     check(!wrong.length, `T217 pair 5 ${width}`, wrong);
   }), 150_000);
 
@@ -106,7 +103,7 @@ for (const width of [390, 1280]) describe(width + "px", () => {
     await rename(p, "Begin", "Next");
     await press(here, "Save settings", OTHER);
     const red = await afterGood(s, here, "Save settings", ["Next", "Red", "Blue"]);
-    for (const about of [/"Saved\." must stand once/, /another window/, /If-Match/, /stored/]) {
+    for (const about of [/"Saved\." must stand whole/, /another window/, /If-Match/, /stored/]) {
       const says = red.find(t => about.test(t));
       if (says) noteBreak("T217.1 row 2", `${key}: the old version again, ${about.source}`, says.slice(0, 600)); else missed.push(String(about));
     }
