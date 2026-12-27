@@ -11,7 +11,7 @@ export const TABLE: Record<string, readonly Setting[]> = {
   "Header and logo": [
     ["Show the header", p("header_row.box.visible"), 0], ["Which logo", p("header.logo_source"), 3], ["Logo size", /(^|\.)(header_logo\.place\.variant|header\.logo_size)$/, 3], ["Logo size on phones", /(header_logo\.place\.variant@phone|mobile\.logo_size)$/, 4], ["Row height", /header\.row_height_px$|header_row\.size\.[^.]+$/, 0, /height/i], ["Alignment", p("header_row.place.content_align"), 3],
     ["Brand name", p("header_name.box.visible"), 0], ["The brand name's words", null, 0, /name|words/i, /text/], ["Stays on top", p("header.sticky"), 0], ["Background", p("header_row.box.fill.colour"), 14], ["Tagline", p("header.tagline_source"), 0], ["Own tagline", p("header.tagline"), 0], ["Secure badge", p("header_badge.box.visible"), 0], ["Badge text", p("header.secure_badge.text"), 0],
-    ["Header call button", p("header.cta.enabled"), 0], ["Its label", p("header.cta.label"), 0], ["Its phone number", p("header.cta.tel"), 0], ["Its link", p("header.cta.href"), 0], ["Disclosure link in the header", p("header.disclosure_link"), 0],
+    ["Header call button", p("header.cta.enabled"), 0], /* its label, number and link need each other: a case of their own in dyn-t127-4-kept */ ["Disclosure link in the header", p("header.disclosure_link"), 0],
   ],
   Progress: [
     ["Style", p("progress.style"), 8], ["Marker", p("progress.icon"), 7], ["First step's name", /(^|\.)steps\.sections\.segments\.\d\.label$/, 0], ["Second step's name", p("steps.sections.segments.1.label"), 0], ["Variable in a step", null, 0, /variable/i], ["Remove a step", null, 0, /^remove/i], ["Add a step", null, 0, /^\+? ?add( a)?( step)?$/i],

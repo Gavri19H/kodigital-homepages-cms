@@ -57,6 +57,13 @@ describe("1280px", () => {
     await put(w, await find(w, REDIRECT, /countdown/i, /text/), "Soon there"); await go(w, "Layout Footer"); await save(w); await w.page.waitForTimeout(300);
     expect([await red(w), (await says(w.page)).filter(t => /^Not saved/.test(t))]).toEqual([["Keep {n} in this line. / Countdown line / Redirect"], ["Not saved. Check Redirect."]]);
   }));
+  it("T127.1 row 2, kept: the header's call button: no number is refused at the number; label, number and link are stored and stand after a reload", T, () => inWorld(1280, {}, async w => {
+    const HEAD = ["Settings Header and logo / Header", "Layout Logo"], cta = () => Object.fromEntries(Object.entries(stored(w)).filter(([k]) => /header\.cta\./.test(k)).map(([k, v]) => [k.replace(/.*header\.cta\./, ""), v]));
+    const show = await find(w, HEAD, /^(header call button|show button)$/i, /switch/); if (!show.on) await press(w, show); await openFolds(w.page); const box = async (name: RegExp) => (await scan(w.page)).filter(c => c.kind === "text" && name.test(c.name)).pop()!;
+    await put(w, await box(/^button label$/i), "Call us"); await save(w); await w.page.waitForTimeout(300); expect(await red(w)).toEqual(["Fill this in. / Phone number / Logo"]);
+    await put(w, await box(/^phone number$/i), "2025550123"); await put(w, await box(/^link$/i), "/terms"); await save(w); expect(cta()).toEqual({ enabled: "true", label: '"Call us"', tel: '"2025550123"', href: '"/terms"' });
+    await enter(w); await find(w, HEAD, /^(header call button|show button)$/i, /switch/); await openFolds(w.page); expect([(await box(/^button label$/i)).value, (await box(/^phone number$/i)).value, (await box(/^link$/i)).value]).toEqual(["Call us", "2025550123", "/terms"]);
+  }));
   it("T127.1 a refused setting of the second item in a list is marked in that item", T, () => inWorld(1280, {}, async w => {
     const label = async (n: number) => (await scan(w.page)).filter(c => c.kind === "text" && /^label$/i.test(c.name))[n]!, tel = async (n: number) => (await scan(w.page)).filter(c => c.kind === "text" && /^phone number$/i.test(c.name))[n]!;
     await add(w, ["Layout Phone / URL"], /^\+? ?Add button/i); await put(w, await label(0), "Call us"); await put(w, await tel(0), "2025550123");
