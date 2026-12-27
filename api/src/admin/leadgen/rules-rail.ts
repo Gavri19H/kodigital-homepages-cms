@@ -3,7 +3,7 @@
 // checkpoint and the condition boxes come from there.
 import { escapeHtml } from "../templates/layout";
 import { embedFn } from "./embed-fn";
-import { QR_TARGET_LABEL, QR_UNREACHABLE_LABEL } from "./quote-rule-warnings";
+import { QR_TARGET_LABEL } from "./quote-rule-warnings";
 import { SAVE_FETCH } from "./save-fetch";
 import { confirmEs5 } from "./studio/messages";
 import {
@@ -110,7 +110,7 @@ export function renderScreensRulesRail(raw: QuoteRulesRailData): string {
   const data = { ...raw, answer_fields: named(raw.answer_fields) };
   const blob = {
     ...data, rules: qrSortedRules(data.rules), entry_fields: QR_ENTRY_FIELD_OPTIONS,
-    words: { unreachable: QR_UNREACHABLE_LABEL, target: QR_TARGET_LABEL },
+    words: { unreachable: "Needs a funnel with this question.", target: QR_TARGET_LABEL }, // one line each on a card
   };
   const cards = blob.rules.map((rule) => ruleView(rule, qrConditionChips(rule, data), qrDeriveCheckpoint(rule, data), blob, {}).card).join("");
   return `<div class="lg-qr-rail" id="lg-qr-rail" data-qr-screens data-quote-public-id="${escapeHtml(data.quote_public_id)}">` +
@@ -208,6 +208,7 @@ ${SHARED_WORDS}
     var card = at && cardsEl.contains(at) ? at.closest('[data-qr-card]') : null;
     if (card) { focusOn = { pub: card.getAttribute('data-rule-public-id'), sel: spot(at) }; }
     rules.sort(function (a, b) { return a.priority - b.priority; });
+    var was = openCard(), up = !!was && qs(was, '.builder-pop').classList.contains('up');
     cardsEl.innerHTML = rules.map(function (rule) {
       var pub = rule.public_id;
       return looked(rule, { busy: busy[pub], error: errs[pub] && errs[pub].text, open: pub === openPub }).card;
@@ -215,7 +216,7 @@ ${SHARED_WORDS}
     var said = qs(root, '[data-qr-rail-error]'), words = unread ? UNREAD : railLine;
     said.hidden = !words; txt(said, words);
     if (focusOn && (card || at === document.body || !at)) { focusCard(); }
-    placeMenu();
+    var open = openCard(); if (open && up) { qs(open, '.builder-pop').classList.add('up'); } // where it stood: the page never jumps by itself
   }
   function spot(node) {
     return ['data-qr-edit', 'data-qr-duplicate', 'data-qr-toggle', 'data-qr-delete', 'data-qr-open'].filter(function (attr) { return node.hasAttribute(attr); }).map(function (attr) { return '[' + attr + ']'; })[0] || '[data-qr-open]';
@@ -488,7 +489,7 @@ ${SHARED_WORDS}
     mine.busy = true; setBusy(true);
     write(mine, now).then(function (res) {
       mine.busy = false; rail();
-      if (win !== mine) { reload(); return; } // the board or the window is another one by now
+      if (win !== mine) { if (!res.saved) { railLine = res.refused ? NOT_SAVED : UNSURE; } reload(); return; } // the board or the window is another one by now
       setBusy(false);
       if (res.saved) {
         win.unsure = false; railLine = ''; delete errs[win.id];
