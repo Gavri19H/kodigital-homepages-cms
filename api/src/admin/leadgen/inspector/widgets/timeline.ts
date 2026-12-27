@@ -229,19 +229,20 @@ const script = `
       if (starts.value !== start) starts.value = start;
       label.textContent = start === 'delay' ? 'At' : 'Wait';
     }
-    function store() {
+    // box: the one the person touched. The other can change with it.
+    function store(box) {
       var next = Object.assign({}, tlMotion(node));
       if (start === 'show') delete next.start; else next.start = start;
       if (time === 0) delete next.delay_s; else next.delay_s = time;
       show();
       if (JSON.stringify(next) === JSON.stringify(tlMotion(node) || {})) return;
       writePath(node, 'props.dyn.motion', Object.keys(next).length ? next : undefined);
-      changed();
+      changed(box);
     }
     starts.addEventListener('change', function () {
       start = starts.value;
       if (start === 'show') { time = 0; seconds.value = '0'; }
-      store();
+      store('starts');
     });
     function typed(done) {
       var value = seconds.value.trim() === '' ? NaN : Number(seconds.value);
@@ -253,7 +254,7 @@ const script = `
       if (value === time) return;
       time = value;
       if (start === 'show' && time > 0) start = 'delay';
-      store();
+      store('wait');
     }
     if (immediate) seconds.addEventListener('input', function () { typed(false); });
     seconds.addEventListener('beforeinput', function (event) {

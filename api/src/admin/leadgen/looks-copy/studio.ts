@@ -192,7 +192,10 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       if (!now || id(now) !== id(h) || JSON.stringify(node()) !== seen) continue;
       retrying.delete(id(h));
       if (reply && !left) feedbackKeys.delete(id(h));
-      if (refusedKey) feedbackKeys.set(id(reply && left ? { ...h, edits: left } : h), refusedKey);
+      // A start and its wait go together: the one the person touched is reported, as long as it is among the refused.
+      const touched = isTiming(h) ? feedbackKeys.get(id(h)) : undefined;
+      const blamed = touched && Object.hasOwn(reply && left ? left : h.edits, touched) ? touched : refusedKey;
+      if (blamed) feedbackKeys.set(id(reply && left ? { ...h, edits: left } : h), blamed);
       if (!reply) reasons[id(h)] = message;
       else {
         // The accepted keys now live on the draft node, including Reset.
@@ -453,10 +456,15 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
           if ((now ?? null) !== next) edit(key, next);
         }
       };
-      inspector.partTiming(draft, host, () => {
+      const touch = (key: string) => {
+        const held = pending();
+        if (held && Object.hasOwn(held.edits, key)) feedbackKeys.set(id(held), key);
+      };
+      inspector.partTiming(draft, host, (box: "starts" | "wait") => {
         if (!loaded) return;
         const next = draft.props?.dyn?.motion;
         store(next?.start ?? "show", next?.delay_s ?? 0);
+        touch(box === "starts" ? start : delay);
         // The next change can arrive before focus leaves this editor.
         motion.start = next?.start ?? "show";
         motion.delay_s = next?.delay_s ?? 0;
@@ -511,6 +519,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
           const keys = !index ? ["motion.in.start", "motion.in.start@desktop", "motion.in.delay_ms", "motion.in.delay_ms@desktop"]
             : left?.start === "show" && left.delay_s > 0 ? [start, delay] : [delay];
           for (const k of keys) if (stored(k)) edit(k, null);
+          touch(key);
           if (host.isConnected) drawTiming();
         });
       }
