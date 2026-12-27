@@ -4207,7 +4207,7 @@ ${allowFallback ? `  // The open rule window and what it was opened with; the li
   var win = null, lines = {}, rowBusy = {}, reads = 0;
   var lateLine = false; // the line above the list is a new rule's late refusal
   // unread: the newest reading failed, NOT_LOADED stands whenever nothing else is said; listed: a list of this variant was read since it was picked.
-  var unread = false, listed = false, NOT_LOADED = 'Not loaded. Reload the page.';
+  var unread = false, listed = false, NOT_LOADED = 'Could not load this variant’s rules.';
   var ELSEWHERE = '${CHANGED_ELSEWHERE}', UNSURE = 'Save not confirmed. Try again.';
 ` : ""}
   var quoteSel = byId('lg-frr-quote');
