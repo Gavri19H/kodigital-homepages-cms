@@ -1,3 +1,4 @@
+// @ts-nocheck
 import { mkdirSync } from "node:fs";
 import { afterAll, beforeAll, describe, it } from "vitest";
 import { editSection, go, openStage, words, type Obj, type Stage } from "./helpers/t39-stage";
@@ -16,13 +17,15 @@ describe("look", () => { for (const width of [1280, 390]) it("gift " + width, as
   p.on("console", m => { if (!/DevTools/.test(m.text())) say("console", m.type(), m.text().slice(0, 300)); });
   p.on("response", r => { if (r.status() >= 400) say("http", r.status(), r.url().slice(-90)); });
   await go(p, editSection(welcome, q.id));
-  const pickGift = p.locator("[data-outline-row=part]").filter({ hasText: "Gift" }).last();
-  if (!await pickGift.isVisible()) await p.getByRole("button", { name: /Layers/ }).or(p.getByRole("tab", { name: /Layers/ })).first().click().catch(() => {});
-  await pickGift.click({ timeout: 8000 }).catch(e => say("pick", e.message.slice(0, 200)));
-  await p.waitForTimeout(800);
-  const action = p.locator('select[data-l4="action"]').first();
-  if (!await action.isVisible()) await p.getByRole("tab", { name: "Content" }).first().click({ timeout: 3000 }).catch(() => {});
-  await action.selectOption({ label: "Open scratch card" }, { timeout: 10_000, force: true });
+  const row1 = p.locator('[data-outline-qid="b_gift"] [data-outline-row]').first();
+  if (!await row1.isVisible()) await p.getByText("Layers", { exact: true }).filter({ visible: true }).first().click({ timeout: 3000 }).catch(e => say("layers", e.message.slice(0, 150)));
+  await row1.click({ timeout: 8000 }).catch(e => say("pick", e.message.slice(0, 300)));
+  await p.waitForTimeout(1000);
+  const action = p.locator('[data-insp-control$="/action/on-tap"] select').first();
+  for (const t of ["Content", "Action"]) if (!await action.isVisible()) await p.locator(`[data-insp-tab-btn="${t}"]`).filter({ visible: true }).first().click({ timeout: 2000 }).catch(() => {});
+  await p.screenshot({ path: `${OUT}/studio-${width}.png` });
+  say("options", await p.locator('select[data-l4="action"]').evaluateAll(l => l.map(e => [e.closest("[data-insp-control]")?.dataset.inspControl, e.textContent.slice(0, 300)])));
+  await action.selectOption({ label: "Open scratch card" }, { timeout: 8000, force: true });
   await p.getByText("Scratch card made").first().waitFor({ timeout: 15_000 });
   const l7 = await s.send("GET", `/dyn/l7/settings?quote=${q.id}`);
   say("rules", l7.rules);
@@ -40,9 +43,9 @@ describe("look", () => { for (const width of [1280, 390]) it("gift " + width, as
   for (const key of ["phone", "desktop"]) {
     const el = p.locator(`[data-overlay-page=${key}] iframe`), f = p.frameLocator(`[data-overlay-page=${key}] iframe`), body = f.locator("body");
     const dump = () => body.evaluate((b: any) => { const w = window as any, d = document as any, c = JSON.parse(d.getElementById("lg-config").textContent);
-      return { opens: d.documentElement.hasAttribute("data-preview-opens"), quote: c.dyn?.quote?.popups, secs: c.sections.map((x: any) => [x.section_public_id, x.display_mode, JSON.stringify(x.components).slice(0, 500)]),
+      return { opens: d.documentElement.hasAttribute("data-preview-opens"), quote: c.dyn?.quote?.popups, secs: c.sections.map((x: any) => [x.section_public_id, x.display_mode, JSON.stringify(x.components).slice(0, 260)]),
         els: [...d.querySelectorAll("[data-lg-section]")].map((x: any) => [x.getAttribute("data-lg-section-id"), x.hidden, x.innerText.slice(0, 60)]), packs: [...d.querySelectorAll("script")].map((x: any) => x.getAttribute("data-lg-dyn-pack") ?? x.textContent.length),
-        actions: Object.keys(w.__LG_DYN__?.actions ?? {}), host: d.querySelector(".lg-dyn-popup-host")?.outerHTML.slice(0, 900), rect: d.querySelector(".lg-dyn-popup-host>[data-lg-section]")?.getBoundingClientRect(), inner: [w.innerWidth, w.innerHeight] }; });
+        actions: Object.keys(w.__LG_DYN__?.actions ?? {}), host: d.querySelector(".lg-dyn-popup-host")?.outerHTML.slice(0, 500), rect: d.querySelector(".lg-dyn-popup-host>[data-lg-section]")?.getBoundingClientRect(), inner: [w.innerWidth, w.innerHeight] }; });
     say(key, "before", await dump());
     await body.evaluate((b: any) => { addEventListener("click", (e: any) => { (window as any).hit = [e.target.outerHTML.slice(0, 250), e.detail]; }, true); });
     const gift = f.getByText("Gift", { exact: true }).first();
