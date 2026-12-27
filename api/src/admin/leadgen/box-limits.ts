@@ -1,18 +1,21 @@
 // The attributes of a price box: a text box, because a number box drops a typed comma.
 export const PRICE_BOX_ATTRS = 'type="text" inputmode="decimal" data-price-box';
+// Beside them where the server refuses 0.
+export const PRICE_ABOVE_ZERO = 'data-price-above-zero';
 
 // Reads price boxes for the whole page, rows added later too: a comma or a dot before one or two
 // digits is the decimal sign, and groups of three count only where the other sign ends them. What it
 // takes is shown with a dot; the rest stays as typed, with a sentence for refusedBox().
 export const PRICE_BOX = String.raw`
   function readPrice(box) {
-    var text = box.value.trim(), says = '';
+    var text = box.value.trim(), says = '', aboveZero = box.hasAttribute('${PRICE_ABOVE_ZERO}');
     var parts = /^(\d+|\d{1,3}(?:,\d{3})+(?=\.)|\d{1,3}(?:\.\d{3})+(?=,))(?:[.,](\d{0,2}))?$/.exec(text);
     if (parts) {
       text = parts[1].replace(/[.,]/g, '') + (parts[2] ? '.' + parts[2] : '');
       // The server takes whole cents up to Number.MAX_SAFE_INTEGER (l8/model.ts, price).
       if (Number(text.split('.')[0] + ((parts[2] || '') + '00').slice(0, 2)) > Number.MAX_SAFE_INTEGER) says = 'enter a price up to 90071992547409.91';
-    } else if (/^-[\d.,]+$/.test(text)) says = 'enter a price, 0 or more';
+      else if (aboveZero && !Number(text)) says = 'enter a price above 0';
+    } else if (/^-[\d.,]+$/.test(text)) says = aboveZero ? 'enter a price above 0' : 'enter a price, 0 or more';
     else if (/^[\d,]*\.\d{3,}$/.test(text)) says = 'use up to two decimals';
     else if (text) says = 'enter a price like 1299.00';
     if (!says && box.value !== text) box.value = text;
