@@ -8448,7 +8448,7 @@ ${inspector ? `  // The section's title or subtitle as it stands now: what waits
     if (!ref || findBoundNode(bindValue) !== null) { return false; }
     var strip = stripInputFor(bindValue);
 ${inspector ? `    if (winnerText !== null && strip) {
-      var had = bindSectionText(bindValue);
+      var had = strip.value;
       writeBindSectionText(bindValue, winnerText);
       if (typeof bindTook !== 'undefined') { bindTook[bindValue] = { n: (bindTook[bindValue] ? bindTook[bindValue].n : 0) + 1, from: had, to: strip.value }; }
     }` : `    if (winnerText !== null && strip) { strip.value = winnerText; }`}
@@ -9752,7 +9752,7 @@ ${inspector ? `  function renderBindBanner() {
       row.sectionText = sectionText;
       banner.appendChild(row);
       window.__studio.messages.panelNote(row, same
-        ? { kind: 'plain', text: 'Same words as the section\\u2019s ' + noun + '.', actions: [{ label: 'Link', run: keep }] }
+        ? { kind: 'plain', text: 'Same words as the section\\u2019s ' + noun + '.', actions: [{ label: 'Link', run: function () { banner.hidden = true; } }] }
         : { kind: 'plain', text: 'Two texts for the ' + noun + '. Choose one.', actions: [
           { text: sectionText, label: 'Use section\\u2019s', run: keep },
           { text: partText, label: 'Use this part\\u2019s', run: bindBannerLinkHandler(node.question_id, bindValue, partText) }
