@@ -9,6 +9,8 @@ import { EDITOR } from "./t02-nothing-lost";
 for (const [name, x] of Object.entries({ EDITOR, pick, settle, startWorld })) if (typeof x === "undefined") throw new Error(`dyn-t234-rig: ${name} is undefined`);
 
 export const LINE = "Changed in another window. Copy your change, reload, then save again.";
+/** A write that switches a site On. */
+export const ON = (s: { method: string; body: string | null }): boolean => s.method !== "DELETE" && /"enabled"\s*:\s*(true|1)\b/.test(s.body ?? "");
 export const UNSURE = "Save not confirmed. Try again.";
 export type Site = "East" | "West";
 /** What is stored of a site: on or off, address, Analytics ID, and the raw line for "exactly". */
@@ -23,6 +25,10 @@ export interface Rig {
   meanwhile(site: Site, change: Change, then: (s: Stored) => void): { done(): boolean };
   /** The answer to the next write is cut off after it was stored. */
   cutNext(): Promise<void>; wasCut(): Promise<string>;
+  /** The next write never arrives: nothing is stored. It stands in `sent` with status -1. */
+  loseNext(): void;
+  /** While on, every write that switches a site On gets the check's own 409 (asked once of a funnel without pages) and isn't stored. */
+  refuse(on: boolean): Promise<void>;
   reload(): Promise<void>; close(): Promise<void>;
 }
 
@@ -133,14 +139,14 @@ export async function shown(page: Page, site: Site): Promise<Required<Change>> {
 export const words = async (page: Page): Promise<string> => String(await see(page, "T234.root().innerText")).replace(/\s+/g, " ").slice(0, 1500);
 
 /** SAVE: the row open, its Save, then Publish anyway or Turn off if asked, until the page's write is answered and the page stands still. */
-export async function save(r: Rig, site: Site, o: { cut?: boolean } = {}): Promise<Sent[]> {
+export async function save(r: Rig, site: Site, o: { cut?: boolean; /** Answer a question once, never press it again after a failure. */ once?: boolean } = {}): Promise<Sent[]> {
   const { page } = r, from = r.sent.length; await open(page, site);
   if (!await see(page, `T234.mark(T234.button("${site}", "Save"), "save")`)) throw new Error(`no Save in ${site}'s row; ${await words(page)}`);
   await page.locator("[data-t234-save]").click();
   const end = Date.now() + 15_000; let quiet = Date.now(), was = "", pressed = 0;
   while (Date.now() < end) {
     const anyway = page.getByRole("button", { name: /^(Publish anyway|Turn off)$/ }).filter({ visible: true }).first();
-    if (pressed < 3 && await anyway.count() && await anyway.isEnabled().catch(() => false)) {
+    if (pressed < (o.once ? 1 : 3) && await anyway.count() && await anyway.isEnabled().catch(() => false)) {
       r.questions.push(String(await anyway.evaluate((e: any) => (e.closest("dialog, [role=dialog], [role=alertdialog], section, .card") ?? e.parentElement).innerText)).replace(/\s+/g, " ").trim());
       await anyway.click(); pressed++; quiet = Date.now(); await anyway.waitFor({ state: "hidden", timeout: 3000 }).catch(() => {}); continue;
     }
@@ -164,11 +170,14 @@ async function sendSite(w: World, site: Site, change: Change, raw: string): Prom
 /** Member cover; East On at join with G-OLD, stored by the helper's own send; West never switched on. */
 export async function startRig(width: number): Promise<Rig> {
   const w = await startWorld(width), db = w.kit.database, page = w.page, sent: Sent[] = [], byRequest = new Map<unknown, Sent>();
+  const WRITE = (q: { method: string; path: string }) => q.method !== "GET" && !/preview|check|validate|compare|\/plan\b/i.test(q.path);
+  let no409 = "";
   let before: null | (() => Promise<void>) = null;
   listen(w.kit.env, async () => { const go = before; before = null; if (go) await go(); });
   await page.addInitScript({ content: EYES });
   page.on("request", q => { const at = new URL(q.url()), path = at.pathname + at.search; if (at.origin !== EDITOR || q.method() === "GET" || /preview|check|validate|compare|\/plan\b/i.test(path)) return;
     const s = { method: q.method(), path, body: q.postData() ?? "", status: 0, tag: q.headers()["if-match"] ?? "" }; sent.push(s); byRequest.set(q, s); });
+  page.on("requestfailed", q => { const s = byRequest.get(q); if (s && !s.status) s.status = -1; });
   page.on("response", a => { const s = byRequest.get(a.request()); if (s) s.status = a.status(); });
   const raw = (site: Site) => db.prepare("SELECT enabled, slug, settings_overrides_json AS more FROM leadgen_site_quotes WHERE site_id = ?").get(site.toLowerCase()) as { enabled: number; slug: string | null; more: string | null } | undefined;
   const r: Rig = {
@@ -177,6 +186,14 @@ export async function startRig(width: number): Promise<Rig> {
     async send(site, change) { await sendSite(w, site, change, r.stored(site).raw); },
     meanwhile(site, change, then) { let done = false; before = async () => { await r.send(site, change); then(r.stored(site)); done = true; }; return { done: () => done }; },
     async cutNext() { await page.evaluate("window.__t234was = ''; window.__t234cut = true"); }, wasCut: () => page.evaluate("window.__t234was || ''") as Promise<string>,
+    loseNext() { w.kit.rule.refuse = q => { if (!WRITE(q)) return null; w.kit.rule.refuse = null; return "lost"; }; },
+    async refuse(on) {
+      if (!on) { w.kit.rule.refuse = null; return; }
+      if (!no409) { const q = await w.kit.send("POST", "/quotes", { quote_name: "Empty", funnel_name: "Empty", activity: "quote_funnel", verticals: ["health"] });
+        const a = await w.kit.ask(`/api/admin/leadgen/quotes/${q.public_id}/activation/west`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ enabled: true, slug: "empty", settings_overrides: null }) });
+        no409 = (await a.text()).replaceAll(String(q.public_id), w.id); if (a.status !== 409) throw new Error(`set-up: the check answered ${a.status}, not 409: ${no409.slice(0, 400)}`); }
+      w.kit.rule.refuse = q => WRITE(q) && ON({ method: q.method, body: q.body }) ? new Response(no409, { status: 409, headers: { "content-type": "application/json" } }) : null;
+    },
     async reload() { await page.goto("about:blank"); await page.goto(w.edit); await settle(page); await toSites(page); },
     close: () => w.close(),
   };
