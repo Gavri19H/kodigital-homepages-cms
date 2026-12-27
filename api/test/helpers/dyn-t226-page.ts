@@ -18,16 +18,16 @@ const fixture = () => JSON.parse(readFileSync(new URL("../fixtures/dyn-look-p05-
 export const PARTS = fixture().screens.map(x => x.entry).filter(e => e.startsWith("part-") && !["part-defaults", "part-popup", "part-exit-offer",
   "part-answers-table", "part-answer-toast", "part-create-account", "part-car", "part-contact", "part-sticky"].includes(e));
 
-export interface One { entry: string; q: string; edit: string; slug: string; funnel: string }
+export interface One { entry: string; q: string; head: string; edit: string; slug: string; funnel: string }
 /** `more` = parts of other screens that stand behind the part, for the names of a screen with several. */
 export async function world(entries: readonly string[], touch = false, more: readonly string[] = []) {
   const s = await openStage({ seedOffers: false, usVisitor: true, runtimeAssets: true, ordinaryBrowser: true, hasTouch: touch });
   try {
     const sample = fixture(), of = (e: string) => (sample.screens.find(x => x.entry === e)!.section.content_json as Obj).components as Obj[];
     const added = more.map(e => { const c = structuredClone(of(e)[1]!); c.question_id += "_too"; if (c.props?.dyn) delete c.props.dyn.motion; return c; });
-    const qids = new Map<string, string>(), parts = new Map<string, One>();
+    const qids = new Map<string, string>(), heads = new Map<string, string>(), parts = new Map<string, One>();
     for (const e of PARTS) {
-      const c = of(e); qids.set(e, c[1]!.question_id);
+      const c = of(e); qids.set(e, c[1]!.question_id); heads.set(e, c[0]!.question_id);
       if (c[0]!.type !== "ContinueButton") ((c[0]!.props ??= {}).dyn ??= {}).motion = { enter: "fade_up" };
       if (e === "part-number") { delete c[1]!.props.dyn; delete c[1]!.props.unit; }
       if (c[1]!.props?.dyn) delete c[1]!.props.dyn.motion;
@@ -49,7 +49,7 @@ export async function world(entries: readonly string[], touch = false, more: rea
       if (!await engine()) throw new Error(entry + ": its funnel is not on the newer editor");
       await s.send("PUT", `/funnels/${funnel}/theme`, { theme_json: { theme_id: ids.theme } });
       s.link("one", quote, slug);
-      parts.set(entry, { entry, q: qids.get(entry)!, edit: editSection(own, quote), slug, funnel });
+      parts.set(entry, { entry, q: qids.get(entry)!, head: heads.get(entry)!, edit: editSection(own, quote), slug, funnel });
     }
     return { s, parts, close: () => s.close() };
   } catch (e) { await s.close(); throw e; }
@@ -180,13 +180,15 @@ export async function visit(w: World, one: One, width: number, o: { far?: boolea
   const p = await w.s.open(width, 844) as Tab, sel = `[data-question-id="${one.q}"],[data-lg-dyn-id="${one.q}"]`;
   await p.context().addInitScript(`(()=>{const sel=${N(sel)},W=window,far=${!!o.far},fault=${N(o.fault ?? "")};W.__t={marks:[],eye:null,head:null,ready:null};
     const outer=()=>[...document.querySelectorAll(sel)].find(e=>!e.parentElement.closest(sel));
-    const top=()=>[...document.querySelectorAll("[data-question-id],[data-lg-dyn-id]")].find(e=>!e.parentElement.closest("[data-question-id],[data-lg-dyn-id]"));
+    const top=()=>W.__t.top??document.querySelector('[data-question-id="${one.head}"],[data-lg-dyn-id="${one.head}"]');
     W.__sight=e=>{let o=1;for(let a=e;a;a=a.parentElement){const s=getComputedStyle(a);if(s.display==="none")return 0;o*=+s.opacity}return getComputedStyle(e).visibility==="visible"?o:0};W.__outer=outer;
     const put=()=>{const e=outer();if(!e)return;if(far&&e.style.top!=="2400px"){e.style.setProperty("position","relative","important");e.style.setProperty("top","2400px","important")}
       if(fault==="shown"&&e.style.opacity!=="1"){e.style.setProperty("animation","none","important");e.style.setProperty("transition","none","important");e.style.setProperty("opacity","1","important")}
       if(fault==="late"&&!W.__t.free&&e.style.opacity!=="0"){e.style.setProperty("opacity","0","important")}};
-    new MutationObserver(l=>{put();const e=outer(),h=top();for(const r of l)if(r.attributeName==="data-lg-motion"&&r.target.getAttribute("data-lg-motion")==="in"&&e)
-      W.__t.marks.push([performance.now(),r.target.contains(e)&&!r.target.contains(h===e?null:h)?"part":h&&h!==e&&(h.contains(r.target)||r.target.contains(h))?"head":"other"])}).observe(document,{childList:true,subtree:true,attributes:true,attributeFilter:["data-lg-motion"]});
+    // "in" can be over before the observer is told: any first change of the mark away from waiting counts, each element once.
+    const begun=new Set();new MutationObserver(l=>{put();const e=outer();if(!e)return;for(const r of l){const x=r.target,m=r.attributeName==="data-lg-motion"&&x.getAttribute("data-lg-motion");
+      if(!m||!/^(in|done)$/.test(m)||begun.has(x))continue;begun.add(x);const h=top(),part=x===e||x.contains(e)&&!(h&&x.contains(h));if(!part&&!h&&!e.contains(x))W.__t.top=x;
+      W.__t.marks.push([performance.now(),part?"part":!e.contains(x)?"head":"inside"])}}).observe(document,{childList:true,subtree:true,attributes:true,attributeFilter:["data-lg-motion"]});
     const look=()=>{const e=outer(),h=top(),t=performance.now();if(document.querySelector('#lg-funnel-root[data-lg-ready="1"]'))W.__t.ready??=t;
       if(W.__t.ready!==null){if(h&&h!==e&&W.__t.head===null&&W.__sight(h)>.02)W.__t.head=t;if(e&&W.__t.eye===null&&W.__sight(e)>.02)W.__t.eye=t;
         if(fault==="late"&&!W.__t.free&&t-W.__t.ready>2900){W.__t.free=true;e?.style.removeProperty("opacity")}}

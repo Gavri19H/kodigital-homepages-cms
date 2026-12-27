@@ -385,6 +385,13 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     });
     stale.forEach(alert => alert.remove());
   };
+  // The name the refused box has in the row itself.
+  function rowName(h: Waiting) {
+    const key = editedKey(h), node = partOf(h.qid).node;
+    if (!key.includes("delay_ms")) return "Starts";
+    const motion = node && resolvedMotion(node, h.role, node.look?.[h.role], key.endsWith("@desktop"), h.edits);
+    return !motion?.start || ["show", "delay"].includes(motion.start) ? "At" : "Wait";
+  }
   function syncTimingIssues(list: Waiting[]) {
     if (!merged) return;
     const errors = timingFailures(list);
@@ -395,7 +402,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     if (checks.timingKey === key) return;
     checks.timingKey = key;
     checks.timing = errors.map(h => ({ level: "block", qid: h.qid, rule: "timing",
-      field: editedKey(h), message: h.name + " · " + (editedKey(h).includes("delay_ms") ? "Wait" : "Start") + " — " + failed,
+      field: editedKey(h), message: h.name + " · " + rowName(h) + " — " + failed,
       fix: () => revealTiming(h) }));
     if (checks.draw) checks.draw(); else checks.show?.();
   }
@@ -497,9 +504,13 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
         reset.type = "button";
         reset.setAttribute("data-look-reset", "");
         reset.addEventListener("click", () => {
-          // At time is its start and its seconds: one without the other would say the same again.
-          if (!index && ["show", "delay"].includes(motion.start) && (values[delay] ?? pending()?.edits[delay]) != null) edit(delay, null);
-          edit(key, null);
+          // Beside Starts: back to the funnel's or the part's own start, on phone and computer, and the wait goes along.
+          // Beside Wait: the wait alone, unless With screen would then stand with the theme's wait and read At time.
+          const waiting = pending()?.edits, stored = (k: string) => (waiting && Object.hasOwn(waiting, k) ? waiting[k] : values[k]) != null;
+          const left = resolvedMotion(node, role, values, desktop, { ...waiting, [key]: null });
+          const keys = !index ? ["motion.in.start", "motion.in.start@desktop", "motion.in.delay_ms", "motion.in.delay_ms@desktop"]
+            : left?.start === "show" && left.delay_s > 0 ? [start, delay] : [delay];
+          for (const k of keys) if (stored(k)) edit(k, null);
           if (host.isConnected) drawTiming();
         });
       }

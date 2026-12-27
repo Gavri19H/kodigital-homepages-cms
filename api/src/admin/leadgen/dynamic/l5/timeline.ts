@@ -263,6 +263,15 @@ ${builder ? `    host.appendChild(scale);
         var top = current.getBoundingClientRect().top - strip.getBoundingClientRect().top;
         if (top < 0) strip.scrollTop += top;
         else if (top + current.offsetHeight > strip.clientHeight) strip.scrollTop += top + current.offsetHeight - strip.clientHeight;
+        // The list begins with a whole row: on to the next one when the first is cut. The picked row is one of them, so it stays.
+        var edge = strip.getBoundingClientRect().top;
+        for (var i = 0; i < strip.children.length; i++) {
+          var row = strip.children[i];
+          var gap = row.offsetHeight ? row.getBoundingClientRect().top - edge : -1;
+          if (gap < -0.5) continue;
+          if (gap > 0.5) strip.scrollTop += gap;
+          break;
+        }
       });
       host.rowObserver.observe(current);
     }

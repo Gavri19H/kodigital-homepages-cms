@@ -52,7 +52,7 @@ export function wrongVisit(entry: string, v: Visit, s: Step, first?: Visit): str
   }
   return out;
 }
-const gets = (v: Visit | undefined, s: Step) => !v ? "not visited" : s.comes === "timed" ? `0.7 s: ${v.soon}, comes ${v.after ?? "?"} s, seen ${v.eye ?? "never"} s, end ${v.seen}` :
+const gets = (v: Visit | undefined, s: Step) => !v ? "not visited" : s.comes === "timed" ? `0.7 s: ${v.soon}, comes ${v.after ?? v.eye ?? "never"} s after the first part, seen from ${v.eye ?? "never"} s, end ${v.seen}` :
   s.comes === "scroll" ? `unscrolled ${v.before}${v.before6 === undefined ? "" : `, 6 s: ${v.before6}`}, scrolled to ${v.seen}` : `0.7 s: ${v.soon}, moves ${v.moves}, ${v.marks || "no mark"}`;
 
 /* ---------- one part through the table ---------- */
