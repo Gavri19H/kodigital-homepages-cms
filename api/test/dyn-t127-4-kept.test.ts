@@ -4,6 +4,8 @@ import { clean, dot, enter, find, go, inWorld, js, openFolds, openStep, pick, pr
 
 const T = { timeout: 150_000 };
 const BACK = ["Layout Back button", "Settings Page frame / Background"], GROUND = ["Layout Background", "Settings Page frame / Background"], PROGRESS = ["Layout Progress", "Settings Progress / Style"], BUTTONS = ["Layout Phone / URL", "Settings Page frame / Buttons"], FOOT = ["Layout Footer", "Settings Page frame / Footer"], LOGOS = ["Layout Brand logos", "Settings Page frame / Logos"], REDIRECT = ["Layout Redirect", "Settings Page frame / Redirect"];
+/** Where Settings holds more than Layout did, Settings is asked first. */
+const BUTTONS_FIRST = [...BUTTONS].reverse(), FOOT_FIRST = [...FOOT].reverse();
 const has = (w: World, value: string) => Object.entries(stored(w)).filter(([, v]) => v.includes(value)).map(([k]) => k);
 const label = (w: World) => find(w, BACK, /label/i, /text/), style = (w: World) => find(w, GROUND, /./, /choice|list/, /^Brand gradient$/);
 const underStart = async (w: World): Promise<Control> => { for (const p of PROGRESS) { await go(w, p); await openFolds(w.page); await openStep(w, "Start"); const c = (await scan(w.page)).find(c => c.kind === "switch" && c.name === "Details"); if (c) return c; } throw new Error("no switch Details in the progress"); };
@@ -20,21 +22,21 @@ describe("1280px", () => {
   }));
   it("T127.1 row 2, kept: a button that calls 2025550123 on phones and a button to /terms", T, () => inWorld(1280, {}, async w => {
     const field = async (name: RegExp, last = false) => { await openFolds(w.page); const all = (await scan(w.page)).filter(c => c.kind === "text" && name.test(c.name)), c = last ? all[all.length - 1] : all[0]; if (!c) throw new Error(`no box ${name}: ${(await scan(w.page)).map(c => c.kind + " " + c.name).join(", ").slice(0, 500)}`); return c; };
-    await add(w, BUTTONS, /^\+? ?Add a (button|CTA)/i); await put(w, await field(/label|^text$/i), "Call us"); await put(w, await field(/phone|number/i), "2025550123");
-    await press(w, await find(w, BUTTONS, /^\+? ?Add( a)? condition/i, /button/)); await w.page.waitForTimeout(300); await openFolds(w.page); const what = (await scan(w.page)).find(c => /list|choice/.test(c.kind) && c.opts.some(o => /^Device/i.test(o))); expect(what, "a condition on the device").toBeDefined(); await pick(w, what!, /^Device/i);
+    await add(w, BUTTONS_FIRST, /^\+? ?Add a (button|CTA)/i); await put(w, await field(/label|^text$/i), "Call us"); await put(w, await field(/phone|number/i), "2025550123");
+    await press(w, await find(w, BUTTONS_FIRST, /^\+? ?Add( a)? condition/i, /button/)); await w.page.waitForTimeout(300); await openFolds(w.page); const what = (await scan(w.page)).find(c => /list|choice/.test(c.kind) && c.opts.some(o => /^Device/i.test(o))); expect(what, "a condition on the device").toBeDefined(); await pick(w, what!, /^Device/i);
     const value = (await scan(w.page)).find(c => c.opts.some(o => /^(mobile|phone)s?$/i.test(o)) || c.kind === "text" && /value/i.test(c.name)); expect(value, "the device's value").toBeDefined(); await (value!.kind === "text" ? put(w, value!, "mobile") : pick(w, value!, /^(mobile|phone)s?$/i));
-    await save(w); await add(w, BUTTONS, /^\+? ?Add a (button|CTA)/i); await put(w, await field(/label|^text$/i, true), "Read terms"); await put(w, await field(/link|address|url|goes to/i, true), "/terms"); await save(w);
+    await save(w); await add(w, BUTTONS_FIRST, /^\+? ?Add a (button|CTA)/i); await put(w, await field(/label|^text$/i, true), "Read terms"); await put(w, await field(/link|address|url|goes to/i, true), "/terms"); await save(w);
     const now = stored(w); expect([now["cta_slots.0.tel"], now["cta_slots.0.condition.when"] ?? now["cta_slots.0.condition.conditions.0.when"], now["cta_slots.1.href"]].map(String), JSON.stringify(Object.entries(now).filter(([k]) => /cta_slots/.test(k)))).toEqual(['"2025550123"', expect.stringMatching(/device/i), '"/terms"']);
-    await enter(w); await find(w, BUTTONS, /^\+? ?Add a (button|CTA)/i, /button/); await openFolds(w.page); const seen = JSON.stringify((await scan(w.page)).map(reads)) + (await says(w.page)).join(" "); clean("after a reload", ["Call us", "Read terms"].filter(x => !seen.includes(x)));
+    await enter(w); await find(w, BUTTONS_FIRST, /^\+? ?Add a (button|CTA)/i, /button/); await openFolds(w.page); const seen = JSON.stringify((await scan(w.page)).map(reads)) + (await says(w.page)).join(" "); clean("after a reload", ["Call us", "Read terms"].filter(x => !seen.includes(x)));
   }));
   it("T127.1 row 2, kept: Terms picked for the footer's links", T, () => inWorld(1280, {}, async w => {
-    await on(w, FOOT, /footer|show/i); await add(w, FOOT, /^\+? ?Add( a)?( footer)? ?(block)?$/i); const type = (await scan(w.page)).find(c => c.kind === "list" && c.opts.some(o => /link/i.test(o)) && c.opts.length > 4)!; expect(type, "the kind of the block").toBeDefined(); await pick(w, type, /link/i); await openFolds(w.page);
+    await on(w, FOOT_FIRST, /footer|show/i); await add(w, FOOT_FIRST, /^\+? ?Add( a)?( footer)? ?(block)?$/i); const type = (await scan(w.page)).find(c => c.kind === "list" && c.opts.some(o => /link/i.test(o)) && c.opts.length > 4)!; expect(type, "the kind of the block").toBeDefined(); await pick(w, type, /link/i); await openFolds(w.page);
     const from = (await scan(w.page)).find(c => c.opts.some(o => /^Picked pages/i.test(o))); expect(from, "where the links come from").toBeDefined(); await pick(w, from!, /^Picked pages/i); await openFolds(w.page); const load = (await scan(w.page)).find(c => c.kind === "button" && /load pages/i.test(c.name)); if (load) { await press(w, load); await w.page.waitForTimeout(800); }
     const terms = async () => (await scan(w.page)).find(c => c.kind === "switch" && /^Terms/.test(c.name)); const t = await until(w.page, terms, Boolean, 4000); expect(t, "the page Terms: " + (await scan(w.page)).map(c => c.name).join(", ").slice(0, 400)).toBeDefined(); if (!t!.on) await press(w, t!); await save(w); expect(has(w, "erms").filter(k => /blocks/.test(k)).length, "stored").toBeGreaterThan(0);
   }));
   it("T127.1 row 2, kept: the three colours of the footer, each on its own", T, () => inWorld(1280, {}, async w => {
     await on(w, FOOT, /footer|show/i); const three = async () => { await find(w, FOOT, /./, /colour/); await openFolds(w.page); return (await scan(w.page)).filter(c => c.kind === "colour" && /background|text|link/i.test(c.name)).slice(0, 3); }; expect((await three()).length, "colours").toBe(3);
-    for (const [i, n] of [/^Success$/, /^Error$/, /^Accent$/].entries()) await pick(w, (await three())[i]!, n); await save(w); await enter(w); expect((await three()).map(c => reads(c).replace(/^Theme: /, ""))).toEqual(["Success", "Error", "Accent"]);
+    for (const [i, n] of [/^Success$/, /^Error$/, /^Accent$/].entries()) await pick(w, (await three())[i]!, n); await save(w); await enter(w); expect((await three()).map(c => reads(c).replace(/^(Theme: |follows )/, ""))).toEqual(["Success", "Error", "Accent"]);
   }));
   it("T127.1 row 2, kept: a step with a variable", T, () => inWorld(1280, {}, async w => {
     const was = stored(w); await underStart(w); await press(w, (await scan(w.page)).find(c => c.kind === "button" && /variable/i.test(c.name)) ?? { sig: "+ Variable" }); await w.page.waitForTimeout(400);

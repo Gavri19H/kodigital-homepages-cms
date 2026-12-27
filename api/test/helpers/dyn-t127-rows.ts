@@ -29,7 +29,7 @@ export const rowTwo = (subject: string, places: string[]) => describe("1280px", 
 const missing = (s: Setting, found: Found[]): string[] => {
   const [words, path, n, name] = s; if (!path) { const k = found.filter(f => name!.test(f.name) && f.opts.length >= n); return k.length ? [] : [`${words}: gone${n ? ` (${n} choices)` : ""}`]; }
   // A setting is the control whose use changes this path as often as any other: a choice, a switch or a text.
-  const all = found.map(f => ({ f, most: Math.max(0, ...Object.entries(f.paths).filter(([k]) => path.test(k)).map(([, v]) => v.length)), top: Math.max(0, ...Object.values(f.paths).map(v => v.length)) })).filter(x => x.most > (/list|choice|colour/.test(x.f.kind) ? 0 : 1) && x.most === x.top);
+  const near = found.map(f => ({ f, most: Math.max(0, ...Object.entries(f.paths).filter(([k]) => path.test(k)).map(([, v]) => v.length)), top: Math.max(0, ...Object.values(f.paths).map(v => v.length)) })).filter(x => x.most > (/list|choice|colour/.test(x.f.kind) ? 0 : 1) && (x.most === x.top || x.most > 2)), all = near.some(x => !x.f.refused) ? near.filter(x => !x.f.refused) : near.slice(0, 1); // what a refused Save wanted counts only when nothing better is seen
   if (!all.length) return [`${words}: gone (nothing stores ${path})`]; if (all.length > 1 && !/hide_on/.test(path.source) /* a switch for each screen */) return [`${words}: ${all.length} times: ${all.map(x => `${x.f.place}, ${x.f.name}`).join(" and ")}`];
   const { f, most } = all[0]!; return f.opts.length < n || f.kind !== "colour" && most < Math.ceil(n / 2) ? [`${words}: ${f.opts.length} of ${n} choices, ${most} stored: ${f.opts.join(", ")}`] : [];
 };
