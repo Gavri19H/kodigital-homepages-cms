@@ -40,6 +40,15 @@ describe("1280px in between", () => {
     await box("Begins"); expect(await told(), "gone with the next change").toBe(0);
     await enter(w); await pick(); expect([await list.inputValue() === open, await told()]).toEqual([false, 0]);
   });
+  for (const [what, act] of [["Apply", apply], ["A/B", abTest]] as const) case_(`${what} stored while something typed is unsaved, then Stay: the window is gone and Save works`, {}, async (w, page) => {
+    await js(page, `T125.hit(T125.q("input:not([type]), input[type=text]", T125.panel())[0])`); await page.locator("[data-t125-hit]").fill("Begin"); await until(page, () => js<boolean>(page, "T125.dot()"), Boolean, 3000);
+    const asked: string[] = []; page.removeAllListeners("dialog"); page.on("dialog", d => { asked.push(d.type()); d.dismiss().catch(() => {}); });
+    await act(w); expect(await until(page, () => asked.length, Boolean, 8000), "leaving is asked").toBeGreaterThan(0); await page.waitForTimeout(500);
+    expect([await isOpen(w), await js(page, `T125.q("input", T125.panel()).some(e => e.value === "Begin")`)]).toEqual([false, true]);
+    w.writes.length = 0; await press(page, /^Save$/); expect(await until(page, () => w.writes.some(x => /progress/.test(x.path) && x.body.includes("Begin")), Boolean, 8000), JSON.stringify(w.writes.map(x => x.path))).toBe(true);
+  });
+  case_("case 15: a refused Undo can be pressed again", {}, async (w, page) => { await apply(w); await until(page, () => applied(w), Boolean); await page.waitForTimeout(500); w.answer = { to: /./, as: "409", times: 1 }; await undo(w); clean("refused", await message(page, L.older)); await undo(w); expect(await until(page, () => !applied(w), Boolean, 8000)).toBe(true); });
+  case_("case 5: the line goes once the reading works again", {}, async (w, page) => { w.reads = "500"; await page.reload({ waitUntil: "domcontentloaded" }); clean("told", await message(page, L.notLoaded, 12000)); w.reads = null; await press(page, /^Settings$/); await press(page, /^Layout$/); expect(await until(page, async () => (await says(page)).includes(L.notLoaded), x => !x)).toBe(false); });
   for (const [what, open] of [["New template", openNew], ["Rename", openRename]] as const) case_(`path 9 ${what}: blanks at the ends, the answer lost: ${what === "Rename" ? "told, sent again, done" : "recognised"}, no line`, {}, async (w, page) => {
     await open(w); await typeName(w, "  Autumn  "); w.answer = { to: /./, as: "lost", times: 1 }; await go(w); expect(await until(page, () => named(w, "Autumn"), Boolean)).toBe(1);
     if (what === "Rename") { clean("path 9 told", await message(page, L.unsure)); await go(w); } await page.waitForTimeout(1200); clean("path 9", (await says(page)).filter(t => Object.values(L).includes(t))); expect(named(w, "Autumn")).toBe(1);
