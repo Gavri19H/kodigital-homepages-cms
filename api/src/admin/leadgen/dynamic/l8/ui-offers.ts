@@ -398,7 +398,10 @@ export async function productOfferEditorPage(c: UiContext): Promise<Response> {
     return;
   }
 }());`;
-    return c.html(shell(c, `<style>${editorFontFaces}</style>` + page.slice(0, end) + native.renderNativeHost("product-offer", doc.name) + page.slice(end),
+    const offerStyles = `<style>${editorFontFaces}
+      [data-builder] #l8-offer [data-insp-native=product-offer] [data-l8-product] .builder-more[open]>summary{margin-bottom:9px}
+    </style>`;
+    return c.html(shell(c, offerStyles + page.slice(0, end) + native.renderNativeHost("product-offer", doc.name) + page.slice(end),
       OFFER_EDITOR_SCRIPT_V2 + native.nativeHostScripts("product-offer") + v2Script));
   }
   return c.html(shell(c, page, OFFER_EDITOR_SCRIPT));
