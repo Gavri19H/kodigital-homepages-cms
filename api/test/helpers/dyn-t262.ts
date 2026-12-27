@@ -9,10 +9,11 @@ export const RED = "Network error saving the rule.";
 const isPress = (m: string, path: string) => m === "PATCH" && /\/rules\/[^/]+$/.test(path) || m === "POST" && /\/rules$/.test(path);
 
 /** The auction's page. `c.list`: from now on each answer of the list's GET waits 1.5 s (`c.apart`: and comes at least 1.1 s after the one before;
- *  the first one also waits for `c.first`). `c.hold`: the next press waits, before the server sees it, for `c.go()`. */
+ *  the first one also waits for `c.first`). `c.hold`: the next press waits, before the server sees it, for `c.go()`.
+ *  `c.dropDelete`: the connection breaks on the next DELETE, the server never sees it (status -1 in the log). */
 export async function open(w: World, width: number) {
   const t0 = Date.now(), order: { what: string; at: number }[] = [], say = (what: string) => { order.push({ what, at: Date.now() - t0 }); };
-  const c = { list: false, apart: false, first: null as Promise<void> | null, asked: 0, waiting: 0, out: [] as number[], chain: Promise.resolve(), hold: false, held: false, go: () => {}, cut: 0 };
+  const c = { list: false, apart: false, first: null as Promise<void> | null, asked: 0, waiting: 0, out: [] as number[], chain: Promise.resolve(), hold: false, held: false, go: () => {}, cut: 0, dropDelete: false };
   let a!: Awaited<ReturnType<typeof answers>>;
   const h = await here(w, width, async (p: Tab) => {
     a = await answers(w.s, p, isPress);
@@ -28,6 +29,10 @@ export async function open(w: World, width: number) {
     await p.route(u => u.origin === EDITOR, async route => {
       if (!c.hold || !isPress(route.request().method(), new URL(route.request().url()).pathname)) return route.fallback();
       c.hold = false; const go = new Promise<void>(d => { c.go = d; }); c.held = true; say("held"); await go; await route.fallback();
+    });
+    await p.route(u => u.origin === EDITOR, async route => {
+      if (!c.dropDelete || route.request().method() !== "DELETE") return route.fallback();
+      c.dropDelete = false; say("DELETE broken off, not stored"); await route.abort("connectionreset"); const e = h.log.filter(e => e.method === "DELETE").at(-1); if (e) e.status = -1;
     });
     p.on("response", r => { if (r.headers()["x-test-cut"]) { say(`stored ${r.status()}`); say("cut"); c.cut++; } });
   });
@@ -78,7 +83,7 @@ export async function pressEdit(o: Open, id: string): Promise<Opened> {
 /* ---------- the store, the list, the requests ---------- */
 export const kept = (w: World) => w.rules().filter(r => !r.deleted_at && !/deleted|archived/.test(r.status)) as Rule[];
 export const stored = (w: World) => kept(w).map(short).join(" / ") || "nothing";
-export const asked = (h: Here) => h.writes().map(e => `${e.method} ${/"rule_name":"([^"]*)"/.exec(e.body ?? "")?.[1] ?? ""} ${e.status || "no answer"}`).join(", ") || "none";
+export const asked = (h: Here) => h.writes().map(e => `${e.method} ${/"rule_name":"([^"]*)"/.exec(e.body ?? "")?.[1] ?? ""} ${e.status > 0 ? e.status : "no answer"}`).join(", ") || "none";
 const NAMES = ["Winter", "Winter two", "Winter three", "No renters", "Renters two", "Autumn"];
 /** The list shows the store: each name as often, each row with its Priority, not one row more. */
 export async function listIsStore(p: Page, w: World): Promise<string[]> {

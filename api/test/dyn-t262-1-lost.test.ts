@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 import { LINE, check, inWindow, look, nameBox, picture, planted, reds, said, short, until, withEvidence, world } from "./helpers/dyn-t249";
-import { LINES, lineFaults, listFaults, newRule, note, posts, rest, tell, view } from "./helpers/dyn-t257";
+import { LINES, lineFaults, listFaults, newRule, note, posts, priorityBox, rest, tell, view } from "./helpers/dyn-t257";
 import { RED, asked, cancel, kept, lineSeen, listIsStore, lostSave, open, pressEdit, saveRule, stored, tagFaults, unwatch, windowGone, type Opened } from "./helpers/dyn-t262";
 
 const N = JSON.stringify;
@@ -87,11 +87,63 @@ async function trial(key: Key, width: number) {
       await picture(p, `${faults.length ? "red" : "end"}-${key}-${width}`);
 
       // 4. what these checks must catch, in this very page, after every picture
-            if (key === "a") { const id = w.winter, now = w.one(id)!.rule_name; await plant("the name of the row still Winter", `const r = [...document.querySelectorAll("[data-frr-row]")].find(r => r.checkVisibility() && r.outerHTML.includes(${N(id)})), e = [...r.querySelectorAll("*")].find(e => !e.children.length && e.innerText.trim() === ${N(now)}); words(e, "Winter")`, () => listIsStore(p, w), /"Winter":1/); }
+            if (key === "a") { const id = w.winter, now = w.one(id)!.rule_name; await plant("the name of the row still Winter", `const r = [...document.querySelectorAll("[data-frr-row]")].find(r => r.checkVisibility() && r.outerHTML.includes(${N(id)})), e = [...r.querySelectorAll("*")].find(e => !e.children.length && e.textContent.trim() === ${N(now)}); words(e, "Winter")`, () => listIsStore(p, w), /"Winter":1/); }
       if (row2) await plant("Autumn twice in the list", `const rows = [...document.querySelectorAll("[data-frr-row]")].filter(r => r.checkVisibility()), all = rows.filter(r => /\\bAutumn\\b/.test(r.innerText));
-        for (let i = all.length; i < 2; i++) { const e = add(rows[0].parentElement, "<p></p>"), r = (all[0] || rows[0]).cloneNode(true); if (!all.length) for (const x of r.querySelectorAll("*")) if (!x.children.length && x.innerText.trim() === "Winter") x.textContent = "Autumn"; e.replaceWith(r); back.push(() => r.remove()); }`, () => listFaults(p, { Autumn: 1 }, "with the plant"), /"Autumn":2/);
+        for (let i = all.length; i < 2; i++) { const e = add(rows[0].parentElement, "<p></p>"), r = (all[0] || rows[0]).cloneNode(true); if (!all.length) for (const x of r.querySelectorAll("*")) if (!x.children.length && x.textContent.trim() === "Winter") x.textContent = "Autumn"; e.replaceWith(r); back.push(() => r.remove()); }`, () => listFaults(p, { Autumn: 1 }, "with the plant"), /"Autumn":2/);
       if (key === "g") { if (await p.locator(LINES).count()) await plant("the red line gone", `style(line, "display: none")`, () => lineFaults(p, outside), /no red line/); else faults.push("no red line to plant on"); }
       if (key === "d") { const path = h.writes()[0]!.path; await p.evaluate(`fetch(${N(path)}, { method: "DELETE" }).then(r => r.text())`); await rest(h); const says = tagFaults(h); check(says.some(x => x === "DELETE without If-Match"), "a planted fault passes: a Delete without If-Match", says); note("T262.1", `(d) ${width}: a Delete without If-Match`, says.join("; ")); saw.push("a Delete without If-Match"); }
+      tell(`T262 | (${key}) | ${width} | order: ${o.log()} | requests: ${asked(h)} | stored: ${stored(w)} | ${end.rows} rows | red lines above: ${N(end.outside.map(x => x.text))} | seen: ${saw.join("; ")} | ${faults.length ? "WRONG: " + faults.join(" || ") : "ok"}`);
+      expect(faults, `T262.1 (${key}) at ${width}`).toEqual([]);
+    });
+  } finally { await w.close(); }
+}
+
+/** REPAIR 1: what the list shows once the window is closed after a second answer. */
+type Later = "U1" | "U2" | "U2-lost" | "U3";
+const LATER: Record<Later, string> = { U1: "as (e), then Cancel, Edit again", U2: "Save rule again, a good answer, Cancel", "U2-lost": "Save rule again, LOST once more, Cancel", U3: "Delete, its own request broken off, Cancel" };
+async function later(key: Later, width: number) {
+  const w = await world(), faults: string[] = [], saw: string[] = [];
+  try {
+    const o = await open(w, width), { h, a, p, c } = o, two = (n: number) => `Winter two, eligibility, ${n}, active / No renters, disqualification, 3, active`;
+    const shut = async () => { if (await nameBox(p).isVisible()) await cancel(o); else saw.push("the window had closed by itself"); await rest(h); };
+    await withEvidence(p, key, async () => {
+      const outside = (await view(p)).outside.map(x => x.text); await h.edit("Winter"); await nameBox(p).fill("Winter two"); const before = await reds(p);
+      await lostSave(o, false); check(stored(w) === two(1), "set-up: the lost Save is stored", stored(w));
+      if (key === "U1") {
+        await w.there({ priority: 5 }); check(stored(w) === two(5), "set-up: Priority 5 is stored", stored(w));
+        await inWindow(p, "Delete").click(); await until(p, () => h.writes().length, n => n > 1, 3000); await rest(h);
+        const bad = await said(p, LINE, "window", before, "Winter two"); if (bad) faults.push("before Cancel: " + bad);
+        await cancel(o); await p.evaluate("window.__t262line = 0"); await rest(h);
+        if (stored(w) !== two(5)) faults.push(`stored after Cancel: ${two(5)} wanted, saw ${stored(w)}`);
+        faults.push(...(await listIsStore(p, w)).map(f => "after Cancel: " + f)); await picture(p, `${faults.length ? "red" : "end"}-U1-${width}-cancel`);
+        const e = await pressEdit(o, w.winter);
+        if (!e.open) faults.push(`Edit in the row opened nothing in 5 s (${e.dead} presses)`);
+        else {
+          const n = await (await priorityBox(p)).inputValue(); if (e.first !== "Winter two" || e.name !== "Winter two" || n !== "5") faults.push(`Edit opens with "${e.first}", then "${e.name}", Priority ${n}, not Winter two and 5`);
+          await nameBox(p).fill("Winter three"); await saveRule(p); const last = () => h.writes().filter(e => (e.body ?? "").includes("Winter three")); await until(p, last, l => l.length && l.every(e => e.status), 6000); await rest(h);
+          if (last().length !== 1 || last()[0]!.status >= 300) faults.push(`one good Save of Winter three wanted, saw ${N(last().map(e => e.status))}`);
+          if (!await windowGone(p)) { faults.push(`the window stays open after Save rule: ${N((await reds(p)).filter(x => !before.includes(x)))}`); await shut(); }
+        }
+      } else if (key === "U3") {
+        c.dropDelete = true; await inWindow(p, "Delete").click(); await until(p, () => h.writes().some(e => e.method === "DELETE" && e.status), Boolean, 6000); await rest(h);
+        const dels = h.writes().filter(e => e.method === "DELETE"); check(dels.length === 1 && dels[0]!.status === -1, "set-up: one Delete, broken off", [asked(h), await reds(p)]); await shut();
+      } else {
+        if (key === "U2-lost") a.way = "lost"; await saveRule(p); await until(p, () => h.writes().length, n => n > 1, 3000); await rest(h);
+        const again = h.writes().slice(1); check(again.length === 1 && again[0]!.method === "PATCH" && a.asked.length === 2 && c.cut === (key === "U2-lost" ? 2 : 1), `set-up: Save rule once more, its answer ${key === "U2-lost" ? "cut off too" : "whole"}`, [asked(h), o.log()]);
+        if (key === "U2" && again[0]!.status >= 300) faults.push(`the second Save isn't good: ${asked(h)}`); await shut();
+      }
+      const want = key === "U1" ? two(5).replace("Winter two", "Winter three") : two(1); if (stored(w) !== want) faults.push(`stored: ${want} wanted, saw ${stored(w)}`);
+      faults.push(...await listIsStore(p, w), ...tagFaults(h)); const seen = await lineSeen(p); await unwatch(p); if (seen) faults.push(`LINE stood there${key === "U1" ? " after Cancel" : ""} (seen ${seen} times)`);
+      const end = await view(p, outside); await picture(p, `${faults.length ? "red" : "end"}-${key}-${width}`);
+      if (key === "U1") { // the old row again, after every picture; then its Priority alone
+        const was = await listIsStore(p, w), now = w.one(w.winter)!.rule_name;
+        const texts = (name: boolean) => `const r = [...document.querySelectorAll("[data-frr-row]")].find(r => r.checkVisibility() && r.outerHTML.includes(${N(w.winter)})), walk = document.createTreeWalker(r, 4);
+          for (let t; t = walk.nextNode();) { const n = t, old = n.data, to = ${name} && old.trim() === ${N(now)} ? "Winter" : old.replace(/(^|[^\\d.:])5(?![\\d.:])/, "$11"); if (to !== old) { n.data = to; back.push(() => { n.data = old; }); } }`;
+        for (const [what, name, wanted] of [["the row back to Winter, 1", true, /"Winter":1/], ["the row's Priority back to 1", false, /doesn't show Priority 5/]] as const) {
+          let says: string[] = []; await planted(p, texts(name), async () => { says = (await listIsStore(p, w)).filter(x => !was.includes(x) && wanted.test(x)); return ""; });
+          check(says.length, `a planted fault passes: ${what}`, was); check(N(await listIsStore(p, w)) === N(was), `the list reads as before after: ${what}`, was); note("T262.1", `(U1) ${width}: ${what}`, says.join("; ")); saw.push(what);
+        }
+      }
       tell(`T262 | (${key}) | ${width} | order: ${o.log()} | requests: ${asked(h)} | stored: ${stored(w)} | ${end.rows} rows | red lines above: ${N(end.outside.map(x => x.text))} | seen: ${saw.join("; ")} | ${faults.length ? "WRONG: " + faults.join(" || ") : "ok"}`);
       expect(faults, `T262.1 (${key}) at ${width}`).toEqual([]);
     });
@@ -101,4 +153,6 @@ async function trial(key: Key, width: number) {
 for (const width of [1280, 390]) describe.skipIf(!hasSqlite)(`T262.1 the person's own lost Save, ${width}px`, () => {
   for (const key of (width === 1280 ? ["a", "b", "c", "d", "e", "f", "g"] : ["a", "e", "g"]) as Key[])
     it(`T262.1 row ${key === "f" || key === "g" ? 2 : 1} ${width} (${key}) ${WHAT[key]}`, () => trial(key, width), 115_000);
+  for (const key of (width === 1280 ? ["U1", "U2", "U2-lost", "U3"] : ["U1"]) as Later[])
+    it(`T262.1 repair 1 ${width} (${key}) ${LATER[key]}`, () => later(key, width), 115_000);
 });
