@@ -93,7 +93,6 @@ registerInspectorWidget({
     var box = document.createElement('div');
     box.className = 'studio-check';
     box.setAttribute('data-part-warnings', '');
-    box.setAttribute('role', 'status');
     var list = document.createElement('ul');
     list.setAttribute('aria-label', 'Warnings on this part');
     var target;
@@ -128,6 +127,14 @@ registerInspectorWidget({
     slot.appendChild(box);
     if (held) target.focus({ preventScroll: true });
   }
+  // The one button of a failed answer while its request is out; the row and the focus stay.
+  function sayTrying(slot, trying) {
+    var again = slot.querySelector('[data-check-again]');
+    if (!again) return;
+    again.textContent = trying ? 'Trying…' : 'Try again';
+    if (trying) again.setAttribute('aria-disabled', 'true');
+    else again.removeAttribute('aria-disabled');
+  }
   function populateWarnings(record, slot, ctx) {
     var state = api.studio && api.studio.state && api.studio.state();
     var section = ctx.sectionPublicId || (state && state.public_id);
@@ -138,6 +145,7 @@ registerInspectorWidget({
     slot.warningsPart = part;
     var read = slot.warningsRead = {};
     if (!section || !qid) return;
+    sayTrying(slot, true);
     return fetch('/api/admin/leadgen/dyn/check/section/' + encodeURIComponent(section), { credentials: 'same-origin' })
       .then(function (response) {
         if (!response.ok) throw new Error('Section check failed');
@@ -154,6 +162,7 @@ registerInspectorWidget({
           // One request at a time, however often it is pressed.
           if (!slot.warningsRead) populateWarnings(record, slot, ctx);
         });
+        sayTrying(slot, false);
       });
   }
 
@@ -212,6 +221,9 @@ registerInspectorWidget({
     mount: function (slot, ctx) {
       if (warningsView(ctx)) {
         slot.textContent = '';
+        // The slot outlives its rows; only words that change are read out.
+        slot.setAttribute('role', 'status');
+        slot.setAttribute('aria-atomic', 'false');
         if (api.studio && api.studio.on) api.studio.on('saved', function () {
           var panel = slot.closest('[data-insp-entry]');
           if (panel && !panel.hidden) populateWarnings(api.studio.selected(), slot, ctx);

@@ -73,8 +73,7 @@ export const inspectorLayoutScript = `(function () {
       }
       select.inspButtons = buttons;
       var words = buttons.map(function (item) {
-        var word = choiceText(item);
-        return Object.hasOwn(listNames, word) ? listNames[word] : word;
+        return shortName(group, choiceText(item));
       });
       // A second press clears Picture cards' tile style. A select cannot
       // reselect its current option, so expose that same action explicitly.
@@ -109,8 +108,6 @@ export const inspectorLayoutScript = `(function () {
       if (select.selectedIndex !== picked) select.selectedIndex = picked;
     }
     var listNames = {
-      'Narrow card on desktop':'Narrow card', 'Under the Pay button':'Below Pay', 'In a box above the form':'Above the form',
-      'Spinner in the button':'Button spinner', 'Count to the new price':'Count',
       'Stuck to the top':'Stuck on top', 'Stuck to the bottom':'Stuck below',
       'No default — the visitor picks':'No default',
       'Bold, in a theme colour':'Bold, coloured', 'Bold, accent colour':'Bold, coloured', 'Bold, in colour':'Bold, coloured',
@@ -122,6 +119,19 @@ export const inspectorLayoutScript = `(function () {
       'Keep side by side on phones': 'Keep side by side',
       'Turn on the Continue button': 'Enable Continue', 'Move on to the next screen': 'Next screen'
     };
+    // Checkout's own short names, only in the four settings they belong to.
+    var checkoutNames = {
+      'part-checkout/style/width': { 'Narrow card on desktop':'Narrow card' },
+      'part-checkout/style/messages-show': { 'Under the Pay button':'Below Pay', 'In a box above the form':'Above the form' },
+      'part-checkout/animation/while-paying': { 'Spinner in the button':'Button spinner' },
+      'part-checkout/animation/when-the-total-changes': { 'Count to the new price':'Count' }
+    };
+    function shortName(el, word) {
+      var row = el.closest('[data-insp-entry=part-checkout] [data-insp-control]');
+      var own = row && checkoutNames[row.dataset.inspControl];
+      if (own && Object.hasOwn(own, word)) return own[word];
+      return Object.hasOwn(listNames, word) ? listNames[word] : word;
+    }
     function choiceText(item) {
       return item.getAttribute('data-insp-option') || (item.type === 'radio' ? item.parentElement : item).textContent.trim();
     }
@@ -191,10 +201,10 @@ export const inspectorLayoutScript = `(function () {
       var room = group.offsetWidth;
       if (!room) return;
       var labels = list.map(choiceText);
-      var form = fits(labels.map(function (label) { return Object.hasOwn(listNames,label) ? listNames[label] : label; }), room) ? 'joined' : 'list';
+      var form = fits(labels.map(function (label) { return shortName(group, label); }), room) ? 'joined' : 'list';
       list.forEach(function (item, i) {
-        var label = labels[i];
-        if (item.dataset.inspOption && Object.hasOwn(listNames,label) && item.lastChild && item.lastChild.nodeType === 3 && item.lastChild.data !== listNames[label]) item.lastChild.data = listNames[label];
+        var label = labels[i], short = shortName(group, label);
+        if (item.dataset.inspOption && short !== label && item.lastChild && item.lastChild.nodeType === 3 && item.lastChild.data !== short) item.lastChild.data = short;
       });
       if (group.getAttribute('data-insp-form') !== form) group.setAttribute('data-insp-form', form);
       if (form === 'joined' && list.some(function (item) {
@@ -713,7 +723,8 @@ export const inspectorLayoutScript = `(function () {
           group.firstSetting = first;
         }
         var caption = first && first.querySelector(':scope > .form-label,:scope > [data-part-caption],:scope > [data-insp-control] > .form-label');
-        var repeat = caption && !first.querySelector('[data-here-dot]') && !caption.children.length && caption.textContent.trim() === heading;
+        var repeat = caption && !first.querySelector('[data-here-dot]') && !caption.children.length && (caption.textContent.trim() === heading ||
+          (first.dataset.inspControl || '').startsWith('part-checkout/content/busy-please-wait'));
         if (group.repeatLabel && group.repeatLabel !== caption) group.repeatLabel.removeAttribute('data-fold-repeat');
         if (caption) caption.toggleAttribute('data-fold-repeat', repeat);
         group.repeatLabel = repeat ? caption : null;
@@ -802,6 +813,14 @@ export const inspectorLayoutScript = `(function () {
     }
     root.addEventListener('error', thumbnailState, true);
     root.addEventListener('load', thumbnailState, true);
+    // Is the last thing one sees of this fold a closed fold: itself, or the last one inside it?
+    function endsClosed(fold) {
+      while (fold && fold.matches('details[open]')) {
+        fold = fold.lastElementChild;
+        while (fold && !fold.getBoundingClientRect().height) fold = fold.previousElementSibling;
+      }
+      return !!fold && fold.matches('details');
+    }
     function tidy() {
       var entry = root.querySelector('[data-insp-entry]:not([hidden])');
       if (!entry) return;
@@ -867,7 +886,9 @@ export const inspectorLayoutScript = `(function () {
         entry.querySelectorAll('details.lg-insp-group').forEach(function (fold) {
           var prev = fold.previousElementSibling;
           while (prev && !prev.getBoundingClientRect().height) prev = prev.previousElementSibling;
-          fold.toggleAttribute('data-after-setting', !!prev && !prev.matches('details:not([open]),summary'));
+          var closed = id === 'part-checkout' && endsClosed(prev);
+          fold.toggleAttribute('data-after-closed', closed);
+          fold.toggleAttribute('data-after-setting', !!prev && !closed && !prev.matches('details:not([open]),summary'));
         });
       }
     }

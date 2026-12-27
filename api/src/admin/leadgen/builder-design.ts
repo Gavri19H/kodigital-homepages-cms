@@ -968,7 +968,7 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder-studio] .studio-check [data-lost]::before{content:"!"}
 [data-builder-studio] .studio-check [data-level=block] [data-check-icon]{background:#FCE8E6;color:#A3302A}
 [data-builder-studio] .studio-check [data-level=ok] [data-check-icon]{background:#E3F4EC;color:#1F8A5B}
-[data-builder-studio] .studio-check[data-part-warnings] li{margin:0!important;padding:3px 5px;color:#8A5A00}
+[data-builder-studio] .studio-check[data-part-warnings] li{gap:7px!important;margin:0!important;padding:3px 5px;color:#8A5A00}
 [data-builder-studio] .studio-check[data-part-warnings] li:first-child{border-top:0}
 [data-builder-studio] [data-insp-tab] .studio-check[data-part-warnings] li>:is(a,button){min-height:0!important;padding:0!important;font:600 11.5px/17px var(--a-font)!important}
 [data-builder-studio] .studio-check summary{list-style:none;cursor:pointer}
