@@ -1436,10 +1436,10 @@ function renderAbTemplatesDialog(builder: boolean): string {
   if (builder) return `<div class="lg-tpl2-dialog-overlay lg-hidden" id="lg-tpl-ab-dialog" role="dialog" aria-modal="true" aria-label="A/B templates" data-template-preview>
   <div class="lg-tpl2-dialog-panel">
     <h3>A/B templates</h3>
-    <label class="form-label" for="lg-tpl-ab-template-select">Template of version B</label>
+    <label class="form-label" for="lg-tpl-ab-template-select">Version B</label>
     <select id="lg-tpl-ab-template-select"></select>
     <p class="lg-tpl-hint" id="lg-tpl-ab-effect" role="status"></p>
-    <p>The test starts at once: 50 % of the visitors of <strong data-tpl-ab-funnel>this funnel</strong> get version B.</p>
+    <p>Starts at once: 50 % see version B.</p>
     <p class="lg-tpl-says lg-hidden" id="lg-tpl-ab-error" role="alert"></p>
     <div class="lg-tpl-acts"><button type="button" class="btn btn-primary" id="lg-tpl-ab-confirm-btn">Start the test</button><button type="button" class="btn" id="lg-tpl-ab-cancel-btn">Cancel</button></div>
   </div>
@@ -1652,6 +1652,7 @@ const TOP_PREVIEW = `  (function () {
 
 // The funnel editor's one list of saved templates. Every request ends as saved, refused (4xx) or unsure (5xx, no answer, no JSON).
 const BUILDER_TEMPLATES = `var NOT_SAVED = 'Not saved. Try again.', UNSURE = 'Save not confirmed. Try again.', GONE = 'This template is gone. Reload the page.', NOT_LOADED = 'Templates not loaded. Reload the page.';
+  var SAVE_FIRST = 'Save first, then pick another funnel.';
   var confirmStep = ${confirmEs5};
   var quoteFunnels = [];       // the quote's funnels with their versions, as last read
   var listSeq = 0, quoteSeq = 0;
@@ -1785,7 +1786,7 @@ const BUILDER_TEMPLATES = `var NOT_SAVED = 'Not saved. Try again.', UNSURE = 'Sa
   // action: { key, path, method, body, stored(before, now), done(), refused(words, res) }
   // A new template or a copy pressed again while it is on its way isn't sent again: the later press hears the answer.
   function tplAction(action) {
-    var key = action.key, busy = action.method === 'PATCH' ? {} : tplBusy;
+    var key = action.key, again = action.method === 'PATCH', busy = again ? {} : tplBusy;
     if (busy[key]) { busy[key] = action; return; }
     busy[key] = action;
     function done() { busy[key].done(); }
@@ -1795,7 +1796,7 @@ const BUILDER_TEMPLATES = `var NOT_SAVED = 'Not saved. Try again.', UNSURE = 'Sa
       // true or false: it is stored or not; null: that can't be read either.
       function look() {
         return Promise.all([loadTemplates(true), loadQuoteDefaultTemplate()]).then(function (read) {
-          return !read[0] || (action.quote && !read[1]) ? null : !!action.stored(before, read[0]);
+          return !read[0] ? null : !!action.stored(before, read[0]);
         });
       }
       function finish(stored) {
@@ -1805,6 +1806,7 @@ const BUILDER_TEMPLATES = `var NOT_SAVED = 'Not saved. Try again.', UNSURE = 'Sa
       }
       function send() {
         return sendSave(action.path, action.method, action.body).then(function (res) {
+          if (res.end === 'unsure' && again) { lostActions[key] = true; refused(UNSURE); return; }
           if (res.end === 'unsure') { return look().then(finish); }
           delete lostActions[key];
           if (res.end === 'refused') { refused('', res); return; }
@@ -1816,6 +1818,7 @@ const BUILDER_TEMPLATES = `var NOT_SAVED = 'Not saved. Try again.', UNSURE = 'Sa
           });
         });
       }
+      if (again) { return send(); } // sent twice it does no harm: nothing to look up
       if (lost) { return look().then(function (stored) { return stored === false ? send() : finish(stored); }); }
       if (listRead) { return send(); }
       // Without a list from before, a lost answer could not be told from an old template.
@@ -1863,7 +1866,7 @@ const BUILDER_TEMPLATES = `var NOT_SAVED = 'Not saved. Try again.', UNSURE = 'Sa
       path: '/frame-template-records' + (tpl ? '/' + encodeURIComponent(tpl.public_id) : ''), method: tpl ? 'PATCH' : 'POST',
       body: tpl ? { name: name } : { name: name, frame_json: currentEffectiveFrameForDraft() },
       stored: function (before, now) {
-        return now.some(function (t) { return t.name === name && (tpl ? t.public_id === tpl.public_id : isNew(before, t)); });
+        return now.some(function (t) { return t.name === name && isNew(before, t); });
       },
       done: function () {
         if (nameForm !== form) { return; }
@@ -1920,7 +1923,7 @@ const BUILDER_TEMPLATES = `var NOT_SAVED = 'Not saved. Try again.', UNSURE = 'Sa
     addItem('Set as default', function () {
       if (!boot || !boot.quote_public_id) { return; }
       tplAction({ key: 'default ' + id, path: '/quotes/' + encodeURIComponent(boot.quote_public_id), method: 'PATCH', body: { default_template_id: tpl.id },
-        quote: true, stored: function () { return myQuoteDefaultTemplateId === id; }, done: nothing, refused: refused });
+        done: nothing, refused: refused });
     });
     if (tpl.id <= 6) { return menu; }
     addItem('Delete', function () {
@@ -1982,6 +1985,13 @@ const BUILDER_TEMPLATES = `var NOT_SAVED = 'Not saved. Try again.', UNSURE = 'Sa
       if (tab) { tab.click(); }
     });
     byId('lg-tpl-section-select').addEventListener('change', renderCanvasPreview);
+    // "Save first" goes with the next change and with Save; before the list's own handler, which may say it again.
+    ['input', 'change', 'click'].forEach(function (type) {
+      document.addEventListener(type, function (ev) {
+        if (type === 'click' && !(ev.target.closest && ev.target.closest('#lg-variant-save,[data-insp-host-save]'))) { return; }
+        if (byId('lg-tpl-bar-error').textContent === SAVE_FIRST) { hideError('lg-tpl-bar-error'); }
+      }, true);
+    });
     document.addEventListener('keydown', function (ev) {
       if (ev.key !== 'Escape') { return; }
       ['apply', 'ab'].forEach(function (name) {
@@ -1991,6 +2001,29 @@ const BUILDER_TEMPLATES = `var NOT_SAVED = 'Not saved. Try again.', UNSURE = 'Sa
       });
     });
   }
+  // The server's sentences about a switch, each short enough for one line; the whole one is its title.
+  var SWITCH_LINES = [
+    [/^The question unit changes from a card to .*$/, 'Question: card becomes bare'],
+    [/^The question unit changes from a bare layout to .*$/, 'Question: bare becomes card'],
+    [/^Progress changes from .* to (.*)[.]$/, 'Progress becomes $1'],
+    [/^(The back link moves into the header row), .*$/, '$1'],
+    [/^(The (?:header|progress row) (?:stays on screen|scrolls away)) .*$/, '$1'],
+    [/^The page background changes from .* to (.*)[.]$/, 'Background becomes $1'],
+    [/^The page background colour becomes (.*)[.]$/, 'Background colour becomes $1'],
+    [/^1 setting you had customised .*$/, '1 own setting is replaced'],
+    [/^([0-9]+) settings you had customised .*$/, '$1 own settings are replaced'],
+    [/^It replaces looks you set: .*$/, 'Your own looks are replaced. Undo is there.'],
+    [/^This version will use the template’s page frame[.]$/, 'The page frame changes'],
+    [/^This template matches what the funnel .*$/, 'Nothing on the page changes']
+  ];
+  function paintSwitchLines(tpl, scope, sentences) {
+    var whole = [(scope === 'variant' ? 'This version' : 'This funnel') + ' gets “' + tpl.name + '”'].concat(sentences);
+    paintConfirmList(whole.map(function (line, i) {
+      return i ? SWITCH_LINES.reduce(function (words, rule) { return words.replace(rule[0], rule[1]); }, line) : line;
+    }));
+    toArray(byId('lg-tpl-apply-confirm-list').children).forEach(function (li, i) { li.title = whole[i]; });
+  }
+
   // While its request runs a window stays open, so that the answer is always told.
   function dialogWaits(name, on) {
     toArray(document.querySelectorAll('#lg-tpl-' + name + '-dialog .lg-tpl-acts button')).forEach(function (button) { button.disabled = on; });
@@ -2000,7 +2033,10 @@ const BUILDER_TEMPLATES = `var NOT_SAVED = 'Not saved. Try again.', UNSURE = 'Sa
     var running = 'Test may be running. Reload the page.';
     if (res.end === 'unsure') { abUnsure[funnel] = true; }
     if (abUnsure[funnel]) { return Promise.resolve(running); }
-    if (res.status !== 409 || refusedWords(res) !== NOT_SAVED) { return Promise.resolve(res.status === 400 ? GONE : refusedWords(res)); }
+    if (res.status !== 409 || refusedWords(res) !== NOT_SAVED) {
+      var gone = /selected Template no longer exists/.test(String((res.body || {}).error));
+      return Promise.resolve(res.status !== 400 ? refusedWords(res) : gone ? GONE : NOT_SAVED);
+    }
     return fetchJson(LG_API + '/quotes/' + encodeURIComponent(boot.quote_public_id) + '/structure', { credentials: 'same-origin', headers: { Accept: 'application/json' } }).then(function (read) {
       var f = read.end === 'saved' && (read.body.funnels || []).filter(function (row) { return row.public_id === funnel; })[0];
       var none = f && Array.isArray(f.ab_tests) && !f.ab_tests.some(function (test) { return test.status === 'running'; });
@@ -3561,7 +3597,7 @@ ${inspectorV2 ? TOP_PREVIEW : ""}  var previewTimer = null;
       choice.revision = res.body.revision;
       choice.undo = res.body.undo_after;
       hideError('lg-tpl-apply-error');
-      paintConfirmList([applyLeadLine(tpl, body.scope)].concat(res.body.confirmations));
+      ${builder ? "paintSwitchLines(tpl, body.scope, res.body.confirmations);" : "paintConfirmList([applyLeadLine(tpl, body.scope)].concat(res.body.confirmations));"}
       applyDialogShowState('confirm');
     }).catch(function () {
       if (applyChosenTemplate !== choice) { return; }
@@ -3864,8 +3900,7 @@ ${inspectorV2 ? TOP_PREVIEW : ""}  var previewTimer = null;
     if (openBtn && dialog) {
       openBtn.addEventListener('click', function () {${builder ? "\n        tplClear();" : ""}
         hideError('lg-tpl-ab-error');
-        dialog.querySelector('[data-tpl-ab-funnel]').textContent = targetFunnelName() || 'this funnel';
-        if (select) {
+${builder ? "" : "        dialog.querySelector('[data-tpl-ab-funnel]').textContent = targetFunnelName() || 'this funnel';\n"}        if (select) {
           clearChildren(select);
           var currentId = abCurrentTemplateId();
           var i;
@@ -4006,7 +4041,7 @@ ${inspectorV2 ? TOP_PREVIEW : ""}  var previewTimer = null;
       // Another funnel takes the place of what is typed here.
       if (document.querySelector('.lg-editor-head .studio-unsaved:not([hidden])')) {
         el.value = targetFunnelPublicId();
-        tplSay('Save first, then pick another funnel.');
+        tplSay(SAVE_FIRST);
         return;
       }` : ""}
       lgSetHashParam('funnel', next);
