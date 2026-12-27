@@ -17,6 +17,8 @@ export class Spot extends Trial {
   offer = ""; auction = "";
   /** Every request of the page that writes, with its answer: what this page has stored. */
   sent: string[] = [];
+  /** The open shop keeps the console silent: printed once it is closed. */
+  notes: string[] = [];
   constructor(readonly place: Place, width: Width) { super(width); }
 
   /** A fresh shop, the page's list, the place, and a real click into its box. */
@@ -45,6 +47,11 @@ export class Spot extends Trial {
       if (how !== "GET" && reply.url().includes("/api/")) this.sent.push(`${how} ${new URL(reply.url()).pathname} ${reply.status()}`);
     });
     return this;
+  }
+  override async close(): Promise<string[]> {
+    const unknown = await super.close();
+    for (const note of this.notes.splice(0)) console.log(note);
+    return unknown;
   }
   async rules() {
     const { page } = this;
@@ -151,15 +158,15 @@ export class Spot extends Trial {
   async shoot(screen: string) {
     const { page, width } = this;
     await picture(page, screen).catch(async problem => {
-      console.log(`T259 PICTURE ${screen} ${width}: ${clean(String(problem)).slice(0, 200)}; taken all the same`);
+      this.notes.push(`T259 PICTURE ${screen} ${width}: ${clean(String(problem)).slice(0, 200)}; taken all the same`);
       const dir = process.env.DESIGN_PICS;
       if (!dir) return;
       mkdirSync(dir, { recursive: true });
       await page.screenshot({ path: join(dir, `${screen}-${width}.png`) });
     });
     const old = await judge(page, { root: "[data-builder]", tables: true, panelSpacing: true });
-    for (const { rule, says } of old.slice(0, 25)) console.log(`T259 OLD LOOK | ${screen} | ${width} | ${rule}: ${clean(says).slice(0, 220)}`);
-    if (old.length > 25) console.log(`T259 OLD LOOK | ${screen} | ${width} | and ${old.length - 25} more`);
+    for (const { rule, says } of old.slice(0, 25)) this.notes.push(`T259 OLD LOOK | ${screen} | ${width} | ${rule}: ${clean(says).slice(0, 220)}`);
+    if (old.length > 25) this.notes.push(`T259 OLD LOOK | ${screen} | ${width} | and ${old.length - 25} more`);
   }
 }
 
