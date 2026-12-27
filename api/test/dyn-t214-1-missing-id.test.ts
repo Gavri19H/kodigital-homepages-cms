@@ -259,6 +259,27 @@ eachWidth(() => {
     await refused(p, at, before, older({ Pink: [`${MISSING} ${RED}`] }));
   });
 
+  // Two answers with one label, no jumps, straight into the store; then one PATCH, as the panel sends it.
+  const YES_X: Obj = { label: "Yes", value: "x" }, YES_Y: Obj = { label: "Yes", value: "y", analytics_id: "b" };
+  async function twins(before: Obj[], after: Obj[]) {
+    const at = await place(false), parts = kit.stored(at.section); delete parts[0]!.props.dyn; parts[0]!.choices = before;
+    kit.database.prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?").run(JSON.stringify({ components: parts }), at.section);
+    const was = raw(at), sent = structuredClone(parts); sent[0]!.choices = after;
+    const res = await kit.ask(`/api/admin/leadgen/sections/${at.section}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ content_json: JSON.stringify({ components: sent }) }) });
+    return { status: res.status, body: (await res.text()).slice(0, 300), untouched: raw(at) === was, choices: question(at).choices.map((c: Obj) => [c.label, c.value, c.analytics_id]) };
+  }
+  for (const mirror of [false, true]) it(`T214.1 row 3b: two answers with the same label, the emptied ID is refused${mirror ? ", the order turned round" : ""} ${WHY}`, async () => {
+    const turn = <V>(l: V[]) => (mirror ? l.reverse() : l);
+    const r = await twins(turn([YES_X, YES_Y]), turn([{ ...YES_X, value: "p", analytics_id: "n" }, { ...YES_Y, value: "q", analytics_id: "" }]));
+    eq(r.status, 400, `the save is refused ${r.body}`); eq(r.untouched, true, `nothing is stored, the answers now ${JSON.stringify(r.choices)}`);
+    eq(r.choices, turn([["Yes", "x", null], ["Yes", "y", "b"]]), "stored: ID b still there");
+    if (r.status === 400) eq(/analytics_id/.test(r.body), true, `refused for the Analytics ID ${r.body}`);
+  });
+  it(`T214.1 row 3b: control, two answers with the same label, only x changed to p is saved ${WHY}`, async () => {
+    const r = await twins([YES_X, YES_Y], [{ ...YES_X, value: "p" }, YES_Y]);
+    eq(r.status, 200, `the save ${r.body}`); eq(r.choices, [["Yes", "p", null], ["Yes", "y", "b"]], "stored: p, the first still without an ID, b still there");
+  });
+
   const own = (colours: string[]) => (p: Page) => look<Finding[]>(p, `const out=[], say=(rule,says,got)=>out.push({rule,says:says+" | seen: "+JSON.stringify(got)});
     const F=all("${CHOICE} [data-choice-field=label]"), L=all("${CHOICE} *").filter(e=>own(e)==="${MISSING}"), M=all("${CHOICE} [data-choice-row] summary").filter(e=>/^More$/.test(own(e)));
     if(JSON.stringify(L.map(e=>css(e).color))!==${JSON.stringify(JSON.stringify(colours))}) say("Look","colours of the lines, answer by answer",L.map(e=>css(e).color));
