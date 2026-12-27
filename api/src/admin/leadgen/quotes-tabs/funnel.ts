@@ -8706,7 +8706,18 @@ ${inspectorHost ? `  function sameSettings(a, b) {
       var path = '/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId) + '/activation';
       // PUT replaces the whole activation. Read its saved slug and overrides,
       // and never include unsaved edits from a Sites or Per site control.
-      return fetch(path, { credentials: 'same-origin' }).then(function (response) {
+      return ${inspectorHost ? `liveSites.reduce(function (previous, site) {
+        return previous.then(function () {
+          if (!site.sentOn) return;
+          site.toggle.checked = false;
+          return takeBackOn(site, site.row.getAttribute('data-site-id')).then(function () {
+            if (site.sentOn) throw new Error('Save not confirmed. Try again.');
+          });
+        });
+      }, Promise.resolve()).then(function () {
+        liveSites = liveSites.filter(function (site) { return site.enabled; });
+        return fetch(path, { credentials: 'same-origin' });
+      })` : "fetch(path, { credentials: 'same-origin' })"}.then(function (response) {
         if (!response.ok) throw new Error('Could not read the live sites. Try again.');
         return response.json();
       }).then(function (body) {
@@ -8750,7 +8761,8 @@ ${inspectorHost ? `              // A site refused before keeps its old tag unti
   }
 
   function choosePublishStatus(target) {
-    if (publishBusy || target === publishStatus()) return;
+    if (publishBusy || ${inspectorHost ? `(target === publishStatus() && !(target === 'draft' &&
+        Object.keys(publishSites).some(function (id) { return publishSites[id].sentOn; })))` : "target === publishStatus()"}) return;
     closePublishReview();
     var sites = Object.keys(publishSites).map(function (id) { return publishSites[id]; });
     if (target === 'archived' || (target === 'draft' && publishStatus() === 'archived')) {
@@ -8760,7 +8772,7 @@ ${inspectorHost ? `              // A site refused before keeps its old tag unti
       return;
     }
     if (target === 'draft') {
-      var live = sites.filter(function (site) { return site.enabled; });
+      var live = sites.filter(function (site) { return site.enabled${inspectorHost ? " || site.sentOn" : ""}; });
       if (!live.length) { showMsg('lg-quote-error', 'Reload to see which sites are live.'); return; }
       makePublishDraft(live);
       return;
