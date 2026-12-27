@@ -17,7 +17,7 @@ export const ROWS: Record<string, string[]> = {
 /** The old bookmarks in the order of T117.1 row 3, where each opens now, and words only that destination shows (read off the page of 5dac4f693). */
 export const PLACES: { old: string; tab: string; label: string; shows: RegExp }[] = [
   { old: "builder", tab: "Screens", label: "Funnel", shows: /Welcome/ },
-  { old: "templates", tab: "Look", label: "Templates", shows: /Saved templates/ },
+  { old: "templates", tab: "Look", label: "Templates", shows: /\bPhone\b[\s\S]*\bDesktop\b[\s\S]*\bApply\b/ },
   { old: "themes", tab: "Look", label: "Themes", shows: /Second brand/ },
   { old: "ab", tab: "Launch", label: "A/B", shows: /Traffic allocation/ },
   { old: "activation", tab: "Launch", label: "Activation", shows: /\bWest\b/ },
