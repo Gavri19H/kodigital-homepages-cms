@@ -54,10 +54,14 @@ const localTokens = `      if (active.field.studioTokens) {
       }
 `;
 
+const answersHeading = "'Earlier answers'";
+const classicAnswersHeading = "'Answers (only from screens before this one)'";
+
 // Some lanes append the picker before the editor version is known (including checkout).
 // This fragment is ASCII, so it also matches in groups that escape non-ASCII characters.
 export function classicPickerScript(script: string): string {
-  return script.replace(hiddenAnswerFilter, "").replace(localTokens, "").replace(initialTokens, "");
+  return script.replace(hiddenAnswerFilter, "").replace(localTokens, "").replace(initialTokens, "")
+    .replace(answersHeading, classicAnswersHeading);
 }
 
 export function varPickerScript(searchIds = false, v2 = true): string {
@@ -373,7 +377,7 @@ ${v2 ? hiddenAnswerFilter : ""}          if (active.context.newSection && item.i
         var section = document.createElement('fieldset');
         var legend = document.createElement('legend');
         legend.textContent = active.context.sectionId && group.group === 'Answers'
-          ? 'Answers (only from screens before this one)' : group.group;
+          ? ${v2 ? answersHeading : classicAnswersHeading} : group.group;
         section.appendChild(legend);
         matches.forEach(function (item) {
           var option = document.createElement('button');
