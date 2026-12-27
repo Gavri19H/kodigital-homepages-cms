@@ -5605,6 +5605,10 @@ ${inspectorHost ? "    if (themeTableIsCurrent()) { takeThemeReply(detail); }\n 
         text = (before + panelsText(open)).trim();
       }
       panelsSaid = open.length ? { before: before, rows: open, text: text } : null;
+      if (id === 'lg-quote-ok' && window.__lgPagesUnsaved && window.__lgPagesUnsaved()) {
+        text = before;
+        if (!text) return;
+      }
       showMsg(id, text);
     }
     function checkTarget() {
@@ -5900,6 +5904,7 @@ ${inspectorHost ? `  root.addEventListener('focusout', function () { typedIn = n
     // A renewal that got no board never reloads by itself: the page may hold other work. Coming back to the board tries again.
     function failed() {
       if (savedPages || heldPages || sendingPages) {
+        if (savedPages) drawConfirmed();
         showInlineErr(null, 'Board not refreshed. Check your changes before reloading.');
         return;
       }
@@ -5948,7 +5953,7 @@ ${inspectorHost ? `  root.addEventListener('focusout', function () { typedIn = n
         ${inspectorHost ? "if (waits()) { return; }\n        " : ""}if (html === null) { ${inspectorHost ? "failed()" : "window.location.reload()"}; return; }
         var doc = new DOMParser().parseFromString(html, 'text/html');
         var fresh = doc.querySelector('[data-panel="builder"]');
-        if (!fresh) { ${inspectorHost ? "failed()" : "window.location.reload()"}; return; }
+        if (!fresh${inspectorHost ? " || (savedPages && !Array.isArray(readBoardBlob(fresh.querySelector('#lg-board-data')).funnels))" : ""}) { ${inspectorHost ? "failed()" : "window.location.reload()"}; return; }
         panel.parentNode.replaceChild(document.importNode(fresh, true), panel);
         ${inspectorHost ? "var previous = BOARD.funnels;\n        " : ""}rebindBoardRefs();${inspectorHost ? `
         restoreDrafts(previous);
@@ -6067,9 +6072,10 @@ ${inspectorHost ? `  // A saved activity (Screens, Name) brings another section 
 ` : ""}  function reloadPage(${inspectorHost ? "savedPages" : ""}) { ${inspectorHost ? `if (window.__lgBoardRenewal) {
       // Settings close with their save; while something else holds the old board they stay open in their tab.
       if (fsettingsInline()) { show(fsettingsEl); }
+      if (savedPages) drawConfirmed();
       window.__lgRenewBoard(); return;
     }
-    ` : ""}refreshBoard(${inspectorHost ? "undefined, savedPages" : ""}); }
+    return ` : ""}refreshBoard(${inspectorHost ? "undefined, savedPages" : ""}); }
   function req(method, url, body, ifMatch, signal) {
     var headers = { 'content-type': 'application/json', 'Accept': 'application/json' };
     if (ifMatch) { headers['If-Match'] = ifMatch; }
@@ -6939,20 +6945,31 @@ ${inspectorHost ? `    stagePages(funnel, explicitRemoval === true);` : `    var
         showInlineErr(anchor, 'Set an activity and a vertical for this funnel before creating a section.');
         return;
       }
-      anchor.setAttribute('aria-busy', 'true');
+      ${inspectorHost ? `var target = funnelOfEl(anchor), failuresAtCreation = placementFailures;
+      if (target && (sendingPages || drawingPages)) return;
+      ` : ""}anchor.setAttribute('aria-busy', 'true');
       var name = 'New section';
       req('POST', API + '/sections', {
         section_name: name, activity: BOARD.activity, vertical: BOARD.vertical,
         headline_text: name, content_json: { components: [{ type: 'ContinueButton', question_id: 'continue' }] }
-      }).then(function (res) {
+      }).then(function ${inspectorHost ? "placeCreated" : ""}(res) {
         anchor.removeAttribute('aria-busy');
         var section = res.body;
         if (!res.ok || !section || !section.public_id) { showInlineErr(anchor, firstFieldError(section)); return; }
-        // Creation has committed. Keep the section selectable even if placement is refused.
+        ${inspectorHost ? `// The refresh replaces both the target cards and the picker library.
+        if (target && (sendingPages || drawingPages)) {
+          waitingSections.push(function () { placeCreated(res); });
+          return;
+        }
+        ` : ""}// Creation has committed. Keep the section selectable even if placement is refused.
         if (!BOARD.sections.some(function (s) { return s.public_id === section.public_id; })) {
           BOARD.sections.push({ public_id: section.public_id, name: section.section_name, activity: section.activity, vertical: section.vertical });
         }
-        addSection(section.public_id);
+        ${inspectorHost ? `if (target && failuresAtCreation !== placementFailures) {
+          showInlineErr(placementColumn(target.model), 'Not saved. Try again.');
+          return;
+        }
+        ` : ""}addSection(section.public_id);
       }, function () {
         anchor.removeAttribute('aria-busy');
         showInlineErr(anchor, 'Could not confirm section creation. Reload the board to check the section library.');
@@ -7236,7 +7253,7 @@ ${inspectorHost ? `    stagePages(funnel, explicitRemoval === true);` : `    var
     var before = JSON.stringify(funnelModel.pages);
     var page = funnelModel.pages[pageIndex];
     if (!page) { funnelModel.pages.push({ page_id: '', name: null, slots: [] }); page = funnelModel.pages[funnelModel.pages.length - 1]; }
-    page.slots.push({ slot_id: ${inspectorHost ? "--temporarySlot" : "-1"}, kind: 'fixed', section_ids: [sectionPublicId], allocations: null, rules: null });
+    page.slots.push({ slot_id: ${inspectorHost ? "newSlotId()" : "-1"}, kind: 'fixed', section_ids: [sectionPublicId], allocations: null, rules: null });
     saveFunnel(funnelModel, nearEl, before);
   }
   function addSectionToShared(sectionPublicId, nearEl) {
@@ -7348,7 +7365,7 @@ ${inspectorHost ? `        if (placementBlocked(f)) return;
         var ids = overridePut.kind === 'fixed' ? [overridePut.section_id] :
           (overridePut.allocations || overridePut.cases).map(function (item) { return item.section_id; });
         if (overridePut.default_section_id) ids.push(overridePut.default_section_id);
-        slots[found] = { slot_id: --temporarySlot, kind: overridePut.kind, section_ids: ids,
+        slots[found] = { slot_id: newSlotId(), kind: overridePut.kind, section_ids: ids,
           allocations: overridePut.allocations, rules: overridePut.kind === 'ruled' ? overridePut : null };
         stagePages(f, false, onError);` : `        var putPages = funnelPagesToPut(f);
         putPages[pageIndex].slots[found] = overridePut;
@@ -8071,7 +8088,7 @@ ${inspectorHost ? `    var ce = t.closest('[data-chip-edit]');
       var f2 = funnelOfEl(addSec);
       var targetPage = f2 && f2.model && f2.model.pages[pageIndexOfEl(addSec)];
       if (targetPage) {
-        openSectionPicker(addSec, function (pub) {
+        ${inspectorHost ? "if (sendingPages || drawingPages) return;\n        " : ""}openSectionPicker(addSec, function (pub) {
           // A save may move or replace the page while the section POST is in flight.
           var current = funnelByPublic(f2.pub); var i;
           for (i = 0; current && i < current.pages.length; i++) {
@@ -8619,8 +8636,23 @@ function boardPlacementScript(): string {
   return `
   ${SAVE_FETCH}
   var sendingPages = false, heldPages = null, pageEpoch = 0, temporarySlot = 0, retryFocus = false;
+  var drawingPages = false, waitingSections = [], placementFailures = 0;
   window.__lgPagesUnsaved = function () { return !!heldPages || sendingPages; };
 
+  function newSlotId() {
+    function visit(slot) { temporarySlot = Math.min(temporarySlot, slot.slot_id); }
+    (BOARD.shared_slots || []).forEach(visit);
+    BOARD.funnels.forEach(function (f) {
+      f.pages.forEach(function (page) { page.slots.forEach(visit); });
+    });
+    return --temporarySlot;
+  }
+  function resumeSections() {
+    while (!sendingPages && !drawingPages && waitingSections.length) waitingSections.shift()();
+  }
+  function drawConfirmed() {
+    BOARD.funnels.forEach(function (f) { if (f.confirmed && !f.pendingPages) drawDraft(f); });
+  }
   function placementColumn(f) {
     var cols = board.querySelectorAll('[data-funnel-col]');
     for (var i = 0; i < cols.length; i++) {
@@ -8628,7 +8660,7 @@ function boardPlacementScript(): string {
     }
   }
   function placementBlocked(f) {
-    if (sendingPages || !f || boardSaveBlocked(null)) return true;
+    if (sendingPages || drawingPages || !f || boardSaveBlocked(null)) return true;
     if (!f.pages_tag || f.pages_tag === '*' || !f.active_variant_public_id) {
       showInlineErr(placementColumn(f), 'Not loaded. Reload the page.');
       return true;
@@ -8751,18 +8783,30 @@ function boardPlacementScript(): string {
     var retry = !!heldPages;
     if (!retry) {
       var next = BOARD.funnels.find(function (f) { return f.pendingPages; });
-      if (!next) { retryFocus = false; pageNotice(); reloadPage(true); return; }
+      if (!next) {
+        retryFocus = false;
+        pageNotice();
+        drawingPages = true;
+        Promise.resolve(reloadPage(true)).then(function () {
+          drawingPages = false;
+          resumeSections();
+        });
+        return;
+      }
       heldPages = { funnel: next, tag: next.pages_tag, body: pageBody(next), pages: next.pages.slice(),
         snapshot: JSON.parse(JSON.stringify(next.pages)),
         url: API + '/variants/' + encodeURIComponent(next.active_variant_public_id) };
     }
     var request = heldPages, f = request.funnel;
     sendingPages = true;
+    var saved = document.getElementById('lg-quote-ok');
+    if (saved && /^Saved[.]/.test(saved.textContent)) saved.hidden = true;
     pageEpoch++;
     pageNotice();
     var headers = { 'content-type': 'application/json', 'Accept': 'application/json', 'If-Match': request.tag };
     if (retry) headers['X-Board-Retry'] = '1';
     function uncertain() {
+      placementFailures++;
       sendingPages = false;
       suppressNextLibClick = false;
       if (f.pendingPages.onError) {
@@ -8771,6 +8815,7 @@ function boardPlacementScript(): string {
       }
       BOARD.funnels.forEach(function (model) { if (model.pendingPages) drawDraft(model); });
       pageNotice();
+      resumeSections();
     }
     saveFetch(request.url, { method: 'PUT', credentials: 'same-origin', headers: headers, body: request.body }).then(function (r) {
       if (r.status >= 400 && r.status < 500) {
@@ -8780,15 +8825,17 @@ function boardPlacementScript(): string {
         sendingPages = false;
         heldPages = null;
         suppressNextLibClick = false;
-        var original = readBoardBlob(dataEl).funnels.find(function (item) { return item.public_id === f.public_id; });
-        f.pages = f.confirmedPages || original.pages;
-        delete f.confirmedPages;
+        placementFailures++;
+        var original = f.confirmed || readBoardBlob(dataEl).funnels.find(function (item) { return item.public_id === f.public_id; });
+        f.pages = JSON.parse(JSON.stringify(original.pages));
+        f.pages_tag = original.pages_tag;
         delete f.pendingPages;
         drawDraft(f);
         if (onError && !retry) onError(msg);
         else showInlineErr(placementColumn(f), msg);
         // Another column may already have a draft waiting behind this retry.
         if (BOARD.funnels.some(function (model) { return model.pendingPages; })) sendPages();
+        resumeSections();
         return;
       }
       if (r.status !== 200) return uncertain();
@@ -8801,12 +8848,16 @@ function boardPlacementScript(): string {
           f.pages_tag = value;
           // Keep the last confirmed baseline if a later write is refused
           // before the panel has been refreshed.
-          f.confirmedPages = request.snapshot;
+          f.confirmed = { pages: request.snapshot, pages_tag: value };
           request.pages.forEach(function (page, i) {
             page.page_id = result.pages[i].page_id;
             page.saved_index = i;
-            f.confirmedPages[i].page_id = page.page_id;
-            f.confirmedPages[i].saved_index = i;
+            request.snapshot[i].page_id = page.page_id;
+            request.snapshot[i].saved_index = i;
+            result.pages[i].slots.forEach(function (slot, j) {
+              request.snapshot[i].slots[j].slot_id = slot.slot_id;
+              if (!changed) page.slots[j].slot_id = slot.slot_id;
+            });
           });
           if (!changed) delete f.pendingPages;
           heldPages = null;
