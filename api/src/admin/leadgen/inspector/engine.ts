@@ -513,6 +513,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   var widgets = Object.create(null);
   var actions = Object.create(null);
   var readOnlyProviders = Object.create(null);
+  var partRowDraws = Object.create(null);
   var entries = Object.create(null);
   var activeRecord, activeRow, panel, state, lastCollected;
   var views = [], backButton;
@@ -1265,7 +1266,29 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   }
   ${buttonTimingFieldsScript}
   ${screensEditorFieldsScript}
+  // Rows a widget draws from the picked part itself, unsaved picks too. They never wait for another owner's record.
+  function partRows(describe, draw) {
+    partRowDraws[describe] = draw;
+    showPartRows();
+  }
+  function showPartRows() {
+    Object.keys(fields).forEach(drawPartRows);
+  }
+  function drawPartRows(id) {
+    var binding = data.bindings[id];
+    var draw = primary && binding && binding.kind === 'readonly' && partRowDraws[binding.describe];
+    if (!draw) return false;
+    var record;
+    // Another row still being filled in can't be read yet: what is drawn stays until it can.
+    try { record = draftRecord(primary); } catch (error) {
+      if (error && error.name === 'InspectorSaveError') return true;
+      throw error;
+    }
+    draw(fields[id], record);
+    return true;
+  }
   function showField(id, session, shown) {
+    if (drawPartRows(id)) return;
     var field = fields[id];
     var binding = data.bindings[id];
     var reason;
@@ -1697,6 +1720,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       if (inputSessions[control] === session) showField(control, session, draftRecord(session));
     });
     updateVisibility();
+    if (session === primary) Promise.resolve().then(showPartRows);
     // Paint a widget preview after its event handlers finish. A synchronous
     // subscriber or Save can request the same draft during the event.
     if (slot && !listeners.length && (!slot.inspectorRememberEdit || session === primary)) {
@@ -2547,7 +2571,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     collectOwners: collectOwners, saveOwners: saveOwners, notePress: notePress, unread: unread, saving: function () { return saveQueue; }, enqueue: enqueue, overtake: overtake,
     seedNewPart: seedNewPart, changes: changes, canSave: canSave, on: on,
     refreshChanges: publishChanges, acceptSavedParts: acceptSavedParts,
-    action: action, readonly: readonly, textFields: textFields, showSources: showSources, sourceOf: sourceOf, onlyWayOn: onlyWayOn,
+    action: action, readonly: readonly, partRows: partRows, textFields: textFields, showSources: showSources, sourceOf: sourceOf, onlyWayOn: onlyWayOn,
     showAlignmentInRow: showAlignmentInRow };
   // existing-funnels › When you save: Save runs the page's own guarded save (the Studio's
   // Save button, so before-save and its save body apply unchanged); Undo is the Studio's undo.

@@ -435,10 +435,13 @@ it("reads the payment options, selected add-on and missing split prices from the
     return row.querySelector("[data-insp-input]")?.value || row.textContent;
   };
   const methods = "part-checkout/content/payment-methods/";
-  api.populate("part-checkout", example("part-checkout"), { owner: "part" }, true);
-  expect(value(methods + "from-the-offer")).toMatch(/Apple Pay.*on.*Google Pay.*off/);
+  const checkout = example("part-checkout");
+  Object.assign(checkout.props, { source: { offer: "local" } });
+  api.populate("part-checkout", checkout, { owner: "part" }, true);
+  await turn();
+  expect(value(methods + "from-the-offer")).toMatch(/Apple Pay.*On.*Google Pay.*Off/);
   expect(value(methods + "layout")).toContain("As a choice");
-  expect(value("part-checkout/action/if-payment-fails")).toContain("Stay, show the message and Try again");
+  expect(value("part-checkout/action/if-payment-fails")).toContain("Stays, shows why");
   const addon = example("part-addon-offer");
   Object.assign(addon.props, { source: { offer: "local" }, products: ["extra"] });
   api.populate("part-addon-offer", addon, { owner: "part" }, true);

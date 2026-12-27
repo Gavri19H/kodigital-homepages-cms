@@ -50,8 +50,8 @@ export const bindings: Record<string, Binding> = {
   [legal + "guarantee-line"]: { kind: "scalar", owner: "part", path: "props.texts.guarantee", key: "existing:props.texts.guarantee", absentOption: "" },
   // l8/model.ts:38–47 and l9/client/price.ts:29. The product offer owns both
   // wallets and layout. Neither field is an override on a Checkout.
-  // FULL-FN: both read the product offer record (owner "product-offer", ruling C-22); widgets/r6/p17.ts registers its
-  // provider and the two readouts, which word settings.wallets as the catalogue rows do.
+  // FULL-FN: both read the product offer record (owner "product-offer", ruling C-22); widgets/r6/p13.ts draws
+  // the two readouts from the picked offer, which word settings.wallets as the catalogue rows do.
   [methods + "from-the-offer"]: { kind: "readonly", owner: "product-offer", source: "computed", describe: "Payment methods from the offer" },
   [methods + "layout"]: { kind: "readonly", owner: "product-offer", source: "computed", describe: "Payment methods layout" },
   [methods + "btns-6"]: { kind: "link", to: productOffers },

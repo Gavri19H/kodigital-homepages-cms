@@ -2,7 +2,7 @@
 // Checkout's side panel opened by hand, the offer's answers held back or spoilt, and the rows read by what is drawn.
 import type { Locator, Page } from "playwright";
 import { vaultPut } from "../../src/leadgen/dyn-vault";
-import { emailQuestion, FOUR_PLAN, go, GUIDE, startShop, text, wait, type Obj, type Operator, type Shop } from "./dyn-t74-shop";
+import { EDITOR, emailQuestion, FOUR_PLAN, go, GUIDE, startShop, text, wait, type Obj, type Operator, type Shop } from "./dyn-t74-shop";
 import { settle } from "./dyn-t247-pieces";
 
 /* ---------- what is wanted, from the page of the order alone ---------- */
@@ -76,11 +76,40 @@ export async function makePay() {
 }
 
 /* ---------- the window, with the offers' answers in our hand ---------- */
+/** Before the page's own scripts: `fetch` wrapped, each request for an offer noted by the page's own clock, how it ended, and
+ *  each moment "Offer not loaded" came to stand in the side panel or went, looked at in every frame. */
+const CLOCK = `{ const real = window.fetch, T = window.__t247Clock = { reads: [], line: [] };
+  window.fetch = function (input, init) {
+    const id = /\\/dyn\\/l8\\/offers\\/([^/?#]+)$/.exec(new URL(typeof input === "string" || input instanceof URL ? input : input.url, EDITOR_AT).pathname)?.[1], method = init?.method ?? input?.method ?? "GET";
+    const note = id && method === "GET" && { id, from: performance.now(), to: null, end: "no answer yet" };
+    if (note) T.reads.push(note);
+    const gone = real.apply(this, arguments);
+    if (note) gone.then(res => { note.to = performance.now(); note.end = String(res.status); }, error => { note.to = performance.now(); note.end = String(error?.name ?? error); });
+    return gone; };
+  const drawn = e => e.textContent.includes("Offer not loaded") && [e, ...e.querySelectorAll("*")].some(x => x.checkVisibility() && x.getBoundingClientRect().height > 0 && [...x.childNodes].some(n => n.nodeType === 3 && n.data.includes("Offer not loaded")));
+  const look = () => { const on = [...document.querySelectorAll('[data-insp-control$="/from-the-offer"], [data-insp-control$="/layout"]')].some(drawn);
+    if (on !== (T.line.at(-1)?.on ?? false)) T.line.push({ on, at: performance.now() }); requestAnimationFrame(look); };
+  requestAnimationFrame(look); }`.replace("EDITOR_AT", JSON.stringify(EDITOR));
+type Read = { from: number; to: number | null; end: string };
+/** The page's own clock since it was opened: this offer's requests, and when the line first stood. */
+export async function pageClock(w: Pay, offer: Offer) {
+  const all = await w.page.evaluate("window.__t247Clock") as { reads: (Read & { id: string })[]; line: { on: boolean; at: number }[] };
+  const reads: Read[] = all.reads.filter(one => one.id === w.offers[offer]).map(({ from, to, end }) => ({ from: Math.round(from), to: to === null ? null : Math.round(to), end }));
+  const line = all.line.find(one => one.on), at = line ? Math.round(line.at) : null;
+  // The request that failed: the last one that ended before the line; if the page let none end, the last one begun before it.
+  const before = at === null ? [] : reads.filter(one => one.from <= at), ended = before.filter(one => one.to !== null && one.to <= at! + 1).sort((a, b) => a.to! - b.to!);
+  const failed = ended.at(-1) ?? before.at(-1);
+  return { reads, line: at, turns: all.line.map(one => `${one.on ? "on" : "off"} ${Math.round(one.at)}`), failed, took: failed && at !== null ? at - failed.from : null };
+}
+/** Not given up early, nor late: from the start of the request that failed to the line. */
+export const clockWrong = (took: number | null, least = 14_500, most = 16_000) => took === null ? "no request or no line seen by the page's clock" : took < least ? `early: ${took} ms` : took > most ? `late: ${took} ms` : "";
+
 type Way = { way: "ok" | "hold" | "500" | "never" | "late"; ms: number; free?: Promise<void>; let?: () => void };
 export async function startPay(width: number) {
   const made = await makePay();
   const op: Operator = await made.shop.editor(width, { height: width === 390 ? 844 : 900 });
   const page: Page = op.page, ways = {} as Record<Offer, Way>, asks: { offer: Offer; at: number; url: string }[] = [], answered: { offer: Offer; at: number }[] = [];
+  await page.addInitScript(CLOCK);
   for (const offer of Object.keys(made.offers) as Offer[]) {
     ways[offer] = { way: "ok", ms: 0 };
     // On top of the helper's own route: `fallback` hands the request on to the real server.
