@@ -535,6 +535,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await typeTagline("New harbour words");
     await page.locator("#lg-variant-save").click();
     await expect.poll(layouts).toEqual(["New harbour words", "Lagoon words"]);
+    await page.locator("#lg-quote-ok").getByText("Saved.").waitFor(); // until then the open funnel stays
     // Once more the same way: the second press works like the first.
     await page.locator("#lg-tpl-target-select").selectOption({ label: "Lagoon funnel" });
     await expect.poll(() => tagline().inputValue()).toBe("Lagoon words");
@@ -590,7 +591,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await templatesOf("Harbour funnel");
     await page.locator("#lg-tpl-target-select").selectOption({ label: "Lagoon funnel" });
     // With something unsaved the open funnel stays, and the page says why (S0-0560).
-    await page.getByText("Save first, then pick another funnel.", { exact: true }).locator("visible=true").waitFor();
+    await expect.poll(() => page.locator("#lg-tpl-bar-error").innerText()).toBe("Save first, then pick another funnel.");
     expect(await page.locator("#lg-tpl-target-select option:checked").textContent()).toBe("Harbour funnel");
     await page.locator("#lg-save-allocations").evaluate((el: any) => el.click()); // on the A/B tab, which would open the other funnel
     await expect.poll(() => shares(first)).toEqual([7000, 3000]);
