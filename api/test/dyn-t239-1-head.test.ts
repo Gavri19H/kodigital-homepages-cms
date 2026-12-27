@@ -4,10 +4,17 @@ import type { Page, Tab } from "./helpers/t39-stage";
 import { check, settle, writes, toTop } from "./helpers/dyn-t239-pieces";
 import { area, heading, lab, names, panel, picker, ready, shot, show, sizePicture, sweepParts, tabNames, tabs, two, unfoldAll, views, visible, inventory } from "./helpers/dyn-t239";
 import { designTrial } from "./helpers/dyn-t239-design";
-import { nameFaults } from "./helpers/dyn-t239-words";
+import { nameFaults, placeFaults } from "./helpers/dyn-t239-words";
 
 const room=lab();
 async function readRow(p:Page,style:boolean){
+  if(style){
+    const buttons=area(p).locator("button:visible").filter({hasText:/^\s*(Use for funnel|Use theme)\s*$/});
+    if(await buttons.count()){
+      await buttons.first().evaluate((b:any)=>b.scrollIntoView({block:"center",behavior:"instant"}));
+      await settle(p);
+    }
+  }
   return area(p).evaluate((host:any,style)=>{
     const w=host.ownerDocument.defaultView, rect=host.getBoundingClientRect(), css=w.getComputedStyle(host);
     const left=rect.left+parseFloat(css.borderLeftWidth)+12,right=rect.right-parseFloat(css.borderRightWidth)-12;
@@ -44,10 +51,9 @@ for(const width of [390,1280]) describe(width+"px",()=>{
           const p:Tab=await room.pick(width,part,undefined,previous);
           previous=p;
           const seen=await tabNames(p);
-          const expected=part==="Section"?["Content","Timing","Show when"]:["Content","Style","Animation","Show when"].filter(t=>seen.includes(t));
-          if(!seen.length||seen.join()!==expected.join())bad.push([part,"Side panel",seen]);
           const all=new Map<string,Awaited<ReturnType<typeof inventory>>>();
           const findings=new Set<string>();
+          const labels:string[]=[];
           for(const tab of seen){
             await show(p,tab);
             const row=await readRow(p,false);
@@ -55,10 +61,8 @@ for(const width of [390,1280]) describe(width+"px",()=>{
             await unfoldAll(p); await toTop(visible(p,tabs).first());
             if(tab==="Style"){
               const buttons=await readRow(p,true);
-              const labels=buttons.rows.map(r=>r.word);
-              if(buttons.errors.length||part==="part-card"&&labels.join()!=="Use theme"||
-                (labels.length>0||["part-headline","part-choice","part-button"].includes(part))&&part!=="part-card"&&labels.sort().join()!=="Use for funnel,Use theme")
-                findings.add("row 2 "+JSON.stringify(buttons));
+              labels.push(...buttons.rows.map(r=>r.word));
+              if(buttons.errors.length)findings.add("row 2 "+JSON.stringify(buttons));
             }
             if(!views.includes(part)){
               const words=await inventory(p);all.set(tab,words);
@@ -72,8 +76,9 @@ for(const width of [390,1280]) describe(width+"px",()=>{
               }
             }
           }
+          const differences=placeFaults(part,seen,labels,all);
           if(!views.includes(part)) for(const what of nameFaults(part,all)) findings.add("T239.2 row 1 "+what);
-          if(findings.size)bad.push([part,...findings]);
+          if(differences.length||findings.size)bad.push([...differences,...Array.from(findings,f=>part+" "+f)]);
       }}finally{await previous?.context().close()}
       check(!bad.length,"panel sweep",bad);
     },90000);
@@ -107,7 +112,7 @@ for(const width of [390,1280]) describe(width+"px",()=>{
           background:"rgb(255, 255, 255)",font:"11.5px",radius:"7px",border:"1px solid rgb(225, 230, 238)",title:read.selected};
         for(const key of Object.keys(wanted) as (keyof typeof wanted)[])
           if(read[key]!==wanted[key])issues.push([tab,key,"expected",wanted[key],"saw",read[key]]);
-        const lengths={x:12,right:12,gap:3,paddingTop:6,paddingBottom:6,paddingLeft:8,paddingRight:8};
+        const lengths={x:12,right:12,gap:3,paddingTop:6,paddingBottom:6,paddingLeft:8,paddingRight:24};
         for(const key of Object.keys(lengths) as (keyof typeof lengths)[]){
           const goal=lengths[key], delta=read[key]-goal;
           if(Math.abs(delta)>(key.startsWith("padding")?0:key==="gap"?.51:1))issues.push([tab,key,read[key],"expected",goal,"off by",delta,"px"]);

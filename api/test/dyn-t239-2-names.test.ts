@@ -1,7 +1,7 @@
 import { describe, it } from "vitest";
 import { API, editSection, type Page } from "./helpers/t39-stage";
 import { byName, check, dot, line, openAt, pressAndHear, settle, stands, toTop } from "./helpers/dyn-t239-pieces";
-import { area, fresh, hintPage, inventory, lab, next, nodeFor, ready, reload, selectPart, shot, show, sizePicture, tabNames, unfoldAll } from "./helpers/dyn-t239";
+import { area, fresh, hintPage, inventory, lab, next, nodeFor, ready, reload, selectPart, shot, show, tabNames, unfoldAll } from "./helpers/dyn-t239";
 import { designTrial } from "./helpers/dyn-t239-design";
 import { hints, nameFaults, required, titleFaults } from "./helpers/dyn-t239-words";
 
@@ -52,7 +52,6 @@ for(const width of [390,1280])describe(width+"px",()=>{
       for(const tab of await tabNames(p)){
         await show(p,tab);await unfoldAll(p);await toTop(area(p));
         all.set(tab,await inventory(p));
-        if(part==="part-address"&&tab==="Style")await sizePicture(p,"address");
       }
       const bad=nameFaults(part,all);
       check(!bad.length,part,bad);
@@ -107,14 +106,19 @@ for(const width of [390,1280])describe(width+"px",()=>{
       check(!end.some(x=>x.layout?.row)&&btn?.button_look?.width===undefined&&btn?.stick?.to==="bottom_after_first"&&a.answer_motion?.lookup_fills_boxes==="one_by_one","stored choices",end);
       await button();await choose(p,"Design default",false);await choose(p,"Stuck after scrolling",false);
       await address();await choose(p,"One by one",false);
-      await row();check(!await area(p).locator("button:enabled:visible").filter({hasText:/^Leave the row$/}).count(),"row gone",await area(p).innerText());
+      await row();
+      const leave=await byName(area(p),"Leave the row","button");
+      check(await leave.isDisabled(),"Leave the row must be disabled after reload",await leave.evaluate(e=>e.outerHTML));
     }finally{await p.context().close()}
   },90000);
 
-  for(const screen of ["panel-button-lists","panel-names"])it("Design Controls "+screen+" "+width,async()=>{
-    const p=await room.pick(width,"part-button","Style");
+  for(const screen of ["panel-button-lists","panel-names","panel-names-address"])it("Design Controls "+screen+" "+width,async()=>{
+    const p=await room.pick(width,screen==="panel-names-address"?"part-address":"part-button","Style");
     try{
-      if(screen==="panel-names"){await unfoldAll(p);await settle(p)}
+      if(screen==="panel-names-address"){
+        await area(p).locator("details:not([open])").evaluateAll(els=>els.forEach(e=>e.setAttribute("data-t239-folded","")));
+      }
+      if(screen.startsWith("panel-names")){await unfoldAll(p);await settle(p)}
       await designTrial(p,screen,width);
     }finally{await p.context().close()}
   },60000);

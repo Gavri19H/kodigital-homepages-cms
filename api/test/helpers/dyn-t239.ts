@@ -219,20 +219,23 @@ export async function hintPage(l:ReturnType<typeof lab>, width:number, part:stri
 // Measure text fragments within the control, excluding text the operator entered.
 export async function inventory(p:Page){
   return area(p).evaluate((root:any)=>{
-    const w=root.ownerDocument.defaultView, out:{word:string;kind:string;place:string;cut:boolean;size:string;colour:string;selected:boolean;title:string;disabled:boolean}[]=[];
+    const w=root.ownerDocument.defaultView, out:{word:string;kind:string;place:string;instance:number;cut:boolean;size:string;colour:string;selected:boolean;title:string;disabled:boolean;custom:boolean}[]=[];
+    const instances=new Map<any,number>();
     const ctx=root.ownerDocument.createElement("canvas").getContext("2d");
     const visible=(e:any)=>e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true});
     for(const e of root.querySelectorAll("*")){
       if(!visible(e)||e.closest("option,svg,textarea,[contenteditable=true],[aria-hidden=true]")) continue;
       const container=e.closest("[data-insp-control],[data-look-key]");
+      if(!instances.has(container))instances.set(container,instances.size);
       const place=container?.dataset.inspControl||container?.dataset.lookKey||e.className||e.tagName;
       const c=w.getComputedStyle(e), r=e.getBoundingClientRect();
       const control=e.closest("button,[role=radio],select")??e;
-      const base={place:String(place),size:c.fontSize,colour:c.color,title:control.title||"",disabled:control.matches(":disabled,[aria-disabled=true]")};
+      const base={place:String(place),instance:instances.get(container)!,size:c.fontSize,colour:c.color,title:control.title||"",disabled:control.matches(":disabled,[aria-disabled=true]"),
+        custom:/^Custom(?: |$)/.test(control.dataset.inspOption||"")};
       if(e.tagName==="SELECT"){
         ctx.font=c.font;
         for(const o of e.options) if(!o.hidden) out.push({...base,word:o.label,kind:"option",selected:o.selected,
-          title:o.title||(o.selected?e.title:""),disabled:base.disabled||o.disabled,
+          title:o.title||(o.selected?e.title:""),disabled:base.disabled||o.disabled,custom:/^Custom(?: |$)/.test(o.value),
           cut:ctx.measureText(o.label).width>e.clientWidth-parseFloat(c.paddingLeft)-parseFloat(c.paddingRight)+1});
         continue;
       }
