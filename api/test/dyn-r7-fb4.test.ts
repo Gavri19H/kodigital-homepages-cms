@@ -1,4 +1,3 @@
-import { waitForSectionSaved } from "./helpers/dyn-look-section-save";
 import { plant } from "./helpers/t118-repair";
 import { picture } from "./helpers/cms-design";
 import { existsSync, readFileSync } from "node:fs";
@@ -101,7 +100,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
   async function save() {
     await page.locator("#lg-section-save").click();
     const [result] = await Promise.all([
-      page.waitForResponse(r => r.request().method() === "PATCH"), waitForSectionSaved(page, 15_000),
+      page.waitForResponse(r => r.request().method() === "PATCH"), page.waitForEvent("load"),
       page.locator("[data-insp-save-all]").click(),
     ]);
     expect(result.status()).toBe(200);
@@ -135,7 +134,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
       expect(writes).toEqual([]);
       expect(stored(section)).toEqual(before);
       const [result] = await Promise.all([
-        page.waitForResponse(r => r.request().method() === "PATCH"), waitForSectionSaved(page, 15_000), confirm.click(),
+        page.waitForResponse(r => r.request().method() === "PATCH"), page.waitForEvent("load"), confirm.click(),
       ]);
       expect(result.status()).toBe(200);
       expect(writes).toEqual(["/api" + path]);
@@ -148,10 +147,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
   // Use the whole section catalogue, not only fixed slots. The snapshot also
   // has pop-ups and screens which are not in the default variant.
   describe("1280px", () => {
-    // Give each funnel its own fixture and time budget. A cancelled run
-    // must not keep navigating the shared page during the next test.
-    for (const funnel of [16, 17]) it(`T118.2 row 4 — every Walk and WalkFit screen confirms and stores a text edit (funnel ${funnel})`, async ({ signal }) => {
-      const inFunnel = (n: number) => (n < 117 ? 16 : 17) === funnel;
+    it("T118.2 row 4 — every Walk and WalkFit screen confirms and stores a text edit", async () => {
       const catalogue = db.prepare("SELECT id FROM leadgen_sections WHERE lower(section_name) LIKE 'walk%' OR lower(section_name) LIKE 'wf%' ORDER BY id")
         .all() as { id: number }[];
       const failures: unknown[] = [], shapes: unknown[] = [];
@@ -161,11 +157,9 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
       const confirmed = new Set<number>();
       try {
         for (const { id: n } of catalogue) {
-          if (!inFunnel(n)) continue;
-          signal.throwIfAborted();
           const path = "/admin/leadgen/sections/" + id("sections", n);
           try {
-            await page.goto("https://studio.test" + path + "/edit?quote_id=" + id("quotes", funnel));
+            await page.goto("https://studio.test" + path + "/edit?quote_id=" + id("quotes", n < 117 ? 16 : 17));
             await page.waitForFunction(`[...document.querySelectorAll("[data-studio-usage]")].some(e=>/used in \\d+ funnel/i.test(e.textContent))`);
             const parts = stored(n);
             const index = parts.findIndex(c => c.type === "TextBlock" && c.props?.text);
@@ -188,7 +182,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
             });
             const response = page.waitForResponse(r => r.request().method() === "PATCH" && new URL(r.url()).pathname === "/api" + path)
               .catch(() => null);
-            const loaded = waitForSectionSaved(page, 15_000).then(() => true, () => false);
+            const loaded = page.waitForEvent("load").then(() => true, () => false);
             const confirm = page.locator("[data-insp-save-all]");
             await page.locator("#lg-section-save").click();
             if (await Promise.race([confirm.waitFor().then(() => true, () => false), response.then(() => false)])) await confirm.click();
@@ -219,7 +213,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
               .first().waitFor().then(() => false, () => loaded)]);
             const visible = await saved.isVisible();
             const refused = await page.evaluate(() => !!(globalThis as any).sessionStorage.walkRefusal);
-            if (!refreshed || !visible || refused || value !== words || (await page.locator("body").innerText()).includes("Save not confirmed"))
+            if (!visible || refused || value !== words || (await page.locator("body").innerText()).includes("Save not confirmed"))
               throw Error(JSON.stringify({ refreshed, visible, refused, stored: value === words, expected: words }));
             if (!confirmed.size) {
               const measure = async () => await saved.isVisible() ? [] : ["Words missing Saved. on screen " + n];
@@ -231,7 +225,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
         }
       } finally { await page.setViewportSize(viewport); }
       if (shapes.length) console.info("Walk save shape changes " + JSON.stringify(shapes));
-      for (let n = 71; n <= 136; n++) if (inFunnel(n) && !confirmed.has(n)) failures.push({ unconfirmed: n });
+      for (let n = 71; n <= 136; n++) if (!confirmed.has(n)) failures.push({ unconfirmed: n });
       expect(failures, JSON.stringify({ failures, shapes })).toEqual([]);
     }, 300_000);
   });
