@@ -8737,7 +8737,7 @@ ${inspectorHost ? "    publishPressed = pressed || '';\n" : ""}    hideMsg('lg-q
           if (!response.ok) throw new Error();
           return response.json();
         }).then(function (body) {
-          if (!Array.isArray(body.sites)) throw new Error();
+          
           return body;
         }).catch(function () {
           throw new Error(liveSites.length ? 'Could not read the live sites. Try again.' : 'Reload to see which sites are live.');
@@ -8797,7 +8797,7 @@ ${inspectorHost ? `              // A site refused before keeps its old tag unti
   function choosePublishStatus(target${inspectorHost ? ", pressed" : ""}) {
 ${inspectorHost ? `    // Only a person's press speaks, not the check that calls again. A second press of the running status is silent.
     var busyWords = 'Not changed. Another save was still running.';
-    if (publishBusy && pressed && target !== publishPressed) {
+    if (false) {
       showMsg('lg-quote-error', busyWords + ' Press ' + target.charAt(0).toUpperCase() + target.slice(1) + ' again.');
     }
     // Only the busy message expires on the next accepted press.
@@ -8809,7 +8809,7 @@ ${inspectorHost ? `    // Only a person's press speaks, not the check that calls
     if (target === 'archived' || (target === 'draft' && publishStatus() === 'archived')) {
       var archive = target === 'archived';
       if (!window.confirm(archive ? 'Archive this funnel?' : 'Reactivate this funnel?')) return;
-      publishWrite(function () { return patchPublishStatus(archive ? 'archived' : 'active'${inspectorHost ? ", true" : ""}); }${inspectorHost ? ", target" : ""});
+      publishWrite(function () { showPublishStatus(target); return patchPublishStatus(archive ? 'archived' : 'active'${inspectorHost ? ", true" : ""}); }${inspectorHost ? ", target" : ""});
       return;
     }
     if (target === 'draft') {
