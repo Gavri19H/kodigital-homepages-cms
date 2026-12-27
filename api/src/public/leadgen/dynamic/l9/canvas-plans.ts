@@ -100,8 +100,11 @@ export function canvasPlans(props: ProjectedProps, prices: PreviewPricing, optio
     const picked = product.key === prices.picked;
     const hasUnit = props.price_shown !== "total" && !product.once;
     const colour = cards?.ribbon_colour as FunnelColour | undefined;
-    const ribbonStyle = colour && (picked || cards?.unpicked_badge_colour !== "grey")
-      ? ` style="${escapeHtml(`background:${role(colour)};color:${ownColourInk(colour) ?? role("button_primary_text")}`)}"` : "";
+    const ink = colour && ownColourInk(colour);
+    // Grey takes the ribbon's ground only: the ink of an own colour stays, as the visitor's does.
+    const ribbonCss = colour && (picked || cards?.unpicked_badge_colour !== "grey")
+      ? `background:${role(colour)};color:${ink ?? role("button_primary_text")}` : ink && `color:${ink}`;
+    const ribbonStyle = ribbonCss ? ` style="${escapeHtml(ribbonCss)}"` : "";
     const popular = !ribbon ? "" : look === "cards"
       ? `<span data-l9-popular class="lg-badge"${ribbonStyle}>${escapeHtml(ribbon)}</span>` : `<b data-l9-popular${ribbonStyle}>${escapeHtml(ribbon)}</b>`;
     const dot = look === "list" || selected === "circle_left" ? '<span class="l9-dot" aria-hidden="true"></span>' : "";

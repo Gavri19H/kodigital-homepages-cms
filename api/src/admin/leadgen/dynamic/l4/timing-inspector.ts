@@ -75,7 +75,16 @@ ${v2 ? `    // C-20: the slides part's "Turn on Continue" is the same setting ({
     var visual = root.querySelector('[data-l4-visual]');
     var afters = Array.prototype.slice.call(root.querySelectorAll('[data-l4="visual-after"]'));
     var mode, lastSeconds, lastFill, lastAfter;
-
+${v2 ? `    error.textContent = 'Enter ${MIN_SECONDS} to ${MAX_SECONDS} seconds.';
+    // One short line for each reason of sectionAutoAdvanceEligibility.
+    var refusals = {
+      no_producers: 'Needs one single-choice question.',
+      multiple_producers: 'Needs to be the only question on the screen.',
+      multi_select: 'Needs a question with one answer.',
+      not_click_to_answer: 'Needs a tap answer.',
+      conditional_producer: 'Needs an always visible question.'
+    };
+` : ""}
     function select(value) {
       mode = value;
       radios.forEach(function (radio) { radio.checked = radio.value === value; });
@@ -89,8 +98,9 @@ ${v2 ? `    // C-20: the slides part's "Turn on Continue" is the same setting ({
       seconds.setAttribute('aria-invalid', String(invalid));
 ${v2 ? "      error.setAttribute('role', 'alert');\n" : ""}      error.hidden = !invalid;
     }
-    function showNote(text) {
-      note.textContent = text;
+${v2 ? `    function showNote(text, refused) {
+      note.setAttribute('role', refused ? 'alert' : 'status');
+` : "    function showNote(text) {\n"}      note.textContent = text;
       note.hidden = !text;
     }
     function populate(section) {
@@ -112,7 +122,7 @@ ${v2 ? `      showNote(slidesUnlock(timing));
     }
     function slidesUnlock(timing) {
       return timing && timing.mode === 'slides' && timing.after === 'unlock'
-        ? 'Continue turns on when the slides finish (set on the slides part or the Continue button).' : '';
+        ? 'Continue turns on after the slides.' : '';
     }` : `      showNote('');
     }`}
     function collect(section) {
@@ -136,10 +146,12 @@ ${v2 ? `            // Refused: the screen keeps what it had, also "Can be tappe
             if (before) section.continue_timing = before;
             var kept = storedTiming(before);
             select(kept ? kept.mode : 'tap');
-` : "            select('tap');\n"}            var lock = document.querySelector('[data-continue-lock-note]');
+            showNote(refusals[sectionAutoAdvanceEligibility().reason] || refusals.no_producers, true);
+` : `            select('tap');
+            var lock = document.querySelector('[data-continue-lock-note]');
             var reason = lock && lock.textContent.trim();
             showNote("This screen can't move on by itself after the last answer" + (reason ? ': ' + reason : '.'));
-          }
+`}          }
           return;
         }
         setContinueMode('button');
