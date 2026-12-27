@@ -527,14 +527,16 @@ body:has([data-builder-studio]) :is(.studio-confirm,.studio-reason) >button:is(.
   width:min(300px,calc(100vw - 24px));max-height:calc(100dvh - 72px);margin:0;padding:10px 12px;overflow:auto;border:1px solid #D6DDE8;border-radius:8px;background:#fff;
   box-shadow:0 8px 20px rgba(20,35,60,.14);font:400 11.5px/1.45 var(--a-font);color:var(--a-ink)}
 [data-builder] #lg-quote-editor .builder-context .builder-pop{gap:2px}
-[data-builder] #lg-quote-editor .builder-context [data-quote-settings-title]{padding:3px 5px 6px;font:700 12.5px/1.45 var(--a-font);overflow-wrap:anywhere}
+[data-builder] #lg-quote-editor .builder-context [data-quote-settings-title]{padding:3px 7px 6px;font:700 12.5px/1.45 var(--a-font);overflow-wrap:anywhere}
 [data-builder] #lg-quote-editor .builder-context .builder-pop :is(button,a,summary){display:block;width:100%;min-height:0;padding:3px 5px;border:0;border-radius:6px;background:none;color:var(--a-navy);font:600 11.5px/1.45 var(--a-font);text-align:left}
 [data-builder] #lg-quote-editor .builder-context .builder-pop :is(button,a,summary):hover{background:var(--a-tint);box-shadow:none}
 [data-builder] #lg-quote-editor .builder-context :is(.lg-publish-chip,.lg-editor-pubid,.builder-crumb){padding:0;border-radius:0;background:none;font:400 11.5px/1.45 var(--a-font);color:var(--a-muted)}
 [data-builder] #lg-quote-editor .builder-context .lg-publish-chip{font-weight:600}
 [data-builder] #lg-quote-editor .builder-context .lg-publish-chip[data-publish-verdict=blocked]{background:none;color:#C0392B}
 [data-builder] #lg-quote-editor .builder-context .lg-publish-chip[data-publish-verdict=ok]{background:none;color:#1F8A5B}
-[data-builder] #lg-quote-editor .builder-context :is(.lg-editor-pubid,.builder-crumb){padding:3px 5px}
+[data-builder] #lg-quote-editor .builder-context .builder-crumb{padding:3px 5px}
+[data-builder] #lg-quote-editor .builder-context>.builder-pop>:is(button,a,.lg-editor-pubid),
+[data-builder] #lg-quote-editor .builder-context>.builder-pop>details>summary{padding:4px 7px}
 [data-builder] #lg-quote-editor .builder-context .lg-publish-why{padding:3px 5px;background:none;color:var(--a-ink);font-size:11.5px}
 [data-builder] #lg-quote-editor .lg-editor-head .lg-build-checklist [data-checklist-body]{width:min(380px,calc(100vw - 24px));max-width:none}
 [data-builder] #lg-quote-editor .lg-build-checklist li{padding:5px 0;border-color:#EEF1F6}
