@@ -149,7 +149,7 @@ for (const width of widths) describe(width + "px", () => {
           {newer: about(now), older: about(old), all: now.map(r => r.name)});
       };
       await compare();
-      const cell = shown(plan(p), "th,td,[role=cell],[role=rowheader]").getByText("Payment form failed", {exact: true});
+      const cell = momentTable(p).getByText("Payment form failed", {exact: true}).filter({visible: true});
       const handle = await cell.first().elementHandle();
       check(handle, "Missing the newer name", await cell.count());
       await handle.evaluate((e: any) => { e.textContent = "Payment form failed to load"; });
@@ -246,13 +246,19 @@ async function look(p: Page): Promise<Win | null> {
     const all = (r,s) => [...r.querySelectorAll(s)].filter(visible);
     const css = e => getComputedStyle(e), box = e => e.getBoundingClientRect().toJSON();
     const text = e => (e.innerText||'').trim().replace(/\s+/g,' ');
-    const words = e => (e.textContent||'').trim().replace(/\s+/g,' ');
+    // Its own words without what a list in it offers: a name and its list may share one label.
+    const pieces = e => { const w=document.createTreeWalker(e,4), out=[]; for(let t;t=w.nextNode();) if(!t.parentElement.closest('select,textarea,svg,script,style')) out.push(t); return out; };
+    const words = e => pieces(e).map(t=>t.data).join('').trim().replace(/\s+/g,' ');
+    const inkOf = e => { const range=document.createRange(), rects=pieces(e).filter(t=>t.data.trim()).flatMap(t=>{ range.selectNodeContents(t); return [...range.getClientRects()]; });
+      if(!rects.length) return box(e);
+      const left=Math.min(...rects.map(r=>r.left)), right=Math.max(...rects.map(r=>r.right)), top=Math.min(...rects.map(r=>r.top)), bottom=Math.max(...rects.map(r=>r.bottom));
+      return {left,right,top,bottom,width:right-left,height:bottom-top}; };
     document.querySelectorAll('[data-t145-n],[data-t145-root],[data-t145-own]').forEach(e=>{
       e.removeAttribute('data-t145-n'); e.removeAttribute('data-t145-root'); e.removeAttribute('data-t145-own'); });
     const about = e => /Copy plan|Saved funnel|Copy/i.test(words(e));
     let root = all(document,'dialog,[role=dialog],[role=alertdialog],[aria-modal=true],[data-l11-copy]').filter(e=>!e.matches('button,a') && about(e))[0];
     if(!root) {
-      const label = all(document,'*').find(e=>!e.children.length && /^Saved funnel$/i.test(words(e)));
+      const label = all(document,'*').find(e=>/^Saved funnel$/i.test(words(e)));
       for(let e=label;e && e!==document.body;e=e.parentElement) if(all(e,'button').some(b=>/^Cancel$/.test(text(b)))) { root=e; break; }
     }
     if(!root) return null;
@@ -264,10 +270,9 @@ async function look(p: Page): Promise<Win | null> {
     root.setAttribute('data-t145-root','');
     let n=0; const mark = e => { if(!e.hasAttribute('data-t145-n')) e.setAttribute('data-t145-n',String(n++)); return Number(e.getAttribute('data-t145-n')); };
     const paint = e => {
-      const s=css(e), range=document.createRange(); range.selectNodeContents(e);
-      const own=words(e);
+      const s=css(e), own=words(e);
       return {n:mark(e),t:own,title:(e.closest('[title]') && root.contains(e.closest('[title]')) ? e.closest('[title]').title : '').trim(),box:box(e),
-        ink:range.getBoundingClientRect().toJSON(),size:parseFloat(s.fontSize),weight:s.fontWeight,colour:s.color,
+        ink:inkOf(e),size:parseFloat(s.fontSize),weight:s.fontWeight,colour:s.color,
         caps:s.textTransform==='uppercase'||(own===own.toUpperCase()&&/[A-Z]{3}/.test(own)&&!/^W+$/.test(own)),spacing:parseFloat(s.letterSpacing)||0,
         cut:[e,e.parentElement].some(a=>root.contains(a)&&css(a).overflowX!=='visible'&&a.scrollWidth>a.clientWidth+1),
         dots:[e,e.parentElement].some(a=>css(a).textOverflow==='ellipsis'&&css(a).overflowX!=='visible'&&css(a).whiteSpace.includes('nowrap')),
@@ -444,7 +449,8 @@ async function put(p: Page, numbers: number[], styles: Record<string, string>, a
     });
   }
   await frame(p);
-  return async () => { for (const u of undo) await u(); await frame(p); };
+  // Backwards: an element named twice gets its own look back, not the fault's.
+  return async () => { for (const u of undo.reverse()) await u(); await frame(p); };
 }
 async function fault(p: Page, rule: Rule, what: string, measure: () => Promise<unknown>, numbers: number[],
   styles: Record<string, string>, attribute?: string, text?: string) {
@@ -580,7 +586,11 @@ async function see(p: Page, screen: "data-copy" | "data-copy-list", suffix: stri
   await markBar(p);
   const measure = async () => {
     const w = await win(p), found = await judge(p, windowRegion);
-    found.push(...await judge(p, {root: ".lg-qtabs", ...tabs}), ...twice(await labels(p, windowRegion.root)));
+    // The open window lies over the page by its nature: a tab that only the window covers is no fault. Anything else over it is.
+    const behind = await p.evaluate<string[]>(String.raw`(() => { const root=document.querySelector('[data-t145-root]');
+      return [...document.querySelectorAll('${tabs.tabsAt}')].filter(e=>{ const b=e.getBoundingClientRect(), top=document.elementFromPoint(b.left+b.width/2,b.top+b.height/2);
+        return top && !top.contains(e) && !e.contains(top) && (top.contains(root)||root.contains(top)); }).map(e=>e.innerText.trim()); })()`);
+    found.push(...(await judge(p, {root: ".lg-qtabs", ...tabs})).filter(f => !(f.says.startsWith("covered by ") && behind.some(t => f.says.endsWith(": " + t)))), ...twice(await labels(p, windowRegion.root)));
     return found.concat(windowDesign(w, screen, suffix));
   };
   const base = await measure();
@@ -669,6 +679,8 @@ async function gridStates(s: Session, out: Finding[]) {
   const {p} = s;
   const judged = async (file: string, suffix: string) => {
     try { await picture(p, file); } catch (error) { out.push({rule: "Look", says: file + " " + String(error)}); }
+    // The picture shows the row further down; what must be in sight on opening is measured from the top.
+    await momentTable(p).evaluate((e: any) => { for (let a = e; a; a = a.parentElement) a.scrollTop = 0; });
     await p.evaluate("scrollTo(0,0)");
     await frame(p);
     await plan(p).evaluate((e: any) => {
@@ -684,7 +696,7 @@ async function gridStates(s: Session, out: Finding[]) {
       () => button(plan(p), "Copy plan").elementHandle())) out.push({rule, says: file + " missed its planted fault"});
   };
   // The row whose name this batch changes stands in the picture.
-  const name = shown(plan(p), "th,td,[role=cell],[role=rowheader]").filter({hasText: /^\s*Payment form failed/i}).first();
+  const name = momentTable(p).getByText(/^\s*Payment form failed/i).filter({visible: true}).first();
   await name.scrollIntoViewIfNeeded();
   await frame(p);
   await judged("data-grid", "");
@@ -937,6 +949,7 @@ const momentTable=(p:Page)=>shown(plan(p),"table,[role=table]").filter({
 const save = (p: Page) => shown(p, "[data-l11-save]");
 const status = (p: Page) => shown(p, "[data-l11-status]");
 const grid = (p:Page) => shown(plan(p), "table,[role=table]").filter({has:p.locator("tbody tr > *:nth-child(2), [role=row] > [role=cell]:nth-child(2)")});
+const event = (p:Page, name:string) => button(grid(p), name);
 const editor = (p:Page) => button(p,"Save cell").locator(
   'xpath=ancestor::*[.//input[@name="event"] or .//input[@aria-label="Event name"] or .//label[contains(.,"Event name")]][1]');
 const nameBox = (p:Page) => shown(p, 'input[name=event]').or(p.getByRole("textbox",{name:/^Event name$/i})).filter({visible:true});
