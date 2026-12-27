@@ -83,7 +83,8 @@
 // subheadline_text, continue_mode, address_validation_enabled, content_json,
 // answer_maps} — answer_maps pass through untouched until the D2 §8.7 panel.
 
-import { SAVE_FETCH, SAVE_TIMEOUT } from "./save-fetch";
+import { sectionRevisionInputs } from "./section-revision";
+import { SAVE_FETCH } from "./save-fetch";
 import { escapeHtml } from "../templates/layout";
 import { copiedName, originalName } from "../../leadgen/copy-name";
 import { embedFn } from "./embed-fn";
@@ -1499,6 +1500,13 @@ const STUDIO_CANVAS_MOTION_CSS = `
 /* The canvas blocks scripts, so show pending parts without waiting for the entrance fallback. */
 [data-lg-motion="pending"]{opacity:1!important}`;
 
+// Both the initial unit and the themed page inherit the device minimum.
+// preview.ts replaces the viewport fallback with the scaled pane height.
+const STUDIO_CANVAS_HEIGHT_CSS = `
+body{min-height:100vh}
+#lg-studio-canvas-render,#lg-studio-canvas-render>:is(.lg-preview,#lg-funnel-root){min-height:inherit!important}
+`;
+
 // §6.1.4 canvas srcdoc shell (DEV-66): a COMPLETE same-origin document whose
 // body mounts the SAME #lg-studio-canvas-render region the island re-renders
 // (the island replaces the mount's markup with style + html per render — the
@@ -1524,7 +1532,7 @@ export function studioCanvasFrameSrcdoc(
     // sandbox now grants allow-scripts — the scripting grant exists ONLY so
     // Chromium delivers held-button page.mouse streams across the srcdoc
     // boundary (the operator's dead-drag root cause), never to run page script.
-    `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none'; base-uri 'none'"><style>${classic ? "" : STUDIO_CANVAS_MOTION_CSS}${SECTION_STUDIO_CANVAS_FRAME_CSS}</style></head>` +
+    `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none'; base-uri 'none'"><style>${classic ? "" : STUDIO_CANVAS_MOTION_CSS + STUDIO_CANVAS_HEIGHT_CSS}${SECTION_STUDIO_CANVAS_FRAME_CSS}</style></head>` +
     `<body><div class="studio-canvas-render" id="lg-studio-canvas-render">${studioCanvasDocument(content, design, ctx, theme, classic)}</div></body></html>`
   );
 }
@@ -1888,7 +1896,7 @@ export function renderStudioCanvas(
     <iframe id="lg-studio-canvas-frame" class="studio-canvas-frame" title="Section canvas" sandbox="allow-same-origin allow-scripts" data-canvas-frame-viewport="desktop" srcdoc="${escapeHtml(studioCanvasFrameSrcdoc(content, design, ctx, theme, classic))}"></iframe>
     ${workspace ? "" : renderFrameHintSkeleton("bottom")}
     <div class="studio-canvas-empty" data-studio-canvas-empty${empty ? "" : " hidden"}>${workspace ? "Empty section" : `<p>No components yet.</p><p class="form-help">Add a component from the library on the left, or drag one in.</p>`}</div>
-    <div class="studio-canvas-hidden" data-canvas-hidden hidden></div>
+    ${workspace ? "" : '<div class="studio-canvas-hidden" data-canvas-hidden hidden></div>'}
   </div>
 </div>`;
 }
@@ -4136,8 +4144,10 @@ ${timingBar}
     <div data-rail-funnel hidden><div class="builder-group">Funnel</div>
     ${renderScreenNav(STUDIO_SCREEN_ENTRIES, renderOfferPageLinks(), themeHref)}</div>
   </aside>
-  <main class="builder-desk"><div class="studio-preview-device studio-canvas-switch" role="group" aria-label="Canvas size"><button type="button" data-canvas-switch="mobile" aria-pressed="true">Phone</button><button type="button" data-canvas-switch="desktop" aria-pressed="false">Desktop</button></div>
-  <div class="studio-cell-canvas">${canvas}</div>${tool(play, false, "")}</main>
+  <main class="builder-desk"><div class="studio-canvas-controls"><div class="studio-preview-device studio-canvas-switch" role="group" aria-label="Canvas size"><button type="button" data-canvas-switch="mobile" aria-pressed="true">Phone</button><button type="button" data-canvas-switch="desktop" aria-pressed="false">Desktop</button></div>
+  </div>
+  <div class="studio-cell-canvas">${canvas}</div>
+  <span data-toolbar-problems role="status" hidden></span>${tool(play, false, "")}</main>
   <aside class="studio-cell-inspector" aria-label="Component inspector">
     ${studioPanel}
     <div data-bind-banner hidden role="status"></div>
@@ -4812,6 +4822,34 @@ const STUDIO_HIDDEN_BUTTON_CANVAS = `
 // sections-handlers.ts picture_editor; the classic canvas request keeps its bytes.
 function studioCanvasDraftFetch(editsButtons: boolean, pictureQuote: number): string {
   return `
+  // Keep decoded images in the drawing. Even a cached replacement can have
+  // zero height when the frame is measured, clamping the device's scroll.
+  function paintCanvas(region, html) {
+    var loaded = new Map();
+    function source(img) {
+      return JSON.stringify([img.src, img.srcset, img.sizes, img.crossOrigin]);
+    }
+    region.querySelectorAll('img[src]').forEach(function (img) {
+      if (!img.complete || !img.naturalWidth) return;
+      var key = source(img);
+      if (!loaded.has(key)) loaded.set(key, []);
+      loaded.get(key).push(img);
+    });
+    region.innerHTML = html;
+    region.querySelectorAll('img[src]').forEach(function (img) {
+      var matches = loaded.get(source(img));
+      if (!matches || !matches.length) return;
+      var previous = matches.pop();
+      // Keep the new drawing's styling, alt text and editor attributes.
+      previous.getAttributeNames().forEach(function (name) {
+        if (!img.hasAttribute(name)) previous.removeAttribute(name);
+      });
+      img.getAttributeNames().forEach(function (name) {
+        if (previous.getAttribute(name) !== img.getAttribute(name)) previous.setAttribute(name, img.getAttribute(name));
+      });
+      img.replaceWith(previous);
+    });
+  }
   function fetch(url, init) {
     if (url === '/api/admin/leadgen/sections/preview' && init && typeof init.body === 'string') {
       var previewBody = JSON.parse(init.body);
@@ -4878,7 +4916,7 @@ ${ENGINE_WAY_SCRIPT}
   var guardInspectorSave;
   var saveWaits = false;
   // From the press until every record of it is answered. Save is off that long; what is typed meanwhile waits for the next press.
-  var saveRunning = false;
+  var saveRunning = false, archiving = false;
   function sayWaiting(message) {
     var status = document.querySelector('[data-insp-save-status]');
     if (status) { status.textContent = message; status.hidden = !message; }
@@ -4886,9 +4924,20 @@ ${ENGINE_WAY_SCRIPT}
   var offerEngineCopy = null; // set by the save guard below
   if (studioSaveButton) {
     studioSaveButton.addEventListener('click', function (event) {
-      if (saveRunning) {
+      if (inspectorApi.failed || saveRunning || archiving) {
         event.preventDefault();
         event.stopImmediatePropagation();
+        return;
+      }
+      var name = document.getElementById('lg-section-name');
+      var alert = document.getElementById('lg-section-error');
+      if (alert) alert.hidden = true;
+      if (name && !name.value.trim()) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        name.setAttribute('aria-invalid', 'true');
+        if (alert) { alert.textContent = 'Section name missing. Enter a name.'; alert.hidden = false; }
+        name.focus();
         return;
       }
       emitStudioEvent('before-save', { cancel: function (message) {
@@ -4945,7 +4994,7 @@ ${ENGINE_WAY_SCRIPT}
   var recordLabels = Object.create(null);
   var leftQuote = []; // originals that no other version of the quote uses since their copy was made
   var sendSectionDraft;
-  var savedSectionBody;
+  var savedSectionBody, guardedSave = false;
   var mapsWidgetTouched = false;
   function inspectorFormValues() {
     var fields = { continue_mode: state.continue_mode || 'button', address_validation_enabled: !!state.address_validation_enabled,
@@ -4987,15 +5036,31 @@ ${ENGINE_WAY_SCRIPT}
     }).map(function (key) { return { control: key, path: key, label: labels[key], part: null }; });
   }
   function saveGuardJson(path, init) {
-    return fetch('/api/admin/leadgen/' + path, init).then(function (reply) {
+    var options = !init && path.endsWith('/usage') ? { cache: 'no-store', credentials: 'same-origin' } : init;
+    return (init ? fetch : saveFetch)('/api/admin/leadgen/' + path, options).then(function (reply) {
       return reply.json().then(function (body) {
-        if (!reply.ok) { throw Object.assign(new Error(body.error || 'Could not check where this section is used.'), { status: reply.status, said: body.error }); }
+        if (!reply.ok || (path.endsWith('/usage') && (!body || !body.usage || !Array.isArray(body.usage.variants) ||
+            !Number.isSafeInteger(body.live_funnels) || body.live_funnels < 0))) {
+          throw Object.assign(new Error('Usage not loaded. Try again.'), { status: reply.status });
+        }
         return body;
       });
     });
   }
   function distinctUsage(rows, key) {
     return Array.from(new Set(rows.map(function (row) { return row[key]; }).filter(Boolean)));
+  }
+  var usageRead = 0;
+  function funnelUsageRows(rows) {
+    var parents = new Set(), seen = new Set();
+    rows.forEach(function (row) { if (row.funnel_public_id) parents.add(row.quote_public_id); });
+    return rows.filter(function (row) {
+      if (!row.funnel_public_id && parents.has(row.quote_public_id)) return false;
+      var key = row.funnel_public_id || 'shared:' + row.quote_public_id;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
   }
   function liveVariantRows(rows, count) {
     if (!count) { return Promise.resolve([]); }
@@ -5043,6 +5108,7 @@ ${ENGINE_WAY_SCRIPT}
     // A partial mount without the V2 engine keeps the classic usage reader and Save.
     // INT-M19: a mount without the top-bar Save has nothing to guard (the page still works).
     if (!studioSaveButton || !inspectorApi.refreshChanges || !document.querySelector('[data-insp-live-notice]')) { return; }
+    guardedSave = true;
     savedSectionBody = cloneJson(Object.assign(inspectorFormValues(), {
       content_json: JSON.stringify(state.content), answer_maps: state.answer_maps, selected_offers: state.selected_offers,
       dyn: state.dyn, display_mode: state.display_mode, continue_timing: state.continue_timing
@@ -5108,7 +5174,26 @@ ${ENGINE_WAY_SCRIPT}
     var choices = notice.querySelector('[data-insp-copy-variants]');
     var status = document.querySelector('[data-insp-save-status]');
     var error = document.getElementById('lg-section-error');
+    var nameField = document.getElementById('lg-section-name');
+    if (nameField) nameField.addEventListener('input', function () {
+      if (!nameField.value.trim() || !nameField.hasAttribute('aria-invalid')) return;
+      nameField.removeAttribute('aria-invalid');
+      if (error && error.textContent === 'Section name missing. Enter a name.') error.hidden = true;
+    });
+    var line = document.querySelector('[data-section-feedback]');
+    if (line) {
+      if (error) line.appendChild(error);
+      if (status) line.appendChild(status);
+      if (window.ResizeObserver) new window.ResizeObserver(placeLivePrompt).observe(line);
+    }
+    function placeLivePrompt() {
+      if (!line || cancel.hidden || !line.getBoundingClientRect || !notice.style.setProperty) return;
+      var bottom = Math.ceil(line.getBoundingClientRect().bottom);
+      notice.style.setProperty('--live-prompt-top', Math.max(54, bottom + 8) + 'px');
+    }
     var liveCount = state.public_id ? null : 0;
+    var usageFailure = document.querySelector('[data-usage-failure]');
+    if (usageFailure) usageFailure.querySelector('button').addEventListener('click', function () { loadUsage(); });
     var usageRequest, waitingForUsage = false, approved = false, copying = false;
     function feedback(message) {
       // INT-M18b ruling: while Save is disabled (nothing changed) the status line says so.
@@ -5123,7 +5208,7 @@ ${ENGINE_WAY_SCRIPT}
     } catch (storageError) { /* the word is only a courtesy */ }
     if (justSaved) { feedback(justSaved); }
     function paint(changes) {
-      var off = changes.length === 0 && !typingHere;
+      var off = changes.length === 0 && !typingHere && !uncertainSection && !uncertainCreation;
       if (!off && justSaved) { justSaved = ''; feedback(''); }
       studioSaveButton.setAttribute('aria-disabled', String(off));
       if (!saveBusy() && (!off || !error || error.hidden)) {
@@ -5207,6 +5292,7 @@ ${ENGINE_WAY_SCRIPT}
         // its diffed save goes without the original's If-Match (the copy's next reply sets its own ETag).
         state.revision = null;
         // Where the original is used says nothing about the copy: loadUsage reads it anew.
+        usageRead++;
         liveCount = usageRequest = null; while (choices.firstChild) { choices.removeChild(choices.firstChild); }
         notice.hidden = true;
         function finishCopy() {
@@ -5221,23 +5307,21 @@ ${ENGINE_WAY_SCRIPT}
         return submitInspectorSection('/api/admin/leadgen/sections/' + encodeURIComponent(body.public_id), {
           method: 'PATCH', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }
         }, fetch).then(function (reply) {
-          return reply.json().then(function (saved) {
+          return reply.json().then(function () {
             if (reply.ok) { return finishCopy(); }
-            throw new Error('The copy for this funnel was made, but your changes were not saved into it: ' +
-              (saved.error || 'Save failed').replace(/\\.$/, '') + '. Save again to keep them in the copy.');
+            throw new Error('Copy save failed.');
           });
         });
       }).catch(function (error) {
         holdPage(false);
-        if (copied) { copyRefused = error.message; loadUsage(); }
-        else if (error.status !== 409) { error.message = 'Could not make the copy. Press Edit a copy to try again.' + (error.said ? ' (' + error.said + ')' : ''); }
-        else {
+        if (copied) { copyRefused = 'Copy created. Check your changes and save again.'; loadUsage(); }
+        else if (error.status === 409) {
           // No copy (e.g. 409: only on the shared page): offer only Change it everywhere or Cancel.
           picker.hidden = copy.hidden = true;
           saveAll.hidden = !inspectorApi.canSave();
           cancel.hidden = false;
         }
-        feedback(error.message);
+        feedback(copyRefused || 'Could not make a copy. Try again.');
       });
     }
     function addCopyChoice(row) {
@@ -5266,15 +5350,24 @@ ${ENGINE_WAY_SCRIPT}
     };
     // Replace the classic usage reader in V2 so the scope header and Save
     // guard share the very same GET. No Save-time read for an untouched form.
-    loadUsage = function () {
-      if (!state.public_id || usageRequest) { return usageRequest; }
+    loadUsage = function (refresh) {
+      if (!state.public_id || (!refresh && usageRequest)) { return usageRequest; }
+      if (usageFailure) usageFailure.hidden = true;
+      // While refreshing, Save waits for the same snapshot that populates the list.
+      var request = ++usageRead;
+      liveCount = null;
+      saveAll.hidden = picker.hidden = cancel.hidden = copy.hidden = true;
+      clearFindings();
       usageRequest = saveGuardJson('sections/' + encodeURIComponent(state.public_id) + '/usage').then(function (body) {
-        if (!Number.isSafeInteger(body.live_funnels) || body.live_funnels < 0) { throw new Error('Could not check where this section is used.'); }
-        usageRows = body.usage.variants;
-        usageQuoteCount = distinctUsage(usageRows, 'quote_public_id').length;
-        renderScopeHeader();
-        renderFramePreviewEmpty();
-        return liveVariantRows(usageRows, body.live_funnels).then(function (rows) {
+        return liveVariantRows(body.usage.variants, body.live_funnels).then(function (rows) {
+          if (request !== usageRead) return usageRequest;
+          var allLive = rows;
+          usageRows = body.usage.variants;
+          var listed = funnelUsageRows(usageRows);
+          usageQuoteCount = listed.length;
+          renderScopeHeader();
+          renderFramePreviewEmpty();
+          choices.textContent = '';
           liveCount = body.live_funnels;
           notice.hidden = !liveCount;
           if (liveCount) {
@@ -5291,19 +5384,32 @@ ${ENGINE_WAY_SCRIPT}
             liveText.textContent = 'Used in ' + liveCount + (liveCount === 1 ? ' live funnel' : ' live funnels');
             liveText.setAttribute('title', Array.from(names.values()).join(', '));
           }
-          feedback(justSaved || copyRefused);
+          if (!refresh || waitingForUsage) feedback(justSaved || copyRefused);
           if (waitingForUsage) { waitingForUsage = false; studioSaveButton.click(); }
+          return { rows: listed, live: allLive, live_funnels: liveCount };
         });
       }).catch(function (error) {
-        usageRequest = null;
+        if (request !== usageRead) return usageRequest;
+        liveCount = usageRequest = null;
+        var saveWaiting = waitingForUsage;
         waitingForUsage = false;
-        feedback(error.message);
+        justSaved = '';
+        feedback('');
+        if (usageFailure && (!refresh || saveWaiting)) usageFailure.hidden = false;
+        if (refresh) throw error;
       });
       return usageRequest;
     };
+    inspectorApi.studio.readUsage = loadUsage;
+    inspectorApi.studio.on('created', function () {
+      // A recovered section re-enters this guard immediately. Let that press
+      // wait for the first read, including a possible refusal.
+      liveCount = null;
+      if (!uncertainCreation) loadUsage();
+    });
     guardInspectorSave = function () {
       if (copying || saveBusy()) { return false; }
-      if (!inspectorApi.canSave()) { feedback(''); return false; }
+      if (!uncertainSection && !uncertainCreation && !inspectorApi.canSave()) { feedback(''); return false; }
       if (liveCount === null) {
         waitingForUsage = true;
         feedback('Checking where this section is used…');
@@ -5338,6 +5444,10 @@ ${ENGINE_WAY_SCRIPT}
         picker.hidden = true;
         saveAll.hidden = cancel.hidden = false;
         feedback('Changes are still unsaved. Choose Save for all to update ' + liveText.getAttribute('title') + '.');
+        if (line && line.scrollIntoView && window.matchMedia && window.matchMedia('(max-width:900px)').matches) {
+          line.scrollIntoView({ block: 'nearest' });
+        }
+        placeLivePrompt();
         saveAll.focus();
         return false;
       }
@@ -5644,24 +5754,21 @@ ${ENGINE_WAY_SCRIPT}
       });
     }(list));
   }
-  function acceptStoredSection(sentJson, reply) {
-    return reply.clone().json().catch(function () { return {}; }).then(function (saved) {
-      var stored = typeof saved.content_json === 'string' ? JSON.parse(saved.content_json) : saved.content_json;
-      var sent = JSON.parse(sentJson), content = JSON.parse(sentJson);
-      if (!inspectorApi.acceptSavedParts) { return; }
-      inspectorApi.acceptSavedParts(JSON.parse(sentJson).components);
-      if (!stored || JSON.stringify(stored) === sentJson) { return; }
-      var node = selectedNode(), collected = node && inspectorApi.collect && inspectorApi.collect(node);
-      if (collected && collected.changed) {
-        var ref = findRef(node.question_id);
-        ref.list[ref.index] = collected.record;
-      }
-      takeStoredParts(state.content.components, sent.components, stored.components);
-      takeStoredParts(content.components, sent.components, stored.components);
-      savedSectionBody.content_json = JSON.stringify(content);
-      inspectorApi.acceptSavedParts(content.components, true);
-      if (selectedNode()) { inspectorApi.select(selectedNode()); }
-    });
+  function acceptStoredSection(sentJson, stored) {
+    var sent = JSON.parse(sentJson), content = JSON.parse(sentJson);
+    if (!inspectorApi.acceptSavedParts) { return; }
+    inspectorApi.acceptSavedParts(JSON.parse(sentJson).components);
+    if (!stored || JSON.stringify(stored) === sentJson) { return; }
+    var node = selectedNode(), collected = node && inspectorApi.collect && inspectorApi.collect(node);
+    if (collected && collected.changed) {
+      var ref = findRef(node.question_id);
+      ref.list[ref.index] = collected.record;
+    }
+    takeStoredParts(state.content.components, sent.components, stored.components);
+    takeStoredParts(content.components, sent.components, stored.components);
+    savedSectionBody.content_json = JSON.stringify(content);
+    inspectorApi.acceptSavedParts(content.components, true);
+    if (selectedNode()) { inspectorApi.select(selectedNode()); }
   }
   var saveInFlight = false, saveEnds;
   ${SAVE_FETCH}
@@ -5673,50 +5780,368 @@ ${ENGINE_WAY_SCRIPT}
     return saveEnds;
   }
   // What stood in every record at the press: the section goes first, the others follow with it ('saved' below).
-  var ownersPress;
+  var ownersPress, uncertainSection, uncertainCreation = false;
+  function cleanSubmission(body) {
+    function trim(record, key) {
+      if (record && typeof record[key] === 'string') record[key] = record[key].trim();
+    }
+    ['section_name', 'activity', 'vertical', 'headline_text', 'subheadline_text'].forEach(function (key) { trim(body, key); });
+    if (body.subheadline_text === '') body.subheadline_text = null;
+    if (!body.content_json) return;
+    var content = JSON.parse(body.content_json);
+    var before = savedSectionBody.content_json && JSON.parse(savedSectionBody.content_json);
+    var originals = new Map();
+    function visit(nodes, remember) {
+      (nodes || []).forEach(function (node) {
+        if (remember) originals.set(node.question_id, node);
+        else {
+          var old = originals.get(node.question_id) || {};
+          ['text', 'label', 'title'].forEach(function (key) {
+            if (node.props && (!old.props || old.props[key] !== node.props[key])) trim(node.props, key);
+          });
+          if (Array.isArray(node.choices)) node.choices.forEach(function (choice, i) {
+            if (!old.choices || !old.choices[i] || choice.label !== old.choices[i].label) trim(choice, 'label');
+          });
+        }
+        visit(node.children, remember);
+      });
+    }
+    if (before) visit(before.components, true);
+    visit(content.components, false);
+    body.content_json = JSON.stringify(content);
+  }
+  // Keep returned values separate from the editable form. A successful
+  // content write can remove mappings without the mapping widget being edited.
+  var confirmedMappings;
+  function selectedOfferIds(saved) {
+    return saved.available_offers.filter(function (row) { return row.selected; })
+      .map(function (row) { return row.offer_id; });
+  }
+  function rememberMappings(saved) {
+    confirmedMappings = cloneJson({
+      answer_maps: saved.answer_maps,
+      selected_offers: Array.isArray(saved.available_offers) ? selectedOfferIds(saved) : saved.selected_offers
+    });
+  }
+  // Only authored fields identify a mapping. Storage ids, timestamps and
+  // validation results can change when the same graph is written again.
+  function mappingRows(rows) {
+    var fields = ['question_id', 'question_key', 'internal_field', 'answer_type', 'offer_id',
+      'offer_payload_field_path', 'provider_expected_type', 'output_value_map', 'value_transform',
+      'required_for_offer', 'default_value', 'fallback_value', 'send_as'];
+    function identity(row) {
+      return JSON.stringify([row.question_id, row.offer_id, row.offer_payload_field_path]);
+    }
+    return rows.map(function (row) {
+        var edge = {};
+        fields.forEach(function (key) { edge[key] = row[key]; });
+        return edge;
+      }).sort(function (a, b) { return identity(a).localeCompare(identity(b)); });
+  }
+  function mapsMatch(sent, saved) {
+    var baseline = confirmedMappings || savedSectionBody;
+    var check = {};
+    if (!('selected_offers' in sent)) check.selected_offers = baseline.selected_offers;
+    if (!('answer_maps' in sent)) {
+      var removed = new Set();
+      function visit(nodes, prior) {
+        (nodes || []).forEach(function (node) {
+          if (prior) removed.add(node.question_id);
+          else removed.delete(node.question_id);
+          visit(node.children, prior);
+        });
+      }
+      if (sent.content_json) {
+        visit(JSON.parse(savedSectionBody.content_json).components, true);
+        visit(JSON.parse(sent.content_json).components, false);
+      }
+      if (!Array.isArray(baseline.answer_maps) || !Array.isArray(saved.answer_maps)) return false;
+      function retained(row) { return !removed.has(row.question_id); }
+      check.answer_maps = baseline.answer_maps.filter(retained);
+      saved = Object.assign({}, saved, { answer_maps: saved.answer_maps.filter(retained) });
+    }
+    return matchesSubmission(check, saved);
+  }
+  // A PATCH acknowledges the edit, including removals. The server can
+  // normalize untouched values, both on the reply and on a later read.
+  function matchesSubmission(sent, saved, content, baseline) {
+    var savedParts = new Map(), comparingMaps = false;
+    function indexParts(nodes) {
+      (nodes || []).forEach(function (node) {
+        if (node.question_id) savedParts.set(node.question_id, node);
+        indexParts(node.children);
+      });
+    }
+    function has(record, key) {
+      return record != null && Object.prototype.hasOwnProperty.call(record, key);
+    }
+    function empty(value) { return value == null || value === ''; }
+    function matches(expected, actual, before, partList) {
+      if (expected === actual || (empty(expected) && empty(actual))) return true;
+      if (before !== undefined && JSON.stringify(expected) === JSON.stringify(before)) return true;
+      // Removing the last setting can remove its enclosing object too.
+      if (actual == null && before && typeof before === 'object' && !Array.isArray(before)) actual = {};
+      if (!expected || !actual || typeof expected !== 'object' || typeof actual !== 'object') return false;
+      if (Array.isArray(expected)) {
+        if (!Array.isArray(actual) || expected.length !== actual.length) return false;
+        var previous = Array.isArray(before) ? before : [];
+        return expected.every(function (item, i) {
+          // Follow a part or mapping through insertions and reordering.
+          var old = previous[i];
+          if (item && item.question_id) {
+            if (partList && (!actual[i] || actual[i].question_id !== item.question_id)) return false;
+            old = partList ? savedParts.get(item.question_id) : previous.find(function (row) {
+              return row && row.question_id === item.question_id && row.offer_id === item.offer_id &&
+                row.offer_payload_field_path === item.offer_payload_field_path;
+            });
+          }
+          return matches(item, actual[i], old);
+        });
+      }
+      if (Array.isArray(actual)) return false;
+      // A server addition is harmless unless it restores a key the editor removed.
+      return Object.keys(actual).every(function (key) {
+        return has(expected, key) || empty(actual[key]) || (!comparingMaps && !has(before, key));
+      }) && Object.keys(expected).every(function (key) {
+        return matches(expected[key], has(actual, key) ? actual[key] : undefined, has(before, key) ? before[key] : undefined,
+          key === 'components' || key === 'children');
+      });
+    }
+    return Object.keys(sent).every(function (key) {
+      var actual = saved[key];
+      var before = baseline && baseline[key];
+      comparingMaps = key === 'answer_maps';
+      if (comparingMaps) {
+        return Array.isArray(actual) && Array.isArray(sent[key]) &&
+          matches(mappingRows(sent[key]), mappingRows(actual));
+      }
+      if (key === 'content_json') {
+        var tree = before && JSON.parse(before);
+        if (tree) indexParts(tree.components);
+        return matches(JSON.parse(sent[key]), content, tree);
+      }
+      if (key === 'design_overrides' && actual === undefined) actual = saved.design_overrides_json;
+      if (key === 'selected_offers' && Array.isArray(saved.available_offers)) {
+        actual = selectedOfferIds(saved);
+        return matches(sent[key].slice().sort(), actual.sort());
+      }
+      // Cleared optional columns are omitted by the detail endpoint.
+      if (actual === undefined && Object.prototype.hasOwnProperty.call(clearedSectionColumns, key)) actual = clearedSectionColumns[key];
+      return matches(sent[key], actual, before);
+    });
+  }
+  function refusedFields(body) {
+    var fields = Object.create(null);
+    function add(path, message) {
+      if (typeof path !== 'string' || !path.trim()) return;
+      if (path.indexOf('components[') === 0) path = 'content.' + path;
+      if (path.indexOf('content_json.') === 0) path = 'content.' + path.slice(13);
+      fields[path] = typeof message === 'string' ? message : 'Check this part.';
+    }
+    if (body) [body.fields, body.problems].forEach(function (items) {
+      if (Array.isArray(items)) items.forEach(function (item) { if (item) add(item.path || item.field, item.message); });
+      else if (items && typeof items === 'object') Object.keys(items).forEach(function (key) { add(key, items[key]); });
+    });
+    return fields;
+  }
+  function openCreatedSection(saved, tag) {
+    state.public_id = saved.public_id;
+    state.status = saved.status;
+    state.revision = tag;
+    rememberMappings(saved);
+    var address = '/admin/leadgen/sections/' + encodeURIComponent(saved.public_id) + '/edit';
+    window.history.replaceState(window.history.state, '', address + window.location.search + window.location.hash);
+    emitStudioEvent('created', saved);
+  }
+  // The server's record is the baseline, never the editable form. Return
+  // through the ordinary Save guard before writing anything to this id.
+  function recoverCreation(saved, tag) {
+    var content = typeof saved.content_json === 'string' ? JSON.parse(saved.content_json) : saved.content_json;
+    if (!tag || !tag.trim() || saved.error || saved.public_id !== state.creation_id ||
+        !saved.status || !saved.section_name || !content || !Array.isArray(content.components) ||
+        !['activity', 'vertical', 'headline_text', 'subheadline_text', 'continue_mode',
+          'address_validation_enabled', 'design_overrides_json'].every(function (key) { return key in saved; }) ||
+        !Array.isArray(saved.answer_maps) || !Array.isArray(saved.available_offers)) {
+      throw new Error('Save not confirmed. Try again.');
+    }
+    savedSectionBody = Object.assign({}, clearedSectionColumns, sectionRecordFields(saved), {
+      headline_text: saved.headline_text, subheadline_text: saved.subheadline_text,
+      content_json: JSON.stringify(content), design_overrides: saved.design_overrides_json || null,
+      selected_offers: selectedOfferIds(saved)
+    });
+    if (typeof rememberDynSection === 'function') rememberDynSection(saved);
+    uncertainCreation = true;
+    openCreatedSection(saved, tag);
+    return { resumeSave: true };
+  }
   function submitInspectorSectionNow(url, options, sendRequest) {
+    if (uncertainCreation && options.method === 'POST') {
+      return saveFetch(url + '/' + encodeURIComponent(state.creation_id) + '?look_view=1',
+        { credentials: 'same-origin', cache: 'no-store' }).then(function (reply) {
+        if (reply.status === 404) {
+          uncertainCreation = false;
+          return submitInspectorSectionNow(url, options, sendRequest);
+        }
+        if (reply.status !== 200) throw new Error('Save not confirmed. Try again.');
+        return reply.json().then(function (saved) { return recoverCreation(saved, reply.headers.get('ETag')); });
+      });
+    }
     var sectionEdit = pendingSectionEdit();
     ownersPress = inspectorApi.notePress && inspectorApi.notePress();
     function send() {
       var body = collectSection();
-      var submitted = JSON.stringify(body);
-      options.body = submitted;
-      if (!savedSectionBody) { return sendRequest(url, options); }
-      // INT-M18: L1-29/L2's guard (maps only when the mapping was edited) + R1-b2's diffed save with If-Match.
-      var mapsEdited = inspectorMapsEdited(sectionEdit);
-      Object.keys(body).forEach(function (key) {
-        if ((mapPath(key) && !mapsEdited) ||
-            (options.method === 'PATCH' && JSON.stringify(body[key]) === JSON.stringify(savedSectionBody[key]))) {
-          delete body[key];
-        }
-      });
+      var pending = uncertainSection;
+      if (!pending || pending.url !== url || options.method !== 'PATCH') return write(body);
+
+      // Keep the draft at this press separate from both the last confirmed
+      // section and the unanswered attempt. Diff only after resolving the latter.
+      var draft = cloneJson(body);
+      return saveFetch(url + '?look_view=1', { credentials: 'same-origin', cache: 'no-store' })
+        .then(function (reply) {
+          var tag = reply.headers && reply.headers.get('ETag');
+          if (reply.status !== 200 || !tag || !tag.trim()) throw new Error('Save not confirmed. Try again.');
+          return reply.json().then(function (saved) {
+            var stored = typeof saved.content_json === 'string' ? JSON.parse(saved.content_json) : saved.content_json;
+            if (saved.error || saved.public_id !== state.public_id || !stored || !Array.isArray(stored.components)) {
+              throw new Error('Save not confirmed. Try again.');
+            }
+            // Each ETag segment guards one column. A matching name alone
+            // cannot authorize overwriting another window's newer headline.
+            var oldTag = (pending.revision || '').replace(/^W[/]/, '');
+            var newTag = tag.replace(/^W[/]/, '');
+            var prior = oldTag.split('.');
+            var current = newTag.split('.');
+            var inputs = ${JSON.stringify(sectionRevisionInputs)};
+            if (oldTag !== newTag && (prior.length !== inputs.length || current.length !== inputs.length)) return conflictReply();
+            var changed = inputs.filter(function (keys, i) {
+              return keys[0] !== 'maps' && prior[i] !== current[i];
+            });
+            if (changed.some(function (keys) {
+              return !keys.some(function (key) { return key in pending.sent; });
+            })) return conflictReply();
+            if (!Array.isArray(saved.answer_maps) || !Array.isArray(saved.available_offers)) {
+              throw new Error('Save not confirmed. Try again.');
+            }
+            if (matchesSubmission(pending.sent, saved, stored, savedSectionBody) && mapsMatch(pending.sent, saved)) {
+              rememberMappings(saved);
+              if (typeof rememberDynSection === 'function') rememberDynSection(saved);
+              // Optional fields absent when the page opened can now need an
+              // explicit reset, even if the form omitted them again at this press.
+              Object.keys(clearedSectionColumns).forEach(function (key) {
+                if (key in pending.sent && !(key in draft)) draft[key] = clearedSectionColumns[key];
+              });
+              Object.assign(savedSectionBody, pending.authored);
+              if (pending.authored.content_json) {
+                var tree = JSON.parse(draft.content_json);
+                takeStoredParts(tree.components, JSON.parse(pending.authored.content_json).components, stored.components);
+                draft.content_json = JSON.stringify(tree);
+                acceptStoredSection(pending.authored.content_json, stored);
+              }
+              if (Object.keys(pending.sent).some(mapPath)) mapsWidgetTouched = true;
+            } else if (changed.length || !mapsMatch({}, saved)) {
+              return conflictReply();
+            }
+            state.revision = tag;
+            uncertainSection = null;
+            return write(draft);
+          });
+        });
+    }
+    function conflictReply() {
+      return { ok: false, status: 412, json: function () { return Promise.resolve({}); } };
+    }
+    function write(body) {
+      if (!savedSectionBody) { savedSectionBody = {}; }
+      if (options.method === 'POST' || uncertainCreation) {
+        body = Object.assign({}, clearedSectionColumns, body);
+      }
       if (options.method === 'PATCH') {
+        // A lost POST left the inspector's part snapshots at the new-page
+        // defaults. A matching tree needs no PATCH, but is now confirmed.
+        if (uncertainCreation && inspectorApi.acceptSavedParts && body.content_json === savedSectionBody.content_json) {
+          inspectorApi.acceptSavedParts(JSON.parse(body.content_json).components);
+        }
+        // Partial mounts have no opening baseline and submit the classic full record.
+        var mapsEdited = uncertainCreation || inspectorMapsEdited(sectionEdit);
+        if (guardedSave) Object.keys(body).forEach(function (key) {
+          if ((mapPath(key) && !mapsEdited) ||
+              JSON.stringify(body[key]) === JSON.stringify(savedSectionBody[key])) {
+            delete body[key];
+          }
+        });
         // "The editor never writes a value you did not change": send only the columns that
         // differ from the section as opened. An untouched column could overwrite another
         // operator's newer edit, and the opened revision makes the server refuse a save made
         // over a newer one. Only a different owner (e.g. the funnel theme) needs its save handler.
-        if (!Object.keys(body).length) { return Promise.resolve(unchangedSectionReply()); }
+        if (!Object.keys(body).length) {
+          uncertainCreation = false;
+          return Promise.resolve(unchangedSectionReply());
+        }
         if (state.revision) { options.headers = Object.assign({}, options.headers, { 'If-Match': state.revision }); }
         // S2-B4: the parts come from the read-back record (GET /sections/:id): a shown look field left out is a reset.
         if (body.content_json !== undefined) {
           options.headers = Object.assign({}, options.headers, { 'X-Lg-Look-Read-Back': '1' });
         }
       }
+      var authored = JSON.parse(JSON.stringify(body));
+      if (guardedSave || options.method === 'POST') cleanSubmission(body);
+      if (options.method === 'POST') body.public_id = state.creation_id;
       options.body = JSON.stringify(body);
-      return sendRequest(url, options).then(function (reply) {
-        if (reply.ok) {
+      // Compare the immutable request, including every component, even if typing continued.
+      var sent = JSON.parse(options.body);
+      var patch = options.method === 'PATCH';
+      var revision = state.revision;
+      function unconfirmed() {
+        if (!patch) uncertainCreation = true;
+        if (patch) uncertainSection = { url: url, revision: revision, sent: JSON.parse(options.body), authored: authored };
+        throw new Error('Save not confirmed. Try again.');
+      }
+      function read(reply) {
+        if (!reply.ok) {
+          if (reply.status >= 500) return unconfirmed();
+          if (reply.status === 412) return conflictReply();
+          // A refusal is definitive even when the server supplies no JSON field errors.
+          if (reply.status >= 400 && reply.status < 500) {
+            return { ok: false, status: reply.status, json: function () {
+              return reply.json().catch(function () { return {}; });
+            } };
+          }
+          return reply;
+        }
+        return reply.json().then(function (saved) {
           var tag = reply.headers && reply.headers.get && reply.headers.get('ETag');
-          if (tag) { state.revision = tag; }
-          Object.assign(savedSectionBody, JSON.parse(options.body));
+          var confirmedStatus = reply.status === 200 || (!patch && reply.status === 201);
+          if (!saved || typeof saved.public_id !== 'string' || !saved.public_id.trim() ||
+              (state.public_id && saved.public_id !== state.public_id) || saved.error ||
+              !confirmedStatus || !tag || !tag.trim()) return unconfirmed();
+          var stored = typeof saved.content_json === 'string' ? JSON.parse(saved.content_json) : saved.content_json;
+          if (!stored || !Array.isArray(stored.components)) return unconfirmed();
+          if (!patch) {
+            if (saved.public_id !== state.creation_id || !saved.status) return unconfirmed();
+            // A 200 can be the first insert winning a race with our retry.
+            if (reply.status === 200 || !matchesSubmission(sent, saved, stored)) return recoverCreation(saved, tag);
+            openCreatedSection(saved, tag);
+          } else {
+            if (!matchesSubmission(sent, saved, stored, savedSectionBody)) return unconfirmed();
+            state.revision = tag;
+            rememberMappings(saved);
+          }
+          uncertainCreation = false;
+          uncertainSection = null;
+          // Successful records may carry advisory text. The editor runs its own checks.
+          delete saved.problems;
+          delete saved.fields;
+          // Compare pending edits against the form as it stood at the press.
+          Object.assign(savedSectionBody, authored);
           if (JSON.stringify(state.answer_maps) === JSON.stringify(savedSectionBody.answer_maps) &&
               JSON.stringify(state.selected_offers) === JSON.stringify(savedSectionBody.selected_offers)) { mapsWidgetTouched = false; }
-          return Promise.resolve(body.content_json && acceptStoredSection(body.content_json, reply)).then(function () {
-            if (inspectorApi.refreshChanges) { inspectorApi.refreshChanges(true); }
-            return reply;
-          });
-        }
-        return reply;
-      });
+          if (authored.content_json) acceptStoredSection(authored.content_json, stored);
+          if (inspectorApi.refreshChanges) { inspectorApi.refreshChanges(true); }
+          // The save handler and copy flow consume the same validated record.
+          return { ok: true, status: reply.status, headers: reply.headers, json: function () { return Promise.resolve(saved); } };
+        });
+      }
+      return sendRequest(url, options).then(read).catch(unconfirmed);
     }
     // A section edit is acknowledged by its actual PATCH/POST. The engine
     // retains its own baseline and any edits made while the request is pending.
@@ -5793,6 +6218,13 @@ ${ENGINE_WAY_SCRIPT}
     },
     selected: selectedNode,
     select: selectComponent,
+    // Add has finished selecting the new node. Flush the queued draft without the typing delay.
+    flushCanvas: function () {
+      if (!canvasTimer || inlineEditing) return;
+      clearTimeout(canvasTimer);
+      canvasTimer = null;
+      renderCanvasNow();
+    },
     nameOf: function (node) { return typeof typeLabel === 'function' ? typeLabel(node.type) : node.type; },
     // A value is being typed that is not in the section yet: Save is offered for it, and leaving asks.
     typing: function (active) {
@@ -5953,6 +6385,15 @@ ${ENGINE_WAY_SCRIPT}
     },
     openMediaPicker: function (target) { openMediaPicker(target); },
     applyMediaPick: function (storageKey) { applyMediaPick(storageKey); },
+    insertRefusal: function (type, target) {
+      var bind = bindForType(type);
+      if (bind && findBoundNode(bind)) return type === 'QuestionHeadline' ? 'Edit the existing Title in Layers.' : 'Edit the existing Subtitle in Layers.';
+      var ref = target.ref && findRef(target.ref);
+      if (target.ref && !ref) return 'Part gone. Pick another in Layers.';
+      var parent = ref && (target.where === 'inside' ? ref.node : ref.parent);
+      if (parent && isQuestionGroupType(parent.type)) return 'Questions only. Pick Section first.';
+      return 'Too deep. Pick Section first.';
+    },
     insert: function (type, target, childTypes, defaultProps) {
       if (target.where === 'after' || target.where === 'before') {
         return insertRelative(target.ref, target.where, type, childTypes, defaultProps);
@@ -6018,6 +6459,40 @@ ${ENGINE_WAY_SCRIPT}
       if (typeof scheduleCanvasRender === 'function') { scheduleCanvasRender(); }
     });
   }
+  function frameMoveRefused() {
+    var error = document.getElementById('lg-section-error');
+    error.textContent = 'Not moved. Try again.';
+    error.hidden = false;
+  }
+  function renderFrameNotice() {
+    var root = document.querySelector('[data-insp-root]');
+    if (!root) return;
+    var old = root.querySelector('[data-frame-badge]');
+    var node = selectedNode(), id = node && node.question_id;
+    var visible = id && typeMeta(node.type).scope === 'frame' && !keptLegacyFrameNodes[id];
+    if (old && visible && old.getAttribute('data-frame-badge') === id) return;
+    if (old) old.remove();
+    if (!visible) return;
+    var badge = document.createElement('div');
+    badge.className = 'studio-frame-notice';
+    badge.setAttribute('data-frame-badge', id);
+    badge.textContent = 'Belongs to the page frame.';
+    function action(key, label, run) {
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'btn btn-sm btn-outline';
+      button.setAttribute(key, id);
+      button.textContent = label;
+      button.addEventListener('click', run);
+      badge.appendChild(button);
+    }
+    action('data-frame-move', 'Move there', function () { startMoveToFrame(id); });
+    action('data-frame-keep', 'Keep here', function () { keptLegacyFrameNodes[id] = true; badge.remove(); });
+    var notice = root.querySelector('[data-insp-live-notice]');
+    root.insertBefore(badge, notice && notice.parentNode === root ? notice.nextSibling : root.firstChild);
+  }
+  inspectorApi.studio.on('select', renderFrameNotice);
+  inspectorApi.studio.on('change', renderFrameNotice);
   var ownerSave;
   inspectorApi.studio.on('saved', function () {
     if (!inspectorApi.saveOwners) { return; }
@@ -6026,10 +6501,7 @@ ${ENGINE_WAY_SCRIPT}
       if (!result.failed.length && !(inspectorApi.unread && inspectorApi.unread().length) && !inspectorApi.collectOwners().length && !typingHere && !(savedSectionBody && inspectorApi.canSave())) { return true; }
       var error = document.getElementById('lg-section-error');
       if (error && result.failed.length) {
-        error.textContent = result.failed.map(function (failure) {
-          var reason = failure.message.replace(/[.]$/, '');
-          return 'Saved the section, but could not save ' + recordLabels[failure.owner] + ': ' + reason + (reason.indexOf('Reload the page') === -1 && reason.indexOf('Save again') === -1 ? '. Save again to retry.' : '.');
-        }).join(' ');
+        error.textContent = 'Section saved. Other changes not confirmed. Try again.';
         error.hidden = false;
       }
       markDirty();
@@ -9381,6 +9853,8 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     var frame = canvasFrameEl();
     var doc = canvasFrameDoc();
     if (!frame || !doc || !doc.body) { return; }${inspector ? `
+    // Once mounted, the preview owns both the scaled height and scroll extent.
+    if (frame.studioFit) { frame.studioFit(); return; }
     // A centred section needs the Preview device height before measuring, even after a taller draft.
     if (doc.querySelector('[data-lg-vertical="center"]')) { frame.style.height = 'max(320px,75vh)'; }` : ""}
     var h = doc.body.scrollHeight || 0;
@@ -9578,7 +10052,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
       }
       var paintNow = function () {
         if (typeof acceptCanvasPaint !== 'undefined' && !acceptCanvasPaint(renderingRev)) { return; }
-        region.innerHTML = '<style>' + res.body.preview.css + '</style>' + (res.body.preview.html || res.body.preview.desktop || '');
+        ${inspector ? "paintCanvas(region, " : "region.innerHTML = "}'<style>' + res.body.preview.css + '</style>' + (res.body.preview.html || res.body.preview.desktop || '')${inspector ? ")" : ""};
         if (typeof canvasPaintedJson !== 'undefined') { canvasPaintedJson = canvasBody.content_json; }
         if (typeof canvasBehindNoted !== 'undefined' && canvasBehindNoted && canvasIsCurrent()) { clearCanvasBehindNote(); }
         applyCanvasDecoration();
@@ -9734,7 +10208,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
       if (qid === selectedQuestionId && selectedChoiceValue !== null && card.getAttribute('data-lg-choice') === String(selectedChoiceValue) &&
           (typeof selectedChoiceIndex !== 'number' || selectedChoiceIndex < 0 || cardIdx < 0 || cardIdx === selectedChoiceIndex)) {
         card.className = card.className + ' studio-choice-selected';
-      }
+      }${inspector ? "" : `
       x = frameCreate('span');
       x.className = 'studio-choice-x';
       x.setAttribute('data-choice-x', card.getAttribute('data-lg-choice'));
@@ -9756,7 +10230,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
       // see the canvas-frame CSS comment above decorateChoiceCards). A
       // position:absolute child is not a grid item, so this never affects
       // the group's column count again.
-      card.appendChild(x);
+      card.appendChild(x);`}
     }
     var nodes = region.querySelectorAll('[data-question-id]');
     var ghost, handle, type;
@@ -10027,7 +10501,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     var wSide = handle.getAttribute('data-fr-wside') || handle.getAttribute('data-handle-side') || '';
     var hSide = handle.getAttribute('data-fr-hside') || '';
     var wrap = handle.parentNode;
-    var target = wrap ? wrap.querySelector('[data-question-id="' + qid + '"]') : null;
+    var target = wrap ? ${inspector ? "wrap.studioTarget || " : ""}wrap.querySelector('[data-question-id="' + qid + '"]') : null;
     // §7.1.3: applyCanvasDecoration already keeps this field NON-draggable
     // while its width handles are shown (native drag-candidate arming reads
     // the attribute at mousedown hit-test time, before any JS runs, so
@@ -10526,7 +11000,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     // real labels for both ("Phone"/"Address") — only these two are excluded
     // from the shared label; the other 6 (ZIP included — pinned by existing
     // specs) are unchanged.
-    tag.appendChild(document.createTextNode(node && acceptFormatOfNode(node) && node.type !== 'PhoneInputQuestion' && node.type !== 'AddressAutocompleteQuestion' ? 'Short text field' : typeLabel(node ? node.type : '')));
+    tag.appendChild(document.createTextNode(${inspector ? "node && window.__studio && window.__studio.partName ? window.__studio.partName(node) : " : ""}node && acceptFormatOfNode(node) && node.type !== 'PhoneInputQuestion' && node.type !== 'AddressAutocompleteQuestion' ? 'Short text field' : typeLabel(node ? node.type : '')));
     wrap.appendChild(tag);
     // R2 S1-4: the custom badge covers EITHER axis (width takes precedence when
     // both are custom; the inspector's two chips disambiguate). Format is the
@@ -10578,8 +11052,11 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     var tag = frameCreate('div');
     tag.setAttribute('data-selection-chrome', '1');
     tag.style.cssText = 'position:absolute;top:-30px;left:-6px;background:#1B3A5C;color:#fff;font-size:11px;font-weight:600;padding:4px 9px;border-radius:6px 6px 6px 0;pointer-events:none;white-space:nowrap;display:flex;align-items:center;gap:6px';
-    if (kind === 'continue') {
-      tag.appendChild(document.createTextNode(${inspector ? "window.__studio && window.__studio.partTitle ? window.__studio.partTitle(node) : " : ""}'Continue button'));
+${inspector ? `    var name = node && window.__studio && window.__studio.partName
+      ? window.__studio.partName(node) : kind === 'continue' ? 'Button' : 'Title';
+    tag.appendChild(document.createTextNode(name));
+` : `    if (kind === 'continue') {
+      tag.appendChild(document.createTextNode('Continue button'));
       var chip = frameCreate('span');
       chip.style.cssText = 'display:inline-flex;align-items:center;gap:3px;background:rgba(255,255,255,.18);padding:1px 6px;border-radius:10px;font-size:10px';
       chip.appendChild(document.createTextNode('funnel layout'));
@@ -10587,7 +11064,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     } else {
       tag.appendChild(document.createTextNode('Question · shared with header'));
     }
-    wrap.appendChild(tag);
+`}    wrap.appendChild(tag);
   }
 
   function applyCanvasDecoration() {
@@ -10632,12 +11109,12 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
       nodes[i].setAttribute('draggable', 'false');
       base = withoutClasses(nodes[i].className, [SELECT_CLASS]);
       nodes[i].className = qid === selectedQuestionId ? base + ' ' + SELECT_CLASS : base;
-      // §5.4: legacy frame-scope node → amber badge (unless Keep-acknowledged
+${inspector ? "" : `      // §5.4: legacy frame-scope node → amber badge (unless Keep-acknowledged
       // this session). Inserted as a SIBLING above the node element.
-      if (typeMeta(nodeType).scope === 'frame' && keptLegacyFrameNodes[qid] !== true${inspector ? " && ref" : ""} && nodes[i].parentNode) {
+      if (typeMeta(nodeType).scope === 'frame' && keptLegacyFrameNodes[qid] !== true && nodes[i].parentNode) {
         nodes[i].parentNode.insertBefore(buildFrameBadge(qid, nodeType), nodes[i]);
       }
-      // R2 P8 M6/R4 — the "fills: city" chip is GONE from the canvas. It was
+`}      // R2 P8 M6/R4 — the "fills: city" chip is GONE from the canvas. It was
       // pure editor decoration injected into the surface the owner reads as
       // "a real reference of how is design is gonna look like in real life",
       // and the live page has no equivalent (measured R4 row "Injected editor
@@ -10667,12 +11144,12 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     // §6.2 measured selection chrome LAST — after the ghost/choice-X inserts, so
     // getBoundingClientRect reflects the node's final laid-out box.
     if (selKind === 'field') { decorateFieldSelection(selEl, selQid, selNode); }
-    else if (selKind === 'headline' || selKind === 'continue') { decorateSimpleSelection(selEl, selKind${inspector ? ", selNode" : ""}); }
+    else if (selKind === 'headline' || selKind === 'continue') { decorateSimpleSelection(selEl, selKind${inspector ? ", selNode" : ""}); }${inspector ? "\n    if (region.studioLiftSelection) region.studioLiftSelection();" : ""}
     // badges/chips/handles change the document height — keep the frame sized.
     updateCanvasFrameHeight();
     if (typeof reopenScrollPending !== 'undefined' && reopenScrollPending && selEl && selEl.scrollIntoView) {
       reopenScrollPending = false;
-      selEl.scrollIntoView({ block: 'center', inline: 'nearest' });
+      ${inspector ? "revealReopenedPart(selEl);" : "selEl.scrollIntoView({ block: 'center', inline: 'nearest' });"}
       if (typeof reopenAnchorEl !== 'undefined') { reopenAnchorEl = selEl; }
     } else if (typeof reopenAnchorEl !== 'undefined' && reopenAnchorEl && selEl && reopenAnchorEl !== selEl) {
       // a repaint before the operator's first touch (on a phone: the switch to
@@ -10914,7 +11391,7 @@ ${inspector ? `      // Last and empty (studio/preview.ts writes the name with C
     var header = document.querySelector('${inspector ? "[data-builder-scope]" : "[data-studio-scope-header]"}');${inspector ? `
     var count = document.querySelector('[data-used-count]');
     var used = document.querySelector('[data-studio-usage]');
-    if (used && usageQuoteCount !== null) used.textContent = 'Used in ' + usageQuoteCount + (usageQuoteCount === 1 ? ' quote' : ' quotes');
+    if (used && usageQuoteCount !== null) used.textContent = 'Used in ' + usageQuoteCount + (usageQuoteCount === 1 ? ' funnel' : ' funnels');
     if (count) count.textContent = usageQuoteCount === null ? '' : '· ' + usageQuoteCount + (usageQuoteCount === 1 ? ' funnel' : ' funnels');` : ""}
     if (!header) { return; }
     var node = selectedNode();
@@ -11095,11 +11572,32 @@ ${inspector ? `      // Last and empty (studio/preview.ts writes the name with C
   function updateCanvasToolbar() {
     var node = selectedNode();
     var choiceFocused = scopeState === 'choice' && selectedChoiceValue !== null;
-    var visible = toolbarClustersFor(node, choiceFocused);
+    var visible = toolbarClustersFor(node, choiceFocused);${inspector ? `
+    var addQuestion = document.querySelector('[data-add-question]');
+    if (addQuestion) {
+      var ref = node && findRef(node.question_id);
+      var group = ref && (typeMeta(node.type).question_group ? node : ref.parent);
+      addQuestion.hidden = choiceFocused || !group || !typeMeta(group.type).question_group;
+      if (addQuestion.hidden) addQuestion.removeAttribute('data-question-ghost');
+      else addQuestion.setAttribute('data-question-ghost', group.question_id);
+    }
+    var addAnswer = document.querySelector('[data-add-answer]');
+    if (addAnswer) {
+      addAnswer.hidden = !node || !typeMeta(node.type).choice ||
+        (typeof isVehicleSourceQid === 'function' && isVehicleSourceQid(node.question_id));
+      if (!addAnswer.hidden) {
+        addAnswer.setAttribute('data-choice-ghost', node.question_id);
+        if (!choiceFocused) visible.push('choice');
+      } else addAnswer.removeAttribute('data-choice-ghost');
+    }` : ""}
     var clusters = document.querySelectorAll('[data-toolbar-cluster]');
     var i, key;
     for (i = 0; i < clusters.length; i++) {
-      key = clusters[i].getAttribute('data-toolbar-cluster');
+      key = clusters[i].getAttribute('data-toolbar-cluster');${inspector ? `
+      if (key === 'choice') {
+        if (choiceFocused) clusters[i].removeAttribute('data-question-only');
+        else clusters[i].setAttribute('data-question-only', '');
+      }` : ""}
       clusters[i].hidden = visible.indexOf(key) === -1;
     }
     // R5 D3: the "More" button/popover show only when the selection has
@@ -11123,7 +11621,7 @@ ${inspector ? `      // Last and empty (studio/preview.ts writes the name with C
     }
     var chip = document.querySelector('[data-choice-value-chip]');
     var c = (node && choiceFocused) ? findChoice(node, selectedChoiceKey()) : null;
-    if (chip) { chip.textContent = choiceFocused ? String(selectedChoiceValue) : 'value'; }
+    ${inspector ? "" : "if (chip) { chip.textContent = choiceFocused ? String(selectedChoiceValue) : 'value'; }"}
     var badgeBtn = document.querySelector('[data-choice-act="badge"]');
     if (badgeBtn) { badgeBtn.hidden = !choiceActOffered(node, 'badge'); badgeBtn.setAttribute('aria-pressed', c && typeof c.badge === 'string' && c.badge !== '' ? 'true' : 'false'); }
     var disBtn = document.querySelector('[data-choice-act="disabled"]');
@@ -11159,7 +11657,15 @@ ${inspector ? `      // Last and empty (studio/preview.ts writes the name with C
     var activeTab = entry && selectedQuestionId && entry.querySelector('[data-insp-tab-btn][aria-selected="true"]');
     if (activeTab) { parts.push('tab=' + encodeURIComponent(activeTab.getAttribute('data-insp-tab-btn').toLowerCase())); }
     else ` : ""}if (typeof currentInspectorTab === 'string' && currentInspectorTab !== '' && currentInspectorTab !== 'none') { parts.push('tab=' + encodeURIComponent(currentInspectorTab)); }
-    return parts.length ? '?' + parts.join('&') : '';
+    ${inspector ? `if (state.creation_id && state.creation_id === state.public_id) {
+      // A clean first Save reloads immediately after replaceState. Keep the
+      // original query there too, with the current selection taking priority.
+      var reopen = new URLSearchParams(parts.join('&'));
+      new URLSearchParams(window.location.search).forEach(function (value, key) {
+        if (!reopen.has(key)) parts.push(encodeURIComponent(key) + '=' + encodeURIComponent(value));
+      });
+    }
+    ` : ""}return parts.length ? '?' + parts.join('&') : '';
   }${inspector ? `
   function visibleInspectorEntry() {
     var entries = document.querySelectorAll('[data-insp-root] [data-insp-entry]');
@@ -11178,12 +11684,20 @@ ${inspector ? `      // Last and empty (studio/preview.ts writes the name with C
   // reopened question back into view.
   // A drag on the page's scrollbar fires mousedown/pointerdown on the scroller
   // too (measured on a BODY scroller like this page), so it releases the hold.
-  var reopenAnchorEl = null;
+  var reopenAnchorEl = null;${inspector ? `
+  // Let the scaled canvas position the part after layout, without scrolling
+  // any of the enclosing page. The preview may still be mounting.
+  function revealReopenedPart(el) {
+    var region = canvasRegion();
+    if (!region) return;
+    region.studioReopenedPart = el;
+    if (region.studioScheduleNames) region.studioScheduleNames();
+  }` : ""}
   function keepReopenAnchor() {
     var el = reopenAnchorEl;
     if (!el) { return; }
     if (el.isConnected === false || !el.scrollIntoView) { reopenAnchorEl = null; return; }
-    el.scrollIntoView({ block: 'center', inline: 'nearest' });
+    ${inspector ? "revealReopenedPart(el);" : "el.scrollIntoView({ block: 'center', inline: 'nearest' });"}
   }
   function releaseReopenAnchor() { reopenAnchorEl = null; }
   var REOPEN_RELEASE_EVENTS = ['mousedown', 'pointerdown', 'keydown', 'wheel', 'touchstart'];
@@ -18358,7 +18872,7 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
       return r.json().then(function (j) { return { ok: r.ok, body: j }; });
     }).then(function (res) {
       if (!res.ok) {
-        showRefusal('The element moved into the funnel layout, but saving its removal failed: ' + ((res.body && res.body.error) || 'error') + ' — Save the Section to persist it.');
+        ${inspector ? "frameMoveRefused();" : `showRefusal('The element moved into the funnel layout, but saving its removal failed: ' + ((res.body && res.body.error) || 'error') + ' — Save the Section to persist it.');`}
         return;
       }
       // R4a deliverable 20 scope note: NOT wired to renderDirtyIndicator()
@@ -18371,14 +18885,22 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
       if (!wasDirty) { dirty = false; }
       showMoveNote('Moved into the funnel layout of “' + funnel.name + '” — the Section was saved without the element.');
     }).catch(function () {
-      showRefusal('The element moved into the funnel layout, but saving its removal failed — Save the Section to persist it.');
+      ${inspector ? "frameMoveRefused();" : `showRefusal('The element moved into the funnel layout, but saving its removal failed — Save the Section to persist it.');`}
     });
   }
-  function doMoveToFrame(qid, funnel) {
+  function doMoveToFrame(qid, funnel${inspector ? ", confirmed" : ""}) {
     var ref = findRef(qid);
     if (!ref) { return; }
     // §5.4: explicit confirm that NAMES the funnel, before any write.
-    if (!window.confirm(moveConfirmMessage(ref.node, funnel.name))) { return; }
+${inspector ? `    if (!confirmed) {
+      var hasChildren = ref.node.children && ref.node.children.length;
+      window.__studio.messages.confirmStep({
+        title: 'Move to the page frame of “' + funnel.name + '”?',
+        body: (hasChildren ? 'The contents stay here. ' : '') + 'This saves the section now.',
+        cancel: 'Cancel', confirm: 'Move there'
+      }).then(function (yes) { if (yes) doMoveToFrame(qid, funnel, true); });
+      return;
+    }` : "    if (!window.confirm(moveConfirmMessage(ref.node, funnel.name))) { return; }"}
     // v3.1 R3 MINOR-3 (reland): the ensuing finishMoveToFrame save now runs
     // collectSection's §5.3 migration, which is LOSSY for a retired LogoStrip
     // ANYWHERE in the section (not just the moved node) — confirm BEFORE any
@@ -18387,7 +18909,7 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
     if (!confirmSaveMigrationLoss()) { return; }
     var group = equivalentFrameGroup(ref.node);
     if (group === null) {
-      showRefusal('This element has no funnel-layout equivalent — configure it in the Quote Builder instead.');
+      ${inspector ? "frameMoveRefused();" : `showRefusal('This element has no funnel-layout equivalent — configure it in the Quote Builder instead.');`}
       return;
     }
     var wasDirty = dirty;
@@ -18399,7 +18921,7 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
     }).then(function (res) {
       ${inspector ? `var version = res.body && res.body.frame_version;
       ` : ""}if (!res.ok${inspector ? " || !version" : ""}) {
-        showRefusal('Could not read the funnel layout — the element stays in this Section.');
+        ${inspector ? "frameMoveRefused();" : `showRefusal('Could not read the funnel layout — the element stays in this Section.');`}
         return null;
       }
       var merged = mergeFrameGroups(res.body ? res.body.frame_config : null, group);
@@ -18410,19 +18932,15 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
         body: JSON.stringify({ frame_config_json: merged })
       }).then(function (r2) {
         return r2.json().then(function (j2) { return { ok: r2.ok,${inspector ? " status: r2.status," : ""} body: j2 }; });
-      }).then(function (putRes) {${inspector ? `
-        if (putRes.status === 412) {
-          showRefusal('Someone else changed the layout. The element stays here. Choose Move again to retry.');
-          return;
-        }` : ""}
+      }).then(function (putRes) {
         if (!putRes.ok) {
-          showRefusal('Funnel-layout save failed: ' + ((putRes.body && putRes.body.error) || 'error') + ' — the element stays in this Section.');
+          ${inspector ? "frameMoveRefused();" : `showRefusal('Funnel-layout save failed: ' + ((putRes.body && putRes.body.error) || 'error') + ' — the element stays in this Section.');`}
           return;
         }
         finishMoveToFrame(qid, funnel, wasDirty);
       });
     }).catch(function () {
-      showRefusal('Funnel-layout save failed — the element stays in this Section.');
+      ${inspector ? "frameMoveRefused();" : `showRefusal('Funnel-layout save failed — the element stays in this Section.');`}
     });
   }
   function funnelPickBtn(qid, funnel) {
@@ -18438,7 +18956,7 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
   // one (the confirm still names it) and deleting from the Section only after.
   function renderFunnelPicker(qid, funnels) {
     // the badge is a canvas decoration — it lives INSIDE the frame document.
-    var region = canvasRegion();
+    var region = ${inspector ? "document" : "canvasRegion()"};
     var badge = region ? region.querySelector('[data-frame-badge="' + qid + '"]') : null;
     if (!badge) { return; }
     var oldPicker = badge.querySelector('[data-funnel-picker]');
@@ -18464,7 +18982,7 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
   function startMoveToFrame(qid) {
     var funnels = usageFunnelsOf();
     if (funnels.length === 0) {
-      showRefusal('This Section isn’t used by any funnel yet — there is no funnel layout to move this element into. Configure it in the Quote Builder.');
+      ${inspector ? "frameMoveRefused();" : `showRefusal('This Section isn’t used by any funnel yet — there is no funnel layout to move this element into. Configure it in the Quote Builder.');`}
       return;
     }
     if (funnels.length === 1) { doMoveToFrame(qid, funnels[0]); return; }
@@ -18823,7 +19341,7 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
         var chipQid = containerChip.getAttribute('data-container-chip');
         if (chipQid !== selectedQuestionId) { selectComponent(chipQid); }
         return;
-      }
+      }${inspector ? "" : `
       // §6.2 inline choice ops: per-choice ✕ + the "+ Add choice" ghost tile.
       var xBtn = ev.target && ev.target.closest ? ev.target.closest('[data-choice-x]') : null;
       if (xBtn && typeof canvasIsCurrent !== 'undefined' && !canvasIsCurrent() && !canvasCardMatchesPaint(xBtn.getAttribute('data-choice-x-qid'), choiceKeyOfEl(xBtn, 'data-choice-x', 'data-choice-x-index'))) { canvasBehindRefusal(); return; }
@@ -18844,7 +19362,7 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
           }
         }
         return;
-      }
+      }`}
       var ghostBtn = ev.target && ev.target.closest ? ev.target.closest('[data-choice-ghost]') : null;
       if (ghostBtn) {
         var gRef = findRef(ghostBtn.getAttribute('data-choice-ghost'));
@@ -19247,7 +19765,8 @@ ${inspector ? `        // Like a picture part: the first press picks the answer,
     if (act === 'right') { if (moveChoice(node, value, 1)) { renderChoiceEditor(node); } return; }
   }
   if (toolbarEl) {
-    toolbarEl.addEventListener('click', function (ev) {
+    toolbarEl.addEventListener('click', function (ev) {${inspector ? `
+      if (ev.target && ev.target.closest && ev.target.closest('[data-choice-ghost],[data-question-ghost]')) { onCanvasClick(ev); return; }` : ""}
       // §6.4 choice cluster acts (R5 D3: now inside the toolbar's "More"
       // popover — still a descendant of toolbarEl, delegation unaffected).
       var choiceBtn = ev.target && ev.target.closest ? ev.target.closest('[data-choice-act]') : null;
@@ -20282,7 +20801,7 @@ ${inspector ? `        // Like a picture part: the first press picks the answer,
       return r.json().then(function (j) { return { ok: r.ok, body: j }; });
     }).then(function (res) {
       if (!res.ok || !res.body || !res.body.preview) {
-        if (errEl) { errEl.hidden = false; errEl.textContent = (res.body && res.body.error) || 'Preview failed'; }
+        if (errEl) { errEl.hidden = false; errEl.textContent = ${inspector ? "'Preview not loaded. Try again.'" : "(res.body && res.body.error) || 'Preview failed'"}; }
         return;
       }
       if (frame) {
@@ -20874,8 +21393,8 @@ ${inspector ? `        // Like a picture part: the first press picks the answer,
     // state stays live-accurate — className is left untouched (the SSR badge
     // never carried a badge-published/badge-archived class to toggle; the
     // color pair alone is the state indicator, same as the initial render).
-    badge.style.color = complete ? '#0E7C3A' : '#5A6470';
-    badge.style.background = complete ? '#E9F4EE' : '#F1F3F7';
+${inspector ? "" : `    badge.style.color = complete ? '#0E7C3A' : '#5A6470';
+    badge.style.background = complete ? '#E9F4EE' : '#F1F3F7';`}
     // R4a S3-9/E3-S6: the drawer Mapping-tab pill was SSR-once + hardcoded
     // green — guard it exactly like this same badge (same total/mapped/
     // complete just computed above) and keep it live on every refresh.
@@ -22591,19 +23110,30 @@ ${inspector ? "" : `
         method: isNew ? 'POST' : 'PATCH',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }
-      }).then(function (r) {
+      }).then(function (r) {${inspector ? `
+        if (r.resumeSave) return r;` : ""}
         return r.json().then(function (j) { return { ok: r.ok,${inspector ? " status: r.status," : ""} body: j }; });
       }).then(function (res) {
-        saveBtn.disabled = false;
+        saveBtn.disabled = false;${inspector ? `
+        if (res.resumeSave) return res;` : ""}
         if (!res.ok) {
-          if (errEl) { errEl.hidden = false; errEl.textContent = (res.body && res.body.error) || 'Save failed';${inspector ? `
-            var way = engineWay(res.body, offerEngineCopy);
+${inspector ? `          var refused = res.status >= 400 && res.status < 500;
+          var changed = res.status === 412 || (res.body && res.body.code === 'section_changed');
+          var fields = refused && !changed ? refusedFields(res.body) : {};
+          var message = changed ? 'Changed in another window. Copy your change, reload, then save again.'
+            : !refused ? 'Save not confirmed. Try again.'
+            : Object.keys(fields).length ? 'Not saved. Check the marked part.' : 'Not saved. Try again.';
+` : ""}          if (errEl) { errEl.hidden = false; errEl.textContent = ${inspector ? "message" : "(res.body && res.body.error) || 'Save failed'"};${inspector ? `
+            var way = refused && engineWay(res.body, offerEngineCopy);
             if (way) { errEl.appendChild(way); }` : ""} }
-          // FIX 5 / R4a E3-NEW-3: server-side FIELD errors route inline
+${inspector ? `          Object.keys(fields).forEach(function (path) {
+            var key = path.split('.').pop();
+            if (/^[a-zA-Z0-9_]+$/.test(key)) markSaveFieldControl(key);
+          });
+          emitStudioEvent('save-refused', { status: res.status, fields: fields });` : `          // FIX 5 / R4a E3-NEW-3: server-side FIELD errors route inline
           // where a control matches (400 body: { error, fields }), PLUS
           // their message text in the problems list.
-          routeSaveFieldErrors(res.body && res.body.fields);${inspector ? `
-          emitStudioEvent('save-refused', { status: res.status, error: (res.body && res.body.error) || 'Save failed', fields: res.body && res.body.fields, fix_url: res.body && res.body.fix_url });` : ""}
+          routeSaveFieldErrors(res.body && res.body.fields);`}
           return;
         }
         dirty = false;${dyn ? "\n        rememberDynSection(res.body);" : ""}
@@ -22622,7 +23152,7 @@ ${inspector ? "" : `
           return res;
         });
       }).then(function (res) {
-        if (!res) { return; }` : ""}
+        if (!res || res.resumeSave) { return res; }` : ""}
         // §6.1.3: the history is per open editor and cleared on Save.
         historyReset();
         // R4a S3-10 (belt-and-braces): the offers panel/zero-offers warning
@@ -22666,16 +23196,67 @@ ${inspector ? `        saveRunning = false;
         }
       }).catch(function (${inspector ? "error" : ""}) {
         saveBtn.disabled = false;
-        if (errEl) { errEl.hidden = false; errEl.textContent = ${inspector ? `error && error.message === '${SAVE_TIMEOUT}'
-          ? (isNew ? 'The server gives no answer. Look in the Sections list before you press Save again: the section may be there.' : error.message)
-          : ` : ""}'Save request failed'; }
-      })${inspector ? `.then(function () { saveRunning = false; });
+        if (errEl) { errEl.hidden = false; errEl.textContent = ${inspector ? "'Save not confirmed. Try again.'" : "'Save request failed'"}; }
+      })${inspector ? `.then(function (res) {
+        saveRunning = false;
+        if (res && res.resumeSave) saveBtn.click();
+      });
       saveRunning = saveBtn.disabled = true` : ""};
     });
   }
   var archiveBtn = document.getElementById('lg-section-archive');
   if (archiveBtn) {
-    archiveBtn.addEventListener('click', function () {
+${inspector ? `    archiveBtn.addEventListener('click', function () {
+      if (!state.public_id || archiving || saveRunning || saveInFlight || saveWaits) return;
+      archiving = true;
+      var menu = archiveBtn.closest('details');
+      if (menu) menu.open = false;
+      var url = '/api/admin/leadgen/sections/' + encodeURIComponent(state.public_id);
+      function blockKeys(event) { event.stopImmediatePropagation(); event.preventDefault(); }
+      function release() {
+        document.body.inert = false;
+        window.removeEventListener('keydown', blockKeys, true);
+        archiving = false;
+      }
+      function refused() {
+        release();
+        var error = document.getElementById('lg-section-error');
+        error.textContent = 'Not archived. Try again.';
+        error.hidden = false;
+      }
+      function archived(reply) {
+        if (!reply.ok && reply.status < 500) return false;
+        if (!reply.ok) throw new Error('Unknown status');
+        return reply.json().then(function (section) {
+          if (!section || section.public_id !== state.public_id || !section.status) throw new Error('Missing status');
+          return section.status === 'archived';
+        });
+      }
+      window.__studio.messages.confirmStep({
+        title: 'Archive this section?',
+        body: dirty || typingHere || inspectorApi.canSave() ? 'Unsaved changes are lost.' : '',
+        cancel: 'Cancel', confirm: 'Archive'
+      }).then(function (yes) {
+        if (!yes) { archiving = false; return; }
+        sayWaiting('');
+        document.getElementById('lg-section-error').hidden = true;
+        document.body.inert = true;
+        window.addEventListener('keydown', blockKeys, true);
+        return saveFetch(url, {
+          method: 'PATCH', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+          body: JSON.stringify({ status: 'archived' })
+        }).then(archived).catch(function () {
+          return saveFetch(url, { credentials: 'same-origin', cache: 'no-store' }).then(archived);
+        }).then(function (done) {
+          if (!done) return refused();
+          dirty = typingHere = false;
+          renderDirtyIndicator();
+          window.addEventListener('pagehide', release, { once: true });
+          window.location.href = '/admin/leadgen/sections';
+        });
+      }).catch(refused);
+    });` : `    archiveBtn.addEventListener('click', function () {
       if (!state.public_id) { return; }
       if (!window.confirm('Archive this Section? It can be reactivated later from the Sections list.'
         + (dirty ? ' Your unsaved changes will be lost. To keep them, press Cancel and save first.' : ''))) { return; }
@@ -22701,7 +23282,7 @@ ${inspector ? `        saveRunning = false;
       }).catch(function () {
         if (errEl) { errEl.hidden = false; errEl.textContent = 'Archive request failed'; }
       });
-    });
+    });`}
   }
 
   // --- §9.6 unsaved-changes guard ----------------------------------------------------------
@@ -22749,7 +23330,7 @@ ${inspector ? `        saveRunning = false;
   }
   function refreshSaveEnabled() {
     if (!saveBtn || !state.public_id || saveInFlight || saveRunning) { return; }
-    saveBtn.disabled = !(dirty || typingHere || (inspectorApi.canSave && inspectorApi.canSave()) ||
+    saveBtn.disabled = !(uncertainSection || uncertainCreation || dirty || typingHere || (inspectorApi.canSave && inspectorApi.canSave()) ||
       ownersChanged() || sectionLooksChanged());
     saveOffUnchanged = saveBtn.disabled;
     saveBtn.setAttribute('title', saveOffUnchanged ? 'No changes' : 'Save');

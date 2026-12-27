@@ -232,7 +232,7 @@ describe.skipIf(!rows.length)("Pop-up inside a section in + Add part", () => {
     const tile = ui.popupTile();
     expect(tile.tagName.toLowerCase()).toBe("button");
     expect(tile.hasAttribute("href")).toBe(false);
-    expect(tile.textContent).toBe("Pop-up inside a section");
+    expect(tile.textContent).toBe("Pop-up");
     tile.click();
     expect(ui.openView).toHaveBeenCalledWith(popup, loader, { owner: "section" });
     expect(ui.studio.insert).not.toHaveBeenCalled();

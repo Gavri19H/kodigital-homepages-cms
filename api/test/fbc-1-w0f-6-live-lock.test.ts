@@ -1,3 +1,4 @@
+import { studioPatchReply } from "./helpers/studio-patch-reply";
 import { existsSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
@@ -97,7 +98,7 @@ async function openChoice(id: number, confirmSaveMigrationLoss = () => true) {
     "return { part: part, client: inspectorApi, editors: window.__LG_STUDIO_DYN__ && window.__LG_STUDIO_DYN__._groups };",
     "}());",
   ].join("\n"), {
-    document, fetch, window: {}, console: { error: vi.fn() },
+    document, fetch, URL, URLSearchParams, window: { addEventListener() {}, location: { href: "https://studio.test" + path.edit } }, reopenQuery: () => "", console: { error: vi.fn() },
     selectComponent() {}, deleteSelectedWithUndo() {}, afterModelChange() {}, computeIssues() {},
     confirmSaveMigrationLoss, renderSaveProblems() {}, renderZeroOffersWarning() {},
     renderDirtyIndicator() {}, historyReset() {}, loadOffers() {},
@@ -265,7 +266,7 @@ it("shows the control and reason for a blocked Save and collects its draft once 
   expect(JSON.stringify(part)).toBe(before);
   expect(columns.value).toBe("2");
 
-  fetch.mockResolvedValueOnce(Response.json({ problems: [{ message: "Review" }] }));
+  fetch.mockImplementationOnce(async (url, init) => studioPatchReply(url.split("/").pop()!, init!, [{ message: "Review" }]));
   clickSave();
   const slot = columns.closest("[data-insp-widget-slot]")!;
   expect(collect.mock.calls.filter(([, target]) => target === slot)).toHaveLength(2);

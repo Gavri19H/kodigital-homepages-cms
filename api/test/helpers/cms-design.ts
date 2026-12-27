@@ -24,12 +24,14 @@ function measure(o: Region): Finding[] {
   const out: { rule: string; says: string }[] = [], say = (rule: string, says: string) => { if (!out.some(f => f.rule === rule && f.says === says)) out.push({ rule, says }); };
   const R = document.querySelector(o.root) as HTMLElement | null;
   if (!R) return [{ rule: "Clear", says: `nothing stands at ${o.root}` }];
+  const hex = (c: string) => { const m = c.match(/rgba?\(([\d.]+), ([\d.]+), ([\d.]+)(?:, ([\d.]+))?\)/); return !m || m[4] === "0" ? "" : "#" + [m[1], m[2], m[3]].map(v => Math.round(Number(v)).toString(16).padStart(2, "0")).join(""); };
   const box = (e: Element) => e.getBoundingClientRect();
   const seen = (e: Element) => { const r = box(e), s = getComputedStyle(e); return (e as HTMLElement).checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && r.width > 1 && r.height > 1 && s.clipPath !== "inset(50%)"; };
   const mine = (e: Element) => !!o.content && !!e.closest(o.content);
-  const all = [...R.querySelectorAll("*")].filter(e => seen(e) && !e.closest("svg *, option, script, style"));
+  const dot = (e: Element) => box(e).width <= 8 && box(e).height <= 8 && parseFloat(getComputedStyle(e).borderTopLeftRadius) > 0 && parseFloat(getComputedStyle(e).fontSize) === 0; // the orange dot of unsaved changes
+  const all = [...R.querySelectorAll("*")].filter(e => seen(e) && !e.closest("svg *, option, script, style") && !dot(e));
   const own = (e: Element) => [...e.childNodes].filter(n => n.nodeType === 3).map(n => (n as Text).data).join(" ").replace(/\s+/g, " ").trim();
-  const whole = (e: Element): string => [...e.childNodes].map(n => n.nodeType === 3 ? (n as Text).data : n.nodeType === 1 && !(n as Element).matches("select, textarea, button, svg, .inp, .segA") && seen(n as Element) ? whole(n as Element) : "").join(" ").replace(/\s+/g, " ").trim();
+  const whole = (e: Element, plain = false): string => [...e.childNodes].map(n => n.nodeType === 3 ? (n as Text).data : n.nodeType === 1 && !(n as Element).matches("select, textarea, button, svg, .inp, .segA") && seen(n as Element) && !(plain && hex(getComputedStyle(n as Element).color) === "#8a93a3") ? whole(n as Element, plain) : "").join(" ").replace(/\s+/g, " ").trim();
   const words = (t: string) => t.split(/\s+/).filter(w => /[\p{L}\p{N}]/u.test(w)).length;
   const name = (e: Element) => (own(e) || e.getAttribute("aria-label") || e.getAttribute("placeholder") || (e as HTMLInputElement).value || e.tagName.toLowerCase()).slice(0, 40);
   const near = (a: number, b: number) => Math.abs(a - b) <= 0.5;
@@ -39,9 +41,10 @@ function measure(o: Region): Finding[] {
   const isLabel = (e: Element) => e.matches("label, legend, summary, .form-label, .lbl, [data-design=label]");
   for (const e of all) {
     if (mine(e) || e.matches("input, select, textarea")) continue;
-    const t = isLabel(e) ? whole(e) : own(e);
+    const t = isLabel(e) ? whole(e, true) : own(e);
     if (!t) continue;
     if (isLabel(e) && words(t) > 3) say("Words", `label of ${words(t)} words: ${t}`);
+    else if (e.matches("[role=tab]") && words(t) > 3) say("Words", `tab of ${words(t)} words: ${t}`);
     else if (words(t) > 12) say("Words", `a paragraph of ${words(t)} words: ${t.slice(0, 60)}`);
     else if (words(t) > 3 && !e.matches("button, a, b, [role=tab]")) {
       const range = document.createRange(); range.selectNodeContents(e);
@@ -55,27 +58,27 @@ function measure(o: Region): Finding[] {
 
   // Look: font, sizes, corners and colours of the approved page
   const COLOURS = ["#edf0f4", "#d4dae4", "#ffffff", "#e4e8ef", "#e1e6ee", "#eef1f6", "#1a1f36", "#6b7486", "#8a93a3", "#1b3a5c", "#eaf0f6", "#2a5d93", "#1f8a5b", "#e3f4ec", "#5b3fd6", "#efeaff", "#cfd6e1", "#f7f9fc", "#d6dde8", "#2a3346", "#cbd8e7", "#dfe5ee", "#f3f6fa", "#e6eaf0", "#dfe7f1", "#c0392b", "#cfe0f2", "#e3dbff", "#141b2b", "#f6f3ff", "#c9bdf7", "#f1fbf6", "#bfe3d2", "#2a8c6a"];
-  const hex = (c: string) => { const m = c.match(/rgba?\(([\d.]+), ([\d.]+), ([\d.]+)(?:, ([\d.]+))?\)/); return !m || m[4] === "0" ? "" : "#" + [m[1], m[2], m[3]].map(v => Math.round(Number(v)).toString(16).padStart(2, "0")).join(""); };
-  const SIZES: Record<string, [number[], number[]]> = { tab: [[11, 12], [500, 600, 700]], choice: [[10.5], [600]], button: [[11.5], [600]], box: [[11.5], [400]], number: [[11, 11.5, 12.5], [400, 700]], row: [[9.5, 11.5], [400, 600, 700]], link: [[11, 11.5], [600]], "": [[8.5, 9, 9.5, 10, 10.5, 11, 11.5, 12, 12.5, 13], [400, 500, 600, 700]], tile: [[10.5], [400, 600]], label: [[10.5, 11.5], [400, 600]] };
+  const SIZES: Record<string, [number[], number[]]> = { tab: [[11, 12], [500, 600, 700]], choice: [[10.5], [600]], button: [[11.5], [600]], box: [[11.5], [400]], number: [[11, 11.5, 12.5], [400, 700]], row: [[9.5, 11.5], [400, 600, 700]], link: [[11, 11.5], [600]], "": [[8.5, 9, 9.5, 10, 10.5, 11, 11.5, 12, 12.5, 13], [400, 500, 600, 700]], tile: [[10.5], [400, 600]], label: [[10.5, 11.5], [400, 600]], head: [[9.5], [700]] };
   const kind = (e: Element): string => {
-    if (e.matches(".tile, button:has([data-insp-drawing])")) return "tile";
+    if (e.matches(".tile, .studio-part-tiles [data-part-id], button:has([data-insp-drawing])")) return "tile";
     if (e.matches("[role=tab], .a-tabs > b, .ltabs > b, .qt1 > b, .qt2 > b")) return "tab";
-    if (e.matches("select, textarea, input:not([type=checkbox], [type=radio], [type=color], [type=range], [type=file], [type=hidden]), .inp")) return e.matches("[type=number], .num, .cond *, [data-design=condition] *") || px(getComputedStyle(e).width) < 60 ? "number" : "box";
+    if (e.matches("select, textarea, input:not([type=checkbox], [type=radio], [type=color], [type=range], [type=file], [type=hidden]), .inp")) return e.matches("[type=number], .num, .cond *, [data-design=condition] *, [data-l12-rule] *") || px(getComputedStyle(e).width) < 60 ? "number" : "box";
     if (e.matches(".segA > b, [data-insp-form=joined] > button") || e.matches("button[aria-pressed], [role=radio]")) return "choice";
-    if (e.matches("[role=menuitem], [role=menuitemradio], [role=option], .menu *, .li, [aria-haspopup=listbox], [aria-haspopup=dialog]")) return "row";
+    if (e.matches("[role=menuitem], [role=menuitemradio], [role=option], .menu *, .li, [aria-haspopup=listbox], [aria-haspopup=dialog], .builder-pop :is(button, a)")) return "row";
+    if (parseFloat(getComputedStyle(e).borderTopLeftRadius) > 99) return ""; // a round label that can be pressed
     if (e.matches("button") && hex(getComputedStyle(e).borderTopColor) === "#e1e6ee" && parseFloat(getComputedStyle(e).borderTopWidth) > 0) return "box";
     if (e.matches("button, a, [role=button], .a-btn, .link, .add")) {
       const s = getComputedStyle(e);
       return s.borderTopStyle !== "none" && parseFloat(s.borderTopWidth) > 0 && hex(s.borderTopColor) || (hex(s.backgroundColor) && hex(s.backgroundColor) !== "#ffffff") ? "button" : "link";
     }
-    return isLabel(e) ? "label" : "";
+    return !isLabel(e) || !/[\p{L}\p{N}]/u.test(own(e)) ? "" : getComputedStyle(e).textTransform === "uppercase" ? "head" : "label"; // the heads in small capitals over groups: 9.5
   };
   for (const e of all) {
     const s = getComputedStyle(e), t = own(e), k = kind(e), v = (k === "box" || k === "number") && (e as HTMLInputElement).value || t;
     if (!mine(e)) {
       if (v && !/^["']?Inter\b/.test(s.fontFamily)) say("Look", `font ${s.fontFamily.split(",")[0]}: ${name(e)}`);
       const swatch = e.matches("[type=color], [data-design=swatch]") || !e.children.length && !t && box(e).width <= 24;
-      if (/gradient/.test(s.backgroundImage) && !swatch && !e.matches(".a-canvas, .tr")) say("Look", `a colour run: ${name(e)}`);
+      if (/gradient/.test(s.backgroundImage) && !swatch && !e.matches("select") && !e.matches(".a-canvas, .tr")) say("Look", `a colour run: ${name(e)}`);
       if (t && (+s.opacity < 0.4 || /, 0?\.[0-3]\d*\)$/.test(s.color))) say("Look", `words hardly to be seen: ${name(e)}`);
       if (!swatch) for (const c of [["words", t || v ? s.color : ""], ["ground", s.backgroundColor]] as const) { const h = hex(c[1]); if (h && !COLOURS.includes(h)) say("Look", `${c[0]} in ${h}: ${name(e)}`); }
       if (!swatch) for (const d of ["Top", "Right", "Bottom", "Left"]) if (parseFloat((s as any)[`border${d}Width`]) > 0 && (s as any)[`border${d}Style`] !== "none") { const h = hex((s as any)[`border${d}Color`]); if (h && !COLOURS.includes(h)) say("Look", `line in ${h}: ${name(e)}`); }
@@ -85,7 +88,7 @@ function measure(o: Region): Finding[] {
       if (!want[0].some(n => near(px(s.fontSize), n))) say("Look", `${k || "words"} in ${px(s.fontSize)} px instead of ${want[0].join(" or ")}: ${name(e)}`);
       else if (!want[1].includes(Number(s.fontWeight))) say("Look", `${k || "words"} at ${s.fontWeight} instead of ${want[1].join(" or ")}: ${name(e)}`);
     }
-    if (!mine(e) && (k === "box" && parseFloat(s.borderTopWidth) > 0 || k === "button" && t && near(px(s.borderTopLeftRadius), 7))) { const w = k === "box" ? [6, 8] : [5, 12]; if (!near(px(s.paddingTop), w[0]!) || !near(px(s.paddingLeft), w[1]!)) say("Look", `${k} inside ${s.paddingTop} x ${s.paddingLeft} instead of ${w.join(" x ")}: ${name(e)}`); }
+    if (!mine(e) && (k === "box" && parseFloat(s.borderTopWidth) > 0 || k === "button" && /[\p{L}\p{N}]/u.test(t) && near(px(s.borderTopLeftRadius), 7))) { const w = k === "box" ? [6, 8] : [5, 12]; if (!near(px(s.paddingTop), w[0]!) || !near(px(s.paddingLeft), w[1]!)) say("Look", `${k} inside ${s.paddingTop} x ${s.paddingLeft} instead of ${w.join(" x ")}: ${name(e)}`); }
     if (k === "number" && !mine(e) && parseFloat(s.borderTopWidth) > 0 && ![5, 7].some(n => near(px(s.borderTopLeftRadius), n))) say("Look", `corner ${s.borderTopLeftRadius} instead of 5: ${name(e)}`);
     if (!mine(e) && (k === "button" || k === "box" || k === "tile") && !(e.parentElement as HTMLElement).matches("[data-design=row]")) {
       const r = px(s.borderTopLeftRadius), line = parseFloat(s.borderTopWidth) > 0 && s.borderTopStyle !== "none" || k !== "box";
@@ -104,7 +107,7 @@ function measure(o: Region): Finding[] {
   }
   for (const g of new Set(all.filter(e => kind(e) === "button" && !mine(e)).map(e => e.parentElement as HTMLElement))) {
     const L = [...g.children].filter(e => seen(e) && kind(e) === "button"), y = L.map(e => box(e).top + box(e).height / 2);
-    if (getComputedStyle(g).flexWrap === "wrap" && Math.max(...y) - Math.min(...y) > 4) say("Phone and computer", `buttons in several rows: ${L.map(name).join(", ").slice(0, 60)}`);
+    if (/flex/.test(getComputedStyle(g).display) && getComputedStyle(g).flexWrap === "wrap" && Math.max(...y) - Math.min(...y) > 4) say("Phone and computer", `buttons in several rows: ${L.map(name).join(", ").slice(0, 60)}`);
   }
   for (const e of all) if (!mine(e) && e.matches("input[type=range], input[type=file], select[multiple], select[size]:not([size='1'])")) say("Controls", `not an approved control: ${e.getAttribute("type") || "open list"}`);
   for (const e of all) if (!mine(e) && e.matches("input[type=radio], input[type=checkbox], [role=switch]")) {
@@ -163,6 +166,8 @@ function measure(o: Region): Finding[] {
 
 /** What breaks a rule in this region, as it stands now. */
 export async function judge(page: Page, region: Region): Promise<Finding[]> {
+  // A colour or a weight half way through its change is nobody's mistake: every change ends first.
+  await page.evaluate("for (const a of document.getAnimations()) if (a instanceof CSSTransition) a.finish()");
   const found = await page.evaluate(`{ const __name = f => f; (${measure.toString()})(${JSON.stringify(region)}) }`) as Finding[];
   // The name of a font in a style proves nothing: the page must have brought Inter along, or everybody sees another font with other widths.
   const missing = await page.evaluate(`document.fonts.ready.then(() => { const W = new Set(); for (const e of [document.querySelector(${JSON.stringify(region.root)}), ...document.querySelectorAll(${JSON.stringify(region.root)} + " *")]) if (e && e.checkVisibility() && /^["']?Inter\\b/.test(getComputedStyle(e).fontFamily) && [...e.childNodes].some(n => n.nodeType === 3 && n.data.trim())) W.add(+getComputedStyle(e).fontWeight);
@@ -185,6 +190,7 @@ export async function labels(page: Page, root: string): Promise<string[]> {
 export async function picture(page: Page, screen: string): Promise<void> {
   const dir = process.env.DESIGN_PICS; if (!dir) return;
   mkdirSync(dir, { recursive: true });
+  await page.evaluate("for (const a of document.getAnimations()) if (a instanceof CSSTransition) a.finish(); new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"); // no picture half way through a change
   await page.screenshot({ path: join(dir, `${screen}-${page.viewportSize()!.width}.png`) });
 }
 const broken: string[] = [];
@@ -195,7 +201,8 @@ export function noteBreak(rule: string, what: string, says: string): void {
 }
 /** Puts a fault into the loaded page, asks the same measurement again, notes the message, takes the fault out. False = the check didn't notice. */
 export async function breakIt(page: Page, region: Region, rule: string, what: string, put: string, undo: string): Promise<boolean> {
-  await page.evaluate(put); const red = (await judge(page, region)).find(f => f.rule === rule); await page.evaluate(undo);
+  const old = (await judge(page, region)).map(f => f.says); // the page's own faults don't prove that the check saw this one
+  await page.evaluate(put); const red = (await judge(page, region)).find(f => f.rule === rule && !old.includes(f.says)); await page.evaluate(undo);
   if (red) noteBreak(rule, what, red.says);
   return !!red;
 }

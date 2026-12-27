@@ -97,8 +97,7 @@ function mount(current: Section, context: { quoteId?: number; editorQuote?: numb
   if (context.editorQuote) editor.setAttribute("data-lg-quote-id", String(context.editorQuote));
   for (const selector of ['[data-studio-module="add-part"]', '[data-studio-module="library-box"]', "[data-studio-library]",
     "[data-studio-canvas]", "#lg-component-seeds", "#lg-studio-meta"]) editor.appendChild(rendered.querySelector(selector)!);
-  // Use the canvas's already-painted order, as in fbc-2-03 (mini-dom has no insertBefore).
-  document.querySelector("[data-studio-canvas]")!.appendChild(document.querySelector("[data-canvas-hidden]")!);
+  expect(document.querySelector("[data-canvas-hidden]")).toBeNull();
   const writes: { url: string; status: number; body: SavedPlan }[] = [];
   const reads: string[] = [];
   const fetch = async (url: string, init?: RequestInit) => {
@@ -258,7 +257,7 @@ describe("L2-06 · sections from the library in the same box", () => {
     const ui = mount(f.current, { editorQuote: f.quote.id });
     const tabs = ui.document.querySelectorAll('[role="tab"]');
     // contract fn-add-part "Recent parts (this editor)", L2-07
-    expect(tabs.map(tab => tab.textContent)).toEqual(["Parts", "Recent", "From the library"]);
+    expect(tabs.map(tab => tab.textContent)).toEqual(["Parts", "Recent", "Library"]);
     expect(ui.get("#lg-add-library-panel").hidden).toBe(true);
     expect(ui.reads.some(path => path.includes("/sections?"))).toBe(false);
     await ui.open();
