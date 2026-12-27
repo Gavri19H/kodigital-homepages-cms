@@ -235,7 +235,7 @@ ${inline ? String.raw`        }
       var controls = append(header, 'div');
       controls.className = 'table-actions';
 ${inline ? String.raw`      header.title = connector.name;
-      append(header, 'span', connector.name);
+      append(controls, 'span', connector.name);
       controls = menu(controls, connector.name);
 ` : ""}      gridToggle(controls, 'Column', connector.name, function (row, cell) { return cell.connector_id === connector.id; }, area);
       var used = area.plan.some(function (row) {
@@ -323,8 +323,13 @@ ${inline ? `      ? '1 event has no answer to send'
   function closeEditor() {
 ${inline ? String.raw`    if (opened) {
       if (gridStatus.textContent === 'Save or cancel the open event first.') gridStatus.textContent = '';
+      var line = dialog.closest('tr');
+      line.previousElementSibling.hidden = opened.hideRow;
+      line.parentNode.hidden = opened.hideGroup;
+      line.remove();
+      revealMoment(opened.moment, opened.connectorId);
       opened = null;
-      dialog.closest('tr').remove();
+      save.cellChanged();
       dialog.textContent = '';
       dialog.removeAttribute('open');
     }
@@ -358,7 +363,7 @@ ${inline ? String.raw`    if (opened) {
     if (position < 0) plan.push(next);
     else if (next.cells.length || full) plan[position] = next;
     else plan.splice(position, 1);
-    access.set(Object.assign({}, area, { plan: plan }));
+    access.set(Object.assign({}, area, { plan: plan }));${inline ? "\n    revealMoment(moment, connector.id);" : ""}
   }
 
   function readJson(url) {
@@ -920,7 +925,16 @@ ${inline ? String.raw`      shapeField(editor.row);
     function showProblem(problem) {
       shown = problem;
 ${inline ? String.raw`      var line = find('[data-l11-cell-status]');
-      if (problem && problem.kind === 'event') eventName.after(line);
+      if (problem && problem.kind === 'event') {
+        var label = eventName.closest('label');
+        if (!label.parentNode.classList.contains('plan-event')) {
+          var box = document.createElement('div');
+          box.className = 'plan-event';
+          label.before(box);
+          box.appendChild(label);
+        }
+        label.after(line);
+      }
       else if (line.parentNode !== form) form.querySelector('.table-actions').before(line);
 ` : ""}      find('[data-l11-cell-status]').textContent = problem ? problem.message : '';
     }
@@ -1200,7 +1214,8 @@ ${inline ? String.raw`    shapeForm(form);
     if (connector) openCell(moment, connector, cellsAt(area, moment).find(function (cell) { return cell.key === key; }));
   });
   var save = panel.querySelector('[data-l11-save]');
-${inline ? String.raw`  save.cellUnsaved = function () {
+${inline ? String.raw`  var observedStores = save.storedCount;
+  save.cellUnsaved = function () {
     return !!opened && (snapshot(dialog) !== opened.start || Array.from(dialog.querySelectorAll('[data-l11-unit]')).some(function (input) { return input.value !== input.defaultValue; }));
   };
 ` : ""}  var saveStatus = panel.querySelector('[data-l11-status]');
@@ -1219,7 +1234,7 @@ ${inline ? String.raw`  save.cellUnsaved = function () {
   });
   if (typeof MutationObserver === 'function') {
     var observer = new MutationObserver(function () {
-      if (savedJson === null && saveStatus.textContent === 'Saved') {
+      if (savedJson === null && ${inline ? "observedStores !== save.storedCount" : "saveStatus.textContent === 'Saved'"}) {${inline ? "\n        observedStores = save.storedCount;" : ""}
         savedJson = JSON.stringify(access.get());
         fullRows = new WeakMap();
         renderGrid(access.get());

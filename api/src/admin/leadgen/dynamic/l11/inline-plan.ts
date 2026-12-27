@@ -81,8 +81,13 @@ export const INLINE_PLAN = String.raw`
     rename(named(row, 'existing_field'), 'Existing accounts');
     var field = named(row, 'field_name');
     if (field.options) field.setAttribute('data-entry-list', '');
+    var labels = new Map([
+      ['transaction_id', 'Transaction ID'], ['items', 'Items'], ['items[0].item_id', 'Item ID'],
+      ['items[0].item_name', 'Item name'], ['items[0].price', 'Item price'], ['items[0].quantity', 'Item quantity'],
+      ['user_data.email_address', 'Email'], ['user_data.email', 'Email'], ['user_data.user_id', 'User ID']
+    ]);
     if (field.options) Array.from(field.options).forEach(function (o) {
-      if (o.value === 'transaction_id') o.textContent = 'Transaction ID';
+      if (labels.has(o.value)) o.textContent = labels.get(o.value);
       else if (o.value) o.textContent = o.textContent.replace(/_/g, ' ');
     });
     var more = fold(row, 'More', Array.from(row.children).filter(function (node) {
@@ -164,12 +169,24 @@ export const INLINE_PLAN = String.raw`
   function placeEditor() {
     if (!opened) return;
     var row = grid.querySelector('[data-l11-moment="' + opened.moment + '"]');
+    opened.hideRow = row.hidden;
+    opened.hideGroup = row.parentNode.hidden;
     row.hidden = row.parentNode.hidden = false;
     var line = document.createElement('tr');
     row.after(line);
     var cell = append(line, 'td');
     cell.colSpan = row.children.length;
     cell.appendChild(dialog);
+  }
+  function revealMoment(moment, connectorId) {
+    var row = grid.querySelector('[data-l11-moment="' + moment + '"]');
+    if (!row || row.hidden) return;
+    var bounds = wrapper.getBoundingClientRect();
+    var top = bounds.top + grid.tHead.offsetHeight;
+    var rect = row.getBoundingClientRect();
+    if (rect.top < top || rect.bottom > bounds.bottom) wrapper.scrollTop += rect.top - top;
+    var column = row.querySelector('[data-l11-connector="' + connectorId + '"]');
+    if (column && column.getBoundingClientRect().right > bounds.right) wrapper.scrollLeft += column.getBoundingClientRect().right - bounds.right;
   }
   function revealEditor() {
     wrapper.scrollLeft = 0;

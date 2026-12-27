@@ -933,7 +933,7 @@ ${ISSUES_TEXT}${full ? "\n" + ROWS_WORDS : ""}
     var submitted = access.get();
     // A populated saved area has nothing to write after viewing its settings.
     if (submitted.connectors.length && sentRevision === savedRevision${full ? " && !unconfirmed && !lostFields.size" : ""}) {
-      showStatus('Saved');
+      ${full ? "planStored();" : "showStatus('Saved');"}
       return;
     }
     ${full ? String.raw`if (!confirmFacebookMove(submitted)) {
@@ -965,10 +965,7 @@ ${ISSUES_TEXT}${full ? "\n" + ROWS_WORDS : ""}
         lostFields.clear();
         savedArea = sentArea;
         savedRevision = sentRevision;
-        showStatus(savedRevision === revision ? 'Saved' : 'Unsaved changes');
-      }).then(function () {
-        // Those who wait for the word have read it; what was typed while the Save ran is not stored.
-        if (areaMessage === 'Saved' && ((openId && !save.boxSame()) || (save.cellUnsaved && save.cellUnsaved()))) showStatus('Unsaved changes');
+        planStored();
       });
       return Promise.resolve(saveEnd(response, submitted)).then(showStatus);` : String.raw`if (response.ok) {
         savedRevision = sentRevision;

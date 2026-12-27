@@ -1471,9 +1471,10 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
   & [data-choice-bar][data-insp-form]>button{min-height:29px}
   & .tbl th[scope=row]{font-weight:600;text-transform:none;letter-spacing:normal}
   & .tbl th>div{justify-content:space-between}
-  & .tbl thead th>div{float:right;margin-left:4px}
-  & .tbl thead th>span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  & [data-l11-event] [data-l11-cell-status]{margin:4px 0 0}
+  & .tbl thead th>div{flex-wrap:nowrap;gap:4px}
+  & .tbl thead th>div>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  & [data-l11-cell-body]>.plan-event{grid-column:auto;min-width:0}
+  & [data-l11-event]+[data-l11-cell-status]{margin:4px 0 0}
   & td[data-l11-connector]>div:has(.plan-when){display:inline-grid;grid-template-columns:minmax(0,auto) auto;align-items:center;gap:4px;max-width:calc(100% - 4px)}
   & .plan-when~p{grid-column:1/-1}
   & .plan-when{color:var(--a-muted);font-size:10.5px}
