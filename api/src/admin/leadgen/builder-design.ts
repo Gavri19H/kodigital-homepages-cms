@@ -1467,7 +1467,7 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder] #lg-quote-editor [data-progress-place] .builder-group{display:none}
 [data-builder] #lg-quote-editor [data-insp-entry=theme-templates] li{display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:3px 0;border-bottom:1px solid #EEF1F6;font:400 11.5px/1.45 var(--a-font)}
 [data-builder] #lg-quote-editor [data-insp-entry=theme-templates] li>button:first-of-type{margin-left:auto}
-[data-builder] #lg-quote-editor [data-insp-entry=theme-templates] li:has(>button+button){display:grid;grid-template-columns:max-content max-content max-content;overflow:hidden;white-space:nowrap}
+[data-builder] #lg-quote-editor [data-insp-entry=theme-templates] li:has(>button+button){display:grid;grid-template-columns:64px 48px 1fr;justify-items:start;overflow:hidden;white-space:nowrap}
 [data-builder] #lg-quote-editor [data-insp-entry=theme-templates] li:has(>button+button)>:not(button){grid-column:1/-1;overflow:hidden;text-overflow:ellipsis}
 [data-builder] #lg-quote-editor [data-insp-entry=theme-templates] li:has(>button+button)>button{grid-row:2;margin:0}
 [data-builder] #lg-quote-editor [data-insp-entry=theme-templates] [data-insp-control$="/btns-2"] :has(>button+button),[data-builder] #lg-quote-editor [data-insp-entry=theme-templates] [data-insp-control$="/btns-2"]:has(>button+button){display:flex;flex-flow:column nowrap;align-items:flex-start;gap:6px}
