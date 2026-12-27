@@ -517,9 +517,10 @@ export const ROWS_EDIT = String.raw`
       if (typeof result.html !== 'string') throw new Error();
       var source = make('div');
       source.innerHTML = result.html;
-      var select = source.querySelector('select');
+      // The page has lists of quotes, funnels and versions too.
+      var select = source.querySelector('select[name=product]');
       var state = source.querySelector('[data-key-state]');
-      return { offers: Array.from(source.querySelectorAll('select option'), function (option) { return [option.value, option.textContent]; }),
+      return { offers: Array.from(select ? select.options : [], function (option) { return [option.value, option.textContent]; }),
         selected: select && select.value, endpoint: result.data && result.data.endpoint, stored: !!state && state.textContent.indexOf('\u2022') === 0 };
     });
   }

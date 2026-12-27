@@ -891,7 +891,7 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder] #lg-quote-editor .l11-rows [data-l11-foot]>[data-l11-status]{flex:0 1 auto;margin:0;color:var(--a-muted)}
 [data-builder] #lg-quote-editor .l11-rows [data-l11-foot]>[data-l11-status].is-bad{color:#A3302A}
 @media(max-width:640px){[data-builder] #lg-quote-editor .l11-rows [data-l11-foot]>[data-l11-status].is-bad{order:3;flex:1 0 100%}}
-[data-builder] #lg-quote-editor .l11-rows :where([data-l11-list],[data-l11-picker],[data-l11-foot],[data-l11-site]) :is([data-l11-edit],summary):hover{box-shadow:none!important;background:#F1F4F9}
+[data-builder] #lg-quote-editor .l11-rows :where([data-l11-list],[data-l11-picker],[data-l11-foot],[data-l11-site]) :is([data-l11-edit],summary):hover{box-shadow:none!important}
 [data-builder] #lg-quote-editor .l11-rows [data-l11-picker]{padding-top:4px}
 [data-builder] #lg-quote-editor .l11-rows [data-l11-tiles]{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:6px 0 10px}
 [data-builder] #lg-quote-editor .l11-rows [data-l11-tiles]>button{min-height:36px;padding:8px;border:1px solid #E4E8EF;border-radius:7px;background:#fff;color:var(--a-ink);font:600 11.5px/16px var(--a-font)}
