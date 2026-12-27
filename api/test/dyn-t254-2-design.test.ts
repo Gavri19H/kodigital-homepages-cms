@@ -110,6 +110,7 @@ const FAULTS: Fault[] = [
 ];
 /** Two for the reading `whole`. */
 const COVERED: Fault[] = [["the line at Save covered", "l=copiesOf(" + JSON.stringify(LOST) + ")[0], r=painted(l)", /^the line at Save .*covered by t254-plant/],
+  ["the last control covered", "r=rect([...document.querySelectorAll('[data-builder] :is(input,select,button,summary)')].filter(drawn).sort((a,b)=>rect(b).bottom-rect(a).bottom)[0])", /^the last control .*covered by t254-plant/],
   ["the dot covered", "r=rect([...document.querySelectorAll('[title=\"Unsaved changes\"]')].find(drawn))", /^the dot .*covered by t254-plant/]].map(([what, at, says]) => ({ rule: "Clear", what: what as string, says: says as RegExp,
   put: `(() => { ${LIB} const ${at as string}, e=${plant("position:fixed!important;z-index:2147483647!important;background:#fff!important")};
     e.style.left=r.left-2+'px'; e.style.top=r.top-2+'px'; e.style.width=r.width+4+'px'; e.style.height=r.height+4+'px'; document.body.append(e); })()` }));
@@ -175,7 +176,7 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
     for (const fault of FAULTS) await notices(fault, fromTop, where);
     // Proven at the top, where the bar surely stands; the same reading then looks at the page's end.
     await toTop(page);
-    for (const fault of COVERED) await notices(fault, () => whole(page), where);
+    for (const fault of COVERED.filter(f => !/last/.test(f.what))) await notices(fault, () => whole(page), where);
 
     await fold(plans(page).first(), true);
     await toTop(page);
@@ -187,6 +188,7 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
     };
     await toEnd(page);
     await shoot("state-lost-more");
+    for (const fault of COVERED.filter(f => /last/.test(f.what))) await notices(fault, () => whole(page, true), `state-lost-more ${width}`);
     found.push(...(await atEnd()).map(f => ({ ...f, says: "More open: " + f.says })));
     for (const rule of new Set<string>([...RULES, ...found.map(f => f.rule)]))
       expect.soft(found.filter(f => f.rule === rule).map(f => f.says), `${where}: ${rule}`).toEqual([]);
