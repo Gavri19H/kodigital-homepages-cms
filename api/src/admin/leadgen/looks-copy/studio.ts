@@ -711,7 +711,9 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       }, shell);
       picker.disabled = tabs.hidden = false;
       if (home) {
-        panel.arrange(home, tabs, { ...data, values });
+        panel.arrange(home, tabs, { ...data, values,
+          // The older field has made the Undo step: what follows in the same press goes into it.
+          join() { step = true; win.setTimeout(() => { step = false; }, 0); } });
         home.oldColours = oldColours;
       }
       for (const key of twins) home.querySelector('[data-look-key="' + key + '"] [data-look-desktop]')?.click();

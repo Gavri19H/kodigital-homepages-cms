@@ -91,6 +91,8 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
     for (const tab of panel.querySelectorAll("[data-insp-tab]")) {
       const type = tab.dataset.inspTab;
       if (type === "Show when") continue;
+      const line = type === "Animation" && !/^part-(sticky|popup|exit-offer|create-account)$/.test(entry) && tab.querySelector(":scope > [data-part-timing]");
+      if (line) tab.prepend(line);
       const after = tab.querySelector(':scope > [data-insp-group$="/after"]');
       const advanced = after?.querySelector(':scope > [data-insp-group$="/advanced"]');
       const required = after?.querySelector('[data-insp-control$="/must-be-answered"]');
@@ -192,6 +194,9 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
     const panel = doc.querySelector?.('[data-builder-studio] [data-insp-entry^="part-"]:not([hidden])');
     if (!panel?.dataset?.inspEntry) return null;
     prepare(panel);
+    // The older field and the list or bar made from it are read out by the name they are shown with. Its box is filled later.
+    for (const [older, name] of [["How it appears", "Entrance"], ["Keeps drawing attention", "Loop"]])
+      panel.querySelectorAll('[data-insp-tab="Animation"] [aria-label="' + older + '"]').forEach((el: any) => el.setAttribute("aria-label", name));
     return panel;
   }
   function reveal(key: string) {
@@ -339,6 +344,10 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
       "motion.in.duration_ms": "Entrance time", "motion.loop.duration_ms": "Loop time",
       "motion.count.duration_ms": "Count-up time", "motion.in.stagger_ms": "Item gap",
     };
+    // These parts' looks lie on an element inside them, and a visitor's page plays the part's own box alone (l5/client/motion.ts).
+    const inner = /^part-(name|address|amount|table|iconlist|trust|story|get-app|car|contact)$/.test(entry);
+    // A pinned bar's look also moves it when it sticks (l3/client/stick.ts), so it keeps its two places.
+    const pinned = entry === "part-sticky" || data.role === "pinned_bar";
     // The older horizontal slide is distinct from the vertical look slide.
     // Keep that action, and the original default, in the same entrance list.
     for (const [key, suffix, name] of [
@@ -346,42 +355,90 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
       ["motion.loop.effect", "keeps-drawing-attention", "Loop"],
     ] as const) {
       const row = keys.get(key), field = original(entry + "/animation/" + suffix);
-      if (!row || !field?.querySelector("[data-insp-option]")) continue;
+      if (inner || !row || !field?.querySelector("[data-insp-option]")) continue;
       names.set(row, name);
+      const themed = data.grey?.[key] != null, reset = row.querySelector("[data-look-reset]");
+      const onDesktop = () => row.dataset.lookEditing.endsWith("@desktop");
+      // A choice has two places: the look and the older field. Only one may hold it, else the look wins for the visitor.
+      let look = false, moving = false;
+      const none = field.querySelector('[data-insp-option="Funnel default"],[data-insp-option="No"]');
+      const older = () => Array.from<any>(field.querySelectorAll('[data-insp-option][aria-pressed="true"]')).some(b => b !== none);
+      const write = (button: any) => {
+        if (!button || button.getAttribute("aria-pressed") === "true") return;
+        button.click();
+        data.join?.(); // what the look then takes or gives back is the same Undo step
+      };
+      const empty = () => { if (!pinned && older()) write(none); };
+      const mark = () => {
+        if (pinned) return;
+        const dot = row.querySelector("[data-here-dot]"), held = look || older();
+        reset.hidden = !held;
+        if (!held) dot?.remove();
+        else if (!dot) {
+          const extra = doc.createElement("span");
+          extra.setAttribute("data-here-dot", "");
+          extra.setAttribute("title", "Different here");
+          extra.textContent = "●";
+          row.prepend(extra);
+        }
+      };
       const sync = () => {
         const select = row.querySelector("select");
         if (!select || select.partOptions) return;
         select.partOptions = true;
         select.setAttribute("aria-label", name);
-        for (const option of select.options) {
+        look = !reset.hidden; // the shell has just drawn it, for the look alone
+        // Slide plays as Fade up, Scale as Pop, and None beside No only says something against a loop from elsewhere.
+        const twice = pinned ? [] : key === "motion.in.type" ? ["slide", "scale"]
+          : onDesktop() || themed && data.grey[key] !== "none" ? [] : ["none"];
+        for (const option of Array.from<any>(select.options)) {
+          if (twice.includes(option.value) && select.value !== option.value) { option.remove(); continue; }
           const word = option.textContent;
           if (option.value) option.textContent = word.charAt(0).toUpperCase() + word.slice(1);
         }
-        if (row.dataset.lookEditing.endsWith("@desktop")) return;
+        if (onDesktop()) return;
         const shortcuts = new Map<string, any>();
         for (const button of field.querySelectorAll("[data-insp-option]")) {
           const text = button.dataset.inspOption;
           let value = text.toLowerCase().replace(/ /g, "_");
           if (text === "Slide in") {
+            if (themed && !pinned) continue; // the theme's look would play instead
             const extra = doc.createElement("option");
             extra.value = value;
             extra.textContent = text;
-            select.appendChild(extra);
+            select.insertBefore(extra, !pinned && Array.from<any>(select.options).find(o => o.value === "pop") || null);
           } else if (text === "Funnel default" || text === "No") {
             value = "";
-            if (data.grey?.[key] == null) select.options[0].textContent = text;
+            if (!themed) select.options[0].textContent = text;
           }
           shortcuts.set(value, button);
-          if (!row.querySelector("[data-here-dot]") && data.grey?.[key] == null && button.getAttribute("aria-pressed") === "true") select.value = value;
+          if (!look && !themed && button.getAttribute("aria-pressed") === "true") select.value = value;
         }
+        mark();
         select.addEventListener("change", (event: any) => {
-          const button = shortcuts.get(select.value);
-          if (!button || (select.value !== "slide_in" && (row.querySelector("[data-here-dot]") || data.grey?.[key] != null))) return;
+          const value = select.value, button = shortcuts.get(value);
+          if (!button || (value !== "slide_in" && (look || themed))) {
+            empty();
+            look = !!value;
+            return; // the shell writes the look
+          }
           event.stopImmediatePropagation();
-          if (row.querySelector("[data-here-dot]")) row.querySelector("[data-look-reset]").click();
-          button.click();
+          write(button);
+          if (look) {
+            moving = true;
+            reset.click();
+            moving = look = false;
+          }
+          mark();
         }, true);
       };
+      reset.addEventListener("click", () => {
+        if (moving || pinned || onDesktop()) return;
+        empty();
+        look = false;
+        row.querySelector("select").value = "";
+        mark();
+      }, true);
       row.querySelector("[data-look-desktop]")?.addEventListener("click", sync);
       row.partSync = sync;
       sync();
@@ -474,8 +531,9 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
     for (const row of rows) {
       const key = row.dataset.lookKey || "", id = row.dataset.lookPreset || "";
       const motion = key.startsWith("motion.") || id.includes("/animation/");
-      if (key === "motion.in.start" || key === "motion.in.delay_ms") {
-        row.remove(); // the selected timeline row owns these
+      if (key === "motion.in.start" || key === "motion.in.delay_ms" ||
+          inner && /^motion\.(in|loop)\./.test(key) && key !== "motion.in.stagger_ms") {
+        row.remove(); // the selected timeline row owns the first two; the others would never play
         continue;
       }
       const label = row.querySelector(":scope > span:not([data-here-dot],[data-look-control],[data-look-input])");
