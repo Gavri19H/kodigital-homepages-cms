@@ -47,7 +47,7 @@ async function look(s: Screen, width: number): Promise<Seen> {
   try {
     let lost = ""; try { await enter(w); await s.do?.(w); } catch (e) { lost = (e as Error).message.split("\n")[0]!.slice(0, 300); }
     if (s.line && !lost) seen.line = await message(page, s.line);
-    if (s.parts.includes("rail")) await js(page, "T128.rail()?.scrollIntoView({ block: 'start' })"); await page.waitForTimeout(300);
+    if (s.parts.includes("rail") && !s.parts.includes("menu")) await js(page, "T128.rail()?.scrollIntoView({ block: 'start' })"); await page.waitForTimeout(300);
     await picture(page, s.name).catch(e => { lost ||= "no picture: " + (e as Error).message.split("\n")[0]; });
     for (const p of s.parts) if (!lost && !await js<boolean>(page, `!!T128.mark("${p}", ${FIND[p](w)})`)) lost = `${p} isn't there`;
     if (lost) { for (const r of RULES) note(r, [lost]); seen.line = [lost]; return seen; }
@@ -56,7 +56,6 @@ async function look(s: Screen, width: number): Promise<Seen> {
       const root = `[data-t128=${p}]`, region: Region = { root, content: "[data-t128-content]", fits: true }; await js(page, `T128.mark("${p}", ${FIND[p](w)})`);
       // The person's own names: rules, funnels, the offer. The rest of the words is the page's.
       await js(page, `for (const e of T128.q("*", document.querySelector('${root}'))) if (${JSON.stringify([LONG, ...w.names(), "West", w.offer.offer_name])}.includes(T128.own(e))) e.setAttribute("data-t128-content", ""); for (const e of T128.ownLines(${JSON.stringify(w.names())})) e.setAttribute("data-t128-content", "")`);
-      if (p === "menu") await js(page, "T128.q('[data-t128=menu]')[0].scrollIntoView({ block: 'nearest' })");
       // The menu lies over the next cards on purpose: the list is judged without it, the menu by itself.
       const over = (hidden: boolean) => js(page, `{ const m = document.querySelector("[data-t128=menu]"); if (m) m.style.${hidden ? 'setProperty("visibility", "hidden", "important")' : 'removeProperty("visibility")'}; }`), menuToo = p === "rail" && s.parts.includes("menu"); if (menuToo) { await js(page, `T128.mark("menu", ${FIND.menu(w)})`); await over(true); }
       const cut: string[] = []; if (p === "rail") for (const n of w.names()) if (await js<boolean>(page, `T128.cutFits(${JSON.stringify(n)}, ${JSON.stringify(w.names())})`)) cut.push(n.slice(0, 40)); // a name cut with …: its box was measured, not the letters behind it
