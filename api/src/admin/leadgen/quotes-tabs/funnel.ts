@@ -6811,7 +6811,7 @@ ${inspectorHost ? DELETE_FUNNEL_SCRIPT : `  function deleteFunnel(pub) {
     if (!opened) { showInlineErr(null, 'No funnel selected to save.'); return; }
     var dialog = fsettingsEl;
     var btn = dialog.querySelector('[data-funnel-settings-save]');
-    if (btn.disabled) { return; }
+    if (btn.disabled${inspectorHost ? " || fsWaits()" : ""}) { return; }
     var px = fsById('lg-funnel-meta-pixel');
     var draft = px && px.value;
     var nextPixel = px ? px.value.replace(/^\\s+|\\s+$/g, '') : opened.pixel;
@@ -6837,7 +6837,7 @@ ${inspectorHost ? DELETE_FUNNEL_SCRIPT : `  function deleteFunnel(pub) {
     checked.then(function (question) {
       if (opened !== fsettings || dialog !== fsettingsEl) { return; }
       if (px && px.value !== draft) { ${inspectorHost ? `fsSay('The pixel changed. Save again to check it.', px);` : `showInlineErr(px, 'The pixel changed during the check. Save again to check it.');`} return; }
-      if (question && !window.confirm(question)) { px.value = opened.pixel; pixelChanged = ${inspectorHost ? "!!unsure.meta_pixel_id; nextPixel = opened.pixel" : "false"}; }
+      ${inspectorHost ? "if (fsWaits()) { return; }\n      " : ""}if (question && !window.confirm(question)) { px.value = opened.pixel; pixelChanged = ${inspectorHost ? "!!unsure.meta_pixel_id; nextPixel = opened.pixel" : "false"}; }
       var fields = collectFunnelSettings();
       var changes = {};
       Object.keys(fields).forEach(function (key) {
@@ -8159,6 +8159,12 @@ ${inspectorHost ? `    if (openMenuEl && ev.key === 'Escape') {
       if (opener && opener.isConnected) { opener.focus(); }
       return;
     }
+    if (openMenuEl && ev.key === 'Tab') { // on from its button; the menu itself stands at the end of the page
+      var from = openMenuAnchor;
+      closeMenus();
+      if (from && from.isConnected) { from.focus(); }
+      return;
+    }
     if (openMenuEl && /^(ArrowDown|ArrowUp|Home|End)$/.test(ev.key)) {
       var lines = Array.prototype.slice.call(openMenuEl.querySelectorAll('.lg-menu-item')), at = lines.indexOf(document.activeElement);
       ev.preventDefault();
@@ -8166,6 +8172,8 @@ ${inspectorHost ? `    if (openMenuEl && ev.key === 'Escape') {
       if (lines[at]) { lines[at].focus(); }
       return;
     }
+    var question = document.querySelector('[data-board-guard]');
+    if (ev.key === 'Escape' && question && !question.classList.contains('lg-hidden')) { closeGuard(); return; } // only what is on top
 ` : ""}    if (ev.key === 'Escape') { closeMenus(); closeGuard(); closeFunnelSettings(); closeSharedAbEditor(); closeSharedRuledEditor(); return; }
     if (ev.key !== 'Enter' && ev.key !== ' ') { return; }
     var t = ev.target;

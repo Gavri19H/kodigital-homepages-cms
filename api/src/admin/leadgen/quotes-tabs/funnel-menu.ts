@@ -62,6 +62,7 @@ export const DELETE_FUNNEL_SCRIPT = String.raw`  function deleteFunnel(pub) {
     });
   }
   function removeFunnel(pub, name) {
+    function unsure() { showInlineErr(null, 'No answer from the server. Reload the page to see whether “' + name + '” is still there.'); }
     req('DELETE', API + '/funnels/' + encodeURIComponent(pub), undefined, null, AbortSignal.timeout(15000)).then(function (res) {
       var why = res.status === 409 && res.body && res.body.reasons;
       if (Array.isArray(why) && why.length) {
@@ -70,9 +71,10 @@ export const DELETE_FUNNEL_SCRIPT = String.raw`  function deleteFunnel(pub) {
         }), '“' + name + '” can’t be deleted');
         return;
       }
+      if (res.status >= 500) { unsure(); return; } // it may be deleted
       if (!res.ok && res.status !== 404) { showInlineErr(null, 'Not deleted. Try again.'); return; } // 404: it is gone already
       reloadPage();
-    }, function () { showInlineErr(null, 'No answer from the server. Reload the page to see whether “' + name + '” is still there.'); });
+    }, unsure);
   }
 `;
 
@@ -108,6 +110,12 @@ export const SETTINGS_SCRIPT = String.raw`
       var mark = fsettingsEl.querySelector('[data-fs-fold="' + key + '"] [data-fs-set]');
       if (mark) { mark.textContent = sets[key].some(on) ? 'Set' : ''; }
     });
+  }
+  // A lander picture still on its way would be lost by a Save (board-ab-editor.ts landerPicker): the line goes when it is here.
+  function fsWaits() {
+    if (!window.__lgLanderWaits || !window.__lgLanderWaits(function () { fsSay(''); })) { return false; }
+    fsSay('Wait for the picture, then save.');
+    return true;
   }
   function fsEdited(ev) {
     if (!fsettingsEl || !ev.target || !ev.target.closest || !ev.target.closest('[data-funnel-settings]')) { return; }
