@@ -259,7 +259,7 @@ const script = `
     actionFields(NUDGE).forEach(function (field) {
       var reason = !node ? PLACE.canvas : movable ? '' : PLACE.fixed;
       Array.prototype.forEach.call(field.querySelectorAll('[data-insp-action="' + NUDGE + '"]'), function (button) {
-        var caption = button.textContent;
+        var caption = button.getAttribute('data-studio-caption') || button.textContent;
         var step = NUDGE_STEPS[caption];
         // An arrow stops at 48 px that way; Reset needs a move to undo.
         var off = !!reason || (caption === 'Reset' ? !moved.x && !moved.y

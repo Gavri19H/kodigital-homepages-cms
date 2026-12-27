@@ -223,7 +223,7 @@ ${v2 ? `    // X7: each answer's own text in the part's answer list (Studio's ch
     return classic.concat(answerTexts, engine.textFields().filter(function (field) {
 ` : `    return classic.concat(engine.textFields().filter(function (field) {
 `}      var id = controlId(field);
-      if (!id) return false;
+      if (!id${v2 ? " || field.hasAttribute('data-live-value')" : ""}) return false;
 ${v2 ? `      // X7 (C-30): the server marks every text box visitors see (inspector/value-fields.ts). A marked
       // panel uses that classification; an unmarked one keeps the name rules below.
       if (view.root.closest('[data-insp-entry]') && view.root.closest('[data-insp-entry]').querySelector('[data-insp-values]')) {
@@ -263,7 +263,16 @@ ${v2 ? `      // X7 (C-30): the server marks every text box visitors see (inspec
 ${v2 ? `      for (var n = 2, base = id; document.getElementById(id); n++) id = base + '-' + n;
 ` : ``}      field.setAttribute('id', id);
     }
-    var button = document.createElement('button');
+${v2 ? `    // A plan's copied field already has a picker wired to its own backing input.
+    var existing = Array.from(field.parentNode.querySelectorAll('button[data-dyn-var-target]')).find(function (el) {
+      return el.getAttribute('data-dyn-var-target') === field.id;
+    });
+    if (existing) {
+      buttons.set(field, existing);
+      valueBox(field, existing);
+      return;
+    }
+` : ''}    var button = document.createElement('button');
     button.setAttribute('type', 'button');
     button.className = 'btn btn-secondary btn-sm';
     button.setAttribute('data-dyn-var-target', field.id);
@@ -323,7 +332,10 @@ ${v2 ? `  }
         var words = el.textContent.trim();
         return !el.disabled && (which === 'format' ? el.hasAttribute('data-l1-format-button') || words.indexOf('Format of a value') === 0 : el.hasAttribute('data-l1-value-button') || words === '+ Value');
       })[0];
-      if (target) target.click();
+      if (target) {
+        if (which === 'add') target.studioSelection = buttons.get(field) && buttons.get(field).studioSelection;
+        target.click();
+      }
       return !!target;
     }
     if (studio.selected() !== part) studio.select(part.question_id);
@@ -334,7 +346,7 @@ ${v2 ? `  }
   // X7 (C-30): the new editor names the pair as the catalogue does (fn-values-picker "Values from answers":
   // "+ Value", "Format of a value…") and shows each inserted value as a chip in the box, never as code.
   function valueBox(field, button) {
-    valueLabel(button, function () { return showFormat(field); });
+    valueLabel(button, function () { return field.studioFormat ? field.studioFormat() : showFormat(field); });
     var cover = document.createElement('div');
     cover.setAttribute('data-l1-box-chips', '');
     cover.setAttribute('aria-hidden', 'true');
@@ -415,6 +427,10 @@ ${v2 ? `  }
   // A part's own picker writes the same value tokens: open this part's format row for the token when there is one,
   // otherwise the picker opens (as on a box with no value yet).
   function formatOwnPicker(field) {
+    if (field && field.studioFormat) return field.studioFormat();
+    var message = field && field.closest('.l2-message-row');
+    var format = message && message.querySelector('[data-l2-message-format]');
+    if (format) { format.focus(); return true; }
     if (!field || !view || !view.list || view.root.hidden || typeof field.value !== 'string') return false;
     var tokens = field.value.match(tokenPattern) || [];
     var known = tokens.some(function (token) { return view.list.querySelector('[data-l1-span="' + token.slice(4, -2) + '"]'); });
@@ -426,7 +442,7 @@ ${v2 ? `  }
     Array.prototype.forEach.call(document.querySelectorAll('button[data-dyn-var-target]'), function (button) {
       if (button.l1Format || ownPickers.indexOf(button) !== -1) return;
       var words = button.textContent.trim();
-      if (words !== '+ Variable' && !button.hasAttribute('data-l1-value-button')) return;
+      if (words !== '+ Variable' && !button.hasAttribute('data-l1-value-button') && !button.hasAttribute('data-box-picker')) return;
       valueLabel(button, function () { return formatOwnPicker(document.getElementById(button.getAttribute('data-dyn-var-target'))); });
       ownPickers.push(button);
     });
@@ -1270,11 +1286,11 @@ ${v2 ? `      if (view.widgetControl && (target.hasAttribute('data-insp-input') 
         bindFields(visible);
       }
     });
-    observer.observe(inspector, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
+    observer.observe(inspector, { subtree: true, attributes: true, ${v2 ? "childList: true, attributeFilter: ['hidden', 'open']" : "attributeFilter: ['hidden']"} });
     // Tabs and disclosures can reveal a field without populating another part.
     var panel = document.querySelector('[data-insp-root]');
     if (panel) observer.observe(panel, {
-      subtree: true, attributes: true, attributeFilter: ['hidden', 'open', 'disabled', 'readonly', 'inert']
+      subtree: true, attributes: true, ${v2 ? 'childList: true, ' : ''}attributeFilter: ['hidden', 'open', 'disabled', 'readonly', 'inert']
     });
   }
 

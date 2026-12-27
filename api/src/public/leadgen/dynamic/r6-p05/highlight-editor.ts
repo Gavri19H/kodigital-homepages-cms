@@ -500,13 +500,18 @@ export const highlightWidget: InspectorWidgetDef = {
         tbody.appendChild(detail);
         var actions = el(detail, 'td'); actions.setAttribute('colspan','3');
         var picks = el(actions, 'div'); drawPicks(picks, row, index);
+        var studio = !!slot.closest('[data-builder-studio]');
+        if (studio) {
+          actions = el(actions, 'div');
+          actions.setAttribute('data-tile-actions', '');
+        }
         function move(by) {
           var to = index + by; if (to < 0 || to >= rows.length) return;
           rows.splice(index,1); rows.splice(to,0,row); changed(); redraw();
         }
-        button(actions, 'Move up', function() { move(-1); }, 'Move tile ' + (index+1) + ' up').disabled = index === 0;
-        button(actions, 'Move down', function() { move(1); }, 'Move tile ' + (index+1) + ' down').disabled = index === rows.length-1;
-        button(actions, 'Remove tile', function() { rows.splice(index,1); changed(); redraw(); }, 'Remove tile ' + (index+1));
+        button(actions, studio ? '↑' : 'Move up', function() { move(-1); }, 'Move tile ' + (index+1) + ' up').disabled = index === 0;
+        button(actions, studio ? '↓' : 'Move down', function() { move(1); }, 'Move tile ' + (index+1) + ' down').disabled = index === rows.length-1;
+        button(actions, studio ? 'Remove' : 'Remove tile', function() { rows.splice(index,1); changed(); redraw(); }, 'Remove tile ' + (index+1));
       });
       button(slot, '+ Add tile', function() {
         if (rows.length >= 6) return;

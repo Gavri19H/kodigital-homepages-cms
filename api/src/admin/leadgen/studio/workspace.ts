@@ -68,6 +68,16 @@ export const workspaceScript = sectionViewScript + String.raw`
 // Keep the original controls in their row. Collectors, locks, the media
 // picker and reorder all identify the answer through this same ancestor.
 function compactAnswerRow(row) {
+  var label = row.querySelector('[data-choice-field="label"]');
+  if (label) {
+    var note = document.createElement('div');
+    note.setAttribute('role', 'alert');
+    note.textContent = 'Enter a label.';
+    label.after(note);
+    function validateLabel() { note.hidden = !!label.value.trim(); }
+    validateLabel();
+    label.addEventListener('input', validateLabel);
+  }
   var more = document.createElement('details');
   more.setAttribute('data-answer-more', '');
   var summary = document.createElement('summary');

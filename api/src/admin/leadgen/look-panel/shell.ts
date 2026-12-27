@@ -39,6 +39,7 @@ export interface LookTabsOptions {
 // The DOM is typed loosely on purpose: the Worker build has no DOM types, and the panel test runs a small fake one.
 export function lookTabs(host: any, o: LookTabsOptions) {
   var doc = host.ownerDocument;
+  var studioPart = host.closest && host.closest("[data-builder-studio] [data-insp-entry^=part-]");
   // The mark "own" says that a level draws its shadow numbers: the list of the step has no such choice.
   function shown(from: any): Record<string, unknown> {
     var out: Record<string, unknown> = {};
@@ -48,6 +49,11 @@ export function lookTabs(host: any, o: LookTabsOptions) {
   var values = shown(o.values), grey = shown(o.grey);
   var levels: any = o.model.levels || { own: Object.assign({}, o.values), below: {}, steps: {} };
   var DESKTOP = "@desktop";
+  function inherited(key: string): unknown {
+    if (!studioPart || !key.endsWith(DESKTOP)) return grey[key];
+    var base = key.slice(0, -DESKTOP.length);
+    return grey[key] ?? values[base] ?? grey[base];
+  }
   var HEX = /^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/;
   var refreshers: Array<() => void> = [];
 
@@ -58,7 +64,19 @@ export function lookTabs(host: any, o: LookTabsOptions) {
     return node;
   }
   function clear(node: any): void { while (node.firstChild) node.removeChild(node.firstChild); }
-  function words(s: string): string { return String(s).replace(/[._]/g, " "); }
+  function words(s: string): string {
+    var text = String(s).replace(/[._]/g, " ");
+    if (!studioPart) return text;
+    var names: Record<string, string> = {
+      xs: "Extra small", s: "Small", sm: "Small", m: "Medium", md: "Medium", l: "Large", lg: "Large", xl: "Extra large",
+      center: "Centre", list: "List with circles", cards: "Tall cards", picture_right: "Picture on right",
+      brand_primary: "Brand", brand_secondary: "Second brand", surface_wash: "Soft fill", text_primary: "Text",
+      text_muted: "Muted text", card_background: "Card", page_background: "Page", border: "Border",
+      button_primary_bg: "Button", button_primary_text: "Button text", button_secondary_bg: "Second button",
+      line_through: "Strike-through", border_box: "Include border", content_box: "Content only",
+    };
+    return names[s] || text.charAt(0).toUpperCase() + text.slice(1);
+  }
   function same(a: unknown, b: unknown): boolean { return JSON.stringify(a) === JSON.stringify(b); }
   function option(select: any, value: string, text: string): void {
     var node = el("option", { value: value }, text);
@@ -150,7 +168,7 @@ export function lookTabs(host: any, o: LookTabsOptions) {
       if (!waiting) field.select();
     }
     if (!waiting) return;
-    var row = host.contains(field) ? field.closest("[data-look-key]") : null;
+    var row = (host.contains(field) || studioPart && studioPart.contains(field)) ? field.closest("[data-look-key]") : null;
     var at = row ? fieldsOf(row).indexOf(field) : -1;
     redraw();
     var next = at >= 0 && doc.activeElement !== field ? fieldsOf(row)[at] : null;
@@ -199,6 +217,10 @@ export function lookTabs(host: any, o: LookTabsOptions) {
       var hex = el("input", { type: "text", placeholder: "#RRGGBB", "aria-label": "Hex colour" });
       roles.value = typeof value === "string" && !HEX.test(value) ? value : "";
       hex.value = typeof value === "string" && HEX.test(value) ? value : "";
+      if (studioPart) {
+        box.setAttribute("data-inherited", typeof greyValue === "string" ? greyValue : "");
+        hex.placeholder = roles.value ? words(roles.value) : "Theme";
+      }
       track(hex);
       roles.addEventListener("change", function () { done(roles.value === "" ? null : roles.value); });
       hex.addEventListener("change", function () {
@@ -228,7 +250,7 @@ export function lookTabs(host: any, o: LookTabsOptions) {
       var field = el("input", { type: "number", min: String(control.min), max: String(control.max), step: String(control.step), style: "min-width:11ch" });
       var n = typeof value === "number" ? value : typeof value === "string" ? parseFloat(value) : NaN;
       field.value = isFinite(n) ? String(n) : "";
-      if (greyValue !== undefined) field.setAttribute("placeholder", show(greyValue, control));
+      if (greyValue !== undefined) field.setAttribute("placeholder", studioPart ? String(greyValue) : show(greyValue, control));
       field.addEventListener("change", function () {
         var text = String(field.value).trim();
         if (text === "") { done(null); return; }
@@ -319,7 +341,7 @@ export function lookTabs(host: any, o: LookTabsOptions) {
         return typeof v === "number" ? !alt.text : typeof v === "string" && alt.text && /^-?[\d.]+/.test(v) && v.replace(/^-?[\d.]+/, "") === alt.unit;
       })[0];
     }
-    var number = formOf(values[full]) || formOf(grey[full]) || numbers[0] || {};
+    var number = formOf(values[full]) || formOf(inherited(full)) || numbers[0] || {};
     var options = raw.kind === "toggle" ? [{ value: true, label: "Yes" }, { value: false, label: "No" }]
       : all.flatMap(function (alt: any) { return alt.options || []; }).map(function (name: string) { return { value: name, label: words(name) }; });
     var roles = all.flatMap(function (alt: any) { return alt.roles || Object.keys(alt.fields || {}).flatMap(function (name) { return alt.fields[name].roles || []; }); });
@@ -362,7 +384,7 @@ export function lookTabs(host: any, o: LookTabsOptions) {
       desktopToggle: function (): any { return twin; },
     };
     return {
-      field: holder, value: values[full], themeValue: grey[full], widthKey: onDesktop ? DESKTOP : "", scope: o.scope || "part",
+      field: holder, value: values[full], themeValue: inherited(full), widthKey: onDesktop ? DESKTOP : "", scope: o.scope || "part",
       onChange: function (next: unknown) { set(full, next); }, helpers: helpers,
       control: { key: key, options: options, unit: number.unit, min: number.min, max: number.max, step: number.step, colourRoles: roles },
     };
@@ -461,8 +483,14 @@ export function lookTabs(host: any, o: LookTabsOptions) {
         return keys;
       });
       // A preset writes several keys, so it uses the chips' own row, not ctx (one value).
-      var chips = chipRow(preset.options.map(function (choice) { return choice.label; }), function (i) {
+      function matches(i: number): boolean {
         return picks[i]!.every(function (key) { return same(values[key + line.end], preset.options[i]!.values[key]); });
+      }
+      var chips = chipRow(preset.options.map(function (choice) { return choice.label; }), function (i) {
+        // Outline and transparent share the fill. Prefer the full match.
+        return matches(i) && (!studioPart || !picks.some(function (keys, j) {
+          return (keys.length > picks[i]!.length || keys.length === picks[i]!.length && j < i) && matches(j);
+        }));
       }, function (i) {
         picks[i]!.forEach(function (key) { set(key + line.end, preset.options[i]!.values[key] ?? null); });
       });
@@ -480,7 +508,10 @@ export function lookTabs(host: any, o: LookTabsOptions) {
       };
       if (preset.field) shared[preset.field] = line;
       refreshers.push(chips.refresh);
-      chips.nodes.forEach(function (chip) { row.appendChild(chip); });
+      // Only the choices share a bar. Exact fields, desktop and Reset stay outside.
+      var bar = studioPart ? el("span", { "data-look-control": "chips" }) : row;
+      if (studioPart) row.appendChild(bar);
+      chips.nodes.forEach(function (chip) { bar.appendChild(chip); });
       body.appendChild(row);
     });
     if (!tab.keys.length) body.appendChild(el("p", { "data-look-empty": "" }, "This element has nothing to set here."));
@@ -493,9 +524,11 @@ export function lookTabs(host: any, o: LookTabsOptions) {
       var hiddenKey: string = line && line.preset.pair && line.preset.pair[0] !== k.key ? line.preset.pair[0] : "";
       row.setAttribute("data-look-key", k.key);
       var label = el("span", {}, k.label);
+      const seconds = studioPart && k.key.endsWith("_ms") && k.control.kind === "number";
       var holder = el("span", { "data-look-input": "" });
       var desktop = el("button", { type: "button", "data-look-desktop": "", "aria-pressed": "false",
-        title: "Desktop value", "aria-label": "Edit the desktop value of " + k.label }, "🖥︎");
+        title: "Desktop value", "aria-label": "Edit the desktop value of " + k.label }, studioPart ? "" : "🖥︎");
+      if (studioPart) desktop.innerHTML = '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="1.5" y="2" width="13" height="9" rx="1.5"/><path d="M8 11v3m-4 0h8"/></svg>';
       var reset = el("button", { type: "button", "data-look-reset": "" }, "Reset");
       var onDesktop = false;
       function key(): string { return onDesktop ? k.key + DESKTOP : k.key; }
@@ -511,9 +544,16 @@ export function lookTabs(host: any, o: LookTabsOptions) {
         }
         function builtIn(): void {
           empty();
-          holder.appendChild(input(k.control, values[key()], grey[key()], function (v) { set(key(), v); }));
+          holder.appendChild(input(k.control, values[key()], inherited(key()), function (v) { set(key(), v); }));
         }
-        if (o.kinds) {
+        if (seconds) {
+          empty();
+          const scale = (value: unknown) => typeof value === "number" ? value / 1000 : value;
+          const control = k.control as any;
+          holder.appendChild(input({ ...control, min: scale(control.min), max: scale(control.max),
+            step: scale(control.step), unit: "s" }, scale(values[key()]), scale(inherited(key())),
+            (v) => set(key(), v == null ? null : Math.round(Number(v) * 1000))));
+        } else if (o.kinds) {
           empty();
           var kind = kindOf(k.control);
           if (kind) guarded(function () { kind.render(context(k.key, k.control, holder, onDesktop, desktop)); }, builtIn);
@@ -523,6 +563,9 @@ export function lookTabs(host: any, o: LookTabsOptions) {
         if (least && values[key()] === undefined && !line!.on()) holder.appendChild(el("span", { "data-look-note": "" }, "At least " + show(least, { kind: "number", unit: "px" })));
         var note = held().filter(function (name) { return o.notes && o.notes[name] && same(values[name], o.values[name]); })[0];
         if (note) holder.appendChild(el("span", { "data-look-note": "" }, o.notes![note]));
+        if (studioPart) holder.querySelectorAll("input,select").forEach(function (field: any) {
+          if (!field.hasAttribute("aria-label")) field.setAttribute("aria-label", k.label);
+        });
         reset.hidden = !held().length;
         row.setAttribute("data-look-editing", [key()].concat(hiddenKey ? [hiddenKey + line!.end] : []).join(" "));
       }
