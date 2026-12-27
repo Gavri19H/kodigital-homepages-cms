@@ -1487,6 +1487,7 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
   .lg-add-page,button[data-toggle-library]{display:inline-flex;justify-content:start;border:0;width:auto;background:none;color:var(--a-navy);padding:3px 5px;font:600 11.5px/17px var(--a-font)}
   .lg-add-page,#lg-qr-rail[data-qr-screens] .lg-qr-newbtn{border-radius:7px}
   .lg-stub-col,.lg-col-preview{border:1px solid var(--a-line);border-radius:7px;padding:5px 12px}
+  [data-pages-retry] button{font:600 11.5px/1.45 var(--a-font);border-radius:7px;padding:5px 12px}
   .lg-stub-col{flex:0 0 100px;width:100px;min-height:0}
   .lg-stub-title{font-size:11.5px}
   .lg-page-card:not(:hover,:focus-within) :is(.lg-page-grip,.lg-page-kebab,.lg-add-section),
