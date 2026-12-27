@@ -386,7 +386,7 @@ export const PROGRESS_PANEL_SCRIPT = String.raw`(function () {
       var row = event.target.closest('[data-insp-control^="${STYLE}"]'), id = row ? row.getAttribute('data-insp-control') : '';
       if (!row || id === '${STEPS}' || /[/](style|marker[^/]*)$/.test(id) || name === 'click' && !event.target.closest('[data-insp-option]')) return;
       var slot = entry.querySelector('[data-insp-control="${STEPS}"] [data-insp-widget-slot]');
-      
+      if (slot && slot.progressView) slot.progressView.reset = false;
     }, true);
   });
   // A list says input before change: the editor would paint the old choice back in between.
