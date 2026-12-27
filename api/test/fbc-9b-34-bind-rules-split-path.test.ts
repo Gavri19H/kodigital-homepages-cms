@@ -153,7 +153,7 @@ describe.skipIf(!hasSqlite)("saved variant rule and product-offer split", () => 
     expect(before.memberRules).toHaveLength(1);
     db.prepare("PRAGMA query_only = ON").run();
     const { items } = await request<{ items: Rule[] }>("GET", rulesPath, 200);
-    expect(items).toEqual([savedRule]);
+    expect(items).toEqual([{ ...savedRule, etag: expect.stringMatching(/^"r-[a-f0-9]{64}"$/) }]);
     const members = await request<Members>("GET", splitPath + "/members", 200);
     expect(members.members.map(m => m.share)).toEqual([12.5, 87.5]);
     expect(members.rules).toMatchObject([{ action: "exclude" }]);
