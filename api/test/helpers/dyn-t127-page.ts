@@ -142,7 +142,7 @@ export async function walk(w: World, place: string, only: "settings" | "items" |
   const here = await look(); for (const c of here) if (only !== "all" && adds(c) === (only === "settings")) met.add(c.sig);
   for (const c of here) { if (met.has(c.sig)) continue; await use(c, 0); if (first && out.some(f => Object.keys(f.paths).length)) { first = false; if (out.length < 4) { met.delete(out[0]!.name); out[0]!.paths = Object.fromEntries(Object.entries(out[0]!.paths).filter(([, v]) => v.length > 1)); } } }
   }
-  note(place, page, out); const odd = out.filter(f => f.refused || f.error); if (odd.length) process.stdout.write(`[walk] ${place}: ${odd.map(f => `${f.name}: ${(f.error ?? f.refused ?? "").slice(0, 200)}`).join(" || ").slice(0, 1500)}\n`); return out;
+  note((only === "items" ? "items " : "") + place, page, out); const odd = out.filter(f => f.refused || f.error); if (odd.length) process.stdout.write(`[walk] ${place}: ${odd.map(f => `${f.name}: ${(f.error ?? f.refused ?? "").slice(0, 200)}`).join(" || ").slice(0, 1500)}\n`); return out;
 }
 const note = (place: string, page: Page, out: unknown) => { const dir = process.env.DESIGN_PICS; if (!dir) return; mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, `map-${place.toLowerCase().replace(/[^a-z]+/g, "-")}-${page.viewportSize()!.width}.json`), JSON.stringify(out)); };
 

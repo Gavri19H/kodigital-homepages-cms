@@ -36,6 +36,9 @@ export const progressPanelMarkupScript = (counterRows: string): string => String
   Array.prototype.forEach.call(field('${STYLE}style').querySelectorAll('[data-insp-option]'), function (button) {
     button.textContent = button.getAttribute('data-insp-option');
   });
+  // Two words where the catalogue has seven.
+  var fresh = document.querySelector('[data-insp-control="theme-templates/templates/default-for-new-funnels-in-this-quiz"] .form-label');
+  if (fresh) { fresh.title = fresh.textContent; fresh.textContent = 'Quiz default'; }
   function name(id, words, styles) {
     var row = field(id), label = row && row.querySelector('.form-label');
     if (!row) return;
@@ -352,6 +355,7 @@ export const PROGRESS_PANEL_SCRIPT = String.raw`(function () {
       if (list.value !== words) list.value = words;
       list.disabled = !!group.querySelector('[data-insp-option]:disabled');
     });
+    Array.prototype.forEach.call(entry.querySelectorAll('.lg-el-colour [data-insp-own]>summary'), function (more) { if (more.textContent !== '\u22ef') more.textContent = '\u22ef'; });
     entry.toggleAttribute('data-progress-none', now === 'Off');
     Array.prototype.forEach.call(entry.querySelectorAll('[data-progress-for]'), function (row) {
       row.toggleAttribute('data-progress-off', row.getAttribute('data-progress-for').split('|').indexOf(now) === -1);
@@ -371,6 +375,8 @@ export const PROGRESS_PANEL_SCRIPT = String.raw`(function () {
         box.hasAttribute('data-progress-counter') && box.querySelector('[aria-pressed="true"]:not([data-insp-option="Off"]):not(:disabled)')) box.open = true;
     });
   }
+  // A list says input before change: the editor would paint the old choice back in between.
+  entry.addEventListener('input', function (event) { if (event.target.hasAttribute('data-progress-list')) event.stopPropagation(); });
   entry.addEventListener('change', function (event) {
     if (!event.target.hasAttribute('data-progress-list')) return;
     event.stopPropagation(); // the pressed button is the change
