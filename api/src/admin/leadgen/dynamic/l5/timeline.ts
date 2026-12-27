@@ -86,7 +86,7 @@ ${builder ? `    if (gap !== undefined && (!motion || !motion.enter || motion.en
   }
 
   function partLabel(node) {
-    var props = node.props || {};
+${builder ? "    if (window.__studio && window.__studio.partTitle) { return window.__studio.partTitle(node); }\n" : ""}    var props = node.props || {};
     var copy = [props.text, props.label, props.heading, props.message, props.placeholder, props.helper, props.alt, props.html];
     if (node.bind === 'section_headline' || node.bind === 'section_subheadline') {
       var input = stripInputFor(node.bind);

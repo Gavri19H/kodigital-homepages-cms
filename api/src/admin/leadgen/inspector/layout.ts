@@ -220,7 +220,7 @@ export const inspectorLayoutScript = `(function () {
     function listBar(select) {
       var bar = select.nextElementSibling;
       if (bar && bar.choiceOwner !== select) bar = null;
-      if (select.selectedIndex < 0 || select.matches(entryLists + ',[data-timing-starts],:has([data-studio-unset])') || select.closest('[data-insp-tab="Show when"]') || select.multiple) {
+      if (select.selectedIndex < 0 || select.matches(entryLists + ',:has([data-studio-unset])') || select.closest('[data-insp-tab="Show when"]') || select.multiple) {
         if (bar) bar.remove();
         return;
       }
