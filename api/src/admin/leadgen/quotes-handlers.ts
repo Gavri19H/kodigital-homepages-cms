@@ -5932,7 +5932,7 @@ export async function updateVariantRuleHandler(c: AdminContext): Promise<Respons
   // 0066 that saves an ordinary rule runs the same UPDATE as before.
   const hasAfterColumns = "redirect_show_seconds" in existing || "redirect_display" in existing;
   const writeAfter = hasAfterColumns || rule.redirectShowSeconds !== null || rule.redirectDisplay !== null;
-  const columns = writeAfter ? variantRuleColumns : variantRuleColumns.slice(0, -2);
+  const columns: readonly (typeof variantRuleColumns)[number][] = writeAfter ? variantRuleColumns : variantRuleColumns.slice(0, -2);
   const next = [
     rule.ruleType, rule.conditionsJson, rule.conditionsHash, rule.targetOfferId, rule.targetSectionId, rule.redirectUrl,
     rule.redirectAllowlisted, rule.priority, rule.enabled, rule.valueMultiplier, rule.matchMode, rule.ruleName, rule.status,
