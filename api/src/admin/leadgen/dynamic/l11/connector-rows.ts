@@ -83,10 +83,10 @@ export const ROWS_LIST = String.raw`
     });
     return names;
   }
-  function lineOf(id) {
+  function bodyOf(id) {
     return Array.from(list.children).find(function (item) { return item.getAttribute('data-l11-card') === id; });
   }
-  function stateOf(connector) {
+  function sendState(connector) {
     if (connector.kind === 'app_account') {
       // It sends with the key of the funnel's first product offer.
       if (checkKeys && offerState === undefined) {
@@ -110,10 +110,10 @@ export const ROWS_LIST = String.raw`
   }
   function paintStates() {
     area.connectors.concat(openNew || []).forEach(function (connector) {
-      var line = lineOf(connector.id);
+      var line = bodyOf(connector.id);
       if (!line) return;
       var state = line.querySelector('[data-l11-state]');
-      state.textContent = stateOf(connector);
+      state.textContent = sendState(connector);
       state.classList.toggle('is-on', state.textContent === 'On');
     });
   }
@@ -933,7 +933,7 @@ export const ROWS_EDIT = String.raw`
 
   // The keyboard goes on where the closed box stood.
   function backTo(id) {
-    var line = lineOf(id);
+    var line = bodyOf(id);
     (line ? line.querySelector('[data-l11-edit]') : find('[data-l11-add]')).focus({ preventScroll: true });
   }
   ['input', 'change'].forEach(function (type) {
