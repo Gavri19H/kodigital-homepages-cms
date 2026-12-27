@@ -15,6 +15,7 @@
 // r6-p13-2: the paywall Checkout's summary_look.show_old_new / new_price (K9a-26 / K9a-24) for the Exit offer, read
 // from and saved to the screens in the rule's "On screens" through the owner "quote-area:p13-paywall-checkout".
 import { RESET_CAPTION, USE_CAPTION } from "../../../../../public/leadgen/dynamic/r6-m02/words";
+import { SAVE_FETCH } from "../../../save-fetch";
 import { savedDestinationScript } from "../../../dynamic/l2/popup-notes";
 import { registerInspectorWidget } from "../../adapter";
 import { IDS } from "./p13-ids";
@@ -30,8 +31,8 @@ const shared = String.raw`
     return !!rule && !!(rule.exit || (rule.trigger && ['leave', 'leave_pointer', 'back_press'].indexOf(rule.trigger.kind) !== -1));
   }
   function p13Clone(value) { return value === undefined ? undefined : JSON.parse(JSON.stringify(value)); }
-  function p13Json(url, init) {
-    return fetch(url, Object.assign({ credentials: 'same-origin', headers: { 'Accept': 'application/json' } }, init || {}))
+  function p13Json(url, init, send) {
+    return (send || fetch)(url, Object.assign({ credentials: 'same-origin', headers: { 'Accept': 'application/json' } }, init || {}))
       .then(function (reply) {
         if (!reply.ok) throw new Error('HTTP ' + reply.status);
         return reply.json().then(function (body) { return { body: body, etag: reply.headers && reply.headers.get ? reply.headers.get('ETag') : null }; });
@@ -131,6 +132,7 @@ const shared = String.raw`
 const script = String.raw`
 ${shared}
 ${savedDestinationScript}
+  ${SAVE_FETCH}
   function p13KeepScreen(select, current, screens, label) {
     if (!current || (screens && screens.some(function (screen) { return screen.id === current; }))) return;
     var option = p13Option(select, current, label || 'Saved screen');
@@ -544,7 +546,7 @@ ${savedDestinationScript}
   var p13Offers = Object.create(null);
   function p13Offer(id) {
     if (!p13Offers[id]) {
-      p13Offers[id] = p13Json('/api/admin/leadgen/dyn/l8/offers/' + encodeURIComponent(id)).then(function (reply) { return reply.body; });
+      p13Offers[id] = p13Json('/api/admin/leadgen/dyn/l8/offers/' + encodeURIComponent(id), null, saveFetch).then(function (reply) { return reply.body; });
       p13Offers[id].catch(function () { delete p13Offers[id]; });
     }
     return p13Offers[id];
@@ -626,6 +628,85 @@ ${savedDestinationScript}
     });
     return { rows: [['Loading the offer…']] };
   }
+  // Checkout: Payment methods and If payment fails, one line each. An answer is kept under its offer's id and the rows
+  // are always drawn for the offer picked now, so a late answer of another offer never shows.
+  var p13Wallets = Object.create(null), p13Lost = Object.create(null), p13Asked = Object.create(null);
+  function p13Ask(id) {
+    if (p13Asked[id]) return;
+    p13Asked[id] = true;
+    delete p13Lost[id];
+    p13Offer(id).then(function (offer) {
+      if (!offer || !offer.settings || !offer.settings.wallets) {
+        delete p13Offers[id];
+        throw new Error('No payment methods');
+      }
+      p13Wallets[id] = offer;
+    }).catch(function () { p13Lost[id] = true; }).then(function () {
+      delete p13Asked[id];
+      p13DrawPayment();
+    });
+  }
+  function p13PaymentRows(record) {
+    var source = record && record.props && record.props.source || {};
+    if (source.auction) return [['Set by the auction']];
+    if (source.follow_payment) return [['The offer just paid']];
+    var id = source.offer, offer = p13Wallets[id];
+    if (!id) return [['No offer yet']];
+    if (p13Lost[id]) return [['Offer not loaded', null, id]];
+    if (!offer) {
+      p13Ask(id);
+      return [['Loading…']];
+    }
+    var wallets = offer.settings.wallets;
+    return [['Card', 'Always'], ['Apple Pay', wallets.apple_pay ? 'On' : 'Off'], ['Google Pay', wallets.google_pay ? 'On' : 'Off'],
+      ['PayPal', wallets.paypal ? 'On · check Stripe' : 'Off'], ['PayPro', offer.provider === 'paypro' ? 'Own checkout' : 'Not this offer'],
+      ['Layout', wallets.layout === 'choice' ? 'As a choice' : 'Shown together']];
+  }
+  function p13DrawRows(field, rows) {
+    var list = field.querySelector('[data-part-rows]'), drawn = JSON.stringify(rows);
+    field.hidden = !rows.length;
+    if (!list) {
+      list = document.createElement('ul');
+      list.setAttribute('data-part-rows', '');
+      field.appendChild(list);
+    }
+    // The same rows stay as they are: a redraw never takes a button from under the pointer.
+    if (list.p13Drawn === drawn) return;
+    list.p13Drawn = drawn;
+    list.textContent = '';
+    rows.forEach(function (cells) {
+      var row = document.createElement('li');
+      cells.slice(0, 2).forEach(function (text) {
+        if (!text) return;
+        var cell = document.createElement('span');
+        cell.textContent = text;
+        cell.title = text;
+        row.appendChild(cell);
+      });
+      if (cells[2]) {
+        var again = document.createElement('button');
+        again.type = 'button';
+        again.textContent = 'Try again';
+        again.addEventListener('click', function () {
+          p13Ask(cells[2]);
+          p13DrawPayment();
+        });
+        row.setAttribute('data-lost', '');
+        row.appendChild(again);
+      }
+      list.appendChild(row);
+    });
+  }
+  function p13DrawPayment() {
+    p13Api.partRows('Payment methods from the offer', function (field, record) {
+      p13DrawRows(field, p13PaymentRows(record).filter(function (cells) { return cells[0] !== 'Layout'; }));
+    });
+    p13Api.partRows('Payment methods layout', function (field, record) {
+      p13DrawRows(field, p13PaymentRows(record).filter(function (cells) { return cells[0] === 'Layout'; }));
+    });
+  }
+  p13DrawPayment();
+  p13Api.partRows('p13-payment-fails', function (field) { p13DrawRows(field, [['If payment fails', 'Stays, shows why']]); });
   function p13Addons(offer, record) {
     var products = (offer.products || []).filter(function (product) { return product.addon; });
     var picked = record.props && Array.isArray(record.props.products) ? record.props.products : null;
@@ -633,7 +714,6 @@ ${savedDestinationScript}
   }
   var p13Providers = {
     'p13-exit-id': function (record, ctx) { var rule = p13Rule(record, ctx); return rule ? rule.id : ''; },
-    'p13-payment-fails': function () { return 'Stay, show the message and Try again'; },
     'p13-addon-price-lines': function (record) {
       return p13OfferRows('p13-addon-price-lines', record, function (offer, part) {
         var rows = p13Addons(offer, part).map(function (product) {

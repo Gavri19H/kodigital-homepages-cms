@@ -26,6 +26,16 @@ export const inspectorLayoutStyles = `
 [data-insp-root] label:has(> input[type="radio"]:checked) { background: var(--insp-navy); border-color: var(--insp-navy); color: #fff; }
 [data-insp-root] label:has(> input[type="radio"]:focus-visible) { outline: 2px solid var(--insp-navy); outline-offset: 1px; }
 [data-insp-root] .lg-insp-group + .lg-insp-control { margin-top: 8px; }
+[data-insp-root] [data-insp-control]:has(> [data-part-rows]) > :not([data-part-rows], .form-label), [data-insp-root] [data-insp-control]:not([data-insp-type="list"]):has(> [data-part-rows]) > .form-label { display: none !important; }
+[data-insp-root] [data-insp-control][data-insp-type="list"]:has(> [data-part-rows]) { margin-bottom: 0; padding-bottom: 0; }
+[data-insp-root] [data-insp-control][data-insp-type="chips"]:has(> [data-part-rows]) { margin-top: 0; padding-top: 0; }
+[data-insp-root] [data-insp-control] > [data-part-rows][data-part-rows] { margin: 0; padding: 0; list-style: none; }
+[data-insp-root] [data-insp-control] > [data-part-rows][data-part-rows] > li { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0; padding: 6px 0; border: 0; font: 400 11.5px/17px var(--insp-font); color: #1A1F36; }
+[data-insp-root] [data-insp-control] > [data-part-rows][data-part-rows] > li + li, [data-insp-root] [data-insp-type="chips"] > [data-part-rows][data-part-rows] > li { border-top: 1px solid #EEF1F6; }
+[data-insp-root] [data-insp-control] > [data-part-rows][data-part-rows] > li > span { flex: none; font: inherit; color: inherit; white-space: nowrap; }
+[data-insp-root] [data-insp-control] > [data-part-rows][data-part-rows] > li > span + span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: #6B7486; }
+[data-insp-root] [data-insp-control] > [data-part-rows][data-part-rows] > li[data-lost] { color: #8A5A00; }
+[data-insp-root] [data-insp-control] > [data-part-rows][data-part-rows] > li > button { flex: none; width: auto; min-height: 0; margin: 0; border: 1px solid #E1E6EE; border-radius: 7px; padding: 5px 12px; background: #fff; color: #1A1F36; font: 600 11.5px/17px var(--insp-font); }
 [data-insp-root] td > button[aria-pressed] { white-space: nowrap; }
 [data-insp-root] :is(button, label, legend, summary, th, .form-label) { overflow-wrap: normal; word-break: normal; hyphens: manual; }
 `;
