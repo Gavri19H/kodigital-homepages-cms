@@ -59,7 +59,7 @@ const SHARED_SCRIPT = `
       return;
     }
     var fields = toastFields();
-    var field = tEl('select', '', { 'aria-label': label + ': question' });
+    var field = tEl('select', '', { 'data-entry-list': '', 'aria-label': label + ': question' });
     field.className = 'form-select';
     field.appendChild(tEl('option', 'Always', { value: '' }));
     fields.forEach(function (item) { field.appendChild(tEl('option', item.label, { value: item.id })); });
@@ -301,10 +301,11 @@ registerInspectorWidget({
       });
     })(state && state.content && state.content.components);
     if (record && record.question_id && !questions.some(function (part) { return part.question_id === record.question_id; })) questions.unshift(record);
+    select.setAttribute('data-entry-list', '');
     select.textContent = '';
     questions.forEach(function (part) {
       var props = part.props || {};
-      var name = (props.dyn && typeof props.dyn.name === 'string' && props.dyn.name.trim()) || props.label || props.title || part.type;
+      var name = (props.dyn && typeof props.dyn.name === 'string' && props.dyn.name.trim()) || props.label || props.title || 'Answers';
       var current = record && part.question_id === record.question_id;
       var option = tEl('option', name + (current || hasMessage(part) ? ' (this screen)' : ' (add a message after an answer first)'), { value: part.question_id });
       if (!current && !hasMessage(part)) option.disabled = true;
@@ -738,7 +739,7 @@ registerInspectorWidget({
         row.addEventListener('click', function (event) {
           var button = event.target.closest('[data-insp-action]');
           if (!button || button.disabled) return;
-          handler(button.textContent.trim());
+          handler(button.getAttribute('data-studio-caption') || button.textContent.trim());
         });
       }
       onRow(T + 'style/more-placement/fine-tune-position-up-to-48-px-each-way', function (caption) {

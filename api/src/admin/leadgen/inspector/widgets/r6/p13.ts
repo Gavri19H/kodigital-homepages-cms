@@ -153,7 +153,7 @@ ${savedDestinationScript}
       });
     };
   }
-  function p13Select(slot) { return p13El(slot, 'select', { 'class': 'form-select', 'aria-label': p13Caption(slot) }); }
+  function p13Select(slot) { return p13El(slot, 'select', { 'class': 'form-select', 'data-entry-list': '', 'aria-label': p13Caption(slot) }); }
   function p13Input(slot) { return p13El(slot, 'input', { 'class': 'form-input', type: 'text', 'aria-label': p13Caption(slot) }); }
   var p13Uses = {
     // A switch that is on while its path is absent (today's behaviour); off stores false, on again removes it.
@@ -329,6 +329,8 @@ ${savedDestinationScript}
           if (!node) return;
           var screen = select.value;
           if (ctx.config.target === 'claim') {
+            var picked = select.selectedOptions?.[0];
+            if (picked?.title) select.title = picked.title;
             // FULL-U4 (sweep B5): the claim goes on to ONE next step — a screen or a pop-up (l4/button-action.ts
             // then_popup: "Choose either a screen to go to or a pop-up to open next."). Picking a screen replaces the
             // saved next pop-up; picking the saved pop-up's row keeps it; "stay" drops both.
@@ -357,10 +359,19 @@ ${savedDestinationScript}
         function fill(screens) {
           screensShown = screens;
           view.select.textContent = '';
-          p13Option(view.select, '', label(stay));
-          if (nextPopup) p13Option(view.select, 'popup:' + nextPopup, label('Apply "' + listName + '" prices, close, open the next pop-up'));
+          function destination(value, full, short) {
+            var compact = claim && slot.closest('[data-builder-studio]');
+            var option = p13Option(view.select, value, compact ? short : full);
+            if (compact) {
+              option.title = full;
+              if (value === current) view.select.title = full;
+            }
+          }
+          destination('', label(stay), 'Apply price, close');
+          if (nextPopup) destination('popup:' + nextPopup, label('Apply "' + listName + '" prices, close, open the next pop-up'), 'Apply price, next pop-up');
           (screens || []).forEach(function (screen) {
-            p13Option(view.select, screen.id, label(claim ? 'Apply "' + listName + '" prices, close, go to: ' : 'Go to: ') + p13ScreenLabel(screen));
+            var name = p13ScreenLabel(screen);
+            destination(screen.id, label(claim ? 'Apply "' + listName + '" prices, close, go to: ' : 'Go to: ') + name, 'Apply price, go to: ' + name);
           });
           if (!nextPopup || current !== 'popup:' + nextPopup) p13KeepScreen(view.select, current, screens);
           view.select.value = current;
