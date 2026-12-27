@@ -1,5 +1,6 @@
 import { SPAN_TOKEN_RE } from "../../../public/leadgen/dynamic/shared/variables";
 import { escapeHtml } from "../../templates/layout";
+import { SAVE_FETCH } from "../save-fetch";
 import { STUDIO_COLOR, STUDIO_RADIUS } from "../studio-tokens";
 import { VALUE_NAME_SCRIPT } from "./value-names";
 
@@ -444,9 +445,8 @@ ${shortNames ? shortRow : longRow}          option.addEventListener('click', fun
       ${shortNames ? "if (active.loaded) say(list.firstChild ? '' : 'No value found.')" : "status.textContent = list.firstChild ? '' : 'No matching variables.'"};
     }
 
-    function loadGroups(url) {
-${shortNames ? `      var signal = window.AbortSignal && typeof window.AbortSignal.timeout === 'function' && window.AbortSignal.timeout(15000);
-      return fetch(url, signal ? { signal: signal } : undefined)` : "      return fetch(url)"}.then(function (response) {
+${shortNames ? SAVE_FETCH + "\n" : ""}    function loadGroups(url) {
+      return ${shortNames ? "saveFetch" : "fetch"}(url).then(function (response) {
         if (!response.ok) throw new Error('Could not load variables.');
         return response.json();
       }).then(function (data) { return data.groups; });
