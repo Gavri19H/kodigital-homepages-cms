@@ -1,0 +1,124 @@
+// @ts-nocheck -- EYES runs inside the page, and this build has no DOM types; the exports are typed for the tests.
+// T127 set-up: Cedar of T125 (Welcome and Details, named steps Start and Finish, a logo) with a legal page Terms; a person's walk through
+// every element of Layout and every group of Settings. A setting is known by WHAT IT CHANGES in the store after one press on the top Save.
+import type { Page } from "playwright";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { enter, inWorld as t125World, js, pickElement, startWorld as t125Start, tap, until, type World as W125 } from "./dyn-t125-page";
+export { clean, enter, js, pickElement, proven, says, until } from "./dyn-t125-page";
+
+// ---- all words, by what a person sees ----
+export const ELEMENTS = ["Background", "Logo", "Phone / URL", "Disclosure", "Free text", "Brand logos", "Images", "Back button", "Progress", "Footer", "Redirect"] as const;
+/** The groups of Settings this batch changes, with the parts each has (a tab today). */
+export const GROUPS: Record<string, string[]> = { "Header and logo": ["Header", "Extras"], Progress: ["Style", "Look"], "Page frame": ["Background", "Disclosure", "Logos", "Footer", "Buttons", "Redirect"], "Page templates": [] };
+export const OTHER_GROUPS = ["Colours", "Fonts and text sizes", "Pop-up frame", "Chart colours", "Saved themes", "Part and motion defaults", "Build checklist", "Check before publishing"];
+export const SLOW = { timeout: 540_000 };
+
+const EYES = String.raw`window.T127 = (() => {
+  const T = () => window.T125, GROUPS = ${JSON.stringify([...Object.keys(GROUPS), ...OTHER_GROUPS])}, FIXED = ["Header and logo", "Page frame", "Colours", "Chart colours"];
+  const mark = (k, e) => { for (const x of document.querySelectorAll('[data-t127="' + k + '"]')) if (x !== e) x.removeAttribute("data-t127"); if (e) e.setAttribute("data-t127", k); return e || null; };
+  const clean = t => (t || "").replace(/\s+/g, " ").trim();
+  const out = e => !e.closest("dialog, [role=dialog], [role=menu]");
+  const groups = () => mark("groups", T().holder(FIXED.map(n => T().press(n).filter(out))));
+  /** The settings of the picked group: the biggest thing beside the list of groups that holds a control. */
+  const content = () => { const g = groups(); if (!g) return null; const no = [g, T().press("Save")[0], T().press("Screens")[0], T().press("Layout")[0]].filter(Boolean); let best = null;
+    for (const c of T().q("input, select, textarea, button, [role=switch], h2, h3, h4").filter(e => out(e) && !no.some(x => x.contains(e)))) { let p = c; while (p.parentElement && !no.some(x => p.parentElement.contains(x))) p = p.parentElement; const r = T().box(p); if (r.top >= T().box(g).top - 60 && (!best || r.width * r.height > T().box(best).width * T().box(best).height)) best = p; } return best; };
+  const place = () => mark("place", groups() ? content() : T().panel());
+  const CTRL = "button, select, option, input, textarea, [role=radio], [role=tab], [role=option], svg, script, style, label:has(input[type=radio])";
+  const root = () => document.querySelector("[data-t127=place]") && T().seen(document.querySelector("[data-t127=place]")) ? document.querySelector("[data-t127=place]") : place();
+  const folds = () => { let n = 0; const R = root(); if (!R) return 0; for (const s of R.querySelectorAll("details:not([open]) > summary")) if (T().seen(s) && !s.closest("[role=menu], .menu, .builder-menu") && T().text(s)) { s.click(); n++; }
+    for (const b of T().q("[aria-expanded=false]", R)) if (!b.matches("[aria-haspopup], select, input, summary") && T().text(b)) { b.click(); n++; } return n; };
+  const nameOf = (e, R) => { const l = e.labels && e.labels[0]; if (l && T().own(l)) return T().own(l); const a = clean(e.getAttribute("aria-label")); for (let p = e; p && p !== R.parentElement; p = p.parentElement) { if (p !== e || e.matches("label, [role=switch]")) { const t = [p, ...p.querySelectorAll("*")].filter(x => (x === p && e.matches("[role=switch]") || !x.closest(CTRL) || x.closest(CTRL).contains(p)) && T().seen(x) && T().own(x) && !!(x.compareDocumentPosition(e) & 4 || x.contains(e) || e.contains(x) || e.matches("input[type=checkbox], [role=switch]"))).map(x => T().own(x)); if (t.length) return a && t.length > 1 ? a : t[t.length - 1]; } } return a || ""; };
+  const act = new Map();
+  /** Every control a person sees in the place: its kind, its name, its choices, the picked one. */
+  const scan = () => { const R = root(); if (!R) return []; act.clear(); const all = [], count = {}, add = (kind, e, more) => { const name = nameOf(e, R).slice(0, 60), k = kind + "|" + name; count[k] = (count[k] || 0) + 1; const sig = k + "|" + count[k]; act.set(sig, more.els || [e]); all.push({ sig, kind, name, opts: more.opts || [], on: more.on ?? -1, value: more.value ?? "", type: e.type || "", top: Math.round(T().box(e).top), y: 0, fold: !!e.closest("details") }); };
+    const seen = e => T().seen(e) || [...(e.labels || [])].some(T().seen), done = new Set(), q = [...R.querySelectorAll("input, select, textarea, button, a[href], [role=switch], [role=radio], [aria-pressed], label:has(input[type=radio])")].filter(e => seen(e) && out(e) && !e.closest("[data-t125=canvas]") && !e.matches("[type=hidden], [type=file], [type=radio]"));
+    for (const e of q) { if (done.has(e)) continue;
+      if (e.matches("[role=tab]")) continue;
+      if (e.matches("input[type=checkbox], [role=switch]")) add("switch", e, { on: e.checked === true || e.getAttribute("aria-checked") === "true" ? 1 : 0 });
+      else if (e.matches("[aria-pressed], [role=radio], label")) { const g = e.closest("[role=radiogroup], [role=group], fieldset") || e.parentElement, els = q.filter(x => x.matches("[aria-pressed], [role=radio], label:has(input[type=radio])") && (x.closest("[role=radiogroup], [role=group], fieldset") || x.parentElement) === g); els.forEach(x => done.add(x)); add("choice", g, { els, opts: els.map(x => T().spoken(x)), on: els.findIndex(x => x.getAttribute("aria-pressed") === "true" || x.getAttribute("aria-checked") === "true" || !!x.querySelector("input:checked")) }); }
+      else if (e.matches("select")) { const o = [...e.options].filter(x => !x.hidden && !x.disabled); add(o.some(x => /muted text/i.test(x.text)) ? "colour" : "list", e, { opts: o.map(x => clean(x.text)), on: o.indexOf(e.selectedOptions[0]), value: e.value }); }
+      else if (e.matches("input, textarea")) add(e.type === "number" ? "number" : e.type === "color" ? "spot" : "text", e, { value: e.value });
+      else { const n = T().spoken(e); if (!n) continue; const k = "button|" + n; count[k] = (count[k] || 0) + 1; act.set(k + "|" + count[k], [e]); all.push({ sig: k + "|" + count[k], kind: "button", name: n, opts: [], on: -1, value: "", type: e.getAttribute("aria-haspopup") || "", top: Math.round(T().box(e).top), fold: !!e.closest("details") }); } }
+    return all; };
+  const at = (sig, i) => { const e = act.get(sig)?.[i || 0]; return T().hit(e && e.isConnected ? e : null); };
+  return { groups, content, place, root, folds, scan, at, mark, nameOf };
+})();`;
+
+export interface World extends W125 { busy: number; asked: string[] }
+export interface Control { sig: string; kind: "switch" | "choice" | "list" | "colour" | "text" | "number" | "spot" | "button"; name: string; opts: string[]; on: number; value: string; type: string; top: number; fold: boolean }
+export interface Found { place: string; kind: Control["kind"]; name: string; open: boolean; opts: string[]; /** stored path: the values it took */ paths: Record<string, string[]>; refused?: string; error?: string }
+
+export async function startWorld(width: number, o = {}): Promise<World> {
+  const w = await t125Start(width, o) as World, { page } = w; w.busy = 0;
+  w.kit.database.prepare("INSERT INTO pages (slug, title, content_json, status, site_id, page_type) VALUES ('terms', 'Terms', '{}', 'published', 'sample', 'terms')").run();
+  const counts = r => r.method() !== "GET" && /\/api\//.test(r.url()) && !/preview/.test(r.url());
+  page.on("request", r => { if (counts(r)) w.busy++; }); for (const e of ["requestfinished", "requestfailed"]) page.on(e, r => { if (counts(r)) w.busy--; });
+  await page.addInitScript(EYES); return w;
+}
+export async function inWorld(width: number, o: object, run: (w: World, page: Page) => Promise<void>) { const w = await startWorld(width, o); try { await enter(w); await run(w, w.page); } finally { await w.close(); } }
+const hit = async (page: Page, find: string, what: string) => { if (!await js<boolean>(page, `T125.hit(${find})`)) throw new Error(`${what} isn't there; the page reads: ${(await js<string[]>(page, "T125.says()")).join(" | ").slice(0, 500)}`); await tap(page); };
+/** Templates > Settings, and there one group and one part of it. */
+export async function openSettings(w: World) { const { page } = w; if (await js(page, "!!T127.groups()")) return; await hit(page, `T125.press("Settings").filter(e => !e.closest("[role=menu], .builder-menu, .builder-pop, dialog")).sort((a, b) => T125.box(a).top - T125.box(b).top)[0]`, "Settings"); if (!await until(page, () => js<boolean>(page, "!!T127.groups()"), Boolean, 6000)) throw new Error("Settings shows no list of groups"); }
+export async function openLayout(w: World) { const { page } = w; if (!await js(page, "!!T127.groups()")) return; await hit(page, `T125.press("Layout")[0]`, "Layout"); await until(page, () => js<boolean>(page, "!!T125.list()"), Boolean, 6000); }
+export async function openGroup(w: World, group: string, part = ""): Promise<boolean> {
+  const { page } = w; await openSettings(w); await hit(page, `T125.press(${JSON.stringify(group)}, T127.groups())[0]`, group); await js(page, "T127.place()");
+  if (part) { const there = `T125.press(${JSON.stringify(part)}).filter(e => !e.matches("[aria-pressed]") && !e.closest("[data-t125=bar], [role=menu], dialog") && T125.box(e).top >= T125.box(T127.groups()).top - 2)[0]`; if (!await js<boolean>(page, `!!${there}`)) return false; await hit(page, there, part); }
+  await page.waitForTimeout(150); await js(page, "T127.place()"); return true;
+}
+/** Every place that holds settings: "Layout Logo", "Settings Page frame / Footer". False: the new page has no such part any more. */
+export const LAYOUT = ELEMENTS.map(e => "Layout " + e), SETTINGS = Object.entries(GROUPS).flatMap(([g, parts]) => parts.length ? parts.map(p => `Settings ${g} / ${p}`) : [`Settings ${g}`]);
+export async function go(w: World, place: string): Promise<boolean> {
+  const [, where, name, part] = place.match(/^(Layout|Settings) ([^/]+?(?: \/ URL)?)(?: \/ (.+))?$/)!; if (where === "Settings") return openGroup(w, name, part);
+  await openLayout(w); await pickElement(w.page, name); await js(w.page, "T127.place()"); return true;
+}
+export const scan = (page: Page) => js<Control[]>(page, "T127.scan()");
+export async function openFolds(page: Page) { for (let i = 0; i < 4 && await js<number>(page, "T127.folds()"); i++) await page.waitForTimeout(120); }
+
+// ---- what is stored ----
+const flat = (x: unknown, at: string, out: Record<string, string>) => { if (x && typeof x === "object") for (const [k, v] of Object.entries(x)) flat(v, at ? at + "." + k : k, out); else if (x !== undefined) out[at] = JSON.stringify(x); return out; };
+/** The stored settings of Cedar as path: value. The frame of the version wins over the funnel's. */
+export function stored(w: World): Record<string, string> {
+  const r = w.row(), v = w.kit.database.prepare("SELECT frame_overrides_json AS o FROM leadgen_funnel_variants WHERE public_id = ?").get(w.variant), p = w.kit.database.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE area = 'progress' AND quote_id = (SELECT id FROM leadgen_quotes WHERE public_id = ?)").get(w.quote);
+  return { ...flat(r.frame, "", {}), ...flat(JSON.parse(v.o ?? "{}"), "", {}), ...flat(r.theme, "theme", {}), ...flat(JSON.parse(p?.json ?? "{}"), "steps", {}) };
+}
+/** Everything the last requests wanted to store, also when the server refused it. */
+const asked = (w: World, from: number) => { const out: Record<string, string> = {}; for (const x of w.writes.slice(from)) try { const b = JSON.parse(x.body); flat(b.frame_config_json ?? b.frame_overrides_json ?? {}, "", out); if (/progress/.test(x.path)) flat(b, "steps", out); if (b.theme_json) flat(b.theme_json, "theme", out); } catch { /* no JSON */ } return out; };
+const diff = (a: Record<string, string>, b: Record<string, string>) => [...new Set([...Object.keys(a), ...Object.keys(b)])].filter(k => a[k] !== b[k]);
+/** One press on the top Save, and the end of what it sends. */
+export async function save(w: World) {
+  const { page } = w; if (!await js<boolean>(page, `T125.hit(T125.press("Save").filter(e => !e.closest("dialog, [role=dialog]")).sort((a, b) => T125.box(a).top - T125.box(b).top)[0])`)) throw new Error("no Save on top");
+  await page.locator("[data-t125-hit]").click({ timeout: 5000 }); await page.waitForTimeout(150);
+  for (let quiet = 0, i = 0; quiet < 3 && i < 80; i++) { await page.waitForTimeout(50); quiet = w.busy > 0 ? 0 : quiet + 1; }
+}
+/** What one act changes: [paths that are stored now, or what a refused Save wanted]. */
+async function change(w: World, act: () => Promise<unknown>): Promise<{ now: Record<string, string>; keys: string[]; refused?: string }> {
+  const was = stored(w), from = w.writes.length; await act(); await w.page.waitForTimeout(60); await save(w); const now = stored(w), keys = diff(was, now); if (keys.length) return { now, keys };
+  const want = asked(w, from), k = Object.keys(want).filter(x => was[x] !== want[x]); return { now: want, keys: k, ...(k.length && { refused: "not stored" }) };
+}
+
+// ---- a walk through one place ----
+const typed = (c: Control, n: number) => /\{n\}|countdown/i.test(c.name) || /\{n\}/.test(c.value) ? `Zed ${n} in {n}` : c.type === "url" || /address|url|link$|goes to|href/i.test(c.name) ? "/terms" + (n > 1 ? "?" + n : "") : /phone number|^phone$|^number$|\btel\b/i.test(c.name) ? "202555012" + n : /pages|screens/i.test(c.name) && !/name/i.test(c.name) ? String(n) : "Zed " + n;
+export async function press(w: World, c: Pick<Control, "sig">, i = 0) { if (!await js<boolean>(w.page, `(T127.scan(), T127.at(${JSON.stringify(c.sig)}, ${i}))`)) throw new Error("gone: " + c.sig); const at = w.page.locator("[data-t125-hit]"); await at.click({ timeout: 2500 }).catch(() => at.evaluate("e => (e.labels?.[0] ?? e).click()")); }
+export async function put(w: World, c: Pick<Control, "sig">, value: string | number) { if (!await js<boolean>(w.page, `(T127.scan(), T127.at(${JSON.stringify(c.sig)}))`)) throw new Error("gone: " + c.sig); const at = w.page.locator("[data-t125-hit]"); if (typeof value === "number") { const v = await at.evaluate(`(e, i) => [...e.options].filter(x => !x.hidden && !x.disabled)[i].value`.replace("(e, i)", "e").replace("[i]", `[${value}]`)); await at.selectOption(String(v), { timeout: 2500 }); } else { await at.fill(value, { timeout: 2500 }); await at.evaluate("e => e.blur()"); } }
+
+/** Uses every control of the place once, each choice of each, one Save after each, and says what was stored.
+ *  A setting that only shows under a condition is met right after the choice that shows it. */
+export async function walk(w: World, place: string, skip: RegExp = /^$/): Promise<Found[]> {
+  const { page } = w, out: Found[] = [], met = new Set<string>(); if (!await go(w, place)) return out;
+  const fresh = new Set((await scan(page)).map(c => c.sig)); await openFolds(page); let first = true;
+  const look = async () => { if (!await js(page, "!!T127.place()")) await go(w, place); await openFolds(page); return (await scan(page)).filter(c => !met.has(c.sig)); };
+  const use = async (c: Control, deep: number): Promise<void> => {
+    if (met.has(c.sig)) return; met.add(c.sig); const f: Found = { place, kind: c.kind, name: c.name, open: fresh.has(c.sig), opts: c.opts, paths: {} }; out.push(f); if (skip.test(c.name)) return;
+    const did = async (act: () => Promise<unknown>) => { try { const r = await change(w, act); if (r.refused) f.refused = r.refused; for (const k of r.keys) { const all = f.paths[k] ??= []; if (!all.includes(r.now[k] ?? "-")) all.push(r.now[k] ?? "-"); } } catch (e) { f.error = (e as Error).message.split("\n")[0]!.slice(0, 160); } };
+    const more = async () => { if (deep < 4) for (const n of await look()) if (!met.has(n.sig)) await use(n, deep + 1); };
+    if (c.kind === "button") { if (/^\+|^add\b/i.test(c.name) && !/theme/i.test(c.name)) { await did(() => press(w, c)); await more(); } return; }
+    if (c.kind === "switch") { await did(() => press(w, c)); if (c.on) { await did(() => press(w, c)); } await more(); if (!c.on) await did(() => press(w, c)); if (!c.on) await press(w, c).catch(() => {}); }
+    else if (c.kind === "choice" || c.kind === "list") { const act = (i: number) => c.kind === "list" ? put(w, c, i) : press(w, c, i); for (let i = 0; i < c.opts.length; i++) if (i !== c.on) { await did(() => act(i)); await more(); } if (c.on >= 0 && c.opts.length > 1) await did(() => act(c.on)); }
+    else if (c.kind === "colour") { const i = c.opts.findIndex((o, i) => i !== c.on && /^success$/i.test(o)); await did(() => put(w, c, i < 0 ? c.opts.length - 1 : i)); await more(); }
+    else if (c.kind === "text" || c.kind === "number") for (const n of [1, 2]) await did(() => put(w, c, c.kind === "number" ? String(Math.max(1, Number(c.value) || 3) + n) : /^#[0-9a-f]{6}$/i.test(c.value) ? "#12345" + n : typed(c, n)));
+  };
+  for (const c of await look()) { await use(c, 0); if (first && out.some(f => Object.keys(f.paths).length)) { first = false; if (out.length < 4) { met.delete(out[0]!.name); out[0]!.paths = Object.fromEntries(Object.entries(out[0]!.paths).filter(([, v]) => v.length > 1)); } } }
+  note(place, page, out); return out;
+}
+const note = (place: string, page: Page, out: unknown) => { const dir = process.env.DESIGN_PICS; if (!dir) return; mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, `map-${place.toLowerCase().replace(/[^a-z]+/g, "-")}-${page.viewportSize()!.width}.json`), JSON.stringify(out)); };
