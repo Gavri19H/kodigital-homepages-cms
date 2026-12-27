@@ -242,15 +242,19 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
   const originals = new Map<string, Record<string, unknown>>();
   function remember(qid: string, role: string, data: any) {
     inherited.set(qid + ":" + role, data.grey || {});
-    const values = { ...data.values };
-    const motion = partOf(qid).node?.props?.dyn?.motion;
-    if (motion?.delay_s != null) values["motion.in.delay_ms"] ??= Math.round(motion.delay_s * 1000);
-    if (motion?.start != null) values["motion.in.start"] ??= motion.start;
-    originals.set(qid + ":" + role, values);
+    originals.set(qid + ":" + role, { ...data.values });
   }
   function restored(h: Waiting, key: string, value: unknown) {
     const node = partOf(h.qid).node;
-    const stored = node?.look?.[h.role]?.[key] ?? originals.get(h.qid + ":" + h.role)?.[key];
+    const original = originals.get(h.qid + ":" + h.role);
+    let stored = node?.look?.[h.role]?.[key] ?? original?.[key];
+    // A legacy delay can be masked by the saved start. Compare with the
+    // committed controls at this width, without overlaying the refused edits.
+    if (node && isTiming(h) && value != null) {
+      const motion = resolvedMotion(node, h.role, { ...original, ...node.look?.[h.role] }, key.endsWith("@desktop"));
+      if (key.startsWith("motion.in.delay_ms")) stored = Math.round((motion?.delay_s ?? 0) * 1000);
+      if (key.startsWith("motion.in.start")) stored = motion?.start ?? "show";
+    }
     return JSON.stringify(stored ?? null) === JSON.stringify(value);
   }
   let step = false;
@@ -289,17 +293,20 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
   }
   // The link, strip and selected Timing row use the same draft, including a pending Reset.
   inspector.partMotion = (node: any, role = timingElement(node), values = node.look?.[role || ""]) => {
+    const pending = all().find(h => h.qid === node.question_id && h.role === role && isTiming(h))?.edits;
+    return resolvedMotion(node, role, values, desktop, pending);
+  };
+  function resolvedMotion(node: any, role: string | undefined, values: any, wide: boolean, pending?: Record<string, unknown>) {
     const old = node.props?.dyn?.motion;
     if (!role) return old;
     const grey = inherited.get(node.question_id + ":" + role);
-    const pending = all().find(h => h.qid === node.question_id && h.role === role && isTiming(h))?.edits;
     const read = (key: string) => (pending && Object.hasOwn(pending, key) ? pending[key] : values?.[key]) ?? grey?.[key];
-    const atWidth = (key: string) => (desktop ? read(key + "@desktop") : undefined) ?? read(key);
+    const atWidth = (key: string) => (wide ? read(key + "@desktop") : undefined) ?? read(key);
     const start = atWidth("motion.in.start"), wait = atWidth("motion.in.delay_ms");
     if (start == null && wait == null) return old;
     return { ...old, start: start ?? old?.start ?? "show",
       delay_s: wait != null ? wait / 1000 : start === "show" ? 0 : old?.delay_s ?? 0 };
-  };
+  }
   function isTiming(h: Waiting) {
     return merged && Object.keys(h.edits).some(key => /^motion[.]in[.](start|delay_ms)(@desktop)?$/.test(key));
   }

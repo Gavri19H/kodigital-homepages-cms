@@ -250,7 +250,7 @@ export function lookTabs(host: any, o: LookTabsOptions) {
       var field = el("input", { type: "number", min: String(control.min), max: String(control.max), step: String(control.step), style: "min-width:11ch" });
       var n = typeof value === "number" ? value : typeof value === "string" ? parseFloat(value) : NaN;
       field.value = isFinite(n) ? String(n) : "";
-      if (greyValue !== undefined && !studioPart) field.setAttribute("placeholder", show(greyValue, control));
+      if (greyValue !== undefined) field.setAttribute("placeholder", studioPart ? String(greyValue) : show(greyValue, control));
       field.addEventListener("change", function () {
         var text = String(field.value).trim();
         if (text === "") { done(null); return; }
