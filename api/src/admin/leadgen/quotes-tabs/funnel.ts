@@ -1222,10 +1222,13 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   // to do, and the board should say the shared page comes first and is empty
   // instead of only complaining at publish time.
   // -------------------------------------------------------------------------
-  var BOARD_BLOCK_COPY = {
+  var BOARD_BLOCK_COPY = ${inspectorHost ? `{
+    shared: 'Add a section to publish.',
+    funnel: 'Add a section to publish.'
+  }` : `{
     shared: 'Empty \\u2014 and every funnel starts with this page, before its own. Publishing is blocked until it has a section.',
     funnel: 'No page with a section yet. Publishing is blocked until this funnel has one.'
-  };
+  }`};
 
   // The island also boots inside the seam suite's minimal DOM stub (no
   // querySelector/querySelectorAll), so every board-marker entry point is
