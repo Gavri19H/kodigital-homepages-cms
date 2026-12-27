@@ -98,7 +98,8 @@ function measure(o: Region): Finding[] {
     if (isLabel(e) && words(caption) > 3) say("Words", `label of ${words(t)} words: ${t}`);
     else if (e.matches("[role=tab]") && words(t) > 3) say("Words", `tab of ${words(t)} words: ${t}`);
     else if (words(t) > 12) say("Words", `a paragraph of ${words(t)} words: ${t.slice(0, 60)}`);
-    else if (words(caption) > 3 && !e.matches("button, input[type=button], a, b, [role=tab]")) {
+    // A placed screen's own name can wrap while its actions are open. It isn't a hint.
+    else if (words(caption) > 3 && !e.matches("button, input[type=button], a, b, [role=tab], [data-sec-chip] .lg-sc-name")) {
       // Its own words only: a button beside a refusal stands a pixel lower and is no second line.
       const range = document.createRange();
       const lines = new Set([...e.childNodes].filter(n => n.nodeType === 3 && n.textContent!.trim()).flatMap(n => {
@@ -118,10 +119,20 @@ function measure(o: Region): Finding[] {
   const SIZES: Record<string, [number[], number[]]> = { timeline: [[11], [400]], tab: [[11, 12], [500, 600, 700]], choice: [[10.5], [600]], button: [[11.5], [600]], box: [[11.5], [400]], number: [[11, 11.5, 12.5], [400, 700]], row: [[9.5, 11.5], [400, 600, 700]], link: [[11, 11.5], [600]], "": [[8.5, 9, 9.5, 10, 10.5, 11, 11.5, 12, 12.5, 13], [400, 500, 600, 700]], tile: [[10.5], [400, 600]], label: [[10.5, 11.5], [400, 600]], head: [[9.5], [700]] };
   // A whole row that switches: its words left, the switch drawn at its right end.
   const drawn = (e: Element) => { const a = getComputedStyle(e, "::after"); return e.matches("button[role=switch]") && near(parseFloat(a.width), 26) && near(parseFloat(a.height), 15); };
+  // Screens buttons can have the same border as an input. Classify by action first.
+  const boardAction = (e: Element) => e.matches("button, a, [role=button], summary") && (
+    e.matches('[data-add-funnel], [data-add-page], [data-add-rule], [data-pin="8.2-preview"]') ||
+    !!e.closest(".lg-board-shell, .lg-editor-head, [data-funnel-col], [data-rules-rail]") &&
+    [e.textContent, e.getAttribute("aria-label"), e.title].some(t => /^(?:[+＋]\s*(?:Funnel|Page|Rule)|▶?\s*Preview)$/i.test(t?.trim() ?? "")));
+  const boardPencil = (e: Element) => e.matches('[data-sec-chip] :is(.lg-chip-edit,[title="Edit screen"])');
+  const boardSearch = (e: Element) => e.matches("input[data-lib-search], .lg-board-left input:is([placeholder='Search sections'],[aria-label='Search sections'])");
   const kind = (e: Element): string => {
     if (menuEntry(e)) return "menu entry";
     if (e.matches("input[type=button]")) return "button";
     if (drawn(e)) return "";
+    if (boardAction(e)) return "button";
+    if (boardPencil(e)) return "row";
+    if (boardSearch(e)) return "box";
     if (e.matches("[data-timing-part] > [role=button]")) return "timeline";
     if (e.matches("button") && /^(Apply a saved look|Save this look)$/i.test(e.textContent.trim())) return "button";
     if (e.matches(".tile, .studio-part-tiles [data-part-id], button")&&(!e.matches("button") || e.matches(".tile, .studio-part-tiles [data-part-id]") || [...e.querySelectorAll("[data-insp-drawing]")].some(seen))) return "tile"; // a drawing nobody sees makes no tile
@@ -158,7 +169,20 @@ function measure(o: Region): Finding[] {
       if (/[\p{L}\p{N}]/u.test(k === "box" || k === "number" ? v : t) && !want[0].some(n => near(px(s.fontSize), n))) say("Look", `${k || "words"} in ${px(s.fontSize)} px instead of ${want[0].join(" or ")}: ${name(e)}`);
       else if (!want[1].includes(Number(s.fontWeight))) say("Look", `${k || "words"} at ${s.fontWeight} instead of ${want[1].join(" or ")}: ${name(e)}`);
     }
-    if (!mine(e) && (k === "box" && parseFloat(s.borderTopWidth) > 0 || k === "button" && /[\p{L}\p{N}]/u.test(t) && near(px(s.borderTopLeftRadius), 7))) { const w = k === "box" ? [6, 8] : [5, 12]; if (!near(px(s.paddingTop), w[0]!) || !near(px(s.paddingLeft), w[1]!)) say("Look", `${k} inside ${s.paddingTop} x ${s.paddingLeft} instead of ${w.join(" x ")}: ${name(e)}`); }
+    if (!mine(e) && boardPencil(e) && Number(s.fontWeight) !== 600)
+      say("Look", `pencil at ${s.fontWeight} instead of 600: ${name(e)}`);
+    if (!mine(e) && (boardSearch(e) || boardAction(e))) {
+      const search = boardSearch(e);
+      const framed = parseFloat(s.borderTopWidth) > 0 && s.borderTopStyle !== "none" && hex(s.borderTopColor);
+      if (search || framed) {
+        const padding = [s.paddingTop, s.paddingRight, s.paddingBottom, s.paddingLeft];
+        const want = search ? [6, 8, 6, 32] : [5, 12, 5, 12];
+        if (padding.some((v,i) => parseFloat(v) !== want[i]))
+          say("Look", `${search ? "search" : "button"} inside ${padding.join(" ")} instead of ${want.join(" ")}: ${name(e)}`);
+        if ([s.borderTopLeftRadius,s.borderTopRightRadius,s.borderBottomRightRadius,s.borderBottomLeftRadius].some(r => r !== "7px"))
+          say("Look", `corner ${s.borderRadius} instead of 7: ${name(e)}`);
+      }
+    } else if (!mine(e) && (k === "box" && parseFloat(s.borderTopWidth) > 0 || k === "button" && /[\p{L}\p{N}]/u.test(t) && near(px(s.borderTopLeftRadius), 7))) { const w = k === "box" ? [6, 8] : [5, 12]; if (!near(px(s.paddingTop), w[0]!) || !near(px(s.paddingLeft), w[1]!)) say("Look", `${k} inside ${s.paddingTop} x ${s.paddingLeft} instead of ${w.join(" x ")}: ${name(e)}`); }
     const condition = e.matches("[data-inspector-reqcond], [data-reqcond-wrap] :is(input,select)");
     if (k === "number" && !mine(e) && parseFloat(s.borderTopWidth) > 0 && !(condition ? [5] : [5, 7]).some(n => near(px(s.borderTopLeftRadius), n))) say("Look", `corner ${s.borderTopLeftRadius} instead of 5: ${name(e)}`);
     if (!mine(e) && (k === "button" || k === "box" || k === "tile") && !(e.parentElement as HTMLElement).matches("[data-design=row]")) {

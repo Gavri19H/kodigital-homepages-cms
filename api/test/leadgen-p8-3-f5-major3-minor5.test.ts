@@ -275,17 +275,19 @@ describeDb("F5 MAJOR-3 + MINOR-5 (review-p8-3) — real rendered admin markup, r
   });
 
   describe("MINOR-5 — the board's Theme chip never prints the raw KV id", () => {
-    it("before assignment (theme_json null): the chip reads the honest 'Default' word with no preset-id attribute (regression guard on the untouched branch)", async () => {
+    it("before assignment (theme_json null): Default theme on Screens and Default in classic, with no preset id", async () => {
       // Independent quote so the null-theme_json branch is exercised on its
       // own funnel, isolated from the assigned-theme funnel above.
       const sdb2 = createLeadgenDb(DatabaseSync as DatabaseSyncCtor);
       const env2 = buildEnv(d1FromSqlite(sdb2), makeKvStub());
       const cq2 = await admin.request(`${API}/quotes`, jsonInit("POST", { quote_name: "F5 Default Chip Quote", activity: "quote_funnel", verticals: ["car"] }), env2);
       const quote2 = (await cq2.json()) as QuoteDetail;
-      const html2 = await (await admin.request(`/admin/leadgen/quotes/${quote2.public_id}/edit`, {}, env2)).text();
-      const tag = themeChipTag(html2, quote2.funnels[0]!.public_id);
-      expect(chipLabel(tag)).toBe("Default");
-      expect(chipPresetId(tag)).toBe("");
+      for (const [query, label] of [["?inspector=1", "Default"], ["", "Default theme"]] as const) {
+        const html2 = await (await admin.request(`/admin/leadgen/quotes/${quote2.public_id}/edit${query}`, {}, env2)).text();
+        const tag = themeChipTag(html2, quote2.funnels[0]!.public_id);
+        expect(chipLabel(tag), query || "Screens").toBe(label);
+        expect(chipPresetId(tag), query || "Screens").toBe("");
+      }
     });
 
     it("assigned to a REAL named preset: the SSR chip is a neutral, honest label — never the raw id (N1) — and carries the real id as data for the island's existing catalog fetch to resolve", async () => {

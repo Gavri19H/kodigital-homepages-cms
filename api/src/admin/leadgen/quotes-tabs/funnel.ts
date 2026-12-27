@@ -235,6 +235,7 @@ function renderLibraryCard(
   section: AvailableSection,
   usage: Map<string, Set<string>>,
   currentFunnelPublicId: string,
+  builder: boolean,
 ): string {
   const funnelsUsing = usage.get(section.public_id) ?? new Set<string>();
   const inCurrent = funnelsUsing.has(currentFunnelPublicId);
@@ -245,15 +246,18 @@ function renderLibraryCard(
   } else if (funnelCount > 0) {
     badge = `<span class="lg-chip-inuse">In ${funnelCount} funnel${funnelCount === 1 ? "" : "s"}</span>`;
   }
-  const activityVert = `${section.activity} · ${section.vertical}`;
-  return `<div class="lg-lib-card${inCurrent ? " in-current" : ""}" data-lib-card data-section-public-id="${escapeHtml(section.public_id)}" data-section-name="${escapeHtml(section.section_name)}" data-vertical-key="${escapeHtml(section.vertical.toLowerCase())}" data-activity-key="${escapeHtml(section.activity.toLowerCase())}" data-pin="8.2-library-card" role="button" tabindex="0" aria-label="Add section ${escapeHtml(section.section_name)} to a page">
+  if (builder && !badge && funnelsUsing.has("__shared__")) {
+    badge = '<span class="lg-chip-inuse">Shared</span>';
+  }
+  const activityVert = builder ? [section.activity, section.vertical].filter(Boolean).join(" · ") : `${section.activity} · ${section.vertical}`;
+  return `<div class="lg-lib-card${inCurrent ? " in-current" : ""}" data-lib-card${builder ? ` data-context="${escapeHtml(activityVert)}"` : ""} data-section-public-id="${escapeHtml(section.public_id)}" data-section-name="${escapeHtml(section.section_name)}" data-vertical-key="${escapeHtml(section.vertical.toLowerCase())}" data-activity-key="${escapeHtml(section.activity.toLowerCase())}" data-pin="8.2-library-card" role="button" tabindex="0" aria-label="Add section ${escapeHtml(section.section_name)} to a page">
     <div class="lg-lc-top"><span class="lg-grip" data-lib-grip aria-hidden="true">${BOARD_ICON.grip}</span><span class="lg-lc-name" title="${escapeHtml(section.section_name)}">${escapeHtml(section.section_name)}</span></div>
-    <div class="lg-lc-meta"><span class="lg-chip-activity">${escapeHtml(activityVert)}</span>${badge}</div>
+    <div class="lg-lc-meta">${builder ? "" : `<span class="lg-chip-activity">${escapeHtml(activityVert)}</span>`}${badge}</div>
   </div>`;
 }
 
 
-function renderBoardLibrary(pageSections: AvailableSection[], structure: StructureBody, currentFunnelPublicId: string): string {
+function renderBoardLibrary(pageSections: AvailableSection[], structure: StructureBody, currentFunnelPublicId: string, builder: boolean): string {
   const usage = computeSectionUsage(structure);
   const verticals: string[] = [];
   const seen = new Set<string>();
@@ -264,15 +268,15 @@ function renderBoardLibrary(pageSections: AvailableSection[], structure: Structu
   const filters = [`<button type="button" class="lg-filter-pill active" data-lib-filter="">All</button>`]
     .concat(verticals.map((v) => `<button type="button" class="lg-filter-pill" data-lib-filter="${escapeHtml(v.toLowerCase())}">${escapeHtml(v)}</button>`))
     .join("");
-  const cards = pageSections.map((s) => renderLibraryCard(s, usage, currentFunnelPublicId)).join("");
-  return `<div class="lg-board-left" data-pin="8.2-left-library">
+  const cards = pageSections.map((s) => renderLibraryCard(s, usage, currentFunnelPublicId, builder)).join("");
+  return `<div class="lg-board-left"${builder ? ' id="lg-screen-library" hidden' : ""} data-pin="8.2-left-library">
     <div class="lg-lib-head">
       <div class="lg-lib-title">Section library</div>
       <div class="lg-lib-search" data-pin="8.2-library-search"><span class="lg-lib-search-ico" aria-hidden="true">${BOARD_ICON.search}</span><input type="search" data-lib-search placeholder="Search sections" aria-label="Search sections" /></div>
-      <div class="lg-lib-filters" data-lib-filters>${filters}</div>
+      ${builder ? `<label class="lg-lib-vertical">Vertical<select data-lib-vertical><option value="">All</option>${verticals.map(v => `<option value="${escapeHtml(v.toLowerCase())}">${escapeHtml(v)}</option>`).join("")}</select></label>` : `<div class="lg-lib-filters" data-lib-filters>${filters}</div>`}
     </div>
     <div class="lg-lib-list" data-lib-list>
-      ${cards || `<p class="lg-col-help" style="padding:8px 4px">No sections for this activity yet.</p>`}
+      ${builder ? cards + `<div class="lg-lib-empty" data-lib-empty${cards ? " hidden" : ""}>No matching sections.</div>` : cards || `<p class="lg-col-help" style="padding:8px 4px">No sections for this activity yet.</p>`}
     </div>
   </div>`;
 }
@@ -297,12 +301,12 @@ function renderChipEdit(sections: { section_id: string; section_name: string }[]
 function renderSectionChip(
   name: string,
   sectionPublicId: string,
-  opts: { scope: "shared" | "funnel"; slotId?: number; slotKind?: string; mappingStatus?: string; edit?: string },
+  opts: { scope: "shared" | "funnel"; slotId?: number; slotKind?: string; mappingStatus?: string; edit?: string; builder?: boolean },
 ): string {
   const menuName = opts.scope === "shared" ? "shared-chip" : "funnel-chip";
   const slotAttrs = opts.slotId !== undefined ? ` data-slot-id="${opts.slotId}" data-slot-kind="${escapeHtml(opts.slotKind ?? "fixed")}"` : "";
   const dot = mappingDotStatus(opts.mappingStatus);
-  return `<div class="lg-sec-chip" data-sec-chip data-chip-scope="${opts.scope}" data-section-public-id="${escapeHtml(sectionPublicId)}"${slotAttrs}${opts.scope === "shared" ? ' data-pin="8.2-shared-chip"' : ""}>
+  return `<div class="lg-sec-chip"${opts.builder ? ' tabindex="0"' : ""} data-sec-chip data-chip-scope="${opts.scope}" data-section-public-id="${escapeHtml(sectionPublicId)}"${slotAttrs}${opts.scope === "shared" ? ' data-pin="8.2-shared-chip"' : ""}>
     <span class="lg-grip lg-chip-grip" data-chip-grip aria-hidden="true">${BOARD_ICON.grip}</span>
     <span class="lg-map-dot" data-mapping-status="${dot}" title="${escapeHtml(MAPPING_DOT_TITLES[dot])}"></span>
     <span class="lg-sc-name" title="${escapeHtml(name)}">${escapeHtml(name)}</span>${opts.edit ?? ""}
@@ -376,21 +380,16 @@ function renderSharedColumn(sharedPage: SharedPageBody | null | undefined, query
     chips = slots
       .map((slot) => {
         const primary = slot.candidates[0];
-        return renderSectionChip(chipLabelFor(slot), primary?.section_id ?? "", { scope: "shared", slotId: slot.slot_id, slotKind: slot.kind, mappingStatus: primary?.mapping_status, edit: renderChipEdit(slot.candidates, query) });
+        return renderSectionChip(chipLabelFor(slot), primary?.section_id ?? "", { scope: "shared", slotId: slot.slot_id, slotKind: slot.kind, mappingStatus: primary?.mapping_status, builder: !!query, edit: renderChipEdit(slot.candidates, query) });
       })
       .join("");
   } else {
     chips = (sharedPage?.sections ?? [])
       .map((s) => renderSectionChip(s.section_name, s.section_public_id, { scope: "shared", mappingStatus: s.mapping_status,
-        edit: renderChipEdit([{ section_id: s.section_public_id, section_name: s.section_name }], query) }))
+        builder: !!query, edit: renderChipEdit([{ section_id: s.section_public_id, section_name: s.section_name }], query) }))
       .join("");
   }
-  // P8 B5: rendered as the board's TOP BAND (see renderBuilderPanel — it is a
-  // child of .lg-board-center, above the scrolling .lg-board), no longer a
-  // column inside the horizontally scrolling lane. Same element, same
-  // data-shared-col / data-shared-page-card / chip hooks the drop engine, the
-  // publish-blocker deep link ([data-shared-col] [data-add-shared-section])
-  // and markBoardColumnBlocked all resolve; only its class + position change.
+  // Shared stays outside the scrolling funnel lane for drops and deep links.
   return `<div class="lg-col-shared" data-shared-col data-page-public-id="${escapeHtml(sharedPage?.page_id ?? "")}" data-pin="8.2-shared-first-page">
     <div class="lg-col-head">
       <span class="lg-col-tag">${BOARD_ICON.star} Shared across funnels</span>
@@ -398,32 +397,32 @@ function renderSharedColumn(sharedPage: SharedPageBody | null | undefined, query
       <div class="lg-col-meta"><span class="lg-col-help">Every visitor sees this first — entry rules only pre-select the funnel.</span></div>
     </div>
     <div class="lg-col-body" data-shared-body>
-      <div class="lg-page-card" data-shared-page-card>
-        <div class="lg-page-head"><span class="lg-page-num">Page 1</span></div>
+      <div class="lg-page-card"${query ? ' tabindex="0"' : ""} data-shared-page-card>
+        <div class="lg-page-head"><span class="lg-page-num">${query && !sharedPage ? "" : "Page 1"}</span></div>
         <div class="lg-chip-list" data-chip-list>${chips}</div>
-        <span class="lg-add-section" data-add-shared-section role="button" tabindex="0">${BOARD_ICON.plus} ＋ section</span>
+        <span class="lg-add-section" data-add-shared-section role="button" tabindex="0">${query ? "+ Section" : `${BOARD_ICON.plus} ＋ section`}</span>
       </div>
-      <div class="lg-hint-neutral">Only one shared page — its sections can be A/B'd per slot.</div>
+      ${query ? '<button type="button" data-toggle-library aria-controls="lg-screen-library" aria-expanded="false">Sections</button>' : `<div class="lg-hint-neutral">Only one shared page — its sections can be A/B'd per slot.</div>`}
     </div>
   </div>`;
 }
 
 
-function renderBoardPageCard(page: BoardPage, index: number, query?: string): string {
+function renderBoardPageCard(page: BoardPage, index: number, query?: string, shared = false): string {
   const chips = page.slots
     .map((slot) => {
       const primary = slot.candidates[0];
-      return renderSectionChip(chipLabelFor(slot), primary?.section_id ?? "", { scope: "funnel", slotId: slot.slot_id, slotKind: slot.kind, mappingStatus: primary?.mapping_status, edit: renderChipEdit(slot.candidates, query) });
+      return renderSectionChip(chipLabelFor(slot), primary?.section_id ?? "", { scope: "funnel", slotId: slot.slot_id, slotKind: slot.kind, mappingStatus: primary?.mapping_status, builder: !!query, edit: renderChipEdit(slot.candidates, query) });
     })
     .join("");
-  return `<div class="lg-page-card" data-page-card data-page-public-id="${escapeHtml(page.page_id)}" data-page-index="${index}" data-pin="8.2-page-card">
+  return `<div class="lg-page-card"${query ? ' tabindex="0"' : ""} data-page-card data-page-public-id="${escapeHtml(page.page_id)}" data-page-index="${index}" data-pin="8.2-page-card">
     <div class="lg-page-head">
       <span class="lg-grip lg-page-grip" data-page-grip aria-hidden="true">${BOARD_ICON.grip}</span>
-      <span class="lg-page-num">Page ${index + 1}</span>
+      <span class="lg-page-num">Page ${index + (shared ? 2 : 1)}</span>
       <span class="lg-kebab-btn lg-page-kebab" data-page-kebab data-chip-menu="page" role="button" tabindex="0" aria-label="Page options">${BOARD_ICON.kebab}</span>
     </div>
     <div class="lg-chip-list" data-chip-list>${chips}</div>
-    <span class="lg-add-section" data-add-section role="button" tabindex="0">${BOARD_ICON.plus} ＋ section</span>
+    <span class="lg-add-section" data-add-section role="button" tabindex="0">${query ? "+ Section" : `${BOARD_ICON.plus} ＋ section`}</span>
   </div>`;
 }
 
@@ -490,8 +489,8 @@ function themePresetIdOf(funnel: FunnelNode): string {
   return typeof themeJson["theme_id"] === "string" ? (themeJson["theme_id"] as string) : "";
 }
 
-function themeChipLabel(funnel: FunnelNode): string {
-  if (funnel.theme_json === null || funnel.theme_json === undefined) { return "Default"; }
+function themeChipLabel(funnel: FunnelNode, builder: boolean): string {
+  if (funnel.theme_json === null || funnel.theme_json === undefined) { return builder ? "Default theme" : "Default"; }
   return themePresetIdOf(funnel) !== "" ? "Theme" : "Custom";
 }
 
@@ -506,17 +505,17 @@ function renderFunnelColumn(
   const pages = funnel.active_variant_pages ?? [];
   const runningArms = funnel.variants.filter((v) => v.traffic_allocation_bp > 0).length;
   const activeArms = funnel.variants.length;
-  const abLabel = activeArms > 1 ? `A/B · ${activeArms} arms` : "A/B";
+  const abLabel = activeArms > 1 ? `A/B · ${activeArms}${builder ? "" : " arms"}` : "A/B";
   void runningArms;
   const templateName = templateLabelFor(funnel, templates);
 
   const query = builder ? new URLSearchParams({ quote_id: structure.quote.public_id, funnel: funnel.public_id }).toString() : undefined;
 
   const body = pages.length > 0
-    ? pages.map((p, i) => renderBoardPageCard(p, i, query)).join("") +
-      `<div class="lg-add-page" data-add-page role="button" tabindex="0">${BOARD_ICON.plus} + Add page</div>`
+    ? pages.map((p, i) => renderBoardPageCard(p, i, query, builder && !!structure.shared_page)).join("") +
+      `<div class="lg-add-page" data-add-page role="button" tabindex="0">${builder ? "+ Page" : `${BOARD_ICON.plus} + Add page`}</div>`
     // Appendix A-1 (verbatim): empty funnel column.
-    : `<div class="lg-empty-col-body"><div class="lg-empty-hint" data-pin="A-1-empty-funnel">${builder ? "No pages yet" : "No pages yet — drag a section here or click + Add page."}</div><div class="lg-add-page" data-add-page role="button" tabindex="0">${BOARD_ICON.plus} + Add page</div></div>`;
+    : `<div class="lg-empty-col-body"><div class="lg-empty-hint" data-pin="A-1-empty-funnel">${builder ? "No pages yet" : "No pages yet — drag a section here or click + Add page."}</div><div class="lg-add-page" data-add-page role="button" tabindex="0">${builder ? "+ Page" : `${BOARD_ICON.plus} + Add page`}</div></div>`;
 
   return `<div class="lg-col lg-col-funnel${isDefault ? " is-default" : ""}" data-funnel-col data-funnel-public-id="${escapeHtml(funnel.public_id)}" data-funnel-id="${funnel.id}" data-funnel-active-variant="${escapeHtml(funnel.active_variant_public_id ?? "")}" data-pin="8.2-funnel-column">
     <div class="lg-col-head" data-pin="8.2-funnel-header">
@@ -526,7 +525,7 @@ function renderFunnelColumn(
         <span class="lg-kebab-btn lg-funnel-kebab" data-funnel-kebab data-chip-menu="funnel" role="button" tabindex="0" aria-label="Funnel options">${BOARD_ICON.kebab}</span>
       </div>
       <div class="lg-col-meta">
-        <span class="lg-pickchip" data-theme-picker data-pin="8.2-theme-picker" data-chip-funnel-public-id="${escapeHtml(funnel.public_id)}" data-chip-funnel-active-variant="${escapeHtml(funnel.active_variant_public_id ?? "")}" data-theme-preset-id="${escapeHtml(themePresetIdOf(funnel))}" role="button" tabindex="0">${escapeHtml(themeChipLabel(funnel))}</span>
+        <span class="lg-pickchip" data-theme-picker data-pin="8.2-theme-picker" data-chip-funnel-public-id="${escapeHtml(funnel.public_id)}" data-chip-funnel-active-variant="${escapeHtml(funnel.active_variant_public_id ?? "")}" data-theme-preset-id="${escapeHtml(themePresetIdOf(funnel))}" role="button" tabindex="0">${escapeHtml(themeChipLabel(funnel, builder))}</span>
         <span class="lg-pickchip" data-template-picker data-pin="8.2-template-picker" data-chip-funnel-public-id="${escapeHtml(funnel.public_id)}" data-chip-funnel-active-variant="${escapeHtml(funnel.active_variant_public_id ?? "")}" data-template-id="${escapeHtml(frameTemplateIdOf(funnel))}" role="button" tabindex="0">${escapeHtml(templateName)}</span>
       </div>
       <div class="lg-col-actions">
@@ -539,11 +538,11 @@ function renderFunnelColumn(
 }
 
 
-function renderAddFunnelStub(): string {
+function renderAddFunnelStub(builder: boolean): string {
   // Appendix A-2 (verbatim): "+ Add funnel" / sub.
   return `<div class="lg-stub-col" data-add-funnel data-pin="8.2-add-funnel-stub" role="button" tabindex="0" aria-label="Add funnel">
     <span class="lg-plus-ring">${BOARD_ICON.plus}</span>
-    <span class="lg-stub-title">+ Add funnel</span>
+    <span class="lg-stub-title">${builder ? "+ Funnel" : "+ Add funnel"}</span>
     <span class="lg-stub-sub">Visitors reach it through routing rules.</span>
   </div>`;
 }
@@ -834,13 +833,13 @@ export function renderBuilderPanel(
   <style data-pin="r2-b3-rail-fix">.lg-board-right{min-width:0}</style>
   <style data-confirm-step>${confirmCss}</style>
   <div class="lg-board-shell" data-pin="8.2-tab-geometry">
-    ${renderBoardLibrary(pageSections, structure, currentFunnelPublicId)}
+    ${renderBoardLibrary(pageSections, structure, currentFunnelPublicId, builder)}
     <div class="lg-board-center">
       ${renderSharedColumn(structure.shared_page ?? null, builder ? new URLSearchParams({ quote_id: structure.quote.public_id }).toString() : undefined)}
       <div class="lg-board" data-board data-pin="8.2-board">
-        <div class="lg-board-cols" data-board-cols>
+        <div class="lg-board-cols" data-board-cols${builder ? ` style="--funnel-count:${funnels.length}"` : ""}>
           ${funnelCols}
-          ${renderAddFunnelStub()}
+          ${renderAddFunnelStub(builder)}
         </div>
       </div>
     </div>
@@ -5644,6 +5643,10 @@ ${inspectorHost ? `    if (el.hasAttribute('data-footer-social-add')) { addSocia
         text = (before + panelsText(open)).trim();
       }
       panelsSaid = open.length ? { before: before, rows: open, text: text } : null;
+      if (id === 'lg-quote-ok' && window.__lgPagesUnsaved && window.__lgPagesUnsaved()) {
+        text = before;
+        if (!text) return;
+      }
       showMsg(id, text);
     }
     function checkTarget() {
@@ -5814,7 +5817,7 @@ ${inspectorHost ? `    typedIn = el;
 ${inspectorHost ? `  root.addEventListener('focusout', function () { typedIn = null; });
 ` : ""}  ${inspectorHost ? `// Whether anything here is unsaved: the question before leaving and the dot behind the name both ask this.
   function anythingUnsaved() {
-    return saveRunning || inspectorUnsaved() || dirty || variantDirty || frameDirty || themeDirty || overridesDirty || openPanels().length > 0;
+    return (window.__lgPagesUnsaved && window.__lgPagesUnsaved()) || saveRunning || inspectorUnsaved() || dirty || variantDirty || frameDirty || themeDirty || overridesDirty || openPanels().length > 0;
   }
   window.__lgUnsaved = anythingUnsaved;
   ` : ""}window.addEventListener('beforeunload', function (e) {${inspectorHost ? "" : `
@@ -5846,7 +5849,7 @@ ${inspectorHost ? `  root.addEventListener('focusout', function () { typedIn = n
   function readBoardBlob(el) {
     try { return JSON.parse((el && (el.textContent || el.innerText)) || '{}') || {}; } catch (eBoard) { return {}; }
   }
-  var BOARD = readBoardBlob(dataEl);
+  var BOARD = readBoardBlob(dataEl);${inspectorHost ? boardPlacementScript() : ""}
   // B2-G4 (operator data loss): a board save sent before the board had loaded its
   // pages emptied every page of a live quote. No board save is sent until the
   // document is parsed, the board data is read and every funnel column shows one
@@ -5937,13 +5940,26 @@ ${inspectorHost ? `  root.addEventListener('focusout', function () { typedIn = n
     fsettings = null;
     abDialog = document.querySelector('[data-shared-ab-dialog]');
     ruledDialog = document.querySelector('[data-shared-ruled-dialog]');
-    searchInput = document.querySelector('[data-lib-search]');
+    searchInput = document.querySelector('[data-lib-search]');${inspectorHost ? "\n    activeFilter = '';" : ""}
   }
-  function refreshBoard(${inspectorHost ? "renewal" : ""}) {${inspectorHost ? `
+  function refreshBoard(${inspectorHost ? "renewal, savedPages" : ""}) {${inspectorHost ? `
     // A renewal that a later one replaced, or that would wipe typed values, leaves the board as it stands.
-    function waits() { return !!renewal && (renewal !== boardRenewals || holdBoard()); }
+    var startedAt = pageEpoch;
+    function waits() { return startedAt !== pageEpoch || !!renewal && (renewal !== boardRenewals || holdBoard()); }
     // A renewal that got no board never reloads by itself: the page may hold other work. Coming back to the board tries again.
     function failed() {
+      if (renewal && heldPages) {
+        window.__lgBoardOld = true;
+        shell.removeAttribute('inert');
+        Array.from(shell.children).forEach(function (child) { child.removeAttribute('inert'); });
+        pageNotice();
+        return;
+      }
+      if (savedPages || heldPages || sendingPages) {
+        if (savedPages) drawConfirmed();
+        showInlineErr(null, 'Board not refreshed. Check your changes before reloading.');
+        return;
+      }
       if (!renewal) { window.location.reload(); return; }
       window.__lgBoardOld = true;
       if (boardShown()) { sayHeld('Reload', true); }
@@ -5983,15 +5999,16 @@ ${inspectorHost ? `  root.addEventListener('focusout', function () { typedIn = n
     for (obi = 0; obi < oldBodies.length; obi++) {
       colScroll[colKeyOf(oldBodies[obi], obi)] = oldBodies[obi].scrollTop;
     }
-    return fetch(window.location.href, { credentials: 'same-origin', headers: { 'Accept': 'text/html' } })
+    return ${inspectorHost ? "(savedPages ? saveFetch : fetch)" : "fetch"}(window.location.href, { credentials: 'same-origin', headers: { 'Accept': 'text/html' } })
       .then(function (r) { return r.ok ? r.text() : null; })
       .then(function (html) {
         ${inspectorHost ? "if (waits()) { return; }\n        " : ""}if (html === null) { ${inspectorHost ? "failed()" : "window.location.reload()"}; return; }
         var doc = new DOMParser().parseFromString(html, 'text/html');
         var fresh = doc.querySelector('[data-panel="builder"]');
-        if (!fresh) { ${inspectorHost ? "failed()" : "window.location.reload()"}; return; }
+        if (!fresh${inspectorHost ? " || (savedPages && !Array.isArray(readBoardBlob(fresh.querySelector('#lg-board-data')).funnels))" : ""}) { ${inspectorHost ? "failed()" : "window.location.reload()"}; return; }
         panel.parentNode.replaceChild(document.importNode(fresh, true), panel);
-        rebindBoardRefs();${inspectorHost ? `
+        ${inspectorHost ? "var previous = BOARD.funnels;\n        " : ""}rebindBoardRefs();${inspectorHost ? `
+        restoreDrafts(previous);
         var renewed = window.__lgBoardRenewed;
         if (renewal) { window.__lgBoardRenewal = false; window.__lgBoardRenewed = null; }` : ""}
         // T11: the head-bar publish chip and its reasons live OUTSIDE the
@@ -6104,12 +6121,13 @@ ${inspectorHost ? `  // A saved activity (Screens, Name) brings another section 
     if (window.__lgBoardOld) { sayHeld(''); return; }
     if (!holdBoard()) { refreshBoard(++boardRenewals); }
   };
-` : ""}  function reloadPage() { ${inspectorHost ? `if (window.__lgBoardRenewal) {
+` : ""}  function reloadPage(${inspectorHost ? "savedPages" : ""}) { ${inspectorHost ? `if (window.__lgBoardRenewal) {
       // Settings close with their save; while something else holds the old board they stay open in their tab.
       if (fsettingsInline()) { show(fsettingsEl); }
+      if (savedPages) drawConfirmed();
       window.__lgRenewBoard(); return;
     }
-    ` : ""}refreshBoard(); }
+    return ` : ""}refreshBoard(${inspectorHost ? "undefined, savedPages" : ""}); }
   function req(method, url, body, ifMatch, signal) {
     var headers = { 'content-type': 'application/json', 'Accept': 'application/json' };
     if (ifMatch) { headers['If-Match'] = ifMatch; }
@@ -6395,7 +6413,7 @@ ${ENGINE_WAY_SCRIPT}
     // and fix nothing. Callers that do not pass one keep the old behaviour.
     // (No backticks anywhere in this island - it lives inside a TS template
     // literal, so one backtick here ends the string and breaks the whole page.)
-    var snapshot = typeof rollbackPages === 'string' ? rollbackPages : null;
+${inspectorHost ? `    stagePages(funnel, explicitRemoval === true);` : `    var snapshot = typeof rollbackPages === 'string' ? rollbackPages : null;
     var putBody = { pages: funnelPagesToPut(funnel) };
     if (explicitRemoval === true && funnelPlacementCount(funnel) === 0) { putBody.clear_all = true; }
     req('PUT', API + '/variants/' + encodeURIComponent(variantPub), putBody, funnel.pages_tag).then(function (res) {
@@ -6422,7 +6440,7 @@ ${ENGINE_WAY_SCRIPT}
         return;
       }
       reloadPage();
-    });
+    });`}
   }
   /* ---- shared page: SLOT model (§8.2 S5.3), symmetric with a funnel page ----
    * BOARD.shared_slots carries the shared page's slots in the SAME blob shape as
@@ -6480,7 +6498,7 @@ ${ENGINE_WAY_SCRIPT}
     }
     keepStoredChoice(sel, selectedPub);
   }
-  function showErr(el, msg) { if (el) { el.textContent = msg; el.className = el.className.replace(/\\s*lg-hidden/g, ''); } }
+  function showErr(el, msg) { if (el) { ${inspectorHost ? "el.removeAttribute('data-pages-refusal'); " : ""}el.textContent = msg; el.className = el.className.replace(/\\s*lg-hidden/g, ''); } }
 
   /* ================= MENUS ================= */
   var menusRoot = document.querySelector('[data-board-menus]');
@@ -6914,7 +6932,20 @@ ${ENGINE_WAY_SCRIPT}
     var tm = document.querySelector('[data-template-menu]');
     if (!tm) { return; }
     while (tm.firstChild) { tm.removeChild(tm.firstChild); }
-    if (items.length === 0) {
+    ${inspectorHost ? `var target = anchor.hasAttribute('data-lib-card');
+    tm.classList.toggle('lg-section-list-menu', target || anchor.hasAttribute('data-add-section') || anchor.hasAttribute('data-add-shared-section'));
+    if (target) {
+      var info = document.createElement('div');
+      info.className = 'lg-target-info';
+      var usage = anchor.querySelector('.lg-lc-meta').textContent.trim();
+      var title = document.createElement('strong');
+      title.textContent = anchor.getAttribute('data-section-name');
+      info.appendChild(title);
+      var context = anchor.getAttribute('data-context');
+      info.appendChild(document.createTextNode((usage || 'Not used') + (context ? ' · ' + context : '')));
+      tm.appendChild(info);
+    }
+    ` : ""}if (items.length === 0) {
       var none = document.createElement('div'); none.className = 'lg-menu-item'; none.appendChild(document.createTextNode('Nothing available.')); tm.appendChild(none);
     }
     var i;
@@ -6933,7 +6964,8 @@ ${ENGINE_WAY_SCRIPT}
     positionAt(tm, anchor);
     openMenuEl = tm;
     openMenuAnchor = anchor;
-    if (focusFirst && tm.firstChild && tm.firstChild.focus) { tm.firstChild.focus(); }
+    ${inspectorHost ? `var first = tm.querySelector('[role=menuitem]');
+    if (first && (focusFirst || target)) { first.focus(); }` : "if (focusFirst && tm.firstChild && tm.firstChild.focus) { tm.firstChild.focus(); }"}
   }
   // The board's drop targets, as a pick list: the shared first page, then
   // every funnel column in board order (the default one is named as such).
@@ -6965,20 +6997,31 @@ ${ENGINE_WAY_SCRIPT}
         showInlineErr(anchor, 'Set an activity and a vertical for this funnel before creating a section.');
         return;
       }
-      anchor.setAttribute('aria-busy', 'true');
+      ${inspectorHost ? `var target = funnelOfEl(anchor), failuresAtCreation = placementFailures;
+      if (target && (sendingPages || drawingPages)) return;
+      ` : ""}anchor.setAttribute('aria-busy', 'true');
       var name = 'New section';
       req('POST', API + '/sections', {
         section_name: name, activity: BOARD.activity, vertical: BOARD.vertical,
         headline_text: name, content_json: { components: [{ type: 'ContinueButton', question_id: 'continue' }] }
-      }).then(function (res) {
+      }).then(function ${inspectorHost ? "placeCreated" : ""}(res) {
         anchor.removeAttribute('aria-busy');
         var section = res.body;
         if (!res.ok || !section || !section.public_id) { showInlineErr(anchor, firstFieldError(section)); return; }
-        // Creation has committed. Keep the section selectable even if placement is refused.
+        ${inspectorHost ? `// The refresh replaces both the target cards and the picker library.
+        if (target && (sendingPages || drawingPages)) {
+          waitingSections.push(function () { placeCreated(res); });
+          return;
+        }
+        ` : ""}// Creation has committed. Keep the section selectable even if placement is refused.
         if (!BOARD.sections.some(function (s) { return s.public_id === section.public_id; })) {
           BOARD.sections.push({ public_id: section.public_id, name: section.section_name, activity: section.activity, vertical: section.vertical });
         }
-        addSection(section.public_id);
+        ${inspectorHost ? `if (target && failuresAtCreation !== placementFailures) {
+          if (!pageRefusedSince(failuresAtCreation)) showInlineErr(placementColumn(target.model), pageNotSaved);
+          return;
+        }
+        ` : ""}addSection(section.public_id);
       }, function () {
         anchor.removeAttribute('aria-busy');
         showInlineErr(anchor, 'Could not confirm section creation. Reload the board to check the section library.');
@@ -7081,7 +7124,7 @@ ${ENGINE_WAY_SCRIPT}
     return Number(card.getAttribute('data-page-index'));
   }
   function removeFunnelChip(chip) {
-    var f = funnelOfEl(chip); if (!f || !f.model) { return; }
+    var f = funnelOfEl(chip); if (!f || !f.model) { return; }${inspectorHost ? "\n    if (placementBlocked(f.model)) return;" : ""}
     var pi = pageIndexOfEl(chip); if (pi < 0) { return; }
     var slotId = Number(chip.getAttribute('data-slot-id'));
     var page = f.model.pages[pi]; if (!page) { return; }
@@ -7097,7 +7140,7 @@ ${ENGINE_WAY_SCRIPT}
   // + up -> last slot of the previous page). No-op only at the funnel's absolute
   // ends (first slot of the first page up / last slot of the last page down).
   function moveFunnelChip(chip, dir) {
-    var f = funnelOfEl(chip); if (!f || !f.model) { return; }
+    var f = funnelOfEl(chip); if (!f || !f.model) { return; }${inspectorHost ? "\n    if (placementBlocked(f.model)) return;" : ""}
     var pi = pageIndexOfEl(chip); if (pi < 0) { return; }
     var slotId = Number(chip.getAttribute('data-slot-id'));
     var page = f.model.pages[pi]; if (!page) { return; }
@@ -7132,7 +7175,7 @@ ${ENGINE_WAY_SCRIPT}
     saveSharedSlots(put, chip);
   }
   function movePage(pageCard, dir) {
-    var f = funnelOfEl(pageCard); if (!f || !f.model) { return; }
+    var f = funnelOfEl(pageCard); if (!f || !f.model) { return; }${inspectorHost ? "\n    if (placementBlocked(f.model)) return;" : ""}
     var pi = Number(pageCard.getAttribute('data-page-index'));
     var to = dir === 'up' ? pi - 1 : pi + 1;
     if (pi < 0 || to < 0 || to >= f.model.pages.length) { return; }
@@ -7141,7 +7184,7 @@ ${ENGINE_WAY_SCRIPT}
     saveFunnel(f.model, pageCard, beforeMove);
   }
   function deletePage(pageCard) {
-    var f = funnelOfEl(pageCard); if (!f || !f.model) { return; }
+    var f = funnelOfEl(pageCard); if (!f || !f.model) { return; }${inspectorHost ? "\n    if (placementBlocked(f.model)) return;" : ""}
     var pi = Number(pageCard.getAttribute('data-page-index'));
     if (pi < 0 || pi >= f.model.pages.length) { return; }
     var beforeDelete = JSON.stringify(f.model.pages);
@@ -7207,7 +7250,7 @@ ${ENGINE_WAY_SCRIPT}
     if (grip) { head.appendChild(grip.cloneNode(true)); }
     var num = document.createElement('span');
     num.className = 'lg-page-num';
-    num.appendChild(document.createTextNode('Page ' + pageNumber));
+    num.appendChild(document.createTextNode('Page ' + ${inspectorHost ? "(pageNumber + (BOARD.shared_page_id ? 1 : 0))" : "pageNumber"}));
     head.appendChild(num);
     var keb = sample ? sample.querySelector('[data-page-kebab]') : null;
     if (keb) { head.appendChild(keb.cloneNode(true)); }
@@ -7251,18 +7294,18 @@ ${ENGINE_WAY_SCRIPT}
   }
 
   function addPage(funnelCol) {
-    var f = funnelOfEl(funnelCol); if (!f || !f.model) { return; }
+    var f = funnelOfEl(funnelCol); if (!f || !f.model) { return; }${inspectorHost ? "\n    if (placementBlocked(f.model)) return;" : ""}
     var before = JSON.stringify(f.model.pages);
     f.model.pages.push({ page_id: '', name: null, slots: [] });
     // The operator sees the page NOW; the save settles behind them.
     paintProvisionalPage(funnelCol, f.model.pages.length);
     saveFunnel(f.model, funnelCol, before);
   }
-  function addSectionToFunnelPage(funnelModel, pageIndex, sectionPublicId, nearEl) {
+  function addSectionToFunnelPage(funnelModel, pageIndex, sectionPublicId, nearEl) {${inspectorHost ? "\n    if (placementBlocked(funnelModel)) return;" : ""}
     var before = JSON.stringify(funnelModel.pages);
     var page = funnelModel.pages[pageIndex];
     if (!page) { funnelModel.pages.push({ page_id: '', name: null, slots: [] }); page = funnelModel.pages[funnelModel.pages.length - 1]; }
-    page.slots.push({ slot_id: -1, kind: 'fixed', section_ids: [sectionPublicId], allocations: null, rules: null });
+    page.slots.push({ slot_id: ${inspectorHost ? "newSlotId()" : "-1"}, kind: 'fixed', section_ids: [sectionPublicId], allocations: null, rules: null });
     saveFunnel(funnelModel, nearEl, before);
   }
   function addSectionToShared(sectionPublicId, nearEl) {
@@ -7369,7 +7412,14 @@ ${ENGINE_WAY_SCRIPT}
           showInlineErr(null, 'This funnel has no active variant to save into.'); return;
         }
         if (boardSaveBlocked(null)) { return; }
-        var putPages = funnelPagesToPut(f);
+${inspectorHost ? `        if (placementBlocked(f)) return;
+        slots = f.pages[pageIndex].slots;
+        var ids = overridePut.kind === 'fixed' ? [overridePut.section_id] :
+          (overridePut.allocations || overridePut.cases).map(function (item) { return item.section_id; });
+        if (overridePut.default_section_id) ids.push(overridePut.default_section_id);
+        slots[found] = { slot_id: newSlotId(), kind: overridePut.kind, section_ids: ids,
+          allocations: overridePut.allocations, rules: overridePut.kind === 'ruled' ? overridePut : null };
+        stagePages(f, false, onError, onError && (overridePut.kind === 'ab' ? abDialog : ruledDialog));` : `        var putPages = funnelPagesToPut(f);
         putPages[pageIndex].slots[found] = overridePut;
         req('PUT', API + '/variants/' + encodeURIComponent(variantPub), { pages: putPages }, f.pages_tag).then(function (res) {
           if (!res.ok) {
@@ -7377,7 +7427,7 @@ ${ENGINE_WAY_SCRIPT}
             showInlineErr(null, firstFieldError(res.body), res.body); return;
           }
           reloadPage();
-        });
+        });`}
       }
     };
   }
@@ -7406,7 +7456,7 @@ ${ENGINE_WAY_SCRIPT}
   }
   function openSharedAbEditor(slotId) { openAbEditorCtx(abRuledSlotCtx('shared', null, null, slotId)); }
   function openFunnelAbEditor(funnelPub, pageIndex, slotId) { openAbEditorCtx(abRuledSlotCtx('funnel', funnelPub, pageIndex, slotId)); }
-  function closeSharedAbEditor() { hide(abDialog); abCtx = null; }
+  function closeSharedAbEditor() { ${inspectorHost ? "if (abDialog && abDialog.inert) return; " : ""}hide(abDialog); abCtx = null; }
   function saveSharedAb() {
     if (!abDialog || !abCtx) { return; }
     var arms = abArms(); var allocations = []; var sum = 0; var i; var err = abDialog.querySelector('[data-ab-error]');
@@ -7525,7 +7575,7 @@ ${ENGINE_WAY_SCRIPT}
   }
   function openSharedRuledEditor(slotId) { openRuledEditorCtx(abRuledSlotCtx('shared', null, null, slotId)); }
   function openFunnelRuledEditor(funnelPub, pageIndex, slotId) { openRuledEditorCtx(abRuledSlotCtx('funnel', funnelPub, pageIndex, slotId)); }
-  function closeSharedRuledEditor() { hide(ruledDialog); ruledCtx = null; }
+  function closeSharedRuledEditor() { ${inspectorHost ? "if (ruledDialog && ruledDialog.inert) return; " : ""}hide(ruledDialog); ruledCtx = null; }
   function saveSharedRuled() {
     if (!ruledDialog || !ruledCtx) { return; }
     var arr = ruledCases(); var cases = []; var i; var err = ruledDialog.querySelector('[data-ruled-error]');
@@ -7646,8 +7696,8 @@ ${ENGINE_WAY_SCRIPT}
   var AUTO_SCROLL_STEP = 18;
   var AUTO_SCROLL_MS = 16;
   var TOUCH_MOVE_OPTS = { passive: false, capture: true };
-  var DROP_OUTSIDE_MESSAGE = 'Dropped outside a funnel \\u2014 drop a section on a funnel column, or on the shared first page above the board.';
-  var DROP_UNRESOLVED_MESSAGE = 'That drop could not be applied \\u2014 nothing was changed. Reload the page and try again.';
+  var DROP_OUTSIDE_MESSAGE = '${inspectorHost ? "Dropped outside a funnel. Use a funnel or Shared first page." : "Dropped outside a funnel \\u2014 drop a section on a funnel column, or on the shared first page above the board."}';
+  var DROP_UNRESOLVED_MESSAGE = '${inspectorHost ? "Not moved. Reload the page." : "That drop could not be applied \\u2014 nothing was changed. Reload the page and try again."}';
   function clearDropTargets() {
     var els = document.querySelectorAll('.lg-drop-target'); var i;
     for (i = 0; i < els.length; i++) { els[i].className = els[i].className.replace(/\\s*lg-drop-target/g, ''); }
@@ -7848,7 +7898,7 @@ ${ENGINE_WAY_SCRIPT}
       // only be true when dropTargetUnder found NO target, which returns
       // above before this line) -- cleared anyway, matching saveFunnel's and
       // saveSharedSlots' own "must not leave the guard armed" clears.
-      if (!f) { suppressNextLibClick = false; showInlineErr(t.pageEl || t.colEl, DROP_OUTSIDE_MESSAGE); return; }
+      if (!f) { suppressNextLibClick = false; showInlineErr(t.pageEl || t.colEl, ${inspectorHost ? "DROP_UNRESOLVED_MESSAGE" : "DROP_OUTSIDE_MESSAGE"}); return; }
       var pi = t.pageEl ? Number(t.pageEl.getAttribute('data-page-index')) : (f.pages.length - 1);
       addSectionToFunnelPage(f, pi, pub, t.pageEl || t.colEl);
       return;
@@ -7880,7 +7930,7 @@ ${ENGINE_WAY_SCRIPT}
       var srcPi = pageIndexOfEl(d.el); var slotId = Number(d.el.getAttribute('data-slot-id'));
       var destPi = t.pageEl ? Number(t.pageEl.getAttribute('data-page-index')) : srcPi;
       if (srcPi < 0) { showInlineErr(t.pageEl || t.colEl, DROP_UNRESOLVED_MESSAGE); return; }
-      var srcPage = srcF.model.pages[srcPi]; var moved = null; var kept = []; var i;
+      ${inspectorHost ? "if (placementBlocked(srcF.model)) return;\n      " : ""}var srcPage = srcF.model.pages[srcPi]; var moved = null; var kept = []; var i;
       for (i = 0; i < srcPage.slots.length; i++) { if (srcPage.slots[i].slot_id === slotId) { moved = srcPage.slots[i]; } else { kept.push(srcPage.slots[i]); } }
       if (!moved) { showInlineErr(t.pageEl || t.colEl, DROP_UNRESOLVED_MESSAGE); return; }
       srcPage.slots = kept;
@@ -7899,7 +7949,7 @@ ${ENGINE_WAY_SCRIPT}
       var toIdx = t.pageEl ? Number(t.pageEl.getAttribute('data-page-index')) : (pf.model.pages.length - 1);
       if (from < 0 || toIdx < 0) { showInlineErr(t.pageEl || t.colEl, DROP_UNRESOLVED_MESSAGE); return; }
       if (from === toIdx) { return; }
-      var pg = pf.model.pages.splice(from, 1)[0];
+      ${inspectorHost ? "if (placementBlocked(pf.model)) return;\n      " : ""}var pg = pf.model.pages.splice(from, 1)[0];
       pf.model.pages.splice(toIdx, 0, pg);
       saveFunnel(pf.model, t.pageEl || t.colEl);
       return;
@@ -7908,17 +7958,40 @@ ${ENGINE_WAY_SCRIPT}
 
   /* ================= SEARCH + FILTER (client-side, no persist) ============== */
   var searchInput = document.querySelector('[data-lib-search]');
-  var activeFilter = '';
+  var activeFilter = '';${inspectorHost ? `
+  document.addEventListener('change', function (ev) {
+    if (ev.target.getAttribute && ev.target.getAttribute('data-lib-vertical') !== null) {
+      activeFilter = ev.target.value;
+      applyLibFilter();
+    }
+  });
+  document.addEventListener('click', function (ev) {
+    var toggle = ev.target.closest && ev.target.closest('[data-toggle-library]');
+    if (!toggle) { return; }
+    var library = document.getElementById('lg-screen-library');
+    library.hidden = !library.hidden;
+    toggle.setAttribute('aria-expanded', String(!library.hidden));
+    if (!library.hidden) { searchInput.focus(); }
+  });
+  document.addEventListener('pointerdown', function (ev) {
+    if (ev.pointerType === 'mouse' || !ev.target.closest) { return; }
+    var row = ev.target.closest('.lg-board-shell [data-sec-chip], .lg-board-shell .lg-page-card');
+    if (row && !ev.target.closest('a, [role=button]')) { row.focus({ preventScroll: true }); }
+  });` : ""}
   function applyLibFilter() {
     var q = (searchInput && searchInput.value ? searchInput.value : '').toLowerCase().replace(/^\\s+|\\s+$/g, '');
-    var cards = document.querySelectorAll('[data-lib-card]'); var i;
+    var cards = document.querySelectorAll('[data-lib-card]'); var i;${inspectorHost ? `
+    var empty = document.querySelector('[data-lib-empty]');
+    var hasMatch = false;` : ""}
     for (i = 0; i < cards.length; i++) {
       var name = (cards[i].getAttribute('data-section-name') || '').toLowerCase();
       var vert = cards[i].getAttribute('data-vertical-key') || '';
       var okQ = q === '' || name.indexOf(q) >= 0;
       var okF = activeFilter === '' || vert === activeFilter;
-      cards[i].style.display = (okQ && okF) ? '' : 'none';
-    }
+      cards[i].style.display = (okQ && okF) ? '' : 'none';${inspectorHost ? `
+      if (okQ && okF) { hasMatch = true; }` : ""}
+    }${inspectorHost ? `
+    if (empty) { empty.hidden = hasMatch; }` : ""}
   }
   // F6 MAJOR-1: delegated on document, like the drag entry points (DELEGATED
   // EVENTS) -- the search box is inside the panel refreshBoard() swaps.
@@ -8067,7 +8140,7 @@ ${inspectorHost ? `    var ce = t.closest('[data-chip-edit]');
       var f2 = funnelOfEl(addSec);
       var targetPage = f2 && f2.model && f2.model.pages[pageIndexOfEl(addSec)];
       if (targetPage) {
-        openSectionPicker(addSec, function (pub) {
+        ${inspectorHost ? "if (sendingPages || drawingPages) return;\n        " : ""}openSectionPicker(addSec, function (pub) {
           // A save may move or replace the page while the section POST is in flight.
           var current = funnelByPublic(f2.pub); var i;
           for (i = 0; current && i < current.pages.length; i++) {
@@ -8604,3 +8677,305 @@ export const PUBLISH_EDITOR_SCRIPT = quoteEditorScript(true);
 export const QUOTE_EDITOR_SCRIPT_V2 = quoteEditorScript(false, true);
 export const PUBLISH_EDITOR_SCRIPT_V2 = quoteEditorScript(true, true);
 
+// Only the inspector board needs a local rendering of unconfirmed placements.
+// Use the server's controls even when the column started completely empty.
+function boardPlacementScript(): string {
+  const card = renderBoardPageCard({ page_id: "", name: null, position: 0, slots: [] }, 0, "draft");
+  const chip = renderSectionChip("", "", { scope: "funnel", builder: true,
+    edit: renderChipEdit([{ section_id: "draft", section_name: "" }], "draft") });
+  const multiChip = renderSectionChip("", "", { scope: "funnel", builder: true,
+    edit: renderChipEdit(["a", "b"].map(section_id => ({ section_id, section_name: "" })), "draft") });
+  return `
+  ${SAVE_FETCH}
+  var sendingPages = false, heldPages = null, pageEpoch = 0, temporarySlot = 0, retryFocus = false;
+  var drawingPages = false, waitingSections = [], placementFailures = 0;
+  window.__lgPagesUnsaved = function () { return !!heldPages || sendingPages; };
+
+  function newSlotId() {
+    function visit(slot) { temporarySlot = Math.min(temporarySlot, slot.slot_id); }
+    (BOARD.shared_slots || []).forEach(visit);
+    BOARD.funnels.forEach(function (f) {
+      f.pages.forEach(function (page) { page.slots.forEach(visit); });
+    });
+    return --temporarySlot;
+  }
+  function resumeSections() {
+    while (!sendingPages && !drawingPages && waitingSections.length) waitingSections.shift()();
+  }
+  function drawConfirmed() {
+    BOARD.funnels.forEach(function (f) { if (f.confirmed && !f.pendingPages) drawDraft(f); });
+  }
+  function placementColumn(f) {
+    var cols = board.querySelectorAll('[data-funnel-col]');
+    for (var i = 0; i < cols.length; i++) {
+      if (cols[i].getAttribute('data-funnel-public-id') === f.public_id) return cols[i];
+    }
+  }
+  function placementBlocked(f) {
+    if (sendingPages || drawingPages || !f || boardSaveBlocked(null)) return true;
+    if (!f.pages_tag || f.pages_tag === '*' || !f.active_variant_public_id) {
+      showInlineErr(placementColumn(f), 'Not loaded. Reload the page.');
+      return true;
+    }
+    return false;
+  }
+  function pageAlert(col, message) {
+    var row = document.createElement('div'), line = document.createElement('span');
+    row.style.cssText = 'display:flex;flex:none;flex-wrap:wrap;align-items:center;gap:6px;padding:0 8px 6px;--refusal-gap:0px';
+    line.setAttribute('role', 'alert');
+    line.textContent = message;
+    row.appendChild(line);
+    if (col) col.insertBefore(row, col.querySelector('[data-funnel-body]'));
+    else shell.insertBefore(row, shell.firstChild);
+    return row;
+  }
+  var pageNotSaved = 'Not saved. Try again.';
+  // Keep the original failure number across redraws, even when another column saves.
+  function pageRefusedSince(start) {
+    return Array.from(document.querySelectorAll('[data-pages-refusal]')).some(function (row) {
+      return Number(row.getAttribute('data-pages-refusal')) > start && !row.matches('.lg-hidden,[hidden]') &&
+        !row.closest('.lg-board-guard.lg-hidden,.lg-board-guard[hidden]');
+    });
+  }
+  function pageRefusal(f, failure) {
+    f.pageRefusal = failure;
+    var col = placementColumn(f);
+    if (!col) return;
+    var old = col.querySelector('[data-pages-refusal]');
+    if (old) old.remove();
+    if (!failure) return;
+    var row = pageAlert(col, pageNotSaved);
+    row.setAttribute('data-pages-refusal', failure);
+    return row;
+  }
+  function pageNotice() {
+    var old = shell.querySelector('[data-pages-retry]');
+    if (old) old.remove();
+    if (!heldPages || sendingPages) return;
+    var row = pageAlert(placementColumn(heldPages.funnel), 'Save not confirmed. Try again.');
+    row.setAttribute('data-pages-retry', '');
+    var button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = 'Try again';
+    button.onclick = function () {
+      retryFocus = true;
+      sendPages();
+    };
+    row.appendChild(button);
+    if (retryFocus && document.activeElement === document.body) button.focus({ preventScroll: true });
+  }
+  function draftChip(f, slot) {
+    var node = new DOMParser().parseFromString(slot.section_ids.length > 1 ? ${JSON.stringify(multiChip)} : ${JSON.stringify(chip)}, 'text/html').body.firstElementChild;
+    var names = slot.section_ids.map(function (id) {
+      var item = BOARD.sections.find(function (s) { return s.public_id === id; });
+      return item ? item.name : 'Section';
+    });
+    var label = (slot.kind === 'ab' ? 'A/B: ' : slot.kind === 'ruled' ? 'Rule: ' : '') + names.join(' / ');
+    node.setAttribute('data-slot-id', slot.slot_id);
+    node.setAttribute('data-slot-kind', slot.kind);
+    node.setAttribute('data-section-public-id', slot.section_ids[0]);
+    var name = node.querySelector('.lg-sc-name'), edit = node.querySelector('.lg-chip-edit');
+    name.title = name.textContent = label;
+    var items = slot.section_ids.map(function (id, i) {
+      return { label: names[i], value: '/admin/leadgen/sections/' + encodeURIComponent(id) +
+        '/edit?quote_id=' + encodeURIComponent(quoteId) + '&funnel=' + encodeURIComponent(f.public_id) };
+    });
+    if (items.length > 1) edit.setAttribute('data-chip-edit', JSON.stringify(items));
+    else {
+      edit.href = items[0].value;
+      edit.setAttribute('aria-label', 'Edit ' + names[0]);
+    }
+    return node;
+  }
+  function drawDraft(f) {
+    var col = placementColumn(f);
+    if (!col) return;
+    var body = col.querySelector('[data-funnel-body]'), y = body.scrollTop, chips = {};
+    var add = body.querySelector('[data-add-page]');
+    body.querySelectorAll('[data-sec-chip]').forEach(function (node) { chips[node.getAttribute('data-slot-id')] = node; });
+    var template = new DOMParser().parseFromString(${JSON.stringify(card)}, 'text/html').body.firstElementChild;
+    var list = document.createDocumentFragment();
+    f.pages.forEach(function (page, index) {
+      var node = template.cloneNode(true);
+      node.setAttribute('data-page-index', index);
+      node.setAttribute('data-page-public-id', page.page_id);
+      node.querySelector('.lg-page-num').textContent = 'Page ' + (index + (BOARD.shared_page_id ? 2 : 1));
+      page.slots.forEach(function (slot) {
+        node.querySelector('[data-chip-list]').appendChild(chips[slot.slot_id] || draftChip(f, slot));
+      });
+      list.appendChild(node);
+    });
+    body.replaceChildren(list, add);
+    body.scrollTop = y;
+  }
+  function restoreDrafts(previous) {
+    previous.forEach(function (f) {
+      if (!f.pendingPages && !f.pageRefusal) return;
+      var fresh = funnelByPublic(f.public_id);
+      if (!fresh || fresh.active_variant_public_id !== f.active_variant_public_id) return;
+      if (f.pageRefusal) {
+        pageRefusal(fresh, f.pageRefusal);
+        return;
+      }
+      BOARD.funnels[BOARD.funnels.indexOf(fresh)] = f;
+      drawDraft(f);
+    });
+    pageNotice();
+  }
+
+  // Page and slot ids change on replacement. Check the ordered descriptors,
+  // then take the version from exactly the pages in this answer.
+  function returnedTag(pages, sent) {
+    if (!Array.isArray(pages) || pages.length !== sent.length) return null;
+    var version = pages.map(function (p, i) {
+      if (!p.page_id || p.name !== sent[i].name || p.slots.length !== sent[i].slots.length) throw new Error();
+      return [p.page_id, p.name, p.slots.map(function (s, j) {
+        var slot = sent[i].slots[j];
+        function ref(id) {
+          var candidate = s.candidates.find(function (c) { return c.section_num_id === id; });
+          return candidate ? candidate.section_id : boardSectionRef(id);
+        }
+        var actual = slotToPut({ kind: s.kind, section_ids: s.candidates.map(function (c) { return c.section_id; }),
+          allocations: s.allocations, rules: s.rules });
+        function normalize(key, value) { return key === 'section_id' || key === 'default_section_id' ? ref(value) : value; }
+        if (s.kind !== slot.kind || typeof s.slot_id !== 'number' || typeof s.slot_revision !== 'number' ||
+            JSON.stringify(actual, normalize) !== JSON.stringify(slot, normalize)) throw new Error();
+        return [s.slot_id, s.slot_revision];
+      })];
+    });
+    return crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(version))).then(function (bytes) {
+      return '"' + Array.from(new Uint8Array(bytes), function (n) { return n.toString(16).padStart(2, '0'); }).join('') + '"';
+    });
+  }
+  function stagePages(f, clear, onError, dialog) {
+    retryFocus = false;
+    if (f.pageRefusal) pageRefusal(f, null);
+    f.pendingPages = { clear: clear || !!(f.pendingPages && f.pendingPages.clear) };
+    if (dialog) {
+      var controls = dialog.querySelectorAll('button:enabled,input:enabled,select:enabled,textarea:enabled');
+      dialog.inert = true;
+      controls.forEach(function (control) { control.disabled = true; });
+      f.pendingPages.finishDialog = function (message, failure) {
+        dialog.inert = false;
+        controls.forEach(function (control) { control.disabled = false; });
+        delete f.pendingPages.finishDialog;
+        if (message) {
+          onError(message);
+          var line = dialog.querySelector('[data-ab-error],[data-ruled-error]');
+          if (failure && line) line.setAttribute('data-pages-refusal', failure);
+        } else if (dialog === abDialog) closeSharedAbEditor();
+        else closeSharedRuledEditor();
+      };
+    }
+    sendPages();
+  }
+  function pageBody(f) {
+    var body = { pages: funnelPagesToPut(f) };
+    if (f.pendingPages.clear && !funnelPlacementCount(f)) body.clear_all = true;
+    return JSON.stringify(body);
+  }
+  function sendPages() {
+    if (sendingPages) return;
+    var retry = !!heldPages;
+    if (!retry) {
+      var next = BOARD.funnels.find(function (f) { return f.pendingPages; });
+      if (!next) {
+        retryFocus = false;
+        pageNotice();
+        drawingPages = true;
+        Promise.resolve(reloadPage(true)).then(function () {
+          drawingPages = false;
+          resumeSections();
+        });
+        return;
+      }
+      heldPages = { funnel: next, tag: next.pages_tag, body: pageBody(next), pages: next.pages.slice(),
+        snapshot: JSON.parse(JSON.stringify(next.pages)),
+        url: API + '/variants/' + encodeURIComponent(next.active_variant_public_id) };
+    }
+    var request = heldPages, f = request.funnel;
+    sendingPages = true;
+    var saved = document.getElementById('lg-quote-ok');
+    if (saved && /^Saved[.]/.test(saved.textContent)) saved.hidden = true;
+    pageEpoch++;
+    pageNotice();
+    var headers = { 'content-type': 'application/json', 'Accept': 'application/json', 'If-Match': request.tag };
+    if (retry) headers['X-Board-Retry'] = '1';
+    function uncertain() {
+      placementFailures++;
+      suppressNextLibClick = false;
+      drawConfirmed();
+      BOARD.funnels.forEach(function (model) {
+        if (!model.pendingPages) return;
+        if (model.pendingPages.finishDialog) model.pendingPages.finishDialog();
+        drawDraft(model);
+      });
+      sendingPages = false;
+      pageNotice();
+      resumeSections();
+    }
+    saveFetch(request.url, { method: 'PUT', credentials: 'same-origin', headers: headers, body: request.body }).then(function (r) {
+      if (r.status >= 400 && r.status < 500) {
+        // The status alone confirms refusal, even if the body was cut off.
+        var conflict = r.status === 409 || r.status === 412;
+        var msg = conflict ? 'Changed in another window. Copy your change, reload, then save again.' : pageNotSaved;
+        var finishDialog = f.pendingPages.finishDialog;
+        retryFocus = false;
+        heldPages = null;
+        suppressNextLibClick = false;
+        placementFailures++;
+        var original = f.confirmed || readBoardBlob(dataEl).funnels.find(function (item) { return item.public_id === f.public_id; });
+        f.pages = JSON.parse(JSON.stringify(original.pages));
+        f.pages_tag = original.pages_tag;
+        if (finishDialog) finishDialog(msg, conflict ? null : placementFailures);
+        delete f.pendingPages;
+        drawConfirmed();
+        if (!f.confirmed) drawDraft(f);
+        sendingPages = false;
+        if (!finishDialog) {
+          if (conflict) showInlineErr(placementColumn(f), msg);
+          else {
+            clearInlineErrs();
+            var row = pageRefusal(f, placementFailures);
+            if (row && row.scrollIntoView) row.scrollIntoView({ block: 'nearest' });
+          }
+        }
+        // Another column may already have a draft waiting behind this retry.
+        if (BOARD.funnels.some(function (model) { return model.pendingPages; })) sendPages();
+        resumeSections();
+        return;
+      }
+      if (r.status !== 200) return uncertain();
+      return r.json().then(function (result) {
+        var tag = returnedTag(result.pages, JSON.parse(request.body).pages);
+        if (!tag) return uncertain();
+        return tag.then(function (value) {
+          pageEpoch++;
+          var changed = pageBody(f) !== request.body;
+          f.pages_tag = value;
+          // Keep the last confirmed baseline if a later write is refused
+          // before the panel has been refreshed.
+          f.confirmed = { pages: request.snapshot, pages_tag: value };
+          request.pages.forEach(function (page, i) {
+            page.page_id = result.pages[i].page_id;
+            page.saved_index = i;
+            request.snapshot[i].page_id = page.page_id;
+            request.snapshot[i].saved_index = i;
+            result.pages[i].slots.forEach(function (slot, j) {
+              request.snapshot[i].slots[j].slot_id = slot.slot_id;
+              if (!changed) page.slots[j].slot_id = slot.slot_id;
+            });
+          });
+          if (!changed) {
+            if (f.pendingPages.finishDialog) f.pendingPages.finishDialog();
+            delete f.pendingPages;
+          }
+          heldPages = null;
+          sendingPages = false;
+          sendPages();
+        });
+      });
+    }).catch(uncertain);
+  }
+  `;
+}
