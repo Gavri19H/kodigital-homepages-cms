@@ -18,9 +18,13 @@ export const ROWS_SHELL = String.raw`
     return { web: 'Web address', ga4_server: 'Google Analytics' }[choice.key] || choice.label;
   }
   (function () {
-    panel.classList.add('l11-rows');
+    panel.classList.add('l11-rows', 'one-card');
     [find('[data-l11-picker]'), find('[data-l11-editor]')].forEach(function (dialog) { dialog.parentNode.removeChild(dialog); });
-    var rows = find('[data-l11-list]');
+    var served = find('[data-l11-list]');
+    var rows = make('table', { 'data-l11-list': '', 'class': 'one-table', 'aria-label': 'Funnel connections' });
+    var heads = rows.appendChild(make('thead')).appendChild(make('tr'));
+    ['Name', 'Kind', 'State'].forEach(function (text) { heads.appendChild(make('th', { scope: 'col' }, text)); });
+    served.parentNode.replaceChild(rows, served);
     var box = make('div', { 'data-l11-editor': '', role: 'group', 'aria-label': 'Connection settings' });
     box.appendChild(make('div', { 'data-l11-fields': '' }));
     box.appendChild(make('p', { 'data-l11-editor-status': '', role: 'alert' }));
@@ -79,58 +83,63 @@ export const ROWS_LIST = String.raw`
     });
     return names;
   }
+  function lineOf(id) {
+    return Array.from(list.children).find(function (item) { return item.getAttribute('data-l11-card') === id; });
+  }
+  function stateOf(connector) {
+    if (connector.kind === 'app_account') {
+      // It sends with the key of the funnel's first product offer.
+      if (checkKeys && offerState === undefined) {
+        offerState = 'asked';
+        readOffer().then(function (found) { offerState = found.stored; }, function () { offerState = 'failed'; }).then(paintStates);
+      }
+      return offerState === true ? 'On' : offerState === false ? 'No key' : offerState === 'failed' ? 'Not checked' : '';
+    }
+    if (connector.kind === 'facebook' && !connector.facebook.browser && !connector.facebook.server) return 'Off';
+    var needed = neededKeys(connector);
+    if (!needed.length) return 'On';
+    var keys = keyNames.get(connector.id);
+    if (checkKeys && keys === undefined) {
+      keyNames.set(connector.id, 'asked');
+      listKeys(connector.id).then(function (rows) {
+        keyNames.set(connector.id, rows.map(function (row) { return row.name; }));
+      }).catch(function () { keyNames.set(connector.id, 'failed'); }).then(paintStates);
+    }
+    if (Array.isArray(keys)) return needed.some(function (name) { return keys.indexOf(name) < 0; }) ? 'No key' : 'On';
+    return keys === 'failed' ? 'Not checked' : '';
+  }
   function paintStates() {
-    area.connectors.forEach(function (connector) {
-      var line = Array.from(list.children).find(function (item) { return item.getAttribute('data-l11-card') === connector.id; });
+    area.connectors.concat(openNew || []).forEach(function (connector) {
+      var line = lineOf(connector.id);
       if (!line) return;
-      if (connector.kind === 'app_account') {
-        // It sends with the key of the funnel's first product offer.
-        if (checkKeys && offerState === undefined) {
-          offerState = 'asked';
-          readOffer().then(function (found) { offerState = found.stored; }, function () { offerState = 'failed'; }).then(paintStates);
-        }
-        var words = line.querySelector('[data-l11-state]');
-        words.textContent = offerState === true ? 'On' : offerState === false ? 'No key' : offerState === 'failed' ? 'Not checked' : '';
-        words.classList.toggle('is-on', offerState === true);
-        return;
-      }
-      if (connector.kind === 'facebook' && !connector.facebook.browser && !connector.facebook.server) {
-        line.querySelector('[data-l11-state]').textContent = ''; // it sends nothing
-        return;
-      }
-      var needed = neededKeys(connector);
-      var keys = keyNames.get(connector.id);
-      if (needed.length && checkKeys && keys === undefined) {
-        keyNames.set(connector.id, 'asked');
-        listKeys(connector.id).then(function (rows) {
-          keyNames.set(connector.id, rows.map(function (row) { return row.name; }));
-        }).catch(function () { keyNames.set(connector.id, 'failed'); }).then(paintStates);
-      }
       var state = line.querySelector('[data-l11-state]');
-      var missing = Array.isArray(keys) && needed.some(function (name) { return keys.indexOf(name) < 0; });
-      state.textContent = !needed.length || Array.isArray(keys) ? missing ? 'No key' : 'On' : keys === 'failed' ? 'Not checked' : '';
+      state.textContent = stateOf(connector);
       state.classList.toggle('is-on', state.textContent === 'On');
     });
   }
+  // One body per connection: its row and, open, a second one that holds the settings.
   function drawLine(connector) {
-    var line = make('div', { 'data-l11-card': connector.id });
-    var head = line.appendChild(make('button', { type: 'button', 'data-l11-edit': '', 'aria-expanded': String(connector.id === openId), title: connector.name }));
-    head.appendChild(make('strong', { 'data-l11-name': '' }, connector.name));
+    var open = connector.id === openId;
+    var line = make('tbody', { 'data-l11-card': connector.id });
+    var row = line.appendChild(make('tr'));
+    var head = row.appendChild(make('th', { scope: 'row' })).appendChild(make('button', { type: 'button', 'data-l11-edit': '', 'aria-expanded': String(open), title: connector.name }));
+    head.appendChild(make('span', { 'data-l11-name': '' }, connector.name));
     var kind = kindName(choiceFor(connector));
-    head.appendChild(make('span', { 'data-l11-kind': '' }, kind === connector.name ? '' : kind));
-    head.appendChild(make('span', { 'data-l11-state': '' }));
-    head.appendChild(make('i', { 'aria-hidden': 'true' }));
+    row.appendChild(make('td', { 'data-l11-kind': '' }, kind === connector.name ? '' : kind));
+    var last = row.appendChild(make('td'));
+    last.appendChild(make('span', { 'class': 'one-arrow', 'aria-hidden': 'true' }, open ? '\u25be' : '\u25b8'));
+    last.appendChild(make('span', { 'data-l11-state': '' }));
+    if (open) line.appendChild(make('tr')).appendChild(make('td', { colspan: '3' })).appendChild(editor);
     return list.appendChild(line);
   }
   function renderList() {
     // What is typed in the open line stays: its box is only carried over.
     var typing = document.activeElement;
     if (openId) list.parentNode.insertBefore(editor, list.nextSibling);
-    list.textContent = '';
-    area.connectors.concat(openNew || []).forEach(function (connector) {
-      var line = drawLine(connector);
-      if (connector.id === openId) line.appendChild(editor);
-    });
+    Array.from(list.tBodies).forEach(function (line) { line.remove(); });
+    var shown = area.connectors.concat(openNew || []);
+    list.tHead.hidden = !shown.length;
+    shown.forEach(drawLine);
     if (typing && editor.contains(typing)) typing.focus();
     paintStates();
   }
@@ -924,7 +933,7 @@ export const ROWS_EDIT = String.raw`
 
   // The keyboard goes on where the closed box stood.
   function backTo(id) {
-    var line = Array.from(list.children).find(function (item) { return item.getAttribute('data-l11-card') === id; });
+    var line = lineOf(id);
     (line ? line.querySelector('[data-l11-edit]') : find('[data-l11-add]')).focus({ preventScroll: true });
   }
   ['input', 'change'].forEach(function (type) {
@@ -946,6 +955,7 @@ export const ROWS_EDIT = String.raw`
       var choice = choices.find(function (item) { return item.key === control.getAttribute('data-l11-choice'); });
       var draft = Object.assign({ id: crypto.randomUUID(), name: kindName(choice), kind: choice.kind }, clone(choice.settings));
       freshKeys.set(draft.id, new Set());
+      keyNames.set(draft.id, []); // a new one has no key yet: nothing to ask the server
       if (choice.preset) draft.preset = choice.preset;
       closeDialog(picker);
       edit(draft, choice, true);
@@ -975,9 +985,10 @@ export const ROWS_EDIT = String.raw`
     });
   });
   list.addEventListener('click', function (event) {
-    var head = event.target.closest('[data-l11-edit]');
-    if (!head) return;
-    var id = head.parentNode.getAttribute('data-l11-card');
+    // Anywhere in the row; the open settings under it are not part of it.
+    var line = event.target.closest('[data-l11-card]');
+    if (!line || editor.contains(event.target)) return;
+    var id = line.getAttribute('data-l11-card');
     if (discards.has(id)) return;
     var same = id === openId;
     if (!picker.hidden) closeDialog(picker);
