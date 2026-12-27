@@ -14,9 +14,15 @@ function partsIn(nodes: unknown, base = "components"): { path: string; node: Row
 
 /** Which stored answer each sent one is: the same saved value. Answers that share a value (an empty one too) are told
  *  apart by their ID, then their label, then their order; each stored answer is taken once. An answer whose saved
- *  value changed is found by its label: one that had an ID comes first, so an emptied ID stays refused. */
+ *  value changed is found by its label: one that had an ID comes first, so an emptied ID stays refused.
+ *  When in doubt, an answer sent without an ID is the one whose ID is gone: those sent without one choose first, and
+ *  the stored ones are offered in this order: its ID is gone, it never had one, its ID is still there. */
 function storedAnswers(sent: unknown[], stored: unknown[]): Map<number, Row> {
-  const found = new Map<number, Row>(), left = new Set(stored.filter(isRow));
+  const rows = sent.flatMap((answer, i) => isRow(answer) ? [{ answer, i }] : []);
+  const choosing = [...rows.filter(row => idOf(row.answer) === ""), ...rows.filter(row => idOf(row.answer) !== "")];
+  const sentIds = new Set(rows.map(row => idOf(row.answer)));
+  const rank = (old: Row) => idOf(old) === "" ? 1 : sentIds.has(idOf(old)) ? 2 : 0;
+  const found = new Map<number, Row>(), left = new Set(stored.filter(isRow).sort((a, b) => rank(a) - rank(b)));
   const sameId = (a: Row, b: Row) => idOf(a) !== "" && idOf(a) === idOf(b);
   const sameLabel = (a: Row, b: Row) => text(a.label) === text(b.label);
   const sameValue = (a: Row, b: Row) => text(a.value) === text(b.value);
@@ -29,8 +35,8 @@ function storedAnswers(sent: unknown[], stored: unknown[]): Map<number, Row> {
     sameLabel,
   ];
   for (const fits of same) {
-    sent.forEach((answer, i) => {
-      if (!isRow(answer) || found.has(i)) return;
+    choosing.forEach(({ answer, i }) => {
+      if (found.has(i)) return;
       const before = [...left].find(old => fits(answer, old));
       if (!before) return;
       found.set(i, before);
