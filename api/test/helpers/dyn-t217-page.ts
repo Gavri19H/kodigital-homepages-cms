@@ -118,7 +118,7 @@ export async function spring(width: number, shot: Shot = nothing) {
       const p = await stage.open(width, width === 390 ? 844 : 900), w: Win = { p, puts: [], answers: [], lost: [] };
       await p.addInitScript(CUT);
       p.setDefaultTimeout(6000);
-      await p.route(u => u.pathname.startsWith(API + "/dyn/l11/"), async route => {
+      await p.route(u => u.pathname.startsWith(API + "/dyn/l11/") || /\/dyn\/[^/]+\/quotes\/[^/]+\/connectors\//.test(u.pathname), async route => {
         const r = route.request(), url = new URL(r.url()), own = url.pathname === path && r.method() === "PUT";
         const lose = r.method() !== "GET" && !/vault|preview|check/.test(url.pathname) ? w.lose : undefined;
         if (!own && !lose) return route.fallback();
