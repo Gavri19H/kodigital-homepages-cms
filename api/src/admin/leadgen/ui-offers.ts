@@ -1132,9 +1132,7 @@ const OFFER_MODAL_PRICE = `${REFUSED_BOX}${PRICE_BOX}
     var group = priceBox.closest('.form-group');
     var stopped = staticConditional.hidden ? null : refusedBox(group, {});
     if (!stopped) { return false; }
-    setFieldError('static_bid_value', stopped.message);
-    setTopError(stopped.message);
-    priceBox.focus({ preventScroll: true });
+    setTopError(stopped.message); setStatus('Validation failed');
     group.scrollIntoView({ block: 'center' });
     return true;
   }
