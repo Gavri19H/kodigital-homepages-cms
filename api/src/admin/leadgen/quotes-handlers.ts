@@ -1264,7 +1264,7 @@ export async function createQuoteRoutingRuleHandler(c: AdminContext): Promise<Re
     .run();
   if (added.meta.changes) await leadgenPublicChange(c.env, executionContext(c), { quoteIds: [quote.id], reason: "leadgen.routing-rule.create" });
   const row = await quoteRuleById(c.env.DB, quote.id, publicId);
-  if (!row) return c.json({ error: "Insert failed" }, 500);
+  if (!row) return c.json({ error: "Insert failed" }, added.meta.changes ? 500 : 409); // the id belongs to another quote
   return c.json(quoteRoutingRuleRowToApi(row), 201);
 }
 
@@ -1351,7 +1351,7 @@ export async function duplicateQuoteRoutingRuleHandler(c: AdminContext): Promise
     .run();
   if (added.meta.changes) await leadgenPublicChange(c.env, executionContext(c), { quoteIds: [src.quote_id], reason: "leadgen.routing-rule.duplicate" });
   const row = await quoteRuleById(c.env.DB, src.quote_id, publicId);
-  if (!row) return c.json({ error: "Duplicate failed" }, 500);
+  if (!row) return c.json({ error: "Duplicate failed" }, added.meta.changes ? 500 : 409); // the id belongs to another quote
   return c.json({ ...quoteRoutingRuleRowToApi(row), duplicated_from: src.public_id }, 201);
 }
 
