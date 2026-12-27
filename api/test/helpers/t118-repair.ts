@@ -1054,6 +1054,9 @@ export async function savedPart(page:Page,id:string,screen:string,probe=false,pi
       return errors;
     };
     const before=measure();
+    // The page's background once counted as a pinned bar and made the canvas twice as long as its page (27 Dec).
+    const page=doc.getElementById("lg-studio-canvas-render").getBoundingClientRect().bottom;
+    if (el.offsetHeight>1000 && el.offsetHeight>page+200) before.push("Canvas longer than its page "+JSON.stringify({id,canvas:el.offsetHeight,page:Math.round(page)}));
     const covered:string[]=[];
     if (!probe || !part) return {before,after:[],covered};
     if (pin) {
