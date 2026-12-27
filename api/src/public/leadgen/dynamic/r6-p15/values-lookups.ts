@@ -9,7 +9,7 @@ export const LOOKUP_EDITORS_SCRIPT = String.raw`
     var numericRound;
     var kinds = [arithmetic, ifElse];
     var selected, editingId, readLookup;
-    var catalog = { answer_words: 'Words for each answer', points_total: 'Total of points' };
+    var catalog = { answer_words: 'Words per answer', points_total: 'Total of points' };
 
     function showKind(kind) {
       selected = kind;
@@ -43,11 +43,13 @@ export const LOOKUP_EDITORS_SCRIPT = String.raw`
     // The stored keys are answer values, not the possibly translated display labels.
     // An untouched suggested answer has no row in the saved lookup.
     function mappingTable(parent, stored, choices, numeric) {
-      var table = add(parent, 'table');
+      var card = add(parent, 'div');
+      card.className = 'values-mapping';
+      var table = add(card, 'table');
       table.className = 'table';
       var title = numeric ? 'Points for each answer' : 'Answer → words shown';
       table.setAttribute('aria-label', title);
-      add(table, 'caption', title);
+
       var titles = add(table, 'tr');
       add(titles, 'th', 'Answer');
       add(titles, 'th', numeric ? 'Points' : 'Words shown');
@@ -83,7 +85,7 @@ export const LOOKUP_EDITORS_SCRIPT = String.raw`
       }
       Object.keys(stored).forEach(function (key) { row(key, true, byValue.has(key)); });
       byValue.forEach(function (_, key) { if (!Object.hasOwn(stored, key)) row(key, false, true); });
-      action(parent, '+ Add answer', function () { row('', false, false); rows[rows.length - 1].keyInput.focus(); });
+      action(card, '+ Add answer', function () { row('', false, false); rows[rows.length - 1].keyInput.focus(); }).className = 'values-add';
       return function () {
         var result = Object.create(null);
         for (var item of rows) {
@@ -101,12 +103,12 @@ export const LOOKUP_EDITORS_SCRIPT = String.raw`
 
     function wordsEditor(tree) {
       var heading = add(body, 'fieldset');
-      add(heading, 'legend', 'Words for each answer (when chosen)');
+
       var from = labelInput(heading, 'From', 'select');
       var ready = vars.data.ready.filter(function (item) {
         return item.valueType === 'text' && /^ready:(link_|ad_|click_)/.test(item.id);
       });
-      optionsFor(from, offered(tree ? [tree.args[0].var] : []).concat(ready), tree && tree.args[0].var, 'Choose an earlier answer or a word from the link');
+      optionsFor(from, offered(tree ? [tree.args[0].var] : []).concat(ready), tree && tree.args[0].var, 'Choose a value');
       var list = add(heading, 'div');
       var read = mappingTable(list, tree ? tree.lookup.words : {}, sectionChoices(from.value), false);
       from.addEventListener('change', function () {
@@ -146,6 +148,7 @@ export const LOOKUP_EDITORS_SCRIPT = String.raw`
         check.setAttribute('type', 'checkbox');
         check.setAttribute('data-p15-points-question', ref);
         add(label, 'span', source.label);
+        label.appendChild(check);
         check.checked = picked.indexOf(ref) !== -1;
         var holder = add(row, 'div');
         function table() {

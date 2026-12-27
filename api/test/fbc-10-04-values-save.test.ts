@@ -72,7 +72,7 @@ it("adds an open timer to the list and the same Save variables PUT", async () =>
   const added = timers.querySelector('[data-l1-row="timer:t5"]')!;
   expect(added.querySelector("[data-l1-example]")!.textContent).toBe("03:00");
   expect(editor.hidden).toBe(true);
-  expect(status.textContent).toBe("Saved");
+  expect(status.textContent).toBe("Saved.");
 });
 
 it.each([
@@ -133,7 +133,7 @@ it("preserves a reverted timer byte for byte even if its starting screen is no l
   click("Save variables");
   await vi.advanceTimersByTimeAsync(0);
   expect(putBodies()).toEqual([JSON.stringify({ ...settings, samples: { "answer:age": 36 } })]);
-  expect(status.textContent).toBe("Saved");
+  expect(status.textContent).toBe("Saved.");
 });
 
 it("keeps timer edits made during a PUT visibly unsaved and updates the same row on the next save", async () => {
@@ -162,5 +162,5 @@ it("keeps timer edits made during a PUT visibly unsaved and updates the same row
   const row = timers.querySelector('[data-l1-row="timer:t4"]')!;
   expect(row.querySelector("[data-l1-example]")!.textContent).toBe("01:07");
   expect(editor.hidden).toBe(true);
-  expect(status.textContent).toBe("Saved");
+  expect(status.textContent).toBe("Saved.");
 });

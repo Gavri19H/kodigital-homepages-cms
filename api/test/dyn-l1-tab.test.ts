@@ -274,8 +274,7 @@ it("creates t1 for the selected screen, validates duration, and edits, cancels a
   const screen = field(timer, "Starts when");
   expect(screen.querySelectorAll("option").map(el => [el.value, el.textContent]))
     .toEqual([["welcome", "Welcome first shows"], ["offer", screenLabel + " first shows"], [PRICE_LIST_START, PRICE_LIST_TRIGGER_LABEL]]);
-  // R4F MINOR-4: "Starts when" + each option reads as one alternative (a screen first shows, or a button applies a price list).
-  expect(PRICE_LIST_TRIGGER_LABEL).toBe("A button applies a price list (starts again on every tap)");
+  expect(PRICE_LIST_TRIGGER_LABEL).toBe("Price list opens");
   expect(screen.querySelector("details")).toBeNull();
   click(timer, "Save timer");
   field(timer, "Timer name").value = " Offer timer ";
@@ -341,6 +340,7 @@ it("hosts both picked-tree editors, restores rounding and saves a new calculatio
   const { root, vars, fetch, bodies } = await boot({ calcs: [rounded] }, { arith, ifelse });
   const editor = root.querySelector("[data-l1-calc-editor]")!;
   const body = editor.querySelector("[data-l1-calc-body]")!;
+  // Native script alone. T123 row 6 separately tests the mounted Variables table.
   const output = editor.querySelector("[data-l1-calc-example]")!;
   const name = field(editor, "Calculation name");
   const round = field(editor, "Round to");
@@ -425,7 +425,8 @@ it("validates an editor's stale pick against the id a new calculation will recei
   const editor = root.querySelector("[data-l1-calc-editor]")!;
   click(root, "New calculation");
   field(editor, "Calculation name").value = "Replacement";
-  arith.pick({ var: "calc:c5" });
+  // The removed number remains reserved, so the self-reference is now c7.
+  arith.pick({ var: "calc:c7" });
   click(row(root, "calc:c6"), "Remove");
   click(editor, "Save calculation");
   expect(status.textContent).toMatch(/itself|cycl/i);
@@ -433,10 +434,10 @@ it("validates an editor's stale pick against the id a new calculation will recei
   expect(vars.settings.calcs).toEqual([dependent]);
   arith.pick(weight);
   click(editor, "Save calculation");
-  expect(vars.settings.calcs).toEqual([dependent, { id: "c6", label: "Replacement", tree: weight }]);
+  expect(vars.settings.calcs).toEqual([dependent, { id: "c7", label: "Replacement", tree: weight }]);
 });
 
-it("sends the removal when a new timer takes the old timer's ID before Save variables", async () => {
+it("reserves a removed timer ID and sends the removal alongside the new timer", async () => {
   const { root, fetch, status } = await boot({ timers: [{ id: "t1", label: "Old timer", start: "welcome", seconds: 90 }] });
   click(row(root, "timer:t1"), "Remove");
   click(root, "New timer");
@@ -446,12 +447,16 @@ it("sends the removal when a new timer takes the old timer's ID before Save vari
   field(editor, "Seconds").value = "45";
   click(editor, "Save timer");
   const message = "Old timer is used in: Offer screen text";
-  fetch.mockResolvedValueOnce(Response.json({ issues: [{ message }] }, { status: 409 }));
+  fetch.mockResolvedValueOnce(Response.json({ issues: [{ path: "timer:t1", code: "variable_in_use", label: "Old timer", places: ["Offer screen text"], message }] }, { status: 409 }));
   click(root, "Save variables");
   await vi.advanceTimersByTimeAsync(0);
   const put = fetch.mock.calls.find(([, init]) => init.method === "PUT")![1];
   expect(new Headers(put.headers).get("X-L1-Removed-Variables")).toBe("timer:t1");
-  expect(status.textContent).toBe(message);
+  expect(JSON.parse(String(put.body)).timers).toEqual([{ id: "t2", label: "Replacement clock", start: "offer", seconds: 45 }]);
+  // The plain tab has no table restoration adapter. T123 P2 checks the named
+  // refusal and every place in the restored row with the adapter mounted.
+  expect(status.textContent).toBe("Remove uses first.");
+  expect(root.textContent).not.toContain(message);
 });
 
 it("keeps an unavailable calculation kind incomplete and cancellable", async () => {
@@ -494,24 +499,26 @@ it("updates an open editor from the draft samples and retains a saved precision 
   expect(vars.settings.calcs[0]!.tree).toEqual(weight);
 });
 
-it("PUTs the complete draft, lists each validation issue as text and can retry the save", async () => {
+it("PUTs the complete draft, shows one safe refusal for unrecognised issues and can retry the save", async () => {
   const { root, vars, status, bodies, fetch } = await boot();
   edit(field(root, "Sample value for Weight"), "71");
   click(root, "Save variables");
   await vi.advanceTimersByTimeAsync(0);
   expect(bodies("PUT")).toEqual([vars.settings]);
-  expect(status.textContent).toBe("Saved");
+  expect(status.textContent).toBe("Saved.");
   const issues = [{ message: "Use a shorter label." }, { message: "Choose a screen for <Offer>." }];
   fetch.mockResolvedValueOnce(Response.json({ issues }, { status: 400 }));
   edit(field(root, "Sample value for Note"), "Keep this draft");
   click(root, "Save variables");
   await vi.advanceTimersByTimeAsync(0);
-  expect(status.querySelectorAll("span").map(el => el.textContent)).toEqual(issues.map(issue => issue.message));
+  expect(status.textContent).toBe("Not saved. Try again.");
+  for (const issue of issues) expect(root.textContent).not.toContain(issue.message);
+  expect(field(root, "Sample value for Note").value).toBe("Keep this draft");
   expect(status.querySelector("offer")).toBeNull();
   click(root, "Save variables");
   await vi.advanceTimersByTimeAsync(0);
   expect(bodies("PUT").slice(1)).toEqual([vars.settings, vars.settings]);
-  expect(status.textContent).toBe("Saved");
+  expect(status.textContent).toBe("Saved.");
 });
 
 it("sends back the revision it read or last saved and shows the stale-save message on 409 (row 30)", async () => {
@@ -540,7 +547,7 @@ it("sends back the revision it read or last saved and shows the stale-save messa
   edit(field(root, "Sample value for Weight"), "81");
   click(root, "Save variables");
   await vi.advanceTimersByTimeAsync(0);
-  expect(status.textContent).toBe("Saved");
+  expect(status.textContent).toBe("Saved.");
   edit(field(root, "Sample value for Weight"), "82");
   click(root, "Save variables");
   await vi.advanceTimersByTimeAsync(0);
@@ -551,28 +558,30 @@ it("sends back the revision it read or last saved and shows the stale-save messa
   click(root, "Save variables");
   await vi.advanceTimersByTimeAsync(0);
   // contract C28, L10-02
-  expect(status.textContent).toBe("Someone else saved this funnel. Reload to see their changes.");
+  expect(status.textContent).toBe("Changed in another window. Copy your change, reload, then save again.");
   // A refused save keeps the revision it had; the operator must reload to move on.
   click(root, "Save variables");
   await vi.advanceTimersByTimeAsync(0);
   expect(sentRevisions()).toEqual(["r-read", "r-saved", "r-saved", "r-saved"]);
 
-  // Removal conflicts (409 with issues) still list their own messages.
+  // Without the recognised in-use code, a 409 issue must never expose its server text.
   fetch.mockResolvedValueOnce(Response.json({ issues: [{ message: "Used by a section." }] }, { status: 409 }));
   edit(field(root, "Sample value for Weight"), "84");
   click(root, "Save variables");
   await vi.advanceTimersByTimeAsync(0);
-  expect(status.textContent).toBe("Used by a section.");
+  expect(status.textContent).toBe("Not saved. Try again.");
+  expect(root.textContent).not.toContain("Used by a section.");
 });
 
-it("shows the server's own reason for every refused save, not somebody else's save (B5, S0 row 2870 (2))", async () => {
+it("uses the same local conflict line for a concurrent guarded write (B5, S0 row 2870 (2))", async () => {
   const { root, status, fetch } = await boot();
   const reason = "Variables changed during this save. Reload the Variables tab and try again.";
   fetch.mockResolvedValueOnce(Response.json({ error: reason }, { status: 409 }));
   edit(field(root, "Sample value for Weight"), "81");
   click(root, "Save variables");
   await vi.advanceTimersByTimeAsync(0);
-  expect(status.textContent).toBe(reason);
+  expect(status.textContent).toBe("Changed in another window. Copy your change, reload, then save again.");
+  expect(root.textContent).not.toContain(reason);
 });
 
 it("an older funnel in the way: the sentence, one button, and the typed timer stays in its fields (B5, S0 row 2870 (4))", async () => {
@@ -586,7 +595,8 @@ it("an older funnel in the way: the sentence, one button, and the typed timer st
   fetch.mockResolvedValueOnce(Response.json({ error, funnels: ["lgf_1"], how: "Use Move to the new engine", fix_url: "/admin/leadgen/quotes/q/edit" }, { status: 409 }));
   click(root, "Save variables");
   await vi.advanceTimersByTimeAsync(0);
-  expect(status.textContent).toBe(error + "Move to the new engine");
+  expect(status.textContent).toBe("Not saved. Move this funnel to the new engine first.Move to the new engine");
+  expect(root.textContent).not.toContain(error);
   const ways = status.querySelectorAll("[data-engine-way]");
   expect(ways.map(way => way.getAttribute("href"))).toEqual(["/admin/leadgen/quotes/q/edit"]);
   expect([timer.hidden, field(timer, "Timer name").value, field(timer, "Starts when").value, field(timer, "Seconds").value]).toEqual([false, "Harbour offer", "offer", "45"]);
@@ -594,7 +604,7 @@ it("an older funnel in the way: the sentence, one button, and the typed timer st
   click(root, "Save variables");
   await vi.advanceTimersByTimeAsync(0);
   expect(bodies("PUT").map(body => (body as L1Settings).timers.length)).toEqual([1, 1]);
-  expect(status.textContent).toBe("Saved");
+  expect(status.textContent).toBe("Saved.");
 });
 
 it("sends no revision when the read carried none (older server)", async () => {
@@ -617,9 +627,10 @@ it.each([200, 400])("preserves edits made while a save is in flight (HTTP %i)", 
   const result = responseStatus === 200 ? { settings: bodies("PUT")[0] } : { issues: [{ message: "Previous draft issue" }] };
   finish(Response.json(result, { status: responseStatus }));
   await vi.advanceTimersByTimeAsync(0);
-  expect(status.textContent).toBe("Unsaved changes");
+  expect(status.textContent).toBe(responseStatus === 200 ? "Unsaved changes" : "Not saved. Try again.");
+  expect(field(root, "Sample value for Weight").value).toBe("93");
   click(root, "Save variables");
   await vi.advanceTimersByTimeAsync(0);
   expect(bodies("PUT").map(body => body.samples["answer:weight"])).toEqual([81, 93]);
-  expect(status.textContent).toBe("Saved");
+  expect(status.textContent).toBe("Saved.");
 });

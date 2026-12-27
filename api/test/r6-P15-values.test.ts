@@ -50,6 +50,25 @@ function button(root: MiniNode, label: string) {
   expect(found, label).toBeDefined();
   return found!;
 }
+// The browser measures these choices and promotes a fitting list to a bar.
+// The miniature document has no layout, so address the native options too.
+function choose(root: MiniNode, label: string, verifyOnly = false) {
+  // Look up the current control again after change. Switching kind can
+  // replace the buttons, and the native script also keeps hidden buttons.
+  const list = () => root.querySelectorAll("select").find(e => e.querySelectorAll("option").some(o => o.textContent === label));
+  const select = list();
+  if (select) {
+    const value = select.querySelectorAll("option").find(o => o.textContent === label)!.value;
+    if (!verifyOnly) {
+      select.value = value;
+      select.fire("change");
+    }
+    expect(list()?.value, label).toBe(value);
+    return;
+  }
+  if (!verifyOnly) button(root, label).click();
+  expect(button(root, label).getAttribute("aria-pressed"), label).toBe("true");
+}
 function input(root: MiniNode, selector: string, value: string) {
   const el = root.querySelector(selector);
   expect(el, selector).toBeTruthy();
@@ -92,6 +111,13 @@ async function boot(db: ReturnType<typeof createDb>, base: L1Settings, opening: 
   function browserElement(element: MiniNode) {
     return Object.assign(element, {
       dispatchEvent: (event: Event) => element.fire(event.type),
+      before: (child: MiniNode) => (element.parentNode as any).insertBefore(child, element),
+      after: (child: MiniNode) => {
+        const parent = element.parentNode!;
+        const next = parent.childNodes[parent.childNodes.indexOf(element) + 1];
+        if (next) (parent as any).insertBefore(child, next);
+        else parent.appendChild(child);
+      },
       insertBefore(child: MiniNode, following: MiniNode) {
         child.parentNode?.removeChild(child);
         child.parentNode = element;
@@ -106,7 +132,7 @@ async function boot(db: ReturnType<typeof createDb>, base: L1Settings, opening: 
   const submitted: Promise<Response>[] = [];
   let firstRead: Promise<Response> | undefined;
   const fetch = (url: string, options: RequestInit = {}) => {
-    if (opening === "catalogue first" && options.method === "GET") {
+    if (opening === "catalogue first" && (options.method ?? "GET") === "GET") {
       if (url === "/api/admin/leadgen/dyn/l7/settings?quote=" + quoteId) return Promise.resolve(Response.json({
         rules: [{ popup: "sale", trigger: { kind: "timer_end", timer: "timer:t1" } },
           { popup: "other", trigger: { kind: "timer_end", timer: "timer:t2" } }],
@@ -120,7 +146,7 @@ async function boot(db: ReturnType<typeof createDb>, base: L1Settings, opening: 
     if (options.method === "PUT") {
       writes.push(String(options.body));
       submitted.push(response);
-    } else if (options.method === "GET" && url.startsWith("/api/admin/leadgen/dyn/l1/variables?")) {
+    } else if ((options.method ?? "GET") === "GET" && url.startsWith("/api/admin/leadgen/dyn/l1/variables?")) {
       firstRead = response;
     }
     return response;
@@ -189,9 +215,12 @@ async function boot(db: ReturnType<typeof createDb>, base: L1Settings, opening: 
     root.querySelector("[data-l1-save]")!.click();
     expect(submitted[next], "Changed draft issued its Variables PUT").toBeDefined();
     expect((await submitted[next]!).status).toBe(200);
-    await vi.waitFor(() => expect(root.querySelector("[data-l1-status]")!.textContent).toBe("Saved"), { timeout: 5000 });
+    await vi.waitFor(() => expect(root.querySelector("[data-l1-status]")!.textContent).toBe("Saved."), { timeout: 5000 });
   };
-  return { root, base, writes, read, save, rejects, row, document, window, starts: () => starts, edit: (ref: string) => button(row(ref), "Edit").click(),
+  return { root, base, writes, read, save, rejects, row, document, window, starts: () => starts, edit: (ref: string) => {
+    const head = row(ref).querySelector("[aria-expanded]")!;
+    if(head.getAttribute("aria-expanded")!=="true") head.click();
+  },
     data: window.__L1_VARS__.data as { screens: { public_id: string; name: string }[]; answers: { id: string }[] },
     stop: () => timers.forEach(clearTimeout) };
 }
@@ -199,14 +228,23 @@ async function boot(db: ReturnType<typeof createDb>, base: L1Settings, opening: 
 const withWords = (s: L1Settings) => { s.calcs.push({ id: wordId, label: "Goal words", tree: structuredClone(wordsTree) }); };
 describe.skipIf(!hasSqlite || !existsSync(new URL("leadgen_dyn_quote_settings.json", snapshot)))("walk-fit Values on the real Variables route", () => {
   it("shows uses of only the selected timer and clears them on New timer without writing", () => drive(async ui => {
-    ui.document.querySelector('[data-insp-tab-btn="Timer"]')!.click();
     ui.edit("timer:t1");
-    const uses = ui.document.querySelector('[data-insp-control="fn-values/timer/at-zero-set-where-it-lives-today-read-only-here"]')!;
-    await vi.waitFor(() => expect(uses.textContent).toMatch(/Selected promotion.*Monthly.*Half price/));
-    expect(uses.textContent).not.toContain("other");
-    ui.root.querySelector("[data-l1-new-timer]")!.click();
-    expect(uses.textContent).toContain("Save the new timer");
-    expect(uses.textContent).not.toContain("Selected promotion");
+    const uses = () => ui.root.querySelectorAll("summary").find(el=>el.textContent.trim()==="Uses")!.parentNode!;
+    const showUses=()=>{
+      const fold=uses();
+      fold.setAttribute("open","");
+      Object.assign(fold,{open:true});
+      fold.fire("toggle");
+    };
+    showUses();
+    await vi.waitFor(() => expect(uses().textContent).toMatch(/Selected promotion.*Monthly.*Half price/));
+    expect(uses().textContent).not.toContain("other");
+    const newButton = ui.root.querySelectorAll("button").find(el => /^\+\s*New$/.test(el.textContent.trim()));
+    if (newButton) newButton.click();
+    (ui.root.querySelectorAll("button").find(el => el.textContent.trim()==="Timer") ?? ui.root.querySelector("[data-l1-new-timer]"))!.click();
+    showUses();
+    expect(uses().textContent).toContain("Save the new timer");
+    expect(uses().textContent).not.toContain("Selected promotion");
     expect(ui.writes).toEqual([]);
     expect(ui.read()).toEqual(JSON.stringify(ui.base));
   }, undefined, "catalogue first"));
@@ -219,28 +257,31 @@ describe.skipIf(!hasSqlite || !existsSync(new URL("leadgen_dyn_quote_settings.js
       expect(ui.root.parentNode === home).toBe(true);
       templates.click();
     }
-    await vi.waitFor(() => expect(ui.root.closest("[data-insp-tab]")?.getAttribute("data-insp-tab")).toBe("Calculation"));
+    await vi.waitFor(() => expect(ui.root.closest("[data-insp-entry]")?.getAttribute("data-insp-entry")).toBe("fn-values"));
+    expect(ui.root.closest("[data-insp-entry]")!.querySelector('[data-insp-tab-btn="Timer"]')).toBeNull();
     expect(ui.window.location.hash).toBe("#tab=templates");
     ui.edit("calc:" + wordId);
     expect(ui.root.querySelector('[aria-label="When empty"]')?.value).toBe("your goal");
-    ui.document.querySelector('[data-insp-tab-btn="Timer"]')!.click();
-    expect(ui.root.closest("[data-insp-tab]")?.getAttribute("data-insp-tab")).toBe("Timer");
+    ui.edit("timer:t1");
+    expect(ui.root.closest("[data-insp-entry]")?.getAttribute("data-insp-entry")).toBe("fn-values");
+    expect(ui.row("timer:t1").querySelector("[aria-expanded]")!.getAttribute("aria-expanded")).toBe("true");
     native.click();
     expect(ui.root.parentNode === home).toBe(true);
     templates.click();
-    expect(ui.root.closest("[data-insp-tab]")?.getAttribute("data-insp-tab")).toBe("Timer");
+    expect(ui.root.closest("[data-insp-entry]")?.getAttribute("data-insp-entry")).toBe("fn-values");
+    expect(ui.row("timer:t1").querySelector("[aria-expanded]")!.getAttribute("aria-expanded")).toBe("true");
     expect(ui.starts()).toBe(1);
     expect(ui.writes).toEqual([]);
     expect(ui.read()).toBe(JSON.stringify(ui.base));
   }, withWords, opening));
   it("opening and confirming unchanged words or timer sends zero PUTs and preserves the exported D1 bytes", () => drive(async ui => {
     ui.edit("calc:" + wordId);
-    expect(ui.root.querySelector('[data-l1-kind="answer_words"]')?.getAttribute("aria-pressed")).toBe("true");
+    choose(ui.root,"Words per answer",true);
     expect(ui.root.querySelector('[aria-label="From"]')?.value).toBe(source);
     expect(ui.root.querySelector('[aria-label="When empty"]')?.value).toBe("your goal");
     ui.root.querySelector("[data-l1-save-calc]")!.click();
     ui.edit("timer:t1");
-    expect(ui.root.querySelector('[data-p15-outcome=""]')?.getAttribute("aria-pressed")).toBe("true");
+    choose(ui.root,"Nothing else",true);
     ui.root.querySelector("[data-l1-save-timer]")!.click();
     ui.root.querySelector("[data-l1-save]")!.click();
     await nextTurn();
@@ -280,7 +321,7 @@ describe.skipIf(!hasSqlite || !existsSync(new URL("leadgen_dyn_quote_settings.js
 
   it("picks the questions to total, saves their answer scores, and evaluates their stored choice values", () => drive(async ui => {
     ui.edit("calc:" + wordId);
-    button(ui.root, "Total of points").click();
+    choose(ui.root, "Total of points");
     const check = ui.root.querySelector('[data-p15-points-question="' + source + '"]')!;
     check.checked = true; check.fire("change");
     input(ui.root, '[data-p15-point="lose_10_20"]', "3.5");
@@ -297,9 +338,9 @@ describe.skipIf(!hasSqlite || !existsSync(new URL("leadgen_dyn_quote_settings.js
 
   it("converts the snapshot's rounded BMI into visitor words without nesting a number operation around text", () => drive(async ui => {
     ui.edit("calc:c1");
-    const pickWords = () => button(ui.root, "Words for each answer").click();
+    const pickWords = () => choose(ui.root, "Words per answer");
     pickWords();
-    button(ui.root, "Arithmetic").click();
+    choose(ui.root, "Arithmetic");
     expect(ui.root.querySelector('[aria-label="Round to"]')!.value).toBe("1");
     pickWords();
     input(ui.root, '[aria-label="From"]', source);
@@ -314,6 +355,7 @@ describe.skipIf(!hasSqlite || !existsSync(new URL("leadgen_dyn_quote_settings.js
   }));
 
   it.each(["calc:c1", "timer:t1"])("duplicates %s with a fresh ID and preserves every original entry", ref => drive(async ui => {
+    ui.edit(ref);
     button(ui.row(ref), "Duplicate").click();
     await ui.save();
     const stored = JSON.parse(ui.read()) as L1Settings;
@@ -333,21 +375,21 @@ describe.skipIf(!hasSqlite || !existsSync(new URL("leadgen_dyn_quote_settings.js
     const expected = structuredClone(ui.base);
     const target = ui.data.screens.find(screen => screen.public_id !== expected.timers[0]!.start)!;
     ui.edit("timer:t1");
-    button(ui.root, "Go to a screen").click();
+    choose(ui.root, "Go to a screen");
     input(ui.root, '[aria-label="Destination screen"]', target.public_id);
     await ui.save(); // The top-level save includes the open row.
     Object.assign(expected.timers[0]!, { at_zero: "go_screen", at_zero_screen: target.public_id });
     expect(JSON.parse(ui.read())).toEqual(expected);
     ui.edit("timer:t1");
     expect(ui.root.querySelector('[aria-label="Destination screen"]')?.value).toBe(target.public_id);
-    button(ui.root, "Hide timer parts").click();
+    choose(ui.root, "Hide timer parts");
     ui.root.querySelector("[data-l1-save-timer]")!.click();
     await ui.save();
     delete expected.timers[0]!.at_zero_screen;
     expected.timers[0]!.at_zero = "hide_parts";
     expect(JSON.parse(ui.read())).toEqual(expected);
     ui.edit("timer:t1");
-    button(ui.root, "Nothing else").click();
+    choose(ui.root, "Nothing else");
     await ui.save();
     expect(JSON.parse(ui.read())).toEqual(ui.base);
     expect(variablesArea.validate({ ...ui.base, timers: [{ ...ui.base.timers[0], at_zero: "go_screen" }] })).not.toEqual([]);

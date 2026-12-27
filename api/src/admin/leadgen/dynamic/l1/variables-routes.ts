@@ -37,19 +37,22 @@ function withQuote(handler: (c: AdminContext, id: number) => Promise<Response>) 
 }
 
 async function storedRow(db: D1Database, id: number) {
-  return db.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = ?")
-    .bind(id, variablesArea.area).first<{ json: string }>();
+  return db.prepare("SELECT json, updated_at FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = ?")
+    .bind(id, variablesArea.area).first<{ json: string; updated_at: string }>();
 }
 
-export async function variablesRevision(json: string | null | undefined): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(json ?? ""));
+export async function variablesRevision(json: string | null | undefined, stamp = ""): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(stamp + (json ?? "")));
   return Array.from(new Uint8Array(digest).subarray(0, 8), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
 async function getVariables(c: AdminContext, id: number): Promise<Response> {
   const { readVariableSamples } = await import("../../../../public/leadgen/dynamic/l1/samples");
-  // Older databases lack the settings table; readL1Settings already reads them as empty.
-  const [settings, row] = await Promise.all([readL1Settings(c.env.DB, id), storedRow(c.env.DB, id).catch(() => null)]);
+  // The draft and its revision must describe the same read.
+  const row = await storedRow(c.env.DB, id).catch(() => null);
+  const { parseJsonColumn } = await import("../../offers-handlers");
+  const raw = parseJsonColumn(row?.json ?? null);
+  const settings: L1Settings = variablesArea.validate(raw).length ? { v: 1, calcs: [], timers: [], samples: {} } : raw as L1Settings;
   const { sections, fields, hiddenRefs, samples, answers, answersByRef, ready, calculation } = await readVariableSamples(c.env.DB, id, settings, Date.now());
   if (c.req.query("answer_refs") === "1") {
     // A multi-choice answer is text; the Studio offers its list formats by this flag.
@@ -63,7 +66,7 @@ async function getVariables(c: AdminContext, id: number): Promise<Response> {
     calculationExamples: Object.fromEntries(settings.calcs.map(calc => [calc.id, calculation(calc.id).text])),
     screens: sections.map(({ public_id, section_name }) => ({ public_id, name: section_name })),
     rule_fields: [...publicFields, ...l1RuleFields(settings)],
-  }, 200, { [VARIABLES_REVISION_HEADER]: await variablesRevision(row?.json) });
+  }, 200, { [VARIABLES_REVISION_HEADER]: await variablesRevision(row?.json, row?.updated_at) });
 }
 
 function object(value: unknown): Record<string, unknown> | undefined {
@@ -264,7 +267,7 @@ async function checkRemovals(
     visit(calc.tree);
   }
   const issues = [...uses].map(([ref, places]) => ({
-    path: ref, code: "variable_in_use", message: `${removed.get(ref)} is used in: ${[...places].join(", ")}`,
+    path: ref, code: "variable_in_use", places: [...places], message: `${removed.get(ref)} is used in: ${[...places].join(", ")}`,
   }));
   return { issues, withheldSamples };
 }
@@ -294,9 +297,6 @@ async function putVariables(c: AdminContext, id: number): Promise<Response> {
   const db = c.env.DB;
   const row = await storedRow(db, id);
   const loaded = c.req.header(VARIABLES_REVISION_HEADER);
-  if (loaded !== undefined && loaded !== await variablesRevision(row?.json)) {
-    return c.json({ error: STALE_SAVE_MESSAGE }, 409);
-  }
   const { parseJsonColumn } = await import("../../offers-handlers");
   const saved = parseJsonColumn(row?.json ?? null);
   const previous: L1Settings = variablesArea.validate(saved).length ? { v: 1, calcs: [], timers: [], samples: {} } : saved as L1Settings;
@@ -305,7 +305,7 @@ async function putVariables(c: AdminContext, id: number): Promise<Response> {
   const removedInTab = new Set(c.req.header(REMOVED_VARIABLES_HEADER)?.split(","));
   const next = settings as L1Settings;
   const { issues: used, withheldSamples } = await checkRemovals(db, id, previous, next, removedInTab);
-  if (used.length) return c.json({ issues: used }, 409);
+
   let toStore = next;
   if (withheldSamples.size) {
     // Keep surviving keys in stored order so opening and saving yields the same JSON.
@@ -315,29 +315,39 @@ async function putVariables(c: AdminContext, id: number): Promise<Response> {
     if (issues.length) return c.json({ issues }, 400);
   }
   const json = JSON.stringify(toStore);
-  const conflict = () => c.json({ error: "Variables changed during this save. Reload the Variables tab and try again." }, 409);
   const unchanged = !row && !toStore.calcs.length && !toStore.timers.length && !Object.keys(toStore.samples).length;
+  if (!unchanged && row?.json !== json && loaded !== undefined) {
+    const current = await variablesRevision(row?.json, row?.updated_at);
+    if (loaded !== current) return c.json({ error: STALE_SAVE_MESSAGE }, 409);
+  }
+  if (used.length) return c.json({ issues: used }, 409);
+  const conflict = () => c.json({ error: "Variables changed during this save. Reload the Variables tab and try again." }, 409);
+  let stamp = row?.updated_at;
   if (unchanged) {
     // Saving the no-row default never creates a row: a stored area turns the
     // dynamic engine on for a live classic funnel. The revision stays the no-row one.
   } else if (row?.json === json) {
     // A concurrent edit during removal checks must still produce the guarded upsert's conflict.
-    if ((await storedRow(db, id))?.json !== json) return conflict();
+    const current = await storedRow(db, id);
+    if (current?.json !== json) return conflict();
+    stamp = current.updated_at;
   } else {
     if (withheldSamples.size && new TextEncoder().encode(json).byteLength > MAX_SETTINGS_BYTES) return tooLarge();
     // Slice 3.1d: a save that would switch a funnel's engine is refused.
     const { engineSwitchRefusal } = await import("../../../../public/leadgen/look/engine-guard");
     const refused = await engineSwitchRefusal(c.env, { quoteSettings: [{ quoteId: id, area: variablesArea.area, json }] });
     if (refused) return c.json(refused, 409);
+    // Guard against an older in-flight write even after a correction restores the original JSON.
+    stamp = new Date(Math.max(Date.now(), (Date.parse(stamp ?? "") || 0) + 1)).toISOString();
     const write = await db.prepare(`
-      INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, ?, ?)
-      ON CONFLICT(quote_id, area) DO UPDATE SET json = excluded.json, updated_at = datetime('now')
-      WHERE leadgen_dyn_quote_settings.json = ?
-    `).bind(id, variablesArea.area, json, row?.json ?? null).run();
+      INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json, updated_at) VALUES (?, ?, ?, ?)
+      ON CONFLICT(quote_id, area) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at
+      WHERE leadgen_dyn_quote_settings.json = ? AND leadgen_dyn_quote_settings.updated_at = ?
+    `).bind(id, variablesArea.area, json, stamp, row?.json ?? null, row?.updated_at ?? null).run();
     if (write.meta.changes === 0) return conflict();
     c.set("l1SavedQuoteId", id);
   }
-  return c.json({ settings }, 200, { [VARIABLES_REVISION_HEADER]: await variablesRevision(unchanged ? null : json) });
+  return c.json({ settings }, 200, { [VARIABLES_REVISION_HEADER]: await variablesRevision(unchanged ? null : json, stamp) });
 }
 
 async function example(c: AdminContext, id: number): Promise<Response> {
