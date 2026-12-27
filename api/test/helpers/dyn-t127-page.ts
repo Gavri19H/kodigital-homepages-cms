@@ -26,15 +26,18 @@ const EYES = String.raw`window.T127 = (() => {
   const place = () => mark("place", groups() ? content() : T().panel());
   const CTRL = "button, select, option, input, textarea, [role=radio], [role=tab], [role=option], svg, script, style, label:has(input[type=radio])";
   const root = () => document.querySelector("[data-t127=place]") && T().seen(document.querySelector("[data-t127=place]")) ? document.querySelector("[data-t127=place]") : place();
-  const folds = () => { let n = 0; const R = root(); if (!R) return 0; for (const s of R.querySelectorAll("details:not([open]) > summary")) if (T().seen(s) && !s.closest("[role=menu], .menu, .builder-menu") && T().text(s)) { s.click(); n++; }
-    for (const b of T().q("[aria-expanded=false]", R)) if (!b.matches("[aria-haspopup], select, input, summary") && T().text(b)) { b.click(); n++; } return n; };
+  const COLOURS = ["Brand", "Second brand", "Accent", "Success", "Error", "Page", "Card", "Soft fill", "Border", "Text", "Muted text", "Button", "Button text", "Second button"];
+  /** A colour box that isn't a list of the browser: it says the picked colour, and 14 names stand behind it. */
+  const tint = e => !e.matches("select, option") && e.matches("summary, button, [role=button], [role=combobox]") && (/^(follows|theme:)/i.test(T().text(e)) || !!e.closest("details") && e.matches("summary") && /muted text/i.test(e.parentElement.textContent) && !e.parentElement.querySelector("select, details") || !!e.getAttribute("aria-haspopup") && (COLOURS.includes(T().text(e)) || /^#[0-9a-f]{6}$/i.test(T().text(e))));
+  const folds = () => { let n = 0; const R = root(); if (!R) return 0; for (const s of R.querySelectorAll("details:not([open]) > summary")) if (T().seen(s) && !s.closest("[role=menu], .menu, .builder-menu") && T().text(s) && !tint(s)) { s.click(); n++; }
+    for (const b of T().q("[aria-expanded=false]", R)) if (!b.matches("[aria-haspopup], select, input, summary") && T().text(b) && !tint(b)) { b.click(); n++; } return n; };
   const nameOf = (e, R) => { const l = e.labels && e.labels[0]; if (l && T().own(l)) return T().own(l); const a = clean(e.getAttribute("aria-label")); for (let p = e; p && p !== R.parentElement; p = p.parentElement) { if (p !== e || e.matches("label, [role=switch]")) { const t = [p, ...p.querySelectorAll("*")].filter(x => (x === p && e.matches("[role=switch]") || !x.closest(CTRL) || x.closest(CTRL).contains(p)) && T().seen(x) && T().own(x) && !!(x.compareDocumentPosition(e) & 4 || x.contains(e) || e.contains(x) || e.matches("input[type=checkbox], [role=switch]"))).map(x => T().own(x)); if (t.length) return a && t.length > 1 ? a : t[t.length - 1]; } } return a || ""; };
   const act = new Map();
   /** Every control a person sees in the place: its kind, its name, its choices, the picked one. */
   const scan = () => { const R = root(); if (!R) return []; act.clear(); const all = [], count = {}, add = (kind, e, more) => { const name = nameOf(e, R).slice(0, 60), k = kind + "|" + name; count[k] = (count[k] || 0) + 1; const sig = k + "|" + count[k]; act.set(sig, more.els || [e]); all.push({ sig, kind, name, opts: more.opts || [], on: more.on ?? -1, value: more.value ?? "", type: e.type || "", top: Math.round(T().box(e).top), y: 0, fold: !!e.closest("details") }); };
-    const seen = e => T().seen(e) || [...(e.labels || [])].some(T().seen), done = new Set(), q = [...R.querySelectorAll("input, select, textarea, button, a[href], [role=switch], [role=radio], [aria-pressed], label:has(input[type=radio])")].filter(e => seen(e) && out(e) && !e.closest("[data-t125=canvas]") && !e.matches("[type=hidden], [type=file], [type=radio]"));
+    const seen = e => T().seen(e) || [...(e.labels || [])].some(T().seen), done = new Set(), q = [...R.querySelectorAll("input, select, textarea, button, summary, a[href], [role=switch], [role=radio], [aria-pressed], label:has(input[type=radio])")].filter(e => seen(e) && out(e) && !e.closest("[data-t125=canvas]") && !e.matches("[type=hidden], [type=file], [type=radio]"));
     for (const e of q) { if (done.has(e)) continue;
-      if (e.matches("[role=tab]")) continue;
+      if (tint(e)) { add("colour", e, { opts: COLOURS, value: T().text(e) }); continue; } if (e.matches("[role=tab], summary") || e.closest("details:not([open])") && !e.matches("summary")) continue;
       if (e.matches("input[type=checkbox], [role=switch]")) add("switch", e, { on: e.checked === true || e.getAttribute("aria-checked") === "true" ? 1 : 0 });
       else if (e.matches("[aria-pressed], [role=radio], label")) { const g = e.closest("[role=radiogroup], [role=group], fieldset") || e.parentElement, els = q.filter(x => x.matches("[aria-pressed], [role=radio], label:has(input[type=radio])") && (x.closest("[role=radiogroup], [role=group], fieldset") || x.parentElement) === g); els.forEach(x => done.add(x)); add("choice", g, { els, opts: els.map(x => T().spoken(x)), on: els.findIndex(x => x.getAttribute("aria-pressed") === "true" || x.getAttribute("aria-checked") === "true" || !!x.querySelector("input:checked")) }); }
       else if (e.matches("select")) { const o = [...e.options].filter(x => !x.hidden && !x.disabled); add(o.some(x => /muted text/i.test(x.text)) ? "colour" : "list", e, { opts: o.map(x => clean(x.text)), on: o.indexOf(e.selectedOptions[0]), value: e.value }); }
@@ -42,18 +45,19 @@ const EYES = String.raw`window.T127 = (() => {
       else { const n = T().spoken(e); if (!n) continue; const k = "button|" + n; count[k] = (count[k] || 0) + 1; act.set(k + "|" + count[k], [e]); all.push({ sig: k + "|" + count[k], kind: "button", name: n, opts: [], on: -1, value: "", type: e.getAttribute("aria-haspopup") || "", top: Math.round(T().box(e).top), fold: !!e.closest("details") }); } }
     return all; };
   const at = (sig, i) => { const e = act.get(sig)?.[i || 0]; return T().hit(e && e.isConnected ? e : null); };
-  return { groups, content, place, root, folds, scan, at, mark, nameOf };
+  return { COLOURS, tint, groups, content, place, root, folds, scan, at, mark, nameOf };
 })();`;
 
-export interface World extends W125 { busy: number; asked: string[] }
+export interface World extends W125 { busy: number; asked: string[]; last?: Record<string, string>; answers: { path: string; status: number; text: string }[] }
 export interface Control { sig: string; kind: "switch" | "choice" | "list" | "colour" | "text" | "number" | "spot" | "button"; name: string; opts: string[]; on: number; value: string; type: string; top: number; fold: boolean }
 export interface Found { place: string; kind: Control["kind"]; name: string; open: boolean; opts: string[]; /** stored path: the values it took */ paths: Record<string, string[]>; refused?: string; error?: string }
 
 export async function startWorld(width: number, o = {}): Promise<World> {
-  const w = await t125Start(width, o) as World, { page } = w; w.busy = 0;
+  const w = await t125Start(width, o) as World, { page } = w; w.busy = 0; w.answers = [];
   w.kit.database.prepare("INSERT INTO pages (slug, title, content_json, status, site_id, page_type) VALUES ('terms', 'Terms', '{}', 'published', 'sample', 'terms')").run();
   const counts = r => r.method() !== "GET" && /\/api\//.test(r.url()) && !/preview/.test(r.url());
   page.on("request", r => { if (counts(r)) w.busy++; }); for (const e of ["requestfinished", "requestfailed"]) page.on(e, r => { if (counts(r)) w.busy--; });
+  page.on("response", async r => { if (counts(r.request())) { const a = { path: new URL(r.url()).pathname, status: r.status(), text: "" }; w.answers.push(a); if (a.status >= 400) a.text = await r.text().catch(() => ""); } });
   await page.addInitScript(EYES); return w;
 }
 export async function inWorld(width: number, o: object, run: (w: World, page: Page) => Promise<void>) { const w = await startWorld(width, o); try { await enter(w); await run(w, w.page); } finally { await w.close(); } }
@@ -63,7 +67,7 @@ export async function openSettings(w: World) { const { page } = w; if (await js(
 export async function openLayout(w: World) { const { page } = w; if (!await js(page, "!!T127.groups()")) return; await hit(page, `T125.press("Layout")[0]`, "Layout"); await until(page, () => js<boolean>(page, "!!T125.list()"), Boolean, 6000); }
 export async function openGroup(w: World, group: string, part = ""): Promise<boolean> {
   const { page } = w; await openSettings(w); await hit(page, `T125.press(${JSON.stringify(group)}, T127.groups())[0]`, group); await js(page, "T127.place()");
-  if (part) { const there = `T125.press(${JSON.stringify(part)}).filter(e => !e.matches("[aria-pressed]") && !e.closest("[data-t125=bar], [role=menu], dialog") && T125.box(e).top >= T125.box(T127.groups()).top - 2)[0]`; if (!await js<boolean>(page, `!!${there}`)) return false; await hit(page, there, part); }
+  if (part) { const there = `T125.press(${JSON.stringify(part)}).filter(e => !e.matches("[aria-pressed]") && !e.closest("[data-t125=bar], [role=menu], dialog") && T125.box(e).top >= T125.box(T127.groups()).top - 2)[0]`; if (!await js<boolean>(page, `!!${there}`)) { await js(page, "T127.place()"); return false; } await hit(page, there, part); }
   await page.waitForTimeout(150); await js(page, "T127.place()"); return true;
 }
 /** Every place that holds settings: "Layout Logo", "Settings Page frame / Footer". False: the new page has no such part any more. */
@@ -93,14 +97,19 @@ export async function save(w: World) {
 }
 /** What one act changes: [paths that are stored now, or what a refused Save wanted]. */
 async function change(w: World, act: () => Promise<unknown>): Promise<{ now: Record<string, string>; keys: string[]; refused?: string }> {
-  const was = stored(w), from = w.writes.length; await act(); await w.page.waitForTimeout(60); await save(w); const now = stored(w), keys = diff(was, now); if (keys.length) return { now, keys };
-  const want = asked(w, from), k = Object.keys(want).filter(x => was[x] !== want[x]); return { now: want, keys: k, ...(k.length && { refused: "not stored" }) };
+  const was = w.last ?? stored(w), from = w.writes.length, said = w.answers.length; await act(); await w.page.waitForTimeout(60); await save(w);
+  const no = w.answers.slice(said).find(a => a.status >= 400), now = no ? { ...was, ...asked(w, from) } : stored(w); w.last = now; return { now, keys: diff(was, now), ...(no && { refused: `${no.status} ${no.text.slice(0, 160)}` }) };
 }
 
 // ---- a walk through one place ----
 const typed = (c: Control, n: number) => /\{n\}|countdown/i.test(c.name) || /\{n\}/.test(c.value) ? `Zed ${n} in {n}` : c.type === "url" || /address|url|link$|goes to|href/i.test(c.name) ? "/terms" + (n > 1 ? "?" + n : "") : /phone number|^phone$|^number$|\btel\b/i.test(c.name) ? "202555012" + n : /pages|screens/i.test(c.name) && !/name/i.test(c.name) ? String(n) : "Zed " + n;
-export async function press(w: World, c: Pick<Control, "sig">, i = 0) { if (!await js<boolean>(w.page, `(T127.scan(), T127.at(${JSON.stringify(c.sig)}, ${i}))`)) throw new Error("gone: " + c.sig); const at = w.page.locator("[data-t125-hit]"); await at.click({ timeout: 2500 }).catch(() => at.evaluate("e => (e.labels?.[0] ?? e).click()")); }
-export async function put(w: World, c: Pick<Control, "sig">, value: string | number) { if (!await js<boolean>(w.page, `(T127.scan(), T127.at(${JSON.stringify(c.sig)}))`)) throw new Error("gone: " + c.sig); const at = w.page.locator("[data-t125-hit]"); if (typeof value === "number") { const v = await at.evaluate(`(e, i) => [...e.options].filter(x => !x.hidden && !x.disabled)[i].value`.replace("(e, i)", "e").replace("[i]", `[${value}]`)); await at.selectOption(String(v), { timeout: 2500 }); } else { await at.fill(value, { timeout: 2500 }); await at.evaluate("e => e.blur()"); } }
+export async function press(w: World, c: Pick<Control, "sig">, i = 0) { if (!await js<boolean>(w.page, `(T127.scan(), T127.at(${JSON.stringify(c.sig)}, ${i}))`)) throw new Error("gone: " + c.sig); const at = w.page.locator("[data-t125-hit]"); await at.click({ timeout: 2500 }).catch(() => js(w.page, "(e => (e.labels?.[0] ?? e).click())(document.querySelector('[data-t125-hit]'))")); }
+export async function put(w: World, c: Pick<Control, "sig">, value: string | number) {
+  const { page } = w, at = page.locator("[data-t125-hit]"); if (!await js<boolean>(page, `(T127.scan(), T127.at(${JSON.stringify(c.sig)}))`)) throw new Error("gone: " + c.sig);
+  if (typeof value === "string") { await at.fill(value, { timeout: 2500 }); await at.blur(); return; }
+  const v = await js<string | null>(page, `(e => e.matches("select") ? [...e.options].filter(x => !x.hidden && !x.disabled)[${value}].value : null)(document.querySelector("[data-t125-hit]"))`); if (v !== null) return void await at.selectOption(v, { timeout: 2500 });
+  await at.click({ timeout: 2500 }); await page.waitForTimeout(200); const name = await js<string>(page, `T127.COLOURS[${value}]`); await hit(page, `T125.press(${JSON.stringify(name)}).filter(e => !e.matches("[data-t125-hit]")).pop()`, "the colour " + name);
+}
 
 /** Uses every control of the place once, each choice of each, one Save after each, and says what was stored.
  *  A setting that only shows under a condition is met right after the choice that shows it. */
@@ -111,12 +120,13 @@ export async function walk(w: World, place: string, skip: RegExp = /^$/): Promis
   const use = async (c: Control, deep: number): Promise<void> => {
     if (met.has(c.sig)) return; met.add(c.sig); const f: Found = { place, kind: c.kind, name: c.name, open: fresh.has(c.sig), opts: c.opts, paths: {} }; out.push(f); if (skip.test(c.name)) return;
     const did = async (act: () => Promise<unknown>) => { try { const r = await change(w, act); if (r.refused) f.refused = r.refused; for (const k of r.keys) { const all = f.paths[k] ??= []; if (!all.includes(r.now[k] ?? "-")) all.push(r.now[k] ?? "-"); } } catch (e) { f.error = (e as Error).message.split("\n")[0]!.slice(0, 160); } };
+    const back = async (act: () => Promise<unknown>) => { if (f.refused) try { await change(w, act); } catch { /* it is gone again */ } };
     const more = async () => { if (deep < 4) for (const n of await look()) if (!met.has(n.sig)) await use(n, deep + 1); };
-    if (c.kind === "button") { if (/^\+|^add\b/i.test(c.name) && !/theme/i.test(c.name)) { await did(() => press(w, c)); await more(); } return; }
+    if (c.kind === "button") { if (/^\+|^add\b/i.test(c.name) && !/theme|variable/i.test(c.name)) { await did(() => press(w, c)); await more(); } return; }
     if (c.kind === "switch") { await did(() => press(w, c)); if (c.on) { await did(() => press(w, c)); } await more(); if (!c.on) await did(() => press(w, c)); if (!c.on) await press(w, c).catch(() => {}); }
     else if (c.kind === "choice" || c.kind === "list") { const act = (i: number) => c.kind === "list" ? put(w, c, i) : press(w, c, i); for (let i = 0; i < c.opts.length; i++) if (i !== c.on) { await did(() => act(i)); await more(); } if (c.on >= 0 && c.opts.length > 1) await did(() => act(c.on)); }
     else if (c.kind === "colour") { const i = c.opts.findIndex((o, i) => i !== c.on && /^success$/i.test(o)); await did(() => put(w, c, i < 0 ? c.opts.length - 1 : i)); await more(); }
-    else if (c.kind === "text" || c.kind === "number") for (const n of [1, 2]) await did(() => put(w, c, c.kind === "number" ? String(Math.max(1, Number(c.value) || 3) + n) : /^#[0-9a-f]{6}$/i.test(c.value) ? "#12345" + n : typed(c, n)));
+    else if (c.kind === "text" || c.kind === "number") for (const n of [1, 2]) await did(() => put(w, c, c.kind === "number" ? String(Math.max(1, Number(c.value) || 3) + n) : /^#[0-9a-f]{6}$/i.test(c.value) ? "#12345" + n : typed(c, n))).then(() => n > 1 ? back(() => put(w, c, c.value)) : undefined);
   };
   for (const c of await look()) { await use(c, 0); if (first && out.some(f => Object.keys(f.paths).length)) { first = false; if (out.length < 4) { met.delete(out[0]!.name); out[0]!.paths = Object.fromEntries(Object.entries(out[0]!.paths).filter(([, v]) => v.length > 1)); } } }
   note(place, page, out); return out;
