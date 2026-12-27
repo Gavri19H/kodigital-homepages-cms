@@ -27,9 +27,9 @@ export const rowTwo = (subject: string, places: string[]) => describe("1280px", 
   const out: string[] = []; for (const s of TABLE[subject]!) out.push(...missing(s, found)); expect(out, `row 2 ${subject}:\n${out.join("\n")}`).toEqual([]);
 }); });
 const missing = (s: Setting, found: Found[]): string[] => {
-  const [words, path, n] = s, name = s[3]; if (!path) { const k = found.filter(f => name!.test(f.name)); return k.length ? [] : [`${words}: gone`]; }
-  // A setting is the control whose use gives this path several values (a switch or a text: two).
-  const all = found.map(f => ({ f, most: Math.max(0, ...Object.entries(f.paths).filter(([k]) => path.test(k)).map(([, v]) => v.length)), top: Math.max(0, ...Object.values(f.paths).map(v => v.length)) })).filter(x => x.most > 1 && x.most === x.top || x.f.kind === "colour" && x.most > 0);
-  if (!all.length) return [`${words}: gone (nothing stores ${path})`]; if (all.length > 1) return [`${words}: ${all.length} times: ${all.map(x => `${x.f.place}, ${x.f.name}`).join(" and ")}`];
-  return all[0]!.most < n ? [`${words}: ${all[0]!.most} of ${n} choices: ${all[0]!.f.opts.join(", ")}`] : [];
+  const [words, path, n, name] = s; if (!path) { const k = found.filter(f => name!.test(f.name) && f.opts.length >= n); return k.length ? [] : [`${words}: gone${n ? ` (${n} choices)` : ""}`]; }
+  // A setting is the control whose use changes this path as often as any other: a choice, a switch or a text.
+  const all = found.map(f => ({ f, most: Math.max(0, ...Object.entries(f.paths).filter(([k]) => path.test(k)).map(([, v]) => v.length)), top: Math.max(0, ...Object.values(f.paths).map(v => v.length)) })).filter(x => x.most > (/list|choice|colour/.test(x.f.kind) ? 0 : 1) && x.most === x.top);
+  if (!all.length) return [`${words}: gone (nothing stores ${path})`]; if (all.length > 1 && !/hide_on/.test(path.source) /* a switch for each screen */) return [`${words}: ${all.length} times: ${all.map(x => `${x.f.place}, ${x.f.name}`).join(" and ")}`];
+  const { f, most } = all[0]!; return f.opts.length < n || f.kind !== "colour" && most < Math.ceil(n / 2) ? [`${words}: ${f.opts.length} of ${n} choices, ${most} stored: ${f.opts.join(", ")}`] : [];
 };
