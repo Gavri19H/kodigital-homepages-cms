@@ -255,10 +255,10 @@ describe("C4 tick box", () => {
 
   const dialogOf = (html: string) => html.slice(html.indexOf('data-funnel-settings role="dialog"'));
 
-  it("renders the box unticked by default, with the exact label and help line, right after the pixel group", async () => {
+  it("renders the switch off by default, with its words, after the pixel ID (T133)", async () => {
     const dialog = dialogOf(await page(db, editorPath));
-    const box = '<div class="form-group"><label class="lg-check"><input type="checkbox" id="lg-show-prior-answers" /> Show earlier answers in later boxes</label><p class="form-help">Later boxes show the visitor\'s earlier answers, and ZIP parts fill the questions they pick.</p></div>';
-    expect(dialog).toContain(box);
+    expect(dialog).toMatch(/<label[^>]*>(?:(?!<\/label>).)*Show earlier answers(?:(?!<\/label>).)*<\/label>/s);
+    expect(dialog).toMatch(/<input type="checkbox"[^>]*id="lg-show-prior-answers"[^>]*>/); expect(dialog).not.toMatch(/id="lg-show-prior-answers"[^>]*checked/);
     expect(dialog.indexOf("lg-funnel-meta-pixel")).toBeLessThan(dialog.indexOf("lg-show-prior-answers"));
     expect(dialog.indexOf("lg-show-prior-answers")).toBeLessThan(dialog.indexOf("data-funnel-settings-close"));
   });

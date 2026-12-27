@@ -381,13 +381,12 @@ describeDb("P3b Funnel settings relocation — kebab dialog (§8.2, conductor ru
     html = await (await admin.request(`/admin/leadgen/quotes/${quote.public_id}/edit`, {}, env)).text();
   });
 
-  it("the funnel kebab lists a 'Funnel settings' item", () => {
+  it("the funnel kebab lists a 'Settings' item", () => {
     const menuStart = html.indexOf('data-board-menu="funnel"');
     expect(menuStart).toBeGreaterThan(-1);
     // scoped to the funnel board menu (not the shared-chip / funnel-chip / page menus)
-    const menuSlice = html.slice(menuStart, menuStart + 1000);
-    expect(menuSlice).toContain('data-menu-action="funnel-settings"');
-    expect(menuSlice).toContain("Funnel settings");
+    const menuSlice = html.slice(menuStart, menuStart + 2000); // T133: eleven lines
+    expect(menuSlice).toMatch(/data-menu-action="funnel-settings"[^>]*>Settings</);
     // the pre-existing funnel actions remain (relocation is ADDITIVE)
     expect(menuSlice).toContain('data-menu-action="duplicate"');
     expect(menuSlice).toContain('data-menu-action="delete"');
@@ -417,7 +416,7 @@ describeDb("P3b Funnel settings relocation — kebab dialog (§8.2, conductor ru
     // 6) per-variant auction picker — present with its "— none —" current value
     const aucIdx = html.indexOf('id="lg-auction-id"');
     expect(aucIdx).toBeGreaterThan(-1);
-    expect(html.slice(aucIdx, aucIdx + 220)).toContain("none");
+    expect(html.slice(aucIdx, aucIdx + 220)).toContain("No auction");
   });
 
   it("the board data blob carries per-funnel settings for client re-population", () => {

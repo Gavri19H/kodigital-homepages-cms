@@ -93,7 +93,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     const id = extra.id ?? (db.prepare("SELECT id FROM leadgen_funnels WHERE funnel_name = 'Second way'").get() as { id: number }).id;
     db.prepare("INSERT INTO leadgen_funnel_ab_tests (public_id, funnel_id, name, status) VALUES ('lgx_t', ?, 'Two headlines', 'running')").run(id);
     await open(`/admin/leadgen/quotes/${quote.public_id}/edit`);
-    for (const [name, reason] of [["Second way", "its A/B test 'Two headlines' is running. Stop the test first."], ["Harbour funnel", "it is the default funnel."]] as const) {
+    for (const [name, reason] of [["Second way", "Stop its A/B test first."], ["Harbour funnel", "Make another funnel the default first."]] as const) {
       await press(name);
       await guard().getByRole("button", { name: "Delete for good" }).click();
       await expect.poll(() => guard().innerText()).toContain(reason);
@@ -141,7 +141,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await open(`/admin/leadgen/quotes/${quote.public_id}/edit`);
     await press("Second way");
     await guard().waitFor();
-    expect(await guard().innerText()).toContain("Switched-off rules that send visitors here stay, but then lead to no funnel: “Evening visitors”.");
+    expect(await guard().innerText()).toContain("Switched-off rules left without a funnel:"); expect((await guard().innerText()).replace(/\s+/g, " ")).toContain("“Evening visitors”.");
     await context.route("**/api/admin/leadgen/funnels/*", route => route.request().method() === "DELETE" ? route.abort() : route.fallback());
     await guard().getByRole("button", { name: "Delete for good" }).click();
     await page.getByText("No answer from the server. Reload the page to see whether “Second way” is still there.").waitFor();

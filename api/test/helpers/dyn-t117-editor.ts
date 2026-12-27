@@ -238,7 +238,9 @@ export async function closePreview(page: Page): Promise<void> {
 export const see = async (page: Page, re: RegExp): Promise<boolean> => (await page.evaluate("T117.words()") as string[]).some(t => re.test(t)) || await page.evaluate(`[...document.querySelectorAll("select, input")].some(e => T117.seen(e) && new RegExp(${JSON.stringify(re.source)}).test(e.getAttribute("aria-label") || ""))`);
 export const all = async (page: Page): Promise<string> => (await page.evaluate("T117.words()") as string[]).join(" | ");
 export async function field(page: Page, word: string) {
-  for (let i = 0; i < 25 && !await page.evaluate(`T117.fields(${JSON.stringify(word)})`); i++) await page.waitForTimeout(200);
+  for (let i = 0; i < 25 && !await page.evaluate(`T117.fields(${JSON.stringify(word)})`); i++) {
+    // T133: the rare settings of a funnel stand in folds; a person opens them.
+    for (const fold of await page.locator("[data-fs-fold]:not([open]) > summary:visible").all()) await fold.click(); await page.waitForTimeout(200); }
   if (!await page.evaluate(`T117.fields(${JSON.stringify(word)})`)) throw new Error(`no field ${word}; the page says ${(await all(page)).slice(0, 900)}`);
   return page.locator(`[data-t117-field="${word}"]`);
 }
