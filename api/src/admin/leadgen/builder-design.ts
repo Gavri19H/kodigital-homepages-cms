@@ -82,7 +82,7 @@ body:has([data-builder-studio])>#lg-dyn-var-picker select{margin-top:3px;appeara
   background-position:calc(100% - 12px) 50%,calc(100% - 8px) 50%;background-repeat:no-repeat;background-size:4px 4px;padding-right:24px;text-overflow:ellipsis}
 body:has([data-builder-studio])>#lg-dyn-var-picker :focus-visible{outline:2px solid var(--a-navy);outline-offset:-2px}
 body:has([data-builder-studio])>#lg-dyn-var-picker p{font-size:11.5px}
-body:has([data-builder-studio])>#lg-dyn-var-picker :is(p[role=alert],[data-sample-error]:not([hidden])){display:block;color:#C0392B;font-weight:600}
+body:has([data-builder-studio])>#lg-dyn-var-picker :is(p[role=alert],[data-sample-error]:not([hidden])){display:block;margin:4px 0 0;color:#C0392B;font:600 11.5px/1.45 var(--a-font)}
 body:has([data-builder-studio])>#lg-dyn-var-picker [data-dyn-var-preview]{margin-top:10px;font:400 11.5px/1.45 var(--a-font)}
 body:has([data-builder-studio])>#lg-dyn-var-picker [data-dyn-var-preview] :is(strong,label,div:has(>output)){margin:0;font:600 10.5px/1.45 var(--a-font);color:var(--a-muted)}
 body:has([data-builder-studio])>#lg-dyn-var-picker [data-dyn-var-preview] output{font:400 11.5px/1.45 var(--a-font);color:var(--a-ink)}
