@@ -20,7 +20,7 @@ function ruleView(rule: any, chips: string[], place: any, data: any, state: any)
   const byId = function (list: any[], id: any) { return list.filter(function (item) { return item.id === id; })[0]; };
   const has = function (list: any, id: any) { return !!list && list.indexOf(id) >= 0; };
   const always = chips.length === 1 && chips[0] === "Always";
-  const when = chips.join(rule.match_mode === "any" ? " or " : " and ").replace(/( is| is not) (?= or | and |\)|$)/g, "$1 empty");
+  const when = chips.join(rule.match_mode === "any" ? " or " : " and ").replace(/( is| is not) (?= or | and |\)|$)/g, "$1 \u2026");
   const acts: string[] = [];
   const target = rule.target_funnel_id == null ? null : byId(data.funnels, rule.target_funnel_id);
   if (rule.target_funnel_id != null) acts.push(target ? target.name : "(removed funnel)");
@@ -39,7 +39,7 @@ function ruleView(rule: any, chips: string[], place: any, data: any, state: any)
   if (rule.force_offer_id != null && !only) offer = "The only offer was removed. Visitors see no offers.";
   else if (only && only.status !== undefined && only.status !== "active") offer = "\u201c" + only.name + "\u201d is " + only.status + ". Visitors see no offers.";
   else if (only && seen && seen.live_offer_ids && !has(seen.live_offer_ids, only.id)) {
-    offer = "\u201c" + only.name + "\u201d is " + (has(seen.partly_live_offer_ids, only.id) ? "live in only some A/B versions of " : "not a live offer in ") + seen.name + ".";
+    offer = (has(seen.partly_live_offer_ids, only.id) ? "Live in only some versions of " : "Not a live offer in ") + seen.name + ".";
   }
   const warnings: string[][] = [];
   if (place.unreachable === true) warnings.push(["data-qr-unreachable", data.words.unreachable]);
@@ -50,18 +50,18 @@ function ruleView(rule: any, chips: string[], place: any, data: any, state: any)
   const name = rule.rule_name && rule.rule_name.trim() ? rule.rule_name : "(unnamed rule)";
   const off = state.busy ? " disabled" : "";
   const card = '<div class="lg-qr-card' + (on ? "" : " disabled") + '" data-qr-card data-rule-public-id="' + esc(rule.public_id) + '" data-rule-priority="' + esc(rule.priority) + '">' +
-    '<details class="builder-menu"' + (state.open ? " open" : "") + '><summary data-qr-open>' +
+    '<button type="button" class="lg-qr-head" data-qr-open aria-haspopup="true" aria-expanded="' + (state.open ? "true" : "false") + '">' +
     '<span class="lg-qr-top"><b title="' + esc(name) + '"><span data-qr-prio>' + esc(rule.priority) + '</span> \u00b7 <span data-qr-name>' + esc(name) + "</span></b>" +
     '<span class="lg-qr-status ' + (on ? "active" : "disabled") + '" data-qr-status><span class="lg-qr-dot"></span>' + (on ? "On" : "Off") + "</span></span>" +
     '<span class="lg-qr-line"><span data-qr-cond-summ>' + esc(when) + '</span> \u2192 <span data-qr-act-summ>' + esc(acts.join(", ") || "no action") + "</span></span>" +
     warnings.map(function (one) { return '<span class="lg-qr-warn" role="note" ' + one[0] + ">" + esc(one[1]) + "</span>"; }).join("") +
     (state.error ? '<span class="lg-qr-card-err" data-qr-card-error role="alert">' + esc(state.error) + "</span>" : "") +
-    '</summary><div class="builder-pop">' +
+    '</button><div class="builder-pop"' + (state.open ? "" : " hidden") + ">" +
     '<button type="button" class="lg-qr-act" data-qr-edit>Edit</button>' +
     '<button type="button" class="lg-qr-act" data-qr-duplicate' + off + ">Duplicate</button>" +
     '<label class="lg-qr-act"><span>Enabled</span><input type="checkbox" role="switch" data-qr-toggle' + (on ? " checked" : "") + off + "></label>" +
     '<button type="button" class="lg-qr-act del" data-qr-delete' + off + ">Delete</button>" +
-    "</div></details></div>";
+    "</div></div>";
   return { card: card, when: always ? "For every visitor" : "When " + when, acts: acts.join(", "), offer: offer, warnings: warnings };
 }
 
@@ -77,9 +77,9 @@ function ruleWindow(data: QuoteRulesRailData): string {
   return `<div class="lg-qr-overlay" id="lg-qr-modal" role="dialog" aria-modal="true" aria-labelledby="lg-qr-modal-title" hidden><div class="lg-qr-modal">` +
     `<div class="lg-qr-modal-head"><h3 id="lg-qr-modal-title">New rule</h3><button type="button" class="lg-qr-x" data-qr-cancel aria-label="Close">×</button></div>` +
     `<div class="lg-qr-modal-body">` +
-    `<div class="lg-qr-names"><div><label for="lg-qr-name">Rule name</label><input id="lg-qr-name" type="text" maxlength="80" data-qr-modal-name></div>` +
+    `<div class="lg-qr-names"><div><label for="lg-qr-name">Rule name</label><input id="lg-qr-name" type="text" maxlength="80" data-qr-modal-name>${line("rule_name")}</div>` +
     `<div><label for="lg-qr-priority">Priority</label><input id="lg-qr-priority" type="number" min="1" max="100" step="1" data-qr-modal-priority><span class="lg-qr-hint">1 is first</span></div></div>` +
-    line("rule_name") + line("priority") +
+    line("priority") +
     `<div class="lg-qr-part"><b>Conditions</b><div class="lg-qr-seg" role="group" aria-label="Match" data-qr-matchmode>${bar("data-qr-match", [["all", "Match all"], ["any", "Match any"]])}</div></div>` +
     `<div id="lg-qr-cond-mount"></div><input type="hidden" data-qr-cond-out>${line("conditions_json")}` +
     `<p class="lg-qr-warn" data-qr-modal-place role="note" hidden></p>` +
@@ -100,7 +100,14 @@ function ruleWindow(data: QuoteRulesRailData): string {
     `</div></div>`;
 }
 
-export function renderScreensRulesRail(data: QuoteRulesRailData): string {
+/** A question without words of its own is called by its code: only its section's name is shown, unless two would read alike. */
+function named(fields: QuoteRulesRailData["answer_fields"]): QuoteRulesRailData["answer_fields"] {
+  const names = fields.map((one) => one.label.replace(` \u00b7 ${one.internal_field}`, ""));
+  return fields.map((one, i) => ({ ...one, label: names[i]!, ...(names.filter((name) => name === names[i]).length > 1 ? { full: one.label } : {}) }));
+}
+
+export function renderScreensRulesRail(raw: QuoteRulesRailData): string {
+  const data = { ...raw, answer_fields: named(raw.answer_fields) };
   const blob = {
     ...data, rules: qrSortedRules(data.rules), entry_fields: QR_ENTRY_FIELD_OPTIONS,
     words: { unreachable: QR_UNREACHABLE_LABEL, target: QR_TARGET_LABEL },
@@ -130,7 +137,7 @@ export const SCREENS_RULES_SCRIPT = `(function () {
   var ONLY_REDIRECT = 'Only this offer can\\u2019t go with a redirect.';
   var root = null, data = null, quotePublicId = '', rules = [], funnels = [], entryFields = [], answerFields = [], offers = [], sharedFields = [], defaultFunnelId = null;
   var modal = null, cardsEl = null, builder = null, win = null;
-  var busy = {}, errs = {}, copies = {}, unread = false, railLine = '', reads = 0, openPub = '', focusOn = null;
+  var busy = {}, errs = {}, copies = {}, unread = false, railLine = '', reads = 0, openPub = '', focusOn = null, condLine = null;
 ${SHARED_WORDS}
   var view = ${VIEW};
   var confirmStep = ${confirmEs5};
@@ -144,12 +151,16 @@ ${SHARED_WORDS}
     if (!now || !now.hasAttribute('data-qr-screens')) { return false; }
     if (now === root) { return true; }
     try { data = JSON.parse(document.getElementById('lg-qr-data').textContent); } catch (e) { return false; }
-    root = now; quotePublicId = data.quote_public_id; rules = data.rules; funnels = data.funnels; entryFields = data.entry_fields;
+    var kept = data.rules_unread === true && quotePublicId === data.quote_public_id;
+    root = now; quotePublicId = data.quote_public_id; if (!kept) { rules = data.rules; } funnels = data.funnels; entryFields = data.entry_fields;
     answerFields = data.answer_fields; offers = data.offers; sharedFields = data.shared_page_fields; defaultFunnelId = data.default_funnel_id;
     unread = data.rules_unread === true;
     modal = document.getElementById('lg-qr-modal'); cardsEl = qs(root, '[data-qr-cards]');
+    condLine = qs(modal, '[data-qr-error="conditions_json"]');
     win = null; builder = null; openPub = '';
-    settle(); drawCards();
+    if (!kept) { settle(); }
+    // The server drew the same cards. Only what it can't know is drawn, and never under a press.
+    if (kept || railLine || Object.keys(errs).length || Object.keys(busy).length) { window.setTimeout(drawCards, 0); }
     return true;
   }
   function findRule(pub) { return rules.filter(function (rule) { return rule.public_id === pub; })[0] || null; }
@@ -162,7 +173,7 @@ ${SHARED_WORDS}
     if (body) { options.headers['content-type'] = 'application/json'; options.body = JSON.stringify(body); }
     function end(answer) {
       var refused = status >= 400 && status < 500;
-      return { saved: status >= 200 && status < 300 && !!answer && typeof answer === 'object', refused: refused, status: status, body: answer };
+      return { made: method === 'POST', saved: status >= 200 && status < 300 && !!answer && typeof answer === 'object', refused: refused, status: status, body: answer };
     }
     return saveFetch(API + url, options).then(function (reply) { return reply.json(); }).then(end, function () { return end(null); });
   }
@@ -204,6 +215,7 @@ ${SHARED_WORDS}
     var said = qs(root, '[data-qr-rail-error]'), words = unread ? UNREAD : railLine;
     said.hidden = !words; txt(said, words);
     if (focusOn && (card || at === document.body || !at)) { focusCard(); }
+    placeMenu();
   }
   function spot(node) {
     return ['data-qr-edit', 'data-qr-duplicate', 'data-qr-toggle', 'data-qr-delete', 'data-qr-open'].filter(function (attr) { return node.hasAttribute(attr); }).map(function (attr) { return '[' + attr + ']'; })[0] || '[data-qr-open]';
@@ -213,12 +225,32 @@ ${SHARED_WORDS}
     var card = cardOf(focusOn.pub), node = card ? qs(card, focusOn.sel) : qs(root, '[data-qr-new]');
     if (node && !node.disabled) { node.focus({ preventScroll: true }); }
   }
+  function openCard() { var head = qs(cardsEl, '[aria-expanded=true]'); return head ? head.parentNode : null; }
   function closeMenu(back) {
-    var open = qs(cardsEl, 'details[open]');
+    var open = openCard();
     openPub = '';
     if (!open) { return; }
-    open.open = false;
-    if (back) { qs(open, 'summary').focus(); }
+    var head = qs(open, '[data-qr-open]');
+    head.setAttribute('aria-expanded', 'false'); qs(open, '.builder-pop').hidden = true;
+    if (back) { head.focus({ preventScroll: true }); }
+  }
+  function openMenu(card, pub) {
+    openPub = pub;
+    qs(card, '[data-qr-open]').setAttribute('aria-expanded', 'true'); qs(card, '.builder-pop').hidden = false;
+    placeMenu();
+  }
+  /** The menu stands whole in sight: under its card, else above it, else scrolled to. */
+  function placeMenu() {
+    var card = openCard(), menu = card && qs(card, '.builder-pop');
+    if (!menu) { return; }
+    function covered() {
+      var box = menu.getBoundingClientRect(), x = box.left + box.width / 2;
+      return [box.top + 3, box.bottom - 3].some(function (y) { return !menu.contains(document.elementFromPoint(x, y)); });
+    }
+    menu.classList.remove('up');
+    if (!covered()) { return; }
+    menu.classList.add('up');
+    if (covered()) { menu.classList.remove('up'); menu.scrollIntoView({ block: 'center' }); }
   }
   /** One action on one rule at a time. Its buttons stay off until the list is read again. */
   function act(pub, want, send, done) {
@@ -236,12 +268,12 @@ ${SHARED_WORDS}
     });
   }
   function refusal(res) {
-    if (res.status === 409 || res.status === 412) { return ELSEWHERE; }
+    if (!res.made && (res.status === 409 || res.status === 412)) { return ELSEWHERE; }
     return res.body && res.body.fields && res.body.fields.traffic_share ? 'Shares of traffic pass 100%.' : NOT_SAVED;
   }
   function duplicateRule(pub) {
     if (!copies[pub]) { copies[pub] = newId(); }
-    act(pub, null, function () { return ask('POST', ruleUrl(pub) + '/duplicate', { public_id: copies[pub] }); }, function () {
+    act(pub, null, function () { return ask('POST', ruleUrl(pub) + '/duplicate', { public_id: copies[pub] }).then(function (res) { if (res.status === 409) { delete copies[pub]; } return res; }); }, function () {
       delete copies[pub]; openPub = ''; focusOn = { pub: pub, sel: '[data-qr-open]' };
     });
   }
@@ -286,7 +318,7 @@ ${SHARED_WORDS}
     }
   }
   function fields() {
-    var out = answerFields.map(function (one) { return { internal_field: one.internal_field, label: 'Answer: ' + one.label, choices: one.choices || null }; });
+    var out = answerFields.map(function (one) { return { internal_field: one.internal_field, label: 'Answer: ' + (one.full || one.label), choices: one.choices || null }; });
     return out.concat(entryFields);
   }
   function openWindow(rule) {
@@ -363,6 +395,7 @@ ${SHARED_WORDS}
   }
   function put(sel, words) { var node = inWin(sel); node.hidden = !words; txt(node, words); }
   function clearLines() {
+    inWin('[data-qr-cond-out]').after(condLine);
     Array.prototype.forEach.call(qsa(modal, '.lg-qr-error'), function (node) { node.hidden = true; txt(node, ''); });
     Array.prototype.forEach.call(qsa(modal, '[data-qr-bad]'), function (node) { node.removeAttribute('data-qr-bad'); node.removeAttribute('aria-invalid'); });
   }
@@ -373,8 +406,9 @@ ${SHARED_WORDS}
     var first = null;
     Object.keys(PLACE).forEach(function (key) {
       if (!lines[key]) { return; }
-      var node = inWin('[data-qr-error="' + key + '"]'), box = key === 'conditions_json' ? emptyField() : PLACE[key] ? inWin(PLACE[key]) : null;
+      var node = key === 'conditions_json' ? condLine : inWin('[data-qr-error="' + key + '"]'), box = key === 'conditions_json' ? emptyField() : PLACE[key] ? inWin(PLACE[key]) : null;
       var fold = node.closest('details'); if (fold) { fold.open = true; }
+      if (node === condLine && box) { box.closest('.lg-rb-row').appendChild(node); }
       node.hidden = false; txt(node, lines[key]);
       if (box) { box.setAttribute('aria-invalid', 'true'); box.setAttribute('data-qr-bad', ''); }
       first = first || { node: node, box: box };
@@ -418,35 +452,43 @@ ${SHARED_WORDS}
     if (at.actions) { lines.actions = 'Switch on at least one action.'; }
     return lines;
   }
-  function setBusy(on) { win.busy = on; Array.prototype.forEach.call(qsa(modal, '[data-qr-save],[data-qr-cancel]'), function (button) { button.disabled = on; }); }
+  function setBusy(on) { Array.prototype.forEach.call(qsa(modal, '[data-qr-save],[data-qr-cancel]'), function (button) { button.disabled = on; }); }
   /** Only what the person changed is sent, and what an unsure try may have stored. */
-  function patch(now) {
+  function patch(mine, now) {
     var send = {};
-    Object.keys(now).forEach(function (key) { if (win.must[key] || JSON.stringify(now[key]) !== JSON.stringify(win.base[key])) { send[key] = now[key]; } });
-    return ask('PATCH', ruleUrl(win.id), send).then(function (res) {
-      if (!res.saved && !res.refused) { Object.keys(send).forEach(function (key) { win.must[key] = true; }); }
+    Object.keys(now).forEach(function (key) { if (mine.must[key] || JSON.stringify(now[key]) !== JSON.stringify(mine.base[key])) { send[key] = now[key]; } });
+    return ask('PATCH', ruleUrl(mine.id), send).then(function (res) {
+      if (!res.saved && !res.refused) { Object.keys(send).forEach(function (key) { mine.must[key] = true; }); }
       return res;
     });
   }
-  function write(now) {
-    if (!win.isNew) { return patch(now); }
-    var body = JSON.stringify(now), first = win.first || body;
-    return ask('POST', listUrl(), Object.assign({ public_id: win.id }, now)).then(function (res) {
-      if (!res.saved) { if (!res.refused) { win.first = first; } return res; }
-      win.isNew = false; win.base = now;
-      if (first === body) { return res; }
+  function write(mine, now) {
+    if (!mine.isNew) { return patch(mine, now); }
+    var body = JSON.stringify(now), first = mine.first;
+    return ask('POST', listUrl(), Object.assign({ public_id: mine.id }, now)).then(function (res) {
+      if (!res.saved) { 
+        // Two unlike unsure tries: nobody knows which is stored, so the last one always goes after it.
+        if (!res.refused) { mine.first = first && first !== body ? '*' : body; }
+        // The id is taken elsewhere: nothing was stored, the next try goes with a new one.
+        else if (res.status === 409) { mine.id = newId(); mine.first = null; }
+        return res;
+      }
+      mine.isNew = false; mine.base = now;
+      if (!first || first === body) { return res; }
       // An earlier try may be the one that is stored: what was changed since goes after it.
-      Object.keys(now).forEach(function (key) { win.must[key] = true; });
-      return patch(now);
+      Object.keys(now).forEach(function (key) { mine.must[key] = true; });
+      return patch(mine, now);
     });
   }
   function save() {
     if (!win || win.busy) { return; }
     clearLines();
-    var now = typed();
+    var now = typed(), mine = win;
     if (sayLines(missing(now))) { return; }
-    setBusy(true);
-    write(now).then(function (res) {
+    mine.busy = true; setBusy(true);
+    write(mine, now).then(function (res) {
+      mine.busy = false; rail();
+      if (win !== mine) { reload(); return; } // the board or the window is another one by now
       setBusy(false);
       if (res.saved) {
         win.unsure = false; railLine = ''; delete errs[win.id];
@@ -474,7 +516,7 @@ ${SHARED_WORDS}
   function hit(ev, attr) { return ev.target.closest ? ev.target.closest('[' + attr + ']') : null; }
   document.addEventListener('click', function (ev) {
     if (!rail()) { return; }
-    var open = qs(cardsEl, 'details[open]');
+    var open = openCard();
     if (open && !open.contains(ev.target) && !(ev.target.closest && ev.target.closest('dialog'))) { closeMenu(false); }
     if (!root.contains(ev.target)) { return; }
     if (modal.contains(ev.target)) { inWindow(ev); return; }
@@ -483,9 +525,10 @@ ${SHARED_WORDS}
     var card = hit(ev, 'data-qr-card'), rule = card && findRule(card.getAttribute('data-rule-public-id'));
     if (!rule) { return; }
     var again = ev.detail > 1; // the second half of a double click
-    if (hit(ev, 'data-qr-open')) { if (again) { ev.preventDefault(); } else { openPub = open === card.firstChild ? '' : rule.public_id; } return; }
-    if (hit(ev, 'data-qr-toggle')) { ev.preventDefault(); if (!again) { window.setTimeout(function () { toggleRule(rule); }, 0); } return; }
+    if (hit(ev, 'data-qr-open')) { if (again) { ev.preventDefault(); } else if (open === card) { closeMenu(false); } else { openMenu(card, rule.public_id); } return; }
+    if (hit(ev, 'data-qr-toggle')) { ev.preventDefault(); if (!again) { window.setTimeout(function () { closeMenu(true); toggleRule(rule); }, 0); } return; }
     if (again) { return; }
+    if (hit(ev, 'data-qr-duplicate') || hit(ev, 'data-qr-delete')) { closeMenu(true); }
     if (hit(ev, 'data-qr-edit')) { openWindow(rule); }
     else if (hit(ev, 'data-qr-duplicate')) { duplicateRule(rule.public_id); }
     else if (hit(ev, 'data-qr-delete')) { deleteRule(rule); }
@@ -511,14 +554,13 @@ ${SHARED_WORDS}
     if (!win || !ev.target.hasAttribute || !ev.target.hasAttribute('data-qr-feed-name')) { return; }
     var tag = slugifyTag(ev.target.value); if (tag) { ev.target.value = tag; live(); }
   });
-  // A stored action never hides in the fold; a menu at the end of the column comes into sight.
+  // A stored action never hides in the fold.
   document.addEventListener('toggle', function (ev) {
     if (win && ev.target === inWin('[data-qr-more]')) { if (!ev.target.open && moreOn()) { ev.target.open = true; } }
-    else if (cardsEl && ev.target.open && cardsEl.contains(ev.target)) { ev.target.lastChild.scrollIntoView({ block: 'nearest' }); }
   }, true);
   document.addEventListener('keydown', function (ev) {
     if (!rail()) { return; }
-    var open = qs(cardsEl, 'details[open]');
+    var open = openCard();
     if (ev.key === 'Enter' && ev.target.matches && ev.target.matches('#lg-qr-rail input[role=switch]')) { ev.preventDefault(); ev.target.click(); return; }
     if (win) {
       if (ev.key === 'Escape') { ev.preventDefault(); closeWindow(); }
@@ -530,5 +572,7 @@ ${SHARED_WORDS}
     } else if (ev.key === 'Escape' && open && !document.querySelector('dialog[open]')) { closeMenu(true); }
   });
   rail();
+  // A board drawn again is taken over at once, not at the next press.
+  new MutationObserver(function () { if (document.getElementById('lg-qr-rail') !== root) { rail(); } }).observe(document.body, { childList: true, subtree: true });
 })();
 `;
