@@ -268,9 +268,10 @@ function replacements(before: Readout, after: Readout) {
 }
 
 async function dirty(page: Page, expected: boolean) {
-  const dots = await page.evaluate(`[...document.querySelectorAll('[title="Unsaved changes"]')]
-    .filter(e=>e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) && e.getBoundingClientRect().width>0)
-    .map(e=>[getComputedStyle(e).backgroundColor,e.getBoundingClientRect().width,e.getBoundingClientRect().height])`) as [string,number,number][];
+  const visibleDots = `[...document.querySelectorAll('[title="Unsaved changes"]')]
+    .filter(e=>e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) && e.getBoundingClientRect().width>0)`;
+  if (expected) await page.waitForFunction(`(() => ${visibleDots}.length>0)()`,undefined,{timeout:6000});
+  const dots = await page.evaluate(`${visibleDots}.map(e=>[getComputedStyle(e).backgroundColor,e.getBoundingClientRect().width,e.getBoundingClientRect().height])`) as [string,number,number][];
   check(dots.length,expected?1:0,"unsaved dots "+JSON.stringify(dots));
   if (!expected) return;
   check(dots.some(([colour,w,h])=>{
@@ -343,7 +344,7 @@ for (const width of [390,1280] as const) describe(`${width}px`, () => {
 
     // The before version may put this action outside the fold. Still press
     // the visible action and record where the lists actually appeared.
-    const browse=page.getByRole("button",{name:"Browse IDs",exact:true}).filter({visible:true});
+    const browse=page.locator("button:visible").filter({hasText:/^\s*Browse IDs\s*$/});
     await browse.click();
     const lists=page.locator("select[data-l8-id-picker]:visible");
     // Do not scroll or change focus to find the results. Include the visible
