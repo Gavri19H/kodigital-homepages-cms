@@ -107,6 +107,10 @@ for (const width of [390, 1280]) describe(width + "px", () => {
           if (now.lines.length || now.texts.includes(NOT_SAVED) || now.alerts.length || now.dot) say("data-plan-save", "state-saved", [{ rule: "Words", says: "after the good Save the refusal or the dot still stands: " + JSON.stringify({ lines: now.lines.map(l => l.where), alerts: now.alerts, dot: now.dot }) }]);
           at = "the section editor";
           await openPart(p, w.details, w.id, "q_nick");
+          // Hide typing stands in the panel's fold More; on a phone the panel stands below the canvas.
+          const more = p.locator("details:visible > summary").filter({ hasText: /^\s*More\s*$/ });
+          for (let n = 0; n < await more.count() && !await p.getByText(/^\s*Hide typing\s*$/).filter({ visible: true }).count(); n++) await more.nth(n).click();
+          await p.getByText(/^\s*Hide typing\s*$/).filter({ visible: true }).first().scrollIntoViewIfNeeded().catch(() => {});
           await there("Hide typing in Content", p.getByText(/^\s*Hide typing\s*$/).filter({ visible: true })).catch(e => used.set("panel-content", [String(e)]));
           const kept = used.get("panel-content") ?? [];
           await seen("panel-content", p, "body");
