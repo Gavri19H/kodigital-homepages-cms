@@ -6866,6 +6866,7 @@ ${inspectorHost ? DELETE_FUNNEL_SCRIPT : `  function deleteFunnel(pub) {
         reloadPage();
       });
     }).catch(function (err) {
+      if (botChanged) { req('PATCH', API + '/funnels/' + encodeURIComponent(fsettingsFunnel), { bot_check: nextBot }); }
       if (opened === fsettings && dialog === fsettingsEl) { ${inspectorHost ? "fsSay(err.message || 'Not saved. Try again.', err.field, err.way);" : "showInlineErr(px || btn, err.message || 'Could not save funnel settings. Try again.');"} }
     }).then(function () {
       if (opened !== fsettings || dialog !== fsettingsEl) { return; }
