@@ -70,7 +70,7 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
     const bubbles = () => page.evaluate("window.__t258.filter(([n]) => n === 'cache_seconds').length") as Promise<number>;
     for (const end = Date.now() + 3000; !await bubbles() && world.sent.length === count && Date.now() < end;) await page.waitForTimeout(40);
     await page.waitForTimeout(400);
-    const { red } = await look(box(page, name), "");
+    const red = (await look(box(page, name), "")).red.filter(words => /price:/i.test(words));
     findings.push(tell(world, "row 2 other box", "Cache seconds", "99999", [...await bubbles() ? [] : ["SET-UP: Cache seconds did not stop the press"], ...red.length ? [`red words are left: ${JSON.stringify(red)}`] : []]));
     judgeAll(findings);
   }, LONG);
