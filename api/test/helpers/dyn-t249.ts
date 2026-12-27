@@ -72,7 +72,7 @@ interface Entry { method: string; path: string; body: string | null; match: stri
 export interface Rule extends Obj { public_id: string; rule_name: string; rule_type: string; priority: number; status: string }
 
 export async function world(o: { full?: boolean } = {}) {
-  const s = await openStage({ seedOffers: false });
+  const s = await openStage({ seedOffers: false, runtimeAssets: true, usVisitor: true });
   const shared = await s.section("First", [words("First"), next()]), own = await s.section("Plans", [words("Plans"), next()]);
   const q = await s.funnel(FUNNEL, shared, [own]);
   const auction = String((await s.send("POST", "/auctions", { auction_name: AUCTION, quote_id: s.rowId("leadgen_quotes", q.id), status: "active" })).public_id);
@@ -134,7 +134,7 @@ export async function here(w: World, width: number, before?: (p: Tab) => Promise
 export type Here = Awaited<ReturnType<typeof here>>;
 
 export async function withEvidence(p: Page, name: string, body: () => Promise<void>) {
-  try { await body(); } catch (e) { await picture(p, "red-" + name).catch(() => {}); throw e; } }
+  try { await body(); } catch (e) { await picture(p, "red-" + name).catch(bad => console.log("T249 | no picture:", String(bad).slice(0, 200))); throw e; } }
 
 /* ---------- what stands there ---------- */
 export interface Seen { count: number; hits: number; text: string; gap: number; between: string[]; inWindow: boolean; under: boolean; red: string[]; open: boolean; name: string;
