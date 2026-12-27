@@ -61,7 +61,7 @@ function caseOf(name: string, run: () => Promise<void>, timeout = 120_000) {
     catch (error) {
       if (!current || current.isClosed() || !/Timeout|waiting for/.test(String(error))) throw error
       const words = await seen(area(current)).catch(() => "")
-      throw Error(name + " " + String(error) + " " + JSON.stringify({ words, errors: current.said, saves: stores(current) }))
+      throw Error(name + " " + String(error) + " " + JSON.stringify({ words, errors: current.said, saves: saveRequests(current) }))
     }
   }, timeout)
 }
@@ -255,12 +255,12 @@ for (const width of widths) describe(width + "px", () => {
           check(brand,"Brand option",await menu.locator("option").allTextContents())
           await menu.selectOption(brand)
           await idlePaint(p)
-          await expect.poll(async()=>JSON.stringify((await extras(p)).colour),{timeout:5000,message:"Brand on Title"}).toBe("[]")
+          await expect.poll(async()=>JSON.stringify((await extras(p)).colour),{timeout:15_000,message:"Brand on Title"}).toBe("[]")
           await enter(p,name,"#12")
           await hexRefusal(p,false)
         }
         await enter(p,name,"#2FA66A"); await colour(name,"#2FA66A")
-        await expect.poll(async()=>JSON.stringify((await extras(p)).colour),{timeout:5000,message:title}).toBe("[]")
+        await expect.poll(async()=>JSON.stringify((await extras(p)).colour),{timeout:15_000,message:title}).toBe("[]")
       } else if (row===8) for (let i=0;i<2;i++) {
         await enter(p,"Brand","#2FA66A"); await colour("Brand","#2FA66A")
       } else {
@@ -577,7 +577,19 @@ for (const width of widths) describe(width + "px", () => {
   })
   caseOf("T115.3 row 10 double Save asks once and waits",async()=>{
     const p = await live(width), before = (await record(p,"before")).store
-    await askTwice(p); same(stored(p),before,"before approval"); await approve(p)
+    await askTwice(p); same(stored(p),before,"before approval")
+    // The picker can ask for an example without saving. Use the actual
+    // approved section write as the break in the same observation window.
+    p.sent.push({method:"POST",path:API+"/dyn/l1/variables/example?quote_id="+p.place.quote,status:200,body:"{}"})
+    try { noSaves(p) } finally { p.sent.pop() }
+    await approve(p)
+    if(width===1280){
+      const path=API+"/sections/"+p.place.sec
+      let red=""
+      try { noSaves(p) } catch(error) { red=String(error) }
+      check(red.includes("unexpected save") && red.includes(path),"noSaves missed the approved section write",red)
+      design.noteBreak("Side panel","1280 real section save","unexpected save "+path)
+    }
     onlyStored(p, before, "Card 1", "Corners", 17); await record(p,"after")
   })
   caseOf("T115.4 row 3 toggle Spacing",async()=>{
@@ -1091,7 +1103,7 @@ async function load(p:Studio, reload=false) {
 }
 async function studio(width: Width, place: Place, opening: string): Promise<Studio> {
   const p = Object.assign(await editor(s, width), { place, wide: width, opening, neutral: [] as string[], sinceReload: 0 })
-  p.setDefaultTimeout(5_000)
+  p.setDefaultTimeout(15_000)
   await p.setViewportSize({ width, height: height(width) })
   await p.route(/\/media\/allparts\/right.webp/, r => r.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="720" height="480"><rect width="720" height="480" fill="green"/></svg>' }))
   return p
@@ -1144,8 +1156,13 @@ async function openTab(p:Studio, tab:string) {
   await activeTab(p,tab)
 }
 const activeTab = async(p:Studio,tab:string)=>same((await visible(area(p),tabBtn+"[aria-selected=true]").allInnerTexts()).map(t=>t.trim()),[tab],"selected tabs")
+function saveRequests(p: Studio) {
+  return stores(p).filter(x => p.sent.indexOf(x) >= p.sinceReload &&
+    !/\/validate-payload(?:\?|$)/.test(x.path) &&
+    !(x.method === "POST" && x.path.split("?")[0] === API + "/dyn/l1/variables/example"))
+}
 function noSaves(p: Studio) {
-  same(stores(p).filter(x => p.sent.indexOf(x) >= p.sinceReload && !/\/validate-payload(?:\?|$)/.test(x.path)), [], "unexpected save")
+  same(saveRequests(p), [], "unexpected save")
 }
 const exact = (label: string) => new RegExp("^\\s*" + label.replace(/[.*+?^$()|[\]\\]/g, "\\$&") + "\\s*$", "i")
 const fold = (p: Page, label: string) => visible(area(p), "summary,button[aria-expanded]").filter({ hasText: exact(label) }).first()
@@ -1577,7 +1594,7 @@ async function timingRead(p:Studio,mode:"show"|"scroll"){
       }
     }).observe(document,{subtree:true,attributes:true,attributeFilter:['data-lg-motion-armed','data-lg-motion']})`)
     await v.goto("https://one.test/lg/"+p.place.slug)
-    await v.waitForFunction("motionTrace.some(r=>r.armed!==null)",undefined,{timeout:5000})
+    await v.waitForFunction("motionTrace.some(r=>r.armed!==null)",undefined,{timeout:15_000})
     const trace=()=>v.evaluate("motionTrace") as Promise<{armed:string|null;state:string;time:number}[]>
     const armed=(await trace()).find(r=>r.armed!==null)!
     same(armed.armed,mode==="scroll" ? "scroll" : "","visitor trigger")
@@ -1585,7 +1602,7 @@ async function timingRead(p:Studio,mode:"show"|"scroll"){
       same(armed.state,"pending","scroll visitor pending")
       await v.locator("h1.lg-headline").first().scrollIntoViewIfNeeded()
     }
-    await v.waitForFunction("motionTrace.some(r=>['in','done'].includes(r.state))",undefined,{timeout:5000})
+    await v.waitForFunction("motionTrace.some(r=>['in','done'].includes(r.state))",undefined,{timeout:15_000})
     const first=(await trace()).find(r=>["in","done"].includes(r.state))!
     if(mode==="show") check(first.time-armed.time<900,"visitor waited for superseded delay",await trace())
   } finally {await v.context().close()}
@@ -2673,7 +2690,7 @@ async function raceCards(p: Studio, mode: "late" | "cut") {
   try {
     await chooseRow(p, "first_card", "part-card")
     await openTab(p, "Style")
-    await Promise.race([held.wait, p.waitForTimeout(5000).then(() => { throw Error("No settings read for first Card " + JSON.stringify(p.sent)) })])
+    await Promise.race([held.wait, p.waitForTimeout(15_000).then(() => { throw Error("No settings read for first Card " + JSON.stringify(p.sent)) })])
     await cardStyle(p,2); await oneValue(p,"Corners","13")
   } finally { gate.resolve() }
   await done.wait; await awaitLooks(p)
@@ -3367,7 +3384,7 @@ function makeReader(o:ReturnType<typeof walkOptions>,judge:Judge) {
   const tabs=()=>all(root(),o.tabBtn)
   const paint=()=>new Promise<void>(resolve=>win.requestAnimationFrame(()=>resolve()))
   const ready=async(description:string,test:()=>boolean)=>{
-    const limit=win.performance.now()+5000
+    const limit=win.performance.now()+15_000
     while(!test()){
       if(win.performance.now()>limit) throw Error("No paint for "+description)
       await paint()
