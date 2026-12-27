@@ -425,6 +425,8 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
             return; // the shell writes the look
           }
           event.stopImmediatePropagation();
+          if (value === '' && key === 'motion.in.type') { write(field.querySelector('[data-insp-option="Fade up"]')); return; }
+          if (value === '') return;
           write(button);
           if (look) {
             moving = true;

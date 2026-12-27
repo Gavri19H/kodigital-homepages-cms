@@ -108,6 +108,7 @@ const animationCss = `@keyframes lg-dyn-enter{from{opacity:var(--lg-dyn-motion-f
 @keyframes lg-dyn-shine{from{background-position:200% 0}to{background-position:-100% 0}}
 @keyframes lg-dyn-failsafe{to{opacity:1;transform:none}}
 [data-lg-motion="in"]{animation:lg-dyn-enter var(--lg-dyn-motion-ms) var(--lg-dyn-motion-ease) both}
+[data-lg-motion="done"]{min-width:calc(100% + 60px)!important}
 [data-lg-loop="pulse"]{animation:lg-dyn-pulse 1.6s ease-in-out infinite}
 [data-lg-loop="float"]{animation:lg-dyn-float 3s ease-in-out infinite}
 [data-lg-loop="shine"]{position:relative}
