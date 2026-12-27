@@ -49,7 +49,7 @@ async function look(s: Screen, width: number): Promise<Seen> {
   try {
     if (s.name === "tpl-steps" || s.name === "state-long-steps") w.kit.database.prepare("UPDATE leadgen_sections SET section_name = ? WHERE section_name = 'Details'").run(s.name === "tpl-steps" ? "Details" : LONG_NAME);
     let lost = ""; try { await enter(w); if (s.at === "Settings") { await openSettings(w); await go(w, "Settings Header and logo / Header"); } else await go(w, s.at); await s.do?.(w); } catch (e) { lost = (e as Error).message.split("\n")[0]!.slice(0, 300); }
-    await page.mouse.move(2, 2); await page.waitForTimeout(400); await js(page, "T127.place()?.scrollIntoView({ block: innerWidth > 900 ? 'nearest' : 'start' })"); await picture(page, s.name).catch(e => { lost ||= "no picture: " + (e as Error).message.split("\n")[0]; });
+    await page.mouse.move(2, 2); await page.waitForTimeout(400); await js(page, "innerWidth > 900 || T127.place()?.scrollIntoView({ block: 'start' })") /* at 390 it stands under the canvas; at 1280 nothing is scrolled */; await picture(page, s.name).catch(e => { lost ||= "no picture: " + (e as Error).message.split("\n")[0]; });
     if (!lost && !await js<boolean>(page, "!!T127.place()")) lost = "the settings aren't there"; if (lost) { for (const r of RULES) note(r, [lost]); return seen; }
     const root = "[data-t127=place]"; await js(page, `for (const e of T125.q("*", T127.place())) if (${JSON.stringify([LONG_NAME, "Welcome", "Details", "Start", "Finish"])}.includes(T125.own(e))) e.setAttribute("data-t127-own", "")`);
     const region: Region = { root, content: "[data-t127-own], [data-t125=canvas], [data-insp-drawing]", ...(s.fits && { fits: true }) };

@@ -5,7 +5,7 @@ import type { Page } from "playwright";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { enter, inWorld as t125World, js, pickElement, startWorld as t125Start, tap, until, type World as W125 } from "./dyn-t125-page";
-export { clean, enter, js, pickElement, proven, says, until } from "./dyn-t125-page";
+export { clean, enter, js, pickElement, proven, says, until, visitor } from "./dyn-t125-page";
 
 // ---- all words, by what a person sees ----
 export const ELEMENTS = ["Background", "Logo", "Phone / URL", "Disclosure", "Free text", "Brand logos", "Images", "Back button", "Progress", "Footer", "Redirect"] as const;
