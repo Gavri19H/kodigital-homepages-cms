@@ -403,6 +403,23 @@ async function hint(p: Page, when: string) {
   const got = await hintFault(p);
   expect.soft(got.fault, "hint of the empty name " + when + ": words wider than the room " + N(got)).toBe(false);
 }
+// The hint's colour as it is drawn: its own colour and opacity over the box's ground, against DESIGN.md's second and faint text.
+const hintColours = { "#8A93A3": [138, 147, 163], "#6B7486": [107, 116, 134] };
+async function hintInk(p: Page): Promise<Obj> {
+  const got = await js<Obj>(p, `(()=>{
+    const e=document.querySelector("#lg-section-name"), h=getComputedStyle(e,"::placeholder");
+    const c=document.createElement("canvas").getContext("2d",{willReadFrequently:true});
+    const rgba=x=>{c.clearRect(0,0,1,1);c.fillStyle=x;c.fillRect(0,0,1,1);const d=c.getImageData(0,0,1,1).data;return [d[0],d[1],d[2],d[3]/255]};
+    let seen=+h.opacity, ground=[255,255,255];
+    const under=[];
+    for(let a=e;a;a=a.parentElement){const s=getComputedStyle(a);seen*=+s.opacity;under.unshift(rgba(s.backgroundColor))}
+    for(const b of under)ground=ground.map((g,i)=>g+(b[i]-g)*b[3]);
+    const ink=rgba(h.color);
+    return {value:e.value,hint:e.placeholder,colour:h.color,opacity:h.opacity,ground,drawn:ground.map((g,i)=>Math.round(g+(ink[i]-g)*ink[3]*seen))};
+  })()`);
+  const right = Object.values(hintColours).some(want => want.every((x, i) => Math.abs(x - got.drawn[i]) <= 1));
+  return { ...got, fault: got.value !== "" || !got.hint.trim() || !right };
+}
 // A long name in the closed box: cut with an ellipsis, from its first letter, whole in the title.
 async function longFault(p: Page, full: string): Promise<Obj> {
   const got = await js<Obj>(p, `(()=>{
@@ -443,7 +460,30 @@ async function storeAgain(s: Stage, id: string) {
   const res = await s.ask(path, { method: "PATCH", headers: { "content-type": "application/json", "if-match": now.headers.get("etag") ?? "" }, body: ownSave! });
   if (res.status !== 200) throw Error("Lake's own set-up " + res.status + " " + await res.text());
 }
-async function lake(width: number, run: (l: Lake) => Promise<void>) {
+// Rows 3 and 4: a card with a part inside, stored in the operator's two steps: the card, then its Shadow. The second
+// Save is letter for letter, in its order too, what the editor sends once Style, Shadow, Medium has been pressed on
+// the card; there the server takes the old word out of props. Stored in one step the word stays.
+const card: Obj = {
+  type: "CardPanel", question_id: "card",
+  children: [{ type: "TextBlock", question_id: "inner", props: { role: "body", text: "Meadow" } }]
+};
+const shadowCard: Obj = {
+  ...card,
+  look: { info_card: { "box.shadow.x": 0, "box.shadow.y": 4, "box.shadow.blur": 8, "box.shadow.spread": 0, "box.shadow.colour": "#1B3A5C0F" } },
+  props: { shadow: "md" }
+};
+async function storeCard(s: Stage, id: string) {
+  const path = API + "/sections/" + id, content = readStore(s, id).content;
+  content.components.splice(-1, 0, card);
+  for (const [sent, stored] of [[card, card], [shadowCard, { ...shadowCard, props: {} }]]) {
+    const now = await s.ask(path + "?look_view=1", { method: "GET" });
+    content.components.splice(-2, 1, sent);
+    const res = await s.ask(path, { method: "PATCH", headers: { "content-type": "application/json", "if-match": now.headers.get("etag") ?? "" }, body: N({ content_json: content }) });
+    if (res.status !== 200) throw Error("the card's set-up " + res.status + " " + await res.text());
+    same("the card as stored", readStore(s, id).content.components.at(-2), stored);
+  }
+}
+async function lake(width: number, run: (l: Lake) => Promise<void>, withCard = false) {
   const s = await openStage({ runtimeAssets: true, seedOffers: false, usVisitor: true, ordinaryBrowser: true });
   try {
     const alpha = await makeOffer(s, "Alpha", "city"), beta = await makeOffer(s, "Beta", "travel");
@@ -462,7 +502,10 @@ async function lake(width: number, run: (l: Lake) => Promise<void>) {
     await s.pages(f.variants[0].public_id, [id]);
     await markNewerEngine(s.db as never, f.public_id);
     const url = editSection(id, q.public_id ?? q.quote.public_id);
-    if (ownSave) await storeAgain(s, id);
+    if (ownSave) {
+      await storeAgain(s, id);
+      if (withCard) await storeCard(s, id);
+    }
     const p = await open(s, url, width);
     if (!ownSave) {
       try {
@@ -476,6 +519,7 @@ async function lake(width: number, run: (l: Lake) => Promise<void>) {
       same("one own Save " + N(sent), sent.map(x => x.status), [200]);
       ownSave = sent[0]!.body;
       if (ownSave.includes(id)) throw Error("Lake's own Save names its section " + ownSave);
+      if (withCard) await storeCard(s, id);
       await go(p, url);
       await at(p, "[data-outline-current-section]").waitFor();
     }
@@ -561,10 +605,46 @@ async function tram(p: Page) {
   await show(p, entry(p).locator('[data-choice-field="label"]'));
   same("the answer typed", await answerBox(p, 1).inputValue(), "Tram");
 }
+async function river(p: Page) {
+  await part(p, "body");
+  await textField(p).fill("River");
+  await frames(p);
+}
+// What the bar says about the section: its line, the unsaved dot, and whether Save can be pressed.
+async function bar(p: Page) {
+  const words = await seen(p);
+  return { saved: words.split("\n").includes(SAVED), line: words.includes(LINE), unsaved: await dirty(p), lit: await at(p, "#lg-section-save").isEnabled() };
+}
+async function quietBar(p: Page) {
+  await p.waitForTimeout(500);
+  await frames(p);
+}
+const inLayers = (p: Page) => until("River in Layers", () => at(p, '[data-outline-qid="body"] > [data-outline-row]').innerText(), x => /River/.test(x) && !/Water/.test(x));
+// After a reload: nothing unsaved, before and after the parts have been looked at.
+async function reloaded(l: Lake, stored: State, answers: string[]) {
+  const { p } = l, clean = { saved: false, line: false, unsaved: false, lit: false };
+  same("reloaded bar", await bar(p), clean);
+  same("reloaded name", await name(p).inputValue(), stored.name);
+  await inLayers(p);
+  same("reloaded card and its inner part in Layers", await p.locator('[data-outline-qid="card"],[data-outline-qid="inner"]').filter({ visible: true }).count(), 2);
+  await at(p, '[data-outline-qid="card"] > [data-outline-row]').click();
+  await at(p, panel + ' [data-insp-entry="part-card"]').waitFor();
+  await tab(p, "Style");
+  const shadow = entry(p).locator('[data-look-preset="part-card/style/shadow"]');
+  await show(p, shadow.locator("button"));
+  same("reloaded Shadow Medium", await button(shadow, "Medium").getAttribute("aria-pressed"), "true");
+  await part(p, "body");
+  same("reloaded Text", await textField(p).inputValue(), stored.text);
+  await part(p, "choice");
+  await show(p, entry(p).locator('[data-choice-field="label"]'));
+  same("reloaded answers", [await answerBox(p, 0).inputValue(), await answerBox(p, 1).inputValue()], answers);
+  same("still nothing unsaved", await bar(p), clean);
+  checkStore(l, stored);
+}
 const desktopWait = { "motion.in.start@desktop": "delay", "motion.in.delay_ms@desktop": 1400 };
 const mountain = "Mountain ".repeat(12).trim();
 for (const width of [390, 1280]) describe(width + "px", () => {
-  const row = (title: string, fn: (l: Lake) => Promise<void>) => it(title, () => lake(width, fn), 120000);
+  const row = (title: string, fn: (l: Lake) => Promise<void>, withCard = false) => it(title, () => lake(width, fn, withCard), 120000);
   row("T147.1 row 1 Bus of the other window stays, the typed Tram asks", async l => {
     const { p, w } = l, stored = { name: "Pond", car: "Bus" };
     await other(l, o => answer(o, "Car", "Bus"), { car: "Bus" });
@@ -630,6 +710,50 @@ for (const width of [390, 1280]) describe(width + "px", () => {
     same("reloaded Text", await textField(p).inputValue(), "River");
     checkStore(l, { ...stored, train: "Tram" });
   });
+  row("T147.1 row 3 River joins beside a card with Shadow, the name alone is saved with one press", async l => {
+    const { p, w } = l, stored = { name: "Pond", text: "River" };
+    await other(l, river, { text: "River" });
+    await name(p).fill("Pond");
+    await save(p);
+    await until("the answer to the one press", async () => w.patches, x => x.length > 0 && x[0]!.status > 0);
+    const g = gather();
+    await g.see("Saved.", async () => {
+      await until("Saved.", () => bar(p), x => x.saved && !x.unsaved && !x.lit, 10000).catch(() => { }); // what stood there is said below
+      await quietBar(p);
+      same("Saved. stands, no unsaved dot, Save grey, lines so far " + N(w.feedback), await bar(p), { saved: true, line: false, unsaved: false, lit: false });
+    });
+    await g.see("River in Layers", () => inLayers(p));
+    await g.see("one PATCH", async () => same("PATCHes " + N(w.patches), w.patches.map(x => [JSON.parse(x.body), x.status]), [[{ section_name: "Pond" }, 200]]));
+    await g.see("stored", async () => checkStore(l, stored));
+    await go(p, l.url);
+    await at(p, "[data-outline-current-section]").waitFor();
+    await quietBar(p);
+    await g.see("after a reload", () => reloaded(l, stored, ["Car", "Train"]));
+    await g.see("one PATCH after the reload", async () => same("PATCHes " + N(w.patches), w.patches.length, 1));
+    g.end();
+  }, true);
+  row("T147.1 row 4 beside a card with Shadow River joins, the typed Tram is saved with one press", async l => {
+    const { p, w } = l, stored = { name: "Pond", text: "River" };
+    await other(l, river, { text: "River" });
+    await held(l, { text: "River" }, async () => {
+      await answer(p, "Train", "Tram");
+      same("typed before the answer", await answerBox(p, 1).inputValue(), "Tram");
+    });
+    checkStore(l, stored);
+    same("PATCHes with the answer " + N(w.patches), w.patches.length, 1);
+    same("with the answer no LINE, no Saved., still unsaved " + N(w.feedback), await bar(p), { saved: false, line: false, unsaved: true, lit: true });
+    same("lines so far " + N(w.feedback), w.feedback.filter(t => t.includes(LINE) || t.includes(SAVED)), []);
+    await tram(p);
+    await inLayers(p);
+    await save(p);
+    await line(p, SAVED);
+    same("PATCHes after the one Save " + N(w.patches), w.patches.map(x => x.status), [200, 200]);
+    checkStore(l, { ...stored, train: "Tram" });
+    await go(p, l.url);
+    await at(p, "[data-outline-current-section]").waitFor();
+    await quietBar(p);
+    await reloaded(l, { ...stored, train: "Tram" }, ["Car", "Tram"]);
+  }, true);
   row("T147.2 row 1 the Desktop refusal is found again under Wait", async l => {
     const { p, w } = l;
     await timingSetup(l);
@@ -689,6 +813,10 @@ for (const width of [390, 1280]) describe(width + "px", () => {
     await design(p, "save-bar-empty");
     await hint(p, "Design Phone and computer save-bar " + width);
     await plantHint(p, "save-bar-empty " + width);
+    const ink = await hintInk(p);
+    expect.soft(ink.fault, "Design Look save-bar " + width + ": the hint of the empty name is drawn in " + Object.keys(hintColours).join(" or ") + " " + N(ink)).toBe(false);
+    await plantInk(p, "save-bar-empty " + width, "a hint in magenta", "#ff00ff", 1);
+    await plantInk(p, "save-bar-empty " + width, "a hint in #6B7486 at half opacity", "#6B7486", 0.5);
     await save(p);
     await line(p, "Section name missing. Enter a name.");
     await design(p, "save-bar-empty-pressed");
@@ -779,6 +907,10 @@ const nameBox = 'document.querySelector("#lg-section-name")';
 const plantHint = (p: Page, title: string) => planted(p, title, "Phone and computer", "a hint wider than its box",
   `window.t147hint=${nameBox}.placeholder;${nameBox}.placeholder=${N(mountain + " " + mountain)}`, `${nameBox}.placeholder=window.t147hint`,
   async () => { const x = await hintFault(p); return x.fault && x.hint.startsWith("Mountain") ? "hint wider than the room " + N(x) : "" });
+const plantInk = (p: Page, title: string, what: string, colour: string, opacity: number) => planted(p, title, "Look", what,
+  `document.head.insertAdjacentHTML("beforeend","<style id=t147ink>#lg-section-name#lg-section-name#lg-section-name::placeholder{color:${colour}!important;opacity:${opacity}!important;transition:none!important}</style>")`,
+  `document.querySelector("#t147ink")?.remove()`,
+  async () => { const x = await hintInk(p); return x.fault && Number(x.opacity) === opacity && x.hint.trim() ? "hint of the empty name in another colour " + N(x) : "" });
 const plantLong = (p: Page, title: string) => planted(p, title, "Phone and computer", "a long name cut without …",
   `window.t147css=${nameBox}.style.cssText;${nameBox}.style.setProperty("text-overflow","clip","important")`, `${nameBox}.style.cssText=window.t147css`,
   async () => { const x = await longFault(p, mountain); return x.fault && x.end === "clip" ? "long name without … " + N(x) : "" });
