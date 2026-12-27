@@ -222,7 +222,7 @@ function collectEdits(
     } else if ((value === binding.absentOption &&
       // An offer's stored default put back is its stored value again, not a change.
       !(binding.owner === "product-offer" && binding.valueMap && binding.valueMap.some(function (item) {
-        return item.option === value && item.stored === stored.read(loaded, path);
+        return item.option === value && item.stored === stored.read(loaded, path!);
       }))) ||
       (value === "" && binding.number && !binding.valueMap)) {
       value = undefined;
