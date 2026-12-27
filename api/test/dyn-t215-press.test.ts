@@ -67,12 +67,12 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
     for (const i of [0, 1]) {
       const at = pageIn(p, i), n = NAMES[i];
       await tap(k, at, "link", () => shown(at.getByRole("link", { name: "terms" })).first().click()); say(k, n, "after link on screen", brief(await look(at)));
-      await tap(k, at, "typing", async () => { await shown(at.locator("input")).first().fill("a@b.co"); await p.keyboard.press("Enter"); }); say(k, n, "after Enter in the text box", brief(await look(at)));
+      await tap(k, at, "typing", async () => { await shown(at.locator("input")).first().fill("a@example.com"); await p.keyboard.press("Enter"); }); say(k, n, "after Enter in the text box", brief(await look(at)));
       const back = await at.locator("[data-lg-back]").evaluateAll(l => l.map(e => e.checkVisibility())); say(k, n, "Back buttons seen", back);
       await tap(k, at, "Open offer", () => shown(at.getByRole("button", { name: "Open offer" })).first().click()); say(k, n, "opened", brief(await look(at))); if (i === 0) await shot(p, `c-open-${width}`);
       const host = at.locator(".lg-dyn-popup-host");
       await tap(k, at, "link in pop-up", () => shown(host.getByRole("link", { name: "terms" })).first().click()); say(k, n, "after link in pop-up", brief(await look(at)));
-      await tap(k, at, "text in pop-up", async () => { await shown(host.locator("input")).first().fill("x@y.co"); await p.keyboard.press("Enter"); }); say(k, n, "after Enter in pop-up", brief(await look(at)));
+      await tap(k, at, "text in pop-up", async () => { await shown(host.locator("input")).first().fill("x@example.com"); await p.keyboard.press("Enter"); }); say(k, n, "after Enter in pop-up", brief(await look(at)));
       if ((await look(at)).pops) { await tap(k, at, "Continue in pop-up", () => shown(host.getByRole("button", { name: "Continue", exact: true })).first().click()); say(k, n, "after its Continue", brief(await look(at))); if (i === 0) await shot(p, `c-continue-${width}`); }
       if (!(await look(at)).pops) await tap(k, at, "Open again", () => shown(at.getByRole("button", { name: "Open offer" })).first().click());
       await tap(k, at, "Shut it", () => shown(host.getByRole("button", { name: "Shut it" })).first().click()); say(k, n, "after Shut it", brief(await look(at)));
