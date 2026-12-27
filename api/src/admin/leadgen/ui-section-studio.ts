@@ -83,7 +83,6 @@
 // subheadline_text, continue_mode, address_validation_enabled, content_json,
 // answer_maps} — answer_maps pass through untouched until the D2 §8.7 panel.
 
-import { sectionRevisionInputs } from "./section-revision";
 import { SAVE_FETCH } from "./save-fetch";
 import { escapeHtml } from "../templates/layout";
 import { copiedName, originalName } from "../../leadgen/copy-name";
@@ -4997,11 +4996,14 @@ ${ENGINE_WAY_SCRIPT}
   var sendSectionDraft;
   var savedSectionBody, guardedSave = false;
   var mapsWidgetTouched = false;
+  function sectionInput(key) {
+    return sectionInputs[key] || (stripTextIds[key] && document.getElementById(stripTextIds[key]));
+  }
   function inspectorFormValues() {
     var fields = { continue_mode: state.continue_mode || 'button', address_validation_enabled: !!state.address_validation_enabled,
       design_overrides: state.design_overrides || null };
     ['section_name', 'activity', 'vertical', 'headline_text', 'subheadline_text'].forEach(function (key) {
-      var el = document.getElementById(SAVE_FIELD_CONTROL_IDS[key]);
+      var el = sectionInput(key);
       var value = el ? el.value : state[key] || '';
       fields[key] = key === 'subheadline_text' && !trimStr(value) ? null : value;
     });
@@ -5017,10 +5019,19 @@ ${ENGINE_WAY_SCRIPT}
       return JSON.stringify(state[key]) !== JSON.stringify(savedSectionBody[key]);
     });
   }
+  // A replay can confirm a setting that the panel has already reverted to its opening value.
+  function sectionSettings() {
+    var fields = {};
+    Object.keys(clearedSectionColumns).forEach(function (key) {
+      fields[key] = state[key] == null ? clearedSectionColumns[key] : state[key];
+    });
+    return fields;
+  }
   function changedFormFields(bound) {
-    var fields = inspectorFormValues();
+    var fields = Object.assign(inspectorFormValues(), sectionSettings());
     var labels = { section_name: 'Section name', activity: 'Activity', vertical: 'Vertical', headline_text: 'Headline text',
       subheadline_text: 'Subheadline', continue_mode: 'When answered', address_validation_enabled: 'Address validation',
+      dyn: 'Section settings', display_mode: 'Display mode', continue_timing: 'Timing',
       design_overrides: 'Design overrides', content_json: 'Section content', answer_maps: 'Offer mapping', selected_offers: 'Selected offers' };
     if (mapsWidgetTouched) {
       fields.answer_maps = state.answer_maps;
@@ -5110,13 +5121,12 @@ ${ENGINE_WAY_SCRIPT}
     // INT-M19: a mount without the top-bar Save has nothing to guard (the page still works).
     if (!studioSaveButton || !inspectorApi.refreshChanges || !document.querySelector('[data-insp-live-notice]')) { return; }
     guardedSave = true;
-    savedSectionBody = cloneJson(Object.assign(inspectorFormValues(), {
-      content_json: JSON.stringify(state.content), answer_maps: state.answer_maps, selected_offers: state.selected_offers,
-      dyn: state.dyn, display_mode: state.display_mode, continue_timing: state.continue_timing
+    savedSectionBody = cloneJson(Object.assign(inspectorFormValues(), sectionSettings(), {
+      content_json: JSON.stringify(state.content), answer_maps: state.answer_maps, selected_offers: state.selected_offers
     }));
     // Typed before this script ran: a change against the value the server drew, so Save is on and leaving the page asks.
     ['section_name', 'headline_text', 'subheadline_text'].forEach(function (key) {
-      var el = document.getElementById(SAVE_FIELD_CONTROL_IDS[key]);
+      var el = sectionInput(key);
       var drawn = el && typeof el.defaultValue === 'string' ? el.defaultValue.replace(/[\\r\\n]/g, '') : null;
       if (drawn === null || el.value === drawn) { return; }
       savedSectionBody[key] = key === 'subheadline_text' && !trimStr(drawn) ? null : drawn;
@@ -5703,6 +5713,7 @@ ${ENGINE_WAY_SCRIPT}
     }
   }
   function inspectorSectionColumns(edit) {
+    if (guardedSave && state.section_settings_loaded) return sectionSettings();
     if (hasSectionLoader) { return collectDynGroups(selectedNode()); }
     var columns = {};
     if (edit) {
@@ -5746,31 +5757,39 @@ ${ENGINE_WAY_SCRIPT}
       nodes.forEach(function (node) {
         var id = node.question_id, children = node.children;
         if (was[id] && is[id]) {
-          var next = alone(is[id]);
+          var next = cloneJson(is[id]);
           layOver(next, alone(was[id]), alone(node));
           Object.keys(node).forEach(function (key) { delete node[key]; });
+          if (children) next.children = children;
+          else delete next.children;
           Object.assign(node, next);
-          if (children) { node.children = children; }
         }
         if (children) { visit(children); }
       });
     }(list));
   }
-  function acceptStoredSection(sentJson, stored) {
-    var sent = JSON.parse(sentJson), content = JSON.parse(sentJson);
-    if (!inspectorApi.acceptSavedParts) { return; }
-    inspectorApi.acceptSavedParts(JSON.parse(sentJson).components);
-    if (!stored || JSON.stringify(stored) === sentJson) { return; }
+  function acceptStoredSection(sentJson, stored, draft) {
+    var sent = JSON.parse(sentJson);
+    var storedJson = JSON.stringify(stored);
+    savedSectionBody.content_json = storedJson;
+    if (draft && draft.content_json === sentJson) draft.content_json = storedJson;
+    else if (draft) {
+      var tree = JSON.parse(draft.content_json);
+      takeStoredParts(tree.components, sent.components, stored.components);
+      draft.content_json = JSON.stringify(tree);
+    }
+    if (!inspectorApi.acceptSavedParts) return;
+    inspectorApi.acceptSavedParts(sent.components);
+    if (storedJson === sentJson) return;
     var node = selectedNode(), collected = node && inspectorApi.collect && inspectorApi.collect(node);
     if (collected && collected.changed) {
       var ref = findRef(node.question_id);
       ref.list[ref.index] = collected.record;
     }
-    takeStoredParts(state.content.components, sent.components, stored.components);
-    takeStoredParts(content.components, sent.components, stored.components);
-    savedSectionBody.content_json = JSON.stringify(content);
-    inspectorApi.acceptSavedParts(content.components, true);
-    if (selectedNode()) { inspectorApi.select(selectedNode()); }
+    if (JSON.stringify(state.content) === sentJson) state.content = cloneJson(stored);
+    else takeStoredParts(state.content.components, sent.components, stored.components);
+    inspectorApi.acceptSavedParts(stored.components, true);
+    if (selectedNode()) inspectorApi.select(selectedNode());
   }
   var saveInFlight = false, saveEnds;
   ${SAVE_FETCH}
@@ -5812,125 +5831,37 @@ ${ENGINE_WAY_SCRIPT}
     visit(content.components, false);
     body.content_json = JSON.stringify(content);
   }
-  // Keep returned values separate from the editable form. A successful
-  // content write can remove mappings without the mapping widget being edited.
-  var confirmedMappings;
-  function selectedOfferIds(saved) {
-    return saved.available_offers.filter(function (row) { return row.selected; })
-      .map(function (row) { return row.offer_id; });
-  }
-  function rememberMappings(saved) {
-    confirmedMappings = cloneJson({
-      answer_maps: saved.answer_maps,
-      selected_offers: Array.isArray(saved.available_offers) ? selectedOfferIds(saved) : saved.selected_offers
+  function storedColumns(saved) {
+    var fields = Object.assign({}, clearedSectionColumns, sectionRecordFields(saved));
+    ['headline_text', 'subheadline_text'].forEach(function (key) {
+      if (key in saved) fields[key] = saved[key];
     });
+    if ('design_overrides_json' in saved) fields.design_overrides = saved.design_overrides_json;
+    if (Array.isArray(saved.available_offers)) {
+      fields.selected_offers = saved.available_offers.filter(function (row) { return row.selected; })
+        .map(function (row) { return row.offer_id; });
+    }
+    return fields;
   }
-  // Only authored fields identify a mapping. Storage ids, timestamps and
-  // validation results can change when the same graph is written again.
-  function mappingRows(rows) {
-    var fields = ['question_id', 'question_key', 'internal_field', 'answer_type', 'offer_id',
-      'offer_payload_field_path', 'provider_expected_type', 'output_value_map', 'value_transform',
-      'required_for_offer', 'default_value', 'fallback_value', 'send_as'];
-    function identity(row) {
-      return JSON.stringify([row.question_id, row.offer_id, row.offer_payload_field_path]);
-    }
-    return rows.map(function (row) {
-        var edge = {};
-        fields.forEach(function (key) { edge[key] = row[key]; });
-        return edge;
-      }).sort(function (a, b) { return identity(a).localeCompare(identity(b)); });
-  }
-  function mapsMatch(sent, saved) {
-    var baseline = confirmedMappings || savedSectionBody;
-    var check = {};
-    if (!('selected_offers' in sent)) check.selected_offers = baseline.selected_offers;
-    if (!('answer_maps' in sent)) {
-      var removed = new Set();
-      function visit(nodes, prior) {
-        (nodes || []).forEach(function (node) {
-          if (prior) removed.add(node.question_id);
-          else removed.delete(node.question_id);
-          visit(node.children, prior);
-        });
-      }
-      if (sent.content_json) {
-        visit(JSON.parse(savedSectionBody.content_json).components, true);
-        visit(JSON.parse(sent.content_json).components, false);
-      }
-      if (!Array.isArray(baseline.answer_maps) || !Array.isArray(saved.answer_maps)) return false;
-      function retained(row) { return !removed.has(row.question_id); }
-      check.answer_maps = baseline.answer_maps.filter(retained);
-      saved = Object.assign({}, saved, { answer_maps: saved.answer_maps.filter(retained) });
-    }
-    return matchesSubmission(check, saved);
-  }
-  // A PATCH acknowledges the edit, including removals. The server can
-  // normalize untouched values, both on the reply and on a later read.
-  function matchesSubmission(sent, saved, content, baseline) {
-    var savedParts = new Map(), comparingMaps = false;
-    function indexParts(nodes) {
-      (nodes || []).forEach(function (node) {
-        if (node.question_id) savedParts.set(node.question_id, node);
-        indexParts(node.children);
-      });
-    }
-    function has(record, key) {
-      return record != null && Object.prototype.hasOwnProperty.call(record, key);
-    }
-    function empty(value) { return value == null || value === ''; }
-    function matches(expected, actual, before, partList) {
-      if (expected === actual || (empty(expected) && empty(actual))) return true;
-      if (before !== undefined && JSON.stringify(expected) === JSON.stringify(before)) return true;
-      // Removing the last setting can remove its enclosing object too.
-      if (actual == null && before && typeof before === 'object' && !Array.isArray(before)) actual = {};
-      if (!expected || !actual || typeof expected !== 'object' || typeof actual !== 'object') return false;
-      if (Array.isArray(expected)) {
-        if (!Array.isArray(actual) || expected.length !== actual.length) return false;
-        var previous = Array.isArray(before) ? before : [];
-        return expected.every(function (item, i) {
-          // Follow a part or mapping through insertions and reordering.
-          var old = previous[i];
-          if (item && item.question_id) {
-            if (partList && (!actual[i] || actual[i].question_id !== item.question_id)) return false;
-            old = partList ? savedParts.get(item.question_id) : previous.find(function (row) {
-              return row && row.question_id === item.question_id && row.offer_id === item.offer_id &&
-                row.offer_payload_field_path === item.offer_payload_field_path;
-            });
-          }
-          return matches(item, actual[i], old);
-        });
-      }
-      if (Array.isArray(actual)) return false;
-      // A server addition is harmless unless it restores a key the editor removed.
-      return Object.keys(actual).every(function (key) {
-        return has(expected, key) || empty(actual[key]) || (!comparingMaps && !has(before, key));
-      }) && Object.keys(expected).every(function (key) {
-        return matches(expected[key], has(actual, key) ? actual[key] : undefined, has(before, key) ? before[key] : undefined,
-          key === 'components' || key === 'children');
-      });
-    }
-    return Object.keys(sent).every(function (key) {
-      var actual = saved[key];
-      var before = baseline && baseline[key];
-      comparingMaps = key === 'answer_maps';
-      if (comparingMaps) {
-        return Array.isArray(actual) && Array.isArray(sent[key]) &&
-          matches(mappingRows(sent[key]), mappingRows(actual));
-      }
-      if (key === 'content_json') {
-        var tree = before && JSON.parse(before);
-        if (tree) indexParts(tree.components);
-        return matches(JSON.parse(sent[key]), content, tree);
-      }
-      if (key === 'design_overrides' && actual === undefined) actual = saved.design_overrides_json;
-      if (key === 'selected_offers' && Array.isArray(saved.available_offers)) {
-        actual = selectedOfferIds(saved);
-        return matches(sent[key].slice().sort(), actual.sort());
-      }
-      // Cleared optional columns are omitted by the detail endpoint.
-      if (actual === undefined && Object.prototype.hasOwnProperty.call(clearedSectionColumns, key)) actual = clearedSectionColumns[key];
-      return matches(sent[key], actual, before);
+  // Advance both the live form and the next press only where the operator left the first press alone.
+  function acceptSection(saved, stored, form, draft) {
+    var columns = storedColumns(saved);
+    var current = Object.assign({}, state, inspectorFormValues(), sectionSettings());
+    Object.keys(columns).forEach(function (key) {
+      var value = columns[key], before = JSON.stringify(form[key]);
+      if (draft && JSON.stringify(draft[key]) === before) draft[key] = value;
+      if (JSON.stringify(current[key]) !== before || JSON.stringify(value) === before) return;
+      var input = sectionInput(key);
+      if (input) { input.value = value == null ? '' : value; seenInputs[key] = input.value; }
+      else state[key] = cloneJson(value);
     });
+    Object.assign(savedSectionBody, form, columns);
+    acceptStoredSection(form.content_json, stored, draft);
+    if (typeof rememberDynSection === 'function') rememberDynSection(saved);
+    mapsWidgetTouched = ['answer_maps', 'selected_offers'].some(function (key) {
+      return JSON.stringify(state[key]) !== JSON.stringify(savedSectionBody[key]);
+    });
+    if (inspectorApi.refreshChanges) inspectorApi.refreshChanges(true);
   }
   function refusedFields(body) {
     var fields = Object.create(null);
@@ -5950,7 +5881,6 @@ ${ENGINE_WAY_SCRIPT}
     state.public_id = saved.public_id;
     state.status = saved.status;
     state.revision = tag;
-    rememberMappings(saved);
     var address = '/admin/leadgen/sections/' + encodeURIComponent(saved.public_id) + '/edit';
     window.history.replaceState(window.history.state, '', address + window.location.search + window.location.hash);
     emitStudioEvent('created', saved);
@@ -5966,11 +5896,7 @@ ${ENGINE_WAY_SCRIPT}
         !Array.isArray(saved.answer_maps) || !Array.isArray(saved.available_offers)) {
       throw new Error('Save not confirmed. Try again.');
     }
-    savedSectionBody = Object.assign({}, clearedSectionColumns, sectionRecordFields(saved), {
-      headline_text: saved.headline_text, subheadline_text: saved.subheadline_text,
-      content_json: JSON.stringify(content), design_overrides: saved.design_overrides_json || null,
-      selected_offers: selectedOfferIds(saved)
-    });
+    savedSectionBody = Object.assign(storedColumns(saved), { content_json: JSON.stringify(content) });
     if (typeof rememberDynSection === 'function') rememberDynSection(saved);
     uncertainCreation = true;
     openCreatedSection(saved, tag);
@@ -5991,69 +5917,17 @@ ${ENGINE_WAY_SCRIPT}
     var sectionEdit = pendingSectionEdit();
     ownersPress = inspectorApi.notePress && inspectorApi.notePress();
     function send() {
-      var body = collectSection();
+      var body = JSON.parse(JSON.stringify(collectSection()));
       var pending = uncertainSection;
       if (!pending || pending.url !== url || options.method !== 'PATCH') return write(body);
-
-      // Keep the draft at this press separate from both the last confirmed
-      // section and the unanswered attempt. Diff only after resolving the latter.
-      var draft = cloneJson(body);
-      return saveFetch(url + '?look_view=1', { credentials: 'same-origin', cache: 'no-store' })
-        .then(function (reply) {
-          var tag = reply.headers && reply.headers.get('ETag');
-          if (reply.status !== 200 || !tag || !tag.trim()) throw new Error('Save not confirmed. Try again.');
-          return reply.json().then(function (saved) {
-            var stored = typeof saved.content_json === 'string' ? JSON.parse(saved.content_json) : saved.content_json;
-            if (saved.error || saved.public_id !== state.public_id || !stored || !Array.isArray(stored.components)) {
-              throw new Error('Save not confirmed. Try again.');
-            }
-            // Each ETag segment guards one column. A matching name alone
-            // cannot authorize overwriting another window's newer headline.
-            var oldTag = (pending.revision || '').replace(/^W[/]/, '');
-            var newTag = tag.replace(/^W[/]/, '');
-            var prior = oldTag.split('.');
-            var current = newTag.split('.');
-            var inputs = ${JSON.stringify(sectionRevisionInputs)};
-            if (oldTag !== newTag && (prior.length !== inputs.length || current.length !== inputs.length)) return conflictReply();
-            var changed = inputs.filter(function (keys, i) {
-              return keys[0] !== 'maps' && prior[i] !== current[i];
-            });
-            if (changed.some(function (keys) {
-              return !keys.some(function (key) { return key in pending.sent; });
-            })) return conflictReply();
-            if (!Array.isArray(saved.answer_maps) || !Array.isArray(saved.available_offers)) {
-              throw new Error('Save not confirmed. Try again.');
-            }
-            if (matchesSubmission(pending.sent, saved, stored, savedSectionBody) && mapsMatch(pending.sent, saved)) {
-              rememberMappings(saved);
-              if (typeof rememberDynSection === 'function') rememberDynSection(saved);
-              // Optional fields absent when the page opened can now need an
-              // explicit reset, even if the form omitted them again at this press.
-              Object.keys(clearedSectionColumns).forEach(function (key) {
-                if (key in pending.sent && !(key in draft)) draft[key] = clearedSectionColumns[key];
-              });
-              Object.assign(savedSectionBody, pending.authored);
-              if (pending.authored.content_json) {
-                var tree = JSON.parse(draft.content_json);
-                takeStoredParts(tree.components, JSON.parse(pending.authored.content_json).components, stored.components);
-                draft.content_json = JSON.stringify(tree);
-                acceptStoredSection(pending.authored.content_json, stored);
-              }
-              if (Object.keys(pending.sent).some(mapPath)) mapsWidgetTouched = true;
-            } else if (changed.length || !mapsMatch({}, saved)) {
-              return conflictReply();
-            }
-            state.revision = tag;
-            uncertainSection = null;
-            return write(draft);
-          });
-        });
+      // Replay the original bytes and guard. Only a confirmed replay can start a second write.
+      return requestSection(pending, body).then(function (reply) {
+        return reply.ok ? write(body, reply) : reply;
+      });
     }
-    function conflictReply() {
-      return { ok: false, status: 412, json: function () { return Promise.resolve({}); } };
-    }
-    function write(body) {
+    function write(form, replay) {
       if (!savedSectionBody) { savedSectionBody = {}; }
+      var body = Object.assign({}, form);
       if (options.method === 'POST' || uncertainCreation) {
         body = Object.assign({}, clearedSectionColumns, body);
       }
@@ -6064,8 +5938,8 @@ ${ENGINE_WAY_SCRIPT}
           inspectorApi.acceptSavedParts(JSON.parse(body.content_json).components);
         }
         // Partial mounts have no opening baseline and submit the classic full record.
-        var mapsEdited = uncertainCreation || inspectorMapsEdited(sectionEdit);
-        if (guardedSave) Object.keys(body).forEach(function (key) {
+        var mapsEdited = replay || uncertainCreation || inspectorMapsEdited(sectionEdit);
+        if (guardedSave || replay) Object.keys(body).forEach(function (key) {
           if ((mapPath(key) && !mapsEdited) ||
               JSON.stringify(body[key]) === JSON.stringify(savedSectionBody[key])) {
             delete body[key];
@@ -6077,7 +5951,7 @@ ${ENGINE_WAY_SCRIPT}
         // over a newer one. Only a different owner (e.g. the funnel theme) needs its save handler.
         if (!Object.keys(body).length) {
           uncertainCreation = false;
-          return Promise.resolve(unchangedSectionReply());
+          return Promise.resolve(replay || unchangedSectionReply());
         }
         if (state.revision) { options.headers = Object.assign({}, options.headers, { 'If-Match': state.revision }); }
         // S2-B4: the parts come from the read-back record (GET /sections/:id): a shown look field left out is a reset.
@@ -6085,65 +5959,49 @@ ${ENGINE_WAY_SCRIPT}
           options.headers = Object.assign({}, options.headers, { 'X-Lg-Look-Read-Back': '1' });
         }
       }
-      var authored = JSON.parse(JSON.stringify(body));
       if (guardedSave || options.method === 'POST') cleanSubmission(body);
       if (options.method === 'POST') body.public_id = state.creation_id;
       options.body = JSON.stringify(body);
-      // Compare the immutable request, including every component, even if typing continued.
-      var sent = JSON.parse(options.body);
-      var patch = options.method === 'PATCH';
-      var revision = state.revision;
+      return requestSection({ url: url, options: options, form: form });
+    }
+    function requestSection(attempt, draft) {
+      var patch = attempt.options.method === 'PATCH';
       function unconfirmed() {
-        if (!patch) uncertainCreation = true;
-        if (patch) uncertainSection = { url: url, revision: revision, sent: JSON.parse(options.body), authored: authored };
+        if (patch) uncertainSection = attempt;
+        else uncertainCreation = true;
         throw new Error('Save not confirmed. Try again.');
       }
       function read(reply) {
-        if (!reply.ok) {
-          if (reply.status >= 500) return unconfirmed();
-          if (reply.status === 412) return conflictReply();
-          // A refusal is definitive even when the server supplies no JSON field errors.
-          if (reply.status >= 400 && reply.status < 500) {
-            return { ok: false, status: reply.status, json: function () {
-              return reply.json().catch(function () { return {}; });
-            } };
-          }
-          return reply;
+        if (reply.status >= 400 && reply.status < 500) {
+          if (patch) uncertainSection = null;
+          return { ok: false, status: reply.status, json: function () {
+            if (draft || reply.status === 412) return Promise.resolve({});
+            return reply.json().catch(function () { return {}; });
+          } };
         }
+        if (reply.status !== 200 && (patch || reply.status !== 201)) return unconfirmed();
         return reply.json().then(function (saved) {
           var tag = reply.headers && reply.headers.get && reply.headers.get('ETag');
-          var confirmedStatus = reply.status === 200 || (!patch && reply.status === 201);
-          if (!saved || typeof saved.public_id !== 'string' || !saved.public_id.trim() ||
-              (state.public_id && saved.public_id !== state.public_id) || saved.error ||
-              !confirmedStatus || !tag || !tag.trim()) return unconfirmed();
+          if (!saved || saved.public_id !== (patch ? state.public_id : state.creation_id) ||
+              !tag || !tag.trim()) return unconfirmed();
           var stored = typeof saved.content_json === 'string' ? JSON.parse(saved.content_json) : saved.content_json;
           if (!stored || !Array.isArray(stored.components)) return unconfirmed();
           if (!patch) {
-            if (saved.public_id !== state.creation_id || !saved.status) return unconfirmed();
+            if (saved.error || !saved.status) return unconfirmed();
             // A 200 can be the first insert winning a race with our retry.
-            if (reply.status === 200 || !matchesSubmission(sent, saved, stored)) return recoverCreation(saved, tag);
+            if (reply.status === 200) return recoverCreation(saved, tag);
             openCreatedSection(saved, tag);
-          } else {
-            if (!matchesSubmission(sent, saved, stored, savedSectionBody)) return unconfirmed();
-            state.revision = tag;
-            rememberMappings(saved);
-          }
+          } else state.revision = tag;
           uncertainCreation = false;
           uncertainSection = null;
           // Successful records may carry advisory text. The editor runs its own checks.
           delete saved.problems;
           delete saved.fields;
-          // Compare pending edits against the form as it stood at the press.
-          Object.assign(savedSectionBody, authored);
-          if (JSON.stringify(state.answer_maps) === JSON.stringify(savedSectionBody.answer_maps) &&
-              JSON.stringify(state.selected_offers) === JSON.stringify(savedSectionBody.selected_offers)) { mapsWidgetTouched = false; }
-          if (authored.content_json) acceptStoredSection(authored.content_json, stored);
-          if (inspectorApi.refreshChanges) { inspectorApi.refreshChanges(true); }
-          // The save handler and copy flow consume the same validated record.
+          acceptSection(saved, stored, attempt.form, draft);
           return { ok: true, status: reply.status, headers: reply.headers, json: function () { return Promise.resolve(saved); } };
         });
       }
-      return sendRequest(url, options).then(read).catch(unconfirmed);
+      return sendRequest(attempt.url, attempt.options).then(read).catch(unconfirmed);
     }
     // A section edit is acknowledged by its actual PATCH/POST. The engine
     // retains its own baseline and any edits made while the request is pending.
@@ -11158,7 +11016,7 @@ ${inspector ? "" : `      // §5.4: legacy frame-scope node → amber badge (unl
     if (selKind === 'field') { decorateFieldSelection(selEl, selQid, selNode); }
     else if (selKind === 'headline' || selKind === 'continue') { decorateSimpleSelection(selEl, selKind${inspector ? ", selNode" : ""}); }${inspector ? "\n    if (region.studioLiftSelection) region.studioLiftSelection();" : ""}
     // badges/chips/handles change the document height — keep the frame sized.
-    updateCanvasFrameHeight();
+    updateCanvasFrameHeight();${inspector ? "\n    selEl = selAny; // Containers have no field chrome, but reopen like any other selection." : ""}
     if (typeof reopenScrollPending !== 'undefined' && reopenScrollPending && selEl && selEl.scrollIntoView) {
       reopenScrollPending = false;
       ${inspector ? "revealReopenedPart(selEl);" : "selEl.scrollIntoView({ block: 'center', inline: 'nearest' });"}
@@ -11711,7 +11569,11 @@ ${inspector ? `      // Last and empty (studio/preview.ts writes the name with C
     if (el.isConnected === false || !el.scrollIntoView) { reopenAnchorEl = null; return; }
     ${inspector ? "revealReopenedPart(el);" : "el.scrollIntoView({ block: 'center', inline: 'nearest' });"}
   }
-  function releaseReopenAnchor() { reopenAnchorEl = null; }
+  function releaseReopenAnchor() { reopenAnchorEl = null;${inspector ? `
+    reopenScrollPending = false;
+    var region = canvasRegion();
+    if (region) region.studioReopenedPart = null;
+ ` : ""} }
   var REOPEN_RELEASE_EVENTS = ['mousedown', 'pointerdown', 'keydown', 'wheel', 'touchstart'];
   function releaseReopenAnchorOnTouch(target) {
     if (!target || !target.addEventListener) { return; }

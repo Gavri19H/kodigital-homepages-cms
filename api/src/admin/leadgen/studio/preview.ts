@@ -305,7 +305,7 @@ export const module = {
     function trackCanvasNames(doc) {
       var region = doc.getElementById('lg-studio-canvas-render');
       var pane = editor.parentNode;
-      var hovered = null, entry = null, pending = false;
+      var hovered = null, entry = null, pending = false, reopenedRow;
       var names = '[data-container-chip],[data-canvas-name]';
       var targets = '[data-question-id]';
       var spare = [0, 1].map(function () {
@@ -445,9 +445,11 @@ export const module = {
         var right = Math.min(frame.width, Math.min(window.innerWidth, x + pane.clientWidth) - frame.left) / scale - 3;
         var bottom = Math.min(frame.height, Math.min(window.innerHeight, y + pane.clientHeight) - frame.top) / scale - 3;
         var selected = region.querySelector('.studio-selected-node[data-question-id]');
+        // Recheck the phone after image loads and frame resizes until the first user input.
         var reopened = region.studioReopenedPart;
-        if (reopened) {
-          region.studioReopenedPart = null;
+        if (reopened && reopened.isConnected === false) reopened = null;
+        if (reopened && reopened !== reopenedRow) {
+          reopenedRow = reopened;
           var row = document.querySelector('.studio-outline-line[data-outline-selected]');
           if (row) {
             var list = row.closest('[data-outline-parts]');
@@ -464,9 +466,9 @@ export const module = {
           var box = (reopened || selected).getBoundingClientRect();
           var start = frame.top + scale * box.top - y, end = frame.top + scale * box.bottom - y;
           if (start < 0 || end > pane.clientHeight) {
+            var before = pane.scrollTop;
             pane.scrollTop += start - Math.max(0, (pane.clientHeight - scale * box.height) / 2);
-            schedule();
-            return;
+            if (pane.scrollTop !== before) { schedule(); return; }
           }
         }
         // Wraps hold the outline, text tag, optional Custom badge and resize handles.

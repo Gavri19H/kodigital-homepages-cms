@@ -146,15 +146,13 @@ body:has([data-builder])>#lg-dyn-var-picker input{font:400 13px/1.45 var(--a-fon
 [data-builder] .lg-insp-host>[data-insp-root]{padding:10px 12px}
 [data-builder] :is(.modal-content,dialog,.modal-panel){font:13px/1.45 var(--a-font);border:1px solid #cfd6e1;border-radius:11px;padding:12px;box-shadow:0 18px 40px rgba(20,35,60,.25)}
 [data-builder] :is(.alert,[role=alert],[data-insp-live-notice]){font-size:13px;line-height:1.45;border:0;border-radius:8px;padding:6px 8px;margin:4px 0 8px;overflow-wrap:anywhere}
-[data-builder] [data-insp-live-notice]{display:flex;gap:4px;align-items:center;flex-wrap:wrap;background:#FBF1DC;color:#8A5A00;padding:8px}
+[data-builder] [data-insp-live-notice]{display:flex;gap:4px;align-items:center;flex-wrap:wrap;background:#FBF1DC;color:#8A5A00;padding:8px;font-size:11.5px}
 [data-builder] [data-insp-save-findings]{flex:1 1 100%;max-height:40vh;overflow:auto}
-[data-builder] [data-insp-live-notice] button{font-size:11px;padding:2px 6px}
-[data-builder] [data-insp-live-notice] button[data-insp-live-text]{color:inherit;padding:0;background:none;border:0}
+[data-builder] [data-insp-live-notice] button[data-insp-live-text]{font:inherit;color:inherit;padding:0;background:none;border:0}
 [data-builder] [data-insp-live-text]:has(+ [data-insp-edit-copy]:not([hidden]))::after{content:" ·"}
 /* Save asks before it changes live funnels. The question stands over the page, under Save, until it is answered. */
-[data-builder] [data-insp-live-notice]:has([data-insp-save-cancel]:not([hidden])){position:fixed;z-index:45;top:54px;right:10px;width:min(340px,calc(100vw - 20px));margin:0;padding:12px;border:2px solid #8A5A00;box-shadow:0 18px 40px rgba(20,35,60,.25),0 0 0 100vmax rgba(20,35,60,.35)}
+[data-builder] [data-insp-live-notice]:has([data-insp-save-cancel]:not([hidden])){position:fixed;z-index:45;top:54px;right:10px;width:min(340px,calc(100vw - 20px));margin:0;padding:12px;box-shadow:0 18px 40px rgba(20,35,60,.25),0 0 0 100vmax rgba(20,35,60,.35)}
 [data-builder] [data-insp-live-notice]:has([data-insp-save-all]:not([hidden]))::before{content:"Not saved yet. Save this for every funnel that uses it?";flex:1 1 100%;font-weight:600}
-[data-builder] [data-insp-live-notice]:has([data-insp-save-cancel]:not([hidden])) button:not([data-insp-live-text]){font-size:13px;padding:6px 12px}
 [data-builder-studio] [data-insp-live-notice]:has([data-insp-save-all]:not([hidden])){
   display:grid;grid-template-columns:max-content max-content 1fr;justify-items:start;align-items:start;row-gap:8px}
 [data-builder-studio] [data-insp-live-notice]:has([data-insp-save-all]:not([hidden]))::before,
@@ -257,19 +255,19 @@ body:has([data-builder])>#lg-dyn-var-picker input{font:400 13px/1.45 var(--a-fon
 [data-builder-studio] #lg-section-name[aria-invalid=true]{outline:2px solid #C0392B}
 /* Section prompts and notices can mount on body as well as in the workspace. */
 body:has([data-builder-studio]) :is(.studio-confirm,.studio-reason,.studio-canvas-preview-error,.studio-undo-toast,
-  [data-card-usage-error],[data-insp-live-notice]:has([data-insp-save-cancel]:not([hidden]))){
+  [data-card-usage-error]){
   font:400 11.5px/1.45 "Inter",sans-serif;color:#1A1F36;background:#fff;border:1px solid #E4E8EF;border-radius:9px
 }
 body:has([data-builder-studio]) :is(.studio-confirm>p,.studio-preview-controls>[data-preview-status],
   .studio-topbar .studio-usage-list:has(>p+button)>p){font:400 11.5px/1.45 "Inter",sans-serif;color:#1A1F36}
 body:has([data-builder-studio]) :is(.studio-confirm,.studio-reason,.studio-canvas-preview-error,.studio-undo-toast,
-  .studio-preview-controls,[data-insp-live-notice]:has([data-insp-save-cancel]:not([hidden])))
-  >button:not([data-insp-live-text]){
+  .studio-preview-controls) >button,
+[data-builder-studio] [data-insp-live-notice] button:not([data-insp-live-text]){
   font:600 11.5px/1.45 "Inter",sans-serif;padding:5px 12px;border:1px solid #E4E8EF;border-radius:7px;
   color:#1B3A5C;background:#fff;min-height:0;cursor:pointer
 }
-body:has([data-builder-studio]) :is(.studio-confirm,.studio-reason,[data-insp-live-notice]:has([data-insp-save-cancel]:not([hidden])))
-  >button:is(.btn-primary,.is-main){background:#1B3A5C;color:#fff}
+body:has([data-builder-studio]) :is(.studio-confirm,.studio-reason) >button:is(.btn-primary,.is-main),
+[data-builder-studio] [data-insp-live-notice] button[data-insp-save-all]{background:#1B3A5C;color:#fff}
 [data-builder-studio] .studio-canvas-switch.studio-preview-device{border-color:var(--a-line);flex:none;width:150px;margin:0;background:#fff;border-radius:7px}
 [data-builder-studio] .studio-canvas-switch.studio-preview-device button{flex:1;padding:5px 2px;font:600 10.5px/1.45 var(--a-font);white-space:nowrap}
 [data-builder-studio] [data-studio-dirty-indicator][data-dirty=false]{visibility:hidden}
@@ -810,7 +808,7 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 /* The same action rows in the bar, Layers and canvas. Joined choices and the usage chip keep their own treatment. */
 [data-builder-studio] :is(.studio-topbar .builder-context,.studio-outline .studio-outline-tools,.studio-canvas-controls .builder-menu) .builder-pop
   :is(button,a,[data-outline-group]>summary):not(.studio-usage,[data-studio-tools] *, .studio-usage-list *){
-  font:400 12.5px/1.4 var(--a-font);color:var(--a-navy);text-align:left;white-space:nowrap;
+  font:400 11.5px/1.4 var(--a-font);color:var(--a-navy);text-align:left;white-space:nowrap;
   background:white;border:0;border-radius:5px;padding:4px 7px;box-shadow:none}
 [data-builder-studio] :is(.studio-topbar .builder-context,.studio-outline .studio-outline-tools,.studio-canvas-controls .builder-menu) .builder-pop
   :is(button,a,[data-outline-group]>summary):not(:disabled,.studio-usage,[data-studio-tools] *, .studio-usage-list *):hover{background:var(--a-tint)}
