@@ -1550,7 +1550,7 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
   & .plan-copy .table-actions>p{flex:1;min-width:0;margin:0}
   & .plan-copy .table-actions>[role=status]{color:var(--a-faint);font:400 10.5px/1.45 var(--a-font)}
   & .plan-copy .table-actions>button{flex:none;margin:0;padding:5px 12px;border-radius:7px;font:600 11.5px/1.45 var(--a-font)}
-  & .plan-copy .table-actions>.btn-primary:disabled{opacity:.5}
+  & .plan-copy .table-actions>.btn-primary:disabled{opacity:.82}
 }
 @media(max-width:900px){
   [data-builder] #lg-quote-editor .plan-mounted .event-plan .tbl{min-width:calc(var(--columns) * (100cqw / 3))}
