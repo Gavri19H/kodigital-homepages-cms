@@ -1,6 +1,8 @@
 import { existsSync } from "node:fs";
 import { nativeHostScripts, renderNativeHost } from "../src/admin/leadgen/inspector/native-host";
 import admin from "../src/admin/router";
+import { V2_CONNECTORS_SCRIPT } from "../src/admin/leadgen/dynamic/l11/connectors-ui";
+import { renderConnectorsPanel } from "../src/admin/leadgen/dynamic/l11/tab";
 import { QUOTE_OFFER_SCREENS_SCRIPT } from "../src/admin/leadgen/inspector/quote-offer-screens";
 import { testVisitSecret, verifyTestToken } from "../src/public/leadgen/dynamic/shared/test-visit-server";
 import { addSite, createDb, env } from "./helpers/x06-a2-sqlite";
@@ -156,7 +158,6 @@ it.skipIf(!hasBrowser)("creates signed links from the three Studio switches, cop
       if (url.pathname === "/") return route.fulfill({ contentType: "text/html", body: `<meta charset="utf-8"><div id="lg-quote-editor" data-quote-public-id="${quote}">
         <script type="application/json" data-l11-sections>{"sections":[{"public_id":"start","name":"Start"},{"public_id":"promo","name":"Popup","popup":true}]}</script>
         <div class="lg-qpanel" data-panel="templates"><div data-insp-host>
-        <button data-l11-add>Choose</button><button data-l11-choice="google_ads">Google Ads</button>
         <nav data-insp-screens><button data-insp-screen="scr-test-links">Test</button></nav>${panel}</div></div>
         <div class="lg-qpanel active" data-panel="dyn-flow"><div data-l12-flow>
           <input type="checkbox" name="mark" checked><select name="force_offer"><option value="">Default</option>
@@ -165,8 +166,6 @@ it.skipIf(!hasBrowser)("creates signed links from the three Studio switches, cop
         return route.fulfill({ contentType: "text/html", body: "<!doctype html><body></body>" });
       if (url.pathname === "/api/admin/leadgen/dyn/variables")
         return route.fulfill({ json: { groups: [{ items: [{ id: "answer:age", label: "Your age" }, { id: "calc:ignored" }] }] } });
-      if (url.pathname === "/api/admin/leadgen/media-platforms")
-        return route.fulfill({ json: { media_platforms: [{ name: "Sample network", enabled: false, url: "https://example.org/notify" }] } });
       if (url.pathname === "/api/admin/leadgen/dyn/l8/offers" && url.searchParams.get("quote") === quote)
         return route.fulfill({ json: { items: [{ id: offer }] } });
       if (url.pathname !== "/api/admin/leadgen/dyn/l8/test-link" || route.request().method() !== "POST") {
@@ -228,19 +227,24 @@ it.skipIf(!hasBrowser)("creates signed links from the three Studio switches, cop
     expect(await reports.textContent()).not.toContain("Popup");
     expect(await questions.textContent()).toMatch(/Your age.*age/);
     expect(await questions.textContent()).not.toContain("ignored");
-    await tab.evaluate(() => (globalThis as Data).__LG_INSPECTOR__.populate("scr-connections", {}, { owner: "screen" }, true));
-    await tab.evaluate(() => {
-      const w = globalThis as Data;
-      // The whole of what the Connectors tab offers: the page looks for it every 100 ms and uses it at once.
-      w.__L11_AREA__ = { get: () => ({ connectors: [] }), set() {}, changed() {} };
-      w.picked = [];
-      w.document.querySelector("[data-l11-add]").onclick = () => w.picked.push("add");
-      w.document.querySelector("[data-l11-choice]").onclick = (e: Data) => w.picked.push(e.target.dataset.l11Choice);
+    // Funnel connections is the Connectors tab's own list: + Connection offers the kinds, Site connections shows the postbacks.
+    const list = await browser.newPage(), connections = await renderConnectorsPanel({ db: bindings.DB, quoteId: 41 } as Parameters<typeof renderConnectorsPanel>[0]);
+    list.on("pageerror", e => errors.push(e.message));
+    list.setDefaultTimeout(2500);
+    const site = [{ id: "sample", name: "Sample network", enabled: 0, postback_url_template: "https://example.org/notify" }];
+    await list.route("**/*", route => {
+      const url = new URL(route.request().url());
+      if (url.pathname === "/") return route.fulfill({ contentType: "text/html", body: '<meta charset="utf-8">' + connections });
+      return route.fulfill({ json: url.pathname === "/api/admin/leadgen/media-platforms" ? { media_platforms: site } : [] });
     });
-    await tab.locator('[data-insp-action="l11-add"]').filter({ hasText: "Google Ads" }).evaluate(el => (el as Data).click());
-    expect(await tab.evaluate(() => (globalThis as Data).picked)).toEqual(["add", "google_ads"]);
-    expect(await tab.locator('[data-insp-control^="scr-connections/web-address/ad-platform"]').textContent())
-      .toMatch(/Sample network.*off.*example.org/);
+    await list.goto(origin);
+    await list.addScriptTag({ content: V2_CONNECTORS_SCRIPT });
+    await list.getByRole("button", { name: "+ Connection", exact: true }).click();
+    await list.getByRole("button", { name: "Google Ads", exact: true }).click();
+    expect(await list.locator("[data-l11-kind]:visible, [data-l11-name]:visible").allInnerTexts()).toContain("Google Ads");
+    await list.locator('[data-l11-editor] [name="tag_id"]').waitFor();
+    await list.getByText("Site connections", { exact: true }).click();
+    await expect.poll(() => list.locator("[data-l11-postbacks]").textContent()).toMatch(/Sample network.*example\.org.*Off/);
     expect(errors).toEqual([]);
   } finally { await browser.close(); db.close(); }
 }, 30_000);

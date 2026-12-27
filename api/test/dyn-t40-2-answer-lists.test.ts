@@ -1,7 +1,7 @@
 // T40.2: a hand-made quote maps its own answers. Written from the page alone, before any product code of it was read.
 // Readings: 'End's headline' = the Title part's Headline field; the section's own Title field is a case of its own.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { applyCell, cell, choose, offered, PICKER, post, POST, press, reads, save, say, startT40, value, type Obj, type Page, type Quote } from "./helpers/dyn-t40-kit";
+import { plan, applyCell, cell, choose, offered, PICKER, post, POST, press, reads, save, say, startT40, value, type Obj, type Page, type Quote } from "./helpers/dyn-t40-kit";
 import { openPlace } from "./helpers/quote-tabs";
 
 const T = 120_000;
@@ -21,20 +21,20 @@ const NO_PASSWORD = (list: string[]) => list.filter((x) => /password|stored_pin|
 
 describe("T40.2", () => {
   it("row 1: one warning above, and the cell says goal stays empty", async () => {
-    supply("answer:primary_goal"); await t.connectors(page, q);
+    supply("answer:primary_goal"); await t.connectors(page, q); await plan(page);
     const above = await reads(page, ABOVE), says = await cellSays(); say("2.1", { above, says });
     expect(above).toHaveLength(1); expect(says).toMatch(/goal/); expect(says).toMatch(/empty|no value/i);
   }, T);
 
   it("row 2: with 'Skip the event if empty' the cell says never sent, naming goal", async () => {
-    supply("answer:primary_goal"); await t.connectors(page, q); await openCell();
+    supply("answer:primary_goal"); await t.connectors(page, q); await plan(page); await openCell();
     await page.locator("dialog[open] [name=skip_if_empty]").check(); await applyCell(page);
     const says = await cellSays(); say("2.2", says);
     expect(says).toMatch(/never (be )?sen[dt]s?|not sent|never/i); expect(says).toMatch(STAYS);
   }, T);
 
   it("row 3: both pickers offer Nickname and not Password", async () => {
-    supply("answer:primary_goal"); await t.connectors(page, q);
+    supply("answer:primary_goal"); await t.connectors(page, q); await plan(page);
     const goal = await goalPicker(); say("2.3 goal", goal.slice(0, 5));
     await section("End"); await layer("t_end"); await page.locator("button:visible", { hasText: "+ Value" }).first().click();
     const head = await offered(page); say("2.3 headline", head.slice(0, 5));
@@ -43,10 +43,10 @@ describe("T40.2", () => {
   }, T);
 
   it("row 4: with Nickname saved for goal both warnings are gone", async () => {
-    supply("answer:primary_goal"); await t.connectors(page, q); await goalPicker(); await choose(page, /^Nickname/); await applyCell(page); await save(page);
+    supply("answer:primary_goal"); await t.connectors(page, q); await plan(page); await goalPicker(); await choose(page, /^Nickname/); await applyCell(page); await save(page);
     for (const when of ["now", "after a reload"]) {
       const above = await reads(page, ABOVE), says = await cellSays(); say("2.4 " + when, { above, says });
-      expect(above).toEqual([]); expect(says).not.toMatch(/empty|no value|never/i); await t.connectors(page, q);
+      expect(above).toEqual([]); expect(says).not.toMatch(/empty|no value|never/i); await t.connectors(page, q); await plan(page);
     }
     const f = t.cells(await t.stored(q), POST)[0]!.fields; say("2.4 stored", f); expect(JSON.stringify(f)).toMatch(/answer:nick/);
   }, T);
