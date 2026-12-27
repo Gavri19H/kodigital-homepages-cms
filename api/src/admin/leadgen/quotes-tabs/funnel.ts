@@ -8193,8 +8193,7 @@ ${inspectorHost ? `        if (placementBlocked(f)) return;
       var vlabel = dv.getAttribute('data-variant-label') || 'this variant';
       var vErr = document.querySelector('[data-delete-variant-err="' + vpub + '"]');
       hide(vErr);
-      if (!window.confirm('Delete variant ' + vlabel + '?')) { return; }
-      var vsay = function (text) {
+${inspectorHost ? "" : "      if (!window.confirm('Delete variant ' + vlabel + '?')) { return; }\n"}      var vsay = function (text) {
         dv.disabled = false;
         if (vErr) { while (vErr.firstChild) { vErr.removeChild(vErr.firstChild); } vErr.appendChild(document.createTextNode(text)); show(vErr); }
       };
@@ -8216,13 +8215,17 @@ ${inspectorHost ? `        if (placementBlocked(f)) return;
           else { vgone(); }
         }).catch(function () { vsay('The server did not answer. Reload the page to see whether variant ' + vlabel + ' is still here.'); });
       };
-      dv.disabled = true;
+${inspectorHost ? `      window.__studio.messages.confirmStep({
+        title: 'Delete version ' + vlabel + '?', body: 'Its pages and rules go for good.', confirm: 'Delete', cancel: 'Cancel'
+      }).then(function (yes) {
+      if (!yes || dv.disabled) { return; }
+` : ""}      dv.disabled = true;
       req('DELETE', API + '/variants/' + encodeURIComponent(vpub)).then(function (res) {
         if (res.ok) { vgone(); return; }
         if (res.status === 404 || !res.body) { return vlook(); }
         vsay(firstFieldError(res.body));
       }, vlook);
-      return;
+${inspectorHost ? "      });\n" : ""}      return;
     }
 
     var fk = t.closest('[data-funnel-kebab]');
@@ -8813,9 +8816,17 @@ ${inspectorHost ? `              // A site refused before keeps its old tag unti
     var sites = Object.keys(publishSites).map(function (id) { return publishSites[id]; });
     if (target === 'archived' || (target === 'draft' && publishStatus() === 'archived')) {
       var archive = target === 'archived';
-      if (!window.confirm(archive ? 'Archive this funnel?' : 'Reactivate this funnel?')) return;
+${inspectorHost ? `      var before = publishStatus();
+      window.__studio.messages.confirmStep(archive
+        ? { title: 'Archive this funnel?', body: 'Draft brings it back.', confirm: 'Archive', cancel: 'Cancel' }
+        : { title: 'Reactivate this funnel?', body: 'It comes back as a draft.', confirm: 'Reactivate', cancel: 'Cancel' }
+      ).then(function (yes) {
+        if (!yes || publishBusy || publishStatus() !== before) return;
+        publishWrite(function () { return patchPublishStatus(archive ? 'archived' : 'active'); });
+      });
+` : `      if (!window.confirm(archive ? 'Archive this funnel?' : 'Reactivate this funnel?')) return;
       publishWrite(function () { return patchPublishStatus(archive ? 'archived' : 'active'); });
-      return;
+`}      return;
     }
     if (target === 'draft') {
       var live = sites.filter(function (site) { return site.enabled; });
