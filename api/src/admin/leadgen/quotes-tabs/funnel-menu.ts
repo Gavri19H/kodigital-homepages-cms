@@ -80,7 +80,7 @@ export const DELETE_FUNNEL_SCRIPT = String.raw`  function deleteFunnel(pub) {
 
 export const SETTINGS_SCRIPT = String.raw`
   var fsLast = ''; // the funnel shown last: Settings stays on it when the board is drawn again
-  // One line for a refusal: under its field, else left of Save. A closed fold opens for it.
+  // One line for a refusal: under its field, else beside Cancel and Save, or under them. A closed fold opens for it.
   function fsSay(text, field, way) {
     var line = fsettingsEl && fsettingsEl.querySelector('[data-fs-error]');
     if (!line) { return; }
@@ -152,8 +152,9 @@ export const SETTINGS_SCRIPT = String.raw`
   }
   function fsUnsure() { return !!fsettings && !fsettings.writing && Object.keys(fsettings.unsure || {}).length > 0; }
   // The line for a refused write of Settings, and the field it belongs to. Never the server's words.
-  function fsRefusal(res) {
-    var fields = (res.body && res.body.fields) || {}, error = new Error('Not saved. Try again.');
+  // "half": this Save has stored the version already, only the funnel (all of Tracking) is refused.
+  function fsRefusal(res, half) {
+    var fields = (res.body && res.body.fields) || {}, error = new Error(half ? 'Saved, except Tracking. Try again.' : 'Not saved. Try again.');
     var known = { auction_id: ['lg-auction-id', 'This auction is gone. Pick another.'], funnel_design_id: ['lg-funnel-design', 'This design is gone. Pick another.'],
       meta_pixel_id: ['lg-funnel-meta-pixel', 'Enter the number from Meta Events Manager.'] };
     Object.keys(known).some(function (key) {
@@ -163,19 +164,19 @@ export const SETTINGS_SCRIPT = String.raw`
     });
     // The two 409s of these routes: the older engine (look/engine-guard.ts explainRefusal) and the lock of a running test (quotes-handlers.ts).
     if (res.status === 409 && res.body) {
-      if (res.body.how === 'Use Move to the new engine' && res.body.fix_url) { error = new Error('This needs the new engine first.'); error.way = engineWay(res.body); }
+      if (res.body.how === 'Use Move to the new engine' && res.body.fix_url) { error = new Error(half ? 'Saved. Tracking needs the new engine first.' : 'This needs the new engine first.'); error.way = engineWay(res.body); }
       else if (res.body.error === 'stop the running A/B test before changing its variants/labels') { error = new Error('Stop its A/B test first.'); }
     }
     error.unsure = res.status >= 500 || (res.ok && !res.body);
     return error;
   }
   // One write of Settings. What was sent and not surely answered stays in "unsure".
-  function fsSend(method, url, body, unsure) {
+  function fsSend(method, url, body, unsure, half) {
     var keys = Object.keys(body).filter(function (key) { return body[key] !== undefined; });
     function settled(sure) { keys.forEach(function (key) { if (sure) { delete unsure[key]; } else { unsure[key] = true; } }); }
     return req(method, url, body, null, AbortSignal.timeout(15000)).then(function (res) {
       if (res.ok && res.body) { settled(true); return res; }
-      var error = fsRefusal(res);
+      var error = fsRefusal(res, half);
       if (error.unsure) { settled(false); error.message = 'Save not confirmed. Try again.'; }
       throw error;
     }, function () { settled(false); throw new Error('Save not confirmed. Try again.'); });

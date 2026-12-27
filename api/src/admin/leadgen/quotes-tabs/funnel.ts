@@ -668,7 +668,7 @@ function renderFunnelSettingsDialog(
         ${fold("tracking", "Tracking", box("lg-funnel-meta-pixel", "Facebook pixel ID", currentMetaPixel, ' inputmode="numeric" autocomplete="off"') +
           row("lg-funnel-bot-check", "Check for bots", currentBotCheck) + row("lg-show-prior-answers", "Show earlier answers", showPrior))}
       </div>
-      <div class="lg-board-guard-foot"><p data-fs-error role="alert" hidden></p><button type="button" class="btn btn-outline" data-funnel-settings-close>Cancel</button><button type="button" class="btn btn-primary" data-funnel-settings-save>Save</button></div>
+      <div class="lg-board-guard-foot"><p data-fs-error role="alert" hidden></p><span><button type="button" class="btn btn-outline" data-funnel-settings-close>Cancel</button><button type="button" class="btn btn-primary" data-funnel-settings-save>Save</button></span></div>
     </div>
   </div>`;
   }
@@ -6972,7 +6972,7 @@ ${inspectorHost ? DELETE_FUNNEL_SCRIPT : `  function deleteFunnel(pub) {
       return put.then(function () {
         if (!pixelChanged && !botChanged && !priorChanged) { return; }
         // Only what changed is sent (JSON drops the undefined ones).
-        return ${inspectorHost ? "fsSend" : "req"}('PATCH', API + '/funnels/' + encodeURIComponent(fsettingsFunnel), { meta_pixel_id: pixelChanged ? (nextPixel === '' ? null : nextPixel) : undefined, bot_check: botChanged ? nextBot : undefined, show_prior_answers: priorChanged ? nextPrior : undefined }${inspectorHost ? ", unsure" : ""}).then(function (res) {
+        return ${inspectorHost ? "fsSend" : "req"}('PATCH', API + '/funnels/' + encodeURIComponent(fsettingsFunnel), { meta_pixel_id: pixelChanged ? (nextPixel === '' ? null : nextPixel) : undefined, bot_check: botChanged ? nextBot : undefined, show_prior_answers: priorChanged ? nextPrior : undefined }${inspectorHost ? ", unsure, variantChanged" : ""}).then(function (res) {
           if (!res.ok) { throw new Error(firstFieldError(res.body)); }
           if (pixelChanged) { opened.pixel = nextPixel; opened.saved.meta_pixel_id = nextPixel; }
           if (botChanged) { opened.bot = nextBot; opened.saved.bot_check = nextBot; }
