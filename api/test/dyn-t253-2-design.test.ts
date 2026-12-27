@@ -86,7 +86,8 @@ describe.skipIf(!hasSqlite)("T253 the refusal's design", () => {
       await plantLine(h.p); await settle(h.p);
       const red = async () => drawn(h.p, await look(h.p), "b", 1280), good = await red();
       c.note(`a right LINE: ${told(await look(h.p))}`); c.is("a right LINE put there", good, []);
-      for (const [what, css, says] of [["pink", "color:#ff69b4", /^colour/], ["17 px", "font-size:17px", /17px/], ["30 px lower", "margin-top:30px", /not under/], ["a ground", "background:#fdecea", /^a ground/],
+      // !important: the CMS's own rule for alerts is stronger than a plain style, so a plain plant would change nothing.
+      for (const [what, css, says] of [["pink", "color:#ff69b4!important", /^colour/], ["17 px", "font-size:17px!important", /17px/], ["30 px lower", "margin-top:30px!important", /not under/], ["a ground", "background:#fdecea!important", /^a ground/],
         ["past the window", "left:1100px", /whole/], ["covered", "", /whole.*covered/]] as const) {
         await h.p.evaluate(`(() => { const e = document.getElementById("planted"); e.dataset.was = e.style.cssText; e.style.cssText += ";" + ${JSON.stringify(css)};
           if (${JSON.stringify(what)} === "covered") { const r = e.getBoundingClientRect(); document.body.insertAdjacentHTML("beforeend", '<div id="cover" style="position:fixed;z-index:99999;background:#fff;left:' + (r.left - 5) + 'px;top:' + (r.top - 5) + 'px;width:' + (r.width + 10) + 'px;height:' + (r.height + 10) + 'px"></div>'); } })()`);
