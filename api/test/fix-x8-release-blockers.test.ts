@@ -32,7 +32,9 @@ describe("FIX-X8 1: every picture row opens the one picker with Upload / Library
   });
   it("Picture answers › Pictures is per answer: picking an answer row binds it", () => {
     expect(script).toContain("if (id === prefix + 'pictures' && entry) selectAnswerRows(entry, 'part-picture-answers');");
-    expect(script).toContain("inspector.populate(entryId, node, { owner: 'part', row: index });");
+    expect(script).toContain("var index = Array.prototype.indexOf.call(rows, row);");
+    expect(script).toContain("inspector.populate(entryId, node, { owner: 'part', row: index, answerDetails: true });");
+    expect(script).toContain("entry.addEventListener('click', selectRow);");
   });
 });
 
