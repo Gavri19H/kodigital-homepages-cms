@@ -1,5 +1,5 @@
-// T139.1 — Screens / Pages. Each press goes through Chromium and the stage's real
-// admin router. Only the delivery of the first variant reply is under test control.
+// T139.1 — Screens / Pages. Chromium and the stage's in-memory admin router.
+// Row 4 exercises the router directly, with no browser.
 import { afterAll, beforeAll, describe, it } from "vitest";
 import type { Locator, Page } from "playwright";
 import { API, EDITOR, button, next, openStage, seen, words, type Stage } from "./helpers/t39-stage";
@@ -28,10 +28,19 @@ function check(ok: unknown, what: string, got: unknown): asserts ok {
 function same(got: unknown, want: unknown, what: string) {
   check(JSON.stringify(got) === JSON.stringify(want), what + " expected " + JSON.stringify(want), got);
 }
-async function boardReady(p: Page) {
+const pagesTab = (p: Page) => visible(p, '[data-insp-entry="fn-board"] [data-insp-tab-btn="Pages"]');
+async function onPages(p: Page) {
+  same(await pagesTab(p).getAttribute("aria-selected"),"true","Screens / Pages selected");
+}
+async function boardReady(p: Page, opening = false) {
   await visible(p, '[data-insp-entry="fn-board"] [data-funnel-col]').first().waitFor({timeout:8000});
   await p.waitForLoadState("networkidle", {timeout:1500}).catch(() => {});
   await settle(p);
+  if (opening || await pagesTab(p).getAttribute("aria-selected")!=="true") {
+    await pagesTab(p).click();
+    await settle(p);
+  }
+  await onPages(p);
 }
 async function seed(s: Stage, many: boolean) {
   const ids: string[] = [];
@@ -87,7 +96,8 @@ const clock = `(() => {
     if (document.body?.innerText.includes(${JSON.stringify(message)})) window.elapsed = performance.now() - window.sentAt;
   }).observe(document, {subtree:true, childList:true, characterData:true, attributes:true});
 })()`;
-type Reply = "hold" | "lost" | "late" | "broken" | "empty" | "503" | "refused" | "conflict" | "offline";
+type Reply = "hold" | "lost" | "late" | "broken" | "empty" | "{}" | "503" | "refused" | "conflict" |
+  "offline" | "refusePages" | "move" | "holdWrite";
 type Attempt = { url:string; body:string|null; tag:string; status?:number; delivered?:boolean; error?:string };
 async function visit(width: number, mode: Reply, many = false) {
   const s = await openStage({runtimeAssets:true, seedOffers:false, hasTouch:width===390, usVisitor:true});
@@ -100,7 +110,7 @@ async function visit(width: number, mode: Reply, many = false) {
     p.setDefaultNavigationTimeout(10000);
     if (mode === "late") await p.addInitScript(clock);
     await p.goto(cover.url);
-    await boardReady(p);
+    await boardReady(p,true);
     const read = () => ({east:stored(s, cover.east), west:stored(s, cover.west)});
     const initial = read(), puts: Attempt[] = [];
     await p.route(/\/variants\/[^/?]+(?:\?.*)?$/, async route => {
@@ -111,16 +121,25 @@ async function visit(width: number, mode: Reply, many = false) {
       const first = puts.length === 1;
       try {
         if (first && mode === "offline") return await route.abort("connectionreset");
-        if (first && (mode === "503" || mode === "refused")) {
-          a.status = mode === "503" ? 503 : 422;
-          return await route.fulfill({status:a.status, json:{error:"unknown", message:serverWords}});
+        const forced = mode==="refusePages" ? [503,undefined,422,422][puts.length-1] :
+          first && mode==="503" ? 503 : first && mode==="refused" ? 422 : undefined;
+        if (forced) {
+          a.status = forced;
+          await route.fulfill({status:a.status, json:{error:"unknown", message:serverWords}});
+          a.delivered = true;
+          return;
         }
+        if (first && mode==="holdWrite") await held;
         const response = await s.ask(url.pathname + url.search, {method:"PUT", headers:req.headers(), body:a.body});
         const body = Buffer.from(await response.arrayBuffer());
         a.status = response.status;
         if (first && mode === "lost") return await route.abort("connectionreset");
-        if (first && (mode === "broken" || mode === "empty"))
-          return await route.fulfill({status:200, headers:Object.fromEntries(response.headers), body:mode === "empty" ? "" : '{"error":"' + serverWords});
+        if (first && (mode === "broken" || mode === "empty" || mode === "{}")) {
+          const headers = Object.fromEntries(response.headers);
+          delete headers["content-length"];
+          return await route.fulfill({status:200, headers,
+            body:mode === "empty" ? "" : mode === "{}" ? "{}" : '{"error":"' + serverWords});
+        }
         if (first && (mode === "hold" || mode === "late")) await held;
         await route.fulfill({status:a.status, headers:Object.fromEntries(response.headers), body});
         a.delivered = true;
@@ -130,13 +149,15 @@ async function visit(width: number, mode: Reply, many = false) {
         await route.abort().catch(() => {});
       }
     });
-    return {s, p, width, cover, puts, read, initial, release, close};
+    return {s, p, width, cover, puts, read, initial, held, release, close};
   } catch (e) { await close(); throw e; }
 }
 type Visit = Awaited<ReturnType<typeof visit>>;
+const eastCard = (p: Page, name: string) => pages(col(p,"East")).filter({
+  has:visible(p,"[data-sec-chip] .lg-sc-name").filter({hasText:new RegExp("^"+name+"$")})
+});
 async function openPicker({p,width}: Visit) {
-  const details = pages(col(p,"East")).filter({has: visible(p,"[data-sec-chip] .lg-sc-name").filter({hasText:/^Details$/})});
-  const number = visible(details, ".lg-page-num");
+  const details = eastCard(p,"Details"), number = visible(details, ".lg-page-num");
   if (width === 390) await number.tap();
   else await number.hover();
   await visible(details,"[data-add-section]").click();
@@ -192,6 +213,15 @@ async function dot(p: Page) {
       dots[0].left<=name.right+16 && dots[0].top<name.bottom && dots[0].bottom>name.top};
   });
 }
+async function waitDot(p: Page, wanted: boolean) {
+  const until = Date.now()+1000;
+  let mark = await dot(p);
+  while ((wanted ? !mark.behind : mark.dots.length>0) && Date.now()<until) {
+    await p.waitForTimeout(Math.max(0,Math.min(20,until-Date.now())));
+    mark = await dot(p);
+  }
+  return mark;
+}
 async function uncertain(v: Visit) {
   const {p} = v, east = col(p,"East");
   await retry(east).waitFor();
@@ -201,7 +231,7 @@ async function uncertain(v: Visit) {
   check((await seen(east)).includes(message), "message at East", text);
   same(await retry(p).count(),1,"one Try again");
   same(await drawn(p,"East"),eastExtra,"unconfirmed board");
-  const change = await dot(p);
+  const change = await waitDot(p,true);
   check(change.behind,"orange dot behind Cover",change);
   check(!text.includes("Unexpected_response") && !/failed to fetch|aborterror|syntaxerror|networkerror/i.test(text),"plain message",text);
 }
@@ -210,14 +240,14 @@ async function clean(v: Visit, side: "East"|"West") {
   await settle(p);
   same(await drawn(p,"East"),side==="East" ? eastExtra : eastStart,"East drawn");
   same(await drawn(p,"West"),side==="West" ? westAdded : westStart,"West drawn");
-  same((await dot(p)).dots,[],"no unsaved dot");
+  same((await waitDot(p,false)).dots,[],"no unsaved dot");
   same(await retry(p).count(),0,"retry gone");
   const text = await seen(p);
   check(!text.includes(message) && !text.includes("Changed in another window") && !text.includes("Unexpected_response"),"clean board",text);
 }
 async function reload(v: Visit, side: "East"|"West") {
   await v.p.reload({waitUntil:"load"});
-  await boardReady(v.p);
+  await boardReady(v.p,true);
   await clean(v,side);
 }
 async function secondPage(v: Visit) {
@@ -238,10 +268,12 @@ async function secondPage(v: Visit) {
     }
     await settle(p);
     const held = await drawn(p,"West");
-    check(held.length<=2,"no second page during the hold",held);
+    same(held,westAdded,"exactly one new empty page while West's answer is held");
+    requests(v,"west",[200]);
+    await p.waitForTimeout(Math.max(0,3000-(Date.now()-start)));
+    same(await drawn(p,"West"),westAdded,"one new page before releasing West's answer");
     requests(v,"west",[200]);
   } finally {
-    await p.waitForTimeout(Math.max(0,3000-(Date.now()-start)));
     v.release();
   }
   await waitFor(v,()=>!!v.puts[0]?.delivered,"held West reply delivered");
@@ -277,6 +309,13 @@ async function addSection(v: Visit, mode: Reply, again: boolean) {
   same(v.read(),before,"no further write before retry");
   requests(v,"east",[first]);
   if (!again) return;
+  const after = await retryExtra(v,first,before);
+  await reload(v,"East");
+  same(storage(v,"East"),after,"ids after reload");
+  requests(v,"east",[first,200]);
+}
+async function retryExtra(v: Visit, first: number|undefined, before: ReturnType<Visit["read"]>) {
+  const {p} = v;
   await retry(col(p,"East")).click();
   await waitFor(v,()=>!!v.puts[1]?.delivered,"retry answer delivered");
   await retry(p).waitFor({state:"hidden"});
@@ -288,9 +327,235 @@ async function addSection(v: Visit, mode: Reply, again: boolean) {
   await clean(v,"East");
   const after = storage(v,"East");
   if (first===200) same(after,before,"replay keeps all page and slot ids");
-  await reload(v,"East");
-  same(storage(v,"East"),after,"ids after reload");
-  requests(v,"east",[first,200]);
+  return after;
+}
+
+it("T139.1 row 4 only an identical board retry may use the old If-Match", async () => {
+  const s = await openStage({seedOffers:false,usVisitor:true});
+  try {
+    const {url,east,west,ids} = await seed(s,false);
+    const path = API+"/variants/"+east;
+    // Use the board's own precondition. The placement list has a different tag.
+    const opened = await s.ask(new URL(url).pathname,{method:"GET"});
+    const data = (await opened.text()).match(/<script[^>]*id="lg-board-data"[^>]*>([\s\S]*?)<\/script>/)?.[1];
+    check(data,"board data in the editor response",opened.status);
+    const board = JSON.parse(data);
+    const tag = board.funnels.find((f:{active_variant_public_id:string})=>f.active_variant_public_id===east)?.pages_tag;
+    check(typeof tag==="string" && tag.trim() && tag!=="*","East pages tag",board.funnels);
+    const fixed = (i:number) => ({kind:"fixed",section_id:ids[i]!});
+    const details = {name:"Details page",slots:[fixed(1),fixed(4)]};
+    const budget = {name:"Budget page",slots:[fixed(2)]};
+    const plan = [details,budget];
+    const put = (pages:typeof plan,retry:boolean) => s.ask(path,{method:"PUT",
+      headers:{"content-type":"application/json","If-Match":tag,...(retry ? {"X-Board-Retry":"1"} : {})},
+      body:JSON.stringify({pages})});
+    const snapshot = () => ({
+      east:stored(s,east), west:stored(s,west),
+      pages:s.db.prepare("SELECT * FROM leadgen_funnel_pages ORDER BY id").all(),
+      slots:s.db.prepare("SELECT * FROM leadgen_funnel_page_slots ORDER BY id").all(),
+      sections:s.db.prepare("SELECT * FROM leadgen_funnel_variant_sections ORDER BY id").all()
+    });
+    const initial = snapshot();
+    const first = await put(plan,false);
+    check(first.status===200,"initial write",{status:first.status,body:await first.text()});
+    const after = snapshot();
+    same(after.east.screens,eastExtra,"stored plan");
+    same(after.east.version,initial.east.version+1,"one initial write");
+    same(after.west,initial.west,"West unchanged");
+    const faults = [];
+    for (const [what,pages,retry,status] of [
+      ["identical replay",plan,true,200],
+      ["no retry header",plan,false,412],
+      ["changed name",[{...details,name:"Other page"},budget],true,412],
+      ["changed order",[budget,details],true,412],
+      ["changed screen",[{...details,slots:[fixed(1),fixed(3)]},budget],true,412]
+    ] satisfies [string,typeof plan,boolean,number][]) {
+      const answer = await put(pages,retry);
+      const now = snapshot();
+      if (answer.status!==status) faults.push({what,expected:status,status:answer.status,body:await answer.text()});
+      if (JSON.stringify(after)!==JSON.stringify(now)) faults.push({what,after,now});
+    }
+    check(!faults.length,"only the identical retry succeeds, no stale request writes",faults);
+  } finally {
+    try { await s.close(); } finally { s.db.close(); }
+  }
+});
+
+async function topSaveAndBack(v: Visit) {
+  const {p} = v, head = visible(p,header);
+  const save = button(head,/^save$/i), saved = p.getByText("Saved.",{exact:true}).filter({visible:true});
+  await addSection(v,"lost",false);
+  const before = storage(v,"East");
+  // Record a short-lived success or loss of the warning between the endpoint checks.
+  await p.evaluate(`{
+    const visible = e => e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) && e.getBoundingClientRect().width>0;
+    const watch = () => {
+      if (window.t139Fault) return;
+      const text = document.body.innerText;
+      const dot = [...document.querySelectorAll("${header} .studio-unsaved")].some(visible);
+      const retry = [...document.querySelectorAll("[data-funnel-col] :is(button,[role=button])")]
+        .some(e => visible(e) && (e.getAttribute("aria-label") || e.innerText).trim()==="Try again");
+      if (/\\bSaved\\./.test(text) || !text.includes(${JSON.stringify(message)}) || !dot || !retry)
+        window.t139Fault = {text,dot,retry};
+    };
+    window.t139Fault = null;
+    window.t139Watch = new MutationObserver(watch);
+    window.t139Watch.observe(document.body,{subtree:true,attributes:true,childList:true,characterData:true});
+    watch();
+  }`);
+  await save.click();
+  await p.waitForTimeout(2000);
+  same(await p.evaluate("window.t139Watch.disconnect(); window.t139Fault"),null,
+    "message, Try again and dot stay without Saved. for two seconds after Save");
+  await uncertain(v);
+  requests(v,"east",[200]);
+  same(v.read(),before,"top Save did not rewrite the board");
+
+  // The stage normally accepts every prompt. Stay in the editor for either a
+  // navigation prompt or an in-page confirmation.
+  const address = p.url(), prompts: string[] = [];
+  const stay = button(p,/^(stay|stay here|keep editing|cancel)$/i);
+  check(!await stay.isVisible(),"no question before Back",await seen(p));
+  p.removeAllListeners("dialog");
+  p.on("dialog",async d => {
+    p.asked.push(d.message());
+    if (d.type()==="beforeunload" || d.type()==="confirm") prompts.push(d.type());
+    await d.dismiss();
+  });
+  await button(head,/back|quotes|‹/i).click({noWaitAfter:true});
+  const until = Date.now()+4000;
+  while (!prompts.length && !await stay.isVisible() && Date.now()<until && p.url()===address)
+    await p.waitForTimeout(20);
+  if (!prompts.length) {
+    check(await stay.isVisible(),"Back asks before leaving",await seen(p));
+    await stay.click();
+    await stay.waitFor({state:"hidden"});
+  }
+  await settle(p);
+  same(p.url(),address,"stayed on Cover");
+  await onPages(p);
+  await uncertain(v);
+  requests(v,"east",[200]);
+  await retryExtra(v,200,before);
+  same(await saved.count(),0,"no success before the next Save");
+  await save.click();
+  await saved.first().waitFor();
+  await clean(v,"East");
+  same(v.read(),before,"top Save after retry kept the stored plan");
+  requests(v,"east",[200,200]);
+}
+
+function finalPlan(v: Visit, east: string[][], eastChanges: number, westChanges = 0) {
+  const now = v.read();
+  same(now.east.screens,east,"East stored pages and slots");
+  same(now.east.version,v.initial.east.version+eastChanges,"East content_version");
+  if (westChanges) {
+    same(now.west.screens,westAdded,"West stored pages and slots");
+    same(now.west.version,v.initial.west.version+westChanges,"West content_version");
+  } else same(now.west,v.initial.west,"West unchanged");
+}
+
+async function keepStored(v: Visit) {
+  const {p} = v;
+  await extra(v);
+  await waitFor(v,()=>!!v.puts[0]?.delivered,"503 delivered");
+  await boardReady(p);
+  requests(v,"east",[503]);
+  storage(v,"neither");
+  const add = visible(col(p,"East"),"[data-add-page]");
+  for (const count of [3,4,5]) {
+    await onPages(p);
+    await add.click();
+    await waitFor(v,()=>!!v.puts[count-1]?.delivered,"+ Page answer "+count);
+    await boardReady(p);
+    requests(v,"east",[503,200,422,422,200].slice(0,count));
+    if (count<5) storage(v,"East");
+  }
+  const expected = [...eastExtra,[]];
+  finalPlan(v,expected,2);
+  same(await drawn(p,"East"),expected,"two refusals keep Extra and the final page");
+  same(await drawn(p,"West"),westStart,"West drawn");
+}
+
+// A busy board may lock the card, the picker, or both. Never wait for the
+// lock to clear while we ourselves are holding the read that would clear it.
+async function tryExtraDuringRead(p: Page) {
+  const card = eastCard(p,"Details");
+  const number = visible(card,".lg-page-num");
+  if (!await number.isVisible() || !await number.hover({timeout:700}).then(()=>true,()=>false)) return false;
+  await settle(p);
+  const add = visible(card,"[data-add-section]");
+  if (!await add.isVisible() || !await add.isEnabled()) return false;
+  if (!await add.click({timeout:700}).then(()=>true,()=>false)) return false;
+  const choice = visible(p,picker).getByText("Extra",{exact:true}).filter({visible:true});
+  if (!await choice.waitFor({timeout:700}).then(()=>true,()=>false) || !await choice.isEnabled()) return false;
+  return choice.click({timeout:700}).then(()=>true,()=>false);
+}
+
+async function rightPage(v: Visit, status: 200|500) {
+  const {p,cover} = v, editor = new URL(cover.url);
+  let reading = false, delivered = false;
+  await p.route(u=>u.origin===editor.origin && u.pathname===editor.pathname,async route => {
+    const req = route.request();
+    if (req.method()!=="GET" || req.isNavigationRequest() || !v.puts[0]?.status || reading)
+      return route.fallback();
+    // Take the snapshot now, before the operator tries the next placement.
+    const url = new URL(req.url());
+    const response = await v.s.ask(url.pathname+url.search,{method:"GET",headers:req.headers()});
+    const body = Buffer.from(await response.arrayBuffer());
+    reading = true;
+    await v.held;
+    if (status===500) await route.fulfill({status,body:serverWords});
+    else await route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body});
+    delivered = status===500 || response.status===200;
+  });
+  const family = eastCard(p,"Family budget");
+  await visible(family,".lg-page-num").hover();
+  await visible(family,"[data-page-kebab]").click();
+  await p.getByText("Move up",{exact:true}).filter({visible:true}).click();
+  await waitFor(v,()=>reading,"board read after moving Family budget");
+  requests(v,"east",[200]);
+  finalPlan(v,[["Family budget"],["Details"]],1);
+  await onPages(p);
+  const picked = await tryExtraDuringRead(p);
+  v.release();
+  await waitFor(v,()=>delivered,"board read answered "+status);
+  await boardReady(p);
+  if (!picked) {
+    if (await visible(p,picker).isVisible()) await p.keyboard.press("Escape");
+    await extra(v);
+  }
+  await waitFor(v,()=>!!v.puts[1]?.delivered,"Extra after the move");
+  await boardReady(p);
+  requests(v,"east",[200,200]);
+  finalPlan(v,[["Family budget"],["Details","Extra"]],2);
+}
+
+async function newWhileSaving(v: Visit) {
+  const {p,cover} = v;
+  await visible(col(p,"West"),"[data-add-page]").click();
+  await waitFor(v,()=>!!v.puts.length,"West PUT held before the handler");
+  requests(v,"west",[undefined]);
+  storage(v,"neither");
+  await openPicker(v);
+  const [creation] = await Promise.all([
+    p.waitForResponse(r=>r.request().method()==="POST" && new URL(r.url()).pathname===API+"/sections"),
+    visible(p,picker).getByText(/^\+\s*New section$/i).filter({visible:true}).click()
+  ]);
+  const created = await creation.json();
+  check(creation.ok() && created.public_id,"section created before West's reply",created);
+  await settle(p);
+  same(v.read().west,v.initial.west,"section created while West is still waiting");
+  v.release();
+  await waitFor(v,()=>!!v.puts[0]?.delivered && !!v.puts[1]?.delivered,"West and East answered");
+  await boardReady(p);
+  same(v.puts.map(a=>[new URL(a.url).pathname,a.status]),[cover.west,cover.east].map(id=>[API+"/variants/"+id,200]),
+    "one West and one East PUT");
+  same(p.sent.filter(a=>a.method==="POST" && a.path.split("?")[0]===API+"/sections").length,1,"one creation");
+  finalPlan(v,[["Details","New section"],["Family budget"]],1,1);
+  const placement = v.s.db.prepare(`SELECT x.public_id FROM leadgen_funnel_variant_sections vs
+    JOIN leadgen_sections x ON x.id=vs.section_id WHERE vs.slot_id=?`).all(v.read().east.pages[0]!.slots[1]!.id);
+  same(placement,[{public_id:created.public_id}],"the created section follows Details");
 }
 
 type Screen = "screens-pages" | "screens-picker" | "top-screens";
@@ -537,6 +802,12 @@ function design(width: number, screen: Screen, state: State) {
       v = await visit(width,mode,state==="many");
       await prepare(v,state,screen);
       const {p} = v;
+      await onPages(p);
+      if (state!=="pending") {
+        const mark = await waitDot(p,state==="lost");
+        if (state==="lost" ? !mark.behind : mark.dots.length)
+          findings.push({rule:"Look",says:"unsaved dot before picture in "+state+" — saw "+JSON.stringify(mark)});
+      }
       await picture(p,title).catch(e => findings.push({rule:"Look",says:String(e)}));
       findings.push(...await judge(p,region), ...await onePlace(p,screen,region.root), ...await specifics(v,screen,state,region.root));
       if (screen==="top-screens") findings.push(...await judge(p,{root:".lg-qtabs",fits:true}));
@@ -562,6 +833,7 @@ for (const width of [390,1280]) describe(width+"px", () => {
       try {
         storage(v,"neither");
         await run(v);
+        await onPages(v.p);
       } catch (e) {
         throw new Error(String(e)+" — "+JSON.stringify({puts:v.puts,initial:v.initial,stored:v.read(),
           board:await seen(v.p).catch(String),dialogs:v.p.asked,errors:v.p.said}));
@@ -569,10 +841,17 @@ for (const width of [390,1280]) describe(width+"px", () => {
     },40000);
   }
   row("1 press + Page twice during a three-second answer","hold",secondPage);
-  for (const mode of ["lost","late","broken","empty"] as const)
+  for (const mode of ["lost","late","broken","empty","{}"] as const)
     row("2 Extra, "+mode+" answer",mode,v => addSection(v,mode,false));
   for (const mode of ["lost","503","offline"] as const)
     row("3 retry after "+mode,mode,v => addSection(v,mode,true));
+  row("5 top Save and Back after a lost answer","lost",topSaveAndBack);
+  if (width===1280) {
+    row("6 two refused page additions keep the stored Extra","refusePages",keepStored);
+    for (const status of [200,500] as const)
+      row("7 target Details across a delayed board read, "+status,"move",v=>rightPage(v,status));
+    row("8 new section on East while West saves","holdWrite",newWhileSaving);
+  }
   for (const screen of ["screens-pages","top-screens"] as const)
     for (const state of ["open","empty","many","pending","lost","refused","conflict","saved"] as const)
       design(width,screen,state);
