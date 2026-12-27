@@ -123,7 +123,8 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
     it(`T155.1 row 1 ${width} two writes, Hello alone, then bots off alone; stored is Hello, bots still on`, T, async () => {
       const { w, before } = await start(true), wrong = sent(w.writes, [HELLO, BOTS]), now = stored(w), two = w.writes.slice(0, 2);
       if (now.version.lander_headline !== "Hello" || !Number(now.funnel.bot_check)) wrong.push(`stored: ${say([now.version.lander_headline, now.funnel.bot_check])}`);
-      wrong.push(...changed(before.version, now.version).filter(c => !c.startsWith("lander_headline:")), ...changed(before.funnel, now.funnel), ...changed(before.eastVersion, now.eastVersion), ...changed(before.eastFunnel, now.eastFunnel));
+      // The server's own count of the version's changes goes up with Hello: no setting, so no finding. Only here: East's and every other field stand as they were.
+      wrong.push(...changed(before.version, now.version).filter(c => !/^(lander_headline|content_version):/.test(c)), ...changed(before.funnel, now.funnel), ...changed(before.eastVersion, now.eastVersion), ...changed(before.eastFunnel, now.eastFunnel));
       if (two.length === 2) { noticed(wrong, "State", `row 1 ${width}: the two writes the other way round`, [], sent([two[1]!, two[0]!], [HELLO, BOTS]), /goes to/); noticed(wrong, "State", `row 1 ${width}: both values in the first write`, [], sent([{ ...two[0]!, body: { ...two[0]!.body, ...two[1]!.body } }, two[1]!], [HELLO, BOTS]), /also holds/); }
       clean("row 1, writes and store", wrong);
     });
