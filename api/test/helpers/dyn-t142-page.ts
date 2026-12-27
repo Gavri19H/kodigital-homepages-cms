@@ -192,7 +192,7 @@ export async function spring(width: number, shot: Shot = nothing) {
     await editor.waitFor({ state: "hidden" });
     await good();
     await showGrid(p);
-    const row = visible(grid(p), "tr, [role=row]").filter({ hasText: /^\s*Funnel started\b/ }).first();
+    const row = visible(grid(p), "tr, [role=row]").filter({ hasText: /Funnel started/ }).first();
     await (await there("+ at Funnel started × Pine", button(row, /^\s*\+\s*$/))).click();
     await (await there("Event name", nameBox(p))).fill("Start");
     await choose(cellOf(p), /^\s*Event\s*$/i);
@@ -212,3 +212,167 @@ export async function spring(width: number, shot: Shot = nothing) {
   } catch (error) { await stage.close(); throw error; }
 }
 export type World = Awaited<ReturnType<typeof spring>>;
+
+/* ---------- a refusal as a person sees it, and as a screen reader says it ---------- */
+
+export type Fault = { rule: "Words" | "One place" | "Look" | "Minimal" | "Phone and computer" | "Controls"; says: string };
+interface Box { l: number; t: number; r: number; b: number }
+interface Reading {
+  texts: string[];
+  /** Spoken only: aria-label, aria-description, title. */
+  spoken: string[]; alerts: string[]; dot: boolean; saved: string[]; focus: boolean;
+  save: Box | null;
+  lines: { text: string; where: string; drawn: boolean; alert: boolean; box: Box; rows: number; colour: string; size: string; weight: string; family: string; ground: string[];
+    inWindow: boolean; coveredBy: string[]; near: string[]; dx: number; dy: number; nearest: string }[];
+}
+/** Everything the page says now, hidden copies for screen readers too; `line` is what stands (or should stand) as the refusal. */
+export async function read(p: Page, which: Which, line: string): Promise<Reading> {
+  await frame(p);
+  const at = saveAt(p, which), save = await at.count() ? await at.first().elementHandle() : null;
+  return p.evaluate(({ save, line }: any) => {
+    const w = globalThis as any, d = w.document, LIVE = "[role=alert], [role=status], [role=log], [aria-live], output, [data-l11-status]";
+    const clean = (s: unknown) => String(s ?? "").replace(/\s+/g, " ").trim(), style = (e: any) => w.getComputedStyle(e);
+    const box = (r: any): any => ({ l: r.left, t: r.top, r: r.right, b: r.bottom });
+    const drawn = (e: any) => { const r = e.getBoundingClientRect(); return e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && r.width > 1 && r.height > 1 && !/^inset\((?:50|100)%\)$/.test(style(e).clipPath) && style(e).clip !== "rect(0px, 0px, 0px, 0px)"; };
+    const own = (e: any) => clean([...e.childNodes].filter((n: any) => n.nodeType === 3).map((n: any) => n.data).join(" "));
+    const where = (e: any) => { const out = []; for (let x = e; x && x !== d.body && out.length < 4; x = x.parentElement) out.push(x.tagName.toLowerCase() + (x.className && typeof x.className === "string" ? "." + x.className.trim().split(/\s+/).join(".") : "")); return out.join(" < "); };
+    const everything = [...d.body.querySelectorAll("*")].filter((e: any) => !e.closest("script, style, template, noscript, option") && e.checkVisibility({ checkVisibilityCSS: true }));
+    const whole = (e: any) => { const a = e.closest(LIVE); return a && !a.querySelector("button, input, select, table") ? a : null; }; // a message is read as one, whatever it is made of
+    const units: { e: any; text: string }[] = [], spoken: string[] = [];
+    for (const e of everything) {
+      const live = whole(e), text = live ? live === e ? clean(e.innerText || e.textContent) : "" : own(e);
+      if (text) units.push({ e, text });
+      for (const side of ["::before", "::after"]) { const t = clean(style(e, side).content && w.getComputedStyle(e, side).content.replace(/^"|"$/g, "")); if (/\p{L}{3}/u.test(t) && !/^(none|normal|counter|attr|url)/.test(t)) units.push({ e, text: t }); }
+      for (const name of ["aria-label", "aria-description", "title"]) if (clean(e.getAttribute(name))) spoken.push(clean(e.getAttribute(name)));
+    }
+    const words = (e: any) => { const range = d.createRange(); range.selectNodeContents(e); return [...range.getClientRects()].filter((r: any) => r.width > 1 && r.height > 1); };
+    const around = (rects: any[]) => ({ l: Math.min(...rects.map(r => r.left)), t: Math.min(...rects.map(r => r.top)), r: Math.max(...rects.map(r => r.right)), b: Math.max(...rects.map(r => r.bottom)) });
+    // What a scrolling or clipping parent leaves of a box.
+    const left = (e: any, b: any) => { const c = { ...b }; for (let x = e.parentElement; x && x !== d.body; x = x.parentElement) if (style(x).overflowY !== "visible" || style(x).overflowX !== "visible") { const q = x.getBoundingClientRect(); c.l = Math.max(c.l, q.left); c.t = Math.max(c.t, q.top); c.r = Math.min(c.r, q.right); c.b = Math.min(c.b, q.bottom); } return c.r - c.l > 1 && c.b - c.t > 1 ? c : null; };
+    const apart = (a: any, b: any) => ({ dx: Math.max(b.l - a.r, a.l - b.r, 0), dy: Math.max(b.t - a.b, a.t - b.b, 0) });
+    const control = "button, input, select, textarea, [role=button], a.btn";
+    const painted = everything.filter(drawn).flatMap((e: any) => {
+      const text = own(e), inside = e.parentElement?.closest(control);
+      if (inside || !e.matches(control) && !text) return [];
+      const b = left(e, e.matches(control) ? box(e.getBoundingClientRect()) : around(words(e).length ? words(e) : [e.getBoundingClientRect()]));
+      return b ? [{ e, b, name: text || clean(e.innerText) || clean(e.getAttribute("aria-label")) || e.tagName.toLowerCase() }] : [];
+    });
+    const saves = painted.filter((x: any) => x.e.matches("button, [role=button]") && /^save( settings)?$/i.test(clean(x.e.innerText) || clean(x.e.getAttribute("aria-label"))));
+    const lines = units.filter(u => u.text === line).map(({ e }) => {
+      const rects = words(e), b = rects.length ? around(rects) : box(e.getBoundingClientRect());
+      let leaf = e; while (!own(leaf) && leaf.firstElementChild) leaf = leaf.firstElementChild;
+      const css = style(leaf), ground = [];
+      for (let x = leaf; x; x = x.parentElement) { const c = style(x); ground.push(c.backgroundColor + (c.backgroundImage !== "none" ? " picture" : "")); if (x === e) break; }
+      const events = e.style.getPropertyValue("pointer-events"), rank = e.style.getPropertyPriority("pointer-events");
+      e.style.setProperty("pointer-events", "auto", "important");
+      const coveredBy = rects.flatMap((r: any) => [r.left + 1.5, (r.left + r.right) / 2, r.right - 1.5].flatMap(x => { const top = d.elementFromPoint(x, (r.top + r.bottom) / 2); return top && (e.contains(top) || top.contains(e) && !drawn(top)) ? [] : [top ? where(top) : "outside the window"]; }));
+      e.style.setProperty("pointer-events", events, rank); if (!events) e.style.removeProperty("pointer-events");
+      const near = painted.filter((x: any) => !e.contains(x.e) && !x.e.contains(e)).filter((x: any) => { const { dx, dy } = apart(b, x.b); return dx < 3 && dy < 3; }).map((x: any) => x.name.slice(0, 40));
+      const s = save ? apart(b, box(save.getBoundingClientRect())) : { dx: 9999, dy: 9999 };
+      const far = (x: any) => { const q = apart(b, x.b); return Math.hypot(q.dx, q.dy); };
+      const nearest = [...saves].sort((a: any, c: any) => far(a) - far(c))[0];
+      return { text: line, where: where(e), drawn: drawn(e) && rects.length > 0, alert: !!e.closest("[role=alert]"), box: b, rows: new Set(rects.map((r: any) => Math.round(r.top))).size,
+        colour: css.color, size: css.fontSize, weight: css.fontWeight, family: css.fontFamily, ground, inWindow: b.l >= -0.5 && b.t >= -0.5 && b.r <= w.innerWidth + 0.5 && b.b <= w.innerHeight + 0.5,
+        coveredBy: [...new Set(coveredBy)] as string[], near, dx: s.dx, dy: s.dy, nearest: !nearest ? "none" : save && (nearest.e === save || save.contains(nearest.e)) ? "pressed" : nearest.name + " at " + JSON.stringify(nearest.b) };
+    });
+    const orange = (c: string) => { const m = /rgba?\((\d+), (\d+), (\d+)/.exec(c); return !!m && +m[1]! >= 200 && +m[2]! >= 80 && +m[2]! <= 190 && +m[3]! < 110; };
+    const dot = [...d.querySelectorAll(".lg-editor-head *")].some((e: any) => { const r = e.getBoundingClientRect(); if (drawn(e) && r.width >= 3 && r.width <= 12 && r.height >= 3 && r.height <= 12 && orange(style(e).backgroundColor)) return true;
+      return e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && ["::before", "::after"].some(s => { const c = w.getComputedStyle(e, s); return c.content !== "none" && parseFloat(c.width) <= 12 && orange(c.backgroundColor); }); });
+    const texts = units.map(u => u.text);
+    return { texts, spoken, lines, dot, focus: !!save && d.activeElement === save, save: save ? box(save.getBoundingClientRect()) : null, saved: texts.filter(t => /\bsaved\b/i.test(t.replace(/\bnot saved\b/gi, ""))),
+      alerts: units.filter(u => u.e.closest("[role=alert]")).map(u => u.text) };
+  }, { save, line }) as Promise<Reading>;
+}
+/** What the page says now and didn't say before. */
+export function news(before: readonly string[], now: readonly string[]): string[] {
+  const left = [...before];
+  return now.filter(t => { const i = left.indexOf(t); if (i < 0) return true; left.splice(i, 1); return false; });
+}
+/** One line in the whole editor, at the pressed Save, in our words and in the one look of a refusal. */
+export async function refusal(p: Page, which: Which, line: string, raw: readonly string[], before: Reading): Promise<Fault[]> {
+  const r = await read(p, which, line), out: Fault[] = [], phone = p.viewportSize()!.width < 900;
+  const say = (rule: Fault["rule"], why: string, seen: unknown) => out.push({ rule, says: why + " " + JSON.stringify(seen) });
+  // "Unsaved changes" is the state of the draft, no answer of the server; the pressed button may get its own word back.
+  const said = news(before.texts, r.texts).filter(t => !/^Unsaved changes\.?$/.test(t) && t !== which && t !== "Save"), spoken = news(before.spoken, r.spoken);
+  if (JSON.stringify(said) !== JSON.stringify([line])) say("Words", `the page must say one new line, "${line}", and says`, said);
+  if (r.saved.length) say("Words", '"Saved" stands on the page', r.saved);
+  const leaked = [...r.texts, ...r.spoken].filter(t => raw.some(x => t.includes(x)));
+  if (leaked.length) say("Words", "words of the raw answer", leaked);
+  const copies = spoken.filter(t => t.includes(line) || /not saved|could not|try again|check the funnel/i.test(t));
+  if (r.lines.length !== 1 || copies.length) say("One place", "the refusal must stand once in the whole editor", { stands: r.lines.map(l => [l.where, l.drawn, l.box]), copies, alerts: r.alerts });
+  const alerts = news(before.alerts, r.alerts);
+  if (alerts.length !== 1 || alerts[0] !== line) say("Controls", "one role=alert with the line", alerts);
+  if (!r.dot) say("Controls", "the orange dot behind the name is gone", { head: await visible(p, ".lg-editor-head").allInnerTexts() });
+  const l = r.lines.find(x => x.drawn);
+  if (!l) {
+    for (const rule of ["Look", "Minimal", "Phone and computer"] as const) say(rule, `no drawn line "${line}" to measure; new on the page:`, said);
+    return out;
+  }
+  if (l.colour !== "rgb(192, 57, 43)" || Math.abs(parseFloat(l.size) - 11.5) > 0.05 || l.weight !== "600" || !/^["']?Inter\b/.test(l.family)) say("Look", "the line must be Inter #C0392B 11.5px/600", [l.family, l.colour, l.size, l.weight]);
+  if (l.ground.some(g => !/^rgba\(\d+, \d+, \d+, 0\)$|^rgb\(255, 255, 255\)$/.test(g))) say("Look", "the line must have no ground", l.ground);
+  const at = { line: l.box, save: r.save, dx: l.dx, dy: l.dy }, beside = l.dy === 0 && l.dx >= 2.99 && l.dx <= 16.01, under = !!r.save && l.box.t >= r.save.b && l.dy >= 2.99 && l.dy <= 16.01 && l.dx <= 16.01;
+  if (!(phone ? beside || under : beside)) say("Minimal", `the line must stand 3 to 16 px ${phone ? "beside or under" : "beside"} the pressed ${which}`, at);
+  if (l.nearest !== "pressed") say("Minimal", "another Save stands nearer to the line", { nearest: l.nearest, ...at });
+  if (l.rows > (phone ? 2 : 1)) say("Phone and computer", "the line has too many rows", { rows: l.rows, ...at });
+  if (!l.inWindow || l.coveredBy.length) say("Phone and computer", "the line isn't whole in the window", { coveredBy: l.coveredBy, ...at });
+  if (l.near.length) say("Phone and computer", "less than 3 px from the line stand", { near: l.near, ...at });
+  return out;
+}
+
+/* ---------- the injected answers ---------- */
+
+const LETTERS = "Zebrafink".repeat(23).slice(0, 200);
+export const ANSWERS: Record<string, { answer: Answer; line: string; raw: string[] }> = {
+  "400 with 200 letters": { answer: { status: 400, body: JSON.stringify({ error: LETTERS }) }, line: NOT_SAVED, raw: ["Zebra", "400"] },
+  "400 empty": { answer: { status: 400, body: "" }, line: NOT_SAVED, raw: ["400", "JSON", "Unexpected"] },
+  "400 with JSON cut in the middle": { answer: { status: 400, body: '{"error":"Zebrafink fli' }, line: NOT_SAVED, raw: ["Zebra", "400", "JSON", "Unterminated"] },
+  "422 with {}": { answer: { status: 422, body: "{}" }, line: NOT_SAVED, raw: ["422", "{}", "undefined"] },
+  "404": { answer: { status: 404, body: JSON.stringify({ error: "Funnel not found." }) }, line: NO_FUNNEL, raw: ["Funnel not found", "404"] }, // as the real one
+};
+
+/* ---------- pressing, and what comes after ---------- */
+
+/** Writes down every word that appears from now on, also one that stands there for a moment only. */
+async function watch(p: Page) {
+  await p.evaluate(() => {
+    const w = globalThis as any; w.__t142?.disconnect(); w.__t142said = [];
+    w.__t142 = new w.MutationObserver((all: any[]) => { for (const m of all) for (const n of m.type === "childList" ? m.addedNodes : [m.target]) {
+      const text = String(n.innerText ?? n.textContent ?? "").replace(/\s+/g, " ").trim(); if (text && text.length < 200) w.__t142said.push(text); } });
+    w.__t142.observe(w.document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["hidden", "class", "style"] });
+  });
+}
+export const appeared = (p: Page) => p.evaluate("window.__t142said ?? []") as Promise<string[]>;
+/** Presses this Save once and looks only after it has ended: its PUT answered and the page at rest. */
+export async function store(w: World, which: Which, answer?: Answer, line?: string) {
+  const { p } = w, n = w.puts.length;
+  if (answer) w.answers.push(answer);
+  const save = await there(which, saveAt(p, which));
+  check(await save.isEnabled(), which + " can't be pressed", await save.evaluate((e: any) => e.outerHTML));
+  await watch(p);
+  await save.click();
+  for (let i = 0; i < 80 && w.puts.length === n; i++) await p.waitForTimeout(100);
+  check(w.puts.length > n, which + " sent no connectors PUT; the page reads", await standing(p));
+  // The answer has arrived when the page shows what it makes of it; a page that shows something else is measured as it stands at rest.
+  if (line) await p.getByText(line, { exact: true }).filter({ visible: true }).first().waitFor({ timeout: 4000 }).catch(() => {});
+  let old = "", same = 0;
+  for (let i = 0; i < 80 && same < 5; i++) { const now = await standing(p); same = now === old && !/\b(Saving|Sending|Loading)\b/.test(now) ? same + 1 : 0; old = now; await p.waitForTimeout(100); }
+  check(same >= 5, "The pressed Save didn't end; the page reads", old);
+  await frame(p);
+}
+/** Back: the browser asks, the answer is "stay". */
+export async function backAsks(w: World) {
+  const n = w.asked.length, url = w.p.url();
+  await w.p.evaluate("history.back()").catch(() => {});
+  for (let i = 0; i < 50 && w.asked.length === n; i++) await w.p.waitForTimeout(100);
+  check(w.asked.length === n + 1 && w.asked.at(-1) === "beforeunload" && w.p.url() === url, "Back must ask once and the page must stay", { asked: w.asked.slice(n), url: w.p.url(), was: url });
+}
+/** nick as it is stored: the names of Start's fields and what they are bound to. */
+export function nickIn(area: { plan: ConnectorsArea["plan"] }) {
+  const cells = area.plan.flatMap(r => r.cells.map(c => ({ moment: r.moment, c })));
+  return cells.map(({ moment, c }) => ({ moment, event: c.event, fields: c.fields.map(f => ({ name: f.name, group: f.group ?? "event", bound: [...new Set(JSON.stringify(f.source).match(/answer:[a-z0-9_.-]+/gi) ?? [])], source: Object.keys(f.source).sort().join() })) }));
+}
+export const WANTED = [{ moment: "quote_started", event: "Start", fields: [{ name: "nick", group: "event", bound: ["answer:nick"], source: "spans,template" }] }];
+export const TYPED = { event: ["Start"], fields: ["nick"], source: ["Variable"], variable: ["Nickname"] };
+export async function cancelCell(p: Page) { await button(cellOf(p), /^\s*Cancel\s*$/).click(); await nameBox(p).waitFor({ state: "hidden" }); await frame(p); }
+/** Every read answer that must be equal, said with both sides whole. */
+export function same(what: string, got: unknown, want: unknown) { check(JSON.stringify(got) === JSON.stringify(want), what, { got, want }); }
