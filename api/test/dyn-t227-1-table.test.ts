@@ -8,6 +8,7 @@ import { noteBreak } from "./helpers/cms-design";
 import { ALL, connections, eventPlan, inPlace, js, keep, noConnection, openStart, plantLine, plantStyle, refusedSettings, rowPoint, sendingOnly, shoot, W60, type Place, type Setup } from "./helpers/dyn-t227-page";
 
 interface Line { row: string; place: Place; state: string; pic?: string; setup?: Setup; walk?(p: Page): Promise<void>; read(p: Page): Promise<string[]> }
+type Plant = [string, string, () => Promise<() => Promise<unknown>>];
 const C1 = "T227.1 row 1", P1 = "T227.2 row 1", SPRING: Setup = { plan: "spring" };
 const PLACES: Line[] = [
   { row: C1, place: "connections", state: "as it opens", read: p => connections(p) },
@@ -49,16 +50,17 @@ for (const width of [390, 1280]) describe(width + "px", () => {
 
   /** Beside each kind of check one fault, in each place: the same reading must say something new, of that kind. */
   for (const place of ["connections", "plan"] as const) it(`${place === "plan" ? P1 : C1} ${place}: a planted fault of each kind turns red`, () => inPlace(width, place, place === "plan" ? SPRING : {}, async (_w, p) => {
+    if (!await js<boolean>(p, `!!${`T227.table("${place}")`}`)) throw new Error(`no table to plant a fault in; the page reads: ${await js<string>(p, "T227.reads()")}`);
     const read = () => place === "plan" ? eventPlan(p) : connections(p), t = `T227.table("${place}")`, row = `T227.rowsAt(${t})[1]`, before = await read(), blind: string[] = [];
     const css = (find: string, name: string, value: string) => () => plantStyle(p, find, name, value), line = (how: "gone" | "step" | "double") => async () => { await plantLine(p, place, how); return () => plantLine(p, place, how, true); };
-    const plants: [string, string, () => Promise<() => Promise<unknown>>][] = [
+    const plants: Plant[] = [
       ["CARD", "corners 3", async () => { await js(p, `T227.card(${t}).style.setProperty("border-radius", "3px", "important")`); return () => js(p, `T227.card(${t}).style.removeProperty("border-radius")`); }],
       ["HEADS", "heads of 12 px", css(`T227.heads(${t})[0]`, "font-size", "12px")],
       ["NAMES", "a name that isn't bold", css(`T227.cells(${row})[0]`, "font-weight", "400")],
       ["LINES", "a line gone for 90 px", line("gone")], ["LINES", "a step in a line", line("step")], ["LINES", "a second line", line("double")],
-      ...(place === "plan" ? [["SCROLL", "heads that scroll away", css(`T227.heads(${t})`, "position", "static")]] : [
+      ...(place === "plan" ? [["SCROLL", "heads that scroll away", css(`T227.heads(${t})`, "position", "static")]] as Plant[] : [
         ["KIND", "a bold kind", css(`T227.cells(${row})[1]`, "font-weight", "600")], ["STATE", "a red state", css(`T227.cells(T227.rowsAt(${t})[0])[2]`, "color", "#C0392B")], ["ARROW", "an arrow in another colour", css(row, "color", "#C0392B")],
-        ["FOOT", "+ Connection with a line around it", css("T227.plus()", "border", "1px solid #C0392B")]] as never[]),
+        ["FOOT", "+ Connection with a line around it", css("T227.plus()", "border", "1px solid #C0392B")]] as Plant[]),
     ];
     for (const [rule, what, put] of plants) {
       let red: string | undefined;

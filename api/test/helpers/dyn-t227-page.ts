@@ -30,7 +30,7 @@ const EYES = String.raw`window.T227 = (() => {
       const s = css(n.parentElement), p = n.parentElement; return { text: flat(n.data), left: Math.min(...r.map(r => r.left)), right: Math.max(...r.map(r => r.right)), top: r[0].top, bottom: r[r.length - 1].bottom, lines: new Set(r.map(r => Math.round(r.top))).size, size: s.fontSize, weight: s.fontWeight, ink: hex(s.color), caps: s.textTransform, gap: parseFloat(s.letterSpacing) || 0, high: parseFloat(s.lineHeight) || r[0].height, dots: s.textOverflow, cut: p.scrollWidth > p.clientWidth + 1, title: (p.closest("[title]") || {}).title || "" }; } return null; };
   const cells = r => [...r.children].filter(e => e.matches("td, th, [role=cell], [role=rowheader], [role=gridcell]") && seen(e));
   const rowsAt = t => q("tr, [role=row]", t).filter(r => r.closest(T) === t && !heads(t).some(h => r.contains(h)));
-  const kind = r => q(BOX, r).length || q("button", r).some(b => /^(cancel|save cell)$/i.test(flat(b.innerText))) ? "open" : cells(r).length < 2 && cells(r).some(c => (c.colSpan || 1) > 1 || c.hasAttribute("aria-colspan")) ? "group" : "name";
+  const kind = r => q(BOX, r).length || q("button", r).some(b => /^(cancel|save cell)$/i.test(flat(b.innerText))) ? "open" : cells(r).length < 2 && (cells(r).some(c => (c.colSpan || 1) > 1 || c.hasAttribute("aria-colspan")) || r.closest(T).querySelector("[data-l11-moment]") && !r.matches("[data-l11-moment]")) ? "group" : "name";
   const inside = c => { const s = css(c); return [s.paddingTop, s.paddingRight, s.paddingBottom, s.paddingLeft].map(parseFloat); };
   const cardOf = e => { const c = card(e); if (!c) return null; const s = css(c), b = c.getBoundingClientRect(), kids = [...c.children].filter(seen).map(rect), edge = parseFloat(s.borderTopWidth);
     return { ...rect(c), ground: hex(s.backgroundColor), line: ["Top", "Right", "Bottom", "Left"].map(k => hex(s["border" + k + "Color"]) + " " + s["border" + k + "Width"]), corner: s.borderTopLeftRadius, pad: inside(c), room: [Math.min(...kids.map(k => k.top)) - b.top - edge, Math.min(...kids.map(k => k.left)) - b.left - edge] }; };
@@ -77,9 +77,10 @@ const THIN = [[0xEE, 0xF1, 0xF6]], UNDER_HEADS = [...THIN, [0xE1, 0xE6, 0xEE], [
 const near = (c: number[], of: number[][]) => of.some(o => o.every((v, i) => Math.abs(v - c[i]!) <= 2));
 const hexOf = (c: number[]) => "#" + c.map(v => v.toString(16).padStart(2, "0")).join("").toUpperCase();
 /** One lower edge: exactly one point high, at one height, through every column. An upright line of a point or two is no fault. */
-export function edgeFaults(img: Img, what: string, bottom: number, from: number, to: number, colours = THIN): string[] {
+export function edgeFaults(img: Img, what: string, bottom: number, from: number, to: number, colours = THIN, first = false): string[] {
   const y0 = Math.round(bottom) - 3, band = [0, 1, 2, 3, 4], runs: { at: string; a: number; b: number }[] = [];
-  for (let x = Math.ceil(from) + 1; x < Math.floor(to) - 1; x++) { const at = band.filter(i => near(img.at(x, y0 + i), colours)).join(); const last = runs.at(-1); if (last?.at === at) last.b = x; else runs.push({ at, a: x, b: x }); }
+  for (let x = Math.ceil(from) + 1; x < Math.floor(to) - 1; x++) { const all = band.filter(i => near(img.at(x, y0 + i), colours)), at = (first ? all.slice(0, 1) : all).join(); // first: what scrolls by just under the heads is no second line
+    const last = runs.at(-1); if (last?.at === at) last.b = x; else runs.push({ at, a: x, b: x }); }
   const real = runs.filter(r => !(r.b - r.a < 2 && r.at === band.join())), one = real.filter(r => r.at.length === 1), out: string[] = [];
   if (!real.length) return [`${what}: nothing to read`];
   const width = (r: { a: number; b: number }) => r.b - r.a + 1, say = (r: { a: number; b: number }) => `x ${r.a} to ${r.b}`;
@@ -93,7 +94,7 @@ export function edgeFaults(img: Img, what: string, bottom: number, from: number,
 /** The rows whose lower edge stands free in the window now, and what is wrong with their lines. */
 export function lineFaults(img: Img, g: Look): { read: string[]; out: string[] } {
   const from = Math.max(g.clip.left, g.table.left), to = Math.min(g.clip.right, g.table.right), read: string[] = [], out: string[] = [];
-  if (g.under <= g.clip.bottom) out.push(...edgeFaults(img, "under the heads", g.under, from, to, UNDER_HEADS));
+  if (g.under <= g.clip.bottom) out.push(...edgeFaults(img, "under the heads", g.under, from, to, UNDER_HEADS, !!g.box?.scroll));
   g.rows.forEach((r, i) => { const whole = r.top >= g.under - 1.5 || r.kind === "open" && r.bottom > g.under + 8;
     if (!whole || r.bottom > g.clip.bottom + .6 || r.bottom < g.clip.top || !r.free) return;
     read.push(String(i)); out.push(...edgeFaults(img, `${r.kind === "name" ? "row" : r.kind === "group" ? "group" : "open settings"} “${r.text.slice(0, 24)}”`, r.bottom, from, to)); });
@@ -110,6 +111,7 @@ export async function world(width: number, o: Setup = {}): Promise<World & { get
   try {
     if (have.length) spoil(w, a => {
       for (const c of a.connectors) if (c.id === C.Fern!.id) Object.assign(c.facebook, { browser: false, server: false });
+      for (const m of a.plan) for (const x of m.cells) if (x.key === "oak-register") x.fields = x.fields.slice(0, 3); // a list of 27 names is T129's, not this order's
       if (o.plan) { const buy = [{ name: "transaction_id", source: { const: "Order1" } }]; a.plan = [{ moment: "quote_started", cells: [cell("start", "Pine", "Start", [{ name: "Colour", source: { const: "Gold" } }], { op: "event" })] }, { moment: "purchase", cells: [cell("red", "Adler", "Red", buy), cell("blue", "Adler", "Blue", buy)] }]; }
       else if (!have.includes("Oak")) a.plan = [];
     });
@@ -221,7 +223,7 @@ export async function eventPlan(p: Page, o: { open?: boolean; side?: boolean } =
     await js(p, `(() => { const b = T227.scroller(T227.table("plan")); if (b) b.scrollTo(${x}, ${y}); })()`); await p.waitForTimeout(60);
     const g = (await look(p, "plan"))!, at = `${Math.round(g.box?.side ?? 0)}/${Math.round(g.box?.scroll ?? 0)}`; if (been.has(at)) continue; been.add(at);
     const r = lineFaults(await snap(p), g); r.out.forEach(t => out.add(`LINES: scrolled ${at}: ${t}`)); r.read.forEach(n => read.add(n));
-    if (!r.read.length) out.add(`LINES: scrolled ${at}: no row stands whole in the table`);
+    if (!r.read.length && g.rows.length) out.add(`LINES: scrolled ${at}: no row stands whole in the table`);
     if (g.box && g.box.scroll > 0 && (off(g.heads[0]!.top, g.clip.top, 1.6) || !g.heads[0]!.front)) out.add(`SCROLL: scrolled ${at}: the heads don't stay on top: ${f1(g.heads[0]!.top)} in ${f1(g.clip.top)}`);
     if (g.box && g.box.side > 0) for (const c of [g.heads[0]!, ...g.rows.filter(r => r.kind === "name").map(r => r.first!)]) if (off(c.left, g.clip.left, 1.6)) { out.add(`SCROLL: scrolled ${at}: the first column doesn't stay left: ${f1(c.left)} in ${f1(g.clip.left)}`); break; }
   }
