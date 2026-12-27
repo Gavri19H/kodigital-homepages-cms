@@ -122,3 +122,25 @@ export async function walk(w: World, place: string, skip: RegExp = /^$/): Promis
   note(place, page, out); return out;
 }
 const note = (place: string, page: Page, out: unknown) => { const dir = process.env.DESIGN_PICS; if (!dir) return; mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, `map-${place.toLowerCase().replace(/[^a-z]+/g, "-")}-${page.viewportSize()!.width}.json`), JSON.stringify(out)); };
+
+// ---- the sixteen screens, by the place where a person meets them ----
+/** Opens the fold that holds a setting, found by its words, when the setting doesn't stand open yet. */
+export async function unfold(page: Page, words: RegExp) {
+  await js(page, `(() => { const R = T127.root(), has = () => T125.q("*", R).some(e => ${words}.test(T125.own(e)) && !e.closest("option, svg")); if (!R || has()) return; for (const s of [...R.querySelectorAll("details:not([open]) > summary")]) if (T125.seen(s) && ${words}.test(s.parentElement.textContent)) { s.click(); if (has()) return; } for (const b of T125.q("[aria-expanded=false]:not([aria-haspopup])", R)) { const t = document.getElementById(b.getAttribute("aria-controls") || "?"); if (t && ${words}.test(t.textContent)) { b.click(); if (has()) return; } } })()`); await page.waitForTimeout(200);
+}
+/** A control by its name, in the place that stands open, folds opened when it isn't seen. */
+export async function control(page: Page, name: RegExp, kind?: RegExp): Promise<Control> {
+  const find = async () => (await scan(page)).find(c => name.test(c.name) && (!kind || kind.test(c.kind))); let c = await find(); if (!c) { await openFolds(page); c = await find(); }
+  if (!c) throw new Error(`no ${name} here; it holds: ${(await scan(page)).map(c => c.kind + " " + c.name).join(" | ").slice(0, 600)}`); return c;
+}
+/** The style of the progress in the one list (today: little pictures). */
+export async function progressStyle(w: World, style: RegExp) {
+  const all = await scan(w.page), c = all.find(c => /choice|list/.test(c.kind) && c.opts.some(o => style.test(o))) ?? all.find(c => c.kind === "button" && style.test(c.name)); if (!c) throw new Error(`no progress style ${style}; here stand ${all.map(c => c.name + " " + c.opts.join("/")).join(" | ").slice(0, 500)}`);
+  const i = c.opts.findIndex(o => style.test(o)); await (c.kind === "list" ? put(w, c, i) : press(w, c, Math.max(0, i))); await w.page.waitForTimeout(250); await js(w.page, "T127.place()");
+}
+/** A named step's line, opened: its name and its screens stand under it. */
+export async function openStep(w: World, step: string) {
+  const line = `T125.q("summary, button, [role=button], [aria-expanded]", T127.root()).find(e => T125.text(e).startsWith(${JSON.stringify(step)}))`;
+  if (await js<boolean>(w.page, `(e => !!e && !(e.matches("summary") ? e.parentElement.open : e.getAttribute("aria-expanded") === "true"))(${line})`)) { await js(w.page, `T125.hit(${line})`); await tap(w.page); }
+}
+export const LONG_NAME = "Which of these many and very different plans would suit your household best this winter";
