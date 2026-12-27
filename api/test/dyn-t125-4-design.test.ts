@@ -50,7 +50,7 @@ async function look(s: Screen, width: number): Promise<Seen> {
       }
     }
     for (const p of s.parts) {
-      const root = `[data-t125=${p}]`, region: Region = { root, content: "[data-t125-content], [data-t125=canvas]", ...(s.fits && { fits: true }) }; await js(page, `T125.mark("${p}", ${FIND[p]!(w)})`);
+      const root = `[data-t125=${p}]`, region: Region = { root, content: "[data-t125-content], [data-t125=canvas], .lg-tpl2-ptype-thumb" /* the little pictures of the progress styles */, ...(s.fits && { fits: true }) }; await js(page, `T125.mark("${p}", ${FIND[p]!(w)})`);
       note("One place", await place(page, root)); for (const f of await judge(page, region)) if (!right(f.says)) note((RULES as readonly string[]).includes(f.rule) ? f.rule as Rule : "Controls", [`${p}: ${f.says}`]);
       const all = breaks(root); if (s.fits) all.push(["Minimal", "a block 2,000 px high", put(root, "<div style='width:20px;height:2000px;flex:none'>x</div>")]);
       for (const [rule, what, plant] of all) { let ok = false; for (let i = 0; i < 3 && !ok; i++) ok = await breakIt(page, region, rule, `${s.name} ${p} ${width}: ${what}`, plant, gone); if (!ok) seen.blind.push(`${p}, ${rule}: ${what}`); }

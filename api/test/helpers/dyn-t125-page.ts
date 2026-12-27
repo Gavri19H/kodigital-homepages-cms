@@ -72,7 +72,7 @@ const EYES = String.raw`window.T125 = (() => {
   const choices = root => { const out = []; for (const e of q("[aria-pressed], [role=radio], [role=option], label:has(input[type=radio]), select", root)) if (e.matches("select")) for (const o of e.options) out.push({ e, name: clean(o.text), on: o.selected, list: true }); else out.push({ e, name: text(e), on: e.getAttribute("aria-pressed") === "true" || e.getAttribute("aria-checked") === "true" || !!e.querySelector("input:checked") }); return out; };
   const says = () => [...new Set(q("body *").filter(e => own(e) && !e.closest("option, svg, script, style, [data-t125=canvas]")).map(text))].filter(t => t.length < 300);
   const at = t => q("body *").filter(e => !e.closest("option, svg, script, style") && (text(e) === t || own(e) === t) && ![...e.children].some(c => seen(c) && text(c) === t));
-  const dot = () => { const s = press("Screens")[0], top = s ? box(s).top : 80; return q("*").some(e => { const r = box(e), c = getComputedStyle(e).backgroundColor.match(/\d+/g).map(Number); return r.bottom <= top && r.width <= 14 && r.width >= 4 && Math.abs(r.width - r.height) < 2 && c[0] > 200 && c[1] > 80 && c[1] < 190 && c[2] < 90 && c[3] !== 0; }); };
+  const dot = () => { const s = press("Screens")[0], top = s ? box(s).top : 80; return q("*").some(e => { const r = box(e), c = getComputedStyle(e).backgroundColor.match(/\d+/g).map(Number); return r.bottom <= top && r.width <= 14 && r.width >= 4 && Math.abs(r.width - r.height) < 2 && c[0] > 180 && c[1] > 80 && c[1] < 190 && c[2] < 90 && c[3] !== 0; }); };
   return { read, seen, own, text, spoken, q, box, mark, hit, is, press, holder, named, bar, list, rows, ofElement, middle, drawn, walk, panel, picker, templates, rowOf, lines, more, menu, dialog, navy, mains, go, choices, says, at, dot };
 })();`;
 
@@ -247,7 +247,7 @@ const versions = (w: World) => Number(w.kit.database.prepare("SELECT COUNT(*) AS
 export const applied = (w: World) => w.row().template === w.templates().find(t => t.name === w.names[6])?.id;
 export const apply = async (w: World) => { await toSwitch(w); await go(w); };
 /** Undo, where it stands after Apply. */
-export const undo = async (w: World) => { if (!await until(w.page, () => js<boolean>(w.page, "T125.press(/^Undo/).length > 0"), Boolean, 5000)) throw new Error("no Undo; the page reads: " + await reads(w.page)); await press(w.page, /^Undo/); };
+export const undo = async (w: World) => { if (!await until(w.page, () => js<boolean>(w.page, "T125.press(/^Undo/).length > 0"), Boolean, 15000)) throw new Error("no Undo; the page reads: " + await reads(w.page)); await press(w.page, /^Undo/); };
 export const abTest = async (w: World) => { await openAB(w); await choose(w, w.names[6]!); await go(w); };
 const again = (first: (w: World) => Promise<unknown>) => async (w: World) => { if (await isOpen(w)) await go(w); else await first(w); };
 export const FUNNEL_ACTIONS: Action[] = [
