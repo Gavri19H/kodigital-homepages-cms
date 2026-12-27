@@ -12,6 +12,7 @@ import admin from "../../src/admin/router";
 import type { Env } from "../../src/env";
 import worker from "../../src/index";
 import publicRouter from "../../src/public/router";
+import { leadgenPublicRouter } from "../../src/public/leadgen/runtime-routes";
 import { vaultPut } from "../../src/leadgen/dyn-vault";
 import { PriceSide, READER } from "./t07-checkout";
 import { addSite, createDb, env as sqliteEnv } from "./x06-a2-sqlite";
@@ -399,12 +400,18 @@ export async function openShop(options: ShopOptions = {}): Promise<Shop> {
       const path = incoming.url!.split("?")[0]!;
       const asset = repair && host.startsWith(EDITOR) && path.startsWith("/lg/runtime/");
       if (asset) {
-        reply = await publicRouter.request(incoming.url!, { method: incoming.method, headers }, env as never, context);
+        const router = path.includes("/lgfonts/") ? leadgenPublicRouter : publicRouter;
+        reply = await router.request(incoming.url!, { method: incoming.method, headers }, env as never, context);
       } else if (host.startsWith(EDITOR)) {
         const run = () => ask(incoming.url!, { method: incoming.method, headers, ...body });
         if (repair && incoming.method !== "GET" && path === ADMIN + "/dyn/l8/offers/" + offers.stripe) {
           const result = await repair.save(Buffer.concat(chunks).toString(), headers.get("if-match"), run);
-          if (!result) { outgoing.destroy(); return; }
+          if (!result) {
+            // A close before the response starts can make Chromium repeat the PUT itself.
+            outgoing.writeHead(200, { "Content-Type": "application/json", "Content-Length": 2, Connection: "close" });
+            outgoing.end("{");
+            return;
+          }
           reply = result;
         } else reply = await run();
       } else {

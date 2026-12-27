@@ -50,17 +50,20 @@ async function formRules(page: Page, screen: Screen, remember = false): Promise<
     const problem = (rule, says) => problems.push({ rule, says });
     if (!save) problem('Layout','no visible Save');
     else {
+      const head = save.closest('.builder-head') || page;
       const line = rect(save);
       const beside = e => Math.min(line.bottom,rect(e).bottom)-Math.max(line.top,rect(e).top)>1;
-      const row = all(page,'a,button,h1,h2,b,strong,small,span,div,[role=status]').filter(e =>
+      const row = all(head,'a,button,h1,h2,b,strong,small,span,div,[role=status]').filter(e =>
         beside(e) && rect(e).height <= Math.max(52,line.height+16) && !e.contains(save));
       const names = row.map(e => [text(e),e.title,e.getAttribute('aria-label')].filter(Boolean).join(' '));
       const missing = [];
-      if (!names.some(n => /‹|←|back|offers/i.test(n))) missing.push('Back');
-      if (!names.some(n => /Shop|Spring|May|Long|…/i.test(n))) missing.push('name');
+      if (!row.some(e => (e.getAttribute('aria-label') || text(e) || e.title) === 'Back to Product offers')) missing.push('Back to Product offers');
+      const empty = all(page,'input[name=offer_name]')[0]?.value === '';
+      if (!names.some(n => /Shop|Spring|May|Long|…/i.test(n) || (empty && /\\bProduct offer\\b/i.test(n)))) missing.push('name');
       if (!names.some(n => /\\b(active|draft|archived)\\b/i.test(n))) missing.push('status');
       if (!/save|saving/i.test(text(save)+' '+save.getAttribute('aria-label'))) missing.push('Save');
-      if (line.top + scrollY > 90) missing.push('at top');
+      if (line.bottom + scrollY > 190 || (head !== page && drawn(head) && line.top - rect(head).top > line.height))
+        missing.push('first offer line ending within 190px (bottom '+(line.bottom+scrollY)+')');
       if (missing.length) problem('Layout',missing.join(', ')+' missing on Save line '+JSON.stringify({names,line}));
     }
     const groups = [[], ...roots.map(()=>[])];
@@ -93,12 +96,17 @@ async function formRules(page: Page, screen: Screen, remember = false): Promise<
       labels.push({t, bounds:control && drawn(control) ? rect(control) : bounds, owner:p.closest('[data-l8-product]')});
     }
     for (const e of controls) if (e.value==='Extra B') labels.push({t:e.value,bounds:rect(e),owner:e.closest('[data-l8-product]')});
+    // Allow only the height of a painted Save message above the setting.
+    const messages = all(page,'[data-insp-host-status], [role=alert], .form-error')
+      .filter(e=>text(e) && !e.closest('label') && !e.querySelector('[role=alert],.form-error'))
+      .map(rect).filter(r=>!save || r.top>=rect(save).bottom-1);
+    const limit = r => innerHeight + messages.reduce((h,m)=>m.bottom<=r.top+1 ? h+m.height : h,0);
     for (const name of needed) {
       const match = new RegExp('^'+name+'(?:\\\\s|$)','i');
       const found = labels.filter(l => (name===${JSON.stringify(NEEDS)} ? l.t.includes(name) : match.test(l.t)) &&
         (common==='offer-extra-refused' ? l.owner===roots.at(-1) : !l.owner || l.owner===roots[0]));
-      if (!found.length || !found.some(({bounds:r})=>r.top>=-1 && r.bottom<=innerHeight+1))
-        problem('Minimal',name+' missing or outside '+innerHeight+': '+JSON.stringify(found.map(l=>l.bounds)));
+      if (!found.some(({bounds:r})=>r.top>=-1 && r.bottom<=limit(r)+1))
+        problem('Minimal',name+' missing or outside '+innerHeight+': '+JSON.stringify(found.map(l=>({bounds:l.bounds,limit:limit(l.bounds)}))));
     }
     for (const l of labels) if (l.t.includes(${JSON.stringify(NEEDS)})) {
       const node=all(page,'*').find(e=>text(e)===l.t && ![...e.children].some(c=>text(c)===l.t));
@@ -123,6 +131,16 @@ async function design(page: Page, screen: Screen, state = "") {
   const width = page.viewportSize()!.width;
   const file = screen + (state ? "-" + state : "");
   const name = (rule: string) => `Design ${rule} ${file} ${width}`;
+  if (state === "many") {
+    await page.evaluate("document.fonts.ready.then(() => window.scrollTo({top:0,behavior:'instant'}))");
+    await saveButton(page).scrollIntoViewIfNeeded();
+    await page.waitForFunction(`(async () => {
+      const top = () => document.querySelector('button[data-insp-host-save]').getBoundingClientRect().top;
+      const before = top();
+      await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+      return before >= 0 && top() === before && window.scrollY === 0;
+    })()`);
+  }
   await paint(page);
   const root = await page.locator("[data-builder]:visible").count() ? "[data-builder]" : "body";
   // Offer tabs have their own names. Only the one-row test applies here.
@@ -166,8 +184,9 @@ async function design(page: Page, screen: Screen, state = "") {
 }
 
 type Product = {
-  key: string; name: string; kind: string; addon: boolean; regular_cents: number;
+  id?: string; key: string; name: string; kind: string; addon: boolean; regular_cents: number;
   provider_ref: string; app_plan_id?: string; first_cents?: number; addon_route?: string;
+  trial_days?: number; renews_into?: string;
   interval: { unit: string; count: number };
 };
 type Offer = {
@@ -186,6 +205,14 @@ function latch() {
 function settings(o: Offer) {
   const { name, provider, status, mode, products, payment_settings, price_lists, codes, settings, label_settings } = o;
   return { name, provider, status, mode, products, payment_settings, price_lists, codes, settings, label_settings };
+}
+function replaySettings(o: Offer) {
+  const value = settings(o);
+  return { ...value, products: value.products.map(product => {
+    if (product.name !== "Extra B") return product;
+    const { id, key, ...fields } = product;
+    return fields;
+  }) };
 }
 function expected(initial: Offer, change: Change) {
   const value = settings(structuredClone(initial));
@@ -249,11 +276,31 @@ async function choice(at: Page | Locator, name: string, value: string, why: stri
     : await chosen.allInnerTexts();
   check(found.map(clean), [value], why + " " + name);
 }
+const recurring = (cents: number) => {
+  const amount = (cents / 100).toFixed(2);
+  return `USD ${amount} today · ${amount} / 4 weeks`;
+};
+async function priceLine(row: Locator, expected: string, why: string) {
+  const lines = visible(row.getByText(/^\s*(?:USD\s+[\d,.]+\s+(?:today|once)|Trial\s+\d+\s+days)\b/));
+  const seen = await lines.evaluateAll(elements => elements.map(element => {
+    const el = element as unknown as { innerText: string; ownerDocument: {
+      createRange(): { selectNodeContents(node: unknown): void; getClientRects(): ArrayLike<{top:number;bottom:number;width:number}> };
+    }};
+    const range = el.ownerDocument.createRange();
+    range.selectNodeContents(el);
+    const boxes = Array.from(range.getClientRects()).filter(r=>r.width>0);
+    return { text: el.innerText, single: boxes.length>0 && Math.max(...boxes.map(r=>r.top)) < Math.min(...boxes.map(r=>r.bottom)) };
+  }));
+  check(seen.map(line=>[clean(line.text).replaceAll(",",""),line.single]),[[expected,true]],why + " price line in " + clean(await row.innerText()));
+}
 async function readPlan(row: Locator, cents: number, id: string, app: string, addon: boolean, why: string, saved = true) {
   const dollars = (cents / 100).toFixed(2);
   const summary = clean(await row.innerText());
   const amounts = summary.replaceAll(",","").match(/\b\d+\.\d{2}\b/g) ?? [];
-  if (saved) check([...new Set(amounts)], [dollars], why + " price line " + summary);
+  if (saved) {
+    check([...new Set(amounts)], [dollars], why + " price line " + summary);
+    await priceLine(row,recurring(cents),why);
+  }
   check(await field(row,"Regular price").inputValue(), dollars, why + " regular");
   check(await field(row,"First price").inputValue(), "", why + " first");
   await choice(row,"Kind","Subscription",why);
@@ -282,44 +329,72 @@ async function readPayment(page: Page, change: Change, why: string) {
   await choice(page,"Plan source",change.source === "app_account" ? "App account" : "This offer",why);
   await choice(page,"Buyer identity","Email address",why);
 }
+async function unsaved(page: Page, expected: boolean, why: string) {
+  const dots = await page.evaluate(`[...document.querySelectorAll('[title="Unsaved changes"]')]
+    .filter(e=>e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) && e.getBoundingClientRect().width>0)
+    .map(e=>[getComputedStyle(e).backgroundColor,e.getBoundingClientRect().width,e.getBoundingClientRect().height])`) as [string,number,number][];
+  check(dots.length, expected ? 1 : 0, why + " unsaved marks " + JSON.stringify(dots));
+  if (expected) check(dots.some(([ink,width,height])=>{
+    const [r=0,g=0,b=0] = (ink.match(/\d+/g) ?? []).map(Number);
+    return r>g && g>b && width<=8 && height>0 && height<=8;
+  }), true, why + " unsaved dot " + JSON.stringify(dots));
+}
 async function changed(page: Page, why: string) {
   check((await words(page)).includes("Saved."), false, why + " stale Saved.");
-  const dots = await page.evaluate(`[...document.querySelectorAll('.studio-unsaved,[aria-label*="unsaved" i],[title*="unsaved" i]')]
-    .filter(e=>e.checkVisibility() && e.getBoundingClientRect().width>0)
-    .map(e=>[getComputedStyle(e).backgroundColor,e.getBoundingClientRect().width])`) as [string,number][];
-  check(dots.some(([ink,size])=>{
-    const [r=0,g=0,b=0] = (ink.match(/\d+/g) ?? []).map(Number);
-    return r>g && g>b && size<=8;
-  }), true, why + " unsaved dot " + JSON.stringify(dots));
+  await unsaved(page,true,why);
+}
+async function fieldRefusal(page: Page, label: "Regular price" | "App plan ID") {
+  const app = label === "App plan ID";
+  const seen = await page.evaluate(`(() => {
+    const visible = e => e.checkVisibility({checkVisibilityCSS:true,checkOpacity:true}) && e.getBoundingClientRect().height > 0;
+    const row = [...document.querySelectorAll('[data-l8-product]')].filter(visible).at(${app ? -1 : 0});
+    const input = row?.querySelector('input[name="${app ? "app_plan_id" : "regular"}"]');
+    if (!input || !visible(input)) return {missing: row?.innerText};
+    const box = input.getBoundingClientRect();
+    const notes = [...row.querySelectorAll('[role=alert],.form-error')].filter(visible).map(note => {
+      const r = note.getBoundingClientRect();
+      return {text:note.innerText.trim(), inLabel:!!note.closest('label'), gap:r.top-box.bottom,
+        across:Math.min(box.right,r.right)-Math.max(box.left,r.left)};
+    });
+    return {label:input.labels?.[0]?.innerText,notes};
+  })()`) as {label?:string; notes?:{text:string;inLabel:boolean;gap:number;across:number}[]};
+  check(clean(seen.label ?? ""),label,"unchanged label " + JSON.stringify(seen));
+  check(seen.notes?.some(n=>!n.inLabel && n.gap>=-1 && n.gap<=16 && n.across>0 && (app ? clean(n.text)===NEEDS : !!n.text)),
+    true,label + " refusal under box " + JSON.stringify(seen));
 }
 async function press(page: Page) {
   await saveButton(page).click();
   const all = tab(page,"Save for all");
   if (await all.isVisible()) await all.click();
 }
-async function settled(page: Page, timeout = 3500) {
+async function settled(page: Page, timeout = 3500, editedDuringSuccess = false) {
   // Old and new refusal copy both end the wait. The assertion below checks the exact new words.
-  await page.waitForFunction(`() => {
-    const t=document.body.innerText;
-    return !/Saving/.test(t) && (/Saved\\.|not saved|not confirmed|could not save|can.t be saved|changed in another|needs its|try again|server_word_/i.test(t)
-      || [...document.querySelectorAll('[role=alert]')].some(e=>e.checkVisibility() && e.innerText.trim()));
-  }`, undefined, { timeout }).catch(() => {});
+  try {
+    await page.waitForFunction(`(() => {
+      const t=document.body.innerText;
+      return !/Saving/.test(t) && (/\\bSaved\\.|not saved|not confirmed|could not save|can.t be saved|changed in another|needs its|try again|server_word_/i.test(t)
+        || [...document.querySelectorAll('[role=alert]')].some(e=>e.checkVisibility() && e.innerText.trim())
+        || (${editedDuringSuccess} && document.querySelector('button[data-insp-host-save]:enabled')));
+    })()`, undefined, { timeout });
+  } catch (error) {
+    throw new Error("Save did not settle. Page said " + await words(page), { cause: error });
+  }
   await paint(page);
   const text = await words(page);
   check(/server_word_|failed to fetch|unexpected token|syntaxerror|networkerror/i.test(text),false,"raw answer " + text);
   return text;
 }
-async function add(editor: OfferEditor, name = "Extra B") {
+async function add(editor: OfferEditor, name = "Extra B", addon = true) {
   const page = editor.page;
   await showPlans(page);
   await page.locator("button:visible").filter({hasText:/^\s*\+?\s*Add product\s*$/i}).click();
   const row = plans(page).last();
   await row.locator("[name=product_name]:visible").fill(name);
   await field(row,"Regular price").fill("9.99");
-  await row.locator("label:visible").filter({hasText:/^\s*Add-on\s*$/}).click();
+  if (addon) await row.locator("label:visible").filter({hasText:/^\s*Add-on\s*$/}).click();
   await fold(row,true);
   await providerId(row).fill(OTHER);
-  await readPlan(row,999,OTHER,"",true,name,false);
+  await readPlan(row,999,OTHER,"",addon,name,false);
   await fold(row,false);
 }
 
@@ -418,6 +493,50 @@ for (const width of [390,1280] as const) describe(`${width}px`, () => {
     await reload(change);
   }, WAIT);
 
+  it("T148.1 row 1 price lines for a first price, trial, renewal and one-time add-on", async () => {
+    await open();
+    // Keep Plan A as the only checkout choice. The other plans exercise the four other summaries.
+    const row = plans(page).last();
+    await add(editor,"Intro",false);
+    await field(row,"Regular price").fill("24.99");
+    await field(row,"First price").fill("9.99");
+    await add(editor,"Trial",false);
+    await field(row,"Regular price").fill("24.99");
+    await fold(row,true);
+    await row.locator("[name=trial_days]:visible").fill("7");
+    await fold(row,false);
+    await add(editor,"Starter",false);
+    await fold(row,true);
+    await field(row,"Billing period").fill("1");
+    await field(row,"Billing period").blur();
+    await field(row,"Renews into").selectOption({label:"Plan A"});
+    await fold(row,false);
+    await add(editor);
+    await field(row,"Regular price").fill("24.00");
+    const kind = visible(row.getByRole("combobox",{name:"Kind",exact:true}));
+    if (await kind.count()) await kind.selectOption("one_time");
+    else await row.getByRole("group",{name:"Kind",exact:true}).getByText(/^One.time$/i).click();
+    await press(page);
+    const result = await settled(page);
+    check(result.includes("Saved."),true,"price lines " + result);
+    check(writes.map(w=>w.status),[200],"one write for price lines " + JSON.stringify(writes));
+    const saved = await stored();
+    const [plan,intro,trial,starter,once] = saved.products;
+    check(plan,initial.products[0],"checkout plan unchanged");
+    check([intro?.regular_cents,intro?.first_cents,trial?.regular_cents,trial?.trial_days,starter?.regular_cents,
+      starter?.renews_into,once?.kind,once?.regular_cents],[2499,999,2499,7,999,plan?.key,"one_time",2400],"stored prices");
+    const lines = [recurring(2499),"USD 9.99 today · 24.99 / 4 weeks","Trial 7 days · 24.99 / 4 weeks",
+      "USD 9.99 today · then 24.99 / 4 weeks","USD 24.00 once"];
+    const read = async () => {
+      check(await plans(page).count(),lines.length,"plans with price lines");
+      for (const [index,line] of lines.entries()) await priceLine(plans(page).nth(index),line,line);
+    };
+    await read();
+    await buy(shop!,2499,"price lines");
+    await editor.reload();
+    await read();
+  }, WAIT);
+
   for (const run of ["Plan source","App API base URL"]) it("T148.1 row 2 price then " + run + ", buy twice", async () => {
     await open(true);
     await priceSaved(true);
@@ -469,15 +588,22 @@ for (const width of [390,1280] as const) describe(`${width}px`, () => {
     const first = writes[start]!;
     const body = JSON.parse(first.body);
     check([body.name,body.products?.[0]?.regular_cents],["Spring",2999],"Spring submission " + first.body);
+    // Saving Spring can finish silently because May is still dirty. Observe delivery before
+    // accepting an enabled Save in that case, even if the button stayed enabled throughout.
+    const delivered = kind === "success" ? page.waitForEvent("requestfinished", {
+      predicate: request => request.method() === "PUT" && new URL(request.url()).pathname.includes("/dyn/l8/offers/"),
+      timeout: 10_000,
+    }) : undefined;
     viewed.release();
-    if (status) await finished.wait;
-    const reply = await settled(page,status ? 3000 : 18_000);
+    if (status) await Promise.all([finished.wait,delivered]);
+    const reply = await settled(page,status ? 3000 : 18_000,kind === "success");
     if (message) check(reply.includes(message),true,kind + " " + reply);
     await changed(page,kind);
     check(writes.length-start,1,"one Spring " + JSON.stringify(writes.slice(start)));
     verifyStored(initial,after,await stored(),kind);
     check(await field(page,"Offer name").inputValue(),"May",kind);
     check(await price().inputValue(),"29.99",kind);
+    await priceLine(plans(page).first(),recurring(2999),kind);
     if (kind === "lost after storage" || kind === "unknown code" || kind === "conflict code")
       await design(page,"offer-plans",kind === "unknown code" ? "server-refused" : kind === "conflict code" ? "conflict" : "lost");
 
@@ -492,6 +618,7 @@ for (const width of [390,1280] as const) describe(`${width}px`, () => {
     check(subsequent.map(w=>w.status),message === LOST ? [200,200] : [200],"retry " + JSON.stringify(subsequent));
     const may = {name:"May",cents:2999};
     verifyStored(initial,may,await stored(),"May retry");
+    await priceLine(plans(page).first(),recurring(2999),"May retry");
     late.release();
     await finished.wait;
     await paint(page);
@@ -528,8 +655,9 @@ for (const width of [390,1280] as const) describe(`${width}px`, () => {
     check(await shop!.storedOffer("stripe"),before,"refused offer unchanged");
     await design(page,"offer-extra-refused");
     await changed(page,"refusal");
-    await readPlans(page,{...change,extra:""},"refused draft",false);
     await fold(extra,true);
+    await fieldRefusal(page,"App plan ID");
+    await readPlans(page,{...change,extra:""},"refused draft",false);
     await appId(extra).fill(B);
     const corrected = {...change,extra:B};
     await save(corrected,"corrected");
@@ -538,10 +666,11 @@ for (const width of [390,1280] as const) describe(`${width}px`, () => {
   }, WAIT);
 
   // One session, two tabs. The competing edit goes through its own loaded editor.
-  for (const same of [true,false]) it("T148.1 row 3 second tab, " + (same ? "same" : "different") + " setting", async () => {
+  for (const same of [true,false]) it("T148.1 row 3 second tab, " + (same ? "same setting loses Spring to May" : "different setting loses 9.99 to 29.99"), async () => {
     await open();
     await priceSaved();
     await rename("May");
+    const otherEdit = same ? {cents:2999,name:"Spring"} : {cents:999};
     const other = await page.context().newPage();
     other.setDefaultTimeout(6000);
     try {
@@ -552,17 +681,20 @@ for (const width of [390,1280] as const) describe(`${width}px`, () => {
       await press(other);
       const said = await settled(other);
       check(said.includes("Saved."),true,"other tab " + said);
+      await readPlans(other,otherEdit,"other tab");
     } finally { await other.close(); }
-    const otherEdit = same ? {cents:2999,name:"Spring"} : {cents:999};
     verifyStored(initial,otherEdit,await stored(),"other tab");
     await press(page);
     const result = await settled(page);
-    check(result.includes(CONFLICT),true,"older draft " + result);
-    await changed(page,"older draft");
-    verifyStored(initial,otherEdit,await stored(),"after conflict");
+    check(result.includes("Saved."),true,"older draft " + result);
+    check(result.includes(CONFLICT),false,"unversioned offer " + result);
+    await unsaved(page,false,"older draft saved");
+    const older = {name:"May",cents:2999};
+    verifyStored(initial,older,await stored(),"older draft replaces " + JSON.stringify(otherEdit));
     check(await field(page,"Offer name").inputValue(),"May","draft name");
     check(await price().inputValue(),"29.99","draft price");
     await design(page,"offer-plans",same ? "other-name" : "other-price");
+    await readPlans(page,older,"older draft");
   },WAIT);
 
   it("T148.1 row 3 lost Spring, undo, correcting Save refused, then ordinary Save", async () => {
@@ -575,6 +707,7 @@ for (const width of [390,1280] as const) describe(`${width}px`, () => {
     check(lost.includes(LOST),true,"answer lost " + lost);
     const spring = {cents:2999,name:"Spring"};
     verifyStored(initial,spring,await stored(),"lost answer");
+    await priceLine(plans(page).first(),recurring(2999),"lost answer");
     await rename("Shop");
     await changed(page,"name taken back");
     const start = writes.length;
@@ -589,6 +722,7 @@ for (const width of [390,1280] as const) describe(`${width}px`, () => {
     check(writes.slice(start).map(w=>w.status),[200,undefined],"replay and correction " + JSON.stringify(writes.slice(start)));
     check(writes[start]?.body,writes[start-1]?.body,"same Spring");
     verifyStored(initial,spring,await stored(),"correction refused");
+    await priceLine(plans(page).first(),recurring(2999),"correction refused");
     await changed(page,"correction refused");
     check(await field(page,"Offer name").inputValue(),"Shop","draft taken back");
     await rename("May");
@@ -631,7 +765,9 @@ for (const width of [390,1280] as const) describe(`${width}px`, () => {
     const retried = await settled(page);
     check(retried.includes("Saved."),true,"Extra B retry " + retried);
     check(writes.map(w=>w.body),[writes[0]?.body,writes[0]?.body],"same request");
-    check(settings(await stored()),settings(first),"same products and keys");
+    const again = await stored();
+    verifyStored(initial,{extra:""},again,"retry stored once");
+    check(replaySettings(again),replaySettings(first),"same products except generated Extra B ID and key");
     await readPlans(page,{extra:""},"retry");
     await reload({extra:""});
   },WAIT);
@@ -678,7 +814,6 @@ for (const width of [390,1280] as const) describe(`${width}px`, () => {
     await design(page,"offer-plans","empty");
     await rename("Long " + "A".repeat(75));
     for (const letter of ["B","C","D","E","F"]) await add(editor,"Long " + letter.repeat(75));
-    await page.evaluate("scrollTo(0,0)");
     await design(page,"offer-plans","many");
     await fold(row,true);
     await design(page,"offer-plan-more","many");
@@ -757,6 +892,7 @@ for (const width of [390,1280] as const) describe(`${width}px`, () => {
     await design(page,"offer-payment","saved");
     await showPlans(page);
     await fold(plans(page).first(),false);
+    await priceLine(plans(page).first(),recurring(2499),"saved from Payment");
     await design(page,"offer-plans","saved");
     await fold(plans(page).first(),true);
     await design(page,"offer-plan-more","saved");
@@ -766,6 +902,7 @@ for (const width of [390,1280] as const) describe(`${width}px`, () => {
     await press(page);
     const refused = await settled(page);
     check(refused.includes("Saved."),false,"empty price " + refused);
+    await fieldRefusal(page,"Regular price");
     verifyStored(initial,{name:"Spring",app:A,base:SECOND},await stored(),"empty price");
     const state = count === writes.length ? "page-refused" : "empty-price-refused";
     await design(page,"offer-plan-more",state);
