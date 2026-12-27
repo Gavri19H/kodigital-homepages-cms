@@ -8532,7 +8532,7 @@ ${inspectorHost ? `    var state = site.row.querySelector('[data-site-state]');
 ${inspectorHost ? `  // saveFetch for a press on Status: without a sure answer our own sentence. A refusal (4xx) keeps its words.
   function sureFetch(url, options) {
     return saveFetch(url, options).then(function (reply) {
-      if (reply.status >= 400 && reply.status < 500) return reply;
+      if (reply.status >= 400) return reply;
       if (!reply.ok) throw new Error();
       return reply.clone().json().then(function (body) {
         if (!body) throw new Error();
@@ -8797,7 +8797,7 @@ ${inspectorHost ? `              // A site refused before keeps its old tag unti
   function choosePublishStatus(target${inspectorHost ? ", pressed" : ""}) {
 ${inspectorHost ? `    // Only a person's press speaks, not the check that calls again. A second press of the running status is silent.
     var busyWords = 'Not changed. Another save was still running.';
-    if (publishBusy && pressed && target !== publishPressed) {
+    if (publishBusy && pressed) {
       showMsg('lg-quote-error', busyWords + ' Press ' + target.charAt(0).toUpperCase() + target.slice(1) + ' again.');
     }
     // Only the busy message expires on the next accepted press.
