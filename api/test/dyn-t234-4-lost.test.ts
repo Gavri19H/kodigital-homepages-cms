@@ -2,8 +2,8 @@
 // without the product's code. "Cut off" = stored, the answer never arrives; "before the server" = nothing was stored.
 import { afterEach, describe, expect, it } from "vitest";
 import type { Page } from "playwright";
-import { pick, press, settle } from "./helpers/dyn-t117-editor";
-import { LINE, ON, heads, open, photo, save, see, set, shown, startRig, tab, until, words, type Change, type Rig, type Sent, type Site, type Stored } from "./helpers/dyn-t234-rig";
+import { onTop, pick, press, settle } from "./helpers/dyn-t117-editor";
+import { LINE, ON, UNSURE, heads, open, photo, save, see, set, shown, startRig, tab, until, words, type Change, type Rig, type Sent, type Site, type Stored } from "./helpers/dyn-t234-rig";
 
 let r: Rig;
 afterEach(async () => { await r?.close(); });
@@ -45,6 +45,37 @@ const cameOff = (d: Off, saw: string) => {
   expect.soft(d.head?.state, `West's head line says Off. ${saw}`).toBe("Off");
 };
 
+/** 'Save not confirmed. Try again.': how often in the page, how often in West's open row, px above or below West's Save (0: beside). */
+async function unsure() {
+  await open(r.page, "West");
+  return await see(r.page, `const L = T234.says(/^${UNSURE.replace(/\./g, "\\.")}$/), W = L.filter(e => T234.inside(e, "West")), b = T234.button("West", "Save")?.getBoundingClientRect(), a = W[0] && T234.box(W[0]); return { all: L.length, west: W.length, off: a && b ? Math.round(Math.max(0, a.top - b.bottom, b.top - a.bottom)) : 999 }`) as { all: number; west: number; off: number };
+}
+const texts = () => see(r.page, `return [...new Set(T234.says(/./).map(T234.own))]`) as Promise<string[]>;
+const no500 = () => new Response(JSON.stringify({ ok: false, error: "Refused with 500." }), { status: 500, headers: { "content-type": "application/json" } });
+/** The first Save of a site that is Off, refused at once (S5): which words are new. */
+async function sureRefusal(site: Site, status: number) {
+  await set(r.page, site, { on: true, address: "west1" }); const before = r.stored(site).raw, was = await texts(); await r.refuse(true, status);
+  const sent = await save(r, site, { once: true }), fresh = (await texts()).filter(t => !was.includes(t)), page = await words(r.page);
+  return { statuses: sent.map(s => s.status), fresh, same: r.stored(site).raw === before, page, line: await unsure() };
+}
+/** S1: the stored first Save whose answer was lost, repeated and refused: West is live, the page can't know it. */
+async function lostThenRefused(status = 409) {
+  await liveUnknown(); await r.refuse(true, status); const sent = await save(r, "West", { once: true }), now = await texts(), page = await words(r.page);
+  expect(sent.map(s => s.status), `set-up: the repeat got ${status}. ${page}`).toEqual([status]); expect(r.stored("West").on, "set-up: West is live").toBe(true);
+  return { now, page, line: await unsure() };
+}
+/** Leaves the page; the browser's question is noted, then answered with "stay". Without a question the page is gone. */
+type Way = "reload" | "Back";
+async function leave(way: Way) {
+  const { page, w } = r; w.asked.length = 0; w.stay = true; await page.evaluate("window.__t234here = 1"); let over = false;
+  void (way === "reload" ? page.reload({ timeout: 8000 }) : onTop(page, "Back")).then(() => {}, () => {}).finally(() => { over = true; });
+  const here = () => page.evaluate("window.__t234here === 1").catch(() => false) as Promise<boolean>;
+  for (let i = 0; i < 80 && !w.asked.length && (!over || await here()); i++) await page.waitForTimeout(100);
+  if (w.asked.length) await page.waitForTimeout(500); const saw = { way, asked: [...w.asked], here: await here() }; w.stay = false; print("leaving", saw); return saw;
+}
+const asks = (x: { asked: string[]; here: boolean }, saw: string) => expect.soft([x.asked.length > 0, x.here], `the page asks before it lets go: ${saw}. ${JSON.stringify(x)}`).toEqual([true, true]);
+const lets = (x: { asked: string[]; here: boolean }, saw: string) => expect.soft([x.asked, x.here], `leaving asks nothing: ${saw}`).toEqual([[], false]);
+
 /** Launch, Activation, Status: Funnel status, Draft; any question about it is answered with yes. */
 async function draft() {
   const { page } = r, from = r.sent.length; if (!await tab(page, "Status")) throw new Error("no tab Status; " + await words(page));
@@ -85,6 +116,45 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
     cameOff(d, JSON.stringify(d));
   });
 
+  for (const status of [409, 401, 403, 429]) it(`T234 lost S1 the repeat of a lost first Save is refused with ${status}`, async () => {
+    r = await startRig(width); const alone = await sureRefusal("West", status); print(`S1 ${status}, the refusal alone`, alone); await r.close();
+    expect(alone.statuses, "set-up: refused at once").toEqual([status]); expect.soft(alone.fresh.length, "set-up: that refusal has words").toBeGreaterThan(0); expect.soft(alone.line.all, `S5: a sure refusal stands alone. ${alone.page}`).toBe(0);
+    r = await startRig(width); const x = await lostThenRefused(status), saw = JSON.stringify({ page: x.page, line: x.line, then: await words(r.page) }); print(`S1 ${status}`, saw); await photo(r.page, "s1-" + status);
+    expect.soft([x.line.all, x.line.west], `'${UNSURE}' once, in West's row. ${saw}`).toEqual([1, 1]); expect.soft(x.line.off, `beside West's buttons (px). ${saw}`).toBeLessThan(40);
+    expect.soft(alone.fresh.filter(t => !x.now.includes(t)), `the refusal's own words stand as without a loss. ${saw}`).toEqual([]);
+  });
+  for (const way of ["reload", "Back"] as Way[]) {
+    it(`T234 lost S2 set-up: an ordinary change asks before ${way}, taken back it doesn't`, async () => {
+      r = await startRig(width); await set(r.page, "East", { address: "next" }); const one = await leave(way); asks(one, "ordinary change"); if (!one.here) return;
+      await set(r.page, "East", { address: "join" }); lets(await leave(way), "taken back");
+    });
+    it(`T234 lost S2 lost, refused, everything put back, then ${way}`, async () => {
+      r = await startRig(width); await lostThenRefused(); const n = r.sent.length; await set(r.page, "West", { on: false, address: "" });
+      expect(await shown(r.page, "West"), "set-up: the boxes stand as at the start").toEqual({ on: false, address: "", id: "" }); asks(await leave(way), "all put back, West is live"); expect.soft(r.sent.length, "nothing was saved").toBe(n);
+    });
+    it(`T234 lost S3 lost, refused, Deactivate, then ${way}`, async () => {
+      r = await startRig(width); await lostThenRefused(); const d = await deactivate("West"); print("S3", d); cameOff(d, JSON.stringify(d));
+      expect.soft((await unsure()).all, "the line goes").toBe(0); lets(await leave(way), JSON.stringify(d));
+    });
+  }
+  for (const emptied of [false, true]) it(`T234 lost S4 lost, refused, switched back to Off${emptied ? ", Address emptied" : ""}, SAVE`, async () => {
+    r = await startRig(width); await lostThenRefused(); const at = r.sent.length; await set(r.page, "West", { on: false, ...(emptied ? { address: "" } : {}) });
+    const fail = await save(r, "West").then(() => "", e => String(e).slice(0, 400)), L = r.sent.slice(at), line = await unsure(), saw = JSON.stringify({ sent: brief(L), fail, line, stored: plain(r.stored("West")), page: await words(r.page) }); print("S4", saw);
+    expect.soft([L.filter(ON).length, L.length > 0], `a switch-off goes out, no second On. ${saw}`).toEqual([0, true]); expect.soft([r.stored("West").on, line.all], `stored Off, the line goes. ${saw}`).toEqual([false, 0]);
+  });
+  for (const site of ["West", "East"] as Site[]) it(`T234 lost S5 the first Save of ${site}, Off, is refused with a sure 409`, async () => {
+    r = await startRig(width); if (site === "East") { await r.send("East", { on: false }); await r.reload(); }
+    const x = await sureRefusal(site, 409); print("S5", x); expect.soft([x.statuses, x.same, x.line.all], `the refusal alone. ${x.page}`).toEqual([[409], true, 0]); expect.soft(x.fresh, x.page).toContain("Cannot activate this funnel.");
+  });
+  for (const how of ["500", "lost"] as const) it(`T234 lost S6 lost, refused, then the Turn off gets ${how}`, async () => {
+    r = await startRig(width); await lostThenRefused(); const { rule } = r.w.kit; rule.refuse = q => { if (q.method !== "DELETE") return null; rule.refuse = null; return how === "lost" ? "lost" : no500(); };
+    const one = await deactivate("West"), line = await unsure(), saw = JSON.stringify({ one, line }); print(`S6 ${how}`, saw); await photo(r.page, "s6-" + how);
+    expect([one.sent.length, one.sent[0]?.split(" -> ")[1], one.stored.on], `set-up: one Turn off, ${how}, West still live. ${saw}`).toEqual([1, how === "lost" ? "-1" : "500", true]);
+    expect.soft([line.all, line.west], `'${UNSURE}' stays. ${saw}`).toEqual([1, 1]); expect.soft(line.off, `beside West's buttons (px). ${saw}`).toBeLessThan(40);
+    const x = await leave("reload"); asks(x, saw); if (!x.here) return;
+    const two = await deactivate("West"); print(`S6 ${how}, second`, two); cameOff(two, JSON.stringify(two)); expect.soft((await unsure()).all, "the line goes").toBe(0);
+  });
+
   for (const site of ["East", "West"] as Site[]) for (const how of ["before the server", "stored"] as const) for (const typed of [false, true]) it(`T234 lost R2 ${site}, the switch-on cut off (${how})${typed ? ", Address and Analytics ID changed" : ""}, then switched off`, async () => {
     r = await startRig(width); if (site === "East") { await r.send("East", { on: false }); await r.reload(); }
     const from = r.stored(site), more: Change = typed ? { address: "typed", id: "G-NEW" } : {}, want = { on: false, address: typed ? "typed" : from.address, id: typed ? "G-NEW" : from.id };
@@ -115,13 +185,17 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
   });
 
   it("T234 lost R4 there stores Address other during Draft's request", async () => {
+    // First Draft refused with 500, on a screen of its own: LINE has to stand at the place of that refusal.
+    const reds = () => see(r.page, `const R = T234.red(); return T234.says(/./).filter(e => !e.closest("button") && R.includes(T234.own(e))).map(e => { const b = T234.box(e); return { text: T234.own(e), at: [Math.round(b.top), Math.round(b.left)], whole: b.top >= 0 && b.left >= 0 && b.right <= innerWidth && b.bottom <= innerHeight }; })`) as Promise<{ text: string; at: number[]; whole: boolean }[]>;
+    r = await startRig(width); r.w.kit.rule.refuse = q => q.method === "PUT" && /\/activation\//.test(q.path) ? no500() : null;
+    const no = await draft(), was = await reds(); print("R4 Draft refused with 500", { no, was }); await photo(r.page, "r4-500"); await r.close(); expect([no.sent.length, was.length], "set-up: Draft was refused, in one place").toEqual([1, 1]);
     r = await startRig(width); let want = null as Stored | null; const late = r.meanwhile("East", { address: "other" }, s => { want = s; });
-    const d = await draft(), now = r.stored("East"); await photo(r.page, "r4-draft");
+    const d = await draft(), now = r.stored("East"), is = await reds(); await photo(r.page, "r4-draft");
     const at = await see(r.page, `const L = ${LINES}, g = [...document.querySelectorAll('[aria-label="Funnel status"]')].find(T234.seen); return { lines: L.length, off: L[0] && g ? Math.round(Math.max(L[0].getBoundingClientRect().top - g.getBoundingClientRect().bottom, g.getBoundingClientRect().top - L[0].getBoundingClientRect().bottom)) : null, done: T234.says(/\\bSaved\\b|\\bdone\\b|\\bis now (a )?draft\\b/i).map(T234.own) }`) as { lines: number; off: number | null; done: string[] };
     const saw = JSON.stringify({ d, now: plain(now), at }); print("R4", saw);
     expect(late.done(), `set-up: there stored during Draft's request. ${saw}`).toBe(true);
     expect.soft(now.raw, `stored is exactly there's change. ${saw}`).toBe(want?.raw);
-    expect.soft(at.lines, `LINE once, on Status. ${saw}`).toBe(1); expect.soft(at.off ?? 999, `LINE beside Funnel status (px between them). ${saw}`).toBeLessThan(60);
+    expect.soft(at.lines, `LINE once, on Status. ${saw}`).toBe(1); expect.soft(is, `LINE at the place of the other refusal, seen whole. ${JSON.stringify(was)} ${saw}`).toEqual([{ text: LINE, at: was[0]!.at, whole: true }]);
     expect.soft(at.done, `no word that it is done. ${saw}`).toEqual([]);
   });
 
@@ -156,16 +230,15 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
 
   it("T234 lost R6 the words at Google name the way to the Analytics ID", async () => {
     r = await startRig(width); const { page } = r;
-    const google = async (p: Page) => {
-      if (!await p.getByRole("button", { name: "+ Connection", exact: true }).filter({ visible: true }).count()) await press(p, "Funnel connections");
-      await p.getByRole("button", { name: "+ Connection", exact: true }).filter({ visible: true }).first().click(); await p.getByRole("button", { name: "Google Ads", exact: true }).filter({ visible: true }).first().click(); await settle(p);
-      return (await see(p, `return [...document.querySelectorAll("body *")].filter(e => T234.seen(e) && T234.own(e) && !e.closest("script, style, option")).map(e => [...e.childNodes].filter(n => n.nodeType === 3).map(n => n.data).join(" ").replace(/\\s+/g, " ").trim())`) as string[]).filter(t => /Per site|per-site|Publish ›|Launch ›|Measurement ID \(|Edit it in/.test(t));
+    const google = async (p: Page, plus: string) => { // the Analytics IDs of the sites stand with Google Analytics
+      for (const name of [plus, "Google Analytics"]) { const at = p.getByRole("button", { name, exact: true }).filter({ visible: true }).first(); if (!await at.count()) throw new Error(`no ${name}; ` + JSON.stringify(await texts()).slice(0, 900)); await at.click(); await settle(p); }
+      return (await texts()).filter(t => /Per site|Publish ›|in Publish\b|Launch ›|Measurement|Edit it in/.test(t));
     };
-    await pick(page, "Data"); const now = await google(page); await photo(page, "r6-google"); print("R6 today", now);
+    await pick(page, "Data"); const now = await google(page, "+ Connection"); await photo(page, "r6-google"); print("R6 today", now);
     expect.soft(now.filter(t => /Launch › Activation › Sites/.test(t)).length, `the way of now is named: ${JSON.stringify(now)}`).toBeGreaterThan(0);
     expect.soft(now.filter(t => /Per site|Publish ›|\bin Publish\b/.test(t)), "the old way is named nowhere").toEqual([]);
     await page.goto("about:blank"); await page.goto(r.w.edit + "?inspector=1"); await settle(page); await press(page, "Connectors"); await settle(page);
-    const old = await google(page); print("R6 older editor", old);
+    const old = await google(page, "+ Connector"); print("R6 older editor", old);
     expect.soft(old, "the older editor, letter for letter").toEqual(expect.arrayContaining(["Measurement ID (from Publish › Per site, read-only)", "Edit it in Publish ›"])); expect.soft(old.filter(t => /Launch ›/.test(t)), "the older editor doesn't name the new way").toEqual([]);
   });
 });

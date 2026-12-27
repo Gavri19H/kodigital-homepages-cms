@@ -28,7 +28,7 @@ export interface Rig {
   /** The next write never arrives: nothing is stored. It stands in `sent` with status -1. */
   loseNext(): void;
   /** While on, every write that switches a site On gets the check's own 409 (asked once of a funnel without pages) and isn't stored. */
-  refuse(on: boolean): Promise<void>;
+  refuse(on: boolean, status?: number): Promise<void>;
   reload(): Promise<void>; close(): Promise<void>;
 }
 
@@ -187,12 +187,12 @@ export async function startRig(width: number): Promise<Rig> {
     meanwhile(site, change, then) { let done = false; before = async () => { await r.send(site, change); then(r.stored(site)); done = true; }; return { done: () => done }; },
     async cutNext() { await page.evaluate("window.__t234was = ''; window.__t234cut = true"); }, wasCut: () => page.evaluate("window.__t234was || ''") as Promise<string>,
     loseNext() { w.kit.rule.refuse = q => { if (!WRITE(q)) return null; w.kit.rule.refuse = null; return "lost"; }; },
-    async refuse(on) {
+    async refuse(on, status = 409) {
       if (!on) { w.kit.rule.refuse = null; return; }
-      if (!no409) { const q = await w.kit.send("POST", "/quotes", { quote_name: "Empty", funnel_name: "Empty", activity: "quote_funnel", verticals: ["health"] });
+      if (status === 409 && !no409) { const q = await w.kit.send("POST", "/quotes", { quote_name: "Empty", funnel_name: "Empty", activity: "quote_funnel", verticals: ["health"] });
         const a = await w.kit.ask(`/api/admin/leadgen/quotes/${q.public_id}/activation/west`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ enabled: true, slug: "empty", settings_overrides: null }) });
         no409 = (await a.text()).replaceAll(String(q.public_id), w.id); if (a.status !== 409) throw new Error(`set-up: the check answered ${a.status}, not 409: ${no409.slice(0, 400)}`); }
-      w.kit.rule.refuse = q => WRITE(q) && ON({ method: q.method, body: q.body }) ? new Response(no409, { status: 409, headers: { "content-type": "application/json" } }) : null;
+      w.kit.rule.refuse = q => WRITE(q) && ON({ method: q.method, body: q.body }) ? new Response(status === 409 ? no409 : JSON.stringify({ ok: false, error: `Refused with ${status}.` }), { status, headers: { "content-type": "application/json" } }) : null;
     },
     async reload() { await page.goto("about:blank"); await page.goto(w.edit); await settle(page); await toSites(page); },
     close: () => w.close(),
