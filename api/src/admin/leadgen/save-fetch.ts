@@ -1,5 +1,8 @@
 export const SAVE_TIMEOUT = "The server gives no answer. Check your connection and try again.";
 
+// A save refused because the record changed elsewhere (412). It stands beside the record's own buttons.
+export const CHANGED_ELSEWHERE = "Changed in another window. Copy your change, reload, then save again.";
+
 // Each request in a queued save gets its own deadline. A missing answer has no HTTP status.
 export const SAVE_FETCH = `function saveFetch(url, options) {
   var signal = window.AbortSignal && typeof window.AbortSignal.timeout === 'function' && window.AbortSignal.timeout(15000);

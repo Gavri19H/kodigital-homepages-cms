@@ -56,16 +56,12 @@ export const publishFieldsScript = `
 
     Array.prototype.forEach.call(list.querySelectorAll('[data-site-id]'), function (row) {
       var label = row.querySelector('.lg-check');
-      var toggle = label.querySelector('[data-site-enabled]');
       var slug = row.querySelector('[data-site-slug]');
       var analytics = row.querySelector('[data-site-analytics]');
       var save = row.querySelector('[data-save-activation]');
       var deactivate = row.querySelector('[data-deactivate]');
       var site = label.textContent.trim();
       slug.setAttribute('aria-label', 'Address for ' + site);
-      var enabledAtLoad = toggle.checked;
-      var slugAtLoad = slug.value;
-      var submittedActivation = null;
       var fields = [label, namedGroup(slug, site, 'data-publish-address', 'label')];
       if (analytics) {
         var field = analytics.parentNode;
@@ -80,71 +76,10 @@ export const publishFieldsScript = `
       heading.textContent = site;
       row.insertBefore(heading, save);
 
-      function analyticsEdited() {
-        if (!analytics) return false;
-        var saved = analytics.getAttribute('value') || '';
-        return analytics.value !== saved && analytics.value.trim() !== saved;
-      }
-      function readCommittedActivation(action) {
-        // The old island acknowledges an Analytics edit in its input's value attribute.
-        // For a previous slug/toggle attempt (including a refusal), read the row
-        // before deciding whether a second Save would write anything.
-        var editor = document.getElementById('lg-quote-editor');
-        var quote = editor.getAttribute('data-quote-public-id');
-        save.disabled = true;
-        fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(quote) + '/activation', { credentials: 'same-origin' })
-          .then(function (response) { if (!response.ok) throw new Error(); return response.json(); })
-          .then(function (body) {
-            var saved = body.sites.find(function (item) { return item.site_id === row.getAttribute('data-site-id'); });
-            if (!saved) throw new Error();
-            // A refused PUT leaves the old values; a successful one stores the submitted pair.
-            // A third pair came from another edit. Do not replay this form over it.
-            var savedSlug = saved.slug || '';
-            if (!(saved.enabled === enabledAtLoad && savedSlug === slugAtLoad) &&
-                !(saved.enabled === submittedActivation.enabled && savedSlug === submittedActivation.slug)) {
-              var message = document.getElementById('lg-quote-error');
-              message.textContent = 'Activation for ' + site + ' changed. Reload to see its saved settings.';
-              message.hidden = false;
-              save.disabled = false;
-              return;
-            }
-            enabledAtLoad = saved.enabled;
-            slugAtLoad = savedSlug;
-            submittedActivation = null;
-            save.disabled = false;
-            action.click();
-          }).catch(function () {
-            save.disabled = false;
-            var message = document.getElementById('lg-quote-error');
-            message.textContent = 'Could not check the saved activation for ' + site + '. Try again.';
-            message.hidden = false;
-          });
-      }
-
       row.addEventListener('click', function (event) {
         var action = event.target;
         if (action !== save && action !== deactivate) return;
-        // The Status editor can turn off several sites without saving their inputs.
-        if (row.hasAttribute('data-draft-saved')) {
-          enabledAtLoad = false;
-          slugAtLoad = row.getAttribute('data-draft-saved');
-          submittedActivation = null;
-          row.removeAttribute('data-draft-saved');
-        }
         if (save.disabled || deactivate.disabled) { event.stopPropagation(); return; }
-        if (submittedActivation) {
-          event.stopPropagation();
-          readCommittedActivation(action);
-          return;
-        }
-        if (action === save) {
-          var activationEdited = toggle.checked !== enabledAtLoad || (slug.value !== slugAtLoad && slug.value.trim() !== slugAtLoad);
-          if (!activationEdited && !analyticsEdited()) { event.stopPropagation(); return; }
-          if (activationEdited) submittedActivation = { enabled: toggle.checked, slug: slug.value.trim() };
-        } else if (!enabledAtLoad) {
-          event.stopPropagation();
-          return;
-        }
         // The delegated handler reads these exact nodes under its own row.
         // Return them to their catalogue slots as soon as this click has bubbled.
         var homes = fields.map(function (field) {

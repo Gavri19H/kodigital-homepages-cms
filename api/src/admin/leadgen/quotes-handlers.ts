@@ -191,7 +191,7 @@ import type {
 import { getThemeRecord, themeRecordExists } from "../../public/leadgen/designs/theme-store";
 import { savedThemeOf } from "./dynamic/check/saved-theme";
 import { withPreviewProgress } from "./dynamic/l6/preview-progress";
-import { wantsLookVersion } from "./record-etag";
+import { guardRecord, recordTag, staleRecord, wantsLookVersion } from "./record-etag";
 import { resolveSiteBranding, type SiteBranding } from "../../leadgen/branding";
 import {
   invalidateOnQuoteActivation,
@@ -7394,6 +7394,11 @@ async function readSiteQuotesForSite(db: D1Database, siteId: string): Promise<Le
   return result.results ?? [];
 }
 
+// One site's switch, address and raw overrides: what a Save replaces together. A site without a row is null.
+function activationRecord(row: Pick<LeadgenSiteQuoteRow, "enabled" | "slug" | "settings_overrides_json"> | null): string | null {
+  return row && JSON.stringify([row.enabled, row.slug, row.settings_overrides_json]);
+}
+
 function previewUrl(domain: string | null, slug: string | null): string {
   const path = slug === null || slug === "" ? "/lg" : `/lg/${slug}`;
   return domain !== null && domain !== "" ? `https://${domain}${path}` : path;
@@ -7419,7 +7424,7 @@ export async function quoteActivationHandler(c: AdminContext): Promise<Response>
       sq_id: number | null; enabled: number | null; slug: string | null; settings_overrides_json: string | null;
     }>();
 
-  const sites = (result.results ?? []).map((r) => ({
+  const sites = await Promise.all((result.results ?? []).map(async (r) => ({
     site_id: r.site_id,
     site_name: r.site_name,
     domain: r.domain,
@@ -7428,7 +7433,9 @@ export async function quoteActivationHandler(c: AdminContext): Promise<Response>
     slug: r.slug,
     settings_overrides_json: parseJsonColumn(r.settings_overrides_json),
     preview_url: previewUrl(r.domain, r.slug),
-  }));
+    etag: await recordTag(activationRecord(r.sq_id === null ? null
+      : { enabled: r.enabled ?? 0, slug: r.slug, settings_overrides_json: r.settings_overrides_json })),
+  })));
 
   // R5 (05 §5.2 — additive): the quote-level activation preflight verdict the
   // Phase-2 Activation-tab panel renders (PASS state = ok:true, blocks:[]).
@@ -9368,12 +9375,16 @@ export async function putActivationHandler(c: AdminContext): Promise<Response> {
     if (enabled && (!preflight.ok || preflight.problems.some((p) => p.severity === "error"))) {
       return c.json({ ...activationBlockedReport(preflight), problems: preflight.problems }, 409);
     }
+    c.header("ETag", await recordTag(activationRecord(existingForQuote)));
     return c.json({
       ...siteQuoteRowToApi(existingForQuote),
       preview_url: previewUrl(domainRow?.domain ?? null, existingForQuote.slug),
       activation_preflight: preflight,
     });
   }
+  // A Save from a window that shows an older state never replaces the newer one. Without If-Match: as before.
+  const guarded = await guardRecord(c, activationRecord(existingForQuote));
+  if (guarded instanceof Response) return guarded;
   const verdict = validateActivation(existingRows, newRow);
   if (!verdict.ok) {
     const fields: FieldErrors = {};
@@ -9407,38 +9418,34 @@ export async function putActivationHandler(c: AdminContext): Promise<Response> {
     return c.json({ ...activationBlockedReport(preflight), problems: preflight.problems }, 409);
   }
 
-  if (existingForQuote === null) {
-    await c.env.DB.prepare(
+  // Another window may have written since the read above: then nothing is stored.
+  const row = existingForQuote === null
+    ? await c.env.DB.prepare(
       `INSERT INTO leadgen_site_quotes (site_id, quote_id, enabled, slug, settings_overrides_json)
-       VALUES (?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?) ON CONFLICT(site_id, quote_id) DO NOTHING RETURNING *`,
     )
       .bind(siteId, quote.id, enabled ? 1 : 0, slug, overrides)
-      .run();
-  } else {
-    await c.env.DB.prepare(
+      .first<LeadgenSiteQuoteRow>()
+    : await c.env.DB.prepare(
       // The date moves only for a link that is on before or after: publishStateOf reads "was on once" from it.
       `UPDATE leadgen_site_quotes SET enabled = ?1, slug = ?2, settings_overrides_json = ?3,
          updated_at = CASE WHEN enabled = 1 OR ?1 = 1 THEN unixepoch() ELSE updated_at END
-       WHERE id = ?4`,
+       WHERE id = ?4${guarded ? " AND enabled = ?5 AND slug IS ?6 AND settings_overrides_json IS ?7" : ""} RETURNING *`,
     )
-      .bind(enabled ? 1 : 0, slug, overrides, existingForQuote.id)
-      .run();
-  }
+      .bind(enabled ? 1 : 0, slug, overrides, existingForQuote.id, ...(guarded
+        ? [existingForQuote.enabled, existingForQuote.slug, existingForQuote.settings_overrides_json] : []))
+      .first<LeadgenSiteQuoteRow>();
+  if (!row) return staleRecord(c);
 
   // Invalidate the committed activation even if a later response read fails.
   await invalidateOnQuoteActivation(c.env, siteId, quote.public_id, executionContext(c));
-  const row = await c.env.DB.prepare(
-    "SELECT * FROM leadgen_site_quotes WHERE site_id = ? AND quote_id = ? LIMIT 1",
-  )
-    .bind(siteId, quote.id)
-    .first<LeadgenSiteQuoteRow>();
-  if (!row) return c.json({ error: "Activation failed" }, 500);
   const domainRow = await c.env.DB.prepare("SELECT domain FROM sites WHERE id = ? LIMIT 1")
     .bind(siteId)
     .first<{ domain: string | null }>()
     .catch(() => null);
   // Additive (§5.2 — the Phase-2 preflight panel reads it): the recomputed
   // verdict rides the success response (PASS state = ok:true, blocks:[]).
+  c.header("ETag", await recordTag(activationRecord(row)));
   return c.json({
     ...siteQuoteRowToApi(row),
     preview_url: previewUrl(domainRow?.domain ?? null, row.slug),
@@ -9459,12 +9466,17 @@ export async function deleteActivationHandler(c: AdminContext): Promise<Response
     .bind(siteId, quote.id)
     .first<LeadgenSiteQuoteRow>();
   if (!existing) return c.json({ error: "Not Found" }, 404);
-  await c.env.DB.prepare("UPDATE leadgen_site_quotes SET enabled = 0, updated_at = unixepoch() WHERE id = ? AND enabled = 1")
+  const switched = await c.env.DB.prepare("UPDATE leadgen_site_quotes SET enabled = 0, updated_at = unixepoch() WHERE id = ? AND enabled = 1 RETURNING *")
     .bind(existing.id)
-    .run();
+    .first<LeadgenSiteQuoteRow>();
   // §28: deactivation changes whether the slug serves — the cached shell would
   // otherwise linger until TTL. Purge the previously live quote on this site.
   await invalidateOnQuoteActivation(c.env, siteId, quote.public_id, executionContext(c));
+  // Always turned off. A new tag only for a window that knew the rest of the row: an older one stays refused at Save.
+  const off = activationRecord({ ...existing, enabled: 0 });
+  if (await guardRecord(c, activationRecord(existing)) === true && activationRecord(switched ?? existing) === off) {
+    c.header("ETag", await recordTag(off));
+  }
   return c.json({ ok: true, site_id: siteId, quote_id: quote.public_id, enabled: false });
 }
 
