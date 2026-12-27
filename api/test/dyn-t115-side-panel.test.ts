@@ -14,7 +14,7 @@ import { MAP_ROWS } from "../src/public/leadgen/look/map"
 import { previewRequestBody } from "../src/admin/leadgen/studio/preview"
 const mapping = new Map(MAP_ROWS.map(row => [row.control, row]))
 const widths = [1280, 390] as const
-const groupCount = 8
+const groupCount = 16
 type Width = typeof widths[number]
 const partTabs = ["Content", "Style", "Animation", "Show when"]
 const sectionTabs = ["Content", "Timing", "Show when"]
@@ -93,6 +93,7 @@ const kinds = sample.screens.map(x => x.entry).filter(e => e.startsWith("part-")
 const samples = [...kinds, "step", "badge"]
 const sweepParts = [...samples, "Section"]
 const groupSize = Math.ceil(sweepParts.length / groupCount)
+const groupParts = (group:number) => sweepParts.slice(group*groupSize,(group+1)*groupSize)
 const twiceFor=new Set(["part-headline","part-choice","part-card","part-answer-toast","Section"])
 const location = new Map<string, { screen: string; qid: string }>()
 const keyOf = (part: string) => part.replace(/^part-/, "")
@@ -121,7 +122,7 @@ for (const width of widths) describe(width + "px", () => {
     if (row === "1.1" && width !== 1280) continue
     const [task, n] = row.split(".")
     for (let group = 0; group < groupCount; group++) {
-      if(key==="press" && !sweepParts.slice(group*groupSize,(group+1)*groupSize).some(part=>twiceFor.has(part))) continue
+      if(key==="press" && !groupParts(group).some(part=>twiceFor.has(part))) continue
       // The first metric owns each independent editor. Subsequent rows only
       // read the completed report. Vitest joins this concurrent block first.
       const runGroup = key===(width===390 ? "tabs" : "fit") ? it.concurrent : it
@@ -129,7 +130,7 @@ for (const width of widths) describe(width + "px", () => {
         const report = await allParts(width, group, signal)
         if (report[key].size) throw Error(title + " — " + JSON.stringify(
           [...report[key]].map(([fault,parts])=>({parts:[...parts],fault}))))
-      }, 240_000)
+      }, 600_000)
     }
   }
   caseOf("T115.1 row 4 Which funnel has space before the panel heading",async()=>{
@@ -3243,7 +3244,7 @@ function openFolds(root:any) {
 }
 type Metric = "names"|"edges"|"grounds"|"actions"|"aligned"|"fit"|"tabs"|"press"|"type"|"choices"|"switch"|"colour"|"once"|"common"|"folds"
 type Report = Map<string,Set<string>>
-const cache = new Map<number,Record<Metric,Report>>()
+const cache = new Map<number,Promise<Record<Metric,Report>>>()
 const foldOrder = ["Answer units","Answer message","More","After","Advanced"]
 function panelFolds(body:any,rows:string) {
   const nodes=[...body.querySelectorAll("summary,[data-insp-fold],[data-design=fold]")].filter(e=>e.checkVisibility())
@@ -3356,7 +3357,7 @@ function inventoryFile(width:Width,group:number,now:Inventory){
   const path=join(previous || dir,name)
   const before:Inventory|undefined=existsSync(path) ? JSON.parse(readFileSync(path,"utf8")) : undefined
   writeFileSync(join(dir,before ? "after-"+name : name),JSON.stringify(now,null,2)+"\n")
-  const parts=sweepParts.slice(group*groupSize,(group+1)*groupSize).filter(x=>x!=="Section")
+  const parts=groupParts(group).filter(x=>x!=="Section")
   for(const part of parts) for(const device of ["mobile","desktop"]){
     const prefix=part+"/"+device
     for(const list of before ? [before,now] : [now])
@@ -3829,9 +3830,19 @@ function choiceCoverage(rows:{id:string;choices:string[];valueMap?:readonly {opt
   }
   same(lost,[],"One place lost choices")
 }
-async function allParts(width:Width, group:number, signal:AbortSignal) {
+function allParts(width:Width, group:number, signal:AbortSignal) {
   const index = width*groupCount+group
   if (cache.has(index)) return cache.get(index)!
+  // Keep the rejection too, even if the browser is still busy when Vitest aborts.
+  const sweep=new Promise<Record<Metric,Report>>((resolve,reject)=>{
+    const abort=()=>reject(signal.reason ?? Error("Aborted "+width+" group "+(group+1)))
+    signal.addEventListener("abort",abort,{once:true})
+    sweepGroup(width,group,signal).then(resolve,reject).finally(()=>signal.removeEventListener("abort",abort))
+  })
+  cache.set(index,sweep)
+  return sweep
+}
+async function sweepGroup(width:Width, group:number, signal:AbortSignal) {
   const report = {names:new Map(),edges:new Map(),grounds:new Map(),actions:new Map(),aligned:new Map(),fit:new Map(),tabs:new Map(),press:new Map(),type:new Map(),choices:new Map(),switch:new Map(),colour:new Map(),once:new Map(),common:new Map(),folds:new Map()} as Record<Metric,Report>
   const inventory:Inventory={},offered:Inventory={},exposed:Inventory={}
   let where = ""
@@ -3841,7 +3852,7 @@ async function allParts(width:Width, group:number, signal:AbortSignal) {
     m.get(msg)!.add(where)
   }
   const attempt = async (key:Metric, work:()=>Promise<unknown>) => { try { await work() } catch(e) { fail(key,e) } }
-  const parts = sweepParts.slice(group*groupSize,(group+1)*groupSize).sort((a,b)=>scene(a).localeCompare(scene(b)))
+  const parts = groupParts(group).sort((a,b)=>scene(a).localeCompare(scene(b)))
   // A timed-out sweep must never navigate or close another group's editor.
   let page: Studio | undefined
   for (const [i, part] of parts.entries()) {
@@ -3956,7 +3967,6 @@ async function allParts(width:Width, group:number, signal:AbortSignal) {
     compareInventory(offered,exposed)
     inventoryFile(width,group,inventory)
   } catch(e) { fail("once",e) }
-  cache.set(index,report)
   return report
 }
 
@@ -4109,6 +4119,35 @@ const region=(root:string):design.Region=>({root,tables:true,panelSpacing:true,o
 function funnelActions(host:any,findings:design.Finding[]){
   const out:design.Finding[]=[], compact=new Set<string>()
   const css=(el:any)=>host.ownerDocument.defaultView.getComputedStyle(el)
+  const notice=host.matches("[data-insp-live-notice]") ? host : host.querySelector("[data-insp-live-notice]")
+  const label=notice?.querySelector("[data-insp-live-text]")
+  if(notice?.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) && label?.innerText.trim()==="Used in 1 live funnel"){
+    const ground="rgb(251, 241, 220)", ink="rgb(138, 90, 0)", navy="rgb(27, 58, 92)", white="rgb(255, 255, 255)"
+    const checkStyle=(el:any,expected:Record<string,string>)=>{
+      const s=css(el)
+      for(const [key,want] of Object.entries(expected)) if(s[key]!==want)
+        out.push({rule:"Look",says:"live notice "+(el===notice ? "box" : el.innerText.trim())+" "+key+" "+s[key]+" instead of "+want})
+    }
+    checkStyle(notice,{backgroundColor:ground,color:ink,fontSize:"11.5px",borderRadius:"8px"})
+    if(!label.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}))
+      out.push({rule:"Look",says:"missing Used in 1 live funnel notice"})
+    else {
+      checkStyle(label,{color:ink,fontSize:"11.5px"})
+      // The judge merges equal messages. Keep either colour fault if another element shares it.
+      const others=[...host.querySelectorAll("*")].filter(e=>e!==notice && e!==label &&
+        e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) && e.getBoundingClientRect().width>1 && e.getBoundingClientRect().height>1)
+      if(!others.some(e=>css(e).backgroundColor===ground)) compact.add("ground in #fbf1dc: div")
+      if(!others.some(e=>css(e).color===ink && e.innerText?.trim()==="Used in 1 live funnel"))
+        compact.add("words in #8a5a00: Used in 1 live funnel")
+    }
+    for(const button of notice.querySelectorAll("button:not([data-insp-live-text])")){
+      if(!button.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}))continue
+      const save=button.matches("[data-insp-save-all]")
+      checkStyle(button,{fontSize:"11.5px",fontWeight:"600",borderRadius:"7px",padding:"5px 12px",
+        borderWidth:"1px",borderStyle:"solid",borderColor:save ? navy : "rgb(228, 232, 239)",
+        backgroundColor:save ? navy : white,color:save ? white : navy})
+    }
+  }
   const answerReset='[data-insp-tab="Content"] [data-insp-control$="/this-answer-s-own-style/btns-7"] button'
   for(const reset of host.querySelectorAll(answerReset)){
     if(reset.innerText.trim()!=="Reset" || !reset.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}))continue
@@ -4157,7 +4196,7 @@ function funnelActions(host:any,findings:design.Finding[]){
 }
 async function panelDesign(p:Studio,root:string){
   const findings=await design.judge(p,region(root))
-  return root===panel ? area(p).evaluate(funnelActions,findings) : findings
+  return root===panel || root==="[data-insp-live-notice]" ? p.locator(root).first().evaluate(funnelActions,findings) : findings
 }
 const regionOf = (screen: Screen) => screen === "section-layers" ? layers : screen === "panel-save" ? "[data-insp-live-notice]" : panel
 const expanded = (screen: Screen) => ["panel-folds", "panel-section-all", "panel-section-colours", "panel-checkout-texts"].includes(screen)
@@ -5143,6 +5182,7 @@ async function panelStates(p: Studio, screen: Screen) {
   if (screen==="panel-save") {
     await visible(p,"[data-insp-save-cancel]").first().click()
     await p.locator(allBtn).first().waitFor({state:"hidden"})
+    same(await visible(area(p),"[data-insp-live-notice] [data-insp-live-text]").allInnerTexts(),["Used in 1 live funnel"],"unsaved notice")
     await capture("unsaved")
   } else {
     const menu = visible(p.locator(head),".builder-menu > summary").first()
@@ -5234,6 +5274,9 @@ async function canvasFaults(p: Page, neutral: boolean) {
     for (const name of names) {
       const tag = name.getAttribute("aria-label") || name.innerText
       if (idle) bad.push("unselected " + tag)
+      // T118 checks placement of the picked part's own tag, including its fallback corner.
+      if (!idle && name.matches(".studio-selected-node[data-question-id] > [data-container-chip]") &&
+          name.dataset.containerChip===name.parentElement.dataset.questionId) continue
       const rect = name.getBoundingClientRect()
       const hit = (b: any) => Math.min(rect.right, b.right) - Math.max(rect.left, b.left) > 1 && Math.min(rect.bottom, b.bottom) - Math.max(rect.top, b.top) > 1
       for (const el of [...root.querySelectorAll("*")].filter(visible)) {

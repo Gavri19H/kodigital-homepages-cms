@@ -73,7 +73,7 @@ describe("FULL-U4 B3b — a half-filled Show when is never thrown at the page", 
       const flowPath = "/dyn/l12/flow?quote_id=" + quote.id, flow = { v: 1, screens: [{ section: next.public_id, report_name: "Next" }] };
       await markNewerEngine(db); // CR-S2-8: Flow screen settings (Show when) are a newer-engine feature
       await request("PUT", flowPath, flow);
-      const found = CATALOGUE.find(item => item.id === "section-settings")!.controls.find(item => item.label === "Show when")!;
+      const found = CATALOGUE.find(item => item.id === "section-settings")!.controls.find(item => item.label === "Show this section when")!;
       const document = miniDocument(renderInspectorV2({ sectionPublicId: screen.public_id, quoteId: quote.id, live: true }, { entries: ["section-settings"] }));
       const environment = env(db);
       const client = runInNewContext(inspectorClientScript() + studioRecordsScript() + "\nwindow.__LG_INSPECTOR__", {
