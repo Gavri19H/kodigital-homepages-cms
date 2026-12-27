@@ -4205,6 +4205,7 @@ export function renderRelocatedRulesScript(withVersion: boolean, allowFallback =
   var mountedConditions = null;
 ${allowFallback ? `  // The open rule window and what it was opened with; the lines of refused rows.
   var win = null, lines = {}, rowBusy = {}, reads = 0;
+  var lateLine = false; // the line above the list is a new rule's late refusal
   var ELSEWHERE = '${CHANGED_ELSEWHERE}', UNSURE = 'Save not confirmed. Try again.';
 ` : ""}
   var quoteSel = byId('lg-frr-quote');
@@ -4218,7 +4219,7 @@ ${allowFallback ? `  // The open rule window and what it was opened with; the li
   var modal = byId('lg-frr-modal');
 
   function showTopError(msg) {
-    if (!topError) { return; }
+    if (!topError) { return; }${allowFallback ? "\n    lateLine = false;" : ""}
     if (msg) { txt(topError, msg); topError.hidden = false; } else { topError.hidden = true; }
   }
   // A funnel-rule refusal reads "conditions_invalid: Date … pick a date" — the
@@ -4461,7 +4462,7 @@ ${allowFallback ? `  // ---- a rule changed in another window ------------------
   // One request of a rule at a time, from its window or its row. now is the draft of a Save, null for a Delete.
   function changeWindow(mine, now) {
     if (rowBusy[mine.pub]) { return; }
-    rowBusy[mine.pub] = true; showTopError(''); showModalError('');
+    rowBusy[mine.pub] = true; if (!lateLine) { showTopError(''); } showModalError('');
     (now === null ? sendRule(mine, 'DELETE') : writeRule(mine, now)).then(function (res) {
       var open = win === mine;
       delete rowBusy[mine.pub];
@@ -4476,6 +4477,24 @@ ${allowFallback ? `  // ---- a rule changed in another window ------------------
         if (!open && mine.sent) { refetchRules(); }
       }
     });
+  }
+  // A new rule: its answer closes or marks only the window that sent it.
+  function createRule(mine, now) {
+    if (mine.busy) { return; }
+    var variant = currentVariantPub;
+    mine.busy = true; if (!lateLine) { showTopError(''); } showModalError('');
+    function refuse(msg) {
+      mine.busy = false;
+      if (win === mine) { showModalError(msg); }
+      else if (variant === currentVariantPub) { showTopError(msg); lateLine = true; } // never over another variant's list
+    }
+    saveFetch(API + '/variants/' + encodeURIComponent(variant) + '/rules', { method: 'POST', headers: { 'content-type': 'application/json' }, body: now })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+      .then(function (res) {
+        if (!res.ok) { refuse(fieldsErrorText(res.body)); return; }
+        if (win === mine) { closeModal(); }
+        refetchRules();
+      }, function () { refuse('Network error saving the rule.'); });
   }
 ` : ""}  function buildRow(rule) {
     var tr = el('tr');
@@ -4672,7 +4691,7 @@ ${allowFallback ? `  redirectUrlEl.addEventListener('input', populateOfferSelect
 
   function openModal(rule) {
     editingPublicId = rule ? rule.public_id : null;
-${allowFallback ? `    win = rule ? held(rule) : null;
+${allowFallback ? `    win = rule ? held(rule) : { isNew: true };
 ` : ""}    txt(byId('lg-frr-modal-title'), rule ? 'Edit rule' : 'New rule');
     nameEl.value = rule && rule.rule_name ? rule.rule_name : '';
     typeEl.value = rule ? rule.rule_type : 'eligibility';
@@ -4769,7 +4788,7 @@ ${allowFallback ? `    win = rule ? held(rule) : null;
       showModalError('\u201cShow the offer for (seconds)\u201d must be a whole number from 2 to 30.');
       return;
     }
-${allowFallback ? `    if (win) { changeWindow(win, JSON.stringify(body)); return; }
+${allowFallback ? `    if (win) { (win.isNew ? createRule : changeWindow)(win, JSON.stringify(body)); return; }
 ` : ""}    var url = editingPublicId
       ? (API + '/variants/' + encodeURIComponent(currentVariantPub) + '/rules/' + encodeURIComponent(editingPublicId))
       : (API + '/variants/' + encodeURIComponent(currentVariantPub) + '/rules');
