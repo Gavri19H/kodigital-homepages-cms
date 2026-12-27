@@ -36,7 +36,7 @@ export const offerSave = String.raw`
   form.dropIssue = dropIssue;
   function dropIssue(target) {
     var note = document.getElementById(target.getAttribute('aria-errormessage'));
-    if (note) note.remove();
+    
     target.removeAttribute('aria-invalid');
     target.removeAttribute('aria-errormessage');
   }

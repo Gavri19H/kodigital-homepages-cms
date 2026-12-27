@@ -6,15 +6,15 @@ export const PRICE_BOX_ATTRS = 'type="text" inputmode="decimal" data-price-box';
 // takes is shown with a dot; the rest stays as typed, with a sentence for refusedBox().
 export const PRICE_BOX = String.raw`
   function readPrice(box) {
-    var text = box.value.trim(), says = '';
-    var parts = /^(\d+|\d{1,3}(?:,\d{3})+(?=\.)|\d{1,3}(?:\.\d{3})+(?=,))(?:[.,](\d{0,2}))?$/.exec(text);
+    var text = box.value, says = '';
+    var parts = /^(\d+|\d{1,3}(?:,\d{3})+(?=\.|$))(?:[.,](\d{0,2}))?$/.exec(text);
     if (parts) {
       text = parts[1].replace(/[.,]/g, '') + (parts[2] ? '.' + parts[2] : '');
       // The server takes whole cents up to Number.MAX_SAFE_INTEGER (l8/model.ts, price).
       if (Number(text.split('.')[0] + ((parts[2] || '') + '00').slice(0, 2)) > Number.MAX_SAFE_INTEGER) says = 'enter a price up to 90071992547409.91';
     } else if (/^-[\d.,]+$/.test(text)) says = 'enter a price, 0 or more';
     else if (/^[\d,]*\.\d{3,}$/.test(text)) says = 'use up to two decimals';
-    else if (text) says = 'enter a price like 1299.00';
+    else if (text) { says = 'enter a price like 1299.00'; box.value = text.replace(/[^0-9.,-]/g, ''); }
     if (!says && box.value !== text) box.value = text;
     box.setCustomValidity(says);
   }
