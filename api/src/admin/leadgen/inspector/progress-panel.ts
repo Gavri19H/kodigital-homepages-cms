@@ -1,4 +1,5 @@
 import { SPAN_TOKEN_RE } from "../../../public/leadgen/dynamic/shared/variables";
+import { COLOUR_NAMES } from "../colour-names";
 import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
 import { visualFormatScript } from "../dynamic/l6/inspector-formats";
 
@@ -41,6 +42,28 @@ export const progressPanelMarkupScript = (counterRows: string): string => String
     if (label) { if (label.textContent !== words) label.title = label.textContent; label.textContent = words; }
     if (styles) row.setAttribute('data-progress-for', styles);
   }
+  // Choices too long for a bar are a list. The buttons stay what the inspector reads; the list presses them.
+  ['${STYLE}style', '${STYLE}marker-icon-on-track', '${LOOK}position', '${LOOK}position-on-phones'].forEach(function (id) {
+    var row = field(id), group = row.querySelector('[role="group"]'), list = document.createElement('select');
+    list.className = 'form-select';
+    list.setAttribute('data-progress-list', '');
+    list.setAttribute('aria-label', row.querySelector('.form-label').textContent.replace(/ [(].*/, ''));
+    Array.prototype.forEach.call(group.querySelectorAll('[data-insp-option]'), function (button) {
+      list.appendChild(new Option(button.getAttribute('data-insp-option')));
+    });
+    group.hidden = true;
+    group.parentNode.insertBefore(list, group);
+  });
+  // One box: spot, name, ⋯ and the arrow, as the colours of the other elements (element-panels.ts paints it).
+  var names = ${JSON.stringify(COLOUR_NAMES)};
+  Array.prototype.forEach.call(entry.querySelectorAll('.lg-insp-colour'), function (box) {
+    var select = box.querySelector('select'), spot = box.querySelector('[data-insp-swatch]');
+    box.className = 'lg-el-colour';
+    select.setAttribute('data-el-colour', '');
+    spot.setAttribute('data-el-spot', '');
+    spot.removeAttribute('data-insp-swatch');
+    Array.prototype.forEach.call(select.options, function (option) { if (names[option.value]) option.textContent = names[option.value]; });
+  });
   function fold(words, ids, styles) {
     var rows = ids.map(field).filter(Boolean);
     if (!rows.length) return;
@@ -320,6 +343,15 @@ export const PROGRESS_PANEL_SCRIPT = String.raw`(function () {
   }
   function paint() {
     var now = style();
+    Array.prototype.forEach.call(entry.querySelectorAll('[data-progress-list]'), function (list) {
+      var group = list.nextElementSibling, on = group.querySelector('[data-insp-option][aria-pressed="true"]'), kept = list.querySelector('[data-kept]');
+      // A stored value the list doesn't have is shown, and never changed by itself.
+      if (!on && !kept) { kept = new Option('Own value'); kept.setAttribute('data-kept', ''); kept.disabled = true; list.appendChild(kept); }
+      if (on && kept) kept.remove();
+      var words = on ? on.getAttribute('data-insp-option') : 'Own value';
+      if (list.value !== words) list.value = words;
+      list.disabled = !!group.querySelector('[data-insp-option]:disabled');
+    });
     entry.toggleAttribute('data-progress-none', now === 'Off');
     Array.prototype.forEach.call(entry.querySelectorAll('[data-progress-for]'), function (row) {
       row.toggleAttribute('data-progress-off', row.getAttribute('data-progress-for').split('|').indexOf(now) === -1);
@@ -339,6 +371,17 @@ export const PROGRESS_PANEL_SCRIPT = String.raw`(function () {
         box.hasAttribute('data-progress-counter') && box.querySelector('[aria-pressed="true"]:not([data-insp-option="Off"]):not(:disabled)')) box.open = true;
     });
   }
+  entry.addEventListener('change', function (event) {
+    if (!event.target.hasAttribute('data-progress-list')) return;
+    event.stopPropagation(); // the pressed button is the change
+    Array.prototype.forEach.call(event.target.nextElementSibling.querySelectorAll('[data-insp-option]'), function (button) {
+      if (button.getAttribute('data-insp-option') === event.target.value) button.click();
+    });
+    paint();
+  });
+  if (typeof MutationObserver === 'function') Array.prototype.forEach.call(entry.querySelectorAll('[data-progress-list]'), function (list) {
+    new MutationObserver(paint).observe(list.nextElementSibling, { subtree: true, attributes: true, attributeFilter: ['aria-pressed', 'disabled'] });
+  });
   inspector.on('populate', function () { paint(); openStored(); });
   inspector.on('changes', paint);
   // Save asks for a name that is missing, at its box.
