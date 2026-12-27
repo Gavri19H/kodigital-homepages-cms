@@ -3,6 +3,8 @@
 // tools). M3: the Studio's read-only lists (Add part › Found, Recent, Starters, library lists, outline keys, read-only
 // types, screen timeline, Play events) had no provider, so they stayed empty. The Chromium drive is in the evidence
 // folder (B/R6/X4/drive/x4.mjs); these checks pin the wiring it relies on.
+import { popupOverlapBinding } from "../src/admin/leadgen/inspector/spec/funnel-screens/fn-popups";
+import { popupsQuoteTab } from "../src/admin/leadgen/dynamic/l7/popups-tab";
 import { describe, expect, it } from "vitest";
 import { NATIVE_SCREEN_ENTRIES } from "../src/admin/leadgen/inspector/native-host";
 import { QUOTE_OFFER_SCREEN_ENTRIES, QUOTE_OFFER_SCREEN_TABS, QUOTE_OFFER_SCREENS_SCRIPT } from "../src/admin/leadgen/inspector/quote-offer-screens";
@@ -20,9 +22,16 @@ describe("FIX-X4: every catalogue screen is drawn by a page a person reaches", (
     expect(QUOTE_OFFER_SCREEN_TABS["fn-publish"]).toBe("activation");
   });
 
-  it("Pop-ups › If another pop-up is open edits the rule picked above it (rules.$row)", () => {
-    expect(QUOTE_OFFER_SCREENS_SCRIPT).toContain("data-x4-popup-rule");
-    expect(QUOTE_OFFER_SCREENS_SCRIPT).toContain("inspector.populate('fn-popups', inspector.screens.record, { owner: 'screen', row:");
+  it("Pop-ups › overlap is bound to the open saved rule, with no second picker", () => {
+    expect(popupOverlapBinding).toMatchObject({
+      owner: "quote-area:popups", path: "rules.$row.if_another_open",
+      valueMap: [{ option: "Wait, then open", stored: "wait_then_open" }, { option: "Skip this time", stored: "skip_time" }]
+    });
+    expect(QUOTE_OFFER_SCREENS_SCRIPT).not.toContain("data-x4-popup-rule");
+    const tab = popupsQuoteTab.script! + QUOTE_OFFER_SCREENS_SCRIPT;
+    expect(tab).toContain("data-l7-rule");
+    expect(tab).toMatch(/if-another-pop-up-is-open|if_another_open/);
+    expect(tab).toMatch(/(?:\.id\b[^;\n]{0,80}={2,3}|={2,3}[^;\n]{0,80}\.id\b)/);
   });
 
   it("Event plan is a Connectors-tab screen of the funnel editor and a Studio link (C-28)", () => {

@@ -1,3 +1,5 @@
+import { SAVE_FETCH } from "../../save-fetch";
+import { POPUP_SAVE, POPUP_TABLE } from "./popup-table";
 import { FUNNEL_TOKEN_ROLE_LABELS } from "../../../../public/leadgen/designs/theme";
 import { popupPanels } from "../../../../public/leadgen/dynamic/l7/popups-model";
 import { PLAIN_JSON_SCRIPT } from "../slots";
@@ -42,7 +44,7 @@ export const popupsTabScript = (v2: boolean) => String.raw`(function () {
   var panels = ${JSON.stringify(PANEL_CHOICES)};
   // Stored as once: true / "screen_visit" / false.
   var often = [['visitor', 'Once per visitor'], ['screen_visit', 'Once per screen visit'], ['always', 'Every time']];
-  ${CONDITION_EDITOR_SCRIPT}
+  ${CONDITION_EDITOR_SCRIPT}${v2 ? SAVE_FETCH + POPUP_TABLE : ""}
 
   window.__L7_TRIGGER_EDITORS = builder ? { condition: openCondition, timer_end: openTimer } : {};
 
@@ -60,7 +62,8 @@ export const popupsTabScript = (v2: boolean) => String.raw`(function () {
     return el;
   }
 
-  function picker(parent, name, label, choices, selected, missing) {
+  function picker(parent, name, label, choices, selected, missing) {${v2 ? `
+    if (name === 'question' || name === 'value' || name === 'timer') parent = group(parent, name === 'value' ? 'Answer' : label);` : ""}
     var select = append(parent, 'select');
     select.className = 'form-select';
     select.setAttribute('name', name);
@@ -73,7 +76,8 @@ export const popupsTabScript = (v2: boolean) => String.raw`(function () {
       old.value = selected;
       old.disabled = true;
     }
-    select.value = selected;
+    select.value = selected;${v2 ? `
+    if (['popup','question','value'].indexOf(name) >= 0) fullSelection(select);` : ""}
     return select;
   }
 
@@ -95,7 +99,7 @@ export const popupsTabScript = (v2: boolean) => String.raw`(function () {
   // Taken back by hand is as stored: neither the order of a rule's settings nor that of its picked screens says anything.
   function asStored() {
     function plain(rules) { return plainJson(rules.map(function (rule) { return Object.assign({}, rule, { where: (rule.where || []).slice().sort() }); })); }
-    return plain(data.rules) === plain(JSON.parse(cleanRules));
+    return !uncertain && plain(data.rules) === plain(JSON.parse(cleanRules));
   }` : ""}
   if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
     window.addEventListener('beforeunload', function (event) {
@@ -114,15 +118,19 @@ export const popupsTabScript = (v2: boolean) => String.raw`(function () {
 
   function setBusy(busy) {
     isBusy = busy;
-    fields.disabled = busy;
-    add.disabled = busy || !data.popups.length;
+    fields.disabled = busy${v2 ? " && !data" : ""};${v2 ? `
+    Array.prototype.forEach.call(rows.querySelectorAll('[data-l7-remove]'), function (remove) { remove.disabled = busy; });` : ""}
+    add.disabled = busy || !data.popups.length${v2 ? ` || data.rules.length >= 20` : ""};
     save.disabled = busy;
-    if (!busy) syncSave();
+    if (!busy) syncSave();${v2 ? `
+    if (!busy) Array.prototype.forEach.call(rows.querySelectorAll('[data-l7-colour]'), function (select) {
+      if (select.inspectorColours) select.inspectorColours.sync();
+    });` : ""}
   }
 
   function edited(row) {
     status.textContent = '';
-    if (row) row.querySelector('[data-l7-issues]').textContent = '';
+    ${v2 ? "if (row) { clearIssues(row); row.refresh(); }" : String.raw`if (row) row.querySelector('[data-l7-issues]').textContent = '';`}
     syncSave();
   }
 
@@ -180,7 +188,7 @@ export const popupsTabScript = (v2: boolean) => String.raw`(function () {
   // timers, including changes made on its Variables tab.
   function loadTimers() {
     if (timerRequest) return timerRequest;
-    timerRequest = fetch('/api/admin/leadgen/dyn/variables?quote_id=' + encodeURIComponent(quote))
+    timerRequest = ${v2 ? "saveFetch" : "fetch"}('/api/admin/leadgen/dyn/variables?quote_id=' + encodeURIComponent(quote))
       .then(function (response) {
         if (!response.ok) throw new Error();
         return response.json();
@@ -193,14 +201,14 @@ export const popupsTabScript = (v2: boolean) => String.raw`(function () {
           items.forEach(function (item) { labels[item.id] = item.label; });
         });
         timerLabels = labels;
-        data.rules.forEach(function (rule) {
+${v2 ? "" : String.raw`        data.rules.forEach(function (rule) {
           if (rule.trigger.kind !== 'timer_end') return;
           var summary = ruleControl(rule, '[data-l7-trigger-summary]');
           if (summary) summary.textContent = timerSummary(rule.trigger.timer);
         });
         timerRequest = null;
-        return groups;
-      }).catch(function (error) { timerRequest = null; throw error; });
+`}        return groups;
+      }).catch(function (error) { ${v2 ? "throw error;" : String.raw`timerRequest = null; throw error;`} });
     return timerRequest;
   }
 
@@ -211,12 +219,12 @@ export const popupsTabScript = (v2: boolean) => String.raw`(function () {
     container.textContent = '';
     var host = append(container, 'div', 'Loading timers...');
     function stillOpen() {
-      return data.rules.indexOf(rule) >= 0 && rule.trigger === trigger && host.parentNode === container;
+      return data.rules.indexOf(rule) >= 0 && rule.trigger === trigger && host.parentNode === container${v2 ? ` && currentRow && currentRow.popupRule === rule && ruleControl(rule, '[data-l7-timer-editor]') === container` : ""};
     }
     loadTimers().then(function (groups) {
       if (!stillOpen()) return;
       if (!groups.length) {
-        host.textContent = 'This funnel has no timers yet. Add one in Funnel \u203a Variables.';
+        host.textContent = ${v2 ? "'Add a timer in Variables.'" : String.raw`'This funnel has no timers yet. Add one in Funnel \u203a Variables.'`};
         return;
       }
       host.textContent = '';
@@ -227,21 +235,22 @@ export const popupsTabScript = (v2: boolean) => String.raw`(function () {
         options.setAttribute('label', group.group);
         group.items.forEach(function (item) { append(options, 'option', item.label).value = item.id; });
       });
-      select.value = timerLabels[trigger.timer] ? trigger.timer : '';
+      select.value = timerLabels[trigger.timer] ? trigger.timer : '';${v2 ? `
+      fullSelection(select);` : ""}
       select.addEventListener('change', function () {
         if (!stillOpen() || !select.value) return;
         trigger.timer = select.value;
         done();
       });
     }, function () {
-      if (stillOpen()) host.textContent = 'Could not load timers. Choose Set timer to try again.';
+      ${v2 ? "if (stillOpen()) timerUnavailable(rule, trigger);" : String.raw`if (stillOpen()) host.textContent = 'Could not load timers. Choose Set timer to try again.';`}
     });
   }
 
   function triggerEditor(parent, rule, row, openNow) {
     var kind = rule.trigger.kind;
     var editor = window.__L7_TRIGGER_EDITORS[kind];
-    var set = button(parent, 'Set\u2026');
+    var set = button(parent, ${v2 ? "kind === 'timer_end' ? 'Set timer' : 'Set condition'" : String.raw`'Set\u2026'`});
     var summary = append(parent, 'div');
     summary.className = 'form-help';
     set.setAttribute('data-l7-trigger-set', '');
@@ -257,14 +266,14 @@ export const popupsTabScript = (v2: boolean) => String.raw`(function () {
       return;
     }
     function describe() {
-      summary.textContent = kind === 'timer_end' ? timerSummary(rule.trigger.timer) : conditionSummary(rule.trigger.condition);
+      ${v2 ? "if (kind === 'condition') return describeCondition(summary, conditionSummary(rule.trigger.condition));\n      " : ""}summary.textContent = kind === 'timer_end' ? timerSummary(rule.trigger.timer) : conditionSummary(rule.trigger.condition);
     }
     function open() {
-      editor(rule, function () { describe(); edited(row); });
+      ${v2 ? "if (kind === 'condition') parent.appendChild(conditionBox);" : ""}editor(rule, function () { describe(); edited(row); });${v2 ? ' tidyConditions();' : ''}
     }
     if (kind === 'timer_end') {
       append(parent, 'div').setAttribute('data-l7-timer-editor', '');
-      if (rule.trigger.timer) loadTimers().catch(function () { summary.textContent = 'Could not load the saved timer.'; });
+      ${v2 ? "" : String.raw`if (rule.trigger.timer) loadTimers().catch(function () { summary.textContent = 'Could not load the saved timer.'; });`}
     }
     describe();
     set.addEventListener('click', open);
@@ -276,7 +285,7 @@ export const popupsTabScript = (v2: boolean) => String.raw`(function () {
     var trigger = rule.trigger;
     if (trigger.kind === 'after_answer') {
       answerFields(parent, trigger);
-    } else if (trigger.kind === 'time_on_screen') {
+    } else${v2 ? ` if (trigger.kind === 'part_percent') { percentFields(parent, trigger); } else` : ""} if (trigger.kind === 'time_on_screen') {
       var label = append(parent, 'label', 'Seconds');
       var seconds = append(label, 'input');
       seconds.className = 'form-input';
@@ -302,9 +311,9 @@ export const popupsTabScript = (v2: boolean) => String.raw`(function () {
   function showWhen(parent, rule, row) {
     parent.textContent = '';
     if (rule.trigger.kind === 'manual') return;
-    var caption = append(parent, 'span', 'Only when');
-    caption.className = 'form-help';
-    var set = button(parent, 'Set\u2026');
+${v2 ? "" : String.raw`    var caption = append(parent, 'span', 'Only when');
+    caption.className = 'form-help';`}
+    var set = button(parent, ${v2 ? "'Set condition'" : String.raw`'Set\u2026'`});
     set.setAttribute('data-l7-show-set', '');
     set.setAttribute('aria-label', 'Set Only when');
     set.setAttribute('aria-controls', 'lg-l7-cond');
@@ -316,7 +325,7 @@ export const popupsTabScript = (v2: boolean) => String.raw`(function () {
     summary.className = 'form-help';
     summary.setAttribute('data-l7-show-summary', '');
     function describe() {
-      summary.textContent = rule.show_when === undefined ? 'Always' : conditionSummary(rule.show_when);
+      ${v2 ? "describeCondition(summary, rule.show_when === undefined ? 'Always' : conditionSummary(rule.show_when));" : "summary.textContent = rule.show_when === undefined ? 'Always' : conditionSummary(rule.show_when);"}
       clear.hidden = rule.show_when === undefined;
     }
     describe();
@@ -325,7 +334,7 @@ export const popupsTabScript = (v2: boolean) => String.raw`(function () {
       return;
     }
     set.addEventListener('click', function () {
-      openCondition(rule, function () { describe(); edited(row); }, 'show');
+      ${v2 ? "parent.appendChild(conditionBox);" : ""}openCondition(rule, function () { describe(); edited(row); }, 'show');${v2 ? ' tidyConditions();' : ''}
     });
     clear.addEventListener('click', function () {
       if (activeCondition && activeCondition.rule === rule && activeCondition.slot === 'show') closeCondition(rule, true);
@@ -372,7 +381,7 @@ export const popupsTabScript = (v2: boolean) => String.raw`(function () {
     return cell;
   }
 
-  function renderPartPopups(parts) {
+${v2 ? "var renderPartPopups = partList;" : String.raw`  function renderPartPopups(parts) {
     if (!parts || !parts.length) return;
     var caption = root.querySelector('[data-l7-caption]');
     caption.hidden = false;
@@ -389,10 +398,10 @@ export const popupsTabScript = (v2: boolean) => String.raw`(function () {
     partRows.hidden = false;
   }
 
-  function renderEditLink(slot, rule) {
+`}  function renderEditLink(slot, rule) {
     slot.textContent = '';
     if (!rule.id || !rule.popup || slot.getAttribute('data-l7-saved-popup') !== rule.popup) return;
-    var link = append(slot, 'a', 'Edit this pop-up ›');
+    var link = append(slot, 'a', ${v2 ? "'Edit pop-up'" : String.raw`'Edit this pop-up ›'`});
     link.setAttribute('href', '/admin/leadgen/sections/' + encodeURIComponent(rule.popup)
       + '/edit?popup_rule=' + encodeURIComponent(rule.id) + studioContext);
   }
@@ -401,13 +410,18 @@ export const popupsTabScript = (v2: boolean) => String.raw`(function () {
   function markRuleSaved(rule, index) {
     var slot = rows.children[index].querySelector('[data-l7-saved-popup]');
     slot.setAttribute('data-l7-saved-popup', rule.popup);
-    renderEditLink(slot, rule);
+    ${v2 ? `
+    var row = rows.children[index];
+    var newlySaved = !row.saved;
+    row.saved = true;
+    if (newlySaved && currentRow === row) overlap(row);
+    renderEditLink(slot, row.popupRule);` : "renderEditLink(slot, rule);"}
   }
 
   function renderRule(rule) {
     var row = append(rows, 'tr');
     row.setAttribute('data-l7-rule', rule.id);
-    var openCell = ruleCell(row, headings[0].textContent);
+    var openCell = ${v2 ? "makeRow(row, rule)" : "ruleCell(row, headings[0].textContent)"};
     var choices = [['', 'Choose a pop-up']].concat(data.popups.map(function (p) {
       return [p.section_public_id, p.name];
     }));
@@ -418,31 +432,36 @@ export const popupsTabScript = (v2: boolean) => String.raw`(function () {
       rule.popup = open.value;
       renderEditLink(editSlot, rule);
     });
-    var shapeLabel = append(openCell, 'label', 'Shape');
-    shapeLabel.className = 'form-help';
-    var shape = picker(shapeLabel, 'shape', 'Shape', shapes, rule.shape || '');
+    var shapeLabel = ${v2 ? "group(row.look, 'Shape');" : `append(openCell, 'label', 'Shape');
+    shapeLabel.className = 'form-help';`}
+    var shape = picker(shapeLabel, 'shape', 'Shape', shapes, rule.shape || ''${v2 ? ", rule.shape === 'full' ? 'Full screen' : 'Side drawer'" : ""});
     shape.addEventListener('change', function () {
       if (shape.value) rule.shape = shape.value;
       else delete rule.shape;
     });
-    var panelLabel = append(openCell, 'label', 'Panel colour');
-    panelLabel.className = 'form-help';
-    var panel = picker(panelLabel, 'panel', 'Panel colour', panels, rule.panel || '', 'Colour no longer offered');
+    var panelLabel = ${v2 ? "group(row.look, 'Panel colour');" : `append(openCell, 'label', 'Panel colour');
+    panelLabel.className = 'form-help';`}
+    var panel = picker(panelLabel, 'panel', 'Panel colour', panels, rule.panel || '', 'Colour no longer offered');${v2 ? `
+    panel.setAttribute('data-l7-colour', '');` : ""}
     panel.addEventListener('change', function () {
       if (panel.value) rule.panel = panel.value;
       else delete rule.panel;
     });
-    var issues = append(openCell, 'div');
+${v2 ? "    var when = row.when;" : String.raw`    var issues = append(openCell, 'div');
     issues.className = 'form-error';
     issues.setAttribute('data-l7-issues', '');
     issues.setAttribute('role', 'alert');
 
-    var when = ruleCell(row, headings[1].textContent);
-    var kind = picker(when, 'kind', 'When', kinds, rule.trigger.kind, 'Choose when to open');
+    var when = ruleCell(row, headings[1].textContent);`}
+    var kind = picker(when, 'kind', 'When', kinds, rule.trigger.kind, 'Choose when to open');${v2 ? `
+    if (rule.trigger.kind === 'part_percent') {
+      var stored = kind.querySelector('option[value="part_percent"]') || kind.lastChild;
+      if (stored) stored.textContent = 'Part progress';
+    }` : ""}
     var params = append(when, 'div');
     params.setAttribute('data-l7-params', '');
     parameters(params, rule, row);
-    var only = append(when, 'div');
+    var only = append(${v2 ? "row.only" : "when"}, 'div');
     only.setAttribute('data-l7-show-when', '');
     showWhen(only, rule, row);
     kind.addEventListener('change', function () {
@@ -452,24 +471,27 @@ export const popupsTabScript = (v2: boolean) => String.raw`(function () {
       showWhen(only, rule, row);
       parameters(params, rule, row, kind.value === 'condition');
     });
-    screenChecks(ruleCell(row, headings[2].textContent), rule);
+    ${v2 ? "wherePicker(row.locationBox, rule);" : String.raw`screenChecks(ruleCell(row, headings[2].textContent), rule);`}
     var current = rule.once === false ? 'always' : rule.once === 'screen_visit' ? 'screen_visit' : 'visitor';
-    var once = picker(ruleCell(row, 'How often'), 'once', 'How often', often, current);
+    var once = picker(${v2 ? "row.frequency" : String.raw`ruleCell(row, 'How often')`}, 'once', 'How often', often, current);
     once.addEventListener('change', function () {
       rule.once = once.value === 'visitor' ? true : once.value === 'always' ? false : 'screen_visit';
     });
-    var remove = button(append(row, 'td'), 'Remove');
+    var remove = button(${v2 ? "row.body, 'Remove'" : String.raw`append(row, 'td'), 'Remove'`});
     remove.setAttribute('data-l7-remove', '');
-    remove.addEventListener('click', function () {
+    remove.addEventListener('click', function () {${v2 ? `
+      if (currentRow === row) expand(null);` : ""}
       closeCondition(rule);
       data.rules.splice(data.rules.indexOf(rule), 1);
-      rows.removeChild(row);
+      rows.removeChild(row);${v2 ? `
+      add.disabled = isBusy || !data.popups.length || data.rules.length >= 20;` : ""}
       empty.hidden = data.rules.length > 0 || partRows.children.length > 0;
       edited();
       add.focus();
     });
     row.addEventListener('input', function () { edited(row); });
-    row.addEventListener('change', function () { edited(row); });
+    row.addEventListener('change', function () { edited(row); });${v2 ? `
+    row.refresh();` : ""}
     return rule.trigger.kind ? open : kind;
   }
 
@@ -483,13 +505,14 @@ export const popupsTabScript = (v2: boolean) => String.raw`(function () {
     return id;
   }
 
-  function addRule(popup) {
+  function addRule(popup) {${v2 ? `
+    if (data.rules.length >= 20) { status.textContent = 'Keep at most 20 rules.'; return; }` : ""}
     // A library pick chooses the section only. Leave When for the operator.
     var rule = { id: newId(), popup: popup, trigger: { kind: popup ? '' : 'after_answer' }, where: [], once: true };
     data.rules.push(rule);
     empty.hidden = true;
     edited();
-    return renderRule(rule);
+${v2 ? "    var input = renderRule(rule); expand(rows.children[data.rules.length - 1]); return input;" : String.raw`    return renderRule(rule);`}
   }
 
   add.addEventListener('click', function () {
@@ -504,12 +527,12 @@ export const popupsTabScript = (v2: boolean) => String.raw`(function () {
     if (!popup || !/^[A-Za-z0-9_-]{6,64}$/.test(popup)) return;
     var pickers = rows.querySelectorAll('[name="popup"]');
     for (var i = 0; i < pickers.length; i++) {
-      if (pickers[i].value === popup) return pickers[i];
+      ${v2 ? "if (pickers[i].value === popup) { expand(rows.children[i]); return pickers[i]; }" : String.raw`if (pickers[i].value === popup) return pickers[i];`}
     }
     if (data.popups.some(function (item) { return item.section_public_id === popup; })) return addRule(popup);
 
     // The settings picker is capped. An active library pop-up can fall outside it.
-    return fetch('/api/admin/leadgen/sections/' + encodeURIComponent(popup)).then(function (response) {
+    return ${v2 ? "saveFetch" : "fetch"}('/api/admin/leadgen/sections/' + encodeURIComponent(popup)).then(function (response) {
       if (response.status === 404) return null;
       if (!response.ok) throw new Error();
       return response.json();
@@ -521,11 +544,11 @@ export const popupsTabScript = (v2: boolean) => String.raw`(function () {
       data.popups.push({ section_public_id: popup, name: section.section_name });
       return addRule(popup);
     }, function () {
-      status.textContent = 'Could not load the linked pop-up. Reload this page to try again.';
+      status.textContent = ${v2 ? "notLoaded" : String.raw`'Could not load the linked pop-up. Reload this page to try again.'`};
     });
   }
 
-  function showIssues(body) {
+${v2 ? POPUP_SAVE : String.raw`  function showIssues(body) {
     status.textContent = body.error || 'Could not save the pop-up rules.';
     (body.issues || []).forEach(function (issue) {
       var match = /^rules\[(\d+)\]/.exec(issue.path);
@@ -558,13 +581,13 @@ export const popupsTabScript = (v2: boolean) => String.raw`(function () {
     }).catch(function () {
       status.textContent = 'Could not save the pop-up rules. Try again.';
     }).then(function () { save.ariaBusy = 'false'; setBusy(false); });
-  });
+  });`}
 
   // The settings panel beside this table saves the same rules: take over what it changed, and only from the version shown here.
   document.addEventListener('lg:popup-panel-saved', function (event) {
     // A server on the way may mark a version as weak (W/ in front): it is the same version.
     function strong(version) { return String(version || '').replace(/^W\//, ''); }
-    if (!data || !tag || strong(event.detail.before) !== strong(tag)) return;
+    if (!data || ${v2 ? "!cleanRules || !event.detail.tag || !event.detail.tag.trim() || event.detail.tag.trim() === '*' || " : ""}!tag || strong(event.detail.before) !== strong(tag)) return;
     var clean = JSON.parse(cleanRules);
     event.detail.rules.forEach(function (now) {
       function mine(rule) { return rule.id === now.id; }
@@ -580,14 +603,24 @@ export const popupsTabScript = (v2: boolean) => String.raw`(function () {
   });
 
   setBusy(true);
-  fetch(url).then(function (response) {
+  ${v2 ? `var opening = editor && editor.openPopupSettings ? editor.openPopupSettings() : saveFetch(url).then(function (response) {
+    if (!response.ok) throw new Error();
+    return response.json().then(function (body) { return { body: body, etag: response.headers.get('ETag') }; });
+  });
+  opening.then(function (reply) {
+    if (!reply.etag || !reply.etag.trim() || reply.etag.trim() === '*') throw new Error();
+    tag = reply.etag;
+    return reply.body;` : `fetch(url).then(function (response) {
     if (!response.ok) throw new Error();
     tag = response.headers.get('ETag');
-    return response.json();
-  }).then(function (settings) {
+    return response.json();`}
+  }).then(function (settings) {${v2 ? `
+    if (!settings || !Array.isArray(settings.rules) || !Array.isArray(settings.popups) || !Array.isArray(settings.screens)) throw new Error();
+    if (settings.questions && !Array.isArray(settings.questions)) throw new Error();
+    settings.questions = settings.questions || [];` : ""}
     data = settings;
     function warnPlaced(name) {
-      append(warnings, 'p', name + ' is also placed on a page. Remove it from the page; pop-ups open from these rules.').className = 'alert alert-warning';
+      append(warnings, 'p', name + ${v2 ? "' is also on a page. Remove it there.'" : "' is also placed on a page. Remove it from the page; pop-ups open from these rules.'"}).className = 'alert alert-warning';
     }
     data.popups.forEach(function (p) {
       if (p.placed) warnPlaced(p.name);
@@ -605,7 +638,7 @@ export const popupsTabScript = (v2: boolean) => String.raw`(function () {
     setBusy(false);
     if (control) control.focus();
   }).catch(function () {
-    status.textContent = 'Could not load the pop-up rules. Reload this page to try again.';
+${v2 ? "    rows.textContent = ''; fields.disabled = add.disabled = save.disabled = true; root.setAttribute('data-l7-unloaded', ''); status.textContent = notLoaded;" : String.raw`    status.textContent = 'Could not load the pop-up rules. Reload this page to try again.';`}
   });
 }());`;
 

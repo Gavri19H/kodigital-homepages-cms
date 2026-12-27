@@ -1,3 +1,4 @@
+import { popupDocument, popupGlobals, ruleRows, ruleDetail, changeRuleField } from "./helpers/popup-tab";
 // The funnel's pop-up rules are one stored list with several writers: the menus (studio/new-popup.ts), the settings of
 // the open pop-up (inspector/studio-records.ts) and the Pop-ups tab (l7/popups-tab-script.ts). None of them may remove a
 // rule it never saw. Real scripts against the real server, without a browser.
@@ -65,7 +66,7 @@ async function studio() {
   const document = miniDocument(`<button id="lg-section-save"></button><button data-part-id="part-scratch" data-part-seed='{"type":"Stack","defaultProps":{}}'></button>`
     + renderInspectorV2({ live: false, quoteId: 1, sectionPublicId: exit } as any, { entries: ["part-older", "part-exit-offer", "part-popup"] } as any));
   const window: Obj = { location: { search: "" }, addEventListener() {} };
-  const context = createContext({ document, window, URLSearchParams, fetch: server, dirty: false, setTimeout, console });
+  const context = createContext({ ...popupGlobals, document, window, URLSearchParams, fetch: server, dirty: false, setTimeout, console });
   new Script(inspectorClientScript()).runInContext(context);
   const client = window.__LG_INSPECTOR__, state = { public_id: exit, display_mode: "popup", content };
   let picked = "b1", provider: Obj | undefined;
@@ -230,16 +231,15 @@ describe("somebody else at the same time", () => {
 describe("the Pop-ups tab in another window", () => {
   async function tab() {
     const found = dynQuoteTabs().find(item => item.key === "popups")!;
-    const document = miniDocument(await found.render({ db: env(db).DB, quoteId: 1 }));
-    new Script(found.script!).runInContext(createContext({ document, window: { crypto }, crypto, fetch: server }));
-    await vi.waitFor(() => expect(document.querySelectorAll("[data-l7-rows] tr")).toHaveLength(stored().length));
+    const document = popupDocument(await found.render({ db: env(db).DB, quoteId: 1 }));
+    new Script(found.script!).runInContext(createContext({ ...popupGlobals, document, window: { ...popupGlobals, location: { search: "" }, addEventListener() { } }, fetch: server }));
+    await vi.waitFor(() => expect(ruleRows(document)).toHaveLength(stored().length));
     const save = document.querySelector("[data-l7-save]")!, status = document.querySelector("[data-l7-status]")!;
     return {
       document,
       async everyTime() {
-        const often = document.querySelectorAll("[data-l7-rows] tr")[0]!.querySelector('[name="once"]')!;
-        often.value = often.value === "always" ? "visitor" : "always";
-        often.fire("input"); often.fire("change");
+        const often = ruleDetail(document, 0).querySelector('[name="once"]')!;
+        changeRuleField(document, 0, "once", often.value === "always" ? "visitor" : "always");
         save.click();
         await settle();
         return status.textContent;
@@ -249,17 +249,17 @@ describe("the Pop-ups tab in another window", () => {
   it("is refused in words when a menu made a pop-up since; opened again it saves, twice in a row", async () => {
     const old = await tab(), page = await studio();
     await page.pick();
-    expect(await old.everyTime()).toContain("Someone else made changes, so nothing was saved.");
+    expect(await old.everyTime()).toBe("Changed in another window. Copy your change, reload, then save again.");
     expect([names(), stored()[0]!.once]).toEqual([["Exit offer", "Other", "Scratch card"], true]);
     const fresh = await tab();
-    expect(await fresh.everyTime()).toBe("Saved");
-    expect(await fresh.everyTime()).toBe("Saved");
+    expect(await fresh.everyTime()).toBe("Saved.");
+    expect(await fresh.everyTime()).toBe("Saved.");
     expect(names()).toHaveLength(3);
   });
   it("one window: the table and the settings panel beside it save in turn, and nobody is refused", async () => {
     const events: Obj = {};
     const found = dynQuoteTabs().find(item => item.key === "popups")!;
-    const document = miniDocument('<div id="lg-quote-editor"></div>' + await found.render({ db: env(db).DB, quoteId: 1 })
+    const document = popupDocument('<div id="lg-quote-editor"></div>' + await found.render({ db: env(db).DB, quoteId: 1 })
       + renderInspectorV2({ live: false, quoteId: 1 } as any, { entries: ["part-older", "fn-popups"] } as any)) as Obj;
     // The page's own events, which the small DOM does not carry.
     document.addEventListener = (type: string, fn: () => void) => { (events[type] ??= []).push(fn); };
@@ -267,7 +267,8 @@ describe("the Pop-ups tab in another window", () => {
     document.dispatchEvent = dispatchEvent;
     document.querySelector("[data-l7-quote]").dispatchEvent = dispatchEvent;
     const window: Obj = { location: { search: "" }, addEventListener() {}, crypto };
-    const context = createContext({ document, window, URLSearchParams, fetch: server, dirty: false, setTimeout, console, crypto,
+    const context = createContext({
+      ...popupGlobals, document, window, URLSearchParams, fetch: server, dirty: false, setTimeout, console, crypto,
       CustomEvent: class { type: string; detail: unknown; constructor(type: string, init: Obj) { this.type = type; this.detail = init.detail; } } });
     new Script(inspectorClientScript()).runInContext(context);
     let provider!: Obj;
@@ -276,12 +277,12 @@ describe("the Pop-ups tab in another window", () => {
     client.funnelContext = async () => ({ quote_id: 1 });
     new Script(studioRecordsScript()).runInContext(context);
     new Script(found.script!).runInContext(context);
-    await vi.waitFor(() => expect(document.querySelectorAll("[data-l7-rows] tr")).toHaveLength(2));
+    await vi.waitFor(() => expect(ruleRows(document as ReturnType<typeof popupDocument>)).toHaveLength(2));
     await settle();
     const status = document.querySelector("[data-l7-status]"), save = document.querySelector("[data-l7-save]");
     const often = async (value: string) => {
-      const field = document.querySelectorAll("[data-l7-rows] tr")[0].querySelector('[name="once"]');
-      field.value = value; field.fire("input"); field.fire("change"); save.click();
+      changeRuleField(document as ReturnType<typeof popupDocument>, 0, "once", value);
+      save.click();
       await settle();
       return status.textContent;
     };
@@ -290,7 +291,7 @@ describe("the Pop-ups tab in another window", () => {
       record.rules[0].if_another_open = value;
       return Promise.resolve(provider.write(record, ["rules.0.if_another_open"])).then(() => "", (error: Error) => error.message);
     };
-    expect([await overlap("wait_then_open"), await often("always"), await overlap("replace"), await often("visitor")]).toEqual(["", "Saved", "", "Saved"]);
+    expect([await overlap("wait_then_open"), await often("always"), await overlap("replace"), await often("visitor")]).toEqual(["", "Saved.", "", "Saved."]);
     expect(stored()[0]).toMatchObject({ if_another_open: "replace", once: true });
   });
   it("is refused when it empties the list too", async () => {

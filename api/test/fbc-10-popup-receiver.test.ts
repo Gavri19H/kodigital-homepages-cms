@@ -1,10 +1,10 @@
+import { popupDocument, popupGlobals, ruleRows, ruleDetail } from "./helpers/popup-tab";
 import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { popupsQuoteTab } from "../src/admin/leadgen/dynamic/l7/popups-tab";
 import admin from "../src/admin/router";
 import { mintPublicId } from "../src/leadgen/ids";
 import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
-import { miniDocument } from "./helpers/mini-dom";
 import { call, createDb, env, hasSqlite, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 const api = "/api/admin/leadgen";
@@ -31,12 +31,12 @@ function section(name: string, mode: "popup" | null = "popup", status = "active"
 async function openTab(suffix: string) {
   const location = new URL("/admin/leadgen/quotes/" + quote + "/edit" + suffix, "https://cms.test");
   const html = await page(db, location.pathname + location.search);
-  const document = miniDocument(html);
+  const document = popupDocument(html);
   const panel = document.querySelector('[data-panel="dyn-popups"]')!;
   const fetch = vi.fn((path: string, init?: RequestInit) => admin.request(path, init, env(db)));
   const script = popupsQuoteTab.script!;
   expect(html).toContain(script);
-  runInNewContext(script, { document, window: { location }, URLSearchParams, fetch });
+  runInNewContext(script, { ...popupGlobals, document, window: { ...popupGlobals, location, addEventListener() { } }, fetch });
   const save = panel.querySelector("[data-l7-save]")!;
   // Loaded once the rule fields are on (INT-F10: Save itself stays off until a change).
   await vi.waitFor(() => expect(save.closest("[data-l7-quote]")!.querySelector("[data-l7-fields]")!.disabled).toBe(false));
@@ -65,8 +65,8 @@ describe.skipIf(!hasSqlite)("L10-40 Pop-ups tab receiver", () => {
     await request("PUT", settingsPath(), { rules: [savedRule] });
     const before = changes();
     const ui = await openTab(link(target));
-    expect(ui.rows.children).toHaveLength(2);
-    const draft = ui.rows.children[1]!;
+    expect(ruleRows(ui.rows)).toHaveLength(2);
+    const draft = ruleDetail(ui.rows, 1);
     expect(draft.querySelector('[name="popup"]')!.value).toBe(target);
     const when = draft.querySelector('[name="kind"]')!;
     expect(when.value).toBe("");
@@ -77,10 +77,10 @@ describe.skipIf(!hasSqlite)("L10-40 Pop-ups tab receiver", () => {
     expect(changes()).toEqual(before);
 
     ui.save.click();
-    await vi.waitFor(() => expect(ui.status.textContent).toBe("Saved"));
+    await vi.waitFor(() => expect(ui.status.textContent).toBe("Saved."));
     expect(ui.requests()).toEqual([["GET", settingsPath()], ["PUT", settingsPath()]]);
     expect((await request("GET", settingsPath())).rules).toEqual([savedRule, {
-      id: draft.getAttribute("data-l7-rule"), popup: target, trigger: { kind: "back_press" }, where: [], once: true,
+      id: ruleRows(ui.rows)[1]!.getAttribute("data-l7-rule"), popup: target, trigger: { kind: "back_press" }, where: [], once: true,
     }]);
   });
 
@@ -95,8 +95,11 @@ describe.skipIf(!hasSqlite)("L10-40 Pop-ups tab receiver", () => {
     await request("PUT", settingsPath(), { rules });
     const before = changes();
     const ui = await openTab(link(target));
-    expect(ui.rows.children.map(row => row.getAttribute("data-l7-rule"))).toEqual(["other", "first", "second"]);
-    expect(ui.rows.querySelectorAll('[name="popup"]').map(control => control.focused)).toEqual([false, true, false]);
+    expect(ruleRows(ui.rows).map(row => row.getAttribute("data-l7-rule"))).toEqual(["other", "first", "second"]);
+    const focused = ui.rows.querySelectorAll('[name="popup"]').filter(control => control.focused);
+    expect(focused).toHaveLength(1);
+    expect(focused[0]!.value).toBe(target);
+    expect(ruleDetail(ui.rows, 1).querySelector('[name="popup"]') === focused[0]).toBe(true);
     expect(ui.requests()).toEqual([["GET", settingsPath()]]);
     expect(changes()).toEqual(before);
     // INT-F10 ruling: no-op save writes nothing — the untouched Save stays off and sends no request.
@@ -113,8 +116,8 @@ describe.skipIf(!hasSqlite)("L10-40 Pop-ups tab receiver", () => {
     for (let i = 0; i < 200; i++) section("Newer notice " + i);
     const before = changes();
     const ui = await openTab(link(target));
-    expect(ui.rows.children).toHaveLength(1);
-    const picker = ui.rows.querySelector('[name="popup"]')!;
+    expect(ruleRows(ui.rows)).toHaveLength(1);
+    const picker = ruleDetail(ui.rows, 0).querySelector('[name="popup"]')!;
     expect(picker.value).toBe(target);
     expect(picker.querySelectorAll("option").find(option => option.value === target)?.textContent).toBe("Original notice");
     expect(ui.panel.querySelector("[data-l7-empty]")!.hidden).toBe(true);
@@ -127,7 +130,7 @@ describe.skipIf(!hasSqlite)("L10-40 Pop-ups tab receiver", () => {
     const before = changes();
     for (const target of targets) {
       const ui = await openTab(link(target));
-      expect(ui.rows.children).toHaveLength(0);
+      expect(ruleRows(ui.rows)).toHaveLength(0);
       expect(ui.status.textContent).toContain("no longer available");
       expect(ui.requests()).toEqual([["GET", settingsPath()], ["GET", api + "/sections/" + target]]);
     }
@@ -139,7 +142,7 @@ describe.skipIf(!hasSqlite)("L10-40 Pop-ups tab receiver", () => {
     const before = changes();
     for (const suffix of ["#tab=dyn-popups", link(""), "?popup=" + target + "#tab=dyn-variables"]) {
       const ui = await openTab(suffix);
-      expect(ui.rows.children).toHaveLength(0);
+      expect(ruleRows(ui.rows)).toHaveLength(0);
       ui.panel.querySelector("[data-l7-add]")!.click();
       const popup = ui.rows.querySelector('[name="popup"]')!;
       expect(popup.value).toBe("");

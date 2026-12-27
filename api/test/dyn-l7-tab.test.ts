@@ -1,3 +1,4 @@
+import { popupDocument, popupGlobals, ruleRows, ruleDetail } from "./helpers/popup-tab";
 import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { dynQuoteTabs } from "../src/admin/leadgen/dynamic/slots";
@@ -178,7 +179,7 @@ it("recognizes direct placements by their slotless shared page and preserves the
   const ui = await openTab([rule]);
   expect(ui.document.querySelectorAll("[data-l7-warnings] p").map(line => line.textContent))
     .toContain(placementWarning(libraryPopup.name));
-  const check = ui.rows()[0]!.querySelector(`[name="where"][value="${libraryScreen.section_public_id}"]`)!;
+  const check = ui.detail().querySelector(`[name="where"][value="${libraryScreen.section_public_id}"]`)!;
   expect(check.checked).toBe(true);
   expect(check.parentNode?.textContent.trim()).toBe("Saved screen no longer listed");
 
@@ -288,8 +289,8 @@ it("mounts the Pop-ups tab and its controls in the quote editor with the quote's
   expect(root.querySelector("[data-l7-warnings]")).not.toBeNull();
   expect(root.querySelector("[data-l7-empty]")?.textContent.trim()).toBeTruthy();
   const headers = root.querySelectorAll("th").map(node => node.textContent);
-  for (const [i, label] of ["Open", "When", "Where", "How often"].entries()) expect(headers[i]).toContain(label);
-  expect(root.querySelector("[data-l7-add]")?.textContent.trim()).toBe("Add a pop-up rule");
+  for (const [i, label] of ["Pop-up", "When", "Where", "How often"].entries()) expect(headers[i]).toContain(label);
+  expect(root.querySelector("[data-l7-add]")?.textContent.trim()).toBe("+ Pop-up rule");
   expect(root.querySelector("[data-l7-save]")?.textContent.trim()).toBe("Save");
   expect(root.querySelector("[data-l7-status]")).not.toBeNull();
   const script = dynQuoteTabs().find(tab => tab.key === "popups")!.script!;
@@ -300,12 +301,12 @@ async function startTab(request: (path: string, init?: RequestInit) => Response 
   (path, init) => admin.request(path, init, bindings)) {
   ensureDynamicRegistered();
   const tab = dynQuoteTabs().find(tab => tab.key === "popups")!;
-  const document = miniDocument(await tab.render({ db: bindings.DB, quoteId }));
+  const document = popupDocument(await tab.render({ db: bindings.DB, quoteId }));
   const fetch = vi.fn(request);
-  runInNewContext(tab.script!, { document, window: { crypto }, crypto, fetch });
+  runInNewContext(tab.script!, { ...popupGlobals, document, window: { ...popupGlobals, location: { search: "" }, addEventListener() { } }, fetch });
   expect(fetch.mock.calls[0]?.[0]).toBe(url());
   return {
-    document, rows: () => document.querySelectorAll("[data-l7-rows] tr"), fetch,
+    document, rows: () => ruleRows(document), detail: (i = 0) => ruleDetail(document, i), fetch,
     save: document.querySelector("[data-l7-save]")!, status: document.querySelector("[data-l7-status]")!,
   };
 }
@@ -331,10 +332,10 @@ it("reads the eight trigger choices, warns once per placed pop-up, and saves the
     { ...exitRule, id: "condition", where: [], trigger: { kind: "condition", condition: { when: "customer_tier", op: "eq", value: 0 } } },
   ];
   const ui = await openTab(rules);
-  const first = ui.rows()[0]!;
-  expect(first.querySelectorAll("[data-l7-cell-label]").map(node => node.textContent.trim())).toEqual([
-    "Open", "When", "Where", "How often",
-  ]);
+  const first = ui.detail();
+  expect(ui.document.querySelectorAll("[data-l7-table] th").slice(0, 4).map(th => th.textContent.trim()))
+    .toEqual(["Pop-up", "When", "Where", "How often"]);
+  expect(ui.rows().map(row => row.getAttribute("data-l7-rule"))).toEqual(rules.map(rule => rule.id));
   expect(first.querySelector('[name="popup"]')!.value).toBe(emailRule.popup);
   const kind = first.querySelector('[name="kind"]')!;
   expect(kind.querySelectorAll("option").map(option => [option.value, option.textContent])).toEqual([
@@ -350,12 +351,14 @@ it("reads the eight trigger choices, warns once per placed pop-up, and saves the
   expect(answer.querySelectorAll("option").find(option => option.value === answer.value)?.textContent).toBe("New customer");
   expect(first.querySelector(`input[type="checkbox"][value="${email.section_public_id}"]`)!.checked).toBe(true);
   expect(first.querySelector('[name="once"]')!.value).toBe("always");
-  expect(ui.rows()[1]!.querySelector('[name="once"]')!.value).toBe("visitor");
+  expect(ui.detail(1).querySelector('[name="once"]')!.value).toBe("visitor");
   expect(first.querySelector('[name="shape"]')!.value).toBe("");
-  for (const row of ui.rows().slice(2)) {
-    expect(row.textContent).toContain("Every screen");
+  for (const [i, summary] of ui.rows().entries()) {
+    if (i < 2) continue;
+    const row = ui.detail(i);
+    expect(summary.textContent + row.textContent).toContain("Every screen");
     // R7-295: this page has no rules builder. The row says what is wrong and what to do, never a promise of an update.
-    expect(row.textContent).toContain("This setting could not load. Reload the page to change it.");
+    expect(row.textContent).toMatch(/Not loaded\. Reload the page\.|This setting could not load\. Reload the page to change it\./);
     expect(row.textContent).not.toContain("next update");
     expect(row.querySelectorAll("button").some(button => button.disabled)).toBe(true);
   }
@@ -370,9 +373,9 @@ it("reads the eight trigger choices, warns once per placed pop-up, and saves the
   expect(ui.fetch.mock.calls.some(([, request]) => request?.method === "PUT")).toBe(false);
   expect((await get()).json.rules).toEqual(rules);
   // A real edit still sends the displayed rules intact, apart from that edit.
-  changeField(ui.rows()[1]!, "once", "always");
+  changeField(ui.detail(1), "once", "always");
   ui.save.click();
-  await vi.waitFor(() => expect(ui.status.textContent).toBe("Saved"));
+  await vi.waitFor(() => expect(ui.status.textContent).toBe("Saved."));
   const [path, init] = ui.fetch.mock.calls.find(([, request]) => request?.method === "PUT")!;
   expect(path).toBe(url());
   const edited = rules.map((rule, i) => i === 1 ? { ...rule, once: false } : rule);
@@ -382,10 +385,10 @@ it("reads the eight trigger choices, warns once per placed pop-up, and saves the
 
 it("uses the chosen question's own answer values and clears filters when the operator picks Any", async () => {
   const ui = await openTab([emailRule]);
-  const row = () => ui.rows()[0]!;
+  const row = () => ui.detail();
   async function saveTrigger(trigger: PopupRule["trigger"]) {
     ui.save.click();
-    await vi.waitFor(() => expect(ui.status.textContent).toBe("Saved"));
+    await vi.waitFor(() => expect(ui.status.textContent).toBe("Saved."));
     expect((await get()).json.rules).toEqual([{ ...emailRule, trigger }]);
   }
   changeField(row(), "question", "notes");
@@ -405,7 +408,7 @@ it("uses the chosen question's own answer values and clears filters when the ope
 
 it("keeps Save disabled when the initial GET fails", async () => {
   const ui = await startTab(async () => new Response(null, { status: 503 }));
-  await vi.waitFor(() => expect(ui.status.textContent).toContain("Could not load"));
+  await vi.waitFor(() => expect(ui.status.textContent).toBe("Not loaded. Reload the page."));
   expect(ui.save.disabled).toBe(true);
   ui.save.click();
   expect(ui.fetch).toHaveBeenCalledTimes(1);
@@ -418,21 +421,21 @@ it("keeps a saved rule editable after its library pop-up is archived", async () 
     .bind("archived", rule.popup).run();
   const ui = await startTab();
   await vi.waitFor(() => expect(ui.rows()).toHaveLength(1));
-  const row = ui.rows()[0]!;
+  const row = ui.detail();
   const picker = row.querySelector('[name="popup"]')!;
   expect(picker.value).toBe(rule.popup);
   expect(picker.querySelectorAll("option").find(option => option.value === rule.popup))
     .toMatchObject({ disabled: true, textContent: "Pop-up no longer available" });
   changeField(row, "popup", otherPopup.section_public_id);
   ui.save.click();
-  await vi.waitFor(() => expect(ui.status.textContent).toBe("Saved"));
+  await vi.waitFor(() => expect(ui.status.textContent).toBe("Saved."));
   expect((await get()).json.rules).toEqual([{ ...rule, popup: otherPopup.section_public_id }]);
 });
 
 it("adds an unplaced library pop-up, shows a failed save beside its row and saves edits and removal", async () => {
   const ui = await openTab([exitRule]);
   ui.document.querySelector("[data-l7-add]")!.click();
-  const added = () => ui.rows()[1]!;
+  const added = () => ui.detail(1);
   expect(added().querySelector('[name="once"]')!.value).toBe("visitor");
   const options = added().querySelectorAll('[name="popup"] option');
   expect(options.find(option => option.value === libraryPopup.section_public_id)?.textContent).toBe(libraryPopup.name);
@@ -440,8 +443,8 @@ it("adds an unplaced library pop-up, shows a failed save beside its row and save
   changeField(added(), "kind", "time_on_screen");
   changeField(added(), "seconds", "0");
   ui.save.click();
-  await vi.waitFor(() => expect(added().querySelector("[data-l7-issues]")!.textContent).toContain("between 1 and 600 seconds"));
-  expect(ui.rows()[0]!.querySelector("[data-l7-issues]")!.textContent.trim()).toBe("");
+  await vi.waitFor(() => expect(added().textContent).toContain("Enter between 1 and 600 seconds."));
+  expect(ui.detail().textContent).not.toContain("Enter between 1 and 600 seconds.");
   expect((await get()).json.rules).toEqual([exitRule]);
 
   changeField(added(), "seconds", "13");
@@ -450,14 +453,14 @@ it("adds an unplaced library pop-up, shows a failed save beside its row and save
   screen.fire("change");
   changeField(added(), "once", "always");
   ui.save.click();
-  await vi.waitFor(() => expect(ui.status.textContent).toBe("Saved"));
+  await vi.waitFor(() => expect(ui.status.textContent).toBe("Saved."));
   expect((await get()).json.rules).toEqual([exitRule, {
     id: expect.stringMatching(/^[a-z0-9]{8}$/), popup: libraryPopup.section_public_id,
     trigger: { kind: "time_on_screen", seconds: 13 }, where: [checkout.section_public_id], once: false,
   }]);
 
   added().querySelector("[data-l7-remove]")!.click();
-  ui.rows()[0]!.querySelector("[data-l7-remove]")!.click();
+  ui.detail().querySelector("[data-l7-remove]")!.click();
   expect(ui.rows()).toHaveLength(0);
   expect(ui.document.querySelector("[data-l7-empty]")!.hidden).toBe(false);
   ui.save.click();
@@ -466,7 +469,7 @@ it("adds an unplaced library pop-up, shows a failed save beside its row and save
 
 it("G-E picks a rule's shape, the split leave triggers and once per screen visit, and saves them", async () => {
   const ui = await openTab([exitRule]);
-  const row = () => ui.rows()[0]!;
+  const row = () => ui.detail();
   const shape = row().querySelector('[name="shape"]')!;
   expect(shape.querySelectorAll("option").map(option => [option.value, option.textContent])).toEqual([
     ["", "Theme default"], ["sheet", "Bottom sheet"], ["card", "Centre card"], ["toast", "Small toast"],
@@ -479,14 +482,14 @@ it("G-E picks a rule's shape, the split leave triggers and once per screen visit
   changeField(row(), "kind", "leave_pointer");
   changeField(row(), "once", "screen_visit");
   ui.save.click();
-  await vi.waitFor(() => expect(ui.status.textContent).toBe("Saved"));
+  await vi.waitFor(() => expect(ui.status.textContent).toBe("Saved."));
   expect((await get()).json.rules).toEqual([{ ...exitRule, trigger: { kind: "leave_pointer" }, once: "screen_visit", shape: "sheet" }]);
 
   changeField(row(), "shape", "");
   changeField(row(), "kind", "back_press");
   changeField(row(), "once", "always");
   ui.save.click();
-  await vi.waitFor(() => expect(ui.status.textContent).toBe("Saved"));
+  await vi.waitFor(() => expect(ui.status.textContent).toBe("Saved."));
   const saved = (await get()).json.rules as PopupRule[];
   expect(saved).toEqual([{ ...exitRule, trigger: { kind: "back_press" }, once: false }]);
   expect(saved[0]).not.toHaveProperty("shape");
@@ -496,22 +499,22 @@ it("G-E picks a rule's shape, the split leave triggers and once per screen visit
 // theme colour for the pop-up panel; empty keeps the theme card colour.
 it("T12 picks a rule's panel colour from the theme colours and saves it, and Card colour removes it", async () => {
   const ui = await openTab([exitRule]);
-  const row = () => ui.rows()[0]!;
+  const row = () => ui.detail();
   const panel = row().querySelector('[name="panel"]')!;
   expect(panel.getAttribute("aria-label")).toBe("Panel colour");
   expect(panel.querySelectorAll("option").map(option => [option.value, option.textContent])).toEqual([
-    ["", "Card colour (default)"], ["page_background", "Page background"], ["text_primary", "Text"],
+    ["", "Card"], ["page_background", "Page"], ["text_primary", "Text"],
     ["button_primary_bg", "Button"], ["button_primary_text", "Button text"],
   ]);
   expect(panel.value).toBe("");
   changeField(row(), "panel", "text_primary");
   ui.save.click();
-  await vi.waitFor(() => expect(ui.status.textContent).toBe("Saved"));
+  await vi.waitFor(() => expect(ui.status.textContent).toBe("Saved."));
   expect((await get()).json.rules).toEqual([{ ...exitRule, panel: "text_primary" }]);
 
   changeField(row(), "panel", "");
   ui.save.click();
-  await vi.waitFor(() => expect(ui.status.textContent).toBe("Saved"));
+  await vi.waitFor(() => expect(ui.status.textContent).toBe("Saved."));
   const saved = (await get()).json.rules as PopupRule[];
   expect(saved).toEqual([exitRule]);
   expect(saved[0]).not.toHaveProperty("panel");

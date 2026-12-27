@@ -1,5 +1,6 @@
 // FIX-Z3 (re-review A2: M8, M6, M7). Regression pins; the person's path is driven in Chromium
 // (evidence B/R6/Z3: m8-*.log, m6-*.log, m7-*.log and shots/).
+import { popupsQuoteTab } from "../src/admin/leadgen/dynamic/l7/popups-tab";
 import { runInNewContext } from "node:vm";
 import { beforeAll, describe, expect, it } from "vitest";
 // Load order as the editor loads it (the inspector engine first; spec/index sits on an import cycle).
@@ -24,7 +25,11 @@ describe("M8: each Funnel tools screen opens from the funnel editor tab a person
     // The builder and A/B panels are the screens' own blocks: the host sits beside them, never inside.
     expect(QUOTE_OFFER_SCREENS_SCRIPT).toContain('var BESIDE = ["builder","ab"];');
     expect(QUOTE_OFFER_SCREENS_SCRIPT).toContain("if (!tab || !place(tab)) tab = 'templates';");
-    expect(QUOTE_OFFER_SCREENS_SCRIPT).toContain("if (id === 'fn-popups') { loadPopupRules();");
+    // The tab owns the single rule list and activates the saved row for the host.
+    expect(QUOTE_OFFER_SCREENS_SCRIPT).not.toContain("loadPopupRules(");
+    expect(popupsQuoteTab.script).toContain("/dyn/l7/settings?quote=");
+    expect(popupsQuoteTab.script).toContain("data-l7-rule");
+    expect(QUOTE_OFFER_SCREENS_SCRIPT + popupsQuoteTab.script).toMatch(/if_another_open|if-another-pop-up-is-open/);
     // Visits and links opens first under Flow.
     const homes = { ...six, ...QUOTE_OFFER_SCREEN_TABS } as Record<string, string>;
     expect(Object.keys(homes).find(id => homes[id] === "dyn-flow")).toBe("fn-visits");

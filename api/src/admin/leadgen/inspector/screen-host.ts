@@ -180,6 +180,11 @@ export function screenHostScript(inStudio: boolean): string {
     if (status) status.hidden = true;
     var tab = document.querySelector('.lg-qtab.active'); // the funnel editor: its message belongs to this tab
     if (status && tab) status.setAttribute('data-said-on', tab.getAttribute('data-tab'));
+    var overlap = tab && tab.getAttribute('data-tab') === 'dyn-popups' &&
+      document.querySelector('[data-l7-rule] [data-insp-control="fn-popups/where-and-how-often/if-another-pop-up-is-open"]');
+    var group = overlap && overlap.parentNode;
+    var previous = group && group.querySelector('[data-l7-overlap-error]');
+    if (previous) previous.remove();
     running++;
     return inspector.saveOwners().then(function (report) {
       running--;
@@ -187,6 +192,19 @@ export function screenHostScript(inStudio: boolean): string {
         // Typed while the save ran, or on its way with a later press: not covered by this answer.
         status.textContent = report.failed.length
           ? report.failed.map(function (failure) {
+              if (failure.owner === 'quote-area:popups' && tab && tab.getAttribute('data-tab') === 'dyn-popups') {
+                var line = ['Changed in another window. Copy your change, reload, then save again.', 'Reopen the funnel.',
+                  'Choose Overlap again.', 'Save not confirmed. Try again.', 'Not saved. Move this funnel to the new engine first.'].indexOf(failure.message) >= 0
+                  ? failure.message : 'Not saved. Try again.';
+                if (!group || overlap.parentNode !== group) return line;
+                var error = document.createElement('div');
+                error.setAttribute('role', 'alert');
+                error.setAttribute('data-l7-overlap-error', '');
+                error.className = 'form-error';
+                error.textContent = line;
+                group.appendChild(error);
+                return '';
+              }
               if (failure.owner === 'quote-area:flow' && failure.message === 'Choose a whole number from 1 to 365 days to remember progress.') {
                 return 'Choose 1 to 365 whole days.';
               }
@@ -195,7 +213,7 @@ export function screenHostScript(inStudio: boolean): string {
           : running ? 'Saving…'
           : inspector.canSave && inspector.canSave() ? 'Unsaved changes. Press Save to keep them.'
           : report.saved.length ? 'Saved.' : 'Nothing has been changed, so nothing was written.';
-        status.hidden = false;
+        status.hidden = !status.textContent.trim();
       }
       paintSave();
       return report;
