@@ -583,6 +583,9 @@ for (const width of [390, 1280] as const) describe(width + "px", () => {
     ()=>mappingRecovery(lake,"content-conflict"),30_000);
   it(`T118.2 row 4 — Design Words section-layers ${width} lost outline rename then another window maps Town`,
     ()=>mappingRecovery(lake,"rename-conflict"),30_000);
+  for (const kind of ["content-only-conflict","rename-only-conflict"] as const)
+    it(`T118.2 row 4 — Design Words section-layers ${width} lost ${kind.split("-")[0]} save then another window changes only Town's mapping`,
+      ()=>mappingRecovery(lake,kind),30_000);
   for (const kind of ["rename","mapping"] as const)
     it(`T118.2 row 4 — Design Words section-layers ${width} lost ${kind} alone is confirmed on retry`,
       ()=>mappingRecovery(lake,kind),25_000);
@@ -5268,8 +5271,8 @@ async function vehicleName(lake:Lake) {
   }
 }
 
-async function mappingRecovery(lake:Lake,kind:"content-conflict"|"rename-conflict"|"rename"|"mapping") {
-  const {stage}=lake, conflict=kind.endsWith("-conflict"), rename=kind.startsWith("rename");
+async function mappingRecovery(lake:Lake,kind:"content-conflict"|"content-only-conflict"|"rename-conflict"|"rename-only-conflict"|"rename"|"mapping") {
+  const {stage}=lake, conflict=kind.endsWith("-conflict"), only=kind.includes("-only-"), rename=kind.startsWith("rename");
   const ownMap=kind==="mapping", target="data.town";
   const mine=ownMap || conflict ? (await mappingOffer(stage,"Inlet "+kind)).offer : null;
   const theirs=conflict ? (await mappingOffer(stage,"Cove "+kind)).offer : null;
@@ -5351,9 +5354,9 @@ async function mappingRecovery(lake:Lake,kind:"content-conflict"|"rename-conflic
     try {
       await other.goto(editSection(id));
       await waitForUsage(other);
-      // A mapping alone leaves the original content PATCH a no-op. Change
-      // the guarded tree too, so replay must preserve the competing mapping.
-      await renameNote(other,"Another window");
+      // A mapping alone leaves the original content PATCH a no-op: the replay is
+      // confirmed (200) and the older mapping of this window must still not follow.
+      if (!only) await renameNote(other,"Another window");
       await select(other,theirs!);
       await Promise.all([other.waitForEvent("load"),other.locator(saveButton).click()]);
       await waitForUsage(other);
@@ -5361,7 +5364,7 @@ async function mappingRecovery(lake:Lake,kind:"content-conflict"|"rename-conflic
     } finally { await other.context().close(); }
     const before=await snapshot();
     const expectedTree=structuredClone(first.content);
-    expectedTree.components[0].props.dyn={...note.dyn,name:"Another window"};
+    if (!only) expectedTree.components[0].props.dyn={...note.dyn,name:"Another window"};
     check(mapped(before.maps,theirs!) && isDeepStrictEqual(before.content,expectedTree),
       "Second window changes only the mapping and outline name",{first,before});
     await save.click();
@@ -5370,10 +5373,16 @@ async function mappingRecovery(lake:Lake,kind:"content-conflict"|"rename-conflic
     const after=await snapshot();
     const draft=await picker.inputValue({timeout:1500}).catch(()=>null);
     const dirty=await page.locator('[data-studio-dirty-indicator][data-dirty=true]').count();
-    replay(412);
+    replay(only ? 200 : 412);
     if (writes.length!==2 || JSON.stringify(before)!==JSON.stringify(after) || draft!==target || !dirty ||
         !await save.isEnabled() || await page.getByText("Saved.",{exact:true}).first().isVisible())
       issues.push({rule:"Mapping conflict must preserve both drafts and stop after replay",writes,before,after,draft,dirty});
+    if (only && await save.isEnabled()) { // the next press is refused the same way
+      await save.click();
+      issues.push(...await refusalWords(page,conflictLine,screen));
+      const last=await snapshot();
+      if (JSON.stringify(before)!==JSON.stringify(last)) issues.push({rule:"A further Save must not write either",writes,before,last});
+    }
     check(!issues.length,"Lost "+kind+" and competing mapping",issues);
   } finally { await page.context().close(); }
 }

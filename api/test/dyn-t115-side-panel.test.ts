@@ -499,9 +499,11 @@ for (const width of widths) describe(width + "px", () => {
     caseOf("T115.2 row 11 late Title refusal while editing "+destination,async()=>
       lateRefusal(await timingTitle(width,"edit"),destination))
   for(const view of ["Answers table","Answer toast"] as const){
+    caseOf("T115.3 row 9 late section Save keeps the edit in "+view,async()=>lateSectionSave(width,view))
     caseOf("T115.2 row 11 late Title Wait keeps "+view,async()=>nestedTiming(width,view,true))
     caseOf("T115.2 row 11 late Title Wait keeps focus before typing in "+view,async()=>nestedTiming(width,view,false))
   }
+  caseOf("T115.2 row 1 Shortest password refuses incomplete and out-of-range numbers",async()=>passwordMinimum(width))
   caseOf("T115.2 row 11 restore stored Wait while writes still fail",async()=>{
     const p=await timingTitle(width,"stored")
     await jumpToTiming(p)
@@ -1044,6 +1046,7 @@ for (const width of widths) describe(width + "px", () => {
       },measure)
     })
     if(screen==="panel-answers") caseOf("T115.2 row 2 answer picture tools follow the kind",async()=>answerPictures(page))
+    if(screen==="panel-account") caseOf("T115.2 row 1 table headings and unframed Fields table",async()=>tableAppearance(page))
     if(screen==="panel-account") caseOf("T115.4 row 2 account labels fit Morning",async()=>accountLabels(page))
   })
 })
@@ -1924,6 +1927,111 @@ async function pressedDesktop(device:Locator){
   })
   const navy="rgb(27, 58, 92)"
   same(state,["true","rgb(234, 240, 246)",navy,navy,navy,navy,navy],"Look pressed Desktop colours")
+}
+
+async function lateSectionSave(width:Width,view:"Answers table"|"Answer toast"){
+  const place=await makeLive(false), id=idOf(view), table=view==="Answers table"
+  const choice=structuredClone((sample.screens.find(x=>x.entry===id)!.section.content_json as Obj).components[1])
+  // Make both lists long enough to leave the panel scrolled on either viewport.
+  for(let i=3;i<=20;i++){
+    const value="length_"+i
+    choice.choices.push({label:i+" m",value,analytics_id:value})
+    choice.props.dyn.choice_units.labels[value]=i*100+" cm"
+    if(!table)choice.props.dyn.after_answer.messages[value]={text:i+" m"}
+  }
+  s.db.prepare("UPDATE leadgen_sections SET content_json=json_set(content_json,'$.components[2]',json(?)) WHERE public_id=?")
+    .run(JSON.stringify(choice),place.sec)
+  const p=await windowFor(width,place,"live"), save=p.locator("#lg-section-save")
+  const valueOf=(node:Obj)=>table ? node.choices[0].label : node.props.dyn.after_answer.messages[choice.choices[0].value].text
+  const persisted=()=>{
+    const nodes=stored(p).content.components
+    return [nodes.find((n:Obj)=>n.question_id==="first_card").look.info_card["box.pad.top"],
+      valueOf(nodes.find((n:Obj)=>n.question_id===choice.question_id))]
+  }
+  const nested=visible(area(p),'[data-insp-entry="'+id+'"]').first()
+  const field=visible(nested,table ? '[data-choice-field="label"]' : 'textarea[data-l2="after-message"]').first()
+  const back=button(area(p),/^‹?\s*Back\b/i)
+  const open=async()=>{
+    await selectPart(p,view,"Content")
+    await unfoldAll(p)
+    await field.click()
+    await idlePaint(p)
+  }
+  const snapshot=async()=>{
+    const original=(await field.elementHandle())!
+    const read=await original.evaluateHandle((el:any)=>{
+      const doc=el.ownerDocument, entry=el.closest("[data-insp-entry]")
+      const folds=[...entry.querySelectorAll("details[open],button[data-insp-fold][aria-expanded=true]")].filter(e=>
+        (e.querySelector(":scope > summary") || e).checkVisibility())
+      const scroll:{node:any;top:number}[]=[]
+      for(let node=el.parentElement;node;node=node.parentElement){
+        if(node!==doc.scrollingElement && !/auto|scroll/.test(doc.defaultView.getComputedStyle(node).overflowY))continue
+        if(node.scrollHeight>node.clientHeight+4 && node.scrollTop<4)node.scrollTop=4
+        scroll.push({node,top:node.scrollTop})
+      }
+      const value=el.value,start=el.selectionStart,end=el.selectionEnd
+      return ()=>({sameBox:el.isConnected && el===doc.activeElement,letters:el.value===value,
+        caret:el.selectionStart===start && el.selectionEnd===end,
+        folds:folds.length>0 && folds.every(e=>e.isConnected && (e.querySelector(":scope > summary") || e).checkVisibility() &&
+          (e.open || e.getAttribute("aria-expanded")==="true")),
+        scroll:scroll.some(s=>s.top>2) && scroll.every(s=>s.node.isConnected && Math.abs(s.node.scrollTop-s.top)<=2)})
+    })
+    return async()=>same([await nested.isVisible(),await back.isVisible(),await read.evaluate(fn=>fn())],
+      [true,true,{sameBox:true,letters:true,caret:true,folds:true,scroll:true}],"Controls late Save keeps "+view)
+  }
+  await cardStyle(p,1)
+  await changeStyle(p,"Top padding",3)
+  let release!:()=>void
+  const gate=new Promise<void>(resolve=>{release=resolve})
+  const replies:{status:number;sent:Obj;returned:Obj}[]=[]
+  s.hook.beforeReply=async(write,reply)=>{
+    if(write.method!=="PATCH" || write.path.split("?")[0]!==API+"/sections/"+place.sec)return
+    const parse=(c:any)=>typeof c==="string" ? JSON.parse(c) : c
+    replies.push({status:reply.status,sent:parse(JSON.parse(write.body).content_json),returned:parse((await reply.json() as Obj).content_json)})
+    await gate
+  }
+  const letters="Morn"
+  try{
+    await p.evaluate(()=>{const w=globalThis as any;w.__LG_INSPECTOR__.studio.on("saved",()=>{w.t115Saved=true})})
+    await save.click()
+    await visible(p,allBtn).first().click()
+    await expect.poll(()=>replies.length,{message:"hold real section PATCH reply"}).toBe(1)
+    const reply=replies[0]!
+    check(reply.status===200 && reply.sent?.components && reply.returned?.components &&
+      JSON.stringify(reply.sent)!==JSON.stringify(reply.returned),"Save must return tidied content",reply)
+    same(persisted(),[3,valueOf(choice)],"Card stored before the reply")
+    await open()
+    await field.selectText()
+    await p.keyboard.type(letters)
+    await caret(field,2)
+    same(await field.inputValue(),letters,"partial word before Save reply")
+    const measure=await snapshot()
+    await measure()
+    release()
+    await p.waitForFunction(()=>(globalThis as any).t115Saved)
+    await idlePaint(p)
+    await measure()
+    same(replies.length,1,"one section write before the next Save")
+    same(persisted(),[3,valueOf(choice)],"late typing is not in the first Save")
+    await expect.poll(()=>save.isEnabled(),{message:"nested edit remains unsaved"}).toBe(true)
+    await measure()
+  }finally{release();delete s.hook.beforeReply}
+  p.sinceReload=p.sent.length
+  await saveReload(p)
+  same(persisted(),[3,letters],"second Save stores typed letters and keeps Card padding")
+  if(width===1280){
+    // Replay the old select after persistence checks, since it destroys the nested editor.
+    await open()
+    await caret(field,2)
+    const measure=await snapshot()
+    await measure()
+    await p.evaluate(()=>{const api=(globalThis as any).__LG_INSPECTOR__; api.select(api.studio.selected())})
+    await idlePaint(p)
+    let red=""
+    try{await measure()}catch(e){red=String(e)}
+    check(red.includes("Controls late Save keeps "+view),"Controls missed reselection of "+view,red)
+    design.noteBreak("Controls","1280 reselect the Choice under "+view,red)
+  }
 }
 
 async function nestedTiming(width:Width,view:"Answers table"|"Answer toast",edit:boolean){
@@ -4395,7 +4503,7 @@ function readText(host:any,messages:string) {
     const item="li,[data-choice-row],[data-grid-question-row],[data-answer-row],[data-other-row],[role=listitem]"
     const control="input:not([type=hidden],[type=checkbox],[type=radio],[type=color]),textarea,select,button,[data-insp-form=joined],[role=radiogroup],[data-studio-colour],[data-look-control=colour]"
     const menu=".menu,.builder-pop,[role=menu],[role=listbox],.lg-choice-emoji-palette"
-    const hasLine=(e:any,side:"Top"|"Bottom")=>{
+    const hasLine=(e:any,side:"Top"|"Right"|"Bottom"|"Left")=>{
       const s=css(e)
       return parseFloat(s["border"+side+"Width"])>0 && !/^(?:transparent|rgba\(.*?, 0\))$/.test(s["border"+side+"Color"])
     }
@@ -4438,6 +4546,29 @@ function readText(host:any,messages:string) {
       return false
     }
     const active=(e:any)=>painted(e) && !e.closest(menu)
+    for(const table of host.querySelectorAll("table,[role=table]")){
+      if(!active(table) || !table.closest(".studio-cell-inspector"))continue
+      const name=table.closest("[data-insp-control]")?.dataset.inspControl || table.innerText.slice(0,50)
+      for(const head of table.querySelectorAll("thead th,th[scope=col],[role=columnheader],tr:first-child:not(:has(td)) > th:not([scope=row])")){
+        if(!active(head) || head.closest("table,[role=table]")!==table)continue
+        const s=css(head)
+        if(s.color!=="rgb(138, 147, 163)" || s.fontSize!=="9.5px" || s.fontWeight!=="700" ||
+            s.textTransform!=="uppercase" || !(Math.abs(parseFloat(s.letterSpacing)-9.5*.07)<.01) ||
+            s.borderBottomWidth!=="1px" || s.borderBottomStyle!=="solid" || s.borderBottomColor!=="rgb(228, 232, 239)")
+          note("table heading "+name+" "+[head.innerText,s.color,s.fontSize,s.fontWeight,s.textTransform,s.letterSpacing,s.borderBottom].join(" "))
+      }
+      // A separator under a heading or a fold is fine. Look for a second frame around the table.
+      for(let box=table;box && !box.matches(".studio-cell-inspector,[data-insp-entry]");box=box.parentElement){
+        if(!painted(box))continue
+        const s=css(box)
+        const framed=(["Top","Right","Bottom","Left"] as const).every(side=>hasLine(box,side))
+        const rounded=parseFloat(s.borderTopLeftRadius)>0 && s.backgroundColor!=="rgba(0, 0, 0, 0)"
+        if(framed || s.boxShadow!=="none" || rounded){
+          note("table card "+name+" "+[box.tagName,box.className,s.border,s.borderRadius,s.boxShadow].join(" "))
+          break
+        }
+      }
+    }
     for(const field of host.querySelectorAll(edgeControls)){
       if(!active(field))continue
       const r=field.getBoundingClientRect()
@@ -5142,6 +5273,108 @@ async function answerPictures(p:Studio){
   }
   noSaves(p)
 }
+async function tableAppearance(p:Studio){
+  const table=visible(area(p),"table:has([data-account-input])").first()
+  const heads=visible(table,"thead th")
+  same(await heads.count(),3,"Fields table headings")
+  const measure=async()=>same((await panelText(p,panel)).filter(f=>/^table (heading|card) /.test(f.says)),[],"Look")
+  await proveFault(p,"Look","restore old Fields heading colour","table heading",heads.first(),e=>{
+    const old=e.style.cssText
+    e.style.setProperty("color","#6b7486","important")
+    return ()=>{e.style.cssText=old}
+  },measure)
+  await proveFault(p,"Look","frame the Fields table","table card",table.locator(".."),e=>{
+    const old=e.style.cssText
+    e.style.setProperty("display","block","important")
+    e.style.setProperty("border","1px solid #e4e8ef","important")
+    return ()=>{e.style.cssText=old}
+  },measure)
+  await measure()
+}
+
+async function passwordMinimum(width:Width){
+  const place=await makeLive(false)
+  const content=structuredClone(sample.screens.find(x=>x.entry==="part-create-account")!.section.content_json as Obj)
+  const minimums=(tree:Obj)=>["password","password_again"].map(key=>
+    tree.components.find((n:Obj)=>n.internal_field===key).props.dyn.hidden_typing)
+  const [password,confirm]=minimums(content)
+  password.min_length=8
+  confirm.min_length=10
+  s.db.prepare("UPDATE leadgen_sections SET content_json=?,headline_text='Sample headline' WHERE public_id=?")
+    .run(JSON.stringify(content),place.sec)
+  const p=await windowFor(width,place,"live")
+  await selectPart(p,"Create account","Content")
+  await unfoldAll(p)
+  const row=visible(area(p),'[data-insp-control$="/shortest-password"]').first()
+  const box=visible(row,"input:not([type=hidden])").first(),save=p.locator("#lg-section-save")
+  const alert=visible(row,"[role=alert]").filter({hasText:exact("1 to 64.")})
+  const lengths=(tree:Obj)=>minimums(tree).map(x=>x.min_length)
+  same([await box.inputValue(),...lengths(stored(p).content)],["8",8,10],"stored password limits")
+  // Give Save a separate valid change. A disabled, unchanged form cannot prove refusal.
+  await p.locator("#lg-section-name").fill("Morning password "+serial)
+  await box.click()
+  await p.evaluate(()=>{
+    const w=globalThis as any
+    w.t115Native=[]
+    for(const proto of [w.HTMLInputElement.prototype,w.HTMLFormElement.prototype]){
+      const report=proto.reportValidity
+      proto.reportValidity=function(){w.t115Native.push("reportValidity");return report.call(this)}
+    }
+    w.document.addEventListener("invalid",(e:any)=>{
+      if(e.target.closest('[data-insp-control$="/shortest-password"]'))w.t115Native.push(e.target.validationMessage)
+    },true)
+  })
+  const hint=await box.evaluate((e:any)=>{
+    const doc=e.ownerDocument, r=e.getBoundingClientRect()
+    const walker=doc.createTreeWalker(e.closest("[data-insp-control]"),4),range=doc.createRange()
+    for(let n;(n=walker.nextNode());)if(n.data.trim()==="1–64"){
+      range.selectNodeContents(n)
+      const q=range.getBoundingClientRect(),s=doc.defaultView.getComputedStyle(n.parentElement)
+      if(q.width && q.left>=r.right && q.top<r.bottom && q.bottom>r.top && s.visibility==="visible")return s.color
+    }
+    return ""
+  })
+  check(["rgb(107, 116, 134)","rgb(138, 147, 163)"].includes(hint),"Look grey 1–64 beside Shortest password",hint)
+  const refusal=async(value:string)=>{
+    same(await alert.count(),1,"Controls one 1 to 64. refusal for "+value)
+    const r=await box.boundingBox(),a=await alert.boundingBox()
+    check(r && a && Math.abs(a.x-r.x)<=1 && Math.abs(a.y-r.y-r.height-4)<=1,"Look password refusal under box",{r,a})
+    const style=await alert.evaluate((e:any)=>{
+      const s=e.ownerDocument.defaultView.getComputedStyle(e)
+      return [s.color,s.fontSize,s.fontWeight,Math.round(parseFloat(s.lineHeight)/parseFloat(s.fontSize)*100),s.backgroundColor]
+    })
+    same(style,["rgb(192, 57, 43)","11.5px","600",145,"rgba(0, 0, 0, 0)"],"Look password refusal")
+    same(await box.evaluate((e:any)=>[e.value,e.validationMessage,e.ownerDocument.defaultView.t115Native]),
+      [value,"",[]],"Controls no native password validation")
+    same(lengths((await draftSection(p)).content),[8,10],"Controls invalid password leaves both draft lengths alone")
+  }
+  for(const value of ["65","","0","1.5","12"]){
+    await box.press("ControlOrMeta+a")
+    if(!value)await box.press("Backspace")
+    for(const digit of value){
+      await p.keyboard.press(digit)
+      if(value==="65" && digit==="6"){
+        await idlePaint(p)
+        same(await box.inputValue(),"6","first digit of 65")
+      }
+    }
+    await idlePaint(p)
+    if(value==="12")break
+    await refusal(value)
+    await save.click()
+    await idlePaint(p)
+    await refusal(value)
+    same(await box.evaluate((e:any)=>e===e.ownerDocument.activeElement),true,"Controls Save returns to Shortest password")
+    same(await visible(p,allBtn).count(),0,"Controls invalid password opened confirmation")
+    noSaves(p)
+    same(lengths(stored(p).content),[8,10],"Controls invalid password persisted")
+  }
+  same([await alert.count(),await box.inputValue(),...lengths((await draftSection(p)).content)],
+    [0,"12",12,10],"Controls valid password clears refusal and keeps confirmation")
+  await saveReload(p)
+  same(lengths(stored(p).content),[12,10],"Controls stored Shortest password")
+}
+
 async function accountLabels(p:Studio){
   const heading=visible(area(p),"th,[role=columnheader]").filter({hasText:exact("Label")}).first()
   const column=await heading.count() ? await heading.evaluate((e:any)=>[...e.parentElement.children].indexOf(e)+1) : 0
