@@ -30,7 +30,9 @@ async function breaks(p: Page, screen: Changed, key: string): Promise<Finding[]>
     ["Words", "a label of five words", region, add("<div data-t142-fault><label>A label with five words</label></div>")],
     ["Controls", "a slider", region, add("<div data-t142-fault><input type=range></div>")],
     ["Look", "words in another font", region, add('<div data-t142-fault style="font-family:serif !important">Other font</div>')],
-    ["Phone and computer", "words past the edge", region, add('<div data-t142-fault style="position:relative;left:300vw">Far away</div>')],
+    // The plan's panel may scroll sideways, so words past its edge are reachable there: its fault is words cut off.
+    screen === "data-plan-save" ? ["Phone and computer", "words cut off", region, add('<div data-t142-fault style="width:30px;overflow:hidden;white-space:nowrap">Words that are cut off</div>')]
+      : ["Phone and computer", "words past the edge", region, add('<div data-t142-fault style="position:relative;left:300vw">Far away</div>')],
     ...(region.fits ? [["Minimal", "something 2000 px high", region, add('<div data-t142-fault style="height:2000px;flex:none"><p style="margin-top:1900px">Deep down</p></div>')] as [string, string, Region, string]] : []),
   ];
   for (const [rule, what, where, put] of plants) if (!await breakIt(p, where, rule, `${key}: ${what}`, put, undo) && !await breakIt(p, where, rule, `${key}: ${what}`, put, undo)) missed.push({ rule, says: `${key} didn't notice: ${what}` });

@@ -443,7 +443,8 @@ export async function mark(p: Page) {
     for (const n of ["plan", "cell", "bar", "own"]) d.querySelectorAll(`[data-t142-${n}]`).forEach((e: any) => { if (n !== "own" || e.tagName !== "P") e.removeAttribute("data-t142-" + n); });
     const table = [...d.querySelectorAll('.lg-qpanel[data-panel="dyn-connectors"]')].find(seen); table?.setAttribute("data-t142-plan", "");
     const cell = [...d.querySelectorAll('input[name="event"]')].find(seen); let up = cell; while (up && ![...up.querySelectorAll("button")].some((b: any) => /^\s*Save cell\s*$/.test(b.textContent))) up = up.parentElement; up?.setAttribute("data-t142-cell", "");
-    [...d.querySelectorAll("[data-insp-host-save]")].find(seen)?.parentElement.setAttribute("data-t142-bar", "");
+    // The bar is the nearest box around Save settings that is drawn (its own wrapper may have none on a phone).
+    let bar = [...d.querySelectorAll("[data-insp-host-save]")].find(seen)?.parentElement; while (bar && bar.getBoundingClientRect().width < 1) bar = bar.parentElement; bar?.setAttribute("data-t142-bar", "");
     for (const e of table?.querySelectorAll("th, th *, td button") ?? []) if (/^(Pine|Start)$/.test(e.textContent.trim())) e.setAttribute("data-t142-name", "");
   });
 }
