@@ -1972,6 +1972,10 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       }
       throw error;
     }
+    // Keep Save available while the number is still in the box, before it belongs to the tree.
+    var pending = panel && panel.querySelector('[data-account-pending]');
+    if (pending) list.push({ control: pending.closest('[data-insp-control]').getAttribute('data-insp-control'),
+      path: 'content_json', label: pending.getAttribute('aria-label'), part: null });
     var studio = window.__LG_INSPECTOR__.studio;
     return studio && studio.formChanges ? list.concat(studio.formChanges(list)) : list;
   }
@@ -2210,12 +2214,16 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   function canSave() { return changes().length > 0; }
   // A successful PATCH can stay on this page with validation findings. Advance
   // only the submitted parts. Inputs changed during the request are still drafts.
-  // "taken": the Studio has put the parts as the server stored them in its tree, with what was typed meanwhile on top;
-  // the open panel starts from there.
+  // The accepted tree includes edits made during Save. Follow a replaced tree without
+  // selecting again (which would discard the return path and rebuild the open inputs).
   function acceptSavedParts(components, taken) {
     acceptCollected(typeof selectedNode === 'function' && selectedNode());
+    if (taken) studioContent = taken;
     if (taken && primary && primary.owner.name === 'part') {
-      state = primary.state = load(primary.owner.record, { live: live });
+      var ref = activeRecord.question_id && findRef(activeRecord.question_id);
+      if (ref) activeRecord = primary.owner.record = ref.node;
+      state = primary.state = load(activeRecord, { live: live });
+      primary.selectionWrites = primary.owner.paths;
       primary.draft = null;
     }
     function visit(nodes) {
@@ -2449,7 +2457,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   // before anything reads it. A box emptied on purpose stays empty.
   var numberBox, numberWas, numberSession, numberMarks;
   root.addEventListener('focusin', function (event) {
-    if (event.target.type !== 'number') return;
+    if (event.target.type !== 'number' || event.target.hasAttribute('data-account-input')) return;
     numberBox = event.target;
     numberWas = numberBox.value;
     var field = numberBox.closest('[data-insp-control]'), id = field && (field.getAttribute('data-insp-covered-by') || field.getAttribute('data-insp-control'));

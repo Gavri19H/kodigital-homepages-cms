@@ -4,11 +4,13 @@ import type { drawAccount } from "./presentation";
 
 type Section = { public_id: string; continue_mode?: string; content: { components: AccountPart[] }; dyn?: Record<string, any> };
 type Studio = { state(): Section; draftSection(): Omit<Section, "public_id">; select(id: string | null): void; afterModelChange(): void;
+  on(event: "before-save", fn: (save: { cancel(message: string): void }) => void): void;
   on(event: string, fn: () => void): void };
 type Context = { controlId: string; config: { field: string }; quoteId: number | null };
 type Widget = { populate(record: any, slot: HTMLElement, ctx: Context): void;
   collect?(record: any, slot: HTMLElement, ctx: Context): void };
 type Inspector = { studio?: Studio; widget(id: string, widget: Widget): void; onInput(id: string): void;
+  refreshChanges?(): void;
   openView(entry: string, record: object, target: object): void; on(event: string, fn: () => void): void };
 
 export function installForm(inspector: Inspector, resolve: typeof registrationParts) {
@@ -23,6 +25,19 @@ export function installForm(inspector: Inspector, resolve: typeof registrationPa
   function form() { return resolve(studioComponents(inspector)); }
   function mountEntry() {
     const studio = inspector.studio;
+    studio?.on("before-save", save => {
+      const input = document.querySelector<HTMLInputElement>("[data-insp-entry]:not([hidden]) [data-account-pending]");
+      if (!input) return;
+      if (!input.hasAttribute("aria-invalid")) {
+        input.dispatchEvent(new Event("change"));
+        return;
+      }
+      save.cancel("");
+      const tab = input.closest<HTMLElement>("[data-insp-tab]");
+      if (tab?.hidden) input.closest("[data-insp-entry]")?.querySelector<HTMLButtonElement>('[data-insp-tab-btn="Content"]')?.click();
+      input.closest("details")?.setAttribute("open", "");
+      input.focus();
+    });
     const header = document.querySelector(".studio-outline header");
     if (!studio || !header) return;
     const button = document.createElement("button");
@@ -53,17 +68,38 @@ export function installForm(inspector: Inspector, resolve: typeof registrationPa
     input.setAttribute("data-account-input", "");
     if (type === "checkbox") (input as HTMLInputElement).checked = current === true;
     else input.value = String(current);
-    if (type === "number") {
-      input.setAttribute("min", "1");
-      input.setAttribute("max", "64");
-      input.setAttribute("step", "1");
+    slot.appendChild(input);
+    const refusal = type === "number" ? document.createElement("div") : null;
+    if (refusal) {
+      slot.appendChild(document.createTextNode(" "));
+      const hint = slot.appendChild(document.createElement("span"));
+      hint.className = "form-help";
+      hint.textContent = "1–64";
+      refusal.setAttribute("role", "alert");
+      refusal.hidden = true;
+      slot.appendChild(refusal);
     }
     // These values belong to different real components of the Studio draft. A user's edit
     // joins its ordinary content/undo/save path. Opening a panel never collects its defaults.
     const edited = (event: Event) => {
       event.stopPropagation();
       const value = type === "checkbox" ? (input as HTMLInputElement).checked : input.value;
-      if (input.validity && !input.validity.valid) { input.reportValidity(); return; }
+      if (refusal) {
+        // A first digit may be the prefix of an invalid number. Commit only the finished edit.
+        const length = Number(value);
+        const valid = Number.isInteger(length) && length >= 1 && length <= 64;
+        refusal.hidden = valid;
+        refusal.textContent = valid ? "" : "1 to 64.";
+        if (valid) input.removeAttribute("aria-invalid");
+        else input.setAttribute("aria-invalid", "true");
+        const pending = !valid || (event.type === "input" && value !== current);
+        if (pending) input.setAttribute("data-account-pending", "");
+        else input.removeAttribute("data-account-pending");
+        if (pending || value === current) {
+          inspector.refreshChanges?.();
+          return;
+        }
+      }
       if (value !== current) {
         apply(value);
         current = value;
@@ -71,7 +107,6 @@ export function installForm(inspector: Inspector, resolve: typeof registrationPa
     };
     input.addEventListener("change", edited);
     input.addEventListener("input", edited);
-    slot.appendChild(input);
   }
 
   inspector.widget("r6-p14", {
@@ -243,7 +278,6 @@ export function installForm(inspector: Inspector, resolve: typeof registrationPa
           const fresh = form();
           if (!fresh || fresh.password.question_id !== parts.password.question_id || fresh.confirm.question_id !== parts.confirm.question_id) return;
           const length = Number(value);
-          if (!Number.isInteger(length) || length < 1 || length > 64) return;
           const password = fresh.password.props!.dyn.hidden_typing, confirm = fresh.confirm.props!.dyn.hidden_typing;
           if (length === 1 && initial === undefined) delete password.min_length;
           else password.min_length = length;

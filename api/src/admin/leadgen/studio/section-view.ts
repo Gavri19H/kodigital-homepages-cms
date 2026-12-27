@@ -202,9 +202,8 @@ ${studioPanel} :is([data-studio-colour],[data-look-control=colour]):has(output:n
 ${studioPanel} :is([data-studio-colour],[data-look-control=colour]) output{order:3;flex-basis:100%}
 ${studioPanel} :is([data-studio-colour],[data-look-control=colour]) output:empty{display:none}
 ${sectionPanel} [data-insp-group$="/colours"] table{width:100%;table-layout:fixed;border-collapse:collapse}
-${sectionPanel} [data-insp-group$="/colours"] :is(td,th){padding:3px 0;text-align:left;font:400 11.5px/1.45 var(--insp-font);border-bottom:1px solid #EEF1F6}
+${sectionPanel} [data-insp-group$="/colours"] :is(td,th){padding:3px 0;text-align:left;font:400 11.5px/1.45 var(--insp-font)}
 ${sectionPanel} [data-insp-group$="/colours"] th:first-child{width:38%}
-${sectionPanel} [data-insp-group$="/colours"] thead th{font-size:9.5px;font-weight:700;text-transform:uppercase}
 ${studioPanel} :is([data-studio-explanation],[data-studio-blank],[data-insp-drawing]){display:none!important}
 ${studioPanel} [data-insp-form=joined]>[data-insp-list]{display:none}
 ${studioPanel} [data-insp-form=list]{display:block;min-width:0}
@@ -271,7 +270,8 @@ ${studioPanel} .lg-choice-list{gap:var(--item-gap);margin-bottom:0}
 ${studioPanel} .lg-choice-row{padding-bottom:3px}
 ${studioPanel} table{border-collapse:collapse}
 ${studioPanel} table :is(th,td){border-bottom:1px solid #EEF1F6}
-${studioPanel} table th{text-align:left;font:700 9.5px/1.45 var(--insp-font);text-transform:uppercase;color:#6B7486}
+${studioPanel} table th{text-align:left}
+${studioPanel} table tbody th{font:700 9.5px/1.45 var(--insp-font);text-transform:uppercase;color:#6B7486}
 ${studioPanel} select:has(+[data-choice-bar]),${studioPanel} [data-choice-bar][hidden],${studioPanel} [data-insp-look-held][hidden]{display:none!important}
 ${studioPanel} [data-insp-form=joined]>button[aria-pressed=true],${studioPanel} [data-insp-form=joined]>button[aria-pressed=true] *{background-color:#1B3A5C!important;color:#fff!important}
 ${studioPanel} [data-insp-form=joined]>button+button{border-left:1px solid #EEF1F6}
@@ -407,8 +407,7 @@ ${studioPanel} [data-insp-control$="/plans-shown"] [data-plan-add]{margin-top:4p
 ${studioPanel} [data-plan-add]>button:disabled{display:none}
 ${studioPanel} [data-insp-tab=Timing] ol:has(>li[draggable]){padding:0;margin:3px 0}
 ${studioPanel} [data-insp-tab=Timing] li[draggable]>button{width:auto;min-width:0;margin:0}
-${studioPanel} :is(thead,thead tr,thead th){background:white!important;color:#6B7486!important}
-${studioPanel} thead th{font:700 9.5px/1.45 var(--insp-font)!important}
+${studioPanel} :is(thead,thead tr,thead th){background:white!important}
 ${studioPanel} :is(.form-label,legend):not(:has(>input[type=checkbox])){color:#6B7486}
 ${studioPanel} :is(.studio-add-condition-btn,[data-rules-add-condition],[data-rules-add-row],[data-reqcond-add-row],[data-continuecond-add-row],[data-grid-add-question]){
  background:white!important;color:#1B3A5C!important;border:1px solid #E4E8EF!important;border-radius:7px!important;padding:5px 12px!important;font:600 11.5px/1.45 var(--insp-font)!important}
