@@ -466,7 +466,7 @@ ${SHARED_WORDS}
     if (!mine.isNew) { return patch(mine, now); }
     var body = JSON.stringify(now), first = mine.first;
     return ask('POST', listUrl(), Object.assign({ public_id: mine.id }, now)).then(function (res) {
-      if (!res.saved) { 
+      if (!res.saved) {
         // Two unlike unsure tries: nobody knows which is stored, so the last one always goes after it.
         if (!res.refused) { mine.first = first && first !== body ? '*' : body; }
         // The id is taken elsewhere: nothing was stored, the next try goes with a new one.
