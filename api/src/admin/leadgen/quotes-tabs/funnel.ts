@@ -6843,7 +6843,7 @@ ${inspectorHost ? DELETE_FUNNEL_SCRIPT : `  function deleteFunnel(pub) {
       Object.keys(fields).forEach(function (key) {
         if (fields[key] !== opened.fields[key]${inspectorHost ? " || unsure[key]" : ""}) { changes[key] = fields[key]; }
       });
-      var variantChanged = Object.keys(changes).length > 0;
+      changes = fields; var variantChanged = true;
       if (!variantChanged && !pixelChanged && !botChanged && !priorChanged) { closeFunnelSettings(); return; }
       opened.writing = true;
       body.setAttribute('inert', '');
