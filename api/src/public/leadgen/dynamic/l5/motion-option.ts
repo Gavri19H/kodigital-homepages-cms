@@ -53,6 +53,7 @@ function readPartMotion(value: unknown, issues: DynIssue[], node?: Record<string
       issues.push({ path, code: "unknown_motion_setting", message: "Choose Enter, Starts, Delay or Loop for this part." });
     }
   }
+  if (motion.enter && motion.loop) delete motion.loop;
   return issues.length === 0 && Object.keys(motion).length > 0 ? motion : undefined;
 }
 
