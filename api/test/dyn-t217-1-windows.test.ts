@@ -62,6 +62,7 @@ async function rowThreeOther(s: Spring, picture = ""): Promise<string[]> {
     if (!JSON.stringify(now.connectors).includes(ENDING)) wrong.push(`press ${n}: the field's value is gone`);
     wrong.push(...(await refused(p, "Save", before)).map(f => `press ${n}: ${f.rule}: ${f.says}`));
     if (picture) await shoot(p, `${picture}-${n}`);
+    if (put?.status === 200) break; // it went over the other window: nothing is left to press a second time
   }
   return [...wrong, ...versions(here)];
 }
