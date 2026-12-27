@@ -298,7 +298,7 @@ export const ELEMENT_SCRIPT = String.raw`
     }
     if (tools && select.elSynced !== select.value) { select.elSynced = select.value; tools.sync(); }
     var spot = q(select.parentNode, '[data-el-spot]'), root = byId('lg-quote-editor');
-    var role = select.value || select.getAttribute('data-el-follows') || '';
+    var picked = select.options[select.selectedIndex], role = select.value && !(picked && picked.hasAttribute('data-insp-absent')) ? select.value : select.getAttribute('data-el-follows') || select.value || '';
     var own = /^own_[0-9a-f]{6}$/i.test(role) ? '#' + role.slice(4) : role && root && root.roleColour ? root.roleColour(role) : '';
     if (spot && spot.getAttribute('data-el-spot') !== own) { spot.setAttribute('data-el-spot', own); spot.style.background = own; }
     // The picker starts from the colour that is on; setting it stores nothing.
@@ -363,7 +363,7 @@ export const ELEMENT_SCRIPT = String.raw`
   function elementRefused(body) {
     var refused = ((body && body.problems) || []).filter(function (problem) { return problem && problem.severity === 'error' && problem.path; })[0];
     if (!refused) { return ''; }
-    var panel = elPanel(), path = String(refused.path).replace(/^frame\./, ''), leaf = path.split('.').pop().replace(/\[\d+\]$/, ''), row = path.match(/^([a-z_.]+)\[(\d+)\]/), el = q(panel, '[data-frame-key="' + path + '"]');
+    var panel = elPanel(), path = String(refused.path).replace(/^frame\./, '').replace(/^header\.cta$/, 'header.cta.tel'), leaf = path.split('.').pop().replace(/\[\d+\]$/, ''), row = path.match(/^([a-z_.]+)\[(\d+)\]/), el = q(panel, '[data-frame-key="' + path + '"]');
     if (!el && row) {
       var list = q(panel, '[data-tplbox-list="' + row[1] + '"],[data-frame-list="' + row[1] + '"]');
       var at = list && elSent(toArray(list.children), Number(row[2]));

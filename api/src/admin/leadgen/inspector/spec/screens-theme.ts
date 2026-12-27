@@ -2604,7 +2604,11 @@ function headerProgressClientScript(): string {
           if (value === undefined && binding.path === 'header.brand_name_mode') {
             value = read(effective, 'header.brand_name') === undefined ? 'none' : 'show';
           }
-          if (value == null) return;
+          if (value == null) {
+            var template = row.closest('[data-progress-place]') && row.querySelector('[data-insp-option="Follow the template"]');
+            if (template) template.setAttribute('aria-pressed', 'true');
+            return;
+          }
           if (binding.valueMap) {
             var choice = binding.valueMap.find(function (item) { return item.stored === value; });
             var ownLook = state.unmatched.indexOf(row.getAttribute('data-insp-control')) !== -1; // none of the options
