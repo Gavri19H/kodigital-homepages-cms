@@ -250,7 +250,11 @@ export const ROWS_KEYS = String.raw`
   function sendKey(url, value) {
     return saveFetch(url, {
       method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ value: value })
-    }).then(ended, function () { return 'unsure'; });
+    }).then(function (response) {
+      // The vault answers a stored or removed key with an empty 204; any other good answer proves nothing.
+      if (!response.ok || response.status === 204) return ended(response);
+      return response.json().then(function () { return 'saved'; });
+    }).catch(function () { return 'unsure'; });
   }
   function putKey(id, name, value) {
     var keys = freshKeys.get(id);
@@ -676,7 +680,7 @@ export const ROWS_EDIT = String.raw`
       if (!facebook) {
         var method = field(request, 'Method', 'method', 'select', web.method, [['GET', 'GET'], ['POST', 'POST'], ['PUT', 'PUT']], true);
         var body = field(request, 'Body type', 'body', 'select', web.body,
-          [['json', 'JSON'], ['query', 'In address'], ['form', 'Form']], true);
+          [['json', 'JSON'], ['query', 'Address parameters'], ['form', 'Form']], true);
         readers.push(function () { web.method = method.value; web.body = body.value; });
       }
       var headers = headerRows(request, web.headers, new Set(keyFields.map(function (key) { return key.name; })), keys.addKey);
