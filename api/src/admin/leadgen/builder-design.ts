@@ -1152,8 +1152,8 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder] #lg-quote-editor .l11-rows>[data-l11-list]>thead>tr>:nth-child(n+2){width:25%}
 @media(max-width:640px){[data-builder] #lg-quote-editor .l11-rows>[data-l11-list]>thead>tr>:nth-child(n+2){width:108px}[data-builder] #lg-quote-editor .l11-rows>[data-l11-list]>thead>tr>:nth-child(3){width:98px}}
 [data-builder] #lg-quote-editor .l11-rows>[data-l11-list]>tbody>tr:first-child{cursor:pointer}
-[data-builder] #lg-quote-editor .l11-rows>[data-l11-list] [data-l11-edit]{display:block;max-width:100%;min-height:0;margin:0;padding:0;border:0;border-radius:3px;background:none;color:inherit;font:inherit;text-align:left}
-[data-builder] #lg-quote-editor .l11-rows>[data-l11-list] [data-l11-edit]:hover{box-shadow:none}
+[data-builder] #lg-quote-editor .l11-rows>[data-l11-list] [data-l11-edit][aria-expanded]{display:block;max-width:100%;min-height:0;margin:0;padding:0;border:0;border-radius:3px;background:none;color:inherit;font:inherit;text-align:left}
+[data-builder] #lg-quote-editor .l11-rows>[data-l11-list] [data-l11-edit][aria-expanded]:hover{box-shadow:none}
 [data-builder] #lg-quote-editor .l11-rows [data-l11-name]{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 [data-builder] #lg-quote-editor .l11-rows>[data-l11-list] [data-l11-edit][aria-expanded=true] [data-l11-name]{white-space:normal;overflow-wrap:anywhere}
 [data-builder] #lg-quote-editor .l11-rows .is-on{color:#1F8A5B}
@@ -1212,7 +1212,7 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder] #lg-quote-editor .l11-rows [data-l11-editor-status]{margin:10px 0 0;color:#A3302A}
 [data-builder] #lg-quote-editor .l11-rows [data-l11-foot]{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:6px 8px;padding:8px 12px}
 [data-builder] #lg-quote-editor .lg-qpanel[data-fo-hosting=scr-connections] [data-l11-foot]{padding-inline:0}
-[data-builder] #lg-quote-editor .l11-rows [data-l11-foot]>[data-l11-add]{margin:0 auto 0 -5px}
+[data-builder] #lg-quote-editor .l11-rows [data-l11-foot]>[data-l11-add]{margin:0 auto 0 -6px}
 [data-builder] #lg-quote-editor .l11-rows [data-l11-foot]>[data-l11-status]{flex:0 1 auto;margin:0;color:var(--a-muted)}
 [data-builder] #lg-quote-editor .l11-rows [data-l11-foot]>[data-l11-status].is-bad,
 [data-builder] #lg-quote-editor [data-insp-host-status] [data-l11-refused]{color:#C0392B;font:600 11.5px/1.45 var(--a-font)}

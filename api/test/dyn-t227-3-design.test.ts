@@ -20,7 +20,9 @@ async function plus(p: Page) { await p.locator("[data-l11-add]").filter({ visibl
 const marks = (p: Page) => js(p, `(() => { document.querySelectorAll("[data-t227-name]").forEach(e => e.removeAttribute("data-t227-name")); for (const e of document.querySelectorAll('${PANEL} *')) if (e.children.length === 0 && (/^(Spring|Pine|Fern|Moss|Adler|Loom|Oak|Post|Rose|Shop|Start|Red|Blue|W{60})$/.test(e.textContent.trim()) || /^[\\u25B8\\u25BE]$/.test(e.textContent.trim()))) e.setAttribute("data-t227-name", ""); })()`);
 const arrowCry = (f: { rule: string; says: string }) => f.rule === "Look" && /6B7688|107, 118, 136/i.test(f.says);
 async function measure(p: Page, region: Region): Promise<string[]> {
-  await marks(p); const found = [...await judge(p, region), ...twice(await labels(p, region.root)), ...await judge(p, TABBAR)].filter(f => !arrowCry(f)).map(f => `${f.rule}: ${f.says}`);
+  // The shared check takes the arrow at the end of a row for the start of the column State; State's own edge is read in the loop.
+  const arrows = await js<(Arrow | null)[]>(p, `T227.arrows("connections")`), ofArrow = (says: string) => { const at = /^head STATE at [\d.]+, column at ([\d.]+)/i.exec(says); return !!at && arrows.some(a => a && Math.abs(a.left - Number(at[1])) <= 1); };
+  await marks(p); const found = [...await judge(p, region), ...twice(await labels(p, region.root)), ...await judge(p, TABBAR)].filter(f => !arrowCry(f) && !ofArrow(f.says)).map(f => `${f.rule}: ${f.says}`);
   const said = await js<string[]>(p, `T227.q(".lg-editor-head :is(button, a, [role=button], summary)").map(e => [e.innerText, e.getAttribute("aria-label"), e.title].filter(Boolean).join(" "))`);
   for (const name of [/Back|‹/i, /Preview|▶/i, /Publish/i, /\bSave\b/i]) if (!said.some(t => name.test(t))) found.push(`Funnel editor: no ${name} on top: ${JSON.stringify(said)}`);
   if (await js<number>(p, "document.documentElement.scrollWidth - innerWidth") > 1) found.push("Phone and computer: the page scrolls sideways");

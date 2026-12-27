@@ -206,11 +206,13 @@ export const INLINE_PLAN = String.raw`
     cell.colSpan = row.children.length;
     cell.appendChild(dialog);
   }
+  // Where the rows begin, one pixel up: a row's upper line then lies under the heads' own, never beside it.
+  function headEnd() { return grid.tHead.getBoundingClientRect().height - 1; }
   function revealMoment(moment, connectorId) {
     var row = grid.querySelector('[data-l11-moment="' + moment + '"]');
     if (!row || row.hidden) return;
     var bounds = wrapper.getBoundingClientRect();
-    var top = bounds.top + grid.tHead.offsetHeight;
+    var top = bounds.top + headEnd();
     var rect = row.getBoundingClientRect();
     if (rect.top < top || rect.bottom > bounds.bottom) wrapper.scrollTop += rect.top - top;
     var column = row.querySelector('[data-l11-connector="' + connectorId + '"]');
@@ -218,9 +220,9 @@ export const INLINE_PLAN = String.raw`
   }
   function revealEditor() {
     wrapper.scrollLeft = 0;
-    var space = wrapper.clientHeight - grid.tHead.offsetHeight - dialog.offsetHeight;
+    var space = wrapper.clientHeight - headEnd() - dialog.offsetHeight;
     var context = Math.max(0, Math.min(space, dialog.closest('tr').previousElementSibling.offsetHeight));
-    wrapper.scrollTop += dialog.getBoundingClientRect().top - wrapper.getBoundingClientRect().top - grid.tHead.offsetHeight - context;
+    wrapper.scrollTop += dialog.getBoundingClientRect().top - wrapper.getBoundingClientRect().top - headEnd() - context;
     var first = dialog.querySelector('input[name=event],select[name=action]');
     first.focus({ preventScroll: true });
   }
