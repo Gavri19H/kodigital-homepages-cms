@@ -16,7 +16,7 @@ beforeEach(async () => { await page?.context().close().catch(() => {}); page = a
 const open = async () => { await t.connectors(page, q); await edit(page, "Post"); await unfold(page, "Test"); await page.waitForTimeout(700); };
 /** The rows of the sends table: cell text, or, on a phone, with the label that is drawn before it. */
 const sends = () => page.evaluate(() => {
-  const d = (globalThis as any).document, w = globalThis as any, table = [...d.querySelectorAll("table")].find((x: any) => /Last 50 sends/.test(x.textContent) && x.checkVisibility());
+  const d = (globalThis as any).document, w = globalThis as any, table = [...d.querySelectorAll("[data-l11-send-log]")].filter((x: any) => /Last 50 sends/.test(x.innerText)).map((x: any) => x.querySelector("table")).find((x: any) => x?.checkVisibility());
   if (!table) return null;
   const heads = [...table.querySelectorAll("thead th")].filter((x: any) => x.checkVisibility() && x.getBoundingClientRect().width > 2 && x.getBoundingClientRect().height > 2).map((x: any) => x.textContent.trim());
   const rows = [...table.querySelectorAll("tbody tr")].map((r: any) => [...r.children].map((c: any) => { const b = c.getBoundingClientRect(), before = w.getComputedStyle(c, "::before").content; return { label: /^"/.test(before) ? before.slice(1, -1) : "", text: c.innerText.replace(/\s+/g, " ").trim(), shown: c.checkVisibility() && b.width > 1, left: b.left, right: b.right, fits: c.scrollWidth <= c.clientWidth + 1 }; }));
