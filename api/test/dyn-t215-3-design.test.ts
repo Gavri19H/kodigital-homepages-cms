@@ -132,19 +132,40 @@ function check(o) {
   rings(o, f);
   return out;
 }
+/** What the two faults about room are measured by, printed before and after they are put in. No rule reads it. */
+function room(what, o) {
+  const css = e => getComputedStyle(e), n = r => px(r.left) + " to " + px(r.right) + " by " + px(r.top) + " to " + px(r.bottom), tag = e => e.tagName.toLowerCase() + (e.getAttribute("role") ? "[" + e.getAttribute("role") + "]" : "");
+  if (what === "edge") { const e = ctl("Close"); if (!e) return "no Close"; const s = css(e); return "Close " + n(e.getBoundingClientRect()) + ", " + s.position + " left " + s.left + " right " + s.right + ", transition " + s.transitionProperty + " " + s.transitionDuration + "; overlay " + n(dlg.getBoundingClientRect()); }
+  const e = lineAt(o)[0]; if (!e) return "no line";
+  const b = groundAt(e), g = b.getBoundingClientRect(), dark = ground(dlg), s = css(e);
+  const near = [...dlg.querySelectorAll("*")].filter(x => seen(x) && !x.contains(b) && !b.contains(x) && (own(x) || hex(css(x).backgroundColor) && hex(css(x).backgroundColor) !== dark)).map(x => x.getBoundingClientRect()), mid = (g.top + g.bottom) / 2;
+  const up = near.filter(r => (r.top + r.bottom) / 2 < mid).map(r => g.top - r.bottom), down = near.filter(r => (r.top + r.bottom) / 2 > mid).map(r => r.top - g.bottom);
+  return "letters " + n(range(e).getBoundingClientRect()) + "; line " + tag(e) + " " + n(e.getBoundingClientRect()) + " padding " + s.padding + " margin " + s.margin + " own ground " + s.backgroundColor + "; white box " + (b === e ? "the line itself" : tag(b) + " padding " + css(b).padding) + " " + n(g) + "; box to the bar " + (up.length ? px(Math.min(...up)) : "?") + ", box to the pages " + (down.length ? px(Math.min(...down)) : "?");
+}
 /** The faults that are put in; each leaves its way back in window.__undo. */
 function plant(what, o) {
   const css = (e, t) => { if (!e) return false; const was = e.getAttribute("style"); e.style.cssText += ";" + t; window.__undo = () => was === null ? e.removeAttribute("style") : e.setAttribute("style", was); return true; };
   const add = (at, e) => { if (!at) return false; at.after(e); window.__undo = () => e.remove(); return true; };
   const el = (tag, t, c = "") => { const e = document.createElement(tag); e.textContent = t; e.style.cssText = c; return e; };
   const re = ctl("Replay"), ln = lineAt(o)[0];
+  // On the property that really places it: a thing with a place of its own hangs on its right, any other is moved from where it stands.
+  const toEdge = e => {
+    if (!e) return false; const s = getComputedStyle(e), by = Math.ceil(dlg.getBoundingClientRect().right - e.getBoundingClientRect().right);
+    return css(e, "transition:none !important;" + (/absolute|fixed/.test(s.position) ? "left:auto !important;right:" + (parseFloat(s.right) - by) + "px !important" : "position:relative !important;right:auto !important;left:" + ((parseFloat(s.left) || 0) + by) + "px !important"));
+  };
+  // The room is taken from the line and from every box up to the white one it stands on.
+  const tight = e => {
+    if (!e) return false; const l = [], end = groundAt(e); for (let x = e; x; x = x.parentElement) { l.push([x, x.getAttribute("style")]); if (x === end) break; }
+    for (const [x] of l) x.style.cssText += ";transition:none !important;display:block !important;line-height:1 !important;min-height:0 !important;padding:0 !important;margin:0 !important;height:" + (x === e ? "11px" : "auto") + " !important";
+    window.__undo = () => { for (const [x, was] of l) if (was === null) x.removeAttribute("style"); else x.setAttribute("style", was); }; return true;
+  };
   return ({ twice: () => add(re, re?.cloneNode(true)), wordy: () => add(re, el("span", o.wordy)), extra: () => add(re, el("button", "Reload")), size: () => css(ctl("Phone"), "font-size:14px !important"),
     dark: () => css(ctl("Desktop"), "background:#26304a !important"), inside: () => css(re, "padding:9px 20px !important"), part: () => add(re, el("span", "Gift")), down: () => css(re, "position:relative;top:2000px"),
-    over: () => css(re, "position:relative;left:-30px"), edge: () => css(ctl("Close"), "position:relative;left:" + Math.ceil(dlg.getBoundingClientRect().right - ctl("Close").getBoundingClientRect().right) + "px"), hole: () => css(re, "margin-left:60px !important"), ring: () => css(re, "outline:none !important;box-shadow:none !important"),
+    over: () => css(re, "position:relative;left:-30px"), edge: () => toEdge(ctl("Close")), hole: () => css(re, "margin-left:60px !important"), ring: () => css(re, "outline:none !important;box-shadow:none !important"),
     nameCut: () => css(nameAt(o), "display:inline-block;width:20px;overflow:hidden"), nameShort: () => css(nameAt(o), "display:inline-block;flex:none;width:40px;overflow:hidden"),
     title: () => { const e = nameAt(o)?.closest("[title]"); if (!e) return false; const t = e.title; e.title = "W"; window.__undo = () => e.title = t; return true; },
     lineOnce: () => add(ln, el("div", o.line)), lineBack: () => add(re, el("div", o.line, "color:#c0392b")), lineBlack: () => css(ln, "color:#1a1f36 !important"), lineGround: () => css(ln, "background:#1a1f36 !important"),
-    lineRows: () => css(ln, "display:block;width:70px !important"), lineTight: () => css(ln, "display:block;line-height:1 !important;height:11px !important;min-height:0 !important;padding:0 !important;margin:0 !important;background:#fff") }[what] || (() => false))();
+    lineRows: () => css(ln, "display:block;width:70px !important"), lineTight: () => tight(ln) }[what] || (() => false))();
 }
 `;
 const run = (p, call: string, o: object) => p.evaluate(`(() => { const PC = "${PC}"; ${LIB}; const o = ${JSON.stringify(o)}; return ${call}; })()`);
@@ -306,9 +327,10 @@ function screens(width: number) {
     for (const [rule, key, what] of list) {
       const bad = res.bad[rule] ??= [];
       try {
-        const before = (await check()).map(f => f.says);
+        const before = (await check()).map(f => f.says), sizes = old && /^(edge|lineTight)$/.test(key) ? () => run(me.p, `room(${JSON.stringify(key)}, o)`, opt(screen)) : null, was = await sizes?.();
         const put = !old ? await plantUsed(screen, key) : key[0] === "@" ? await inPage[key][0]() : await run(me.p, `plant(${JSON.stringify(key)}, o)`, opt(screen));
         if (!put) { bad.push(`fault not put in: ${what}`); continue; }
+        if (sizes) { await me.p.evaluate("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(1))))"); used(`${screen} ${width}: ${what} | before: ${was} | after: ${await sizes()}`); }
         const red = (await check()).find(f => f.rule === rule && !before.includes(f.says));
         if (old && key[0] === "@") await inPage[key][1](); else if (!old && key === "Canvas") await canvas().contentFrame().locator("#t215x").evaluate(e => e.remove()); else await undo();
         if (red) { res.breaks++; noteBreak(rule, `${screen} ${width}: ${what}`, red.says); } else bad.push(`UNNOTICED fault: ${what}`);
