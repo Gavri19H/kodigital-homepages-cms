@@ -1522,7 +1522,15 @@ export const module: StudioModule = {
         step.to = index + (action === 'up' ? -1 : 1);
         if (step.to < 0 || step.to >= pages.length) return;
       } else if (action === 'delete') {
-        if (pages.length === 1 || !window.confirm('Delete “' + heading.textContent + '” from this funnel version?')) return;
+        if (pages.length === 1) return;
+        window.__studio.messages.confirmStep({ title: 'Delete “' + heading.textContent + '”?', body: 'Only from this version of the funnel.',
+          confirm: 'Delete', cancel: 'Cancel' }).then(function (yes) {
+          // The screens may have been read again while the question stood.
+          if (!yes || screenWrite || selectedPageId !== pages[index].page_id || selectedPageIndex() !== index || screenContext.active_variant_pages.length === 1) return;
+          selectedScreen().querySelector('[data-outline-row="screen"]').focus();
+          saveScreenStep(screenContext, step, 'edit');
+        });
+        return;
       } else if (action !== 'duplicate') return;
       heading.focus();
       saveScreenStep(screenContext, step, 'edit');

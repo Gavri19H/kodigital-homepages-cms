@@ -1,5 +1,6 @@
 import { listScript, listStyles } from "./builder-list";
 import { builderContent, builderStyles, editorFontFaces } from "./builder-design";
+import { messagesScript } from "./studio/messages";
 // LeadGen admin UI shell routes (contract 01 §5 / 03 §9).
 //
 // Registered on `leadgenUi` and mounted from src/admin/router.ts right next
@@ -260,7 +261,7 @@ export function leadgenPageShell(options: {
     conversionsUiEnabled: options.conversionsUiEnabled,
     content: options.builder ? `<div data-builder>${builderContent(options.content)}</div>` : options.content,
     styles: LEADGEN_STYLES + (options.styles ?? "") + (options.builder ? builderStyles : "") + (list ? listStyles : ""),
-    scripts: LG_WINDOW_FOCUS_SCRIPT + LG_CLIP_REVEAL_SCRIPT + (list ? listScript : "") + (options.scripts ?? ""),
+    scripts: (options.builder ? messagesScript : "") + LG_WINDOW_FOCUS_SCRIPT + LG_CLIP_REVEAL_SCRIPT + (list ? listScript : "") + (options.scripts ?? ""),
   });
 }
 
@@ -286,7 +287,7 @@ export function leadgenStandalonePageShell(options: {
     title: "LeadGen",
     content: options.builder ? `<div data-builder>${builderContent(options.content)}</div>` : options.content,
     styles: LEADGEN_STYLES + (options.styles ?? "") + (options.builder ? editorFontFaces + builderStyles : ""),
-    scripts: LG_WINDOW_FOCUS_SCRIPT + LG_CLIP_REVEAL_SCRIPT + (options.scripts ?? ""),
+    scripts: (options.builder ? messagesScript : "") + LG_WINDOW_FOCUS_SCRIPT + LG_CLIP_REVEAL_SCRIPT + (options.scripts ?? ""),
   });
 }
 

@@ -595,17 +595,20 @@ export function studioRecordsScript(): string {
       }
       return send(false).then(function (reply) {
         if (reply.body.today) return today();
-        if (!window.confirm('Use this look for every ' + press.name + ' in ' + (row.funnel_name || row.public_id) + '? Parts that set their own look keep it.')) return;
-        press.say('Saving…');
-        return send(true).then(function (stored) {
-          if (stored.body.today) return today();
-          // The part gave its look up: open the stored section again, on this part and tab, as a section Save does.
-          var here = new URL(window.location.href);
-          here.searchParams.set('q', press.id);
-          here.searchParams.set('tab', 'style');
-          // Not href: with a # in the address and nothing else new, that would not load the page again.
-          window.history.replaceState(null, '', here.href);
-          window.location.reload();
+        return window.__studio.messages.confirmStep({ title: 'Use this look for every ' + press.name + ' in ' + (row.funnel_name || row.public_id) + '?',
+          body: 'Parts with their own look keep it.', confirm: 'Use', cancel: 'Cancel' }).then(function (yes) {
+          if (!yes) return;
+          press.say('Saving…');
+          return send(true).then(function (stored) {
+            if (stored.body.today) return today();
+            // The part gave its look up: open the stored section again, on this part and tab, as a section Save does.
+            var here = new URL(window.location.href);
+            here.searchParams.set('q', press.id);
+            here.searchParams.set('tab', 'style');
+            // Not href: with a # in the address and nothing else new, that would not load the page again.
+            window.history.replaceState(null, '', here.href);
+            window.location.reload();
+          });
         });
       });
     }).catch(function (error) { press.say(error.message || String(error), true); });
@@ -1660,23 +1663,25 @@ export function studioRecordsScript(): string {
       });
       if (today !== true && inspector.pressFunnelLook({ entry: ctx.controlId.split('/')[0], id: node.question_id, look: shown,
         name: look.name, say: function (text, refused) { lookNote(ctx, text, refused); } }, function () { pressDefault(ctx, true); })) return;
-      if (!window.confirm('Use this look for every ' + look.name + ' in this funnel? ' +
-        (values.card_defaults && values.card_defaults.radius !== undefined ? 'This also replaces an exact card corner set for this funnel. ' : '') +
-        'Parts that set their own look keep it.')) return;
-      // Each full-theme PUT starts from the last acknowledged record, even on rapid clicks.
-      promotions = promotions.then(function () { return funnelTheme.read(); }).then(function (record) {
-        if (!record) throw new Error(funnelTheme.why);
-        // S0 row 896: on a saved theme the default stands beside theme_id as this funnel's own; the saved theme, which
-        // other funnels share, is never written. A saved theme deleted since is no saved theme.
-        if (own(record, 'theme_id')) return keepBesideSavedTheme(look, values, record);
-        var next = JSON.parse(JSON.stringify(record));
-        var paths = putDefaults(next, look, values);
-        return Promise.resolve(funnelTheme.write(next, paths)).then(function () {
-          if (paths.length) inspector.records('funnel-theme', funnelTheme);
-        });
-      }).then(function () {
-        lookMessage('Saved as the funnel default.');
-      }, lookFailure);
+      window.__studio.messages.confirmStep({ title: 'Use this look for every ' + look.name + ' in this funnel?',
+        body: values.card_defaults && values.card_defaults.radius !== undefined ? 'Custom looks stay. Exact card corners go.' : 'Parts with their own look keep it.',
+        confirm: 'Use', cancel: 'Cancel' }).then(function (yes) {
+        if (!yes) return;
+        // Each full-theme PUT starts from the last acknowledged record, even on rapid clicks.
+        promotions = promotions.then(function () { return funnelTheme.read(); }).then(function (record) {
+          if (!record) throw new Error(funnelTheme.why);
+          // S0 row 896: on a saved theme the default stands beside theme_id as this funnel's own; the saved theme, which
+          // other funnels share, is never written. A saved theme deleted since is no saved theme.
+          if (own(record, 'theme_id')) return keepBesideSavedTheme(look, values, record);
+          var next = JSON.parse(JSON.stringify(record));
+          var paths = putDefaults(next, look, values);
+          return Promise.resolve(funnelTheme.write(next, paths)).then(function () {
+            if (paths.length) inspector.records('funnel-theme', funnelTheme);
+          });
+        }).then(function () {
+          lookMessage('Saved as the funnel default.');
+        }, lookFailure);
+      });
     });
   }
   registerSavedTheme();
