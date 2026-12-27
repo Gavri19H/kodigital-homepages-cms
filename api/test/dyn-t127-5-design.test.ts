@@ -44,7 +44,7 @@ const BREAKS = (root: string): [Rule, string, string][] => [
   ["Look", "a button in orange", put_(root, "<button type='button' style='background:#ff8800;color:#fff;border-radius:7px'>Go</button>")], ["Phone and computer", "a sheet over the words", put_(root, "<div style='position:fixed;inset:0;z-index:2147483647;background:#fff'>Sheet</div>")],
 ];
 /** The person's own names, alone or with their count ("Step 3 0 screens"), are no labels. */
-const ownName = (says: string) => { const t = says.match(/^(?:label of \d+ words|a hint on \d+ lines|a paragraph of \d+ words): (.+)$/)?.[1]; return !!t && (/^(Step \d+|Start|Finish)( ·)? \d+ screens?$/.test(t) || [LONG_NAME, LONG_STEP].some(n => t.startsWith(n.slice(0, 38)))); };
+const ownName = (says: string) => { const t = says.match(/^(?:label of \d+ words|a hint on \d+ lines|a paragraph of \d+ words): (.+)$/)?.[1]; return !!t && (/^(Step \d+|Start|Finish)( ·)? \d+ screens?$/.test(t) || / · \d+ funnels? · \d+ versions?$/.test(t) /* a saved template's row: its name on one line, its three buttons under it */ || [LONG_NAME, LONG_STEP].some(n => t.startsWith(n.slice(0, 38)))); };
 interface Seen { found: Partial<Record<Rule, string[]>>; blind: string[] }
 const kept = new Map<string, Promise<Seen>>(), worlds: World[] = [];
 async function look(s: Screen, width: number): Promise<Seen> {

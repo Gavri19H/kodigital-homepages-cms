@@ -140,7 +140,7 @@ export async function walk(w: World, place: string, only: "settings" | "items" |
   const tabs = place.startsWith("Layout") ? await tabsOf(page) : []; for (const tab of tabs.length ? tabs : [""]) { if (tab) { await openTab(page, tab); for (const c of await scan(page)) fresh.add(c.sig); }
   if (only === "items") for (const c of await look()) if (c.kind === "switch" && !c.on && /show|strip|bar/i.test(c.name)) { met.add(c.sig); await press(w, c); await page.waitForTimeout(200); }
   const here = await look(); for (const c of here) if (only !== "all" && adds(c) === (only === "settings")) met.add(c.sig);
-  for (const c of here) { if (met.has(c.sig)) continue; await use(c, 0); if (first && out.some(f => Object.keys(f.paths).length)) { first = false; if (out.length < 4) { met.delete(out[0]!.name); out[0]!.paths = Object.fromEntries(Object.entries(out[0]!.paths).filter(([, v]) => v.length > 1)); } } }
+  for (let round = 0, now = here; round < 4 && now.length; round++, now = await look()) for (const c of now) { if (met.has(c.sig) || only === "settings" && adds(c)) continue; await use(c, 0); if (first && out.some(f => Object.keys(f.paths).length)) { first = false; if (out.length < 4) { met.delete(out[0]!.name); out[0]!.paths = Object.fromEntries(Object.entries(out[0]!.paths).filter(([, v]) => v.length > 1)); } } } // what stood too deep comes in the next round
   }
   note((only === "items" ? "items " : "") + place, page, out); const odd = out.filter(f => f.refused || f.error); if (odd.length) process.stdout.write(`[walk] ${place}: ${odd.map(f => `${f.name}: ${(f.error ?? f.refused ?? "").slice(0, 200)}`).join(" || ").slice(0, 1500)}\n`); return out;
 }

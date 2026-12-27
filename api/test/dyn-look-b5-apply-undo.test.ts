@@ -586,7 +586,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     expect.soft(seen.logo!.left, "the logo goes from the right to the left").toBeLessThan(ownSeen.logo!.left);
     expect.soft(seen.logo!.height, "from large to small").toBeLessThan(ownSeen.logo!.height);
     expect.soft(seen.bar!.height, "from thick to thin").toBeLessThan(ownSeen.bar!.height);
-    expect.soft(await shows(), "and the panel, loaded again").toEqual(["Left", "Small", "Thin+Follow the template"]); // no value of its own: the template's, and that it follows it
+    expect.soft(await shows(), "and the panel, loaded again").toEqual(["Left", "Small", "Follow the template"]); // T127: one choice on; no value of its own
     await undo.click(); // still in the page that applied it
     await expect.poll(row, { timeout: 8_000 }).toEqual(own);
     expect(await drawn(), "the page as before").toBe(ownPage);
