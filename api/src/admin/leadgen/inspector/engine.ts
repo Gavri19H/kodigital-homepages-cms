@@ -2187,6 +2187,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
           if (!note.error) taken[name] = note.number;
           return saveOwner(name, note, report);
         }).catch(function (error) {
+          if (error && error.unconfirmed) report.unconfirmed = true;
           report.failed.push({ owner: name, message: String(error && error.message || error) });
         }).then(function () { waiting = waiting.filter(function (item) { return item.name !== name || turns.indexOf(item) === -1; }); });
       });

@@ -458,14 +458,19 @@ export function studioRecordsScript(): string {
         error.body = body;
         throw error;
       });
-      // Reads need a record. A write can acknowledge the submitted record
-      // with no body, including an empty 200 or 201.
+      // A section save needs JSON from the other owners unless the server
+      // explicitly acknowledges the write with No Content.
       var result = options ? reply.text().then(function (text) {
+        if (inspector.studio && reply.status !== 204 && !text.trim()) throw new Error(couldNotLoad);
         return text.trim() ? JSON.parse(text) : null;
       }) : reply.json();
       return result.then(function (body) {
         return { body: body, etag: reply.headers.get('ETag') };
       });
+    }).catch(function (error) {
+      // Local refusals never reach this boundary. Only a 4xx gives a definite refusal here.
+      if (error && !(error.status >= 400 && error.status < 500)) error.unconfirmed = true;
+      throw error;
     });
   }
   // Opening a record uses the original error name to decide what to show on disabled controls.
@@ -930,6 +935,7 @@ export function studioRecordsScript(): string {
         report.saved.push(owner);
         return showSaved();
       }, function (error) {
+        if (error.unconfirmed) report.unconfirmed = true;
         report.failed.push({ owner: owner, message: error.message });
         return report;
       });
@@ -1305,6 +1311,7 @@ export function studioRecordsScript(): string {
         return Promise.resolve(write(record, shared)).then(function () {
           return Promise.resolve(write(record, kept)).catch(function (error) {
             var half = new Error('The shared theme is saved. The settings of this funnel only are not saved: ' + error.message);
+            half.unconfirmed = error.unconfirmed;
             half.stored = { record: record, paths: shared };
             throw half;
           });

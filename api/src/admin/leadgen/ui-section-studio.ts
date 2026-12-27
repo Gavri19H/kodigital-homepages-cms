@@ -5053,7 +5053,7 @@ ${ENGINE_WAY_SCRIPT}
       return reply.json().then(function (body) {
         if (!reply.ok || (path.endsWith('/usage') && (!body || !body.usage || !Array.isArray(body.usage.variants) ||
             !Number.isSafeInteger(body.live_funnels) || body.live_funnels < 0))) {
-          throw Object.assign(new Error('Usage not loaded. Try again.'), { status: reply.status });
+          throw Object.assign(new Error('Usage not loaded. Try again.'), { status: reply.status, reason: body && body.error });
         }
         return body;
       });
@@ -5332,6 +5332,9 @@ ${ENGINE_WAY_SCRIPT}
           picker.hidden = copy.hidden = true;
           saveAll.hidden = !inspectorApi.canSave();
           cancel.hidden = false;
+          if (error.reason === 'Only sections placed on this version’s own pages can be copied here.') {
+            copyRefused = saveAll.hidden ? 'No copy possible here.' : 'No copy possible here. Save for all or Cancel.';
+          }
         }
         feedback(copyRefused || 'Could not make a copy. Try again.');
       });
@@ -6361,7 +6364,8 @@ ${ENGINE_WAY_SCRIPT}
       if (!result.failed.length && !(inspectorApi.unread && inspectorApi.unread().length) && !inspectorApi.collectOwners().length && !typingHere && !(savedSectionBody && inspectorApi.canSave())) { return true; }
       var error = document.getElementById('lg-section-error');
       if (error && result.failed.length) {
-        error.textContent = 'Section saved. Other changes not confirmed. Try again.';
+        error.textContent = result.unconfirmed ? 'Section saved. Other changes not confirmed. Try again.'
+          : 'Section saved. Other changes not saved. Try again.';
         error.hidden = false;
       }
       markDirty();
