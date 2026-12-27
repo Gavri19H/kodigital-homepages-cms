@@ -29,7 +29,7 @@ for (const width of [390, 1280]) describe(width + "px", () => {
       await p.mouse.click(x, mid); await until(p, async () => (await state(p)).rows, rows => rows.some(r => r.kind === "open"), 3000);
       const bad = await openFaults(p, before, at); out.push(...bad);
       if (at === "its name" && !bad.length) { // the fault put in on purpose: the settings somewhere else
-        await js(p, `(() => { const t = T227.table("connections"), r = T227.rowsAt(t); r[0].parentElement.append(r[1]); })()`); const red = await openFaults(p, before, at); if (red.length) noteBreak("OPEN", `${width}: the settings of Pine under the last row`, red[0]!.slice(0, 200)); else out.push("blind for settings under another row");
+        await js(p, `(() => { const t = T227.table("connections"), r = T227.rowsAt(t); r[r.length - 1].after(r[1]); })()`); const red = await openFaults(p, before, at); if (red.length) noteBreak("OPEN", `${width}: the settings of Pine under the last row`, red[0]!.slice(0, 200)); else out.push("blind for settings under another row");
         await js(p, `(() => { const r = T227.rowsAt(T227.table("connections")); r[0].after(r[r.length - 1]); })()`);
       }
       if ((await state(p)).rows.some(r => r.kind === "open")) await cancel(p); const after = (await state(p)).rows;

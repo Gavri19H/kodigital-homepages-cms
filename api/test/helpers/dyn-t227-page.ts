@@ -220,7 +220,7 @@ export async function eventPlan(p: Page, o: { open?: boolean; side?: boolean } =
   const out = new Set([...cardFaults(first.card), ...headFaults(first, ["Moment"]), ...nameFaults(first)]), read = new Set<string>(), been = new Set<string>();
   if (o.open && !first.rows.some(r => r.kind === "open")) out.add("OPEN: no open event in the table");
   if (o.side && !(first.box && first.box.wide > 0)) out.add("SCROLL: the table can't be scrolled right");
-  for (const x of o.side ? [0, 99999] : [0]) for (const y of [0, 200, 500, ...(o.open ? Array.from({ length: 16 }, (_, i) => 620 + 120 * i) : []), 99999]) {
+  for (const x of o.side ? [0, 99999] : [0]) for (const y of [0, 200, 500, ...(o.side ? [] : Array.from({ length: 16 }, (_, i) => 620 + 120 * i)), ...(o.side ? [] : [100, 330]), 99999]) {
     await js(p, `(() => { const b = T227.scroller(T227.table("plan")); if (b) b.scrollTo(${x}, ${y}); })()`); await p.waitForTimeout(60);
     const g = (await look(p, "plan"))!, at = `${Math.round(g.box?.side ?? 0)}/${Math.round(g.box?.scroll ?? 0)}`; if (been.has(at)) continue; been.add(at);
     const r = lineFaults(await snap(p), g); r.out.forEach(t => out.add(`LINES: scrolled ${at}: ${t}`)); r.read.forEach(n => read.add(n));
