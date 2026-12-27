@@ -13,8 +13,11 @@ const NAVY = "#1b3a5c", where = (name: string) => COLOURS.find(c => c[1] === nam
 export const MENU = `(() => { for (let e = T121.at("menu"), i = 0; e && i < 5; e = e.parentElement, i++) if (getComputedStyle(e).boxShadow !== "none" && T121.hex(getComputedStyle(e).backgroundColor)) return e; return T121.at("menu"); })()`;
 /** The colour's own box: the one marked before the press, or the same setting drawn again. */
 export const BOX = (name: string) => `(() => { const m = document.querySelector("[data-t210-box]"); if (m && m.isConnected && m.getAttribute("data-t210-box") === ${j(name)}) return m; const f = T121.find(${j(`^${name}$`)}, ${j(where(name))}, "colour")[0]; return f ? f[0] : null; })()`;
-/** What scrolls the settings besides the page: the column, or null. */
-const COLUMN = `(() => { const can = e => /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 1, P = document.scrollingElement, c = T121.at("col"); for (let e = c; e && e !== P && e !== document.body; e = e.parentElement) if (can(e)) return e; return [...c.querySelectorAll("*")].find(e => can(e) && !${MENU}?.contains(e) && e.getBoundingClientRect().height > 150) || null; })()`;
+/** Everything around the settings that scrolls, from the inside out (at 390 the page itself scrolls in a box, not in the document). */
+const SCROLLERS = `(() => { const L = []; for (let e = T121.at("col"); e; e = e.parentElement) if (e === document.scrollingElement ? e.scrollHeight > e.clientHeight + 1 : /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 1) L.push(e); return L; })()`;
+/** The page: the outermost of them. The column: the innermost, when there are two; else null. */
+const PAGE = `(${SCROLLERS}.pop() || document.scrollingElement)`, COLUMN = `(() => { const L = ${SCROLLERS}; return L.length > 1 ? L[0] : null; })()`;
+export const toTop = (page: Page) => js(page, `(() => { for (const e of ${SCROLLERS}) e.scrollTop = 0; scrollTo(0, 0); })()`);
 
 export type Kind = "over" | "box" | "line" | "window" | "rows";
 export const KINDS: Kind[] = ["over", "box", "line", "window", "rows"];
@@ -23,8 +26,8 @@ export interface Look extends Record<Kind, string[]> {
   menu: { left: number; top: number; right: number; bottom: number }; own: { left: number; top: number; right: number; bottom: number }; col: number;
   page: number; pageMax: number; column: number; columnMax: number; inner: number; innerMax: number;
 }
-const READ = (name: string) => `(() => { const M = ${MENU}, B = ${BOX(name)}, C = ${COLUMN}, P = document.scrollingElement, n = v => Math.round(v), say = r => n(r.left) + "," + n(r.top) + " to " + n(r.right) + "," + n(r.bottom), plain = r => ({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
-  const out = { over: [], box: [], line: [], window: [], rows: [], open: !!M && T121.seen(M), whole: false, at: "", top: -1, page: P.scrollTop, pageMax: P.scrollHeight - innerHeight, column: C ? C.scrollTop : 0, columnMax: C ? C.scrollHeight - C.clientHeight : 0, inner: 0, innerMax: 0, winHigh: innerHeight, col: T121.at("col").getBoundingClientRect().left };
+const READ = (name: string) => `(() => { const M = ${MENU}, B = ${BOX(name)}, C = ${COLUMN}, P = ${PAGE}, n = v => Math.round(v), say = r => n(r.left) + "," + n(r.top) + " to " + n(r.right) + "," + n(r.bottom), plain = r => ({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
+  const out = { over: [], box: [], line: [], window: [], rows: [], open: !!M && T121.seen(M), whole: false, at: "", top: -1, page: P.scrollTop, pageMax: P.scrollHeight - P.clientHeight, column: C ? C.scrollTop : 0, columnMax: C ? C.scrollHeight - C.clientHeight : 0, inner: 0, innerMax: 0, winHigh: innerHeight, col: T121.at("col").getBoundingClientRect().left };
   // what is left of an element when everything around it that scrolls or cuts, and the window, has cut it
   const sight = e => { let { left, top, right, bottom } = e.getBoundingClientRect(); left = Math.max(left, 0); top = Math.max(top, 0); right = Math.min(right, innerWidth); bottom = Math.min(bottom, innerHeight); const fixed = getComputedStyle(e).position === "fixed"; for (let p = fixed ? null : e.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) { const c = getComputedStyle(p), v = p.getBoundingClientRect(); if (c.display === "contents") continue; if (c.overflowX !== "visible") { left = Math.max(left, v.left); right = Math.min(right, v.right); } if (c.overflowY !== "visible") { top = Math.max(top, v.top); bottom = Math.min(bottom, v.bottom); } if (c.position === "fixed") break; } return { left, top, right, bottom }; };
   const isWhole = e => { const r = e.getBoundingClientRect(), s = sight(e); return s.left <= r.left + 1 && s.top <= r.top + 1 && s.right >= r.right - 1 && s.bottom >= r.bottom - 1; }, kin = (h, e) => !!h && (h === e || e.contains(h) || h.contains(e)), who = e => e ? (T121.text(e) || T121.spoken(e) || e.tagName.toLowerCase()).slice(0, 40) : "nothing";
@@ -43,11 +46,11 @@ const READ = (name: string) => `(() => { const M = ${MENU}, B = ${BOX(name)}, C 
   return out; })()`;
 export const read = (page: Page, name: string): Promise<Look> => js<Look>(page, READ(name));
 /** The page stands still: page, column and menu the same for three frames, at most half a second. */
-const settle = (page: Page) => js(page, `(async () => { const f = () => new Promise(r => requestAnimationFrame(r)), at = () => [document.scrollingElement.scrollTop, ${COLUMN}?.scrollTop, document.querySelector("[data-t210-inner]")?.scrollTop].join(); let was = "", same = 0; for (let i = 0; i < 30 && same < 3; i++) { await f(); const x = at(); same = x === was ? same + 1 : 0; was = x; } })()`);
+const settle = (page: Page) => js(page, `(async () => { const f = () => new Promise(r => requestAnimationFrame(r)), at = () => [${PAGE}.scrollTop, ${COLUMN}?.scrollTop, document.querySelector("[data-t210-inner]")?.scrollTop].join(); let was = "", same = 0; for (let i = 0; i < 30 && same < 3; i++) { await f(); const x = at(); same = x === was ? same + 1 : 0; was = x; } })()`);
 
 /** Before the press: page and column scrolled as little as it takes, until the box's top stands in this part of the window, not cut. Where it stands then. */
 export async function bring(page: Page, name: string, [from, to]: [number, number]): Promise<number> {
-  const how = `(() => { const B = ${BOX(name)}, C = ${COLUMN}, P = document.scrollingElement; if (!B) return "no box ${name}"; const b = B.getBoundingClientRect(), p0 = P.scrollTop, c0 = C ? C.scrollTop : 0, pMax = P.scrollHeight - innerHeight, cMax = C ? C.scrollHeight - C.clientHeight : 0, v = C && C.getBoundingClientRect(), mid = ${(from + to) / 2}, L = []; let best = null;
+  const how = `(() => { const B = ${BOX(name)}, C = ${COLUMN}, P = ${PAGE}; if (!B) return "no box ${name}"; const b = B.getBoundingClientRect(), p0 = P.scrollTop, c0 = C ? C.scrollTop : 0, pMax = P.scrollHeight - P.clientHeight, cMax = C ? C.scrollHeight - C.clientHeight : 0, v = C && C.getBoundingClientRect(), mid = ${(from + to) / 2}, L = []; let best = null;
     for (let t = ${from} + 3; t <= ${to} - 3; t += 3) for (let c = 0; c <= cMax; c += c === Math.floor(cMax) ? 9 : Math.min(9, Math.max(1, Math.floor(cMax) - c))) { const p = b.top + p0 + c0 - c - t; if (p < 0 || p > pMax) continue; if (v && (v.top + p0 - p > t - 2 || v.top + p0 - p + C.clientHeight < t + b.height + 2)) continue; const cost = Math.abs(t - mid) * 20 + Math.abs(c - c0) + Math.abs(p - p0); if (!best || cost < best.cost) best = { p, c, cost }; }
     if (!best) return "box " + Math.round(b.top) + ", page " + p0 + " of " + pMax + ", column " + c0 + " of " + cMax + (v ? " from " + Math.round(v.top) + " to " + Math.round(v.bottom) : ""); if (C) C.scrollTop = best.c; P.scrollTop = best.p; return ""; })()`;
   const no = await js<string>(page, how); await page.waitForTimeout(250); const r = await read(page, name);
@@ -105,3 +108,42 @@ export async function inside(page: Page, name: string, atEnd?: () => Promise<unk
 /** Funnel A's second version in Look, Themes; the window lower where a height is given. */
 export async function start(width: number, height?: number): Promise<World> { const w = await startVersion(width); if (height) { await w.page.setViewportSize({ width, height }); await w.page.waitForTimeout(400); } return w; }
 export { closeBox, style, undoStyle, verdict, type World };
+
+/** The box and where its menu stands: right above or under it; at 1280 beside the column where there is no room under the box. `all`: every row in sight too. */
+export async function beside(page: Page, name: string, all = false): Promise<string[]> {
+  const r = await read(page, name), out = [...r.over, ...r.box, ...r.line, ...r.window, ...(all ? r.rows : [])]; if (!r.open || !r.own) return out;
+  const { menu: m, own: b } = r, near = (v: number, to = 16) => v >= 3 && v <= to, under = near(m.top - b.bottom), above = near(b.top - m.bottom), wide = page.viewportSize()!.width > 900;
+  const side = wide && b.bottom + 3 + (m.bottom - m.top) > r.winHigh && near(b.left - m.right, 20) && m.top < b.bottom && m.bottom > b.top; // 20: the panel's inside edge lies between them
+  if (!(under || side || (!wide && above))) out.push(`the menu stands neither right under its box${wide ? " nor, for want of room, beside the column" : " nor right above it"}: ${r.at}`); return out;
+}
+/** Inline, important styles; the first state is kept, however often it is dressed. */
+const dress = (page: Page, found: string, css: Record<string, string>) => js(page, `(() => { const e = ${found}; if (!e) return; if (!e.hasAttribute("data-t154-was")) e.setAttribute("data-t154-was", e.getAttribute("style") ?? ""); for (const [k, v] of Object.entries(${j({ transition: "none", animation: "none", ...css })})) e.style.setProperty(k, v, "important"); })()`);
+export type Glue = "above" | "over" | "out";
+const SMALL = { "max-height": "120px", "min-height": "0px", height: "120px", overflow: "auto" };
+/** A small menu that a script of the test holds at its box in every frame: right above it, over it, or half out of the window. */
+export async function glue(page: Page, name: string, how: Glue): Promise<void> {
+  await dress(page, MENU, SMALL);
+  await js(page, `(() => { window.t210Glue = ${j(how)}; if (window.t210Runs) return; window.t210Runs = true; const go = () => { const M = ${MENU}, B = ${BOX(name)}, k = window.t210Glue; if (!k) { window.t210Runs = false; return; } if (M && B) { const m = M.getBoundingClientRect(), b = B.getBoundingClientRect(), t = (M.style.translate || "0px 0px").split(" ").map(parseFloat), x = k === "out" ? innerWidth - 40 : b.right - m.width, y = k === "over" ? b.top - 100 : b.top - m.height - 4; if (Math.abs(x - m.left) > 0.4 || Math.abs(y - m.top) > 0.4) M.style.setProperty("translate", (t[0] + x - m.left) + "px " + ((t[1] || 0) + y - m.top) + "px", "important"); } requestAnimationFrame(go); }; go(); })()`);
+  await page.waitForTimeout(200);
+}
+export async function unglue(page: Page): Promise<void> { await js(page, "window.t210Glue = null"); await page.waitForTimeout(100); await undoStyle(page); }
+/** One fault for every kind of finding: the reading is right before it and red after it, planted up to three times. */
+export async function plants(page: Page, name: string, kinds: Kind[], note: (what: string, red: string) => void, placed = false): Promise<string[]> {
+  const out: string[] = [], put: Record<Kind, [string, () => Promise<unknown>]> = {
+    over: ["the menu laid over its box", () => glue(page, name, "over")], window: ["the menu half out of the window", () => glue(page, name, "out")],
+    box: ["the box pushed 60 px out of the window", () => dress(page, BOX(name), { position: "relative", left: "60px" })], line: ["the box's left side grey", () => dress(page, BOX(name), { "border-left-color": "#e1e6ee" })],
+    rows: ["the menu cut off at 200 px", () => dress(page, MENU, { "max-height": "200px", height: "200px", overflow: "hidden" })] };
+  for (const k of kinds) { const [what, go] = put[k]; let first: string[] = [], red: string | undefined;
+    for (let i = 0; i < 3 && !red; i++) { if (k !== "rows") await glue(page, name, "above"); first = (await read(page, name))[k]; await go(); await page.waitForTimeout(120); red = (await read(page, name))[k][0]; await unglue(page); if (first.length) red = undefined; }
+    if (red) note(what, red); else out.push(`BREAK UNNOTICED ${k}: ${what}${first.length ? `; before it the check already says ${first.join("; ")}` : ""}`); }
+  if (placed) { await glue(page, name, "above"); const first = await beside(page, name), wide = page.viewportSize()!.width > 900; if (!wide && first.length) out.push(`a menu right above its box is called wrong: ${first.join("; ")}`); await js(page, `(() => { window.t210Glue = null; })()`); await page.waitForTimeout(80); await dress(page, MENU, { translate: "0px 0px" }); await js(page, `(() => { const M = ${MENU}, m = M.getBoundingClientRect(), b = ${BOX(name)}.getBoundingClientRect(); M.style.setProperty("translate", (b.right - m.right) + "px " + (b.top - 60 - m.bottom) + "px", "important"); })()`); const red = (await beside(page, name)).find(x => x.startsWith("the menu stands neither")); await unglue(page); if (red) note("the menu 60 px away from its box", red); else out.push("BREAK UNNOTICED: the menu 60 px away from its box"); }
+  return out;
+}
+/** Faults of the wheel, put in and taken out by hand. */
+export const catchWheel = (page: Page, on: boolean) => js(page, on ? `(window.t210Catch = e => e.preventDefault(), addEventListener("wheel", window.t210Catch, { passive: false, capture: true }))` : `removeEventListener("wheel", window.t210Catch, { capture: true })`);
+export const throwBack = (page: Page, on: boolean) => js(page, on ? `(window.t210Back = e => { if (e.target.scrollTop > 60 && ${MENU}?.contains(e.target)) e.target.scrollTop = 0; }, addEventListener("scroll", window.t210Back, true))` : `removeEventListener("scroll", window.t210Back, true)`);
+export const hideAfter = (page: Page, steps: number) => js(page, `(() => { let n = 0; addEventListener("wheel", function f() { if (++n < ${steps}) return; removeEventListener("wheel", f, true); const M = ${MENU}; M.setAttribute("data-t154-was", M.getAttribute("data-t154-was") ?? M.getAttribute("style") ?? ""); M.style.setProperty("display", "none", "important"); }, true); })()`);
+export const shove = (page: Page, row: "Brand" | "Reset to inherited") => dress(page, row === "Brand" ? `T121.q(T121.CLICK, ${MENU}).find(e => T121.is(e, "Brand"))` : `(e => e && (e.closest(T121.CLICK) || e))(${RESETS}[0])`, { position: "relative", left: "200px" });
+/** What the press itself moved. */
+export async function pressStill(page: Page, name: string, meddle?: () => Promise<unknown>): Promise<string[]> { const a = await read(page, name); await pressBox(page, name); if (meddle) { await meddle(); await page.waitForTimeout(150); } const b = await read(page, name); return Math.abs(a.top - b.top) > 1 || Math.abs(a.page - b.page) > 1 || Math.abs(a.column - b.column) > 1 ? [`the press moved the settings: the box from ${Math.round(a.top)} to ${Math.round(b.top)}, the page from ${Math.round(a.page)} to ${Math.round(b.page)}, the column from ${Math.round(a.column)} to ${Math.round(b.column)}`] : []; }
+export const nudge = (page: Page) => js(page, `${PAGE}.scrollTop += ${PAGE}.scrollTop > 40 ? -30 : 30`);
