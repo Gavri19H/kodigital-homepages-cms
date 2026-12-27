@@ -385,6 +385,13 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     });
     stale.forEach(alert => alert.remove());
   };
+  // The name the refused box has in the row itself.
+  function rowName(h: Waiting) {
+    const key = editedKey(h), node = partOf(h.qid).node;
+    if (!key.includes("delay_ms")) return "Starts";
+    const motion = node && resolvedMotion(node, h.role, node.look?.[h.role], key.endsWith("@desktop"), h.edits);
+    return !motion?.start || ["show", "delay"].includes(motion.start) ? "At" : "Wait";
+  }
   function syncTimingIssues(list: Waiting[]) {
     if (!merged) return;
     const errors = timingFailures(list);
@@ -395,7 +402,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     if (checks.timingKey === key) return;
     checks.timingKey = key;
     checks.timing = errors.map(h => ({ level: "block", qid: h.qid, rule: "timing",
-      field: editedKey(h), message: h.name + " · " + (editedKey(h).includes("delay_ms") ? "Wait" : "Start") + " — " + failed,
+      field: editedKey(h), message: h.name + " · " + rowName(h) + " — " + failed,
       fix: () => revealTiming(h) }));
     if (checks.draw) checks.draw(); else checks.show?.();
   }
