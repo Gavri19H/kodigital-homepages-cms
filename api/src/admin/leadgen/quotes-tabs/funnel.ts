@@ -689,9 +689,9 @@ function renderSharedSlotAbDialog(builder: boolean): string {
         ${builder ? '<div class="lg-ab-head"><span>Section</span><span>Share</span></div>' : `<p class="form-help">Split shared-page traffic between section variants. Arms start at an equal split; the percentages must total 100%.</p>`}
         <div class="lg-ab-arms" data-ab-arms></div>
         <button type="button" class="btn btn-sm btn-secondary" data-ab-add-arm>+ Add arm</button>
-        ${builder ? `<p class="lg-ab-total" role="status" aria-live="polite">Total <strong data-ab-sum>&mdash;</strong><span data-ab-sum-note hidden></span></p>` : `<p class="lg-alloc-summary">Σ = <strong data-ab-sum>&mdash;</strong> <span class="form-help" data-ab-sum-note></span></p>`}
-        <p class="form-help" data-ab-sentence role="status" aria-live="polite"></p>
-        ${slotDialogFooter("ab", builder)}
+        ${builder ? `<p class="lg-ab-total" role="status" aria-live="polite">Total <strong data-ab-sum>&mdash;</strong></p>` : `<p class="lg-alloc-summary">Σ = <strong data-ab-sum>&mdash;</strong> <span class="form-help" data-ab-sum-note></span></p>`}
+${builder ? "" : `        <p class="form-help" data-ab-sentence role="status" aria-live="polite"></p>
+`}        ${slotDialogFooter("ab", builder)}
     </div>
   </div>`;
 }
@@ -708,8 +708,8 @@ function renderSharedSlotRuledDialog(builder: boolean): string {
           <label class="form-label" for="lg-ruled-default-select">Default section${builder ? "" : " (required)"}</label>
           <select id="lg-ruled-default-select" class="form-select" data-ruled-default aria-label="Default section"></select>
         </div>
-        <p class="form-help" data-ruled-sentence role="status" aria-live="polite"></p>
-        ${slotDialogFooter("ruled", builder)}
+${builder ? "" : `        <p class="form-help" data-ruled-sentence role="status" aria-live="polite"></p>
+`}        ${slotDialogFooter("ruled", builder)}
     </div>
   </div>`;
 }
@@ -908,7 +908,8 @@ export function renderBuilderPanel(
 // Publish controls at the same per-site write and acknowledgement points.
 function quoteEditorScript(publish: boolean, inspectorHost = false): string {
   const clearAbError = inspectorHost ? "hide(abDialog.querySelector('[data-ab-error]')); " : "";
-  const clearRuledError = inspectorHost ? "hide(ruledDialog.querySelector('[data-ruled-error]')); " : "";
+  const abSentence = inspectorHost ? "" : "refreshAbSentence();";
+  const onRuledEdit = inspectorHost ? "hide(ruledDialog.querySelector('[data-ruled-error]'));" : "refreshRuledSentence();";
   return `
 (function () {
   var root = document.getElementById('lg-quote-editor');
@@ -5863,7 +5864,7 @@ ${inspectorHost ? `  root.addEventListener('focusout', function () { typedIn = n
   // validator would reject.
   var SLOT_RULE_FIELDS = ${JSON.stringify(SLOT_RULE_FIELDS)};
   var SLOT_RULE_OPS = ${JSON.stringify(SLOT_RULE_OPS)};
-  // R2 P2 FIX-FIRST (MINOR-4): the plain-language phrase templates GENERATED
+${inspectorHost ? "" : `  // R2 P2 FIX-FIRST (MINOR-4): the plain-language phrase templates GENERATED
   // by ui-rules-builder.ts's own conditionsSentence at SSR time (see
   // SLOT_RULE_SENTENCE_TEMPLATES) plus the chip's own joiners — the dialog's
   // live sentence is assembled from exactly the same pieces the saved chip is.
@@ -5874,7 +5875,7 @@ ${inspectorHost ? `  root.addEventListener('focusout', function () { typedIn = n
   var RULED_SENTENCE_ARROW = ${JSON.stringify(RULED_SENTENCE_ARROW)};
   var RULED_SENTENCE_JOIN = ${JSON.stringify(RULED_SENTENCE_JOIN)};
   var RULED_SENTENCE_OTHERWISE = ${JSON.stringify(RULED_SENTENCE_OTHERWISE)};
-
+`}
   // Repaint the board WITHOUT reloading the document.
   //
   // OWNER, 2026-08-09: "still *very* slow, and it bouncing up to the top after
@@ -7311,11 +7312,11 @@ ${inspectorHost ? `    stagePages(funnel, explicitRemoval === true);` : `    var
   function updateAbSum() {
     if (!abDialog) { return; }
     var arms = abArms(); var sum = 0; var i;
-    for (i = 0; i < arms.length; i++) { var p = Number(arms[i].querySelector('[data-ab-arm-pct]').value); if (isFinite(p)) { sum += p; } }
-    var sumEl = abDialog.querySelector('[data-ab-sum]'); if (sumEl) { sumEl.textContent = (Math.round(sum * 100) / 100) + '%'; }
+    for (i = 0; i < arms.length; i++) { var p = Number(arms[i].querySelector('[data-ab-arm-pct]').value); if (isFinite(p)) { sum += ${inspectorHost ? "Math.round(p * 100)" : "p"}; } }
+    var sumEl = abDialog.querySelector('[data-ab-sum]'); if (sumEl) { sumEl.textContent = (${inspectorHost ? "sum" : "Math.round(sum * 100)"} / 100) + '%'; }
     ${inspectorHost ? "" : `var note = abDialog.querySelector('[data-ab-sum-note]'); if (note) { note.textContent = Math.round(sum * 100) === 10000 ? '' : '(must total 100%)'; }`}
   }
-  // R2 P2 tail (item 1): the LIVE plain-language summary, same idiom as the
+${inspectorHost ? "" : `  // R2 P2 tail (item 1): the LIVE plain-language summary, same idiom as the
   // ruled dialog's refreshRuledSentence (below) — rebuilt from the dialog's
   // OWN current DOM state on every edit, reusing selectedOptionText (also
   // shared with the ruled dialog). An operator must see in words what they
@@ -7334,14 +7335,14 @@ ${inspectorHost ? `    stagePages(funnel, explicitRemoval === true);` : `    var
     while (out.firstChild) { out.removeChild(out.firstChild); }
     out.appendChild(document.createTextNode(sentence));
   }
-  // Program convention (§8.2): A/B arms start equal. Split 10000bp across the
+`}  // Program convention (§8.2): A/B arms start equal. Split 10000bp across the
   // arms, remainder to the first arm so Σ is EXACTLY 10000 (100.00%).
   function resplitAbEqually() {
-    var arms = abArms(); var n = arms.length; if (n === 0) { ${inspectorHost ? "updateAbSum(); refreshAbSentence(); " : ""}return; }
+    var arms = abArms(); var n = arms.length; if (n === 0) { ${inspectorHost ? "updateAbSum(); " : ""}return; }
     var base = Math.floor(10000 / n); var rem = 10000 - base * n; var i;
     for (i = 0; i < n; i++) { var bp = base + (i === 0 ? rem : 0); arms[i].querySelector('[data-ab-arm-pct]').value = String(bp / 100); }
     updateAbSum();
-    refreshAbSentence();
+    ${abSentence}
   }
   // R2 SRC-11C-B (a funnel page's section-chip kebab lacked "A/B this
   // slot"/"Slot rule" — the shared-page chip had them; an operator could not
@@ -7424,7 +7425,7 @@ ${inspectorHost ? `        if (placementBlocked(f)) return;
     }
     hide(abDialog.querySelector('[data-ab-error]'));
     updateAbSum();
-    refreshAbSentence();
+    ${abSentence}
     show(abDialog);
   }
   function openSharedAbEditor(slotId) { openAbEditorCtx(abRuledSlotCtx('shared', null, null, slotId)); }
@@ -7491,7 +7492,7 @@ ${inspectorHost ? `        if (placementBlocked(f)) return;
     showLabel.appendChild(secSel); row.appendChild(showLabel);` : 'row.appendChild(arrow); row.appendChild(secSel); row.appendChild(rm);'}
     return row;
   }
-  // R2 P2 FIX-FIRST (MINOR-4): the LIVE plain-language sentence, rebuilt on
+${inspectorHost ? "" : `  // R2 P2 FIX-FIRST (MINOR-4): the LIVE plain-language sentence, rebuilt on
   // every edit from the SSR-generated templates + the chip's own joiners.
   function selectedOptionText(sel) {
     if (!sel || sel.selectedIndex < 0) { return ''; }
@@ -7526,7 +7527,7 @@ ${inspectorHost ? `        if (placementBlocked(f)) return;
     while (out.firstChild) { out.removeChild(out.firstChild); }
     out.appendChild(document.createTextNode(sentence));
   }
-  var ruledCtx = null;
+`}  var ruledCtx = null;
   function openRuledEditorCtx(ctx) {
     if (!ruledDialog || !ctx) { return; }
     ruledCtx = ctx;
@@ -7546,7 +7547,7 @@ ${inspectorHost ? `        if (placementBlocked(f)) return;
       fillSectionSelect(defSel, (slot.section_ids && slot.section_ids[0]) || '', true);
     }
     hide(ruledDialog.querySelector('[data-ruled-error]'));
-    refreshRuledSentence();
+    ${inspectorHost ? "" : "refreshRuledSentence();"}
     show(ruledDialog);
   }
   function openSharedRuledEditor(slotId) { openRuledEditorCtx(abRuledSlotCtx('shared', null, null, slotId)); }
@@ -7603,17 +7604,17 @@ ${inspectorHost ? `        if (placementBlocked(f)) return;
     var ctx = ruledCtx; closeSharedRuledEditor();
     ctx.save({ kind: 'fixed', section_id: keep });
   }
-  // Live Σ recompute as A/B arm percentages are typed, plus the live sentence.
+${inspectorHost ? "" : `  // Live Σ recompute as A/B arm percentages are typed, plus the live sentence.
   //
   // R2 P2 tail (item 1): the sentence is recomputed on both 'input' and
   // 'change', unconditionally (arm section selects fire 'change', pct inputs
   // fire 'input'). Add/remove-arm mutate the DOM without firing either event, so
   // resplitAbEqually (above) calls refreshAbSentence directly too.
   //
-  // BOUND ON document, NOT ON THE DIALOG. refreshBoard() replaces the builder
+`}  // BOUND ON document, NOT ON THE DIALOG. refreshBoard() replaces the builder
   // panel's HTML in place (no page reload — see its comment), which detaches
   // every node inside it. A listener attached directly to the dialog would die
-  // with the swap and the Σ / sentence would silently stop updating. document
+  // with the swap and the ${inspectorHost ? "total" : "Σ / sentence"} would silently stop updating. document
   // lives OUTSIDE the swapped panel, so delegating from there survives every
   // refresh; the guard is the same "is this event inside the dialog" test the
   // direct binding got for free.
@@ -7628,20 +7629,20 @@ ${inspectorHost ? `        if (placementBlocked(f)) return;
   document.addEventListener('input', function (ev) {
     if (!insideAbDialog(ev.target)) { return; }
     ${clearAbError}if (ev.target && ev.target.getAttribute && ev.target.getAttribute('data-ab-arm-pct') !== null) { updateAbSum(); }
-    refreshAbSentence();
+    ${abSentence}
   });
   document.addEventListener('change', function (ev) {
     if (!insideAbDialog(ev.target)) { return; }
-    ${clearAbError}refreshAbSentence();
+    ${clearAbError}${abSentence}
   });
-  // R2 P2 FIX-FIRST (MINOR-4): live sentence — recomputed as the operator
+${inspectorHost ? "" : `  // R2 P2 FIX-FIRST (MINOR-4): live sentence — recomputed as the operator
   // types a value or switches a field/op/section (both event kinds; selects
   // fire 'change', the text input fires 'input').
-  // F6 MAJOR-1: BOUND ON document, like the A/B dialog above -- this dialog
+`}  // F6 MAJOR-1: BOUND ON document, like the A/B dialog above -- this dialog
   // is inside the panel refreshBoard() swaps, so a listener on the dialog
   // itself stopped after the first board save.
   function onRuledDialogEdit(ev) {
-    if (ancestorWithAttr(ev.target, 'data-shared-ruled-dialog')) { ${clearRuledError}refreshRuledSentence(); }
+    if (ancestorWithAttr(ev.target, 'data-shared-ruled-dialog')) { ${onRuledEdit} }
   }
   document.addEventListener('input', onRuledDialogEdit);
   document.addEventListener('change', onRuledDialogEdit);
@@ -8053,8 +8054,8 @@ ${inspectorHost ? `        if (placementBlocked(f)) return;
     if (abDialog && t === abDialog) { closeSharedAbEditor(); return; }
 
     // §8.2 (S5.3) shared-slot RULED editor.
-    if (t.closest('[data-ruled-add-case]')) { ev.stopPropagation(); if (ruledCasesEl()) { ruledCasesEl().appendChild(makeRuledCase('state', 'eq', '', '')); ${clearRuledError}refreshRuledSentence(); } return; }
-    if (t.closest('[data-ruled-case-remove]')) { ev.stopPropagation(); var caseEl = t.closest('[data-ruled-case]'); if (caseEl && caseEl.parentNode) { caseEl.parentNode.removeChild(caseEl); ${clearRuledError}refreshRuledSentence(); } return; }
+    if (t.closest('[data-ruled-add-case]')) { ev.stopPropagation(); if (ruledCasesEl()) { ruledCasesEl().appendChild(makeRuledCase('state', 'eq', '', '')); ${onRuledEdit} } return; }
+    if (t.closest('[data-ruled-case-remove]')) { ev.stopPropagation(); var caseEl = t.closest('[data-ruled-case]'); if (caseEl && caseEl.parentNode) { caseEl.parentNode.removeChild(caseEl); ${onRuledEdit} } return; }
     if (t.closest('[data-ruled-revert]')) { ev.stopPropagation(); revertRuledToFixed(); return; }
     if (t.closest('[data-shared-ruled-close]')) { ev.stopPropagation(); closeSharedRuledEditor(); return; }
     if (t.closest('[data-shared-ruled-save]')) { ev.stopPropagation(); saveSharedRuled(); return; }
