@@ -5244,7 +5244,13 @@ ${inspectorHost ? `    if (el.hasAttribute('data-footer-social-add')) { addSocia
     var actions = row.querySelectorAll('a,button');
     for (var i = 0; i < actions.length; i++) { row.appendChild(actions[i]); }
   }
-  var activationList = byId('lg-activation-list');
+${inspectorHost ? `  // The one question before a site goes off, for Save and for Deactivate.
+  function askTurnOff(name) {
+    return window.__studio.messages.confirmStep({
+      title: 'Turn off on ' + name + '?', body: 'Visitors there no longer get it.', confirm: 'Turn off', cancel: 'Cancel'
+    });
+  }
+` : ""}  var activationList = byId('lg-activation-list');
   if (activationList) {
     ${inspectorHost ? `// 'Saved' stands until something is typed.
     activationList.addEventListener('input', function (event) {
@@ -5275,11 +5281,18 @@ ${inspectorHost ? `    if (el.hasAttribute('data-footer-social-add')) { addSocia
           // An On that nobody confirmed was taken back: turn the site off, never send that On again.
           if (publishBusy) { return; }
           closePublishReview();
-          site.confirmed = false;
-          el.disabled = true;
-          publishWrite(function () { return takeBackOn(site, siteId); }).then(function () {
-            el.disabled = false;
-            if (site.confirmed) { el.click(); }
+          var takeBack = function () {
+            site.confirmed = false;
+            el.disabled = true;
+            publishWrite(function () { return takeBackOn(site, siteId); }).then(function () {
+              el.disabled = false;
+              if (site.confirmed) { el.click(); }
+            });
+          };
+          // Stored On before that Save: visitors lose it, so this asks too.
+          if (!site.enabled) { takeBack(); return; }
+          askTurnOff(siteName).then(function (yes) {
+            if (yes && !publishBusy && site.sentOn && !site.toggle.checked) { takeBack(); }
           });
           return;
         }
@@ -5389,12 +5402,12 @@ ${inspectorHost ? `    if (el.hasAttribute('data-footer-social-add')) { addSocia
           return true;
         };
         if (saveWaits()) { return; }
-        var address = ${publish ? "publishSites[siteId].link" : "row.querySelector('[data-preview-url]')"};
-        (${confirmEs5})({
+${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].link" : "row.querySelector('[data-preview-url]')"};
+`}        ${inspectorHost ? "askTurnOff(siteName)" : `(${confirmEs5})({
           title: 'Turn this funnel off on ' + siteName + '?',
           body: 'Visitors no longer get it' + (address ? ' at ' + address.textContent : ' there') + ', from now on. Its address, settings and numbers stay, and you can turn it on again here. Other sites don\\u2019t change.',
           confirm: 'Turn off', cancel: 'Cancel'
-        }).then(function (yes) {
+        })`}.then(function (yes) {
         if (!yes || ${publish ? "publishBusy" : "el.disabled"} || saveWaits()) { return; }${publish ? "\n        publishBusy = true;" : ""}${publish && inspectorHost ? `
         // Turned off now: a Save nobody confirmed must never be repeated after it. Its line stays until the answer is sure.
         site.unsure = null;` : ""}
@@ -8715,8 +8728,21 @@ ${inspectorHost ? `  function sameSettings(a, b) {
     closePublishReview();
     try { keepOriginalOverrides(id, payload, siteOverrides[id], analyticsChanged); }
     catch (error) { showMsg('lg-quote-error', error.message); return; }
-    if (!payload.enabled) { publishWrite(submit); return; }
-    if (!checkAllowsPublish(function () { site.save.click(); })) return;
+${inspectorHost ? `    if (!payload.enabled) {
+      if (!site.enabled) { publishWrite(submit); return; }
+      var typedId = site.analytics && site.analytics.value;
+      askTurnOff(site.name).then(function (yes) {
+        if (!yes || publishBusy) return;
+        if (site.toggle.checked || site.address.value.trim() !== slug || (site.analytics && site.analytics.value !== typedId)) {
+          showMsg('lg-quote-error', 'The site settings changed. Save again to review them.');
+          return;
+        }
+        publishWrite(submit);
+      });
+      return;
+    }
+` : `    if (!payload.enabled) { publishWrite(submit); return; }
+`}    if (!checkAllowsPublish(function () { site.save.click(); })) return;
 
     var title = byId('lg-quote-title').textContent;
     var address = site.link.getAttribute('href').replace(/\/lg(?:\/[^/]*)?$/, '/lg') + (slug ? '/' + slug : '');
