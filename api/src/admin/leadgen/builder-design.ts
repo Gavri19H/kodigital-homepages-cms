@@ -145,7 +145,8 @@ body:has([data-builder])>#lg-dyn-var-picker input{font:400 13px/1.45 var(--a-fon
 [data-builder] :is(.lg-insp-host,.lg-insp-native) .lg-insp-host{border:0;padding:0}
 [data-builder] .lg-insp-host>[data-insp-root]{padding:10px 12px}
 [data-builder] :is(.modal-content,dialog,.modal-panel){font:13px/1.45 var(--a-font);border:1px solid #cfd6e1;border-radius:11px;padding:12px;box-shadow:0 18px 40px rgba(20,35,60,.25)}
-[data-builder] :is(.alert,[role=alert],[data-insp-live-notice]){font-size:13px;line-height:1.45;border:0;border-radius:8px;padding:6px 8px;margin:4px 0 8px;overflow-wrap:anywhere}
+[data-builder] :is(.alert,[role=alert],[data-insp-live-notice]){font-size:13px;line-height:1.45;border:0;border-radius:8px;padding:6px 0;margin:4px 0 8px;overflow-wrap:anywhere}
+[data-builder] :is(.alert,[role=alert]):where(.alert-error,.alert-warning,.alert-success,.studio-callout-blue,.studio-overrides-banner){padding-inline:8px}
 [data-builder] [data-insp-live-notice]{display:flex;gap:4px;align-items:center;flex-wrap:wrap;background:#FBF1DC;color:#8A5A00;padding:8px;font-size:11.5px}
 [data-builder] [data-insp-save-findings]{flex:1 1 100%;max-height:40vh;overflow:auto}
 [data-builder] [data-insp-live-notice] button[data-insp-live-text]{font:inherit;color:inherit;padding:0;background:none;border:0}
@@ -1276,8 +1277,8 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder] #lg-quote-editor [data-panel=templates] :is(.lg-tpl-form,.lg-tpl2-dialog-panel) .form-label{display:block;margin:9px 0 3px;color:var(--a-muted);font:600 10.5px/1.45 var(--a-font);letter-spacing:normal;text-transform:none}
 [data-builder] #lg-quote-editor [data-panel=templates] :is(.lg-tpl-form input,.lg-tpl2-dialog-panel select){width:100%}
 [data-builder] #lg-quote-editor .lg-tpl-acts{display:flex;gap:6px;margin-top:10px}
-[data-builder] #lg-quote-editor .lg-tpl-says{margin:0;padding:6px 7px;background:#fff;color:#C0392B;font:600 11.5px/1.45 var(--a-font);overflow-wrap:anywhere}
-[data-builder] #lg-quote-editor #lg-tpl-name-error{padding:6px 0 0}
+[data-builder] #lg-quote-editor .lg-tpl-says{margin:0;padding-bottom:0;background:#fff;color:#C0392B;font:600 11.5px/1.45 var(--a-font);overflow-wrap:anywhere}
+[data-builder] #lg-quote-editor #lg-tpl-delete-guard{padding:6px 7px}
 [data-builder] #lg-quote-editor #lg-tpl-name-error:not(.lg-hidden)+.lg-tpl-acts{margin-top:8px}
 [data-builder] #lg-quote-editor #lg-tpl-bar-error{padding:6px 12px;border-bottom:1px solid var(--a-line)}
 [data-builder] #lg-quote-editor .lg-tpl-says summary{padding:4px 0 0;color:var(--a-navy);font:600 11.5px/1.45 var(--a-font)}
