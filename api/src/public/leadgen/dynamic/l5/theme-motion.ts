@@ -113,8 +113,7 @@ const animationCss = `@keyframes lg-dyn-enter{from{opacity:var(--lg-dyn-motion-f
 [data-lg-loop="shine"]{position:relative}
 [data-lg-loop="shine"]::after{
   content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
-  background:linear-gradient(110deg,transparent 40%,color-mix(in srgb,var(--lg-dyn-role-button_primary_text, #fff) 50%,transparent) 50%,transparent 60%) 200% 0 / 200% 100% no-repeat;
-  animation:lg-dyn-shine 2.4s ease-in-out infinite
+  background:linear-gradient(110deg,transparent 40%,color-mix(in srgb,var(--lg-dyn-role-button_primary_text, #fff) 50%,transparent) 50%,transparent 60%) 200% 0 / 200% 100% no-repeat
 }
 [data-lg-screen-in]{animation:lg-dyn-screen var(--lg-dyn-motion-screen-ms) var(--lg-dyn-motion-ease) both}`;
 

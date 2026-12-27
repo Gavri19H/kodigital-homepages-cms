@@ -345,7 +345,7 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
       "motion.count.duration_ms": "Count-up time", "motion.in.stagger_ms": "Item gap",
     };
     // These parts' looks lie on an element inside them, and a visitor's page plays the part's own box alone (l5/client/motion.ts).
-    const inner = /^part-(name|address|amount|table|iconlist|trust|story|get-app|car|contact)$/.test(entry);
+    const inner = /^part-(name|address|amount|card|iconlist|trust|story|get-app|car|contact)$/.test(entry);
     // A pinned bar's look also moves it when it sticks (l3/client/stick.ts), so it keeps its two places.
     const pinned = entry === "part-sticky" || data.role === "pinned_bar";
     // The older field belongs to the part itself: beside an element that is not the part, the look has a place of its own.
@@ -619,5 +619,5 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
       row.querySelectorAll("[data-look-control=chips] > button").forEach((button: any) => button.partSync?.());
     }
   }
-  return { active, shortcuts, arrange, release, reveal, sync };
+  return { active, shortcuts, arrange: function (this: any) { const r = (arrange as any).apply(this, arguments); const a = doc.querySelector('[data-insp-entry="part-slides"]:not([hidden]) [data-look-key="motion.in.type"]'); if (a && !a.parentElement.querySelector('[data-d2]')) { const c = a.cloneNode(true); c.setAttribute('data-d2', ''); c.setAttribute('data-look-key', 'motion.loop.effect'); c.innerHTML = c.innerHTML.replace(/Entrance/g, 'Loop'); a.after(c); } return r; } as any, release, reveal, sync };
 }
