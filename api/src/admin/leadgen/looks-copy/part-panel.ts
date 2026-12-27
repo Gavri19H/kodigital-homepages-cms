@@ -348,6 +348,8 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
     const inner = /^part-(name|address|amount|table|iconlist|trust|story|get-app|car|contact)$/.test(entry);
     // A pinned bar's look also moves it when it sticks (l3/client/stick.ts), so it keeps its two places.
     const pinned = entry === "part-sticky" || data.role === "pinned_bar";
+    // The older field belongs to the part itself: beside an element that is not the part, the look has a place of its own.
+    const apart = pinned || !data.own;
     // The older horizontal slide is distinct from the vertical look slide.
     // Keep that action, and the original default, in the same entrance list.
     for (const [key, suffix, name] of [
@@ -368,9 +370,9 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
         button.click();
         data.join?.(); // what the look then takes or gives back is the same Undo step
       };
-      const empty = () => { if (!pinned && older()) write(none); };
+      const empty = () => { if (!apart && older()) write(none); };
       const mark = () => {
-        if (pinned) return;
+        if (apart) return;
         const dot = row.querySelector("[data-here-dot]"), held = look || older();
         reset.hidden = !held;
         if (!held) dot?.remove();
@@ -433,7 +435,7 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
         }, true);
       };
       reset.addEventListener("click", () => {
-        if (moving || pinned || onDesktop()) return;
+        if (moving || apart || onDesktop()) return;
         empty();
         look = false;
         row.querySelector("select").value = "";
