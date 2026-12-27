@@ -4221,7 +4221,7 @@ ${allowFallback ? `  // The open rule window and what it was opened with; the li
   var modal = byId('lg-frr-modal');
 
   function showTopError(msg) {
-    if (!topError) { return; }${allowFallback ? "\n    lateLine = false; if (!msg && unread) { msg = NOT_LOADED; }" : ""}
+    if (!topError) { return; }${allowFallback ? "\n    lateLine = false;" : ""}
     if (msg) { txt(topError, msg); topError.hidden = false; } else { topError.hidden = true; }
   }
   // A funnel-rule refusal reads "conditions_invalid: Date … pick a date" — the
@@ -4385,11 +4385,11 @@ ${allowFallback ? `  // The open rule window and what it was opened with; the li
     ${allowFallback ? "saveFetch" : "fetch"}(API + '/variants/' + encodeURIComponent(currentVariantPub) + '/rules')
       .then(function (r) { return r.json()${allowFallback ? ".then(function (body) { if (!r.ok || !body || !isArr(body.items)) { throw new Error('not read'); } return body; })" : ""}; })
       .then(function (body) {
-        ${ignoreLateRead}${allowFallback ? "letGo(true); listed = true; unread = false; if (topError && topError.textContent === NOT_LOADED) { showTopError(''); } " : ""}currentRules = (body && isArr(body.items)) ? body.items : [];
+        ${ignoreLateRead}${allowFallback ? "letGo(true); listed = true; unread = false; " : ""}currentRules = (body && isArr(body.items)) ? body.items : [];
         renderTable();
         showBody(true);
       }, function () { ${ignoreLateRead}${allowFallback
-        ? "letGo(false); unread = true; showTopError(''); if (!listed) { bodyWrap.hidden = emptyMsg.hidden = true; }"
+        ? "letGo(false); unread = true; showTopError(NOT_LOADED); if (!listed) { bodyWrap.hidden = emptyMsg.hidden = true; }"
         : "showTopError('Could not load this variant\\u2019s rules.');"} });
   }
   function sortedRules() {
