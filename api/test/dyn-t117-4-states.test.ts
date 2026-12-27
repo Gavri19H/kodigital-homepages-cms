@@ -155,7 +155,7 @@ for (const width of [390, 1280]) describe(`T117.4 at ${width}`, () => {
   });
 
   for (const from of ["Flow", "Screens with a changed name"] as const) it(`T117.4 row 14 ${width} something unsaved elsewhere, under Flow, Save on top from ${from}: no plain Saved.`, T, async () => {
-    w = await startWorld(width); await byEdit(w); const page = w.page; await pick(page, "Logic", "Flow"); await press(page, "Add a link answer"); await settle(page); await (await field(page, "Link word")).fill("plan");
+    w = await startWorld(width); await byEdit(w); const page = w.page; await pick(page, "Logic", "Flow"); await press(page, "From the link"); await press(page, "+ Add answer"); await settle(page); await (await field(page, "Link word")).fill("plan");
     if (from !== "Flow") await nameIs(page, "Summer"); const before = await words(page); await onTop(page, "Save"); if (from !== "Flow") await expect.poll(() => w.stored(), { message: "the name is stored", timeout: 10_000 }).toBe("Summer");
     const heard = new Set<string>(); for (let i = 0; i < 12; i++) { for (const t of await words(page)) if (!before.includes(t)) heard.add(t); await page.waitForTimeout(200); } const said = [...heard]; say(`row 14 ${width} ${from}`, said);
     expect(said.includes("Saved."), "no plain Saved.: " + JSON.stringify(said)).toBe(false); expect(said.some(t => /flow/i.test(t) && /\bsave\b/i.test(t)), "a line that names Flow and its Save: " + JSON.stringify(said)).toBe(true); expect(await dots(page), "the dot stays").toEqual(["Unsaved changes"]);
@@ -189,7 +189,7 @@ for (const width of [390, 1280]) describe(`T117.4 at ${width}`, () => {
   });
 
   it(`T117.4 row 13 ${width} Logic, Flow: a typed link word shows the dot, and Back asks`, T, async () => {
-    w = await startWorld(width); await byEdit(w); const page = w.page; await pick(page, "Logic", "Flow"); await press(page, "Add a link answer"); await settle(page); await (await field(page, "Link word")).fill("plan");
+    w = await startWorld(width); await byEdit(w); const page = w.page; await pick(page, "Logic", "Flow"); await press(page, "From the link"); await press(page, "+ Add answer"); await settle(page); await (await field(page, "Link word")).fill("plan");
     for (let i = 0; i < 20 && !(await dots(page)).length; i++) await page.waitForTimeout(150); const d = await dots(page); w.stay = true; await onTop(page, "Back"); await page.waitForTimeout(1200);
     expect({ dot: d.length > 0, asks: w.asked.length > 0 }).toEqual({ dot: true, asks: true });
   });

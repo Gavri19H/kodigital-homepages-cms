@@ -67,7 +67,7 @@ export const ownColoursScript = `
       var caption = select.getAttribute('aria-label') || (label && label.textContent.trim()) || 'Colour';
       // The section palette has its own disclosure for the full role list.
       // Give each table cell a labelled button so it doesn't add a second summary.
-      var compact = !!select.closest('[data-builder-studio] [data-insp-entry^="part-"],[data-builder-studio] [data-insp-entry="section-settings"]');
+      var compact = !!select.before && !!select.closest('[data-builder-studio] [data-insp-entry^="part-"],[data-builder-studio] [data-insp-entry="section-settings"]');
       var cell = compact || select.hasAttribute('data-screen-role');
       var host = document.createElement(cell ? 'div' : 'details');
       host.setAttribute('data-insp-own', '');

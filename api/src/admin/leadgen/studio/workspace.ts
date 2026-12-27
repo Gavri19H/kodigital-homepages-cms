@@ -80,7 +80,7 @@ function compactAnswerRow(row) {
     var note = document.createElement('div');
     note.setAttribute('role', 'alert');
     note.textContent = 'Enter a label.';
-    label.after(note);
+    if (label.after) label.after(note); else row.appendChild(note);
     function validateLabel() { note.hidden = !!label.value.trim(); }
     validateLabel();
     label.addEventListener('input', validateLabel);
@@ -404,8 +404,6 @@ window.__studio.more = { add: function (entry) {
     if (layout) openQuoteBuilderNav(layout);
     if (el.closest('[data-section-auction]')) openAuctionRulesNav();
     if (el.closest('[data-section-design]')) one('[data-studio-drawer-tab="design"]').click();
-    // The answer to a Save stands under the bar, where the menu would hide it.
-    if (el.closest('#lg-section-save')) closeWork(true);
     if (el.closest('[data-close-work],[data-focus-qid],[data-check-fix]')) {
       closeWork(event.defaultPrevented && el.closest('[data-check-fix]') && document.activeElement &&
         document.activeElement.closest('[data-insp-root]'));
@@ -417,6 +415,8 @@ window.__studio.more = { add: function (entry) {
         !palette.querySelector('[data-card-usage-error]:not([hidden])')) palette.open = false;
   });
   shell.addEventListener('click', function (event) {
+    // Close before a local refusal can stop the Save click at the button.
+    if (event.target.closest('#lg-section-save')) closeWork(true);
     var trigger = event.target.closest('[data-studio-validation-chip],[data-studio-mapping-badge],[data-studio-open-mapping-drawer],[data-section-design]');
     if (trigger) last = trigger.closest('.builder-menu') ? trigger.closest('.builder-menu').querySelector('summary') : trigger;
   }, true);

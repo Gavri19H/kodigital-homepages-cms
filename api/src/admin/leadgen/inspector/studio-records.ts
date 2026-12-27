@@ -1,3 +1,4 @@
+import { FLOW_READ_ERROR } from "../dynamic/l12/flow-editor";
 import { SAVE_FETCH } from "../save-fetch";
 import { decodeHtmlEntities } from "../../../lib/inline-sanitizer";
 import { FUNNEL_TOKEN_ROLE_LABELS, THEME_BUTTON_STYLES } from "../../../public/leadgen/designs/theme";
@@ -468,7 +469,11 @@ export function studioRecordsScript(): string {
     });
   }
   // Opening a record uses the original error name to decide what to show on disabled controls.
-  function openRequest(path) { return request(path, undefined, fetch); }
+  function openRequest(path) {
+    // Both opening reads of the quote editor's Flow form share the same deadline.
+    var timedFlow = quoteEditor && path.startsWith('/dyn/l12/flow?');
+    return request(path, undefined, timedFlow ? saveFetch : fetch);
+  }
   // X3 / ruling C-9. The funnel is: the requested one (?funnel=), else the quote page's selected funnel, else the
   // quote's only funnel, else the quote's funnels that use this section, else (Sections list) the funnels that use
   // it. One left → that funnel. Several → a "Which funnel?" pick (the first is used until another is picked).
@@ -693,7 +698,12 @@ export function studioRecordsScript(): string {
         if (current !== pending) return pending;
         pending = null;
         // FULL-V2: a disabled control never shows raw server text as its reason, nor the browser's own (a lost connection).
-        why = error && !error.status && error.name === 'Error' ? error.message : couldNotLoad;
+        if (flow && quoteEditor && get === sharedRead) {
+          quoteEditor.flowReadFailed = true;
+          if (quoteEditor.failFlowRead) quoteEditor.failFlowRead();
+        }
+        why = flow && quoteEditor ? '${FLOW_READ_ERROR}'
+          : error && !error.status && error.name === 'Error' ? error.message : couldNotLoad;
         throw error;
       });
       return pending;
@@ -1841,11 +1851,12 @@ export function studioRecordsScript(): string {
     if (theme) {
       // Bound only the frame's wait. A late theme receipt still runs its projection.
       var id = theme[1], timer;
-      var waiting = Promise.race([
-        Promise.allSettled([themeWrites.get(id), observed]),
+      var settled = Promise.allSettled([themeWrites.get(id), observed]);
+      var waiting = (typeof setTimeout !== 'function' ? settled : Promise.race([
+        settled,
         new Promise(function (resolve) { timer = setTimeout(resolve, 15000); })
-      ]).then(function () {
-        clearTimeout(timer);
+      ])).then(function () {
+        if (typeof clearTimeout === 'function') clearTimeout(timer);
         if (themeWrites.get(id) === waiting) themeWrites.delete(id);
       });
       themeWrites.set(id, waiting);

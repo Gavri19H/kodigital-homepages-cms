@@ -104,7 +104,7 @@ function timelineScript(builder: boolean): string {
     var host = root.querySelector('${builder ? "[data-timing-rows]" : "[data-l5-timeline]"}');${builder ? "\n    if (!host) { return; }" : ""}
     var parts = [], nodes = [], leafIndex = 0;
     walkTree(state.content.components, 1, function (item) {
-      var container = isContainerType(item.type) || isQuestionGroupType(item.type);
+      var container = isContainerType(item.type) || ${builder ? "(typeof isQuestionGroupType === 'function' ? isQuestionGroupType(item.type) : item.type === 'QuestionGrid')" : "isQuestionGroupType(item.type)"};
       if (container && !(item.props && item.props.dyn)${builder ? " && !item.look" : ""}) { return; }
       parts.push(schedulePart(item, container ? 0 : leafIndex, container));
       if (!container) { leafIndex++; }

@@ -493,6 +493,9 @@ export const module: StudioModule = {
     }
     var accountForm = ${P14_ES5.registrationParts};
     var originalName = ${embedFn(originalName)};
+    function insertRefusal(type, target) {
+      return studio.insertRefusal ? studio.insertRefusal(type, target) : 'Pick Section and try again.';
+    }
     function addAccount(button) {
       var components = studio.state().content.components;
       var form = accountForm(components);
@@ -622,9 +625,6 @@ export const module: StudioModule = {
         seed.starter = 'questions_one_screen';
       }
       return seed;
-    }
-    function insertRefusal(type, target) {
-      return studio.insertRefusal ? studio.insertRefusal(type, target) : 'Pick Section and try again.';
     }
     function insertSpec(spec, id) {
       if (spec.starter) {

@@ -195,7 +195,7 @@ export const module: StudioModule = {
       });
     }
     if (typeof ResizeObserver !== 'undefined') new ResizeObserver(fitOutlineRows).observe(parts);
-    window.addEventListener('resize', fitOutlineRows);
+    if (window.addEventListener) window.addEventListener('resize', fitOutlineRows);
     var breadcrumb = document.querySelector('[data-studio-breadcrumb]');
     var meta = document.getElementById('lg-studio-meta');
     var studioMeta = meta ? JSON.parse(meta.textContent || '{}') : {};
@@ -2031,6 +2031,11 @@ export const module: StudioModule = {
       var issues = saveOnly.concat(checked.filter(function (issue) {
         return !saveOnly.some(function (saved) { return saved.field === issue.field && saved.message === issue.message; });
       }));
+      // The name can stop Save before a request. Keep the last check alongside its local Fix.
+      if (sectionName && sectionName.getAttribute('aria-invalid') === 'true' &&
+          !issues.some(function (issue) { return issue.field === 'section_name'; })) {
+        issues.push({ level: 'block', field: 'section_name', message: 'Section name missing. Enter a name.' });
+      }
       studio.issues().forEach(function (local) {
         if (!issues.some(function (issue) { return issue.qid === local.qid && issue.message === local.message; })) issues.push(local);
       });
@@ -2138,6 +2143,7 @@ export const module: StudioModule = {
         if (saveButton.disabled) pendingSave = { version: revision, content: JSON.parse(JSON.stringify(studio.state().content)) };
       });
     }
+    studio.on('name-validation', renderIssues);
     studio.on('save-refused', function (detail) {
       var state = studio.state();
       var submitted = pendingSave ? pendingSave.content : state.content;

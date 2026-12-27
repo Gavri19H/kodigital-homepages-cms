@@ -20,6 +20,8 @@
 import { DYN_MOMENT_LABELS } from "../../../public/leadgen/dynamic/shared/moments";
 import { PRESETS } from "../../../public/leadgen/dynamic/l11/shared/presets";
 import { jsonForScriptTag, L11_AREA_GLOBAL } from "../dynamic/l11/connectors-ui";
+import { FLOW_MESSAGE } from "../dynamic/l12/flow-editor";
+import { SAVE_FETCH } from "../save-fetch";
 import { CATALOGUE } from "./catalogue.generated";
 
 // FIX-X4 (B3, C-28): Event plan (same "Connections and events" group) is the Connectors tab's own event-plan grid,
@@ -37,7 +39,7 @@ export const QUOTE_OFFER_SCREEN_TABS: Readonly<Record<(typeof QUOTE_OFFER_SCREEN
 // FIX-Z3 (review M8): the six "Funnel tools" screens the Templates switcher draws (spec/screens-engine.ts
 // quoteScreensScript) each open from the funnel editor tab a person looks for them on: opening that tab shows the
 // screen's new-editor panel (and its own block moves into it, as from the switcher). Visits and links shares the Flow
-// tab with Test links (Test links stays that tab's first screen; the switcher above it opens Visits and links).
+// tab with Test links. Visits opens first unless a link requested Test links.
 export const FUNNEL_TOOL_SCREEN_TABS: Readonly<Record<string, string>> = {
   "fn-board": "builder",
   "fn-ab": "ab",
@@ -67,7 +69,7 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
   var editorRoot = document.getElementById('lg-quote-editor');
   if (!inspector || !inspector.records || !editorRoot) return;
   var quote = editorRoot.getAttribute('data-quote-public-id');
-  var HOMES = ${jsonForScriptTag({ ...QUOTE_OFFER_SCREEN_TABS, ...FUNNEL_TOOL_SCREEN_TABS })};
+  var HOMES = ${jsonForScriptTag({ ...FUNNEL_TOOL_SCREEN_TABS, ...QUOTE_OFFER_SCREEN_TABS })};
   var BESIDE = ${jsonForScriptTag(BESIDE_TABS)};
   var MINE = Object.keys(HOMES);
   var TABS = ${jsonForScriptTag(connectionTabs)};
@@ -84,12 +86,13 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
   }
   function entry(id) { return document.querySelector('[data-insp-entry="' + id + '"]'); }
   function control(id) { return document.querySelector('[data-insp-control="' + id + '"]'); }
-  function say(id, message) {
+  function say(id, message, target) {
     var row = control(id);
     if (!row) return;
     var note = row.querySelector('[data-fo-note]');
     if (!message) { if (note) note.parentNode.removeChild(note); return; }
-    if (!note) { note = make('p', { 'class': 'form-help', 'data-fo-note': '', role: 'status' }); row.appendChild(note); }
+    if (!note) { note = make('p', { 'class': 'form-help', 'data-fo-note': '', role: 'status' }); }
+    if (note.parentNode !== (target || row)) (target || row).appendChild(note);
     note.textContent = message;
   }
   function current() { return inspector.screens && inspector.screens.current ? inspector.screens.current() : null; }
@@ -387,31 +390,47 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
   inspector.readonly('test-link.url', function () { return testLink ? testLink.url : undefined; });
   var LINK = 'scr-test-links/content/';
   function input(id) { var r = control(LINK + id); return r && r.querySelector('input, select'); }
-  function copyUrl(url, id) {
-    function byHand() { say(id, 'Could not copy; select the link and copy it.'); }
-    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(function () { say(id, 'Copied.'); }, byHand);
-    else byHand();
+  function copyUrl(url, site, group) {
+    var currentLink = testLink;
+    function report(message) {
+      if (testLink === currentLink) say(LINK + 'test-link', message, group);
+    }
+    function byHand() { report(flowMessage('copy')); }
+    try {
+      navigator.clipboard.writeText(url).then(function () {
+        report(site ? 'Copied ' + site : 'Copied.');
+      }, byHand);
+    } catch (_) { byHand(); }
   }
   // R7-341: the field shows the first active site's link; every other site stands under it.
   function otherSites(links) {
     var row = control(LINK + 'test-link');
     if (!row) return;
+    var first = testLink && testLink.links && testLink.links[0];
+    row.toggleAttribute('data-has-link', !!(testLink && testLink.url));
+    row.querySelector('.form-label').textContent = first && first.site || 'Test link';
+    say(LINK + 'test-link', '');
     var list = row.querySelector('[data-fo-sites]');
     if (list) list.parentNode.removeChild(list);
     if (!links.length) return;
     list = make('div', { 'data-fo-sites': '' });
-    links.forEach(function (link) {
+    links.forEach(function (link, index) {
       var label = make('label', { 'class': 'form-label' }, link.site), field = make('input', { 'class': 'form-input', type: 'url', readonly: '' });
       var copy = make('button', { type: 'button', 'class': 'btn btn-sm btn-secondary' }, 'Copy link');
       field.value = link.url;
-      copy.addEventListener('click', function () { copyUrl(link.url, LINK + 'test-link'); });
-      label.appendChild(field);
-      list.appendChild(label);
-      list.appendChild(copy);
+      var group = make('div', { 'class': 'form-group' });
+      copy.addEventListener('click', function () { copyUrl(link.url, link.site, group); });
+      label.htmlFor = field.id = 'lg-test-site-' + index;
+      group.appendChild(label);
+      group.appendChild(field);
+      group.appendChild(copy);
+      list.appendChild(group);
     });
     row.appendChild(list);
   }
+  var linkGeneration = 0;
   function clearLink() {
+    linkGeneration++;
     testLink = null;
     inspector.readonly('test-link.url', function () { return undefined; });
     say(LINK + 'btns-6', '');
@@ -472,35 +491,50 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
     offers();
     var source = flowOffer();
     if (source && typeof MutationObserver === 'function') new MutationObserver(offers).observe(source, { childList: true });
+    var all = input('treat-every-visit-as-a-test');
+    if (all) all.addEventListener('change', clearLink);
     mark.addEventListener('change', markChanged);
     offer.addEventListener('change', forceChanged);
     if (fresh) fresh.addEventListener('change', clearLink);
   }
+  ${SAVE_FETCH}
+  ${FLOW_MESSAGE}
   inspector.action('test-link', function (ctx) {
     var id = ctx.controlId;
-    if (String(ctx.caption).trim() === 'Copy') {
+    if (['Copy', 'Copy link'].includes(String(ctx.caption).trim())) {
       if (!testLink) return say(id, 'Make a test link first.');
-      return copyUrl(testLink.url, id);
+      var first = testLink.links && testLink.links[0];
+      return copyUrl(testLink.url, first && first.site);
     }
     var mark = input('mark-as-a-test-visit'), fresh = input('start-fresh-clear-saved-progress-answers-and-timers'), offer = input('force-a-product-offer');
     var body = { quote: quote, mark: !!(mark && mark.checked) };
     if (offer && offer.value) body.force = offer.value;
     if (fresh && fresh.checked) body.fresh = true;
     clearLink();
+    if (!body.mark && !body.fresh && !body.force) return say(id, flowMessage('empty'));
+    var generation = linkGeneration;
     say(id, 'Making the test link…');
-    fetch('/api/admin/leadgen/dyn/l8/test-link', {
-      method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body)
-    }).then(function (response) {
-      return response.json().catch(function () { return {}; }).then(function (json) {
-        if (!response.ok) throw new Error(json.error || 'Could not make a test link.');
-        return json;
+    function failed(status) {
+      if (generation === linkGeneration) say(id, flowMessage('link', status, body.force));
+    }
+    Promise.resolve().then(function () {
+      return saveFetch('/api/admin/leadgen/dyn/l8/test-link', {
+        method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body)
       });
-    }).then(function (link) {
-      testLink = link;
-      inspector.readonly('test-link.url', function () { return link.url; });
-      otherSites((link.links || []).slice(1));
-      say(id, 'Valid for 7 days.' + (link.warning ? ' ' + link.warning : ''));
-    }, function (error) { say(id, error && error.message ? error.message : 'Could not make a test link.'); });
+    }).then(function (response) {
+      if (!response.ok) return failed(response.status);
+      return response.json().then(function (link) {
+        if (generation !== linkGeneration) return;
+        if (!link || typeof link.url !== 'string' || !link.url ||
+            (link.links && (!Array.isArray(link.links) || link.links.some(function (item) {
+              return !item || typeof item.url !== 'string' || !item.url || typeof item.site !== 'string';
+            })))) return failed();
+        testLink = link;
+        inspector.readonly('test-link.url', function () { return link.url; });
+        otherSites((link.links || []).slice(1));
+        say(id, flowMessage('valid', 200, link.warning));
+      });
+    }).catch(function () { failed(); });
   });
 
   // ---- FIX-X4: Funnel tools › Pop-ups › "If another pop-up is open" is a per-rule choice (rules.$row): a "Pop-up rule"
@@ -653,6 +687,8 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
       }
       // A tab holding two screens (Connectors: Funnel connections, Event plan) keeps the one already open there.
       var id = HOMES[current()] === tab ? current() : MINE.filter(function (screen) { return HOMES[screen] === tab; })[0];
+      // Studio can mount Test links without the full Flow tab’s default Visits screen.
+      if (id === 'fn-visits' && !entry(id) && entry('scr-test-links')) id = 'scr-test-links';
       panelOf(tab).setAttribute('data-fo-hosting', id);
       open(id);
       if (id === 'scr-test-links') prepareTestLinks();
@@ -680,6 +716,12 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
     var tabButton = document.querySelector('.lg-qtab[data-tab="' + tab + '"]');
     if (tabButton) tabButton.click();
   }, true);
+  // Bubble past the nav so the host has populated the selected Flow screen.
+  // Switching within Flow does not change the panel class.
+  host.addEventListener('click', function (event) {
+    var button = event.target.closest && event.target.closest('[data-insp-screen]');
+    if (button && HOMES[button.getAttribute('data-insp-screen')] === 'dyn-flow') sync();
+  });
   if (typeof MutationObserver === 'function') {
     var observer = new MutationObserver(function () { sync(); });
     MINE.map(function (id) { return HOMES[id]; }).concat(['templates']).forEach(function (tab) {

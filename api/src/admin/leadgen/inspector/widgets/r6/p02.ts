@@ -1250,7 +1250,7 @@ ${PRUNE_DELETED_ANSWER}
         var entry = slot.closest('[data-insp-entry]');
         entry.querySelectorAll('[data-insp-group$="/answer-details-open-a-row"],[data-insp-group$="/this-answer-s-own-style"]').forEach(function (group) {
           var heading = group.querySelector('summary');
-          var title = group.dataset.inspGroup.endsWith('/this-answer-s-own-style') ? 'Answer style' : 'Answer details';
+          var title = group.getAttribute('data-insp-group').endsWith('/this-answer-s-own-style') ? 'Answer style' : 'Answer details';
           heading.textContent = title + ': ' + (choice.label || String(ctx.row + 1));
         });
       }

@@ -4937,7 +4937,8 @@ ${ENGINE_WAY_SCRIPT}
         event.stopImmediatePropagation();
         name.setAttribute('aria-invalid', 'true');
         if (alert) { alert.textContent = 'Section name missing. Enter a name.'; alert.hidden = false; }
-        name.focus();
+        emitStudioEvent('name-validation');
+        name.focus({ preventScroll: true });
         return;
       }
       emitStudioEvent('before-save', { cancel: function (message) {
@@ -5177,6 +5178,7 @@ ${ENGINE_WAY_SCRIPT}
     if (nameField) nameField.addEventListener('input', function () {
       if (!nameField.value.trim() || !nameField.hasAttribute('aria-invalid')) return;
       nameField.removeAttribute('aria-invalid');
+      emitStudioEvent('name-validation');
       if (error && error.textContent === 'Section name missing. Enter a name.') error.hidden = true;
     });
     var line = document.querySelector('[data-section-feedback]');
@@ -6511,6 +6513,15 @@ ${ENGINE_WAY_SCRIPT}
   ${workspaceScript}
   ${newPopupScript}
 `.replace(/<\/script/gi, "<\\/script");
+}
+
+// Keep the classic canvas functions usable on their own. Only the full editor
+// reuses decoded images and moves choice removal into the toolbar.
+function canvasHandlers(script: string, full: boolean): string {
+  if (!full) return script;
+  return script
+    .replace(/region\.innerHTML = ('<style>' .*);/, "paintCanvas(region, $1);")
+    .replace(/\n      x = frameCreate\('span'\);[\s\S]*?card\.appendChild\(x\);/, "");
 }
 
 const SECTION_STUDIO_SCRIPT = (
@@ -9978,7 +9989,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
       if (inlineEditing) { scheduleCanvasRender(); return; }
       renderCanvasNow();
     }, 300);
-  }${inspector ? studioCanvasDraftFetch(editsButtons, inspector.quoteId ?? 0) : editsButtons ? STUDIO_HIDDEN_BUTTON_CANVAS : ""}
+  }${inspector ? studioCanvasDraftFetch(editsButtons, inspector.quoteId ?? 0) : editsButtons ? STUDIO_HIDDEN_BUTTON_CANVAS : ""}${canvasHandlers(`
   function renderCanvasNow() {
     var region = canvasRegion();
     // the srcdoc document may not have loaded yet — retry on the debounce
@@ -10039,7 +10050,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
       }
       var paintNow = function () {
         if (typeof acceptCanvasPaint !== 'undefined' && !acceptCanvasPaint(renderingRev)) { return; }
-        ${inspector ? "paintCanvas(region, " : "region.innerHTML = "}'<style>' + res.body.preview.css + '</style>' + (res.body.preview.html || res.body.preview.desktop || '')${inspector ? ")" : ""};
+        region.innerHTML = '<style>' + res.body.preview.css + '</style>' + (res.body.preview.html || res.body.preview.desktop || '');
         if (typeof canvasPaintedJson !== 'undefined') { canvasPaintedJson = canvasBody.content_json; }
         if (typeof canvasBehindNoted !== 'undefined' && canvasBehindNoted && canvasIsCurrent()) { clearCanvasBehindNote(); }
         applyCanvasDecoration();
@@ -10195,7 +10206,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
       if (qid === selectedQuestionId && selectedChoiceValue !== null && card.getAttribute('data-lg-choice') === String(selectedChoiceValue) &&
           (typeof selectedChoiceIndex !== 'number' || selectedChoiceIndex < 0 || cardIdx < 0 || cardIdx === selectedChoiceIndex)) {
         card.className = card.className + ' studio-choice-selected';
-      }${inspector ? "" : `
+      }
       x = frameCreate('span');
       x.className = 'studio-choice-x';
       x.setAttribute('data-choice-x', card.getAttribute('data-lg-choice'));
@@ -10217,7 +10228,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
       // see the canvas-frame CSS comment above decorateChoiceCards). A
       // position:absolute child is not a grid item, so this never affects
       // the group's column count again.
-      card.appendChild(x);`}
+      card.appendChild(x);
     }
     var nodes = region.querySelectorAll('[data-question-id]');
     var ghost, handle, type;
@@ -10289,7 +10300,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
         nodes[i].appendChild(handle);
       }
     }
-  }
+  }`, !!inspector)}
   // §12.3 canvas mapping OVERLAY (toggle in the preview drawer): every answer
   // component gets a chip — mapped (n Offers) or a red required-missing —
   // clicking one opens the inspector Mapping tab scoped to that component.
