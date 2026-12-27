@@ -18,7 +18,7 @@ function check(ok: unknown, rule: string, saw: unknown): asserts ok {
   if (!ok) throw new Error(rule + " — " + JSON.stringify(saw));
 }
 
-const saveFaults=["422","422-html","409","500","non-json","no-answer","lost","lost-changed","lost-reverted","lost-other-window","lost-read",
+const saveFaults=["422","422-html","422-broken-body","409","500","non-json","no-answer","lost","lost-changed","lost-reverted","lost-other-window","lost-read",
   "id-only","missing-id","missing-revision","missing-value","missing-content","wrong-value"] as const;
 const conflictLine="Changed in another window. Copy your change, reload, then save again.";
 
@@ -29,8 +29,13 @@ for (const width of [390, 1280] as const) describe(width + "px", () => {
 
   it("T118.1 row 4 — Design Canvas canvas-phone "+width+" older frame without a logo leaves progress clear",
     ()=>olderFrameWithoutLogo(lake),60_000);
-  it("T118.2 row 4 — Design Words section-layers "+width+" creation POST 422-html and retry",
-    ()=>createHtmlRefusal(lake),25_000);
+  for (const fault of ["422-html","422-broken-body"] as const)
+    it("T118.2 row 4 — Design Words section-layers "+width+" creation POST "+fault+" and retry",
+      ()=>createRefusal(lake,fault),25_000);
+  it("T118.2 row 4 — Design Words section-layers "+width+" lost timer save and refused removal then retry",
+    ()=>retryTimerRemoval(lake),25_000);
+  it("T118.2 row 4 — Design Words section-layers "+width+" background check-save 422 and 500 without fields",
+    ()=>fieldlessChecks(lake),25_000);
 
   it(`T118.1 row 1 — Design Canvas canvas-phone ${width} page fills Phone and Desktop from first paint`,
     ()=>canvasFill(lake),60_000);
@@ -2927,7 +2932,7 @@ async function pictureAction({page,width}:Lake,action:string) {
     const words=await menu.locator(toolItems).filter({visible:true}).allInnerTexts();
     check(words.map(s=>s.trim()).filter(w=>w!=="⋯").join("|")===moreChoices.join("|"),"Controls picture menu rows",words);
     if (action===moreChoices[0]) {
-      issues.push(...await toolMenu(page,more,menu,"canvas-phone-picture-menu"));
+      issues.push(...await toolMenu(page,more,menu,"canvas-phone-picture-tools"));
       await menu.evaluate((el:any)=>el.setAttribute("data-lake-picture-menu",""));
       issues.push(...await menuJudge(page,{root:"[data-lake-picture-menu]"}));
       const rows=await visibleRows(menu);
@@ -2939,7 +2944,7 @@ async function pictureAction({page,width}:Lake,action:string) {
   if (width===1280 && action===moreChoices[0]) {
     // The desktop equivalent of the narrow menu is the expanded tool row.
     await button.focus();
-    await picture(page,"canvas-phone-picture-inline");
+    await picture(page,"canvas-phone-picture-tools");
   }
   await button.click();
   const answers=page.frameLocator(selectors.frame).locator('[data-question-id="route"] [data-lg-choice]');
@@ -3240,6 +3245,63 @@ async function savedFeedback(page:Page,screen:string,expectedPart?:string) {
   return [...issues,...await feedbackLine(page,"Saved.",screen)];
 }
 
+async function retryTimerRemoval(lake:Lake) {
+  const {stage}=lake, id=await sampleSection(stage,"Timed walk"), path=sectionPath(id);
+  const {page}=await privateEditor(lake,id);
+  const screen="section-layers-timer-removal", save=page.locator(saveButton);
+  const timer=()=>creationColumns(stage,id).continue_timing_json;
+  const requests:{body:Obj;guard?:string}[]=[], issues:unknown[]=[];
+  const sequence:string[]=[];
+  let committed=0, revision:string|null=null;
+  try {
+    await page.goto(editSection(id));
+    await waitForUsage(page);
+    check(timer()===null,"Starts without a timer",timer());
+    await changeCreationField(page,"continue_timing",false);
+    await page.route(url=>url.pathname===path,async route=>{
+      const req=route.request();
+      if (req.method()==="GET" && requests.length>0 && requests.length<3) sequence.push("read");
+      if (req.method()!=="PATCH") return route.fallback();
+      sequence.push("write");
+      requests.push({body:req.postDataJSON(),guard:req.headers()["if-match"]});
+      if (requests.length===1) {
+        // Lose only the answer. The read on the next press must see the timer.
+        const reply=await stage.ask(path,{method:"PATCH",headers:req.headers(),body:req.postData()});
+        committed=reply.status;
+        revision=reply.headers.get("etag");
+        await reply.arrayBuffer();
+        return route.abort("failed");
+      }
+      if (requests.length===2) return route.fulfill({status:422,json:{error:serverWords}});
+      return route.fallback();
+    });
+    const refused=async(message:string,phase:string)=>{
+      await save.click();
+      await page.getByText(message,{exact:true}).filter({visible:true}).first().waitFor();
+      issues.push(...await refusalWords(page,message,phase),...await feedbackLine(page,message,phase),
+        ...await statePicture(page,phase));
+      check(await save.isEnabled() && !await page.getByText("Saved.",{exact:true}).first().isVisible(),
+        "Timer edit remains available for retry",{phase,requests,issues});
+    };
+    await refused("Save not confirmed. Try again.",screen+"-lost");
+    check(committed===200 && revision && requests[0]?.body.continue_timing?.mode==="timer" &&
+      isDeepStrictEqual(timer(),requests[0].body.continue_timing),"Lost reply after storing timer",{committed,requests,timer:timer()});
+    await changeCreationField(page,"continue_timing",true);
+    await refused("Not saved. Try again.",screen+"-refused");
+    check(sequence.join()==="write,read,write" && requests[1]?.body.continue_timing===null &&
+      requests[1].guard===revision && timer()?.mode==="timer","Refused reset must leave the recovered timer stored",
+      {sequence,requests,timer:timer(),issues});
+
+    await Promise.all([page.waitForEvent("load"),save.click()]);
+    await waitForUsage(page);
+    issues.push(...await savedFeedback(page,screen),...await statePicture(page,screen));
+    const writes=page.sent.filter(r=>r.path===path && r.method==="PATCH");
+    check(sequence.join()==="write,read,write,write" && requests[2]?.body.continue_timing===null &&
+      requests[2].guard===revision && writes.length===1 && writes[0]?.status===200 && timer()===null && !issues.length,
+      "Saved. requires a second explicit timer reset and no timer in storage",{sequence,requests,writes,timer:timer(),issues});
+  } finally { await page.context().close(); }
+}
+
 async function saveFault(lake:Lake,fault:typeof saveFaults[number]) {
   const reversed=fault==="lost-reverted";
   const lost=fault.startsWith("lost");
@@ -3251,7 +3313,8 @@ async function saveFault(lake:Lake,fault:typeof saveFaults[number]) {
   const path=sectionPath(id), guards:(string|undefined)[]=[];
   const {page}=await privateEditor(lake,id);
   const screen="section-layers-save-"+fault;
-  const expected=["422","422-html","409"].includes(fault) ? "Not saved. Try again." : "Save not confirmed. Try again.";
+  const bodyRefusal=fault==="422-html" || fault==="422-broken-body";
+  const expected=bodyRefusal || fault==="422" || fault==="409" ? "Not saved. Try again." : "Save not confirmed. Try again.";
   const issues:unknown[]=[], attempts:string[]=[], committed:number[]=[];
   let release!:()=>void;
   const hold=new Promise<void>(resolve=>{release=resolve;});
@@ -3274,6 +3337,7 @@ async function saveFault(lake:Lake,fault:typeof saveFaults[number]) {
     }
   });
   try {
+    if (fault==="422-broken-body") await page.addInitScript(breakRefusalBody);
     await page.goto(editSection(id));
     await waitForUsage(page);
     if (fault==="missing-content") {
@@ -3288,7 +3352,7 @@ async function saveFault(lake:Lake,fault:typeof saveFaults[number]) {
       BEGIN INSERT INTO lake_names VALUES (NEW.public_id,NEW.section_name); END;`);
     await page.route(url=>url.pathname===path,async route=>{
       const req=route.request();
-      if (fault==="422-html" && req.method()==="GET" && attempts.length===1)
+      if (bodyRefusal && req.method()==="GET" && attempts.length===1)
         issues.push("A refused PATCH must not trigger an uncertain-save read");
       if (retrying && req.method()==="GET" && loseRead) {
         loseRead=false;
@@ -3333,7 +3397,7 @@ async function saveFault(lake:Lake,fault:typeof saveFaults[number]) {
         return route.fulfill({status:200,json:record,headers});
       }
       if (fault==="no-answer") return route.abort("failed");
-      if (fault==="422-html") return route.fulfill(html422);
+      if (bodyRefusal) return route.fulfill(refusals[fault]);
       if (fault==="non-json") return route.fulfill({status:200,contentType:"text/plain",body:serverWords});
       return route.fulfill({status:Number(fault),json:{error:serverWords}});
     });
@@ -3350,6 +3414,7 @@ async function saveFault(lake:Lake,fault:typeof saveFaults[number]) {
     }
     issues.push(...await refusalWords(page,expected,screen),...await feedbackLine(page,expected,screen));
     issues.push(...await statePicture(page,screen));
+    if (fault==="422-broken-body") await verifyBrokenBody(page,"PATCH");
     const draft=await page.locator(nameField).inputValue();
     if (fault==="missing-content") {
       const kinds=await layerKinds(page);
@@ -3431,7 +3496,7 @@ async function saveFault(lake:Lake,fault:typeof saveFaults[number]) {
       }
       const needsWrite=!lost || wanted!==changed;
       const sent=successful.length ? JSON.parse(successful[0]!.body) : null;
-      if (fault==="422-html" && (!guards[0] || guards[1]!==guards[0]))
+      if (bodyRefusal && (!guards[0] || guards[1]!==guards[0]))
         issues.push({rule:"Ordinary retry keeps the original revision",guards});
       if (updates.length!==(lost && needsWrite ? 2 : 1) || savedName(stage,id)!==wanted || name!==wanted || !savedWord ||
           (uncertain && !sequence.includes("read")) || (lost && /changed in another window/i.test(await page.locator("body").innerText())) ||
@@ -3708,6 +3773,52 @@ async function storedPlacement(lake:Lake,stale:"end"|"before"|"inside") {
   } finally { await page.context().close(); }
 }
 
+async function fieldlessChecks(lake:Lake) {
+  const {stage}=lake, id=await sampleSection(stage,"Lake checks"), path=sectionPath(id)+"/check-save";
+  const {page}=await privateEditor(lake,id);
+  const chip=page.locator("[data-studio-validation-chip]");
+  const screen="section-layers-background-check", issues:unknown[]=[];
+  try {
+    // The publish check shares this chip. Give it no findings of its own.
+    await page.route("**/dyn/check/section/"+id+"?*",route=>route.fulfill({json:{findings:[]}}));
+    await page.goto(editSection(id));
+    await waitForUsage(page);
+    await chip.filter({hasText:"Checks ✓"}).waitFor();
+    const read=()=>page.evaluate(()=>{
+      const doc=(globalThis as any).document, faults:string[]=[];
+      const frame=doc.querySelector("#lg-studio-canvas-frame");
+      for (const d of [doc,frame?.contentDocument].filter(Boolean)) {
+        const words=[d.body.innerText,...[...d.querySelectorAll("[title],[aria-label]")].map(e=>e.title+" "+e.getAttribute("aria-label"))];
+        if (words.some(text=>text.includes("ServerPrivate"))) faults.push("Server words exposed by background check");
+      }
+      const general=doc.querySelector("[data-outline-general]");
+      if (general?.innerText.trim() || general?.getClientRects().length ||
+          doc.querySelector("[data-outline-issue],[data-outline-error]:not([hidden])"))
+        faults.push("Fieldless response marked Layers");
+      return faults;
+    });
+    for (const status of [422,500,200]) {
+      if (status!==200) await page.route("**"+path,route=>route.fulfill({status,json:{error:serverWords}}),{times:1});
+      const response=page.waitForResponse(r=>r.request().method()==="POST" && new URL(r.url()).pathname===path);
+      await enterName(page,"Lake checks "+status);
+      const reply=await response;
+      check(reply.status()===status && (status!==200 || (await reply.json()).ok===true),
+        "Background check response",{status,actual:reply.status()});
+      const title=status===200 ? "No issues" : "Could not check this section";
+      await chip.and(page.locator('[title="'+title+'"]')).waitFor({timeout:2500}).catch(()=>{});
+      await page.evaluate(stable);
+      const result=await chip.evaluate((el:any)=>({text:el.innerText.trim(),title:el.title,count:el.dataset.issueCount}));
+      if (result.title!==title || result.count!=="0" || result.text!==(status===200 ? "Checks ✓" : "Checks"))
+        issues.push({rule:"Background check state",status,result});
+      issues.push(...await read());
+      await picture(page,screen+"-"+status);
+    }
+    const words=page.locator('[data-outline-qid="note"] [data-outline-words]').first();
+    issues.push(...await plant(page,words,"Words",screen+" server error in Layers",{text:serverWords},read));
+    check(!issues.length,"Fieldless checks and recovery",issues);
+  } finally { await page.context().close(); }
+}
+
 async function namedProblems(lake:Lake,fault:"fields"|"problems"|"warning"|"finding") {
   const {stage}=lake, original="Lake "+fault, changed="Meadow "+fault;
   const id=await sampleSection(stage,original), path=sectionPath(id);
@@ -3952,13 +4063,41 @@ const createPath="/api/admin/leadgen/sections";
 const byName=(stage:Stage,name:string)=>stage.db.prepare(
   "SELECT public_id,headline_text FROM leadgen_sections WHERE section_name=?").all(name) as Obj[];
 
-const html422={status:422,contentType:"text/html",body:"<!doctype html><body>"+serverWords+"</body>"};
+const refusals={
+  "422-html":{status:422,contentType:"text/html",body:"<!doctype html><body>"+serverWords+"</body>"},
+  "422-broken-body":{status:422,headers:{"x-lake-break-body":"1"},contentType:"application/json",body:'{"error":"'}
+};
 
-async function createHtmlRefusal(lake:Lake) {
+// route.abort loses the headers too. Keep the HTTP response and fail the
+// native stream after its first chunk, so both the clone and original fail.
+function breakRefusalBody() {
+  const win=globalThis as any, fetch=win.fetch.bind(win);
+  win.fetch=async (...args:any[])=>{
+    const reply=await fetch(...args);
+    if (!reply.headers.has("x-lake-break-body")) return reply;
+    const stream=new win.ReadableStream({
+      start(controller:any) { controller.enqueue(new win.TextEncoder().encode('{"error":"')); },
+      pull(controller:any) {
+        win.lakeBodyCut={status:reply.status,method:args[1]?.method ?? args[0].method};
+        controller.error(new TypeError("Connection lost after headers"));
+      }
+    });
+    return new win.Response(stream,{status:reply.status,headers:reply.headers});
+  };
+}
+
+async function verifyBrokenBody(page:Page,method:"PATCH"|"POST") {
+  const cut=await page.evaluate(()=>(globalThis as any).lakeBodyCut);
+  check(cut?.status===422 && cut.method===method,"422 body must fail during the "+method+" read",cut);
+}
+
+async function createRefusal(lake:Lake,fault:keyof typeof refusals) {
   const {stage}=lake, {page}=await privateEditor(lake,"new");
-  const name="Lake before sunset", title="On the shore", screen="section-layers-create-422-html";
+  const name=fault==="422-html" ? "Lake before sunset" : "Lake after sunset";
+  const title="On the shore", screen="section-layers-create-"+fault;
   const issues:unknown[]=[], posts:Obj[]=[];
   try {
+    if (fault==="422-broken-body") await page.addInitScript(breakRefusalBody);
     const heading=await fillNewSection(page,name,title);
     await page.route(url=>url.pathname===createPath || !!posts[0] && url.pathname===sectionPath(posts[0].public_id),async route=>{
       const request=route.request();
@@ -3966,7 +4105,7 @@ async function createHtmlRefusal(lake:Lake) {
         issues.push("A refused creation must not trigger a lost-creation read");
       if (request.method()==="POST" && new URL(request.url()).pathname===createPath) {
         posts.push(request.postDataJSON());
-        if (posts.length===1) return route.fulfill(html422);
+        if (posts.length===1) return route.fulfill(refusals[fault]);
       }
       return route.fallback();
     });
@@ -3974,17 +4113,18 @@ async function createHtmlRefusal(lake:Lake) {
     await save.click();
     issues.push(...await refusalWords(page,message,screen),...await feedbackLine(page,message,screen),
       ...await statePicture(page,screen));
+    if (fault==="422-broken-body") await verifyBrokenBody(page,"POST");
     const first=posts[0];
     check(posts.length===1 && first?.public_id && !byName(stage,name).length &&
       await page.locator(nameField).inputValue()===name && await heading.inputValue()===title &&
       await page.locator('[data-studio-dirty-indicator][data-dirty=true]').count() && await save.isEnabled(),
-      "HTML refusal keeps the new draft editable",{posts,issues});
+      fault+" refusal keeps the new draft editable",{posts,issues});
     issues.push(...await confirmedCreation(page,screen+"-retry"));
     const rows=byName(stage,name), writes=page.sent.filter(w=>w.method==="POST" && w.path===createPath);
     if (posts.slice(1).length!==1 || posts[1]?.public_id!==first.public_id || writes.length!==1 || writes[0]?.status!==201 ||
         rows.length!==1 || rows[0]?.public_id!==first.public_id || rows[0]?.headline_text!==title)
       issues.push({rule:"Retry creates exactly one section with the original draft",posts,writes,rows});
-    check(!issues.length,"Creation after HTML 422",issues);
+    check(!issues.length,"Creation after "+fault,issues);
   } finally { await page.context().close(); }
 }
 
@@ -5130,7 +5270,8 @@ async function canvasFill(lake:Lake) {
       const pair=await page.evaluate(k=>(globalThis as any).lakeFill.samples[k],key);
       issues.push(...measure(pair.first,phase+" first"),...measure(pair.later,phase+" after 2 s"));
       await page.locator(selectors.phone).scrollIntoViewIfNeeded();
-      await picture(page,screen+"-"+phase);
+      if (phase==="after-delete") await picture(page,screen+"-"+phase);
+      else if (height===(width===390 ? 844 : 900)) await picture(page,screen);
     };
     try {
       await page.addInitScript(watchCanvasFill,{frame:selectors.frame,phone:selectors.phone,ground});

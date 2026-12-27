@@ -6026,6 +6026,7 @@ ${ENGINE_WAY_SCRIPT}
             }
             if (matchesSubmission(pending.sent, saved, stored, savedSectionBody) && mapsMatch(pending.sent, saved)) {
               rememberMappings(saved);
+              if (typeof rememberDynSection === 'function') rememberDynSection(saved);
               // Optional fields absent when the page opened can now need an
               // explicit reset, even if the form omitted them again at this press.
               Object.keys(clearedSectionColumns).forEach(function (key) {

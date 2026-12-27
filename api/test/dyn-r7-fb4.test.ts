@@ -266,7 +266,14 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
               failures.push(...await showWhenFits(group));
               const measure = async () => await saved.isVisible() ? [] : ["Words missing Saved. on screen " + n];
               failures.push(...await plant(page, saved, "Words", "Walk missing confirmation group " + group, { text: "Save not confirmed. Try again." }, measure));
-              await picture(page, group === 1 ? "section-layers-walk-saved" : "section-layers-walk-saved-" + group);
+              const screen = group === 1 ? "section-layers-walk-saved" : "section-layers-walk-saved-" + group;
+              await picture(page, screen);
+              try {
+                await page.setViewportSize({ width: 390, height: 844 });
+                await picture(page, screen);
+              } finally {
+                await page.setViewportSize({ width: 1280, height: 900 });
+              }
             }
             confirmed.add(n);
           } catch (error) { failures.push({ screen: n, error: String(error) }); }
