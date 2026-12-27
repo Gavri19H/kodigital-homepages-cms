@@ -373,7 +373,7 @@ ${v2 ? hiddenAnswerFilter : ""}          if (active.context.newSection && item.i
         var section = document.createElement('fieldset');
         var legend = document.createElement('legend');
         legend.textContent = active.context.sectionId && group.group === 'Answers'
-          ? 'Answers (only from screens before this one)' : group.group;
+          ? '${v2 ? "Earlier answers" : "Answers (only from screens before this one)"}' : group.group;
         section.appendChild(legend);
         matches.forEach(function (item) {
           var option = document.createElement('button');

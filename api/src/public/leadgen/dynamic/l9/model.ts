@@ -678,6 +678,8 @@ export interface PreviewPricing {
   products: { key: string; name: string; price: string; total: string; crossed?: string; crossedUnit?: string; badge?: string;
     comparison?: { crossed: string; badge: string }; once?: boolean }[];
   picked: string;
+  /** What the line under the plans reads for the picked plan; absent when it is paid once. */
+  renewal?: { price: string; period: string };
   version: string;
   theme?: Record<string, unknown>;
   deferMedia?: boolean;
@@ -750,7 +752,12 @@ function renderCheckoutPreview(props: ProjectedProps, prices?: PreviewPricing): 
     const amount = product ? product.price + (perPeriod && unit ? " " + unit : "") : unitPrice;
     return `<div data-l9-preview-plan${key === picked ? " data-picked" : ""}>${image}<span>${heading}<b>${escapeHtml(planName(key))}</b>${secondary}${total}</span><span>${perPeriod ? crossedUnit : crossed}${escapeHtml(amount)}</span></div>`;
   }).join("");
-  const renewal = props.plan_cards_look?.line_under_button;
+  const template = props.plan_cards_look?.line_under_button;
+  // The same whole codes as client/plans.ts: {{…}} answer codes stay.
+  const codes = /\{+[^{}]*\}+/g;
+  const terms = prices?.renewal;
+  const renewal = !prices || !template ? template : !terms && template.search(codes) >= 0 ? undefined
+    : template.replace(codes, code => code === "{renews_at}" ? terms!.price : code === "{period}" ? terms!.period : code);
   const finePrint = renewal && keys.length
     ? `<small data-l9-preview-renewal class="lg-legal" style="text-align:center">${escapeHtml(renewal)}</small>` : "";
   const pair = (label: string) => `<div class="l9-preview-pair"><span>${escapeHtml(label)}</span><span>${escapeHtml(priced.get(picked)?.total ?? "—")}</span></div>`;

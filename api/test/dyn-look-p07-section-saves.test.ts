@@ -82,6 +82,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("Section a
     areas: Object.fromEntries(db.prepare("SELECT area, json FROM leadgen_dyn_quote_settings").all().map((r: any) => [r.area, JSON.parse(r.json)])),
   });
   const OPTION = { header: "Hide on this screen", "back-button": "Arrow only", progress: "Hide on this screen", "show-as": "A pop-up" } as const;
+  const SHOWN: Record<string, string> = { "Hide on this screen": "Hide" };
   type Row = keyof typeof OPTION;
   const press = async (...rows: Row[]) => {
     await row("header").evaluate(el => { for (let up: any = el; up; up = up.parentElement) if (up.tagName === "DETAILS") up.open = true; }); // "Screen look" stands closed
@@ -98,7 +99,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("Section a
     await openContent();
     return Object.fromEntries(await Promise.all(rows.map(async name => [name, await picked(name)])));
   };
-  const chosen = (...rows: Row[]) => Object.fromEntries(rows.map(name => [name, OPTION[name]]));
+  const chosen = (...rows: Row[]) => Object.fromEntries(rows.map(name => [name, SHOWN[OPTION[name]] ?? OPTION[name]]));
   beforeEach(() => { for (const sql of ["DELETE FROM leadgen_dyn_quote_settings", "UPDATE leadgen_sections SET display_mode = NULL"]) db.prepare(sql).run(); });
 
   // The records below are those of the Screen settings panel before the move, read on 1b07a316 with the same presses.
@@ -134,7 +135,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath()))("Section a
     const said = await save(), stored = !!records().areas.progress;
     if (!stored) {
       expect(said, "Progress was not stored, and the editor says so").toContain("could not save Progress settings");
-      expect(await picked("progress"), "the choice still stands").toBe(OPTION.progress);
+      expect(await picked("progress"), "the choice still stands").toBe(SHOWN[OPTION.progress]);
       expect(await save()).toBe("");
     }
     expect.soft(await afterReload("progress", "show-as")).toEqual(chosen("progress", "show-as"));

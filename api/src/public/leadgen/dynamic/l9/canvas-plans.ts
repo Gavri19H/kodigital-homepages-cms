@@ -13,6 +13,9 @@ export function canvasPlansCss(desktopMin: string): string {
   const grid = '[data-l9-columns-desktop="side_side"] .l9-plans';
   const columns = '[data-l9-columns-desktop="side_side"] .l9-cards';
   const circle = '[data-l9-selected="circle_left"][data-l9-mode="buy"] .l9-cards';
+  // A part's own Picked plan and Old price take the plain colours: the theme's contrast inks belong to the theme's choice.
+  const own = '[data-l9-own-selected]';
+  const picked = '[data-l9-plan][aria-checked="true"]';
   const text = '[data-l9-badge-look="text_only"]';
   const grey = '[data-l9-unpicked-badge-colour="grey"]';
   const unpicked = '[data-l9-plan]:not([aria-checked="true"])';
@@ -21,7 +24,7 @@ export function canvasPlansCss(desktopMin: string): string {
   const size = "[data-l9-plan-size]";
   return `
 ${host} > [data-l9-preview-part=plans]:has(> .l9-plans){display:block}
-${host} [data-l9-plan]{display:block;align-content:center;border-color:${role("border")};background:${role("card_background")}}
+${host} [data-l9-plan]{display:block;align-content:center;justify-content:normal;gap:0;border-color:${role("border")};background:${role("card_background")}}
 ${host} [data-l9-unit] > small{color:var(--l9-filled-muted,var(--lg-dyn-ink-checkout-card-muted,${role("text_muted")}))}
 ${host} .l9-plans + [data-l9-preview-renewal]{display:block;margin-block-start:var(--lg-space-md);color:var(--lg-dyn-ink-checkout-secondary,${role("text_muted")})}
 ${grid}{display:grid;grid-template-columns:minmax(0,1fr)!important}
@@ -35,6 +38,10 @@ ${grid}:has(> [data-l9-heading]) > [data-l9-plan]{grid-row:2}
 ${circle} .l9-row{position:relative;grid-template-columns:minmax(0,1fr);padding-inline-start:calc(1.15em + var(--lg-space-sm))}
 ${circle} .l9-dot{position:absolute;inset-inline-start:0;top:50%;transform:translateY(-50%)}
 ${circle} [aria-checked=true]{border-color:${role("accent")}}
+[data-l9-own-selected="circle_left"] ${picked}{box-shadow:inset 0 0 0 1px ${role("accent")}}
+[data-l9-selected="filled"]${own} ${picked}{--l9-filled-muted:${role("text_muted")};--l9-filled-crossed:var(--lg-dyn-checkout-crossed-colour);--l9-filled-price:${role("success")}}
+[data-l9-own-crossed="strike_muted"][data-l9-crossed-look] [data-l9-crossed]{color:var(--l9-filled-muted,${role("text_muted")})}
+[data-l9-own-crossed="strike_colour"][data-l9-crossed-look] [data-l9-crossed]{color:var(--lg-dyn-checkout-crossed-colour)}
 [data-l9-badge-look="square_tag"] [data-l9-badge]{border-radius:var(--lg-radius-sm)}
 ${text} [data-l9-badge]{padding:0;background:none;color:var(--lg-dyn-checkout-badge)}
 ${grey}:not(${text}) ${unpicked} [data-l9-badge],${grey} ${unpicked} [data-l9-popular]{background:${role("text_muted")};color:var(--lg-dyn-ink-on-text_muted,${role("card_background")});border-color:${role("text_muted")}}
@@ -60,7 +67,7 @@ type Look = NonNullable<ProjectedProps["plan_cards_look"]>;
 
 export function canvasPlansAttrs(look: Look | undefined, selected: string, crossed: string): string {
   const values: Record<string, string | undefined> = {
-    mode: "buy", selected, "crossed-look": crossed,
+    mode: "buy", selected, "crossed-look": crossed, "own-selected": look?.selected, "own-crossed": look?.crossed,
     "columns-desktop": look?.columns_desktop === "side_side" ? "side_side" : undefined,
     "badge-look": look?.badge_look, "unpicked-badge-colour": look?.unpicked_badge_colour,
     "price-look": look?.price_look === "plain" ? undefined : look?.price_look,
@@ -93,8 +100,11 @@ export function canvasPlans(props: ProjectedProps, prices: PreviewPricing, optio
     const picked = product.key === prices.picked;
     const hasUnit = props.price_shown !== "total" && !product.once;
     const colour = cards?.ribbon_colour as FunnelColour | undefined;
-    const ribbonStyle = colour && (picked || cards?.unpicked_badge_colour !== "grey")
-      ? ` style="${escapeHtml(`background:${role(colour)};color:${ownColourInk(colour) ?? role("button_primary_text")}`)}"` : "";
+    const ink = colour && ownColourInk(colour);
+    // Grey takes the ribbon's ground only: the ink of an own colour stays, as the visitor's does.
+    const ribbonCss = colour && (picked || cards?.unpicked_badge_colour !== "grey")
+      ? `background:${role(colour)};color:${ink ?? role("button_primary_text")}` : ink && `color:${ink}`;
+    const ribbonStyle = ribbonCss ? ` style="${escapeHtml(ribbonCss)}"` : "";
     const popular = !ribbon ? "" : look === "cards"
       ? `<span data-l9-popular class="lg-badge"${ribbonStyle}>${escapeHtml(ribbon)}</span>` : `<b data-l9-popular${ribbonStyle}>${escapeHtml(ribbon)}</b>`;
     const dot = look === "list" || selected === "circle_left" ? '<span class="l9-dot" aria-hidden="true"></span>' : "";
