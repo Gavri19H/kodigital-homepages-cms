@@ -121,7 +121,7 @@ async function visit(width:number, reply=first, many=false, pending=false) {
       if (pending) await gate;
       await route.fulfill(reply);
     });
-    return {p,cover,width,read,initial,puts,reply,close,release};
+    return {s,p,cover,width,read,initial,puts,reply,close,release};
   } catch (e) { await close(); throw e; }
 }
 type Visit = Awaited<ReturnType<typeof visit>>;
@@ -146,19 +146,43 @@ async function drawn(p: Page, name: string) {
     [...card.querySelectorAll("[data-sec-chip]")].filter(e => e.checkVisibility())
       .map(e => e.querySelector(".lg-sc-name")?.innerText.trim())));
 }
-async function dot(p: Page) {
-  return visible(p,header).evaluate((head:any) => {
-    const win = globalThis as any;
-    const title = [...head.querySelectorAll("*")].find(e => e.checkVisibility() &&
-      [...e.childNodes].some(n => n.nodeType===3 && n.textContent.trim()==="Cover"));
-    const dots = [...head.querySelectorAll("*")].filter(e => {
-      if (!e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) return false;
-      const s = win.getComputedStyle(e), b = e.getBoundingClientRect();
-      return b.width>0 && b.height>0 && (e.matches(".studio-unsaved") || s.backgroundColor==="rgb(196, 122, 0)");
-    }).map(e => ({...e.getBoundingClientRect().toJSON(),color:win.getComputedStyle(e).backgroundColor,
-      radius:win.getComputedStyle(e).borderRadius}));
-    return {dots, title:!!title};
-  });
+type DotState = "pending" | "refused" | "clear";
+async function dot(p:Page, state:DotState):Promise<Finding[]> {
+  // Start at the held request or the answer. Inspect every painted frame,
+  // including the full second after the first clear frame.
+  const mark = await p.evaluate(async ({header,state}) => {
+    const win = globalThis as any, start = win.performance.now();
+    let clearAt:number | undefined;
+    for (;;) {
+      const now:number = win.performance.now();
+      const head = [...win.document.querySelectorAll(header)].find(e=>e.checkVisibility());
+      const all:any[] = [...(head?.querySelectorAll("*") ?? [])];
+      const title = all.filter(e=>e.checkVisibility()).flatMap(e=>[...e.childNodes])
+        .find(n=>n.nodeType===3 && n.textContent.trim()==="Cover");
+      const range=win.document.createRange();
+      if (title) range.selectNodeContents(title);
+      const dots = all.filter(e => {
+        if (!e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) return false;
+        const s = win.getComputedStyle(e), b = e.getBoundingClientRect();
+        return b.width>0 && b.height>0 && (e.matches(".studio-unsaved") || s.backgroundColor==="rgb(196, 122, 0)");
+      }).map(e => ({...e.getBoundingClientRect().toJSON(),color:win.getComputedStyle(e).backgroundColor,
+        radius:win.getComputedStyle(e).borderRadius}));
+      const sample = {dots,title:title && range.getBoundingClientRect().toJSON(),
+        elapsed:Math.round(now-start),returned:clearAt!=null && !!dots.length};
+      if (state==="pending") {
+        if (dots.length || now-start>=1000) return sample;
+      } else if (!dots.length && title) {
+        clearAt ??= now;
+        if (state==="clear" || now-clearAt>=1000) return sample;
+      } else if (clearAt!=null || now-start>=1000) return sample;
+      await new Promise(resolve=>win.requestAnimationFrame(resolve));
+    }
+  },{header,state});
+  const d=mark.dots[0], t=mark.title;
+  const right=t && (state==="pending" ? mark.dots.length===1 && d.color==="rgb(196, 122, 0)" &&
+    d.left>=t.right-1 && d.y+d.height/2>=t.top && d.y+d.height/2<=t.bottom : !mark.dots.length);
+  return right ? [] : [{rule:"Look",says:(state==="pending" ? "expected orange dot after Cover" :
+    mark.returned ? "dot returned after refusal" : "expected Cover without a dot")+" — saw "+JSON.stringify(mark)}];
 }
 
 type Side = "East" | "West";
@@ -198,10 +222,10 @@ async function addPage(v:Visit, side:Side) {
   await visible(col(v.p,side),'[data-page-card][data-page-public-id="'+last.code+'"]:not([data-provisional])').waitFor();
   await settle(v.p);
 }
-function requests(v:Visit, added?:Side) {
+function requests(v:Visit, added?:Side, refused:Side="East") {
   const address = (id:string) => API+"/variants/"+id;
-  const expected = [[address(v.cover.east),v.reply.status]];
-  const plans = [[...east].reverse()];
+  const expected = [[address(refused==="East" ? v.cover.east : v.cover.west),v.reply.status]];
+  const plans = [refused==="East" ? [...east].reverse() : [...west,[]]];
   if (added) {
     expected.push([address(added==="East" ? v.cover.east : v.cover.west),200]);
     plans.push([...(added==="East" ? east : west),[]]);
@@ -227,20 +251,21 @@ async function board(v:Visit, added?:Side) {
     same(await drawn(v.p,side),plan,side+" drawn");
   }
 }
-async function feedback(p:Page, refused:boolean): Promise<Finding[]> {
-  const findings:Finding[] = [];
-  const text = await seen(p), card = await seen(col(p,"East")), mark = await dot(p);
+async function feedback(p:Page, refused:boolean, side:Side="East"): Promise<Finding[]> {
+  return [...await dot(p,refused ? "refused" : "clear"),...await message(p,refused,side)];
+}
+async function message(p:Page, refused:boolean, side:Side): Promise<Finding[]> {
+  const findings:Finding[]=[];
+  const text = await seen(p), card = await seen(col(p,side));
   const lines = (s:string) => s.split("\n").filter(t => t===refusal).length;
   const count = Number(refused);
   const errors = await visible(p,"[role=alert], .form-error").allInnerTexts();
   if (lines(card)!==count || text.split(refusal).length-1!==count ||
       errors.some(t=>t.trim() && (!refused || t.trim()!==refusal)) ||
       /ZZZ|Save not confirmed|Unexpected (token|end)|Failed to fetch|[Oo]bject Object/.test(text))
-    findings.push({rule:"Words",says:"expected "+count+" plain refusal in East only, saw "+JSON.stringify({text,errors})});
+    findings.push({rule:"Words",says:"expected "+count+" plain refusal in "+side+" only, saw "+JSON.stringify({text,errors})});
   if (await button(p,/^try again$/i).isVisible())
     findings.push({rule:"Controls",says:"unexpected Try again action — "+JSON.stringify(text)});
-  if (!mark.title || mark.dots.length)
-    findings.push({rule:"Look",says:"expected Cover without a dot, saw "+JSON.stringify(mark)});
   return findings;
 }
 async function trial(v:Visit, added?:Side) {
@@ -270,6 +295,118 @@ async function trial(v:Visit, added?:Side) {
   same(faults,[],"refusal and recovery");
 }
 
+async function overlap(v:Visit, side:Side) {
+  const {p,s,width}=v, title="screens-pages-section-"+side.toLowerCase(), where=title+" "+width;
+  const findings:Finding[]=[];
+  let releaseSection!:()=>void, held=false;
+  const gate=new Promise<void>(resolve=>{releaseSection=resolve;});
+  const creates=(a:{method:string;path:string})=>a.method==="POST" && a.path.split("?")[0]===API+"/sections";
+  s.hook.beforeReply=async write=>{
+    if (!creates(write)) return;
+    held=true;
+    await gate;
+  };
+  try {
+    await openPicker(v);
+    await visible(p,picker).getByText(/^\+\s*New section$/i).filter({visible:true}).click();
+    await waitFor(v,()=>held,"East section stored, response held");
+    same(v.puts,[],"no page write before the gesture");
+    if (side==="East") await move(v,true);
+    else {
+      await visible(col(p,"West"),"[data-add-page]").click();
+      await waitFor(v,()=>v.puts.length>0,"West + Page sent");
+    }
+    findings.push(...await dot(p,"pending"));
+    const answer=p.waitForResponse(r=>creates({method:r.request().method(),path:new URL(r.url()).pathname}));
+    releaseSection();
+    const response=await answer, data=await response.json();
+    check(response.ok() && data.public_id,"created section response",data);
+    await settle(p);
+    same(v.puts.map(a=>[a.path,a.status]),[[API+"/variants/"+(side==="East" ? v.cover.east : v.cover.west),undefined]],
+      "only the gesture is waiting when the section arrives");
+    same(v.read(),v.initial,"no placement written while held");
+    findings.push(...await dot(p,"pending"));
+    await picture(p,title+"-pending");
+    v.release();
+    await answered(v,1);
+    findings.push(...await feedback(p,true,side));
+    await col(p,side).evaluate((card:any)=>card.scrollIntoView({block:"start",inline:"nearest"}));
+    await settle(p);
+    await picture(p,title);
+    findings.push(...await refusalLook(p,side));
+
+    // A correct message in the right card must not excuse another one elsewhere.
+    const other=col(p,side==="East" ? "West" : "East");
+    if (!findings.some(f=>f.rule==="Words")) {
+      await other.evaluate((card:any,text)=>{
+        const copy=card.ownerDocument.createElement("div");
+        copy.id="t143-duplicate";
+        copy.textContent=text;
+        card.prepend(copy);
+      },refusal);
+      try {
+        await settle(p);
+        const red=(await message(p,true,side)).find(f=>f.rule==="Words");
+        check(red,"duplicate refusal missed",await seen(p));
+        noteBreak(red.rule,where+" repeated the refusal in the other card",red.says);
+      } finally { await p.evaluate('document.getElementById("t143-duplicate").remove()'); }
+    }
+    if (!findings.some(f=>f.rule==="Phone and computer")) {
+      const line=await col(p,side).getByText(refusal,{exact:true}).filter({visible:true}).elementHandle();
+      check(line,"refusal to displace",await seen(p));
+      const old=await line.getAttribute("style");
+      try {
+        await line.evaluate((e:any)=>{
+          e.style.setProperty("transition","none","important");
+          e.style.setProperty("position","relative","important");
+          e.style.setProperty("left","100%","important");
+        });
+        await settle(p);
+        const red=(await refusalLook(p,side)).find(f=>f.rule==="Phone and computer");
+        check(red,"refusal outside "+side+" missed",await seen(p));
+        noteBreak(red.rule,where+" moved the refusal outside "+side,red.says);
+      } finally { await line.evaluate((e:any,s)=>s==null ? e.removeAttribute("style") : e.setAttribute("style",s),old); }
+    }
+
+    // Use the stored name of the newly created record. Exclude the + New
+    // section action and all chips on the board from this lookup.
+    const section=s.db.prepare("SELECT section_name FROM leadgen_sections WHERE public_id=?");
+    for (const phase of ["before","after"]) {
+      if (phase==="after") {
+        await p.reload({waitUntil:"load"});
+        await boardReady(p,true);
+        await board(v);
+        findings.push(...await feedback(p,false,side));
+      }
+      const name=section.get(data.public_id)?.section_name;
+      check(name && !names.includes(name),phase+" reload, stored new section",name);
+      await openPicker(v);
+      const choices=visible(visible(p,picker),items);
+      const listed=async():Promise<Finding[]>=>{
+        const texts=(await choices.allInnerTexts()).map(t=>t.trim());
+        return texts.includes(name) ? [] : [{rule:"Minimal",says:phase+" reload, expected "+name+" in "+JSON.stringify(texts)}];
+      };
+      const missing=await listed();
+      findings.push(...missing);
+      if (!missing.length) {
+        const index=(await choices.allInnerTexts()).findIndex(t=>t.trim()===name);
+        const match=await choices.nth(index).elementHandle();
+        check(match,"picker entry to hide",name);
+        const old=await match.getAttribute("style");
+        try {
+          await match.evaluate((e:any)=>e.style.setProperty("display","none","important"));
+          await settle(p);
+          const red=(await listed())[0];
+          check(red,"hidden section missed",await seen(p));
+          noteBreak(red.rule,where+" hid the created section "+phase+" reload",red.says);
+        } finally { await match.evaluate((e:any,s)=>s==null ? e.removeAttribute("style") : e.setAttribute("style",s),old); }
+      }
+    }
+    requests(v,undefined,side);
+    same(p.sent.filter(creates).length,1,"one section creation");
+    same(findings,[],where+" refused placement with a successful creation");
+  } finally { releaseSection(); v.release(); }
+}
 
 // The operator moves and adds whole pages. A held move is the unsaved state,
 // and a successful + Page gives the empty state. There is no typing or local
@@ -282,20 +419,95 @@ const root = "[data-t143-region]";
 const items = "button,a,[role=menuitem],[role=option]";
 const actions = [["Back",/back|quotes|‹/i],["Preview",/preview|▶/i],["Publish",/^publish$/i],["Save",/^save$/i]] as const;
 const overflow = (p:Page) => visible(visible(p,header),"summary").filter({hasText:/⋯|…/});
+// A closed submenu still contributes its summary. Measure actual text ranges,
+// since the heading and action boxes can have different borders or indents.
+async function menuRows(p:Page) {
+  return overflow(p).evaluate((trigger:any)=>{
+    const win=globalThis as any, menu=trigger.parentElement, doc=menu.ownerDocument;
+    const elements:any[]=[...menu.querySelectorAll("*")];
+    const actions="button,a,summary,[role=button],[role=menuitem],[role=menuitemcheckbox],[role=menuitemradio]";
+    const rows=new Map<any,{left:number;cut:boolean}>();
+    const walker=doc.createTreeWalker(menu,4), range=doc.createRange();
+    for (let node; (node=walker.nextNode());) {
+      if (!node.data.trim() || trigger.contains(node)) continue;
+      let owner=node.parentElement;
+      while (owner && win.getComputedStyle(owner).display==="contents") owner=owner.parentElement;
+      if (!owner?.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) continue;
+      const sub=owner.closest("details");
+      if (sub!==menu && sub && menu.contains(sub) && !sub.querySelector(":scope > summary")?.contains(node)) continue;
+      const row=owner.closest(actions) ?? owner;
+      range.selectNodeContents(node);
+      for (const r of range.getClientRects()) {
+        if (!r.width || !r.height) continue;
+        const data=rows.get(row) ?? {left:r.left,cut:false};
+        data.left=Math.min(data.left,r.left);
+        if (r.left<=-1 || r.top<=-1 || r.right>=win.innerWidth+1 || r.bottom>=win.innerHeight+1) data.cut=true;
+        for (let el=owner;el;el=el.parentElement) {
+          const s=win.getComputedStyle(el), b=el.getBoundingClientRect();
+          if (s.display==="contents") continue;
+          if ((el===row || s.overflowX!=="visible") && (r.left<=b.left-1 || r.right>=b.right+1)) data.cut=true;
+          if ((el===row || s.overflowY!=="visible") && (r.top<=b.top-1 || r.bottom>=b.bottom+1)) data.cut=true;
+        }
+        rows.set(row,data);
+      }
+    }
+    return [...rows].map(([el,data])=>{
+      const s=win.getComputedStyle(el);
+      return {...data,index:elements.indexOf(el),text:String(el.innerText).trim(),action:!!el.matches(actions),
+        padding:[s.paddingTop,s.paddingRight,s.paddingBottom,s.paddingLeft].join(" ")};
+    });
+  });
+}
+async function menuCheck(p:Page, what:"padding"|"alignment"|"clipping"):Promise<Finding[]> {
+  const rows=await menuRows(p), heading=rows.find(r=>!r.action);
+  const rule=what==="clipping" ? "Phone and computer" : "Look";
+  if (!heading || !rows.some(r=>r.action)) return [{rule,says:"expected a heading and rows, saw "+JSON.stringify(rows)}];
+  const bad=rows.filter(r=>what==="padding" ? r.action && r.padding!=="4px 7px 4px 7px" :
+    what==="alignment" ? Math.abs(r.left-heading.left)>=1 : r.cut);
+  return bad.length ? [{rule,says:"menu "+what+" — saw "+JSON.stringify({heading,bad})}] : [];
+}
+async function menuProof(p:Page, where:string, what:"padding"|"alignment"|"clipping") {
+  const initial=await menuCheck(p,what);
+  const rows=await menuRows(p), row=rows.find(r=>r.action);
+  check(row,"visible first-level action",rows);
+  const target=await overflow(p).locator("..").locator("*").nth(row.index).elementHandle();
+  check(target,"menu action to change",row);
+  const old=await target.getAttribute("style");
+  const fault=what==="padding" ? "padding-right:23px!important" :
+    what==="alignment" ? "position:relative!important;left:9px!important" :
+    "display:block!important;overflow:hidden!important;white-space:nowrap!important;min-width:0!important;max-width:12px!important";
+  try {
+    await target.evaluate((e:any,css)=>{e.style.cssText+=";transition:none!important;"+css;},fault);
+    await settle(p);
+    const red=(await menuCheck(p,what)).find(f=>!initial.some(b=>b.says===f.says));
+    check(red,"menu "+what+" missed "+fault,await menuRows(p));
+    noteBreak(red.rule,where+" "+row.text+" "+fault,red.says);
+  } finally {
+    await target.evaluate((e:any,s)=>s==null ? e.removeAttribute("style") : e.setAttribute("style",s),old);
+    await settle(p);
+  }
+  same(initial,[],"menu "+what+" "+where);
+}
 async function prepare(v:Visit, screen:Screen, state:State) {
   const {p} = v;
+  const found:Finding[]=[];
   if (screen==="screens-picker") await openPicker(v);
   if (state==="pending") await move(v,true);
   if (state==="refused" || state==="saved-empty" || state==="west") {
     await move(v);
-    if (state!=="refused") await addPage(v,state==="west" ? "West" : "East");
+    if (state!=="refused") {
+      found.push(...await dot(p,"refused"));
+      await addPage(v,state==="west" ? "West" : "East");
+    }
   }
   if (state==="menu") await overflow(p).click();
+  found.push(...(state==="pending" ? await dot(p,"pending") : await feedback(p,state==="refused" || state==="west")));
   const focus = screen==="top-screens" ? visible(p,header) : screen==="screens-picker" ? visible(p,picker) : col(p,"East");
   if (screen==="screens-pages") await focus.evaluate((e:any)=>e.scrollIntoView({block:"start",inline:"nearest"}));
   if (screen==="top-screens") await p.evaluate("scrollTo(0,0)");
   await focus.evaluate((e:any)=>e.setAttribute("data-t143-region",""));
   await settle(p);
+  return found;
 }
 async function unique(p:Page, screen:Screen) {
   const area = visible(p,root);
@@ -312,8 +524,8 @@ async function unique(p:Page, screen:Screen) {
   }
   return findings;
 }
-async function refusalLook(p:Page):Promise<Finding[]> {
-  const result = await col(p,"East").evaluate((card:any, text:string) => {
+async function refusalLook(p:Page, side:Side="East"):Promise<Finding[]> {
+  const result = await col(p,side).evaluate((card:any, text:string) => {
     const win = globalThis as any;
     const all = [...card.querySelectorAll("*")].filter(e=>e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}));
     const line = all.find(e=>[...e.childNodes].some(n=>n.nodeType===3 && n.data.trim()===text));
@@ -348,9 +560,9 @@ async function refusalLook(p:Page):Promise<Finding[]> {
   if ("missing" in result || result.ground!=="rgb(255, 255, 255)" || !/^["']?Inter\b/.test(result.family) ||
       result.color!=="rgb(192, 57, 43)" || result.size!=="11.5px" || result.weight!=="600" ||
       [result.above,result.below].some(g=>Math.round(g)<3 || Math.round(g)>16))
-    out.push({rule:"Look",says:"East refusal, Inter 11.5/600 red on white with 3–16 px above and below — saw "+JSON.stringify(result)});
+    out.push({rule:"Look",says:side+" refusal, Inter 11.5/600 red on white with 3–16 px above and below — saw "+JSON.stringify(result)});
   if (!result.inside || result.lines!==1)
-    out.push({rule:"Phone and computer",says:"one line inside East — saw "+JSON.stringify(result)});
+    out.push({rule:"Phone and computer",says:"one line inside "+side+" — saw "+JSON.stringify(result)});
   return out;
 }
 
@@ -412,7 +624,6 @@ async function specifics(v:Visit, screen:Screen, state:State) {
     }
     if (state==="refused" || state==="west") out.push(...await refusalLook(p));
   }
-  if (state!=="pending") out.push(...await feedback(p,state==="refused" || state==="west"));
   return out;
 }
 
@@ -424,8 +635,25 @@ async function prove(v:Visit, screen:Screen, state:State, region:Region, rule:Ru
     check(red,rule+" missed "+what+" at "+where,red ?? null);
     noteBreak(rule,where+" "+what,red.says);
   };
+  if (rule==="Look" && state==="pending" && !(await dot(p,"pending")).length) {
+    const mark=await visible(p,header).evaluateHandle((head:any)=>[...head.querySelectorAll("*")].find(e=>
+      e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) &&
+      (globalThis as any).getComputedStyle(e).backgroundColor==="rgb(196, 122, 0)"));
+    const old=await mark.evaluate((e:any)=>{
+      const style=e.getAttribute("style");
+      e.style.setProperty("display","none","important");
+      return style;
+    });
+    try {
+      await settle(p);
+      record("hid the pending dot", (await dot(p,"pending"))[0]);
+    } finally {
+      await mark.evaluate((e:any,s)=>s==null ? e.removeAttribute("style") : e.setAttribute("style",s),old);
+      await mark.dispose();
+    }
+  }
   if (rule==="Look" && (state==="refused" || state==="west")) {
-    if (screen==="top-screens" && !(await dot(p)).dots.length) {
+    if (screen==="top-screens" && !(await dot(p,"clear")).length) {
       await visible(p,header).evaluate((head:any)=>{
         const mark=head.ownerDocument.createElement("span");
         mark.style.cssText="display:block!important;background:#c47a00!important;width:6px!important;height:6px!important;border-radius:50%!important";
@@ -435,6 +663,13 @@ async function prove(v:Visit, screen:Screen, state:State, region:Region, rule:Ru
       try {
         await settle(p);
         record("put an orange dot after Cover",(await feedback(p,true)).find(f=>f.rule===rule));
+        await p.evaluate(`{
+          const mark=document.getElementById("t143-dot");
+          mark.style.setProperty("display","none","important");
+          setTimeout(()=>mark.style.setProperty("display","block","important"),400);
+        }`);
+        record("brought back the dot 400ms after it disappeared",
+          (await dot(p,"refused")).find(f=>f.says.startsWith("dot returned")));
       } finally { await p.evaluate('document.getElementById("t143-dot").remove()'); }
       return;
     }
@@ -512,7 +747,7 @@ function design(width:number, screen:Screen, state:State) {
     const region:Region={root,tabs,tabsAt,content:".lg-sc-name",fits:screen!=="screens-pages" || state!=="many"};
     beforeAll(async()=>{
       v=await visit(width,first,state==="many",state==="pending");
-      await prepare(v,screen,state);
+      found.push(...await prepare(v,screen,state));
       const {p}=v;
       try { await picture(p,title); } catch (e) { found.push({rule:"Look",says:String(e)}); }
       found.push(...await judge(p,region),...await unique(p,screen),...await specifics(v,screen,state));
@@ -541,6 +776,9 @@ function design(width:number, screen:Screen, state:State) {
       const red=found.filter(f=>f.rule===rule || f.rule==="Clear");
       check(!red.length,rule+" "+where,red);
     },15000);
+    if (state==="menu") for (const what of ["padding","alignment","clipping"] as const)
+      it("Design "+(what==="clipping" ? "Phone and computer" : "Look")+" "+where+" "+what,
+        async()=>{await menuProof(v.p,where,what);},15000);
   });
 }
 for (const width of [390,1280]) describe(width+"px",()=>{
@@ -557,6 +795,13 @@ for (const width of [390,1280]) describe(width+"px",()=>{
   row("1 refused move then East + Page",first,"East");
   for (const [name,reply] of alternatives) row("2 "+name,reply);
   row("3 refused move then West + Page and reload",first,"West");
+  for (const side of ["East","West"] as const) it("T143.1 row 4 East section then refused "+side,async()=>{
+    const v=await visit(width,first,false,true);
+    try { await overlap(v,side); }
+    catch (e) {
+      throw new Error(String(e)+" — "+JSON.stringify({puts:v.puts,stored:v.read(),board:await seen(v.p),errors:v.p.said}));
+    } finally { await v.close(); }
+  },30000);
   for (const screen of ["screens-pages","top-screens"] as const)
     for (const state of ["open","many","pending","refused","saved-empty","west"] as const)
       design(width,screen,state);
