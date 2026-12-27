@@ -9,7 +9,7 @@ export const PRICE_ABOVE_ZERO = 'data-price-above-zero';
 export const PRICE_BOX = String.raw`
   function readPrice(box) {
     var text = box.value.trim(), says = '', aboveZero = box.hasAttribute('${PRICE_ABOVE_ZERO}');
-    var parts = /^(\d+|\d{1,3}(?:,\d{3})+(?=\.)|\d{1,3}(?:\.\d{3})+(?=,))(?:[.,](\d{0,2}))?$/.exec(text);
+    var parts = /^(\d+|\d{1,3}(?:,\d{3})+|\d{1,3}(?:\.\d{3})+(?=,))(?:[.,](\d{0,2})\d*)?$/.exec(text);
     if (parts) {
       text = parts[1].replace(/[.,]/g, '') + (parts[2] ? '.' + parts[2] : '');
       // The server takes whole cents up to Number.MAX_SAFE_INTEGER (l8/model.ts, price).

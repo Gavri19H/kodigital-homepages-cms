@@ -710,8 +710,8 @@ function renderCreateOfferModal(native = false): string {
       <div id="lg-offer-static-conditional" hidden>
         <div class="form-group">
           <label data-old-label="Static bid value" for="lg-offer-static-bid-value" class="form-label">Fixed price (bid)</label>
-          <input id="lg-offer-static-bid-value" name="static_bid_value" ${native ? `${PRICE_BOX_ATTRS} ${PRICE_ABOVE_ZERO}` : 'type="number" step="0.01" min="0"'} class="form-input" />
-          ${fieldError("static_bid_value", native)}
+          <input id="lg-offer-static-bid-value" name="static_bid_value" ${native ? PRICE_BOX_ATTRS : 'type="number" step="0.01" min="0"'} class="form-input" />
+          ${fieldError("static_bid_value")}
         </div>
         <div class="form-group">
           <label data-old-label="Static bid currency" for="lg-offer-static-bid-currency" class="form-label">Price currency</label>
