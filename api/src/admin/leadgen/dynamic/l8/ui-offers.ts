@@ -170,7 +170,7 @@ function productCard(products: OfferProduct[], builder: boolean, comma: boolean,
       ${select("Kind", "kind", [["subscription", "Subscription"], ["one_time", "One-time"]], product?.kind ?? "subscription")}
       ${checkbox("Add-on", "addon", product?.addon ?? false)}
       ${money("Regular price", "regular", comma, product?.regular_cents)}
-      ${money("First price", "first", comma, product?.first_cents)}${builder ? `
+      ${money("First price", "first", false, product?.first_cents)}${builder ? `
     </div>
     ${rule?.brief ? `<p class="form-help">${escapeHtml(rule.brief)}</p>` : ""}
     <details class="builder-more"${rule?.invalid ? " open" : ""}><summary>More</summary>
@@ -195,7 +195,7 @@ function productCard(products: OfferProduct[], builder: boolean, comma: boolean,
 function pricePair(key: string, name: string, heading: boolean, comma: boolean, saved?: { index: number; item: OfferPriceItem }): string {
   const itemIndex = saved ? ` data-l8-saved-item="${saved.index}"` : "";
   return `<div class="l8-grid" data-l8-price-for="${escapeHtml(key)}"${itemIndex}>${heading ? '<strong data-l8-price-plan></strong>' : ""}
-    ${money("Price for " + name, "price", comma, saved?.item.price_cents)}
+    ${money("Price for " + name, "price", false, saved?.item.price_cents)}
     ${input("Coupon or price ID for " + name, "item_ref", saved?.item.provider_ref)}
   </div>`;
 }
