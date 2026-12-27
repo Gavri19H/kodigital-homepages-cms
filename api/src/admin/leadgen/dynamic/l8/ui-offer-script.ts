@@ -755,7 +755,7 @@ ${searchIds ? `      pair.querySelector('[data-l8-price-plan]').textContent = pr
           if (target.name === 'regular' && label.parentElement.closest('[data-l8-product]')) {
             label = label.parentElement.querySelector('[name=first]').closest('label');
           }
-          label.after(note);
+          label.after(note); note.style.display = 'none';
         } else ` : ""}host.appendChild(note);
         target.setAttribute('aria-invalid', 'true');
         target.setAttribute('aria-errormessage', noteId);

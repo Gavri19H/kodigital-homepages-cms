@@ -6,7 +6,7 @@ export const PRICE_BOX_ATTRS = 'type="text" inputmode="decimal" data-price-box';
 // takes is shown with a dot; the rest stays as typed, with a sentence for refusedBox().
 export const PRICE_BOX = String.raw`
   function readPrice(box) {
-    var text = box.value.trim(), says = '';
+    var text = box.value.trim().replace(/,(?=[0-9]{1,2}$)/, ''), says = '';
     var parts = /^(\d+|\d{1,3}(?:,\d{3})+(?=\.)|\d{1,3}(?:\.\d{3})+(?=,))(?:[.,](\d{0,2}))?$/.exec(text);
     if (parts) {
       text = parts[1].replace(/[.,]/g, '') + (parts[2] ? '.' + parts[2] : '');
