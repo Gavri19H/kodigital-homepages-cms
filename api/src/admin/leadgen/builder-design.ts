@@ -1487,6 +1487,9 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
   & .card>.builder-more{margin:0}
   & .builder-more>summary{font:600 11.5px/1.45 var(--a-font);margin:0;padding:0}
   & .builder-more[open]>summary{margin-bottom:6px}
+  & [data-l8-product]>.builder-more[open]>summary{margin-bottom:9px}
+  & [data-l8-product] [data-l8-id-menu]{flex-wrap:wrap}
+  & [data-l8-product] [data-l8-list-tools]:not([hidden]){display:flex;gap:6px}
   & .builder-more>.l8-grid{margin-top:0}
   & :is([data-l8-settings],[data-lg-quote-id])>.card+.card{margin-top:8px}
   & :is([data-l8-settings],[data-lg-quote-id])>.card:has(>.builder-more){padding:8px 12px}
