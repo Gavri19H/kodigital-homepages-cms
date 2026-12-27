@@ -67,9 +67,24 @@ export const messagesCss = `
 export const confirmCss = messagesCss.split("\n").filter(line => line.includes(".studio-confirm")).join("\n");
 export const confirmEs5 = embedFn(confirmStep).replace(/\bconst /g, "var ");
 
+// Every newer page loads this first, the section editor a second time with its outline: the listeners stand once.
+// While a question is open no key reaches the page behind it (Escape, Undo); the browser's own work goes on. After an
+// answer the second click of a double click presses nothing on the page that comes back under the pointer.
 export const messagesScript = `window.__studio = window.__studio || {};
+if (!window.__studio.messages && window.addEventListener) {
+  window.addEventListener('keydown', function (event) {
+    if (document.querySelector('body>dialog.studio-confirm[open]')) { event.stopImmediatePropagation(); }
+  }, true);
+  (function () {
+    var answered = 0;
+    window.addEventListener('click', function (event) {
+      if (event.target.closest && event.target.closest('body>dialog.studio-confirm')) { answered = Date.now(); }
+      else if (event.detail > 1 && Date.now() - answered < 700) { event.preventDefault(); event.stopImmediatePropagation(); }
+    }, true);
+  }());
+}
 window.__studio.messages = { reasonLine: ${embedFn(reasonLine)}, confirmStep: ${embedFn(confirmStep)} };
-`;
+`.replace(/\bconst /g, "var ");
 
 /** Both elements at work on a made-up record, for the developer page. Nothing is sent. Needs messagesCss and messagesScript. */
 export const messagesDemo = `<section data-messages-demo>
