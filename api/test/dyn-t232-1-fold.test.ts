@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { THE_PLACES, brief, js, lookAt, openPlace, parentOf, startWorld, take, turn, wrongLook, type World } from "./helpers/dyn-t232-page";
 
 const N = JSON.stringify, T = { timeout: 90_000 };
-/** The settings each fold held on the version before (8700dd94b), read there by this test's HELD lines. Empty = not read yet, then only printed. */
+/** The settings each fold held on the version before (8700dd94b), read there by this test's HELD lines (runs 52164094356 and 52165106761). A name with 390 before it: that width shows it otherwise. */
 const HELD: Record<string, string[]> = {
   "Section, Content, as a pop-up | Screen look": ["screen-settings/look/back-button", "screen-settings/look/counter", "screen-settings/look/counter-number", "screen-settings/look/progress", "screen-settings/look/count-this-screen-in-the-progress-same-", "screen-settings/look/background", "screen-settings/look/keep-on-top-while-scrolling-this-screen", "section-settings/order-and-timing/vertical-position"],
   "Section, Content, as a pop-up | Colours": ["section-settings/colours/section-colours", "section-settings/colours/answers-per-row-on-this-section", "section-settings/colours/gap-between-answers-on-this-section"],
@@ -22,6 +22,13 @@ const HELD: Record<string, string[]> = {
   "Choice, Content | More": ["part-choice/action/when-picked-set", "part-choice/action/after-an-answer", "part-choice/action/wait-before-moving-on", "part-choice/content/answer-type", "part-choice/content/help-line-under-the-answers", "part-choice/content/answer-order", "part-choice/content/keep-only-this-answer-answers-and-other-", "part-choice/content/add-an-other-answer-that-opens-a-longer-", "part-choice/content/other-list-1-50-answers", "part-choice/content/pre-picked-answer"],
   "Choice, Content | After": ["part-choice/action/name-in-reports", "part-choice/action/if-it-is-not-answered-say", "part-choice/action/where-the-answer-goes", "part-choice/action/pop-up-to-open", "part-choice/action/only-after-these-answers", "part-choice/action/next-screen-per-answer"],
   "Page frame, Background | Size and place": ["Content width", "Phone margin"],
+  "Section, Content, as a pop-up | Colours > All 14 colours": ["Brand secondary", "Pick Brand secondary", "Brand secondary hex code", "Brand secondary palette", "Accent", "Pick Accent", "Accent hex code", "Accent palette", "Success", "Pick Success", "Success hex code", "Success palette", "Error", "Pick Error", "Error hex code", "Error palette", "Page background", "Pick Page background", "Page background hex code", "Page background palette", "Soft fill", "Pick Soft fill", "Soft fill hex code", "Soft fill palette", "Border", "Pick Border", "Border hex code", "Border palette", "Muted text", "Pick Muted text", "Muted text hex code", "Muted text palette", "Button", "Pick Button", "Button hex code", "Button palette", "Button text", "Pick Button text", "Button text hex code", "Button text palette", "Secondary button", "Pick Secondary button", "Secondary button hex code", "Secondary button palette"],
+  "Section, Content, as a pop-up | Advanced": ["Developer tools ›"],
+  "Card, Style | More": ["part-card/style/more-placement/pull-up-over-the-part-above", "part-card/style/more-placement/stick-to-the-screen", "part-card/style/more-placement/side-by-side-with-the-next-pa", "part-card/style/look-for-the-whole-funnel", "Not set", "Yes", "No", "Edit the desktop value of Visible"],
+  "Choice, Content | Answer units": ["words: Units kg / lbs cm / ft + in Custom pair None"],
+  "Choice, Content | Advanced": ["part-choice/content/advanced/saved-looks", "Developer tools ›"],
+  "Choice, Content | More of Red one": ["How this answer is sent", "Saved value", "Analytics ID", "Remove", "Provider values: 0/0 Offers"],
+  "Choice, Content | More of Green one": ["How this answer is sent", "Saved value", "Analytics ID", "Remove", "Provider values: 0/0 Offers"],
 };
 let w: World | undefined, wrong: string[] = [];
 afterEach(async () => { await w?.close(); w = undefined; });
@@ -66,7 +73,7 @@ for (const width of [390, 1280]) describe(`${width}px`, () => { for (const place
       if (width === 1280) await step(last + ", lower", async () => { await take(w!, place, last); const bottom = () => js<number>(page, "T232.head().getBoundingClientRect().bottom"), was = await bottom(); if (was > place.last) return void wrong.push(`${last}: "20 px lower" can't be judged, it ends at ${was} without a fault`);
         const by = Math.max(20, Math.ceil(place.last - was) + 1), on = await put("lower", by), now = await bottom(); await js(page, "T232.undo()"); note(last, `${by} px lower (it ends at ${was})`, on, now > place.last ? `the last closed fold ends at ${now}, more than ${place.last}` : ""); });
       await look(first, "the line gone", /no line above|line isn't/); await look(first, "the sign of an open fold on a closed one", /not one sign/); await look(first, "the name 12 px", /name isn't Inter/); await look(first, "12 px above the name", /not 8 px/); await look(first, "a sign before the name", /not one sign|before the name/);
-      const answer = place.folds.find(k => k.startsWith("More of ")); if (answer) await look(answer, "a line over an answer's More", /a line stands over it/);
+      const answer = place.folds.find(k => k.startsWith("More of ")); if (answer) { await look(answer, "a line over an answer's More", /a line stands over it/); await look(answer, "a line over the row of an answer's More", /a line stands over it/); }
       await step(first + ", Enter", async () => { await turn(w!, place, first, false); await take(w!, place, first); const on = await put("opens by click, not by Enter"); let red = ""; try { await turn(w!, place, first, true, "click"); await turn(w!, place, first, false, "click"); await turn(w!, place, first, true, "Enter").catch(e => { red = (e as Error).message; }); } finally { await js(page, "T232.undo()"); } note(first, "opens by click, not by Enter", on, /by Enter/.test(red) ? red : ""); }); });
     end(`T232.1 plants ${width} ${place.name}`);
   });
