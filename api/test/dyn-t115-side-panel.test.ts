@@ -294,6 +294,19 @@ for (const width of widths) describe(width + "px", () => {
     }),{message:"Text colour after discard"}).toBe("Button text")
     noSaves(p)
   })
+  if(width===1280) sampleCase("T115.2 row 1 Car has one visible Asks for caption","part-car","Content",async p=>{
+    await unfoldAll(p)
+    const tab=visible(area(p),'[data-insp-tab="Content"]').first()
+    const measure=async()=>same(await tab.evaluate(duplicateCaptions,listRows),[],"Look duplicate captions")
+    await proveFault(p,"Look","repeat Asks for in the vehicle database","Asks for",tab,e=>{
+      const label=e.ownerDocument.createElement("label")
+      label.className="form-label"
+      label.textContent="Asks for"
+      e.querySelector("[data-vehicle-details]").prepend(label)
+      return ()=>label.remove()
+    },measure)
+    await measure()
+  })
   for(const part of ["part-address","part-zip"]) sampleCase("T115.2 row 5 "+part+" switch needs a visible name",part,"Content",async p=>{
     await unfoldAll(p)
     const row=visible(area(p),"[data-insp-type=toggle]").filter({hasText:"Use Google Maps"})
@@ -2114,12 +2127,18 @@ async function checkTimingAlert(p:Studio){
 function timingCount(p:Studio){
   const qid=location.get(titleEntry)!.qid
   const chip=visible(p,"[data-studio-validation-chip]").first()
-  const findings=()=>area(p).evaluate((e:any)=>e.ownerDocument.defaultView.__studio.checks.all().filter((r:any)=>r.level!=="ok")
-    .map((r:any)=>({qid:r.qid,rule:r.rule,field:r.field})))
+  const findings=()=>area(p).evaluate((e:any)=>{
+    const all=e.ownerDocument.defaultView.__studio.checks.all()
+    return {
+      blocking:all.filter((r:any)=>r.here && r.level==="block").length,
+      timing:all.filter((r:any)=>r.level!=="ok" && r.rule==="timing")
+        .map((r:any)=>({qid:r.qid,rule:r.rule,field:r.field})),
+    }
+  })
   return async(n:number)=>{
-    const all=await findings()
-    same(Number(await chip.getAttribute("data-issue-count")),all.length,"Checks total")
-    same(all.filter((r:any)=>r.rule==="timing"),n ? [{qid,rule:"timing",field:"motion.in.delay_ms"}] : [],"Checks timing finding")
+    const {blocking,timing}=await findings()
+    same(await chip.getAttribute("data-issue-count"),String(blocking),"Checks blocking this section")
+    same(timing,n ? [{qid,rule:"timing",field:"motion.in.delay_ms"}] : [],"Checks timing finding")
   }
 }
 async function timingChecks(p:Studio){
@@ -3130,6 +3149,43 @@ function compareSpots(result:ReturnType<typeof readExtras>, {roles,heading}:Retu
     }
 }
 const listRows = "[data-grid-question-row],[data-grid-dep-row],[data-choice-row],[data-other-row],[data-answer-row]"
+function duplicateCaptions(tab:any,rows:string){
+  const doc=tab.ownerDocument, range=doc.createRange()
+  const captions=".form-label,label,legend,[data-part-caption],[data-design=label],th[scope=row]"
+  const repeated=rows+",li,tr,[role=listitem],[data-address-row],[data-item-row],[data-check-row],[data-rule-row],[data-cond-extra-row],[data-p05-item],[data-plan-key],.l2-message-row"
+  const seen=new Map<string,any[]>(), duplicates=new Set<string>()
+  // Two fields in the same item still need different captions. Only peer rows distinguish them.
+  const differentRows=(a:any,b:any)=>{
+    for(let row=a.closest(repeated);row && tab.contains(row);row=row.parentElement?.closest(repeated)){
+      const kind=repeated.split(",").find(s=>row.matches(s))!
+      const peer=b.closest(kind)
+      if(peer && peer!==row && peer.parentElement===row.parentElement)return true
+    }
+    return false
+  }
+  for(const label of tab.querySelectorAll(captions)){
+    if(label.closest('[role=menu],[role=listbox],[role=radiogroup],[data-insp-form=joined],.studio-segmented'))continue
+    const walker=doc.createTreeWalker(label,4), words=[]
+    for(let n;(n=walker.nextNode());){
+      let el=n.parentElement
+      if(!n.data.trim() || el.closest(captions)!==label ||
+          el.closest("button,select,option,textarea,output,script,style,.form-help,[data-here-dot],[data-look-input]"))continue
+      while(el && doc.defaultView.getComputedStyle(el).display==="contents")el=el.parentElement
+      if(!el?.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}))continue
+      const s=doc.defaultView.getComputedStyle(el)
+      if(el.offsetWidth<=1 || el.offsetHeight<=1 || /^inset\((?:50|100)%/.test(s.clipPath) || /^rect\(0px, 0px, 0px, 0px\)/.test(s.clip))continue
+      range.selectNodeContents(n)
+      if(range.getBoundingClientRect().width>1)words.push(n.data)
+    }
+    const text=words.join(" ").replace(/\s+/g," ").trim()
+    if(!/[\p{L}\p{N}]/u.test(text))continue
+    const key=text.toLowerCase(), previous=seen.get(key) || []
+    if(previous.some(other=>!differentRows(other,label)))duplicates.add(text)
+    previous.push(label)
+    seen.set(key,previous)
+  }
+  return [...duplicates]
+}
 // One storage address may be a whole record. Its members are different settings.
 async function settings(p:Page, root=panel) {
   return p.locator(root).first().evaluate(readSettings,listRows)
@@ -3463,6 +3519,12 @@ function makeReader(o:ReturnType<typeof walkOptions>,judge:Judge) {
     .some(e=>e.disabled || /^Loading/.test(e.textContent)))
   let problems:[Metric,unknown][]=[]
   let disclosures:{offered:string[];exposed:string[]}[]=[]
+  const checkCaptions=()=>{
+    for(const body of all(root(),"[data-insp-tab]")){
+      const repeated=duplicateCaptions(body,o.listRows)
+      if(repeated.length)problems.push(["names",["duplicate visible captions",body.dataset.inspTab,repeated]])
+    }
+  }
   const unfold=async()=>{
     const offered=disclosedEditors(root(),true)
     if(openFolds(root())) {
@@ -3474,6 +3536,7 @@ function makeReader(o:ReturnType<typeof walkOptions>,judge:Judge) {
     disclosures.push({offered,exposed:[...exposed]})
     const missing=offered.filter(key=>!exposed.has(key))
     if(missing.length)problems.push(["once",["editors unreachable after unfolding",missing]])
+    checkCaptions()
   }
   const press=(name:string)=>{
     const button=tabs().find(e=>e.innerText.trim()===name)
@@ -3565,6 +3628,7 @@ function makeReader(o:ReturnType<typeof walkOptions>,judge:Judge) {
       }
       if(!desktop && !section){
         const body=all(root(),"[data-insp-tab]")[0]
+        checkCaptions()
         fresh={size:readSize(root()),rows:readCommon(body)}
         if(fresh.size.folds.length)problems.push(["type",["Closed folds need 31px and a centred title",fresh.size.folds]])
         if(tab==="Content" && part==="part-button"){
@@ -3578,6 +3642,11 @@ function makeReader(o:ReturnType<typeof walkOptions>,judge:Judge) {
       await unfold()
       if(!desktop){
         const body=all(root(),"[data-insp-tab]")[0]
+        if(part==="part-car" && tab==="Content"){
+          if(!body.querySelector('[data-set-choice-source="vehicle"][aria-pressed=true]') ||
+              !all(body,'[data-insp-control$="/this-question-asks-for"] .form-label').some(e=>e.innerText.trim()==="Asks for"))
+            problems.push(["names","Car needs Vehicle database on and the Asks for caption"])
+        }
         if(section && tab==="Content") for(const name of ["Activity","Vertical"]){
           const attr=name.toLowerCase()
           if(!all(body,"select,[role=combobox]").some(e=>e.name===attr || e.hasAttribute("data-studio-"+attr) ||
@@ -3756,6 +3825,7 @@ function makeReader(o:ReturnType<typeof walkOptions>,judge:Judge) {
               if(groups()[i]?.getAttribute("aria-expanded")==="false") throw Error("Stuck group "+group.innerText)
             }
             if(i && !closed) continue // already measured in the preceding open view
+            if(opened || closed)checkCaptions()
             const rows=desktop ? readSettings(root(),o.listRows) :
               !i && !opened && !closed && !changed && !index ? found : !i ? await inspect(o.panel) :
                 await inspect(doc.querySelector(scope) ? scope : o.panel)
@@ -3770,7 +3840,7 @@ function makeReader(o:ReturnType<typeof walkOptions>,judge:Judge) {
   }
 }
 function readerSource(){
-  const readers={funnelActions,disclosedEditors,reachableDetails,roleChoice,readCommon,readSize,openFolds,readSettings,readCanvas,compareSpots,readExtras,panelFolds,readText,readRings}
+  const readers={funnelActions,duplicateCaptions,disclosedEditors,reachableDetails,roleChoice,readCommon,readSize,openFolds,readSettings,readCanvas,compareSpots,readExtras,panelFolds,readText,readRings}
   const functions=Object.entries(readers).map(([name,fn])=>"const "+name+"=("+fn.toString()+");").join("\n")
   return `(()=>{const __name=f=>f; ${functions}
     return (${makeReader.toString()})(${JSON.stringify(walkOptions())},${design.judgeSource()})
