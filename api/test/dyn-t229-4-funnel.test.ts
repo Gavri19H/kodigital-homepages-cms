@@ -103,4 +103,21 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
       await step("after a reload", async () => { await enter(w); return p.shown(); }); await photo(name + "-reload"); end(`T229.4 ${p.row} action ${width}`, was);
     });
   }
+  // Repair 1, P4: a Save whose answer never came (the server has it) comes before the switch-off.
+  for (const how of ["Cancel", "action"] as const) it(`T229 P4 ${width} ${how}: after a Save without an answer the switch-off still asks`, T, async () => {
+    const p = PLACES.find(x => x.row === "F4")!, name = `p4-${how}`.toLowerCase(); await begin({ ...p, go: toSite }, width);
+    say("set-up: stored On", site()?.enabled === 1, site()); w.answer = { to: /^PUT /, as: "lost", times: 1 };
+    await setSite(w.page, "East", { address: "cover-two" }); await tap(siteButton("Save"), "Save of the site"); await until(w.page, () => w.replies.length, Boolean, 6000); await w.page.waitForTimeout(1500); await settle(w.page);
+    const lost = [...w.writes], after = site(), says = await there(w.page); process.stdout.write(`P4 ${width} ${how} without an answer: ${N({ lost, replies: w.replies, stored: after, says })}\n`); await photo(name + "-lost");
+    if (lost.length !== 1 || w.answer.times || after?.enabled !== 1 || !N(after).includes("cover-two")) throw new Error("set-up: not one Save with the new address, stored and without an answer: " + N({ lost, after }));
+    w.writes.length = 0; await openSite(w.page, "East"); await setSite(w.page, "East", { on: false }); const was = snap(); await asks(p, name, was);
+    if (how === "Cancel") {
+      await step("Cancel", () => answer(w.page, "Cancel")); await step("the window", () => gone(line(w.page, p.ask.title))); await w.page.waitForTimeout(1200);
+      say("nothing is sent", !w.writes.length, w.writes); say("nothing stored", !diff(was, snap()).length, diff(was, snap())); await step("the switch as set", () => switchIs(false));
+    } else {
+      await step("Turn off", () => answer(w.page, "action")); await until(w.page, () => !site()?.enabled, Boolean, 6000); await w.page.waitForTimeout(2500);
+      say("one switch-off", w.writes.length === 1 && /^(PUT|DELETE)$/.test(w.writes[0]!.method), w.writes); say("no second On", !w.writes.some(x => /"(enabled|on|active)":(true|1)\b/.test(N(x.body))), w.writes); say("stored Off", site() ? !site().enabled : true, site());
+    }
+    await photo(name + "-after"); end(`T229 P4 ${width} ${how}`, was);
+  });
 });
