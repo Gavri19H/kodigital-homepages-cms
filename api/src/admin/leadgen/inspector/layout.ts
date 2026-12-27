@@ -783,7 +783,8 @@ export const inspectorLayoutScript = `(function () {
       entry.querySelectorAll('button:not([aria-pressed]),a').forEach(function (el) {
         var words = el.textContent.trim();
         if (words.endsWith('›')) el.toggleAttribute('data-studio-jump', true);
-        if (el.children.length || (el.hasAttribute('data-insp-option') && !/^[←→↑↓] 4 px$/.test(words))) return;
+        if (el.children.length || (el.hasAttribute('data-insp-option') && !/^[←→↑↓] 4 px$/.test(words)
+          && !el.closest('[data-insp-control$="/look-for-the-whole-funnel"]'))) return;
         var names = { 'Move on 0.1 s after the answer':'Wait 0.1 s', 'Use for whole funnel':'Use for funnel', 'Reset to theme':'Use theme',
           'Open in outline':'Outline', 'Move to the right column':'Move right', 'Move to the left column':'Move left',
           'Create with AI':'AI image', 'Pick from saved reviews':'Saved reviews', 'Save these for other funnels':'Save set', 'Funnel layout':'Layout', 'Auction rules':'Rules',

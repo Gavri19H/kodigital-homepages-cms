@@ -102,20 +102,23 @@ ${sectionPanel} [data-insp-tab=Timing][data-one-by-one] [data-timing-rows] :is([
  [data-builder-studio][data-timing-view] .studio-cell-inspector{order:-1;border-left:0;border-right:1px solid var(--a-line)}
  [data-builder-studio][data-timing-view] .studio-cell-canvas{width:262px}
 }
-/* Only Studio's Section and part entries. The strip borrows both panel gutters. */
+/* Only Studio's Section and part entries. */
 ${studioPanel}{--c-muted:#6B7486;font:400 12.5px/1.45 var(--insp-font);color:#1A1F36}
-${studioPanel}>.studio-tabs{flex-wrap:nowrap;gap:0;max-width:none;margin:0 -10px 8px;padding:0 0 6px;overflow:visible}
+${studioPanel}>.studio-tabs{flex-wrap:nowrap;gap:0;max-width:none;margin:0 0 8px;padding:0 0 6px;overflow:visible}
 ${studioPanel}>.studio-tabs>[data-insp-tab-btn]{flex:none;white-space:nowrap;font:600 11px/1.45 var(--insp-font);padding:3px 8px;border-radius:6px;color:#8A93A3}
 ${studioPanel}>.studio-tabs>[aria-selected=true]{background:#EAF0F6;color:#1B3A5C}
 ${studioPanel} :is(.form-group,.lg-inspector-field){margin:0}
+${studioPartRoot} [data-insp-funnel-pick]>.form-label,
 ${studioPanel} :is(label,legend,.form-label,.lg-insp-label,.lg-choice-cell-label,.lg-choice-style-label,[data-look-key]>span:first-child,[data-look-preset]>span:first-child,[data-part-start]){
  font:600 10.5px/1.45 var(--insp-font);color:#6B7486;text-transform:none;letter-spacing:normal}
 ${studioPanel} :is(.form-label,legend,.form-group>label,.studio-title-row){margin:var(--setting-gap) 0 var(--label-gap)}
 ${studioPanel} :is(.form-help,[data-look-note]){font:400 10.5px/1.45 var(--insp-font);color:#8A93A3}
 ${studioPanel} summary{padding:0!important;font:600 11px/1.45 var(--insp-font)!important;color:#1B3A5C;cursor:pointer}
 ${studioPanel} .lg-insp-group{margin:9px 0 0;padding:6px 0 0;border-top:1px solid #E4E8EF}
+${studioPartRoot} [data-insp-funnel-pick]>select,
 ${studioPanel} :is(select,textarea,input:not([type=radio],[type=checkbox],[type=color],[type=hidden],[type=range])){
  box-sizing:border-box;max-width:100%;min-width:0;min-height:0;height:auto;border:1px solid #E1E6EE;border-radius:7px;padding:6px 8px;background-color:white;font:400 11.5px/1.45 var(--insp-font)}
+${studioPartRoot} [data-insp-funnel-pick]>select,
 ${studioPanel} select:not([multiple]){padding-right:24px}
 ${studioPanel} textarea:not([hidden]){display:block}
 ${studioPanel} textarea,${sectionPanel} #lg-section-form>.form-group>textarea{min-height:40px}
@@ -231,6 +234,8 @@ ${studioPanel} [data-maps-strip-chip]:not([hidden]){display:block;margin:3px 0}
 ${studioPanel} [data-section-links]{display:flex;gap:4px;flex-wrap:nowrap}
 ${studioPanel}>[data-insp-back]{float:right}
 ${studioPartRoot} [data-insp-funnel-pick]{display:block;margin-bottom:10px}
+${studioPartRoot} [data-insp-funnel-pick]>.form-label{display:block;margin:0 0 3px}
+${studioPartRoot} [data-insp-funnel-pick]>select{display:block;width:100%;margin:0}
 ${studioPanel}>.builder-group{min-height:28px}
 ${studioPanel}>.builder-group:has(>b){font:700 13px/1.45 var(--insp-font)}
 ${studioPanel}>.builder-group:has(>b){min-width:0;max-width:100%;flex-wrap:nowrap}
@@ -567,7 +572,7 @@ ${studioPanel} :is([data-grid-question-row],.lg-choice-row):last-child{margin-bo
 ${studioPanel} [data-answer-more]>button+label.form-label:has(>input[type=checkbox]){margin-top:var(--item-gap)!important}
 ${studioPanel} .lg-insp-buttons:has(>[data-m02-use]),${studioPanel} .lg-insp-buttons:has(>button[data-insp-action]+button[data-insp-action]):not([data-insp-form]){display:flex;flex-wrap:wrap;gap:6px 4px}
 ${studioPanel} [data-insp-control$="/look-for-the-whole-funnel"] :is(div,span):has(>button+button){display:flex;flex-wrap:wrap;gap:4px!important}
-${studioPanel} [data-insp-control$="/look-for-the-whole-funnel"] button{padding:5px 7px!important;margin:0!important}
+${studioPanel} [data-insp-control$="/look-for-the-whole-funnel"] button{margin:0!important}
 ${studioPanel} [data-insp-tab] .lg-choice-row [data-answer-more]>label.lg-check:has(>input[type=checkbox]){margin-top:var(--item-gap)!important}
 ${studioPanel} [data-plan-key] td:nth-child(n+4){margin-top:5px}
 ${studioPanel} [data-m08-plan-links]:not(:empty){margin-top:4px}
