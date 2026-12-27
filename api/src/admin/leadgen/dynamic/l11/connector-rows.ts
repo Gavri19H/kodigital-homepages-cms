@@ -972,11 +972,13 @@ export const ROWS_SENDS = String.raw`
         if (view !== sendLogView) return;
         if (!rows.length) element(wrap, 'p', 'l11-hint', 'No sends yet.');
         else drawSends(wrap, rows, connector);
-        unwiredMoments(wrap, connector.id);
       }).catch(function () {
         if (view !== sendLogView) return;
         element(wrap, 'p', 'l11-hint', 'Could not load. Retry.');
         button(wrap, 'Retry', load);
+      }).then(function () {
+        // Known from the plan, so it stands there without the sends too.
+        if (view === sendLogView) unwiredMoments(wrap, connector.id);
       });
     }());
   }
