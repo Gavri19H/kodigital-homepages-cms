@@ -149,7 +149,7 @@ it("serves the funnel editor and Templates settings from the Funnels list", asyn
   for (const group of ["Admin sections", "LeadGen sections"]) {
     expect(nav.querySelectorAll('nav[aria-label="' + group + '"] a[href]').length).toBeGreaterThan(3);
   }
-  expect(content).toContain("Show the seconds Inside the ring, or beside the bar.");
+  expect(content).toContain('data-frame-key="redirect.show_seconds"'); // T127: Redirect's settings stand in Layout
   expect(content).toMatch(/class="lg-editor-head"[\s\S]*class="lg-board-left"[\s\S]*class="lg-board-center"[\s\S]*class="lg-board-right"/);
   expect(content.split('data-panel="templates"')).toHaveLength(2);
   expect(content.includes("data-checklist-body hidden")).toBe(true);
