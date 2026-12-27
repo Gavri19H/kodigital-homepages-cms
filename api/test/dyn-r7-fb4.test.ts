@@ -222,17 +222,17 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
             // Preserve transitory failures across the editor's own reload.
             await page.evaluate(() => {
               const win = globalThis as any;
+              win.walkEditingDocument = true;
               win.sessionStorage.removeItem("walkRefusal");
               new win.MutationObserver(() => {
                 if (win.document.body?.innerText.includes("Save not confirmed")) win.sessionStorage.walkRefusal = "yes";
               }).observe(win.document.body, { childList: true, subtree: true, characterData: true });
             });
-            const response = page.waitForResponse(r => r.request().method() === "PATCH" && new URL(r.url()).pathname === "/api" + path)
+            const response = page.waitForResponse(r => r.request().method() === "PATCH" && new URL(r.url()).pathname === "/api" + path, { timeout: 20_000 })
               .catch(() => null);
-            const loaded = page.waitForEvent("load").then(() => true, () => false);
             const confirm = page.locator("[data-insp-save-all]");
             await page.locator("#lg-section-save").click();
-            if (await Promise.race([confirm.waitFor().then(() => true, () => false), response.then(() => false)])) await confirm.click();
+            if (await Promise.race([confirm.waitFor({ timeout: 20_000 }).then(() => true, () => false), response.then(() => false)])) await confirm.click();
             const reply = await response;
             if (!reply) throw Error("No section PATCH");
             const sent = reply.request().postDataJSON();
@@ -256,8 +256,16 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
               throw Error("Bad acknowledgement " + JSON.stringify({ status: reply.status(), etag: !!reply.headers().etag, error: result.error }));
             const record = db.prepare("SELECT headline_text,subheadline_text FROM leadgen_sections WHERE id=?").get(n) as Record<string,string>;
             const value = index >= 0 ? stored(n).find(p => p.question_id === parts[index]?.question_id)?.props?.text : record[parts[0]?.type === "Subheadline" ? "subheadline_text" : "headline_text"];
-            const refreshed = await Promise.race([loaded, page.getByText("Save not confirmed. Try again.", { exact: true })
-              .first().waitFor().then(() => false, () => loaded)]);
+            // A same-URL save may finish loading before the PATCH observer
+            // resumes, or after the original document has already said Saved.
+            // Check the replacement document itself in both cases.
+            await page.waitForFunction(() => {
+              const win = globalThis as any, doc = win.document;
+              return win.sessionStorage.walkRefusal || (!win.walkEditingDocument && doc.readyState === "complete" &&
+                [...doc.querySelectorAll("[data-insp-save-status]")].some(el =>
+                  el.checkVisibility() && el.innerText.trim() === "Saved."));
+            }, undefined, { timeout: 20_000 });
+            const refreshed = await page.evaluate(() => !(globalThis as any).walkEditingDocument);
             const visible = await saved.isVisible();
             const refused = await page.evaluate(() => !!(globalThis as any).sessionStorage.walkRefusal);
             if (!visible || refused || value !== words || (await page.locator("body").innerText()).includes("Save not confirmed"))
@@ -272,6 +280,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
               await picture(page, screen);
               try {
                 await page.setViewportSize({ width: 390, height: 844 });
+                failures.push(...await savedPart(page, target.question_id, "Walk screen " + n + " at 390"));
                 await picture(page, screen);
               } finally {
                 await page.setViewportSize({ width: 1280, height: 900 });

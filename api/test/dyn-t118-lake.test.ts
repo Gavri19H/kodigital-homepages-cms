@@ -6,6 +6,7 @@ import type { Locator, Page } from "playwright";
 import { breakIt, judge, noteBreak, picture, twice, type Finding, type Region } from "./helpers/cms-design";
 import { SECTIONS, editSection, openStage, type Stage, type Obj } from "./helpers/t39-stage";
 import { go_on, save, stored, text, type Tab } from "./helpers/t41-stage";
+import { openParents } from "./helpers/part-style";
 import { markOlderEngine } from "./helpers/dyn-look-engine-marker";
 import { savedPart, customBadge, localName, cornerAtRim, testCorners, feedbackLine, phoneSurface, usageReview, accountHint, menuRows, menuJudge, menuSpacing, moreChoices, phoneActions, pictureRow, plant, refusalWords, serverWords, usageWords, type GlyphReader, withInk, toolLayout, toolMovement, groupDrawing, groupQuestionName, menuAction, canvasPoint, olderRing, pickedDesign, readable, refusedTile, failedCheck, groups, head, liveNotice, liveView, review, stableTrail, switchInput, textPlacement, tools, toolItems, type Surface } from "./helpers/t118-repair";
 
@@ -2460,10 +2461,12 @@ async function refusal(lake:Lake,name:keyof typeof refusedTile) {
     await panel.locator('[data-insp-tab-btn="Content"]').click();
     const content=panel.locator('[data-insp-tab="Content"]:visible');
     const setting=content.locator('[data-insp-control="part-choice/action/after-an-answer"]');
-    const choice=setting.getByRole("combobox",{name:"After an answer",exact:true});
+    await setting.waitFor({state:"attached"});
+    await openParents(setting);
+    const choice=setting.getByRole("combobox",{name:"After an answer",exact:true,includeHidden:true});
     check(await page.locator(row+'[aria-pressed=true]').isVisible() &&
       await setting.getByText("After an answer",{exact:true}).isVisible() &&
-      await choice.isVisible() && await choice.inputValue()==="go_to",
+      await panelChoice(choice)==="go_to",
       "After an answer must be visible in the selected question’s Content",await content.innerText());
   } finally { await page.context().close(); }
 }
@@ -2523,7 +2526,7 @@ async function refusedPart(lake:Lake,name:keyof typeof refusedTile) {
   const blockedBox=name==="blocked" && await reason.count()===1 &&
     await reason.evaluate((el:any)=>el.matches("[data-card-usage-error][role=status]"));
   issues.push(...(await review(page,addView)).filter(f=>!(blockedBox && f.rule==="Words" &&
-    f.says==="a hint on 2 lines: "+refusedTile.blocked.slice(0,60))));
+    f.says==="a hint on 2 lines: "+refusedTile.blocked.replace(/"[^"]*"|“[^”]*”/g,"…").slice(0,60))));
   check(!issues.length,"Add refusal "+name,issues);
 }
 
@@ -3286,6 +3289,8 @@ async function savedFeedback(page:Page,screen:string,expectedPart?:string) {
     else {
       const f=frame.getBoundingClientRect(), scale=f.width/frame.offsetWidth, p=part.getBoundingClientRect();
       inside("Drawing",doc.querySelector(selectors.phone),f.top+p.top*scale,f.top+p.bottom*scale);
+      if (!part.contains(frame.contentDocument.elementFromPoint(p.left+p.width/2,p.top+p.height/2)))
+        errors.push("Picked part covered in drawing "+id);
     }
     return errors;
   },{selectors,expectedPart});
@@ -3455,7 +3460,7 @@ async function savedContainer(lake:Lake,kind:"Card"|"Group"|"Question group") {
           el.matches(".lg-card-panel") ? el : el.querySelector(".lg-card-panel") ?? el).paddingTop);
         check(pixels===value+"px","Card top padding after reload",{value,pixels,part});
       }
-      issues.push(...await savedPart(page,"picked",name,true),...await statePicture(page,name));
+      issues.push(...await savedPart(page,"picked",name,true,kind==="Group"),...await statePicture(page,name));
     }
     check(!issues.length,"Reopened "+kind,issues);
   } finally { await page.context().close(); }
@@ -4050,11 +4055,17 @@ async function namedProblems(lake:Lake,fault:"fields"|"problems"|"warning"|"find
   const id=await sampleSection(stage,original), path=sectionPath(id);
   const {page}=await privateEditor(lake,id);
   const screen="section-layers-save-"+fault;
+  const hint="Review the caption", elsewhere="Choose a destination";
   const field="content.components[0].props.text";
   const problem={path:field,scope:"component",severity:fault==="warning" ? "warning" : "error",
     message:"ServerPrivateProblem".padEnd(200,"p")};
   const issues:unknown[]=[];
   try {
+    // Only this section's blocker from the refused save counts on the chip.
+    if (fault==="finding") await page.route("**/dyn/check/section/"+id+"?*",route=>route.fulfill({json:{findings:[
+      {section:id,level:"warning",rule:"caption",key:"lake-hint",message:hint},
+      {section:lake.id,quote:"another",quote_name:"Other funnel",level:"block",rule:"destination",key:"lake-other",message:elsewhere}
+    ]}}));
     await page.goto(editSection(id));
     await waitForUsage(page);
     await enterName(page,changed);
@@ -4125,14 +4136,18 @@ async function namedProblems(lake:Lake,fault:"fields"|"problems"|"warning"|"find
       const chip=page.locator("[data-studio-validation-chip]");
       await chip.click();
       const rows=page.locator("[data-check-rows] > *").filter({visible:true});
+      await page.locator("[data-check-rows] > li[data-level=warning]").filter({hasText:hint}).waitFor();
+      await page.locator("[data-check-rows] [data-check-fold] li[data-level=block]").filter({hasText:elsewhere}).waitFor({state:"attached"});
       const measure=async()=>{
         const words=await rows.allInnerTexts(), count=await chip.innerText();
         return words.filter(t=>t.includes("This label is too long")).length===1 && /^Checks\s*\(1\)$/.test(count.trim())
+          && await chip.getAttribute("data-issue-count")==="1"
           ? [] : ["Words refused finding in Checks "+JSON.stringify({words,count})];
       };
       const row=rows.filter({hasText:"This label is too long"}).first();
       await row.waitFor({timeout:1500}).catch(()=>{});
       issues.push(...await plant(page,row,"Words",screen+" generic finding in Checks",{text:"Not saved. Try again."},measure));
+      issues.push(...await plant(page,chip,"Words",screen+" counts hints and other screens",{text:"Checks (3)"},measure));
       await picture(page,screen+"-checks");
     }
     check(!issues.length,"Save "+fault,issues);
@@ -4220,15 +4235,18 @@ async function mediumAfterExact(lake:Lake) {
   const {page}=await privateEditor(lake,id);
   const path=sectionPath(id), headline="Choose a lakeside path";
   const style=page.locator('[data-insp-entry="part-multi-select"]:visible');
-  const control=(name:string)=>style.locator('[data-insp-control="part-multi-select/style/'+name+'"]');
-  const steps=control("answer-text-size"), exact=control("exact-answer-text-size").locator("input").first();
+  const tab=style.locator('[data-insp-tab="Style"]:visible');
+  const steps=tab.locator('[data-look-preset="part-multi-select/style/answer-text-size"] [data-look-control="chips"]');
+  const exact=tab.locator('[data-look-key="text.size"] input[type=number]:visible');
   const showSize=async()=>{
     await page.locator('[data-outline-qid="paths"] > [data-outline-row]').click();
     await style.locator('[data-insp-tab-btn="Style"]').click();
-    await style.locator("details").evaluateAll((folds:any[])=>folds.forEach(f=>{f.open=true;}));
+    await panelChoice(tab.locator("select[data-here-role]:enabled"),"answer_text");
+    await steps.waitFor({state:"attached"});
+    await openParents(steps);
+    await steps.waitFor();
     await exact.waitFor();
-    const picked=await steps.locator('[data-insp-option][aria-pressed=true]')
-      .evaluateAll(els=>els.map(el=>el.getAttribute("data-insp-option")));
+    const picked=await steps.locator('button[aria-pressed=true]').allInnerTexts();
     return {picked,exact:await exact.inputValue()};
   };
   const saveEdit=async(label:string)=>{
@@ -4254,7 +4272,7 @@ async function mediumAfterExact(lake:Lake) {
     await waitForUsage(page);
     const before=await showSize();
     check(before.exact==="17" && !before.picked.length,"Exact size before Medium",before);
-    await steps.locator('[data-insp-option="Medium"]').click();
+    await steps.getByRole("button",{name:"Medium",exact:true}).click();
     // Inspect the editor's own baseline at acknowledgement. A later read
     // from storage alone could mask a stale size in the open document.
     await page.evaluate(()=>{
@@ -4406,8 +4424,8 @@ async function fillNewSection(page:Page,name:string,title:string,query="") {
   if (!await heading.isVisible()) await page.locator(selectors.section).first().click();
   if (!await heading.isVisible()) await page.locator('[data-insp-entry="section-settings"] [data-insp-tab-btn="Content"]').click();
   await enterName(page,name);
-  await page.locator("#lg-section-activity").selectOption("Sample");
-  await page.locator("#lg-section-vertical").selectOption("Sample");
+  await panelChoice(page.locator("#lg-section-activity"),"Sample");
+  await panelChoice(page.locator("#lg-section-vertical"),"Sample");
   await heading.fill(title);
   await heading.press("Tab");
   return heading;
@@ -5025,13 +5043,20 @@ async function liveLook(page:Page,screen:string) {
       if (!button.checkVisibility() || !button.getBoundingClientRect().height) continue;
       const b=css(button), primary=button.matches("[data-insp-save-all]");
       if (b.fontSize!=="11.5px" || b.fontWeight!=="600" || b.borderRadius!=="7px" || b.padding!=="5px 12px" ||
-          b.borderColor!=="rgb(228, 232, 239)" || b.borderWidth!=="1px" || b.borderStyle!=="solid" ||
+          b.borderColor!==(primary ? navy : "rgb(228, 232, 239)") || b.borderWidth!=="1px" || b.borderStyle!=="solid" ||
           b.backgroundColor!==(primary ? navy : white) || b.color!==(primary ? white : navy))
         errors.push("Live button "+JSON.stringify([button.innerText,b.font,b.border,b.padding,b.borderRadius,b.backgroundColor,b.color]));
     }
     return errors;
   });
   const issues=await plant(page,notice,"Look",screen+" live notice",{css:"border-radius:2px;background:#fff"},read);
+  const primary=notice.locator("[data-insp-save-all]:visible");
+  if (await primary.isVisible()) {
+    issues.push(...await plant(page,primary,"Look",screen+" pale Save for all line",{css:"border-color:#E4E8EF"},read));
+    // Restoring the button also restores its CSS transition. Let the
+    // border return to navy before the next independent measurement.
+    await primary.evaluate(async (b:any)=>{ await Promise.allSettled(b.getAnimations().map((a:any)=>a.finished)); });
+  }
   const button=notice.locator("button:not([data-insp-live-text]):visible").first();
   if (await button.isVisible())
     issues.push(...await plant(page,button,"Look",screen+" live button",{css:"padding:4px 7px"},read));
@@ -5127,6 +5152,28 @@ async function mappingOffer(stage:Stage,name:string,key="town") {
   return {offer,target};
 }
 
+// The inspector keeps its select as the value owner even when a joined
+// bar replaces it. The buttons follow the option order.
+async function panelChoice(list:Locator,pick?:string|{label:string}) {
+  const bar=list.locator("xpath=following-sibling::*[1][@data-choice-bar]");
+  await list.or(bar).filter({visible:true}).first().waitFor();
+  const option=await list.evaluate((el:any,pick)=>{
+    const at=pick===undefined ? el.selectedIndex : [...el.options].findIndex(o=>
+      typeof pick==="string" ? o.value===pick : o.label===pick.label);
+    const item=el.options[at];
+    return item && {at,value:String(item.value),label:String(item.label).trim()};
+  },pick);
+  check(option,"Panel option is present",{pick,options:await list.allTextContents()});
+  if (await bar.isVisible()) {
+    const button=bar.getByRole("button").nth(option.at);
+    check((await button.innerText()).trim()===option.label,"Visible choice matches its option",option);
+    if (pick!==undefined) await button.click();
+    else check(await button.getAttribute("aria-pressed")==="true","Selected choice on the bar",option);
+  } else if (pick!==undefined) await list.selectOption({value:option.value});
+  check(await list.inputValue()===option.value,"Panel keeps the selected value",option);
+  return option.value;
+}
+
 async function mappingPicker(page:Page,offer:Obj,key="town") {
   await page.locator('[data-outline-qid="'+key+'"] > [data-outline-row]').click();
   const entry=key==="town" ? "part-free-text" : "part-car";
@@ -5141,7 +5188,7 @@ async function mappingPicker(page:Page,offer:Obj,key="town") {
     const folds=at.locator("xpath=ancestor::details[not(@open)]");
     for (let i=0;i<6 && await folds.count();i++) await folds.first().locator("xpath=./summary").click();
   }
-  await picker.waitFor();
+  await panelChoice(picker);
   return picker;
 }
 
@@ -5244,7 +5291,7 @@ async function mappingRecovery(lake:Lake,kind:"content-conflict"|"rename-conflic
   const select=async(tab:Page,offer:Obj)=>{
     const picker=await mappingPicker(tab,offer);
     check(await picker.inputValue()==="","Empty Town mapping",await picker.innerText());
-    await picker.selectOption(target);
+    await panelChoice(picker,target);
     await tab.evaluate(stable);
     return picker;
   };
@@ -5348,7 +5395,7 @@ async function offerMapping(lake:Lake) {
     await waitForUsage(page);
     const picker=await mappingPicker(page,offer);
     check(await picker.inputValue()==="","Mapping must start empty",await picker.innerText());
-    await picker.selectOption(target);
+    await panelChoice(picker,target);
     await page.evaluate(stable);
     stage.hook.beforeReply=async(write,reply)=>{
       if (write.path!==path || write.method!=="PATCH") return;
@@ -5640,9 +5687,19 @@ async function changeCreationField(page:Page,field:CreationField,reset:boolean) 
     const choice=reset ? "A screen" : "A pop-up";
     await row.getByRole("button",{name:choice,exact:true}).click();
   } else if (field==="continue_timing") {
-    const radio=panel.locator('[data-insp-control$="/when-to-move-on"] [data-l4="move-on"][value="'+(reset?"tap":"timer")+'"]').first();
+    // Move on keeps its radios when the labels fit. Otherwise the
+    // visible list dispatches a click to the corresponding radio.
+    const row=panel.locator('[data-insp-control$="/when-to-move-on"]').first();
+    const radio=row.locator('[data-l4="move-on"][value="'+(reset?"tap":"timer")+'"]').first();
     await reveal(radio);
-    await radio.locator("xpath=parent::label").click();
+    const label=radio.locator("xpath=parent::label");
+    const list=row.locator("select").first();
+    if (await label.isVisible()) await label.click();
+    else {
+      const words=await list.evaluate((el:any,rx)=>[...el.options].map(o=>o.label).find(w=>new RegExp(rx,"i").test(w)),reset?"^tap$":"^after time$");
+      check(words,"Timing list",await list.innerText());
+      await panelChoice(list,{label:words});
+    }
     check(await radio.isChecked(),"Timing choice",await panel.innerText());
   } else if (field==="subheadline_text") {
     const sub=page.locator("#lg-section-subheadline");
@@ -6184,8 +6241,8 @@ async function replayParts(lake:Lake,change:"condition"|"border"|"add-condition"
   };
   const setBorder=async(label:string)=>{
     await openBorder();
-    const list=border.locator("select:visible");
-    if (await list.count()) await list.selectOption({label});
+    const list=border.locator("select").first();
+    if (await list.count()) await panelChoice(list,{label});
     else await border.locator('[data-insp-option="'+label+'"]:visible').click();
     await page.evaluate(stable);
   };
@@ -6193,8 +6250,8 @@ async function replayParts(lake:Lake,change:"condition"|"border"|"add-condition"
     await entry("text").locator('[data-insp-tab-btn="Show when"]').click();
     const rules=entry("text").locator('[data-insp-tab="Show when"]:visible');
     await rules.getByRole("button",{name:"+ Condition",exact:true}).click();
-    await rules.getByLabel("Depends on field",{exact:true}).selectOption({label:"Town"});
-    await rules.getByLabel("Condition operator",{exact:true}).selectOption({label:"is"});
+    await panelChoice(rules.getByLabel("Depends on field",{exact:true}),{label:"Town"});
+    await panelChoice(rules.getByLabel("Condition operator",{exact:true}),{label:"is"});
     const value=rules.getByLabel("Condition value",{exact:true}).filter({visible:true});
     await value.fill("Bath");
     await value.press("Tab");

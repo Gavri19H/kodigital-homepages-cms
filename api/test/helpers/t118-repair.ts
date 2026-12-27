@@ -408,9 +408,9 @@ function firstCorner(frame:Bounds118,tag:Bounds118,viewport:Bounds118,ink:Bounds
 
 // Work in unscaled iframe pixels. Include the inert corner squares as well
 // as live resize handles. A CSS outline lives outside its DOM rectangle.
-async function decoration(page:Page, id:Named, selectors:CanvasSelectors) {
+async function decoration(page:Page, id:Named, selectors:CanvasSelectors, move?:{left:number;top:number}) {
   const tagSelector=selectors.tags+",[data-selection-chrome]";
-  const state=await withInk(page,({id,selectors,pond,tagSelector},glyphReader)=>{
+  const state=await withInk(page,({id,selectors,pond,tagSelector,move},glyphReader)=>{
     const outer=(globalThis as any).document, iframe=outer.querySelector(selectors.frame);
     const doc=iframe.contentDocument, win=doc.defaultView;
     const css=(e:any)=>win.getComputedStyle(e);
@@ -484,7 +484,28 @@ async function decoration(page:Page, id:Named, selectors:CanvasSelectors) {
       paints.push((e.className || e.tagName)+" "+fields.join(" "));
       if (e.matches("[data-choice-x],[data-lg-choice],[data-choice-ghost]")) continue;
       if (tag) {
-        const mark={...bounds(r),name:"name tag "+(e.getAttribute("aria-label") || e.innerText).trim(),index:nodes.indexOf(e)};
+        // Use the current tag. The canvas can redraw between calls and
+        // position it relative to a different selection wrapper. Measure
+        // its real origin and the planted rectangle in this same layout.
+        let rect=r;
+        if (move && !tags.length) {
+          const style=e.getAttribute("style");
+          try {
+            const set=(key:string,value:string)=>e.style.setProperty(key,value,"important");
+            set("transition","none");
+            set("z-index","2147483647");
+            set("translate","none");
+            set("left","0px");
+            set("top","0px");
+            const origin=e.getBoundingClientRect();
+            set("left",(move.left-origin.left)+"px");
+            set("top",(move.top-origin.top)+"px");
+            rect=e.getBoundingClientRect();
+          } finally {
+            if (style===null) e.removeAttribute("style"); else e.setAttribute("style",style);
+          }
+        }
+        const mark={...bounds(rect),name:"name tag "+(e.getAttribute("aria-label") || e.innerText).trim(),index:nodes.indexOf(e)};
         tags.push(mark);
         marks.push(mark);
       } else if (outline && s.outlineStyle!=="none" && s.outlineColor!=="rgba(0, 0, 0, 0)") {
@@ -508,7 +529,7 @@ async function decoration(page:Page, id:Named, selectors:CanvasSelectors) {
     const ring=id!=="route" ? null : answer && visible(answer) && parseFloat(css(answer).outlineWidth)>0
       ? String(css(answer).outlineColor) : "missing";
     return {part,phone,marks,frames,letters,tagLines,paints,ring,faults,tags,titles,neighbours,viewport,obstacles};
-  },{id,selectors,pond,tagSelector});
+  },{id,selectors,pond,tagSelector,move});
   const {part,phone,marks,frames,letters,paints,ring,faults,tags,titles,neighbours}=state;
   // A question owns its caption for attachment, but every letter of that
   // caption is protected from overlap just like the rest of the drawing.
@@ -606,60 +627,43 @@ async function breakNames(page:Page,id:Named,selectors:CanvasSelectors,screen:st
         bottom:Math.min(f.clientHeight,(Math.min(p.ownerDocument.defaultView.innerHeight,y+p.clientHeight)-r.top)/scale-f.clientTop)};
     },selectors.frame);
     const width=tag.right-tag.left, height=tag.bottom-tag.top;
-    const node=await page.frameLocator(selectors.frame).locator(base.tagSelector).nth(tag.index).elementHandle({timeout:2000});
-    if (!node) throw Error("Canvas missing name for "+screen+" "+JSON.stringify(tag));
-    const original=await node.evaluate((e:any)=>e.getAttribute("style") as string|null);
     async function move(what:string,x:number,y:number) {
       const left=Math.max(0,Math.min(base.phone.right-width,x));
       const top=Math.max(viewport.top,Math.min(viewport.bottom-height,y));
-      const at=await node!.evaluate(async(e:any,{left,top})=>{
-        const win=e.ownerDocument.defaultView;
-        e.style.setProperty("transition","none","important");
-        e.style.setProperty("z-index","2147483647","important");
-        e.style.setProperty("translate","none","important");
-        const r=e.getBoundingClientRect();
-        e.style.setProperty("translate",(left-r.left)+"px "+(top-r.top)+"px","important");
-        await new Promise<void>(resolve=>win.requestAnimationFrame(()=>win.requestAnimationFrame(resolve)));
-        return e.getBoundingClientRect().toJSON();
-      },{left,top});
-      const after=await decoration(page,id,selectors);
+      const after=await decoration(page,id,selectors,{left,top});
+      const at=after.tags[0];
       const red=after.faults.find(s=>!base.faults.includes(s));
-      if (red) noteBreak("Canvas",screen+" "+what,red);
+      if (red && at && Math.abs(at.left-left)<=1 && Math.abs(at.top-top)<=1) noteBreak("Canvas",screen+" "+what,red);
       else errors.push("missed "+what+" "+JSON.stringify({left,top,at,viewport,tags:after.tags,faults:after.faults}));
     }
-    try {
-      const word=({local:"Local",origin:"Plan the walk",card:"Inside",inside:"Inside",route:"Pond",next:"Continue"})[id];
-      const line=base.letters.filter(l=>l.name.startsWith(word+" [") && l.top>=viewport.top && l.bottom<=viewport.bottom);
-      const glyph=line[Math.floor(line.length/2)];
-      if (glyph) await move("name over "+word,(glyph.left+glyph.right-width)/2,(glyph.top+glyph.bottom-height)/2);
-      else errors.push("no visible ink for "+word+" "+JSON.stringify({frame,viewport}));
-      // Preserve contact and vertical position, but move the name to the
-      // wrong end. A mere distance-to-frame check cannot catch this.
-      const right=frame.right-width;
-      const wrong=Math.abs(tag.left-frame.left)<Math.abs(tag.left-right) ? right : frame.left;
-      await move("name at the opposite corner",wrong,tag.top);
-      if (id!=="origin") {
-        // A 10px gap from the answer box can still touch the question's
-        // own label. Pick a real gap from the whole set of eligible edges.
-        const edges=[...base.frames,...base.titles];
-        const above=Math.min(...edges.map(e=>e.top)), below=Math.max(...edges.map(e=>e.bottom));
-        const preferBelow=id==="next" || tag.top+tag.bottom>frame.top+frame.bottom;
-        for (const gap of [10,30]) {
-          const over=[frame.top,above].map(y=>y-gap-height);
-          const under=[frame.bottom,below].map(y=>y+gap);
-          const candidates=preferBelow ? [...under,...over] : [...over,...under];
-          const top=candidates.find(y=>y>=viewport.top && y+height<=viewport.bottom &&
-            !edges.some(edge=>touches({...tag,top:y,bottom:y+height},edge)));
-          if (top!==undefined) {
-            await move("name "+gap+"px "+(top>=frame.bottom ? "below" : "above")+" frame",tag.left,top);
-          } else {
-            errors.push("no visible "+gap+"px gap "+JSON.stringify({edges,viewport,tag}));
-          }
+    const word=({local:"Local",origin:"Plan the walk",card:"Inside",inside:"Inside",route:"Pond",next:"Continue"})[id];
+    const line=base.letters.filter(l=>l.name.startsWith(word+" [") && l.top>=viewport.top && l.bottom<=viewport.bottom);
+    const glyph=line[Math.floor(line.length/2)];
+    if (glyph) await move("name over "+word,(glyph.left+glyph.right-width)/2,(glyph.top+glyph.bottom-height)/2);
+    else errors.push("no visible ink for "+word+" "+JSON.stringify({frame,viewport}));
+    // Preserve contact and vertical position, but move the name to the
+    // wrong end. A mere distance-to-frame check cannot catch this.
+    const right=frame.right-width;
+    const wrong=Math.abs(tag.left-frame.left)<Math.abs(tag.left-right) ? right : frame.left;
+    await move("name at the opposite corner",wrong,tag.top);
+    if (id!=="origin") {
+      // A 10px gap from the answer box can still touch the question's
+      // own label. Pick a real gap from the whole set of eligible edges.
+      const edges=[...base.frames,...base.titles];
+      const above=Math.min(...edges.map(e=>e.top)), below=Math.max(...edges.map(e=>e.bottom));
+      const preferBelow=id==="next" || tag.top+tag.bottom>frame.top+frame.bottom;
+      for (const gap of [10,30]) {
+        const over=[frame.top,above].map(y=>y-gap-height);
+        const under=[frame.bottom,below].map(y=>y+gap);
+        const candidates=preferBelow ? [...under,...over] : [...over,...under];
+        const top=candidates.find(y=>y>=viewport.top && y+height<=viewport.bottom &&
+          !edges.some(edge=>touches({...tag,top:y,bottom:y+height},edge)));
+        if (top!==undefined) {
+          await move("name "+gap+"px "+(top>=frame.bottom ? "below" : "above")+" frame",tag.left,top);
+        } else {
+          errors.push("no visible "+gap+"px gap "+JSON.stringify({edges,viewport,tag}));
         }
       }
-    } finally {
-      await node.evaluate((e:any,was)=>was===null ? e.removeAttribute("style") : e.setAttribute("style",was),original);
-      await node.dispose();
     }
   } finally { await pane.evaluate((e:any,y)=>{e.scrollTop=y;},scroll); }
 }
@@ -980,34 +984,121 @@ export async function plant(page:Page, target:Locator, rule:string, what:string,
 // The usage pill, screen-choice bar and Page frame switch retain their
 // own measurements. This selector describes single menu actions only.
 const actionsInMenu=menuAction+":not([data-studio-usage],[data-insp-screen],[data-studio-tools] *)";
-export const menuJudge=judge;
+// A pressed menu action (Disable) is a menu row even though the generic
+// design judge classifies aria-pressed buttons as joined choices.
+export async function menuJudge(page:Page,region:Parameters<typeof judge>[1]) {
+  const findings=await judge(page,region);
+  const rows=await page.locator(region.root).locator("button[aria-pressed]:visible").evaluateAll((buttons:any[])=>
+    buttons.filter(b=>b.closest(".builder-pop,[data-lake-picture-menu],[data-lake-tool-pop]") &&
+      !b.closest("[data-studio-tools]") && b.ownerDocument.defaultView.getComputedStyle(b).fontSize==="11.5px")
+      .map(b=>b.innerText.trim().slice(0,40)));
+  return findings.filter(f=>!(f.rule==="Look" && rows.some(name=>f.says==="choice in 11.5 px instead of 10.5: "+name)));
+}
 
 // Measure in the pane's coordinates. The canvas iframe can be much taller
 // than its scrollport and is scaled differently at the two viewport widths.
-export async function savedPart(page:Page,id:string,screen:string,probe=false) {
+export async function savedPart(page:Page,id:string,screen:string,probe=false,pin=false) {
   const frame=page.locator("#lg-studio-canvas-frame");
-  const part=page.frameLocator("#lg-studio-canvas-frame").locator(".studio-selected-node[data-question-id]").first();
-  await part.waitFor({timeout:3500});
-  await page.waitForFunction(()=>{
-    const doc=(globalThis as any).document.querySelector("#lg-studio-canvas-frame")?.contentDocument;
-    const part=doc?.querySelector(".studio-selected-node[data-question-id]");
-    return part && [...doc.images].every(img=>img.complete || !img.getClientRects().length ||
-      img.getBoundingClientRect().top>part.getBoundingClientRect().bottom);
-  },undefined,{timeout:5000});
-  await page.evaluate("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(r))))");
-  const measure=()=>frame.evaluate((el:any,id)=>{
+  // A late image can move the part and trigger another selection render.
+  // Wait for the expected node and stable geometry in the loaded iframe.
+  await page.waitForFunction(async id=>{
+    const win=globalThis as any, el=win.document.querySelector("#lg-studio-canvas-frame");
+    const doc=el?.contentDocument, pane=el?.closest(".studio-cell-canvas");
+    const selected=()=>doc?.querySelector(".studio-selected-node[data-question-id]");
+    const part=selected();
+    if (!pane || !part || part.dataset.questionId!==id || doc.readyState!=="complete" ||
+        doc.fonts.status!=="loaded" || !part.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) return false;
+    const rect=part.getBoundingClientRect();
+    if (!rect.width || !rect.height || [...doc.images].some(img=>!img.complete && img.getClientRects().length &&
+        img.getBoundingClientRect().top<=rect.bottom)) return false;
+    const row=win.document.querySelector("[data-outline-qid][data-outline-selected]");
+    const list=row?.closest("[data-outline-parts]");
+    if (!list || row.dataset.outlineQid!==id || !list.clientHeight || !row.offsetHeight) return false;
+    const geometry=()=>[list.clientHeight,list.scrollTop,row.getBoundingClientRect().top,pane.scrollTop,el.getBoundingClientRect().top,el.offsetHeight,
+      ...Object.values(part.getBoundingClientRect().toJSON())].join();
+    const before=geometry();
+    await new Promise(resolve=>win.requestAnimationFrame(resolve));
+    return row.isConnected && part.isConnected && part===selected() && before===geometry();
+  },id,{timeout:15_000});
+  // Measure and restore in one task. Otherwise the reopen handler can
+  // scroll to the planted part, or replace it before the second reading.
+  const {before,after,covered}=await frame.evaluate((el:any,{id,probe,pin})=>{
     const part=el.contentDocument.querySelector(".studio-selected-node[data-question-id]");
-    const pane=el.closest(".studio-cell-canvas"), box=pane.getBoundingClientRect(), f=el.getBoundingClientRect();
-    const r=part?.getBoundingClientRect();
-    if (!part?.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) || !r.width || !r.height ||
-        part.dataset.questionId!==id) return ["Missing picked part "+id];
-    const x=box.left+pane.clientLeft,y=box.top+pane.clientTop,scale=f.width/el.offsetWidth;
-    const left=f.left+r.left*scale-x, right=f.left+r.right*scale-x;
-    const top=f.top+r.top*scale-y, bottom=f.top+r.bottom*scale-y;
-    return left>=-1 && right<=pane.clientWidth+1 && top>=-1 && bottom<=pane.clientHeight+1 ? [] :
-      ["Picked part outside phone "+JSON.stringify({id,left,right,top,bottom,width:pane.clientWidth,height:pane.clientHeight})];
-  },id);
-  return probe ? plant(page,part,"Canvas",screen+" picked part below phone",{css:"translate:0 5000px"},measure) : measure();
+    const pane=el.closest(".studio-cell-canvas");
+    const doc=el.contentDocument;
+    const measure=()=>{
+      const r=part?.getBoundingClientRect();
+      if (!part?.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) || !r.width || !r.height ||
+          part.dataset.questionId!==id) return ["Missing picked part "+id];
+      const box=pane.getBoundingClientRect(), f=el.getBoundingClientRect();
+      const x=box.left+pane.clientLeft,y=box.top+pane.clientTop,scale=f.width/el.offsetWidth;
+      const left=f.left+r.left*scale-x, right=f.left+r.right*scale-x;
+      const top=f.top+r.top*scale-y, bottom=f.top+r.bottom*scale-y;
+      const errors:string[]=[];
+      if (left< -1 || right>pane.clientWidth+1 || top< -1 || bottom>pane.clientHeight+1)
+        errors.push("Picked part outside phone "+JSON.stringify({id,left,right,top,bottom,width:pane.clientWidth,height:pane.clientHeight}));
+      // Hit-test in the iframe's own unscaled viewport. A pinned button
+      // can hide the selection without changing either bounding box.
+      const hit=doc.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+      if (!part.contains(hit)) errors.push("Picked part covered "+JSON.stringify({id,hit:hit?.outerHTML.slice(0,180)}));
+      const row=el.ownerDocument.querySelector("[data-outline-qid][data-outline-selected]");
+      const list=row?.closest("[data-outline-parts]");
+      if (!list || row.dataset.outlineQid!==id || !row.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}))
+        errors.push("Missing selected Layers row "+id);
+      else {
+        const line=row.getBoundingClientRect(), area=list.getBoundingClientRect();
+        const start=area.top+list.clientTop, end=start+list.clientHeight;
+        if (!line.height || line.top<start-1 || line.bottom>end+1)
+          errors.push("Selected Layers row outside list "+JSON.stringify({id,top:line.top,bottom:line.bottom,start,end}));
+      }
+      return errors;
+    };
+    const before=measure();
+    const covered:string[]=[];
+    if (!probe || !part) return {before,after:[],covered};
+    if (pin) {
+      // The editor scrolls the outer pane, not the tall iframe. Pin the
+      // real Continue to the pane's bottom in iframe coordinates after
+      // scrolling the selection down to that edge.
+      const button=doc.querySelector("[data-lg-continue]");
+      const old=button.getAttribute("style"), scroll=pane.scrollTop;
+      try {
+        const r=part.getBoundingClientRect(), f=el.getBoundingClientRect(), scale=f.width/el.offsetWidth;
+        const bottom=pane.getBoundingClientRect().top+pane.clientTop+pane.clientHeight;
+        const h=button.getBoundingClientRect().height;
+        pane.scrollTop+=f.top+(r.top+r.height/2)*scale-(bottom-(h/2+8)*scale);
+        const top=(bottom-el.getBoundingClientRect().top)/scale-h-8;
+        button.style.cssText+=";position:fixed!important;top:"+top+"px!important;bottom:auto!important;left:0!important;"+
+          "width:100%!important;margin:0!important;z-index:9999!important;transition:none!important";
+        const center=part.getBoundingClientRect();
+        const hit=doc.elementFromPoint(center.left+center.width/2,center.top+center.height/2);
+        if (pane.scrollTop<scroll && button.contains(hit)) covered.push(...measure());
+      } finally {
+        if (old===null) button.removeAttribute("style"); else button.setAttribute("style",old);
+        pane.scrollTop=scroll;
+      }
+    }
+    const style=part.getAttribute("style");
+    try {
+      part.style.setProperty("transition","none","important");
+      part.style.setProperty("translate","0 5000px","important");
+      return {before,after:measure(),covered};
+    } finally {
+      if (style===null) part.removeAttribute("style"); else part.setAttribute("style",style);
+    }
+  },{id,probe,pin});
+  if (pin) {
+    const what=screen+" selected part under Continue";
+    const red=covered.find(f=>f.startsWith("Picked part covered") && !before.includes(f));
+    if (red) noteBreak("Canvas",what+" "+page.viewportSize()!.width,red);
+    else before.push("missed "+what+" "+JSON.stringify(covered));
+  }
+  if (probe) {
+    const what=screen+" picked part below phone", red=after.find(f=>f.startsWith("Picked part outside phone") && !before.includes(f));
+    if (red) noteBreak("Canvas",what+" "+page.viewportSize()!.width,red);
+    else before.push("missed "+what+" "+JSON.stringify({before:[...before],after}));
+  }
+  return before;
 }
 
 export async function menuRows(page:Page,menu:Locator,screen:string) {
@@ -1045,6 +1136,9 @@ export async function menuRows(page:Page,menu:Locator,screen:string) {
   issues.push(...await plant(page,rows.first(),"Look",screen+" old menu size",{css:"font-size:12.5px"},read));
   issues.push(...await plant(page,target,"Look",screen+" grey menu row",{css:"background:#888;font-size:17px"},read));
   issues.push(...await plant(page,target,"Look",screen+" menu row padding",{css:"padding:1px 2px"},read));
+  const toggle=rows.and(menu.locator("button[aria-pressed]")).first();
+  if (await toggle.isVisible())
+    issues.push(...await plant(page,toggle,"Look",screen+" menu switch at choice size",{css:"font-size:10.5px"},read));
   const list=menu.locator("[data-outline-move-into]");
   if (await list.isVisible()) {
     issues.push(...await plant(page,list,"Look",screen+" Move into at row size",{css:"padding:4px 7px;border-radius:6px"},read));
