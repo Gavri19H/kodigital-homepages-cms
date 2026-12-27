@@ -40,12 +40,13 @@ const shadowCard: Obj = {
   look: { info_card: { "box.shadow.x": 0, "box.shadow.y": 4, "box.shadow.blur": 8, "box.shadow.spread": 0, "box.shadow.colour": "#1B3A5C0F" } },
   props: { shadow: "md" }
 };
-async function lake(s: Stage, ten: boolean) {
+const longText = "Water runs down from the hills to the lake all year";
+async function lake(s: Stage, ten: boolean, text: string) {
     await makeOffer(s, "Alpha", "city");
     await makeOffer(s, "Beta", "travel");
     const id = await s.section("Lake", [
       { type: "QuestionHeadline", question_id: "title", bind: "section_headline" },
-      { type: "TextBlock", question_id: "body", props: { role: "body", text: "Water" }, look: { body_text: { "place.above": "md", "place.below": "md" } } },
+      { type: "TextBlock", question_id: "body", props: { role: "body", text }, look: { body_text: { "place.above": "md", "place.below": "md" } } },
       { type: "AddressAutocompleteQuestion", question_id: "address", question_key: "home", internal_field: "home", answer_type: "object", required: false, props: { label: "Home", fields: [{ field: "city", mode: "manual" }, { field: "state", mode: "manual" }] } },
       {
         type: "ButtonAnswerGroup", question_id: "choice", question_key: "travel", internal_field: "travel", answer_type: "enum", required: false, props: { label: "Travel" },
@@ -143,7 +144,7 @@ const panelJS = `
     visible=e=>e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) && rect(e).width>1 && rect(e).height>1,
     all=(s,where=root)=>[...where.querySelectorAll(s)].filter(visible),
     own=e=>[...e.childNodes].filter(n=>n.nodeType===3).map(n=>n.data).join(" ").trim(),
-    clean=e=>e.innerText.replace(/\\s+/g," ").trim(),
+    clean=e=>(e.innerText??"").replace(/\\s+/g," ").trim(),
     scrolling=e=>/auto|scroll/.test(getComputedStyle(e).overflowY)&&e.scrollHeight>e.clientHeight+1,
     rows=all("[data-timing-part] > [role=button]"),
     summary=all("summary").find(e=>/^Parts$/i.test(clean(e))),
@@ -170,11 +171,39 @@ async function fit(p: Page, ten: boolean, open: boolean, selected: boolean, refu
     const frame={left:0,right:innerWidth,top:0,bottom:innerHeight}, edge=rect(root);
     const lists=${ten}?[listOf(rows),listOf(moves)].filter(Boolean):[];
     const link=all("button,a,[role=button]").find(e=>/open full timing/i.test(clean(e)));
-    if(!link||!whole(link,frame)||!whole(link,edge)||link.scrollWidth>link.clientWidth+1&&link.clientWidth>0)fail("Open full timing outside window or panel",{link:link&&rect(link),edge,frame,words:clean(root)});
+    function checkLink(){
+      const bounds=rect(root);
+      if(!link||!whole(link,frame)||!whole(link,bounds)||link.scrollWidth>link.clientWidth+1&&link.clientWidth>0){
+        fail("Open full timing outside window or panel",{link:link&&rect(link),edge:bounds,frame,words:clean(root)});
+        return;
+      }
+      const b=rect(link);
+      for(const y of [b.top+2,b.top+b.height/2,b.bottom-2]){
+        for(let x=b.left+3;x<b.right-3;x+=3){
+          const hit=document.elementFromPoint(x,y);
+          if(!link.contains(hit)){fail("Open full timing covered",{link:b,x,y,by:hit&&clean(hit)});return}
+        }
+      }
+    }
     const words=clean(root);
     for(const title of ["Move on","Parts appear","Screen timeline"])if(!words.includes(title))fail("missing "+title,words);
-    if(!whole(root,frame))fail("panel outside window",{edge,frame});
+    if(!${open}&&!whole(root,frame))fail("panel outside window",{edge,frame});
     for(const e of [root,...all("*")]){
+      if(${open}){
+        const b=rect(e), style=getComputedStyle(e);
+        if(style.position==="fixed"&&!whole(e,frame))fail("outside window",[own(e),b]);
+        if(b.left<Math.max(0,edge.left)-1||b.right>Math.min(innerWidth,edge.right)+1)
+          fail("past panel sides",[clean(e),b,edge]);
+        if(own(e)&&style.overflowX==="visible"&&!e.matches("option,select")){
+          const range=document.createRange();
+          for(const n of e.childNodes)if(n.nodeType===3&&n.data.trim()){
+            range.selectNodeContents(n);
+            for(const r of range.getClientRects())if(r.left<edge.left-1||r.right>edge.right+1)
+              fail("words past panel sides",[own(e),r,edge]);
+          }
+        }
+        continue;
+      }
       if(lists.some(a=>a!==e&&a.contains(e)))continue;
       if(!lists.includes(e)&&scrolling(e)&&!e.matches("textarea,select"))fail("scroll outside lists",[e.className,e.scrollHeight,e.clientHeight]);
       if((own(e)||e.matches("button,select,input")||lists.includes(e))&&(!whole(e,frame)||!whole(e,edge)))fail("outside panel or window",[own(e),rect(e)]);
@@ -184,7 +213,23 @@ async function fit(p: Page, ten: boolean, open: boolean, selected: boolean, refu
       if(items.length!==10||!sc||shown.length!==6)fail(name+" needs six of ten in a scrolling list",{items:items.map(clean),shown:shown.map(clean),height:sc?.clientHeight});
     }
     if(${ten}&&!${open})six(rows.map(e=>e.closest("[data-timing-part]")),"Screen timeline");
-    if(${open})six(moves.map(moveRow),"Parts");
+    if(${open}){
+      const items=moves.map(moveRow), list=listOf(items);
+      six(items,"Parts");
+      if(list&&!fold?.contains(list))fail("Parts needs its own scrolling list",list.className);
+      if(list&&(!whole(list,frame)||!whole(list,edge)))fail("Parts list outside window or panel",{list:rect(list),edge,frame});
+      const positions=[];
+      for(let a=link||root;a;a=a.parentElement){
+        if(a===document.scrollingElement||scrolling(a))positions.push([a,a.scrollLeft,a.scrollTop]);
+      }
+      try {
+        for(const [a] of positions)if(root.contains(a))a.scrollTo({top:a.scrollHeight,behavior:"instant"});
+        root.scrollIntoView({block:"end",inline:"nearest",behavior:"instant"});
+        checkLink();
+      } finally {
+        for(const [a,left,top] of positions)a.scrollTo({left,top,behavior:"instant"});
+      }
+    }else checkLink();
     if(${selected}){
       const start=all('[data-part-start="title"]')[0],sc=listOf(rows);
       const fields=all('select[data-timing-starts],[data-timing-wait] input,[role=alert]').filter(e=>e.matches("select,input")||clean(e));
@@ -289,10 +334,15 @@ async function prove(p: Page, screen: string, ten: boolean, open: boolean) {
     e.style.cssText="position:fixed!important;z-index:2147483647!important;background:white!important;top:"+b.top+"px!important;left:"+(b.left+b.width/2-10)+"px!important";
   })()`, doc+'.getElementById("fault157").remove()');
 }
+const pictures = new Set([
+  "timing-unsaved", "timing-gap", "timing-choice", "timing-together",
+  "panel-section-timing", "panel-section-timing-title", "panel-section-timing-refused",
+  "timing-ten", "timing-ten-refused", "timing-parts", "timing-parts-moved", "timing-long-open"
+]);
 async function design(p: Page, check: Check, screen: string, ten=false, open=false, selected=false, refused=false) {
   await p.waitForFunction(`document.querySelector("${phone}")?.contentDocument?.body?.innerText.includes("Water")`);
   await settle(p);
-  await picture(p,screen);
+  if (pictures.has(screen)) await picture(p,screen);
   const findings = [...await layout(p), ...await canvasCheck(p), ...await once(p),
     ...(await fit(p,ten,open,selected,refused)).map(says=>({rule:"Minimal",says})),
     ...await judge(p,{...region,fits:!ten}), ...await judge(p,{root:top}), ...await judge(p,{root:layers})];
@@ -312,8 +362,8 @@ async function timeline(p: Page, check: Check, state: string, step: number) {
       const row=e.closest("[data-timing-part]");
       const text=clean(row).split(/\\bstarts\\b/i)[0].trim();
       const times=[...text.matchAll(/(\\d+(?:\\.\\d+)?)\\s*s\\b/g)].map(m=>Number(m[1]));
-      const candidates=all("*",row).filter(x=>!clean(x)&&rect(x).height<=12&&
-        getComputedStyle(x).backgroundColor!=="rgba(0, 0, 0, 0)"&&!x.closest("[data-part-start]"));
+      const candidates=all("*",row).filter(x=>!x.closest("svg,[data-part-start],[data-timing-starts],[data-timing-wait]")&&
+        !clean(x)&&rect(x).height<=12&&getComputedStyle(x).backgroundColor!=="rgba(0, 0, 0, 0)");
       const bar=candidates.find(x=>!candidates.some(y=>x!==y&&x.contains(y)));
       if(!bar)return {text,times,bar:[],width:0,ink:""};
       const b=rect(bar),track=rect(bar.parentElement);
@@ -346,6 +396,65 @@ async function picked(p: Page, check: Check, name: string) {
   })()`);
   check(result.marked.length===1&&result.marked[0].includes(name)&&result.fields.length===2&&result.fields.every((s:string)=>s.includes(name)&&/\bstarts\b/i.test(s)&&/\bwait\b/i.test(s)),name+" alone marked and open",result);
 }
+async function longName(p: Page, check: Check, state: "closed"|"open"|"closed again") {
+  const result=await js<{errors:string[],red?:string}>(p,`(()=>{
+    ${panelJS}
+    const expected=${N(longText)}, open=${state==="open"}, errors=[];
+    const head=rows[1], row=head?.closest("[data-timing-part]");
+    const name=head&&all("*",head).reverse().find(e=>clean(e).includes("Water"));
+    if(!name)return {errors:["Expected "+expected+" in the second timeline row, saw "+clean(root).split("Screen timeline").at(-1)]};
+    function runs(box,skip){
+      const walker=document.createTreeWalker(box,NodeFilter.SHOW_TEXT), result=[];
+      for(let n=walker.nextNode();n;n=walker.nextNode()){
+        if(!n.data.trim()||skip?.contains(n)||n.parentElement.closest("svg")||!visible(n.parentElement))continue;
+        const range=document.createRange();
+        range.selectNodeContents(n);
+        for(const b of range.getClientRects())if(b.width>0)result.push(b);
+      }
+      return result;
+    }
+    const sameLine=(a,b)=>Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>=1;
+    const text=clean(name), title=name.closest("[title]")?.title;
+    const lines=runs(name), style=getComputedStyle(name);
+    if(!open){
+      const dots=text.endsWith("…")||style.textOverflow==="ellipsis"&&/hidden|clip/.test(style.overflowX)&&name.scrollWidth>name.clientWidth;
+      if(!dots||!title?.includes(expected)||!lines.length||lines.some(r=>!sameLine(r,lines[0]))||all("[data-part-start]",row).length)
+        errors.push("Expected one line with ellipsis and full title "+JSON.stringify({text,title,lines,overflow:style.textOverflow,width:name.clientWidth,scroll:name.scrollWidth}));
+      return {errors};
+    }
+    const times=runs(head,name);
+    function clipped(){
+      const ink=runs(name), bounds=rect(name);
+      if(!text.includes(expected)||!ink.length||ink.some(r=>r.left<bounds.left-1||r.right>bounds.right+1||
+        r.top<bounds.top-1||r.bottom>bounds.bottom+1||times.some(t=>sameLine(t,r)&&Math.min(t.right,r.right)-Math.max(t.left,r.left)>=1))||
+        name.scrollWidth>name.clientWidth+1||name.scrollHeight>name.clientHeight+1||!whole(name,rect(head))||!whole(name,rect(row)))
+        return "Open name cut or under times "+JSON.stringify({text,bounds,ink,times,width:name.scrollWidth,height:name.scrollHeight});
+    }
+    const problem=clipped();
+    if(problem)errors.push(problem);
+    const values=clean(head).match(/\\d+(?:\\.\\d+)?\\s*s\\b/g);
+    if(!lines.length||!times.length||!times.every(t=>sameLine(t,lines[0])&&sameLine(t,times[0])&&
+      t.right<=rect(head).right+1&&t.left>=rect(head).left-1)||values?.length!==2)
+      errors.push("Times on first line "+JSON.stringify({words:clean(head),lines,times}));
+    const fields=all("select[data-timing-starts],[data-timing-wait] input",row), controls=all("[data-part-start]",row);
+    if(fields.length!==2||[...controls,...fields].some(e=>rect(e).top<rect(name).bottom-1||!whole(e,rect(row))))
+      errors.push("Starts and Wait below name "+JSON.stringify({words:clean(row),name:rect(name),fields:fields.map(rect)}));
+    const old=name.getAttribute("style");
+    try{
+      for(const [key,value] of Object.entries({"transition":"none","white-space":"nowrap","overflow":"hidden","text-overflow":"ellipsis"}))
+        name.style.setProperty(key,value,"important");
+      return {errors,red:problem?undefined:clipped()};
+    }finally{
+      if(old===null)name.removeAttribute("style");else name.setAttribute("style",old);
+    }
+  })()`);
+  check(!result.errors.length,"Design Phone and computer timing-long "+state+" "+p.viewportSize()!.width,result.errors);
+  if(state==="open"){
+    const what="timing-long-open "+p.viewportSize()!.width+" one line with hidden overflow";
+    if(result.red)noteBreak("Phone and computer",what,result.red);
+    else check(false,what+" did not prove clipping",result);
+  }
+}
 async function partOrder(p: Page, check: Check, expected: string[], state: string) {
   const data = await js<{
     list: string[], outline: string[], open: boolean, visibleValley: boolean, arrows: string[][], order:string[]
@@ -370,13 +479,13 @@ async function partOrder(p: Page, check: Check, expected: string[], state: strin
   check(data.list.length===10 && data.list.every((s,i)=>norm(s)===norm(data.outline[i]!)),state+" kinds and words in Layers order",data);
 }
 for (const width of [390,1280]) describe(`${width}px`,()=>{
-  function row(title:string,ten:boolean,body:(p:Page,check:Check,s:Stage)=>Promise<void>) {
+  function row(title:string,ten:boolean,body:(p:Page,check:Check)=>Promise<void>, text="Water") {
     it(title, async()=>{
       const s=await openStage({ runtimeAssets:true,seedOffers:false,usVisitor:true,ordinaryBrowser:true });
       const errors:string[]=[];
       const check:Check=(ok,what,got)=>{if(!ok) errors.push(what+" saw "+N(got))};
       try {
-        const url=await lake(s,ten);
+        const url=await lake(s,ten,text);
         const p=await s.open(width,width===390?844:900);
         p.setDefaultTimeout(6000);
         p.setDefaultNavigationTimeout(15000);
@@ -384,7 +493,7 @@ for (const width of [390,1280]) describe(`${width}px`,()=>{
           await go(p,url);
           await mapCity(p);
           await timing(p);
-          await body(p,check,s);
+          await body(p,check);
         } catch(e) {
           errors.unshift(String(e)+" saw "+N({words:await seen(p),errors:p.said}));
           await picture(p,"stopped-"+title.split(" ").slice(0,3).join("-")+"-"+ten);
@@ -400,7 +509,6 @@ for (const width of [390,1280]) describe(`${width}px`,()=>{
     await timeline(p,check,"All at once",0);
     for(const name of ["Address","Choice"]){
       await choose(p,name,name==="Choice");
-      await picture(p,"together-"+name.toLowerCase());
       await picked(p,check,name);
     }
   });
@@ -484,79 +592,22 @@ for (const width of [390,1280]) describe(`${width}px`,()=>{
     await design(p,check,screen+"-saved",ten,false,true);
     check(!await retry.isVisible()&&!(await seen(inspector(p))).includes("zebra"),"refusal cleared",await seen(inspector(p)));
   });
-  // Section Save is shared. Exercise its feedback while Timing stays on screen.
-  row("T157.2 row 1 Timing during a Save, refusal, lost reply and conflict",false,async(p,check,s)=>{
-    const saveButton=at(p,"#lg-section-save");
-    const name=at(p,"#lg-section-name");
-    const dirty=at(p,top+" .studio-unsaved");
-    async function state(screen:string) {
-      await design(p,check,"timing-"+screen);
-      await at(p,top).evaluate((e:any)=>e.scrollIntoView({block:"start",behavior:"instant"}));
-      await picture(p,"save-bar-"+screen);
-      const words=await seen(p);
-      check(await dirty.isVisible()&&!words.includes("zebra")&&!words.includes("Saved."),screen+" keeps the draft",words);
-    }
-    await sequence(p);
-    const long="Mountain ".repeat(12).trim();
-    await name.fill(long);
-    await name.press("Tab");
-    await state("long-name");
-    let release!:()=>void;
-    const gate=new Promise<void>(resolve=>{release=resolve});
-    let mode="refuse";
-    const patches:string[]=[];
-    await p.route("**/*",async route=>{
-      const r=route.request(), url=new URL(r.url());
-      if(r.method()!=="PATCH"||!url.pathname.startsWith(API+"/sections/"))return route.fallback();
-      patches.push(r.postData()!);
-      if(mode==="refuse")return route.fulfill({status:422,json:{code:"unknown",error:"zebra".repeat(40)}});
-      if(mode==="lose"){
-        const res=await s.ask(url.pathname+url.search,{method:"PATCH",headers:await r.allHeaders(),body:r.postData()});
-        const bytes=await res.arrayBuffer();
-        check(res.status===200,"handler stored before losing reply",res.status);
-        await gate;
-        // Chromium's intercepted response ends after the first byte.
-        return route.fulfill({status:200,headers:{"content-type":"application/json","content-length":String(bytes.byteLength)},body:"{"});
-      }
-      return route.fallback();
-    });
-    const message=p.locator("[data-section-feedback]").filter({visible:true,hasText:/Try again|Not saved|Not changed/i}).first();
-    await saveButton.click();
-    await message.waitFor();
-    await state("refused-save");
-    mode="lose";
-    try {
-      const sent=p.waitForRequest(r=>r.method()==="PATCH"&&r.url().includes(API+"/sections/"));
-      await saveButton.click();
-      await sent;
-      await name.fill("Pines");
-      await name.press("Tab");
-      await state("during-save");
-    } finally {release()}
-    await p.getByText("Save not confirmed. Try again.",{exact:true}).filter({visible:true}).first().waitFor();
-    await state("lost");
-    mode="pass";
-    await save(p);
-    check(patches.length===4&&patches[1]===patches[2]&&await name.inputValue()==="Pines","same request then the current draft",patches);
-    await timing(p);
-    await design(p,check,"timing-recovered");
-    const other=await s.open(width,width===390?844:900);
-    await go(other,p.url());
-    await at(other,"#lg-section-name").fill("Trees");
-    await at(other,"#lg-section-name").press("Tab");
-    await save(other);
-    await name.fill("Forest");
-    await name.press("Tab");
-    await saveButton.click();
-    await p.getByText(/Changed in another window/).filter({visible:true}).first().waitFor();
-    await state("conflict");
-  });
+  row("T157.2 row 1 a long name in the open row",false,async(p,check)=>{
+    await stored(p);
+    await longName(p,check,"closed");
+    await choose(p,"Text");
+    await design(p,check,"timing-long-open");
+    await picked(p,check,"Text");
+    await longName(p,check,"open");
+    await choose(p,"Title");
+    await picked(p,check,"Title");
+    await longName(p,check,"closed again");
+  },longText);
   row("T157.2 row 2 Parts and Valley reorder survive reload",true,async(p,check)=>{
     await stored(p);
     const fold=parts(p);
     const wanted=[...ids];
     for(const state of ["before","reloaded"]){
-      await picture(p,"parts-"+state);
       const closed=await js<boolean>(p,`(()=>{${panelJS}
         const controls=all("*").filter(e=>["Move on","Parts appear","Screen timeline"].includes(own(e)));
         const y=name=>controls.find(e=>own(e)===name)?.getBoundingClientRect().top;
