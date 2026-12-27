@@ -73,10 +73,15 @@ function mountOutline(content: LeadgenSectionContent, publicId: string | null, r
     expect(key).toBe("outline");
     impl.mount(root, studio);
   };
-  runInNewContext(outline.script, { document, window: { __LG_INSPECTOR__: { module, studio } }, fetch, setTimeout, clearTimeout });
+  const window = { addEventListener() {}, __LG_INSPECTOR__: { module, studio },
+    __studio: {} as { checks: { all(): (Issue & { field?: string; choice?: string })[] } } };
+  runInNewContext(outline.script, { document, window, fetch, setTimeout, clearTimeout });
   return {
     root, fetch, saveButton, select: studio.select,
     checks, topChip,
+    // Layers shows a short marker. Checks keeps the specific field and reason.
+    issues: () => window.__studio.checks.all(),
+    sectionMessages: () => window.__studio.checks.all().filter(row => !row.qid).map(row => row.message),
     general: root.querySelector("[data-outline-general]")!,
     marks: (qid: string) => root.querySelectorAll(`[data-outline-qid="${qid}"] [data-outline-issue]`),
     emit: (name: string, detail?: unknown) => listeners.get(name)!(detail),
@@ -148,8 +153,8 @@ describe.skipIf(!hasSqlite)("contract C2, L2-01 — save issues in the Outline",
     expect(view.general.hidden).toBe(true);
     const [mark] = view.marks("vehicle");
     expect(view.root.querySelectorAll("[data-outline-issue]")).toEqual([mark]);
-    expect(mark!.textContent).toContain(reason);
-    expect(mark!.textContent).toContain(wagon.label);
+    expect(mark!.textContent).toBe("Check this part.");
+    expect(view.issues()).toMatchObject([{ qid: "vehicle", choice: wagon.label, message: reason }]);
     mark!.click();
     expect(view.select).toHaveBeenCalledWith("vehicle");
     expect(content).toEqual(snapshot);
@@ -184,16 +189,17 @@ describe.skipIf(!hasSqlite)("contract C2, L2-01 — save issues in the Outline",
     expect(Object.keys(fields)).toHaveLength(4);
     view.emit("save-refused", { status: save.status, ...save.json });
     expect(view.checks()).toBe("5 issues");
-    expect(view.general.hidden).toBe(false);
-    expect(view.general.textContent).toContain(fields.section_name);
-    expect(view.general.textContent).toContain(fields.headline_text);
+    expect(view.general.hidden).toBe(true);
+    expect(view.sectionMessages()).toContain(fields.section_name);
+    expect(view.sectionMessages()).toContain(fields.headline_text);
     expect(view.general.textContent).not.toContain(fields[altField]);
     expect(view.marks("intro").map(mark => mark.textContent)).toEqual([local[0]!.message]);
     const marks = view.marks("vehicle");
     expect(marks).toHaveLength(2);
-    expect(marks[0]!.textContent).toContain("Wagon");
-    expect(marks[1]!.textContent).toContain("Van");
-    for (const mark of marks) expect(mark.textContent).toContain(fields[altField]);
+    for (const mark of marks) expect(mark.textContent).toBe("Check this part.");
+    expect(view.issues().filter(row => row.qid === "vehicle")).toMatchObject([
+      { choice: "Wagon", message: fields[altField] }, { choice: "Van", message: fields[altField] },
+    ]);
     marks[1]!.click();
     expect(view.select).toHaveBeenCalledWith("vehicle");
 
@@ -218,14 +224,15 @@ describe.skipIf(!hasSqlite)("contract C2, L2-01 — save issues in the Outline",
     held.release();
     await vi.advanceTimersByTimeAsync(0);
     const fields = save.json.fields as Record<string, string>;
-    expect(view.marks("vehicle")[0]!.textContent).toContain(fields[altField]);
-    expect(view.general.textContent).toBe(fields.section_name);
+    expect(view.marks("vehicle")[0]!.textContent).toBe("Check this part.");
+    expect(view.issues()).toContainEqual(expect.objectContaining({ qid: "vehicle", message: fields[altField] }));
+    expect(view.sectionMessages()).toEqual([fields.section_name]);
     expect(view.checks()).toBe("2 issues");
     choices[1]!.image_alt = "A station wagon";
     view.emit("change");
     await vi.advanceTimersByTimeAsync(400);
     expect(view.marks("vehicle")).toHaveLength(0);
-    expect(view.general.textContent).toBe(fields.section_name);
+    expect(view.sectionMessages()).toEqual([fields.section_name]);
     expect(view.checks()).toBe("1 issue");
 
     const saved = await call(db, "PATCH", sections + "/" + id, { ...sectionFields, content_json: content });
@@ -269,10 +276,12 @@ describe.skipIf(!hasSqlite)("contract C2, L2-01 — save issues in the Outline",
     const message = (refused.json.fields as Record<string, string>)[altField]!;
     view.emit("save-refused", { status: refused.status, ...refused.json });
     expect(view.marks("intro")).toHaveLength(0);
-    expect(view.marks("vehicle")[0]!.textContent).toContain(message);
+    expect(view.marks("vehicle")[0]!.textContent).toBe("Check this part.");
+    expect(view.issues()).toContainEqual(expect.objectContaining({ qid: "vehicle", message: message }));
     await vi.advanceTimersByTimeAsync(400);
     expect(view.fetch).toHaveBeenCalledTimes(1);
-    expect(view.marks("vehicle")[0]!.textContent).toContain(message);
+    expect(view.marks("vehicle")[0]!.textContent).toBe("Check this part.");
+    expect(view.issues()).toContainEqual(expect.objectContaining({ qid: "vehicle", message: message }));
     expect(view.checks()).toBe("1 issue");
   });
 
@@ -290,10 +299,12 @@ describe.skipIf(!hasSqlite)("contract C2, L2-01 — save issues in the Outline",
     const rows = view.root.querySelectorAll('[data-outline-qid="intro"]');
     expect(rows[0]!.querySelector("[data-outline-issue]")).toBeNull();
     for (const [i, row] of rows.slice(1).entries()) {
-      expect(row.querySelector("[data-outline-issue]")?.textContent)
-        .toBe(fields[`content.components[1].children[0].children[${i}].question_id`]);
+      expect(row.querySelector("[data-outline-issue]")?.textContent).toBe("Check this part.");
+      const field = `content.components[1].children[0].children[${i}].question_id`;
+      expect(view.issues()).toContainEqual(expect.objectContaining({ field, message: fields[field] }));
     }
-    expect(view.root.querySelector("span[data-outline-issue]")?.textContent).toBe(fields["content.components[1].question_id"]);
+    expect(view.root.querySelector("span[data-outline-issue]")?.textContent).toBe("Check this part.");
+    expect(view.sectionMessages()).toContain(fields["content.components[1].question_id"]);
     expect(view.general.hidden).toBe(true);
     expect(view.checks()).toBe("3 issues");
   });

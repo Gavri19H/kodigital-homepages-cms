@@ -1,3 +1,4 @@
+import { waitForSectionSaved } from "./helpers/dyn-look-section-save";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import themes from "./fixtures/prod-config-fixture/kv/lg-funnel-themes.json";
 import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
@@ -107,10 +108,10 @@ async function change(p: Page, t: Target, name: string) {
   await all.waitFor();
   const [reply] = await Promise.all([
     p.waitForResponse(r => r.request().method() === "PATCH" && new URL(r.url()).pathname.endsWith("/sections/" + t.section)),
-    p.waitForEvent("load"), all.click(),
+    waitForSectionSaved(p), all.click(),
   ]);
   expect(reply.ok(), `section PATCH ${reply.status()}`).toBe(true);
-  // The save navigates. Reopen from the server even if the inspector kept a selection.
+  // Reopen from the server even if the inspector kept a selection.
   return inspect(p, t);
 }
 
