@@ -473,12 +473,11 @@ describe("T38.2 decimals", () => {
     const count = writes(offerRoute).length;
     await decimals().fill(bad);
     await page.locator("[data-insp-host-save]").click();
-    // Chromium shows a native constraint bubble. A message available
-    // before Save without a focused, rejected input wouldn't prove this.
-    await expect.poll(() => decimals().evaluate((el: Row) =>
-      el === el.ownerDocument.activeElement ? el.validationMessage : "")).toMatch(
-        bad === "-1" ? /greater than or equal to 0/ : bad === "5" ? /less than or equal to 4/ : /nearest.*1 and 2/i);
-    await page.locator("[data-insp-host-status]").filter({ hasText: "marked field" }).waitFor();
+    // The page itself stops the Save: the box has the focus, and its line stands on the page.
+    await expect.poll(() => decimals().evaluate((el: Row) => el === el.ownerDocument.activeElement)).toBe(true);
+    const line = "Decimals: enter a whole number from 0 to 4.";
+    await page.getByText(line, { exact: true }).filter({ visible: true }).first().waitFor();
+    await page.locator("[data-insp-host-status]").filter({ hasText: line }).waitFor();
     expect(await decimals().inputValue()).toBe(bad);
     await page.reload();
     await reveal(decimals());
