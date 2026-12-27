@@ -11,12 +11,12 @@ const faults = {
   "Controls": "Add a range slider",
   "Look": "Paint a button green",
   "Minimal": "Hide a common action",
-  "Phone and computer": "Move a button beyond the right edge",
+  "Phone and computer": "Clip the words Section cut in a 10 px box",
 };
 type Rule = keyof typeof faults;
 const rules = Object.keys(faults) as Rule[];
 const modes = ["lost","silence","503","empty object","201 Extra","200 Extra","lost then 400"] as const;
-type Mode = typeof modes[number];
+type Mode = typeof modes[number] | "unstored" | "hold";
 
 import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -115,9 +115,10 @@ const places = (method:string,path:string) => method==="PUT" && path.startsWith(
 
 // Keep the editor and its writes same-origin. A cut happens on the actual wire,
 // after the router and all of its work have finished.
-async function serve(s:Stage, cover:Cover, mode:Mode|"hold") {
+async function serve(s:Stage, cover:Cover, mode:Mode) {
   const posts:Write[] = [], puts:Write[] = [], errors:string[] = [];
   const held = new Set<ServerResponse>();
+  let releaseFirst:(()=>void)|undefined;
   const server = createServer(async (req,out) => {
     try {
       const url = new URL(req.url!, "http://"+req.headers.host);
@@ -132,6 +133,14 @@ async function serve(s:Stage, cover:Cover, mode:Mode|"hold") {
       const post = creates(method,path);
       if (post) posts.push(write);
       if (places(method,path)) puts.push(write);
+      const hold=()=>{
+        held.add(out);
+        out.once("close",()=>held.delete(out));
+        write.sent="held";
+      };
+      // Drop before routing. The ordinary silence trial holds the response
+      // only after the same handler that serves the retry has stored the row.
+      if (post && write===posts[0] && mode==="unstored") return hold();
       const refuse = (status:number) => {
         write.sent = status;
         out.writeHead(status, {"content-type":"application/json"}).end(JSON.stringify({error:"unknown",message:serverWords}));
@@ -145,12 +154,18 @@ async function serve(s:Stage, cover:Cover, mode:Mode|"hold") {
       const bytes = Buffer.from(await res.arrayBuffer());
       write.status=res.status;
       if (post || places(method,path)) write.reply = bytes.toString();
+      const deliver=()=>{
+        write.sent=res.status;
+        out.writeHead(res.status,[...res.headers].filter(([k])=>!["strict-transport-security","content-security-policy"].includes(k)));
+        out.end(bytes);
+      };
       if (post && write===posts[0] && res.ok) {
         if (mode==="hold" || mode==="silence") {
-          held.add(out);
-          out.on("close",()=>held.delete(out));
-          write.sent="held";
-          return;
+          if (mode==="hold") releaseFirst=()=>{
+            check(held.has(out) && !out.destroyed,"first answer still pending",write);
+            deliver();
+          };
+          return hold();
         }
         if (mode==="lost" || mode==="lost then 400") {
           check(bytes.length>1,"LOST requires more than one byte",write);
@@ -165,9 +180,7 @@ async function serve(s:Stage, cover:Cover, mode:Mode|"hold") {
         out.writeHead(write.sent,{"content-type":"application/json"}).end(JSON.stringify(answer));
         return;
       }
-      write.sent=res.status;
-      out.writeHead(res.status,[...res.headers].filter(([k])=>!["strict-transport-security","content-security-policy"].includes(k)));
-      out.end(bytes);
+      deliver();
     } catch (e) {
       errors.push(String(e));
       if (!out.headersSent) out.writeHead(500);
@@ -184,10 +197,15 @@ async function serve(s:Stage, cover:Cover, mode:Mode|"hold") {
     server.closeAllConnections();
     await new Promise(resolve=>server.close(resolve));
   }
-  return {origin,posts,puts,errors,stop};
+  function release() {
+    check(releaseFirst,"missing held response",posts);
+    releaseFirst();
+    releaseFirst=undefined;
+  }
+  return {origin,posts,puts,errors,stop,release};
 }
 
-async function visit(width:number, mode:Mode|"hold", many=false) {
+async function visit(width:number, mode:Mode, many=false) {
   const s=await openStage({runtimeAssets:true,seedOffers:false,usVisitor:true,ordinaryBrowser:true,hasTouch:width===390});
   let server:Awaited<ReturnType<typeof serve>>|undefined;
   const close=async()=>{
@@ -205,17 +223,21 @@ async function visit(width:number, mode:Mode|"hold", many=false) {
       if (url.origin!==origin || !/^\/(?:admin\/|api\/admin\/|lg\/runtime\/)/.test(url.pathname)) return route.abort();
       return route.continue();
     });
-    const done: {method:string; path:string; failure?:string}[]=[];
+    const started:{method:string; at:number}[]=[], done:{method:string; path:string; at:number; failure?:string}[]=[];
+    p.on("request",r=>{
+      const method=r.method(), path=new URL(r.url()).pathname;
+      if (creates(method,path) || places(method,path)) started.push({method,at:performance.now()});
+    });
     const finish=(r:BrowserRequest)=>{
       const method=r.method(), path=new URL(r.url()).pathname;
-      if (creates(method,path) || places(method,path)) done.push({method,path,failure:r.failure()?.errorText});
+      if (creates(method,path) || places(method,path)) done.push({method,path,at:performance.now(),failure:r.failure()?.errorText});
     };
     p.on("requestfinished",finish);
     p.on("requestfailed",finish);
     await p.goto(origin+cover.url);
     await ready(p);
     same({posts,puts,errors},{posts:[],puts:[],errors:[]},"before the first press");
-    return {p,s,mode,width,cover,posts,puts,errors,done,close,
+    return {p,s,mode,width,cover,posts,puts,errors,started,done,close,release:server.release,
       added:()=>sections(s).filter(x=>!initial.some(y=>x.id===y.id))};
   } catch (e) { await close(); throw e; }
 }
@@ -232,6 +254,24 @@ async function openPicker({p,width}:Visit,side:Side) {
   await settle(p);
 }
 const newSection=(p:Page)=>visible(p,picker).getByText(/^\+\s*New section$/i).filter({visible:true});
+async function pressWhileHeld({p,width}:Visit) {
+  const card=target(p,"East"), number=visible(card,".lg-page-num");
+  same(await number.count(),1,"East page above Details during creation");
+  // A disabled trigger, a closed picker and an unpressable entry are all
+  // valid guards. Allow actionability timeouts only on this second gesture.
+  const options={timeout:1200};
+  try {
+    if (!await newSection(p).isVisible()) {
+      if (width===390) await number.tap(options);
+      else await number.hover(options);
+      await visible(card,"[data-add-section]").click(options);
+    }
+    await newSection(p).click(options);
+  } catch (e) {
+    if (!(e instanceof Error && e.name==="TimeoutError")) throw e;
+  }
+  await settle(p);
+}
 async function wait(v:Visit, test:()=>boolean, what:string, ms=4000) {
   const until=Date.now()+ms;
   while (!test() && !v.errors.length && Date.now()<until) await v.p.waitForTimeout(20);
@@ -292,13 +332,15 @@ async function trial(width:number,mode:Mode,both=false) {
   async function stillUnsure() {
     compare("East while picker is open",await messages(p),expectedMessages(true));
   }
-  async function checkpoint(where:string,lost:boolean) {
+  async function checkpoint(where:string,lost:boolean,phase:"held"|"unstored"|"normal"="normal") {
     const added=v.added();
-    compare(where+" stored ids",added.map(x=>x.id).sort(),[...new Set(order)].sort());
+    compare(where+" stored ids",added.map(x=>x.id).sort(),phase==="unstored"?[]:[...new Set(order)].sort());
     compare(where+" creation count",posts.length,order.length);
+    compare(where+" browser writes",v.started.map(w=>w.method).sort(),
+      [...order.map(()=>"POST"),...placements.map(()=>"PUT")]);
     compare(where+" placements",puts.map(a=>[a.path,a.status]),
       placements.map(side=>[API+"/variants/"+(side==="East" ? cover.east : cover.west),200]));
-    compare(where+" writes finished",done.length,order.length+placements.length);
+    compare(where+" writes finished",done.length,phase==="held"?0:order.length+placements.length);
     const expected = {East:[[cover.ids[1],...east],[cover.ids[2]]],West:[[cover.ids[3],...west]]};
     const records = [...cover.ids.map((id,i)=>({id,name:names[i]})),...added];
     for (const side of sides) {
@@ -313,17 +355,7 @@ async function trial(width:number,mode:Mode,both=false) {
     compare(where+" dialogs",p.asked,[]);
     compare(where+" server",v.errors,[]);
   }
-  async function good(side:Side,repeat:boolean) {
-    const index=posts.length;
-    await pressNew(v,side,repeat || side==="West" ? stillUnsure : undefined);
-    const a=posts[index]!;
-    check(a.status===200 || a.status===201,side+" creation success",a);
-    const id=replyId(a);
-    if (repeat) {
-      compare("identical retry body",a.body,posts[0]!.body);
-      compare("retry returns East's original section",id,order[0]);
-    } else compare(side+" fresh public_id",order.includes(id),false);
-    order.push(id);
+  async function placed(side:Side,id:string) {
     placements.push(side);
     (side==="East" ? east : west).push(id);
     await wait(v,()=>done.filter(x=>x.method==="PUT").length>=placements.length,side+" placement");
@@ -332,28 +364,65 @@ async function trial(width:number,mode:Mode,both=false) {
     await settle(p);
     await checkpoint(side+" press "+order.length,both && order.length===2);
   }
+  async function good(side:Side,repeat:boolean) {
+    const index=posts.length;
+    await pressNew(v,side,repeat || side==="West" ? stillUnsure : undefined);
+    const a=posts[index]!;
+    check(a.status===200 || a.status===201,side+" creation success",a);
+    const id=replyId(a);
+    if (mode==="unstored") compare("real creation on retry",[a.status,a.sent],[201,201]);
+    if (repeat) {
+      compare("identical retry body",a.body,posts[0]!.body);
+      compare("retry returns East's original section",id,order[0]);
+    } else compare(side+" fresh public_id",order.includes(id),false);
+    order.push(id);
+    await placed(side,id);
+  }
   try {
     await pressNew(v,"East");
     const first=posts[0]!;
-    check(first.status===201 || first.status===200,"real creation before damaged answer",first);
-    const id=replyId(first);
-    check(typeof id==="string" && id && !cover.ids.includes(id),"real fresh section",first);
+    const sentId=JSON.parse(first.body).public_id;
+    if (mode==="unstored") compare("first request never routed",first.status,undefined);
+    else check(first.status===201 || first.status===200,"real creation before damaged answer",first);
+    const id=mode==="unstored"?(typeof sentId==="string"?sentId:""):replyId(first);
+    if (mode==="unstored") {
+      // Keep trying even on an old editor that omitted the id altogether.
+      if (!id || cover.ids.includes(id))
+        problems.push("expected fresh public_id before routing, saw "+first.body);
+    } else check(typeof id==="string" && id && !cover.ids.includes(id),"real fresh section",first);
     order.push(id);
-    compare("public_id sent with first request",JSON.parse(first.body).public_id,id);
+    compare("public_id sent with first request",sentId,id);
     compare("first response",first.sent,({
-      lost:"cut",silence:"held","503":503,"empty object":201,"201 Extra":201,"200 Extra":200,"lost then 400":"cut"
+      lost:"cut",silence:"held",unstored:"held",hold:"held","503":503,"empty object":201,"201 Extra":201,"200 Extra":200,"lost then 400":"cut"
     })[mode]);
-    compare("incomplete delivery",!!done[0]?.failure,first.sent==="cut" || first.sent==="held");
-    await checkpoint("uncertain",true);
-    if (mode==="lost then 400") {
-      await pressNew(v,"East",stillUnsure);
-      order.push(id);
-      compare("refused retry",[posts[1]?.sent,posts[1]?.body],[400,first.body]);
-      await checkpoint("refused repeat",true);
+    if (mode==="hold") {
+      await checkpoint("first answer held",false,"held");
+      await pressWhileHeld(v);
+      await checkpoint("second press while held",false,"held");
+      const elapsed=performance.now()-v.started[0]!.at;
+      check(elapsed<10000,"second press well before timeout (ms)",elapsed);
+      v.release();
+      await wait(v,()=>done.some(w=>w.method==="POST"),"held creation delivered");
+      compare("real answer released",[first.sent,done[0]?.failure],[first.status,undefined]);
+      await placed("East",id);
+    } else {
+      compare("incomplete delivery",!!done[0]?.failure,first.sent==="cut" || first.sent==="held");
+      if (first.sent==="held") {
+        // Time from the browser request event, allowing dispatch skew.
+        const elapsed=done[0]!.at-v.started[0]!.at;
+        if (elapsed<14500) problems.push("expected 15 s of silence, browser stopped after "+elapsed+" ms");
+      }
+      await checkpoint("uncertain",true,mode==="unstored"?"unstored":"normal");
+      if (mode==="lost then 400") {
+        await pressNew(v,"East",stillUnsure);
+        order.push(id);
+        compare("refused retry",[posts[1]?.sent,posts[1]?.body],[400,first.body]);
+        await checkpoint("refused repeat",true);
+      }
+      if (both) await good("West",false);
+      await good("East",true);
+      if (both) await good("East",false);
     }
-    if (both) await good("West",false);
-    await good("East",true);
-    if (both) await good("East",false);
     compare("distinct stored sections",v.added().length,both?3:1);
     await p.reload();
     await ready(p);
@@ -377,7 +446,9 @@ const isBoard=(screen:Screen)=>screen.startsWith("screens-") && screen!=="screen
 const selection=(screen:Screen)=>screen==="screens-first"?"First page":screen==="screens-funnel"?"Funnel":"Pages";
 const isLost=(state:State)=>state==="lost" || state==="refused";
 const root="[data-t150]";
+const ownName="[data-t150-stored]", popup="[data-t150-popup]";
 const items="button,a,[role=menuitem],[role=option]";
+const more=(p:Page)=>visible(visible(p,header),"summary").filter({hasText:/⋯|…/});
 const actions = [["Back",/back|quotes|‹/i],["Preview",/preview|▶/i],["Publish",/^publish$/i],["Save",/^save$/i]] as const;
 
 async function prepare(v:Visit,screen:Screen,state:State) {
@@ -391,25 +462,33 @@ async function prepare(v:Visit,screen:Screen,state:State) {
       await settle(p);
     }
   }
-  if (screen==="screens-picker") await openPicker(v,"East");
+  if (screen==="screens-picker") {
+    await openPicker(v,"East");
+    await visible(visible(p,picker),items).evaluateAll((entries:any[],names:string[])=>{
+      for (const e of entries) if (names.includes(e.innerText.trim())) e.setAttribute("data-t150-stored","");
+    },v.cover.texts);
+  }
   const head=visible(p,header);
-  if (state==="menu") await visible(head,"summary").filter({hasText:/⋯|…/}).click();
+  if (state==="menu") {
+    const trigger=more(p);
+    await trigger.click();
+    await settle(p);
+    await visible(trigger.locator(".."),":scope > :not(summary)").evaluateAll((els:any[])=>{
+      for (const e of els) e.setAttribute("data-t150-popup","");
+    });
+  }
   const focus=screen==="screens-picker"?visible(p,picker):screen==="top-screens"?head:col(p,"East");
-  if (isBoard(screen)) {
-    await focus.evaluate((e:any)=>e.scrollIntoView({block:"start",inline:"nearest"}));
-    // The line may follow the entire list. Bring it into the picture.
-    if (isLost(state) && await notice(focus).count()===1) await notice(focus).scrollIntoViewIfNeeded();
-  } else if (screen==="top-screens") await p.evaluate("scrollTo(0,0)");
+  if (screen==="top-screens" && state!=="menu") await p.evaluate("scrollTo(0,0)");
   await focus.evaluate((e:any)=>e.setAttribute("data-t150",""));
   await settle(p);
 }
 
-async function onePlace(p:Page,screen:Screen):Promise<Finding[]> {
+async function onePlace(p:Page,screen:Screen,state:State):Promise<Finding[]> {
   const area=visible(p,root);
   const groups=[await labels(p,root)];
   if (screen==="screens-picker") groups.push(await visible(area,items).allInnerTexts());
   else if (screen==="top-screens") {
-    groups.push(await visible(p,tabsAt).allInnerTexts());
+    if (state!=="menu") groups.push(await visible(p,tabsAt).allInnerTexts());
     groups.push(await visible(area, "button,a,summary").evaluateAll((els:any[])=>els.map(e=>
       e.getAttribute("aria-label") || e.innerText.trim())));
   } else {
@@ -421,6 +500,78 @@ async function onePlace(p:Page,screen:Screen):Promise<Finding[]> {
     }
   }
   return groups.flatMap(twice);
+}
+
+// Read before judge (which may scroll a long card while checking for cover).
+async function noticePosition(p:Page):Promise<Finding[]> {
+  const east=col(p,"East"), alert=notice(east);
+  const rule="Phone and computer";
+  const count=await alert.count();
+  if (count!==1) return [{rule,says:"expected one visible line above East Page 2, saw "+count}];
+  const first=await pages(east).first().boundingBox();
+  const got=await alert.evaluate((el:any)=>{
+    const win=globalThis as any, range=el.ownerDocument.createRange();
+    range.selectNodeContents(el);
+    const rects=[el.getBoundingClientRect(),range.getBoundingClientRect()];
+    let left=0,top=0,right=win.innerWidth,bottom=win.innerHeight;
+    for (let a=el.parentElement;a;a=a.parentElement) {
+      const s=win.getComputedStyle(a), b=a.getBoundingClientRect();
+      if (s.overflowX!=="visible") { left=Math.max(left,b.left); right=Math.min(right,b.right); }
+      if (s.overflowY!=="visible") { top=Math.max(top,b.top); bottom=Math.min(bottom,b.bottom); }
+    }
+    return {left:Math.min(...rects.map(b=>b.left)),right:Math.max(...rects.map(b=>b.right)),
+      top:Math.min(...rects.map(b=>b.top)),bottom:Math.max(...rects.map(b=>b.bottom)),
+      window:{width:win.innerWidth,height:win.innerHeight},visible:{left,right,top,bottom}};
+  });
+  const box=got.visible;
+  if (!first || got.bottom>first.y || got.left<box.left || got.right>box.right ||
+      got.top<box.top || got.bottom>box.bottom)
+    return [{rule,says:"East refusal must be in sight above Page 2, saw "+JSON.stringify({line:got,first})}];
+  return [];
+}
+
+// The shared helper allows an ellipsis on closed rows, and exempts content
+// from text checks. In an open menu every line of the name must fit.
+async function menuFit(p:Page,screen:Screen):Promise<Finding[]> {
+  const top=screen==="top-screens";
+  const targets=visible(p,top?popup:ownName);
+  const rule="Phone and computer";
+  const findings:Finding[]=[];
+  if (!await targets.count()) return [{rule,says:top?"no open top menu":"no stored names in the picker"}];
+  if (top) {
+    const head=await visible(p,header).boundingBox(), view=p.viewportSize()!;
+    if (!head || head.x<0 || head.y<0 || head.x+head.width>view.width || head.y+head.height>view.height)
+      findings.push({rule,says:"head outside window "+JSON.stringify({head,view})});
+  }
+  const cuts=await targets.evaluateAll((els:any[])=>{
+    const win=globalThis as any;
+    const bad:string[]=[];
+    for (const entry of els) {
+      const doc=entry.ownerDocument, walker=doc.createTreeWalker(entry,win.NodeFilter.SHOW_TEXT);
+      const range=doc.createRange(), outer=entry.getBoundingClientRect();
+      const view={left:0,top:0,right:win.innerWidth,bottom:win.innerHeight};
+      if (outer.left<=-1 || outer.right>=view.right+1 || outer.top<=-1 || outer.bottom>=view.bottom+1)
+        bad.push("outside window "+JSON.stringify({text:entry.innerText,outer,view}));
+      for (let node; (node=walker.nextNode());) {
+        if (!node.data.trim()) continue;
+        let parent=node.parentElement;
+        while (parent && win.getComputedStyle(parent).display==="contents") parent=parent.parentElement;
+        if (!parent?.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) continue;
+        range.selectNodeContents(node);
+        const bounds={left:outer.left,right:outer.right,top:outer.top,bottom:outer.bottom};
+        for (let a=parent;a;a=a.parentElement) {
+          const s=win.getComputedStyle(a), b=a.getBoundingClientRect();
+          if (s.overflowX!=="visible") { bounds.left=Math.max(bounds.left,b.left); bounds.right=Math.min(bounds.right,b.right); }
+          if (s.overflowY!=="visible") { bounds.top=Math.max(bounds.top,b.top); bounds.bottom=Math.min(bounds.bottom,b.bottom); }
+        }
+        for (const r of range.getClientRects()) if (r.width && (r.left<=bounds.left-1 || r.right>=bounds.right+1 ||
+            r.top<=bounds.top-1 || r.bottom>=bounds.bottom+1))
+          bad.push("cut text "+JSON.stringify({text:node.data,rect:r,bounds}));
+      }
+    }
+    return bad;
+  });
+  return findings.concat(cuts.map(says=>({rule,says})));
 }
 
 // Measure the line boxes and visible neighbouring paint, including a card
@@ -487,13 +638,15 @@ async function details(v:Visit,screen:Screen,state:State):Promise<Finding[]> {
     say("Words",isLost(state)?"one unconfirmed line in East":"no refusal",{found,text:await seen(p)});
   if (isLost(state)) out.push(...await lineLook(p,width));
   if (screen==="top-screens") {
-    if (width===390 && !await visible(head,"summary").filter({hasText:/⋯|…/}).count())
+    if (width===390 && !await more(p).count())
       say("Funnel editor","missing phone menu",await seen(head));
-    const sizes=await visible(p,tabsAt).evaluateAll((els:any[])=>els.map(e=>{
-      const s=(globalThis as any).getComputedStyle(e);
-      return [s.fontSize,s.paddingTop,s.paddingRight,s.paddingBottom,s.paddingLeft];
-    }));
-    if (sizes.some(s=>s.join()!=="12px,8px,12px,8px,12px")) say("Look","funnel tab sizes",sizes);
+    if (state!=="menu") {
+      const sizes=await visible(p,tabsAt).evaluateAll((els:any[])=>els.map(e=>{
+        const s=(globalThis as any).getComputedStyle(e);
+        return [s.fontSize,s.paddingTop,s.paddingRight,s.paddingBottom,s.paddingLeft];
+      }));
+      if (sizes.some(s=>s.join()!=="12px,8px,12px,8px,12px")) say("Look","funnel tab sizes",sizes);
+    }
     if (!await button(head,/^save$/i).isVisible()) say("Minimal","missing Save",await seen(head));
   } else if (screen==="screens-picker") {
     const entries=(await visible(area,items).allInnerTexts()).map(t=>t.trim());
@@ -528,13 +681,14 @@ async function prove(v:Visit,screen:Screen,state:State,where:string,rule:Rule,re
   const {p}=v, area=visible(p,root);
   const sample=isBoard(screen)?{...region,root:root+" [data-page-card]"}:region;
   const what=where+" "+faults[rule];
-  if (rule==="One place" || rule==="Minimal") {
-    const selected=screen==="top-screens"?button(area,/^save$/i):
+  if (rule==="One place" || rule==="Minimal" || rule==="Funnel editor" && state==="menu") {
+    const selected=rule==="Funnel editor"?button(area,/^publish$/i):
+      screen==="top-screens"?button(area,/^save$/i):
       screen==="screens-picker"?newSection(p).locator("xpath=ancestor-or-self::*[self::a or self::button or @role='menuitem' or @role='option'][1]"):
       visible(area,".lg-page-num").first();
     const handle=await selected.elementHandle();
     check(handle,rule+" missing target",where);
-    const read=()=>rule==="One place"?onePlace(p,screen):details(v,screen,state);
+    const read=()=>rule==="One place"?onePlace(p,screen,state):details(v,screen,state);
     const before=await read();
     const style=await handle.getAttribute("style");
     try {
@@ -549,7 +703,7 @@ async function prove(v:Visit,screen:Screen,state:State,where:string,rule:Rule,re
       const found=await read();
       const red=found.find(f=>f.rule===rule && !before.some(b=>b.says===f.says));
       check(red,rule+" missed "+what,{before,found});
-      noteBreak(rule,what,red.says);
+      noteBreak(rule,rule==="Funnel editor"?where+" Hide Publish":what,red.says);
     } finally {
       await handle.evaluate((e:any,old:string|null)=>{
         e.ownerDocument.querySelector("[data-t150-copy]")?.remove();
@@ -593,6 +747,45 @@ async function prove(v:Visit,screen:Screen,state:State,where:string,rule:Rule,re
     await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
   })()`,'document.querySelector("[data-t150-fault]").remove()');
   check(caught,rule+" missed "+what,plant);
+}
+
+async function provePosition(v:Visit,screen:Screen,where:string) {
+  const {p}=v, boardLine=isBoard(screen), top=screen==="top-screens";
+  const east=col(p,"East");
+  const target=boardLine?notice(east):top?visible(p,popup).first():
+    visible(p,ownName).filter({hasText:v.cover.texts[2]!});
+  if (await target.count()!==1) return; // missing line, menu or long name already reported
+  const handle=await target.elementHandle();
+  const rule="Phone and computer";
+  const what=where+(boardLine?" move East refusal below the last page box":
+    top?" move the open menu outside the window":" clip the long stored name in the picker");
+  check(handle,rule+" missing target",what);
+  const read=()=>boardLine?noticePosition(p):menuFit(p,screen);
+  const before=await read(), old=await handle.getAttribute("style");
+  try {
+    const last=boardLine?await pages(east).last().boundingBox():null;
+    if (boardLine) check(last,"missing last East page",where);
+    await handle.evaluate((e:any,{top,last})=>{
+      const styles:Record<string,string>={transition:"none"};
+      if (last) {
+        styles.position="relative";
+        styles.top=last.y+last.height+32-e.getBoundingClientRect().top+"px";
+      } else if (top) styles.translate="110vw 0";
+      else Object.assign(styles,{display:"block",width:"16px","min-width":"0","max-width":"16px",
+        "white-space":"nowrap",overflow:"hidden"});
+      for (const [key,value] of Object.entries(styles)) e.style.setProperty(key,value,"important");
+    },{top,last});
+    await settle(p);
+    const found=await read();
+    const red=found.find(f=>!before.some(b=>b.says===f.says));
+    check(red,rule+" missed "+what,{before,found});
+    noteBreak(rule,what,red.says);
+  } finally {
+    await handle.evaluate((e:any,style:string|null)=>{
+      if (style==null) e.removeAttribute("style"); else e.setAttribute("style",style);
+    },old);
+    await settle(p);
+  }
 }
 
 async function proveNotice(v:Visit,where:string) {
@@ -662,25 +855,36 @@ async function proveStatus(v:Visit,screen:Screen,state:State,where:string,rule:"
 function design(width:number,screen:Screen,state:State) {
   const primary=screen==="screens-picker"?"open":"lost";
   const title=screen+(state===primary?"":"-"+state), where=title+" "+width;
-  const region:Region={root,tabs,tabsAt,content:".lg-sc-name",fits:!isBoard(screen)};
+  const region:Region={root,...(state==="menu"?{}:{tabs,tabsAt}),
+    content:screen==="screens-picker"?ownName:".lg-sc-name",fits:!isBoard(screen)};
   describe(title,()=>{
     let v:Visit;
+    let noDesktopMenu=false;
     const findings:Finding[]=[];
     beforeAll(async()=>{
       v=await visit(width,state==="refused"?"lost then 400":state==="pending"?"hold":"lost",true);
-      await prepare(v,screen,state);
       const {p}=v;
+      // The compact overflow trigger is required only at 390.
+      noDesktopMenu=state==="menu" && width===1280 && !await more(p).count();
+      if (noDesktopMenu) return;
+      await prepare(v,screen,state);
+      if (isBoard(screen) && isLost(state)) findings.push(...await noticePosition(p));
+      if (screen==="screens-picker" || state==="menu") findings.push(...await menuFit(p,screen));
       await picture(p,title).catch(e=>findings.push({rule:"Look",says:String(e)}));
-      findings.push(...await judge(p,region),...await onePlace(p,screen),...await details(v,screen,state));
-      if (screen==="top-screens") findings.push(...await judge(p,{root:".lg-qtabs",fits:true}));
+      findings.push(...await judge(p,region),...await onePlace(p,screen,state),...await details(v,screen,state));
+      if (screen==="top-screens" && state!=="menu") findings.push(...await judge(p,{root:".lg-qtabs",fits:true}));
+      if (state==="menu") findings.push(...await judge(p,{root:popup,fits:true}));
       if (isBoard(screen)) {
         await col(p,"West").evaluate((e:any)=>e.setAttribute("data-t150-west",""));
         findings.push(...await judge(p,{root:"[data-t150-west]",content:".lg-sc-name"}));
       }
     },30000);
     afterAll(async()=>{await v?.close();});
-    for (const rule of rules) it("Design "+rule+" "+where,async()=>{
+    for (const rule of rules) it("Design "+rule+" "+where,async ctx=>{
+      if (noDesktopMenu) ctx.skip("The desktop header has no overflow menu");
       await prove(v,screen,state,where,rule,region);
+      if (rule==="Phone and computer" && (isBoard(screen) && isLost(state) || screen==="screens-picker" || state==="menu"))
+        await provePosition(v,screen,where);
       if (rule==="Look" && isBoard(screen) && isLost(state)) await proveNotice(v,where);
       if (rule==="Look" && screen==="top-screens" && state!=="saved" ||
           rule==="Words" && isBoard(screen) && isLost(state)) await proveStatus(v,screen,state,where,rule);
@@ -692,6 +896,8 @@ function design(width:number,screen:Screen,state:State) {
 
 for (const width of [390,1280]) describe(width+"px",()=>{
   for (const mode of modes) it("T150.1 row 1 "+mode+" then normal repeat",()=>trial(width,mode),40000);
+  it("T150.1 row 1 silence, nothing stored, then normal repeat",()=>trial(width,"unstored"),40000);
+  it("T150.1 row 1 pressed again while the answer is out",()=>trial(width,"hold"),30000);
   it("T150.1 row 2 East lost, West, East repeat, fresh East",()=>trial(width,"lost",true),30000);
   for (const screen of screens) {
     design(width,screen,"open");
@@ -701,6 +907,6 @@ for (const width of [390,1280]) describe(width+"px",()=>{
       design(width,screen,"refused");
       design(width,screen,"saved");
     }
-    if (screen==="top-screens" && width===390) design(width,screen,"menu");
+    if (screen==="top-screens") design(width,screen,"menu");
   }
 });
