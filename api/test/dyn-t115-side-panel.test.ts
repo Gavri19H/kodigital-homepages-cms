@@ -5369,8 +5369,8 @@ async function passwordMinimum(width:Width){
     noSaves(p)
     same(lengths(stored(p).content),[8,10],"Controls invalid password persisted")
   }
-  same([await alert.count(),await box.inputValue(),...lengths((await draftSection(p)).content)],
-    [0,"12",12,10],"Controls valid password clears refusal and keeps confirmation")
+  // The number is still in the box: a finished edit or Save takes it over. Save below comes without leaving the box.
+  same([await alert.count(),await box.inputValue()],[0,"12"],"Controls valid password clears refusal")
   await saveReload(p)
   same(lengths(stored(p).content),[12,10],"Controls stored Shortest password")
 }
