@@ -284,7 +284,7 @@ describe.skipIf(!hasSqlite || !hasSnapshot)("P17 offer screens on prod-snapshot-
       expect(rows("scr-lead-offers-split/content/rules").some(r => /edit in Rules › \/admin\/leadgen\/auction\//.test(r))).toBe(true);
       expect(rows("scr-lead-offers-split/content/answer-values-the-split-reads").length).toBeGreaterThan(0);
       const version = field("scr-lead-offers-split/content/funnel-version-uses").querySelector("select, input")!;
-      expect(version.textContent || version.value).toMatch(/A Bussines loans .*\(set in Funnels board › Funnel settings\)/);
+      expect(version.textContent || version.value).toMatch(/A Bussines loans .*\(set in Screens › Settings\)/);
       press("scr-lead-offers-split/content/btns-7", "Funnel rules ›");
       await settle();
       expect(location.assign).toHaveBeenLastCalledWith("/admin/leadgen/auction/lga_01KZXBPXPDX9XT3AWAP7ZHXS2Q/edit?tab=rules");
