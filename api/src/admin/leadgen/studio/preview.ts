@@ -426,6 +426,7 @@ export const module = {
         });
       }
       // Subsequent selections must leave flow before the island measures frame height.
+      region.studioScheduleNames = schedule;
       region.studioLiftSelection = liftSelection;
       liftSelection();
       if (window.MutationObserver) new MutationObserver(schedule).observe(region, {
@@ -444,9 +445,23 @@ export const module = {
         var right = Math.min(frame.width, Math.min(window.innerWidth, x + pane.clientWidth) - frame.left) / scale - 3;
         var bottom = Math.min(frame.height, Math.min(window.innerHeight, y + pane.clientHeight) - frame.top) / scale - 3;
         var selected = region.querySelector('.studio-selected-node[data-question-id]');
-        if (selected && selected.getAttribute('data-question-id') === addedPart) {
+        var reopened = region.studioReopenedPart;
+        if (reopened) {
+          region.studioReopenedPart = null;
+          var row = document.querySelector('.studio-outline-line[data-outline-selected]');
+          if (row) {
+            var list = row.closest('[data-outline-parts]');
+            if (!list || list.scrollHeight <= list.clientHeight) list = row.closest('.studio-cell-library');
+            if (list && list.scrollHeight > list.clientHeight) {
+              var offset = row.getBoundingClientRect().top - list.getBoundingClientRect().top - list.clientTop;
+              if (offset < 0 || offset + row.offsetHeight > list.clientHeight)
+                list.scrollTop += offset - (list.clientHeight - row.offsetHeight) / 2;
+            }
+          }
+        }
+        if (reopened || (selected && selected.getAttribute('data-question-id') === addedPart)) {
           addedPart = null;
-          var box = selected.getBoundingClientRect();
+          var box = (reopened || selected).getBoundingClientRect();
           var start = frame.top + scale * box.top - y, end = frame.top + scale * box.bottom - y;
           if (start < 0 || end > pane.clientHeight) {
             pane.scrollTop += start - Math.max(0, (pane.clientHeight - scale * box.height) / 2);

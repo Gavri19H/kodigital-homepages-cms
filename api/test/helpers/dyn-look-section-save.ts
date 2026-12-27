@@ -1,11 +1,14 @@
 import type { Page } from "playwright";
 
 export async function waitForSectionSaved(page: Page, timeout?: number) {
-  if (!await page.locator("[data-insp-save-status]").count()) {
-    await page.waitForEvent("load", { timeout });
-    return;
-  }
-  return page.locator("[data-insp-save-status]").filter({ hasText: /^Saved\.$/ }).waitFor({ timeout });
+  // Register both before the click. A reload can render the confirmation
+  // while its scripts and frames are still loading.
+  await Promise.any([
+    page.waitForEvent("load", { timeout }),
+    page.locator("[data-insp-save-status]").filter({ hasText: /^Saved\.$/ }).waitFor({ timeout }),
+  ]);
+  await page.locator("body:not([inert]) #lg-section-save").waitFor({ timeout });
+  await page.waitForLoadState("load", { timeout });
 }
 
 /** The section's Save in the top bar, with the question it asks when a live funnel uses the section. */

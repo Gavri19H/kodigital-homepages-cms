@@ -4924,7 +4924,7 @@ ${ENGINE_WAY_SCRIPT}
   var offerEngineCopy = null; // set by the save guard below
   if (studioSaveButton) {
     studioSaveButton.addEventListener('click', function (event) {
-      if (saveRunning || archiving) {
+      if (inspectorApi.failed || saveRunning || archiving) {
         event.preventDefault();
         event.stopImmediatePropagation();
         return;
@@ -11137,7 +11137,7 @@ ${inspector ? "" : `      // §5.4: legacy frame-scope node → amber badge (unl
     updateCanvasFrameHeight();
     if (typeof reopenScrollPending !== 'undefined' && reopenScrollPending && selEl && selEl.scrollIntoView) {
       reopenScrollPending = false;
-      selEl.scrollIntoView({ block: 'center', inline: 'nearest' });
+      ${inspector ? "revealReopenedPart(selEl);" : "selEl.scrollIntoView({ block: 'center', inline: 'nearest' });"}
       if (typeof reopenAnchorEl !== 'undefined') { reopenAnchorEl = selEl; }
     } else if (typeof reopenAnchorEl !== 'undefined' && reopenAnchorEl && selEl && reopenAnchorEl !== selEl) {
       // a repaint before the operator's first touch (on a phone: the switch to
@@ -11672,12 +11672,20 @@ ${inspector ? `      // Last and empty (studio/preview.ts writes the name with C
   // reopened question back into view.
   // A drag on the page's scrollbar fires mousedown/pointerdown on the scroller
   // too (measured on a BODY scroller like this page), so it releases the hold.
-  var reopenAnchorEl = null;
+  var reopenAnchorEl = null;${inspector ? `
+  // Let the scaled canvas position the part after layout, without scrolling
+  // any of the enclosing page. The preview may still be mounting.
+  function revealReopenedPart(el) {
+    var region = canvasRegion();
+    if (!region) return;
+    region.studioReopenedPart = el;
+    if (region.studioScheduleNames) region.studioScheduleNames();
+  }` : ""}
   function keepReopenAnchor() {
     var el = reopenAnchorEl;
     if (!el) { return; }
     if (el.isConnected === false || !el.scrollIntoView) { reopenAnchorEl = null; return; }
-    el.scrollIntoView({ block: 'center', inline: 'nearest' });
+    ${inspector ? "revealReopenedPart(el);" : "el.scrollIntoView({ block: 'center', inline: 'nearest' });"}
   }
   function releaseReopenAnchor() { reopenAnchorEl = null; }
   var REOPEN_RELEASE_EVENTS = ['mousedown', 'pointerdown', 'keydown', 'wheel', 'touchstart'];
