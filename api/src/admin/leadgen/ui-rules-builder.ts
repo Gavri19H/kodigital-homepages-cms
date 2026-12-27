@@ -4493,6 +4493,7 @@ ${allowFallback ? `  // ---- a rule changed in another window ------------------
       .then(function (res) {
         if (!res.ok) { refuse(fieldsErrorText(res.body)); return; }
         if (win === mine) { closeModal(); }
+        else if (win && !win.isNew) { openModal(ruleByPub(win.pub)); } else if (win) { openModal(null); }
         refetchRules();
       }, function () { refuse('Network error saving the rule.'); });
   }
