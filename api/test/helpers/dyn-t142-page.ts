@@ -6,6 +6,7 @@ import type { Locator, Page } from "playwright";
 import type { ConnectorsArea } from "../../src/public/leadgen/dynamic/l11/shared/model";
 import { EDITOR, openStage, type Tab } from "./t39-stage";
 import { openPlace } from "./quote-tabs";
+import { picture } from "./cms-design";
 
 process.env.DESIGN_PICS ??= process.env.HAND_PICTURES; // before cms-design writes its first picture
 
@@ -33,6 +34,18 @@ export async function there(what: string, item: Locator, timeout = 6000): Promis
 export function keep(name: string, text: string) {
   const dir = process.env.DESIGN_PICS;
   if (dir) { mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, name), text); }
+}
+
+/** The picture; a screen without Inter (or with a wrong refusal) is pictured all the same and the reason is given back. */
+export async function shoot(p: Page, name: string): Promise<string | null> {
+  try { await picture(p, name); return null; }
+  catch (error) {
+    const dir = process.env.DESIGN_PICS;
+    if (dir) mkdirSync(dir, { recursive: true });
+    if (dir) await p.screenshot({ path: join(dir, `${name}-${p.viewportSize()!.width}.png`) });
+    const fonts = await p.evaluate("[...document.fonts].map(f => [f.family, f.weight, f.status].join(' ')).slice(0, 12)");
+    return `${(error as Error).message} (fonts of the page: ${JSON.stringify(fonts)})`;
+  }
 }
 
 export const plan = (p: Page) => visible(p, '.lg-qpanel[data-panel="dyn-connectors"]');
