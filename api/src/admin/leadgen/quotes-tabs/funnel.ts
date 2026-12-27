@@ -6571,7 +6571,8 @@ ${inspectorHost ? `    stagePages(funnel, explicitRemoval === true);` : `    var
   function show(el) { if (el) { el.className = el.className.replace(/\\s*lg-hidden/g, ''); } }
   function closeMenus() {
     if (openMenuEl) { hide(openMenuEl); openMenuEl = null; }
-    menuCtx = null;
+    menuCtx = null;${inspectorHost ? `
+    if (openMenuAnchor) { openMenuAnchor.removeAttribute('data-board-opener'); }` : ""}
     openMenuAnchor = null;
   }
   function positionAt(menuEl, anchor) {
@@ -6618,7 +6619,8 @@ ${inspectorHost ? `  // Escape returns keyboard focus to the opener. Let a fresh
         value.title = label;
       });
     }` : ""}
-    show(menuEl);
+    show(menuEl);${inspectorHost ? `
+    anchor.setAttribute('data-board-opener', '');` : ""}
     positionAt(menuEl, anchor);
     openMenuEl = menuEl;
     openMenuAnchor = anchor;
@@ -7040,7 +7042,8 @@ ${inspectorHost ? DELETE_FUNNEL_SCRIPT : `  function deleteFunnel(pub) {
         tm.appendChild(el);
       }(items[i]));
     }
-    show(tm);
+    show(tm);${inspectorHost ? `
+    anchor.setAttribute('data-board-opener', '');` : ""}
     positionAt(tm, anchor);
     openMenuEl = tm;
     openMenuAnchor = anchor;
