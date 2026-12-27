@@ -11,8 +11,9 @@ import { vi } from "vitest";
 import admin from "../../src/admin/router";
 import type { Env } from "../../src/env";
 import worker from "../../src/index";
+import publicRouter from "../../src/public/router";
 import { vaultPut } from "../../src/leadgen/dyn-vault";
-import { PriceSide } from "./t07-checkout";
+import { PriceSide, READER } from "./t07-checkout";
 import { addSite, createDb, env as sqliteEnv } from "./x06-a2-sqlite";
 
 export type Company = "card" | "paypro" | "app";
@@ -42,6 +43,7 @@ export interface SaveAnswer {
 
 /** The offer in the real editor page; `plan` is the plan's name as the editor shows it. */
 export interface OfferEditor {
+  readonly page: Page;
   type(plan: string, field: "App plan ID" | "Intro price id (Stripe)", value: string): Promise<void>;
   read(plan: string, field: "App plan ID" | "Intro price id (Stripe)"): Promise<string>;
   planSource(value: "This offer" | "App account"): Promise<void>;
@@ -125,6 +127,12 @@ export interface Shop {
 }
 
 export interface ShopOptions {
+  /** Single active Stripe offer, with the email buyer even when Plan A has an app ID. */
+  priceRepair?: {
+    width: 390 | 1280;
+    withAppId: boolean;
+    save(body: string, match: string | null, run: () => Promise<Response>): Promise<Response | null>;
+  };
   payText?: string;
   /** Milliseconds every company takes to answer a payment. */
   slow?: number;
@@ -271,12 +279,17 @@ function memoryKv() {
 const plain = (text: string | null | undefined) => (text ?? "").replace(/\s+/g, " ").trim();
 
 export async function openShop(options: ShopOptions = {}): Promise<Shop> {
+  const repair = options.priceRepair;
+  if (repair) vi.stubEnv("CLOUDFLARE_CF_FETCH_ENABLED", "false");
+  const plans = repair ? [{ ...PLAN, appId: "app_plan_a" }, { ...EXTRA, appId: "app_plan_b" }] : [PLAN, EXTRA];
+  const appOrigin = (origin: string) => origin === APP || (repair && origin === "https://second.example.com");
   for (const name of ["log", "info", "warn"] as const) vi.spyOn(console, name).mockImplementation(() => {});
   const sqlite = createDb();
-  const env = { ...sqliteEnv(sqlite), LEADGEN_CONFIG_SIGNING_KEY: "t29-fixture", CACHE: memoryKv() } as unknown as Env;
+  const env = { ...sqliteEnv(sqlite), LEADGEN_CONFIG_SIGNING_KEY: "t29-fixture", CACHE: memoryKv(),
+    ...(repair && { CLOUDFLARE_CF_FETCH_ENABLED: "false" }) } as unknown as Env;
   const context = { waitUntil() {}, passThroughOnException() {}, props: {} } as never;
   const told: Told[] = [], unknown: string[] = [], trouble: string[] = [], addresses: string[] = [];
-  let side = new Companies([PLAN, EXTRA]), extraReply: { status: number; body: unknown } | undefined, pressed = false, serial = 0, attemptsBefore = 0;
+  let side = new Companies(plans), extraReply: { status: number; body: unknown } | undefined, pressed = false, serial = 0, attemptsBefore = 0;
 
   // ---- the companies: who waits, and until when
   const waiting: Record<Company, number> = { card: 0, paypro: 0, app: 0 };
@@ -292,7 +305,7 @@ export async function openShop(options: ShopOptions = {}): Promise<Shop> {
   }
   async function answer(real: Request): Promise<Response> {
     const url = new URL(real.url), body = real.method === "GET" || real.method === "HEAD" ? "" : await real.clone().text();
-    const company: Company | undefined = url.origin === CARDS ? "card" : url.origin === APP ? "app" : url.origin === PAYPRO ? "paypro" : undefined;
+    const company: Company | undefined = url.origin === CARDS ? "card" : appOrigin(url.origin) ? "app" : url.origin === PAYPRO ? "paypro" : undefined;
     if (!company) { unknown.push(`${real.method} ${url.origin}${url.pathname}`); return Response.json({ error: "Unknown address" }, { status: 599 }); }
     told.push({ company, method: real.method, path: url.pathname, fields: readFields(url, body) });
     if (company === "paypro") return new Response("");
@@ -319,11 +332,12 @@ export async function openShop(options: ShopOptions = {}): Promise<Shop> {
   sqlite.prepare("INSERT INTO domains (site_id, hostname, status) VALUES ('t29', ?, 'active')").run(HOST);
   const product = (row: typeof PLAN, key: string) => ({ key, name: row.name, kind: "subscription", addon: row === EXTRA, regular_cents: row.price.regular,
     interval: { unit: "week", count: row.weeks }, period: { unit: "week", count: row.weeks }, labels: [],
+    ...(repair?.withAppId && { app_plan_id: "app_plan_a" }),
     ...(options.appAccount && { app_plan_id: row.appId, ...(row === EXTRA && { addon_route: "special" }) }) });
   async function makeOffer(provider: "stripe" | "paypro") {
     const row = (one: typeof PLAN, key: string) => ({ ...product(one, key), provider_ref: provider === "stripe" ? one.ref : "9900004", ...(one === PLAN && { plan_type_label: "4_week" }) });
     const offer = await send("POST", "/dyn/l8/offers", {
-      name: provider + " shop", provider, mode: "live", status: "active", products: [row(PLAN, "new_1"), ...(options.appAccount ? [row(EXTRA, "new_2")] : [])],
+      name: repair ? "Shop" : provider + " shop", provider, mode: "live", status: "active", products: [row(PLAN, "new_1"), ...(options.appAccount ? [row(EXTRA, "new_2")] : [])],
       price_lists: [], codes: { from_link: false, items: [] },
       settings: { wallets: { apple_pay: false, google_pay: false }, labels: [], ltv: { enabled: false, cache_seconds: 0, timeout_ms: 2000 },
         currency: options.priceCountry ? { code: "USD", show: "visitor", rates: [{ country: "GB", currency: "GBP", rate: 0.8, decimals: 2 }] } : { code: "USD", show: "offer", rates: [] } },
@@ -371,7 +385,7 @@ export async function openShop(options: ShopOptions = {}): Promise<Shop> {
     sqlite.prepare("INSERT INTO leadgen_site_quotes (site_id, quote_id, enabled, slug) VALUES ('t29', ?, 1, ?)").run(id, slug);
     return offer.id;
   }
-  const offers = { stripe: await makeFunnel("stripe"), paypro: options.appAccount || options.priceCountry ? "" : await makeFunnel("paypro") };
+  const offers = { stripe: await makeFunnel("stripe"), paypro: repair || options.appAccount || options.priceCountry ? "" : await makeFunnel("paypro") };
 
   // ---- one local port for the visitor's site and the editor
   const server = createServer(async (incoming, outgoing) => {
@@ -382,8 +396,18 @@ export async function openShop(options: ShopOptions = {}): Promise<Shop> {
     const body = chunks.length ? { body: Buffer.concat(chunks) } : {}, host = incoming.headers.host!;
     try {
       let reply: Response;
-      if (host.startsWith(EDITOR)) reply = await ask(incoming.url!, { method: incoming.method, headers, ...body });
-      else {
+      const path = incoming.url!.split("?")[0]!;
+      const asset = repair && host.startsWith(EDITOR) && path.startsWith("/lg/runtime/");
+      if (asset) {
+        reply = await publicRouter.request(incoming.url!, { method: incoming.method, headers }, env as never, context);
+      } else if (host.startsWith(EDITOR)) {
+        const run = () => ask(incoming.url!, { method: incoming.method, headers, ...body });
+        if (repair && incoming.method !== "GET" && path === ADMIN + "/dyn/l8/offers/" + offers.stripe) {
+          const result = await repair.save(Buffer.concat(chunks).toString(), headers.get("if-match"), run);
+          if (!result) { outgoing.destroy(); return; }
+          reply = result;
+        } else reply = await run();
+      } else {
         headers.set("CF-Connecting-IP", "192.0.2." + (10 + serial % 200));
         const request = new Request(`http://${host}${incoming.url}`, { method: incoming.method, headers, ...body });
         Object.defineProperty(request, "cf", { value: { country: "US", regionCode: "NY", region: "New York" } });
@@ -403,9 +427,10 @@ export async function openShop(options: ShopOptions = {}): Promise<Shop> {
   const browser: Browser = await chromium.launch({ args: ["--host-resolver-rules=MAP *.t29.test 127.0.0.1", "--unsafely-treat-insecure-origin-as-secure=http://*.t29.test"] });
 
   async function openPage(): Promise<Page> {
-    const tab = await browser.newContext({ viewport: { width: WIDTH, height: 900 }, locale: "en-US", serviceWorkers: "block" });
+    const tab = await browser.newContext({ viewport: { width: repair?.width ?? WIDTH, height: repair?.width === 390 ? 844 : 900 },
+      ...(repair && { userAgent: READER, timezoneId: "America/New_York" }), locale: "en-US", serviceWorkers: "block" });
     const page = await tab.newPage();
-    page.setDefaultTimeout(WAIT);
+    page.setDefaultTimeout(repair ? 6000 : WAIT);
     page.on("pageerror", error => trouble.push("page error " + error.message));
     await tab.route(/^https?:\/\//, async route => {
       const request = route.request(), url = new URL(request.url());
@@ -415,7 +440,7 @@ export async function openShop(options: ShopOptions = {}): Promise<Shop> {
         told.push({ company: "paypro", method: request.method(), path: url.pathname, fields: readFields(url, request.postData() ?? "") });
         return route.fulfill({ contentType: "text/html", body: "<!doctype html><title>PayPro</title><h1>The PayPro stand-in</h1>" });
       }
-      if (url.origin !== APP) { unknown.push(`browser ${request.method()} ${url.origin}${url.pathname}`); return route.abort(); }
+      if (!appOrigin(url.origin)) { unknown.push(`browser ${request.method()} ${url.origin}${url.pathname}`); return route.abort(); }
       const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*, authorization, content-type, x-idempotency-key", "access-control-allow-methods": "*" };
       if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
       const reply = await answer(new Request(url, { method: request.method(), headers: request.headers(), body: request.postData() }));
@@ -428,7 +453,7 @@ export async function openShop(options: ShopOptions = {}): Promise<Shop> {
   };
   /** Waits for something that has a name; says what stood there when it never came. */
   async function until<T>(page: Page, name: string, look: () => Promise<T | undefined | false>): Promise<T> {
-    const end = Date.now() + WAIT;
+    const end = Date.now() + (repair ? 8000 : WAIT);
     while (Date.now() < end) { const found = await look().catch(() => undefined); if (found) return found; await page.waitForTimeout(50); }
     throw new Error(`Never came: ${name}. The page says: ${plain(await page.locator("body").innerText().catch(() => "")).slice(0, 700)} | ${trouble.slice(-6).join(" ; ")} | ${unknown.join(" ; ")}`);
   }
@@ -560,7 +585,7 @@ export async function openShop(options: ShopOptions = {}): Promise<Shop> {
     funnelEditor: async () => openFunnelEditor(await openPage()),
     fresh() {
       told.length = 0; addresses.length = 0; unknown.length = 0; trouble.length = 0; pressed = false; extraReply = undefined;
-      side = new Companies([PLAN, EXTRA]);
+      side = new Companies(plans);
       attemptsBefore = (sqlite.prepare("SELECT COALESCE(MAX(rowid), 0) AS n FROM leadgen_dyn_pay_attempts").get() as { n: number }).n;
     },
     async close() {
@@ -569,6 +594,7 @@ export async function openShop(options: ShopOptions = {}): Promise<Shop> {
       server.closeAllConnections();
       await new Promise(done => server.close(done));
       vi.unstubAllGlobals();
+      if (repair) vi.unstubAllEnvs();
       vi.restoreAllMocks();
       sqlite.close();
     },
@@ -609,11 +635,15 @@ export async function openShop(options: ShopOptions = {}): Promise<Shop> {
       await row.getByLabel("App plan ID", { exact: true }).waitFor();
       return row;
     }
-    const ready = async () => { await page.locator("button[data-insp-host-save]").waitFor(); await page.waitForLoadState("networkidle"); };
+    const ready = async () => {
+      await page.locator("button[data-insp-host-save]").waitFor();
+      if (repair) await page.locator("[data-l8-product] [name=product_name]:visible").first().waitFor();
+      else await page.waitForLoadState("networkidle");
+    };
     await page.goto(`http://${EDITOR}:${port}/admin/leadgen/dyn/l8/offers/${id}`);
     await ready();
     return {
-      ...({ page } as object),
+      page,
       async type(plan, label, value) { await (await block(plan)).getByLabel(label, { exact: true }).fill(value); },
       async read(plan, label) { return (await block(plan)).getByLabel(label, { exact: true }).inputValue(); },
       async planSource(value) {
