@@ -4930,6 +4930,12 @@ ${ENGINE_WAY_SCRIPT}
       }
       var name = document.getElementById('lg-section-name');
       var alert = document.getElementById('lg-section-error');
+      if (replayConflict) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (alert) { alert.textContent = refusedLine(true); alert.hidden = false; }
+        return;
+      }
       if (alert) alert.hidden = true;
       if (name && !name.value.trim()) {
         event.preventDefault();
@@ -4944,7 +4950,7 @@ ${ENGINE_WAY_SCRIPT}
         event.preventDefault();
         event.stopImmediatePropagation();
         var error = document.getElementById('lg-section-error');
-        if (error) { error.textContent = message; error.hidden = false; }
+        if (error && message) { error.textContent = message; error.hidden = false; }
         sayWaiting('');
       }, wait: function (work, message) {
         // Something is still on its way into the section: this Save goes on by itself when it is there.
@@ -5791,8 +5797,7 @@ ${ENGINE_WAY_SCRIPT}
     }
     if (JSON.stringify(state.content) === sentJson) state.content = cloneJson(stored);
     else takeStoredParts(state.content.components, sent.components, stored.components);
-    inspectorApi.acceptSavedParts(stored.components, true);
-    if (selectedNode()) inspectorApi.select(selectedNode());
+    inspectorApi.acceptSavedParts(stored.components, state.content);
   }
   var saveInFlight = false, saveEnds;
   ${SAVE_FETCH}
@@ -5804,7 +5809,7 @@ ${ENGINE_WAY_SCRIPT}
     return saveEnds;
   }
   // What stood in every record at the press: the section goes first, the others follow with it ('saved' below).
-  var ownersPress, uncertainSection, uncertainCreation = false;
+  var ownersPress, uncertainSection, uncertainCreation = false, replayConflict;
   function cleanSubmission(body) {
     function trim(record, key) {
       if (record && typeof record[key] === 'string') record[key] = record[key].trim();
@@ -5845,6 +5850,51 @@ ${ENGINE_WAY_SCRIPT}
         .map(function (row) { return row.offer_id; });
     }
     return fields;
+  }
+  // Compare authored edges, without the server's row ids, statuses or insertion order.
+  function replayColumn(key, value) {
+    function json(item) {
+      return JSON.stringify(item, function (_, v) {
+        if (!v || typeof v !== 'object' || Array.isArray(v)) return v;
+        var sorted = Object.create(null);
+        Object.keys(v).sort().forEach(function (name) { sorted[name] = v[name]; });
+        return sorted;
+      });
+    }
+    if (key === 'content_json' && typeof value === 'string') value = JSON.parse(value);
+    if (key === 'selected_offers' && Array.isArray(value)) value = value.slice().sort();
+    if (key === 'answer_maps' && Array.isArray(value)) value = value.map(function (edge) {
+      return json([edge.question_id, edge.question_key, edge.internal_field, edge.answer_type,
+        edge.offer_id, edge.offer_payload_field_path, edge.provider_expected_type, edge.output_value_map,
+        edge.value_transform, !!edge.required_for_offer, edge.default_value, edge.fallback_value, edge.send_as]);
+    }).sort();
+    return json(value);
+  }
+  function replayOverlaps(attempt, draft, saved, stored) {
+    var sent = JSON.parse(attempt.options.body);
+    var actual = storedColumns(saved);
+    actual.content_json = stored;
+    var current;
+    return Object.keys(draft).some(function (key) {
+      // The 200 confirms every submitted column, including any server cleanup.
+      if (key in sent) return false;
+      var expected = savedSectionBody[key];
+      if (key === 'selected_offers' && sent.answer_maps) {
+        // A maps-only PATCH keeps unmapped selections and selects the new mappings.
+        var selected = new Set(expected);
+        savedSectionBody.answer_maps.forEach(function (edge) { selected.delete(edge.offer_id); });
+        sent.answer_maps.forEach(function (edge) { selected.add(edge.offer_id); });
+        expected = Array.from(selected);
+      }
+      if (replayColumn(key, actual[key]) === replayColumn(key, expected)) return false;
+      if (JSON.stringify(draft[key]) !== JSON.stringify(attempt.form[key])) return true;
+      // A change made while the replay was in flight would inherit this tag on the next Save too.
+      if (!current) {
+        current = Object.assign({}, clearedSectionColumns, inspectorApi.studio.draftSection());
+        current.content_json = JSON.stringify(current.content);
+      }
+      return key in current && JSON.stringify(current[key]) !== JSON.stringify(draft[key]);
+    });
   }
   // Advance both the live form and the next press only where the operator left the first press alone.
   function acceptSection(saved, stored, form, draft) {
@@ -5906,6 +5956,7 @@ ${ENGINE_WAY_SCRIPT}
     return { resumeSave: true };
   }
   function submitInspectorSectionNow(url, options, sendRequest) {
+    if (replayConflict) return Promise.resolve(replayConflict);
     if (uncertainCreation && options.method === 'POST') {
       return saveFetch(url + '/' + encodeURIComponent(state.creation_id) + '?look_view=1',
         { credentials: 'same-origin', cache: 'no-store' }).then(function (reply) {
@@ -5994,7 +6045,15 @@ ${ENGINE_WAY_SCRIPT}
             // A 200 can be the first insert winning a race with our retry.
             if (reply.status === 200) return recoverCreation(saved, tag);
             openCreatedSection(saved, tag);
-          } else state.revision = tag;
+          } else {
+            // A confirmed no-op can return another window's revision. Never lend it to an older draft.
+            if (draft && replayOverlaps(attempt, draft, saved, stored)) {
+              uncertainSection = null;
+              replayConflict = { ok: false, status: 412, json: function () { return Promise.resolve({}); } };
+              return replayConflict;
+            }
+            state.revision = tag;
+          }
           uncertainCreation = false;
           uncertainSection = null;
           // Successful records may carry advisory text. The editor runs its own checks.

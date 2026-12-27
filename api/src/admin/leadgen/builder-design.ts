@@ -878,6 +878,8 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder] :is(.lg-insp-screens,.studio-tabs) :is([data-insp-tab-btn],[data-insp-screen]){max-width:100%;white-space:normal}
 [data-builder-studio] .studio-cell-inspector [data-insp-root] .studio-tabs:has([data-insp-tab-btn]:nth-child(4)):not(:has(:nth-child(5))){flex-wrap:nowrap;gap:0}
 [data-builder-studio] .studio-cell-inspector [data-insp-root] .studio-tabs [data-insp-tab-btn]{font:600 11px/16px var(--a-font);padding:3px 8px;border-radius:6px;white-space:nowrap}
+[data-builder-studio] .studio-cell-inspector table thead th{
+  color:var(--a-faint)!important;font:700 9.5px/1.45 var(--a-font)!important;text-transform:uppercase;letter-spacing:.07em;border-bottom:1px solid var(--a-line)!important}
 @media(min-width:901px){
  [data-builder-studio] .studio-cell-inspector [data-insp-root] .studio-tabs:has(:nth-child(4)) [data-insp-tab-btn]{letter-spacing:-.25px}
 }
