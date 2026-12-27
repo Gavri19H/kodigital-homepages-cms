@@ -6131,10 +6131,10 @@ ${inspectorHost ? `  // A saved activity (Screens, Name) brings another section 
     boardTimer = window.setTimeout(window.__lgRenewBoard, 200);
     return true;
   }
-  // A name that is open, on its way or refused holds the renewal back too, but the board stays in use. Only the page is
-  // asked again; the server is not asked before every name is stored or taken back.
+  // A name that is open or on its way holds the renewal back too, but the board stays in use. Only the page is asked
+  // again, not the server. A refused or unconfirmed name doesn't: restoreNames puts it back on the new board.
   function holdNames() {
-    if (!nameHeld()) { return false; }
+    if (!nameOpen() && !Object.keys(names).some(function (pub) { return names[pub].busy; })) { return false; }
     window.__lgBoardRenewed = null;
     if (shell) { [shell].concat(Array.from(shell.children)).forEach(function (el) { el.removeAttribute('inert'); }); }
     window.clearTimeout(boardTimer);
@@ -9081,9 +9081,8 @@ function boardPlacementScript(): string {
 
   // Names by funnel from the press until stored or taken back: name and tag as opened here, typed, the one sent
   // request that has no sure answer (held), its line. A board drawn again never swaps in the other window's tag.
-  function nameHeld() {
-    return Object.keys(names).length > 0 || !!board.querySelector('[data-funnel-name][data-editing="1"]');
-  }
+  function nameOpen() { return !!board.querySelector('[data-funnel-name][data-editing="1"]'); }
+  function nameHeld() { return Object.keys(names).length > 0 || nameOpen(); }
   function showName(pub, text, line) {
     var col = placementColumn({ public_id: pub });
     if (!col) return;
