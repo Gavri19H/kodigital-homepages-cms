@@ -154,3 +154,12 @@ export async function openStep(w: World, step: string) {
   if (await js<boolean>(w.page, `(e => !!e && !(e.matches("summary") ? e.parentElement.open : e.getAttribute("aria-expanded") === "true"))(${line})`)) { await js(w.page, `T125.hit(${line})`); await tap(w.page); }
 }
 export const LONG_NAME = "Which of these many and very different plans would suit your household best this winter";
+/** The first of these places that holds the control stands open afterwards. */
+export async function find(w: World, places: string[], name: RegExp, kind: RegExp, opt?: RegExp): Promise<Control> {
+  const seen: string[] = []; for (const p of places) { await go(w, p); for (const folds of [false, true]) { if (folds) await openFolds(w.page); const all = await scan(w.page), c = all.find(c => name.test(c.name) && kind.test(c.kind) && (!opt || c.opts.some(o => opt.test(o)))); if (c) return c; if (folds) seen.push(p + ": " + all.map(c => c.kind + " " + c.name + (c.opts.length && c.opts.length < 9 ? " (" + c.opts.join("/") + ")" : "")).join(", ")); } }
+  throw new Error(`no ${kind} ${name}${opt ? " with " + opt : ""} in ${seen.join(" || ").slice(0, 900)}`);
+}
+export const pick = async (w: World, c: Control, option: RegExp) => { const i = c.opts.findIndex(o => option.test(o)); if (i < 0) throw new Error(`${c.name} has no ${option}: ${c.opts.join("/")}`); await (c.kind === "choice" ? press(w, c, i) : put(w, c, i)); await w.page.waitForTimeout(250); };
+/** What a control says now: the picked choice, on or off, the text. */
+export const reads = (c: Control) => c.kind === "switch" ? (c.on ? "on" : "off") : c.kind === "choice" || c.kind === "list" || c.kind === "colour" && c.on >= 0 ? c.opts[c.on] ?? "" : c.value;
+export const dot = (w: World) => js<boolean>(w.page, "T125.dot()");
