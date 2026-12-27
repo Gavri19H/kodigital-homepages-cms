@@ -20,7 +20,7 @@ const quiet = async (from: number) => { // until every write is answered and not
 
 /** Deactivate as a person presses it: did the question come, what went out, what stands there afterwards. */
 async function deactivate(site: Site) {
-  const { page } = r, from = r.sent.length; await open(page, site);
+  const { page } = r, from = r.sent.length; await open(page, site); await page.evaluate("window.__t234old = 1"); // gone once the page has loaded itself anew
   if (!await see(page, `T234.mark(T234.button("${site}", "Deactivate"), "off")`)) throw new Error(`no Deactivate in ${site}'s row; ${await words(page)}`);
   const at = page.locator("[data-t234-off]"), grey = await at.isDisabled(); let asked = "";
   if (!grey) {
@@ -75,6 +75,18 @@ async function leave(way: Way) {
 }
 const asks = (x: { asked: string[]; here: boolean }, saw: string) => expect.soft([x.asked.length > 0, x.here], `the page asks before it lets go: ${saw}. ${JSON.stringify(x)}`).toEqual([true, true]);
 const lets = (x: { asked: string[]; here: boolean }, saw: string) => expect.soft([x.asked, x.here], `leaving asks nothing: ${saw}`).toEqual([[], false]);
+/** After the answered Turn off the store keeps West Off at west1. The page stands anew (it loads itself; if it stayed, it is reloaded once) and shows
+ *  just that: nothing touched, leaving asks nothing. The counter-proof on the same screen: another Address typed, leaving asks. */
+async function standsAnew(way: Way, saw: string) {
+  const { page } = r, old = () => page.evaluate("window.__t234old === 1").catch(() => true) as Promise<boolean>;
+  for (let i = 0; i < 50 && await old(); i++) await page.waitForTimeout(100);
+  const itself = !await old(); if (itself) await until(page, `!!T234.head("West")`, "the sites stand there after the page loaded itself anew"); else await r.reload();
+  await settle(page); const head = (await heads(page)).West?.state, now = await shown(page, "West"), line = (await unsure()).all; print("anew", { itself, head, now, line });
+  expect(plain(r.stored("West")), `set-up: stored after Turn off. ${saw}`).toEqual({ on: false, address: "west1", id: "" });
+  expect.soft(head, `West's head says Off on the page anew. ${saw}`).toBe("Off"); expect.soft(now, `West shows what is stored. ${saw}`).toEqual({ on: false, address: "west1", id: "" });
+  expect.soft(line, `'${UNSURE}' is gone. ${saw}`).toBe(0); lets(await leave(way), "after Turn off, nothing touched; " + saw);
+  await r.reload(); await set(page, "West", { address: "west2" }); asks(await leave(way), "counter-proof: another Address typed after Turn off");
+}
 
 /** Launch, Activation, Status: Funnel status, Draft; any question about it is answered with yes. */
 async function draft() {
@@ -133,8 +145,7 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
       expect(await shown(r.page, "West"), "set-up: the boxes stand as at the start").toEqual({ on: false, address: "", id: "" }); asks(await leave(way), "all put back, West is live"); expect.soft(r.sent.length, "nothing was saved").toBe(n);
     });
     it(`T234 lost S3 lost, refused, Deactivate, then ${way}`, async () => {
-      r = await startRig(width); await lostThenRefused(); const d = await deactivate("West"); print("S3", d); cameOff(d, JSON.stringify(d));
-      expect.soft((await unsure()).all, "the line goes").toBe(0); await set(r.page, "West", { address: "" }); lets(await leave(way), "Address put back; " + JSON.stringify(d));
+      r = await startRig(width); await lostThenRefused(); const d = await deactivate("West"); print("S3", d); cameOff(d, JSON.stringify(d)); await standsAnew(way, JSON.stringify(d));
     });
   }
   for (const emptied of [false, true]) it(`T234 lost S4 lost, refused, switched back to Off${emptied ? ", Address emptied" : ""}, SAVE`, async () => {
@@ -152,8 +163,7 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
     expect([one.sent.length, one.sent[0]?.split(" -> ")[1], one.stored.on], `set-up: one Turn off, ${how}, West still live. ${saw}`).toEqual([1, how === "lost" ? "-1" : "500", true]);
     expect.soft([line.all, line.west], `'${UNSURE}' stays. ${saw}`).toEqual([1, 1]); expect.soft(line.off, `beside West's buttons (px). ${saw}`).toBeLessThan(40);
     const x = await leave("reload"); asks(x, saw); if (!x.here) return;
-    const two = await deactivate("West"); print(`S6 ${how}, second`, two); cameOff(two, JSON.stringify(two)); expect.soft((await unsure()).all, "the line goes").toBe(0);
-    await set(r.page, "West", { address: "" }); lets(await leave("reload"), "Address put back; " + JSON.stringify(two));
+    const two = await deactivate("West"); print(`S6 ${how}, second`, two); cameOff(two, JSON.stringify(two)); await standsAnew("reload", JSON.stringify(two));
   });
 
   for (const site of ["East", "West"] as Site[]) for (const how of ["before the server", "stored"] as const) for (const typed of [false, true]) it(`T234 lost R2 ${site}, the switch-on cut off (${how})${typed ? ", Address and Analytics ID changed" : ""}, then switched off`, async () => {
@@ -231,15 +241,19 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
 
   it("T234 lost R6 the words at Google name the way to the Analytics ID", async () => {
     r = await startRig(width); const { page } = r;
-    const google = async (p: Page, plus: string) => { // the Analytics IDs of the sites stand with Google Analytics
-      for (const name of [plus, "Google Analytics"]) { const at = p.getByRole("button", { name, exact: true }).filter({ visible: true }).first(); if (!await at.count()) throw new Error(`no ${name}; ` + JSON.stringify(await texts()).slice(0, 900)); await at.click(); await settle(p); }
-      return (await texts()).filter(t => /Per site|Publish ›|in Publish\b|Launch ›|Measurement|Edit it in/.test(t));
+    // Letter for letter, with the › that T234.own (so texts()) takes out as an arrow; also short words split over a link and its line.
+    const letters = () => see(page, `const L = [...document.querySelectorAll("body *")].filter(e => T234.seen(e) && !e.closest("script, style, option")), one = t => t.replace(/\\s+/g, " ").trim();
+      return [...new Set(L.flatMap(e => [one([...e.childNodes].filter(n => n.nodeType === 3).map(n => n.data).join("")), one(e.innerText ?? "")]))].filter(t => t && t.length <= 120)`) as Promise<string[]>;
+    const google = async (p: Page, plus: string, kind: string) => { // the Analytics IDs of the sites stand with Google Analytics
+      for (const name of [plus, kind]) { const at = p.getByRole("button", { name, exact: true }).or(p.getByRole("button").filter({ has: p.getByText(name, { exact: true }) })).filter({ visible: true }).first(); if (!await at.count()) throw new Error(`no ${name}; ` + JSON.stringify(await texts()).slice(0, 900)); await at.click(); await settle(p); }
+      return (await letters()).filter(t => /Per site|Publish ›|in Publish\b|Launch ›|Measurement|Edit it in/.test(t));
     };
-    await pick(page, "Data"); const now = await google(page, "+ Connection"); await photo(page, "r6-google"); print("R6 today", now);
-    expect.soft(now.filter(t => /Launch › Activation › Sites/.test(t)).length, `the way of now is named: ${JSON.stringify(now)}`).toBeGreaterThan(0);
+    await pick(page, "Data"); const now = await google(page, "+ Connection", "Google Analytics"); await photo(page, "r6-google"); print("R6 today", now);
+    const way = "Launch › Activation › Sites", links = page.getByRole("link", { name: way, exact: true }).or(page.getByRole("button", { name: way, exact: true })).filter({ visible: true });
+    print("R6 link", await links.evaluateAll((L: any[]) => L.map(e => [e.tagName, e.innerText]))); expect.soft(await links.count(), `a link to press names the way of now: ${JSON.stringify(now)}`).toBeGreaterThan(0);
     expect.soft(now.filter(t => /Per site|Publish ›|\bin Publish\b/.test(t)), "the old way is named nowhere").toEqual([]);
     await page.goto("about:blank"); await page.goto(r.w.edit + "?inspector=1"); await settle(page); await press(page, "Connectors"); await settle(page);
-    const old = await google(page, "+ Connector"); print("R6 older editor", old);
+    const old = await google(page, "+ Connector", "Google Analytics (server)"); print("R6 older editor", old);
     expect.soft(old, "the older editor, letter for letter").toEqual(expect.arrayContaining(["Measurement ID (from Publish › Per site, read-only)", "Edit it in Publish ›"])); expect.soft(old.filter(t => /Launch ›/.test(t)), "the older editor doesn't name the new way").toEqual([]);
   });
 });
