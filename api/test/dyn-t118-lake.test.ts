@@ -6,6 +6,7 @@ import type { Locator, Page } from "playwright";
 import { breakIt, judge, noteBreak, picture, twice, type Finding, type Region } from "./helpers/cms-design";
 import { SECTIONS, editSection, openStage, type Stage, type Obj } from "./helpers/t39-stage";
 import { go_on, save, stored, text, type Tab } from "./helpers/t41-stage";
+import { markOlderEngine } from "./helpers/dyn-look-engine-marker";
 import { customBadge, localName, cornerAtRim, testCorners, feedbackLine, phoneSurface, usageReview, accountHint, menuRows, menuJudge, menuSpacing, moreChoices, phoneActions, pictureRow, plant, refusalWords, serverWords, usageWords, type GlyphReader, withInk, toolLayout, toolMovement, groupDrawing, groupQuestionName, menuAction, canvasPoint, olderRing, pickedDesign, readable, refusedTile, failedCheck, groups, head, liveNotice, liveView, review, stableTrail, switchInput, textPlacement, tools, toolItems, type Surface } from "./helpers/t118-repair";
 
 const cardName = "Morning walks beside the lake before the first train arrives";
@@ -17,7 +18,7 @@ function check(ok: unknown, rule: string, saw: unknown): asserts ok {
   if (!ok) throw new Error(rule + " — " + JSON.stringify(saw));
 }
 
-const saveFaults=["422","409","500","non-json","no-answer","lost","lost-changed","lost-reverted","lost-other-window","lost-read",
+const saveFaults=["422","422-html","409","500","non-json","no-answer","lost","lost-changed","lost-reverted","lost-other-window","lost-read",
   "id-only","missing-id","missing-revision","missing-value","missing-content","wrong-value"] as const;
 const conflictLine="Changed in another window. Copy your change, reload, then save again.";
 
@@ -25,6 +26,11 @@ for (const width of [390, 1280] as const) describe(width + "px", () => {
   let lake: Lake;
   beforeAll(async () => { lake = await openLake(width); }, 120_000);
   afterAll(async () => { await lake?.close(); }, 60_000);
+
+  it("T118.1 row 4 — Design Canvas canvas-phone "+width+" older frame without a logo leaves progress clear",
+    ()=>olderFrameWithoutLogo(lake),60_000);
+  it("T118.2 row 4 — Design Words section-layers "+width+" creation POST 422-html and retry",
+    ()=>createHtmlRefusal(lake),25_000);
 
   it(`T118.1 row 1 — Design Canvas canvas-phone ${width} page fills Phone and Desktop from first paint`,
     ()=>canvasFill(lake),60_000);
@@ -2963,6 +2969,89 @@ async function privateEditor(lake:Lake,id:string) {
   return {...lake,id,page};
 }
 
+async function olderFrameWithoutLogo(lake:Lake) {
+  const {stage,width}=lake, screen="canvas-phone-older-no-logo";
+  const id=await stage.section("Older frame",[
+    {type:"QuestionHeadline",question_id:"q_head",bind:"section_headline"},
+    {type:"ProgressBar",question_id:"q_oldbar",props:{mode:"percent",percent:40}},
+    {type:"ButtonAnswerGroup",question_id:"q_car",internal_field:"car",answer_type:"enum",
+      choices:[{label:"Yes",value:"yes",analytics_id:"yes"},{label:"No",value:"no",analytics_id:"no"}]}
+  ],{activity:"Sample",vertical:"Sample"});
+  const quote=await stage.send("POST","/quotes",{quote_name:"Older",funnel_name:"Older",activity:"Sample",
+    verticals:["Sample"],status:"active"});
+  const funnel=quote.funnels[0], path="/funnels/"+funnel.public_id;
+  await markOlderEngine(stage.db as never,funnel.public_id);
+  await stage.send("PUT",path+"/frame",{frame_config_json:{header:{enabled:true},progress:{style:"bar"}}});
+  await stage.pages(funnel.variants[0].public_id,[id]);
+  // Without a site the renderer emits the missing-logo note alone. A site
+  // with no logo exercises the settings link as well.
+  stage.link("bare",quote.public_id,"bare");
+  check((await stage.send("GET",path+"/engine")).dyn_engine===false,"Older frame",path);
+  const {page}=await privateEditor(lake,id);
+  try {
+    await page.addInitScript(funnel=>{
+      const win=globalThis as any;
+      if (win===win.top) win.localStorage.setItem("lg-studio-preview-pick",JSON.stringify({funnel,site:"bare"}));
+    },funnel.public_id);
+    await page.goto(editSection(id,quote.public_id));
+    const frame=page.frameLocator(selectors.frame);
+    const track=frame.locator('[data-question-id="frame_progress"] .lg-progress-track');
+    await page.waitForFunction('document.querySelector("[data-preview-site]")?.value==="bare"');
+    await track.waitFor({timeout:30_000});
+    await frame.locator('[data-question-id="q_oldbar"] .lg-progress-track').waitFor();
+    await frame.locator('[data-question-id="q_car"]').waitFor();
+    const read=()=>track.evaluate((bar:any)=>{
+      const doc=bar.ownerDocument, faults:string[]=[];
+      for (const hint of doc.querySelectorAll(".lg-frame-logo-fallback,[data-admin-preview-hint],.lg-frame-logo-fallback-link,.lg-header-inner>div:has(>.lg-frame-logo-fallback)")) {
+        if (hint.getClientRects().length) faults.push("Canvas logo hint occupies space: "+hint.className);
+      }
+      if (/No logo|Open Site settings/i.test(doc.body.innerText)) faults.push("Canvas shows site settings");
+      for (const id of ["frame_progress","q_oldbar"]) {
+        const part=doc.querySelector('[data-question-id="'+id+'"] .lg-progress-track');
+        const r=part?.getBoundingClientRect();
+        if (!part?.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) || !r.width || !r.height) {
+          faults.push("Canvas progress missing "+id);
+          continue;
+        }
+        for (let x=r.left+2;x<r.right-2;x++) {
+          const front=doc.elementFromPoint(x,r.top+r.height/2);
+          if (!part.contains(front)) {
+            faults.push("Canvas "+id+" covered at "+x+" by "+front?.className);
+            break;
+          }
+        }
+      }
+      return faults;
+    });
+    await page.evaluate(stable);
+    const issues=await read();
+    await page.locator('[data-outline-qid="q_oldbar"] > [data-outline-row]').click();
+    await page.locator(selectors.settings).getByRole("button",{name:"Move there",exact:true}).waitFor();
+    await page.evaluate(stable);
+    const before=await read();
+    issues.push(...before);
+    await picture(page,screen);
+    // A painted placeholder, its link and a separate obstruction must each be detected.
+    for (const kind of ["fallback","link","cover"]) {
+      const probe=await track.evaluateHandle((bar:any,kind)=>{
+        const doc=bar.ownerDocument, el=doc.createElement("div"), r=bar.getBoundingClientRect();
+        if (kind==="fallback") el.className="lg-frame-logo-fallback";
+        if (kind==="link") el.setAttribute("data-admin-preview-hint","1");
+        el.style.cssText="display:block!important;position:fixed;z-index:2147483647;pointer-events:auto;background:white;width:20px;height:12px;left:"+
+          (r.left+r.width/2)+"px;top:"+(kind==="cover" ? r.top+r.height/2-6 : r.bottom+10)+"px";
+        doc.body.appendChild(el);
+        return el;
+      },kind);
+      try {
+        const red=(await read()).find(f=>!before.includes(f));
+        if (red) noteBreak("Canvas",screen+" "+width+" "+kind,red);
+        else issues.push("Missed canvas "+kind);
+      } finally { await probe.evaluate((el:any)=>el.remove()); await probe.dispose(); }
+    }
+    check(!issues.length,"Older frame without a logo",issues);
+  } finally { await page.context().close(); }
+}
+
 const sampleSection=(stage:Stage,name:string)=>stage.section(name,[text("note","Lake shore"),go_on()],
   {activity:"Sample",vertical:"Sample"});
 
@@ -3162,7 +3251,7 @@ async function saveFault(lake:Lake,fault:typeof saveFaults[number]) {
   const path=sectionPath(id), guards:(string|undefined)[]=[];
   const {page}=await privateEditor(lake,id);
   const screen="section-layers-save-"+fault;
-  const expected=["422","409"].includes(fault) ? "Not saved. Try again." : "Save not confirmed. Try again.";
+  const expected=["422","422-html","409"].includes(fault) ? "Not saved. Try again." : "Save not confirmed. Try again.";
   const issues:unknown[]=[], attempts:string[]=[], committed:number[]=[];
   let release!:()=>void;
   const hold=new Promise<void>(resolve=>{release=resolve;});
@@ -3199,6 +3288,8 @@ async function saveFault(lake:Lake,fault:typeof saveFaults[number]) {
       BEGIN INSERT INTO lake_names VALUES (NEW.public_id,NEW.section_name); END;`);
     await page.route(url=>url.pathname===path,async route=>{
       const req=route.request();
+      if (fault==="422-html" && req.method()==="GET" && attempts.length===1)
+        issues.push("A refused PATCH must not trigger an uncertain-save read");
       if (retrying && req.method()==="GET" && loseRead) {
         loseRead=false;
         sequence.push("failed read");
@@ -3242,6 +3333,7 @@ async function saveFault(lake:Lake,fault:typeof saveFaults[number]) {
         return route.fulfill({status:200,json:record,headers});
       }
       if (fault==="no-answer") return route.abort("failed");
+      if (fault==="422-html") return route.fulfill(html422);
       if (fault==="non-json") return route.fulfill({status:200,contentType:"text/plain",body:serverWords});
       return route.fulfill({status:Number(fault),json:{error:serverWords}});
     });
@@ -3339,6 +3431,8 @@ async function saveFault(lake:Lake,fault:typeof saveFaults[number]) {
       }
       const needsWrite=!lost || wanted!==changed;
       const sent=successful.length ? JSON.parse(successful[0]!.body) : null;
+      if (fault==="422-html" && (!guards[0] || guards[1]!==guards[0]))
+        issues.push({rule:"Ordinary retry keeps the original revision",guards});
       if (updates.length!==(lost && needsWrite ? 2 : 1) || savedName(stage,id)!==wanted || name!==wanted || !savedWord ||
           (uncertain && !sequence.includes("read")) || (lost && /changed in another window/i.test(await page.locator("body").innerText())) ||
           (needsWrite ? attempts.length!==2 || writes.length!==1 || successful.length!==1 || sent?.section_name!==wanted
@@ -3857,6 +3951,42 @@ async function mediumAfterExact(lake:Lake) {
 const createPath="/api/admin/leadgen/sections";
 const byName=(stage:Stage,name:string)=>stage.db.prepare(
   "SELECT public_id,headline_text FROM leadgen_sections WHERE section_name=?").all(name) as Obj[];
+
+const html422={status:422,contentType:"text/html",body:"<!doctype html><body>"+serverWords+"</body>"};
+
+async function createHtmlRefusal(lake:Lake) {
+  const {stage}=lake, {page}=await privateEditor(lake,"new");
+  const name="Lake before sunset", title="On the shore", screen="section-layers-create-422-html";
+  const issues:unknown[]=[], posts:Obj[]=[];
+  try {
+    const heading=await fillNewSection(page,name,title);
+    await page.route(url=>url.pathname===createPath || !!posts[0] && url.pathname===sectionPath(posts[0].public_id),async route=>{
+      const request=route.request();
+      if (request.method()==="GET" && posts.length===1)
+        issues.push("A refused creation must not trigger a lost-creation read");
+      if (request.method()==="POST" && new URL(request.url()).pathname===createPath) {
+        posts.push(request.postDataJSON());
+        if (posts.length===1) return route.fulfill(html422);
+      }
+      return route.fallback();
+    });
+    const save=page.locator(saveButton), message="Not saved. Try again.";
+    await save.click();
+    issues.push(...await refusalWords(page,message,screen),...await feedbackLine(page,message,screen),
+      ...await statePicture(page,screen));
+    const first=posts[0];
+    check(posts.length===1 && first?.public_id && !byName(stage,name).length &&
+      await page.locator(nameField).inputValue()===name && await heading.inputValue()===title &&
+      await page.locator('[data-studio-dirty-indicator][data-dirty=true]').count() && await save.isEnabled(),
+      "HTML refusal keeps the new draft editable",{posts,issues});
+    issues.push(...await confirmedCreation(page,screen+"-retry"));
+    const rows=byName(stage,name), writes=page.sent.filter(w=>w.method==="POST" && w.path===createPath);
+    if (posts.slice(1).length!==1 || posts[1]?.public_id!==first.public_id || writes.length!==1 || writes[0]?.status!==201 ||
+        rows.length!==1 || rows[0]?.public_id!==first.public_id || rows[0]?.headline_text!==title)
+      issues.push({rule:"Retry creates exactly one section with the original draft",posts,writes,rows});
+    check(!issues.length,"Creation after HTML 422",issues);
+  } finally { await page.context().close(); }
+}
 
 async function createRequests(stage:Stage,mode:"repeat"|"simultaneous"|"invalid") {
   const name="Lake id "+mode;

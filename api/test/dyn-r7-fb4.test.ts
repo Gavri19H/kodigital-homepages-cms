@@ -7,11 +7,12 @@ import { browserArgs } from "./helpers/browser-args";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { snapshotToSql } from "../scripts/dyn-guard/seed-sql";
 import admin from "../src/admin/router";
+import { leadgenPublicRouter } from "../src/public/leadgen/runtime-routes";
 import { loadProductOffer } from "../src/public/leadgen/dynamic/l8/store";
 import { toPublicComponent } from "../src/public/leadgen/config-dto";
 import type { LeadgenComponentNode } from "../src/public/leadgen/components/content-schema";
 import { todayRenderer } from "./helpers/dyn-look-base";
-import { makeKvStub } from "./helpers/leadgen-analytics-harness";
+import { ctxCapture, makeKvStub } from "./helpers/leadgen-analytics-harness";
 import { PROD_CONFIG_DIR } from "./helpers/prod-config-fixture";
 import { createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
@@ -50,6 +51,12 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
     page.on("pageerror", error => errors.push(error.message));
     await page.route("**/*", async route => {
       const req = route.request(), url = new URL(req.url());
+      if (url.origin === "https://studio.test" && url.pathname.startsWith("/lg/runtime/lgfonts/")) {
+        const { ctx, promises } = ctxCapture();
+        const reply = await leadgenPublicRouter.request(req.url(), undefined, { ...bindings, EDGE_INNER: "1" }, ctx);
+        await Promise.all(promises);
+        return route.fulfill({ status: reply.status, headers: Object.fromEntries(reply.headers), body: Buffer.from(await reply.arrayBuffer()) });
+      }
       if (url.origin !== "https://studio.test" || !url.pathname.includes("/admin/leadgen/")) return route.abort();
       if (["PATCH", "PUT", "DELETE"].includes(req.method())) writes.push(url.pathname);
       const background: Promise<unknown>[] = [];
@@ -148,6 +155,34 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
   // has pop-ups and screens which are not in the default variant.
   describe("1280px", () => {
     const groups = Array.from({ length: 8 }, (_, i) => i + 1);
+    async function showWhenFits(group: number) {
+      const button = page.locator('.studio-cell-inspector [data-insp-tab-btn="Show when"]:visible');
+      await button.waitFor();
+      await page.evaluate("document.fonts.ready.then(() => new Promise(resolve => requestAnimationFrame(resolve)))");
+      const read = () => button.evaluate((el: any) => {
+        const doc = el.ownerDocument, win = doc.defaultView, style = win.getComputedStyle(el);
+        const issues: string[] = [];
+        const inter = (name: string) => name.replace(/["']/g, "").trim() === "Inter";
+        if (!inter(style.fontFamily.split(",")[0]) ||
+            ![...doc.fonts].some(face => inter(face.family) && face.status === "loaded" && face.weight === style.fontWeight))
+          issues.push("Walk needs the CMS Inter face at weight " + style.fontWeight);
+        const range = doc.createRange();
+        range.selectNodeContents(el);
+        const text = range.getBoundingClientRect();
+        if (el.innerText.trim() !== "Show when" || range.getClientRects().length !== 1 || !text.width ||
+            [...el.parentElement.querySelectorAll("[data-insp-tab-btn]")].some(tab =>
+              Math.abs(tab.getBoundingClientRect().top - el.getBoundingClientRect().top) > 1))
+          issues.push("Show when must share one row with the other tabs");
+        const y = text.top + text.height / 2;
+        if (![text.left + 1, text.right - 1].every(x => el.contains(doc.elementFromPoint(x, y))) ||
+            text.right > win.innerWidth || text.bottom > win.innerHeight || text.top < 0)
+          issues.push("Show when is clipped or covered " + JSON.stringify(text));
+        return issues;
+      });
+      return plant(page, button, "Phone and computer", "Walk clipped Show when group " + group,
+        { css: "max-width:18px;min-width:0;overflow:hidden" }, read);
+    }
+
     function screenGroups() {
       const catalogue = db.prepare("SELECT id FROM leadgen_sections WHERE lower(section_name) LIKE 'walk%' OR lower(section_name) LIKE 'wf%' ORDER BY id")
         .all() as { id: number }[];
@@ -228,6 +263,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
             if (!visible || refused || value !== words || (await page.locator("body").innerText()).includes("Save not confirmed"))
               throw Error(JSON.stringify({ refreshed, visible, refused, stored: value === words, expected: words }));
             if (!confirmed.size) {
+              failures.push(...await showWhenFits(group));
               const measure = async () => await saved.isVisible() ? [] : ["Words missing Saved. on screen " + n];
               failures.push(...await plant(page, saved, "Words", "Walk missing confirmation group " + group, { text: "Save not confirmed. Try again." }, measure));
               await picture(page, group === 1 ? "section-layers-walk-saved" : "section-layers-walk-saved-" + group);
