@@ -397,6 +397,7 @@ body:has([data-builder-studio]) :is(.studio-confirm,.studio-reason) >button:is(.
   padding-bottom:12px;border-bottom:1px solid var(--a-line)
 }
 [data-builder-studio] .lg-choice-row>[data-choice-cell=label]{grid-column:1/-1}
+[data-builder-studio] .lg-choice-row>[data-choice-duplicate-note]{grid-column:1/-1}
 [data-builder-studio] .lg-choice-row>[data-choice-cell=emoji]{grid-area:2/2;z-index:1}
 [data-builder-studio] .lg-choice-row>.studio-choice-reorder{grid-area:2/3;z-index:1;display:flex;gap:4px}
 [data-builder-studio] .lg-choice-row :is(.studio-choice-reorder button,[data-emoji-picker]){
