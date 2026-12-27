@@ -18,7 +18,7 @@ export function listFilter(
     return `<a href="?${escapeHtml(next.toString())}"${value === selected ? ' aria-current="true"' : ""}>${escapeHtml(name)}</a>`;
   });
   return `<details class="builder-filter" data-filter="${escapeHtml(key)}" data-field="${escapeHtml(key)}"${selected !== choices[0]?.[0] ? " data-filtered" : ""}>
-    <summary aria-label="${escapeHtml(label)} · ${escapeHtml(selectedName)}"><span>${escapeHtml(selectedName)}</span></summary>
+    <summary aria-label="${escapeHtml(label)} · ${escapeHtml(selectedName)}" title="${escapeHtml(selectedName)}"><span>${escapeHtml(selectedName)}</span></summary>
     <div class="builder-pop">${options.join("")}</div>
   </details>`;
 }
@@ -163,5 +163,40 @@ body:has([data-builder-rows])>[data-kebab-menu] .lg-kebab-item{font-size:12px;pa
   [data-builder] [data-builder-rows] tbody>tr{gap:4px 8px;padding:8px}
   [data-builder] [data-builder-rows] tbody>tr>td[data-row-actions],[data-builder] [data-builder-rows] [data-offer-heading] .table-actions{order:5;flex-basis:100%;margin-top:4px;justify-content:flex-end}
   [data-builder] [data-builder-rows] tbody>tr>td[data-row-status]{margin-left:auto}
+}
+/* The list of funnels alone (T222): the CMS design's sizes, colours and places. */
+[data-builder]:has(.leadgen-quotes-list) .leadgen-tabs{flex-wrap:nowrap!important;gap:4px}
+[data-builder]:has(.leadgen-quotes-list) .leadgen-tab{flex:none;margin:0;padding:3px 8px;border:0;border-radius:6px;font:600 11px/1.45 var(--a-font);color:var(--a-muted);background:none;white-space:nowrap}
+[data-builder]:has(.leadgen-quotes-list) .leadgen-tab.active{color:var(--a-navy);background:var(--a-tint)}
+[data-builder]:has(.leadgen-quotes-list) .builder-head{flex-wrap:nowrap}
+[data-builder]:has(.leadgen-quotes-list) .builder-head h1{font:700 13px/1.45 var(--a-font)}
+[data-builder]:has(.leadgen-quotes-list) :is(.builder-head .btn,[data-builder-rows] .table-actions>:is(.btn,button)){box-sizing:border-box;height:28px;min-height:0;padding:5px 12px;border-radius:7px;font:600 11.5px/16px var(--a-font);white-space:nowrap}
+[data-builder]:has(.leadgen-quotes-list) [data-builder-rows] .table-actions>:is(.btn,button){border:1px solid var(--a-line)}
+[data-builder]:has(.leadgen-quotes-list) [data-builder-rows] .table-actions>:is(.btn,button):not([aria-expanded=true]){background:#fff}
+[data-builder]:has(.leadgen-quotes-list) [data-builder-rows] .table-actions [data-kebab-toggle]{height:28px;min-height:0}
+[data-builder]:has(.leadgen-quotes-list) [data-builder-rows] .badge{color:var(--a-muted);background:var(--a-tint)}
+[data-builder]:has(.leadgen-quotes-list) [data-builder-rows] .badge-published{color:#1F8A5B;background:#E3F4EC}
+[data-builder]:has(.leadgen-quotes-list) .builder-filters :is(input[type=search],.builder-filter>summary,.lg-dw){box-sizing:border-box;height:31px;min-height:0;border:1px solid #E1E6EE;border-radius:7px;background:#fff}
+[data-builder]:has(.leadgen-quotes-list) .builder-filters :is(input[type=search],.builder-filter>summary){padding:6px 8px;font:400 11.5px/17px var(--a-font);color:var(--a-ink)}
+/* An empty search box gives the place of its hidden x to its words. */
+[data-builder]:has(.leadgen-quotes-list) .builder-filters input[type=search]:placeholder-shown::-webkit-search-cancel-button{display:none}
+[data-builder]:has(.leadgen-quotes-list) .builder-filter{flex:none}
+[data-builder]:has(.leadgen-quotes-list) .builder-filter>summary span{flex:1;min-width:0}
+[data-builder]:has(.leadgen-quotes-list) .builder-filter>summary::after{content:"▾";border:0;font:400 10px/1 var(--a-font);color:var(--a-faint)}
+[data-builder]:has(.leadgen-quotes-list) .builder-filter .builder-pop{top:calc(100% + 4px);max-width:min(420px,90vw);border:1px solid #D6DDE8;border-radius:8px}
+[data-builder]:has(.leadgen-quotes-list) .builder-filter .builder-pop a{padding:4px 7px;font:600 11.5px/17px var(--a-font);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none}
+[data-builder]:has(.leadgen-quotes-list) .lg-dw{flex:none}
+[data-builder]:has(.leadgen-quotes-list) .lg-dw :is(.lg-dw-toggle,.lg-dw-arrow){height:29px;min-height:0;border-radius:6px;font:400 11.5px/17px var(--a-font);color:var(--a-ink)}
+[data-builder]:has(.leadgen-quotes-list) .lg-dw .lg-dw-caret{font-size:10px;color:var(--a-faint)}
+@media(max-width:760px){
+  [data-builder]:has(.leadgen-quotes-list) .builder-filters{position:relative}
+  [data-builder]:has(.leadgen-quotes-list) .builder-filters .toolbar-search{flex:1 1 110px;min-width:110px}
+  [data-builder]:has(.leadgen-quotes-list) .builder-filter{max-width:115px}
+  [data-builder]:has(.leadgen-quotes-list) .builder-filter .builder-pop{position:absolute;left:auto;right:0;width:max-content}
+  /* This box stands in the middle: its menu ends at the row's right edge and is wide enough to reach back under it. */
+  [data-builder]:has(.leadgen-quotes-list) .builder-filter[data-filter=activity]{position:static}
+  [data-builder]:has(.leadgen-quotes-list) .builder-filter[data-filter=activity] .builder-pop{top:auto;right:12px;margin-top:4px;min-width:200px;max-width:calc(100% - 24px)}
+  [data-builder]:has(.leadgen-quotes-list) .lg-dw{flex:1 0 100%}
+  [data-builder]:has(.leadgen-quotes-list) .lg-dw .lg-dw-toggle{flex:1;justify-content:center}
 }
 `;

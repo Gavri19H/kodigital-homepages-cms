@@ -13,7 +13,7 @@
 // value is escapeHtml-escaped; JSON blobs are `<`-escaped.
 
 import { storedLookKinds } from "./look-panel/stored-kinds";
-import { builderContent } from "./builder-design";
+import { builderContent, editorFontFaces } from "./builder-design";
 import { listChoices, listFilter, listHeader, reportButton, reportCells } from "./builder-list";
 import { SCREENS_RULES_SCRIPT } from "./rules-rail";
 import {
@@ -714,7 +714,7 @@ ${renderListPager({ page: paging.page, per_page: paging.page_size, total: paging
       userEmail: branding(c).userEmail,
       conversionsUiEnabled: branding(c).conversionsUiEnabled,
       content,
-      styles: LG_QUOTES_STYLES + LG_DATE_WINDOW_STYLES,
+      styles: (builder ? editorFontFaces : "") + LG_QUOTES_STYLES + LG_DATE_WINDOW_STYLES,
       scripts: kebabMenuScript + QUOTE_LIST_SCRIPT + listFilterScript + LG_DATE_WINDOW_SCRIPT,
     }),
   );
