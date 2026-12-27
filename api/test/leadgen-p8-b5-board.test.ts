@@ -29,6 +29,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { runInNewContext } from "node:vm";
+import { createFakeDocument, FakeNode } from "./helpers/fake-dom";
 import admin from "../src/admin/router";
 import type { Env } from "../src/env";
 import { mintPublicId } from "../src/leadgen/ids";
@@ -178,14 +179,14 @@ function sliceIslandVar(island: string, name: string): string {
 // brace-counting, keyed on the addEventListener call instead. This exact
 // literal ("document.addEventListener('click', function (ev) {") also opens
 // the page's generic data-goto-tab delegator, earlier in the SAME
-// QUOTE_EDITOR_SCRIPT -- searching from "function dragEndAt(" onward (the
-// board's own, later in the file) skips that unrelated, earlier listener.
+// QUOTE_EDITOR_SCRIPT. Find the listener that consumes the drag guard.
 function sliceIslandClickHandler(island: string): string {
   const marker = "document.addEventListener('click', function (ev) {";
   const anchor = island.indexOf("function dragEndAt(");
   expect(anchor, "island anchor (dragEndAt)").toBeGreaterThan(-1);
-  const markerAt = island.indexOf(marker, anchor);
-  expect(markerAt, "island click handler (the board's, after dragEndAt)").toBeGreaterThan(-1);
+  const guard = island.indexOf("suppressNextLibClick", island.indexOf(marker, anchor));
+  const markerAt = island.lastIndexOf(marker, guard);
+  expect(markerAt, "island click handler (the board's, after dragEndAt)").toBeGreaterThan(anchor);
   const start = markerAt + marker.length - 1; // index of the function's own opening '{'
   let depth = 0;
   let seenBody = false;
@@ -200,16 +201,109 @@ function sliceIslandClickHandler(island: string): string {
 }
 const SANDBOX_BUILTINS = { JSON, Object, String, Boolean, Number, Math, isFinite, encodeURIComponent };
 
-// A minimal element stub carrying only what the sliced drag code touches.
-interface ColStub { className: string; attrs: Record<string, string>; getAttribute(k: string): string | null; closest(sel: string): ColStub | null }
+// A minimal element stub carrying only what the sliced drag and click code touches.
+interface ColStub {
+  className: string;
+  classList: { contains(name: string): boolean };
+  attrs: Record<string, string>;
+  getAttribute(k: string): string | null;
+  hasAttribute(k: string): boolean;
+  closest(sel: string): ColStub | null;
+}
 function colStub(attrs: Record<string, string>, closestMap: Record<string, ColStub | null> = {}): ColStub {
   const el: ColStub = {
-    className: "",
+    className: attrs["class"] ?? "",
+    classList: { contains: name => el.className.split(/\s+/).includes(name) },
     attrs,
+    hasAttribute: k => Object.hasOwn(attrs, k),
     getAttribute: (k: string) => (Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k]! : null),
     closest: (sel: string) => (Object.prototype.hasOwnProperty.call(closestMap, sel) ? closestMap[sel]! : null),
   };
   return el;
+}
+
+function clickEvent(target: ColStub) {
+  return { target, type: "click", button: 0, preventDefault() {}, stopPropagation() {}, stopImmediatePropagation() {} };
+}
+
+// Keep the library's menu helpers together with the picker and its served data.
+// Record every request to open it, including attempts suppressed by the renderer.
+function pickerScript(html: string, island: string) {
+  const data = html.match(/<script\b[^>]*\sid="lg-board-data"[^>]*>([^<]*)<\/script>/)?.[1];
+  expect(data, "served board data").toBeTruthy();
+  const rename = sliceIslandFunction(island, "beginRename");
+  const start = island.indexOf(rename) + rename.length;
+  const end = island.indexOf("function previewFunnel(", start);
+  expect(end, "end of section picker").toBeGreaterThan(start);
+  return [
+    "var BOARD = " + JSON.stringify(JSON.parse(data!)) + ";",
+    sliceIslandVar(island, "SHARED_TARGET_KEY"),
+    sliceIslandFunction(island, "orderedFunnels"),
+    island.slice(start, end),
+    "var renderPicker = openPopoverList;",
+    "openPopoverList = function(anchor) { openPopoverCalls.push({ anchor: anchor }); return renderPicker.apply(this, arguments); };",
+  ].join("\n");
+}
+
+// A heading can precede the first actionable choice.
+function pickerDom() {
+  let focused: FakeNode | undefined;
+  class MenuNode extends FakeNode {
+    className = "";
+    classList = {
+      toggle: (name: string, force?: boolean) => {
+        const classes = new Set(this.className.split(/\s+/).filter(Boolean));
+        const enabled = force ?? !classes.has(name);
+        if (enabled) classes.add(name);
+        else classes.delete(name);
+        this.className = [...classes].join(" ");
+        return enabled;
+      },
+    };
+    get children() { return this.childNodes.filter(node => node.nodeType === 1); }
+    get firstElementChild() { return this.children[0] ?? null; }
+    focus() { focused = this; }
+    querySelectorAll(selector: string) {
+      return this.children.filter(node => {
+        if (selector === ".lg-menu-item") return (node as MenuNode).className.split(/\s+/).includes("lg-menu-item");
+        if (/^\[role=["']?menuitem["']?\]$/.test(selector)) return node.getAttribute("role") === "menuitem";
+        return node.localName === selector;
+      });
+    }
+    querySelector(selector: string) { return this.querySelectorAll(selector)[0] ?? null; }
+  }
+  const menu = new MenuNode(1, "div");
+  const document = {
+    ...createFakeDocument(),
+    createElement: (tag: string) => new MenuNode(1, tag),
+    querySelector: (selector: string) => selector === "[data-template-menu]" ? menu : null,
+  };
+  const openPopoverCalls: {anchor: ColStub}[] = [];
+  const shown: FakeNode[] = [];
+  return {
+    document, openPopoverCalls, openMenuEl: null, openMenuAnchor: null,
+    closeMenus() {}, show(node: FakeNode) { shown.push(node); }, positionAt() {},
+    choices: () => menu.querySelectorAll('[role="menuitem"]'),
+    focused: () => focused,
+    checkOpened() {
+      expect(shown.length, "each picker request shows a menu").toBe(openPopoverCalls.length);
+      for (const node of shown) {
+        expect(node).toBe(menu);
+        expect(menu.querySelector('[role="menuitem"]'), "picker offers a destination").not.toBeNull();
+      }
+    },
+  };
+}
+
+function checkPickerFocus(popover: string, anchor: ColStub) {
+  const dom = pickerDom();
+  const items = [{ label: "Shared first page", value: "__shared__" }, { label: "East", value: "east" }];
+  runInNewContext(popover + "\nopenPopoverList(anchor, items, function () {}, true);", { ...dom, anchor, items });
+  dom.checkOpened();
+  const choices = dom.choices();
+  expect(choices.map(node => node.textContent)).toEqual(items.map(item => item.label));
+  expect(choices.map(node => node.getAttribute("tabindex"))).toEqual(["0", "0"]);
+  expect(dom.focused(), "the keyboard picker focuses its first choice").toBe(choices[0]);
 }
 
 // P8-2 review F-10 (E11): the drop-reason test below used to hand-build BOTH
@@ -224,7 +318,7 @@ function colStub(attrs: Record<string, string>, closestMap: Record<string, ColSt
 function attrsOf(html: string, marker: string): Record<string, string> {
   const at = html.indexOf(marker);
   expect(at, `served element carrying ${marker}`).toBeGreaterThan(-1);
-  const tag = html.slice(html.lastIndexOf("<", at), html.indexOf(">", at));
+  const tag = html.slice(html.lastIndexOf("<", at), html.indexOf(">", at) + 1);
   const out: Record<string, string> = {};
   for (const m of tag.matchAll(/([a-z-]+)="([^"]*)"/g)) out[m[1]!] = m[2]!;
   for (const m of tag.matchAll(/\s(data-[a-z-]+)(?=[\s>])/g)) if (!(m[1]! in out)) out[m[1]!] = "";
@@ -283,9 +377,12 @@ function cssTokens(html: string, mediaMax: number | null): Record<string, number
 type Modality = "mouse" | "touch";
 type Landing = "source-card" | "other-card" | "funnel-column" | "void";
 interface Pt { x: number; y: number }
-interface DragElStub extends ColStub { querySelector(sel: string): null }
+interface DragElStub extends ColStub { querySelector(sel: string): { textContent: string } | null }
 function dragElStub(attrs: Record<string, string>, closestMap: Record<string, ColStub | null> = {}): DragElStub {
-  return { ...colStub(attrs, closestMap), querySelector: () => null };
+  return {
+    ...colStub(attrs, closestMap),
+    querySelector: sel => sel === ".lg-lc-meta" ? { textContent: "" } : null,
+  };
 }
 interface GestureOutcome {
   clicksOnLibCard: number;
@@ -355,10 +452,7 @@ function driveBoardGesture(html: string, opts: { modality: Modality; landing: La
     sliceIslandFunction(island, "releaseOverLibCard"),
     sliceIslandFunction(island, "clickWillReachLibCard"),
     sliceIslandFunction(island, "dragEndAt"),
-    "var openPopoverCalls = [];",
-    "function openPopoverList(anchor, items, onPick) { openPopoverCalls.push({ anchor: anchor }); }",
-    "function boardTargetItems() { return ['stub-target']; }",
-    "function addSectionToBoardTarget() {}",
+    pickerScript(html, island),
     "var handleClick = " + sliceIslandClickHandler(island) + ";",
     "__drive(dragSourceFor, startDrag, handleClick);",
   ].join("\n");
@@ -378,14 +472,17 @@ function driveBoardGesture(html: string, opts: { modality: Modality; landing: La
   let pressPoint: Pt = { x: 0, y: 0 };
   let pressHit: ColStub | null = null;
 
+  const dom = pickerDom();
+  let byGesture = 0;
   const ctx: Record<string, unknown> = {
     ...SANDBOX_BUILTINS,
+    ...dom,
     suppressNextLibClick: false,
     drag: null,
-    openMenuEl: null,
     abDialog: null,
     ruledDialog: null,
     document: {
+      ...dom.document,
       addEventListener: (type: string, fn: (ev: unknown) => void) => { (listeners[type] ??= []).push(fn); },
       removeEventListener: (type: string, fn: (ev: unknown) => void) => { listeners[type] = (listeners[type] ?? []).filter((f) => f !== fn); },
       elementFromPoint: (x: number, y: number) => hitAt(x, y),
@@ -435,7 +532,7 @@ function driveBoardGesture(html: string, opts: { modality: Modality; landing: La
         if (isTouch && (movedBeyondTapSlop || seqDefaultPrevented)) { return; }
         const target = pressHit !== null && pressHit === releaseHit ? releaseHit : bodyStub;
         clicksTo.push(target);
-        handleClick({ target, stopPropagation: () => undefined });
+        handleClick(clickEvent(target));
       };
 
       press(pressPt);
@@ -444,7 +541,7 @@ function driveBoardGesture(html: string, opts: { modality: Modality; landing: La
       move(landingPt);
       release(landingPt);
       // read BEFORE the next tap: pickers the GESTURE itself opened
-      (ctx["__split"] as unknown[]).push((ctx["openPopoverCalls"] as unknown[]).length);
+      byGesture = dom.openPopoverCalls.length;
       if (opts.nextTap) {
         // the operator's very next, SEPARATE gesture: a plain tap/click on the
         // card body. Nothing is hand-fired — a tap moves nothing, so nothing
@@ -453,12 +550,10 @@ function driveBoardGesture(html: string, opts: { modality: Modality; landing: La
         release(CARD_BODY_PT);
       }
     },
-    __split: [] as unknown[],
   };
   runInNewContext(src, ctx);
-  const pickers = (ctx["openPopoverCalls"] as unknown[]).length;
-  const split = ctx["__split"] as unknown[];
-  const byGesture = (split[0] as number | undefined) ?? 0;
+  dom.checkOpened();
+  const pickers = dom.openPopoverCalls.length;
   return {
     clicksOnLibCard: clicksTo.filter((t) => t.closest("[data-lib-card]") !== null).length,
     clicksDelivered: clicksTo.length,
@@ -664,7 +759,9 @@ describeDb("P8 B5 — funnels side by side, and every column reachable by drag /
     // Same class, the other instance: a shared-page chip dragged back onto the
     // shared page used to be a no-op with no message at all.
     const sharedChip = colStub({ "data-chip-scope": "shared" });
-    const sharedCard = colStub(attrsOf(HTML, 'class="lg-page-card" data-shared-page-card'));
+    const sharedTag = HTML.match(/<div\b[^>]*\sdata-shared-page-card(?=[\s=>])[^>]*>/)?.[0] ?? "";
+    const sharedCard = colStub(attrsOf(sharedTag, "data-shared-page-card"));
+    expect(sharedCard.attrs["class"]?.split(/\s+/)).toContain("lg-page-card");
     const sharedCol = colStub(attrsOf(HTML, 'data-pin="8.2-shared-first-page"'));
     expect(sharedCol.attrs["data-pin"], "the stub carries the SERVED band's attributes").toBe("8.2-shared-first-page");
     const sharedOnShared = drive(
@@ -694,13 +791,13 @@ describeDb("P8 B5 — funnels side by side, and every column reachable by drag /
     expect(island, "the unscoped selector is gone").not.toContain(
       "btn.closest('[data-board],[data-shared-col],.lg-board-left')",
     );
-    expect(HTML, "the board's own rail carries the pin the scope keys on").toContain(
-      '<div class="lg-board-left" data-pin="8.2-left-library">',
-    );
+    const rails = Array.from(HTML.matchAll(/<div\b[^>]*\sclass="([^"]*)"[^>]*>/g))
+      .filter(m => m[1]!.split(/\s+/).includes("lg-board-left"))
+      .map(m => attrsOf(m[0], "lg-board-left")["data-pin"]);
+    expect(rails, "the board's own rail carries the pin the scope keys on").toContain("8.2-left-library");
     // The ambiguity is not hypothetical: the SAME served editor page carries
     // both rails (one per tab panel), so a document-level delegation keyed on
     // the class alone reaches the other tab's cards.
-    const rails = Array.from(HTML.matchAll(/class="lg-board-left" data-pin="([^"]+)"/g)).map((m) => m[1]!);
     expect(rails.sort(), "two .lg-board-left rails ship in one page").toEqual(["8.2-left-library", "r2-theme-chooser"]);
     // ...and on a focused menu item.
     expect(island).toContain("var mi = t.closest('.lg-menu-item');");
@@ -711,7 +808,7 @@ describeDb("P8 B5 — funnels side by side, and every column reachable by drag /
     // The popover the library card's Enter/Space opens focuses its first item.
     const popover = sliceIslandFunction(island, "openPopoverList");
     expect(popover).toContain("el.setAttribute('tabindex', '0');");
-    expect(popover).toContain("if (focusFirst && tm.firstChild && tm.firstChild.focus) { tm.firstChild.focus(); }");
+    checkPickerFocus(pickerScript(HTML, island), dragElStub(attrsOf(HTML, 'data-pin="8.2-library-card"')));
     // A menu that would open below the fold is flipped, not left unreachable.
     const position = sliceIslandFunction(island, "positionAt");
     expect(position).toContain("window.innerHeight");
@@ -941,32 +1038,32 @@ describeDb("P8 B5 — funnels side by side, and every column reachable by drag /
   it("D11 (island code, target stubbed): a click/tap on a board library card opens the target picker, matching the Themes chooser sibling; a click that follows a real drag from the SAME card does not also open it", () => {
     const island = boardIsland(HTML);
     // the SERVED library card, exactly as the drag code (F-2 test above) reads it.
-    const libCard = colStub(attrsOf(HTML, 'data-pin="8.2-library-card"'));
+    const libCard = dragElStub(attrsOf(HTML, 'data-pin="8.2-library-card"'));
     expect(libCard.attrs["data-lib-card"], "the stub is the SERVED library card").toBe("");
     const tapTarget = colStub({}, { "[data-lib-card]": libCard });
 
     const src = [
-      "var openPopoverCalls = [];",
-      "function openPopoverList(anchor, items, onPick) { openPopoverCalls.push({ anchor: anchor, items: items, onPick: onPick }); }",
-      "function boardTargetItems() { return ['stub-target']; }",
-      "function addSectionToBoardTarget() {}",
+      pickerScript(HTML, island),
       "var handleClick = " + sliceIslandClickHandler(island) + ";",
       "__capture(handleClick);",
     ].join("\n");
 
     const drive = (suppressedBefore: boolean): { calls: number; suppressAfter: boolean; anchorIsCard: boolean } => {
+      const dom = pickerDom();
       const ctx: Record<string, unknown> = {
         ...SANDBOX_BUILTINS,
+        ...dom,
         suppressNextLibClick: suppressedBefore,
         // Read (never written) by earlier, unrelated branches this click must
         // fall through before reaching data-lib-card (no A/B or ruled editor
         // dialog is open in this scenario).
         abDialog: null,
         ruledDialog: null,
-        __capture: (fn: (ev: unknown) => void) => fn({ target: tapTarget, stopPropagation: () => undefined }),
+        __capture: (fn: (ev: unknown) => void) => fn(clickEvent(tapTarget)),
       };
       runInNewContext(src, ctx);
-      const calls = ctx["openPopoverCalls"] as Array<{ anchor: unknown }>;
+      dom.checkOpened();
+      const calls = dom.openPopoverCalls;
       return { calls: calls.length, suppressAfter: ctx["suppressNextLibClick"] as boolean, anchorIsCard: calls[0]?.anchor === libCard };
     };
 
