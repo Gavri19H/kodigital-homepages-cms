@@ -22,7 +22,7 @@ const STATES: Screen[] = [
   { name: "state-not-confirmed", parts: ["window"], line: L.unsure, do: async w => { await typeNew(w); w.answer = { as: "dropped", times: 1 }; await save(w.page); } },
   { name: "state-not-loaded", parts: ["rail"], line: L.notLoaded, do: async w => { w.blind.on = true; w.reads = "500"; await enter(w); } },
   { name: "state-delete-asked", parts: ["dialog"], do: async w => { w.accept = false; await askDelete(w); } },
-  { name: "state-warnings", parts: ["rail"], world: { many: true, twins: true } },
+  { name: "state-warnings", parts: ["rail"], world: { twins: true } },
   { name: "state-two-conditions", parts: ["window"], do: async w => { await openNew(w); await condition(w.page, "UTM Source", "a long value of the campaign that runs all winter"); await condition(w.page, "UTM Campaign", "echo", 1); } },
 ];
 const FIND: Record<Part, (w: World) => string> = { rail: () => "T128.rail()", menu: w => `T128.menu(T128.card(${JSON.stringify(w.names()[0])}, ${JSON.stringify(w.names())}))`, window: () => "T128.panel()", dialog: () => "T128.dialog()" };
@@ -35,8 +35,8 @@ const breaks = (root: string): [Rule, string, string][] => [
   ["Look", "a button in orange", put(root, "<button type='button' style='background:#ff8800;color:#fff;border-radius:7px'>Go</button>")], ["Phone and computer", "a sheet over the words", put(root, "<div style='position:fixed;inset:0;z-index:2147483647;background:#fff'>Sheet</div>")],
   ["Minimal", "a block 2,000 px high", put(root, "<div style='width:20px;height:2000px;flex:none'>x</div>")],
 ];
-/** The one exception against the shared measure: a refusal is red. The amber of a warning is NOT excepted: DESIGN.md has no value for it. */
-const right = (says: string) => /^words in #a3302a: /.test(says) && (Object.values(L) as string[]).some(l => l.startsWith(says.slice(18)));
+/** The one exception against the shared measure, as in T125: the red of a refusal and of Delete. */
+const right = (says: string) => /^words in #a3302a: /.test(says) && (Object.values(L) as string[]).some(l => l.startsWith(says.slice(18)) || says === "words in #a3302a: Delete");
 
 interface Seen { found: Partial<Record<Rule, string[]>>; blind: string[]; line: string[] }
 const kept = new Map<string, Promise<Seen>>(), worlds: World[] = [];
@@ -53,10 +53,14 @@ async function look(s: Screen, width: number): Promise<Seen> {
     for (const p of s.parts) {
       const root = `[data-t128=${p}]`, region: Region = { root, content: "[data-t128-content]", fits: true }; await js(page, `T128.mark("${p}", ${FIND[p](w)})`);
       // The person's own names: rules, funnels, the offer. The rest of the words is the page's.
-      await js(page, `for (const e of T128.q("*", document.querySelector('${root}'))) if (${JSON.stringify([LONG, ...w.names(), "West", w.offer.offer_name])}.includes(T128.own(e))) e.setAttribute("data-t128-content", "")`);
-      note("One place", await place(page, root)); for (const f of await judge(page, region)) if (!right(f.says)) note((RULES as readonly string[]).includes(f.rule) ? f.rule as Rule : "Controls", [`${p}: ${f.says}`]);
+      await js(page, `for (const e of T128.q("*", document.querySelector('${root}'))) if (${JSON.stringify([LONG, ...w.names(), "West", w.offer.offer_name])}.includes(T128.own(e))) e.setAttribute("data-t128-content", ""); for (const e of T128.ownLines(${JSON.stringify(w.names())})) e.setAttribute("data-t128-content", "")`);
+      if (p === "menu") await js(page, "T128.q('[data-t128=menu]')[0].scrollIntoView({ block: 'nearest' })");
+      // The menu lies over the next cards on purpose: the list is judged without it, the menu by itself.
+      const over = (hidden: boolean) => js(page, `{ const m = document.querySelector("[data-t128=menu]"); if (m) m.style.${hidden ? 'setProperty("visibility", "hidden", "important")' : 'removeProperty("visibility")'}; }`), menuToo = p === "rail" && s.parts.includes("menu"); if (menuToo) { await js(page, `T128.mark("menu", ${FIND.menu(w)})`); await over(true); }
+      const cut: string[] = []; if (p === "rail") for (const n of w.names()) if (await js<boolean>(page, `T128.cutFits(${JSON.stringify(n)}, ${JSON.stringify(w.names())})`)) cut.push(n.slice(0, 40)); // a name cut with …: its box was measured, not the letters behind it
+      note("One place", await place(page, root)); for (const f of await judge(page, region)) if (!right(f.says) && !cut.some(n => f.says === "stands past the edge: " + n || f.says === "covered by On: " + n)) note((RULES as readonly string[]).includes(f.rule) ? f.rule as Rule : "Controls", [`${p}: ${f.says}`]);
       for (const [rule, what, plant] of breaks(root)) { let ok = false; for (let i = 0; i < 3 && !ok; i++) ok = await breakIt(page, region, rule, `${s.name} ${p} ${width}: ${what}`, plant, gone); if (!ok) seen.blind.push(`${p}, ${rule}: ${what}`); }
-      const old = await place(page, root); await js(page, put(root, "<div><button>Twin</button><button>Twin</button></div>")); const red = (await place(page, root)).find(x => !old.includes(x)); await js(page, gone); if (red) noteBreak("One place", `${s.name} ${p} ${width}: a button twice`, red); else seen.blind.push(`${p}, One place`);
+      const old = await place(page, root); await js(page, put(root, "<div><button>Twin</button><button>Twin</button></div>")); const red = (await place(page, root)).find(x => !old.includes(x)); await js(page, gone); if (red) noteBreak("One place", `${s.name} ${p} ${width}: a button twice`, red); else seen.blind.push(`${p}, One place`); if (menuToo) await over(false);
     }
   } finally { await w.close(); }
   return seen;

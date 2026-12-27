@@ -76,6 +76,7 @@ function measure(o: Region): Finding[] {
 
   // Look: font, sizes, corners and colours of the approved page
   const COLOURS = ["#edf0f4", "#d4dae4", "#ffffff", "#e4e8ef", "#e1e6ee", "#eef1f6", "#1a1f36", "#6b7486", "#8a93a3", "#1b3a5c", "#eaf0f6", "#2a5d93", "#1f8a5b", "#e3f4ec", "#5b3fd6", "#efeaff", "#cfd6e1", "#f7f9fc", "#d6dde8", "#2a3346", "#cbd8e7", "#dfe5ee", "#f3f6fa", "#e6eaf0", "#dfe7f1", "#c0392b", "#cfe0f2", "#e3dbff", "#141b2b", "#f6f3ff", "#c9bdf7", "#f1fbf6", "#bfe3d2", "#2a8c6a"];
+  const WARNING = { words: "#8a5a00", ground: "#fbf1dc" }; // the one warning colour of the CMS (S0-0563): no line, no other place
   const SIZES: Record<string, [number[], number[]]> = { timeline: [[11], [400]], tab: [[11, 12], [500, 600, 700]], choice: [[10.5], [600]], button: [[11.5], [600]], box: [[11.5], [400]], number: [[11, 11.5, 12.5], [400, 700]], row: [[9.5, 11.5], [400, 600, 700]], link: [[11, 11.5], [600]], "": [[8.5, 9, 9.5, 10, 10.5, 11, 11.5, 12, 12.5, 13], [400, 500, 600, 700]], tile: [[10.5], [400, 600]], label: [[10.5, 11.5], [400, 600]], head: [[9.5], [700]] };
   // A whole row that switches: its words left, the switch drawn at its right end.
   const drawn = (e: Element) => { const a = getComputedStyle(e, "::after"); return e.matches("button[role=switch]") && near(parseFloat(a.width), 26) && near(parseFloat(a.height), 15); };
@@ -103,7 +104,7 @@ function measure(o: Region): Finding[] {
       const swatch = e.matches("[type=color], [data-design=swatch]") || !e.children.length && !t && box(e).width <= 24;
       if (/gradient/.test(s.backgroundImage) && !swatch && !e.matches("select") && !e.matches(".a-canvas, .tr")) say("Look", `a colour run: ${name(e)}`);
       if (t && (+s.opacity < 0.4 || /, 0?\.[0-3]\d*\)$/.test(s.color))) say("Look", `words hardly to be seen: ${name(e)}`);
-      if (!swatch) for (const c of [["words", t || v ? s.color : ""], ["ground", s.backgroundColor]] as const) { const h = hex(c[1]); if (h && !COLOURS.includes(h)) say("Look", `${c[0]} in ${h}: ${name(e)}`); }
+      if (!swatch) for (const c of [["words", t || v ? s.color : ""], ["ground", s.backgroundColor]] as const) { const h = hex(c[1]); if (h && !COLOURS.includes(h) && h !== WARNING[c[0]]) say("Look", `${c[0]} in ${h}: ${name(e)}`); }
       if (!swatch) for (const d of ["Top", "Right", "Bottom", "Left"]) if (parseFloat((s as any)[`border${d}Width`]) > 0 && (s as any)[`border${d}Style`] !== "none") { const h = hex((s as any)[`border${d}Color`]); if (h && !COLOURS.includes(h)) say("Look", `line in ${h}: ${name(e)}`); }
     }
     const want = SIZES[k];

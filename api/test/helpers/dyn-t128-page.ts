@@ -15,7 +15,7 @@ process.env.DESIGN_PICS ??= process.env.HAND_PICTURES;
 export const WINTER = "Winter campaign from Facebook", LONG = "M".repeat(80);
 export const L = {
   refused: "Not saved. Try again.", unsure: "Save not confirmed. Try again.", other: "Changed in another window. Copy your change, reload, then save again.",
-  notLoaded: "Rules not loaded. Reload the page.", noName: "Enter a rule name.", noField: "Choose what the condition looks at.",
+  notLoaded: "Rules not loaded. Reload the page.", noName: "Enter a rule name.", noField: "Choose what the condition looks at.", noAction: "Switch on at least one action.",
 };
 /** Words of the server, the browser or the program: none of them is ever shown. */
 export const FOREIGN = /zebra|failed to fetch|load failed|network ?error|validation failed|is required|unexpected (token|end)|\((400|404|409|500|503)\)|bad_request|conditions_json|rule_name|force_offer|undefined|\[object|could not/i;
@@ -37,7 +37,8 @@ const EYES = String.raw`window.T128 = (() => {
   const outside = e => !e.closest("dialog, [role=dialog], [role=alertdialog]");
   const head = () => q("*").find(e => /^routing rules$/i.test(own(e)) && outside(e)) || null, plus = () => press(/^\+ ?(New )?rule$/i).find(outside) || null;
   const rail = () => { const h = head(), p = plus(); return mark("rail", h && p ? holder([[h], [p]]) : null); };
-  const inMenu = e => e.closest("[role=menu], .menu, [data-t128=menu]");
+  /** Inside a menu that lies over the card; the former row of buttons in the card is none. */
+  const inMenu = e => { if (e.closest("[role=menu], .menu")) return true; for (let p = e; p && !p.matches("[data-t128=rail]") && p !== document.body; p = p.parentElement) if (/^(absolute|fixed)$/.test(getComputedStyle(p).position) && /Edit/.test(p.innerText) && /Duplicate/.test(p.innerText)) return true; return false; };
   const norm = t => clean(t).replace(/^\d+ ?·? ?/, "");
   const heads = names => { const r = rail(); return r ? q("*", r).filter(e => !inMenu(e) && names.some(n => norm(own(e)) === n || norm(text(e)) === n || own(e) === n || e.title === n && n.startsWith(norm(text(e)).replace(/…$/, "")) && text(e))).filter((e, i, all) => !all.some(x => x !== e && e.contains(x))) : []; };
   /** The cards, by the rule's name in them: the first bordered box around it, else the biggest thing that holds no other. */
@@ -49,9 +50,10 @@ const EYES = String.raw`window.T128 = (() => {
   const read = names => cards(names).map(c => { const s = getComputedStyle(c.head), all = q("*", c.e).filter(e => !inMenu(e)), state = all.find(e => /^(On|Off)$/.test(own(e))), line = all.filter(e => /→/.test(e.innerText) && !text(e).includes(c.name)).pop(), small = all.filter(e => { const r = box(e); return !text(e) && Math.abs(r.width - r.height) < 2 && r.width >= 4 && r.width <= 12; })[0];
     return { name: c.name, says: says1(c.e), high: Math.round(box(c.e).height), top: Math.round(box(c.e).top), corner: getComputedStyle(c.e).borderTopLeftRadius, title: c.head.title || c.e.title || [...c.e.querySelectorAll("[title]")].map(x => x.title).find(t => t.includes(c.name)) || "", cut: c.head.scrollWidth > c.head.clientWidth + 1, dots: s.textOverflow, bold: s.fontWeight,
       state: state ? own(state) : "", stateColour: state ? rgb(getComputedStyle(state).color) : "", dot: small ? rgb(getComputedStyle(small).backgroundColor) : "", line: line ? text(line) : "", lineColour: line ? rgb(getComputedStyle(line).color) : "", lineSize: line ? parseFloat(getComputedStyle(line).fontSize) : 0,
-      amber: all.filter(e => own(e) && /^#(8|9|a|b|c|d|e|f)[0-9a-f][3-9a][0-9a-f][0-4][0-9a-f]$/.test(rgb(getComputedStyle(e).color))).map(text), controls: q("button, a, select, input, " + SW, c.e).filter(e => !inMenu(e) && e !== c.head && !e.contains(c.head)).map(e => spoken(e) || e.tagName) }; });
+      amber: all.filter(e => own(e) && rgb(getComputedStyle(e).color) === "#8a5a00").map(text), controls: q("button, a, select, input, " + SW, c.e).filter(e => !inMenu(e) && e !== c.head && !e.contains(c.head)).map(e => spoken(e) || e.tagName) }; });
   /** The menu of a card; before this batch the row of buttons in the card itself. */
-  const menu = c => { const E = press(/^Edit/).filter(outside), D = press(/^Duplicate/).filter(outside), X = press(/^Delete/).filter(outside).concat(c ? press(/^Delete/, c) : []); if (!E.length || !D.length) return null; const m = E[0].closest("[role=menu], .menu"); if (m) return mark("menu", m); const inside = c && c.contains(E.find(e => c.contains(e)) || null) ? holder([E.filter(e => c.contains(e)), D.filter(e => c.contains(e)), X.filter(e => c.contains(e))]) : holder([E, D, X]); return mark("menu", inside); };
+  const menu = c => { const mineOf = e => { if (!c || c.contains(e)) return true; const m = e.closest("[role=menu], .menu") || e.parentElement, a = box(m), b = box(c); return a.top >= b.top && a.top <= b.bottom + 12 && a.left < b.right && a.right > b.left; };
+    const E = press(/^Edit/).filter(outside).filter(mineOf), D = press(/^Duplicate/).filter(outside), X = press(/^Delete/).filter(outside).concat(c ? press(/^Delete/, c) : []); if (!E.length || !D.length) return null; const m = E[0].closest("[role=menu], .menu"); if (m) return mark("menu", m); const inside = c && c.contains(E.find(e => c.contains(e)) || null) ? holder([E.filter(e => c.contains(e)), D.filter(e => c.contains(e)), X.filter(e => c.contains(e))]) : holder([E, D, X]); return mark("menu", inside); };
   const menus = () => new Set(press(/^Edit/).filter(outside).map(e => e.closest("[role=menu], .menu") || e.parentElement)).size;
   const switchIn = (re, root) => { const S = q(SW, root); const byName = S.find(e => is(e, re) || [...(e.labels || [])].some(l => re.test(text(l)))); if (byName) return byName; const l = q("*", root).filter(e => re.test(own(e)))[0]; if (!l) return null; for (let p = l; p && p !== root.parentElement; p = p.parentElement) { const f = q(SW, p); if (f.length) return f.length === 1 ? f[0] : f.filter(s => after(l, s))[0] || f[0]; } return null; };
   const on = e => e ? e.getAttribute("aria-checked") === "true" || e.checked === true : null;
@@ -73,9 +75,13 @@ const EYES = String.raw`window.T128 = (() => {
   const pale = c => { for (let p = c && c.what.parentElement; p && p !== panel(); p = p.parentElement) { const g = rgb(getComputedStyle(p).backgroundColor); if (g && g !== "#ffffff") return g; } return ""; };
   /** How far a line stands from a box: under or over it, on its width. */
   const near = (t, e) => { const l = at(t)[0]; if (!l || !e) return null; const a = box(l), b = box(e); return a.right < b.left || a.left > b.right ? 999 : Math.round(Math.max(a.top - b.bottom, b.top - a.bottom, 0)); };
+  /** A name cut with …: the box that cuts it lies inside its card and beside the state. */
+  const cutFits = (n, names) => cards(names).filter(c => c.name === n).every(c => { let p = c.head; while (p !== c.e && getComputedStyle(p).textOverflow !== "ellipsis") p = p.parentElement; const s = q("*", c.e).find(e => /^(On|Off)$/.test(own(e))), a = box(p), b = box(c.e); return p !== c.e && a.left >= b.left && a.right <= b.right && (!s || a.right <= box(s).left + 1); });
+  /** What stands there in the person's own words: line 2 of each card and the last line of the window. */
+  const ownLines = names => cards(names).flatMap(c => q("*", c.e).filter(e => !inMenu(e) && /→/.test(e.innerText) && !e.contains(c.head))).concat(dialog() ? q("*", dialog()).filter(e => /^(When|For) .*\.$/.test(text(e)) && !q("button, input, select", e).length) : []);
   const pageSays = root => [...new Set(q("*", root || document.body).filter(e => own(e) && !e.closest("option, svg, script, style")).map(text))].filter(t => t.length < 300);
   const at = t => q("body *").filter(e => !e.closest("option, svg, script, style") && (text(e) === t || own(e) === t) && ![...e.children].some(c => seen(c) && text(c) === t));
-  return { seen, own, text, spoken, q, box, mark, hit, is, press, holder, dialog, head, plus, rail, cards, card, read, menu, menus, switchIn, on, drawn, field, conditions, readConditions, actions, actionBox, bar, mains, pageSays, at, rgb, WORDS, panel, pale, near };
+  return { seen, own, text, spoken, q, box, mark, hit, is, press, holder, dialog, head, plus, rail, cards, card, read, menu, menus, switchIn, on, drawn, field, conditions, readConditions, actions, actionBox, bar, mains, pageSays, at, rgb, WORDS, panel, pale, near, cutFits, ownLines, inMenu };
 })();`;
 
 export type Reply = "empty" | "unreadable" | "cut" | "letters" | "400" | "404" | "field" | "409" | "500" | "503" | "lost" | "dropped" | "silence" | "late";
@@ -106,7 +112,8 @@ export async function startWorld(width: number, o: Options = {}): Promise<World>
   if (!o.none) await add({ rule_name: o.long ? LONG : WINTER, priority: 1, conditions_json: when("utm_source", "facebook"), feed_name: "winter" });
   const to = { target_funnel_id: west.id }, only = { force_offer_id: offer.id };
   if (o.many) for (const [i, [rule_name, field, value, act, status]] of ([["Morning news", "utm_source", "alpha", to, "active"], ["Evening news", "utm_source", "bravo", only, "active"], ["Weekend", "utm_source", "charlie", to, "disabled"], ["Garden", "utm_source", "delta", only, "active"], ["Holiday", "utm_campaign", "echo", to, "active"], ["Market", "utm_source", "foxtrot", only, "disabled"]] as const).entries()) await add({ rule_name, priority: i + 2, status, conditions_json: when(field, value), ...act });
-  if (o.twins) await add({ rule_name: "Second Facebook", priority: 2, conditions_json: when("utm_source", "facebook"), feed_name: "second" });
+  // Two pairs in which the first decides the funnel for everybody the second asks for. A tag hides nothing (base run 52057517097).
+  if (o.twins) for (const [rule_name, priority, conditions_json] of [["First West", 2, when("utm_source", "bing")], ["Second West", 3, when("utm_source", "bing")], ["Everybody", 8, { groups: [] }], ["Behind everybody", 9, when("utm_source", "zulu")]]) await add({ rule_name, priority, conditions_json, ...to });
   // The server refuses a percent without its target, so it is put into the table: opened only. The multiplier can be saved again.
   if (o.stored) db.prepare(`UPDATE leadgen_quote_routing_rules SET ${o.stored === "percent" ? "redirect_pct = 20" : "value_multiplier = 1.5"} WHERE quote_id = ?`).run(q.id);
   if (o.strange) db.prepare("UPDATE leadgen_quote_routing_rules SET conditions_json = ? WHERE quote_id = ?").run(JSON.stringify({ groups: [{ field: "utm_source", op: "eq", value: "facebook" }, { field: "moon_phase", op: "eq", value: "full" }] }), q.id);
@@ -173,7 +180,8 @@ export const cards = (w: World, page = w.page, names = w.names()) => js<Card[]>(
 /** The menu of a rule. Before this batch its buttons stand in the card and nothing has to be opened. */
 export async function openMenu(w: World, name = w.names()[0]!, page = w.page, nth = 0, names = w.names()) {
   const card = `T128.card(${JSON.stringify(name)}, ${N(names)}, ${nth})`, open = () => js<boolean>(page, `!!T128.menu(${card})`);
-  if (await open()) return; await hit(page, card, "the card " + name.slice(0, 40)); if (!await until(page, open, Boolean, 4000)) throw new Error("pressing the card opens no Edit and Duplicate; there stands: " + await there(page));
+  if (await open()) return; if (!await js<boolean>(page, "T128.press(/^(Edit|Duplicate)/).length === 0") && await js<boolean>(page, "T128.press(/^Edit/).some(e => T128.inMenu(e))")) { await page.keyboard.press("Escape"); await page.waitForTimeout(200); } // another card's menu lies over this one
+  await hit(page, card, "the card " + name.slice(0, 40)); if (!await until(page, open, Boolean, 4000)) throw new Error("pressing the card opens no Edit and Duplicate; there stands: " + await there(page));
 }
 export type Item = "Edit" | "Duplicate" | "Enabled" | "Delete";
 export async function item(w: World, what: Item, name?: string, how = {}, page = w.page, nth = 0) {
@@ -192,6 +200,8 @@ export async function action(page: Page, key: keyof typeof ACTIONS, value?: stri
 export async function typeNew(w: World, o: { name?: string } = {}, page = w.page) { await openNew(w, page); if (o.name !== "") await nameIt(page, o.name ?? "Search"); await fill(page, "T128.field(/^Priority/)", "2", "Priority"); await condition(page, "UTM Source", "google"); await action(page, "tag", "spring"); }
 export const save = (page: Page, how = {}) => press(page, /^Save rule$/, "T128.dialog()", how);
 export const cancel = (page: Page) => press(page, /^Cancel$/, "T128.dialog()");
+/** The board draws itself again: one more page in East. Pressed by the page itself, a window may lie over it. */
+export async function redraw(page: Page) { const n = await js<number>(page, "T128.press(/^\\+ ?section$/).length"); if (!await js<boolean>(page, "(() => { const b = T128.press(/^\\+ ?Add page$/)[0]; b?.click(); return !!b; })()")) throw new Error("no + Add page on the board"); if (!await until(page, () => js<number>(page, "T128.press(/^\\+ ?section$/).length"), x => x > n)) throw new Error("no second page came; the page reads: " + (await says(page)).join(" | ").slice(0, 400)); await page.waitForTimeout(600); }
 /** The last press again, whatever stands over it: a second press while the first runs. */
 export const again = (page: Page) => page.locator("[data-t128-hit]").first().click({ force: true, timeout: 800 }).catch(() => {});
 export const release = (w: World) => { w.hold = false; for (const h of w.held.splice(0)) h(); };

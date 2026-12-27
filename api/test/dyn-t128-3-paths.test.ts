@@ -1,7 +1,7 @@
 // T128 rows 6 and 7, S0's cases 6, 7, 8 and THE SAVE PATHS: New, Edit, Duplicate, Enabled, Delete, each on every way a request can
 // end. What is wrong is collected per action, so one bad path doesn't hide the next. The store is asked, not only the page.
 import { describe, expect, it } from "vitest";
-import { L, RULE_ACTIONS, WINTER, addRule, again, cards, clean, enter, form, gate, inWorld, isOpen, item, js, lineProven, message, nameIt, noLine, openEdit, openMenu, plantText, proven, release, remove, save, typeNew, until, windowOpen, type Action, type Reply, type World } from "./helpers/dyn-t128-page";
+import { L, RULE_ACTIONS, WINTER, addRule, again, cards, clean, enter, form, gate, inWorld, isOpen, item, js, lineProven, message, nameIt, noLine, openEdit, redraw, openMenu, plantText, proven, release, remove, save, typeNew, until, windowOpen, type Action, type Reply, type World } from "./helpers/dyn-t128-page";
 
 const T = { timeout: 90_000 };
 const send = (w: World, a: Action, as: Reply) => { w.answer = { as, times: 1 }; return a.first(w); };
@@ -66,10 +66,21 @@ describe("1280px in between", () => {
   });
   case_("pair 5, path 7: the list is read again while the window is open: nothing typed is lost", async (w, page) => {
     await addRule(w, { rule_name: "Garden", priority: 2, feed_name: "garden" }); await enter(w); w.hold = true; await item(w, "Enabled", WINTER); await until(page, () => w.held.length, Boolean);
-    await openEdit(w, "Garden"); await nameIt(page, "Garden two"); release(w); await page.waitForTimeout(1200); await windowOpen(page); expect((await form(page)).name).toBe("Garden two");
+    await openEdit(w, "Garden"); expect((await form(page)).name, "the rule whose window opened").toBe("Garden"); await nameIt(page, "Garden two"); release(w); await page.waitForTimeout(1200); await windowOpen(page); expect((await form(page)).name).toBe("Garden two");
     await save(page); await until(page, () => w.rules().some(r => r.rule_name === "Garden two"), Boolean); expect(w.rules().map(r => [r.rule_name, r.status])).toEqual([[WINTER, "disabled"], ["Garden two", "active"]]);
   });
   case_("path 7: typed while Save runs: one rule, with the name that was sent", async (w, page) => { await typeNew(w); w.hold = true; await save(page); await until(page, () => w.held.length, Boolean); await nameIt(page, "Later").catch(() => {}); release(w); await page.waitForTimeout(900); expect(w.rules().map(r => r.rule_name)).toEqual([WINTER, "Search"]); });
   case_("path 9: what the server cleans is no fault: blanks at the ends of the name", async (w, page) => { await typeNew(w, { name: "  Search  " }); await save(page); await until(page, () => w.rules().length, n => n === 2); clean("path 9", await quiet(w)); expect(w.rules()[1]!.rule_name.trim()).toBe("Search"); expect(await until(page, () => isOpen(page), x => !x), "the window is closed").toBe(false); });
+  for (const [what, open, left] of [["New", (w: World) => typeNew(w), 2], ["Edit", (w: World) => openEdit(w), 1]] as const) for (const back of [true, false]) case_(`review, ${what}: two unsure tries with different values${back ? ", then back to the first" : ""}: the store holds what the page says`, async (w, page) => {
+    await open(w); for (const n of ["First try", "Second try"]) { await nameIt(page, n); w.answer = { as: "lost", times: 1 }; await save(page); clean(n, await message(page, L.unsure)); }
+    if (back) await nameIt(page, "First try"); await save(page); expect(await until(page, () => isOpen(page), x => !x), "the window is closed; the page reads: " + JSON.stringify((await noLine(page)))).toBe(false); await page.waitForTimeout(700);
+    const held = w.rules().map(r => r.rule_name); w.names(); expect([held.length, held.includes(back ? "First try" : "Second try")], "stored: " + JSON.stringify(held)).toEqual([left, true]); expect((await cards(w)).map(c => c.name).sort()).toEqual([...held].sort());
+  });
+  case_("review: the first press on a card after a page was added opens its menu", async (w, page) => { await redraw(page); await openMenu(w, WINTER); expect(await js(page, "T128.menus()")).toBe(1); });
+  case_("review: the board drawn again while the rules can't be read keeps the cards", async (w, page) => { w.blind.on = true; w.reads = "500"; await redraw(page); expect((await cards(w)).map(c => c.name)).toEqual([WINTER]); });
+  case_("review: Save, the board drawn again, then the answer: no window stays locked, the next New rule is saved", async (w, page) => {
+    await typeNew(w); w.hold = true; await save(page); await until(page, () => w.held.length, Boolean); await redraw(page); release(w); expect(await until(page, () => isOpen(page), x => !x), "the window is closed").toBe(false);
+    await typeNew(w, { name: "Next" }); await save(page); await until(page, () => w.rules().length, n => n === 3); expect(w.rules().map(r => r.rule_name).sort()).toEqual(["Next", "Search", WINTER]);
+  });
   case_("while an action runs its button is off", async (w, page) => { w.hold = true; await item(w, "Duplicate", WINTER); await until(page, () => w.held.length, Boolean); const off = () => js<boolean>(page, `(() => { const e = document.querySelector("[data-t128-hit]"); return !e || !e.isConnected || !T128.seen(e) || e.disabled || e.getAttribute("aria-disabled") === "true"; })()`), now = await off(); release(w); expect(now).toBe(true); await page.waitForTimeout(700); await openMenu(w, WINTER); });
 });
