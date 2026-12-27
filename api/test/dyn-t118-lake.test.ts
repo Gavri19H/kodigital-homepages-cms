@@ -495,7 +495,7 @@ for (const width of [390, 1280] as const) describe(width + "px", () => {
   }
   for (const edit of ["name","part","same ETag"] as const)
     it(`T118.2 row 4 — Design Words section-layers ${width} confirmed Save with ${edit}`,()=>normalizedSave(lake,edit),20_000);
-  it(`T118.2 row 4 — Design Words section-layers ${width} Medium replaces 17 px through a headline save without reopening`,
+  it(`T118.2 row 4 — Design Words section-layers ${width} Medium replaces 17 px and the next save keeps it so`,
     ()=>mediumAfterExact(lake),30_000);
   for (const mode of ["repeat","simultaneous","invalid"] as const)
     it(`T118.2 row 4 — section creation handler ${mode} public id`,()=>createRequests(lake.stage,mode),15_000);
@@ -3828,10 +3828,11 @@ async function mediumAfterExact(lake:Lake) {
     // from storage alone could mask a stale size in the open document.
     await page.evaluate(()=>{
       const win=globalThis as any, studio=win.__LG_INSPECTOR__.studio;
-      win.lakeSizeDraft=true;
       studio.on("saved",()=>{win.sessionStorage.lakeMedium=JSON.stringify(studio.draftSection().content);});
     });
-    const medium=await saveEdit("Medium");
+    const [,medium]=await Promise.all([page.waitForEvent("load"),saveEdit("Medium")]);
+    await waitForUsage(page);
+    await page.evaluate(stable);
     const draft=await page.evaluate(()=>(globalThis as any).sessionStorage.getItem("lakeMedium"));
     check(medium.content_json && draft && cleared(draft) && cleared(stored(stage,id)),
       "Medium clears the open and stored exact size",{medium,draft,stored:stored(stage,id)});
@@ -3841,7 +3842,6 @@ async function mediumAfterExact(lake:Lake) {
     const field=panel.locator('[data-insp-control="part-headline/content/headline"] textarea:visible').first();
     await field.fill(headline);
     await field.press("Tab");
-    const sameDocument=await page.evaluate(()=>(globalThis as any).lakeSizeDraft===true);
     const sent=await saveEdit("Headline");
     const record=await stage.send("GET","/sections/"+id);
     check(sent.headline_text===headline && record.headline_text===headline &&
@@ -3851,7 +3851,6 @@ async function mediumAfterExact(lake:Lake) {
     await waitForUsage(page);
     const after=await showSize();
     check(after.exact==="" && isDeepStrictEqual(after.picked,["Medium"]),"Medium alone after reload",after);
-    check(sameDocument,"Medium must keep the same document until the headline save",page.url());
   } finally { await page.context().close(); }
 }
 

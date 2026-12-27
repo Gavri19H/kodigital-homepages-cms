@@ -6099,6 +6099,12 @@ ${ENGINE_WAY_SCRIPT}
         if (!reply.ok) {
           if (reply.status >= 500) return unconfirmed();
           if (reply.status === 412) return conflictReply();
+          // A refusal is definitive even when the server supplies no JSON field errors.
+          if (reply.status >= 400 && reply.status < 500) {
+            return { ok: false, status: reply.status, json: function () {
+              return reply.json().catch(function () { return {}; });
+            } };
+          }
           return reply;
         }
         return reply.json().then(function (saved) {
