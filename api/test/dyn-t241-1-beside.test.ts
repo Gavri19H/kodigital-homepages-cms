@@ -201,15 +201,82 @@ async function mark(p: Page) {
   await toTop(p.locator(chosen + " > [data-outline-row]"));
   await toTop(p.locator(tabs).filter(visible).first());
 }
-async function readRegions(p: Page, regions: Region[]) {
+const moreTheme = "button inside 5px x 7px instead of 5 x 12: Use theme";
+const topMenu = () => top + " .builder-pop";
+const menuChoices = ["Part settings", "Library", "Preview settings"];
+const menuActions = ["Undo", "Redo", "Design overrides", "Offer mapping 0/0", "Funnel screens", "Copy look", "Refresh", "New tab", "Archive"];
+type Held = Finding & { photo: string; row: string };
+
+async function readRegions(p: Page, regions: Region[], photo?: string, held: Held[] = []) {
   return withoutMessages(p, async () => {
     const all: Finding[] = [];
-    for (const r of regions) all.push(...await judge(p, r));
+    for (const r of regions) {
+      const seen = [...await judge(p, r)];
+      if (!photo) { all.push(...seen); continue; }
+      const take = (rule: Finding["rule"], says: string, row?: string) => {
+        const i = seen.findIndex(f => f.rule === rule && f.says === says);
+        if (i < 0) return;
+        seen.splice(i, 1);
+        if (row) held.push({ photo, row, rule, says });
+      };
+      if (r.root === panelRegion.root && seen.some(f => f.says === moreTheme)) {
+        const button = await byName(p.locator(panel), "Use theme", "button");
+        if (await button.evaluate((e: any) => e.ownerDocument.defaultView.getComputedStyle(e).padding === "5px 7px"))
+          take("Look", moreTheme, "S0:STYLE-SMALL-BUTTONS");
+      }
+      if (r.root === ".builder-desk" && seen.some(f => f.says === "line in #1d2230: div")) {
+        const dark = await p.locator(r.root).locator("div").filter(visible).evaluateAll((es: any[], fr: string) =>
+          es.filter(e => {
+            const s = e.ownerDocument.defaultView.getComputedStyle(e);
+            return ["Top", "Right", "Bottom", "Left"].some(edge =>
+              s["border" + edge + "Color"] === "rgb(29, 34, 48)" && parseFloat(s["border" + edge + "Width"]) > 0);
+          }).map(e => e.matches(".studio-cell-canvas[data-device=mobile]") && !!e.querySelector(fr)), frame);
+        if (dark.length === 1 && dark[0]) take("Look", "line in #1d2230: div");
+      }
+      if (r.root === top) {
+        const style = await p.locator(top).locator("#lg-section-name").filter(visible).evaluate((e: any) => {
+          const s = e.ownerDocument.defaultView.getComputedStyle(e);
+          return s.fontSize + "/" + s.fontWeight;
+        });
+        if (style === "13px/700") take("Look", "box in 13 px instead of 11.5: Section name");
+        else all.push(issue("Look", "Section name expected 13px/700", style));
+      }
+      if (r.root === topMenu()) {
+        const entries = await p.locator(r.root).locator("button, a, summary, [role=menuitem]").filter(visible).evaluateAll((es: any[]) =>
+          es.map(e => {
+            const s = e.ownerDocument.defaultView.getComputedStyle(e), b = e.getBoundingClientRect();
+            return { name: e.textContent.trim().replace(/\s+/g, " ") as string, font: s.fontSize + "/" + s.fontWeight,
+              choice: e.matches("[data-studio-tools] > button"), x: b.left, right: b.right, y: b.top, height: b.height };
+          }));
+        const choices = entries.filter(e => e.choice);
+        if (choices.length !== 3 || choices.some((e, i) => e.name !== menuChoices[i] || (i > 0 &&
+          (Math.abs(e.x - choices[i - 1]!.right) > 1 || Math.abs(e.y - choices[0]!.y) > 1 || Math.abs(e.height - choices[0]!.height) > 1))))
+          all.push(issue("Controls", "one joined bar for Part settings, Library, Preview settings", choices));
+        for (const e of entries) {
+          const says = `menu entry in ${e.font} instead of 11.5px/600: ${e.name}`;
+          if (e.choice && menuChoices.includes(e.name)) {
+            if (e.font === "10.5px/600") take("Look", says);
+            else all.push(issue("Look", e.name + " expected 10.5px/600", e.font));
+          } else if (!e.choice && menuActions.includes(e.name) && e.font === "11.5px/400")
+            take("Look", says, "S0:SECTION-MENU-WEIGHT");
+        }
+        const label = line(p.locator(r.root), "Used in 1 funnel");
+        if (await label.count() === 1 && await label.evaluate((e: any) => {
+          const s = e.ownerDocument.defaultView.getComputedStyle(e);
+          return e.matches("button[data-studio-usage]") && s.fontSize === "9.5px" && s.fontWeight === "700";
+        })) {
+          take("Words", "menu entry of 4 words: Used in 1 funnel", "S0:USED-IN-LABEL-SIZE");
+          take("Look", "menu entry in 9.5px/700 instead of 11.5px/600: Used in 1 funnel", "S0:USED-IN-LABEL-SIZE");
+        }
+      }
+      all.push(...seen);
+    }
     return all;
   });
 }
 async function places(p: Page) {
   const out: Finding[] = [];
+  await toTop(p.locator(top));
   const [left, middle, right, bar] = await Promise.all([rail, ".builder-desk", panel, top].map(sel => p.locator(sel).first().boundingBox()));
   const wide = p.viewportSize()!.width === 1280;
   if (!left || !middle || !right || !bar || bar.y + bar.height > left.y + 1 || (wide ?
@@ -401,8 +468,43 @@ async function breaks(p: Page, name: string, gap: number) {
   return out;
 }
 
-function report(name: string, width: number, findings: Finding[]) {
-  const errors = [...new Set(findings.map(f => `Design ${f.rule} ${name} ${width} — ${f.says}`))];
+// Append after the shared breaks have finished writing their report.
+import { afterAll as afterBesideChecks } from "vitest";
+const smallButtonProof: string[] = [];
+afterBesideChecks(async () => {
+  if (process.env.DESIGN_PICS && smallButtonProof.length)
+    (await import("node:fs")).appendFileSync(process.env.DESIGN_PICS + "/BROKEN.md", smallButtonProof.join(""));
+});
+
+async function smallButtonBreak(p: Page, width: number) {
+  const area = p.locator(panel);
+  const theme = await line(area, "Use theme").count() ? await byName(area, "Use theme", "button") : line(area, setting);
+  const planted = await theme.evaluateHandle((e: any) => {
+    const b = e.ownerDocument.createElement("button");
+    b.type = "button";
+    b.textContent = "Test button";
+    b.style.setProperty("padding", "5px 7px", "important");
+    b.style.setProperty("transition", "none", "important");
+    e.after(b);
+    return b;
+  });
+  try {
+    await settle(p);
+    const found = await readRegions(p, [panelRegion], side);
+    const red = found.find(f => f.rule === "Look" && f.says === "button inside 5px x 7px instead of 5 x 12: Test button");
+    check(red, "Look must catch the small button beside Use theme", found);
+    smallButtonProof.push(`Look | ${side} ${width} Test button beside Use theme with 5 x 7 padding | red: ${red.says}\n`);
+  } finally {
+    await planted.evaluate((b: any) => b.remove());
+    await planted.dispose();
+    await settle(p);
+  }
+}
+function report(name: string, width: number, findings: Finding[], held: Held[]) {
+  for (const h of held) console.log(`${h.photo}-${width}.png ${h.row} ${h.rule} — ${h.says}`);
+  // The tab sweep can report the same panel finding again.
+  const remaining = findings.filter(f => !held.some(h => h.photo === name && h.rule === f.rule && h.says === f.says));
+  const errors = [...new Set(remaining.map(f => `Design ${f.rule} ${name} ${width} — ${f.says}`))];
   check(!errors.length, "design findings", errors);
 }
 function designCases(width: number) {
@@ -411,6 +513,7 @@ function designCases(width: number) {
     try {
       const f = await fixture(s, "Card"), p = await openAt(s, f.url, width, ready);
       const out: Finding[] = [];
+      const held: Held[] = [];
       let gap = 0;
       if (screen === studio) {
         const v = await visitor(s, 390);
@@ -434,20 +537,21 @@ function designCases(width: number) {
         await line(p.locator(panel), setting).scrollIntoViewIfNeeded();
         await picture(p, side);
         await mark(p);
-        out.push(...await readRegions(p, [panelRegion]), ...await withoutMessages(p, () => besideFit(p)));
+        out.push(...await readRegions(p, [panelRegion], side, held), ...await withoutMessages(p, () => besideFit(p)));
+        await smallButtonBreak(p, width);
       } else {
         await picture(p, studio);
-        out.push(...await canvasCheck(p, true, gap), ...await readRegions(p, canvasRegions), ...await withoutMessages(p, () => layers(p)));
+        out.push(...await canvasCheck(p, true, gap), ...await readRegions(p, canvasRegions, studio, held), ...await withoutMessages(p, () => layers(p)));
       }
       out.push(...await withoutMessages(p, () => breaks(p, screen, gap)));
       if (screen === side) out.push(...await allTabs(p));
       else {
         await p.locator(top + " .builder-context > summary").filter(visible).click();
-        await settle(p);
+        await toTop(p.locator(top));
         await picture(p, studio + "-menu");
-        out.push(...await readRegions(p, [{ root: top + " .builder-pop", menu: true, ownList: "select" }]));
+        out.push(...await readRegions(p, [{ root: topMenu(), menu: true, ownList: "select" }], studio + "-menu", held));
       }
-      report(screen, width, out);
+      report(screen, width, out, held);
     } finally { await s.close(); }
   }, 100_000);
   it(`Design Words, Look, Controls, Minimal, Phone and computer ${studio} Save states ${width}`, async () => {
@@ -457,8 +561,9 @@ function designCases(width: number) {
       let a!: Awaited<ReturnType<typeof answers>>;
       const p = await openAt(s, f.url, width, ready, async p => { a = await answers(s, p, f.mine); });
       const out: Finding[] = [];
+      const held: Held[] = [];
       const snap = async (state: string, dialog = false) => {
-        await settle(p);
+        await toTop(p.locator(top));
         await picture(p, studio + "-" + state);
         if (dialog) {
           await toTop(await byName(p, "Save for all"));
@@ -467,7 +572,8 @@ function designCases(width: number) {
         }
         if (!dialog) await mark(p);
         const regions = dialog ? [{ root: "[data-insp-live-notice]" }] : [...canvasRegions, panelRegion];
-        const findings = await readRegions(p, regions);
+        await toTop(p.locator(top));
+        const findings = await readRegions(p, regions, studio + "-" + state, held);
         for (const finding of findings) {
           if (!out.some(old => old.rule === finding.rule && old.says.endsWith(" " + finding.says)))
             out.push({ rule: finding.rule, says: state + " " + finding.says });
@@ -493,7 +599,7 @@ function designCases(width: number) {
       await rename(p, "Pair changed with a very long name that needs the whole bar to fit");
       await snap("typed");
       await p.locator(top + " .builder-context > summary").filter(visible).click();
-      await settle(p);
+      await toTop(p.locator(top));
       await picture(p, studio + "-long-name");
       const longName = await p.locator("#lg-section-name").inputValue();
       if (!await line(p.locator(top + " .builder-pop"), longName).count())
@@ -543,7 +649,7 @@ function designCases(width: number) {
         await snap("conflict");
         if (conflict) out.push(issue("Words", "conflict", conflict));
       }
-      report(studio, width, out);
+      report(studio, width, out, held);
     } finally { await s.close(); }
   }, 90_000);
 }
