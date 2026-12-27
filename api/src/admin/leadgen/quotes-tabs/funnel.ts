@@ -5610,8 +5610,6 @@ ${inspectorHost ? "    if (themeTableIsCurrent()) { takeThemeReply(detail); }\n 
     function notice(id, text) {
       // A lost connection, in the browsers' own words.
       text = text.replace(/Failed to fetch|Load failed|NetworkError when attempting to fetch resource[.]?/g, '${SAVE_TIMEOUT}');
-      // These stand beside their fields under Name (board-ab-editor.ts).
-      ['Enter a name.', 'Enter an activity.', 'Pick at least one vertical.'].forEach(function (line) { text = text.split(line).join('').trim(); });
       if (themeConflict) {
         text = themeConflict + (id === 'lg-quote-error' ? ' ' + text : '');
         id = 'lg-quote-error';
@@ -5634,6 +5632,8 @@ ${inspectorHost ? "    if (themeTableIsCurrent()) { takeThemeReply(detail); }\n 
         if (typedIn && !fields) names.push('the field you are typing in');
         if (names.length && text !== refusedTheme) text = 'Unsaved changes in ' + names.join(', ') + '. ' + text;
       }
+      // These stand beside their fields under Name (board-ab-editor.ts).
+      ['Enter a name.', 'Enter an activity.', 'Pick at least one vertical.'].forEach(function (line) { text = text.split(line).join('').trim(); });
       // Never a plain 'Saved.' while a panel with a Save of its own holds something: it is named.
       // A refused theme value stands alone.
       var open = text === refusedTheme ? [] : openPanels(), before = id === 'lg-quote-ok' ? text.replace(/^Saved[.] ?/, '') : text;

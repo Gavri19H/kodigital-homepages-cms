@@ -1476,7 +1476,7 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
 [data-builder] #lg-quote-editor [data-funnel-settings] .form-select{padding-right:22px;text-overflow:ellipsis}
 [data-builder] #lg-quote-editor #lg-auction-rules{display:inline-block;margin-top:6px;color:#2A5D93;font:600 11.5px/1.45 var(--a-font)}
 [data-builder] #lg-quote-editor #lg-auction-rules[hidden]{display:none}
-[data-builder] #lg-quote-editor [data-fs-fold]{margin:9px 0 0;padding:0;border:0;border-top:1px solid #EEF1F6;background:none}
+[data-builder] #lg-quote-editor [data-fs-fold]{overflow:visible;margin:9px 0 0;padding:0;border:0;border-top:1px solid #EEF1F6;background:none}
 [data-builder] #lg-quote-editor [data-fs-fold]>summary{display:flex;align-items:center;gap:6px;margin:4px -4px 0;padding:4px;color:var(--a-ink);font:600 11.5px/1.45 var(--a-font);list-style:none;cursor:pointer}
 [data-builder] #lg-quote-editor [data-fs-fold]>summary::-webkit-details-marker{display:none}
 [data-builder] #lg-quote-editor [data-fs-fold]>summary::before{content:none}
@@ -1498,7 +1498,7 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
 [data-builder] #lg-quote-editor [data-insp-entry=fn-board] [data-insp-tab="Name"] .lg-insp-control:has([data-ref-copy]){display:flex;align-items:center;gap:6px;margin:0;color:var(--a-faint)}
 [data-builder] #lg-quote-editor [data-insp-entry=fn-board] [data-insp-tab="Name"] .lg-insp-control:has([data-ref-copy])>.form-label{flex:none;margin:0;color:var(--a-faint);font-weight:400}
 [data-builder] #lg-quote-editor [data-insp-entry=fn-board] [data-insp-tab="Name"] .lg-insp-control:has([data-ref-copy])>[data-insp-widget-slot]{display:flex;flex:1;align-items:center;gap:6px;min-width:0}
-[data-builder] #lg-quote-editor [data-insp-entry=fn-board] [data-insp-tab="Name"] [data-ref-code]{flex:1;min-width:0;overflow:hidden;color:var(--a-faint);font:400 10.5px/1.45 var(--a-font);text-overflow:ellipsis;white-space:nowrap}
+[data-builder] #lg-quote-editor [data-insp-entry=fn-board] [data-insp-tab="Name"] input[data-ref-code]{flex:1;min-width:0;padding:0;border:0;border-radius:0;background:none;color:var(--a-faint);font:400 10.5px/1.45 var(--a-font);text-overflow:ellipsis;white-space:nowrap}
 [data-builder] #lg-quote-editor [data-insp-entry=fn-board] [data-insp-tab="Name"] [data-ref-copy]{flex:none;min-height:0;margin:0;padding:5px 12px;border:1px solid var(--a-line);border-radius:7px;background:#fff;color:var(--a-navy);font:600 11.5px/1.45 var(--a-font)}
 [data-builder] #lg-quote-editor [data-insp-entry=fn-board] [data-insp-tab="Name"] .lg-insp-toggle .form-label{min-width:0;overflow-wrap:anywhere}
 @media(max-width:900px){

@@ -75,7 +75,7 @@ export const SETTINGS_SCRIPT = String.raw`
     });
   }
   function fsEdited(ev) {
-    if (!fsettingsEl || !ev.target || !fsettingsEl.contains(ev.target)) { return; }
+    if (!fsettingsEl || !ev.target || !ev.target.closest || !ev.target.closest('[data-funnel-settings]')) { return; }
     fsMarks();
     if (!fsettings || !fsettings.writing) { fsSay(''); }
   }

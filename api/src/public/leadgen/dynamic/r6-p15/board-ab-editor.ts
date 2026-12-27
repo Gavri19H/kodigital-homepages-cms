@@ -324,9 +324,9 @@ inspector.widget('r6-p15-2', {
       slot.input = element(slot, 'input', 'Name'); slot.input.type = 'text'; slot.input.className = 'form-input'; refusalLine(slot); return;
     }
     if (path === 'public_id') {
-      slot.code = element(slot, 'span'); slot.code.setAttribute('data-ref-code', '');
+      slot.code = element(slot, 'input', 'Reference ID'); slot.code.type = 'text'; slot.code.readOnly = true; slot.code.setAttribute('data-ref-code', '');
       var copy = button(slot, 'Copy', function() {
-        navigator.clipboard.writeText(slot.code.textContent).then(function() { copy.textContent = 'Copied'; }, function() { window.getSelection().selectAllChildren(slot.code); });
+        navigator.clipboard.writeText(slot.code.value).then(function() { copy.textContent = 'Copied'; }, function() { slot.code.select(); });
         window.setTimeout(function() { copy.textContent = 'Copy'; }, 2000);
       });
       copy.setAttribute('data-ref-copy', ''); return;
@@ -369,7 +369,7 @@ inspector.widget('r6-p15-2', {
   populate: function(record, slot, ctx) {
     var path = ctx.config.path, value = record[path];
     if (path === 'quote_name') { slot.input.value = value; slot.nameless.hidden = true; slot.nameless.textContent = ''; }
-    else if (path === 'public_id') slot.code.textContent = value;
+    else if (path === 'public_id') slot.code.value = value;
     else if (path === 'activity') {
       slot.input.textContent = '';
       forEachUnique([value].concat(record.activities), function(item) { option(slot.input, item, item); });
