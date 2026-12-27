@@ -15,6 +15,7 @@
 // Bad input → 400 with the issue; an unknown saved theme, funnel, section or part → 404.
 import { withFunnelOwnValues } from "../../../public/leadgen/designs/theme";
 import { getThemeRecord } from "../../../public/leadgen/designs/theme-store";
+import { readEngineMarker } from "../../../public/leadgen/look/engine";
 import { affectedFunnels } from "../../../public/leadgen/look/engine-guard";
 import {
   CUSTOM_STYLING, CUSTOM_STYLING_MAX, LOOK_ROLES, effectiveLook, lookSources,
@@ -23,6 +24,7 @@ import {
 import { lookEntryOf } from "../../../public/leadgen/dynamic/r6-m02/looks";
 import { MAP_ROWS, rowsFor, type MapRow } from "../../../public/leadgen/look/map/index";
 import { cardsBehind, funnelReadRows } from "../../../public/leadgen/look/precedence";
+import { rowDestinations } from "../../../public/leadgen/look/binding-fields";
 import { rowFor } from "../../../public/leadgen/look/project";
 import { PART_ENTRIES, saveLooks } from "../../../public/leadgen/look/save";
 import { locatePart } from "../looks-copy/save-plan";
@@ -204,6 +206,34 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
     src = { ...grey, node: nodeLooks, old: { ...grey.old, part: partOld } };
     // draw-api §4: a part save sends the section revision it opened (the GET's ETag) as If-Match.
     current = { section: { ...section, revision: await sectionRevision(section) }, node: at.node, nodePath: at.nodePath };
+    // Only the Studio draft needs ownership information. Use the same resolved
+    // rows as the plan, including the Text kind and desktop destinations.
+    if (draft && entry && role && changes === undefined) {
+      // Legacy motion alone can activate the dynamic renderer. That does
+      // not migrate an unmarked funnel's original timing fields to looks.
+      if (funnel && !readEngineMarker(funnel.row.theme_json) && !Object.keys(nodeLooks ?? {}).length) {
+        reply["legacyTiming"] = true;
+      }
+      // A different role still owns its mapped originals. Keep that
+      // ownership when switching the picker, including companion keys.
+      reply["otherControls"] = partRows.flatMap(r => {
+        if (r.entry !== entry || r.kind !== "look" || r.role === role) return [];
+        const targets = rowDestinations(r);
+        return targets.length && targets.every(t => t.role === r.role)
+          ? [{ id: r.control, role: r.role, keys: targets.map(t => t.key) }] : [];
+      });
+      reply["controls"] = partRows.flatMap(r => {
+        if (r.entry !== entry) return [];
+        const targets = r.kind === "look" ? rowDestinations(r)
+          : (r.draws ?? []).map(key => ({ role: r.role, key }));
+        if (!targets.length || targets.some(t => t.role !== role)) return [];
+        const keys = [...new Set(targets.map(t => t.key))];
+        const choices = r.kind === "look" && r.look_kind !== "preset" && keys.length === 1
+          ? r.binding.valueMap.map(v => ({ label: v.option, value: r.options[String(v.stored)]?.[keys[0]!] ?? v.stored })) : [];
+        return [{ id: r.control, keys, choices, preset: r.look_kind === "preset",
+          compound: r.kind !== "look" || r.binding.kind !== "scalar" }];
+      });
+    }
     Object.assign(reply, { part: { partType, partIndex }, funnelId: funnel?.id ?? null });
   }
 

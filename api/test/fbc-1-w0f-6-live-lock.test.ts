@@ -1,3 +1,4 @@
+import { studioPatchReply } from "./helpers/studio-patch-reply";
 import { existsSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
@@ -97,7 +98,7 @@ async function openChoice(id: number, confirmSaveMigrationLoss = () => true) {
     "return { part: part, client: inspectorApi, editors: window.__LG_STUDIO_DYN__ && window.__LG_STUDIO_DYN__._groups };",
     "}());",
   ].join("\n"), {
-    document, fetch, window: {}, console: { error: vi.fn() },
+    document, fetch, URL, URLSearchParams, window: { addEventListener() {}, location: { href: "https://studio.test" + path.edit } }, reopenQuery: () => "", console: { error: vi.fn() },
     selectComponent() {}, deleteSelectedWithUndo() {}, afterModelChange() {}, computeIssues() {},
     confirmSaveMigrationLoss, renderSaveProblems() {}, renderZeroOffersWarning() {},
     renderDirtyIndicator() {}, historyReset() {}, loadOffers() {},
@@ -115,6 +116,14 @@ async function openChoice(id: number, confirmSaveMigrationLoss = () => true) {
   const field = panel.querySelector(`[data-insp-tab="Content"] [data-insp-control="${reportName}"]`)!;
   const input = field.querySelector("[data-insp-input]")!;
   expect(input.getAttribute("aria-label")).toBe("Name in reports");
+  // The choice panel reads destinations on selection. Check those GETs separately from Unlock and Save.
+  const usage = await admin.request(path.usage, {}, env(db));
+  const { usage: { variants } } = await usage.json() as { usage: { variants: { quote_public_id: string }[] } };
+  const quotes = [...new Set(variants.map(row => row.quote_public_id).filter(Boolean))];
+  const opening = [path.usage, ...quotes.map(id => "/api/admin/leadgen/dyn/screens?quote_id=" + encodeURIComponent(id))];
+  await vi.waitFor(() => expect(fetch.mock.calls.map(([url]) => url)).toEqual(opening));
+  expect(fetch.mock.calls.map(([, init]) => init?.method ?? "GET")).toEqual(opening.map(() => "GET"));
+  fetch.mockClear();
   function clickSave() {
     if (!save.disabled) clicks.dispatchEvent(new Event("click"));
     expect(listenerErrors).toEqual([]);
@@ -265,7 +274,7 @@ it("shows the control and reason for a blocked Save and collects its draft once 
   expect(JSON.stringify(part)).toBe(before);
   expect(columns.value).toBe("2");
 
-  fetch.mockResolvedValueOnce(Response.json({ problems: [{ message: "Review" }] }));
+  fetch.mockImplementationOnce(async (url, init) => studioPatchReply(url.split("/").pop()!, init!, [{ message: "Review" }]));
   clickSave();
   const slot = columns.closest("[data-insp-widget-slot]")!;
   expect(collect.mock.calls.filter(([, target]) => target === slot)).toHaveLength(2);

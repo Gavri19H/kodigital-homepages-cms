@@ -3,7 +3,7 @@ import {
   currencyDecimals, DEFAULT_OFFER_SETTINGS, FUNNEL_SOURCE_LABEL_NOTE, PURCHASE_FACTS, validateOfferDoc, type OfferDoc, type OfferLabel, type OfferProduct, type OfferSettings,
 } from "../../../../public/leadgen/dynamic/l8/model";
 import { listProductOffers } from "../../../../public/leadgen/dynamic/l8/store";
-import { apiJsonAll, type UiContext } from "../../ui";
+import { apiJsonAll, useInspectorV2, type UiContext } from "../../ui";
 import { renderVarPickerButton } from "../var-picker";
 import type { Choice, OfferControls } from "./ui-offers";
 
@@ -188,7 +188,8 @@ export async function renderPaymentSettings(c: UiContext, ui: OfferControls, doc
         ${ui.input("App API base URL", "app_api_base", payment?.app_api_base, 'type="url"')}
         ${ui.select("Fallback offer", "fallback_offer_id", fallbacks, fallback ?? "")}
         ${ui.select("PayPro delivery", "paypro_delivery", [["", "Provider default"], ["iframe", "Embedded checkout"], ["redirect", "Redirect to PayPro"]], paypro?.delivery ?? "")}
-        ${ui.input("Test user IDs (PayPro test mode)", "test_user_ids", payment?.test_user_ids?.join(", "), 'type="text" placeholder="Comma-separated IDs"')}
+        ${ui.input("Test user IDs (PayPro test mode)", "test_user_ids", payment?.test_user_ids?.join(", "), 'type="text" placeholder="Comma-separated IDs"')}${useInspectorV2(c) ? `
+        <p class="form-help">PayPro Test never charges real money. Only buyers whose user ID matches this list exactly, including case, can check out. A blank list blocks everyone. Test also requires a PayPro secret key and an offer that was not forced.</p>` : ""}
         ${ui.paymentText("PayPro page template", "paypro_page_template", paypro?.page_template, !paypro)}
         ${ui.paymentText("PayPro parent domain", "paypro_parent_domain", paypro?.parent_domain, !paypro)}
         ${ui.select("Payment value forecast", "payment_forecast", [["", "Use the offer forecast"], ["on", "On"], ["off", "Off"]], ltv ? (ltv.enabled ? "on" : "off") : "")}

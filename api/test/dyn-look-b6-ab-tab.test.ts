@@ -9,6 +9,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import admin from "../src/admin/router";
 import { makeKvStub } from "./helpers/leadgen-analytics-harness";
 import { addSite, createDb, env, hasSqlite, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { openPlace } from "./helpers/quote-tabs";
 
 const ORIGIN = "https://studio.test";
 type Obj = Record<string, any>;
@@ -130,7 +131,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     page.on("dialog", d => { asked.push(d.type()); void d.dismiss(); });
     if (by === "the list on the tab") await tab().locator("[data-ab-funnel]").selectOption({ label: "Lagoon funnel" });
     else {
-      await page.locator('.lg-qtab[data-tab="builder"]').click();
+      await openPlace(page, "builder");
       await page.locator(`[data-funnel-col][data-funnel-public-id="${second.public_id}"] [data-ab-badge]`).click();
     }
     await expect.poll(() => asked, { message: "the browser asks before the typed shares are lost" }).toEqual(["beforeunload"]);
@@ -138,8 +139,8 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     expect(page.url(), "the address").not.toContain(second.public_id);
     expect(await page.locator("[data-ab-funnel]").inputValue()).toBe(first.public_id);
     expect(await page.locator("[data-alloc-input]").first().inputValue(), "what was typed").toBe("70");
-    await page.locator('.lg-qtab[data-tab="templates"]').click();
-    expect(await page.locator("#lg-tpl-target-name").textContent()).toBe("Harbour funnel");
+    await openPlace(page, "templates");
+    expect(await page.locator("#lg-tpl-target-select option:checked").textContent()).toBe("Harbour funnel");
   }, 60_000);
 
   it("the page is closed after the first request of a change: the test still runs, with the new shares or the old", async () => {
@@ -505,8 +506,8 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
   }, 60_000);
 
   const templatesOf = async (name: string) => {
-    await page.locator('.lg-qtab[data-tab="templates"]').click();
-    await page.locator("#lg-tpl-target-name").getByText(name, { exact: true }).waitFor();
+    await openPlace(page, "templates");
+    await expect.poll(() => page.locator("#lg-tpl-target-select option:checked").textContent()).toBe(name);
   };
   const tagline = () => page.locator('.lg-qpanel[data-panel="templates"] [data-frame-key="header.tagline"]').first();
   const typeTagline = (words: string) => tagline().evaluate((el: any, v) => { el.value = v; for (const name of ["input", "change"]) el.dispatchEvent(new (globalThis as any).Event(name, { bubbles: true })); }, words);
@@ -520,7 +521,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await expect.poll(() => tagline().inputValue()).toBe("Lagoon words");
   };
   const ownBadge = async () => {
-    await page.locator('.lg-qtab[data-tab="builder"]').click();
+    await openPlace(page, "builder");
     await page.locator(`[data-funnel-col][data-funnel-public-id="${first.public_id}"] [data-ab-badge]`).click();
   };
 
@@ -534,6 +535,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await typeTagline("New harbour words");
     await page.locator("#lg-variant-save").click();
     await expect.poll(layouts).toEqual(["New harbour words", "Lagoon words"]);
+    await page.locator("#lg-quote-ok").getByText("Saved.").waitFor(); // until then the open funnel stays
     // Once more the same way: the second press works like the first.
     await page.locator("#lg-tpl-target-select").selectOption({ label: "Lagoon funnel" });
     await expect.poll(() => tagline().inputValue()).toBe("Lagoon words");
@@ -588,8 +590,9 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await tab().locator("[data-alloc-input]").nth(1).fill("30");
     await templatesOf("Harbour funnel");
     await page.locator("#lg-tpl-target-select").selectOption({ label: "Lagoon funnel" });
-    await page.locator("#lg-tpl-target-name").getByText("Lagoon funnel", { exact: true }).waitFor();
-    await page.waitForTimeout(1_000); // both answers about the other funnel are in
+    // With something unsaved the open funnel stays, and the page says why (S0-0560).
+    await expect.poll(() => page.locator("#lg-tpl-bar-error").innerText()).toBe("Save first, then pick another funnel.");
+    expect(await page.locator("#lg-tpl-target-select option:checked").textContent()).toBe("Harbour funnel");
     await page.locator("#lg-save-allocations").evaluate((el: any) => el.click()); // on the A/B tab, which would open the other funnel
     await expect.poll(() => shares(first)).toEqual([7000, 3000]);
     await page.locator("#lg-quote-ok").getByText("Allocations saved.", { exact: true }).waitFor();
@@ -615,13 +618,13 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await page.locator(`[data-funnel-col][data-funnel-public-id="${second.public_id}"] [data-template-picker]`).click();
     await page.locator("#lg-tpl-ab-btn").click();
     const dialog = page.locator("#lg-tpl-ab-dialog");
-    await dialog.getByText("The test starts at once: from then on 50 % of the visitors of Lagoon funnel get the new version.").waitFor();
+    await dialog.getByText("50 % see version B at once: Lagoon funnel").waitFor();
     expect(tests(second), "nothing runs before the press").toEqual([]);
     await dialog.locator("select").selectOption({ label: "Calm frame" });
     writes = [];
     const asked: string[] = [], loaded = page.waitForEvent("load");
     page.on("dialog", d => { asked.push(d.type()); void d.accept(); });
-    await dialog.getByRole("button", { name: "Start the A/B test" }).click();
+    await dialog.getByRole("button", { name: "Start the test" }).click();
     await loaded;
     expect(asked, "nothing is unsaved: the page opens again without a question").toEqual([]);
     expect(tests(second)).toEqual([["running", 1]]);
@@ -633,7 +636,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
   it("A/B templates that fails half way leaves no version and no running test", async () => {
     await calm();
     await board();
-    await page.locator('.lg-qtab[data-tab="templates"]').click();
+    await openPlace(page, "templates");
     await page.locator("#lg-tpl-ab-btn").click();
     await page.locator("#lg-tpl-ab-dialog select").selectOption({ label: "Calm frame" });
     db.prepare("CREATE TRIGGER b6_stop BEFORE INSERT ON leadgen_funnel_ab_tests BEGIN SELECT RAISE(ABORT, 'stopped by the test'); END").run();

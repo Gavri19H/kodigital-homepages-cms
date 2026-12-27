@@ -66,104 +66,14 @@ registerInspectorWidget({
     });
   }
 
-  function matchesConnector(row, kind) {
-    return row && (row.kind === 'web' ? row.preset || row.kind : row.kind) === kind;
-  }
-
-  function watchConnector(area, list, dialog, slot, ctx) {
-    var config = ctx.config;
-    var field = config.field;
-    var opening;
-    var original = area.get();
-    var edits = slot.offersEdits = new Map();
-    function shown(root) {
-      return JSON.stringify(Array.from(root.querySelectorAll(config.selector), function (input) {
-        return input.value;
-      }));
-    }
-    // The card handler has now built this connector's form. Done publishes the
-    // area before closing it. A fresh Name input identifies each opening of the shared dialog.
-    list.addEventListener('click', function (event) {
-      var button = event.target.closest('[data-l11-edit]');
-      if (!button) return;
-      var id = button.closest('[data-l11-card]').getAttribute('data-l11-card');
-      var row = area.get().connectors.find(function (item) { return item.id === id; });
-      opening = null;
-      if (!matchesConnector(row, config.connector)) return;
-      opening = { row: row, name: dialog.querySelector('[name="name"]'), shown: shown(dialog), plan: area.get().plan };
-      if (field === 'web.headers') {
-        var saved = slot.offersSaved.find(function (item) { return item.id === id; });
-        var headers = edits.get(id) || (saved || row).web.headers;
-        opening.headers = new Map();
-        dialog.querySelectorAll('[name="header_name"]').forEach(function (input, i) {
-          opening.headers.set(input, { shown: shown(input.closest('.card')), value: headers[i] });
-        });
-      }
-    });
-    area.changed(function (next) {
-      if (!opening || opening.name !== dialog.querySelector('[name="name"]') || opening.shown === shown(dialog)) return;
-      if (field === 'plan') {
-        if (opening.plan !== next.plan) appliedPlan(slot, ctx, opening.plan, next.plan);
-        return;
-      }
-      var id = opening.row.id;
-      var row = next.connectors.find(function (item) { return item.id === id; });
-      if (!row) return;
-      var value = readPath(row, field);
-      if (JSON.stringify(value) === JSON.stringify(readPath(opening.row, field))) return;
-      if (opening.headers) {
-        value = Array.from(dialog.querySelectorAll('[name="header_name"]'), function (input, i) {
-          var kept = opening.headers.get(input);
-          return kept && kept.value && kept.shown === shown(input.closest('.card')) ? kept.value : value[i];
-        });
-      }
-      var base = original.connectors.find(function (item) { return item.id === id; });
-      var stored = slot.offersSaved.find(function (item) { return item.id === id; });
-      // The original UI may display a saved regex as a list of email endings.
-      if (base && stored && JSON.stringify(readPath(base, field)) === JSON.stringify(value)) value = readPath(stored, field);
-      edits.set(id, value);
-      inspector.onInput(ctx.controlId);
-    });
-  }
-
-  function connectorButtons(record, slot, ctx) {
-    var host = slot.offersConnectors;
-    slot.textContent = '';
-    var rows = ctx.row === undefined ? record.connectors : [record.connectors[ctx.row]];
-    rows.filter(function (row) { return matchesConnector(row, ctx.config.connector); }).forEach(function (row) {
-      var button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'btn btn-secondary';
-      button.textContent = 'Edit ' + row.name;
-      button.addEventListener('click', function () {
-        // renderList replaces the cards after every committed change. Resolve the saved ID at click time.
-        var card = Array.from(host.list.querySelectorAll('[data-l11-card]')).find(function (item) {
-          return item.getAttribute('data-l11-card') === row.id;
-        });
-        if (!card) return;
-        card.querySelector('[data-l11-edit]').click();
-        var input = host.dialog.querySelector(ctx.config.selector);
-        if (input) input.focus();
-      });
-      slot.appendChild(button);
-    });
-    if (!slot.firstChild) slot.textContent = 'No matching connection selected.';
-  }
-
   inspector.widget('${WIDGET_ID}', {
     mount: function (slot, ctx) {
       var config = ctx.config || {};
       var area = window['${L11_AREA_GLOBAL}'];
       var block;
-      if (config.connector) {
-        var dialog = document.querySelector('dialog[data-l11-editor]');
-        var list = document.querySelector('[data-l11-list]');
-        if (area && list && dialog) {
-          slot.offersConnectors = { list: list, dialog: dialog };
-          if (config.field) watchConnector(area, list, dialog, slot, ctx);
-          return;
-        }
-      } else if (typeof config.selector === 'string' && config.selector) {
+      // The Connections list holds these settings itself (dynamic/l11/connector-rows.ts); its boxes are never moved out.
+      if (config.connector) return;
+      if (typeof config.selector === 'string' && config.selector) {
         block = document.querySelector(config.selector);
         if (block && config.container) block = block.closest(config.container);
       }
@@ -231,6 +141,8 @@ registerInspectorWidget({
           Object.keys(ctx.covered).forEach(function (id) { ctx.covered[id].hidden = true; });
         }
         if (block.hasAttribute('data-l11-cell')) {
+          // Moved out of the plan, it still belongs to it: the value picker offers "This moment" only there.
+          block.setAttribute('data-l11-plan', '');
           // Opening the dialog from the grid must also reveal its catalogue tab.
           var view = slot.closest('[data-insp-entry]');
           var grid = document.querySelector('[data-l11-grid]');
@@ -287,10 +199,6 @@ registerInspectorWidget({
       var valuePath = ctx && ctx.config && ctx.config.value;
       var picker = valuePath && slot.querySelector(ctx.config.selector);
       if (picker && record) picker.value = record[valuePath] == null ? '' : String(record[valuePath]);
-      if (slot.offersConnectors) {
-        if (!slot.offersSaved) slot.offersSaved = record.connectors;
-        connectorButtons(record, slot, ctx);
-      }
     },
     collect: function (record, slot, ctx) {
       var valuePath = ctx && ctx.config && ctx.config.value;
@@ -303,11 +211,6 @@ registerInspectorWidget({
             var fields = planEdits.cells.get(cell.key);
             if (fields) fields.forEach(function (value, path) { writePath(cell, path, value); });
           });
-        });
-      }
-      if (slot.offersEdits && slot.offersEdits.size) {
-        record.connectors.forEach(function (row) {
-          if (slot.offersEdits.has(row.id)) writePath(row, ctx.config.field, slot.offersEdits.get(row.id));
         });
       }
     }

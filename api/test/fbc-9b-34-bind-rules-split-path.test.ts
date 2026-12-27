@@ -44,7 +44,7 @@ it("accounts for every catalogue ID exactly once, including widget controls and 
   for (const reason of Object.values(spec.pendingReasons ?? {})) expect(reason).toMatch(/^NEEDS: \S/);
 });
 
-it("binds all 442 controls with zero pending, including the installed variant rule editor", () => {
+it("binds all 445 controls with zero pending, including the installed variant rule editor", () => {
   expect(spec.pending).toHaveLength(0);
   expect(bound).toEqual(allIds);
 });
@@ -488,8 +488,7 @@ describe.skipIf(!hasSqlite)("saved variant rule and product-offer split", () => 
     expect(await served("UT")).toBe("lgpo_third");
     const offer = get("rule-offer");
     offer.value = "lgpo_first";
-    // The mini DOM has no native select.options or selectedIndex.
-    Object.assign(offer, { options: offer.querySelectorAll("option"), selectedIndex: 0 });
+    expect(offer.querySelectorAll("option")[offer.selectedIndex]?.value).toBe("lgpo_first");
     const editor = get("rule-form");
     editor.querySelector('[data-l8-rule-action="include_only"]')!.click();
     const builder = get("r-cond-mount");

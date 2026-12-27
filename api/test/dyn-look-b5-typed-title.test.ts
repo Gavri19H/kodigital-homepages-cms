@@ -3,6 +3,7 @@
 //   Break    a line break typed into the title stays, in the editor and on the visitor's page.
 //   New      a title typed into a new section shows on the canvas and in the list before the big Save; typing answers keeps the panel.
 //   Unsaved  "Different here" on a part that is not saved yet says what to do, and never shows another part's values.
+import { waitForSectionSaved } from "./helpers/dyn-look-section-save";
 import { existsSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
@@ -208,7 +209,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     if (!await size.isVisible()) await here.locator('[data-look-tab-toggle="text"]').click();
     await size.fill("31");
     await size.blur();
-    const loaded = page.waitForEvent("load"); // a good Save loads the editor again
+    const loaded = waitForSectionSaved(page);
     await save();
     await expect.poll(texts, { message: "stored: the new one above with its own, the saved one below as it was" }).toEqual([["new", 31], ["saved", 23]]);
     await loaded;

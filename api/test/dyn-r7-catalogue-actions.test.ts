@@ -12,6 +12,7 @@ import { ACTION_LOOK_ENTRIES, PART_LOOK_TYPES, applyPartLooksToNode, lookEntryOf
 import { lookIssues } from "../src/public/leadgen/dynamic/r6-m02/routes";
 import { bindings, controls, get, parts, sample, type Data } from "./helpers/catalogue-edits";
 import { set } from "./helpers/catalogue-forms";
+import { matchMedia, MutationObserver } from "./helpers/compact-panel-dom";
 import { miniDocument } from "./helpers/mini-dom";
 import { openCatalogue } from "./helpers/catalogue-store";
 
@@ -31,14 +32,14 @@ it("runs the Studio placement buttons, resets both offsets, splits the row and r
     { live: false, sectionPublicId: section.public_id, quoteId: null });
   const document = miniDocument('<body>' + html + '<script id="lg-section-data" type="application/json">' +
     JSON.stringify(section) + '</script></body>');
-  const window: Data = { location: { search: "?inspector=2" }, addEventListener() {} };
+  const window: Data = { location: { search: "?inspector=2" }, addEventListener() {}, matchMedia };
   const makeCalls: string[] = [];
   const script = SECTION_STUDIO_SCRIPT.slice(0, SECTION_STUDIO_SCRIPT.indexOf("  // --- first paint"));
   const studio = runInNewContext(script + `
     historyReset();
     return { select: selectComponent, parts: state.content.components };
   }());`, {
-    window, document, URLSearchParams, setTimeout() {}, clearTimeout() {},
+    window, document, URLSearchParams, MutationObserver, setTimeout() {}, clearTimeout() {},
     fetch: async (url: string) => {
       if (!url.includes("/vehicles/makes/")) return new Promise(() => {});
       makeCalls.push(url);

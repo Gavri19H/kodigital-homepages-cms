@@ -88,15 +88,14 @@ async function declineCoaching(page: Page, request: APIRequestContext, fixtureKe
 for (const provider of ["paypro", "stripe"] as const) {
   for (const scheme of ["light", "dark"] as const) {
     test.describe(provider + " membership with a " + scheme + " theme", () => {
-      let seeded: Awaited<ReturnType<typeof seedCheckout>>;
-      test.beforeAll(async ({ request }) => { seeded = await seedCheckout(request, provider, scheme); });
       for (const width of [390, 1280]) {
         test.describe(width + "px", () => {
           test.use({ viewport: { width, height: width === 390 ? 844 : 800 }, colorScheme: scheme,
             userAgent: width === 390 ? IPHONE_UA : REAL_CHROME_UA });
           test("Add to my plan explains the failed charge and Skip continues", async ({ page, request }) => {
-            const { stripe, checkout, addon, done, journey, url } = seeded;
             expect((await request.post(L10_MOCK_BASE + "/__reset")).ok()).toBe(true);
+            // Reset rotates the buyer ID listed on the PayPro Test offer.
+            const { stripe, checkout, addon, done, journey, url } = await seedCheckout(request, provider, scheme);
             payments.expectStripeKey(stripe.stripeSecretKey);
             await installStripeStub(page, payments);
             await installPixelStubs(page);

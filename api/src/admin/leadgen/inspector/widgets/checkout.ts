@@ -444,6 +444,9 @@ const script = String.raw`
       return send(etag);
     });
   }
+  inspector.connectionsUrl = function () {
+    return '/admin/leadgen/quotes/' + encodeURIComponent(publicId) + '/edit#tab=dyn-connectors';
+  };
   var provider = { label: 'Funnel connections', why: openFromFunnel, read: read, write: write };
   // Studio wraps records() immediately after the engine script to track owner
   // labels and save the section first (ui-section-studio.ts:4643–4649, 4702).
@@ -499,7 +502,7 @@ const script = String.raw`
     if (!rows.length) {
       var line = append(slot, 'p');
       line.appendChild(document.createTextNode('No app account sign-up in '));
-      append(line, 'a', 'Funnel connections').setAttribute('href', '/admin/leadgen/quotes/' + encodeURIComponent(publicId) + '/edit#tab=dyn-connectors');
+      append(line, 'a', 'Funnel connections').setAttribute('href', inspector.connectionsUrl());
       line.appendChild(document.createTextNode(' yet'));
       return;
     }

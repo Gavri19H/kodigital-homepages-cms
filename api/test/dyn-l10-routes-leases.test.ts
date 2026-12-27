@@ -3,6 +3,7 @@ import { vaultPut } from "../src/leadgen/dyn-vault";
 import { getAttempt } from "../src/public/leadgen/dynamic/l10/server/store";
 import { DEFAULT_OFFER_SETTINGS } from "../src/public/leadgen/dynamic/l8/model";
 import { createProductOffer } from "../src/public/leadgen/dynamic/l8/store";
+import { mintOfferTicket } from "../src/public/leadgen/dynamic/l8/ticket";
 import { leadgenPublicRouter } from "../src/public/leadgen/runtime-routes";
 import { addSite, createDb, env as sqliteEnv } from "./helpers/x06-a2-sqlite";
 
@@ -26,11 +27,17 @@ it("a completed PayPro checkout blocks both payment routes after the original fi
       products: [{ name: "Four weeks", kind: "subscription", addon: false, regular_cents: 2400, app_plan_id: "100000000000000000000002",
         interval: { unit: "week", count: 4 }, provider_ref: provider === "stripe" ? "price_four" : "20001", labels: [] }],
       price_lists: [], codes: { from_link: false, items: [] }, settings: DEFAULT_OFFER_SETTINGS,
-      payment_settings: { identity: "app_account", app_api_base: account, plan_source: "offer" },
+      payment_settings: { identity: "app_account", app_api_base: account, plan_source: "offer",
+        ...(provider === "paypro" && { test_user_ids: ["member"] }) },
     });
     return { offer_id: saved.id!, product_id: saved.products[0]!.id! };
   }
-  const paypro = await offer("paypro");
+  const winner = await offer("paypro");
+  const now = Math.floor(Date.now() / 1000);
+  const ticket = await mintOfferTicket(env, {
+    o: winner.offer_id, q: quote, v: "visitor", pl: [], t: false, f: false, exp: now + 300,
+  }, now);
+  const paypro = { ...winner, ticket };
   const stripe = await offer("stripe");
   for (const slot of ["paypro_signing_key", "paypro_secret_key"]) {
     await vaultPut(env.DB, env, { kind: "product_offer", id: paypro.offer_id }, slot, "fixture-" + slot);

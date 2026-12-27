@@ -264,7 +264,7 @@ export const VALUES_WIDGET_SCRIPT = `
     function calcDirty() { return !calcEditor.hidden && initialCalc !== calcForm(); }
     function timerDirty() { return !timerEditor.hidden && initialTimer !== timerForm(); }
     function settingsChanged() {
-      return vars.settings && JSON.stringify(vars.settings) !== JSON.stringify(vars.data.settings);
+      return vars.settings && (vars.sameAsStored ? !vars.sameAsStored() : JSON.stringify(vars.settings) !== JSON.stringify(vars.data.settings));
     }
     function sync() {
       if (!vars.data || !save) return;
@@ -279,6 +279,7 @@ export const VALUES_WIDGET_SCRIPT = `
       nativeCalc.click();
       if (calcEditor.hidden && preserveWrapper && selectedCalc.tree.op === 'round') {
         selectedCalc.tree = Object.assign({}, previous, { args: selectedCalc.tree.args });
+        vars.markDirty(); // the tab's own Save looks at the settings again
       }
       return calcEditor.hidden;
     }
@@ -299,6 +300,7 @@ export const VALUES_WIDGET_SCRIPT = `
       else delete row.at_zero;
       if (atZero === 'go_screen') row.at_zero_screen = destination.value;
       else delete row.at_zero_screen;
+      vars.markDirty(); // the tab's own Save looks at the settings again
       selectedTimer = null;
       return true;
     }
@@ -323,6 +325,7 @@ export const VALUES_WIDGET_SCRIPT = `
       nativeSave.click();
     });
     save.textContent = 'Save values';
+    save.unsaved = function () { return !!waiting || calcDirty() || timerDirty() || !!settingsChanged(); }; // this button stands in the page now
     save.disabled = true;
     root.querySelector('[data-l1-new-timer]').addEventListener('click', function () { openTimer(null); });
     root.querySelector('[data-l1-new-calc]').addEventListener('click', function () { openCalc(null); });

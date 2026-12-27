@@ -7,9 +7,9 @@ import { miniDocument } from "./helpers/mini-dom";
 // S0 B2b r5 F4 · Top Save must acknowledge every 2xx, including an empty 204.
 // Edit one control at a time so a rejected frame cannot mask the theme result.
 describe.each([
-  { owner: "frame", name: "Templates layout", value: "bare" },
-  { owner: "theme", name: "Templates theme", value: "round" },
-])("Top Save · $owner", ({ owner, name, value }) => {
+  { owner: "frame", refused: "Unsaved changes in Templates layout. Try again.", value: "bare" },
+  { owner: "theme", refused: "Not saved. Press Save to try again.", value: "round" },
+])("Top Save · $owner", ({ owner, refused, value }) => {
   async function save(status: number) {
     const boot = {
       funnel_public_id: "example", selected_variant: "control", selected_variant_is_control: true,
@@ -60,6 +60,6 @@ describe.each([
   it("names the unsaved change without showing success after 503", async () => {
     const result = await save(503);
     expect(result.success).toBeNull();
-    expect(result.error).toContain("Unsaved changes in " + name + ".");
+    expect(result.error).toBe(refused);
   });
 });

@@ -59,7 +59,10 @@ export async function startBoth({ cars = false, scrollPreview = false } = {}) {
       ? await admin.request(url.pathname + url.search, { method: req.method(), headers: req.headers(), body: req.postData() ?? undefined }, { ...bindings, CACHE: await visits() }, ctx)
       : await leadgenPublicRouter.request(VISITOR + url.pathname + url.search, { headers: { Cookie: "ko_sid=test" } }, { ...bindings, CACHE: await visits(), EDGE_INNER: "1" }, ctx);
     await Promise.all(promises);
-    await route.fulfill({ status: res.status, contentType: res.headers.get("content-type") ?? "text/plain", body: Buffer.from(await res.arrayBuffer()) });
+    // Studio needs the returned ETag to confirm a PATCH and advance its revision.
+    const etag = res.headers.get("ETag");
+    await route.fulfill({ status: res.status, contentType: res.headers.get("content-type") ?? "text/plain",
+      ...(etag && { headers: { ETag: etag } }), body: Buffer.from(await res.arrayBuffer()) });
   });
   const page: Page = await context.newPage(), editor: Page = await context.newPage();
 

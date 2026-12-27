@@ -35,7 +35,7 @@ export async function connectionsPage(c: UiContext, scope: Scope): Promise<PageB
       WHERE o.public_id IN (SELECT offer FROM checkout) OR o.id IN (
         SELECT m.product_offer_id FROM leadgen_dyn_auction_members m JOIN leadgen_auctions a ON a.id=m.auction_id
         WHERE a.id=?3 OR a.public_id IN (SELECT auction FROM checkout))
-      ORDER BY o.name,o.id`).bind(scope.variant?.id ?? null,scope.quote.id,scope.variant?.auction_id ?? null).all<{id:string;name:string;mode:"test"|"live"}>();
+      ORDER BY ${inInspector(c) ? "o.public_id IN (SELECT offer FROM checkout WHERE offer IS NOT NULL) DESC," : ""}o.name,o.id`).bind(scope.variant?.id ?? null,scope.quote.id,scope.variant?.auction_id ?? null).all<{id:string;name:string;mode:"test"|"live"}>();
     const selected = allowed.find(o => o.id === c.req.query("product")) ?? allowed[0];
     const picker = select("Product offer","product",allowed.map(o => [o.id,o.name]),selected?.id ?? "","No product offer in this funnel");
     if (!selected) return {html:links + picker + "<p>Choose a product offer in this funnel’s Checkout or split first.</p>"};

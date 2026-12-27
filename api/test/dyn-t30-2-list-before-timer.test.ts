@@ -4,6 +4,7 @@ import type { Page } from "playwright";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { openCheckout, picked, picture, plan, seen, startRig, type Obj, type Rig } from "./helpers/dyn-t30-rig";
 import { saveSection } from "./helpers/dyn-look-section-save";
+import { openPlace } from "./helpers/quote-tabs";
 
 const COUPON = "FIXTURE_TIMER", THANKS = "Your plan is on its way.", OTHER_WORDS = "Pay and start";
 const B = plan(1, "Plan B", 4, 2499);
@@ -99,7 +100,7 @@ it("row 3: another text of the Checkout is changed and saved, and the list still
 it("row 4: with a timer of 10 minutes a new visitor sees $12.49 and the purchase carries the list's coupon", async () => {
   await listAlone();
   await editor.goto(`${rig.editor}/admin/leadgen/quotes/${quote.id}/edit`);
-  await editor.locator('[data-tab="dyn-variables"]').click();
+  await openPlace(editor, "dyn-variables");
   await editor.locator("[data-l1-new-timer]").click();
   await editor.getByLabel("Timer name").locator("visible=true").fill("Ten minutes");
   const starts = editor.getByLabel("Starts when").locator("visible=true");

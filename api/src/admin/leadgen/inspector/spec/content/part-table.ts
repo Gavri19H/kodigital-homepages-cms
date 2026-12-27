@@ -95,6 +95,32 @@ export const tableValueScript = String.raw`
         setMap(at, next);
       });
     }
+    if (panel.closest('[data-builder-studio]')) {
+      tools.hidden = true;
+      function decorateCells() {
+        rowSlot.querySelectorAll('li input').forEach(function (field) {
+          if (!find(field)) return;
+          field.studioFormat = function () {
+            var at = find(field);
+            if (!at) return false;
+            draw(at);
+            return focusFormat(list, field);
+          };
+          if (field.cellPicker) return;
+          var pick = document.createElement('button');
+          pick.type = 'button';
+          pick.textContent = '+ Variable';
+          picker(pick, field, ctx);
+          field.cellPicker = pick;
+          pick.addEventListener('click', function () { active(field); });
+          field.after(pick);
+        });
+      }
+      if (slot.cellObserver) slot.cellObserver.disconnect();
+      slot.cellObserver = new MutationObserver(decorateCells);
+      slot.cellObserver.observe(rowSlot, { childList:true, subtree:true });
+      decorateCells();
+    }
     var add = buttonPair(tools, function () {
       var at = current();
       if (at) { selected = at.field; putSpans(at.field, at.cell.spans); }

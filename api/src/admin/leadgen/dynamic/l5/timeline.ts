@@ -61,7 +61,7 @@ function timelineScript(builder: boolean): string {
 
   function schedulePart(node, index, container) {
     var dyn = (node.props && node.props.dyn) || {};
-    var motion = dyn.motion;
+    var motion = ${builder ? "window.__LG_INSPECTOR__ && window.__LG_INSPECTOR__.partMotion ? window.__LG_INSPECTOR__.partMotion(node) : dyn.motion" : "dyn.motion"};
     var part = {
       id: node.id || node.question_id || node.question_key || 'p' + index,
       enter: motion ? motion.enter || 'theme' : 'none',
@@ -91,8 +91,8 @@ function timelineScript(builder: boolean): string {
       if (typeof copy[i] !== 'string') { continue; }
       var text = copy[i].trim().replace(/\\s+/g, ' ');
       if (text) {
-        // Count a surrogate pair as one character.
-        return label + ' - ' + text.match(/^(?:[\\uD800-\\uDBFF][\\uDC00-\\uDFFF]|.){1,24}/)[0];
+        ${builder ? "return label + ' - ' + text;" : `// Count a surrogate pair as one character.
+        return label + ' - ' + text.match(/^(?:[\\uD800-\\uDBFF][\\uDC00-\\uDFFF]|.){1,24}/)[0];`}
       }
     }
     return label;
@@ -104,8 +104,8 @@ function timelineScript(builder: boolean): string {
     var host = root.querySelector('${builder ? "[data-timing-rows]" : "[data-l5-timeline]"}');${builder ? "\n    if (!host) { return; }" : ""}
     var parts = [], nodes = [], leafIndex = 0;
     walkTree(state.content.components, 1, function (item) {
-      var container = isContainerType(item.type) || isQuestionGroupType(item.type);
-      if (container && !(item.props && item.props.dyn)) { return; }
+      var container = isContainerType(item.type) || ${builder ? "(typeof isQuestionGroupType === 'function' ? isQuestionGroupType(item.type) : item.type === 'QuestionGrid')" : "isQuestionGroupType(item.type)"};
+      if (container && !(item.props && item.props.dyn)${builder ? " && !item.look" : ""}) { return; }
       parts.push(schedulePart(item, container ? 0 : leafIndex, container));
       if (!container) { leafIndex++; }
       nodes.push(item);
@@ -114,7 +114,7 @@ function timelineScript(builder: boolean): string {
     var labels = nodes.map(partLabel);
     // One edit fires both input and change. Keep the drawn rows when nothing
     // moved so a reader never holds rows that were just swapped out.
-    var key = JSON.stringify([rows, labels, nodes.indexOf(node)]);
+    var key = JSON.stringify([rows, labels, ${builder ? "nodes.map(function (part) { return part.question_id; }), " : ""}nodes.indexOf(node)]);
     if (drawn && drawn.key === key && host.firstChild === drawn.strip) { return; }
     var total = rows.reduce(function (end, row) {
       return row.end === null ? end : Math.max(end, Math.ceil(row.end));
@@ -125,7 +125,20 @@ function timelineScript(builder: boolean): string {
       if (nodes[index] === node) row.setAttribute('aria-current', 'true');
       if (state.content.components.indexOf(nodes[index]) === -1) row.setAttribute('data-timing-inside', '');
       var label = document.createElement('span');
-      label.textContent = labels[index];
+      if (nodes[index].question_id) row.setAttribute('data-timing-part', nodes[index].question_id);
+      label.title = label.textContent = labels[index];
+      label.tabIndex = 0;
+      label.setAttribute('role', 'button');
+      function pick() { window.__studio.openSection('Timing', nodes[index].question_id); }
+      row.addEventListener('click', function (event) {
+        if (!event.target.closest('[data-part-start],[data-timing-alert]')) pick();
+      });
+      label.addEventListener('keydown', function (event) {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        pick();
+        host.querySelector('[aria-current] [role=button]')?.focus();
+      });
       var range = document.createElement('span');
       range.textContent = timing.start === null ? 'On scroll' : timing.start + ' s to ' + timing.end + ' s';
       row.appendChild(label);
@@ -187,9 +200,12 @@ function timelineScript(builder: boolean): string {
       scale.appendChild(time);
     }
     strip.appendChild(scale);`}
-    host.textContent = '';
+${builder ? `    var editor = host.querySelector('[data-part-start]');
+    var current = strip.querySelector('[aria-current="true"]');
+    if (editor && current) current.appendChild(editor);
+` : ""}    host.textContent = '';
     host.appendChild(strip);
-    drawn = { key: key, strip: strip };
+${builder ? "    window.__LG_INSPECTOR__?.renderTimingErrors?.();\n" : ""}    drawn = { key: key, strip: strip };
   }
 
   function redraw() {

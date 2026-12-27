@@ -60,6 +60,7 @@ export interface LookShape {
   field_forms?: {
     /** Additional source-preserving values, keyed by key or role:key. The ordinary rule still applies. */
     part: Readonly<Record<string, LookSpec>>;
+    frame_markup?: Readonly<Record<string, readonly string[]>>;
     indexed_markup: readonly { path: string; scope: LookScope; role: RoleId; key: LookKey }[];
   };
   states: { names: readonly string[]; values: Readonly<Record<string, LookSpec>> };
@@ -358,6 +359,10 @@ export function lookValidator(shape: LookShape): {
         const hit = resolve(key);
         if (!hit) { add(path, `"${key}" is not a known look setting.`); continue; }
         const spec = lookSpecOn(hit.spec, role);
+        if (frameMarkup(role, hit.info.base, shape) && (where !== "funnel" || key !== hit.info.base)) {
+          add(path, `${hit.label} can only be set on the page frame.`);
+          continue;
+        }
         if (spec === null) {
           add(path, `${hit.label} is not offered on the ${words(role)}.`);
           continue;
@@ -408,6 +413,12 @@ export function lookSpecOn(spec: LookSpec, role: string): LookSpec | null {
   if (spec.enum_per_role === undefined) return spec;
   const values = Object.hasOwn(spec.enum_per_role, role) ? spec.enum_per_role[role] : undefined;
   return values === undefined ? null : { enum: values };
+}
+
+/** Scalar markup drawn only by the funnel's frame, even on a role also used by parts. */
+export function frameMarkup(role: string, key: string, shape: LookShape = LOOK_SHAPE): boolean {
+  const fields = shape.field_forms?.frame_markup;
+  return !!fields && Object.hasOwn(fields, role) && fields[role]!.includes(key);
 }
 
 const SHIPPED = lookValidator(LOOK_SHAPE);

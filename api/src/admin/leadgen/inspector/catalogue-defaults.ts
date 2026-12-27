@@ -61,6 +61,7 @@ export const SHOWN_WITH_NOTHING_STORED: Readonly<Record<ControlId, string | unde
   "part-bars-chart/animation/bars-grow": undefined,
   "part-bars-chart/style/bar-thickness": undefined,
   "part-beforeafter/style/shape": undefined,
+  "part-button/style/width": "Design default (up to 320 px when unpinned)",
   "part-date/animation/when-the-live-line-appears": undefined,
   "part-divider/style/line": undefined,
   "part-divider/style/line-width": undefined,
