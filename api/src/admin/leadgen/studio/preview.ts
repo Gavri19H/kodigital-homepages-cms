@@ -14,12 +14,6 @@ const canvasContentCss = "body{margin:0;overflow-wrap:anywhere}.lg-image-block{m
 // "Space above and below" also decides the edge of the neighbour, and only the visitor page's script does that. The canvas runs no
 // scripts, so the editor runs that very pack on the canvas's parts: one rule, no copy. Empty where a test mocks the packs away.
 const packSource = (name: "l3-place" | "l3-stick") => (LG_DYN_PACKS[name]?.js ?? "").replace(/<\/script/gi, "<\\/script");
-// The visitor's screen: a page is never shorter, so a bar stuck to the bottom stands at the end of the screen, not under the last part.
-const screenHeight = "body{min-height:844px}@media(min-width:768px){body{min-height:900px}}";
-
-// Around a picked field the editor puts its own frame. In the country picker's box it takes the field's place.
-const pickedPhoneCss = ".l1-phone-country>[data-selection-wrap]{flex:1;min-width:0}";
-
 export function previewThemeChoices(
   quotes: ReadonlyArray<{ public_id: string; quote_name?: string }>,
   funnelsByQuote: Readonly<Record<string, ReadonlyArray<{ public_id: string; funnel_name?: string }>>>,
@@ -78,20 +72,20 @@ export const module = {
   key: "preview",
   region: "top",
   // ⋯ and ▶ Preview in the top bar, and the read-only surface. The Studio page passes ⋯'s other entries.
-  html: (_ctx, menu?: { actions: string }) => `<details class="builder-menu builder-context">
+  html: (_ctx, menu?: { actions: string; archive: string }) => `<details class="builder-menu builder-context">
       <summary title="More actions">⋯</summary>
       <div class="builder-pop">
         ${menu?.actions ?? ""}
-        <label class="studio-chip-fit">Funnel <select class="studio-chip-fit" data-preview-in aria-label="Preview in a quote"></select></label>
+        <label class="studio-chip-fit">Funnel <select class="studio-chip-fit" data-preview-in aria-label="Preview in a funnel"></select></label>
         <label>Site branding <select data-preview-site data-frame-pick-site disabled></select></label>
         <label>Funnel version <select data-preview-version disabled></select></label>
-        <label><input type="checkbox" data-preview-frame title="Show funnel layout" checked> Page frame</label>
+        <label>Page frame<input type="checkbox" data-preview-frame title="Show funnel layout" checked></label>
         <div><button type="button" data-preview-refresh class="studio-chip-fit" title="Refresh preview">Refresh</button>
-        <button type="button" data-preview-open disabled class="studio-chip-fit" title="Open in a new tab">Open in a new tab</button></div>
+        <button type="button" data-preview-open disabled class="studio-chip-fit" title="New tab">New tab</button></div>
+        ${menu?.archive ?? ""}
       </div>
     </details>
-    <i class="studio-bar-break"></i>
-    <button type="button" class="studio-chip-fit" data-preview-show title="Preview">▶ Preview</button>
+    <button type="button" class="studio-chip-fit" data-preview-show title="Preview" aria-label="Preview">▶<span> Preview</span></button>
   <div class="studio-preview-controls"><span class="studio-chip-fit" data-preview-status role="status"></span>
     <button type="button" data-preview-retry hidden class="studio-chip-fit" title="Retry">Retry</button></div>
   <div hidden>
@@ -108,6 +102,7 @@ export const module = {
     .studio-root #lg-studio-canvas{overflow-x:clip;overflow-y:visible}
     .studio-root #lg-studio-canvas:not([hidden]){display:flow-root}
     .studio-root #lg-studio-canvas-frame{position:relative;left:50%;max-width:none;margin:0;transform:translateX(-50%);transform-origin:top center}
+    .studio-root #lg-studio-canvas-frame[data-canvas-frame-viewport="desktop"]{width:1280px!important}
     .studio-root #lg-studio-canvas-frame[data-canvas-frame-viewport="mobile"]{width:390px!important}
     .studio-root .studio-canvas-empty{position:static;text-align:center}
     .studio-preview-surface{position:relative;height:320px;overflow:clip}
@@ -204,6 +199,7 @@ export const module = {
       var Watch = function () { this.observe = this.disconnect = none; };
       var page = { __LG_DYN__: { register: function (lane, own) { hooks = own; } }, innerHeight: view.innerHeight, scrollX: 0, scrollY: 0,
         addEventListener: none, removeEventListener: none };
+      var model = studio.state && studio.state();
       (function walk(nodes) {
         (nodes || []).forEach(function (node) {
           var dyn = node.props && node.props.dyn, stick = dyn && dyn.stick;
@@ -217,7 +213,7 @@ export const module = {
           }
           walk(node.children);
         });
-      })(studio.state().content.components);
+      })(model && model.content && model.content.components);
       if (!hooks || !section) return;
       hooks.screenEnter(0, { section_public_id: '' }, section);
       doc.lgLeaveStuck = function () { hooks.screenLeave(0); };
@@ -255,6 +251,19 @@ export const module = {
       if (!frame || !frame.offsetWidth) return;
       var doc = frame.contentDocument;
       if (!doc || !doc.body) return;
+      // Keep the scrollable extent until the final scaled height is known.
+      // Otherwise forcing layout at the device minimum clamps the scroll
+      // position before the page has even been measured.
+      var host = frame === canvas ? surface : editor;
+      var previous = host.style.minHeight;
+      host.style.minHeight = host.offsetHeight + 'px';
+      try {
+        measureFrame(frame, doc);
+      } finally {
+        host.style.minHeight = previous;
+      }
+    }
+    function measureFrame(frame, doc) {
       var minimum = 320;
       if (frame === canvas) {
         // Measure from the device's CSS height. A 100vh theme root would
@@ -270,6 +279,13 @@ export const module = {
         var available = pane.clientWidth - parseFloat(padding.paddingLeft) - parseFloat(padding.paddingRight);
         editorScale = available > 0 ? Math.min(1, available / frame.offsetWidth) : 1;
         frame.style.transform = 'translateX(-50%) scale(' + editorScale + ')';
+        // The editor scrolls inside the device bezel. Convert its inner height
+        // back to page pixels, keeping the visitor viewport as a lower bound.
+        minimum = Math.max(viewport === 'mobile' ? 844 : 900,
+          Math.ceil((editor.parentNode.clientHeight || 0) / editorScale));
+        doc.body.style.minHeight = minimum + 'px';
+        // A viewport-sized theme must be able to shrink after a taller draft.
+        frame.style.height = minimum + 'px';
       }
       layoutPins(doc);
       spaceParts(doc);
@@ -285,6 +301,289 @@ export const module = {
         surface.style.height = Math.ceil(height * scale) + 'px';
       }
     }
+    // Work in the frame's own pixels. Only the scroll port is measured outside.
+    function trackCanvasNames(doc) {
+      var region = doc.getElementById('lg-studio-canvas-render');
+      var pane = editor.parentNode;
+      var hovered = null, entry = null, pending = false;
+      var names = '[data-container-chip],[data-canvas-name]';
+      var targets = '[data-question-id]';
+      var spare = [0, 1].map(function () {
+        var tag = doc.createElement('span');
+        tag.setAttribute('data-canvas-name', '');
+        tag.setAttribute('aria-hidden', 'true');
+        doc.body.appendChild(tag);
+        return tag;
+      });
+      function schedule() {
+        if (pending) return;
+        pending = true;
+        window.requestAnimationFrame(placeNames);
+      }
+      function point(part, event) {
+        if (part === hovered) return;
+        hovered = part;
+        // Anchor once on entry, so the chip is within reach and never follows the mouse.
+        entry = part && { left: event.clientX, top: event.clientY };
+        schedule();
+      }
+      function follow(event) {
+        if (event.pointerType === 'touch') return;
+        point(event.target.closest(targets), event);
+      }
+      doc.addEventListener('pointerover', follow, true);
+      doc.addEventListener('pointermove', follow, true);
+      doc.addEventListener('pointerout', function (event) { if (!event.relatedTarget) point(null); }, true);
+      editorFrame.addEventListener('pointerleave', function () { point(null); });
+      window.addEventListener('scroll', schedule, true);
+      window.addEventListener('resize', schedule);
+      doc.addEventListener('scroll', schedule, true);
+      doc.addEventListener('load', schedule, true);
+      doc.addEventListener('error', schedule, true);
+      if (doc.fonts) doc.fonts.addEventListener('loadingdone', schedule);
+      if (window.ResizeObserver) {
+        var sizes = new ResizeObserver(schedule);
+        sizes.observe(pane);
+        sizes.observe(editorFrame);
+        sizes.observe(region);
+      }
+      // A selection can replace just the chrome, or only toggle the selected class.
+      // Wrapping the control breaks adjacent label selectors and changes the
+      // visitor's flex/grid items. Keep the generated handles and their listeners,
+      // but return the part to its exact slot before the browser paints.
+      function liftSelection() {
+        // The shared decoration pass builds these for the classic editor.
+        // Remove answer and question rows before measuring the full editor's frame.
+        region.querySelectorAll('[data-add-ghost-row]:has([data-choice-ghost],[data-question-ghost])').forEach(function (row) { row.remove(); });
+        var part = region.querySelector('[data-selection-wrap] > [data-question-id]');
+        if (!part) return;
+        var layer = part.parentNode;
+        var origin = layer.getBoundingClientRect(), box = part.getBoundingClientRect();
+        layer.studioTarget = part;
+        layer.parentNode.insertBefore(part, layer);
+        layer.style.cssText = 'position:fixed;pointer-events:none;z-index:10;margin:0;padding:0;border:0';
+        region.appendChild(layer);
+        // Handles were measured relative to the old wrapper. Express their
+        // centres relative to the part so resizing the pane keeps them aligned.
+        layer.querySelectorAll('span[data-selection-chrome]').forEach(function (handle) {
+          function edge(px, offset, size) {
+            return size ? Math.round(2 * (parseFloat(px) + 5.5 - offset) / size) / 2 : 0;
+          }
+          handle.studioX = edge(handle.style.left, box.left - origin.left, box.width);
+          handle.studioY = edge(handle.style.top, box.top - origin.top, box.height);
+        });
+        alignSelection([]);
+      }
+      function alignSelection(obstacles) {
+        var layer = region.querySelector('[data-selection-wrap]');
+        if (!layer || !layer.studioTarget) return;
+        var rect = layer.studioTarget.getBoundingClientRect();
+        var width = doc.documentElement.clientWidth, height = doc.documentElement.clientHeight;
+        var x = Math.max(2, rect.left - 4), y = Math.max(2, rect.top - 4);
+        var endX = Math.min(width - 2, rect.right + 4), endY = Math.min(height - 2, rect.bottom + 4);
+        var w = endX - x, h = endY - y;
+        layer.style.left = x + 'px';
+        layer.style.top = y + 'px';
+        layer.style.width = w + 'px';
+        layer.style.height = h + 'px';
+        var outline = layer.firstElementChild;
+        outline.style.cssText = 'position:absolute;inset:-1px;border:2px solid #1B3A5C;border-radius:6px;pointer-events:none';
+        // Break the line where a neighbour or a choice remove button crosses it.
+        var cut = ['0 0','100% 0','100% 100%','0 100%','0 0'];
+        obstacles.forEach(function (r) {
+          if (r.right < x-1 || r.left > endX+1 || r.bottom < y-1 || r.top > endY+1 ||
+              (r.left > x+1 && r.right < endX-1 && r.top > y+1 && r.bottom < endY-1)) return;
+          var l = Math.max(0, r.left-x), t = Math.max(0, r.top-y);
+          var b = Math.min(h+2, r.bottom-y+2), e = Math.min(w+2, r.right-x+2);
+          function point(a, b) { return a + 'px ' + b + 'px'; }
+          cut.push(point(l,t), point(e,t), point(e,b), point(l,b), point(l,t), '0 0');
+        });
+        outline.style.clipPath = cut.length > 5 ? 'polygon(evenodd,' + cut.join(',') + ')' : '';
+        // Slide along the same edge if a corner is occupied. Keep the original
+        // handle nodes, resize axes and mouse listeners.
+        layer.querySelectorAll('span[data-selection-chrome]').forEach(function (handle) {
+          var fx = handle.studioX, fy = handle.studioY;
+          handle.hidden = true;
+          if (rect.height < 24 && fy === 0.5) return;
+          var cx = x + w*fx, cy = y + h*fy;
+          var radius = cx < 4 || cy < 4 || cx > width-4 || cy > height-4 ? 2 : 4;
+          function tryAt(a, b) {
+            if (a < radius || b < radius || a > width-radius || b > height-radius) return false;
+            if (obstacles.some(function (r) {
+              return r.right > a-radius && r.left < a+radius && r.bottom > b-radius && r.top < b+radius;
+            })) return false;
+            handle.style.left = (a-x-radius) + 'px';
+            handle.style.top = (b-y-radius) + 'px';
+            handle.style.width = handle.style.height = (2*radius) + 'px';
+            handle.hidden = false;
+            obstacles.push(handle.getBoundingClientRect());
+            return true;
+          }
+          for (var d = 0; d <= Math.max(w,h)/2; d++) {
+            if (fy !== 0.5 && d <= w/2 && ((fx !== 1 && tryAt(cx+d,cy)) || (fx !== 0 && tryAt(cx-d,cy)))) return;
+            if (fx !== 0.5 && d <= h/2 && ((fy !== 1 && tryAt(cx,cy+d)) || (fy !== 0 && tryAt(cx,cy-d)))) return;
+          }
+        });
+      }
+      // Subsequent selections must leave flow before the island measures frame height.
+      region.studioLiftSelection = liftSelection;
+      liftSelection();
+      if (window.MutationObserver) new MutationObserver(schedule).observe(region, {
+        subtree: true, childList: true, characterData: true, attributeFilter: ['class']
+      });
+      function placeNames() {
+        pending = false;
+        if (editorFrame.contentDocument !== doc || editor.hidden) return;
+        var frame = editorFrame.getBoundingClientRect(), port = pane.getBoundingClientRect();
+        var scale = frame.width / editorFrame.offsetWidth;
+        if (!scale) return;
+        var x = port.left + pane.clientLeft, y = port.top + pane.clientTop;
+        var left = Math.max(0, (Math.max(0, x) - frame.left) / scale) + 3;
+        var paneTop = Math.max(0, (Math.max(0, y) - frame.top) / scale);
+        var top = paneTop + 3;
+        var right = Math.min(frame.width, Math.min(window.innerWidth, x + pane.clientWidth) - frame.left) / scale - 3;
+        var bottom = Math.min(frame.height, Math.min(window.innerHeight, y + pane.clientHeight) - frame.top) / scale - 3;
+        var selected = region.querySelector('.studio-selected-node[data-question-id]');
+        if (selected && selected.getAttribute('data-question-id') === addedPart) {
+          addedPart = null;
+          var box = selected.getBoundingClientRect();
+          var start = frame.top + scale * box.top - y, end = frame.top + scale * box.bottom - y;
+          if (start < 0 || end > pane.clientHeight) {
+            pane.scrollTop += start - Math.max(0, (pane.clientHeight - scale * box.height) / 2);
+            schedule();
+            return;
+          }
+        }
+        // Wraps hold the outline, text tag, optional Custom badge and resize handles.
+        var labels = [];
+        region.querySelectorAll('[data-selection-wrap] > div[data-selection-chrome]').forEach(function (tag) {
+          if (tag.firstChild && tag.firstChild.nodeType === 3 && tag.textContent.trim()) {
+            tag.setAttribute('data-canvas-name', '');
+            labels.push(tag);
+          }
+        });
+        doc.querySelectorAll(names).forEach(function (tag) { tag.removeAttribute('data-name-visible'); });
+        if (hovered && !region.contains(hovered)) {
+          hovered = region.querySelector('[data-question-id]:hover:not(:has([data-question-id]:hover))');
+          entry = null;
+        }
+        if ((!selected && !hovered) || right <= left || bottom <= top) return;
+        var blocked = [];
+        function protect(r) {
+          if (r.width && r.height && r.right > left && r.left < right && r.bottom > top && r.top < bottom) blocked.push(r);
+        }
+        var walker = doc.createTreeWalker(region, 4), range = doc.createRange(), text;
+        while ((text = walker.nextNode())) {
+          if (!text.data.trim() || text.parentElement.closest(names + ',script,style,[data-choice-x]')) continue;
+          range.selectNodeContents(text);
+          // Ignore leading above letters, but protect descenders to the bottom.
+          // Keep controls and pictures at their full size.
+          Array.prototype.forEach.call(range.getClientRects(), function (r) {
+            if (r.height > 3) protect({ left: r.left, right: r.right, width: r.width,
+              top: r.top + 3, bottom: r.bottom, height: r.height - 3 });
+          });
+        }
+        region.querySelectorAll('img,svg,canvas,video,audio,iframe,input,textarea,select,button,a,summary,[role=button],[role=img],[role=switch],[contenteditable=true],[data-lg-choice],[data-choice-x],[data-resize-handle],.studio-resize-handle').forEach(function (el) {
+          if (!el.closest(names)) protect(el.getBoundingClientRect());
+        });
+        var grip = doc.querySelector('[data-m04-height-handle]');
+        if (grip) protect(grip.getBoundingClientRect());
+        alignSelection(blocked);
+        // Each free rectangle can slide up to the edge of an obstacle or the pane.
+        // At each such height, scan the horizontal gaps nearest the part first.
+        function place(tag, anchor, near, picked, optional) {
+          tag.style.left = tag.style.top = '0px';
+          var box = tag.getBoundingClientRect(), w = box.width, h = box.height;
+          if (!w || !h || w > right - left || h > bottom - top) return;
+          function show(x, y) {
+            tag.style.left = (x - box.left) + 'px';
+            tag.style.top = (y - box.top) + 'px';
+            tag.setAttribute('data-name-visible', '');
+            protect(tag.getBoundingClientRect());
+          }
+          if (picked) {
+            // Outside corners in reading order, then the upper left of the frame.
+            var pad = Math.min(6, Math.max(0, (anchor.width - w) / 2));
+            var first = Math.max(left, Math.min(right - w, anchor.left + pad));
+            var last = Math.max(left, Math.min(right - w, anchor.right - w - pad));
+            function corner(x, y) {
+              if (y < top || y + h > bottom || blocked.some(function (r) {
+                return Math.min(r.right, x + w) - Math.max(r.left, x) >= 1 &&
+                  Math.min(r.bottom, y + h) - Math.max(r.top, y) >= 1;
+              })) return false;
+              show(x, y);
+              return true;
+            }
+            if (corner(first, anchor.top - h) || corner(last, anchor.top - h) ||
+                corner(first, anchor.bottom) || corner(last, anchor.bottom)) return;
+            if (!optional && anchor.top >= paneTop && anchor.top <= bottom) {
+              show(first, Math.max(paneTop, anchor.top - h));
+            }
+            return;
+          }
+          var ideal = Math.max(top, Math.min(bottom - h, near ? near.top - h / 2 : anchor.top - h - 2));
+          var preferred = near ? near.left + 2 : anchor.left;
+          var rows = [ideal, top, bottom - h];
+          blocked.sort(function (a, b) { return a.left - b.left; });
+          blocked.forEach(function (r) { rows.push(r.top - h - 1, r.bottom + 1); });
+          rows.sort(function (a, b) { return Math.abs(a - ideal) - Math.abs(b - ideal); });
+          for (var i = 0; i < rows.length; i++) {
+            var row = rows[i];
+            if (row < top || row + h > bottom) continue;
+            var start = left, best = null;
+            function gap(end) {
+              if (end - start < w) return;
+              var at = Math.max(start, Math.min(end - w, preferred));
+              if (best === null || Math.abs(at - preferred) < Math.abs(best - preferred)) best = at;
+            }
+            blocked.forEach(function (r) {
+              if (r.bottom + 1 <= row || r.top - 1 >= row + h) return;
+              gap(r.left - 1);
+              start = Math.max(start, r.right + 1);
+            });
+            gap(right);
+            if (best === null) continue;
+            show(best, row);
+            return;
+          }
+        }
+        function namePart(part, index) {
+          if (!part) return;
+          var anchor = part.getBoundingClientRect();
+          var picked = part === selected;
+          // An empty text part still has a selectable frame and resize handles.
+          if (!anchor.width || (!picked && !anchor.height)) return;
+          if (picked) {
+            var wrap = region.querySelector('[data-selection-wrap]');
+            if (wrap && wrap.studioTarget) anchor = wrap.getBoundingClientRect();
+          }
+          if (picked && labels.length) {
+            // The wrap emits the name first. Reserve its rectangle before
+            // trying the optional size badge, which has no fallback corner.
+            place(labels[0], anchor, null, true);
+            if (labels[1]) place(labels[1], anchor, null, true, true);
+            return;
+          }
+          var chip = part.querySelector(':scope > [data-container-chip]');
+          var tag = chip || spare[index];
+          var id = part.getAttribute('data-question-id');
+          var row = Array.prototype.find.call(document.querySelectorAll('[data-outline-qid]'), function (el) {
+            return el.getAttribute('data-outline-qid') === id;
+          });
+          var kind = row && row.querySelector('[data-outline-row] > b');
+          tag.setAttribute('aria-label', kind ? kind.textContent : chip ? chip.getAttribute('aria-label') : 'Part');
+          place(tag, anchor, chip && index === 1 && entry, picked);
+        }
+        namePart(selected, 0);
+        if (hovered !== selected) namePart(hovered, 1);
+      }
+      schedule();
+    }
+    var addedPart;
+    studio.showAddedPart = function (id) {
+      addedPart = id;
+      if (studio.flushCanvas) studio.flushCanvas();
+    };
     function fitEditorDocument() {
       var doc = editorFrame.contentDocument;
       if (!doc || !doc.head || !doc.getElementById('lg-studio-canvas-render') || doc.getElementById('studio-canvas-fit')) return;
@@ -292,16 +591,29 @@ export const module = {
       // The island replaces the render region on edit. Rules in the head
       // survive that repaint and let its own height measurement shrink too.
       style.setAttribute('id', 'studio-canvas-fit');
-      style.textContent = ${JSON.stringify(canvasContentCss + screenHeight + phoneCountryCss + pickedPhoneCss)} +
-        '#lg-studio-canvas-render{margin:0 auto}#lg-studio-canvas-render>.lg-preview{min-height:320px}' +
+      style.textContent = ${JSON.stringify(canvasContentCss + phoneCountryCss)} +
+        '#lg-studio-canvas-render{margin:0 auto}' +
         // The canvas's own drawing makes a stuck part sticky, in a sheet it writes again with every drawing. The page's script decides here.
         '[data-lg-stick-fixed][data-lg-stick-fixed]{position:fixed!important}' +
         // A pinned Continue gets no script here. On the page that script lifts its screen over the footer (l3/client/stick.ts).
         '.lg-frame-slot.lg-frame-slot:has([data-lg-pin="bottom"]){z-index:2}';
+      style.textContent +=
+        '[data-canvas-name],.studio-canvas-render .studio-container-chip{position:fixed!important;visibility:hidden;opacity:0!important;pointer-events:none!important;z-index:1000;max-width:calc(100vw - 12px);width:max-content;box-sizing:border-box;white-space:normal!important;overflow-wrap:anywhere;left:0;top:0;background:#1B3A5C;color:white;font:600 11px/15px Inter,sans-serif;border-radius:6px;padding:3px 5px}' +
+        '.studio-canvas-render:has([data-selection-wrap]) .studio-selected-node{outline:none}' +
+        '.studio-canvas-render .studio-choice-selected{outline-color:var(--a-navy,#1B3A5C)!important}' +
+        'body>[data-canvas-name]::after{content:attr(aria-label)}' +
+        '[data-name-visible],.studio-canvas-render .studio-container-chip[data-name-visible]{visibility:visible;opacity:1!important}' +
+        '.studio-canvas-render [data-name-visible]:is([data-container-chip],[data-move-handle]){pointer-events:auto!important}';
       doc.head.appendChild(style);
+      if (window.requestAnimationFrame && window.addEventListener) trackCanvasNames(doc);
       if (window.MutationObserver) {
-        new window.MutationObserver(function () {
-          if (!editor.hidden) { editImages(doc); layoutPins(doc); spaceParts(doc); stickParts(doc); }
+        new window.MutationObserver(function (records) {
+          // Moving only the overlay must not restart the page's layout scripts.
+          if (records && records.every(function (record) {
+            return record.addedNodes.length + record.removedNodes.length === 1 &&
+              (record.addedNodes[0] || record.removedNodes[0]).studioTarget;
+          })) return;
+          if (!editor.hidden) { editImages(doc); fitFrame(editorFrame); }
         }).observe(doc.getElementById('lg-studio-canvas-render'), { childList: true });
       }
       if (doc.fonts) doc.fonts.addEventListener('loadingdone', fitCanvas);
@@ -309,17 +621,12 @@ export const module = {
     }
     if (editorFrame) {
       fitEditorDocument();
+      editorFrame.studioFit = function () { fitFrame(editorFrame); };
       editorFrame.addEventListener('load', fitEditorDocument);
     }
     if (window.ResizeObserver) {
-      var lastPaneWidth;
-      new window.ResizeObserver(function (entries) {
-        var width = entries[0].contentRect.width;
-        if (width !== lastPaneWidth) {
-          lastPaneWidth = width;
-          window.requestAnimationFrame(fitCanvas);
-        }
-      }).observe(surface.parentNode);
+      // A height-only resize changes the visible page even at the same scale.
+      new window.ResizeObserver(fitCanvas).observe(surface.parentNode);
       if (editorFrame) new window.ResizeObserver(closeEditorGap).observe(editorFrame);
     }
     function showScreen() {
@@ -514,10 +821,12 @@ export const module = {
     }
     function refresh(delay) {
       var version = ++renderVersion;
-      clearTimeout(timer);
+      if (typeof clearTimeout === 'function') clearTimeout(timer);
       open.disabled = true;
       if (!delay) canvas.style.visibility = 'hidden';
-      if (ready) timer = setTimeout(function () { draw(version); }, delay);
+      if (!ready) return;
+      if (typeof setTimeout === 'function') timer = setTimeout(function () { draw(version); }, delay);
+      else draw(version);
     }
     function loadCatalogue() {
       var catalogue = { quotes: [], groups: Object.create(null), incomplete: false };

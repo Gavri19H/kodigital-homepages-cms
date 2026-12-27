@@ -64,8 +64,8 @@ describe("1280px", () => {
   it("T119 case 11 an older funnel in the way: the sentence with its button under Save, nothing of it in the list", T, async () => {
     w = await startWorld(1280, { older: true, live: true }); await w.open("One"); await exactTitle(w, "31"); await w.page.locator("#lg-section-save").click(); await w.page.waitForTimeout(1500);
     const all = w.page.locator("[data-insp-save-all]"); if (await all.isVisible().catch(() => false)) await all.click(); await w.page.waitForTimeout(2500);
-    const under = async () => js<string[]>(w.page, `(() => { const E = T119.q("body *").filter(e => !e.closest("[data-t119=menu]") && /older engine|older version|newer engine/i.test(T119.own(e))); if (E.length !== 1) return [E.length + " sentences about the older engine: " + E.map(T119.own).join(" | ")]; let p = E[0]; for (let i = 0; i < 3 && !T119.q("button, a", p).length; i++) p = p.parentElement; return T119.q("button, a", p).length ? [] : ["no button beside it"]; })()`);
-    await promise(w, "T119 case 11", "the full sentence and its button under Save", under, "said twice", `T119.twin(T119.q("body *").find(e => /older engine|older version|newer engine/i.test(T119.own(e))))`);
+    const under = async () => js<string[]>(w.page, `(() => { const E = T119.q("body *").filter(e => !e.closest("[data-t119=menu]") && T119.own(e).includes(${j(LINE.older)})); if (E.length !== 1) return [E.length + " sentences about the older engine: " + E.map(T119.own).join(" | ")]; let p = E[0]; for (let i = 0; i < 3 && !T119.q("button, a", p).length; i++) p = p.parentElement; return T119.q("button, a", p).length ? [] : ["no button beside it"]; })()`);
+    await promise(w, "T119 case 11", "the full sentence and its button under Save", under, "said twice", `T119.twin(T119.q("body *").find(e => T119.own(e).includes(${j(LINE.older)})))`);
     await openMenu(w); await promise(w, "T119 case 11", "not in the list", async () => (await words()).filter(x => /older engine|not saved/i.test(x)).map(x => "in the list: " + x), "a row of it", inList(LINE.older));
   });
 

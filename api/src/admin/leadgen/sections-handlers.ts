@@ -1081,26 +1081,44 @@ async function prepareSave(
 // POST /sections — create (§12.1)
 // ---------------------------------------------------------------------------
 
-async function prepareSectionCreate(c: AdminContext) {
+async function existingCreation(c: AdminContext, publicId: string) {
+  const stored = await resolveSectionRow(c.env.DB, publicId);
+  if (!stored) return null;
+  c.header("ETag", await sectionRevision(sectionRowToApi(stored)));
+  return c.json(await sectionDetailJson(c.env.DB, stored), 200);
+}
+
+async function prepareSectionCreate(c: AdminContext, replay = false) {
   const body = await readJsonBody(c);
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
+
+  const publicId = body.public_id;
+  if (publicId !== undefined) {
+    if (typeof publicId !== "string" || !isPublicId("section", publicId) || publicId[4]! > "7") {
+      return c.json({ error: "Invalid section public id" }, 400);
+    }
+    if (replay) {
+      const response = await existingCreation(c, publicId);
+      if (response) return response;
+    }
+  }
 
   const prepared = await prepareSave(c, body);
   if ("errors" in prepared) return c.json({ error: "Validation failed", fields: prepared.errors }, 400);
   const { refused } = await missingDestinations(c.env.DB, prepared.value.content);
   if (Object.keys(refused).length) return c.json({ error: "Validation failed", fields: refused }, 400);
-  return prepared;
+  return { ...prepared, publicId };
 }
 
 export async function createSectionHandler(c: AdminContext): Promise<Response> {
-  const prepared = await prepareSectionCreate(c);
+  const prepared = await prepareSectionCreate(c, true);
   if (prepared instanceof Response) return prepared;
   const { value, parsed, offerSchemas } = prepared;
   const rebuild = rebuildDerivedIndexes({
     content: value.content, answerMaps: parsed.edges, offerSchemas, selectedOfferIds: parsed.selectedOfferIds,
   });
 
-  const publicId = mintPublicId("section");
+  const publicId = prepared.publicId ?? mintPublicId("section");
   const statements: D1PreparedStatement[] = [
     c.env.DB.prepare(
       `INSERT INTO leadgen_sections
@@ -1127,7 +1145,17 @@ export async function createSectionHandler(c: AdminContext): Promise<Response> {
     ...rebuild.answerMaps.flatMap(row => answerMapWrites(c.env.DB, { publicId }, row)),
     ...dynamicSectionWrites(c.env.DB, publicId, value),
   ];
-  await c.env.DB.batch(statements);
+  try {
+    // The unique section insert leads the atomic batch. A concurrent retry
+    // cannot repeat its derived writes when the first request wins.
+    await c.env.DB.batch(statements);
+  } catch (error) {
+    if (prepared.publicId) {
+      const response = await existingCreation(c, publicId);
+      if (response) return response;
+    }
+    throw error;
+  }
 
   const row = await c.env.DB.prepare("SELECT * FROM leadgen_sections WHERE public_id = ? LIMIT 1")
     .bind(publicId)
@@ -1136,6 +1164,7 @@ export async function createSectionHandler(c: AdminContext): Promise<Response> {
   // FIX 5 (03 §3.6): the success response carries the save's non-blocking
   // validation problems (frame_scope_component / duplicate_continue) so the
   // editor can surface them inline — the save itself is unaffected.
+  c.header("ETag", await sectionRevision(sectionRowToApi(row)));
   return c.json({ ...(await sectionDetailJson(c.env.DB, row)), problems: prepared.problems }, 201);
 }
 
@@ -1576,7 +1605,7 @@ async function prepareSectionPatch(c: AdminContext) {
   const ifMatch = c.req.header("If-Match")?.trim();
   const guardParts = ifMatch !== undefined && ifMatch !== "*" ? sectionPartsFor(provided) : null;
   if (guardParts && !(await sectionPartsMatch(ifMatch!, sectionRowToApi(existing), guardParts))) {
-    return c.json({ error: SECTION_CHANGED_MESSAGE }, 412);
+    return c.json({ error: SECTION_CHANGED_MESSAGE, code: "section_changed" }, 412);
   }
 
   const stored = await readSectionMappings(c.env.DB, existing.id);
@@ -1780,7 +1809,7 @@ export async function patchSectionHandler(c: AdminContext): Promise<Response> {
     // and variant versions, and refuse to overwrite a concurrent content edit.
     const renamed = await c.env.DB.prepare(`UPDATE leadgen_sections SET content_json = ?, updated_at = unixepoch()
       WHERE id = ? AND content_json = ? RETURNING *`).bind(value.content_json, existing.id, existing.content_json).first<LeadgenSectionRow>();
-    if (!renamed) return c.json({ error: "The section changed. Reload it before saving the outline name." }, 409);
+    if (!renamed) return c.json({ error: "The section changed. Reload it before saving the outline name.", code: "section_changed" }, 409);
     c.header("ETag", await sectionRevision(sectionRowToApi(renamed)));
     return c.json({ ...(await readLooksBack(c, renamed, await sectionDetailJson(c.env.DB, renamed))), problems: prepared.problems });
   }
@@ -1843,7 +1872,7 @@ export async function patchSectionHandler(c: AdminContext): Promise<Response> {
     consumers = await commitLeadgenContentChange(c, statements, affected, "leadgen.section.update");
   } catch (err) {
     if (guardColumns.length && !(await c.env.DB.prepare(unchangedSql).bind(...unchangedBindings).first())) {
-      return c.json({ error: SECTION_CHANGED_MESSAGE }, 412);
+      return c.json({ error: SECTION_CHANGED_MESSAGE, code: "section_changed" }, 412);
     }
     throw err;
   }

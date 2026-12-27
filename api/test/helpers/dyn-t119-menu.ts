@@ -11,7 +11,7 @@ export const WALK = "Walk challenge (CMS build)", W03 = "Walk 03 goals_intro", W
 export const LINE = {
   crashed: "One check didn't run. Press Check again.", notLoaded: "Checks not loaded. Press Check again.", none: "Nothing to fix here.", noName: "Section name missing. Enter a name.",
   other: "Changed in another window. Copy your change, reload, then save again.", unsure: "Save not confirmed. Try again.", email: "Buyers can't pay. Add an email question before the checkout.",
-  waiting: "No visitors yet. Check its screens before it goes live.", gone: "This value is gone. Pick another.", older: "Not saved: a funnel still runs the older engine.",
+  waiting: "No visitors yet. Check its screens before it goes live.", gone: "This value is gone. Pick another.", older: "Not saved. Move this funnel to the new engine first.",
 };
 export const TABS = ["Mapping", "Check", "Design"], BLUE = "#2a5d93", BAD = "Dear {{nobody}}", LONG_WORD = "servererror".repeat(18);
 
