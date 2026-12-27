@@ -4380,13 +4380,13 @@ ${allowFallback ? `  // The open rule window and what it was opened with; the li
   // ---- rules list + table -----------------------------------------------------
 
   function refetchRules() {${allowFallback ? "\n    if (currentVariantPub === '') { return; }\n    var read = ++reads; lines = {}; renderTable();" : ""}${withVersion ? "\n    var loadingLinkedVersion = currentVariantPub === boot.default_version_public_id;" : ""}
-    fetch(API + '/variants/' + encodeURIComponent(currentVariantPub) + '/rules')
+    ${allowFallback ? "saveFetch" : "fetch"}(API + '/variants/' + encodeURIComponent(currentVariantPub) + '/rules')
       .then(function (r) { return r.json(); })
       .then(function (body) {
-        ${ignoreLateRead}currentRules = (body && isArr(body.items)) ? body.items : [];
+        ${ignoreLateRead}${allowFallback ? "letGo(true); " : ""}currentRules = (body && isArr(body.items)) ? body.items : [];
         renderTable();
         showBody(true);
-      }, function () { ${ignoreLateRead}showTopError('Could not load this variant\\u2019s rules.'); });
+      }, function () { ${ignoreLateRead}${allowFallback ? "letGo(false); " : ""}showTopError('Could not load this variant\\u2019s rules.'); });
   }
   function sortedRules() {
     var copy = currentRules.slice();
@@ -4435,6 +4435,18 @@ ${allowFallback ? `  // ---- a rule changed in another window ------------------
       return send !== now ? writeRule(mine, now) : res;
     });
   }
+  // After a Save without an answer the row may hold an old revision: it waits for the newest read, also when that one overtook its own.
+  function readAgain(pub) {
+    if (pub) { rowBusy[pub] = 'reading'; }
+    refetchRules();
+  }
+  // The newest read has ended. Without a list the row's next press reads again: its old revision is never used.
+  function letGo(read) {
+    for (var pub in rowBusy) {
+      if (rowBusy[pub] === true) { continue; } // its own request is still on its way
+      if (read) { delete rowBusy[pub]; } else { rowBusy[pub] = 'unread'; }
+    }
+  }
   function refuseRow(pub) {
     if (!ruleByPub(pub)) { showTopError(ELSEWHERE); return; }
     if (!lines[pub]) {
@@ -4460,10 +4472,13 @@ ${allowFallback ? `  // ---- a rule changed in another window ------------------
     });
   }
   // One request of a rule at a time, from its window or its row. now is the draft of a Save, null for a Delete.
+  // A Delete after a Save without an answer: that Save goes once more, and only when it is saved the Delete, with its revision.
   function changeWindow(mine, now) {
     if (rowBusy[mine.pub]) { return; }
     rowBusy[mine.pub] = true; if (!lateLine) { showTopError(''); } showModalError('');
-    (now === null ? sendRule(mine, 'DELETE') : writeRule(mine, now)).then(function (res) {
+    var write = now === null && !mine.sent ? sendRule(mine, 'DELETE') : writeRule(mine, now || mine.sent);
+    if (now === null && mine.sent) { write = write.then(function (res) { return res.saved ? sendRule(mine, 'DELETE') : res; }); }
+    write.then(function (res) {
       var open = win === mine;
       delete rowBusy[mine.pub];
       if (res.saved) {
@@ -4472,9 +4487,9 @@ ${allowFallback ? `  // ---- a rule changed in another window ------------------
         refetchRules();
       } else if (res.status === 412 && !open) { refuseRow(mine.pub); }
       else {
-        (open ? showModalError : showTopError)(res.status === 412 ? ELSEWHERE : now !== null && !res.refused ? UNSURE :
+        (open ? showModalError : showTopError)(res.status === 412 ? ELSEWHERE : mine.sent ? UNSURE :
           res.body || now !== null ? fieldsErrorText(res.body) : 'Network error deleting the rule.');
-        if (!open && mine.sent) { refetchRules(); }
+        if (!open && mine.sent) { readAgain(mine.pub); }
       }
     });
   }
@@ -4486,7 +4501,10 @@ ${allowFallback ? `  // ---- a rule changed in another window ------------------
     function refuse(msg) {
       mine.busy = false;
       if (win === mine) { showModalError(msg); }
-      else if (variant === currentVariantPub) { showTopError(msg); lateLine = true; } // never over another variant's list
+      else if (variant === currentVariantPub) { // never over another variant's list
+        showTopError(msg); lateLine = true;
+        if (mine.sent) { readAgain(); }
+      }
     }
     saveFetch(API + '/variants/' + encodeURIComponent(variant) + '/rules', { method: 'POST', headers: { 'content-type': 'application/json' }, body: now })
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
@@ -4494,7 +4512,7 @@ ${allowFallback ? `  // ---- a rule changed in another window ------------------
         if (!res.ok) { refuse(fieldsErrorText(res.body)); return; }
         if (win === mine) { closeModal(); }
         refetchRules();
-      }, function () { refuse('Network error saving the rule.'); });
+      }, function () { mine.sent = now; refuse('Network error saving the rule.'); }); // perhaps stored: the list is read once its window is gone
   }
 ` : ""}  function buildRow(rule) {
     var tr = el('tr');
@@ -4570,7 +4588,7 @@ ${allowFallback ? `  // ---- a rule changed in another window ------------------
       if (!tr) { return; }
       var pub = tr.getAttribute('data-rule-public-id');
       var rule = ruleByPub(pub);
-      if (!rule) { return; }${allowFallback ? "\n      if (rowBusy[pub] && !hasAttr(ev.target, 'data-frr-duplicate')) { return; }" : ""}
+      if (!rule) { return; }${allowFallback ? "\n      if (rowBusy[pub] && !hasAttr(ev.target, 'data-frr-duplicate')) { if (rowBusy[pub] === 'unread' && hasAttr(ev.target, 'type')) { showTopError(''); readAgain(pub); } return; }" : ""}
       if (hasAttr(ev.target, 'data-frr-edit')) { openModal(rule); return; }
       if (hasAttr(ev.target, 'data-frr-duplicate')) { duplicateRule(pub); return; }
       if (hasAttr(ev.target, 'data-frr-toggle')) { toggleRule(rule); return; }
@@ -4732,7 +4750,7 @@ ${allowFallback ? `    win = rule ? held(rule) : { isNew: true }; lateLine = fal
       if (fields.length === 0) { showModalError('Could not load this funnel\\u2019s questions \\u2014 close and reopen the rule to try again.'); }
     });
   }
-  function closeModal() { modal.hidden = true; editingPublicId = null;${allowFallback ? ` var mine = win; win = null; if (mine && mine.sent && !rowBusy[mine.pub]) { refetchRules(); }` : ""} }
+  function closeModal() { modal.hidden = true; editingPublicId = null;${allowFallback ? ` var mine = win; win = null; if (mine && mine.sent && !mine.busy && !rowBusy[mine.pub]) { readAgain(mine.pub); }` : ""} }
 
   // As typed: the save refuses what is no whole number from 0. Only an empty box is 100 (a number box hides text: badInput).
   function typedPriority() {
@@ -4802,7 +4820,8 @@ ${allowFallback ? `    if (win) { (win.isNew ? createRule : changeWindow)(win, J
   }
   function deleteFromModal() {
     if (!editingPublicId) { closeModal(); return; }
-    if (!window.confirm('Delete this rule?')) { return; }
+${allowFallback ? `    if (win && rowBusy[win.pub]) { return; }
+` : ""}    if (!window.confirm('Delete this rule?')) { return; }
 ${allowFallback ? `    if (win) { changeWindow(win, null); return; }
 ` : ""}    fetch(API + '/variants/' + encodeURIComponent(currentVariantPub) + '/rules/' + encodeURIComponent(editingPublicId), { method: 'DELETE' })
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
