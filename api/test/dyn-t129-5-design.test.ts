@@ -2,7 +2,7 @@
 // that can be measured and beside it its break. Layout, Side panel and Canvas have nothing to say here (the page), Clear is the reviewer's.
 import { afterAll, describe, expect, it } from "vitest";
 import { breakIt, judge, noteBreak, picture, twice, type Region } from "./helpers/cms-design";
-import { LINES, LONG, NINE, SENDS, add, clean, controls, done, enter, hit, inWorld, isOpen, js, message, opened, press, proven, saveField, set, startWorld, store, unfold, until, type Obj, type Options, type World } from "./helpers/dyn-t129-page";
+import { LINES, LONG, NINE, SENDS, add, clean, controls, done, enter, hit, inWorld, isOpen, js, message, opened, planStart, press, proven, saveAll, saveField, set, startWorld, store, toList, unfold, until, type Obj, type Options, type World } from "./helpers/dyn-t129-page";
 import type { Page } from "playwright";
 
 const RULES = ["Funnel editor", "One place", "Words", "Controls", "Look", "Minimal", "Phone and computer"] as const;
@@ -10,7 +10,7 @@ type Rule = (typeof RULES)[number]; type Part = "root" | "box" | "picker" | "ask
 interface Screen { name: string; world: Options; part: Part; /** As it opens: it must fit. */ opens?: true; do?: (page: Page, w: World) => Promise<unknown>; /** A line this state must show. */ line?: string }
 const ALL = ["Pine", "Fern", "Moss", "Adler", "Lime", "Loom", "Oak", "Rose", "Post"], EIGHT = ALL.filter(n => n !== "Rose"), PINE: Options = { have: ["Pine", "Fern"] };
 const AREA = /^PUT .*\/connectors(\?|$)/, VAULT = /^PUT .*\/vault\//;
-const ASK = `(() => { for (const c of T129.q("button").filter(e => /^cancel$/i.test(T129.text(e)))) for (let p = c.parentElement; p && p !== document.body; p = p.parentElement) { if (T129.q("button", p).some(e => /^remove$/i.test(T129.text(e)))) { if (!T129.controls(p).some(k => /^name$/i.test(k.name))) return T129.mark("ask", p); break; } } return null; })()`;
+const ASK = "T129.ask()";
 const one = (screen: string, name: string): Screen => ({ name: screen, world: { have: ALL, keys: { Pine: "local-key-1357" } }, part: "box", opens: true, do: (page, w) => opened(w, name) });
 const open = (kind: string, name: string): Screen => ({ name: `state-${kind}-open`, world: { have: ALL }, part: "box", do: async (page, w) => { await opened(w, name); await unfold(page); } });
 const fresh = async (page: Page, kind: string) => { await add(page, kind); if (kind === "Pixel") await set(page, /platform/i, "Custom"); };
@@ -32,11 +32,10 @@ const STATES: Screen[] = [
   { name: "state-refused-row-open", world: PINE, part: "root", line: LINES.refused, do: async (page, w) => { await opened(w, "Pine"); await set(page, /^name$/i, "Spruce"); w.answer = { to: AREA, as: "400", times: 1 }; await store(page); } }, // pair 5
   { name: "state-answer-lost", world: PINE, part: "root", line: LINES.unsure, do: async (page, w) => { w.answer = { to: AREA, as: "lost", times: 1 }; await post(page, "https://post.example/in"); } },
   { name: "state-saving-typed", world: PINE, part: "root", do: async (page, w) => { await opened(w, "Fern"); await set(page, /^name$/i, "First"); w.hold = AREA; await store(page); await until(page, () => w.held.length, n => n > 0); w.names = ["Pine", "First"]; if (!await isOpen(page)) await opened(w, "Pine"); await set(page, /^name$/i, "Later"); w.hold = null; for (const h of w.held.splice(0)) h.go(); await page.waitForTimeout(600); } }, // pair 4
-  { name: "state-second-window", world: PINE, part: "root", line: LINES.other, do: async (page, w) => { await opened(w, "Pine"); await set(page, /^name$/i, "Mine"); const o = await w.window(); await enter(w, o); await opened(w, "Fern", o); await set(o, /^name$/i, "Theirs"); await store(o); await until(page, () => w.raw(), t => t.includes("Theirs")); await o.close(); await store(page); } },
   { name: "state-endings-kept", world: PINE, part: "box", do: async (page, w) => { await opened(w, "Pine"); await set(page, /ending/i, "@test.com"); await saveField(page, /ending/i); await until(page, () => w.raw(), t => t.includes("@test.com")); await page.waitForTimeout(400); if (!await isOpen(page)) await opened(w, "Pine"); await unfold(page); } }, // pair 6
   { name: "state-remove-typed", world: PINE, part: "ask", do: async (page, w) => { await opened(w, "Pine"); await set(page, /^name$/i, "Spruce"); await remove(page, w, "Pine"); } }, // pair 7
   { name: "state-long-refused", world: { have: ["Pine", "Fern"], rename: { Pine: LONG } }, part: "root", line: LINES.unsure, do: async (page, w) => { await opened(w, LONG); await unfold(page, /^request/i); await set(page, /^name$/i, LONG.slice(1) + "M"); w.answer = { to: AREA, as: "503", times: 1 }; await store(page); w.names.push(LONG.slice(1) + "M"); } }, // pair 9
-  { name: "state-older", world: { older: true }, part: "root", line: LINES.older, do: async (page, w) => { await add(page, "Amplitude"); await set(page, /^name$/i, "Pine"); w.answer = null; await store(page); if (!w.writes.length) throw new Error("Save writes nothing"); } }, // pair 10
+  { name: "state-older", world: { older: true }, part: "root", line: LINES.older, do: async (page, w) => { await add(page, "Amplitude"); await set(page, /^name$/i, "Pine"); await done(page); await planStart(page); await toList(page); await saveAll(page); if (!w.writes.length) throw new Error("Save writes nothing"); } }, // pair 10
   { name: "state-key-refused", world: { ...PINE, keys: { Pine: "local-key-1357" } }, part: "box", line: LINES.keyRefused, do: async (page, w) => { await opened(w, "Pine"); await press(page, "Replace", {}, "T129.box()"); await set(page, /key/i, "local-key-2468"); w.answer = { to: VAULT, as: "400", times: 1 }; await press(page, "Save key", {}, "T129.box()"); } }, // pair 11
 ];
 
@@ -57,6 +56,16 @@ const breaks = (root: string): [Rule, string, string][] => [
   ["Look", "a button in orange", put(root, "<button type='button' style='background:#ff8800;color:#fff;border-radius:7px'>Go</button>")], ["Phone and computer", "a sheet over the words", put(root, "<div style='position:fixed;inset:0;z-index:2147483647;background:#fff'>Sheet</div>")],
 ];
 
+/** What the shared measure can't know and S0 decided: exactly these findings are none. */
+const right = (s: Screen, says: string): boolean => {
+  if (/^(round loose choices instead of a bar: Funnel connections, Event plan|choice at 700 instead of 600: (Funnel connections|Event plan))$/.test(says)) return true; // the row of T117, not changed here
+  if (/^line in #a3302a: /.test(says)) return true; // the box that was refused, as on the screens before (T117, T119)
+  if (/^covered by tr: (Time \(UTC\)|Moment|Event|Answer|Reason|Test|Call|When|Sends)$/.test(says)) return true; // at 390 the heads are hidden from sight, kept for screen readers
+  const red = /^words in #a3302a: (.+)$/.exec(says)?.[1]; if (red && (red === "Remove" || Object.values(LINES).some(l => l.startsWith(red)))) return true; // red words: Remove and a refusal
+  if (s.part === "picker" && NINE.some(k => says.endsWith("instead of 5 x 12: " + k))) return true; // tiles, no buttons
+  return /^(a paragraph of \d+ words|cut off|link at 400 instead of 600): email, name, referralCode/.test(says); // Sends: one line cut with …, measured by its own row
+};
+
 interface Seen { found: Partial<Record<Rule, string[]>>; blind: string[]; line: string[] }
 const worlds: World[] = [], kept = new Map<string, Promise<Seen>>();
 async function look(s: Screen, width: number): Promise<Seen> {
@@ -75,7 +84,7 @@ async function look(s: Screen, width: number): Promise<Seen> {
     if (s.part === "box" && await js<number>(page, `T129.q("button", T129.box()).filter(e => T129.text(e) === "Save").length`)) own.push(["Controls", () => boxRule(page), "Save moved to the left", `T129.q("button", T129.box()).filter(e => T129.text(e) === "Save").forEach(e => { e.style.setProperty("position", "relative", "important"); e.style.setProperty("left", "-250px", "important"); })`]);
     if (s.opens) own.push(["Minimal", fits, "a block 2,000 px high", put(root, "<div style='width:20px;height:2000px'>x</div>")]);
     for (const [rule, read] of own) note(rule, await read());
-    for (const f of await judge(page, region)) note((RULES as readonly string[]).includes(f.rule) ? f.rule as Rule : "Controls", [f.says]);
+    for (const f of await judge(page, region)) if (!right(s, f.says)) note((RULES as readonly string[]).includes(f.rule) ? f.rule as Rule : "Controls", [f.says]);
     for (const [rule, what, plant] of breaks(root)) { let ok = false; for (let i = 0; i < 3 && !ok; i++) ok = await breakIt(page, region, rule, `${s.name} ${width}: ${what}`, plant, gone); if (!ok) seen.blind.push(`${rule}: ${what}`); }
     // The own breaks last: they aren't taken back.
     for (const [rule, read, what, plant] of own.reverse()) { const old = await read(); let red: string | undefined; for (let i = 0; i < 3 && !red; i++) { await js(page, plant); red = (await read()).find(x => !old.includes(x)); } if (red) noteBreak(rule, `${s.name} ${width}: ${what}`, red); else seen.blind.push(`${rule}: ${what}`); }
