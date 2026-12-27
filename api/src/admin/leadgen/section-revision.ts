@@ -4,7 +4,7 @@
 // same shape. A save is refused only when a column it changes was changed by someone else
 // after the editor opened the section; edits to different columns merge.
 // [tag part, API key, stored column]
-const SECTION_REVISION_PARTS = [
+export const SECTION_REVISION_PARTS = [
   ["section_name", "section_name", "section_name"],
   ["activity", "activity", "activity"],
   ["vertical", "vertical", "vertical"],

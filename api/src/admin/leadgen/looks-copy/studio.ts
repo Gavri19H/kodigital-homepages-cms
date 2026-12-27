@@ -328,13 +328,22 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
   const timingFailures = (list: Waiting[]) => list.filter(h => isTiming(h) && (reasons[id(h)] || retrying.has(id(h))));
   inspector.renderTimingErrors = (errors = timingFailures(all())) => {
     if (!merged) return;
-    root.ownerDocument.querySelectorAll?.("[data-timing-part]").forEach((row: any) => {
-      const h = errors.find(one => one.qid === row.dataset.timingPart);
-      const old = row.querySelector("[data-timing-alert]");
-      const target = h && row.querySelector(editedKey(h).includes("delay_ms") ? "[data-timing-wait]" : '[data-look-key="motion.in.start"]') || row;
-      if (old && h && old.dataset.timingAlert === id(h) && old.parentNode === target) return;
-      old?.remove();
-      if (!h) return;
+    // One by one draws the editor outside the timeline. Resolve its current
+    // location on each draw and keep the same Retry button while it has focus.
+    const doc = root.ownerDocument;
+    const editor = doc.querySelector?.("[data-part-start]");
+    const rows = Array.from<any>(doc.querySelectorAll?.("[data-timing-part]") ?? []);
+    const stale = new Set<any>(doc.querySelectorAll?.("[data-timing-alert]") ?? []);
+    errors.forEach(h => {
+      const open = editor?.dataset.partStart === h.qid && editor;
+      const target = (open && open.querySelector(editedKey(h).includes("delay_ms") ? "[data-timing-wait]" : '[data-look-key="motion.in.start"]'))
+        || rows.find(row => row.dataset.timingPart === h.qid);
+      if (!target) return;
+      const old = target.querySelector("[data-timing-alert]");
+      if (old?.dataset.timingAlert === id(h) && old.parentNode === target) {
+        stale.delete(old);
+        return;
+      }
       const alert = add(target, "div", failed);
       alert.dataset.timingAlert = id(h);
       alert.setAttribute("role", "alert");
@@ -343,6 +352,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       button.setAttribute("data-look-retry", "");
       button.addEventListener("click", () => retry(h));
     });
+    stale.forEach(alert => alert.remove());
   };
   function syncTimingIssues(list: Waiting[]) {
     if (!merged) return;
