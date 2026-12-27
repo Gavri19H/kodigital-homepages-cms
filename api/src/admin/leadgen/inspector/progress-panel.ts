@@ -66,3 +66,243 @@ export const PROGRESS_PANEL_MARKUP_SCRIPT = String.raw`(function () {
   fold('Size and place', ['${LOOK}position-on-phones', '${LOOK}thickness', '${LOOK}width', '${LOOK}width-on-desktop']);
   fold('Scrolling', ['${LOOK}stays-on-top-while-scrolling', '${LOOK}sticky-row-minimum-height', '${LOOK}space-above-sticky-row', '${LOOK}sticky-row-vertical-padding']);
 }());`;
+
+/** After the inspector: Named steps, the two lists of screens, and the place of the panel beside the canvas. */
+export const PROGRESS_PANEL_SCRIPT = String.raw`(function () {
+  var inspector = window.__LG_INSPECTOR__;
+  var home = document.querySelector('[data-insp-templates-host]');
+  var entry = home && home.querySelector('[data-insp-entry="theme-progress"]');
+  if (!entry || !inspector || !inspector.widget || inspector.failed) return;
+  var quoteId = document.getElementById('lg-quote-editor').getAttribute('data-quote-id');
+  var ids = 0;
+  ${visualFormatScript}
+  function make(tag, words, name) {
+    var el = document.createElement(tag);
+    if (words) el.textContent = words;
+    if (name) el.className = name;
+    return el;
+  }
+  function copy(value) { return JSON.parse(JSON.stringify(value)); }
+  function count(n) { return n + (n === 1 ? ' screen' : ' screens'); }
+  function screens() { return inspector.progressScreens || []; }
+  // What visitors see without steps of their own: one bar called "Progress" over all screens.
+  function defaultSteps() { return [{ label: 'Progress', screens: screens().map(function (s) { return s.section_public_id; }) }]; }
+  function rows(box, picked, change) {
+    var list = make('div', '', 'lg-progress-screens');
+    screens().forEach(function (screen) {
+      var id = screen.section_public_id, label = make('label'), words = make('span', screen.name), input = make('input');
+      words.title = screen.name;
+      input.setAttribute('type', 'checkbox');
+      input.setAttribute('data-progress-screen', id);
+      input.checked = picked.indexOf(id) !== -1;
+      input.addEventListener('change', function () { change(id, input.checked); });
+      label.appendChild(words);
+      label.appendChild(input);
+      list.appendChild(label);
+    });
+    if (!screens().length) list.textContent = 'No screens yet.';
+    box.appendChild(list);
+  }
+  function toggled(list, id, on) {
+    var next = list.filter(function (other) { return other !== id; });
+    if (on) next.push(id);
+    return next;
+  }
+
+  function draw(slot, open, focus) {
+    var view = slot.progressView;
+    slot.textContent = '';
+    function changed(what) {
+      view[what] = true;
+      inspector.onInput('${STEPS}');
+    }
+    function again(open, focus) { changed('steps'); draw(slot, open, focus); }
+    var named = make('div');
+    named.setAttribute('data-progress-for', 'Named steps');
+    slot.appendChild(named);
+    named.appendChild(make('span', 'Steps', 'form-label'));
+    view.segments.forEach(function (step, index) {
+      var box = make('details', '', 'lg-progress-step'), line = make('summary'), title = make('b'), many = make('small');
+      line.appendChild(title);
+      line.appendChild(many);
+      box.appendChild(line);
+      box.open = open === index;
+      var caption = make('label', 'Name', 'form-label'), input = make('input', '', 'form-input'), wrong = make('p', '', 'lg-progress-wrong');
+      input.id = 'lg-progress-step-' + (++ids);
+      caption.htmlFor = input.id;
+      input.setAttribute('type', 'text');
+      input.maxLength = 40;
+      input.value = step.label;
+      input.setAttribute('data-dyn-spans', JSON.stringify(step.spans || {}));
+      wrong.setAttribute('role', 'alert');
+      function told() {
+        title.textContent = step.label.replace(${SPAN_TOKEN_RE}, '{…}') || 'Step ' + (index + 1);
+        title.title = title.textContent;
+        many.textContent = count(step.screens.length);
+        wrong.textContent = step.label.trim() || !view.asked ? '' : 'Name this step.';
+        wrong.hidden = !wrong.textContent;
+        input.setAttribute('aria-invalid', String(!wrong.hidden));
+      }
+      told();
+      step.told = told;
+      var variable = make('button', '+ Variable', 'btn btn-secondary btn-sm'), formats = make('div'), before;
+      variable.type = 'button';
+      variable.setAttribute('data-dyn-var-target', input.id);
+      variable.setAttribute('data-quote-id', quoteId);
+      variable.setAttribute('aria-haspopup', 'dialog');
+      variable.addEventListener('click', function () { before = { text: input.value, spans: input.getAttribute('data-dyn-spans') }; });
+      formats.id = input.id + '-formats';
+      input.addEventListener('input', function () {
+        var long = before && input.value.length > 40;
+        if (long) {
+          input.value = before.text;
+          input.setAttribute('data-dyn-spans', before.spans);
+        }
+        before = null;
+        step.label = input.value;
+        var all = JSON.parse(input.getAttribute('data-dyn-spans') || '{}'), used = {};
+        input.value.replace(${SPAN_TOKEN_RE}, function (token, key) {
+          if (Object.prototype.hasOwnProperty.call(all, key)) used[key] = all[key];
+          return token;
+        });
+        if (Object.keys(used).length) step.spans = used; else delete step.spans;
+        view.asked = true;
+        told();
+        if (long) { wrong.textContent = 'Shorten the name first.'; wrong.hidden = false; }
+        changed('steps');
+      });
+      [caption, input, wrong, variable, formats, make('span', 'Screens', 'form-label')].forEach(function (el) { box.appendChild(el); });
+      rows(box, step.screens, function (id, on) {
+        // A screen stands in one step only.
+        view.segments.forEach(function (other) {
+          if (other === step || on && other.screens.indexOf(id) !== -1) other.screens = toggled(other.screens, id, on && other === step);
+          other.told();
+        });
+        Array.prototype.forEach.call(named.querySelectorAll('[data-progress-screen="' + id + '"]'), function (input) { input.checked = on && box.contains(input); });
+        changed('steps');
+      });
+      var acts = make('div', '', 'lg-progress-acts');
+      function act(words, label, run, off) {
+        var button = make('button', words, 'btn btn-secondary btn-sm');
+        button.type = 'button';
+        button.disabled = !!off;
+        button.setAttribute('aria-label', label + ' step ' + (index + 1));
+        button.addEventListener('click', run);
+        acts.appendChild(button);
+        return button;
+      }
+      function move(by) {
+        view.segments.splice(index + by, 0, view.segments.splice(index, 1)[0]);
+        again(index + by, true);
+      }
+      if (view.segments.length > 1) {
+        act('↑', 'Move up', function () { move(-1); }, index === 0);
+        act('↓', 'Move down', function () { move(1); }, index === view.segments.length - 1);
+        act('Remove', 'Remove', function () { view.segments.splice(index, 1); again(-1); }).setAttribute('data-progress-remove', '');
+      }
+      if (acts.children.length) box.appendChild(acts);
+      box.addEventListener('toggle', function () {
+        if (box.open) Array.prototype.forEach.call(named.querySelectorAll('.lg-progress-step[open]'), function (other) { if (other !== box) other.open = false; });
+      });
+      named.appendChild(box);
+      l6Formats.bind(input, quoteId);
+      if (focus && open === index) input.focus();
+    });
+    var under = make('div', '', 'lg-progress-acts');
+    if (view.segments.length < 8) {
+      var add = make('button', '+ Add step', 'lg-progress-add');
+      add.type = 'button';
+      add.addEventListener('click', function () {
+        view.segments.push({ label: '', screens: [] });
+        again(view.segments.length - 1, true);
+      });
+      under.appendChild(add);
+    }
+    if (view.own) {
+      var reset = make('button', 'Reset steps', 'lg-progress-add');
+      reset.type = 'button';
+      reset.addEventListener('click', function () {
+        view.segments = defaultSteps();
+        view.reset = true;
+        view.asked = false;
+        again(-1);
+      });
+      under.appendChild(reset);
+    }
+    named.appendChild(under);
+
+    function hiding(words, key, styles) {
+      var box = make('details', '', 'lg-insp-group'), line = make('summary');
+      box.setAttribute('data-progress-for', styles);
+      box.setAttribute('data-progress-hide', key);
+      function told() { line.textContent = words + (view[key].length ? ' (' + view[key].length + ')' : ''); }
+      told();
+      box.appendChild(line);
+      box.open = view.open[key] === undefined ? view[key].length > 0 || style() === 'Counter + bar' : view.open[key];
+      line.addEventListener('click', function () { view.open[key] = !box.open; });
+      rows(box, view[key], function (id, on) {
+        view[key] = toggled(view[key], id, on);
+        told();
+        changed(key + 'Changed');
+      });
+      slot.appendChild(box);
+    }
+    hiding('Hide counter on', 'counter', 'Counter + bar');
+    hiding('Hide bar on', 'bar', 'Named steps|Counter + bar');
+    paint();
+  }
+
+  inspector.widget('t127-steps', {
+    populate: function (record, slot) {
+      var sections = record.sections, counter = record.counter || {}, last = slot.progressView;
+      var own = !!(sections && sections.segments && sections.segments.length);
+      var bar = own && sections.hide_on || counter.bar_hide_on || counter.hide_on || [];
+      var shown = JSON.stringify([own ? sections.segments : defaultSteps(), counter.hide_on || [], bar]);
+      // The answer to one's own Save, or the draft read again: the boxes stay as they are, the caret too.
+      if (last && last.shown === shown) return;
+      if (last && JSON.stringify([bare(last), last.counter, last.bar]) === shown) {
+        last.shown = shown; last.own = own; last.steps = last.reset = last.counterChanged = last.barChanged = false;
+        last.barOwn = !!counter.bar_hide_on;
+        return;
+      }
+      slot.progressView = { shown: shown, own: own, segments: own ? copy(sections.segments) : defaultSteps(), open: last ? last.open : {},
+        counter: (counter.hide_on || []).slice(), bar: bar.slice(), barOwn: !!counter.bar_hide_on };
+      draw(slot, -1);
+    },
+    collect: function (record, slot) {
+      var view = slot.progressView;
+      if (!view) return;
+      if (view.steps) {
+        var nameless = view.segments.findIndex(function (step) { return !step.label.trim(); });
+        if (nameless !== -1) {
+          view.asked = true;
+          view.segments[nameless].told();
+          var error = new Error('Step ' + (nameless + 1) + ' has no name.');
+          error.name = 'InspectorSaveError';
+          throw error;
+        }
+        if (!record.sections) record.sections = {};
+        // Back to no steps: the whole group goes with them, the bar keeps its own list (progressWriteBody).
+        record.sections.segments = view.reset && JSON.stringify(bare(view)) === JSON.stringify(defaultSteps()) ? [] : bare(view);
+      }
+      var steps = record.sections && record.sections.segments;
+      if (view.steps || view.barChanged) {
+        if (steps) record.sections.hide_on = view.bar.slice();
+      }
+      if (view.barChanged && !(steps && steps.length) || view.counterChanged && !steps && !view.barOwn) {
+        if (!record.counter) record.counter = { hide_on: view.counter.slice() };
+        record.counter.bar_hide_on = view.bar.slice();
+      }
+      if (view.counterChanged) {
+        if (!record.counter) record.counter = {};
+        record.counter.hide_on = view.counter.slice();
+      }
+    }
+  });
+  function bare(view) {
+    return view.segments.map(function (step) {
+      var value = {};
+      Object.keys(step).forEach(function (key) { if (key !== 'told') value[key] = step[key]; });
+      return copy(value);
+    });
+  }
