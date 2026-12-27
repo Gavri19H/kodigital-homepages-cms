@@ -5,6 +5,7 @@ import type { Page, Request } from "playwright";
 import { API, EDITOR, openKit, WIDTHS } from "./helpers/t02-nothing-lost";
 import { renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
 import { SAVE_TIMEOUT } from "../src/admin/leadgen/save-fetch";
+import { studioControl } from "./helpers/part-style";
 import { pressesTo } from "./helpers/quote-tabs";
 
 type Kit = Awaited<ReturnType<typeof openKit>>;
@@ -25,7 +26,16 @@ const failures: Case[] = [
 ];
 const slow = failures.filter(c => [1, 4, 6, 7].includes(c.row));
 const partial = failures.filter(c => c.row === 1 || c.row === 6).map(c => ({ ...c, row: 10 }));
-const noAnswer = /(?:server.*(?:answer|respond|reply|took too long|timed? out)|(?:answer|response|reply|hear[d]? back|timed? out).*server|no (?:answer|reply|response))/i;
+function timeoutText(c: Case) {
+  switch (c.editor) {
+    case "section": case "new section": return "Save not confirmed. Try again.";
+    case "section and frame": return "Section saved. Other changes not confirmed. Try again.";
+    case "theme": case "settings": return "Could not save: " + SAVE_TIMEOUT;
+    case "styling": return SAVE_TIMEOUT;
+    case "board and layout": return "Unsaved changes in " + (c.write === 2 ? "" : "Name, ") + "Templates layout. " + SAVE_TIMEOUT;
+  }
+}
+const noAnswer = /(?:not confirmed|server.*(?:answer|respond|reply|took too long|timed? out)|(?:answer|response|reply|hear[d]? back|timed? out).*server|no (?:answer|reply|response))/i;
 const saved = /^Saved\.$/;
 const claimedSaved = /^Saved\.(?:\s|$)/i;
 const base = "/admin/leadgen";
@@ -123,8 +133,8 @@ async function sectionEditor(p: Page, q: Fixture, editor: Editor) {
   await showTitle();
   if (fresh) {
     await name.fill(q.name);
-    await p.locator("#lg-section-activity").selectOption("quote_funnel");
-    await p.locator("#lg-section-vertical").selectOption("life");
+    await studioControl(p.locator("#lg-section-activity")).select("quote_funnel");
+    await studioControl(p.locator("#lg-section-vertical")).select("life");
   }
   if (!fresh) expect(await heading.inputValue()).toBe(title);
   await type(p, heading, changed);
@@ -134,7 +144,7 @@ async function sectionEditor(p: Page, q: Fixture, editor: Editor) {
       const inspector = (globalThis as any).__LG_INSPECTOR__;
       inspector.populate("theme-frame", inspector.screens.record, { owner: "screen" });
     });
-    await brand.click();
+    await studioControl(p.locator('[data-insp-control="theme-frame/background/style"]')).pick("Brand");
     await expect.poll(() => brand.getAttribute("aria-pressed")).toBe("true");
   }
   const save = p.locator("#lg-section-save");
@@ -157,7 +167,8 @@ async function sectionEditor(p: Page, q: Fixture, editor: Editor) {
     },
     async stored(done: number) {
       if (fresh) {
-        expect(kit.database.prepare("SELECT 1 FROM leadgen_sections WHERE section_name = ?").get(q.name)).toBeUndefined();
+        const rows = kit.database.prepare("SELECT headline_text, activity, vertical FROM leadgen_sections WHERE section_name = ?").all(q.name);
+        expect(rows).toEqual(done ? [{ headline_text: changed, activity: "quote_funnel", vertical: "life" }] : []);
         return;
       }
       expect((await kit.send("GET", "/sections/" + q.section)).headline_text).toBe(done ? changed : title);
@@ -264,7 +275,7 @@ async function edit(p: Page, q: Fixture, editor: Editor) {
     default: return sectionEditor(p, q, editor);
   }
 }
-type Step = "section" | "create" | "name" | "frame" | "settings" | "read theme" | "theme" | "plan";
+type Step = "section" | "check creation" | "create" | "name" | "frame" | "settings" | "read theme" | "theme" | "plan";
 function steps(editor: Editor): Step[] {
   switch (editor) {
     case "section": return ["section"];
@@ -325,7 +336,10 @@ async function intercept(p: Page, q: Fixture, c: Case, slowReply: boolean) {
   const sequence = steps(c.editor);
   const target = sequence[(c.write ?? 1) - 1]!;
   const first: Step[] = [], retry: Step[] = [];
-  const run = { first, retry, again: false, heldAt: 0, headAt: 0, repliedAt: 0, errors: [] as string[] };
+  // Compare the actual submission, including its revision guard, across the two presses.
+  const attempts: { url: string; method: string; body: string | null; match?: string }[] = [];
+  let creationId: string | undefined;
+  const run = { first, retry, attempts, again: false, heldAt: 0, headAt: 0, repliedAt: 0, errors: [] as string[] };
   if (c.row === 10) p.on("response", res => {
     if (res.status() === 200 && res.headers()["x-t27-partial"] === "1" && identify(res.request(), q) === target) {
       run.headAt = Date.now();
@@ -333,8 +347,16 @@ async function intercept(p: Page, q: Fixture, c: Case, slowReply: boolean) {
   });
   await p.route(new URL(p.url()).origin + API + "/**", async route => {
     const r = route.request(), url = new URL(r.url());
+    // Before retrying a POST the editor checks whether that exact id already exists.
+    if (creationId && r.method() === "GET" && url.pathname === API + "/sections/" + creationId &&
+        url.searchParams.get("look_view") === "1" && !retry.includes("create")) {
+      (run.again ? retry : first).push("check creation");
+      return route.fallback();
+    }
     const step = identify(r, q);
-    if (!step || !sequence.includes(step)) return route.fallback();
+    if (!step || (!sequence.includes(step) && r.method() === "GET")) return route.fallback();
+    if (step === "create") creationId ??= r.postDataJSON().public_id;
+    if (step === target) attempts.push({ url: r.url(), method: r.method(), body: r.postData(), match: r.headers()["if-match"] });
     (run.again ? retry : first).push(step);
     const hold = !run.again && step === target;
     if (hold) {
@@ -344,7 +366,7 @@ async function intercept(p: Page, q: Fixture, c: Case, slowReply: boolean) {
     }
     const result = await kit.ask(url.pathname + url.search, { method: r.method(), headers: r.headers(), body: r.postData() });
     const body = Buffer.from(await result.arrayBuffer());
-    if (!result.ok && !(c.stored && run.again && result.status === 412)) {
+    if (!result.ok) {
       run.errors.push(step + " " + result.status + " " + body.toString().slice(0, 250));
     }
     if (hold) {
@@ -363,12 +385,14 @@ async function watch(status: Field) {
   await status.evaluateAll(nodes => {
     const w = (globalThis as any);
     const messages: { text: string; at: number }[] = [];
+    const last = new Map<unknown, string>();
     const observer = new w.MutationObserver(() => {
       const at = Date.now();
       for (const node of nodes) {
-        if (!node.getClientRects().length || !node.textContent) continue;
-        const text = node.textContent.trim();
-        if (text && messages.at(-1)?.text !== text) {
+        const text = node.getClientRects().length ? node.textContent.trim() : "";
+        if (last.get(node) === text) continue;
+        last.set(node, text);
+        if (text) {
           messages.push({ text, at });
           w.sessionStorage.setItem("t27", JSON.stringify(messages));
         }
@@ -429,34 +453,36 @@ async function exercise(p: Page, c: Case, slowReply: boolean, name: string) {
     } else expect(run.first).toEqual(sequence.slice(0, index));
     expect(await warning.count()).toBe(1);
     const sentence = await warning.first().innerText();
-    if (c.row === 3) expect(sentence).toMatch(/saved the section, but could not save [^:]*frame/i);
+    expect(sentence).toBe(timeoutText(c));
     if (c.row === 7) expect((await visible.allInnerTexts()).join(" ")).not.toMatch(/Saving(?:…|\.\.\.)/i);
-    if (c.row === 8) {
-      expect(sentence).toMatch(/sections/i);
-      expect(sentence).toMatch(/check|look|review|visit|see/i);
-      expect(sentence).toMatch(/first|before|prior to/i);
-      expect(sentence).toMatch(/may|might|could be|possibly|already/i);
-    }
     if (c.editor === "theme") await expect.poll(() => ui.save.isEnabled(), { timeout: remaining() }).toBe(true);
     else await ui.save.click({ trial: true, timeout: remaining() });
     expect(Date.now()).toBeLessThanOrEqual(deadline);
     const messages = await history(p);
-    const notice = messages.find(m => noAnswer.test(m.text));
+    const notices = messages.filter(m => noAnswer.test(m.text));
+    expect(notices.map(m => m.text)).toEqual([timeoutText(c)]);
+    const [notice] = notices;
     expect(notice?.at, JSON.stringify(messages)).toBeGreaterThanOrEqual(run.heldAt + 14_800);
-    if (c.row === 10) expect(notice?.at, JSON.stringify(messages)).toBeLessThanOrEqual(run.headAt + 15_000);
+    expect(notice?.at, JSON.stringify(messages)).toBeLessThanOrEqual((run.headAt || run.heldAt) + 15_000);
     expect(await success.isVisible()).toBe(false);
     expect(run.errors).toEqual([]);
     await ui.stored(c.stored ? 1 : index - 1);
     await leavingAsks(p);
     await ui.draft();
     expect((await history(p)).filter(m => claimedSaved.test(m.text))).toEqual([]);
-    if (c.row === 8) return;
     run.again = true;
     await ui.press(true);
-    const outcome = c.stored ? visible.filter({ hasText: /^(Saved\.|This section was saved after you opened it\.)/i }).first() : success;
-    await outcome.waitFor();
-    expect(run.retry).toContain(sequence[index - 1]);
+    await success.waitFor();
+    // Reads and plans restart on each press. Already confirmed writes stay put.
+    const expected = c.editor === "new section" ? ["check creation", "create"]
+      : c.editor === "theme" || c.editor === "styling" ? sequence : sequence.slice(index - 1);
+    expect(run.retry).toEqual(expected);
+    if (c.editor === "section" || c.editor === "section and frame" || c.editor === "new section") {
+      expect(run.attempts).toHaveLength(2);
+      expect(run.attempts[1]).toEqual(run.attempts[0]);
+    }
     if (c.stored) await ui.draft();
+    if (c.editor === "new section") expect(new URL(p.url()).pathname).toBe(base + "/sections/" + JSON.parse(run.attempts[0]!.body!).public_id + "/edit");
   }
   expect(run.errors).toEqual([]);
   await ui.stored(2);
@@ -489,13 +515,19 @@ async function themeAfterAutosave(p: Page, width: number) {
   await ui.save.click();
   await expect.poll(() => heldAt, { timeout: 6000 }).toBeGreaterThan(0);
   const visible = ui.status.filter({ visible: true });
-  await visible.filter({ hasText: SAVE_TIMEOUT }).first().waitFor({ timeout: remaining() });
+  const warning = visible.filter({ hasText: SAVE_TIMEOUT });
+  await warning.first().waitFor({ timeout: remaining() });
+  expect(await warning.allInnerTexts()).toEqual(["Could not save: " + SAVE_TIMEOUT]);
   await ui.save.click({ trial: true, timeout: remaining() });
   expect(Date.now()).toBeLessThanOrEqual(deadline);
   expect(await visible.filter({ hasText: claimedSaved }).count()).toBe(0);
   const messages = await history(p);
-  expect(messages.find(m => m.text.includes(SAVE_TIMEOUT))?.at).toBeGreaterThanOrEqual(heldAt + 14_800);
+  const notices = messages.filter(m => noAnswer.test(m.text));
+  expect(notices.map(m => m.text)).toEqual(["Could not save: " + SAVE_TIMEOUT]);
+  expect(notices[0]!.at).toBeGreaterThanOrEqual(heldAt + 14_800);
+  expect(notices[0]!.at).toBeLessThanOrEqual(heldAt + 15_000);
   expect(messages.filter(m => claimedSaved.test(m.text))).toEqual([]);
+  await leavingAsks(p);
   await ui.draft();
   await ui.stored(0);
 
