@@ -53,7 +53,7 @@ async function look(s: Screen, width: number): Promise<Seen> {
     if (lost) { for (const r of RULES) note(r, [lost]); seen.line = [lost]; return seen; }
     if (s.name === "screens-routing") { const was = await editor(page); note("Funnel editor", was); let red: string | undefined; for (let i = 0; i < 3 && !red; i++) { await js(page, `for (const e of T128.press(/^Publish/)) e.style.setProperty("display", "none", "important")`); red = (await editor(page)).find(x => !was.includes(x)); } if (red) noteBreak("Funnel editor", `${s.name} ${width}: Publish hidden`, red); else seen.blind.push("Funnel editor: Publish hidden"); await js(page, `for (const e of document.querySelectorAll("button, a")) if (/^\\s*Publish/.test(e.textContent)) e.style.removeProperty("display")`); }
     for (const p of s.parts) {
-      const root = `[data-t128=${p}]`, region: Region = { root, content: "[data-t128-content]", fits: true }; await js(page, `T128.mark("${p}", ${FIND[p](w)})`);
+      const root = `[data-t128=${p}]`, region: Region = { root, content: "[data-t128-content]", fits: !(p === "rail" && s.parts.includes("menu")) }; await js(page, `T128.mark("${p}", ${FIND[p](w)})`);
       // The person's own names: rules, funnels, the offer. The rest of the words is the page's.
       await js(page, `for (const e of T128.q("*", document.querySelector('${root}'))) if (${JSON.stringify([LONG, ...w.names(), "West", w.offer.offer_name])}.includes(T128.own(e))) e.setAttribute("data-t128-content", ""); for (const e of T128.ownLines(${JSON.stringify(w.names())})) e.setAttribute("data-t128-content", "")`);
       // The menu lies over the next cards on purpose: the list is judged without it, the menu by itself.
