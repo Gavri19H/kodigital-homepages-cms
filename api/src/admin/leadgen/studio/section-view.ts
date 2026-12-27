@@ -311,6 +311,10 @@ ${studioPanel} :is([data-picture-row-actions],.studio-pair:has(>:is([data-pictur
 ${studioPanel} .studio-pair:has(>[data-ai-upload])>button{flex:none;margin:0}
 ${studioPanel} .lg-choice-image-row>[data-insp-media-thumb]{flex:none}
 ${studioPanel} :is(img,[data-picture-thumb],.studio-media-thumb){background:#EDF0F4}
+${studioPanel} table[data-m06-table]{table-layout:fixed;width:100%}
+${studioPanel} table[data-m06-table] td{padding-block:4px;font-size:11.5px;overflow-wrap:anywhere}
+${studioPanel} table[data-m06-table] :is(td,th):first-child{width:33%}
+${studioPanel} table[data-m06-table] select{width:100%;margin:0}
 ${studioPanel} table:has([data-account-input]){table-layout:fixed;width:100%}
 ${studioPanel} table:has([data-account-input]) :is(td,th){padding:3px 2px;font-size:11.5px}
 ${studioPanel} table:has([data-account-input]) :is(td,th):first-child{width:33%;white-space:normal;overflow-wrap:anywhere}

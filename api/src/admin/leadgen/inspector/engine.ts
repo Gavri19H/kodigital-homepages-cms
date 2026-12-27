@@ -1801,9 +1801,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     });
     // FULL-INT2: a widget owning the whole group (P01's Question label / looks) removed choice_look; a dyn object that
     // edit left empty goes too, never saved as {}.
-    // The same when the last answer that set something is removed or its boxes are emptied (answer_sets).
-    if (['props.dyn.choice_look', 'props.dyn.answer_sets'].some(function (path) {
-      return paths.indexOf(path) !== -1 && readPath(record, path) === undefined; })) {
+    if (paths.indexOf('props.dyn.choice_look') !== -1 && readPath(record, 'props.dyn.choice_look') === undefined) {
       var emptied = readPath(record, 'props.dyn');
       if (emptied && typeof emptied === 'object' && !Array.isArray(emptied) && !Object.keys(emptied).length) delete record.props.dyn;
     }
