@@ -1468,6 +1468,8 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
   & .lg-site-row>summary::after{content:"▸";margin-left:auto;color:#6B7688;font-size:10px}
   & .lg-site-row[open]>summary::after{content:"▾"}
   & [data-site-name]{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+  & .lg-site-row[open]>summary{height:auto;min-height:32px}
+  & .lg-site-row[open] [data-site-name]{overflow:visible;overflow-wrap:anywhere;white-space:normal}
   & [data-site-state]{flex:none;color:#8A93A3;font-weight:600}
   & [data-site-state=on]{color:#1F8A5B}
   & [data-site-saved]{flex:none;color:var(--a-muted)}
@@ -1476,7 +1478,8 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
   & .lg-site-switch>input{margin:0}
   & .lg-site-field{display:flex;flex-direction:column;align-items:stretch;gap:3px;margin:0 0 9px;color:var(--a-muted);font:600 10.5px/1.45 var(--a-font)}
   & .lg-site-field>input{width:100%;margin:0}
-  & a{align-self:flex-start;color:var(--a-navy);font:600 11.5px/1.45 var(--a-font);overflow-wrap:anywhere}
+  & .lg-site-field>input::placeholder{color:#8A93A3;opacity:1}
+  & a{align-self:flex-start;color:#2A5D93;font:600 11.5px/1.45 var(--a-font);overflow-wrap:anywhere}
   & dl{display:block;margin:0 0 6px;padding:0;font:400 11.5px/1.45 var(--a-font)}
   & dl>div{display:flex;gap:8px;padding:3px 0}
   & dt{flex:0 0 92px;margin:0;color:var(--a-muted);font-weight:400}
@@ -1484,6 +1487,7 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
   & [data-branding-status]{margin:0 0 6px;color:var(--a-muted);font:400 11.5px/1.45 var(--a-font)}
   & .lg-site-acts{display:flex;align-items:center;gap:6px;margin-top:12px}
   & .lg-site-acts>button{flex:none}
+  @media(min-width:641px){& .lg-site-acts{--refusal-gap:0px}}
   & [data-site-line]{min-width:0;margin:0 0 0 4px;color:#C0392B;font:600 11.5px/1.45 var(--a-font)}
   @media(max-width:640px){& .lg-site-acts{flex-wrap:wrap}& [data-site-line]{flex:0 0 100%;margin:0}}
 }
