@@ -1,6 +1,7 @@
 // T37: what an operator does in the editor, by the names that stand on the screen, and how the list 'Check before
 // publishing' is read: Activation, Status, 'Open check'. Written from the page tasks/T37-tester.md and from the screen alone.
 import type { Locator, Page } from "playwright";
+import { openPlace } from "./quote-tabs";
 
 export interface Finding { kind: string; text: string }
 const BASE = "/admin/leadgen";
@@ -28,7 +29,7 @@ export function operator(page: Page, origin: string) {
     /* ---------- the list ---------- */
     async list(quote: string, funnel: string): Promise<Finding[]> {
       await go(`/quotes/${quote}/edit?funnel=${funnel}`);
-      await page.locator("[data-tab=activation]").click(); await tab("Status"); await settle();
+      await openPlace(page, "activation"); await tab("Status"); await settle();
       const open = button(/^Open check/);
       if (await open.count()) await open.click();
       const rows = await page.locator("#lg-preflight-panel").evaluate((panel: any) => [...panel.querySelectorAll("*")]

@@ -80,7 +80,7 @@ it("fills an empty dropdown newest first using the year at click time and round-
   let year = 2026;
   class StudioDate extends Date { override getFullYear() { return year; } }
   const ui = studio(content, StudioDate);
-  expect(ui.group.querySelector("summary")?.textContent).toBe("Fill answers from a number range");
+  expect(ui.group.querySelector("summary")?.textContent).toBe("Number range");
   expect(ui.input("from").value).toBe("1940");
   expect(ui.input("to").getAttribute("placeholder")).toBe("This year − 18");
   expect(ui.input("step").value).toBe("1");

@@ -37,7 +37,7 @@ export const part: EntrySpecPart = {
     ...visualSettings(entry, { "style/bar-end-colour": { colour: "theme-role", absentOption: "Same as bar colour" } }),
     [messages]: { kind: "widget", owner: "part", widget: "list", covers: [messages], owns: ["props.fill.messages"],
       config: { mode: "values", path: "props.fill.messages", max: 8, row: "text" } },
-    [values]: partWidget(values, "r6-p12-3", "messages", ["props.dyn.vars"]),
+    [values]: { kind: "widget", owner: "part", widget: "values", covers: [values], owns: ["props.dyn.vars"] },
     [entry + "/content/accessibility/described-for-screen-readers-as"]: loading("props.title", { absentOption: "" }),
     [entry + "/style/bar-thickness"]: loading("props.bars.thickness", { ...choices("Medium", { Thin: "thin", Medium: "medium", Thick: "thick" }), overruledBy: ["props.bars.height_px"] }),
     [status]: partWidget(status, "r6-p12-2", "status", ["props.fill.show", "props.bars.tick"]),

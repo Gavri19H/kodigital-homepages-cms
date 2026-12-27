@@ -1,7 +1,8 @@
 import { escapeHtml } from "../../../templates/layout";
 import { renderRulesBuilderPanel } from "../../ui-rules-builder";
 import type { DynQuoteTab } from "../slots";
-import { POPUPS_TAB_SCRIPT } from "./popups-tab-script";
+import { classicPickerScript } from "../var-picker";
+import { POPUPS_TAB_SCRIPT, popupsTabScript } from "./popups-tab-script";
 import { popupConditionFields } from "./settings-handlers";
 
 export const popupsQuoteTab: DynQuoteTab = {
@@ -9,6 +10,7 @@ export const popupsQuoteTab: DynQuoteTab = {
   key: "popups",
   label: "Pop-ups",
   script: POPUPS_TAB_SCRIPT,
+  classicScript: classicPickerScript(popupsTabScript(false)),
   async render({ db, quoteId }) {
     const quote = await db.prepare("SELECT public_id FROM leadgen_quotes WHERE id = ?")
       .bind(quoteId).first<{ public_id: string }>();

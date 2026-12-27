@@ -52,7 +52,7 @@ const EXIT_OFFER_ENTRY = "part-exit-offer";
 const PART_TIMING_LINK = '<button type="button" class="studio-timing-link" data-part-timing hidden>Starts with the screen › Timing</button>';
 // S0, REQUESTS line 1552: the tick stands in the Show when tab of the part it hides (studio/section-view.ts fills and stores it).
 const PART_HIDDEN = '<label class="lg-insp-toggle" data-part-hidden hidden><input type="checkbox" role="switch" aria-label="Hidden on this screen">'
-  + `<span class="form-label">Hidden on this screen (its text is kept)</span></label><p class="form-help" role="alert" data-part-hidden-note hidden>${ONLY_WAY_ON}</p>`;
+  + `<span class="form-label">Hide here</span></label><p class="form-help" role="alert" data-part-hidden-note hidden>${ONLY_WAY_ON}</p>`;
 
 // CRA-015: rows whose choice for "nothing stored" depends on the theme. They have no seed: a new part stores nothing there.
 const DRAWN_BY_DESIGN: Readonly<Record<ControlId, (design: EffectiveDesign) => string>> = {
@@ -78,7 +78,7 @@ function mergedBindings(): Record<ControlId, DesignBinding> {
   }
   bindings[olderShowWhen.id] = {
     kind: "widget", widget: "rules", config: { use: "show-when" },
-    covers: [olderShowWhen.id], owns: ["conditional"], forTypes: ["CategoryLabel", "HelperText"],
+    covers: [olderShowWhen.id], owns: ["conditional"], forTypes: ["CategoryLabel", "HelperText", "StepIndicator", "ReassuranceBadge"],
   };
   const drawn: Record<ControlId, DesignBinding> = bindings;
   for (const [id, byDesign] of Object.entries(DRAWN_BY_DESIGN)) {
@@ -918,6 +918,11 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
         }
       }
     }
+    // Returning to Visits after turning Remember off must not clear the
+    // still-mounted box. A newly enabled group starts with the binding default.
+    if (id === daysId && input && !record.remember) {
+      value = input.value || data.bindings[rememberId].presence.on.days;
+    }
     if (type === 'chips' || type === 'pics') press(field, value, binding.multi);
     else if (input && type === 'toggle') {
       input.checked = binding.presence ? stored !== undefined
@@ -1069,7 +1074,14 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     show('each-bar-takes', 'bar_seconds', used, number);
     show('gap-between-bars', 'bar_gap', used && chart.bar_grow !== 'together', number);
   }
+  var rememberId = 'fn-visits/progress/remember-progress';
+  var daysId = 'fn-visits/progress/keep-progress-for';
   function updateVisibility() {
+    // Also runs after a delayed owner read, once availability has been restored.
+    if (fields[daysId] && !fields[daysId].flowInput) {
+      var days = fields[daysId].querySelector('[data-insp-input]');
+      if (days) days.disabled = !inputSessions[daysId] || !readControl(rememberId);
+    }
     syncTextBackground();
     syncBarTiming();
     Object.keys(inputSessions).forEach(function (id) {
@@ -1263,6 +1275,12 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       field.hidden = false;
     }
     availability(field, reason);
+    // In the full quote editor these inputs belong to the mounted Flow form.
+    // A late provider read must neither replace its draft nor unlock a save.
+    if (field.flowInput) {
+      field.flowInput();
+      return;
+    }
     if (coveredFields[id]) Object.keys(coveredFields[id]).forEach(function (control) {
       availability(coveredFields[id][control], reason);
     });
@@ -1460,11 +1478,20 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       var choice = selectedChoiceObject(record);
       row = choice ? record.choices.indexOf(choice) : undefined;
     }
+    if (entryId === 'part-answers-table' && row == null && record && record.choices && record.choices.length &&
+        next && next.closest('[data-builder-studio]')) {
+      row = 0;
+      selectedChoiceIndex = row;
+      selectedChoiceValue = String(record.choices[row].value);
+    }
+    // Row navigation only changes the bindings of the detail pane. Keep the
+    // table mounted, including the focused input and its selection.
+    var sameTable = target && target.answerDetails && next === panel && record === activeRecord && !restored;
     var switching = selecting || name !== primaryOwner || record !== activeRecord || panel !== next || row !== activeRow;
     if (state && switching && !restored) {
       // Flush while the fields and widget context still belong to the outgoing record.
       var focused = document.activeElement;
-      if ((record !== activeRecord || row !== activeRow || panel !== next) && focused && panel && panel.contains(focused)) focused.blur();
+      if (!sameTable && (record !== activeRecord || row !== activeRow || panel !== next) && focused && panel && panel.contains(focused)) focused.blur();
       if (state.touched.size) {
         primary.previewError = null;
         applyEdits(primary, activeRecord, edits(primary));
@@ -1548,6 +1575,15 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
         if (!fieldOwner) return;
         if (!own(sessions, fieldOwner)) sessions[fieldOwner] = providerSession(fieldOwner);
         var session = sessions[fieldOwner];
+        if (sameTable && fields[id].querySelector('[data-inspector-choices]')) {
+          if (session) bindField(id, session);
+          var slot = fields[id].querySelector('[data-insp-widget-slot]');
+          if (slot && slot.inspectorSyncLegacyRows) {
+            slot.inspectorLegacySession = session;
+            slot.inspectorSyncLegacyRows();
+          }
+          return;
+        }
         showField(id, session, session === primary ? shown : session && session.owner.record);
       });
       updateVisibility();
@@ -1650,6 +1686,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     if (!session) return;
     if (!allowScreenHide(id, session.owner.record)) return;
     touch(session.state, id);
+    if (id === rememberId && readControl(id) && !session.owner.record.remember) touch(session.state, daysId);
     if (session === primary && lastCollected) lastCollected.touched.add(id);
     syncPair(id, session);
     var slot = fields[id] && fields[id].querySelector('[data-insp-widget-slot]');
@@ -1785,6 +1822,8 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       bindings[swatchPath] = { kind: 'widget', widget: swatchPath, covers: [swatchPath], owns: [swatchPath] };
     }
     var result = binderCollect(session.state, bindings, function (id) {
+      // A previously edited child must not recreate a switched-off group.
+      if (id === daysId && !readControl(rememberId)) return undefined;
       return own(session.paired, id) ? session.paired[id] : readControl(id);
     }, function (id, scratch) {
       if (id === swatchPath) { writePath(scratch, swatchPath, session.swatches); return; }
@@ -2148,6 +2187,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
           if (!note.error) taken[name] = note.number;
           return saveOwner(name, note, report);
         }).catch(function (error) {
+          if (error && error.unconfirmed) report.unconfirmed = true;
           report.failed.push({ owner: name, message: String(error && error.message || error) });
         }).then(function () { waiting = waiting.filter(function (item) { return item.name !== name || turns.indexOf(item) === -1; }); });
       });
@@ -2397,7 +2437,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   function edited(event) {
     if (event.target === sourceSwitch) return;
     var field = event.target.closest('[data-insp-control]');
-    if (!field || field.closest('[data-insp-entry]') !== panel || event.target.disabled || event.target.closest('[disabled]')) return;
+    if (!field || field.flowInput || field.closest('[data-insp-entry]') !== panel || event.target.disabled || event.target.closest('[disabled]')) return;
     var id = field.getAttribute('data-insp-control');
     if (data.bindings[id] && data.bindings[id].kind === 'swap' && !field.hasAttribute('data-insp-covered-by')) {
       if (event.type === 'change' && event.target.tagName === 'SELECT') pickSwap(id, event.target.value);
@@ -2481,7 +2521,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       if (handler) {
         var ctx = controlContext(id, primaryOwner);
         ctx.record = activeRecord;
-        ctx.caption = actionButton.textContent;
+        ctx.caption = actionButton.getAttribute('data-studio-caption') || actionButton.textContent;
         handler(ctx);
       }
       return;
@@ -2493,6 +2533,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     onInput(id);
   });
   window.__LG_INSPECTOR__ = { widget: widget, setColour: setColour, colourTools: colourTools,
+    inNestedView: function () { return views.length > 0; },
     draftInPlace: draftInPlace, select: select, reread: reread, populate: populate, openView: openView, back: back, onInput: onInput,
     collect: collectRecord, clearPaths: clearPaths, records: records, openPopupRule: openPopupRule,
     collectOwners: collectOwners, saveOwners: saveOwners, notePress: notePress, unread: unread, saving: function () { return saveQueue; }, enqueue: enqueue, overtake: overtake,
@@ -2518,8 +2559,13 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     var questions = record.children || [];
     if (!questions.length) return 'Add a question in Questions in this group.';
     var required = ctx.controlId.endsWith('/must-be-answered');
-    return questions.map(function (question) {
-      var label = question.props && question.props.label || question.question_id;
+    return questions.map(function (question, index) {
+      var props = question.props || {};
+      var label = props.label || question.question_id;
+      if (inspector.studio) {
+        var entry = data.entries[resolveEntry(data.typeMap, question)];
+        label = props.label || props.dyn && props.dyn.name || props.title || entry && entry.name || 'Question ' + (index + 1);
+      }
       var conditional = (question.props && question.props.requiredWhen) || (record.props && record.props.requiredWhen);
       var status = conditional ? 'Conditional' : question.required ? 'Required' : 'Optional';
       return label + ': ' + (required ? status : question.internal_field || 'No saved answer');

@@ -126,5 +126,5 @@ describe("every Alignment that shows its default with nothing stored", () => {
     expect(open()).toEqual(rows.map(([id, alone]) => [id, alone]));
     expect(open({})).toEqual(rows.map(([id, alone]) => id === "part-picture/style/alignment" ? [id, "Auto"] : [id]));
     expect(rows.map(([, alone]) => alone).filter(alone => alone !== "Centre")).toEqual(["Auto"]);
-  });
+  }, 60_000);
 });

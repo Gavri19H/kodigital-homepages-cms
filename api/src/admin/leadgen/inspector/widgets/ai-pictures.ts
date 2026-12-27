@@ -41,7 +41,7 @@ const cropHtml = `<p class="form-help" role="status" data-picture-summary>No pic
 
 const bulkPicturesHtml = `<div data-picture-upload hidden>
     <label class="form-label" data-picture-question hidden>Question
-      <select class="form-select" aria-label="Question"></select>
+      <select class="form-select" data-entry-list aria-label="Question"></select>
     </label>
     <div class="form-label">Upload several</div>
     <button type="button" class="btn btn-sm btn-secondary" data-picture-choose>Choose pictures…</button>
@@ -1606,19 +1606,7 @@ registerInspectorWidget({
       var slot = entry.querySelector('[data-insp-widget-slot="ai-pictures"][data-insp-covers="part-picture-answers/content/pictures"]');
       if (!node || index < 0 || !node.choices || !node.choices[index]) return;
       if (slot && slot.pictureRow && slot.pictureRow.row === index) return;
-      var target = event.target.getAttribute('data-choice-field'), start = event.target.selectionStart, end = event.target.selectionEnd;
-      inspector.populate(entryId, node, { owner: 'part', row: index });
-      if (!target) return;
-      var fresh = entry.querySelectorAll('[data-inspector-choices] [data-choice-row]')[index];
-      var field = fresh && Array.prototype.filter.call(fresh.querySelectorAll('[data-choice-field]'), function (el) {
-        return el.getAttribute('data-choice-field') === target;
-      })[0];
-      if (field && field !== event.target) {
-        var details = field.closest('[data-answer-more]');
-        if (details) details.open = true;
-        field.focus();
-        if (start != null && field.setSelectionRange) field.setSelectionRange(start, end);
-      }
+      inspector.populate(entryId, node, { owner: 'part', row: index, answerDetails: true });
     }
     entry.addEventListener('click', selectRow);
     entry.addEventListener('focusin', selectRow);

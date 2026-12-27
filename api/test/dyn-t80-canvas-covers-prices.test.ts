@@ -1,5 +1,7 @@
 // T80. The admin router and public worker share the same published quote.
 // Only the card company and the little tree are fixtures.
+import { waitForSectionSaved } from "./helpers/dyn-look-section-save";
+import { openParents } from "./helpers/part-style";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { chromium, type Browser, type Page, type Locator, type FrameLocator } from "playwright";
@@ -11,6 +13,7 @@ import { mintTestToken, testVisitSecret } from "../src/public/leadgen/dynamic/sh
 import { addSite, createDb, env } from "./helpers/x06-a2-sqlite";
 import { cardScript, memoryKv, READER } from "./helpers/t07-checkout";
 import { Side } from "./helpers/t20-shop";
+import { openPlace } from "./helpers/quote-tabs";
 
 
 /*
@@ -201,7 +204,7 @@ async function open(width: number, scratch: boolean) {
   async function progress() {
     await editor.goto(origin + "/admin/leadgen" + q + "/edit?funnel=" + f.public_id);
     await quiet(editor);
-    await editor.locator("[data-tab=templates]:visible").first().click();
+    await openPlace(editor, "templates");
     await editor.locator("[data-template-view=settings]:visible").first().click();
     await editor.locator("[data-insp-screen=theme-progress]:visible").first().click();
     await editor.locator('[data-insp-entry="theme-progress"] [data-insp-tab-btn="Style"]:visible').first().click();
@@ -251,13 +254,12 @@ async function open(width: number, scratch: boolean) {
 }
 type Lab = Awaited<ReturnType<typeof open>>;
 
-// A live section asks who should see the change. Clean saves navigate themselves,
-// while the editor stays on the same page when it has warnings to show.
+// A live section asks who should see the change. Reload explicitly when the response includes warnings.
 async function saveSection(p: Page) {
   await p.locator("#lg-section-save").click();
   const all = p.locator("[data-insp-save-all]:visible");
   await all.waitFor();
-  const loaded = p.waitForEvent("load").then(() => true, () => false);
+  const loaded = waitForSectionSaved(p).then(() => true, () => false);
   const [saved] = await Promise.all([
     p.waitForResponse(r => r.request().method() === "PATCH" && r.url().includes("/leadgen/sections/")),
     all.click(),
@@ -265,21 +267,28 @@ async function saveSection(p: Page) {
   const raw = await saved.text();
   if (!saved.ok()) throw Error("Section save failed " + saved.status() + " " + raw.slice(0, 500));
   if (JSON.parse(raw).problems?.length) await p.reload();
-  else if (!await loaded) throw Error("Section did not reload after Save");
+  else if (!await loaded) throw Error("Section save was not confirmed");
 }
 
 const cards = (view: View) => view.locator("[data-l9-plan]:visible,[data-l9-preview-plan]:visible");
 const picked = (row: Locator) => row.evaluate((el: Obj) => el.hasAttribute("data-picked") || el.getAttribute("aria-checked") === "true");
 async function colour(p: Page, name: string) {
-  const field = p.locator('[data-insp-control="part-addon-offer/style/' + name + '"]:visible');
+  const field = p.locator('[data-insp-control="part-addon-offer/style/' + name + '"]');
+  await openParents(field);
   const code = field.locator("[data-insp-hex]");
-  if (!await code.isVisible()) await field.locator("[data-insp-own] summary").click();
+  await code.waitFor({ state: "visible" });
   return code;
 }
 const option = (p: Page, name: string) => p.locator('[data-insp-option="' + name + '"]:visible').first();
 async function selectPart(p: Page, id: string, tab: string) {
   await p.locator('[data-outline-qid="' + id + '"] [data-outline-row]:visible').first().click();
   await p.locator('[data-insp-tab-btn="' + tab + '"]:visible').first().click();
+  const control = id === "plans_words" ? "[data-p06-highlight-how]"
+    : id === "cover" ? '[data-insp-control="part-scratch/style/cover-pattern"]'
+    : '[data-insp-control="part-addon-offer/style/whole-amounts"]';
+  const target = p.locator('[data-insp-tab="' + tab + '"]:visible ' + control);
+  await target.waitFor({ state: "attached" });
+  await openParents(target);
 }
 // Play's own button stands on the developer page of the section, in a tab beside the editor.
 // The canvas frame loads itself again, after which Chromium may never report the page as idle.
@@ -320,7 +329,7 @@ async function emphasis(view: View, bold: boolean) {
 async function highlight(lab: Lab, twice: boolean) {
   const p = lab.editor;
   await selectPart(p, "plans_words", "Content");
-  await p.locator("[data-p06-highlight-how]:visible").selectOption({ label: "Bold in a theme colour" });
+  await p.locator("[data-p06-highlight-how]:visible").selectOption("colour");
   await p.locator("[data-p06-highlight-colour]:visible").selectOption("accent");
   const field = p.locator('[data-insp-control="part-text/content/text"]:visible textarea');
   await field.focus();
@@ -502,7 +511,7 @@ for (const width of [390, 1280]) {
     it("5 twice, one phrase, unsaved", async () => {
       await highlight(lab, true);
       await vi.waitFor(() => emphasis(lab.canvas, true), { timeout: 6000 });
-      expect(await lab.editor.locator("[data-p06-row-how]:visible").count()).toBe(1);
+      expect(await lab.editor.locator("[data-p06-row-how]:visible, [data-p06-row-how] + [data-choice-bar]:visible").count()).toBe(1);
     }, 20000);
     it("6 saved accent and emphasis", async () => {
       await saveSection(lab.editor);

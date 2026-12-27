@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { setUp, tell, type Made, type SetUp } from "./helpers/t37-set-up";
 import type { Finding } from "./helpers/t37-operator";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
+import { openPlace } from "./helpers/quote-tabs";
 
 const POPUP = "Show lander as a pop-up on dynamic pages";
 const lander = (f: Finding) => /lander/i.test(f.text);
@@ -24,7 +25,7 @@ describe.skipIf(!hasSqlite)("T37.2 the opening lander, who can get offers, a lin
   afterAll(() => t?.close());
 
   async function settings(change: () => Promise<unknown>) {
-    await t.op.board(q.id, q.funnel); await t.op.tab("Funnel settings"); await change();
+    await t.op.board(q.id, q.funnel); await t.op.tab("Settings"); await change();
     await t.op.sends(() => t.page.locator("[data-funnel-settings-save]:visible").click(), /\/variants\/|\/funnels\//);
   }
   async function rules() {
@@ -35,7 +36,7 @@ describe.skipIf(!hasSqlite)("T37.2 the opening lander, who can get offers, a lin
   }
   const saveRule = () => t.op.sends(() => t.page.locator("[data-lg-frr-save]:visible").click(), /rules/);
   async function visits(change: () => Promise<unknown>, tab: string, save = "Save flow settings") {
-    await t.op.board(q.id, q.funnel); await t.page.locator("[data-tab=dyn-flow]").click(); await t.page.locator('[data-insp-screen="fn-visits"]').click(); await t.op.tab(tab);
+    await t.op.board(q.id, q.funnel); await openPlace(t.page, "dyn-flow"); await t.page.locator('[data-insp-screen="fn-visits"]').click(); await t.op.tab(tab);
     await change();
     await t.op.sends(() => t.op.button(save).click(), /l12\/flow/);
   }
@@ -118,7 +119,7 @@ describe.skipIf(!hasSqlite)("T37.2 the opening lander, who can get offers, a lin
   }, 90_000);
 
   it("row 7: a new visitor opens that link: First opens", async () => {
-    await t.op.board(q.id, q.funnel); await t.page.locator("[data-tab=dyn-flow]").click(); await t.page.locator('[data-insp-screen="fn-visits"]').click(); await t.op.tab("Links to a screen");
+    await t.op.board(q.id, q.funnel); await openPlace(t.page, "dyn-flow"); await t.page.locator('[data-insp-screen="fn-visits"]').click(); await t.op.tab("Links to a screen");
     const url = await t.page.evaluate(() => { const g = globalThis as any; const seen = [...g.document.querySelectorAll("[data-l12-flow] *")].filter((e: any) => e.checkVisibility());
       return seen.flatMap((e: any) => [e.href, e.value, e.children.length ? "" : e.textContent]).find((s: any) => /^https?:\/\/sample\.example\//.test(String(s ?? "").trim())) ?? ""; }) as string;
     console.log("T37 | T37.2 row 7 link |", url);

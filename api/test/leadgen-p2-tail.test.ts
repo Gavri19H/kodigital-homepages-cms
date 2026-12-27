@@ -455,7 +455,7 @@ describeDb("R2 P2 tail — item 2: normalizedThemePut resolves a theme_id preset
       ...SANDBOX_BUILTINS,
       fetch: fetchShim,
       window: { confirm(question: string) {
-        expect(question).toContain("Base text size");
+        expect(question).toContain("Body text size");
         return true;
       } },
       // P8-1 J1 (review #4, F-1) MANIFEST ENTRY: normalizedThemePut now

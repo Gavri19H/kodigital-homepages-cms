@@ -146,8 +146,15 @@ function checklistClient(inspectorV2 = true): string {
     var planVersion = 0, checkVersion = 0, observer;
     var destinations = [], fixes = [];
 
-    function tabPlace(tab, target) {
-      return {href:base + '#tab=' + tab + targetHash, tab:tab, target:target};
+    ${inspectorV2 ? `function hasScreens() {
+      return typeof window !== 'undefined' && window.__LG_INSPECTOR__ && window.__LG_INSPECTOR__.screens;
+    }
+    ` : ""}function tabPlace(tab, target) {
+      ${inspectorV2 ? `if (tab === 'dyn-flow') return {
+        href:base + (base.indexOf('?') === -1 ? '?' : '&') + 'screen=scr-test-links#tab=dyn-flow' + targetHash,
+        tab:tab, target:'[data-insp-screen="scr-test-links"]'
+      };
+      ` : ""}return {href:base + ${inspectorV2 ? "(target === targets[6] ? (base.indexOf('?') === -1 ? '?' : '&') + 'screen=scr-event-plan' : '') + " : ""}'#tab=' + tab + targetHash, tab:tab, target:target};
     }
     function openPlace(index) {
       return fixes[index] && !fixes[index].inline ? fixes[index] : destinations[index];
@@ -223,7 +230,21 @@ function checklistClient(inspectorV2 = true): string {
         if (options && settings) { options.click(); settings.click(); }
       }
       var target = place.target && editor.querySelector(place.target);
-      if (target) { target.scrollIntoView({block:'nearest'}); target.focus(); }
+      ${inspectorV2 ? `if (place.tab === 'dyn-flow') {
+        if (!hasScreens()) target = null;
+        if (target && target.getAttribute('aria-pressed') !== 'true') target.click();
+        if (!target) target = editor.querySelector(targets[7]);
+      } else {
+        var screen = place.target === targets[6] ? 'scr-event-plan' : place.target === targets[4] ? 'scr-connections' : '';
+        var plan = screen && document.querySelector('[data-insp-screens] [data-insp-screen="' + screen + '"]');
+        // The tab opens the screen it showed last a moment later.
+        if (plan) Promise.resolve().then(function () {
+          plan.click();
+          var grid = editor.querySelector(place.target);
+          if (grid) { grid.scrollIntoView({block:'nearest'}); grid.focus(); }
+        });
+      }
+      ` : ""}if (target) { target.scrollIntoView({block:'nearest'}); target.focus(); }
       return true;
     }
     root.addEventListener('click', function (event) {
@@ -259,7 +280,10 @@ function checklistClient(inspectorV2 = true): string {
       return place;
     }
     var compact = ${inspectorV2 ? "slot.closest('[data-builder] .lg-editor-head') ? { matches: true } : " : ""}slot.closest('.lg-editor-head') && window.matchMedia && window.matchMedia('(max-width:1099px)');
-    function expanded(on) {
+${inspectorV2 ? `    // Under the funnel editor's bar each step has one short line; the reasons in full stand in its menu.
+    var brief = !!slot.closest('[data-builder] .lg-editor-head');
+    function missing(issues) { return countLabel(issues.length, 'thing missing', 'things missing'); }
+` : ""}    function expanded(on) {
       body.hidden = !on;
       show.hidden = on && !(compact && compact.matches);
       show.setAttribute('aria-expanded', String(on));
@@ -331,7 +355,7 @@ function checklistClient(inspectorV2 = true): string {
       });
       [1, 2, 5].forEach(function (step) {
         var issues = findings[step];
-        setStep(step, issues.length ? issues.map(function (r) { return r.text; }).join(' · ') : 'done',
+        setStep(step, issues.length ? ${inspectorV2 ? "brief ? missing(issues) : " : ""}issues.map(function (r) { return r.text; }).join(' · ') : 'done',
           issues.length ? 'open' : 'done', issues.length && issues[0].fix);
       });
       setStep(3, ${inspectorV2 ? "'Optional · defaults apply'" : "'Optional · defaults apply where unset'"}, 'done');
@@ -339,7 +363,7 @@ function checklistClient(inspectorV2 = true): string {
       var blockers = [1, 2, 5].filter(function (step) { return findings[step].length; });
       if (!pf.ok || blockers.length || findings[8].length) {
         var why = blockers.length ? (blockers.length === 1 ? 'blocked by step ' : 'blocked by steps ') + blockers.join(', ') : 'Blocked';
-        if (findings[8].length) why += ' · ' + findings[8][0].text;
+        if (findings[8].length) why += ' · ' + ${inspectorV2 ? "(brief ? missing(findings[8]) : findings[8][0].text)" : "findings[8][0].text"};
         setStep(8, why, 'open');
       } else if (Array.isArray(result.sites) && result.sites.every(function (s) {
         return s && typeof s.activated === 'boolean' && typeof s.enabled === 'boolean';
@@ -365,9 +389,9 @@ function checklistClient(inspectorV2 = true): string {
       read('/api/admin/leadgen/dyn/l8/quotes/' + encodeURIComponent(publicId || requestKey) + '/test-visits?summary=1').then(function (visits) {
         if (version !== checkVersion) return;
         var at = visits && visits.last_reached_offer_at;
-        if (visits && at === null) setStep(7, ${inspectorV2 ? "'No test reached an offer (7 days)'" : "'No test visit reached an offer in the last 7 days'"}, 'open');
+        if (visits && at === null) setStep(7, ${inspectorV2 ? "hasScreens() ? 'No test reached an offer (7 days)' : " : ""}'No test visit reached an offer in the last 7 days', 'open');
         else if (typeof at === 'number' && isFinite(at)) {
-          setStep(7, ${inspectorV2 ? "'Offer reached ' + new Date(at * 1000).toUTCString().slice(5, 22) + ' GMT'" : "'Last test visit reached an offer at ' + new Date(at * 1000).toUTCString()"}, 'done');
+          setStep(7, ${inspectorV2 ? "hasScreens() ? 'Offer reached ' + new Date(at * 1000).toUTCString().slice(5, 22) + ' GMT' : " : ""}'Last test visit reached an offer at ' + new Date(at * 1000).toUTCString(), 'done');
         } else setStep(7, unreadable, 'unknown');
         suggest();
       });

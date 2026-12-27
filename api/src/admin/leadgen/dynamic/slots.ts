@@ -35,6 +35,14 @@ export function dynGroupScript(group: DynInspectorGroup, v2: boolean): string {
   return v2 && group.v2Script !== undefined ? group.v2Script : group.script;
 }
 
+/** ES5: two settings as text, whatever the order of their keys (a value cleared and typed again moves to the end). */
+export const PLAIN_JSON_SCRIPT = `function plainJson(settings) {
+    return JSON.stringify(settings, function (key, value) {
+      if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+      return Object.keys(value).sort().reduce(function (sorted, name) { sorted[name] = value[name]; return sorted; }, {});
+    });
+  }`;
+
 export interface DynQuoteTab {
   lane: DynLane;
   key: "variables" | "popups" | "connectors" | "flow";

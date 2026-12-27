@@ -126,7 +126,7 @@ async function funnelPage(): Promise<Place & { id: string }> {
     id, name: "funnel page", first: " and more", more: " typed on",
     async open(t, reload) {
       await visit(t, `/admin/leadgen/quotes/${id}/edit`, reload);
-      for (let i = 0; i < 20 && !await field(t.page).count(); i++) { await t.page.locator('[data-insp-tab-btn="Name and activity"]:visible').first().click(); await t.page.waitForTimeout(150); }
+      for (let i = 0; i < 20 && !await field(t.page).count(); i++) { await t.page.locator('[data-insp-tab-btn="Name"]:visible').first().click(); await t.page.waitForTimeout(150); }
     },
     field,
     save: p => p.locator("#lg-variant-save"),
@@ -279,7 +279,7 @@ describe.skipIf(!hasSqlite)("T13: Save is off while a save runs", () => {
   it("row 1, funnel page, another field: the name typed while a vertical is saved", () => row("1", "funnel page, another field", async is => {
     const at = await funnelPage(), t = await tab(), p = t.page;
     await at.open(t);
-    await p.locator("button:visible").filter({ hasText: /^\s*auto\s*$/ }).click();
+    await p.locator('[data-insp-control="fn-board/name/verticals"] label:visible').filter({ hasText: /^\s*auto\s*$/ }).click();
     const h = await running(t, at), want = await at.field(p).inputValue() + at.more;
     await typeOn(p, at.field(p), at.more);
     h.release();

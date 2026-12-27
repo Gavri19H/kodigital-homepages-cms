@@ -494,6 +494,7 @@ const script = String.raw`
           });
         } else if (trig.kind === 'after_answer') {
           var question = p09El(params, 'select', undefined, 'form-select');
+          question.setAttribute('data-entry-list', '');
           question.setAttribute('aria-label', 'Question');
           p09El(question, 'option', 'Any answer').value = '';
           record.questions.forEach(function (q) { p09El(question, 'option', q.label).value = q.question_key; });
@@ -515,6 +516,7 @@ const script = String.raw`
           });
         } else if (trig.kind === 'timer_end') {
           var timer = p09El(params, 'select', undefined, 'form-select');
+          timer.setAttribute('data-entry-list', '');
           timer.setAttribute('aria-label', 'Timer');
           p09El(timer, 'option', 'Loading timers…').value = '';
           timer.disabled = true;
@@ -535,6 +537,7 @@ const script = String.raw`
           timer.addEventListener('change', function () { trig.timer = timer.value; changed(); });
         } else if (trig.kind === 'part_percent') {
           var part = p09El(params, 'select', undefined, 'form-select');
+          part.setAttribute('data-entry-list', '');
           part.setAttribute('aria-label', 'Part');
           p09El(part, 'option', 'Loading parts…').value = trig.part || '';
           var percent = p09El(params, 'input', undefined, 'form-input');

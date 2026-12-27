@@ -37,6 +37,8 @@ describe("v2.5 chart drawing (Q11b)", () => {
 
   it("preserves the variant lists for all other roles", () => {
     expect(shape.values["place.variant"].enum_per_role).toEqual({
+      frame_background: ["flat", "brand", "brand_gradient"],
+      back_button: ["hidden", "text", "icon_text", "arrow_only", "button", "round_icon"],
       answer_card: ["buttons", "list", "cards", "icon_cards", "picture_right", "pills"],
       progress_label: ["label", "no_label"],
       brand_strip: ["row", "grid"],

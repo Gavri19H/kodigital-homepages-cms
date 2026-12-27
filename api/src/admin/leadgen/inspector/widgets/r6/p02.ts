@@ -335,9 +335,14 @@ registerInspectorWidget({
       caption.appendChild(select);
     }
     if (name === 'start-row') {
+      var bar = document.createElement('div');
+      bar.setAttribute('role','radiogroup');
+      bar.setAttribute('aria-label','Start in');
+      row.appendChild(bar);
       Array.from(row.querySelectorAll('[data-l2="units-start"]')).forEach(function (input) {
+        bar.appendChild(input.parentNode);
         var caption = input.parentNode;
-        var label = { a: 'First unit', b: 'Second unit', country: 'By the visitor’s country' }[input.value];
+        var label = { a: 'First unit', b: 'Second unit', country: 'By country' }[input.value];
         caption.textContent = '';
         caption.appendChild(input);
         caption.appendChild(document.createTextNode(' ' + label));
@@ -464,6 +469,30 @@ registerInspectorWidget({
         add(choice.value, choice.label);
       });
       slot.defaultNoneSelected = !list.length;
+      if (slot.closest('[data-builder-studio] [data-insp-entry=part-multi-select]')) {
+        // Keep the original select as the only owner of the value and its None rule.
+        select.hidden = true;
+        var switches = slot.defaultSwitches;
+        if (!switches) {
+          switches = slot.defaultSwitches = document.createElement('div');
+          switches.setAttribute('data-studio-switches', '');
+          select.after(switches);
+        }
+        switches.replaceChildren();
+        Array.from(select.options).slice(1).forEach(function (option) {
+          var button = document.createElement('button');
+          button.type = 'button';
+          button.textContent = option.textContent;
+          button.setAttribute('role', 'switch');
+          button.setAttribute('aria-checked', String(option.selected));
+          button.addEventListener('click', function () {
+            option.selected = !option.selected;
+            button.setAttribute('aria-checked', String(option.selected));
+            select.dispatchEvent(new Event('change', { bubbles: true }));
+          });
+          switches.appendChild(button);
+        });
+      }
     } else {
       add(true, 'Yes'); add(false, 'No');
       select.value = list.length ? String(list[0]) : '';
@@ -752,14 +781,22 @@ const answersWidget: InspectorWidgetDef = {
           commit({ kind: 'picture', media: input.value, alt: previous && previous.alt || selected.image_alt || selected.label });
         }
       } });
-      if (action === 'Create with AI') return;
+      if (action === 'Create with AI' || action === 'AI image') return;
       var trigger = dialog.querySelector(action === 'Upload' ? '[data-ai-upload]' : '[data-picture-library]');
       var tab = trigger && trigger.closest('[role="tabpanel"]');
       if (tab) document.getElementById(tab.getAttribute('aria-labelledby')).click();
       if (action === 'Upload' && typeof dialog.chooseLibraryFiles === 'function') dialog.chooseLibraryFiles(true);
       else if (trigger) trigger.click();
     }
+    function actionsFor(kind) {
+      realActions.forEach(function (btn) {
+        var name = btn.textContent.trim();
+        btn.hidden = kind === 'Picture' ? /^Choose (icon|emoji)$/.test(name) :
+          kind === 'None' || name !== 'Choose ' + kind.toLowerCase();
+      });
+    }
     function choose(kind) {
+      actionsFor(kind);
       chooser.textContent = '';
       if (kind === 'None') { commit({ kind: 'none' }); return; }
       if (kind === 'Picture') { openPicture('Library'); return; }
@@ -803,6 +840,7 @@ const answersWidget: InspectorWidgetDef = {
       });
     });
     function display(item) {
+      actionsFor({ none:'None', emoji:'Emoji', icon:'Icon', picture:'Picture' }[item.kind] || 'None');
       pressKind({ none: 'None', emoji: 'Emoji', icon: 'Icon', picture: 'Picture' }[item.kind]);
       status.textContent = item.emoji || item.icon || item.alt || '';
     }
@@ -863,7 +901,7 @@ const answersWidget: InspectorWidgetDef = {
 ${sectionContextReaders}
 ${savedDestinationScript}
   function destinationControl(slot, ctx) {
-    var select = element('select', { class: 'form-select', 'aria-label': 'Next screen after this answer' });
+    var select = element('select', { class: 'form-select', 'data-entry-list': '', 'aria-label': 'Next screen after this answer' });
     var status = element('span', { role: 'status', class: 'form-help' });
     slot.appendChild(select); slot.appendChild(status);
     var pick, revision = 0;
@@ -1055,23 +1093,8 @@ ${savedDestinationScript}
       var rows = entry.querySelectorAll('[data-inspector-choices] [data-choice-row]');
       var index = Array.prototype.indexOf.call(rows, row), node = selectedPart();
       if (!node || index < 0 || index === activeRow || !node.choices || !node.choices[index]) return;
-      // Rebinding the inspector flushes pending edits under the previous row's
-      // identity before it assigns the new one. Keep keyboard focus in its cell.
-      var target = event.target.getAttribute('data-choice-field'), start = event.target.selectionStart, end = event.target.selectionEnd;
       selectedChoiceIndex = index; selectedChoiceValue = String(node.choices[index].value);
-      inspector.populate(entryId, node, { owner: 'part', row: index });
-      if (target) {
-        var fresh = entry.querySelectorAll('[data-inspector-choices] [data-choice-row]')[index];
-        var field = fresh && Array.from(fresh.querySelectorAll('[data-choice-field]')).find(function (el) {
-          return el.getAttribute('data-choice-field') === target;
-        });
-        if (field && field !== event.target) {
-          var details = field.closest('[data-answer-more]');
-          if (details) details.open = true;
-          field.focus();
-          if (start != null && field.setSelectionRange) field.setSelectionRange(start, end);
-        }
-      }
+      inspector.populate(entryId, node, { owner: 'part', row: index, answerDetails: true });
     }
     entry.addEventListener('click', selectRow);
     entry.addEventListener('focusin', selectRow);
@@ -1097,6 +1120,9 @@ ${PRUNE_DELETED_ANSWER}
     slot.fill = function (record, choice) {
       action = undefined; index = slot.p02row;
       controls.Duplicate.disabled = !choice;
+      if (slot.closest('[data-builder-studio]')) {
+        controls['Move up'].hidden = controls['Move down'].hidden = controls.Remove.hidden = true;
+      }
       controls['Move up'].disabled = !choice || !index;
       controls['Move down'].disabled = !choice || index >= record.choices.length - 1;
       controls.Remove.disabled = !choice || record.choices.length < 2;
@@ -1220,6 +1246,14 @@ ${PRUNE_DELETED_ANSWER}
       var node = ctx.config.use === 'offers' ? selectedPart() : record;
       slot.p02row = ctx.row;
       var choice = attachedChoice(slot, node);
+      if (choice && slot.closest('[data-builder-studio]')) {
+        var entry = slot.closest('[data-insp-entry]');
+        entry.querySelectorAll('[data-insp-group$="/answer-details-open-a-row"],[data-insp-group$="/this-answer-s-own-style"]').forEach(function (group) {
+          var heading = group.querySelector('summary');
+          var title = group.getAttribute('data-insp-group').endsWith('/this-answer-s-own-style') ? 'Answer style' : 'Answer details';
+          heading.textContent = title + ': ' + (choice.label || String(ctx.row + 1));
+        });
+      }
       if (ctx.config.use !== 'routing' && ctx.config.use !== 'tools') {
         selectedFields(slot, ctx, !!choice);
       }

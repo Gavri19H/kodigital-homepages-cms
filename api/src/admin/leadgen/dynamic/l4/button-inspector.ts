@@ -128,7 +128,7 @@ ${v2 ? `  var newPopups = ${JSON.stringify(newPopups)};
   }
 
 ${v2 ? savedDestinationScript + "\n" : ""}  function fillChoices(pick, choices, selected, missingInPreview) {
-    var select = pick.select;
+    var select = pick.select;${v2 ? "\n    select.setAttribute('data-entry-list', '');" : ""}
     select.textContent = '';
     appendOption(select, '', pick.none || (pick.optional ? 'None' : 'Choose a ' + pick.noun));
     choices.forEach(function (choice) { appendOption(select, choice.value, choice.label); });

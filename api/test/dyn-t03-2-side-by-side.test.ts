@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, it } from "vitest";
 import { API, EDITOR, VISITOR, WIDTHS, openKit, type Obj } from "./helpers/t02-nothing-lost";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 import { click, run, texts, typeOver, until, visit, type Case } from "./helpers/dyn-t03-rows";
+import { openPlace, tabOver } from "./helpers/quote-tabs";
 
 let kit: Awaited<ReturnType<typeof openKit>>;
 const T = 180_000, NAMED = /place\.row|side by side|shar\w+ a row|next part/i;
@@ -127,9 +128,9 @@ describe.skipIf(!hasSqlite)("T03.2 'Side by side' on a theme or funnel", () => {
     }), T);
     it(`row 2: the funnel's panels at ${width}`, () => run(`T03.2 row 2 funnel ${width}`, async c => {
       const q = await quote(), p = await kit.open(width, 1000);
-      await visit(p, `${EDITOR}/admin/leadgen/quotes/${q.id}/edit?funnel=${q.funnel}`); await p.locator("[data-tab=themes]").waitFor(); await p.waitForTimeout(800);
-      await click(p, "[data-tab=themes]"); const a = await walk(p, c, "Themes tab", "[data-none]", "data-none");
-      await click(p, "[data-tab=templates]"); await p.waitForTimeout(500);
+      await visit(p, `${EDITOR}/admin/leadgen/quotes/${q.id}/edit?funnel=${q.funnel}`); await p.locator(tabOver("themes")).waitFor(); await p.waitForTimeout(800);
+      await openPlace(p, "themes"); const a = await walk(p, c, "Themes tab", "[data-none]", "data-none");
+      await openPlace(p, "templates"); await p.waitForTimeout(500);
       const b = await walk(p, c, "Templates layout", "[data-tplbox-pick]", "data-tplbox-pick");
       await click(p, "[data-template-view=settings]"); await p.waitForTimeout(500);
       const s = await walk(p, c, "Templates settings", "[data-insp-screen]", "data-insp-screen");

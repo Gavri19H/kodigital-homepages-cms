@@ -190,6 +190,7 @@ function popupRuleFieldsScript(): string {
         } else if (kind === 'timer_end') {
           var select = params.appendChild(document.createElement('select'));
           select.setAttribute('aria-label', 'Timer');
+          select.setAttribute('data-entry-list', '');
           select.disabled = true;
           option(select, '', 'Loading timers…', true);
           lookup('variables').then(function (body) {
@@ -366,6 +367,7 @@ export function offerFieldsScript(): string {
       var group = source.closest('.form-group');
       Array.prototype.forEach.call(slot.children, function (child) { if (child !== group) child.hidden = true; });
       source.setAttribute('aria-label', 'Offer from');
+      source.setAttribute('data-entry-list', '');
       source.setAttribute('data-insp-input', '');
       group.querySelector('label').hidden = true;
       function showKeptSource() {
@@ -580,6 +582,7 @@ export function offerFieldsScript(): string {
         });
         select.textContent = '';
         select.multiple = multiple;
+        select.setAttribute('data-entry-list', '');
         select.disabled = !choices || !choices.size;
         if (!choices || !choices.size || !multiple) {
           option(select, '', !choices ? (view.failed ? 'Could not load add-ons' : 'Loading add-ons…') :
@@ -681,6 +684,10 @@ export function offerFieldsScript(): string {
       var field = root.querySelector('[data-insp-control="' + id + '"]');
       var input = field && field.querySelector('textarea[data-insp-input]');
       if (!input || !data.bindings[id] || data.bindings[id].kind !== 'scalar') return;
+      if (field.closest('[data-builder-studio]') && field.hasAttribute('data-insp-values')) {
+        input.studioTokens = choices;
+        return;
+      }
       var picker = field.appendChild(document.createElement('select'));
       picker.className = 'form-select';
       picker.setAttribute('aria-label', 'Insert a value in ' + input.getAttribute('aria-label'));
@@ -763,6 +770,7 @@ export function offerFieldsScript(): string {
     var select = field && field.querySelector('select');
     if (!select || !data.bindings[goId] || data.bindings[goId].kind !== 'scalar') return;
     function showScreens(record, choices, prompt) {
+      select.setAttribute('data-entry-list', '');
       var stored = readPath(record, data.bindings[goId].path);
       select.textContent = '';
       // The destination is required once assigned. An old Checkout may still have no destination.

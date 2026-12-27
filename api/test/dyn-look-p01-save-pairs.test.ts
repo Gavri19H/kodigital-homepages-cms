@@ -6,6 +6,7 @@ import * as vehicles from "../src/leadgen/vehicles/store";
 import { saveLooks } from "../src/public/leadgen/look/save";
 import type { Looks } from "../src/public/leadgen/look/shape";
 import { leadgenPublicRouter } from "../src/public/leadgen/runtime-routes";
+import { chooseElement, studioControl } from "./helpers/part-style";
 import { makePart } from "./helpers/dyn-look-check7-inputs";
 import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 import { ADMIN, FUNNEL, SEC, routerFetch, seed } from "./helpers/dyn-look-s6-apply";
@@ -112,7 +113,7 @@ async function visitor(db: SqliteDb, { entry, role }: Pair) {
 
 // Reopen Studio after each save so the Style tab reads the section's saved look.
 // Use the outline and part controls from dyn-r7-livefix-14, with the same DB as the visitor.
-async function heightEditor(db: SqliteDb, { entry, chip, exact }: Pair) {
+async function heightEditor(db: SqliteDb, { entry, role, chip, exact }: Pair) {
   const browser = await chromium.launch();
   onTestFinished(() => browser.close());
   const editor = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
@@ -128,12 +129,15 @@ async function heightEditor(db: SqliteDb, { entry, chip, exact }: Pair) {
       body: Buffer.from(await response.arrayBuffer()) });
   });
   const panel = editor.locator(`[data-insp-entry="${entry}"]`);
-  const field = (name: string) => panel.locator(`[data-insp-control="${entry}/style/${name}"]`);
+  const style = panel.locator('[data-insp-tab="Style"]');
+  const row = style.locator(`[data-look-preset="${entry}/style/${chip.control}"][data-look-key="${exact.key}"]`);
   return async () => {
     expect((await editor.goto(`https://editor.invalid/admin/leadgen/sections/${SEC.a}/edit?quote_id=61`))?.status()).toBe(200);
     await editor.locator('[data-outline-path="components[0]"]:visible [data-outline-row="part"]').first().click();
     await panel.locator('[data-insp-tab-btn="Style"]').click();
-    return { height: field(exact.control).locator('input[type="number"]'), minimum: field(chip.control) };
+    await chooseElement(style, role);
+    await studioControl(row).reveal();
+    return { height: row.locator('[data-look-input] input[type="number"]'), minimum: row.locator('[data-look-control="chips"]') };
   };
 }
 
@@ -174,8 +178,17 @@ for (const pair of pairs) describe(`B1c · ${pair.entry} · ${pair.role}`, () =>
         const open = await heightEditor(db, pair);
         async function picked() {
           const { minimum } = await open();
-          await minimum.getByRole("button", { name: "Large", exact: true }).waitFor({ state: "visible" });
-          return minimum.locator('[data-insp-option][aria-pressed="true"]').allTextContents();
+          const list = minimum.locator("select[data-insp-list]:visible");
+          const large = minimum.getByRole("button", { name: "Large", exact: true });
+          await list.or(large).waitFor({ state: "visible" });
+          const pressed = await minimum.locator('button[aria-pressed="true"]').allTextContents();
+          if (await list.isVisible()) {
+            expect(await list.locator("option").allTextContents()).toContain("Large");
+            // The list mirrors an empty chip selection with its disabled Own option.
+            expect(await studioControl(minimum).selected()).toEqual(pressed.length ? pressed : ["Own"]);
+            if (!pressed.length) expect(await list.locator("option:checked").isDisabled()).toBe(true);
+          }
+          return pressed;
         }
         await pick(chip);
         expect(await picked()).toEqual(["Large"]);

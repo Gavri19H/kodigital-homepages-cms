@@ -1,8 +1,10 @@
 // T41: what an operator does in the section editor and in the funnel's settings, by the names on the screen, and what
 // canvas, Preview, Play and the visitor's page draw. On T39's stage (real admin and visitor routers, one store, Chromium).
+import { waitForSectionSaved } from "./dyn-look-section-save";
 import { mkdirSync } from "node:fs";
 import type { Frame, Locator, Page } from "playwright";
 import { EDITOR, editSection, go, openStage, run as runLine, unfold, type Case, type Obj, type Sent } from "./t39-stage";
+import { openPlace } from "./quote-tabs";
 
 export { EDITOR, go, unfold, type Case, type Obj, type Page, type Frame, type Locator };
 export type Tab = Page & { sent: Sent[]; asked: string[]; said: string[] };
@@ -63,7 +65,7 @@ export async function chosen(p: Page, id: string): Promise<string> {
 }
 /** Save in the top bar, for everyone when a live funnel uses the section. */
 export async function save(p: Tab, everyone = true) {
-  const was = p.sent.length, loaded = p.waitForEvent("load", { timeout: 6000 }).catch(() => null);
+  const was = p.sent.length, loaded = waitForSectionSaved(p, 6000).catch(() => null);
   await p.locator("#lg-section-save").click();
   const all = eyes(p, "[data-insp-save-all]");
   if (everyone) await all.waitFor({ timeout: 1500 }).then(() => all.click(), () => {});
@@ -79,19 +81,24 @@ export async function save(p: Tab, everyone = true) {
 
 const inner = async (l: Locator) => { await l.waitFor({ state: "attached" }); const f = await (await l.elementHandle())!.contentFrame(); if (!f) throw new Error("no document in the frame"); return f; };
 /** The canvas of the open section, in a phone's or a computer's width. */
-export async function canvas(p: Page, width: number): Promise<Frame> {
+export async function canvas(p: Page, width: number, ready?: string): Promise<Frame> {
   await jump(p, `[data-canvas-switch="${width < 1000 ? "mobile" : "desktop"}"]`).catch(() => {});
-  await p.waitForTimeout(1200);
+  if (ready) await p.waitForFunction(({ selector, desktop }) => {
+    const win = (globalThis as any).document.querySelector("#lg-studio-canvas-frame")?.contentWindow;
+    return win && (win.innerWidth >= 900) === desktop && !!win.document.querySelector(selector)?.offsetHeight;
+  }, { selector: ready, desktop: width >= 1000 });
+  else await p.waitForTimeout(1200);
   return inner(p.locator("#lg-studio-canvas-frame"));
 }
 /** ▶ Preview of the open section; `tall` = the iframe stays as high as a phone or a window, so that it scrolls. */
-export async function preview(p: Page, width: number, tall?: number): Promise<Frame> {
+export async function preview(p: Page, width: number, tall?: number, ready?: string): Promise<Frame> {
   if (tall) await p.addStyleTag({ content: `[data-overlay-page] iframe{height:${tall}px!important;max-height:${tall}px!important;min-height:0!important;margin-bottom:0!important}` });
   await eyes(p, "[data-preview-show]").click();
   const kind = width < 1000 ? "phone" : "desktop", box = p.locator(`[data-overlay-page="${kind}"] iframe`);
   await jump(p, `[data-overlay-show="${kind}"]`).catch(() => {});
   await box.waitFor({ state: "attached" });
-  await p.waitForTimeout(1500);
+  if (ready) await box.contentFrame().locator(ready).first().waitFor();
+  else await p.waitForTimeout(1500);
   return inner(box);
 }
 export const closePreview = (p: Page) => jump(p, "[data-overlay-close]").catch(() => {});
@@ -152,7 +159,7 @@ export async function setLook(p: Page, scope: Locator, group: string, name: stri
 /** The funnel's settings: Templates, Settings, a screen, a tab of it. */
 export async function settings(p: Page, quote: string, funnel: string, screen: string, name: string) {
   await go(p, `${EDITOR}/admin/leadgen/quotes/${quote}/edit?funnel=${funnel}`);
-  await eyes(p, "[data-tab=templates]").click(); await eyes(p, "[data-template-view=settings]").click();
+  await openPlace(p, "templates"); await eyes(p, "[data-template-view=settings]").click();
   await eyes(p, `[data-insp-screen="${screen}"]`).click(); await tab(p, name); await p.waitForTimeout(300);
 }
 /** Turns a switch of the settings on or off, as shown. */

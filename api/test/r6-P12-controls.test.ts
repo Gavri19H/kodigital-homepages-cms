@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
+import { studioDynClient } from "../src/admin/leadgen/dynamic/studio-slots";
 import { Script } from "node:vm";
 import { beforeAll, afterAll, expect, it, vi } from "vitest";
 import { inspectorClientScript, renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
@@ -137,12 +138,12 @@ const screens = [
   { section_public_id: "lgs_01M99DK0D4WYCZG2FNCPZHWEQ2", name: "Walk 33" },
   { section_public_id: "lgs_01M99E0ZY56BKHT7B44JAP2DJN", name: "Offer" },
 ];
-async function widgetUi(index: number, props: Record<string, unknown>, quote: number | null = 16) {
+async function widgetUi(index: number, props: Record<string, unknown>, quote: number | null = 16, picker = false) {
   const section = screens[0]!.section_public_id;
   const part = { ...node(index), props };
-  const document = miniDocument('<main data-section-public-id="' + section + '">' + renderInspectorV2(
-    { live: false, sectionPublicId: section, quoteId: quote }, { entries },
-  ) + '</main>');
+  const document = miniDocument('<body data-lg-quote-id="16"><main data-section-public-id="' + section + '"><aside id="lg-studio-inspector"></aside>' + renderInspectorV2(
+    { live: picker, sectionPublicId: section, quoteId: quote }, { entries },
+  ) + '</main></body>');
   const requests: string[] = [];
   const fakeFetch = async (url: string) => {
     requests.push(url);
@@ -154,15 +155,32 @@ async function widgetUi(index: number, props: Record<string, unknown>, quote: nu
     if (url.includes("timer-prices")) return Response.json({ prices: [{ offer: "offer_walk", offer_name: "Walk", list_name: "Discount" }] });
     if (url.includes("l7/settings")) return Response.json({ popups: [{ section_public_id: "lgs_offer_popup", name: "Offer exit" }],
       rules: [{ id: "offer", popup: "lgs_offer_popup", trigger: { kind: "timer_end", timer: "timer:t1" } }] });
-    return Response.json({ groups: [{ items: [{ id: "timer:t1", label: "Offer timer", valueType: "timer" }] }] });
+    return Response.json({ groups: [{ group: "Timers", items: [{ id: "timer:t1", label: "Offer timer", valueType: "number" }] }] });
   };
-  const api = script.runInNewContext({ document, window: { location: { search: "", pathname: "/admin/leadgen/sections/" + section + "/edit" } },
+  const client = picker ? new Script(studioDynClient(true)!.script + "\n" + inspectorClientScript() + "\nwindow.__LG_INSPECTOR__") : script;
+  if (picker) {
+    document.querySelectorAll("details").forEach(el => el.setAttribute("open", ""));
+    function insertAdjacentElement(this: MiniNode, position: string, node: MiniNode) {
+      expect(position).toBe("afterend");
+      const parent = this.parentNode!;
+      parent.childNodes.splice(parent.childNodes.indexOf(this) + 1, 0, node);
+      node.parentNode = parent;
+    }
+    document.querySelectorAll("input, textarea").forEach(el => Object.assign(el, { insertAdjacentElement }));
+    const create = document.createElement;
+    document.createElement = tag => {
+      const el = Object.assign(create(tag), { insertAdjacentElement });
+      if (tag === "dialog") Object.assign(el, { showModal: () => el.setAttribute("open", ""), close: () => el.removeAttribute("open") });
+      return el;
+    };
+  }
+  const api = client.runInNewContext({ document, state: {}, MutationObserver: class { observe() {} }, window: { location: { search: "", pathname: "/admin/leadgen/sections/" + section + "/edit" } },
     Event, URLSearchParams, fetch: fakeFetch });
   api.select(part);
   await new Promise(resolve => setImmediate(resolve));
   expect(api.collect(part)).toMatchObject({ changed: false, record: part });
   const field = (suffix: string) => document.querySelector('[data-insp-control="' + entries[index] + '/' + suffix + '"]')!;
-  return { field, part, api, requests, saved: () => api.collect(part).record };
+  return { document, field, part, api, requests, saved: () => api.collect(part).record };
 }
 it("edits one of the stored Walk step times and preserves its neighbour and messages", async () => {
   const props = { steps: original.props.fill.messages.slice(0, 2), step_seconds: [1.5, 2.2], fill: { messages: ["Preparing"] } };
@@ -210,17 +228,32 @@ it("loads a fixed step, changes its index, then selects a quote value without de
 it.each([0, 1])("inserts an answer token into the chosen text field on part %i", async index => {
   const props = index === 0 ? { ...node(0).props, fill: { messages: ["First", "Last"] } }
     : { ...node(1).props, dyn: { timer_face: { before: "First", under: "Last" } } };
-  const ui = await widgetUi(index, props);
-  const group = ui.field(index === 0 ? "content/words-under-the-steps/values-from-answers" : "content/values-from-answers");
-  const selects = group.querySelectorAll("select");
-  selects[0]!.fire("focus"); selects[0]!.value = "1"; selects[1]!.value = "timer:t1";
-  const proto = MiniNode.prototype as MiniNode & { dispatchEvent?: (event: Event) => void };
-  proto.dispatchEvent = function(event) { this.fire(event.type); };
-  try { group.querySelectorAll("button").find(b => b.textContent === "+ Value")!.click(); }
-  finally { delete proto.dispatchEvent; }
-  expect(ui.saved().props.dyn.vars.spans).toEqual({ v1: { var: "timer:t1" } });
-  expect(index === 0 ? ui.saved().props.fill.messages : Object.values(ui.saved().props.dyn.timer_face)).toEqual(["First", "Last{{v:v1}}"]);
+  const ui = await widgetUi(index, props, 16, true);
+  const field = ui.document.querySelectorAll("input, textarea").find(el => el.value === "Last")!;
+  Object.assign(field, {
+    selectionStart: 4, selectionEnd: 4,
+    setRangeText(token: string, start: number, end: number) {
+      field.value = field.value.slice(0, start) + token + field.value.slice(end);
+    },
+    dispatchEvent(event: Event) { field.fire(event.type); },
+  });
+  ui.document.querySelector(`[data-dyn-var-target="${field.id}"]`)!.click();
+  await new Promise(resolve => setImmediate(resolve));
+  ui.document.querySelectorAll("[data-dyn-var-list] button").find(b => b.textContent === "Offer timer")!.click();
+  await new Promise(resolve => setImmediate(resolve));
+  // The shared picker gives new timer tokens its default clock format.
+  expect(ui.saved().props.dyn.vars.spans).toEqual({ s1: { var: "timer:t1", format: "mmss" } });
+  expect(index === 0 ? ui.saved().props.fill.messages : Object.values(ui.saved().props.dyn.timer_face)).toEqual(["First", "Last{{v:s1}}"]);
   expect(errors(ui.saved())).toEqual([]);
+
+  // Existing unformatted tokens must also survive opening and collecting.
+  const old = { ...props, dyn: { ...("dyn" in props && props.dyn), vars: { spans: { v1: { var: "timer:t1" } } } } };
+  const token = "Last{{v:v1}}";
+  const legacy = await widgetUi(index, index === 0 ? { ...old, fill: { messages: ["First", token] } }
+    : { ...old, dyn: { ...old.dyn, timer_face: { before: "First", under: token } } }, 16, true);
+  expect(legacy.saved().props.dyn.vars.spans).toEqual({ v1: { var: "timer:t1" } });
+  expect(index === 0 ? legacy.saved().props.fill.messages : Object.values(legacy.saved().props.dyn.timer_face)).toEqual(["First", token]);
+  expect(errors(legacy.saved())).toEqual([]);
 });
 it("offers every catalogue At zero option, Start again included, and stores restart on the Walk timer", () => {
   const id = "part-timer/action/at-zero";

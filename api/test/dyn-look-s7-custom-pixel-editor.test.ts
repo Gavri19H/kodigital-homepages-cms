@@ -3,12 +3,11 @@
 import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import admin from "../src/admin/router";
-import { CONNECTORS_SCRIPT } from "../src/admin/leadgen/dynamic/l11/connectors-ui";
+import { CONNECTORS_SCRIPT, V2_CONNECTORS_SCRIPT } from "../src/admin/leadgen/dynamic/l11/connectors-ui";
 import { PLAN_SCRIPT } from "../src/admin/leadgen/dynamic/l11/plan-script";
 import { renderPlanMount } from "../src/admin/leadgen/dynamic/l11/plan-ui";
 import { readConnectorsArea, ROUTES } from "../src/admin/leadgen/dynamic/l11/routes";
 import { renderConnectorsPanel } from "../src/admin/leadgen/dynamic/l11/tab";
-import { QUOTE_OFFER_SCREENS_SCRIPT } from "../src/admin/leadgen/inspector/quote-offer-screens";
 import type { Env } from "../src/env";
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import { PIXEL_PRESET_KEYS, type Connector, type ConnectorsArea } from "../src/public/leadgen/dynamic/l11/shared/model";
@@ -194,13 +193,14 @@ it("the event grid maps moments to pixel events", async () => {
   await vi.waitFor(async () => expect((await readConnectorsArea(env.DB, 41))!.plan).toEqual(plan));
 });
 
-it("the inspector shows the Pixel tab", () => {
-  const tabOf = /function tabOf\(connector\) \{[\s\S]*?\n {2}\}/.exec(QUOTE_OFFER_SCREENS_SCRIPT)?.[0];
-  expect(tabOf).toBeDefined();
-  const run = (connector: Partial<Connector>) => runInNewContext(tabOf + "; tabOf(c)", { c: connector });
-  expect(run({ kind: "pixel" })).toBe("Pixel");
-  expect(run({ kind: "pixel", pixel: { preset: "tiktok" } as Connector["pixel"] })).toBe("Pixel");
-  expect(run({ kind: "web" })).toBe("Web address");
-  const add = JSON.parse(/var ADD = (\{[^\n]*\});/.exec(QUOTE_OFFER_SCREENS_SCRIPT)![1]!) as Record<string, string>;
-  expect(add["Pixel"]).toBe("pixel");
+it("the list of connections calls a pixel Pixel, and + Connection offers it", () => {
+  const [choicesLine, choiceFor, kindName] = [/ {2}var choices = [^\n]*;/, / {2}function choiceFor\(connector\) \{[\s\S]*?\n {2}\}/, / {2}function kindName\(choice\) \{[\s\S]*?\n {2}\}/]
+    .map(part => part.exec(V2_CONNECTORS_SCRIPT)?.[0]);
+  for (const part of [choicesLine, choiceFor, kindName]) expect(part).toBeDefined();
+  const run = (words: string, connector: Partial<Connector> = {}) => runInNewContext([choicesLine, choiceFor, kindName, words].join("\n"), { c: connector });
+  const shown = (connector: Partial<Connector>) => run("kindName(choiceFor(c))", connector);
+  expect(shown({ kind: "pixel" })).toBe("Pixel");
+  expect(shown({ kind: "pixel", pixel: { preset: "tiktok" } as Connector["pixel"] })).toBe("Pixel");
+  expect(shown({ kind: "web" })).toBe("Web address");
+  expect(run("choices.filter(function (x) { return kindName(x) === 'Pixel'; }).map(function (x) { return x.kind; }).join()")).toBe("pixel");
 });

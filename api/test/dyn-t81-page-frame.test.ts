@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Locator, Page } from "playwright";
 import { API, EDITOR, VISITOR, openKit } from "./helpers/t02-nothing-lost";
+import { openPlace } from "./helpers/quote-tabs";
 
 type Kit = Awaited<ReturnType<typeof openKit>>;
 const pictures = "https://pictures.example";
@@ -103,7 +104,7 @@ async function pageFrame(page: Page, edit: boolean) {
     if (edit) await panel.locator(`[data-tplbox-add="${path}"]:visible`).click();
   };
 
-  await page.locator("[data-tab=templates]:visible").first().click();
+  await openPlace(page, "templates");
   await page.locator("[data-template-view=settings]:visible").first().click();
   await page.locator("[data-insp-screen=theme-frame]:visible").first().click();
   await tab("Background");
