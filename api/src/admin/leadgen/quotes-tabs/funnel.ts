@@ -5233,13 +5233,30 @@ ${inspectorHost ? `    if (el.hasAttribute('data-footer-social-add')) { addSocia
       while (row && row.getAttribute && !row.hasAttribute('data-site-id')) { row = row.parentNode; }
       if (!row || !row.getAttribute) { return; }
       var siteId = row.getAttribute('data-site-id');
-      var siteName = siteRowName(row) || siteId;
+      var siteName = siteRowName(row) || siteId;${publish && inspectorHost ? `
+      if (el.hasAttribute('data-save-activation') || el.hasAttribute('data-deactivate')) {
+        var site = publishSites[siteId];
+        // Only the busy message expires on the next accepted press.
+        var warned = site.refused || site.unsure || site.sentOn;
+        if (publishBusy) {
+          if (!warned) {
+            siteLine(site, el.hasAttribute('data-deactivate')
+              ? 'Not turned off. Another save was still running. Press Deactivate again.'
+              : 'Not saved. Another save was still running. Press Save again.');
+            var notice = row.querySelector('[data-site-line]');
+            var bounds = notice.getBoundingClientRect();
+            if (bounds.top < 0 || bounds.bottom > window.innerHeight) {
+              notice.scrollIntoView({ block: 'nearest' });
+            }
+          }
+          return;
+        }
+        if (!warned) siteLine(site, '');
+      }` : ""}
       if (el.hasAttribute('data-save-activation')) {
         if (el.disabled) { return; }${publish && inspectorHost ? `
-        var site = publishSites[siteId];
         if (site.sentOn && !site.toggle.checked) {
           // An On that nobody confirmed was taken back: turn the site off, never send that On again.
-          if (publishBusy) { return; }
           closePublishReview();
           site.confirmed = false;
           el.disabled = true;
@@ -5251,7 +5268,6 @@ ${inspectorHost ? `    if (el.hasAttribute('data-footer-social-add')) { addSocia
         }
         if (site.unsure) {
           // The same request again, unasked. Only a sure 200 lets the newer draft follow, with its usual question.
-          if (publishBusy) { return; }
           closePublishReview();
           publishWrite(site.unsure).then(function () { if (site.confirmed) { el.click(); } });
           return;
@@ -5347,7 +5363,7 @@ ${inspectorHost ? `    if (el.hasAttribute('data-footer-social-add')) { addSocia
         });${publish && inspectorHost ? "\n        }" : publish ? "\n        });" : ""}
         return;
       }
-      if (el.hasAttribute('data-deactivate')) {${publish ? `\n        ${publish && inspectorHost ? "var site = publishSites[siteId];\n        if (publishBusy || !(site.enabled || site.stored || site.refused || site.unsure)) return;" : "if (publishBusy || !publishSites[siteId].enabled) return;"}\n        closePublishReview();` : ""}
+      if (el.hasAttribute('data-deactivate')) {${publish ? `\n        ${publish && inspectorHost ? "if (!(site.enabled || site.stored || site.refused || site.unsure)) return;" : "if (publishBusy || !publishSites[siteId].enabled) return;"}\n        closePublishReview();` : ""}
         // The page reloads afterwards, which would cut off a Save that still runs.
         var saveWaits = function () {
           if (!saveBtn || !saveBtn.disabled) { return false; }
