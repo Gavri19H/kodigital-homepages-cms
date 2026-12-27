@@ -44,9 +44,9 @@ const styles = `
 .l8-issue{display:block;overflow-wrap:anywhere}
 `;
 
-function shell(c: UiContext, content: string, scripts?: string): string {
+function shell(c: UiContext, content: string, scripts?: string, form = false): string {
   return leadgenPageShell({
-    builder: useInspectorV2(c),
+    builder: useInspectorV2(c), form,
     ...branding(c), activePath: offersPath,
     content: renderLeadgenTabs("product") + content, styles, scripts,
   });
@@ -427,5 +427,5 @@ export async function productOfferEditorPage(c: UiContext): Promise<Response> {
       OFFER_EDITOR_SCRIPT_V2 + native.nativeHostScripts("product-offer") + v2Script));
   }
   // Only New product offer gets here in the newer editor.
-  return c.html(shell(c, page, useInspectorV2(c) ? OFFER_EDITOR_SCRIPT + newOfferLeaveScript : OFFER_EDITOR_SCRIPT));
+  return c.html(shell(c, page, useInspectorV2(c) ? OFFER_EDITOR_SCRIPT + newOfferLeaveScript : OFFER_EDITOR_SCRIPT, true));
 }

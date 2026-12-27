@@ -2143,6 +2143,7 @@ function auctionEditorHtml(
 
   return leadgenPageShell({
     builder: !!extra.native,
+    form: !!extra.native,
     activePath: "/admin/leadgen/auction",
     userEmail: brand.userEmail,
     conversionsUiEnabled: brand.conversionsUiEnabled,

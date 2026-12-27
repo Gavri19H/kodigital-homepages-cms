@@ -393,7 +393,7 @@ export async function auctionPage(c: UiContext): Promise<Response> {
     const native = await import("../../inspector/native-host");
     const opening = page.indexOf(">") + 1;
     return c.html(leadgenPageShell({
-      builder: true,
+      builder: true, form: true,
       ...shell, content: tabs + page.slice(0, opening) + native.renderNativeHost("product-split", auction.name) + page.slice(opening),
       styles: styles + `
 @media (max-width:640px){
