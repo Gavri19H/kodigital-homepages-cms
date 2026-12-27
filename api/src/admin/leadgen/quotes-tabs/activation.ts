@@ -317,7 +317,7 @@ function renderSiteRow(site: ActivationSite): string {
   const overrides = site.settings_overrides_json as { ga4_measurement_id?: unknown } | null | undefined;
   const analyticsId = typeof overrides?.ga4_measurement_id === "string" ? overrides.ga4_measurement_id : "";
   return `<details class="lg-site-row" data-site-id="${escapeHtml(site.site_id)}">
-  <summary><span data-site-name>${escapeHtml(site.site_name)}</span> <span data-site-state="${site.enabled ? "on" : "off"}">${site.enabled ? "On" : "Off"}</span> <span data-site-saved role="status"></span></summary>
+  <summary><span data-site-name title="${escapeHtml(site.site_name)}">${escapeHtml(site.site_name)}</span> <span data-site-state="${site.enabled ? "on" : "off"}">${site.enabled ? "On" : "Off"}</span> <span data-site-saved role="status"></span></summary>
   <div class="lg-site-body">
     <label class="lg-site-switch"><span>On</span><input type="checkbox" data-site-enabled${site.enabled ? " checked" : ""} /></label>
     <label class="lg-site-field"><span>Address</span><input class="form-input" data-site-slug placeholder="Empty = /lg" value="${escapeHtml(site.slug ?? "")}" /></label>
