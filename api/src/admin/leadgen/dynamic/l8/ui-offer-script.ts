@@ -1,3 +1,4 @@
+import { offerSave } from "./offer-save";
 import { varPickerScript } from "../var-picker";
 
 // The shared picker has display characters in its JS strings. Serve those as
@@ -178,7 +179,7 @@ function offerEditorScript(searchIds: boolean): string {
     var label = input.parentNode.querySelector('.form-label');
     if (!label.id) {
       label.setAttribute('id', 'l8-id-label-' + (++idLabelCount));
-      input.setAttribute('aria-labelledby', label.id);
+      ${searchIds ? "if (!input.hasAttribute('aria-label')) " : ""}input.setAttribute('aria-labelledby', label.id);
     }
     return label;
   }
@@ -718,8 +719,13 @@ function offerEditorScript(searchIds: boolean): string {
     var summary = issues.length > 1 ? [issues.length + ' issues to fix.'] : [];
     var first;
     issues.forEach(function (issue, index) {
-      var target = issue.target;
-      if (!target || target.closest('#l8-offer') !== form || target.closest('[hidden]')) {
+      var target = issue.target;${searchIds ? `
+      if (target && form.contains(target)) {
+        var tab = target.closest('[data-insp-tab]');
+        if (!first && tab && tab.hidden) form.querySelector('[data-insp-tab-btn="' + tab.getAttribute('data-insp-tab') + '"]').click();
+        for (var node = target.parentElement; node; node = node.parentElement) if (node.tagName === 'DETAILS') node.open = true;
+      }` : ""}
+      if (!target || target.closest('#l8-offer') !== form || ${searchIds ? "target.closest('[hidden]:not([data-insp-tab])')" : "target.closest('[hidden]')"}) {
         summary.push(issue.message);
         return;
       }
@@ -729,7 +735,7 @@ function offerEditorScript(searchIds: boolean): string {
       var isControl = /^(INPUT|SELECT|BUTTON)$/.test(target.tagName);
       if (!note) {
         var host = target;
-        if (isControl) host = target.parentNode;
+        if (isControl${searchIds ? " || target.matches('[role=group]')" : ""}) host = target.parentNode;
         if (target.tagName === 'TR') host = target.children[0];
         noteId = 'l8-issue-' + index;
         note = document.createElement('span');
@@ -740,7 +746,7 @@ function offerEditorScript(searchIds: boolean): string {
         target.setAttribute('aria-errormessage', noteId);
       }
       note.textContent += (note.textContent ? ' ' : '') + issue.message;
-      if (!first) first = isControl ? target : note;
+      if (!first) first = isControl${searchIds ? " && target.type !== 'hidden' && !target.matches('select:has(+[data-choice-bar])')" : ""} ? target : note;
     });
     status.setAttribute('role', 'alert'); status.classList.add('form-error');
     status.textContent = summary.join(' ');
@@ -763,9 +769,9 @@ function offerEditorScript(searchIds: boolean): string {
       showPaymentText(input, product[input.getAttribute('name')]);
     });
   }
-  function savedKeys(selector, saved, updateRow) {
+  function savedKeys(selector, saved, updateRow${searchIds ? ", submitted" : ""}) {
     var aliases = Object.create(null);
-    all(form, selector).forEach(function (row, index) {
+    ${searchIds ? "(submitted || all(form, selector))" : "all(form, selector)"}.forEach(function (row, index) {
       aliases[rowKey(row)] = saved[index].key;
       row.setAttribute('data-row-key', saved[index].key);
       row.setAttribute('data-row-id', saved[index].id);
@@ -774,14 +780,14 @@ function offerEditorScript(searchIds: boolean): string {
     return aliases;
   }
   // Resolves with '' once the server has said yes, else with the reason (native-host.ts).
-  function persist(action) {
+  ${searchIds ? offerSave : ""}function persist(action${searchIds ? ", press" : ""}) {
     if (fields.disabled) return Promise.resolve('The offer is still being saved.');
     clearIssues();
     var duplicate = action === 'duplicate';
     var archive = action === 'archive';
     var url = form.getAttribute('action');
     var options = { method: offerId && !duplicate ? 'PUT' : 'POST', credentials: 'same-origin' };
-    if (duplicate) url += '/duplicate';
+    ${searchIds ? "if (press) return saveCaptured(url, options, press);\n    " : ""}if (duplicate) url += '/duplicate';
     else {
       var offer = readOffer();
       if (!offer) return Promise.resolve(status.textContent);
@@ -843,10 +849,10 @@ function offerEditorScript(searchIds: boolean): string {
   }
   form.addEventListener('submit', function (event) {
     event.preventDefault();
-    persist('save');
+    ${searchIds ? "if (form.hostSave) return form.hostSave();\n    " : ""}persist('save');
   });
   var saveButton = form.querySelector('button[type="submit"]');
-  if (saveButton) saveButton.lgSave = function () {
+  if (saveButton) saveButton.lgSave = function (${searchIds ? "press" : ""}) {${searchIds ? "\n    if (press) return persist('save', press);" : ""}
     return form.reportValidity() ? persist('save') : Promise.resolve('Fill in the marked field first.');
   };
   window.addEventListener('pageshow', function (event) {

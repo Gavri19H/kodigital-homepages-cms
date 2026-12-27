@@ -1,0 +1,132 @@
+import { SAVE_FETCH } from "../../save-fetch";
+
+// Inside the saved offer's form script. Keep row references from the press, even when
+// a row disappears or a new row takes its place while the PUT is in flight.
+export const offerSave = String.raw`
+  ${SAVE_FETCH}
+  var unsure = 'Save not confirmed. Try again.';
+  var refused = 'Not saved. Try again.';
+  var conflict = 'Changed in another window. Copy your change, reload, then save again.';
+  form.captureOffer = function () {
+    clearIssues();
+    var offer = readOffer();
+    if (!offer) return null;
+    var targets = issueTargets();
+    var fieldsByPath = {
+      name: 'plans/offer-name', provider: 'plans/provider', mode: 'plans/mode',
+      'payment_settings.identity': 'payment/buyer-identity',
+      'payment_settings.plan_source': 'payment/plan-source',
+      'payment_settings.app_api_base': 'payment/app-api-base-url'
+    };
+    Object.keys(fieldsByPath).forEach(function (path) {
+      var control = form.querySelector('[data-insp-control="scr-product-offer/' + fieldsByPath[path] + '"]');
+      targets[path] = control && (control.querySelector('input,[role=group]') || control);
+    });
+    return { offer: offer, targets: targets, products: all(form, '[data-l8-product]'), price_lists: all(form, '[data-l8-pricelist]') };
+  };
+
+  function refusal(code, data, press) {
+    var issues = data && Array.isArray(data.issues) ? data.issues : [];
+    if (code === 409 || code === 412 || issues.some(function (i) { return i && i.code === 'conflict'; })) return conflict;
+    if (code === 404) return 'Offer gone. Return to Product offers.';
+    if (code === 400 && data && data.error === 'Send the product offer as valid JSON.') return 'Offer unreadable. Try saving again.';
+    var messages = [];
+    issues.forEach(function (issue) {
+      if (!issue || issue.code !== 'invalid_value' || typeof issue.path !== 'string') return;
+      var path = issue.path.replace(/^(payment_settings\.test_user_ids|settings\.labels\[\d+\]\.on)\[\d+\]$/, '$1');
+      var target = press.targets[path];
+      if (!target || !form.contains(target)) return;
+      var message = 'Check this value and try again.';
+      var match = /^products\[(\d+)\]\.app_plan_id$/.exec(path);
+      if (match && !String(press.offer.products[+match[1]].app_plan_id || '').trim()) {
+        var payment = press.offer.payment_settings;
+        if (payment.identity === 'app_account') message = 'With App account buyers, every plan needs its App plan ID.';
+        else if (payment.plan_source === 'app_account') message = 'With App account pricing, every plan needs its App plan ID.';
+      }
+      // A note inside a label must not become part of the field's accessible name.
+      var label = target.closest('label');
+      var caption = label && label.querySelector('.form-label');
+      if (caption && !target.hasAttribute('aria-label')) target.setAttribute('aria-label', caption.textContent);
+      messages.push({ target: target, message: message });
+    });
+    if (!messages.length) return refused;
+    showIssues(messages);
+    return messages[0].message;
+  }
+
+  function priceLine(row, product, saved) {
+    var currency = saved.settings.currency.code + ' ';
+    function price(cents) { return currency + (cents / 100).toFixed(2); }
+    function period(item) {
+      var interval = item.interval;
+      return interval.unit === 'once' ? 'Once' : interval.count + ' ' + interval.unit + (interval.count === 1 ? '' : 's');
+    }
+    var next = product.renews_into ? saved.products.find(function (p) { return p.key === product.renews_into; })
+      : product.interval.unit === 'once' ? null : product;
+    var first = product.first_cents == null ? product.regular_cents : product.first_cents;
+    var parts = [product.trial_days ? 'Trial ' + product.trial_days + ' days' : 'Today', price(first), period(product)];
+    if (first !== product.regular_cents && next !== product) parts.push('Regular ' + price(product.regular_cents));
+    if (next) parts.push((next === product ? 'Renewal' : next.name) + ' ' + price(next.regular_cents) + ' / ' + period(next));
+    if (product.addon_route) parts.push(product.addon_route.replace('_', ' '));
+    if (product.app_plan_id) parts.push('Plan ' + product.app_plan_id);
+    var line = row.querySelector(':scope > .form-help') || document.createElement('p');
+    line.className = 'form-help';
+    line.textContent = parts.join(' \u00b7 ');
+    row.querySelector('details').before(line);
+    var full = row.querySelector('[data-l8-plan-rule]');
+    if (full) full.remove();
+  }
+
+  function complete(saved, press) {
+    return saved && saved.id === offerId && typeof saved.name === 'string' && ['stripe','paypro'].includes(saved.provider) &&
+      ['live','test'].includes(saved.mode) && ['active','archived'].includes(saved.status) &&
+      saved.settings && saved.settings.currency && saved.settings.currency.code && saved.codes && Array.isArray(saved.codes.items) &&
+      ['products', 'price_lists'].every(function (key) {
+        var rows = saved[key], sent = press.offer[key], ids = new Set(), keys = new Set();
+        return Array.isArray(rows) && rows.length === sent.length && rows.every(function (item, i) {
+          if (!item || !item.id || !item.key || ids.has(item.id) || keys.has(item.key)) return false;
+          ids.add(item.id);
+          keys.add(item.key);
+          if (sent[i].id && sent[i].id !== item.id) return false;
+          return key === 'products' ? item.interval && item.interval.unit && Number.isInteger(item.regular_cents)
+            : Array.isArray(item.items);
+        });
+      });
+  }
+
+  function saveCaptured(url, options, press) {
+    options.headers = { 'Content-Type': 'application/json' };
+    options.body = JSON.stringify(press.offer);
+    return saveFetch(url, options).then(function (response) {
+      if (response.status >= 400 && response.status < 500) {
+        return response.json().catch(function () { return null; }).then(function (data) {
+          return refusal(response.status, data, press);
+        });
+      }
+      if (response.status !== 200) return unsure;
+      return response.json().then(function (saved) {
+        if (!complete(saved, press)) return unsure;
+        var productAliases = savedKeys('[data-l8-product]', saved.products, function (row, product) {
+          priceLine(row, product, saved);
+          field(row, 'addon_route').options[0].disabled = !!product.addon_route;
+          all(row, '[data-l8-payment-text]').forEach(function (input) {
+            input.setAttribute('data-l8-payment-text', product[input.name] === undefined ? '' : 'saved');
+          });
+        }, press.products);
+        var listAliases = savedKeys('[data-l8-pricelist]', saved.price_lists, null, press.price_lists);
+        refreshProducts(productAliases);
+        refreshCodeLists(listAliases);
+        press.aliases = { renews_into: productAliases, list: listAliases };
+        var payment = saved.payment_settings || {};
+        savedAppBase = payment.app_api_base || '';
+        ['page_template', 'parent_domain'].forEach(function (key) {
+          field(form, 'paypro_' + key).setAttribute('data-l8-payment-text', payment.paypro && payment.paypro[key] !== undefined ? 'saved' : '');
+        });
+        resetIdReads();
+        savedIssueTargets = press.targets;
+        press.reload = keyContextChanged(saved.provider, saved.mode);
+        return '';
+      });
+    }).catch(function () { return unsure; });
+  }
+`;
