@@ -55,4 +55,20 @@ for (const width of [390, 1280]) describe(width + "px", () => {
     if (w.writes.length) out.push("something was written: " + JSON.stringify(w.writes.map(x => x.method + " " + x.path)));
     expect(out, JSON.stringify(out) + JSON.stringify((await foot(p)).plus)).toEqual([]);
   }), 60_000);
+
+  it("T227.1 row 2 a new App account has its state in the same moment, before any answer", () => inPlace(width, "connections", { have: ["Pine"] }, async (w, p) => {
+    let hold = true; const held: (() => void)[] = [];
+    await p.route(u => /scr-connections$/.test(u.pathname) && u.searchParams.get("tab") === "App account", async r => { if (hold) await new Promise<void>(go => held.push(go)); await r.fallback(); });
+    await p.locator("[data-l11-add]").filter({ visible: true }).first().click(); await until(p, () => js<boolean>(p, "!!T129.picker()"), Boolean, 5000);
+    await p.locator("button", { hasText: /^\s*App account\s*$/ }).filter({ visible: true }).last().click(); await p.waitForTimeout(400);
+    const says = async () => names((await state(p)).rows).at(-1)?.says ?? "no row", first = await says(), out: string[] = [];
+    const judge = (t: string) => /^App account \|  \| (Not checked|No key)$/.test(t) ? "" : `the new row says “${t}” while the answer is still under way`;
+    if (judge(first)) out.push(judge(first)); else { // the fault put in on purpose: the state taken out
+      await js(p, `(() => { const e = [...document.querySelectorAll("[data-l11-state]")].filter(e => e.closest("tr")).at(-1); window.f227 = e.textContent; e.textContent = ""; })()`); const red = judge(await says());
+      if (red) noteBreak("STATE", `${width}: the state of a new App account taken out`, red); else out.push("blind for a new row without a state");
+      await js(p, `[...document.querySelectorAll("[data-l11-state]")].filter(e => e.closest("tr")).at(-1).textContent = window.f227`); }
+    hold = false; held.forEach(go => go()); await until(p, says, s => /(No key|On)$/.test(s), 5000); const last = await says();
+    if (!/(No key|On)$/.test(last)) out.push(`after the answer the new row says “${last}”`); if (w.writes.length) out.push("something was written");
+    expect(out, JSON.stringify(out)).toEqual([]);
+  }), 60_000);
 });

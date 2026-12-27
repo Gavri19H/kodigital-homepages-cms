@@ -1462,13 +1462,14 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
 @media(max-width:640px){[data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-overlay{padding:10px}[data-builder] #lg-qr-rail[data-qr-screens] .lg-qr-modal-foot .lg-qr-error{flex-basis:100%}}
 /* THE ONE TABLE of the CMS (PARTS.md, Table). .one-card is the white card, .one-table the table in it.
    A line is the upper edge of the row under it, drawn inside each cell: where rows end between two
-   pixels no neighbour can cover it. The heads' line lies over the rows, the last one is the table's edge.
+   pixels no neighbour can cover it. The heads' line lies over the rows. The last line is one piece at the
+   table's end, over the sticky first cells (2, and later in the page) and under the sticky heads (3).
    td.one-open is the row under an opened one, with its settings.
    The unused id only lends its weight against the older table rules. */
 [data-builder] .one-card.one-card:is(*,#one-card){min-width:0;padding:10px 12px;border:1px solid #E1E6EE;border-radius:9px;background:white}
 [data-builder] .one-table.one-table:is(*,#one-table){
   width:100%;margin:0;border:0;border-spacing:0;border-collapse:separate;table-layout:fixed;background:none;
-  &:has(>tbody:not([hidden])>tr:not([hidden])){border-bottom:1px solid #EEF1F6}
+  &:has(>tbody:not([hidden])>tr:not([hidden])){position:relative;padding-bottom:1px;&::after{content:"";position:absolute;z-index:2;inset:auto 0 0;height:1px;background:#EEF1F6;pointer-events:none}}
   &>:is(thead,tbody)>tr>:is(td,th){padding:6px;border:0;background:white;color:var(--a-ink);font:400 11.5px/1.45 var(--a-font);letter-spacing:normal;text-align:left;text-transform:none;vertical-align:middle;white-space:normal}
   &>tbody>tr>:is(td,th){box-shadow:inset 0 1px #EEF1F6}
   &>tbody>tr>:first-child:not([colspan]){font-weight:600}
