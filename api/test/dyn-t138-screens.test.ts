@@ -265,6 +265,9 @@ async function libraryControls(p: Page) {
 }
 async function filterLibrary(v: Visit, value: string) {
   await openLibrary(v.p);
+  await searchLibrary(v, value);
+}
+async function searchLibrary(v: Visit, value: string) {
   const field = search(v.p);
   const since = v.requests.length;
   await field.fill(value);
@@ -275,6 +278,28 @@ async function filterLibrary(v: Visit, value: string) {
   // Allow a debounced request after the browser has actually filtered the list.
   await v.p.waitForTimeout(500);
   equal(v.requests.slice(since), [], "local search");
+}
+async function routingGap(v: Visit) {
+  const { p } = v;
+  const funnels = visible(p, "[data-funnel-col]"), rail = visible(p, "[data-rules-rail]");
+  const readGap = async (state: string) => {
+    equal(await funnels.count(), 2, "Look " + state + " both funnels");
+    equal(await rail.count(), 1, "Look " + state + " Routing rules");
+    const last = await funnels.last().boundingBox(), rules = await rail.boundingBox();
+    check(last && rules, "Look " + state + " last funnel and Routing rules", {last, rules});
+    return {state, gap:rules.x - (last.x + last.width), last, rules};
+  };
+  await openLibrary(p);
+  await libraryNames(p, names);
+  const full = await readGap("full library");
+  await searchLibrary(v, "extra");
+  const one = await readGap("one match");
+  await searchLibrary(v, "none here");
+  await styleBreak(p, "Look", "screens-library-empty 1280 widen gap before Routing rules by 20 px",
+    rail, {position:"relative", left:"20px"}, async () => {
+      const gaps = [full, one, await readGap("no matches")];
+      check(gaps.every(({gap}) => Math.abs(gap - 10) <= 1), "Look 10 ± 1 px from last funnel to Routing rules", gaps);
+    });
 }
 async function destinations(p: Page) {
   const m = visible(p, menu), line = (await seen(m)).replace(/\s+/g, " ");
@@ -1019,6 +1044,7 @@ for (const width of [390,1280]) describe(width + "px", () => {
     check(line.includes("In this funnel"), "Details usage", line);
   });
   row("T138.2 row 2 local search", v => filterLibrary(v, "extra"));
+  if (width === 1280) row("Design Look screens-library 1280 T138.2 row 2 Routing rules gap with six, one and no matches", routingGap);
   row("T138.2 row 3 Details offers three places", async ({p}) => { await openTargets(p); await destinations(p); });
   row("T138.2 row 4 section picker on Details' page", async v => { await openPicker(v); await choices(v.p); });
   for (const picker of [false,true]) it("T138.2 row "+(picker ? "4 picker" : "3 library")+" keyboard choices",async () => {

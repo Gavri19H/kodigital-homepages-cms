@@ -44,7 +44,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
         { type: "ContinueButton", question_id: "q_next", props: { label: "Next" } }] } });
     [first, day, night, spare] = [await section("First screen"), await section("Your day"), await section("Your night"), await section("Your week")];
     quote = await send("POST", "/quotes", { quote_name: "Harbour quote", funnel_name: "Harbour funnel", activity: "quote_funnel", verticals: ["finance"], status: "active" });
-    context = await browser.newContext({ viewport: { width, height: 900 }, serviceWorkers: "block" });
+    context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: width === 390, serviceWorkers: "block" });
     context.setDefaultTimeout(10_000);
     await context.route("**/*", async route => {
       const req = route.request(), url = new URL(req.url());
@@ -99,7 +99,11 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
   it("Placed: a section placed a moment ago has its pencil, and Open in the editor opens it", async () => {
     await send("PUT", `/variants/${variant()}`, { pages: [{ slots: [] }] });
     await board();
-    await page.locator("[data-funnel-col] [data-add-section]").first().click();
+    const card = page.locator("[data-funnel-col] [data-page-card]").filter({ visible: true }).first();
+    const number = card.locator(".lg-page-num");
+    if (width === 390) await number.tap();
+    else await number.hover();
+    await card.locator("[data-add-section]").click();
     await page.locator("[data-template-menu] [role=menuitem]", { hasText: "Your week" }).click();
     await page.locator("[data-funnel-col] [data-sec-chip]").first().waitFor();
     await pencil("[data-funnel-col]").waitFor();
