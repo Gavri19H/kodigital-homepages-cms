@@ -69,7 +69,8 @@ export const confirmEs5 = embedFn(confirmStep).replace(/\bconst /g, "var ");
 
 // Every newer page loads this first, the section editor a second time with its outline: the listeners stand once.
 // While a question is open no key reaches the page behind it (Escape, Undo); the browser's own work goes on. After an
-// answer the second click of a double click presses nothing on the page that comes back under the pointer.
+// answer the second press of a double click does nothing on the page that comes back under the pointer; a frame (the
+// canvas) hears its own presses, so for that time it takes none and they fall on this page.
 export const messagesScript = `window.__studio = window.__studio || {};
 if (!window.__studio.messages && window.addEventListener) {
   window.addEventListener('keydown', function (event) {
@@ -77,10 +78,19 @@ if (!window.__studio.messages && window.addEventListener) {
   }, true);
   (function () {
     var answered = 0;
-    window.addEventListener('click', function (event) {
-      if (event.target.closest && event.target.closest('body>dialog.studio-confirm')) { answered = Date.now(); }
-      else if (event.detail > 1 && Date.now() - answered < 700) { event.preventDefault(); event.stopImmediatePropagation(); }
-    }, true);
+    ['mousedown', 'mouseup', 'click', 'dblclick'].forEach(function (press) {
+      window.addEventListener(press, function (event) {
+        if (event.target.closest && event.target.closest('body>dialog.studio-confirm')) {
+          if (press !== 'click') { return; }
+          answered = Date.now();
+          var still = document.createElement('style');
+          still.textContent = 'iframe{pointer-events:none!important}';
+          document.head.appendChild(still);
+          setTimeout(function () { still.remove(); }, 700);
+        }
+        else if (event.detail > 1 && Date.now() - answered < 700) { event.preventDefault(); event.stopImmediatePropagation(); }
+      }, true);
+    });
   }());
 }
 window.__studio.messages = { reasonLine: ${embedFn(reasonLine)}, confirmStep: ${embedFn(confirmStep)} };
