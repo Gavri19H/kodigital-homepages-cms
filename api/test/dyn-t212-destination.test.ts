@@ -243,6 +243,156 @@ async function canvas(p: Page, neutral = false) {
     return covered.length ? JSON.stringify(covered) : "";
   }, neutral);
 }
+// Read CSS in the frame's own coordinates. The editor scales the entire phone.
+async function drawing(body: Locator) {
+  return body.evaluate((b: any) => {
+    const doc = b.ownerDocument, win = doc.defaultView;
+    const visible = (e: any) => e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && e.getBoundingClientRect().height;
+    const controls = [...b.querySelectorAll("input,select,textarea,button,a[href],[role=button]")].filter(visible);
+    const boxes = controls.filter(e => e.matches("input,select,textarea")).length;
+    const names = [...b.querySelectorAll("[data-canvas-name],[data-container-chip]")].filter(visible);
+    const labels: {text: string; size: string; weight: string; color: string}[] = [];
+    const clashes: string[] = [];
+    for (const name of names) {
+      const a = name.getBoundingClientRect();
+      for (const c of controls) {
+        const r = c.getBoundingClientRect();
+        if (Math.min(a.right,r.right)-Math.max(a.left,r.left)>=1 && Math.min(a.bottom,r.bottom)-Math.max(a.top,r.top)>=1)
+          clashes.push("control " + c.tagName);
+      }
+    }
+    const walker = doc.createTreeWalker(b, 4);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const e = n.parentElement, text = n.data.trim();
+      if (!text || names.some(name => name.contains(e)) || e.closest("script,style,option,textarea")) continue;
+      const style = win.getComputedStyle(e), range = doc.createRange();
+      range.selectNodeContents(n);
+      if ((!visible(e) && style.display !== "contents") || !range.getBoundingClientRect().width) continue;
+      for (const name of names) {
+        const a = name.getBoundingClientRect();
+        for (const r of range.getClientRects()) {
+          if (Math.min(a.right,r.right)-Math.max(a.left,r.left)>=1 && Math.min(a.bottom,r.bottom)-Math.max(a.top,r.top)>=1)
+            clashes.push("text " + text);
+        }
+      }
+      // This fixture contains just the title, Continue and the question.
+      if (text !== "Your details" && !e.closest("button,[role=button],a[href]"))
+        labels.push({ text, size: style.fontSize, weight: style.fontWeight, color: style.color });
+    }
+    return { boxes, labels, names: names.map(e => e.innerText.trim() || e.getAttribute("aria-label")), clashes };
+  });
+}
+async function savedCanvas(kit: Kit, q: Quote, p: Page, t: Trial, findings: Finding[]) {
+  const rule = "Canvas", see = recordBreak(p, t, findings);
+  const fail = (says: string) => findings.push({ rule, says });
+  const phone = p.frameLocator(frame), body = phone.locator("body"), first = phone.locator("input:visible").first();
+  // Finish the initial selection before clearing it. A late preview can restore
+  // the selection and replace every input, even after the title is painted.
+  await pick(p, t);
+  const section = p.locator("[data-outline-current-section]:visible");
+  const ready = async () => await section.getAttribute("aria-pressed") === "true" &&
+    !await phone.locator("[data-selection-wrap]").count();
+  let steady = false;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await section.click();
+    await p.mouse.move(0, 0);
+    await p.locator(frame).scrollIntoViewIfNeeded();
+    await first.waitFor();
+    const input = await first.elementHandle();
+    for (let i = 0; i < 15; i++) await settle(p);
+    steady = await ready() && await input!.evaluate((e: any) => e.isConnected);
+    if (steady) break;
+  }
+  if (!steady) {
+    fail("Could not clear selection, Layers showed " + await p.locator(".studio-cell-library").innerText());
+    return;
+  }
+  const idle = await drawing(body);
+  if (idle.names.length) fail("Name visible before pointing " + JSON.stringify(idle.names));
+  kit.live(q);
+  const visitor = await kit.open(390, 844);
+  try {
+    await visitor.goto(VISITOR + "/lg");
+    await visitor.locator("input:visible").first().waitFor();
+    await settle(visitor);
+    const actual = await drawing(visitor.locator("body"));
+    const compare = async () => {
+      const editor = await drawing(body);
+      const saw = JSON.stringify({ editor, visitor: actual });
+      if (editor.boxes !== actual.boxes || actual.boxes !== t.names.length)
+        return "Box count differs, canvas " + editor.boxes + ", visitor " + actual.boxes + " " + saw;
+      if (editor.labels.length !== actual.labels.length || actual.labels.length !== actual.boxes) return "Label count differs " + saw;
+      for (const [i, label] of actual.labels.entries()) {
+        for (const k of ["text", "size", "weight", "color"] as const)
+          if (editor.labels[i]![k] !== label[k]) return "Label " + k + " differs " + saw;
+      }
+      return "";
+    };
+    await first.waitFor();
+    const issue = await compare();
+    if (issue) fail(issue);
+    const label = actual.labels[0]?.text;
+    if (!label || !idle.labels.some(l => l.text === label)) return;
+    const firstLabel = body.getByText(label, { exact: true }).filter({ visible: true }).first();
+    const change = async (target: Locator, css: Record<string,string>, check: () => Promise<void>) => {
+      const el = await target.elementHandle(), before = await el!.getAttribute("style");
+      try {
+        await el!.evaluate((e: any, css) => {
+          e.style.setProperty("transition", "none", "important");
+          for (const [k,v] of Object.entries(css)) e.style.setProperty(k, v, "important");
+        }, css);
+        await settle(p);
+        await check();
+      } finally {
+        await el!.evaluate((e: any, s) => s === null ? e.removeAttribute("style") : e.setAttribute("style", s), before);
+        await settle(p);
+      }
+    };
+    await change(firstLabel, { "font-size": "29px" }, async () => {
+      const red = await compare();
+      see(rule, "first canvas label at 29px", red.startsWith("Label size differs") ? red : "");
+    });
+    await first.hover({ force: true });
+    const waitForName = async (present: boolean) => {
+      for (let i = 0; i < 25; i++) {
+        await settle(p);
+        if (Boolean((await drawing(body)).names.length) === present) break;
+      }
+    };
+    await waitForName(true);
+    const pointed = async () => {
+      const seen = await drawing(body);
+      if (seen.names.length !== 1 || seen.names[0] !== t.layer) return "Expected one " + t.layer + " name on hover, saw " + JSON.stringify(seen.names);
+      return seen.clashes.length ? "Name covers " + JSON.stringify(seen.clashes) : "";
+    };
+    const problem = await pointed();
+    if (problem) fail(problem + " Frame text " + await body.innerText() + " " + await body.evaluate((b: any) =>
+      [...b.querySelectorAll("*")].filter(e => e.checkVisibility() && e.matches('[aria-label], [class*="hover"], [class*="chip"]'))
+        .map(e => [e.className, e.getAttribute("aria-label")]).join(" ")));
+    else {
+      const name = body.locator("[data-name-visible]:is([data-canvas-name],[data-container-chip])").first();
+      const a = await name.evaluate((e: any) => e.getBoundingClientRect().toJSON());
+      const b = await firstLabel.evaluate((e: any) => {
+        const range = e.ownerDocument.createRange();
+        range.selectNodeContents(e);
+        return range.getClientRects()[0].toJSON();
+      });
+      const translate = (b.left - a.left) + "px " + (b.top - a.top) + "px";
+      await change(name, { translate, "pointer-events": "none" }, async () => {
+        const red = await pointed();
+        const what = "hover name over " + label;
+        if (red.startsWith("Name covers") && red.includes("text " + label)) see(rule, what, red);
+        else fail("Missed " + what + " " + JSON.stringify({ red, translate, moved: await name.boundingBox(), label: await firstLabel.boundingBox() }));
+      });
+    }
+    await p.mouse.move(0, 0);
+    await waitForName(false);
+    const away = await drawing(body);
+    if (away.names.length) fail("Name still visible after leaving " + JSON.stringify(away.names));
+    const leftover = await canvas(p, true);
+    if (leftover) fail(leftover);
+  } finally { await visitor.context().close(); }
+}
 async function typography(p: Page, t: Trial, keys: string[], source = heads(p)) {
   const rows = await lines(p, source);
   const where = places(t, keys);
@@ -251,11 +401,11 @@ async function typography(p: Page, t: Trial, keys: string[], source = heads(p)) 
     if (!name || !place || more.length || name.text !== t.names[i] || place.text !== where[i]) return "Heading text. " + saw;
     if (name.rows !== 1 || place.rows !== 1 || Math.abs(name.y - place.y) > 1) return "Heading must occupy one line. " + saw;
     if ([name, place].some(w => w.clipped && !w.title.includes(w.text))) return "Missing full title. " + saw;
-    if (
-      place.left - name.right < 3 || place.left - name.right > 16 ||
-      name.size !== "11.5px" || place.size !== "11.5px" || name.weight !== "600" || place.weight !== "400" ||
-      name.color !== "rgb(26, 31, 54)" || place.color !== "rgb(107, 116, 134)" ||
-      [name, place].some(w => w.clipped && w.overflow !== "ellipsis")) return saw;
+    if (name.size !== "11.5px" || place.size !== "11.5px") return "Heading size must be 11.5px. " + saw;
+    if (name.weight !== "600" || place.weight !== "400") return "Heading weights must be 600 and 400. " + saw;
+    if (name.color !== "rgb(26, 31, 54)" || place.color !== "rgb(107, 116, 134)") return "Heading colours must be ink and muted. " + saw;
+    if ([name, place].some(w => w.clipped && w.overflow !== "ellipsis")) return "Clipped heading needs an ellipsis. " + saw;
+    if (place.left - name.right < 3 || place.left - name.right > 16) return "Heading gap outside 3–16px. " + saw;
   }
   return rows.length === t.names.length ? "" : "Destination headings " + JSON.stringify(rows);
 }
@@ -267,6 +417,61 @@ async function settings(p: Page) {
     const d = e.dataset, role = e.closest("[data-look-role]")?.dataset.lookRole ?? "";
     return [d.path || d.inspLockPath || (d.lookKey ? role + " " + d.lookKey : d.inspControl)];
   }));
+}
+// A second control can have a different caption and path but still edit the same value.
+async function onePlace(p: Page, t: Trial, findings: Finding[]) {
+  const rule = "One place", see = recordBreak(p, t, findings);
+  const fields = panel(p).locator([
+    'input:is(:not([type]),[type=""],[type=text],[type=email],[type=tel],[type=url],[type=search],[type=password]):enabled:not([readonly]):visible',
+    'textarea:enabled:not([readonly]):visible', '[contenteditable=true]:visible:not([aria-disabled=true])',
+  ].join(","));
+  const read = () => fields.evaluateAll(es => es.map((e: any) => ({
+    control: e.closest("[data-insp-control]")?.dataset.inspControl ?? e.name ?? "",
+    label: e.getAttribute("aria-label") || e.labels?.[0]?.innerText.trim() || e.placeholder || "",
+    value: e.value ?? e.innerText,
+  })));
+  const initial = await read();
+  const write = async (i: number, value: string) => {
+    await fields.nth(i).fill(value);
+    await p.keyboard.press("Tab");
+    await settle(p);
+  };
+  const probe = async (i: number, word: string) => {
+    const source = initial[i]!;
+    try {
+      await write(i, word);
+      const now = await read(), other = now.filter((box, j) => j !== i && box.value.includes(word));
+      if (now[i]?.control !== source.control || now[i]?.value !== word)
+        return "Source did not retain " + word + " on Tab " + JSON.stringify({ i, source, seen: now[i] });
+      return other.length ? "Repeated value " + JSON.stringify({ i, source: now[i], other }) : "";
+    } finally {
+      await write(i, source.value);
+      const restored = (await read())[i];
+      if (restored?.control !== source.control || restored?.value !== source.value)
+        findings.push({ rule, says: "Restore failed " + JSON.stringify({ i, source, restored }) });
+    }
+  };
+  for (const i of initial.keys()) {
+    const red = await probe(i, "probe" + String.fromCharCode(97 + i));
+    if (red) findings.push({ rule, says: red });
+  }
+  const reports = initial.findIndex(b => /name.in.reports/i.test(b.control + " " + b.label));
+  if (reports < 0) {
+    findings.push({ rule, says: "Name in reports missing from " + JSON.stringify(initial) });
+    return;
+  }
+  await fields.nth(reports).evaluate((e: any, root) => {
+    const entry = e.closest(root);
+    entry.insertAdjacentHTML("beforeend", '<div data-insp-control="extra-caption"><label>Extra caption<input name="extra-caption"></label></div>');
+    const copy = entry.querySelector('[name="extra-caption"]');
+    e.addEventListener("input", () => { copy.value = e.value; }, { once: true });
+  }, root);
+  try {
+    const red = await probe(reports, "reportcopy");
+    see(rule, "Extra caption mirrors Name in reports", red.startsWith("Repeated value") && red.includes("extra-caption") ? red : "");
+  } finally {
+    await panel(p).locator('[data-insp-control="extra-caption"]').evaluateAll(es => es.forEach((e: any) => e.remove()));
+  }
 }
 async function heightFault(p: Page) {
   return panel(p).evaluate((e: any) => {
@@ -310,6 +515,10 @@ async function plantHeading(p: Page, t: Trial, keys: string[], head: Locator, fi
   const see = recordBreak(p, t, findings);
   for (const [what, text, reason, styles] of [
     ["head in capitals", t.names[0], "Heading text", { "text-transform": "uppercase" }],
+    ["name at 13px", t.names[0], "Heading size", { "font-size": "13px" }],
+    ["place at weight 600", places(t, keys)[0], "Heading weights", { "font-weight": "600" }],
+    ["name in place colour", t.names[0], "Heading colours", { color: "#6B7486" }],
+    ["long place cut without ellipsis", places(t, keys)[0], "Clipped heading", { "text-overflow": "clip" }],
     ["long place on a second line", places(t, keys)[0], "Heading must occupy one line",
       { "white-space": "normal", "overflow-wrap": "anywhere", "max-width": "120px", "display": "block" }],
     ["long place without title", places(t, keys)[0], "Missing full title", null],
@@ -503,7 +712,7 @@ for (const width of WIDTHS) describe(width + "px", () => {
       describe(t.screen, () => {
         const found: Finding[] = [];
         beforeAll(async () => {
-          const p = await openEditor(kit, await fresh(kit), width);
+          const q = await fresh(kit), p = await openEditor(kit, q, width);
           try {
             const check = (rule: string, says: string) => { if (says) found.push({ rule, says }); };
             await p.mouse.move(0, 0);
@@ -551,6 +760,7 @@ for (const width of WIDTHS) describe(width + "px", () => {
             await settle(p);
             await measure("Content");
             found.push(...twice(await settings(p)));
+            await onePlace(p, t, found);
             const activeTab = () => panel(p).locator("[data-insp-tab]:visible").evaluateAll(es => es.map(e => e.getAttribute("data-insp-tab")));
             for (const name of region.tabs!.slice(1)) {
               const button = panel(p).locator(tab + ":visible", { hasText: name });
@@ -564,7 +774,11 @@ for (const width of WIDTHS) describe(width + "px", () => {
               await picture(p, t.screen + "-" + name.replace(" ", "-").toLowerCase());
             }
           } finally { await p.context().close(); }
-        }, 60_000);
+          // Open the saved screen independently of the edits made by the probes.
+          const unselected = await openEditor(kit, q, width);
+          try { await savedCanvas(kit, q, unselected, t, found); }
+          finally { await unselected.context().close(); }
+        }, 120_000);
         for (const rule of rules) it("Design " + rule + " " + t.screen + " " + width, () => {
           const red = found.filter(f => f.rule === rule || (rule === "Side panel" && !rules.includes(f.rule)));
           expect(red, JSON.stringify(red)).toEqual([]);
