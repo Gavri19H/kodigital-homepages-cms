@@ -17,6 +17,8 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => { describ
   const say = (screen: Screen, rule: string, ...all: string[]) => found[screen].push(...all.map(says => ({ rule: (RULES as readonly string[]).includes(rule) ? rule : "Controls", says })));
   const button = (p: Page, name: string | RegExp) => visible(p, "button").filter({ hasText: typeof name === "string" ? exact(name) : name }).first();
 
+  const goOn = (f: Frame) => f.getByRole("button", { name: "Continue" }).filter({ visible: true }).first();
+
   /** Layout: list, device and settings, and what stands on top. In Full timing: the settings left of the device, on a phone below it. */
   async function layout(p: Page, timing: boolean): Promise<string[]> {
     const says: string[] = [], device = await cutRect(await there("The device", visible(p, "iframe"))), panel = await rect(await there("The settings", visible(p, "[data-insp-entry]")));
@@ -79,7 +81,7 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => { describ
     await own(p, screen, "Layout", "the settings on the wrong side", ...styled(visible(p, "[data-insp-entry]").first(), { transform: "translate(-3000px, -3000px)" }), async () => { const all = await layout(p, timing); return width === 1280 && timing ? all.concat((await rect(visible(p, "[data-insp-entry]").first())).left < 0 ? ["the settings stand outside the window"] : []) : all; });
     if (device) await own(p, screen, "Layout", `${device} not the picked one`, ...styled(button(p, device), { background: "rgb(255, 255, 255)" }), () => picked(p, device));
     await own(p, screen, "Canvas", "a name on the canvas with nothing picked", () => frame.evaluate(`document.body.insertAdjacentHTML("beforeend", '<div data-t152-tag style="position:fixed!important;left:20px!important;top:20px!important;width:60px!important;height:20px!important">Name</div>')`), () => frame.evaluate(`document.querySelectorAll("[data-t152-tag]").forEach(e => e.remove())`), idle);
-    if (drawn && visitor) await own(p, screen, "Canvas", "Continue 9 px lower than the visitor has it", ...styled(frame.getByRole("button", { name: "Continue" }).or(frame.getByText("Continue", { exact: true })).filter({ visible: true }).first(), { position: "relative", top: "9px" }), async () => against(await drawn(), visitor));
+    if (drawn && visitor) await own(p, screen, "Canvas", "Continue 9 px lower than the visitor has it", ...styled(goOn(frame), { position: "relative", top: "9px" }), async () => against(await drawn(), visitor));
     await own(p, screen, "Minimal", "a common setting 3000 px lower", ...styled(far, { position: "relative", top: "3000px" }), common);
   }
   const strip = async (p: Page): Promise<Region> => ({ root: await mark(button(p, "Phone").locator("xpath=.."), "devices"), content: CONTENT });
@@ -97,7 +99,7 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => { describ
     const pay = async (screen: Screen, device: Device, timing: boolean) => {
       const { frame, box } = await canvas(p, device); await settled(p, frame, at.plans); if (!timing || width === 390) await toPlans(p, box, frame);
       if (timing) await p.evaluate("scrollTo(0, 0)");
-      await look({ p, screen, region: await panel(), more: [await strip(p)], timing, frame, device, drawn: () => settled(p, frame, at.plans), visitor: by[device], common: plansWhole(frame, device), far: frame.getByText("Continue", { exact: true }).filter({ visible: true }).first() });
+      await look({ p, screen, region: await panel(), more: [await strip(p)], timing, frame, device, drawn: () => settled(p, frame, at.plans), visitor: by[device], common: plansWhole(frame, device), far: goOn(frame) });
     };
     await pay(end("pay-phone"), "Phone", false); await pay(end("pay-desktop"), "Desktop", false);
     await p.context().close(); p = await edit(at, width);

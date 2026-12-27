@@ -3,7 +3,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { closeBrowser } from "./helpers/dyn-t74-shop";
 import { noteBreak } from "./helpers/cms-design";
-import { against, asCards, asList, canvas, edit, everyPlan, FOUR, nameTags, ONE, place, plant, poll, read, settled, shoot, still, there, timingTab, toPlans, TRIALS, TWELVE, visible, visit, type Drawing, type Page, type Place, type Plan, type Trial } from "./helpers/dyn-t152-page";
+import { against, asCards, asList, canvas, edit, everyPlan, FOUR, nameTags, ONE, place, plant, poll, read, settled, shoot, still, tabStops, there, timingTab, toPlans, TRIALS, TWELVE, visible, visit, type Drawing, type Page, type Place, type Plan, type Trial } from "./helpers/dyn-t152-page";
 
 const DEVICES = [["Phone", 390], ["Desktop", 1280]] as const;
 const right = (what: string, says: string[], seen: unknown) => { if (says.length) throw new Error(`${what} — ${JSON.stringify(says)} | seen ${JSON.stringify(seen)}`); };
@@ -43,7 +43,15 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
           page = await edit(at, width);
           for (const [device] of DEVICES) { const { frame } = await canvas(page, device); seen[`canvas ${device}`] = await settled(page, frame, at.plans); }
           const { frame, box } = await canvas(page, own); await settled(page, frame, at.plans); await toPlans(page, box, frame); await shoot(page, `row-${row}-${index + 1}`);
-          stops = await frame.evaluate(() => Object.values((globalThis as any).__t152 ?? {}).flatMap((h: any) => [h.card, ...h.card.querySelectorAll("*")]).filter((e: any) => e.tabIndex >= 0 && !e.disabled && !e.closest("[inert]") && e.checkVisibility()).map((e: any) => e.outerHTML.slice(0, 160)));
+          stops = await tabStops(frame);
+          const notice = async (what: string, put: string, look: () => Promise<string[]>) => { // put in up to three times: the canvas may draw itself anew
+            const was = await look(); let red: string | undefined;
+            for (let n = 0; n < 3 && !red; n++) { await settled(page!, frame, at!.plans); await frame.evaluate(put); red = (await look()).find(t => !was.includes(t)); }
+            if (red) noteBreak(`T152.1 beside row ${row}`, `${name}, ${width}: ${what}`, red); else notes.push(`the check didn't notice ${what}`);
+          };
+          await notice("a plan the Tab key stops at", `__t152["1-Week"].card.setAttribute("tabindex", "0")`, () => tabStops(frame));
+          await notice("a name over a price", `(r => document.body.insertAdjacentHTML("beforeend", '<div data-t152-tag style="position:fixed!important;left:' + r.left + 'px!important;top:' + r.top + 'px!important;width:50px!important;height:14px!important">Over</div>'))(__t152["4-Week"].price.getBoundingClientRect())`, async () => (await nameTags(frame)).filter(t => t.covers.length).map(t => `${t.name} covers ${t.covers.join(", ")}`));
+          await frame.evaluate(`document.querySelectorAll("[data-t152-tag]").forEach(e => e.remove()); document.querySelectorAll("[tabindex='0']").forEach(e => Object.values(__t152).some(h => h.card === e) && e.removeAttribute("tabindex"))`);
           if (index % 2 === 0) for (const [device] of DEVICES) { // the Checkout picked by a click on it, on both drawings
             const { frame, box } = await canvas(page, device); await toPlans(page, box, frame);
             const price = frame.getByText(TWELVE.name, { exact: true }).filter({ visible: true }).first(); await there("12-Week on the canvas", price);

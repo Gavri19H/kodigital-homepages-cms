@@ -175,7 +175,7 @@ export async function settled(p: Page, f: Page | Frame, plans: Plan[]): Promise<
 }
 /** Brings the plans into sight, as a person scrolls to them. */
 export async function toPlans(p: Page, box: Locator, frame: Frame) {
-  await box.evaluate((e: any) => e.scrollIntoView({ block: "start" })); // the whole device from its upper edge: the plans stand near its top
+  await box.evaluate((e: any) => { e.scrollIntoView({ block: "start" }); (globalThis as any).scrollBy(0, -70); }); // the device with Phone and Desktop above it: the plans stand near its top
   await away(p); await still(p);
 }
 /** Section › Timing › Open full timing. */
@@ -295,3 +295,6 @@ export const tight = (p: Page, root: string): Promise<string[]> => p.evaluate((c
   }
   return [...new Set(out)];
 }, root);
+
+/** What the Tab key would stop at inside the plans that were read last. */
+export const tabStops = (f: Frame): Promise<string[]> => f.evaluate(() => Object.values((globalThis as any).__t152 ?? {}).flatMap((h: any) => [h.card, ...h.card.querySelectorAll("*")]).filter((e: any) => e.tabIndex >= 0 && !e.disabled && !e.closest("[inert]") && e.checkVisibility()).map((e: any) => e.outerHTML.slice(0, 160)));
