@@ -147,13 +147,13 @@ const openActivities = async (p: Page) => { await place(p, /^\s*(All activities|
 const openStatuses = async (p: Page) => { await place(p, /^\s*(All statuses|Draft|Active|Archived)\s*[▾▼⌄]?\s*$/).click(); await p.mouse.move(1, 1); return until(p, "the menu of All statuses", s => s.statMenu); };
 async function pickLong(p: Page) {
   await openActivities(p);
-  await entry(p, LONG).first().click();
+  await entry(p, LONG).first().click(); await p.mouse.move(1, 1);
   return until(p, "Summer alone under " + LONG, s => same(s.names, ["Summer"]) && /^Weight/.test(s.act?.text ?? "") && !s.actMenu);
 }
 const pickedStatus = (s: Any): string[] => s.bar.length ? s.bar.filter((b: Any) => b.current && b.current !== "false" || b.picked).map((b: Any) => b.text) : s.stat ? [s.stat.text] : [];
 async function pickStatus(p: Page, name: string, names: string[]) {
   if (!(await see(p)).bar.length) await openStatuses(p);
-  await entry(p, name).last().click();
+  await entry(p, name).last().click(); await p.mouse.move(1, 1);
   return until(p, `${name} picked and ${names.join(", ")} alone`, s => same(s.names, names) && same(pickedStatus(s), [name]) && !s.statMenu);
 }
 const holds = (s: Any, days: string[]) => days.every(d => new RegExp(`(^|\\D)${d}`).test(s.dates?.words ?? ""));
