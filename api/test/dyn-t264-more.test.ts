@@ -1,6 +1,6 @@
 import { afterEach, describe, it } from "vitest";
 import { check, judgeAll, keepBreaks, least, like, LONG, most, print, twoDecimals, typeIn, WAIT } from "./helpers/dyn-t244-offer";
-import { addProduct, box, fresh, holdPost, look as look258, openWorld, save, whole, type World } from "./helpers/dyn-t258-new-offer";
+import { addProduct, fresh, holdPost, look as look258, openWorld, save, whole, type World } from "./helpers/dyn-t258-new-offer";
 import {
   addList, any, coupon, freshList, freshRenamed, lineCounts, listStored, madeFaults, measure, planted, press, show, stopFaults, tell, type Press, type Want,
 } from "./helpers/dyn-t264-more-offer";
