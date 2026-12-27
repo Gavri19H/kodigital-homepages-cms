@@ -96,7 +96,7 @@ async function visit(width: number, answer: Answer = "real") {
       asks.push(one);
       let headers: Record<string,string> = {"content-type":"application/json"};
       if (net.answer!=="fail") {
-        const real = await s.ask(url.pathname+url.search,{headers:req.headers()});
+        const real = await s.ask(url.pathname+url.search,{method:"GET",headers:req.headers()});
         one.status = real.status; one.body = await real.text(); headers = Object.fromEntries(real.headers);
       }
       if (wait) await held;
