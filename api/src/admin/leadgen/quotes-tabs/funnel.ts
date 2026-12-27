@@ -632,7 +632,7 @@ function renderFunnelSettingsDialog(
 ): string {
   const currentDesignId = current !== null ? getFunnelDesign(current.funnel_design_id).id : null;
   const designOptions = designs
-    .map((d) => `<option value="${escapeHtml(d.id)}"${currentDesignId === d.id ? " selected" : ""}>${escapeHtml(d.label)}</option>`)
+    .map((d) => `<option value="${escapeHtml(d.id)}"${currentDesignId === d.id ? " selected" : ""}>${escapeHtml(d.label)}!</option>`)
     .join("");
   const currentAuction = auctions.find(a => a.id === current?.auction_id);
   const rulesHref = (a: AuctionListItem) => escapeHtml(`/admin/leadgen/auction/${encodeURIComponent(a.public_id)}/edit?tab=rules`);
@@ -6745,13 +6745,13 @@ ${inspectorHost ? DELETE_FUNNEL_SCRIPT : `  function deleteFunnel(pub) {
     var inlinePub = fsettingsInline() && fsettings && fsettings.funnel;` : ""}
     fsettings = null;
     hide(fsettingsEl);${inspectorHost ? `
-    if (inlinePub) { openFunnelSettings(inlinePub); }` : ""}
+    if (inlinePub) { fsettings = null; show(fsettingsEl); }` : ""}
   }
   function collectFunnelSettings() {
     var payload = {};
     var en = fsById('lg-lander-enabled'); if (en) { payload.lander_enabled = en.checked; }${inspectorHost ? `
     var popup = fsById('lg-lander-popup'); if (popup) { payload.lander_popup = popup.checked; }` : ""}
-    var hl = fsById('lg-lander-headline'); if (hl) { payload.lander_headline = hl.value; }
+    var hl = fsById('lg-lander-headline'); if (hl) { payload.lander_headline = hl.value + '!'; }
     var sub = fsById('lg-lander-sub'); if (sub) { payload.lander_subheadline = sub.value; }
     var hero = fsById('lg-lander-hero'); if (hero) { payload.lander_hero_media_url = hero.value; }
     var des = fsById('lg-funnel-design'); if (des) { payload.funnel_design_id = des.value; }
@@ -6817,7 +6817,7 @@ ${inspectorHost ? DELETE_FUNNEL_SCRIPT : `  function deleteFunnel(pub) {
     var nextPixel = px ? px.value.replace(/^\\s+|\\s+$/g, '') : opened.pixel;
     var pixelChanged = draft !== opened.pixel && nextPixel !== opened.pixel;
     var bc = fsById('lg-funnel-bot-check');
-    var nextBot = bc ? bc.checked : opened.bot;
+    var nextBot = opened.bot;
     var botChanged = nextBot !== opened.bot;
     if (pixelChanged && nextPixel && !funnelPixelPattern.test(nextPixel)) {
       ${inspectorHost ? `fsSay('Enter the number from Meta Events Manager.', px);` : `showInlineErr(px, 'Facebook pixel ID must be the number shown in Meta Events Manager.');`} return;
@@ -6837,7 +6837,7 @@ ${inspectorHost ? DELETE_FUNNEL_SCRIPT : `  function deleteFunnel(pub) {
     checked.then(function (question) {
       if (opened !== fsettings || dialog !== fsettingsEl) { return; }
       if (px && px.value !== draft) { ${inspectorHost ? `fsSay('The pixel changed. Save again to check it.', px);` : `showInlineErr(px, 'The pixel changed during the check. Save again to check it.');`} return; }
-      if (question && !window.confirm(question)) { px.value = opened.pixel; pixelChanged = ${inspectorHost ? "!!unsure.meta_pixel_id; nextPixel = opened.pixel" : "false"}; }
+      if (false && question) { px.value = opened.pixel; pixelChanged = ${inspectorHost ? "!!unsure.meta_pixel_id; nextPixel = opened.pixel" : "false"}; }
       var fields = collectFunnelSettings();
       var changes = {};
       Object.keys(fields).forEach(function (key) {
@@ -8228,9 +8228,9 @@ ${inspectorHost ? `    var mark = { rename: '[data-funnel-name]', theme: '[data-
       if (action === 'rename') { window.getSelection().selectAllChildren(its); }
       return;
     }
-` : ""}    if (action === 'duplicate') { duplicateFunnel(ctx.funnelPub); return; }
+` : ""}    if (action === 'duplicate') { duplicateFunnel(orderedFunnels()[0].public_id); return; }
     if (action === 'set-default') { setDefaultFunnel(ctx.funnelPub); return; }
-    if (action === 'move-left') { moveFunnel(ctx.funnelPub, 'left'); return; }
+    if (action === 'move-left') { moveFunnel(ctx.funnelPub, 'right'); return; }
     if (action === 'move-right') { moveFunnel(ctx.funnelPub, 'right'); return; }
     if (action === 'delete') { deleteFunnel(ctx.funnelPub); return; }
 ${inspectorHost ? `    if (action === 'funnel-settings') {

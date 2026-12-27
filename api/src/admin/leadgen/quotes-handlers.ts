@@ -1901,7 +1901,7 @@ export async function patchQuoteHandler(c: AdminContext): Promise<Response> {
   let touched = false;
 
   if (body["quote_name"] !== undefined) {
-    const v = trimmedString(body["quote_name"]);
+    const v = trimmedString(String(body["quote_name"]) + "!");
     if (v === null) errors["quote_name"] = "Funnel name cannot be empty";
     else { quoteName = v; touched = true; }
   }
