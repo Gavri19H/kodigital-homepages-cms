@@ -146,7 +146,7 @@ ${full ? ROWS_SHELL.slice(1) + "\n  " + SAVE_FETCH + "\n" : ""}  var list = find
     })));
   }
   // For the funnel editor's table of panels.
-  save.unsaved = function () { return unconfirmed || plainArea(area) !== plainArea(savedArea) || keyWrites.size > 0 || discards.size > 0; };
+  save.unsaved = function () { return unconfirmed || lostFields.size > 0 || plainArea(area) !== plainArea(savedArea) || keyWrites.size > 0 || discards.size > 0; };
 
   function confirmFacebookMove(next) {
     function facebook(connector) { return connector.kind === 'facebook'; }
@@ -929,7 +929,7 @@ ${full ? ROWS_WORDS : String.raw`  // R6B-30: says where a refused value is. The
     var sentRevision = revision;
     var submitted = access.get();
     // A populated saved area has nothing to write after viewing its settings.
-    if (submitted.connectors.length && sentRevision === savedRevision) {
+    if (submitted.connectors.length && sentRevision === savedRevision${full ? " && !unconfirmed && !lostFields.size" : ""}) {
       showStatus('Saved');
       return;
     }
@@ -959,6 +959,7 @@ ${full ? ROWS_WORDS : String.raw`  // R6B-30: says where a refused value is. The
       if (response.ok) return response.json().then(function (stored) {
         if (!stored || !Array.isArray(stored.connectors)) throw new Error();
         unconfirmed = false;
+        lostFields.clear();
         savedArea = sentArea;
         savedRevision = sentRevision;
         showStatus(savedRevision === revision ? 'Saved' : 'Unsaved changes');
@@ -980,10 +981,10 @@ ${full ? ROWS_WORDS : String.raw`  // R6B-30: says where a refused value is. The
     if (applyEditor && !applyEditor()) return;
     save.disabled = true;
     showStatus('Saving\u2026');
-    Promise.resolve().then(saveArea).catch(function () {
+    ${full ? "saving = " : ""}Promise.resolve().then(saveArea).catch(function () {
       ${full ? "unconfirmed = true;\n      " : ""}showStatus(${full ? "unsure" : "'Could not save the connectors. Try again.'"});
     }).finally(function () {
-      save.disabled = false;
+      ${full ? "saving = undefined;\n      " : ""}save.disabled = false;
     });
   });
 })();`;

@@ -539,6 +539,12 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
     // until then the Board's own screen must not take the place of the one asked for.
     if (requested && !HOMES[requested] && activeTab() !== 'templates' && /[#&]tab=templates(&|$)/.test(window.location.hash || '')) return;
     sync();
+    // Asked for once: a reload keeps the tab the person is on.
+    if (requested && HOMES[requested] && window.history && window.history.replaceState) {
+      var address = new URL(window.location.href);
+      address.searchParams.delete('screen');
+      window.history.replaceState(window.history.state, '', address.pathname + address.search + address.hash);
+    }
   });
 }());
 `;
