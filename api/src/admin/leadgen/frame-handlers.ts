@@ -1155,6 +1155,8 @@ export async function setDefaultFrameTemplateHandler(c: AdminContext): Promise<R
 export async function deleteFrameTemplateHandler(c: AdminContext): Promise<Response> {
   const row = await resolveFrameTemplateRow(c.env.DB, c.req.param("id") ?? "");
   if (row === null) return c.json({ error: "Not Found" }, 404);
+  // The six of migration 0049: every funnel may stand on them.
+  if (row.id <= 6) return c.json({ error: "Starting templates stay. Make a copy.", starting_template: true }, 409);
   // X26 takes precedence even when the template is a quote default.
   // Any funnel needing a marker still uses the template, so deletion will be refused.
   // Use the deferred marker callback to keep this check read-only.
@@ -1166,10 +1168,11 @@ export async function deleteFrameTemplateHandler(c: AdminContext): Promise<Respo
     .bind(row.id)
     .all<{ public_id: string; funnel_name: string }>();
   const variantRefs = await c.env.DB.prepare(
-    "SELECT public_id, variant_label FROM leadgen_funnel_variants WHERE frame_template_id = ? ORDER BY id ASC",
+    `SELECT v.public_id, v.variant_label, f.funnel_name FROM leadgen_funnel_variants v
+     LEFT JOIN leadgen_funnels f ON f.id = v.funnel_id WHERE v.frame_template_id = ? ORDER BY v.id ASC`,
   )
     .bind(row.id)
-    .all<{ public_id: string; variant_label: string }>();
+    .all<{ public_id: string; variant_label: string; funnel_name: string | null }>();
   const funnels = funnelRefs.results ?? [];
   const variants = variantRefs.results ?? [];
   const { bump, hasDefaults } = await frameTemplateVersionBump(c.env.DB, row.id, null);
@@ -1188,7 +1191,7 @@ export async function deleteFrameTemplateHandler(c: AdminContext): Promise<Respo
         in_use: {
           ...(quotes.length ? { quotes } : {}),
           funnels: funnels.map((f) => ({ public_id: f.public_id, name: f.funnel_name })),
-          variants: variants.map((v) => ({ public_id: v.public_id, label: v.variant_label })),
+          variants: variants.map((v) => ({ public_id: v.public_id, label: v.variant_label, funnel: v.funnel_name })),
         },
       },
       409,
