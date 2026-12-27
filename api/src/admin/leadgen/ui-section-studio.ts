@@ -6336,7 +6336,7 @@ ${ENGINE_WAY_SCRIPT}
     var badge = document.createElement('div');
     badge.className = 'studio-frame-notice';
     badge.setAttribute('data-frame-badge', id);
-    badge.textContent = 'Belongs to the page frame.';
+    badge.appendChild(document.createElement('span')).textContent = 'Belongs to the page frame.';
     function action(key, label, run) {
       var button = document.createElement('button');
       button.type = 'button';

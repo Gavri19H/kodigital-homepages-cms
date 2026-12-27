@@ -331,6 +331,7 @@ ${studioPanel} [data-part-pixels]:not([hidden])>.form-label,${studioPanel} [data
 ${studioPanel} [data-part-pixels]{margin:4px 0 0!important}
 ${studioPanel} [data-look-key][data-look-editing*="@desktop"] [data-part-shortcut]{display:none}
 ${studioPanel} [data-insp-control$="/answers-come-from"] [data-vehicle-source-wrap]>.form-label:first-child{display:none}
+${studioPartRoot} [data-insp-entry="part-car"] [data-insp-control$="/answers-come-from"] [data-vehicle-settings]>:is(label:has(+ [data-vehicle-asks-group]),[data-vehicle-asks-group]){display:none}
 ${studioPanel}:has([data-insp-control$="/question-label-on-the-page"]:not([hidden]) [data-insp-option]) [data-insp-control="part-car/style/on-phones"] label:has([data-l2=look-label]),
 ${studioPanel}:has([data-insp-control$="/show-each-answer-s-small-line-under-its-label"]:not([hidden]) input) [data-insp-control="part-car/style/on-phones"] [data-l2=look-subtitles-field]{display:none!important}
 ${studioPanel} [data-insp-control="part-car/style/on-phones"]:has([data-l2=look-phone-cols-field]:not([hidden]))>.form-label{display:none}

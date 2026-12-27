@@ -283,6 +283,7 @@ export const module = {
         // back to page pixels, keeping the visitor viewport as a lower bound.
         minimum = Math.max(viewport === 'mobile' ? 844 : 900,
           Math.ceil((editor.parentNode.clientHeight || 0) / editorScale));
+        doc.body.style.paddingTop = '';
         doc.body.style.minHeight = minimum + 'px';
         // A viewport-sized theme must be able to shrink after a taller draft.
         frame.style.height = minimum + 'px';
@@ -292,7 +293,10 @@ export const module = {
       stickParts(doc);
       var height = Math.max(minimum, doc.body.scrollHeight, Math.ceil(doc.body.getBoundingClientRect().height));
       frame.style.height = height + 'px';
-      if (frame !== canvas) closeEditorGap();
+      if (frame !== canvas) {
+        reservePinnedSpace(doc, frame, height);
+        closeEditorGap();
+      }
       else {
         // Keep Phone/Desktop media queries at their real device width. Only
         // scale the presentation.
@@ -300,6 +304,49 @@ export const module = {
         frame.style.transform = 'translateX(-50%) scale(' + scale + ')';
         surface.style.height = Math.ceil(height * scale) + 'px';
       }
+    }
+    // The outer pane scrolls the entire iframe. A fixed footer moves with it,
+    // so scrolling alone cannot uncover a part already behind that footer.
+    function reservePinnedSpace(doc, frame, height) {
+      var region = doc.getElementById('lg-studio-canvas-render');
+      var pins = region.studioPins = [];
+      region.querySelectorAll('*').forEach(function (el) {
+        var position = doc.defaultView.getComputedStyle(el).position;
+        if ((position === 'fixed' || position === 'sticky') &&
+            !el.closest('[data-selection-wrap],[data-canvas-name],[data-container-chip],[data-m04-height-handle]')) pins.push(el);
+      });
+      if (!pins.length) return;
+      var first = Infinity, last = -Infinity;
+      region.querySelectorAll('[data-question-id]').forEach(function (part) {
+        if (pins.some(function (pin) { return pin.contains(part) || part.contains(pin); })) return;
+        var box = part.getBoundingClientRect();
+        if (!box.width || !box.height) return;
+        first = Math.min(first, box.top);
+        last = Math.max(last, box.bottom);
+      });
+      var above = 0, below = 0;
+      pinnedEdges(region, null, function (box, atTop) {
+        if (atTop) above = Math.max(above, box.bottom + 9 - first);
+        else below = Math.max(below, last + 9 - box.top);
+      });
+      if (above) doc.body.style.paddingTop = Math.ceil(above) + 'px';
+      if (above || below) frame.style.height = Math.ceil(height + above + below) + 'px';
+    }
+    function pinnedEdges(region, selected, visit) {
+      var view = region.ownerDocument.defaultView;
+      (region.studioPins || []).forEach(function (pin) {
+        if (!pin.isConnected || pin.contains(selected) || (selected && pin.closest('[data-question-id]') === selected)) return;
+        var style = view.getComputedStyle(pin), box = pin.getBoundingClientRect();
+        if (!box.width || !box.height || style.visibility === 'hidden' || style.opacity === '0') return;
+        var atTop = box.top + box.bottom < view.innerHeight;
+        if (style.position === 'sticky') {
+          // A sticky element still in normal flow takes no edge away.
+          if (Math.abs(box.top - parseFloat(style.top)) <= 1) atTop = true;
+          else if (Math.abs(view.innerHeight - box.bottom - parseFloat(style.bottom)) <= 1) atTop = false;
+          else return;
+        } else if (style.position !== 'fixed') return;
+        visit(box, atTop);
+      });
     }
     // Work in the frame's own pixels. Only the scroll port is measured outside.
     function trackCanvasNames(doc) {
@@ -346,6 +393,14 @@ export const module = {
         sizes.observe(pane);
         sizes.observe(editorFrame);
         sizes.observe(region);
+      }
+      var layers = document.querySelector('[data-outline-parts]');
+      if (layers) {
+        if (window.ResizeObserver) sizes.observe(layers);
+        // Loading the funnel can replace the initially selected row.
+        if (window.MutationObserver) new MutationObserver(function () {
+          if (region.studioReopenedPart) schedule();
+        }).observe(layers, { childList: true, subtree: true, attributeFilter: ['data-outline-selected'] });
       }
       // A selection can replace just the chrome, or only toggle the selected class.
       // Wrapping the control breaks adjacent label selectors and changes the
@@ -441,35 +496,50 @@ export const module = {
         var x = port.left + pane.clientLeft, y = port.top + pane.clientTop;
         var left = Math.max(0, (Math.max(0, x) - frame.left) / scale) + 3;
         var paneTop = Math.max(0, (Math.max(0, y) - frame.top) / scale);
-        var top = paneTop + 3;
         var right = Math.min(frame.width, Math.min(window.innerWidth, x + pane.clientWidth) - frame.left) / scale - 3;
         var bottom = Math.min(frame.height, Math.min(window.innerHeight, y + pane.clientHeight) - frame.top) / scale - 3;
         var selected = region.querySelector('.studio-selected-node[data-question-id]');
         // Recheck the phone after image loads and frame resizes until the first user input.
         var reopened = region.studioReopenedPart;
         if (reopened && reopened.isConnected === false) reopened = null;
-        if (reopened && reopened !== reopenedRow) {
-          reopenedRow = reopened;
-          var row = document.querySelector('.studio-outline-line[data-outline-selected]');
-          if (row) {
-            var list = row.closest('[data-outline-parts]');
-            if (!list || list.scrollHeight <= list.clientHeight) list = row.closest('.studio-cell-library');
-            if (list && list.scrollHeight > list.clientHeight) {
-              var offset = row.getBoundingClientRect().top - list.getBoundingClientRect().top - list.clientTop;
-              if (offset < 0 || offset + row.offsetHeight > list.clientHeight)
-                list.scrollTop += offset - (list.clientHeight - row.offsetHeight) / 2;
-            }
+        if (reopened && layers) {
+          var row = layers.querySelector('.studio-outline-line[data-outline-selected]');
+          var list = window.innerWidth <= 900 ? layers : layers.closest('.studio-cell-library');
+          if (row && list && list.clientHeight && row.offsetHeight &&
+              (!reopenedRow || reopenedRow.row !== row || reopenedRow.height !== list.clientHeight)) {
+            // Let fitOutlineRows apply its measured cap before moving this list.
+            reopenedRow = { row: row, height: list.clientHeight };
+            window.requestAnimationFrame(function () {
+              if (region.studioReopenedPart !== reopened || !row.isConnected || !row.hasAttribute('data-outline-selected')) return;
+              if (list.clientHeight !== reopenedRow.height) { schedule(); return; }
+              var rect = row.getBoundingClientRect();
+              var offset = rect.top - list.getBoundingClientRect().top - list.clientTop;
+              if (offset < 0 || offset + rect.height > list.clientHeight)
+                list.scrollTop += offset - (list.clientHeight - rect.height) / 2;
+            });
           }
         }
+        var freeTop = (y - frame.top) / scale, freeBottom = freeTop + pane.clientHeight / scale;
+        var pinTop = 0, pinBottom = doc.documentElement.clientHeight;
+        pinnedEdges(region, selected, function (r, atTop) {
+          if (r.right <= left || r.left >= right) return;
+          if (atTop) pinTop = Math.max(pinTop, r.bottom);
+          else pinBottom = Math.min(pinBottom, r.top);
+        });
+        freeTop = Math.max(freeTop, pinTop);
+        freeBottom = Math.min(freeBottom, pinBottom);
+        paneTop = Math.max(paneTop, freeTop);
+        var top = paneTop + 3;
+        bottom = Math.min(bottom, freeBottom - 3);
         if (reopened || (selected && selected.getAttribute('data-question-id') === addedPart)) {
-          addedPart = null;
           var box = (reopened || selected).getBoundingClientRect();
-          var start = frame.top + scale * box.top - y, end = frame.top + scale * box.bottom - y;
-          if (start < 0 || end > pane.clientHeight) {
+          var room = freeBottom - freeTop;
+          if (room > 0 && (box.top < freeTop - 1 || box.bottom > freeBottom + 1)) {
             var before = pane.scrollTop;
-            pane.scrollTop += start - Math.max(0, (pane.clientHeight - scale * box.height) / 2);
+            pane.scrollTop += scale * (box.top - freeTop - Math.max(0, (room - box.height) / 2));
             if (pane.scrollTop !== before) { schedule(); return; }
           }
+          addedPart = null;
         }
         // Wraps hold the outline, text tag, optional Custom badge and resize handles.
         var labels = [];
@@ -484,7 +554,20 @@ export const module = {
           hovered = region.querySelector('[data-question-id]:hover:not(:has([data-question-id]:hover))');
           entry = null;
         }
-        if ((!selected && !hovered) || right <= left || bottom <= top) return;
+        // Clip the whole overlay, including handles that extend beyond its outline.
+        var layer = region.querySelector('[data-selection-wrap]');
+        var grip = doc.querySelector('[data-m04-height-handle]');
+        function clipToRoom(el) {
+          if (!el) return;
+          var rect = el.getBoundingClientRect();
+          el.style.clipPath = pinTop || pinBottom < doc.documentElement.clientHeight
+            ? 'inset(' + (pinTop - rect.top) + 'px -100vw ' + (rect.bottom - pinBottom) + 'px -100vw)' : '';
+        }
+        clipToRoom(grip);
+        if ((!selected && !hovered) || right <= left || bottom <= top) {
+          clipToRoom(layer);
+          return;
+        }
         var blocked = [];
         function protect(r) {
           if (r.width && r.height && r.right > left && r.left < right && r.bottom > top && r.top < bottom) blocked.push(r);
@@ -503,9 +586,9 @@ export const module = {
         region.querySelectorAll('img,svg,canvas,video,audio,iframe,input,textarea,select,button,a,summary,[role=button],[role=img],[role=switch],[contenteditable=true],[data-lg-choice],[data-choice-x],[data-resize-handle],.studio-resize-handle').forEach(function (el) {
           if (!el.closest(names)) protect(el.getBoundingClientRect());
         });
-        var grip = doc.querySelector('[data-m04-height-handle]');
         if (grip) protect(grip.getBoundingClientRect());
         alignSelection(blocked);
+        clipToRoom(layer);
         // Each free rectangle can slide up to the edge of an obstacle or the pane.
         // At each such height, scan the horizontal gaps nearest the part first.
         function place(tag, anchor, near, picked, optional) {
@@ -533,7 +616,7 @@ export const module = {
             }
             if (corner(first, anchor.top - h) || corner(last, anchor.top - h) ||
                 corner(first, anchor.bottom) || corner(last, anchor.bottom)) return;
-            if (!optional && anchor.top >= paneTop && anchor.top <= bottom) {
+            if (!optional && anchor.top >= paneTop && anchor.top <= bottom && paneTop + h <= bottom) {
               show(first, Math.max(paneTop, anchor.top - h));
             }
             return;

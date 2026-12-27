@@ -149,6 +149,7 @@ body:has([data-builder])>#lg-dyn-var-picker input{font:400 13px/1.45 var(--a-fon
 [data-builder] [data-insp-live-notice]{display:flex;gap:4px;align-items:center;flex-wrap:wrap;background:#FBF1DC;color:#8A5A00;padding:8px;font-size:11.5px}
 [data-builder] [data-insp-save-findings]{flex:1 1 100%;max-height:40vh;overflow:auto}
 [data-builder] [data-insp-live-notice] button[data-insp-live-text]{font:inherit;color:inherit;padding:0;background:none;border:0}
+[data-builder-studio] [data-insp-live-notice] button[data-insp-live-text]{font-size:11.5px;font-weight:600}
 [data-builder] [data-insp-live-text]:has(+ [data-insp-edit-copy]:not([hidden]))::after{content:" ·"}
 /* Save asks before it changes live funnels. The question stands over the page, under Save, until it is answered. */
 [data-builder] [data-insp-live-notice]:has([data-insp-save-cancel]:not([hidden])){position:fixed;z-index:45;top:54px;right:10px;width:min(340px,calc(100vw - 20px));margin:0;padding:12px;box-shadow:0 18px 40px rgba(20,35,60,.25),0 0 0 100vmax rgba(20,35,60,.35)}
@@ -234,7 +235,8 @@ body:has([data-builder])>#lg-dyn-var-picker input{font:400 13px/1.45 var(--a-fon
 [data-builder-studio] .studio-topbar .studio-usage-list button{font:var(--bar-chip);padding:4px 7px;border-radius:7px}
 @media(min-width:901px){[data-builder-studio] .studio-topbar .studio-usage-list>b+button{margin-inline-start:6px}}
 [data-builder-studio] .studio-usage-list :is(p,ul){margin:4px 0 10px;padding:0;list-style:none;color:var(--a-muted)}
-[data-builder-studio] .studio-frame-notice{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:8px;margin-bottom:8px;border:1px solid var(--a-line);border-radius:7px;background:#fff;font:600 11.5px/1.45 var(--a-font)}
+[data-builder-studio] .studio-frame-notice{display:grid;grid-template-columns:max-content max-content;gap:6px;padding:8px;margin-bottom:8px;border:1px solid var(--a-line);border-radius:7px;background:#fff;font:600 11.5px/1.45 var(--a-font)}
+[data-builder-studio] .studio-frame-notice>span{grid-column:1/-1;white-space:nowrap}
 [data-builder-studio] .studio-frame-notice button.btn.btn-sm{border-radius:7px;padding:5px 12px;font:inherit}
 [data-builder-studio] [data-usage-failure]{display:flex;align-items:center;justify-content:flex-start;gap:8px;font:400 11.5px/1.45 var(--a-font)}
 [data-builder-studio] [data-usage-failure] button{font:600 11.5px/1.45 var(--a-font);padding:4px 7px}
@@ -974,6 +976,7 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
     & input[type=number]{width:68px;border-radius:5px;font-weight:700;padding:2px 5px}
     & :is(.btn,button):not([data-insp-option],[role=switch],[role=tab],[data-insp-screen],.lg-qr-act,.lg-qr-segitem,.lg-qr-x,.lg-qr-swi){
       font:600 11.5px/1.45 var(--a-font);padding:5px 12px;border-radius:7px}
+    & .l11-rows [data-l11-bar]>button{font-size:10.5px;font-weight:600}
     & :is(.studio-tabs,.lg-insp-screens) button{font:600 11px/1.45 var(--a-font);border-radius:6px;padding:3px 8px}
     & label:has(>input[type=checkbox]){
       display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:8px;margin:0;padding:5px 0;
