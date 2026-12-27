@@ -5497,9 +5497,9 @@ ${inspectorHost ? "    if (themeTableIsCurrent()) { takeThemeReply(detail); }\n 
     // A half-filled edit (+ New activity without its name) is left out there and counted by unread(); its field shows why.
     try { return !!(inspector && inspector.collectOwners && (inspector.collectOwners().length || inspector.unread && inspector.unread().length)); } catch (error) { return true; }
   }
-  function boxUnsaved() {
-    if (boxTyped && !boxTyped.open) { boxTyped = null; } // Done took it over, or Cancel threw it away
-    return !!boxTyped || Array.prototype.some.call(root.querySelectorAll('[data-panel="dyn-connectors"] dialog[open] input[type="password"]'), function (key) { return !!key.value; });
+  function boxUnsaved(save) {
+    if (boxTyped && !boxTyped.hasAttribute('open')) { boxTyped = null; } // Done took it over, or Cancel threw it away
+    return !!boxTyped && !(save.boxSame && save.boxSame()) || Array.prototype.some.call(root.querySelectorAll('[data-panel="dyn-connectors"] :is(dialog,[data-l11-editor])[open] input[type="password"]'), function (key) { return !!key.value; });
   }
   // Every panel with a Save of its own, one row each: its name, whether something in it is unsaved now, whether its Save runs,
   // and a place for that Save. The bar's line, the dot behind the name and the question before leaving read these rows and the page's own flags.
@@ -5512,7 +5512,7 @@ ${inspectorHost ? "    if (themeTableIsCurrent()) { takeThemeReply(detail); }\n 
   var panelRows = [
     panelRow('Variables', '[data-l1-save]'),
     panelRow('Pop-up rules', '[data-l7-save]', function (save) { return !save.disabled || save.ariaBusy === 'true'; }, 'quote-area:popups'),
-    panelRow('Connectors', '[data-l11-save]', function (save) { return boxUnsaved() || save.unsaved && save.unsaved(); }, 'quote-area:connectors'),
+    panelRow('Connectors', '[data-l11-save]', function (save) { return boxUnsaved(save) || save.unsaved && save.unsaved(); }, 'quote-area:connectors'),
     panelRow('Flow', '[data-l12-save]', null, 'quote-area:flow'),
     panelRow('Settings', '[data-funnel-settings-save]', function () { return window.__lgSettingsUnsaved && window.__lgSettingsUnsaved(); }),
     panelRow('A/B shares', '#lg-save-allocations', function () {
@@ -5739,7 +5739,7 @@ ${inspectorHost ? "    if (themeTableIsCurrent()) { takeThemeReply(detail); }\n 
     if (el.getAttribute('data-alloc-input') !== null) { allocDirty = true; return; }
     if (closestAttr(el, 'data-funnel-settings')) { return; }${inspectorHost ? `
     // Connectors counts what Done took over and what its Save stored; what is typed in its open window is asked for below.
-    var box = el.closest && el.closest('[data-panel="dyn-connectors"] dialog');
+    var box = el.closest && el.closest('[data-panel="dyn-connectors"] :is(dialog,[data-l11-editor])');
     if (box) { if (el.type !== 'password') { boxTyped = box; } return; }
     // The settings host tracks its own drafts separately from the Templates controls.
     if (closestAttr(el, 'data-insp-host') || closestAttr(el, 'data-template-preview') || el.id === 'lg-tpl-section-select') { return; }

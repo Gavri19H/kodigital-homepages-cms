@@ -28,6 +28,7 @@ const PANELS: Record<string, Panel> = {
     },
     ...box(page => field(page, "Name in reports for Details")), to: "kept_way" },
   Connectors: { tab: "Data", label: "", named: /\bconnect(or|ion)s?\b|\bData\b/i, own: first("button[data-l11-save]"), to: "off",
+    inside: async page => { await page.locator("[data-insp-screen=scr-event-plan]").filter({ visible: true }).first().click(); await settle(page); },
     read: page => row(page).evaluate(e => (e as unknown as { value: string }).value.replace(/[^\w ]/g, "").trim()), write: async page => { await row(page).click(); } },
   "A/B shares": { tab: "Launch", label: "A/B", named: /\bA\/B\b|\ballocations?\b|\bshares\b/i, own: page => page.locator("button").filter({ hasText: /^\s*Save allocations\s*$/, visible: true }).first(), to: "70,30",
     read: page => shares(page).evaluateAll(L => L.map(e => (e as unknown as { value: string }).value).join()), write: async (page, v) => { const V = v.split(","); for (let i = 0; i < V.length; i++) await shares(page).nth(i).fill(V[i]!); } },

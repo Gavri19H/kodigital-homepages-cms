@@ -358,7 +358,7 @@ function store(browser: Browser) {
     await openPlace(p, "dyn-connectors");
     await p.locator("[data-l11-add]:visible").click();
     await p.locator('[data-l11-choice="facebook_server"]:visible').click();
-    const form = p.locator("dialog[data-l11-editor]");
+    const form = p.locator("[data-l11-editor]");
     await form.locator('[name="name"]').fill("Facebook");
     await form.locator('[name="pixel_id"]').fill(pixel);
     for (const name of ["browser", "server"]) await form.locator('[name="' + name + '"]').check();
@@ -370,11 +370,12 @@ function store(browser: Browser) {
     ]);
     if (!key.ok()) throw Error("Access token was refused");
     await quiet();
-    const warning = (await form.locator('[aria-live]:visible').allInnerTexts()).join(" ");
+    const warning = (await form.locator('[aria-live]:visible, [role=status]:visible').allInnerTexts()).join(" ");
     const grid = p.locator('[data-l11-moment="purchase"]');
     async function purchase() {
       await form.locator("[data-l11-done]").click();
       await form.waitFor({ state: "hidden" });
+      await p.locator("[data-insp-screen=scr-event-plan]:visible").click();
       await grid.locator('[aria-label^="Add cell for Purchase and Facebook"]').click();
       const dialog = p.locator("dialog[data-l11-cell]");
       await dialog.locator('[name="event"]').fill("Purchase");
@@ -434,7 +435,10 @@ function store(browser: Browser) {
       return { questions: questions.slice(start), saves: saves().map(x => x.status), repeated };
     }
     async function visibleDraft() {
+      // The list and the Event plan are two tabs over one draft.
+      await p.locator("[data-insp-screen=scr-connections]:visible").click();
       const name = await p.locator("[data-l11-name]:visible").allInnerTexts();
+      await p.locator("[data-insp-screen=scr-event-plan]:visible").click();
       const purchase = await grid.locator("[data-l11-cell-key]:visible").allInnerTexts();
       return { name, purchase, enabled: await save.isEnabled() };
     }

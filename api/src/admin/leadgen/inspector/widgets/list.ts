@@ -1269,7 +1269,7 @@ registerInspectorWidget({
             host.textContent = rows.length ? '' : 'Add this screen to a funnel first.';
             rows.forEach(function (row) {
               addLink(caption + (rows.length > 1 ? ' (' + row.name + ')' : ''),
-                '/admin/leadgen/quotes/' + encodeURIComponent(row.public_id) + '/edit#tab=' + target);
+                '/admin/leadgen/quotes/' + encodeURIComponent(row.public_id) + '/edit' + (config.to === '#event-plan' ? '?screen=scr-event-plan' : '') + '#tab=' + target);
             });
           }, function () { if (host.linkRequest === ticket) host.textContent = 'Could not load the funnels for this screen.'; });
         }

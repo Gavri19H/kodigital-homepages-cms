@@ -222,7 +222,7 @@ async function shopConnection(store: Store) {
     await openPlace(p, "dyn-connectors");
     await p.locator("[data-l11-add]:visible").click();
     await p.locator('[data-l11-choice="facebook_server"]:visible').click();
-    const form = p.locator("dialog[data-l11-editor]");
+    const form = p.locator("[data-l11-editor]");
     await form.locator('[name="name"]').fill("Shop");
     await form.locator('[name="pixel_id"]').fill(pixel);
     for (const name of ["browser", "server"]) await form.locator('[name="' + name + '"]').check();
@@ -230,6 +230,7 @@ async function shopConnection(store: Store) {
     await op.sends(() => form.getByRole("button", { name: "Save key", exact: true }).first().click(), /\/capi_token$/);
     await form.locator("[data-l11-done]").click();
     await form.waitFor({ state: "hidden" });
+    await p.locator("[data-insp-screen=scr-event-plan]:visible").click();
     await p.locator('[data-l11-moment="purchase"] [aria-label^="Add cell for Purchase and Shop"]').click();
     const cell = p.locator("dialog[data-l11-cell]");
     await cell.locator('[name="event"]').fill("Purchase");

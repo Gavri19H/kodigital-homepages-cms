@@ -154,7 +154,7 @@ function checklistClient(inspectorV2 = true): string {
         href:base + (base.indexOf('?') === -1 ? '?' : '&') + 'screen=scr-test-links#tab=dyn-flow' + targetHash,
         tab:tab, target:'[data-insp-screen="scr-test-links"]'
       };
-      ` : ""}return {href:base + '#tab=' + tab + targetHash, tab:tab, target:target};
+      ` : ""}return {href:base + ${inspectorV2 ? "(target === targets[6] ? (base.indexOf('?') === -1 ? '?' : '&') + 'screen=scr-event-plan' : '') + " : ""}'#tab=' + tab + targetHash, tab:tab, target:target};
     }
     function openPlace(index) {
       return fixes[index] && !fixes[index].inline ? fixes[index] : destinations[index];
@@ -234,6 +234,15 @@ function checklistClient(inspectorV2 = true): string {
         if (!hasScreens()) target = null;
         if (target && target.getAttribute('aria-pressed') !== 'true') target.click();
         if (!target) target = editor.querySelector(targets[7]);
+      } else {
+        var screen = place.target === targets[6] ? 'scr-event-plan' : place.target === targets[4] ? 'scr-connections' : '';
+        var plan = screen && document.querySelector('[data-insp-screens] [data-insp-screen="' + screen + '"]');
+        // The tab opens the screen it showed last a moment later.
+        if (plan) Promise.resolve().then(function () {
+          plan.click();
+          var grid = editor.querySelector(place.target);
+          if (grid) { grid.scrollIntoView({block:'nearest'}); grid.focus(); }
+        });
       }
       ` : ""}if (target) { target.scrollIntoView({block:'nearest'}); target.focus(); }
       return true;

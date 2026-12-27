@@ -1,7 +1,7 @@
 // T40.3: what Save, Google Analytics and the Parts filter say. Written from the page alone, before any product code of it
 // was read. The funnel is T40.2's after its row 4; the site is published before the Checkout is added.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { add, applyCell, cell, choose, done, edit, fill, offered, PICKER, post, POST, press, reads, save, say, split, startT40, value, type Obj, type Page, type Quote } from "./helpers/dyn-t40-kit";
+import { plan, add, applyCell, cell, choose, done, edit, fill, offered, PICKER, post, POST, press, reads, save, say, split, startT40, value, type Obj, type Page, type Quote } from "./helpers/dyn-t40-kit";
 import { openPlace } from "./helpers/quote-tabs";
 
 const T = 120_000, SITE_ID = "G-ZX98YU76TR";
@@ -38,9 +38,9 @@ describe("T40.3", () => {
 
   it("row 2: a saved Amplitude key shows its last four, leaves nothing unsaved, and is still there when reopened", async () => {
     await t.connectors(page, q); await edit(page, "Amplitude"); await fill(page, "api_key", "local-key-1357"); await press(page, "Save key");
-    await page.getByText("Saved · ends in 1357").filter({ visible: true }).first().waitFor(); await done(page); await page.waitForTimeout(500);
+    await page.getByText("•••• 1357", { exact: true }).filter({ visible: true }).first().waitFor(); await done(page); await page.waitForTimeout(500);
     const unsaved = await reads(page, /unsaved/i); say("3.2", { unsaved, savePressable: await page.locator("[data-l11-save]:visible").isEnabled() }); expect(unsaved).toEqual([]);
-    await t.connectors(page, q); await edit(page, "Amplitude"); const again = await reads(page, /ends in/); say("3.2 reopened", again); expect(again.join(" ")).toMatch(/ends in 1357/);
+    await t.connectors(page, q); await edit(page, "Amplitude"); const again = await reads(page, /•••• /); say("3.2 reopened", again); expect(again.join(" ")).toMatch(/•••• 1357/);
   }, T);
 
   it("row 3: Question names used as fields has Nickname alongside nick", async () => {
@@ -55,7 +55,7 @@ describe("T40.3", () => {
   }, T);
 
   it("row 5: Add the usual events gives Blue its six cells", async () => {
-    await haveBlue(); await t.connectors(page, q); expect(await usual().count()).toBe(1); await usual().first().click(); await page.waitForTimeout(500); expect(await usual().count()).toBe(0);
+    await haveBlue(); await t.connectors(page, q); await plan(page); expect(await usual().count()).toBe(1); await usual().first().click(); await page.waitForTimeout(500); expect(await usual().count()).toBe(0);
     const shown = (await page.locator("[data-l11-cell-key]:visible").allInnerTexts()).filter((x) => x !== "join"); await save(page);
     const own = t.cells(await t.stored(q), (await blue())!.id); say("3.5", { shown, stored: own.map((c) => [c.moment, c.event, c.rules]), refs: [...new Set(own.flatMap(refs))] });
     expect(shown.sort()).toEqual([...SIX].sort()); expect(own.map((c) => c.event).sort()).toEqual([...SIX].sort());
@@ -64,7 +64,7 @@ describe("T40.3", () => {
 
   it("rows 6 and 7: ep.one and ep.two are refused by name, the edits stay; without them the six are saved and Post is as before", async () => {
     await haveBlue(); const before = await t.stored(q), id = (await blue())!.id; t.put(q, before.connectors, before.plan.map((r: Obj) => ({ ...r, cells: r.cells.filter((c: Obj) => c.connector_id !== id) })).filter((r: Obj) => r.cells.length));
-    const post0 = t.cells(await t.stored(q), POST); await t.connectors(page, q); await usual().first().click(); await page.waitForTimeout(500);
+    const post0 = t.cells(await t.stored(q), POST); await t.connectors(page, q); await plan(page); await usual().first().click(); await page.waitForTimeout(500);
     const open = async () => { await page.locator("[data-l11-cell-key]:visible").filter({ hasText: /^purchase$/ }).click(); await page.waitForTimeout(500); }, names = () => page.locator("dialog[open] [name=field_name]");
     await open(); const had = await names().count();
     for (const n of ["ep.one", "ep.two"]) { await page.locator("[data-l11-add-field]:visible").click(); await page.waitForTimeout(200); await names().last().fill(n); await page.locator("dialog[open] [name=source_kind]").last().selectOption({ label: "Fixed value" }); await page.waitForTimeout(200); await page.locator("dialog[open]").getByLabel("Fixed value", { exact: true }).last().fill("x"); }
