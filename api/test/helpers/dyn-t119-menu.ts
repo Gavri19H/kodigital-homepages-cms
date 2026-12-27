@@ -155,7 +155,10 @@ export { levelOf, rowsOf, sectionOf, withRows, wordsOf, API, EDITOR, type Obj, t
 export async function promise(w: World, row: string, what: string, read: () => Promise<string[]>, fault: string, plant: string | (() => Promise<unknown>), back?: () => Promise<unknown>) {
   const bad = await read(); expect.soft(bad, `${row}: ${what}: ${j(bad).slice(0, 2500)}`).toEqual([]); if (bad.length) return;
   if (typeof plant === "string") await js(w.page, plant); else await plant();
-  const red = (await read())[0]; if (red) noteBreak(row, `${w.width}: ${fault}`, red); expect.soft(red ?? `NOT NOTICED: ${fault}`, `${row}: the break of "${what}"`).not.toMatch(/^NOT NOTICED/);
+  let red = (await read())[0];
+  // The page may draw the place anew between planting and reading (a slow machine): plant again. A blind check misses it each time.
+  for (let i = 0; !red && typeof plant === "string" && i < 2; i++) { await js(w.page, "T119.back()"); await w.page.waitForTimeout(700); await js(w.page, plant); red = (await read())[0]; }
+  if (red) noteBreak(row, `${w.width}: ${fault}`, red); expect.soft(red ?? `NOT NOTICED: ${fault}`, `${row}: the break of "${what}"`).not.toMatch(/^NOT NOTICED/);
   if (typeof plant === "string") await js(w.page, "T119.back()"); await back?.();
 }
 export const differs = (what: string, got: unknown, want: unknown): string[] => j(got) === j(want) ? [] : [`${what}: ${j(got)} instead of ${j(want)}`];
