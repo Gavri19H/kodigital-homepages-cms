@@ -67,12 +67,18 @@ const EYES = String.raw`window.T128 = (() => {
   const actionBox = k => { const d = dialog(), l = q("*", d).filter(e => WORDS[k].test(own(e)))[0]; return l ? q(BOX, d).find(e => after(l, e)) : null; };
   const bar = () => q("button, [role=radio]", dialog()).filter(e => /^Match (all|any)$/i.test(text(e))).map(e => ({ e, name: text(e), on: getComputedStyle(e).backgroundColor === "rgb(27, 58, 92)" }));
   const mains = () => q("button", dialog()).filter(e => getComputedStyle(e).backgroundColor === "rgb(27, 58, 92)" && !e.matches("[aria-pressed], [role=radio], [role=tab], [role=switch]") && !/^Match /i.test(text(e))).map(text);
+  /** The window itself: the first white box around Save rule that also holds the name. */
+  const panel = () => { const d = dialog(), n = field(/^Rule name/, d); let p = press(/^Save rule$/, d)[0]; while (p && p !== document.body && !(n && p.contains(n) && getComputedStyle(p).backgroundColor === "rgb(255, 255, 255)")) p = p.parentElement; return p === document.body ? null : mark("window", p); };
+  /** The first ground behind a condition that isn't the window's white. */
+  const pale = c => { for (let p = c && c.what.parentElement; p && p !== panel(); p = p.parentElement) { const g = rgb(getComputedStyle(p).backgroundColor); if (g && g !== "#ffffff") return g; } return ""; };
+  /** How far a line stands from a box: under or over it, on its width. */
+  const near = (t, e) => { const l = at(t)[0]; if (!l || !e) return null; const a = box(l), b = box(e); return a.right < b.left || a.left > b.right ? 999 : Math.round(Math.max(a.top - b.bottom, b.top - a.bottom, 0)); };
   const pageSays = root => [...new Set(q("*", root || document.body).filter(e => own(e) && !e.closest("option, svg, script, style")).map(text))].filter(t => t.length < 300);
   const at = t => q("body *").filter(e => !e.closest("option, svg, script, style") && (text(e) === t || own(e) === t) && ![...e.children].some(c => seen(c) && text(c) === t));
-  return { seen, own, text, spoken, q, box, mark, hit, is, press, holder, dialog, head, plus, rail, cards, card, read, menu, menus, switchIn, on, drawn, field, conditions, readConditions, actions, actionBox, bar, mains, pageSays, at, rgb, WORDS };
+  return { seen, own, text, spoken, q, box, mark, hit, is, press, holder, dialog, head, plus, rail, cards, card, read, menu, menus, switchIn, on, drawn, field, conditions, readConditions, actions, actionBox, bar, mains, pageSays, at, rgb, WORDS, panel, pale, near };
 })();`;
 
-export type Reply = "empty" | "unreadable" | "cut" | "letters" | "400" | "404" | "409" | "500" | "503" | "lost" | "dropped" | "silence" | "late";
+export type Reply = "empty" | "unreadable" | "cut" | "letters" | "400" | "404" | "field" | "409" | "500" | "503" | "lost" | "dropped" | "silence" | "late";
 export interface Rule extends Obj { public_id: string; rule_name: string; priority: number; status: string }
 export interface World {
   page: Page; kit: Awaited<ReturnType<typeof openKit>>; quote: string; west: { id: number; public_id: string }; offer: { id: number; offer_name: string }; url: string;
@@ -105,11 +111,12 @@ export async function startWorld(width: number, o: Options = {}): Promise<World>
   if (o.strange) db.prepare("UPDATE leadgen_quote_routing_rules SET conditions_json = ? WHERE quote_id = ?").run(JSON.stringify({ groups: [{ field: "utm_source", op: "eq", value: "facebook" }, { field: "moon_phase", op: "eq", value: "full" }] }), q.id);
   const DB = kit.env.DB, blind = { on: false };
   kit.env.DB = new Proxy(DB, { get: (t, k) => k !== "prepare" ? typeof t[k] === "function" ? t[k].bind(t) : t[k] : (sql: string) => { if (blind.on && /SELECT[\s\S]*FROM\s+leadgen_quote_routing_rules/i.test(sql)) { const no = () => Promise.reject(new Error("zebra: the table can't be read")), s = { bind: () => s, all: no, first: no, run: no, raw: no }; return s; } return t.prepare(sql); } });
+  const known = new Set<string>(); // also the names of rules deleted meanwhile: their card may still stand
   const w = { kit, quote, west: { id: west.id, public_id: west.public_id }, offer, url: `${EDITOR}/admin/leadgen/quotes/${quote}/edit`, writes: [], asked: [], accept: true, late: [], answer: null, reads: null, blind, hold: false, held: [], readCount: 0,
     rules: () => db.prepare("SELECT * FROM leadgen_quote_routing_rules WHERE quote_id = ? ORDER BY priority, id").all(q.id).map(r => ({ ...r, conditions: JSON.parse(r.conditions_json) })),
-    names: () => [...new Set((w as World).rules().map(r => r.rule_name))],
+    names: () => { for (const r of (w as World).rules()) known.add(r.rule_name); return [...known]; },
     async close() { for (const h of w.held.splice(0)) h(); await kit.close(); } } as unknown as World;
-  w.page = await gate(w, width);
+  w.names(); w.page = await gate(w, width);
   return w;
 }
 /** One more window of the editor over the same store, behind the same gate. */
@@ -134,6 +141,7 @@ export async function gate(w: World, width: number): Promise<Page> {
     if (as === "late") { w.late.push(handle); return route.abort("connectionreset").catch(() => {}); }
     if (as === "silence") { await new Promise<void>(go => w.held.push(go)); return route.abort().catch(() => {}); }
     if (as === "empty" || as === "unreadable") return route.fulfill({ status: 400, contentType: "application/json", body: as === "empty" ? "" : "zebra {" }).catch(() => {});
+    if (as === "field") return route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ error: "Validation failed", fields: { rule_name: "Rule name is required." } }) }).catch(() => {});
     if (as && /^\d/.test(as)) { await wait(); return route.fulfill({ status: Number(as), contentType: "application/json", body: JSON.stringify(as === "404" ? { error: "Not Found" } : as === "400" ? { error: "Validation failed", fields: { zebra: "zebra_internal is required" } } : { error: "zebra_internal " + "z".repeat(200) }) }).catch(() => {}); }
     const res = await handle(), bytes = Buffer.from(await res.arrayBuffer()), headers = Object.fromEntries(res.headers); delete headers["content-length"];
     await wait();
@@ -186,6 +194,24 @@ export const cancel = (page: Page) => press(page, /^Cancel$/, "T128.dialog()");
 /** The last press again, whatever stands over it: a second press while the first runs. */
 export const again = (page: Page) => page.locator("[data-t128-hit]").first().click({ force: true, timeout: 800 }).catch(() => {});
 export const release = (w: World) => { w.hold = false; for (const h of w.held.splice(0)) h(); };
+/** The question of Delete, in the page or in the browser. */
+export async function askDelete(w: World, name?: string, page = w.page): Promise<string> {
+  const n = w.asked.length; await item(w, "Delete", name, {}, page);
+  const inPage = () => js<string>(page, "(() => { const d = T128.dialog(); return d && T128.press(/^(Delete|Yes)/, d).length ? T128.text(d) : ''; })()");
+  return await until(page, async () => w.asked.slice(n).map(a => a.replace(/^\w+: /, "")).join(" ") || await inPage(), Boolean, 3000);
+}
+export async function remove(w: World, name?: string, page = w.page) { w.accept = true; const q = await askDelete(w, name, page); if (await js<boolean>(page, "!!T128.dialog() && T128.press(/^(Delete|Yes)/, T128.dialog()).length > 0")) await press(page, /^(Delete|Yes)/, "T128.dialog()"); return q; }
+/** One request of these screens: how a person sends it, sends it again, and what the store holds then. */
+export interface Action { name: string; first(w: World): Promise<unknown>; again(w: World): Promise<unknown>; done(w: World): boolean; left: number }
+const count = (w: World, n: string) => w.rules().filter(r => r.rule_name === n).length;
+const once = (name: string, left: number, first: Action["first"], done: Action["done"], next: Action["again"] = first): Action => ({ name, first, again: next, done, left });
+export const RULE_ACTIONS: Action[] = [
+  once("New", 2, async w => { await typeNew(w); await save(w.page); }, w => count(w, "Search") === 1, w => save(w.page)),
+  once("Edit", 1, async w => { await openEdit(w); await nameIt(w.page, "Winter two"); await save(w.page); }, w => count(w, "Winter two") === 1, w => save(w.page)),
+  once("Duplicate", 2, w => item(w, "Duplicate"), w => count(w, WINTER + " (copy)") === 1),
+  once("Enabled", 1, w => item(w, "Enabled"), w => w.rules()[0]?.status === "disabled"),
+  once("Delete", 0, w => remove(w, WINTER), w => w.rules().length === 0),
+];
 /** What the open window holds. */
 export const form = async (page: Page) => ({ name: await js(page, "T128.field(/^Rule name/)?.value"), priority: await js(page, "T128.field(/^Priority/)?.value"), match: await js<string[]>(page, "T128.bar().filter(b => b.on).map(b => b.name.toLowerCase())"), conditions: await js<(string | null)[][]>(page, "T128.readConditions()"), actions: await js<Record<string, { on: boolean; size: string; value: string | null; box: boolean } | null>>(page, "T128.actions()") });
 
