@@ -437,6 +437,69 @@ function low(width: number) {
     }
   });
 }
+// The heading of the last column, "Routing rules": drawn like "Shared first page", the heading of the first column.
+type Head = { text:string; family:string; weight:string; size:string; ink:string; spacing:string; left:number; top:number };
+const headings = (p: Page) => p.evaluate(`(() => {
+  const board = [...document.querySelectorAll(${JSON.stringify(board)})].find(e => e.checkVisibility());
+  const find = words => [...board.querySelectorAll("*")].filter(e => e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) &&
+    [...e.childNodes].some(n => n.nodeType === 3 && n.data.trim().toLowerCase() === words));
+  const all = { first:find("shared first page"), last:find("routing rules") };
+  const first = all.first[0], last = all.last.at(-1);
+  if (!first || !last) return { missing:{ first:all.first.length, last:all.last.length } };
+  let both = first; while (!both.contains(last)) both = both.parentElement;
+  const read = e => {
+    const path = []; for (let x = e; x !== both; x = x.parentElement) path.unshift(x);
+    const column = path.find(x => parseFloat(getComputedStyle(x).borderLeftWidth) > 0) ?? path[0];
+    const range = document.createRange(); range.selectNodeContents(e);
+    const t = range.getClientRects()[0], c = column.getBoundingClientRect(), s = getComputedStyle(e);
+    const ink = "#" + (s.color.match(/[\\d.]+/g) ?? []).slice(0,3).map(n => Math.round(+n).toString(16).padStart(2,"0")).join("");
+    return { text:e.innerText.trim(), family:s.fontFamily, weight:s.fontWeight, size:s.fontSize, ink, spacing:s.letterSpacing,
+      left:+(t.left-c.left-column.clientLeft).toFixed(2), top:+(t.top-c.top-column.clientTop).toFixed(2) };
+  };
+  document.querySelector("[data-t141-heading]")?.removeAttribute("data-t141-heading"); last.setAttribute("data-t141-heading", "");
+  return { first:read(first), last:read(last) };
+})()`) as Promise<{first:Head; last:Head; missing?:unknown}>;
+const headingRight = { "text-transform":"none", "font-family":"Inter", "font-weight":"700", "font-size":"11.5px", color:"#1A1F36", "letter-spacing":"normal" };
+const headingMeasures: { name:string; says:(h:Head, first:Head) => string | false; fault:string; plant:Record<string,string> }[] = [
+  { name:"words", fault:"capitals", plant:{"text-transform":"uppercase"}, says:h => h.text !== "Routing rules" && `reads "${h.text}" instead of "Routing rules"` },
+  { name:"font", fault:"another font", plant:{"font-family":"Georgia"}, says:h => !/^["']?Inter\b/.test(h.family) && `in ${h.family} instead of Inter` },
+  { name:"weight", fault:"thin", plant:{"font-weight":"400"}, says:h => h.weight !== "700" && `at ${h.weight} instead of 700` },
+  { name:"size", fault:"14 px", plant:{"font-size":"14px"}, says:h => h.size !== "11.5px" && `at ${h.size} instead of 11.5px` },
+  { name:"colour", fault:"link blue", plant:{color:"#2A5D93"}, says:h => h.ink !== ink && `in ${h.ink} instead of ${ink}` },
+  { name:"letter spacing", fault:"1 px between letters", plant:{"letter-spacing":"1px"}, says:h => !["normal","0px"].includes(h.spacing) && `letters ${h.spacing} apart instead of 0` },
+  { name:"place from the left", fault:"6 px to the right", plant:{translate:"6px 0"}, says:(h,f) => Math.abs(h.left-f.left) > 1 && `${h.left} px from the left edge of its column instead of ${f.left}` },
+  { name:"place from the top", fault:"6 px lower", plant:{translate:"0 6px"}, says:(h,f) => Math.abs(h.top-f.top) > 1 && `${h.top} px from the top edge of its column instead of ${f.top}` },
+];
+// Its findings; then the right values are put on it (nothing may be said) and each fault on top of them.
+async function heading(p: Page, where: string): Promise<string[]> {
+  const says = async () => {
+    const now = await headings(p);
+    check(!now.missing, where + " both headings on the board", now);
+    return { now, said:headingMeasures.flatMap(m => { const x = m.says(now.last, now.first); return x ? [`heading "Routing rules" ${x}`] : []; }) };
+  };
+  const css = (style: Record<string,string>) => p.evaluate(`(() => { const e = document.querySelector("[data-t141-heading]");
+    e.dataset.t141Style ??= e.getAttribute("style") ?? ""; e.style.setProperty("transition","none","important");
+    for (const [k,v] of Object.entries(${JSON.stringify(style)})) e.style.setProperty(k,v,"important"); })()`);
+  const found = (await says()).said;
+  try {
+    await css({ ...headingRight, position:"relative", left:"0px", top:"0px", translate:"0 0" });
+    const { now } = await says(), right = { ...headingRight, left:now.first.left-now.last.left+"px", top:now.first.top-now.last.top+"px", translate:"0 0" };
+    await css(right);
+    const clean = await says();
+    check(!clean.said.length, where + " heading with the right values", clean);
+    for (const m of headingMeasures) {
+      await css({ ...right, ...m.plant });
+      const { now } = await says(), said = m.says(now.last, now.first);
+      check(said, `${where} heading ${m.name} missed: ${m.fault}`, now);
+      noteBreak("Look", `${where} heading ${m.name}: ${m.fault}`, `heading "Routing rules" ${said}`);
+    }
+  } finally {
+    await p.evaluate(`(() => { const e = document.querySelector("[data-t141-heading]"); if (!e) return;
+      if (e.dataset.t141Style) e.setAttribute("style", e.dataset.t141Style); else e.removeAttribute("style");
+      delete e.dataset.t141Style; e.removeAttribute("data-t141-heading"); })()`);
+  }
+  return found;
+}
 // The screens that are only used.
 function used(width: number, screen: "top-screens" | "screens-pages" | "screens-first") {
   describe(screen, () => {
@@ -458,6 +521,7 @@ function used(width: number, screen: "top-screens" | "screens-pages" | "screens-
     for (const rule of rules) it("Design " + rule + " " + where, async () => {
       await prove(v.p, rule, where, single);
       const bad = redOf(findings, rule);
+      if (rule === "Look" && screen !== "top-screens") bad.push(...await heading(v.p, where));
       check(!bad.length, rule + " " + where, bad);
     }, 20000);
   });
