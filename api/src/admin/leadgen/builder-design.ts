@@ -1473,7 +1473,7 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
   & .plan-tools .studio-segmented{display:flex;width:min(280px,100%);min-width:0}
   & [data-l11-open-copy]{margin-left:auto;flex:none}
   & [data-insp-form=joined]{border-color:var(--a-line)}
-  & [data-insp-form=joined]>button{font:600 10.5px var(--a-font);padding:5px 4px;border:0;border-radius:0;background:white;color:var(--a-navy)}
+  & [data-insp-form=joined]>button{font:600 10.5px var(--a-font);padding:5px 4px;border:0;border-radius:0;background:white;color:var(--a-muted)}
   & [data-insp-form=joined]>button[aria-pressed=true]{background:var(--a-navy);color:white}
   & p:empty,& .tbl [role=img]:not(:has(+span)){display:none}
   & >.table-wrapper{container-type:inline-size;max-height:calc(100dvh - 292px);min-height:280px;overflow:auto;border:none;margin:0;padding:0}

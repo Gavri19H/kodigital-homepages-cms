@@ -1134,7 +1134,7 @@ export const ROWS_WORDS = String.raw`
   function saveEnd(response, submitted) {
     if (ended(response) === 'unsure') throw new Error();
     if (response.status === 409) return 'Not saved. Move this funnel to the new engine first.';
-    if (response.status === 412) return otherWindow;
+    if (response.status === 412) return plainRefusal(otherWindow);
     if (response.status === 404) return plainRefusal('Check the funnel.');
     return response.json().catch(function () { return {}; }).then(function (result) {
       var issues = result && Array.isArray(result.issues) ? result.issues : [];
