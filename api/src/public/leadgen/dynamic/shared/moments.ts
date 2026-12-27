@@ -55,7 +55,7 @@ export const DYN_MOMENT_LABELS = {
   checkout_opened: "Checkout opened",
   payment_info_added: "Payment information added",
   payment_failed: "Payment failed",
-  payment_form_failed: "Payment form failed to load",
+  payment_form_failed: "Payment form failed",
   payment_retried: "Payment retried",
   purchase: "Purchase",
   addon_viewed: "Add-on viewed",
