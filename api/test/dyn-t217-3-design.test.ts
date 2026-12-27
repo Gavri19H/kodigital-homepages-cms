@@ -138,7 +138,9 @@ for (const width of [390, 1280]) describe(width + "px", () => {
     await connections(p);
     await look("data-connections", "data-connections", common, true);
     await behind(s);
-    const dot = async (): Promise<Finding[]> => await dots(p).count() === 1 ? [] : [{ rule: "Controls", says: "no orange dot behind the name of an unsaved draft" }];
+    // The page looks for something unsaved every 0.3 seconds: the dot gets two seconds to come.
+    const come = async () => { for (let i = 0; i < 20 && await dots(p).count() !== 1; i++) await p.waitForTimeout(100); return dots(p).count(); };
+    const dot = async (): Promise<Finding[]> => await come() === 1 ? [] : [{ rule: "Controls", says: "no orange dot behind the name of an unsaved draft" }];
     await look("top-data", "top-data", dot, true);
     say("top-data", "top-data", await prove(p, `top-data ${width}`, [{ rule: "Controls", what: "no orange dot", at: dots(p), css: { display: "none" } }], dot));
     await connections(p);
