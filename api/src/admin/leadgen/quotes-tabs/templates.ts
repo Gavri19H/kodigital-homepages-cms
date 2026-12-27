@@ -1662,7 +1662,7 @@ const BUILDER_TEMPLATES = `var NOT_SAVED = 'Not saved. Try again.', UNSURE = 'Sa
   var tplBusy = {};            // what is on its way and would be made twice by a second press
   var lostActions = {};        // an action whose answer was lost: what the list was before its first press
   var nameForm = null;         // { tpl } while a name is typed; tpl null = a new template
-  var abUnsure = false;
+  var abUnsure = {};           // the funnels whose A/B answer was lost
 
   // The line for a refusal, told apart by status and fields, never by its words.
   function refusedWords(res, last) {
@@ -1690,6 +1690,9 @@ const BUILDER_TEMPLATES = `var NOT_SAVED = 'Not saved. Try again.', UNSURE = 'Sa
     });
     byId(id).appendChild(fold);
   }
+
+  // The next action takes a message away; a list that could not be read keeps its line.
+  function tplClear() { tplSay(readLost.list || readLost.quote ? NOT_LOADED : ''); }
 
   // The version's own template, else the funnel's, the quote's default, the starting one the page is drawn with, the default of all.
   function pickedTemplate() {
@@ -1946,10 +1949,12 @@ const BUILDER_TEMPLATES = `var NOT_SAVED = 'Not saved. Try again.', UNSURE = 'Sa
       if (!use) { return; }
       var tpl = findTemplate(use.getAttribute('data-tpl-use')), current = pickedTemplate();
       pick.open = false;
+      tplClear();
       if (tpl && tpl !== current) { byId('lg-tpl-apply-btn').click(); openApplyConfirm(tpl); }
     });
     pick.querySelector('.lg-pick-menu').addEventListener('scroll', function () { closeAllTplMenus(); });
     pick.addEventListener('toggle', function (ev) {
+      if (ev.target === pick && pick.open) { tplClear(); }
       if (ev.target === pick && !pick.open) { closeAllTplMenus(); if (!byId('lg-tpl-new-save').disabled) { closeNameForm(); } }
     });
     byId('lg-tpl-new-btn').addEventListener('click', function () { openNameForm(null); });
@@ -1979,19 +1984,27 @@ const BUILDER_TEMPLATES = `var NOT_SAVED = 'Not saved. Try again.', UNSURE = 'Sa
     document.addEventListener('keydown', function (ev) {
       if (ev.key !== 'Escape') { return; }
       ['apply', 'ab'].forEach(function (name) {
-        if (byId('lg-tpl-' + name + '-dialog').classList.contains('lg-hidden')) { return; }
+        if (byId('lg-tpl-' + name + '-dialog').classList.contains('lg-hidden') || byId('lg-tpl-' + name + '-cancel-btn').disabled) { return; }
         byId('lg-tpl-' + name + '-cancel-btn').click();
         byId('lg-tpl-' + name + '-btn').focus();
       });
     });
   }
-  // A 409 of a new version: two stand already, or a test started since this page was opened.
-  function abRefused(res) {
-    if (abUnsure || (res.status === 409 && refusedWords(res) === NOT_SAVED)) {
-      var f = boardFunnelBy(targetFunnelPublicId());
-      return !abUnsure && f && f.arms > 1 ? 'Two versions exist already. Delete one first.' : 'Test may be running. Reload the page.';
-    }
-    return res.status === 400 ? GONE : refusedWords(res);
+  // While its request runs a window stays open, so that the answer is always told.
+  function dialogWaits(name, on) {
+    toArray(document.querySelectorAll('#lg-tpl-' + name + '-dialog .lg-tpl-acts button')).forEach(function (button) { button.disabled = on; });
+  }
+  // A 409 of a new version: a test is running, or two versions stand without one. The funnel as it is now tells which.
+  function abRefused(res, funnel) {
+    var running = 'Test may be running. Reload the page.';
+    if (res.end === 'unsure') { abUnsure[funnel] = true; }
+    if (abUnsure[funnel]) { return Promise.resolve(running); }
+    if (res.status !== 409 || refusedWords(res) !== NOT_SAVED) { return Promise.resolve(res.status === 400 ? GONE : refusedWords(res)); }
+    return fetchJson(LG_API + '/quotes/' + encodeURIComponent(boot.quote_public_id) + '/structure', { credentials: 'same-origin', headers: { Accept: 'application/json' } }).then(function (read) {
+      var f = read.end === 'saved' && (read.body.funnels || []).filter(function (row) { return row.public_id === funnel; })[0];
+      var none = f && Array.isArray(f.ab_tests) && !f.ab_tests.some(function (test) { return test.status === 'running'; });
+      return none ? 'Two versions exist already. Delete one first.' : running;
+    });
   }
 
 `;
@@ -2381,7 +2394,7 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
         // bare "Validation failed".
         var problems = res.body && res.body.problems;
         var detail = ${builder ? "''" : "(problems && problems.length > 0 && problems[0].message) || (res.body && res.body.error)"};
-        canvasStatus(detail ? 'Preview failed: ' + detail : ${builder ? "'Preview failed. This is the last good one.'" : "'Preview failed \\u2014 the canvas is showing the last good render.'"});
+        canvasStatus(detail ? 'Preview failed: ' + detail : ${builder ? "byId('lg-tpl-canvas-iframe').hasAttribute('srcdoc') ? 'Preview failed. This is the last good one.' : 'Preview failed. Reload the page.'" : "'Preview failed \\u2014 the canvas is showing the last good render.'"});
         return;
       }
       var p = res.body.preview || {};
@@ -3737,7 +3750,7 @@ ${inspectorV2 ? TOP_PREVIEW : ""}  var previewTimer = null;
       all.addEventListener('change', chooseScope);
     }
     if (openBtn && dialog) {
-      openBtn.addEventListener('click', function () {
+      openBtn.addEventListener('click', function () {${builder ? "\n        tplClear();" : ""}
         if (version && all) {
           version.disabled = !targetVariantPublicId(true);
           version.checked = !version.disabled;
@@ -3767,13 +3780,13 @@ ${inspectorV2 ? TOP_PREVIEW : ""}  var previewTimer = null;
           showError('lg-tpl-apply-error', ${builder ? "'Another funnel is open. Pick the template again.'" : "'The selected funnel or version changed. Preview the template again.'"});
           return;
         }
-        confirmBtn.disabled = true;
+        ${builder ? "dialogWaits('apply', true);" : "confirmBtn.disabled = true;"}
         var headers = { 'content-type': 'application/json', Accept: 'application/json' };
         if (choice.revision) { headers['If-Match'] = choice.revision; }
         var parked = parkedApplyUndo();
         parkApplyUndo(targetFunnel, choice.undo, true);
         function unsure() {
-          confirmBtn.disabled = false;
+          ${builder ? "dialogWaits('apply', false);" : "confirmBtn.disabled = false;"}
           ${builder ? `choice.unsure = true;
           showError('lg-tpl-apply-error', 'Not confirmed. Reload to see if it was applied.');
           return;
@@ -3784,7 +3797,7 @@ ${inspectorV2 ? TOP_PREVIEW : ""}  var previewTimer = null;
           body: JSON.stringify(choice.body)
         }).then(function (res) {
           if (res.status >= 500 || (res.ok && !res.body)${builder ? " || res.end === 'unsure' || (choice.unsure && !res.ok)" : ""}) { unsure(); return; }
-          confirmBtn.disabled = false;
+          ${builder ? "if (!res.ok) { dialogWaits('apply', false); }" : "confirmBtn.disabled = false;"}
           if (!res.ok) { putBackApplyUndo(parked); showError('lg-tpl-apply-error', ${builder ? "refusedWords(res)" : "(res.body && res.body.error) || 'Apply failed.'"}); return; }
           parkApplyUndo(targetFunnel, res.body && res.body.undo);
           window.location.reload();
@@ -3848,7 +3861,7 @@ ${inspectorV2 ? TOP_PREVIEW : ""}  var previewTimer = null;
     var select = byId('lg-tpl-ab-template-select');
     if (select) { select.addEventListener('change', abEffectLine); }
     if (openBtn && dialog) {
-      openBtn.addEventListener('click', function () {
+      openBtn.addEventListener('click', function () {${builder ? "\n        tplClear();" : ""}
         hideError('lg-tpl-ab-error');
         dialog.querySelector('[data-tpl-ab-funnel]').textContent = targetFunnelName() || 'this funnel';
         if (select) {
@@ -3875,7 +3888,7 @@ ${inspectorV2 ? TOP_PREVIEW : ""}  var previewTimer = null;
         if (!targetVariantForAb || !select || !select.value) { return; }
         var templateId = select.value;
 
-        confirmBtn.disabled = true;
+        ${builder ? "var abFunnel = targetFunnelPublicId();\n        dialogWaits('ab', true);" : "confirmBtn.disabled = true;"}
         // One request: the new version, its template, both shares and the running test come together or not at all.
         fetchJson(LG_API + '/variants/' + encodeURIComponent(targetVariantForAb) + '/fork', {
           method: 'POST', credentials: 'same-origin',
@@ -3883,10 +3896,10 @@ ${inspectorV2 ? TOP_PREVIEW : ""}  var previewTimer = null;
           body: JSON.stringify({ arm: { share_bp: 5000, start: true, frame_template_id: parseInt(templateId, 10) } })
         }).then(function (res) {
           ${builder ? `if (!res.ok || !res.body) {
-            confirmBtn.disabled = false;
-            if (res.end === 'unsure') { abUnsure = true; }
-            showError('lg-tpl-ab-error', abRefused(res));
-            return;
+            return abRefused(res, abFunnel).then(function (words) {
+              dialogWaits('ab', false);
+              showError('lg-tpl-ab-error', words);
+            });
           }` : `if (!res.ok) { throw new Error((res.body && res.body.error) || 'The A/B test was not started. Nothing was changed.'); }`}
           window.location.reload();
         }).catch(function (err) {
