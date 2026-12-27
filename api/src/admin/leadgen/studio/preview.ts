@@ -811,7 +811,8 @@ export const module = {
       status.textContent = value;
       status.setAttribute('title', value);
       retry.hidden = !failed;
-      if (studio.drawingArrived) studio.drawingArrived('preview');
+      // Another refusal takes the place of a failed drawing; a loading note leaves it standing.
+      if (failed && studio.drawingArrived) studio.drawingArrived('preview');
     }
     function remember() {
       try { window.localStorage.setItem(storageKey, JSON.stringify(pick)); } catch (e) {}
@@ -930,6 +931,7 @@ export const module = {
         open.disabled = false;
         var warning = [catalogueWarning, detailWarning, screenWarning].filter(Boolean).join(' ');
         message(warning, !!warning);
+        if (studio.drawingArrived) studio.drawingArrived('preview');
       }).catch(function () {
         if (version === renderVersion && studio.drawingFailed) studio.drawingFailed('preview', function () { refresh(0); });
       });
