@@ -1,3 +1,4 @@
+import { studioPatchReply } from "./helpers/studio-patch-reply";
 import { existsSync, readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { beforeAll, expect, it, vi } from "vitest";
@@ -192,12 +193,12 @@ function openStudio(older: Part) {
   const script = SECTION_STUDIO_SCRIPT;
   // Use the shipped V2 bootstrap, tree lookup, node factory, relative insertion, history, collector and Save click.
   // The offscreen painters and HTTP reply are stand-ins, as in inspector-engine-ext-studio-api.
-  const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(Response.json({ public_id: view.public_id }));
+  const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async (_, init) => studioPatchReply(view.public_id!, init!));
   const paint = ["applyCanvasDecoration", "renderBreadcrumb", "populateInspector", "renderInspectorMapping",
     "renderScopeHeader", "updateCanvasToolbar", "renderSaveProblems", "renderZeroOffersWarning", "renderIssues",
     "renderMapsBanner", "renderMapsJobRiskBanner", "renderBoundChips", "updatePaletteBindItems",
     "renderBindBanner", "renderOverrideDecorations", "scheduleCanvasRender", "loadOffers"];
-  const window = { location: { search: "", href: "" } };
+  const window = { addEventListener() {}, location: { search: "", href: "" } };
   const api = runInNewContext([
     "(function () {",
     block(script, "  var dataEl =", "  function segStyle("),

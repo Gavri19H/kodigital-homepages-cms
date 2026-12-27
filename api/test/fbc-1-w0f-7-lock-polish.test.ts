@@ -157,7 +157,12 @@ it("lists this answer's maps, the routing rules and the current number of live f
   db.prepare("UPDATE leadgen_funnels SET status = 'archived' WHERE id IN (2, 3)").run();
   const next = await editor.openDialog();
   expect(next.querySelector("[data-insp-lock-scope]")!.textContent).toContain("Used in 1 live funnel.");
-  expect(editor.fetch.mock.calls.map(([url]) => url)).toEqual([usagePath, sectionPath, usagePath, sectionPath]);
+  // The part also preloads popup destinations on selection, independently of Unlock.
+  expect(editor.fetch.mock.calls.filter(([, init]) => !init).map(([url]) => url)).toEqual([
+    usagePath, "/api/admin/leadgen/dyn/screens?quote_id=lgq_00000000000000000000000001",
+  ]);
+  expect(editor.fetch.mock.calls.filter(([, init]) => init).map(([url]) => url))
+    .toEqual([usagePath, sectionPath, usagePath, sectionPath]);
   next.querySelector("[data-insp-lock-confirm]")!.click();
   expect(editor.report.querySelector("input")!.disabled).toBe(false);
 
@@ -247,7 +252,11 @@ it("keeps lockable keys locked after a failed usage read while accepting a non-k
   vi.spyOn(console, "error").mockImplementation(() => {}); // Expected error from the real usage handler.
 
   const { api, document, field, panel, fetch } = await openEditor();
-  expect(usageReads).toHaveBeenCalledOnce();
+  // Settle the popup picker's initial usage read before testing the disabled buttons.
+  expect(fetch.mock.calls).toEqual([[usagePath, undefined]]);
+  expect((await fetch.mock.results[0]!.value).ok).toBe(false);
+  expect(usageReads).toHaveBeenCalledTimes(2);
+  fetch.mockClear();
   const warning = document.getElementById("lg-section-usage-warning")!;
   expect(warning.textContent).toBe(notice);
   expect(warning.getAttribute("role")).toBe("alert");
@@ -275,5 +284,5 @@ it("keeps lockable keys locked after a failed usage read while accepting a non-k
   const flagOff = await admin.request(editPath + "?inspector=1", {}, bindings);
   expect(flagOff.status).toBe(200);
   expect(Buffer.from(await flagOff.text()).equals(Buffer.from(classic))).toBe(true);
-  expect(usageReads).toHaveBeenCalledOnce();
+  expect(usageReads).toHaveBeenCalledTimes(2);
 });

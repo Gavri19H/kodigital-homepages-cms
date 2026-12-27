@@ -61,6 +61,7 @@ import {
   renderStudioCanvas,
   studioCanvasDocument,
   studioCanvasFrameSrcdoc,
+  buildSectionStudioScript,
   studioTypeMeta,
 } from "../src/admin/leadgen/ui-section-studio";
 import { renderVariantSectionsHtml } from "../src/public/leadgen/serve";
@@ -345,17 +346,18 @@ function canvasSsrHtml(content: LeadgenSectionContent): string {
   return studioCanvasDocument(content, DESIGN, { headline_text: HEADLINE, subheadline_text: null });
 }
 
+const islandScript = buildSectionStudioScript(true);
 function sliceIslandFunction(name: string): string {
   const marker = `function ${name}(`;
-  const start = STUDIO_SRC.indexOf(marker);
+  const start = islandScript.indexOf(marker);
   expect(start, `island function ${name} present`).toBeGreaterThan(-1);
-  const open = STUDIO_SRC.indexOf("{", start);
+  const open = islandScript.indexOf("{", start);
   let depth = 0;
-  for (let i = open; i < STUDIO_SRC.length; i += 1) {
-    if (STUDIO_SRC[i] === "{") depth += 1;
-    else if (STUDIO_SRC[i] === "}") {
+  for (let i = open; i < islandScript.length; i += 1) {
+    if (islandScript[i] === "{") depth += 1;
+    else if (islandScript[i] === "}") {
       depth -= 1;
-      if (depth === 0) return STUDIO_SRC.slice(start, i + 1);
+      if (depth === 0) return islandScript.slice(start, i + 1);
     }
   }
   throw new Error(`unbalanced braces slicing ${name}`);

@@ -70,7 +70,7 @@ function mount(current: Section, options: { quoteId?: number; storage?: Storage 
   const editor = get("#lg-section-editor");
   for (const selector of ['[data-studio-module="add-part"]', '[data-studio-module="library-box"]', "[data-studio-library]",
     "[data-studio-canvas]", "#lg-component-seeds", "#lg-studio-meta"]) editor.appendChild(rendered.querySelector(selector)!);
-  get("[data-studio-canvas]").appendChild(get("[data-canvas-hidden]"));
+  expect(document.querySelector("[data-canvas-hidden]")).toBeNull();
 
   const bindings = env(db);
   const calls: { method: string; path: string; status: number; sent: unknown; reply: Record<string, unknown> }[] = [];
@@ -161,7 +161,7 @@ describe("fn-add-part · Recent and keyboard additions", () => {
     expect(ui.recent(false)).toEqual(ui.recent());
   });
 
-  it("keeps search keys inside the palette and inserts the focused or top match at New part lands", async () => {
+  it("keeps search keys inside the palette and inserts the focused match before the group, then top matches after each selection", async () => {
     const ui = mount(await section("Keyboard"));
     const bubbled = vi.fn();
     ui.document.addEventListener("keydown", bubbled);
@@ -178,13 +178,16 @@ describe("fn-add-part · Recent and keyboard additions", () => {
     key(picture!, "Enter");
     expect(ui.studio.selected().type).toBe("ImageBlock");
     expect(ui.studio.state().content.components.map(node => node.type)).toEqual(["ImageBlock", "Stack"]);
+    const added = [ui.studio.selected()];
     for (const [term, id] of [["consent", "part-tick-box"], ["kicker", "part-text"], ["helper", "part-text"]] as const) {
       expect(ui.search(term)[0]?.getAttribute("data-part-id")).toBe(id);
       key(ui.input, "Enter");
       expect(ui.recent()[0]).toBe(id);
+      added.push(ui.studio.selected());
+      expect(ui.studio.state().content.components.slice(0, -1)).toEqual(added);
     }
     expect(ui.studio.state().content.components.map(node => node.type))
-      .toEqual(["TextBlock", "TextBlock", "TwoButtonYesNo", "ImageBlock", "Stack"]);
+      .toEqual(["ImageBlock", "TwoButtonYesNo", "TextBlock", "TextBlock", "Stack"]);
     expect(bubbled).not.toHaveBeenCalled();
   });
 

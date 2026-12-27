@@ -39,9 +39,24 @@ describe("the Parts tab follows the catalogue", () => {
       const panel = panels[index]!;
       expect(panel.hasAttribute("open")).toBe(true);
       expect(panel.querySelector("summary")?.textContent).toBe(group.replace(/^Parts · /, ""));
-      expect(panel.querySelectorAll("button").map(button => button.textContent))
-        .toEqual(parts.filter(entry => entry.group === group).map(entry => entry.name));
+      // Search keeps the catalogue names. The tiles use short labels and
+      // split the single divider entry into two actions under Layout.
+      const tiles = panel.querySelectorAll("button").map(button => ({
+        id: button.getAttribute("data-part-id"), name: button.textContent.trim(),
+      }));
+      const divider = ({ id }: typeof tiles[number]) => id === "part-spacer" || id === "part-divider";
+      const expected = parts.filter(entry => entry.group === group && entry.id !== "part-divider");
+      const regular = tiles.filter(tile => !divider(tile) && tile.id !== "part-icon-cards");
+      expect.soft(regular, JSON.stringify(regular)).toEqual(expected.map(({ id, name }) => ({
+        id, name: id === "part-popup" ? "Pop-up" : name.split(" ").length > 3 ? expect.stringMatching(/^\S+(?: +\S+){0,2}$/) : name,
+      })));
+      expect.soft(tiles.filter(divider).sort((a, b) => a.name.localeCompare(b.name)), JSON.stringify(tiles)).toEqual(group === "Parts · Layout"
+        ? [{ id: "part-divider", name: "Line" }, { id: "part-spacer", name: "Spacer" }] : []);
     }
+    const labels = panels.flatMap(panel => panel.querySelectorAll("button"))
+      .filter(button => button.getAttribute("data-part-id") !== "part-icon-cards").map(button => button.textContent.trim());
+    expect.soft(labels.length).toBe(parts.length + 1);
+    expect.soft(new Set(labels).size, JSON.stringify(labels)).toBe(labels.length);
     expect(searchParts("  ")).toEqual(parts.map(({ id, name, group }) => ({ entryId: id, name, group })));
     expect(Object.keys(ADD_PART_TYPES).every(id => parts.some(entry => entry.id === id))).toBe(true);
     expect(ADD_PART_TYPES).not.toHaveProperty("part-defaults");

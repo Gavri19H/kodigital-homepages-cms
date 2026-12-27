@@ -22,6 +22,7 @@ import {
   renderStudioInspector,
   renderStudioLibrary,
   studioTypeMeta,
+  buildSectionStudioScript,
   STUDIO_LIBRARY_GROUPS,
 } from "../src/admin/leadgen/ui-section-studio";
 import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
@@ -49,17 +50,18 @@ const STUDIO_SRC = readFileSync(
 
 // Brace-matched slice of `function NAME(...) { ... }` from the island source
 // (the repo's leadgen-section-studio-ui.test.ts idiom).
+const islandScript = buildSectionStudioScript(false);
 function sliceIslandFunction(name: string): string {
   const marker = `function ${name}(`;
-  const start = STUDIO_SRC.indexOf(marker);
+  const start = islandScript.indexOf(marker);
   expect(start, `island function ${name} present`).toBeGreaterThan(-1);
-  const open = STUDIO_SRC.indexOf("{", start);
+  const open = islandScript.indexOf("{", start);
   let depth = 0;
-  for (let i = open; i < STUDIO_SRC.length; i += 1) {
-    if (STUDIO_SRC[i] === "{") depth += 1;
-    else if (STUDIO_SRC[i] === "}") {
+  for (let i = open; i < islandScript.length; i += 1) {
+    if (islandScript[i] === "{") depth += 1;
+    else if (islandScript[i] === "}") {
       depth -= 1;
-      if (depth === 0) return STUDIO_SRC.slice(start, i + 1);
+      if (depth === 0) return islandScript.slice(start, i + 1);
     }
   }
   throw new Error(`unbalanced braces slicing ${name}`);

@@ -322,11 +322,16 @@ function checkAccount(field: string, isName: boolean) {
 
   // When adding an account to an incomplete form, does Studio insert its own name box?
   const script = addPart.script!;
-  const insert = vi.fn();
+  const components: object[] = [candidate];
+  const insert = vi.fn((type: string, _target: object, fields: string[]) => {
+    const group = { type, children: fields.map((kind, i) => ({ type: kind, question_id: "account_" + i })) };
+    components.push(group);
+    return group;
+  });
   runInNewContext(script.slice(script.indexOf("    var accountForm ="), script.indexOf("    var buttons =", script.indexOf("    var accountForm ="))) +
     "\naddAccount({getAttribute: function () { return ''; }});", {
-    studio: { state: () => ({ content: { components: [candidate] } }), selected: () => null, insert },
-    count: {}, groupType() {}, placementFor() {},
+    studio: { state: () => ({ content: { components } }), insert, afterModelChange() {}, select() {} },
+    count: {}, window: { __LG_INSPECTOR__: {} },
   });
   expect.soft(insert.mock.calls[0]![2].filter((type: string) => type === "FreeTextQuestion")).toHaveLength(isName ? 2 : 3);
 }

@@ -96,7 +96,7 @@ import { packsFor } from "./dynamic/registry";
 import { renderHeaderSlots } from "./dynamic/header-area/render";
 import { decideEngine, readEngineMarker } from "./look/engine";
 import { LOOK_SCOPE, funnelLooksOf, mergeThemeLooks, partLookSheet, themeLookSheet, type LookPlace, type Looks } from "./look/index";
-import { hasStoredLooks, type LookLevels } from "./look/css";
+import { hasPhoneInsetLooks, hasStoredLooks, type LookLevels } from "./look/css";
 import { stuckRowPacks } from "./dynamic/looks-css/stuck-now";
 import { MAP_ROWS } from "./look/map/index";
 import { frameConfigWithLooks, funnelLooksWithOldFields, sectionsWithOldLooks } from "./look/precedence";
@@ -1073,6 +1073,10 @@ export function drawnParts(parts: readonly unknown[], depth = 1): readonly unkno
   return trimmed ?? parts;
 }
 
+export function hasMultipleContinueButtons(nodes: readonly LeadgenComponentNode[]): boolean {
+  return flattenComponents(nodes).filter(node => node?.type === "ContinueButton").length > 1;
+}
+
 // The ordered `<section data-lg-section …>` list — wrapper contract EXACTLY
 // per 03 §3.2 (data-lg-section + data-lg-section-id + data-lg-index +
 // data-screen-label="{i+1:02d} · {headline}", first section not hidden), each
@@ -1144,6 +1148,9 @@ export function renderVariantSectionsHtml(
       if (frame !== null) {
         ctx.custom_sticky_row = customStickyRow(frame);
         ctx.continue_placement = frame.section_slot.continue_placement;
+        if (dynamicVisitor && rs.section.display_mode === "popup" && hasMultipleContinueButtons(nodes)) {
+          ctx.continue_placement = "inside_unit";
+        }
         ctx.continue_style_role = frame.section_slot.continue_style_role;
       }
       if (themeControls !== undefined) {
@@ -1559,7 +1566,7 @@ function renderFunnelShell(
     (dynamicPage
       ? dynamicRuntimeTags(config, themeRecord, composition?.effectiveTokens.roles ?? resolveTokens(design).roles,
         rowPacks.length && composition?.frame.progress?.sticky === true ? [...framePacks, ...rowPacks] : framePacks,
-        dynFrameCss(composition?.frame, design.breakpoints, effectiveDesign, hasStoredLooks(looks)) + stuckLayoutResetCss(design.breakpoints), funnelDyn, effectiveDesign,
+        dynFrameCss(composition?.frame, design.breakpoints, effectiveDesign, hasStoredLooks(looks), hasPhoneInsetLooks(looks)) + stuckLayoutResetCss(design.breakpoints), funnelDyn, effectiveDesign,
         { ...looks, frame: composition?.frame, parts: headerNodes.concat(markup?.flatMap(screen => screen.nodes) ?? []) }, markup, marker) :
       `<link rel="preload" as="script" href="/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js">` +
       // A request routed to the older Worker can race the gateway's runtime cache fill.

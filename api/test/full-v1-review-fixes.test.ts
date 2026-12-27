@@ -31,7 +31,7 @@ describe("Outline value names (FULL-W2 chips) read on demand", () => {
     });
     const module = (_key: string, impl: { mount(root: MiniNode, studioApi: typeof studio): void }) => impl.mount(root, studio);
     runInNewContext(outline.script, {
-      document, window: { __LG_INSPECTOR__: { module, studio } }, fetch, setTimeout: () => 0, clearTimeout() {},
+      document, window: { addEventListener() {}, __LG_INSPECTOR__: { module, studio } }, fetch, setTimeout: () => 0, clearTimeout() {},
     });
     return {
       reads, root, change: () => listeners.get("change")!(),

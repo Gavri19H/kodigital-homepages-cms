@@ -3,6 +3,7 @@
 // funnel, "Use for whole funnel" sends only this kind's look to the chosen funnel, "Reset to theme" clears only the
 // part's own look on Save, and open + Save without an edit changes nothing. Both editor paths: from the funnel
 // (quote_id) and from the Sections list (no quote_id; ruling C-9). How the box is drawn: dyn-look-p05-box.test.ts.
+import { saveInStudio, studioPatchReply } from "./helpers/studio-patch-reply";
 import { existsSync, readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { afterAll, afterEach, expect, it, vi } from "vitest";
@@ -59,10 +60,9 @@ function studio(select: string, quoteId: number | null, funnels: object[]) {
   const sectionUrl = "/api/admin/leadgen/sections/" + row!.public_id;
   let loadSection!: (columns: object) => void;
   const sectionLoad = new Promise<Response>(resolve => { loadSection = columns => resolve(Response.json(columns)); });
-  const patch = vi.fn<() => Promise<Response>>().mockImplementation(async () => Response.json({ public_id: row!.public_id }));
   const looksUrl = "/api/admin/leadgen/dyn/r6-m02/part-looks?";
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
-    if (url === sectionUrl) return init?.method === "PATCH" ? patch() : sectionLoad;
+    if (url === sectionUrl) return init?.method === "PATCH" ? studioPatchReply(row!.public_id, init) : sectionLoad;
     if (url.startsWith(looksUrl)) {
       const query = new URLSearchParams(url.slice(looksUrl.length));
       if (init?.method === "PUT") {
@@ -99,7 +99,7 @@ function studio(select: string, quoteId: number | null, funnels: object[]) {
     between(script, "  var saveBtn =", "  var archiveBtn ="),
     "  selectComponent('" + select + "');",
     "  return { api: window.__LG_INSPECTOR__ }; }());",
-  ].join("\n"), { document, window: { location, confirm, IntersectionObserver: ShownAtOnce }, URLSearchParams, fetch,
+  ].join("\n"), { document, window: { addEventListener() {}, location, confirm, IntersectionObserver: ShownAtOnce }, URLSearchParams, fetch,
     ...Object.fromEntries(painters.map(name => [name, vi.fn()])),
     observe() {},
   });
@@ -145,8 +145,7 @@ it.skipIf(!haveSnapshot)("open + Save without an edit changes nothing and sends 
   ui.loaded();
   await ui.ready();
   expect(ui.api.collectOwners()).toEqual([]);
-  ui.save.click();
-  await vi.waitFor(() => expect(ui.location.href).toContain("/edit"));
+  await saveInStudio(ui.api.studio, ui.save);
   expect(ui.writes()).toHaveLength(1);
   expect(ui.writes()[0]![1]!.body).toBe(JSON.stringify(base()));
   expect(ui.puts()).toHaveLength(0);
@@ -181,8 +180,7 @@ it.skipIf(!haveSnapshot)("Reset to theme clears only this part's own look on Sav
   ui.loaded();
   await ui.ready();
   ui.part("[data-m02-reset]").click();
-  ui.save.click();
-  await vi.waitFor(() => expect(ui.location.href).toContain("/edit"));
+  await saveInStudio(ui.api.studio, ui.save);
   expect(ui.writes()).toHaveLength(1);
   const body = JSON.parse(String(ui.writes()[0]![1]!.body));
   const { content_json: saved, ...rest } = body;

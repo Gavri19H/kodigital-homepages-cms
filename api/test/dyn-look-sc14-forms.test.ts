@@ -129,8 +129,9 @@ it("distinguishes named dimensions from exact grid pixels without widening ordin
 
 it("requires explicit markup approval and validates each sparse item at its role, key and scope", () => {
   const paths = census.members.flatMap(c => bindingEvidence(c)?.paths.filter(p => p.includes("$row")) ?? []);
-  expect(paths.sort()).toEqual(["footer.blocks.$row.list_style", "images.$row.align", "props.bars.items.$row.colour"]);
-  // The three writers do not themselves authorize new chart or frame values. Exercise an isolated approval.
+  expect(paths.sort()).toEqual(["brand_logos.items.$row.size", "footer.blocks.$row.list_style", "free_text.$row.align",
+    "images.$row.align", "images.$row.size", "props.bars.items.$row.colour"]);
+  // The six writers do not themselves authorize new chart or frame values. Exercise an isolated approval.
   const role = "answer_card", key = "place.variant", path = "choices.$row.style";
   const value = { items: { 0: "cards", 7: "pills" } };
   expect(issues(role, key, value)).toHaveLength(1);

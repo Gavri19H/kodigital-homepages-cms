@@ -53,7 +53,7 @@ function open(id = 13, quote: number | null = null, seed?: (node: LeadgenCompone
     el.parentNode = panel;
     return el;
   } });
-  const fetch = vi.fn(async (url: string) => {
+  const fetch = vi.fn(async (url: string, _init?: RequestInit) => {
     if (url.endsWith("/usage")) return Response.json({ usage: { variants: [{ quote_id: 2, quote_public_id: "lgq_a" },
       { quote_id: 3, quote_public_id: "lgq_b" }, { quote_id: 2, quote_public_id: "lgq_a" }],
       rules: [{ link: "/admin/leadgen/quotes/" + ruleQuote + "/edit" }] } });
@@ -188,8 +188,14 @@ it.each([null, 2])("uses the section's actual funnels to show screens and read-o
   expect(ui.saved()).toEqual(ui.original);
   pick.value = ui.destination; pick.fire("change");
   expect(ui.answer().props?.dyn).toEqual({ after_answer: { then: "go_to", go_to: { [String(ui.node.choices![1]!.value)]: ui.destination } } });
-  expect(ui.fetch.mock.calls.map(([url]) => url).filter(url => url.includes("/dyn/screens?")).sort())
-    .toEqual((quote ? ["2"] : [ruleQuote, "lgq_a", "lgq_b"]).map(id => "/api/admin/leadgen/dyn/screens?quote_id=" + id).sort());
+  // Studio preloads the part's popup choices. The answer table independently
+  // requests JSON for each distinct destination funnel.
+  const screens = ui.fetch.mock.calls.filter(([url]) => url.includes("/dyn/screens?"));
+  const path = (id: string) => "/api/admin/leadgen/dyn/screens?quote_id=" + id;
+  expect(screens.filter(([, init]) => !init).map(([url]) => url).sort())
+    .toEqual((quote ? ["2"] : []).map(path).sort());
+  expect(screens.filter(([, init]) => init).map(([url]) => url).sort())
+    .toEqual((quote ? ["2"] : [ruleQuote, "lgq_a", "lgq_b"]).map(path).sort());
 });
 
 it("shows a row's inherited destination and removes only its override when returning to it", async () => {

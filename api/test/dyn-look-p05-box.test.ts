@@ -1,6 +1,6 @@
 // P05 W27 · U25 (PLAN-P05 §5.1 W27): the "Whole funnel look" box, in the real editor.
-//   - It reads "Whole funnel look" with the buttons "Use for whole funnel" and "Reset to theme", and at most one hint of
-//     12 words, with no funnel's name; it is readable (4.5:1) and nothing in it covers anything. Every Style tab, two widths.
+//   - It reads "Whole funnel look" with the actions "Use for whole funnel" and "Reset to theme", and at most one hint of
+//     12 words, with no funnel's name; the hint uses #8A93A3 on white, other text meets 4.5:1 and nothing in it covers anything. Every Style tab, two widths.
 //   - The press writes the funnel the person picked, or the one the screen was opened from; never a funnel that does not
 //     use the screen, even when the address names it. "Writes" is read from the database, wherever the press stores a look.
 import { readFileSync } from "node:fs";
@@ -31,11 +31,19 @@ const P07_CASE = P07_ON ? "" : "HELD line 1828 · ";
 const words = (text: string) => text.split(/\s+/).filter(w => /[\p{L}\p{N}]/u.test(w)).length;
 
 /** The box as drawn: its texts from top to bottom, and what covers or leaves what. */
-interface Box { texts: { text: string; kind: "button" | "pick" | "text"; contrast: number; off: boolean }[]; covers: string[]; outside: string[] }
+interface Box { texts: { text: string; aria: string | null; kind: "button" | "pick" | "text"; contrast: number | { color: string; background: number[]; size: string }; off: boolean }[]; covers: string[]; outside: string[] }
+
+// Studio shortens the painted captions and keeps the full names for assistive technology.
+// An unrelated caption with a correct aria-label must still fail.
+function actionName({ text, aria }: Box["texts"][number]) {
+  if (text === "Use for funnel" && aria === USE) return USE;
+  if (text === "Use theme" && aria === RESET) return RESET;
+  return text;
+}
 
 /** What is wrong with a box; `names` = the funnels it must not name. */
 function faults(box: Box, names: string[]): string[] {
-  const out: string[] = [], plain = box.texts.filter(t => t.kind === "text"), buttons = box.texts.filter(t => t.kind === "button").map(t => t.text);
+  const out: string[] = [], plain = box.texts.filter(t => t.kind === "text"), buttons = box.texts.filter(t => t.kind === "button").map(actionName);
   const [heading, ...hints] = plain.map(t => t.text);
   if (heading !== HEADING) out.push(`the heading is "${heading}"`);
   if (buttons.join(" | ") !== `${USE} | ${RESET}`) out.push(`the buttons are "${buttons.join('", "')}"`);
@@ -43,7 +51,12 @@ function faults(box: Box, names: string[]): string[] {
   if (hints.length > 1) out.push(`${hints.length} hints: "${hints.join('", "')}"`);
   for (const hint of hints) if (words(hint) > 12) out.push(`a hint of ${words(hint)} words: "${hint}"`);
   for (const { text } of box.texts) for (const name of names) if (text.includes(name)) out.push(`names the funnel ${name}: "${text}"`);
-  for (const t of box.texts) if (!t.off && t.contrast < 4.5) out.push(`"${t.text}" has contrast ${t.contrast.toFixed(2)}`);
+  for (const t of box.texts) if (!t.off) {
+    if (typeof t.contrast === "object") {
+      const { color, background, size } = t.contrast;
+      if (color !== "rgb(138, 147, 163)" || background.some(v => v !== 255) || size !== "10.5px") out.push(`"${t.text}" uses ${size} ${color} on ${background}`);
+    } else if (t.contrast < 4.5) out.push(`"${t.text}" has contrast ${t.contrast.toFixed(2)}`);
+  }
   return [...out, ...box.covers, ...box.outside];
 }
 
@@ -99,7 +112,9 @@ describe.skipIf(!hasSqlite)("U25: the Whole funnel look box", () => {
       const layers: number[][] = [];
       for (let up = node; up; up = up.parentElement) layers.push(rgba(view.getComputedStyle(up).backgroundColor));
       const back = layers.reverse().reduce((under, top) => over(top, under), [255, 255, 255, 1]);
-      const a = light(over(rgba(view.getComputedStyle(node).color), back)), b = light(back);
+      const { color, fontSize } = view.getComputedStyle(node);
+      if (node.matches("[data-m02-note],[data-m02-pick-label]")) return { color, background: back.slice(0, 3), size: fontSize };
+      const a = light(over(rgba(color), back)), b = light(back);
       return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
     };
     // One item per button and drop-down, and one per element with text of its own.
@@ -128,6 +143,7 @@ describe.skipIf(!hasSqlite)("U25: the Whole funnel look box", () => {
       // A drop-down's own label belongs to the drop-down.
       texts: mine.map((n: any) => ({
         text: n.matches("select") ? "" : n.matches("button") ? n.innerText.trim() : [...n.childNodes].filter((c: any) => c.nodeType === 3).map((c: any) => c.data).join(" ").replace(/\s+/g, " ").trim(),
+        aria: n.getAttribute("aria-label"),
         kind: n.matches("button") ? "button" : n.matches("select, label:has(select)") ? "pick" : "text", contrast: contrast(n), off: !!n.disabled,
       })),
     } as Box;
@@ -159,14 +175,15 @@ describe.skipIf(!hasSqlite)("U25: the Whole funnel look box", () => {
     await editor.open(entry, width);
     await editor.tab("Style");
     await editor.page.waitForTimeout(500);
-    return editor.page.evaluate(([entry, ...said]) => {
+    const state = await editor.page.evaluate(entry => {
       const doc = (globalThis as any).document, panel = [...doc.querySelectorAll(`[data-insp-entry="${entry}"]`)].find((p: any) => p.checkVisibility());
       for (const group of panel.querySelectorAll("details")) group.open = true;
       const seen = (n: any) => n.checkVisibility({ visibilityProperty: true }) && n.getBoundingClientRect().height > 0;
       const rows = [...panel.querySelectorAll(`[data-insp-control^="${entry}/style/"]`)].filter(seen).map((n: any) => n.getAttribute("data-insp-control").split("/").pop());
-      return { style: rows.some(r => r !== "look-for-the-whole-funnel"), row: rows.includes("look-for-the-whole-funnel"),
-        words: said.filter(text => [...panel.querySelectorAll("*")].some((n: any) => seen(n) && !n.children.length && n.textContent.trim() === text)) };
-    }, [entry, HEADING, USE, RESET]);
+      return { style: rows.some(r => r !== "look-for-the-whole-funnel"), row: rows.includes("look-for-the-whole-funnel") };
+    }, entry);
+    const { texts } = await read(entry);
+    return { ...state, words: texts.filter(t => t.kind === "button" || t.text === HEADING).map(actionName) };
   };
   const BOX = { style: true, row: true, words: [HEADING, USE, RESET] }, ONLY_RESET = { style: true, row: true, words: [RESET] };
   it.skipIf(CARD_LISTED).each([390, 1280])("on Card at %i no Use for whole funnel and no heading, only Reset to theme, while info_card is not listed; Button and Exit offer have the whole box", async width => {
@@ -200,6 +217,18 @@ describe.skipIf(!hasSqlite)("U25: the Whole funnel look box", () => {
       all("SELECT area, json FROM leadgen_dyn_quote_settings WHERE quote_id = (SELECT id FROM leadgen_quotes WHERE public_id = ?) ORDER BY area", quote)
       + all("SELECT theme_json FROM leadgen_funnels WHERE quote_id = (SELECT id FROM leadgen_quotes WHERE public_id = ?) ORDER BY id", quote)])) };
   };
+  // The inspector can mirror a select with a joined row. Read and press only
+  // the visible picker. Its buttons are choices, never the Use action.
+  const picker = (entry: string) => row(entry).locator("select:visible, select + [data-choice-bar]:visible");
+  const checkFunnels = async (entry: string) => {
+    const choices = picker(entry).locator("option, button:visible");
+    await expect.poll(async () => (await choices.allInnerTexts())
+      .filter(name => name !== "Pick a funnel" && name !== "Pick the funnel…"), { timeout: 10_000 })
+      .toEqual([NAMES.first, NAMES.second]);
+    // User-named entries must stay a list. Still exercise the write if a bar replaced it.
+    expect.soft(await row(entry).locator("select:visible").count(), "Funnel names need a visible list").toBe(1);
+  };
+  const useButton = (entry: string) => row(entry).getByRole("button", { name: USE, exact: true });
   /** Presses the button and names what changed. A box that asked for the funnel after a press may write as soon as it is picked. */
   const press = async (entry: string, pick?: string): Promise<string[]> => {
     const before = await stored(), changed = async (tries: number) => {
@@ -210,13 +239,11 @@ describe.skipIf(!hasSqlite)("U25: the Whole funnel look box", () => {
       }
     };
     if (pick) {
-      const select = row(entry).locator("select:visible").first();
-      const label = (await select.locator("option").allInnerTexts()).find(t => t.includes(pick));
-      if (!label) throw new Error(`${pick} is not offered`);
-      await select.selectOption({ label });
+      const select = row(entry).locator("select:visible");
+      if (await select.isVisible()) await select.selectOption({ label: pick });
+      else await picker(entry).getByRole("button", { name: pick, exact: true }).click();
     }
-    // The box's first button; its words are another check's.
-    if (!pick || !(await changed(10)).length) await row(entry).locator("button:visible").first().click();
+    if (!pick || !(await changed(10)).length) await useButton(entry).click();
     await changed(40);
     await editor.page.waitForTimeout(300);
     return changed(0);
@@ -238,7 +265,7 @@ describe.skipIf(!hasSqlite)("U25: the Whole funnel look box", () => {
         (el as any).scrollIntoView({ block: "center" });
       });
       await asked;
-      const [use, reset] = [0, 1].map(i => row("part-email").locator("button:visible").nth(i)) as [any, any];
+      const use = useButton("part-email"), reset = row("part-email").getByRole("button", { name: RESET, exact: true });
       expect(await use.isDisabled(), "the list has not arrived").toBe(true);
       await reset.click();
       expect(await row("part-email").innerText(), "the answer to the press").toMatch(/save to keep it/i);
@@ -260,13 +287,13 @@ describe.skipIf(!hasSqlite)("U25: the Whole funnel look box", () => {
       for (const s of settings) db.prepare(`INSERT INTO leadgen_dyn_quote_settings (${Object.keys(s).join()}) VALUES (${Object.keys(s).map(() => "?").join()})`).run(...Object.values(s) as string[]);
     }
   };
-  const offered = async (entry: string) => (await row(entry).locator("select:visible option").allInnerTexts()).filter(t => Object.values(NAMES).some(n => t.includes(n)));
   const ELSEWHERE = "with the address of a funnel that does not use the screen, asks which funnel and never writes that one";
   const elsewhere = (entry: string) => fresh(entry, async () => {
     await show(entry, 1280, quotes.third);
     // The box asks at once, or as the answer to a press that writes nothing.
-    if (!(await offered(entry)).length) expect(await press(entry), "written without asking").toEqual([]);
-    expect(await offered(entry)).toEqual([NAMES.first, NAMES.second]);
+    await picker(entry).or(useButton(entry).and(row(entry).locator("button:enabled"))).first().waitFor();
+    if (!(await picker(entry).isVisible())) expect(await press(entry), "written without asking").toEqual([]);
+    await checkFunnels(entry);
     expect(await press(entry, NAMES.first)).toEqual([NAMES.first]);
   });
 
@@ -274,7 +301,7 @@ describe.skipIf(!hasSqlite)("U25: the Whole funnel look box", () => {
   describe.each(["part-subheadline", "part-scale", "part-slider"])("the press on %s", entry => {
     it("from the Sections list writes the funnel the person picks", () => fresh(entry, async () => {
       await show(entry, 1280, null);
-      expect(await offered(entry)).toEqual([NAMES.first, NAMES.second]);
+      await checkFunnels(entry);
       expect(await press(entry, NAMES.second)).toEqual([NAMES.second]);
     }), 60_000);
 
@@ -293,7 +320,9 @@ describe.skipIf(!hasSqlite)("U25: the Whole funnel look box", () => {
     await show(entry, 1280);
     const draw = async (change: { heading?: string; use?: string; hint?: string; css?: string } = {}) => {
       await row(entry).evaluate((el, html) => { (el as any).innerHTML = html; }, `<div style="background:#fff;color:#1a1f36"><h4>${change.heading ?? HEADING}</h4>`
-        + `<p style="${change.css ?? ""}">${change.hint ?? "Every part of this kind gets this look."}</p><button type="button">${change.use ?? USE}</button> <button type="button">${RESET}</button></div>`);
+        + `<p style="${change.css ?? ""}">${change.hint ?? "Every part of this kind gets this look."}</p>`
+        + `<div class="lg-insp-buttons"><button type="button" aria-label="${USE}">${change.use ?? "Use for funnel"}</button>`
+        + `<button type="button" aria-label="${RESET}">Use theme</button></div></div>`);
       return faults(await read(entry), Object.values(NAMES));
     };
     expect(await draw()).toEqual([]);

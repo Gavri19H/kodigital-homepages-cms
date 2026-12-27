@@ -87,7 +87,7 @@ const funnelsScript = `
     return m08.funnels().then(function (quotes) {
       if (kind === 'event-plan') {
         return quotes.map(function (q) {
-          return { href: '/admin/leadgen/quotes/' + encodeURIComponent(q.public_id) + '/edit#tab=dyn-connectors', name: q.name };
+          return { href: '/admin/leadgen/quotes/' + encodeURIComponent(q.public_id) + '/edit?screen=scr-event-plan#tab=dyn-connectors', name: q.name };
         });
       }
       var pending = [];
@@ -241,7 +241,7 @@ const eventsScript = `
             count++;
           });
           var suffix = found.length > 1 ? ' (' + item.quote.name + ')' : '';
-          var href = '/admin/leadgen/quotes/' + encodeURIComponent(item.quote.public_id) + '/edit#tab=dyn-connectors';
+          var href = '/admin/leadgen/quotes/' + encodeURIComponent(item.quote.public_id) + '/edit?screen=scr-event-plan#tab=dyn-connectors';
           [['Event plan ›', 'plan'], ['+ Add event', 'add']].forEach(function (pair) {
             var a = document.createElement('a');
             a.setAttribute('href', href);
@@ -268,7 +268,7 @@ const eventsScript = `
 //  - "Go to a chosen screen" / "Open a pop-up" (all): dyn.finish_then { part, then: "screen" | "popup", screen | popup }.
 const finishHtml = () => `<div data-m08-finish><div class="studio-segmented lg-insp-chips" role="group" data-m08-finish-chips></div>`
   + `<label class="form-label" data-m08-dest-row hidden><span data-m08-dest-label>Screen</span>`
-  + `<select class="form-select" data-m08-dest></select></label><p class="form-help" data-m08-finish-note role="status"></p></div>`;
+  + `<select class="form-select" data-m08-dest data-entry-list></select></label><p class="form-help" data-m08-finish-note role="status"></p></div>`;
 
 const finishScript = `
   var m08 = window.__LG_INSPECTOR__.m08;

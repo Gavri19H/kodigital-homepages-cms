@@ -7,7 +7,7 @@ import { closePages } from "./helpers/dyn-look-p05-draw"; // registers every the
 import { startEditor, type Editor } from "./helpers/dyn-look-p05-editor";
 
 const FIELDS: Record<string, string[]> = {
-  "part-number": ["First unit, the one saved", "Second unit", "1 stone ="],
+  "part-number": ["Saved unit", "Second unit", "1 stone ="],
   "part-choice": ["First unit", "Second unit"],
   "part-multi-select": ["First unit", "Second unit"],
 };

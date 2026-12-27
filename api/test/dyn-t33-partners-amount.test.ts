@@ -25,6 +25,7 @@ import { PRESETS } from "../src/public/leadgen/dynamic/l11/shared/presets";
 import { PriceSide } from "./helpers/t07-checkout";
 import { addSite, call, createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
 import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
+import { studioControl } from "./helpers/part-style";
 import { saveSection } from "./helpers/dyn-look-section-save";
 import { startBoth, WIDTHS, type Obj } from "./helpers/dyn-look-editor-page";
 
@@ -477,13 +478,15 @@ async function painted(icon: Locator) {
 }
 
 async function chooseNone(editor: Page) {
-  await editor.locator('[data-outline-qid="cash"]').first().click();
-  const control = editor.locator('[data-insp-control="part-amount/content/icon-in-the-box"] select').first();
-  await control.waitFor({ state: "attached" });
-  await editor.evaluate("document.querySelectorAll('[data-insp-root] details, [data-insp-entry] details').forEach(d => d.open = true)");
-  if (!await control.isVisible()) await editor.locator("[data-insp-tab-btn]:visible").filter({ hasText: "Content" }).first().click();
-  expect(await control.inputValue()).toBe("home");
-  await control.selectOption({ label: "None" });
+  await editor.locator('[data-outline-qid="cash"]:visible [data-outline-row="part"]').first().click();
+  const panel = editor.locator('[data-insp-entry="part-amount"]');
+  await panel.locator('[data-insp-tab-btn="Content"]').click();
+  const row = panel.locator('[data-insp-control="part-amount/content/icon-in-the-box"]');
+  const icon = studioControl(row);
+  await icon.reveal();
+  expect(await row.locator("select").inputValue()).toBe("home");
+  await icon.pick("None");
+  expect(await row.locator("select").inputValue()).toBe("");
   await saveSection(editor); // in a live funnel Save asks first for whom the change is
 }
 

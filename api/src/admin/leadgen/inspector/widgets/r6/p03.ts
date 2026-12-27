@@ -359,7 +359,7 @@ const fieldScript = `
     }
     var rows = cloneRecord(displayed);
     var list = element(slot, 'ol', fieldLabel(ctx));
-    var add = button(slot, countries ? '+ Add a country (picks one of the typing patterns)' : '+ Add an ending', function () {
+    var add = button(slot, countries ? '+ Add country' : '+ Add an ending', function () {
       rows.push(countries ? { iso: '', pattern: 'nanp' } : '');
       draw();
       var fields = list.querySelectorAll('input');
@@ -382,7 +382,7 @@ const fieldScript = `
           if (countries) item.iso = input.value.trim().toUpperCase();
           else rows[index] = input.value;
         });
-        button(row, 'Remove ' + (countries ? 'country' : 'ending') + ' ' + (index + 1), function () {
+        button(row, countries ? 'Remove' : 'Remove ending ' + (index + 1), function () {
           rows.splice(index, 1);
           draw();
           api.onInput(ctx.controlId);
@@ -408,6 +408,7 @@ const fieldScript = `
   }
 
   function loadPicker(select, slot, ctx, selected, onlyCalculations) {
+    select.setAttribute('data-entry-list', '');
     choices(select, [['', onlyCalculations ? 'Choose a calculation' : 'Insert a value']], selected);
     var note = element(slot, 'small');
     var token = slot.p03Selection;
@@ -466,6 +467,18 @@ const fieldScript = `
     var saved = readPath(record, path) || '';
     var area = element(slot, 'textarea', fieldLabel(ctx));
     area.value = saved;
+    if (api.liveValueBox && slot.closest('[data-builder-studio]')) {
+      var initial = readPath(record, live + '.spans') || {};
+      var readSpans = api.liveValueBox(area, ctx, initial);
+      slot.saveField = function (scratch) {
+        if (area.value !== saved) writePath(scratch, path, area.value || undefined);
+        var spans = readSpans();
+        Object.keys(spans).forEach(function (key) {
+          if (JSON.stringify(initial[key]) !== JSON.stringify(spans[key])) writePath(scratch, live + '.spans.' + key, spans[key]);
+        });
+      };
+      return;
+    }
     var added = new Map();
     var select = element(slot, 'select', 'Insert a value');
     loadPicker(select, slot, ctx, '', false);
@@ -648,6 +661,7 @@ registerInspectorWidget({
             select.className = 'form-select';
             select.setAttribute('aria-label', 'Values from funnel');
             select.setAttribute('data-p03-funnel', '');
+            select.setAttribute('data-entry-list', '');
             slot.appendChild(select);
             select.addEventListener('input', function (event) { event.stopPropagation(); });
             select.addEventListener('change', function (event) { event.stopPropagation(); slot.refreshP03Funnel(); });

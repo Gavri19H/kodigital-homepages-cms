@@ -16,9 +16,9 @@ const blocks = [
   { entry: "fn-values-picker", widget: "values", tabs: ["Insert", "Format", "Preview"],
     except: ["Round to", "If there is no answer, show"] },
   { entry: "fn-board", widget: "funnel-board", selector: '[data-panel="builder"]',
-    tabs: ["Funnel", "Pages and places", "Shared first page"], except: ["Open in the editor"] },
+    tabs: ["Funnel", "Pages", "First page"], except: ["Open in the editor"] },
   { entry: "fn-board", widget: "funnel-board", selector: "[data-funnel-settings]",
-    tabs: ["Funnel settings"], except: ["Lander picture"] },
+    tabs: ["Settings"], except: ["Lander picture"] },
   { entry: "fn-routing", widget: "funnel-routing", selector: "[data-rules-rail]", tabs: ["Rule", "Then"], except: [] },
   { entry: "fn-ab", widget: "funnel-ab", selector: '[data-panel="ab"]', tabs: ["Split", "Test", "Who gets what"],
     except: ["Test", "Version B uses theme", "Version B uses page frame"] },
@@ -109,7 +109,7 @@ it("finds the saved funnel, settings, routing rule and experiment through the bo
   }
   const board = blockFor("fn-board", "Funnel", "Funnel name");
   expect(board.querySelectorAll("[data-funnel-name]").map(node => node.textContent)).toContain("Second route");
-  expect(blockFor("fn-board", "Funnel settings", "Auction").querySelector("#lg-lander-headline")!.value).toBe("Welcome back");
+  expect(blockFor("fn-board", "Settings", "Auction").querySelector("#lg-lander-headline")!.value).toBe("Welcome back");
   expect(blockFor("fn-routing", "Rule", "Routing rules").querySelector("[data-qr-name]")!.textContent).toBe("Search traffic");
   expect(blockFor("fn-ab", "Split", "Share per version").querySelector("[data-ab-status]")!.textContent).toContain("draft");
 });
