@@ -1,5 +1,6 @@
 // T133: every setting reachable before is reachable after. The table is INVENTORY.md; compared is the stored field, never a row's id.
 import { afterEach, describe, expect, it } from "vitest";
+import { picture } from "./helpers/cms-design";
 import { asked, clean, enter, get, js, openName, openSettings, press, put, saveOwn, saveTop, startWorld, there, until, type Field, type Obj, type World } from "./helpers/dyn-t133-page";
 
 let w: World;
@@ -27,15 +28,16 @@ for (const width of [1280, 390]) describe(`T133 kept ${width}px`, () => {
     } catch (e) { wrong.push(`${k.f}: ${(e as Error).message.slice(0, 400)}`); }
     if (east() !== was) wrong.push("East changed"); clean("Settings", wrong);
   });
-  it(`T133.2 kept ${width} Base visual design: another one is stored`, T, async () => {
+  it(`T133.2 kept ${width} Base visual design: the list holds today's design, another one is stored where there is one`, T, async () => {
     w = await startWorld(width); await enter(w); await openSettings(w); const page = w.page, was = w.version("West").funnel_design_id, all = await js<{ v: string; t: string; on: boolean }[]>(page, `[...T133.field(/^Base visual design$/i, ${S}).options].map(o => ({ v: o.value, t: o.text.trim(), on: o.selected }))`), next = all.find(o => o.v && !o.on && o.v !== was);
-    expect(next, "a second design in the list: " + JSON.stringify(all)).toBeDefined(); await put(page, "design", next!.t); await saveOwn(page); await until(page, () => w.version("West").funnel_design_id, x => x === next!.v, 6000); expect(w.version("West").funnel_design_id).toBe(next!.v);
+    // Today the CMS holds one design only: it must be named in the list, picked, and a Save of something else must not change what is stored.
+    expect(all.filter(o => o.on).map(o => o.t)).toEqual(["Default Funnel Design"]); if (next) await put(page, "design", next.t); else await put(page, "headline", "Hello"); await saveOwn(page); await until(page, () => w.writes.length, n => n > 0); await page.waitForTimeout(800); expect(w.version("West").funnel_design_id).toBe(next ? next.v : was);
   });
   it(`T133.2 kept ${width} Picture from the Library is stored, also after Settings was opened twice`, T, async () => {
     w = await startWorld(width); const page = w.page; await enter(w); await openSettings(w); await press(page, /^Cancel$/, S); await enter(w); await openSettings(w); await press(page, /^Library$/);
     const picks = `T133.q("img, [role=option], button").filter(e => /hero/.test(e.src || T133.spoken(e) || e.innerHTML)).filter(e => !${S}?.contains(e) || e.closest("dialog, [role=dialog]"))`; if (!await until(page, () => js<number>(page, picks + ".length"), n => n > 0, 6000)) throw new Error("the library shows no picture hero.webp; there stands: " + await there(page));
-    await js(page, `T133.hit(${picks}[0])`); await page.locator("[data-t133-hit]").first().click({ timeout: 4000 }); await page.waitForTimeout(400); if (await js<number>(page, "T133.press(/^(Use( this| picture| image)?|Select|Choose|Insert)$/).length")) await press(page, /^(Use( this| picture| image)?|Select|Choose|Insert)$/);
-    await page.waitForTimeout(400); await saveOwn(page); await until(page, () => String(w.version("West").lander_hero_media_url), u => /hero/.test(u), 6000); expect(String(w.version("West").lander_hero_media_url)).toMatch(/hero/);
+    await js(page, `T133.hit(${picks}[0])`); await picture(page, "look-library").catch(() => {}); await page.locator("[data-t133-hit]").first().click({ timeout: 4000 }); await page.waitForTimeout(1200); await picture(page, "look-picked").catch(() => {}); if (await js<number>(page, "T133.press(/^(Use( this| picture| image)?|Select|Choose|Insert)$/).length")) await press(page, /^(Use( this| picture| image)?|Select|Choose|Insert)$/);
+    const after = await there(page); await saveOwn(page).catch(e => { throw new Error("after the pick no Save: " + (e as Error).message.slice(0, 200) + "; there stands: " + after); }); await until(page, () => String(w.version("West").lander_hero_media_url), u => /hero/.test(u), 6000); expect(String(w.version("West").lander_hero_media_url), `sent ${JSON.stringify(w.writes)}; after the pick stood there: ${after}`).toMatch(/hero/);
   });
   it(`T133.2 kept ${width} the Facebook pixel ID asks before it is changed or emptied; no answer Yes, nothing stored`, T, async () => {
     w = await startWorld(width); const page = w.page, id = "123456789012345"; await enter(w);

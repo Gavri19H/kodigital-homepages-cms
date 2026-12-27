@@ -93,6 +93,8 @@ export async function startWorld(width: number, o: Options = {}): Promise<World>
   const nameThem = (variant: string, names: (string | undefined)[]) => { const rows = db.prepare("SELECT p.id FROM leadgen_funnel_pages p JOIN leadgen_funnel_variants v ON v.id = p.variant_id WHERE v.public_id = ? ORDER BY p.position").all(variant); if (rows.length !== names.length) throw new Error("the version has " + rows.length + " pages"); for (const [i, r] of rows.entries()) db.prepare("UPDATE leadgen_funnel_pages SET name = ? WHERE id = ?").run(names[i] ?? null, r.id); };
   nameThem(W, ["Winter", ...Array.from({ length: (o.pages ?? 1) - 1 }, (_, i) => i % 3 === 2 ? undefined : (o.long ? LONG : "Harvest and garden ") + (i + 2))]);
   await kit.send("POST", "/quotes", { quote_name: "Other", funnel_name: "Other", activity: "Leisure", verticals: SIX, status: "draft" });
+  // The list of activities holds what sections and offers use: one archived section of Leisure puts it there and shows nowhere else.
+  await kit.send("POST", "/sections", { section_name: "Old", headline_text: "Old", activity: "Leisure", vertical: "Boat", status: "active", continue_mode: "button", content_json: { components: [{ type: "ContinueButton", question_id: "go_old", props: { label: "Continue" } }] } }); db.prepare("UPDATE leadgen_sections SET status = 'archived' WHERE section_name = 'Old'").run();
   await markNewerEngine(db);
   db.prepare("UPDATE leadgen_funnels SET status = 'active' WHERE quote_id = ?").run(q.id);
   for (const [i, n] of ["Amber", "Plain"].entries()) db.prepare("INSERT INTO leadgen_auctions (public_id, auction_name, quote_id, auction_type) VALUES (?, ?, ?, 'dynamic')").run("lga_0000000000000000000000013" + i, n, q.id);
