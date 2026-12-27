@@ -7614,8 +7614,8 @@ ${ENGINE_WAY_SCRIPT}
   var AUTO_SCROLL_STEP = 18;
   var AUTO_SCROLL_MS = 16;
   var TOUCH_MOVE_OPTS = { passive: false, capture: true };
-  var DROP_OUTSIDE_MESSAGE = 'Dropped outside a funnel \\u2014 drop a section on a funnel column, or on the shared first page above the board.';
-  var DROP_UNRESOLVED_MESSAGE = 'That drop could not be applied \\u2014 nothing was changed. Reload the page and try again.';
+  var DROP_OUTSIDE_MESSAGE = '${inspectorHost ? "Dropped outside a funnel. Use a funnel or Shared first page." : "Dropped outside a funnel \\u2014 drop a section on a funnel column, or on the shared first page above the board."}';
+  var DROP_UNRESOLVED_MESSAGE = '${inspectorHost ? "Not moved. Reload the page." : "That drop could not be applied \\u2014 nothing was changed. Reload the page and try again."}';
   function clearDropTargets() {
     var els = document.querySelectorAll('.lg-drop-target'); var i;
     for (i = 0; i < els.length; i++) { els[i].className = els[i].className.replace(/\\s*lg-drop-target/g, ''); }
