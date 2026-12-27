@@ -22,7 +22,7 @@ const PANELS: Record<string, Panel> = {
     read: async page => (await often(page)).inputValue(),
     write: async (page, v) => { const e = await often(page), now = await e.inputValue(), all = await e.locator("option").evaluateAll(L => L.map(o => (o as unknown as { value: string }).value)); await e.selectOption(v === "another" ? all.find(x => x !== now)! : v); } },
   Flow: { tab: "Logic", label: "Flow", named: /\bflow\b/i, own: first("button[data-l12-save]"), ...box(page => field(page, "Name in reports for Details")), to: "kept_way" },
-  Connectors: { tab: "Data", label: "", named: /\bconnect(or|ion)s?\b|\bData\b/i, own: first("button[data-l11-save]"), to: "off",
+  Connectors: { tab: "Data", label: "Event plan", named: /\bconnect(or|ion)s?\b|\bData\b/i, own: first("button[data-l11-save]"), to: "off",
     read: page => row(page).evaluate(e => (e as unknown as { value: string }).value.replace(/[^\w ]/g, "").trim()), write: async page => { await row(page).click(); } },
   "A/B shares": { tab: "Launch", label: "A/B", named: /\bA\/B\b|\ballocations?\b|\bshares\b/i, own: page => page.locator("button").filter({ hasText: /^\s*Save allocations\s*$/, visible: true }).first(), to: "70,30",
     read: page => shares(page).evaluateAll(L => L.map(e => (e as unknown as { value: string }).value).join()), write: async (page, v) => { const V = v.split(","); for (let i = 0; i < V.length; i++) await shares(page).nth(i).fill(V[i]!); } },
