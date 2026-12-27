@@ -1465,6 +1465,7 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
 [data-builder] #lg-quote-editor :is([data-board-guard],[data-funnel-settings]) .btn{min-height:0;margin:0;padding:5px 12px;border-radius:7px;font:600 11.5px/1.45 var(--a-font)}
 [data-builder] #lg-quote-editor [data-board-guard] .btn-danger{border:1px solid var(--a-line);background:#fff;color:#C0392B}
 [data-builder] #lg-quote-editor [data-insp-entry=fn-board] [data-insp-tab="Settings"]:not(:has(.lg-board-shell)),[data-builder] #lg-quote-editor [data-insp-entry=fn-board] [data-insp-tab="Name"]:not(:has(.lg-board-shell)){box-sizing:border-box;max-width:290px;margin:14px auto;padding:10px 12px;border:1px solid var(--a-line);border-radius:9px;background:#fff}
+[data-builder] #lg-quote-editor [data-insp-entry=fn-board] [data-insp-tab="Settings"] :is(.lg-insp-control,[data-insp-widget-slot],[data-funnel-settings],.lg-board-guard-panel,.lg-fsettings-body){overflow:visible}
 [data-builder] #lg-quote-editor [data-insp-entry=fn-board] [data-insp-tab="Settings"] .lg-insp-control{margin:0;padding:0;border:0}
 [data-builder] #lg-quote-editor [data-insp-entry=fn-board] [data-insp-tab="Settings"] .lg-board-guard-panel{width:auto;max-width:none;border:0;border-radius:0;overflow:visible}
 [data-builder] #lg-quote-editor [data-funnel-settings] .lg-board-guard-head{padding:0 0 6px;border-bottom:1px solid #EEF1F6}
