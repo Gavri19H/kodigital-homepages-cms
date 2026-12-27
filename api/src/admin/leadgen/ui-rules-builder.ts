@@ -4443,6 +4443,9 @@ ${allowFallback ? `  // ---- a rule changed in another window ------------------
     }
     var rows = qsa(tableBody, '[data-frr-row]'), i;
     for (i = 0; i < rows.length; i++) { if (rows[i].getAttribute('data-rule-public-id') === pub) { tableBody.insertBefore(lines[pub], rows[i].nextSibling); } }
+    // Into sight up and down only: the table keeps its place sideways.
+    var left = bodyWrap.scrollLeft;
+    qs(lines[pub], '[role=alert]').scrollIntoView({ block: 'nearest' }); bodyWrap.scrollLeft = left;
   }
   function changeRow(rule, method, body, broken) {
     var mine = held(rule);
@@ -4610,7 +4613,7 @@ ${allowFallback ? `  function deleteRule(rule) {
   var condMount = byId('lg-frr-cond-mount');
   var condOut = byId('lg-frr-cond-out');
 
-  function showModalError(msg) { if (!modalError) { return; } if (msg) { txt(modalError, msg); modalError.hidden = false; } else { modalError.hidden = true; } }
+  function showModalError(msg) { if (!modalError) { return; } if (msg) { txt(modalError, msg); modalError.hidden = false;${allowFallback ? " modalError.scrollIntoView({ block: 'nearest' });" : ""} } else { modalError.hidden = true; } }
   // "Match: ANY" reads "or" between the conditions as soon as it is picked.
   if (matchEl) {
     matchEl.addEventListener('change', function () {
