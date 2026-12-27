@@ -38,11 +38,10 @@ const READ = (name: string) => `(() => { const M = ${MENU}, out = { name: [], ba
     if (r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1) out.name.push("the name (" + box(r) + ") isn't whole in the window");
     if (getComputedStyle(e).display !== "inline" && getComputedStyle(e).overflowX !== "visible" && e.scrollWidth > e.clientWidth + 1) out.name.push("the name is cut: " + e.scrollWidth + " px of words in " + e.clientWidth);
     const bad = []; for (const a of [0.03, 0.2, 0.4, 0.6, 0.8, 0.97]) for (const b of [0.3, 0.7]) { const h = document.elementFromPoint(r.left + r.width * a, r.top + r.height * b); if (h && M.contains(h)) bad.push("the menu"); else if (!kin(h, e)) bad.push(who(h)); } if (bad.length) out.name.push(bad.length + " of 12 points on the name hit " + [...new Set(bad)].join(", ")); }
-  // 2. the bars, as far as they are in sight: what would be hit there without the menu
-  const s = document.createElement("style"); s.textContent = "[data-t154-open], [data-t154-open] * { pointer-events: none !important; }"; const B = ${BARS};
-  for (const b of B) { if (!b.e || !b.parts.length) { out.bars.push(b.n + " isn't found"); continue; } M.setAttribute("data-t154-open", ""); document.head.append(s);
-    const hit = e => { const r = e.getBoundingClientRect(), [x, y] = over(r); if (x <= 1 || y <= 1) return null; const h = document.elementFromPoint(Math.max(r.left, m.left, 0) + x / 2, Math.max(r.top, m.top, 0) + y / 2); return h && (h === e || e.contains(h) || (e !== b.e && h.contains(e) && b.e.contains(h))) ? { r, x, y } : null; };
-    const a = hit(b.e), P = b.parts.map(e => [e, hit(e)]).filter(p => p[1]); s.remove(); M.removeAttribute("data-t154-open");
+  // 2. the bars, as far as they are in sight: their rectangle, cut by the window and by everything around them that scrolls or cuts. No hit test: a layer without paint may lie under an open menu
+  const sight = e => { let { left, top, right, bottom } = e.getBoundingClientRect(); left = Math.max(left, 0); top = Math.max(top, 0); right = Math.min(right, innerWidth); bottom = Math.min(bottom, innerHeight); for (let p = e.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) { const c = getComputedStyle(p), v = p.getBoundingClientRect(); if (c.overflowX !== "visible") { left = Math.max(left, v.left); right = Math.min(right, v.right); } if (c.overflowY !== "visible") { top = Math.max(top, v.top); bottom = Math.min(bottom, v.bottom); } } return { left, top, right, bottom }; };
+  const hit = e => { const r = sight(e), [x, y] = r.right - r.left > 1 && r.bottom - r.top > 1 ? over(r) : [0, 0]; return x > 1 && y > 1 ? { r, x, y } : null; }, B = ${BARS}; out.at += ", bars " + B.map(b => { if (!b.e) return "?"; const r = sight(b.e); return r.bottom - r.top > 1 ? n(r.top) + "-" + n(r.bottom) : "out of sight"; }).join(" ");
+  for (const b of B) { if (!b.e || !b.parts.length) { out.bars.push(b.n + " isn't found"); continue; } const a = hit(b.e), P = b.parts.map(e => [e, hit(e)]).filter(p => p[1]);
     if (a) out.bars.push("the menu (" + box(m) + ") lies over " + b.n + " (" + box(a.r) + ") by " + n(a.x) + " x " + n(a.y) + " px"); if (P.length) out.bars.push("in " + b.n + " the menu lies over " + [...new Set(P.map(p => who(p[0])))].join(", ")); }
   // 3. the window and the rows
   if (m.left < -1 || m.top < -1 || m.right > innerWidth + 1 || m.bottom > innerHeight + 1) out.window.push("the menu (" + box(m) + ") isn't whole in the window of " + innerWidth + " x " + innerHeight);
@@ -59,19 +58,20 @@ async function pressAgain(page: Page, name: string): Promise<void> {
   if (!await js<boolean>(page, `(() => { T121.forget(); T121.old(); const f = T121.find(${j(`^${name}$`)}, ${j(where(name))}, "colour")[0]; return T121.press(f && f[0]); })()`)) throw new Error(`no box ${name} to press again`);
   await page.locator("[data-t121-press]").click({ timeout: 6000 }); const m = await until(page, () => js<{ miss: string[] }>(page, `T121.menu(${j(FOURTEEN)})`), x => !x.miss.length, 3000); if (m.miss.length) throw new Error(`${name} pressed again lacks ${m.miss.join(", ")}`); await page.waitForTimeout(250);
 }
-/** The settings column at its end; how far it went. */
-const toEnd = (page: Page) => js<number>(page, `(() => { let e = T121.at("col"); const can = e => /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 1; while (e && !can(e)) e = e.parentElement; e = e || [...T121.at("col").querySelectorAll("*")].find(can) || document.scrollingElement; e.scrollTop = 1e6; return Math.round(e.scrollTop); })()`);
-/** The box low or high in the window, as a person may have scrolled the page. */
-const boxAt = (page: Page, name: string, y: number) => js(page, `(() => { const r = T121.find(${j(`^${name}$`)}, ${j(where(name))}, "colour")[0][0].getBoundingClientRect(); scrollBy(0, r.top - ${y}); })()`);
+/** What scrolls the settings: the column at 1280, the page or a box around it at 390. */
+const SCROLLER = `(() => { let e = T121.at("col"); const can = e => /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 1; while (e && !can(e)) e = e.parentElement; return e || [...T121.at("col").querySelectorAll("*")].find(can) || document.scrollingElement; })()`;
+const scrollTo = (page: Page, y: number) => js<number>(page, `(() => { const e = ${SCROLLER}; e.scrollTop = ${y}; return Math.round(e.scrollTop); })()`);
+/** The box low or high in the window, as a person may have scrolled the page; where it really stands then. */
+const boxAt = (page: Page, name: string, y: number) => js<number>(page, `(() => { const e = ${SCROLLER}, b = T121.find(${j(`^${name}$`)}, ${j(where(name))}, "colour")[0][0]; e.scrollTop += b.getBoundingClientRect().top - ${y}; return Math.round(b.getBoundingClientRect().top); })()`);
 
 for (const width of [390, 1280]) describe(`${width}px`, () => {
   /** Every colour of a group, one after the other in one opened page, in every place of the scroll. */
   async function look(names: string[]): Promise<string[]> {
     w = await startVersion(width); const page = w.page, F: string[] = []; if (names === REST) await fold(page, "more");
     for (const name of names) {
-      const at: [string, () => Promise<string>][] = [["as the press leaves it", async () => { await openMenu(page, name); return ""; }]];
-      if (width > 900 && names === REST) at.push(["the column at its end", async () => { const y = await toEnd(page); await page.waitForTimeout(150); await pressAgain(page, name); return ` (scrolled ${y} px)`; }]);
-      if (width < 900) for (const [say, y] of [["its box low in the window", 790], ["its box high in the window", 130]] as const) at.push([say, async () => { await boxAt(page, name, y); await page.waitForTimeout(150); await pressAgain(page, name); return ""; }]);
+      const at: [string, () => Promise<string>][] = [["as the press leaves it", async () => { if (width > 900) await scrollTo(page, 0); await openMenu(page, name); return ""; }]];
+      if (width > 900 && names === REST) at.push(["the column at its end", async () => { const y = await scrollTo(page, 1e6); await page.waitForTimeout(150); await pressAgain(page, name); return ` (scrolled ${y} px)`; }]);
+      if (width < 900) for (const [say, y] of [["its box low in the window", 790], ["its box high in the window", 130]] as const) at.push([say, async () => { const y1 = await boxAt(page, name, y); await page.waitForTimeout(150); await pressAgain(page, name); return ` (box at ${y1} before the press)`; }]);
       for (const [say, open] of at) {
         try { const more = await open(), r = await read(page, name); places.push(`${name} ${width}, ${say}${more} | ${r.at} | ${KINDS.map(k => `${k} ${r[k].length ? "WRONG" : "right"}`).join(", ")}`); for (const k of KINDS) for (const x of r[k]) F.push(`${name} ${width}, ${say}: ${x}`);
           if (say === at[0]![0] && PICTURES[name] && process.env.DESIGN_PICS) { mkdirSync(process.env.DESIGN_PICS, { recursive: true }); await page.screenshot({ path: join(process.env.DESIGN_PICS, `${PICTURES[name]}-${width}.png`) }); }
@@ -100,7 +100,7 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
     ];
     for (const [kind, what, put] of faults) {
       await openMenu(page, "Accent");
-      if (kind === "bars") { await js(page, "scrollTo(0, 0)"); await page.waitForTimeout(200); if (!await js<boolean>(page, `!!${MENU} && T121.seen(${MENU})`)) { F.push(`BREAK UNNOTICED ${what} ${width}: the menu closed when the page was scrolled up`); await closeBox(page); continue; } }
+      if (kind === "bars") { await scrollTo(page, 0); await page.waitForTimeout(200); if (!await js<boolean>(page, `!!${MENU} && T121.seen(${MENU})`)) { F.push(`BREAK UNNOTICED ${what} ${width}: the menu closed when the page was scrolled up`); await closeBox(page); continue; } }
       let first = (await read(page, "Accent"))[kind], from = "as it opens";
       if (first.length && width > 900) { await move(`${nameBox("left")} - ${MENU}.offsetWidth - 40`, `${bar(2, "bottom")} + 12`); await page.waitForTimeout(60); first = (await read(page, "Accent"))[kind]; from = "put in a free place"; }
       if (first.length) F.push(`${what} ${width}: before the break, ${from}, the check already says ${first.join("; ")}`);
