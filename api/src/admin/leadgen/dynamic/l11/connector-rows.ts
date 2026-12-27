@@ -601,6 +601,8 @@ export const ROWS_EDIT = String.raw`
       var ids = element(main, 'div', 'l11-wide l11-ids');
       ids.appendChild(document.importNode(find('[data-l11-measurement-ids]').content.querySelector('table'), true));
       ids.querySelector('caption').textContent = 'Measurement ID';
+      ids.querySelector('thead th + th').textContent = 'ID';
+      ids.querySelectorAll('tbody th + td').forEach(function (cell) { if (cell.textContent.indexOf('none:') === 0) cell.textContent = 'None'; });
       ids.appendChild(make('a', { href: '#tab=activation', target: '_blank', rel: 'noopener' }, 'Open Publish \u203a'));
     }
     if (draft.kind === 'google_ads') {
@@ -955,8 +957,8 @@ export const ROWS_WORDS = String.raw`
       sayAt(control, refusals[issue.code]);
       if (!shown) shown = control;
     });
-    if (!shown) { editorStatus.textContent = text; return 'Unsaved changes'; }
-    if (!shown.hidden) shown.focus();
+    if (!shown) editorStatus.textContent = text;
+    else if (!shown.hidden) shown.focus();
     return 'Unsaved changes';
   }
   function saveEnd(response, submitted) {
