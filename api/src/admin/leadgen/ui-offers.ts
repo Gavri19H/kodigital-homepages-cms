@@ -1362,10 +1362,10 @@ ${TYPED_NUMBER_SOURCE}${native ? OFFER_MODAL_PRICE : ""}  // --- collect + clien
   form.addEventListener('submit', function (e) {
     e.preventDefault();
     setTopError('');
-    setStatus('');${native ? "\n    if (stopAtPrice()) { return; }" : ""}
+    setStatus('');${native ? "\n    stopAtPrice();" : ""}
     var body = collectBody();
     if (renderErrors(validateClient(body))) { return; }
-    if (saveBtn) { saveBtn.disabled = true; saveBtn.classList.add('lg-saving'); }
+    if (saveBtn) { saveBtn.classList.add('lg-saving'); }
     setStatus('Saving\\u2026');
     window.lgUi.getJson('POST', '/api/admin/leadgen/offers', body).then(function (res) {
       if (saveBtn) { saveBtn.disabled = false; saveBtn.classList.remove('lg-saving'); }
