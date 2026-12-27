@@ -10,17 +10,15 @@
 //     writes only the changed leaves into that area and saves it with the Connectors tab's own Save (one save path, the
 //     key vault and its guards included). Registered after the checkout widget's projection of the same owner (a
 //     microtask later), which belongs to the Studio's Create account part, not to this page.
-//   - the selected connection ($row): a "Connection" picker above the panel; a tab opens that kind's first connection.
+//   - Funnel connections itself is the Connectors tab's list (dynamic/l11/connector-rows.ts); its catalogue form stays hidden.
 //   - owner "site" (read-only rows): Measurement ID per site (the Connectors tab's own table), ad-platform postbacks
 //     (GET /media-platforms); App account › Calls from the connection's event-plan cells.
-//   - "Add a connection" (l11-add): the connector editor's "+ Connector" picker, choosing the preset of the caption.
 //   - Test links: Mark / Force a product offer (the Flow tab's offer list) / Start fresh, Make a test link (POST
 //     /dyn/l8/test-link for this funnel, as the Flow tab does, plus Start fresh) and Copy. The Flow tab's own test-link
 //     card is hidden while this panel is shown there (one control per catalogue row).
 import { DYN_MOMENT_LABELS } from "../../../public/leadgen/dynamic/shared/moments";
 import { PRESETS } from "../../../public/leadgen/dynamic/l11/shared/presets";
 import { jsonForScriptTag, L11_AREA_GLOBAL } from "../dynamic/l11/connectors-ui";
-import { CATALOGUE } from "./catalogue.generated";
 
 // FIX-X4 (B3, C-28): Event plan (same "Connections and events" group) is the Connectors tab's own event-plan grid,
 // cell window and "Copy from a saved funnel" (dynamic/l11/plan-script.ts), so it shares the Connectors tab.
@@ -54,12 +52,6 @@ const CALL_NAMES: Record<string, string> = {
   register: "Register", profile: "Save profile", checkout_opened: "Checkout opened", set_password: "Set password",
 };
 const calls = Object.keys(PRESETS.app_account.operations ?? {}).map(op => [op, CALL_NAMES[op] ?? op]);
-// "Add a connection" captions (catalogue) -> the connector editor's choices (connectors-ui.ts data-l11-choice).
-const ADD_CHOICES: Record<string, string> = {
-  "Amplitude": "amplitude", "Facebook": "facebook_server", "Google Analytics": "ga4_server", "Google Ads": "google_ads",
-  "AppLovin": "applovin", "Loops": "loops", "App account": "app_account", "Pixel": "pixel", "Web address": "web",
-};
-const connectionTabs = CATALOGUE.find(entry => entry.id === "scr-connections")?.tabs ?? [];
 
 export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
 (function () {
@@ -70,10 +62,8 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
   var HOMES = ${jsonForScriptTag({ ...QUOTE_OFFER_SCREEN_TABS, ...FUNNEL_TOOL_SCREEN_TABS })};
   var BESIDE = ${jsonForScriptTag(BESIDE_TABS)};
   var MINE = Object.keys(HOMES);
-  var TABS = ${jsonForScriptTag(connectionTabs)};
   var CALLS = ${jsonForScriptTag(calls)};
   var MOMENTS = ${jsonForScriptTag(DYN_MOMENT_LABELS)};
-  var ADD = ${jsonForScriptTag(ADD_CHOICES)};
   var AREA = ${jsonForScriptTag(L11_AREA_GLOBAL)};
   function clone(value) { return value === undefined ? undefined : JSON.parse(JSON.stringify(value)); }
   function make(tag, attrs, text) {
@@ -173,7 +163,6 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
         if (planOnly) return;
         loadedArea = null;
         inspector.records('quote-area:connectors', connectors);
-        drawPicker();
       });
     }, function () {});
   });
@@ -202,7 +191,7 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
     if (platforms === null) return { rows: [['Loading…']] };
     if (!platforms.length) return { rows: [['No postback platforms are set up for the site.']] };
     return { rows: platforms.map(function (p) {
-      return [p.name || p.platform || p.id, (p.enabled === false ? 'off' : 'on') + (p.url || p.postback_url ? ' · ' + (p.url || p.postback_url) : '')];
+      return [p.name || p.platform || p.id, (p.enabled === true || p.enabled === 1 ? 'on' : 'off') + (p.url || p.postback_url ? ' · ' + (p.url || p.postback_url) : '')];
     }) };
   }
   inspector.readonly('media-platforms', platformRows);
@@ -265,123 +254,9 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
     }, function () { questionNames = []; })
     .then(function () { inspector.readonly('question_key', questionRows); });
 
-  // ---- Which connection the panel shows ($row) ----
-  function tabOf(connector) {
-    if (connector.preset === 'amplitude') return 'Amplitude';
-    if (connector.kind === 'facebook') return 'Facebook';
-    if (connector.preset === 'ga4_server' || connector.kind === 'google_ads') return 'Google';
-    if (connector.kind === 'applovin' || connector.preset === 'loops') return 'AppLovin and Loops';
-    if (connector.kind === 'app_account') return 'App account';
-    if (connector.kind === 'pixel') return 'Pixel';
-    return 'Web address';
-  }
-  var row = null;
-  var rowing = false;
-  function list() { return area() ? area().get().connectors : []; }
-  function populateRow(index, tab) {
-    row = index;
-    rowing = true;
-    try { inspector.populate('scr-connections', inspector.screens.record, { owner: 'screen', row: index === null ? undefined : index }); }
-    finally { rowing = false; }
-    showTab(tab || (index !== null && list()[index] ? tabOf(list()[index]) : null));
-  }
-  function tabButton(name) {
-    var panel = entry('scr-connections');
-    return panel && Array.prototype.filter.call(panel.querySelectorAll('[data-insp-tab-btn]'), function (b) {
-      return b.getAttribute('data-insp-tab-btn') === name;
-    })[0];
-  }
-  var switching = false;
-  function showTab(name) {
-    var button = name && tabButton(name);
-    if (button && button.getAttribute('aria-selected') !== 'true') { switching = true; try { button.click(); } finally { switching = false; } }
-    markOtherKinds();
-  }
-  // Fields of a tab whose kind is not the shown connection's stay out of view (they would show another kind's values).
-  function markOtherKinds() {
-    var panel = entry('scr-connections');
-    if (!panel) return;
-    var shown = row !== null && list()[row] ? tabOf(list()[row]) : null;
-    TABS.forEach(function (tab) {
-      var section = panel.querySelector('[data-insp-tab="' + tab + '"]');
-      if (!section) return;
-      var other = tab !== shown;
-      Array.prototype.forEach.call(section.querySelectorAll('[data-insp-control]'), function (field) {
-        var id = field.getAttribute('data-insp-control');
-        var keep = /add-a-connection|site-wide-connections|ad-platform-postbacks|measurement-id|funnel-pixel/.test(id);
-        if (other && !keep) field.setAttribute('data-fo-other-kind', ''); else field.removeAttribute('data-fo-other-kind');
-      });
-      var note = section.querySelector('[data-fo-kind-note]');
-      if (!note) { note = make('p', { 'class': 'form-help', 'data-fo-kind-note': '', role: 'status' }); section.insertBefore(note, section.firstChild); }
-      var count = list().filter(function (c) { return tabOf(c) === tab; }).length;
-      note.textContent = other ? (count ? 'Pick a ' + tab + ' connection above.' : 'No ' + tab + ' connection on this funnel yet. Add one with Add a connection (Web address tab).') : '';
-      note.hidden = !other;
-    });
-  }
-  var picker;
-  function drawPicker() {
-    var panel = entry('scr-connections');
-    if (!panel) return;
-    if (!picker) {
-      picker = make('div', { 'class': 'form-group', 'data-fo-connection-pick': '' });
-      var label = picker.appendChild(make('label', { 'class': 'form-label', 'for': 'fo-connection-pick' }, 'Connection'));
-      label.id = 'fo-connection-pick-label';
-      var select = picker.appendChild(make('select', { 'class': 'form-select', id: 'fo-connection-pick' }));
-      select.addEventListener('change', function () { populateRow(select.value === '' ? null : Number(select.value)); });
-      panel.insertBefore(picker, panel.firstChild);
-      panel.addEventListener('click', function (event) {
-        var button = event.target.closest && event.target.closest('[data-insp-tab-btn]');
-        if (!button || switching) return;
-        var tab = button.getAttribute('data-insp-tab-btn');
-        var shown = row !== null && list()[row] ? tabOf(list()[row]) : null;
-        if (tab === shown) return markOtherKinds();
-        var first = -1;
-        list().some(function (c, i) { if (tabOf(c) === tab) { first = i; return true; } return false; });
-        Promise.resolve().then(function () {
-          if (first !== -1) { picker.querySelector('select').value = String(first); populateRow(first, tab); }
-          else markOtherKinds();
-        });
-      });
-    }
-    var select = picker.querySelector('select');
-    select.textContent = '';
-    if (!list().length) select.appendChild(make('option', { value: '' }, area() ? 'No connections yet' : 'Loading…'));
-    list().forEach(function (c, i) { select.appendChild(make('option', { value: String(i) }, c.name + ' · ' + tabOf(c))); });
-    if (row !== null && row >= list().length) row = list().length ? 0 : null;
-    if (row === null && list().length) row = 0;
-    select.value = row === null ? '' : String(row);
-  }
   var style = document.head.appendChild(make('style', { 'data-fo-quote-screens': '' }));
-  style.textContent = '[data-fo-other-kind]{display:none!important}'
-    + '.lg-qpanel[data-fo-hosting="scr-test-links"] [data-l12-flow] [data-l12-part="test-link"]{display:none}'
-    + '[data-fo-connection-pick] select{max-width:100%}';
-  inspector.on('populate', function () {
-    if (rowing) return;
-    // The host opened Funnel connections without a row: show the picked (or first) connection. (The host records the
-    // open screen after its populate returns.)
-    Promise.resolve().then(function () {
-      if (current() !== 'scr-connections') return;
-      whenArea(30000).then(function () {
-        drawPicker();
-        if (current() === 'scr-connections') populateRow(row);
-      }, function () { drawPicker(); });
-    });
-  });
-
-  // "Add a connection": the connector editor's own picker, then the preset of the caption.
-  inspector.action('l11-add', function (ctx) {
-    var caption = String(ctx.caption || '').trim();
-    var id = ctx.controlId;
-    whenArea(30000).then(function () {
-      var add = document.querySelector('[data-l11-add]');
-      if (!add) return say(id, 'The connector editor could not be found.');
-      say(id, '');
-      add.click();
-      var choice = ADD[caption] && document.querySelector('[data-l11-choice="' + ADD[caption] + '"]');
-      if (choice) choice.click();
-    }, function (error) { say(id, error.message); });
-  });
-
+  style.textContent = '.lg-qpanel[data-fo-hosting="scr-connections"] [data-insp-entry="scr-connections"]{display:none!important}'
+    + '.lg-qpanel[data-fo-hosting="scr-test-links"] [data-l12-flow] [data-l12-part="test-link"]{display:none}';
   // ---- Test links: the Flow tab's inputs (Mark, Force) plus Start fresh, for this funnel ----
   var testLink = null;
   inspector.readonly('test-link.url', function () { return testLink ? testLink.url : undefined; });

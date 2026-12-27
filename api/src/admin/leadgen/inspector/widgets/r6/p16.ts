@@ -1,6 +1,6 @@
 import { registerInspectorWidget } from "../../adapter";
 import { CATALOGUE } from "../../catalogue.generated";
-import { L11_AREA_GLOBAL, jsonForScriptTag } from "../../../dynamic/l11/connectors-ui";
+import { jsonForScriptTag } from "../../../dynamic/l11/connectors-ui";
 import { P16_FORMS } from "./p16-es5.generated";
 import { pickerChange } from "./p16-bindings";
 import { IDS } from "./p16-ids";
@@ -158,7 +158,6 @@ registerInspectorWidget({
       if (item.slot.closest('[data-insp-tab]').hidden) return;
       url = new URL(mapping.url);
     }
-    if (item.connector) url.searchParams.set('connector', item.connector);
     if (item.tab) url.searchParams.set('tab', item.tab);
     if (item.origin === url.href && !item.map) return;
     item.origin = url.href;
@@ -207,14 +206,10 @@ ${pickerChange}
     populate: function (record, slot, ctx) {
       var config = ctx.config || {};
       if (!config.screen || typeof fetch !== 'function') return;
+      // Connections has these settings in its own list (dynamic/l11/connector-rows.ts).
+      if (config.screen === 'scr-connections') return;
       Object.keys(ctx.covered).forEach(function (id) { ctx.covered[id].hidden = true; });
       var item = panels.find(function (p) { return p.slot === slot; }) || mountPanel(slot, config);
-      if (item.id === 'scr-connections') {
-        var area = window['${L11_AREA_GLOBAL}'];
-        var settings = area && area.get();
-        var connection = settings && settings.connectors && settings.connectors[ctx.row];
-        item.connector = connection && connection.id;
-      }
       refresh(item);
     },
     collect: function () {}

@@ -6,6 +6,8 @@ import { PLAN_MOMENT_LABELS } from "./moment-labels";
 import { escapeHtml } from "../../../templates/layout";
 import { confirmEs5 } from "../../studio/messages";
 import { PLAIN_JSON_SCRIPT } from "../slots";
+import { SAVE_FETCH } from "../../save-fetch";
+import { ROWS_EDIT, ROWS_FIELD, ROWS_KEYS, ROWS_LIST, ROWS_OPEN, ROWS_SENDS, ROWS_SHELL, ROWS_WORDS } from "./connector-rows";
 
 export const L11_AREA_GLOBAL = "__L11_AREA__";
 
@@ -112,14 +114,14 @@ function connectorsScript(full: boolean) {
   var endingLabels = new Map(JSON.parse(find('[data-l11-loops-endings]').textContent));
   var unmatchedEndings = new Map(JSON.parse(find('[data-l11-loops-unmatched]').textContent));
   var pixelProblems = JSON.parse(find('[data-l11-pixel-problems]').textContent);
-  var list = find('[data-l11-list]');
+${full ? ROWS_SHELL.slice(1) + "\n  " + SAVE_FETCH + "\n" : ""}  var list = find('[data-l11-list]');
   var picker = find('[data-l11-picker]');
   var editor = find('[data-l11-editor]');
   var fields = find('[data-l11-fields]');
   var status = find('[data-l11-status]');
   var editorStatus = find('[data-l11-editor-status]');
   var areaMessage = status.textContent;
-  var pendingKeyMessage = 'Choose Save key for each entered key before continuing.';
+  var pendingKeyMessage = ${full ? "'Save the key first.'" : "'Choose Save key for each entered key before continuing.'"};
   var save = find('[data-l11-save]');
   var listeners = new Set();
   function clone(value) { return JSON.parse(JSON.stringify(value)); }
@@ -177,7 +179,7 @@ function connectorsScript(full: boolean) {
       choices.find(function (item) { return item.kind === connector.kind; });
   }
 
-  function renderList() {
+${full ? ROWS_LIST : String.raw`  function renderList() {
     list.textContent = '';
     var template = find('[data-l11-card-template]');
     area.connectors.forEach(function (connector) {
@@ -187,7 +189,7 @@ function connectorsScript(full: boolean) {
       row.querySelector('[data-l11-kind]').textContent = choiceFor(connector).label;
       list.appendChild(row);
     });
-  }
+  }`}
 
   var access = window[${JSON.stringify(L11_AREA_GLOBAL)}] = {
     get: function () { return area; },
@@ -215,7 +217,7 @@ function connectorsScript(full: boolean) {
     return control;
   }
 
-  function field(parent, label, name, type, value, options) {
+${full ? ROWS_FIELD : String.raw`  function field(parent, label, name, type, value, options) {
     var row = element(parent, 'div', 'form-group');
     var id = 'l11-connector-field-' + (++fieldNumber);
     var caption = element(row, 'label', 'form-label', label);
@@ -234,9 +236,9 @@ function connectorsScript(full: boolean) {
     if (type === 'checkbox') control.checked = Boolean(value);
     else if (value !== undefined) control.value = value;
     return control;
-  }
+  }`}
 
-  function openDialog(dialog) {
+${full ? ROWS_OPEN : String.raw`  function openDialog(dialog) {
     if (typeof dialog.showModal === 'function') dialog.showModal();
     else dialog.setAttribute('open', '');
   }
@@ -251,7 +253,7 @@ function connectorsScript(full: boolean) {
       cancelEditor = undefined;
       showStatus();
     }
-  }
+  }`}
 
   function pendingKeyInput() {
     return Array.from(fields.querySelectorAll('input[type="password"]')).find(function (input) { return !!input.value; });
@@ -267,7 +269,7 @@ function connectorsScript(full: boolean) {
     if (!input) return true;
     editorStatus.textContent = pendingKeyMessage;
     showStatus();
-    input.focus();
+    ${full ? "reveal(input);\n    " : ""}input.focus();
     return false;
   }
 
@@ -277,7 +279,7 @@ function connectorsScript(full: boolean) {
     return pending;
   }
 
-  function listKeys(id) {
+${full ? ROWS_KEYS : String.raw`  function listKeys(id) {
     return fetch(vaultPath(id), { credentials: 'same-origin' }).then(function (response) {
       if (!response.ok) throw new Error();
       return response.json();
@@ -294,7 +296,7 @@ function connectorsScript(full: boolean) {
     keyWrites.set(write, id);
     write.then(function () { keyWrites.delete(write); });
     return write;
-  }
+  }`}
 
   function discardFresh(id, scope, finish, refresh) {
     if (discards.has(id)) return;
@@ -319,7 +321,7 @@ function connectorsScript(full: boolean) {
         return rows.reduce(function (previous, row) {
           if (!keys.has(row.name)) return previous;
           return previous.then(function () {
-            return fetch(vaultPath(id) + '/' + encodeURIComponent(row.name), { method: 'DELETE', credentials: 'same-origin' });
+            return ${full ? "saveFetch" : "fetch"}(vaultPath(id) + '/' + encodeURIComponent(row.name), { method: 'DELETE', credentials: 'same-origin' });
           }).then(function (response) {
             if (!response.ok) throw new Error();
             keys.delete(row.name);
@@ -341,7 +343,7 @@ function connectorsScript(full: boolean) {
     discards.set(id, discard);
   }
 
-  // Each open editor owns its inputs and metadata requests. A late response for
+${full ? '  var sendLogView = 0;' : String.raw`  // Each open editor owns its inputs and metadata requests. A late response for
   // another connector cannot update these labels or put a key into the area.
   function keyControls(connectorId) {
     var hints = new Set();
@@ -563,7 +565,7 @@ function connectorsScript(full: boolean) {
       tr.querySelector('[data-l11-sends]').textContent = Array.from(names).join(', ') || '\u2014';
     });
     parent.appendChild(table);
-  }
+  }`}
 
   function purchaseCells(plan, connectorId) {
     return plan.filter(function (row) { return row.moment === 'purchase'; }).flatMap(function (row) {
@@ -575,8 +577,7 @@ function connectorsScript(full: boolean) {
     accepted: 'Accepted', refused: 'Refused', retrying: 'Will retry', not_sent: 'Not sent',
     browser_sent: 'Sent from browser', browser_failed: 'Browser failed'
   };
-  var sendLogView = 0;
-
+${full ? "" : "  var sendLogView = 0;\n"}
   // R4-14: the moments without a cell of this connection in the event plan. Nothing is ever sent for them, so the log says so.
   function unwiredMoments(parent, connectorId) {
     var wired = area.plan.filter(function (row) {
@@ -591,7 +592,7 @@ function connectorsScript(full: boolean) {
     names.forEach(function (moment) { element(list, 'li', '', momentLabels[moment] + ' \u00b7 not wired'); });
   }
 
-  // F7: the last sends of a saved connection, under its fields; a late answer for another editor is dropped.
+${full ? ROWS_SENDS : String.raw`  // F7: the last sends of a saved connection, under its fields; a late answer for another editor is dropped.
   function sendLog(parent, connector) {
     var view = sendLogView;
     var quote = encodeURIComponent(panel.getAttribute('data-quote-public-id'));
@@ -626,7 +627,7 @@ function connectorsScript(full: boolean) {
           answer, row.reason || '', row.test ? 'Test' : ''].forEach(function (text, i) { element(tr, 'td', '', text).setAttribute('data-label', columns[i]); });
       });
     });
-  }
+  }`}
 
   // A new Pixel connection takes its preset's default cells, one new row per moment it has none in.
   function withPresetCells(plan, connector) {
@@ -643,7 +644,7 @@ function connectorsScript(full: boolean) {
     return next;
   }
 
-  function edit(draft, choice, isNew) {
+${full ? ROWS_EDIT : String.raw`  function edit(draft, choice, isNew) {
     fields.textContent = '';
     editorStatus.textContent = '';
     editor.querySelector('h3').textContent = choice.label;
@@ -890,9 +891,9 @@ function connectorsScript(full: boolean) {
         });
       });
     }
-  });
+  });`}
 
-  // R6B-30: says where a refused value is. The path counts in the area that was sent.
+${full ? ROWS_WORDS : String.raw`  // R6B-30: says where a refused value is. The path counts in the area that was sent.
   function issueText(issue, sent) {
     var at = /^(connectors|plan)\[(\d+)\](?:\.cells\[(\d+)\](?:\.fields\[(\d+)\])?)?/.exec(issue.path || '');
     var item = at && (sent[at[1]] || [])[at[2]];
@@ -913,7 +914,7 @@ function connectorsScript(full: boolean) {
   function issuesText(issues, sent) {
     var lines = issues.map(function (issue) { return issueText(issue, sent); });
     return lines.slice(0, 5).concat(lines.length > 5 ? 'And ' + (lines.length - 5) + ' more.' : []).join('\n');
-  }
+  }`}
 
   function saveArea() {
     // A removed connector's pending key write must finish before the server
@@ -939,13 +940,13 @@ function connectorsScript(full: boolean) {
     var sentArea = clone(submitted);
     ` : ""}var localIds = submitted.connectors.map(function (connector) { return connector.id; }).filter(function (id) { return freshKeys.has(id); });
     var quote = encodeURIComponent(panel.getAttribute('data-quote-public-id'));
-    var request = fetch('/api/admin/leadgen/dyn/l11/quotes/' + quote + '/connectors', {
+    var request = ${full ? "saveFetch" : "fetch"}('/api/admin/leadgen/dyn/l11/quotes/' + quote + '/connectors', {
       method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(submitted)
     });
     // Input, access and missing-quote rejections precede the write. Every other
     // outcome, including a lost response, may already have committed.
     var ownership = request.then(function (response) {
-      return [400, 401, 403, 404].indexOf(response.status) < 0;
+      return [400, 401, 403, 404${full ? ", 409, 412" : ""}].indexOf(response.status) < 0;
     }, function () { return true; }).then(function (mayBeSaved) {
       localIds.forEach(function (id) {
         if (mayBeSaved) freshKeys.delete(id);
@@ -954,8 +955,15 @@ function connectorsScript(full: boolean) {
     });
     localIds.forEach(function (id) { submitting.set(id, ownership); });
     return ownership.then(function () { return request; }).then(function (response) {
-      if (response.ok) {
-        ${full ? "savedArea = sentArea;\n        " : ""}savedRevision = sentRevision;
+      ${full ? String.raw`// A cut or foreign answer proves nothing: only the stored list itself does.
+      if (response.ok) return response.json().then(function (stored) {
+        if (!stored || !Array.isArray(stored.connectors)) throw new Error();
+        savedArea = sentArea;
+        savedRevision = sentRevision;
+        showStatus(savedRevision === revision ? 'Saved' : 'Unsaved changes');
+      });
+      return Promise.resolve(saveEnd(response, submitted)).then(showStatus);` : String.raw`if (response.ok) {
+        savedRevision = sentRevision;
         showStatus(savedRevision === revision ? 'Saved' : 'Unsaved changes');
         return;
       }
@@ -963,7 +971,7 @@ function connectorsScript(full: boolean) {
         showStatus(sentRevision === revision
           ? issuesText(result.issues || [], submitted) || result.error || 'Could not save the connectors.'
           : 'Unsaved changes');
-      });
+      });`}
     });
   }
 
@@ -972,7 +980,7 @@ function connectorsScript(full: boolean) {
     save.disabled = true;
     showStatus('Saving\u2026');
     Promise.resolve().then(saveArea).catch(function () {
-      showStatus('Could not save the connectors. Try again.');
+      showStatus(${full ? "unsure" : "'Could not save the connectors. Try again.'"});
     }).finally(function () {
       save.disabled = false;
     });
