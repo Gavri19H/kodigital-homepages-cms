@@ -4388,7 +4388,7 @@ ${allowFallback ? `  // The open rule window and what it was opened with; the li
         renderTable();
         showBody(true);
       }, function () { ${ignoreLateRead}${allowFallback
-        ? "letGo(false); showTopError('Not loaded. Reload the page.'); unread = true; if (!listed) { bodyWrap.hidden = emptyMsg.hidden = true; }"
+        ? "letGo(false); showTopError('Could not load this variant’s rules.'); unread = true; if (!listed) { bodyWrap.hidden = emptyMsg.hidden = true; }"
         : "showTopError('Could not load this variant\\u2019s rules.');"} });
   }
   function sortedRules() {
