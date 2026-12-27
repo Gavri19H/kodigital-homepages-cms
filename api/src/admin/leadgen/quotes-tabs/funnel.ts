@@ -275,7 +275,7 @@ function renderBoardLibrary(pageSections: AvailableSection[], structure: Structu
       ${builder ? `<label class="lg-lib-vertical">Vertical<select data-lib-vertical><option value="">All</option>${verticals.map(v => `<option value="${escapeHtml(v.toLowerCase())}">${escapeHtml(v)}</option>`).join("")}</select></label>` : `<div class="lg-lib-filters" data-lib-filters>${filters}</div>`}
     </div>
     <div class="lg-lib-list" data-lib-list>
-      ${cards || `<p class="lg-col-help" style="padding:8px 4px">No sections for this activity yet.</p>`}
+      ${builder ? cards + `<div class="lg-lib-empty" data-lib-empty${cards ? " hidden" : ""}>No matching sections.</div>` : cards || `<p class="lg-col-help" style="padding:8px 4px">No sections for this activity yet.</p>`}
     </div>
   </div>`;
 }
@@ -488,8 +488,8 @@ function themePresetIdOf(funnel: FunnelNode): string {
   return typeof themeJson["theme_id"] === "string" ? (themeJson["theme_id"] as string) : "";
 }
 
-function themeChipLabel(funnel: FunnelNode): string {
-  if (funnel.theme_json === null || funnel.theme_json === undefined) { return "Default"; }
+function themeChipLabel(funnel: FunnelNode, builder: boolean): string {
+  if (funnel.theme_json === null || funnel.theme_json === undefined) { return builder ? "Default theme" : "Default"; }
   return themePresetIdOf(funnel) !== "" ? "Theme" : "Custom";
 }
 
@@ -524,7 +524,7 @@ function renderFunnelColumn(
         <span class="lg-kebab-btn lg-funnel-kebab" data-funnel-kebab data-chip-menu="funnel" role="button" tabindex="0" aria-label="Funnel options">${BOARD_ICON.kebab}</span>
       </div>
       <div class="lg-col-meta">
-        <span class="lg-pickchip" data-theme-picker data-pin="8.2-theme-picker" data-chip-funnel-public-id="${escapeHtml(funnel.public_id)}" data-chip-funnel-active-variant="${escapeHtml(funnel.active_variant_public_id ?? "")}" data-theme-preset-id="${escapeHtml(themePresetIdOf(funnel))}" role="button" tabindex="0">${escapeHtml(themeChipLabel(funnel))}</span>
+        <span class="lg-pickchip" data-theme-picker data-pin="8.2-theme-picker" data-chip-funnel-public-id="${escapeHtml(funnel.public_id)}" data-chip-funnel-active-variant="${escapeHtml(funnel.active_variant_public_id ?? "")}" data-theme-preset-id="${escapeHtml(themePresetIdOf(funnel))}" role="button" tabindex="0">${escapeHtml(themeChipLabel(funnel, builder))}</span>
         <span class="lg-pickchip" data-template-picker data-pin="8.2-template-picker" data-chip-funnel-public-id="${escapeHtml(funnel.public_id)}" data-chip-funnel-active-variant="${escapeHtml(funnel.active_variant_public_id ?? "")}" data-template-id="${escapeHtml(frameTemplateIdOf(funnel))}" role="button" tabindex="0">${escapeHtml(templateName)}</span>
       </div>
       <div class="lg-col-actions">
@@ -836,7 +836,7 @@ export function renderBuilderPanel(
     <div class="lg-board-center">
       ${renderSharedColumn(structure.shared_page ?? null, builder ? new URLSearchParams({ quote_id: structure.quote.public_id }).toString() : undefined)}
       <div class="lg-board" data-board data-pin="8.2-board">
-        <div class="lg-board-cols" data-board-cols>
+        <div class="lg-board-cols" data-board-cols${builder ? ` style="--funnel-count:${funnels.length}"` : ""}>
           ${funnelCols}
           ${renderAddFunnelStub(builder)}
         </div>
@@ -7898,14 +7898,18 @@ ${ENGINE_WAY_SCRIPT}
   });` : ""}
   function applyLibFilter() {
     var q = (searchInput && searchInput.value ? searchInput.value : '').toLowerCase().replace(/^\\s+|\\s+$/g, '');
-    var cards = document.querySelectorAll('[data-lib-card]'); var i;
+    var cards = document.querySelectorAll('[data-lib-card]'); var i;${inspectorHost ? `
+    var empty = document.querySelector('[data-lib-empty]');
+    var hasMatch = false;` : ""}
     for (i = 0; i < cards.length; i++) {
       var name = (cards[i].getAttribute('data-section-name') || '').toLowerCase();
       var vert = cards[i].getAttribute('data-vertical-key') || '';
       var okQ = q === '' || name.indexOf(q) >= 0;
       var okF = activeFilter === '' || vert === activeFilter;
-      cards[i].style.display = (okQ && okF) ? '' : 'none';
-    }
+      cards[i].style.display = (okQ && okF) ? '' : 'none';${inspectorHost ? `
+      if (okQ && okF) { hasMatch = true; }` : ""}
+    }${inspectorHost ? `
+    if (empty) { empty.hidden = hasMatch; }` : ""}
   }
   // F6 MAJOR-1: delegated on document, like the drag entry points (DELEGATED
   // EVENTS) -- the search box is inside the panel refreshBoard() swaps.

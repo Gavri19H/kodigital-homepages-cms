@@ -1452,6 +1452,10 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
   grid-template-columns:minmax(0,max-content) 275px;
   gap:10px;padding:12px;min-height:calc(100dvh - 117px);align-content:start;
   &:has(#lg-screen-library:not([hidden])){grid-template-columns:230px minmax(0,max-content) 275px}
+  /* Keep the funnels on one scrolling line. Only + Funnel may move below it. */
+  @media(min-width:901px){
+    .lg-board-cols{flex-wrap:wrap;align-content:start;min-width:calc(var(--funnel-count) * (var(--lg-col-w) + 10px) - 10px)}
+  }
   .lg-board-center{order:0;flex-direction:row;padding:0;background:none}
   .lg-board-cols{align-items:stretch}
   .lg-board{min-width:0}
@@ -1463,21 +1467,26 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
   .lg-col-title{font:700 11.5px/17px var(--a-font);padding:0}
   .lg-col-shared .lg-col-meta{display:none}
   :is(.lg-badge-default,.lg-badge-ab,.lg-page-num){font:700 9.5px/14px var(--a-font);letter-spacing:.07em;text-transform:uppercase;white-space:nowrap}
-  .lg-tip{right:0;left:auto;width:max-content;text-transform:none}
+  .lg-tip{right:0;left:auto;width:max-content;text-transform:none;background:white;color:var(--a-ink);border:1px solid #D6DDE8;border-radius:8px;box-shadow:0 6px 18px rgba(20,32,54,.12)}
   .lg-col-body{display:block;padding:0 8px 8px}
-  .lg-page-card{display:block;padding:5px;border:1px solid var(--a-line);border-radius:7px;margin:0 0 6px}
+  .lg-page-card{display:block;padding:5px;border:1px solid #E1E6EE;border-radius:7px;margin:0 0 6px}
   .lg-page-head{height:14px;gap:4px;margin:0}
   .lg-page-num{color:var(--a-faint);border:0;background:none;height:auto;justify-content:start}
   .lg-chip-list{flex-direction:column;flex-wrap:nowrap;gap:4px;margin-top:4px}
   .lg-sec-chip{background:var(--a-tint);padding:3px 5px;border:0;gap:4px;margin:0;height:23px}
   .lg-sc-name{font:600 11.5px/17px var(--a-font);color:var(--a-navy)}
-  .lg-chip-edit{order:2;flex-basis:17px;height:17px;font-size:11.5px}
+  .lg-sec-chip:is(:hover,:focus-within){height:auto;min-height:23px}
+  .lg-sec-chip:is(:hover,:focus-within) .lg-sc-name{white-space:normal;overflow-wrap:anywhere}
+  .lg-chip-edit{font-weight:600;order:2;flex-basis:17px;height:17px;font-size:11.5px}
   .lg-chip-kebab{order:1}
+  :is(.lg-grip,.lg-kebab-btn,.lg-lib-search-ico){color:var(--a-faint)}
   :is(.lg-chip-kebab,.lg-page-kebab,.lg-grip) svg{width:12px;height:14px}
   .lg-add-section{position:absolute;right:25px;top:5px;padding:0;font:600 10.5px/14px var(--a-font)}
   [data-add-shared-section]{right:5px}
   .lg-add-page,button[data-toggle-library]{display:inline-flex;justify-content:start;border:0;width:auto;background:none;color:var(--a-navy);padding:3px 5px;font:600 11.5px/17px var(--a-font)}
-  .lg-stub-col{flex:0 0 100px;min-height:0;padding:8px}
+  .lg-add-page,#lg-qr-rail[data-qr-screens] .lg-qr-newbtn{border-radius:7px}
+  .lg-stub-col,.lg-col-preview{border:1px solid var(--a-line);border-radius:7px;padding:5px 12px}
+  .lg-stub-col{flex:0 0 100px;width:100px;min-height:0}
   .lg-stub-title{font-size:11.5px}
   .lg-page-card:not(:hover,:focus-within) :is(.lg-page-grip,.lg-page-kebab,.lg-add-section),
   .lg-sec-chip:not(:hover,:focus-within) :is(.lg-chip-grip,.lg-chip-kebab,.lg-map-dot){
@@ -1491,6 +1500,9 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
   /* Reserve the library header and panel insets, then show whole 23px rows. */
   .lg-lib-list{padding:0;max-height:round(down,var(--board-limit) - 139px,23px);scroll-snap-type:y proximity}
   .lg-lib-card{scroll-snap-align:start;display:flex;align-items:center;gap:4px}
+  /* Keep the expanded drag target inside the row and clear of its name. */
+  .lg-lib-card .lg-grip::after{inset:-3px -4px}
+  .lg-lib-empty{color:var(--a-faint);font:400 10.5px/15px var(--a-font);padding:3px 5px}
   .lg-lc-top{flex:1;min-width:0;gap:4px}
   .lg-lc-name{font:600 11.5px/17px var(--a-font)}
   .lg-lc-meta{padding:0;margin:0}
