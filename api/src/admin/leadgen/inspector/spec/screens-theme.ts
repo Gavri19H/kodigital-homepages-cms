@@ -2614,7 +2614,7 @@ function headerProgressClientScript(): string {
               var follows = option === 'Follow the template' && read(state.record, binding.path) === undefined;
               // Beside the canvas one choice is on: the template's, until the funnel has its own.
               var other = row.closest('[data-progress-place]') && read(state.record, binding.path) === undefined && row.querySelector('[data-insp-option="Follow the template"]');
-              button.setAttribute('aria-pressed', String(!ownLook && (option === choice.option && !other || follows)));
+              button.setAttribute('aria-pressed', String(other ? follows : !ownLook && (option === choice.option || follows)));
             });
           } else {
             var input = row.querySelector('[data-insp-input]');
