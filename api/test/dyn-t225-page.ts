@@ -333,10 +333,15 @@ async function broken(s: Screen, rule: Rule): Promise<string[]> {
     if (names.join() !== 'Content,Style,Animation,Show when') out.push('the tabs are ' + JSON.stringify(names)); if (new Set(tabs.map(e => Math.round(at(e).height) + '/' + Math.round(at(e).top))).size > 1) out.push('the tabs are not one row'); return out;`);
   if (rule === "One place") return [w.rows.map(r => r.name), w.groups.map(g => g.t), w.others.map(o => o.t)].flatMap(l => twice(l).map(f => f.says)).concat(w.windows === 1 ? [] : [`${w.windows} windows`]);
   if (rule === "Canvas") { const now = await canvasText(p); return now === s.phone ? [] : [`the phone shows ${JSON.stringify(now)}, before the window opened ${JSON.stringify(s.phone)}`]; }
+  // The common settings in view as the window opens; that its long list scrolls is as ordered.
+  const common = rule !== "Minimal" ? [] : await inPage<string[]>(p, `const out = [], inView = (e, what) => { if (!e) return; for (let u = e.parentElement; u; u = u.parentElement) if (u === W || /auto|scroll|hidden/.test(getComputedStyle(u).overflowY)) { if (at(e).bottom > at(u).bottom + 1 || at(e).top < at(u).top - 1) { out.push(what + ' is out of view as the window opens'); return; } if (u === W) return; } };
+    const said = words => text.find(q => q.t.toLowerCase() === words && !q.el.closest(PRESS))?.el;
+    inView(box, 'Search values'); inView(said('earlier answers'), 'Earlier answers'); inView(rowEls[0], 'the first value'); inView(said('ready-made'), 'Ready-made'); return out;`);
   await mark(p);
   const ordered = w.rows.filter(r => r.cut && r.dots && titleHolds(r));
   return (await judge(p, { root: "[data-t225-window]", content: "[data-t225-own]", fits: true })).filter(f => f.rule === rule || (rule === "Words" && f.rule === "Clear")).map(f => f.says)
-    .filter(says => !(/cut/.test(says) && ordered.some(r => says.includes(r.name))));
+    .filter(says => rule !== "Minimal" || /^ends /.test(says)).concat(common)
+    .filter(says => !(/cut/.test(says) && ordered.some(r => says.includes(r.name) || (r.example.length > 11 && says.includes(r.example.slice(0, 12))))));
 }
 /** One case per rule on one screen. The first case opens it; when that stops, each case says so. */
 export function design(screen: string, width: number, open: () => Promise<Screen>): void {
