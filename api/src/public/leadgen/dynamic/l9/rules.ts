@@ -146,9 +146,10 @@ checkoutReadyVariables.push({
 
 // The shared dialog owns filtering, keyboard navigation and insertion. Its
 // quote-scoped API cannot see an unsaved product selection in the Studio.
-export const checkoutPickerExamples = `(function () {
-  var keys = ${JSON.stringify(Object.fromEntries(readyVariables.map(([key, label]) => [label, key])))};
-  var active;
+// byId: the full editor's window shows short names, so a row is found by its value's id.
+const pickerExamples = (byId: boolean) => `(function () {
+${byId ? "" : `  var keys = ${JSON.stringify(Object.fromEntries(readyVariables.map(([key, label]) => [label, key])))};
+`}  var active;
   function read(path) {
     return fetch('/api/admin/leadgen/dyn/l8/' + path).then(function (response) {
       return response.ok ? response.json() : null;
@@ -242,8 +243,8 @@ export const checkoutPickerExamples = `(function () {
       if (!section) return;
       section.querySelectorAll('button').forEach(function (entry) {
         var label = entry.textContent.split(' \\u00b7 ')[0];
-        var example = values[keys[label]];
-        if (example != null) entry.textContent = label + ' \\u00b7 ' + example;
+        var example = values[${byId ? "entry.getAttribute('data-dyn-var-id').replace('ready:', '')" : "keys[label]"}];
+        if (example != null) entry.textContent = ${byId ? "entry.title = " : ""}label + ' \\u00b7 ' + example;
       });
       if (requested) return;
       requested = true;
@@ -265,3 +266,5 @@ export const checkoutPickerExamples = `(function () {
     observer.observe(list, { childList: true });
   });
 })();`;
+export const checkoutPickerExamples = pickerExamples(false);
+export const checkoutPickerExamplesById = pickerExamples(true);

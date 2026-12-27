@@ -1,4 +1,4 @@
-import { classicPickerScript } from "./var-picker";
+import { classicPickerScript, SHORT_VAR_PICKER_SCRIPT, VAR_PICKER_SCRIPT } from "./var-picker";
 import { escapeHtml } from "../../templates/layout";
 import { dynComponents } from "../../../public/leadgen/dynamic/registry";
 import { dynGroupScript, dynInspectorGroups, dynLibraryTiles, type DynInspectorGroup } from "./slots";
@@ -112,7 +112,12 @@ function hasMotionGroup(groups: readonly DynInspectorGroup[]): boolean {
 // groups (slots.ts v2Only).
 export function dynInspectorGroupsFor(v2: boolean): DynInspectorGroup[] {
   const groups = dynInspectorGroups();
-  if (v2) return groups.slice();
+  // Seven groups carry the value window and the first on the page runs: each gets the one with short names.
+  if (v2) return groups.map(group => {
+    const script = dynGroupScript(group, true);
+    return script.includes(VAR_PICKER_SCRIPT)
+      ? { ...group, v2Script: script.replace(VAR_PICKER_SCRIPT, () => SHORT_VAR_PICKER_SCRIPT) } : group;
+  });
   return groups.filter(group => !group.v2Only).map(group => {
     const script = classicPickerScript(group.script);
     return script === group.script ? group : { ...group, script };

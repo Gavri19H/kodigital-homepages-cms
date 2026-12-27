@@ -109,7 +109,11 @@ it("selects a badged product in plans-only, buy and one-tap Checkout drawings", 
       expect(html).toContain(`data-l9-plan="${picked.key}" data-l9-preview-plan aria-checked="true" data-picked`);
       expect(html).toContain(`<span data-l9-badge>${badge}</span>`);
     } else {
-      expect(html).toContain(`data-l9-preview-plan data-picked><span><b>${props.items![picked.key]!.name}</b><small>${badge}</small>`);
+      const card = html.split('data-l9-plan="').find((part) => part.startsWith(`${picked.key}" data-l9-preview-plan data-picked`));
+      expect(card).toBeTruthy();
+      expect(card).toContain(`<b data-l9-name>${props.items![picked.key]!.name}</b>`);
+      expect(card).toContain(`<span data-l9-badge>${badge}</span>`);
+      expect(html.match(/data-l9-preview-plan data-picked/g)).toHaveLength(1);
     }
   }
 });
