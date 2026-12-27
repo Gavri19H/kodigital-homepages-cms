@@ -3,11 +3,12 @@
 import { mkdirSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { enter, flip, js, openName, press, startWorld, there, until, type World } from "./helpers/dyn-t133-page";
-import { noteWindows } from "./helpers/dyn-t229-question";
+import { noteWindows, question } from "./helpers/dyn-t229-question";
 import { dot, settle } from "./helpers/dyn-t229-pieces";
 import { noteBreak } from "./helpers/cms-design";
 import { addSite } from "./helpers/x06-a2-sqlite";
-for (const [n, x] of Object.entries({ enter, flip, js, openName, press, startWorld, there, until, noteWindows, dot, settle, noteBreak, addSite })) if (typeof x !== "function") throw new Error(`dyn-t229-5-bar: ${n} is ${typeof x}`);
+import { editSection } from "./helpers/t39-stage";
+for (const [n, x] of Object.entries({ enter, flip, js, openName, press, startWorld, there, until, noteWindows, question, dot, settle, noteBreak, addSite, editSection })) if (typeof x !== "function") throw new Error(`dyn-t229-5-bar: ${n} is ${typeof x}`);
 
 const N = JSON.stringify, T = { timeout: 240_000 };
 let w: World, wrong: string[];
@@ -71,6 +72,33 @@ async function state(name: string, status: string) {
   await openName(w); await settle(w.page);
 }
 
+// P3 ------------------------------------------------------------------------------------------------------------
+const USE = /^Use for (whole )?funnel$/, ASK = { title: "Use this look for every button in this funnel?", line: "Parts with their own look keep it.", action: "Use" };
+const tap = async (find: string, what: string) => { if (!await until(w.page, () => js<boolean>(w.page, `T133.hit(${find})`), Boolean, 5000)) throw new Error(`no ${what}; there stands: ${await there(w.page)}`); await w.page.locator("[data-t133-hit]").first().click({ timeout: 5000 }); await w.page.waitForTimeout(250); };
+/** S2 as file 2 of this batch sets it up: the section Finish, part Button, Style, Outline, More, Use for funnel ready to press. */
+async function toUse() {
+  const { page } = w; await page.goto(editSection(w.ids.Finish, w.quote), { waitUntil: "domcontentloaded" }); await page.locator('[data-outline-qid="go_finish"]').first().waitFor({ state: "attached", timeout: 15_000 }); await page.waitForTimeout(800); await settle(page);
+  const row = page.locator('[data-outline-qid="go_finish"] [data-outline-row]').filter({ visible: true }).first(); if (!await row.count()) await tap("T133.press(/^Layers$/)[0]", "Layers"); await row.click({ timeout: 5000 }); await page.waitForTimeout(300);
+  await tap("T133.press(/^Style$/)[0]", "tab Style"); await tap("T133.press(/^Outline$/)[0]", "option Outline");
+  if (!await js<boolean>(page, `T133.press(${USE}).length > 0`)) await tap(`[...document.querySelectorAll("summary")].filter(e => T133.seen(e) && e.textContent.trim() === "More").at(-1)`, "the fold More");
+  if (!await until(page, () => js<boolean>(page, `T133.hit(T133.press(${USE})[0])`), Boolean, 4000)) throw new Error("no Use for funnel; there stands: " + await there(page));
+  await page.locator("[data-t133-hit]").first().scrollIntoViewIfNeeded({ timeout: 5000 });
+  if (!await until(page, () => js<boolean>(page, `T133.press(${USE})[0]?.disabled === false`), Boolean, 10_000)) throw new Error("Use for funnel stays disabled"); await settle(page);
+}
+/** The title Finish in the frame of the canvas, in the coordinates of the window. */
+async function titleInCanvas() {
+  for (const f of w.page.frames()) { if (f === w.page.mainFrame()) continue; const it = f.getByText("Finish", { exact: true }).filter({ visible: true }).first(); if (await it.count().catch(() => 0)) return { frame: f, box: (await it.boundingBox())! }; }
+  throw new Error("no title Finish in a frame of its own; frames: " + w.page.frames().length);
+}
+const useButton = () => js<any>(w.page, `(() => { const e = T133.press(/^Use$/)[0]; if (!e) return null; const b = e.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2, left: b.left, right: b.right, top: b.top, bottom: b.bottom }; })()`);
+/** What is picked, and every text box a person sees, in the page and in the canvas. */
+async function picked() {
+  const part = await js<string>(w.page, `T133.press && (document.body.innerText.match(/\\b(Button|Title|Section) · [^\\n]*/) || [])[0] || ""`), rows = await js<string[]>(w.page, `[...document.querySelectorAll("[data-outline-selected]")].filter(e => e.getAttribute("data-outline-selected") !== "false").map(e => (e.closest("[data-outline-qid]") || e.querySelector("[data-outline-qid]") || e).getAttribute("data-outline-qid"))`);
+  const boxes: string[] = []; for (const f of w.page.frames()) boxes.push(...await f.evaluate(`[...document.querySelectorAll("input:not([type=hidden]):not([type=checkbox]):not([type=radio]), textarea, [contenteditable]:not([contenteditable=false])")].filter(e => e.checkVisibility() && e.getBoundingClientRect().width > 1).map(e => e.tagName + " " + (e.name || e.id || e.getAttribute("aria-label") || (e.value ?? e.textContent)).slice(0, 40))`).catch(() => []) as string[]);
+  return { part, rows, boxes };
+}
+const TITLE = /^Title · /, stored = () => w.writes.filter(x => !/plan\b/.test(x.path)).map(x => `${x.method} ${x.path}`);
+
 for (const width of [390, 1280]) describe(`${width}px`, () => {
   for (const status of STATUS) it(`T229 P1 ${width} ${status}: the name takes the free width, four names, with and without the dot`, T, async () => {
     wrong = []; w = await startWorld(width); noteWindows(w.page); addSite(w.kit.database as never, "harbour", "Harbour site", "finance");
@@ -116,5 +144,25 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
       await plant("P2", `${width}: the labels of Data 3 px taller`, "[data-t229-row=Data] { padding-bottom: 9px !important; transition: none !important }", check);
       await plant("P2", `${width}: the labels of Data with corners 2`, "[data-t229-row=Data] { border-radius: 2px !important; transition: none !important }", check); });
     end(`T229 P2 ${width}`);
+  });
+
+  it(`T229 P3 ${width}: a real double click on Use counts once, also in the canvas behind`, T, async () => {
+    wrong = []; w = await startWorld(width, { pages: 3, set: true }); noteWindows(w.page); await toUse(); const before = await picked(), { page } = w;
+    await tap(`T133.press(${USE})[0]`, "Use for funnel"); if (!await until(page, useButton, Boolean, 5000)) throw new Error("no question with Use; there stands: " + await there(page)); await settle(page); await step("the question", () => question(page, ASK));
+    // The title of the canvas is brought under Use: at 390 the page is scrolled, then the height of the window follows (it stands in the middle).
+    if (width === 390) { await (await (await titleInCanvas()).frame.frameElement()).evaluate(e => e.scrollIntoView({ block: "start" })); await page.waitForTimeout(400); }
+    for (let i = 0; i < 4; i++) { const u = await useButton(), t = (await titleInCanvas()).box, off = t.y + t.height / 2 - u.y; if (Math.abs(off) < 4) break; const h = Math.round(page.viewportSize()!.height + 2 * off); if (h < 260 || h > 1600) break; await page.setViewportSize({ width, height: h }); await page.waitForTimeout(400); await settle(page); }
+    const u = await useButton(), t = (await titleInCanvas()).box, over = u.x > t.x && u.x < t.x + t.width && u.y > t.y && u.y < t.y + t.height; await photo("p3-before");
+    process.stdout.write(`P3 ${width} set-up: ${N({ use: u, title: t, over, window: page.viewportSize(), before, writes: stored() })}\n`); if (!over) throw new Error("set-up: Use doesn't stand over the title of the canvas: " + N({ u, t }));
+    if (stored().length) wrong.push("a write before the answer: " + N(stored()));
+    const t0 = Date.now(); await page.mouse.move(u.x, u.y); await page.mouse.down({ clickCount: 1 }); await page.mouse.up({ clickCount: 1 }); const t1 = Date.now(); await page.waitForTimeout(110); await page.mouse.down({ clickCount: 2 }); await page.mouse.up({ clickCount: 2 }); const t2 = Date.now();
+    await page.waitForTimeout(700); const soon = await picked(); await photo("p3-twice"); await page.waitForTimeout(1500); await settle(page); const after = await picked(), sent = stored();
+    process.stdout.write(`P3 ${width} twice: ${N({ first: t1 - t0, second: t2 - t1, soon, after, sent })}\n`);
+    if (await useButton()) wrong.push("the question still stands"); if (sent.length !== 1) wrong.push("not one write: " + N(sent));
+    for (const [when, now] of [["soon after", soon], ["later", after]] as const) { if (now.part !== before.part || N(now.rows) !== N(before.rows)) wrong.push(`${when} another part is picked: before ${N([before.part, before.rows])}, now ${N([now.part, now.rows])}`); const more = now.boxes.filter(x => !before.boxes.includes(x)); if (more.length) wrong.push(`${when} a text box opened: ${N(more)}`); }
+    // One press a second later works as ever: the same mouse on the title picks it. It also proves that the second press had something to hit.
+    await step("one press later", async () => { const at = (await titleInCanvas()).box; await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2); await page.mouse.down(); await page.mouse.up(); const now = await until(page, picked, x => TITLE.test(x.part) || N(x.rows) !== N(before.rows), 4000); await photo("p3-later");
+      process.stdout.write(`P3 ${width} later: ${N(now)}\n`); return TITLE.test(now.part) || /t_finish/.test(N(now.rows)) ? "" : "the title isn't picked: " + N(now); });
+    end(`T229 P3 ${width}`);
   });
 });
