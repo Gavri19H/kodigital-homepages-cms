@@ -104,14 +104,17 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
     });
     return changed;
   }
+  var throughTab = 0;
   function saveThroughTab() {
     var status = document.querySelector('[data-l11-status]');
     var save = document.querySelector('[data-l11-save]');
     if (!status || !save) return Promise.reject(new Error('The Connectors tab could not be found.'));
     status.textContent = '';
+    throughTab++;
     save.click();
     var waited = 0;
-    return new Promise(function (resolve, reject) {
+    var done = function () { throughTab--; };
+    var answer = new Promise(function (resolve, reject) {
       (function poll() {
         var text = status.textContent.trim();
         if (text === 'Saved') return resolve();
@@ -120,6 +123,8 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
         setTimeout(poll, 100);
       }());
     });
+    answer.then(done, done);
+    return answer;
   }
   var loadedArea = null;
   var connectors = {
@@ -154,6 +159,13 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
         loadedArea = null;
         inspector.records('quote-area:connectors', connectors);
       });
+      // Stored by the tab's own Save: the same plan, noted here as an edit, is no longer waiting.
+      var status = document.querySelector('[data-l11-status]'), save = document.querySelector('[data-l11-save]');
+      if (status && save && save.unsaved && typeof MutationObserver === 'function') new MutationObserver(function () {
+        if (throughTab || status.textContent !== 'Saved' || save.unsaved()) return;
+        loadedArea = clone(access.get());
+        inspector.overtake('quote-area:connectors', 'plan', clone(loadedArea.plan));
+      }).observe(status, { childList: true });
     }, function () {});
   });
 
