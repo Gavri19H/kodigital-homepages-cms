@@ -8541,19 +8541,21 @@ ${inspectorHost ? `  function sameSettings(a, b) {
       if (!r.ok && r.status !== 404) throw new Error();
       site.etag = r.headers.get('ETag') || site.etag;
       if (r.status === 404 || r.headers.get('ETag')) return null;
-      // No tag: the row is not the one this page knew. Read whether only the lost Save is stored.
+      // No tag: the row is not the one this page knew. Read whether only the lost Save or a lost switch-off is stored.
       return saveFetch(path, { credentials: 'same-origin' }).then(function (reply) {
         if (!reply.ok) throw new Error();
         return reply.json();
       }).then(function (body) { return body.sites.filter(function (row) { return row.site_id === id; })[0]; });
     }).then(function (row) {
-      var own = !row || (!row.enabled && (row.slug || '') === (sent.slug || '').trim() && sameSettings(row.settings_overrides_json, sent.settings_overrides));
+      // Off, else as this page last knew it: nothing of the lost Save is stored.
+      var known = !row || (!row.enabled && (row.slug || '') === site.slug && sameSettings(row.settings_overrides_json, siteOverrides[id]));
+      var own = known || (!row.enabled && (row.slug || '') === (sent.slug || '').trim() && sameSettings(row.settings_overrides_json, sent.settings_overrides));
       site.unsure = site.sentOn = null;
       site.confirmed = own;
       site.refused = !own;
       siteLine(site, own ? '' : '${CHANGED_ELSEWHERE}');
-      if (row && own) {
-        site.etag = row.etag;
+      if (row && own) site.etag = row.etag;
+      if (own && !known) {
         siteOverrides[id] = row.settings_overrides_json;
         site.analytics.setAttribute('value', siteAnalyticsId(row.settings_overrides_json));
         acceptSiteActivation(id, row, true, sent.settings_overrides);
