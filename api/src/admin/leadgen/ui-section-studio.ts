@@ -18100,7 +18100,7 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
     rm.setAttribute('data-address-remove', '');
     rm.appendChild(document.createTextNode('Remove'));
     rm.addEventListener('click', function () { var p = wrap.parentNode; if (p) { p.removeChild(wrap); } collectAddressFields(); renderAddressAddMenu(selectedNode()); });
-    wrap.appendChild(rm);
+    ${inspector ? "reorder" : "wrap"}.appendChild(rm);
     wrap.appendChild(customWrap);${editAddressFields ? `
     // Carry the original JSON with its row through a reorder. A displayed
     // default (e.g. Autofill) can represent an absent key on that same row.
@@ -21722,31 +21722,38 @@ ${inspector ? `  // A question under a new save name takes its Offer mappings al
       if (!n || !n.question_id) { return; }
       var name = trimStr(n.internal_field), byPlace = n.type === 'NameFieldsGroup' && !name;
       if (!name && !byPlace) { return; }
-      var history = seen[n.question_id] || (seen[n.question_id] = []);
-      var keys = null;
-      // Name boxes have independent keys. Other questions share a base and keep their suffixes.
-      var fields = n.props && n.props.fields;
-      var names = byPlace ? (fields && fields.length ? fields : ['first', 'last']) : [name];
-      names.forEach(function (current, place) {
-        current = trimStr(current);
-        if (!current) { return; }
-        var was = history[place] || (history[place] = []);
-        if (was.indexOf(current) === -1) { was.push(current); }
-        if (was.length === 1) { return; }
+      if (byPlace) {
+        // A name can later belong to the other box. Bind each edge to its box
+        // on first sight. Undo and Redo restore fresh edges with matching names.
+        var places = carryRenamedKeys.places || (carryRenamedKeys.places = new WeakMap());
+        var fields = n.props && n.props.fields;
+        var names = (fields && fields.length ? fields : ['first', 'last']).map(trimStr);
         state.answer_maps.forEach(function (e) {
           if (!e || e.question_id !== n.question_id) { return; }
-          keys = keys || mappingKeysOf(n).map(function (k) { return k.key; });
-          if (keys.indexOf(e.internal_field) !== -1) { return; }
-          if (byPlace) {
-            if (was.indexOf(e.internal_field) !== -1) { e.internal_field = current; }
-            return;
+          var place = places.get(e);
+          if (place === undefined) {
+            place = names.indexOf(e.internal_field);
+            if (place < 0) { return; }
+            places.set(e, place);
           }
-          was.some(function (old) {
-            var to = current + e.internal_field.slice(old.length);
-            if (e.internal_field.indexOf(old) !== 0 || keys.indexOf(to) === -1) { return false; }
-            e.internal_field = to;
-            return true;
-          });
+          if (names[place]) { e.internal_field = names[place]; }
+        });
+        return;
+      }
+      // Other questions share a base and keep their suffixes.
+      var was = seen[n.question_id] || (seen[n.question_id] = []);
+      if (was.indexOf(name) === -1) { was.push(name); }
+      if (was.length === 1) { return; }
+      var keys = null;
+      state.answer_maps.forEach(function (e) {
+        if (!e || e.question_id !== n.question_id) { return; }
+        keys = keys || mappingKeysOf(n).map(function (k) { return k.key; });
+        if (keys.indexOf(e.internal_field) !== -1) { return; }
+        was.some(function (old) {
+          var to = name + e.internal_field.slice(old.length);
+          if (e.internal_field.indexOf(old) !== 0 || keys.indexOf(to) === -1) { return false; }
+          e.internal_field = to;
+          return true;
         });
       });
     });
