@@ -20,7 +20,7 @@ export const PARTS = fixture().screens.map(x => x.entry).filter(e => e.startsWit
 
 export interface One { entry: string; q: string; head: string; edit: string; slug: string; funnel: string }
 /** `more` = parts of other screens that stand behind the part, for the names of a screen with several. */
-export async function world(entries: readonly string[], touch = false, more: readonly string[] = []) {
+export async function world(entries: readonly string[], touch = false, more: readonly string[] = [], look?: Obj) {
   const s = await openStage({ seedOffers: false, usVisitor: true, runtimeAssets: true, ordinaryBrowser: true, hasTouch: touch });
   try {
     const sample = fixture(), of = (e: string) => (sample.screens.find(x => x.entry === e)!.section.content_json as Obj).components as Obj[];
@@ -31,6 +31,7 @@ export async function world(entries: readonly string[], touch = false, more: rea
       if (c[0]!.type !== "ContinueButton") ((c[0]!.props ??= {}).dyn ??= {}).motion = { enter: "fade_up" };
       if (e === "part-number") { delete c[1]!.props.dyn; delete c[1]!.props.unit; }
       if (c[1]!.props?.dyn) delete c[1]!.props.dyn.motion;
+      if (look && entries.includes(e)) c[1]!.look = { ...c[1]!.look, ...look };
       if (entries.includes(e) && added.length) c.splice(2, 0, ...added);
     }
     const ids = await loadFixture(async (method, path, body) => {

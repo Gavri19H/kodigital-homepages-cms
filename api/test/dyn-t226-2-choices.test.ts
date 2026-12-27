@@ -79,10 +79,10 @@ const STYLE = `const css=(e,k,v)=>{const o=e.style.getPropertyValue(k),i=e.style
 
 for (const width of [390, 1280] as const) describe(`${width}px`, () => {
   const kind = width === 390 ? "bar" : "list";
-  const row = (title: string, entry: string, more: string[], body: (p: Ed, q: string, errors: Errors, w: World, one: One) => Promise<void>) => it(title, async () => {
+  const row = (title: string, entry: string, more: string[], body: (p: Ed, q: string, errors: Errors, w: World, one: One) => Promise<void>, look?: any) => it(title, async () => {
     const errors: Errors = []; let w: World | undefined, p: Ed | undefined;
     try {
-      w = await world([entry], width === 390, more); const one = w.parts.get(entry)!;
+      w = await world([entry], width === 390, more, look); const one = w.parts.get(entry)!;
       p = await openEditor(w.s, one, width); await animation(p, one.q); await timing(p);
       await body(p, one.q, errors, w, one);
     } catch (e) { errors.push(String(e).split("\n")[0]! + (p ? " | the panel: " + await words(p) : "")); }
@@ -167,4 +167,23 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
       await p.waitForTimeout(600); await rowReady(p);
     } catch (e) { errors.push(`${word}: ${String(e).split("\n")[0]!}`); block = false; await drawer(false).catch(() => {}); }
   });
+
+  // A section stored before: a Wait alone. It reads At 1.5; its Reset is refused: Checks and the row say the same name.
+  row(`T226.3 Checks at ${width}: a refused Reset beside a stored Wait is named as its row names it`, "part-button", [], async (p, q, errors) => {
+    const before = await readRow(p); if (before.picked !== "At time") { errors.push(`the stored Wait doesn't read At time but ${before.picked}: ${before.says}`); return; }
+    let refused = 0;
+    await p.route("**/looks/plan*", async route => {
+      const r = route.request(), d = r.method() === "POST" ? r.postDataJSON() : null;
+      if (d?.part?.questionId === q && Object.keys(d.changes ?? {}).some(k => /^motion\.in\.(start|delay_ms)/.test(k))) { refused++; return route.fulfill({ status: 422, json: { code: "unknown", error: "zebra" } }); }
+      await route.fallback();
+    });
+    await vis(p, "[data-timing-wait]").first().locator("xpath=ancestor-or-self::*[.//button[normalize-space()='Reset']][1]").locator("button", { hasText: /^\s*Reset\s*$/ }).last().click();
+    for (let i = 0; i < 40 && !refused; i++) await p.waitForTimeout(100);
+    if (!refused) { errors.push("test: no Reset was sent, so none was refused"); return; }
+    await p.waitForTimeout(800); const name = await js<string>(p, `(()=>{${PAGE}return clean(document.querySelector("[data-timing-wait] label"))})()`);
+    for (let i = 0; i < 3 && !await p.locator("[data-check-rows]").first().isVisible(); i++) { await p.locator("[data-studio-validation-chip]").filter({ visible: true }).first().click(); await p.waitForTimeout(600); }
+    const listJS = `(document.querySelector("[data-check-rows]")?.innerText??"").replace(/\\s+/g," ")`, judge = (t: string): Errors => new RegExp(`Button · ${name}(?![a-z])`).test(t) ? [] : [`the row says ${name}, Checks doesn't name it: ${t}`];
+    console.log("RESET", name, await js<string>(p, listJS)); errors.push(...judge(await js<string>(p, listJS)));
+    if (!errors.length) await broken<string>(p, `${width} Checks names another box than the row after a refused Reset`, `const r=document.querySelector("[data-check-rows]"),kids=[...r.childNodes];r.textContent=r.innerText.replace(/Button · \\w+/,"Button · Begin");window.f226.push(()=>r.replaceChildren(...kids))`, listJS, judge, errors, /doesn't name/);
+  }, { button: { "motion.in.delay_ms": 1500 } });
 });

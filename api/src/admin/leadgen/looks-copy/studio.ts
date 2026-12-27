@@ -393,7 +393,8 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     const key = editedKey(h), node = partOf(h.qid).node;
     if (!key.includes("delay_ms")) return "Starts";
     const motion = node && resolvedMotion(node, h.role, node.look?.[h.role], key.endsWith("@desktop"), h.edits);
-    return !motion?.start || ["show", "delay"].includes(motion.start) ? "At" : "Wait";
+    // The same rule as partTiming (inspector/widgets/timeline.ts), which is script text for the browser and can't be shared.
+    return motion?.start === "delay" || !["after_prev", "scroll"].includes(motion?.start) && motion?.delay_s > 0 ? "At" : "Wait";
   }
   function syncTimingIssues(list: Waiting[]) {
     if (!merged) return;
