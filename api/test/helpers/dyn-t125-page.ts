@@ -240,3 +240,15 @@ export const LIST_ACTIONS: Action[] = [
   { name: "Set as default", first: makeDefault, again: makeDefault, done: w => quoteDefault(w) === SUMMER, unsure: L.unsure, knows: true },
   { name: "Delete", first: remove, again: async w => { if (await isOpen(w)) await press(w.page, /^Delete/, "T125.dialog()"); else await remove(w); }, done: w => named(w, SUMMER) === 0, unsure: L.unsure, knows: true },
 ];
+const versions = (w: World) => Number(w.kit.database.prepare("SELECT COUNT(*) AS n FROM leadgen_funnel_variants WHERE funnel_id = (SELECT id FROM leadgen_funnels WHERE public_id = ?)").get(w.funnel).n);
+export const applied = (w: World) => w.row().template === w.templates().find(t => t.name === w.names[6])?.id;
+export const apply = async (w: World) => { await toSwitch(w); await go(w); };
+/** Undo, where it stands after Apply. */
+export const undo = async (w: World) => { if (!await until(w.page, () => js<boolean>(w.page, "T125.press(/^Undo/).length > 0"), Boolean, 5000)) throw new Error("no Undo; the page reads: " + await reads(w.page)); await press(w.page, /^Undo/); };
+export const abTest = async (w: World) => { await openAB(w); await choose(w, w.names[6]!); await go(w); };
+const again = (first: (w: World) => Promise<unknown>) => async (w: World) => { if (await isOpen(w)) await go(w); else await first(w); };
+export const FUNNEL_ACTIONS: Action[] = [
+  { name: "Apply", first: apply, again: again(apply), done: applied, unsure: L.applyLost, knows: false },
+  { name: "Undo", first: undo, again: undo, done: w => w.row().template === w.templates()[0]!.id, unsure: L.undoLost, knows: false },
+  { name: "A/B", first: abTest, again: again(abTest), done: w => versions(w) === 2, most: w => versions(w) <= 2, unsure: L.abLost, knows: false },
+];
