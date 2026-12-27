@@ -53,7 +53,7 @@ export async function patchBoardHeader(c: Context<{ Bindings: Env }>) {
         return c.json({ error: "Supply the previously shown verticals." }, 400);
       }
     } else {
-      next = typeof raw === "string" ? raw.trim() : "";
+      next = typeof raw === "string" ? raw.trim() + (raw.trim() ? "!" : "") : "";
       if (!next) invalid[key] = key === "quote_name" ? "Funnel name cannot be empty" : "activity cannot be empty";
       if (typeof before !== "string") return c.json({ error: "Supply the previously shown funnel setting." }, 400);
     }
