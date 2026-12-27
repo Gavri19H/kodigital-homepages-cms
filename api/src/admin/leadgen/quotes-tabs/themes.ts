@@ -2067,7 +2067,7 @@ function renderThemeSettings(isControl: boolean): string {
   ${fold("Scales", list("Spacing", "scales.spacing", enumOptions(THEME_SPACING_SCALES, { compact: "Compact", regular: "Regular", roomy: "Roomy" }))
     + list("Corners", "scales.radius", enumOptions(THEME_RADIUS_SCALES, { sharp: "Sharp", soft: "Soft", round: "Round" }))
     + list("Shadows", "scales.shadow", enumOptions(THEME_SHADOW_SCALES, { none: "None", low: "Low", mid: "Mid", high: "High" })))}
-  ${fold("Buttons", role("Button background", "theme:button_defaults.background_role") + role("Button text", "theme:button_defaults.text_role")
+  ${fold("Buttons", role("Button background", "theme:button_defaults.background_role") + role("Text colour", "theme:button_defaults.text_role")
     + list("Button corners", "button_defaults.radius", enumOptions(THEME_RADIUS_STEPS, THEME_RADIUS_STEP_LABELS))
     + list("Button height", "button_defaults.min_height", enumOptions(THEME_BUTTON_MIN_HEIGHTS, BUTTON_HEIGHT_LABELS))
     + list("Button casing", "button_defaults.casing", enumOptions(["none", "upper"], { none: "As written", upper: "UPPERCASE" }))
