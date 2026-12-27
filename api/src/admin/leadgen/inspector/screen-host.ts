@@ -112,6 +112,8 @@ export function screenHostScript(inStudio: boolean): string {
     tools.addEventListener('click', switchScreen);
   }` : ""}
   var screens = buttons.map(function (button) { return button.getAttribute('data-insp-screen'); });
+  // Progress has no button of its own here: it is opened beside the canvas (progress-panel.ts).
+  if (nav.querySelector('[data-insp-lead="theme-progress"]')) screens.push('theme-progress');
   function press(id) {
     buttons.forEach(function (button) {
       button.setAttribute('aria-pressed', String(button.getAttribute('data-insp-screen') === id));
