@@ -4480,7 +4480,7 @@ ${allowFallback ? `  // ---- a rule changed in another window ------------------
   }
   // A new rule: its answer closes or marks only the window that sent it.
   function createRule(mine, now) {
-    if (mine.busy) { return; }
+    
     var variant = currentVariantPub;
     mine.busy = true; if (!lateLine) { showTopError(''); } showModalError('');
     function refuse(msg) {
@@ -4492,8 +4492,7 @@ ${allowFallback ? `  // ---- a rule changed in another window ------------------
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
       .then(function (res) {
         if (!res.ok) { refuse(fieldsErrorText(res.body)); return; }
-        if (win === mine) { closeModal(); }
-        refetchRules();
+        if (win === mine) { closeModal(); refetchRules(); }
       }, function () { refuse('Network error saving the rule.'); });
   }
 ` : ""}  function buildRow(rule) {
