@@ -9,6 +9,7 @@ import * as conn from "./helpers/dyn-t129-page";
 import { noteBreak } from "./helpers/cms-design";
 import { addSite } from "./helpers/x06-a2-sqlite";
 import { editSection } from "./helpers/t39-stage";
+import { openPlace } from "./helpers/quote-tabs";
 for (const [n, x] of Object.entries({ enter, flip, js, openName, press, startWorld, there, until, noteWindows, question, answers, dot, settle, noteBreak, addSite, editSection })) if (typeof x !== "function") throw new Error(`dyn-t229-5-bar: ${n} is ${typeof x}`);
 
 const N = JSON.stringify, T = { timeout: 240_000 };
@@ -18,10 +19,10 @@ const step = async (what: string, go: () => Promise<unknown>) => { try { const s
 const photo = async (name: string) => { const dir = process.env.HAND_PICTURES; if (dir) { mkdirSync(dir, { recursive: true }); await w.page.screenshot({ path: `${dir}/t229-5-${name}-${w.page.viewportSize()!.width}.png` }).catch(() => {}); } };
 const end = (row: string) => { const text = `${row}: ${N(wrong)}`; process.stdout.write(text + "\n"); expect(wrong, text).toEqual([]); };
 const FRAMES = "new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(1))))";
-/** Puts one fault into the page, asks the same check again, notes the new message, takes it out. */
-async function plant(rule: string, what: string, css: string, check: () => Promise<string[]>) {
-  const old = await check(); await w.page.evaluate(`{ const s = document.createElement("style"); s.id = "t229-plant"; s.textContent = ${N(css)}; document.head.append(s); } ${FRAMES}`);
-  const red = (await check()).find(x => !old.includes(x)); await w.page.evaluate(`document.getElementById("t229-plant").remove(); ${FRAMES}`);
+/** Puts one fault into the page (a style and, with `thing`, an element #t229-thing that says it), asks the same check again, notes the new message, takes it out. */
+async function plant(rule: string, what: string, css: string, check: () => Promise<string[]>, thing = "") {
+  const old = await check(); await w.page.evaluate(`{ const s = document.createElement("style"); s.id = "t229-plant"; s.textContent = ${N(css)}; document.head.append(s); if (${N(thing)}) { const d = document.createElement("div"); d.id = "t229-thing"; d.textContent = ${N(thing)}; document.body.append(d); } } ${FRAMES}`);
+  const red = (await check()).find(x => !old.includes(x)); await w.page.evaluate(`document.getElementById("t229-plant").remove(); document.getElementById("t229-thing")?.remove(); ${FRAMES}`);
   if (red) noteBreak(rule, what, red); else wrong.push(`blind for ${rule}: ${what}`);
 }
 
@@ -122,7 +123,17 @@ const TITLE = /^Title · /, stored = () => w.writes.filter(x => !/plan\b/.test(x
 const TABS = ["Funnel connections", "Event plan"];
 /** Two refusals in the shape of the engine's own (400, issues with a message): a short reason, one of 21 words. */
 const REASON = { short: "Name this connection.", long: "The event Purchase of Pine needs a transaction id, an amount and a currency before it can be sent to Amplitude." };
-/** Data's head: the two labels, every Save of Data (not the bar's), the words `said`; each with its box and its letters; then everything that stands over one of them. */
+/** The one line of a refused Save in a panel of Data; there the server's own words never stand on the page. */
+const LINE = "Not saved. Try again.";
+/** All a person or a screen reader is told, in the page and its frames. */
+const pageText = async () => { let all = ""; for (const f of w.page.frames()) all += " " + await f.evaluate(`document.body.innerText + " " + [...document.querySelectorAll("body *")].map(e => [e.title, e.getAttribute("aria-label"), e.getAttribute("aria-description"), e.placeholder, e.value].filter(x => typeof x === "string").join(" ")).join(" ")`).catch(() => ""); return all.replace(/\s+/g, " ").toLowerCase(); };
+const wordsOf = (t: string) => new Set(t.toLowerCase().match(/[a-z0-9]+/g) ?? []);
+/** Scrolls what a person can scroll until the words stand in it; `back` puts all of it back. */
+const reach = () => js(w.page, `(() => { const e = document.querySelector("[data-t229-q=said]"), was = window.t229was = []; if (!e) return 0;
+  for (let p = e.parentElement; p; p = p.parentElement) { const root = p === document.scrollingElement, flow = getComputedStyle(p).overflowY; if (root ? flow === "hidden" : !/auto|scroll/.test(flow)) continue;
+    const b = e.getBoundingClientRect(), c = root ? { top: 0, bottom: innerHeight } : p.getBoundingClientRect(), by = b.bottom > c.bottom ? b.bottom - c.bottom + 4 : b.top < c.top ? b.top - c.top - 4 : 0; if (by) { was.push([p, p.scrollTop]); p.scrollTop += by; } } return was.length; })()`);
+const back = () => js(w.page, `(() => { for (const [p, top] of window.t229was || []) p.scrollTop = top; return 1; })()`);
+/** Data's head: the two labels, every Save of Data (not the bar's), the words `said`; each with its box and its letters; then everything that stands over one of them. Boxes are compared only as far as they can be seen: cut to every ancestor that clips them. */
 const readHead = (said: string) => js<any>(w.page, `(() => { const r1 = x => Math.round(x * 10) / 10, clean = s => (s || "").replace(/\\s+/g, " ").trim(), rect = b => ({ left: r1(b.left), right: r1(b.right), top: r1(b.top), bottom: r1(b.bottom) });
   const seen = e => { const b = e.getBoundingClientRect(); return e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && b.width > 1 && b.height > 1 && getComputedStyle(e).clipPath !== "inset(50%)" && !e.closest("script, style, option, svg *"); };
   const all = [...document.querySelectorAll("body *")].filter(seen), PRESS = "button, a, summary, [role=button], [role=tab]", own = e => clean([...e.childNodes].filter(n => n.nodeType === 3).map(n => n.data).join(" "));
@@ -134,13 +145,22 @@ const readHead = (said: string) => js<any>(w.page, `(() => { const r1 = x => Mat
   const labels = ${N(TABS)}.map(t => all.find(e => e.matches(PRESS) && clean(e.innerText) === t)).filter(Boolean).map(e => one(e, "label"));
   const saves = all.filter(e => e.matches(PRESS) && /^Save( settings)?$/.test(clean(e.innerText)) && e.getBoundingClientRect().top > 48).map(e => one(e, "save"));
   const words = all.filter(e => clean(e.innerText).includes(${N(said)}) && ![...e.children].some(c => seen(c) && clean(c.innerText).includes(${N(said)}))).map(e => one(e, "said"));
-  const keys = [...labels, ...saves, ...words], things = all.filter(e => e.matches(PRESS) || own(e)), over = [], place = e => e.matches(PRESS) ? e.getBoundingClientRect() : letters(e);
+  const keys = [...labels, ...saves, ...words], things = all.filter(e => e.matches(PRESS) || own(e)), over = [];
+  const cut = (e, own) => { const b = own ? letters(e) : e.getBoundingClientRect(); let { left, right, top, bottom } = b, pos = own ? "static" : getComputedStyle(e).position;
+    for (let p = own ? e : e.parentElement; p && p !== document.body; p = p.parentElement) { const s = getComputedStyle(p), holds = s.transform !== "none" || s.filter !== "none" || /paint|layout|strict|content/.test(s.contain);
+      if (pos === "fixed" && !holds || pos === "absolute" && s.position === "static" && !holds) continue; pos = s.position; if (s.display === "inline" || s.display === "contents") continue;
+      const c = p.getBoundingClientRect(), x = c.left + p.clientLeft, y = c.top + p.clientTop; if (s.overflowX !== "visible") { left = Math.max(left, x); right = Math.min(right, x + p.clientWidth); } if (s.overflowY !== "visible") { top = Math.max(top, y); bottom = Math.min(bottom, y + p.clientHeight); } }
+    return { left, right, top, bottom }; };
+  const kept = new Map(), place = e => { if (!kept.has(e)) kept.set(e, cut(e, !e.matches(PRESS))); return kept.get(e); }, left = b => b.right - b.left > 1 && b.bottom - b.top > 1;
   for (const k of keys) for (const t of things) { if (k.e.contains(t) || t.contains(k.e)) continue; const a = place(k.e), b = place(t), x = Math.min(a.right, b.right) - Math.max(a.left, b.left), y = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top); if (x > 1 && y > 1) over.push(k.says.slice(0, 40) + " and " + clean(t.innerText).slice(0, 40) + " share " + r1(x) + " x " + r1(y) + " px"); }
-  const beside = words.flatMap(k => things.filter(t => !k.e.contains(t) && !t.contains(k.e) && Math.min(k.letters.bottom, place(t).bottom) - Math.max(k.letters.top, place(t).top) > 1).map(t => clean(t.innerText).slice(0, 40)));
+  const beside = words.flatMap(k => things.filter(t => left(place(t)) && !k.e.contains(t) && !t.contains(k.e) && Math.min(k.letters.bottom, place(t).bottom) - Math.max(k.letters.top, place(t).top) > 1).map(t => clean(t.innerText).slice(0, 40)));
   const plain = l => l.map(({ e, ...x }) => x), told = [...new Set(all.filter(e => e.matches("[role=alert], [role=status], .form-error")).map(e => clean(e.innerText)).filter(Boolean))];
-  return { labels: plain(labels), saves: plain(saves), words: plain(words), over: [...new Set(over)], beside, told, wide: document.documentElement.scrollWidth }; })()`);
-/** Labels, Save and words whole, nothing over another; `was` = where the labels stood without a change; `red` = the words are a refusal. */
-async function headFaults(key: string, said: string, width: number, o: { was?: any; red?: boolean; log?: boolean } = {}): Promise<string[]> {
+  const reds = all.filter(e => { const [r = 0, g = 0, b = 0] = (getComputedStyle(e).color.match(/[\\d.]+/g) || []).map(Number); return own(e) && r > 150 && g < 100 && b < 100 && left(cut(e, true)); }).map(e => clean(e.innerText).slice(0, 240));
+  const covered = words.flatMap(k => [0.05, 0.5, 0.95].map(n => document.elementFromPoint(k.letters.left + n * (k.letters.right - k.letters.left), (k.letters.top + k.letters.bottom) / 2)).filter(t => t && !k.e.contains(t) && !t.contains(k.e)).map(t => t.tagName + " " + clean(t.innerText).slice(0, 40)));
+  const card = all.filter(e => { const s = getComputedStyle(e); return parseFloat(s.borderLeftWidth) >= 1 && parseFloat(s.borderTopLeftRadius) > 0 && e.getBoundingClientRect().width > innerWidth * 0.8; }).map(e => r1(e.getBoundingClientRect().left))[0] ?? null;
+  return { reds, covered, card, high: innerHeight, labels: plain(labels), saves: plain(saves), words: plain(words), over: [...new Set(over)], beside, told, wide: document.documentElement.scrollWidth }; })()`);
+/** Labels, Save and words whole, nothing over another; `was` = where the labels stood without a change; `red` = the words are a refusal in the head; `line` = they are the one line of a refused Save near the panel's own Save. */
+async function headFaults(key: string, said: string, width: number, o: { was?: any; red?: boolean; line?: boolean; log?: boolean } = {}): Promise<string[]> {
   const h = await readHead(said), out: string[] = [], no = (what: string, saw: unknown) => out.push(`${key}: ${what}; saw ${N(saw)}`);
   if (o.log) process.stdout.write(`Q ${width} ${key} ${N(h)}\n`);
   if (h.labels.length !== 2) no("the two labels don't stand", h.labels); if (!h.saves.length) no("no Save in Data", h.told);
@@ -156,6 +176,19 @@ async function headFaults(key: string, said: string, width: number, o: { was?: a
         if (x.letters.top < low - 0.6) no("the reason doesn't stand under labels and Save", { reason: x.letters, low }); if (h.beside.length) no("the reason has no row of its own", h.beside);
         if (Math.abs(x.letters.left - h.labels[0].box.left) > 1.5) no("the reason doesn't begin at the left edge of the labels", [x.letters.left, h.labels[0].box.left]);
       }
+    }
+  }
+  if (o.line) {
+    await reach(); const r = await readHead(said); await back(); const save = r.saves[0]?.box, mid = (b: any) => (b.top + b.bottom) / 2;
+    if (r.words.length !== 1 || r.words[0].says !== said) no("the line doesn't stand once and alone", [r.words.map((x: any) => x.says), r.told]);
+    if (r.reds.length !== 1 || r.reds[0] !== said) no("not exactly one red line", r.reds); if (r.covered.length) no("something lies over the line", r.covered);
+    for (const x of r.words) {
+      if (x.faults.length) no(`“${x.says}” isn't whole where it is reached`, x); if (x.letters.top < -0.6 || x.letters.bottom > r.high + 0.6) no("the line isn't in the window, by scrolling neither", [x.letters, r.high]);
+      if (!save) continue; const under = x.letters.top - save.bottom, side = Math.max(save.left - x.letters.right, x.letters.left - save.right), from = r.card ?? r.labels[0]?.box.left;
+      if (width === 390) {
+        if (under < -0.6 || under > 40) no("the line doesn't stand right under the panel's Save", { line: x.letters, save }); if (r.beside.length) no("the line has no row of its own", r.beside);
+        if (!(Math.abs(x.letters.left - from) <= 1.5)) no("the line doesn't begin at the left edge of the card", [x.letters.left, from]);
+      } else if (side < 0 || side > 40 || Math.abs(mid(x.letters) - mid(save)) > 4) no("the line doesn't stand beside the panel's Save on one height", { line: x.letters, save });
     }
   }
   return out;
@@ -176,24 +209,64 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
       await photo("q-unsaved"); if (w.writes.some(x => /connectors/.test(x.path))) wrong.push("written before Save");
       const check = () => headFaults("unsaved, Event plan", "Unsaved changes", width, { was: was["Event plan"] });
       await plant("Q1", `${width}: Save over the labels`, "[data-t229-q=save] { position: fixed !important; left: 14px !important; top: 90px !important; transition: none !important }", check);
-      await plant("Q1", `${width}: a label cut`, "[data-t229-q=label] { width: 40px !important; min-width: 0 !important; flex: 0 0 40px !important; overflow: hidden !important; white-space: nowrap !important; transition: none !important }", check); });
+      await plant("Q1", `${width}: a label cut`, "[data-t229-q=label] { width: 40px !important; min-width: 0 !important; flex: 0 0 40px !important; overflow: hidden !important; white-space: nowrap !important; transition: none !important }", check);
+      const at = (await readHead("Unsaved changes")).words.at(-1).letters;
+      await plant("Q1", `${width}: a + over Unsaved changes`, `#t229-thing { position: fixed; z-index: 99; left: ${at.left + 20}px; top: ${at.top}px }`, async () => (await check()).filter(x => /one thing over another.*Unsaved changes and \+/.test(x)), "+"); });
     end(`T229 Q1 ${width}`);
   });
 
-  it(`T229 Q2 ${width}: Data's head after a refused Save, a short reason and a long one`, T, async () => {
+  it(`T229 Q2 ${width}: Data after a refused Save, a short reason and a long one: one line, no word of the server`, T, async () => {
     wrong = [];
-    await step("refused", async () => { await unsavedData(width); await tabOf("Event plan"); let reason = "";
+    await step("refused", async () => { const was = await unsavedData(width); await tabOf("Event plan"); let reason = ""; const before = wordsOf(await pageText());
       const it = await answers({ ask: (path: string, init: any) => w.kit.ask(path, init) } as any, Object.assign(w.page, { sent: [] }) as any, (method: string, path: string) => method === "PUT" && /connectors/.test(path),
         () => Response.json({ error: reason, issues: [{ path: "plan[0].cells[0].fields", code: "invalid", message: reason }] }, { status: 400 }));
       for (const size of ["short", "long"] as const) await step(size, async () => { reason = REASON[size]; it.way = "refused"; const n = it.asked.length;
         await w.page.locator("[data-l11-save]:visible").first().click({ timeout: 5000 }); if (!await until(w.page, () => it.asked.length > n && it.asked.at(-1)!.status === 400, Boolean, 8000)) throw new Error("Save asked nothing; " + N(it.asked.map(a => [a.path, a.status])));
-        await until(w.page, async () => (await readHead(reason)).words.length, Boolean, 4000); await w.page.mouse.move(3, w.page.viewportSize()!.height - 3); await w.page.waitForTimeout(350); await settle(w.page);
-        const check = () => headFaults(`refused, ${size}`, reason, width, { red: true }); wrong.push(...await headFaults(`refused, ${size}`, reason, width, { red: true, log: true })); await photo(`q-refused-${size}`);
-        if (size === "long") {
-          await plant("Q2", `${width}: the reason cut`, "[data-t229-q=said] { display: block !important; width: 90px !important; max-width: 90px !important; overflow: hidden !important; white-space: nowrap !important; transition: none !important }", check);
-          if (width === 390) await plant("Q2", `${width}: the reason 30 px to the right`, "[data-t229-q=said] { position: relative !important; left: 30px !important }", check);
+        await until(w.page, async () => (await readHead(LINE)).words.length, Boolean, 4000); await w.page.mouse.move(3, w.page.viewportSize()!.height - 3); await w.page.waitForTimeout(350); await settle(w.page);
+        const check = async (log = false) => { const out = await headFaults(`refused, ${size}`, LINE, width, { was: was["Event plan"], line: true, log }), text = await pageText(), now = wordsOf(text);
+          const told = [...wordsOf(`${reason} cells invalid`)].filter(x => now.has(x) && !before.has(x)); if (told.length || text.includes(reason.toLowerCase())) out.push(`refused, ${size}: words of the server's reason stand on the page; saw ${N(told)}`); return out; };
+        wrong.push(...await check(true)); await photo(`q-refused-${size}`); // the long refusal is the answer to a second press of the same Save
+        if (!/pine two/.test(await pageText())) wrong.push(`${size}: the name typed before Save is gone`); if (!await w.page.locator("[data-l11-save]:visible").first().isEnabled()) wrong.push(`${size}: no second Save is possible`);
+        if (size === "long") { const only = (re: RegExp) => async () => (await check()).filter(x => re.test(x)), at = (await readHead(LINE)).words[0]?.letters ?? { left: 0, right: 0 };
+          await plant("Q2", `${width}: the line cut`, "[data-t229-q=said] { display: block !important; width: 90px !important; max-width: 90px !important; overflow: hidden !important; white-space: nowrap !important; transition: none !important }", only(/isn't whole/));
+          await plant("Q2", `${width}: the line 30 px off the window`, `[data-t229-q=said] { position: relative !important; left: ${width === 390 ? -30 - at.left : width + 30 - at.right}px !important; transition: none !important }`, only(/isn't whole/));
+          await plant("Q2", `${width}: a word of the server shown`, "#t229-thing { position: fixed; z-index: 99; left: 40px; top: 300px }", only(/words of the server/), "transaction");
         } }); });
     end(`T229 Q2 ${width}`);
+  });
+
+  it(`T229 Q4 ${width}: Data's head with a setting of Look unsaved, then Save settings refused there, short and long`, T, async () => {
+    wrong = [];
+    await step("head", async () => { w = await conn.startWorld(width, { have: ["Pine"] }) as any; noteWindows(w.page); await conn.enter(w as any); const p = w.page, dark = p.locator('[data-insp-control="theme-popups/pop-up-frame/backdrop-darkness"] input').first(), log = (what: string, saw: unknown) => process.stdout.write(`Q4 ${width} ${what} ${N(saw)}\n`);
+      const go = (sel: string) => p.locator(`${sel}:visible`).first().click({ timeout: 2000 });
+      for (let i = 0; i < 10 && !await dark.isVisible(); i++) { await openPlace(p, "templates", { timeout: 2000 }).then(() => go("[data-template-view=settings]")).then(() => go("[data-insp-screen=theme-popups]")).catch(() => {}); await p.waitForTimeout(250); }
+      if (!await dark.isVisible()) throw new Error("no way to the setting Backdrop darkness under Look; the page reads: " + (await pageText()).slice(0, 500));
+      const old = await dark.inputValue(); await dark.click(); await p.keyboard.press("ControlOrMeta+a"); await p.keyboard.type(old === "40" ? "60" : "40", { delay: 15 }); await p.keyboard.press("Tab"); await settle(p);
+      const save = p.locator("[data-insp-host-save]:visible").first(); if (!await until(p, () => save.isVisible(), Boolean, 4000)) throw new Error("no Save settings after the change; the page reads: " + (await pageText()).slice(0, 500));
+      const asks = p.locator("dialog[open], [role=dialog]:visible, [role=alertdialog]:visible"), went = await openPlace(p, "dyn-connectors", { timeout: 4000 }).then(() => "", e => (e as Error).message.slice(0, 200)); await p.waitForTimeout(400);
+      if (await asks.count()) { const ask = asks.last(), all = (await ask.getByRole("button").allInnerTexts()).map(x => x.trim()), yes = all.find(x => /keep|stay|leave|go|open|continue|yes/i.test(x) && !/discard|cancel|delete/i.test(x)); log("a question on the way to Data", [await ask.innerText(), all, yes]); if (!yes) throw new Error("a question with no answer that keeps the change: " + N(all)); await ask.getByRole("button", { name: yes, exact: true }).click(); await p.waitForTimeout(400); }
+      else log("no question of the page on the way to Data; the browser's", w.asked); await p.mouse.move(3, p.viewportSize()!.height - 3); await settle(p);
+      if (!await until(p, () => save.isVisible(), Boolean, 4000)) throw new Error("Save settings doesn't stand in Data; " + went + "; the page reads: " + (await pageText()).slice(0, 500));
+      /** Everything of the head inside the window from top to foot, Save settings beside or under the labels. */
+      const inHead = async (key: string, said: string) => { const h = await readHead(said), out: string[] = [], mid = (x: any) => (x.box.top + x.box.bottom) / 2, near = h.saves.filter((x: any) => h.labels[0] && Math.abs(mid(x) - mid(h.labels[0])) < 60);
+        if (!near.length) out.push(`${key}: no Save settings in Data's head; saw ${N([h.saves, h.told])}`); for (const x of [...h.labels, ...near, ...h.words]) if (x.box.top < -0.6 || x.box.bottom > h.high + 0.6) out.push(`${key}: “${x.says}” is above or below the window; saw ${N(x.box)}`); return { h, near, out }; };
+      const first = await readHead("Unsaved changes"), message = first.words.some((x: any) => x.letters.right > x.letters.left) ? "Unsaved changes" : first.told.find((x: string) => /unsaved|not saved/i.test(x)) ?? ""; log("the message in the head", [message, first.told]);
+      if (!message) wrong.push("no message of an unsaved change in Data; saw " + N(first.told)); const calm = () => headFaults("head, unsaved", message || "Unsaved changes", width);
+      wrong.push(...await headFaults("head, unsaved", message || "Unsaved changes", width, { log: true }), ...(await inHead("head, unsaved", message || "Unsaved changes")).out); await photo("q-head-unsaved");
+      await plant("Q4", `${width}: Save settings over the labels`, "[data-t229-q=save] { position: fixed !important; left: 14px !important; top: 90px !important; transition: none !important }", calm);
+      let reason = ""; const before = new Set<string>(first.reds), it = await answers({ ask: (path: string, init: any) => w.kit.ask(path, init) } as any, Object.assign(p, { sent: [] }) as any, (method: string, path: string) => /^(PUT|PATCH|POST)$/.test(method) && !/preview|\/plan\b|check|double-count|compare|test-link/.test(path),
+        () => Response.json({ error: reason, issues: [{ path: "theme", code: "invalid", message: reason }] }, { status: 400 }));
+      for (const size of ["short", "long"] as const) await step(size, async () => { reason = REASON[size]; const n = it.asked.length; it.way = "refused"; await save.click({ timeout: 5000 });
+        if (!await until(p, () => it.asked.slice(n).some(a => a.status === 400), Boolean, 8000)) throw new Error("Save settings was not refused; " + N(it.asked.map(a => [a.path, a.way, a.status]))); await p.mouse.move(3, p.viewportSize()!.height - 3); await p.waitForTimeout(500); await settle(p);
+        const find = async () => { const h = await readHead("Unsaved changes"); return h.reds.filter((x: string) => !before.has(x))[0] ?? h.told.find((x: string) => /could not|not saved/i.test(x)) ?? ""; }, said = await until(p, find, Boolean, 4000); log(`${size}, the line that is there`, [said, it.asked.map(a => [a.path, a.status])]); await photo(`q-head-refused-${size}`);
+        if (!said) throw new Error("no red line after the refusal; the page reads: " + (await pageText()).slice(0, 500));
+        const check = async (log = false) => { const out = await headFaults(`head, refused, ${size}`, said, width, { red: true, log }), { h, near, out: more } = await inHead(`head, refused, ${size}`, said); out.push(...more); if (h.covered.length) out.push(`head, refused, ${size}: something lies over the words; saw ${N(h.covered)}`);
+          if (width === 1280) for (const x of h.words) { const l = x.letters, under = h.labels.length && l.top >= Math.max(...h.labels.map((y: any) => y.box.bottom)) - 0.6, beside = near.some((y: any) => Math.min(l.bottom, y.box.bottom) - Math.max(l.top, y.box.top) > 1 && (l.right <= y.box.left + 0.6 || l.left >= y.box.right - 0.6)); if (!under && !beside) out.push(`head, refused, ${size}: the words stand neither beside Save settings nor under the labels; saw ${N([l, near.map((y: any) => y.box)])}`); } return out; };
+        wrong.push(...await check(true));
+        if (size === "long") { const only = async () => (await check()).filter(x => /isn't whole/.test(x)), at = (await readHead(said)).words[0]?.letters ?? { right: 0 };
+          await plant("Q4", `${width}: the words cut`, "[data-t229-q=said] { display: block !important; width: 60px !important; min-width: 0 !important; max-width: 60px !important; overflow: hidden !important; white-space: nowrap !important; transition: none !important }", only);
+          await plant("Q4", `${width}: the words 30 px off the window`, `[data-t229-q=said] { position: relative !important; left: ${width + 30 - at.right}px !important; transition: none !important }`, only); } }); });
+    end(`T229 Q4 ${width}`);
   });
 
   for (const status of STATUS) it(`T229 P1 ${width} ${status}: the name takes the free width, four names, with and without the dot`, T, async () => {
