@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 import type { Tab } from "./helpers/t39-stage";
 import { AUCTION, LONG, answers, check, here, inWindow, lineCount, look, nameBox, notWhole, picture, planted, settle, short, until, withEvidence, world, type Here, type Page, type World } from "./helpers/dyn-t249";
-import { CARET, LINES, addCondition, cameIn, draft, lineFaults, listFaults, newButton, newRule, note, postFaults, posts, priorityBox, rest, tell, view, windowFaults, type View } from "./helpers/dyn-t257";
+import { CARET, LINES, addCondition, cameIn, draft, lineFaults, list, listFaults, newButton, newRule, note, postFaults, posts, priorityBox, rest, tell, view, windowFaults, type View } from "./helpers/dyn-t257";
 
 const N = JSON.stringify, DRAFT = "My draft";
 type Held = Awaited<ReturnType<typeof answers>>;
@@ -65,8 +65,8 @@ async function row1(key: Key, width: number) {
       faults.push(...await listFaults(p, want, "at the end", Object.values(want).reduce((x, y) => x + y)));
       const end = await view(p, before);
       if (refused) faults.push(...await lineFaults(p, before)); else if (end.outside.length) faults.push(`red lines though nothing was refused: ${N(end.outside)}`);
-      const names = (await p.locator("[data-frr-row]:visible").allInnerTexts()).map(t => t.trim().split(/\s*[\n\t]\s*/)[0]);
-      tell(`T257 | row 1 place ${key} (${second}) | ${width} | window after the answer: ${now.open ? `"${now.title}", name "${now.name}", caret ${now.caret}, came in: ${N(cameIn(now, was))}` : "none"} | list: ${names.join(", ")} | requests: ${asked(h)} | stored: ${stored(w)} | red lines: ` +
+      const names = Object.entries(await list(p, Object.keys(want))).map(([n, k]) => `${n} x${k}`);
+      tell(`T257 | row 1 place ${key} (${second}) | ${width} | window after the answer: ${now.open ? `"${now.title}", name "${now.name}", caret ${now.caret}, came in: ${N(cameIn(now, was))}` : "none"} | list: ${names.join(", ")}, ${end.rows} rows | requests: ${asked(h)} | stored: ${stored(w)} | red lines: ` +
         `after the answer ${N(now.outside)}, at the end ${N(end.outside)} | ${faults.length ? "WRONG: " + faults.join("; ") : "ok"}`);
       expect(faults, `T257.1 row 1 place ${key} at ${width}`).toEqual([]);
     });
