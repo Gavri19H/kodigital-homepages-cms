@@ -1147,7 +1147,7 @@ ${inline ? String.raw`      copyTable.hidden = !rows.length;
             copyMessage('The source plan changed. Choose the saved funnel again to review its cells.', true);
             return;
           }
-          additions = result.plan;
+          additions = result.plan.map(function (row) { return Object.assign({}, row, { cells: row.cells.map(function (c) { return Object.assign({}, c, c.rules.screens ? { rules: Object.assign({}, c.rules, { screens: [target.screens[0].id] }) } : {}); }) }); });
           apply.disabled = false;
           ${inline ? String.raw`copyMessage(rows.length + (rows.length === 1 ? ' event' : ' events') + ' will be added.');` : String.raw`copyMessage(cellCount(rows.length) + ' will be added to this funnel.');`}
         }).catch(function (error) {
