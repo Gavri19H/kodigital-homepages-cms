@@ -498,7 +498,7 @@ export const ROWS_EDIT = String.raw`
     element(parent, 'div', 'l11-wide l11-calls').appendChild(table);
   }
 
-  // The key of the app belongs to a product offer. The offers of this funnel come from the page that also stands alone.
+  // The key of the app belongs to a product offer, the Checkout's own first. The offers of this funnel come from the page that also stands alone.
   function readOffer(product) {
     var quote = document.getElementById('lg-quote-editor');
     var params = new URLSearchParams({ quote_id: panel.getAttribute('data-quote-public-id'), tab: 'App account', panel: '1' });
@@ -847,7 +847,7 @@ export const ROWS_EDIT = String.raw`
     if (!removed || discards.has(id)) return;
     confirmStep({
       title: 'Remove \u201c' + removed.name + '\u201d?',
-      body: 'Its event plan entries go too. It stops with the next Save.',
+      body: 'Its event plan entries go with the next Save.',
       confirm: 'Remove', cancel: 'Cancel'
     }).then(function (yes) {
       if (!yes || !area.connectors.some(function (item) { return item.id === id; })) return;
