@@ -472,13 +472,23 @@ for (const width of widths) describe(width + "px", () => {
   for(const destination of ["Button Wait","Button Content"] as const)
     caseOf("T115.2 row 11 late Title refusal while editing "+destination,async()=>
       lateRefusal(await timingTitle(width,"edit"),destination))
-  for(const view of ["Answers table","Answer toast"] as const)
-    caseOf("T115.2 row 11 late successful Choice Wait keeps "+view,async()=>nestedTiming(width,view))
+  for(const view of ["Answers table","Answer toast"] as const){
+    caseOf("T115.2 row 11 late successful Choice Wait keeps "+view,async()=>nestedTiming(width,view,true))
+    caseOf("T115.2 row 11 late successful Choice Wait keeps focus before typing in "+view,async()=>nestedTiming(width,view,false))
+  }
   caseOf("T115.2 row 11 restore stored Wait while writes still fail",async()=>{
     const p=await timingTitle(width,"stored")
     await jumpToTiming(p)
     await timingDevice(p,false)
-    await restoreWait(p)
+    await restoreWait(p,"1.9")
+  })
+  caseOf("T115.2 row 11 restore displayed zero Wait over inactive 0.9s delay while writes still fail",async()=>{
+    const p=await timingTitle(width,"show")
+    const title=stored(p).content.components[1]
+    same([title.props.dyn.motion.delay_s,title.look.headline["motion.in.start"]],[.9,"show"],"inactive stored delay")
+    await jumpToTiming(p)
+    await timingDevice(p,false)
+    await restoreWait(p,"0")
   })
   caseOf("T115.3 row 9 restore stored Corners while writes still fail",async()=>restoreCorners(await live(width)))
   for(const kind of ["Style","Timing"] as const)
@@ -782,12 +792,16 @@ for (const width of widths) describe(width + "px", () => {
       },()=>fit(page,panel))
     })
     if(screen==="panel-style") caseOf("T115.2 row 1 closed fold height and padding",async()=>{
+      await awaitLooks(page)
       const more=visible(area(page),"details:not([open])>summary,[data-look-tab-toggle][aria-expanded=false],button[data-insp-fold][aria-expanded=false]")
         .filter({hasText:exact("More")}).last()
       await proveFault(page,"Look","increase closed fold padding","closed fold height",more,e=>{
-        const old=e.style.cssText
-        e.style.setProperty("min-height","42px","important")
-        return ()=>{e.style.cssText=old}
+        // Match readSize's line-to-line box, including the native details frame.
+        const fold=e.tagName==="SUMMARY" ? e.parentElement : e
+        const old=fold.style.cssText
+        fold.style.setProperty("padding-block","14px","important")
+        fold.style.setProperty("min-height","45px","important")
+        return ()=>{fold.style.cssText=old}
       },async()=>same((await area(page).evaluate(readSize)).folds,[],"Look closed fold height"))
     })
     if(screen==="panel-style") caseOf("T115.4 row 1 closed Card includes all of More",async()=>{
@@ -1360,7 +1374,7 @@ async function checkCard(p: Studio, corner: string, border: string, inherited: b
     await oneValue(p, label, val)
     const row = await reveal(p, label)
     const dots = await visible(row, '[data-here-dot],[title="Different here"],[aria-label="Changed"]').count()
-    const reset = await row.getByRole("button", { name: /Reset/i }).count()
+    const reset = await row.getByRole("button", { name: /Reset/i }).filter({visible:true}).count()
     same([dots, reset], own ? [1, 1] : [0, 0], label + " dot and Reset")
     if (!own) {
       const colour = await visible(row, editable + ",select").first().evaluate((e: any) =>
@@ -1834,10 +1848,12 @@ async function pressedDesktop(device:Locator){
   same(state,["true","rgb(234, 240, 246)",navy,navy,navy,navy,navy],"Look pressed Desktop colours")
 }
 
-async function nestedTiming(width:Width,view:"Answers table"|"Answer toast"){
+async function nestedTiming(width:Width,view:"Answers table"|"Answer toast",edit:boolean){
   const place=await makeLive(false),id=idOf(view)
   const content=structuredClone(sample.screens.find(x=>x.entry===id)!.section.content_json as Obj)
   const choice=content.components[1],qid=choice.question_id
+  // The legacy path never asks the look planner to settle a Wait change.
+  choice.look={answer_card:{"motion.in.type":"fade","motion.in.delay_ms":200}}
   const props=choice.props ??= {}
   props.dyn={...props.dyn,motion:{enter:"fade",start:"delay",delay_s:.2}}
   s.db.prepare("UPDATE leadgen_sections SET content_json=? WHERE public_id=?").run(JSON.stringify(content),place.sec)
@@ -1853,6 +1869,7 @@ async function nestedTiming(width:Width,view:"Answers table"|"Answer toast"){
     return wait
   }
   const wait=await timing()
+  same(await wait.inputValue(),"0.2","initial Choice Wait")
   const held=await holdChange(p,qid,"motion.in.delay_ms")
   try{
     await wait.fill("1.6")
@@ -1863,23 +1880,45 @@ async function nestedTiming(width:Width,view:"Answers table"|"Answer toast"){
     const field=visible(nested,view==="Answers table" ? '[data-choice-field="label"]' : 'textarea[data-l2="after-message"]').first()
     const back=button(area(p),/^‹?\s*Back\b/i)
     await field.click()
-    const original=(await field.elementHandle())!,letters=await field.inputValue()
+    const original=(await field.elementHandle())!
+    const before=await field.inputValue()
+    const letters=edit ? (view==="Answers table" ? "Morning answer" : "Morning message") : before
+    if(edit){
+      check(letters!==before,"nested edit needs new letters",before)
+      await field.selectText()
+      await p.keyboard.insertText(letters)
+    }
     const measure=async()=>{
       const state=await original.evaluate((el:any)=>[el.isConnected,el===el.ownerDocument.activeElement,el.value])
       same([...state,await nested.isVisible(),await back.isVisible()],[true,true,letters,true,true],"Controls nested focus "+view)
     }
     await measure()
     await held.finish()
-    await proveFault(p,"Controls","lose Back after Choice reply in "+view,"nested focus "+view,back,hideProbe,measure)
-    await field.press("Tab")
-    await expect.poll(()=>area(p).evaluate((e:any)=>e.ownerDocument.defaultView.__LG_INSPECTOR__.studio.waiting().length)).toBe(0)
-    await idlePaint(p)
-    same([await nested.isVisible(),await back.isVisible(),await field.inputValue()],[true,true,letters],"nested view after blur")
+    await proveFault(p,"Controls","lose Back after Choice reply "+(edit ? "with edits in " : "in ")+view,"nested focus "+view,back,hideProbe,measure)
+    const settled=()=>expect.poll(()=>area(p).evaluate((e:any)=>e.ownerDocument.defaultView.__LG_INSPECTOR__.studio.waiting().length)).toBe(0)
+    if(!edit){
+      await field.press("Tab")
+      await settled()
+      await idlePaint(p)
+      same([await nested.isVisible(),await back.isVisible(),await field.inputValue()],[true,true,letters],"nested view after blur")
+    }
+    // In the typed case Back itself commits the focused field.
     await back.click()
+    await settled()
     same((await question(p))[0],qid,"Back to same Choice after settlement")
     noSaves(p)
     await saveReload(p)
+    const saved=stored(p).content.components.find((node:Obj)=>node.question_id===qid)
+    same(view==="Answers table" ? saved.choices[0].label : saved.props.dyn.after_answer.messages[choice.choices[0].value].text,
+      letters,"stored nested edit in "+view)
     same(await (await timing()).inputValue(),"1.6","Choice Wait persisted after "+view)
+    if(!edit)return
+    await selectPart(p,view,"Content")
+    await proveFault(p,"Controls","lose typed letters on reload in "+view,"reloaded letters "+view,field,e=>{
+      const value=e.value
+      e.value=value.slice(0,-1)
+      return ()=>{e.value=value}
+    },async()=>same(await field.inputValue(),letters,"Controls reloaded letters "+view))
   }finally{held.release()}
 }
 
@@ -2061,19 +2100,19 @@ async function timingChecks(p:Studio){
   await selectPart(p,"Title","Animation")
   await jumpToTiming(p)
   same(await (await titleControls(p)).wait.inputValue(),"1.9","Checks retry stored")
-  await restoreWait(p)
+  await restoreWait(p,"1.9")
 }
-async function restoreWait(p:Studio){
+async function restoreWait(p:Studio,displayed:"1.9"|"0"){
   const count=timingCount(p)
   const restored=(await titleControls(p)).wait
-  same(await restored.inputValue(),"1.9","stored Wait before refusal")
+  same(await restored.inputValue(),displayed,"displayed Wait before refusal")
   await count(0)
   const sent=await refuseChanges(p)
   await restored.fill("2.1")
   await titleLine(p).locator("[data-timing-alert]").waitFor()
   await count(1)
-  same(sent.length,1,"one refused Wait change")
-  await restored.fill("1.9")
+  same([sent.length,sent[0]?.["motion.in.delay_ms"]],[1,2100],"one refused Wait change")
+  await restored.fill(displayed)
   await idlePaint(p)
   await proveFault(p,"Controls","retain restored Wait refusal","restored Wait state",titleLine(p),e=>{
     const n=e.ownerDocument.createElement("div")
@@ -2081,13 +2120,13 @@ async function restoreWait(p:Studio){
     return ()=>n.remove()
   },async()=>same([sent.length,await restored.inputValue(),/Not changed\. Try again\.|Retry/.test(await titleLine(p).innerText()),
     await area(p).evaluate((e:any)=>e.ownerDocument.defaultView.__LG_INSPECTOR__.studio.waiting().length)],
-    [1,"1.9",false,0],"Controls restored Wait state"))
+    [1,displayed,false,0],"Controls restored Wait state"))
   await count(0)
   await unrelatedSave(p,sent)
   await count(0)
   await selectPart(p,"Title","Animation")
   await jumpToTiming(p)
-  same(await (await titleControls(p)).wait.inputValue(),"1.9","stored Wait after unrelated save")
+  same(await (await titleControls(p)).wait.inputValue(),displayed,"displayed Wait after unrelated save")
 }
 async function longTimeline(width:Width){
   const place=await makeLive(false),prefix="A very long description shared by both of these timeline entries "
@@ -2234,14 +2273,18 @@ async function refusedStartLine(p:Studio,row:Locator){
     const line=await row.evaluate((e:any)=>{
       const doc=e.ownerDocument,nodes=doc.createTreeWalker(e,4),range=doc.createRange()
       const words:Record<string,any>={}
+      const painted=(el:any)=>el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) &&
+        el.getBoundingClientRect().width>0 && el.getBoundingClientRect().height>0
       for(let n;(n=nodes.nextNode());){
         const name=n.data.trim()
         if(!/^(Title starts|Reset|Retry|Not changed\. Try again\.)$/.test(name))continue
         range.selectNodeContents(n)
         const r=range.getBoundingClientRect()
-        if(r.width && !words[name])words[name]=r
+        const button=n.parentElement.closest("button")
+        if(button && !painted(button))continue
+        if(r.width && r.height && !words[name])words[name]=r
       }
-      const box=(s:string)=>[...e.querySelectorAll(s)].find(x=>x.checkVisibility())?.getBoundingClientRect()
+      const box=(s:string)=>[...e.querySelectorAll(s)].find(painted)?.getBoundingClientRect()
       const mark=box("[data-here-dot]"),desktop=box("[data-timing-desktop]"),list=box("select[data-timing-starts],[data-timing-starts] select")
       const name=words["Title starts"],reset=words.Reset,note=words["Not changed. Try again."],retry=words.Retry
       const wait=box("[data-timing-wait] input,input[data-timing-wait]")
@@ -2847,7 +2890,8 @@ const several = ["Show %|Tick", "Hours|Minutes|Seconds", "Plans|Order summary|Pa
 const extraOptions = {multi:several,boxSelector:colourSelector,textInput:hexInput}
 function readExtras(root:any, {multi,boxSelector,textInput}:typeof extraOptions) {
     const css = (e:any, pseudo?:string) => e.ownerDocument.defaultView.getComputedStyle(e,pseudo)
-    const visible = (e:any) => e.checkVisibility({checkOpacity:true}) && e.getBoundingClientRect().width > 1
+    const visible = (e:any) => e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) &&
+      e.getBoundingClientRect().width>1 && e.getBoundingClientRect().height>1
     const all = (sel:string) => [...root.querySelectorAll(sel)].filter(visible)
     const errors = {switch:[] as unknown[], choices:[] as unknown[], colour:[] as unknown[], folds:[] as unknown[]}
     const sw = '[role=switch],input[type=checkbox]'
@@ -3319,7 +3363,7 @@ function makeReader(o:ReturnType<typeof walkOptions>,judge:Judge) {
   const win=globalThis as any, doc=win.document
   const root=()=>doc.querySelector(o.panel)
   const all=(parent:any,selector:string)=>[...parent.querySelectorAll(selector)].filter(e=>
-    e.checkVisibility({checkVisibilityCSS:true}) && e.getBoundingClientRect().height>0)
+    e.checkVisibility({checkVisibilityCSS:true,checkOpacity:true}) && e.getBoundingClientRect().height>0 && e.getBoundingClientRect().width>0)
   const tabs=()=>all(root(),o.tabBtn)
   const paint=()=>new Promise<void>(resolve=>win.requestAnimationFrame(()=>resolve()))
   const ready=async(description:string,test:()=>boolean)=>{
@@ -3840,7 +3884,8 @@ async function rings(p:Page,root:string):Promise<design.Finding[]> {
 }
 function readRings(host:any,fields:string,sampled=new Set<string>()) {
     const doc=host.ownerDocument, win=doc.defaultView, css=(e:any)=>win.getComputedStyle(e)
-    const shown=(e:any)=>e.checkVisibility({checkVisibilityCSS:true,checkOpacity:true}) && e.getBoundingClientRect().width>1
+    const shown=(e:any)=>e.checkVisibility({checkVisibilityCSS:true,checkOpacity:true}) &&
+      e.getBoundingClientRect().width>1 && e.getBoundingClientRect().height>1
     const out:design.Finding[]=[], held=new Map<any,number>()
     const keep=(e:any)=>{ if (!held.has(e)) held.set(e,e.scrollTop) }
     const targets=[...host.querySelectorAll(fields+",select,[role=combobox],button")].filter(e=>{
@@ -3911,7 +3956,8 @@ function readRings(host:any,fields:string,sampled=new Set<string>()) {
         }
       }
       for(const n of words) {
-        if(target.contains(n)) continue
+        const button=n.parentElement?.closest("button")
+        if(target.contains(n) || button && !shown(button)) continue
         range.selectNodeContents(n)
         const q=range.getBoundingClientRect()
         if(q.right>l+.5 && q.left<right-.5 && q.bottom>t+.5 && q.top<b-.5 &&
@@ -4044,7 +4090,7 @@ function readText(host:any,messages:string) {
     }
     for(const desktop of host.querySelectorAll("[data-look-desktop],[data-timing-desktop]")){
       if(!painted(desktop))continue
-      const row=desktop.closest("[data-look-key],[data-part-start]") || desktop.parentElement
+      const row=desktop.closest("[data-look-key],[data-look-preset],[data-part-start]") || desktop.parentElement
       const top=[...row.querySelectorAll(":scope > button,:scope > [data-part-caption],:scope > span:first-child")].filter(x=>painted(x) && !x.matches("[data-look-input],[data-look-control]"))
       if(top.includes(desktop) && top.some(x=>Math.max(x.getBoundingClientRect().bottom,desktop.getBoundingClientRect().bottom)-
           Math.min(x.getBoundingClientRect().top,desktop.getBoundingClientRect().top)>20.5))
@@ -4065,11 +4111,12 @@ function readText(host:any,messages:string) {
         out.push({rule:"Look",says:what+" gap "+JSON.stringify({gap,want,
           first:a.dataset.inspControl || a.ariaLabel || a.innerText.slice(0,40),second:b.dataset.inspControl || b.ariaLabel || b.innerText.slice(0,40)})})
     }
-    const wordBoxes=".form-help,.hint,.form-hint,[data-design=hint],[role=alert],output,[data-insp-lock],[data-l1-box-chips],[data-l1-chip],[aria-label='Inserted variables']"
+    const wordBoxes="[data-l1-preview-for],.form-help,.hint,.form-hint,[data-design=hint],[role=alert],output,[data-insp-lock],[data-l1-box-chips],[data-l1-chip],[aria-label='Inserted variables']"
     // Split the interval at visible text or controls between the endpoints.
-    function vertical(what:string,a:any,b:any){
+    function vertical(what:string,a:any,b:any,stackedRows=false){
+      if(!active(a) || !active(b))return
       const first=a.getBoundingClientRect(),last=b.getBoundingClientRect()
-      if(first.left>=last.right || last.left>=first.right)return
+      if(!stackedRows && (first.left>=last.right || last.left>=first.right))return
       let below=first.bottom,prior=a
       if(last.top-below>16){
         let root=a.parentElement
@@ -4087,9 +4134,14 @@ function readText(host:any,messages:string) {
           }
           for(let n;(n=walk.nextNode());){
             const el=n.parentElement
-            if(!n.data.trim() || a.contains(el) || b.contains(el) || el.closest(control+","+menu+","+wordBoxes) || !visibleText(el))continue
+            if(!n.data.trim() || a.contains(el) || b.contains(el) || el.closest(control+","+menu+",script,style,option") || !visibleText(el))continue
+            // A hint can be unboxed text, including a display:contents label.
+            // Its line is still painted even when the wrapper has no rectangle.
+            let owner=el
+            while(owner && css(owner).display==="contents")owner=owner.parentElement
+            if(!owner || !active(owner))continue
             range.selectNodeContents(n)
-            collect(el,range.getBoundingClientRect())
+            collect(owner,range.getBoundingClientRect())
           }
         }
         for(const part of parts.sort((x,y)=>x.top-y.top || y.bottom-x.bottom)){
@@ -4104,9 +4156,20 @@ function readText(host:any,messages:string) {
     const item="li,[data-choice-row],[data-grid-question-row],[data-answer-row],[data-other-row],[role=listitem]"
     const control="input:not([type=hidden],[type=checkbox],[type=radio],[type=color]),textarea,select,button,[data-insp-form=joined],[role=radiogroup],[data-studio-colour],[data-look-control=colour]"
     const menu=".menu,.builder-pop,[role=menu],[role=listbox],.lg-choice-emoji-palette"
-    const isSwitchRow=(e:any)=>e.matches("[role=switch],input[type=checkbox]") ||
+    const hasLine=(e:any,side:"Top"|"Bottom")=>{
+      const s=css(e)
+      return parseFloat(s["border"+side+"Width"])>0 && !/^(?:transparent|rgba\(.*?, 0\))$/.test(s["border"+side+"Color"])
+    }
+    // Some switch settings put the separator on the label inside the row.
+    const divider=(row:any,side:"Top"|"Bottom")=>{
+      if(hasLine(row,side))return true
+      const edge=side==="Top" ? "top" : "bottom"
+      return [...row.querySelectorAll("label,[data-switch-row],[role=switch],.studio-row-between")].some(el=>
+        active(el) && hasLine(el,side) && el.getBoundingClientRect()[edge]===row.getBoundingClientRect()[edge])
+    }
+    const isSwitchRow=(e:any)=>e.matches("[role=switch],input[type=checkbox],[data-switch-row]") ||
       !!e.querySelector("[role=switch],input[type=checkbox]") &&
-      ![...e.querySelectorAll(control)].some(b=>painted(b) && !b.matches("[role=switch]"))
+      ![...e.querySelectorAll(control)].some(b=>painted(b) && !b.matches("[role=switch],[data-look-desktop],[data-look-reset]"))
     for(const title of host.querySelectorAll("[data-insp-entry]>.builder-group")){
       if(!painted(title))continue
       const chunks:any[]=[]
@@ -4195,6 +4258,9 @@ function readText(host:any,messages:string) {
       const fold=row.closest("details,[data-look-tab]")
       const title=fold?.querySelector("summary,[data-look-tab-label]")
       const rows=fold && [...fold.querySelectorAll(setting)].filter(r=>[...r.querySelectorAll(control)].some(active))
+      // The Highlight words picker and its table form one named editor.
+      if(row.matches('[data-insp-control$="/highlight-words/btns-1"]') &&
+          title && named(title) && clean(title.innerText)==="highlight words")continue
       if(title && rows?.[0]===row && named(title) &&
           (rows.length===1 || labels.some(l=>clean(l.textContent)===clean(title.innerText))))continue
       // Units can keep the legend on the enclosing fieldset when the
@@ -4298,11 +4364,15 @@ function readText(host:any,messages:string) {
     // Generic list and nested setting rows may live inside a table cell,
     // a reusable widget or an answer card.
     const last=new Map<any,any>()
+    // These actions follow the input in DOM order but sit in the caption
+    // above it. Their alignment is measured on the Desktop line above.
+    const inCaption=(el:any)=>el.matches("[data-look-desktop],[data-timing-desktop],[data-look-reset]") ||
+      el.matches("[data-look-key]>button,[data-look-preset]>button") && Number(css(el).order)<0
     for(const el of host.querySelectorAll([setting,item,control,"details[open]>summary"].join(","))){
       if(!active(el) || el.matches("[role=tab],[data-insp-tab-btn]"))continue
       const parent=el.parentElement
       const kind=el.matches(item) ? "list item" : el.matches(setting) ? "setting" : el.tagName==="SUMMARY" ? "fold" : "control"
-      if(kind==="control" && (!parent.closest(setting) ||
+      if(kind==="control" && (inCaption(el) || !parent.closest(setting) ||
           parent.closest("[data-insp-form=joined],[role=radiogroup],[data-studio-colour],[data-look-control=colour],[data-look-control=switch]")))continue
       const a=last.get(parent)
       last.set(parent,{el,kind})
@@ -4311,9 +4381,13 @@ function readText(host:any,messages:string) {
       const first=a.el,r=first.getBoundingClientRect(),q=el.getBoundingClientRect()
       // Skip pairs separated by an intervening label, toolbar, or group.
       let next=first.nextElementSibling
-      while(next && next!==el && !active(next) && ![...next.querySelectorAll(control)].some(active))next=next.nextElementSibling
+      while(next && next!==el && (inCaption(next) || !active(next) && ![...next.querySelectorAll(control)].some(active)))next=next.nextElementSibling
       if(next!==el)continue
       if(q.left<r.right && q.right>r.left){
+        // A shared divider separates consecutive rows. A plain pair of
+        // controls, overlapping rows or a missing divider still fails.
+        if(q.top===r.bottom && (kind==="list item" && a.kind===kind || isSwitchRow(first) && isSwitchRow(el)) &&
+            (divider(first,"Bottom") || divider(el,"Top")))continue
         const label=el.querySelector(":scope>.form-label")
         if(kind==="setting" && label && active(label) && (a.kind==="fold" ||
            parent.matches("[data-insp-tab],.lg-insp-group") && !isSwitchRow(first) && !isSwitchRow(el)))
@@ -4342,9 +4416,14 @@ function readText(host:any,messages:string) {
         }
         continue
       }
+      // A nested list may end inside a padded card. Its painted lower
+      // border, unlike empty padding on a wrapper, is itself a neighbour.
       const controls=[...entry.querySelectorAll(control+",summary,"+wordBoxes)].filter(active)
+      for(let frame=entry;frame && prior.contains(frame);frame=frame.parentElement){
+        if(active(frame) && hasLine(frame,"Bottom"))controls.push(frame)
+      }
       const bottom=controls.sort((a,b)=>b.getBoundingClientRect().bottom-a.getBoundingClientRect().bottom)[0] || entry
-      vertical("list action",bottom,b)
+      vertical("list action",bottom,b,true)
     }
     const prices=[...host.querySelectorAll("[data-l9-compare-at]")].filter(painted)
     for(const [i,price] of prices.entries()){
@@ -4522,10 +4601,13 @@ function readText(host:any,messages:string) {
       if(!boxes.length) continue
       const edges=controls.map(b=>b.getBoundingClientRect())
       const messageTools=buttons.filter(b=>item.contains(b) && /^(?:\{\+\}|Format)$/.test(b.innerText.trim()))
-      const previews=[...item.querySelectorAll("[data-l1-box-chips],[data-l1-chip],output")].filter(painted)
-      const bottom=Math.max(...[...boxes,...messageTools,...previews].map(e=>e.getBoundingClientRect().bottom))
+      // A grey preview may occupy a full row between the tools and
+      // reorder buttons. Check both gaps rather than spanning its text.
+      const last=[...boxes,...messageTools].sort((a,b)=>b.getBoundingClientRect().bottom-a.getBoundingClientRect().bottom)[0]
+      const bottom=last.getBoundingClientRect().bottom
+      for(const action of controls)vertical("step actions",last,action,true)
       if(controls.map(b=>b.innerText.trim()).join()!=="↑,↓,Remove" || edges.some((r,i)=>
-        !clear(r.top-bottom) || i && (!clear(r.left-edges[i-1].right) || Math.abs(r.top-edges[0].top)>1)))
+        i && (!clear(r.left-edges[i-1].right) || Math.abs(r.top-edges[0].top)>1)))
         out.push({rule:"Look",says:"step actions need one row 3–16px below, 3–16px apart "+JSON.stringify({bottom,edges})})
     }
     const inserts=(e:any)=>e.matches("[data-l1-value-button]") || /\{\s*\+\s*\}|insert (?:a )?value\b/i.test([e.innerText,e.title,e.ariaLabel].join(" "))
