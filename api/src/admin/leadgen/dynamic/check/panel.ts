@@ -241,7 +241,8 @@ export const checkPanelScript = `
         var text = rows.map(sentence).filter(function (text, i, all) { return all.indexOf(text) === i; }).join('\\n');
         // The same sentence is not written again: a screen reader would read it at every render.
         var written = !partNotice.hidden && partNotice.textContent === text;
-        partNotice.hidden = !rows.length;
+        if (rows.length && !window.lgOn) window.lgN = (window.lgN || 0) + 1; window.lgOn = rows.length > 0;
+        partNotice.hidden = !rows.length || window.lgN > 1;
         if (rows.length && !written) window.__studio.messages.panelNote(partNotice, { kind: 'warning', text: text });
       }
       function render() {
