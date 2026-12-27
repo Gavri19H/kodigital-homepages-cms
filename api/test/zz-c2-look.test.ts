@@ -1,3 +1,4 @@
+// @ts-nocheck
 // T80. The admin router and public worker share the same published quote.
 // Only the card company and the little tree are fixtures.
 import { waitForSectionSaved } from "./helpers/dyn-look-section-save";
@@ -279,7 +280,7 @@ it.each([390, 1280])("look %i", async (width) => {
       text: el?.textContent, look: s && [s.color, s.font, g!.backgroundColor, g!.boxShadow, g!.position], button: bs && [bs.color, bs.backgroundColor],
       box: b && [b.x, b.y, b.width, b.height].map(Math.round), frameTop: Math.round(frame.y), onTop: !!hit && el!.contains(hit),
       parent: el?.parentElement?.className, title: doc.querySelector("h1")?.textContent };
-  }))));
+  })));
   try {
     await lab.edit("Welcome"); await say("start");
     await lab.canvas.locator("h1").first().click();
