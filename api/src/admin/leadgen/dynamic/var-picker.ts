@@ -410,7 +410,7 @@ ${shortNames ? shortNameHelpers : ""}    function studioApi() {
       if (!active || !active.groups) return;
       var query = search.value.trim().toLowerCase();
       list.textContent = '';
-${v2 ? localTokens : ""}      active.groups.forEach(function (group) {
+${shortNames ? "      list.scrollTop = 0;\n" : ""}${v2 ? localTokens : ""}      active.groups.forEach(function (group) {
         if (group.group === 'This moment' && !active.button.closest('[data-l11-plan]')) return;
 ${shortNames ? `        var heading = ${heading};
 ` : ""}        var groupMatches = ${shortNames ? "heading" : "group.group"}.toLowerCase().indexOf(query) !== -1;
