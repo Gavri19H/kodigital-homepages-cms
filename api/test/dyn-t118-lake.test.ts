@@ -2422,11 +2422,16 @@ async function refusedPart(lake:Lake,name:keyof typeof refusedTile) {
   await picture(page,"add-parts-refused-"+({"Pop-up":"popup","Answer toast":"toast",blocked:"blocked","Exit offer":"exit"})[name]);
   const verify=async()=>{
     const rows=await reason.count()===1 ? await visibleRows(reason) : [];
-    check(rows.length && rows.map(r=>r.text).join(" ").replace(/\s+/g," ")===refusedTile[name] &&
-      rows.every(r=>!r.cut.length) &&
-      Math.max(...rows.map(r=>r.rect.top))<Math.min(...rows.map(r=>r.rect.bottom)) &&
+    // Each wrapped rectangle in visibleRows repeats the entire text node.
+    const text=name==="blocked" && rows.length ? await reason.innerText() : rows.map(r=>r.text).join(" ");
+    const fits=name==="blocked"
+      ? new Set(rows.map(r=>Math.round(r.rect.top))).size<=2
+      : Math.max(...rows.map(r=>r.rect.top))<Math.min(...rows.map(r=>r.rect.bottom));
+    check(rows.length && text.trim().replace(/\s+/g," ")===refusedTile[name] &&
+      rows.every(r=>!r.cut.length) && fits &&
       await reason.evaluate((e:any)=>e.checkVisibility({checkVisibilityCSS:true,checkOpacity:true})),
-      "Phone and computer expected one visible line",{name,expected:refusedTile[name],rows,add:await list.innerText()});
+      name==="blocked" ? "Phone and computer expected at most two whole lines" : "Phone and computer expected one visible line",
+      {name,expected:refusedTile[name],rows,add:await list.innerText()});
   };
   const issues:unknown[]=[];
   const words=async()=>{
@@ -2440,6 +2445,8 @@ async function refusedPart(lake:Lake,name:keyof typeof refusedTile) {
       "[data-lake-refusal]","generic-refusal",words).catch(e=>issues.push(String(e)));
     await challenge(lake,"Phone and computer","add-parts "+width+" "+name+" reason cut",
       "[data-lake-refusal]","position:relative;top:-3000px;transition:none",verify).catch(e=>issues.push(String(e)));
+    if (name==="blocked") await challenge(lake,"Phone and computer","add-parts "+width+" blocked refusal exceeds two lines",
+      "[data-lake-refusal]","display:block;max-width:104px;min-width:0;white-space:normal;transition:none",verify).catch(e=>issues.push(String(e)));
     await reason.evaluate((e:any)=>e.removeAttribute("data-lake-refusal"));
   } else await words().catch(e=>issues.push(String(e)));
   const after=await outline(page);
