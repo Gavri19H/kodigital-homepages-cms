@@ -71,6 +71,8 @@ export const progressPanelMarkupScript = (counterRows: string): string => String
     spot.setAttribute('data-el-spot', '');
     spot.removeAttribute('data-insp-swatch');
     Array.prototype.forEach.call(select.options, function (option) { if (names[option.value]) option.textContent = names[option.value]; });
+    // The value stays: reading and storing compare it.
+    if (labels) select.querySelector('option[data-insp-absent]').textContent = 'Theme: ' + names[labels];
   });
   function fold(words, ids, styles) {
     var rows = ids.map(field).filter(Boolean);

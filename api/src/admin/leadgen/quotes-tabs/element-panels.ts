@@ -221,7 +221,7 @@ function redirect(): string {
   ${fold("Size and place", bar("Corners", "redirect.corners", { theme: "Theme", square: "Square", rounded: "Rounded" }), bar("Headline size", "redirect.headline_size", SIZES), sw("Shadow", key("redirect.shadow")))}
   ${fold("Animation", pick("Style", key("redirect.animation"), frame.FRAME_REDIRECT_ANIMATION_LABELS), colour("Colour", "redirect.animation_role"), colour("Track", "redirect.track_role"),
     bar("Size", "redirect.animation_size", SIZES), sw("Show seconds", key("redirect.show_seconds")))}
-  ${fold("Animation only", words("Headline", "only_headline"), words("Message", "only_message"), words("Link text", "only_link"))}
+  ${fold("Animation texts", words("Headline", "only_headline"), words("Message", "only_message"), words("Link text", "only_link"))}
   <div class="lg-el-acts lg-tpl2-rd-actions"><button type="button" class="btn" data-rd-preview="banner" aria-pressed="false">Preview banner</button>
     <button type="button" class="btn" data-rd-preview="animation" aria-pressed="false">Preview animation</button></div>
   <div class="lg-el-acts"><button type="button" class="btn" id="lg-tpl-redirect-reset">Reset to defaults</button></div>

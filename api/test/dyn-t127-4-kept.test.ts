@@ -1,11 +1,12 @@
 // T127: what is typed is saved by ONE press on the top Save and stands there when the page opens again; what moved keeps its values.
 import { describe, expect, it } from "vitest";
-import { clean, dot, enter, find, go, inWorld, js, openFolds, openStep, pick, press, progressStyle, put, reads, save, says, scan, stored, until, type Control, type World } from "./helpers/dyn-t127-page";
+import { clean, dot, enter, find, go, inWorld, js, openFolds, openStep, openTab, pick, press, progressStyle, put, reads, save, says, scan, stored, until, type Control, type World } from "./helpers/dyn-t127-page";
 
 const T = { timeout: 150_000 };
 const BACK = ["Layout Back button", "Settings Page frame / Background"], GROUND = ["Layout Background", "Settings Page frame / Background"], PROGRESS = ["Layout Progress", "Settings Progress / Style"], BUTTONS = ["Layout Phone / URL", "Settings Page frame / Buttons"], FOOT = ["Layout Footer", "Settings Page frame / Footer"], LOGOS = ["Layout Brand logos", "Settings Page frame / Logos"], REDIRECT = ["Layout Redirect", "Settings Page frame / Redirect"];
 /** Where Settings holds more than Layout did, Settings is asked first. */
 const BUTTONS_FIRST = [...BUTTONS].reverse(), FOOT_FIRST = [...FOOT].reverse();
+const COLOURS = ["Brand", "Second brand", "Accent", "Success", "Error", "Page", "Card", "Soft fill", "Border", "Text", "Muted text", "Button", "Button text", "Second button"];
 const has = (w: World, value: string) => Object.entries(stored(w)).filter(([, v]) => v.includes(value)).map(([k]) => k);
 const label = (w: World) => find(w, BACK, /label/i, /text/), style = (w: World) => find(w, GROUND, /./, /choice|list/, /^Brand gradient$/);
 const underStart = async (w: World): Promise<Control> => { for (const p of PROGRESS) { await go(w, p); await openFolds(w.page); await openStep(w, "Start"); const c = (await scan(w.page)).find(c => c.kind === "switch" && c.name === "Details"); if (c) return c; } throw new Error("no switch Details in the progress"); };
@@ -83,5 +84,18 @@ describe("1280px", () => {
   it("T127.1 pair 3: a stored font the list doesn't offer is shown and stays when something else is saved", T, () => inWorld(1280, {}, async w => {
     const db = w.kit.database, r = db.prepare("SELECT frame_config_json AS f FROM leadgen_funnels WHERE public_id = ?").get(w.funnel), f = JSON.parse(r.f); f.footer = { ...f.footer, enabled: true, typography_scope: { ...f.footer?.typography_scope, font_family: "Zilla Slab" } }; db.prepare("UPDATE leadgen_funnels SET frame_config_json = ? WHERE public_id = ?").run(JSON.stringify(f), w.funnel); await enter(w);
     const font = await find(w, FOOT, /font/i, /list/); expect(reads(font), "the list shows the stored font").toMatch(/Zilla Slab/); await put(w, await label(w), "Earlier"); await save(w); expect(stored(w)["footer.typography_scope.font_family"]).toBe('"Zilla Slab"');
+  }));
+  // The last review: two boxes said "Theme: Labels" beside two colours, and one switch stood 3 px off the line of the others.
+  it("T127.1 colour boxes: every name is one of the 14, and one name is one colour", T, () => inWorld(1280, {}, async w => {
+    const out: string[] = []; for (const place of ["Layout Progress", "Layout Footer", "Layout Redirect", "Layout Background", "Layout Logo"]) {
+      await go(w, place); await openFolds(w.page); if (place === "Layout Progress") { await openTab(w.page, "Look"); await openFolds(w.page); }
+      const boxes = await js<[string, string][]>(w.page, `T125.q("select", T127.root()).flatMap(s => { const spot = s.parentElement.querySelector("[data-el-spot]"); return spot && T125.seen(spot) ? [[s.options[s.selectedIndex].textContent.trim().replace(/^Theme: /, ""), getComputedStyle(spot).backgroundColor]] : []; })`);
+      if (!boxes.length) out.push(`${place}: no colour box`); const seen = new Map<string, string>();
+      for (const [name, colour] of boxes) { if (!COLOURS.includes(name)) out.push(`${place}: "${name}" is no colour name`); if (seen.has(name) && seen.get(name) !== colour) out.push(`${place}: "${name}" is two colours`); seen.set(name, colour); }
+    } expect(out).toEqual([]);
+  }));
+  for (const width of [1280, 390]) it(`T127.1 Progress ${width}: all switches end on one line`, T, () => inWorld(width, {}, async w => {
+    await go(w, "Layout Progress"); await openFolds(w.page); await openStep(w, "Start");
+    const ends = await js<number[]>(w.page, `T125.q("input[type=checkbox], [role=switch]", T127.root()).filter(T125.seen).map(e => Math.round(T125.box(e).right))`); expect(ends.length).toBeGreaterThan(3); expect(Math.max(...ends) - Math.min(...ends), ends.join(" ")).toBeLessThanOrEqual(1);
   }));
 });
