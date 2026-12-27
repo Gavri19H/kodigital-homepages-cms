@@ -1226,10 +1226,13 @@ ${inspectorHost ? `  ${CHIP_NAMES}
   // to do, and the board should say the shared page comes first and is empty
   // instead of only complaining at publish time.
   // -------------------------------------------------------------------------
-  var BOARD_BLOCK_COPY = {
+  var BOARD_BLOCK_COPY = ${inspectorHost ? `{
+    shared: 'Needs a section to publish.',
+    funnel: 'Needs a section to publish.'
+  }` : `{
     shared: 'Empty \\u2014 and every funnel starts with this page, before its own. Publishing is blocked until it has a section.',
     funnel: 'No page with a section yet. Publishing is blocked until this funnel has one.'
-  };
+  }`};
 
   // The island also boots inside the seam suite's minimal DOM stub (no
   // querySelector/querySelectorAll), so every board-marker entry point is
@@ -1256,12 +1259,14 @@ ${inspectorHost ? `  ${CHIP_NAMES}
     var note = document.createElement('div');
     note.className = 'lg-col-block';
     note.setAttribute('data-col-block', kind);
-    note.setAttribute('role', 'note');
+    note.setAttribute('role', 'note');${inspectorHost ? `
+    if (kind === 'section-overlap') {` : ""}
     var ico = document.createElement('span');
     ico.className = 'lg-col-block-ico';
     ico.setAttribute('aria-hidden', 'true');
     ico.appendChild(document.createTextNode('\\u26a0'));
-    note.appendChild(ico);
+    note.appendChild(ico);${inspectorHost ? `
+    }` : ""}
     var msg = document.createElement('span');
     msg.appendChild(document.createTextNode(message || BOARD_BLOCK_COPY[kind] || ''));
     if (fix) { msg.appendChild(publishReasonFixNode({ target: fix })); }

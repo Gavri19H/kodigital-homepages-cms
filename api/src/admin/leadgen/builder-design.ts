@@ -1501,6 +1501,9 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
   .lg-col-head{border:0;min-width:0;padding:8px 8px 6px}
   .lg-col-title{font:700 11.5px/17px var(--a-font);padding:0}
   .lg-col-shared .lg-col-meta{display:none}
+  :is([data-col-block=shared],[data-col-block=funnel]){margin-top:6px;padding:0;background:none;color:#8A5A00;font:400 11.5px/17px var(--a-font)}
+  .lg-empty-col-body{padding:0 8px 8px;gap:6px}
+  .lg-empty-hint{border:1px dashed var(--a-line);border-radius:7px;padding:6px 8px;color:var(--a-muted);font:400 11.5px/17px var(--a-font)}
   :is(.lg-badge-default,.lg-badge-ab,.lg-page-num){font:700 9.5px/14px var(--a-font);letter-spacing:.07em;text-transform:uppercase;white-space:nowrap}
   .lg-tip{right:0;left:auto;width:max-content;text-transform:none;background:white;color:var(--a-ink);border:1px solid #D6DDE8;border-radius:8px;box-shadow:0 6px 18px rgba(20,32,54,.12)}
   .lg-col-body{display:block;padding:0 8px 8px}
