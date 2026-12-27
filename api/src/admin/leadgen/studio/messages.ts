@@ -40,6 +40,7 @@ export function panelNote(el: any, note: PanelNote): any {
   const actions = note.actions || [];
   let row = el;
   actions.forEach(function (action) {
+    if (action.text === "") return;
     if (action.text !== undefined || (actions.length > 1 && row === el)) {
       row = document.createElement("div");
       row.className = action.text === undefined ? "studio-note-buttons" : "studio-note-row";
@@ -99,12 +100,12 @@ export const messagesCss = `
     :is(.studio-reason,.studio-confirm)>.studio-message-button.is-main.is-main{border-color:#1B3A5C;background:#1B3A5C;color:#fff}
     [data-builder] .studio-note.studio-note:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 8px;margin:0 0 6px;padding:0;border:0;border-radius:0;background:#fff;color:#8A93A3;font:400 10.5px/1.45 "Inter",ui-sans-serif,system-ui,sans-serif;white-space:pre-line}
     [data-builder] .studio-note.is-plain:not([hidden],:has(+.studio-note.is-plain)){padding-bottom:8px;border-bottom:1px solid #EEF1F6}
-    [data-builder] .studio-note.is-warning:not([hidden]){padding:8px;border-radius:8px;background:#FBF1DC;color:#8A5A00;font-size:11.5px}
+    [data-builder] .studio-note.is-warning:not([hidden]){padding:8px;border-radius:7px;background:#FBF1DC;color:#8A5A00;font-size:11.5px}
     .studio-note>:is(.studio-note-row,.studio-note-buttons){grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px}
     .studio-note>.studio-note-buttons{display:flex;gap:6px}
     .studio-note-row>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#1A1F36;font-size:11.5px}
     .studio-note-row>span.is-empty{color:#8A93A3}
-    [data-builder] .studio-note.studio-note button{padding:5px 12px;border:1px solid #E4E8EF;border-radius:7px;background:#fff;color:#1B3A5C;font:600 11.5px/1.45 "Inter",ui-sans-serif,system-ui,sans-serif;white-space:nowrap}
+    [data-builder] .studio-note.studio-note button{padding:5px 12px;border:1px solid #E1E6EE;border-radius:7px;background:#fff;color:#1B3A5C;font:600 11.5px/1.45 "Inter",ui-sans-serif,system-ui,sans-serif;white-space:nowrap}
     [data-builder] .studio-note.is-warning.is-warning button{padding:0;border:0;border-radius:0;background:none;color:#2A5D93}
     [data-builder] .studio-note.is-warning.is-warning button:hover{box-shadow:none;text-decoration:underline}
 `;

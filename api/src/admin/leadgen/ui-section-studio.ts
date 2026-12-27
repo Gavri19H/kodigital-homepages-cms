@@ -9731,7 +9731,7 @@ ${inspector ? `  function renderBindBanner() {
       row.setAttribute('data-bind-banner-case', same ? 'equal' : 'differs');
       banner.appendChild(row);
       window.__studio.messages.panelNote(row, same
-        ? { kind: 'plain', text: 'Same words as the section\\u2019s ' + noun + '.', actions: [{ label: 'Link', run: keep }] }
+        ? { kind: 'plain', text: 'Same words as the section\\u2019s ' + noun + '.', actions: [{ label: 'Link', run: function () { banner.hidden = true; } }] }
         : { kind: 'plain', text: 'Two texts for the ' + noun + '. Choose one.', actions: [
           { text: sectionText, label: 'Use section\\u2019s', run: keep },
           { text: partText, label: 'Use this part\\u2019s', run: bindBannerLinkHandler(node.question_id, bindValue, partText) }
