@@ -7234,7 +7234,8 @@ export async function quoteStructureHandler(c: AdminContext): Promise<Response> 
   }
 
   // Every read is done; the tree assembles synchronously in the funnels' order.
-  const funnelTree: Record<string, unknown>[] = funnels.map((funnel) => {
+  const nameTags = await Promise.all(funnels.map(funnel => recordTag(funnel.funnel_name)));
+  const funnelTree: Record<string, unknown>[] = funnels.map((funnel, index) => {
     const variants = variantsByFunnel.get(funnel.id) ?? [];
     const abTests = abTestsByFunnel.get(funnel.id) ?? [];
     const variantTree: Record<string, unknown>[] = variants.map((variant) => {
@@ -7260,7 +7261,7 @@ export async function quoteStructureHandler(c: AdminContext): Promise<Response> 
     const pages = primaryActive === null ? [] : (pagesByVariant.get(primaryActive.id) ?? []);
     return {
       ...funnelRowToApi(funnel),
-      name_tag: await recordTag(funnel.funnel_name),
+      name_tag: nameTags[index],
       funnel_id: toFunnelId(funnel.public_id) as string,
       variants: variantTree,
       // §16 A/B tests for this funnel (newest first); the running one (0..1)

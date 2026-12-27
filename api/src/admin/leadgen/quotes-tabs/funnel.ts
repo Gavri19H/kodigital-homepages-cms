@@ -8702,12 +8702,12 @@ function boardPlacementScript(): string {
     edit: renderChipEdit(["a", "b"].map(section_id => ({ section_id, section_name: "" })), "draft") });
   return `
   ${SAVE_FETCH}
-  var sendingPages = false, heldPages = null, pageEpoch = 0, temporarySlot = 0, retryFocus = false;
+  var names = {}, sendingPages = false, heldPages = null, pageEpoch = 0, temporarySlot = 0, retryFocus = false;
   var drawingPages = false, waitingSections = [], placementFailures = 0;
   function hasPageConflict() {
     return (BOARD.funnels || []).some(function (f) { return f.pagesConflict; });
   }
-  window.__lgPagesUnsaved = function () { return !!heldPages || sendingPages || hasPageConflict(); };
+  window.__lgPagesUnsaved = function () { return !!heldPages || sendingPages || hasPageConflict() || Object.keys(names).length > 0; };
 
   function newSlotId() {
     function visit(slot) { temporarySlot = Math.min(temporarySlot, slot.slot_id); }
@@ -9022,7 +9022,6 @@ function boardPlacementScript(): string {
 
   // Names by funnel from the press until stored or taken back: name and tag as opened here, typed, the one sent
   // request that has no sure answer (held), its line. A board drawn again never swaps in the other window's tag.
-  var names = {};
   function nameHeld() {
     return Object.keys(names).length > 0 || !!board.querySelector('[data-funnel-name][data-editing="1"]');
   }
@@ -9113,7 +9112,7 @@ function boardPlacementScript(): string {
       var unsure = held && held.sent;
       if (!unsure && (key === 'Escape' || held && next === held.name)) {
         delete names[pub];
-        showName(pub, f.name);
+        showName(pub, (funnelByPublic(pub) || f).name);
         return;
       }
       if (key === 'Escape' || next === '' || next === original && !(held && key === 'Enter')) {
