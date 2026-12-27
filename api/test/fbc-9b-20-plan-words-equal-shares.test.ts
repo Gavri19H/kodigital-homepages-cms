@@ -5,7 +5,7 @@ import { planRuleWords } from "../src/admin/leadgen/dynamic/l8/ui-offer-settings
 import admin from "../src/admin/router";
 import { DEFAULT_OFFER_SETTINGS, validateOfferDoc, type OfferDoc, type OfferProduct } from "../src/public/leadgen/dynamic/l8/model";
 import { __resetDynamicRegistryForTests } from "../src/public/leadgen/dynamic/registry";
-import { miniDocument } from "./helpers/mini-dom";
+import { miniDocument, type MiniNode } from "./helpers/mini-dom";
 import { call, createDb, env, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 const offers = "/admin/leadgen/dyn/l8/offers";
@@ -74,7 +74,13 @@ it("renders each POST-saved plan's first charge, trial, regular price, renewal a
 });
 
 it("shows no saved rule in the empty editor or its new-product template", async () => {
-  expect(await page(db, offers + "/new")).not.toContain("data-l8-plan-rule");
+  const editor = miniDocument(await page(db, offers + "/new"));
+  function checkEmpty(root: MiniNode) {
+    const rules = root.querySelectorAll("[data-l8-plan-rule]").filter(el => !el.closest("script,style"));
+    expect(rules.map(el => [el.tagName, el.textContent])).toEqual([]);
+    for (const template of root.querySelectorAll("template")) checkEmpty(template.content!);
+  }
+  checkEmpty(editor.root);
 });
 
 it("shows the real POST rejection verbatim only on the affected legacy plan", async () => {

@@ -1803,6 +1803,70 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
   .lg-menu-item.danger{color:#C0392B}
 }
 
+/* T148 — saved product offer */
+[data-builder] #l8-offer [data-insp-native=product-offer]{
+  font:400 12.5px/1.45 var(--a-font);color:var(--a-ink);
+  & .builder-head{flex-wrap:nowrap;gap:8px;min-height:0;padding:8px 12px}
+  & .builder-head :is(.lg-insp-host-save,[data-insp-host-save]){flex:none;white-space:nowrap}
+  & .builder-head b{font:700 13px/1.4 var(--a-font);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  & .lg-top-back{order:0;flex:none;padding:2px 8px;border-radius:6px;font:600 11.5px/18px var(--a-font)}
+  & .builder-head .studio-unsaved{flex:none;width:6px;height:6px;border-radius:50%;background:#C47A00;font-size:0;overflow:hidden}
+  & .offer-state{position:relative;flex:none;font:600 10.5px/1.4 var(--a-font);border-radius:999px;background:#E3F4EC;color:#1F8A5B;padding:2px 8px}
+  & [data-insp-host-status]{margin:6px 12px 0;font-size:11.5px}
+  & [data-insp-tab-btn]{border-radius:6px;padding:3px 8px;font:600 11px/1.45 var(--a-font)}
+  & .studio-tabs{flex-wrap:nowrap;gap:4px;margin:0;padding:0 0 8px}
+  & [data-insp-tab]{max-width:540px}
+  & .lg-insp-control{margin:9px 0 0}
+  & :is(.form-label,legend){margin:0 0 3px;padding:0;letter-spacing:normal;text-transform:none;font:600 10.5px/1.45 var(--a-font)}
+  & :is(.form-input,.form-select,select,input:not([type=checkbox],[type=radio],[type=hidden])){width:100%;min-height:0;height:auto;padding:6px 8px;border-radius:7px;font:400 11.5px/1.4 var(--a-font)}
+  & select.form-select{padding-right:24px}
+  & :is(button.btn,[data-insp-host-save]){padding:5px 12px;min-height:0;border-radius:7px;font:600 11.5px/1.4 var(--a-font)}
+  & button.btn-secondary{border-color:var(--a-line);background:white}
+  & [data-l8-action^=remove]{color:#C0392B}
+  & .card{border-color:#E1E6EE;padding:10px 12px;border-radius:9px}
+  & .card-title{margin:0;font:700 12.5px/1.45 var(--a-font)}
+  & .l8-header{min-height:0;padding:0 0 8px;margin:0;flex-wrap:nowrap}
+  & .l8-entry{margin-top:10px;padding-top:9px}
+  & #l8-products>.l8-entry:first-child{margin:0;border:0}
+  & .l8-grid{gap:9px;align-items:start}
+  & [data-l8-product]>.l8-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  & [data-l8-product]>.l8-grid>label:not(:has([name=regular],[name=first])){grid-column:1/-1}
+  & [data-l8-product] details>.l8-grid{grid-template-columns:minmax(85px,1fr) minmax(195px,2fr)}
+  & [data-l8-product] details>.l8-grid>label:not(:has([name=count],[name=unit])){grid-column:1/-1}
+  & [data-l8-product]>.form-help{margin-top:4px}
+  & .l8-grid>label{display:block;min-width:0;margin:0}
+  & .l8-actions{gap:6px;margin-top:9px;flex-wrap:nowrap}
+  & .l8-actions [role=status]:empty{display:none}
+  & .form-help{font:400 10.5px/1.45 var(--a-font);color:var(--a-faint);margin:6px 0 0}
+  & .l8-issue{display:block;margin:4px 0 0}
+  & .l8-grid>.l8-issue{grid-column:1/-1;margin:-5px 0 0}
+  & .builder-more{margin:6px 0 0;padding:0;border:0}
+  & .card>.builder-more{margin:0}
+  & .builder-more>summary{font:600 11.5px/1.45 var(--a-font);margin:0;padding:0}
+  & .builder-more[open]>summary{margin-bottom:6px}
+  & [data-l8-product]>.builder-more[open]>summary{margin-bottom:9px}
+  & [data-l8-product] [data-l8-id-menu]{flex-wrap:wrap}
+  & [data-l8-product] [data-l8-list-tools]:not([hidden]){display:flex;gap:6px}
+  & .builder-more>.l8-grid{margin-top:0}
+  & :is([data-l8-settings],[data-lg-quote-id])>.card+.card{margin-top:8px}
+  & :is([data-l8-settings],[data-lg-quote-id])>.card:has(>.builder-more){padding:8px 12px}
+  & [data-lg-quote-id]>.form-help{margin:4px 0 9px}
+  & :is([data-insp-control$="/plans/plans"],[data-insp-control$="/payment/apple-pay"],[data-insp-control$="/payment/fallback-offer"])>.form-label,
+  & label:has(> :is([name=plan_source],[name=identity],[name=app_api_base])),
+  & [data-l8-plan-rule]:not([role=alert]){display:none}
+  & .l8-choices:has(input[type=checkbox]){display:block}
+  & label.l8-choice:has(input[type=checkbox]){display:flex;flex-direction:row-reverse;justify-content:space-between;align-items:center;margin:0;padding:5px 0;border-bottom:1px solid #EEF1F6;color:var(--a-ink);font:400 11.5px/1.45 var(--a-font)}
+  & input[type=checkbox]{margin:0}
+  & .l8-group{margin:9px 0 0}
+  & .l8-group .l8-choices,& [data-insp-form=joined]{display:flex;gap:0;flex-wrap:nowrap;border:1px solid var(--a-line);border-radius:7px;overflow:hidden}
+  & .l8-group label.l8-choice{flex:1;justify-content:center;padding:5px 2px;margin:0;border:0;border-radius:0;font:600 10.5px var(--a-font)}
+  & select:has(+[data-choice-bar]){position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+  & select:focus-visible+[data-choice-bar],& :focus-visible{outline:2px solid #8CA9CE;outline-offset:-2px}
+}
+@media(max-width:900px){
+  [data-builder] #l8-offer [data-insp-native=product-offer] .lg-top-back>span{display:none}
+}
+
 `;
 
 // Form-help is also used for actual data (including an auction's IF clause).
