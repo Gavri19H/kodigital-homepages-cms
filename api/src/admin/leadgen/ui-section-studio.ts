@@ -5780,12 +5780,15 @@ ${ENGINE_WAY_SCRIPT}
     }(list));
   }
   // Three-way: as opened, as it stands here now, as another window stored it. Changed on both sides, and different: clash.
+  // The keys stand in the stored order: what is unsaved is told by the text.
   function mergeSetting(base, here, there, clash) {
     function same(a, b) { return replayJson(a) === replayJson(b); }
     function plain(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }
-    if (same(base, here)) return there;
-    if (same(base, there) || same(here, there)) return here;
-    if (!plain(here) || !plain(there) || !(base === undefined || plain(base))) { clash.push(here); return here; }
+    if (same(base, here) || same(here, there)) return there;
+    if (!plain(here) || !plain(there) || !(base === undefined || plain(base))) {
+      if (!same(base, there)) clash.push(here);
+      return here;
+    }
     var out = {};
     Object.keys(Object.assign({}, there, here)).forEach(function (key) {
       var value = mergeSetting(base && base[key], here[key], there[key], clash);
@@ -5793,7 +5796,8 @@ ${ENGINE_WAY_SCRIPT}
     });
     return out;
   }
-  function partWithoutChildren(node) { var copy = Object.assign({}, node); delete copy.children; return copy; }
+  // An empty list keeps the place of the children among the keys.
+  function partWithoutChildren(node) { return Object.assign({}, node, node.children && { children: [] }); }
   // Every part with its place: the parts of one container, in their order, are one setting of that container ('' = the section).
   function partIndex(list) {
     var index = { parts: new Map(), rows: new Map(), whole: true };
