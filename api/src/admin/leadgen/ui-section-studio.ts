@@ -100,6 +100,7 @@ import { answerRowLocksScript } from "./inspector/widgets/answers-table";
 import { STUDIO_SECTION_RECORD, studioRecordsScript } from "./inspector/studio-records";
 import { CATALOGUE } from "./inspector/catalogue.generated";
 import { studioPanel, studioPanelScript } from "./inspector/studio-panel";
+import { SECTION_REVISION_PARTS } from "./section-revision";
 import { renderOfferPageLinks, renderScreenNav, screenHostScript } from "./inspector/screen-host";
 // INT-M19 gate fix: from the import-free leaf, so the module-load entries list never reads it mid-cycle.
 import { STUDIO_SCREEN_ENTRIES } from "./inspector/screen-entries";
@@ -5858,21 +5859,54 @@ ${ENGINE_WAY_SCRIPT}
       return Object.fromEntries(Object.keys(v).sort().map(function (name) { return [name, v[name]]; }));
     });
   }
-  function replayColumn(key, value, sent) {
+  // The opening tag describes storage, even when the editor shows derived look fields.
+  function unchangedColumns(attempt, tag) {
+    var parts = ${JSON.stringify(SECTION_REVISION_PARTS.map(([name]) => name))};
+    function hashes(value) {
+      var match = /^(?:W[/])?"s-([a-f0-9.]+)"$/.exec(value);
+      return match ? match[1].split('.') : [];
+    }
+    var before = hashes(attempt.options.headers['If-Match']), after = hashes(tag);
+    var same = {};
+    if (before.length === parts.length && after.length === parts.length) {
+      parts.forEach(function (name, i) { same[name] = before[i] === after[i]; });
+      same.design_overrides = same.design_overrides_json;
+      same.answer_maps = same.selected_offers = same.maps;
+    }
+    return same;
+  }
+  // A content write can advance the maps version and rename an existing answer.
+  // Only the base changes. A different address suffix is a different answer.
+  function replayField(edge, stored, before) {
+    var field = edge.internal_field;
+    if (!stored || !field) return field;
+    var old = findRefIn(before.components, edge.question_id, 1, []);
+    var now = findRefIn(stored.components, edge.question_id, 1, []);
+    if (!old || !now) return field;
+    var from = old.node.internal_field, to = now.node.internal_field;
+    if (!from || !to || from === to || !field.startsWith(from)) return field;
+    var next = to + field.slice(from.length);
+    var keys = liveAnswerKeysOf(now.node, null);
+    if (keys.some(function (k) { return k.key === field; })) return field;
+    return liveAnswerKeysOf(old.node, null).some(function (k) { return k.key === field; }) &&
+      keys.some(function (k) { return k.key === next; }) ? next : field;
+  }
+  function replayColumn(key, value, stored) {
     if (key === 'content_json' && typeof value === 'string') value = JSON.parse(value);
     if (key === 'selected_offers' && Array.isArray(value)) value = value.slice().sort();
-    // Compare authored edges by question id. Saving content also renames the mapping's keys.
+    var before = key === 'answer_maps' && stored && JSON.parse(savedSectionBody.content_json);
     if (key === 'answer_maps' && Array.isArray(value)) value = value.map(function (edge) {
-      return replayJson([edge.question_id, !sent.content_json && edge.question_key, !sent.content_json && edge.internal_field, edge.answer_type,
+      return replayJson([edge.question_id, edge.question_key, replayField(edge, stored, before), edge.answer_type,
         edge.offer_id, edge.offer_payload_field_path, edge.provider_expected_type, edge.output_value_map,
         edge.value_transform, !!edge.required_for_offer, edge.default_value, edge.fallback_value, edge.send_as]);
     }).sort();
     return replayJson(value);
   }
-  function replayWouldLoseDraft(attempt, draft, saved, stored) {
+  function replayWouldLoseDraft(attempt, draft, saved, stored, same) {
     var sent = JSON.parse(attempt.options.body), actual = Object.assign(storedColumns(saved), { content_json: stored });
     var changedElsewhere = Object.keys(savedSectionBody).some(function (key) {
-      if (key in sent) return false; // The 200 confirms these, including server cleanup.
+      if (key in sent || same[key]) return false; // The 200 confirms these, including server cleanup.
+      if (same[key] === false && !mapPath(key)) return true;
       var expected = savedSectionBody[key];
       if (key === 'selected_offers' && sent.answer_maps) {
         // A maps-only PATCH keeps unmapped selections and selects the new mappings.
@@ -5881,7 +5915,7 @@ ${ENGINE_WAY_SCRIPT}
         sent.answer_maps.forEach(function (edge) { selected.add(edge.offer_id); });
         expected = Array.from(selected);
       }
-      return replayColumn(key, actual[key], sent) !== replayColumn(key, expected, sent);
+      return replayColumn(key, actual[key]) !== replayColumn(key, expected, sent.content_json && stored);
     });
     if (!changedElsewhere) return false;
     // The retry's next write and any typing since the press both need the old revision.
@@ -6046,8 +6080,12 @@ ${ENGINE_WAY_SCRIPT}
             if (reply.status === 200) return recoverCreation(saved, tag);
             openCreatedSection(saved, tag);
           } else {
+            var same = unchangedColumns(attempt, tag);
+            if (same.content_json && !('content_json' in JSON.parse(attempt.options.body))) {
+              stored = JSON.parse(attempt.form.content_json);
+            }
             // A confirmed no-op can return another window's revision. Never lend it to an older draft.
-            if (draft && replayWouldLoseDraft(attempt, draft, saved, stored)) {
+            if (draft && replayWouldLoseDraft(attempt, draft, saved, stored, same)) {
               uncertainSection = null;
               replayConflict = { ok: false, status: 412, json: function () { return Promise.resolve({}); } };
               return replayConflict;
