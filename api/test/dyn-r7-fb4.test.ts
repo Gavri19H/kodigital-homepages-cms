@@ -1,3 +1,5 @@
+import { plant } from "./helpers/t118-repair";
+import { picture } from "./helpers/cms-design";
 import { existsSync, readFileSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { chromium, type Browser, type Page } from "playwright";
@@ -5,11 +7,12 @@ import { browserArgs } from "./helpers/browser-args";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { snapshotToSql } from "../scripts/dyn-guard/seed-sql";
 import admin from "../src/admin/router";
+import { leadgenPublicRouter } from "../src/public/leadgen/runtime-routes";
 import { loadProductOffer } from "../src/public/leadgen/dynamic/l8/store";
 import { toPublicComponent } from "../src/public/leadgen/config-dto";
 import type { LeadgenComponentNode } from "../src/public/leadgen/components/content-schema";
 import { todayRenderer } from "./helpers/dyn-look-base";
-import { makeKvStub } from "./helpers/leadgen-analytics-harness";
+import { ctxCapture, makeKvStub } from "./helpers/leadgen-analytics-harness";
 import { PROD_CONFIG_DIR } from "./helpers/prod-config-fixture";
 import { createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
@@ -21,6 +24,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
   const errors: string[] = [];
   const { kv, store } = makeKvStub();
   const writes: string[] = [];
+  const replies = new Map<string, Buffer>();
   let browser: Browser, page: Page;
   function id(table: "sections" | "quotes" | "dyn_product_offers", n: number) {
     const row = db.prepare("SELECT public_id FROM leadgen_" + table + " WHERE id=?").get(n) as { public_id: string };
@@ -33,6 +37,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
     store.set("lg-funnel-themes", readFileSync(PROD_CONFIG_DIR + "/kv/lg-funnel-themes.json", "utf8"));
     bindings = { ...env(db), CACHE: kv };
     writes.length = 0;
+    replies.clear();
   });
   beforeAll(async () => {
     // A live theme save evicts per-site cache prefixes. Keep the theme record outside those sweeps.
@@ -46,6 +51,12 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
     page.on("pageerror", error => errors.push(error.message));
     await page.route("**/*", async route => {
       const req = route.request(), url = new URL(req.url());
+      if (url.origin === "https://studio.test" && url.pathname.startsWith("/lg/runtime/lgfonts/")) {
+        const { ctx, promises } = ctxCapture();
+        const reply = await leadgenPublicRouter.request(req.url(), undefined, { ...bindings, EDGE_INNER: "1" }, ctx);
+        await Promise.all(promises);
+        return route.fulfill({ status: reply.status, headers: Object.fromEntries(reply.headers), body: Buffer.from(await reply.arrayBuffer()) });
+      }
       if (url.origin !== "https://studio.test" || !url.pathname.includes("/admin/leadgen/")) return route.abort();
       if (["PATCH", "PUT", "DELETE"].includes(req.method())) writes.push(url.pathname);
       const background: Promise<unknown>[] = [];
@@ -56,8 +67,11 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
         exports: { PublicPage: { purgeTags: async () => ({ success: true, errors: [] }) } },
       });
       await Promise.all(background);
-      await route.fulfill({ status: response.status, contentType: response.headers.get("content-type") ?? "text/plain",
-        body: Buffer.from(await response.arrayBuffer()) });
+      // Keep the exact PATCH reply for comparison. Chromium can discard
+      // response bodies as soon as the success navigation starts.
+      const body = Buffer.from(await response.arrayBuffer());
+      if (req.method() === "PATCH") replies.set(url.pathname, body);
+      await route.fulfill({ status: response.status, headers: Object.fromEntries(response.headers), body });
     });
   });
   afterEach(async () => {
@@ -137,6 +151,133 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
     };
   }
 
+  // Use the whole section catalogue, not only fixed slots. The snapshot also
+  // has pop-ups and screens which are not in the default variant.
+  describe("1280px", () => {
+    const groups = Array.from({ length: 8 }, (_, i) => i + 1);
+    async function showWhenFits(group: number) {
+      const button = page.locator('.studio-cell-inspector [data-insp-tab-btn="Show when"]:visible');
+      await button.waitFor();
+      await page.evaluate("document.fonts.ready.then(() => new Promise(resolve => requestAnimationFrame(resolve)))");
+      const read = () => button.evaluate((el: any) => {
+        const doc = el.ownerDocument, win = doc.defaultView, style = win.getComputedStyle(el);
+        const issues: string[] = [];
+        const inter = (name: string) => name.replace(/["']/g, "").trim() === "Inter";
+        if (!inter(style.fontFamily.split(",")[0]) ||
+            ![...doc.fonts].some(face => inter(face.family) && face.status === "loaded" && face.weight === style.fontWeight))
+          issues.push("Walk needs the CMS Inter face at weight " + style.fontWeight);
+        const range = doc.createRange();
+        range.selectNodeContents(el);
+        const text = range.getBoundingClientRect();
+        if (el.innerText.trim() !== "Show when" || range.getClientRects().length !== 1 || !text.width ||
+            [...el.parentElement.querySelectorAll("[data-insp-tab-btn]")].some(tab =>
+              Math.abs(tab.getBoundingClientRect().top - el.getBoundingClientRect().top) > 1))
+          issues.push("Show when must share one row with the other tabs");
+        const y = text.top + text.height / 2;
+        if (![text.left + 1, text.right - 1].every(x => el.contains(doc.elementFromPoint(x, y))) ||
+            text.right > win.innerWidth || text.bottom > win.innerHeight || text.top < 0)
+          issues.push("Show when is clipped or covered " + JSON.stringify(text));
+        return issues;
+      });
+      return plant(page, button, "Phone and computer", "Walk clipped Show when group " + group,
+        { css: "max-width:18px;min-width:0;overflow:hidden" }, read);
+    }
+
+    function screenGroups() {
+      const catalogue = db.prepare("SELECT id FROM leadgen_sections WHERE lower(section_name) LIKE 'walk%' OR lower(section_name) LIKE 'wf%' ORDER BY id")
+        .all() as { id: number }[];
+      return groups.map((_, i) => catalogue.slice(
+        Math.floor(i * catalogue.length / groups.length), Math.floor((i + 1) * catalogue.length / groups.length)));
+    }
+
+    it("T118.2 row 4 — the eight groups cover all 66 Walk and WalkFit screens exactly once", () => {
+      const ids = screenGroups().flat().map(screen => screen.id);
+      expect(ids).toEqual(Array.from({ length: 66 }, (_, i) => 71 + i));
+    }, 300_000);
+
+    it.each(groups)("T118.2 row 4 — every Walk and WalkFit screen confirms and stores a text edit, screens group %i", async group => {
+      const catalogue = screenGroups()[group - 1]!;
+      const failures: unknown[] = [], shapes: unknown[] = [];
+      const saved = page.getByText("Saved.", { exact: true }).filter({ visible: true }).first();
+      const viewport = page.viewportSize()!;
+      await page.setViewportSize({ width: 1280, height: 900 });
+      const confirmed = new Set<number>();
+      try {
+        for (const { id: n } of catalogue) {
+          const path = "/admin/leadgen/sections/" + id("sections", n);
+          try {
+            await page.goto("https://studio.test" + path + "/edit?quote_id=" + id("quotes", n < 117 ? 16 : 17));
+            await page.waitForFunction(`[...document.querySelectorAll("[data-studio-usage]")].some(e=>/used in \\d+ funnel/i.test(e.textContent))`);
+            const parts = stored(n);
+            const index = parts.findIndex(c => c.type === "TextBlock" && c.props?.text);
+            const target = parts[Math.max(index, 0)]!;
+            const textControl = index >= 0 ? control("part-text/content/text").or(control("part-trust/content/text"))
+              : control(target.type === "Subheadline" ? "part-subheadline/content/subheadline" : "part-headline/content/headline");
+            const field = textControl.locator(":is(textarea,input):visible").first();
+            await page.locator(`[data-outline-qid="${target.question_id}"] > [data-outline-row]`).first().click();
+            if (!await field.isVisible() && await page.locator('[data-insp-tab-btn="Content"]:visible').count()) await tab("Content");
+            const words = "Morning walk " + n;
+            await field.fill(words);
+            await field.press("Tab");
+            // Preserve transitory failures across the editor's own reload.
+            await page.evaluate(() => {
+              const win = globalThis as any;
+              win.sessionStorage.removeItem("walkRefusal");
+              new win.MutationObserver(() => {
+                if (win.document.body?.innerText.includes("Save not confirmed")) win.sessionStorage.walkRefusal = "yes";
+              }).observe(win.document.body, { childList: true, subtree: true, characterData: true });
+            });
+            const response = page.waitForResponse(r => r.request().method() === "PATCH" && new URL(r.url()).pathname === "/api" + path)
+              .catch(() => null);
+            const loaded = page.waitForEvent("load").then(() => true, () => false);
+            const confirm = page.locator("[data-insp-save-all]");
+            await page.locator("#lg-section-save").click();
+            if (await Promise.race([confirm.waitFor().then(() => true, () => false), response.then(() => false)])) await confirm.click();
+            const reply = await response;
+            if (!reply) throw Error("No section PATCH");
+            const sent = reply.request().postDataJSON();
+            const result = JSON.parse(replies.get("/api" + path)!.toString());
+            const diff = (before: any, after: any, key: string) => {
+              if (before === after) return;
+              if (key === "section.content_json") {
+                if (typeof before === "string") before = JSON.parse(before);
+                if (typeof after === "string") after = JSON.parse(after);
+              }
+              if (before && after && typeof before === "object" && typeof after === "object" && Array.isArray(before) === Array.isArray(after)) {
+                for (const k of Object.keys(before)) diff(before[k], after[k], key + "." + k);
+                if (!Array.isArray(before)) return;
+                if (before.length === after.length) return;
+              }
+              const shape = (v: unknown) => v === "" ? "empty string" : v === null ? "null" : Array.isArray(v) ? "array " + v.length : typeof v;
+              shapes.push({ screen: n, key, sent: shape(before), received: shape(after) });
+            };
+            diff(sent, result, "section");
+            if (reply.status() !== 200 || !reply.headers().etag || result.public_id !== id("sections", n))
+              throw Error("Bad acknowledgement " + JSON.stringify({ status: reply.status(), etag: !!reply.headers().etag, error: result.error }));
+            const record = db.prepare("SELECT headline_text,subheadline_text FROM leadgen_sections WHERE id=?").get(n) as Record<string,string>;
+            const value = index >= 0 ? stored(n).find(p => p.question_id === parts[index]?.question_id)?.props?.text : record[parts[0]?.type === "Subheadline" ? "subheadline_text" : "headline_text"];
+            const refreshed = await Promise.race([loaded, page.getByText("Save not confirmed. Try again.", { exact: true })
+              .first().waitFor().then(() => false, () => loaded)]);
+            const visible = await saved.isVisible();
+            const refused = await page.evaluate(() => !!(globalThis as any).sessionStorage.walkRefusal);
+            if (!visible || refused || value !== words || (await page.locator("body").innerText()).includes("Save not confirmed"))
+              throw Error(JSON.stringify({ refreshed, visible, refused, stored: value === words, expected: words }));
+            if (!confirmed.size) {
+              failures.push(...await showWhenFits(group));
+              const measure = async () => await saved.isVisible() ? [] : ["Words missing Saved. on screen " + n];
+              failures.push(...await plant(page, saved, "Words", "Walk missing confirmation group " + group, { text: "Save not confirmed. Try again." }, measure));
+              await picture(page, group === 1 ? "section-layers-walk-saved" : "section-layers-walk-saved-" + group);
+            }
+            confirmed.add(n);
+          } catch (error) { failures.push({ screen: n, error: String(error) }); }
+        }
+      } finally { await page.setViewportSize(viewport); }
+      if (shapes.length) console.info("Walk save shape changes " + JSON.stringify(shapes));
+      for (const { id: n } of catalogue) if (!confirmed.has(n)) failures.push({ unconfirmed: n });
+      expect(failures, JSON.stringify({ failures, shapes })).toEqual([]);
+    }, 300_000);
+  });
+
   it("WF 17 keeps the citation above Continue after the confirmed live save and reload", async () => {
     const legal = { type: "LegalNote", question_id: "notice", props: { html: "Citation",
       dyn: { stick: { to: "bottom" }, text_look: { align: "center" } } } };
@@ -189,7 +330,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
       }
       const modal = page.locator("[data-part-card-confirm]");
       await page.locator("[data-part-card-confirm][open]").waitFor({ state: "attached" });
-      expect(await modal.textContent()).toContain("This screen is live in 1 funnel.");
+      expect(await modal.locator("#lg-add-card-notice").innerText()).toBe("Live in 1 funnel. Visitors see it once you save.");
       expect(await modal.isVisible()).toBe(true);
       expect(await page.locator("[data-outline-qid]").count()).toBe(before);
     };

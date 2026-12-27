@@ -1,3 +1,4 @@
+import { studioPatchReply } from "./helpers/studio-patch-reply";
 import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { registerDynInspectorGroup } from "../src/admin/leadgen/dynamic/slots";
@@ -110,12 +111,12 @@ function island() {
   const { html, script } = page(inspector);
   const answer_maps = [{ question_id: "child" }];
   const blob = JSON.stringify({ public_id: view.public_id, revision: "rev-opened", content: view.content, answer_maps });
-  const document = miniDocument(html + `<script id="lg-section-data" type="application/json">${blob}</script>`);
+  const document = miniDocument(html + `<p id="lg-section-error" hidden></p><script id="lg-section-data" type="application/json">${blob}</script>`);
   const mounts = Object.fromEntries(modules.map(mod => [mod.key, vi.fn()]));
   const testEngine = { select: vi.fn(), collect: vi.fn(record => ({ record, changed: false })) };
-  const fetch = vi.fn(), runPreview = vi.fn(), routeSaveFieldErrors = vi.fn();
+  const fetch = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(), runPreview = vi.fn();
   const deleteSelectedWithUndo = vi.fn(), computeIssues = vi.fn(() => ["issue"]);
-  const functions = ["selectedNode", "findRef", "findRefIn", "selectComponent", "markDirty", "afterModelChange",
+  const functions = ["cloneJson", "selectedNode", "findRef", "findRefIn", "selectComponent", "markDirty", "afterModelChange",
     "addComponentAt", "insertRelative", "collectSection", "trimStr", "renderDirtyIndicator"];
   const paint = ["applyCanvasDecoration", "renderBreadcrumb", "populateInspector", "renderInspectorMapping",
     "renderScopeHeader", "updateCanvasToolbar", "historyPush", "clearRefusal", "renderIssues", "renderMapsBanner",
@@ -125,16 +126,17 @@ function island() {
   const controls = runInNewContext(`(function () {
     ${between(script, "  var dataEl =", "  var componentSeeds =")}
     ${functions.map(name => islandFunction(script, name)).join("\n")}
+    ${between(script, "  var SAVE_FIELD_CONTROL_IDS =", "  function routeSaveFieldErrors(")}
     ${between(script, "  var saveBtn =", "  var archiveBtn =")}
     ${script.slice(script.lastIndexOf("  runPreview();"), script.lastIndexOf("}());"))}
     return { api: window.__LG_INSPECTOR__, markDirty: markDirty, collectSection: collectSection };
   }())`, {
-    document, window: { location: {} }, mounts, testEngine, fetch, runPreview, routeSaveFieldErrors, computeIssues, deleteSelectedWithUndo,
+    document, window: { location: {}, addEventListener() {} }, reopenQuery: () => "", mounts, testEngine, fetch, runPreview, computeIssues, deleteSelectedWithUndo,
     ...Object.fromEntries(paint.map(name => [name, vi.fn()])), selectedQuestionId: null, pendingInsert: null,
     confirmSaveMigrationLoss: () => true, isContainerType: (type: string) => type === "Stack", typeMeta: () => ({}),
     MAX_DEPTH: 4, bindForType: () => null, makeNode: (type: string) => ({ type, question_id: "new_" + ++nextId }),
   });
-  return { ...controls, studio: controls.api.studio, document, mounts, testEngine, fetch, runPreview, routeSaveFieldErrors, deleteSelectedWithUndo, answer_maps };
+  return { ...controls, studio: controls.api.studio, document, mounts, testEngine, fetch, runPreview, deleteSelectedWithUndo, answer_maps };
 }
 
 it("mounts once after boot and uses the Studio insertion, removal and issue functions", () => {
@@ -194,14 +196,19 @@ it("carries HTTP status and field errors through the refused Save and publishes 
   ui.studio.on("save-refused", refused);
   ui.studio.on("saved", saved);
   const fields = { headline_text: "Required" }, error = "Invalid section";
-  const body = { public_id: view.public_id, problems: [{ message: "Review" }] };
-  ui.fetch.mockResolvedValueOnce(Response.json({ error, fields }, { status: 422 })).mockResolvedValueOnce(Response.json(body));
+  ui.fetch.mockResolvedValueOnce(Response.json({ error, fields }, { status: 422 }))
+    .mockImplementationOnce(async (_: string, init: RequestInit) => studioPatchReply(view.public_id!, init));
   const save = ui.document.getElementById("lg-section-save")!;
   save.click();
-  await vi.waitFor(() => expect(refused).toHaveBeenCalledWith({ status: 422, error, fields }));
-  expect(ui.routeSaveFieldErrors).toHaveBeenCalledWith(fields);
+  await vi.waitFor(() => expect(refused).toHaveBeenCalledWith({ status: 422, fields }));
+  expect(ui.document.getElementById("lg-section-headline")!.className).toContain("studio-control-invalid");
+  expect(ui.document.getElementById("lg-section-error")!.textContent).toBe("Not saved. Check the marked part.");
   expect(saved).not.toHaveBeenCalled();
   save.click();
-  await vi.waitFor(() => expect(saved).toHaveBeenCalledWith({ body, sectionId: view.public_id, revision: "rev-opened" }));
+  await vi.waitFor(() => expect(saved).toHaveBeenCalledOnce());
+  const retry = ui.fetch.mock.calls[1]![1];
+  expect(retry.headers["If-Match"]).toBe("rev-opened");
+  const body = { ...JSON.parse(retry.body), public_id: view.public_id, content_json: view.content, answer_maps: ui.answer_maps };
+  expect(saved).toHaveBeenCalledWith({ body, sectionId: view.public_id, revision: '"saved"' });
   expect(refused).toHaveBeenCalledTimes(1);
 });

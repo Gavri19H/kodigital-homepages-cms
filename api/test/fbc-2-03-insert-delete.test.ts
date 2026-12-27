@@ -56,9 +56,7 @@ function mount(section = groupSection, localStorage = memoryStorage()) {
     "[data-studio-canvas]", "#lg-component-seeds", "#lg-studio-meta"]) {
     document.body!.appendChild(page.querySelector(selector)!);
   }
-  // mini-dom lacks insertBefore. Use the hidden-parts list's painted position
-  // below the surface (updateCanvasHiddenList, ui-section-studio.ts:9219).
-  document.querySelector("[data-studio-canvas]")!.appendChild(document.querySelector("[data-canvas-hidden]")!);
+  expect(document.querySelector("[data-canvas-hidden]")).toBeNull();
   const studio: Studio = runInNewContext(SECTION_STUDIO_SCRIPT + "\nwindow.__LG_INSPECTOR__.studio", {
     document, window: { document, localStorage, location: {}, addEventListener() {} },
     fetch: async () => ({ ok: true, status: 200, json: async () => ({ items: [], ok: true }) }),
@@ -137,15 +135,20 @@ describe("contract C11, L2-03 — part placement and selection shortcuts", () =>
     expect(group.children).not.toContain(end);
   });
 
-  it("remembers Inside across mounts, offers After for a leaf, and appends with no selection", () => {
+  it("ignores stored Inside, honors explicit Inside once, then offers After and appends with no selection", () => {
     const storage = memoryStorage();
     const first = mount(groupSection, storage);
     const group = groupSection.content.components.find(part => part.type === "Stack")!;
     first.row(group).click();
     first.chip("inside").click();
     expect(first.content()).toEqual(groupSection.content);
+    expect(first.chip("inside").getAttribute("aria-pressed")).toBe("true");
+    storage.setItem("lg-studio-new-part-lands", "inside");
     const ui = mount(groupSection, storage);
     ui.row(group).click();
+    expect(ui.chip("inside").getAttribute("aria-pressed")).toBe("false");
+    expect(ui.chip("after").getAttribute("aria-pressed")).toBe("true");
+    ui.chip("inside").click();
     expect(ui.chip("inside").getAttribute("aria-pressed")).toBe("true");
     const leaf = ui.add("Text");
     expect(ui.studio.selected()).toBe(leaf);
@@ -158,7 +161,8 @@ describe("contract C11, L2-03 — part placement and selection shortcuts", () =>
     const end = ui.add("Text");
     expect(ui.content().components.at(-1)).toBe(end);
     ui.row(group).click();
-    expect(ui.chip("inside").getAttribute("aria-pressed")).toBe("true");
+    expect(ui.chip("inside").getAttribute("aria-pressed")).toBe("false");
+    expect(ui.chip("after").getAttribute("aria-pressed")).toBe("true");
   });
 
   it("keeps placement usable when browser storage is blocked", () => {

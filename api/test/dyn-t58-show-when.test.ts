@@ -1,3 +1,4 @@
+import { waitForSectionSaved } from "./helpers/dyn-look-section-save";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { FrameLocator, Locator, Page } from "playwright";
 import { API, EDITOR, VISITOR, WIDTHS, type Obj } from "./helpers/t02-nothing-lost";
@@ -100,7 +101,7 @@ async function save(t: SetUp, ask: string) {
   expect(writes(), "Save must ask before writing").toHaveLength(before);
   const [res] = await Promise.all([
     page.waitForResponse(r => r.request().method() === "PATCH" && new URL(r.url()).pathname === path),
-    page.waitForEvent("load"), all.click(),
+    waitForSectionSaved(page), all.click(),
   ]);
   expect(res.ok(), String(res.status())).toBe(true);
   expect(writes()).toHaveLength(before + 1);

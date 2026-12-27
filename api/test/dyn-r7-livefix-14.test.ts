@@ -1,3 +1,4 @@
+import { waitForSectionSaved } from "./helpers/dyn-look-section-save";
 import { existsSync, readFileSync } from "node:fs";
 import { chromium, type Browser, type Frame, type Page } from "playwright";
 import { browserArgs } from "./helpers/browser-args";
@@ -67,7 +68,7 @@ beforeAll(async () => {
       exports: { PublicPage: { purgeTags: async () => ({ success: true, errors: [] }) } },
     });
     await Promise.all(background);
-    await request.fulfill({ status: response.status, contentType: response.headers.get("content-type") ?? "text/plain",
+    await request.fulfill({ status: response.status, headers: Object.fromEntries(response.headers.entries()),
       body: Buffer.from(await response.arrayBuffer()) });
   });
 }, 15000);
@@ -106,7 +107,7 @@ async function open(node: Data, entry: string) {
   async function save() {
     writes.length = 0;
     const [result] = await Promise.all([
-      editor.waitForResponse(r => r.request().method() === "PATCH"), editor.waitForEvent("load"), button.click(),
+      editor.waitForResponse(r => r.request().method() === "PATCH"), waitForSectionSaved(editor), button.click(),
     ]);
     expect(result.status()).toBe(200);
     await select();

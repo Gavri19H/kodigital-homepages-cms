@@ -1,5 +1,6 @@
 // S0 row 3995 (P10 row 3992): what is typed in "Different here" is part of the open section. One Save, one unsaved mark, one
 // question when leaving; Undo takes it back, the canvas draws it before saving. Pressed in the real editor in Chromium.
+import { waitForSectionSaved } from "./helpers/dyn-look-section-save";
 import "../src/admin/router";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startEditor, type Editor } from "./helpers/dyn-look-p05-editor";
@@ -83,7 +84,7 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
     expect([await save.isEnabled(), patches().length]).toEqual([true, 0]);
     expect(await drawn() === before, "nothing but the dot and Reset changed under the pointer").toBe(true);
     expect([await panel().locator("[data-look-status]").textContent(), await editor.page.evaluate(() => (globalThis as any).document.activeElement?.id)]).toEqual([said, "lg-section-save"]);
-    const loaded = editor.page.waitForEvent("load"), all = editor.page.locator("[data-insp-save-all]");
+    const loaded = waitForSectionSaved(editor.page), all = editor.page.locator("[data-insp-save-all]");
     await editor.page.mouse.up();
     if (await Promise.race([loaded.then(() => false), all.waitFor().then(() => true, () => false)])) await all.click();
     await loaded;
@@ -293,7 +294,7 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
         await mend();
         await editor.save();
       } else {
-        const loaded = editor.page.waitForEvent("load"), all = editor.page.locator("[data-insp-save-all]");
+        const loaded = waitForSectionSaved(editor.page), all = editor.page.locator("[data-insp-save-all]");
         await press();
         await editor.page.locator("[data-insp-save-status]").filter({ hasText: /^Waiting for Different here: .+…$/ }).waitFor();
         expect([stored(), patches()]).toEqual([undefined, []]);
@@ -487,7 +488,7 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
     it("typed and taken back while a Save runs: saved, and nothing of the value", async () => {
       await fresh();
       await align();
-      const save = await startSave(), loaded = editor.page.waitForEvent("load");
+      const save = await startSave(), loaded = waitForSectionSaved(editor.page);
       await type("28");
       await act("undo");
       await save.go();
@@ -567,7 +568,7 @@ describe.skipIf(!hasSqlite).each([390, 1280])("Different here is part of the sec
 
     it("typed and taken back with Undo while the answer of a written Save is late: nothing is asked, Bold stays", async () => {
       await fresh(); await bold();
-      const answered = await lateAnswer("stored"), loaded = editor.page.waitForEvent("load");
+      const answered = await lateAnswer("stored"), loaded = waitForSectionSaved(editor.page);
       await type("28");
       await act("undo");
       await answered();

@@ -1,3 +1,4 @@
+import { waitForSectionSaved } from "./helpers/dyn-look-section-save";
 import { Script } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { inspectorClientScript, renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
@@ -118,7 +119,7 @@ describe("a stored exact headline size and the chip Theme, in the Studio", () =>
     const size = await openSize(), before = await size.marked(), save = ui.page.locator("#lg-section-save");
     await size.chip("Theme").click();
     if (await save.isEnabled()) {
-      const loaded = ui.page.waitForEvent("load", { timeout: 30_000 }); // the editor loads itself again after a save
+      const loaded = waitForSectionSaved(ui.page, 30_000);
       loaded.catch(() => {});
       await save.click();
       const all = ui.page.getByRole("button", { name: "Save for all", exact: true }).filter({ visible: true });

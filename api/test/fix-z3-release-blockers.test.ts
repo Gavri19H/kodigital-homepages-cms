@@ -1,5 +1,6 @@
 // FIX-Z3 (re-review A2: M8, M6, M7). Regression pins; the person's path is driven in Chromium
 // (evidence B/R6/Z3: m8-*.log, m6-*.log, m7-*.log and shots/).
+import { runInNewContext } from "node:vm";
 import { beforeAll, describe, expect, it } from "vitest";
 // Load order as the editor loads it (the inspector engine first; spec/index sits on an import cycle).
 import "../src/admin/leadgen/inspector/engine";
@@ -9,7 +10,7 @@ import {
   FUNNEL_TOOL_SCREEN_TABS, QUOTE_OFFER_SCREEN_TABS, QUOTE_OFFER_SCREENS_SCRIPT,
 } from "../src/admin/leadgen/inspector/quote-offer-screens";
 import { quoteScreensScript } from "../src/admin/leadgen/inspector/spec/screens-engine";
-import { CREATE_ACCOUNT_ADDED, module as addPart } from "../src/admin/leadgen/studio/add-part";
+import { module as addPart } from "../src/admin/leadgen/studio/add-part";
 import { module as outline } from "../src/admin/leadgen/studio/outline";
 import { miniDocument } from "./helpers/mini-dom";
 
@@ -32,13 +33,38 @@ describe("M8: each Funnel tools screen opens from the funnel editor tab a person
 
 describe("M6: Create account and the Answers table are reachable by a person", () => {
   const ctx = { sectionPublicId: "lgs_x", quoteId: 16, live: false };
-  it("the Create account tile is addable (no disabled hint) and says where the app account is set", () => {
+  it("the Create account tile is addable and the palette says it goes at the end", () => {
     const document = miniDocument(addPart.html(ctx as never));
     const tile = document.querySelector('[data-part-id="part-create-account"]')!;
+    expect(tile.hasAttribute("disabled")).toBe(false);
     expect(tile.getAttribute("aria-disabled")).toBeNull();
     expect(tile.hasAttribute("data-part-account")).toBe(true);
-    expect(tile.getAttribute("data-part-hint")).toBe(CREATE_ACCOUNT_ADDED);
-    expect(addPart.script).toContain("if (button.hasAttribute('data-part-account')) { addAccount(button); return; }");
+    expect(tile.textContent.trim()).toBe("Create account");
+    // The placement line can be supplied on hover. T118 exercises the
+    // rendered line and the actual insertion after a Card selection.
+    expect([tile.getAttribute("data-part-hint"), addPart.script].join("\n")).toContain("Adds at the end");
+    const attempts: unknown[][] = [];
+    const failure = "Check the account fields in Layers.";
+    const studio = {
+      selected: () => null,
+      state: () => ({ content: { components: [] } }),
+      insert: (...args: unknown[]) => { attempts.push(args); return null; },
+      insertRefusal: () => failure,
+    };
+    const window = { __LG_INSPECTOR__: {
+      module(key: string, mod: { mount(root: unknown, api: typeof studio): void }) {
+        expect(key).toBe("add-part");
+        mod.mount(document.root, studio);
+      },
+    } };
+    runInNewContext(addPart.script, { document, window });
+    const notice = document.querySelector("[data-card-usage-error]")!;
+    expect(notice.hidden).toBe(true);
+    tile.click();
+    expect(attempts).toHaveLength(1);
+    expect(attempts[0]!.slice(0, 2)).toEqual(["Stack", { where: "end" }]);
+    expect(notice.hidden).toBe(false);
+    expect(notice.textContent).toBe(failure);
     expect(addPart.script).toContain("window.__LG_INSPECTOR__.openView('part-create-account', form.submit || form.password, {})");
   });
   it("the outline draws a Create account row for a registration section and an Answers table row under choice-like parts", () => {

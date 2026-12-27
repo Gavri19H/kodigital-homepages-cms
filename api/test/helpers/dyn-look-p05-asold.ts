@@ -6,6 +6,7 @@
 //
 // A part row is drawn many copies to a screen, one per value, old copies on one page and look copies in the same places on
 // the other. A difference is reported when a second drawing shows it too and two drawings of the old side do not.
+import { waitForSectionSaved } from "./dyn-look-section-save";
 import { isDeepStrictEqual } from "node:util";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -932,8 +933,8 @@ export async function openAsold() {
         if (!shows) return null;
         const inStudio = !!qid || row.entry === "screen-settings", save = page.locator(inStudio ? "#lg-section-save" : "[data-insp-host-save]").first();
         if (await save.isDisabled()) return { ...r, faults: ["the editor sees nothing to save"] };
-        // The Studio loads its page again after a Save, unless it has remarks to show. That load must have ended before the next goto.
-        const loaded = page.waitForEvent("load");
+        // Wait for confirmation or remarks before the next goto.
+        const loaded = waitForSectionSaved(page);
         loaded.catch(() => {});
         const [reply] = await Promise.all([page.waitForResponse(x => /PATCH|PUT/.test(x.request().method())), save.click()]);
         if (reply.status() !== 200) return { ...r, faults: [`Save answered ${reply.status()}`] };
@@ -1039,7 +1040,7 @@ export async function openAsold() {
       if (!shows) return null;
       const button = page.locator("#lg-section-save").first();
       if (await button.isDisabled()) { r.faults.push("the editor sees nothing to save"); return null; }
-      const loaded = page.waitForEvent("load");
+      const loaded = waitForSectionSaved(page);
       loaded.catch(() => {});
       const [reply] = await Promise.all([page.waitForResponse(x => /PATCH|PUT/.test(x.request().method())), button.click()]);
       if (reply.status() !== 200) { r.faults.push(`Save answered ${reply.status()}: ${(await reply.text().catch(() => "")).slice(0, 300)}`); return null; }
