@@ -274,7 +274,7 @@ ${studioPanel} table :is(th,td){border-bottom:1px solid #EEF1F6}
 ${studioPanel} table th{text-align:left}
 ${studioPanel} table tbody th{font:700 9.5px/1.45 var(--insp-font);text-transform:uppercase;color:#6B7486}
 ${studioPanel} select:has(+[data-choice-bar]),${studioPanel} [data-choice-bar][hidden],${studioPanel} [data-insp-look-held][hidden]{display:none!important}
-${studioPanel} [data-insp-form=joined]>button[aria-pressed=true],${studioPanel} [data-insp-form=joined]>button[aria-pressed=true] *{background-color:#1B3A5C!important;color:#fff!important}
+${studioPanel} [data-insp-form=joined]>button[aria-pressed=true],${studioPanel} [data-insp-form=joined]>button[aria-pressed=true] *{background-color:#2A5D93!important;color:#fff!important}
 ${studioPanel} [data-insp-form=joined]>button+button{border-left:1px solid #EEF1F6}
 ${studioPanel} [data-insp-form=joined]>button:not([hidden]){display:flex;align-items:center;justify-content:center}
 ${studioPanel} :is([data-look-control=switch],[data-look-control=object]){display:block;min-width:0;width:100%}
