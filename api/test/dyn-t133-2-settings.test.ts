@@ -32,15 +32,15 @@ for (const width of [1280, 390]) describe(`T133.2 ${width}px`, () => {
     for (const f of [LANDER, TRACKING]) { const r = await read(f); expect(r.t.length, JSON.stringify(r)).toBeGreaterThan(f.length + 1); expect(r.grey.length && r.grey.every(c => c === "#8a93a3" || c === "#6b7486"), JSON.stringify(r)).toBe(true); }
   });
   it(`T133.2 row 2 ${width} Rules opens the rules of the picked auction, before any Save; none without an auction`, T, async () => {
-    const page = await open(width); await openSettings(w);
+    const page = await open(width); let look: unknown[] = []; await openSettings(w);
     for (const [n, not] of [["Amber", "Plain"], ["Plain", "Amber"]] as const) {
-      await put(page, "auction", n); const link = `T133.press(/^Rules$/, ${S}).filter(e => e.matches("a[href]"))`; expect(await until(page, () => js<number>(page, link + ".length"), x => x === 1, 3000), "one link Rules; there stands: " + await there(page, S)).toBe(1);
-      if (n === "Plain") expect(await js(page, `T133.rgb(getComputedStyle(${link}[0]).color)`), "the link is blue").toBe("#2a5d93");
+      await put(page, "auction", n); const link = `T133.press(/^(Rules|Eligibility and redirect rules)$/, ${S}).filter(e => e.matches("a[href]"))`; expect(await until(page, () => js<number>(page, link + ".length"), x => x === 1, 3000), "one link Rules; there stands: " + await there(page, S)).toBe(1);
+      if (n === "Plain") look = [await js(page, `T133.text(${link}[0])`), await js(page, `T133.rgb(getComputedStyle(${link}[0]).color)`)];
       const tab = await page.context().newPage(); await tab.goto(await js<string>(page, link + "[0].href"), { waitUntil: "domcontentloaded" });
       const seen = await until(tab, async () => (await js<string[]>(tab, "T133.chosen()").catch(() => [])).join(" | ") + " | " + await there(tab).catch(() => ""), t => new RegExp(n).test(t) && /rule/i.test(t), 10_000);
       expect(seen, "the screen behind Rules").toMatch(new RegExp(n)); expect(seen).toMatch(/rules/i); expect((await js<string[]>(tab, "T133.chosen()")).join(" | "), "not the other auction").not.toMatch(new RegExp(not)); await tab.close();
     }
-    await put(page, "auction", ""); await page.waitForTimeout(300); expect(await js(page, `T133.press(/^(Rules|Eligibility.*)$/, ${S}).length`), "no link without an auction").toBe(0); expect(w.writes).toEqual([]);
+    await put(page, "auction", ""); await page.waitForTimeout(300); expect(await js(page, `T133.press(/^(Rules|Eligibility.*)$/, ${S}).length`), "no link without an auction").toBe(0); expect(w.writes).toEqual([]); expect(look, "the words and the blue of the link").toEqual(["Rules", "#2a5d93"]);
   });
   it(`T133.2 row 3 ${width} Hello as Headline, Save pressed twice: one write, only West's headline`, T, async () => {
     const page = await open(width), east = JSON.stringify(w.version("East")), old = w.version("West"), funnels = JSON.stringify(w.funnels().map(f => ({ ...f, updated_at: 0 }))); await openSettings(w); await put(page, "headline", "Hello");

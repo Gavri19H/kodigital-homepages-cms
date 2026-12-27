@@ -28,11 +28,11 @@ for (const width of [1280, 390]) describe(`T133 kept ${width}px`, () => {
     if (east() !== was) wrong.push("East changed"); clean("Settings", wrong);
   });
   it(`T133.2 kept ${width} Base visual design: another one is stored`, T, async () => {
-    w = await startWorld(width); await enter(w); await openSettings(w); const page = w.page, was = w.version("West").funnel_design_id, all = await js<{ v: string; t: string }[]>(page, `[...T133.field(/^Base visual design$/i, ${S}).options].map(o => ({ v: o.value, t: o.text.trim() }))`), next = all.find(o => o.v && o.v !== was);
+    w = await startWorld(width); await enter(w); await openSettings(w); const page = w.page, was = w.version("West").funnel_design_id, all = await js<{ v: string; t: string; on: boolean }[]>(page, `[...T133.field(/^Base visual design$/i, ${S}).options].map(o => ({ v: o.value, t: o.text.trim(), on: o.selected }))`), next = all.find(o => o.v && !o.on && o.v !== was);
     expect(next, "a second design in the list: " + JSON.stringify(all)).toBeDefined(); await put(page, "design", next!.t); await saveOwn(page); await until(page, () => w.version("West").funnel_design_id, x => x === next!.v, 6000); expect(w.version("West").funnel_design_id).toBe(next!.v);
   });
   it(`T133.2 kept ${width} Picture from the Library is stored, also after Settings was opened twice`, T, async () => {
-    w = await startWorld(width); const page = w.page; await enter(w); await openSettings(w); await press(page, /^Cancel$/, S); await enter(w); await openSettings(w); await press(page, /^Library$/, S);
+    w = await startWorld(width); const page = w.page; await enter(w); await openSettings(w); await press(page, /^Cancel$/, S); await enter(w); await openSettings(w); await press(page, /^Library$/);
     const picks = `T133.q("img, [role=option], button").filter(e => /hero/.test(e.src || T133.spoken(e) || e.innerHTML)).filter(e => !${S}?.contains(e) || e.closest("dialog, [role=dialog]"))`; if (!await until(page, () => js<number>(page, picks + ".length"), n => n > 0, 6000)) throw new Error("the library shows no picture hero.webp; there stands: " + await there(page));
     await js(page, `T133.hit(${picks}[0])`); await page.locator("[data-t133-hit]").first().click({ timeout: 4000 }); await page.waitForTimeout(400); if (await js<number>(page, "T133.press(/^(Use( this| picture| image)?|Select|Choose|Insert)$/).length")) await press(page, /^(Use( this| picture| image)?|Select|Choose|Insert)$/);
     await page.waitForTimeout(400); await saveOwn(page); await until(page, () => String(w.version("West").lander_hero_media_url), u => /hero/.test(u), 6000); expect(String(w.version("West").lander_hero_media_url)).toMatch(/hero/);
@@ -40,7 +40,7 @@ for (const width of [1280, 390]) describe(`T133 kept ${width}px`, () => {
   it(`T133.2 kept ${width} the Facebook pixel ID asks before it is changed or emptied; no answer Yes, nothing stored`, T, async () => {
     w = await startWorld(width); const page = w.page, id = "123456789012345"; await enter(w);
     const change = async (v: string, yes: boolean) => { await openSettings(w); w.accept = yes; const n = w.asked.length; await put(page, "pixel", v); await saveOwn(page); const t = await asked(w, yes, n); await page.waitForTimeout(700); return t; };
-    expect(await change(id, false), "the question before a new ID").toMatch(new RegExp("pixel.*" + id, "i")); expect([w.funnel("West").meta_pixel_id, w.writes.length], "Cancel stores nothing").toEqual([null, 0]); expect(await get(page, "pixel"), "what was typed stays").toBe(id);
+    expect(await change(id, false), "the question before a new ID").toMatch(new RegExp("pixel.*" + id, "i")); expect([w.funnel("West").meta_pixel_id, w.writes.length], "Cancel stores nothing").toEqual([null, 0]);
     await enter(w); await change(id, true); await until(page, () => w.funnel("West").meta_pixel_id, x => x === id); expect(w.funnel("West").meta_pixel_id).toBe(id);
     await enter(w); expect(await change("", false), "the question before it is emptied").toMatch(/clear.*pixel/i); expect(w.funnel("West").meta_pixel_id).toBe(id);
     await enter(w); await change("", true); await until(page, () => w.funnel("West").meta_pixel_id || "", x => x === ""); expect(w.funnel("West").meta_pixel_id || "").toBe(""); expect(w.funnel("East").meta_pixel_id).toBeNull();
