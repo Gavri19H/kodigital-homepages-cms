@@ -6,6 +6,7 @@ import { FUNNEL_TOKEN_ROLES, THEME_RECORD_FONT_NAMES } from "../../../public/lea
 import { getFunnelDesign } from "../../../public/leadgen/designs/registry";
 import { COLOUR_NAMES } from "../colour-names";
 import { MAP_ROWS } from "../../../public/leadgen/look/map/index";
+import { clearedByNull } from "../../../public/leadgen/look/write-through";
 import { REDIRECT_LOOK_DEFAULTS } from "../../../public/leadgen/redirect/look";
 import { enumOptions, iconSelectMarkup, mediaFieldMarkup } from "./shared";
 
@@ -16,21 +17,21 @@ const SLOTS: Words = { above_section: "Above the section", below_section: "Below
 const LIST_STYLES: Words = { unordered: "Bulleted", ordered: "Numbered", check: "Checklist" };
 
 /** Emptied: these go to the server as null (a look taken back), all others are left out of the frame. */
-export const TAKEN_BACK: readonly string[] = MAP_ROWS.flatMap(row => row.binding?.owner === "frame" && row.binding.path ? [row.binding.path] : []);
+export const TAKEN_BACK: readonly string[] = MAP_ROWS.flatMap(row => clearedByNull(row) ?? []);
 const clears = (key: string): string => ` data-el-clear="${TAKEN_BACK.includes(key) ? "null" : "gone"}"`;
 
-const field = (label: string, control: string, hint = ""): string =>
+const elementField = (label: string, control: string, hint = ""): string =>
   `<div class="form-group"><span class="form-label">${label}</span>${control}${hint && `<span class="lg-el-hint">${hint}</span>`}</div>`;
 const options = (words: Words, first = ""): string => first + enumOptions(Object.keys(words), words);
 const pick = (label: string, mark: string, words: Words, first = "", hint = ""): string =>
-  field(label, `<select class="form-select" ${mark} aria-label="${label}">${options(words, first)}</select>`, hint);
+  elementField(label, `<select class="form-select" ${mark} aria-label="${label}">${options(words, first)}</select>`, hint);
 /** Two to five fixed choices in a row of an element: the list stays the field, its bar is drawn from it. */
 const choice = (label: string, mark: string, words: Words): string => pick(label, `data-bar ${mark}`, words);
 const input = (label: string, mark: string, more = "", hint = ""): string =>
-  field(label, `<input class="form-input" ${mark} aria-label="${label}" ${more}/>`, hint);
+  elementField(label, `<input class="form-input" ${mark} aria-label="${label}" ${more}/>`, hint);
 const key = (path: string): string => `data-frame-key="${path}"`;
 const bar = (label: string, path: string, words: Words | ReadonlyArray<readonly [string, string]>, attribute = "data-frame-key"): string =>
-  field(label, `<div class="lg-tpl2-seg" role="radiogroup" aria-label="${label}">${(Array.isArray(words) ? words : Object.entries(words)).map(([value, name]) =>
+  elementField(label, `<div class="lg-tpl2-seg" role="radiogroup" aria-label="${label}">${(Array.isArray(words) ? words : Object.entries(words)).map(([value, name]) =>
     `<label class="lg-tpl2-seg-item"><input type="radio" name="lg-tpl-seg-${path.replace(/\./g, "-")}" value="${value}" ${attribute}="${path}" data-frame-radio="1" /><span>${name}</span></label>`).join("")}</div>`);
 const sw = (label: string, mark: string): string =>
   `<label class="lg-check lg-el-switch"><span>${label}</span><input type="checkbox" ${mark} /></label>`;
@@ -39,15 +40,15 @@ const under = (label: string, mark: string, ...settings: string[]): string => `$
 const fold = (name: string, ...settings: string[]): string =>
   `<details class="lg-el-fold" data-el-fold><summary>${name}</summary><div>${settings.join("")}</div></details>`;
 const pixels = (label: string, path: string, min: number): string =>
-  field(label, `<span class="lg-el-unit"><input class="form-input" type="number" step="1" min="${min}" placeholder="Auto" ${key(path)}${clears(path)} aria-label="${label}" /><span>px</span></span>`);
+  elementField(label, `<span class="lg-el-unit"><input class="form-input" type="number" step="1" min="${min}" placeholder="Auto" ${key(path)}${clears(path)} aria-label="${label}" /><span>px</span></span>`);
 const colourBox = (label: string, mark: string, id: string, first: string): string =>
-  field(label, `<div class="lg-el-colour" data-insp-control="tpl/${id}"><i data-el-spot aria-hidden="true"></i><select class="form-select" data-el-colour ${mark} aria-label="${label}">${first}${
+  elementField(label, `<div class="lg-el-colour" data-insp-control="tpl/${id}"><i data-el-spot aria-hidden="true"></i><select class="form-select" data-el-colour ${mark} aria-label="${label}">${first}${
     FUNNEL_TOKEN_ROLES.map(role => `<option value="${role}">${COLOUR_NAMES[role] ?? role}</option>`).join("")}</select></div>`);
 /** `follows`: the theme colour it has while nothing is picked. */
 const colour = (label: string, path: string, follows?: string): string => colourBox(label, `${key(path)}${follows ? `${clears(path)} data-el-follows="${follows}"` : ""}`, path,
   follows ? `<option value="">Theme: ${COLOUR_NAMES[follows]}</option>` : "");
-const media = (label: string, path: string): string => field(label, mediaFieldMarkup("data-frame-key", path, label));
-const rowMedia = (label: string, name: string): string => field(label, mediaFieldMarkup("data-list-field", name, label));
+const media = (label: string, path: string): string => elementField(label, mediaFieldMarkup("data-frame-key", path, label));
+const rowMedia = (label: string, name: string): string => elementField(label, mediaFieldMarkup("data-list-field", name, label));
 
 const list = (name: string, add: string, row: string): string => `<div class="lg-el-list" data-tplbox-list="${name}"></div>
   <template data-tplbox-tpl="${name}">${row}</template>
@@ -65,7 +66,7 @@ const pages = `<div class="lg-tplbox-pagetarget">${pick("Show on", "data-pt-mode
   <div class="lg-el-pages"><input class="form-input" data-pt-list placeholder="1, 3" aria-label="Specific pages" /></div></div>`;
 const tools = (mark: string, kind: string): string => `<div class="lg-tplbox-toolbar" ${mark}>${[["bold", "B"], ["italic", "I"], ["link", "Link"]].map(([fmt, word]) =>
   `<button type="button" class="btn" ${kind}="${fmt}" aria-label="${fmt === "link" ? "Link" : fmt === "bold" ? "Bold" : "Italic"}">${word}</button>`).join("")}</div>`;
-const area = (label: string, mark: string, rows = 3, hint = ""): string => field(label, `<textarea class="form-input" rows="${rows}" ${mark} aria-label="${label}"></textarea>`, hint);
+const area = (label: string, mark: string, rows = 3, hint = ""): string => elementField(label, `<textarea class="form-input" rows="${rows}" ${mark} aria-label="${label}"></textarea>`, hint);
 
 const socialRow = `<div class="lg-list-row lg-el-line" data-footer-social-row><input class="form-input" data-footer-social-platform placeholder="Name" aria-label="Social name" />
   <input class="form-input" data-footer-social-url placeholder="https://…" aria-label="Social address" />${lineRemove("data-footer-social-remove", "social link")}</div>`;
@@ -237,3 +238,173 @@ export function builderElementPanels(icons: Words, names: Words, conditionRow: s
     ? progress.replace(/<h3>[^<]*<\/h3>/, elementHead(icons[name]!, names[name]!))
     : `<div class="lg-inspector-panel lg-panel-card" data-tplbox-panel="${name}">${elementHead(icons[name]!, names[name]!)}${drawn[name]}</div>`).join("")}</div>`;
 }
+
+/** The condition of a button: one light box, "when" in front, Remove in its row. */
+export const conditionRow = (fields: string, comparisons: string): string => `<div class="lg-el-cond" data-cta-cond-row>
+  <select class="form-select" data-cta-cond-field aria-label="Condition field">${fields}</select><select class="form-select" data-cta-cond-op aria-label="Comparison">${comparisons}</select>
+  <input class="form-input" data-cta-cond-value placeholder="Value" aria-label="Condition value" /><button type="button" class="lg-el-remove" data-cta-cond-row-remove>Remove</button></div>`;
+
+/** What both collectors add to a footer block: a logo's link and the social links (the server keeps both). */
+export const FOOTER_EXTRAS = `
+  function footerExtras(row, block) {
+    var href = row.querySelector('[data-footer-block-logohref]');
+    if (block.type === 'logo' && href && href.value.trim()) { block.logo_href = href.value.trim(); }
+    if (block.type !== 'socials') { return block; }
+    var from = row.querySelector('[data-footer-social-source]'), links = [];
+    if (from && !(from.value === 'manual' && from.hasAttribute('data-el-unset'))) { block.socials_source = from.value; }
+    Array.prototype.forEach.call(row.querySelectorAll('[data-footer-social-row]'), function (line) {
+      var name = line.querySelector('[data-footer-social-platform]').value.trim(), url = line.querySelector('[data-footer-social-url]').value.trim();
+      if (name || url) { links.push({ platform: name, url: url }); }
+    });
+    if (links.length) { block.socials = links; }
+    return block;
+  }`;
+
+/** In the funnel editor's own Templates script (templates.ts, builder): draws bars, colour boxes and names from the fields, opens what holds something. */
+export const ELEMENT_SCRIPT = String.raw`
+  var EL_NULLS = ${JSON.stringify(TAKEN_BACK)};
+  function elPanel() { return q(panelRoot(), '.lg-tpl2-right'); }
+  function elPicked(select) { var option = select.options[select.selectedIndex]; return option && option.value ? option.textContent : ''; }
+  function elBar(select) {
+    var bar = select.nextElementSibling;
+    if (!bar || !bar.hasAttribute('data-el-bar') || bar.children.length !== select.options.length) {
+      if (bar && bar.hasAttribute('data-el-bar')) { bar.parentNode.removeChild(bar); }
+      bar = document.createElement('div');
+      bar.className = 'lg-tpl2-seg';
+      bar.setAttribute('data-el-bar', '');
+      bar.setAttribute('role', 'group');
+      bar.setAttribute('aria-label', select.getAttribute('aria-label'));
+      toArray(select.options).forEach(function (option) {
+        var button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'lg-tpl2-seg-item';
+        button.setAttribute('data-value', option.value);
+        button.textContent = option.textContent;
+        bar.appendChild(button);
+      });
+      select.parentNode.insertBefore(bar, select.nextSibling);
+    }
+    toArray(bar.children).forEach(function (button) {
+      var on = String(button.getAttribute('data-value') === select.value);
+      if (button.getAttribute('aria-pressed') !== on) { button.setAttribute('aria-pressed', on); }
+    });
+  }
+  function elColour(select) {
+    var inspector = window.__LG_INSPECTOR__, tools = select.inspectorColours;
+    if (!tools && inspector && inspector.colourTools) {
+      inspector.colourTools(select);
+      tools = select.inspectorColours;
+      if (tools) { tools.host.querySelector('summary').setAttribute('aria-label', 'Off theme · ' + select.getAttribute('aria-label')); }
+    }
+    if (tools) { tools.sync(); }
+    var spot = q(select.parentNode, '[data-el-spot]'), root = byId('lg-quote-editor');
+    var role = select.value || select.getAttribute('data-el-follows') || '';
+    var own = /^own_[0-9a-f]{6}$/i.test(role) ? '#' + role.slice(4) : role && root && root.roleColour ? root.roleColour(role) : '';
+    if (spot && spot.getAttribute('data-el-spot') !== own) { spot.setAttribute('data-el-spot', own); spot.style.background = own; }
+  }
+  function elPicks(button, words) { var line = q(button.parentNode, '[data-el-picks]'); if (line) { line.textContent = words; } }
+  function elPlain(value) { return String(value || '').replace(/<[^>]*>/g, '').trim(); }
+  function elName(row) {
+    var kind = q(row, '[data-footer-block-type]'), own = ['[data-cta-label]', '[data-disc-link-label]', '[data-disc-text]', '[data-bl-item-alt]', '[data-img-item-alt]', '[data-footer-block-text]', '[data-ft-block-text]', '[data-ft-block-items]']
+      .map(function (mark) { return elPlain(valOf(row, mark)); }).filter(Boolean)[0];
+    if (!kind) { return own; }
+    return elPicked(kind) + (own && ['about_paragraph', 'disclosure', 'address', 'heading'].indexOf(kind.value) !== -1 ? ' · ' + own : '');
+  }
+  function paintElements() {
+    var panel = elPanel();
+    qa(panel, 'select[data-bar]').forEach(elBar);
+    qa(panel, 'select[data-el-colour]').forEach(elColour);
+    qa(panel, '.lg-el-entry').forEach(function (row) {
+      var shown = q(row, '[data-el-name]'), name = (elName(row) || shown.getAttribute('data-el-name')).slice(0, 200);
+      if (shown.textContent !== name) { shown.textContent = name; shown.title = name; }
+    });
+  }
+  var elWaiting = false;
+  function elSoon() {
+    if (elWaiting) { return; }
+    elWaiting = true;
+    window.setTimeout(function () { elWaiting = false; paintElements(); }, 0);
+  }
+  // A fold with something of the funnel's own in it stands open when the funnel is opened; after that it stays as the person left it.
+  function openHeld() {
+    var stored = (boot && boot.frame && boot.frame.frame_config) || {};
+    qa(elPanel(), '[data-el-fold]').forEach(function (fold) {
+      fold.open = qa(fold, '[data-frame-key]').some(function (el) { var value = getPath(stored, el.getAttribute('data-frame-key')); return value !== undefined && value !== null && value !== false; }) ||
+        qa(fold, '[data-tplbox-list]').some(function (list) { return list.children.length > 0; }) ||
+        qa(fold, '[data-pt-mode]').some(function (mode) { return mode.value !== 'all'; }) ||
+        qa(fold, '[data-ft-typo-size],[data-ft-typo-color],[data-img-item-tooltip]').some(function (el) { return el.value !== ''; });
+    });
+  }
+  var EL_FIELDS = { tel: '[data-cta-tel]', href: '[data-cta-href],[data-footer-link-href]', label: '[data-cta-label],[data-footer-link-label]', url: '[data-bl-item-url],[data-img-item-url],[data-footer-social-url]',
+    alt: '[data-bl-item-alt],[data-img-item-alt]', text: '[data-disc-text],[data-footer-block-text],[data-list-field="text"]', html: '[data-footer-block-text],[data-ft-block-text]', link_label: '[data-disc-link-label]',
+    icon: '[data-list-field="icon"]', logo_href: '[data-footer-block-logohref]', logo_url: '[data-footer-block-logourl]', platform: '[data-footer-social-platform]', manual_url: '[data-footer-pick-manualurl]',
+    value: '[data-cta-cond-value]', from: '[data-pt-from]', to: '[data-pt-to]', pages: '[data-pt-list]' };
+  function elRefusal(el, leaf) {
+    if (leaf === 'countdown_line') { return 'Keep {n} in this line.'; }
+    if (el.type === 'number') { return leaf === 'from' || leaf === 'to' ? 'Use page numbers from 1.' : 'Use whole pixels, ' + (el.getAttribute('min') || 0) + ' or more.'; }
+    if (leaf === 'tel') { return 'Enter a phone number.'; }
+    if (/href|url/.test(leaf)) { return 'Enter a web address or /page.'; }
+    if (leaf === 'alt') { return 'Add a description.'; }
+    return el.value ? 'Check this setting.' : 'Fill this in.';
+  }
+  // The server names the setting by its path: a red line under its box, folds around it open. Answers what the bar says.
+  function elementRefused(body) {
+    var refused = ((body && body.problems) || []).filter(function (problem) { return problem && problem.severity === 'error' && problem.path; })[0];
+    if (!refused) { return ''; }
+    var panel = elPanel(), path = String(refused.path), leaf = path.split('.').pop().replace(/\[\d+\]$/, ''), row = path.match(/^([a-z_.]+)\[(\d+)\]/), el = q(panel, '[data-frame-key="' + path + '"]');
+    if (!el && row) {
+      var list = q(panel, '[data-tplbox-list="' + row[1] + '"],[data-frame-list="' + row[1] + '"]');
+      var at = list && list.children[Number(row[2])];
+      el = at && EL_FIELDS[leaf] ? q(at, EL_FIELDS[leaf]) : null;
+      if (!el && at) { el = q(at, 'input:not([type=hidden]),select'); }
+    }
+    if (!el) { return ''; }
+    for (var up = el.parentNode; up && up !== panel; up = up.parentNode) { if (up.tagName === 'DETAILS') { up.open = true; } }
+    var box = el.closest('.form-group') || el.parentNode, line = document.createElement('p'), home = el.closest('[data-tplbox-panel]');
+    qa(panel, '.lg-el-refused').forEach(function (old) { old.parentNode.removeChild(old); });
+    line.className = 'lg-el-refused';
+    line.setAttribute('role', 'alert');
+    line.textContent = elRefusal(el, leaf);
+    box.appendChild(line);
+    var card = home && q(panelRoot(), '[data-tplbox-pick="' + home.getAttribute('data-tplbox-panel') + '"]');
+    if (card) { card.click(); }
+    return 'Not saved. Check ' + (home ? q(home, 'h3').lastChild.textContent : 'Templates') + '.';
+  }
+  function wireElements() {
+    var panel = elPanel(), root = byId('lg-quote-editor');
+    if (!panel) { return; }
+    if (root) { root.paintElements = elSoon; root.elementRefused = elementRefused; }
+    if (typeof MutationObserver === 'function') { new MutationObserver(elSoon).observe(panel, { childList: true, subtree: true }); }
+    ['input', 'change'].forEach(function (name) {
+      panel.addEventListener(name, function (ev) {
+        elSoon();
+        var box = ev.target.closest && ev.target.closest('.form-group'), line = q(box, '.lg-el-refused');
+        if (line) { line.parentNode.removeChild(line); }
+        if (ev.target.hasAttribute && ev.target.hasAttribute('data-footer-social-source')) { ev.target.removeAttribute('data-el-unset'); }
+      });
+    });
+    panel.addEventListener('click', function (ev) {
+      var button = ev.target.closest && ev.target.closest('button');
+      if (!button) { return; }
+      if (button.parentNode.hasAttribute('data-el-bar')) {
+        var select = button.parentNode.previousElementSibling, value = button.getAttribute('data-value');
+        if (select.value !== value) { select.value = value; rdFire(select, 'change'); }
+        return;
+      }
+      var add = button.getAttribute('data-tplbox-add');
+      if (add) {
+        window.setTimeout(function () {
+          var row = tplListEl(add).lastElementChild, first;
+          if (!row) { return; }
+          row.open = true;
+          paintElements();
+          first = q(row, 'summary');
+          if (first) { first.focus(); }
+        }, 0);
+      }
+    });
+    document.addEventListener('lg:target-funnel-frame', function () { window.setTimeout(function () { openHeld(); paintElements(); }, 0); });
+    window.addEventListener('load', elSoon);
+    openHeld();
+    paintElements();
+  }`;
