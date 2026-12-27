@@ -4,7 +4,7 @@ import { varPickerScript } from "../var-picker";
 // The shared picker has display characters in its JS strings. Serve those as
 // Unicode escapes so the complete Studio script stays ASCII.
 function offerEditorScript(searchIds: boolean): string {
-  const idMenuHost = searchIds ? "(row.hasAttribute('data-l8-product') ? row.querySelector('details.builder-more') : row)" : "row";
+  const idMenuHost = searchIds ? "row.querySelector('details.builder-more')" : "row";
   const pickerScript = varPickerScript(searchIds).replace(/[^\x00-\x7f]/g, ch => "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0"));
   return pickerScript + String.raw`
 (function () {
@@ -129,8 +129,10 @@ function offerEditorScript(searchIds: boolean): string {
       // Reuse the inputs so a product rename keeps both unsaved price fields.
       var pair = pairs[product.key] || host.appendChild(template('price'));
       pair.setAttribute('data-l8-price-for', product.key);
-      field(pair, 'price').parentNode.querySelector('.form-label').textContent = 'Price for ' + product.name;
-      field(pair, 'item_ref').parentNode.querySelector('.form-label').textContent = 'Coupon or price ID for ' + product.name;
+${searchIds ? `      pair.querySelector('[data-l8-price-plan]').textContent = product.name;
+      field(pair, 'price').parentNode.querySelector('.form-label').textContent = 'Price';
+      field(pair, 'item_ref').parentNode.querySelector('.form-label').textContent = 'Coupon or ID';` : `      field(pair, 'price').parentNode.querySelector('.form-label').textContent = 'Price for ' + product.name;
+      field(pair, 'item_ref').parentNode.querySelector('.form-label').textContent = 'Coupon or price ID for ' + product.name;`}
       delete pairs[product.key];
     });
     Object.keys(pairs).forEach(function (key) { host.removeChild(pairs[key]); });
@@ -207,7 +209,7 @@ function offerEditorScript(searchIds: boolean): string {
       var product = input.closest('[data-l8-product]');
       var list = input.closest('[data-l8-pricelist]');
       if (product) where = [value(product, 'product_name'), kind].filter(Boolean).join(' \u00b7 ');
-      if (list) where = [value(list, 'list_name'), idLabel(input).textContent.replace(/^Coupon or price ID for /, ''), kind].filter(Boolean).join(' \u00b7 ');
+      if (list) where = [value(list, 'list_name'), ${searchIds ? "input.closest('[data-l8-price-for]').querySelector('[data-l8-price-plan]').textContent" : "idLabel(input).textContent.replace(/^Coupon or price ID for /, '')"}, kind].filter(Boolean).join(' \u00b7 ');
     }
     var result = 'not checked' + (row.reason ? ' \u2014 ' + row.reason : '');
     if (row.status === 'found') result = row.name ? row.name + ' found' : 'found';
