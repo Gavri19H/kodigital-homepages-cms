@@ -2,7 +2,7 @@
 // that can be measured and beside it its break. Layout, Side panel and Canvas have nothing to say here (the page), Clear is the reviewer's.
 import { afterAll, describe, expect, it } from "vitest";
 import { breakIt, judge, noteBreak, picture, twice, type Region } from "./helpers/cms-design";
-import { LINES, LONG, NINE, SENDS, add, controls, done, enter, hit, inWorld, isOpen, js, message, opened, press, proven, saveField, set, startWorld, store, unfold, until, type Obj, type Options, type World } from "./helpers/dyn-t129-page";
+import { LINES, LONG, NINE, SENDS, add, clean, controls, done, enter, hit, inWorld, isOpen, js, message, opened, press, proven, saveField, set, startWorld, store, unfold, until, type Obj, type Options, type World } from "./helpers/dyn-t129-page";
 import type { Page } from "playwright";
 
 const RULES = ["Funnel editor", "One place", "Words", "Controls", "Look", "Minimal", "Phone and computer"] as const;
@@ -65,13 +65,14 @@ async function look(s: Screen, width: number): Promise<Seen> {
   try {
     await enter(w); let lost = ""; try { await s.do?.(page, w); } catch (e) { lost = (e as Error).message.slice(0, 300); }
     if (s.line && !lost) seen.line = await message(page, s.line);
-    await js(page, `(T129.root(), T129.box(), T129.content(${JSON.stringify(w.names)}), document.querySelector("${root}")?.scrollIntoView({ block: "nearest" }))`); await page.waitForTimeout(300); await picture(page, s.name);
+    await js(page, `(T129.root(), T129.box(), T129.content(${JSON.stringify(w.names)}), document.querySelector("${root}")?.scrollIntoView({ block: "nearest" }), ${s.part === "root"} && scrollTo(0, 0))`); await page.waitForTimeout(300); await picture(page, s.name);
     if (lost || !await js<boolean>(page, `!!document.querySelector("${root}")`)) { const what = lost || `${s.part} isn't there`; for (const r of RULES) note(r, [what]); seen.line = [what]; return seen; }
     const region: Region = { root, content: "[data-t129-content]" };
     const fits = async () => (await judge(page, { ...region, fits: true })).filter(f => f.rule === "Minimal").map(f => f.says).concat(await js<string[]>(page, `(() => { const h = Math.round(document.querySelector("${root}").getBoundingClientRect().height); return h > innerHeight ? [h + " px high in a window of " + innerHeight] : []; })()`));
     const own: [Rule, () => Promise<string[]>, string, string][] = [["Funnel editor", () => editorRule(page), "Publish taken away", "T129.q('button').find(e => T129.text(e) === 'Publish').style.setProperty('display', 'none', 'important')"]];
     if (s.part === "box" || s.part === "picker") own.push(["One place", () => placeRule(page, s.part), "a setting doubled", s.part === "box" ? `(() => { const c = T129.controls(T129.box())[0].e, n = c.closest("label") || c, k = n.cloneNode(true); if (n === c) k.setAttribute("aria-label", T129.nameOf(c)); T129.box().prepend(k); if (n === c) { c.removeAttribute("aria-labelledby"); c.setAttribute("aria-label", T129.nameOf(c)); } k.removeAttribute("id"); })()` : `(() => { const e = T129.pressable(/^Loops$/, T129.picker())[0]; e.after(e.cloneNode(true)); })()`]);
-    if (s.part === "box") own.push(["Controls", () => boxRule(page), "Save moved to the left", `T129.q("button", T129.box()).filter(e => T129.text(e) === "Save").forEach(e => { e.style.setProperty("position", "relative", "important"); e.style.setProperty("left", "-250px", "important"); })`]);
+    if (s.part === "box") own.push(["Controls", () => boxRule(page), "a box laid over the first control", `(() => { const c = T129.controls(T129.box())[0].e, r = c.getBoundingClientRect(), n = document.createElement("input"); n.setAttribute("aria-label", "Extra box"); n.style.cssText = "position:fixed;z-index:9;left:" + r.left + "px;top:" + (r.top + 4) + "px;width:" + r.width + "px"; T129.box().append(n); })()`]);
+    if (s.part === "box" && await js<number>(page, `T129.q("button", T129.box()).filter(e => T129.text(e) === "Save").length`)) own.push(["Controls", () => boxRule(page), "Save moved to the left", `T129.q("button", T129.box()).filter(e => T129.text(e) === "Save").forEach(e => { e.style.setProperty("position", "relative", "important"); e.style.setProperty("left", "-250px", "important"); })`]);
     if (s.opens) own.push(["Minimal", fits, "a block 2,000 px high", put(root, "<div style='width:20px;height:2000px'>x</div>")]);
     for (const [rule, read] of own) note(rule, await read());
     for (const f of await judge(page, region)) note((RULES as readonly string[]).includes(f.rule) ? f.rule as Rule : "Controls", [f.says]);
@@ -87,16 +88,16 @@ afterAll(async () => { for (const w of worlds) await w.close().catch(() => {}); 
 const has = (s: Screen, r: Rule) => r === "One place" ? s.part === "box" || s.part === "picker" : r === "Minimal" ? !!s.opens : true;
 for (const width of [1280, 390]) for (const [group, list] of [["screens", SCREENS], ["states", STATES]] as const) describe(`${width}px-${group}`, () => {
   for (const s of list) describe(s.name, () => {
-    for (const rule of RULES) if (has(s, rule)) it(`Design ${rule} ${s.name} ${width}`, { timeout: 120_000 }, async () => { expect((await seenOf(s, width)).found[rule] ?? [], `${rule} on ${s.name} at ${width}`).toEqual([]); });
-    if (s.line) it(`State ${s.name} ${width}: its line`, { timeout: 120_000 }, async () => { expect((await seenOf(s, width)).line).toEqual([]); });
-    it(`Design breaks ${s.name} ${width}: each fault put in is noticed`, { timeout: 120_000 }, async () => { expect((await seenOf(s, width)).blind).toEqual([]); });
+    for (const rule of RULES) if (has(s, rule)) it(`Design ${rule} ${s.name} ${width}`, { timeout: 120_000 }, async () => { clean(`${rule} on ${s.name} at ${width}`, (await seenOf(s, width)).found[rule] ?? []); });
+    if (s.line) it(`State ${s.name} ${width}: its line`, { timeout: 120_000 }, async () => { clean(s.name, (await seenOf(s, width)).line); });
+    it(`Design breaks ${s.name} ${width}: each fault put in is noticed`, { timeout: 120_000 }, async () => { clean("blind for", (await seenOf(s, width)).blind); });
   });
   if (group === "screens") it(`T129.2 App account, Calls ${width}: Sends is one line cut with …, whole after a press; at 390 it stands under the call`, { timeout: 60_000 }, () => inWorld(width, { have: ["Oak"] }, async (w, page) => {
     await opened(w, "Oak"); const last = SENDS.at(-1)!;
     const line = () => js<Obj | null>(page, `(() => { const S = T129.q("*", T129.box()).filter(e => T129.text(e).includes("referralCode") && ![...e.children].some(c => T129.text(c).includes("referralCode")))[0]; if (!S) return null; T129.hit(S); const g = document.createRange(); g.selectNodeContents(S); const call = T129.q("*", T129.box()).find(e => /^register$/i.test(T129.own(e))), r = S.getBoundingClientRect();
       return { lines: new Set([...g.getClientRects()].map(x => Math.round(x.top))).size, cut: S.scrollWidth > S.clientWidth + 1, dots: getComputedStyle(S).textOverflow, under: !!call && r.top >= call.getBoundingClientRect().bottom - 2, past: r.right > innerWidth, last: S.innerText.includes(${JSON.stringify(last)}), broken: getComputedStyle(S).wordBreak === "break-all" }; })()`);
     const read = async () => { const l = await line(); return !l ? ["no Sends"] : [l.lines === 1 && l.cut && l.dots === "ellipsis" ? "" : "Sends isn't one line cut with …: " + JSON.stringify(l), l.past || l.broken ? "past the edge or a word broken" : "", width < 800 !== l.under ? "it stands " + (l.under ? "under" : "beside") + " the call" : ""].filter(Boolean); };
-    expect(await read()).toEqual([]); await page.locator("[data-t129-hit]").click(); await page.waitForTimeout(300); const whole = await line(); expect([whole?.cut, whole?.last, whole?.past], JSON.stringify(whole)).toEqual([false, true, false]); await enter(w); await opened(w, "Oak");
+    clean("T129.2 Calls", await read()); await page.locator("[data-t129-hit]").click(); await page.waitForTimeout(300); const whole = await line(); expect([whole?.cut, whole?.last, whole?.past], JSON.stringify(whole)).toEqual([false, true, false]); await enter(w); await opened(w, "Oak");
     await proven(`T129.2 Calls ${width}`, read, "Sends broken into lines", () => js(page, `(() => { const e = document.querySelector("[data-t129-hit]"); e.style.setProperty("white-space", "normal", "important"); })()`));
   }));
 });

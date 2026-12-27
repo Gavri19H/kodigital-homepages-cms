@@ -1,6 +1,6 @@
 // T129.2 rows 1 to 5: Add, forms and lists, and the two refusals at their boxes. What the eleven rules measure stands in part 5.
 import { describe, expect, it } from "vitest";
-import { C, LINES, LONG, NINE, add, controls, hit, inWorld, isOpen, js, message, opened, press, proven, rowsOf, set, store, unfold, until, valueOf, type Obj } from "./helpers/dyn-t129-page";
+import { C, LINES, LONG, NINE, add, clean, controls, hit, inWorld, isOpen, js, message, opened, press, proven, rowsOf, set, store, unfold, until, valueOf, type Obj } from "./helpers/dyn-t129-page";
 import type { Page } from "playwright";
 
 const ALL = ["Pine", "Fern", "Moss", "Adler", "Lime", "Loom", "Oak", "Rose", "Post"], CLOSED = `[!T129.box() && "nothing is open"].filter(Boolean)`;
@@ -40,7 +40,7 @@ for (const width of [1280, 390]) describe(`${width}px`, () => {
   it("T129.2 row 2 a name of 60 letters: … in the closed row and the head, whole in the box and the title", { timeout: 60_000 }, () => inWorld(width, { have: ["Pine", "Fern"], rename: { Pine: LONG } }, async (w, page) => {
     const side = "[document.documentElement.scrollWidth > innerWidth + 1 && 'the page scrolls sideways'].filter(Boolean)";
     const read = async () => { const r = (await rowsOf(page, w.names))[0]!, out = await js<string[]>(page, side); if (!r.times) return ["the row isn't there"]; if (r.dots !== "ellipsis") out.push("the closed row doesn't end in …"); if (width < 800 && !r.cut) out.push("the name isn't cut at 390"); if (r.title !== LONG) out.push("the title reads " + r.title); if (Math.abs(r.high - 36) > 2) out.push(`the row is ${r.high} px high`); if (!/(On|No key)$/.test(r.text)) out.push("the state is gone: " + r.text.slice(-20)); return out; };
-    expect(await read()).toEqual([]); await opened(w, LONG); expect(await valueOf(page, /^name$/i)).toBe(LONG); expect(await js<string[]>(page, side)).toEqual([]); await press(page, "Cancel", {}, "T129.box()");
+    clean("T129.2 row 2 long name", await read()); await opened(w, LONG); expect(await valueOf(page, /^name$/i)).toBe(LONG); expect(await js<string[]>(page, side)).toEqual([]); await press(page, "Cancel", {}, "T129.box()");
     await proven("T129.2 row 2 long name " + width, read, "the name breaks into lines", () => js(page, `T129.named(${JSON.stringify(LONG)}).forEach(e => { e.style.setProperty("white-space", "normal", "important"); e.style.setProperty("word-break", "break-all", "important"); e.style.setProperty("text-overflow", "clip", "important"); })`));
   }));
   it("T129.2 row 3 (10) Address http://: the line at Address, its fold open, nothing over it, nothing stored, all kept", { timeout: 60_000 }, () => inWorld(width, {}, async (w, page) => {

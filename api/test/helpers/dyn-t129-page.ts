@@ -10,6 +10,7 @@ import { markNewerEngine, markOlderEngine } from "./dyn-look-engine-marker";
 import { noteBreak } from "./cms-design";
 import { addSite } from "./x06-a2-sqlite";
 import { expect } from "vitest";
+export type { Obj };
 
 process.env.DESIGN_PICS ??= process.env.HAND_PICTURES;
 
@@ -79,7 +80,7 @@ const EYES = String.raw`window.T129 = (() => {
   const isOpen = f => f.matches("summary") ? f.parentElement.open : f.getAttribute("aria-expanded") === "true";
   const folds = where => q("summary, [aria-expanded]", where).filter(e => !e.matches("select, input") && !e.closest("[data-t129-row]"));
   /** The nine kinds to add: the smallest thing that offers them all. */
-  const picker = () => { const W = ${JSON.stringify(NINE)}, all = q(CLICK), of = w => all.filter(e => text(e) === w || text(e).startsWith(w) && text(e).length < w.length + 40); let best = null;
+  const picker = () => { const W = ${JSON.stringify(NINE)}, all = q(CLICK), of = w => all.filter(e => text(e).toLowerCase().includes(w.toLowerCase()) && text(e).length < w.length + 60); let best = null; // today's words are longer: which words are right is asked by the rows
     for (const a of of(W[0])) for (let p = a.parentElement; p && p !== document.body; p = p.parentElement) if (W.every(w => of(w).some(e => p.contains(e)))) { if (!best || best.contains(p)) best = p; break; } return mark("picker", best); };
   const lines = t => q("body *").filter(e => !e.closest("option, svg, script, style") && text(e) === t && ![...e.children].some(c => seen(c) && text(c) === t));
   const says = () => [...new Set(q("body *").filter(e => own(e) && !e.closest("option, svg, script, style")).map(text))].filter(t => t.length < 300);
@@ -124,8 +125,9 @@ export async function startWorld(width: number, o: Options = {}): Promise<World>
   if (have.length) db.prepare("INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, 'connectors', ?)").run(num, JSON.stringify({ v: 1, connectors: have, plan, secret_answers: [] }));
   for (const [n, v] of Object.entries(o.keys ?? {})) await vaultPut(kit.env.DB, kit.env as never, { kind: "connector", id: C[n]!.id }, n === "Fern" ? "capi_token" : "api_key", v);
   addSite(db as never, "sample", "Example", "finance"); db.prepare("INSERT INTO domains (site_id, hostname, status) VALUES ('sample', 'sample.example', 'active')").run();
-  db.prepare("INSERT INTO leadgen_site_quotes (site_id, quote_id, enabled) VALUES ('sample', ?, 1)").run(num);
-  await kit.send("PUT", `/quotes/${q.public_id}/activation/sample`, { enabled: true, slug: null, settings_overrides: { ga4_measurement_id: TAG } }).catch((e: Error) => process.stdout.write("[T129 set-up] Measurement ID: " + e.message.slice(0, 300) + "\n"));
+  // Straight into the store: the checks before publishing (a payment key) aren't part of this batch.
+  db.prepare("INSERT INTO leadgen_site_quotes (site_id, quote_id, enabled, settings_overrides_json) VALUES ('sample', ?, 1, ?)").run(num, JSON.stringify({ ga4_measurement_id: TAG }));
+  kit.env.MEDIA = { async get() { return null; }, async head() { return null; } }; // the fixture's pictures aren't in the repository
   db.prepare("DELETE FROM leadgen_media_platforms").run();
   for (const [name, on] of [["larch", 1], ["birch", 0]] as const) db.prepare("INSERT INTO leadgen_media_platforms (platform, enabled, postback_url_template) VALUES (?, ?, 'https://post.example/back')").run(name, on);
   for (let i = 0; i < 3; i++) db.prepare("INSERT INTO leadgen_dyn_send_log (quote_id, connector_id, moment, event, outcome, http_status, created_at) VALUES (?, ?, 'quote_started', ?, 'accepted', 200, ?)").run(num, C.Pine!.id, "Sample event " + (i + 1), Date.now() - i * 60000);
@@ -196,7 +198,7 @@ export async function set(page: Page, name: RegExp, value: string | boolean) {
 }
 export const valueOf = async (page: Page, name: RegExp) => (await controls(page)).find(c => name.test(c.name))?.value;
 /** + Connection, then this kind. */
-export async function add(page: Page, kind: string) { await hit(page, "T129.plus()", "+ Connection"); if (!await until(page, () => js<boolean>(page, "!!T129.picker()"), Boolean, 4000)) throw new Error("the nine kinds don't show"); await hit(page, `T129.pressable(/^${kind}( \\(server\\))?$/, T129.picker())[0] || T129.pressable(/^${kind}/, T129.picker())[0]`, kind); if (!await until(page, () => isOpen(page), Boolean, 5000)) throw new Error("a new " + kind + " doesn't open"); }
+export async function add(page: Page, kind: string) { await hit(page, "T129.plus()", "+ Connection"); if (!await until(page, () => js<boolean>(page, "!!T129.picker()"), Boolean, 4000)) throw new Error("the nine kinds don't show"); await hit(page, `T129.pressable(/^${kind}( \\(server\\))?$/, T129.picker())[0] || T129.pressable(/${kind}/i, T129.picker())[0]`, kind); if (!await until(page, () => isOpen(page), Boolean, 5000)) throw new Error("a new " + kind + " doesn't open"); }
 export const done = async (page: Page) => { if (await js<boolean>(page, "!!(T129.box() && T129.pressable(/^done$/i, T129.box())[0])")) await press(page, "Done", {}, "T129.box()"); };
 /** Done where it stands, then the page's Save. False when Save can't be pressed. */
 export async function store(page: Page, twice = false): Promise<boolean> { await done(page); if (!await js<boolean>(page, "T129.hit(T129.saves()[0])")) return false; const at = page.locator("[data-t129-hit]"); if (await at.isDisabled()) return false; await (twice ? at.dblclick({ force: true }) : at.click()); await page.waitForTimeout(250); return true; }
@@ -212,8 +214,10 @@ export async function message(page: Page, line: string, ms = 6000): Promise<stri
   return out;
 }
 /** The promise, then its break: the same reading must be empty first and red after the fault is planted (planted again up to twice). */
+/** Fails with everything that was seen in the message. */
+export const clean = (row: string, seen: unknown[]) => expect(seen, `${row}: ${JSON.stringify(seen)}`).toEqual([]);
 export async function proven(row: string, read: () => Promise<string[]>, what: string, plant: () => Promise<unknown> | unknown) {
-  expect(await read(), row).toEqual([]);
+  clean(row, await read());
   let red: string[] = []; for (let i = 0; i < 3 && !red.length; i++) { await plant(); red = await read(); }
   expect(red.length, `${row}: the check is blind for: ${what}`).toBeGreaterThan(0); noteBreak("State", `${row}: ${what}`, red[0]!.slice(0, 200));
 }

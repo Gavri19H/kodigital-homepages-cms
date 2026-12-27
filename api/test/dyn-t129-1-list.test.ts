@@ -1,7 +1,7 @@
 // T129.1: one place per connection. The list, each open connection, the whole inventory of both committed drafts, looking without writing.
 import { describe, expect, it } from "vitest";
 import { twice } from "./helpers/cms-design";
-import { C, KIND, LINES, NINE, TAG, add, controls, enter, hit, inWorld, isOpen, js, opened, openRow, press, proven, rowsOf, says, set, spoil, store, unfold, until, valueOf, type Control, type Obj, type World } from "./helpers/dyn-t129-page";
+import { C, KIND, LINES, NINE, TAG, add, clean, controls, enter, hit, inWorld, isOpen, js, opened, openRow, press, proven, rowsOf, says, set, spoil, store, unfold, until, valueOf, type Control, type Obj, type World } from "./helpers/dyn-t129-page";
 import type { Page } from "playwright";
 
 const EIGHT = ["Pine", "Fern", "Moss", "Adler", "Lime", "Loom", "Oak", "Post"], ALL = [...EIGHT, "Rose"];
@@ -11,7 +11,9 @@ const OPEN: Record<string, RegExp[]> = { Pine: [/^name$/i, /key/i], Fern: [/^nam
 const REQUEST = [/^method$/i, /^body( type)?$/i, /^header/i], TEST: Record<string, RegExp[]> = { Pine: [/ending/i], Fern: [/test.*code/i], Loom: [/^test mode/i, /ending/i] };
 const hasRequest = (n: string) => ["Pine", "Fern", "Moss", "Loom", "Post"].includes(n);
 
-/** Rows 1: every connection one line with its name, its kind and how it stands. */
+/** The choices as ccb214d74 offers them: none is dropped. */
+const METHODS = ["GET", "POST", "PUT"], BODIES: Record<string, string> = { json: "JSON", query: "Address parameters", form: "Form" }, PLATFORMS = ["TikTok", "Snapchat", "Pinterest", "X", "Bing", "Reddit", "Quora", "Custom"];
+/** Row 1: every connection one line with its name, its kind and how it stands. */
 async function listFaults(page: Page, names: string[]): Promise<string[]> {
   const out: string[] = [];
   for (const r of await rowsOf(page, names)) {
@@ -36,7 +38,7 @@ async function openFaults(page: Page, name: string, width: number): Promise<stri
   const folds = await js<string[]>(page, "T129.folds(T129.box()).map(T129.text)");
   if (hasRequest(name) && !folds.some(f => /^request/i.test(f))) out.push("no fold Request: " + JSON.stringify(folds));
   if (TEST[name] && !folds.some(f => /^test/i.test(f))) out.push("no fold Test: " + JSON.stringify(folds));
-  const high = await js<number>(page, "Math.round(T129.box().getBoundingClientRect().height)"), room = width < 800 ? 844 : 900 - 125; if (high > room) out.push(`${high} px high in ${room}`);
+  const high = await js<number>(page, "(() => { const b = T129.box(); return Math.round(Math.max(b.getBoundingClientRect().height, b.scrollHeight)); })()"), room = width < 800 ? 844 : 900 - 125; if (high > room) out.push(`${high} px high in ${room}`);
   for (const x of c) if (/^(quote|funnel|version|connection)$/i.test(x.name)) out.push(`it asks for ${x.name}`);
   if (name === "Moss") { if (!text.includes(TAG)) out.push("no Measurement ID: " + text.slice(0, 200)); if (c.some(x => x.value === TAG && !x.ro)) out.push("the Measurement ID can be typed over"); }
   if (name === "Oak") for (const w of ["Call", "When", "Sends"]) if (!new RegExp(`\\b${w}\\b`, "i").test(text)) out.push("no head " + w);
@@ -45,10 +47,12 @@ async function openFaults(page: Page, name: string, width: number): Promise<stri
 /** Row 3: every stored value of a connection is there once, under one name. */
 async function inventoryFaults(page: Page, c: Obj): Promise<string[]> {
   const out: string[] = [], all = await controls(page), text = await reads(page);
-  const once = (what: string, v: unknown) => { const n = all.filter(x => x.value === v || x.kind !== "box" && String(x.value).toLowerCase() === String(v).toLowerCase()).length || (text.split(String(v)).length - 1); if (n !== 1) out.push(`${what} ${JSON.stringify(v)} stands ${n} times: ${JSON.stringify(all.map(x => [x.name, x.value]))}`); };
+  const once = (what: string, v: unknown) => { const n = all.filter(x => x.value === v).length || (text.split(String(v)).length - 1); if (n !== 1) out.push(`${what} ${JSON.stringify(v)} stands ${n} times: ${JSON.stringify(all.map(x => [x.name, x.value]))}`); };
   const on = (re: RegExp, v: boolean) => { const L = all.filter(x => x.kind === "switch" && re.test(x.name)); if (L.length !== 1 || L[0]!.value !== v) out.push(`switch ${re}: ${JSON.stringify(L)} instead of one, ${v}`); };
   once("Name", c.name);
-  if (c.web) { once("Address", c.web.url); for (const [re, v] of [[/^method$/i, c.web.method], [/^body/i, c.web.body]] as const) { const L = all.filter(x => re.test(x.name)); if (L.length !== 1 || !String(L[0]!.value).toLowerCase().includes(String(v).slice(0, 4).toLowerCase())) out.push(`${re} reads ${JSON.stringify(L.map(x => x.value))} instead of ${v}`); } }
+  const choice = (re: RegExp, v: string, of: string[]) => { const L = all.filter(x => re.test(x.name)); if (L.length !== 1 || L[0]!.value !== v || L[0]!.options.join() !== of.join()) out.push(`${re} reads ${JSON.stringify(L.map(x => [x.value, x.options]))} instead of ${v} of ${of.join(", ")}`); };
+  if (c.web) once("Address", c.web.url);
+  if (c.web && !c.facebook) { choice(/^method$/i, c.web.method, METHODS); choice(/^body/i, BODIES[c.web.body]!, Object.values(BODIES)); }
   for (const h of c.web?.headers ?? []) { once("Header", h.name); if (h.value && !/vault/.test(h.value)) once("Header value", h.value); }
   for (const p of c.facebook?.pixel_ids ?? []) once("Pixel", p);
   if (c.facebook) { on(/browser/i, c.facebook.browser); on(/server/i, c.facebook.server); once("API version", c.facebook.api_version); }
@@ -87,15 +91,15 @@ for (const width of [1280, 390]) describe(`${width}px, everything unfolded`, () 
     await enter(w, page, quote); const shown = (await rowsOf(page, names)).filter(r => r.times === 1).length; if (shown !== list.length) bad.push(`${shown} of ${list.length} connections are listed once`);
     for (const c of list) { try { await opened(w, c.name); await unfold(page); bad.push(...(await inventoryFaults(page, c)).map(f => `${c.name} (${c.preset ?? c.kind}): ${f}`)); if (c === list.at(-1)) { const n = bad.length; if (!n) { await double(page); expect((await inventoryFaults(page, c)).length, "a doubled setting is noticed").toBeGreaterThan(0); } }
       process.stdout.write(`\n[T129 choices ${width}] ${c.preset ?? c.kind}: ${JSON.stringify((await controls(page)).filter(x => x.options.length).map(x => [x.name, x.kind, x.options]))}\n`); await press(page, "Cancel", {}, "T129.box()"); } catch (e) { bad.push(`${c.name}: ${(e as Error).message.slice(0, 200)}`); await enter(w, page, quote); } }
-    expect(bad).toEqual([]);
+    clean("everything once", bad);
   }));
   it("T129.1 row 3 the made-up kinds no draft uses: Custom pixel, Web address, the tag, the endings, the offer, the sends", { timeout: 120_000 }, () => inWorld(width, { have: ALL }, async (w, page) => {
     const bad: string[] = [], look = async (n: string) => { await opened(w, n); await unfold(page); bad.push(...(await inventoryFaults(page, C[n]!)).map(f => `${n}: ${f}`)); return reads(page); };
-    await look("Rose"); if (await valueOf(page, /platform/i) !== "Custom") bad.push("Rose's Platform reads " + await valueOf(page, /platform/i)); await press(page, "Cancel", {}, "T129.box()"); await look("Post"); await press(page, "Cancel", {}, "T129.box()");
+    await look("Rose"); if (await valueOf(page, /platform/i) !== "Custom") bad.push("Rose's Platform reads " + await valueOf(page, /platform/i)); const offered = (await controls(page)).filter(c => c.options.length); process.stdout.write(`\n[T129 choices ${width}] pixel: ${JSON.stringify(offered.map(x => [x.name, x.kind, x.options]))}\n`); for (const p of PLATFORMS) if (!offered.some(c => /platform/i.test(c.name) && c.options.some(o => new RegExp("^" + p + "\\b").test(o)))) bad.push("Platform doesn't offer " + p); await press(page, "Cancel", {}, "T129.box()"); await look("Post"); await press(page, "Cancel", {}, "T129.box()");
     const pine = await look("Pine"); for (const n of [1, 2, 3]) if (pine.split("Sample event " + n).length !== 2) bad.push(`the send Sample event ${n} stands ${pine.split("Sample event " + n).length - 1} times`); await press(page, "Cancel", {}, "T129.box()");
     const moss = await look("Moss"); if (moss.split(TAG).length !== 2) bad.push(`the Measurement ID stands ${moss.split(TAG).length - 1} times`); await press(page, "Cancel", {}, "T129.box()");
     const oak = await look("Oak"), offer = (await controls(page)).filter(c => /offer/i.test(c.name)); if (!(offer.length === 1 ? String(offer[0]!.value).includes("Club") : /\bClub\b/.test(oak))) bad.push("App account doesn't name the offer Club: " + oak.slice(0, 200)); if (!/save key|replace/i.test(oak)) bad.push("no place for the App internal key");
-    expect(bad).toEqual([]); spoil(w, a => { a.connectors.find((c: Obj) => c.name === "Rose").pixel.pixel_id = "PX8"; }); await enter(w); await look("Rose"); expect(bad.length, "another stored value is noticed").toBeGreaterThan(0);
+    clean("everything once", bad); spoil(w, a => { a.connectors.find((c: Obj) => c.name === "Rose").pixel.pixel_id = "PX8"; }); await enter(w); await look("Rose"); expect(bad.length, "another stored value is noticed").toBeGreaterThan(0);
   }));
   it("T129.1 row 3 two Purchase labels: the count 2, one link to Event plan, no box; both stay when another setting is saved", { timeout: 60_000 }, () => inWorld(width, { have: ["Adler"] }, async (w, page) => {
     await opened(w, "Adler"); await unfold(page);

@@ -1,6 +1,6 @@
 // T129.2 rows 9 to 13: the older engine in the way, the new one, test endings, every answer to a Save, and two states at a time.
 import { describe, expect, it } from "vitest";
-import { LINES, FOREIGN, add, controls, done, enter, hit, inWorld, isOpen, js, message, opened, openRow, plantText, press, proven, rowsOf, saveField, says, set, spoil, store, unfold, until, valueOf, type Obj, type Reply, type World } from "./helpers/dyn-t129-page";
+import { LINES, FOREIGN, add, clean, controls, done, enter, hit, inWorld, isOpen, js, message, opened, openRow, plantText, press, proven, rowsOf, saveField, says, set, spoil, store, unfold, until, valueOf, type Obj, type Reply, type World } from "./helpers/dyn-t129-page";
 import type { Page } from "playwright";
 
 const AREA = /^PUT .*\/connectors(\?|$)/, FIELD = /^(PUT|POST|PATCH) (?!.*\/vault\/)/, ENDINGS = /ending/i;
@@ -61,7 +61,7 @@ for (const width of [1280, 390]) describe(`${width}px`, () => {
     await proven("T129 pair 4 " + width, async () => [...await valueOf(page, /^name$/i) === "Later" ? [] : ["the box reads " + await valueOf(page, /^name$/i)], ...w.raw().includes('"First"') ? [] : ["First isn't stored"], ...w.raw().includes("Later") ? ["Later is stored"] : []], "the late answer writes over it", () => set(page, /^name$/i, "First"));
   }));
   it("T129 pair 5 a refused Save while a row is open: the typed words stay and are stored by the next one", { timeout: 60_000 }, () => inWorld(width, { have: ["Pine"] }, async (w, page) => {
-    await opened(w, "Pine"); await set(page, /^name$/i, "Spruce"); w.answer = { to: AREA, as: "400", times: 1 }; await store(page); expect([...await message(page, LINES.refused), ...await kept(page, "Spruce")]).toEqual([]); expect(w.raw()).not.toContain("Spruce"); await store(page); await until(page, () => w.raw(), t => t.includes("Spruce")); expect(w.stored().connectors[0].name).toBe("Spruce");
+    await opened(w, "Pine"); await set(page, /^name$/i, "Spruce"); w.answer = { to: AREA, as: "400", times: 1 }; await store(page); clean("T129 pair 5", [...await message(page, LINES.refused), ...await kept(page, "Spruce")]); expect(w.raw()).not.toContain("Spruce"); await store(page); await until(page, () => w.raw(), t => t.includes("Spruce")); expect(w.stored().connectors[0].name).toBe("Spruce");
   }));
   it("T129 pair 7 Remove, its question, Cancel there: all stays, typed words too; then Remove and Save take only this one", { timeout: 60_000 }, () => inWorld(width, { have: ["Pine", "Adler"] }, async (w, page) => {
     const ask = `(() => { for (const c of T129.q("button").filter(e => /^cancel$/i.test(T129.text(e)))) for (let p = c.parentElement; p && p !== document.body; p = p.parentElement) { if (T129.q("button", p).some(e => /^remove$/i.test(T129.text(e)))) { if (!T129.controls(p).some(k => /^name$/i.test(k.name))) return T129.mark("ask", p); break; } } return null; })()`;
