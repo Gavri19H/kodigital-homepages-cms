@@ -325,7 +325,7 @@ ${SHARED_WORDS}
   function openWindow(rule) {
     var was = rule || { priority: 100 }, url = was.redirect_url || '', funnel = was.target_funnel_id;
     closeMenu(false);
-    win = { id: rule ? rule.public_id : newId(), isNew: !rule, base: null, must: {}, first: null, unsure: false, busy: false, back: rule ? rule.public_id : '' };
+    win = { id: rule ? rule.public_id : newId(), isNew: !rule, base: null, sent: null, unsure: false, busy: false, back: rule ? rule.public_id : '' };
     txt(inWin('#lg-qr-modal-title'), rule ? 'Edit rule' : 'New rule');
     inWin('[data-qr-modal-name]').value = was.rule_name || '';
     inWin('[data-qr-modal-priority]').value = String(was.priority);
@@ -454,31 +454,26 @@ ${SHARED_WORDS}
     return lines;
   }
   function setBusy(on) { Array.prototype.forEach.call(qsa(modal, '[data-qr-save],[data-qr-cancel]'), function (button) { button.disabled = on; }); }
-  /** Only what the person changed is sent, and what an unsure try may have stored. */
-  function patch(mine, now) {
+  /** Only what the person changed is sent. */
+  function changes(mine, now) {
     var send = {};
-    Object.keys(now).forEach(function (key) { if (mine.must[key] || JSON.stringify(now[key]) !== JSON.stringify(mine.base[key])) { send[key] = now[key]; } });
-    return ask('PATCH', ruleUrl(mine.id), send).then(function (res) {
-      if (!res.saved && !res.refused) { Object.keys(send).forEach(function (key) { mine.must[key] = true; }); }
-      return res;
-    });
+    Object.keys(now).forEach(function (key) { if (JSON.stringify(now[key]) !== JSON.stringify(mine.base[key])) { send[key] = now[key]; } });
+    return send;
   }
+  /** With no sure answer the next press sends the very same request once more; what was typed since goes after it. */
   function write(mine, now) {
-    if (!mine.isNew) { return patch(mine, now); }
-    var body = JSON.stringify(now), first = mine.first;
-    return ask('POST', listUrl(), Object.assign({ public_id: mine.id }, now)).then(function (res) {
-      if (!res.saved) {
-        // Two unlike unsure tries: nobody knows which is stored, so the last one always goes after it.
-        if (!res.refused) { mine.first = first && first !== body ? '*' : body; }
-        // The id is taken elsewhere: nothing was stored, the next try goes with a new one.
-        else if (res.status === 409) { mine.id = newId(); mine.first = null; }
-        return res;
+    var again = mine.sent, send = again || (mine.isNew ? now : changes(mine, now));
+    return (mine.isNew ? ask('POST', listUrl(), Object.assign({ public_id: mine.id }, send)) : ask('PATCH', ruleUrl(mine.id), send)).then(function (res) {
+      mine.sent = res.saved || res.refused ? null : send;
+      if (mine.sent) { return res; }
+      if (res.saved) {
+        mine.isNew = false; mine.base = Object.assign({}, mine.base, send);
+        return Object.keys(changes(mine, now)).length ? write(mine, now) : res;
       }
-      mine.isNew = false; mine.base = now;
-      if (!first || first === body) { return res; }
-      // An earlier try may be the one that is stored: what was changed since goes after it.
-      Object.keys(now).forEach(function (key) { mine.must[key] = true; });
-      return patch(mine, now);
+      // The id is taken elsewhere: nothing was stored, the next try goes with a new one.
+      if (mine.isNew && res.status === 409) { mine.id = newId(); }
+      // The repeated request is refused for its values, so it stored nothing: what stands in the window now goes instead.
+      return again && res.status === 400 && JSON.stringify(send) !== JSON.stringify(mine.isNew ? now : changes(mine, now)) ? write(mine, now) : res;
     });
   }
   function save() {
@@ -494,7 +489,7 @@ ${SHARED_WORDS}
       if (res.saved) {
         win.unsure = false; railLine = ''; delete errs[win.id];
         if (JSON.stringify(typed()) === JSON.stringify(now)) { win.back = win.id; closeWindow(); }
-        else { win.base = now; win.must = {}; txt(inWin('#lg-qr-modal-title'), 'Edit rule'); } // typed while it was saved
+        else { win.base = now; txt(inWin('#lg-qr-modal-title'), 'Edit rule'); } // typed while it was saved
         reload();
         return;
       }
