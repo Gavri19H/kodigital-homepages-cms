@@ -1,12 +1,12 @@
 // @ts-nocheck
 import { mkdirSync } from "node:fs";
-import { afterAll, beforeAll, describe, it } from "vitest";
+import { afterEach, beforeEach, describe, it } from "vitest";
 import { editSection, go, openStage, words, type Obj, type Stage } from "./helpers/t39-stage";
 let s: Stage;
 const OUT = process.env.HAND_PICTURES ?? "/tmp/hand-pictures"; mkdirSync(OUT, { recursive: true });
 const btn = (id: string, label: string, action?: Obj): Obj => ({ type: "ContinueButton", question_id: id, props: { label, ...(action && { dyn: { button_action: action } }) } });
-beforeAll(async () => { s = await openStage({ runtimeAssets: true, seedOffers: false }); }, 60_000);
-afterAll(async () => { await (s as any)?.close?.(); });
+beforeEach(async () => { s = await openStage({ runtimeAssets: true, seedOffers: false }); }, 60_000);
+afterEach(async () => { await (s as any)?.close?.(); });
 describe("look", () => { for (const width of [1280, 390]) it("gift " + width, async () => {
   const say = (...a: unknown[]) => console.log("SEE", width, ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)));
   const welcome = await s.section("Welcome", [words("Welcome", 1), btn("b_next", "Continue", { do: "continue" }), { type: "Stack", container_id: "g", question_id: "g", props: {}, children: [btn("b_gift", "Gift", { do: "skip" })] }]);
@@ -24,9 +24,8 @@ describe("look", () => { for (const width of [1280, 390]) it("gift " + width, as
   const action = p.locator('[data-insp-control$="/action/on-tap"] select').first();
   for (const t of ["Content", "Action"]) if (!await action.isVisible()) await p.locator(`[data-insp-tab-btn="${t}"]`).filter({ visible: true }).first().click({ timeout: 2000 }).catch(() => {});
   await p.screenshot({ path: `${OUT}/studio-${width}.png` });
-  say("options", await p.locator('select[data-l4="action"]').evaluateAll(l => l.map(e => [e.closest("[data-insp-control]")?.dataset.inspControl, e.textContent.slice(0, 300)])));
   await action.selectOption({ label: "Open scratch card" }, { timeout: 8000, force: true });
-  await p.getByText("Scratch card made").first().waitFor({ timeout: 15_000 });
+  await p.getByText("Scratch card made").first().waitFor({ timeout: 15_000 }).catch(async e => { say("made", e.message.slice(0, 120), await p.locator("[data-l4-new-popup]").allInnerTexts()); await p.screenshot({ path: `${OUT}/made-${width}.png` }); });
   const l7 = await s.send("GET", `/dyn/l7/settings?quote=${q.id}`);
   say("rules", l7.rules);
   const card = l7.rules.at(-1).popup, row = await s.send("GET", `/sections/${card}`);
@@ -43,9 +42,8 @@ describe("look", () => { for (const width of [1280, 390]) it("gift " + width, as
   for (const key of ["phone", "desktop"]) {
     const el = p.locator(`[data-overlay-page=${key}] iframe`), f = p.frameLocator(`[data-overlay-page=${key}] iframe`), body = f.locator("body");
     const dump = () => body.evaluate((b: any) => { const w = window as any, d = document as any, c = JSON.parse(d.getElementById("lg-config").textContent);
-      return { opens: d.documentElement.hasAttribute("data-preview-opens"), quote: c.dyn?.quote?.popups, secs: c.sections.map((x: any) => [x.section_public_id, x.display_mode, JSON.stringify(x.components).slice(0, 260)]),
-        els: [...d.querySelectorAll("[data-lg-section]")].map((x: any) => [x.getAttribute("data-lg-section-id"), x.hidden, x.innerText.slice(0, 60)]), packs: [...d.querySelectorAll("script")].map((x: any) => x.getAttribute("data-lg-dyn-pack") ?? x.textContent.length),
-        actions: Object.keys(w.__LG_DYN__?.actions ?? {}), host: d.querySelector(".lg-dyn-popup-host")?.outerHTML.slice(0, 500), rect: d.querySelector(".lg-dyn-popup-host>[data-lg-section]")?.getBoundingClientRect(), inner: [w.innerWidth, w.innerHeight] }; });
+      return { opens: d.documentElement.hasAttribute("data-preview-opens"), quote: c.dyn?.quote?.popups,
+        els: [...d.querySelectorAll("[data-lg-section]")].map((x: any) => [x.getAttribute("data-lg-section-id"), x.hidden, x.innerText.slice(0, 60)]), host: d.querySelector(".lg-dyn-popup-host")?.outerHTML.slice(0, 500), rect: d.querySelector(".lg-dyn-popup-host>[data-lg-section]")?.getBoundingClientRect(), inner: [w.innerWidth, w.innerHeight] }; });
     say(key, "before", await dump());
     await body.evaluate((b: any) => { addEventListener("click", (e: any) => { (window as any).hit = [e.target.outerHTML.slice(0, 250), e.detail]; }, true); });
     const gift = f.getByText("Gift", { exact: true }).first();
@@ -58,5 +56,18 @@ describe("look", () => { for (const width of [1280, 390]) it("gift " + width, as
     await f.getByRole("button", { name: "Close", exact: true }).click({ timeout: 4000 }).catch(e => say(key, "close", e.message.slice(0, 200)));
     await p.waitForTimeout(700); say(key, "after Close", await body.innerText());
   }
+  // row 2: the card's read refused, by a later theme choice first, then on a fresh Preview
+  let refuse = true;
+  await p.route("**/sections/" + card + "*", r => refuse ? r.fulfill({ status: 404, body: "{}" }) : r.fallback());
+  const over = () => p.locator("[data-preview-overlay]").evaluate(o => ({ frames: o.querySelectorAll("iframe").length, busy: o.getAttribute("aria-busy"), note: o.querySelector("[data-overlay-note]").innerText, strip: !o.querySelector("[data-overlay-note]").hidden, list: o.querySelector("select").title, focus: document.activeElement.className }));
+  const list = p.locator("[data-preview-overlay] select").first();
+  say("list", await list.locator("option").allInnerTexts());
+  await list.selectOption({ index: 1 }).catch(e => say("list", e.message.slice(0, 100))); await p.waitForTimeout(2000); say("theme change refused", await over());
+  await p.screenshot({ path: `${OUT}/refused-${width}.png` });
+  const shut = p.locator("[data-overlay-close]"), preview = p.getByRole("button", { name: "Preview", exact: true }).filter({ visible: true }).first();
+  await shut.click(); await preview.click(); await p.waitForTimeout(2500); say("fresh refused", await over());
+  refuse = false; await shut.click(); await preview.click(); await p.waitForTimeout(3000); say("recovered", await over());
+  await p.frameLocator("[data-overlay-page=phone] iframe").getByText("Gift", { exact: true }).first().click(); await p.waitForTimeout(1200);
+  await p.screenshot({ path: `${OUT}/recovered-${width}.png` });
   await p.context().close();
 }, 60_000); });
