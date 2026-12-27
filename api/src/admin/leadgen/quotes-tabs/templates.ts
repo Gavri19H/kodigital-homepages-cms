@@ -1439,7 +1439,7 @@ function renderAbTemplatesDialog(builder: boolean): string {
     <label class="form-label" for="lg-tpl-ab-template-select">Version B</label>
     <select id="lg-tpl-ab-template-select"></select>
     <p class="lg-tpl-hint" id="lg-tpl-ab-effect" role="status"></p>
-    <p>Starts at once: 50 % see version B.</p>
+    <p class="lg-tpl-line">50 % see version B at once: <strong data-tpl-ab-funnel>this funnel</strong></p>
     <p class="lg-tpl-says lg-hidden" id="lg-tpl-ab-error" role="alert"></p>
     <div class="lg-tpl-acts"><button type="button" class="btn btn-primary" id="lg-tpl-ab-confirm-btn">Start the test</button><button type="button" class="btn" id="lg-tpl-ab-cancel-btn">Cancel</button></div>
   </div>
@@ -2012,12 +2012,16 @@ const BUILDER_TEMPLATES = `var NOT_SAVED = 'Not saved. Try again.', UNSURE = 'Sa
     [/^The page background colour becomes (.*)[.]$/, 'Background colour becomes $1'],
     [/^1 setting you had customised .*$/, '1 own setting is replaced'],
     [/^([0-9]+) settings you had customised .*$/, '$1 own settings are replaced'],
-    [/^It replaces looks you set: .*$/, 'Your own looks are replaced. Undo is there.'],
     [/^This version will use the template’s page frame[.]$/, 'The page frame changes'],
     [/^This template matches what the funnel .*$/, 'Nothing on the page changes']
   ];
   function paintSwitchLines(tpl, scope, sentences) {
-    var whole = [(scope === 'variant' ? 'This version' : 'This funnel') + ' gets “' + tpl.name + '”'].concat(sentences);
+    var whole = [(scope === 'variant' ? 'This version' : 'This funnel') + ' gets “' + tpl.name + '”'];
+    // The looks of one's own that go are named, one on each line.
+    sentences.forEach(function (line) {
+      var looks = /^It replaces looks you set: (.*)[.] Undo brings them back[.]$/.exec(line);
+      whole = whole.concat(looks ? looks[1].split(', ').map(function (name) { return 'Replaced: ' + name; }) : line);
+    });
     paintConfirmList(whole.map(function (line, i) {
       return i ? SWITCH_LINES.reduce(function (words, rule) { return words.replace(rule[0], rule[1]); }, line) : line;
     }));
@@ -3911,7 +3915,8 @@ ${inspectorV2 ? TOP_PREVIEW : ""}  var previewTimer = null;
     if (openBtn && dialog) {
       openBtn.addEventListener('click', function () {${builder ? "\n        tplClear();" : ""}
         hideError('lg-tpl-ab-error');
-${builder ? "" : "        dialog.querySelector('[data-tpl-ab-funnel]').textContent = targetFunnelName() || 'this funnel';\n"}        if (select) {
+        dialog.querySelector('[data-tpl-ab-funnel]').textContent = targetFunnelName() || 'this funnel';
+${builder ? "        dialog.querySelector('.lg-tpl-line').title = targetFunnelName();\n" : ""}        if (select) {
           clearChildren(select);
           var currentId = abCurrentTemplateId();
           var i;

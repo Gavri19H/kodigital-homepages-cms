@@ -887,7 +887,7 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder] #lg-quote-editor .lg-tpl2-dialog-panel p:not(.lg-tpl-says){margin:9px 0 0}
 [data-builder] #lg-quote-editor .lg-tpl2-dialog-panel .lg-tpl-says{padding:9px 0 0}
 [data-builder] #lg-quote-editor .lg-tpl2-dialog-panel ul{margin:0;padding:0;list-style:none}
-[data-builder] #lg-quote-editor .lg-tpl2-dialog-panel li{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+[data-builder] #lg-quote-editor .lg-tpl2-dialog-panel :is(li,.lg-tpl-line){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 [data-builder] #lg-quote-editor .lg-tpl2-dialog-panel .lg-tpl-hint{color:var(--a-faint);font-size:10.5px}
 [data-builder] #lg-quote-editor .lg-tpl2-dialog-panel .lg-tpl2-seg{border-radius:7px}
 [data-builder] #lg-quote-editor .lg-tpl2-dialog-panel .lg-tpl2-seg-item{margin:0;padding:6px 7px;font:600 10.5px/15px var(--a-font)}
