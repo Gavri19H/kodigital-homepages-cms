@@ -574,7 +574,8 @@ export function studioRecordsScript(): string {
   }
   function funnelContext() {
     if (!contextRequest) contextRequest = resolveFunnel().then(function (row) {
-      if (!row && inspector.studio && !quoteEditor && !Array.isArray(themeFunnels) && !root.querySelector('[data-insp-entry="screen-settings"]>[data-insp-funnel-note]')) {
+      // An address that names a funnel wrongly finds none either: that says nothing about the section.
+      if (!row && inspector.studio && !new URLSearchParams(window.location.search).has('funnel') && !quoteEditor && !Array.isArray(themeFunnels) && !root.querySelector('[data-insp-entry="screen-settings"]>[data-insp-funnel-note]')) {
         leaveOutFunnelRows(['screen-settings'], function (owner) { return owner !== 'section' && owner !== 'part'; }, 'No funnel uses this section yet.', true);
       }
       return row;
