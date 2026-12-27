@@ -303,6 +303,89 @@ for (const width of [390,1280] as const) describe(width + "px", () => {
     await boxes(p,"Plan A","before browsing"); await pick(p,true);
   });
   row(2,"headings, List kind and switches", async ({p}) => { await add(p); await words(p); });
+  row(2,"List kind keeps sale dates until a code list is saved", async ({p,editor,shop,writes}) => {
+    const starts = "2027-01-05T09:00", ends = "2027-01-20T18:00";
+    const box = (label: string) => prices(p).getByLabel(label,{exact:true}).filter({visible:true});
+    const dates = async () => {
+      const values = (label: string) => box(label).evaluateAll((es: any[]) => es.map(e => e.value));
+      const seen = { Starts: await values("Starts"), Ends: await values("Ends") };
+      const want = { Starts: [starts], Ends: [ends] };
+      return N(seen) === N(want) ? "" : "Sale dates expected " + N(want) + ", saw " + N(seen);
+    };
+    const choose = async (name: string) => {
+      const bar = prices(p).getByRole("group",{name:"List kind",exact:true}).filter({visible:true});
+      await (await byName(bar,name,"button:visible")).click();
+      await settle(p);
+      const selected = bar.locator("[aria-pressed=true]:visible,[aria-checked=true]:visible,.active:visible,.selected:visible");
+      equal(await visibleWords(selected),[name],"only " + name + " chosen");
+    };
+    const saveList = async (type: "sale" | "code") => {
+      const heard = await pressAndHear(p,p.locator(save),mine,line(p,"Saved."));
+      check(!heard,"confirmed " + type,{heard,writes});
+      equal(writes,type === "sale" ? [200] : [200,200],"one write per Save");
+      const offer = JSON.parse(await shop.storedOffer("stripe"));
+      const lists = offer.price_lists;
+      check(lists.length === 1,"one stored list",lists);
+      const list = lists[0];
+      equal([list.kind,list.name,list.items.map((i:any) => [i.product,i.price_cents])],
+        [type,"Sale",[[offer.products[0].key,1999]]],"stored " + type + " for Plan A");
+      return list;
+    };
+
+    await add(p);
+    await nameBox(p).fill("Sale");
+    await more(prices(p));
+    await box("Starts").fill(starts);
+    await box("Ends").fill(ends);
+    await priceBox(p).fill("19.99");
+    // Stripe sale items require a coupon or price ID to pass offer validation.
+    await coupon(p).fill(extra);
+    await coupon(p).blur();
+    equal(await dot(p,true),"","unsaved sale");
+    equal(await dates(),"","typed dates");
+    await choose(kind[2]!);
+    for (const label of ["Starts","Ends"]) {
+      equal(await box(label).count(),0,label + " box hidden for Code");
+      equal(await line(prices(p),label).count(),0,label + " label hidden for Code");
+    }
+    equal([await nameBox(p).inputValue(),await priceBox(p).inputValue()],["Sale","19.99"],"Code keeps name and price");
+    await choose(kind[1]!);
+    await choose(kind[0]!);
+    const afterSwitch = await dates();
+    equal(afterSwitch,"","sale after Code and Extra");
+    await design(p,"offer-prices-more","dates");
+
+    // Keep the failure and picture, but start the planted fault with two good dates.
+    if (afterSwitch) {
+      await box("Starts").fill(starts);
+      await box("Ends").fill(ends);
+      await settle(p);
+      const restored = await dates();
+      check(!restored,"dates before emptying Ends",restored);
+    }
+    await box("Ends").fill("");
+    await settle(p);
+    const red = await dates();
+    check(red.includes('"Ends":[""]'),"date comparison catches empty Ends",red);
+    noteBreak("T231.1 row 2","offer-prices-more-dates " + width + " empty Ends",red);
+    await box("Ends").fill(ends);
+    await box("Ends").blur();
+    await settle(p);
+    equal(await dates(),"","restored Ends");
+    const instants = await p.evaluate(values => values.map(value => new Date(value).toISOString()),[starts,ends]);
+    const sale = await saveList("sale");
+    equal([sale.starts_at,sale.ends_at].map(Date.parse),instants.map(Date.parse),"stored instants for browser local times");
+
+    await editor.reload(); await settle(p); await tab(p,"Prices"); await more(prices(p));
+    equal(await dates(),"","reloaded sale");
+    await choose(kind[2]!);
+    await choose(kind[0]!);
+    equal(await dates(),"","reloaded sale after Code");
+    await choose(kind[2]!);
+    equal(await dot(p,true),"","unsaved code list");
+    const code = await saveList("code");
+    equal(["starts_at","ends_at"].filter(key => key in code),[],"code list omits both dates");
+  });
   row(3,"Guidebook, Save, Stripe check and reload", async t => {
     const {p,editor} = t;
     await prepare(p); await boxes(p,"Guidebook","after rename");
