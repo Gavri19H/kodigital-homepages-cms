@@ -5,7 +5,6 @@ import { breakIt, judge, noteBreak, picture, twice, type Finding, type Region } 
 
 const visible = (base: Locator | Page, css: string) => base.locator(css).filter({ visible: true });
 const tabs = ["Screens", "Look", "Logic", "Data", "Launch"];
-const rules = ["Funnel editor", "One place", "Words", "Controls", "Look", "Minimal", "Phone and computer"];
 const note = "Needs a section to publish.";
 const ab = "A/B this slot", slot = "Slot rule";
 const root = "[data-t221]";
@@ -143,13 +142,17 @@ const across = (a:Box,b:Box) => overlap(a,b)>=1 && b.l>=a.r-0.99;
 const below = (a:Box,b:Box) => b.t>=a.b-0.99;
 const inside = (a:Box,b:Box) => a.l>=b.l-1 && a.r<=b.r+1 && a.t>=b.t-1 && a.b<=b.b+1;
 const blank = "rgba(0, 0, 0, 0)", navy="rgb(27, 58, 92)", white="rgb(255, 255, 255)";
+const refusalInk="rgb(192, 57, 43)";
 const byKind = (v:View,k:string) => v.items.filter(x=>x.kind===k);
 const text = (v:View) => byKind(v,"text");
 const named = (v:View,name:string) => v.items.filter(x=>x.text===name && (x.kind==="text" || x.kind==="button"));
 const sections = (v:View) => byKind(v,"select").filter(x=>x.options.includes("Extra"));
 const positions = (xs:Item[]) => xs.map(({text,l,r,t,b})=>({text,l,r,t,b}));
 const details = (x:Item) => ({...x,options:undefined,parent:undefined});
-type Mode = {title:string; count:number; red?:string; shares?:string[]; saved?:boolean; funnel?:boolean};
+function removeColour(button:Item):Finding[] {
+  return button.ink===refusalInk ? [] : [{rule:"Look",says:"Remove text #C0392B — saw "+JSON.stringify(details(button))}];
+}
+type Mode = {title:string; count:number; red?:string; shares?:string[]; total?:number|null; saved?:boolean; funnel?:boolean};
 function inspect(v:View,m:Mode) {
   const bad: Finding[]=[];
   function check(rule:string,ok:unknown,what:string,got:unknown) {
@@ -201,6 +204,9 @@ function inspect(v:View,m:Mode) {
   for (const x of controls) {
     if (x.kind==="button") {
       look(x.size==="11.5px" && x.weight==="600" && x.radius==="7px" && (x.text==="Save" ? x.fill===navy : x.fill!==navy),"button, Save alone navy",details(x));
+      if (x.text==="Remove") bad.push(...removeColour(x));
+      if (["+ Add arm","+ Add case","Use one section","Cancel"].includes(x.text))
+        look(x.ink!==refusalInk,x.text+" must not be red",details(x));
       fit(x.rows===1,"single line button",details(x));
     } else {
       look(x.size==="11.5px" && x.fill===white && x.line==="solid" && x.border==="rgb(225, 230, 238)","white box 11.5, #E1E6EE",details(x));
@@ -215,9 +221,12 @@ function inspect(v:View,m:Mode) {
   if (m.red) {
     const red=once(m.red);
     if (red) {
-      look(red.size==="11.5px" && red.weight==="600" && red.ink==="rgb(192, 57, 43)" && red.fill===blank,"red refusal 11.5/600 without ground",details(red));
+      look(red.size==="11.5px" && red.weight==="600" && red.ink===refusalInk && red.fill===blank,"red refusal 11.5/600 without ground",details(red));
       fit(whole(red) && footer.length===3 && (mobile ? footer.every(x=>below(x,red)) && red.rows<=2 : red.rows===1 && across(red,footer[0]!)),"refusal placement",positions([...footer,red]));
     }
+  } else {
+    const stale=painted.filter(x=>x.ink===refusalInk);
+    words(!stale.length,"no refusal before Save",positions(stale));
   }
   const arms=m.title===ab, remove=named(v,"Remove"), add=once(arms ? "+ Add arm" : "+ Add case");
   const lists=sections(v), inputs=byKind(v,"input");
@@ -226,7 +235,7 @@ function inspect(v:View,m:Mode) {
   if (arms) {
     const section=once("Section"), share=once("Share"), percent=named(v,"%");
     for (const x of [section,share]) if (x) label(x);
-    fit(section && share && across(section,share) && lists[0] && inputs[0] && below(section,lists[0]) && below(share,inputs[0]),"column names above arms",positions(v.items));
+    fit(section && share && across(section,share) && (!m.count || (lists[0] && inputs[0] && below(section,lists[0]) && below(share,inputs[0]))),"column names above arms",positions(v.items));
     control(inputs.length===m.count && percent.length===m.count,"one share and percent per arm",positions([...inputs,...percent]));
     for (let i=0;i<m.count;i++) {
       const a=lists[i], b=inputs[i], c=percent[i], d=remove[i];
@@ -235,9 +244,12 @@ function inspect(v:View,m:Mode) {
         look(Number(b.weight)>=600 && b.r-b.l<a.r-a.l && b.radius==="5px","small bold share",details(b));
       }
     }
-    const total="Total "+(m.shares?.[0]==="40" && !m.saved ? 90:100)+"%";
+    const total="Total "+(m.total ?? 100)+"%";
     const remaining=painted.filter(x=>![title,section,share,...percent].includes(x) && x.text!==m.red);
-    words(remaining.map(x=>x.text).join(" ").replace(/\s+%/g,"%")===total && remaining.every(x=>x.rows===1 && overlap(x,remaining[0]!)>=1),"only "+total+" below arms",remaining.map(x=>x.text));
+    const shown=remaining.map(x=>x.text).join(" ").replace(/\s+%/g,"%");
+    // The negative-share case specifies the refusal but no particular sum.
+    const sum=m.total===null ? /^Total -?\d+(\.\d+)?%$/.test(shown) : shown===total;
+    words(sum && remaining.every(x=>x.rows===1 && overlap(x,remaining[0]!)>=1),"only "+(m.total===null?"one total":total)+" below arms",remaining.map(x=>x.text));
     if (remaining[0] && add) fit(below(add,remaining[0]),"total below Add",positions([add,...remaining]));
     if (m.shares) control(JSON.stringify(inputs.map(x=>x.text))===JSON.stringify(m.shares),"shares "+m.shares.join(", "),positions(inputs));
     if (m.saved) control(lists.map(x=>x.text).join("|")==="Details|Extra","reopened sections",positions(lists));
@@ -321,6 +333,33 @@ async function prove(p: Page,region:Region,screen:string,m:Mode) {
   if (red) noteBreak("One place",where+" repeat "+(source || "Sections"),red.says);
   else failures.push({rule:"One place",says:"duplicate setting missed"});
 
+  if (m.title && m.count) {
+    const remove=visible(at,"button").filter({hasText:/^\s*Remove\s*$/}).first();
+    const handle=await remove.count() ? await remove.elementHandle() : null;
+    if (handle) {
+      const style=await handle.getAttribute("style");
+      const paint=async(ink:string)=>{
+        await handle.evaluate((e:any,ink)=>{
+          e.style.setProperty("transition","none","important");
+          e.style.setProperty("color",ink,"important");
+        },ink);
+        await settle(p);
+        return byKind(await read(at),"button").find(x=>x.text==="Remove");
+      };
+      try {
+        // The original button may already be navy. Prove both sides after recording it.
+        const good=await paint(refusalInk), wrong=await paint(navy);
+        const finding=wrong && removeColour(wrong)[0];
+        if (good && !removeColour(good).length && wrong?.ink===navy && finding)
+          noteBreak("Look",where+" navy Remove text",finding.says);
+        else failures.push({rule:"Look",says:"navy Remove missed"});
+      } finally {
+        await handle.evaluate((e:any,old)=>old===null ? e.removeAttribute("style") : e.setAttribute("style",old),style);
+        await settle(p);
+      }
+    } else failures.push({rule:"Look",says:"no Remove to paint navy"});
+  }
+
   const plants=[
     ["Words","long label","label","Some very long words for one setting",""],
     ["Controls","slider","input","","e.type='range'"],
@@ -354,22 +393,20 @@ async function prove(p: Page,region:Region,screen:string,m:Mode) {
 }
 
 type RecordState = (p:Tab,at:Locator,screen:string,m:Mode)=>Promise<void>;
-function cases(width:number,row:string,screens:string[],run:(p:Tab,record:RecordState,bad:string[])=>Promise<void>,empty=false) {
-  const results=new Map<string,Finding[]>();
+function cases(width:number,row:string,run:(p:Tab,record:RecordState,bad:string[])=>Promise<void>,empty=false) {
   it(row,async()=>{
     const bad:string[]=[];
     const record:RecordState=async(p,at,screen,m)=>{
       await settle(p);
       await p.locator(root).evaluateAll(es=>es.forEach((e:any)=>e.removeAttribute("data-t221")));
       await at.evaluate((e:any)=>e.setAttribute("data-t221",""));
-      await picture(p,screen);
       const v=await read(at), checks=inspect(v,m);
-      bad.push(...checks.map(x=>screen+" "+x.rule+" "+x.says));
+      await picture(p,screen);
       const region:Region={root,fits:true,content:"[data-funnel-name], [data-sec-chip]",ownList:"[data-ab-arm-section],[data-ruled-section],[data-ruled-default]"};
       const issues=[...await judge(p,region),...await duplicates(p),...await funnel(p),...checks];
       const missed=await prove(p,region,screen,m);
       bad.unshift(...missed.map(x=>screen+" "+x.rule+" "+x.says));
-      results.set(screen,[...issues,...missed]);
+      bad.push(...issues.map(x=>screen+" "+x.rule+" "+x.says));
     };
     await trial(width,empty,async p=>{
       try { await run(p,record,bad); }
@@ -380,12 +417,6 @@ function cases(width:number,row:string,screens:string[],run:(p:Tab,record:Record
     });
     if (bad.length) throw new Error(bad.join(" | "));
   },90000);
-  for (const screen of screens) for (const rule of rules) designs.push(()=>it("Design "+rule+" "+screen+" "+width,()=>{
-    const resultsHere=results.get(screen);
-    if (!resultsHere) throw new Error(rule+" "+screen+" not measured");
-    const bad=resultsHere.filter(x=>x.rule===rule);
-    if (bad.length) throw new Error(rule+" "+screen+" "+JSON.stringify(bad.map(x=>x.says)));
-  }));
 }
 function writes(p:Tab,bad:string[],put=false) {
   const sent=p.sent.filter(x=>!x.path.includes("/preview"));
@@ -400,11 +431,10 @@ async function saveAndOpen(p:Tab,bad:string[],name:string,title:string) {
   await openWindow(p,name,title);
 }
 
-const designs:(()=>void)[]=[];
 for (const width of [390,1280]) describe(width+"px",()=>{
   for (const name of ["Details","Welcome"]) {
     const screen=name==="Details"?"screens-ab":"screens-ab-welcome";
-    cases(width,"T221.1 row 1 "+name+" two and three arms",[screen,screen+"-three"],async(p,record,bad)=>{
+    cases(width,"T221.1 row 1 "+name+" two and three arms",async(p,record,bad)=>{
       await openWindow(p,name,ab);
       await record(p,dialog(p),screen,{title:ab,count:2});
       await action(p,"+ Add arm");
@@ -412,23 +442,47 @@ for (const width of [390,1280]) describe(width+"px",()=>{
       writes(p,bad);
     });
   }
-  cases(width,"T221.1 row 2 refuse, save and reopen",["screens-ab-typed","screens-ab-refused","screens-ab-saved"],async(p,record,bad)=>{
+  cases(width,"T221.1 row 2 refuse, save and reopen",async(p,record,bad)=>{
     await openWindow(p,"Details",ab);
     await choose(p,"Extra",1);
     await input(p).first().fill("40");
-    const m={title:ab,count:2,shares:["40","50"]};
+    const m={title:ab,count:2,shares:["40","50"],total:90};
     await record(p,dialog(p),"screens-ab-typed",m);
     await action(p,"Save");
     writes(p,bad);
     await record(p,dialog(p),"screens-ab-refused",{...m,red:"Shares must total 100%."});
     await input(p).nth(1).fill("60");
+    const corrected={title:ab,count:2,shares:["40","60"]};
+    await record(p,dialog(p),"screens-ab-corrected",corrected);
+    writes(p,bad);
     await saveAndOpen(p,bad,"Details",ab);
-    await record(p,dialog(p),"screens-ab-saved",{...m,shares:["40","60"],saved:true});
+    await record(p,dialog(p),"screens-ab-saved",{...corrected,saved:true});
     writes(p,bad,true);
+  });
+  cases(width,"T221.1 row 2 shares",async(p,record,bad)=>{
+    await openWindow(p,"Details",ab);
+    await choose(p,"Extra",1);
+    await input(p).first().fill("40");
+    await input(p).nth(1).fill("");
+    await action(p,"Save");
+    await record(p,dialog(p),"screens-ab-blank-share",{title:ab,count:2,total:40,red:"Shares must total 100%."});
+    await input(p).nth(1).fill("-5");
+    await action(p,"Save");
+    await record(p,dialog(p),"screens-ab-negative-share",{title:ab,count:2,total:null,red:"Arm 2: enter a share."});
+    writes(p,bad);
+  });
+  cases(width,"T221.1 row 2 no arm",async(p,record,bad)=>{
+    await openWindow(p,"Details",ab);
+    await action(p,"Remove");
+    await action(p,"Remove");
+    await record(p,dialog(p),"screens-ab-empty",{title:ab,count:0,total:0});
+    await action(p,"+ Add arm");
+    await record(p,dialog(p),"screens-ab-one",{title:ab,count:1,total:100});
+    writes(p,bad);
   });
   for (const name of ["Family budget","Welcome"]) {
     const welcome=name==="Welcome", screen=welcome?"screens-slot-rule-welcome":"screens-slot-rule";
-    cases(width,"T221.2 row 1 "+name+" first match",welcome?[screen,screen+"-empty",screen+"-refused"]:[screen],async(p,record,bad)=>{
+    cases(width,"T221.2 row 1 "+name+" first match",async(p,record,bad)=>{
       await openWindow(p,name,slot);
       await record(p,dialog(p),screen,{title:slot,count:1});
       if (welcome) {
@@ -436,13 +490,15 @@ for (const width of [390,1280]) describe(width+"px",()=>{
         await record(p,dialog(p),screen+"-empty",{title:slot,count:0});
         await action(p,"Save");
         await record(p,dialog(p),screen+"-refused",{title:slot,count:0,red:"Add a case."});
+        await action(p,"+ Add case");
+        await record(p,dialog(p),screen+"-corrected",{title:slot,count:1});
         await action(p,"Cancel");
         await dialog(p).waitFor({state:"hidden"});
       }
       writes(p,bad);
     });
   }
-  cases(width,"T221.2 row 2 two cases, refuse, save and reopen",["screens-slot-rule-typed","screens-slot-rule-refused","screens-slot-rule-saved"],async(p,record,bad)=>{
+  cases(width,"T221.2 row 2 two cases, refuse, save and reopen",async(p,record,bad)=>{
     await openWindow(p,"Family budget",slot);
     await input(p).first().fill("UT");
     await choose(p,"Extra");
@@ -452,6 +508,8 @@ for (const width of [390,1280]) describe(width+"px",()=>{
     writes(p,bad);
     await record(p,dialog(p),"screens-slot-rule-refused",{title:slot,count:2,red:"Case 2: pick a section."});
     await action(p,"Remove",1);
+    await record(p,dialog(p),"screens-slot-rule-corrected",{title:slot,count:1});
+    writes(p,bad);
     await saveAndOpen(p,bad,"Family budget",slot);
     await record(p,dialog(p),"screens-slot-rule-saved",{title:slot,count:1,saved:true});
     writes(p,bad,true);
@@ -468,16 +526,16 @@ for (const width of [390,1280]) describe(width+"px",()=>{
     if (found!==1) bad.push(screen+" expected exactly one visible warning on board, saw "+found);
     await record(p,card,screen,{title:"",count:0,funnel});
   }
-  cases(width,"T221.3 row 1 new funnel",["screens-new-funnel"],async(p,record,bad)=>{
+  cases(width,"T221.3 row 1 new funnel",async(p,record,bad)=>{
     await visible(p,"[data-add-funnel]").click();
     const card=visible(p,"[data-funnel-col]").filter({hasNot:visible(p,"[data-funnel-name]").filter({hasText:/^(East|West)$/})});
     await warning(p,card,"screens-new-funnel",record,bad,true);
   });
-  cases(width,"T221.3 row 2 empty shared page",["screens-pages-empty","screens-first-empty"],async(p,record,bad)=>{
+  cases(width,"T221.3 row 2 empty shared page",async(p,record,bad)=>{
     const shared=visible(p,"[data-shared-col]");
     await warning(p,shared,"screens-pages-empty",record,bad);
     await boardTab(p,"First page");
     await warning(p,shared,"screens-first-empty",record,bad);
+    writes(p,bad);
   },true);
-  for (const register of designs.splice(0)) register();
 });
