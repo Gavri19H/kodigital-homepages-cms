@@ -577,6 +577,8 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
  [data-builder] #lg-quote-editor .lg-editor-head :is(.lg-top-back,#lg-preview-show)>span{display:none}
  [data-builder] #lg-quote-editor .lg-editor-head [data-checklist-show]{display:none}
  [data-builder] #lg-quote-editor .lg-build-checklist{display:contents}
+ /* The spacer takes back the gaps around it, so a long name goes on up to 8px before Preview. */
+ [data-builder] #lg-quote-editor .lg-editor-head>.lg-editor-spacer{margin-left:-16px}
 }
 @media(min-width:641px){
  [data-builder] #lg-quote-editor .lg-editor-head .builder-context{position:relative}
