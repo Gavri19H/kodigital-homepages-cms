@@ -18,9 +18,10 @@ export const pageIn = (p, i: number) => overlay(p).locator("iframe").nth(i).cont
 
 /** Puts a wall before the editor's requests. `rule(q)` answers {status, body}, "hold", or nothing; `log` keeps what was asked. */
 export async function wall(p) {
-  const w = { rule: null, log: [] as string[], held: [] as Obj[], refused: [] as string[] };
+  const w = { rule: null, log: [] as string[], all: [] as string[], held: [] as Obj[], refused: [] as string[] };
   await p.route("**/*", async route => {
     const r = route.request(), url = new URL(r.url()), q = { method: r.method(), path: url.pathname + url.search, only: url.pathname, body: r.postData() ?? "", headers: r.headers() };
+    w.all.push(`${q.method} ${q.path}`);
     if (!/\/admin\//.test(url.pathname)) return route.fallback();
     w.log.push(`${q.method} ${q.path}`);
     const a = await w.rule?.(q);
@@ -29,7 +30,14 @@ export async function wall(p) {
     if (a === "hold") return void w.held.push(route);
     await route.fulfill({ status: a.status, contentType: a.type ?? "application/json", body: a.body }).catch(() => {});
   });
+  p.on("console", m => { if (m.type() === "error") w.all.push(`CONSOLE ${m.text().slice(0, 200)}`); });
+  p.on("pageerror", e => w.all.push(`PAGEERROR ${String(e).slice(0, 200)}`));
   return w;
+}
+/** Prints what settles a guess: every request since the press, and the overlay without its pages' source. */
+export async function tell(p, w, what: string) {
+  const html = await overlay(p).evaluate(d => { const c = d.cloneNode(true); c.querySelectorAll("iframe").forEach(f => f.removeAttribute("srcdoc")); c.querySelectorAll("style, script, svg").forEach(e => e.remove()); return c.outerHTML.replace(/\s+/g, " ").slice(0, 3500); }).catch(e => String(e).slice(0, 200));
+  console.log(`T215TELL ${what} ASKED ${w.all.join(" | ")}\nT215TELL ${what} OVERLAY ${html}`);
 }
 /** Does this request ask for that section? A link to it inside a button ("popup") is no read of it. */
 export const asksFor = (q, ids: (string | number)[]) => {
@@ -91,7 +99,7 @@ export async function stage(width: number) {
     },
     async preview(ready = true) {
       const b = shown(p.locator("[data-studio-topbar] [data-preview-show]").or(p.locator("[data-studio-topbar]").getByRole("button", { name: /Preview$/ }))).first();
-      w.log.length = 0; w.refused.length = 0;
+      w.log.length = 0; w.all.length = 0; w.refused.length = 0;
       await b.click(); await overlay(p).waitFor();
       if (ready) await me.stands("Welcome");
     },
@@ -145,7 +153,9 @@ export async function pressGift(p, at) {
   const open = await gift.evaluate(e => { const r = e.getBoundingClientRect(), t = e.ownerDocument.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!t && (e === t || e.contains(t)); }).catch(() => false);
   if (open) await gift.click({ timeout: 700 }).catch(() => {});
   for (let i = 0; i < 24 && !(await look(at)).covers; i++) await p.waitForTimeout(250);
-  return settled(p, at);
+  const v = await settled(p, at);
+  if (!v.covers) console.log(`T215TELL no cover after Gift: ${JSON.stringify(v)} BODY ${await at.locator("body").evaluate(b => { const c = b.cloneNode(true); c.querySelectorAll("style, script, svg").forEach(e => e.remove()); return c.innerHTML.replace(/\s+/g, " ").slice(0, 3000); })}`);
+  return v;
 }
 export const closeCard = async (p, at) => { await shown(at.getByRole("button", { name: /^(×|✕|Close.*)$/ })).first().click(); for (let i = 0; i < 16 && (await look(at)).pops; i++) await p.waitForTimeout(250); return settled(p, at); };
 /** The lines a person reads in the overlay itself (never the pages in it). */

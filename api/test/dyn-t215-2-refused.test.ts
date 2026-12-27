@@ -2,7 +2,7 @@
 // T215.2: a page of Preview that can't be drawn says one plain red line. Written from the order page; the seed and the way
 // to Used screen are those of dyn-look-p07-topbar-preview.
 import { afterAll, afterEach, beforeAll, describe, it } from "vitest";
-import { close, LINE, lines, overlay, shot, shown, stands, THEMES, verdict, wall } from "./helpers/dyn-t215-rig";
+import { close, LINE, lines, overlay, shot, shown, stands, tell, THEMES, verdict, wall } from "./helpers/dyn-t215-rig";
 import { EDITOR, openStage } from "./helpers/t39-stage";
 
 const T = 90_000, LETTERS = "Lorem gateway words ".repeat(10), READ = q => q.method === "POST" && /\/(variants|versions)\/[^/]+\/(.*\/)?preview$/.test(q.only);
@@ -24,12 +24,12 @@ const open = async (width) => {
   await p.goto(`${EDITOR}/admin/leadgen/sections/${used}/edit`);
   await p.locator("[data-studio-topbar]").getByText(/^used in 1 funnel$/i).first().waitFor({ state: "attached" }); await p.waitForTimeout(1200);
 };
-const press = async () => { w.log.length = 0; w.refused.length = 0; await shown(p.locator("[data-studio-topbar] [data-preview-show]").or(p.locator("[data-studio-topbar]").getByRole("button", { name: /Preview$/ }))).first().click(); await overlay(p).waitFor(); };
+const press = async () => { w.log.length = 0; w.all.length = 0; w.refused.length = 0; await shown(p.locator("[data-studio-topbar] [data-preview-show]").or(p.locator("[data-studio-topbar]").getByRole("button", { name: /Preview$/ }))).first().click(); await overlay(p).waitFor(); };
 const theme = () => shown(overlay(p).locator("select")).first().evaluate(e => e.selectedOptions[0]?.textContent.trim() ?? "");
 /** One red line of these words, no page, nothing of the answer. */
 const refused = async (bad, words, answer, name) => {
   for (let i = 0; i < 24 && !(await lines(p)).includes(words); i++) await p.waitForTimeout(250);
-  await p.waitForTimeout(500); await shot(p, name);
+  await p.waitForTimeout(500); await shot(p, name); await tell(p, w, name);
   const said = await lines(p), n = said.filter(x => x === words).length, pages = await shown(overlay(p).locator("iframe")).count();
   if (n !== 1) bad.push(`"${words}" stands ${n} times; the overlay says ${JSON.stringify(said)}; asked ${JSON.stringify(w.log)}`);
   else { const c = await shown(overlay(p).getByText(words, { exact: true })).first().evaluate(e => getComputedStyle(e).color); if (c !== "rgb(192, 57, 43)") bad.push(`the line is ${c}, not the red #C0392B`); }
@@ -67,6 +67,7 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
     w.rule = q => LIST(q) ? "hold" : null;
     await press(); await p.waitForTimeout(1200);
     if (!w.held.length) throw new Error(`set-up: no list was asked for; asked ${JSON.stringify(w.log)}`);
+    await tell(p, w, `themes held ${width}`);
     await close(p); w.rule = null; await press(); await fine(bad);
     for (const r of w.held.splice(0)) await r.fulfill({ status: 503, contentType: "application/json", body: planted }).catch(() => {});
     await p.waitForTimeout(1500); await fine(bad); await shot(p, `held-themes-${width}`); verdict(bad);

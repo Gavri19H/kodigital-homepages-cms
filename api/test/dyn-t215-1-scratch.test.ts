@@ -1,7 +1,7 @@
 // @ts-nocheck
 // T215.1: in one screen's Preview the button Gift opens its own new scratch card. Written from the order page alone.
 import { afterEach, describe, it } from "vitest";
-import { asksFor, closeCard, LINE, lines, look, overlay, pageIn, pressGift, shot, stage, verdict } from "./helpers/dyn-t215-rig";
+import { asksFor, closeCard, LINE, lines, look, overlay, pageIn, pressGift, shot, stage, tell, verdict } from "./helpers/dyn-t215-rig";
 
 const T = 150_000, NAMES = ["Phone", "Desktop"];
 let me;
@@ -18,7 +18,7 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
     me = await stage(width); await me.load(); await me.make(); await me.preview();
     const { p, s } = me, bad = [];
     await overlay(p).getByRole("button", { name: "Both", exact: true }).click(); await me.stands("Welcome");
-    console.log(`T215 asked on Preview: ${me.w.log.join(" | ")}`);
+    await tell(p, me.w, `row 1 ${width} opened`);
     const got = [];
     for (const i of [0, 1]) {
       const at = pageIn(p, i), other = pageIn(p, 1 - i);
@@ -30,6 +30,7 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
         if (v.covers) plain(bad, `${NAMES[i]} ${time} after Close`, await closeCard(p, at));
       }
     }
+    console.log(`T215TELL row 1 ${width} after the presses ASKED ${me.w.all.join(" | ")}`);
     if (me.w.refused.length) bad.push(`Help was read: ${me.w.refused.join(" | ")}`);
     const list = await me.rules(me.f.id), n = s.db.prepare("SELECT COUNT(*) AS n FROM leadgen_sections WHERE display_mode='popup'").get().n, stored = s.db.prepare("SELECT content_json AS j FROM leadgen_sections WHERE public_id=?").get(me.first).j;
     if (list.length !== 2 || n !== 2) bad.push(`${list.length} rules and ${n} pop-ups stand, not 2 and 2`);
@@ -50,6 +51,7 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
     w.rule = q => help(q) ?? (asksFor(q, ids) ? { status: 404, body: '{"error":"not found"}' } : null);
     await me.preview(false);
     for (let i = 0; i < 24 && !(await lines(p)).includes(LINE); i++) await p.waitForTimeout(250);
+    await tell(p, w, `row 2 ${width} refused`);
     const said = await lines(p); await shot(p, `row2-refused-${width}`);
     if (said.filter(x => x === LINE).length !== 1) bad.push(`the line stands ${said.filter(x => x === LINE).length} times; it says ${JSON.stringify(said)}; refused were ${JSON.stringify(w.refused)}; asked ${JSON.stringify(w.log)}`);
     await me.close();
