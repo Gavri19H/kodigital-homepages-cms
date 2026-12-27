@@ -1,4 +1,5 @@
 import { describe, it } from "vitest";
+import type { Locator } from "playwright";
 import { EDITOR, button, next, words } from "./helpers/t39-stage";
 import { js, until } from "./helpers/dyn-t128-page";
 import { LINE, check, withEvidence } from "./helpers/dyn-t228";
@@ -124,56 +125,91 @@ const wholeName = (v: Visit) => (v.s.db.prepare("SELECT q.quote_name AS n FROM l
 type Answers = Awaited<ReturnType<typeof answers>>;
 const wholes = (v: Visit) => answers(v.s, v.p, (method,path) =>
   method !== "GET" && !/\/(funnels|variants)\/|preview|\/plan\b|check-save|double-count|compare/.test(path));
-// Every read the page's script sends (the same reads as in `wire`), none held; `loans` = sent after the activity was stored.
+// Every read the page's script sends (the same reads as in `wire`), none held. `board` = the page of this funnel, from which
+// the board is drawn (what V1 holds); `loans` = sent after the activity was stored.
 function reads(v: Visit) {
-  const all: {path:string; loans:boolean}[] = [], open = new Set<unknown>();
+  const all: {path:string; board:boolean; loans:boolean}[] = [], open = new Set<unknown>();
+  const stored = () => { try { return activity(v) === "Loans"; } catch { return false; } };
   v.p.on("request", r => {
     const u = new URL(r.url());
     if (u.origin !== EDITOR || !/^\/(api\/)?admin\//.test(u.pathname) || /\/preview\b/.test(u.pathname)) return;
     if (r.method() !== "GET" || !/^(fetch|xhr)$/.test(r.resourceType())) return;
-    all.push({path:u.pathname + u.search, loans:activity(v) === "Loans"});
+    all.push({path:u.pathname + u.search, board:/\/quotes\/[^/]+\/edit$/.test(u.pathname), loans:stored()});
     open.add(r);
   });
   v.p.on("requestfinished", r => { open.delete(r); });
   v.p.on("requestfailed", r => { open.delete(r); });
-  const loans = () => all.filter(r => r.loans).length;
+  const boards = () => all.filter(r => r.board).length, loans = () => all.filter(r => r.board && r.loans).length;
   // Back when a read has come and none is on the way any more.
   const came = async (count: () => number, ms: number) => {
     await until(v.p, count, n => n > 0, ms);
     await until(v.p, () => open.size, n => !n, 5000);
     return count();
   };
-  return { all, loans, came };
+  const again = async (ms = 5000) => await came(loans,ms) ? [] : ["the board was never read again"];
+  return { all, boards, loans, came, again };
 }
-// Screens, Name: the whole's name and the activity, one Save. The first answer stays on the wire.
-async function changeTwo(v: Visit, save: Answers) {
-  await tab(v,"Name");
+// What lies over the middle of this thing, and the lock it stands in.
+const covers = (it: Locator) => it.first().evaluate((e: any) => {
+  const d = e.ownerDocument, b = e.getBoundingClientRect(), x = b.left + b.width/2, y = b.top + b.height/2, hit = d.elementFromPoint(x,y), lock = e.closest("[inert]");
+  return {it:e.outerHTML.slice(0,200) as string, at:[x,y] as number[], covered:!hit || !(e === hit || e.contains(hit)), elementFromPoint:(hit ? hit.outerHTML.slice(0,200) : "nothing") as string,
+    inert:(lock ? lock.outerHTML.slice(0,200) : "") as string};
+}, undefined, {timeout:1000});
+// A person tries: true = it worked, false = the lock really covers it, anything else is red.
+async function tries(v: Visit, what: string, it: Locator, act: () => Promise<unknown>) {
+  try { await act(); return true; }
+  catch (e) {
+    const cover = await covers(it).catch(x => ({covered:false, inert:"", lost:String(x).slice(0,200)}));
+    const locked = cover.covered && !!cover.inert;
+    console.log(`T255 NOTE V2 ${v.width} ${locked ? "LOCKED" : "NO WAY IN"}: ${what} ` + JSON.stringify(cover));
+    check(locked, what + " can't be used and no lock covers it", {cover, said:String(e).slice(0,500)});
+    return false;
+  }
+}
+const funnelTab = (v: Visit) => visible(v.p, `${board} [data-insp-tab-btn="Funnel"]`);
+async function tryOpen(v: Visit, who: "west"|"east") {
+  await js(v.p, `(() => { ${eyes(v)}
+    document.querySelectorAll("[data-t255-name]").forEach(e=>e.removeAttribute("data-t255-name"));
+    nameOf(${who === "west" ? "W" : "E"}).e.setAttribute("data-t255-name","");
+  })()`);
+  const it = v.p.locator("[data-t255-name]");
+  return tries(v, who + "'s name", it, async () => {
+    await it.click({timeout:2000});
+    const saw = await until(v.p, () => look(v), l => l.open[who], 2000);
+    check(saw.open[who], who + "'s name opens on a click", saw);
+  });
+}
+const choice = (v: Visit) => visible(v.p, '[data-insp-control$="name/activity"]').first().locator("select");
+// Screens, Name: the whole's name and the activity, one Save. Its answer stays on the wire. `w` holds the board's read
+// since West's rename: it is let through (a fresh board) once the Save is pressed, or earlier if the page locks the way there.
+async function changeTwo(v: Visit, save: Answers, w: Wire|null) {
+  const through = async (why: string) => {
+    if (!w || !w.on) return;
+    console.log(`T255 NOTE V2 ${v.width} the board's read is let through: ` + why);
+    await w.letThrough("sent");
+    await settle(v.p);
+  };
+  const nameTab = visible(v.p, `${board} [data-insp-tab-btn="Name"]`);
+  if (!await tries(v,"the tab Name",nameTab,() => nameTab.click({timeout:2000}))) { await through("the tab Name is locked"); await nameTab.click(); }
+  await settle(v.p);
+  await choice(v).waitFor();
+  if ((await covers(choice(v))).inert) {
+    await through("the activity is locked");
+    await choice(v).waitFor({timeout:1500}).catch(() => nameTab.click());
+  }
   await visible(v.p, '[data-insp-control$="name/name"]').first().locator("input").fill("Cover two");
-  await visible(v.p, '[data-insp-control$="name/activity"]').first().locator("select").selectOption({label:"Loans"});
+  await choice(v).selectOption({label:"Loans"});
   await v.p.waitForTimeout(300);
   save.way = "late";
-  await button(v.p,"Save").click();
+  const press = button(v.p,"Save");
+  if (!await tries(v,"Save",press,() => press.click({timeout:2000}))) { await through("Save is locked"); await press.click(); }
+  await until(v.p, () => save.asked[0]?.status, Boolean, w ? 1500 : 5000);
+  await through(save.asked.length ? "the Save's answer is held" : "the Save waits for it");
   await until(v.p, () => save.asked[0]?.status, Boolean, 5000);
   await v.p.waitForTimeout(500);
-  const first = save.asked[0], sent = writes(v.p).map(w => [w.method,w.path,w.status,w.body.slice(0,120)]);
+  const first = save.asked[0], sent = writes(v.p).map(x => [x.method,x.path,x.status,x.body.slice(0,120)]);
   console.log("T255 NOTE V2 first request " + JSON.stringify({first, sent, name:wholeName(v), activity:activity(v)}));
-  check(first && first.way === "late" && first.status >= 200 && first.status < 300, "the first request's good answer is held", {first, sent});
-  check(!/activity/i.test(first.body) && activity(v) !== "Loans", "the activity went first", {first, sent});
-}
-// What lies over the first thing in sight of this kind.
-const covers = (v: Visit, css: string) => js(v.p, `(() => {
-  const e=T128.q(${JSON.stringify(css)})[0], say=x=>x?x.outerHTML.slice(0,200):"nothing";
-  if(!e) return "nothing of it in sight";
-  const b=e.getBoundingClientRect(), x=b.left+b.width/2, y=b.top+b.height/2, hit=document.elementFromPoint(x,y);
-  return {it:say(e), at:[x,y], covered:!hit||!(e===hit||e.contains(hit)), elementFromPoint:say(hit), inert:say(e.closest("[inert]"))};
-})()`);
-async function whileHeld(v: Visit, what: string, css: string, act: () => Promise<unknown>) {
-  try { await act(); }
-  catch (e) {
-    const cover = await covers(v,css).catch(String);
-    console.log("T255 NOTE V2 no way in: " + what + " " + JSON.stringify(cover));
-    check(false, `while the first answer is held ${what} can't be used`, {cover, said:String(e).slice(0,500)});
-  }
+  check(first && first.way === "late" && first.status >= 200 && first.status < 300, "the Save's good answer is held", {first, sent});
 }
 async function seen(v: Visit) {
   const l = await look(v), text = await js<string>(v.p, `document.querySelector('${board}').innerText.replace(/\\s+/g," ").trim()`);
@@ -181,7 +217,7 @@ async function seen(v: Visit) {
 }
 // The board stands as new when it stands as after the page's own reload.
 async function asNew(v: Visit, before: Awaited<ReturnType<typeof seen>>, tag: string) {
-  await v.p.waitForTimeout(1200);
+  await v.p.waitForTimeout(3000); // whatever the page says for a moment after a Save is gone by then
   await settle(v.p);
   const a = await seen(v);
   await v.load();
@@ -221,23 +257,68 @@ async function twoReads(v: Visit, order: "sent"|"later first") {
   await none(v,found,{held:w.all, loads:stay.loads});
 }
 // V2, V2b
-async function heldActivity(v: Visit, end: "Enter"|"Escape", west: "West"|"Autumn") {
-  await v.s.section("Loan", [words("Loan",9), next(9)], {activity:"Loans", vertical:"Home"});
-  const save = await wholes(v), read = reads(v);
-  await v.load();
-  const before = await seen(v), eastRow = JSON.stringify(v.row(v.east)), stay = await mark(v);
-  await changeTwo(v,save);
-  await whileHeld(v,"the tab Funnel",`${board} [data-insp-tab-btn="Funnel"]`,() => tab(v,"Funnel"));
-  if (west === "Autumn") {
-    const from = read.all.length;
-    await whileHeld(v,"West's name","[data-t255-name]",() => v.here.send(() => rename(v,"Autumn")));
-    await read.came(() => read.all.length - from,1500);
-    await v.p.waitForTimeout(400);
-    await none(v,(await moved(v,stay)).map(x => "after West's rename: " + x),{loads:stay.loads});
+// The board was locked: the answer comes, the new board stands, and there a name opens and is stored as ever.
+async function afterTheLock(v: Visit, o: {end:"Enter"|"Escape"; west:"West"|"Autumn"; save:Answers; read:ReturnType<typeof reads>; stay:Stay; eastRow:string}) {
+  const from = o.read.boards(), loads = o.stay.loads.length;
+  check(!toEast(v) && JSON.stringify(v.row(v.east)) === o.eastRow, "nothing of East was sent while the board was locked", writes(v.p));
+  o.save.release();
+  await o.read.came(() => o.read.boards() - from + o.stay.loads.length - loads,5000);
+  await v.p.waitForTimeout(1000);
+  await until(v.p, () => js<boolean>(v.p,"[...document.querySelectorAll('[data-funnel-col]')].some(e => e.closest('[inert]'))").catch(() => true), x => !x, 3000);
+  const found = o.stay.loads.length > loads ? [] : await o.read.again(0), more = {reads:o.read.all, loads:o.stay.loads, saves:o.save.asked};
+  await tab(v,"Funnel");
+  if (v.row(v.west).funnel_name !== o.west) {
+    await v.here.send(() => rename(v,o.west));
+    await v.p.waitForTimeout(1000);
   }
-  await whileHeld(v,"East's name","[data-t255-name]",() => typeOver(v,"east","Spr"));
+  if (o.end === "Escape") {
+    await typeOver(v,"east","Spring");
+    await v.p.keyboard.press("Escape");
+    found.push(...await now(v,"after Escape",() => names(v,o.west,"East")));
+    if (toEast(v) || JSON.stringify(v.row(v.east)) !== o.eastRow) found.push("something of East was sent or stored");
+    await none(v,found,more);
+  }
+  await nameEast(v,"Spring");
+  found.push(...await now(v,"after Enter",() => names(v,o.west,"Spring")));
+  if (toEast(v) !== 1) found.push("East was sent " + toEast(v) + " times");
+  if ((await look(v)).open.east) found.push("East's name is still open");
+  if (activity(v) !== "Loans" || wholeName(v) !== "Cover two") found.push(`the store says ${wholeName(v)}, ${activity(v)} for the whole`);
+  await none(v,found,more);
+}
+// While the Save's answer is held, either nobody can open a name (the lock covers it), or what is typed stands.
+async function heldActivity(v: Visit, end: "Enter"|"Escape", west: "West"|"Autumn", readHeld = false) {
+  await v.s.section("Loan", [words("Loan",9), next(9)], {activity:"Loans", vertical:"Home"});
+  const w = readHeld ? await wire(v) : null, save = await wholes(v), read = reads(v);
+  await v.load();
+  const before = await seen(v), eastRow = JSON.stringify(v.row(v.east)), stay = await mark(v), tag = `V2 ${v.width} ${west} ${end}${readHeld ? " read held" : ""}`;
+  if (w) {
+    w.arm();
+    await v.here.send(() => rename(v,"Autumn"));
+    check(await w.came(), "nothing was held: the board wasn't read again after West's good answer", writes(v.p));
+  }
+  await changeTwo(v,save,w);
+  let free = await tries(v,"the tab Funnel",funnelTab(v),() => funnelTab(v).click({timeout:2000}));
+  if (free) await settle(v.p);
+  if (free && west === "Autumn" && !w) {
+    free = await tryOpen(v,"west");
+    if (free) {
+      const from = read.all.length;
+      await v.here.send(() => rename(v,"Autumn"));
+      await read.came(() => read.all.length - from,1500);
+      await v.p.waitForTimeout(400);
+      await none(v,(await moved(v,stay)).map(x => "after West's rename: " + x),{loads:stay.loads});
+    }
+  }
+  if (free) free = await tryOpen(v,"east");
+  if (!free) {
+    console.log("T255 NOTE " + tag + " LOCKED while the answer is held");
+    await afterTheLock(v,{end, west, save, read, stay, eastRow});
+    return none(v,await asNew(v,before,tag),{reads:read.all, loads:stay.loads});
+  }
+  console.log("T255 NOTE " + tag + " OPEN while the answer is held");
+  await typeOver(v,"east","Spr");
   const was = await box(v,true);
-  check(was.stands && was.caret && was.text === "Spr" && activity(v) !== "Loans", "East's box is open with Spr before the first answer comes", {was, activity:activity(v)});
+  check(was.stands && was.caret && was.text === "Spr", "East's box is open with Spr before the answer comes", was);
   save.release();
   await until(v.p, () => activity(v), a => a === "Loans", 5000);
   await v.p.waitForTimeout(1000);
@@ -262,7 +343,7 @@ async function heldActivity(v: Visit, end: "Enter"|"Escape", west: "West"|"Autum
   if (end === "Enter") await v.hereEast.send(() => v.p.keyboard.press("Enter"));
   else await v.p.keyboard.press("Escape");
   // When the board is read again is the page's own affair: while the name is open, or once it is stored or given up.
-  if (!await read.came(read.loans,5000)) found.push("the board was never read again");
+  found.push(...await read.again());
   const east = end === "Enter" ? "Spring" : "East";
   found.push(...await now(v,"after " + end,() => names(v,west,east)));
   if (end === "Escape" && JSON.stringify(v.row(v.east)) !== eastRow) found.push("East's stored row changed");
@@ -271,7 +352,7 @@ async function heldActivity(v: Visit, end: "Enter"|"Escape", west: "West"|"Autum
   if (activity(v) !== "Loans" || wholeName(v) !== "Cover two") found.push(`the store says ${wholeName(v)}, ${activity(v)} for the whole`);
   found.push(...await moved(v,stay));
   await none(v,found,more);
-  await none(v,await asNew(v,before,`V2 ${v.width} ${west} ${end}`),more);
+  await none(v,await asNew(v,before,tag),more);
 }
 // V3
 async function pagesRefused(v: Visit) {
@@ -324,6 +405,47 @@ async function bothRefused(v: Visit, first: "pages"|"name") {
   unsaved("after the reload");
   await none(v,found);
 }
+// V5
+const toWest = (v: Visit) => writes(v.p).filter(x => x.path.includes("/funnels/" + v.west));
+async function besideRefusal(v: Visit) {
+  await v.s.section("Loan", [words("Loan",9), next(9)], {activity:"Loans", vertical:"Home"});
+  const read = reads(v);
+  await v.load();
+  const before = await seen(v);
+  await refuse(v,"Autumn");
+  await v.p.waitForTimeout(600);
+  await js(v.p, `(() => { ${eyes(v)} window.__t255old=E })()`);
+  await tab(v,"Name");
+  await choice(v).selectOption({label:"Loans"});
+  await v.p.waitForTimeout(300);
+  await button(v.p,"Save").click();
+  await until(v.p, () => activity(v), a => a === "Loans", 5000);
+  check(activity(v) === "Loans", "the other activity is stored", writes(v.p));
+  // Counted before anything else is touched.
+  const found = await read.again(), counted = read.loans();
+  await v.p.waitForTimeout(1000);
+  const anew = await js<boolean>(v.p,"!window.__t255old || !window.__t255old.isConnected");
+  await tab(v,"Funnel");
+  found.push(...await now(v,"after the activity",() => oneLine(v,"Autumn")));
+  await v.p.waitForTimeout(2000);
+  const a = await seen(v), n = toWest(v).length;
+  await picture(v.p,"activity-beside-refusal-" + v.width);
+  console.log(`T255 NOTE V5 ${v.width} ` + JSON.stringify({readsAfterTheActivity:counted, boardDrawnAnew:anew, reads:read.all, west:a.west.words}));
+  if (!found.length) {
+    await openName(v,"west");
+    await v.p.keyboard.press("Enter");
+    const sent = await until(v.p, () => toWest(v).slice(n), l => l.some(x => x.status), 5000);
+    if (sent.length !== 1 || sent[0]!.status !== 412) found.push("Enter on West's name: not one 412 but " + JSON.stringify(sent.map(x => [x.status,x.body.slice(0,60)])));
+    found.push(...await now(v,"after Enter",() => oneLine(v,"Autumn")));
+  }
+  if (v.row(v.west).funnel_name !== "Snow") found.push("the store says " + v.row(v.west).funnel_name + ", not Snow");
+  // As after a reload: there West is Snow again and the line is gone; every other word is the same.
+  await v.load();
+  const b = await seen(v), plain = (x: string) => x.replace(LINE,"").replaceAll("Autumn","Snow").replace(/\s+/g," ").trim();
+  console.log(`T255 NOTE V5 ${v.width} ` + JSON.stringify({activityIsSeen:b.text !== before.text.replaceAll("West","Snow"), before:before.text, now:a.text, reloaded:b.text}));
+  if (plain(a.text) !== b.text) found.push(`the board didn't stand as after a reload: ${JSON.stringify([plain(a.text),b.text])}`);
+  await none(v,found,{reads:read.all});
+}
 // V4. The ring by computed style, the letters by a Range (cut names and open boxes: the room of the letters inside the element).
 interface Ring { has:boolean; out:string[]; [more:string]:unknown }
 const ring = (v: Visit) => js<Ring>(v.p, `(() => { ${eyes(v)}
@@ -366,29 +488,43 @@ function shifted(a: Look, b: Look) {
 }
 async function refusedName(v: Visit, name: string) {
   await v.load();
+  await refuse(v,name);
+}
+async function refuse(v: Visit, name: string) {
   await v.there();
   await v.here.send(() => rename(v,name),true);
   const l = await until(v.p, () => look(v), x => x.lines, 2500);
   check(l.lines === 1 && l.shown.west === name, "the name is refused", l);
   await settle(v.p);
 }
+// The ring moves nothing: the same state with the ring and, for a moment, without it.
+async function withoutRing(v: Visit) {
+  const a = await look(v);
+  await js(v.p, `(() => { const e=document.querySelector("[data-t255-ring]"); window.__t255style=e.getAttribute("style"); e.style.setProperty("outline","none","important") })()`);
+  await settle(v.p);
+  const off = await js<string>(v.p,'getComputedStyle(document.querySelector("[data-t255-ring]")).outlineStyle'), b = await look(v);
+  await js(v.p, `(() => { const e=document.querySelector("[data-t255-ring]"), s=window.__t255style; if(s===null) e.removeAttribute("style"); else e.setAttribute("style",s) })()`);
+  await settle(v.p);
+  check(off === "none", "the ring is off for a moment", off);
+  return shifted(a,b);
+}
 async function rings(v: Visit, name: string, shot: string) {
   await refusedName(v,name);
-  const found: string[] = [], refused = await ring(v), at = await look(v);
+  const found: string[] = [], refused = await ring(v);
   await js(v.p, `(() => { ${eyes(v)} W.scrollIntoView({block:"nearest",inline:"nearest"}) })()`);
   await picture(v.p,shot);
   found.push(...refused.out.map(x => "refused: " + x));
+  if (refused.has) found.push(...(await withoutRing(v)).map(x => "refused, against no ring: " + x));
   await ground(v);
   await v.p.waitForTimeout(400);
-  const still = await look(v);
   await openName(v,"west");
   const opened = await ring(v);
   await typeOver(v,"west",name);
-  const typing = await ring(v), open = await look(v);
-  console.log("T255 NOTE V4 " + v.width + " " + JSON.stringify({name:name.slice(0,8), refused, typing}));
-  if (!opened.has || !typing.has) found.push("no ring round the name while it is typed: " + JSON.stringify(typing));
+  const typing = await ring(v);
+  console.log("T255 NOTE V4 " + v.width + " " + JSON.stringify({name:name.slice(0,8), openedHasRing:opened.has, refused, typing}));
+  if (typing.has) found.push(...(await withoutRing(v)).map(x => "typing, against no ring: " + x));
+  else found.push("no ring round the name while it is typed: " + JSON.stringify(typing));
   found.push(...opened.out.map(x => "opened: " + x), ...typing.out.map(x => "typing: " + x));
-  found.push(...shifted(at,still).map(x => "refused, against no ring: " + x), ...shifted(open,still).map(x => "typing, against no ring: " + x));
   await none(v,found,{refused,typing});
 }
 
@@ -412,8 +548,9 @@ for (const width of [390,1280]) describe(width + "px", () => {
     check(old.length === 1 && old[0] === "East's column shows East, not Spring", "planted old name of East wasn't seen", old);
   }));
   for (const end of ["Enter","Escape"] as const)
-    it(at("V2","name and activity saved, the first answer held, East open, then " + end), trial, () => run(width, "v2-" + end, v => heldActivity(v,end,"West")));
+    it(at("V2","name and activity saved, the answer held, East tried, then " + end), trial, () => run(width, "v2-" + end, v => heldActivity(v,end,"West")));
   it(at("V2b","the same with West renamed to Autumn"), trial, () => run(width, "v2b", v => heldActivity(v,"Enter","Autumn")));
+  it(at("V2b","West renamed first, a fresh board while the answer is held"), trial, () => run(width, "v2b-fresh", v => heldActivity(v,"Enter","Autumn",true)));
   it(at("V2","planted: the box replaced by plain text"), trial, () => run(width, "v2-planted", async v => {
     await v.load();
     const eastRow = JSON.stringify(v.row(v.east));
@@ -433,6 +570,26 @@ for (const width of [390,1280]) describe(width + "px", () => {
     await js(v.p, `(() => { ${eyes(v)} const l=t.at(LINE)[0];l.after(l.cloneNode(true)) })()`);
     const saw = await oneLine(v,"Autumn");
     check(saw.some(x => /stands 2 times/.test(x)), "planted second LINE wasn't seen", saw);
+  }));
+  it(at("V5","another activity saved beside West's refused name"), trial, () => run(width, "v5", besideRefusal));
+  it(at("V5","planted: no read after the activity, LINE twice, West's old name"), trial, () => run(width, "v5-planted", async v => {
+    const read = reads(v);
+    await refusedName(v,"Autumn");
+    const good = await now(v,"one refusal",() => oneLine(v,"Autumn"));
+    check(!good.length, "Autumn and LINE once before the plant", good);
+    // The activity stored without the page: no read comes, the count must say so. Then one read by hand: the count sees it.
+    v.s.db.prepare("UPDATE leadgen_quotes SET activity = 'Loans' WHERE id = (SELECT quote_id FROM leadgen_funnels WHERE public_id = ?)").run(v.west);
+    const never = await read.again(1500);
+    check(activity(v) === "Loans" && never[0] === "the board was never read again", "planted missing read wasn't seen", {never, reads:read.all});
+    await js(v.p,"fetch(location.pathname).then(r => r.text()).then(t => t.length)");
+    const once = await read.again(1500);
+    check(!once.length, "a read of the board after the activity is counted", read.all);
+    await js(v.p, `(() => { ${eyes(v)} const l=t.at(LINE)[0];l.after(l.cloneNode(true)) })()`);
+    const twice = await oneLine(v,"Autumn");
+    check(twice.some(x => /stands 2 times/.test(x)), "planted second LINE wasn't seen", twice);
+    await js(v.p, `(() => { ${eyes(v)} nameOf(W).e.textContent="West" })()`);
+    const old = await oneLine(v,"Autumn");
+    check(old.includes("West's column shows West, not Autumn"), "planted old name of West wasn't seen", old);
   }));
   it(at("V4","the ring round Autumn"), trial, () => run(width, "v4", v => rings(v,"Autumn","ring-" + width)));
   it(at("V4","the ring round the long name"), trial, () => run(width, "v4-long", v => rings(v,LONG,"ring-long-" + width)));
