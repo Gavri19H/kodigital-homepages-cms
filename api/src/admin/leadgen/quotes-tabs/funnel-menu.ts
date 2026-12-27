@@ -80,7 +80,7 @@ export const DELETE_FUNNEL_SCRIPT = String.raw`  function deleteFunnel(pub) {
 
 export const SETTINGS_SCRIPT = String.raw`
   var fsLast = ''; // the funnel shown last: Settings stays on it when the board is drawn again
-  // One line for a refusal: under its field, else left of Cancel and Save, or under them. A closed fold opens for it.
+  // One line for a refusal: under its field, else beside Cancel and Save, or under them. A closed fold opens for it.
   function fsSay(text, field, way) {
     var line = fsettingsEl && fsettingsEl.querySelector('[data-fs-error]');
     if (!line) { return; }
