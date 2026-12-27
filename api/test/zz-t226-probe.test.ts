@@ -1,5 +1,5 @@
 import { it } from "vitest";
-import { animation, choose, N, openEditor, save, timing, type, world, type One, type World } from "./helpers/dyn-t226-page";
+import { animation, N, openEditor, timing, world, type One, type World } from "./helpers/dyn-t226-page";
 async function probe(w: World, one: One, width: number, q2?: string) {
   const p = await w.s.open(width, 844) as any, sel = `[data-question-id="${one.q}"],[data-lg-dyn-id="${one.q}"]`;
   await p.context().addInitScript(`(()=>{window.__l=[];let old="";const f=()=>{const es=[...document.querySelectorAll(${N(sel)})];
@@ -8,7 +8,12 @@ async function probe(w: World, one: One, width: number, q2?: string) {
   await p.goto(`https://one.test/lg/${one.slug}`); await p.locator('#lg-funnel-root[data-lg-ready="1"]').waitFor({ state: "attached" }); await p.waitForTimeout(3500);
   console.log("PROBE", one.entry, width, "\n" + (await p.evaluate("window.__l")).join("\n")); await p.context().close();
 }
-const dump = (w: World, one: One) => { const row = (w.s.db as any).prepare("SELECT content_json FROM leadgen_sections WHERE content_json LIKE ?").all("%" + one.q + "%"); for (const r of row) { const c = JSON.parse(r.content_json).components.map((x: any) => ({ q: x.question_id, t: x.type, look: x.look, motion: x.props?.dyn?.motion, limit: x.props?.dyn?.limit, kids: (x.children ?? []).map((k: any) => [k.question_id, k.type, k.look, k.props?.dyn?.motion]) })); console.log("STORED", one.entry, N(c)); } };
-it("probe groups through the editor", async () => { const w = await world(["part-group", "part-question-group", "part-card"]);
-  try { for (const o of w.parts.values()) { dump(w, o); const p = await openEditor(w.s, o, 1280); const sent: string[] = []; (p as any).on("request", (r: any) => { if (r.method() !== "GET" && /looks\/plan/.test(r.url())) sent.push(N(r.postDataJSON()?.changes) + " " + N({ ...r.postDataJSON()?.part, component: undefined }).slice(0, 200)); });
-    await animation(p, o.q); await timing(p); await choose(p, "After previous"); await type(p, "1.5"); await save(p); console.log("SENT", o.entry, sent.join("\n")); await p.context().close(); dump(w, o); await probe(w, o, 390); } } finally { await w.close(); } }, 400_000);
+it("probe the click on the group", async () => { const w = await world(["part-group", "part-question-group", "part-card"]);
+  try { for (const o of w.parts.values()) { const p = await openEditor(w.s, o, 1280) as any;
+    const say = (n: string) => p.evaluate(`(()=>{const v=e=>e.checkVisibility();return ${N(n)}+" selected="+window.__studio?.selected?.()?.question_id+" open="+[...document.querySelectorAll("[data-part-start]")].filter(v).map(e=>e.getAttribute("data-part-start"))+" link="+[...document.querySelectorAll("[data-part-timing]")].filter(v).map(e=>e.innerText+"@"+(e.closest("[data-insp-entry]")?.getAttribute("data-insp-entry")))+" tabs="+[...document.querySelectorAll("[data-insp-tab-btn]")].filter(v).map(e=>e.innerText)})()`).then((t: string) => console.log("CLICK", o.entry, t));
+    console.log("ROWS", await p.evaluate(`[...document.querySelectorAll("[data-outline-qid]")].map(e=>e.getAttribute("data-outline-qid")+":"+e.querySelectorAll("[data-outline-row]").length+":"+e.innerText.replace(/\\s+/g," ").slice(0,40)).join(" | ")`));
+    const row = p.locator(`[data-outline-qid="${o.q}"] [data-outline-row]`).first();
+    await row.evaluate((e: any) => e.click()); await p.waitForTimeout(1500); await say("one click");
+    await p.locator('[data-insp-tab-btn="Animation"]').filter({ visible: true }).first().click().catch(() => {}); await p.waitForTimeout(500); await say("Animation");
+    await p.locator("[data-part-timing]").filter({ visible: true }).first().click().catch(() => {}); await p.waitForTimeout(1500); await say("link");
+    await p.context().close(); const p2 = await openEditor(w.s, o, 1280) as any; await animation(p2, o.q); console.log("HELPER", o.entry, await p2.evaluate("window.__studio?.selected?.()?.question_id")); await timing(p2); console.log("HELPER timing", o.entry, await p2.evaluate(`[...document.querySelectorAll("[data-part-start]")].filter(e=>e.checkVisibility()).map(e=>e.getAttribute("data-part-start")).join()`)); await p2.context().close(); } } finally { await w.close(); } }, 400_000);
