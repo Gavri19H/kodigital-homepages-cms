@@ -4062,7 +4062,7 @@ ${builder ? "        dialog.querySelector('.lg-tpl-line').title = targetFunnelNa
       var next = el.value || '';
       if (next === '') { return; }${builder ? `
       // Another funnel takes the place of what is typed here.
-      if (document.querySelector('.lg-editor-head .studio-unsaved:not([hidden])')) {
+      if (window.__lgUnsaved && window.__lgUnsaved()) { // asked itself: the dot follows a little later
         el.value = targetFunnelPublicId();
         tplSay(SAVE_FIRST);
         return;
