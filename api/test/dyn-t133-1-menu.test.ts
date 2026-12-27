@@ -1,6 +1,6 @@
 // T133.1 The menu of a funnel: seven rows at 390 and 1280. Expected words from THE SCREEN of the task's page.
 import { afterEach, describe, expect, it } from "vitest";
-import { GOOD, MENU, board, clean, enter, hit, item, js, noteBreak, openMenu, press, startWorld, there, until, type Options, type World } from "./helpers/dyn-t133-page";
+import { GOOD, MENU, board, clean, enter, item, js, noteBreak, openMenu, press, startWorld, there, until, type Options, type World } from "./helpers/dyn-t133-page";
 
 let w: World;
 afterEach(async () => { await w?.close(); });
@@ -59,8 +59,10 @@ for (const width of [1280, 390]) describe(`T133.1 ${width}px`, () => {
   });
   it(`T133.1 row 2 ${width} Rename West to Coast: only West's name changes`, T, async () => {
     const page = await open(width), old = w.funnels(); await item(w, "Rename");
-    const box = `T133.q("input").find(e => e.value === "West")`; if (!await until(page, () => js<boolean>(page, `!!${box}`), Boolean, 4000)) throw new Error("no box with West in it; there stands: " + await there(page));
-    await hit(page, box, "the box of the name"); await page.locator("[data-t133-hit]").first().fill("Coast"); await page.keyboard.press("Enter");
+    // The name is edited where it stands (role textbox, contenteditable) or in an input. It holds the caret after Rename: a line that does nothing stays red.
+    const box = `T133.q("input, [role=textbox], [contenteditable]").find(e => (e.matches("input") ? e.value : e.isContentEditable && T133.text(e)) === "West" && e.contains(document.activeElement))`;
+    if (!await until(page, () => js<boolean>(page, `!!${box}`), Boolean, 4000)) throw new Error(`no box with West in it that holds the caret, it is on "${await js(page, "T133.focus()")}"; there stands: ${await there(page)}`);
+    await page.keyboard.press(process.platform === "darwin" ? "Meta+a" : "Control+a"); await page.keyboard.type("Coast"); await page.keyboard.press("Enter");
     await until(page, names, n => n.includes("Coast")); await enter(w, ["East", "Coast"]);
     const plain = (f: any, name?: string) => JSON.stringify({ ...f, updated_at: 0, ...(name && { funnel_name: name }) });
     expect(w.funnels().map(f => plain(f))).toEqual(old.map(f => plain(f, f.funnel_name === "West" ? "Coast" : undefined)));
