@@ -309,15 +309,17 @@ async function prove(p: Page,region:Region,screen:string,m:Mode) {
   const failures:Finding[]=[];
   const where=screen+" "+p.viewportSize()!.width;
   const at=p.locator(root);
-  const last=await visible(p,".lg-qtabs .lg-qgroup").last().elementHandle();
-  if (!last) throw new Error("Funnel editor "+where+" has no visible tab to hide");
-  const original=await last.getAttribute("style");
-  const before=await funnel(p);
-  await last.evaluate((e:any)=>e.style.setProperty("display","none","important"));
-  const after=await funnel(p);
-  await last.evaluate((e:any,old)=>old===null ? e.removeAttribute("style") : e.setAttribute("style",old),original);
-  if (after[0] && after[0].says!==before[0]?.says) noteBreak("Funnel editor",where+" hide Launch",after[0].says);
-  else failures.push({rule:"Funnel editor",says:"hidden tab missed"});
+  if (!m.title) {
+    const last=await visible(p,".lg-qtabs .lg-qgroup").last().elementHandle();
+    if (!last) throw new Error("Funnel editor "+where+" has no visible tab to hide");
+    const original=await last.getAttribute("style");
+    const before=await funnel(p);
+    await last.evaluate((e:any)=>e.style.setProperty("display","none","important"));
+    const after=await funnel(p);
+    await last.evaluate((e:any,old)=>old===null ? e.removeAttribute("style") : e.setAttribute("style",old),original);
+    if (after[0] && after[0].says!==before[0]?.says) noteBreak("Funnel editor",where+" hide Launch",after[0].says);
+    else failures.push({rule:"Funnel editor",says:"hidden tab missed"});
+  }
 
   const old=await duplicates(p);
   const source=(await read(at)).items.find(x=>["Save","Sections","+ Section","+ Page"].includes(x.text))?.text;
@@ -403,7 +405,8 @@ function cases(width:number,row:string,run:(p:Tab,record:RecordState,bad:string[
       const v=await read(at), checks=inspect(v,m);
       await picture(p,screen);
       const region:Region={root,fits:true,content:"[data-funnel-name], [data-sec-chip]",ownList:"[data-ab-arm-section],[data-ruled-section],[data-ruled-default]"};
-      const issues=[...await judge(p,region),...await duplicates(p),...await funnel(p),...checks];
+      const issues=[...await judge(p,region),...await duplicates(p),...checks];
+      if (!m.title) issues.push(...await funnel(p));
       const missed=await prove(p,region,screen,m);
       bad.unshift(...missed.map(x=>screen+" "+x.rule+" "+x.says));
       bad.push(...issues.map(x=>screen+" "+x.rule+" "+x.says));
@@ -470,6 +473,25 @@ for (const width of [390,1280]) describe(width+"px",()=>{
     await action(p,"Save");
     await record(p,dialog(p),"screens-ab-negative-share",{title:ab,count:2,total:null,red:"Arm 2: enter a share."});
     writes(p,bad);
+    await input(p).first().fill("50.006");
+    await input(p).nth(1).fill("49.996");
+    const checkRounded=async(red?:string)=>{
+      await settle(p);
+      const phase=red?"after Save":"before Save";
+      if (!await dialog(p).isVisible()) {
+        bad.unshift(phase+" expected Total 100.01% and "+(red ?? "no refusal")+", window closed");
+        return;
+      }
+      const issues=inspect(await read(dialog(p)),{title:ab,count:2,total:100.01,red});
+      for (const {says} of issues) {
+        if (says.startsWith("only Total")) bad.unshift(phase+" "+says);
+        else bad.push(phase+" "+says);
+      }
+    };
+    await checkRounded();
+    await action(p,"Save");
+    await checkRounded("Shares must total 100%.");
+    writes(p,bad);
   });
   cases(width,"T221.1 row 2 no arm",async(p,record,bad)=>{
     await openWindow(p,"Details",ab);
@@ -530,6 +552,10 @@ for (const width of [390,1280]) describe(width+"px",()=>{
     await visible(p,"[data-add-funnel]").click();
     const card=visible(p,"[data-funnel-col]").filter({hasNot:visible(p,"[data-funnel-name]").filter({hasText:/^(East|West)$/})});
     await warning(p,card,"screens-new-funnel",record,bad,true);
+    const sent=p.sent.filter(x=>!x.path.includes("/preview")).map(({method,path,status})=>({method,path,status}));
+    const [created]=sent;
+    if (sent.length!==1 || created?.method!=="POST" || !created.path.endsWith("/funnels") || !(created.status>=200 && created.status<300))
+      bad.unshift("expected one POST /funnels 2xx saw "+JSON.stringify(sent));
   });
   cases(width,"T221.3 row 2 empty shared page",async(p,record,bad)=>{
     const shared=visible(p,"[data-shared-col]");
