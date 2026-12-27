@@ -54,13 +54,37 @@ export const INLINE_PLAN = String.raw`
     if (legend) legend.remove();
   };
 
+  function closePlanMenu() {
+    var box = grid.querySelector('.builder-menu[open]');
+    if (box) box.open = false;
+  }
+  if (document.addEventListener) document.addEventListener('scroll', closePlanMenu, true);
+  if (window.addEventListener) window.addEventListener('resize', closePlanMenu);
   function menu(parent, name) {
     var box = append(parent, 'details');
     box.className = 'builder-menu';
     box.name = 'event-plan-options';
-    append(box, 'summary', '\u22ef').setAttribute('aria-label', name + ' options');
+    var trigger = append(box, 'summary', '\u22ef');
+    trigger.setAttribute('aria-label', name + ' options');
     var pop = append(box, 'div');
     pop.className = 'builder-pop';
+    // Measure the open menu during activation, before the browser paints it.
+    trigger.addEventListener('click', function (event) {
+      if (box.open) return;
+      event.preventDefault();
+      box.open = true;
+      var button = trigger.getBoundingClientRect();
+      var size = pop.getBoundingClientRect();
+      var below = button.bottom + 5;
+      pop.style.top = (below + size.height <= window.innerHeight ? below : button.top - 5 - size.height) + 'px';
+      pop.style.left = Math.max(4, Math.min(button.right, document.documentElement.clientWidth - 4) - size.width) + 'px';
+    });
+    box.addEventListener('keydown', function (event) {
+      if (event.key !== 'Escape' || !box.open) return;
+      event.preventDefault();
+      box.open = false;
+      trigger.focus();
+    });
     pop.addEventListener('click', function () { box.open = false; });
     return pop;
   }
