@@ -37,6 +37,7 @@ async function windowFindings(p: Page, width: number): Promise<Findings> {
   const v = await view(p); if (!v.open) return RULES.map(r => [r, "no window is open after the refused Delete"]);
   const at = p.locator(LINES); if (await at.count() !== 1) return RULES.map(r => [r, `LINE isn't there to judge, red in the window: ${N(v.inside.filter(x => x.red).map(x => x.text))}`]);
   const show = (css: string) => p.locator(css).first().evaluate((e: any) => e.scrollIntoView({ block: "nearest" }));
+  const lines = await lineCount(at), [r] = await boxes(p, LINES); // before anything is scrolled: scrolling to LINE would bring it back from beside the window
   const o = await look(p, LINE, true), [t] = await boxes(p, TITLE), [n] = await boxes(p, "#lg-frr-name"), b = o.buttons;
   say("Layout", t && n && b.length && t.bottom <= n.top + 2 && n.bottom <= Math.min(...b.map(x => x.top)) && o.under, `title, name, buttons and LINE don't stand one under the other: ${N({ t, n, b, gap: o.gap })}`);
   const values = await p.locator("#lg-frr-modal input:visible").evaluateAll((l: any[]) => l.map(e => e.value)), same = values.filter(x => x === "Winter two").length;
@@ -48,7 +49,7 @@ async function windowFindings(p: Page, width: number): Promise<Findings> {
   say("Look", o.colour === "#c0392b" && Math.abs(o.size - 11.5) <= 0.1 && o.weight === "600" && /^["']?Inter\b/.test(o.font), `LINE is ${o.colour} ${o.size}px/${o.weight} ${o.font.slice(0, 30)}, not #c0392b Inter 11.5px/600`);
   say("Look", !o.grounds.length, `LINE has a ground: ${o.grounds.join(", ")}`);
   for (const [what, css] of [["the title", TITLE], ["the name box", "#lg-frr-name"], ["LINE", LINES]] as const) { await show(css); const cut = await notWhole(p.locator(css)); say("Clear", !cut, `${what} isn't whole in sight: ${cut}`); }
-  const mid = b.map(x => (x.top + x.bottom) / 2), lines = await lineCount(at), [r] = await boxes(p, LINES);
+  const mid = b.map(x => (x.top + x.bottom) / 2);
   say("Phone and computer", b.length === 3 && Math.max(...mid) - Math.min(...mid) <= 2 && b.every(x => x.left >= -0.5 && x.right <= width + 0.5), `Save rule, Cancel, Delete don't stand in one row inside ${width}: ${N(b)}`);
   say("Phone and computer", lines <= (width === 390 ? 2 : 1) && r && r.left >= -0.5 && r.right <= width + 0.5, `LINE takes ${lines} rows, from ${r?.left} to ${r?.right} in a window of ${width}`);
   for (const name of ["Save rule", "Cancel", "Delete"]) { const one = inWindow(p, name); if (await one.count() !== 1) continue; await one.evaluate((e: any) => e.scrollIntoView({ block: "nearest" })); const cut = await notWhole(one); say("Phone and computer", !cut, `${name} isn't whole in sight: ${cut}`); }
