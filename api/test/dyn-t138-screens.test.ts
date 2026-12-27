@@ -301,6 +301,74 @@ async function routingGap(v: Visit) {
       check(gaps.every(({gap}) => Math.abs(gap - 10) <= 1), "Look 10 ± 1 px from last funnel to Routing rules", gaps);
     });
 }
+async function refusedDrag(v: Visit) {
+  const {p,width} = v, screen = "screens-library-refused", where = screen+" "+width;
+  await openLibrary(p);
+  const lib = visible(p,library), extra = visible(lib,listRow).filter({has:exact(p,"Extra")});
+  const alerts = visible(p,"[role=alert]"), menus = visible(p,'[role=menu],'+menu);
+  const placed = visible(p,slot).filter({hasText:"Extra"});
+  equal(await alerts.allInnerTexts(),[],"no previous refusal");
+  equal(await menus.count(),0,"no menu before dragging");
+  equal(await placed.count(),0,"Extra starts unplaced");
+
+  // Hover first so any scrolling to the card precedes measuring the drop point.
+  await extra.hover();
+  const ground = await visible(p,tab).filter({hasText:/^Launch$/}).evaluate((e:any) => {
+    const r = e.getBoundingClientRect(), doc = e.ownerDocument;
+    const x = Math.floor((r.right + Math.min(e.parentElement.getBoundingClientRect().right, doc.documentElement.clientWidth))/2);
+    const y = Math.floor(r.top+r.height/2), hit = doc.elementFromPoint(x,y);
+    return {x,y,right:r.right,empty:hit === e.parentElement,hit:hit?.className};
+  });
+  check(ground.empty && ground.x > ground.right,"empty ground right of Launch",ground);
+  await p.mouse.down();
+  await p.mouse.move(ground.x,ground.y,{steps:12});
+  await p.mouse.up();
+  await settle(p);
+
+  await picture(p,screen);
+  equal(await alerts.allInnerTexts(),["Dropped outside a funnel. Use a funnel or Shared first page."],"one refusal");
+  equal(await menus.count(),0,"no menu after refused drag");
+  equal(await placed.count(),0,"Extra still unplaced");
+  equal(await lib.count(),1,"library stays open");
+  await noWrites(v);
+
+  const refusalLook = async () => {
+    const style = await alerts.evaluate((e:any) => {
+      const s = e.ownerDocument.defaultView.getComputedStyle(e);
+      return {colour:s.color,size:s.fontSize,weight:s.fontWeight,height:parseFloat(s.lineHeight),
+        ground:s.backgroundColor,image:s.backgroundImage,border:s.borderWidth,outline:s.outlineWidth,outlineStyle:s.outlineStyle,shadow:s.boxShadow};
+    });
+    check(style.colour === "rgb(192, 57, 43)" && style.size === "11.5px" && style.weight === "600" &&
+      Math.abs(style.height-11.5*1.45)<0.01 && style.ground === "rgba(0, 0, 0, 0)" && style.image === "none" &&
+      style.border === "0px" && (style.outlineStyle === "none" || style.outline === "0px") && style.shadow === "none","Look "+where+" refusal",style);
+  };
+  await styleBreak(p,"Look",where+" framed refusal",alerts,{border:"1px solid red"},refusalLook);
+  await styleBreak(p,"Look",where+" outlined refusal",alerts,{outline:"1px solid red"},refusalLook);
+  await styleBreak(p,"Phone and computer",where+" refusal off screen",alerts,{position:"relative",top:"150vh"},async () => {
+    const view = await alerts.evaluate((e:any) => {
+      const doc = e.ownerDocument, w = doc.defaultView, range = doc.createRange();
+      range.selectNodeContents(e);
+      const lines = [...range.getClientRects()].filter(r => r.width > 0).map(r => r.toJSON());
+      const whole = lines.every(r => r.left >= 0 && r.right <= w.innerWidth && r.top >= 0 && r.bottom <= w.innerHeight &&
+        [r.left+1,r.left+r.width/2,r.right-1].every(x => e.contains(doc.elementFromPoint(x,r.top+r.height/2))));
+      return {lines,whole,visible:e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})};
+    });
+    check(view.visible && view.whole && view.lines.length === 1,"Phone and computer "+where+" whole refusal in sight",view);
+  });
+  const region = {root:library, fits:true, tabs, tabsAt:tab};
+  equal([...await judge(p,region),...await onePlace(p,region),...await funnelFindings(p)],[],where);
+  await libraryControls(p);
+  await specifics(v,"screens-library",lib);
+  for (const rule of rules) await prove(p,region,rule,where);
+
+  await extra.click();
+  await visible(p,menu).first().waitFor();
+  await settle(p);
+  equal(await menus.count(),1,"one menu after the next click");
+  equal(await exact(menus,"Extra").count(),1,"Extra's menu");
+  equal((await visible(menus,option).allInnerTexts()).map(t => t.trim().replace(/\s+/g," ")),
+    ["Shared first page","East (default)","West"],"Extra destinations");
+}
 async function destinations(p: Page) {
   const m = visible(p, menu), line = (await seen(m)).replace(/\s+/g, " ");
   check(["In this funnel","Insurance","Home"].every(t => line.includes(t) && line.indexOf(t) < line.indexOf("Shared first page")),
@@ -1054,5 +1122,6 @@ for (const width of [390,1280]) describe(width + "px", () => {
       throw new Error(String(error)+" saw "+JSON.stringify({page:await seen(v.p),requests:v.requests,errors:v.p.said}));
     } finally { await v.close(); }
   },25_000);
+  row("T138.2 row 9 refused drag", refusedDrag);
   for (const screen of screens) design(width, screen);
 });
