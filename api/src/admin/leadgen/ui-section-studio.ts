@@ -8448,7 +8448,7 @@ ${inspector ? `  // The section's title or subtitle as it stands now: what waits
     if (!ref || findBoundNode(bindValue) !== null) { return false; }
     var strip = stripInputFor(bindValue);
 ${inspector ? `    if (winnerText !== null && strip) {
-      var had = bindSectionText(bindValue);
+      var had = strip.value;
       writeBindSectionText(bindValue, winnerText);
       if (typeof bindTook !== 'undefined') { bindTook[bindValue] = { n: (bindTook[bindValue] ? bindTook[bindValue].n : 0) + 1, from: had, to: strip.value }; }
     }` : `    if (winnerText !== null && strip) { strip.value = winnerText; }`}
