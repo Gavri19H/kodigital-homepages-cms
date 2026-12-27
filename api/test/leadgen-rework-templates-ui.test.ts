@@ -153,10 +153,10 @@ async function createQuote(env: Env, overrides: Record<string, unknown> = {}): P
   return (await res.json()) as QuoteDetail;
 }
 
-async function editorHtml(): Promise<{ html: string; env: Env; quotePublicId: string; funnelPublicId: string; variantPublicId: string }> {
+async function editorHtml(query = ""): Promise<{ html: string; env: Env; quotePublicId: string; funnelPublicId: string; variantPublicId: string }> {
   const { env } = newHarness();
   const q = await createQuote(env);
-  const html = await getHtml(env, `/admin/leadgen/quotes/${q.public_id}/edit`);
+  const html = await getHtml(env, `/admin/leadgen/quotes/${q.public_id}/edit${query}`);
   return {
     html,
     env,
@@ -197,8 +197,11 @@ describeDb("Quotes editor — Templates tab (contract §8.3, P4 rebuild)", () =>
     expect(panel).toContain("lg-tpl2-right");
     // the canvas + its toolbar
     expect(panel).toContain('id="lg-tpl-canvas-iframe"');
-    expect(panel).toContain('id="lg-tpl-theme-select"');
     expect(panel).toContain('id="lg-tpl-section-select"');
+    // The theme isn't picked here any more: a link leads to it (T125). The older editor keeps its list.
+    expect(panel).toContain('id="lg-tpl-theme-create"');
+    expect(panel).not.toContain('id="lg-tpl-theme-select"');
+    expect(templatesPanelSlice((await editorHtml("?inspector=1")).html)).toContain('id="lg-tpl-theme-select"');
     // the pre-existing box-picker mechanism (unchanged container ids)
     expect(panel).toContain('id="lg-tplbox-grid"');
     expect(panel).toContain('id="lg-tplbox-editor"');
@@ -212,8 +215,8 @@ describeDb("Quotes editor — Templates tab (contract §8.3, P4 rebuild)", () =>
   // placement for the rest is CONTIGUOUS from A, which forces the vacancy to
   // H and moves Images off its old H onto G: A B C D E F G, then I, then J.
   it("lists the 8 in-page elements (A–G, I) plus the separate footer element J", async () => {
-    const { html } = await editorHtml();
-    const panel = templatesPanelSlice(html);
+    const panel = templatesPanelSlice((await editorHtml("?inspector=1")).html);
+    const now = templatesPanelSlice((await editorHtml()).html);
     const letters: Array<[string, string]> = [
       ["A", "Background"], ["B", "Logo"], ["C", "Phone / URL"], ["D", "Disclosure"],
       ["E", "Free text"], ["F", "Brand logos"], ["G", "Images"], ["I", "Progress"], ["J", "Footer"],
@@ -221,10 +224,14 @@ describeDb("Quotes editor — Templates tab (contract §8.3, P4 rebuild)", () =>
     for (const [letter, label] of letters) {
       expect(panel, `card ${letter} letter`).toContain(`>${letter}<`);
       expect(panel, `card ${letter} label ${label}`).toContain(label);
+      // Today's editor names the elements without letters (T125).
+      expect(now, `line ${label}`).toContain(label);
+      expect(now.slice(now.indexOf("lg-tpl2-left"), now.indexOf("lg-tpl2-center")), `no letter ${letter}`).not.toContain(`>${letter}<`);
     }
     // Progress (I) starts pre-selected per the pack's Pin 1.
     expect(panel).toContain('data-tplbox-pick="progress"');
     expect(panel).toContain('class="lg-tplbox-card selected" data-tplbox-pick="progress"');
+    expect(now).toMatch(/class="[^"]*\bselected\b[^"]*" data-tplbox-pick="progress"/);
   });
 
   it("Progress box I renders the type picker (5 real styles, no visible 'hidden' thumbnail) + all six §8.3 controls", async () => {
@@ -264,8 +271,9 @@ describeDb("Quotes editor — Templates tab (contract §8.3, P4 rebuild)", () =>
   });
 
   it("ships the Appendix A-9 fixture string verbatim (the no-sections canvas fallback)", async () => {
-    const { html } = await editorHtml();
+    const { html } = await editorHtml("?inspector=1");
     expect(html).toContain("Sample section (add sections to preview your own).");
+    expect((await editorHtml()).html).toContain("Sample screen. Add your own under Screens.");
   });
 
   it("the new inline island script is strict ES5 (no arrow/const/let/async/await/backtick)", async () => {
