@@ -1,5 +1,6 @@
 // T211.1. Each case opens its own screen. All rules for one opening run together.
 import { describe } from "vitest";
+import type { Request } from "playwright";
 import type { Tab as Page } from "./helpers/t39-stage";
 import { breakIt, judge, labels, twice, type Region } from "./helpers/cms-design";
 import { button, cellOf, frame, mark as markCell, openStart, showGrid, there, visible } from "./helpers/dyn-t142-page";
@@ -128,6 +129,7 @@ async function listOnly(p: Page, c: Checks) {
   const w = await seen(p, x => x.rows.some(r => r.name === "Nickname"), "answers after release");
   c.is("beside the list", w.others.map(o => o.t), []);
   c.ok("full list", w.rows.length > 20 && w.rows.some(r => r.name === DEVICE || r.name === "Device (mobile or desktop)"), w.rows.map(r => r.whole));
+  return w.rows.map(r => r.whole);
 }
 async function failed(p: Page, c: Checks) {
   const w = await seen(p, x => x.found && !x.others.some(o => /loading/i.test(o.t)), "end of loading");
@@ -201,6 +203,76 @@ for (const width of WIDTHS) describe(width + "px", () => {
       c.is("field unchanged", await field(p), before);
     } finally { g.shut(); }
   });
+
+  trial(width, "T211.1 row 2 unanswered list times out and can be reopened", async (w, c) => {
+    const { p } = w, add = await prepare(w, "PLAN"), before = await field(p);
+    // Hold only the first opening. Stacking two held routes can send the
+    // retry straight back into the first gate when it falls through.
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const held: Request[] = [], reopened = new Set<string>();
+    const key = (r: Request) => r.method() + " " + new URL(r.url()).pathname;
+    let holding = true;
+    await p.route("**/*", async route => {
+      const r = route.request();
+      if (["fetch", "xhr"].includes(r.resourceType())) {
+        if (holding) {
+          held.push(r);
+          await gate;
+        } else reopened.add(key(r));
+      }
+      await route.fallback();
+    });
+    try {
+      const started = Date.now();
+      await press(add);
+      await seen(p, x => x.found && held.length > 0, "the unanswered list request");
+      await p.waitForTimeout(10_000);
+      c.all(lineLook(await read(p), WAIT));
+
+      let state = await read(p);
+      while (!state.others.some(o => o.t === FAILED) && Date.now() < started + 20_000) {
+        await p.waitForTimeout(Math.min(100, Math.max(0, started + 20_000 - Date.now())));
+        state = await read(p);
+      }
+      const elapsed = Date.now() - started;
+      c.ok("refusal within 20 seconds of + Variable", elapsed <= 20_000 && state.others.some(o => o.t === FAILED),
+        { elapsed, lines: state.others.map(o => o.t), rows: state.rows.map(r => r.whole) });
+      const faults = lineLook(state, FAILED, true);
+      c.all(faults);
+      if (faults.length) return;
+      await failed(p, c);
+      await mark(p);
+      const status = await visible(p, WINDOW + " [role=alert]").elementHandle();
+      if (!status) throw new Error("Timeout alert disappeared before the Loading… check");
+      try {
+        await status.evaluate((e: any, text) => { e.textContent = text; }, WAIT);
+        await frame(p);
+        const broken = await read(p);
+        c.ok("timeout check rejects Loading… in the alert", broken.others.some(o => o.t === WAIT) &&
+          lineLook(broken, FAILED, true).length > 0, broken.others.map(o => o.t));
+      } finally {
+        await status.evaluate((e: any, text) => { e.textContent = text; }, FAILED);
+      }
+      await close(p);
+      c.is("field unchanged after timeout", await field(p), before);
+
+      holding = false;
+      await press(variable(p));
+      const rows = await listOnly(p, c);
+      const original = held.filter(r => reopened.has(key(r)));
+      c.ok("list asked for again", original.length > 0, { held: held.map(key), reopened: [...reopened] });
+      c.is("one row per value", rows, [...new Set(rows)]);
+      release();
+      // An aborted first fetch has no response. Otherwise wait for the late body.
+      for (const r of original) await (await r.response())?.finished();
+      await p.waitForTimeout(500);
+      await frame(p);
+      c.is("same list after late answer", await listOnly(p, c), rows);
+      await close(p);
+      c.is("field unchanged after late answer", await field(p), before);
+    } finally { release(); }
+  }, false, 60_000);
 
   trial(width, "T211.1 row 2 saved Device type survives both closes", async (w, c) => {
     const { p } = w;

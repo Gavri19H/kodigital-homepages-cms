@@ -12,7 +12,7 @@ async function used(key: string, p: Page) {
   const issue = await shoot(p, key);
   if (issue) keep("USED-" + key + "-" + p.viewportSize()!.width + ".md", issue);
 }
-export function trial(width: number, name: string, run: (w: World, c: Checks) => Promise<void>, setupPics = false) {
+export function trial(width: number, name: string, run: (w: World, c: Checks) => Promise<void>, setupPics = false, timeout = 90_000) {
   it(name, async () => {
     let w: World | undefined;
     try {
@@ -21,7 +21,7 @@ export function trial(width: number, name: string, run: (w: World, c: Checks) =>
         await run(w, c);
       });
     } finally { await w?.close(); }
-  }, 90_000);
+  }, timeout);
 }
 
 export async function sendCalcs({ stage, id }: World, change?: "rename" | "delete") {
