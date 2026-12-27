@@ -22,7 +22,7 @@ describe("look", () => { for (const width of [1280, 390]) it("gift " + width, as
   await p.waitForTimeout(800);
   const action = p.locator('select[data-l4="action"]').first();
   if (!await action.isVisible()) await p.getByRole("tab", { name: "Content" }).first().click({ timeout: 3000 }).catch(() => {});
-  await action.selectOption("scratch", { timeout: 10_000, force: true });
+  await action.selectOption({ label: "Open scratch card" }, { timeout: 10_000, force: true });
   await p.getByText("Scratch card made").first().waitFor({ timeout: 15_000 });
   const l7 = await s.send("GET", `/dyn/l7/settings?quote=${q.id}`);
   say("rules", l7.rules);
