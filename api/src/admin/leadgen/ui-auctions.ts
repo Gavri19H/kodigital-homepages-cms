@@ -10,6 +10,7 @@
 // escapeHtml-escaped; the editor carries an unsaved-changes guard. The tab path
 // is SINGULAR /admin/leadgen/auction (01 §5.2) driving the plural /auctions API.
 
+import { editorFontFaces } from "./builder-design";
 import { listFilter, listHeader, reportButton, reportCells } from "./builder-list";
 import {
   escapeHtml,
@@ -2317,7 +2318,7 @@ async function nativeSplitHost(c: UiContext, a: LeadgenAuctionApi) {
     list: `<div data-insp-native-hidden><div data-native-split-list>${parts.toolbar}${parts.card}`
       + `<button type="button" hidden data-native-auction-delete data-auction-delete="${id}" data-entity-name="${name}" data-auction-status="${escapeHtml(a.status)}">Delete</button></div>`
       + `${parts.modal}${newSplit}</div>`,
-    styles: LG_DATE_WINDOW_STYLES,
+    styles: editorFontFaces + LG_DATE_WINDOW_STYLES,
     scripts: kebabMenuScript + AUCTION_LIST_SCRIPT + listFilterScript + LG_DATE_WINDOW_SCRIPT + createScript
       + native.nativeHostScripts("traffic-split"),
   };
