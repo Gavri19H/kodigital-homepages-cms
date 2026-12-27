@@ -15,7 +15,7 @@ export function workspaceHeader(view: StudioSectionView, summary: StudioMappingS
     <input id="lg-section-name" name="section_name" required aria-label="Section name" title="Section*" placeholder="Name this section" value="${escapeHtml(view.section_name)}">
     <span class="studio-unsaved" data-studio-dirty-indicator data-dirty="false" role="status" title="Unsaved changes">Unsaved changes</span>
     <span class="studio-status" data-studio-status="${escapeHtml(status)}">${escapeHtml(status.charAt(0).toUpperCase() + status.slice(1))}</span>
-    ${view.public_id ? `<button type="button" class="studio-usage" data-studio-usage aria-expanded="false" aria-controls="lg-usage-list" title="Where this section is used, and what is locked">Used in …</button>` : ""}
+    <button type="button" class="studio-usage"${view.public_id ? "" : " hidden"} data-studio-usage aria-expanded="false" aria-controls="lg-usage-list" title="Where this section is used, and what is locked">Used in …</button>
     <span class="builder-spacer"></span>
     <button type="button" class="studio-chip-fit" data-studio-validation-chip data-issue-count="0" aria-live="polite">Checks</button>`;
   const actions = `<strong data-full-section-name hidden></strong>
@@ -27,12 +27,13 @@ export function workspaceHeader(view: StudioSectionView, summary: StudioMappingS
         <div data-more-extra></div>`;
   const archive = `<button type="button" id="lg-section-archive"${!view.public_id || view.status === "archived" ? " disabled" : ""}>Archive</button>`;
   const end = `<button type="button" id="lg-section-save" class="btn btn-primary">Save</button>
-    ${view.public_id ? `<div class="studio-usage-list" id="lg-usage-list" data-studio-usage-list role="region" aria-label="Where this section is used" hidden></div>` : ""}`;
+    <div class="studio-usage-list" id="lg-usage-list" data-studio-usage-list role="region" aria-label="Where this section is used" hidden></div>`;
   return `<div class="studio-topbar" data-studio-topbar>
     ${start}
     <div data-studio-module-region="${preview.region}" data-studio-module="${preview.key}">${preview.html(inspector, { actions, archive })}</div>
     ${end}
   </div>
+  <div data-section-feedback><div data-usage-failure role="alert" hidden>Usage not loaded. Try again. <button type="button">Retry</button></div></div>
   ${previewOverlayHtml}`;
 }
 
@@ -48,11 +49,12 @@ export function selectionTools(): string {
     <nav data-studio-breadcrumb aria-label="Selection breadcrumb" hidden></nav>
     <div data-builder-scope hidden></div>
     <div data-toolbar-cluster="structure" hidden>
-      <button type="button" data-studio-act="move-up">↑ Move up</button>
-      <button type="button" data-studio-act="move-down">↓ Move down</button>
+      <button type="button" data-studio-act="move-up" aria-label="Move up">↑<span> Move up</span></button>
+      <button type="button" data-studio-act="move-down" aria-label="Move down">↓<span> Move down</span></button>
     </div>
+    <button type="button" data-add-question hidden>+ Add a question</button>
     <div data-toolbar-cluster="choice" hidden>
-      <button type="button" data-choice-value-chip></button>
+      <button type="button" data-choice-value-chip title="Open this answer's settings">Edit</button>
       <button type="button" data-choice-act="image" title="Image / icon…">Image</button>
       <button type="button" data-choice-act="badge">Badge</button>
       <button type="button" data-choice-act="disabled">Disable</button>
@@ -60,6 +62,11 @@ export function selectionTools(): string {
       <button type="button" data-choice-act="left" aria-label="Move choice left" title="← Move left">←</button>
       <button type="button" data-choice-act="right" aria-label="Move choice right" title="→ Move right">→</button>
       <button type="button" data-choice-act="delete">Delete</button>
+      <button type="button" data-add-answer hidden>+ Add choice</button>
+      <details class="builder-menu" data-answer-more hidden>
+        <summary aria-label="More answer actions">⋯</summary>
+        <div class="builder-pop"></div>
+      </details>
     </div>
   </div>`;
 }
@@ -68,6 +75,16 @@ export const workspaceScript = sectionViewScript + String.raw`
 // Keep the original controls in their row. Collectors, locks, the media
 // picker and reorder all identify the answer through this same ancestor.
 function compactAnswerRow(row) {
+  var label = row.querySelector('[data-choice-field="label"]');
+  if (label) {
+    var note = document.createElement('div');
+    note.setAttribute('role', 'alert');
+    note.textContent = 'Enter a label.';
+    if (label.after) label.after(note); else row.appendChild(note);
+    function validateLabel() { note.hidden = !!label.value.trim(); }
+    validateLabel();
+    label.addEventListener('input', validateLabel);
+  }
   var more = document.createElement('details');
   more.setAttribute('data-answer-more', '');
   var summary = document.createElement('summary');
@@ -143,6 +160,47 @@ window.__studio.more = { add: function (entry) {
   button.onclick = entry.open;
   if (!button.parentNode) host.appendChild(button);
 } };
+// Keep the toolbar with the canvas when mounted alone. The full desk puts it beside the device switch.
+(function () {
+  var controls = document.querySelector('.builder-desk .studio-canvas-controls');
+  var tools = document.querySelector('[data-studio-canvas] [data-studio-selection-toolbar]');
+  if (!controls || !tools) return;
+  controls.appendChild(tools);
+  var more = tools.querySelector('[data-answer-more]');
+  if (!more || !window.matchMedia) return;
+  var row = more.parentNode, pop = more.querySelector('.builder-pop');
+  var image = row.querySelector('[data-choice-act=image]');
+  var disable = row.querySelector('[data-choice-act=disabled]');
+  var copy = row.querySelector('[data-choice-act=duplicate]');
+  var left = row.querySelector('[data-choice-act=left]');
+  var add = row.querySelector('[data-add-answer]');
+  var narrow = window.matchMedia('(max-width:600px)');
+  // Move the existing buttons so their state and delegated actions stay in sync.
+  function arrange() {
+    var compact = narrow.matches && !row.hidden && !row.hasAttribute('data-question-only') && !image.hidden;
+    if (compact === !more.hidden) return;
+    more.open = false;
+    more.hidden = !compact;
+    if (compact) pop.append(disable, copy, add);
+    else {
+      left.before(disable, copy);
+      more.before(add);
+    }
+  }
+  if (narrow.addEventListener) narrow.addEventListener('change', arrange);
+  new MutationObserver(arrange).observe(row, { subtree:true, attributes:true, attributeFilter:['hidden','data-question-only'] });
+  document.addEventListener('click', function (event) {
+    if (more.open && !more.querySelector('summary').contains(event.target)) more.open = false;
+  });
+  more.addEventListener('keydown', function (event) {
+    if (event.key === 'Escape' && more.open) {
+      event.stopPropagation();
+      more.open = false;
+      more.querySelector('summary').focus();
+    }
+  });
+  arrange();
+}());
 // "Undo" and "Redo" in ⋯ run the page's own history, like the shortcuts.
 ['undo', 'redo'].forEach(function (act) {
   var button = document.querySelector('[data-studio-topbar] [data-studio-act="' + act + '"]');
@@ -154,37 +212,71 @@ window.__studio.more = { add: function (entry) {
   if (!bar) return;
   var name = bar.querySelector('#lg-section-name');
   var full = bar.querySelector('[data-full-section-name]');
+  if (!name || !full) return;
   var menu = full.closest('details');
   function showName() {
     full.textContent = name.value;
     full.hidden = name.scrollWidth <= name.clientWidth;
+    name.title = full.hidden ? 'Section*' : name.value;
   }
   menu.addEventListener('toggle', function () { if (menu.open) showName(); });
+  showName();
   name.addEventListener('input', showName);
   if (window.ResizeObserver) new ResizeObserver(showName).observe(name);
   var chip = bar.querySelector('[data-studio-usage]');
   var list = bar.querySelector('[data-studio-usage-list]');
   if (!chip || !list) return;
-  var narrow = window.matchMedia('(max-width:900px)');
+  inspectorApi.studio.on('created', function (section) {
+    var status = bar.querySelector('[data-studio-status]');
+    status.setAttribute('data-studio-status', section.status);
+    status.textContent = section.status.charAt(0).toUpperCase() + section.status.slice(1);
+    bar.querySelector('#lg-section-archive').disabled = section.status === 'archived';
+    chip.hidden = false;
+    showName();
+  });
+  var narrow = window.matchMedia && window.matchMedia('(max-width:900px)');
+  // The usage list changes height after its request finishes. When the
+  // whole menu won't fit, put the lower edge in the gap after a complete row.
+  var pop = full.closest('.builder-pop');
+  function fitMenu() {
+    if (!pop || !menu.open) return;
+    pop.style.maxHeight = '';
+    if (!narrow || !narrow.matches || pop.scrollHeight <= pop.clientHeight) return;
+    var origin = pop.getBoundingClientRect().top - pop.scrollTop;
+    var limit = pop.clientHeight, end = 0;
+    Array.prototype.forEach.call(pop.querySelectorAll(':scope > *, [data-more-extra] > button, .studio-usage-list :is(b,li,p,button)'), function (row) {
+      var bounds = row.getBoundingClientRect();
+      var bottom = Math.ceil(bounds.bottom - origin);
+      if (bounds.height && bottom < limit) end = Math.max(end, bottom);
+    });
+    if (end) pop.style.maxHeight = Math.min(limit, end + 4) + 'px';
+  }
+  if (pop && window.ResizeObserver) {
+    var rows = new ResizeObserver(fitMenu);
+    Array.prototype.forEach.call(pop.children, function (row) { rows.observe(row); });
+    rows.observe(list);
+    window.addEventListener('resize', fitMenu);
+  }
   function placeUsage() {
     chip.setAttribute('aria-expanded', 'false');
     list.hidden = true;
-    if (narrow.matches) full.after(chip, list);
+    if (narrow && narrow.matches) full.after(chip, list);
     else {
       bar.querySelector('.studio-status').after(chip);
       bar.appendChild(list);
     }
   }
-  narrow.addEventListener('change', placeUsage);
-  placeUsage();
+  if (narrow && narrow.addEventListener) narrow.addEventListener('change', placeUsage);
+  if (narrow && narrow.matches) placeUsage();
   menu.addEventListener('toggle', function () {
+    if (menu.open) fitMenu();
     if (!menu.open && menu.contains(chip)) {
       list.hidden = true;
       chip.setAttribute('aria-expanded', 'false');
     }
   });
 }());
-// "Used in N quote" opens one list: each quote with its funnels, then the locks.
+// "Used in N funnels" opens one list: each quote with its funnels, then the locks.
 (function () {
   var chip = document.querySelector('[data-studio-usage]');
   var list = document.querySelector('[data-studio-usage-list]');
@@ -200,17 +292,14 @@ window.__studio.more = { add: function (entry) {
     var quotes = [], byQuote = Object.create(null);
     rows.forEach(function (row) {
       var quote = byQuote[row.quote_public_id];
-      if (!quote) quotes.push(quote = byQuote[row.quote_public_id] = { name: row.quote_name, funnels: [], seen: Object.create(null) });
-      var id = row.funnel_public_id || 'shared';
-      if (quote.seen[id]) return;
-      quote.seen[id] = true;
+      if (!quote) quotes.push(quote = byQuote[row.quote_public_id] = { name: row.quote_name, funnels: [] });
       var live = row.funnel_public_id ? liveIds.indexOf(row.funnel_public_id) !== -1
         : liveIds.quotes.indexOf(row.quote_public_id) !== -1;
       quote.funnels.push((row.funnel_name || row.quote_name + ' (shared screen)') + ' · ' +
         (row.funnel_public_id && row.funnel_public_id === edited ? 'this funnel' : live ? 'live' : 'not live'));
     });
     list.textContent = '';
-    if (!quotes.length) add(list, 'p', 'No quotes yet');
+    if (!quotes.length) add(list, 'p', 'Not used in a funnel yet');
     quotes.forEach(function (quote) {
       add(list, 'b', quote.name);
       var funnels = add(list, 'ul');
@@ -240,16 +329,15 @@ window.__studio.more = { add: function (entry) {
     var request = ++latestUsage;
     list.textContent = '';
     add(list, 'p', 'Loading…');
-    saveGuardJson('sections/' + encodeURIComponent(state.public_id) + '/usage').then(function (body) {
-      return liveVariantRows(body.usage.variants, body.live_funnels).then(function (live) {
-        var ids = distinctUsage(live, 'funnel_public_id');
-        ids.quotes = distinctUsage(live, 'quote_public_id');
-        if (request === latestUsage && !list.hidden) draw(body.usage.variants, ids);
-      });
+    loadUsage(true).then(function (usage) {
+      if (!usage || request !== latestUsage || list.hidden) return;
+      var ids = distinctUsage(usage.live, 'funnel_public_id');
+      ids.quotes = distinctUsage(usage.live, 'quote_public_id');
+      draw(usage.rows, ids);
     }).catch(function () {
       if (request !== latestUsage || list.hidden) return;
       list.textContent = '';
-      add(list, 'p', 'Could not load usage.');
+      add(list, 'p', 'Usage not loaded. Try again.');
       var retry = add(list, 'button', 'Retry');
       retry.type = 'button';
       retry.addEventListener('click', function (event) {
@@ -277,6 +365,9 @@ window.__studio.more = { add: function (entry) {
   if (!shell) return;
   function one(selector) { return shell.querySelector(selector); }
   var palette = one('[data-part-palette]');
+  // A Save that wasn't taken says so in a line under the bar, never over it.
+  var bar = one('[data-studio-topbar]'), saidLine = document.getElementById('lg-section-error');
+  if (bar && saidLine && bar.parentNode && bar.parentNode.insertBefore) bar.parentNode.insertBefore(saidLine, bar.nextSibling);
   var work = one('[data-studio-drawer]');
   var last;
   var status = one('[data-answer-status]');
@@ -319,9 +410,13 @@ window.__studio.more = { add: function (entry) {
     }
     if (el.closest('[data-section-design],[data-studio-mapping-badge],[data-studio-tools] button,[data-more-extra] button,[data-preview-open],[data-preview-refresh],[data-outline-act],[data-outline-wrap]')) closeMenus(null);
     if (el.closest('[data-insp-live-text]')) one('[data-insp-screen="existing-funnels"]').click();
-    if (el.closest('[data-part-id]')) palette.open = false;
+    // A Card still needs its live usage check. Add closes the palette after insertion.
+    if (el.closest('[data-part-id]') && !el.closest('[data-part-id="part-card"]') &&
+        !palette.querySelector('[data-card-usage-error]:not([hidden])')) palette.open = false;
   });
   shell.addEventListener('click', function (event) {
+    // Close before a local refusal can stop the Save click at the button.
+    if (event.target.closest('#lg-section-save')) closeWork(true);
     var trigger = event.target.closest('[data-studio-validation-chip],[data-studio-mapping-badge],[data-studio-open-mapping-drawer],[data-section-design]');
     if (trigger) last = trigger.closest('.builder-menu') ? trigger.closest('.builder-menu').querySelector('summary') : trigger;
   }, true);

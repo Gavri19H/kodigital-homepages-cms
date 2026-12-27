@@ -95,7 +95,7 @@ describe("FULL-U4 B3b — a half-filled Show when is never thrown at the page", 
       expect(checks.ownersChanged()).toBe(false); // nothing is ready to save yet: Save stays off, no page error
       expect(checks.pendingSectionEdit()).toBeUndefined();
       expect(await client.saveOwners()).toEqual({ // Save still refuses it and says why, on the field's own name
-        saved: [], failed: [{ owner: "quote-area:flow", message: expect.stringContaining('"Show this section when"') }],
+        saved: [], failed: [{ owner: "quote-area:flow", message: expect.stringContaining('"Show when"') }],
       });
       expect((await request<{ settings: unknown }>("GET", flowPath)).settings).toEqual(flow); // nothing written
       const pick = field.querySelector('[name="rule_field"]')!;

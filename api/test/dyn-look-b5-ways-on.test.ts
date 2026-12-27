@@ -99,9 +99,9 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     expect.soft(await said.innerText(), "the way to the button").toContain("Templates › Settings › Part and motion defaults › Answers");
     expect(stored(), "nothing was saved").toBe(before);
 
-    // Two ways to the same button: the message itself, and Checks (on a phone the message lies over the Checks button).
-    if (width > 600) await page.locator("[data-studio-validation-chip]:visible, [data-studio-check-chip]:visible").first().click();
-    const go = width > 600 ? page.locator("li[data-level=block]").filter({ hasText: "engine" }).locator("[data-check-fix]") : said.locator("[data-engine-way]");
+    // One way to the button, at every width: the message itself. The list behind Checks doesn't say it a second time (T119).
+    expect.soft(await page.locator("[data-check-rows] li").filter({ hasText: "engine" }).count(), "not in Checks too").toBe(0);
+    const go = said.locator("[data-engine-way]");
     const [there] = await Promise.all([context.waitForEvent("page"), go.click()]);
     const button = there.locator("[data-lg-looks-move-open]");
     await button.waitFor({ state: "visible" });

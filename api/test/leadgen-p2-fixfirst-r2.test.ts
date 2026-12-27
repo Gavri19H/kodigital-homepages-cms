@@ -1082,7 +1082,7 @@ describeDb("R2 P2 FIX-FIRST-2 FIX 2 — a preset's mappable fonts survive the fi
       encodeURIComponent,
       fetch: fetchShim,
       window: { confirm(question: string) {
-        expect(question).toContain("Base text size");
+        expect(question).toContain("Body text size");
         return true;
       } },
       // P8-1 J1 (review #4, F-1) MANIFEST ENTRY: normalizedThemePut now

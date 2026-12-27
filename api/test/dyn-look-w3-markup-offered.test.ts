@@ -25,9 +25,12 @@ it("offers each markup key exactly where the role has a drawing row", () => {
     for (const key of markupKeys) {
       const mapped = map.rowsForKey(role, key).some(row => row.kind === "look");
       const perItem = LOOK_SHAPE.field_forms!.indexed_markup.some(f => f.role === role && f.key === key);
-      if (perItem) expect(mapped, `${role} ${key} on the item`).toBe(true);
-      expect(keys.includes(key), `${role} ${key} in tabs`).toBe(mapped && !perItem);
-      expect(panelKeyOffered(role, key), `${role} ${key}`).toBe(mapped && !perItem);
+      const frameOnly = LOOK_SHAPE.field_forms!.frame_markup![role]?.includes(key) ?? false;
+      if (frameOnly) expect(map.rowsForKey(role, key).some(row => row.kind === "look" && row.binding.owner === "frame"),
+        `${role} ${key} on the frame`).toBe(true);
+      if (perItem || frameOnly) expect(mapped, `${role} ${key} has a dedicated editor`).toBe(true);
+      expect(keys.includes(key), `${role} ${key} in tabs`).toBe(mapped && !perItem && !frameOnly);
+      expect(panelKeyOffered(role, key), `${role} ${key}`).toBe(mapped && !perItem && !frameOnly);
     }
     for (const scope of ["theme", "funnel"] as const) {
       const scoped = lookPanelRole(role, undefined, scope).tabs.flatMap(tab => tab.keys.map(item => item.key));

@@ -34,7 +34,7 @@ export const part: EntrySpecPart = {
     [entry + "/content/words-before"]: face("before", { absentOption: "" }),
     [entry + "/content/words-under-the-digits"]: face("under", { absentOption: "" }),
     [entry + "/content/show"]: partWidget(entry + "/content/show", "r6-p12-2", "format", ["props.dyn.timer_face.format"]),
-    [spans]: partWidget(spans, "r6-p12-3", "timer", ["props.dyn.vars"]),
+    [spans]: { kind: "widget", owner: "part", widget: "values", covers: [spans], owns: ["props.dyn.vars"] },
     [entry + "/style/size"]: face("size", choices("Large", { Small: "small", Medium: "medium", Large: "large" })),
     [entry + "/style/separator"]: face("separator", choices(":", { ":": "colon", "Words only": "words" })),
     [entry + "/style/digits-colour"]: face("colour", { colour: "theme-role", absentOption: "Theme: Text" }),

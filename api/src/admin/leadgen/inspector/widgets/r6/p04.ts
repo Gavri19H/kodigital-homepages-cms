@@ -466,6 +466,7 @@ registerInspectorWidget({
         });
       } else {
         var picker = selectBox(slot, 'Box to move out');
+        picker.setAttribute('data-entry-list', '');
         (node.children || []).forEach(function (child) {
           option(picker, child.question_id, child.props && child.props.label || ({ NameFieldsGroup: 'Name fields', EmailInputQuestion: 'Email', PhoneInputQuestion: 'Phone' })[child.type] || child.type);
         });

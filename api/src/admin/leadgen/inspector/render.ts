@@ -1,3 +1,4 @@
+import { partCaptions } from "./part-captions";
 import { inspectorLayoutScript, inspectorLayoutStyles } from "./layout";
 import { lookPanelStyles } from "../look-panel/style";
 import { FUNNEL_TOKEN_ROLES, FUNNEL_TOKEN_ROLE_LABELS } from "../../../public/leadgen/designs/theme";
@@ -184,11 +185,15 @@ const shortLabels: Record<string, string> = {
   "Readability check (every text on its background)": "Readability",
   "Warn me while I pick a colour (same check as the publish check)": "Check colours as I edit",
   "Parts, in order (drag here or in the outline)": "Parts",
+  "Answers per row on this section": "Answers per row",
+  "Gap between answers on this section": "Gap between answers",
+  "Show this section when": "Show when",
+  "Wait after the button appears": "Button wait",
   "When to move on": "Move on",
   "When the visual finishes": "Then",
   "Screen timeline (read-only)": "Screen timeline",
   "Show where each setting comes from (theme, template or the part)": "Show setting sources",
-  "Button fills while it waits; a tap skips the wait": "Fill while waiting · Tap to skip",
+  "Button fills while it waits; a tap skips the wait": "Fill until tapped",
   "Build checklist (in the funnel editor’s top bar; reads the publish check)": "Build checklist",
   "Brand name (from site settings; override here)": "Brand name",
   "Screen counter (today’s progress counter, shown in the header)": "Screen counter",
@@ -408,7 +413,25 @@ const displayScript = `
     if (!root || !studio) return;
     var metaEl = document.getElementById('lg-studio-meta');
     var meta = metaEl ? JSON.parse(metaEl.textContent) : {};
-    var palette = meta.roles || {};
+    var palette = meta.canvasRoles || meta.roles || {};
+    var frame = document.getElementById('lg-studio-canvas-frame');
+    // Later canvas draws can use a different theme. Read the same token
+    // values as the canvas without changing the legacy colour converter.
+    function canvasPalette() {
+      var doc = frame && frame.contentDocument;
+      if (!doc || !doc.documentElement || !doc.defaultView) return;
+      var css = doc.defaultView.getComputedStyle(doc.documentElement);
+      palette = Object.assign({}, meta.canvasRoles || meta.roles);
+      Object.keys(palette).forEach(function (key) {
+        var value = css.getPropertyValue('--lg-dyn-role-' + key).trim();
+        if (value) palette[key] = value;
+      });
+      root.inspectorPalette = palette;
+    }
+    if (frame) {
+      canvasPalette();
+      frame.addEventListener('load', function () { canvasPalette(); each(root, '.lg-insp-colour select', paintSwatch); });
+    }
     var appliedRule;
 
     function each(el, selector, fn) {
@@ -433,17 +456,10 @@ const displayScript = `
         }
       });
       var backing = select.getAttribute('data-insp-inherited-colour');
-      if (inherited && backing) {
-        // renderSectionOverrideSwatches (ui-section-studio.ts:16307) resolves
-        // section palette aliases and legacy hex values for this role.
-        var source = document.querySelector('[data-section-role-swatch="' + backing + '"]');
-        var resolved = source && (source.style.backgroundColor || source.style.background);
-        if (resolved) {
-          swatch.style.backgroundColor = resolved;
-          return;
-        }
-        colour = backing;
-      }
+      if (inherited && backing) colour = backing;
+      var section = studio.state && studio.state();
+      var overrides = section && section.design_overrides && section.design_overrides.palette;
+      if (overrides && Object.hasOwn(overrides, colour)) colour = overrides[colour];
       var roleColour = Object.prototype.hasOwnProperty.call(palette, colour) ? palette[colour] : '';
       var literal = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(colour) ? colour : '';
       swatch.style.backgroundColor = roleColour || literal || (/^own_[a-f0-9]{6}$/i.test(colour) ? '#' + colour.slice(4) : '');
@@ -699,7 +715,7 @@ const inspectorStyles = `
 `;
 
 // WI-10a: the Section view's tabs as the approved prototype draws them (#v-studio). The catalogue keeps its own tab and
-// control ids, so every binding stays. "Colours" leaves when P08 gives those rows a home.
+// control ids, so every binding stays.
 const SECTION_LOOK = "section-settings/content/screen-look";
 const lastPart = (control: CatalogueControl) => control.id.slice(control.id.lastIndexOf("/") + 1);
 // WI-10b: every part has Content, Style, Animation and Show when. The catalogue keeps its "Action" rows and their ids; here
@@ -724,16 +740,23 @@ const DRAWN_CONTENT: Readonly<Record<string, readonly string[]>> = {
   "part-picture": ["show", "picture"],
   "part-foldout": ["items", "first-item-starts-open", "only-one-open-at-a-time"],
   "part-checkout": ["offer-from", "warnings-on-this-part", "show"],
-  "part-plan-cards": ["offer-from", "warnings-on-this-part", "picked-first", "price-shown", "discount-while-a-timer-runs"],
-  "part-addon-offer": ["offer-from"],
+  "part-plan-cards": ["offer-from", "plans-shown", "warnings-on-this-part", "picked-first", "price-shown", "discount-while-a-timer-runs"],
+  "part-addon-offer": ["offer-from", "visitor-picks"],
 };
 const PRICE_SHOWN = "part-plan-cards/style/price-shown";
 const PAUSE_ROWS = ["while-a-pop-up-is-open", "pause-while-any-pop-up-is-open"];
 const DRAWN_LABELS: Record<string, string> = { "part-button/action/on-tap": "Action", "part-scratch/action/when-revealed": "After reveal", "save-the-answer-as": "Saves to", "must-be-answered-only-when": "Required when",
-  "part-plan-cards/action/discount-while-a-timer-runs": "Sale price until a timer ends", "part-plan-cards/style/layout": "Plans look",
+  "part-plan-cards/action/discount-while-a-timer-runs": "Timed sale price", "part-plan-cards/style/layout": "Plans look",
+  "how-it-appears": "Entrance", "keeps-drawing-attention": "Loop", "when-it-turns-on": "When enabled",
+  "width-in-its-row": "Row width", "side-by-side-with-the-next-part": "Beside next part",
+  "fine-tune-position-up-to-48-px-each-way": "Adjust position", "pull-up-over-the-part-above": "Overlap above",
+  "space-above-and-below-overrides-the-section-gap": "Vertical space", "settings-for-the-chosen-action": "Action settings",
+  "small-line-under-the-label": "Under label", "side-inset-when-pinned": "Pinned side inset",
+  "bottom-inset-when-pinned": "Pinned bottom inset", "white-fade-behind-the-button": "White fade",
+  "wait-after-the-button-appears": "Button wait", "count-up-when-shown": "Count up",
   role: "Kind", "shorten-long-text": "More / Less", "values-from-answers": "+ Variable", "parts-inside": "Inside", "show-at-most": "Show up to" };
 const inDrawnWords = (control: CatalogueControl): CatalogueControl => ({ ...control, ...(control.items && { items: control.items.map(inDrawnWords) }),
-  label: DRAWN_LABELS[control.id] ?? DRAWN_LABELS[lastPart(control)] ?? control.label });
+  label: DRAWN_LABELS[control.id] ?? DRAWN_LABELS[lastPart(control)] ?? partCaptions[control.label] ?? control.label });
 function partTabs(entry: CatalogueEntry, stored: (tab: string) => readonly CatalogueControl[]) {
   const of = (tab: string) => stored(tab).map(inDrawnWords);
   const content = of("Content");
@@ -769,7 +792,9 @@ function partTabs(entry: CatalogueEntry, stored: (tab: string) => readonly Catal
   ];
 }
 export function shownTabs(entry: CatalogueEntry): readonly { label: string; controls: readonly CatalogueControl[] }[] {
-  const of = (tab: string) => entry.controls.filter(control => control.tab === tab);
+  // The Connections list owns its picker in both the funnel editor and the Studio side panel.
+  const of = (tab: string) => entry.controls.filter(control =>
+    control.tab === tab && control.id !== "scr-connections/web-address/add-a-connection");
   if (entry.kind === "part") return partTabs(entry, of);
   if (entry.id !== "section-settings") return entry.tabs.map(tab => ({ label: tab, controls: of(tab) }));
   const timing = of("Order and timing"), key = lastPart;
@@ -781,10 +806,10 @@ export function shownTabs(entry: CatalogueEntry): readonly { label: string; cont
   const popup = screen.findIndex(control => key(control) === "show-as");
   return [
     { label: "Content", controls: [...screen.slice(popup),
-      { id: SECTION_LOOK, t: "group", label: "Screen look", tab: "Content", groupPath: [], isNew: false, items: [...screen.slice(0, popup), ...timing.filter(place)] }] },
+      { id: SECTION_LOOK, t: "group", label: "Screen look", tab: "Content", groupPath: [], isNew: false, items: [...screen.slice(0, popup), ...timing.filter(place)] },
+      { id: "section-settings/content/colours", t: "group", label: "Colours", tab: "Content", groupPath: [], isNew: false, items: of("Colours") }] },
     { label: "Timing", controls: timing.filter(control => !place(control)).sort((a, b) => rank(a) - rank(b)) },
     { label: "Show when", controls: of("Show when") },
-    { label: "Colours", controls: of("Colours") },
   ];
 }
 

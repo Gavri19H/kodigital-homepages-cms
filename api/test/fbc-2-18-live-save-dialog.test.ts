@@ -145,11 +145,10 @@ async function open(id: string, search: string) {
   };
   const writes = () => fetch.mock.calls.filter(([, init]) => init?.method && init.method !== "GET")
     .map(([path, init]) => ({ path, method: init!.method, body: JSON.parse(String(init!.body)) as Record<string, unknown> }));
-  // Design: approved prototype #v-studio, top bar (tools/p10/checklists/D-01-topbar.json): "Used in 1 quote" counts quotes, not funnels, and
-  // opens one list of the places that use the section (PLAN-P07 WI-01, INT §24.2). The Outline header that led to it is gone (WI-05).
-  const usedInRows = () => {
+  // T118 counts distinct funnels, including multiple funnels in one quote.
+  const usedInRows = (count: number) => {
     const chip = el("[data-studio-topbar]").querySelectorAll("button, summary").find(node => /^used in\b/i.test(node.textContent.trim()));
-    expect(chip?.textContent.trim().toLowerCase(), "the usage chip in the top bar").toBe("used in 1 quote");
+    expect(chip?.textContent.trim().toLowerCase(), "the usage chip in the top bar").toBe(count === 1 ? "used in 1 funnel" : `used in ${count} funnels`);
     chip!.click();
     return document.querySelectorAll("li").map(li => li.textContent).filter(text => / · (this funnel|live|not live)$/.test(text)).sort();
   };
@@ -168,7 +167,7 @@ it("lists the three live funnels in Used in and asks before Save; Cancel writes 
   expect(usage.live_funnels).toBe(3);
   const ui = await open(s.public_id, "?inspector=2&funnel=" + funnels[0]!.public_id + "&quote_id=" + q.public_id);
   await ui.ready;
-  await vi.waitFor(() => expect(ui.usedInRows()).toEqual(["Car · this funnel", "Home · live", "Life · live"]));
+  await vi.waitFor(() => expect(ui.usedInRows(3)).toEqual(["Car · this funnel", "Home · live", "Life · live"]));
   const notice = ui.el("[data-insp-live-notice]");
   expect(notice.hidden).toBe(false);
   expect(ui.el("[data-insp-live-text]").textContent).toBe("Used in 3 live funnels");
@@ -207,7 +206,7 @@ it("Edit a copy saves the unsaved edits into the copy only, points only this fun
   const [car, home, life] = funnels.map(f => f.variants[0]!);
   const ui = await open(s.public_id, "?inspector=2&funnel=" + funnels[1]!.public_id + "&quote_id=" + q.public_id);
   await ui.ready;
-  await vi.waitFor(() => expect(ui.usedInRows()).toEqual(["Car · live", "Home · this funnel", "Life · live"]));
+  await vi.waitFor(() => expect(ui.usedInRows(3)).toEqual(["Car · live", "Home · this funnel", "Life · live"]));
   const before = sectionRow(s.id);
   ui.fetch.mockClear();
   ui.field("#lg-section-headline", "Only for Home");
@@ -240,7 +239,7 @@ it("shows no question when no funnel using the section is live", async () => {
   await write("/variants/" + q.funnels[0]!.variants[0]!.id, { sections: [{ section_id: s.id }] }, "PUT");
   const ui = await open(s.public_id, "?inspector=2&quote_id=" + q.public_id);
   await ui.ready;
-  await vi.waitFor(() => expect(ui.usedInRows()).toEqual(["Draft · not live"]));
+  await vi.waitFor(() => expect(ui.usedInRows(1)).toEqual(["Draft · not live"]));
   expect(ui.el("[data-insp-live-notice]").hidden).toBe(true);
   ui.fetch.mockClear();
   ui.field("#lg-section-headline", "Draft headline");

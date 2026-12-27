@@ -255,7 +255,13 @@ ${v2 ? `  // RULING C-15: in the inspector panel the catalogue draws its own row
       label.setAttribute('id', id + '-label');
       var parts = row.querySelector('.l2-message-parts');
       parts.setAttribute('aria-labelledby', label.id);
-      row.querySelector('span').textContent = answer.label;
+      row.querySelector('span').textContent = answer.label;${v2 ? `
+      if (root.closest('[data-builder-studio]')) {
+        var letters = Array.from(answer.label || '');
+        label.setAttribute('data-studio-user-name', '');
+        label.title = 'Message: ' + answer.label;
+        label.textContent = 'Message: ' + letters.slice(0, 24).join('') + (letters.length > 24 ? '…' : '');
+      }` : ""}
       var button = row.querySelector('[data-dyn-var-target]');
       button.setAttribute('data-dyn-var-target', id);
       button.setAttribute('data-quote-id', quoteId);

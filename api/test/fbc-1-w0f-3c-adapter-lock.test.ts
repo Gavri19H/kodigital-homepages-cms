@@ -1,3 +1,4 @@
+import { studioPatchReply } from "./helpers/studio-patch-reply";
 import { runInNewContext } from "node:vm";
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import { groups } from "../src/admin/leadgen/dynamic/l2/choice-look";
@@ -74,7 +75,7 @@ function studio() {
     "select: function (qid) { selectedQuestionId = qid; inspectorApi.select(selectedNode()); } };",
     "}());",
   ].join("\n"), {
-    document, window: { confirm }, fetch, selectedQuestionId: choice.question_id, console: { error: vi.fn() },
+    document, window: { addEventListener() {}, location: {}, confirm }, reopenQuery: () => "", fetch, selectedQuestionId: choice.question_id, console: { error: vi.fn() },
     selectComponent() {}, deleteSelectedWithUndo() {}, afterModelChange() {}, computeIssues() {},
     confirmSaveMigrationLoss: () => true, renderSaveProblems() {}, renderZeroOffersWarning() {},
     renderDirtyIndicator() {}, historyReset() {}, loadOffers() {},
@@ -113,7 +114,7 @@ it("stops the Studio save request on a partial collect, shows the control name a
   expect(ui.columns.value).toBe("2");
   expect(ui.save.disabled).toBe(false);
 
-  ui.fetch.mockResolvedValueOnce(Response.json({ public_id: sectionId, problems: [{ message: "Review" }] }));
+  ui.fetch.mockImplementationOnce(async (_, init) => studioPatchReply(sectionId, init, [{ message: "Review" }]));
   ui.save.click();
   expect(ui.fetch).toHaveBeenCalledTimes(1);
   const [url, init] = ui.fetch.mock.calls[0]!;

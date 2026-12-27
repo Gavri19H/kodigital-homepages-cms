@@ -116,6 +116,7 @@ import {
   type ThemeGetBody,
   type FrameTemplateItem,
   type OfferListItem,
+  PICK_SCRIPT,
   previewSiteOptions,
   renderSiteBranding,
   SITE_BRANDING_SCRIPT,
@@ -134,6 +135,7 @@ import { renderAbPanel } from "./quotes-tabs/ab";
 import { publishChipCounts, renderPublishBadge, renderActivationPanel } from "./quotes-tabs/activation";
 import { renderAnalyticsPanel } from "./quotes-tabs/analytics";
 import { buildChecklistHost } from "./inspector/widgets/build-checklist";
+import { flowEditorScript } from "./dynamic/l12/flow-editor";
 import { renderScreenHost, screenHostScript, THEME_SCREEN_ENTRIES } from "./inspector/screen-host";
 import { QUOTE_OFFER_SCREEN_ENTRIES, QUOTE_OFFER_SCREENS_SCRIPT } from "./inspector/quote-offer-screens";
 import { themeScreenClientScript } from "./inspector/spec/screens-theme";
@@ -184,10 +186,14 @@ const QUOTE_TABS_SCRIPT = `
 (function () {
   var editor = document.getElementById('lg-quote-editor'), nav = editor && editor.querySelector('.lg-qtabs');
   if (!nav || !window.MutationObserver) return;
-  var tabs = Array.prototype.slice.call(nav.querySelectorAll('.lg-qtab'));
+  var tabs = Array.prototype.slice.call(nav.querySelectorAll('.lg-qtab')), said = editor.querySelector('[data-insp-host-status]');
+  var shownTab = '';
   function sync() {
     var active = nav.querySelector('.lg-qtab.active');
     if (!active) return;
+    // A refused theme value is said on its own tab.
+    if (shownTab === 'themes' && active.getAttribute('data-tab') !== 'themes') window.__lgThemeRefusalGone();
+    shownTab = active.getAttribute('data-tab');
     var group = active.closest('[data-qrow]').getAttribute('data-qrow');
     tabs.forEach(function (tab) { tab.setAttribute('aria-selected', String(tab === active)); });
     Array.prototype.forEach.call(nav.querySelectorAll('.lg-qgroup'), function (tab) {
@@ -197,6 +203,8 @@ const QUOTE_TABS_SCRIPT = `
     Array.prototype.forEach.call(nav.querySelectorAll('.lg-qrow'), function (row) {
       row.hidden = row.getAttribute('data-qrow') !== group || row.querySelectorAll('.lg-qtab').length < 2;
     });
+    // What the tabs' own Save says stands only on the tab where it was pressed; elsewhere it is still read out.
+    if (said) said.toggleAttribute('data-elsewhere', said.hasAttribute('data-said-on') && said.getAttribute('data-said-on') !== active.getAttribute('data-tab'));
   }
   // The board's screen is put back into its panel right after the press (quote-offer-screens.ts), so its strip answers then.
   window.__lgBoardTab = function (name) {
@@ -213,25 +221,69 @@ const QUOTE_TABS_SCRIPT = `
     if (field && !field.disabled && field.getClientRects().length) { field.scrollIntoView({ block: 'nearest' }); field.focus(); return; }
     if (tries) window.setTimeout(function () { openField(name, tries - 1); }, 100);
   }
-  var menu = editor.querySelector('.lg-editor-head .builder-context'), checks = editor.querySelector('.lg-editor-head [data-checklist-show]');
-  menu.addEventListener('click', function (event) {
+  // Looked up at each press: a page may stand without one of them.
+  function top(selector) { return editor.querySelector('.lg-editor-head ' + selector); }
+  function theMenu() { return top('.builder-context'); }
+  function theChecks() { return top('[data-checklist-show]'); }
+  function openList() { return top('[data-checklist-body]:not([hidden])'); }
+  document.addEventListener('click', function (event) {
+    var menu = theMenu(), checks = theChecks();
+    if (!menu || !menu.contains(event.target)) return;
     var name = event.target.closest('[data-name-field]'), toChecks = event.target.closest('[data-top-checks]');
     if (!name && !toChecks) return;
     menu.open = false;
-    if (toChecks) checks.click();
+    if (toChecks) { if (checks) checks.click(); }
     else window.__lgBoardTab('Name').then(function () { openField(name.getAttribute('data-name-field'), 50); });
   });
-  // One thing at a time hangs under the bar.
+  // One thing at a time hangs under the bar. The list is closed here without a click: that one would close Preview again.
+  function closeList() {
+    openList().hidden = true;
+    if (theChecks()) theChecks().setAttribute('aria-expanded', 'false');
+  }
   document.addEventListener('click', function (event) {
-    var list = editor.querySelector('.lg-editor-head [data-checklist-body]');
-    if (list && !list.hidden && event.target.closest('#lg-preview-show,#lg-publish-goto,.lg-qgroup,.lg-qtab,[data-insp-tab-btn],.lg-editor-head .builder-context>summary')) checks.click();
+    if (openList() && !event.target.closest('.lg-editor-head .lg-build-checklist,[data-top-checks]')) closeList();
     if (event.target.closest('.lg-editor-head [data-checklist-hide]')) backToMenu();
+    // What the bar's Save stored is said once: the next press on a tab clears it, never a refusal, nor while a save runs.
+    var ok = document.getElementById('lg-quote-ok'), save = top('#lg-variant-save');
+    if (ok && event.isTrusted && !(save && save.disabled) && event.target.closest('.lg-qgroup,.lg-qtab,[data-insp-tab-btn]')) ok.hidden = true;
   });
   // On a phone the list was opened from the menu, so closing it leads back there.
-  function backToMenu() { if (!checks.getClientRects().length) menu.querySelector('summary').focus(); }
+  function backToMenu() {
+    var checks = theChecks(), menu = theMenu();
+    if (checks && checks.getClientRects().length) checks.focus();
+    else if (menu) menu.querySelector('summary').focus();
+  }
   document.addEventListener('keydown', function (event) {
-    if (event.key === 'Escape' && event.target.closest('.lg-editor-head .lg-build-checklist')) backToMenu();
+    if (event.key !== 'Escape') return;
+    var menu = theMenu();
+    if (openList()) { closeList(); backToMenu(); }
+    else if (event.target.closest('.lg-editor-head .lg-build-checklist')) backToMenu();
+    if (menu && menu.open) { menu.open = false; menu.querySelector('summary').focus(); }
   });
+  // A press in a drawing (a frame of its own) never reaches this page, but it is a press beside what is open.
+  if (window.addEventListener) window.addEventListener('blur', function () {
+    window.setTimeout(function () {
+      var at = document.activeElement, open = top('.builder-context[open]') || openList() || top('#lg-preview:not([hidden])');
+      if (open && at && at.tagName === 'IFRAME') at.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    }, 0);
+  });
+  // The dot behind the name: on exactly while leaving would ask. The page's one answer (funnel.ts, anythingUnsaved) serves both.
+  var unsaved = top('.studio-unsaved'), changed = false; // by hand, or stored by a Save of its own (Settings, Connectors, Pop-up rules, Flow), since the last press on Save
+  editor.addEventListener('change', function () { changed = true; });
+  document.addEventListener('lg:theme-autosaved', function () { changed = true; });
+  editor.addEventListener('click', function (event) { if (event.target.closest('#lg-variant-save')) changed = false; else if (event.target.closest('[data-funnel-settings-save],[data-l11-save],[data-l7-save],[data-l12-save]')) changed = true; }, true);
+  function paintUnsaved() {
+    if (!window.__lgUnsaved) return;
+    window.__lgPanelsSaid();
+    var clean = !window.__lgUnsaved(), error = document.getElementById('lg-quote-error');
+    // Taken back by hand after a refusal: what the refusal said is no longer so.
+    if (clean && changed && error && error.textContent.indexOf('Unsaved changes in ') === 0) error.hidden = true;
+    // 'Saved.' goes at the next change as well.
+    var ok = document.getElementById('lg-quote-ok');
+    if (!clean && ok && ok.textContent.indexOf('Saved.') === 0) ok.hidden = true;
+    unsaved.hidden = clean;
+  }
+  if (unsaved && window.setInterval) window.setInterval(paintUnsaved, 300);
   nav.addEventListener('click', function (event) {
     var group = event.target.closest('.lg-qgroup');
     if (!group) return;
@@ -241,6 +293,7 @@ const QUOTE_TABS_SCRIPT = `
   });
   var observer = new MutationObserver(sync);
   tabs.forEach(function (tab) { observer.observe(tab, { attributes: true, attributeFilter: ['class'] }); });
+  if (said) observer.observe(said, { attributes: true, attributeFilter: ['data-said-on'] });
   sync();
 })();`;
 const QUOTE_RULES_SCRIPT_V2 = builderQuoteRulesScript(QUOTE_RULES_SCRIPT);
@@ -988,6 +1041,7 @@ function quoteEditorHtml(
   const head = inspectorV2 ? `<div class="lg-editor-head">
     <a class="lg-top-back" href="/admin/leadgen/quotes" aria-label="Back to Funnels">‹<span> Funnels</span></a>
     ${title}
+    <span class="studio-unsaved" role="status" title="Unsaved changes" hidden>Unsaved changes</span>
     ${statusBadge(q.status)}
     <details class="builder-menu builder-context">
       <summary title="Settings" aria-label="Settings">⋯</summary>
@@ -1093,7 +1147,7 @@ function quoteEditorHtml(
       : (hasPublishControls ? PUBLISH_EDITOR_SCRIPT : QUOTE_EDITOR_SCRIPT)) + RULES_BUILDER_SCRIPT + (inspectorV2 ? QUOTE_RULES_SCRIPT_V2 : QUOTE_RULES_SCRIPT) + SITE_BRANDING_SCRIPT + dynamicTabs.scripts + checklist.script
       // A funnel whose theme is only a saved-theme assignment edits that saved theme; else its own inline theme.
       + (inspectorV2 ? "\n;\n" + themeScreenClientScript(savedThemeOnly(theme?.theme) ? "theme" : "funnel-theme")
-        + "\n;\n" + QUOTE_SETTINGS_TITLE_SCRIPT + "\n;\n" + QUOTE_TABS_SCRIPT + "\n;\n" + studioRecordsScript() + "\n;\n" + QUOTE_OFFER_SCREENS_SCRIPT + "\n;\n" + screenHostScript(false) : ""),
+        + "\n;\n" + QUOTE_SETTINGS_TITLE_SCRIPT + "\n;\n" + QUOTE_TABS_SCRIPT + "\n;\n" + PICK_SCRIPT + "\n;\n" + studioRecordsScript() + "\n;\n" + QUOTE_OFFER_SCREENS_SCRIPT + "\n;\n" + screenHostScript(false) + "\n;\n" + flowEditorScript : ""),
   };
   return inspectorV2 ? leadgenStandalonePageShell(page) : leadgenPageShell(page);
 }

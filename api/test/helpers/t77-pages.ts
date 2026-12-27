@@ -5,6 +5,7 @@ import { saveSection } from "./dyn-look-section-save";
 import { operator } from "./t37-operator";
 import type { startSales, Store } from "./t56-sales";
 import { addSite } from "./x06-a2-sqlite";
+import { openPlace } from "./quote-tabs";
 
 type Sales = Awaited<ReturnType<typeof startSales>>;
 const receiver = "https://partner-two.example/lead";
@@ -117,7 +118,7 @@ export async function leadEditor(sales: Sales) {
     }
     async function auction(value: number | null) {
       await op.board(q.public_id, f.public_id);
-      await op.tab("Funnel settings");
+      await op.tab("Settings");
       const pick = page.locator("#lg-auction-id:visible");
       const wanted = String(value ?? "");
       if (await pick.inputValue() !== wanted) {
@@ -182,7 +183,7 @@ export async function leadEditor(sales: Sales) {
     }
     async function publish(on: boolean) {
       await op.board(q.public_id, f.public_id);
-      await page.locator("[data-tab=activation]").click();
+      await openPlace(page, "activation");
       await op.settle();
       if (on) {
         const address = await show(page, page.locator('[data-site-slug][aria-label="Address for Club"]'));
@@ -218,10 +219,10 @@ async function shopConnection(store: Store) {
   try {
     const op = operator(p, store.editor);
     await p.goto(store.editUrl + "#tab=dyn-connectors");
-    await p.locator('[data-tab="dyn-connectors"]:visible').first().click();
+    await openPlace(p, "dyn-connectors");
     await p.locator("[data-l11-add]:visible").click();
     await p.locator('[data-l11-choice="facebook_server"]:visible').click();
-    const form = p.locator("dialog[data-l11-editor]");
+    const form = p.locator("[data-l11-editor]");
     await form.locator('[name="name"]').fill("Shop");
     await form.locator('[name="pixel_id"]').fill(pixel);
     for (const name of ["browser", "server"]) await form.locator('[name="' + name + '"]').check();
@@ -229,6 +230,7 @@ async function shopConnection(store: Store) {
     await op.sends(() => form.getByRole("button", { name: "Save key", exact: true }).first().click(), /\/capi_token$/);
     await form.locator("[data-l11-done]").click();
     await form.waitFor({ state: "hidden" });
+    await p.locator("[data-insp-screen=scr-event-plan]:visible").click();
     await p.locator('[data-l11-moment="purchase"] [aria-label^="Add cell for Purchase and Shop"]').click();
     const cell = p.locator("dialog[data-l11-cell]");
     await cell.locator('[name="event"]').fill("Purchase");

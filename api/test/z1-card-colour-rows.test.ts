@@ -46,7 +46,7 @@ it("draws each catalogue row once: the group's own Strength and Text colour copi
   const { row, shown, captions } = open({ colour: "success", strength: "solid" });
   expect(captions("Card colour")).toBe(1);
   expect(captions("Strength")).toBe(1);
-  expect(captions("Text colour on the card")).toBe(1);
+  expect(captions("Card text colour")).toBe(1);
   expect(shown(row("strength"))).toBe(true);
   expect(shown(row("text-colour-on-the-card"))).toBe(true);
   expect(row("strength").querySelector('[data-insp-option="Solid"]')!.getAttribute("aria-pressed")).toBe("true");
