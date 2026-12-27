@@ -57,19 +57,19 @@ describe("T40.1", () => {
     const inGrid = await reads(page, EMPTY); say("1.3 cell", inGrid);
     expect(inGrid.some((s) => /pin/.test(s))).toBe(true);
     await openCell();
-    const inField = await reads(page, EMPTY, "dialog[open]"); say("1.3 field", inField);
+    const inField = await reads(page, EMPTY, "[data-l11-cell][open]"); say("1.3 field", inField);
     expect(inField.length).toBeGreaterThan(0);
   }, T);
 
   it("row 4: renamed to code, the hidden answer is refused and a reload brings pin back", async () => {
     const q = await t.funnel(); withOld(q); const before = await t.stored(q);
     await t.connectors(page, q); await plan(page); await openCell();
-    await page.locator("dialog[open] [name=field_name]").fill("code"); await applyCell(page); await save(page);
+    await page.locator("[data-l11-cell][open] [name=field_name]").fill("code"); await applyCell(page); await save(page);
     const seen = await reads(page, /hidden/i); say("1.4", seen);
     expect(seen.some((s) => /code/.test(s) && /hidden-typing answer can only/i.test(s))).toBe(true);
     expect(await t.stored(q)).toEqual(before);
     await t.connectors(page, q); await plan(page); await openCell();
-    expect(await page.locator("dialog[open] [name=field_name]").inputValue()).toBe("pin");
+    expect(await page.locator("[data-l11-cell][open] [name=field_name]").inputValue()).toBe("pin");
   }, T);
 
   it("row 5: Rose alone renamed to Lily is saved, both warnings remain", async () => {

@@ -808,6 +808,7 @@ export const inspectorLayoutScript = `(function () {
       var id = entry.getAttribute('data-insp-entry');
       var studio = entry.closest('[data-builder-studio]') && (id.indexOf('part-') === 0 || id === 'section-settings');
       if (studio) studioRows(entry);
+      if (id === 'scr-event-plan') entry.querySelectorAll('[data-l11-cell] select:not([multiple])').forEach(listBar);
       var toggle = entry.querySelector('[data-insp-control="' + id + countUp + '"] input[type="checkbox"]');
       if (toggle) itsRows.forEach(function (key) {
         var row = entry.querySelector('[data-insp-control="' + id + '/animation/' + key + '"]');
