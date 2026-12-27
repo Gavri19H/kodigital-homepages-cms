@@ -286,8 +286,24 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
   // Timing and Style have separate destinations, but share the draft and history.
   let timingRole = "", timingId = "", desktop = false;
   const inherited = new Map<string, Record<string, any>>();
-  function timingElement(node: any) {
+  // The element that IS the part (its box carries the part's id): a look's start and wait play there alone (l5/client/motion.ts partHost).
+  // Every other part keeps them in its own motion setting. A new kind of part does too, until it is named here.
+  const outer: Record<string, string> = {
+    "part-headline": "headline", "part-subheadline": "sub_line", "part-legal": "legal_text", "part-picture": "picture",
+    "part-beforeafter": "picture", "part-divider": "divider", "part-card": "info_card", "part-group": "group_box",
+    "part-question-group": "group_box", "part-choice": "answer_list", "part-picture-answers": "answer_list",
+    "part-multi-select": "answer_list", "part-yes-no": "answer_list", "part-dropdown": "input", "part-number": "input",
+    "part-date": "input", "part-email": "input", "part-phone": "input", "part-zip": "input", "part-free-text": "input", "part-button": "button",
+  };
+  function timingElement(node: any): string | undefined {
     const entry = entryOf(types, node) || "";
+    if (entry === "part-text") {
+      const role = drawn[entry]!.kinds[node.props?.role || "heading"] || drawn[entry]!.role;
+      return role === "helper_text" ? undefined : role;
+    }
+    // A gap has no line, and a dropdown with a search box stands inside a box of its own.
+    if (node.type === "Spacer" && node.props?.variant !== "line" || node.type === "SearchableDropdownQuestion" && entry === "part-dropdown") return;
+    if (!["part-car", "part-contact", "part-sticky"].includes(entry)) return outer[entry];
     return timingId === node.question_id && timingRole || drawn[entry]?.kinds[node.props?.role || "heading"]
       || roles[entry]?.find(r => !["slot", "field_label", "error_text", "pinned_bar", "chart_label"].includes(r.role))?.role;
   }
@@ -297,8 +313,14 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     return resolvedMotion(node, role, values, desktop, pending);
   };
   function resolvedMotion(node: any, role: string | undefined, values: any, wide: boolean, pending?: Record<string, unknown>) {
-    const old = node.props?.dyn?.motion;
+    let old = node.props?.dyn?.motion;
     if (!role) return old;
+    // The editor shows a look's wait in the part's older field too (look/write-through.ts). That copy is no wait of its own.
+    const shown = node.look?.[role]?.["motion.in.delay_ms"];
+    if (shown != null && old?.delay_s != null && Math.round(old.delay_s * 1000) === shown) {
+      const { delay_s: _copy, ...rest } = old;
+      old = rest;
+    }
     const grey = inherited.get(node.question_id + ":" + role);
     const read = (key: string) => (pending && Object.hasOwn(pending, key) ? pending[key] : values?.[key]) ?? grey?.[key];
     const atWidth = (key: string) => (wide ? read(key + "@desktop") : undefined) ?? read(key);
@@ -405,11 +427,29 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       const edit = (key: string, value: unknown) => {
         if (loaded) change(at, key, value);
       };
+      // What would hold anyway isn't stored: With screen and 0 leave nothing behind, so the part is as it was before the first choice.
+      const store = (starts: string, wait: number) => {
+        const waiting = pending()?.edits, ms = Math.round(wait * 1000);
+        const plain = { ...node, props: { ...node.props, dyn: { ...node.props?.dyn,
+          motion: { ...node.props?.dyn?.motion, delay_s: undefined } } } };
+        const holds = (value: string | null, time: number | null) => {
+          const edits = { ...waiting, [start]: value, [delay]: time };
+          // Taking the wait back can clear the older field with it, so it has to be right without that field too.
+          return (time === null ? [node, plain] : [node]).every(part => {
+            const got = resolvedMotion(part, role, values, desktop, edits);
+            return (got?.start ?? "show") === starts && (got?.delay_s ?? 0) === wait;
+          });
+        };
+        const [value, time] = ([[null, null], [starts, null], [null, ms]] as const).find(([a, b]) => holds(a, b)) ?? [starts, ms];
+        for (const [key, next] of [[start, value], [delay, time]] as const) {
+          const now = waiting && Object.hasOwn(waiting, key) ? waiting[key] : values[key];
+          if ((now ?? null) !== next) edit(key, next);
+        }
+      };
       inspector.partTiming(draft, host, () => {
         if (!loaded) return;
         const next = draft.props?.dyn?.motion;
-        if ((next?.start ?? "show") !== motion.start) edit(start, next?.start ?? "show");
-        if ((next?.delay_s ?? 0) !== motion.delay_s) edit(delay, Math.round((next?.delay_s ?? 0) * 1000));
+        store(next?.start ?? "show", next?.delay_s ?? 0);
         // The next change can arrive before focus leaves this editor.
         motion.start = next?.start ?? "show";
         motion.delay_s = next?.delay_s ?? 0;
@@ -456,7 +496,12 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
         const reset = add(heading, "button", "Reset");
         reset.type = "button";
         reset.setAttribute("data-look-reset", "");
-        reset.addEventListener("click", () => { edit(key, null); if (host.isConnected) drawTiming(); });
+        reset.addEventListener("click", () => {
+          // At time is its start and its seconds: one without the other would say the same again.
+          if (!index && motion.start === "delay" && values[delay] != null) edit(delay, null);
+          edit(key, null);
+          if (host.isConnected) drawTiming();
+        });
       }
       inspector.renderTimingErrors();
       if (!loaded) {
@@ -605,6 +650,13 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       timingId = qid;
       timingRole = role;
       remember(qid, role, data);
+      // The line to Timing also knows what the theme gives the element that starts, when Style opens on another one.
+      const starts = timingElement(partOf(qid).node);
+      if (starts && starts !== role && !inherited.has(qid + ":" + starts)) {
+        void plan(qid, partType, funnelId, starts).then(own => {
+          if (own.model && !inherited.has(qid + ":" + starts)) { remember(qid, starts, own); inspector.refreshMotion?.(); }
+        }).catch(() => {});
+      }
       if (!root.ownerDocument.querySelector?.("[data-part-start]")) desktop = false;
       inspector.refreshMotion?.();
       const model: LookPanelRole = models[role] = data.model;
