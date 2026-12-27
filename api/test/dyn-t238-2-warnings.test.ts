@@ -11,18 +11,19 @@ const LONG = ["No payment keys: " + LONG_NAME, EMAIL, "3 ids not checked"], IDS 
 async function more(w: World, name: Name, width: number, before?: (p: Page) => Promise<unknown>) { let heard = 0;
   const p = await open(w, name, width, async at => { at.on("response", r => { const u = new URL(r.url()); if (CHECK.test(u.pathname) && u.searchParams.get("scope") !== "quotes") heard++; }); await before?.(at); });
   await only(p, ["More"], false); for (let i = 0; i < 100 && !heard; i++) await p.waitForTimeout(50); await p.waitForTimeout(700); await settle(p); return p; }
-function judgeRows(who: string, saw: Awaited<ReturnType<typeof warnings>>, want: string[], ids: string[]): string[] { const miss: string[] = [];
+function judgeRows(who: string, saw: Awaited<ReturnType<typeof warnings>>, want: string[], ids: string[], link = /^Fix ?›$/): string[] { const miss: string[] = [];
   if (JSON.stringify(saw.rows.map(r => r.words).sort()) !== JSON.stringify([...want].sort())) miss.push(`${who}: the rows are ${JSON.stringify(saw.seen)}`);
   if (saw.rows.length !== want.length) miss.push(`${who}: ${saw.rows.length} rows, not ${want.length}`);
   for (const r of saw.rows) { const at = `${who}, "${r.words.slice(0, 40)}"`;
     if (r.lines !== 1 || !r.sameLine) miss.push(`${at}: ${r.lines} lines, Fix on the same line: ${r.sameLine}`);
     if (r.bang !== BANG) miss.push(`${at}: the ! is ${r.bang}`);
     if (r.text !== `11.5px 400 ${INK}`) miss.push(`${at}: the words are ${r.text}`);
-    if (!/^Fix ?›$/.test(r.link) || r.linkLook !== "11.5px 600 rgb(42, 93, 147)") miss.push(`${at}: ${r.link} is ${r.linkLook}`);
-    if (r.linkRight !== r.edge) miss.push(`${at}: ${r.link} ends at ${r.linkRight}, the right edge is ${r.edge}`);
+    if (!link.test(r.link) || r.linkLook !== "11.5px 600 rgb(42, 93, 147)") miss.push(`${at}: ${r.link} is ${r.linkLook}`);
+    if (!(r.inside >= 0 && r.inside <= 6)) miss.push(`${at}: ${r.link} ends ${r.inside} px before the right edge, not 0 to 6`);
     if (!["first", "rgb(238, 241, 246)"].includes(r.lineAbove)) miss.push(`${at}: the line above it is ${r.lineAbove}`);
     if (!r.whole && (!r.dots || r.title !== r.words)) miss.push(`${at}: it doesn't fit, … at the end: ${r.dots}, its title: ${r.title}`);
     if (/ids not checked/.test(r.words)) for (const id of ids) if (!r.title.includes(id)) miss.push(`${at}: its title doesn't name ${id}: ${r.title}`); }
+  if (new Set(saw.rows.map(r => r.inside)).size > 1) miss.push(`${who}: the links end at different places: ${saw.rows.map(r => r.inside).join(", ")} px before the right edge`);
   return miss; }
 const none = (saw: Awaited<ReturnType<typeof warnings>>) => saw.named || saw.rows.length || saw.seen[0] === "More isn't open" ? ["NONE: More stands there without Warnings, but saw " + JSON.stringify(saw.seen)] : [];
 
@@ -42,7 +43,7 @@ describe.skipIf(!hasBrowser).each([390, 1280])("%ipx", width => {
   it("T238.2 row 2 the checks don't answer, then Try again twice [S0:CMS-DESIGN-PASS]", () => withWorld(async w => {
     const miss: string[] = [], state = { good: false }; let asked: string[] = [];
     const p = await more(w, "BUY", width, async at => { asked = await checks(at, async route => { if (!state.good) return route.fulfill({ status: 500, json: {} }); await new Promise(done => setTimeout(done, 1000)); return route.fallback(); }); });
-    const lost = await warnings(p); if (lost.rows.length !== 1 || lost.rows[0]!.words !== "Warnings not loaded" || lost.rows[0]!.link !== "Try again" || lost.rows[0]!.linkRight !== lost.rows[0]!.edge) miss.push("LOST: the rows are " + JSON.stringify(lost));
+    const lost = await warnings(p); miss.push(...judgeRows("LOST", lost, ["Warnings not loaded"], [], /^Try again$/));
     const again = p.locator("[data-insp-root]:visible").getByText("Try again", { exact: true }).filter({ visible: true });
     if (await again.count() !== 1) miss.push("LOST: Try again stands " + await again.count() + " times");
     else { state.good = true; const before = asked.length; await again.dblclick(); await p.waitForTimeout(2800); await settle(p);

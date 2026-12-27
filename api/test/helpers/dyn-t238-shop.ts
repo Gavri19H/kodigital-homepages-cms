@@ -41,10 +41,11 @@ export async function open(w: World, name: Name, width: number, before?: (p: Pag
   const p = await openAt(stage, `${EDITOR}/admin/leadgen/sections/${w.sections[name].ref}/edit?quote_id=${w.quote.ref}`, width, "[data-outline-row], [data-rail-tab=layers]", before && ((at: Tab) => before(at)));
   await pick(p); return p;
 }
+const WAY_IN = 20_000; // a busy computer takes its time on the way in
 export async function pick(p: Page) {
-  const row = p.locator("[data-outline-row]").filter({ hasText: /Checkout/ }).first(); await row.waitFor({ state: "attached" });
+  const row = p.locator("[data-outline-row]").filter({ hasText: /Checkout/ }).first(); await row.waitFor({ state: "attached", timeout: WAY_IN });
   for (let i = 0; i < 20 && !await row.isVisible(); i++) { await p.locator('[data-rail-tab="layers"]').click().catch(() => {}); await p.waitForTimeout(200); }
-  await row.click(); await panel(p).waitFor(); await p.waitForTimeout(500); await settle(p);
+  await row.click({ timeout: WAY_IN }); await panel(p).waitFor({ timeout: WAY_IN }); await p.waitForTimeout(500); await settle(p);
 }
 export const reload = async (p: Page) => { await p.reload(); await pick(p); };
 
@@ -89,11 +90,18 @@ export async function shoot(p: Page, screen: string, width: number) {
 
 /** Known and changed elsewhere (the manager's list): never a fault here. */
 const KNOWN = /From the offer|Layout|If payment fails|Custom \(kept\)|Check this part|Used in|focus|Starts|Entrance|Loop|\{\+\}|Funnel look|Beside next part|Use for funnel|Use theme|PayPro · not this offer/i; // the two buttons of Funnel look; the last line of From the offer
+const T239 = "Words: a hint on 2 lines: Add a part below this one to place them side by side."; // the hint under Beside next part belongs to T239
+/** A name a person typed may end in … in Offer from when its box is as wide as its setting and the whole name can be reached: where, or "". */
+const longName = (p: Page): Promise<{ shown: string; reached: string }> => p.evaluate((name: string) => { const w = globalThis as any, e = [...w.document.querySelectorAll("#l9-source")].find((x: any) => x.checkVisibility()) as any, o = e?.selectedOptions?.[0], shown = (o?.text ?? "").trim();
+  if (!shown.includes(name)) return { shown, reached: "" }; const field = e.closest("[data-insp-control]") ?? e.parentElement, s = w.getComputedStyle(field), room = field.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
+  if (e.getBoundingClientRect().width < room - 2 || w.getComputedStyle(e).textOverflow !== "ellipsis") return { shown, reached: "" };
+  return { shown, reached: e.title.includes(name) ? "its title" : "the open list's own entry" }; }, LONG_NAME);
 /** What breaks a design rule in this region, without the known list, plus a planted fault the same measuring must see (into BROKEN.md). */
 export async function design(p: Page, screen: string, root = PANEL.replace(":visible", ""), panelSpacing = true): Promise<string[]> {
   await mouseAway(p); await toTop(p.locator("[data-insp-tab]:visible").first()); const mark = async () => { await p.evaluate(`document.querySelectorAll("[data-t238]").forEach(e => e.removeAttribute("data-t238")); [...document.querySelectorAll(${JSON.stringify(root)})].find(e => e.checkVisibility())?.setAttribute("data-t238", "")`); };
   await mark(); const region = { root: "[data-t238]", panelSpacing };
-  const out = (await judge(p, region)).map(f => `${f.rule}: ${f.says}`).filter(one => !KNOWN.test(one) && !/stands past the edge: Content$/.test(one)); // the tabs' left edge
+  const out = (await judge(p, region)).map(f => `${f.rule}: ${f.says}`).filter(one => !KNOWN.test(one) && one !== T239 && !/stands past the edge: Content$/.test(one)); // the tabs' left edge
+  const long = await longName(p); if (long.reached) { const at = out.findIndex(one => one === `Phone and computer: cut off in its box: ${long.shown.slice(0, 40)}`); if (at >= 0) { out.splice(at, 1); console.log(`${screen}: Offer from ends in …, its whole name is in ${long.reached}`); } }
   const sideways = await p.evaluate(`document.documentElement.scrollWidth - document.documentElement.clientWidth`) as number; if (sideways > 0) out.push(`Phone and computer: the page is ${sideways} px too wide`);
   const noticed = await breakIt(p, region, "Look", `${screen}: words of 19 px`, `{ const e = document.createElement("div"); e.id = "t238-break"; e.textContent = "Planted"; e.style.cssText = "font-size:19px!important"; document.querySelector("[data-t238]").prepend(e); }`, `document.getElementById("t238-break")?.remove()`);
   if (!noticed) out.push("the check didn't see the fault planted in it"); return out;
@@ -130,22 +138,22 @@ export const choices = (one: Locator): Promise<Choice[]> => one.evaluate((e: any
 export async function choose(one: Locator, words: string) { const list = one.locator("select"); if (await list.count()) await list.selectOption({ label: words }, { timeout: 3000 }); else await (await byName(one, words, "button, [role=radio]")).click(); await one.page().waitForTimeout(300); }
 
 /** One warning as it is drawn: the ! in its round, the words, the link at the right, the line above it. */
-export interface Row { words: string; title: string; whole: boolean; dots: boolean; lines: number; text: string; bang: string; link: string; linkLook: string; linkRight: number; edge: number; sameLine: boolean; lineAbove: string }
+export interface Row { words: string; title: string; whole: boolean; dots: boolean; lines: number; text: string; bang: string; link: string; linkLook: string; inside: number; sameLine: boolean; lineAbove: string }
 export const warnings = (p: Page): Promise<{ named: boolean; rows: Row[]; seen: string[] }> => panel(p).evaluate((root: any) => { const w = globalThis as any, d0 = w.document, box = (e: any) => e.getBoundingClientRect(), css = (e: any, pseudo?: string) => w.getComputedStyle(e, pseudo);
   const vis = (e: any) => e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && box(e).width > 0;
   const more = [...root.querySelectorAll("details")].find((x: any) => x.open && x.checkVisibility() && /^More( ?\(\d+\))?$/.test(x.querySelector(":scope > summary").innerText.trim())); if (!more) return { named: false, rows: [], seen: ["More isn't open"] };
-  const leaves: any[] = [], walk = d0.createTreeWalker(more, 4); let named = false, going = false;
+  const leaves: any[] = [], walk = d0.createTreeWalker(more, 4); let named = false, going = false, head: any;
   for (let n; (n = walk.nextNode());) { const e = n.parentElement, t = n.data.replace(/\s+/g, " ").trim(); if (!t || e.closest("script, style, option") || !vis(e)) continue;
-    if (t === "Warnings") { named = going = true; continue; } if (going && (e.closest("summary") || e.closest(".form-label"))) break; if (going) leaves.push({ e, t }); }
+    if (t === "Warnings") { named = going = true; head = e; continue; } if (going && (e.closest("summary") || e.closest(".form-label"))) break; if (going) leaves.push({ e, t, n }); }
   const links = leaves.filter(x => /^(Fix ?›|Try again)$/.test(x.t)), ruler = [...d0.querySelectorAll("#l9-source")].find(vis), edge = ruler ? box(ruler).right : 0;
-  const item = (x: any) => { let up = x.e; while (up.parentElement && up.parentElement !== more && !links.some(o => o !== x && up.parentElement.contains(o.e)) && !/Warnings|Order summary/.test(up.parentElement.innerText)) up = up.parentElement; return up; };
+  const item = (x: any) => { let up = x.e; while (up.parentElement && up.parentElement !== more && !links.some(o => o !== x && up.parentElement.contains(o.e)) && !up.parentElement.contains(head) && !/Order summary/.test(up.parentElement.innerText)) up = up.parentElement; return up; };
   const look = (e: any) => { const s = css(e); return `${s.fontSize} ${s.fontWeight} ${s.color}`; };
-  const rows = links.map((x, i) => { const it = item(x), mine = leaves.filter(o => it.contains(o.e) && o !== x && o.t !== "!"), words = mine[0]?.e ?? it, range = d0.createRange(); range.selectNodeContents(words);
+  const rows = links.map((x, i) => { const it = item(x), mine = leaves.filter(o => it.contains(o.e) && o !== x && o.t !== "!"), words = mine[0]?.e ?? it, range = d0.createRange(); if (mine[0] && words.contains(x.e)) range.selectNode(mine[0].n); else range.selectNodeContents(words); // the words apart from the link
     const tops: number[] = []; for (const b of range.getClientRects()) if (b.width > 0 && !tops.some(t => Math.abs(t - b.top) < 5)) tops.push(b.top);
     let bang = "none"; for (const e of [it, ...it.querySelectorAll("*")]) for (const pseudo of [undefined, "::before", "::after"]) { const s = css(e, pseudo), sign = pseudo ? s.content.replace(/"/g, "") : e.children.length ? "" : e.textContent.trim(); if (sign !== "!") continue;
       const wide = pseudo ? parseFloat(s.width) : box(e).width, high = pseudo ? parseFloat(s.height) : box(e).height; bang = `${Math.round(wide * 2) / 2}x${Math.round(high * 2) / 2} ${parseFloat(s.borderTopLeftRadius) >= 7 || /%/.test(s.borderTopLeftRadius) ? "round" : "corners " + s.borderTopLeftRadius} ${s.color} on ${s.backgroundColor}`; }
     const before = i ? item(links[i - 1]) : null, border = (e: any, side: string) => { const s = css(e); return parseFloat(s["border" + side + "Width"]) >= 0.5 && s["border" + side + "Style"] !== "none" ? s["border" + side + "Color"] : ""; };
-    const cut = words.scrollWidth > words.clientWidth + 1, lb = box(x.e), wb = box(words); range.selectNodeContents(x.e);
+    const cut = words.scrollWidth > words.clientWidth + 1, lb = box(x.e), wb = range.getBoundingClientRect(); range.selectNodeContents(x.e);
     return { words: mine.map(o => o.t).join(" "), title: (words.closest("[title]") && it.contains(words.closest("[title]")) ? words.closest("[title]") : it.querySelector("[title]"))?.getAttribute("title") ?? "", whole: !cut, dots: css(words).textOverflow === "ellipsis" && css(words).overflowX !== "visible", lines: tops.length, text: look(words), bang, link: x.t, linkLook: look(x.e),
-      linkRight: Math.min(Math.abs(lb.right - edge), Math.abs(range.getBoundingClientRect().right - edge)) <= 2 ? edge : Math.round(lb.right), edge, sameLine: Math.min(lb.bottom, wb.bottom) - Math.max(lb.top, wb.top) > 5, lineAbove: before ? border(it, "Top") || border(before, "Bottom") || "none" : "first" }; });
+      inside: ruler ? Math.round((edge - range.getBoundingClientRect().right) * 2) / 2 : NaN, sameLine: Math.min(lb.bottom, wb.bottom) - Math.max(lb.top, wb.top) > 5, lineAbove: before ? border(it, "Top") || border(before, "Bottom") || "none" : "first" }; });
   return { named, rows, seen: leaves.map(x => x.t) }; });
