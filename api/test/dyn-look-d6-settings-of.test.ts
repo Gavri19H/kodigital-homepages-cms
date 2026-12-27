@@ -24,7 +24,8 @@ it.each(["quote_funnel", "main"])("names the menu after the funnel, activity %s"
   const document = await open(activity);
   const menu = document.querySelector(".lg-editor-head .builder-context")!;
   expect(menu.querySelector("[data-quote-settings-title]")!.textContent).toBe("Settings of Car & home");
-  expect(menu.querySelector("summary")!.textContent).toMatch(/^Settings · /);
+  expect(menu.querySelector("summary")!.textContent).toBe("⋯");
+  expect(menu.querySelector("summary")!.getAttribute("aria-label")).toBe("Settings");
 });
 
 it("follows a rename", async () => {

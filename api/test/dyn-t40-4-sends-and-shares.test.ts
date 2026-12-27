@@ -1,7 +1,7 @@
 // T40.4: a connection's last sends, the moments nobody listens to, and shares that split visitors and stick. Written from
 // the page alone, before any product code of it was read. visitor00/01/02 fall into 145, 7418 and 3259 of 10,000 (SETUP).
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { cell, edit, post, POST, reads, say, split, startT40, type Page, type Quote } from "./helpers/dyn-t40-kit";
+import { plan, unfold, cell, edit, post, POST, reads, say, split, startT40, type Page, type Quote } from "./helpers/dyn-t40-kit";
 
 const T = 120_000, LONG = "event_with_a_name_of_exactly_sixty_letters_".padEnd(60, "x"), HEADS = ["Time (UTC)", "Moment", "Event", "Answer", "Reason", "Test"];
 let t: Awaited<ReturnType<typeof startT40>>, page: Page, q: Quote, s: Awaited<ReturnType<typeof split>>;
@@ -13,10 +13,10 @@ beforeAll(async () => {
 }, T);
 afterAll(async () => { await t?.close(); }, 30_000);
 beforeEach(async () => { await page?.context().close().catch(() => {}); page = await t.operator(); });
-const open = async () => { await t.connectors(page, q); await edit(page, "Post"); await page.waitForTimeout(700); };
+const open = async () => { await t.connectors(page, q); await edit(page, "Post"); await unfold(page, "Test"); await page.waitForTimeout(700); };
 /** The rows of the sends table: cell text, or, on a phone, with the label that is drawn before it. */
 const sends = () => page.evaluate(() => {
-  const d = (globalThis as any).document, w = globalThis as any, table = [...d.querySelectorAll("table")].find((x: any) => /Last 50 sends/.test(x.textContent) && x.checkVisibility());
+  const d = (globalThis as any).document, w = globalThis as any, table = [...d.querySelectorAll("[data-l11-send-log]")].filter((x: any) => /Last 50 sends/.test(x.innerText)).map((x: any) => x.querySelector("table")).find((x: any) => x?.checkVisibility());
   if (!table) return null;
   const heads = [...table.querySelectorAll("thead th")].filter((x: any) => x.checkVisibility() && x.getBoundingClientRect().width > 2 && x.getBoundingClientRect().height > 2).map((x: any) => x.textContent.trim());
   const rows = [...table.querySelectorAll("tbody tr")].map((r: any) => [...r.children].map((c: any) => { const b = c.getBoundingClientRect(), before = w.getComputedStyle(c, "::before").content; return { label: /^"/.test(before) ? before.slice(1, -1) : "", text: c.innerText.replace(/\s+/g, " ").trim(), shown: c.checkVisibility() && b.width > 1, left: b.left, right: b.right, fits: c.scrollWidth <= c.clientWidth + 1 }; }));
@@ -33,9 +33,9 @@ describe("T40.4", () => {
 
   it("row 2: all moments but Screen seen are listed as not wired", async () => {
     await open(); const sum = page.locator("summary:visible", { hasText: /not wired/ }); const head = await sum.innerText(); await sum.click(); await page.waitForTimeout(300);
-    const list = (await sum.locator("xpath=..").innerText()).split("\n").map((x) => x.trim()).filter((x) => x && x !== head.trim()); await page.locator("[data-l11-cancel]:visible").first().click();
+    const list = (await sum.locator("xpath=..").innerText()).split("\n").map((x) => x.trim()).filter((x) => x && x !== head.trim()); await page.locator("[data-l11-cancel]:visible").first().click(); await plan(page);
     const grid = (await page.locator('[aria-label^="Add cell for "][aria-label$=" and Post"]').evaluateAll((e) => e.map((x: any) => x.ariaLabel.slice(13, -9)))) as string[]; say("4.2", { head, list });
-    expect(list).toContain("Checkout opened · not wired"); expect(list.filter((x) => /^Screen seen/.test(x))).toEqual([]); expect(list.filter((x) => /^Quote started/.test(x)), "Quote started").toHaveLength(1); expect(list.filter((x) => /^Funnel started/.test(x)), "Funnel started").toEqual([]);
+    expect(list).toContain("Checkout opened"); expect(list.filter((x) => /^Screen seen/.test(x))).toEqual([]); expect(list.filter((x) => /^Quote started/.test(x)), "Quote started").toHaveLength(1); expect(list.filter((x) => /^Funnel started/.test(x)), "Funnel started").toEqual([]);
     expect(list.length).toBe(grid.length - 1);
   }, T);
 
@@ -84,6 +84,6 @@ describe("T40.4", () => {
 
   it("row 9: when the sends can't be loaded Post says so and the moments remain", async () => {
     await page.route(/\/sends(\?|$)/, (r) => r.fulfill({ status: 503, contentType: "application/json", body: "{}" })); await open(); const words = await reads(page, /could not load|sends/i), left = await reads(page, /not wired/); say("4.9", { words, left });
-    expect(words.join(" ")).toContain("Could not load the sends."); expect(left.length).toBeGreaterThan(0);
+    expect(words.join(" ")).toContain("Could not load. Retry."); expect(left.length).toBeGreaterThan(0);
   }, T);
 });

@@ -1,3 +1,5 @@
+import { studioControl } from "./helpers/part-style";
+import { waitForSectionSaved } from "./helpers/dyn-look-section-save";
 import { existsSync, readFileSync } from "node:fs";
 import { chromium, type Browser, type Frame, type Page } from "playwright";
 import { browserArgs } from "./helpers/browser-args";
@@ -67,7 +69,7 @@ beforeAll(async () => {
       exports: { PublicPage: { purgeTags: async () => ({ success: true, errors: [] }) } },
     });
     await Promise.all(background);
-    await request.fulfill({ status: response.status, contentType: response.headers.get("content-type") ?? "text/plain",
+    await request.fulfill({ status: response.status, headers: Object.fromEntries(response.headers.entries()),
       body: Buffer.from(await response.arrayBuffer()) });
   });
 }, 15000);
@@ -92,21 +94,18 @@ async function open(node: Data, entry: string) {
   const number = (name: string) => field(name).locator('input[type="number"]');
   const set = async (name: string, value: number | "") => {
     expect(await number(name).count(), name).toBe(1);
-    await number(name).fill(String(value));
-    await number(name).blur();
+    await studioControl(number(name)).fill(String(value));
   };
-  const choose = (name: string, label: string) => field(name).locator('[data-insp-option="' + label + '"]').click();
+  const choose = (name: string, label: string) => studioControl(field(name)).pick(label);
   const colour = async (name: string, hex: string) => {
     const row = field(name);
     expect(await row.count(), name).toBe(1);
-    await row.locator("[data-insp-own] summary").click();
-    await row.locator("[data-insp-hex]").fill(hex);
-    await row.locator("[data-insp-hex]").blur();
+    await studioControl(row.locator("[data-insp-hex]")).fill(hex);
   };
   async function save() {
     writes.length = 0;
     const [result] = await Promise.all([
-      editor.waitForResponse(r => r.request().method() === "PATCH"), editor.waitForEvent("load"), button.click(),
+      editor.waitForResponse(r => r.request().method() === "PATCH"), waitForSectionSaved(editor), button.click(),
     ]);
     expect(result.status()).toBe(200);
     await select();
@@ -114,7 +113,11 @@ async function open(node: Data, entry: string) {
     const saved: Data = (await db.request("GET", path)).content_json.components[0];
     return saved;
   }
-  return { field, number, set, choose, colour, save, panel };
+  const readNumber = async (name: string) => {
+    const box = await studioControl(number(name)).reveal();
+    return box.inputValue();
+  };
+  return { field, readNumber, set, choose, colour, save };
 }
 
 // Run the actual Play island (including frame assembly), the script-free
@@ -222,15 +225,16 @@ const mediaGroup = "pictures-and-icons-on-the-answers";
 it.skipIf(!existsSync(chromium.executablePath())).each(["first", "last"])(
   "switches Background to a right-edge XL picture with placement edited %s", async order => {
     const ui = await open(list(), "part-multi-select");
-    await ui.panel.locator('[data-insp-group$="/' + mediaGroup + '"] > summary').click();
     const place = ui.field(mediaGroup + "/place");
+    const placement = studioControl(place.locator('[role="radiogroup"]:has([data-l2="media-place"])'));
+    expect(await placement.selected()).toEqual(["Background"]);
     expect(await place.locator('[data-l2="media-place"][value="background"]').isChecked()).toBe(true);
-    // A chip since WI-37: a person presses the word, the round input itself is not drawn.
-    const right = place.locator("label", { has: ui.panel.page().locator('[data-l2="media-place"][value="right"]') });
-    if (order === "first") await right.check();
+    if (order === "first") await placement.pick("Right");
     await ui.choose(mediaGroup + "/size", "Extra large");
-    await ui.field(mediaGroup + "/picture-reaches-the-card-edge").locator('input[type="checkbox"]').check();
-    if (order === "last") await right.check();
+    const edge = ui.field(mediaGroup + "/picture-reaches-the-card-edge").locator('input[type="checkbox"]');
+    await studioControl(edge).reveal();
+    await edge.check();
+    if (order === "last") await placement.pick("Right");
     const saved = await ui.save();
     expect(saved.props.dyn.answer_media).toMatchObject({ place: "right", size: "xl", bleed: true });
     await screens([saved], async (frame, width, source) => {
@@ -250,7 +254,7 @@ it.skipIf(!existsSync(chromium.executablePath()))("sizes the outer card independ
   await ui.set("exact-card-height", 183);
   const saved = await ui.save();
   expect(saved.props.dyn.choice_look).toMatchObject({ card_width: 175, card_height: 183 });
-  expect(await ui.number("exact-card-width").inputValue()).toBe("175");
+  expect(await ui.readNumber("exact-card-width")).toBe("175");
   const variants = PICTURE_LOOKS.map((look, index) => {
     const part = structuredClone(saved);
     part.question_id = part.internal_field = "photo_" + index;
@@ -375,7 +379,7 @@ it.skipIf(!existsSync(chromium.executablePath()))("honours exact text, headline 
 it.skipIf(!existsSync(chromium.executablePath()))("colours the amount digits using a theme role", async () => {
   const ui = await open(sample("CurrencyInputQuestion", "part-amount"), "part-amount");
   await ui.set("number-size", 31);
-  await ui.field("number-colour").locator("select").first().selectOption("success");
+  await studioControl(ui.field("number-colour").locator("select")).select("success");
   const saved = await ui.save();
   expect(saved.props.dyn.field_appearance).toMatchObject({ number_size: 31, number_colour: "success" });
   await screens([saved], async (frame, width, source) => {
@@ -512,12 +516,12 @@ it.skipIf(!existsSync(chromium.executablePath())).each(["Inside padding", "Use w
     const node = stored("ImageBlock", p => !!p.props.logoMediaId);
     node.props.dyn.picture = { column_width: "edge", column_inset: 17, shadow: "soft" };
     const ui = await open(node, "part-picture");
-    expect(await ui.number("column-side-space").inputValue()).toBe("17");
+    expect(await ui.readNumber("column-side-space")).toBe("17");
     await ui.choose("column-width", mode);
     const saved = await ui.save();
     expect(saved.props.dyn.picture).toEqual({ shadow: "soft", ...(mode === "Inside padding" && { column_width: "content" }) });
     await ui.choose("column-width", "Edge to edge");
-    expect(await ui.number("column-side-space").inputValue()).toBe("");
+    expect(await ui.readNumber("column-side-space")).toBe("");
     expect((await ui.save()).props.dyn.picture).toEqual({ shadow: "soft", column_width: "edge" });
   }, 15000);
 

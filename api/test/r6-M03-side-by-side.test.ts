@@ -20,6 +20,7 @@ import { M03_WIDGET_ID, SIDE_BY_SIDE_TEXT } from "../src/admin/leadgen/inspector
 import { ADD_PART_TYPES } from "../src/admin/leadgen/studio/add-part";
 import { renderSectionStudio, SECTION_STUDIO_SCRIPT, type StudioSectionView } from "../src/admin/leadgen/ui-section-studio";
 import { validateSectionContent, type LeadgenComponentNode } from "../src/public/leadgen/components/content-schema";
+import { matchMedia, MutationObserver } from "./helpers/compact-panel-dom";
 import { miniDocument, type MiniNode } from "./helpers/mini-dom";
 
 afterEach(() => { vi.restoreAllMocks(); });
@@ -85,11 +86,11 @@ function openStudio(components: Node[], added: readonly string[] = []) {
     JSON.stringify(view).replace(/</g, "\\u003c") + "</script></body></html>");
   const firstPaint = SECTION_STUDIO_SCRIPT.indexOf("  // --- first paint");
   if (firstPaint < 0) throw new Error("Missing Studio first paint");
-  const window = { location: { search: "?inspector=2" }, addEventListener() {} } as unknown as { __LG_INSPECTOR__: Inspector };
+  const window = { location: { search: "?inspector=2" }, addEventListener() {}, matchMedia } as unknown as { __LG_INSPECTOR__: Inspector };
   const island = runInNewContext(SECTION_STUDIO_SCRIPT.slice(0, firstPaint) + `
     return { select: selectComponent, selected: selectedNode, components: function () { return state.content.components; } };
   }());`, {
-    document, window, URLSearchParams, setTimeout: vi.fn(), clearTimeout: vi.fn(),
+    document, window, MutationObserver, URLSearchParams, setTimeout: vi.fn(), clearTimeout: vi.fn(),
     fetch: vi.fn(() => new Promise(() => {})), // background reads; this test drives the model and the inspector
   }) as Island;
   const inspector = window.__LG_INSPECTOR__;

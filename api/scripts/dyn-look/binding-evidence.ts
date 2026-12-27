@@ -127,12 +127,17 @@ function widgetPaths(c: Control, source: string, b: WidgetBinding): readonly str
     }
   }
   // screens-theme.ts frameLists selects the detail in the frame widget's active row.
+  if (b.widget === "frame" && direct) {
+    if (c.control === "theme-frame/logos/logos-drag-to-reorder") return child("brand_logos", "items.$row.size");
+    if (c.control === "theme-frame/logos/images/images-around-the-page") return child("images", "$row.size");
+  }
   if (b.widget === "frame" && !direct) {
     switch (c.control) {
       case "theme-frame/logos/layout": return child("brand_logos", "layout");
       case "theme-frame/logos/alignment": return child("brand_logos", "align");
       case "theme-frame/logos/where": return child("brand_logos", "slot");
       case "theme-frame/logos/images/alignment": return child("images", "$row.align");
+      case "theme-frame/buttons/free-text/alignment": return child("free_text", "$row.align");
       case "theme-frame/footer/selected-block-list/list-style": return child("footer.blocks", "$row.list_style");
     }
   }

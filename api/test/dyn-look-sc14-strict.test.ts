@@ -75,6 +75,9 @@ const mode = { path: "props.dyn.chart.bar_colour", role: "chart_drawing", key: "
 const items = [
   { control: "theme-frame/footer/selected-block-list/list-style", path: "footer.blocks.$row.list_style", role: "footer_row", key: "text.list_style" },
   { control: "part-bars-chart/style/colour", path: "props.bars.items.$row.colour", role: "chart_drawing", key: "box.bar_colour" },
+  { control: "theme-frame/logos/logos-drag-to-reorder", path: "brand_logos.items.$row.size", role: "brand_strip", key: "size.picture_step" },
+  { control: "theme-frame/logos/images/images-around-the-page", path: "images.$row.size", role: "frame_image", key: "size.picture_step" },
+  { control: "theme-frame/buttons/free-text/alignment", path: "free_text.$row.align", role: "body_text", key: "place.frame_align" },
 ].map(({ control, ...field }) => ({ field, row: candidate(control, field.role === mode.role ? [field, mode] : [field]) }));
 
 it("SC14 proves every approved array and the independent bar mode, rejecting unsupported paths and destinations", () => {

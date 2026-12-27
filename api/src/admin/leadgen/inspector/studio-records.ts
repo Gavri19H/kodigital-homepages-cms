@@ -1,3 +1,4 @@
+import { FLOW_READ_ERROR } from "../dynamic/l12/flow-editor";
 import { SAVE_FETCH } from "../save-fetch";
 import { decodeHtmlEntities } from "../../../lib/inline-sanitizer";
 import { FUNNEL_TOKEN_ROLE_LABELS, THEME_BUTTON_STYLES } from "../../../public/leadgen/designs/theme";
@@ -457,18 +458,27 @@ export function studioRecordsScript(): string {
         error.body = body;
         throw error;
       });
-      // Reads need a record. A write can acknowledge the submitted record
-      // with no body, including an empty 200 or 201.
+      // A section save needs JSON from the other owners unless the server
+      // explicitly acknowledges the write with No Content.
       var result = options ? reply.text().then(function (text) {
+        if (inspector.studio && reply.status !== 204 && !text.trim()) throw new Error(couldNotLoad);
         return text.trim() ? JSON.parse(text) : null;
       }) : reply.json();
       return result.then(function (body) {
         return { body: body, etag: reply.headers.get('ETag') };
       });
+    }).catch(function (error) {
+      // Local refusals never reach this boundary. Only a 4xx gives a definite refusal here.
+      if (error && !(error.status >= 400 && error.status < 500)) error.unconfirmed = true;
+      throw error;
     });
   }
   // Opening a record uses the original error name to decide what to show on disabled controls.
-  function openRequest(path) { return request(path, undefined, fetch); }
+  function openRequest(path) {
+    // Both opening reads of the quote editor's Flow form share the same deadline.
+    var timedFlow = quoteEditor && path.startsWith('/dyn/l12/flow?');
+    return request(path, undefined, timedFlow ? saveFetch : fetch);
+  }
   // X3 / ruling C-9. The funnel is: the requested one (?funnel=), else the quote page's selected funnel, else the
   // quote's only funnel, else the quote's funnels that use this section, else (Sections list) the funnels that use
   // it. One left → that funnel. Several → a "Which funnel?" pick (the first is used until another is picked).
@@ -693,7 +703,12 @@ export function studioRecordsScript(): string {
         if (current !== pending) return pending;
         pending = null;
         // FULL-V2: a disabled control never shows raw server text as its reason, nor the browser's own (a lost connection).
-        why = error && !error.status && error.name === 'Error' ? error.message : couldNotLoad;
+        if (flow && quoteEditor && get === sharedRead) {
+          quoteEditor.flowReadFailed = true;
+          if (quoteEditor.failFlowRead) quoteEditor.failFlowRead();
+        }
+        why = flow && quoteEditor ? '${FLOW_READ_ERROR}'
+          : error && !error.status && error.name === 'Error' ? error.message : couldNotLoad;
         throw error;
       });
       return pending;
@@ -920,6 +935,7 @@ export function studioRecordsScript(): string {
         report.saved.push(owner);
         return showSaved();
       }, function (error) {
+        if (error.unconfirmed) report.unconfirmed = true;
         report.failed.push({ owner: owner, message: error.message });
         return report;
       });
@@ -1295,6 +1311,7 @@ export function studioRecordsScript(): string {
         return Promise.resolve(write(record, shared)).then(function () {
           return Promise.resolve(write(record, kept)).catch(function (error) {
             var half = new Error('The shared theme is saved. The settings of this funnel only are not saved: ' + error.message);
+            half.unconfirmed = error.unconfirmed;
             half.stored = { record: record, paths: shared };
             throw half;
           });
@@ -1841,11 +1858,12 @@ export function studioRecordsScript(): string {
     if (theme) {
       // Bound only the frame's wait. A late theme receipt still runs its projection.
       var id = theme[1], timer;
-      var waiting = Promise.race([
-        Promise.allSettled([themeWrites.get(id), observed]),
+      var settled = Promise.allSettled([themeWrites.get(id), observed]);
+      var waiting = (typeof setTimeout !== 'function' ? settled : Promise.race([
+        settled,
         new Promise(function (resolve) { timer = setTimeout(resolve, 15000); })
-      ]).then(function () {
-        clearTimeout(timer);
+      ])).then(function () {
+        if (typeof clearTimeout === 'function') clearTimeout(timer);
         if (themeWrites.get(id) === waiting) themeWrites.delete(id);
       });
       themeWrites.set(id, waiting);
@@ -1910,6 +1928,7 @@ export function studioRecordsScript(): string {
       var status = document.querySelector('[data-insp-host-status]');
       if (!inspector.records('quote-area:popups', popupSettings, stored) || !status) return;
       status.textContent = ruleGone;
+      status.setAttribute('data-said-on', 'dyn-popups');
       status.hidden = false;
     }).catch(function () {}); // not read: the next edit or Save reads them
   });

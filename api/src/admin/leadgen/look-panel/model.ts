@@ -11,7 +11,7 @@ import { exclusivePartners, lookSpecOf } from "../../../public/leadgen/look/proj
 import { ROLES, roleById } from "../../../public/leadgen/look/roles";
 import type { LookChanges } from "../../../public/leadgen/look/save";
 import {
-  LOOK_SHAPE, RADIUS_STEPS, SPACE_STEPS, STATE_NAMES, lookKeyOffered, lookSpecOn, lookValidator, parseLookKey,
+  LOOK_SHAPE, RADIUS_STEPS, SPACE_STEPS, STATE_NAMES, frameMarkup, lookKeyOffered, lookSpecOn, lookValidator, parseLookKey,
   type LookGroup, type LookScope, type LookSpec, type LookValue, type LookValues, type RoleId, type StateName,
 } from "../../../public/leadgen/look/shape";
 
@@ -254,7 +254,7 @@ export function panelKeyOffered(role: RoleId, key: string, scope: LookScope = "p
   const spec = lookSpecOf(key);
   if (typeof spec === "object" && spec.reader === "markup") {
     const base = parseLookKey(key)!.base;
-    if (indexedField(role, base)) return false;
+    if (indexedField(role, base) || frameMarkup(role, base)) return false;
     return rowsForKey(role, base).some(row => row.kind === "look" && (scope === "part" || !isRowMembership(row.binding)));
   }
   return true;

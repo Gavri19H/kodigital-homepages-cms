@@ -1426,6 +1426,14 @@ export function hasStoredLooks({ saved, funnel }: { saved?: Looks; funnel?: Look
     role === CUSTOM_STYLING ? typeof values === "string" && values.length > 0 : isObj(values) && Object.keys(values).length > 0));
 }
 
+/** Changing progress thickness alone must not introduce padding around the questions. */
+export function hasPhoneInsetLooks({ saved, funnel }: { saved?: Looks; funnel?: Looks }): boolean {
+  const track = funnel?.progress_track;
+  if (!track || !Object.hasOwn(track, "size.height")) return hasStoredLooks({ saved, funnel });
+  const { ["size.height"]: height, ...rest } = track;
+  return hasStoredLooks({ saved, funnel: { ...funnel, progress_track: rest } });
+}
+
 /** The saved theme's looks overlaid by the funnel's own, per role and key: the funnel's value wins (owner ruling D9),
  *  custom_styling included; a null takes the value below it away (precedence.ts, never stored). Inputs are not changed. */
 export function mergeThemeLooks(saved?: Looks, funnel?: Looks): Looks {

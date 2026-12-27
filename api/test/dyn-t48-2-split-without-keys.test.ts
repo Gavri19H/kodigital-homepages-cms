@@ -8,6 +8,7 @@ import { DEFAULT_OFFER_SETTINGS } from "../src/public/leadgen/dynamic/l8/model";
 import { next, setUp, type Made, type SetUp } from "./helpers/t37-set-up";
 import type { Finding } from "./helpers/t37-operator";
 import { addSite, hasSqlite } from "./helpers/x06-a2-sqlite";
+import { openPlace } from "./helpers/quote-tabs";
 
 const SITE = "north", ADDRESS = "plans-split";
 const email = { type: "EmailInputQuestion", question_id: "q_email", question_key: "email", internal_field: "email", answer_type: "string", required: true, props: { label: "Email" } };
@@ -58,7 +59,7 @@ describe.skipIf(!hasSqlite)("T48.2 a split in which no offer has payment keys", 
   /** The site's own controls in Activation, wherever the editor draws them, on their tab and unfolded. */
   async function siteRow() {
     await t.op.board(q.id, q.funnel);
-    await t.page.locator("[data-tab=activation]").click(); await t.op.settle();
+    await openPlace(t.page, "activation"); await t.op.settle();
     const see = async (one: Locator) => {
       await one.waitFor({ state: "attached" });
       const tab = await one.evaluate((e: any) => e.closest("[data-insp-tab]")?.getAttribute("data-insp-tab") ?? ""); // eslint-disable-line @typescript-eslint/no-explicit-any
