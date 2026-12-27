@@ -15,7 +15,7 @@
 import { storedLookKinds } from "./look-panel/stored-kinds";
 import { builderContent } from "./builder-design";
 import { listChoices, listFilter, listHeader, reportButton, reportCells } from "./builder-list";
-import { builderQuoteRulesScript } from "./quote-rule-warnings";
+import { SCREENS_RULES_SCRIPT } from "./rules-rail";
 import {
   adminDestinations,
   escapeHtml,
@@ -296,7 +296,6 @@ const QUOTE_TABS_SCRIPT = `
   if (said) observer.observe(said, { attributes: true, attributeFilter: ['data-said-on'] });
   sync();
 })();`;
-const QUOTE_RULES_SCRIPT_V2 = builderQuoteRulesScript(QUOTE_RULES_SCRIPT);
 
 // Resolve a slot's raw-integer section_id (rules_json / ab_allocations_json)
 // to the candidate's public_id + name. The loader returns a slot's candidate
@@ -1144,7 +1143,7 @@ function quoteEditorHtml(
     // absent DOM (0 real call sites anywhere) and DELETED entirely, including
     // this concatenation.
     scripts: (inspectorV2 ? (hasPublishControls ? PUBLISH_EDITOR_SCRIPT_V2 : QUOTE_EDITOR_SCRIPT_V2)
-      : (hasPublishControls ? PUBLISH_EDITOR_SCRIPT : QUOTE_EDITOR_SCRIPT)) + RULES_BUILDER_SCRIPT + (inspectorV2 ? QUOTE_RULES_SCRIPT_V2 : QUOTE_RULES_SCRIPT) + SITE_BRANDING_SCRIPT + dynamicTabs.scripts + checklist.script
+      : (hasPublishControls ? PUBLISH_EDITOR_SCRIPT : QUOTE_EDITOR_SCRIPT)) + RULES_BUILDER_SCRIPT + (inspectorV2 ? SCREENS_RULES_SCRIPT : QUOTE_RULES_SCRIPT) + SITE_BRANDING_SCRIPT + dynamicTabs.scripts + checklist.script
       // A funnel whose theme is only a saved-theme assignment edits that saved theme; else its own inline theme.
       + (inspectorV2 ? "\n;\n" + themeScreenClientScript(savedThemeOnly(theme?.theme) ? "theme" : "funnel-theme")
         + "\n;\n" + QUOTE_SETTINGS_TITLE_SCRIPT + "\n;\n" + QUOTE_TABS_SCRIPT + "\n;\n" + PICK_SCRIPT + "\n;\n" + studioRecordsScript() + "\n;\n" + QUOTE_OFFER_SCREENS_SCRIPT + "\n;\n" + screenHostScript(false) + "\n;\n" + flowEditorScript : ""),
@@ -1328,6 +1327,7 @@ export async function leadgenQuoteEditorPage(c: UiContext): Promise<Response> {
     routingRulesRes.ok ? routingRulesRes.body.items : [],
     offersRes.ok ? offersRes.body.items : [],
   );
+  if (!routingRulesRes.ok) railData.rules_unread = true;
 
   const lookKinds = inspectorV2 ? await storedLookKinds(c.env.DB, c.env.CACHE, { funnelPublicId }).catch(() => []) : [];
   const renderStart = Date.now();

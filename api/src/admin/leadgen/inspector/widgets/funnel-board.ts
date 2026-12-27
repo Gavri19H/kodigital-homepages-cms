@@ -102,7 +102,7 @@ const funnelWidgetScript = `
     // importNode copies markup. The routing island binds listeners directly
     // to its root and modal (ui-rules-builder.ts), unlike the board delegates.
     var rail = document.getElementById('lg-qr-rail');
-    if (!rail || rail.inspectorRoutingBound) return;
+    if (!rail || rail.inspectorRoutingBound || rail.hasAttribute('data-qr-screens')) return; // Screens: rules-rail.ts
     rail.inspectorRoutingBound = true;
     ${builderQuoteRulesScript(QUOTE_RULES_SCRIPT)}
   }

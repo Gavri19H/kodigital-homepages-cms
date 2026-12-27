@@ -2714,6 +2714,8 @@ export interface QuoteRulesRailData {
   answer_fields: QuoteRulesRailAnswerField[];
   offers: QuoteRulesRailOffer[];
   feed_values: string[];
+  // The rules could not be read: Screens says so, an empty list says nothing.
+  rules_unread?: boolean;
 }
 
 // The entry-known condition sources (§4.3-3a) as builder field options. Labels
@@ -2801,7 +2803,7 @@ function qrCheckpointLabel(cp: RuleCheckpoint, data: QuoteRulesRailData): string
   return "In funnel " + name + " — page " + String(qrPageOrdinal(cp, data));
 }
 
-function qrDeriveCheckpoint(rule: QuoteRulesRailRule, data: QuoteRulesRailData): RuleCheckpoint {
+export function qrDeriveCheckpoint(rule: QuoteRulesRailRule, data: QuoteRulesRailData): RuleCheckpoint {
   return deriveRuleCheckpoint(
     qrConditionFields(rule.conditions_json),
     new Set(data.shared_page_fields),
@@ -2881,7 +2883,7 @@ function qrEntryText(g: Record<string, unknown>, data: QuoteRulesRailData): stri
 // "or"); a unit of several entries reads "(A or B)" — the runtime ORs them
 // (it used to print one chip per entry joined by "and", which misread two
 // answers to one question). Empty conditions -> "Always".
-function qrConditionChips(rule: QuoteRulesRailRule, data: QuoteRulesRailData): string[] {
+export function qrConditionChips(rule: QuoteRulesRailRule, data: QuoteRulesRailData): string[] {
   const conditions = rule.conditions_json;
   if (typeof conditions !== "object" || conditions === null) return ["Always"];
   const groups = (conditions as { groups?: unknown }).groups;
@@ -3040,13 +3042,12 @@ function renderQuoteRuleCard(rule: QuoteRulesRailRule, data: QuoteRulesRailData,
   );
 }
 
-function qrSortedRules(rules: readonly QuoteRulesRailRule[]): QuoteRulesRailRule[] {
+export function qrSortedRules(rules: readonly QuoteRulesRailRule[]): QuoteRulesRailRule[] {
   return [...rules].sort((a, b) => a.priority - b.priority);
 }
 
-// The five action rows (pack 4.3-9-actions) — ALL rendered, each toggleable,
-// ≥1 required (A-11). Populated per-rule by the island.
-function renderQuoteRuleActions(data: QuoteRulesRailData): string {
+// The lists of the action rows, for both rule windows.
+export function qrActionOptions(data: QuoteRulesRailData): { funnels: string; tags: string; redirect: string; only: string } {
   const funnelOpts = data.funnels
     .map((f) => `<option value="${escapeHtml(f.public_id)}" data-funnel-id="${f.id}">${escapeHtml(f.name)}${f.is_default ? " (Default)" : ""}</option>`)
     .join("");
@@ -3078,8 +3079,15 @@ function renderQuoteRuleActions(data: QuoteRulesRailData): string {
       return `<option value="${o.id}"${inactive ? " disabled" : ""}>${escapeHtml(o.name)}${inactive ? ` (${escapeHtml(o.status ?? "")})` : ""}</option>`;
     })
     .join("");
-  const feedListId = "lg-qr-feeds";
   const feedOpts = data.feed_values.map((v) => `<option value="${escapeHtml(v)}"></option>`).join("");
+  return { funnels: funnelOpts, tags: feedOpts, redirect: offerOpts, only: presentOpts };
+}
+
+// The five action rows (pack 4.3-9-actions) — ALL rendered, each toggleable,
+// ≥1 required (A-11). Populated per-rule by the island.
+function renderQuoteRuleActions(data: QuoteRulesRailData): string {
+  const { funnels: funnelOpts, tags: feedOpts, redirect: offerOpts, only: presentOpts } = qrActionOptions(data);
+  const feedListId = "lg-qr-feeds";
   const feedHelp = data.feed_values.length > 0 ? `Used in this funnel: ${escapeHtml(data.feed_values.join(" · "))}` : "No traffic tags used yet.";
 
   return (
