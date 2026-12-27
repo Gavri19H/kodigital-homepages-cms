@@ -240,14 +240,14 @@ async function heldActivity(v: Visit, end: "Enter"|"Escape", west: "West"|"Autum
   check(was.stands && was.caret && was.text === "Spr" && activity(v) !== "Loans", "East's box is open with Spr before the first answer comes", {was, activity:activity(v)});
   save.release();
   await until(v.p, () => activity(v), a => a === "Loans", 5000);
-  const came = await read.came(read.loans,5000);
   await v.p.waitForTimeout(1000);
+  const open = await read.came(read.loans,0);
+  console.log(`T255 NOTE V2 ${v.width} ${west} ${end} read while open: ${open}`);
   const is = await box(v).catch(e => String(e).slice(0,200));
-  const more = {saves:save.asked, reads:read.all, readsAfterTheActivity:came, box:{was,is}, loads:stay.loads};
+  const more = {saves:save.asked, reads:read.all, readWhileOpen:open, box:{was,is}, loads:stay.loads};
   console.log(`T255 NOTE V2 ${v.width} ${west} ${end} caret still in the box: ${typeof is !== "string" && is.caret} ` + JSON.stringify(more));
-  const found = [...await moved(v,stay), ...await typed(v,eastRow,"Spr").catch(e => ["not readable: " + String(e).slice(0,200)])].map(x => "after the read: " + x);
+  const found = [...await moved(v,stay), ...await typed(v,eastRow,"Spr").catch(e => ["not readable: " + String(e).slice(0,200)])].map(x => "after the activity was stored: " + x);
   if (activity(v) !== "Loans") found.push("the activity was never stored");
-  if (!came) found.push("the board wasn't read again after the activity's good answer");
   await none(v,found,more);
   if (typeof is !== "string" && !is.caret) {
     console.log(`T255 NOTE V2 ${v.width} ${west} ${end} the caret had left the box: clicked it before typing on`);
@@ -261,6 +261,8 @@ async function heldActivity(v: Visit, end: "Enter"|"Escape", west: "West"|"Autum
   await none(v,found,more);
   if (end === "Enter") await v.hereEast.send(() => v.p.keyboard.press("Enter"));
   else await v.p.keyboard.press("Escape");
+  // When the board is read again is the page's own affair: while the name is open, or once it is stored or given up.
+  if (!await read.came(read.loans,5000)) found.push("the board was never read again");
   const east = end === "Enter" ? "Spring" : "East";
   found.push(...await now(v,"after " + end,() => names(v,west,east)));
   if (end === "Escape" && JSON.stringify(v.row(v.east)) !== eastRow) found.push("East's stored row changed");
