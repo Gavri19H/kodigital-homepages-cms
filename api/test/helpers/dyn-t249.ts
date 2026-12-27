@@ -3,6 +3,8 @@
 import type { Locator, Page } from "playwright";
 import { EDITOR, next, openStage, words, type Obj, type Stage, type Tab } from "./t39-stage";
 import { API } from "./t02-nothing-lost";
+import app from "../../src/index";
+import { ctxCapture } from "./leadgen-analytics-harness";
 import { until } from "./dyn-t128-page";
 import { LINE } from "./dyn-t228";
 import { picture } from "./cms-design";
@@ -100,6 +102,12 @@ export const nameBox = (p: Page) => p.locator("#lg-frr-name");
 
 export async function here(w: World, width: number, before?: (p: Tab) => Promise<unknown>) {
   const p = await w.s.open(width, width === 390 ? 844 : 900); p.setDefaultTimeout(6000); p.setDefaultNavigationTimeout(15_000);
+  // The CMS's font comes from the whole worker on the admin address, as an operator's browser meets it (as in dyn-t117-editor).
+  await p.route(u => u.origin === EDITOR, async route => {
+    if (route.request().resourceType() !== "font") return route.fallback();
+    const at = new URL(route.request().url()), res = await app.fetch(new Request(at.href, { headers: route.request().headers() }), { ...w.s.env, ADMIN_HOST: at.hostname } as never, ctxCapture().ctx);
+    return route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: Buffer.from(await res.arrayBuffer()) }).catch(() => {});
+  });
   await before?.(p);
   const log: Entry[] = [], byRequest = new Map<unknown, Entry>();
   p.on("request", r => { const u = new URL(r.url()); if (!u.pathname.startsWith(API) || /\/preview\b/.test(u.pathname)) return;
