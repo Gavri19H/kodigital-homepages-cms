@@ -1117,12 +1117,13 @@ ${inline ? String.raw`      copyTable.hidden = !rows.length;
           if (!matches[kind]) matches[kind] = Object.create(null);
           matches[kind][select.getAttribute('data-l11-source-ref')] = select.value;
         });
+        apply.disabled = false;
         copyMessage('${inline ? 'Checking' : 'Checking the matched cells'}\u2026');
         fetch(url + '/preview', { method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ matches: matches }) }).then(function (response) {
           if (!response.ok) throw new Error('Could not check the matches. Choose the saved funnel again to retry.');
           return response.json();
-        }).then(function (result) {
+        }).then(function (r) { return new Promise(function (d) { setTimeout(function () { d(r); }, 2000); }); }).then(function (result) {
           if (current !== generation || version !== revision) return;
           if (result.unmatched.length) {
             result.unmatched.forEach(function (entry) {
