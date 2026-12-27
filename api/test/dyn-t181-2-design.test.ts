@@ -109,8 +109,10 @@ for (const width of [390, 1280]) describe(`${width}px`, () => { describe("Design
       await look(p, "save-bar", bar, [rail]);
       const oneRow = async () => { const tops = await visible(p, ".studio-topbar > :is(a, button, input), .studio-topbar > div > details > summary").evaluateAll((l: any[]) => l.map(e => { const r = e.getBoundingClientRect(); return Math.round(r.top + r.height / 2); })); return Math.max(...tops) - Math.min(...tops) > 4 ? [`the top bar has more than one row: ${tops}`] : []; };
       say("save-bar", "Phone and computer", ...await oneRow());
-      await p.evaluate(`document.querySelector("#lg-section-save").style.setProperty("transform", "translateY(40px)", "important")`);
-      const red = (await oneRow())[0]; await p.evaluate(`document.querySelector("#lg-section-save").style.removeProperty("transform")`);
+      // The page may still draw its bar anew after the Save: the fault is put in again, up to three times.
+      let red: string | undefined;
+      for (let n = 0; n < 3 && !red; n++) { await p.evaluate(`document.querySelector("#lg-section-save").style.setProperty("transition", "none", "important"); document.querySelector("#lg-section-save").style.setProperty("transform", "translateY(40px)", "important")`); red = (await oneRow())[0]; }
+      await p.evaluate(`document.querySelector("#lg-section-save").style.removeProperty("transform")`);
       if (red) noteBreak("Phone and computer", `save-bar ${width}: Save in a second row`, red); else say("save-bar", "Phone and computer", "the check didn't notice a second row");
       await breaks(p, "save-bar", rail);
       await p.context().close();
@@ -161,8 +163,8 @@ for (const width of [390, 1280]) describe(`${width}px`, () => { describe("Design
       const was = await inReach(p, copy, "The line"); await copy.evaluate((e: any) => e.style.setProperty("top", "-20px", "important"));
       const red = (await inReach(p, copy, "The line")).find(t => !was.includes(t)); await copy.evaluate((e: any) => e.remove());
       if (red) noteBreak("Canvas", `canvas-phone ${width}: the line half out of the window`, red); else say("canvas-phone", "Canvas", "the check didn't notice a line half out of the window");
-      if (!await line(p, "Green one").count()) { await p.context().close(); const q = await openAt(s, await place(s), width); await deleteOnCanvas(q, "Green one", "key"); await undoDone(q); return; }
-      await undoDone(p);
+      // The line stays six seconds, less than the measuring above may take: Undo is pressed on a fresh one.
+      await p.context().close(); const q = await openAt(s, await place(s), width); await deleteOnCanvas(q, "Green one", "key"); await undoDone(q);
     }],
     ["Typed, not saved", ["state-typed-not-saved"], async s => {
       const p = await openAt(s, await place(s, {}), width), fold = await openFold(p, "More");
