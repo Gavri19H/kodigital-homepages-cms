@@ -663,6 +663,7 @@ export const sectionViewScript = String.raw`
     if (colours) panel.querySelector('[data-insp-group="section-settings/content/colours"]').open = true;
     timingPart = tab === 'Timing' && partId;
     var ref = timingPart && findRef(timingPart);
+    if (ref && inspectorApi.showRefusedTiming) inspectorApi.showRefusedTiming(ref.node);
     if (tab === 'Timing') drawTimeline(ref && ref.node);
     if (ref) {
       var line = timeline && timeline.querySelector('[aria-current="true"]') || timeline;
@@ -733,7 +734,10 @@ export const sectionViewScript = String.raw`
     timing.populate(node, timeline);
     var editor = timingTab.querySelector('[data-part-start]');
     if (editor) editor.remove();
-    if (!ref || !inspectorApi.partTiming) return;
+    if (!ref || !inspectorApi.partTiming) {
+      if (editor) inspectorApi.renderTimingErrors?.();
+      return;
+    }
     var line = timeline.querySelector('[aria-current="true"]');
     editor = document.createElement('div');
     editor.setAttribute('data-part-start', node.question_id);

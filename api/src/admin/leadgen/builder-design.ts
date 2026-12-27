@@ -214,6 +214,7 @@ body:has([data-builder])>#lg-dyn-var-picker input{font:400 13px/1.45 var(--a-fon
 [data-builder-studio] #lg-section-name{font:700 13px/1.45 var(--a-font);field-sizing:content;min-width:0;max-width:min(32vw,360px);
   width:auto;min-height:24px;border:0;border-radius:4px;background:none;padding:2px;text-overflow:ellipsis}
 [data-builder-studio] #lg-section-name:is(:hover,:focus,:placeholder-shown){box-shadow:0 0 0 1px var(--a-line)}
+[data-builder-studio] #lg-section-name::placeholder{color:#8A93A3;opacity:1}
 [data-builder] :is(.studio-topbar,.lg-editor-head)>:has(+.studio-unsaved){margin-right:6px}
 [data-builder] :is(.studio-topbar,.lg-editor-head)>.studio-unsaved{position:relative;left:-10px;flex:none;width:6px;height:6px;margin-right:-14px;border-radius:50%;background:#C47A00;font-size:0;overflow:hidden}
 [data-builder-studio] .studio-status,[data-builder-studio] .studio-topbar .studio-usage{flex:none;border:0;border-radius:999px;padding:2px 8px;font:600 10.5px/14px var(--a-font);white-space:nowrap}

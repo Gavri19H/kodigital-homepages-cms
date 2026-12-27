@@ -317,6 +317,12 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     win.__studio.openSection("Timing", h.qid);
     root.ownerDocument.querySelector("[data-timing-part][aria-current]")?.scrollIntoView?.({ block: "nearest" });
   }
+  // Opening the Timing of a part whose value was refused shows the device it was typed for.
+  inspector.showRefusedTiming = (node: any) => {
+    const role = timingElement(node);
+    const refused = timingFailures(all()).find(h => h.qid === node.question_id && h.role === role);
+    if (refused) desktop = editedKey(refused).endsWith("@desktop");
+  };
   // Project the same refused draft entries into Checks and the timeline.
   // Never replace the strip or change selection to display a background reply.
   const retrying = new Set<string>();
@@ -328,13 +334,24 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
   const timingFailures = (list: Waiting[]) => list.filter(h => isTiming(h) && (reasons[id(h)] || retrying.has(id(h))));
   inspector.renderTimingErrors = (errors = timingFailures(all())) => {
     if (!merged) return;
-    root.ownerDocument.querySelectorAll?.("[data-timing-part]").forEach((row: any) => {
-      const h = errors.find(one => one.qid === row.dataset.timingPart);
-      const old = row.querySelector("[data-timing-alert]");
-      const target = h && row.querySelector(editedKey(h).includes("delay_ms") ? "[data-timing-wait]" : '[data-look-key="motion.in.start"]') || row;
-      if (old && h && old.dataset.timingAlert === id(h) && old.parentNode === target) return;
-      old?.remove();
-      if (!h) return;
+    // One by one draws the editor outside the timeline. Resolve its current
+    // location on each draw and keep the same Retry button while it has focus.
+    const doc = root.ownerDocument;
+    const editor = doc.querySelector?.("[data-part-start]");
+    const rows = Array.from<any>(doc.querySelectorAll?.("[data-timing-part]") ?? []);
+    const stale = new Set<any>(doc.querySelectorAll?.("[data-timing-alert]") ?? []);
+    errors.forEach(h => {
+      const open = editor?.dataset.partStart === h.qid && editor;
+      const key = editedKey(h);
+      const field = open && open.querySelector('[data-look-editing="' + key + '"]');
+      const target = open ? (key.includes("delay_ms") ? field?.querySelector("[data-timing-wait]") : field)
+        : rows.find(row => row.dataset.timingPart === h.qid);
+      if (!target) return;
+      const old = target.querySelector("[data-timing-alert]");
+      if (old?.dataset.timingAlert === id(h) && old.parentNode === target) {
+        stale.delete(old);
+        return;
+      }
       const alert = add(target, "div", failed);
       alert.dataset.timingAlert = id(h);
       alert.setAttribute("role", "alert");
@@ -343,6 +360,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       button.setAttribute("data-look-retry", "");
       button.addEventListener("click", () => retry(h));
     });
+    stale.forEach(alert => alert.remove());
   };
   function syncTimingIssues(list: Waiting[]) {
     if (!merged) return;
@@ -371,8 +389,6 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       host.activePress = press;
       void press?.then(() => { if (host.activePress === press) host.activePress = undefined; });
     }, true);
-    const refused = pending();
-    if (refused && reasons[id(refused)] && isTiming(refused)) desktop = editedKey(refused).endsWith("@desktop");
     let loaded = false;
     // Read saved overrides from the live node after settlement. The plan
     // supplies defaults for older parts that have no look of their own.
