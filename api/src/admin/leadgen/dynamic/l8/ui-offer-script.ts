@@ -4,6 +4,7 @@ import { varPickerScript } from "../var-picker";
 // The shared picker has display characters in its JS strings. Serve those as
 // Unicode escapes so the complete Studio script stays ASCII.
 function offerEditorScript(searchIds: boolean): string {
+  const idMenuHost = searchIds ? "(row.hasAttribute('data-l8-product') ? row.querySelector('details.builder-more') : row)" : "row";
   const pickerScript = varPickerScript(searchIds).replace(/[^\x00-\x7f]/g, ch => "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0"));
   return pickerScript + String.raw`
 (function () {
@@ -149,7 +150,7 @@ function offerEditorScript(searchIds: boolean): string {
     });
     all(form, '.l8-prices').forEach(function (host) { refreshPrices(host, products, aliases); });
     if (offerId) all(form, '[data-l8-product],[data-l8-pricelist]').forEach(function (row) {
-      if (row.querySelector(idInputs) && !row.querySelector('[data-l8-id-menu]')) row.appendChild(template('id-lists'));
+      if (row.querySelector(idInputs) && !row.querySelector('[data-l8-id-menu]')) ${idMenuHost}.appendChild(template('id-lists'));
     });
   }
   refreshProducts();
