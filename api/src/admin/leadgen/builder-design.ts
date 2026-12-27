@@ -1450,6 +1450,7 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
 [data-builder] #l8-offer [data-insp-native=product-offer]{
   font:400 12.5px/1.45 var(--a-font);color:var(--a-ink);
   & .builder-head{flex-wrap:nowrap;gap:8px;min-height:0;padding:8px 12px}
+  & .builder-head :is(.lg-insp-host-save,[data-insp-host-save]){flex:none;white-space:nowrap}
   & .builder-head b{font:700 13px/1.4 var(--a-font);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   & .lg-top-back{order:0;flex:none;padding:2px 8px;border-radius:6px;font:600 11.5px/18px var(--a-font)}
   & .builder-head .studio-unsaved{flex:none;width:6px;height:6px;border-radius:50%;background:#C47A00;font-size:0;overflow:hidden}

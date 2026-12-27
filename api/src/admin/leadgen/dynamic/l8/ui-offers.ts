@@ -296,7 +296,7 @@ export async function productOfferEditorPage(c: UiContext): Promise<Response> {
   };
   if (!doc) return c.html(shell(c, `<div class="card"><p>Product offer not found.</p><a href="${offersPath}">Product offers</a></div>`), 404);
   const [payment, keys] = await Promise.all([
-    renderPaymentSettings(c, controls, doc), renderOfferKeys(c.env.DB, doc, controls),
+    renderPaymentSettings(c, controls, doc), renderOfferKeys(c.env.DB, doc, controls, useInspectorV2(c)),
   ]);
   const page = editor(doc, payment, keys, useInspectorV2(c));
   // FULL-FN (C-27): a saved offer's page draws the Product offer screen inside its own form (the
