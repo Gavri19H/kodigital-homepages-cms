@@ -45,7 +45,11 @@ async function pickPart(qid: string) {
 }
 const USE = /^Use for (whole )?funnel$/, DELETE = /^Delete screen$/;
 async function styled(qid: string, option: string) {
-  await pickPart(qid); await tap(`T133.press(/^Style$/)[0]`, "tab Style"); await tap(`T133.press(/^${option}$/)[0]`, `option ${option}`); await reveal(USE, "Use for funnel"); await settle(w.page);
+  await pickPart(qid); await tap(`T133.press(/^Style$/)[0]`, "tab Style"); await tap(`T133.press(/^${option}$/)[0]`, `option ${option}`); await reveal(USE, "Use for funnel");
+  // The panel reads the funnel only once this row is really on the screen: scrolled to as a person does, then waited for.
+  await js(w.page, `T133.hit(T133.press(${USE})[0])`); await w.page.locator("[data-t133-hit]").first().scrollIntoViewIfNeeded({ timeout: 5000 });
+  if (!await until(w.page, () => js<boolean>(w.page, `T133.press(${USE})[0]?.disabled === false`), Boolean, 10_000)) throw new Error("Use for funnel stays disabled: " + await js(w.page, `T133.press(${USE})[0]?.title`));
+  await settle(w.page);
 }
 /** What is set, typed, picked and open in the page behind the question. */
 const behind = () => js<string>(w.page, `(() => { const s = T133.seen, t = e => (e.innerText || e.getAttribute("aria-label") || "").replace(/\\s+/g, " ").trim().slice(0, 60);
