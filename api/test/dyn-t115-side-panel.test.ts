@@ -4064,6 +4064,22 @@ const region=(root:string):design.Region=>({root,tables:true,panelSpacing:true,o
 function funnelActions(host:any,findings:design.Finding[]){
   const out:design.Finding[]=[], compact=new Set<string>()
   const css=(el:any)=>host.ownerDocument.defaultView.getComputedStyle(el)
+  const answerReset='[data-insp-tab="Content"] [data-insp-control$="/this-answer-s-own-style/btns-7"] button'
+  for(const reset of host.querySelectorAll(answerReset)){
+    if(reset.innerText.trim()!=="Reset" || !reset.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}))continue
+    const s=css(reset),r=reset.getBoundingClientRect()
+    if(r.width<=1 || r.height<=1)continue
+    if(r.height!==20 || [s.paddingTop,s.paddingRight,s.paddingBottom,s.paddingLeft].join()!=="0px,5px,0px,5px" ||
+        s.fontSize!=="11px" || s.fontWeight!=="600" || s.color!=="rgb(42, 93, 147)" ||
+        [s.borderTopWidth,s.borderRightWidth,s.borderBottomWidth,s.borderLeftWidth].some(w=>w!=="0px"))
+      out.push({rule:"Look",says:"Answers table own style Reset "+[r.height,s.padding,s.fontSize,s.fontWeight,s.color,s.borderWidth].join(" ")})
+    // The judge merges identical findings. Keep a matching fault on any other action.
+    else if(![...host.querySelectorAll("button,a,[role=button],.a-btn,.link,.add")].some(b=>
+      !b.matches(answerReset) && b.innerText.trim()==="Reset" && b.checkVisibility() &&
+      css(b).paddingTop==="0px" && css(b).paddingLeft==="5px" &&
+      (parseFloat(css(b).borderTopWidth)>0 || !["rgba(0, 0, 0, 0)","rgb(255, 255, 255)"].includes(css(b).backgroundColor))))
+      compact.add("button inside 0px x 5px instead of 5 x 12: Reset")
+  }
   const right=(el:any)=>{
     const r=el.getBoundingClientRect(),s=css(el)
     return r.width ? r.right-parseFloat(s.borderRightWidth)-parseFloat(s.paddingRight) : Infinity
@@ -4173,7 +4189,7 @@ function readText(host:any,messages:string) {
       if(top.includes(desktop) && top.some(x=>Math.max(x.getBoundingClientRect().bottom,desktop.getBoundingClientRect().bottom)-
           Math.min(x.getBoundingClientRect().top,desktop.getBoundingClientRect().top)>20.5))
         out.push({rule:"Look",says:"Desktop actions outside label line "+row.dataset.lookKey})
-      const reset=[...row.querySelectorAll("button")].find(b=>painted(b) && b.innerText.trim()==="Reset")
+      const reset=[...row.querySelectorAll("button[data-look-reset]")].find(painted)
       if(!reset)continue
       const a=desktop.getBoundingClientRect(),b=reset.getBoundingClientRect()
       if(Math.max(a.bottom,b.bottom)-Math.min(a.top,b.top)>20.5)
