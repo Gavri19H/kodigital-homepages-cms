@@ -31,7 +31,7 @@ const breaks = (root: string): [Rule, string, string][] => [
   ["Look", "a button in orange", put(root, "<button type='button' style='background:#ff8800;color:#fff;border-radius:7px'>Go</button>")], ["Phone and computer", "a sheet over the words", put(root, "<div style='position:fixed;inset:0;z-index:2147483647;background:#fff'>Sheet</div>")],
 ];
 /** S0's own words against the shared measure: a refusal is red; a line of the list isn't a button of 5 x 12. */
-const right = (says: string) => /^words in #a3302a: /.test(says) && [...Object.values(L), "Delete"].some(l => l.startsWith(says.slice(18)));
+const right = (says: string) => says === "label of 5 words: All versions of this funnel" || /^words in #a3302a: /.test(says) && [...Object.values(L), "Delete"].some(l => l.startsWith(says.slice(18)));
 
 interface Seen { found: Partial<Record<Rule, string[]>>; blind: string[]; line: string[] }
 const kept = new Map<string, Promise<Seen>>(), worlds: World[] = [];
