@@ -6,7 +6,7 @@ rowOneGroups();
 leads();
 rowTwo("Background and Back button", ["Layout Background", "Layout Back button", "Settings Page frame / Background"]);
 rowTwo("Header and logo", ["Layout Logo", "Settings Header and logo / Header", "Settings Header and logo / Extras"]);
-rowTwo("Progress", ["Layout Progress", "Settings Progress / Style", "Settings Progress / Look"]);
+rowTwo("Progress", ["Layout Progress", "Settings Progress / Style", "Settings Progress / Look", "Settings Chart colours"]); // the Track is the Chart colours' own
 
 /** What shows only under a condition: the choice that shows it, then the settings by name and number of choices. */
 const COUNTER = ["Layout Progress", "Settings Progress / Style", "Settings Progress / Look"], HEAD = ["Layout Logo", "Settings Header and logo / Header", "Settings Header and logo / Extras"];
