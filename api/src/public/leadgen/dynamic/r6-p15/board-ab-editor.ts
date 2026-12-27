@@ -204,12 +204,12 @@ function landerPicker(slot) {
     if (!field) throw new Error('Open Settings again, then pick the picture.');
     field.value = '/media/' + key;
     arrived(); showPicture(slot);
-    tools.textContent = ''; tools.className = ''; message.textContent = '';
+    tools.textContent = ''; tools.className = '';
     field.dispatchEvent(new Event('change', { bubbles: true }));
   }
   function fail(error, token) {
     if (token !== sequence) return;
-    arrived(); message.textContent = error.status || error.name !== 'Error' ? 'No picture came back. Try again.' : error.message;
+    arrived(); message.setAttribute('role', 'alert'); message.textContent = error.status || error.name !== 'Error' ? 'No picture came back. Try again.' : error.message;
   }
   // The two refusals of uploadMediaHandler (media-crud-handlers.ts) that a person can put right; 413 is Cloudflare's own, before the handler.
   function uploadRefusal(status, words) {
@@ -223,7 +223,7 @@ function landerPicker(slot) {
   showPicture(slot);
   button(actions, 'Upload', function() {
     var token = begin(), file = element(tools, 'input', 'Upload an image');
-    file.type = 'file'; file.accept = 'image/*';
+    file.type = 'file'; file.accept = 'image/*'; file.style.display = 'none';
     file.addEventListener('change', function(e) {
       e.stopPropagation(); if (!file.files.length) return;
       var form = new FormData(); form.append('file', file.files[0]);
