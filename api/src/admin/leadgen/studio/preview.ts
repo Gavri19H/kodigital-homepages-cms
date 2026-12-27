@@ -291,6 +291,7 @@ export const module = {
       layoutPins(doc);
       spaceParts(doc);
       stickParts(doc);
+      // Measure after resetting the frame and top padding, before either edge gets its reserve.
       var height = Math.max(minimum, doc.body.scrollHeight, Math.ceil(doc.body.getBoundingClientRect().height));
       frame.style.height = height + 'px';
       if (frame !== canvas) {
@@ -307,13 +308,14 @@ export const module = {
     }
     // The outer pane scrolls the entire iframe. A fixed footer moves with it,
     // so scrolling alone cannot uncover a part already behind that footer.
-    function reservePinnedSpace(doc, frame, height) {
+    function reservePinnedSpace(doc, frame, pageHeight) {
       var region = doc.getElementById('lg-studio-canvas-render');
       var pins = region.studioPins = [];
       region.querySelectorAll('*').forEach(function (el) {
-        var position = doc.defaultView.getComputedStyle(el).position;
-        if ((position === 'fixed' || position === 'sticky') &&
-            !el.closest('[data-selection-wrap],[data-canvas-name],[data-container-chip],[data-m04-height-handle]')) pins.push(el);
+        var style = doc.defaultView.getComputedStyle(el);
+        if ((style.position === 'fixed' || style.position === 'sticky') &&
+            !el.closest('[data-selection-wrap],[data-canvas-name],[data-container-chip],[data-m04-height-handle]') &&
+            isBar(style, el.getBoundingClientRect(), pageHeight)) pins.push(el);
       });
       if (!pins.length) return;
       var first = Infinity, last = -Infinity;
@@ -330,14 +332,22 @@ export const module = {
         else below = Math.max(below, last + 9 - box.top);
       });
       if (above) doc.body.style.paddingTop = Math.ceil(above) + 'px';
-      if (above || below) frame.style.height = Math.ceil(height + above + below) + 'px';
+      if (above || below) frame.style.height = Math.ceil(pageHeight + above + below) + 'px';
+    }
+    function isBar(style, box, height) {
+      // A full-page background touches both edges. It never reserves space or clips the selection.
+      return style.pointerEvents !== 'none' && style.visibility !== 'hidden' && style.opacity !== '0' &&
+        box.width > 0 && box.height > 0 && box.bottom > 0 && box.top < height &&
+        !(box.top <= 1 && box.bottom >= height - 1) &&
+        // Allow the inset around a fixed button, but exclude floating controls in the middle.
+        (style.position === 'sticky' || Math.min(box.top, height - box.bottom) <= box.height);
     }
     function pinnedEdges(region, selected, visit) {
       var view = region.ownerDocument.defaultView;
       (region.studioPins || []).forEach(function (pin) {
         if (!pin.isConnected || pin.contains(selected) || (selected && pin.closest('[data-question-id]') === selected)) return;
         var style = view.getComputedStyle(pin), box = pin.getBoundingClientRect();
-        if (!box.width || !box.height || style.visibility === 'hidden' || style.opacity === '0') return;
+        if (!isBar(style, box, view.innerHeight)) return;
         var atTop = box.top + box.bottom < view.innerHeight;
         if (style.position === 'sticky') {
           // A sticky element still in normal flow takes no edge away.
