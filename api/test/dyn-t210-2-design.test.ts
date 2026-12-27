@@ -3,7 +3,8 @@
 import { afterEach, describe, it } from "vitest";
 import type { Page } from "playwright";
 import { breakIt, judge, noteBreak, picture, twice, type Region } from "./helpers/cms-design";
-import { CHOICES, COLOURS, FOURTEEN, STEPS, j, js } from "./helpers/dyn-t121-themes";
+import { CHOICES, COLOURS, FOURTEEN, ROLES, STEPS, fold, j, js, openBox, openThemes, pickIn, press, quiet, says, until } from "./helpers/dyn-t121-themes";
+import { startWorld } from "./helpers/dyn-t121-world";
 import { OWN, RESETS, add, grounds, off, on, take } from "./helpers/dyn-t154-version";
 import { BOX, KINDS, LOW, LOW_WINDOW, MIDDLE, beside, closeBox, folds, inside, open, plants, start, style, toEnd, toTop, undoStyle, verdict, walk, type World } from "./helpers/dyn-t210-page";
 
@@ -117,5 +118,23 @@ describe("390px", () => {
   });
   it("Design all rules state-low-window 390", T, async () => {
     w = await start(390, 480); const page = w.page, F: string[] = []; await open(page, "Accent", LOW_WINDOW); await state(page, "state-low-window", "Accent", F); verdict(F);
+  });
+});
+
+describe("1280px", () => {
+  it("T210.1 one name for one setting: the message after Save as new 1280", T, async () => {
+    w = await startWorld(1280, { theme: { palette: { accent: "#a05234" } } }); const page = w.page, F: string[] = [], asked: string[] = []; await openThemes(w);
+    // the words of a browser question count too; a question for a name gets one
+    page.removeAllListeners("dialog"); page.on("dialog", d => { asked.push(d.message()); d.accept(d.type() === "prompt" ? "Night" : undefined).catch(() => {}); });
+    const text = ROLES.find(r => r.key === "button_defaults.text_role")!, miss = await openBox(page, text.label, text.where, FOURTEEN); if (miss.length) throw new Error(`set-up: Text colour opened lacks ${miss.join(", ")}`);
+    await pickIn(page, "Accent"); await closeBox(page); await quiet(w); await fold(page, "presets"); await js(page, "T121.forget(), T121.old()");
+    await press(page, `T121.press(T121.q(T121.CLICK, T121.at("col")).find(e => /^save as new/i.test(T121.text(e))))`, "Save as new");
+    const lines = async () => [...asked, ...(await js<string>(page, "document.body.innerText")).split("\n")].filter(t => /button text( colou?r)? \(/i.test(t));
+    if (await until(page, () => js<boolean>(page, `(() => { const e = T121.fresh("input, textarea").find(e => !e.value && !/checkbox|radio|color/.test(e.type)); return !!e && T121.press(e); })()`), Boolean, 1500)) { // the page itself asks for the name
+      await page.locator("[data-t121-press]").fill("Night"); if (await js<boolean>(page, `T121.press(T121.fresh("button").find(e => /^(save|create|ok)\\b/i.test(T121.text(e))))`)) await page.locator("[data-t121-press]").click(); else await page.keyboard.press("Enter"); }
+    const check = async () => { const L = await lines(), out: string[] = []; if (!L.some(t => t.includes("Button text colour (Accent)"))) out.push(`no message names "Button text colour (Accent)": ${j(L)}`); if (L.some(t => t.includes("Button text ("))) out.push(`a message still says "Button text (": ${j(L)}`); return out; };
+    await until(page, lines, L => L.length > 0, 8000); const first = await check(); F.push(...first); if (!(await lines()).length) F.push(`SET-UP no message about Text colour after Save as new; asked ${j(asked)}, the page says ${(await says(page)).join(" | ").slice(0, 1200)}`);
+    await js(page, `(() => { const w = document.createTreeWalker(document.body, 4); for (let t; (t = w.nextNode()); ) if (t.data.includes("Button text colour (")) t.data = t.data.replaceAll("Button text colour (", "Button text ("); })()`);
+    const red = (await check()).find(x => x.startsWith("a message still says") && !first.includes(x)); if (red) noteBreak("Words", "the message after Save as new 1280: Button text written back", red); else F.push("BREAK UNNOTICED Words: Button text written back into the message"); verdict(F);
   });
 });
