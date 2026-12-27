@@ -113,19 +113,25 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
     var status = document.querySelector('[data-l11-status]');
     var save = document.querySelector('[data-l11-save]');
     if (!status || !save) return Promise.reject(new Error('The Connectors tab could not be found.'));
-    var before = save.storedCount;
+    var before, pressed = false;
     throughTab++;
-    save.fromAbove = true; // its line then stands at this page's own Save
-    save.click();
-    save.fromAbove = false;
     var waited = 0;
     var done = function () { throughTab--; };
     var answer = new Promise(function (resolve, reject) {
       (function poll() {
-        var text = status.textContent.trim();
-        if (save.storedCount !== before) return resolve();
-        if (save.refusal) return reject(new Error(save.refusal));
-        if (text && text !== 'Saving…') return reject(new Error(text));
+        // While a save runs, words such as "Unsaved changes" are about a newer edit, not its answer. The tab's own
+        // save may be the one running: this press then follows it.
+        if (!save.isSaving()) {
+          if (pressed) {
+            if (save.storedCount !== before) return resolve();
+            return reject(new Error(save.refusal || status.textContent.trim() || 'Could not confirm the connections were saved.'));
+          }
+          before = save.storedCount;
+          pressed = true;
+          save.fromAbove = true; // its line then stands at this page's own Save
+          save.click();
+          save.fromAbove = false;
+        }
         if ((waited += 100) > 30000) return reject(new Error('Could not confirm the connections were saved.'));
         setTimeout(poll, 100);
       }());
