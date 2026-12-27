@@ -264,7 +264,7 @@ async function checkRemovals(
     visit(calc.tree);
   }
   const issues = [...uses].map(([ref, places]) => ({
-    path: ref, code: "variable_in_use", message: `${removed.get(ref)} is used in: ${[...places].join(", ")}`,
+    path: ref, code: "variable_in_use", places: [...places], message: `${removed.get(ref)} is used in: ${[...places].join(", ")}`,
   }));
   return { issues, withheldSamples };
 }
@@ -294,9 +294,6 @@ async function putVariables(c: AdminContext, id: number): Promise<Response> {
   const db = c.env.DB;
   const row = await storedRow(db, id);
   const loaded = c.req.header(VARIABLES_REVISION_HEADER);
-  if (loaded !== undefined && loaded !== await variablesRevision(row?.json)) {
-    return c.json({ error: STALE_SAVE_MESSAGE }, 409);
-  }
   const { parseJsonColumn } = await import("../../offers-handlers");
   const saved = parseJsonColumn(row?.json ?? null);
   const previous: L1Settings = variablesArea.validate(saved).length ? { v: 1, calcs: [], timers: [], samples: {} } : saved as L1Settings;
@@ -305,7 +302,7 @@ async function putVariables(c: AdminContext, id: number): Promise<Response> {
   const removedInTab = new Set(c.req.header(REMOVED_VARIABLES_HEADER)?.split(","));
   const next = settings as L1Settings;
   const { issues: used, withheldSamples } = await checkRemovals(db, id, previous, next, removedInTab);
-  if (used.length) return c.json({ issues: used }, 409);
+
   let toStore = next;
   if (withheldSamples.size) {
     // Keep surviving keys in stored order so opening and saving yields the same JSON.
@@ -315,8 +312,15 @@ async function putVariables(c: AdminContext, id: number): Promise<Response> {
     if (issues.length) return c.json({ issues }, 400);
   }
   const json = JSON.stringify(toStore);
-  const conflict = () => c.json({ error: "Variables changed during this save. Reload the Variables tab and try again." }, 409);
   const unchanged = !row && !toStore.calcs.length && !toStore.timers.length && !Object.keys(toStore.samples).length;
+  if (!unchanged && row?.json !== json && loaded !== undefined) {
+    const current = await variablesRevision(row?.json);
+    // An unanswered PUT may have stored this editor's own preceding draft.
+    const attempted = c.req.header("X-L1-Unconfirmed")?.split(",") ?? [];
+    if (loaded !== current && !attempted.includes(current)) return c.json({ error: STALE_SAVE_MESSAGE }, 409);
+  }
+  if (used.length) return c.json({ issues: used }, 409);
+  const conflict = () => c.json({ error: "Variables changed during this save. Reload the Variables tab and try again." }, 409);
   if (unchanged) {
     // Saving the no-row default never creates a row: a stored area turns the
     // dynamic engine on for a live classic funnel. The revision stays the no-row one.

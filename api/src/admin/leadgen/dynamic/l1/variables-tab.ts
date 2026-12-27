@@ -1,3 +1,4 @@
+import { SAVE_FETCH } from "../../save-fetch";
 import { PRICE_LIST_START } from "../../../../public/leadgen/dynamic/l1/timer-start";
 import { escapeHtml } from "../../../templates/layout";
 import { ENGINE_WAY_SCRIPT } from "../../looks-move/engine-way";
@@ -121,7 +122,51 @@ const l1TabScript = (v2: boolean) => `
   var initialTimerValues;
   var kind;
 
-${ENGINE_WAY_SCRIPT}
+${ENGINE_WAY_SCRIPT}${v2 ? `
+  ${SAVE_FETCH}
+  vars.fetch = saveFetch;
+  var deleted = new Map();
+  var attempts = [];
+  function rememberAttempt(payload) {
+    vars.uncertain = true;
+    if (!window.crypto || !window.crypto.subtle || typeof TextEncoder !== 'function') return;
+    // Same revision format as variablesRevision. The server alone checks what was stored.
+    var bytes = new TextEncoder().encode(JSON.stringify(payload));
+    return window.crypto.subtle.digest('SHA-256', bytes).then(function (digest) {
+      var token = Array.from(new Uint8Array(digest).subarray(0, 8), function (b) {
+        return b.toString(16).padStart(2, '0');
+      }).join('');
+      if (attempts.indexOf(token) < 0) attempts.push(token);
+    }).catch(function () {});
+  }
+  var unsure = 'Save not confirmed. Try again.';
+  var lines = {
+    invalid_settings: 'Reload Variables.', invalid_version: 'Reload Variables.', invalid_list: 'Reload Variables.',
+    invalid_samples: 'Reload Variables.', invalid_variable: 'Recreate entry.', invalid_id: 'Recreate entry.',
+    duplicate_id: 'Recreate entry.', too_many_variables: 'Use at most 100 calculations and 20 timers.',
+    invalid_label: 'Use 1\\u201360 characters.', invalid_tree: 'Complete calculation.', calculation_cycle: 'Remove circular reference.',
+    invalid_unit_from: 'Pick unit question.', invalid_start: 'Choose start.', invalid_seconds: 'Use 1\\u2013604800 whole seconds.',
+    invalid_counts_to: 'Choose another value.', invalid_variable_ref: 'Choose another value.', invalid_at_zero: 'Choose ending.',
+    invalid_at_zero_screen: 'Check destination.', unexpected_at_zero_screen: 'Check destination.',
+    too_many_samples: 'Use at most 300 samples.', invalid_sample: 'Check example.', hidden_answer: 'Remove private sample.',
+    variable_in_use: 'Remove uses first.'
+  };
+  function refused(code, result) {
+    result = result || {};
+    var issue = result.issues && result.issues[0] || result;
+    if (code === 404) return 'Reopen funnel.';
+    if (code === 413) return 'Reduce entries.';
+    if (code === 409 && result.fix_url) return 'Not saved. Move this funnel to the new engine first.';
+    if (code === 409 && (result.code === 'stale_revision' || result.code === 'revision_conflict' ||
+        result.error === 'Someone else saved this funnel. Reload to see their changes.' ||
+        result.error === 'Variables changed during this save. Reload the Variables tab and try again.'))
+      return 'Changed in another window. Copy your change, reload, then save again.';
+    if (typeof issue.code !== 'string' || !Object.prototype.hasOwnProperty.call(lines, issue.code)) return 'Not saved. Try again.';
+    vars.issue = issue;
+    if (code === 409 && issue.code === 'variable_in_use') vars.blocked = Array.isArray(result.issues) ? result.issues : [issue];
+    return lines[issue.code];
+  }
+  ` : ""}
   function element(tag, text) {
     var el = document.createElement(tag);
     if (text !== undefined) el.textContent = String(text);
@@ -145,9 +190,10 @@ ${ENGINE_WAY_SCRIPT}
         if (reused.length) init.headers['${REMOVED_VARIABLES_HEADER}'] = reused.join(',');
       }
       if (method === 'PUT' && savedRevision) init.headers['${VARIABLES_REVISION_HEADER}'] = savedRevision;
-      init.body = JSON.stringify(payload);
+${v2 ? `      if (method === 'PUT' && attempts.length) init.headers['X-L1-Unconfirmed'] = attempts.join(',');
+` : ""}      init.body = JSON.stringify(payload);
     }
-    return fetch(base + suffix + query, init);
+    return ${v2 ? 'saveFetch' : 'fetch'}(base + suffix + query, init);
   }
 
   function example(tree) {
@@ -173,7 +219,7 @@ ${ENGINE_WAY_SCRIPT}
   }${v2 ? `
   ${PLAIN_JSON_SCRIPT}
   // Taken back by hand is as stored.
-  function sameAsStored() { return plainJson(vars.settings) === plainJson(vars.data.settings); }
+  function sameAsStored() { return !vars.uncertain && plainJson(vars.settings) === plainJson(vars.data.settings); }
   vars.sameAsStored = sameAsStored;
   // For the funnel editor's table of panels. A new calculation nobody has typed in is nothing to lose.
   save.unsaved = function () {
@@ -187,7 +233,7 @@ ${ENGINE_WAY_SCRIPT}
     var version = 0;
     var timeout;
     return function update(tree, delay) {
-      var current = ++version;
+${v2 ? "      if (vars.table && output.hasAttribute('data-l1-calc-example')) { prefix = ''; output.textContent = tree ? '\\u2026' : dash; }\n" : ""}      var current = ++version;
       clearTimeout(timeout);
       if (!tree) {
         output.textContent = prefix + fallback;
@@ -273,7 +319,7 @@ ${ENGINE_WAY_SCRIPT}
     }
     var initial = sampleValue();
     var selected = choiceFor(initial);
-    control.value = selected ? selected.value : initial === undefined ? '' : String(initial);
+${v2 ? "    if (choices.length && !selected) option(control, initial || 'Choose an answer', initial || '');\n" : ""}    control.value = selected ? selected.value : initial === undefined ? '' : String(initial);
     parts.item.appendChild(control);
 ${v2 ? `    // The default typed back where no sample is stored is as stored.
     var byDefault = choiceFor(variable.defaultSample);
@@ -319,7 +365,9 @@ ${v2 ? `    // The default typed back where no sample is stored is as stored.
     action(actions, 'Remove', function () {
       var index = list.indexOf(variable);
       if (index < 0) return;
-      list.splice(index, 1);
+${v2 ? `      var ref = item.getAttribute('data-l1-row');
+      if (!deleted.has(ref)) deleted.set(ref, { list: list, index: index, item: item, value: variable });
+` : ""}      list.splice(index, 1);
       if (editingCalc === variable) closeCalc();
       if (editingTimer === variable) timerEditor.hidden = true;
       vars.markDirty();
@@ -349,7 +397,7 @@ ${v2 ? `    // The default typed back where no sample is stored is as stored.
         var heading = element('li');
         heading.appendChild(element('strong', group));
         list = element('ul');
-        list.className = 'table';
+        list.className = ${v2 ? "vars.table ? '' : " : ""}'table';
         list.setAttribute('aria-label', group);
         heading.appendChild(list);
         ready.appendChild(heading);
@@ -363,7 +411,7 @@ ${v2 ? `    // The default typed back where no sample is stored is as stored.
       var saved = initial && vars.data.calculationExamples && vars.data.calculationExamples[calc.id];
       if (saved) parts.output.textContent = saved;
       else {
-        parts.output.textContent = 'Calculating...';
+        parts.output.textContent = ${v2 ? "vars.table ? '\\u2026' : " : ""}'Calculating...';
         update(calc.tree);
       }
       variableActions(parts.item, calc, vars.settings.calcs, openCalc);
@@ -565,7 +613,7 @@ ${v2 ? `    // The default typed back where no sample is stored is as stored.
     vars.data.screens.forEach(function (entry) { option(screen, entry.name + ' first shows', entry.public_id); });
     // A picked trigger instead of a screen: every tap of an "Apply a price list" button starts it again.
     option(screen, ${JSON.stringify(PRICE_LIST_TRIGGER_LABEL)}, ${JSON.stringify(PRICE_LIST_START)});
-    screen.value = timer ? timer.start : '';
+${v2 ? "    if (vars.table && !timer) option(screen, 'Choose a screen', '');\n" : ""}    screen.value = timer ? timer.start : '';
     var length = timer ? timer.seconds : 0;
     minutes.value = String(Math.floor(length / 60));
     seconds.value = String(length % 60);
@@ -617,13 +665,28 @@ ${v2 ? `    // The default typed back where no sample is stored is as stored.
       typedTimer = typedTimer || vars.settings.timers[vars.settings.timers.length - 1];
     }
     if (calc) applyCalc(calc);
-    var savingRevision = revision;
+    var savingRevision = revision;${v2 ? `
+    var draftVersion = vars.draftVersion;
+    var opened = vars.opened;
+    vars.issue = vars.blocked = null;
+    status.textContent = '';` : ""}
     var submitted = JSON.parse(JSON.stringify(vars.settings));
     saving = true;
     save.disabled = true;
     var way = null;
     request('PUT', '', submitted).then(function (response) {
-      if (response.ok) {
+${v2 ? `      if (response.status !== 200) {
+        if (response.status < 400 || response.status >= 500) return [unsure];
+        return response.json().catch(function () { return null; }).then(function (result) {
+          var message = refused(response.status, result);
+          if (message === 'Not saved. Move this funnel to the new engine first.') way = engineWay(result);
+          return [message];
+        });
+      }
+      return response.json().then(function () {
+        vars.uncertain = false;
+        attempts = [];
+        removedRows.forEach(function (at, id) { if (at <= savingRevision) deleted.delete(id); });` : "      if (response.ok) {"}
         savedRevision = response.headers.get('${VARIABLES_REVISION_HEADER}') || savedRevision;
         removedRows.forEach(function (removedAt, ref) {
           if (removedAt <= savingRevision) removedRows.delete(ref);
@@ -631,7 +694,10 @@ ${v2 ? `    // The default typed back where no sample is stored is as stored.
         vars.data.settings = submitted;
         cleanRevision = savingRevision;
         typedTimer = null;
-        return [hasCalcEdits() || hasTimerEdits() ? 'Unsaved changes' : 'Saved'];
+${v2 ? `        return [hasCalcEdits() || hasTimerEdits() ? 'Unsaved changes' : 'Saved.'];
+      });
+    }).catch(function () {
+      return [unsure];` : `        return [hasCalcEdits() || hasTimerEdits() ? 'Unsaved changes' : 'Saved'];
       }
       return response.json().then(function (result) {
         if (result.issues && result.issues.length) return result.issues.map(function (issue) { return issue.message; });
@@ -640,12 +706,40 @@ ${v2 ? `    // The default typed back where no sample is stored is as stored.
         return [result.error || 'Could not save variables.'];
       });
     }).catch(function () {
-      return ['Could not save variables.'];
-    }).then(function (messages) {
-      saving = false;
+      return ['Could not save variables.'];`}
+${v2 ? `    }).then(function (messages) {
+      if (messages[0] !== unsure) return messages;
+      return Promise.resolve(rememberAttempt(submitted)).then(function () { return messages; });
+` : ""}    }).then(function (messages) {
+      saving = false;${v2 ? `
+      var late = vars.draftVersion !== draftVersion || revision !== savingRevision || opened !== vars.opened;
+      if (vars.finished) vars.finished();
+      if (vars.blocked && vars.restore) {
+        var restored = false;
+        Array.from(deleted.keys()).reverse().forEach(function (ref) {
+          var issue = vars.blocked.find(function (entry) { return entry && entry.code === 'variable_in_use' && entry.path === ref; });
+          if (!issue || removedRows.get(ref) > savingRevision) return;
+          var record = deleted.get(ref);
+          if (record.list.some(function (entry) { return entry.id === record.value.id; })) return;
+          record.list.splice(record.index, 0, record.value);
+          removedRows.delete(ref);
+          deleted.delete(ref);
+          vars.restore(record, issue.places);
+          if (record.value.tree) {
+            var output = record.item.querySelector('[data-l1-example]');
+            var update = previewLine(output, '', 'Example unavailable');
+            listPreviews.set(record.value, update);
+            output.textContent = '\\u2026';
+            update(record.value.tree);
+          }
+          restored = true;
+        });
+        if (restored) { syncSave(); return; }
+      }
+      if (late && (messages[0] === 'Saved.' || messages[0] === 'Unsaved changes')) { syncSave(); return; }
+      if (late && vars.listMessage) vars.listMessage();` : ""}
       syncSave();
-      if (revision !== savingRevision) return;
-      if (typedTimer && timerEditor.hidden) {
+${v2 ? "" : "      if (revision !== savingRevision) return;\n"}      if (${v2 ? "!late && " : ""}typedTimer && timerEditor.hidden) {
         // Its own Edit button, so the page's other timer fields open with it.
         var edit = find('[data-l1-row="timer:' + typedTimer.id + '"] .table-actions button');
         if (edit) edit.click();
@@ -655,7 +749,8 @@ ${v2 ? `    // The default typed back where no sample is stored is as stored.
         if (index) status.appendChild(element('br'));
         status.appendChild(element('span', message));
       });
-      if (way) status.appendChild(way);
+      if (way) status.appendChild(way);${v2 ? `
+      if (!late && vars.issue && vars.locate) vars.locate(vars.issue);` : ""}
     });
   });
 
@@ -671,7 +766,10 @@ ${v2 ? `    // The default typed back where no sample is stored is as stored.
     [newCalc, newTimer].forEach(function (button) { button.disabled = false; });
     syncSave();
   }).catch(function () {
-    status.textContent = 'Could not load variables.';
+    status.textContent = '${v2 ? "Not loaded. Reload the page." : "Could not load variables."}';${v2 ? `
+    vars.data = vars.settings = null;
+    root.setAttribute('data-values-failed', '');
+    Array.from(root.querySelectorAll('input, select, button, textarea')).forEach(function (el) { el.disabled = true; });` : ""}
   });
 })();
 `;

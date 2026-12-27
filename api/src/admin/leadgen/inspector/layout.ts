@@ -232,7 +232,7 @@ export const inspectorLayoutScript = `(function () {
       var words = options.map(function (item) { return item.label.trim(); });
       var box = select.parentElement;
       if (box.tagName === 'LABEL' && !box.clientWidth) box = box.parentElement;
-      var width = Math.min(box.clientWidth, select.closest('[data-insp-entry]').clientWidth);
+      var width = Math.min(box.clientWidth, (select.closest('[data-insp-entry]') || box).clientWidth);
       // A list can share a flex line with an action or another field.
       var available = (bar || select).getBoundingClientRect().width;
       if (available && box.querySelector(':scope > :is(button,input,select):not([hidden])') &&
@@ -802,6 +802,18 @@ export const inspectorLayoutScript = `(function () {
     }
     root.addEventListener('error', thumbnailState, true);
     root.addEventListener('load', thumbnailState, true);
+    // Variables can be mounted directly in the quote tab, outside this inspector.
+    function valuesBars() {
+      document.querySelectorAll('.values-table select[data-values-fixed]').forEach(listBar);
+    }
+    var values = document.querySelector('[data-l1-vars]');
+    if (values) {
+      new MutationObserver(valuesBars).observe(values, { childList:true, subtree:true, attributes:true, attributeFilter:['open','hidden','aria-pressed'] });
+      new ResizeObserver(valuesBars).observe(values);
+      values.addEventListener('change', valuesBars);
+      if (document.fonts) document.fonts.ready.then(valuesBars);
+      valuesBars();
+    }
     function tidy() {
       var entry = root.querySelector('[data-insp-entry]:not([hidden])');
       if (!entry) return;

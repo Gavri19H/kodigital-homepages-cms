@@ -90,7 +90,10 @@ it("requests variables with only the quote ID when the classic Studio picker ope
   const dialog = document.getElementById("lg-dyn-var-picker")!;
   Object.assign(dialog, { showModal: () => dialog.setAttribute("open", "") });
   button.click();
-  expect(fetch).toHaveBeenCalledExactlyOnceWith("/api/admin/leadgen/dyn/variables?quote_id=17");
+  expect(fetch.mock.calls).toHaveLength(1);
+  const [url, options] = fetch.mock.calls[0]!;
+  expect(url).toBe("/api/admin/leadgen/dyn/variables?quote_id=17");
+  expect(options).toBeUndefined();
   await vi.waitFor(() => expect(dialog.querySelector('[role="status"]')!.textContent).toBe("No matching variables."));
 });
 

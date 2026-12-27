@@ -7,7 +7,7 @@
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { VAR_PICKER_SCRIPT } from "../src/admin/leadgen/dynamic/var-picker";
+import { CLASSIC_VAR_PICKER_SCRIPT, VAR_PICKER_SCRIPT } from "../src/admin/leadgen/dynamic/var-picker";
 import { inspectorClientScript, renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
 import admin from "../src/admin/router";
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
@@ -31,7 +31,8 @@ afterAll(() => { db?.close(); vi.unstubAllGlobals(); });
 describe("V2-3: the new editor's value picker is titled Insert a value", () => {
   it("retitles the shared picker before it opens; the classic picker script keeps its words", () => {
     // The classic editor's bytes: the shared picker script still says "Insert a variable" (dyn-x5-flag-off-bytes pins it).
-    expect(VAR_PICKER_SCRIPT).toContain("'Insert a variable'");
+    expect(CLASSIC_VAR_PICKER_SCRIPT).toContain("'Insert a variable'");
+    expect(VAR_PICKER_SCRIPT).toContain("Insert a value");
     const document = miniDocument(renderInspectorV2({ live: false, quoteId: null, sectionPublicId: null }, { entries: ["part-text"] }));
     const fetch = vi.fn(async () => new Response(null, { status: 404 }));
     runInNewContext(inspectorClientScript(), { document, window: {matchMedia}, matchMedia, fetch });

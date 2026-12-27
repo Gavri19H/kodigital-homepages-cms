@@ -64,6 +64,12 @@ function parseContent(raw: string | null): unknown {
 // it is asked under, else its section's name. Words two fields share get their
 // section's name (different sections) or their question type (one section:
 // "… (Yes / No)" vs "… (Buttons)"), then a number.
+// Preserve the unqualified label for pickers without changing the rule field DTO.
+const questionNames = new WeakMap<RuleBuilderField, string>();
+export function questionName(field: RuleBuilderField): string {
+  return questionNames.get(field) ?? field.label;
+}
+
 export function questionRuleFields(sections: readonly SectionRow[]): RuleBuilderField[];
 export function questionRuleFields(sections: readonly SectionRow[], ctx: RuleFieldContext): Promise<RuleBuilderField[]>;
 export function questionRuleFields(
@@ -114,7 +120,7 @@ export function questionRuleFields(
     // a Yes / No question has no choices array: its readback words are its
     // own answer labels ("I own" for true)
     const choices = r.entry.choices.length > 0 ? r.entry.choices : stored.filter((c) => typeof c.stored === "boolean").map((c) => ({ value: String(c.stored), label: c.label }));
-    return {
+    const field = {
       internal_field: r.entry.internal_field,
       label,
       group: "question" as const,
@@ -122,6 +128,8 @@ export function questionRuleFields(
       ...(stored.length > 0 ? { stored_choices: stored } : {}),
       ...(hidden.has(r.entry.internal_field) ? { hidden: true as const } : {}),
     };
+    questionNames.set(field, base);
+    return field;
   });
   return ctx ? appendProviderFields(fields, ctx) : fields;
 }

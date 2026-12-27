@@ -31,8 +31,13 @@ const storedCheckout = () => t.partsOf(q.screens.End!).find((p) => p.question_id
 
 describe("T40.3", () => {
   it("row 1: Samples shows [Nickname] and name@example.com", async () => {
-    await page.goto(q.at); await openPlace(page, "dyn-variables"); await page.waitForTimeout(700); await page.locator('[data-insp-tab-btn="Samples"]:visible').click(); await page.waitForTimeout(300);
-    const box = (n: string) => page.locator(`[aria-label="Sample value for ${n}"]:visible`).inputValue(); const got = [await box("Nickname"), await box("Email")]; say("3.1", got);
+    await page.goto(q.at); await openPlace(page, "dyn-variables");
+    const box = async (n: string) => {
+      const entry = page.locator("[data-l1-row]").filter({has:page.getByText(n,{exact:true})}).first();
+      await entry.locator("[aria-expanded]").first().click();
+      return entry.locator("input[aria-label^='Sample value']:visible,textarea[aria-label^='Sample value']:visible").first().inputValue();
+    };
+    const got = [await box("Nickname"), await box("Email")]; say("3.1", got);
     expect(got).toEqual(["[Nickname]", "name@example.com"]);
   }, T);
 

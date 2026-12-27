@@ -1346,6 +1346,128 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
  [data-builder] #lg-quote-editor .lg-tpl2-shell>.lg-tpl2-right{border:0;border-top:1px solid var(--a-line)}
  [data-builder] #lg-quote-editor .lg-tpl-funnel select{width:120px}
 }
+/* T123 */
+[data-builder] [data-p15-values-host]>:not([data-l1-vars]){display:none!important}
+[data-builder] #lg-quote-editor .values-table{font:400 12.5px/1.4 var(--a-font);background:white;color:var(--a-ink);padding:0 12px 10px;margin-top:-10px;min-width:0}
+[data-builder] #lg-quote-editor .values-table[data-values-failed] :is(.values-tools,.values-list,.values-editor){display:none!important}
+[data-builder] #lg-quote-editor .values-table :is(ul,li,fieldset,details:not(.builder-menu),.lg-list-row,.lg-panel-card){list-style:none;margin:0;padding:0;background:none;box-shadow:none;border:0;min-width:0}
+[data-builder] #lg-quote-editor .values-table :is(.values-tools,.values-actions,.values-foot,.table-actions){display:flex;align-items:center;gap:6px;flex-wrap:nowrap;justify-content:flex-end}
+[data-builder] #lg-quote-editor .values-table .values-tools{margin-bottom:10px}
+[data-builder] #lg-quote-editor .values-table .values-tools input[type=search]{max-width:250px;margin:0 0 0 auto}
+[data-builder] #lg-quote-editor .values-table .values-tools [data-choice-bar]{flex:none}
+[data-builder] #lg-quote-editor .values-table .builder-pop{position:absolute!important;inset:calc(100% + 5px) 0 auto auto!important;transform:none!important;width:145px;border-radius:8px;border-color:#D6DDE8;padding:4px;gap:4px}
+[data-builder] #lg-quote-editor .values-table .builder-pop button.btn{padding:4px 7px;background:white}
+[data-builder] #lg-quote-editor .values-table :is(button.btn,.builder-menu>summary){font:600 11.5px/1.4 var(--a-font);color:var(--a-navy);padding:5px 12px;border:1px solid var(--a-line);border-radius:7px;background:white;white-space:nowrap;margin:0;min-height:0}
+[data-builder] #lg-quote-editor .values-table button.btn-primary{background:var(--a-navy);color:white;border-color:var(--a-navy)}
+[data-builder] #lg-quote-editor .values-table .table-actions button:last-child{color:#B52D37}
+[data-builder] #lg-quote-editor .values-table [data-choice-bar]{display:flex;min-width:0;gap:0;border:1px solid var(--a-line);border-radius:7px;overflow:hidden;padding:0;background:white}
+[data-builder] #lg-quote-editor .values-table [data-choice-bar] button{flex:1 1 auto;white-space:nowrap;background:white;color:var(--a-navy);margin:0!important;border:0!important;border-radius:0!important;padding:5px 6px!important;font:600 10.5px/1.45 var(--a-font)!important}
+[data-builder] #lg-quote-editor .values-table [data-choice-bar] button+button{border-left:1px solid var(--a-line)!important}
+[data-builder] #lg-quote-editor .values-table [data-choice-bar] button[aria-pressed=true]{color:white;background:var(--a-navy)}
+[data-builder] #lg-quote-editor .values-table .values-card{background:white;border:1px solid #E1E6EE;border-radius:9px;padding:10px 12px}
+[data-builder] #lg-quote-editor .values-table [data-l1-row]{display:block;padding:0;border:0}
+[data-builder] #lg-quote-editor .values-table :is(.values-head,button.values-summary){display:grid;border-radius:0;grid-template-columns:2fr 1fr 2fr 14px;align-items:center;width:100%;min-width:0;height:32px;padding:6px!important;border:0;border-bottom:1px solid #EEF1F6;gap:6px;background:transparent;text-align:left;font:400 11.5px/1.3 var(--a-font);color:var(--a-ink)}
+[data-builder] #lg-quote-editor .values-table .values-summary span{font:400 11.5px/1.15 var(--a-font);color:var(--a-ink);grid-column:auto;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;min-width:0}
+[data-builder] #lg-quote-editor .values-table .values-summary span:first-child{font-weight:600}
+[data-builder] #lg-quote-editor .values-table .values-summary span:last-child{font-size:10px;color:#6B7688;text-align:center}
+[data-builder] #lg-quote-editor .values-table button.values-summary:is(:hover,[aria-expanded=true]){background:var(--a-tint)}
+[data-builder] #lg-quote-editor .values-table :is(.values-head,.values-head span,table th){font:700 9.5px/1.4 var(--a-font);color:#8A93A3;text-transform:uppercase;letter-spacing:.07em}
+[data-builder] #lg-quote-editor .values-table :is(.values-detail,.values-editor){padding:10px 12px;background:#F7F9FC;overflow-wrap:anywhere}
+[data-builder] #lg-quote-editor .values-table .values-detail .values-editor{padding:0}
+[data-builder] #lg-quote-editor .values-table :is(.values-editor,.values-detail){max-width:100%;min-width:0}
+[data-builder] #lg-quote-editor .values-table :is(label,legend,.values-pair>div,[data-l1-calc-body] strong){display:block;font:600 10.5px/1.45 var(--a-font);color:var(--a-muted);margin:9px 0 3px;padding:0}
+[data-builder] #lg-quote-editor .values-table :is(input:not([type=checkbox]),select,textarea){display:block;border:1px solid #E1E6EE;border-radius:7px;background-color:white;color:var(--a-ink);padding:6px 8px;font:400 11.5px/1.4 var(--a-font);height:auto;width:100%;min-width:0;max-width:100%;margin:3px 0 0}
+[data-builder] #lg-quote-editor .values-table select{padding-right:24px}
+[data-builder] #lg-quote-editor .values-table textarea{min-height:40px!important}
+[data-builder] #lg-quote-editor .values-table .values-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+[data-builder] #lg-quote-editor .values-table [data-l1-calc-example]{font:600 11.5px/1.4 var(--a-font);margin:3px 0 0;padding:6px 0;color:var(--a-ink)}
+[data-builder] #lg-quote-editor .values-table :is(.values-foot,.values-actions,.table-actions,details:not(.builder-menu),[data-l1-calc-body] button){margin-top:9px}
+[data-builder] #lg-quote-editor .values-table details>summary{color:var(--a-navy);font:600 11.5px/1.45 var(--a-font);cursor:pointer}
+[data-builder] #lg-quote-editor .values-table [data-l1-status]{margin:0;color:var(--a-ink);font:400 11.5px/1.4 var(--a-font)}
+[data-builder] #lg-quote-editor .values-table [data-l1-status]:empty{display:none}
+[data-builder] #lg-quote-editor .values-table :is([data-l1-then],[data-l1-else]){display:flex;align-items:end;gap:6px;flex-wrap:wrap;min-width:0}
+[data-builder] #lg-quote-editor .values-table :is([data-l1-then]>*,[data-l1-else]>*){flex:1 1 130px;min-width:0}
+[data-builder] #lg-quote-editor .values-table [data-l1-chain]>.lg-list-row{display:grid;grid-template-columns:115px minmax(0,1fr) 88px auto;align-items:end;gap:4px}
+[data-builder] #lg-quote-editor .values-table [data-l1-operand]{display:contents}
+[data-builder] #lg-quote-editor .values-table [data-l1-operand]>label:first-child{grid-column:2}
+[data-builder] #lg-quote-editor .values-table [data-l1-operand]>label:only-child{grid-column:2/4}
+[data-builder] #lg-quote-editor .values-table .lg-list-row>button.btn{grid-column:4;grid-row:1;margin:0 0 3px}
+[data-builder] #lg-quote-editor .values-table .lg-list-row:first-child [data-l1-operand]>label:first-child{grid-column-start:1;grid-column-end:3}
+[data-builder] #lg-quote-editor .values-table [data-l1-group]{grid-column:1/-1;padding-left:8px;border-left:2px solid var(--a-line)}
+[data-builder] #lg-quote-editor .values-table [data-l1-expression]{display:block;margin-top:6px}
+[data-builder] #lg-quote-editor .values-table table{width:100%;table-layout:fixed;margin:6px 0;border-collapse:separate;border-spacing:0;border:1px solid #E1E6EE;background:white;border-radius:9px;padding:10px 12px}
+[data-builder] #lg-quote-editor .values-table :is(td,th){padding:6px;white-space:normal;overflow-wrap:anywhere;border-bottom:1px solid #EEF1F6;font:400 11.5px/1.4 var(--a-font)}
+[data-builder] #lg-quote-editor .values-table :is(td,th):last-child{width:86px}
+[data-builder] #lg-quote-editor .values-table td button.btn{margin:0;padding:5px 8px}
+[data-builder] #lg-quote-editor .values-table label:has(input[type=checkbox]){display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #EEF1F6;padding:6px 0;margin:0;font:400 11.5px/1.4 var(--a-font);color:var(--a-ink)}
+[data-builder] #lg-quote-editor .values-table .lg-rb-row{display:grid;grid-template-columns:1fr 1fr 1fr auto;align-items:center;gap:4px;background:#F7F9FC;padding:6px;border:1px solid var(--a-line);border-radius:7px}
+[data-builder] #lg-quote-editor .values-table .lg-rb-row :is(input:not([type=checkbox]),select){border-radius:5px;margin:0}
+[data-builder] #lg-quote-editor .values-table .lg-rb-row button{margin:0}
+[data-builder] #lg-quote-editor .values-table .lg-rb-val{display:flex;flex-wrap:nowrap;min-width:0;gap:4px}
+[data-builder] #lg-quote-editor .values-table .lg-rb-val label:has(.lg-rb-vtype){flex:0 0 82px}
+[data-builder] #lg-quote-editor .values-table .lg-rb-row label{min-width:0;margin:0;flex:1}
+[data-builder] #lg-quote-editor .values-table .lg-rb-row{align-items:end}
+[data-builder] #lg-quote-editor .values-table .values-choice{display:grid;margin-top:3px}
+[data-builder] #lg-quote-editor .values-table .values-choice select:not([multiple]){grid-area:1/1;color:transparent;height:100%;margin:0}
+[data-builder] #lg-quote-editor .values-table .values-choice option{color:var(--a-ink)}
+[data-builder] #lg-quote-editor .values-table .values-choice span{grid-area:1/1;pointer-events:none;z-index:1;padding:7px 24px 7px 9px;color:var(--a-ink);font:400 11.5px/1.45 var(--a-font)}
+[data-builder] #lg-quote-editor .values-table .lg-rb-cluster{padding:0;border:0;background:none}
+[data-builder] #lg-quote-editor .values-table .lg-rb-row select:not([multiple]){border-radius:5px;min-width:0}
+[data-builder] #lg-quote-editor .values-table input[type=number]{width:100%;padding:6px 8px;border-radius:7px;font-weight:400}
+[data-builder] #lg-quote-editor .values-table :is(.values-actions,.table-actions){gap:5px}
+[data-builder] #lg-quote-editor .values-table .values-tools{margin-top:0}
+[data-builder] #lg-quote-editor .values-table .values-detail>strong{display:block;font-size:12.5px}
+[data-builder] #lg-quote-editor .values-table .values-detail>strong+div:not(.values-editor){margin-top:6px}
+[data-builder] #lg-quote-editor .values-table .lg-rb-val:has(.lg-rb-chips){grid-column:1/-1;grid-row:2;flex-wrap:wrap}
+[data-builder] #lg-quote-editor .values-table .values-switches{width:100%;max-height:174px;overflow:auto}
+[data-builder] #lg-quote-editor .values-table .lg-rb-sentence{display:none}
+[data-builder] #lg-quote-editor .values-table :is(.values-head,table th){height:auto;padding:5px 6px!important;border-bottom:1px solid #E4E8EF}
+[data-builder] #lg-quote-editor .values-table :is(label,fieldset,.values-pair,[data-l1-chain],[data-l1-then],[data-l1-else],table){max-width:640px}
+[data-builder] #lg-quote-editor .values-table .values-editor fieldset{margin-top:9px!important}
+[data-builder] #lg-quote-editor .values-table fieldset legend{margin:0 0 3px!important}
+[data-builder] #lg-quote-editor .values-table .values-duration{grid-template-columns:68px 68px;gap:16px}
+[data-builder] #lg-quote-editor .values-table .values-actions .table-actions{margin:0 auto 0 0}
+[data-builder] #lg-quote-editor .values-table :is(.values-editor,.values-refusal) summary{width:fit-content;border-radius:6px;padding:3px 5px}
+[data-builder] #lg-quote-editor .values-table .values-refusal{color:#B52D37;padding:6px;overflow-wrap:anywhere}
+[data-builder] #lg-quote-editor .values-table .values-refusal details{color:var(--a-ink)}
+[data-builder] #lg-quote-editor .values-table .values-add{border:0;background:none;padding:0;font:600 11.5px/1.4 var(--a-font);color:var(--a-navy)}
+[data-builder] #lg-quote-editor .values-table :is(select:has(+[data-choice-bar]),[hidden]){display:none!important}
+[data-builder] #lg-quote-editor .values-table .lg-rb-row:has(.values-switches){grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto}
+[data-builder] #lg-quote-editor .values-table .lg-rb-row:has(.values-switches)>button{grid-column:3;grid-row:1}
+[data-builder] #lg-quote-editor .values-table .values-switches label:has(input[type=checkbox]){max-width:none}
+[data-builder] #lg-quote-editor .values-table .values-tools .builder-menu{position:relative}
+body:has([data-builder])>#lg-dyn-var-picker[data-values-picker]{background:white;border-radius:6px;font:400 13px/1.45 var(--a-font)}
+body:has([data-builder])>#lg-dyn-var-picker[data-values-picker] :is(h2,button,legend,.var-screen){font-size:13px;border-radius:6px}
+body:has([data-builder])>#lg-dyn-var-picker[data-values-picker] :is(input,select){font:400 12.5px/1.4 var(--a-font);border:1px solid #E1E6EE;border-radius:6px;padding:6px 8px;background-color:white;max-width:100%}
+body:has([data-builder])>#lg-dyn-var-picker[data-values-picker] :focus-visible{outline:2px solid var(--a-navy);outline-offset:-2px}
+@media(max-width:900px){
+ [data-builder] #lg-quote-editor .values-table{padding:0 4px 10px}
+ [data-builder] #lg-quote-editor .values-table [data-choice-bar] button{padding:5px 3px!important;min-width:0!important;font:600 10.5px/1.45 var(--a-font)!important}
+ [data-builder] #lg-quote-editor .values-table .values-tools input[type=search]{max-width:none;margin:0}
+ [data-builder] #lg-quote-editor .values-table :is(.values-head,button.values-summary){grid-template-columns:1.2fr 1fr 14px;gap:2px 6px;line-height:13px}
+ [data-builder] #lg-quote-editor .values-table button.values-summary{padding-block:1px!important}
+ [data-builder] #lg-quote-editor .values-table .values-head span:nth-child(2){display:none}
+ [data-builder] #lg-quote-editor .values-table .values-summary span:nth-child(2){grid-row:2;grid-column:1;font-size:10.5px;color:var(--a-muted)}
+ [data-builder] #lg-quote-editor .values-table .values-summary span:nth-child(3){grid-row:1/3;grid-column:2}
+ [data-builder] #lg-quote-editor .values-table .values-summary span:last-child{grid-row:1/3;grid-column:3}
+ [data-builder] #lg-quote-editor .values-table [data-l1-chain]>.lg-list-row{grid-template-columns:minmax(0,1fr) 78px}
+ [data-builder] #lg-quote-editor .values-table .lg-list-row>button.btn{grid-column:2;padding-inline:6px}
+ [data-builder] #lg-quote-editor .values-table .lg-list-row [data-l1-operand]>label:first-child{grid-column:1/2}
+ [data-builder] #lg-quote-editor .values-table .lg-list-row:first-child [data-l1-operand]>label:first-child{grid-column:1/2}
+ [data-builder] #lg-quote-editor .values-table .lg-list-row [data-l1-operand]>label:only-child{grid-column:1/-1}
+ [data-builder] #lg-quote-editor .values-table .lg-rb-row{grid-template-columns:minmax(0,1fr) auto}
+ [data-builder] #lg-quote-editor .values-table .lg-rb-row .lg-rb-op{max-width:92px}
+ [data-builder] #lg-quote-editor .values-table .lg-rb-row:has(.values-switches){grid-template-columns:minmax(0,1fr) 94px auto}
+ [data-builder] #lg-quote-editor .values-table .lg-rb-row .lg-rb-val label:has(.lg-rb-vtype){flex-basis:79px}
+ [data-builder] #lg-quote-editor .values-table .lg-rb-row button.btn{padding-inline:6px}
+[data-builder] #lg-quote-editor .values-table :is(.values-actions button.btn,.values-tools .builder-menu>summary){padding-inline:5px!important}
+[data-builder] #lg-quote-editor .values-table .values-tools{gap:4px}
+[data-builder] #lg-quote-editor .values-table .values-tools input[type=search]{padding-inline:4px}
+[data-builder] #lg-quote-editor .values-table :is(.values-actions,.values-actions .table-actions){gap:4px}
+[data-builder] #lg-quote-editor .values-table .values-detail{padding:10px 6px}
+
+}
+
 `;
 
 // Form-help is also used for actual data (including an auction's IF clause).
