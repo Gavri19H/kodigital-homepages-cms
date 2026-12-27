@@ -1,6 +1,6 @@
 // T133.2 Settings and Name: six rows at 390 and 1280. Expected words and order from THE SCREEN of the task's page.
 import { afterEach, describe, expect, it } from "vitest";
-import { IN_LANDER, IN_TRACKING, L, LANDER, OPEN, SIX, TRACKING, clean, enter, flip, get, js, message, noteBreak, openName, openSettings, press, put, saveOwn, saveTop, startWorld, there, until, type Options, type World } from "./helpers/dyn-t133-page";
+import { IN_LANDER, IN_TRACKING, L, LANDER, OPEN, SIX, TRACKING, clean, enter, flip, get, js, message, noteBreak, openName, openSettings, pickPicture, press, put, saveOwn, saveTop, shownPictures, startWorld, there, unfold, until, type Options, type World } from "./helpers/dyn-t133-page";
 
 let w: World;
 afterEach(async () => { await w?.close(); });
@@ -50,6 +50,16 @@ for (const width of [1280, 390]) describe(`T133.2 ${width}px`, () => {
     expect(Object.keys(w.writes[0]!.body).filter(k => /lander_(?!headline)|auction|design|pixel|bot|prior|pages|sections/.test(k)), "the write names only what changed").toEqual([]);
     expect([JSON.stringify(w.version("East")), JSON.stringify(w.funnels().map(f => ({ ...f, updated_at: 0 })))]).toEqual([east, funnels]);
     await enter(w); await openSettings(w); expect(await get(page, "headline"), "after a reload").toBe("Hello");
+  });
+  it(`T133.2 row 7 ${width} (S0-0578) the picture belongs to the funnel in the panel's head, not to the one in the address`, T, async () => {
+    const page = await open(width, { pictures: true }), urls = () => ["East", "West"].map(n => String(w.version(n).lander_hero_media_url)), stored = ["/media/east.webp", "/media/west.webp"], wrong: string[] = [];
+    const shows = async (n: string, want: string, when: string) => { const s = await until(page, () => shownPictures(page), x => x.length === 1 && x[0] === want, 4000); if (JSON.stringify(s) !== JSON.stringify([want])) wrong.push(`${when}: the panel of ${n} shows ${JSON.stringify(s)}, not ${want}`); };
+    expect(page.url(), "the address is on East").toContain(w.variants.East); await openSettings(w); await shows("West", "west", "opened"); await pickPicture(page); await shows("West", "hero", "picked");
+    await press(page, /^Cancel$/, S); await page.waitForTimeout(600); if (JSON.stringify(urls()) !== JSON.stringify(stored) || w.writes.length) wrong.push(`Cancel: stored is ${JSON.stringify(urls())}, sent ${JSON.stringify(w.writes)}`);
+    if (!await js<boolean>(page, `!!${S}`)) await openSettings(w); else await unfold(page); await shows("West", "west", "after Cancel");
+    await enter(w); await openSettings(w); await pickPicture(page); await saveOwn(page); await until(page, () => urls()[1], u => /hero/.test(String(u)), 5000); await page.waitForTimeout(600);
+    if (!/hero/.test(urls()[1]!) || urls()[0] !== stored[0]) wrong.push(`Save: East and West hold ${JSON.stringify(urls())}, sent ${JSON.stringify(w.writes)}`);
+    await enter(w); await openSettings(w); await shows("West", "hero", "after a reload"); await enter(w); await openSettings(w, "East"); await shows("East", "east", "after a reload"); clean("row 7", wrong);
   });
   it(`T133.2 row 4 ${width} Name: Name, Activity, a row with a switch per vertical, each once; Copy copies the reference ID`, T, async () => {
     const page = await open(width); await openName(w); clean("the panel", [...await panelFaults(N, width), ...await order(N, ["Name", "Activity", "Home"])]);

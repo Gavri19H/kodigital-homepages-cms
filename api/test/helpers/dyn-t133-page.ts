@@ -75,7 +75,7 @@ export interface World {
   writes: { method: string; path: string; body: Obj }[]; asked: string[]; accept: boolean; answer: { to: RegExp; as: Reply; times: number } | null; reads: { to: RegExp; as: Reply } | null; hold: boolean; held: (() => void)[]; replies: { path: string; method: string; status: number; body: string }[];
   funnels(): Obj[]; funnel(name: string): Obj; version(name: string): Obj; quoteRow(): Obj; rules(): Obj[]; sections(): string[]; store(): string; close(): Promise<void>;
 }
-export interface Options { rule?: string; seven?: boolean; testing?: boolean; noDefault?: boolean; long?: boolean; set?: boolean; versions?: boolean; pages?: number }
+export interface Options { rule?: string; seven?: boolean; testing?: boolean; noDefault?: boolean; long?: boolean; set?: boolean; versions?: boolean; pages?: number; pictures?: boolean }
 const when = (value: string) => ({ groups: [{ field: "utm_source", op: "eq", value }] });
 
 export async function startWorld(width: number, o: Options = {}): Promise<World> {
@@ -106,6 +106,7 @@ export async function startWorld(width: number, o: Options = {}): Promise<World>
   if (o.versions) { const b = await kit.send("POST", `/variants/${W}/fork`, { arm: { share_bp: 5000, start: true } }), id = String(b.public_id ?? b.variant?.public_id ?? db.prepare("SELECT public_id FROM leadgen_funnel_variants WHERE funnel_id = ? ORDER BY id DESC LIMIT 1").get(west.id).public_id); await kit.send("PUT", "/variants/" + id, { pages: [one(finish, "Spring")] }); nameThem(id, ["Spring"]); }
   if (o.noDefault) { db.prepare("UPDATE leadgen_quotes SET default_funnel_id = NULL WHERE id = ?").run(q.id); addSite(db as never, "sample", "Example", "finance"); db.prepare("INSERT INTO leadgen_site_quotes (site_id, quote_id, enabled) VALUES ('sample', ?, 1)").run(q.id); }
   if (o.set) { db.prepare("UPDATE leadgen_funnel_variants SET lander_enabled = 1, lander_headline = 'Good morning' WHERE public_id = ?").run(W); db.prepare("UPDATE leadgen_funnels SET meta_pixel_id = '123456789012345', bot_check = 1 WHERE id = ?").run(west.id); }
+  if (o.pictures) for (const [v, u] of [[E, "/media/east.webp"], [W, "/media/west.webp"]]) db.prepare("UPDATE leadgen_funnel_variants SET lander_hero_media_url = ? WHERE public_id = ?").run(u, v);
   if (o.long) { db.prepare("UPDATE leadgen_funnels SET funnel_name = ? WHERE id = ?").run(LONG, west.id); db.prepare("UPDATE leadgen_auctions SET auction_name = ? WHERE auction_name = 'Plain'").run(LONG); db.prepare("UPDATE leadgen_funnel_variants SET auction_id = (SELECT id FROM leadgen_auctions WHERE auction_name = ?) WHERE public_id = ?").run(LONG, W); }
   const all = (sql: string, ...a: unknown[]) => db.prepare(sql).all(...a), byName = (n: string) => all("SELECT * FROM leadgen_funnels WHERE quote_id = ? AND funnel_name = ?", q.id, n)[0];
   const w = { kit, quote, ids, variants: { East: E, West: W }, url: `${EDITOR}/admin/leadgen/quotes/${quote}/edit?variant=${E}`, writes: [], asked: [], accept: true, answer: null, reads: null, hold: false, held: [], replies: [],
@@ -181,6 +182,15 @@ export async function put(page: Page, f: Field, v: string | boolean, root = S) {
 /** A switch by its name, pressed where a person sees it. */
 export async function flip(page: Page, re: RegExp, root = "undefined") { if (!await js<boolean>(page, `(() => { const s = T133.sw(${re}, ${root}); return T133.hit(s && (T133.seen(s) ? s : [...s.labels].find(T133.seen))); })()`)) throw new Error(`no switch ${re}; there stands: ${await there(page, root)}`); await page.locator("[data-t133-hit]").first().click({ timeout: 4000 }); await page.waitForTimeout(200); }
 export const saveOwn = (page: Page, how: Obj = {}) => press(page, /^Save$/, S, { root: S, ...how });
+/** Picks hero.webp, the one picture of the library, in the picker of Settings (the library opens inside the panel). */
+export async function pickPicture(page: Page) {
+  await press(page, /^Library$/); const picks = `T133.q("img, [role=option], button").filter(e => /hero/.test(e.src || T133.spoken(e) || e.innerHTML))`;
+  if (!await until(page, () => js<number>(page, picks + ".length"), n => n > 0, 6000)) throw new Error("the library shows no picture hero.webp; there stands: " + await there(page));
+  await js(page, `T133.hit(${picks}[0])`); await page.locator("[data-t133-hit]").first().click({ timeout: 4000 }); await page.waitForTimeout(1200);
+  if (await js<number>(page, "T133.press(/^(Use( this| picture| image)?|Select|Choose|Insert)$/).length")) { await press(page, /^(Use( this| picture| image)?|Select|Choose|Insert)$/); await page.waitForTimeout(400); }
+}
+/** The pictures a person sees while Settings stands there and the library is closed, by their file: east, west, hero (nothing else on the page holds one). */
+export const shownPictures = (page: Page) => js<string[]>(page, `[...new Set(T133.q("*").flatMap(e => (((e.currentSrc || e.src || "") + " " + getComputedStyle(e).backgroundImage + " " + (e.matches("input") ? e.value : T133.own(e))).match(/\\b(east|west|hero)(?=\\.webp)/g) || [])))]`);
 /** The Save in the bar on top. */
 export const saveTop = (page: Page) => hit(page, "T133.press(/^Save$/).filter(e => !T133.settings()?.contains(e)).sort((a, b) => T133.box(a).top - T133.box(b).top)[0]", "the top Save");
 export async function openName(w: World) { await enter(w); await press(w.page, /^Name$/); if (!await until(w.page, () => js<boolean>(w.page, "!!T133.name()"), Boolean, 6000)) throw new Error("no Name with Activity, Verticals and the reference ID; there stands: " + await there(w.page)); await w.page.waitForTimeout(250); }
