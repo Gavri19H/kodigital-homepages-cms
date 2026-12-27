@@ -2,7 +2,7 @@ import { describe, it } from "vitest";
 import { API, editSection, type Page } from "./helpers/t39-stage";
 import { byName, check, dot, line, openAt, pressAndHear, settle, stands, toTop } from "./helpers/dyn-t239-pieces";
 import { area, fresh, hintPage, inventory, lab, next, nodeFor, ready, reload, selectPart, shot, show, tabNames, unfoldAll } from "./helpers/dyn-t239";
-import { designTrial } from "./helpers/dyn-t239-design";
+import { addressMinimal, designTrial } from "./helpers/dyn-t239-design";
 import { hints, nameFaults, required, titleFaults } from "./helpers/dyn-t239-words";
 
 const room=lab();
@@ -112,16 +112,20 @@ for(const width of [390,1280])describe(width+"px",()=>{
     }finally{await p.context().close()}
   },90000);
 
-  for(const screen of ["panel-button-lists","panel-names","panel-names-address"])it("Design Controls "+screen+" "+width,async()=>{
-    const p=await room.pick(width,screen==="panel-names-address"?"part-address":"part-button","Style");
-    try{
-      if(screen==="panel-names-address"){
-        await area(p).locator("details:not([open])").evaluateAll(els=>els.forEach(e=>e.setAttribute("data-t239-folded","")));
-      }
-      if(screen.startsWith("panel-names")){await unfoldAll(p);await settle(p)}
-      await designTrial(p,screen,width);
-    }finally{await p.context().close()}
+  it("T256.1 row 1 Design Minimal panel-names-address "+width,async()=>{
+    const p=await room.pick(width,"part-address","Style");
+    try{await addressMinimal(p,width)}finally{await p.context().close()}
   },60000);
+  for(const screen of ["panel-button-lists","panel-names","panel-names-address","panel-address-animation"]){
+    const address=screen.includes("address");
+    it((address?"T256.1 row 2 ":"")+"Design Controls "+screen+" "+width,async()=>{
+      const p=await room.pick(width,address?"part-address":"part-button",screen==="panel-address-animation"?"Animation":"Style");
+      try{
+        if(screen!=="panel-button-lists"){await unfoldAll(p);await settle(p)}
+        await designTrial(p,screen,width);
+      }finally{await p.context().close()}
+    },60000);
+  }
   it("T239.2 row 3 save-bar "+width,async()=>{
     const {p}=await fresh(room.s,width);
     try{
