@@ -9,7 +9,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import admin from "../src/admin/router";
 import { makeKvStub } from "./helpers/leadgen-analytics-harness";
 import { addSite, createDb, env, hasSqlite, type SqliteDb } from "./helpers/x06-a2-sqlite";
-import { openPlace } from "./helpers/quote-tabs";
+import { fromMenu, openPlace } from "./helpers/quote-tabs";
 
 const ORIGIN = "https://studio.test";
 type Obj = Record<string, any>;
@@ -83,7 +83,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
   };
   const tab = () => page.locator('.lg-qpanel.active[data-panel="ab"]');
   const openSplit = async (f: Obj, name: string) => {
-    await page.locator(`[data-funnel-col][data-funnel-public-id="${f.public_id}"] [data-ab-badge]`).click();
+    await fromMenu(page, f.public_id, "ab");
     await tab().locator("[data-ab-funnel-name]").getByText(name, { exact: true }).waitFor();
     await page.waitForTimeout(1_000);
   };
@@ -132,7 +132,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     if (by === "the list on the tab") await tab().locator("[data-ab-funnel]").selectOption({ label: "Lagoon funnel" });
     else {
       await openPlace(page, "builder");
-      await page.locator(`[data-funnel-col][data-funnel-public-id="${second.public_id}"] [data-ab-badge]`).click();
+      await fromMenu(page, second.public_id, "ab");
     }
     await expect.poll(() => asked, { message: "the browser asks before the typed shares are lost" }).toEqual(["beforeunload"]);
     await page.waitForTimeout(500);
@@ -522,7 +522,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
   };
   const ownBadge = async () => {
     await openPlace(page, "builder");
-    await page.locator(`[data-funnel-col][data-funnel-public-id="${first.public_id}"] [data-ab-badge]`).click();
+    await fromMenu(page, first.public_id, "ab");
   };
 
   it("the page's own badge while Templates work on the other funnel: address, name and layout are the page's own again, and Save writes there", async () => {
@@ -615,7 +615,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
   it("A/B templates asks with the funnel's name and the share; the press starts the test with the finished version, in one write", async () => {
     const template = await calm();
     await board();
-    await page.locator(`[data-funnel-col][data-funnel-public-id="${second.public_id}"] [data-template-picker]`).click();
+    await fromMenu(page, second.public_id, "template");
     await page.locator("#lg-tpl-ab-btn").click();
     const dialog = page.locator("#lg-tpl-ab-dialog");
     await dialog.getByText("50 % see version B at once: Lagoon funnel").waitFor();

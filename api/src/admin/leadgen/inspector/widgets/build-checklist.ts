@@ -244,6 +244,7 @@ function checklistClient(inspectorV2 = true): string {
           if (grid) { grid.scrollIntoView({block:'nearest'}); grid.focus(); }
         });
       }
+      for (var shut = target && target.closest('details:not([open])'); shut; shut = target.closest('details:not([open])')) shut.open = true;
       ` : ""}if (target) { target.scrollIntoView({block:'nearest'}); target.focus(); }
       return true;
     }

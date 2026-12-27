@@ -133,7 +133,7 @@ for (const width of [390, 1280]) describe(`T117.4 at ${width}`, () => {
     say(`row 7 ${width}`, { line: t.line, picked: t.picked, name, shown }); expect([t.line, t.picked], "still Screens, Name: " + shown).toEqual([["Screens"], ["Name"]]); expect(name, "with its fields").toBeGreaterThan(0);
   });
 
-  const NEEDS = "Enter an activity name.";
+  const NEEDS = "Enter an activity.";
   const fresh = async (page: Page) => { await pick(page, "Screens", "Name"); const list = await field(page, "Activity"), o = (await list.locator("option").allInnerTexts()).find(t => /^\s*\+\s*New activity/i.test(t))!; await list.selectOption({ label: o.trim() }); await settle(page); };
   it(`T117.4 row 8 ${width} the new activity without a name, another label of Screens, then away: Name comes forward with its reason in sight`, T, async () => {
     w = await startWorld(width); await byEdit(w); const page = w.page, wrong: string[] = [];
@@ -147,11 +147,11 @@ for (const width of [390, 1280]) describe(`T117.4 at ${width}`, () => {
   });
 
   for (const named of [false, true]) it(`T117.4 row 9 ${width} a value typed under Settings${named ? " and a changed name" : ""}, Save on top: the line leads to Settings' own Save`, T, async () => {
-    w = await startWorld(width); await byEdit(w); const page = w.page; if (named) await nameIs(page, "Summer"); await pick(page, "Screens", "Settings"); await (await field(page, "Lander headline")).fill("Kept words");
+    w = await startWorld(width); await byEdit(w); const page = w.page; if (named) await nameIs(page, "Summer"); await pick(page, "Screens", "Settings"); await (await field(page, "Headline")).fill("Kept words");
     const before = await words(page); await onTop(page, "Save"); if (named) await expect.poll(() => w.stored(), { message: "the name is stored", timeout: 10_000 }).toBe("Summer"); await page.waitForTimeout(2000); await settle(page);
     const said = (await words(page)).filter(t => !before.includes(t)); say(`row 9 ${width} ${named}`, said);
     expect(said.includes("Saved."), "no plain Saved.: " + JSON.stringify(said)).toBe(false); expect(said.some(t => /Settings/.test(t) && /\bsave\b/i.test(t)), "a line that names Settings and its Save: " + JSON.stringify(said)).toBe(true);
-    if ((await top(page)).picked.join() !== "Settings") await pick(page, "Screens", "Settings"); expect(await (await field(page, "Lander headline")).inputValue(), "the value stands").toBe("Kept words"); expect(await dots(page), "the dot stays").toEqual(["Unsaved changes"]);
+    if ((await top(page)).picked.join() !== "Settings") await pick(page, "Screens", "Settings"); expect(await (await field(page, "Headline")).inputValue(), "the value stands").toBe("Kept words"); expect(await dots(page), "the dot stays").toEqual(["Unsaved changes"]);
   });
 
   for (const from of ["Flow", "Screens with a changed name"] as const) it(`T117.4 row 14 ${width} something unsaved elsewhere, under Flow, Save on top from ${from}: no plain Saved.`, T, async () => {

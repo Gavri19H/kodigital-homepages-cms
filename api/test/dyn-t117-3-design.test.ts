@@ -55,10 +55,10 @@ async function lineRule(page: Page, first: Lay, tab: string): Promise<string[]> 
 /** Screens, Name with "+ New activity" chosen, its box empty and Save pressed once: how the new box and its red line stand. */
 const newRule = (page: Page) => page.evaluate(`(() => { const R = document.querySelector("${at("name")}"), out = [], box = e => e.getBoundingClientRect(), near = (a, b) => Math.abs(a - b) <= 0.6; T117.fields("Activity");
   const list = R.querySelector("select"), field = [...R.querySelectorAll("input")].filter(e => T117.seen(e) && !/checkbox|radio/.test(e.type) && box(e).top >= box(list).bottom - 2)[0];
-  const said = [...R.querySelectorAll("*")].filter(e => T117.seen(e) && [...e.childNodes].some(n => n.nodeType === 3 && n.data.trim() === "Enter an activity name."));
+  const said = [...R.querySelectorAll("*")].filter(e => T117.seen(e) && [...e.childNodes].some(n => n.nodeType === 3 && n.data.trim() === "Enter an activity."));
   if (!field) return ["no box for the new activity under the list"]; field.setAttribute("data-t117-new", "");
-  const gap = box(field).top - box(list).bottom; if (!near(gap, 9)) out.push("the new box stands " + gap + " px under the list instead of 9");
-  if (said.length !== 1) return [...out, "the line 'Enter an activity name.' stands " + said.length + " times: " + R.innerText.slice(0, 400)];
+  const gap = box(field).top - box(list).bottom; if (!near(gap, 6)) out.push("the new box stands " + gap + " px under the list instead of 6");
+  if (said.length !== 1) return [...out, "the line 'Enter an activity.' stands " + said.length + " times: " + R.innerText.slice(0, 400)];
   const e = said[0], s = getComputedStyle(e), g = document.createRange(); e.setAttribute("data-t117-said", ""); g.selectNodeContents(e); const L = [...g.getClientRects()], [r, gr, b] = s.color.match(/[0-9]+/g).map(Number);
   if (s.fontSize !== "11.5px") out.push("the red line has " + s.fontSize + " instead of 11.5px"); if (!(r > 150 && r > gr + 60 && r > b + 60)) out.push("the line isn't red: " + s.color);
   if (!near(L[0].left, box(field).left)) out.push("the red line stands " + (L[0].left - box(field).left) + " px beside its field's left edge");
@@ -75,8 +75,8 @@ async function typedRule(page: Page, was: Rows): Promise<string[]> {
 }
 
 /** A read-only line is a hint: 10.5 px, #8A93A3. */
-const hintRule = (page: Page) => page.evaluate(`(() => { const L = [...document.querySelectorAll('${at("name")} *')].filter(e => T117.seen(e) && !e.children.length && e.textContent.trim() === "read-only"); if (L.length !== 1) return ["read-only stands " + L.length + " times"];
-  L[0].setAttribute("data-t117-hint", ""); const s = getComputedStyle(L[0]); return s.fontSize === "10.5px" && s.color === "rgb(138, 147, 163)" ? [] : ["read-only has " + s.fontSize + " " + s.color + " instead of 10.5px #8A93A3"]; })()`) as Promise<string[]>;
+const hintRule = (page: Page) => page.evaluate(`(() => { const L = [...document.querySelectorAll('${at("name")} *')].filter(e => T117.seen(e) && !e.children.length && /^lgq_/.test(e.textContent.trim())); if (L.length !== 1) return ["the reference ID stands " + L.length + " times"];
+  L[0].setAttribute("data-t117-hint", ""); const s = getComputedStyle(L[0]); return s.fontSize === "10.5px" && s.color === "rgb(138, 147, 163)" ? [] : ["the reference ID has " + s.fontSize + " " + s.color + " instead of 10.5px #8A93A3"]; })()`) as Promise<string[]>;
 /** Each step of the checklist: short texts on one line, whole. */
 const stepRule = async (page: Page) => (await page.evaluate(`T117.long(document.querySelector('${at("checks")}'))`) as string[]).map(t => "not one short line: " + t);
 
@@ -125,7 +125,7 @@ async function look(s: Screen, width: number): Promise<Seen> {
       ["Funnel editor", "the button Publish hidden", `[...document.querySelectorAll('${at("bar")} *')].filter(e => e.innerText?.trim() === 'Publish').forEach(e => { e.style.display = 'none'; e.dataset.gone = '1'; })`, `document.querySelectorAll('[data-gone]').forEach(e => { e.style.display = ''; delete e.dataset.gone; })`, () => editorRule(page)],
       ["One place", "a second Publish beside the tabs", js(at("tabs"), "<button type='button'>Publish</button>"), out, () => placeRule(page, s.own, label)],
       ["One place", "a list Preview site on the page", js("body", "<label>Preview site <select><option>CMS fallback branding</option></select></label>"), out, () => placeRule(page, s.own, label)],
-      ...(s.own === "name" ? [["Look", "read-only at 12 px", `document.querySelector("[data-t117-hint]")?.style.setProperty("font-size", "12px", "important")`, `document.querySelector("[data-t117-hint]")?.style.removeProperty("font-size")`, () => hintRule(page)]] as const : []),
+      ...(s.own === "name" ? [["Look", "the reference ID at 12 px", `document.querySelector("[data-t117-hint]")?.style.setProperty("font-size", "12px", "important")`, `document.querySelector("[data-t117-hint]")?.style.removeProperty("font-size")`, () => hintRule(page)]] as const : []),
       ...(s.own === "checks" ? [["Words", "a long reason in a step", js(at("checks"), "<div>The first page has no section yet, so visitors would see nothing at all here before the next page</div>"), out, () => stepRule(page)]] as const : []),
       ...(s.typed ? [["Funnel editor", "a second Save settings", js(at("name"), "<button type='button'>Save settings</button>"), out, () => typedRule(page, was)],
         ["Funnel editor", "the bar 20 px higher", `document.querySelector('${at("bar")}').style.setProperty("padding-bottom", "20px", "important")`, `document.querySelector('${at("bar")}').style.removeProperty("padding-bottom")`, () => typedRule(page, was)]] as const : []),

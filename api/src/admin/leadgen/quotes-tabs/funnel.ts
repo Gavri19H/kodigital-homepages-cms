@@ -26,6 +26,7 @@ import { L11_AREA_GLOBAL } from "../dynamic/l11/connectors-ui";
 import { ENGINE_WAY_SCRIPT } from "../looks-move/engine-way";
 import { boardPagesTag } from "../quotes-handlers";
 import { embedFn } from "../embed-fn";
+import { DELETE_FUNNEL_SCRIPT, SETTINGS_SCRIPT } from "./funnel-menu";
 import { confirmCss, confirmEs5, reasonLine } from "../studio/messages";
 import { renderScreensRulesRail } from "../rules-rail";
 import { LEADGEN_ELIGIBILITY_REASON_LABELS } from "../ui-offers";
@@ -522,13 +523,13 @@ function renderFunnelColumn(
       <div class="lg-col-title-row">
         <span class="lg-col-title" data-funnel-name data-pin="8.2-inline-rename" tabindex="0" role="textbox" aria-label="Funnel name (click to rename)" title="${escapeHtml(funnel.funnel_name)}">${escapeHtml(funnel.funnel_name)}</span>
         ${isDefault ? renderDefaultChip(builder) : ""}
-        <span class="lg-kebab-btn lg-funnel-kebab" data-funnel-kebab data-chip-menu="funnel" role="button" tabindex="0" aria-label="Funnel options">${BOARD_ICON.kebab}</span>
+        ${builder && activeArms > 1 ? `<span class="lg-fn-versions" data-funnel-versions>${activeArms} versions</span>` : ""}<span class="lg-kebab-btn lg-funnel-kebab" data-funnel-kebab data-chip-menu="funnel" role="button" tabindex="0" aria-label="Funnel options"${builder ? ' aria-haspopup="menu"' : ""}>${builder ? "⋯" : BOARD_ICON.kebab}</span>
       </div>
-      <div class="lg-col-meta">
+      <div class="lg-col-meta"${builder ? " hidden" : ""}>
         <span class="lg-pickchip" data-theme-picker data-pin="8.2-theme-picker" data-chip-funnel-public-id="${escapeHtml(funnel.public_id)}" data-chip-funnel-active-variant="${escapeHtml(funnel.active_variant_public_id ?? "")}" data-theme-preset-id="${escapeHtml(themePresetIdOf(funnel))}" role="button" tabindex="0">${escapeHtml(themeChipLabel(funnel, builder))}</span>
         <span class="lg-pickchip" data-template-picker data-pin="8.2-template-picker" data-chip-funnel-public-id="${escapeHtml(funnel.public_id)}" data-chip-funnel-active-variant="${escapeHtml(funnel.active_variant_public_id ?? "")}" data-template-id="${escapeHtml(frameTemplateIdOf(funnel))}" role="button" tabindex="0">${escapeHtml(templateName)}</span>
       </div>
-      <div class="lg-col-actions">
+      <div class="lg-col-actions"${builder ? " hidden" : ""}>
         <span class="lg-badge-ab" data-ab-badge data-pin="4.3-ab-badge" role="button" tabindex="0">${escapeHtml(abLabel)}</span>
         <span class="lg-btn-ghost lg-col-preview" data-preview data-pin="8.2-preview" role="button" tabindex="0">Preview${BOARD_ICON.arrow}</span>
       </div>
@@ -551,13 +552,16 @@ function renderAddFunnelStub(builder: boolean): string {
 // Menu popovers + the delete-guard dialog. Rendered ONCE (hidden); the island
 // clones/positions a menu anchored to the clicked control and fills the guard
 // dialog from the server's A-5 `blockers` (rendered verbatim, §8.2 clause 5).
-function renderBoardMenus(): string {
+// T133: Theme, Template, A/B and Preview press the marks kept (hidden) in the column whose menu is open.
+function renderBoardMenus(builder: boolean): string {
   const item = (action: string, label: string, danger = false): string =>
     `<div class="lg-menu-item${danger ? " danger" : ""}" data-menu-action="${action}" role="menuitem" tabindex="-1">${escapeHtml(label)}</div>`;
   const menu = (name: string, inner: string): string =>
     `<div class="lg-menu lg-hidden" data-board-menu="${name}" role="menu">${inner}</div>`;
   return `<div class="lg-board-menus" data-board-menus>
-    ${menu("funnel", item("funnel-settings", "Funnel settings") + `<div class="lg-menu-sep"></div>` + item("duplicate", "Duplicate") + item("set-default", "Set as default") + item("move-left", "Move left") + item("move-right", "Move right") + `<div class="lg-menu-sep"></div>` + item("delete", "Delete", true))}
+    ${menu("funnel", builder
+      ? item("funnel-settings", "Settings") + item("rename", "Rename") + item("duplicate", "Duplicate") + item("set-default", "Make default") + item("move-left", "Move left") + item("move-right", "Move right") + `<div class="lg-menu-sep"></div>` + item("theme", "Theme") + item("template", "Template") + item("ab", "A/B") + item("preview", "Preview") + `<div class="lg-menu-sep"></div>` + item("delete", "Delete", true)
+      : item("funnel-settings", "Funnel settings") + `<div class="lg-menu-sep"></div>` + item("duplicate", "Duplicate") + item("set-default", "Set as default") + item("move-left", "Move left") + item("move-right", "Move right") + `<div class="lg-menu-sep"></div>` + item("delete", "Delete", true))}
     ${menu("shared-chip", item("ab-slot", "A/B this slot") + item("slot-rule", "Slot rule") + `<div class="lg-menu-sep"></div>` + item("remove", "Remove", true))}
     ${menu("funnel-chip", item("ab-slot", "A/B this slot") + item("slot-rule", "Slot rule") + `<div class="lg-menu-sep"></div>` + item("chip-up", "Move up") + item("chip-down", "Move down") + `<div class="lg-menu-sep"></div>` + item("remove", "Remove", true))}
     ${menu("page", item("page-up", "Move up") + item("page-down", "Move down") + `<div class="lg-menu-sep"></div>` + item("page-delete", "Delete page", true))}
@@ -640,6 +644,34 @@ function renderFunnelSettingsDialog(
     )
     .join("");
   const variantAttr = current !== null ? escapeHtml(current.public_id) : "";
+  if (builder) {
+    const on = (set: boolean) => (set ? " checked" : "");
+    const row = (id: string, label: string, set: boolean) => `<label class="lg-check"><span>${label}</span><input type="checkbox" role="switch" id="${id}"${on(set)} /></label>`;
+    const box = (id: string, label: string, value: string, more = "") =>
+      `<div class="form-group"><label class="form-label" for="${id}">${label}</label><input id="${id}" class="form-input"${more} value="${escapeHtml(value)}" /></div>`;
+    const fold = (id: string, label: string, inner: string) =>
+      `<details class="lg-fs-fold" data-fs-fold="${id}"><summary><span>${label}</span><span data-fs-set></span></summary>${inner}</details>`;
+    const rules = (a: AuctionListItem) => rulesHref(a) + "&amp;screen=scr-funnel-offer-rules";
+    const auctionRows = `<option value="">No auction</option>` + auctions.map(a =>
+      `<option value="${a.id}" data-own-entry data-rules-href="${rules(a)}"${a === currentAuction ? " selected" : ""}>${escapeHtml(a.auction_name)}</option>`).join("");
+    return `<div class="lg-board-guard lg-hidden" data-funnel-settings role="dialog" aria-modal="true" aria-labelledby="lg-funnel-settings-title" data-settings-variant="${variantAttr}">
+    <div class="lg-board-guard-panel">
+      <div class="lg-board-guard-head"><h3 id="lg-funnel-settings-title">Settings</h3></div>
+      <div class="lg-fsettings-body">
+        <div class="form-group"><label class="form-label" for="lg-funnel-design">Base visual design</label><select id="lg-funnel-design" class="form-select">${designOptions}</select></div>
+        <div class="form-group"><label class="form-label" for="lg-auction-id">Auction</label><select id="lg-auction-id" class="form-select">${auctionRows}</select>
+          <a id="lg-auction-rules"${currentAuction ? ` href="${rules(currentAuction)}"` : " hidden"}>Rules ›</a></div>
+        ${fold("lander", "Opening lander", row("lg-lander-enabled", "Show it", current !== null && !!current.lander_enabled) +
+          row("lg-lander-popup", "As a pop-up", current?.lander_cta_json?.dynamic_popup === true) +
+          box("lg-lander-headline", "Headline", current?.lander_headline ?? "") + box("lg-lander-sub", "Subheadline", current?.lander_subheadline ?? "") +
+          `<div data-fs-picture></div><input type="hidden" id="lg-lander-hero" value="${escapeHtml(current?.lander_hero_media_url ?? "")}" />`)}
+        ${fold("tracking", "Tracking", box("lg-funnel-meta-pixel", "Facebook pixel ID", currentMetaPixel, ' inputmode="numeric" autocomplete="off"') +
+          row("lg-funnel-bot-check", "Check for bots", currentBotCheck) + row("lg-show-prior-answers", "Show earlier answers", showPrior))}
+      </div>
+      <div class="lg-board-guard-foot"><p data-fs-error role="alert" hidden></p><button type="button" class="btn btn-outline" data-funnel-settings-close>Cancel</button><button type="button" class="btn btn-primary" data-funnel-settings-save>Save</button></div>
+    </div>
+  </div>`;
+  }
   return `<div class="lg-board-guard lg-hidden" data-funnel-settings role="dialog" aria-modal="true" aria-labelledby="lg-funnel-settings-title" data-settings-variant="${variantAttr}">
     <div class="lg-board-guard-panel">
       <div class="lg-board-guard-head"><h3 id="lg-funnel-settings-title">Funnel settings</h3></div>
@@ -847,7 +879,7 @@ export function renderBuilderPanel(
       ${builder ? renderScreensRulesRail(railData) : renderQuoteRulesRail(railData)}
     </div>
   </div>
-  ${renderBoardMenus()}
+  ${renderBoardMenus(builder)}
   ${renderFunnelSettingsDialog(designs, auctions, currentSettingsVariant, funnelMetaPixelOf(currentFunnel), funnelBotCheckOf(currentFunnel), builder, funnelShowPriorOf(currentFunnel))}
   ${renderSharedSlotAbDialog()}
   ${renderSharedSlotRuledDialog()}
@@ -908,6 +940,8 @@ export function renderBuilderPanel(
 // The empty-registry editor ships the original island. The builder adds its
 // Publish controls at the same per-site write and acknowledgement points.
 function quoteEditorScript(publish: boolean, inspectorHost = false): string {
+  const notDone = inspectorHost ? "'Not saved. Try again.'" : "firstFieldError(res.body)";
+  const noAnswer = inspectorHost ? ", function () { showInlineErr(null, 'No answer from the server. Reload to see what is stored.'); }" : "";
   return `
 (function () {
   var root = document.getElementById('lg-quote-editor');
@@ -1195,7 +1229,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     if (!node) { return false; }${inspectorHost ? `
     // The board is being drawn again: show the control there too, once it stands.
     if (tab === 'builder' && window.__lgBoardRenewal) { window.__lgBoardRenewed = function () { revealPublishFixTarget(tab, sel); }; }` : ""}
-    if (node.scrollIntoView) { node.scrollIntoView({ block: 'center', inline: 'nearest' }); }
+    ${inspectorHost ? "for (var shut = node.closest('details:not([open])'); shut; shut = node.closest('details:not([open])')) { shut.open = true; }\n    " : ""}if (node.scrollIntoView) { node.scrollIntoView({ block: 'center', inline: 'nearest' }); }
     var prev = document.querySelector('[data-publish-fix-flash]');
     if (prev) { prev.removeAttribute('data-publish-fix-flash'); }
     node.setAttribute('data-publish-fix-flash', '1');
@@ -5635,6 +5669,8 @@ ${inspectorHost ? `    if (el.hasAttribute('data-footer-social-add')) { addSocia
         if (typedIn && !fields) names.push('the field you are typing in');
         if (names.length && text !== refusedTheme && text !== refusedPlace) text = 'Unsaved changes in ' + names.join(', ') + '. ' + text;
       }
+      // These stand beside their fields under Name (board-ab-editor.ts).
+      ['Enter a name.', 'Enter an activity.', 'Pick at least one vertical.'].forEach(function (line) { text = text.split(line).join('').trim(); });
       // Never a plain 'Saved.' while a panel with a Save of its own holds something: it is named.
       // A refused theme value stands alone.
       var open = text === refusedTheme ? [] : openPanels(), before = id === 'lg-quote-ok' ? text.replace(/^Saved[.] ?/, '') : text;
@@ -5934,7 +5970,7 @@ ${inspectorHost ? `  root.addEventListener('focusout', function () { typedIn = n
     board = document.querySelector('[data-board]');
     shell = document.querySelector('.lg-board-shell');
     dataEl = document.getElementById('lg-board-data');
-    BOARD = readBoardBlob(dataEl);
+    BOARD = readBoardBlob(dataEl);${inspectorHost ? "\n    closeMenus();" : ""}
     menusRoot = document.querySelector('[data-board-menus]');
     fsettingsEl = document.querySelector('[data-funnel-settings]');
     fsettings = null;
@@ -6068,7 +6104,7 @@ ${inspectorHost ? `  // A saved activity (Screens, Name) brings another section 
   function settingsUnsaved() {
     var now = fsettings ? collectFunnelSettings() : {};
     var px = fsById('lg-funnel-meta-pixel'), bc = fsById('lg-funnel-bot-check'), sp = fsById('lg-show-prior-answers');
-    return !!fsettings && (fsettings.writing || !!px && px.value !== fsettings.pixel || !!bc && bc.checked !== fsettings.bot ||
+    return !!fsettings && (fsettings.writing || Object.keys(fsettings.unsure || {}).length > 0 || !!px && px.value !== fsettings.pixel || !!bc && bc.checked !== fsettings.bot ||
       !!sp && sp.checked !== fsettings.prior || Object.keys(now).some(function (key) { return now[key] !== fsettings.fields[key]; }));
   }
   window.__lgSettingsUnsaved = settingsUnsaved;
@@ -6621,16 +6657,17 @@ ${inspectorHost ? `    stagePages(funnel, explicitRemoval === true);` : `    var
     });
   }
   function duplicateFunnel(pub) {
-    req('POST', API + '/funnels/' + encodeURIComponent(pub) + '/duplicate', {}).then(function (res) {
-      if (!res.ok) { showInlineErr(null, firstFieldError(res.body), res.body); return; }
+    req('POST', API + '/funnels/' + encodeURIComponent(pub) + '/duplicate', {}).then(function (res) {${inspectorHost ? `
+      if (res.status === 400 && res.body && Array.isArray(res.body.problems)) { showInlineErr(null, 'Not duplicated. Pick a saved theme for it first.'); return; }` : ""}
+      if (!res.ok) { showInlineErr(null, ${notDone}, res.body); return; }
       reloadPage();
-    });
+    }${noAnswer});
   }
   function setDefaultFunnel(pub) {
     req('PUT', API + '/quotes/' + encodeURIComponent(quoteId) + '/default-funnel', { funnel_id: pub }).then(function (res) {
-      if (!res.ok) { showInlineErr(null, firstFieldError(res.body), res.body); return; }
+      if (!res.ok) { showInlineErr(null, ${notDone}, res.body); return; }
       reloadPage();
-    });
+    }${noAnswer});
   }
   function moveFunnel(pub, dir) {
     var fs = orderedFunnels(); var idx = -1; var i;
@@ -6641,12 +6678,12 @@ ${inspectorHost ? `    stagePages(funnel, explicitRemoval === true);` : `    var
     var order = []; for (i = 0; i < fs.length; i++) { order.push(fs[i].public_id); }
     var tmp = order[idx]; order[idx] = order[to]; order[to] = tmp;
     req('PUT', API + '/quotes/' + encodeURIComponent(quoteId) + '/funnel-order', { order: order }).then(function (res) {
-      if (!res.ok) { showInlineErr(null, firstFieldError(res.body), res.body); return; }
+      if (!res.ok) { showInlineErr(null, ${notDone}, res.body); return; }
       reloadPage();
-    });
+    }${noAnswer});
   }
   // With "remove" the dialog is a question: the safe answer has the focus, so Enter keeps the funnel.
-  function renderGuard(blockers, title, remove) {
+  function renderGuard(blockers, title, remove${inspectorHost ? ", again" : ""}) {
     var guard = document.querySelector('[data-board-guard]');
     var bodyEl = document.querySelector('[data-board-guard-body]');
     if (!guard || !bodyEl) { return; }
@@ -6656,19 +6693,21 @@ ${inspectorHost ? `    stagePages(funnel, explicitRemoval === true);` : `    var
     for (i = 0; i < list.length; i++) {
       var row = document.createElement('div');
       row.className = 'lg-guard-blocker';
-      row.appendChild(document.createTextNode(list[i]));
+      ${inspectorHost ? "guardLine(row, list[i]);" : "row.appendChild(document.createTextNode(list[i]));"}
       bodyEl.appendChild(row);
     }
-    document.getElementById('lg-board-guard-title').textContent = title || "Can't delete this funnel";
+    ${inspectorHost ? `var guardTitle = document.getElementById('lg-board-guard-title');
+    guardTitle.textContent = '';
+    guardLine(guardTitle, title || "Can't delete this funnel");` : `document.getElementById('lg-board-guard-title').textContent = title || "Can't delete this funnel";`}
     var closeBtn = guard.querySelector('[data-board-guard-close]'), deleteBtn = guard.querySelector('[data-board-guard-delete]');
     closeBtn.textContent = remove ? 'Cancel' : 'Close';
     deleteBtn.hidden = !remove;
     deleteBtn.onclick = remove ? function () { closeGuard(); remove(); } : null;
-    show(guard);
+    ${inspectorHost ? "deleteBtn.textContent = again || 'Delete for good';\n    guard.toggleAttribute('data-again', !!again);\n    guard.toggleAttribute('data-refused', !remove || !!again);\n    " : ""}show(guard);
     closeBtn.focus();
   }
   function closeGuard() { hide(document.querySelector('[data-board-guard]')); }
-  function deleteFunnel(pub) {
+${inspectorHost ? DELETE_FUNNEL_SCRIPT : `  function deleteFunnel(pub) {
     var f = funnelByPublic(pub), pages = (f && f.pages) || [], screens = 0;
     if (!f) { return; }
     function count(n, one) { return n + ' ' + one + (n === 1 ? '' : 's'); }
@@ -6692,7 +6731,7 @@ ${inspectorHost ? `    stagePages(funnel, explicitRemoval === true);` : `    var
       if (!res.ok) { showInlineErr(null, firstFieldError(res.body), res.body); return; }
       reloadPage();
     }, function () { showInlineErr(null, 'No answer from the server. Reload the page to see whether \\u201c' + name + '\\u201d is still there.'); });
-  }
+  }`}
 
   /* ===== FUNNEL SETTINGS DIALOG (relocated §8.2) ===== */
   // The single shared dialog rendered by renderFunnelSettingsDialog. On kebab
@@ -6703,7 +6742,7 @@ ${inspectorHost ? `    stagePages(funnel, explicitRemoval === true);` : `    var
   // path -- the field-present hardening collectPayload documents, dedicated path.
   var fsettingsEl = document.querySelector('[data-funnel-settings]');
   var fsettings = null;
-  function fsById(id) { return document.getElementById(id); }
+  function fsById(id) { return document.getElementById(id); }${inspectorHost ? SETTINGS_SCRIPT : ""}
   function updateAuctionRulesLink(select) {
     var link = fsById('lg-auction-rules');
     if (!link) { return; }
@@ -6716,7 +6755,7 @@ ${inspectorHost ? `    stagePages(funnel, explicitRemoval === true);` : `    var
     if (ev.target && ev.target.id === 'lg-auction-id') { updateAuctionRulesLink(ev.target); }
   });
   function openFunnelSettings(pub) {
-    if (!fsettingsEl || (fsettings && fsettings.writing)) { return; }
+    if (!fsettingsEl || (fsettings && fsettings.writing)) { return; }${inspectorHost ? "\n    if (fsUnsure()) { fsReread(function () { openFunnelSettings(pub); }); return; }" : ""}
     var f = funnelByPublic(pub);
     var s = f ? f.settings : null;
     if (!s || !s.variant_public_id) { showInlineErr(null, 'This funnel has no active variant to configure.'); return; }
@@ -6744,7 +6783,11 @@ ${inspectorHost ? `    stagePages(funnel, explicitRemoval === true);` : `    var
     if (save) { save.disabled = false; }${inspectorHost ? `
     // FULL-U2 (SA-1): inside the settings panel the dialog is drawn in place (Funnel settings tab); its title names the funnel.
     var fsTitle = fsById('lg-funnel-settings-title');
-    if (fsTitle && fsettingsInline()) { fsTitle.textContent = 'Funnel settings · ' + (f.name || ''); }` : ""}
+    if (fsTitle) { fsTitle.textContent = fsTitle.title = f.name || 'Settings'; }
+    fsLast = pub;
+    fsSay('');
+    fsMarks();
+    if (window.__lgLanderPicture) { window.__lgLanderPicture(); }` : ""}
     show(fsettingsEl);
   }${inspectorHost ? `
   function fsettingsInline() { return !!(fsettingsEl && fsettingsEl.closest && fsettingsEl.closest('[data-insp-widget-slot]')); }
@@ -6754,11 +6797,11 @@ ${inspectorHost ? `    stagePages(funnel, explicitRemoval === true);` : `    var
     if (el !== fsettingsEl || fsettings) { return; }
     var fs = orderedFunnels(); var pick = null; var i;
     for (i = 0; i < fs.length; i++) { if (fs[i].is_default) { pick = fs[i]; break; } }
-    pick = pick || fs[0];
+    pick = funnelByPublic(fsLast) || pick || fs[0];
     if (pick) { openFunnelSettings(pick.public_id); }
   };` : ""}
   function closeFunnelSettings() {
-    if (fsettings && fsettings.writing) { return; }
+    if (fsettings && fsettings.writing) { return; }${inspectorHost ? "\n    if (fsUnsure()) { var lost = fsettings.funnel; fsReread(function () { hide(fsettingsEl); if (fsettingsInline()) { openFunnelSettings(lost); } }); return; }" : ""}
     var px = fsById('lg-funnel-meta-pixel');
     if (fsettings && px) { px.value = fsettings.pixel; }${inspectorHost ? `
     // In place, Cancel puts back the saved values and the dialog stays open on the same funnel.
@@ -6831,7 +6874,7 @@ ${inspectorHost ? `    stagePages(funnel, explicitRemoval === true);` : `    var
     if (!opened) { showInlineErr(null, 'No funnel selected to save.'); return; }
     var dialog = fsettingsEl;
     var btn = dialog.querySelector('[data-funnel-settings-save]');
-    if (btn.disabled) { return; }
+    if (btn.disabled${inspectorHost ? " || fsWaits()" : ""}) { return; }
     var px = fsById('lg-funnel-meta-pixel');
     var draft = px && px.value;
     var nextPixel = px ? px.value.replace(/^\\s+|\\s+$/g, '') : opened.pixel;
@@ -6840,31 +6883,34 @@ ${inspectorHost ? `    stagePages(funnel, explicitRemoval === true);` : `    var
     var nextBot = bc ? bc.checked : opened.bot;
     var botChanged = nextBot !== opened.bot;
     if (pixelChanged && nextPixel && !funnelPixelPattern.test(nextPixel)) {
-      showInlineErr(px, 'Facebook pixel ID must be the number shown in Meta Events Manager.'); return;
+      ${inspectorHost ? `fsSay('Enter the number from Meta Events Manager.', px);` : `showInlineErr(px, 'Facebook pixel ID must be the number shown in Meta Events Manager.');`} return;
     }
     var spEl = fsById('lg-show-prior-answers');
     var nextPrior = spEl ? spEl.checked : opened.prior;
     var priorChanged = nextPrior !== opened.prior;
     var fsettingsFunnel = opened.funnel;
     var body = dialog.querySelector('.lg-fsettings-body');
-    btn.disabled = true;
-    var checked = pixelChanged ? Promise.resolve().then(savedFunnelConnections).then(function (connectors) {
+    ${inspectorHost ? `var unsure = opened.unsure || (opened.unsure = {}); // sent, and no sure answer yet: they go with the next Save, changed or not
+    pixelChanged = pixelChanged || !!unsure.meta_pixel_id; botChanged = botChanged || !!unsure.bot_check; priorChanged = priorChanged || !!unsure.show_prior_answers;
+    fsSay('');
+    ` : ""}btn.disabled = true;
+    var checked = pixelChanged${inspectorHost ? " && nextPixel !== opened.pixel" : ""} ? Promise.resolve().then(savedFunnelConnections).then(function (connectors) {
       return funnelPixelQuestion(connectors, opened.pixel, nextPixel);
-    }).catch(function () { throw new Error('Conversions could not check Facebook tracking. Try again.'); }) : Promise.resolve(null);
+    }).catch(function () { throw new Error(${inspectorHost ? "'Facebook tracking could not be checked. Try again.'" : "'Conversions could not check Facebook tracking. Try again.'"}); }) : Promise.resolve(null);
     checked.then(function (question) {
       if (opened !== fsettings || dialog !== fsettingsEl) { return; }
-      if (px && px.value !== draft) { showInlineErr(px, 'The pixel changed during the check. Save again to check it.'); return; }
-      if (question && !window.confirm(question)) { px.value = opened.pixel; pixelChanged = false; }
+      if (px && px.value !== draft) { ${inspectorHost ? `fsSay('The pixel changed. Save again to check it.', px);` : `showInlineErr(px, 'The pixel changed during the check. Save again to check it.');`} return; }
+      ${inspectorHost ? "if (fsWaits()) { return; }\n      " : ""}if (question && !window.confirm(question)) { px.value = opened.pixel; pixelChanged = ${inspectorHost ? "!!unsure.meta_pixel_id; nextPixel = opened.pixel" : "false"}; }
       var fields = collectFunnelSettings();
       var changes = {};
       Object.keys(fields).forEach(function (key) {
-        if (fields[key] !== opened.fields[key]) { changes[key] = fields[key]; }
+        if (fields[key] !== opened.fields[key]${inspectorHost ? " || unsure[key]" : ""}) { changes[key] = fields[key]; }
       });
       var variantChanged = Object.keys(changes).length > 0;
       if (!variantChanged && !pixelChanged && !botChanged && !priorChanged) { closeFunnelSettings(); return; }
       opened.writing = true;
       body.setAttribute('inert', '');
-      var put = variantChanged ? req('PUT', API + '/variants/' + encodeURIComponent(opened.variant), changes).then(function (res) {
+      var put = variantChanged ? ${inspectorHost ? "fsSend('PUT', API + '/variants/' + encodeURIComponent(opened.variant), changes, unsure)" : "req('PUT', API + '/variants/' + encodeURIComponent(opened.variant), changes)"}.then(function (res) {
         if (!res.ok) { throw new Error(firstFieldError(res.body)); }
         Object.keys(changes).forEach(function (key) { opened.saved[key] = changes[key]; });
         opened.fields = fields;
@@ -6872,7 +6918,7 @@ ${inspectorHost ? `    stagePages(funnel, explicitRemoval === true);` : `    var
       return put.then(function () {
         if (!pixelChanged && !botChanged && !priorChanged) { return; }
         // Only what changed is sent (JSON drops the undefined ones).
-        return req('PATCH', API + '/funnels/' + encodeURIComponent(fsettingsFunnel), { meta_pixel_id: pixelChanged ? (nextPixel === '' ? null : nextPixel) : undefined, bot_check: botChanged ? nextBot : undefined, show_prior_answers: priorChanged ? nextPrior : undefined }).then(function (res) {
+        return ${inspectorHost ? "fsSend" : "req"}('PATCH', API + '/funnels/' + encodeURIComponent(fsettingsFunnel), { meta_pixel_id: pixelChanged ? (nextPixel === '' ? null : nextPixel) : undefined, bot_check: botChanged ? nextBot : undefined, show_prior_answers: priorChanged ? nextPrior : undefined }${inspectorHost ? ", unsure" : ""}).then(function (res) {
           if (!res.ok) { throw new Error(firstFieldError(res.body)); }
           if (pixelChanged) { opened.pixel = nextPixel; opened.saved.meta_pixel_id = nextPixel; }
           if (botChanged) { opened.bot = nextBot; opened.saved.bot_check = nextBot; }
@@ -6883,7 +6929,7 @@ ${inspectorHost ? `    stagePages(funnel, explicitRemoval === true);` : `    var
         reloadPage();
       });
     }).catch(function (err) {
-      if (opened === fsettings && dialog === fsettingsEl) { showInlineErr(px || btn, err.message || 'Could not save funnel settings. Try again.'); }
+      if (opened === fsettings && dialog === fsettingsEl) { ${inspectorHost ? "fsSay(err.message || 'Not saved. Try again.', err.field, err.way);" : "showInlineErr(px || btn, err.message || 'Could not save funnel settings. Try again.');"} }
     }).then(function () {
       if (opened !== fsettings || dialog !== fsettingsEl) { return; }
       opened.writing = false;
@@ -6909,9 +6955,9 @@ ${inspectorHost ? `    stagePages(funnel, explicitRemoval === true);` : `    var
       var next = nameEl.textContent.replace(/^\\s+|\\s+$/g, '');
       if (!commit || next === '' || next === original) { nameEl.textContent = original; return; }
       req('PATCH', API + '/funnels/' + encodeURIComponent(funnelPub), { funnel_name: next }).then(function (res) {
-        if (!res.ok) { nameEl.textContent = original; showInlineErr(null, firstFieldError(res.body), res.body); return; }
+        if (!res.ok) { nameEl.textContent = original; showInlineErr(null, ${notDone}, res.body); return; }
         reloadPage();
-      });
+      }${noAnswer});
     }
     function onBlur() { finish(true); }
     function onKey(e) {
@@ -8225,7 +8271,28 @@ ${inspectorHost ? `    var ce = t.closest('[data-chip-edit]');
   });
 
   document.addEventListener('keydown', function (ev) {
-    if (ev.key === 'Escape') { closeMenus(); closeGuard(); closeFunnelSettings(); closeSharedAbEditor(); closeSharedRuledEditor(); return; }
+${inspectorHost ? `    if (openMenuEl && ev.key === 'Escape') {
+      var opener = openMenuAnchor;
+      closeMenus();
+      if (opener && opener.isConnected) { opener.focus(); }
+      return;
+    }
+    if (openMenuEl && ev.key === 'Tab') { // on from its button; the menu itself stands at the end of the page
+      var from = openMenuAnchor;
+      closeMenus();
+      if (from && from.isConnected) { from.focus(); }
+      return;
+    }
+    if (openMenuEl && /^(ArrowDown|ArrowUp|Home|End)$/.test(ev.key)) {
+      var lines = Array.prototype.slice.call(openMenuEl.querySelectorAll('.lg-menu-item')), at = lines.indexOf(document.activeElement);
+      ev.preventDefault();
+      at = ev.key === 'Home' ? 0 : ev.key === 'End' ? lines.length - 1 : (at + (ev.key === 'ArrowDown' ? 1 : lines.length - 1) + (at < 0 && ev.key === 'ArrowUp' ? 1 : 0)) % lines.length;
+      if (lines[at]) { lines[at].focus(); }
+      return;
+    }
+    var question = document.querySelector('[data-board-guard]');
+    if (ev.key === 'Escape' && question && !question.classList.contains('lg-hidden')) { closeGuard(); return; } // only what is on top
+` : ""}    if (ev.key === 'Escape') { closeMenus(); closeGuard(); closeFunnelSettings(); closeSharedAbEditor(); closeSharedRuledEditor(); return; }
     if (ev.key !== 'Enter' && ev.key !== ' ') { return; }
     var t = ev.target;
     if (!t || !t.closest) { return; }
@@ -8278,7 +8345,16 @@ ${inspectorHost ? `    var ce = t.closest('[data-chip-edit]');
   });
 
   function dispatchMenuAction(action, ctx) {
-    if (action === 'duplicate') { duplicateFunnel(ctx.funnelPub); return; }
+${inspectorHost ? `    var mark = { rename: '[data-funnel-name]', theme: '[data-theme-picker]', template: '[data-template-picker]', ab: '[data-ab-badge]', preview: '[data-preview]' }[action];
+    if (mark) {
+      var its = Array.prototype.filter.call(document.querySelectorAll('[data-funnel-col]'), function (col) { return col.getAttribute('data-funnel-public-id') === ctx.funnelPub; })[0];
+      its = its && its.querySelector(mark);
+      if (!its) { return; }
+      its.click();
+      if (action === 'rename') { window.getSelection().selectAllChildren(its); }
+      return;
+    }
+` : ""}    if (action === 'duplicate') { duplicateFunnel(ctx.funnelPub); return; }
     if (action === 'set-default') { setDefaultFunnel(ctx.funnelPub); return; }
     if (action === 'move-left') { moveFunnel(ctx.funnelPub, 'left'); return; }
     if (action === 'move-right') { moveFunnel(ctx.funnelPub, 'right'); return; }
