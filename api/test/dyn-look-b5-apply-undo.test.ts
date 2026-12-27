@@ -352,7 +352,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await page.locator("#lg-tpl-apply-btn").click();
     await page.locator("label:has(#lg-tpl-apply-all)").click();
     await page.locator(`[data-apply-choice="${w.template.public_id}"]`).click();
-    await page.locator("#lg-tpl-apply-confirm-list").filter({ hasText: "It replaces looks you set" }).waitFor();
+    await page.locator("#lg-tpl-apply-confirm-list").filter({ hasText: "Replaced: " }).waitFor();
   };
   const UNSURE = /The answer did not arrive/;
   const undoWorks = async (button: ReturnType<Page["locator"]>, before: Obj) => {
@@ -360,17 +360,21 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await expect.poll(() => w.row(), { timeout: 8_000 }).toEqual(before);
   };
 
+  // Layout says it in the short words of T125; Settings below as before.
+  const NOT_SURE = /^Not confirmed\. Reload to see if it was applied\.$/, OTHER = /^Changed in another window\. Copy your change, reload, then save again\.$/;
   it("Layout: the answer is cut after the server wrote; the page says it isn't certain, and Undo is there after the reload", async () => {
     const before = w.row();
     await open();
     await question();
     cut = true;
     await page.locator("#lg-tpl-apply-confirm-btn").click();
-    await expect.poll(() => page.locator("#lg-tpl-apply-error").innerText()).toMatch(UNSURE);
+    await expect.poll(() => page.locator("#lg-tpl-apply-error").innerText()).toMatch(NOT_SURE);
     expect(w.row(), "the server did it").not.toEqual(before);
     // A second press can't take the way back away.
     await page.locator("#lg-tpl-apply-confirm-btn").click();
-    await expect.poll(() => page.locator("#lg-tpl-apply-error").innerText()).toMatch(SOMEONE);
+    // Whether the first press or somebody else is stored, the page can't know: it goes on saying that it isn't certain.
+    await page.waitForTimeout(1_000);
+    expect(await page.locator("#lg-tpl-apply-error").innerText()).toMatch(NOT_SURE);
     await page.reload();
     await page.waitForTimeout(1_500);
     const undo = page.locator("#lg-tpl-apply-undo-btn");
@@ -384,11 +388,11 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     const before = w.row();
     await context.route("**/apply-template", route => route.abort("connectionreset"), { times: 1 });
     await page.locator("#lg-tpl-apply-confirm-btn").click();
-    await expect.poll(() => page.locator("#lg-tpl-apply-error").innerText()).toMatch(UNSURE);
+    await expect.poll(() => page.locator("#lg-tpl-apply-error").innerText()).toMatch(NOT_SURE);
     await page.reload();
     await page.waitForTimeout(1_500);
     await page.locator("#lg-tpl-apply-undo-btn").click();
-    await expect.poll(() => page.locator("#lg-tpl-bar-error").innerText()).toMatch(/Undo changed nothing/);
+    await expect.poll(() => page.locator("#lg-tpl-bar-error").innerText()).toMatch(OTHER);
     expect(w.row()).toEqual(before);
   }, 90_000);
 
@@ -398,7 +402,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await w.otherTab();
     const before = w.row();
     await page.locator("#lg-tpl-apply-confirm-btn").click();
-    await expect.poll(() => page.locator("#lg-tpl-apply-error").innerText()).toMatch(SOMEONE);
+    await expect.poll(() => page.locator("#lg-tpl-apply-error").innerText()).toMatch(OTHER);
     expect(w.row()).toEqual(before);
   }, 90_000);
 
@@ -560,7 +564,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await page.locator("label:has(#lg-tpl-apply-all)").click();
     await page.locator(`[data-apply-choice="${template.public_id}"]`).click();
     const list = page.locator("#lg-tpl-apply-confirm-list");
-    await list.filter({ hasText: "becomes this funnel" }).waitFor();
+    await list.filter({ hasText: "This funnel gets" }).waitFor();
     await picture("2-question");
     const said = await list.innerText();
     console.info("NEWDRIVE said", width, said.replace(/\n+/g, " / "));

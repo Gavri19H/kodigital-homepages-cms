@@ -140,7 +140,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     expect(await page.locator("[data-ab-funnel]").inputValue()).toBe(first.public_id);
     expect(await page.locator("[data-alloc-input]").first().inputValue(), "what was typed").toBe("70");
     await openPlace(page, "templates");
-    expect(await page.locator("#lg-tpl-target-name").textContent()).toBe("Harbour funnel");
+    expect(await page.locator("#lg-tpl-target-select option:checked").textContent()).toBe("Harbour funnel");
   }, 60_000);
 
   it("the page is closed after the first request of a change: the test still runs, with the new shares or the old", async () => {
@@ -507,7 +507,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
 
   const templatesOf = async (name: string) => {
     await openPlace(page, "templates");
-    await page.locator("#lg-tpl-target-name").getByText(name, { exact: true }).waitFor();
+    await expect.poll(() => page.locator("#lg-tpl-target-select option:checked").textContent()).toBe(name);
   };
   const tagline = () => page.locator('.lg-qpanel[data-panel="templates"] [data-frame-key="header.tagline"]').first();
   const typeTagline = (words: string) => tagline().evaluate((el: any, v) => { el.value = v; for (const name of ["input", "change"]) el.dispatchEvent(new (globalThis as any).Event(name, { bubbles: true })); }, words);
@@ -589,7 +589,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await tab().locator("[data-alloc-input]").nth(1).fill("30");
     await templatesOf("Harbour funnel");
     await page.locator("#lg-tpl-target-select").selectOption({ label: "Lagoon funnel" });
-    await page.locator("#lg-tpl-target-name").getByText("Lagoon funnel", { exact: true }).waitFor();
+    await expect.poll(() => page.locator("#lg-tpl-target-select option:checked").textContent()).toBe("Lagoon funnel");
     await page.waitForTimeout(1_000); // both answers about the other funnel are in
     await page.locator("#lg-save-allocations").evaluate((el: any) => el.click()); // on the A/B tab, which would open the other funnel
     await expect.poll(() => shares(first)).toEqual([7000, 3000]);
@@ -616,13 +616,13 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await page.locator(`[data-funnel-col][data-funnel-public-id="${second.public_id}"] [data-template-picker]`).click();
     await page.locator("#lg-tpl-ab-btn").click();
     const dialog = page.locator("#lg-tpl-ab-dialog");
-    await dialog.getByText("The test starts at once: from then on 50 % of the visitors of Lagoon funnel get the new version.").waitFor();
+    await dialog.getByText("50 % see version B at once: Lagoon funnel").waitFor();
     expect(tests(second), "nothing runs before the press").toEqual([]);
     await dialog.locator("select").selectOption({ label: "Calm frame" });
     writes = [];
     const asked: string[] = [], loaded = page.waitForEvent("load");
     page.on("dialog", d => { asked.push(d.type()); void d.accept(); });
-    await dialog.getByRole("button", { name: "Start the A/B test" }).click();
+    await dialog.getByRole("button", { name: "Start the test" }).click();
     await loaded;
     expect(asked, "nothing is unsaved: the page opens again without a question").toEqual([]);
     expect(tests(second)).toEqual([["running", 1]]);
