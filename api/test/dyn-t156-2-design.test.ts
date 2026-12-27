@@ -162,7 +162,7 @@ async function show(stage: Stage, width: Width, screen: Screen, stored: { id: st
   }
   if (screen === "section-activity" || screen === "section-vertical") {
     const id = screen === "section-activity" ? "#lg-section-activity" : "#lg-section-vertical";
-    const field = page.locator(id), own = await field.evaluate((e: any) => e.tagName === "SELECT" && e.checkVisibility() && getComputedStyle(e).appearance !== "base-select");
+    const field = page.locator(id), own = await field.evaluate((e: any) => e.tagName === "SELECT" && e.checkVisibility() && e.ownerDocument.defaultView.getComputedStyle(e).appearance !== "base-select");
     if (own) { // the browser draws this list outside the page: no picture can hold it
       await field.focus();
       check(await field.evaluate((e: any) => e.matches(":focus")), "SET-UP: the field has the focus", id);
