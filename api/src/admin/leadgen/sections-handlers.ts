@@ -3186,7 +3186,8 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     frame?.funnelPublicId ?? body.studio_funnel, frame?.variantPublicId ?? body.studio_variant, pageFrame?.stored?.pages);
   if (drawing) {
     nodes = drawing.nodes;
-    if (body.runtime !== true) sectionCtx.studio_checkout = part => drawing.checkout(part, sectionCtx.preview?.theme?.checkout);
+    if (body.runtime !== true) sectionCtx.studio_checkout = part => drawing.checkout(part, sectionCtx.preview?.theme?.checkout,
+      (themeTokens?.design ?? design).breakpoints.desktopMin);
   }
   // R-h′: the page this preview is opened in (the Preview pane's frame, or Play's theme_from page) and its engine
   // inputs, for the draft check and the look sheet; a standalone section preview has none (today's rule).
