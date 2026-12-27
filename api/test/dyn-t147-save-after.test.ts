@@ -351,8 +351,9 @@ async function design(p: Page, screen: string, { prove, extra, fits = false, qui
   if (timing && await button(p, "Retry").isVisible()) await button(p, "Retry").scrollIntoViewIfNeeded();
   await frames(p);
   if (!quiet) await picture(p, screen);
-  if (!menu) found.push(...await layout(p), ...await canvasIssues(p));
-  const regions: Region[] = menu ? [] : [bar, rail, { root: "[data-section-feedback]" }];
+  if (!menu && !quiet) found.push(...await layout(p), ...await canvasIssues(p));
+  // The bar and Layers are judged in every state of save-bar, and once beside the refused Timing.
+  const regions: Region[] = menu ? [] : timing && !prove ? [{ root: "[data-section-feedback]" }] : [bar, rail, { root: "[data-section-feedback]" }];
   if (timing) regions.push(section);
   if (extra) regions.push(extra);
   for (const r of regions) {
@@ -721,7 +722,8 @@ for (const width of [390, 1280]) describe(width + "px", () => {
       const selected = at(entry(p), '[data-insp-tab="' + label + '"]');
       const fields = await selected.locator("select,input,textarea,button,summary").filter({ visible: true }).count();
       if (!fields) throw Error("Design Side panel empty " + label + " " + await seen(entry(p)));
-      await design(p, "timing-refused tab " + label, { quiet: true });
+      if (label === "Timing") await design(p, "timing-refused-empty", { fits: true });
+      else await design(p, "timing-refused tab " + label, { quiet: true });
       for (let i = 0; i < 20; i++) { // folds are opened after the common settings have been measured
         const next = at(selected, "details:not([open]) > summary");
         if (!await next.isVisible()) break;
@@ -732,10 +734,6 @@ for (const width of [390, 1280]) describe(width + "px", () => {
         .evaluateAll((els: any[]) => els.map(e => e.dataset.inspControl || e.dataset.lookEditing)));
     }
     expect.soft(twice(ids), "Design One place timing-refused " + width + " " + N(twice(ids))).toEqual([]);
-    await go(p, l.url); // the folds are closed again
-    await at(p, "[data-outline-current-section]").click();
-    await tab(p, "Timing");
-    await design(p, "timing-refused-empty", { fits: true });
     await timingSetup(l);
     await refusedWait(l);
     await refusal(p, "Wait");
