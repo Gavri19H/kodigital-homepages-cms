@@ -364,8 +364,8 @@ function pickedColour(paints: string[], ring: string | null, older: boolean) {
 export const refusedTile = {
   "Pop-up": "Set Show as to A pop-up first.",
   "Answer toast": "Pick a question with answers.",
-  blocked: "This question already moves on. Change “After an answer” first, in Content.",
-  "Exit offer": "Add it in the funnel, under Logic, Pop-ups.",
+  blocked: "Already moves on. Change “After an answer” first, in Content.",
+  "Exit offer": "Add it in the funnel: Logic, Pop-ups.",
 } as const;
 
 type Picked = "inside" | "card" | "next" | "route";

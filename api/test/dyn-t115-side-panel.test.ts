@@ -4264,8 +4264,8 @@ async function breakDetails(p:Studio,screen:Screen,rule:Rule) {
     try {
       await idlePaint(p)
       const findings=kind==="rings" ? await rings(p,root) : kind==="text" ? await panelText(p,root) : await design.judge(p,region(root))
-      const red=findings.find(f=>f.rule===rule && (kind==="judge" ? f.says.includes(what.startsWith("Leave a hole") ? "gap before Probe hole" :
-          what.startsWith("Close") ? "gap before Probe gap" : what.startsWith("Centre") ? "head Probe head" : "Fixed choice clipped") :
+      const red=findings.find(f=>f.rule===rule && (kind==="judge" ? f.says.toLowerCase().includes(what.startsWith("Leave a hole") ? "gap before probe hole" :
+          what.startsWith("Close") ? "gap before probe gap" : what.startsWith("Centre") ? "head probe head" : "fixed choice clipped") :
         kind==="rings" ? f.says.includes(what.startsWith("Clip") ? "clipped" : "over words") :
         what.startsWith("Leave text") ? f.says.includes("Probe top") :
         what.startsWith("Put Format") ? f.says.includes('"apart":20') :

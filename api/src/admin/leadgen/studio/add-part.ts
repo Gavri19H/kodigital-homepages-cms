@@ -147,7 +147,7 @@ export const CREATE_ACCOUNT_ADDED = "Create account added. Its app account is se
 const toastTarget = afterAnswerEditors.find(group => group.key === "after_answer")?.target;
 export const ANSWER_TOAST_TYPES: readonly string[] =
   toastTarget?.kind === "component" && toastTarget.forTypes !== "*" ? toastTarget.forTypes : [];
-export const ANSWER_TOAST_BLOCKED = "This question already moves on. Change “After an answer” first, in Content.";
+export const ANSWER_TOAST_BLOCKED = "Already moves on. Change “After an answer” first, in Content.";
 
 // Embedded in the Studio script too. "+ Answer toast" on the selected question: null = it cannot take one,
 // "open" = it already has one, otherwise the after_answer to store. The catalogue draws Then "Move on after a
@@ -858,7 +858,7 @@ export const module: StudioModule = {
       }
       if (!button.hasAttribute('data-part-seed')) {
         refuse(button.getAttribute('data-part-id') === 'part-exit-offer'
-          ? 'Add it in the funnel, under Logic, Pop-ups.' : 'Part missing. Reload the editor.');
+          ? 'Add it in the funnel: Logic, Pop-ups.' : 'Part missing. Reload the editor.');
         return;
       }
       var spec = specFor(button);

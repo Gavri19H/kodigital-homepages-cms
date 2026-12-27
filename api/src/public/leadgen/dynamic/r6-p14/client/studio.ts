@@ -71,6 +71,7 @@ export function installForm(inspector: Inspector, resolve: typeof registrationPa
     slot.appendChild(input);
     const refusal = type === "number" ? document.createElement("div") : null;
     if (refusal) {
+      input.setAttribute("step", "any");
       slot.appendChild(document.createTextNode(" "));
       const hint = slot.appendChild(document.createElement("span"));
       hint.className = "form-help";

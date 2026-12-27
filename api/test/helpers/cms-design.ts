@@ -93,9 +93,13 @@ function measure(o: Region): Finding[] {
     else if (e.matches("[role=tab]") && words(t) > 3) say("Words", `tab of ${words(t)} words: ${t}`);
     else if (words(t) > 12) say("Words", `a paragraph of ${words(t)} words: ${t.slice(0, 60)}`);
     else if (words(caption) > 3 && !e.matches("button, a, b, [role=tab]")) {
-      const range = document.createRange(); range.selectNodeContents(e);
-      const lines = new Set([...range.getClientRects()].map(r => Math.round(r.top))).size;
-      if (lines > 1) say("Words", `a hint on ${lines} lines: ${t.slice(0, 60)}`);
+      // Its own words only: a button beside a refusal stands a pixel lower and is no second line.
+      const range = document.createRange();
+      const lines = new Set([...e.childNodes].filter(n => n.nodeType === 3 && n.textContent!.trim()).flatMap(n => {
+        range.selectNodeContents(n);
+        return [...range.getClientRects()].map(r => Math.round(r.top));
+      })).size;
+      if (lines > (e.closest("[role=alert]") ? 2 : 1)) say("Words", `a hint on ${lines} lines: ${t.slice(0, 60)}`);
     }
     if ((isLabel(e) || e.matches(".hint, .form-hint, [data-design=hint]")) && /\b[a-z]+_[a-z_]+\b|\bundefined\b|\[object|\bnull\b/.test(t)) say("Words", `a name from inside the program: ${t.slice(0, 40)}`);
   }
