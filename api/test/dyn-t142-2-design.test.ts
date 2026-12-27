@@ -73,7 +73,17 @@ for (const width of [390, 1280]) describe(width + "px", () => {
         if (prove && !all.some(f => f.rule === "Clear")) say(screen, key, await breaks(p, screen, `${key} ${width}`));
       };
       const seen: Shot = async (name, p) => {
-        if (name === "data-plan-field") return look("data-plan-field", name, p, true);
+        if (name === "data-plan-field") {
+          await look("data-plan-field", name, p, true);
+          // DESIGN, Look: a mark keeps 3 px or more from the button beside it (Nickname and its x).
+          const space = () => p.evaluate(() => { const d = (globalThis as any).document, all = [...d.querySelectorAll("[data-t142-cell] *")].filter((e: any) => e.checkVisibility()), box = (e: any) => e.getBoundingClientRect();
+            const chip = all.filter((e: any) => /^\s*Nickname\s*$/.test(e.textContent)).at(-1) as any; if (!chip) return null;
+            const m = box(chip), beside = all.filter((e: any) => e.tagName === "BUTTON" && box(e).left >= m.right - 2 && box(e).top < m.bottom && box(e).bottom > m.top).map((e: any) => Math.round((box(e).left - m.right) * 10) / 10);
+            return beside.length ? Math.min(...beside) : null; });
+          const gap = await space();
+          if (gap === null || gap < 3 || gap > 8) say("data-plan-field", name, [{ rule: "Look", says: `Nickname stands ${gap} px from its x, not 3 to 8` }]);
+          return;
+        }
         const why = await shoot(p, name);
         used.set(name, [...(why ? [why] : []), ...(await judge(p, { root: "body" })).map(f => `${f.rule}: ${f.says}`)]);
       };
