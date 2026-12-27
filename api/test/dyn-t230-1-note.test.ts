@@ -1,12 +1,13 @@
 // T230.1: the note above the side panel for a title (and a subtitle) with words of its own beside the section's.
 // Written from the page of the task and DESIGN.md, before any product code of the subject was read.
 import { describe, it } from "vitest";
-import { design, DETAILS, DETAILS_TITLE, dump, INTER, layer, lineUnder, note, phone, press, rowsOf, save, SUPPER, SUPPER_OWN, SUPPER_SUB, SUPPER_TITLE, trial, whiteButton, words, type Case, type Note } from "./dyn-t230-page";
+import { design, DETAILS, DETAILS_TITLE, dump, INTER, layer, lineUnder, note, phone, press, pressTwice, rowsOf, save, stored, SUPPER, SUPPER_OWN, SUPPER_SUB, SUPPER_TITLE, trial, typeTitle, undo, whiteButton, words, type Case, type Note } from "./dyn-t230-page";
 
 const SAME = ["Same words as the section’s title.", "Link"];
 const TITLE = ["Two texts for the title. Choose one.", SUPPER_TITLE, "Use section’s", SUPPER_OWN, "Use this part’s"];
 const SUBTITLE = ["Two texts for the subtitle. Choose one.", "Empty", "Use section’s", SUPPER_SUB, "Use this part’s"];
 const BOTH = [...TITLE, ...SUBTITLE];
+const TYPED = "What’s on the table tonight?";
 
 /** Row 3, the same for both sections: buttons, ground, edges, gaps, line, font. */
 function looks(c: Case, n: Note) {
@@ -64,6 +65,44 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
     const shows = async (when: string) => { c.is(`${when}: the phone with its title`, await phone(p, DETAILS_TITLE), ""); c.is(`${when}: Layers`, await layer(p, "title", DETAILS_TITLE), ""); };
     await shows("before Save"); await save(p); await reopen();
     c.is("NOTE after reload", words(await note(p, [])), []); await shows("after reload");
+  }), 120_000);
+
+  for (const [name, title] of [["Use section’s", SUPPER_TITLE], ["Use this part’s", SUPPER_OWN]] as const)
+    it(`T230.1 row 5 double press on ${name}: only the title's group goes ${width}`, () => trial(`T230.1 row 5 ${name}`, width, SUPPER, async (w, c) => {
+      const { p } = w; c.is("NOTE at first", words(await note(p, BOTH)), BOTH);
+      const sub = async () => [await phone(p, SUPPER_SUB), await layer(p, "sub", SUPPER_SUB)], seen = await sub(), was = stored(w);
+      console.log(`T230.1 row 5 ${width}: after the double press on ${name} its place holds ${JSON.stringify(await pressTwice(p, name))}`);
+      await p.waitForTimeout(400);
+      c.is("NOTE after the double press", words(await note(p, SUBTITLE)), SUBTITLE);
+      c.is("the phone with the title", await phone(p, title), ""); c.is("the subtitle on the phone and in Layers", await sub(), seen);
+      await save(p); const now = stored(w);
+      c.is("stored: the section's title", now.title, title); c.is("stored: the section's subtitle", now.subtitle, was.subtitle); c.ok("stored: the part's subtitle isn't its own any more", now.ownSubtitle.includes(SUPPER_SUB), now.ownSubtitle);
+      await w.reopen(); c.is("NOTE after reload", words(await note(p, SUBTITLE)), SUBTITLE);
+    }), 120_000);
+
+  it(`T230.1 row 6 undo: Use this part’s taken back offers both texts again ${width}`, () => trial("T230.1 row 6 undo", width, SUPPER, async (w, c) => {
+    const { p } = w; c.is("NOTE at first", words(await note(p, BOTH)), BOTH);
+    await press(p, "Use this part’s", 0); c.is("NOTE after Use this part’s at the title", words(await note(p, SUBTITLE)), SUBTITLE);
+    await undo(p); c.is("NOTE after Undo", words(await note(p, BOTH)), BOTH);
+    await save(p, true); const now = stored(w);
+    c.is("stored: the section's title", now.title, SUPPER_TITLE); c.ok("stored: the part has no words of its own", now.ownTitle.includes(SUPPER_OWN), now.ownTitle);
+    await w.reopen(); c.is("NOTE after reload", words(await note(p, BOTH)), BOTH);
+  }), 120_000);
+
+  it(`T230.1 row 6 undo, the other way: what is typed after Use this part’s stays ${width}`, () => trial("T230.1 row 6 typed after", width, SUPPER, async (w, c) => {
+    const { p } = w; c.is("NOTE at first", words(await note(p, BOTH)), BOTH);
+    await press(p, "Use this part’s", 0); c.is("NOTE after Use this part’s at the title", words(await note(p, SUBTITLE)), SUBTITLE);
+    await typeTitle(p, TYPED); c.is("the phone with what was typed", await phone(p, TYPED), "");
+    await save(p); c.is("stored: the section's title", stored(w).title, TYPED);
+    await w.reopen(); c.is("after reload: the phone", await phone(p, TYPED), ""); c.is("after reload: Layers", await layer(p, "title", TYPED), "");
+  }), 120_000);
+
+  it(`T230.1 row 7 typed: NOTE shows the section's new title at once, Use section’s takes it ${width}`, () => trial("T230.1 row 7", width, SUPPER, async (w, c) => {
+    const { p } = w, want = BOTH.map(x => x === SUPPER_TITLE ? TYPED : x); c.is("NOTE at first", words(await note(p, BOTH)), BOTH);
+    await typeTitle(p, TYPED); c.is("NOTE while the caret is still in the box", words(await note(p, want, 1500)), want);
+    await press(p, "Use section’s", 0); c.is("NOTE after Use section’s", words(await note(p, SUBTITLE)), SUBTITLE);
+    c.is("the phone", await phone(p, TYPED), ""); await save(p); c.is("stored: the section's title", stored(w).title, TYPED);
+    await w.reopen(); c.is("NOTE after reload", words(await note(p, SUBTITLE)), SUBTITLE); c.is("after reload: the phone", await phone(p, TYPED), ""); c.is("after reload: Layers", await layer(p, "title", TYPED), "");
   }), 120_000);
 
   design({ "title-note-same": { setup: DETAILS, want: SAME, layers: true }, "title-note-other": { setup: SUPPER, want: BOTH }, "title-note-picked": { setup: SUPPER, want: SUBTITLE, first: { want: BOTH, press: "Use section’s" } } }, width);
