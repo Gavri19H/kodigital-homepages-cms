@@ -4204,7 +4204,7 @@ export function renderRelocatedRulesScript(withVersion: boolean, allowFallback =
   var editingPublicId = null; // null while creating
   var mountedConditions = null;
 ${allowFallback ? `  // The open rule window and what it was opened with; the lines of refused rows.
-  var win = null, lines = {}, rowBusy = {}, reads = 0;
+  var NEW = {}, win = null, lines = {}, rowBusy = {}, reads = 0;
   var lateLine = false; // the line above the list is a new rule's late refusal
   var ELSEWHERE = '${CHANGED_ELSEWHERE}', UNSURE = 'Save not confirmed. Try again.';
 ` : ""}
@@ -4691,7 +4691,7 @@ ${allowFallback ? `  redirectUrlEl.addEventListener('input', populateOfferSelect
 
   function openModal(rule) {
     editingPublicId = rule ? rule.public_id : null;
-${allowFallback ? `    win = rule ? held(rule) : { isNew: true };
+${allowFallback ? `    win = rule ? held(rule) : (NEW.isNew = true, NEW);
 ` : ""}    txt(byId('lg-frr-modal-title'), rule ? 'Edit rule' : 'New rule');
     nameEl.value = rule && rule.rule_name ? rule.rule_name : '';
     typeEl.value = rule ? rule.rule_type : 'eligibility';
