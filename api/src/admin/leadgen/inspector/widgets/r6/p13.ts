@@ -631,6 +631,16 @@ ${savedDestinationScript}
   // Checkout: Payment methods and If payment fails, one line each. An answer is kept under its offer's id and the rows
   // are always drawn for the offer picked now, so a late answer of another offer never shows.
   var p13Wallets = Object.create(null), p13Lost = Object.create(null), p13Asked = Object.create(null);
+  // The part and offer drawn last, and the offer whose Try again was pressed by keyboard.
+  var p13Last = '', p13Again = '';
+  function p13Pick(record, id) {
+    var pick = id ? (record.question_id || '') + ' ' + id : '';
+    if (pick === p13Last) return;
+    // Another pick: an earlier failure is forgotten, so the offer is asked anew. The same pick redrawn keeps it.
+    p13Last = pick;
+    p13Again = '';
+    delete p13Lost[id];
+  }
   function p13Ask(id) {
     if (p13Asked[id]) return;
     p13Asked[id] = true;
@@ -648,9 +658,10 @@ ${savedDestinationScript}
   }
   function p13PaymentRows(record) {
     var source = record && record.props && record.props.source || {};
+    var id = source.auction || source.follow_payment ? '' : source.offer, offer = p13Wallets[id];
+    p13Pick(record, id);
     if (source.auction) return [['Set by the auction']];
     if (source.follow_payment) return [['The offer just paid']];
-    var id = source.offer, offer = p13Wallets[id];
     if (!id) return [['No offer yet']];
     if (p13Lost[id]) return [['Offer not loaded', null, id]];
     if (!offer) {
@@ -688,6 +699,7 @@ ${savedDestinationScript}
         again.type = 'button';
         again.textContent = 'Try again';
         again.addEventListener('click', function () {
+          p13Again = document.activeElement === again ? cells[2] : '';
           p13Ask(cells[2]);
           p13DrawPayment();
         });
@@ -695,6 +707,11 @@ ${savedDestinationScript}
         row.appendChild(again);
       }
       list.appendChild(row);
+      if (again && p13Again === cells[2]) {
+        p13Again = '';
+        // Failed again: back to the button, unless the person went on to another field meanwhile.
+        if (!document.activeElement || document.activeElement === document.body) again.focus();
+      }
     });
   }
   function p13DrawPayment() {
@@ -706,6 +723,10 @@ ${savedDestinationScript}
     });
   }
   p13DrawPayment();
+  // A part without these rows was picked: coming back is another pick.
+  p13Api.on('populate', function () {
+    if (!document.querySelector('[data-insp-entry]:not([hidden]) [data-part-rows]')) p13Pick(null, '');
+  });
   p13Api.partRows('p13-payment-fails', function (field) { p13DrawRows(field, [['If payment fails', 'Stays, shows why']]); });
   function p13Addons(offer, record) {
     var products = (offer.products || []).filter(function (product) { return product.addon; });
