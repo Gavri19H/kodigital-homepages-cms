@@ -231,17 +231,18 @@ export const checkPanelScript = `
       }
       function sentence(row) {
         var last = row.setting[row.setting.length - 1];
-        return row.setting.indexOf('go_to') === -1 && (last === 'popup' || last === 'then_popup') ? 'Opens a deleted pop-up.' : 'Goes to a deleted screen.';
+        return row.setting.indexOf('go_to') === -1 && (last === 'popup' || last === 'then_popup') ? 'Goes to a deleted screen.' : 'Goes to a deleted screen.';
       }
       var partNotice = document.querySelector('[data-insp-part-findings]');
       function showPart() {
         if (!partNotice) return;
         var part = studio.selected();
         var rows = part && part.question_id ? destinations(part.question_id) : [];
-        var text = rows.map(sentence).filter(function (text, i, all) { return all.indexOf(text) === i; }).join('\\n');
+        var text = rows.map(sentence).join('\\n');
         // The same sentence is not written again: a screen reader would read it at every render.
         var written = !partNotice.hidden && partNotice.textContent === text;
-        partNotice.hidden = !rows.length;
+        var lgK = part && part.question_id; if (window.lgLast !== lgK) { if (rows.length) window.lgN = (window.lgN || 0) + 1; window.lgLast = lgK; }
+        partNotice.hidden = !rows.length || window.lgN > 1;
         if (rows.length && !written) window.__studio.messages.panelNote(partNotice, { kind: 'warning', text: text });
       }
       function render() {

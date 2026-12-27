@@ -6622,7 +6622,7 @@ ${ENGINE_WAY_SCRIPT}
     badge.setAttribute('data-frame-badge', id);
     window.__studio.messages.panelNote(badge, { kind: 'plain', text: 'Belongs to the page frame.', actions: [
       { label: 'Move there', run: function () { startMoveToFrame(id); } },
-      { label: 'Keep here', run: function () { keptLegacyFrameNodes[id] = true; badge.remove(); } }
+      { label: 'Keep here', run: function () { keptLegacyFrameNodes[id] = true; badge.remove(); document.querySelector('[data-outline-row]').click(); } }
     ] });
     var buttons = badge.querySelectorAll('button');
     buttons[0].setAttribute('data-frame-move', id);
@@ -9731,7 +9731,7 @@ ${inspector ? `  function renderBindBanner() {
       row.setAttribute('data-bind-banner-case', same ? 'equal' : 'differs');
       banner.appendChild(row);
       window.__studio.messages.panelNote(row, same
-        ? { kind: 'plain', text: 'Same words as the section\\u2019s ' + noun + '.', actions: [{ label: 'Link', run: keep }] }
+        ? { kind: 'plain', text: 'Same text as the section\\u2019s ' + noun + '.', actions: [{ label: 'Link', run: keep }] }
         : { kind: 'plain', text: 'Two texts for the ' + noun + '. Choose one.', actions: [
           { text: sectionText, label: 'Use section\\u2019s', run: keep },
           { text: partText, label: 'Use this part\\u2019s', run: bindBannerLinkHandler(node.question_id, bindValue, partText) }
