@@ -39,7 +39,7 @@ function check(actual: unknown, expected: unknown, why: string) {
 async function formRules(page: Page, screen: Screen): Promise<Finding[]> {
   const input = offerName(page);
   const heading = await input.count() === 1 ? await input.inputValue() || "Product offer" : null;
-  const read = await page.evaluate(`(() => {
+  const read = await page.evaluate(`(async () => {
     const drawn = e => e.checkVisibility({checkOpacity:true, checkVisibilityCSS:true}) && e.getBoundingClientRect().height > 1;
     const all = (root, query) => [...root.querySelectorAll(query)].filter(drawn);
     const text = e => (e.innerText || '').replace(/\\s+/g,' ').trim();
@@ -95,41 +95,62 @@ async function formRules(page: Page, screen: Screen): Promise<Finding[]> {
     const needed = common === 'offer-plan-more'
       ? ['Billing period','Period unit','(Provider |Stripe )?(price|product) (or product )?ID','App plan ID']
       : ['Offer name','Provider','Mode','Product name','Kind','Add-on','Regular price','First price','More'];
-    const range = document.createRange(), walker = document.createTreeWalker(page, NodeFilter.SHOW_TEXT);
-    const labels = [];
-    for (let n; n=walker.nextNode();) {
-      const t = n.data.trim();
-      const parent = n.parentElement;
-      if (!t || parent.closest('select,option,script,style,textarea')) continue;
-      const owner = parent.closest('[data-l8-product]');
-      if (owner && owner !== roots[0]) continue;
-      let p = parent;
-      while (p && getComputedStyle(p).display==='contents') p=p.parentElement;
-      if (!p || !drawn(p)) continue;
-      range.selectNodeContents(n);
-      const bounds = range.getBoundingClientRect();
-      if (!bounds.width) continue;
-      const control = parent.closest('label')?.control ||
-        parent.closest('.form-group,[data-insp-control]')?.querySelector('input,select,[role=group]');
-      labels.push({t, bounds, control:control && drawn(control) ? rect(control) : null, owner});
-    }
-    const messages = all(page,'[data-insp-host-status], [role=alert], .form-error')
-      .filter(e=>text(e) && !e.closest('label') && !e.querySelector('[role=alert],.form-error'))
-      .map(rect).filter(r=>!save || r.top>=rect(save).bottom-1);
-    const limit = r => innerHeight + messages.reduce((h,m)=>m.bottom<=r.top+1 ? h+m.height : h,0);
-    const fits = r => r.top>=-1 && r.bottom<=limit(r)+1;
-    for (const name of needed) {
-      const match = new RegExp('^'+name+'(?:\\\\s|$)','i');
-      const offer = ['Offer name','Provider','Mode'].includes(name);
-      const found = labels.filter(l => match.test(l.t) && (offer ? !l.owner : l.owner === roots[0]));
-      if (!found.some(l=>fits(l.bounds) && (!l.control || fits(l.control))))
-        problem('Minimal',name+' missing or outside '+innerHeight+': '+JSON.stringify(found.map(({t,bounds,control})=>({t,bounds,control,limit:limit(bounds)}))));
-    }
+    const readLabels = () => {
+      const range = document.createRange(), walker = document.createTreeWalker(page, NodeFilter.SHOW_TEXT);
+      const labels = [];
+      for (let n; n=walker.nextNode();) {
+        const t = n.data.trim();
+        const parent = n.parentElement;
+        if (!t || parent.closest('select,option,script,style,textarea')) continue;
+        const owner = parent.closest('[data-l8-product]');
+        if (owner && owner !== roots[0]) continue;
+        let p = parent;
+        while (p && getComputedStyle(p).display==='contents') p=p.parentElement;
+        if (!p || !drawn(p)) continue;
+        range.selectNodeContents(n);
+        const bounds = range.getBoundingClientRect();
+        if (!bounds.width) continue;
+        const control = parent.closest('label')?.control ||
+          parent.closest('.form-group,[data-insp-control]')?.querySelector('input,select,[role=group]');
+        labels.push({t, bounds, control:control && drawn(control) ? rect(control) : null, owner});
+      }
+      return labels;
+    };
     // No amount to summarise while the operator has cleared the regular price.
     const price = controls.find(e=>e.name==='regular' && roots[0]?.contains(e));
-    if (common==='offer-plans' && price?.value !== '') {
-      const summary = labels.filter(l=>l.owner===roots[0] && /^USD\\s/i.test(l.t));
-      if (!summary.some(l=>fits(l.bounds))) problem('Minimal','price line missing or outside '+innerHeight+': '+JSON.stringify(summary));
+    const expectSummary = common==='offer-plans' && price?.value !== '';
+    const priceLines = labels => labels.filter(l=>l.owner===roots[0] && /^USD\\s/i.test(l.t));
+
+    // Only Minimal excludes message lines and the space they take in the layout.
+    const paint = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const messages = [...document.querySelectorAll('[data-insp-host-status], [role=alert], .form-error')]
+      .map(el => [el, el.getAttribute('style')]);
+    try {
+      for (const [el] of messages) el.style.setProperty('display', 'none', 'important');
+      await paint();
+      const labels = readLabels();
+      const fits = r => r.top>=-1 && r.bottom<=innerHeight+1;
+      for (const name of needed) {
+        const match = new RegExp('^'+name+'(?:\\\\s|$)','i');
+        const offer = ['Offer name','Provider','Mode'].includes(name);
+        const found = labels.filter(l => match.test(l.t) && (offer ? !l.owner : l.owner === roots[0]));
+        if (!found.some(l=>fits(l.bounds) && (!l.control || fits(l.control))))
+          problem('Minimal',name+' missing or outside '+innerHeight+': '+JSON.stringify(found.map(({t,bounds,control})=>({t,bounds,control}))));
+      }
+      if (expectSummary) {
+        const summary = priceLines(labels);
+        if (!summary.some(l=>fits(l.bounds))) problem('Minimal','price line missing or outside '+innerHeight+': '+JSON.stringify(summary));
+      }
+    } finally {
+      for (const [el, style] of messages) {
+        if (style === null) el.removeAttribute('style');
+        else el.setAttribute('style', style);
+      }
+      await paint();
+    }
+    if (expectSummary) {
+      const range = document.createRange();
+      const summary = priceLines(readLabels());
       for (const l of summary) {
         const line = all(l.owner,'*').find(e=>text(e)===l.t);
         if (!line) continue;
