@@ -1,14 +1,10 @@
 // T225: what the three tests of the window "Insert a value" share. Written from the batch page alone, before any product code.
 // The set-up, the way to the window, one reading of the window as it is painted, the design checks and their planted faults.
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { execFileSync } from "node:child_process";
-import { createServer } from "node:https";
-import type { AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { it } from "vitest";
 import { judge, noteBreak, picture, twice } from "./helpers/cms-design";
-import { EDITOR, editSection, until, type Obj, type Stage, type Tab } from "./helpers/t39-stage";
+import { editSection, until, type Obj, type Stage, type Tab } from "./helpers/t39-stage";
 
 export const WIDTHS = [390, 1280] as const;
 export const T = 90_000;
@@ -306,7 +302,7 @@ function note(rule: string, what: string, says: string): void {
 export async function planted(p: Tab, c: Checks, rule: string, what: string, put: string, undo: string, measured: () => Promise<string[]>): Promise<void> {
   const settle = () => p.evaluate("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))");
   const old = await measured();
-  await inPage(p, `mark(); ${put}`); await settle();
+  await inPage(p, `mark(); { ${put} }`); await settle();
   let red: string | undefined, now: string[] = [];
   try { now = await measured(); red = now.find(f => !old.includes(f)); } finally { await inPage(p, undo); await settle(); }
   if (red) note(rule, what, red); else c.ok(`a planted fault stays unnoticed: ${what}`, false, now);
@@ -358,14 +354,22 @@ async function broken(s: Screen, rule: Rule): Promise<string[]> {
   await mark(p);
   const ordered = w.rows.filter(r => r.cut && r.dots && titleHolds(r));
   return (await judge(p, { root: "[data-t225-window]", content: "[data-t225-own]", fits: true })).filter(f => f.rule === rule || (rule === "Words" && f.rule === "Clear")).map(f => f.says)
-    .filter(says => rule !== "Minimal" || /^ends /.test(says)).concat(common)
+    // The helper counts the values scrolled out of view as below the window: where the list scrolls, the window's own end counts.
+    .filter(says => rule !== "Minimal" || (/^ends /.test(says) && !w.scrolls)).concat(common, rule === "Minimal" && w.rect.b > w.screen.h + 1 ? [`the window ends at ${Math.round(w.rect.b)} on a screen ${w.screen.h} high`] : [])
     .filter(says => !(/cut/.test(says) && ordered.some(r => says.includes(r.name) || (r.example.length > 11 && says.includes(r.example.slice(0, 12))))));
 }
 /** One case per rule on one screen. The first case opens it; when that stops, each case says so. */
-export function design(screen: string, width: number, open: () => Promise<Screen>): void {
+export function design(screen: string, width: number, open: () => Promise<Screen>, shown?: string): void {
   let at: Promise<Screen> | undefined, tab: Tab | undefined;
   const opened = () => at ??= open().then(s => { tab = s.page; return s; });
   const rules: Rule[] = ["Layout", "Side panel", "One place", "Words", "Controls", "Look", "Canvas", "Minimal", "Phone and computer"];
+  // The picture first, before any plant; `shown` is brought into view for it, and the list goes back to where it stood.
+  if (shown !== undefined) it(`Picture ${screen} ${width}`, () => checked(`Picture ${screen}`, () => tab, async c => {
+    const p = (await opened()).page;
+    if (shown) await inPage(p, `window.__t225at = [W, ...inW].map(e => [e, e.scrollTop]); W.querySelector(${JSON.stringify(shown)})?.scrollIntoView({ block: 'nearest' }); for (const e of [W, ...inW]) if (e.scrollTop) e.scrollTop = e.scrollHeight;`);
+    await pictured(p, c, screen);
+    if (shown) await inPage(p, "for (const [e, t] of window.__t225at) e.scrollTop = t;");
+  }), T);
   for (const rule of rules) it(`Design ${rule} ${screen} ${width}`, () => checked(`Design ${rule} ${screen}`, () => tab, async c => {
     const s = await opened(), p = s.page, on = `${screen} ${width}: `;
     c.all((await broken(s, rule)).map(f => `${rule}: ${f}`));
@@ -388,36 +392,23 @@ export function design(screen: string, width: number, open: () => Promise<Screen
 
 export const SERVER_WORDS = "D1_ERROR: no such column leadgen_values.secret at row 17";
 export type Answer = "held" | "refused" | "unreadable" | "lost";
-export interface Gate { asked: () => number; /** how many answers were cut half way */ cut: () => number; free: () => void; shut: () => Promise<void> }
-/** A certificate for this one server; the tab is told to take it. */
-let paper: { key: Buffer; cert: Buffer } | undefined;
-function certificate() {
-  if (paper) return paper;
-  const d = mkdtempSync(join(tmpdir(), "t225-")), key = join(d, "key.pem"), cert = join(d, "cert.pem");
-  execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=127.0.0.1", "-keyout", key, "-out", cert], { stdio: "ignore" });
-  return paper = { key: readFileSync(key), cert: readFileSync(cert) };
-}
+export interface Gate { asked: () => number; /** how many answers were cut half way */ cut: () => Promise<number>; free: () => Promise<void>; shut: () => void }
 /** From now on only the window's own list is answered in this way, until `free`. */
 export async function answers(stage: Stage, p: Tab, how: Answer): Promise<Gate> {
-  let asked = 0, cut = 0, free = false, let_ = () => {};
+  let asked = 0, free = false, let_ = () => {};
   const held = new Promise<void>(r => { let_ = r; });
-  // Half the answer, then the line is cut: the head promises the whole length (as in dyn-t80).
-  const server = createServer(how === "lost" ? certificate() : {}, (r, out) => { void (async () => {
-    const res = await stage.ask(r.url!, { method: "GET", headers: { accept: "application/json" } }), bytes = Buffer.from(await res.arrayBuffer());
-    out.writeHead(200, { "content-type": "application/json", "content-length": bytes.length, "access-control-allow-origin": "*" });
-    out.write(bytes.subarray(0, Math.floor(bytes.length / 2)), () => setTimeout(() => { cut++; r.socket.destroy(); }, 50));
-  })(); });
-  if (how === "lost") {
-    await new Promise<void>(r => server.listen(0, "127.0.0.1", r));
-    await (await p.context().newCDPSession(p)).send("Security.setIgnoreCertificateErrors", { ignore: true });
-  }
+  // Half of the real answer reaches the page, then the line is cut: status 200, and the reading of its body fails as it does
+  // when a connection drops (dyn-t80 cuts a server's socket; this stage has no server the tab may reach).
+  if (how === "lost") await p.evaluate(`(() => { const real = window.fetch; window.__t225cut = 0; window.__t225free = false;
+    window.fetch = async (...a) => { const res = await real.apply(window, a), url = String(a[0]?.url ?? a[0]); if (window.__t225free || !/\\/dyn\\/variables\\?/.test(url)) return res;
+      const bytes = new Uint8Array(await res.arrayBuffer()); let sent = false;
+      return new Response(new ReadableStream({ pull(line) { if (!sent) { sent = true; line.enqueue(bytes.slice(0, Math.floor(bytes.length / 2))); return; } window.__t225cut++; line.error(new TypeError('network error')); } }), { status: res.status, headers: res.headers }); }; })()`);
   await p.route(LIST, async route => {
     asked++;
-    if (free) return route.fallback();
+    if (free || how === "lost") return route.fallback();
     if (how === "held") { await held; return route.fallback().catch(() => {}); }
     if (how === "refused") return route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: SERVER_WORDS, message: SERVER_WORDS }) });
-    if (how === "unreadable") return route.fulfill({ status: 200, contentType: "application/json", body: `<html>${SERVER_WORDS}` });
-    return route.continue({ url: route.request().url().replace(EDITOR, `https://127.0.0.1:${(server.address() as AddressInfo).port}`) });
+    return route.fulfill({ status: 200, contentType: "application/json", body: `<html>${SERVER_WORDS}` });
   });
-  return { asked: () => asked, cut: () => cut, free: () => { free = true; let_(); }, shut: async () => { let_(); if (how === "lost") { server.closeAllConnections(); await new Promise<void>(r => server.close(() => r())); } } };
+  return { asked: () => asked, cut: () => p.evaluate("window.__t225cut ?? 0") as Promise<number>, free: async () => { free = true; let_(); await p.evaluate("window.__t225free = true"); }, shut: () => let_() };
 }

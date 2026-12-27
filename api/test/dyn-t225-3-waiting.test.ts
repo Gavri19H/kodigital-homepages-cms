@@ -6,7 +6,7 @@ import { FAILED, SERVER_WORDS, T, WAIT, WIDTHS, answers, boxText, canvasText, ch
 let stage: Stage;
 const gates: Gate[] = [];
 beforeAll(async () => { stage = await openStage({ runtimeAssets: true }); }, T);
-afterAll(async () => { for (const g of gates) await g.shut(); await stage?.close(); });
+afterAll(async () => { for (const g of gates) g.shut(); await stage?.close(); });
 const gate = async (p: Tab, how: Answer) => { const g = await answers(stage, p, how); gates.push(g); return g; };
 /** What the window says once the list has failed: a line that isn't Loading…, or nothing after 6 s. */
 const failed = (p: Tab) => seen(p, w => w.found && w.others.some(o => o.t !== WAIT), "a line about the failed list", 6_000);
@@ -27,7 +27,7 @@ describe.each(WIDTHS)("%ipx", width => {
         await q.waitForTimeout(Math.max(0, 3_000 - (Date.now() - began)));
         c.all(lineLook(await read(q), WAIT));
       });
-      g.free();
+      await g.free();
       await c.step("let through", async () => { const w = await seen(q, x => x.rows.length > 0, "the list after the wait"); c.is("beside the list", w.others.map(o => o.t), []); });
       await q.context().close();
     });
@@ -45,7 +45,7 @@ describe.each(WIDTHS)("%ipx", width => {
       await c.step("the failed list", async () => {
         const w = await failed(q);
         c.ok("the window asked for its list", g.asked() > 0);
-        if (how === "lost") c.ok("half an answer went out and was cut", g.cut() > 0, g.cut());
+        if (how === "lost") c.ok("half an answer went out and was cut", await g.cut() > 0, await g.cut());
         c.all(lineLook(w, FAILED, true));
         const all = await q.evaluate("document.body.innerText") as string;
         c.ok("a word of the server is shown", !all.includes(SERVER_WORDS) && !/D1_ERROR|JSON|Unexpected|Failed to fetch|<html/i.test(w.others.map(o => o.t).join(" ")), w.others.map(o => o.t));
@@ -55,7 +55,7 @@ describe.each(WIDTHS)("%ipx", width => {
         }
       });
       await c.step("Close, then open again", async () => {
-        await close(q); g.free();
+        await close(q); await g.free();
         const w = await openWindow(q);
         c.is("beside the list", w.others.map(o => o.t), []);
         c.ok("the list is whole again", w.rows.some(r => r.name === "Motivation") && w.rows.length > 20, w.rows.length);

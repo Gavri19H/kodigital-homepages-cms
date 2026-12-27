@@ -85,7 +85,7 @@ describe.each(WIDTHS)("%ipx", width => {
       const page = await openPlan(stage, await walk(stage), width), phone = await canvasText(page);
       await openWindow(page);
       return { page, phone };
-    });
+    }, "");
   });
   describe("values-over-value", () => {
     design("values-over-value", width, async () => {
@@ -94,18 +94,6 @@ describe.each(WIDTHS)("%ipx", width => {
       const phone = await canvasText(page);
       await openOver(page, "Motivation");
       return { page, phone };
-    });
+    }, "select");
   });
-  it("T225.1 the pictures values-window and values-over-value", () => {
-    let p: Tab | undefined;
-    return checked("T225.1 pictures", () => p, async c => {
-      p = await openPlan(stage, await walk(stage), width);
-      const q = p;
-      await openWindow(q); await pictured(q, c, "values-window");
-      await pick(q, "Motivation"); await openOver(q, "Motivation");
-      await c.step("Preview in the picture", async () => { await q.locator("[data-t225-window] select, select").filter({ visible: true }).last().scrollIntoViewIfNeeded({ timeout: 2_000 }); });
-      await pictured(q, c, "values-over-value");
-      await q.context().close();
-    });
-  }, T);
 });

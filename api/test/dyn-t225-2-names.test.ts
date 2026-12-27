@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, it } from "vitest";
 import { openStage, type Stage, type Tab } from "./helpers/t39-stage";
-import { NONE, T, WIDTHS, canvasText, checked, design, lineLook, openPlan, openWindow, pictured, planted, read, rowsWhole, seen, type, walk, type Win } from "./dyn-t225-page";
+import { NONE, T, WIDTHS, canvasText, checked, design, lineLook, openPlan, openWindow, planted, read, rowsWhole, seen, type, walk, type Win } from "./dyn-t225-page";
 
 /** THE NAMES (S0, 27 Dec): today, from now on. */
 const NAMES: Record<string, string> = {
@@ -16,7 +16,92 @@ const NAMES: Record<string, string> = {
   "Facebook browser id": "Facebook browser ID", "AppLovin click id (aleid)": "AppLovin click ID", "AppLovin click id (alart)": "AppLovin alternate ID"
 };
 /** Today's list as at 4bd70550a: group, today's name, example. Recorded from the window itself, never from the code. */
-const TODAY: [group: string, name: string, example: string][] = [];
+// No example where it follows the date, and none for Months left: the page gives it a new one (3.33).
+const TODAY: [group: string, name: string, example: string][] = [
+  ["Earlier answers", "Motivation", ""],
+  ["Ready-made", "Today", ""],
+  ["Ready-made", "This year", ""],
+  ["Ready-made", "Country", "US"],
+  ["Ready-made", "Region / state (code)", "CA"],
+  ["Ready-made", "Region / state", "California"],
+  ["Ready-made", "City", "Los Angeles"],
+  ["Ready-made", "Device", "Mobile"],
+  ["Ready-made", "Device (mobile or desktop)", "mobile"],
+  ["Ready-made", "Operating system", "iOS"],
+  ["Ready-made", "Language", "English"],
+  ["Ready-made", "Page address", "/lg"],
+  ["Ready-made", "Came from (referrer)", "https://example.com/"],
+  ["Ready-made", "Browser", "Safari"],
+  ["Ready-made", "A/B variant", "A"],
+  ["Ready-made", "Screen number", "2"],
+  ["Ready-made", "Screen id", "results"],
+  ["Ready-made", "Questions answered", "3"],
+  ["Ready-made", "Seconds on this screen", "12"],
+  ["Ready-made", "Seconds in the funnel", "60"],
+  ["Ready-made", "Label set by an answer", "Example"],
+  ["Ranked list", "Position in ranked list", "1"],
+  ["Ranked list", "Items shown in ranked list", "5"],
+  ["Checkout", "Chosen plan", "Weekly walking plan"],
+  ["Checkout", "Plan ID", "lgpi_01J9W5TBHJ2WVSVKBK3X9W3N9A"],
+  ["Checkout", "Plan key", "four"],
+  ["Checkout", "Today's price", "29"],
+  ["Checkout", "Regular price", "36.25"],
+  ["Checkout", "Plan length in days", "28"],
+  ["Checkout", "Discount percentage", "20"],
+  ["Checkout", "Currency", "USD"],
+  ["Checkout", "Offer status", "available"],
+  ["Checkout", "Has purchased", "false"],
+  ["Checkout", "Transaction ID", "sub_plan"],
+  ["Checkout", "Amount charged", "29"],
+  ["Checkout", "Charged currency", "USD"],
+  ["Checkout", "Add-on name", "Move Club Coaching"],
+  ["Checkout", "Add-on amount", "14.95"],
+  ["Checkout", "Payment provider", "stripe"],
+  ["Checkout", "Offer selection method", "fixed"],
+  ["Checkout", "Link code", "SOURCE20"],
+  ["Checkout", "Link code type", "discount"],
+  ["Checkout", "Coupon id (payment provider)", "Z4OV52SU"],
+  ["Checkout", "Plan type", "4_week"],
+  ["Checkout", "First or returning purchase", "first"],
+  ["Checkout", "Payment method", "card"],
+  ["Checkout", "Last payment error", "Card declined"],
+  ["Checkout", "Card funding type", "credit"],
+  ["Checkout", "Predicted value", "93"],
+  ["Checkout", "Came back from payment without paying", "false"],
+  ["Checkout", "Bought an add-on on this visit", "false"],
+  ["Checkout", "Final predicted value after add-ons", "112"],
+  ["App account", "Account email", "alex@example.com"],
+  ["App account", "Already a customer", "false"],
+  ["App account", "App user ID", "customer-123"],
+  ["Visitor", "Session ID", "ec37e808-99ac-4b4a-9e0a-0dbe22c35015"],
+  ["Visitor", "Device ID", "5a109159-b0a2-46c0-8fb6-7b980d0db2a3"],
+  ["Visit", "Measurement ID of this site", "G-AB12CD34EF"],
+  ["Visit", "All ad details (first and latest)", "source, campaign and click ids"],
+  ["Visit", "Visitor id", "visitor-123"],
+  ["Visit", "Test visit", "false"],
+  ["Visit", "Discount code from the link", "WELCOME10"],
+  ["Visit", "Referral code from the link", "WALK2026"],
+  ["Visit", "Screen name for reports", "Example"],
+  ["Visit", "A/B version name for reports", "Example"],
+  ["Ad tracking", "First ad source", "Instagram"],
+  ["Ad tracking", "First ad medium", "Social"],
+  ["Ad tracking", "First ad campaign", "Spring walking plan"],
+  ["Ad tracking", "First ad content", "Walking video"],
+  ["Ad tracking", "First ad term", "walking"],
+  ["Ad tracking", "Latest ad source", "Instagram"],
+  ["Ad tracking", "Latest ad medium", "Social"],
+  ["Ad tracking", "Latest ad campaign", "Spring walking plan"],
+  ["Ad tracking", "Latest ad content", "Walking video"],
+  ["Ad tracking", "Latest ad term", "walking"],
+  ["Ad tracking", "Facebook click id", "click-123"],
+  ["Ad tracking", "Google click id", "click-123"],
+  ["Ad tracking", "TikTok click id", "click-123"],
+  ["Ad tracking", "AppLovin click id (aleid)", "click-123"],
+  ["Ad tracking", "AppLovin click id (alart)", "click-123"],
+  ["Ad tracking", "Facebook browser id", "fb.1.1700000000000.123"],
+  ["Ad tracking", "Facebook click cookie", "fb.1.1700000000000.example"],
+  ["Calculations", "Months left", ""]
+];
 
 let stage: Stage;
 beforeAll(async () => { stage = await openStage({ runtimeAssets: true }); }, T);
@@ -41,6 +126,7 @@ function kept(w: Win, list: typeof TODAY): string[] {
     const row = w.rows.find(r => r.name === (NAMES[today] ?? today)) ?? w.rows.find(r => r.name === today);
     if (!row) { out.push(`${today} is gone`); continue; }
     if (row.group.toLowerCase() !== g.toLowerCase()) out.push(`${row.name} stands in ${row.group}, not in ${g}`);
+    if (/…$/.test(row.example) && example.startsWith(row.example.slice(0, -1)) && row.title.includes(example)) continue; // shortened in the text itself, whole in the title
     if (example && row.example !== example) out.push(`${row.name}: its example is ${JSON.stringify(row.example)}, not ${JSON.stringify(example)}`);
   }
   return out;
@@ -110,16 +196,6 @@ describe.each(WIDTHS)("%ipx", width => {
       const page = await openPlan(stage, await walk(stage), width), phone = await canvasText(page);
       await openWindow(page); await searched(page, words);
       return { page, phone };
-    });
+    }, "");
   });
-  it("T225.2 the pictures values-search and values-none", () => {
-    let p: Tab | undefined;
-    return checked("T225.2 pictures", () => p, async c => {
-      p = await openPlan(stage, await walk(stage), width);
-      await openWindow(p);
-      await searched(p, "facebook click"); await pictured(p, c, "values-search");
-      await searched(p, "zzz"); await pictured(p, c, "values-none");
-      await p.context().close();
-    });
-  }, T);
 });
