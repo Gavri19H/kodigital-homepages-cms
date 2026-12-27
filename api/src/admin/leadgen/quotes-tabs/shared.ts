@@ -287,6 +287,7 @@ export interface ActivationSite {
   slug: string | null;
   settings_overrides_json?: unknown;
   preview_url: string;
+  etag?: string;
 }
 
 
@@ -390,6 +391,16 @@ export function previewSiteOptions(activation: ActivationBody | null): PreviewSi
 const SITE_BRANDING_FIELDS = [
   ["site_name", "Site name"], ["favicon_url", "Icon"], ["brand_color", "Brand colour"], ["logo_url", "Logo"],
 ] as const;
+
+// One site's four lines inside its own row (the newer editor). SITE_BRANDING_SCRIPT fills them.
+export function renderSiteBrandingLines(site: ActivationSite): string {
+  if (!site.activated) return "";
+  return `<div data-branding-site="${escapeHtml(site.site_id)}">
+      <dl>${SITE_BRANDING_FIELDS.map(([key, label]) => `<div><dt>${label}</dt> <dd data-branding-value="${key}"></dd></div>`).join("")}</dl>
+      <p role="status" data-branding-status>Loading branding…</p>
+      <a href="/admin/settings?site_id=${escapeHtml(encodeURIComponent(site.site_id))}">Open site settings ›</a>
+    </div>`;
+}
 
 export function renderSiteBranding(activation: ActivationBody | null): string {
   const sites = activation?.sites.filter(site => site.activated) ?? [];
@@ -1379,6 +1390,7 @@ export function quoteDataBlob(
   templates: FrameTemplateItem[],
   sites: PreviewSiteOption[],
   activation: ActivationBody | null,
+  siteTags = false,
 ): string {
   // Rework M1 replacement semantics — see primaryVariantOf's doc comment.
   // The JSON key name stays `selected_variant_is_control` (the client island
@@ -1403,6 +1415,8 @@ export function quoteDataBlob(
     templates: templates.map((t) => ({ id: t.id, label: t.label, defaults: t.defaults })),
     sites,
     site_overrides: Object.fromEntries((activation?.sites ?? []).map(site => [site.site_id, site.settings_overrides_json ?? null])),
+    // The newer editor saves a site only over the state this page shows.
+    ...(siteTags ? { site_tags: Object.fromEntries((activation?.sites ?? []).map(site => [site.site_id, { etag: site.etag, stored: site.activated }])) } : {}),
     overrides: selected.frame_overrides_json,
     preflight: activation?.activation_preflight ?? null,
   };

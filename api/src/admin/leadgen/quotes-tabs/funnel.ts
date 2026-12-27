@@ -19,7 +19,7 @@
 import { COLOUR_NAMES } from "../colour-names";
 import { FOOTER_EXTRAS } from "./element-panels";
 import { REFUSAL_SNIPPET } from "./refusal";
-import { SAVE_FETCH, SAVE_TIMEOUT } from "../save-fetch";
+import { CHANGED_ELSEWHERE, SAVE_FETCH, SAVE_TIMEOUT } from "../save-fetch";
 import { escapeHtml } from "../../templates/layout";
 import { CLICKOUT_META_DATASET_RE } from "../../../leadgen/clickout-meta";
 import { L11_AREA_GLOBAL } from "../dynamic/l11/connectors-ui";
@@ -1193,6 +1193,9 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     var node = null;
     try { node = sel ? document.querySelector(sel) : null; } catch (eSel) { node = null; }
     if (!node) { return false; }${inspectorHost ? `
+    // The check's findings stand under Activation's Status.
+    var statusTab = sel === '#lg-preflight-panel' && document.querySelector('[data-insp-entry="fn-publish"] [data-insp-tab-btn="Status"]');
+    if (statusTab) { statusTab.click(); }
     // The board is being drawn again: show the control there too, once it stands.
     if (tab === 'builder' && window.__lgBoardRenewal) { window.__lgBoardRenewed = function () { revealPublishFixTarget(tab, sel); }; }` : ""}
     if (node.scrollIntoView) { node.scrollIntoView({ block: 'center', inline: 'nearest' }); }
@@ -1729,7 +1732,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
       method: 'PUT', credentials: 'same-origin',
       headers: headers || { 'content-type': 'application/json', 'Accept': 'application/json' },
       body: JSON.stringify(body)
-    }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, status: r.status, body: j }; }); });
+    }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, status: r.status, body: j${inspectorHost ? ", etag: r.headers.get('ETag')" : ""} }; }); });
   }
 
   function saveFailureText(res, what) {
@@ -5175,7 +5178,7 @@ ${inspectorHost ? `    if (el.hasAttribute('data-footer-social-add')) { addSocia
   // never do. Falls back to the id only if a row somehow carries no label at
   // all (defensive; activation.ts always renders one).
   function siteRowName(row) {
-    var label = row.querySelector('.lg-check');
+    var label = row.querySelector('${inspectorHost ? "[data-site-name]" : ".lg-check"}');
     return label ? String(label.textContent || '').replace(/\\s+/g, ' ').trim() : '';
   }
   var siteOverrides = lgData.site_overrides || Object.create(null);
@@ -5209,7 +5212,10 @@ ${inspectorHost ? `    if (el.hasAttribute('data-footer-social-add')) { addSocia
   }
   var activationList = byId('lg-activation-list');
   if (activationList) {
-    if (lgData.site_overrides) {
+    ${inspectorHost ? `// 'Saved' stands until something is typed.
+    activationList.addEventListener('input', function (event) {
+      event.target.closest('[data-site-id]').querySelector('[data-site-saved]').textContent = '';
+    });` : `if (lgData.site_overrides) {
       var siteRows = activationList.querySelectorAll('[data-site-id]');
       for (var siteIndex = 0; siteIndex < siteRows.length; siteIndex++) { addSiteAnalyticsField(siteRows[siteIndex], siteIndex); }
       if (siteRows.length) {
@@ -5219,7 +5225,7 @@ ${inspectorHost ? `    if (el.hasAttribute('data-footer-social-add')) { addSocia
         analyticsHelp.textContent = 'This is the one home of the funnel’s Google Analytics ID. Funnel connections › Google shows it read-only.';
         activationList.appendChild(analyticsHelp);
       }
-    }
+    }`}
     ${publish ? "initPublishControls();\n    " : ""}activationList.addEventListener('click', function (ev) {
       var el = ev.target;
       if (!el || !el.getAttribute) { return; }
@@ -5229,7 +5235,15 @@ ${inspectorHost ? `    if (el.hasAttribute('data-footer-social-add')) { addSocia
       var siteId = row.getAttribute('data-site-id');
       var siteName = siteRowName(row) || siteId;
       if (el.hasAttribute('data-save-activation')) {
-        if (el.disabled) { return; }
+        if (el.disabled) { return; }${publish && inspectorHost ? `
+        var site = publishSites[siteId];
+        if (site.unsure) {
+          // The same request again, unasked. Only a sure 200 lets the newer draft follow, with its usual question.
+          if (publishBusy) { return; }
+          closePublishReview();
+          publishWrite(site.unsure).then(function () { if (site.confirmed) { el.click(); } });
+          return;
+        }` : ""}
         var enabled = row.querySelector('[data-site-enabled]').checked;
         var slugEl = row.querySelector('[data-site-slug]');
         var slug = slugEl && slugEl.value ? slugEl.value : null;
@@ -5252,24 +5266,45 @@ ${inspectorHost ? `    if (el.hasAttribute('data-footer-social-add')) { addSocia
         if (overrides !== null) {
           // The PUT treats strings as raw JSON. Preserve a legacy JSON string on unrelated edits too.
           payload.settings_overrides = typeof overrides === 'string' ? JSON.stringify(overrides) : overrides;
-        }
-        ${publish ? "reviewSiteSave(siteId, payload, function () {\n        " : ""}el.disabled = true;
-        ${publish ? "return " : ""}fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId) + '/activation/' + encodeURIComponent(siteId), {
+        }${publish && inspectorHost ? ` else { payload.settings_overrides = null; }
+        var request;` : ""}
+        ${publish ? "reviewSiteSave(siteId, payload, function () {\n        " : ""}${publish && inspectorHost ? `request = { body: JSON.stringify(payload), tag: site.etag };
+        return send();
+        });
+        function send() {
+        site.confirmed = false;
+        ` : ""}el.disabled = true;
+        ${publish ? "return " : ""}${publish && inspectorHost ? "saveFetch" : "fetch"}('/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId) + '/activation/' + encodeURIComponent(siteId), {
           method: 'PUT', credentials: 'same-origin',
-          headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
-          body: JSON.stringify(payload)
-        }).then(function (r) {
-          return r.json().then(function (j) { return { ok: r.ok, status: r.status, body: j }; });
+          headers: { 'content-type': 'application/json', 'Accept': 'application/json'${publish && inspectorHost ? ", 'If-Match': request.tag" : ""} },
+          body: ${publish && inspectorHost ? "request.body" : "JSON.stringify(payload)"}
+        }).then(function (r) {${publish && inspectorHost ? `
+          var tag = r.headers.get('ETag');
+          if (r.status >= 500 || (r.ok && !tag)) { throw new Error(); }
+          return r.json().then(function (j) { return { ok: r.ok, status: r.status, body: j, tag: tag }; }, function (error) {
+            if (r.ok) { throw error; }
+            return { ok: false, status: r.status, body: null };
+          });` : `
+          return r.json().then(function (j) { return { ok: r.ok, status: r.status, body: j }; });`}
         }).then(function (res) {
-          el.disabled = false;
-          if (res.ok) {
+          el.disabled = false;${publish && inspectorHost ? `
+          // A sure answer: nothing is left to repeat. Refused as changed elsewhere, the old tag stays, so it is refused again.
+          site.unsure = null;
+          site.refused = res.status === 412;
+          siteLine(site, site.refused ? '${CHANGED_ELSEWHERE}' : '');
+          if (site.refused) { return; }` : ""}
+          if (res.ok) {${publish && inspectorHost ? `
+            site.etag = res.tag;
+            site.stored = site.confirmed = true;` : ""}
             var idChanged = analyticsChanged && nextId !== siteAnalyticsId(siteOverrides[siteId]);
             siteOverrides[siteId] = overrides;
             if (analyticsChanged) {
               if (analytics.value === draft) { analytics.value = nextId; }
               analytics.setAttribute('value', nextId);
             }
-            ${publish ? "acceptSiteActivation(siteId, res.body, idChanged, payload.settings_overrides);\n            " : ""}showMsg('lg-quote-ok', 'Activation saved for ' + siteName);
+            ${publish ? "acceptSiteActivation(siteId, res.body, idChanged, payload.settings_overrides);\n            " : ""}${publish && inspectorHost ? `if (site.toggle.checked === payload.enabled && (site.address.value || null) === payload.slug && !siteAnalyticsEdited(analytics)) {
+              site.row.querySelector('[data-site-saved]').textContent = 'Saved';
+            }` : `showMsg('lg-quote-ok', 'Activation saved for ' + siteName);`}
             // 05 5.2: the activation PUT recomputes the verdict — keep the
             // preflight panel + badge in sync with the authoritative state.
             if (res.body && res.body.activation_preflight) { renderPreflight(res.body.activation_preflight); }
@@ -5291,11 +5326,12 @@ ${inspectorHost ? `    if (el.hasAttribute('data-footer-social-add')) { addSocia
           showMsg('lg-quote-error', (res.body && res.body.error ? res.body.error : 'Activation failed') + (res.body && res.body.fields ? ': ' + JSON.stringify(res.body.fields) : ''));
         }).catch(function () {
           el.disabled = false;
-          showMsg('lg-quote-error', 'Could not save activation for ' + siteName + '. Try again.');
-        });${publish ? "\n        });" : ""}
+          ${publish && inspectorHost ? `site.unsure = send;
+          siteLine(site, 'Save not confirmed. Try again.');` : `showMsg('lg-quote-error', 'Could not save activation for ' + siteName + '. Try again.');`}
+        });${publish && inspectorHost ? "\n        }" : publish ? "\n        });" : ""}
         return;
       }
-      if (el.hasAttribute('data-deactivate')) {${publish ? "\n        if (publishBusy || !publishSites[siteId].enabled) return;\n        closePublishReview();" : ""}
+      if (el.hasAttribute('data-deactivate')) {${publish ? `\n        ${publish && inspectorHost ? "var site = publishSites[siteId];\n        if (publishBusy || !(site.enabled || site.stored || site.refused || site.unsure)) return;" : "if (publishBusy || !publishSites[siteId].enabled) return;"}\n        closePublishReview();` : ""}
         // The page reloads afterwards, which would cut off a Save that still runs.
         var saveWaits = function () {
           if (!saveBtn || !saveBtn.disabled) { return false; }
@@ -5309,17 +5345,19 @@ ${inspectorHost ? `    if (el.hasAttribute('data-footer-social-add')) { addSocia
           body: 'Visitors no longer get it' + (address ? ' at ' + address.textContent : ' there') + ', from now on. Its address, settings and numbers stay, and you can turn it on again here. Other sites don\\u2019t change.',
           confirm: 'Turn off', cancel: 'Cancel'
         }).then(function (yes) {
-        if (!yes || ${publish ? "publishBusy" : "el.disabled"} || saveWaits()) { return; }${publish ? "\n        publishBusy = true;" : ""}
+        if (!yes || ${publish ? "publishBusy" : "el.disabled"} || saveWaits()) { return; }${publish ? "\n        publishBusy = true;" : ""}${publish && inspectorHost ? `
+        // Turned off now: a Save nobody confirmed must never be repeated after it.
+        if (site.unsure) { site.unsure = null; siteLine(site, ''); }` : ""}
         // P8-6 N8 class sweep: third fire-and-forget reload. Its sibling (the
         // PUT above) reports both outcomes; this DELETE reported neither, so a
         // refused deactivation looked exactly like a successful one - on the
         // money path (the site keeps serving the Quote).
         el.disabled = true;
         fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId) + '/activation/' + encodeURIComponent(siteId), {
-          method: 'DELETE', credentials: 'same-origin', headers: { 'Accept': 'application/json' },
+          method: 'DELETE', credentials: 'same-origin', headers: { 'Accept': 'application/json'${publish && inspectorHost ? ", 'If-Match': site.etag" : ""} },
           signal: window.AbortSignal ? window.AbortSignal.timeout(15000) : undefined
         }).then(function (r) {
-          // a 204/empty body is a SUCCESS, not a parse failure.
+          // a 204/empty body is a SUCCESS, not a parse failure.${publish && inspectorHost ? "\n          if (r.ok) { site.etag = r.headers.get('ETag') || site.etag; }" : ""}
           return r.json().then(function (j) { return { ok: r.ok, body: j }; }, function () { return { ok: r.ok, body: null }; });
         }).then(function (res) {
           if (!res.ok) {
@@ -5333,7 +5371,7 @@ ${inspectorHost ? `    if (el.hasAttribute('data-footer-social-add')) { addSocia
           publishSites[siteId].toggle.checked = false;
           acceptSiteActivation(siteId, { enabled: false, slug: publishSites[siteId].slug, preview_url: publishSites[siteId].link.getAttribute('href') });
           publishSites[siteId].row.setAttribute('data-draft-saved', publishSites[siteId].slug);` : ""}
-          showMsg('lg-quote-ok', 'Deactivated for ' + siteName + '.');
+          showMsg('lg-quote-ok', 'Deactivated for ' + siteName + '.');${publish && inspectorHost ? "\n          if (site.refused) { return; }" : ""}
           if (saveBtn && saveBtn.disabled) { return; }
           flashAfterReload('lg-quote-ok', 'Deactivated for ' + siteName + '.');
           window.location.reload();
@@ -5346,7 +5384,7 @@ ${inspectorHost ? `    if (el.hasAttribute('data-footer-social-add')) { addSocia
     });
   }
 
-  ${publish ? PUBLISH_CONTROLS_SCRIPT + "\n  " : ""}// --- analytics panel (§15.6 read-only) ------------------------------------
+  ${publish ? publishControlsScript(inspectorHost) + "\n  " : ""}// --- analytics panel (§15.6 read-only) ------------------------------------
   var analyticsLoaded = false;
   function fmtPct(v) { var n = Number(v); if (!isFinite(n)) { return '\\u2014'; } return (n * 100).toFixed(2) + '%'; }
   function orDash(v) { if (v === null || v === undefined) { return '\\u2014'; } var n = Number(v); return isFinite(n) ? String(n) : '\\u2014'; }
@@ -8336,13 +8374,13 @@ ${inspectorHost ? `    if (action === 'funnel-settings') {
 `;
 }
 
-const PUBLISH_CONTROLS_SCRIPT = String.raw`
+const publishControlsScript = (inspectorHost: boolean): string => String.raw`
   var publishSites, publishBusy, pendingPublish, originalOverrides;
 
   function hasSiteActivationDraft() {
     return Object.keys(publishSites || {}).some(function (id) {
       var site = publishSites[id];
-      return site.toggle.checked !== site.enabled || (site.address.value !== site.slug && site.address.value.trim() !== site.slug);
+      return ${inspectorHost ? "site.unsure || " : ""}site.toggle.checked !== site.enabled || (site.address.value !== site.slug && site.address.value.trim() !== site.slug);
     });
   }
 
@@ -8391,7 +8429,7 @@ const PUBLISH_CONTROLS_SCRIPT = String.raw`
     } else {
       activate('activation');
     }
-    control.focus();
+${inspectorHost ? "    var siteRow = control.closest('details[data-site-id]');\n    if (siteRow) siteRow.open = true;\n" : ""}    control.focus();
   }
 
   function openPublishCheck() {
@@ -8440,7 +8478,11 @@ const PUBLISH_CONTROLS_SCRIPT = String.raw`
     site.slug = saved.slug || '';
     site.link.setAttribute('href', saved.preview_url);
     site.link.textContent = saved.preview_url;
-    Array.prototype.forEach.call(root.querySelectorAll('[data-site-select] option'), function (option) {
+${inspectorHost ? `    var state = site.row.querySelector('[data-site-state]');
+    state.setAttribute('data-site-state', saved.enabled ? 'on' : 'off');
+    state.textContent = saved.enabled ? 'On' : 'Off';
+    site.row.querySelector('[data-site-saved]').textContent = '';
+` : ""}    Array.prototype.forEach.call(root.querySelectorAll('[data-site-select] option'), function (option) {
       if (option.value !== id) return;
       var badge = saved.enabled ? 'Active' : 'Activation off';
       option.setAttribute('data-badge', badge);
@@ -8467,12 +8509,25 @@ const PUBLISH_CONTROLS_SCRIPT = String.raw`
     });
   }
 
-  function publishWrite(action) {
+${inspectorHost ? `  // One line per site, beside its own buttons.
+  function siteLine(site, words) {
+    var line = site.row.querySelector('[data-site-line]');
+    if (!line && words) {
+      line = document.createElement('p');
+      line.setAttribute('data-site-line', '');
+      line.setAttribute('role', 'alert');
+      site.save.parentNode.appendChild(line);
+    }
+    if (words) line.textContent = words;
+    else if (line) line.parentNode.removeChild(line);
+  }
+
+` : ""}  function publishWrite(action) {
     if (publishBusy) return;
     publishBusy = true;
     hideMsg('lg-quote-error');
     hideMsg('lg-quote-ok');
-    action().catch(function (error) {
+    ${inspectorHost ? "return " : ""}action().catch(function (error) {
       showMsg('lg-quote-error', error.message || 'Could not save. Try again.');
     }).then(function () { publishBusy = false; });
   }
@@ -8601,7 +8656,13 @@ const PUBLISH_CONTROLS_SCRIPT = String.raw`
               site.toggle.checked = false;
               siteOverrides[saved.site_id] = overrides;
               acceptSiteActivation(saved.site_id, result.body);
-              site.row.setAttribute('data-draft-saved', result.body.slug || '');
+${inspectorHost ? `              // What stands here was read just now. A site refused before keeps its old tag until the reload.
+              if (!site.refused) {
+                site.etag = result.etag || site.etag;
+                site.unsure = null;
+                siteLine(site, '');
+              }
+` : ""}              site.row.setAttribute('data-draft-saved', result.body.slug || '');
               if (result.body.activation_preflight) renderPreflight(result.body.activation_preflight);
             });
           });
@@ -8646,7 +8707,8 @@ const PUBLISH_CONTROLS_SCRIPT = String.raw`
       publishSites[row.getAttribute('data-site-id')] = {
         row: row, name: siteRowName(row), enabled: toggle.checked, slug: address.value,
         toggle: toggle, address: address, analytics: row.querySelector('[data-site-analytics]'),
-        link: row.querySelector('[data-preview-url]'), save: row.querySelector('[data-save-activation]')
+        link: row.querySelector('[data-preview-url]'), save: row.querySelector('[data-save-activation]')${inspectorHost ? `,
+        etag: lgData.site_tags[row.getAttribute('data-site-id')].etag, stored: lgData.site_tags[row.getAttribute('data-site-id')].stored` : ""}
       };
     });
     var card = byId('lg-publish-confirm');
@@ -8660,7 +8722,13 @@ const PUBLISH_CONTROLS_SCRIPT = String.raw`
       if (!pendingPublish) return;
       var review = pendingPublish;
       closePublishReview();
-      revealPublishControl(review.site.save);
+${inspectorHost ? `      // The sites come back under the pointer: the second click of a double click presses nothing there.
+      var pressed = Date.now();
+      document.addEventListener('click', function second(event) {
+        if (event.detail > 1 && Date.now() - pressed < 700) { event.preventDefault(); event.stopPropagation(); }
+        if (event.detail !== 1 || Date.now() - pressed >= 700) document.removeEventListener('click', second, true);
+      }, true);
+` : ""}      revealPublishControl(review.site.save);
       review.confirm();
     });
     byId('lg-publish-status').addEventListener('click', function (event) {
