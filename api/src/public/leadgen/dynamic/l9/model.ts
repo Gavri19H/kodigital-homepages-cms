@@ -184,7 +184,7 @@ const ITEM_FIELDS = [...ITEM_TEXT_FIELDS, "media", "note_when", "note_hide", "co
 const SHOW_FIELDS = PARTS.map(part => part.key);
 
 // The studio can preview a newly added part before the operator picks a source.
-type ProjectedProps = Omit<CheckoutProps, "source"> & { source?: CheckoutProps["source"] };
+export type ProjectedProps = Omit<CheckoutProps, "source"> & { source?: CheckoutProps["source"] };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
