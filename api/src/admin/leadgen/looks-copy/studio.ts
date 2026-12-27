@@ -331,10 +331,11 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     root.ownerDocument.querySelectorAll?.("[data-timing-part]").forEach((row: any) => {
       const h = errors.find(one => one.qid === row.dataset.timingPart);
       const old = row.querySelector("[data-timing-alert]");
-      if (old && h && old.dataset.timingAlert === id(h)) return;
+      const target = h && row.querySelector(editedKey(h).includes("delay_ms") ? "[data-timing-wait]" : '[data-look-key="motion.in.start"]') || row;
+      if (old && h && old.dataset.timingAlert === id(h) && old.parentNode === target) return;
       old?.remove();
       if (!h) return;
-      const alert = add(row, "div", failed);
+      const alert = add(target, "div", failed);
       alert.dataset.timingAlert = id(h);
       alert.setAttribute("role", "alert");
       const button = add(alert, "button", "Retry");
@@ -440,6 +441,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
         reset.setAttribute("data-look-reset", "");
         reset.addEventListener("click", () => { edit(key, null); if (host.isConnected) drawTiming(); });
       }
+      inspector.renderTimingErrors();
       if (!loaded) {
         for (const field of host.querySelectorAll("select,input,[data-look-reset]")) field.disabled = true;
       } else inspector.refreshMotion?.();

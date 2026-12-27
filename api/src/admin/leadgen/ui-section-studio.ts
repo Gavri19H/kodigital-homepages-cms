@@ -5852,33 +5852,27 @@ ${ENGINE_WAY_SCRIPT}
     }
     return fields;
   }
-  // Compare authored edges, without the server's row ids, statuses or insertion order.
-  function replayColumn(key, value) {
-    function json(item) {
-      return JSON.stringify(item, function (_, v) {
-        if (!v || typeof v !== 'object' || Array.isArray(v)) return v;
-        var sorted = Object.create(null);
-        Object.keys(v).sort().forEach(function (name) { sorted[name] = v[name]; });
-        return sorted;
-      });
-    }
+  function replayJson(item) {
+    return JSON.stringify(item, function (_, v) {
+      if (!v || typeof v !== 'object' || Array.isArray(v)) return v;
+      return Object.fromEntries(Object.keys(v).sort().map(function (name) { return [name, v[name]]; }));
+    });
+  }
+  function replayColumn(key, value, sent) {
     if (key === 'content_json' && typeof value === 'string') value = JSON.parse(value);
     if (key === 'selected_offers' && Array.isArray(value)) value = value.slice().sort();
+    // Compare authored edges by question id. Saving content also renames the mapping's keys.
     if (key === 'answer_maps' && Array.isArray(value)) value = value.map(function (edge) {
-      return json([edge.question_id, edge.question_key, edge.internal_field, edge.answer_type,
+      return replayJson([edge.question_id, !sent.content_json && edge.question_key, !sent.content_json && edge.internal_field, edge.answer_type,
         edge.offer_id, edge.offer_payload_field_path, edge.provider_expected_type, edge.output_value_map,
         edge.value_transform, !!edge.required_for_offer, edge.default_value, edge.fallback_value, edge.send_as]);
     }).sort();
-    return json(value);
+    return replayJson(value);
   }
-  function replayOverlaps(attempt, draft, saved, stored) {
-    var sent = JSON.parse(attempt.options.body);
-    var actual = storedColumns(saved);
-    actual.content_json = stored;
-    var current;
-    return Object.keys(draft).some(function (key) {
-      // The 200 confirms every submitted column, including any server cleanup.
-      if (key in sent) return false;
+  function replayWouldLoseDraft(attempt, draft, saved, stored) {
+    var sent = JSON.parse(attempt.options.body), actual = Object.assign(storedColumns(saved), { content_json: stored });
+    var changedElsewhere = Object.keys(savedSectionBody).some(function (key) {
+      if (key in sent) return false; // The 200 confirms these, including server cleanup.
       var expected = savedSectionBody[key];
       if (key === 'selected_offers' && sent.answer_maps) {
         // A maps-only PATCH keeps unmapped selections and selects the new mappings.
@@ -5887,13 +5881,16 @@ ${ENGINE_WAY_SCRIPT}
         sent.answer_maps.forEach(function (edge) { selected.add(edge.offer_id); });
         expected = Array.from(selected);
       }
-      if (replayColumn(key, actual[key]) === replayColumn(key, expected)) return false;
-      if (JSON.stringify(draft[key]) !== JSON.stringify(attempt.form[key])) return true;
-      // A change made while the replay was in flight would inherit this tag on the next Save too.
-      if (!current) {
-        current = Object.assign({}, clearedSectionColumns, inspectorApi.studio.draftSection());
-        current.content_json = JSON.stringify(current.content);
-      }
+      return replayColumn(key, actual[key], sent) !== replayColumn(key, expected, sent);
+    });
+    if (!changedElsewhere) return false;
+    // The retry's next write and any typing since the press both need the old revision.
+    if (JSON.stringify(draft) !== JSON.stringify(attempt.form) || typingHere || inspectorApi.unread().length ||
+        document.querySelector('[data-insp-entry]:not([hidden]) [data-account-pending]') ||
+        inspectorApi.collectOwners().some(function (edit) { return edit.owner !== 'section'; })) return true;
+    var current = Object.assign({}, clearedSectionColumns, inspectorApi.studio.draftSection());
+    current.content_json = JSON.stringify(current.content);
+    return Object.keys(draft).some(function (key) {
       return key in current && JSON.stringify(current[key]) !== JSON.stringify(draft[key]);
     });
   }
@@ -5923,7 +5920,9 @@ ${ENGINE_WAY_SCRIPT}
       if (typeof path !== 'string' || !path.trim()) return;
       if (path.indexOf('components[') === 0) path = 'content.' + path;
       if (path.indexOf('content_json.') === 0) path = 'content.' + path.slice(13);
-      fields[path] = message === 'This label is too long' ? 'This label is too long' : 'Check this part.';
+      var plain = typeof message === 'string' && message.length <= 100 && /^[A-Z].*\\.$/.test(message) &&
+        message.split(/\\s+/).length <= 14 && !/[_{}\\[\\]<>="\\x60:\\/]|[a-z][A-Z]|[a-zA-Z]\\.\\w|\\w\\.[a-zA-Z]/.test(message);
+      fields[path] = plain || message === 'This label is too long' ? message : 'Check this part.';
     }
     if (body) [body.fields, body.problems].forEach(function (items) {
       if (Array.isArray(items)) items.forEach(function (item) { if (item) add(item.path || item.field, item.message); });
@@ -6048,7 +6047,7 @@ ${ENGINE_WAY_SCRIPT}
             openCreatedSection(saved, tag);
           } else {
             // A confirmed no-op can return another window's revision. Never lend it to an older draft.
-            if (draft && replayOverlaps(attempt, draft, saved, stored)) {
+            if (draft && replayWouldLoseDraft(attempt, draft, saved, stored)) {
               uncertainSection = null;
               replayConflict = { ok: false, status: 412, json: function () { return Promise.resolve({}); } };
               return replayConflict;
@@ -6064,7 +6063,8 @@ ${ENGINE_WAY_SCRIPT}
           return { ok: true, status: reply.status, headers: reply.headers, json: function () { return Promise.resolve(saved); } };
         });
       }
-      return sendRequest(attempt.url, attempt.options).then(read).catch(unconfirmed);
+      // Ask for the opening view on replay. The read-back header would also reset missing look fields.
+      return sendRequest(attempt.url + (draft ? '?look_view=1' : ''), attempt.options).then(read).catch(unconfirmed);
     }
     // A section edit is acknowledged by its actual PATCH/POST. The engine
     // retains its own baseline and any edits made while the request is pending.

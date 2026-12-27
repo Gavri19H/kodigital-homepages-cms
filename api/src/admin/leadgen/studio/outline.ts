@@ -2061,6 +2061,7 @@ export const module: StudioModule = {
         }
         rows.forEach(function (row) {
           var mark = rowLabel(text, issue.qid);
+          if (issue.fromSave) mark.setAttribute('title', issue.message);
           mark.setAttribute('data-outline-issue', '');
           row.appendChild(mark);
         });

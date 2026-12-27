@@ -500,9 +500,11 @@ for (const width of widths) describe(width + "px", () => {
       lateRefusal(await timingTitle(width,"edit"),destination))
   for(const view of ["Answers table","Answer toast"] as const){
     caseOf("T115.3 row 9 late section Save keeps the edit in "+view,async()=>lateSectionSave(width,view))
+    caseOf("T115.3 row 9 lost name conflicts with another window's label during retry in "+view,async()=>lateSectionSave(width,view,true))
     caseOf("T115.2 row 11 late Title Wait keeps "+view,async()=>nestedTiming(width,view,true))
     caseOf("T115.2 row 11 late Title Wait keeps focus before typing in "+view,async()=>nestedTiming(width,view,false))
   }
+  caseOf("T115.3 row 9 lost name with Medium spacing allows the next name",async()=>retryName(await live(width)))
   caseOf("T115.2 row 1 Shortest password refuses incomplete and out-of-range numbers",async()=>passwordMinimum(width))
   caseOf("T115.2 row 11 restore stored Wait while writes still fail",async()=>{
     const p=await timingTitle(width,"stored")
@@ -1929,7 +1931,78 @@ async function pressedDesktop(device:Locator){
   same(state,["true","rgb(234, 240, 246)",navy,navy,navy,navy,navy],"Look pressed Desktop colours")
 }
 
-async function lateSectionSave(width:Width,view:"Answers table"|"Answer toast"){
+async function retryName(p:Studio,lateEdit?:()=>Promise<()=>Promise<void>>){
+  const path=API+"/sections/"+p.place.sec, name=p.locator("#lg-section-name"), save=p.locator("#lg-section-save")
+  const otherWrite=async()=>{
+    const other=await studio(p.wide,p.place,"live")
+    try{
+      await load(other)
+      const status=await other.evaluate(async({path,label})=>{
+        const response=await fetch(path)
+        const {content_json}=await response.json() as Obj
+        if(label)content_json.components[2].choices[0].label="Other window"
+        else content_json.components[0].look={slot:{"place.above":"md","place.below":"md"}}
+        return (await fetch(path,{method:"PATCH",headers:{"Content-Type":"application/json","If-Match":response.headers.get("etag")!},
+          body:JSON.stringify({content_json})})).status
+      },{path,label:!!lateEdit})
+      same(status,200,"second page stored its edit")
+    }finally{await other.context().close()}
+  }
+  if(!lateEdit){
+    await otherWrite()
+    await reopen(p)
+    const shown=await p.evaluate(()=>(globalThis as any).__LG_INSPECTOR__.studio.state().content.components[0])
+    same([stored(p).content.components[0].props.dyn?.spacing,shown.props.dyn.spacing.space_above_below],[undefined,"m"],"Medium rebuilt from the look")
+  }
+  const writes:Obj[]=[], statuses:number[]=[]
+  let release!:()=>void
+  const gate=new Promise<void>(resolve=>{release=resolve})
+  await p.route(url=>url.pathname===path,async route=>{
+    const req=route.request()
+    if(req.method()!=="PATCH")return route.fallback()
+    writes.push(req.postDataJSON())
+    if(writes.length>2)return route.fallback()
+    const result=await s.ask(path+new URL(req.url()).search,{method:"PATCH",headers:req.headers(),body:req.postData()})
+    statuses.push(result.status)
+    if(writes.length===1)return route.abort("failed")
+    await gate
+    await route.fulfill({status:result.status,headers:Object.fromEntries(result.headers),body:await result.text()})
+  })
+  const press=async()=>{await save.click();await visible(p,allBtn).first().click()}
+  const first="Morning lake "+serial, next="Evening lake "+serial
+  try{
+    await name.fill(first)
+    await press()
+    await p.getByText("Save not confirmed. Try again.",{exact:true}).first().waitFor()
+    same(stored(p).section_name,first,"name stored before lost reply")
+    if(lateEdit)await otherWrite()
+    else await name.fill(next)
+    const before=stored(p)
+    await press()
+    await expect.poll(()=>statuses.length).toBe(2)
+    same(statuses,[200,200],"confirmed resend")
+    same(writes,[{section_name:first},{section_name:first}],"only the name was sent")
+    if(!lateEdit){
+      const loaded=p.waitForEvent("load")
+      release()
+      await loaded
+      same(writes[2],{section_name:next},"next name follows the confirmed resend")
+      same(stored(p),{...before,section_name:next},"Medium kept")
+      return
+    }
+    same(before.content.components[2].choices[0].label,"Other window","other label stored")
+    const retained=await lateEdit()
+    const line=p.getByText("Changed in another window. Copy your change, reload, then save again.",{exact:true}).first()
+    release()
+    await line.waitFor()
+    await save.click()
+    await line.waitFor()
+    await retained()
+    same([writes.length,stored(p)],[2,before],"further Save refused without overwriting the other label")
+  }finally{release()}
+}
+
+async function lateSectionSave(width:Width,view:"Answers table"|"Answer toast",replay=false){
   const place=await makeLive(false), id=idOf(view), table=view==="Answers table"
   const choice=structuredClone((sample.screens.find(x=>x.entry===id)!.section.content_json as Obj).components[1])
   // Make both lists long enough to leave the panel scrolled on either viewport.
@@ -1957,6 +2030,16 @@ async function lateSectionSave(width:Width,view:"Answers table"|"Answer toast"){
     await field.click()
     await idlePaint(p)
   }
+  if(replay)return retryName(p,async()=>{
+    const draft=table ? p.locator("#lg-section-name") : field
+    if(table)await draft.fill("Evening shore")
+    await open()
+    if(!table)await draft.fill("Evening shore")
+    return async()=>{
+      same(await draft.inputValue(),"Evening shore","late draft kept")
+      if(table)same(await field.inputValue(),choice.choices[0].label,"open table kept")
+    }
+  })
   const snapshot=async()=>{
     const original=(await field.elementHandle())!
     const read=await original.evaluateHandle((el:any)=>{
@@ -2486,7 +2569,7 @@ async function refusedStartLine(p:Studio,row:Locator){
         mark.right<=name.left+1 && name.right<=desktop.left+1 && desktop.right<=reset.left+1 &&
         [mark,desktop,reset].every(x=>x.top<name.bottom && x.bottom>name.top && x.bottom<=list.top+1) &&
         list.bottom<=wait.top+1 && retry.top<note.bottom && retry.bottom>note.top && retry.left>=note.right-1 &&
-        (wait.bottom<=Math.min(retry.top,note.top)+1 || Math.max(retry.bottom,note.bottom)<=name.top+1)
+        list.bottom<=Math.min(retry.top,note.top)+1 && Math.max(retry.bottom,note.bottom)<=wait.top+1
       return {ordered,mark,name,desktop,reset,list,note,retry,wait}
     })
     check(line.ordered,"Words refused Start marker and name",line)
@@ -2540,6 +2623,10 @@ async function refusedTiming(p:Studio,setting:"Wait"|"Start",measureLine=false){
   }
   await activeTab(p,"Timing")
   await retained()
+  if(setting==="Wait"){
+    const input=await (await titleControls(p)).wait.boundingBox(), alert=await row.locator("[data-timing-alert]").boundingBox()
+    check(input && alert && Math.abs(input.x-alert.x)<=1 && input.y+input.height<=alert.y+1,"Wait refusal under its number",{input,alert})
+  }
   const checkRetry=async()=>{
     const inView=await retry.evaluateAll((buttons:any[])=>buttons.map(b=>{
       const r=b.getBoundingClientRect(),d=b.ownerDocument

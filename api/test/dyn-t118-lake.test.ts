@@ -586,6 +586,10 @@ for (const width of [390, 1280] as const) describe(width + "px", () => {
   for (const kind of ["content-only-conflict","rename-only-conflict"] as const)
     it(`T118.2 row 4 — Design Words section-layers ${width} lost ${kind.split("-")[0]} save then another window changes only Town's mapping`,
       ()=>mappingRecovery(lake,kind),30_000);
+  it(`T118.2 row 4 — Design Words section-layers ${width} lost text then a draft name conflicts with another window mapping Town`,
+    ()=>mappingRecovery(lake,"name-only-conflict"),30_000);
+  it(`T118.2 row 4 — Design Words section-layers ${width} lost Saves to rename carries Town's mapping and allows the next name`,
+    ()=>mappingRecovery(lake,"saves-to"),30_000);
   for (const kind of ["rename","mapping"] as const)
     it(`T118.2 row 4 — Design Words section-layers ${width} lost ${kind} alone is confirmed on retry`,
       ()=>mappingRecovery(lake,kind),25_000);
@@ -5271,16 +5275,16 @@ async function vehicleName(lake:Lake) {
   }
 }
 
-async function mappingRecovery(lake:Lake,kind:"content-conflict"|"content-only-conflict"|"rename-conflict"|"rename-only-conflict"|"rename"|"mapping") {
+async function mappingRecovery(lake:Lake,kind:"content-conflict"|"content-only-conflict"|"rename-conflict"|"rename-only-conflict"|"rename"|"mapping"|"name-only-conflict"|"saves-to") {
   const {stage}=lake, conflict=kind.endsWith("-conflict"), only=kind.includes("-only-"), rename=kind.startsWith("rename");
-  const ownMap=kind==="mapping", target="data.town";
-  const mine=ownMap || conflict ? (await mappingOffer(stage,"Inlet "+kind)).offer : null;
+  const ownMap=kind==="mapping", savesTo=kind==="saves-to", draftName=kind==="name-only-conflict", target="data.town";
+  const mine=ownMap || savesTo || (conflict && !draftName) ? (await mappingOffer(stage,"Inlet "+kind)).offer : null;
   const theirs=conflict ? (await mappingOffer(stage,"Cove "+kind)).offer : null;
   const id=await stage.section("Town "+kind,[
     text("note","Lake shore"),
     {type:"FreeTextQuestion",question_id:"town",question_key:"town",internal_field:"town",answer_type:"string",props:{label:"Town"}},
     go_on()
-  ]);
+  ],savesTo ? {answer_maps:[{question_id:"town",offer_id:mine!.id,offer_payload_field_path:target,provider_expected_type:"string"}]} : {});
   const {page}=await privateEditor(lake,id);
   const path=sectionPath(id), screen=kind==="content-conflict" ? "section-layers-lost-mapping" : "section-layers-lost-"+kind;
   const writes:Obj[]=[], issues:unknown[]=[];
@@ -5303,6 +5307,14 @@ async function mappingRecovery(lake:Lake,kind:"content-conflict"|"content-only-c
     await waitForUsage(page);
     const name="Lake edge";
     if (rename) await renameNote(page,name);
+    else if (savesTo) {
+      await page.locator('[data-outline-qid="town"] > [data-outline-row]').click();
+      const field=page.locator('[data-insp-entry="part-free-text"]:visible [data-insp-control$="/save-the-answer-as"] input').first();
+      await field.waitFor({state:"attached"});
+      await openParents(field);
+      await field.fill("city");
+      await field.press("Tab");
+    }
     else if (ownMap) await select(page,mine!);
     else {
       await page.locator('[data-outline-qid="note"] > [data-outline-row]').click();
@@ -5329,6 +5341,17 @@ async function mappingRecovery(lake:Lake,kind:"content-conflict"|"content-only-c
     const message="Save not confirmed. Try again.";
     issues.push(...await refusalWords(page,message,screen),...await feedbackLine(page,message,screen));
     const first=await snapshot();
+    if (savesTo) {
+      check(committed===200 && writes[0]?.content_json && !("answer_maps" in writes[0]) &&
+        initial.maps[0].internal_field==="town" && first.maps[0].internal_field==="city","Server renamed Town's mapping",{initial,first,writes});
+      await enterName(page,name);
+      await Promise.all([page.waitForEvent("load"),save.click()]);
+      await waitForUsage(page);
+      replay(200);
+      check(writes.length===3 && isDeepStrictEqual(writes[2],{section_name:name}) && savedName(stage,id)===name &&
+        isDeepStrictEqual(first,await snapshot()) && !issues.length,"Name follows confirmed Saves to rename",{writes,issues});
+      return;
+    }
     const note=first.content.components[0].props;
     const expected=ownMap ? mapped(writes[0]?.answer_maps ?? [],mine!) && mapped(first.maps,mine!) :
       writes[0]?.content_json && !("answer_maps" in writes[0]) && !first.maps.length &&
@@ -5349,7 +5372,8 @@ async function mappingRecovery(lake:Lake,kind:"content-conflict"|"content-only-c
       check(!issues.length,"Lost "+kind,issues);
       return;
     }
-    const picker=await select(page,mine!);
+    if (draftName) await enterName(page,name);
+    const picker=draftName ? page.locator(nameField) : await select(page,mine!);
     const other=(await privateEditor(lake,id)).page;
     try {
       await other.goto(editSection(id));
@@ -5374,14 +5398,14 @@ async function mappingRecovery(lake:Lake,kind:"content-conflict"|"content-only-c
     const draft=await picker.inputValue({timeout:1500}).catch(()=>null);
     const dirty=await page.locator('[data-studio-dirty-indicator][data-dirty=true]').count();
     replay(only ? 200 : 412);
-    if (writes.length!==2 || JSON.stringify(before)!==JSON.stringify(after) || draft!==target || !dirty ||
+    if (writes.length!==2 || JSON.stringify(before)!==JSON.stringify(after) || draft!==(draftName ? name : target) || !dirty ||
         !await save.isEnabled() || await page.getByText("Saved.",{exact:true}).first().isVisible())
       issues.push({rule:"Mapping conflict must preserve both drafts and stop after replay",writes,before,after,draft,dirty});
     if (only && await save.isEnabled()) { // the next press is refused the same way
       await save.click();
       issues.push(...await refusalWords(page,conflictLine,screen));
       const last=await snapshot();
-      if (JSON.stringify(before)!==JSON.stringify(last)) issues.push({rule:"A further Save must not write either",writes,before,last});
+      if (writes.length!==2 || JSON.stringify(before)!==JSON.stringify(last)) issues.push({rule:"A further Save must not write either",writes,before,last});
     }
     check(!issues.length,"Lost "+kind+" and competing mapping",issues);
   } finally { await page.context().close(); }

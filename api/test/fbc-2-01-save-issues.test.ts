@@ -5,6 +5,7 @@ import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { snapshotToSql } from "../scripts/dyn-guard/seed-sql";
 import { module as outline } from "../src/admin/leadgen/studio/outline";
+import { buildSectionStudioScript } from "../src/admin/leadgen/ui-section-studio";
 import admin from "../src/admin/router";
 import type { LeadgenChoice, LeadgenSectionContent } from "../src/public/leadgen/components/content-schema";
 import { miniDocument, type MiniNode } from "./helpers/mini-dom";
@@ -116,6 +117,24 @@ describe.skipIf(!hasSqlite)("contract C2, L2-01 — save issues in the Outline",
     db.close();
     vi.useRealTimers();
     vi.unstubAllGlobals();
+  });
+
+  const fillTime = "Fill time must be between 0.2 and 60 seconds.";
+  it.each([
+    [fillTime, fillTime],
+    ["content.components[0].props.fill_seconds is invalid.", "Check this part."],
+  ])("filters the Save reason for Checks and the Layers title — %s", (message, expected) => {
+    const script = buildSectionStudioScript(false, undefined, false, false, false, { sectionPublicId: null, quoteId: null, live: false });
+    const filter = script.slice(script.indexOf("  function refusedFields("), script.indexOf("  function openCreatedSection("));
+    const fields = runInNewContext(filter + "\nrefusedFields(body)", { body: { fields: { "content.components[0].props.fill_seconds": message } } });
+    const view = mountOutline(vehicleSection().content, null, check);
+    view.emit("save-refused", { status: 422, fields });
+    expect(view.listed()).toEqual(["block: " + expected]);
+    const mark = view.marks("intro")[0]!;
+    expect(mark.textContent).toBe("Check this part.");
+    expect(mark.getAttribute("title")).toBe(expected);
+    expect(view.general.hidden).toBe(true);
+    if (message !== expected) expect(view.root.textContent).not.toContain(message);
   });
 
   it("shows the real PATCH reason on the picture question before Save, then clears it when corrected", async () => {
