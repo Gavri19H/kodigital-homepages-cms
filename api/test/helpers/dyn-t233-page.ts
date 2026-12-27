@@ -4,7 +4,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import type { Page } from "playwright";
-import { judge, picture, twice, type Finding } from "./cms-design";
+import { judge, labels, picture, twice, type Finding } from "./cms-design";
 import { EDITOR, openStage } from "./t39-stage";
 
 export type Any = any; // what the page gives back about itself
