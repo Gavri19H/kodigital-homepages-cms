@@ -177,7 +177,7 @@ export const look = (p: Page, line: string, marked = false) => p.evaluate(`(() =
     for (let x = e; x && !stop(x); x = x.parentElement) { const g = rgb(getComputedStyle(x).backgroundColor); if (g && g !== "#ffffff") grounds.push(g); }
   }
   const first = document.querySelector("#lg-frr-quote"), above = x => !!first && !!(x.compareDocumentPosition(first) & 4);
-  const top = [["Back", x => /^\\W*Back\\b/.test(clean(x.innerText)) && x.matches("a, button")], [${N(AUCTION)}, x => own(x) === ${N(AUCTION)} || x.value === ${N(AUCTION)}],
+  const top = [["Back", x => /^(\\W*Back\\b|‹ ?Auctions$)/.test(clean(x.innerText)) && x.matches("a, button")], [${N(AUCTION)}, x => own(x) === ${N(AUCTION)} || x.value === ${N(AUCTION)}],
     ["Save", x => x.matches("button, input[type=submit]") && /^Save\\b/.test(clean(x.innerText || x.value)) && !/^Save rule/.test(clean(x.innerText))]].filter(([, is]) => all.some(x => above(x) && is(x))).map(([n]) => n);
   return { count: clean(document.body.innerText).split(line).length - 1, hits: hits.length, text: e ? clean(e.innerText) : "", gap: Math.round(gap * 10) / 10, between, inWindow: !!e && open && win.contains(e), under,
     red: all.filter(x => own(x) && rgb(getComputedStyle(x).color) === "#c0392b").map(own), open, name: open ? name.value : "",

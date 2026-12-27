@@ -42,7 +42,7 @@ async function findings(p: Page, width: number, line: string, window: boolean): 
 }
 
 const BREAKS = (window: boolean): [Rule, string, string][] => [
-  ["Layout", "Back hidden", `for (const e of document.querySelectorAll("a, button")) if (/^\\W*Back\\b/.test(e.innerText.trim())) style(e, "display: none")`],
+  ["Layout", "Back hidden", `for (const e of document.querySelectorAll("a, button")) if (/^(\\W*Back\\b|‹ ?Auctions$)/.test(e.innerText.trim())) style(e, "display: none")`],
   ["One place", "LINE twice", `add(line.parentElement, '<p style="color:#c0392b">' + line.innerText + "</p>")`],
   ["Minimal", "900 px above LINE", `style(line, "position: relative; top: 900px")`],
   ["Words", "a sentence of 18 words", `words(line, "Somebody else has changed this very rule in another window, so please copy your change and reload the page")`],
