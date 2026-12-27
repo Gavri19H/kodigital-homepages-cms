@@ -309,13 +309,26 @@ describe.skipIf(!hasSqlite)("contract C2, L2-01 — save issues in the Outline",
     expect(view.checks()).toBe("3 issues");
   });
 
-  it("shows a fieldless server error on the section and never calls an unavailable check clean", async () => {
+  it("keeps fieldless server errors out of Layers and never calls an unavailable check clean", async () => {
     const { content } = vehicleSection();
     const view = mountOutline(content, "missing", check);
     await vi.advanceTimersByTimeAsync(400);
-    expect(view.general.textContent).toBe("Not Found");
-    expect(view.checks()).toBe("1 issue");
+    expect(view.general.textContent).toBe("");
+    expect(view.general.hidden).toBe(true);
+    expect(view.checks()).toBe("Could not check this section");
     expect(view.root.querySelectorAll("[data-outline-issue]")).toHaveLength(0);
+    for (const status of [422, 500]) {
+      view.fetch.mockResolvedValueOnce(Response.json({ error: "x".repeat(200) }, { status }));
+      view.emit("change");
+      await vi.advanceTimersByTimeAsync(400);
+      expect(view.general.textContent).toBe("");
+      expect(view.issues()).toHaveLength(0);
+      expect(view.checks()).toBe("Could not check this section");
+      view.fetch.mockResolvedValueOnce(Response.json({ ok: true }));
+      view.emit("change");
+      await vi.advanceTimersByTimeAsync(400);
+      expect(view.checks()).toBe("No issues");
+    }
     view.fetch.mockRejectedValueOnce(new Error("offline"));
     view.emit("change");
     await vi.advanceTimersByTimeAsync(400);

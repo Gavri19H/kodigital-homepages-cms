@@ -2058,8 +2058,7 @@ export const module: StudioModule = {
             idleText = 'No issues';
           } else {
             checked = refusalIssues(body, JSON.parse(contentJson));
-            // A background check has no Save error banner for a fieldless refusal.
-            if (!checked.length && body.error) checked.push({ qid: null, message: body.error });
+            if (!checked.length) idleText = 'Could not check this section';
           }
           renderIssues();
         });

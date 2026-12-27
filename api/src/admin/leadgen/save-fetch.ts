@@ -6,7 +6,10 @@ export const SAVE_FETCH = `function saveFetch(url, options) {
   return fetch(url, signal ? Object.assign({}, options, { signal: signal }) : options).then(function (reply) {
     // Fetch resolves at the headers. Wait for the body before callers can treat it as a success.
     if (!signal || typeof reply.clone !== 'function') return reply;
-    return reply.clone().arrayBuffer().then(function () { return reply; });
+    return reply.clone().arrayBuffer().then(function () { return reply; }, function (error) {
+      if (reply.status >= 400 && reply.status < 500) return reply;
+      throw error;
+    });
   }).catch(function (error) {
     if ((signal && signal.aborted) || (error && error.name === 'TimeoutError')) throw new Error('${SAVE_TIMEOUT}');
     throw error;
