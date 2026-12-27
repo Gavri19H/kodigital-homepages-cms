@@ -170,7 +170,10 @@ it("draws every row with its label, the catalogue's wording of the actions and o
     const field = row(label);
     expect(field.getAttribute("data-insp-covered-by") ?? id("On tap"), label).toBe(id("On tap"));
     // The approved Button names this row "Action"; the catalogue's word for it is "On tap".
-    expect(field.textContent.replace(/\s+/g, " "), label).toContain(label === "On tap" ? "Action" : label);
+    expect(field.textContent.replace(/\s+/g, " "), label).toContain(({
+      "On tap": "Action", "Then open a pop-up": "Next pop-up",
+      "Hidden answer to copy": "Copy answer", "Part to scroll to": "Scroll target",
+    } as Record<string, string>)[label] ?? label);
     expect(field.querySelectorAll("[data-insp-input]"), label).toEqual([]);
     expect(field.querySelectorAll("label.form-label").map(el => el.textContent), label).toEqual([]);
   }

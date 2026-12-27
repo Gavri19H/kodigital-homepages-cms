@@ -75,7 +75,10 @@ registerInspectorWidget({
         rows.forEach(function (row) {
           var item = document.createElement('li');
           var message = document.createElement('strong');
-          message.textContent = row.message;
+          var unchecked = slot.closest('[data-builder-studio] [data-insp-entry=part-checkout]') &&
+            /^(Price|Coupon) “(.*?)” (?:was not checked with Stripe|has not been checked yet) [(]offer (.*?)[)]/.exec(row.message);
+          message.textContent = unchecked ? unchecked[1] + ' “' + unchecked[2] + '” not checked' : row.message;
+          if (unchecked) message.title = unchecked[3].split(', plan ')[0];
           item.appendChild(message);
           var fix = document.createElement('div');
           fix.className = 'form-help';

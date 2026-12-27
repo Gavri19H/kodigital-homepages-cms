@@ -107,9 +107,11 @@ describe("a stored exact headline size and the chip Theme, in the Studio", () =>
     await ui.visit(db.routes.section + "/edit");
     await ui.page.locator('[data-outline-row="part"]').filter({ visible: true }).first().click({ timeout: 10000 });
     await ui.page.locator('[data-insp-tab-btn="Style"]').filter({ visible: true }).first().click({ timeout: 10000 });
-    const row = ui.page.locator(`[data-insp-control="${SIZE}"]`).filter({ visible: true }).first();
+    const row = ui.page.locator(`[data-look-preset="${SIZE}"]`).filter({ visible: true }).first();
     await row.waitFor({ timeout: 10000 });
-    return { chip: (label: string) => row.locator(`[data-insp-option="${label}"]`), marked: () => row.locator('[data-insp-option][aria-pressed="true"]').allInnerTexts() };
+    const choices = row.locator('[data-look-control="chips"]');
+    return { chip: (name: string) => choices.getByRole("button", { name, exact: true }),
+      marked: () => choices.locator('button[aria-pressed="true"]').allInnerTexts() };
   }
 
   it.each([390, 1280])("clears the stored size, marks Theme after a reload and draws the theme's size, at %i", async width => {

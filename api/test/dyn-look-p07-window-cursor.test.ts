@@ -87,7 +87,9 @@ const emptyRows = () => editor.page.evaluate(async () => {
       if (!row.querySelector(FIELD)) continue;
       looked++;
       const name = `${row.getAttribute("data-insp-control") ?? row.getAttribute("data-insp-group")}`, tall = () => tab.getBoundingClientRect().height;
-      const before = tall(), style = row.getAttribute("style"), says = row.innerText.trim();
+      const before = tall(), style = row.getAttribute("style");
+      // On a display:none subtree innerText returns even the hidden textContent.
+      const says = drawn(row) ? row.innerText.trim() : "";
       row.style.setProperty("display", "none", "important");
       if (before !== tall()) wrong.push(`${name} takes ${before - tall()} px`);
       put(row, style);
@@ -123,7 +125,7 @@ it.each([
   await editor.page.waitForTimeout(500);
   const { looked, wrong } = await emptyRows();
   console.log(`rows looked at: ${looked}`);
-  expect(wrong).toEqual([]);
+  expect(wrong, wrong.join("\n")).toEqual([]);
 }, 170_000);
 
 it("a field that appears beside a closed window brings its row back", async () => {
