@@ -134,13 +134,15 @@ const QUESTION = "Which one suits you", CHOICE = "[data-insp-entry=part-choice]"
 const AMBER = "rgb(138, 90, 0)", RED = "rgb(192, 57, 43)", BLOCKED = "Not saved. Check the marked part.";
 interface Place { section: string; query: string }
 let made = 0;
-async function place(older = true): Promise<Place> {
+/** `noJump`: a saved value no jump goes by, for a jump by the old value refuses its change for a reason of its own. */
+async function place(older = true, noJump = ""): Promise<Place> {
   const plain = (n: string): Obj[] => [{ type: "TextBlock", question_id: "x", props: { role: "body", text: `Text of ${n}` } }, NEXT];
   const q = await kit.quote(`Four ${++made}`, ["Start", "Next screen", "Alpha screen", "Beta screen", "Gamma screen"].map(h => ({ headline: h, parts: plain(h) })));
   const [section, , a, b, g] = q.sections as [string, string, string, string, string];
   const choices: Obj[] = [["Red one", "val_red", "id_red"], ["Green one", "val_green", "id_green"], ["Blue one", "val_blue", "id_blue"], ["Grey one", "val_grey", "id_grey"]].map(([label, value, analytics_id]) => ({ label, value, analytics_id }));
   const question: Obj = { type: "ButtonAnswerGroup", question_id: "q_one", question_key: "one", internal_field: "one", answer_type: "enum", required: true,
     props: { label: QUESTION, auto_advance: false, dyn: { after_answer: { then: "go_to", go_to: { val_red: a, val_green: b, val_blue: g } } } }, choices };
+  delete question.props.dyn.after_answer.go_to[noJump];
   await kit.send("PATCH", `/sections/${section}`, { content_json: JSON.stringify({ components: [question, NEXT] }) });
   if (older) { // straight into the store, as an earlier version left it: Red one has no analytics_id at all, Green one an empty one
     const parts = kit.stored(section); delete parts[0]!.choices[0].analytics_id; parts[0]!.choices[1].analytics_id = "";
@@ -212,6 +214,26 @@ eachWidth(() => {
   it(`T214.1 control: every answer has its ID, the question label changed and saved ${WHY}`, async () => { await stores(null, await place(false)); });
   it(`T214.1 row 1: the question label changed, saved at the first press ${WHY}`, async () => { await stores("label", await place()); });
   it(`T214.1 row 1: Red one's label changed to Red two, saved at the first press ${WHY}`, async () => { await stores("answer", await place()); });
+
+  const VALUE = "(S0:ANALYTICS-ID-BLOCKS-SAVE, S0-0662)";
+  /** The box Saved value under an answer's More, opened with it. */
+  const valueBox = async (p: Page, label: string) => { await idBox(p, label); const box = field(p, "value").nth((await values(p, "label")).indexOf(label)); await box.waitFor(); return box; };
+  it(`T214.1 row 1b: an older answer's saved value changed ${VALUE}`, async () => {
+    const at = await place(true, "val_red"), p = await start(at), want = question(at);
+    await type(p, await valueBox(p, "Red one"), "val_ruby"); want.choices[0].value = "val_ruby";
+    const res = await save(p, at.section), line = await bar(p, { saved: 1, red: [] });
+    eq(res.status, 200, `the first press on Save ${res.body.slice(0, 200)}`); eq(line, { saved: 1, red: [] }, "'Saved.' under the bar, no red line");
+    eq(question(at), want, "stored: the new saved value, Red one still without an ID, all else as it was");
+    await load(p, at.section, at.query); await pick(p);
+    eq([await values(p, "label"), await values(p, "value"), await values(p, "analytics_id")], [want.choices.map((c: Obj) => c.label), want.choices.map((c: Obj) => c.value), want.choices.map((c: Obj) => c.analytics_id ?? "")], "the editor after a reload");
+    await says(p, older(), "after a reload Red one and Green one keep the amber line");
+  });
+  it(`T214.1 row 1b: Blue one's ID emptied and its saved value changed in one save is refused ${VALUE}`, async () => {
+    const at = await place(true, "val_blue"), p = await start(at), before = raw(at);
+    await type(p, await valueBox(p, "Blue one"), "val_navy"); await type(p, await idBox(p, "Blue one"), "");
+    eq([(await values(p, "value"))[2], (await values(p, "analytics_id"))[2]], ["val_navy", ""], "typed at Blue one");
+    await refused(p, at, before, older({ "Blue one": [`${MISSING} ${RED}`] }));
+  });
 
   it(`T214.1 row 2: each answer without an ID says so once under its label, red typed at Red one and saved ${WHY}`, async () => {
     const at = await place(), p = await start(at), want = question(at);

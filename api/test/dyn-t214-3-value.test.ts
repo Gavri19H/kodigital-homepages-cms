@@ -217,5 +217,30 @@ eachWidth(() => {
       styled("Minimal", "no Format at Title", `all("${ROOT} button").find(e=>e.innerText.trim()==="Format")`, "display:none!important"), plant("Minimal", "words under the window", "<div style='position:fixed!important;top:110vh!important'>Hidden words</div>"),
       ...(stored ? [plant("Words", "a line of an unavailable value", "<div>Shows as: <span>Unavailable variable</span></div>")] : [])] });
   design(screen("panel-section", true), async () => { const at = await place(), p = await start(at); await show(p, "Title", false); await add(p, "Title", "Country"); await save(p, at.section); await load(p, at.section, at.query); await section(p); return p; });
+  // Title with two values: the coloured ground of each is the nearest painted element around its name; the words are measured one by one, without their spaces.
+  const TWO = `const b1=box(document.getElementById("${TEXTS.Title.box}")).bottom, b2=box(document.getElementById("${TEXTS.Subtitle.box}")).top;
+    let line=all("${PANEL} *").find(e=>/^Shows as:/.test(own(e))&&box(e).top>=b1-1&&box(e).top<b2); if(line&&words(line)==="Shows as:") line=line.parentElement;
+    const painted=e=>{ for(let q=e;q&&q!==line;q=q.parentElement) if(!/^(transparent|rgba\\(.*, 0\\))$/.test(css(q).backgroundColor)) return q; return e; };
+    const marks=["Country","This year"].map(t=>line&&all("*",line).find(e=>own(e).startsWith(t))).map(e=>e&&painted(e));`;
+  const two = (p: Page) => look<Finding[]>(p, `const out=[], say=(says,got)=>out.push({rule:"Look",says:says+" | seen: "+JSON.stringify(got)}); ${WHOLE} ${TWO}
+    if(marks.some(m=>!m)){ say("Title's line shows Country and This year",line?words(line):"no line"); return out; }
+    const px=n=>Math.round(n*10)/10, apart=(a,b)=>px(Math.max(a.left-b.right,b.left-a.right,a.top-b.bottom,b.top-a.bottom)), [A,B]=marks.map(box);
+    if(A.width<8||B.width<8||apart(A,B)<3) say("the two values stand at least 3 px apart",apart(A,B)+" px");
+    const texts=[], walk=document.createTreeWalker(line,4); for(let n;n=walk.nextNode();) if(!marks.some(m=>m.contains(n))) for(const m of n.data.matchAll(/\\S+/g)){ const r=document.createRange(); r.setStart(n,m.index); r.setEnd(n,m.index+m[0].length); if(!/^(Shows|as:)$/.test(m[0])) for(const b of r.getClientRects()) if(b.width) texts.push({t:m[0],b}); }
+    if(!texts.some(x=>x.t==="plan")) say("the person's own words stand in the line",texts.map(x=>x.t));
+    for(const [i,m] of marks.entries()){ const M=box(m), c=css(m), ink=css(all("*",m).find(own)||m).color, near=texts.filter(({b})=>Math.min(b.bottom,M.bottom)-Math.max(b.top,M.top)>Math.min(b.height,M.height)/2).map(x=>[x.t,apart(x.b,M)]).filter(x=>x[1]<3), name=["Country","This year"][i];
+      if(near.length) say(name+" stands at least 3 px from the words beside it",near);
+      const r=document.createRange(); r.selectNodeContents(m); const rows=new Set([...r.getClientRects()].filter(x=>x.width).map(x=>Math.round(x.top))).size;
+      if(m.getClientRects().length!==1||rows!==1||m.scrollWidth>m.clientWidth+1&&c.display!=="inline") say(name+" stands whole on one row",[m.getClientRects().length,rows]);
+      if(ink!=="rgb(91, 63, 214)"||c.backgroundColor!=="rgb(239, 234, 255)") say(name+" in #5B3FD6 on #EFEAFF",[ink,c.backgroundColor]); }
+    return out;`);
+  const together: Break = ["Look", "the marks of two values pushed together",
+    `(()=>{ ${IN} ${WHOLE} ${TWO} const [a,b]=marks; if(!a||!b) return; const A=box(a), B=box(b); b.dataset.t214Old=b.style.cssText; b.style.cssText+=";transition:none!important;position:relative!important;left:"+(A.right-B.left-2)+"px!important;top:"+(A.top-B.top)+"px!important"; })()`,
+    `(()=>{ const e=document.querySelector("[data-t214-old]"); if(!e) return; e.style.cssText=e.dataset.t214Old; delete e.dataset.t214Old; })()`];
+  design({ ...screen("panel-section-two", false), rules: ["Look"], own: two, breaks: [together] }, async () => {
+    const at = await place(), p = await start(at); await add(p, "Title", "Country"); await section(p); await add(p, "Title", "This year"); await save(p, at.section);
+    const has = stored(at).Title.values; if (has.length !== 2) throw new Error(`set-up: Title holds ${JSON.stringify(has)}`);
+    await load(p, at.section, at.query); await section(p); return p;
+  });
   design(screen("panel-section-typed", false), async () => { const at = await place(), p = await start(at); await show(p, "Title", false); await add(p, "Title", "Country"); await section(p); return p; });
 });
