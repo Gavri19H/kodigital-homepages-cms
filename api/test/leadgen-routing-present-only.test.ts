@@ -882,7 +882,7 @@ describeDb("review — the not-live warning, from the real editor page and datab
     await qaRule(f);
     expect(await page()).not.toContain("data-qr-present-only-warn");
     f.sdb.prepare("UPDATE leadgen_auction_offers SET enabled = 0 WHERE offer_id = ?").run(f.fundera.id);
-    expect(await page()).toContain("is not a live offer in the auction of funnel “Main”");
+    expect(await page()).toContain("Not a live offer in Main.");
   });
 
   it("with NO running A/B test only version A serves: a version B without the offer changes nothing, and an offer live only in B is 'not live'", async () => {
@@ -895,7 +895,7 @@ describeDb("review — the not-live warning, from the real editor page and datab
     await qaRule(g.f);
     g.addVersionB(true, 5000);
     g.f.sdb.prepare("UPDATE leadgen_auction_offers SET enabled = 0 WHERE offer_id = ? AND auction_id = ?").run(g.f.fundera.id, g.f.auctionId);
-    expect(await g.page()).toContain("is not a live offer in the auction of funnel “Main”");
+    expect(await g.page()).toContain("Not a live offer in Main.");
   });
 
   it("with a RUNNING A/B test both versions serve: an offer missing from one version is 'only some A/B versions'", async () => {
@@ -903,7 +903,7 @@ describeDb("review — the not-live warning, from the real editor page and datab
     await qaRule(f);
     addVersionB(false, 5000);
     startAbTest(f);
-    expect(await page()).toContain("is live in only some A/B versions of funnel “Main”");
+    expect(await page()).toContain("Live in only some versions of Main.");
   });
 
   it("a running test's version with 0% traffic serves nobody and is ignored", async () => {

@@ -51,7 +51,10 @@ const ofRouting = (s: Set) => ({ ...one("SELECT rule_name, priority, redirect_pc
 interface Box { name: string; field: RegExp; why: RegExp; url(s: Set): string; show(p: Page): Promise<void>; sel: string; save: string; old: string }
 const offerUrl = (s: Set) => `${EDITOR}/admin/leadgen/offers/${s.offer}/edit`, funnelUrl = (s: Set) => `${EDITOR}/admin/leadgen/quotes/${s.quote}/edit`;
 const inOffer = (tab: string, sel: string) => (p: Page) => until(p, p.locator(sel).first(), () => click(p, `[data-insp-tab-btn="${tab}"]`));
-const inRule = (p: Page) => until(p, p.locator("#lg-qr-name"), () => click(p, ".lg-qr-card [data-qr-edit]"));
+// T128: Edit stands in the menu of the rule's card; Redirect % and its target stand under More actions.
+const editRule = async (p: Page) => { if (!await p.locator(".lg-qr-card [data-qr-edit]").first().isVisible()) await click(p, ".lg-qr-card [data-qr-open]"); await click(p, ".lg-qr-card [data-qr-edit]"); };
+const switchOn = async (p: Page, key: "redirect_pct" | "redirect_target") => { const row = p.locator(`[data-qr-action="${key}"]`); if (!await row.isVisible()) await p.locator("[data-qr-more] > summary").click(); await row.locator("[data-qr-action-toggle]").click(); };
+const inRule = (p: Page) => until(p, p.locator("#lg-qr-name"), () => editRule(p));
 const NAME = 'input[aria-label="Offer name"]', SAVE = "[data-insp-host-save]";
 const orderBox: Box = { name: "Order", field: ORDER, why: NUMBER, url: offerUrl, sel: 'input[aria-label="Order among fixed-price offers"]', save: SAVE, old: "2", show: p => inOffer("Card", orderBox.sel)(p) };
 const regionBox: Box = { name: "region Priority", field: PRIORITY, why: NUMBER, url: offerUrl, sel: "[data-rule-field=priority]", save: SAVE, old: "7", show: p => inOffer("Who can get it", regionBox.sel)(p) };
@@ -127,7 +130,7 @@ describe.skipIf(!hasSqlite)("T03.1 Order, priority, percentage and link", () => 
     it(`row 2, in the box: ${at.name} ${v}`, () => run(`T03.1 row 2 box ${at.name} ${v}`, c => refusedInBox(c, at, v)), T);
   for (const [v, sel, field, why] of [["101", pctBox.sel, PCT, RANGE], [OTHER, urlBox.sel, ADDRESS, WHY]] as const)
     it(`row 2, in the box of a new rule: ${v}`, () => run(`T03.1 row 2 box new rule ${v}`, async c => {
-      const s = await set(), before = store(), p = await kit.open(1280, 1000), on = (n: number) => p.locator("[data-qr-action-toggle]").nth(n).click();
+      const s = await set(), before = store(), p = await kit.open(1280, 1000), on = (n: number) => switchOn(p, n === 3 ? "redirect_pct" : "redirect_target");
       await p.goto(funnelUrl(s)); await until(p, p.locator("#lg-qr-name"), () => click(p, "[data-qr-new]"));
       await typeOver(p, p.locator("#lg-qr-name"), "New way"); await on(3); await on(4); await click(p, "[data-qr-mode=url]");
       await typeOver(p, p.locator(pctBox.sel), "50"); await typeOver(p, p.locator(urlBox.sel), GOOD); await typeOver(p, p.locator(sel), v);
@@ -262,7 +265,7 @@ describe.skipIf(!hasSqlite)("T03.1 Order, priority, percentage and link", () => 
 
   /** A new rule typed in the editor; null leaves the redirect address out. `target: false` never opens the target's fold. */
   async function newRule(s: Set, pct: string, url: string | null, target = true) {
-    const p = await kit.open(1280, 1000), on = (n: number) => p.locator("[data-qr-action-toggle]").nth(n).click();
+    const p = await kit.open(1280, 1000), on = (n: number) => switchOn(p, n === 3 ? "redirect_pct" : "redirect_target");
     await p.goto(funnelUrl(s)); await until(p, p.locator("#lg-qr-name"), () => click(p, "[data-qr-new]"));
     await typeOver(p, p.locator("#lg-qr-name"), "New way"); await on(3); await typeOver(p, p.locator(pctBox.sel), pct);
     if (target) { await on(4); await click(p, "[data-qr-mode=url]"); if (url !== null) await typeOver(p, p.locator(urlBox.sel), url); }
@@ -320,9 +323,9 @@ describe.skipIf(!hasSqlite)("T03.1 Order, priority, percentage and link", () => 
     c.is("after the refused set", JSON.stringify(now()), before);
   }), T);
 
-  const openRule = async (p: Page, s: Set, which: "new" | "old") => { await p.goto(funnelUrl(s)); await until(p, p.locator("#lg-qr-name"), () => click(p, which === "new" ? "[data-qr-new]" : ".lg-qr-card [data-qr-edit]")); };
+  const openRule = async (p: Page, s: Set, which: "new" | "old") => { await p.goto(funnelUrl(s)); await until(p, p.locator("#lg-qr-name"), () => which === "new" ? click(p, "[data-qr-new]") : editRule(p)); };
   const fillNew = async (p: Page) => {
-    await typeOver(p, p.locator("#lg-qr-name"), "New way"); for (const n of [3, 4]) await p.locator("[data-qr-action-toggle]").nth(n).click();
+    await typeOver(p, p.locator("#lg-qr-name"), "New way"); for (const k of ["redirect_pct", "redirect_target"] as const) await switchOn(p, k);
     await click(p, "[data-qr-mode=url]"); await typeOver(p, p.locator(pctBox.sel), "50"); await typeOver(p, p.locator(urlBox.sel), GOOD);
   };
   // A funnel version's own rules DO have a window: '+ New rule' under "Funnel eligibility rules" (an auction's page, Rules).

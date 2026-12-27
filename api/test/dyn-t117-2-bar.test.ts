@@ -238,7 +238,7 @@ for (const width of [390, 1280]) describe(`T117.2 at ${width}`, () => {
     await pick(page, way === "tab" ? "Look" : "Launch", way === "tab" ? "" : "Activation"); w.hold.name = undefined; w.held[0]!.go(); await page.waitForTimeout(1500); await settle(page);
     if (way === "tab") await pick(page, "Screens"); else { await press(page, "/^(Fix|Open Funnel Builder$)/"); await settle(page); }
     expect((await top(page)).line).toEqual(["Screens"]); if (way === "Fix") await pick(page, "Screens", "Funnel");
-    await press(page, "/New rule/"); await expect.poll(() => all(page), { message: "+ New rule opens its form", timeout: 8000 }).toContain("New routing rule");
+    await press(page, "/^\\+ Rule$/"); await expect.poll(() => all(page), { message: "+ Rule opens its window", timeout: 8000 }).toContain("New rule"); // T128: its new words
   });
 });
 /** What ⋯ must still hold (row 12). */

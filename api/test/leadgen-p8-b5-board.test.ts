@@ -927,16 +927,15 @@ describeDb("P8 B5 — funnels side by side, and every column reachable by drag /
     // ui-rules-builder.ts is mounted into the board (funnel.ts:731) by a file
     // nobody who fixed the first three "owned". RULE_NAME (73 chars) is a
     // REAL rule authored through the LANDED POST /routing-rules endpoint.
-    const names = Array.from(HTML.matchAll(/<span class="lg-qr-name" data-qr-name title="([^"]*)">([^<]*)</g));
+    // T128: the bold line "priority · name" carries the title and does the clipping.
+    const names = Array.from(HTML.matchAll(/<b title="([^"]*)"><span data-qr-prio>\d+<\/span> · <span data-qr-name>([^<]*)</g));
     expect(names.length, "every rendered routing-rule card").toBeGreaterThan(0);
     for (const [, title, text] of names) {
       expect(title, "the tooltip is the full rule name").toBe(RULE_NAME);
       expect(text, "the visible text is the same full name (CSS, not markup, does the clipping)").toBe(RULE_NAME);
     }
     expect(HTML, "bare (title-less) rule names are gone").not.toContain('<span class="lg-qr-name" data-qr-name>');
-    expect(HTML, "the rail's own clipping rule is unchanged").toContain(
-      ".lg-qr-name{flex:1 1 auto;min-width:0;font-size:13px;font-weight:700;color:#14233a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
-    );
+    expect(HTML, "the bold line is cut with an ellipsis").toMatch(/\.lg-qr-top\s*>?\s*b\s*\{[^}]*text-overflow:\s*ellipsis/);
   });
 
   it("D11 (island code, target stubbed): a click/tap on a board library card opens the target picker, matching the Themes chooser sibling; a click that follows a real drag from the SAME card does not also open it", () => {

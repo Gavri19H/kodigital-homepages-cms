@@ -26,6 +26,7 @@ import { ENGINE_WAY_SCRIPT } from "../looks-move/engine-way";
 import { boardPagesTag } from "../quotes-handlers";
 import { embedFn } from "../embed-fn";
 import { confirmCss, confirmEs5, reasonLine } from "../studio/messages";
+import { renderScreensRulesRail } from "../rules-rail";
 import { LEADGEN_ELIGIBILITY_REASON_LABELS } from "../ui-offers";
 // P8-6 Q9: the 16-symbol FRAME_* import that used to sit here was entirely
 // DEAD — every one of FRAME_BACKGROUND_STYLES, FRAME_BACK_POSITIONS,
@@ -843,7 +844,7 @@ export function renderBuilderPanel(
       </div>
     </div>
     <div class="lg-board-right" data-rules-rail>
-      ${renderQuoteRulesRail(railData, builder)}
+      ${builder ? renderScreensRulesRail(railData) : renderQuoteRulesRail(railData)}
     </div>
   </div>
   ${renderBoardMenus()}

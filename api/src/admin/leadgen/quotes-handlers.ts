@@ -1227,21 +1227,34 @@ export async function listQuoteRoutingRulesHandler(c: AdminContext): Promise<Res
   return c.json({ items: rules.map(quoteRoutingRuleRowToApi) });
 }
 
+// The page makes a new rule's id itself and sends it with every try, so a press after a lost answer never makes a second rule.
+function sentRuleId(body: Record<string, unknown>): string | null {
+  const id = body["public_id"];
+  return typeof id === "string" && isPublicId("quote_routing_rule", id) ? id : null;
+}
+const quoteRuleById = async (db: D1Database, quoteId: number, publicId: string) =>
+  (await db.prepare("SELECT * FROM leadgen_quote_routing_rules WHERE public_id = ? AND quote_id = ? LIMIT 1")
+    .bind(publicId, quoteId).first<LeadgenQuoteRoutingRuleRow>()) ?? null;
+
 // POST /quotes/:id/routing-rules — create a routing rule (§4.3-3..9, M3).
 export async function createQuoteRoutingRuleHandler(c: AdminContext): Promise<Response> {
   const quote = await resolveQuoteRow(c.env.DB, c.req.param("id") ?? "");
   if (quote === null) return c.json({ error: "Not Found" }, 404);
   const body = (await readJsonBody(c)) ?? {};
+  const sent = sentRuleId(body);
+  const stored = sent === null ? null : await quoteRuleById(c.env.DB, quote.id, sent);
+  if (stored !== null) return c.json(quoteRoutingRuleRowToApi(stored), 201);
   const { value, errors } = await buildRoutingRuleFields(c.env.DB, quote, body, null, redirectAllowlist(c.env));
   if (value === null) return c.json({ error: "Validation failed", fields: errors }, 400);
 
-  const publicId = mintPublicId("quote_routing_rule");
-  await c.env.DB.prepare(
+  const publicId = sent ?? mintPublicId("quote_routing_rule");
+  const added = await c.env.DB.prepare(
     `INSERT INTO leadgen_quote_routing_rules
        (public_id, quote_id, rule_name, priority, status, match_mode, conditions_json, conditions_hash,
         checkpoint_page, target_funnel_id, feed_name, value_multiplier, redirect_pct, target_offer_id,
         redirect_url, redirect_url_allowlisted, force_offer_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(public_id) DO NOTHING`,
   )
     .bind(
       publicId, quote.id, value.ruleName, value.priority, value.status, value.matchMode, value.conditionsJson,
@@ -1249,11 +1262,9 @@ export async function createQuoteRoutingRuleHandler(c: AdminContext): Promise<Re
       value.redirectPct, value.targetOfferId, value.redirectUrl, value.redirectUrlAllowlisted, value.forceOfferId,
     )
     .run();
-  await leadgenPublicChange(c.env, executionContext(c), { quoteIds: [quote.id], reason: "leadgen.routing-rule.create" });
-  const row = await c.env.DB.prepare("SELECT * FROM leadgen_quote_routing_rules WHERE public_id = ? LIMIT 1")
-    .bind(publicId)
-    .first<LeadgenQuoteRoutingRuleRow>();
-  if (!row) return c.json({ error: "Insert failed" }, 500);
+  if (added.meta.changes) await leadgenPublicChange(c.env, executionContext(c), { quoteIds: [quote.id], reason: "leadgen.routing-rule.create" });
+  const row = await quoteRuleById(c.env.DB, quote.id, publicId);
+  if (!row) return c.json({ error: "Insert failed" }, added.meta.changes ? 500 : 409); // the id belongs to another quote
   return c.json(quoteRoutingRuleRowToApi(row), 201);
 }
 
@@ -1311,6 +1322,9 @@ export async function updateQuoteRoutingRuleHandler(c: AdminContext): Promise<Re
 export async function duplicateQuoteRoutingRuleHandler(c: AdminContext): Promise<Response> {
   const src = await resolveQuoteRoutingRuleRow(c.env.DB, c.req.param("rule_id") ?? c.req.param("id") ?? "");
   if (src === null) return c.json({ error: "Not Found" }, 404);
+  const sent = sentRuleId((await readJsonBody(c)) ?? {});
+  const stored = sent === null ? null : await quoteRuleById(c.env.DB, src.quote_id, sent);
+  if (stored !== null) return c.json({ ...quoteRoutingRuleRowToApi(stored), duplicated_from: src.public_id }, 201);
   // Share of traffic (2026-10-18): an active copy takes ANOTHER slice of the
   // quote's traffic, so it must still fit the 100% (the copy keeps the
   // source's status — duplicating a disabled rule always fits).
@@ -1319,14 +1333,15 @@ export async function duplicateQuoteRoutingRuleHandler(c: AdminContext): Promise
     const totalBp = Math.round(srcShare * 100) + (await activeShareBpOfOtherRules(c.env.DB, src.quote_id, null));
     if (totalBp > 10000) return c.json({ error: "Validation failed", fields: { traffic_share: describeShareTotal(totalBp) } }, 400);
   }
-  const publicId = mintPublicId("quote_routing_rule");
+  const publicId = sent ?? mintPublicId("quote_routing_rule");
   const name = src.rule_name.length > 73 ? `${src.rule_name.slice(0, 73)} (copy)` : `${src.rule_name} (copy)`;
-  await c.env.DB.prepare(
+  const added = await c.env.DB.prepare(
     `INSERT INTO leadgen_quote_routing_rules
        (public_id, quote_id, rule_name, priority, status, match_mode, conditions_json, conditions_hash,
         checkpoint_page, target_funnel_id, feed_name, value_multiplier, redirect_pct, target_offer_id,
         redirect_url, redirect_url_allowlisted, force_offer_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(public_id) DO NOTHING`,
   )
     .bind(
       publicId, src.quote_id, name, src.priority, src.status, src.match_mode, src.conditions_json,
@@ -1334,11 +1349,9 @@ export async function duplicateQuoteRoutingRuleHandler(c: AdminContext): Promise
       src.redirect_pct, src.target_offer_id, src.redirect_url, src.redirect_url_allowlisted, src.force_offer_id ?? null,
     )
     .run();
-  await leadgenPublicChange(c.env, executionContext(c), { quoteIds: [src.quote_id], reason: "leadgen.routing-rule.duplicate" });
-  const row = await c.env.DB.prepare("SELECT * FROM leadgen_quote_routing_rules WHERE public_id = ? LIMIT 1")
-    .bind(publicId)
-    .first<LeadgenQuoteRoutingRuleRow>();
-  if (!row) return c.json({ error: "Duplicate failed" }, 500);
+  if (added.meta.changes) await leadgenPublicChange(c.env, executionContext(c), { quoteIds: [src.quote_id], reason: "leadgen.routing-rule.duplicate" });
+  const row = await quoteRuleById(c.env.DB, src.quote_id, publicId);
+  if (!row) return c.json({ error: "Duplicate failed" }, added.meta.changes ? 500 : 409); // the id belongs to another quote
   return c.json({ ...quoteRoutingRuleRowToApi(row), duplicated_from: src.public_id }, 201);
 }
 

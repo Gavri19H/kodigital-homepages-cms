@@ -191,7 +191,7 @@ function cardCheckpoints(html: string): string[] {
 // Card priority badges, document order.
 function cardPriorities(html: string): string[] {
   const out: string[] = [];
-  const re = /<span class="lg-qr-prio" data-qr-prio>([\s\S]*?)<\/span>/g;
+  const re = /<span (?:class="lg-qr-prio" )?data-qr-prio>(\d+)<\/span>/g; // digits: the page also carries the script that draws the cards
   let m: RegExpExecArray | null;
   while ((m = re.exec(html)) !== null) out.push(unescapeHtml(m[1] ?? ""));
   return out;
@@ -911,7 +911,6 @@ describeDb("P3b quote-rules rail — SSR through the REAL editor route, non-empt
 
     const html = await getHtml(env, `/admin/leadgen/quotes/${quote.public_id}/edit`);
     expect(html).toContain('id="lg-qr-rail"');
-    expect(html).toContain('data-pin="8.2-rules-table"');
 
     // both names present
     expect(html).toContain("Low priority number rule");
@@ -932,7 +931,7 @@ describeDb("P3b quote-rules rail — SSR through the REAL editor route, non-empt
     // not just names) — device/utm_source labels + the feed/multiplier chips.
     expect(html).toContain("Device is desktop");
     expect(html).toContain("UTM Source is google");
-    expect(html).toContain("Tag short"); // the Traffic tag chip (was "Feed …")
+    expect(html).toContain("tag short"); // T128: one short line on the card instead of chips
     expect(html).toContain("×1.5");
   });
 });
