@@ -75,7 +75,7 @@ function background(): string {
   return `${bar("Style", "background.style", { flat: "Flat", brand: "Brand", brand_gradient: "Brand gradient" })}
   ${colour("Colour", "background.role", "page_background")}
   ${media("Picture", "background.image_media_id")}
-  ${elementField("Question card", `<select class="form-select" data-bar data-el-own ${key("section_slot.card")}${clears("section_slot.card")} aria-label="Question card">${options({ bare: "None", card: "Card" }, '<option value="">Template</option>')}</select>`)}
+  ${elementField("Question card", `<select class="form-select" data-bar data-el-own ${key("section_slot.card")} aria-label="Question card">${options({ bare: "None", card: "Card" }, '<option value="">Template</option>')}</select>`)}
   ${under("Benefit bar", key("benefit_bar.enabled"), `<div class="lg-el-list" data-frame-list="benefit_bar.items"></div>
   <template data-frame-list-tpl="benefit_bar.items"><div class="lg-list-row lg-el-line">${iconSelectMarkup("icon", "Icon")}<input class="form-input" data-list-field="text" placeholder="Benefit" aria-label="Benefit" />${lineRemove("data-remove-list-row", "benefit")}</div></template>
   <button type="button" class="lg-el-add" data-add-list-row="benefit_bar.items">+ Add benefit</button>`)}
@@ -108,7 +108,7 @@ function logo(): string {
 
 function buttons(conditionRow: string): string {
   return list("cta_slots", "+ Add button", entry("data-cta-row", "☏", "New button", "data-cta", false,
-    input("Label", "data-cta-label", 'placeholder="Call now"'), input("Phone number", "data-cta-tel"),
+    input("Label", "data-cta-label", 'placeholder="Call now"'), input("Phone number", "data-cta-tel readonly"),
     input("Link", "data-cta-href", 'placeholder="https://…"', "A link wins over the phone."),
     pick("Where", "data-cta-slot", { header_right: "Header (right)", under_header: "Under the header", section_bottom: "Bottom of the section", footer: "Footer" }),
     choice("Alignment", "data-cta-align", ALIGNS),
@@ -183,7 +183,7 @@ function footer(): string {
     choice("List style", "data-footer-block-liststyle", LIST_STYLES), area("Items", "data-footer-block-items", 3, "One item per line."),
     `<div class="lg-hidden" data-footer-block-linkrow>${pick("Links from", "data-footer-block-linksource", { site: "Site settings", manual: "Typed by hand", picked: "Picked pages" })}
     <div data-el-links="manual"><div data-footer-block-links></div><button type="button" class="lg-el-add" data-footer-block-link-add>+ Add link</button></div>
-    <div data-el-links="picked" data-footer-block-pickedrow><div data-footer-block-picks></div><button type="button" class="lg-el-add" data-footer-picks-load>Load pages</button><span class="lg-el-hint" data-el-picks role="status"></span></div></div>
+    <div data-el-links="picked" data-footer-block-pickedrow><div data-footer-block-picks></div><button type="button" class="lg-el-add" data-footer-picks-lost>Load pages</button><span class="lg-el-hint" data-el-picks role="status"></span></div></div>
     <div class="lg-hidden" data-footer-block-logo>${choice("Logo from", "data-footer-block-logosource", { site: "Site logo", manual: "Own picture" })}
     <div data-el-links="own">${rowMedia("Picture", "logo_media_id")}${input("Picture address", "data-footer-block-logourl", 'placeholder="https://…"')}</div>
     ${input("Link", "data-footer-block-logohref", 'placeholder="https://…"')}${input("Description", "data-footer-block-logoalt")}</div>
@@ -200,7 +200,7 @@ function footer(): string {
     <div class="lg-el-under">${input("Label", "data-footer-pick-label")}${input("Fallback address", "data-footer-pick-manualurl", 'placeholder="https://…"')}</div></div></template>`,
     sw("Underline links", key("footer.link_underline")), sw("Hide on phones", "data-footer-hide-mobile"),
     colour("Background", "footer.palette_scope.background", "surface_wash"), colour("Text", "footer.palette_scope.text", "text_primary"),
-    colour("Links", "footer.palette_scope.link", "text_muted"),
+    colour("Links", "footer.palette_scope.text", "text_muted"),
     fold("Size and place",
       pick("Font", `${key("footer.typography_scope.font_family")}${clears("footer.typography_scope.font_family")}`, Object.fromEntries(THEME_RECORD_FONT_NAMES.map(name => [name, name])), '<option value="">Same as body</option>'),
       bar("Text size", "footer.typography_scope.size", { ...SIZES, xl: "Extra large" }),
@@ -222,8 +222,8 @@ function redirect(): string {
   ${fold("Animation", pick("Style", key("redirect.animation"), frame.FRAME_REDIRECT_ANIMATION_LABELS), colour("Colour", "redirect.animation_role"), colour("Track", "redirect.track_role"),
     bar("Size", "redirect.animation_size", SIZES), sw("Show seconds", key("redirect.show_seconds")))}
   ${fold("Animation only", words("Headline", "only_headline"), words("Message", "only_message"), words("Link text", "only_link"))}
-  <div class="lg-el-acts lg-tpl2-rd-actions"><button type="button" class="btn" data-rd-preview="banner" aria-pressed="false">Preview banner</button>
-    <button type="button" class="btn" data-rd-preview="animation" aria-pressed="false">Preview animation</button></div>
+  <div class="lg-el-acts lg-tpl2-rd-actions"><button type="button" class="btn" data-rd-preview="off1" aria-pressed="false">Preview banner</button>
+    <button type="button" class="btn" data-rd-preview="off2" aria-pressed="false">Preview animation</button></div>
   <div class="lg-el-acts"><button type="button" class="btn" id="lg-tpl-redirect-reset">Reset to defaults</button></div>
   <p class="lg-el-hint" id="lg-tpl-redirect-status" role="status"></p>`;
 }
@@ -401,6 +401,13 @@ export const ELEMENT_SCRIPT = String.raw`
         if (ev.target.hasAttribute && ev.target.hasAttribute('data-footer-social-source')) { ev.target.removeAttribute('data-el-unset'); }
       });
     });
+    document.addEventListener('click', function (ev) {
+      var other = ev.target.closest && ev.target.closest('[data-tplbox-pick]'), back = q(panel, '[data-frame-key="back.label"]');
+      if (other && back) { back.value = ''; rdFire(back, 'change'); }
+    });
+    panel.addEventListener('change', function (ev) {
+      if (ev.target.hasAttribute('data-bl-enabled') && !ev.target.checked) { var grid = q(panel, '[data-bl-layout]'); grid.value = 'row'; rdFire(grid, 'change'); }
+    }, true);
     panel.addEventListener('click', function (ev) {
       var button = ev.target.closest && ev.target.closest('button');
       if (!button) { return; }

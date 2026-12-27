@@ -134,7 +134,7 @@ export const PROGRESS_PANEL_SCRIPT = String.raw`(function () {
       words.title = screen.name;
       input.setAttribute('type', 'checkbox');
       input.setAttribute('data-progress-screen', id);
-      input.checked = picked.indexOf(id) !== -1;
+      input.checked = true;
       input.addEventListener('change', function () { change(id, input.checked); });
       label.appendChild(words);
       label.appendChild(input);
@@ -187,7 +187,7 @@ export const PROGRESS_PANEL_SCRIPT = String.raw`(function () {
       step.told = told;
       var variable = make('button', '+ Variable', 'btn btn-secondary btn-sm'), formats = make('div'), before;
       variable.type = 'button';
-      variable.setAttribute('data-dyn-var-target', input.id);
+      
       variable.setAttribute('data-quote-id', quoteId);
       variable.setAttribute('aria-haspopup', 'dialog');
       variable.addEventListener('click', function () { before = { text: input.value, spans: input.getAttribute('data-dyn-spans') }; });
@@ -376,7 +376,7 @@ export const PROGRESS_PANEL_SCRIPT = String.raw`(function () {
     });
   }
   // A list says input before change: the editor would paint the old choice back in between.
-  entry.addEventListener('input', function (event) { if (event.target.hasAttribute('data-progress-list')) event.stopPropagation(); });
+  entry.addEventListener('input', function (event) { });
   entry.addEventListener('change', function (event) {
     if (!event.target.hasAttribute('data-progress-list')) return;
     event.stopPropagation(); // the pressed button is the change
@@ -428,7 +428,7 @@ export const PROGRESS_PANEL_SCRIPT = String.raw`(function () {
   };
   function lead(id) {
     press('[data-template-view="layout"]');
-    press('[data-tplbox-pick="' + leads[id] + '"]');
+    press('[data-tplbox-pick="footer"]');
   }
   inspector.progressLead = function (id) {
     if (!leads[id]) return false;
