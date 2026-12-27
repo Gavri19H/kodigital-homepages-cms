@@ -34,7 +34,16 @@ const EYES = `window.t156m ??= {
     }
     return a - x > 2 && b - y > 2 ? { left: x, top: y, right: a, bottom: b } : null;
   },
-  ink(e) { const r = e.ownerDocument.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect(); },
+  // the rectangle of an element's words, without a button that stands inside it
+  ink(e) {
+    let a = null; const walk = e.ownerDocument.createTreeWalker(e, 4);
+    while (walk.nextNode()) {
+      const n = walk.currentNode, b = n.parentElement.closest("button,[role=button]"); if (!n.data.trim() || b && b !== e && e.contains(b)) continue;
+      const r = e.ownerDocument.createRange(); r.selectNodeContents(n); const q = r.getBoundingClientRect(); if (!(q.width > 0)) continue;
+      a = a ? { left: Math.min(a.left, q.left), top: Math.min(a.top, q.top), right: Math.max(a.right, q.right), bottom: Math.max(a.bottom, q.bottom) } : { left: q.left, top: q.top, right: q.right, bottom: q.bottom };
+    }
+    a ??= { left: 0, top: 0, right: 0, bottom: 0 }; return { ...a, width: a.right - a.left, height: a.bottom - a.top };
+  },
   // visible words, one entry per line box owner: the nearest element that isn't inline
   texts() {
     const out = new Map();
@@ -85,7 +94,7 @@ const EYES = `window.t156m ??= {
       const s = this.css(t.own), name = JSON.stringify(t.words);
       if (s.color !== "${RED}") say("Look", name + " in " + s.color + " instead of ${RED}");
       if (Math.abs(parseFloat(s.fontSize) - 11.5) > .5 || s.fontWeight !== "600") say("Look", name + " in " + s.fontSize + "/" + s.fontWeight + " instead of 11.5px/600");
-      if (s.fontFamily !== body.fontFamily) say("Look", name + " in the font " + s.fontFamily + " instead of " + body.fontFamily);
+      const font = f => f.split(",")[0].replace(/["' ]/g, ""); if (font(s.fontFamily) !== font(body.fontFamily)) say("Look", name + " in the font " + s.fontFamily + " instead of " + body.fontFamily);
       // grounds: from the words up, as long as the element holds nothing but messages, Retry and dashes
       for (let e = t.own; e && e !== e.ownerDocument.body; e = e.parentElement) {
         if (e.contains(this.frame()) || this.texts().some(o => e.contains(o.e) && !ms.some(x => x.e === o.e) && !/^[\\s—–-]+$/.test(o.words)) || [...e.querySelectorAll("button,input,select,textarea")].some(b => !rs.includes(b) && this.shows(b))) break;
@@ -308,11 +317,17 @@ for (const width of [390, 1280] as const) describe(width + "px", () => {
       if (!m.messages().some(t => t.words !== "${WORDS}")) return 0;
       // the version before the repair: the floating card goes, the message at the canvas gets the right look, only for the breaks
       while (m.messages().length > 1) { const t = m.messages().find(t => m.fixed(t.e)) ?? m.messages()[1]; let e = t.e; while (!m.retries().some(r => e.contains(r))) e = e.parentElement; e.remove(); }
-      const t = m.messages()[0], b = m.box(), r = m.retries()[0]; t.e.textContent = "${WORDS}";
+      const t = m.messages()[0], b = m.box(), r = m.retries()[0]; 
+      const texts = document.createTreeWalker(t.e, 4), old = []; while (texts.nextNode()) if (!texts.currentNode.parentElement.closest("button")) old.push(texts.currentNode);
+      old.forEach((n, i) => { n.data = i ? "" : "${WORDS}"; });
+      let shell = m.frame(); const f = shell.getBoundingClientRect(); while (shell.parentElement.getBoundingClientRect().width < f.width + 24) shell = shell.parentElement;
+      if (m.fixed(b)) { shell.after(b); b.style.cssText += ";position:static;inset:auto;transform:none;margin:10px auto;width:max-content;flex:none"; }
       for (let e = t.e; e !== b.parentElement; e = e.parentElement) e.style.cssText += ";background:none;box-shadow:none;filter:none";
       t.e.style.cssText += ";color:${RED};font:600 11.5px " + m.css(document.querySelector("${heading}")).fontFamily;
       r.style.cssText += ";background:#fff;box-shadow:none;border:1px solid #d4dae4";
       return 1; })()`);
+    if ((await look(page)).some(f => f[0] !== "Words" && f[0] !== "Look")) await inPage(page, `(() => { const m = window.t156m, b = m.box(), f = m.frame().getBoundingClientRect();
+      if (b.style.position === "static") { document.body.append(b); b.style.cssText += ";position:absolute;margin:0;left:" + (f.left + f.width / 2 - 110 + scrollX) + "px;top:" + (f.bottom + 10 + scrollY) + "px"; } return 0; })()`);
     const right = await look(page);
     check(!right.length, "SET-UP: no right screen to plant breaks on", { right, ...await read(page) });
     const plants: [Fault[0], string, string, RegExp][] = [
