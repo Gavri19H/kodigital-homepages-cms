@@ -128,6 +128,10 @@ const LINE = "Not saved. Try again.";
 /** All a person or a screen reader is told, in the page and its frames. */
 const pageText = async () => { let all = ""; for (const f of w.page.frames()) all += " " + await f.evaluate(`document.body.innerText + " " + [...document.querySelectorAll("body *")].map(e => [e.title, e.getAttribute("aria-label"), e.getAttribute("aria-description"), e.placeholder, e.value].filter(x => typeof x === "string").join(" ")).join(" ")`).catch(() => ""); return all.replace(/\s+/g, " ").toLowerCase(); };
 const wordsOf = (t: string) => new Set(t.toLowerCase().match(/[a-z0-9]+/g) ?? []);
+/** How often each word stands: a word of the server counts as shown when it stands more often than before the refusal, also when the page knew it already. */
+const countOf = (t: string) => { const n = new Map<string, number>(); for (const x of t.toLowerCase().match(/[a-z0-9]+/g) ?? []) n.set(x, (n.get(x) ?? 0) + 1); return n; };
+/** The planted word is really seen: nothing lies over its middle. */
+const thingSeen = () => js<boolean>(w.page, `(() => { const e = document.getElementById("t229-thing"); if (!e) return true; const b = e.getBoundingClientRect(); return b.width > 1 && document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2) === e; })()`);
 /** Scrolls what a person can scroll until the words stand in it; `back` puts all of it back. */
 const reach = () => js(w.page, `(() => { const e = document.querySelector("[data-t229-q=said]"), was = window.t229was = []; if (!e) return 0;
   for (let p = e.parentElement; p; p = p.parentElement) { const root = p === document.scrollingElement, flow = getComputedStyle(p).overflowY; if (root ? flow === "hidden" : !/auto|scroll/.test(flow)) continue;
@@ -144,7 +148,8 @@ const readHead = (said: string) => js<any>(w.page, `(() => { const r1 = x => Mat
   const one = (e, kind) => { e.setAttribute("data-t229-q", kind); return { kind, e, says: clean(e.innerText).slice(0, 160), box: rect(e.getBoundingClientRect()), letters: rect(letters(e)), faults: whole(e), colour: getComputedStyle(e).color }; };
   const labels = ${N(TABS)}.map(t => all.find(e => e.matches(PRESS) && clean(e.innerText) === t)).filter(Boolean).map(e => one(e, "label"));
   const saves = all.filter(e => e.matches(PRESS) && /^Save( settings)?$/.test(clean(e.innerText)) && e.getBoundingClientRect().top > 48).map(e => one(e, "save"));
-  const words = all.filter(e => clean(e.innerText).includes(${N(said)}) && ![...e.children].some(c => seen(c) && clean(c.innerText).includes(${N(said)}))).map(e => one(e, "said"));
+  // The innermost element that says the line: a wrapper isn't it, even when the child between them has no box of its own (display: contents).
+  const says = all.filter(e => clean(e.innerText).includes(${N(said)})), inner = says.filter(e => !says.some(c => c !== e && e.contains(c))), words = inner.map(e => one(e, "said"));
   const keys = [...labels, ...saves, ...words], things = all.filter(e => e.matches(PRESS) || own(e)), over = [];
   const cut = (e, own) => { const b = own ? letters(e) : e.getBoundingClientRect(); let { left, right, top, bottom } = b, pos = own ? "static" : getComputedStyle(e).position;
     for (let p = own ? e : e.parentElement; p && p !== document.body; p = p.parentElement) { const s = getComputedStyle(p), holds = s.transform !== "none" || s.filter !== "none" || /paint|layout|strict|content/.test(s.contain);
@@ -217,20 +222,20 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
 
   it(`T229 Q2 ${width}: Data after a refused Save, a short reason and a long one: one line, no word of the server`, T, async () => {
     wrong = [];
-    await step("refused", async () => { const was = await unsavedData(width); await tabOf("Event plan"); let reason = ""; const before = wordsOf(await pageText());
+    await step("refused", async () => { const was = await unsavedData(width); await tabOf("Event plan"); let reason = ""; const before = countOf(await pageText()), ours = wordsOf(LINE);
       const it = await answers({ ask: (path: string, init: any) => w.kit.ask(path, init) } as any, Object.assign(w.page, { sent: [] }) as any, (method: string, path: string) => method === "PUT" && /connectors/.test(path),
         () => Response.json({ error: reason, issues: [{ path: "plan[0].cells[0].fields", code: "invalid", message: reason }] }, { status: 400 }));
       for (const size of ["short", "long"] as const) await step(size, async () => { reason = REASON[size]; it.way = "refused"; const n = it.asked.length;
         await w.page.locator("[data-l11-save]:visible").first().click({ timeout: 5000 }); if (!await until(w.page, () => it.asked.length > n && it.asked.at(-1)!.status === 400, Boolean, 8000)) throw new Error("Save asked nothing; " + N(it.asked.map(a => [a.path, a.status])));
         await until(w.page, async () => (await readHead(LINE)).words.length, Boolean, 4000); await w.page.mouse.move(3, w.page.viewportSize()!.height - 3); await w.page.waitForTimeout(350); await settle(w.page);
-        const check = async (log = false) => { const out = await headFaults(`refused, ${size}`, LINE, width, { was: was["Event plan"], line: true, log }), text = await pageText(), now = wordsOf(text);
-          const told = [...wordsOf(`${reason} cells invalid`)].filter(x => now.has(x) && !before.has(x)); if (told.length || text.includes(reason.toLowerCase())) out.push(`refused, ${size}: words of the server's reason stand on the page; saw ${N(told)}`); return out; };
+        const check = async (log = false) => { const out = await headFaults(`refused, ${size}`, LINE, width, { was: was["Event plan"], line: true, log }), text = await pageText(), now = countOf(text);
+          const told = [...wordsOf(`${reason} cells invalid`)].filter(x => x.length > 2 && !ours.has(x) && (now.get(x) ?? 0) > (before.get(x) ?? 0)); if (told.length || text.includes(reason.toLowerCase())) out.push(`refused, ${size}: words of the server's reason stand on the page; saw ${N(told)}`); return out; };
         wrong.push(...await check(true)); await photo(`q-refused-${size}`); // the long refusal is the answer to a second press of the same Save
         if (!/pine two/.test(await pageText())) wrong.push(`${size}: the name typed before Save is gone`); if (!await w.page.locator("[data-l11-save]:visible").first().isEnabled()) wrong.push(`${size}: no second Save is possible`);
         if (size === "long") { const only = (re: RegExp) => async () => (await check()).filter(x => re.test(x)), at = (await readHead(LINE)).words[0]?.letters ?? { left: 0, right: 0 };
           await plant("Q2", `${width}: the line cut`, "[data-t229-q=said] { display: block !important; width: 90px !important; max-width: 90px !important; overflow: hidden !important; white-space: nowrap !important; transition: none !important }", only(/isn't whole/));
           await plant("Q2", `${width}: the line 30 px off the window`, `[data-t229-q=said] { position: relative !important; left: ${width === 390 ? -30 - at.left : width + 30 - at.right}px !important; transition: none !important }`, only(/isn't whole/));
-          await plant("Q2", `${width}: a word of the server shown`, "#t229-thing { position: fixed; z-index: 99; left: 40px; top: 300px }", only(/words of the server/), "transaction");
+          await plant("Q2", `${width}: a word of the server shown`, "#t229-thing { position: fixed !important; z-index: 2147483647 !important; left: 40px !important; top: 300px !important; padding: 4px !important; background: rgb(255, 255, 255) !important; color: rgb(192, 57, 43) !important }", async () => { if (!await thingSeen()) { wrong.push("the planted word isn't seen on the page"); return []; } return only(/words of the server/)(); }, "transaction");
         } }); });
     end(`T229 Q2 ${width}`);
   });
