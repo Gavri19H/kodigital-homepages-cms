@@ -194,7 +194,13 @@ for (const width of WIDTHS) describe.skipIf(!hasSqlite)(`${width}px`, () => {
     const was = await replyShot(p), found = [...await read(p), ...await readTop(p)], first = w.stored().count; await toMiddle(p, READ);
     const got = await h.press(READ); await p.waitForTimeout(1000); await p.waitForLoadState("load");
     c.note(got.says); c.is("set-up: one new version, in use, with result.b", [w.stored().count - first, w.stored().inUse === w.stored().newest, storedKey(w).includes("result.b")], [1, true, true]);
-    const again = await reading(p); await toMiddle(p, KEY); const is = await replyShot(p);
+    const again = await reading(p); await toMiddle(p, KEY);
+    // The green message of a stored reading stands over the page for some seconds: measured and pictured by itself, printed, not red. It must go.
+    const green = p.getByText(/saved with schema/i).filter({ visible: true }).first();
+    if (await green.count()) { await picture(p, "lead-offer-reply-message"); const says = (await green.innerText()).replace(/\s+/g, " "), over = [...await read(p), ...await readTop(p)];
+      say.push(`MESSAGE | lead-offer-reply ${width} | "${says}" | new while it stands: ${N(fresh(found, over))}`); await green.waitFor({ state: "hidden", timeout: 10_000 }).catch(() => c.ok(`the message still stands after 10 seconds: ${says}`, false)); await toMiddle(p, KEY); }
+    else say.push(`MESSAGE | lead-offer-reply ${width} | none seen`);
+    const is = await replyShot(p);
     c.is("Partner key", await again.inputValue(), "result.b"); c.is("Save the reading and Partner key as before", [...same("Save the reading", is.save, was.save), ...same("Partner key", is.key, was.key)], []);
     c.note(`words new in the tab: ${N(is.texts.filter(t => !was.texts.includes(t))).slice(0, 300)}, gone: ${N(was.texts.filter(t => !is.texts.includes(t))).slice(0, 300)}`);
     const now = await read(p); c.is("Partner key in the window", await inSight(p, KEY), ""); await picture(p, "lead-offer-reply");
