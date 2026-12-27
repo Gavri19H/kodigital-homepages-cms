@@ -6953,14 +6953,14 @@ ${inspectorHost ? `    stagePages(funnel, explicitRemoval === true);` : `    var
         return;
       }
       ${inspectorHost ? `var target = funnelOfEl(anchor), failuresAtCreation = placementFailures;
-      if (target && (sendingPages || drawingPages)) return;
+      if (target && (sendingPages || drawingPages || creatingSections.has(target.pub))) return;
       ` : ""}anchor.setAttribute('aria-busy', 'true');
       var name = 'New section';
-      req('POST', API + '/sections', {
+      ${inspectorHost ? "createBoardSection(target, " : "req('POST', API + '/sections', "}{
         section_name: name, activity: BOARD.activity, vertical: BOARD.vertical,
         headline_text: name, content_json: { components: [{ type: 'ContinueButton', question_id: 'continue' }] }
       }).then(function ${inspectorHost ? "placeCreated" : ""}(res) {
-        anchor.removeAttribute('aria-busy');
+        anchor.removeAttribute('aria-busy');${inspectorHost ? "\n        if (!res) return;" : ""}
         var section = res.body;
         if (!res.ok || !section || !section.public_id) { showInlineErr(anchor, firstFieldError(section)); return; }
         ${inspectorHost ? `// The refresh replaces both the target cards and the picker library.
@@ -8674,6 +8674,62 @@ function boardPlacementScript(): string {
     }
     return false;
   }
+  // The board is replaced after a placement. Keep the exact POST and its notice
+  // here so another funnel's save cannot lose either one.
+  var pendingSections = new Map(), creatingSections = new Set();
+  function newSectionId() {
+    var signs = '0123456789ABCDEFGHJKMNPQRSTVWXYZ', time = Date.now(), id = '', i;
+    var chance = window.crypto.getRandomValues(new Uint8Array(16));
+    for (i = 0; i < 10; i++) { id = signs.charAt(time % 32) + id; time = Math.floor(time / 32); }
+    for (i = 0; i < 16; i++) id += signs.charAt(chance[i] % 32);
+    return 'lgs_' + id;
+  }
+  function sectionNotice(pub, message) {
+    var col = placementColumn({ public_id: pub });
+    if (!col) return;
+    var old = col.querySelector('[data-section-notice]');
+    if (old) old.remove();
+    if (!message) return;
+    var row = document.createElement('div'), line = document.createElement('div');
+    row.setAttribute('data-section-notice', '');
+    row.style.cssText = 'flex:none;padding:0 8px 6px;--refusal-gap:0px';
+    line.setAttribute('role', 'alert');
+    line.textContent = message;
+    row.appendChild(line);
+    col.insertBefore(row, col.querySelector('[data-funnel-body]'));
+  }
+  function createBoardSection(target, body) {
+    if (!target) return req('POST', API + '/sections', body);
+    var pub = target.pub, request = pendingSections.get(pub);
+    if (!request) {
+      body.public_id = newSectionId();
+      request = { id: body.public_id, body: JSON.stringify(body) };
+    }
+    creatingSections.add(pub);
+    sectionNotice(pub, '');
+    function uncertain() {
+      creatingSections.delete(pub);
+      pendingSections.set(pub, request);
+      sectionNotice(pub, 'Save not confirmed. Try again.');
+      return null;
+    }
+    return saveFetch(API + '/sections', { method: 'POST', credentials: 'same-origin',
+      headers: { 'content-type': 'application/json', Accept: 'application/json' }, body: request.body
+    }).then(function (reply) {
+      if (reply.status >= 400 && reply.status < 500 && !pendingSections.has(pub)) {
+        creatingSections.delete(pub);
+        sectionNotice(pub, 'Not saved. Try again.');
+        return null;
+      }
+      if (reply.status !== 201 && reply.status !== 200) return uncertain();
+      return reply.json().then(function (section) {
+        if (!section || section.public_id !== request.id) return uncertain();
+        creatingSections.delete(pub);
+        pendingSections.delete(pub);
+        return { ok: true, body: section };
+      });
+    }).catch(uncertain);
+  }
   function pageNotice() {
     var old = shell.querySelector('[data-pages-retry]');
     if (old) old.remove();
@@ -8749,6 +8805,9 @@ function boardPlacementScript(): string {
       drawDraft(f);
     });
     pageNotice();
+    pendingSections.forEach(function (_, pub) {
+      if (!creatingSections.has(pub)) sectionNotice(pub, 'Save not confirmed. Try again.');
+    });
   }
 
   // Page and slot ids change on replacement. Check the ordered descriptors,
