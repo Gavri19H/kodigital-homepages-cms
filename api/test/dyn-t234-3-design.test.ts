@@ -142,7 +142,6 @@ const EVERYWHERE: Break[] = [
   ["Words", "a sentence of 18 words", `add(make("p", "font:400 11.5px Inter;color:#1a1f36", ${JSON.stringify(WORDY)}))`],
   ["Controls", "the browser's own slider", `(() => { const e = make("input"); e.type = "range"; add(e); })()`],
   ["Minimal", "3000 px more under it", `add(make("div", "height:3000px;width:20px;background:#fff;border:1px solid #e4e8ef"))`],
-  [PC, "a box 2000 px wide", `add(make("div", "width:2000px;height:20px;background:#fff", "Wide"))`],
 ];
 const CLOSED: Break[] = [
   [FE, "the tab Live funnel taken out", `put(strip().tabs[1], { display: "none" })`],
@@ -159,6 +158,7 @@ const CLOSED: Break[] = [
   ["Minimal", "an empty card under the rows", `(() => { const c = make("div", "height:40px;border:1px solid #e1e6ee;border-radius:9px;background:#fff"); const l = unit("West"); (l.parentElement === root ? l : l.parentElement).after(c); UNDO.push(() => c.remove()); })()`],
   [PC, "the tab Live funnel 14 px wide", `put(strip().tabs[1], { width: "14px", "min-width": "0", "max-width": "14px", flex: "0 0 14px", overflow: "hidden", "white-space": "nowrap", padding: "0" })`],
   [PC, "the tab Status in a second row", `by(strip().tabs[2], 0, 30)`],
+  [PC, "East's row wider than the window", `put(unit("East"), { width: innerWidth + 60 + "px", "min-width": innerWidth + 60 + "px", "max-width": "none" })`],
   [PC, "the tab Status past the window", `by(strip().tabs[2], innerWidth, 0)`],
 ];
 const OPEN: Break[] = [
@@ -169,6 +169,7 @@ const OPEN: Break[] = [
   ["Look", "Deactivate touches Save", `by(T.button("East", "Deactivate"), at(T.button("East", "Save")).right - at(T.button("East", "Deactivate")).left, 0)`],
   ["Minimal", "the line Logo taken out", `put(label("East", "Logo"), { display: "none" })`],
   [PC, "Save 14 px wide", `put(T.button("East", "Save"), { width: "14px", "min-width": "0", "max-width": "14px", overflow: "hidden", "white-space": "nowrap", padding: "0" })`],
+  [PC, "Save past the window", `by(T.button("East", "Save"), innerWidth, 0)`],
   [PC, "Deactivate in a second row", `by(T.button("East", "Deactivate"), 0, 40)`],
 ];
 const REFUSED: Break[] = [
@@ -247,7 +248,7 @@ function screens(width: number) {
     const r = await (done[screen] ??= measure(screen, width)); if (r.fail) throw new Error(r.fail);
     // A finding of a rule without a row of its own on this screen stands in the screen's last row.
     const mine = r.all.filter(f => f.rule === rule || rule === state.rules.at(-1) && !state.rules.includes(f.rule)).map(f => (f.rule === rule ? "" : f.rule + ": ") + f.says), all = [...new Set([...mine, ...(r.bad[rule] ?? [])])];
-    if (all.length) throw new Error(`${rule}, ${screen}, ${width}: ${all.length}\n- ${all.join("\n- ")}`);
+    if (all.length) throw new Error(`${rule}, ${screen}, ${width}: ${all.length} // ${all.join(" // ")}`);
   }, 170_000);
 }
 describe("390px", () => screens(390));
