@@ -329,7 +329,17 @@ registerInspectorWidget({
           inputs().forEach(function (pair, i) { option(target, i, pair[0]); });
           target.value = old && Number(old) < inputs().length ? old : '0';
         }
-        targets(); target.addEventListener('focus', targets);
+        if (ctx.config.mode !== 'timer' && slot.closest('[data-builder-studio]')) {
+          var messages = panel.querySelector('[data-insp-control$="/changing-messages-while-it-fills-up-to-8"]');
+          var syncTargets = function () {
+            targets();
+            target.hidden = !target.options.length;
+          };
+          if (slot.watchTargets) slot.watchTargets.disconnect();
+          slot.watchTargets = new MutationObserver(syncTargets);
+          if (messages) slot.watchTargets.observe(messages, { childList:true, subtree:true });
+          syncTargets();
+        } else { targets(); target.addEventListener('focus', targets); }
         var picker = select(slot, 'Value from answers');
         option(picker, '', 'Pick a value');
         var saved = select(slot, 'Format of a value…');

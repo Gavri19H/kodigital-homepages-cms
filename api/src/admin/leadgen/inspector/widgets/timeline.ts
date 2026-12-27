@@ -105,6 +105,7 @@ const script = `
     return found;
   }
   function tlPressed(el) {
+    if (el && el.tagName === 'SELECT') return el.value || undefined;
     var on = el && el.querySelector('[data-insp-option][aria-pressed="true"]');
     return on ? on.getAttribute('data-insp-option') : undefined;
   }
@@ -115,7 +116,9 @@ const script = `
     var seconds = period && period.querySelector('[data-insp-input]');
     return { appear: tlPressed(slot), period: seconds ? seconds.value : undefined, starts: tlPressed(starts), wait: input ? input.value : undefined, attention: tlPressed(attention) };
   }
-  widget(TL_ID, {
+  // Timing edits the selected row with the same populate/collect pair as Animation.
+  // Keep these controls outside the section's own bindings.
+  var tlWidget = {
     mount: function (slot, ctx) {
       slot.addEventListener('click', function (event) {
         var button = event.target.closest && event.target.closest('[data-insp-option]');
@@ -131,7 +134,11 @@ const script = `
       press(slot, tlCaption(TL_APPEAR, motion.enter === 'theme' ? undefined : motion.enter));
       var starts = tlRow(ctx, 'starts'), wait = tlRow(ctx, 'wait'), attention = tlRow(ctx, 'attention');
       // Section timing with a wait is stored as start "delay"; "show" is the section timing itself.
-      if (starts) press(starts, start === 'show' || start === 'delay' ? TL_SECTION : tlCaption(TL_STARTS, start));
+      if (starts) {
+        var caption = start === 'show' || start === 'delay' ? TL_SECTION : tlCaption(TL_STARTS, start);
+        if (starts.tagName === 'SELECT') starts.value = caption;
+        else press(starts, caption);
+      }
       var input = wait && wait.querySelector('[data-insp-input]');
       if (input) input.value = typeof motion.delay_s === 'number' ? String(motion.delay_s) : '0';
       if (attention) press(attention, tlCaption(TL_ATTENTION, motion.loop));
@@ -186,7 +193,48 @@ const script = `
       if (JSON.stringify(motion) === JSON.stringify(before || {})) return;
       writePath(scratch, 'props.dyn.motion', Object.keys(motion).length ? motion : undefined);
     }
-  });
+  };
+  widget(TL_ID, tlWidget);
+  window.__LG_INSPECTOR__.partTiming = function (node, host, changed, immediate) {
+    var slot = document.createElement('div');
+    var starts = document.createElement('select');
+    starts.setAttribute('aria-label', 'Starts');
+    starts.className = 'form-select';
+    starts.setAttribute('data-timing-starts', '');
+    var wait = document.createElement('div');
+    wait.setAttribute('data-timing-wait', '');
+    var label = wait.appendChild(document.createElement('label'));
+    label.textContent = 'Wait';
+    var seconds = document.createElement('input');
+    seconds.type = 'number';
+    seconds.min = '0';
+    seconds.max = '30';
+    seconds.step = 'any';
+    seconds.setAttribute('data-insp-input', '');
+    label.htmlFor = seconds.id = 'lg-part-start-wait';
+    wait.appendChild(seconds);
+    wait.appendChild(document.createElement('span')).textContent = 's';
+    var ctx = { covered: { starts: starts, 'extra-wait-before-it-starts': wait } };
+    function commit() {
+      var before = tlMotion(node);
+      tlWidget.collect(node, slot, ctx);
+      if (before !== tlMotion(node)) {
+        slot.tlShown = tlRead(slot, ctx);
+        changed();
+      }
+    }
+    Object.keys(TL_STARTS).forEach(function (caption) {
+      var option = starts.appendChild(document.createElement('option'));
+      option.value = caption;
+      option.textContent = caption === TL_SECTION ? 'With screen' : TL_STARTS[caption] === 'scroll' ? 'On scroll' : 'After previous';
+    });
+    starts.addEventListener('change', commit);
+    if (immediate) seconds.addEventListener('input', commit);
+    seconds.addEventListener('change', commit);
+    host.appendChild(starts);
+    host.appendChild(wait);
+    tlWidget.populate(node, slot, ctx);
+  };
 `;
 
 registerInspectorWidget({
