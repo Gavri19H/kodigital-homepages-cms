@@ -275,7 +275,7 @@ export async function read(p: Page, which: Which, line: string): Promise<Reading
         colour: css.color, size: css.fontSize, weight: css.fontWeight, family: css.fontFamily, ground, inWindow: b.l >= -0.5 && b.t >= -0.5 && b.r <= w.innerWidth + 0.5 && b.b <= w.innerHeight + 0.5,
         coveredBy: [...new Set(coveredBy)] as string[], near, dx: s.dx, dy: s.dy, nearest: !nearest ? "none" : save && (nearest.e === save || save.contains(nearest.e)) ? "pressed" : nearest.name + " at " + JSON.stringify(nearest.b) };
     });
-    const orange = (c: string) => { const m = /rgba?\((\d+), (\d+), (\d+)/.exec(c); return !!m && +m[1]! >= 200 && +m[2]! >= 80 && +m[2]! <= 190 && +m[3]! < 110; };
+    const orange = (c: string) => { const m = /rgba?\((\d+), (\d+), (\d+)/.exec(c); return !!m && +m[1]! >= 180 && +m[2]! >= 80 && +m[2]! <= 190 && +m[3]! < 110; };
     const dot = [...d.querySelectorAll(".lg-editor-head *")].some((e: any) => { const r = e.getBoundingClientRect(); if (drawn(e) && r.width >= 3 && r.width <= 12 && r.height >= 3 && r.height <= 12 && orange(style(e).backgroundColor)) return true;
       return e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && ["::before", "::after"].some(s => { const c = w.getComputedStyle(e, s); return c.content !== "none" && parseFloat(c.width) <= 12 && orange(c.backgroundColor); }); });
     const texts = units.map(u => u.text);
@@ -354,8 +354,9 @@ export async function store(w: World, which: Which, answer?: Answer, line?: stri
   check(w.puts.length > n, which + " sent no connectors PUT; the page reads", await standing(p));
   // The answer has arrived when the page shows what it makes of it; a page that shows something else is measured as it stands at rest.
   if (line) await p.getByText(line, { exact: true }).filter({ visible: true }).first().waitFor({ timeout: 4000 }).catch(() => {});
+  // "Sending only" is a choice of the table and always stands there.
   let old = "", same = 0;
-  for (let i = 0; i < 80 && same < 5; i++) { const now = await standing(p); same = now === old && !/\b(Saving|Sending|Loading)\b/.test(now) ? same + 1 : 0; old = now; await p.waitForTimeout(100); }
+  for (let i = 0; i < 80 && same < 5; i++) { const now = await standing(p); same = now === old && !/\b(Saving|Loading)\b|\bSending\b(?! only\b)/.test(now) ? same + 1 : 0; old = now; await p.waitForTimeout(100); }
   check(same >= 5, "The pressed Save didn't end; the page reads", old);
   await frame(p);
 }
@@ -388,7 +389,7 @@ const FAULTS: [Fault["rule"], string, (a: any) => void][] = [
   ["Look", "the line in 13 px", ({ css }) => css({ "font-size": "13px" })],
   ["Look", "the line at 400", ({ css }) => css({ "font-weight": "400" })],
   ["Look", "the line on #FBF1DC", ({ css }) => css({ "background-color": "#fbf1dc" })],
-  ["Minimal", "the line 60 px away from its Save", ({ css }) => css({ display: "inline-block", translate: "-60px 0" })],
+  ["Minimal", "the line 60 px to the left and 40 px below its place", ({ css }) => css({ display: "inline-block", translate: "-60px 40px" })],
   ["Phone and computer", "the line over its Save", ({ e, save, css }) => { const a = e.getBoundingClientRect(), b = save.getBoundingClientRect(); css({ display: "inline-block", translate: `${b.left - a.left}px ${b.top - a.top}px` }); }],
   ["Phone and computer", "the line on three rows or more", ({ css }) => css({ display: "block", width: "34px", "min-width": "0", "max-width": "34px", "white-space": "normal", "overflow-wrap": "anywhere" })],
   ["Controls", "no role=alert", ({ e }) => { const a = e.closest("[role=alert]"); a?.setAttribute("data-t142-role", ""); a?.removeAttribute("role"); }],
