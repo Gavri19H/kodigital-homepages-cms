@@ -253,6 +253,7 @@ export const FOOTER_EXTRAS = `
     var from = row.querySelector('[data-footer-social-source]'), links = [];
     if (from && !(from.value === 'manual' && from.hasAttribute('data-el-unset'))) { block.socials_source = from.value; }
     Array.prototype.forEach.call(row.querySelectorAll('[data-footer-social-row]'), function (line) {
+      line.elAt = links.length;
       var name = line.querySelector('[data-footer-social-platform]').value.trim(), url = line.querySelector('[data-footer-social-url]').value.trim();
       if (name || url) { links.push({ platform: name, url: url }); }
     });
@@ -339,6 +340,12 @@ export const ELEMENT_SCRIPT = String.raw`
     alt: '[data-bl-item-alt],[data-img-item-alt]', text: '[data-disc-text],[data-footer-block-text],[data-list-field="text"]', html: '[data-footer-block-text],[data-ft-block-text]', link_label: '[data-disc-link-label]',
     icon: '[data-list-field="icon"]', logo_href: '[data-footer-block-logohref]', logo_url: '[data-footer-block-logourl]', platform: '[data-footer-social-platform]', manual_url: '[data-footer-pick-manualurl]',
     value: '[data-cta-cond-value]', from: '[data-pt-from]', to: '[data-pt-to]', pages: '[data-pt-list]' };
+  var EL_INNER = { blocks: '[data-ft-block-row]', links: '[data-footer-link-row]', picks: '[data-footer-pick-row]', socials: '[data-footer-social-row]', conditions: '[data-cta-cond-row]' };
+  // Empty rows are not sent. Each collector in funnel.ts notes on a row how many went before it (elAt), so of those with one number the last is the one sent.
+  function elSent(rows, index) {
+    if (!rows.some(function (row) { return row.elAt !== undefined; })) { return rows[index]; }
+    return rows.filter(function (row) { return row.elAt === index; }).pop();
+  }
   function elRefusal(el, leaf) {
     if (leaf === 'countdown_line') { return 'Keep {n} in this line.'; }
     if (el.type === 'number') { return leaf === 'from' || leaf === 'to' ? 'Use page numbers from 1.' : 'Use whole pixels, ' + (el.getAttribute('min') || 0) + ' or more.'; }
@@ -354,11 +361,14 @@ export const ELEMENT_SCRIPT = String.raw`
     var panel = elPanel(), path = String(refused.path), leaf = path.split('.').pop().replace(/\[\d+\]$/, ''), row = path.match(/^([a-z_.]+)\[(\d+)\]/), el = q(panel, '[data-frame-key="' + path + '"]');
     if (!el && row) {
       var list = q(panel, '[data-tplbox-list="' + row[1] + '"],[data-frame-list="' + row[1] + '"]');
-      var at = list && list.children[Number(row[2])];
+      var at = list && elSent(toArray(list.children), Number(row[2]));
+      var inner = path.slice(row[0].length).match(/([a-z_]+)\[(\d+)\]/);
+      if (at && inner && EL_INNER[inner[1]]) { at = elSent(qa(at, EL_INNER[inner[1]]), Number(inner[2])) || at; }
       el = at && EL_FIELDS[leaf] ? q(at, EL_FIELDS[leaf]) : null;
       if (!el && at) { el = q(at, 'input:not([type=hidden]),select'); }
     }
-    if (!el) { return ''; }
+    if (!el && path.indexOf('brand_logos.') === 0 && EL_FIELDS[leaf]) { el = q(q(panel, '[data-tplbox-panel="brand_logos"]'), '.lg-tplbox-pagetarget ' + EL_FIELDS[leaf]); }
+    if (!el) { return 'Not saved. Check Templates.'; }
     for (var up = el.parentNode; up && up !== panel; up = up.parentNode) { if (up.tagName === 'DETAILS') { up.open = true; } }
     var box = el.closest('.form-group') || el.parentNode, line = document.createElement('p'), home = el.closest('[data-tplbox-panel]');
     qa(panel, '.lg-el-refused').forEach(function (old) { old.parentNode.removeChild(old); });

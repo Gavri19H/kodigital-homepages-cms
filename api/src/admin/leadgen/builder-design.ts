@@ -1361,7 +1361,7 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-switch{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:30px;margin:0 0 9px;padding:5px 0;border-bottom:1px solid #EEF1F6;color:var(--a-ink);font:400 11.5px/1.45 var(--a-font);cursor:pointer}
 [data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-switch>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
 [data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-switch>input{margin:0}
-[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-switch:has(>input:not(:checked))+.lg-el-under{display:none}
+[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-switch:has(>input:not(:checked))+.lg-el-under:not(:has(.lg-el-refused)){display:none}
 [data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-hint{color:var(--a-faint);font:400 10.5px/1.45 var(--a-font)}
 [data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-hint:empty{display:none}
 [data-builder] #lg-quote-editor .lg-tpl2-right p.lg-el-hint{margin:6px 0 0}

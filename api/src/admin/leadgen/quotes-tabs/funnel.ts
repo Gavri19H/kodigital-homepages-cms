@@ -1942,7 +1942,7 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
         ? putFrame(funnelBase, putJson)
         : Promise.resolve({ ok: true, body: null });`}
       step1.then(function (res1) {
-        if (!res1.ok) { ${inspectorHost ? "var where = root.elementRefused && root.elementRefused(res1.body); if (where) { throw new Error(where); } " : ""}throw new Error(saveFailureText(res1, 'Funnel-layout save')); }
+        if (!res1.ok) { throw new Error(saveFailureText(res1, 'Funnel-layout save')); }
         var inheritedSize = getPath(res1.body, 'effective_frame.mobile.logo_size');
         if (clearedPhoneFrame === frameState && frameState.effective_frame && inheritedSize !== undefined) {
           setPath(frameState.effective_frame, 'mobile.logo_size', inheritedSize);
@@ -2464,7 +2464,7 @@ ${inspectorHost ? `  // A colour of one's own or an older choice: shown as store
     var rows = box.querySelectorAll('.lg-list-row');
     var i, f;
     for (i = 0; i < rows.length; i++) {
-      var entry = {};
+${inspectorHost ? "      rows[i].elAt = out.length;\n" : ""}      var entry = {};
       var any = false;
       var fields = LIST_FIELDS[key] || [];
       for (f = 0; f < fields.length; f++) {
@@ -3446,7 +3446,7 @@ ${inspectorHost ? "    if (themeTableIsCurrent()) { takeThemeReply(detail); }\n 
     var conds = [];
     var i;
     for (i = 0; i < condRows.length; i++) {
-      var v = ctaConditionRowValues(condRows[i]);
+${inspectorHost ? "      condRows[i].elAt = conds.length;\n" : ""}      var v = ctaConditionRowValues(condRows[i]);
       if (v.when === '' && v.value === '') { continue; }
       conds.push({ when: v.when, op: v.op, value: v.value });
     }
@@ -3462,7 +3462,7 @@ ${inspectorHost ? "    if (themeTableIsCurrent()) { takeThemeReply(detail); }\n 
     var out = [];
     var i;
     for (i = 0; i < rows.length; i++) {
-      var r = rows[i];
+${inspectorHost ? "      rows[i].elAt = out.length;\n" : ""}      var r = rows[i];
       var tel = r.querySelector('[data-cta-tel]').value;
       var href = r.querySelector('[data-cta-href]').value;
       if (tel === '' && href === '') { continue; } // frame.ts ctaHref -> null either way — nothing to persist
@@ -3516,7 +3516,7 @@ ${inspectorHost ? "    if (themeTableIsCurrent()) { takeThemeReply(detail); }\n 
     var out = [];
     var i;
     for (i = 0; i < rows.length; i++) {
-      var r = rows[i];
+${inspectorHost ? "      rows[i].elAt = out.length;\n" : ""}      var r = rows[i];
       var text = r.querySelector('[data-disc-text]').value;
       var linkLabel = r.querySelector('[data-disc-link-label]').value;
       if (text === '' && linkLabel === '') { continue; }
@@ -3620,7 +3620,7 @@ ${inspectorHost ? "    if (themeTableIsCurrent()) { takeThemeReply(detail); }\n 
     var out = [];
     var i;
     for (i = 0; i < rows.length; i++) {
-      var b = ftBlockValues(rows[i]);
+${inspectorHost ? "      rows[i].elAt = out.length;\n" : ""}      var b = ftBlockValues(rows[i]);
       if (b) { out.push(b); }
     }
     return out;
@@ -3632,7 +3632,7 @@ ${inspectorHost ? "    if (themeTableIsCurrent()) { takeThemeReply(detail); }\n 
     var out = [];
     var i;
     for (i = 0; i < rows.length; i++) {
-      var r = rows[i];
+${inspectorHost ? "      rows[i].elAt = out.length;\n" : ""}      var r = rows[i];
       var blocks = collectFreeTextBlocks(r);
       if (blocks.length === 0) { continue; }
       var idEl = r.querySelector('[data-ft-entry-id]');
@@ -3688,7 +3688,7 @@ ${inspectorHost ? "    if (themeTableIsCurrent()) { takeThemeReply(detail); }\n 
     var out = [];
     var i;
     for (i = 0; i < rows.length; i++) {
-      var r = rows[i];
+${inspectorHost ? "      rows[i].elAt = out.length;\n" : ""}      var r = rows[i];
       var mediaInput = r.querySelector('[data-list-field="media_id"]');
       var mediaId = mediaInput ? mediaInput.value : '';
       var url = r.querySelector('[data-bl-item-url]').value;
@@ -3818,7 +3818,7 @@ ${inspectorHost ? "    if (themeTableIsCurrent()) { takeThemeReply(detail); }\n 
     var out = [];
     var i;
     for (i = 0; i < rows.length; i++) {
-      var label = rows[i].querySelector('[data-footer-link-label]').value;
+${inspectorHost ? "      rows[i].elAt = out.length;\n" : ""}      var label = rows[i].querySelector('[data-footer-link-label]').value;
       var href = rows[i].querySelector('[data-footer-link-href]').value;
       if (label === '' && href === '') { continue; }
       out.push({ label: label, href: href });
@@ -3832,7 +3832,7 @@ ${inspectorHost ? "    if (themeTableIsCurrent()) { takeThemeReply(detail); }\n 
     var out = [];
     var i;
     for (i = 0; i < rows.length; i++) {
-      var checkedEl = rows[i].querySelector('[data-footer-pick-checked]');
+${inspectorHost ? "      rows[i].elAt = out.length;\n" : ""}      var checkedEl = rows[i].querySelector('[data-footer-pick-checked]');
       if (!checkedEl || !checkedEl.checked) { continue; }
       var pageTypeEl = rows[i].querySelector('[data-footer-pick-pagetype]');
       var labelEl = rows[i].querySelector('[data-footer-pick-label]');
@@ -3913,7 +3913,7 @@ ${inspectorHost ? FOOTER_EXTRAS.slice(1) + `
     var out = [];
     var i;
     for (i = 0; i < rows.length; i++) {
-      var r = rows[i];
+${inspectorHost ? "      rows[i].elAt = out.length;\n" : ""}      var r = rows[i];
       var type = r.querySelector('[data-footer-block-type]').value;
       var text = r.querySelector('[data-footer-block-text]').value;
       var align = r.querySelector('[data-footer-block-align]').value;
@@ -4075,7 +4075,7 @@ ${inspectorHost ? "      fillFooterExtras(row, b);\n" : ""}      list.appendChil
     var out = [];
     var i;
     for (i = 0; i < rows.length; i++) {
-      var r = rows[i];
+${inspectorHost ? "      rows[i].elAt = out.length;\n" : ""}      var r = rows[i];
       var mediaInput = r.querySelector('[data-list-field="media_id"]');
       var mediaId = mediaInput ? mediaInput.value : '';
       var url = r.querySelector('[data-img-item-url]').value;
@@ -5603,7 +5603,7 @@ ${inspectorHost ? `    if (el.hasAttribute('data-footer-social-add')) { addSocia
       'quote-area:check_preferences': 'Check before publishing', 'quote-area:p15-board': 'Name' };
     var failed = [];
     var themeConflict = '';
-    var deferFrame = false;
+    var deferFrame = false, refusedPlace = '';
     function pending() {
       return inspector && inspector.collectOwners ? inspector.collectOwners().filter(function (change) {
         return except.indexOf(change.owner) === -1;
@@ -5636,7 +5636,7 @@ ${inspectorHost ? `    if (el.hasAttribute('data-footer-social-add')) { addSocia
         if (themeDirty) names.push('Templates theme');
         if (variantDirty || overridesDirty) names.push('Variant');
         if (typedIn && !fields) names.push('the field you are typing in');
-        if (names.length && text !== refusedTheme) text = 'Unsaved changes in ' + names.join(', ') + '. ' + text;
+        if (names.length && text !== refusedTheme && text !== refusedPlace) text = 'Unsaved changes in ' + names.join(', ') + '. ' + text;
       }
       // Never a plain 'Saved.' while a panel with a Save of its own holds something: it is named.
       // A refused theme value stands alone.
@@ -5696,6 +5696,13 @@ ${inspectorHost ? `    if (el.hasAttribute('data-footer-social-add')) { addSocia
               var refusal = new Error(refusedTheme);
               refusal.status = reply.status;
               throw refusal;
+            }
+            var place = /\\/frame$/.test(url) && root.elementRefused ? root.elementRefused(saved) : '';
+            if (place) {
+              refusedPlace = place;
+              var unsaved = new Error(place);
+              unsaved.status = reply.status;
+              throw unsaved;
             }
             var problems = (saved && saved.problems || []).map(function (problem) { return problem.message; });
             var error = new Error(problems.join(' ') || (saved && saved.error) || 'Try again.');
