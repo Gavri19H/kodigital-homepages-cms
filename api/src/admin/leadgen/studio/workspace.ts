@@ -12,7 +12,7 @@ export function workspaceHeader(view: StudioSectionView, summary: StudioMappingS
   const complete = summary.required_fields_total > 0 && summary.required_fields_total === summary.required_mapped_total;
   const status = view.public_id ? view.status : "New";
   const start = `<a href="/admin/leadgen/sections" class="studio-back" aria-label="Sections">‹<span> Sections</span></a>
-    <input id="lg-section-name" name="section_name" required aria-label="Section name" title="Section*" placeholder="Name this section" value="${escapeHtml(view.section_name)}">
+    <input id="lg-section-name" name="section_name" required aria-label="Section name" title="Section*" placeholder="Name" value="${escapeHtml(view.section_name)}">
     <span class="studio-unsaved" data-studio-dirty-indicator data-dirty="false" role="status" title="Unsaved changes">Unsaved changes</span>
     <span class="studio-status" data-studio-status="${escapeHtml(status)}">${escapeHtml(status.charAt(0).toUpperCase() + status.slice(1))}</span>
     <button type="button" class="studio-usage"${view.public_id ? "" : " hidden"} data-studio-usage aria-expanded="false" aria-controls="lg-usage-list" title="Where this section is used, and what is locked">Used in …</button>

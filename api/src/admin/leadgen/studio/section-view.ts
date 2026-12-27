@@ -663,6 +663,7 @@ export const sectionViewScript = String.raw`
     if (colours) panel.querySelector('[data-insp-group="section-settings/content/colours"]').open = true;
     timingPart = tab === 'Timing' && partId;
     var ref = timingPart && findRef(timingPart);
+    if (ref && inspectorApi.showRefusedTiming) inspectorApi.showRefusedTiming(ref.node);
     if (tab === 'Timing') drawTimeline(ref && ref.node);
     if (ref) {
       var line = timeline && timeline.querySelector('[aria-current="true"]') || timeline;

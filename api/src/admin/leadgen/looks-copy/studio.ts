@@ -317,6 +317,12 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     win.__studio.openSection("Timing", h.qid);
     root.ownerDocument.querySelector("[data-timing-part][aria-current]")?.scrollIntoView?.({ block: "nearest" });
   }
+  // Opening the Timing of a part whose value was refused shows the device it was typed for.
+  inspector.showRefusedTiming = (node: any) => {
+    const role = timingElement(node);
+    const refused = timingFailures(all()).find(h => h.qid === node.question_id && h.role === role);
+    if (refused) desktop = editedKey(refused).endsWith("@desktop");
+  };
   // Project the same refused draft entries into Checks and the timeline.
   // Never replace the strip or change selection to display a background reply.
   const retrying = new Set<string>();
