@@ -76,7 +76,7 @@ import type {
   LeadgenOfferRegionRuleApi,
 } from "./db-types";
 import { buildPaging, type OfferUsageReport } from "./offers-handlers";
-import { reportCells } from "./builder-list";
+import { listFilterBar, reportCells } from "./builder-list";
 import { listOfferFunnels } from "./dynamic/l8/offers-handlers";
 import type { Paging } from "./router";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
@@ -472,9 +472,9 @@ function renderOffersToolbar(props: OffersPageProps, builder = false): string {
   const f = props.filters;
   const o = props.filterOptions;
   const params = { ...dateWindowParams(props.timeframe), ...f };
+  const listHref = (changes: Partial<OffersPageFilters>): string => "/admin/leadgen/offers" + buildQuery({ ...params, ...changes });
   function chip(label: string, changes: Partial<OffersPageFilters>, selected: boolean): string {
-    const href = "/admin/leadgen/offers" + buildQuery({ ...params, ...changes });
-    return `<a class="lg-offer-chip" href="${escapeHtml(href)}"${selected ? ' aria-current="true"' : ""}>${escapeHtml(label)}</a>`;
+    return `<a class="lg-offer-chip" href="${escapeHtml(listHref(changes))}"${selected ? ' aria-current="true"' : ""}>${escapeHtml(label)}</a>`;
   }
   function filterGroup(key: keyof OffersPageFilters, label: string, values: readonly string[], labels?: Readonly<Record<string, string>>) {
     const choices = ["", ...new Set([...values, ...(f[key] ? [f[key]] : [])])];
@@ -484,17 +484,20 @@ function renderOffersToolbar(props: OffersPageProps, builder = false): string {
   }
   const show = f.show || (f.status === "archived" ? "archived" : "");
   const otherStatus = f.status === "archived" ? "" : f.status;
-  const showChips = SHOW_CHOICES.filter(([key]) => key !== "product" || product).map(([key, label]) => {
+  const showChoices = SHOW_CHOICES.filter(([key]) => key !== "product" || product).map(([key, label]) => {
     const changes = key === "archived" ? { show: "", status: "archived" } : { show: key, status: otherStatus };
-    return chip(label, changes, show === key);
-  }).join("");
+    return { key, label, changes };
+  });
+  const showFilter = builder
+    ? listFilterBar(props.currentQuery, "show", "Show", show, showChoices.map(({ key, label, changes }) => [key, key ? label : "All offers", listHref(changes)]))
+    : `<div class="lg-offer-chip-group" role="group" aria-label="Show"><b>Show</b>${showChoices.map(({ key, label, changes }) => chip(label, changes, show === key)).join("")}</div>`;
   const hidden = Object.entries(params).filter(([key, value]) => key !== "search" && value).map(([key, value]) =>
     `<input type="hidden" name="${escapeHtml(key)}" value="${escapeHtml(value)}">`).join("");
-  return `${builder ? "" : "<h1>Offers</h1>"}<div class="toolbar lg-offers-toolbar">
+  return `${builder ? "" : "<h1>Offers</h1>"}<div class="toolbar lg-offers-toolbar"${builder ? ' data-bars-from="610"' : ""}>
   <form class="toolbar-search" method="get" action="/admin/leadgen/offers" role="search">
     ${builder ? "" : '<label for="lg-find-offer">Find an offer</label>'}<input id="lg-find-offer"${builder ? ' aria-label="Search offers"' : ""} type="search" name="search" class="form-input" placeholder="Name, provider or funnel" value="${escapeHtml(f.search)}">${hidden}
   </form>
-  <div class="lg-offer-chip-group" role="group" aria-label="Show">${builder ? "" : "<b>Show</b>"}${showChips}</div>
+  ${showFilter}
   <div class="lg-offer-create">${product ? `<a class="btn btn-primary" href="${escapeHtml(product.href)}/new">+ Product offer</a>` : ""}
     <a class="btn btn-secondary" href="/admin/leadgen/offers/new">+ Lead offer</a>
     <a class="btn btn-secondary" href="/admin/leadgen/auction/new">+ Traffic split</a>${kindLinks}</div>
@@ -599,7 +602,7 @@ function renderOfferRow(entry: OffersListEntry, builder: boolean): string {
   </td>
   <td>${KIND_LABELS[entry.kind]}</td><td data-column="Provider">${escapeHtml(entry.provider || EM_DASH)}</td><td data-column="Mode">${escapeHtml(entry.mode || EM_DASH)}</td>
   <td data-offer-usage-links>${usage ? `<details><summary>Used by · ${entry.usedBy.length}</summary><div>${usage}</div></details>` : (entry.usageError ? "Usage unavailable" : "No usage")}${report}</td>
-  <td data-row-status>${statusBadge(entry.status)}</td>
+  <td data-row-status="${escapeHtml(entry.status)}">${statusBadge(entry.status)}</td>
   <td data-eligibility-cell data-column="Check"${o ? "" : ` data-check="${escapeHtml(check)}"`}>${o ? `${eligibilityBadge(o)}<div data-test-status-cell>Test ${testStatusChip(o)}</div>` : escapeHtml(compactCheck)}</td>
   ${o ? reportCells(OFFER_ANALYTICS_COLUMNS) : `<td colspan="${OFFER_ANALYTICS_COLUMNS.length}" aria-label="No lead report"></td>`}
 </tr>`;

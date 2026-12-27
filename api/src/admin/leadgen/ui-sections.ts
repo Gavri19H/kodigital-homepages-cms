@@ -10,7 +10,7 @@
 // asserted by the ES5 parse test). Every author value is escapeHtml-escaped.
 
 import { storedLookKinds } from "./look-panel/stored-kinds";
-import { listChoices, listFilter, listHeader, reportButton, reportCells } from "./builder-list";
+import { listChoices, listFilter, listFilterBar, listHeader, reportButton, reportCells } from "./builder-list";
 import {
   escapeHtml,
   renderListPager,
@@ -347,12 +347,12 @@ function renderSectionsToolbar(
     </div>`;
   if (!editQuery) return listHeader("Sections", total,
     '<a href="/admin/leadgen/sections/new" class="btn btn-primary" data-create-section>+ New section</a>') + `
-  <div class="builder-filters">
+  <div class="builder-filters" data-bars-from="650">
     <div class="toolbar-search"><input type="search" name="search" class="form-input" placeholder="Search sections…" value="${escapeHtml(filters.search)}" aria-label="Search sections" /></div>
     ${listFilter(currentQuery, "activity", "Activity", filters.activity, listChoices("All activities", activities))}
     ${listFilter(currentQuery, "vertical", "Vertical", filters.vertical, listChoices("All verticals", verticals))}
-    ${listFilter(currentQuery, "status", "Status", filters.status, [["", "All statuses"], ["active", "Active"], ["archived", "Archived"]])}
-    ${usedFilters}
+    ${listFilterBar(currentQuery, "status", "Status", filters.status, [["", "All statuses"], ["active", "Active"], ["archived", "Archived"]])}
+    <div class="lg-section-used" role="group" aria-label="Used">${listFilter(currentQuery, "used", "Used", filters.used, [["", "Any usage"], ["live", "In live funnels"], ["none", "Not used"]])}</div>
     ${renderDateWindowControl(dateWindow, currentQuery, true)}
   </div>`;
   const start = `<div class="toolbar">

@@ -259,7 +259,7 @@ export function leadgenPageShell(options: {
     userEmail: options.userEmail,
     conversionsUiEnabled: options.conversionsUiEnabled,
     content: options.builder ? `<div data-builder>${builderContent(options.content)}</div>` : options.content,
-    styles: LEADGEN_STYLES + (options.styles ?? "") + (options.builder ? builderStyles : "") + (list ? listStyles : ""),
+    styles: LEADGEN_STYLES + (list ? editorFontFaces : "") + (options.styles ?? "") + (options.builder ? builderStyles : "") + (list ? listStyles : ""),
     scripts: LG_WINDOW_FOCUS_SCRIPT + LG_CLIP_REVEAL_SCRIPT + (list ? listScript : "") + (options.scripts ?? ""),
   });
 }

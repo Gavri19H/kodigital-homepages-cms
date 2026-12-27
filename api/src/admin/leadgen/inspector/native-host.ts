@@ -678,8 +678,9 @@ function nativeAfterHostScript(page: NativePage): string {
       bar.className = 'builder-filters';
       bar.appendChild(search.closest('[data-insp-control]'));
       bar.appendChild(show.closest('[data-insp-control]'));
-      bar.appendChild(extras.querySelector('[data-lg-dw]'));
+      bar.appendChild(bar.querySelector('[data-filter=show]'));
       bar.appendChild(extras.querySelector('.lg-offer-filters'));
+      bar.appendChild(extras.querySelector('[data-lg-dw]'));
       var columns = table.closest('[data-insp-control]');
       columns.parentNode.insertBefore(bar, columns);
       extras.hidden = true;

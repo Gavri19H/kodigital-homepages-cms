@@ -10,7 +10,7 @@
 // escapeHtml-escaped; the editor carries an unsaved-changes guard. The tab path
 // is SINGULAR /admin/leadgen/auction (01 §5.2) driving the plural /auctions API.
 
-import { listFilter, listHeader, reportButton, reportCells } from "./builder-list";
+import { listFilterBar, listHeader, reportButton, reportCells } from "./builder-list";
 import {
   escapeHtml,
   renderListPager,
@@ -323,15 +323,15 @@ function renderAuctionsToolbar(
     `<option value="${escapeHtml(val)}"${val === filters.status ? " selected" : ""}>${escapeHtml(label)}</option>`;
   if (builder) return listHeader("Auctions", total,
     '<a href="/admin/leadgen/auction/new" class="btn btn-primary" data-create-auction>+ New auction</a>') + `
-  <div class="builder-filters">
+  <div class="builder-filters" data-bars-from="660">
     <form class="toolbar-filters" data-list-filter method="get">
       <input type="search" name="search" class="form-input" placeholder="Search auctions…" value="${escapeHtml(filters.search)}" aria-label="Search auctions" />
       ${filters.type ? `<input type="hidden" name="type" value="${escapeHtml(filters.type)}">` : ""}
       ${filters.status === "active_paused" ? "" : `<input type="hidden" name="status" value="${escapeHtml(filters.status)}">`}
       ${renderDateWindowHiddenInputs(dateWindow)}
     </form>
-    ${listFilter(currentQuery, "type", "Auction type", filters.type, [["", "All types"], ["static", "Static"], ["dynamic", "Dynamic"]])}
-    ${listFilter(currentQuery, "status", "Status", filters.status, [["active_paused", "Active and paused"], ["all", "All statuses"], ["active", "Active"], ["paused", "Paused"], ["archived", "Archived"]])}
+    ${listFilterBar(currentQuery, "type", "Auction type", filters.type, [["", "All types"], ["static", "Static"], ["dynamic", "Dynamic"]])}
+    ${listFilterBar(currentQuery, "status", "Status", filters.status, [["active_paused", "Active and paused"], ["all", "All statuses"], ["active", "Active"], ["paused", "Paused"], ["archived", "Archived"]])}
     ${renderDateWindowControl(dateWindow, currentQuery, true)}
   </div>`;
   const start = `<div class="toolbar">
