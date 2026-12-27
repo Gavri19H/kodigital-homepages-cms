@@ -137,7 +137,8 @@ it.each(["edit a value", "rename the empty header", "remove a header"] as const)
     }
     ui.get("[data-l11-done]").click();
     await ui.saveEdit(expected);
-    expect(JSON.stringify(ui.collect().record)).toBe(JSON.stringify(expected));
+    // The list alone holds and stores it: the inspector claims no change, so its loaded copy is never written over this.
+    expect(ui.collect().changed).toBe(false);
   },
 );
 
