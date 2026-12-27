@@ -135,7 +135,7 @@ ${v2 ? `      // A hidden answer is not offered; a stored one stays until anothe
 
       var detail;
       function showDetail(stored) {
-        if (detail) holder.removeChild(detail);
+        if (detail) ${v2 ? "holder.removeChild(detail.parentNode === holder ? detail : detail.parentNode);" : "holder.removeChild(detail);"}
         detail = null;
         if (picker.value === 'number') {
           detail = append(holder, 'input');

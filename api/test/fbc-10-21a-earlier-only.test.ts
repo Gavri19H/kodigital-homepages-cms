@@ -87,7 +87,7 @@ function picker(openingQuote: Entity) {
   const dialog = document.querySelector("dialog")!;
   Object.assign(dialog, { showModal: () => dialog.setAttribute("open", ""), close: () => dialog.removeAttribute("open") });
   const group = (title: string) => dialog.querySelectorAll("fieldset").find(el => el.querySelector("legend")?.textContent === title);
-  const answers = () => group("Answers (only from screens before this one)")?.querySelectorAll("button") ?? [];
+  const answers = () => group("Earlier answers")?.querySelectorAll("button") ?? [];
   const labels = () => answers().map(row => row.firstChild!.textContent);
   return {
     document, group, answers, labels,
@@ -216,5 +216,6 @@ it("uses the bound headline or selected text position and excludes a question mo
   expect(await ui.open(weight, "summary")).toEqual(["age"]);
   expect(await ui.open({ ...weight, public_id: "" }, "summary")).toEqual([]);
   expect(ui.group("Answers")).toBeUndefined();
+  expect(ui.group("Earlier answers")).toBeUndefined();
   expect(ui.group("Ready-made")?.textContent).toContain("Today");
 });

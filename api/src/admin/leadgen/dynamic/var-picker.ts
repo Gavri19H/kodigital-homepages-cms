@@ -1,3 +1,4 @@
+import { SAVE_FETCH } from "../save-fetch";
 import { SPAN_TOKEN_RE } from "../../../public/leadgen/dynamic/shared/variables";
 import { escapeHtml } from "../../templates/layout";
 import { STUDIO_COLOR, STUDIO_RADIUS } from "../studio-tokens";
@@ -54,10 +55,45 @@ const localTokens = `      if (active.field.studioTokens) {
       }
 `;
 
+// All inserts are ASCII so the classic checkout copy can remove them after escaping.
+const pickerSetup = `
+    ${SAVE_FETCH}
+    var rankedPicker = typeof window !== 'undefined' && (window.__LG_INSPECTOR__ || panel && document.querySelector('[data-builder]'));
+    function pickerFetch(url, init) {
+      return rankedPicker ? saveFetch(url, init) : init ? fetch(url, init) : fetch(url);
+    }
+    if (rankedPicker) {
+      dialog.setAttribute('data-values-picker', '');
+      dialog.setAttribute('aria-label', 'Insert a value');
+      dialog.querySelector('h2').textContent = 'Insert a value';
+    }
+`;
+const pickerName = String.raw`
+          if (rankedPicker && group.group === 'Answers') {
+            if (active.context.sectionId) legend.textContent = 'Earlier answers';
+            var duplicate = item.rank && matches.some(function (other) {
+              return other !== item && other.label === item.label;
+            });
+            if (duplicate) {
+              option.textContent = item.label + ' \u00b7 ' + item.rank;
+              if (item.screen) option.appendChild(screen);
+            }
+          }
+`;
+const pickerRequest = `
+      if (rankedPicker) url += (url.indexOf('?') < 0 ? '?' : '&') + 'picker=1';
+`;
+const pickerFailed = `
+        if (rankedPicker && active === state) { search.disabled = true; status.textContent = 'Not loaded. Reload the page.'; }
+`;
+
 // Some lanes append the picker before the editor version is known (including checkout).
 // This fragment is ASCII, so it also matches in groups that escape non-ASCII characters.
 export function classicPickerScript(script: string): string {
-  return script.replace(hiddenAnswerFilter, "").replace(localTokens, "").replace(initialTokens, "");
+  return script.replaceAll(pickerSetup, "").replaceAll(pickerName, "").replaceAll(pickerRequest, "")
+    .replaceAll(pickerFailed, "").replaceAll("/*picker*/pickerFetch(", "fetch(")
+    .replaceAll("/*picker*/search.disabled = false;", "")
+    .replace(hiddenAnswerFilter, "").replace(localTokens, "").replace(initialTokens, "");
 }
 
 export function varPickerScript(searchIds = false, v2 = true): string {
@@ -83,7 +119,7 @@ export function varPickerScript(searchIds = false, v2 = true): string {
     var search = dialog.querySelector('input');
     var note = dialog.querySelector('[data-dyn-var-note]');
     var status = dialog.querySelector('[role="status"]');
-    var list = dialog.querySelector('[data-dyn-var-list]');
+    var list = dialog.querySelector('[data-dyn-var-list]');${v2 ? pickerSetup : ''}
     var dialogPreview = dialog.querySelector('[data-dyn-var-dialog-preview]');
     var spanToken = ${SPAN_TOKEN_RE};
     var active = null;
@@ -217,7 +253,7 @@ export function varPickerScript(searchIds = false, v2 = true): string {
         error.hidden = true;
         pending = !!(span && quote);
         if (!pending) return;
-        fetch('/api/admin/leadgen/dyn/l1/variables/example?quote_id=' + encodeURIComponent(quote), {
+        ${v2 ? '/*picker*/pickerFetch' : 'fetch'}('/api/admin/leadgen/dyn/l1/variables/example?quote_id=' + encodeURIComponent(quote), {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
           body: JSON.stringify({ ref: span.var, format: span.format })
         }).then(function (response) {
@@ -389,7 +425,7 @@ ${v2 ? hiddenAnswerFilter : ""}          if (active.context.newSection && item.i
           } else {
             option.textContent = item.example ? item.label + ' \\u00b7 ' + item.example : item.label;
           }
-          option.addEventListener('click', function () { insert(item); });
+${v2 ? pickerName : ""}          option.addEventListener('click', function () { insert(item); });
           section.appendChild(option);
         });
         list.appendChild(section);
@@ -397,8 +433,8 @@ ${v2 ? hiddenAnswerFilter : ""}          if (active.context.newSection && item.i
       status.textContent = list.firstChild ? '' : 'No matching variables.';
     }
 
-    function loadGroups(url) {
-      return fetch(url).then(function (response) {
+    function loadGroups(url) {${v2 ? pickerRequest : ''}
+      return ${v2 ? '/*picker*/pickerFetch' : 'fetch'}(url).then(function (response) {
         if (!response.ok) throw new Error('Could not load variables.');
         return response.json();
       }).then(function (data) { return data.groups; });
@@ -440,7 +476,7 @@ ${v2 ? hiddenAnswerFilter : ""}          if (active.context.newSection && item.i
       var context = contextFor(button);
       var state = { button: button, field: field, start: field.selectionStart, end: field.selectionEnd, groups: null, context: context };
       active = state;
-      search.value = '';
+      search.value = '';${v2 ? '/*picker*/search.disabled = false;' : ''}
       list.textContent = '';
       note.hidden = !!(context.quoteId || context.sectionId);
       status.textContent = 'Loading variables\\u2026';
@@ -456,7 +492,7 @@ ${v2 ? initialTokens : ""}      var loading = loadGroups(context.url);
         updatePreview(field, groups, context);
         renderList();
       }).catch(function () {
-        if (active === state) status.textContent = 'Could not load variables. Close and reopen to retry.';
+        if (active === state) status.textContent = 'Could not load variables. Close and reopen to retry.';${v2 ? pickerFailed : ''}
       });
     });
     document.addEventListener('change', function (event) {

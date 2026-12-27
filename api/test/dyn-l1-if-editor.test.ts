@@ -77,7 +77,7 @@ async function boot(withBuilder = true) {
   };
   const previews: CalcNode[] = [];
   const fetch = async (url: string, init: RequestInit) => {
-    if (init.method === "GET") return Response.json(data);
+    if (init.method === "GET") return Response.json(data, { headers: { "X-L1-Revision": "r-read" } });
     if (init.method === "POST" && url.includes("/example?")) {
       previews.push(JSON.parse(String(init.body)).tree);
       return Response.json({ text: "Sample result" });

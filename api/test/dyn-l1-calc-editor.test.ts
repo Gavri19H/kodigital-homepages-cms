@@ -97,7 +97,7 @@ async function boot(extraCalcs: L1Calc[] = [], quoteAnswers = answers, bindings?
   const fetch = async (url: string, init: RequestInit) => {
     if (init.method === "GET") return Response.json({
       answers: quoteAnswers, ready, settings, screens: [], rule_fields: [...questionFields, ...l1RuleFields(settings)],
-    });
+    }, { headers: { "X-L1-Revision": "r-read" } });
     if (init.method === "POST" && url.includes("/example?")) {
       const draft = JSON.parse(String(init.body)) as { settings: L1Settings; tree: CalcNode };
       examples.push(draft.tree);
@@ -217,17 +217,18 @@ it("excludes the edited row and its dependents from every picker after switching
   expect(vars.settings.calcs.find(calc => calc.id === "c2")!.tree).toEqual(tree);
 });
 
-it("clears an open selection when deleting a row makes the next calculation id circular", async () => {
+it("clears the removed selection, reserves its number and excludes the new calculation itself", async () => {
   const { root, body, vars, read } = await boot([
     { id: "c2", label: "Adjusted goal", tree: { var: "calc:c3" } },
     { id: "c3", label: "Goal", tree: weight },
   ]);
   field(root, "Calculation name").value = "Replacement";
-  pick(field(body, "Value"), "Adjusted goal");
+  pick(field(body, "Value"), "Goal");
+  expect(read()).toEqual({ var: "calc:c3" });
   click(root.querySelector('[data-l1-row="calc:c3"]')!, "Remove");
   const value = field(body, "Value");
   const offered = value.querySelector('optgroup[label="Calculations"]')!.children;
-  expect(offered.map(option => option.value)).toEqual(["calc:c1"]);
+  expect(offered.map(option => option.value)).toEqual(["calc:c1", "calc:c2"]);
   expect(value.value).toBe("");
   expect(read()).toBeNull();
   click(root, "Save calculation");
@@ -235,7 +236,12 @@ it("clears an open selection when deleting a row makes the next calculation id c
   expect(vars.settings.calcs.map(calc => calc.id)).toEqual(["c1", "c2"]);
   pick(field(body, "Value"), "Weekly target");
   click(root, "Save calculation");
-  expect(vars.settings.calcs.at(-1)).toEqual({ id: "c3", label: "Replacement", tree: target });
+  expect(vars.settings.calcs.at(-1)).toEqual({ id: "c4", label: "Replacement", tree: target });
+  click(root.querySelector('[data-l1-row="calc:c4"]')!, "Edit");
+  const reopened = field(body, "Value");
+  expect(reopened.value).toBe("calc:c1");
+  expect(reopened.querySelector('optgroup[label="Calculations"]')!.children.map(option => option.value))
+    .toEqual(["calc:c1", "calc:c2"]);
 });
 
 it("clears removed variable picks and preserves the rest of an open, partially filled group", async () => {
@@ -291,7 +297,7 @@ it("builds BMI from the pickers, previews it, and reopens the saved calculation 
   expect(body.querySelectorAll("input").map(el => el.getAttribute("type"))).toEqual(["number", "number"]);
   await vi.advanceTimersByTimeAsync(250);
   expect(examples).toEqual([bmi]);
-  expect(root.querySelector("[data-l1-calc-example]")!.textContent).toBe("Example with this visitor: 20");
+  expect(root.querySelector("[data-l1-calc-example]")!.textContent).toBe("20");
 
   field(root, "Calculation name").value = "BMI";
   pick(field(root, "Round to"), "1 decimal");
@@ -345,7 +351,7 @@ it("shows the brackets for Stature divided by 100 then squared, with the same ad
   expect(read()).toEqual(expected);
   expect(body.querySelector("[data-l1-expression]")?.textContent).toBe("((Stature ÷ 100) power 2)");
   await vi.advanceTimersByTimeAsync(250);
-  expect(root.querySelector("[data-l1-calc-example]")!.textContent).toBe("Example with this visitor: 3.2761");
+  expect(root.querySelector("[data-l1-calc-example]")!.textContent).toBe("3.2761");
   field(root, "Calculation name").value = "Stature squared";
   click(root, "Save calculation");
   const sandbox = createContext({ window: new EventTarget(), document: miniDocument(""), CustomEvent, HTMLElement: MiniNode });
@@ -361,7 +367,7 @@ it("shows the brackets for Stature divided by 100 then squared, with the same ad
   click(body, "Remove", -1);
   expect(body.querySelector("[data-l1-expression]")?.textContent).toBe("(Stature ÷ 100)");
   await vi.runAllTimersAsync();
-  expect(root.querySelector("[data-l1-calc-example]")!.textContent).toBe("Example with this visitor: 1.81");
+  expect(root.querySelector("[data-l1-calc-example]")!.textContent).toBe("1.81");
 });
 
 it("picks a count of choices or the answer itself using their distinct labels", async () => {
