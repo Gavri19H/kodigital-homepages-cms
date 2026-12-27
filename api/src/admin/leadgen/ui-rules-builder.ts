@@ -4385,7 +4385,7 @@ ${allowFallback ? `  // The open rule window and what it was opened with; the li
     ${allowFallback ? "saveFetch" : "fetch"}(API + '/variants/' + encodeURIComponent(currentVariantPub) + '/rules')
       .then(function (r) { return r.json()${allowFallback ? ".then(function (body) { if (!r.ok || !body || !isArr(body.items)) { throw new Error('not read'); } return body; })" : ""}; })
       .then(function (body) {
-        ${ignoreLateRead}${allowFallback ? "letGo(true); listed = true; unread = false; if (topError && topError.textContent === NOT_LOADED) { showTopError(''); } " : ""}currentRules = (body && isArr(body.items)) ? body.items : [];
+        ${ignoreLateRead}${allowFallback ? "letGo(true); listed = true; if (topError && topError.textContent === NOT_LOADED) { showTopError(''); } " : ""}currentRules = (body && isArr(body.items)) ? body.items : [];
         renderTable();
         showBody(true);
       }, function () { ${ignoreLateRead}${allowFallback
