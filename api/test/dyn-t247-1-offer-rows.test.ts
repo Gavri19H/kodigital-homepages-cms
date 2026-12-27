@@ -1,7 +1,7 @@
 // T247.1: a Checkout's side panel says what its picked offer says, one short row each. From the page tasks/T247-tester.md
 // alone. Rows 1, 2 and 3, in the real editor at 390 and 1280; every section is a case of its own, every reading is printed.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { closeBrowser, picture, wait } from "./helpers/dyn-t74-shop";
+import { closeBrowser, EDITOR, picture, wait } from "./helpers/dyn-t74-shop";
 import { AMBER, asked, fail, FAILS, faults, hold, later, LOADING, LOST, offerFrom, openSection, panel, pickCheckout, readIn, release, rows, rowsWhen, said, SECTIONS, startPay, WHITE, type Name, type Offer, type Pay, type Row } from "./helpers/dyn-t247-page";
 import { control } from "./helpers/dyn-t247-readers";
 
@@ -11,8 +11,11 @@ const tell = (what: string, read: Row[], wrong: string[]) => console.log(`READ $
 async function judge(w: Pay, what: string, wanted: string[], ms?: number, names?: string[]) {
   const read = await rowsWhen(w, wanted, ms, names), wrong = faults(read, wanted);
   tell(`${what} ${w.width}`, read, wrong);
-  return { read, wrong };
+  return { read, wrong, seen: `read ${JSON.stringify(said(read)).slice(0, 230)}` };
 }
+/** The one row of an offer that didn't come: its amber words, its white button at the right. */
+const lostWrong = (one?: Row) => !one ? ["no row"] : [one.nameColour !== AMBER && "words " + one.nameColour, one.button !== WHITE && `button "${one.button}"`,
+  !(one.valueLeft > one.nameRight && one.edge - one.right <= 30) && `button's words at ${one.valueLeft} to ${one.right} of ${one.edge}`].filter(Boolean);
 
 /* ---------- faults planted by hand: each must be seen, for its own reason ---------- */
 const HANDS = `window.__plant = { undo: [], css(e, all) { const was = e.getAttribute("style"); this.undo.push(() => was === null ? e.removeAttribute("style") : e.setAttribute("style", was));
@@ -44,6 +47,8 @@ const drawn = (wanted: string[]) => { const row = (one: string, last = false) =>
   return `<div style="display:flex;justify-content:space-between;padding:6px 0;color:#1A1F36;${last ? "" : "border-bottom:1px solid #EEF1F6"}"><span>${name}</span><span style="color:#6B7486">${value}</span></div>`; };
   return `<body style="margin:0"><div data-insp-entry="x" style="width:300px;font:400 11.5px/16px Arial"><div data-insp-control="x/from-the-offer"><b>From the offer</b>${wanted.slice(0, 5).map(one => row(one)).join("")}</div>
     <div data-insp-control="x/layout">${row(wanted[5]!, true)}</div><a href="#">Edit on the offer ›</a></div></body>`; };
+const drawnLost = `<body style="margin:0"><div data-insp-entry="x" style="width:300px;font:400 11.5px/16px Arial"><div data-insp-control="x/from-the-offer"><b>From the offer</b>
+  <div style="display:flex;justify-content:space-between;align-items:center"><span style="color:#8A5A00">Offer not loaded</span><button style="font:400 11.5px Arial;background:#fff;border:1px solid #D9DEE8;padding:4px 10px">Try again</button></div></div></div></body>`;
 
 describe.each([390, 1280])("%ipx", width => {
   let w: Pay;
@@ -62,12 +67,14 @@ describe.each([390, 1280])("%ipx", width => {
     await pickCheckout(w);
     const first = await judge(w, name, wanted);
     await picture(w.page, "t247-row1-" + name);
-    expect.soft(first.wrong, name).toEqual([]);
+    expect.soft(first.wrong, `${name} ${first.seen}`).toEqual([]);
     if (second) {
       await pickCheckout(w, 2);
-      expect.soft((await judge(w, name + " second", second)).wrong, name + ", the second Checkout").toEqual([]);
+      const other = await judge(w, name + " second", second);
+      expect.soft(other.wrong, `${name}, the second Checkout ${other.seen}`).toEqual([]);
       await pickCheckout(w, 1);
-      expect.soft((await judge(w, name + " first again", wanted)).wrong, name + ", the first again").toEqual([]);
+      const back = await judge(w, name + " first again", wanted);
+      expect.soft(back.wrong, `${name}, the first again ${back.seen}`).toEqual([]);
     }
     if (name === "BUY" && !first.wrong.length) await plants(w, wanted);
   });
@@ -76,21 +83,23 @@ describe.each([390, 1280])("%ipx", width => {
     await openSection(w, "BUY");
     await pickCheckout(w);
     await control(panel(w), "If payment fails", "After");
-    const { read, wrong } = await judge(w, "If payment fails", FAILS, undefined, ["If payment fails"]);
+    const { read, wrong, seen } = await judge(w, "If payment fails", FAILS, undefined, ["If payment fails"]);
     await picture(w.page, "t247-row1-fails");
-    expect.soft(wrong).toEqual([]);
+    expect.soft(wrong, `If payment fails ${seen}`).toEqual([]);
     expect.soft(read.map(one => one.box), "no box").toEqual([""]);
   });
 
   it(`T247.1 row 2 ${width} a late answer of the offer before changes nothing`, async () => {
+    const askedBefore = asked(w, "CLUB"), before = w.answered.filter(one => one.offer === "CLUB").length;
     hold(w, "CLUB");
     await openSection(w, "BUY");
     await pickCheckout(w);
-    expect.soft((await judge(w, "row 2, Club held back", LOADING)).wrong, "Loading").toEqual([]);
-    const waiting = asked(w, "CLUB");
+    const held = await judge(w, "row 2, Club held back", LOADING);
+    expect.soft(held.wrong, `Club held back ${held.seen}`).toEqual([]);
     await offerFrom(w, "LONG");
-    expect.soft((await judge(w, "row 2, the long one picked", SECTIONS.LONGBUY.rows)).wrong, "the long offer").toEqual([]);
-    const before = w.answered.filter(one => one.offer === "CLUB").length;
+    const long = await judge(w, "row 2, the long one picked", SECTIONS.LONGBUY.rows), waiting = asked(w, "CLUB") - askedBefore;
+    expect.soft(long.wrong, `the long offer ${long.seen}`).toEqual([]);
+    expect.soft(w.answered.filter(one => one.offer === "CLUB").length - before, "Club's answers were held all the while").toBe(0);
     release(w, "CLUB");
     for (const end = Date.now() + 5000; Date.now() < end && w.answered.filter(one => one.offer === "CLUB").length < before + waiting;) await wait(50);
     const through = w.answered.filter(one => one.offer === "CLUB").length - before;
@@ -100,9 +109,10 @@ describe.each([390, 1280])("%ipx", width => {
     await wait(1000);
     const after = await rows(w), wrong = faults(after, SECTIONS.LONGBUY.rows);
     tell(`row 2, 1 s after Club's answers ${width}`, after, wrong);
-    expect.soft(wrong, "1 second after Club's answers").toEqual([]);
+    expect.soft(wrong, `1 second after Club's ${through} answers read ${JSON.stringify(said(after)).slice(0, 230)}`).toEqual([]);
     await offerFrom(w, "CLUB");
-    expect.soft((await judge(w, "row 2, Club again", SECTIONS.BUY.rows)).wrong, "Club again").toEqual([]);
+    const club = await judge(w, "row 2, Club again", SECTIONS.BUY.rows);
+    expect.soft(club.wrong, `Club again ${club.seen}`).toEqual([]);
   });
 
   const again = () => panel(w).locator('[data-insp-control$="/from-the-offer"], [data-insp-control$="/layout"]').locator("button:visible").filter({ hasText: /^\s*Try again\s*$/ }).first();
@@ -115,23 +125,45 @@ describe.each([390, 1280])("%ipx", width => {
     await w.page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
     return async () => { await wait(1500); return asked(w, "CLUB") - before; };
   }
+  it(`T247.1 reader ${width} the lost row and the count of a double press, drawn by the test`, async () => {
+    for (const times of [1, 2]) {
+      await w.page.goto("about:blank");
+      await w.page.setContent(drawnLost);
+      const { read, wrong } = await judge(w, "drawn, lost", LOST);
+      expect(wrong.concat(lostWrong(read[0]) as string[]), "the drawn row").toEqual([]);
+      if (times === 1) for (const [what, script] of [["colour of the words", `R.name.style.color = "#6B7486"`], ["colour of the button", `R.value.style.background = "#EEF1F6"`]] as const) {
+        const was = await w.page.evaluate(`{ const R = window.__t247Rows[0], e = ${what.endsWith("words") ? "R.name" : "R.value"}, was = e.getAttribute("style"); ${script}; window.__back = () => e.setAttribute("style", was); was }`);
+        const seen = lostWrong((await rows(w))[0]);
+        expect(seen, `planted and seen: ${what}, was ${was}`).toHaveLength(1);
+        await w.page.evaluate("window.__back()");
+      }
+      // The drawn button asks once however often it is pressed; the planted one asks twice.
+      await w.page.evaluate(`{ let sent = 0; document.querySelector("button").addEventListener("click", () => { if (sent++) return;
+        for (let i = 0; i < ${times}; i++) fetch(${JSON.stringify(EDITOR + "/api/admin/leadgen/dyn/l8/offers/" + w.offers.CLUB)}, { mode: "no-cors" }).then(() => { document.body.innerHTML = ${JSON.stringify(drawn(SECTIONS.BUY.rows))}; }); }); }`);
+      const count = await pressTwice(), pressed = Date.now();
+      expect((await judge(w, "drawn, after Try again", SECTIONS.BUY.rows)).wrong, "the drawn six").toEqual([]);
+      expect(Date.now() - pressed, "answered after 1 second").toBeGreaterThanOrEqual(1000);
+      expect(await count(), "requests counted").toBe(times);
+    }
+  });
+
   for (const how of ["500", "never"] as const) it(`T247.1 row 3 ${width} ${how === "500" ? "a 500" : "no answer"}: Offer not loaded, Try again pressed twice asks once`, async () => {
     fail(w, "CLUB", how);
     const from = w.asks.length;
     await openSection(w, "BUY");
     await pickCheckout(w);
-    const { read, wrong } = await judge(w, `row 3 ${how}`, LOST, 20_000);
+    const { read, wrong, seen } = await judge(w, `row 3 ${how}`, LOST, 20_000), stood = Date.now();
     const first = w.asks.slice(from).find(one => one.offer === "CLUB");
-    console.log(`row 3 ${width} ${how}: Club asked ${asked(w, "CLUB")} times in all, the line read ${first ? Date.now() - first.at : "?"} ms after the first request`);
+    console.log(`row 3 ${width} ${how}: Club asked ${asked(w, "CLUB")} times in all, the line read ${first ? stood - first.at : "?"} ms after the first request`);
     await picture(w.page, "t247-row3-" + how);
-    expect.soft(wrong, "the one row").toEqual([]);
-    const one = read[0];
-    expect.soft([one?.nameColour, one?.button], "amber words, a white button").toEqual([AMBER, WHITE]);
-    expect.soft(one && one.valueLeft > one.nameRight && one.edge - one.right <= 30, `Try again at the right: ${JSON.stringify(one)}`).toBe(true);
-    if (how === "never" && first) expect.soft(Date.now() - first.at, "not given up before 15 seconds").toBeGreaterThanOrEqual(14_500);
+    expect.soft(wrong, `the one row ${seen}`).toEqual([]);
+    expect.soft(lostWrong(read[0]), "amber words, a white button at the right").toEqual([]);
+    // The reading that ends the wait comes half a second after the line.
+    if (how === "never" && first) expect.soft(stood - first.at, "not given up before 15 seconds").toBeGreaterThanOrEqual(15_000);
     expect(await again().count(), "the button Try again").toBe(1);
     const count = await pressTwice();
-    expect.soft((await judge(w, `row 3 ${how}, after Try again`, SECTIONS.BUY.rows)).wrong, "Club's rows").toEqual([]);
+    const came = await judge(w, `row 3 ${how}, after Try again`, SECTIONS.BUY.rows);
+    expect.soft(came.wrong, `after Try again ${came.seen}`).toEqual([]);
     const went = await count();
     console.log(`row 3 ${width} ${how}: requests after the double press ${went}`);
     expect.soft(went, "one request went out").toBe(1);
