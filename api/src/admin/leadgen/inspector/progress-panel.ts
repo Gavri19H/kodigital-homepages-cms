@@ -1,4 +1,5 @@
 import { SPAN_TOKEN_RE } from "../../../public/leadgen/dynamic/shared/variables";
+import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
 import { visualFormatScript } from "../dynamic/l6/inspector-formats";
 
 // Look > Templates (newer editor): the ten page elements and Progress are set in Layout alone. Their groups stay in the
@@ -7,10 +8,11 @@ export const LAYOUT_GROUPS: Readonly<Record<string, string>> = { "theme-frame": 
 
 const STEPS = "theme-progress/style/step-names-named-steps";
 const STYLE = "theme-progress/style/";
+const COUNTER = "theme-header/header/";
 const LOOK = "theme-progress/look/";
 
 /** Before the inspector starts: the order, folds and short names of the progress settings in the funnel editor. */
-export const PROGRESS_PANEL_MARKUP_SCRIPT = String.raw`(function () {
+export const progressPanelMarkupScript = (counterRows: string): string => String.raw`(function () {
   var entry = document.querySelector('[data-insp-templates-host] [data-insp-entry="theme-progress"]');
   var boot = document.getElementById('lg-inspector-bootstrap');
   if (!entry || !boot) return;
@@ -18,7 +20,11 @@ export const PROGRESS_PANEL_MARKUP_SCRIPT = String.raw`(function () {
   var steps = data.bindings['${STEPS}'];
   steps.widget = 't127-steps';
   steps.owns = ['sections.segments', 'sections.hide_on', 'counter.hide_on', 'counter.bar_hide_on'];
+  // The list of screens without the counter is the widget's above.
+  var counter = data.bindings['${COUNTER}screen-counter-today-s-progress-counter-shown-in-the-header'];
+  counter.owns = counter.owns.filter(function (path) { return path !== 'counter.hide_on'; });
   boot.textContent = JSON.stringify(data);
+  entry.querySelector('[data-insp-tab="Style"]').insertAdjacentHTML('beforeend', ${jsonForScriptTag(counterRows)});
   function field(id) { return entry.querySelector('[data-insp-control="' + id + '"]'); }
   // The track is the Chart colours' own setting; the notes explain older screens.
   ['${LOOK}track-same-colour-as-chart-colours-track', '${STYLE}these-are-today-s-progress-sections-a-label-and-its-screens-',
@@ -45,6 +51,7 @@ export const PROGRESS_PANEL_MARKUP_SCRIPT = String.raw`(function () {
     rows[0].parentNode.appendChild(box);
     rows.forEach(function (row) { box.appendChild(row); });
     if (styles) box.setAttribute('data-progress-for', styles);
+    return box;
   }
   field('${STEPS}').querySelector('.form-label').remove();
   field('${STEPS}').setAttribute('data-progress-for', 'Named steps|Counter + bar');
@@ -63,6 +70,13 @@ export const PROGRESS_PANEL_MARKUP_SCRIPT = String.raw`(function () {
   name('${LOOK}sticky-row-vertical-padding', 'Row padding');
   fold('Step look', ['${STYLE}step-look', '${STYLE}segment-gap', '${STYLE}segment-corners', '${STYLE}step-labels'], 'Named steps');
   fold('More', ['${STYLE}fills-by', '${STYLE}hide-on-screens-that-are-in-no-step', '${STYLE}count-the-current-screen-as-done'], 'Named steps');
+  name('${COUNTER}screen-counter-today-s-progress-counter-shown-in-the-header', 'Counter');
+  name('${COUNTER}counter-side', 'Side');
+  name('${COUNTER}counter-total', 'Total');
+  name('${COUNTER}start-offset', 'Start offset');
+  // Shown in the header with every style, Off too.
+  fold('Header counter', ['screen-counter-today-s-progress-counter-shown-in-the-header', 'counter-side', 'counter-total', 'start-offset']
+    .map(function (key) { return '${COUNTER}' + key; })).setAttribute('data-progress-counter', '');
   fold('Size and place', ['${LOOK}position-on-phones', '${LOOK}thickness', '${LOOK}width', '${LOOK}width-on-desktop']);
   fold('Scrolling', ['${LOOK}stays-on-top-while-scrolling', '${LOOK}sticky-row-minimum-height', '${LOOK}space-above-sticky-row', '${LOOK}sticky-row-vertical-padding']);
 }());`;
@@ -321,7 +335,8 @@ export const PROGRESS_PANEL_SCRIPT = String.raw`(function () {
     opened = funnel;
     Array.prototype.forEach.call(entry.querySelectorAll('.lg-insp-group:not([data-progress-hide])'), function (box) {
       if (Array.prototype.some.call(box.querySelectorAll('input[type=number]'), function (input) { return input.value !== ''; }) ||
-        Array.prototype.some.call(box.querySelectorAll('input[type=checkbox]'), function (input) { return input.checked && !input.disabled; })) box.open = true;
+        Array.prototype.some.call(box.querySelectorAll('input[type=checkbox]'), function (input) { return input.checked && !input.disabled; }) ||
+        box.hasAttribute('data-progress-counter') && box.querySelector('[aria-pressed="true"]:not([data-insp-option="Off"]):not(:disabled)')) box.open = true;
     });
   }
   inspector.on('populate', function () { paint(); openStored(); });
