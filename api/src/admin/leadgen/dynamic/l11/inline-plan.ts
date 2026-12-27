@@ -204,6 +204,7 @@ export const INLINE_PLAN = String.raw`
     row.after(line);
     var cell = append(line, 'td');
     cell.colSpan = row.children.length;
+    cell.className = 'one-open';
     cell.appendChild(dialog);
   }
   // Where the rows begin, one pixel up: a row's upper line then lies under the heads' own, never beside it.

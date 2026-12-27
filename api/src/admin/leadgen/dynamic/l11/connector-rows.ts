@@ -88,12 +88,12 @@ export const ROWS_LIST = String.raw`
   }
   function sendState(connector) {
     if (connector.kind === 'app_account') {
-      // It sends with the key of the funnel's first product offer.
+      // It sends with the key of the funnel's first product offer. A row that isn't saved yet says so until that is read.
       if (checkKeys && offerState === undefined) {
         offerState = 'asked';
         readOffer().then(function (found) { offerState = found.stored; }, function () { offerState = 'failed'; }).then(paintStates);
       }
-      return offerState === true ? 'On' : offerState === false ? 'No key' : offerState === 'failed' ? 'Not checked' : '';
+      return offerState === true ? 'On' : offerState === false ? 'No key' : offerState === 'failed' || !savedArea.connectors.some(function (item) { return item.id === connector.id; }) ? 'Not checked' : '';
     }
     if (connector.kind === 'facebook' && !connector.facebook.browser && !connector.facebook.server) return 'Off';
     var needed = neededKeys(connector);
@@ -129,7 +129,7 @@ export const ROWS_LIST = String.raw`
     var last = row.appendChild(make('td'));
     last.appendChild(make('span', { 'class': 'one-arrow', 'aria-hidden': 'true' }, open ? '\u25be' : '\u25b8'));
     last.appendChild(make('span', { 'data-l11-state': '' }));
-    if (open) line.appendChild(make('tr')).appendChild(make('td', { colspan: '3' })).appendChild(editor);
+    if (open) line.appendChild(make('tr')).appendChild(make('td', { colspan: '3', 'class': 'one-open' })).appendChild(editor);
     return list.appendChild(line);
   }
   function renderList() {

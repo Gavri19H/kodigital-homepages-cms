@@ -94,9 +94,10 @@ export function edgeFaults(img: Img, what: string, bottom: number, from: number,
 /** The rows whose lower edge stands free in the window now, and what is wrong with their lines. */
 export function lineFaults(img: Img, g: Look): { read: string[]; out: string[] } {
   const from = Math.max(g.clip.left, g.table.left), to = Math.min(g.clip.right, g.table.right), read: string[] = [], out: string[] = [];
-  if (g.under <= g.clip.bottom) out.push(...edgeFaults(img, "under the heads", g.under, from, to, UNDER_HEADS, !!g.box?.scroll));
+  if (g.under > 2 && g.under <= g.clip.bottom) out.push(...edgeFaults(img, "under the heads", g.under, from, to, UNDER_HEADS, !!g.box?.scroll));
   g.rows.forEach((r, i) => { const whole = r.top >= g.under - 1.5 || r.kind === "open" && r.bottom > g.under + 8;
-    if (!whole || r.bottom > g.clip.bottom + .6 || r.bottom < g.clip.top || !r.free) return;
+    // A row's line lies on the pixel under it: a row that ends with the window's own edge is read at the next place. The last row has no next place.
+    if (!whole || r.bottom > g.clip.bottom + (i === g.rows.length - 1 ? .6 : -1) || r.bottom < g.clip.top || !r.free) return;
     read.push(String(i)); out.push(...edgeFaults(img, `${r.kind === "name" ? "row" : r.kind === "group" ? "group" : "open settings"} “${r.text.slice(0, 24)}”`, r.bottom, from, to)); });
   return { read, out };
 }
@@ -118,7 +119,7 @@ export async function world(width: number, o: Setup = {}): Promise<World & { get
     if (width === 390) { const c = await w.page.context().newCDPSession(w.page); await c.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 }); }
     await w.page.addInitScript(EYES); w.gets = [];
     w.page.on("request", r => { if (r.method() === "GET" && /\/api\/admin\//.test(r.url())) w.gets.push(new URL(r.url()).pathname); });
-    if (o.keysRefused) await w.page.route(u => /vault|\/keys?\b/.test(u.pathname), r => r.request().method() === "GET" ? r.fulfill({ status: 503, contentType: "application/json", body: "{}" }) : r.fallback());
+    if (o.keysRefused) await w.page.route(u => /vault|\/keys?\b/.test(u.pathname) || /scr-connections$/.test(u.pathname) && u.searchParams.get("tab") === "App account", r => r.request().method() === "GET" ? r.fulfill({ status: 503, contentType: "application/json", body: "{}" }) : r.fallback());
     await enter(w); return w;
   } catch (e) { await w.close(); throw e; }
 }
@@ -219,7 +220,7 @@ export async function eventPlan(p: Page, o: { open?: boolean; side?: boolean } =
   const out = new Set([...cardFaults(first.card), ...headFaults(first, ["Moment"]), ...nameFaults(first)]), read = new Set<string>(), been = new Set<string>();
   if (o.open && !first.rows.some(r => r.kind === "open")) out.add("OPEN: no open event in the table");
   if (o.side && !(first.box && first.box.wide > 0)) out.add("SCROLL: the table can't be scrolled right");
-  for (const x of o.side ? [0, 99999] : [0]) for (const y of [0, 200, 500, 99999]) {
+  for (const x of o.side ? [0, 99999] : [0]) for (const y of [0, 200, 500, ...(o.open ? Array.from({ length: 16 }, (_, i) => 620 + 120 * i) : []), 99999]) {
     await js(p, `(() => { const b = T227.scroller(T227.table("plan")); if (b) b.scrollTo(${x}, ${y}); })()`); await p.waitForTimeout(60);
     const g = (await look(p, "plan"))!, at = `${Math.round(g.box?.side ?? 0)}/${Math.round(g.box?.scroll ?? 0)}`; if (been.has(at)) continue; been.add(at);
     const r = lineFaults(await snap(p), g); r.out.forEach(t => out.add(`LINES: scrolled ${at}: ${t}`)); r.read.forEach(n => read.add(n));

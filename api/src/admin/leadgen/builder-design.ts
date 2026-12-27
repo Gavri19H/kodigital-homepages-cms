@@ -1463,6 +1463,7 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
 /* THE ONE TABLE of the CMS (PARTS.md, Table). .one-card is the white card, .one-table the table in it.
    A line is the upper edge of the row under it, drawn inside each cell: where rows end between two
    pixels no neighbour can cover it. The heads' line lies over the rows, the last one is the table's edge.
+   td.one-open is the row under an opened one, with its settings.
    The unused id only lends its weight against the older table rules. */
 [data-builder] .one-card.one-card:is(*,#one-card){min-width:0;padding:10px 12px;border:1px solid #E1E6EE;border-radius:9px;background:white}
 [data-builder] .one-table.one-table:is(*,#one-table){
@@ -1473,7 +1474,7 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
   &>tbody>tr>:first-child:not([colspan]){font-weight:600}
   &>thead>tr>th{position:relative;z-index:3;padding:5px 6px;box-shadow:0 1px var(--a-line);color:var(--a-faint);font:700 9.5px/1.45 var(--a-font);letter-spacing:.07em;text-transform:uppercase}
   &>tbody>tr>td>.one-arrow{float:right;color:#6B7688;font-size:10px}
-  &>tbody>tr>td:has(>:is([data-l11-cell],[data-l11-editor])){padding:0;background:#F7F9FC}
+  &>tbody>tr>td.one-open{padding:0;background:#F7F9FC}
 }
 /* T140 */
 [data-builder] #lg-quote-editor .l11-rows [data-l11-foot]>[data-l11-status].is-bad{white-space:pre-line}
@@ -1489,7 +1490,8 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
   & [data-insp-form=joined]>button{font:600 10.5px var(--a-font);padding:5px 4px;border:0;border-radius:0;background:white;color:var(--a-muted)}
   & [data-insp-form=joined]>button[aria-pressed=true]{background:var(--a-navy);color:white}
   & p:empty,& .tbl [role=img]:not(:has(+span)){display:none}
-  & >.table-wrapper{container-type:inline-size;max-height:calc(100dvh - 292px);min-height:280px;overflow:auto;border:none;margin:0;padding:0}
+  /* Two pixels of room at the end: wherever the area is cut between two pixels, the table's last line stays whole. */
+  & >.table-wrapper{box-sizing:border-box;container-type:inline-size;max-height:calc(100dvh - 292px);min-height:280px;overflow:auto;border:none;margin:0;padding:0 0 2px}
   & [data-l11-copy] table{border-spacing:0;border-collapse:separate;width:100%;margin:0;table-layout:fixed}
   & [data-l11-copy] table :is(td,th){padding:6px;text-align:left;vertical-align:middle;border:0;border-bottom:1px solid #EEF1F6;background:white;white-space:normal;color:var(--a-ink);font:400 11.5px/1.45 var(--a-font)}
   & [data-l11-copy] table thead th{position:sticky;top:0;z-index:3;font:700 9.5px/1.45 var(--a-font);text-transform:uppercase;letter-spacing:.07em;color:var(--a-faint);padding:5px 6px;border-color:var(--a-line)}

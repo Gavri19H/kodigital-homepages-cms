@@ -5,9 +5,9 @@ import { noteBreak } from "./helpers/cms-design";
 import { NINE } from "./helpers/dyn-t129-page";
 import { ALL, foot, inPlace, js, look, rowPoint, until, W60, type Arrow } from "./helpers/dyn-t227-page";
 
-const state = async (p: Page) => { const g = await look(p, "connections"), a = await js<(Arrow | null)[]>(p, `T227.arrows("connections")`); return { g, rows: g?.rows.map((r, i) => ({ kind: r.kind, says: r.cells.slice(0, 3).map(c => c.text.replace(/\s*[▶▸▾▼]\s*$/, "")).join(" | "), arrow: a[i]?.sign ?? "" })) ?? [] }; };
+const state = async (p: Page) => { const g = await look(p, "connections"), a = await js<(Arrow | null)[]>(p, `T227.arrows("connections")`); return { g, rows: g?.rows.map((r, i) => ({ kind: r.kind, says: r.cells.slice(0, 3).map(c => c.text.replace(/[▶▸▾▼]/g, "").trim()).join(" | "), arrow: a[i]?.sign ?? "" })) ?? [] }; };
 interface Seen { kind: string; says: string; arrow: string }
-const names = (rows: Seen[]) => rows.filter(r => r.kind === "name");
+const names = <T extends Seen>(rows: T[]) => rows.filter(r => r.kind === "name");
 const cancel = async (p: Page) => { await p.locator("button", { hasText: /^\s*Cancel\s*$/ }).filter({ visible: true }).first().click({ timeout: 5000 }); await until(p, async () => (await state(p)).rows, rows => !rows.some(r => r.kind === "open"), 4000); };
 const PLACES = ["its name", "Kind", "State", "▸", "the free space right of State"] as const;
 /** What is wrong while Pine should stand open. */
