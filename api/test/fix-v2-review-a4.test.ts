@@ -7,7 +7,7 @@
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { VAR_PICKER_SCRIPT } from "../src/admin/leadgen/dynamic/var-picker";
+import { CLASSIC_VAR_PICKER_SCRIPT, VAR_PICKER_SCRIPT } from "../src/admin/leadgen/dynamic/var-picker";
 import { inspectorClientScript, renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
 import admin from "../src/admin/router";
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
@@ -28,13 +28,35 @@ beforeAll(() => {
 });
 afterAll(() => { db?.close(); vi.unstubAllGlobals(); });
 
+// Deliver child insertions to observers in the same microtask order as the
+// browser. The miniature document otherwise has no mutation notifications.
+class MiniObserver {
+  private targets = new Set<object>();
+  constructor(private callback: (records: unknown[]) => void) {}
+  observe(target: { appendChild?: (node: any) => any }, options: { childList?: boolean }) {
+    if (!options.childList || !target.appendChild || this.targets.has(target)) return;
+    this.targets.add(target);
+    const append = target.appendChild.bind(target);
+    target.appendChild = node => {
+      const added = append(node);
+      queueMicrotask(() => {
+        if (this.targets.has(target)) this.callback([{ target, type:"childList", addedNodes:[added], removedNodes:[] }]);
+      });
+      return added;
+    };
+  }
+  disconnect() { this.targets.clear(); }
+  takeRecords() { return []; }
+}
+
 describe("V2-3: the new editor's value picker is titled Insert a value", () => {
-  it("retitles the shared picker before it opens; the classic picker script keeps its words", () => {
+  it("retitles the shared picker before it opens; the classic picker script keeps its words", async () => {
     // The classic editor's bytes: the shared picker script still says "Insert a variable" (dyn-x5-flag-off-bytes pins it).
-    expect(VAR_PICKER_SCRIPT).toContain("'Insert a variable'");
+    expect(CLASSIC_VAR_PICKER_SCRIPT).toContain("'Insert a variable'");
+    expect(VAR_PICKER_SCRIPT).toContain("Insert a value");
     const document = miniDocument(renderInspectorV2({ live: false, quoteId: null, sectionPublicId: null }, { entries: ["part-text"] }));
     const fetch = vi.fn(async () => new Response(null, { status: 404 }));
-    runInNewContext(inspectorClientScript(), { document, window: {matchMedia}, matchMedia, fetch });
+    runInNewContext(inspectorClientScript(), { document, window: {matchMedia,MutationObserver:MiniObserver}, MutationObserver:MiniObserver, matchMedia, fetch });
     // The picker as dynamic/var-picker.ts init() builds it, and a "+ Value" button that opens it.
     const picker = document.createElement("dialog");
     picker.setAttribute("id", "lg-dyn-var-picker");
@@ -48,6 +70,7 @@ describe("V2-3: the new editor's value picker is titled Insert a value", () => {
     button.setAttribute("data-dyn-var-target", "lg-text");
     host.appendChild(button);
     button.click();
+    await Promise.resolve();
     expect(picker.getAttribute("aria-label")).toBe("Insert a value");
     expect(picker.querySelector("h2")!.textContent).toBe("Insert a value");
   });
@@ -107,7 +130,7 @@ describe("V2-4: Scratch card › Saved as › Unlock… lists the rules that rea
       expect(stop, to).toBeGreaterThan(at);
       return script.slice(at, stop);
     }).join("\n");
-    const viewport = Object.assign(new EventTarget(), { innerWidth: 1280, innerHeight: 900, matchMedia });
+    const viewport = Object.assign(new EventTarget(), { innerWidth: 1280, innerHeight: 900, matchMedia, MutationObserver: MiniObserver });
     const fetch = vi.fn((url: string, init?: RequestInit) => admin.request(url, init, bindings));
     const chunk = await servedWidgetChunk(document, bindings);
     runInNewContext(`${chunk}
@@ -116,7 +139,7 @@ describe("V2-4: Scratch card › Saved as › Unlock… lists the rules that rea
       ${own}
       function selectedNode() { return state.content.components[0]; }
       inspectorApi.select(selectedNode());
-    }());`, { document, window: viewport, matchMedia, fetch, setTimeout,
+    }());`, { document, window: viewport, matchMedia, fetch, setTimeout, clearTimeout, MutationObserver: MiniObserver,
       selectComponent() {}, deleteSelectedWithUndo() {}, afterModelChange() {}, computeIssues() {}, studioMeta: { types: {} },
     });
     const panel = document.querySelector(`[data-insp-entry="${entry}"]`)!;

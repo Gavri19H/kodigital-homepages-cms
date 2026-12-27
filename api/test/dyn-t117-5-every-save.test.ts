@@ -17,7 +17,12 @@ const shares = (page: Page) => page.locator("input[type=number][data-alloc-input
 const often = (page: Page) => field(page, "How often");
 const row = first('input[type=button][aria-label="Row on · Answer"], input[type=button][aria-label="Row off · Answer"]');
 const PANELS: Record<string, Panel> = {
-  Variables: { tab: "Logic", label: "Variables", named: /\bvariables?\b|\bsample values?\b/i, own: first("button[data-l1-save]"), ...box(first('input[aria-label="Sample value for City"]')), to: "Boston" },
+  Variables: { tab: "Logic", label: "Variables", named: /\bvariables?\b|\bsample values?\b/i, own: first("button[data-l1-save]"), ...box(async page => {
+    const entry = page.locator("[data-l1-row]").filter({has:page.getByText("City",{exact:true})}).first();
+    const head=entry.locator("[aria-expanded]").first();
+    if (await head.getAttribute("aria-expanded")!=="true") await head.click();
+    return entry.locator('input[aria-label^="Sample value"]:visible,textarea[aria-label^="Sample value"]:visible').first();
+  }), to: "Boston" },
   "Pop-up rules": { tab: "Logic", label: "Pop-ups", named: /\bpop-?ups?\b/i, own: first("button[data-l7-save]"), to: "another",
     read: async page => (await often(page)).inputValue(),
     write: async (page, v) => { const e = await often(page), now = await e.inputValue(), all = await e.locator("option").evaluateAll(L => L.map(o => (o as unknown as { value: string }).value)); await e.selectOption(v === "another" ? all.find(x => x !== now)! : v); } },
@@ -39,6 +44,9 @@ const NAMES = Object.keys(PANELS), TIMER = "Offer countdown", CALC = "Year numbe
 /** Opens a stored timer or calculation by its row, unless it stands open. */
 const stored = (name: string, form: string) => async (page: Page) => {
   if (await page.locator(form).filter({ visible: true }).count()) return;
+  const entry = page.locator("[data-l1-row]").filter({has: page.getByText(name,{exact:true})}).first();
+  const head = entry.locator("[aria-expanded]").first();
+  if (await head.count()) { await head.click(); await settle(page); return; }
   const how = await page.evaluate(`(() => { const L = [...document.querySelectorAll("body *")].filter(e => T117.seen(e) && !e.closest("option, svg") && [...e.childNodes].some(n => n.nodeType === 3 && n.data.trim() === ${JSON.stringify(name)}));
     for (const n of L) { const own = n.closest("button, [role=button], a, summary"); if (own) { own.setAttribute("data-t117-open", ""); return "ok"; } for (let p = n.parentElement, i = 0; p && i < 4; p = p.parentElement, i++) { const b = [...p.querySelectorAll("button")].filter(T117.seen), e = b.find(b => /edit|change|open|✎/i.test(b.innerText + (b.ariaLabel || "") + b.title)); if (e) { e.setAttribute("data-t117-open", ""); return "ok"; } if (b.length) return p.outerHTML.slice(0, 900); } }
     return "no row " + L.length; })()`);
@@ -46,12 +54,27 @@ const stored = (name: string, form: string) => async (page: Page) => {
 };
 /** 'Save values' at once; only when it is grey the form's own button first. */
 const first1 = (button: string) => async (page: Page) => { if (await PANELS.Variables!.own(page).isDisabled()) { say("Save values is grey", button); await page.locator(button).filter({ visible: true }).first().click(); await page.waitForTimeout(400); } };
-const outcomes = (page: Page) => page.locator("button[data-p15-outcome]").filter({ visible: true });
+const outcomes = (page: Page) => page.locator("[data-l1-timer-editor] button:visible")
+  .filter({ hasText: /^(Nothing else|Hide timer parts|Go to a screen)$/ });
+const roundList = (page: Page) => page.locator('[data-l1-calc-editor] select[aria-label="Round to"]').first();
+const roundBar = (page: Page) => page.locator('[data-l1-calc-editor] [aria-label="Round to"] button:visible');
 /** More things to change in the same panels (the reviewer's and the coordinator's finds). */
 const MORE: Record<string, Panel> = {
-  "Variables, a timer's At zero, also": { ...PANELS.Variables!, to: "Hide timer parts", inside: stored(TIMER, "button[data-p15-outcome]"), reach: first1("button[data-l1-save-timer]"),
+  "Variables, a timer's At zero, also": { ...PANELS.Variables!, to: "Hide timer parts", inside: stored(TIMER, "[data-l1-timer-editor]"), reach: first1("button[data-l1-save-timer]"),
     read: async page => (await outcomes(page).evaluateAll(L => L.filter(e => e.getAttribute("aria-pressed") === "true" || e.getAttribute("aria-checked") === "true").map(e => e.textContent!.trim()))).join(), write: async (page, v) => { await outcomes(page).filter({ hasText: v || "Nothing else" }).first().click(); } },
-  "Variables, a calculation": { ...PANELS.Variables!, to: "0", inside: stored(CALC, "button[data-l1-save-calc]"), reach: first1("button[data-l1-save-calc]"), read: async page => (await field(page, "Round to")).inputValue(), write: async (page, v) => { await (await field(page, "Round to")).selectOption(v); } },
+  "Variables, a calculation": { ...PANELS.Variables!, to: "0", inside: async page=>{
+    await stored(CALC,"button[data-l1-save-calc]")(page);
+    if(!await page.locator('[aria-label="Round to"]:visible').count())
+      await page.locator("[data-l1-calc-editor] summary:visible").filter({hasText:"More"}).click();
+  }, reach: first1("button[data-l1-save-calc]"), read: async page => roundList(page).inputValue(), write: async (page, v) => {
+    const select = roundList(page);
+    if (await select.isVisible()) await select.selectOption(v);
+    else {
+      const index = await select.locator("option").evaluateAll((options, value) => options.findIndex(o => (o as unknown as { value: string }).value === value), v);
+      if (index < 0) throw Error("No rounding option " + JSON.stringify(v));
+      await roundBar(page).nth(index).click();
+    }
+  } },
   "Activation, Analytics ID": { ...PANELS.Activation!, to: "G-ABC1234567", inside: async page => { await page.locator("[data-insp-tab-btn]:visible").filter({ hasText: /^\s*Per site\s*$/ }).click(); await settle(page); }, reach: async page => { await page.locator("[data-insp-tab-btn]:visible").filter({ hasText: /^\s*Sites\s*$/ }).click(); await settle(page); },
     ...box(page => field(page, "Analytics ID for this funnel on this site (East)")) },
 };
@@ -86,8 +109,13 @@ const to = async (name: string) => { await pick(w.page, OF(name).tab, OF(name).l
 /** A stored timer and a stored calculation, made by hand as an operator does. */
 async function withTimer(width: number): Promise<Page> {
   const page = await open(width); await to("Variables"); const press = (sel: string) => page.locator(sel).filter({ visible: true }).first().click();
-  await press("button[data-l1-new-timer]"); await settle(page); await (await field(page, "Timer name")).fill(TIMER); await (await field(page, "Starts when")).selectOption({ label: "Details first shows" }); await (await field(page, "Minutes")).fill("5"); await press("button[data-l1-save-timer]"); await settle(page);
-  await press("button[data-l1-new-calc]"); await settle(page); await (await field(page, "Calculation name")).fill(CALC); await (await field(page, "Value")).selectOption("ready:current_year"); await press("button[data-l1-save-calc]"); await settle(page);
+  const add=async(kind:string)=>{
+    const root=page.locator("[data-l1-vars]");
+    await root.getByText(/^\+\s*New$/).first().click();
+    await root.locator(".builder-pop,[role=menu]").getByText(kind,{exact:true}).first().click();
+  };
+  await add("Timer"); await settle(page); await (await field(page, "Timer name")).fill(TIMER); await (await field(page, "Starts when")).selectOption({ label: "Details first shows" }); await (await field(page, "Minutes")).fill("5"); await press("button[data-l1-save-timer]"); await settle(page);
+  await add("Calculation"); await settle(page); await (await field(page, "Calculation name")).fill(CALC); await (await field(page, "Value")).selectOption("ready:current_year"); await press("button[data-l1-save-calc]"); await settle(page);
   await press("button[data-l1-save]"); await page.waitForTimeout(1500); const now = await w.kit.ask("/api/admin/leadgen/dyn/l1/variables?quote_id=1", { method: "GET" }).then((r: { text(): Promise<string> }) => r.text());
   if (!now.includes(TIMER) || !now.includes(CALC)) throw new Error("set-up: not stored: " + JSON.stringify({ now: now.slice(0, 300), sent: w.writes.slice(-3), form: (await page.evaluate("T117.panel()") as string).split(" | ").slice(-60) })); await again(); return page;
 }

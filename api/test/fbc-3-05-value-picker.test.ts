@@ -68,7 +68,11 @@ function mountPicker(quote: number, section?: ReturnType<typeof addSection>, par
     insertAdjacentElement: (_where: string, row: MiniNode) => field.parentNode!.appendChild(row),
     dispatchEvent: (event: Event) => field.fire(event.type),
   });
-  const fetch = vi.fn(async (url: string) => admin.request(url, {}, bindings));
+  const fetch = vi.fn(async (url: string, init?: RequestInit) => admin.request(url, init, bindings));
+  const requests = () => fetch.mock.calls.map(([url, init]) => {
+    expect({ method: "GET", ...init }).toEqual({ method: "GET" });
+    return url;
+  });
   const studio = section && { state: () => section, selected: () => part ?? null };
   const context = { document, window: { __LG_INSPECTOR__: studio && { studio } }, fetch, Event };
   runInNewContext(VAR_PICKER_SCRIPT, context);
@@ -80,7 +84,7 @@ function mountPicker(quote: number, section?: ReturnType<typeof addSection>, par
   const button = document.querySelector("[data-dyn-var-target]")!;
   const list = dialog.querySelector("[data-dyn-var-list]")!;
   return {
-    document, dialog, field, fetch, frame: document.querySelector("[data-frame-pick-quote]")!,
+    document, dialog, field, fetch, requests, frame: document.querySelector("[data-frame-pick-quote]")!,
     initAgain: () => runInNewContext(VAR_PICKER_SCRIPT, context),
     async open() {
       button.click();
@@ -90,7 +94,7 @@ function mountPicker(quote: number, section?: ReturnType<typeof addSection>, par
     },
     close: () => dialog.querySelector("[data-dyn-var-close]")!.click(),
     answerRows() {
-      const answers = list.querySelectorAll("fieldset").find(group => group.querySelector("legend")!.textContent.startsWith("Answers"));
+      const answers = list.querySelectorAll("fieldset").find(group => group.querySelector("legend")!.textContent === (section ? "Earlier answers" : "Answers"));
       return answers?.querySelectorAll("button") ?? [];
     },
   };
@@ -120,10 +124,14 @@ it("offers the same earlier answers with and without a preview funnel, then inse
   for (const preview of ["", String(quote)]) {
     ui.frame.value = preview;
     await ui.open();
-    expect(ui.fetch).toHaveBeenLastCalledWith(endpoint + "?" + (preview ? "quote_id=" + quote + "&" : "") + scope);
+    const url = endpoint + "?" + (preview ? "quote_id=" + quote + "&" : "") + scope + "&picker=1";
+    expect(ui.requests().at(-1)).toBe(url);
     expect(ui.dialog.querySelector("[data-dyn-var-note]")!.hidden).toBe(true);
-    expect(ui.dialog.querySelector("legend")!.textContent).toBe("Answers (only from screens before this one)");
+    expect(ui.dialog.querySelector("legend")!.textContent).toBe("Earlier answers");
     expect(ui.answerRows().map(row => [row.firstChild!.textContent, row.querySelector(".var-screen")!.textContent]))
+      .toEqual([["Age", "Profile"], ["Weight", "Your plan"]]);
+    const response = await (await admin.request(url, {}, bindings)).json() as { groups: {group:string;items:{label:string;screen:string}[]}[] };
+    expect(response.groups.find(group=>group.group==="Answers")!.items.map(item=>[item.label,item.screen]))
       .toEqual([["Age", "Profile"], ["Weight", "Your plan"]]);
     if (!preview) ui.close();
   }
@@ -149,13 +157,13 @@ it("installs one scoped Studio panel and preserves the exact non-Studio URLs and
   expect(css).toMatch(/#lg-dyn-var-picker::backdrop\s*\{[^}]*background:rgba\(/);
 
   await ui.open();
-  expect(ui.fetch).toHaveBeenCalledExactlyOnceWith(endpoint);
+  expect(ui.requests()).toEqual([endpoint]);
   expect(await (await admin.request(endpoint, {}, bindings)).text()).toBe('{"groups":[]}');
   ui.close();
   ui.frame.value = String(quote);
   await ui.open();
   const url = endpoint + "?quote_id=" + quote;
-  expect(ui.fetch.mock.calls).toEqual([[endpoint], [url]]);
+  expect(ui.requests()).toEqual([endpoint, url]);
   expect(ui.answerRows().map(row => row.textContent)).toEqual(["Age"]);
   expect(await (await admin.request(url, {}, bindings)).text())
     .toBe('{"groups":[{"group":"Answers","items":[{"id":"answer:age","label":"Age","valueType":"number"}]}]}');
@@ -188,7 +196,7 @@ it("restores a previously inserted later answer as a kept chip without offering 
   place(current, { quote }, 0);
   const ui = mountPicker(quote, current, copy, "answer:goal");
   await vi.waitFor(() => expect(ui.document.querySelector(".badge")?.textContent).toBe("Custom (kept)"));
-  expect(ui.fetch).toHaveBeenCalledExactlyOnceWith(endpoint + "?section_id=" + current.public_id + "&before=copy");
+  expect(ui.requests()).toEqual([endpoint + "?section_id=" + current.public_id + "&before=copy&picker=1"]);
   await ui.open();
   expect(ui.answerRows().map(row => row.firstChild!.textContent)).toEqual(["Age"]);
   ui.close();

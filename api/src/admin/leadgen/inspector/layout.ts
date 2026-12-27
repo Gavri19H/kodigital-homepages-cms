@@ -204,11 +204,11 @@ export const inspectorLayoutScript = `(function () {
       }
       mirror(group, list, form === 'list');
     }
-    function fits(words, room) {
+    function fits(words, room, compact) {
       if (words.length < 2 || words.length > 5 || !room) return false;
       pen.font = '600 10.5px Inter, sans-serif';
       return words.reduce(function (sum, word) {
-        return sum + Math.ceil(pen.measureText(word).width) + 13;
+        return sum + Math.ceil(pen.measureText(word).width) + (compact ? 7 : 13);
       }, 1) <= room;
     }
     // Keep the select as the form field. Buttons address options by index,
@@ -232,7 +232,7 @@ export const inspectorLayoutScript = `(function () {
       var words = options.map(function (item) { return item.label.trim(); });
       var box = select.parentElement;
       if (box.tagName === 'LABEL' && !box.clientWidth) box = box.parentElement;
-      var width = Math.min(box.clientWidth, select.closest('[data-insp-entry]').clientWidth);
+      var width = Math.min(box.clientWidth, (select.closest('[data-insp-entry]') || box).clientWidth);
       // A list can share a flex line with an action or another field.
       var available = (bar || select).getBoundingClientRect().width;
       if (available && box.querySelector(':scope > :is(button,input,select):not([hidden])') &&
@@ -245,7 +245,7 @@ export const inspectorLayoutScript = `(function () {
       // Grid and flex children can get less than the parent's width.
       // Remember a failed fit so the observer won't recreate the same bar.
       var measure = JSON.stringify([width, words]);
-      if (select.inspTooWide === measure || select.hidden || (!bar && gone(select)) || select.style.display === 'none' || words.includes('') || options.some(function (o) { return o.hidden; }) || !fits(words, width)) {
+      if (select.inspTooWide === measure || select.hidden || (!bar && gone(select)) || select.style.display === 'none' || words.includes('') || options.some(function (o) { return o.hidden; }) || !fits(words, width, box.classList.contains('values-filter') && width < 290)) {
         if (bar) bar.remove();
         return;
       }
@@ -802,6 +802,18 @@ export const inspectorLayoutScript = `(function () {
     }
     root.addEventListener('error', thumbnailState, true);
     root.addEventListener('load', thumbnailState, true);
+    // Variables can be mounted directly in the quote tab, outside this inspector.
+    function valuesBars() {
+      document.querySelectorAll('.values-table select[data-values-fixed]').forEach(listBar);
+    }
+    var values = document.querySelector('[data-l1-vars]');
+    if (values) {
+      new MutationObserver(valuesBars).observe(values, { childList:true, subtree:true, attributes:true, attributeFilter:['open','hidden','aria-pressed'] });
+      new ResizeObserver(valuesBars).observe(values);
+      values.addEventListener('change', valuesBars);
+      if (document.fonts) document.fonts.ready.then(valuesBars);
+      valuesBars();
+    }
     function tidy() {
       var entry = root.querySelector('[data-insp-entry]:not([hidden])');
       if (!entry) return;

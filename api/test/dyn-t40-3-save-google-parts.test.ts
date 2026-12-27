@@ -31,8 +31,13 @@ const storedCheckout = () => t.partsOf(q.screens.End!).find((p) => p.question_id
 
 describe("T40.3", () => {
   it("row 1: Samples shows [Nickname] and name@example.com", async () => {
-    await page.goto(q.at); await openPlace(page, "dyn-variables"); await page.waitForTimeout(700); await page.locator('[data-insp-tab-btn="Samples"]:visible').click(); await page.waitForTimeout(300);
-    const box = (n: string) => page.locator(`[aria-label="Sample value for ${n}"]:visible`).inputValue(); const got = [await box("Nickname"), await box("Email")]; say("3.1", got);
+    await page.goto(q.at); await openPlace(page, "dyn-variables");
+    const box = async (n: string) => {
+      const entry = page.locator("[data-l1-row]").filter({has:page.getByText(n,{exact:true})}).first();
+      await entry.locator("[aria-expanded]").first().click();
+      return entry.locator("input[aria-label^='Sample value']:visible,textarea[aria-label^='Sample value']:visible").first().inputValue();
+    };
+    const got = [await box("Nickname"), await box("Email")]; say("3.1", got);
     expect(got).toEqual(["[Nickname]", "name@example.com"]);
   }, T);
 
@@ -93,15 +98,27 @@ describe("T40.3", () => {
   it("rows 10 and 11: Spring is kept with 'Pick a timer'; the new timer is then offered beside it", async () => {
     await checkout(); await section(); const from = await picked("Offer from"); await field("Price list").selectOption({ label: "Spring" }); await page.waitForTimeout(500); say("3.10 before Save", { from: from.picked, words: await reads(page, /timer/i) });
     await saveForAll(); await section(); const kept = await picked("Price list"), words = await reads(page, /pick a timer/i); say("3.10", { kept, words, stored: storedCheckout().props }); expect(kept.picked).toBe("Spring"); expect(words.length).toBeGreaterThan(0);
-    await page.goto(q.at); await openPlace(page, "dyn-variables"); await page.waitForTimeout(600); await page.locator('[data-insp-tab-btn="Timer"]:visible').click(); await page.locator("[data-l1-new-timer]:visible").click(); await page.waitForTimeout(300);
+    await page.goto(q.at); await openPlace(page, "dyn-variables"); await page.locator("[data-l1-vars]").getByText(/^\+\s*New$/).first().click();
+    await page.locator("[data-l1-vars] .builder-pop,[data-l1-vars] [role=menu]").getByText("Timer", { exact: true }).first().click();
     await field("Timer name").fill("Sale"); const starts = (await picked("Starts when")).options.find((o) => /^Details.*first shows/.test(o))!; await field("Starts when").selectOption({ label: starts }); await field("Minutes").fill("5"); await field("Seconds").fill("0"); await page.locator("[data-l1-save-timer]:visible").click(); await page.waitForTimeout(300);
     await page.locator("[data-l1-save]:visible").click(); await page.waitForTimeout(1200); await section(); const timer = await picked("Timer"), list = await picked("Price list"); say("3.11", { timer, list }); expect(timer.options.some((o) => /Sale/.test(o))).toBe(true); expect(list.picked).toBe("Spring");
   }, T);
 
   it("row 12: forcing B warns that no checkout can show it", async () => {
-    await checkout(); await page.goto(q.at); await openPlace(page, "dyn-flow"); await page.waitForTimeout(700); await field("Force a product offer").selectOption({ label: "B" }); await page.getByRole("button", { name: "Make a test link" }).filter({ visible: true }).click(); await page.waitForTimeout(1500);
-    const words = await reads(page, /checkout/i); say("3.12", words); // Reading: B is named as "the selected offer", beside the list where B is picked.
-    expect(words.some((x) => /no checkout/i.test(x) && /can show (B|the selected offer)/i.test(x))).toBe(true); expect((await picked("Force a product offer")).picked).toBe("B");
+    await checkout(); await page.goto(q.at); await openPlace(page, "dyn-flow");
+    const testLinks = page.locator('[data-insp-screen="scr-test-links"]:visible').first();
+    if (await testLinks.getAttribute("aria-pressed") !== "true") await testLinks.click();
+    const offer = page.locator('[data-insp-control$="/force-a-product-offer"] select:visible').first();
+    await offer.selectOption({ label: "B" });
+    const response = page.waitForResponse(r => r.url().includes("/dyn/l8/test-link") && r.request().method() === "POST");
+    await page.locator('[data-insp-action="test-link"]:visible').first().click();
+    expect((await response).status()).toBe(200);
+    const warning = "Valid for 7 days. This offer may not show.";
+    const line = page.getByText(warning, { exact: true }).filter({ visible: true }).first();
+    await line.waitFor();
+    say("3.12", await line.innerText());
+    expect((await line.innerText()).trim()).toBe(warning);
+    expect(await offer.locator("option:checked").innerText()).toBe("B");
   }, T);
 
   it("row 13: the split warns that B's visitors miss Spring", async () => {
