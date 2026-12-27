@@ -1087,7 +1087,7 @@ ${inline ? String.raw`        }
 ${inline ? String.raw`        copyCells(line, [labels[cell.moment], cell.connector.name, cellName(cell.connector, cell),
           cell.needs.filter(function (need) { return need.kind === 'screen'; }).map(function (need) {
             return copyName(need, sourcePopups.has(need.ref));
-          }).join(', ') || 'Any']);
+          }).join(', ') && 'Any']);
 ` : String.raw`        append(line, 'td', labels[cell.moment]);
         append(line, 'td', cell.connector.name);
         append(line, 'td', cellName(cell.connector, cell));
