@@ -1,0 +1,104 @@
+// T262.1: nobody's own Save is called another window's, and the list shows what is stored (S0:RULE-OWN-PRESS). Adapted from T257's file, from the
+// page of the order alone, before any product code was read. LOST = stored, its answer cut off. Never a reload.
+import { describe, expect, it } from "vitest";
+import { hasSqlite } from "./helpers/x06-a2-sqlite";
+import { LINE, check, inWindow, look, nameBox, picture, planted, reds, said, short, until, withEvidence, world } from "./helpers/dyn-t249";
+import { LINES, lineFaults, listFaults, newRule, note, posts, rest, tell, view } from "./helpers/dyn-t257";
+import { RED, asked, cancel, kept, lineSeen, listIsStore, lostSave, open, pressEdit, saveRule, stored, tagFaults, unwatch, windowGone, type Opened } from "./helpers/dyn-t262";
+
+const N = JSON.stringify;
+type Key = "a" | "b" | "c" | "d" | "e" | "f" | "g";
+const WHAT: Record<Key, string> = {
+  a: "Cancel, the list held, Edit again", b: "Cancel before the answer is cut off, Edit again", c: "No renters saved while the list is held, Edit Winter again",
+  d: "Delete in the window", e: "Priority 5 from the set-up, then Delete in the window", f: "a new rule, then Cancel", g: "a new rule, Cancel before the answer is cut off" };
+
+async function trial(key: Key, width: number) {
+  const w = await world(), faults: string[] = [], row2 = key === "f" || key === "g", again = key === "a" || key === "b" || key === "c";
+  try {
+    const o = await open(w, width), { h, p, c } = o;
+    await withEvidence(p, `${key}`, async () => {
+      const outside = (await view(p)).outside.map(x => x.text), saw: string[] = []; let plants: (() => Promise<void>)[] = [];
+      /** A planted fault: `read` says something about it that it didn't say before; afterwards the page reads as before. */
+      const plant = async (what: string, code: string, read: () => Promise<string[]>, wanted: RegExp) => {
+        const was = await read(); let says: string[] = []; await planted(p, code, async () => { says = (await read()).filter(x => !was.includes(x) && wanted.test(x)); return ""; });
+        check(says.length, `a planted fault passes: ${what}`, was); check(N(await read()) === N(was), `the page reads as before after: ${what}`, [was, await read()]); note("T262.1", `(${key}) ${width}: ${what}`, says.join("; ")); saw.push(what); };
+
+      // 1. the Save whose answer gets lost
+      if (row2) { await newRule(p); await nameBox(p).fill("Autumn"); } else { await h.edit("Winter"); await nameBox(p).fill("Winter two"); }
+      const before = await reds(p); let letRentersGo = () => {}; if (key === "c") { c.apart = true; c.first = new Promise<void>(d => { letRentersGo = d; }); }
+      c.list = again; await lostSave(o, key === "b" || key === "g");
+      check(row2 ? kept(w).filter(r => r.rule_name === "Autumn").length === 1 : short(w.one(w.winter)) === "Winter two, eligibility, 1, active", "set-up: the lost Save is stored", stored(w));
+
+      // 2. what the person does next
+      if (key === "a" || key === "c" || key === "f") await cancel(o);
+      if (again) {
+        await until(p, () => c.asked, Boolean, 1500); const lines: string[] = [];
+        if (key === "c") {
+          check(c.waiting && !c.out.length, "set-up: the list's answer is held", o.log());
+          await h.edit("No renters"); await nameBox(p).fill("Renters two"); await saveRule(p); check(c.waiting && !c.out.length, "set-up: Renters two is saved while the list is held", o.log()); o.say("Save Renters two"); letRentersGo();
+          await until(p, () => h.writes().filter(e => (e.body ?? "").includes("Renters two")), l => l.length && l.every(e => e.status), 6000);
+          if (!await windowGone(p)) { faults.push(`Renters two: its window stays open: ${N(await reds(p))}`); await cancel(o); }
+        }
+        const e: Opened = await pressEdit(o, w.winter); check(c.asked, "set-up: nothing was held, no list was asked for", o.log());
+        if (key === "c") {
+          if (e.open && e.waiting) faults.push(`Edit in Winter's row opened while ${e.waiting} list answers were still on their way`);
+          if (!e.open || !e.waiting) check(c.out.length >= 2 && c.out[1]! - c.out[0]! >= 1000 && e.between >= 1, "set-up: Edit pressed between the first and the second answer, 1 s apart", [o.log(), e.between]);
+        }
+        if (!e.open) faults.push(`Edit in the row opened nothing in 5 s (${e.dead} presses)${e.why && ", " + e.why}`);
+        else {
+          if (e.first !== "Winter two" || e.name !== "Winter two") faults.push(`Edit opens with the name "${e.first}"${e.name === e.first ? "" : `, then "${e.name}"`}, not Winter two`);
+          if (key === "a") plants.push(() => plant("LINE under the buttons", `add(button("Cancel").parentElement.parentElement, ${N(`<p style="color:#c0392b">${LINE}</p>`)})`, async () => { const l = await look(p, LINE); return l.count ? [`LINE stands there ${l.count} times`] : []; }, /LINE/));
+          if (faults.length) await picture(p, `red-${key}-${width}-edit`);
+          const n = await lineSeen(p); for (const one of plants) await one(); plants = []; await p.evaluate(`window.__t262line = ${n}`);
+          await nameBox(p).fill("Winter three"); await saveRule(p); const last = () => h.writes().filter(e => (e.body ?? "").includes("Winter three"));
+          await until(p, last, l => l.length && l.every(e => e.status), 6000); await rest(h);
+          if (last().length !== 1 || last()[0]!.status >= 300) faults.push(`one good Save of Winter three wanted, saw ${N(last().map(e => e.status))}`);
+          if (!await windowGone(p)) { lines.push(...await reds(p)); faults.push(`the window stays open after Save rule: ${N(lines.filter(x => !before.includes(x)))}`); await picture(p, `red-${key}-${width}-save`); await cancel(o); await rest(h); }
+        }
+      }
+      if (key === "d" || key === "e") {
+        if (key === "e") { await w.there({ priority: 5 }); check(short(w.one(w.winter)) === "Winter two, eligibility, 5, active", "set-up: Priority 5 is stored", stored(w)); }
+        await inWindow(p, "Delete").click(); await until(p, () => h.writes().length, n => n > 1, 3000); await rest(h);
+        const all = h.writes(), saves = all.filter(e => e.method === "PATCH"), dels = all.filter(e => e.method === "DELETE");
+        saw.push(`the Save once more: ${saves.length === 2 ? `same letters ${saves[0]!.body === saves[1]!.body}, same tag ${saves[0]!.match === saves[1]!.match}` : "not sent"}`, `asked in between: ${N((p as { asked?: string[] }).asked ?? [])}`);
+        if (saves.length !== 2 || saves[0]!.body !== saves[1]!.body || saves[0]!.path !== saves[1]!.path) faults.push(`the same Save once more, letter for letter, wanted: ${N(saves.map(e => [e.status, e.body]))}`);
+        if (key === "d") {
+          if (dels.length !== 1 || dels[0]!.status >= 300 || all.at(-1) !== dels[0]) faults.push(`one good Delete as the last request wanted, saw ${asked(h)}`);
+          if (!await windowGone(p)) { faults.push(`the window stays open after Delete: ${N((await reds(p)).filter(x => !before.includes(x)))}`); await picture(p, `red-${key}-${width}-delete`); await cancel(o); await rest(h); }
+        } else {
+          if (dels.length) faults.push(`a Delete was sent though the Save was refused: ${asked(h)}`); if ((saves[1]?.status ?? 0) < 400) faults.push(`the Save once more isn't refused: ${asked(h)}`);
+          const bad = await said(p, LINE, "window", before, "Winter two"); if (bad) faults.push(bad); await picture(p, `line-${key}-${width}`);
+          // In (e) the list is printed, never judged.
+          const shown = async () => (await p.locator("[data-frr-row]").filter({ visible: true }).allInnerTexts()).map(x => x.replace(/\s+/g, " ").trim().slice(0, 60)).join(" / ");
+          saw.push(`the list behind the window: ${await shown()}`); await cancel(o); await rest(h); saw.push(`the list after Cancel: ${await shown()}`);
+        }
+      }
+      if (row2) { await rest(h); if (posts(h, "Autumn").length !== 1) saw.push(`${posts(h, "Autumn").length} POSTs of Autumn`); }
+
+      // 3. the list, the store, the requests, the words
+      const want = again ? `Winter three, eligibility, 1, active / ${key === "c" ? "Renters two" : "No renters"}, disqualification, 3, active` : key === "d" ? "No renters, disqualification, 3, active"
+        : key === "e" ? "Winter two, eligibility, 5, active / No renters, disqualification, 3, active" : null;
+      const names = kept(w).map(r => r.rule_name); if (want ? stored(w) !== want : N(names) !== N(["Winter", "No renters", "Autumn"]) || !["winter", "renters"].every(k => N(w.one(w[k as "winter"])) === (k === "winter" ? N(w.first.winter) : w.first.renters))) faults.push(`stored: ${want ?? "Winter and No renters as they were and Autumn once"} wanted, saw ${stored(w)}`);
+      faults.push(...key === "e" ? [] : await listIsStore(p, w), ...tagFaults(h)); const seen = await lineSeen(p); await unwatch(p);
+      if (key !== "e" && seen) faults.push(`LINE stood there (seen ${seen} times)`);
+      const end = await view(p, outside, true);
+      if (key === "g") { const l = await lineFaults(p, outside); faults.push(...l); if (!l.length && end.outside[0]!.text !== RED) faults.push(`the red line says "${end.outside[0]!.text}", not "${RED}"`); }
+      if (key === "b" && end.outside.length) faults.push(`after the good Save a red line still stands: ${N(end.outside)}`);
+      await picture(p, `${faults.length ? "red" : "end"}-${key}-${width}`);
+
+      // 4. what these checks must catch, in this very page, after every picture
+            if (key === "a") { const id = w.winter, now = w.one(id)!.rule_name; await plant("the name of the row still Winter", `const r = [...document.querySelectorAll("[data-frr-row]")].find(r => r.checkVisibility() && r.outerHTML.includes(${N(id)})), e = [...r.querySelectorAll("*")].find(e => !e.children.length && e.innerText.trim() === ${N(now)}); words(e, "Winter")`, () => listIsStore(p, w), /"Winter":1/); }
+      if (row2) await plant("Autumn twice in the list", `const rows = [...document.querySelectorAll("[data-frr-row]")].filter(r => r.checkVisibility()), all = rows.filter(r => /\\bAutumn\\b/.test(r.innerText));
+        for (let i = all.length; i < 2; i++) { const e = add(rows[0].parentElement, "<p></p>"), r = (all[0] || rows[0]).cloneNode(true); if (!all.length) for (const x of r.querySelectorAll("*")) if (!x.children.length && x.innerText.trim() === "Winter") x.textContent = "Autumn"; e.replaceWith(r); back.push(() => r.remove()); }`, () => listFaults(p, { Autumn: 1 }, "with the plant"), /"Autumn":2/);
+      if (key === "g") { if (await p.locator(LINES).count()) await plant("the red line gone", `style(line, "display: none")`, () => lineFaults(p, outside), /no red line/); else faults.push("no red line to plant on"); }
+      if (key === "d") { const path = h.writes()[0]!.path; await p.evaluate(`fetch(${N(path)}, { method: "DELETE" }).then(r => r.text())`); await rest(h); const says = tagFaults(h); check(says.some(x => x === "DELETE without If-Match"), "a planted fault passes: a Delete without If-Match", says); note("T262.1", `(d) ${width}: a Delete without If-Match`, says.join("; ")); saw.push("a Delete without If-Match"); }
+      tell(`T262 | (${key}) | ${width} | order: ${o.log()} | requests: ${asked(h)} | stored: ${stored(w)} | ${end.rows} rows | red lines above: ${N(end.outside.map(x => x.text))} | seen: ${saw.join("; ")} | ${faults.length ? "WRONG: " + faults.join(" || ") : "ok"}`);
+      expect(faults, `T262.1 (${key}) at ${width}`).toEqual([]);
+    });
+  } finally { await w.close(); }
+}
+
+for (const width of [1280, 390]) describe.skipIf(!hasSqlite)(`T262.1 the person's own lost Save, ${width}px`, () => {
+  for (const key of (width === 1280 ? ["a", "b", "c", "d", "e", "f", "g"] : ["a", "e", "g"]) as Key[])
+    it(`T262.1 row ${key === "f" || key === "g" ? 2 : 1} ${width} (${key}) ${WHAT[key]}`, () => trial(key, width), 115_000);
+});
