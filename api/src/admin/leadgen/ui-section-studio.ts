@@ -22582,8 +22582,7 @@ ${inspector ? `    if (typeof carryRenamedKeys !== 'undefined') { carryRenamedKe
 ${inspector ? `    // Not at the "change" when the box is left: the button being pressed would be replaced under the press.
     var typed = strip.value !== inputEl.value;
 ` : ""}    strip.value = inputEl.value;
-${inspector ? `    if (typed) { renderBindBanner(); }
-` : ""}    markDirty();
+${inspector ? `` : ""}    markDirty();
     scheduleCanvasRender();
   }
   function wireBoundSharedInput(bindValue) {
@@ -22612,8 +22611,7 @@ ${inspector ? `    if (typed) { renderBindBanner(); }
       var sStrip = stripInputFor('section_subheadline');
       if (sIn && sStrip && sIn.value !== sStrip.value) { sIn.value = sStrip.value; }
     }
-${inspector ? `    renderBindBanner();
-` : ""}    scheduleCanvasRender();
+    scheduleCanvasRender();
   }
   var stripHeadline = document.getElementById('lg-section-headline');
   var stripSubheadline = document.getElementById('lg-section-subheadline');
