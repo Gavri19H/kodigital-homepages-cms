@@ -23,21 +23,26 @@ beforeAll(async () => { stage = await openStage({ runtimeAssets: true }); }, T);
 afterAll(async () => { await stage?.close(); });
 
 function names(w: Win): string[] {
-  const out: string[] = [], got = w.rows.map(r => r.name), group = (n: string) => w.rows.find(r => r.name === n)?.group.toLowerCase();
+  const out: string[] = [], got = w.rows.map(r => r.name);
   const missing = Object.values(NAMES).filter(n => !got.includes(n)), old = Object.keys(NAMES).filter(n => got.includes(n));
   if (missing.length) out.push(`${missing.length} new names are missing: ${missing.join(", ")}`);
   if (old.length) out.push(`${old.length} old names are still there: ${old.join(", ")}`);
   const long = got.filter(n => n.split(" ").length > 3 && !old.includes(n));
   if (long.length) out.push(`more than three words: ${long.join(", ")}`);
-  for (const [g, today, example] of TODAY) {
-    const now = NAMES[today] ?? today, row = w.rows.find(r => r.name === now) ?? w.rows.find(r => r.name === today);
-    if (!row) { if (!NAMES[today]) out.push(`${today} is gone`); continue; }
-    if (group(row.name) !== g.toLowerCase()) out.push(`${row.name} stands in ${row.group}, not in ${g}`);
-    if (example && row.example !== example) out.push(`${row.name}: its example is ${JSON.stringify(row.example)}, not ${JSON.stringify(example)}`);
-  }
   if (!missing.includes("AppLovin click ID") && !missing.includes("AppLovin alternate ID") && got.indexOf("AppLovin click ID") > got.indexOf("AppLovin alternate ID")) out.push("AppLovin alternate ID stands before AppLovin click ID");
   const months = w.rows.find(r => r.name === "Months left");
   if (months?.whole !== "Months left · 3.33") out.push(`Months left reads ${JSON.stringify(months?.whole)}, not "Months left · 3.33"`);
+  return out;
+}
+/** Each value of today's list, under its new name: in its old group, with its old example. */
+function kept(w: Win, list: typeof TODAY): string[] {
+  const out: string[] = [];
+  for (const [g, today, example] of list) {
+    const row = w.rows.find(r => r.name === (NAMES[today] ?? today)) ?? w.rows.find(r => r.name === today);
+    if (!row) { out.push(`${today} is gone`); continue; }
+    if (row.group.toLowerCase() !== g.toLowerCase()) out.push(`${row.name} stands in ${row.group}, not in ${g}`);
+    if (example && row.example !== example) out.push(`${row.name}: its example is ${JSON.stringify(row.example)}, not ${JSON.stringify(example)}`);
+  }
   return out;
 }
 const found = (w: Win, want: string[], groups?: string[]) => [
@@ -69,6 +74,18 @@ describe.each(WIDTHS)("%ipx", width => {
       await q.context().close();
     });
   }, T);
+
+  describe("the list as at 4bd70550a", () => {
+    // Today's groups, names and examples, a part a case. Until they are recorded each part is red and prints what the window holds.
+    const PARTS = 5; let got: Promise<Win> | undefined;
+    const list = () => got ??= (async () => { const p = await openPlan(stage, await walk(stage), width); try { return await openWindow(p); } finally { await p.context().close(); } })();
+    it.each(Array.from({ length: PARTS }, (_, i) => i))("T225.2 row 1 today's names, groups and examples, part %i", part => checked("T225.2 row 1 list", () => undefined, async c => {
+      const w = await list();
+      if (TODAY.length) { const size = Math.ceil(TODAY.length / PARTS); return c.all(kept(w, TODAY.slice(part * size, (part + 1) * size))); }
+      let last = ""; const line = w.rows.map(r => { const g = r.group === last ? "" : `[${r.group}] `; last = r.group; return `${g}${r.name}=${r.example}`; }).join("; ");
+      throw new Error(`not recorded (${line.length}): ${line.slice(part * 820, (part + 1) * 820)}`);
+    }), T);
+  });
 
   it("T225.2 row 2 the search finds a group, a new name, both Facebook clicks, and nothing for zzz", () => {
     let p: Tab | undefined;

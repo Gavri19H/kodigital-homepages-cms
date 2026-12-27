@@ -61,15 +61,18 @@ export const stored = (stage: Stage, section: string) => String((stage.db.prepar
 /* ---------- the way to the window ---------- */
 
 const outline = (p: Tab) => p.locator("[data-outline-row=part]").filter({ visible: true });
-export const plus = (p: Tab) => p.locator("button").filter({ hasText: "{+}", visible: true }).first();
+export const plus = (p: Tab) => p.locator("[data-insp-entry=part-text] button").filter({ hasText: "{+}", visible: true }).first();
 /** Your plan, opened through the funnel, the Text picked in Layers, its tab Content open. */
 export async function openPlan(stage: Stage, w: Walk, width: number, bar?: (p: Tab) => Promise<void>): Promise<Tab> {
   const p = await stage.open(width, HEIGHT[width]);
   p.setDefaultTimeout(10_000);
   await p.goto(editSection(w.plan, w.quote));
   await outline(p).filter({ hasText: "Own words" }).first().waitFor({ timeout: 25_000 });
-  await p.frameLocator("iframe[name=lg-studio-canvas-frame]").getByText("Own words").first().waitFor({ timeout: 20_000 });
-  await until(p, plus(p), () => outline(p).filter({ hasText: "Own words" }).first().click({ timeout: 2_000 }));
+  await phoneShows(p, "Own words");
+  await until(p, plus(p), async () => {
+    await outline(p).filter({ hasText: "Own words" }).first().click({ timeout: 2_000 });
+    if (!await plus(p).isVisible()) await p.locator('[data-insp-tab-btn="Content"]').filter({ visible: true }).first().click({ timeout: 2_000 });
+  });
   if (bar) await bar(p);
   await p.waitForTimeout(400);
   return p;
@@ -93,22 +96,36 @@ export async function pick(p: Tab, name: string): Promise<void> {
 }
 /** What stands in the box Text of the side panel, as a person reads it. */
 export const boxText = (p: Tab) => p.evaluate(`(() => { ${LIB}
-  const plus = [...document.querySelectorAll('button')].find(e => vis(e) && e.textContent.includes('{+}')); let up = plus;
-  while (up && !up.querySelector('textarea, input:not([type=hidden]), [contenteditable]:not([contenteditable=false])')) up = up.parentElement;
-  const f = up && up.querySelector('textarea, input:not([type=hidden]), [contenteditable]:not([contenteditable=false])');
-  return f ? clean(f.value ?? f.innerText) : 'no box'; })()`) as Promise<string>;
-export const canvasText = (p: Tab) => p.frame({ name: "lg-studio-canvas-frame" })!.evaluate("document.body.innerText.replace(/\\s+/g, ' ').trim()") as Promise<string>;
+  const plus = [...document.querySelectorAll('[data-insp-entry=part-text] button')].find(e => vis(e) && e.textContent.includes('{+}')); let up = plus;
+  const boxIn = e => [...e.querySelectorAll('textarea, input:not([type=hidden]), [contenteditable=true]')].find(vis);
+  while (up && !boxIn(up)) up = up.parentElement;
+  const f = up && boxIn(up), chips = [...document.querySelectorAll('[data-insp-entry=part-text] [data-l1-chip]')].filter(vis).map(e => clean(e.innerText));
+  return f ? [clean(f.value ?? f.innerText), ...chips].join(' + ') : 'no box'; })()`) as Promise<string>;
+/** The words in the phone; it loads itself again, so a frame that is just going is asked once more. */
+export async function canvasText(p: Tab): Promise<string> {
+  for (let i = 0; ; i++) try { return await p.frame({ name: "lg-studio-canvas-frame" })!.evaluate("document.body.innerText.replace(/\\s+/g, ' ').trim()") as string; } catch (e) { if (i > 9) throw e; await p.waitForTimeout(200); }
+}
+async function phoneShows(p: Tab, words: string): Promise<void> {
+  let now = "";
+  for (let i = 0; i < 100; i++) { now = await canvasText(p).catch(e => `no phone: ${String(e).slice(0, 80)}`); if (now.includes(words)) return; await p.waitForTimeout(200); }
+  throw new Error(`the phone never showed ${words}; it shows ${JSON.stringify(now.slice(0, 200))}`);
+}
 /** The window over a value that was picked: {+} again, and when that is not "over" it, the value in the box is pressed. */
 export async function openOver(p: Tab, name: string): Promise<Win> {
   await pressPlus(p);
   let w = await seen(p, x => x.rows.length > 0, "the window opened again");
   if (w.preview) return w;
   await close(p);
-  const chip = p.locator("[data-insp-entry=part-text] :is([contenteditable] *, button, [role=button])").filter({ hasText: name, visible: true }).last();
+  const chip = p.locator("[data-insp-entry=part-text] [data-l1-chip]").filter({ hasText: name, visible: true }).first();
   await chip.click(); await p.mouse.move(2, 2); await p.waitForTimeout(500);
   if (!(await read(p)).found) await pressPlus(p);
   w = await seen(p, x => x.rows.length > 0, "the window opened over the value");
-  return w;
+  if (w.preview) return w;
+  // The caret in the value's own mark, where the box keeps its words as plain text.
+  await close(p);
+  await p.evaluate("(() => { const f = [...document.querySelectorAll('[data-insp-entry=part-text] textarea, [data-insp-entry=part-text] input')].find(e => e.checkVisibility() && e.value.includes('{{')); if (!f) return; f.focus(); f.setSelectionRange(f.value.indexOf('{{'), f.value.indexOf('}}') + 2); })()");
+  await pressPlus(p);
+  return seen(p, x => x.rows.length > 0, "the window opened with the value marked");
 }
 
 /* ---------- one reading of the window ---------- */
@@ -152,12 +169,13 @@ const LIB = String.raw`
   const text = W ? pieces(W) : [], ahead = (a, b) => !!(a.compareDocumentPosition(b) & 4);
   const prev = text.find(p => /^preview$/i.test(p.t) && !p.el.closest(PRESS));
   const rowEls = inW.filter(e => e.matches(PRESS) && e !== shut && !(prev && ahead(prev.el, e)) && !e.parentElement.closest(PRESS));
-  const mark = () => { for (const k of ['window', 'close', 'box', 'row', 'own', 'line']) for (const e of document.querySelectorAll('[data-t225-' + k + ']')) e.removeAttribute('data-t225-' + k);
+  const mark = () => { for (const k of ['window', 'close', 'box', 'row', 'own', 'line', 'style']) for (const e of document.querySelectorAll('[data-t225-' + k + ']')) e.removeAttribute('data-t225-' + k);
+    [...document.querySelectorAll('[data-insp-tab-btn="Style"]')].find(vis)?.setAttribute('data-t225-style', '');
     if (!W) return; W.setAttribute('data-t225-window', ''); shut?.setAttribute('data-t225-close', ''); box?.setAttribute('data-t225-box', ''); rowEls.forEach((e, i) => e.setAttribute('data-t225-row', i));
     for (const e of rowEls) if (/^(Motivation|Months left)\b/.test(clean(e.innerText))) e.setAttribute('data-t225-own', ''); };
   const clipOf = (e, stop) => { let right = Infinity, over = false; for (let u = e; u; u = u.parentElement) { const s = getComputedStyle(u); if (s.overflowX !== 'visible') { const r = at(u).right - parseFloat(s.borderRightWidth); right = Math.min(right, r); if (u.scrollWidth > u.clientWidth + 1 && s.overflowX !== 'auto') over = s.textOverflow === 'ellipsis' ? 'dots' : 'cut'; } if (u === stop) break; } return { right, over }; };
   const readRow = (e, group) => { const ps = pieces(e), first = ps[0]; if (!first) return { name: '', example: '', screen: '', group, title: e.title, look: look(e), nameLook: look(e), screenLook: null, screenRight: true, lines: 1, nameWhole: true, cut: false, dots: false, whole: '' };
-    let words = first.t, screen = null; for (const p of ps.slice(1)) { if (screen) continue; if (/^·/.test(p.t) || words.includes(' · ') || /·$/.test(words)) words = clean(words + ' ' + p.t); else screen = p; }
+    let words = first.t, screen = null; for (const p of ps.slice(1)) { if (screen) continue; if (/^(Goal|Walk \d+( \d+)?)$/.test(p.t)) { screen = p; continue; } if (/^·/.test(p.t) || words.includes(' · ') || /·$/.test(words)) words = clean(words + ' ' + p.t); else screen = p; }
     const [name, ...rest] = words.split(' · '), example = rest.join(' · '), clip = clipOf(first.el, e);
     const from = first.node.data.search(/\S/), end = range(first.node, from, Math.min(first.node.data.length, from + name.length)).getBoundingClientRect();
     const last = ps.filter(p => p !== screen).at(-1), lastClip = clipOf(last.el, e), cut = !!lastClip.over || !!clip.over || last.r > lastClip.right + 1 || /…$/.test(words);
@@ -264,7 +282,7 @@ export function lineLook(w: Win, words: string, red = false): string[] {
   return out;
 }
 export function previewLook(w: Win): string[] {
-  if (!w.preview) return ["no block Preview over a value"];
+  if (!w.preview) return [`no block Preview over a value (saw ${JSON.stringify(w.others.map(o => o.t))} and ${w.rows.length} values)`];
   return [...(w.preview.atEnd ? [] : ["Preview doesn't stand at the end"]), ...(w.preview.labels.length ? [] : [`Preview has no label (saw ${JSON.stringify(w.preview.words)})`]),
     ...w.preview.labels.filter(l => !/^preview$/i.test(l.t) || w.preview!.labels.length === 1).flatMap(l => differs(l.look, { size: 10.5, weight: "600" }).map(f => `Preview's label ${l.t}: ${f}`)),
     ...differs(w.preview.list, { ...BOX, list: true }).map(f => `Preview's list: ${f}`), ...w.fonts.map(f => `not in Inter: ${f}`)];
@@ -354,7 +372,7 @@ export function design(screen: string, width: number, open: () => Promise<Screen
     const again = () => broken(s, rule), judged = JUDGED[rule];
     if (judged) await planted(p, c, rule, on + judged[0], ...judged[1], again);
     if (rule === "Layout") await planted(p, c, rule, on + "the window 60 px out of the screen", ...styled("[data-t225-window]", { position: "fixed", left: "-60px", right: "auto", transform: "none" }), again);
-    if (rule === "Side panel") await planted(p, c, rule, on + "the tab Style is missing", ...styled('[data-insp-tab-btn="Style"]', { display: "none" }), again);
+    if (rule === "Side panel") await planted(p, c, rule, on + "the tab Style is missing", ...styled("[data-t225-style]", { display: "none" }), again);
     if (rule === "One place") await planted(p, c, rule, on + "the same line twice", `const e = rowEls[0] ?? text.find(q => q.el !== titles.at(-1) && !shut.contains(q.el) && q.t !== 'Search values').el, n = e.cloneNode(true); n.setAttribute('data-t225-more', ''); e.after(n);`, `document.querySelector('[data-t225-more]')?.remove();`, again);
     if (rule === "Canvas") {
       const words = p.frame({ name: "lg-studio-canvas-frame" })!, old = await again();

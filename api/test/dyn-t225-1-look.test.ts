@@ -32,7 +32,7 @@ describe.each(WIDTHS)("%ipx", width => {
     });
   }, T);
 
-  it("T225.1 row 2 the box, the ring of what has the focus, the line for zzz, and Preview over a value", () => {
+  it("T225.1 row 2 the box, the ring of what has the focus, and the line for zzz", () => {
     let p: Tab | undefined;
     return checked("T225.1 row 2", () => p, async c => {
       p = await openPlan(stage, await walk(stage), width);
@@ -55,14 +55,25 @@ describe.each(WIDTHS)("%ipx", width => {
         c.all(lineLook(await seen(q, w => w.boxValue === "zzz" && !w.rows.length, "no value for zzz"), NONE));
         await planted(q, c, "Look", `T225.1 row 2, ${width}: a second line for zzz`, ...added("[data-t225-box]", "<p>Nothing here</p>"), async () => lineLook(await read(q), NONE));
       });
+      await c.step("the box emptied", async () => { await type(q, ""); await seen(q, w => w.rows.some(r => r.name === "Motivation"), "the whole list again"); });
+      await q.context().close();
+    });
+  }, T);
+
+  it("T225.1 row 2 over a picked value the window ends with Preview", () => {
+    let p: Tab | undefined;
+    return checked("T225.1 row 2 over a value", () => p, async c => {
+      p = await openPlan(stage, await walk(stage), width);
+      const q = p; await openWindow(q);
       await c.step("a value is picked", async () => {
-        await type(q, ""); await seen(q, w => w.rows.some(r => r.name === "Motivation"), "the whole list again");
         await pick(q, "Motivation");
         c.ok("the box Text holds the picked value", /Motivation/.test(await boxText(q)), await boxText(q));
         await pictured(q, c, "panel-value");
       });
       await c.step("the window over the value", async () => {
-        c.all(previewLook(await openOver(q, "Motivation")));
+        const w = await openOver(q, "Motivation");
+        c.all(previewLook(w));
+        if (!w.preview) c.ok("the picked value in the panel", false, await q.evaluate("[...document.querySelectorAll('[data-insp-entry=part-text] [data-l1-chip]')].map(e => e.outerHTML).join().slice(0, 450)"));
         await planted(q, c, "Look", `T225.1 row 2, ${width}: Preview's list on a grey ground`, ...styled("[data-t225-window] select", { "background-color": "#cccccc" }), async () => previewLook(await read(q)));
       });
       await q.context().close();
