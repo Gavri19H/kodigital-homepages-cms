@@ -10,14 +10,11 @@
 //     writes only the changed leaves into that area and saves it with the Connectors tab's own Save (one save path, the
 //     key vault and its guards included). Registered after the checkout widget's projection of the same owner (a
 //     microtask later), which belongs to the Studio's Create account part, not to this page.
-//   - Funnel connections itself is the Connectors tab's list (dynamic/l11/connector-rows.ts); its catalogue form stays hidden.
-//   - owner "site" (read-only rows): Measurement ID per site (the Connectors tab's own table), ad-platform postbacks
-//     (GET /media-platforms); App account › Calls from the connection's event-plan cells.
+//   - Funnel connections itself is the Connectors tab's list (dynamic/l11/connector-rows.ts); its catalogue form is emptied.
+//   - owner "site" (read-only rows): Measurement ID per site (the Connectors tab's own table).
 //   - Test links: Mark / Force a product offer (the Flow tab's offer list) / Start fresh, Make a test link (POST
 //     /dyn/l8/test-link for this funnel, as the Flow tab does, plus Start fresh) and Copy. The Flow tab's own test-link
 //     card is hidden while this panel is shown there (one control per catalogue row).
-import { DYN_MOMENT_LABELS } from "../../../public/leadgen/dynamic/shared/moments";
-import { PRESETS } from "../../../public/leadgen/dynamic/l11/shared/presets";
 import { jsonForScriptTag, L11_AREA_GLOBAL } from "../dynamic/l11/connectors-ui";
 
 // FIX-X4 (B3, C-28): Event plan (same "Connections and events" group) is the Connectors tab's own event-plan grid,
@@ -48,11 +45,6 @@ export const FUNNEL_TOOL_SCREEN_TABS: Readonly<Record<string, string>> = {
 // sits beside that panel, never inside it, because the screen moves the panel itself into the host.
 const BESIDE_TABS = ["builder", "ab"];
 
-const CALL_NAMES: Record<string, string> = {
-  register: "Register", profile: "Save profile", checkout_opened: "Checkout opened", set_password: "Set password",
-};
-const calls = Object.keys(PRESETS.app_account.operations ?? {}).map(op => [op, CALL_NAMES[op] ?? op]);
-
 export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
 (function () {
   var inspector = window.__LG_INSPECTOR__;
@@ -62,8 +54,6 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
   var HOMES = ${jsonForScriptTag({ ...QUOTE_OFFER_SCREEN_TABS, ...FUNNEL_TOOL_SCREEN_TABS })};
   var BESIDE = ${jsonForScriptTag(BESIDE_TABS)};
   var MINE = Object.keys(HOMES);
-  var CALLS = ${jsonForScriptTag(calls)};
-  var MOMENTS = ${jsonForScriptTag(DYN_MOMENT_LABELS)};
   var AREA = ${jsonForScriptTag(L11_AREA_GLOBAL)};
   function clone(value) { return value === undefined ? undefined : JSON.parse(JSON.stringify(value)); }
   function make(tag, attrs, text) {
@@ -186,39 +176,6 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
     return { rows: rows };
   }
   inspector.readonly('ga4_measurement_id', measurementRows);
-  var platforms = null;
-  function platformRows() {
-    if (platforms === null) return { rows: [['Loading…']] };
-    if (!platforms.length) return { rows: [['No postback platforms are set up for the site.']] };
-    return { rows: platforms.map(function (p) {
-      return [p.name || p.platform || p.id, (p.enabled === true || p.enabled === 1 ? 'on' : 'off') + (p.url || p.postback_url ? ' · ' + (p.url || p.postback_url) : '')];
-    }) };
-  }
-  inspector.readonly('media-platforms', platformRows);
-  fetch('/api/admin/leadgen/media-platforms', { credentials: 'same-origin', headers: { Accept: 'application/json' } })
-    .then(function (r) { return r.ok ? r.json() : { media_platforms: [] }; })
-    .then(function (body) { platforms = body.media_platforms || body.items || []; }, function () { platforms = []; })
-    .then(function () { inspector.readonly('media-platforms', platformRows); });
-  // App account › Calls: when each call runs and what it sends, from the connection's event-plan cells.
-  inspector.readonly('app-account-calls', function (record, ctx) {
-    var list = record && record.connectors || [];
-    var picked = list[ctx && ctx.row];
-    var account = picked && picked.kind === 'app_account' ? picked : list.filter(function (c) { return c.kind === 'app_account'; })[0];
-    if (!account) return { rows: [['No App account connection on this funnel.']] };
-    return { rows: CALLS.map(function (call) {
-      var moments = [], names = [];
-      (record.plan || []).forEach(function (row) {
-        row.cells.forEach(function (cell) {
-          if (cell.connector_id !== account.id || cell.op !== call[0]) return;
-          var label = MOMENTS[row.moment] || row.moment;
-          if (moments.indexOf(label) === -1) moments.push(label);
-          (cell.fields || []).forEach(function (f) { if (names.indexOf(f.name) === -1) names.push(f.name); });
-        });
-      });
-      return [call[1], moments.join(', ') || 'not in the event plan', names.join(', ') || '—'];
-    }) };
-  });
-
   // FIX-X8 (Event plan › Grid): "Screen names in reports" = each screen's Name in reports (the Flow settings record,
   // owner quote-area:flow, the same field as Screen settings › Name in reports), in the Connectors tab's screen order;
   // "Question names used as fields" = each question's Analytics label (the funnel's answer variables, /dyn/variables).
@@ -255,8 +212,10 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
     .then(function () { inspector.readonly('question_key', questionRows); });
 
   var style = document.head.appendChild(make('style', { 'data-fo-quote-screens': '' }));
-  style.textContent = '.lg-qpanel[data-fo-hosting="scr-connections"] [data-insp-entry="scr-connections"]{display:none!important}'
-    + '.lg-qpanel[data-fo-hosting="scr-test-links"] [data-l12-flow] [data-l12-part="test-link"]{display:none}';
+  // Funnel connections is the list on its own tab: the screen stays for the switcher, without rows to fill.
+  var listed = document.querySelector('[data-l11-connectors]') && entry('scr-connections');
+  if (listed) listed.textContent = '';
+  style.textContent = '.lg-qpanel[data-fo-hosting="scr-test-links"] [data-l12-flow] [data-l12-part="test-link"]{display:none}';
   // ---- Test links: the Flow tab's inputs (Mark, Force) plus Start fresh, for this funnel ----
   var testLink = null;
   inspector.readonly('test-link.url', function () { return testLink ? testLink.url : undefined; });
@@ -580,6 +539,12 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
     // until then the Board's own screen must not take the place of the one asked for.
     if (requested && !HOMES[requested] && activeTab() !== 'templates' && /[#&]tab=templates(&|$)/.test(window.location.hash || '')) return;
     sync();
+    // Asked for once: a reload keeps the tab the person is on.
+    if (requested && HOMES[requested] && window.history && window.history.replaceState) {
+      var address = new URL(window.location.href);
+      address.searchParams.delete('screen');
+      window.history.replaceState(window.history.state, '', address.pathname + address.search + address.hash);
+    }
   });
 }());
 `;

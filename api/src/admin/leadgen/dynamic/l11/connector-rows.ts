@@ -60,6 +60,8 @@ export const ROWS_LIST = String.raw`
   var keyNames = new Map();
   var checkKeys = false;
   var unconfirmed = false;
+  var lostFields = new Set(); // field Saves without a proven answer
+  var saving; // the page's Save, while it runs
   var offerState;
   function onPlan() {
     var host = panel.closest('[data-fo-hosting]');
@@ -90,6 +92,10 @@ export const ROWS_LIST = String.raw`
         var words = line.querySelector('[data-l11-state]');
         words.textContent = offerState === true ? 'On' : offerState === false ? 'No key' : offerState === 'failed' ? 'Not checked' : '';
         words.classList.toggle('is-on', offerState === true);
+        return;
+      }
+      if (connector.kind === 'facebook' && !connector.facebook.browser && !connector.facebook.server) {
+        line.querySelector('[data-l11-state]').textContent = ''; // it sends nothing
         return;
       }
       var needed = neededKeys(connector);
@@ -498,7 +504,7 @@ export const ROWS_EDIT = String.raw`
     element(parent, 'div', 'l11-wide l11-calls').appendChild(table);
   }
 
-  // The key of the app belongs to a product offer. The offers of this funnel come from the page that also stands alone.
+  // The key of the app belongs to a product offer, the Checkout's own first. The offers of this funnel come from the page that also stands alone.
   function readOffer(product) {
     var quote = document.getElementById('lg-quote-editor');
     var params = new URLSearchParams({ quote_id: panel.getAttribute('data-quote-public-id'), tab: 'App account', panel: '1' });
@@ -561,15 +567,26 @@ export const ROWS_EDIT = String.raw`
   function fieldSave(control, connector, part, key) {
     var row = control.parentNode;
     row.classList.add('l11-keyrow');
-    var lost = false;
+    var mark = connector.id + ' ' + key;
     var submit = button(row, 'Save', function () {
-      var old = savedArea.connectors.find(function (item) { return item.id === connector.id; });
-      var before = old[part][key];
-      var value = control.value.trim();
-      if (!lost && value === (before || '')) { said('Saved.'); return; }
       submit.disabled = true;
       said('');
-      crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(before === undefined ? null : before))).then(function (hash) {
+      (function start() {
+        // The page's Save first: this one builds on what it stored.
+        if (saving) return saving.then(start);
+        var write = send();
+        keyWrites.set(write, connector.id);
+        write.then(function () { keyWrites.delete(write); submit.disabled = false; });
+      }());
+    });
+    function send() {
+      var old = savedArea.connectors.find(function (item) { return item.id === connector.id; });
+      var before = old && old[part][key];
+      var listed = area.connectors.find(function (item) { return item.id === connector.id; });
+      var held = listed && listed[part][key];
+      var value = control.value.trim();
+      if (!lostFields.has(mark) && value === (before || '')) { said('Saved.'); return Promise.resolve(); }
+      return crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(before === undefined ? null : before))).then(function (hash) {
         var body = {};
         body[key] = value || null;
         return saveFetch('/api/admin/leadgen/dyn/r6-p16/quotes/' + encodeURIComponent(panel.getAttribute('data-quote-public-id')) + '/connectors/' + encodeURIComponent(connector.id), {
@@ -578,10 +595,10 @@ export const ROWS_EDIT = String.raw`
         });
       }).then(proven).then(function (reply) {
         if (reply.ok) {
-          lost = false;
-          [area, savedArea].forEach(function (held) {
-            held.connectors.forEach(function (item) { if (item.id === connector.id) put(item); });
-          });
+          lostFields.delete(mark);
+          savedArea.connectors.forEach(function (item) { if (item.id === connector.id) put(item); });
+          // A newer value that went into the list meanwhile stays.
+          area.connectors.forEach(function (item) { if (item.id === connector.id && item[part][key] === held) put(item); });
           put(connector);
           control.dispatchEvent(new CustomEvent('l11-stored', { detail: value }));
           listeners.forEach(function (fn) { fn(area); });
@@ -591,15 +608,30 @@ export const ROWS_EDIT = String.raw`
         if (ended(reply) === 'unsure') throw new Error();
         said(reply.status === 412 ? otherWindow : reply.status === 404 ? 'Check the connection.'
           : reply.status === 400 ? key === 'api_version' ? 'Choose a listed option.' : 'Enter endings like @test.com.' : notSaved);
-      }).catch(function () { lost = true; said(unsure); }).then(function () { submit.disabled = false; });
+      }).catch(function () { lostFields.add(mark); said(unsure); });
       function put(item) {
         if (value) item[part][key] = value;
         else delete item[part][key];
       }
-    });
+    }
     var line = row.appendChild(make('p', { 'data-l11-line': '', role: 'status' }));
     function said(text) { line.textContent = text; line.classList.toggle('is-good', text === 'Saved.'); }
     control.addEventListener('input', function () { said(''); });
+  }
+
+  // As l8/endings.ts shows a stored setting; the exact stored text stays until it is changed.
+  function endingsText(stored) {
+    if (stored === undefined) return stored;
+    if (stored === '@(example|test)\\.com$') return '@example.com, @test.com';
+    return stored.split(',').map(function (entry) {
+      var ending = entry.trim();
+      return /^@.*\$$/.test(ending) ? ending.slice(0, -1).split('\\.').join('.') : ending;
+    }).filter(Boolean).join(', ');
+  }
+  function endingsFit(text) {
+    return !text.trim() || text.split(',').every(function (ending) {
+      return /^@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9]+$/i.test(ending.trim());
+    });
   }
 
   function edit(draft, choice, isNew) {
@@ -633,7 +665,8 @@ export const ROWS_EDIT = String.raw`
         (fb.api_version === listed ? [] : [[fb.api_version, fb.api_version]]).concat([[listed, listed]]));
       var own = element(side, 'div', 'l11-link');
       element(own, 'span', 'form-label', 'Funnel pixel');
-      own.appendChild(make('a', { href: '#tab=builder' }, (pixelIds.join(', ') || 'None') + ' \u203a'));
+      own.appendChild(make('a', { href: '#tab=builder', 'data-goto-tab': 'builder' }, (pixelIds.join(', ') || 'None') + ' \u203a'));
+      own.lastChild.addEventListener('click', function (event) { event.preventDefault(); });
       if (stored) fieldSave(version, draft, 'facebook', 'api_version');
       readers.push(function () { Object.assign(fb, { pixel_ids: pixels(), browser: browser.checked, server: server.checked, api_version: version.value }); });
     }
@@ -708,7 +741,8 @@ export const ROWS_EDIT = String.raw`
       }
       if (amplitude || draft.preset === 'loops') {
         var pattern = web.test_address_pattern;
-        var endings = field(test, 'Test email endings', 'test_address_pattern', 'text', endingLabels.has(pattern) ? endingLabels.get(pattern) : pattern);
+        var endings = field(test, 'Test email endings', 'test_address_pattern', 'text',
+          amplitude ? endingsText(pattern) : endingLabels.has(pattern) ? endingLabels.get(pattern) : pattern);
         var initialEndings = endings.value;
         endings.placeholder = '@test.com, @example.com';
         if (amplitude && stored) {
@@ -719,7 +753,7 @@ export const ROWS_EDIT = String.raw`
             else delete original.web.test_address_pattern;
           });
         }
-        if (unmatchedEndings.has(pattern)) sayAt(endings, 'Enter endings like @test.com.');
+        if (amplitude ? !endingsFit(endings.value) : unmatchedEndings.has(pattern)) sayAt(endings, 'Enter endings like @test.com.');
         readers.push(function () {
           if (endings.value === initialEndings) return;
           if (endings.value.trim()) web.test_address_pattern = endings.value.trim();
@@ -732,9 +766,7 @@ export const ROWS_EDIT = String.raw`
     applyEditor = function () {
       if (discards.has(draft.id) || !keysReady()) return false;
       // As the field's own Save checks it (r6-p16/connector-field.ts).
-      if (amplitude && endings.value !== initialEndings && endings.value.trim() && !endings.value.split(',').every(function (ending) {
-        return /^@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9]+$/i.test(ending.trim());
-      })) {
+      if (amplitude && endings.value !== initialEndings && !endingsFit(endings.value)) {
         sayAt(endings, 'Enter endings like @test.com.');
         if (onPlan()) showStatus(draft.name + ': Enter endings like @test.com.');
         else endings.focus();
@@ -749,11 +781,12 @@ export const ROWS_EDIT = String.raw`
         access.set(Object.assign({}, area, { connectors: connectors, plan: plan }));
       }
       closeDialog(editor);
+      backTo(draft.id);
       return true;
     };
     cancelEditor = function () {
-      if (isNew) discardFresh(draft.id, editor, function () { closeDialog(editor); }, keys.refresh);
-      else closeDialog(editor);
+      if (isNew) discardFresh(draft.id, editor, function () { closeDialog(editor); backTo(draft.id); }, keys.refresh);
+      else { closeDialog(editor); backTo(draft.id); }
     };
     editor.querySelector('[data-l11-remove]').hidden = isNew;
     openDialog(editor);
@@ -818,6 +851,14 @@ export const ROWS_EDIT = String.raw`
     });
   }
 
+  // The keyboard goes on where the closed box stood.
+  function backTo(id) {
+    var line = Array.from(list.children).find(function (item) { return item.getAttribute('data-l11-card') === id; });
+    (line ? line.querySelector('[data-l11-edit]') : find('[data-l11-add]')).focus({ preventScroll: true });
+  }
+  ['input', 'change'].forEach(function (type) {
+    editor.addEventListener(type, function () { if (areaMessage === 'Saved') showStatus(''); });
+  });
   function openLine(id) {
     var connector = area.connectors.find(function (item) { return item.id === id; });
     if (connector) edit(clone(connector), choiceFor(connector), false);
@@ -847,7 +888,7 @@ export const ROWS_EDIT = String.raw`
     if (!removed || discards.has(id)) return;
     confirmStep({
       title: 'Remove \u201c' + removed.name + '\u201d?',
-      body: 'Its event plan entries go too. It stops with the next Save.',
+      body: 'Its event plan entries go with the next Save.',
       confirm: 'Remove', cancel: 'Cancel'
     }).then(function (yes) {
       if (!yes || !area.connectors.some(function (item) { return item.id === id; })) return;
@@ -970,6 +1011,11 @@ export const ROWS_WORDS = String.raw`
   ['invalid_object', 'invalid_list', 'invalid_json', 'invalid_id', 'duplicate_id', 'unknown_setting'].forEach(function (key) {
     refusals[key] = 'Check connection settings.';
   });
+  function lineOf(code, item) {
+    var web = item.web || {};
+    if (code !== 'invalid_url' || !/^https:\/\//i.test(web.url || (item.app_account || {}).base_url || '')) return refusals[code];
+    return item.preset === 'ga4_server' ? 'Enter an address ending in /g/collect.' : 'Check the address.';
+  }
   // The box a refused path stands for, in the open line.
   function boxOf(path) {
     function named(name, index) { return fields.querySelectorAll('[name="' + name + '"]')[index || 0]; }
@@ -994,6 +1040,7 @@ export const ROWS_WORDS = String.raw`
     var at = /^(connectors|plan)\[(\d+)\]/.exec(first.path || '');
     var item = at && (sent[at[1]] || [])[at[2]];
     if (!item) return text;
+    if (text !== notSaved) text = lineOf(first.code, item);
     if (at[1] === 'plan') return 'Event plan, ' + (planMomentLabels[item.moment] || item.moment) + ': ' + (text === notSaved ? 'check its fields.' : text);
     if (onPlan()) return item.name + ': ' + text;
     if (openId !== item.id) {
@@ -1006,7 +1053,7 @@ export const ROWS_WORDS = String.raw`
       if (issue.path.indexOf(at[0] + '.') !== 0) return;
       var control = boxOf(issue.path.slice(at[0].length + 1));
       if (!control || control.getAttribute('aria-invalid') || !refusals[issue.code]) return;
-      sayAt(control, refusals[issue.code]);
+      sayAt(control, lineOf(issue.code, item));
       if (!shown) shown = control;
     });
     if (!shown) editorStatus.textContent = text;
