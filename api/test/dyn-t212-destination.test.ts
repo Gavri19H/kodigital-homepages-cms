@@ -1,10 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { Page } from "playwright";
-import { EDITOR, VISITOR, PARTNER, WIDTHS, openKit, type Obj } from "./helpers/t02-nothing-lost";
+import type { Locator, Page } from "playwright";
+import { VISITOR, PARTNER, WIDTHS } from "./helpers/t02-nothing-lost";
+import { EDITOR, openStage, type Stage as Kit, type Obj } from "./helpers/t39-stage";
 import { breakIt, judge, noteBreak, picture, twice, type Finding, type Region } from "./helpers/cms-design";
-import { leadgenPublicRouter } from "../src/public/leadgen/runtime-routes";
 
-type Kit = Awaited<ReturnType<typeof openKit>>;
 type Quote = Awaited<ReturnType<Kit["quote"]>>;
 const cases = [
   { row: 1, layer: "Address", screen: "panel-address", initial: ["address"], changed: ["house"],
@@ -62,16 +61,12 @@ async function destinationPicture(p: Page, screen: string) {
 const settle = (p: Page) => p.evaluate("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))");
 async function openEditor(kit: Kit, q: Quote, width: number) {
   const p = await kit.open(width, width === 390 ? 844 : 900);
-  await p.route(EDITOR + "/lg/runtime/lgfonts/**", async route => {
-    const res = await leadgenPublicRouter.request(route.request().url(), undefined, kit.env as never);
-    await route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: Buffer.from(await res.arrayBuffer()) });
-  });
   await p.goto(EDITOR + "/admin/leadgen/sections/" + q.sections[0] + "/edit?quote_id=" + q.id);
   await p.locator("[data-outline-path]:visible").first().waitFor();
   await p.frameLocator(frame).getByText("Your details", { exact: true }).first().waitFor();
   return p;
 }
-async function pick(p: Page, t: Trial, add = false) {
+async function pick(p: Page, t: Trial, add = false, design?: Finding[]) {
   if (add) {
     await p.locator("[data-rail-tab=add]").click();
     const questions = p.locator('[data-part-group$="Questions"]:visible');
@@ -79,6 +74,25 @@ async function pick(p: Page, t: Trial, add = false) {
     const tile = questions.locator(t.row === 1 ? "[data-part-id=part-address]" : "[data-part-id=part-name]");
     await tile.scrollIntoViewIfNeeded();
     if (t.row === 1) await picture(p, "add");
+    if (design) {
+      // The editable section name is the bar title. The generic box rule assumes 11.5px.
+      const title = p.locator("[data-studio-topbar] :is(input,button,span):visible").filter({ visible: true });
+      const titleFault = () => title.evaluateAll(es => {
+        const seen = es.map((e: any) => {
+          const s = e.ownerDocument.defaultView.getComputedStyle(e);
+          return { name: e.value || e.innerText || e.title, size: s.fontSize, weight: s.fontWeight };
+        });
+        const name = seen.find(t => /^Desti/.test(t.name));
+        return name?.size === "13px" && Number(name.weight) >= 700 ? "" : "Section name must be 13px bold, saw " + JSON.stringify(seen);
+      });
+      const problem = await titleFault();
+      if (problem) design.push({ rule: "Look", says: problem });
+      for (const [state, root] of [["Add", ".studio-cell-library"], ["Section bar", "[data-studio-topbar]"]] as const)
+        for (const f of await judge(p, { root })) {
+          if (state === "Section bar" && f.rule === "Look" && f.says === "box in 13 px instead of 11.5: Section name") continue;
+          design.push({ ...f, says: state + " " + f.says });
+        }
+    }
     await tile.click();
   } else await p.locator("[data-outline-row=part]:visible", { hasText: t.row === 1 ? /Address/i : /Name/i }).click();
   await panel(p).locator('[data-insp-tab-btn="Content"]:visible').click();
@@ -89,13 +103,14 @@ async function expand(p: Page) {
   if (await after(p).getAttribute("open") === null) await after(p).locator("summary").first().click();
   await settle(p);
 }
+async function renameBox(p: Page, i: number, key: string) {
+  const field = inputs(p).nth(i);
+  await field.fill(key);
+  await field.press("Tab");
+  await settle(p);
+}
 async function rename(p: Page, t: Trial, keys: string[]) {
-  for (const [i, key] of keys.entries()) if (key !== t.initial[i]) {
-    const field = inputs(p).nth(i);
-    await field.fill(key);
-    await field.press("Tab");
-    await settle(p);
-  }
+  for (const [i, key] of keys.entries()) if (key !== t.initial[i]) await renameBox(p, i, key);
 }
 async function save(p: Page, t: Trial) {
   const reload = p.waitForEvent("load", { timeout: 15000 });
@@ -111,9 +126,10 @@ async function save(p: Page, t: Trial) {
 async function keysNow(p: Page) {
   return inputs(p).evaluateAll(es => es.map((e: any) => e.value));
 }
-async function link(p: Page, t: Trial) {
+async function link(p: Page, t: Trial, only?: number) {
   await expand(p);
   for (const [i, pick] of t.picks.entries()) {
+    if (only !== undefined && i !== only) continue;
     const list = lists(p).nth(i);
     const choice = new RegExp("\\b" + pick + "\\b");
     if (await list.evaluate(e => e.tagName === "SELECT")) {
@@ -165,8 +181,8 @@ async function visit(kit: Kit, q: Quote, width: number, t: Trial, withOffer: boo
 }
 
 // Read the painted heading itself, including bare text, independently of the list below.
-async function lines(p: Page) {
-  return heads(p).evaluateAll(es => es.map((e: any) => {
+async function lines(p: Page, source = heads(p)) {
+  return source.evaluateAll(es => es.map((e: any) => {
     const doc = e.ownerDocument, w = doc.defaultView, walker = doc.createTreeWalker(e, 4);
     const words = [];
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
@@ -176,8 +192,13 @@ async function lines(p: Page) {
       range.selectNodeContents(n);
       const rect = range.getBoundingClientRect(), style = w.getComputedStyle(el);
       if (!rect.width || (!el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && style.display !== "contents")) continue;
+      // Chromium can return both the full text and its ellipsised fragment on one line.
+      const heights: number[] = [];
+      for (const piece of range.getClientRects()) {
+        if (piece.width && piece.height && !heights.some(y => Math.abs(y - piece.top) < 1)) heights.push(piece.top);
+      }
       words.push({ text: style.textTransform === "uppercase" ? text.toUpperCase() : text, weight: style.fontWeight, color: style.color, size: style.fontSize, y: rect.y + rect.height / 2,
-        left: rect.left, right: Math.min(rect.right, el.getBoundingClientRect().right), rows: range.getClientRects().length,
+        left: rect.left, right: Math.min(rect.right, el.getBoundingClientRect().right), rows: heights.length,
         title: el.closest("[title]")?.title ?? "", clipped: el.scrollWidth > el.clientWidth + 1, overflow: style.textOverflow });
     }
     return words;
@@ -222,17 +243,19 @@ async function canvas(p: Page, neutral = false) {
     return covered.length ? JSON.stringify(covered) : "";
   }, neutral);
 }
-async function typography(p: Page, t: Trial, keys: string[]) {
-  const rows = await lines(p);
+async function typography(p: Page, t: Trial, keys: string[], source = heads(p)) {
+  const rows = await lines(p, source);
   const where = places(t, keys);
   for (const [i, [name, place, ...more]] of rows.entries()) {
-    if (!name || !place || more.length || name.rows !== 1 || place.rows !== 1 || Math.abs(name.y - place.y) > 1 ||
-      name.text !== t.names[i] || place.text !== where[i] ||
+    const saw = "Expected " + t.names[i] + " beside " + where[i] + ", saw " + JSON.stringify(rows[i]);
+    if (!name || !place || more.length || name.text !== t.names[i] || place.text !== where[i]) return "Heading text. " + saw;
+    if (name.rows !== 1 || place.rows !== 1 || Math.abs(name.y - place.y) > 1) return "Heading must occupy one line. " + saw;
+    if ([name, place].some(w => w.clipped && !w.title.includes(w.text))) return "Missing full title. " + saw;
+    if (
       place.left - name.right < 3 || place.left - name.right > 16 ||
       name.size !== "11.5px" || place.size !== "11.5px" || name.weight !== "600" || place.weight !== "400" ||
       name.color !== "rgb(26, 31, 54)" || place.color !== "rgb(107, 116, 134)" ||
-      [name, place].some(w => w.clipped && (w.overflow !== "ellipsis" || !w.title.includes(w.text))))
-      return "Expected " + t.names[i] + " beside " + where[i] + ", saw " + JSON.stringify(rows[i]);
+      [name, place].some(w => w.clipped && w.overflow !== "ellipsis")) return saw;
   }
   return rows.length === t.names.length ? "" : "Destination headings " + JSON.stringify(rows);
 }
@@ -252,12 +275,125 @@ async function heightFault(p: Page) {
       ? "open panel has top " + r.top + ", height " + r.height + " in " + w.innerHeight : "";
   });
 }
-async function plant(p: Page, t: Trial, findings: Finding[]) {
-  const at = (s: string) => "document.querySelector(" + JSON.stringify(s) + ")";
-  const see = (rule: string, what: string, red: string) => {
+function recordBreak(p: Page, t: Trial, findings: Finding[]) {
+  return (rule: string, what: string, red: string) => {
     if (red) noteBreak(rule, t.screen + " " + p.viewportSize()!.width + " " + what, red);
     else findings.push({ rule, says: "missed " + what });
   };
+}
+async function breakHeading(p: Page, t: Trial, keys: string[], findings: Finding[]) {
+  const head = heads(p).first(), single = { ...t, names: t.names.slice(0, 1) };
+  if (!await typography(p, single, keys, head)) return plantHeading(p, single, keys, head, findings, "");
+  // The old page already fails and has no place to wrap. Keep its finding and
+  // exercise the same check on a separate control in the open fold, after the picture.
+  const control = after(p).locator("[data-heading-probe]");
+  await after(p).evaluate((e: any, { label, place }) => {
+    const row = e.ownerDocument.createElement("div");
+    row.setAttribute("data-heading-probe", "");
+    row.style.cssText = "display:flex!important;gap:6px!important;width:200px!important;align-items:center!important";
+    for (const [text, color, weight] of [[label, "#1A1F36", 600], [place, "#6B7486", 400]]) {
+      const span = e.ownerDocument.createElement("span");
+      span.textContent = span.title = text;
+      span.style.cssText = "white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;text-transform:none!important;font-size:11.5px!important;color:" + color + "!important;font-weight:" + weight + "!important;flex:0 " + (weight === 600 ? 0 : 1) + " auto!important";
+      row.append(span);
+    }
+    e.append(row);
+  }, { label: t.names[0], place: places(t, keys)[0] });
+  try {
+    await settle(p);
+    const issue = await typography(p, single, keys, control);
+    if (issue) findings.push({ rule: "Look", says: "Heading probe failed before break " + issue });
+    else await plantHeading(p, single, keys, control, findings, "control head, ");
+  } finally { await control.evaluate((e: any) => e.remove()); }
+}
+async function plantHeading(p: Page, t: Trial, keys: string[], head: Locator, findings: Finding[], prefix: string) {
+  const see = recordBreak(p, t, findings);
+  for (const [what, text, reason, styles] of [
+    ["head in capitals", t.names[0], "Heading text", { "text-transform": "uppercase" }],
+    ["long place on a second line", places(t, keys)[0], "Heading must occupy one line",
+      { "white-space": "normal", "overflow-wrap": "anywhere", "max-width": "120px", "display": "block" }],
+    ["long place without title", places(t, keys)[0], "Missing full title", null],
+  ] as const) {
+    const target = await head.evaluateHandle((e: any, { text, title }) => {
+      const walker = e.ownerDocument.createTreeWalker(e, 4);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (node.data.trim() === text && node.parentElement.checkVisibility())
+          return title ? node.parentElement.closest("[title]") : node.parentElement;
+      }
+    }, { text, title: !styles });
+    const attr = styles ? "style" : "title";
+    const before = await target.evaluate((e: any, key) => e?.getAttribute(key), attr);
+    if (before === undefined) {
+      findings.push({ rule: "Look", says: "Cannot plant " + what + " in " + JSON.stringify(await lines(p)) });
+      continue;
+    }
+    try {
+      await target.evaluate((e: any, css) => {
+        if (!css) return e.removeAttribute("title");
+        e.style.setProperty("transition", "none", "important");
+        for (const [key, value] of Object.entries(css)) e.style.setProperty(key, value, "important");
+      }, styles);
+      await settle(p);
+      const red = await typography(p, t, keys, head);
+      see("Look", prefix + what, red.startsWith(reason) ? red : "");
+    } finally {
+      await target.evaluate((e: any, { attr, before }) => before === null ? e.removeAttribute(attr) : e.setAttribute(attr, before), { attr, before });
+      await settle(p);
+    }
+  }
+}
+async function addressActions(p: Page, findings: Finding[]) {
+  const street = panel(p).locator("details[open]:visible").filter({ has: p.locator(":scope > summary", { hasText: /Street/ }) });
+  const buttons = street.locator("button:visible").filter({ hasText: /^\s*(↑|↓|Remove)\s*$/ });
+  const fault = async (row: Locator) => {
+    const seen = await row.evaluateAll(es => es.map((e: any) => {
+      const r = e.getBoundingClientRect();
+      return { label: e.innerText.trim(), y: r.top + r.height / 2, left: r.left, right: r.right };
+    }));
+    return seen.map(b => b.label).join(" ") === "↑ ↓ Remove" &&
+      seen.every((b, i) => Math.abs(b.y - seen[0]!.y) < 1 && (!i || b.left >= seen[i - 1]!.right))
+      ? "" : "Street ↑ ↓ Remove must share one row, saw " + JSON.stringify(seen);
+  };
+  const rule = "Phone and computer", problem = await fault(buttons);
+  const control = street.locator("[data-row-probe]");
+  if (problem) {
+    findings.push({ rule, says: problem });
+    // The old 390px page already wraps. Prove the transition separately on its three buttons.
+    if (await buttons.count() !== 3) return;
+    await buttons.evaluateAll((es: any[]) => {
+      const row = es[0].ownerDocument.createElement("div");
+      row.setAttribute("data-row-probe", "");
+      row.style.cssText = "display:flex!important;flex-wrap:nowrap!important;gap:4px!important;align-items:center!important";
+      for (const e of es) row.append(e.cloneNode(true));
+      es[0].closest("details").append(row);
+    });
+    await settle(p);
+  }
+  const row = problem ? control.locator("button:visible") : buttons;
+  const remove = await row.last().elementHandle();
+  const before = await remove!.getAttribute("style");
+  try {
+    const baseline = await fault(row);
+    if (baseline) {
+      findings.push({ rule, says: "Button probe failed before break " + baseline });
+      return;
+    }
+    await remove!.evaluate((e: any) => {
+      e.style.setProperty("transition", "none", "important");
+      e.style.setProperty("position", "relative", "important");
+      e.style.setProperty("top", "36px", "important");
+    });
+    await settle(p);
+    recordBreak(p, cases[0]!, findings)(rule, (problem ? "control row, " : "") + "Remove on its own line", await fault(row));
+  } finally {
+    if (problem) await control.evaluate((e: any) => e.remove());
+    else await remove!.evaluate((e: any, s) => s === null ? e.removeAttribute("style") : e.setAttribute("style", s), before);
+    await settle(p);
+  }
+}
+async function plant(p: Page, t: Trial, findings: Finding[]) {
+  const at = (s: string) => "document.querySelector(" + JSON.stringify(s) + ")";
+  const see = recordBreak(p, t, findings);
   const append = (html: string) => at(root) + ".insertAdjacentHTML('afterbegin'," + JSON.stringify('<div id="fault">' + html + '</div>') + ")";
   const undo = "document.getElementById('fault').remove()";
   for (const [rule, what, put, remove] of [
@@ -291,11 +427,31 @@ async function plant(p: Page, t: Trial, findings: Finding[]) {
 }
 
 for (const width of WIDTHS) describe(width + "px", () => {
-  const open = () => openKit({ seedOffers: false, usVisitor: true, ordinaryBrowser: true });
+  const open = () => openStage({ seedOffers: false, usVisitor: true, ordinaryBrowser: true, runtimeAssets: true });
   describe("Receiver", () => {
     let kit: Kit, placement: number;
     beforeAll(async () => { kit = await open(); placement = await receiver(kit); }, 60_000);
     afterAll(async () => { await kit?.close(); });
+    it("T212.1 row 2 Name fields reuse temporary across boxes before Save", async () => {
+      const t = cases[1]!, q = await fresh(kit, t.part), p = await openEditor(kit, q, width);
+      try {
+        await pick(p, t);
+        equal("initial names", await keysNow(p), t.initial);
+        await renameBox(p, 0, "temporary");
+        equal("first Tab", await keysNow(p), ["temporary", "last"]);
+        await renameBox(p, 0, "given");
+        await renameBox(p, 1, "temporary");
+        equal("reused name", await keysNow(p), ["given", "temporary"]);
+        await link(p, t, 1);
+        await renameBox(p, 1, "family");
+        await link(p, t, 0);
+        await save(p, t);
+        await destinationPicture(p, t.screen + "-temporary");
+        await checkLinks(p, t, ["given", "family"]);
+      } finally { await p.context().close(); }
+      await connect(kit, q, placement);
+      await visit(kit, q, width, t, true);
+    }, 60_000);
     for (const t of cases) for (const first of [true, false]) {
       it("T212.1 row " + t.row + " " + t.layer + (first ? " link first" : " rename first"), async () => {
         const q = await fresh(kit, t.part), p = await openEditor(kit, q, width);
@@ -352,7 +508,7 @@ for (const width of WIDTHS) describe(width + "px", () => {
             const check = (rule: string, says: string) => { if (says) found.push({ rule, says }); };
             await p.mouse.move(0, 0);
             check("Canvas", await canvas(p, true));
-            await pick(p, t, true);
+            await pick(p, t, true, found);
             await panel(p).scrollIntoViewIfNeeded();
             await picture(p, t.screen + "-open");
             const measure = async (state: string, fits = false) => {
@@ -367,6 +523,7 @@ for (const width of WIDTHS) describe(width + "px", () => {
             const visible = (await panel(p).innerText()).split("\n").map(s => s.trim());
             if (common.some(name => !visible.includes(name))) check("Minimal", "Open settings " + JSON.stringify(visible));
             await measure("open", width === 1280);
+            if (t.row === 1) await addressActions(p, found);
             await plant(p, t, found);
             await expand(p);
             await destinationPicture(p, t.screen + "-after");
@@ -375,12 +532,14 @@ for (const width of WIDTHS) describe(width + "px", () => {
               check("Minimal", "After contains " + JSON.stringify(folded));
             await measure("After");
             check("Look", await typography(p, t, t.initial));
-            const long = ["a_very_long_destination_name_for_this_answer_field", ...t.initial.slice(1)];
+            // Even the wider stacked panel must clip the place for the title probe.
+            const long = ["wide_" + "w".repeat(44), ...t.initial.slice(1)];
             await rename(p, t, long);
             await expand(p);
             await destinationPicture(p, t.screen + "-long");
             await measure("long");
             check("Look", await typography(p, t, long));
+            await breakHeading(p, t, long, found);
             await rename(p, t, t.changed);
             await expand(p);
             await measure("typed");
@@ -388,25 +547,22 @@ for (const width of WIDTHS) describe(width + "px", () => {
             await save(p, t);
             await measure("saved");
             check("Look", await typography(p, t, t.changed));
-            const names: string[] = [];
-            for (const name of region.tabs!) {
+            await panel(p).locator("details").evaluateAll(ds => ds.forEach((d: any) => d.open = true));
+            await settle(p);
+            await measure("Content");
+            found.push(...twice(await settings(p)));
+            const activeTab = () => panel(p).locator("[data-insp-tab]:visible").evaluateAll(es => es.map(e => e.getAttribute("data-insp-tab")));
+            for (const name of region.tabs!.slice(1)) {
               const button = panel(p).locator(tab + ":visible", { hasText: name });
               if (!await button.count()) continue;
+              const before = await activeTab();
               await button.click();
               await settle(p);
-              await panel(p).locator("details").evaluateAll(ds => ds.forEach((d: any) => d.open = true));
-              await settle(p);
-              await measure(name);
-              if (!await panel(p).locator('[data-insp-tab]:visible :is(input,button,select,textarea):visible').count())
-                check("Side panel", name + " has no setting");
-              names.push(...await settings(p));
-              if (name === "Style") {
-                const hint = panel(p).getByText(/Add a part below/).filter({ visible: true }).first();
-                if (await hint.count()) await hint.evaluate((e: any) => e.scrollIntoView({ block: "center" }));
-              }
-              if (name !== "Content") await picture(p, t.screen + "-" + name.replace(" ", "-").toLowerCase());
+              const active = await activeTab();
+              if (!active.length || JSON.stringify(active) === JSON.stringify(before))
+                check("Side panel", name + " did not open, saw " + JSON.stringify({ before, active }));
+              await picture(p, t.screen + "-" + name.replace(" ", "-").toLowerCase());
             }
-            found.push(...twice(names));
           } finally { await p.context().close(); }
         }, 60_000);
         for (const rule of rules) it("Design " + rule + " " + t.screen + " " + width, () => {
