@@ -5,7 +5,8 @@ import type { ConnectorsArea } from "../../src/public/leadgen/dynamic/l11/shared
 import { API, EDITOR, openStage, type Tab } from "./t39-stage";
 import { openPlace } from "./quote-tabs";
 import { bounds, check, dots, event, frame, grid, nameBox, plan, save, settings, shown, words } from "./t216";
-import { button, read as readPage, same, shoot, showGrid, standing, there, visible, type Shot, type Which } from "./dyn-t142-page";
+import { appeared, button, news, read as readPage, same, shoot, showGrid, standing, store, there, visible, type Shot, type Which, type World } from "./dyn-t142-page";
+import { noteBreak, type Finding } from "./cms-design";
 
 export { bounds, button, check, dots, event, frame, grid, nameBox, plan, readPage, same, save, settings, shoot, showGrid, shown, standing, there, words, type Shot, type Which };
 export const OTHER = "Changed in another window. Copy your change, reload, then save again.";
@@ -43,7 +44,7 @@ async function good(p: Page) {
 export async function connections(p: Page) {
   const tab = shown(p, '[data-insp-screen="scr-event-plan"]');
   for (let n = 0; n < 5 && !await tab.count(); n++) { await openPlace(p, "dyn-connectors"); await tab.waitFor({ timeout: 800 }).catch(() => {}); }
-  if (!await shown(p, "[data-l11-add]").count()) await button(p, /^\s*Connections\s*$/).first().click();
+  if (!await shown(p, "[data-l11-add]").count()) await button(p, /^\s*(Funnel )?connections\s*$/i).first().click();
   await there("+ Connection", shown(p, "[data-l11-add]"));
   await settled(p);
 }
@@ -161,3 +162,185 @@ export async function inSpring(width: number, body: (s: Spring) => Promise<void>
   const s = await spring(width);
   try { await body(s); } finally { await s.close(); }
 }
+
+/* ---------- a press, and what the page says after it ---------- */
+
+export type Reading = Awaited<ReturnType<typeof readPage>>;
+/** Presses this Save once; ends when its PUT is answered and the page is at rest. `line` is what is waited for (at most 4 s). */
+export const press = (w: Win, which: Which, line: string) => store(w as unknown as World, which, undefined, line);
+/** What the page and every scrolling box around the two Saves stand scrolled by: [] = nothing. */
+export async function scrolled(p: Page): Promise<unknown[]> {
+  const boxes: unknown[] = [];
+  for (const at of [save(p), settings(p)]) boxes.push(...await at.evaluateAll(es => es.flatMap((e: any) => {
+    const out = []; for (let x = e.parentElement; x; x = x.parentElement) if (x.scrollTop || x.scrollLeft) out.push(x.tagName + "." + x.className + " " + x.scrollLeft + "," + x.scrollTop); return out; })));
+  const at = await p.evaluate("[scrollX, scrollY]") as number[];
+  return at.some(Boolean) ? [at, ...boxes] : boxes;
+}
+const savedWords = (all: readonly string[]) => all.filter(t => /\bsaved\b/i.test(t.replace(/\b(not saved|unsaved changes)\b/gi, "")));
+/** After a refusal: OTHER once in the whole page, at the pressed button, alone; it and both Saves whole in the window; the change and the dot stay. */
+export async function refused(p: Page, which: Which, before: Reading, kept = "Rose"): Promise<Finding[]> {
+  const out: Finding[] = [], say = (rule: string, why: string, seen: unknown) => out.push({ rule, says: why + " " + JSON.stringify(seen) }), phone = p.viewportSize()!.width < 900;
+  const r = await readPage(p, which, OTHER);
+  const said = news(before.texts, r.texts).filter(t => !/^Unsaved changes\.?$/.test(t) && t !== which && t !== "Save");
+  if (JSON.stringify(said) !== JSON.stringify([OTHER])) say("Words", "the page must say one new thing, the line, and says", said);
+  if (r.saved.length) say("Words", '"Saved" stands on the page', r.saved);
+  if (r.texts.filter(t => t.includes(OTHER)).length !== 1 || r.lines.length !== 1) say("One place", "the line must stand once in the whole page", r.lines.map(l => [l.where, l.drawn, l.box]));
+  const scroll = await scrolled(p);
+  if (scroll.length) say("Phone and computer", "the page stands scrolled", scroll);
+  for (const [name, at] of [["Save", save(p)], ["Save settings", settings(p)]] as const) {
+    const seen = await bounds(at);
+    if (seen.length !== 1 || !seen[0]!.whole) say("Phone and computer", name + " isn't whole in the window", seen.map(b => [b.x, b.y, b.right, b.bottom, b.blocked]));
+  }
+  if (await dots(p).count() !== 1) say("Controls", "the orange dot must show", await dots(p).count());
+  if (kept && await grid(p).count() && await event(p, kept).count() !== 1) say("Controls", kept + " must stand in the table", await grid(p).innerText());
+  const l = r.lines.find(x => x.drawn && x.nearest === "pressed") ?? r.lines.find(x => x.drawn);
+  if (!l || !r.save) { say("Minimal", "no line at " + which, { lines: r.lines.length, save: r.save }); return out; }
+  const s = r.save, at = { line: l.box, save: s, dx: l.dx, dy: l.dy, rows: l.rows }, clear = (n: number) => n >= 2.99 && n <= 16.01;
+  const beside = l.dy === 0 && clear(l.dx) && (phone || l.box.r <= s.l), below = l.box.t >= s.b && clear(l.dy) && l.dx <= 16.01, above = phone && l.box.b <= s.t && clear(l.dy) && l.dx <= 16.01;
+  if (!beside && !below && !above || l.nearest !== "pressed") say("Minimal", "the line must stand 3 to 16 px " + (phone ? "beside, above or below " : "left of or below ") + which, { ...at, nearest: l.nearest });
+  if (!l.inWindow || l.coveredBy.length) say("Phone and computer", "the line isn't whole in the window", { ...at, coveredBy: l.coveredBy });
+  if (l.rows > (phone ? 2 : 1)) say("Phone and computer", "the line has too many rows", at);
+  if (l.near.length) say("Phone and computer", "less than 3 px from the line stand", { near: l.near, ...at });
+  if (l.colour !== "rgb(192, 57, 43)" || Math.abs(parseFloat(l.size) - 11.5) > 0.05 || l.weight !== "600" || !/^["']?Inter\b/.test(l.family)) say("Look", "the line must be Inter #C0392B 11.5px/600", [l.family, l.colour, l.size, l.weight]);
+  if (l.ground.some(g => !/^rgba\(\d+, \d+, \d+, 0\)$|^rgb\(255, 255, 255\)$/.test(g))) say("Look", "the line must have no ground", l.ground);
+  return out;
+}
+/** After a good Save: its word alone at the pressed button, OTHER nowhere, not for a moment either. */
+export async function receipt(p: Page, which: Which): Promise<string[]> {
+  const word = receiptOf(which), r = await readPage(p, which, word), out: string[] = [], l = r.lines.find(x => x.drawn);
+  if (JSON.stringify(r.saved) !== JSON.stringify([word])) out.push(`"${word}" must stand once: ` + JSON.stringify(r.saved));
+  if (!l || !l.inWindow || l.coveredBy.length || l.dy > 16.01) out.push(`"${word}" must stand whole at ${which}: ` + JSON.stringify({ lines: r.lines, save: r.save }));
+  const said = [...r.texts, ...r.spoken, ...await appeared(p)].filter(t => t.includes(OTHER));
+  if (said.length) out.push("the line of another window stood there: " + JSON.stringify(said));
+  if (await dots(p).count()) out.push("the orange dot still shows");
+  return out;
+}
+export const flashed = async (p: Page) => savedWords(await appeared(p));
+/** The events a person sees in the table, of all the names this batch uses. */
+export async function table(p: Page): Promise<string[]> {
+  const out: string[] = [];
+  for (const name of ["Start", "Begin", "Next", "Red", "Rose", "Blue"]) for (let n = await event(p, name).count(); n > 0; n--) out.push(name);
+  return out;
+}
+/** The same names in the same order, so that two lists can be compared. */
+export const inOrder = (events: readonly string[]) => ["Start", "Begin", "Next", "Red", "Rose", "Blue"].flatMap(n => events.filter(e => e === n)).concat(events.filter(e => !/^(Start|Begin|Next|Red|Rose|Blue)$/.test(e)));
+
+/* ---------- a bar of choices ---------- */
+
+export interface Choice { text: string; ink: string; ground: string; size: string; weight: string; font: string; pressed: boolean; off: boolean; box: number[] }
+/** The bar that holds this choice, as it is painted with the pointer away from it; [] = no such bar. */
+export async function bar(area: Page | Locator, choice: RegExp): Promise<Choice[]> {
+  const p = "goto" in area ? area : area.page(), one = button(area, choice);
+  if (!await one.count()) return [];
+  await p.mouse.move(2, 2);
+  await frame(p);
+  return one.first().evaluate((e: any) => {
+    const w = globalThis as any, d = w.document;
+    for (const a of d.getAnimations()) if (a instanceof w.CSSTransition) a.finish();
+    const all = (x: any) => [...x.querySelectorAll("button, [role=radio], [role=button]")].filter((b: any) => b.checkVisibility() && b.getBoundingClientRect().width > 1);
+    let group = e.parentElement; while (group.parentElement && all(group).length < 2) group = group.parentElement;
+    return all(group).map((b: any) => {
+      let leaf = b; while (![...leaf.childNodes].some((n: any) => n.nodeType === 3 && n.data.trim()) && leaf.firstElementChild) leaf = leaf.firstElementChild;
+      let under = leaf; while (under.parentElement && /, 0\)$|^transparent$/.test(w.getComputedStyle(under).backgroundColor)) under = under.parentElement;
+      const s = w.getComputedStyle(leaf), r = b.getBoundingClientRect();
+      return { text: b.innerText.trim(), ink: s.color, ground: w.getComputedStyle(under).backgroundColor, size: s.fontSize, weight: s.fontWeight, font: s.fontFamily.split(",")[0],
+        pressed: b.getAttribute("aria-pressed") === "true" || b.getAttribute("aria-checked") === "true", off: b.disabled === true, box: [r.left, r.top, r.width, r.height].map(n => Math.round(n * 10) / 10) };
+    });
+  });
+}
+const NAVY = "rgb(27, 58, 92)", WHITE = "rgb(255, 255, 255)", MUTED = "rgb(107, 116, 134)";
+/** The choice a person takes for the picked one: marked as pressed, else the one on navy. */
+export const pickedOf = (all: readonly Choice[]) => (all.find(c => c.pressed) ?? all.find(c => c.ground === NAVY))?.text ?? null;
+/** Picked white on navy, all others muted on white, 10.5 px 600 in Inter. */
+export function barFaults(name: string, all: readonly Choice[], picked: string | null): string[] {
+  if (all.length < 2) return [`${name} is no bar: ${JSON.stringify(all)}`];
+  const out: string[] = [], state = pickedOf(all);
+  if (state !== picked) out.push(`${name}: picked is ${state}, not ${picked}`);
+  for (const c of all) {
+    const want = c.text === picked ? [WHITE, NAVY] : [MUTED, WHITE];
+    if (c.ink !== want[0] || c.ground !== want[1]) out.push(`${name}, ${c.text}: ${c.ink} on ${c.ground}, not ${want.join(" on ")}`);
+    if (c.size !== "10.5px" || c.weight !== "600" || !/^["']?Inter["']?$/.test(c.font)) out.push(`${name}, ${c.text}: ${c.font} ${c.size}/${c.weight}, not Inter 10.5px/600`);
+  }
+  return out;
+}
+/** The choices keep their places. */
+export function moved(name: string, before: readonly Choice[], after: readonly Choice[]): string[] {
+  const at = (all: readonly Choice[]) => JSON.stringify(all.map(c => [c.text, ...c.box]));
+  const far = before.length !== after.length || before.some((c, i) => c.text !== after[i]!.text || c.box.some((n, k) => Math.abs(n - after[i]!.box[k]!) > 0.5));
+  return far ? [`${name}: the choices moved from ${at(before)} to ${at(after)}`] : [];
+}
+/** Presses a choice and waits until the bar shows it as picked (at most 4 s); then the bar as it stands. */
+export async function pick(area: Page | Locator, choice: RegExp): Promise<Choice[]> {
+  await (await there("Choice " + choice, button(area, choice))).click();
+  let all = await bar(area, choice);
+  for (let i = 0; i < 40 && !choice.test(pickedOf(all) ?? ""); i++) { await frame("goto" in area ? area : area.page()); await new Promise(r => setTimeout(r, 100)); all = await bar(area, choice); }
+  return all;
+}
+/** Start open with one new field. */
+export async function openStart(p: Page): Promise<Locator> {
+  await (await there("Event Start", event(p, "Start"))).click();
+  const cell = await there("The open event", cellOf(p));
+  await (await there("+ Add field", button(cell, /^\s*\+?\s*Add field\s*$/i))).click();
+  await there("The field's name", shown(cell, "[name=field_name]").or(cell.getByRole("textbox", { name: /^Field$/i })).filter({ visible: true }));
+  await settled(p);
+  return cell;
+}
+
+/* ---------- faults put in on purpose ---------- */
+
+export type Plant = { rule: string; what: string; at: Locator; css?: Record<string, string>; after?: string; text?: string; scroll?: number };
+/** Puts each fault into the page as it stands and asks the same measurement again: it must say something new under that rule. Gives back what went unnoticed. */
+export async function prove(p: Page, key: string, plants: Plant[], measure: () => Promise<Finding[]>): Promise<Finding[]> {
+  const missed: Finding[] = [], old = (await measure()).map(f => f.rule + f.says);
+  for (const plant of plants) {
+    let red: Finding | undefined;
+    for (let i = 0; i < 3 && !red; i++) {
+      const e = await plant.at.first().elementHandle({ timeout: 3000 }).catch(() => null);
+      if (!e) break;
+      const was = await e.evaluate((x: any) => ({ style: x.getAttribute("style"), html: x.innerHTML })), { css, after, text, scroll } = plant;
+      await e.evaluate((x: any, o: any) => {
+        x.style.setProperty("transition", "none", "important");
+        for (const [name, value] of Object.entries(o.css ?? {})) x.style.setProperty(name, value, "important");
+        if (o.after) x.insertAdjacentHTML("afterend", o.after);
+        if (o.text !== undefined) x.textContent = o.text;
+        if (o.scroll) { const d = x.ownerDocument; d.body.insertAdjacentHTML("beforeend", '<div data-t217-fault style="height:4000px"></div>'); (globalThis as any).scrollTo(0, o.scroll); }
+      }, { css, after, text, scroll });
+      await frame(p);
+      red = (await measure()).find(f => f.rule === plant.rule && !old.includes(f.rule + f.says));
+      await e.evaluate((x: any, o: any) => {
+        const d = x.ownerDocument; d.querySelectorAll("[data-t217-fault]").forEach((n: any) => n.remove());
+        if (o.scroll) (globalThis as any).scrollTo(0, 0);
+        if (o.changed) x.innerHTML = o.html;
+        if (o.style === null) x.removeAttribute("style"); else x.setAttribute("style", o.style);
+      }, { ...was, scroll, changed: text !== undefined });
+      await frame(p);
+    }
+    if (red) noteBreak(plant.rule, `${key}: ${plant.what}`, red.says.slice(0, 600)); else missed.push({ rule: plant.rule, says: `${key} didn't notice: ${plant.what}` });
+  }
+  return missed;
+}
+/** The faults for a refusal that stands at this Save. */
+export const linePlants = (p: Page, which: Which): Plant[] => {
+  const line = words(p, OTHER), pressed = which === "Save" ? save(p) : settings(p), copy = `<span data-t217-fault>${OTHER}</span>`;
+  return [
+    { rule: "One place", what: "the line a second time in the top bar", at: shown(p, ".lg-editor-head > *"), after: copy },
+    { rule: "Words", what: "Saved beside the pressed button", at: pressed, after: "<span data-t217-fault>Saved</span>" },
+    { rule: "Look", what: "the line in ink", at: line, css: { color: "#1a1f36" } },
+    { rule: "Look", what: "the line on #FBF1DC", at: line, css: { "background-color": "#fbf1dc" } },
+    { rule: "Minimal", what: "the line 60 px away from its button", at: line, css: { display: "inline-block", translate: "-60px -60px" } },
+    { rule: "Phone and computer", what: "the line over the edge of the window", at: line, css: { display: "inline-block", translate: "1000px 0" } },
+    { rule: "Phone and computer", what: "Save under the edge", at: save(p), css: { translate: "0 1000px" } },
+    { rule: "Phone and computer", what: "Save settings over the edge", at: settings(p), css: { translate: "1000px 0" } },
+    { rule: "Phone and computer", what: "the page scrolled by 40 px", at: pressed, scroll: 40 },
+    { rule: "Controls", what: "no orange dot", at: dots(p), css: { display: "none" } },
+  ];
+};
+/** The faults for a bar: `picked` and `other` are two of its choices. */
+export const barPlants = (picked: Locator, other: Locator): Plant[] => [
+  { rule: "Look", what: "the picked choice in ink", at: picked, css: { color: "#1a1f36" } },
+  { rule: "Look", what: "the picked choice on light blue", at: picked, css: { "background-color": "#eaf0f6" } },
+  { rule: "Look", what: "another choice in link blue", at: other, css: { color: "#2a5d94" } },
+  { rule: "Look", what: "another choice on grey", at: other, css: { "background-color": "#edf0f5" } },
+  { rule: "Look", what: "another choice in 12 px", at: other, css: { "font-size": "12px" } },
+  { rule: "Look", what: "another choice at 400", at: other, css: { "font-weight": "400" } },
+];
