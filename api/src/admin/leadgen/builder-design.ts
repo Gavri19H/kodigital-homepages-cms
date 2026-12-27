@@ -1524,7 +1524,8 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
   & [data-l11-cell-body] :is(input,select,button,summary){scroll-margin-block:52px}
   & .plan-switches{max-height:168px;overflow:auto}
   /* T145: the Copy plan window. Matches and table scroll, title and buttons stay. */
-  & [data-insp-control]:has(>* .plan-copy){display:contents}
+  & [data-insp-control]:has(>* .plan-copy[open]){display:contents}
+  & [data-insp-control]:has(>* .plan-copy[open])>.form-label{display:none}
   & .plan-copy{box-sizing:border-box;width:min(640px,calc(100vw - 32px));max-width:none;max-height:90dvh;margin:auto;padding:16px;overflow:hidden;border:1px solid #D6DDE8;border-radius:9px;background:white;color:var(--a-ink);font:400 11.5px/1.45 var(--a-font)}
   & .plan-copy[open]{display:flex;flex-direction:column}
   & .plan-copy>*{flex:none}

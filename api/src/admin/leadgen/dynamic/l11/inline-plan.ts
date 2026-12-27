@@ -82,8 +82,6 @@ export const INLINE_PLAN = String.raw`
     card.appendChild(answerWarning);
     card.appendChild(wrapper);
     var copyRow = copyDialog.closest('[data-insp-control]');
-    var copyLabel = copyRow && copyRow.querySelector(':scope > .form-label');
-    if (copyLabel) copyLabel.hidden = true;
     card.appendChild(copyRow || copyDialog);
     remove(dialog);
     dialog = inline;
