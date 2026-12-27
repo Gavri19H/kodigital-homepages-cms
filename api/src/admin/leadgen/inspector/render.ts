@@ -796,6 +796,11 @@ export function shownTabs(entry: CatalogueEntry): readonly { label: string; cont
   const of = (tab: string) => entry.controls.filter(control =>
     control.tab === tab && control.id !== "scr-connections/web-address/add-a-connection");
   if (entry.kind === "part") return partTabs(entry, of);
+  // Launch: each site's row holds its own settings, so there is no "Per site".
+  if (entry.id === "fn-publish") {
+    return entry.tabs.filter(tab => tab !== "Per site").map(tab => ({ label: tab,
+      controls: of(tab).filter(control => !["address", "visitors-open"].includes(lastPart(control))) }));
+  }
   if (entry.id !== "section-settings") return entry.tabs.map(tab => ({ label: tab, controls: of(tab) }));
   const timing = of("Order and timing"), key = lastPart;
   const moveOn = ["when-to-move-on", "move-on-after", "button-fills-while-it-waits-a-tap-skips-the-wait", "when-the-visual-finishes"];

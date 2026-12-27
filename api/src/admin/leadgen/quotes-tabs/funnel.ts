@@ -1193,6 +1193,9 @@ function quoteEditorScript(publish: boolean, inspectorHost = false): string {
     var node = null;
     try { node = sel ? document.querySelector(sel) : null; } catch (eSel) { node = null; }
     if (!node) { return false; }${inspectorHost ? `
+    // The check's findings stand under Activation's Status.
+    var statusTab = sel === '#lg-preflight-panel' && document.querySelector('[data-insp-entry="fn-publish"] [data-insp-tab-btn="Status"]');
+    if (statusTab) { statusTab.click(); }
     // The board is being drawn again: show the control there too, once it stands.
     if (tab === 'builder' && window.__lgBoardRenewal) { window.__lgBoardRenewed = function () { revealPublishFixTarget(tab, sel); }; }` : ""}
     if (node.scrollIntoView) { node.scrollIntoView({ block: 'center', inline: 'nearest' }); }
@@ -5175,7 +5178,7 @@ ${inspectorHost ? `    if (el.hasAttribute('data-footer-social-add')) { addSocia
   // never do. Falls back to the id only if a row somehow carries no label at
   // all (defensive; activation.ts always renders one).
   function siteRowName(row) {
-    var label = row.querySelector('.lg-check');
+    var label = row.querySelector('${inspectorHost ? "[data-site-name]" : ".lg-check"}');
     return label ? String(label.textContent || '').replace(/\\s+/g, ' ').trim() : '';
   }
   var siteOverrides = lgData.site_overrides || Object.create(null);
@@ -5209,7 +5212,10 @@ ${inspectorHost ? `    if (el.hasAttribute('data-footer-social-add')) { addSocia
   }
   var activationList = byId('lg-activation-list');
   if (activationList) {
-    if (lgData.site_overrides) {
+    ${inspectorHost ? `// 'Saved' stands until something is typed.
+    activationList.addEventListener('input', function (event) {
+      event.target.closest('[data-site-id]').querySelector('[data-site-saved]').textContent = '';
+    });` : `if (lgData.site_overrides) {
       var siteRows = activationList.querySelectorAll('[data-site-id]');
       for (var siteIndex = 0; siteIndex < siteRows.length; siteIndex++) { addSiteAnalyticsField(siteRows[siteIndex], siteIndex); }
       if (siteRows.length) {
@@ -5219,7 +5225,7 @@ ${inspectorHost ? `    if (el.hasAttribute('data-footer-social-add')) { addSocia
         analyticsHelp.textContent = 'This is the one home of the funnel’s Google Analytics ID. Funnel connections › Google shows it read-only.';
         activationList.appendChild(analyticsHelp);
       }
-    }
+    }`}
     ${publish ? "initPublishControls();\n    " : ""}activationList.addEventListener('click', function (ev) {
       var el = ev.target;
       if (!el || !el.getAttribute) { return; }
@@ -5296,7 +5302,9 @@ ${inspectorHost ? `    if (el.hasAttribute('data-footer-social-add')) { addSocia
               if (analytics.value === draft) { analytics.value = nextId; }
               analytics.setAttribute('value', nextId);
             }
-            ${publish ? "acceptSiteActivation(siteId, res.body, idChanged, payload.settings_overrides);\n            " : ""}showMsg('lg-quote-ok', 'Activation saved for ' + siteName);
+            ${publish ? "acceptSiteActivation(siteId, res.body, idChanged, payload.settings_overrides);\n            " : ""}${publish && inspectorHost ? `if (site.toggle.checked === payload.enabled && (site.address.value || null) === payload.slug && !siteAnalyticsEdited(analytics)) {
+              site.row.querySelector('[data-site-saved]').textContent = 'Saved';
+            }` : `showMsg('lg-quote-ok', 'Activation saved for ' + siteName);`}
             // 05 5.2: the activation PUT recomputes the verdict — keep the
             // preflight panel + badge in sync with the authoritative state.
             if (res.body && res.body.activation_preflight) { renderPreflight(res.body.activation_preflight); }
@@ -8421,7 +8429,7 @@ const publishControlsScript = (inspectorHost: boolean): string => String.raw`
     } else {
       activate('activation');
     }
-    control.focus();
+${inspectorHost ? "    var siteRow = control.closest('details[data-site-id]');\n    if (siteRow) siteRow.open = true;\n" : ""}    control.focus();
   }
 
   function openPublishCheck() {
@@ -8470,7 +8478,11 @@ const publishControlsScript = (inspectorHost: boolean): string => String.raw`
     site.slug = saved.slug || '';
     site.link.setAttribute('href', saved.preview_url);
     site.link.textContent = saved.preview_url;
-    Array.prototype.forEach.call(root.querySelectorAll('[data-site-select] option'), function (option) {
+${inspectorHost ? `    var state = site.row.querySelector('[data-site-state]');
+    state.setAttribute('data-site-state', saved.enabled ? 'on' : 'off');
+    state.textContent = saved.enabled ? 'On' : 'Off';
+    site.row.querySelector('[data-site-saved]').textContent = '';
+` : ""}    Array.prototype.forEach.call(root.querySelectorAll('[data-site-select] option'), function (option) {
       if (option.value !== id) return;
       var badge = saved.enabled ? 'Active' : 'Activation off';
       option.setAttribute('data-badge', badge);
@@ -8710,7 +8722,13 @@ ${inspectorHost ? `              // What stands here was read just now. A site r
       if (!pendingPublish) return;
       var review = pendingPublish;
       closePublishReview();
-      revealPublishControl(review.site.save);
+${inspectorHost ? `      // The sites come back under the pointer: the second click of a double click presses nothing there.
+      var pressed = Date.now();
+      document.addEventListener('click', function second(event) {
+        if (event.detail > 1 && Date.now() - pressed < 700) { event.preventDefault(); event.stopPropagation(); }
+        if (event.detail !== 1 || Date.now() - pressed >= 700) document.removeEventListener('click', second, true);
+      }, true);
+` : ""}      revealPublishControl(review.site.save);
       review.confirm();
     });
     byId('lg-publish-status').addEventListener('click', function (event) {

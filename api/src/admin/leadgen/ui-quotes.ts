@@ -1123,7 +1123,7 @@ function quoteEditorHtml(
   ) : "")}
   ${renderThemesTabPanel(selectedIsControl, sites, inspectorV2)}
   ${renderAbPanel(structure, selected, inspectorV2)}
-  ${renderActivationPanel(activation, hasPublishControls ? publishControls(q.status, activation, originalOverrides) : "")}${renderSiteBranding(activation)}
+  ${renderActivationPanel(activation, hasPublishControls ? publishControls(q.status, activation, originalOverrides) : "", inspectorV2)}${inspectorV2 ? "" : renderSiteBranding(activation)}
   ${renderAnalyticsPanel()}${dynamicTabs.panels}
   ${renderMediaPickerModal(aiImageAvailable)}
   <script type="application/json" id="lg-quote-data">${quoteDataBlob(structure, selected, funnelPublicId, frame, theme, templates, sites, activation, inspectorV2)}</script>
