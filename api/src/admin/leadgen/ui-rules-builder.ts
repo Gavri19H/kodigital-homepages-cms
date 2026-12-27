@@ -4492,7 +4492,7 @@ ${allowFallback ? `  // ---- a rule changed in another window ------------------
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
       .then(function (res) {
         if (!res.ok) { refuse(fieldsErrorText(res.body)); return; }
-        if (win === mine) { closeModal(); }
+        closeModal();
         refetchRules();
       }, function () { refuse('Network error saving the rule.'); });
   }
