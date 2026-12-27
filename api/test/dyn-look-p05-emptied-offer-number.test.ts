@@ -241,7 +241,8 @@ describe.skipIf(!hasSqlite)("an emptied number box of a lead offer or a traffic 
     await page.route("**" + to + "*", no);
     try {
       await save.click();
-      await expect.poll(() => said.innerText().catch(() => "")).toBe("Could not save: Not like this.");
+      await expect.poll(() => said.innerText().catch(() => "")).toBe(
+        to === "/dyn/l8/offers/" ? "Not saved. Try again." : "Could not save: Not like this.");
       expect(await save.isEnabled(), "still to be saved").toBe(true);
       await save.click();
       await expect.poll(() => said.innerText().catch(() => "")).toMatch(/^Saved/);

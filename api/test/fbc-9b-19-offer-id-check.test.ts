@@ -390,7 +390,7 @@ describe("product-offer provider ID checks", () => {
     expect(provider.value).toBe("price_right");
     const intro = monthly.querySelector('[name="intro_provider_ref"]')!;
     const typeId = monthly.querySelector('[data-l8-action="type-id"]')!;
-    expect(typeId.textContent).toBe("Type an ID instead");
+    expect(typeId.textContent).toBe(mode === "classic" ? "Type an ID instead" : "Type ID instead");
     expect(typeId.closest("[hidden]")).toBeNull();
     typeId.click();
     expect(intro.getAttribute("type")).toBe("text");

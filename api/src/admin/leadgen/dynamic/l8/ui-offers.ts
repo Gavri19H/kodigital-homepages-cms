@@ -1,3 +1,4 @@
+import { editorFontFaces } from "../../builder-design";
 import { listChoices, listFilter, listHeader } from "../../builder-list";
 import { escapeHtml } from "../../../templates/layout";
 import { apiJson, branding, leadgenListQuery, leadgenPageShell, renderLeadgenTabs, statusBadge, useInspectorV2, type UiContext } from "../../ui";
@@ -295,7 +296,7 @@ export async function productOfferEditorPage(c: UiContext): Promise<Response> {
   };
   if (!doc) return c.html(shell(c, `<div class="card"><p>Product offer not found.</p><a href="${offersPath}">Product offers</a></div>`), 404);
   const [payment, keys] = await Promise.all([
-    renderPaymentSettings(c, controls, doc), renderOfferKeys(c.env.DB, doc, controls),
+    renderPaymentSettings(c, controls, doc), renderOfferKeys(c.env.DB, doc, controls, useInspectorV2(c)),
   ]);
   const page = editor(doc, payment, keys, useInspectorV2(c));
   // FULL-FN (C-27): a saved offer's page draws the Product offer screen inside its own form (the
@@ -305,6 +306,78 @@ export async function productOfferEditorPage(c: UiContext): Promise<Response> {
     const end = page.indexOf("</form>");
     const v2Script = String.raw`
 ;(function () {
+  var form = document.getElementById('l8-offer');
+  var head = form.querySelector('.builder-head');
+  var title = head.querySelector('b');
+  var back = head.querySelector('.builder-crumb');
+  back.classList.add('lg-top-back');
+  back.setAttribute('aria-label', 'Back to Product offers');
+  back.innerHTML = '‹<span> Product offers</span>';
+  head.prepend(back);
+  var state = document.createElement('span');
+  state.className = 'offer-state';
+  state.textContent = form.getAttribute('data-offer-status');
+  head.querySelector('.studio-unsaved').after(state);
+  head.after(form.querySelector('[data-insp-host-status]'));
+  var name = form.querySelector('[data-insp-control$="/plans/offer-name"] input');
+  function refreshName() {
+    title.textContent = title.title = name.value || 'Product offer';
+  }
+  title.title = title.textContent;
+  name.maxLength = 80;
+  name.addEventListener('input', refreshName);
+  var app = form.querySelector('[data-insp-control$="/payment/app-api-base-url"]');
+  app.querySelector('.form-label').textContent = 'App address';
+  app.querySelector('input').setAttribute('aria-label','App API base URL');
+  var payment = form.querySelector('[data-insp-tab="Payment"]');
+  ['app-api-base-url','buyer-identity','plan-source'].forEach(function (key) {
+    payment.prepend(payment.querySelector('[data-insp-control$="/payment/' + key + '"]'));
+  });
+  var domain = payment.querySelector('[data-insp-group$="/apple-pay-domain-file-per-site"] > summary');
+  if (domain) domain.textContent = 'Apple Pay domains';
+  function fold(card) {
+    var heading = card.querySelector('h2');
+    var details = document.createElement('details');
+    details.className = 'builder-more';
+    var summary = document.createElement('summary');
+    summary.textContent = heading.textContent;
+    details.appendChild(summary);
+    heading.hidden = true;
+    while (card.firstChild) details.appendChild(card.firstChild);
+    card.appendChild(details);
+  }
+  form.querySelectorAll('[data-l8-settings] > section:not([data-l8-issue-path="settings.wallets"]),[data-l8-issue-path="label_settings"]').forEach(fold);
+  var settings = form.querySelector('[data-l8-issue-path="payment_settings"]');
+  var test = settings.querySelector('[name=test_user_ids]').parentElement;
+  test.querySelector('span').textContent = 'Test user IDs';
+  test.nextElementSibling.textContent = 'PayPro Test only allows listed IDs. No real charges.';
+  settings.before(test, test.nextElementSibling);
+  fold(settings);
+  form.querySelector('[name=methods_layout][value=choice]').parentElement.lastChild.textContent = 'As a choice';
+  form.querySelector('[data-l8-issue-path="settings.wallets"] .form-help').textContent = 'PayPal requires Stripe support.';
+  function planLabels(scope) {
+    scope.querySelectorAll('[data-l8-product]').forEach(function (row) {
+      var more = row.querySelector('details .l8-grid');
+      // Keep the common fields first in both the visual and keyboard order.
+      ['app_plan_id','provider_ref','unit','count'].forEach(function (key) {
+        more.prepend(more.querySelector('[name="' + key + '"]').parentElement);
+      });
+    });
+    [['provider_ref','Price ID'],['intro_provider_ref','Intro price ID']].forEach(function (pair) {
+      scope.querySelectorAll('[data-l8-product] [name="' + pair[0] + '"]').forEach(function (input) {
+        var label = input.parentElement.querySelector('.form-label');
+        input.setAttribute('aria-label', label.textContent);
+        label.textContent = pair[1];
+      });
+    });
+    scope.querySelectorAll('[data-l8-action="open-id-lists"]').forEach(function (button) {
+      button.setAttribute('aria-label', button.textContent);
+      button.textContent = 'Browse IDs';
+    });
+  }
+  planLabels(form);
+  planLabels(document.getElementById('l8-product-template').content);
+  planLabels(document.getElementById('l8-id-lists-template').content);
   var prefix = '#l8-pricelists=';
   if (!location.hash.startsWith(prefix)) return;
   var key;
@@ -325,7 +398,7 @@ export async function productOfferEditorPage(c: UiContext): Promise<Response> {
     return;
   }
 }());`;
-    return c.html(shell(c, page.slice(0, end) + native.renderNativeHost("product-offer", doc.name) + page.slice(end),
+    return c.html(shell(c, `<style>${editorFontFaces}</style>` + page.slice(0, end) + native.renderNativeHost("product-offer", doc.name) + page.slice(end),
       OFFER_EDITOR_SCRIPT_V2 + native.nativeHostScripts("product-offer") + v2Script));
   }
   return c.html(shell(c, page, OFFER_EDITOR_SCRIPT));

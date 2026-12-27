@@ -1,3 +1,4 @@
+import { productOfferHost } from "./product-offer-host";
 // FULL-FN (conductor ruling C-27, approved catalogue 60-offers.js + 70-auction.js group "Offers and auction (their own
 // CMS tabs)"): the lead offer, traffic split (with the funnel's eligibility and redirect rules), product offer and
 // product-offer split screens live on their OWN CMS pages, not in the funnel Studio. By default each
@@ -213,7 +214,7 @@ function nativeOwnersScript(page: NativePage): string {
         else if (key === 'provider' || key === 'mode') setNamed(form, key, record[key]);
         else if (key === 'payment_settings') {
           var payment = record.payment_settings || {};
-          ['plan_source', 'identity', 'app_api_base'].forEach(function (name) { setNamed(form, name, payment[name]); });
+          if (parts[1]) setNamed(form, parts[1], payment[parts[1]] || (parts[1] === 'identity' ? 'email' : parts[1] === 'plan_source' ? 'offer' : ''));
         }
       }
     });
@@ -487,7 +488,14 @@ function nativeAfterHostScript(page: NativePage): string {
       // FULL-U1 (sweep SB-1): a moved picker that is a column of an inspector record (Day ends at → the lead offer
       // row) saves with that record, never as an edit of the page's own form.
       if (slot.hasAttribute('data-offers-legacy-record')) return;
-      fields.push({ el: el, text: (el.name || el.id || '') + '=' + (el.type === 'checkbox' || el.type === 'radio' ? el.checked : el.value) });
+      if (form.id === 'l8-offer' && el.matches('[name=plan_source],[name=identity],[name=app_api_base],[data-l8-id-picker],[data-l8-keys] *')) return;
+      var name = el.name || el.id || '';
+      if (form.id === 'l8-offer' && (name === 'product_name' || name === 'list_name')) {
+        // A replacement with identical text is still a new row. Keep its original key across savedKeys.
+        if (!el.offerRowKey) el.offerRowKey = el.closest('[data-row-key]').getAttribute('data-row-key');
+        name += ':' + el.offerRowKey;
+      }
+      fields.push({ el: el, text: name + '=' + (el.type === 'checkbox' || el.type === 'radio' ? el.checked : el.value) });
     });
     return fields;
   }
@@ -643,8 +651,11 @@ function nativeAfterHostScript(page: NativePage): string {
   // The product offer form's own save reports in its status line, which sits in the hidden part of the page.
   var ownStatus = document.getElementById('l8-offer-status');
   var hostStatus = document.querySelector('[data-insp-host-status]');
+  ${page === "product-offer" ? productOfferHost : ""}
   if (ownStatus && hostStatus && typeof MutationObserver === 'function') {
     new MutationObserver(function () {
+      // Only Duplicate and Archive still publish through the hidden status.
+      if (formSelector === '#l8-offer' && pending) return;
       var text = String(ownStatus.textContent || '').trim();
       if (!text) return;
       hostStatus.textContent = text;

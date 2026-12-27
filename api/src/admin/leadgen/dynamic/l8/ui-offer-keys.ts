@@ -3,7 +3,7 @@ import { vaultList } from "../../../../leadgen/dyn-vault";
 import { isOwnKey, OWN_KEY_NOTE, PRODUCT_OFFER_KEY_SLOTS, productOfferKeyName, type OfferDoc } from "../../../../public/leadgen/dynamic/l8/model";
 import type { OfferControls } from "./ui-offers";
 
-export async function renderOfferKeys(db: D1Database, { id, provider, mode }: OfferDoc, ui: OfferControls): Promise<string> {
+export async function renderOfferKeys(db: D1Database, { id, provider, mode }: OfferDoc, ui: OfferControls, v2: boolean): Promise<string> {
   const heading = '<h2 class="card-title">Keys</h2>';
   if (!id) return `<section class="card" data-l8-keys>${heading}<p>Save the offer first to add its keys.</p></section>`;
 
@@ -36,7 +36,7 @@ export async function renderOfferKeys(db: D1Database, { id, provider, mode }: Of
     </div>
     <template id="l8-id-lists-template"><div class="l8-actions" data-l8-id-menu>
       ${ui.button("Lists from Stripe, PayPro and the app", "open-id-lists")}
-      <span data-l8-list-tools hidden>${ui.button("Refresh the lists", "refresh-id-lists")} ${ui.button("Type an ID instead", "type-id")}</span>
+      <span data-l8-list-tools hidden>${ui.button("Refresh the lists", "refresh-id-lists")} ${ui.button(v2 ? "Type ID instead" : "Type an ID instead", "type-id")}</span>
       <span role="status" data-l8-list-status></span>
     </div></template>
   </section>`;
