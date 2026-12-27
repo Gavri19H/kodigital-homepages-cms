@@ -1482,7 +1482,7 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
   & .l8-actions [role=status]:empty{display:none}
   & .form-help{font:400 10.5px/1.45 var(--a-font);color:var(--a-faint);margin:6px 0 0}
   & .l8-issue{display:block;margin:4px 0 0}
-  & .l8-grid>.l8-issue{grid-column:1/-1;margin:-5px 0 0}
+  & .l8-grid>.l8-issue{grid-column:1/-1;--refusal-gap:-5px}
   & .builder-more{margin:6px 0 0;padding:0;border:0}
   & .card>.builder-more{margin:0}
   & .builder-more>summary{font:600 11.5px/1.45 var(--a-font);margin:0;padding:0}
