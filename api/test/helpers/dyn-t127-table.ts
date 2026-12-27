@@ -5,7 +5,7 @@ const p = (path: string) => new RegExp("(^|\\.)" + path.replace(/\./g, "\\.").re
 export const TABLE: Record<string, readonly Setting[]> = {
   "Background and Back button": [
     ["Colour of the page", p("background.role"), 14], ["Background image", null, 0, /background image|^picture|^image|choose/i], ["Style", p("frame_background.place.variant"), 3], ["Width on desktop", p("section_slot.max_width_px"), 0], ["Side margin on phones", p("mobile.side_margin_px"), 0],
-    ["Alignment of the content", null, 0, /align/i], ["Card around the questions", p("section_slot.card"), 3], ["Padding", p("section_slot.padding"), 4], ["Benefit bar", p("benefit_bar.enabled"), 0], ["A benefit's icon", p("benefit_bar.items.0.icon"), 8], ["A benefit's words", p("benefit_bar.items.0.text"), 0],
+    ["Card around the questions", p("section_slot.card"), 3], ["Padding", p("section_slot.padding"), 4], ["Benefit bar", p("benefit_bar.enabled"), 0], ["A benefit's icon", p("benefit_bar.items.0.icon"), 8], ["A benefit's words", p("benefit_bar.items.0.text"), 0],
     ["Look of Back", p("back_button.place.variant"), 6], ["Where Back stands", p("back.position"), 6], ["Label of Back", p("back.label"), 0], ["Back on the first screen", p("back.history_fallback"), 0],
   ],
   "Header and logo": [
