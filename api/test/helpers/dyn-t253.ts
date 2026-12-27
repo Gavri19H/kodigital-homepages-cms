@@ -11,7 +11,9 @@ export { LINE };
 export type Place = "a" | "b";
 export type Width = 390 | 1280;
 export const WIDTHS: readonly Width[] = [390, 1280], T = 110_000, OFFER = "Sample price";
-export const PRESS: Record<Place, string> = { a: "[data-insp-host-save]", b: "#lg-schema-save" };
+export const PRESS: Record<Place, string> = { a: "[data-insp-host-save]", b: 'button:text-is("Save a new version")' };
+/** The row under What it sends, as a person reads it. */
+const ROW = ["Save a new version", "Copy as code", "Open the Test tab"];
 export const NAME: Record<Place, string> = { a: "Save on top", b: "Save a new version" };
 
 /* ---------- pieces, unchanged from TEST-PIECES.md ---------- */
@@ -74,6 +76,7 @@ export async function openWorld() {
       const at = new URL(route.request().url()), res = await app.fetch(new Request(at.href, { headers: route.request().headers() }), { ...kit.env, ADMIN_HOST: at.hostname } as never, ctxCapture().ctx);
       return route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: Buffer.from(await res.arrayBuffer()) }).catch(() => {});
     });
+    let loads = 0; p.on("load", () => { loads++; });
     const log: Sent[] = [], of = new Map<unknown, Sent>();
     p.on("request", r => { const u = new URL(r.url()); if (!u.pathname.startsWith(API) || /\/preview\b/.test(u.pathname)) return;
       const e = { method: r.method(), path: u.pathname, match: r.headers()["if-match"] ?? "", status: 0 }; log.push(e); of.set(r, e); });
@@ -90,13 +93,14 @@ export async function openWorld() {
       async reload() { await p.reload(); await zip(); await p.waitForTimeout(400); },
       /** One press: everything it sent, until the version's answer is in and the page is at rest. */
       async press(button: string) {
-        const from = log.length; await p.locator(button).filter({ visible: true }).first().click({ timeout: 5000 });
+        const from = log.length, was = loads; await p.locator(button).filter({ visible: true }).first().click({ timeout: 5000 });
         const version = () => log.slice(from).find(e => e.method === "POST" && /\/payload-schemas$/.test(e.path) && e.status);
         for (const end = Date.now() + 8000; Date.now() < end && !version();) await p.waitForTimeout(50);
         for (const end = Date.now() + 1500; version()?.status === 412 && Date.now() < end && !(await look(p)).count;) await p.waitForTimeout(50);
-        await p.waitForTimeout(700); await settle(p);
+        if (button === PRESS.a && (version()?.status ?? 0) < 300) for (const end = Date.now() + 5000; Date.now() < end && loads === was;) await p.waitForTimeout(50);
+        await p.waitForTimeout(700); await steady(p, () => settle(p));
         const mine = log.slice(from);
-        return { sent: mine.map(short), says: mine.map(e => `${e.method} ${e.path.replace(API, "").replace(id, "<offer>")} [${e.match || "no If-Match"}] ${e.status}`).join(" > ") || "nothing sent", next: log.length };
+        return { sent: mine.map(short), saves: mine.map(short).filter(s => /^(offer|version) /.test(s)), says: mine.map(e => `${e.method} ${e.path.replace(API, "").replace(id, "<offer>")} [${e.match || "no If-Match"}] ${e.status}`).join(" > ") || "nothing sent", next: log.length };
       } };
   }
   return { kit, id, stored, there, swapNewest, here, close: () => kit.close() };
@@ -110,17 +114,21 @@ export async function inWorld(width: Width, body: (w: World, h: Here) => Promise
 export function notTheirs(now: Stored, theirs: Stored): string { return N(now) === N(theirs) ? "" : `the store holds ${N(now)}, not There's ${N(theirs)}`; }
 
 /* ---------- LINE, read in the page ---------- */
+/** A stored Save on top loads the page again: a reading it breaks off is taken once more on the new page. */
+async function steady<R>(p: Page, read: () => Promise<R>): Promise<R> {
+  for (let i = 0; ; i++) try { return await read(); } catch (e) { if (i === 3 || !/context was destroyed|navigat/i.test(String(e))) throw e; await p.waitForLoadState("load"); }
+}
 interface Box { left: number; top: number; right: number; bottom: number }
 export interface Look { count: number; alert: boolean; font: string; size: string; weight: string; colour: string; ground: string; line: Box | null; save: Box | null; group: Box[]; said: string[]; height: number }
 /** LINE as drawn, both places' buttons, and every message a person can read now (corner, alerts, state beside Save, red words). */
-export const look = (p: Page): Promise<Look> => p.evaluate(`(() => {
+export const look = (p: Page): Promise<Look> => steady(p, () => p.evaluate(`(() => {
   const seen = e => e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && e.getBoundingClientRect().height > 1, tidy = t => (t || "").replace(/\\s+/g, " ").trim();
   const box = e => { const r = e.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; };
   const own = e => tidy([...e.childNodes].filter(n => n.nodeType === 3).map(n => n.data).join(" "));
   const all = [...document.querySelectorAll("body *")].filter(e => !e.closest("script,style,template,option,svg,pre") && seen(e)), LINE = ${N(LINE)};
   const hits = all.filter(e => own(e) === LINE), hit = hits[0], s = hit && getComputedStyle(hit);
-  const first = q => all.find(e => e.matches(q)), save = first(${N(PRESS.a)}), sends = first(${N(PRESS.b)});
-  const group = sends ? all.filter(e => e.matches("#lg-schema-save, #lg-schema-copy, [data-pb-open-test]") && (e === sends || Math.abs(box(e).top - box(sends).top) < 140)) : [];
+  const save = all.find(e => e.matches(${N(PRESS.a)})), row = all.filter(e => e.matches("button, a") && ${N(ROW)}.includes(tidy(e.innerText))), sends = row.find(e => tidy(e.innerText) === ${N(ROW[0])});
+  const group = sends ? row.filter(e => Math.abs(box(e).top - box(sends).top) < 140) : [];
   let ground = ""; for (let e = hit; e && !e.contains(save) && !e.contains(sends) && box(e).bottom - box(e).top < box(hit).bottom - box(hit).top + 24; e = e.parentElement) {
     const c = getComputedStyle(e); if (!/^rgba\\(.*, 0\\)$|^transparent$/.test(c.backgroundColor) || c.backgroundImage !== "none") ground = ground || c.backgroundColor + " " + c.backgroundImage; }
   const said = new Set();
@@ -129,7 +137,7 @@ export const look = (p: Page): Promise<Look> => p.evaluate(`(() => {
     else if (words && (e.closest("[role=alert], [role=status], .form-error, .alert") || getComputedStyle(e).color === "rgb(192, 57, 43)") && !e.closest("#toast-container")) said.add(words);
     else if (/^(Offer saved|Schema not saved|Could not save)/.test(words)) said.add(words); }
   return { count: hits.length, alert: !!hit && !!hit.closest("[role=alert]"), font: s ? s.fontFamily : "", size: s ? s.fontSize : "", weight: s ? s.fontWeight : "", colour: s ? s.color : "", ground,
-    line: hit ? box(hit) : null, save: save ? box(save) : null, group: group.map(box), said: [...said], height: innerHeight }; })()`) as Promise<Look>;
+    line: hit ? box(hit) : null, save: save ? box(save) : null, group: group.map(box), said: [...said], height: innerHeight }; })()`) as Promise<Look>);
 
 /** Where LINE stands and how far from the button: beside or under Save on top, under the row(s) of Save a new version. */
 export function where(l: Look, place: Place): { side: "beside" | "under" | "elsewhere"; px: number } {
@@ -166,7 +174,7 @@ export async function drawn(p: Page, l: Look, place: Place, width: Width): Promi
   return bad;
 }
 /** A right LINE put there by the test, on a page that was refused nothing: the ground for the planted faults, before and after the build alike. */
-export const plantLine = (p: Page) => p.evaluate(`(() => { const row = document.querySelector("#lg-schema-save").parentElement, e = document.createElement("p"); e.id = "planted"; e.setAttribute("role", "alert"); e.textContent = ${N(LINE)};
+export const plantLine = (p: Page) => p.evaluate(`(() => { const words = ${N(ROW)}, row3 = [...document.querySelectorAll("button, a")].filter(b => b.checkVisibility() && words.includes(b.innerText.trim())); let row = row3[0].parentElement; while (!row3.every(b => row.contains(b))) row = row.parentElement; const e = document.createElement("p"); e.id = "planted"; e.setAttribute("role", "alert"); e.textContent = ${N(LINE)};
   e.style.cssText = "margin:0;padding:0;background:none;border:0;font:600 11.5px/1.45 Inter,sans-serif;color:#C0392B;width:fit-content;max-width:100%";
-  const low = Math.max(...[...document.querySelectorAll("#lg-schema-save, #lg-schema-copy, [data-pb-open-test]")].filter(b => b.checkVisibility() && Math.abs(b.getBoundingClientRect().top - row.getBoundingClientRect().top) < 140).map(b => b.getBoundingClientRect().bottom));
-  row.after(e); e.style.position = "relative"; e.style.zIndex = "5"; e.style.top = (low + 8 - e.getBoundingClientRect().top) + "px"; e.scrollIntoView({ block: "center" }); })()`);
+  const low = () => Math.max(...row3.map(b => b.getBoundingClientRect().bottom));
+  row.after(e); e.style.position = "relative"; e.style.zIndex = "5"; e.style.top = (low() + 8 - e.getBoundingClientRect().top) + "px"; e.scrollIntoView({ block: "center" }); })()`);
