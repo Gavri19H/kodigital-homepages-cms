@@ -2389,6 +2389,17 @@ async function refusal(lake:Lake,name:keyof typeof refusedTile) {
     await page.locator(row).click();
     await page.locator(row+'[aria-pressed=true]').waitFor({timeout:6000});
     await refusedPart({...lake,id,page},name);
+    await page.locator('[data-rail-tab="layers"]').click();
+    await page.locator(row).click();
+    const panel=page.locator('[data-insp-entry="part-choice"]:visible');
+    await panel.locator('[data-insp-tab-btn="Content"]').click();
+    const content=panel.locator('[data-insp-tab="Content"]:visible');
+    const setting=content.locator('[data-insp-control="part-choice/action/after-an-answer"]');
+    const choice=setting.getByRole("combobox",{name:"After an answer",exact:true});
+    check(await page.locator(row+'[aria-pressed=true]').isVisible() &&
+      await setting.getByText("After an answer",{exact:true}).isVisible() &&
+      await choice.isVisible() && await choice.inputValue()==="go_to",
+      "After an answer must be visible in the selected question’s Content",await content.innerText());
   } finally { await page.context().close(); }
 }
 
@@ -5321,19 +5332,28 @@ async function scrollThroughRedraws(lake:Lake,device:"mobile"|"desktop") {
   const monitor=async(phase:string,action:()=>Promise<unknown>,broken=false)=>{
     await pane.evaluate((e:any)=>{e.scrollTop=e.scrollHeight;});
     await page.evaluate(stable);
-    const trace=await page.evaluateHandle(({phone,frame,broken})=>{
+    const trace=await page.evaluateHandle(({phone,frame,broken,undo})=>{
       const win=globalThis as any, doc=win.document, port=doc.querySelector(phone);
       const read=()=>[port.scrollTop,port.scrollLeft,win.scrollY,win.scrollX];
       const initial=read(), max=port.scrollHeight-port.clientHeight;
       let count=0, stop=Infinity, fault:any;
+      let lowest={top:initial[0],frame:0};
       const done=new Promise<any>(finish=>{
         const sample=(now:number)=>{
           count++;
           const current=read();
-          if (!fault && current.some((v,i)=>Math.abs(v-initial[i])>1))
+          if (undo && current[0]<lowest.top) lowest={top:current[0],frame:count};
+          if (!fault && current.some((v,i)=>(!undo || i!==0) && Math.abs(v-initial[i])>1))
             fault={current,count,max:port.scrollHeight-port.clientHeight};
-          if (now>=stop) finish({initial,max,count,fault});
-          else win.requestAnimationFrame(sample);
+          if (now<stop) return win.requestAnimationFrame(sample);
+          if (undo && !fault) {
+            // Only the settled end can justify a clamp. A one-frame shrink
+            // must still fail even if the scroll position recovers.
+            const end=port.scrollHeight-port.clientHeight, target=Math.min(initial[0],end);
+            if (lowest.top<target-1 || Math.abs(current[0]-target)>1)
+              fault={current,lowest,end,target};
+          }
+          finish({initial,max,count,fault});
         };
         win.requestAnimationFrame(sample);
       });
@@ -5352,7 +5372,7 @@ async function scrollThroughRedraws(lake:Lake,device:"mobile"|"desktop") {
         });
       }
       return ()=>{stop=win.performance.now()+(broken ? 35 : 1000);return done;};
-    },{phone:selectors.phone,frame:selectors.frame,broken});
+    },{phone:selectors.phone,frame:selectors.frame,broken,undo:phase==="Undo" || broken});
     try {
       await action();
     } finally {
