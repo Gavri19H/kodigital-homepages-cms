@@ -1,22 +1,34 @@
 import { afterAll, beforeAll, describe, it } from "vitest";
 import { isDeepStrictEqual } from "node:util";
 import type { Locator, Page } from "playwright";
+import type { ConnectorsArea } from "../src/public/leadgen/dynamic/l11/shared/model";
 import { EDITOR, openStage, type Tab } from "./helpers/t39-stage";
 import { openPlace } from "./helpers/quote-tabs";
 import { breakIt, judge, noteBreak, picture, twice, type Finding, type Region } from "./helpers/cms-design";
 
 const visible = (parent: Page | Locator, selector: string) => parent.locator(selector).filter({visible: true});
 const button = (parent: Page | Locator, text: RegExp) =>
-  visible(parent, "button, [role=button], summary, a").filter({hasText: text});
+  visible(parent, "button, [role=button], summary, a, [role=tab]").filter({hasText: text});
 const plan = (p: Page) => visible(p, '.lg-qpanel[data-panel="dyn-connectors"]');
 const heads = "thead th, th[scope=col], [role=columnheader]";
-const grid = (p: Page) => visible(plan(p), "table, [role=table]").filter({
+const momentTable = (p: Page) => visible(plan(p), "table, [role=table]").filter({
   has: visible(p, heads).filter({hasText: /^\s*Moment\b/i}),
 });
-const moment = (p: Page, name: string) =>
-  visible(grid(p), "tr > :first-child, [role=row] > :first-child").filter({hasText:new RegExp("^\\s*"+name.replaceAll(" ","\\s+")+"\\b","i")});
-const connection = (p: Page, name: string) => visible(grid(p), heads).filter({hasText: new RegExp("^\\s*" + name + "\\b","i")});
+const grid = (p: Page) => momentTable(p).filter({
+  has: visible(p,"tbody tr > *:nth-child(2), [role=row] > [role=cell]:nth-child(2)"),
+});
+const event = (p: Page, name: string) => button(grid(p),new RegExp("^\\s*"+name+"\\s*$"));
+const writesIn = (p: Tab) => p.sent.filter(w=>!/preview|\/plan\b|check-save|double-count|compare/.test(w.path));
 const frame = (p: Page) => p.evaluate("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))");
+// The following measurement must still run on a missing mark or stuck menu,
+// so it can report what was drawn and take the design picture.
+async function waitForPaint(target: Locator, state: "visible"|"hidden"="visible") {
+  try { await target.first().waitFor({state}); }
+  catch (error) {
+    if (!(error instanceof Error && error.name==="TimeoutError")) throw error;
+  }
+  await frame(target.page());
+}
 function check(ok: unknown, why: string, seen: unknown): asserts ok {
   if (!ok) throw new Error(why + " — " + JSON.stringify(seen));
 }
@@ -35,60 +47,164 @@ async function data(p: Page) {
   return tab;
 }
 async function showGrid(p: Page, tab: Locator) {
-  if (!await grid(p).count()) await tab.click();
+  if (!await momentTable(p).count()) await tab.click();
+  await momentTable(p).waitFor();
   await grid(p).waitFor();
   await frame(p);
 }
-async function saveSetup(p: Tab) {
+
+// As in T140, read the painted label, skipping the ⋯ and menu text. Keep the
+// index among all visible rows (including the header and inline editors).
+async function readTable(p: Page, ...moments: string[]) {
+  const table = grid(p);
+  await table.waitFor();
+  for (const name of ["Pine","Shop"])
+    await visible(table,heads).filter({hasText:new RegExp(name,"i")}).waitFor();
+  for (const name of moments)
+    await visible(table,"tbody tr > :first-child, [role=row] > :first-child")
+      .filter({hasText:new RegExp(name,"i")}).first().waitFor();
+  return table.evaluate((table:any)=>{
+    const all=(e:any,s:string):any[]=>[...e.querySelectorAll(s)].filter(el=>
+      el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) && el.getBoundingClientRect().width>1);
+    const cells=(r:any)=>all(r,":scope > :is(th,td,[role=columnheader],[role=rowheader],[role=cell])");
+    const rows=all(table,"tr,[role=row]");
+    const head=rows.find(r=>r.closest("thead") || r.querySelector("[role=columnheader]")) ?? rows[0];
+    const label=(e:any)=>{
+      const walker=e.ownerDocument.createTreeWalker(e,4);
+      for (let t;t=walker.nextNode();) {
+        const owner=t.parentElement;
+        if (!owner.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) || owner.getBoundingClientRect().width<=1 ||
+            owner.closest("input,select,svg,[role=switch]")) continue;
+        const text=t.textContent.trim();
+        if (/[\p{L}\p{N}]/u.test(text) && !/^(Row|Column) (on|off)$/i.test(text)) return text.toLowerCase();
+      }
+      return "";
+    };
+    const heads=cells(head).map(label);
+    const moments=rows.flatMap((r,index)=>{
+      const entries=cells(r);
+      if (r===head || entries.length<2 || entries[0].colSpan>1) return [];
+      const events=entries.slice(1).map(td=>all(td,"button,a,[role=button]")
+        .filter(e=>!e.closest("[role=menu]")).map(e=>String(e.innerText).trim())
+        .filter(t=>/^(Start|Red|Blue)$/.test(t)));
+      return [{index,name:label(entries[0]),events}];
+    });
+    return {heads,rows:moments};
+  });
+}
+type Table = Awaited<ReturnType<typeof readTable>>;
+function rowAt(table: Table, name: string) {
+  const rows=table.rows.filter(r=>r.name===name.toLowerCase());
+  check(rows.length===1,"Expected one moment "+name,table);
+  return rows[0]!;
+}
+function columnAt(table: Table, name: string) {
+  const i=table.heads.indexOf(name.toLowerCase());
+  check(i>0 && i===table.heads.lastIndexOf(name.toLowerCase()),"Expected one column "+name,table);
+  return i;
+}
+const crossing = (p: Page, row: Table["rows"][number], col: number) =>
+  visible(grid(p),"tr,[role=row]").nth(row.index)
+    .locator(":scope > :is(th,td,[role=cell],[role=rowheader])").filter({visible:true}).nth(col);
+
+async function saveSetup(p: Tab, start: number) {
+  await frame(p);
+  check(writesIn(p).length===start,"Done or Save cell wrote before Save",writesIn(p));
   const [res] = await Promise.all([
-    p.waitForResponse(r => r.request().method()==="PUT" && /\/dyn\/l11\/quotes\/[^/]+\/connectors$/.test(new URL(r.url()).pathname)),
+    p.waitForResponse(r => r.request().method()==="PUT" && /\/dyn\/l11\/quotes\/[^/]+\/connectors$/.test(new URL(r.url()).pathname),{timeout:10_000}),
     visible(p,"[data-l11-save]").click(),
   ]);
   check(res.ok(),"Spring setup Save failed", [res.status(),await res.text()]);
   await visible(p,"[data-l11-status]").filter({hasText:/^\s*Saved\.?\s*$/i}).waitFor();
   await frame(p);
+  check(writesIn(p).length===start+1,"Expected one setup Save",writesIn(p));
 }
-const cellEditor = (p: Page) => button(p,/^Save cell$/).locator(
+const nameBox = (p: Page) => visible(p,"input[name=event]").or(p.getByRole("textbox",{name:/^Event name$/i})).filter({visible:true});
+const cellEditor = (p: Page) => button(p,/^\s*Save cell\s*$/).locator(
   'xpath=ancestor::*[.//input[@name="event"] or .//input[@aria-label="Event name"] or .//label[contains(.,"Event name")]][1]');
-async function choose(cell: Locator, pattern: RegExp) {
+async function openCell(p: Page, action: Locator) {
+  await action.click();
+  await nameBox(p).waitFor();
+  const cell=cellEditor(p);
+  await cell.waitFor();
+  return cell;
+}
+async function saveCell(p: Page, cell: Locator) {
+  await button(cell,/^\s*Save cell\s*$/).click();
+  await nameBox(p).waitFor({state:"hidden"});
+  await cell.waitFor({state:"hidden"});
+}
+function choices(cell: Locator, pattern: RegExp) {
   const bar = button(cell, pattern);
-  if (await bar.count()) return bar.click();
   const list = visible(cell,"select").filter({has:cell.page().locator("option").filter({hasText:pattern})});
+  return {bar,list};
+}
+async function choose(cell: Locator, pattern: RegExp) {
+  const {bar,list}=choices(cell,pattern);
+  await bar.or(list).first().waitFor();
+  if (await bar.count()) return bar.click();
   const index = await list.locator("option").filter({hasText:pattern}).evaluate((e:any)=>e.index);
   await list.selectOption({index});
 }
-async function addEvent(p: Tab, name: string) {
-  const start = name==="Start";
-  const index = await connection(p,start?"Pine":"Shop").evaluate((e:any)=>[...e.parentElement.children].indexOf(e));
-  const candidates = moment(p,start?"Funnel started":"Purchase");
-  // A longer moment may also start with Purchase. Read the first painted
-  // name, leaving out the ⋯ and its action.
-  const names = await candidates.evaluateAll(es=>es.map((e:any)=>{
-    const walker=e.ownerDocument.createTreeWalker(e,4);
-    for (let node;node=walker.nextNode();) {
-      if (node.parentElement.checkVisibility() && /[a-z]/i.test(node.data)) return node.data.trim().toLowerCase();
-    }
-    return "";
-  }));
-  const which=names.indexOf(start?"funnel started":"purchase");
-  check(which>=0,"Missing moment for "+name,names);
-  const row = candidates.nth(which).locator("..");
-  await button(visible(row,":scope > *").nth(index),/^\+$/).click();
-  const cell = cellEditor(p);
-  await visible(cell,"input[name=event]").or(cell.getByRole("textbox",{name:/^Event name$/i})).filter({visible:true}).fill(name);
+const fixture = [
+  {event:"Start", moment:"quote_started", row:"Funnel started", column:"Pine"},
+  {event:"Red", moment:"purchase", row:"Purchase", column:"Shop"},
+  {event:"Blue", moment:"purchase", row:"Purchase", column:"Shop"},
+] as const;
+async function addEvent(p: Tab, target: typeof fixture[number]) {
+  const n=writesIn(p).length, start=target.event==="Start";
+  const table=await readTable(p,target.row);
+  const at=crossing(p,rowAt(table,target.row),columnAt(table,target.column));
+  const cell=await openCell(p,button(at,/^\s*\+\s*$/));
+  await nameBox(p).fill(target.event);
   if (start) await choose(cell,/^Event$/i);
   await button(cell,/^\+?\s*Add field$/i).click();
   if (start) await visible(cell,"[name=field_name]").or(cell.getByRole("textbox",{name:/^Field$/i})).filter({visible:true}).fill("Colour");
   else await choose(cell,/^transaction[ _]id$/i);
-  if (!await visible(cell,"select[name=source_kind],button").filter({hasText:/Fixed value/i}).count()) {
-    const more = visible(cell,"details:not([open]) > summary").filter({hasNotText:/^Only when/i});
+  const fixed=/^Fixed value$/i;
+  const {bar,list}=choices(cell,fixed);
+  const source=bar.or(list);
+  const more=visible(cell,"details:not([open]) > summary").filter({hasNotText:/^Only when/i});
+  await source.or(more).first().waitFor();
+  if (!await source.count()) {
     for (let i=0;i<6 && await more.count();i++) await more.first().click();
   }
-  await choose(cell,/^Fixed value$/i);
+  await choose(cell,fixed);
   await visible(cell,"input[name=fixed]").or(cell.getByRole("textbox",{name:/^Fixed value$/i})).filter({visible:true}).fill(start?"Gold":"Order1");
-  await button(cell,/^Save cell$/).click();
-  await button(grid(p),new RegExp("^"+name+"$")).waitFor();
-  await saveSetup(p);
+  await saveCell(p,cell);
+  await event(p,target.event).waitFor();
+  await saveSetup(p,n);
+}
+
+// Check both sides independently. A correct list of names alone would miss
+// a swapped connection or the right event in the wrong moment.
+function checkStored({connectors,plan}: ConnectorsArea) {
+  const cells=plan.flatMap(r=>r.cells.map(cell=>({moment:r.moment,cell})));
+  check(connectors.length===2 && new Set(connectors.map(c=>c.id)).size===2 && cells.length===fixture.length,
+    "Unexpected Spring fixture",{connections:connectors.map(c=>c.name),plan});
+  for (const target of fixture) {
+    const connection=connectors.find(c=>c.name===target.column);
+    const matches=cells.filter(({moment,cell})=>moment===target.moment &&
+      cell.connector_id===connection?.id && cell.event===target.event);
+    const cell=matches[0]?.cell, field=cell?.fields[0];
+    const start=target.event==="Start";
+    check(connection && matches.length===1 && cell && cell.fields.length===1 && field &&
+      (!start || cell.op==="event") && field.name===(start?"Colour":"transaction_id") &&
+      "const" in field.source && field.source.const===(start?"Gold":"Order1"),
+      "Wrong stored event "+target.event,{target,connection:connection?.id,plan});
+  }
+}
+async function checkShown(p: Page) {
+  for (const target of fixture) await event(p,target.event).waitFor();
+  await p.evaluate("document.fonts.ready");
+  await frame(p);
+  const table=await readTable(p,"Funnel started","Purchase");
+  for (const target of fixture) {
+    const row=rowAt(table,target.row), column=columnAt(table,target.column);
+    check(row.events[column-1]?.includes(target.event),"Wrong crossing for "+target.event,{target,table});
+  }
+  const shown=table.rows.flatMap(row=>row.events.flat()).sort();
+  check(isDeepStrictEqual(shown,fixture.map(t=>t.event).sort()),"Unexpected events after reload",table);
 }
 async function spring(width: number) {
   const stage = await openStage({runtimeAssets:true,seedOffers:false,usVisitor:true,ordinaryBrowser:true});
@@ -104,35 +220,39 @@ async function spring(width: number) {
     if (!(await stage.send("GET",shared)).shared_page) await stage.send("POST",shared,{});
     await stage.send("PUT",shared,{slots:[{kind:"fixed",section_id:welcome}]});
     await stage.pages(quote.funnels[0].variants[0].public_id,[details]);
-    const read = async () => (await stage.send("GET","/dyn/l11/quotes/"+id+"/connectors")).plan;
+    const read = async () => await stage.send("GET","/dyn/l11/quotes/"+id+"/connectors") as ConnectorsArea;
     const p = await stage.open(width,width===390?844:900);
     p.setDefaultTimeout(5000);
     await p.goto(EDITOR+"/admin/leadgen/quotes/"+id+"/edit");
     const tab = await data(p);
     for (const [kind,name] of [["Amplitude","Pine"],["Google Ads","Shop"]] as const) {
+      const n=writesIn(p).length;
       await visible(p,"[data-l11-add]").click();
-      await button(visible(p,"[data-l11-picker]"),new RegExp("^"+kind+"$")).click();
+      await button(visible(p,"[data-l11-picker]"),new RegExp("^\\s*"+kind+"\\s*$")).click();
       const editor = visible(p,"[data-l11-editor]");
-      await editor.locator("input[name=name]").fill(name);
-      if (name==="Shop") await editor.locator("input[name=tag_id]").fill("AW-123456");
-      await button(editor,/^Done$/).click();
+      await visible(editor,"input[name=name]").fill(name);
+      if (name==="Shop") await visible(editor,"input[name=tag_id]").fill("AW-123456");
+      await button(editor,/^\s*Done\s*$/).click();
       await editor.waitFor({state:"hidden"});
-      await saveSetup(p);
+      await saveSetup(p,n);
     }
     await showGrid(p,tab);
-    for (const name of ["Start","Red","Blue"]) await addEvent(p,name);
+    const empty=await read();
+    check(!empty.plan.some(r=>r.cells.length),"Unexpected default events",empty.plan);
+    for (const target of fixture) await addEvent(p,target);
     const stored = await read();
+    checkStored(stored);
     return {p, async visit() {
       p.sent.length=0;
       await p.reload({waitUntil:"load"});
       await showGrid(p,await data(p));
-      await button(grid(p),/^Start$/).waitFor();
-      await p.evaluate("document.fonts.ready");
+      await checkShown(p);
+      checkStored(await read());
       return p;
     }, async unchanged() {
       await frame(p);
       const actual = await read();
-      const writes = p.sent.filter(w=>!/preview|\/plan\b|check-save|double-count|compare/.test(w.path));
+      const writes = writesIn(p);
       check(!writes.length && isDeepStrictEqual(stored,actual),"Event plan written",{writes,stored,actual});
     }, async close() {
       await stage.close();
@@ -144,33 +264,42 @@ async function spring(width: number) {
 const last = "Scratch card revealed";
 type Place = "Pine" | "Shop" | "Funnel started" | typeof last;
 async function dots(p: Page, place: Place) {
-  const at = place==="Pine" || place==="Shop" ? connection(p,place) : moment(p,place);
+  const column=place==="Pine" || place==="Shop";
+  const table=await readTable(p,...(column?[]:[place]));
+  const at=column ? visible(grid(p),heads).nth(columnAt(table,place)) : crossing(p,rowAt(table,place),0);
   const controls = visible(at,"summary, button, [role=button], input[type=button]")
     .filter({hasNotText:/^\s*(Row|Column) (on|off)\s*$/i})
     .and(p.locator(':not([role=menuitem], .builder-pop *, [role=menu] *, input[value^="Column "], input[value^="Row "])'));
   const named = controls.filter({hasText:/^\s*(?:⋯|…|\.{3})\s*$/});
+  await controls.first().waitFor();
   const trigger = await named.count() ? named : controls;
   check(await trigger.count()===1,"Expected one ⋯ at "+place,await at.evaluateAll(es=>es.map((e:any)=>e.outerHTML)));
   return trigger;
 }
 async function scrollLast(p: Page) {
   const all = visible(plan(p),'[data-l11-show="all"]');
+  const label=/^All(?: moments)?$/i;
+  const {bar,list}=choices(plan(p),label);
+  await all.or(bar).or(list).first().waitFor();
   if (await all.count()) await all.click();
-  else if (await button(plan(p),/^All moments$/i).count() || !await moment(p,last).count())
-    await choose(plan(p),/^All(?: moments)?$/i);
-  await moment(p,last).waitFor();
-  await moment(p,last).evaluate((e:any)=>e.scrollIntoView({block:"end",inline:"nearest",behavior:"instant"}));
+  else await choose(plan(p),label);
+  const table=await readTable(p,last);
+  const at=crossing(p,rowAt(table,last),0);
+  await at.evaluate((e:any)=>e.scrollIntoView({block:"end",inline:"nearest",behavior:"instant"}));
   await frame(p);
 }
 async function condition(p: Page) {
-  await button(grid(p),/^Start$/).click();
-  const cell = cellEditor(p);
+  const cell = await openCell(p,event(p,"Start"));
   await visible(cell,"summary,button,[aria-expanded]").filter({hasText:/^Only when\b/i}).click();
   const first = visible(cell,"[name=first_purchase_only]").or(cell.getByRole("switch",{name:"First purchase only"})).filter({visible:true});
+  const label=cell.getByText("First purchase only",{exact:true}).filter({visible:true});
+  await first.or(label).first().waitFor();
   if (await first.count()) await first.click();
-  else await cell.getByText("First purchase only",{exact:true}).filter({visible:true}).click();
-  await button(cell,/^Save cell$/).click();
-  await frame(p);
+  else await label.click();
+  await saveCell(p,cell);
+  for (const {event:name} of fixture)
+    await button(grid(p),new RegExp("^\\s*"+name+"(?:\\s*when)?\\s*$","i")).first().waitFor();
+  await waitForPaint(grid(p).getByText(/^when$/i).filter({visible:true}));
 }
 
 const root = "[data-t149-root]", item = "[data-t149-item]";
@@ -276,8 +405,17 @@ async function menu(trigger: Locator, place: Place, closed = false, restoreFocus
 async function openAt(p: Page, place: Place) {
   const trigger = await dots(p,place);
   await trigger.click();
-  await frame(p);
+  // Wait only for an action to render. Never wait for good geometry, focus
+  // the action, or scroll it into view before taking the first reading.
+  const action=visible(p,'input:is([type=button],[type=submit]):is([value^="Column " i],[value^="Row " i])')
+    .or(visible(p,"button,a,[role=button],[role=menuitem]").filter({hasText:/^\s*(Row|Column) (on|off)\s*$/i}));
+  await waitForPaint(action);
   return {trigger, found:await menu(trigger,place)};
+}
+
+async function afterClose(trigger: Locator, place: Place, escape=false) {
+  await waitForPaint(visible(trigger.page(),item),"hidden");
+  return menu(trigger,place,true,escape);
 }
 
 async function when(p: Page): Promise<Finding[]> {
@@ -472,8 +610,7 @@ for (const width of [390,1280]) describe(width+"px",()=>{
       const focused=await entry.evaluate((e:any)=>{e.focus();return e===e.ownerDocument.activeElement;});
       check(focused,"Action did not take focus",{place,found});
       await p.keyboard.press("Escape");
-      await frame(p);
-      found.push(...await menu(trigger,place,true,true));
+      found.push(...await afterClose(trigger,place,true));
     };
     await press("Pine");
     await press("Shop");
@@ -483,8 +620,7 @@ for (const width of [390,1280]) describe(width+"px",()=>{
     await press("Pine");
     const pine=await dots(p,"Pine");
     await pine.click();
-    await frame(p);
-    found.push(...await menu(pine,"Pine",true));
+    found.push(...await afterClose(pine,"Pine"));
     await world.unchanged();
     check(!found.length,"Menu sequence",found);
   },30_000);
@@ -499,8 +635,7 @@ for (const width of [390,1280]) describe(width+"px",()=>{
     const b=await entry.boundingBox();
     check(b,"Missing Row on",found);
     await p.mouse.click(b.x+b.width/2,b.y+b.height/2);
-    await frame(p);
-    found.push(...await menu(trigger,last,true));
+    found.push(...await afterClose(trigger,last));
     await world.unchanged();
     check(!found.length,"Last moment menu",found);
   },20_000);
