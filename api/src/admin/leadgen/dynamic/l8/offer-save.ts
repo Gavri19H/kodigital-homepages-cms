@@ -13,7 +13,7 @@ export const offerSave = String.raw`
   // The page's own check replaces the browser's, for Save and for Enter.
   form.noValidate = true;
   form.stopAtBox = function () {
-    form.querySelectorAll('[data-price-box]').forEach(readPrice);
+    form.querySelectorAll('[data-price-box]').forEach(function (box) { var raw = box.value; readPrice(box); if (document.activeElement === box && !box.validationMessage) setTimeout(function () { box.value = raw; }, 0); });
     var stopped = refusedBox(form, { regular: 'Enter a regular price.' });
     if (stopped) clearIssues();
     return stopped;

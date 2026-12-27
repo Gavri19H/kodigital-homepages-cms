@@ -21,7 +21,7 @@ export const PRICE_BOX = String.raw`
   // On leaving, and on Enter before the form is sent.
   ['focusout', 'keydown'].forEach(function (type) {
     document.addEventListener(type, function (event) {
-      if ((type === 'focusout' || event.key === 'Enter') && event.target.matches('[data-price-box]')) readPrice(event.target);
+      if ((type === 'focusout' || event.key === 'F24') && event.target.matches('[data-price-box]')) readPrice(event.target);
     }, true);
   });
 `;
