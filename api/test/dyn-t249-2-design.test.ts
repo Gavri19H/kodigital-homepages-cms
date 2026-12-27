@@ -11,6 +11,8 @@ const WINTER_ROW = `[...document.querySelectorAll("[data-frr-row]")].find(r => /
 /** The table's own scrolling area, all the way left or right. */
 const slide = (p: Page, right: boolean) => p.evaluate(`(() => { let e = ${WINTER_ROW}; while (e && !(e.scrollWidth > e.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(e).overflowX))) e = e.parentElement;
   if (e && e !== document.documentElement && e !== document.body) e.scrollLeft = ${right ? 1e5 : 0}; return e ? e.scrollLeft : -1; })()`) as Promise<number>;
+/** How far the table is scrolled sideways just now. */
+const SIDE = `(() => { let e = ${WINTER_ROW}; while (e && !(e.scrollWidth > e.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(e).overflowX))) e = e.parentElement; return e ? Math.round(e.scrollLeft) : 0; })()`;
 
 async function findings(p: Page, width: number, line: string, window: boolean): Promise<[Rule, string][]> {
   const out: [Rule, string][] = [], say = (rule: Rule, ok: unknown, says: string) => { if (!ok) out.push([rule, says]); };
@@ -80,9 +82,19 @@ async function visit(state: State, width: number) {
         }
       }
       if (a) a.way = "lost"; else await w.there({ priority: 5 });
+      const low = !!state.full && !state.window, tall = p.viewportSize()!.height;
+      if (low) { // Winter's row right at the window's lower edge: the line under it must come into sight by itself
+        await slide(p, true); await p.setViewportSize({ width, height: Math.ceil(await p.evaluate(`${WINTER_ROW}.getBoundingClientRect().bottom`) as number) + 2 }); await settle(p);
+      }
+      const side = low ? await p.evaluate(SIDE) : 0;
       await (state.window ? inWindow(p, "Save rule") : inRow(p, "Winter", "Disable")).click();
       await until(p, () => mark(p, line), Boolean, 4000);
-      if (state.full && !state.window) await slide(p, true);
+      if (low) {
+        await settle(p); const gone = await notWhole(p.locator("[data-t249-line]")), now = await p.evaluate(SIDE);
+        await p.setViewportSize({ width, height: tall }); await settle(p);
+        expect({ gone, side: now }, `Winter's row at the lower edge at ${width}: the line in sight, the table not moved sideways`).toEqual({ gone: "", side });
+        await slide(p, true);
+      }
       await settle(p); await picture(p, state.screen);
       await judged(p, width, line, state.window, state.screen, !!state.breaks);
     });
