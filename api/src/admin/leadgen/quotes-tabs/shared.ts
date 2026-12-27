@@ -218,6 +218,7 @@ export interface FunnelNode {
   public_id: string;
   funnel_id: string;
   funnel_name: string;
+  name_tag?: string;
   status: string;
   variants: VariantNode[];
   ab_tests: AbTestNode[];
