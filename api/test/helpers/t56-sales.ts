@@ -358,7 +358,7 @@ function store(browser: Browser) {
     await openPlace(p, "dyn-connectors");
     await p.locator("[data-l11-add]:visible").click();
     await p.locator('[data-l11-choice="facebook_server"]:visible').click();
-    const form = p.locator("dialog[data-l11-editor]");
+    const form = p.locator("[data-l11-editor]");
     await form.locator('[name="name"]').fill("Facebook");
     await form.locator('[name="pixel_id"]').fill(pixel);
     for (const name of ["browser", "server"]) await form.locator('[name="' + name + '"]').check();
@@ -375,6 +375,7 @@ function store(browser: Browser) {
     async function purchase() {
       await form.locator("[data-l11-done]").click();
       await form.waitFor({ state: "hidden" });
+      await p.locator("[data-insp-screen=scr-event-plan]:visible").click();
       await grid.locator('[aria-label^="Add cell for Purchase and Facebook"]').click();
       const dialog = p.locator("dialog[data-l11-cell]");
       await dialog.locator('[name="event"]').fill("Purchase");
