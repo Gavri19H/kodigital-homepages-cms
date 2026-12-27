@@ -606,7 +606,7 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
   display:flex;flex-wrap:nowrap;align-items:center;gap:3px;margin:0;min-height:0;padding:6px 12px;background:#fff;border:0;border-bottom:1px solid var(--a-line);overflow:visible}
 /* Data's head also holds Save settings and its message: it may wrap, and the button doesn't push the labels down. */
 [data-builder] #lg-quote-editor .lg-qpanel[data-panel="dyn-connectors"] [data-insp-host]>.builder-head{flex-wrap:wrap;row-gap:8px}
-[data-builder] #lg-quote-editor .lg-qpanel[data-panel="dyn-connectors"] [data-insp-host]>.builder-head>.lg-insp-host-save>button{margin-block:-4px}
+[data-builder] #lg-quote-editor .lg-qpanel[data-panel="dyn-connectors"] [data-insp-host]>.builder-head>.lg-insp-host-save>button{margin-block:-5px}
 @media(max-width:640px){
   [data-builder] #lg-quote-editor .lg-qpanel[data-panel="dyn-connectors"] [data-insp-host]>.builder-head>.lg-insp-host-save:has(>[role=alert]:not([hidden])){display:contents}
   [data-builder] #lg-quote-editor .lg-qpanel[data-panel="dyn-connectors"] [data-insp-host]>.builder-head>.lg-insp-host-save>[role=alert]:not([hidden]){order:1;flex:1 0 100%;text-align:left}
