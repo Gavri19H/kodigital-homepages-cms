@@ -31,13 +31,18 @@ export async function world(entries: readonly string[], touch = false, more: rea
       if (c[0]!.type !== "ContinueButton") ((c[0]!.props ??= {}).dyn ??= {}).motion = { enter: "fade_up" };
       if (e === "part-number") { delete c[1]!.props.dyn; delete c[1]!.props.unit; }
       if (c[1]!.props?.dyn) delete c[1]!.props.dyn.motion;
-      if (look && entries.includes(e)) c[1]!.look = { ...c[1]!.look, ...look };
       if (entries.includes(e) && added.length) c.splice(2, 0, ...added);
     }
     const ids = await loadFixture(async (method, path, body) => {
       const r = await s.ask(API + path, { method, headers: { "content-type": "application/json" }, body: N(body) });
       return { status: r.status, text: await r.text() };
     }, sample, id => markOlderEngine(s.db as never, id));
+    // A look that stood stored before: straight into the section, as an older Save left it.
+    if (look) for (const e of entries) {
+      const db = s.db as any, row = db.prepare("SELECT content_json FROM leadgen_sections WHERE public_id = ?").get(ids.sections[e]!), content = JSON.parse(row.content_json);
+      const part = content.components.find((c: Obj) => c.question_id === qids.get(e)); part.look = { ...part.look, ...look };
+      db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?").run(N(content), ids.sections[e]!);
+    }
     for (const entry of entries) {
       const own = ids.sections[entry]!, slug = "m-" + entry;
       const last = await s.section("Finish " + entry, [text("done", "Done"), go_on("finish")], { activity: "Sample", vertical: "Sample" });
