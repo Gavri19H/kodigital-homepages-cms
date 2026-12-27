@@ -224,8 +224,12 @@ function checklistClient(inspectorV2 = true): string {
       }
       var plan = place.target === targets[6] && document.querySelector('[data-insp-screens] [data-insp-screen="scr-event-plan"]');
       // The tab opens its own first screen a moment later.
-      if (plan) Promise.resolve().then(function () { plan.click(); });
-      var target = !plan && place.target && editor.querySelector(place.target);
+      if (plan) Promise.resolve().then(function () {
+        plan.click();
+        var grid = editor.querySelector(place.target);
+        if (grid) { grid.scrollIntoView({block:'nearest'}); grid.focus(); }
+      });
+      var target = place.target && editor.querySelector(place.target);
       if (target) { target.scrollIntoView({block:'nearest'}); target.focus(); }
       return true;
     }
