@@ -14,7 +14,7 @@ const supply = (ref: string) => t.put(q, [post], [cell("email_given", "join", [v
 const openCell = async () => { await page.locator("[data-l11-cell-key]:visible").filter({ hasText: "join" }).click(); await page.waitForTimeout(600); };
 const ABOVE = /answers? this funnel does not have/i, STAYS = /goal/i;
 const cellSays = async () => (await page.locator("td[data-l11-connector]:visible").filter({ hasText: "join" }).allInnerTexts()).join(" ").replace(/\s+/g, " ");
-const goalPicker = async () => { await openCell(); await page.locator("dialog[open] [data-dyn-var-target^=l11-plan]").first().click(); return offered(page); };
+const goalPicker = async () => { await openCell(); await page.locator("[data-l11-cell][open] [data-dyn-var-target^=l11-plan]").first().click(); return offered(page); };
 const section = (s: string, classic = false) => page.goto(`https://editor.test/admin/leadgen/sections/${q.screens[s]}/edit?quote_id=${q.id}${classic ? "&inspector=1" : ""}`).then(() => page.waitForTimeout(1200));
 const layer = async (id: string) => { await page.locator(`[data-outline-qid="${id}"] [data-outline-row]`).first().click(); await page.waitForTimeout(900); };
 const NO_PASSWORD = (list: string[]) => list.filter((x) => /password|stored_pin|^lock/i.test(x) && !/set password/i.test(x));
@@ -28,7 +28,8 @@ describe("T40.2", () => {
 
   it("row 2: with 'Skip the event if empty' the cell says never sent, naming goal", async () => {
     supply("answer:primary_goal"); await t.connectors(page, q); await plan(page); await openCell();
-    await page.locator("dialog[open] [name=skip_if_empty]").check(); await applyCell(page);
+    await page.locator("[data-l11-cell-field] summary").first().click();
+    await page.locator("[data-l11-cell][open] [name=skip_if_empty]").check(); await applyCell(page);
     const says = await cellSays(); say("2.2", says);
     expect(says).toMatch(/never (be )?sen[dt]s?|not sent|never/i); expect(says).toMatch(STAYS);
   }, T);

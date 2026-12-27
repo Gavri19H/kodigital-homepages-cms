@@ -286,7 +286,7 @@ ${full ? ROWS_OPEN : String.raw`  function openDialog(dialog) {
   function showStatus(message) {
     if (message !== undefined) areaMessage = message;
     status.textContent = pendingKeyInput() ? pendingKeyMessage : areaMessage;
-${full ? "    status.classList.toggle('is-bad', !/^(|Saved|Saving\\u2026|Unsaved changes)$/.test(status.textContent));\n    status.setAttribute('role', status.classList.contains('is-bad') ? 'alert' : 'status');\n" : ""}  }
+${full ? "    status.classList.toggle('is-bad', !/^(|Saved|Saving\\u2026|Unsaved changes)$/.test(status.textContent));\n    status.setAttribute('role', status.classList.contains('is-bad') ? 'alert' : 'status');\n    status.toggleAttribute('data-l11-refused', !!save.refusal && status.textContent === save.refusal);\n" : ""}  }
 
   function keysReady() {
     var input = pendingKeyInput();
@@ -933,7 +933,7 @@ ${ISSUES_TEXT}${full ? "\n" + ROWS_WORDS : ""}
     var submitted = access.get();
     // A populated saved area has nothing to write after viewing its settings.
     if (submitted.connectors.length && sentRevision === savedRevision${full ? " && !unconfirmed && !lostFields.size" : ""}) {
-      showStatus('Saved');
+      ${full ? "planStored();" : "showStatus('Saved');"}
       return;
     }
     ${full ? String.raw`if (!confirmFacebookMove(submitted)) {
@@ -965,10 +965,7 @@ ${ISSUES_TEXT}${full ? "\n" + ROWS_WORDS : ""}
         lostFields.clear();
         savedArea = sentArea;
         savedRevision = sentRevision;
-        showStatus(savedRevision === revision ? 'Saved' : 'Unsaved changes');
-      }).then(function () {
-        // Those who wait for the word have read it; what was typed while the Save ran is not stored.
-        if (areaMessage === 'Saved' && openId && !save.boxSame()) showStatus('Unsaved changes');
+        planStored();
       });
       return Promise.resolve(saveEnd(response, submitted)).then(showStatus);` : String.raw`if (response.ok) {
         savedRevision = sentRevision;
@@ -984,14 +981,14 @@ ${ISSUES_TEXT}${full ? "\n" + ROWS_WORDS : ""}
   }
 
   save.addEventListener('click', function () {
-    if (applyEditor && !applyEditor()) return;
+${full ? "    newPress();\n    var held = document.activeElement === save;\n" : ""}    if (applyEditor && !applyEditor()) return;
     save.disabled = true;
     showStatus('Saving\u2026');
     ${full ? "saving = " : ""}Promise.resolve().then(saveArea).catch(function () {
       ${full ? "unconfirmed = true;\n      " : ""}showStatus(${full ? "unsure" : "'Could not save the connectors. Try again.'"});
     }).finally(function () {
       ${full ? "saving = undefined;\n      " : ""}save.disabled = false;
-    });
+${full ? "      // Switched off while it ran, the button lost the focus.\n      if (held && save.refusal && document.activeElement === document.body) save.focus({ preventScroll: true });\n" : ""}    });
   });
 })();`;
 }

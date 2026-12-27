@@ -661,6 +661,20 @@ export const ROWS_EDIT = String.raw`
     return Array.from(editor.querySelectorAll('input:not([type=password]),select,textarea')).filter(function (control) { return control.name !== 'product_offer'; });
   }
   function boxValue(control) { return control.type === 'checkbox' ? control.checked : control.value.trim(); }
+  save.isSaving = function () { return !!saving; };
+  // The stored plan and the open draft have separate lifetimes.
+  save.storedCount = 0;
+  function draftChanged() {
+    return (openId && !save.boxSame()) || (save.cellUnsaved && save.cellUnsaved());
+  }
+  function planStored() {
+    if (savedRevision === revision) save.storedCount++;
+    showStatus(savedRevision !== revision || draftChanged() ? 'Unsaved changes' : 'Saved');
+  }
+  save.cellChanged = function () {
+    if (areaMessage === 'Saved' && draftChanged()) showStatus('Unsaved changes');
+    else if (areaMessage === 'Unsaved changes' && !draftChanged() && !save.unsaved()) showStatus('');
+  };
   save.boxSame = function () {
     var now = boxControls();
     return !openNew && now.length === boxStored.size && now.every(function (control) { return boxStored.get(control) === boxValue(control); });
@@ -1096,12 +1110,29 @@ export const ROWS_WORDS = String.raw`
     else if (!shown.hidden) shown.focus();
     return 'Unsaved changes';
   }
+  // A refusal without a named field stands at the Save that was pressed: here, or in the page's own line (inspector/screen-host.ts).
+  var pressedAbove = false;
+  save.refusal = '';
+  function plainRefusal(text) {
+    save.refusal = text;
+    return pressedAbove ? '' : text;
+  }
+  // The other Save says the same refusal now.
+  save.refusalMoved = function () {
+    if (save.refusal && areaMessage === save.refusal) showStatus('');
+  };
+  function newPress() {
+    if (save.refusal && areaMessage === save.refusal) showStatus('Unsaved changes');
+    save.refusal = '';
+    pressedAbove = !!save.fromAbove;
+  }
   function saveEnd(response, submitted) {
     if (ended(response) === 'unsure') throw new Error();
     if (response.status === 409) return 'Not saved. Move this funnel to the new engine first.';
     if (response.status === 412) return otherWindow;
-    if (response.status === 404) return 'Check the funnel.';
+    if (response.status === 404) return plainRefusal('Check the funnel.');
     return response.json().catch(function () { return {}; }).then(function (result) {
-      return refusalText(result && Array.isArray(result.issues) ? result.issues : [], submitted);
+      var issues = result && Array.isArray(result.issues) ? result.issues : [];
+      return issues.length ? refusalText(issues, submitted) : plainRefusal(notSaved);
     });
   }`;

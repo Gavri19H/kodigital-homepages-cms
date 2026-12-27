@@ -1,3 +1,4 @@
+import { planChoice } from "./event-plan-choice";
 import type { Locator, Page, Request as BrowserRequest } from "playwright";
 import { expect, vi } from "vitest";
 import { markNewerEngine } from "./dyn-look-engine-marker";
@@ -232,7 +233,7 @@ async function shopConnection(store: Store) {
     await form.waitFor({ state: "hidden" });
     await p.locator("[data-insp-screen=scr-event-plan]:visible").click();
     await p.locator('[data-l11-moment="purchase"] [aria-label^="Add cell for Purchase and Shop"]').click();
-    const cell = p.locator("dialog[data-l11-cell]");
+    const cell = p.locator("[data-l11-cell][open]");
     await cell.locator('[name="event"]').fill("Purchase");
     for (const [name, source] of [
       ["value", "Predicted value"], ["actual_amount", "This moment: amount"],
@@ -241,12 +242,13 @@ async function shopConnection(store: Store) {
       await cell.locator("[data-l11-add-field]").click();
       const row = cell.locator("[data-l11-cell-field]").last();
       await row.locator('[name="field_name"]').fill(name);
-      await row.locator('[name="group"]').selectOption({ label: "Custom data" });
+      await row.locator("summary").click();
+      await planChoice(row, "group", "Custom data");
       if (source === "Event ID") {
-        await row.locator('[name="source_kind"]').selectOption("event");
-        await row.locator('[name="event_detail"]').selectOption({ label: source });
+        await planChoice(row, "source_kind", "Event detail");
+        await planChoice(row, "event_detail", source);
       } else {
-        await row.locator('[name="source_kind"]').selectOption("variable");
+        await planChoice(row, "source_kind", "Variable");
         await row.locator("[data-dyn-var-target]").click();
         const picker = p.locator("#lg-dyn-var-picker");
         await picker.locator('input[type="search"]').fill(source.replace("This moment: ", ""));
@@ -254,6 +256,7 @@ async function shopConnection(store: Store) {
         await picker.waitFor({ state: "hidden" });
       }
     }
+    await cell.getByText("Only when", { exact: true }).click();
     for (const rule of ["plans_only", "only_if_browser_fired"]) await cell.locator('[name="' + rule + '"]').check();
     await cell.locator("[data-l11-apply-cell]").click();
     await cell.waitFor({ state: "hidden" });

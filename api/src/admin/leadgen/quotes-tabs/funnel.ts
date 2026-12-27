@@ -5557,7 +5557,7 @@ ${inspectorHost ? `    if (el.hasAttribute('data-footer-social-add')) { addSocia
   var panelRows = [
     panelRow('Variables', '[data-l1-save]'),
     panelRow('Pop-up rules', '[data-l7-save]', function (save) { return !save.disabled || save.ariaBusy === 'true'; }, 'quote-area:popups'),
-    panelRow('Connectors', '[data-l11-save]', function (save) { return boxUnsaved(save) || save.unsaved && save.unsaved(); }, 'quote-area:connectors'),
+    panelRow('Connectors', '[data-l11-save]', function (save) { return save.cellUnsaved && save.cellUnsaved() || boxUnsaved(save) || save.unsaved && save.unsaved(); }, 'quote-area:connectors', function () { var save = document.querySelector('[data-l11-save]'); return !!save.isSaving && save.isSaving(); }),
     panelRow('Flow', '[data-l12-save]', null, 'quote-area:flow'),
     panelRow('Settings', '[data-funnel-settings-save]', function () { return window.__lgSettingsUnsaved && window.__lgSettingsUnsaved(); }),
     panelRow('A/B shares', '#lg-save-allocations', function () {

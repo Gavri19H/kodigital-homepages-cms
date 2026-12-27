@@ -1,3 +1,4 @@
+import { planChoice } from "./event-plan-choice";
 // All traffic ends in process. Chromium uses the admin and public routers over
 // the same migrated database. Only the payment and ad platforms are stand-ins.
 import { chromium, type Browser, type Page, type Locator } from "playwright";
@@ -377,14 +378,15 @@ function store(browser: Browser) {
       await form.waitFor({ state: "hidden" });
       await p.locator("[data-insp-screen=scr-event-plan]:visible").click();
       await grid.locator('[aria-label^="Add cell for Purchase and Facebook"]').click();
-      const dialog = p.locator("dialog[data-l11-cell]");
+      const dialog = p.locator("[data-l11-cell][open]");
       await dialog.locator('[name="event"]').fill("Purchase");
       for (const [name, variable] of [["value", "amount"], ["currency", "currency"]] as const) {
         await dialog.locator("[data-l11-add-field]").click();
         const row = dialog.locator("[data-l11-cell-field]").last();
         await row.locator('[name="field_name"]').fill(name);
-        await row.locator('[name="group"]').selectOption({ label: "Custom data" });
-        await row.locator('[name="source_kind"]').selectOption({ label: "Variable" });
+        await row.locator("summary").click();
+        await planChoice(row, "group", "Custom data");
+        await planChoice(row, "source_kind", "Variable");
         await row.locator("[data-dyn-var-target]").click();
         const picker = p.locator("#lg-dyn-var-picker");
         await picker.locator('input[type="search"]').fill(variable);
