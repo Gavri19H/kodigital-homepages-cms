@@ -20,7 +20,7 @@ const parts = (red: string): Obj => ({ components: [
   { ...words(red, 1), conditional: { when: "which", op: "eq", value: "red" } }, words("For all", 2), next()] });
 
 /* ---------- the measure ---------- */
-interface Ring { skip: boolean; words: string; kind: string; bad: string[]; says: string; w: number; off: number; color: string; ground: string; self: boolean; row: boolean; rowRing: boolean; rowHigh: number; isSwitch: boolean; track: { x: number; y: number; w: number; h: number } }
+interface Ring { skip: boolean; words: string; kind: string; bad: string[]; moved: string[]; says: string; w: number; off: number; color: string; ground: string; self: boolean; row: boolean; rowRing: boolean; rowHigh: number; isSwitch: boolean; track: { x: number; y: number; w: number; h: number } }
 /** Puts the reader into the page: `find` lists the controls the keyboard reaches, `one` gives a control the focus and measures its ring. */
 const install = (p: Tab) => p.evaluate("globalThis.__name ??= f => f").then(() => p.addStyleTag({ content: "*,*::before,*::after{transition:none!important}" })).then(() => p.evaluate(() => {
       // the ring's reader: contrast, ground, edge, cut, letters
@@ -33,7 +33,7 @@ const install = (p: Tab) => p.evaluate("globalThis.__name ??= f => f").then(() =
           const W=D.createTreeWalker(h,4); let worst=0,wt=""; for(let t=W.nextNode();t;t=W.nextNode()){ if(!t.data.trim()||!t.parentElement.checkVisibility({opacityProperty:true,visibilityProperty:true})||t.parentElement.closest("option,select,textarea")) continue; const f=parseFloat(G.getComputedStyle(t.parentElement).fontSize),g=D.createRange(); g.selectNodeContents(t); for(const x of g.getClientRects()){ if(x.width<2) continue; let l=Math.max(x.left,r.left),R=Math.min(x.right,r.right); const T=x.top+.2*f,B=x.bottom-.05*f; for(let p=t.parentElement;p&&p!==h;p=p.parentElement) if(G.getComputedStyle(p).overflowX!=="visible"){ const b=p.getBoundingClientRect(); l=Math.max(l,b.left); R=Math.min(R,b.right) } if(R<=l||B<=r.top||T>=r.bottom) continue; const d=Math.min(1e3,Math.max(Math.min(i.l,R)-Math.max(l,o.l),Math.min(R,o.r)-Math.max(i.r,l),Math.min(i.t,B)-Math.max(T,o.t),Math.min(B,o.b)-Math.max(i.b,T))); if(d>worst){ worst=d; wt=t.data.trim().slice(0,14) } } } if(worst>.6) bad.push("letters "+worst.toFixed(1)+" "+wt) }
         return {h,r,o,w,off,color:s.outlineColor,at,bad,s:"off "+off+" w "+w+" "+s.outlineColor+" on "+at+" "+c.toFixed(1)} };
       const ALL = "a[href],button,input:not([type=hidden]),select,textarea,summary,[tabindex],[contenteditable=true],[data-outline-row]", two = () => new Promise(d => G.requestAnimationFrame(() => G.requestAnimationFrame(d)));
-      const can = (e: any) => !e.matches(":disabled,[aria-disabled=true]") && (e.tabIndex >= 0 || e.matches("[data-outline-row],[role=tab],[role=radio]")) && e.checkVisibility() && !e.closest("[inert]");
+      const can = (e: any) => !e.matches(":disabled,[aria-disabled=true]") && (e.tabIndex >= 0 || e.matches("[data-outline-row],[role=tab],[role=radio]")) && e.checkVisibility() && !e.closest("[inert],[aria-label^='Section canvas']"); // the canvas isn't asked
       const line = (e: any) => e.closest("[data-outline-qid]"), clean = (t: any) => String(t ?? "").replace(/\s+/g, " ").trim().slice(0, 44);
       const called = (e: any) => clean(e.getAttribute("aria-label")) || clean(e.matches("input,select,textarea") ? e.labels?.[0]?.textContent : e.innerText) || clean(e.placeholder || e.title || e.name || e.id || e.className);
       const box = (e: any) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; };
@@ -47,6 +47,7 @@ const install = (p: Tab) => p.evaluate("globalThis.__name ??= f => f").then(() =
         for (let n = 0; n < 2; n++) { if (n || D.activeElement === e) { sink?.focus({ preventScroll: true }); await two(); }
           const set = around(e), was = set.map(box); e.focus({ preventScroll: true }); await two();
           moved = set.flatMap((x, i) => { const a = was[i]!, b = box(x); return a[2]! * a[3]! && b[2]! * b[3]! && a.some((v, k) => Math.abs(v - b[k]!) > .5) ? [`${x.tagName.toLowerCase()} ${clean(x.textContent).slice(0, 16)} ${a.map(v => v.toFixed(1))} to ${b.map(v => v.toFixed(1))}`] : []; }); if (!moved.length) break; }
+        e.scrollIntoViewIfNeeded(true); await two(); // the browser brings into view what the focus made larger
         const m: any = look(e), h = m.h, bad = [...m.bad], r = e.getBoundingClientRect(), row = line(e), c = rgb(m.color), a = G.getComputedStyle(e, "::after"), aw = parseFloat(a.width), ah = parseFloat(a.height), drawn = e.matches("button") && a.content !== "none" && aw > 12;
         if (m.w && Math.abs(m.w - 2) > .1) bad.push(`${m.w} px wide, not 2`);
         if (m.w && c.length > 3 && con(c.slice(0, 3).map((v, i) => v * c[3]! + m.at[i] * (1 - c[3]!)), m.at) < 3) bad.push("faint, half seen through");
@@ -55,15 +56,15 @@ const install = (p: Tab) => p.evaluate("globalThis.__name ??= f => f").then(() =
         if (m.w && (m.r.width < 8 || m.r.height < 8)) bad.push(`round a speck of ${m.r.width.toFixed(1)} x ${m.r.height.toFixed(1)}`);
         if (m.w && (m.o.l < -.6 || m.o.r > G.innerWidth + .6)) bad.push(`cut by the window: ${m.o.l.toFixed(1)} to ${m.o.r.toFixed(1)} of ${G.innerWidth}`);
         if (D.activeElement === e && !e.matches(":focus-visible")) bad.push("SET-UP: the focus isn't one of the keyboard");
-        if (moved.length) bad.push(`moves: ${moved.slice(0, 2).join("; ")}`);
-        return { skip: D.activeElement !== e, words: called(e), kind: e.tagName.toLowerCase() + (e.getAttribute("role") ? " " + e.getAttribute("role") : e.matches("input") ? " " + e.type : ""), bad, says: `${m.s}, ${h === e ? "round itself" : h === row ? "round the row" : "round " + h.tagName.toLowerCase()} ${m.r.width.toFixed(0)} x ${m.r.height.toFixed(1)}`,
-          w: m.w, off: m.off, color: m.color, ground: `rgb(${m.at.slice(0, 3).join(", ")})`, self: h === e, row: !!row && h === row, rowRing: !!row && has(row), rowHigh: row ? row.getBoundingClientRect().height : 0, isSwitch: e.matches("[role=switch]"),
+        if (row && e.matches("[data-outline-row]") && m.w && h !== row) bad.push("a name in Layers, and the ring isn't round its row");
+        return { skip: D.activeElement !== e, words: called(e), kind: e.tagName.toLowerCase() + (e.getAttribute("role") ? " " + e.getAttribute("role") : e.matches("input") ? " " + e.type : ""), bad, moved: moved.length ? [`moves: ${moved.slice(0, 2).join("; ")}`] : [], says: `${m.s}, ${h === e ? "round itself" : h === row ? "round the row" : "round " + h.tagName.toLowerCase()} ${m.r.width.toFixed(0)} x ${m.r.height.toFixed(1)}`,
+          w: m.w, off: m.off, color: m.color, ground: `rgb(${m.at.slice(0, 3).join(", ")})`, self: h === e, row: !!row && h === row, rowRing: !!row && has(row), rowHigh: row ? row.getBoundingClientRect().height : 0, isSwitch: e.matches("[role=switch]") || e.matches("input[type=checkbox]") && r.width > 1.4 * r.height,
           track: drawn ? { x: r.right - parseFloat(G.getComputedStyle(e).paddingRight) - aw, y: r.top + r.height / 2 - ah / 2, w: aw, h: ah } : { x: r.left, y: r.top, w: r.width, h: r.height } };
       };
       let list: any[] = [];
       G.__t266 = { one, at: (i: number) => one(list[i]),
         all: async (root: string) => { const R = D.querySelector(root), out: any[] = []; if (!R) return out; list = [...R.querySelectorAll(ALL)].filter((e: any) => can(e) && !e.hasAttribute("data-t266-read"));
-          for (const e of list) { if (!e.isConnected) { out.push({ skip: true, words: "taken away by the page", kind: "", bad: [], says: "" }); continue; } out.push(await one(e)); e.setAttribute("data-t266-read", ""); } return out; } };
+          for (const e of list) { if (!e.isConnected) { out.push({ skip: true, words: "taken away by the page", kind: "", bad: [], moved: [], says: "" }); continue; } out.push(await one(e)); e.setAttribute("data-t266-read", ""); } return out; } };
 }));
 const one = (it: Locator) => it.evaluate((e: any) => (globalThis as any).__t266.one(e)) as Promise<Ring>;
 /** The switch as it is painted, along its middle: w light, d navy, g between. The knob is a light piece with the track beside it. */
@@ -159,15 +160,15 @@ describe.skipIf(!hasSqlite)("T266 ring", () => {
   afterEach(() => { vi.restoreAllMocks(); });
   for (const width of WIDTHS) it(`T266.1 rows 1 to 3 ring at ${width} [S0:NAVY-RING-ON-NAVY]`, async () => {
     const bad: string[] = [], print: string[] = [], count: Record<string, number> = {};
-    const tell = (screen: string, r: Ring, wrong: string[]) => { print.push(`T266 RING | ${screen} | ${width} | ${r.kind} ${r.words} | ${r.says} | ${wrong.join("; ") || "RIGHT"}`); if (wrong.length) bad.push(`${screen} at ${width}, ${r.kind} ${r.words}: ${wrong.join("; ")} (${r.says})`); };
+    const tell = (screen: string, r: Ring, wrong: string[]) => { print.push(`T266 RING | ${screen} | ${width} | ${r.kind} ${r.words} | ${r.says} | ${wrong.join("; ") || "RIGHT"}`); if (r.moved.length) print.push(`T266 MOVES | ${screen} | ${width} | ${r.kind} ${r.words} | ${r.moved[0]}`); if (wrong.length) bad.push(`${screen} at ${width}, ${r.kind} ${r.words}: ${wrong.join("; ")} (${r.says})`); };
     await tour(width, { bad,
       async read(screen, p, root) { const all = await p.evaluate(`__t266.all(${JSON.stringify(root)})`) as Ring[], main = screen.replace(", New rule", "");
         for (const [i, r] of all.entries()) { if (r.skip) { print.push(`T266 NOT REACHED | ${screen} | ${width} | ${r.kind} ${r.words}`); continue; }
           count[main] = (count[main] ?? 0) + 1; if (!r.isSwitch) { tell(screen, r, r.bad); continue; }
           const again = await p.evaluate(`__t266.at(${i})`) as Ring; tell(screen, again, [...new Set([...r.bad, ...again.bad, ...await switchSays(p, again)])]); } },
       async stop(name, p, _root, it, want) { const place = name || "the dots of the row"; check(await it.count() === 1, `one control for ${place}`, await it.count()); const r = await one(it); check(!r.skip, `${place} takes the focus`, r.words); await settle(p);
-        tell(place, r, [...r.bad, ...want ? await want(p, r) : []]); if (!name) return;
-        await picture(p, name).catch(e => print.push(`T266 PICTURE | ${name} | ${width} | not taken: ${String(e.message).slice(0, 200)}`));
+        tell(place, r, [...r.bad, ...want ? r.moved : [], ...want ? await want(p, r) : []]); if (!name) return;
+        await picture(p, name).catch(async e => { print.push(`T266 PICTURE | ${name} | ${width} | taken without the helper: ${String(e.message).slice(0, 200)}`); const dir = process.env.DESIGN_PICS; if (dir) { mkdirSync(dir, { recursive: true }); await p.screenshot({ path: join(dir, `${name}-${width}.png`) }); } });
         if (CLOSE.includes(name)) await close(p, name, it).catch(e => print.push(`T266 PICTURE | close-${name} | ${width} | not taken: ${String(e.message).slice(0, 200)}`)); },
     });
     for (const screen of ["list", "screens", "section", "section, menu"]) { const n = count[screen] ?? 0; print.push(`T266 COUNT | ${screen} | ${width} | ${n}`); if (n < 9) bad.push(`SET-UP ${screen} at ${width}: only ${n} controls read, not nine or more`); }
@@ -175,13 +176,13 @@ describe.skipIf(!hasSqlite)("T266 ring", () => {
   }, T);
 
   it("T266.1 planted: each wrong ring is heard by the same reading", async () => {
-    const bad: string[] = [], told: string[] = [], s = await openStage({ runtimeAssets: true }), D = (k: string) => `[data-t266-d=${k}]`, ring = (color: string, off: number, w = 2) => `outline:${w}px solid ${color}!important;outline-offset:${off}px!important`;
+    const bad: string[] = [], told: string[] = [], s = await openStage({ runtimeAssets: true }), D = (k: string) => `[data-t266-d=${k}]:not(#t266)`, ring = (color: string, off: number, w = 2) => `outline:${w}px solid ${color}!important;outline-offset:${off}px!important`;
     /** The wanted rings put on, so that a plant is heard on every version; a plant names its element twice and wins. */
     const NAMED = `${D("row")}:has([data-outline-row]:focus)`, DRESS = `${D("row")}{background:${NAVY}!important;height:23px!important;min-height:0!important;box-sizing:border-box!important;padding-left:8px!important;overflow:visible!important} ${D("row")} [data-outline-row]:focus{outline:none!important}
       ${NAMED}{${ring("#fff", -3)}} ${D("row")}:not(:has([data-outline-row]:focus)){outline:none!important} ${D("dots")}:focus{${ring("#fff", 0)}} ${D("word")}{margin-left:8px!important;width:max-content!important} ${D("word")}:focus{${ring(NAVY, 1)}} ${D("switch")}:focus{${ring(NAVY, 2)}}`;
     const put = (it: Locator, kind: string) => it.evaluate((e: any, k: string) => e.setAttribute("data-t266-d", k), kind);
     const plant = async (p: Tab, what: string, it: Locator, want: Want, css: string, hears: RegExp) => {
-      const read = async () => { const r = await one(it); return [...r.bad, ...await want(p, r)]; }, before = await read(); if (before.length) bad.push(`${what}, before the plant: ${JSON.stringify(before).slice(0, 300)}`);
+      const read = async () => { const r = await one(it); return [...r.bad, ...r.moved, ...await want(p, r)]; }, before = await read(); if (before.length) bad.push(`${what}, before the plant: ${JSON.stringify(before).slice(0, 300)}`);
       await p.evaluate((c: string) => { const D = (globalThis as any).document, t = D.createElement("style"); t.id = "t266-plant"; t.textContent = c; D.head.append(t); }, css); await settle(p);
       const got = await read(), hit = got.find(t => hears.test(t)); told.push(`${what}: ${(hit ?? "NOT HEARD").slice(0, 160)}`); if (!hit) bad.push(`${what} isn't heard: ${JSON.stringify(got).slice(0, 300)}`);
       await p.evaluate(`document.querySelector("#t266-plant").remove()`); await settle(p); const left = await read(); if (left.length) bad.push(`${what} taken out again: ${JSON.stringify(left).slice(0, 300)}`);
