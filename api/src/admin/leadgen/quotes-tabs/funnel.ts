@@ -6908,7 +6908,45 @@ ${inspectorHost ? `    stagePages(funnel, explicitRemoval === true);` : `    var
   }
 
   /* ================= INLINE RENAME ================= */
-${inspectorHost ? "" : `  function beginRename(nameEl, funnelPub) {
+${inspectorHost ? `  function beginRename(nameEl, pub) {
+    var held = names[pub], f = funnelByPublic(pub);
+    if (!f || nameEl.getAttribute('data-editing') === '1' || held && held.busy) return;
+    if (!f.name_tag) { showInlineErr(placementColumn(f), 'Not loaded. Reload the page.'); return; }
+    var original = nameEl.textContent;
+    nameEl.setAttribute('data-editing', '1');
+    nameEl.classList.add('is-editing');
+    nameEl.setAttribute('contenteditable', 'true');
+    nameEl.focus();
+    function finish(key) {
+      nameEl.removeAttribute('contenteditable');
+      nameEl.setAttribute('data-editing', '0');
+      nameEl.classList.remove('is-editing');
+      nameEl.removeEventListener('blur', onBlur);
+      nameEl.removeEventListener('keydown', onKey);
+      var next = nameEl.textContent.trim();
+      // Sent without a sure answer: it may be stored, so Escape only takes back what was typed since.
+      var unsure = held && held.sent;
+      if (!unsure && (key === 'Escape' || held && next === held.name)) {
+        delete names[pub];
+        showName(pub, (funnelByPublic(pub) || f).name);
+        return;
+      }
+      if (key === 'Escape' || next === '' || next === original && !(held && key === 'Enter')) {
+        nameEl.textContent = original;
+        return;
+      }
+      held = names[pub] = held || { name: f.name, tag: f.name_tag };
+      held.typed = next;
+      sendName(pub);
+    }
+    function onBlur() { finish(); }
+    function onKey(e) {
+      if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); finish(e.key); }
+    }
+    nameEl.addEventListener('blur', onBlur);
+    nameEl.addEventListener('keydown', onKey);
+  }
+` : `  function beginRename(nameEl, funnelPub) {
     if (nameEl.getAttribute('data-editing') === '1') { return; }
     nameEl.setAttribute('data-editing', '1');
     nameEl.className = nameEl.className.replace(/\\s*is-editing/g, '') + ' is-editing';
@@ -9091,44 +9129,6 @@ function boardPlacementScript(): string {
         if (!nameHeld()) reloadPage(false, true);
       });
     }).catch(uncertain);
-  }
-  function beginRename(nameEl, pub) {
-    var held = names[pub], f = funnelByPublic(pub);
-    if (!f || nameEl.getAttribute('data-editing') === '1' || held && held.busy) return;
-    if (!f.name_tag) { showInlineErr(placementColumn(f), 'Not loaded. Reload the page.'); return; }
-    var original = nameEl.textContent;
-    nameEl.setAttribute('data-editing', '1');
-    nameEl.classList.add('is-editing');
-    nameEl.setAttribute('contenteditable', 'true');
-    nameEl.focus();
-    function finish(key) {
-      nameEl.removeAttribute('contenteditable');
-      nameEl.setAttribute('data-editing', '0');
-      nameEl.classList.remove('is-editing');
-      nameEl.removeEventListener('blur', onBlur);
-      nameEl.removeEventListener('keydown', onKey);
-      var next = nameEl.textContent.trim();
-      // Sent without a sure answer: it may be stored, so Escape only takes back what was typed since.
-      var unsure = held && held.sent;
-      if (!unsure && (key === 'Escape' || held && next === held.name)) {
-        delete names[pub];
-        showName(pub, (funnelByPublic(pub) || f).name);
-        return;
-      }
-      if (key === 'Escape' || next === '' || next === original && !(held && key === 'Enter')) {
-        nameEl.textContent = original;
-        return;
-      }
-      held = names[pub] = held || { name: f.name, tag: f.name_tag };
-      held.typed = next;
-      sendName(pub);
-    }
-    function onBlur() { finish(); }
-    function onKey(e) {
-      if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); finish(e.key); }
-    }
-    nameEl.addEventListener('blur', onBlur);
-    nameEl.addEventListener('keydown', onKey);
   }
   `;
 }
