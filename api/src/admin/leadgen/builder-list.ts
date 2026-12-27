@@ -217,9 +217,9 @@ body:has([data-builder-rows])>[data-kebab-menu] .lg-kebab-item{font-size:12px;pa
 [data-builder]:has([data-builder-rows]) .leadgen-tab.active{color:var(--a-navy);background:var(--a-tint)}
 [data-builder]:has([data-builder-rows]) .builder-head{flex-wrap:nowrap}
 [data-builder]:has([data-builder-rows]) .builder-head h1{font:700 13px/1.45 var(--a-font)}
-[data-builder]:has([data-builder-rows]) :is(.builder-head .btn,.builder-create>summary,.pagination-links :is(span,a),[data-builder-rows] :is(.table-actions,[data-offer-usage-links])>:is(.btn,button)){box-sizing:border-box;height:28px;min-height:0;padding:5px 12px;border-radius:7px;font:600 11.5px/16px var(--a-font);white-space:nowrap}
-[data-builder]:has([data-builder-rows]) :is(.pagination-links a,[data-builder-rows] :is(.table-actions,[data-offer-usage-links])>:is(.btn,button)){border:1px solid var(--a-line)}
-[data-builder]:has([data-builder-rows]) :is(.pagination-links a,[data-builder-rows] :is(.table-actions,[data-offer-usage-links])>:is(.btn,button):not([aria-expanded=true])){background:#fff}
+[data-builder]:has([data-builder-rows]) :is(.builder-head .btn,.builder-create>summary,.pagination-links :is(span,a),[data-builder-rows] :is(.table-actions,[data-row-actions],[data-offer-usage-links])>:is(.btn,button)){box-sizing:border-box;height:28px;min-height:0;padding:5px 12px;border-radius:7px;font:600 11.5px/16px var(--a-font);white-space:nowrap}
+[data-builder]:has([data-builder-rows]) :is(.pagination-links a,[data-builder-rows] :is(.table-actions,[data-row-actions],[data-offer-usage-links])>:is(.btn,button)){border:1px solid var(--a-line)}
+[data-builder]:has([data-builder-rows]) :is(.pagination-links a,[data-builder-rows] :is(.table-actions,[data-row-actions],[data-offer-usage-links])>:is(.btn,button):not([aria-expanded=true])){background:#fff}
 [data-builder]:has([data-builder-rows]) [data-builder-rows] .table-actions [data-kebab-toggle]{height:28px;min-height:0}
 [data-builder]:has([data-builder-rows]) :is(.builder-head .lg-chip,[data-builder-rows] .badge){padding:2px 8px;border-radius:999px;font:600 10.5px/1.45 var(--a-font);white-space:nowrap}
 [data-builder]:has([data-builder-rows]) [data-builder-rows] tbody>tr{border-radius:9px}
