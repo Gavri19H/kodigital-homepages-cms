@@ -1064,7 +1064,7 @@ ${inline ? String.raw`          var name = copyName(need, sourcePopups.has(need.
           var preselected = need.preselected && (need.kind === 'question' ? 'answer:' : '') + need.preselected;
           choices(need, connector).forEach(function (item) {
             option(select, item.id, item.label);
-            if (item.id === preselected) select.value = item.id;
+            if (item.id === preselected || (need.kind === 'connection' && item.label === need.label)) select.value = item.id;
           });
           controls.set(key, select);
           select.addEventListener('change', refresh);
