@@ -704,6 +704,12 @@ export const inspectorLayoutScript = `(function () {
         var first = Array.from(group.children).find(function (row) {
           return !row.matches('summary,[hidden],[data-insp-off],[data-insp-empty],[data-studio-blank]') && !gone(row);
         });
+        // Hidden fields can precede the first switch in a disclosure.
+        if (group.firstSetting !== first) {
+          if (group.firstSetting) group.firstSetting.removeAttribute('data-first-setting');
+          if (first) first.setAttribute('data-first-setting', '');
+          group.firstSetting = first;
+        }
         var caption = first && first.querySelector(':scope > .form-label,:scope > [data-part-caption],:scope > [data-insp-control] > .form-label');
         var repeat = caption && !first.querySelector('[data-here-dot]') && !caption.children.length && caption.textContent.trim() === heading;
         if (group.repeatLabel && group.repeatLabel !== caption) group.repeatLabel.removeAttribute('data-fold-repeat');

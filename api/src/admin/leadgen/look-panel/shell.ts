@@ -487,6 +487,12 @@ export function lookTabs(host: any, o: LookTabsOptions) {
         return picks[i]!.every(function (key) { return same(values[key + line.end], preset.options[i]!.values[key]); });
       }
       var chips = chipRow(preset.options.map(function (choice) { return choice.label; }), function (i) {
+        // A plain answer uses the normal scale. An exact size supersedes
+        // it, even when the number happens to match the default size.
+        if (studioPart && o.role === "answer_text" && preset.field === "text.scale" && !line.end &&
+            values["text.scale"] === undefined && values["text.size"] === undefined) {
+          return preset.options[i]!.values["text.scale"] === 1;
+        }
         // Outline and transparent share the fill. Prefer the full match.
         return matches(i) && (!studioPart || !picks.some(function (keys, j) {
           return (keys.length > picks[i]!.length || keys.length === picks[i]!.length && j < i) && matches(j);
@@ -524,7 +530,7 @@ export function lookTabs(host: any, o: LookTabsOptions) {
       var hiddenKey: string = line && line.preset.pair && line.preset.pair[0] !== k.key ? line.preset.pair[0] : "";
       row.setAttribute("data-look-key", k.key);
       var label = el("span", {}, k.label);
-      const seconds = studioPart && k.key.endsWith("_ms") && k.control.kind === "number";
+      var seconds = studioPart && k.key.endsWith("_ms") && k.control.kind === "number";
       var holder = el("span", { "data-look-input": "" });
       var desktop = el("button", { type: "button", "data-look-desktop": "", "aria-pressed": "false",
         title: "Desktop value", "aria-label": "Edit the desktop value of " + k.label }, studioPart ? "" : "🖥︎");
@@ -548,11 +554,11 @@ export function lookTabs(host: any, o: LookTabsOptions) {
         }
         if (seconds) {
           empty();
-          const scale = (value: unknown) => typeof value === "number" ? value / 1000 : value;
-          const control = k.control as any;
-          holder.appendChild(input({ ...control, min: scale(control.min), max: scale(control.max),
-            step: scale(control.step), unit: "s" }, scale(values[key()]), scale(inherited(key())),
-            (v) => set(key(), v == null ? null : Math.round(Number(v) * 1000))));
+          var scale = function (value: unknown) { return typeof value === "number" ? value / 1000 : value; };
+          var control = k.control as any;
+          holder.appendChild(input(Object.assign({}, control, { min: scale(control.min), max: scale(control.max),
+            step: scale(control.step), unit: "s" }), scale(values[key()]), scale(inherited(key())),
+            function (v) { set(key(), v == null ? null : Math.round(Number(v) * 1000)); }));
         } else if (o.kinds) {
           empty();
           var kind = kindOf(k.control);

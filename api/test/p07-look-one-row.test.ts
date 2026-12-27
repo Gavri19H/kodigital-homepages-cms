@@ -1,3 +1,4 @@
+import { chooseElement } from "./helpers/part-style";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { adminBrowser, type CatalogueDb } from "./helpers/catalogue-admin";
 import { openCatalogue } from "./helpers/catalogue-store";
@@ -256,22 +257,32 @@ async function openPart(width: number, parts: object[]) {
   await ui.visit(db.routes.section + "/edit");
   await ui.page.locator('[data-outline-row="part"]').filter({ visible: true }).first().click({ timeout: 10000 });
   await ui.page.locator('[data-insp-tab-btn="Style"]').filter({ visible: true }).first().click({ timeout: 10000 });
-  host = '[data-studio-module="different-here"]';
+  host = '[data-insp-entry]:visible [data-insp-tab="Style"]';
+  await panel().locator("[data-here-role]:enabled").waitFor({ state: "attached", timeout: 10000 });
+}
+
+async function openStyle(role: string) {
+  await chooseElement(panel(), role);
+  const titles = panel().locator("details[data-part-fold]:not([open]) > summary:visible");
+  while (await titles.count()) await titles.first().click();
+  return panel().locator("[data-look-key]:visible, [data-look-preset]:visible");
 }
 
 describe.each([390, 1280])("a picked part in the Studio at %i", width => {
   it.each(["ButtonAnswerGroup", "ContinueButton", "CardPanel", "ImageBlock"])("%s: no name stands twice in a group, for any of its elements", async type => {
     await openPart(width, type === "ButtonAnswerGroup" ? [] : [{ ...structuredClone(componentSeedTemplates()[type]!), type, question_id: "picked" }]);
     const elements = panel().locator("[data-here-role]"), twice: string[] = [];
-    await elements.waitFor({ state: "visible", timeout: 10000 });
-    for (const role of await elements.locator("option").evaluateAll(list => list.map(o => (o as any).value))) {
-      await elements.selectOption(role, { timeout: 10000 });
-      await expect.poll(() => elements.isEnabled(), { timeout: 10000 }).toBe(true);
-      for (const group of ["box", "text", "size", "place"]) {
-        await openGroup(group);
-        const names = await rows().evaluateAll(list => list.flatMap(row => row.querySelector("span")?.textContent?.trim() || []));
-        twice.push(...[...new Set(names.filter((name, i) => names.indexOf(name) !== i))].map(name => `${role} ${name}`));
-      }
+    const roles = await elements.locator("option").evaluateAll(list => list.map(o => (o as any).value));
+    expect(roles.length).toBeGreaterThan(0);
+    for (const role of roles) {
+      const settings = await openStyle(role);
+      // Box, Text, Size and Place now share the Style tab and its named folds.
+      const names = await settings.locator(":scope > [data-part-caption]:visible").evaluateAll(list => list.map((label: any) => {
+        const group = label.closest("details")?.querySelector("summary")?.textContent || "Style";
+        return group + " / " + label.textContent.trim();
+      }));
+      expect(names.length, role).toBeGreaterThan(0);
+      twice.push(...[...new Set(names.filter((name, i) => names.indexOf(name) !== i))].map(name => `${role} ${name}`));
     }
     expect(twice).toEqual([]);
   });
@@ -281,13 +292,27 @@ describe.each([390, 1280])("a picked part in the Studio at %i", width => {
   it.each([["the question group", "QuestionGrid", "part-question-group", QUESTIONS], ["the contact form", CONTACT, "part-contact", BOXES]])(
     "%s has one row for its gap, under its own name", async (_what, key, entry, name) => {
       await openPart(width, [{ ...sample(key, entry), question_id: "picked" }]);
-      const elements = panel().locator("[data-here-role]");
-      await elements.waitFor({ state: "visible", timeout: 10000 });
-      await elements.selectOption("group_box", { timeout: 10000 });
-      await expect.poll(() => elements.isEnabled(), { timeout: 10000 }).toBe(true);
-      await openGroup("place");
+      const settings = await openStyle("group_box");
       const got: Record<string, Row[]> = {};
-      for (const each of [QUESTIONS, BOXES, "Space between items"]) got[each] = await drawn(each);
+      for (const each of [QUESTIONS, BOXES, "Space between items"]) {
+        const matches = settings.filter({ has: ui.page.locator("[data-part-caption]:visible", { hasText: new RegExp(`^${each}$`) }) });
+        got[each] = [];
+        for (const match of await matches.all()) {
+          const choices = match.locator("[data-look-chip]:visible, select[data-insp-list]:visible option:not([value=''])");
+          // An unset exact gap exposes its unit first. Pick px to check the number box itself.
+          const exact = match.locator("[data-look-input]");
+          const number = exact.locator("input[type=number]:visible");
+          if (!await number.count()) {
+            const px = exact.getByRole("button", { name: "px", exact: true });
+            if (await px.isVisible()) await px.click();
+            else await exact.getByLabel("Unit").selectOption({ label: "px" });
+          }
+          got[each].push({
+            chips: (await choices.allTextContents()).map(text => text.trim()),
+            field: await number.isVisible(),
+          });
+        }
+      }
       expect(got).toEqual({ [QUESTIONS]: none, [BOXES]: none, "Space between items": none, [name]: gap });
     });
 });

@@ -1,3 +1,4 @@
+import { chooseElement, openParents } from "./helpers/part-style";
 import type { Page, Locator, Response as BrowserReply } from "playwright";
 import { expect, it } from "vitest";
 import { leadgenPublicRouter } from "../src/public/leadgen/runtime-routes";
@@ -89,14 +90,17 @@ async function changeText(p: Page, text: string) {
 }
 async function spacing(p: Page) {
   await select(p, "t_words", "Style");
-  const picker = p.locator("[data-here-role]:visible");
-  await picker.waitFor();
-  if (await picker.inputValue() !== "body_text") await picker.selectOption("body_text");
-  await p.locator('[data-look-tab-toggle="place"]:visible').click();
-  // An unset space shows only its unit list; px gives the number box.
-  const above = p.locator('[data-look-key="place.above"]:visible');
+  const style = p.locator('[data-insp-entry="part-text"] [data-insp-tab="Style"]');
+  await chooseElement(style, "body_text");
+  const above = style.locator('[data-look-key="place.above"]');
+  await above.waitFor({ state: "attached" });
+  await openParents(above);
   await above.waitFor();
-  if (!await above.locator("input[type=number]").count()) await above.getByLabel("Unit").selectOption({ label: "px" });
+  if (!await above.locator("input[type=number]:visible").count()) {
+    const px = above.getByRole("button", { name: "px", exact: true });
+    if (await px.isVisible()) await px.click();
+    else await above.getByLabel("Unit").selectOption({ label: "px" });
+  }
   return p.locator('[data-look-key="place.above"] input[type=number]:visible').first();
 }
 async function assertSpace(p: Page, value: string) {
@@ -318,7 +322,7 @@ for (const width of WIDTHS) {
     expect(await issue.innerText()).toMatch(/No answer has the saved value|missing|gone|no longer/i);
     await issue.locator("[data-check-fix]").click();
     await p.locator('[data-insp-tab-btn=Style][aria-selected=true]:visible').waitFor();
-    await visible(p, "Pictures and icons on the answers").first().waitFor();
+    await visible(p, "Answer pictures").first().waitFor();
     const place = p.locator('[data-insp-control$="/pictures-and-icons-on-the-answers/place"]:visible');
     // At 390 the page scrolls back up to the Checks button: S0:FIX-KEEPS-FOCUS on the list.
     if (r.width > 390) await expect.poll(() => place.evaluate((el: any) => {
