@@ -796,4 +796,58 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
       storedValues(await stored(), "reload", false, "special", "May");
     }
   }, WAIT);
+
+  for (const variant of ["untouched", "June"] as const)
+    it(`T168.2 row 1 second window, answer lost, ${variant} ${width}`, async () => {
+      await open();
+      const a = plans(page).first();
+      await readRoute(a, "None", "opening", false);
+      const other = await page.context().newPage();
+      other.setDefaultTimeout(6000);
+      try {
+        await other.goto(page.url());
+        const otherPlan = plans(other).first();
+        await fold(otherPlan, true);
+        await routeButton(otherPlan, "Special add-on").click();
+        const sent = await submit("other window", undefined, other);
+        check(sent.status, 200, "second window");
+        await outcome(other, SAVED, false, "second window");
+        storedValues(await stored(), "second window", false, "special");
+      } finally { await other.close(); }
+
+      writes.length = 0;
+      await readRoute(a, "None", "before May", false);
+      await offerName(page).fill("May");
+      next = async () => null; // The real handler runs before the shop truncates the reply.
+      const lost = await submit("lost");
+      check([lost.status, JSON.parse(lost.body).name], [200, "May"], "lost May request");
+      await outcome(page, LOST, true, "lost May");
+      check(await offerName(page).inputValue(), "May", "name after lost answer");
+      storedValues(await stored(), "lost May", false, "special", "May");
+
+      const name = variant === "June" ? "June" : "May";
+      const count = variant === "June" ? 3 : 2;
+      if (variant === "June") await offerName(page).fill("June");
+      await press(page);
+      // The lost-answer message can still be visible when the retry starts.
+      await expect.poll(() => text(page), { timeout: 5000, message: variant + " retry" }).toContain(SAVED);
+      await settled(page, variant);
+      check(writes.length, count, "settled requests " + JSON.stringify(writes));
+      const replay = writes[1];
+      check([replay?.body, replay?.match, replay?.status], [lost.body, lost.match, 200], "exact May replay");
+      if (variant === "June") {
+        const june = writes[2];
+        check([june && JSON.parse(june.body).name, june?.status], ["June", 200], "June request " + JSON.stringify(june));
+      }
+
+      for (const stage of ["after retry", "after reload"]) {
+        if (stage === "after reload") await editor.reload();
+        await outcome(page, stage === "after retry" ? SAVED : "", false, stage);
+        check(await offerName(page).inputValue(), name, stage + " offer name");
+        check(await save(page).isDisabled(), true, stage + " Save disabled");
+        await readRoute(a, "Special add-on", stage, true);
+        check(writes.length, count, stage + " requests after reading route " + JSON.stringify(writes));
+        storedValues(await stored(), stage, false, "special", name);
+      }
+    }, WAIT);
 });
