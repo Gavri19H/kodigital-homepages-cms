@@ -4,7 +4,7 @@ import { embedFn } from "../../embed-fn";
 import { PIXEL_FIELDS, pixelFieldIssue, PRESETS } from "../../../../public/leadgen/dynamic/l11/shared/presets";
 import { UNIT_CHOSEN_PREFIX } from "../../../../public/leadgen/dynamic/l2/shared/units-math";
 import { DYN_MOMENTS } from "../../../../public/leadgen/dynamic/shared/moments";
-import { PLAN_MOMENT_LABELS } from "./moment-labels";
+import { PLAN_MOMENT_LABELS, V2_PLAN_MOMENT_LABELS } from "./moment-labels";
 import { SPAN_TOKEN_RE } from "../../../../public/leadgen/dynamic/shared/variables";
 import { jsonForScriptTag, L11_AREA_GLOBAL } from "./connectors-ui";
 import { USUAL_CELLS } from "./usual-cells";
@@ -19,7 +19,7 @@ function planScript(inline: boolean) {
   var access = window[${JSON.stringify(L11_AREA_GLOBAL)}];
   if (!grid || !access) return;
   var moments = ${jsonForScriptTag(DYN_MOMENTS)};
-  var labels = ${jsonForScriptTag(PLAN_MOMENT_LABELS)};
+  var labels = ${jsonForScriptTag(inline ? V2_PLAN_MOMENT_LABELS : PLAN_MOMENT_LABELS)};
   var fieldGroups = ${jsonForScriptTag(fieldGroups)};
   var pixelFields = ${jsonForScriptTag(PIXEL_FIELDS)};
   var pixelFieldIssue = ${embedFn(pixelFieldIssue)};
@@ -1009,8 +1009,9 @@ ${inline ? String.raw`    shapeForm(form);
       generation++;
       commit = undefined;
       body.textContent = '';
-      copyMessage('');
-      apply.textContent = 'Copy cells';
+${inline ? String.raw`      resetCopy();
+` : ""}      copyMessage('');
+      apply.textContent = '${inline ? 'Copy' : 'Copy cells'}';
       apply.disabled = true;
       return generation;
     }
@@ -1041,17 +1042,20 @@ ${inline ? String.raw`    shapeForm(form);
         return target.variables.filter(function (v) { return v.id.split(':')[0] === need.ref.split(':')[0]; });
       }
 
-      function picker(need, connector, parent) {
+      function picker(need, connector${inline ? '' : ', parent'}) {
         if (need.kind === 'variable' && need.ref.indexOf('ready:') === 0 && need.preselected) return;
         var key = need.kind + '/' + need.ref;
         var label = need.kind === 'screen' && sourcePopups.has(need.ref) ? 'Saved pop-up reference \u00b7 choose a screen' :
           need.kind.charAt(0).toUpperCase() + need.kind.slice(1) + ' \u00b7 ' + need.label;
         var select = controls.get(key);
         if (!select) {
-          var caption = append(parent, 'label', label);
+${inline ? String.raw`          var name = copyName(need, sourcePopups.has(need.ref));
+          label = need.kind.charAt(0).toUpperCase() + need.kind.slice(1) + ' \u00b7 ' + name;
+          select = copyMatch(need.kind, name);
+` : String.raw`          var caption = append(parent, 'label', label);
           caption.className = 'form-label';
           select = append(caption, 'select');
-          select.className = 'form-select';
+`}          select.className = 'form-select';
           select.setAttribute('id', 'l11-copy-match-' + controls.size);
           select.setAttribute('aria-label', label);
           select.setAttribute('data-l11-match', need.kind);
@@ -1064,7 +1068,8 @@ ${inline ? String.raw`    shapeForm(form);
           });
           controls.set(key, select);
           select.addEventListener('change', refresh);
-        } else {
+${inline ? String.raw`        }
+` : String.raw`        } else {
           var link = append(append(parent, 'div'), 'a');
           link.setAttribute('href', '#' + select.id);
           function showMatch() {
@@ -1074,21 +1079,26 @@ ${inline ? String.raw`    shapeForm(form);
           select.addEventListener('change', showMatch);
           showMatch();
         }
-        return select;
+`}        return select;
       }
 
       proposal.cells.forEach(function (cell) {
         var line = append(body, 'tr');
-        append(line, 'td', labels[cell.moment]);
+${inline ? String.raw`        copyCells(line, [labels[cell.moment], cell.connector.name, cellName(cell.connector, cell),
+          cell.needs.filter(function (need) { return need.kind === 'screen'; }).map(function (need) {
+            return copyName(need, sourcePopups.has(need.ref));
+          }).join(', ') || 'Any']);
+` : String.raw`        append(line, 'td', labels[cell.moment]);
         append(line, 'td', cell.connector.name);
         append(line, 'td', cellName(cell.connector, cell));
         var parent = append(line, 'td');
         if (!cell.needs.some(function (need) { return need.kind === 'screen'; })) append(parent, 'span', 'Any screen');
-        var picks = cell.needs.map(function (need) { return picker(need, cell.connector, parent); }).filter(Boolean);
-        rows.push({ cell: cell, picks: picks, issue: append(parent, 'span') });
+`}        var picks = cell.needs.map(function (need) { return picker(need, cell.connector${inline ? '' : ', parent'}); }).filter(Boolean);
+        rows.push({ cell: cell, picks: picks, issue: append(${inline ? "line, 'td'" : "parent, 'span'"}) });
       });
-      apply.textContent = 'Copy ' + (rows.length === 1 ? 'this cell' : 'these ' + cellCount(rows.length));
-
+${inline ? String.raw`      copyTable.hidden = !rows.length;
+` : String.raw`      apply.textContent = 'Copy ' + (rows.length === 1 ? 'this cell' : 'these ' + cellCount(rows.length));
+`}
       function refresh() {
         var version = ++revision;
         additions = undefined;
@@ -1098,7 +1108,7 @@ ${inline ? String.raw`    shapeForm(form);
           return row.picks.some(function (pick) { return !pick.value; });
         }).length;
         if (pending || !rows.length) {
-          copyMessage(pending ? 'Choose the missing matches for ' + cellCount(pending) + '.' : 'This saved funnel has no event cells.');
+          ${inline ? String.raw`copyMessage(pending ? 'Choose the matches.' : 'No events to copy.');` : String.raw`copyMessage(pending ? 'Choose the missing matches for ' + cellCount(pending) + '.' : 'This saved funnel has no event cells.');`}
           return;
         }
         var matches = Object.create(null);
@@ -1107,7 +1117,7 @@ ${inline ? String.raw`    shapeForm(form);
           if (!matches[kind]) matches[kind] = Object.create(null);
           matches[kind][select.getAttribute('data-l11-source-ref')] = select.value;
         });
-        copyMessage('Checking the matched cells\u2026');
+        copyMessage('${inline ? 'Checking' : 'Checking the matched cells'}\u2026');
         fetch(url + '/preview', { method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ matches: matches }) }).then(function (response) {
           if (!response.ok) throw new Error('Could not check the matches. Choose the saved funnel again to retry.');
@@ -1139,7 +1149,7 @@ ${inline ? String.raw`    shapeForm(form);
           }
           additions = result.plan;
           apply.disabled = false;
-          copyMessage(cellCount(rows.length) + ' will be added to this funnel.');
+          ${inline ? String.raw`copyMessage(rows.length + (rows.length === 1 ? ' event' : ' events') + ' will be added.');` : String.raw`copyMessage(cellCount(rows.length) + ' will be added to this funnel.');`}
         }).catch(function (error) {
           if (current === generation && version === revision) copyMessage(error.message, true);
         });
@@ -1204,7 +1214,7 @@ ${inline ? String.raw`    shapeForm(form);
 
   setupCopy();
   grid.addEventListener('click', function (event) {
-    var button = event.target.closest('button');
+${inline ? "    // The second press of a double-click on Copy lands here once the window has closed.\n    if (event.detail > 1) return;\n" : ""}    var button = event.target.closest('button');
     if (!button${inline ? " || !button.closest('td[data-l11-connector]')" : ""}) return;
     var moment = button.closest('tr').getAttribute('data-l11-moment');
     var id = button.closest('td').getAttribute('data-l11-connector');

@@ -2,7 +2,7 @@ import { PIXEL_PRESET_KEYS, type Connector, type ConnectorKind, type PresetKey }
 import { PIXEL_PRESETS } from "../../../../public/leadgen/dynamic/l11/shared/pixel-presets";
 import { PRESETS } from "../../../../public/leadgen/dynamic/l11/shared/presets";
 import { DYN_MOMENT_LABELS } from "../../../../public/leadgen/dynamic/shared/moments";
-import { PLAN_MOMENT_LABELS } from "./moment-labels";
+import { PLAN_MOMENT_LABELS, V2_PLAN_MOMENT_LABELS } from "./moment-labels";
 import { escapeHtml } from "../../../templates/layout";
 import { confirmEs5 } from "../../studio/messages";
 import { PLAIN_JSON_SCRIPT } from "../slots";
@@ -131,7 +131,7 @@ function connectorsScript(full: boolean) {
   function find(selector) { return panel.querySelector(selector); }
   var choices = ${jsonForScriptTag(choices)};
   var momentLabels = ${jsonForScriptTag(DYN_MOMENT_LABELS)};
-  var planMomentLabels = ${jsonForScriptTag(PLAN_MOMENT_LABELS)};
+  var planMomentLabels = ${jsonForScriptTag(full ? V2_PLAN_MOMENT_LABELS : PLAN_MOMENT_LABELS)};
   var pixelKeys = ${jsonForScriptTag(PIXEL_PRESET_KEYS)};
   var pixelPresets = ${jsonForScriptTag(PIXEL_PRESETS)};
   var pixelIds = JSON.parse(find('[data-l11-pixel-ids]').textContent);

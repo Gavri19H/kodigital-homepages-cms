@@ -22,6 +22,51 @@ export const INLINE_PLAN = String.raw`
   inline.setAttribute('role', 'group');
   inline.setAttribute('aria-labelledby', 'l11-cell-title');
   dialog.textContent = '';
+
+  // The Copy plan window: matches by kind, then one table of all events.
+  copyDialog.className = 'plan-copy';
+  copyDialog.removeAttribute('style');
+  copyDialog.querySelector('h3').textContent = 'Copy plan';
+  named(copyDialog, 'source_quote').setAttribute('data-entry-list', '');
+  var copyTable = copyDialog.querySelector('.table-wrapper');
+  copyTable.querySelector('caption').textContent = 'Events';
+  copyTable.querySelector('th:last-child').textContent = 'Screens';
+  var copyMatches = document.createElement('div');
+  copyMatches.className = 'plan-matches';
+  copyTable.before(copyMatches);
+  var copyFoot = copyDialog.querySelector('.table-actions');
+  copyFoot.prepend(copyDialog.querySelector('[data-l11-copy-status]'), copyDialog.querySelector('[data-l11-cancel-copy]'));
+  function resetCopy() {
+    copyTable.hidden = true;
+    copyMatches.textContent = '';
+    ['Connections', 'Screens', 'Questions', 'Parts', 'Variables'].forEach(function (title) {
+      var group = append(copyMatches, 'div');
+      group.hidden = true;
+      group.setAttribute('role', 'group');
+      group.setAttribute('aria-label', title);
+      append(group, 'div', title).className = 'plan-group';
+    });
+  }
+  // The server repeats the reference when the source no longer has the thing it names.
+  function copyName(need, popup) {
+    var name = need.label;
+    if (name === need.ref) name = need.kind === 'screen' || need.kind === 'part' ? 'Removed ' + need.kind :
+      name.slice(name.indexOf(':') + 1).replace(/_/g, ' ');
+    return popup ? 'Pop-up \u00b7 ' + name : name;
+  }
+  function copyMatch(kind, name) {
+    var group = copyMatches.children[['connection', 'screen', 'question', 'part', 'variable'].indexOf(kind)];
+    group.hidden = false;
+    var row = append(group, 'div');
+    row.className = 'plan-match';
+    append(row, 'span', name).title = name;
+    var select = append(row, 'select');
+    select.setAttribute('data-entry-list', '');
+    return select;
+  }
+  function copyCells(line, texts) {
+    texts.forEach(function (text) { append(line, 'td', text).title = text; });
+  }
   grid.mountPlan = function (view) {
     if (card.parentNode) return;
     view.appendChild(card);
@@ -36,7 +81,10 @@ export const INLINE_PLAN = String.raw`
     card.appendChild(gridStatus);
     card.appendChild(answerWarning);
     card.appendChild(wrapper);
-    card.appendChild(copyDialog.closest('[data-insp-control]') || copyDialog);
+    var copyRow = copyDialog.closest('[data-insp-control]');
+    var copyLabel = copyRow && copyRow.querySelector(':scope > .form-label');
+    if (copyLabel) copyLabel.hidden = true;
+    card.appendChild(copyRow || copyDialog);
     remove(dialog);
     dialog = inline;
     var reports = append(card, 'details');
