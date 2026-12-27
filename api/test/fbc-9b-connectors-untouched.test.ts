@@ -81,11 +81,12 @@ async function mount() {
   const get = (selector: string) => document.querySelector(selector)!;
   const save = get("[data-l11-save]");
   const puts = () => fetch.mock.calls.filter(([url, init]) => url === path && init?.method === "PUT");
+  // The list of connections is the one way into a connection.
+  function openCard(name: string) {
+    document.querySelectorAll("[data-l11-card]").find(card => card.textContent.includes(name))!.querySelector("[data-l11-edit]")!.click();
+  }
   function openHeaders() {
-    document.querySelectorAll("[data-insp-tab-btn]").find(tab => tab.textContent === "Web address")!.click();
-    const edit = get('[data-insp-control="scr-connections/web-address/headers"] [data-insp-widget-slot] button');
-    expect(edit.textContent).toBe("Edit Partner");
-    edit.click();
+    openCard("Partner");
     expect(get("[data-l11-editor]").hasAttribute("open")).toBe(true);
     return get("[data-l11-editor]");
   }
@@ -97,7 +98,7 @@ async function mount() {
     expect(puts().map(([, init]) => init?.body)).toEqual([bytes]);
     expect(await (await request()).text()).toBe(bytes);
   }
-  return { get, openHeaders, save, saveEdit, puts, collect: () => window.__LG_INSPECTOR__.collect(loaded) };
+  return { get, openCard, openHeaders, save, saveEdit, puts, collect: () => window.__LG_INSPECTOR__.collect(loaded) };
 }
 
 function change(input: MiniNode, value: string) {
@@ -168,7 +169,7 @@ it("keeps a profile's stored field filter when only its frequency changes", asyn
 
 it("keeps the displayed Loops endings in their stored form when only test mode changes", async () => {
   const ui = await mount();
-  ui.get('[data-insp-control="scr-connections/applovin-and-loops/test-email-endings"] [data-insp-widget-slot] button').click();
+  ui.openCard("Mail");
   expect(ui.get('[name="test_address_pattern"]').value).toBe("@old.invalid");
   const toggle = ui.get('[name="test_addresses_only"]');
   toggle.checked = true;
