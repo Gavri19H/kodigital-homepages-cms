@@ -90,7 +90,7 @@ function mountPicker(quote: number, section?: ReturnType<typeof addSection>, par
     },
     close: () => dialog.querySelector("[data-dyn-var-close]")!.click(),
     answerRows() {
-      const answers = list.querySelectorAll("fieldset").find(group => group.querySelector("legend")!.textContent.endsWith("nswers"));
+      const answers = list.querySelectorAll("fieldset").find(group => group.querySelector("legend")!.textContent.startsWith("Answers"));
       return answers?.querySelectorAll("button") ?? [];
     },
   };
@@ -122,7 +122,7 @@ it("offers the same earlier answers with and without a preview funnel, then inse
     await ui.open();
     expect(ui.fetch).toHaveBeenLastCalledWith(endpoint + "?" + (preview ? "quote_id=" + quote + "&" : "") + scope);
     expect(ui.dialog.querySelector("[data-dyn-var-note]")!.hidden).toBe(true);
-    expect(ui.dialog.querySelector("legend")!.textContent).toBe("Earlier answers");
+    expect(ui.dialog.querySelector("legend")!.textContent).toBe("Answers (only from screens before this one)");
     expect(ui.answerRows().map(row => [row.firstChild!.textContent, row.querySelector(".var-screen")!.textContent]))
       .toEqual([["Age", "Profile"], ["Weight", "Your plan"]]);
     if (!preview) ui.close();

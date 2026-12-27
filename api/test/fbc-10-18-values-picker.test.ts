@@ -225,7 +225,7 @@ it("offers eligible answers, ready-made values and each placing funnel's definit
   await vi.waitFor(() => expect(dialog.querySelector('[role="status"]')!.textContent).toBe(""));
   expect(fetch).toHaveBeenCalledExactlyOnceWith(pickerUrl + "?" + scope);
   expect(dialog.querySelector("[data-dyn-var-note]")!.hidden).toBe(true);
-  expect(rows("Earlier answers").map(row => row.firstChild!.textContent)).toEqual(["age"]);
+  expect(rows("Answers (only from screens before this one)").map(row => row.firstChild!.textContent)).toEqual(["age"]);
   expect(rows("Ready-made").map(row => row.textContent)).toContain("Today");
   expect(rows("Funnel: Cycling").map(row => row.textContent)).toEqual(["Ride total · 10", "Ride time · 00:45"]);
   expect(rows("Funnel: Walking").map(row => row.textContent)).toEqual(["Walk total · 10", "Walk time · 00:45"]);
