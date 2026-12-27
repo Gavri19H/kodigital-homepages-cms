@@ -154,7 +154,7 @@ export const SETTINGS_SCRIPT = String.raw`
   // The line for a refused write of Settings, and the field it belongs to. Never the server's words.
   // "half": this Save has stored the version already, only the funnel (all of Tracking) is refused.
   function fsRefusal(res, half) {
-    var fields = (res.body && res.body.fields) || {}, error = new Error(half ? 'Saved, except Tracking. Try again.' : 'Not saved. Try again.');
+    var fields = (res.body && res.body.fields) || {}, error = new Error('Saved, except Tracking. Try again.');
     var known = { auction_id: ['lg-auction-id', 'This auction is gone. Pick another.'], funnel_design_id: ['lg-funnel-design', 'This design is gone. Pick another.'],
       meta_pixel_id: ['lg-funnel-meta-pixel', 'Enter the number from Meta Events Manager.'] };
     Object.keys(known).some(function (key) {
