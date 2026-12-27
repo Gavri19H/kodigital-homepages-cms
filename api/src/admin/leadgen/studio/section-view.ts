@@ -514,7 +514,8 @@ ${studioPanel} :is([data-insp-widget-slot],.lg-insp-control,.form-group,li,td,fi
 ${studioPanel} :is([data-insp-widget-slot],div,td,fieldset):has(>select+button+button):not([data-insp-form])>button+button{margin-left:var(--action-gap)}
 ${studioPanel} :is(ol,ul)>li+li,${studioPanel} :is([data-address-row],[data-grid-question-row],[data-r6-review])+*{margin-top:var(--item-gap)}
 ${studioPanel} li.studio-pair:has(>[data-part-name]){flex-wrap:nowrap}
-${studioPanel} li.studio-pair>[data-part-name]{font-size:11.5px;flex:1 1 0;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+${sectionPanel} [data-insp-control$="/parts-in-order-drag-here-or-in-the-outline"] :is(li,li>*:not(button)){font-size:11.5px}
+${studioPanel} li.studio-pair>[data-part-name]{flex:1 1 0;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 ${studioPanel} li.studio-pair>[data-part-name]~button{flex:none}
 ${studioPanel} .studio-choice-reorder{display:inline-flex;gap:var(--action-gap)}
 ${studioPanel} .lg-choice-emoji-palette[popover]:not(:popover-open){display:none!important}
