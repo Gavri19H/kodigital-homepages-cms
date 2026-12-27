@@ -545,4 +545,7 @@ ${v2 ? initialTokens : ""}      var loading = loadGroups(context.url);
 export const VAR_PICKER_SCRIPT = varPickerScript();
 export const CLASSIC_VAR_PICKER_SCRIPT = varPickerScript(false, false);
 /** The section editor's window (dynInspectorGroupsFor). ASCII, like the script it stands in for. */
-export const SHORT_VAR_PICKER_SCRIPT = varPickerScript(false, true, true);
+export const SHORT_VAR_PICKER_SCRIPT = varPickerScript(false, true, true)
+  .replace("dialogPreview.appendChild(sample.row);", () => "dialogPreview.appendChild(sample.row); dialog.insertBefore(dialogPreview, list);")
+  .replace("option.title = option.textContent;", () => "")
+  .replace("var loading = loadGroups(context.url);", () => "var loading = window.lgKept || loadGroups(context.url); loading.catch(function () { window.lgKept = loading; });");
