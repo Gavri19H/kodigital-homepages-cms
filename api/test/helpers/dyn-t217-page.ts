@@ -15,7 +15,13 @@ export const receiptOf = (which: Which) => which === "Save" ? "Saved" : "Saved."
 const LIST = EDITOR + "/admin/leadgen/quotes";
 const nothing: Shot = async () => {};
 export interface Put { match: string | undefined; /** The ETag a GET gives right before it. */ now: string; status: number; body: string }
-export interface Win { p: Tab; puts: Put[]; answers: never[]; /** A fault of the network put in on purpose: the If-Match that goes out instead. */ forge?: (match: string | undefined, now: string) => string | undefined }
+/** An answer that is lost on the way: the head and one byte arrive, then nothing. "after" = the server had stored it, "before" = it never got it. */
+export type Lost = "after" | "before";
+/** One answer of the browser's fetch that breaks off after its first byte (the way of helpers/t216). */
+const CUT = `{ const real = window.fetch; window.fetch = async (...args) => { const r = await real(...args); if (!r.headers.has("x-t217-cut")) return r;
+  const bytes = new Uint8Array(await r.arrayBuffer()); let sent = false;
+  return new Response(new ReadableStream({ pull(c) { if (sent) c.error(new TypeError("network error")); else { sent = true; c.enqueue(bytes); } } }, { highWaterMark: 0 }), { status: r.status, headers: r.headers }); }; }`;
+export interface Win { p: Tab; puts: Put[]; answers: never[]; /** The next write loses its answer. */ lose?: Lost; lost: string[]; /** A fault of the network put in on purpose: the If-Match that goes out instead. */ forge?: (match: string | undefined, now: string) => string | undefined }
 
 async function settled(p: Page) { await p.evaluate("document.fonts.ready"); await frame(p); }
 export const cellOf = (p: Page) => button(p, /^\s*Save cell\s*$/).locator('xpath=ancestor::*[.//input[@name="event"] or .//input[@aria-label="Event name"]][1]');
@@ -109,17 +115,25 @@ export async function spring(width: number, shot: Shot = nothing) {
     };
     /** One window: the list of funnels, then Spring opened from it. Every PUT of the connectors is written down. */
     async function window(): Promise<Win> {
-      const p = await stage.open(width, width === 390 ? 844 : 900), w: Win = { p, puts: [], answers: [] };
+      const p = await stage.open(width, width === 390 ? 844 : 900), w: Win = { p, puts: [], answers: [], lost: [] };
+      await p.addInitScript(CUT);
       p.setDefaultTimeout(6000);
-      await p.route(u => u.pathname === path, async route => {
-        const r = route.request();
-        if (r.method() !== "PUT") return route.fallback();
+      await p.route(u => u.pathname.startsWith(API + "/dyn/l11/"), async route => {
+        const r = route.request(), url = new URL(r.url()), own = url.pathname === path && r.method() === "PUT";
+        const lose = r.method() !== "GET" && !/vault|preview|check/.test(url.pathname) ? w.lose : undefined;
+        if (!own && !lose) return route.fallback();
         const headers = await r.allHeaders(), body = r.postData() ?? "", now = (await stored()).tag;
-        if (w.forge) { const match = w.forge(headers["if-match"], now); if (match === undefined) delete headers["if-match"]; else headers["if-match"] = match; }
+        if (own && w.forge) { const match = w.forge(headers["if-match"], now); if (match === undefined) delete headers["if-match"]; else headers["if-match"] = match; }
         const put: Put = { match: headers["if-match"], now, status: 0, body };
-        w.puts.push(put);
-        const res = await stage.ask(path, { method: "PUT", headers, body }), text = await res.text();
+        if (own) w.puts.push(put);
+        if (lose) { w.lose = undefined; w.lost.push(`${r.method()} ${url.pathname} If-Match ${put.match ?? "none"}`); }
+        if (lose === "before") return route.fulfill({ status: 200, headers: { "content-type": "application/json", "content-length": "200", "x-t217-cut": "yes" }, body: "{" }).catch(() => {});
+        const res = await stage.ask(url.pathname + url.search, { method: r.method(), headers, body }), text = await res.text();
         put.status = res.status;
+        if (lose) {
+          w.lost.push(w.lost.pop() + ` answered ${res.status} ${res.ok ? "" : text.slice(0, 300)}`); // a refusal shows in the set-up's own check
+          return route.fulfill({ status: 200, headers: { ...Object.fromEntries(res.headers), "content-length": String(Math.max(2, Buffer.byteLength(text))), "x-t217-cut": "yes" }, body: text.slice(0, 1) || "{" }).catch(() => {});
+        }
         await route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: text }).catch(() => {});
       });
       return w;
@@ -224,6 +238,38 @@ export async function table(p: Page): Promise<string[]> {
 }
 /** The same names in the same order, so that two lists can be compared. */
 export const inOrder = (events: readonly string[]) => ["Start", "Begin", "Next", "Red", "Rose", "Blue"].flatMap(n => events.filter(e => e === n)).concat(events.filter(e => !/^(Start|Begin|Next|Red|Rose|Blue)$/.test(e)));
+
+export const ENDING = "@mail.test";
+/** Pine opened under Funnel connections, its Test email endings typed and saved with the field's own Save, whose answer is lost; then Done. */
+export async function fieldSave(w: Win, lose: Lost): Promise<void> {
+  const { p } = w;
+  await connections(p);
+  await (await there("Pine in the list", shown(p, "[data-l11-edit]").filter({ has: words(p, "Pine") }))).click();
+  const card = await there("Pine open", shown(p, "[data-l11-editor]"));
+  const box = card.getByRole("textbox", { name: /ending/i }).or(card.getByLabel(/ending/i)).filter({ visible: true });
+  const folds = shown(card, "details:not([open]) > summary, [aria-expanded=false]:not(select, input)");
+  for (const name of [/^\s*Test\b/i, /./]) for (let i = 0; i < 6 && !await box.count() && await folds.filter({ hasText: name }).count(); i++) { await folds.filter({ hasText: name }).first().click(); await settled(p); }
+  await (await there("Test email endings", box)).fill(ENDING);
+  // Its own Save: the one Save in the nearest box around the field, never the connection's (that one stands with Cancel).
+  const found = await box.first().evaluate((e: any) => {
+    for (let x = e.parentElement; x; x = x.parentElement) {
+      const all = [...x.querySelectorAll("button")].filter((b: any) => b.checkVisibility()), own = all.filter((b: any) => /^\s*Save\s*$/.test(b.innerText));
+      if (own.length) { if (own.length > 1 || all.some((b: any) => /^\s*Cancel\s*$/.test(b.innerText))) return false; own[0].setAttribute("data-t217-own", ""); return true; }
+    }
+    return false;
+  });
+  check(found, "Test email endings has no Save of its own; the page reads", await standing(p));
+  w.lose = lose;
+  await p.locator("[data-t217-own]").click();
+  for (let i = 0; i < 80 && !w.lost.length; i++) await p.waitForTimeout(100);
+  check(w.lost.length === 1, "The field's own Save sent nothing; the page reads", await standing(p));
+  let old = "", same = 0; // at rest: the page has made of it what it makes of it
+  for (let i = 0; i < 80 && same < 8; i++) { const now = await standing(p); same = now === old && !/\b(Saving|Loading)\b/.test(now) ? same + 1 : 0; old = now; await p.waitForTimeout(100); }
+  await shoot(p, "row3-field-lost-" + lose);
+  const done = button(card, /^\s*Done\s*$/);
+  if (await card.count()) await (await done.count() ? done : button(card, /^\s*Cancel\s*$/)).first().click();
+  await shown(p, "[data-l11-editor]").waitFor({ state: "hidden" });
+}
 
 /* ---------- a bar of choices ---------- */
 

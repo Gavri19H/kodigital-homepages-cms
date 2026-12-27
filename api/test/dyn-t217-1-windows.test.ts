@@ -1,8 +1,8 @@
 // T217.1: a Save of the Event plan after a change in another window. Written from the page of the task before any product code of the subject was read.
 import { describe, it } from "vitest";
 import { noteBreak } from "./helpers/cms-design";
-import { BOTH, check, dots, event, flashed, inOrder, inSpring, linePlants, OTHER, press, prove, readPage, receipt, receiptOf, refused, rename, shoot, showGrid, table, there,
-  type Reading, type Spring, type Which, type Win } from "./helpers/dyn-t217-page";
+import { BOTH, check, dots, ENDING, event, fieldSave, flashed, inOrder, inSpring, linePlants, OTHER, press, prove, readPage, receipt, receiptOf, refused, rename, shoot, showGrid, table, there,
+  type Lost, type Reading, type Spring, type Which, type Win } from "./helpers/dyn-t217-page";
 
 const eq = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 /** There Start becomes Begin and is saved; here Red becomes Rose, not saved yet. */
@@ -34,6 +34,36 @@ async function afterGood(s: Spring, w: Win, which: Which, want: string[]): Promi
   if (put?.match !== put?.now) wrong.push(`If-Match ${put?.match}, not the ETag a GET gave right before it ${put?.now}`);
   if (!eq(events, want)) wrong.push(`stored ${events}, not ${want}`);
   return wrong;
+}
+/** Every connectors PUT of this window carried a version. */
+const versions = (w: Win) => w.puts.every(x => x.match) ? [] : ["a PUT went out without If-Match: " + JSON.stringify({ puts: w.puts.map(x => [x.match ?? "none", x.status]), field: w.lost })];
+/** Here the field's own Save lost its answer; what the server has of it is as it should be. */
+async function fieldLost(s: Spring, lose: Lost) {
+  await fieldSave(s.here, lose);
+  const now = await s.stored();
+  check(JSON.stringify(now.connectors).includes(ENDING) === (lose === "after"), `The set-up: the field's Save cut ${lose} the server`, { sent: s.here.lost, connectors: now.connectors });
+}
+/** Row 3 (a): then the other window saves Begin, here Rose is saved, twice. */
+async function rowThreeOther(s: Spring, picture = ""): Promise<string[]> {
+  const { p, here } = s, wrong: string[] = [];
+  await fieldLost(s, "after");
+  const other = await s.second();
+  await rename(other.p, "Start", "Begin");
+  await press(other, "Save", "Saved");
+  check(eq(inOrder((await s.stored()).events), ["Begin", "Red", "Blue"]), "The other window's Save must be stored", other.puts.map(x => x.status));
+  await showGrid(p);
+  await rename(p, "Red", "Rose");
+  const before = await readPage(p, "Save", OTHER);
+  for (const n of [1, 2]) {
+    await press(here, "Save", OTHER);
+    const put = here.puts.at(-1), now = await s.stored(), events = inOrder(now.events);
+    if (put?.status !== 412) wrong.push(`press ${n}: answer ${put?.status}, not 412`);
+    if (!eq(events, ["Begin", "Red", "Blue"])) wrong.push(`press ${n}: stored ${events}, not Begin, Red, Blue: the other window's change must stand`);
+    if (!JSON.stringify(now.connectors).includes(ENDING)) wrong.push(`press ${n}: the field's value is gone`);
+    wrong.push(...(await refused(p, "Save", before)).map(f => `press ${n}: ${f.rule}: ${f.says}`));
+    if (picture) await shoot(p, `${picture}-${n}`);
+  }
+  return [...wrong, ...versions(here)];
 }
 const reloadPlan = async (s: Spring, name: string) => { await s.p.reload({ waitUntil: "load" }); await showGrid(s.p); await there("Event " + name, event(s.p, name)); };
 
@@ -79,6 +109,30 @@ for (const width of [390, 1280]) describe(width + "px", () => {
       wrong.push(...(await afterRefusal(s, which, before, i + 1)).map(t => `${which}: ${t}`));
     }
     check(!wrong.length, `T217 pair 5 ${width}`, wrong);
+  }), 150_000);
+
+  it("T217.1 row 3 a field's own Save with a lost answer, then another window's Save: refused twice", () => inSpring(width, async s => {
+    const wrong = await rowThreeOther(s, "row3-other");
+    check(!wrong.length, `T217.1 row 3 (a) ${width}`, wrong);
+  }), 150_000);
+  for (const lose of ["after", "before"] as Lost[]) it(`T217.1 row 3 a field's own Save with a lost answer, ${lose === "after" ? "stored" : "not stored"}: the next Save is stored`, () => inSpring(width, async s => {
+    const { p, here } = s;
+    await fieldLost(s, lose);
+    await showGrid(p);
+    await rename(p, "Red", "Rose");
+    await press(here, "Save", "Saved");
+    const now = await s.stored(), events = inOrder(now.events), put = here.puts.at(-1), wrong = [...await receipt(p, "Save"), ...versions(here)];
+    if (put?.status !== 200) wrong.push(`answer ${put?.status}, not 200`);
+    if (!eq(events, ["Start", "Rose", "Blue"])) wrong.push(`stored ${events}, not Start, Rose, Blue`);
+    if (!JSON.stringify(now.connectors).includes(ENDING)) wrong.push("the field's value is gone: " + JSON.stringify(now.connectors));
+    await shoot(p, "row3-saved-" + lose);
+    check(!wrong.length, `T217.1 row 3 ${lose === "after" ? "(b)" : "(c)"} ${width}`, wrong);
+  }), 150_000);
+  it("T217.1 row 3 broken on purpose", () => inSpring(width, async s => {
+    s.here.forge = () => undefined; // the version is taken off every connectors PUT on its way
+    const red = await rowThreeOther(s), says = red.find(t => /the other window's change must stand/.test(t));
+    if (says) noteBreak("T217.1 row 3", `T217.1 row 3 (a) ${width}: the If-Match taken off the PUT`, says.slice(0, 600));
+    check(says, `T217.1 row 3 ${width} didn't notice the lost change of the other window`, red);
   }), 150_000);
 
   // The breaks: the same checks on a page (or a network) that does it wrong.
