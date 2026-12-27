@@ -5779,7 +5779,138 @@ ${ENGINE_WAY_SCRIPT}
       });
     }(list));
   }
-  function acceptStoredSection(sentJson, stored, draft) {
+  // Three-way: as opened, as it stands here now, as another window stored it. Changed on both sides, and different: clash.
+  function mergeSetting(base, here, there, clash) {
+    function same(a, b) { return replayJson(a) === replayJson(b); }
+    function plain(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }
+    if (same(base, here)) return there;
+    if (same(base, there) || same(here, there)) return here;
+    if (!plain(here) || !plain(there) || !(base === undefined || plain(base))) { clash.push(here); return here; }
+    var out = {};
+    Object.keys(Object.assign({}, there, here)).forEach(function (key) {
+      var value = mergeSetting(base && base[key], here[key], there[key], clash);
+      if (value !== undefined) out[key] = value;
+    });
+    return out;
+  }
+  function partWithoutChildren(node) { var copy = Object.assign({}, node); delete copy.children; return copy; }
+  // Every part with its place: the parts of one container, in their order, are one setting of that container ('' = the section).
+  function partIndex(list) {
+    var index = { parts: new Map(), rows: new Map(), whole: true };
+    (function visit(nodes, parent) {
+      index.rows.set(parent, nodes.map(function (node) { return node.question_id; }));
+      nodes.forEach(function (node) {
+        var id = node.question_id;
+        if (!id || index.parts.has(id)) index.whole = false;
+        index.parts.set(id, { own: partWithoutChildren(node), parent: parent });
+        if (node.children) visit(node.children, id);
+      });
+    }(list, ''));
+    return index;
+  }
+  function mergeParts(base, here, there, clash) {
+    var was = partIndex(base), now = partIndex(here), is = partIndex(there), merged = new Map(), placed = 0;
+    if (!was.whole || !now.whole || !is.whole) return mergeSetting(base, here, there, clash);
+    function state(index, id) { return index.parts.has(id) && [index.parts.get(id), index.rows.get(id)]; }
+    new Set(Array.from(was.parts.keys()).concat(Array.from(now.parts.keys()), Array.from(is.parts.keys()))).forEach(function (id) {
+      var old = was.parts.get(id), mine = now.parts.get(id), other = is.parts.get(id);
+      if (mine && other) merged.set(id, mergeSetting(old && old.own, mine.own, other.own, clash));
+      else if (!old) merged.set(id, (mine || other).own);
+      // Removed on one side: only where the other side left the part, its place and its parts alone.
+      else if ((mine || other) && replayJson(state(mine ? now : is, id)) !== replayJson(state(was, id))) clash.push(id);
+    });
+    function build(parent) {
+      return (mergeSetting(was.rows.get(parent), now.rows.get(parent), is.rows.get(parent), clash) || []).map(function (id) {
+        placed += 1;
+        if (!merged.has(id) || placed > merged.size) { clash.push(id); return {}; }
+        var node = cloneJson(merged.get(id));
+        if (now.rows.has(id) || is.rows.has(id)) node.children = build(id);
+        return node;
+      });
+    }
+    var list = build('');
+    if (placed !== merged.size) clash.push(placed); // moved to two places, or into a part that is gone
+    return list;
+  }
+  // What another window stored since this one opened, laid together with what stands here now, the open panel included.
+  // Only columns this Save did not send: the server refuses it where a sent one was changed elsewhere, so a different value
+  // in a sent one is the server's tidying. Nothing changed elsewhere: {}. The same setting changed on both sides: null.
+  function mergeElsewhere(attempt, saved, stored, same) {
+    var sent = JSON.parse(attempt.options.body), mapsSent = 'answer_maps' in sent || 'selected_offers' in sent;
+    var there = Object.assign(storedColumns(saved), { content_json: stored });
+    var keys = Object.keys(savedSectionBody).filter(function (key) {
+      return key in there && same[key] === false && !(key in sent) && !(mapsSent && mapPath(key)) &&
+        replayColumn(key, there[key]) !== replayColumn(key, savedSectionBody[key], sent.content_json && stored);
+    });
+    var merged = {}, clash = [];
+    if (!keys.length) return merged;
+    // Half typed: nobody can say yet which setting it becomes.
+    if (inspectorApi.unread().length || document.querySelector('[data-insp-entry]:not([hidden]) [data-account-pending]')) return null;
+    var here = Object.assign({}, clearedSectionColumns, inspectorApi.studio.draftSection());
+    keys.forEach(function (key) {
+      var base = savedSectionBody[key];
+      if (key === 'content_json') {
+        base = JSON.parse(base);
+        var tree = mergeSetting(Object.assign({}, base, { components: null }), Object.assign({}, here.content, { components: null }),
+          Object.assign({}, stored, { components: null }), clash);
+        merged[key] = Object.assign(cloneJson(tree), { components: mergeParts(base.components, here.content.components, stored.components, clash) });
+        if (waitingClashes(base.components, stored.components)) clash.push(key);
+      } else if (mapPath(key)) {
+        var mine = replayColumn(key, here[key]);
+        if (mine !== replayColumn(key, base) && mine !== replayColumn(key, there[key])) clash.push(key);
+        merged[key] = there[key];
+      } else merged[key] = mergeSetting(base, here[key] === undefined ? base : here[key], there[key], clash);
+    });
+    return clash.length ? null : merged;
+  }
+  // Values typed here that are not in the parts yet: a look value on its way or refused, or a box still being typed in.
+  function waitingClashes(base, stored) {
+    var was = partIndex(base).parts, is = partIndex(stored).parts;
+    function own(index, id) { return index.has(id) ? index.get(id).own : undefined; }
+    var timing = document.querySelector('[data-part-start]');
+    var open = timing && timing.contains(document.activeElement) ? timing.getAttribute('data-part-start') : selectedQuestionId;
+    if ((typingHere || inlineEditing) && open && replayJson(own(was, open)) !== replayJson(own(is, open))) return true;
+    return hereWaiting.some(function (wait) {
+      var before = own(was, wait.qid), after = own(is, wait.qid);
+      if (!before) return false; // added here
+      if (!after) return true;
+      return Object.keys(wait.edits).some(function (key) {
+        function value(part) { var look = part.look && part.look[wait.role]; return look && look[key]; }
+        // An older field can show the same look: motion for the times, any other field for the rest.
+        function older(part) {
+          if (key.indexOf('motion.') === 0) return replayJson(part.props && part.props.dyn && part.props.dyn.motion);
+          return JSON.stringify(part, function (name, v) {
+            return ['look', 'choices', 'motion', 'text', 'label', 'title', 'placeholder'].indexOf(name) === -1 ? v : undefined;
+          });
+        }
+        return replayJson(value(before)) !== replayJson(value(after)) && replayJson(value(after)) !== replayJson(wait.edits[key]) ||
+          older(before) !== older(after);
+      });
+    });
+  }
+  // The parts another window changed, on every surface that shows them. The caret stays where the person types.
+  function showStoredParts(before, stored) {
+    renderIssues();
+    renderBoundChips();
+    updatePaletteBindItems();
+    renderBindBanner();
+    scheduleCanvasRender();
+    var id = selectedQuestionId, ref = id !== null && findRef(id);
+    if (id !== null && !ref) selectComponent(null);
+    else if (ref && !inspectorApi.inNestedView() && inspectorApi.select) {
+      var was = partIndex(before).parts.get(id), is = partIndex(stored).parts.get(id);
+      if (was && is && replayJson(was.own) !== replayJson(is.own)) {
+        var field = document.activeElement, from = field && field.selectionStart, to = field && field.selectionEnd;
+        inspectorApi.select(ref.node);
+        if (field && field.isConnected && field !== document.activeElement) {
+          field.focus({ preventScroll: true });
+          if (typeof from === 'number') field.setSelectionRange(from, to);
+        }
+      }
+    }
+    emitStudioEvent('change');
+  }
+  function acceptStoredSection(sentJson, stored, draft, merged) {
     var sent = JSON.parse(sentJson);
     var storedJson = JSON.stringify(stored);
     savedSectionBody.content_json = storedJson;
@@ -5797,9 +5928,11 @@ ${ENGINE_WAY_SCRIPT}
       var ref = findRef(node.question_id);
       ref.list[ref.index] = collected.record;
     }
-    if (JSON.stringify(state.content) === sentJson) state.content = cloneJson(stored);
+    if (merged) state.content = merged;
+    else if (JSON.stringify(state.content) === sentJson) state.content = cloneJson(stored);
     else takeStoredParts(state.content.components, sent.components, stored.components);
     inspectorApi.acceptSavedParts(stored.components, state.content);
+    if (merged) showStoredParts(sent.components, stored.components);
   }
   var saveInFlight = false, saveEnds;
   ${SAVE_FETCH}
@@ -5953,19 +6086,24 @@ ${ENGINE_WAY_SCRIPT}
     });
   }
   // Advance both the live form and the next press only where the operator left the first press alone.
-  function acceptSection(saved, stored, form, draft) {
+  function acceptSection(saved, stored, form, draft, merged) {
     var columns = storedColumns(saved);
     var current = Object.assign({}, state, inspectorFormValues(), sectionSettings());
     Object.keys(columns).forEach(function (key) {
       var value = columns[key], before = JSON.stringify(form[key]);
       if (draft && JSON.stringify(draft[key]) === before) draft[key] = value;
-      if (JSON.stringify(current[key]) !== before || JSON.stringify(value) === before) return;
+      if (JSON.stringify(value) === before) return;
+      if (JSON.stringify(current[key]) !== before) {
+        // Other settings of the same column, changed in another window, join what stands here.
+        if (key in merged && !sectionInput(key)) state[key] = cloneJson(mergeSetting(form[key], current[key], value, []));
+        return;
+      }
       var input = sectionInput(key);
       if (input) { input.value = value == null ? '' : value; seenInputs[key] = input.value; }
       else state[key] = cloneJson(value);
     });
     Object.assign(savedSectionBody, form, columns);
-    acceptStoredSection(form.content_json, stored, draft);
+    acceptStoredSection(form.content_json, stored, draft, merged.content_json);
     if (typeof rememberDynSection === 'function') rememberDynSection(saved);
     mapsWidgetTouched = ['answer_maps', 'selected_offers'].some(function (key) {
       return JSON.stringify(state[key]) !== JSON.stringify(savedSectionBody[key]);
@@ -6093,7 +6231,7 @@ ${ENGINE_WAY_SCRIPT}
         }
         if (reply.status !== 200 && (patch || reply.status !== 201)) return unconfirmed();
         return reply.json().then(function (saved) {
-          var tag = reply.headers && reply.headers.get && reply.headers.get('ETag');
+          var same, tag = reply.headers && reply.headers.get && reply.headers.get('ETag');
           if (!saved || saved.public_id !== (patch ? state.public_id : state.creation_id) ||
               !tag || !tag.trim()) return unconfirmed();
           var stored = typeof saved.content_json === 'string' ? JSON.parse(saved.content_json) : saved.content_json;
@@ -6103,26 +6241,44 @@ ${ENGINE_WAY_SCRIPT}
             // A 200 can be the first insert winning a race with our retry.
             if (reply.status === 200) return recoverCreation(saved, tag);
             openCreatedSection(saved, tag);
-          } else {
-            var same = unchangedColumns(attempt, tag);
-            if (same.content_json && !('content_json' in JSON.parse(attempt.options.body))) {
-              stored = JSON.parse(attempt.form.content_json);
-            }
-            // A confirmed no-op can return another window's revision. Never lend it to an older draft.
-            if (draft && replayWouldLoseDraft(attempt, draft, saved, stored, same)) {
-              uncertainSection = null;
-              replayConflict = { ok: false, status: 412, json: function () { return Promise.resolve({}); } };
-              return replayConflict;
-            }
-            state.revision = tag;
+            return take(stored);
           }
-          uncertainCreation = false;
-          uncertainSection = null;
-          // Successful records may carry advisory text. The editor runs its own checks.
-          delete saved.problems;
-          delete saved.fields;
-          acceptSection(saved, stored, attempt.form, draft);
-          return { ok: true, status: reply.status, headers: reply.headers, json: function () { return Promise.resolve(saved); } };
+          same = unchangedColumns(attempt, tag);
+          if ('content_json' in JSON.parse(attempt.options.body)) return take(stored);
+          if (same.content_json) return take(JSON.parse(attempt.form.content_json));
+          if (draft || same.content_json !== false) return take(stored);
+          // Another window stored other parts. This answer brings them raw; the editor needs them as it shows them.
+          return sendRequest(attempt.url + '?look_view=1', { credentials: 'same-origin', cache: 'no-store',
+            headers: { 'Accept': 'application/json' } }).then(function (view) {
+            function bare(value) { return String(value).trim().replace(/^W[/]/, ''); }
+            if (view.status !== 200 || bare(view.headers.get('ETag')) !== bare(tag)) return unconfirmed();
+            return view.json().then(function (shown) {
+              var parts = typeof shown.content_json === 'string' ? JSON.parse(shown.content_json) : shown.content_json;
+              if (shown.public_id !== saved.public_id || !parts || !Array.isArray(parts.components)) return unconfirmed();
+              return take(parts);
+            });
+          });
+          function take(stored) {
+            var merged = {};
+            if (patch) {
+              // A confirmed no-op can return another window's revision. Never lend it to an older draft.
+              // Nor write over what another window stored when the same setting was changed here meanwhile.
+              if (draft ? replayWouldLoseDraft(attempt, draft, saved, stored, same) :
+                !(merged = mergeElsewhere(attempt, saved, stored, same))) {
+                uncertainSection = null;
+                replayConflict = { ok: false, status: 412, json: function () { return Promise.resolve({}); } };
+                return replayConflict;
+              }
+              state.revision = tag;
+            }
+            uncertainCreation = false;
+            uncertainSection = null;
+            // Successful records may carry advisory text. The editor runs its own checks.
+            delete saved.problems;
+            delete saved.fields;
+            acceptSection(saved, stored, attempt.form, draft, merged);
+            return { ok: true, status: reply.status, headers: reply.headers, json: function () { return Promise.resolve(saved); } };
+          }
         });
       }
       // Ask for the opening view on replay. The read-back header would also reset missing look fields.
