@@ -424,7 +424,7 @@ ${inline ? String.raw`    if (opened) {
     preview.setAttribute('role', 'group');
     preview.setAttribute('aria-label', 'Inserted variables');
     function clear() { preview.hidden = true; }
-    button.addEventListener('click', clear);
+    ${inline ? "input.lgDynRestoredChips = preview;" : "button.addEventListener('click', clear);"}
     input.addEventListener('input', clear);
     if (!catalog) {
       catalog = variableLabels().catch(function () { catalog = undefined; return new Map(); });

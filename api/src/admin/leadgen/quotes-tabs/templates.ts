@@ -75,6 +75,7 @@ import { MAP_ROWS } from "../../../public/leadgen/look/map/index";
 import { settingName } from "../../../public/leadgen/look/write-through";
 import { escapeHtml } from "../../templates/layout";
 import { ensureDynamicRegistered } from "../../../public/leadgen/dynamic";
+import { SHORT_VAR_PICKER_SCRIPT, VAR_PICKER_SCRIPT } from "../dynamic/var-picker";
 import { dynFrameProgressStyles, type DynFrameProgressStyle } from "../dynamic/slots";
 import {
   FRAME_BACK_POSITION_LABELS,
@@ -4289,7 +4290,9 @@ ${builder ? "        dialog.querySelector('.lg-tpl-line').title = targetFunnelNa
     init();
   }
 }());
-${styles.map(style => builder ? tellsUnsaved(style.script) : style.script).filter(Boolean).join("\n;\n")}`;
+${styles.map(style => builder
+  ? tellsUnsaved(style.script?.replace(VAR_PICKER_SCRIPT, () => SHORT_VAR_PICKER_SCRIPT))
+  : style.script).filter(Boolean).join("\n;\n")}`;
 }
 
 const TPL_SCRIPT = templatesScript([], false);

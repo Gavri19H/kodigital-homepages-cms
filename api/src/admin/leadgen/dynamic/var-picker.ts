@@ -312,7 +312,8 @@ ${shortNames ? shortNameHelpers : ""}    function studioApi() {
       eachSpanKey(field.value, function (key) {
         var ref = spans && spans[key];
         var label = ref && preview.labels && preview.labels[ref.var];
-        if (typeof label !== 'string') return;
+${shortNames ? `        if (!label && preview.labels && field.closest('[data-l11-plan]')) label = 'Unavailable variable';
+` : ""}        if (typeof label !== 'string') return;
         var chip = document.createElement('span');
         chip.className = 'badge';
         chip.textContent = label;
@@ -333,7 +334,13 @@ ${shortNames ? shortNameHelpers : ""}    function studioApi() {
         });
         preview.row.appendChild(clear);
       }
-      preview.row.hidden = !preview.row.firstChild;
+      preview.row.hidden = !preview.row.firstChild;${shortNames ? `
+      // An open or failed read can draw just the clear button. Keep the plan's
+      // restored marks until this row has taken over every saved reference.
+      if (field.lgDynRestoredChips && (preview.labels || !field.value)) {
+        field.lgDynRestoredChips.remove();
+        delete field.lgDynRestoredChips;
+      }` : ""}
     }
 
     function updatePreview(field, groups, context) {
