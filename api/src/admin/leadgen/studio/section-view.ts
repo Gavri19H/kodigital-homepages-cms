@@ -322,6 +322,8 @@ ${studioPanel} [data-insp-tab=Timing] li[draggable]{display:grid;grid-template-c
 ${studioPanel} [data-insp-tab=Timing] li[draggable] button{padding:5px 12px!important}
 ${studioPanel} :is([data-section-links] button,button[data-answer-status]){padding:0;border:0;background:none;box-shadow:none;color:#2A5D93;font:600 11px/1.45 var(--insp-font)}
 ${studioPanel} [data-section-links]{gap:12px;margin:6px 0}
+${studioPanel} :is([data-section-layout],[data-answer-status]){display:block;width:fit-content}
+${sectionPanel} [data-insp-group$="/colours"][open]{padding-bottom:6px}
 ${studioPanel} :is([data-insp-entry],.studio-pair,fieldset,[data-insp-widget-slot],.lg-choice-cell,.lg-choice-row,li,li>label){min-width:0;max-width:100%;box-sizing:border-box}
 ${studioPanel} :is([data-insp-control$="/items"],[data-insp-control$="/plans-shown"]) :is(ul,ol){padding:0;margin:0;list-style:none}
 ${studioPanel} :is([data-insp-control$="/items"],[data-insp-control$="/plans-shown"]) .studio-pair{display:flex;flex-wrap:wrap;gap:4px}

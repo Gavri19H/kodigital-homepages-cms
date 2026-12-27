@@ -118,6 +118,7 @@ export const inspectorLayoutScript = `(function () {
       'By the visitor’s country':'By country', 'Bold in a theme colour':'Bold colour', 'Tap to skip ahead':'Tap to skip', 'Full name in one box':'Full name', 'Show above the answers':'Show',
       'Custom (drag the edge)': 'Custom · drag edge', 'Yes (up to 3 in a row)': 'Yes · up to 3',
       'Keep side by side on phones': 'Keep side by side',
+      'When the answers on this screen are valid': 'Answers are valid', 'When a part finishes': 'A part finishes',
       'Turn on the Continue button': 'Enable Continue', 'Move on to the next screen': 'Next screen'
     };
     function choiceText(item) {
