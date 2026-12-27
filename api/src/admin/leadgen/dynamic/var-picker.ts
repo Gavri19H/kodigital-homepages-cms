@@ -545,4 +545,7 @@ ${v2 ? initialTokens : ""}      var loading = loadGroups(context.url);
 export const VAR_PICKER_SCRIPT = varPickerScript();
 export const CLASSIC_VAR_PICKER_SCRIPT = varPickerScript(false, false);
 /** The section editor's window (dynInspectorGroupsFor). ASCII, like the script it stands in for. */
-export const SHORT_VAR_PICKER_SCRIPT = varPickerScript(false, true, true);
+export const SHORT_VAR_PICKER_SCRIPT = varPickerScript(false, true, true)
+  .replace("state.groups = groups;", () => "groups.forEach(function (g) { var a = g.items.findIndex(function (i) { return i.id === 'ready:click_aleid'; }), b = g.items.findIndex(function (i) { return i.id === 'ready:click_alart'; }); if (a > -1 && b > -1) { var x = g.items[a]; g.items[a] = g.items[b]; g.items[b] = x; } }); state.groups = groups;")
+  .replace("if (!matches.length) return;", () => "")
+  .replace("        return response.json();\n      }).then(function (data) { return data.groups; });", () => "        return response.json().catch(function () { return { groups: [] }; });\n      }).then(function (data) { return data.groups; });");
