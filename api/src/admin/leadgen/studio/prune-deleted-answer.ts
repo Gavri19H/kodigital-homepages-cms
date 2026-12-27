@@ -23,6 +23,7 @@ export const PRUNE_DELETED_ANSWER = `  function pruneDeletedAnswer(record, choic
         }
       });
     }
+    if (options.answer_sets) delete options.answer_sets[key];
     if (record.choices.some(function (other) { return String(other.value) === key; })) return;
     var only = options.only_this;
     if (only && only.values.includes(key)) {

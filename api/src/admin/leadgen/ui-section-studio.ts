@@ -9625,7 +9625,6 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
     btn.type = 'button';
     btn.appendChild(document.createTextNode('Undo'));
     btn.addEventListener('click', function () {
-      historyUndo();
       hideUndoToast();
     });
     el.appendChild(btn);
