@@ -57,8 +57,18 @@ export const INLINE_PLAN = String.raw`
   function closePlanMenu() {
     var box = grid.querySelector('.builder-menu[open]');
     if (box) box.open = false;
+    return box;
   }
-  if (document.addEventListener) document.addEventListener('scroll', closePlanMenu, true);
+  if (document.addEventListener) {
+    document.addEventListener('scroll', closePlanMenu, true);
+    document.addEventListener('keydown', function (event) {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      var box = closePlanMenu();
+      if (!box) return;
+      event.preventDefault();
+      box.querySelector('summary').focus();
+    });
+  }
   if (window.addEventListener) window.addEventListener('resize', closePlanMenu);
   function menu(parent, name) {
     var box = append(parent, 'details');
@@ -78,12 +88,6 @@ export const INLINE_PLAN = String.raw`
       var below = button.bottom + 5;
       pop.style.top = (below + size.height <= window.innerHeight ? below : button.top - 5 - size.height) + 'px';
       pop.style.left = Math.max(4, Math.min(button.right, document.documentElement.clientWidth - 4) - size.width) + 'px';
-    });
-    box.addEventListener('keydown', function (event) {
-      if (event.key !== 'Escape' || !box.open) return;
-      event.preventDefault();
-      box.open = false;
-      trigger.focus();
     });
     pop.addEventListener('click', function () { box.open = false; });
     return pop;
