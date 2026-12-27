@@ -22,7 +22,7 @@ export const FOREIGN = /zebra|failed to fetch|load failed|network ?error|validat
 export const ACTIONS = { target: "Target funnel", tag: "Traffic tag", only: "Only this offer", multiplier: "FB multiplier", percent: "Redirect %", redirect: "Redirect target" };
 export const MORE = [ACTIONS.multiplier, ACTIONS.percent, ACTIONS.redirect];
 
-const EYES = String.raw`window.T128 = (() => {
+export const EYES = String.raw`window.T128 = (() => {
   const seen = e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && r.width > 1 && r.height > 1 && s.clipPath !== "inset(50%)"; };
   const CLICK = "button, a[href], summary, [role=button], [role=menuitem], [role=menuitemcheckbox], [role=switch], label", SW = "[role=switch], input[type=checkbox], [role=menuitemcheckbox]";
   const clean = t => (t || "").replace(/[‹›▶►▸▾▼▴▲⌄✓✔●○◷◔⎘✎✖✕×\u270E\uFE0E\uFE0F]/g, " ").replace(/\s+/g, " ").trim();
@@ -178,19 +178,20 @@ export interface Card { name: string; says: string; high: number; top: number; c
 const N = (names: string[]) => JSON.stringify(names);
 export const cards = (w: World, page = w.page, names = w.names()) => js<Card[]>(page, `T128.read(${N(names)})`);
 /** The menu of a rule. Before this batch its buttons stand in the card and nothing has to be opened. */
-export async function openMenu(w: World, name = w.names()[0]!, page = w.page, nth = 0, names = w.names()) {
+export type RuleBoard = Pick<World, "names" | "page" | "asked" | "accept">;
+export async function openMenu(w: RuleBoard, name = w.names()[0]!, page = w.page, nth = 0, names = w.names()) {
   const card = `T128.card(${JSON.stringify(name)}, ${N(names)}, ${nth})`, open = () => js<boolean>(page, `!!T128.menu(${card})`);
   if (await open()) return; if (!await js<boolean>(page, "T128.press(/^(Edit|Duplicate)/).length === 0") && await js<boolean>(page, "T128.press(/^Edit/).some(e => T128.inMenu(e))")) { await page.keyboard.press("Escape"); await page.waitForTimeout(200); } // another card's menu lies over this one
   await hit(page, card, "the card " + name.slice(0, 40)); if (!await until(page, open, Boolean, 4000)) throw new Error("pressing the card opens no Edit and Duplicate; there stands: " + await there(page));
 }
 export type Item = "Edit" | "Duplicate" | "Enabled" | "Delete";
-export async function item(w: World, what: Item, name?: string, how = {}, page = w.page, nth = 0) {
+export async function item(w: RuleBoard, what: Item, name?: string, how = {}, page = w.page, nth = 0) {
   await openMenu(w, name, page, nth); await hit(page, what === "Enabled" ? `(T128.switchIn(/^(Enabled|Enable|Disable|On|Off|Active)/i, T128.q("[data-t128=menu]")[0]) || T128.q("[role=switch]", T128.q("[data-t128=menu]")[0])[0])` : `T128.press(/^${what}/, T128.q("[data-t128=menu]")[0])[0]`, what + " of the rule", how);
 }
 export const isOpen = (page: Page) => js<boolean>(page, "!!T128.field(/^Rule name/, T128.dialog())");
 export async function windowOpen(page: Page) { if (!await until(page, () => isOpen(page), Boolean, 5000)) throw new Error("no window with Rule name; there stands: " + await there(page)); await page.waitForTimeout(250); }
 export async function openNew(w: World, page = w.page) { await hit(page, "T128.plus()", "+ Rule"); await windowOpen(page); }
-export async function openEdit(w: World, name?: string, page = w.page) { await item(w, "Edit", name, {}, page); await windowOpen(page); }
+export async function openEdit(w: RuleBoard, name?: string, page = w.page) { await item(w, "Edit", name, {}, page); await windowOpen(page); }
 export const fill = async (page: Page, find: string, value: string, what: string) => { if (!await js<boolean>(page, `T128.hit(${find})`)) throw new Error(`no box for ${what}; there stands: ${await there(page)}`); const at = page.locator("[data-t128-hit]").first(); if (await js<boolean>(page, `document.querySelector("[data-t128-hit]").matches("select")`)) { const v = await js<string | undefined>(page, `[...document.querySelector("[data-t128-hit]").options].find(o => o.text.trim().startsWith(${JSON.stringify(value)}))?.value`); if (v === undefined) throw new Error(`${what} doesn't offer ${value}: ` + await js<string>(page, `document.querySelector("[data-t128-hit]").innerText.replace(/\\s+/g, " ").slice(0, 400)`)); await at.selectOption(v); } else await at.fill(value); await page.waitForTimeout(150); };
 export const nameIt = (page: Page, value: string) => fill(page, "T128.field(/^Rule name/)", value, "Rule name");
 export const addCondition = (page: Page) => press(page, /^\+ ?(Add )?condition$/i, "T128.dialog()");
@@ -206,12 +207,12 @@ export async function redraw(page: Page) { if (!await js<boolean>(page, "(() => 
 export const again = (page: Page) => page.locator("[data-t128-hit]").first().click({ force: true, timeout: 800 }).catch(() => {});
 export const release = (w: World) => { w.hold = false; for (const h of w.held.splice(0)) h(); };
 /** The question of Delete, in the page or in the browser. */
-export async function askDelete(w: World, name?: string, page = w.page): Promise<string> {
+export async function askDelete(w: RuleBoard, name?: string, page = w.page): Promise<string> {
   const n = w.asked.length; await item(w, "Delete", name, {}, page);
   const inPage = () => js<string>(page, "(() => { const d = T128.dialog(); return d && T128.press(/^(Delete|Yes)/, d).length ? T128.text(d) : ''; })()");
   return await until(page, async () => w.asked.slice(n).map(a => a.replace(/^\w+: /, "")).join(" ") || await inPage(), Boolean, 3000);
 }
-export async function remove(w: World, name?: string, page = w.page) { w.accept = true; const q = await askDelete(w, name, page); if (await js<boolean>(page, "!!T128.dialog() && T128.press(/^(Delete|Yes)/, T128.dialog()).length > 0")) await press(page, /^(Delete|Yes)/, "T128.dialog()"); return q; }
+export async function remove(w: RuleBoard, name?: string, page = w.page) { w.accept = true; const q = await askDelete(w, name, page); if (await js<boolean>(page, "!!T128.dialog() && T128.press(/^(Delete|Yes)/, T128.dialog()).length > 0")) await press(page, /^(Delete|Yes)/, "T128.dialog()"); return q; }
 /** One request of these screens: how a person sends it, sends it again, and what the store holds then. */
 export interface Action { name: string; first(w: World): Promise<unknown>; again(w: World): Promise<unknown>; done(w: World): boolean; left: number }
 const count = (w: World, n: string) => w.rules().filter(r => r.rule_name === n).length;

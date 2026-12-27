@@ -161,7 +161,7 @@ const QUOTE_SETTINGS_TITLE_SCRIPT = `
   var title = document.getElementById('lg-quote-title');
   var heading = document.querySelector('[data-quote-settings-title]');
   if (!title || !heading || !window.MutationObserver) return;
-  new MutationObserver(function () { heading.textContent = 'Settings of ' + title.textContent; }).observe(title, { childList: true });
+  new MutationObserver(function () { title.title = title.textContent; heading.textContent = 'Settings of ' + title.textContent; }).observe(title, { childList: true });
 })();`;
 
 // Five tabs over the same panels. The old buttons (.lg-qtab) stay the only ones that open a panel, so every link, saved
@@ -1030,7 +1030,7 @@ function quoteEditorHtml(
     .join("");
   const checklist = buildChecklistHost(q.public_id, selected.auction_id, inspectorV2);
 
-  const title = `<h2 class="lg-editor-title" id="lg-quote-title">${escapeHtml(q.quote_name)}</h2>`;
+  const title = `<h2 class="lg-editor-title" id="lg-quote-title"${inspectorV2 ? ` title="${escapeHtml(q.quote_name)}"` : ""}>${escapeHtml(q.quote_name)}</h2>`;
   const rename = `<span class="lg-rename-editor lg-hidden" id="lg-quote-rename-editor">
       <input class="form-input" id="lg-quote-rename-input" aria-label="Funnel name" />
       <button type="button" class="btn btn-sm btn-primary" id="lg-quote-rename-save">Save name</button>
@@ -1328,7 +1328,7 @@ export async function leadgenQuoteEditorPage(c: UiContext): Promise<Response> {
   const railData = await quoteRulesRailData(
     c.env.DB, structure, available,
     routingRulesRes.ok ? routingRulesRes.body.items : [],
-    offersRes.ok ? offersRes.body.items : [],
+    offersRes.ok ? offersRes.body.items : [], inspectorV2,
   );
   if (!routingRulesRes.ok) railData.rules_unread = true;
 
@@ -1391,6 +1391,7 @@ async function quoteRulesRailData(
   available: AvailableSection[],
   quoteRoutingRules: QuoteRulesRailRuleWire[],
   offers: OfferListItem[],
+  screens = false,
 ): Promise<QuoteRulesRailData> {
   const fields = quoteRailAnswerFields(available);
   const sectionFieldsMap = sectionFieldsByPublicId(available);
@@ -1415,6 +1416,7 @@ async function quoteRulesRailData(
   return {
     quote_public_id: structure.quote.public_id,
     rules: quoteRoutingRules.map((r) => ({
+      ...(screens ? { etag: r.etag } : {}),
       public_id: r.public_id,
       rule_name: r.rule_name,
       priority: r.priority,
@@ -1490,6 +1492,7 @@ export function leadgenRulesBuilderScript(c: UiContext): Response {
 // redirect_url_allowlisted (boolean) — status stays the raw DB string (the
 // CHECK-constrained 'active'|'disabled'), narrowed below the SAME defensive way.
 interface QuoteRulesRailRuleWire {
+  etag: string;
   public_id: string;
   rule_name: string;
   priority: number;

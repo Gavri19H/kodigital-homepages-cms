@@ -1,3 +1,6 @@
+export const CHANGED_ELSEWHERE =
+  "Changed in another window. Copy your change, reload, then save again.";
+
 export const SAVE_TIMEOUT = "The server gives no answer. Check your connection and try again.";
 
 // Each request in a queued save gets its own deadline. A missing answer has no HTTP status.

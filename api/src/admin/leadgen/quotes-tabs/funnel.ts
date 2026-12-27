@@ -19,7 +19,7 @@
 import { COLOUR_NAMES } from "../colour-names";
 import { FOOTER_EXTRAS } from "./element-panels";
 import { REFUSAL_SNIPPET } from "./refusal";
-import { SAVE_FETCH, SAVE_TIMEOUT } from "../save-fetch";
+import { CHANGED_ELSEWHERE, SAVE_FETCH, SAVE_TIMEOUT } from "../save-fetch";
 import { escapeHtml } from "../../templates/layout";
 import { CLICKOUT_META_DATASET_RE } from "../../../leadgen/clickout-meta";
 import { L11_AREA_GLOBAL } from "../dynamic/l11/connectors-ui";
@@ -748,6 +748,10 @@ function boardDataBlob(structure: StructureBody, pageSections: AvailableSection[
     vertical: structure.quote.verticals_json?.[0] ?? null,
     default_funnel_id: structure.quote.default_funnel_id ?? null,
     shared_page_id: structure.shared_page?.page_id ?? null,
+    ...(builder && { shared_page_tag: boardPagesTag(structure.shared_page ? [[
+      structure.shared_page.page_id, structure.shared_page.name,
+      (sharedPageSlots(structure.shared_page) ?? []).map(slot => [slot.slot_id, slot.slot_revision]),
+    ]] : []) }),
     shared_sections: (structure.shared_page?.sections ?? []).map((s) => s.section_public_id),
     // §8.2 (S5.3): the shared page's slots in the SAME blob shape as a funnel
     // page's slots (funnels[].pages[].slots below) so the board island drives
@@ -6343,7 +6347,8 @@ ${ENGINE_WAY_SCRIPT}
     var saved = document.getElementById('lg-quote-ok');
     if (saved) { saved.hidden = true; } // "Saved." of an earlier save doesn't stand above a refusal
     var p = document.createElement('div');
-    p.className = 'lg-board-inline-err';
+    p.className = 'lg-board-inline-err';${inspectorHost ? `
+    if (!nearEl && msg === pageConflict) { p.setAttribute('data-page-conflict', ''); }` : ""}
     p.setAttribute('role', 'alert');
     p.appendChild(document.createTextNode(msg));
     var way = body && engineWay(body);
@@ -6468,11 +6473,16 @@ ${inspectorHost ? `    stagePages(funnel, explicitRemoval === true);` : `    var
   // board-level inline banner, unchanged.
   function saveSharedSlots(putSlots, nearEl, onError) {
     if (boardSaveBlocked(nearEl)) { return; }
-    req('PUT', API + '/quotes/' + encodeURIComponent(quoteId) + '/shared-page', { slots: putSlots }).then(function (res) {
+    req('PUT', API + '/quotes/' + encodeURIComponent(quoteId) + '/shared-page', { slots: putSlots }${inspectorHost ? ", BOARD.shared_page_tag" : ""}).then(function (res) {
       if (!res.ok) {
         // P8-2 MAJOR-1 sibling: the shared page is the OTHER 'lib' drop
         // destination; a rejected save here must not leave the guard armed.
-        suppressNextLibClick = false;
+        suppressNextLibClick = false;${inspectorHost ? `
+        if (res.status === 412) {
+          if (onError) { onError(pageConflict); }
+          else { showInlineErr(null, pageConflict); }
+          return;
+        }` : ""}
         if (onError) { onError(firstFieldError(res.body), res.body); return; }
         showInlineErr(nearEl, firstFieldError(res.body), res.body); return;
       }
@@ -8735,7 +8745,7 @@ function boardPlacementScript(): string {
     else shell.insertBefore(row, shell.firstChild);
     return row;
   }
-  var pageConflict = 'Changed in another window. Copy your change, reload, then save again.';
+  var pageConflict = '${CHANGED_ELSEWHERE}';
   var pageNotSaved = 'Not saved. Try again.';
   // Keep the original failure number across redraws, even when another column saves.
   function pageRefusedSince(start) {

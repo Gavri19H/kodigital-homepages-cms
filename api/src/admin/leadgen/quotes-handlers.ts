@@ -191,7 +191,7 @@ import type {
 import { getThemeRecord, themeRecordExists } from "../../public/leadgen/designs/theme-store";
 import { savedThemeOf } from "./dynamic/check/saved-theme";
 import { withPreviewProgress } from "./dynamic/l6/preview-progress";
-import { wantsLookVersion } from "./record-etag";
+import { guardRecord, recordTag, staleRecord, wantsLookVersion } from "./record-etag";
 import { resolveSiteBranding, type SiteBranding } from "../../leadgen/branding";
 import {
   invalidateOnQuoteActivation,
@@ -1219,12 +1219,28 @@ function safeParseJson(raw: string): unknown {
   }
 }
 
+// Keep the revision and the null-safe write predicate on the same PATCH columns.
+const ruleColumns = [
+  "rule_name", "priority", "status", "match_mode", "conditions_json", "conditions_hash",
+  "checkpoint_page", "target_funnel_id", "feed_name", "value_multiplier", "redirect_pct",
+  "target_offer_id", "redirect_url", "redirect_url_allowlisted", "force_offer_id",
+] as const;
+const rulePredicate = ruleColumns.map(column => ` AND ${column} IS ?`).join("");
+
+function storedRule(row: LeadgenQuoteRoutingRuleRow) {
+  return ruleColumns.map(column => row[column] ?? null);
+}
+
+async function taggedRule(row: LeadgenQuoteRoutingRuleRow) {
+  return { ...quoteRoutingRuleRowToApi(row), etag: await recordTag(storedRule(row)) };
+}
+
 // GET /quotes/:id/routing-rules — the quote's routing rules, priority-ascending.
 export async function listQuoteRoutingRulesHandler(c: AdminContext): Promise<Response> {
   const quote = await resolveQuoteRow(c.env.DB, c.req.param("id") ?? "");
   if (quote === null) return c.json({ error: "Not Found" }, 404);
   const rules = await readQuoteRoutingRules(c.env.DB, quote.id);
-  return c.json({ items: rules.map(quoteRoutingRuleRowToApi) });
+  return c.json({ items: await Promise.all(rules.map(taggedRule)) });
 }
 
 // The page makes a new rule's id itself and sends it with every try, so a press after a lost answer never makes a second rule.
@@ -1243,7 +1259,7 @@ export async function createQuoteRoutingRuleHandler(c: AdminContext): Promise<Re
   const body = (await readJsonBody(c)) ?? {};
   const sent = sentRuleId(body);
   const stored = sent === null ? null : await quoteRuleById(c.env.DB, quote.id, sent);
-  if (stored !== null) return c.json(quoteRoutingRuleRowToApi(stored), 201);
+  if (stored !== null) return c.json(await taggedRule(stored), 201);
   const { value, errors } = await buildRoutingRuleFields(c.env.DB, quote, body, null, redirectAllowlist(c.env));
   if (value === null) return c.json({ error: "Validation failed", fields: errors }, 400);
 
@@ -1265,7 +1281,7 @@ export async function createQuoteRoutingRuleHandler(c: AdminContext): Promise<Re
   if (added.meta.changes) await leadgenPublicChange(c.env, executionContext(c), { quoteIds: [quote.id], reason: "leadgen.routing-rule.create" });
   const row = await quoteRuleById(c.env.DB, quote.id, publicId);
   if (!row) return c.json({ error: "Insert failed" }, added.meta.changes ? 500 : 409); // the id belongs to another quote
-  return c.json(quoteRoutingRuleRowToApi(row), 201);
+  return c.json(await taggedRule(row), 201);
 }
 
 // PATCH /routing-rules/:rule_id — update (incl. enable/disable via `status`).
@@ -1280,42 +1296,29 @@ export async function updateQuoteRoutingRuleHandler(c: AdminContext): Promise<Re
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
 
   const { value, errors } = await buildRoutingRuleFields(c.env.DB, quote, body, existing, redirectAllowlist(c.env));
-  if (value === null) return c.json({ error: "Validation failed", fields: errors }, 400);
+  const stored = storedRule(existing);
+  if (value === null) {
+    const guard = await guardRecord(c, stored);
+    return guard instanceof Response ? guard : c.json({ error: "Validation failed", fields: errors }, 400);
+  }
   // INT-F12a: a save that repeats every stored value writes nothing and purges nothing.
-  const sameSql = (a: unknown, b: unknown) => {
-    const n = (v: unknown) => typeof v === "boolean" ? (v ? 1 : 0) : v === undefined ? null : v;
-    return n(a) === n(b);
-  };
-  const unchanged = ([
-    [value.ruleName, existing.rule_name], [value.priority, existing.priority], [value.status, existing.status],
-    [value.matchMode, existing.match_mode], [value.conditionsJson, existing.conditions_json],
-    [value.conditionsHash, existing.conditions_hash], [value.checkpointPage, existing.checkpoint_page],
-    [value.targetFunnelId, existing.target_funnel_id], [value.feedName, existing.feed_name],
-    [value.valueMultiplier, existing.value_multiplier], [value.redirectPct, existing.redirect_pct],
-    [value.targetOfferId, existing.target_offer_id], [value.redirectUrl, existing.redirect_url],
-    [value.redirectUrlAllowlisted, existing.redirect_url_allowlisted], [value.forceOfferId, existing.force_offer_id],
-  ] as [unknown, unknown][]).every(([a, b]) => sameSql(a, b));
-  if (unchanged) return c.json(quoteRoutingRuleRowToApi(existing));
-
-  await c.env.DB.prepare(
-    `UPDATE leadgen_quote_routing_rules SET
-       rule_name = ?, priority = ?, status = ?, match_mode = ?, conditions_json = ?, conditions_hash = ?,
-       checkpoint_page = ?, target_funnel_id = ?, feed_name = ?, value_multiplier = ?, redirect_pct = ?,
-       target_offer_id = ?, redirect_url = ?, redirect_url_allowlisted = ?, force_offer_id = ?
-     WHERE id = ?`,
-  )
-    .bind(
-      value.ruleName, value.priority, value.status, value.matchMode, value.conditionsJson, value.conditionsHash,
-      value.checkpointPage, value.targetFunnelId, value.feedName, value.valueMultiplier, value.redirectPct,
-      value.targetOfferId, value.redirectUrl, value.redirectUrlAllowlisted, value.forceOfferId, existing.id,
-    )
-    .run();
+  const next = [
+    value.ruleName, value.priority, value.status, value.matchMode, value.conditionsJson, value.conditionsHash,
+    value.checkpointPage, value.targetFunnelId, value.feedName, value.valueMultiplier, value.redirectPct,
+    value.targetOfferId, value.redirectUrl, value.redirectUrlAllowlisted, value.forceOfferId,
+  ];
+  if (next.every((v, i) => v === stored[i])) {
+    return c.json({ ...await taggedRule(existing), unchanged: true });
+  }
+  const guarded = await guardRecord(c, stored);
+  if (guarded instanceof Response) return guarded;
+  const row = await c.env.DB.prepare(
+    `UPDATE leadgen_quote_routing_rules SET ${ruleColumns.map(column => column + " = ?").join(", ")}
+     WHERE id = ?${guarded ? rulePredicate : ""} RETURNING *`,
+  ).bind(...next, existing.id, ...(guarded ? stored : [])).first<LeadgenQuoteRoutingRuleRow>();
+  if (!row) return guarded ? staleRecord(c) : c.json({ error: "Update failed" }, 500);
   await leadgenPublicChange(c.env, executionContext(c), { quoteIds: [quote.id], reason: "leadgen.routing-rule.update" });
-  const row = await c.env.DB.prepare("SELECT * FROM leadgen_quote_routing_rules WHERE id = ? LIMIT 1")
-    .bind(existing.id)
-    .first<LeadgenQuoteRoutingRuleRow>();
-  if (!row) return c.json({ error: "Update failed" }, 500);
-  return c.json(quoteRoutingRuleRowToApi(row));
+  return c.json(await taggedRule(row));
 }
 
 // POST /routing-rules/:rule_id/duplicate — copy a rule (new lgqr_, name "(copy)").
@@ -1359,7 +1362,13 @@ export async function duplicateQuoteRoutingRuleHandler(c: AdminContext): Promise
 export async function deleteQuoteRoutingRuleHandler(c: AdminContext): Promise<Response> {
   const existing = await resolveQuoteRoutingRuleRow(c.env.DB, c.req.param("rule_id") ?? c.req.param("id") ?? "");
   if (existing === null) return c.json({ error: "Not Found" }, 404);
-  await c.env.DB.prepare("DELETE FROM leadgen_quote_routing_rules WHERE id = ?").bind(existing.id).run();
+  const stored = storedRule(existing);
+  const guarded = await guardRecord(c, stored);
+  if (guarded instanceof Response) return guarded;
+  const deleted = await c.env.DB.prepare(
+    `DELETE FROM leadgen_quote_routing_rules WHERE id = ?${guarded ? rulePredicate : ""} RETURNING id`,
+  ).bind(existing.id, ...(guarded ? stored : [])).first();
+  if (!deleted) return guarded ? staleRecord(c) : c.json({ error: "Not Found" }, 404);
   await leadgenPublicChange(c.env, executionContext(c), { quoteIds: [existing.quote_id], reason: "leadgen.routing-rule.delete" });
   return c.json({ ok: true, id: existing.id, public_id: existing.public_id });
 }
@@ -3285,6 +3294,32 @@ export async function updateSharedPageHandler(c: AdminContext): Promise<Response
   return retryChangedPagePlan(c, () => updateSharedPage(c));
 }
 
+// Check the exact placement read for If-Match before any destructive step.
+// A failed NOT NULL check aborts the entire D1 batch, even with no active variants.
+function guardSharedPage(db: D1Database, quoteId: number, pages: ResolvedFunnelPage[]): D1PreparedStatement {
+  const page = pages[0];
+  const slots = page?.slots ?? [];
+  const sections = slots.flatMap(slot => slot.candidates.map(candidate =>
+    [candidate.variant_section_id, candidate.section.id, page?.id,
+      slot.id > 0 ? slot.id : null, slot.id > 0 ? null : slot.position] as const,
+  )).sort((a, b) => a[0] - b[0]);
+  return db.prepare(`
+    INSERT INTO leadgen_funnel_pages (public_id, quote_id, position)
+    SELECT NULL, ?, 0 WHERE
+      (SELECT count(*) FROM leadgen_funnel_pages WHERE quote_id = ?) != ?
+      OR EXISTS (SELECT 1 FROM leadgen_funnel_pages WHERE quote_id = ?
+                 AND (id IS NOT ? OR public_id IS NOT ? OR name IS NOT ? OR position IS NOT ?))
+      OR (SELECT json_group_array(json_array(id, position, slot_revision)) FROM
+            (SELECT id, position, slot_revision FROM leadgen_funnel_page_slots WHERE page_id = ? ORDER BY position, id)) != ?
+      OR (SELECT json_group_array(json_array(id, section_id, page_id, slot_id, direct_position)) FROM
+            (SELECT id, section_id, page_id, slot_id, CASE WHEN slot_id IS NULL THEN position END AS direct_position
+             FROM leadgen_funnel_variant_sections WHERE quote_id = ? ORDER BY id)) != ?
+  `).bind(quoteId, quoteId, pages.length, quoteId, page?.id ?? null, page?.public_id ?? null,
+    page?.name ?? null, page?.position ?? null, page?.id ?? null,
+    JSON.stringify(slots.filter(slot => slot.id > 0).map(slot => [slot.id, slot.position, slot.slot_revision])),
+    quoteId, JSON.stringify(sections));
+}
+
 async function updateSharedPage(c: AdminContext): Promise<Response> {
   const quote = await resolveQuoteRow(c.env.DB, c.req.param("id") ?? "");
   if (quote === null) return c.json({ error: "Not Found" }, 404);
@@ -3301,7 +3336,11 @@ async function updateSharedPage(c: AdminContext): Promise<Response> {
   if (sectionsProvided && replaceSlots) {
     return c.json({ error: "Validation failed", fields: { slots: "slots and sections cannot both be provided in the same save" } }, 400);
   }
-  const existing = await readSharedPageRow(c.env.DB, quote.id);
+  const ifMatch = c.req.header("If-Match");
+  const guarded = ifMatch !== undefined && ifMatch !== "*";
+  const opened = guarded ? await loadSharedPages(c.env.DB, quote.id) : null;
+  if (opened && !pageTagMatches(ifMatch, opened)) return staleRecord(c);
+  const existing = opened ? opened[0] ?? null : await readSharedPageRow(c.env.DB, quote.id);
   const name = submittedPageName(body["name"], existing?.name ?? null);
   const pagePublicId = existing?.public_id ?? mintPublicId("funnel_page");
 
@@ -3318,7 +3357,7 @@ async function updateSharedPage(c: AdminContext): Promise<Response> {
     // scope, A/B Sigma==10000, AND slot_revision carry-forward (an unchanged
     // slot keeps its revision; an edited one bumps — the A/B re-bucket note
     // machinery, :2880-2889). oldPages = the shared page's CURRENT resolved slots.
-    const oldShared = await loadSharedPages(c.env.DB, quote.id);
+    const oldShared = opened ?? await loadSharedPages(c.env.DB, quote.id);
     replaceSlots = existing === null || !sameStoredSlots(body["slots"], oldShared[0]?.slots ?? []);
     if (replaceSlots) {
       const prep = await preparePages(c.env.DB, quote, [{ name, slots: body["slots"] }], oldShared);
@@ -3407,7 +3446,14 @@ async function updateSharedPage(c: AdminContext): Promise<Response> {
     statements.push(bumpQuoteActiveVariants(c.env.DB, quote.id, checkedVersions));
   }
   if (statements.length > 0) {
-    await c.env.DB.batch(statements);
+    if (opened) statements.unshift(guardSharedPage(c.env.DB, quote.id, opened));
+    try {
+      await c.env.DB.batch(statements);
+    } catch (error) {
+      const message = error instanceof Error ? `${error.message} ${error.cause ?? ""}` : String(error);
+      if (opened && /NOT NULL constraint failed: leadgen_funnel_pages\.public_id\b/.test(message)) return staleRecord(c);
+      throw error;
+    }
     await leadgenPublicChange(c.env, executionContext(c), { quoteIds: [quote.id], reason: "leadgen.shared-page.update" });
   }
   return c.json({ shared_page: await sharedPageJson(c.env.DB, quote) });

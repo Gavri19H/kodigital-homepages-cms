@@ -4,7 +4,7 @@
 import { escapeHtml } from "../templates/layout";
 import { embedFn } from "./embed-fn";
 import { QR_TARGET_LABEL } from "./quote-rule-warnings";
-import { SAVE_FETCH } from "./save-fetch";
+import { CHANGED_ELSEWHERE, SAVE_FETCH } from "./save-fetch";
 import { confirmEs5 } from "./studio/messages";
 import {
   QR_ENTRY_FIELD_OPTIONS, QUOTE_RULES_SCRIPT, qrActionOptions, qrConditionChips, qrDeriveCheckpoint, qrSortedRules, type QuoteRulesRailData,
@@ -95,8 +95,9 @@ function ruleWindow(data: QuoteRulesRailData): string {
       `<select data-qr-target-offer aria-label="Redirect offer"><option value="">Choose an offer</option>${options.redirect}</select>` +
       `<input type="text" data-qr-redirect-url aria-label="Allowed URL" placeholder="https://…">`) +
     `</details>${line("actions")}<p class="lg-qr-sentence" data-qr-sentence></p></div>` +
-    `<div class="lg-qr-modal-foot"><p class="lg-qr-error" data-qr-modal-error role="alert" hidden></p>` +
-    `<button type="button" class="btn" data-qr-cancel>Cancel</button><button type="button" class="btn btn-primary" data-qr-save>Save rule</button></div>` +
+    `<div class="lg-qr-modal-foot">` +
+    `<button type="button" class="btn" data-qr-cancel>Cancel</button><button type="button" class="btn btn-primary" data-qr-save>Save rule</button>` +
+    `<p class="lg-qr-error" data-qr-modal-error role="alert" hidden></p></div>` +
     `</div></div>`;
 }
 
@@ -132,7 +133,7 @@ export const SCREENS_RULES_SCRIPT = `(function () {
   'use strict';
   var API = '/api/admin/leadgen';
   var NOT_SAVED = 'Not saved. Try again.', UNSURE = 'Save not confirmed. Try again.', UNREAD = '${UNREAD}';
-  var ELSEWHERE = 'Changed in another window. Copy your change, reload, then save again.';
+  var ELSEWHERE = '${CHANGED_ELSEWHERE}';
   var NO_FIELD = 'Choose what the condition looks at.', BOTH = 'A redirect needs both Redirect % and Redirect target.';
   var ONLY_REDIRECT = 'Only this offer can\\u2019t go with a redirect.';
   var root = null, data = null, quotePublicId = '', rules = [], funnels = [], entryFields = [], answerFields = [], offers = [], sharedFields = [], defaultFunnelId = null;
@@ -167,13 +168,25 @@ ${SHARED_WORDS}
   function looked(rule, state) { return view(rule, conditionChips(rule), deriveCheckpoint(conditionFieldsOf(rule.conditions_json)), data, state || {}); }
 
   // ---- requests: saved, refused or unsure -------------------------------------
-  function ask(method, url, body) {
+  function ask(method, url, body, tag) {
     var status = 0;
     var options = { method: method, credentials: 'same-origin', headers: { accept: 'application/json' }, seen: function (now) { status = now; } };
+    if (method === 'PATCH' || method === 'DELETE') {
+      if (!tag) { return Promise.resolve({ refused: true, unloaded: true }); }
+      options.headers['If-Match'] = tag;
+    }
     if (body) { options.headers['content-type'] = 'application/json'; options.body = JSON.stringify(body); }
     function end(answer) {
       var refused = status >= 400 && status < 500;
-      return { made: method === 'POST', saved: status >= 200 && status < 300 && !!answer && typeof answer === 'object', refused: refused, status: status, body: answer };
+      var saved = status >= 200 && status < 300 && !!answer && typeof answer === 'object';
+      if (saved && method === 'PATCH') {
+        saved = !!answer.etag;
+        // Keep the returned card and revision together even if the list read fails.
+        // Replace the object so an open window or confirmation keeps its original tag.
+        var card = saved && findRule(answer.public_id);
+        if (card && card.etag === tag) { rules[rules.indexOf(card)] = answer; }
+      }
+      return { made: method === 'POST', saved: saved, refused: refused, status: status, body: answer };
     }
     return saveFetch(API + url, options).then(function (reply) { return reply.json(); }).then(end, function () { return end(null); });
   }
@@ -269,6 +282,7 @@ ${SHARED_WORDS}
     });
   }
   function refusal(res) {
+    if (res.unloaded) { return 'Not loaded. Reload the page.'; }
     if (!res.made && (res.status === 409 || res.status === 412)) { return ELSEWHERE; }
     return res.body && res.body.fields && res.body.fields.traffic_share ? 'Shares of traffic pass 100%.' : NOT_SAVED;
   }
@@ -280,14 +294,14 @@ ${SHARED_WORDS}
   }
   function toggleRule(rule) {
     var want = rule.status === 'disabled' ? 'active' : 'disabled';
-    act(rule.public_id, want, function () { return ask('PATCH', ruleUrl(rule.public_id), { status: want }); }, function () {});
+    act(rule.public_id, want, function () { return ask('PATCH', ruleUrl(rule.public_id), { status: want }, rule.etag); }, function () {});
   }
   function deleteRule(rule) {
     var pub = rule.public_id;
     confirmStep({ title: 'Delete \\u201c' + rule.rule_name + '\\u201d?', body: '', confirm: 'Delete', cancel: 'Cancel' }).then(function (yes) {
       if (!yes || !rail()) { return; }
       act(pub, null, function () {
-        return ask('DELETE', ruleUrl(pub)).then(function (res) { return res.status === 404 ? { saved: true } : res; });
+        return ask('DELETE', ruleUrl(pub), null, rule.etag).then(function (res) { return res.status === 404 ? { saved: true } : res; });
       }, function () { openPub = ''; focusOn = { pub: '', sel: '' }; });
     });
   }
@@ -325,7 +339,10 @@ ${SHARED_WORDS}
   function openWindow(rule) {
     var was = rule || { priority: 100 }, url = was.redirect_url || '', funnel = was.target_funnel_id;
     closeMenu(false);
-    win = { id: rule ? rule.public_id : newId(), isNew: !rule, base: null, sent: null, unsure: false, busy: false, back: rule ? rule.public_id : '' };
+    if (rule && errs[rule.public_id] && errs[rule.public_id].text === ELSEWHERE) {
+      delete errs[rule.public_id]; drawCards();
+    }
+    win = { etag: was.etag, id: rule ? rule.public_id : newId(), isNew: !rule, base: null, sent: null, unsure: false, busy: false, back: rule ? rule.public_id : '' };
     txt(inWin('#lg-qr-modal-title'), rule ? 'Edit rule' : 'New rule');
     inWin('[data-qr-modal-name]').value = was.rule_name || '';
     inWin('[data-qr-modal-priority]').value = String(was.priority);
@@ -352,6 +369,7 @@ ${SHARED_WORDS}
   function trimRows() {
     Array.prototype.forEach.call(qsa(modal, '.lg-rb-row'), function (line) {
       var kind = qs(line, '.lg-rb-vtype'), field = qs(line, '.lg-rb-field').value;
+      txt(qs(line, '.btn-danger'), 'Remove');
       if (kind) { kind.hidden = kind.value === 'text' && /^(utm_|device$|os$|state$)/.test(field); }
       Array.prototype.forEach.call(qsa(line, '.lg-rb-op option'), function (option) { var words = option.textContent.replace(/ \\([^)]*\\)$/, ''); if (words !== option.textContent) { txt(option, words); } });
     });
@@ -463,10 +481,12 @@ ${SHARED_WORDS}
   /** With no sure answer the next press sends the very same request once more; what was typed since goes after it. */
   function write(mine, now) {
     var again = mine.sent, send = again || (mine.isNew ? now : changes(mine, now));
-    return (mine.isNew ? ask('POST', listUrl(), Object.assign({ public_id: mine.id }, send)) : ask('PATCH', ruleUrl(mine.id), send)).then(function (res) {
+    return (mine.isNew ? ask('POST', listUrl(), Object.assign({ public_id: mine.id }, send)) : ask('PATCH', ruleUrl(mine.id), send, mine.etag)).then(function (res) {
       mine.sent = res.saved || res.refused ? null : send;
       if (mine.sent) { return res; }
       if (res.saved) {
+        // A first no-op can reflect someone else's change. Keep the open draft's revision.
+        if (again || !res.body.unchanged) { mine.etag = res.body.etag; }
         mine.isNew = false; mine.base = Object.assign({}, mine.base, send);
         return Object.keys(changes(mine, now)).length ? write(mine, now) : res;
       }
@@ -484,6 +504,9 @@ ${SHARED_WORDS}
     mine.busy = true; setBusy(true);
     write(mine, now).then(function (res) {
       mine.busy = false; rail();
+      if (win !== mine && res.status === 412) {
+        errs[mine.id] = { text: refusal(res) }; drawCards(); return;
+      }
       if (win !== mine) { if (!res.saved) { railLine = res.refused ? NOT_SAVED : UNSURE; } reload(); return; } // the board or the window is another one by now
       setBusy(false);
       if (res.saved) {
@@ -494,7 +517,7 @@ ${SHARED_WORDS}
         return;
       }
       if (!res.refused) { win.unsure = true; put('[data-qr-modal-error]', UNSURE); }
-      else if (!sayLines(refusedLines(res.body && res.body.fields || {}, now))) { put('[data-qr-modal-error]', refusal(res)); }
+      else if (res.status === 412 || !sayLines(refusedLines(res.body && res.body.fields || {}, now))) { put('[data-qr-modal-error]', refusal(res)); }
       if (res.status === 404) { reload(); }
       var at = document.activeElement; if (!at || at === document.body) { inWin('[data-qr-save]').focus(); }
     });
