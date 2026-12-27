@@ -331,7 +331,7 @@ function many(bad: string[], what: string, found: [string, string][]) {
 /** The colours of a round label by its word. */
 export const labelColours = (word: string) => /^(active|ready|passed|running|complete)$/i.test(word) ? { colour: "#1f8a5b", over: "#e3f4ec" } : AMBER.test(word) ? { colour: "#8a5a00", over: "#fbf1dc" } : { colour: SECOND, over: LIGHT };
 /** Incomplete, and what a check says when it isn't Ready. */
-const AMBER = /^(incomplete|not ready|not checked|needs .*|missing.*|blocked)$/i;
+const AMBER = /^(incomplete|not ready|not checked|needs .*|missing.*|no active payload schema|blocked)$/i;
 /** Row 2: fonts, colours, corners and insides of what is painted: the values of T222, the labels of the order. */
 export function paint(bad: string[], s: Any, q: Any, list: List) {
   if (!same(s.fonts, ["Inter"])) bad.push("fonts of the words: " + s.fonts.join(", "));

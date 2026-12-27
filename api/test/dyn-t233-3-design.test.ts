@@ -22,7 +22,7 @@ const SCREENS: Record<string, Screen> = {
 const ROOT = "[data-t233-root]", add = (html: string, at = "beforeend") => `document.querySelector("${ROOT}").insertAdjacentHTML("${at}", ${JSON.stringify(html)})`;
 const PLANT: Record<Rule, [string, string, string]> = {
   "Layout": ["the tabs below the filters", `document.querySelector("[data-t233-tab]").parentElement.style.cssText = "position:relative !important;top:300px !important"`, `document.querySelector("[data-t233-tab]").parentElement.style.cssText = ""`],
-  "One place": ["+ New … twice", `{ const e = document.querySelector("[data-t233-create]"), c = e.cloneNode(true); c.setAttribute("data-t233-fault", ""); e.after(c); }`, DROP],
+  "One place": ["+ New … twice", `{ const e = document.querySelector("[data-t233-create]"), r = e.getBoundingClientRect(), c = document.createElement("a"); c.href = "#"; c.textContent = e.innerText; c.setAttribute("data-t233-fault", ""); c.style.cssText = "position:fixed !important;display:block !important;z-index:99;white-space:nowrap;left:" + (r.left - 40) + "px;top:" + r.top + "px;height:" + r.height + "px"; (e.closest("details") || e).parentElement.append(c); }`, DROP],
   "Minimal": ["2000 px above the tabs", add('<div data-t233-fault style="height:2000px !important;flex:none"></div>', "afterbegin"), DROP],
   "Words": ["a label of five words", add("<div data-t233-fault><label>A label with five words</label></div>"), DROP],
   "Controls": ["a slider", add("<div data-t233-fault><input type=range></div>"), DROP],
