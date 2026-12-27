@@ -27,7 +27,7 @@ const MAX_ROW_MEMBERS = 3;
 // classic inspector's "Remove from row": clearNodeRow + the one-member remainder cleanup) and stepPlacementNudge
 // (layout.nudge_x / nudge_y, clamped to ±48 px, 0 removes the key) — with one Undo step each.
 export const PLACEMENT_TEXT = {
-  notInRow: "Not in a row.",
+  notInRow: "Not in a row. Use Beside next part.",
   // The Studio's placement rule (placementEligible) and the server's (LEADGEN_PLACEMENT_EXCLUDED_TYPES / frame parts).
   fixed: "This part’s position is set in the Quote Builder, so it cannot be fine-tuned here.",
   canvas: "Open this part on the Studio canvas to move it.",

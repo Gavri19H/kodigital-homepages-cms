@@ -62,7 +62,7 @@ describe.skipIf(!hasSqlite)("every Style and Animation control works", () => {
     await editor.open("part-choice", 1280);
     // "Leave the row" is off with its reason beside it: this part stands in no row.
     const off = (await Promise.all(TABS.map(tab => read(editor, "part-choice", tab)))).flat().filter(r => r.off);
-    expect(off.filter(r => !/Not in a row\./.test(r.says)).map(r => r.id)).toEqual([]);
+    expect(off.filter(r => !/Not in a row\. Use Beside next part\./.test(r.says)).map(r => r.id)).toEqual([]);
     // One setting really changes and can be saved.
     await editor.tab("Style");
     const style = editor.page.locator('[data-insp-entry="part-choice"] [data-insp-tab="Style"]');

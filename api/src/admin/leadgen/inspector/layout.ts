@@ -112,8 +112,9 @@ export const inspectorLayoutScript = `(function () {
     var listNames = {
       'Design default (up to 320 px when unpinned)': 'Design default',
       'Stuck to the bottom after the first part scrolls away': 'Stuck after scrolling',
-      'When the answers on this screen are valid': 'After valid answers',
-      'When a part finishes': 'After part ends',
+      'Bottom, after the first part scrolls away': 'Bottom after scrolling',
+      'When the answers on this screen are valid': 'With valid answers',
+      'Street, then city · state · ZIP': 'Street first',
       'Fill in one by one': 'One by one',
       'Stuck to the top':'Stuck on top', 'Stuck to the bottom':'Stuck below',
       'No default — the visitor picks':'No default',
@@ -123,7 +124,7 @@ export const inspectorLayoutScript = `(function () {
       'An exit price list applies':'Use exit prices', 'A discount code applies':'Discount code',
       'By the visitor’s country':'By country', 'Bold in a theme colour':'Bold colour', 'Tap to skip ahead':'Tap to skip', 'Full name in one box':'Full name', 'Show above the answers':'Show',
       'Custom (drag the edge)': 'Custom', 'Yes (up to 3 in a row)': 'Yes',
-      'Keep side by side on phones': 'Keep on phones',
+      'Keep side by side on phones': 'Keep on phones', 'Keep side by side': 'Side by side',
       'Turn on the Continue button': 'Enable Continue', 'Move on to the next screen': 'Next screen'
     };
     function shortChoice(item, word) {

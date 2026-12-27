@@ -263,11 +263,11 @@ const script = `
     if (!view.loaded) return '';
     if (view.failed) return 'Could not load the ' + (popup ? 'pop-ups' : 'screens') + '. The saved choice is kept.';
     if (!view.groups.length) return view.quoteId === null
-      ? 'Add this section to a funnel first.' : '';
+      ? 'This section is not in a funnel yet. Add it to a funnel to choose a ' + (popup ? 'pop-up.' : 'screen.') : '';
     var any = view.groups.some(function (group) {
       return group.screens.some(function (screen) { return !!screen.popup === popup; });
     });
-    if (!any) return popup ? 'No pop-ups yet. Add one in the funnel\\u2019s Pop-ups tab.' : 'No other screens yet.';
+    if (!any) return popup ? 'No pop-ups yet. Add one: Logic, Pop-ups.' : 'No other screens yet.';
     return view.quoteId === null && view.groups.length > 1 ? 'Grouped by the funnels that use this section.' : '';
   }
   function m06Draw(view) {
