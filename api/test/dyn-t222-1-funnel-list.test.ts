@@ -13,11 +13,11 @@ const NAVY = "#1b3a5c", LIGHT = "#eaf0f6", SECOND = "#6b7486", WHITE = "#ffffff"
 
 /* ---------- three funnels of its own for every trial, and the list as a person opens it ---------- */
 
-async function world(width: number) {
+async function world(width: number, spring = "quote_funnel") {
   const stage = await openStage({ runtimeAssets: true, seedOffers: false, usVisitor: true, ordinaryBrowser: true, hasTouch: width === 390 });
   try {
     const make = async (quote_name: string, activity: string) => String((await stage.send("POST", "/quotes", { quote_name, activity, verticals: ["life"], status: "draft" })).public_id);
-    await make("Spring", "quote_funnel");
+    await make("Spring", spring);
     stage.link("site-one", await make("Summer", LONG), "summer");
     await stage.send("PATCH", "/quotes/" + await make("Winter", "quote_funnel"), { status: "archived" });
     const p = await stage.open(width, width === 390 ? 844 : 900);
@@ -27,8 +27,8 @@ async function world(width: number) {
     return { p, close: () => stage.close() };
   } catch (error) { await stage.close(); throw error; }
 }
-async function trial(width: number, body: (p: Page, bad: string[]) => Promise<void>) {
-  const w = await world(width), bad: string[] = [];
+async function trial(width: number, body: (p: Page, bad: string[]) => Promise<void>, spring?: string) {
+  const w = await world(width, spring), bad: string[] = [];
   try { await body(w.p, bad); } finally { await w.close(); }
   expect(bad, bad.join("\n")).toEqual([]);
 }
@@ -208,6 +208,40 @@ function menuLook(bad: string[], what: string, box: Any, menu: Any, s: Any, chos
   for (const r of menu.rows) { values(bad, `${what}, row ${r.text}`, r, { size: "11.5px", weight: "600", top: "4px", bottom: "4px", left: "7px", right: "7px", lines: "1", over: r.text === chosen ? LIGHT : WHITE }); if (!r.hit) bad.push(`${what}, row ${r.text}: covered or outside`); }
 }
 
+/* ---------- repair 1: round labels and cards, a very long name, a narrow phone ---------- */
+
+const VERY = "Retirement savings and life insurance comparison for families with children"; // 75 signs
+const JS = String.raw`const css = e => getComputedStyle(e), main = document.querySelector("main") || document.body, clean = t => String(t || "").replace(/\s+/g, " ").trim();
+  const own = e => clean([...e.childNodes].filter(n => n.nodeType === 3).map(n => n.data).join(" ")), vis = e => { const r = e.getBoundingClientRect(); return r.width > 1 && r.height > 1 && e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }); };
+  const none = c => /^rgba\(.*, 0\)$/.test(c) || c === "transparent", all = [...main.querySelectorAll("*")].filter(e => !e.closest("svg *, script, style, template") && vis(e));
+  const lined = e => parseFloat(css(e).borderTopWidth) > 0 && css(e).borderTopStyle !== "none";
+  // What of the words or the box lies outside the window or a frame that cuts.
+  const cutBy = (e, width) => { const g = document.createRange(); g.selectNodeContents(e); for (const r of [e.getBoundingClientRect(), ...g.getClientRects()]) { if (r.width < 1) continue; if (r.left < -0.6 || r.right > width + 0.6) return "the window, " + Math.round(r.left) + " to " + Math.round(r.right);
+    for (let x = e; x && x !== document.body; x = x.parentElement) if (css(x).overflowX !== "visible" && css(x).display !== "inline") { const q = x.getBoundingClientRect(); if (r.left < q.left - 0.6 || r.right > q.right + 0.6) return "a frame from " + Math.round(q.left) + " to " + Math.round(q.right) + ", it stands " + Math.round(r.left) + " to " + Math.round(r.right); } } return ""; };`;
+/** The round labels and the cards, each by its words. */
+const labelsAndCards = (p: Page): Promise<Any> => p.evaluate(`(() => { ${JS}
+  const names = all.filter(e => /^(Spring|Summer|Winter)$/.test(own(e))), edits = all.filter(e => e.matches("a, button") && clean(e.innerText) === "Edit");
+  const cards = names.map(e => { let c = e; while (c && c !== main && !edits.some(x => c.contains(x))) c = c.parentElement; const alone = [];
+    for (let x = c; x && x !== main && !names.some(q => q !== e && x.contains(q)); x = x.parentElement) if (lined(x) || !none(css(x).backgroundColor)) alone.push(x);
+    const k = alone[alone.length - 1], q = k && css(k); return { name: own(e), c, corners: q ? [q.borderTopLeftRadius, q.borderTopRightRadius, q.borderBottomRightRadius, q.borderBottomLeftRadius] : null }; });
+  const label = (e, of) => { const r = e.getBoundingClientRect(); let box = e; for (let x = e; x && x !== main; x = x.parentElement) { const q = x.getBoundingClientRect(); if (q.width - r.width > 24 || q.height - r.height > 12) break; if (!none(css(x).backgroundColor)) { box = x; break; } }
+    const s = css(box), g = document.createRange(); g.selectNodeContents(e); const tops = []; for (const q of g.getClientRects()) if (q.width > 1 && !tops.some(t => Math.abs(t - q.top) < 3)) tops.push(q.top);
+    const corner = Math.min(...["TopLeft", "TopRight", "BottomRight", "BottomLeft"].map(k => { const v = s["border" + k + "Radius"]; return parseFloat(v) * (/%/.test(v) ? box.getBoundingClientRect().height / 100 : 1); }));
+    return { text: own(e), of, size: css(e).fontSize, weight: css(e).fontWeight, top: s.paddingTop, right: s.paddingRight, bottom: s.paddingBottom, left: s.paddingLeft, corner, height: box.getBoundingClientRect().height, painted: !none(s.backgroundColor), lines: String(tops.length), cut: cutBy(e, innerWidth) }; };
+  const marks = cards.flatMap(x => [...x.c.querySelectorAll("*")].filter(e => vis(e) && /^(active|draft|archived|none)$/i.test(own(e))).map(e => label(e, x.name))), count = all.find(e => /^\\d+ results?$/.test(own(e)));
+  return { marks, count: count ? label(count, "the title row") : null, cards: cards.map(({ name, corners }) => ({ name, corners })) }; })()`);
+/** The rows of the open menu that begin like the very long name. */
+const longRows = (p: Page): Promise<Any[]> => p.evaluate(`(() => { ${JS}
+  const NAME = ${JSON.stringify(VERY)}, rows = all.filter(e => e.matches("a, button, label, [role^=menuitem], [role=option]") && clean(e.innerText).startsWith(NAME.slice(0, 12)));
+  return rows.map(e => { const in_ = [e, ...e.querySelectorAll("*")], r = e.getBoundingClientRect(), dots = in_.some(q => own(q) && (/(…|\\.{3})$/.test(own(q)) || css(q).textOverflow === "ellipsis" && css(q).overflowX !== "visible" && q.scrollWidth > q.clientWidth));
+    return { text: clean(e.innerText), width: Math.round(r.width), left: Math.round(r.left), right: Math.round(r.right), dots, cut: cutBy(e, innerWidth), title: in_.map(q => q.title).filter(Boolean)[0] || "" }; }); })()`);
+/** The tabs against the white panel they stand in and a window of this width. */
+const tabsIn = (p: Page, width: number): Promise<Any> => p.evaluate(`(() => { ${JS}
+  const tabs = ${JSON.stringify(TABS)}.map(t => all.find(e => e.matches("a, button, [role=tab]") && clean(e.innerText) === t)), last = tabs[4];
+  let panel = last && last.parentElement; while (panel && panel !== document.body && !(css(panel).backgroundColor === "rgb(255, 255, 255)" && tabs.every(t => !t || panel.contains(t)))) panel = panel.parentElement;
+  const q = panel && panel !== document.body ? panel.getBoundingClientRect() : null, scrolls = []; for (let x = last && last.parentElement; x; x = x.parentElement) if (x.scrollWidth > x.clientWidth + 1 && /auto|scroll/.test(css(x).overflowX)) scrolls.push(x.tagName.toLowerCase() + " " + x.scrollWidth + " in " + x.clientWidth);
+  return { panel: q && [q.left, q.right], sideways: document.documentElement.scrollWidth - ${width}, scrolls, tabs: tabs.map(t => { if (!t) return null; const r = t.getBoundingClientRect(); return { text: clean(t.innerText), l: r.left, r: r.right, t: r.top, cut: cutBy(t, ${width}) }; }) }; })()`);
+
 /* ---------- the design rules: each opens its screen itself, and its planted fault must turn it red ---------- */
 
 const RULES = ["Layout", "One place", "Words", "Controls", "Look", "Minimal", "Phone and computer"] as const;
@@ -343,6 +377,49 @@ for (const width of [390, 1280]) describe(width + "px", () => {
     await p.goBack();
     const back = await until(p, "all three after Back", s => same(s.names, ALL));
     if (back.act?.text !== "All activities") bad.push(`after Back the activity says ${back.act?.text}`);
+  }));
+
+  it("T222.1 row 5: the round labels and the cards have the approved shape (DESIGN.md)", () => trial(width, async (p, bad) => {
+    const s = await see(p), q = await labelsAndCards(p);
+    const shape = (what: string, m: Any) => {
+      values(bad, what, m, { size: "10.5px", weight: "600", top: "2px", bottom: "2px", left: "8px", right: "8px", lines: "1" }); if (!m) return;
+      if (!m.painted) bad.push(`${what}: has no ground, so no round label`);
+      if (m.corner * 2 < m.height - 0.5) bad.push(`${what}: corner ${n(m.corner)}px at ${n(m.height)} px high, not round (999)`);
+      if (m.cut) bad.push(`${what}: cut by ${m.cut}`);
+    };
+    for (const [name, mark, colour, over] of [["Summer", "active", "#1f8a5b", "#e3f4ec"], ["Spring", "draft", SECOND, LIGHT], ["Winter", "archived", SECOND, LIGHT], ...ALL.map(a => [a, "none", SECOND, LIGHT])] as string[][]) {
+      shape(`${mark} of ${name}`, q.marks.find((m: Any) => m.of === name && m.text.toLowerCase() === mark));
+      values(bad, `${mark} of ${name}, colours`, s.cards.find((x: Any) => x.name === name)?.marks.find((m: Any) => m.text.toLowerCase() === mark), { colour: colour!, over: over! });
+    }
+    if (q.count?.text !== "3 results") bad.push(`the count says ${q.count?.text}, not 3 results`);
+    shape("3 results", q.count);
+    for (const c of q.cards) if (!c.corners) bad.push(`card of ${c.name}: no painted card found`); else if (c.corners.some((v: string) => Math.abs(parseFloat(v) - 9) > 0.3)) bad.push(`card of ${c.name}: corners ${c.corners.join(" ")}, not 9px`);
+  }));
+
+  it("T222.1 row 6: a very long activity in the menu is whole in its title (DESIGN.md, Long name)", () => trial(width, async (p, bad) => {
+    const s = await openActivities(p), m = s.actMenu, rows = await longRows(p);
+    if (m.l < 0 || m.t < 0 || m.r > s.width || m.b > s.height) bad.push(`the menu isn't whole inside the window: ${JSON.stringify([m.l, m.t, m.r, m.b].map(n))} in ${s.width} x ${s.height}`);
+    if (!rows.length) bad.push("the very long activity isn't in the menu: " + JSON.stringify(m.rows.map((r: Any) => r.text)));
+    for (const r of rows) {
+      if (r.dots ? r.title !== VERY : r.text !== VERY || r.cut) bad.push(`the row of the long name ${r.dots ? "ends in … and its title says " + JSON.stringify(r.title) : "is cut without …"}: ${JSON.stringify(r)}`);
+      if (r.left < m.l - 0.6 || r.right > m.r + 0.6) bad.push(`the row of the long name stands out of the menu: ${r.left} to ${r.right}, the menu ${n(m.l)} to ${n(m.r)}`);
+    }
+  }, VERY));
+
+  if (width === 390) it("T222.1 row 7: the tabs on a narrow phone stay inside (S0:FUNNEL-LIST-DESIGN)", () => trial(width, async (p, bad) => {
+    for (const wide of [375, 360, 390]) {
+      await p.setViewportSize({ width: wide, height: 844 });
+      await until(p, `the list ${wide} px wide`, s => same(s.names, ALL));
+      const q = await tabsIn(p, wide), lost = TABS.filter((_, i) => !q.tabs[i]);
+      if (lost.length) { bad.push(`${wide}: tabs not on the page: ${lost.join(", ")}`); continue; }
+      if (!q.panel) bad.push(`${wide}: the tabs stand in no white panel`);
+      for (const t of q.tabs) {
+        if (q.panel && (t.l < q.panel[0] - 0.6 || t.r > q.panel[1] + 0.6)) bad.push(`${wide}: ${t.text} stands ${n(t.l)} to ${n(t.r)}, the white panel ${q.panel.map(n).join(" to ")}`);
+        if (t.cut) bad.push(`${wide}: ${t.text} is cut by ${t.cut}`);
+      }
+      if (q.sideways > 0 || q.scrolls.length) bad.push(`${wide}: scrolls sideways, the page by ${q.sideways} px; ${q.scrolls.join(", ")}`);
+      const tops = q.tabs.map((t: Any) => n(t.t)); if (wide === 390 && Math.max(...tops) - Math.min(...tops) > 1) bad.push(`390 again: the tabs aren't in one row, tops ${tops.join(", ")}`);
+    }
   }));
 
   design("funnel-list", width, async () => {});

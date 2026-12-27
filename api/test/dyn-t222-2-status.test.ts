@@ -208,6 +208,23 @@ function menuLook(bad: string[], what: string, box: Any, menu: Any, s: Any, chos
   for (const r of menu.rows) { values(bad, `${what}, row ${r.text}`, r, { size: "11.5px", weight: "600", top: "4px", bottom: "4px", left: "7px", right: "7px", lines: "1", over: r.text === chosen ? LIGHT : WHITE }); if (!r.hit) bad.push(`${what}, row ${r.text}: covered or outside`); }
 }
 
+/** The keyboard's ring as it is painted: what changed between two pictures, crossing each side in three places and each corner once. Inside the link it is held against the link's own ground, outside against what stood there before. */
+const ringOf = (p: Page, before: string, after: string, box: Any, wide: number): Promise<Any> => p.evaluate(`(async () => {
+  const read = async b => { const m = await createImageBitmap(new Blob([Uint8Array.from(atob(b), c => c.charCodeAt(0))], { type: "image/png" })), c = new OffscreenCanvas(m.width, m.height).getContext("2d"); c.drawImage(m, 0, 0); return c.getImageData(0, 0, m.width, m.height); };
+  const A = await read("${before}"), B = await read("${after}"), box = ${JSON.stringify(box)}, k = A.width / ${wide}, e = document.activeElement, s = getComputedStyle(e);
+  const at = (I, x, y) => { const i = (Math.floor(y * k) * I.width + Math.floor(x * k)) * 4; return [I.data[i], I.data[i + 1], I.data[i + 2]]; };
+  let own = [255, 255, 255]; for (let x = e; x; x = x.parentElement) { const m = getComputedStyle(x).backgroundColor.match(/[\\d.]+/g).map(Number); if (m[3] !== 0) { own = m.slice(0, 3); break; } }
+  const lum = c => { const [r, g, b] = c.map(v => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const contrast = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }, far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]), round = v => Math.round(v * 100) / 100;
+  // From 7 px outside to 7 px inside, one step a pixel.
+  const cross = (x, y, dx, dy) => { const steps = []; for (let i = -7 * k; i < 7 * k; i++) { const X = x + dx * (i + 0.5) / k, Y = y + dy * (i + 0.5) / k, a = at(A, X, Y), b = at(B, X, Y), inside = X > box.l && X < box.r && Y > box.t && Y < box.b, ground = inside ? own : a; if (far(a, b) > 12) steps.push({ d: far(b, ground), c: contrast(b, ground), b }); }
+    const top = steps.reduce((m, q) => q.d > m.d ? q : m, { d: 0, c: 1, b: null }); return { strong: round(steps.reduce((m, q) => m + (top.d ? q.d / top.d : 0), 0) / k), contrast: round(top.c), colour: top.b && top.b.join(" ") }; };
+  const mx = (box.l + box.r) / 2, my = (box.t + box.b) / 2, weakest = (at, list) => ({ at, ...list.reduce((m, q) => Math.min(q.strong / 2, q.contrast / 3) < Math.min(m.strong / 2, m.contrast / 3) ? q : m) });
+  const L = Math.round(box.l), R = Math.round(box.r), T = Math.round(box.t), D = Math.round(box.b), xs = [box.l + 8, mx, box.r - 8], ys = [box.t + 8, my, box.b - 8];
+  return { css: "outline " + s.outlineStyle + " " + s.outlineWidth + " " + s.outlineColor + " offset " + s.outlineOffset + ", shadow " + s.boxShadow,
+    sides: [weakest("top", xs.map(x => cross(x, T, 0, 1))), weakest("right", ys.map(y => cross(R, y, -1, 0))), weakest("bottom", xs.map(x => cross(x, D, 0, -1))), weakest("left", ys.map(y => cross(L, y, 1, 0)))],
+    corners: [{ at: "top left", ...cross(L, T, 1, 1) }, { at: "top right", ...cross(R, T, -1, 1) }, { at: "bottom right", ...cross(R, D, -1, -1) }, { at: "bottom left", ...cross(L, D, 1, -1) }] }; })()`);
+
 /* ---------- the design rules: each opens its screen itself, and its planted fault must turn it red ---------- */
 
 const RULES = ["Layout", "One place", "Words", "Controls", "Look", "Minimal", "Phone and computer"] as const;
@@ -293,6 +310,23 @@ describe("1280px", () => {
     };
     await bar("opened", await see(p));
     await bar("activity picked", await pickLong(p));
+  }));
+
+  it("T222.2 row 4: the keyboard's place in the bar can be seen", () => trial(1280, async (p, bad) => {
+    const s = await see(p); if (s.bar.length !== 4) { bad.push(`a bar of ${s.bar.length} links, not 4`); return; }
+    const L = Math.floor(Math.min(...s.bar.map((b: Any) => b.l))) - 10, Y = Math.floor(s.bar[0].t) - 10, clip = { x: L, y: Y, width: Math.ceil(Math.max(...s.bar.map((b: Any) => b.r))) + 10 - L, height: Math.ceil(s.bar[0].b) + 10 - Y };
+    const shot = async () => (await p.screenshot({ clip })).toString("base64"), before = await shot(), missing = new Set(STATUSES);
+    await place(p, /^\s*All activities/).focus();
+    for (let i = 0; i < 12 && missing.size; i++) {
+      await p.keyboard.press("Tab");
+      const name = String(await p.evaluate(`(document.activeElement?.innerText || "").replace(/\\s+/g, " ").trim()`)); if (!missing.delete(name)) continue;
+      const b = (await until(p, "the bar with the keyboard in it", q => q.bar.length === 4)).bar.find((x: Any) => x.text === name);
+      const ring = await ringOf(p, before, await shot(), { l: b.l - L, t: b.t - Y, r: b.r - L, b: b.b - Y }, clip.width);
+      const weak = ring.sides.filter((x: Any) => x.strong < 1.75 || x.contrast < 3), corners = ring.corners.filter((x: Any) => x.strong < 0.6), seen = `${JSON.stringify(ring.sides)}, computed ${ring.css}`;
+      if (weak.length) bad.push(`${name}: the ring isn't 2 px strong with contrast 3 at ${weak.map((x: Any) => x.at).join(", ")}: ${seen}`);
+      else if (corners.length) bad.push(`${name}: the ring is cut at ${corners.map((x: Any) => x.at).join(", ")}: ${JSON.stringify(ring.corners)}, ${seen}`);
+    }
+    if (missing.size) bad.push(`Tab doesn't come to ${[...missing].join(", ")}`);
   }));
 });
 
