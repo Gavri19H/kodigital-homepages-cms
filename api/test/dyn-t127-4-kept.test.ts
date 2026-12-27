@@ -60,7 +60,7 @@ describe("1280px", () => {
   it("T127.1 row 2, kept: the header's call button: no number is refused at the number; label, number and link are stored and stand after a reload", T, () => inWorld(1280, {}, async w => {
     const HEAD = ["Settings Header and logo / Header", "Layout Logo"], cta = () => Object.fromEntries(Object.entries(stored(w)).filter(([k]) => /header\.cta\./.test(k)).map(([k, v]) => [k.replace(/.*header\.cta\./, ""), v]));
     const show = await find(w, HEAD, /^(header call button|show button)$/i, /switch/); if (!show.on) await press(w, show); await openFolds(w.page); const box = async (name: RegExp) => (await scan(w.page)).filter(c => c.kind === "text" && name.test(c.name)).pop()!;
-    await put(w, await box(/^button label$/i), "Call us"); await save(w); await w.page.waitForTimeout(300); expect(await red(w)).toEqual(["Fill this in. / Phone number / Logo"]);
+    await put(w, await box(/^button label$/i), "Call us"); await save(w); await w.page.waitForTimeout(300); expect(await red(w)).toEqual(["Enter a phone number. / Phone number / Logo"]);
     await put(w, await box(/^phone number$/i), "2025550123"); await put(w, await box(/^link$/i), "/terms"); await save(w); expect(cta()).toEqual({ enabled: "true", label: '"Call us"', tel: '"2025550123"', href: '"/terms"' });
     await enter(w); await find(w, HEAD, /^(header call button|show button)$/i, /switch/); await openFolds(w.page); expect([(await box(/^button label$/i)).value, (await box(/^phone number$/i)).value, (await box(/^link$/i)).value]).toEqual(["Call us", "2025550123", "/terms"]);
   }));

@@ -124,7 +124,7 @@ const LABEL = field("Label", /\blabel\b|back button|\blayout\b/i, '[data-frame-k
 const POPUP = field("Backdrop darkness", /backdrop|pop-?up/i, `${control("theme-popups/pop-up-frame/backdrop-darkness")} input`, p => settings(p, "theme-popups"));
 /** T127: the page frame's Background stands in Templates, Layout. */
 const STYLE = '[data-tplbox-panel="background"] [role=radiogroup][aria-label="Style"]';
-const FRAME: Setting = { name: "Frame", words: /\bstyle\b|background|page frame|\bframe\b/i, near: p => p.locator(STYLE),
+const FRAME: Setting = { name: "Frame", words: /\bstyle\b|background|page frame|\bframe\b|\blayout\b/i, near: p => p.locator(STYLE),
   show: p => until(p, p.locator(STYLE), async () => { await openPlace(p, "templates", { timeout: 2000 }); await go(p, "[data-template-view=layout]"); await go(p, "[data-tplbox-pick=background]"); }),
   put: async (p, v) => { await p.locator(STYLE).getByText(v, { exact: true }).click(); },
   read: p => p.locator(STYLE).evaluate(e => [...e.querySelectorAll("label")].find(l => l.querySelector("input:checked"))?.textContent?.trim() ?? "") };
