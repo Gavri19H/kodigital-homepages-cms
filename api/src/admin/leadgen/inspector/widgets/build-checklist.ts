@@ -147,7 +147,7 @@ function checklistClient(inspectorV2 = true): string {
     var destinations = [], fixes = [];
 
     function tabPlace(tab, target) {
-      return {href:base + '#tab=' + tab + targetHash, tab:tab, target:target};
+      return {href:base + (target === targets[6] ? (base.indexOf('?') === -1 ? '?' : '&') + 'screen=scr-event-plan' : '') + '#tab=' + tab + targetHash, tab:tab, target:target};
     }
     function openPlace(index) {
       return fixes[index] && !fixes[index].inline ? fixes[index] : destinations[index];
@@ -222,7 +222,10 @@ function checklistClient(inspectorV2 = true): string {
         var settings = editor.querySelector('[data-menu-action="funnel-settings"]');
         if (options && settings) { options.click(); settings.click(); }
       }
-      var target = place.target && editor.querySelector(place.target);
+      var plan = place.target === targets[6] && document.querySelector('[data-insp-screens] [data-insp-screen="scr-event-plan"]');
+      // The tab opens its own first screen a moment later.
+      if (plan) window.setTimeout(function () { plan.click(); }, 0);
+      var target = !plan && place.target && editor.querySelector(place.target);
       if (target) { target.scrollIntoView({block:'nearest'}); target.focus(); }
       return true;
     }

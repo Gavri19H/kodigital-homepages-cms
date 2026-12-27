@@ -551,7 +551,11 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
     var id = button.getAttribute('data-insp-screen');
     var tab = HOMES[id] || 'templates';
     if (tab === 'templates') templateView('settings');
-    if (activeTab() === tab) return;
+    if (activeTab() === tab) {
+      // Two screens on one tab: the panel shows the one just picked.
+      if (HOMES[id]) panelOf(tab).setAttribute('data-fo-hosting', id);
+      return;
+    }
     var tabButton = document.querySelector('.lg-qtab[data-tab="' + tab + '"]');
     if (tabButton) tabButton.click();
   }, true);

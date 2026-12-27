@@ -59,6 +59,12 @@ export const ROWS_LIST = String.raw`
   var openNew;
   var keyNames = new Map();
   var checkKeys = false;
+  var unconfirmed = false;
+  var offerState;
+  function onPlan() {
+    var host = panel.closest('[data-fo-hosting]');
+    return !!host && host.getAttribute('data-fo-hosting') === 'scr-event-plan';
+  }
   // The saved keys this connection sends with. Without one of them it sends nothing.
   function neededKeys(connector) {
     var names = [];
@@ -75,6 +81,17 @@ export const ROWS_LIST = String.raw`
     area.connectors.forEach(function (connector) {
       var line = Array.from(list.children).find(function (item) { return item.getAttribute('data-l11-card') === connector.id; });
       if (!line) return;
+      if (connector.kind === 'app_account') {
+        // It sends with the key of the funnel's first product offer.
+        if (checkKeys && offerState === undefined) {
+          offerState = 'asked';
+          readOffer().then(function (found) { offerState = found.stored; }, function () { offerState = 'failed'; }).then(paintStates);
+        }
+        var words = line.querySelector('[data-l11-state]');
+        words.textContent = offerState === true ? 'On' : offerState === false ? 'No key' : offerState === 'failed' ? 'Not checked' : '';
+        words.classList.toggle('is-on', offerState === true);
+        return;
+      }
       var needed = neededKeys(connector);
       var keys = keyNames.get(connector.id);
       if (needed.length && checkKeys && keys === undefined) {
@@ -174,12 +191,14 @@ export const ROWS_FIELD = String.raw`
   // One line at the box it is about, until something is typed there.
   function sayAt(control, text) {
     var row = control.closest('.l11-field, .l11-switch') || control.parentNode;
-    var line = row.querySelector('[data-l11-line]') || row.appendChild(make('p', { 'data-l11-line': '', role: 'alert', id: control.id + '-line' }));
+    var line = row.querySelector('[data-l11-line]') || row.appendChild(make('p', { 'data-l11-line': '', role: 'alert' }));
+    line.id = control.id + '-line';
+    line.classList.remove('is-good');
     line.textContent = text;
     control.setAttribute('aria-describedby', line.id);
     control.setAttribute('aria-invalid', 'true');
     function clear() {
-      if (line.parentNode) line.parentNode.removeChild(line);
+      line.textContent = '';
       control.removeAttribute('aria-invalid');
       control.removeAttribute('aria-describedby');
       control.removeEventListener('input', clear);
@@ -190,8 +209,7 @@ export const ROWS_FIELD = String.raw`
 
 export const ROWS_OPEN = String.raw`
   function placeSave() {
-    var host = panel.closest('[data-fo-hosting]');
-    var inside = openId && !(host && host.getAttribute('data-fo-hosting') === 'scr-event-plan');
+    var inside = openId && !onPlan();
     var place = inside ? editor.querySelector('[data-l11-last]') : find('[data-l11-foot]');
     if (save.parentNode !== place) place.appendChild(save);
   }
@@ -310,13 +328,14 @@ export const ROWS_EDIT = String.raw`
       }
       return (pending.length ? Promise.all(pending).then(read) : read()).then(done, function () { done(false); });
     }
-    function addKey(parent, label, inputName, readName) {
+    function addKey(parent, label, inputName, readName, nameBox) {
       var control = keyBox(parent, label, inputName, function () {
         if (!metadata) return metadata;
         var row = metadata.find(function (key) { return key.name === readName(); });
         return row ? '\u2022\u2022\u2022\u2022 ' + (row.last4 || 'saved') : null;
       }, function (value) {
         if (discards.has(connectorId)) return;
+        if (!readName()) { if (nameBox) sayAt(nameBox, 'Check the key.'); return; }
         return putKey(connectorId, readName(), value).then(function (end) {
           return end === 'saved' ? refresh().then(function () { return end; }) : end;
         });
@@ -371,7 +390,7 @@ export const ROWS_EDIT = String.raw`
             keyControl.remove();
             keyControl = undefined;
             secret.textContent = '';
-          } else if (!presetNames.has(key.value)) keyControl = addKey(secret, 'Key value', 'header_key', readName);
+          } else if (!presetNames.has(key.value)) keyControl = addKey(secret, 'Key value', 'header_key', readName, key);
         }
         bindName();
         key.addEventListener('input', bindName);
@@ -476,29 +495,43 @@ export const ROWS_EDIT = String.raw`
   }
 
   // The key of the app belongs to a product offer. The offers of this funnel come from the page that also stands alone.
-  function offerKey(parent) {
-    var box = element(parent, 'div', 'l11-wide l11-grid');
+  function readOffer(product) {
     var quote = document.getElementById('lg-quote-editor');
     var params = new URLSearchParams({ quote_id: panel.getAttribute('data-quote-public-id'), tab: 'App account', panel: '1' });
     if (quote && quote.getAttribute('data-variant-public-id')) params.set('variant', quote.getAttribute('data-variant-public-id'));
+    if (product) params.set('product', product);
+    return saveFetch('/admin/leadgen/dyn/r6-p16/scr-connections?' + params, { credentials: 'same-origin', headers: { Accept: 'application/json' } }).then(function (reply) {
+      if (!reply.ok) throw new Error();
+      return reply.json();
+    }).then(function (result) {
+      if (typeof result.html !== 'string') throw new Error();
+      var source = make('div');
+      source.innerHTML = result.html;
+      var select = source.querySelector('select');
+      var state = source.querySelector('[data-key-state]');
+      return { offers: Array.from(source.querySelectorAll('select option'), function (option) { return [option.value, option.textContent]; }),
+        selected: select && select.value, endpoint: result.data && result.data.endpoint, stored: !!state && state.textContent.indexOf('\u2022') === 0 };
+    });
+  }
+  function offerKey(parent) {
+    var box = element(parent, 'div', 'l11-wide l11-grid');
+    var pick = 0;
     function load(product) {
-      if (product) params.set('product', product);
-      saveFetch('/admin/leadgen/dyn/r6-p16/scr-connections?' + params, { credentials: 'same-origin', headers: { Accept: 'application/json' } }).then(function (reply) {
-        if (!reply.ok) throw new Error();
-        return reply.json();
-      }).then(function (result) {
-        if (typeof result.html !== 'string') throw new Error();
-        var source = make('div');
-        source.innerHTML = result.html;
-        var offers = Array.from(source.querySelectorAll('select option'), function (option) { return [option.value, option.textContent]; });
+      var own = ++pick;
+      // The key box belongs to one offer: it goes until the other offer's own answer is here.
+      box.querySelectorAll('.l11-keyrow').forEach(function (row) { row.parentNode.removeChild(row); });
+      readOffer(product).then(function (found) {
+        if (own !== pick) return;
         box.textContent = '';
-        if (!result.data || !result.data.endpoint) { element(box, 'p', 'l11-hint', 'No product offer in this funnel.'); return; }
-        var offer = field(box, 'Product offer', 'product_offer', 'select', source.querySelector('select').value, offers);
-        var state = source.querySelector('[data-key-state]');
-        var stored = state && state.textContent.indexOf('\u2022') === 0 ? '\u2022\u2022\u2022\u2022 saved' : null;
+        if (!found.endpoint) { element(box, 'p', 'l11-hint', 'No product offer in this funnel.'); return; }
+        var offer = field(box, 'Product offer', 'product_offer', 'select', found.selected, found.offers);
+        var stored = found.stored ? '\u2022\u2022\u2022\u2022 saved' : null;
         var key = keyBox(box, 'App internal key', 'app_internal_key', function () { return stored; }, function (value) {
-          return sendKey(result.data.endpoint, value).then(function (end) {
-            if (end === 'saved') stored = '\u2022\u2022\u2022\u2022 ' + value.slice(-4);
+          return sendKey(found.endpoint, value).then(function (end) {
+            if (end === 'saved') {
+              stored = '\u2022\u2022\u2022\u2022 ' + (Array.from(value).length < 12 ? 'saved' : Array.from(value).slice(-4).join(''));
+              if (found.selected === found.offers[0][0]) { offerState = true; paintStates(); }
+            }
             return end;
           });
         });
@@ -507,10 +540,11 @@ export const ROWS_EDIT = String.raw`
         offer.addEventListener('change', function (event) {
           event.stopPropagation();
           if (!key.input.value) { load(offer.value); return; }
-          offer.value = params.get('product') || offers[0][0];
+          offer.value = found.selected;
           keysReady();
         });
       }).catch(function () {
+        if (own !== pick) return;
         box.textContent = '';
         element(box, 'p', 'l11-hint', 'Could not load. Retry.');
         button(box, 'Retry', function () { load(product); });
@@ -523,11 +557,12 @@ export const ROWS_EDIT = String.raw`
   function fieldSave(control, connector, part, key) {
     var row = control.parentNode;
     row.classList.add('l11-keyrow');
+    var lost = false;
     var submit = button(row, 'Save', function () {
       var old = savedArea.connectors.find(function (item) { return item.id === connector.id; });
       var before = old[part][key];
       var value = control.value.trim();
-      if (value === (before || '')) { said('Saved.'); return; }
+      if (!lost && value === (before || '')) { said('Saved.'); return; }
       submit.disabled = true;
       said('');
       crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(before === undefined ? null : before))).then(function (hash) {
@@ -539,6 +574,7 @@ export const ROWS_EDIT = String.raw`
         });
       }).then(function (reply) {
         if (reply.ok) {
+          lost = false;
           [area, savedArea].forEach(function (held) {
             held.connectors.forEach(function (item) { if (item.id === connector.id) put(item); });
           });
@@ -551,7 +587,7 @@ export const ROWS_EDIT = String.raw`
         if (ended(reply) === 'unsure') throw new Error();
         said(reply.status === 412 ? otherWindow : reply.status === 404 ? 'Check the connection.'
           : reply.status === 400 ? key === 'api_version' ? 'Choose a listed option.' : 'Enter endings like @test.com.' : notSaved);
-      }).catch(function () { said(unsure); }).then(function () { submit.disabled = false; });
+      }).catch(function () { lost = true; said(unsure); }).then(function () { submit.disabled = false; });
       function put(item) {
         if (value) item[part][key] = value;
         else delete item[part][key];
@@ -691,6 +727,15 @@ export const ROWS_EDIT = String.raw`
 
     applyEditor = function () {
       if (discards.has(draft.id) || !keysReady()) return false;
+      // As the field's own Save checks it (r6-p16/connector-field.ts).
+      if (amplitude && endings.value !== initialEndings && endings.value.trim() && !endings.value.split(',').every(function (ending) {
+        return /^@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9]+$/i.test(ending.trim());
+      })) {
+        sayAt(endings, 'Enter endings like @test.com.');
+        if (onPlan()) showStatus(draft.name + ': Enter endings like @test.com.');
+        else endings.focus();
+        return false;
+      }
       if (name.value !== initialName) draft.name = name.value;
       readers.forEach(function (read) { read(); });
       var plan = isNew && draft.kind === 'pixel' && draft.pixel.preset ? withPresetCells(area.plan, draft) : area.plan;
@@ -798,7 +843,7 @@ export const ROWS_EDIT = String.raw`
     if (!removed || discards.has(id)) return;
     confirmStep({
       title: 'Remove \u201c' + removed.name + '\u201d?',
-      body: freshKeys.has(id) ? 'Its keys go at once.' : 'It stops with the next Save. Its keys go too.',
+      body: 'Its event plan entries go too. It stops with the next Save.',
       confirm: 'Remove', cancel: 'Cancel'
     }).then(function (yes) {
       if (!yes || !area.connectors.some(function (item) { return item.id === id; })) return;
@@ -850,6 +895,8 @@ export const ROWS_EDIT = String.raw`
           var on = item.enabled === true || item.enabled === 1;
           var line = element(box, 'div', 'l11-postback');
           element(line, 'span', '', item.name || item.platform || item.id);
+          var address = item.postback_url_template || '';
+          element(line, 'span', 'l11-cut', address).setAttribute('title', address);
           element(line, 'span', on ? 'is-on' : '', on ? 'On' : 'Off');
         });
       }).catch(function () {
@@ -944,6 +991,7 @@ export const ROWS_WORDS = String.raw`
     var item = at && (sent[at[1]] || [])[at[2]];
     if (!item) return text;
     if (at[1] === 'plan') return 'Event plan, ' + (planMomentLabels[item.moment] || item.moment) + ': ' + (text === notSaved ? 'check its fields.' : text);
+    if (onPlan()) return item.name + ': ' + text;
     if (openId !== item.id) {
       // Another line was opened meanwhile: it stays, and the words name the refused one.
       if (openId || !area.connectors.some(function (row) { return row.id === item.id; })) return item.name + ': ' + text;

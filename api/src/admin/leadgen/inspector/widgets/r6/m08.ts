@@ -87,7 +87,7 @@ const funnelsScript = `
     return m08.funnels().then(function (quotes) {
       if (kind === 'event-plan') {
         return quotes.map(function (q) {
-          return { href: '/admin/leadgen/quotes/' + encodeURIComponent(q.public_id) + '/edit#tab=dyn-connectors', name: q.name };
+          return { href: '/admin/leadgen/quotes/' + encodeURIComponent(q.public_id) + '/edit?screen=scr-event-plan#tab=dyn-connectors', name: q.name };
         });
       }
       var pending = [];
@@ -241,7 +241,7 @@ const eventsScript = `
             count++;
           });
           var suffix = found.length > 1 ? ' (' + item.quote.name + ')' : '';
-          var href = '/admin/leadgen/quotes/' + encodeURIComponent(item.quote.public_id) + '/edit#tab=dyn-connectors';
+          var href = '/admin/leadgen/quotes/' + encodeURIComponent(item.quote.public_id) + '/edit?screen=scr-event-plan#tab=dyn-connectors';
           [['Event plan ›', 'plan'], ['+ Add event', 'add']].forEach(function (pair) {
             var a = document.createElement('a');
             a.setAttribute('href', href);

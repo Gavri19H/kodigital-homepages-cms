@@ -42,7 +42,7 @@ export async function renderConnectorsPanel(
   const unmatchedEndings = new Map<string, string>();
   for (const { preset, web } of area.connectors) {
     const pattern = web?.test_address_pattern;
-    if (preset !== "loops" || pattern === undefined) continue;
+    if ((preset !== "loops" && preset !== "amplitude") || pattern === undefined) continue;
     const label = loopsTestEndings(pattern).join(", ");
     if (label !== pattern) endingLabels.set(pattern, label);
     const unmatched = unmatchedLoopsTestEndings(pattern).join(", ");

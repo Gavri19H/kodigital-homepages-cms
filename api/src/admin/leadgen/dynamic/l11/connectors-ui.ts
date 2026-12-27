@@ -146,7 +146,7 @@ ${full ? ROWS_SHELL.slice(1) + "\n  " + SAVE_FETCH + "\n" : ""}  var list = find
     })));
   }
   // For the funnel editor's table of panels.
-  save.unsaved = function () { return plainArea(area) !== plainArea(savedArea) || keyWrites.size > 0 || discards.size > 0; };
+  save.unsaved = function () { return unconfirmed || plainArea(area) !== plainArea(savedArea) || keyWrites.size > 0 || discards.size > 0; };
 
   function confirmFacebookMove(next) {
     function facebook(connector) { return connector.kind === 'facebook'; }
@@ -269,7 +269,7 @@ ${full ? ROWS_OPEN : String.raw`  function openDialog(dialog) {
     if (!input) return true;
     editorStatus.textContent = pendingKeyMessage;
     showStatus();
-    ${full ? "reveal(input);\n    " : ""}input.focus();
+    ${full ? "if (onPlan()) {\n      status.textContent = area.connectors.concat(openNew || []).find(function (item) { return item.id === openId; }).name + ': ' + pendingKeyMessage;\n      return false;\n    }\n    reveal(input);\n    " : ""}input.focus();
     return false;
   }
 
@@ -589,7 +589,7 @@ ${full ? "" : "  var sendLogView = 0;\n"}
     box.setAttribute('data-l11-unwired', '');
     element(box, 'summary', '', names.length + (names.length === 1 ? ' moment is not wired' : ' moments are not wired'));
     var list = element(box, 'ul');
-    names.forEach(function (moment) { element(list, 'li', '', momentLabels[moment] + ' \u00b7 not wired'); });
+    names.forEach(function (moment) { element(list, 'li', '', momentLabels[moment]${full ? "" : " + ' \\u00b7 not wired'"}); });
   }
 
 ${full ? ROWS_SENDS : String.raw`  // F7: the last sends of a saved connection, under its fields; a late answer for another editor is dropped.
@@ -958,6 +958,7 @@ ${full ? ROWS_WORDS : String.raw`  // R6B-30: says where a refused value is. The
       ${full ? String.raw`// A cut or foreign answer proves nothing: only the stored list itself does.
       if (response.ok) return response.json().then(function (stored) {
         if (!stored || !Array.isArray(stored.connectors)) throw new Error();
+        unconfirmed = false;
         savedArea = sentArea;
         savedRevision = sentRevision;
         showStatus(savedRevision === revision ? 'Saved' : 'Unsaved changes');
@@ -980,7 +981,7 @@ ${full ? ROWS_WORDS : String.raw`  // R6B-30: says where a refused value is. The
     save.disabled = true;
     showStatus('Saving\u2026');
     Promise.resolve().then(saveArea).catch(function () {
-      showStatus(${full ? "unsure" : "'Could not save the connectors. Try again.'"});
+      ${full ? "unconfirmed = true;\n      " : ""}showStatus(${full ? "unsure" : "'Could not save the connectors. Try again.'"});
     }).finally(function () {
       save.disabled = false;
     });
