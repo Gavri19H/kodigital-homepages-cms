@@ -31,7 +31,7 @@ describe.skipIf(!hasSqlite)("T253.1 What it sends, in two windows", () => {
       await h.reload(); c.is("after the reload, zip's label", await h.kept(), ""); await h.type("Here");
       const got = await h.press(PRESS[place]), now = w.stored(), l = await look(h.p);
       c.note(`after the reload: ${got.says}; ${told(l)}; ${N(now)}`);
-      c.is("after the reload: sent", got.sent.filter(s => !s.startsWith("GET ")), SENDS[place](201));
+      c.is("after the reload: sent", got.saves, SENDS[place](201));
       c.is("after the reload: both labels, newest in use", [now.zip, now.city, now.count, now.inUse === now.newest], ["Here", "There", theirs.count + 1, true]);
       c.is("after the reload: LINE", l.count, 0);
     });
@@ -44,7 +44,7 @@ describe.skipIf(!hasSqlite)("T253.1 What it sends, in two windows", () => {
       const stores = async (what: string, button: string, want: string[]) => {
         const got = await h.press(button), l = await look(h.p), now = w.stored(); made++;
         c.note(`${what}: ${got.says}; ${told(l)}; ${N(now)}`);
-        c.is(`${what}: sent`, got.sent.filter(s => !s.startsWith("GET ")), want); c.is(`${what}: LINE`, l.count, 0);
+        c.is(`${what}: sent`, got.saves, want); c.is(`${what}: LINE`, l.count, 0);
         c.is(`${what}: a new version, in use`, [now.count - first, now.inUse === now.newest], [made, true]);
       };
       if (start === "reading") {

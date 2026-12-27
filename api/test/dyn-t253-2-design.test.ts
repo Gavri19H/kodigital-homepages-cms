@@ -21,6 +21,7 @@ const more = (p: Page) => p.evaluate(`(() => {
   if (name && back && at(back).left > at(name).left) out.push({ rule: "Layout", says: "‹ starts at " + px(at(back).left) + " px, behind the name at " + px(at(name).left) + " px" });
   if (!save) out.push({ rule: "Layout", says: "no Save on the page" });
   else if (name && Math.abs(at(save).top - at(name).top) > 60) out.push({ rule: "Layout", says: "Save stands " + px(at(save).top - at(name).top) + " px from the name, not in the same bar" });
+  if (save && scrollY === 0 && at(save).top > innerHeight) out.push({ rule: "Clear", says: "Save starts at " + px(at(save).top) + " px in a window of " + innerHeight + ": it must be searched" });
   const tabs = all.filter(e => e.matches("a") && ["Offers", "Sections", "Funnels", "Auction", "Product offers"].includes(e.innerText.trim())), rows = new Set(tabs.map(e => px(at(e).top))).size;
   if (rows > 1) out.push({ rule: "Phone and computer", says: "the CMS's lists on top stand in " + rows + " rows" });
   return out; })()`) as Promise<Finding[]>;
@@ -28,7 +29,7 @@ const read = async (p: Page): Promise<Finding[]> => [...await more(p), ...twice(
 
 /** The window's height so that Save a new version stands at its lower edge before the press. */
 async function toEdge(h: Here): Promise<string> {
-  const p = h.p, width = p.viewportSize()!.width, b = p.locator(PRESS.b); let gap = NaN;
+  const p = h.p, width = p.viewportSize()!.width, b = p.locator(PRESS.b).filter({ visible: true }).first(); let gap = NaN;
   await b.scrollIntoViewIfNeeded();
   for (let i = 0; i < 6; i++) {
     const at = (await b.boundingBox())!, high = p.viewportSize()!.height; gap = high - at.y - at.height;
@@ -44,8 +45,8 @@ const PLANT: Record<typeof RULES[number], string> = {
   "One place": `document.querySelector("[data-builder]").insertAdjacentHTML("beforeend", "<label>Planted twice</label><label>Planted twice</label>")`,
   "Words": `document.querySelector("[data-builder]").insertAdjacentHTML("beforeend", "<p>This is a planted sentence with far more than twelve words, so that the reader has to say something about it</p>")`,
   "Controls": `document.querySelector("[data-builder]").insertAdjacentHTML("beforeend", '<input type="file">')`,
-  "Look": `document.querySelector("#lg-schema-save").style.cssText = "background:#ff69b4;font-size:17px"`,
-  "Clear": `document.querySelector("[data-builder]").insertAdjacentHTML("beforeend", '<button type="button" style="width:20px;height:20px"></button>')`,
+  "Look": `document.querySelector("[data-insp-host-save]").style.cssText = "background:#ff69b4;font-size:17px"`,
+  "Clear": `scrollTo(0, 0); document.querySelector("[data-insp-host-save]").style.cssText = "position:relative;top:3000px"`,
   "Phone and computer": `document.querySelector("[data-builder]").insertAdjacentHTML("beforeend", '<div style="width:2000px">wide</div>')`,
 };
 
@@ -64,7 +65,7 @@ describe.skipIf(!hasSqlite)("T253 the refusal's design", () => {
           const got = await h.press(PRESS[place]), l = await look(h.p);
           c.note(`${got.says}; window ${l.height}; ${told(l)}; ${l.font.slice(0, 30)} ${l.size} ${l.weight} ${l.colour}; ground ${l.ground || "none"}`);
           c.is("LINE", heard(l, place, before), []); c.is("LINE as drawn", await drawn(h.p, l, place, width), []);
-          if (name === "state-edge") { await h.p.setViewportSize({ width, height: high }); await h.p.locator(PRESS.b).evaluate((e: any) => e.scrollIntoView({ block: "center" })); await settle(h.p); }
+          if (name === "state-edge") { await h.p.setViewportSize({ width, height: high }); await h.p.locator(PRESS.b).filter({ visible: true }).first().evaluate((e: any) => e.scrollIntoView({ block: "center" })); await settle(h.p); }
           c.is("the picture", await picture(h.p, name).then(() => "", e => String(e.message)), "");
           found = await read(h.p);
         });
@@ -100,7 +101,7 @@ describe.skipIf(!hasSqlite)("T253 the refusal's design", () => {
     const print: string[] = [], deaf: string[] = [];
     await inWorld(1280, async (_w, h) => {
       const before = await read(h.p);
-      for (const rule of RULES) if (!real.has(rule)) {
+      for (const rule of [...RULES].reverse()) if (!real.has(rule)) { // Layout last: its plant takes Save away
         await h.p.evaluate(PLANT[rule]);
         const red = (await read(h.p)).find(f => f.rule === rule && !before.some(b => b.rule === rule && b.says === f.says));
         if (red) { noteBreak(rule, "PLANTED on What it sends at 1280, the real pages show no red", red.says); print.push(`${rule}: ${red.says.slice(0, 100)}`); } else deaf.push(rule);
