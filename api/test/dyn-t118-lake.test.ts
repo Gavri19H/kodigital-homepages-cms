@@ -495,6 +495,8 @@ for (const width of [390, 1280] as const) describe(width + "px", () => {
   }
   for (const edit of ["name","part","same ETag"] as const)
     it(`T118.2 row 4 — Design Words section-layers ${width} confirmed Save with ${edit}`,()=>normalizedSave(lake,edit),20_000);
+  it(`T118.2 row 4 — Design Words section-layers ${width} Medium replaces 17 px through a headline save without reopening`,
+    ()=>mediumAfterExact(lake),30_000);
   for (const mode of ["repeat","simultaneous","invalid"] as const)
     it(`T118.2 row 4 — section creation handler ${mode} public id`,()=>createRequests(lake.stage,mode),15_000);
   for (const mode of ["committed","offline","edited","slow","missing-etag","twice","live",
@@ -2090,6 +2092,8 @@ async function bothSpacers(lake:Lake) {
   await frameScreen(lake,"section-layers");
   await picture(page,"section-layers-layout-unsaved");
   await save(page);
+  const feedback=await savedFeedback(page,"section-layers-layout");
+  check(!feedback.length,"Layout after Save",feedback);
   await page.reload();
   await ready(lake);
   await verify(2);
@@ -3102,6 +3106,51 @@ async function statePicture(page:Page,screen:string) {
   return issues;
 }
 
+// Read the unassisted reload before statePicture or the design judge can
+// scroll it. Reopening a part may scroll Layers and the scaled canvas only.
+async function savedFeedback(page:Page,screen:string,expectedPart?:string) {
+  const read=()=>page.evaluate(({selectors,expectedPart})=>{
+    const win=globalThis as any, doc=win.document, errors:string[]=[];
+    const scroll={body:doc.body.scrollTop,root:doc.documentElement.scrollTop,window:win.scrollY};
+    if (Object.values(scroll).some(y=>y!==0)) errors.push("Save scrolled the page "+JSON.stringify(scroll));
+    const visible=(el:any)=>el?.checkVisibility({checkVisibilityCSS:true,checkOpacity:true}) && el.getBoundingClientRect().height>0;
+    const status=doc.querySelector("[data-section-feedback] [data-insp-save-status]");
+    const r=status?.getBoundingClientRect();
+    if (!visible(status) || status.innerText.trim()!=="Saved." || r.top<0 || r.bottom>win.innerHeight ||
+        r.left<0 || r.right>win.innerWidth || !status.contains(doc.elementFromPoint(r.left+r.width/2,r.top+r.height/2)))
+      errors.push("Saved. out of sight "+JSON.stringify(r));
+
+    const row=doc.querySelector("[data-outline-qid][data-outline-selected]");
+    const id=expectedPart || new URL(win.location.href).searchParams.get("q") || row?.dataset.outlineQid;
+    if (!id) return errors;
+    const inside=(name:string,box:any,top:number,bottom:number)=>{
+      const start=box.getBoundingClientRect().top+box.clientTop, end=start+box.clientHeight;
+      if (top<start-1 || bottom>end+1)
+        errors.push(name+" outside its pane "+JSON.stringify({id,top,bottom,start,end}));
+    };
+    if (!visible(row) || row.dataset.outlineQid!==id) errors.push("Missing selected Layers row "+id);
+    else {
+      const rect=row.getBoundingClientRect();
+      inside("Layers row",row.closest("[data-outline-parts]"),rect.top,rect.bottom);
+      inside("Layers row",row.closest(selectors.list),rect.top,rect.bottom);
+    }
+    const frame=doc.querySelector(selectors.frame);
+    const part=frame.contentDocument?.querySelector(".studio-selected-node[data-question-id]");
+    // A conditional Local that is still hidden has only a Layers row.
+    if (!visible(part) && row?.querySelector("[data-outline-badge]")?.innerText.trim()==="when" && !expectedPart) return errors;
+    if (!visible(part) || part.dataset.questionId!==id) errors.push("Missing selected drawing "+id);
+    else {
+      const f=frame.getBoundingClientRect(), scale=f.width/frame.offsetWidth, p=part.getBoundingClientRect();
+      inside("Drawing",doc.querySelector(selectors.phone),f.top+p.top*scale,f.top+p.bottom*scale);
+    }
+    return errors;
+  },{selectors,expectedPart});
+  const issues=await read();
+  await page.waitForTimeout(1000);
+  issues.push(...(await read()).map(error=>"After 1 s: "+error));
+  return [...issues,...await feedbackLine(page,"Saved.",screen)];
+}
+
 async function saveFault(lake:Lake,fault:typeof saveFaults[number]) {
   const reversed=fault==="lost-reverted";
   const lost=fault.startsWith("lost");
@@ -3243,6 +3292,7 @@ async function saveFault(lake:Lake,fault:typeof saveFaults[number]) {
           await waitForUsage(other);
           await enterName(other,"Evening lake");
           await Promise.all([other.waitForEvent("load"),other.locator(saveButton).click()]);
+          issues.push(...await savedFeedback(other,screen+"-other"));
           check(savedName(stage,id)==="Evening lake","Competing window save",other.sent.filter(w=>w.path===path));
         } finally { await other.context().close(); }
       }
@@ -3296,9 +3346,9 @@ async function saveFault(lake:Lake,fault:typeof saveFaults[number]) {
           (reversed && (sent?.headline_text!==title || !guards[0] || guards[0]===guards[1])))
         issues.push({rule:"Save reconciles before writing",attempts,sequence,guards,committed,writes,updates,stored:savedName(stage,id),name,
           savedWord,reloaded,body:await page.locator("body").innerText()});
+      if (savedWord) issues.push(...await savedFeedback(page,screen+"-retry"));
       issues.push(...await statePicture(page,screen+"-retry"));
       if (savedWord) {
-        issues.push(...await feedbackLine(page,"Saved.",screen+"-retry"));
         if (reversed) {
           const record=await stage.send("GET","/sections/"+id);
           await page.reload();
@@ -3441,6 +3491,7 @@ async function saveState(lake:Lake,state:"local"|"conflict"|"typing") {
         await waitForUsage(other);
         await enterName(other,"Evening walk");
         await Promise.all([other.waitForEvent("load"),other.locator(saveButton).click()]);
+        issues.push(...await savedFeedback(other,screen+"-other"));
         check(savedName(stage,id)==="Evening walk","Second window save",other.sent.filter(s=>s.path===path));
       } finally { await other.context().close(); }
       const failed=page.waitForResponse(r=>new URL(r.url()).pathname===path && r.request().method()==="PATCH");
@@ -3468,7 +3519,10 @@ async function saveState(lake:Lake,state:"local"|"conflict"|"typing") {
       issues.push(...await statePicture(page,screen+"-waiting"));
       const loaded=page.waitForEvent("load",{timeout:3500}).then(()=>true,()=>false);
       release();
-      if (await loaded) await waitForUsage(page);
+      if (await loaded) {
+        await waitForUsage(page);
+        issues.push(...await savedFeedback(page,screen));
+      }
       const read=async()=>{
         const draft=await field.inputValue(), stored=savedName(stage,id), enabled=await save.isEnabled();
         const visible=await save.isVisible();
@@ -3612,8 +3666,8 @@ async function namedProblems(lake:Lake,fault:"fields"|"problems"|"warning"|"find
     if (leaked) issues.push({rule:"Words server response before reload",leaked});
     const success=fault==="warning";
     const expected=success ? "Saved." : "Not saved. Check the marked part.";
-    if (!success) issues.push(...await refusalWords(page,expected,screen));
-    issues.push(...await feedbackLine(page,expected,screen));
+    if (success) issues.push(...await savedFeedback(page,screen));
+    else issues.push(...await refusalWords(page,expected,screen),...await feedbackLine(page,expected,screen));
     const layers=page.locator('[data-outline-qid="note"]');
     const leak=async()=>{
       const text=await page.evaluate(()=>{
@@ -3696,8 +3750,8 @@ async function normalizedSave(lake:Lake,edit:"name"|"part"|"same ETag") {
       const afterY=await page.evaluate<number>("window.scrollY");
       check(afterY===beforeY,"Save moved the page at 390",{beforeY,afterY});
     }
-    const issues:unknown[]=await statePicture(page,screen);
-    issues.push(...await feedbackLine(page,"Saved.",screen));
+    const issues:unknown[]=await savedFeedback(page,screen);
+    issues.push(...await statePicture(page,screen));
     const saved=part ? stored(stage,id).components[0].props.text : savedName(stage,id);
     const shown=await (part ? await selectText() : page.locator(nameField)).inputValue();
     const tag=reply.headers().etag;
@@ -3705,6 +3759,99 @@ async function normalizedSave(lake:Lake,edit:"name"|"part"|"same ETag") {
         sent!==value || saved!==value || shown!==value || !await page.locator(saveButton).isDisabled())
       issues.push({rule:"Save cleans, stores and shows the same text",status:reply.status(),tag,sent,saved,shown,value});
     check(!issues.length,"Save "+edit,issues);
+  } finally { await page.context().close(); }
+}
+
+async function mediumAfterExact(lake:Lake) {
+  const {stage}=lake;
+  const id=await stage.section("Answer sizes",[
+    {type:"QuestionHeadline",question_id:"heading",bind:"section_headline"},
+    {type:"MultiChoiceCardGroup",question_id:"paths",question_key:"paths",internal_field:"paths",
+      answer_type:"array",required:false,props:{label:"Pick some paths"},
+      choices:["Hill","Lake"].map(label=>({label,value:label.toLowerCase(),analytics_id:label.toLowerCase()}))},
+    go_on()
+  ],{activity:"Sample",vertical:"Sample"});
+  // The real handler writes through to look only on a placed, newer-engine section.
+  const quote=await stage.send("POST","/quotes",{quote_name:"Answer sizes",funnel_name:"Answer sizes",
+    activity:"Sample",verticals:["Sample"],status:"active"});
+  const funnel=quote.funnels[0], move="/dyn/looks-move/"+funnel.public_id;
+  await stage.pages(funnel.variants[0].public_id,[id]);
+  const {token}=await stage.send("GET",move+"/compare");
+  await stage.send("POST",move,{token});
+  const part=(content:Obj|string):Obj=>(typeof content==="string" ? JSON.parse(content) : content)
+    .components.find((node:Obj)=>node.question_id==="paths");
+  const initial=stored(stage,id);
+  part(initial).props.choice_text={size_px:17};
+  await stage.send("PATCH","/sections/"+id,{content_json:initial});
+  const sizes=(node:Obj)=>[node.props?.choice_text?.size_px,node.look?.answer_text?.["text.size"]];
+  check(sizes(part(stored(stage,id))).includes(17),"Exact size must start stored",stored(stage,id));
+
+  const {page}=await privateEditor(lake,id);
+  const path=sectionPath(id), headline="Choose a lakeside path";
+  const style=page.locator('[data-insp-entry="part-multi-select"]:visible');
+  const control=(name:string)=>style.locator('[data-insp-control="part-multi-select/style/'+name+'"]');
+  const steps=control("answer-text-size"), exact=control("exact-answer-text-size").locator("input").first();
+  const showSize=async()=>{
+    await page.locator('[data-outline-qid="paths"] > [data-outline-row]').click();
+    await style.locator('[data-insp-tab-btn="Style"]').click();
+    await style.locator("details").evaluateAll((folds:any[])=>folds.forEach(f=>{f.open=true;}));
+    await exact.waitFor();
+    const picked=await steps.locator('[data-insp-option][aria-pressed=true]')
+      .evaluateAll(els=>els.map(el=>el.getAttribute("data-insp-option")));
+    return {picked,exact:await exact.inputValue()};
+  };
+  const saveEdit=async(label:string)=>{
+    const save=page.locator(saveButton);
+    const status=page.locator("[data-insp-save-status]").filter({hasText:/^Saved\.$/});
+    await status.waitFor({state:"hidden"});
+    const response=page.waitForResponse(r=>r.request().method()==="PATCH" && new URL(r.url()).pathname===path);
+    await save.click();
+    const all=page.locator("[data-insp-save-all]");
+    if (await Promise.race([all.waitFor().then(()=>true,()=>false),response.then(()=>false)])) await all.click();
+    const reply=await response;
+    await status.or(page.locator("#lg-section-error:visible")).first().waitFor();
+    check(reply.status()===200 && !!reply.headers().etag && await status.isVisible() && await save.isDisabled(),
+      label+" must say Saved.",{status:reply.status(),feedback:await page.locator("[data-section-feedback]").innerText()});
+    return reply.request().postDataJSON() as Obj;
+  };
+  const cleared=(content:Obj|string)=>{
+    const node=part(content);
+    return node && sizes(node).every(size=>size==null || size==="");
+  };
+  try {
+    await page.goto(editSection(id));
+    await waitForUsage(page);
+    const before=await showSize();
+    check(before.exact==="17" && !before.picked.length,"Exact size before Medium",before);
+    await steps.locator('[data-insp-option="Medium"]').click();
+    // Inspect the editor's own baseline at acknowledgement. A later read
+    // from storage alone could mask a stale size in the open document.
+    await page.evaluate(()=>{
+      const win=globalThis as any, studio=win.__LG_INSPECTOR__.studio;
+      win.lakeSizeDraft=true;
+      studio.on("saved",()=>{win.sessionStorage.lakeMedium=JSON.stringify(studio.draftSection().content);});
+    });
+    const medium=await saveEdit("Medium");
+    const draft=await page.evaluate(()=>(globalThis as any).sessionStorage.getItem("lakeMedium"));
+    check(medium.content_json && draft && cleared(draft) && cleared(stored(stage,id)),
+      "Medium clears the open and stored exact size",{medium,draft,stored:stored(stage,id)});
+    await page.locator('[data-outline-qid="heading"] > [data-outline-row]').click();
+    const panel=page.locator('[data-insp-entry="part-headline"]:visible');
+    await panel.locator('[data-insp-tab-btn="Content"]').click();
+    const field=panel.locator('[data-insp-control="part-headline/content/headline"] textarea:visible').first();
+    await field.fill(headline);
+    await field.press("Tab");
+    const sameDocument=await page.evaluate(()=>(globalThis as any).lakeSizeDraft===true);
+    const sent=await saveEdit("Headline");
+    const record=await stage.send("GET","/sections/"+id);
+    check(sent.headline_text===headline && record.headline_text===headline &&
+      (!("content_json" in sent) || cleared(sent.content_json)) && cleared(stored(stage,id)),
+      "Headline save must not restore 17 px",{sent,stored:stored(stage,id)});
+    await page.reload();
+    await waitForUsage(page);
+    const after=await showSize();
+    check(after.exact==="" && isDeepStrictEqual(after.picked,["Medium"]),"Medium alone after reload",after);
+    check(sameDocument,"Medium must keep the same document until the headline save",page.url());
   } finally { await page.context().close(); }
 }
 
@@ -4302,9 +4449,7 @@ async function removedCondition(lake:Lake,moved=false) {
       await save.click();
       await loaded;
       await waitForUsage(page);
-      issues.push(...await statePicture(page,screen+"-retry"));
-      if (moved && lake.width===390) await page.evaluate("window.scrollTo({top:0,behavior:'instant'})");
-      issues.push(...await feedbackLine(page,"Saved.",screen+"-retry"));
+      issues.push(...await savedFeedback(page,screen+"-retry","local"),...await statePicture(page,screen+"-retry"));
       const selected=row.locator("[data-outline-row]").first();
       if (await selected.getAttribute("aria-pressed")!=="true") await selected.click();
       await frameScreen({...lake,page,id},"canvas-phone");
@@ -4538,8 +4683,8 @@ async function vehicleName(lake:Lake) {
     await page.locator(saveButton).click();
     const reloaded=await loaded;
     if (reloaded) await waitForUsage(page);
-    const issues:unknown[]=await statePicture(page,screen);
-    issues.push(...await feedbackLine(page,"Saved.",screen));
+    const issues:unknown[]=await savedFeedback(page,screen);
+    issues.push(...await statePicture(page,screen));
     const after=await read();
     const sent=replies[0]?.sent.answer_maps, returned=replies[0]?.received.answer_maps;
     const same=(maps:Obj[])=>maps?.length===1 && maps[0]?.question_id===key && maps[0].offer_id===offer.id &&
@@ -4633,7 +4778,7 @@ async function mappingRecovery(lake:Lake,kind:"content-conflict"|"rename-conflic
       const loaded=page.waitForEvent("load").then(()=>true,()=>false);
       await save.click();
       if (await loaded) await waitForUsage(page);
-      issues.push(...await statePicture(page,screen),...await feedbackLine(page,"Saved.",screen));
+      issues.push(...await savedFeedback(page,screen),...await statePicture(page,screen));
       const after=await snapshot();
       if (!read || writes.length!==1 || JSON.stringify(first)!==JSON.stringify(after) ||
           !await save.isDisabled() || (await page.locator("body").innerText()).includes(conflictLine))
@@ -4649,7 +4794,7 @@ async function mappingRecovery(lake:Lake,kind:"content-conflict"|"rename-conflic
       await select(other,theirs!);
       await Promise.all([other.waitForEvent("load"),other.locator(saveButton).click()]);
       await waitForUsage(other);
-      issues.push(...await feedbackLine(other,"Saved.",screen+"-other"));
+      issues.push(...await savedFeedback(other,screen+"-other"));
     } finally { await other.context().close(); }
     const before=await snapshot();
     check(mapped(before.maps,theirs!) && JSON.stringify(first.content)===JSON.stringify(before.content),
@@ -4694,8 +4839,8 @@ async function offerMapping(lake:Lake) {
     const loaded=page.waitForEvent("load").then(()=>true,()=>false);
     await page.locator(saveButton).click();
     if (await loaded) await waitForUsage(page);
-    const issues:unknown[]=await statePicture(page,screen);
-    issues.push(...await feedbackLine(page,"Saved.",screen));
+    const issues:unknown[]=await savedFeedback(page,screen);
+    issues.push(...await statePicture(page,screen));
     const storedRows=stage.db.prepare(`SELECT question_id, offer_id, offer_payload_field_path, send_as
       FROM leadgen_section_answer_maps WHERE section_id=(SELECT id FROM leadgen_sections WHERE public_id=?)`).all(id) as Obj[];
     const sent=replies[0]?.sent.answer_maps, returned=replies[0]?.received.answer_maps;
@@ -4995,13 +5140,12 @@ function creationColumns(stage:Stage,id:string):Obj {
     continue_mode,address_validation_enabled,image_json FROM leadgen_sections WHERE public_id=?`).get(id) as Obj;
   return {...row,content_json:JSON.parse(row.content_json),continue_timing_json:JSON.parse(row.continue_timing_json ?? "null")};
 }
-async function confirmedCreation(page:Page,screen:string,button=page.locator(saveButton),returnToTop=false) {
+async function confirmedCreation(page:Page,screen:string,button=page.locator(saveButton),expectedPart?:string) {
   const loaded=page.waitForEvent("load").then(()=>true,()=>false);
   await button.click();
   if (await loaded) await waitForUsage(page);
-  const issues:unknown[]=await statePicture(page,screen);
-  if (returnToTop) await page.evaluate("window.scrollTo({top:0,behavior:'instant'})");
-  issues.push(...await feedbackLine(page,"Saved.",screen));
+  const issues:unknown[]=await savedFeedback(page,screen,expectedPart);
+  issues.push(...await statePicture(page,screen));
   if (!await page.locator(saveButton).isDisabled() || await page.getByText("Save not confirmed. Try again.",{exact:true}).isVisible())
     issues.push({rule:"Creation still unsaved",text:await page.locator("body").innerText()});
   return issues;
@@ -5161,6 +5305,7 @@ async function creationGuard(lake:Lake,mode:"lost"|"conflict"|"usage") {
         await enterName(other,otherName);
         await Promise.all([other.waitForEvent("load"),other.locator(saveButton).click()]);
         await waitForUsage(other);
+        issues.push(...await savedFeedback(other,screen+"-other"));
         check(savedName(stage,id)===otherName,"Another window changed the same column",other.sent.filter(w=>w.path===path));
       } finally { await other.context().close(); }
     }
@@ -5582,7 +5727,7 @@ async function replayParts(lake:Lake,change:"condition"|"border"|"add-condition"
         await when.waitFor({state:"hidden"});
       }
     }
-    issues.push(...await confirmedCreation(page,screen,save,lake.width===390 && change==="condition"));
+    issues.push(...await confirmedCreation(page,screen,save,change==="condition" ? key : undefined));
     const rows=byName(stage,name), final=part(stored(stage,id));
     const patch=recoveredCreation(steps,changed);
     if (rows.length!==1 || rows[0]?.public_id!==id || !matches(final,finalOn) ||

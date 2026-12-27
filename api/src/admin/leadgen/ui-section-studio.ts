@@ -4924,7 +4924,7 @@ ${ENGINE_WAY_SCRIPT}
   var offerEngineCopy = null; // set by the save guard below
   if (studioSaveButton) {
     studioSaveButton.addEventListener('click', function (event) {
-      if (saveRunning || archiving) {
+      if (inspectorApi.failed || saveRunning || archiving) {
         event.preventDefault();
         event.stopImmediatePropagation();
         return;
@@ -5864,8 +5864,9 @@ ${ENGINE_WAY_SCRIPT}
     }
     return matchesSubmission(check, saved);
   }
-  // Compare removals as well as additions, including on a lost-reply read.
-  function matchesSubmission(sent, saved, content) {
+  // A PATCH acknowledges the edit, including removals. The server can
+  // normalize untouched values, both on the reply and on a later read.
+  function matchesSubmission(sent, saved, content, baseline) {
     var savedParts = new Map(), comparingMaps = false;
     function indexParts(nodes) {
       (nodes || []).forEach(function (node) {
@@ -5879,6 +5880,9 @@ ${ENGINE_WAY_SCRIPT}
     function empty(value) { return value == null || value === ''; }
     function matches(expected, actual, before, partList) {
       if (expected === actual || (empty(expected) && empty(actual))) return true;
+      if (before !== undefined && JSON.stringify(expected) === JSON.stringify(before)) return true;
+      // Removing the last setting can remove its enclosing object too.
+      if (actual == null && before && typeof before === 'object' && !Array.isArray(before)) actual = {};
       if (!expected || !actual || typeof expected !== 'object' || typeof actual !== 'object') return false;
       if (Array.isArray(expected)) {
         if (!Array.isArray(actual) || expected.length !== actual.length) return false;
@@ -5887,6 +5891,7 @@ ${ENGINE_WAY_SCRIPT}
           // Follow a part or mapping through insertions and reordering.
           var old = previous[i];
           if (item && item.question_id) {
+            if (partList && (!actual[i] || actual[i].question_id !== item.question_id)) return false;
             old = partList ? savedParts.get(item.question_id) : previous.find(function (row) {
               return row && row.question_id === item.question_id && row.offer_id === item.offer_id &&
                 row.offer_payload_field_path === item.offer_payload_field_path;
@@ -5906,7 +5911,7 @@ ${ENGINE_WAY_SCRIPT}
     }
     return Object.keys(sent).every(function (key) {
       var actual = saved[key];
-      var before = savedSectionBody && savedSectionBody[key];
+      var before = baseline && baseline[key];
       comparingMaps = key === 'answer_maps';
       if (comparingMaps) {
         return Array.isArray(actual) && Array.isArray(sent[key]) &&
@@ -6019,7 +6024,7 @@ ${ENGINE_WAY_SCRIPT}
             if (!Array.isArray(saved.answer_maps) || !Array.isArray(saved.available_offers)) {
               throw new Error('Save not confirmed. Try again.');
             }
-            if (matchesSubmission(pending.sent, saved, stored) && mapsMatch(pending.sent, saved)) {
+            if (matchesSubmission(pending.sent, saved, stored, savedSectionBody) && mapsMatch(pending.sent, saved)) {
               rememberMappings(saved);
               // Optional fields absent when the page opened can now need an
               // explicit reset, even if the form omitted them again at this press.
@@ -6112,7 +6117,7 @@ ${ENGINE_WAY_SCRIPT}
             if (reply.status === 200 || !matchesSubmission(sent, saved, stored)) return recoverCreation(saved, tag);
             openCreatedSection(saved, tag);
           } else {
-            if (!matchesSubmission(sent, saved, stored)) return unconfirmed();
+            if (!matchesSubmission(sent, saved, stored, savedSectionBody)) return unconfirmed();
             state.revision = tag;
             rememberMappings(saved);
           }
@@ -11149,7 +11154,7 @@ ${inspector ? "" : `      // §5.4: legacy frame-scope node → amber badge (unl
     updateCanvasFrameHeight();
     if (typeof reopenScrollPending !== 'undefined' && reopenScrollPending && selEl && selEl.scrollIntoView) {
       reopenScrollPending = false;
-      selEl.scrollIntoView({ block: 'center', inline: 'nearest' });
+      ${inspector ? "revealReopenedPart(selEl);" : "selEl.scrollIntoView({ block: 'center', inline: 'nearest' });"}
       if (typeof reopenAnchorEl !== 'undefined') { reopenAnchorEl = selEl; }
     } else if (typeof reopenAnchorEl !== 'undefined' && reopenAnchorEl && selEl && reopenAnchorEl !== selEl) {
       // a repaint before the operator's first touch (on a phone: the switch to
@@ -11684,12 +11689,20 @@ ${inspector ? `      // Last and empty (studio/preview.ts writes the name with C
   // reopened question back into view.
   // A drag on the page's scrollbar fires mousedown/pointerdown on the scroller
   // too (measured on a BODY scroller like this page), so it releases the hold.
-  var reopenAnchorEl = null;
+  var reopenAnchorEl = null;${inspector ? `
+  // Let the scaled canvas position the part after layout, without scrolling
+  // any of the enclosing page. The preview may still be mounting.
+  function revealReopenedPart(el) {
+    var region = canvasRegion();
+    if (!region) return;
+    region.studioReopenedPart = el;
+    if (region.studioScheduleNames) region.studioScheduleNames();
+  }` : ""}
   function keepReopenAnchor() {
     var el = reopenAnchorEl;
     if (!el) { return; }
     if (el.isConnected === false || !el.scrollIntoView) { reopenAnchorEl = null; return; }
-    el.scrollIntoView({ block: 'center', inline: 'nearest' });
+    ${inspector ? "revealReopenedPart(el);" : "el.scrollIntoView({ block: 'center', inline: 'nearest' });"}
   }
   function releaseReopenAnchor() { reopenAnchorEl = null; }
   var REOPEN_RELEASE_EVENTS = ['mousedown', 'pointerdown', 'keydown', 'wheel', 'touchstart'];
