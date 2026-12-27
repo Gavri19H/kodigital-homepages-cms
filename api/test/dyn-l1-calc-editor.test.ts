@@ -97,7 +97,7 @@ async function boot(extraCalcs: L1Calc[] = [], quoteAnswers = answers, bindings?
   const fetch = async (url: string, init: RequestInit) => {
     if (init.method === "GET") return Response.json({
       answers: quoteAnswers, ready, settings, screens: [], rule_fields: [...questionFields, ...l1RuleFields(settings)],
-    });
+    }, { headers: { "X-L1-Revision": "r-read" } });
     if (init.method === "POST" && url.includes("/example?")) {
       const draft = JSON.parse(String(init.body)) as { settings: L1Settings; tree: CalcNode };
       examples.push(draft.tree);
@@ -291,7 +291,7 @@ it("builds BMI from the pickers, previews it, and reopens the saved calculation 
   expect(body.querySelectorAll("input").map(el => el.getAttribute("type"))).toEqual(["number", "number"]);
   await vi.advanceTimersByTimeAsync(250);
   expect(examples).toEqual([bmi]);
-  expect(root.querySelector("[data-l1-calc-example]")!.textContent).toBe("Example with this visitor: 20");
+  expect(root.querySelector("[data-l1-calc-example]")!.textContent).toBe("20");
 
   field(root, "Calculation name").value = "BMI";
   pick(field(root, "Round to"), "1 decimal");
@@ -345,7 +345,7 @@ it("shows the brackets for Stature divided by 100 then squared, with the same ad
   expect(read()).toEqual(expected);
   expect(body.querySelector("[data-l1-expression]")?.textContent).toBe("((Stature ÷ 100) power 2)");
   await vi.advanceTimersByTimeAsync(250);
-  expect(root.querySelector("[data-l1-calc-example]")!.textContent).toBe("Example with this visitor: 3.2761");
+  expect(root.querySelector("[data-l1-calc-example]")!.textContent).toBe("3.2761");
   field(root, "Calculation name").value = "Stature squared";
   click(root, "Save calculation");
   const sandbox = createContext({ window: new EventTarget(), document: miniDocument(""), CustomEvent, HTMLElement: MiniNode });
@@ -361,7 +361,7 @@ it("shows the brackets for Stature divided by 100 then squared, with the same ad
   click(body, "Remove", -1);
   expect(body.querySelector("[data-l1-expression]")?.textContent).toBe("(Stature ÷ 100)");
   await vi.runAllTimersAsync();
-  expect(root.querySelector("[data-l1-calc-example]")!.textContent).toBe("Example with this visitor: 1.81");
+  expect(root.querySelector("[data-l1-calc-example]")!.textContent).toBe("1.81");
 });
 
 it("picks a count of choices or the answer itself using their distinct labels", async () => {

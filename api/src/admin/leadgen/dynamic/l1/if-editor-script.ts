@@ -115,7 +115,8 @@ ${v2 ? `  // A hidden answer gives a calculation no value. A stored one stays un
       // Mount can name and reorder legacy OR clusters. Keep the stored JSON
       // until a condition edit, including when only a result changes.
       outEl.value = rawJson;
-${v2 ? `      var nothing = append(condEl, 'p');
+${v2 ? `      condEl.ruleState = mounted.state;
+      var nothing = append(condEl, 'p');
       nothing.className = 'form-help';
       function sayNothing() {
         nothing.textContent = fields.some(function (field) { return !field.hidden; }) ? '' : 'Nothing to compare yet: add a question to this funnel first.';
@@ -128,7 +129,7 @@ ${v2 ? `      var nothing = append(condEl, 'p');
 
       // Draft calculations are immediately available. Refresh the quote's question
       // fields on open without replacing the draft or rewinding edited conditions.
-      fetch('/api/admin/leadgen/dyn/l1/variables?quote_id=' + encodeURIComponent(vars.quoteId),
+      ${v2 ? "(vars.fetch || fetch)" : "fetch"}('/api/admin/leadgen/dyn/l1/variables?quote_id=' + encodeURIComponent(vars.quoteId),
         { method: 'GET', credentials: 'same-origin' }).then(function (response) {
         return response.ok ? response.json() : null;
       }).then(function (data) {
@@ -162,7 +163,7 @@ ${v2 ? `        sayNothing();
 
       var input;
       function showLiteral(stored) {
-        if (input) group.removeChild(input);
+        if (input) ${v2 ? "group.removeChild(input.parentNode === group ? input : input.parentNode);" : "group.removeChild(input);"}
         input = null;
         var kind = picker.value;
         if (kind !== 'number' && kind !== 'text') return;
