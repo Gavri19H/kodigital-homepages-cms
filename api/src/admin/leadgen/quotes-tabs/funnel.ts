@@ -6927,14 +6927,18 @@ ${inspectorHost ? DELETE_FUNNEL_SCRIPT : `  function deleteFunnel(pub) {
           messages.push(warning.message);
         });
       });
-      var question = 'Clear Facebook pixel ' + oldPixel + ' from this funnel?';
+      ${inspectorHost ? `// One line at most: the double count first, then what else tracks, then the pixel that goes.
+      return { title: nextPixel ? 'Use Facebook pixel ' + nextPixel + '?' : 'Clear Facebook pixel ' + oldPixel + '?', confirm: nextPixel ? 'Use' : 'Clear', cancel: 'Cancel',
+        warned: messages.length > 0, body: messages.length ? 'Facebook could count the same event twice.'
+          : !nextPixel && facebook.length ? 'Connectors keep their own Facebook tracking.' : nextPixel && oldPixel ? 'Instead of ' + oldPixel + '.' : '' };
+` : `var question = 'Clear Facebook pixel ' + oldPixel + ' from this funnel?';
       if (nextPixel) {
         question = 'Use Facebook pixel ' + nextPixel + (oldPixel ? ' instead of ' + oldPixel : '') + ' for this funnel?';
       } else if (facebook.length) {
         question = 'Clear funnel pixel ' + oldPixel + ' and leave Facebook tracking to Funnel connections?';
       }
       return messages.length ? 'Facebook could count the same event twice.\\n' + messages.join('\\n') + '\\n\\n' + question : question;
-    });
+`}    });
   }
   function saveFunnelSettings() {
     var opened = fsettings;
@@ -6964,10 +6968,15 @@ ${inspectorHost ? DELETE_FUNNEL_SCRIPT : `  function deleteFunnel(pub) {
     var checked = pixelChanged${inspectorHost ? " && nextPixel !== opened.pixel" : ""} ? Promise.resolve().then(savedFunnelConnections).then(function (connectors) {
       return funnelPixelQuestion(connectors, opened.pixel, nextPixel);
     }).catch(function () { throw new Error(${inspectorHost ? "'Facebook tracking could not be checked. Try again.'" : "'Conversions could not check Facebook tracking. Try again.'"}); }) : Promise.resolve(null);
-    checked.then(function (question) {
+    checked${inspectorHost ? `.then(function (question) {
+      if (!question || opened !== fsettings || dialog !== fsettingsEl || px.value !== draft || fsWaits()) { return true; }
+      var answer = window.__studio.messages.confirmStep(question);
+      if (question.warned) { document.querySelector('body>dialog.studio-confirm[open]').setAttribute('data-warns', ''); }
+      return answer;
+    })` : ""}.then(function (${inspectorHost ? "yes" : "question"}) {
       if (opened !== fsettings || dialog !== fsettingsEl) { return; }
       if (px && px.value !== draft) { ${inspectorHost ? `fsSay('The pixel changed. Save again to check it.', px);` : `showInlineErr(px, 'The pixel changed during the check. Save again to check it.');`} return; }
-      ${inspectorHost ? "if (fsWaits()) { return; }\n      " : ""}if (question && !window.confirm(question)) { px.value = opened.pixel; pixelChanged = ${inspectorHost ? "!!unsure.meta_pixel_id; nextPixel = opened.pixel" : "false"}; }
+      ${inspectorHost ? "if (fsWaits()) { return; }\n      " : ""}if (${inspectorHost ? "!yes" : "question && !window.confirm(question)"}) { px.value = opened.pixel; pixelChanged = ${inspectorHost ? "!!unsure.meta_pixel_id; nextPixel = opened.pixel" : "false"}; }
       var fields = collectFunnelSettings();
       var changes = {};
       Object.keys(fields).forEach(function (key) {

@@ -209,16 +209,19 @@ registerInspectorWidget({
     var press = window.__LG_INSPECTOR__.pressFunnelLook;
     if (!today && press && press({ entry: view.entry, id: part.question_id, look: look, name: kind,
       say: function (text) { m02Note(view, text); } }, function () { m02Use(slot, true); })) return;
-    if (!window.confirm('Use this look for every ' + kind + ' in ' + target.name + '? Parts that set their own look keep it.')) return;
-    m02Note(view, 'Saving…');
-    m02Request('quote=' + encodeURIComponent(target.quote_id), {
-      method: 'PUT', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ entry: view.entry, look: look })
-    }).then(function (body) {
-      var saved = body.funnels && body.funnels[0];
-      if (saved) target.looks = saved.looks;
-      m02Show(slot, 'Saved for the whole funnel.');
-    }, function (error) { m02Note(view, 'Could not save. ' + error.message); });
+    window.__studio.messages.confirmStep({ title: 'Use this look for every ' + kind + ' in ' + target.name + '?',
+      body: 'Parts with their own look keep it.', confirm: 'Use', cancel: 'Cancel' }).then(function (yes) {
+      if (!yes) return;
+      m02Note(view, 'Saving…');
+      m02Request('quote=' + encodeURIComponent(target.quote_id), {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ entry: view.entry, look: look })
+      }).then(function (body) {
+        var saved = body.funnels && body.funnels[0];
+        if (saved) target.looks = saved.looks;
+        m02Show(slot, 'Saved for the whole funnel.');
+      }, function (error) { m02Note(view, 'Could not save. ' + error.message); });
+    });
   }
   // FULL-U1 (sweep B1): the look paths this part can give back to the funnel default — never what makes it its kind
   // or content it needs (a bars chart's bars and direction, a scratch card's cover).

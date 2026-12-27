@@ -1463,6 +1463,7 @@ body:has([data-builder])>dialog.studio-confirm:not([data-part-card-confirm]){
   &>b{display:block;font-size:13px;font-weight:700}
   &>p{margin:4px 0 0;font:inherit;color:inherit}
   &>p:empty{display:none}
+  &[data-warns]>p{color:#8A5A00}
   &>button.studio-message-button{display:inline-block;min-height:0;margin:12px 6px 0 0;padding:5px 12px;border:1px solid #E4E8EF;border-radius:7px;
     background:#fff;color:#1B3A5C;font:inherit;font-weight:600;cursor:pointer}
   &>button.studio-message-button.is-main{margin-right:0;background:#1B3A5C;color:#fff}
