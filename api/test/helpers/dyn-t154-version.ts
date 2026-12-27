@@ -30,9 +30,9 @@ export const changed = (w: World, was: Obj): string[] => Object.entries(stored(w
 /** The large grounds in the phone. */
 export const grounds = (page: Page) => js<string[]>(page, `(() => { const D = T121.at("frame")?.contentDocument; if (!D || !D.body) return []; const W = D.defaultView; return [...new Set([D.documentElement, ...D.querySelectorAll("body, body *")].filter(e => { const r = e.getBoundingClientRect(); return r.width * r.height > W.innerWidth * W.innerHeight * 0.3; }).map(e => T121.hex(W.getComputedStyle(e).backgroundColor)).filter(Boolean))]; })()`);
 
-/** The small orange dot of unsaved changes at the top of the editor: its place, or null. */
+/** The small orange dot of unsaved changes at the top of the editor: its place, or null. Its words are for the ear alone (letters of size 0), so text in it is right. */
 export const DOT = `(() => { const orange = c => { const m = c.match(/[\\d.]+/g) || []; return m[3] !== "0" && +m[0] > 150 && +m[1] > +m[0] * 0.4 && +m[1] < +m[0] * 0.82 && +m[2] < +m[0] * 0.45; };
-  for (const e of T121.q("body *")) { const r = e.getBoundingClientRect(); if (r.top + scrollY > 110 || T121.at("col")?.contains(e)) continue; if (r.width <= 12 && r.height <= 12 && !T121.text(e) && orange(getComputedStyle(e).backgroundColor)) return { left: r.left, right: r.right, y: r.top + r.height / 2 };
+  for (const e of T121.q("body *")) { const r = e.getBoundingClientRect(); if (r.top + scrollY > 110 || T121.at("col")?.contains(e)) continue; if (r.width <= 12 && r.height <= 12 && orange(getComputedStyle(e).backgroundColor)) return { left: r.left, right: r.right, y: r.top + r.height / 2 };
     for (const p of ["::before", "::after"]) { const s = getComputedStyle(e, p); if (s.content !== "none" && parseFloat(s.width) <= 12 && orange(s.backgroundColor)) return { left: r.right, right: r.right, y: r.top + r.height / 2 }; } } return null; })()`;
 export const dot = async (page: Page) => !!await js(page, DOT);
 /** S0: the dot may take up to one second. The wait is longer, a slow machine changes nothing. */
