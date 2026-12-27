@@ -6948,7 +6948,7 @@ ${inspector ? `  // Undo and Redo of "Use this part's" move the section's box to
       var wasN = was ? was.n : 0, isN = is ? is.n : 0;
       if (!stripInputFor(bindValue) || wasN === isN) { return; }
       var undo = wasN > isN, step = undo ? was : is;
-      if (bindSectionText(bindValue) === (undo ? step.to : step.from)) { writeBindSectionText(bindValue, undo ? step.from : step.to); }
+      if (stripInputFor(bindValue).value === (undo ? step.to : step.from)) { writeBindSectionText(bindValue, undo ? step.from : step.to); }
     });
     bindTook = next;
   }
@@ -22640,8 +22640,7 @@ ${inspector ? `    renderBindBanner();
   var stripSubheadline = document.getElementById('lg-section-subheadline');
   if (stripHeadline) { stripHeadline.addEventListener('input', onStripInput); }
   if (stripSubheadline) { stripSubheadline.addEventListener('input', onStripInput); }
-${inspector ? `  if (inspectorApi.on) { inspectorApi.on('changes', followBindTexts); }
-` : ""}  // §5.2 hidden chip "[Show]": re-insert the bound node at the top.
+${inspector ? `` : ""}  // §5.2 hidden chip "[Show]": re-insert the bound node at the top.
   var boundShowBtns = document.querySelectorAll('[data-bound-show]');
   var bs;
   for (bs = 0; bs < boundShowBtns.length; bs++) {
