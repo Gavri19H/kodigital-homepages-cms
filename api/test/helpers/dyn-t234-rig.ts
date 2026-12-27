@@ -179,3 +179,6 @@ export async function startRig(width: number): Promise<Rig> {
 }
 /** A picture for the hand of the reader, only on GitHub. */
 export async function photo(page: Page, name: string): Promise<void> { const dir = process.env.HAND_PICTURES; if (dir) await page.screenshot({ path: `${dir}/t234-${name.toLowerCase().replace(/\W+/g, "-")}-${page.viewportSize()!.width}.png` }); }
+/** The head line of each site: its name and the state read on the same line (On, Off). */
+export const heads = (page: Page): Promise<Record<Site, { state: string; line: string } | null>> => see(page, `return Object.fromEntries(["East", "West"].map(s => { const h = T234.head(s); if (!h) return [s, null]; const b = T234.box(h), m = b.top + b.height / 2;
+  const line = [...T234.root().querySelectorAll("*")].filter(e => T234.seen(e) && e !== h && T234.own(e) && !e.closest("svg, option") && Math.abs(T234.box(e).top + T234.box(e).height / 2 - m) < 10).map(T234.own); return [s, { state: line.find(t => /^(On|Off)$/.test(t)) ?? "", line: line.join(" ") }]; }))`);
