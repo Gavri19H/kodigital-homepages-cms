@@ -124,7 +124,7 @@ for (const width of widths) describe(width + "px", () => {
       await extra.evaluate((e: any) => { const c = e.cloneNode(true); c.setAttribute("data-t145-added", ""); e.after(c); });
       try { await redOnFault(p, "One place", "a third Start", twiceEach); }
       finally { await p.evaluate("document.querySelector('[data-t145-added]').remove()"); }
-      const screens: {name: string; on: boolean; value: string}[][] = [];
+      const screens: {name: string; on: boolean}[][] = [];
       for (const i of [0, 1]) {
         await starts(p).nth(i).click();
         await nameBox(p).waitFor();
@@ -222,7 +222,7 @@ for (const width of widths) describe(width + "px", () => {
 type Box = {left: number; right: number; top: number; bottom: number; width: number; height: number};
 type Text = {n: number; t: string; title: string; box: Box; ink: Box; size: number; weight: string; colour: string; caps: boolean;
   spacing: number; cut: boolean; dots: boolean; inTable: boolean; inButton: boolean};
-type Cell = Text & {padding: string; line: string; lineWidth: number};
+type Cell = Text & {inner: number; seen: Box; padding: string; line: string; lineWidth: number};
 type Win = {root: Box; ground: string; line: string; lineWidth: number; corner: string; view: {w: number; h: number};
   texts: Text[]; lists: {n: number; box: Box; picked: string; options: string[]}[];
   buttons: {n: number; t: string; box: Box; off: boolean; ground: string}[];
@@ -249,7 +249,17 @@ async function look(p: Page): Promise<Win | null> {
     // Its own words without what a list in it offers: a name and its list may share one label.
     const pieces = e => { const w=document.createTreeWalker(e,4), out=[]; for(let t;t=w.nextNode();) if(!t.parentElement.closest('select,textarea,svg,script,style')) out.push(t); return out; };
     const words = e => pieces(e).map(t=>t.data).join('').trim().replace(/\s+/g,' ');
-    const inkOf = e => { const range=document.createRange(), rects=pieces(e).filter(t=>t.data.trim()).flatMap(t=>{ range.selectNodeContents(t); return [...range.getClientRects()]; });
+    // What can be seen of a text ends sideways at each box in the window that cuts it; with "…" that is where the words may stand, without it the box's inner edge.
+    // The window itself is left out: a text it cuts is a fault and keeps its whole length.
+    const seenOf = (t,r) => { let left=r.left, right=r.right;
+      for(let a=t.parentElement;a && a!==root && root.contains(a);a=a.parentElement) { const s=css(a);
+        if(s.display==='inline'||s.display==='contents'||!/hidden|clip/.test(s.overflowX)) continue;
+        const b=a.getBoundingClientRect(), dots=s.textOverflow==='ellipsis';
+        left=Math.max(left,b.left+parseFloat(s.borderLeftWidth)+(dots?parseFloat(s.paddingLeft):0));
+        right=Math.min(right,b.right-parseFloat(s.borderRightWidth)-(dots?parseFloat(s.paddingRight):0)); }
+      return {left,right,top:r.top,bottom:r.bottom}; };
+    const inkOf = e => { const range=document.createRange(), rects=pieces(e).filter(t=>t.data.trim()).flatMap(t=>{ range.selectNodeContents(t);
+        return [...range.getClientRects()].map(r=>seenOf(t,r)).filter(r=>r.right>r.left); });
       if(!rects.length) return box(e);
       const left=Math.min(...rects.map(r=>r.left)), right=Math.max(...rects.map(r=>r.right)), top=Math.min(...rects.map(r=>r.top)), bottom=Math.max(...rects.map(r=>r.bottom));
       return {left,right,top,bottom,width:right-left,height:bottom-top}; };
@@ -282,7 +292,7 @@ async function look(p: Page): Promise<Win | null> {
       [...e.childNodes].some(c=>c.nodeType===3 && /[\p{L}\p{N}]/u.test(c.data))).map(paint);
     const cell = e => { const inner=[e,...all(e,'*')].find(x=>[...x.childNodes].some(c=>c.nodeType===3&&c.data.trim())) || e, s=css(e), r=css(e.parentElement);
       const a=paint(inner), own=parseFloat(s.borderBottomWidth)>0;
-      return {...a,t:words(e),n:mark(e),box:box(e),inner:a.n,padding:s.padding,line:own?s.borderBottomColor:r.borderBottomColor,
+      return {...a,t:words(e),n:mark(e),box:box(e),inner:a.n,seen:inkOf(e),padding:s.padding,line:own?s.borderBottomColor:r.borderBottomColor,
         lineWidth:own?parseFloat(s.borderBottomWidth):parseFloat(r.borderBottomWidth)||0,
         cut:a.cut||css(e).overflowX!=='visible'&&e.scrollWidth>e.clientWidth+1,
         dots:a.dots||css(e).textOverflow==='ellipsis'&&css(e).overflowX!=='visible'}; };
@@ -403,17 +413,20 @@ async function outside(p: Page, open: boolean): Promise<string[]> {
   })()`);
 }
 const starts = (p: Page) => shown(grid(p), "button,a,[role=button]").filter({hasText: /^\s*Start\s*(when)?\s*$/i});
+/** The switches under "Only when", each by its own name: the hidden list that holds all the names at once is not read. */
 async function screensOf(cell: Locator) {
-  const boxes = cell.locator("[name=screens]").or(cell.getByRole("switch", {name: /^(Welcome|Details)$/}));
-  if (!await boxes.count() || !await shown(cell, "label,[role=switch]").filter({hasText: /^\s*Details\s*$/}).count()) {
+  const names = ["Welcome", "Details"], own = (name: string) => new RegExp("^\\s*" + name + "\\s*$");
+  const named = (name: string) => shown(cell, "label,[role=switch]").filter({hasText: own(name)});
+  if (!await named("Details").count()) {
     await onlyWhen(cell).click();
-    await frame(cell.page());
+    await named("Details").first().waitFor();
   }
-  const list = await boxes.evaluateAll(es => es.map((e: any) => ({
-    name: String(e.getAttribute("aria-label") || e.closest("label")?.innerText || e.labels?.[0]?.innerText || e.innerText || "").trim(),
-    on: e.checked === true || e.getAttribute("aria-checked") === "true", value: String(e.value ?? ""),
-  })));
-  check(list.some(x => x.name === "Details") && list.some(x => x.name === "Welcome"), "Only when must list the screens Welcome and Details", list);
+  const list: {name: string; on: boolean}[] = [];
+  for (const name of names) {
+    const box = cell.locator("label").filter({hasText: own(name)}).locator("input[type=checkbox]").or(cell.getByRole("switch", {name, exact: true}));
+    check(await box.count() === 1, "Only when must list the screens Welcome and Details, each once", {name, count: await box.count()});
+    list.push({name, on: await box.evaluate((e: any) => e.checked === true || e.getAttribute("aria-checked") === "true")});
+  }
   return list;
 }
 
@@ -501,6 +514,8 @@ function windowDesign(w: Win, screen: "data-copy" | "data-copy-list", suffix: st
     const list = lists[0];
     if (lists.length !== 1 || !list || !near(middle(list.box), middle(text.ink), 3) || text.box.right > list.box.left + 1 && text.ink.right > list.box.left + 1)
       say("Phone and computer", "name left, list right in one row", [n.slice(0, 10), text.box, lists.map(l => l.box)]);
+    // DESIGN.md: two painted neighbours never touch (under 3 px).
+    if (list && list.box.left - text.ink.right < 3) say("Phone and computer", "a name and its list never touch", [n.slice(0, 10), list.box.left - text.ink.right]);
     return list ? [{n, top: Math.min(list.box.top, text.box.top), bottom: Math.max(list.box.bottom, text.box.bottom)}] : [];
   });
   const pair = rows.filter(r => r.n !== "Address").sort((a, b) => a.top - b.top);
@@ -523,6 +538,9 @@ function windowDesign(w: Win, screen: "data-copy" | "data-copy-list", suffix: st
     if (c) { say("Look", "table cell", [c.t.slice(0, 20), c.size, c.weight, c.colour, c.padding, c.line, c.lineWidth]); break; } }
   const cut = table.rows.flat().find(c => c.ink.height > 11.5 * 2 || c.cut && (!c.dots || c.title !== c.t));
   if (cut) say("Phone and computer", "a cell too long ends in …", [cut.t.slice(0, 20), cut.ink.height, cut.cut, cut.dots, cut.title.length]);
+  // DESIGN.md, the one table: heads and cells are 6 px inside at each side, so the words of two columns stand at least 12 px apart.
+  for (const r of [table.heads, ...table.rows]) { const i = r.findIndex((c, i) => i && c.seen.left - r[i - 1]!.seen.right < 11.5);
+    if (i > 0) { say("Phone and computer", "words of two columns 12 px apart", [r[i - 1]!.t.slice(0, 20), r[i]!.t.slice(0, 20), r[i]!.seen.left - r[i - 1]!.seen.right]); break; } }
   if (suffix === "-long" && (!table.scroller || (table.scroller as any).root || !inside(table.scroller.box, w.root) ||
     line && table.scroller.box.bottom > line.ink.top + 1 || title && table.scroller.box.top < title.ink.bottom - 1))
     say("Phone and computer", "the table scrolls by itself", [table.box, table.scroller, w.root]);
@@ -561,6 +579,8 @@ function windowFaults(w: Win, screen: "data-copy" | "data-copy-list", suffix: st
   add("One place", "each name once", "the screen Address without a name", n(nameOf(w, "Address")), {display: "none"});
   add("Look", "name 11.5 px", "a large name", n(shop), {"font-size": "15px"});
   add("Phone and computer", "name left, list right in one row", "the list under its name", n(lists[0]), {position: "relative", top: "14px"});
+  const longList = long && beside(w, long)[0];
+  if (long && longList) add("Phone and computer", "a name and its list never touch", "a list pushed against its name", [longList.n], {position: "relative", left: long.ink.right + 1 - longList.box.left + "px"});
   // Both rows of Connections stand close: move the lower one, name and list together.
   const lower = [long, shop].filter(x => !!x).sort((a, b) => b!.box.top - a!.box.top)[0];
   if (lower) add("Look", "6 px between rows", "a wide gap between the rows", [lower.n, ...beside(w, lower).map(l => l.n)], {position: "relative", top: "7px"});
@@ -569,11 +589,12 @@ function windowFaults(w: Win, screen: "data-copy" | "data-copy-list", suffix: st
   add("Look", "line 10.5 faint", "a dark line", n(line), {color: "#1A1F36"});
   add("Phone and computer", "line left of the buttons", "the line above the buttons", n(line), {position: "relative", top: "-22px"});
   if (table?.rows.length) {
-    const inner = (c: Cell | undefined) => c ? [(c as any).inner as number] : [];
+    const inner = (c: Cell | undefined) => c ? [c.inner] : [];
     add("Look", "table head", "a large head", inner(table.heads[0]), {"font-size": "12px"});
     add("Look", "table cell", "a grey cell", inner(table.rows[0]![2]), {color: "#8A93A3"});
     const connection = table.rows[0]!.find(c => c.title === LONG || c.t === LONG);
     if (connection) add("Phone and computer", "a cell too long ends in …", "a long cell without …", [connection.n, ...inner(connection)], {"text-overflow": "clip"});
+    if (connection) add("Phone and computer", "words of two columns 12 px apart", "a long cell that reaches the next column", n(table.rows[0]![table.rows[0]!.indexOf(connection) + 1]), {position: "relative", left: "-20px"});
     add("Minimal", "one table of events", "no events", table.rows.flat().map(c => c.n), {display: "none"});
   }
   return out;
@@ -585,7 +606,11 @@ async function see(p: Page, screen: "data-copy" | "data-copy-list", suffix: stri
   if (!await look(p)) { for (const rule of rules) out.push({rule, says: file + ": the window Copy plan is not open"}); return; }
   await markBar(p);
   const measure = async () => {
-    const w = await win(p), found = await judge(p, windowRegion);
+    const w = await win(p), heads = w.tables[0]?.heads.map(h => h.t.toLowerCase()) ?? [];
+    // Only between the columns of Events: the common measure takes a text cut with "…" at its whole length. windowDesign measures
+    // that gap by what can be seen, and asks for more. A gap before anything else stays the common measure's.
+    const found = (await judge(p, windowRegion)).filter(f => { const before = /^gap before (.*) is \S+px, need /s.exec(f.says)?.[1];
+      return !(f.rule === "Phone and computer" && before !== undefined && heads.includes(before.trim().replace(/\s+/g, " ").toLowerCase())); });
     // The open window lies over the page by its nature: a tab that only the window covers is no fault. Anything else over it is.
     const behind = await p.evaluate<string[]>(String.raw`(() => { const root=document.querySelector('[data-t145-root]');
       return [...document.querySelectorAll('${tabs.tabsAt}')].filter(e=>{ const b=e.getBoundingClientRect(), top=document.elementFromPoint(b.left+b.width/2,b.top+b.height/2);
