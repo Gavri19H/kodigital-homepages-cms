@@ -8,7 +8,7 @@ import { describe, it } from "vitest";
 import { judge, labels, noteBreak, picture, twice, type Finding } from "./helpers/cms-design";
 import { LINE, UNSURE, open, photo, save, set, startRig, tab, until, words, type Rig } from "./helpers/dyn-t234-rig";
 
-const LONG = "Thecontentandcareer", PC = "Phone and computer", FE = "Funnel editor", ONE = "One place";
+const LONG = "Thecontentandcareer", WIDE = "W".repeat(60), PC = "Phone and computer", FE = "Funnel editor", ONE = "One place";
 const WORDY = "Here you can read in one long sentence what this row does and why it stands here at all";
 
 /** Sent over as text; T234 is the rig's own library in the page. */
@@ -40,6 +40,22 @@ const arrow = u => { // the sign at the end of a row: a letter, a drawn one, or 
 const refusal = (site, text) => [...document.querySelectorAll("body *")].filter(e => seen(e) && own(e) === text);
 const over = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
 const sameLine = (a, b) => Math.abs((a.top + a.bottom) / 2 - (b.top + b.bottom) / 2) <= 8;
+// REPAIR 1: letters by their own rectangles, what a box around them cuts away, what lies over them.
+const texts = e => { const L = [], w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT); for (let n; (n = w.nextNode());) if (n.data.trim() && n.parentElement.checkVisibility()) L.push(n); return L; };
+const rects = e => texts(e).flatMap(n => { const g = document.createRange(), i = n.data.search(/\S/); g.setStart(n, i); g.setEnd(n, n.data.trimEnd().length); return [...g.getClientRects()].filter(r => r.width > 0.5); });
+const middle = e => { const R = rects(e); return R.length ? (Math.min(...R.map(r => r.top)) + Math.max(...R.map(r => r.bottom))) / 2 : NaN; };
+const upTo = (e, end) => { const L = []; for (let p = e; p; p = p.parentElement) { L.push(p); if (p === end) break; } return L; };
+const clips = (p, k) => css(p, "display") !== "inline" && css(p, "overflow" + k) !== "visible";
+const drawn = e => { const b = textBox(e), r = { left: b.left, right: b.right, top: b.top, bottom: b.bottom }; for (const p of upTo(e, root)) if (clips(p, "X")) { r.left = Math.max(r.left, at(p).left); r.right = Math.min(r.right, at(p).right); } return r; };
+const lost = (r, e) => { // "" when all of r is drawn and nothing painted lies over it
+  if (r.left < -0.5 || r.right > innerWidth + 0.5) return "past the window (" + px(r.left) + " to " + px(r.right) + " of " + innerWidth + ")";
+  for (const p of upTo(e)) { if (p === document.body || p === document.documentElement) break; const q = at(p);
+    if (clips(p, "X") && (r.left < q.left - 1 || r.right > q.right + 1) || clips(p, "Y") && /hidden|clip/.test(css(p, "overflowY")) && (r.top < q.top - 2 || r.bottom > q.bottom + 2)) return "cut by a box at " + [q.left, q.top, q.right, q.bottom].map(px).join(","); }
+  for (const x of [r.left + 2, (r.left + r.right) / 2, r.right - 2]) { const o = document.elementFromPoint(x, (r.top + r.bottom) / 2); if (o && !o.contains(e) && !e.contains(o) && (own(o) || hex(css(o, "backgroundColor")) || o.matches("input, select, textarea, img, svg"))) return "covered by " + o.tagName.toLowerCase() + " " + (own(o) || called(o)).slice(0, 30); }
+  return ""; };
+const cutter = (h, u) => upTo(h, u).find(p => clips(p, "X") && p.scrollWidth > p.clientWidth + 1);
+const visitors = site => { const l = inRow(site, /^Visitors open/)[0]; if (!l) return null; const b = textBox(l); return [...root.querySelectorAll("a, [role=link], button")].filter(e => seen(e) && T.inside(e, site) && /[/.]/.test(flat(e)) && at(e).bottom > b.top - 6 && at(e).top < b.bottom + 30)[0] || null; };
+const settings = site => [...root.querySelectorAll("a, [role=link], button")].filter(e => seen(e) && T.inside(e, site) && /^Open site settings/.test(flat(e)))[0] || null;
 const toggleBox = site => { const e = T.toggle(site); return e && (seen(e) ? e : e.closest("label")); };
 
 /** The marks for the shared judge, put on anew each time: the page draws its rows anew. */
@@ -85,7 +101,7 @@ function check(o) {
       const a = arrow(u); if (!a) f("Look", "no ▸ in " + n + "'s row"); else { ends.push(a.r.right);
         if (a.sign !== "▸" && a.sign !== "drawn") f("Look", a.sign + " in " + n + "'s closed row instead of ▸");
         if (r.right - a.r.right > 14 || a.r.right > r.right + 1) f("Look", "▸ of " + n + " ends " + px(r.right - a.r.right) + " px before the right edge of its row"); }
-      const b = textBox(h), parts = [s && ["the word " + own(s), textBox(s)], a && !a.painted && ["the ▸", a.r]].filter(Boolean); for (const [w, q] of parts) if (over(b, q) && h !== a?.e) f("Phone and computer", w + " lies over the name " + n);
+      const b = drawn(h), parts = [s && ["the word " + own(s), textBox(s)], a && !a.painted && ["the ▸", a.r]].filter(Boolean); for (const [w, q] of parts) if (over(b, q) && h !== a?.e) f("Phone and computer", w + " lies over the name " + n);
       if (h.scrollWidth > h.clientWidth + 1 && h.clientWidth && (css(h, "textOverflow") !== "ellipsis" || ![h, h.parentElement, u].some(e => (e.title || "").includes(n)))) f("Phone and computer", "the name " + n + " is cut without … or without its title");
       if (r.right > innerWidth + 0.5) f("Phone and computer", n + "'s row goes past the window: " + px(r.right) + " of " + innerWidth); });
     if (ends.length === 2 && Math.abs(ends[0] - ends[1]) > 1) f("Look", "the two ▸ don't stand under each other: right ends at " + ends.map(px).join(" and "));
@@ -118,10 +134,32 @@ function check(o) {
         if (r.right > innerWidth + 0.5 || r.left < -0.5) f("Phone and computer", "the refusal goes past the window" + seenAt);
         if (hex(css(e, "color")) !== "#c0392b" || Math.abs(parseFloat(css(e, "fontSize")) - 11.5) > 0.5 || css(e, "fontWeight") !== "600") f("Look", "the refusal in " + hex(css(e, "color")) + " " + css(e, "fontSize") + "/" + css(e, "fontWeight") + " instead of #c0392b 11.5px/600"); }
     }
+    // R7: both links in the link blue. West (off, no address) is judged on the links it draws.
+    for (const [w, e] of [["the link of Visitors open", visitors(site)], ["Open site settings", settings(site)]]) {
+      if (!e) { if (site === "East") f("Look", w + " isn't there as a link in " + n + "'s open row"); continue; }
+      for (const t of texts(e)) { const p = t.parentElement, c = hex(css(p, "color")), g = css(p, "fontWeight"); if (c !== "#2a5d93" || g !== "600") f("Look", w + ' ("' + t.data.trim().slice(0, 30) + '") in ' + c + "/" + g + " instead of #2a5d93/600"); } }
+    // R8: at 1280 the red words and the words of the buttons have one middle line.
+    if (o.line && o.width > 900 && S && D) { const e = refusal(site, o.line).find(x => T.inside(x, site)); if (e) for (const [w, q] of [["Save", S], ["Deactivate", D]]) { const d = middle(e) - middle(q); if (!(Math.abs(d) <= 1)) f("Look", 'the letters of "' + o.line.slice(0, 18) + '…" have their middle ' + px(d) + " px below those of " + w + " (" + px(middle(e)) + " and " + px(middle(q)) + ")"); } }
     if (o.saved) { const all = T.says(/^Saved\.?$/), e = all.find(x => h && sameLine(textBox(x), box(h)));
       if (all.length > 1) f("One place", "Saved stands there " + all.length + " times");
       if (!e) f("Phone and computer", all.length ? "Saved at " + px(at(all[0]).top) + ", " + n + "'s head line at " + px(box(h).top) : "no Saved to be seen");
       else if (over(textBox(e), textBox(h))) f("Phone and computer", "Saved lies over the name " + n); }
+  }
+  if (o.wide) { // R9: a name longer than its row
+    const h = T.head("East"), u = h && unit("East"), P = "Phone and computer", N = "the name of 60 W";
+    if (!u) f(P, N + " isn't there");
+    else if (o.closed) {
+      const c = cutter(h, u), s = stateOf(u), a = arrow(u);
+      if (linesOf(h) > 1) f(P, N + " takes " + linesOf(h) + " lines in its closed row");
+      if (c ? css(c, "textOverflow") !== "ellipsis" || /flex|grid/.test(css(c, "display")) : rects(h).some(r => lost(r, h))) f(P, N + " is cut in its closed row without …");
+      if (!upTo(h, u).some(e => (e.title || "").includes(o.long))) f(P, N + " has no title with the whole name in its closed row");
+      for (const [w, e, r] of [["the word On", s, s && textBox(s)], ["the ▸", a?.e, a?.r]]) { const why = e ? lost(r, e) : "not there"; if (why) f(P, w + " isn't in sight beside " + N + ": " + why); }
+    } else {
+      const R = rects(h), c = cutter(h, u); if (c) f(P, N + " is cut in its open row: " + c.scrollWidth + " px of letters in " + c.clientWidth);
+      const tall = upTo(h, u).find(p => css(p, "display") !== "inline" && /hidden|clip/.test(css(p, "overflowY")) && p.scrollHeight > p.clientHeight + 2); if (tall) f(P, N + " is cut below in its open row: " + tall.scrollHeight + " px in " + tall.clientHeight);
+      R.forEach((r, i) => { const why = lost(r, h); if (why) f(P, "line " + (i + 1) + " of " + N + ": " + why); });
+      for (const e of u.querySelectorAll("*")) { if (!seen(e) || e.contains(h) || h.contains(e) || e.closest("option")) continue; const ctl = e.matches("input, select, textarea, button, svg, [role=switch]"); if ((ctl || own(e)) && R.some(r => over(r, ctl ? at(e) : textBox(e)))) f(P, (called(e) || e.tagName.toLowerCase()).slice(0, 40) + " lies over " + N); }
+    }
   }
   return out;
 }
@@ -133,11 +171,13 @@ const add = (e, to = root) => { to.append(e); UNDO.push(() => e.remove()); };
 const make = (tag, style, text) => { const e = document.createElement(tag); e.style.cssText = style || ""; if (text) e.textContent = text; return e; };
 const twin = e => { if (!e) throw new Error("nothing there to double"); const c = e.cloneNode(true); e.after(c); UNDO.push(() => c.remove()); };
 const by = (e, x, y) => put(e, { position: "relative", left: x + "px", top: y + "px", right: "auto", bottom: "auto" });
+const paint = (e, o) => { if (!e) throw new Error("nothing there to break"); for (const x of [e, ...e.querySelectorAll("*")]) put(x, o); };
+const untitle = u => { for (const e of [u, ...u.querySelectorAll("[title]")]) { const t = e.getAttribute("title"); if (t !== null) { e.removeAttribute("title"); UNDO.push(() => e.setAttribute("title", t)); } } };
 const label = (site, w) => inRow(site, new RegExp("^" + w))[0];
 function undo() { while (UNDO.length) UNDO.pop()(); return true; }
 `;
 
-type Break = [rule: string, what: string, put: string];
+type Break = [rule: string, what: string, put: string, only?: number];
 const EVERYWHERE: Break[] = [
   ["Words", "a sentence of 18 words", `add(make("p", "font:400 11.5px Inter;color:#1a1f36", ${JSON.stringify(WORDY)}))`],
   ["Controls", "the browser's own slider", `(() => { const e = make("input"); e.type = "range"; add(e); })()`],
@@ -171,37 +211,53 @@ const OPEN: Break[] = [
   [PC, "Save 14 px wide", `put(T.button("East", "Save"), { width: "14px", "min-width": "0", "max-width": "14px", overflow: "hidden", "white-space": "nowrap", padding: "0" })`],
   [PC, "Save past the window", `by(T.button("East", "Save"), innerWidth, 0)`],
   [PC, "Deactivate in a second row", `by(T.button("East", "Deactivate"), 0, 40)`],
+  ["Look", "the link of Visitors open in navy", `paint(visitors("East"), { color: "#1b3a5c" })`],
+  ["Look", "Open site settings in navy", `paint(settings("East"), { color: "#1b3a5c" })`],
+];
+const LOWER: Break = ["Look", "the red words 3 px lower", `by(refusal("East", o.line)[0], 0, 3)`, 1280];
+const WIDE_CLOSED: Break[] = [
+  [PC, "the long name cut without its title", `untitle(unit("East"))`],
+  [PC, "the long name cut without …", `put(cutter(T.head("East"), unit("East")), { "text-overflow": "clip" })`],
+  [PC, "the word On pushed out of sight", `by(stateOf(unit("East")), 3000, 0)`],
+];
+const WIDE_OPEN: Break[] = [
+  [PC, "the long name in one line, cut, without title", `(() => { put(T.head("East"), { display: "block", "white-space": "nowrap", overflow: "hidden", "text-overflow": "ellipsis", "max-width": "200px" }); untitle(unit("East")); })()`],
+  [PC, "the box Address over the long name", `(() => { const e = T.field("East", "Address"), a = at(T.head("East")), b = at(e); by(e, a.left - b.left, a.top - b.top); })()`],
 ];
 const REFUSED: Break[] = [
   [ONE, "the refusal twice", `twin(refusal("East", o.line)[0])`],
   ["Look", "the refusal in blue at 400", `put(refusal("East", o.line)[0], { color: "#2a5d93", "font-weight": "400" })`],
   [PC, "the refusal in another place", `by(refusal("East", o.line)[0], 0, o.width > 900 ? 40 : -70)`],
   [PC, "the refusal 60 px wide", `put(refusal("East", o.line)[0], { display: "block", width: "60px", "max-width": "60px", flex: "0 0 60px", "white-space": "normal" })`],
+  LOWER,
 ];
 const SAVED: Break[] = [
   ["Look", "Saved in pink", `put(T.says(/^Saved\\.?$/)[0], { color: "#ff00aa" })`],
   [PC, "Saved 60 px lower", `by(T.says(/^Saved\\.?$/)[0], 0, 60)`],
 ];
-const HINTS: Break[] = [["Words", "Address without its hint", `(() => { const e = T.field("West", "Address"), was = e.placeholder; e.placeholder = "Path"; UNDO.push(() => { e.placeholder = was; }); })()`]];
+const HINTS: Break[] = [["Words", "Address without its hint", `(() => { const e = T.field("West", "Address"), was = e.placeholder; e.placeholder = "Path"; UNDO.push(() => { e.placeholder = was; }); })()`],
+  ["Look", "the hint words in the browser's own grey", `(() => { const s = make("style", "", ':root:root:root [data-t234d-hint][data-t234d-hint]::placeholder { color: #757575 !important; -webkit-text-fill-color: #757575 !important; }'); document.head.append(s); UNDO.push(() => s.remove()); })()`]];
 
 type State = { rules: string[]; o: Record<string, unknown>; go(r: Rig): Promise<unknown>; breaks: Break[]; fits?: boolean; only?: number; bare?: boolean };
 const SIX = [ONE, "Words", "Controls", "Look", "Minimal", PC];
 const saysLine = (t: string) => `T234.says(/^${t.replace(/[.,]/g, "\\$&")}$/).length`;
-async function longName(r: Rig) {
-  const n = r.w.kit.database.prepare("UPDATE sites SET name = ? WHERE name = 'East'").run(LONG).changes; if (Number(n) !== 1) throw new Error(`set-up: ${n} sites are named East in the store`);
-  await r.send("East", { address: "walk-challenge" }); await r.page.addInitScript({ content: `window.T234names = { East: ${JSON.stringify(LONG)} };` }); await r.reload();
+async function longName(r: Rig, name = LONG, address = "walk-challenge") {
+  const n = r.w.kit.database.prepare("UPDATE sites SET name = ? WHERE name = 'East'").run(name).changes; if (Number(n) !== 1) throw new Error(`set-up: ${n} sites are named East in the store`);
+  if (address) await r.send("East", { address }); await r.page.addInitScript({ content: `window.T234names = { East: ${JSON.stringify(name)} };` }); await r.reload();
 }
 /** startRig ends with East's row open (it read it); a fresh load shows the rows as they come. */
 const STATES: Record<string, State> = {
   "launch-sites": { rules: [FE, ...SIX], o: { strip: true, closed: true }, go: r => r.reload(), breaks: CLOSED, fits: true },
   "launch-sites-long": { rules: SIX, o: { closed: true, long: LONG }, go: longName, breaks: [], fits: true, only: 390 },
+  "launch-sites-wide": { rules: SIX, o: { closed: true, long: WIDE, wide: true }, go: r => longName(r, WIDE, ""), breaks: WIDE_CLOSED, fits: true },
   "launch-site": { rules: SIX, o: { open: "East", four: true }, async go(r) { await r.reload(); await open(r.page, "East"); }, breaks: OPEN, fits: true },
   "launch-site-long": { rules: SIX, o: { open: "East", four: true, long: LONG }, async go(r) { await longName(r); await open(r.page, "East"); }, breaks: [], only: 390 },
+  "launch-site-wide": { rules: SIX, o: { open: "East", four: true, long: WIDE, wide: true }, async go(r) { await longName(r, WIDE, ""); await open(r.page, "East"); }, breaks: WIDE_OPEN, fits: true },
   "launch-site-empty": { rules: SIX, o: { open: "West", hints: true }, async go(r) { await r.reload(); await open(r.page, "West"); }, breaks: HINTS },
   "launch-site-typed": { rules: SIX, o: { open: "East", four: true }, go: r => set(r.page, "East", { address: "next", id: "G-NEW" }), breaks: [] },
   "launch-site-refused": { rules: SIX, o: { open: "East", four: true, line: LINE }, breaks: REFUSED,
     async go(r) { await set(r.page, "East", { address: "next" }); await r.send("East", { on: false }); await save(r, "East"); await until(r.page, saysLine(LINE), "LINE after the refused Save"); } },
-  "launch-site-unsure": { rules: SIX, o: { open: "East", four: true, line: UNSURE, either: true }, breaks: [],
+  "launch-site-unsure": { rules: SIX, o: { open: "East", four: true, line: UNSURE, either: true }, breaks: [LOWER],
     async go(r) { await set(r.page, "East", { address: "next" }); await r.cutNext(); await save(r, "East", { cut: true }); await until(r.page, saysLine(UNSURE), "Save not confirmed after the cut answer"); } },
   "launch-site-saved": { rules: SIX, o: { open: "East", four: true, saved: true }, breaks: SAVED,
     async go(r) { await set(r.page, "East", { address: "next" }); await save(r, "East"); await until(r.page, "T234.says(/^Saved\\.?$/).length", "Saved after the Save"); } },
@@ -211,12 +267,30 @@ const STATES: Record<string, State> = {
   "launch-status": { rules: [FE], o: { tabs: true }, bare: true, breaks: [], async go(r) { await r.reload(); if (!await tab(r.page, "Status")) throw new Error("no tab Status; " + await words(r.page)); } },
 };
 
+/** R10: the hint's own colour. Its element lives inside the box (the browser's shadow tree), where only the browser's inspector reaches. */
+async function hintColours(page: Rig["page"]): Promise<Finding[]> {
+  const out: Finding[] = [], cdp = await page.context().newCDPSession(page);
+  try {
+    const { root } = await cdp.send("DOM.getDocument", { depth: -1, pierce: true }), attr = (n, k) => { const L = n.attributes ?? [], i = L.findIndex((x, j) => j % 2 === 0 && x === k); return i < 0 ? undefined : L[i + 1]; };
+    const all = (n, ok, L = []) => { if (ok(n)) L.push(n); for (const c of [...(n.children ?? []), ...(n.shadowRoots ?? []), ...(n.contentDocument ? [n.contentDocument] : [])]) all(c, ok, L); return L; };
+    for (const w of ["Address", "Analytics ID"]) {
+      const box = all(root, n => attr(n, "data-t234d-hint") === w)[0], hint = box && all(box, n => n !== box && (n.attributes ?? []).some(v => /placeholder/i.test(v)))[0];
+      if (!hint) { out.push({ rule: "Look", says: `the empty box ${w} ${box ? "draws no hint" : "isn't there"}` }); continue; }
+      const { object } = await cdp.send("DOM.resolveNode", { nodeId: hint.nodeId });
+      const { result } = await cdp.send("Runtime.callFunctionOn", { objectId: object.objectId, returnByValue: true, functionDeclaration: "function () { const s = getComputedStyle(this); return s.webkitTextFillColor + ' at ' + s.opacity; }" });
+      if (result.value !== "rgb(138, 147, 163) at 1") out.push({ rule: "Look", says: `the hint in the empty box ${w} in ${result.value} instead of #8a93a3, rgb(138, 147, 163) at 1` });
+    }
+  } finally { await cdp.detach().catch(() => {}); }
+  return out;
+}
+
 type Result = { fail?: string; all: Finding[]; bad: Record<string, string[]> };
 async function measure(screen: string, width: number): Promise<Result> {
   const state = STATES[screen], o = { width, ...state.o }, res: Result = { all: [], bad: {} }; let r: Rig | undefined;
   const run = (x: string): Promise<any> => r!.page.evaluate(`(() => { ${LIB}\nconst o = ${JSON.stringify(o)}; return (${x}); })()`);
   const check = async (): Promise<Finding[]> => {
     const L: Finding[] = await run("check(o)"); if (state.bare) return L;
+    if (state.o.hints) { await run(`(() => { for (const w of ["Address", "Analytics ID"]) T.field("West", w)?.setAttribute("data-t234d-hint", w); })()`); L.push(...await hintColours(r!.page)); }
     const m = await run("marks(o)"), once = !!state.o.strip; if (m.body) L.push({ rule: "Clear", says: "the panel of Activation isn't there, the whole page was judged" });
     const content = `a[href^="https://"], [data-t234d-own]` + (once ? "" : ", [data-t234d-strip]"); // the strip has its marks once, on launch-sites
     L.push(...await judge(r!.page, { root: "[data-t234d-root]", content, fits: state.fits }));
@@ -228,7 +302,8 @@ async function measure(screen: string, width: number): Promise<Result> {
     r = await startRig(width); await state.go(r); await r.page.mouse.move(1, 1); await run("calm()");
     await picture(r.page, screen).catch(async e => { res.all.push({ rule: "Look", says: `picture: ${String(e.message ?? e).slice(0, 240)}` }); await photo(r!.page, screen); });
     res.all.push(...await check());
-    for (const [rule, what, put] of state.breaks) {
+    for (const [rule, what, put, only] of state.breaks) {
+      if (only && only !== width) continue;
       const bad = res.bad[rule] ??= [];
       try {
         const before = (await check()).map(f => f.says); await run(`(() => { ${put}; return true; })()`); await run("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))");
