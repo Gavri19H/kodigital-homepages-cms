@@ -2,7 +2,7 @@
 // alone. Rows 1, 2 and 3, in the real editor at 390 and 1280; every section is a case of its own, every reading is printed.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { closeBrowser, EDITOR, picture, wait } from "./helpers/dyn-t74-shop";
-import { AMBER, asked, fail, FAILS, faults, hold, later, LOADING, LOST, offerFrom, openSection, panel, pickCheckout, readIn, release, rows, rowsWhen, said, SECTIONS, startPay, WHITE, type Name, type Offer, type Pay, type Row } from "./helpers/dyn-t247-page";
+import { AMBER, asked, clockWrong, fail, FAILS, faults, hold, later, LOADING, LOST, offerFrom, openSection, pageClock, panel, pickCheckout, readIn, release, rows, rowsWhen, said, SECTIONS, startPay, WHITE, type Name, type Offer, type Pay, type Row } from "./helpers/dyn-t247-page";
 import { control } from "./helpers/dyn-t247-readers";
 
 const GROUP = ["From the offer", "Layout"];
@@ -147,6 +147,22 @@ describe.each([390, 1280])("%ipx", width => {
     }
   });
 
+  it(`T247.1 reader ${width} the page's clock, a request given up after 1 second, drawn by the test`, async () => {
+    fail(w, "CLUB", "never");
+    await w.page.goto("about:blank");
+    await w.page.setContent(drawn(LOADING.concat(SECTIONS.BUY.rows.slice(1))));
+    const url = JSON.stringify(EDITOR + "/api/admin/leadgen/dyn/l8/offers/" + w.offers.CLUB);
+    // An older request is still out when the one that fails begins; the line comes with the failure.
+    await w.page.evaluate(`{ const ask = more => fetch(${url}, { mode: "no-cors", ...more }); ask().catch(() => {});
+      setTimeout(() => ask({ signal: AbortSignal.timeout(1000) }).catch(() => { document.body.innerHTML = ${JSON.stringify(drawnLost)}; }), 500); }`);
+    await wait(2500);
+    const clock = await pageClock(w, "CLUB");
+    console.log(`PLANT ${width} given up after 1 second: ${JSON.stringify(clock)}, ${clockWrong(clock.took) || "NOT SEEN"}`);
+    expect(clock.reads, "both requests noted").toHaveLength(2);
+    expect(clockWrong(clock.took, 950, 1400), "1 second read as 1 second").toBe("");
+    expect(clockWrong(clock.took), "planted and seen: given up early").toMatch(/^early/);
+  });
+
   for (const how of ["500", "never"] as const) it(`T247.1 row 3 ${width} ${how === "500" ? "a 500" : "no answer"}: Offer not loaded, Try again pressed twice asks once`, async () => {
     fail(w, "CLUB", how);
     const from = w.asks.length;
@@ -158,8 +174,10 @@ describe.each([390, 1280])("%ipx", width => {
     await picture(w.page, "t247-row3-" + how);
     expect.soft(wrong, `the one row ${seen}`).toEqual([]);
     expect.soft(lostWrong(read[0]), "amber words, a white button at the right").toEqual([]);
-    // The reading that ends the wait comes half a second after the line.
-    if (how === "never" && first) expect.soft(stood - first.at, "not given up before 15 seconds").toBeGreaterThanOrEqual(15_000);
+    const clock = await pageClock(w, "CLUB");
+    console.log(`CLOCK row 3 ${width} ${how}: Club's requests by the page ${JSON.stringify(clock.reads)}, the line ${clock.turns.join(", ")}, failed ${JSON.stringify(clock.failed)}, from it to the line ${clock.took} ms\n  the rig saw Club's requests at ${JSON.stringify(w.asks.slice(from).filter(one => one.offer === "CLUB").map(one => one.at - (first?.at ?? 0)))}`);
+    // By the page's own clock, never by the test's: the time a request has before it is given up.
+    if (how === "never") expect.soft(clockWrong(clock.took), `15 seconds, then the line; requests ${JSON.stringify(clock.reads)}, line ${clock.line}`).toBe("");
     expect(await again().count(), "the button Try again").toBe(1);
     const count = await pressTwice();
     const came = await judge(w, `row 3 ${how}, after Try again`, SECTIONS.BUY.rows);
@@ -178,5 +196,107 @@ describe.each([390, 1280])("%ipx", width => {
     const twice = await (await pressTwice())();
     console.log(`PLANT ${width} Try again sends twice: ${twice === 1 ? "NOT SEEN" : "RED, " + twice + " requests"}`);
     expect.soft(twice, "planted and seen: a second request").toBeGreaterThan(1);
+  });
+
+  /* ---------- repair 1: U1 to U4 ---------- */
+  /** Opens the section with Club's answer a 500 and the first Checkout picked, until the one row stands. */
+  async function lostIn(name: Name, what: string) {
+    fail(w, "CLUB", "500");
+    await openSection(w, name);
+    await pickCheckout(w);
+    const { read, wrong, seen } = await judge(w, what + ", Club's read failed", LOST, 20_000);
+    expect(wrong.concat(lostWrong(read[0]) as string[]), `Offer not loaded stands ${seen}`).toEqual([]);
+  }
+  /** Requests for Club since `before`, a second and a half after the rows stood. */
+  const news = async (before: number) => { await wait(1500); return asked(w, "CLUB") - before; };
+
+  it(`T247.1 U1 ${width} a failed read, another offer picked, then this one again: its rows`, async () => {
+    await lostIn("BUY", "U1");
+    release(w, "CLUB");
+    const before = asked(w, "CLUB");
+    await offerFrom(w, "LONG");
+    const long = await judge(w, "U1, the long one", SECTIONS.LONGBUY.rows);
+    expect.soft(long.wrong, `the long offer ${long.seen}`).toEqual([]);
+    await offerFrom(w, "CLUB");
+    const club = await judge(w, "U1, Club again", SECTIONS.BUY.rows), went = await news(before);
+    await picture(w.page, "t247-U1");
+    console.log(`U1 ${width}: new requests for Club ${went}`);
+    expect.soft(club.wrong, `Club again ${club.seen}`).toEqual([]);
+    expect.soft(went, "exactly one new request for Club").toBe(1);
+    // Planted: the pick of Club asks once more by itself. The count must say one more.
+    await lostIn("BUY", "U1 plant");
+    release(w, "CLUB");
+    const url = w.asks.filter(ask => ask.offer === "CLUB").at(-1)!.url, from = asked(w, "CLUB");
+    await offerFrom(w, "LONG");
+    await judge(w, "U1 plant, the long one", SECTIONS.LONGBUY.rows);
+    await w.page.evaluate(`document.addEventListener("change", e => { if (e.target.id === "l9-source") fetch(${JSON.stringify(url)}); }, { capture: true, once: true })`);
+    await offerFrom(w, "CLUB");
+    await judge(w, "U1 plant, Club again", SECTIONS.BUY.rows);
+    const planted = await news(from);
+    console.log(`PLANT ${width} U1 the pick asks once more: ${planted === went + 1 ? "RED, " + planted + " requests" : "NOT SEEN, " + planted}`);
+    expect.soft(planted, "planted and seen: one request more").toBe(went + 1);
+  });
+
+  it(`T247.1 U2 ${width} two Checkouts, the first's read failed: the second, then the first again has its rows`, async () => {
+    await lostIn("TWO", "U2");
+    release(w, "CLUB");
+    const before = asked(w, "CLUB");
+    await pickCheckout(w, 2);
+    const second = await judge(w, "U2, the second", SECTIONS.TWO.second!);
+    expect.soft(second.wrong, `the second Checkout ${second.seen}`).toEqual([]);
+    await pickCheckout(w, 1);
+    const first = await judge(w, "U2, the first again", SECTIONS.TWO.rows), went = await news(before);
+    await picture(w.page, "t247-U2");
+    console.log(`U2 ${width}: new requests for Club ${went}`);
+    expect.soft(first.wrong, `the first again ${first.seen}`).toEqual([]);
+    expect.soft(went, "one new request for Club").toBe(1);
+  });
+
+  it(`T247.1 U3 ${width} the failure stands, Name in reports typed: Offer not loaded stays, nothing asked`, async () => {
+    await lostIn("BUY", "U3");
+    const before = asked(w, "CLUB");
+    await w.page.evaluate("window.__was = window.__t247Rows[0].name");
+    const box = (await control(panel(w), "Name in reports", "After")).locator("input:visible").first();
+    await box.fill("club_checkout");
+    await box.press("Tab");
+    await wait(1500);
+    expect(await (await control(panel(w), "Name in reports", "After")).locator("input:visible").first().inputValue(), "the name typed").toBe("club_checkout");
+    await w.op.tab("Content");
+    const still = await judge(w, "U3, after the name", LOST), went = await news(before);
+    await picture(w.page, "t247-U3");
+    console.log(`U3 ${width}: new requests for Club ${went}; the row was ${await w.page.evaluate("window.__was.isConnected") ? "kept" : "drawn anew"}`);
+    expect.soft(still.wrong.concat(lostWrong(still.read[0]) as string[]), `after the name ${still.seen}`).toEqual([]);
+    expect.soft(went, "no new request for Club").toBe(0);
+  });
+
+  /** What the keyboard stands on: "" when it is the drawn Try again of the side panel, else what it is. */
+  const focusWrong = async () => again().evaluateAll((all: any[]) => { const on = (globalThis as any).document.activeElement;
+    return all.length === 1 && all[0] === on ? "" : `${all.length} Try again, the focus on ${on ? on.outerHTML.slice(0, 120) : "nothing"}`; });
+  it(`T247.1 U4 ${width} Try again by Enter: a second 500 leaves the focus on Try again, an answer brings the rows`, async () => {
+    await lostIn("BUY", "U4");
+    const before = asked(w, "CLUB"), ended = w.answered.length;
+    await again().focus();
+    expect(await focusWrong(), "the focus before Enter").toBe("");
+    await again().evaluate((e: any) => { (globalThis as any).__old = e; });
+    await w.page.keyboard.press("Enter");
+    for (const end = Date.now() + 5000; Date.now() < end && w.answered.length === ended;) await wait(50);
+    const second = await judge(w, "U4, the second 500", LOST), focus = await focusWrong();
+    console.log(`U4 ${width}: document.activeElement ${await w.page.evaluate("document.activeElement.outerHTML.slice(0, 160)")}; the pressed button is ${await w.page.evaluate("window.__old.isConnected") ? "still there" : "gone, a new one stands"}`);
+    await picture(w.page, "t247-U4");
+    expect.soft(second.wrong.concat(lostWrong(second.read[0]) as string[]), `the second 500 ${second.seen}`).toEqual([]);
+    expect.soft(await news(before), "one request by Enter").toBe(1);
+    expect.soft(focus, "the focus on the new Try again").toBe("");
+    // Planted: the focus moved to the page.
+    await w.page.evaluate("document.activeElement.blur()");
+    const planted = await focusWrong();
+    console.log(`PLANT ${width} U4 the focus moved to the page: ${planted ? "RED, " + planted.slice(0, 80) : "NOT SEEN"}`);
+    expect.soft(planted, "planted and seen: the focus on the page").toMatch(/focus on <body/);
+    release(w, "CLUB");
+    const then = asked(w, "CLUB");
+    await again().focus();
+    await w.page.keyboard.press("Enter");
+    const came = await judge(w, "U4, with an answer", SECTIONS.BUY.rows);
+    expect.soft(came.wrong, `with an answer ${came.seen}`).toEqual([]);
+    expect.soft(await news(then), "one request by the second Enter").toBe(1);
   });
 });
