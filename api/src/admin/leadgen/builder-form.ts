@@ -39,7 +39,7 @@ export const formStyles = `
 @media(max-width:640px){
   [data-builder][data-builder]{
     & .leadgen-tabs{padding-inline:8px}
-    & #l8-members-form :is(tbody tr,td){background:white}
+    & #l8-members-form :is(tbody tr,td){border-color:#EEF1F6;background:white}
     & #l8-members-form td::before{color:var(--a-muted);font:600 10.5px/1.45 var(--a-font)}
   }
 }
