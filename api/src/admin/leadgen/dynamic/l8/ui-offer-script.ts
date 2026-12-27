@@ -434,8 +434,13 @@ ${searchIds ? `      pair.querySelector('[data-l8-price-plan]').textContent = pr
     }
     if (name === 'list_kind') {
       var dates = event.target.closest('[data-l8-pricelist]').querySelector('[data-l8-sale-dates]');
-      if (event.target.value !== 'sale') dates.textContent = '';
-      else if (!dates.firstChild) dates.appendChild(template('sale-dates'));
+      ${searchIds ? `// Keep this list's inputs and original instant outside form validation.
+      if (event.target.value !== 'sale') {
+        if (dates.firstElementChild) dates.saleDraft = dates.removeChild(dates.firstElementChild);
+      } else if (!dates.firstElementChild) {
+        dates.appendChild(dates.saleDraft || template('sale-dates'));
+      }` : `if (event.target.value !== 'sale') dates.textContent = '';
+      else if (!dates.firstChild) dates.appendChild(template('sale-dates'));`}
       refreshCodeLists();
     }
     if (name === 'variable_quote') event.target.closest('[data-lg-quote-id]').setAttribute('data-lg-quote-id', event.target.value);
