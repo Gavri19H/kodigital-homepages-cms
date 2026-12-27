@@ -273,7 +273,7 @@ export interface LeadgenSectionValidationResult {
 }
 
 // Project one content-validator warning to the 03 §3.6 Problem shape.
-function contentWarningToProblem(warning: SectionContentError): Problem {
+function contentWarningToProblem(warning: Pick<SectionContentError, "path" | "message">): Problem {
   return {
     path: warning.path,
     scope: warning.path.startsWith("components[") ? "component" : "section",
