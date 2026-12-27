@@ -2,8 +2,8 @@
 // A message is what a person reads: any visible words that say a preview or drawing failed, in the page or in the canvas, whatever carries them.
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, it } from "vitest";
-import type { Route } from "playwright";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { Request, Route } from "playwright";
 import { editSection, type Stage } from "./helpers/t39-stage";
 import type { Tab } from "./helpers/t41-stage";
 import { OLD, READ, check, frame, heading, inlet, newStage, openSection, stable, until, type Width } from "./helpers/dyn-t156-title";
@@ -135,16 +135,21 @@ const EYES = `window.t156m ??= {
 const inPage = <T>(page: Tab, js: string) => page.evaluate(`(() => { ${READ} ${EYES} return ${js}; })()`) as Promise<T>;
 const read = (page: Tab) => inPage<Read>(page, "window.t156m.read()");
 
-/** Answers the drawings of the edit canvas in the way set at that moment: right, 500, cut off halfway, no answer. */
+/** A drawing the page asked for. `edit`: the edit canvas's own; else the other one behind it. `gone`: the page gave it up. */
+type Asked = { edit: boolean; way: Way; title: string; at: number; done: number; gone: boolean };
+/** Answers the drawings of the section editor in the way set at that moment: right, 500, cut off halfway, no answer. A failing server
+ *  fails for both kinds, unless `other` says how the ones behind the edit canvas are answered. `hold`: they wait until it is called. */
 async function line(page: Tab, stage: Stage) {
-  const it = { way: "right" as Way, asked: [] as { way: Way; title: string; done: number }[] };
+  const it = { way: "right" as Way, other: null as Way | null, hold: null as Promise<void> | null, asked: [] as Asked[] }, by = new Map<Request, Asked>();
+  page.on("requestfailed", r => { const one = by.get(r); if (one && !one.done) one.gone = true; });
   await page.route(u => u.pathname.endsWith("/sections/preview"), async (route: Route) => {
     const request = route.request(), text = request.postData() ?? "{}", body = JSON.parse(text);
-    if (!("picture_quote" in body) || "runtime" in body) return route.fallback();
-    const one = { way: it.way, title: text.match(/"(Along[^"]*|Hill)"/)?.[1] ?? "", done: 0 };
-    it.asked.push(one);
+    if ("runtime" in body) return route.fallback();
+    const edit = "picture_quote" in body, one: Asked = { edit, way: edit ? it.way : it.other ?? it.way, title: text.match(/"(Alon[^"]*|Hill)"/)?.[1] ?? "", at: Date.now(), done: 0, gone: false };
+    it.asked.push(one); by.set(request, one);
     const headers = { "content-type": "application/json" };
     try {
+      await it.hold;
       if (one.way === "none") return await route.abort("connectionfailed");
       if (one.way === "500") return await route.fulfill({ status: 500, headers, body: '{"error":"internal"}' });
       const u = new URL(request.url()), reply = await stage.ask(u.pathname + u.search, { method: "POST", headers, body: text });
@@ -157,9 +162,12 @@ async function line(page: Tab, stage: Stage) {
 }
 type Line = Awaited<ReturnType<typeof line>>;
 
+/** The edit canvas asked for a drawing, and all that was asked for is answered. */
+const answered = (l: Line, from: number) => l.asked.slice(from).some(a => a.edit) && l.asked.every(a => a.done);
+
 /** Waits until the newest drawing is answered and nothing more is asked for. */
 async function quiet(page: Tab, l: Line, from: number, what: string) {
-  const ok = await until(() => l.asked.length > from && l.asked.every(a => a.done), 7000);
+  const ok = await until(() => answered(l, from), 7000);
   for (let n = -1; n !== l.asked.length;) { n = l.asked.length; await page.waitForTimeout(700); }
   await page.evaluate(stable);
   return ok ? [] : [`${what}: no drawing was asked for`];
@@ -178,7 +186,7 @@ async function typeFail(s: Screen, way: Way) {
   if (s.kind === "stored") await s.title.selectText();
   await s.page.keyboard.type(TYPED, { delay: 60 });
   const bad = await quiet(s.page, s.l, from, `typing, drawings ${way}`);
-  check(!bad.length && s.l.asked.slice(from).every(a => a.way === way), "SET-UP: " + bad.join(), s.l.asked);
+  check(!bad.length && s.l.asked.slice(from).every(a => a.way === (a.edit ? way : s.l.other ?? way)), "SET-UP: " + bad.join(), s.l.asked);
 }
 function one(r: Read, title: string | null, when: string) {
   const bad: string[] = [];
@@ -199,7 +207,7 @@ async function retry(page: Tab) {
 /** The server is back and a drawing was asked for: within a second after the answer no message, and the right canvas. */
 async function gone(page: Tab, l: Line, from: number, title: string, when: string) {
   const bad: string[] = [];
-  if (!await until(() => l.asked.length > from && l.asked.every(a => a.done), 7000)) bad.push(`${when}: no drawing was asked for`);
+  if (!await until(() => answered(l, from), 7000)) bad.push(`${when}: no drawing was asked for`);
   let r = await read(page);
   for (const end = Date.now() + 1000; Date.now() < end && (r.messages.length || r.retries.length);) { await page.waitForTimeout(50); r = await read(page); }
   if (r.messages.length || r.retries.length) bad.push(`${when}: a second after the answer ${r.messages.length} messages and ${r.retries.length} buttons Retry are left`);
@@ -229,7 +237,10 @@ for (const width of [390, 1280] as const) describe(width + "px", () => {
   beforeAll(async () => { stage = await newStage(); stored = await inlet(stage); }, 60_000);
   afterAll(async () => { await stage?.close(); }, 30_000);
   const screen = async (kind: "new" | "stored", run: (s: Screen) => Promise<void>) => { const s = await openLine(stage, width, kind, stored); try { await run(s); } finally { await s.page.close(); } };
-  const finish = (bad: string[], saw: unknown) => check(!bad.length, "PRODUCT: " + bad.join("; "), saw);
+  const finish = (bad: string[], saw: unknown) => {
+    console.log(`SAW ${expect.getState().currentTestName?.slice(0, 40)} | ${bad.join("; ") || "green"} | ${JSON.stringify(saw).slice(0, 1200)}`);
+    check(!bad.length, "PRODUCT: " + bad.join("; "), saw);
+  };
 
   it("R1 stored section: one message, one Retry, the title stays (500, cut off, no answer)", async () => {
     const bad: string[] = [], saw: unknown[] = [];
@@ -248,7 +259,7 @@ for (const width of [390, 1280] as const) describe(width + "px", () => {
   it("R2 the look and the place of the message", () => screen("stored", async s => {
     await typeFail(s, "500");
     const found = await look(s.page);
-    finish(found.map(f => f.join(": ")), await read(s.page));
+    finish(found.map(f => f.join(": ")), { ...await read(s.page), asked: s.l.asked });
   }), 60_000);
 
   it("R3 server back, Retry: the canvas is right and no message is left", () => screen("stored", async s => {
@@ -310,6 +321,51 @@ for (const width of [390, 1280] as const) describe(width + "px", () => {
     finish(bad, saw);
   }, 90_000);
 
+  it("R7 only the edit canvas's own drawing fails: one message, one Retry, and Retry clears it", () => screen("stored", async s => {
+    s.l.other = "right";
+    await typeFail(s, "500");
+    const r = await read(s.page), bad = one(r, TYPED, "only the edit canvas's");
+    s.l.way = "right";
+    const from = s.l.asked.length;
+    await retry(s.page);
+    const g = await gone(s.page, s.l, from, TYPED, "after Retry");
+    finish([...bad, ...g.bad], { ...r, all: s.l.asked, ...g.saw });
+  }), 60_000);
+
+  it("R8 the newer drawing fails, the older one arrives after it: the message stays", () => screen("stored", async s => {
+    const { page, l } = s, bad: string[] = [];
+    let open!: () => void;
+    l.hold = new Promise<void>(go => { open = go; });
+    await s.title.click(); await s.title.selectText();
+    await page.keyboard.type(TYPED.slice(0, -1), { delay: 60 });
+    check(await until(() => l.asked.some(a => a.edit), 7000), "SET-UP: an older drawing is under way", l.asked);
+    await page.waitForTimeout(700);
+    const from = l.asked.length, older = l.asked.slice();
+    l.hold = null; l.way = "500";
+    await page.keyboard.type(TYPED.slice(-1));
+    check(await until(() => l.asked.slice(from).some(a => a.edit && a.done), 7000) && older.every(a => !a.done), "SET-UP: the newer drawing fails while the older one is under way", l.asked);
+    await page.waitForTimeout(700); await page.evaluate(stable);
+    const before = await read(page); bad.push(...one(before, TYPED, "the newer one failed"));
+    open();
+    check(await until(() => older.every(a => a.done), 7000), "SET-UP: the older drawing is answered", l.asked);
+    let least = 9; // the fewest messages in the second and a half after it
+    for (const end = Date.now() + 1500; Date.now() < end; await page.waitForTimeout(50)) least = Math.min(least, (await read(page)).messages.length);
+    await page.evaluate(stable);
+    const after = await read(page); bad.push(...one(after, TYPED, "the older one arrived"));
+    if (least < 1 && after.messages.length) bad.push("the older one arrived: for a moment no message");
+    finish(bad, { older, newer: l.asked.slice(from), before, after });
+  }), 60_000);
+
+  it.runIf(width === 1280)("set-up: the Preview overlay's own drawings carry runtime", () => screen("stored", async s => {
+    const sent: string[] = [];
+    s.page.on("request", r => { if (new URL(r.url()).pathname.endsWith("/sections/preview")) sent.push(Object.keys(JSON.parse(r.postData() ?? "{}")).join()); });
+    await s.page.getByRole("button", { name: /Preview$/ }).filter({ visible: true }).first().click({ timeout: 5000 });
+    await s.page.getByRole("dialog", { name: "Preview" }).locator("iframe").first().waitFor({ timeout: 10_000 });
+    await s.page.waitForTimeout(1500);
+    console.log("SAW overlay | " + JSON.stringify(sent));
+    check(sent.some(k => k.split(",").includes("runtime")), "SET-UP: no drawing of the overlay carries runtime", sent);
+  }), 60_000);
+
   it("planted breaks: each one turns its check red", () => screen("stored", async s => {
     const { page, l } = s, missed: unknown[] = [];
     await typeFail(s, "500");
@@ -357,15 +413,25 @@ for (const width of [390, 1280] as const) describe(width + "px", () => {
     const wide = await look(page), out = wide.find(f => f[0] === "Phone and computer");
     await page.evaluate("window.t156undo()");
     if (out) note(out[0], "the message pushed out of the window's width", out[1]); else missed.push({ what: "out of the width", after: wide });
-    // a message that stays after the drawing is back
-    await inPage(page, `(() => { window.t156keep = window.t156m.box().cloneNode(true); return 0; })()`);
+    // R8: the message goes although the drawing is still the failed one
+    await inPage(page, `(() => { const b = window.t156m.box(), was = b.style.cssText; b.style.cssText += ";display:none !important"; window.t156undo = () => { b.style.cssText = was; }; return 0; })()`);
+    const none = one(await read(page), TYPED, "message taken away"), lost = none.find(b => /: 0 messages/.test(b));
+    await page.evaluate("window.t156undo()");
+    if (lost) note("Words", "the message taken away while the drawing is still missing", lost); else missed.push({ what: "the message taken away", none });
+    // R3: a message that stays after the drawing is back. An element of the test's own, put back whenever the page takes it away
     l.way = "right"; const from = l.asked.length;
     await retry(page);
-    await until(() => l.asked.length > from && l.asked.every(a => a.done), 7000);
-    await inPage(page, `(() => { const k = window.t156keep; k.style.cssText += ";position:fixed;left:8px;top:120px;display:block !important"; k.hidden = false; document.body.append(k); return 0; })()`);
+    await until(() => answered(l, from), 7000);
+    await inPage(page, `(() => { const k = document.createElement("div"), p = document.createElement("p"), b = document.createElement("button"); p.textContent = "${WORDS}"; b.textContent = "Retry"; b.type = "button"; k.append(p, b);
+      k.style.cssText = "position:fixed !important;left:8px !important;top:120px !important;z-index:2147483647;display:block !important;visibility:visible !important;opacity:1 !important;background:#fff";
+      const put = () => { if (!k.isConnected) document.body.append(k); }; put(); const beat = setInterval(put, 20);
+      window.t156undo = () => { clearInterval(beat); k.remove(); }; return 0; })()`);
+    const planted = await read(page);
+    check(planted.messages.some(m => m.words === WORDS), "SET-UP: the planted message can be seen", planted);
     const stay = await gone(page, l, from, TYPED, "after Retry"), red = stay.bad.find(b => /are left/.test(b));
     if (red) note("Words", "a message that stays after the drawing is back", red); else missed.push({ what: "a message that stays", ...stay });
-    await page.evaluate("window.t156keep.remove()");
+    await page.evaluate("window.t156undo()");
+    await page.waitForTimeout(300);
     const clean = await read(page);
     check(!clean.messages.length, "SET-UP: without the planted one no message is left", clean);
     check(!missed.length, "a planted break stayed unnoticed", missed);
