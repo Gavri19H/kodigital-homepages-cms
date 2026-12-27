@@ -100,6 +100,30 @@ export function renderConnectorControls(
     </dialog>`;
 }
 
+// Which moment, connection, event and field was refused, in the server's words: the Event plan's own Save (its batch is T131).
+const ISSUES_TEXT = String.raw`  // R6B-30: says where a refused value is. The path counts in the area that was sent.
+  function issueText(issue, sent) {
+    var at = /^(connectors|plan)\[(\d+)\](?:\.cells\[(\d+)\](?:\.fields\[(\d+)\])?)?/.exec(issue.path || '');
+    var item = at && (sent[at[1]] || [])[at[2]];
+    if (!item) return issue.message;
+    if (at[1] === 'connectors') return !item.name || issue.message.indexOf(item.name + ':') === 0 ? issue.message : item.name + ': ' + issue.message;
+    var place = row(item.moment);
+    var cell = at[3] && item.cells[at[3]];
+    if (cell) {
+      var owner = sent.connectors.find(function (connector) { return connector.id === cell.connector_id; });
+      if (owner) place += ' \u203a ' + owner.name;
+      if (cell.event) place += ', event "' + cell.event + '"';
+      var field = at[4] && cell.fields[at[4]];
+      if (field && field.name) place += ', field "' + field.name + '"';
+    }
+    return place + ': ' + issue.message;
+    function row(moment) { return planMomentLabels[moment] || moment; }
+  }
+  function issuesText(issues, sent) {
+    var lines = issues.map(function (issue) { return issueText(issue, sent); });
+    return lines.slice(0, 5).concat(lines.length > 5 ? 'And ' + (lines.length - 5) + ' more.' : []).join('\n');
+  }`;
+
 function connectorsScript(full: boolean) {
   return String.raw`(function () {
   var panel = document.querySelector('[data-l11-connectors]');
@@ -893,28 +917,7 @@ ${full ? ROWS_EDIT : String.raw`  function edit(draft, choice, isNew) {
     }
   });`}
 
-${full ? ROWS_WORDS : String.raw`  // R6B-30: says where a refused value is. The path counts in the area that was sent.
-  function issueText(issue, sent) {
-    var at = /^(connectors|plan)\[(\d+)\](?:\.cells\[(\d+)\](?:\.fields\[(\d+)\])?)?/.exec(issue.path || '');
-    var item = at && (sent[at[1]] || [])[at[2]];
-    if (!item) return issue.message;
-    if (at[1] === 'connectors') return !item.name || issue.message.indexOf(item.name + ':') === 0 ? issue.message : item.name + ': ' + issue.message;
-    var place = row(item.moment);
-    var cell = at[3] && item.cells[at[3]];
-    if (cell) {
-      var owner = sent.connectors.find(function (connector) { return connector.id === cell.connector_id; });
-      if (owner) place += ' \u203a ' + owner.name;
-      if (cell.event) place += ', event "' + cell.event + '"';
-      var field = at[4] && cell.fields[at[4]];
-      if (field && field.name) place += ', field "' + field.name + '"';
-    }
-    return place + ': ' + issue.message;
-    function row(moment) { return planMomentLabels[moment] || moment; }
-  }
-  function issuesText(issues, sent) {
-    var lines = issues.map(function (issue) { return issueText(issue, sent); });
-    return lines.slice(0, 5).concat(lines.length > 5 ? 'And ' + (lines.length - 5) + ' more.' : []).join('\n');
-  }`}
+${ISSUES_TEXT}${full ? "\n" + ROWS_WORDS : ""}
 
   function saveArea() {
     // A removed connector's pending key write must finish before the server

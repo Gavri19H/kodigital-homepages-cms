@@ -826,7 +826,7 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder] #lg-quote-editor .l11-rows >[data-l11-list]{margin:0;padding:0}
 [data-builder] #lg-quote-editor .l11-rows [data-l11-card]{border-bottom:1px solid #EEF1F6}
 [data-builder] #lg-quote-editor .l11-rows [data-l11-edit]{display:flex;justify-content:flex-start;align-items:center;gap:8px;width:100%;height:36px;padding:0 12px;border:0;border-radius:0;background:none;color:var(--a-ink);font:400 11.5px/1.45 var(--a-font);text-align:left;white-space:nowrap}
-[data-builder] #lg-quote-editor .l11-rows [data-l11-edit]:hover{background:#F7F9FC;box-shadow:none}
+[data-builder] #lg-quote-editor .l11-rows [data-l11-edit]:hover{box-shadow:none}
 [data-builder] #lg-quote-editor .l11-rows [data-l11-edit]:focus-visible{outline-offset:-2px}
 [data-builder] #lg-quote-editor .l11-rows [data-l11-name]{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;font-weight:700}
 [data-builder] #lg-quote-editor .l11-rows [data-l11-edit][aria-expanded=true]{height:auto;min-height:36px;padding-block:6px}
@@ -891,7 +891,7 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
 [data-builder] #lg-quote-editor .l11-rows [data-l11-foot]>[data-l11-status]{flex:0 1 auto;margin:0;color:var(--a-muted)}
 [data-builder] #lg-quote-editor .l11-rows [data-l11-foot]>[data-l11-status].is-bad{color:#A3302A}
 @media(max-width:640px){[data-builder] #lg-quote-editor .l11-rows [data-l11-foot]>[data-l11-status].is-bad{order:3;flex:1 0 100%}}
-[data-builder] #lg-quote-editor .l11-rows :where([data-l11-list],[data-l11-picker],[data-l11-foot],[data-l11-site]) :is([data-l11-edit],summary):hover{box-shadow:none!important;background:#F1F4F9}
+[data-builder] #lg-quote-editor .l11-rows :where([data-l11-list],[data-l11-picker],[data-l11-foot],[data-l11-site]) :is([data-l11-edit],summary):hover{box-shadow:none!important}
 [data-builder] #lg-quote-editor .l11-rows [data-l11-picker]{padding-top:4px}
 [data-builder] #lg-quote-editor .l11-rows [data-l11-tiles]{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:6px 0 10px}
 [data-builder] #lg-quote-editor .l11-rows [data-l11-tiles]>button{min-height:36px;padding:8px;border:1px solid #E4E8EF;border-radius:7px;background:#fff;color:var(--a-ink);font:600 11.5px/16px var(--a-font)}

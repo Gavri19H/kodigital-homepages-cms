@@ -448,7 +448,7 @@ export const ROWS_EDIT = String.raw`
     }
     (ids.length ? ids : ['']).forEach(add);
     button(wrap, '+ Pixel', function () { add(''); markTyped(); }).className = 'l11-add';
-    var warning = element(wrap, 'p', 'l11-hint', 'Facebook may count the same event twice.');
+    var warning = element(wrap, 'div');
     warning.setAttribute('role', 'status');
     warning.hidden = true;
     var sequence = 0;
@@ -473,7 +473,13 @@ export const ROWS_EDIT = String.raw`
         }));
       }
       Promise.all(requests).then(function (replies) {
-        if (current === sequence) warning.hidden = !replies.some(function (reply) { return reply && Array.isArray(reply.warnings) && reply.warnings.length; });
+        if (current !== sequence) return;
+        var twice = replies.flatMap(function (reply) { return reply && Array.isArray(reply.warnings) ? reply.warnings : []; });
+        warning.textContent = '';
+        warning.hidden = !twice.length;
+        if (!twice.length) return;
+        element(warning, 'p', 'l11-hint', 'Facebook may count the same event twice.');
+        twice.forEach(function (match) { element(warning, 'p', 'l11-hint', [match.offer_label, match.event_name, match.dataset_id].filter(Boolean).join(' \u00b7 ')); });
       }).catch(function () { /* The advisory check is optional for this editor. */ });
     }
     rows.addEventListener('change', check);
@@ -517,9 +523,10 @@ export const ROWS_EDIT = String.raw`
       if (typeof result.html !== 'string') throw new Error();
       var source = make('div');
       source.innerHTML = result.html;
-      var select = source.querySelector('select');
+      // The page has lists of quotes, funnels and versions too.
+      var select = source.querySelector('select[name=product]');
       var state = source.querySelector('[data-key-state]');
-      return { offers: Array.from(source.querySelectorAll('select option'), function (option) { return [option.value, option.textContent]; }),
+      return { offers: Array.from(select ? select.options : [], function (option) { return [option.value, option.textContent]; }),
         selected: select && select.value, endpoint: result.data && result.data.endpoint, stored: !!state && state.textContent.indexOf('\u2022') === 0 };
     });
   }
@@ -972,11 +979,13 @@ export const ROWS_SENDS = String.raw`
         if (view !== sendLogView) return;
         if (!rows.length) element(wrap, 'p', 'l11-hint', 'No sends yet.');
         else drawSends(wrap, rows, connector);
-        unwiredMoments(wrap, connector.id);
       }).catch(function () {
         if (view !== sendLogView) return;
         element(wrap, 'p', 'l11-hint', 'Could not load. Retry.');
         button(wrap, 'Retry', load);
+      }).then(function () {
+        // Known from the plan, so it stands there without the sends too.
+        if (view === sendLogView) unwiredMoments(wrap, connector.id);
       });
     }());
   }
@@ -1041,7 +1050,7 @@ export const ROWS_WORDS = String.raw`
     var item = at && (sent[at[1]] || [])[at[2]];
     if (!item) return text;
     if (text !== notSaved) text = lineOf(first.code, item);
-    if (at[1] === 'plan') return 'Event plan, ' + (planMomentLabels[item.moment] || item.moment) + ': ' + (text === notSaved ? 'check its fields.' : text);
+    if (at[1] === 'plan') return issuesText(issues.filter(function (issue) { return /^plan/.test(issue.path || ''); }), sent);
     if (onPlan()) return item.name + ': ' + text;
     if (openId !== item.id) {
       // Another line was opened meanwhile: it stays, and the words name the refused one.
