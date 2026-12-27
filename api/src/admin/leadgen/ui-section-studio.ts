@@ -4151,8 +4151,8 @@ ${timingBar}
   <aside class="studio-cell-inspector" aria-label="Component inspector">
     ${studioPanel}
     <div data-bind-banner hidden role="status"></div>
-    <p class="studio-maps-banner" data-studio-maps-banner data-maps-key-configured="${mapsKeyConfigured}" hidden role="status">Maps offline · Manual entry</p>
-    <p data-studio-maps-job-risk-banner hidden role="status">Maps · Choose a task <button type="button" data-maps-job-risk-jump aria-label="Fix it →">Fix ›</button></p>
+    <div data-studio-maps-banner data-maps-key-configured="${mapsKeyConfigured}" hidden role="status"></div>
+    <div data-studio-maps-job-risk-banner hidden role="status"></div>
     ${inspectorHtml}${frameElementPanel}${looksTool(differentHereModule)}${headerHtml && tool(headerPartModule, true, headerHtml)}
   </aside>
 </div>
@@ -6619,20 +6619,14 @@ ${ENGINE_WAY_SCRIPT}
     if (old) old.remove();
     if (!visible) return;
     var badge = document.createElement('div');
-    badge.className = 'studio-frame-notice';
     badge.setAttribute('data-frame-badge', id);
-    badge.appendChild(document.createElement('span')).textContent = 'Belongs to the page frame.';
-    function action(key, label, run) {
-      var button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'btn btn-sm btn-outline';
-      button.setAttribute(key, id);
-      button.textContent = label;
-      button.addEventListener('click', run);
-      badge.appendChild(button);
-    }
-    action('data-frame-move', 'Move there', function () { startMoveToFrame(id); });
-    action('data-frame-keep', 'Keep here', function () { keptLegacyFrameNodes[id] = true; badge.remove(); });
+    window.__studio.messages.panelNote(badge, { kind: 'plain', text: 'Belongs to the page frame.', actions: [
+      { label: 'Move there', run: function () { startMoveToFrame(id); } },
+      { label: 'Keep here', run: function () { keptLegacyFrameNodes[id] = true; badge.remove(); } }
+    ] });
+    var buttons = badge.querySelectorAll('button');
+    buttons[0].setAttribute('data-frame-move', id);
+    buttons[1].setAttribute('data-frame-keep', id);
     var notice = root.querySelector('[data-insp-live-notice]');
     root.insertBefore(badge, notice && notice.parentNode === root ? notice.nextSibling : root.firstChild);
   }
@@ -9704,7 +9698,34 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
   // one-click link; differing text shows BOTH values and the operator picks
   // which wins. Load alone never mutates; the picked change lands in the
   // model (dirty) and persists on Save.
-  function renderBindBanner() {
+${inspector ? `  function renderBindBanner() {
+    var banner = document.querySelector('[data-bind-banner]');
+    if (!banner) { return; }
+    clearChildren(banner);
+    ['section_headline', 'section_subheadline'].forEach(function (bindValue) {
+      var node = findBoundNode(bindValue) === null ? unboundCandidate(bindValue) : null;
+      if (node === null) { return; }
+      var strip = stripInputFor(bindValue), sectionText = strip ? strip.value : '';
+      var partText = (node.props && typeof node.props.text === 'string') ? node.props.text : '';
+      var noun = bindValue === 'section_subheadline' ? 'subtitle' : 'title', same = partText === sectionText;
+      var keep = bindBannerLinkHandler(node.question_id, bindValue, null);
+      var row = document.createElement('div');
+      row.setAttribute('data-bind-banner-row', bindValue);
+      row.setAttribute('data-bind-banner-case', same ? 'equal' : 'differs');
+      banner.appendChild(row);
+      window.__studio.messages.panelNote(row, same
+        ? { kind: 'plain', text: 'Same words as the section\\u2019s ' + noun + '.', actions: [{ label: 'Link', run: keep }] }
+        : { kind: 'plain', text: 'Two texts for the ' + noun + '. Choose one.', actions: [
+          { text: sectionText, label: 'Use section\\u2019s', run: keep },
+          { text: partText, label: 'Use this part\\u2019s', run: bindBannerLinkHandler(node.question_id, bindValue, partText) }
+        ] });
+      if (same) { return; }
+      var texts = row.querySelectorAll('span');
+      texts[0].setAttribute('data-bind-banner-canonical', '');
+      texts[1].setAttribute('data-bind-banner-node', '');
+    });
+    banner.hidden = !banner.firstChild;
+  }` : `  function renderBindBanner() {
     var banner = document.querySelector('[data-bind-banner]');
     if (!banner) { return; }
     clearChildren(banner);
@@ -9749,7 +9770,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
       shown = true;
     }
     banner.hidden = !shown;
-  }
+  }`}
 
   // A choices box left after its input events already applied its text
   // fires a 'change' that changes nothing; it queued a canvas refresh, the
@@ -20340,14 +20361,19 @@ ${inspector ? `        // Like a picture part: the first press picks the answer,
   // "read fresh, never a stale closure" idiom as issueFocusHandler/
   // saveProblemFocusHandler above), then selects that component so the
   // operator lands right on the Maps tab's own zero-job banner + job checkboxes.
-  var mapsJobRiskBtn = document.querySelector('[data-maps-job-risk-jump]');
+${inspector ? `  var mapsRisk = document.querySelector('[data-studio-maps-job-risk-banner]');
+  window.__studio.messages.panelNote(document.querySelector('[data-studio-maps-banner]'), { kind: 'warning', text: 'Maps offline · Manual entry' });
+  window.__studio.messages.panelNote(mapsRisk, { kind: 'warning', text: 'Maps · Choose a task', actions: [{ label: 'Fix ›', run: function () {
+    var qid = mapsRisk.getAttribute('data-maps-job-risk-qid');
+    if (qid) { selectComponent(qid); inspectorApi.studio.openTab('Action'); }
+  } }] }).querySelector('button').setAttribute('data-maps-job-risk-jump', '');` : `  var mapsJobRiskBtn = document.querySelector('[data-maps-job-risk-jump]');
   if (mapsJobRiskBtn) {
     mapsJobRiskBtn.addEventListener('click', function () {
       var banner = document.querySelector('[data-studio-maps-job-risk-banner]');
       var qid = banner ? banner.getAttribute('data-maps-job-risk-qid') : '';
-      if (qid) { selectComponent(qid);${inspector ? " inspectorApi.studio.openTab('Action');" : ""} }
+      if (qid) { selectComponent(qid); }
     });
-  }
+  }`}
 
   // §8.5 Style tab: Width/Height presets, Reset, Corners, Border color.
   var widthPresetEls = document.querySelectorAll('[data-set-width]');

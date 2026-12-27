@@ -229,13 +229,17 @@ export const checkPanelScript = `
       function describe(row) {
         return row.message + (row.linkedWords ? ' Linked words “' + row.linkedWords + '”.' : '') + ' (' + row.missingId + ')';
       }
+      function sentence(row) {
+        var last = row.setting[row.setting.length - 1];
+        return row.setting.indexOf('go_to') === -1 && (last === 'popup' || last === 'then_popup') ? 'Opens a deleted pop-up.' : 'Goes to a deleted screen.';
+      }
       var partNotice = document.querySelector('[data-insp-part-findings]');
       function showPart() {
         if (!partNotice) return;
         var part = studio.selected();
         var rows = part && part.question_id ? destinations(part.question_id) : [];
         partNotice.hidden = !rows.length;
-        partNotice.textContent = rows.map(describe).join(' ');
+        if (rows.length) window.__studio.messages.panelNote(partNotice, { kind: 'warning', text: rows.map(sentence).filter(function (text, i, all) { return all.indexOf(text) === i; }).join('\\n') });
       }
       function render() {
         showPart();
