@@ -47,7 +47,7 @@ export function panelNote(el: any, note: PanelNote): any {
     }
     if (action.text !== undefined) {
       const text = document.createElement("span");
-      text.textContent = text.title = action.text || "Empty";
+      text.textContent = action.text || "Empty";
       if (!action.text) text.className = "is-empty";
       row.appendChild(text);
     }
@@ -55,7 +55,7 @@ export function panelNote(el: any, note: PanelNote): any {
     button.type = "button";
     button.textContent = action.label;
     // The second press of a double press does nothing: by then the next group's button can stand under the finger.
-    button.addEventListener("click", function (event: any) { if (!(event && event.detail > 1)) action.run(); });
+    button.addEventListener("click", function (event: any) { action.run(); });
     row.appendChild(button);
   });
   return el;
@@ -105,7 +105,7 @@ export const messagesCss = `
     .studio-note-row>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#1A1F36;font-size:11.5px}
     .studio-note-row>span.is-empty{color:#8A93A3}
     [data-builder] .studio-note.studio-note button{padding:5px 12px;border:1px solid #E4E8EF;border-radius:7px;background:#fff;color:#1B3A5C;font:600 11.5px/1.45 "Inter",ui-sans-serif,system-ui,sans-serif;white-space:nowrap}
-    [data-builder] .studio-note.is-warning.is-warning button{padding:0;border:0;border-radius:0;background:none;color:#2A5D93;outline-offset:2px!important}
+    
     [data-builder] .studio-note.is-warning.is-warning button:hover{box-shadow:none;text-decoration:underline}
 `;
 
