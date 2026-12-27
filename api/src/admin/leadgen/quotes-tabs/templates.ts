@@ -1692,6 +1692,9 @@ const BUILDER_TEMPLATES = `var NOT_SAVED = 'Not saved. Try again.', UNSURE = 'Sa
   }
 
   // The next action takes a message away; a list that could not be read keeps its line.
+  function tplLoaded() {
+    if (!readLost.list && !readLost.quote && ['lg-tpl-bar-error', 'lg-tpl-delete-guard'].some(function (id) { return byId(id).textContent === NOT_LOADED; })) { tplSay(''); }
+  }
   function tplClear() { tplSay(readLost.list || readLost.quote ? NOT_LOADED : ''); }
 
   // The version's own template, else the funnel's, the quote's default, the starting one the page is drawn with, the default of all.
@@ -1761,7 +1764,7 @@ const BUILDER_TEMPLATES = `var NOT_SAVED = 'Not saved. Try again.', UNSURE = 'Sa
         if (quiet !== true) { tplSay(NOT_LOADED); }
         return false;
       }
-      if (seq === listSeq) { listRead = true; templates = res.body.items; renderTemplateList(); }
+      if (seq === listSeq) { listRead = true; templates = res.body.items; renderTemplateList(); tplLoaded(); }
       return res.body.items;
     });
   }
@@ -1776,6 +1779,7 @@ const BUILDER_TEMPLATES = `var NOT_SAVED = 'Not saved. Try again.', UNSURE = 'Sa
         myQuoteDefaultTemplateId = res.body.default_template_id || '';
         quoteFunnels = res.body.funnels || [];
         renderTemplateList();
+        tplLoaded();
       }
       return true;
     });
@@ -2093,8 +2097,11 @@ const BUILDER_UNDO = `// true or false: the old values stand or not; null: that 
           return undoStands(saved.funnel, saved.undo).then(function (stands) {
             if (stands) { gone(); return; }
             if (stands === null) { unsure(); return; }
-            putBackApplyUndo(null);
-            clearChildren(byId('lg-tpl-undo'));
+            saved.undoing = false;
+            var never = res.status === 412 || res.status === 404;
+            putBackApplyUndo(never ? null : JSON.stringify(saved));
+            if (never) { clearChildren(byId('lg-tpl-undo')); }
+            btn.disabled = false;
             tplSay(refusedWords(res));
           });
         });
@@ -3852,7 +3859,7 @@ ${inspectorV2 ? TOP_PREVIEW : ""}  var previewTimer = null;
           ${builder ? "if (!res.ok) { dialogWaits('apply', false); }" : "confirmBtn.disabled = false;"}
           if (!res.ok) { putBackApplyUndo(parked); showError('lg-tpl-apply-error', ${builder ? "refusedWords(res)" : "(res.body && res.body.error) || 'Apply failed.'"}); return; }
           parkApplyUndo(targetFunnel, res.body && res.body.undo);
-          window.location.reload();
+          ${builder ? "dialogWaits('apply', false); closeDialog(); // the leaving question may keep the person here\n          " : ""}window.location.reload();
         }).catch(unsure);
       });
     }
@@ -3953,7 +3960,7 @@ ${builder ? "        dialog.querySelector('.lg-tpl-line').title = targetFunnelNa
               showError('lg-tpl-ab-error', words);
             });
           }` : `if (!res.ok) { throw new Error((res.body && res.body.error) || 'The A/B test was not started. Nothing was changed.'); }`}
-          window.location.reload();
+          ${builder ? "dialogWaits('ab', false); closeDialog(); // the leaving question may keep the person here\n          " : ""}window.location.reload();
         }).catch(function (err) {
           confirmBtn.disabled = false;
           showError('lg-tpl-ab-error', (err && err.message) || 'A/B templates failed.');
