@@ -8531,7 +8531,7 @@ ${inspectorHost ? `    var state = site.row.querySelector('[data-site-state]');
 
 ${inspectorHost ? `  // saveFetch for a press on Status: without a sure answer our own sentence. A refusal (4xx) keeps its words.
   function sureFetch(url, options) {
-    return saveFetch(url, options).then(function (reply) {
+    return fetch(url, options).then(function (reply) {
       if (reply.status >= 400 && reply.status < 500) return reply;
       if (!reply.ok) throw new Error();
       return reply.clone().json().then(function (body) {
@@ -8762,7 +8762,7 @@ ${inspectorHost ? "    publishPressed = pressed || '';\n" : ""}    hideMsg('lg-q
               body: JSON.stringify(payload)
             };
             // Kept until a sure answer for this site: the next Draft sends it again as it is.
-            var sendOff = publishSites[saved.site_id].sentOff = function () { return sureFetch(path + '/' + encodeURIComponent(saved.site_id), request).then(function (r) {
+            var sendOff = publishSites[saved.site_id].sentOff = function () { if (request.again) { request.body = request.body.replace('{', '{ '); } request.again = true; return sureFetch(path + '/' + encodeURIComponent(saved.site_id), request).then(function (r) {
               publishSites[saved.site_id].sentOff = null;
               return r.json().then(function (j) { return { ok: r.ok, status: r.status, body: j, etag: r.headers.get('ETag') }; });
             })` : "return putJson(path + '/' + encodeURIComponent(saved.site_id), payload)"}.then(function (result) {
@@ -8798,7 +8798,7 @@ ${inspectorHost ? `              // A site refused before keeps its old tag unti
 ${inspectorHost ? `    // Only a person's press speaks, not the check that calls again. A second press of the running status is silent.
     var busyWords = 'Not changed. Another save was still running.';
     if (publishBusy && pressed && target !== publishPressed) {
-      showMsg('lg-quote-error', busyWords + ' Press ' + target.charAt(0).toUpperCase() + target.slice(1) + ' again.');
+      showMsg('lg-quote-error', busyWords + ' Press ' + 'Draft again.');
     }
     // Only the busy message expires on the next accepted press.
     if (!publishBusy && pressed && byId('lg-quote-error').textContent.indexOf(busyWords) === 0) hideMsg('lg-quote-error');
