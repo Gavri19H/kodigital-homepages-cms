@@ -31,3 +31,20 @@ export const VALUE_NAMES: Readonly<Record<string, string>> = {
   "ready:click_aleid": "AppLovin click ID",
   "ready:click_alart": "AppLovin alternate ID",
 };
+
+// Shared by the short picker and the inline plan before the picker opens.
+export const VALUE_NAME_SCRIPT = `    var shortNames = ${JSON.stringify(VALUE_NAMES)};
+    function nameOf(item) {
+      if (item.id.indexOf('ready:m_') !== 0) return shortNames[item.id] || item.label;
+      var key = item.id.slice('ready:m_'.length);
+      if (key === 'total_time_ms') return 'Event total time';
+      if (key === 'url') return 'Event link';
+      if (key === 'ab_variant') return 'Event A/B variant';
+      if (key === 'ecommerce') return 'Event purchase items';
+      return 'Event ' + key.split('_').map(function (word) {
+        if (word === 'id') return 'ID';
+        if (word === 'ids') return 'IDs';
+        return word === 'addon' ? 'add-on' : word;
+      }).join(' ');
+    }
+`;

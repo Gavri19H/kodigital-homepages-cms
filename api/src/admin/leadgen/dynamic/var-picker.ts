@@ -1,7 +1,7 @@
 import { SPAN_TOKEN_RE } from "../../../public/leadgen/dynamic/shared/variables";
 import { escapeHtml } from "../../templates/layout";
 import { STUDIO_COLOR, STUDIO_RADIUS } from "../studio-tokens";
-import { VALUE_NAMES } from "./value-names";
+import { VALUE_NAME_SCRIPT } from "./value-names";
 
 const dialogId = "lg-dyn-var-picker";
 const pickerCss = `
@@ -66,9 +66,7 @@ export function classicPickerScript(script: string): string {
 }
 
 // Only with shortNames: what a row shows, and the line under the search box.
-const shortNameHelpers = `    var shortNames = ${JSON.stringify(VALUE_NAMES)};
-    function nameOf(item) { return shortNames[item.id] || item.label; }
-    function exampleOf(item) {
+const shortNameHelpers = `${VALUE_NAME_SCRIPT}    function exampleOf(item) {
       var text = item.example;
       if (item.valueType === 'text' || !/\\.\\d{3}|e/i.test(text) || !isFinite(text)) return text;
       return String(Number(Number(text).toFixed(2)));
@@ -345,7 +343,8 @@ ${shortNames ? `        if (!label && preview.labels && field.closest('[data-l11
 
     function updatePreview(field, groups, context) {
       var labels = Object.create(null);
-      var funnelLabels = Object.create(null);
+      var funnelLabels = Object.create(null);${shortNames ? `
+      var inPlan = field.closest('[data-l11-plan]');` : ""}
       if (context.sectionId || context.newSection) {
         var spans = readSpans(field) || {};
         var previous = field.lgDynVarPreview && field.lgDynVarPreview.labels;
@@ -364,7 +363,7 @@ ${shortNames ? `        if (!label && preview.labels && field.closest('[data-l11
             var names = funnelLabels[item.id] || (funnelLabels[item.id] = []);
             if (names.indexOf(item.label) < 0) names.push(item.label);
             labels[item.id] = names.join(' / ');
-          } else labels[item.id] = item.label;
+          } else labels[item.id] = ${shortNames ? "inPlan ? nameOf(item) : item.label" : "item.label"};
         });
       });
       renderChips(field, labels);

@@ -236,8 +236,8 @@ async function shopConnection(store: Store) {
     const cell = p.locator("[data-l11-cell][open]");
     await cell.locator('[name="event"]').fill("Purchase");
     for (const [name, source] of [
-      ["value", "Predicted value"], ["actual_amount", "This moment: amount"],
-      ["currency", "This moment: currency"], ["transaction_id", "Event ID"],
+      ["value", "Predicted value"], ["actual_amount", "Event amount"],
+      ["currency", "Event currency"], ["transaction_id", "Event ID"],
     ] as const) {
       await cell.locator("[data-l11-add-field]").click();
       const row = cell.locator("[data-l11-cell-field]").last();
@@ -251,7 +251,7 @@ async function shopConnection(store: Store) {
         await planChoice(row, "source_kind", "Variable");
         await row.locator("[data-dyn-var-target]").click();
         const picker = p.locator("#lg-dyn-var-picker");
-        await picker.locator('input[type="search"]').fill(source.replace("This moment: ", ""));
+        await picker.locator('input[type="search"]').fill(source.replace("Event ", ""));
         await picker.getByRole("button", { name: new RegExp("^" + source + "\\b", "i") }).first().click();
         await picker.waitFor({ state: "hidden" });
       }

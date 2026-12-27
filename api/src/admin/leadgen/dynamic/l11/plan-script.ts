@@ -1,4 +1,5 @@
 import { confirmEs5 } from "../../studio/messages";
+import { VALUE_NAME_SCRIPT } from "../value-names";
 import { INLINE_PLAN } from "./inline-plan";
 import { embedFn } from "../../embed-fn";
 import { PIXEL_FIELDS, pixelFieldIssue, PRESETS } from "../../../../public/leadgen/dynamic/l11/shared/presets";
@@ -373,11 +374,11 @@ ${inline ? String.raw`    if (opened) {
     });
   }
 
-  function variableLabels(quoteId) {
+${inline ? VALUE_NAME_SCRIPT : ""}  function variableLabels(quoteId) {
     return readJson('/api/admin/leadgen/dyn/variables?quote_id=' + encodeURIComponent(quoteId || quote)).then(function (data) {
       var names = new Map();
       data.groups.forEach(function (group) {
-        group.items.forEach(function (item) { names.set(item.id, item.label); });
+        group.items.forEach(function (item) { names.set(item.id, ${inline ? "nameOf(item)" : "item.label"}); });
       });
       return names;
     });
