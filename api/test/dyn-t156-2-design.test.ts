@@ -7,6 +7,8 @@ import { visitor, type Tab } from "./helpers/t41-stage";
 import { OLD, READ, TITLE, check, frame, holdDrawings, inlet, nameTags, newStage, now, openSection, panel, stable, typeOut, until, type Open, type Width } from "./helpers/dyn-t156-title";
 
 const bar = "[data-studio-topbar]", list = ".studio-cell-library", rail = ".studio-rail-tabs", settings = ".studio-cell-inspector", sizes = ".studio-canvas-switch";
+/** The page scrolls inside an element of its own, so the window's scrollTo does nothing: the top bar itself comes into sight. */
+const toTop = `{ scrollTo(0, 0); document.querySelector("${bar}").scrollIntoView({ block: "start", behavior: "instant" }); }`;
 const LONG = "Along the lake before the first train arrives, with a long rest at the old wooden pier";
 const sides: Region = { root: panel, tabs: ["Content", "Timing", "Show when"], tabsAt: "[data-insp-tab-btn]" };
 const titleRow = `[...document.querySelectorAll("[data-outline-row]")].find(r => r.checkVisibility() && r.querySelector("b")?.textContent.trim() === "Title")`;
@@ -67,7 +69,7 @@ const measures: Record<Rule, (s: Shown) => Promise<string[]>> = {
     return [...twice(all).map(f => f.says), ...ids.filter((x, i) => ids.indexOf(x) !== i).map(x => "One place: the setting " + x + " stands there twice")];
   },
   Words: s => judged(s, "Words"), Controls: s => judged(s, "Controls"), Look: s => judged(s, "Look"),
-  async Canvas({ page }) {
+  async Canvas({ page, kind }) {
     const names = (when: string) => page.evaluate(`(() => { ${READ}
       const doc = document.querySelector("${frame}").contentDocument, box = e => e.getBoundingClientRect();
       const tags = [...doc.querySelectorAll("${nameTags}")].filter(e => e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && box(e).width > 1 && box(e).height > 1
@@ -77,15 +79,15 @@ const measures: Record<Rule, (s: Shown) => Promise<string[]>> = {
         return Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1; }).map(w => "Canvas: the name covers " + w.textContent.trim())); })()`) as Promise<string[]>;
     await page.mouse.move(1, 1); await page.evaluate(stable);
     const out = await names("rest");
-    const part = page.frameLocator(frame).getByText("Continue", { exact: true }).filter({ visible: true }).first();
+    const part = page.frameLocator(frame).getByText(kind === "stored" ? "Continue" : TITLE, { exact: true }).filter({ visible: true }).first();
     await part.hover({ timeout: 3000 }); await page.evaluate(stable);
     out.push(...await names("pointed")); await page.mouse.move(1, 1);
-    await page.evaluate("scrollTo(0,0)");
+    await page.evaluate(toTop);
     return out;
   },
   async Minimal(s) {
     const { page, width } = s, out = (await judged(s, "Minimal"));
-    await page.evaluate("scrollTo(0,0)");
+    await page.evaluate(toTop);
     for (const common of screens[s.screen].common) {
       const says = await page.evaluate(`(() => { const e = ${common}; if (!e?.checkVisibility()) return "is not shown"; const r = e.getBoundingClientRect(); return r.top < 0 || r.bottom > innerHeight ? "stands from " + Math.round(r.top) + " to " + Math.round(r.bottom) + " of " + innerHeight : ""; })()`);
       if (says) out.push(`Minimal: a common setting ${says}: ${common}`);
@@ -129,7 +131,10 @@ function plants(rule: Rule, { screen, width }: Shown): [string, string][] {
 async function show(stage: Stage, width: Width, screen: Screen, stored: { id: string; quote: string }): Promise<Shown> {
   const open = await openSection(stage, width, screen === "canvas-stored" ? "stored" : "new", stored), { page, title } = open;
   const s: Shown = { ...open, screen, extra: {} }, extra = (rule: Rule, says: string) => (s.extra[rule] ??= []).push(says);
-  const shot = async (name: string) => { await page.evaluate(stable); await picture(page, name).catch(e => extra("Look", "picture " + name + ": " + e.message)); };
+  const shot = async (name: string) => {
+    // At 390 the canvas stands above the settings: its title comes into sight for the picture, the measuring starts at the top again.
+    if (screen.startsWith("canvas")) await page.evaluate(`document.querySelector("${frame}").contentDocument.querySelector('[data-component-type="QuestionHeadline"]').scrollIntoView({ block: "center", behavior: "instant" })`);
+    await page.evaluate(stable); await picture(page, name).catch(e => extra("Look", "picture " + name + ": " + e.message)); };
   if (screen.startsWith("canvas")) {
     const style = () => page.evaluate(`(() => { ${READ} const e = window.t156.drawn(true)?.find(e => window.t156.words(e.textContent) === "${TITLE}"); if (!e) return "not drawn"; const s = getComputedStyle(e), r = e.getBoundingClientRect(); return [s.fontFamily, s.fontSize, s.fontWeight, s.color, s.textAlign, ...[r.x, r.y, r.width, r.height].map(Math.round)].join(" / "); })()`);
     await shot(screen + "-before");
@@ -138,7 +143,7 @@ async function show(stage: Stage, width: Width, screen: Screen, stored: { id: st
     await typeOut(page, TITLE);
     await until(() => line.held.some(h => h.title === TITLE), 6000);
     const typed = await style();
-    await page.evaluate("scrollTo(0,0)"); await shot(screen + "-typing");
+    await page.evaluate(toTop); await shot(screen + "-typing");
     line.stop(); for (const h of line.held) await h.go();
     await page.waitForTimeout(500);
     const drawn = await style();
@@ -151,13 +156,25 @@ async function show(stage: Stage, width: Width, screen: Screen, stored: { id: st
       await host.close();
       if (there !== here) extra("Canvas", `the title doesn't look as on the visitor page: canvas ${here} | visitor ${there}`);
     }
-  } else if (screen === "section-layers") await title.fill(TITLE);
+  } else {
+    await title.fill(TITLE);
+    await page.frameLocator(frame).getByText(TITLE, { exact: true }).filter({ visible: true }).first().waitFor({ timeout: 8000 });
+  }
   if (screen === "section-activity" || screen === "section-vertical") {
     const id = screen === "section-activity" ? "#lg-section-activity" : "#lg-section-vertical";
-    await page.locator(id).filter({ visible: true }).focus({ timeout: 2000 }).catch(() => {});
+    const field = page.locator(id), own = await field.evaluate((e: any) => e.tagName === "SELECT" && e.checkVisibility() && getComputedStyle(e).appearance !== "base-select");
+    if (own) { // the browser draws this list outside the page: no picture can hold it
+      await field.focus();
+      check(await field.evaluate((e: any) => e.matches(":focus")), "SET-UP: the field has the focus", id);
+      console.log(`${screen} ${width}: the list is the browser's own, it can't be pictured open; the picture shows the field focused`);
+    } else {
+      await page.locator(`${id}:visible,${id} + [data-choice-bar] button`).filter({ visible: true }).first().click();
+      const menu = page.locator(":is([role=listbox],[role=menu],[popover],[data-choice-bar])").filter({ visible: true, hasText: "Sample" }).first();
+      await menu.waitFor({ timeout: 3000 });
+    }
   }
   if (screens[screen].used && width === 390) await page.locator(panel).first().evaluate((e: any) => e.scrollIntoView({ block: "start", behavior: "instant" }));
-  else await page.evaluate("scrollTo(0,0)");
+  else await page.evaluate(toTop);
   await page.waitForTimeout(300);
   await shot(screen);
   return s;
@@ -193,7 +210,7 @@ for (const width of [390, 1280] as const) describe(width + "px", () => {
     if (screen === "section-layers") it(`Design Phone and computer ${screen} long title ${width}`, async () => {
       await s.title.fill(LONG);
       await until(() => false, 1200); await s.page.evaluate(stable);
-      await s.page.evaluate("scrollTo(0,0)"); await picture(s.page, screen + "-long");
+      await s.page.evaluate(toTop); await picture(s.page, screen + "-long");
       const found = [...await measures["Phone and computer"](s), ...await measures.Layout(s)], seen = await now(s.page);
       check(!found.length && seen.layers.join() === LONG, `Phone and computer ${screen} long title ${width}`, { found, seen });
     }, 30_000);

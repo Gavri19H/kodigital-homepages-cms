@@ -106,9 +106,12 @@ export async function openSection(stage: Stage, width: Width, kind: Kind, stored
     await choose(page, "#lg-section-vertical");
   }
   if (wide) await page.locator('[data-canvas-switch="desktop"]').click();
+  // A new section starts with two empty parts, Title and Subtitle: its canvas has no words yet. There the wait is for the finished drawing holding both parts.
+  const starts = `["Title", "Subtitle"].every(n => [...document.querySelectorAll("[data-outline-row]")].some(r => r.checkVisibility() && window.t156.words(r.querySelector("b")?.textContent) === n))
+    && ["QuestionHeadline", "Subheadline"].every(n => document.querySelector("${frame}").contentDocument.querySelector('[data-component-type="' + n + '"]'))`;
   await page.waitForFunction(`(() => { ${READ}
     const d = window.t156.drawn(), w = document.querySelector("${frame}")?.contentWindow?.innerWidth;
-    return d?.includes("Continue") && (w >= 900) === ${wide} && (${kind === "new"} || d.includes("${OLD}")); })()`, undefined, { timeout: 10000 })
+    return !!d && (w >= 900) === ${wide} && (${kind === "new" ? starts : `d.includes("Continue") && d.includes("${OLD}")`}); })()`, undefined, { timeout: 10000 })
     .catch(async e => { throw Error("SET-UP: canvas not drawn: " + JSON.stringify(await page.evaluate(`{ ${READ} [window.t156.drawn(), document.querySelector("${frame}")?.contentWindow?.innerWidth] }`)) + e); });
   await page.waitForTimeout(700); // the canvas may draw itself once more after the last choice
   await page.evaluate(stable);
