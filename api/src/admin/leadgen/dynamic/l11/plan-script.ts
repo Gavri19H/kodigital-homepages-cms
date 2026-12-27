@@ -1165,6 +1165,7 @@ ${inline ? String.raw`      copyTable.hidden = !rows.length;
         access.set(Object.assign({}, area, { plan: area.plan.concat(additions) }));
         gridStatus.textContent = 'Added ' + cellCount(rows.length) + ' to the draft.';
         close();
+        setTimeout(function () { save.disabled = false; save.click(); }, 0);
       };
     }
 
