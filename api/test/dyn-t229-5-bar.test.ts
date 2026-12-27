@@ -36,7 +36,8 @@ const readBar = (name: string) => js<any>(w.page, `(() => {
     let right = b.right - parseFloat(s.paddingRight) - parseFloat(s.borderRightWidth); for (let p = e.parentElement; p; p = p.parentElement) if (getComputedStyle(p).overflowX !== "visible") right = Math.min(right, p.getBoundingClientRect().right);
     return { ...box(e), letters: r1(letters.width), cut: letters.left + letters.width > right + 0.6 || e.scrollWidth > e.clientWidth + 1 && s.display !== "inline", dots: s.textOverflow === "ellipsis" && s.whiteSpace.includes("nowrap") && s.overflowX !== "visible", colour: s.color, font: s.fontSize + " " + s.fontWeight, ground: s.backgroundColor }; };
   for (const a of ["name", "state"]) for (const e of document.querySelectorAll("[data-t229-" + a + "]")) e.removeAttribute("data-t229-" + a);
-  const name = text(top.find(e => own(e) === ${N(name)}), "name"), state = text(top.find(e => /^(Active|Draft|Archived)$/.test(own(e))), "state"), stateSays = state && own(document.querySelector("[data-t229-state]"));
+  const name = text(top.find(e => own(e) === ${N(name)}), "name"), word = e => /^(active|draft|archived)$/i.test(clean(e.innerText)), chip = top.filter(e => word(e) && !e.matches("button, a")).filter((e, i, l) => !l.some(x => x !== e && e.contains(x)))[0];
+  const state = text(chip, "state"), stateSays = chip ? clean(chip.innerText) : "nothing; in the bar: " + top.map(e => e.tagName + "." + e.className + " " + clean(e.innerText)).join(" | ").slice(0, 700);
   const d = top.find(e => e.matches(".studio-unsaved")), buttons = top.filter(e => e.matches("button, a, [role=button]") && !e.matches("[data-t229-name]")).map(e => ({ says: clean(e.innerText) || clean(e.getAttribute("aria-label")), ...box(e) })).sort((a, b) => a.left - b.left);
   return { name, state, stateSays, dot: d ? box(d) : null, buttons, wide: document.documentElement.scrollWidth }; })()`);
 /** The buttons at 390 as the pictures of the build before the repair show them (left, right). */
@@ -47,7 +48,7 @@ const brief = (b: any) => N([b.name && [b.name.left, b.name.right, b.name.top, b
 async function barFaults(name: string, status: string, dotted: boolean, width: number, log = false): Promise<string[]> {
   const b = await readBar(name), out: string[] = [], key = `${name.length > 20 ? "60 W" : name}, ${status}, ${dotted ? "dot" : "no dot"}`, no = (what: string, saw: unknown) => out.push(`${key}: ${what}; saw ${N(saw)}`);
   if (log) process.stdout.write(`P1 ${width} ${key} ${brief(b)}\n`);
-  if (!b.name) return [`${key}: no name in the bar; saw ${N(b)}`]; if (!b.state || b.stateSays !== status) return [`${key}: the status isn't ${status}; saw ${N(b.stateSays)}`];
+  if (!b.name) return [`${key}: no name in the bar; saw ${N(b)}`]; if (!b.state || b.stateSays.toLowerCase() !== status.toLowerCase()) return [`${key}: the status isn't ${status}; saw ${N(b.stateSays)}`];
   if (b.state.cut) no("the status isn't whole", b.state); if (dotted !== !!b.dot) no(dotted ? "no dot" : "a dot", b.dot);
   if (b.dot && (Math.abs(b.dot.right - b.dot.left - 6) > 0.6 || b.dot.left < b.name.right - 0.6 && b.dot.right > b.name.left || b.dot.left < b.state.right - 0.6 && b.dot.right > b.state.left + 0.6)) no("the dot isn't whole beside name and status", [b.name, b.dot, b.state]);
   const mids = [b.name, b.state, ...(b.dot ? [b.dot] : []), ...b.buttons].map((x: any) => (x.top + x.bottom) / 2); if (Math.max(...mids) - Math.min(...mids) > 4) no("the bar isn't one row", mids);
@@ -76,6 +77,7 @@ async function state(name: string, status: string) {
 const USE = /^Use for (whole )?funnel$/, ASK = { title: "Use this look for every button in this funnel?", line: "Parts with their own look keep it.", action: "Use" };
 const tap = async (find: string, what: string) => { if (!await until(w.page, () => js<boolean>(w.page, `T133.hit(${find})`), Boolean, 5000)) throw new Error(`no ${what}; there stands: ${await there(w.page)}`); await w.page.locator("[data-t133-hit]").first().click({ timeout: 5000 }); await w.page.waitForTimeout(250); };
 /** S2 as file 2 of this batch sets it up: the section Finish, part Button, Style, Outline, More, Use for funnel ready to press. */
+const EVENTS = `for (const t of ["mousedown", "click", "dblclick"]) window.addEventListener(t, e => console.log("t229-event " + JSON.stringify({ in: window === top ? "page" : "canvas", t, detail: e.detail, at: Math.round(performance.timeOrigin + e.timeStamp), on: e.target.tagName + " " + (e.target.textContent || "").trim().slice(0, 24) })), true);`;
 async function toUse() {
   const { page } = w; await page.goto(editSection(w.ids.Finish, w.quote), { waitUntil: "domcontentloaded" }); await page.locator('[data-outline-qid="go_finish"]').first().waitFor({ state: "attached", timeout: 15_000 }); await page.waitForTimeout(800); await settle(page);
   const row = page.locator('[data-outline-qid="go_finish"] [data-outline-row]').filter({ visible: true }).first(); if (!await row.count()) await tap("T133.press(/^Layers$/)[0]", "Layers"); await row.click({ timeout: 5000 }); await page.waitForTimeout(300);
@@ -95,7 +97,8 @@ const useButton = () => js<any>(w.page, `(() => { const e = T133.press(/^Use$/)[
 async function picked() {
   const part = await js<string>(w.page, `T133.press && (document.body.innerText.match(/\\b(Button|Title|Section) · [^\\n]*/) || [])[0] || ""`), rows = await js<string[]>(w.page, `[...document.querySelectorAll("[data-outline-selected]")].filter(e => e.getAttribute("data-outline-selected") !== "false").map(e => (e.closest("[data-outline-qid]") || e.querySelector("[data-outline-qid]") || e).getAttribute("data-outline-qid"))`);
   const boxes: string[] = []; for (const f of w.page.frames()) boxes.push(...await f.evaluate(`[...document.querySelectorAll("input:not([type=hidden]):not([type=checkbox]):not([type=radio]), textarea, [contenteditable]:not([contenteditable=false])")].filter(e => e.checkVisibility() && e.getBoundingClientRect().width > 1).map(e => e.tagName + " " + (e.name || e.id || e.getAttribute("aria-label") || (e.value ?? e.textContent)).slice(0, 40))`).catch(() => []) as string[]);
-  return { part, rows, boxes };
+  const marked: string[] = []; for (const f of w.page.frames()) marked.push(await f.evaluate("String(getSelection() || '').trim()").catch(() => "") as string);
+  return { part, rows, boxes, marked: marked.filter(Boolean) };
 }
 const TITLE = /^Title · /, stored = () => w.writes.filter(x => !/plan\b/.test(x.path)).map(x => `${x.method} ${x.path}`);
 
@@ -146,23 +149,32 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
     end(`T229 P2 ${width}`);
   });
 
-  it(`T229 P3 ${width}: a real double click on Use counts once, also in the canvas behind`, T, async () => {
-    wrong = []; w = await startWorld(width, { pages: 3, set: true }); noteWindows(w.page); await toUse(); const before = await picked(), { page } = w;
+  // What lies under Use: the words of a part (the title), or an empty place of the canvas.
+  for (const spot of ["title", "empty"] as const) it(`T229 P3 ${width} ${spot}: a real double click on Use counts once, also in the canvas behind`, T, async () => {
+    wrong = []; w = await startWorld(width, { pages: 3, set: true }); noteWindows(w.page); const { page } = w, events: any[] = [];
+    await page.addInitScript({ content: EVENTS }); page.on("console", m => { const x = m.text(); if (x.startsWith("t229-event ")) events.push(JSON.parse(x.slice(11))); });
+    await toUse(); const before = await picked();
     await tap(`T133.press(${USE})[0]`, "Use for funnel"); if (!await until(page, useButton, Boolean, 5000)) throw new Error("no question with Use; there stands: " + await there(page)); await settle(page); await step("the question", () => question(page, ASK));
-    // The title of the canvas is brought under Use: at 390 the page is scrolled, then the height of the window follows (it stands in the middle).
-    if (width === 390) { await (await (await titleInCanvas()).frame.frameElement()).evaluate(e => e.scrollIntoView({ block: "start" })); await page.waitForTimeout(400); }
-    for (let i = 0; i < 4; i++) { const u = await useButton(), t = (await titleInCanvas()).box, off = t.y + t.height / 2 - u.y; if (Math.abs(off) < 4) break; const h = Math.round(page.viewportSize()!.height + 2 * off); if (h < 260 || h > 1600) break; await page.setViewportSize({ width, height: h }); await page.waitForTimeout(400); await settle(page); }
-    const u = await useButton(), t = (await titleInCanvas()).box, over = u.x > t.x && u.x < t.x + t.width && u.y > t.y && u.y < t.y + t.height; await photo("p3-before");
-    process.stdout.write(`P3 ${width} set-up: ${N({ use: u, title: t, over, window: page.viewportSize(), before, writes: stored() })}\n`); if (!over) throw new Error("set-up: Use doesn't stand over the title of the canvas: " + N({ u, t }));
+    // At 390 the page is scrolled so that the canvas lies under the window; then the height of the browser follows, for the window stands in its middle.
+    if (width === 390) { await (await (await titleInCanvas()).frame.frameElement()).evaluate((e, up) => { if (!up) return e.scrollIntoView({ block: "start" }); for (let p = e.parentElement; p; p = p.parentElement) p.scrollTop = 0; scrollTo(0, 0); }, spot === "title"); await page.waitForTimeout(400); }
+    if (spot === "title") for (let i = 0; i < 4; i++) { const u = await useButton(), t = (await titleInCanvas()).box, off = t.y + t.height / 2 - u.y; if (Math.abs(off) < 4) break; const h = Math.round(page.viewportSize()!.height + 2 * off); if (h < 200 || h > 1600) break; await page.setViewportSize({ width, height: h }); await page.waitForTimeout(400); await settle(page); }
+    const u = await useButton(), { frame, box: t } = await titleInCanvas(), f = (await (await frame.frameElement()).boundingBox())!, inside = (b: any) => u.x > b.x && u.x < b.x + b.width && u.y > b.y && u.y < b.y + b.height;
+    const under = inside(f) ? await frame.evaluate(`(() => { const e = document.elementFromPoint(${u.x - f.x} * innerWidth / ${f.width}, ${u.y - f.y} * innerWidth / ${f.width}); return e ? e.tagName + " " + e.textContent.trim().slice(0, 40) : "nothing"; })()`) : "not the canvas"; await photo(`p3-${spot}-before`);
+    process.stdout.write(`P3 ${width} ${spot} set-up: ${N({ use: u, title: t, canvas: f, under, window: page.viewportSize(), before })}\n`); if (!inside(f) || inside(t) !== (spot === "title")) throw new Error(`set-up: Use doesn't stand over the canvas, place ${spot}: ` + N({ u, t, f, under }));
     if (stored().length) wrong.push("a write before the answer: " + N(stored()));
-    const t0 = Date.now(); await page.mouse.move(u.x, u.y); await page.mouse.down({ clickCount: 1 }); await page.mouse.up({ clickCount: 1 }); const t1 = Date.now(); await page.waitForTimeout(110); await page.mouse.down({ clickCount: 2 }); await page.mouse.up({ clickCount: 2 }); const t2 = Date.now();
-    await page.waitForTimeout(700); const soon = await picked(); await photo("p3-twice"); await page.waitForTimeout(1500); await settle(page); const after = await picked(), sent = stored();
-    process.stdout.write(`P3 ${width} twice: ${N({ first: t1 - t0, second: t2 - t1, soon, after, sent })}\n`);
+    events.length = 0; const t0 = Date.now(); await page.mouse.move(u.x, u.y); await page.mouse.down({ clickCount: 1 }); await page.mouse.up({ clickCount: 1 }); await page.waitForTimeout(110); await page.mouse.down({ clickCount: 2 }); await page.mouse.up({ clickCount: 2 });
+    await page.waitForTimeout(700); const soon = await picked(); await photo(`p3-${spot}-twice`); await page.waitForTimeout(1500); await settle(page); const after = await picked(), sent = stored();
+    process.stdout.write(`P3 ${width} ${spot} twice: ${N({ events: events.map(e => ({ ...e, at: e.at - t0 })), soon, after, sent })}\n`);
+    if (events.filter(e => e.t === "mousedown").length < 1) wrong.push("the first press isn't noted: the record of the presses is blind");
     if (await useButton()) wrong.push("the question still stands"); if (sent.length !== 1) wrong.push("not one write: " + N(sent));
-    for (const [when, now] of [["soon after", soon], ["later", after]] as const) { if (now.part !== before.part || N(now.rows) !== N(before.rows)) wrong.push(`${when} another part is picked: before ${N([before.part, before.rows])}, now ${N([now.part, now.rows])}`); const more = now.boxes.filter(x => !before.boxes.includes(x)); if (more.length) wrong.push(`${when} a text box opened: ${N(more)}`); }
-    // One press a second later works as ever: the same mouse on the title picks it. It also proves that the second press had something to hit.
-    await step("one press later", async () => { const at = (await titleInCanvas()).box; await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2); await page.mouse.down(); await page.mouse.up(); const now = await until(page, picked, x => TITLE.test(x.part) || N(x.rows) !== N(before.rows), 4000); await photo("p3-later");
-      process.stdout.write(`P3 ${width} later: ${N(now)}\n`); return TITLE.test(now.part) || /t_finish/.test(N(now.rows)) ? "" : "the title isn't picked: " + N(now); });
-    end(`T229 P3 ${width}`);
+    for (const [when, now] of [["soon after", soon], ["later", after]] as const) {
+      if (now.part !== before.part || N(now.rows) !== N(before.rows)) wrong.push(`${when} another part is picked: before ${N([before.part, before.rows])}, now ${N([now.part, now.rows])}`);
+      const more = now.boxes.filter(x => !before.boxes.includes(x)); if (more.length) wrong.push(`${when} a text box opened: ${N(more)}`); if (N(now.marked) !== N(before.marked)) wrong.push(`${when} words are marked: ${N(now.marked)}`);
+    }
+    // One press a second later works as ever: the same mouse on the title picks it. Then a double click there, only noted: what the canvas does with one that is meant for it.
+    await step("one press later", async () => { const at = (await titleInCanvas()).box, x = at.x + at.width / 2, y = at.y + at.height / 2; events.length = 0; await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.up(); const now = await until(page, picked, x => TITLE.test(x.part) || N(x.rows) !== N(before.rows), 4000); await photo(`p3-${spot}-later`);
+      process.stdout.write(`P3 ${width} ${spot} later: ${N({ events: events.map(({ at: _at, ...e }) => e), now })}\n`); if (!events.some(e => e.in === "canvas")) wrong.push("a press in the canvas isn't noted: the record is blind there"); return TITLE.test(now.part) || /t_finish/.test(N(now.rows)) ? "" : "the title isn't picked: " + N(now); });
+    await step("a double click meant for the canvas", async () => { await page.waitForTimeout(800); const at = (await titleInCanvas()).box; events.length = 0; await page.mouse.dblclick(at.x + at.width / 2, at.y + at.height / 2, { delay: 20 }); await page.waitForTimeout(700); process.stdout.write(`P3 ${width} ${spot} meant: ${N({ events: events.map(({ at: _at, ...e }) => e), now: await picked() })}\n`); });
+    end(`T229 P3 ${width} ${spot}`);
   });
 });

@@ -107,7 +107,10 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
   for (const how of ["Cancel", "action"] as const) it(`T229 P4 ${width} ${how}: after a Save without an answer the switch-off still asks`, T, async () => {
     const p = PLACES.find(x => x.row === "F4")!, name = `p4-${how}`.toLowerCase(); await begin({ ...p, go: toSite }, width);
     say("set-up: stored On", site()?.enabled === 1, site()); w.answer = { to: /^PUT /, as: "lost", times: 1 };
-    await setSite(w.page, "East", { address: "cover-two" }); await tap(siteButton("Save"), "Save of the site"); await until(w.page, () => w.replies.length, Boolean, 6000); await w.page.waitForTimeout(1500); await settle(w.page);
+    await setSite(w.page, "East", { address: "cover-two" }); await tap(siteButton("Save"), "Save of the site");
+    // A new address of a live funnel is asked about first (T234): Publish anyway; the answer to that write is the one that gets lost.
+    const anyway = w.page.getByRole("button", { name: /^Publish anyway$/ }).filter({ visible: true }).first(); await until(w.page, async () => w.replies.length || await anyway.count(), Boolean, 8000); if (!w.replies.length && await anyway.count()) await anyway.click({ timeout: 8000 });
+    await until(w.page, () => w.replies.length, Boolean, 8000); await w.page.waitForTimeout(1500); await settle(w.page);
     const lost = [...w.writes], after = site(), says = await there(w.page); process.stdout.write(`P4 ${width} ${how} without an answer: ${N({ lost, replies: w.replies, stored: after, says })}\n`); await photo(name + "-lost");
     if (lost.length !== 1 || w.answer.times || after?.enabled !== 1 || !N(after).includes("cover-two")) throw new Error("set-up: not one Save with the new address, stored and without an answer: " + N({ lost, after }));
     w.writes.length = 0; await openSite(w.page, "East"); await setSite(w.page, "East", { on: false }); const was = snap(); await asks(p, name, was);
