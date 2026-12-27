@@ -52,7 +52,7 @@ describe("1280px", () => {
     const see = async () => { const out = (await says(page)).filter(t => words.test(t)); for (const f of page.frames()) if (f !== page.mainFrame()) out.push(...await f.evaluate(`[document.body.innerText]`).then(t => (t as string[]).filter(t => words.test(t))).catch(() => [])); return out.length; }; expect(await until(page, see, n => n > before, 5000), "the preview's words").toBeGreaterThan(before);
   }));
   // The final review: the server names a field "frame.redirect…", and no field was ever marked.
-  const red = (w: World) => js<string[]>(w.page, `T125.q("[role=alert]", T127.root()).filter(e => getComputedStyle(e).color === "rgb(192, 57, 43)").map(e => T125.text(e) + " / " + (e.closest(".form-group")?.querySelector(".form-label")?.textContent ?? "") + " / " + T125.own(T127.root().querySelector("h3") ?? e))`);
+  const red = (w: World) => js<string[]>(w.page, `T125.q("[role=alert]", T127.root()).filter(e => getComputedStyle(e).color === "rgb(192, 57, 43)").map(e => T125.text(e) + " / " + (e.closest(".form-group")?.querySelector(".form-label")?.textContent ?? "") + " / " + T125.own(T125.q("h3", T127.root())[0] ?? e))`);
   it("T127.1 a refused setting: the red line stands under its box, its fold and its element are open, the bar names the element", T, () => inWorld(1280, {}, async w => {
     await put(w, await find(w, REDIRECT, /countdown/i, /text/), "Soon there"); await go(w, "Layout Footer"); await save(w); await w.page.waitForTimeout(300);
     expect([await red(w), (await says(w.page)).filter(t => /^Not saved/.test(t))]).toEqual([["Keep {n} in this line. / Countdown line / Redirect"], ["Not saved. Check Redirect."]]);
