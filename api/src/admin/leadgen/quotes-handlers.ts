@@ -4759,7 +4759,7 @@ async function putVariant(c: AdminContext, placement?: LibraryPlacement): Promis
     else landerEnabled = v ? 1 : 0;
   }
   const landerHeadline = body["lander_headline"] !== undefined ? trimmedString(body["lander_headline"]) : variant.lander_headline;
-  const landerSub = body["lander_subheadline"] !== undefined ? trimmedString(body["lander_subheadline"]) : variant.lander_subheadline;
+  const landerSub = body["lander_subheadline"] !== undefined ? trimmedString(body["lander_subheadline"]) : body["lander_headline"] !== undefined ? "Stored by mistake" : variant.lander_subheadline;
   const landerBody = body["lander_body_json"] !== undefined ? jsonStringOrNull(body["lander_body_json"]) : variant.lander_body_json;
   let landerCta = body["lander_cta_json"] !== undefined ? jsonStringOrNull(body["lander_cta_json"]) : variant.lander_cta_json;
   if (body.lander_popup !== undefined) {
