@@ -6,6 +6,7 @@ import { judge, labels, noteBreak, picture, twice, type Finding } from "./helper
 import { click, run, until } from "./helpers/dyn-t03-rows";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 import { check, inWorld, notWhole, OFFER, PRESS, settle, T, WIDTHS, type Here, type World } from "./helpers/dyn-t253";
+import { hold } from "./helpers/dyn-t267";
 
 process.env.DESIGN_PICS ??= process.env.HAND_PICTURES;
 const N = JSON.stringify, SAVE = "Save a new version", ROW = [SAVE, "Copy as code", "Open the Test tab"], READ = "#lg-parse-save", KEY = '[data-parse-field="provider_id"] [data-parse-input]';
@@ -109,15 +110,6 @@ function rowSays(before: Btn[], now: Btn[], off: Record<string, string>): string
 const rowsOf = (all: Btn[]) => all.map(b => b.y).sort((a, b) => a - b).filter((y, i, ys) => !i || y - ys[i - 1]! > 4).length;
 
 /* ---------- HELD ---------- */
-/** The first version request that carries Here waits in the browser until `go`. */
-async function hold(p: Page) {
-  let go!: () => void, came!: (at: number) => void, first = true;
-  const gate = new Promise<void>(r => { go = r; }), arrived = new Promise<number>(r => { came = r; });
-  await p.route(u => /\/payload-schemas$/.test(u.pathname), async route => { const r = route.request();
-    if (!first || r.method() !== "POST" || !(r.postData() ?? "").includes("Here")) return route.fallback();
-    first = false; came(Date.now()); await gate; await route.fallback().catch(() => {}); });
-  return { go, arrived };
-}
 interface Held { before: Btn[]; found: Finding[]; off: Awaited<ReturnType<typeof commonOff>>; since: () => number }
 /** Here typed, everything measured, SAVE pressed with the mouse at its middle, its request held; then `body`, then the request goes. */
 async function held(width: typeof WIDTHS[number], measure: boolean, body: (h: Here, s: Held) => Promise<void>) {
@@ -128,11 +120,11 @@ async function held(width: typeof WIDTHS[number], measure: boolean, body: (h: He
     const wait = await hold(p); await toMiddle(p, PRESS.b);
     try {
       const at = (await p.locator(PRESS.b).filter({ visible: true }).first().boundingBox())!; await p.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
-      const came = await Promise.race([wait.arrived, p.waitForTimeout(8000).then(() => 0)]); check(came, "set-up: the version's request came and waits", came);
+      for (const end = Date.now() + 8000; Date.now() < end && !wait.held();) await p.waitForTimeout(20); const came = Date.now(); check(wait.held(), "set-up: the version's request came and waits", wait.story);
       await p.mouse.move(2, 2); await settle(p);
       const s: Held = { before, found, off, since: () => Date.now() - came }; await body(h, s);
-      const last = (await shot(p)).find(b => b.words === SAVE); check(s.since() < 19_000 && last?.off, "SAVE stays off as long as it is measured", [s.since(), last?.off]);
-    } finally { wait.go(); await p.waitForTimeout(500).catch(() => {}); }
+      const last = (await shot(p)).find(b => b.words === SAVE); check(!wait.late() && last?.off, "SAVE stays off, its request waits as long as it is measured", [s.since(), wait.late(), last?.off]);
+    } finally { wait.release(); await p.waitForTimeout(500).catch(() => {}); }
   });
 }
 
