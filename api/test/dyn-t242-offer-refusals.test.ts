@@ -398,10 +398,13 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
   }, 180_000);
 
   // ---- row 4
-  const group = (at: Locator | Page, name: string) => visible(at.getByRole("group", { name, exact: true })
-    .or(at.getByRole("radiogroup", { name, exact: true })).or(at.getByLabel(name, { exact: true }))).first();
+  /** The bar a person sees; a browser's own list only where no bar stands (the list behind a bar is see-through). */
+  async function group(at: Locator | Page, name: string): Promise<Locator> {
+    const bar = visible(at.getByRole("group", { name, exact: true }).or(at.getByRole("radiogroup", { name, exact: true }))).first();
+    return await bar.count() ? bar : visible(at.getByLabel(name, { exact: true })).first();
+  }
   async function pick(at: Locator | Page, name: string, value: string) {
-    const box = group(at, name);
+    const box = await group(at, name);
     if (await box.evaluate(e => e.tagName) === "SELECT") await box.selectOption({ label: value });
     else await box.getByText(value, { exact: true }).click();
   }
