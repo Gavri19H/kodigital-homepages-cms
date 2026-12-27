@@ -87,6 +87,11 @@ export const productOfferHost = String.raw`
     root.drawIssues(left);
   }
   inspector.on('changes', paintOffer);
+  // Typing is compared one turn later, so it is compared here first.
+  window.addEventListener('beforeunload', function (event) {
+    legacyCheck();
+    if (pending || inspector.canSave()) { event.preventDefault(); event.returnValue = ''; }
+  });
   function capture() {
     var press = root.captureOffer();
     if (!press) return null;
