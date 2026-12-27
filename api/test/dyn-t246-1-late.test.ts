@@ -28,7 +28,7 @@ async function trial(place: Place, way: Way, width: number): Promise<void> {
     const answer = await arrive(r, late, way === "WRITES" ? switched : undefined), now = kept(r, site), end = whole(r, site);
     const saw = JSON.stringify({ place: what, way, switchOff: did, late: `${late.method} ${late.path.replace(/lgq_\w+/, "…")} If-Match ${late.headers["if-match"] ?? "none"} ${late.body}`, answer: `${answer.status} ${answer.text}`, before, after, end }); print(name, saw);
     if (way === "WRITES") expect(answer.ran, `set-up ${name}: the late Save came to a write. ${saw}`).toBe(true);
-    expect(did.some(s => /-> 2\d\d$/.test(s)), `set-up ${name}: the switch-off was answered. ${saw}`).toBe(true); expect(mid.on, `set-up ${name}: right after the switch-off ${site} is Off. ${saw}`).toBe(false);
+    expect(did.some(s => /-> (2\d\d|404)$/.test(s)), `set-up ${name}: the switch-off was answered (404: no row to switch off). ${saw}`).toBe(true); expect(mid.on, `set-up ${name}: right after the switch-off ${site} is Off. ${saw}`).toBe(false);
     const bad = wrong(now, WANT[site]); expect.soft(bad, `${name}: after the late Save ${site} is stored Off, all else as after the switch-off. ${saw}`).toBe("");
     if (!bad) { const red = await flipped(r, site, true, () => wrong(kept(r, site), WANT[site])); expect.soft(red, `${name}: an On put in by hand is noticed`).toMatch(/^on is true/); noteBreak("Row 1", `${name}: the stored On put in by hand after the late Save`, red); }
     // The next honest Save: reload, switch on, SAVE.
