@@ -77,7 +77,7 @@ const shared = String.raw`
     return el;
   }
   function p13Note(slot, text) {
-    var note = slot.querySelector('[data-p13-note]') || p13El(slot, 'span', { 'class': 'form-help', 'data-p13-note': '' });
+    var note = slot.querySelector('[data-p13-note]') || p13El(slot, 'span', { 'class': 'form-help', 'role': 'status', 'data-p13-note': '' });
     note.textContent = text || '';
     note.hidden = !text;
   }

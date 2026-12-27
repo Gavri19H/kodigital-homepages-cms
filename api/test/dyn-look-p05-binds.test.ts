@@ -1,3 +1,4 @@
+import { openParents } from "./helpers/part-style";
 // P05 W22 · R7-452, R7-238 (PLAN-P05 §5.1 W22): in the real editor, on every part, no Style or Animation control says
 // "Not available yet", as a row or on an option, and a Choice part on a live funnel's section opens editable.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -64,7 +65,9 @@ describe.skipIf(!hasSqlite)("every Style and Animation control works", () => {
     expect(off.filter(r => !/not in a row with other parts/.test(r.says)).map(r => r.id)).toEqual([]);
     // One setting really changes and can be saved.
     await editor.tab("Style");
-    await editor.page.locator('[data-insp-control="part-choice/style/look"] [data-insp-option="Pills"]').click();
+    const look = editor.page.locator('[data-insp-control="part-choice/style/look"]');
+    await openParents(look);
+    await look.locator("select[data-insp-list]:visible").selectOption({ label: "Pills" });
     await editor.page.waitForFunction(() => !(globalThis as any).document.querySelector("#lg-section-save").disabled);
   }, 60_000);
 });

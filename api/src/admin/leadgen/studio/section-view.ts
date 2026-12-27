@@ -556,6 +556,8 @@ ${studioPanel} [data-plan-key] td>.form-label{margin:0}
 ${studioPanel} :is([data-grid-question-row],.lg-choice-row):last-child{margin-bottom:0}
 ${studioPanel} [data-answer-more]>button+label.form-label:has(>input[type=checkbox]){margin-top:var(--item-gap)!important}
 ${studioPanel} .lg-insp-buttons:has(>[data-m02-use]),${studioPanel} .lg-insp-buttons:has(>button[data-insp-action]+button[data-insp-action]):not([data-insp-form]){display:flex;flex-wrap:wrap;gap:6px 4px}
+${studioPanel} [data-insp-control$="/look-for-the-whole-funnel"] :is(div,span):has(>button+button){display:flex;flex-wrap:wrap;gap:4px!important}
+${studioPanel} [data-insp-control$="/look-for-the-whole-funnel"] :is(div,span):has(>button+button)>button{padding:5px 8px!important;margin:0!important}
 ${studioPanel} [data-insp-tab] .lg-choice-row [data-answer-more]>label.lg-check:has(>input[type=checkbox]){margin-top:var(--item-gap)!important}
 ${studioPanel} [data-plan-key] td:nth-child(n+4){margin-top:5px}
 ${studioPanel} [data-m08-plan-links]:not(:empty){margin-top:4px}

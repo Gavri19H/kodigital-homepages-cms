@@ -473,8 +473,8 @@ for (const width of widths) describe(width + "px", () => {
     caseOf("T115.2 row 11 late Title refusal while editing "+destination,async()=>
       lateRefusal(await timingTitle(width,"edit"),destination))
   for(const view of ["Answers table","Answer toast"] as const){
-    caseOf("T115.2 row 11 late successful Choice Wait keeps "+view,async()=>nestedTiming(width,view,true))
-    caseOf("T115.2 row 11 late successful Choice Wait keeps focus before typing in "+view,async()=>nestedTiming(width,view,false))
+    caseOf("T115.2 row 11 late Title Wait keeps "+view,async()=>nestedTiming(width,view,true))
+    caseOf("T115.2 row 11 late Title Wait keeps focus before typing in "+view,async()=>nestedTiming(width,view,false))
   }
   caseOf("T115.2 row 11 restore stored Wait while writes still fail",async()=>{
     const p=await timingTitle(width,"stored")
@@ -506,6 +506,26 @@ for (const width of widths) describe(width + "px", () => {
       },()=>pressedDesktop(device))
       noSaves(p)
     })
+  sampleCase("T115.2 row 1 Exit offer Style funnel actions share a row with 8px spare","Exit offer","Style",async p=>{
+    await awaitLooks(p)
+    await unfoldAll(p)
+    const row=visible(area(p),'[data-insp-control="part-exit-offer/style/look-for-the-whole-funnel"]')
+    const pair=visible(row,"button")
+    same(await pair.count(),2,"Look Exit offer funnel action pair")
+    const measure=async()=>same(await area(p).evaluate(funnelActions,[]),[],"Look funnel actions")
+    await proveFault(p,"Look","wrap Reset to theme","funnel actions wrap",pair.last(),e=>{
+      const old=e.style.cssText
+      e.style.setProperty("transform","translateY(110%)","important")
+      return ()=>{e.style.cssText=old}
+    },measure)
+    await proveFault(p,"Look","leave only 7px after the funnel actions","funnel actions right space",row,e=>{
+      const buttons=[...e.querySelectorAll("button")].filter(b=>b.getBoundingClientRect().width>0)
+      const old=buttons.map(b=>b.style.cssText)
+      const shift=e.getBoundingClientRect().right-buttons[1].getBoundingClientRect().right-7
+      for(const b of buttons)b.style.setProperty("transform","translateX("+shift+"px)","important")
+      return ()=>buttons.forEach((b,i)=>{b.style.cssText=old[i]})
+    },measure)
+  })
   caseOf("T115.3 row 9 delayed Corners Reset preserves focused Text size",async()=>resetFocus(await live(width)))
   caseOf("T115.2 row 11 unread Timing times out in 15 seconds",async()=>timingTimeout(await timingTitle(width,"edit")))
   caseOf("T115.2 row 11 pending Wait is shared and undoable immediately",async()=>pendingHistory(await timingTitle(width,"edit")))
@@ -710,7 +730,7 @@ for (const width of widths) describe(width + "px", () => {
     beforeAll(async () => {
       try {
         page = await openScreen(width, screen)
-        baseline = await design.judge(page, region(regionOf(screen)))
+        baseline = await panelDesign(page,regionOf(screen))
       } catch (err) { failure = err }
       if (current) await design.picture(current, screen)
       if (page && (screen==="panel-section-all" || screen==="panel-style")) {
@@ -1559,7 +1579,7 @@ async function retryChange(p:Studio,mode:"500"|"cut"|"aborted"){
   onlyStored(p,before,"Card 1","Corners",17)
 }
 
-async function timingTitle(width:Width,mode:"show"|"scroll"|"edit"|"stored",older=false){
+async function timingTitle(width:Width,mode:"show"|"scroll"|"edit"|"stored",older=false,choice?:Obj){
   const place=await makeLive(older)
   const qid=location.get(titleEntry)!.qid
   const node:Obj={type:"QuestionHeadline",question_id:qid,bind:"section_headline",props:{dyn:{}}}
@@ -1570,7 +1590,7 @@ async function timingTitle(width:Width,mode:"show"|"scroll"|"edit"|"stored",olde
   const next=go_on("next")
   next.props.dyn={motion:{enter:"fade",start:"delay",delay_s:.6}}
   s.db.prepare("UPDATE leadgen_sections SET content_json=?,headline_text='Sample headline' WHERE public_id=?")
-    .run(JSON.stringify({components:[text("line","A short line"),node,next]}),place.sec)
+    .run(JSON.stringify({components:[text("line","A short line"),node,...(choice ? [choice] : []),next]}),place.sec)
   const p=await windowFor(width,place,"live")
   await selectPart(p,"Title","Animation")
   await awaitLooks(p)
@@ -1866,31 +1886,19 @@ async function pressedDesktop(device:Locator){
 }
 
 async function nestedTiming(width:Width,view:"Answers table"|"Answer toast",edit:boolean){
-  const place=await makeLive(false),id=idOf(view)
-  const content=structuredClone(sample.screens.find(x=>x.entry===id)!.section.content_json as Obj)
-  const choice=content.components[1],qid=choice.question_id
-  // The legacy path never asks the look planner to settle a Wait change.
-  choice.look={answer_card:{"motion.in.type":"fade","motion.in.delay_ms":200}}
-  const props=choice.props ??= {}
-  props.dyn={...props.dyn,motion:{enter:"fade",start:"delay",delay_s:.2}}
-  s.db.prepare("UPDATE leadgen_sections SET content_json=? WHERE public_id=?").run(JSON.stringify(content),place.sec)
-  const p=await windowFor(width,place,"live")
-  const timing=async()=>{
-    await chooseRow(p,qid,"part-choice")
-    await openTab(p,"Animation")
-    await awaitLooks(p)
-    await starts(p).click()
-    const current=visible(area(p),'[data-timing-part="'+qid+'"][aria-current=true]')
-    const wait=visible(current,"[data-timing-wait] input,input[data-timing-wait]")
-    await expect.poll(()=>wait.isEnabled(),{message:"Choice timing read"}).toBe(true)
-    return wait
-  }
-  const wait=await timing()
-  same(await wait.inputValue(),"0.2","initial Choice Wait")
-  const held=await holdChange(p,qid,"motion.in.delay_ms")
+  // Choice answers do not own a motion plan. Hold the Title change while
+  // editing the Choice in the same section, as in the pending history case.
+  const id=idOf(view),titleId=location.get(titleEntry)!.qid
+  const choice=structuredClone((sample.screens.find(x=>x.entry===id)!.section.content_json as Obj).components[1])
+  const qid=choice.question_id
+  const p=await timingTitle(width,"edit",false,choice)
+  await jumpToTiming(p)
+  await timingDevice(p,false)
+  const {wait}=await titleControls(p)
+  same(await wait.inputValue(),"0.2","initial Title Wait")
+  const held=await holdChange(p,titleId,"motion.in.delay_ms")
   try{
     await wait.fill("1.6")
-    await wait.press("Tab")
     await held.ready()
     await selectPart(p,view,"Content")
     const nested=visible(area(p),'[data-insp-entry="'+id+'"]')
@@ -1905,13 +1913,23 @@ async function nestedTiming(width:Width,view:"Answers table"|"Answer toast",edit
       await field.selectText()
       await p.keyboard.insertText(letters)
     }
+    // A redraw that restores focus but moves the caret to the end is also a loss.
+    const position=edit ? 4 : 1
+    await caret(field,position)
     const measure=async()=>{
-      const state=await original.evaluate((el:any)=>[el.isConnected,el===el.ownerDocument.activeElement,el.value])
-      same([...state,await nested.isVisible(),await back.isVisible()],[true,true,letters,true,true],"Controls nested focus "+view)
+      const state=await original.evaluate((el:any)=>[el.isConnected,el===el.ownerDocument.activeElement,
+        el.value,el.selectionStart,el.selectionEnd])
+      same([...state,await nested.isVisible(),await back.isVisible()],[true,true,letters,position,position,true,true],
+        "Controls nested focus "+view)
     }
     await measure()
     await held.finish()
-    await proveFault(p,"Controls","lose Back after Choice reply "+(edit ? "with edits in " : "in ")+view,"nested focus "+view,back,hideProbe,measure)
+    await proveFault(p,"Controls","lose Back after Title reply "+(edit ? "with edits in " : "in ")+view,"nested focus "+view,back,hideProbe,measure)
+    if(edit)await proveFault(p,"Controls","move caret after Title reply in "+view,"nested focus "+view,field,e=>{
+      const at=e.selectionStart
+      e.setSelectionRange(e.value.length,e.value.length)
+      return ()=>e.setSelectionRange(at,at)
+    },measure)
     const settled=()=>expect.poll(()=>area(p).evaluate((e:any)=>e.ownerDocument.defaultView.__LG_INSPECTOR__.studio.waiting().length)).toBe(0)
     if(!edit){
       await field.press("Tab")
@@ -1928,7 +1946,11 @@ async function nestedTiming(width:Width,view:"Answers table"|"Answer toast",edit
     const saved=stored(p).content.components.find((node:Obj)=>node.question_id===qid)
     same(view==="Answers table" ? saved.choices[0].label : saved.props.dyn.after_answer.messages[choice.choices[0].value].text,
       letters,"stored nested edit in "+view)
-    same(await (await timing()).inputValue(),"1.6","Choice Wait persisted after "+view)
+    await selectPart(p,"Title","Animation")
+    await awaitLooks(p)
+    await jumpToTiming(p)
+    await timingDevice(p,false)
+    same(await (await titleControls(p)).wait.inputValue(),"1.6","Title Wait persisted after "+view)
     if(!edit)return
     await selectPart(p,view,"Content")
     await proveFault(p,"Controls","lose typed letters on reload in "+view,"reloaded letters "+view,field,e=>{
@@ -3443,7 +3465,7 @@ function makeReader(o:ReturnType<typeof walkOptions>,judge:Judge) {
       if(!host) throw Error("Missing "+selector)
       const findings=await judge({...o.region,root:selector,...(selector===o.panel ?
         {tabs:expected,tabsAt:o.panel+" "+o.tabBtn} : {})})
-      for(const f of findings){
+      for(const f of funnelActions(host,findings)){
         const metric=f.rule==="Look" ? "type" : f.rule==="Controls" ? /switch|checkbox/.test(f.says) ? "switch" : "choices" :
           f.rule==="Side panel" || /tabs in|page scrolls sideways/.test(f.says) ? "tabs" : "folds"
         problems.push([metric,f.rule+" "+f.says])
@@ -3702,7 +3724,7 @@ function makeReader(o:ReturnType<typeof walkOptions>,judge:Judge) {
   }
 }
 function readerSource(){
-  const readers={disclosedEditors,reachableDetails,roleChoice,readCommon,readSize,openFolds,readSettings,readCanvas,compareSpots,readExtras,panelFolds,readText,readRings}
+  const readers={funnelActions,disclosedEditors,reachableDetails,roleChoice,readCommon,readSize,openFolds,readSettings,readCanvas,compareSpots,readExtras,panelFolds,readText,readRings}
   const functions=Object.entries(readers).map(([name,fn])=>"const "+name+"=("+fn.toString()+");").join("\n")
   return `(()=>{const __name=f=>f; ${functions}
     return (${makeReader.toString()})(${JSON.stringify(walkOptions())},${design.judgeSource()})
@@ -4037,6 +4059,45 @@ const region=(root:string):design.Region=>({root,tables:true,panelSpacing:true,o
   '[data-insp-control$="/decline-does"] select','[data-insp-control$="/settings-for-the-chosen-action/screen"] select',
   'select[data-l4="screen"]','select[data-l4="popup"]',
 ].join(",")})
+// The standard button check expects 5 x 12. This Style control uses
+// 5 x 7, including when Card shows only "Use theme".
+function funnelActions(host:any,findings:design.Finding[]){
+  const out:design.Finding[]=[], compact=new Set<string>()
+  const css=(el:any)=>host.ownerDocument.defaultView.getComputedStyle(el)
+  const right=(el:any)=>{
+    const r=el.getBoundingClientRect(),s=css(el)
+    return r.width ? r.right-parseFloat(s.borderRightWidth)-parseFloat(s.paddingRight) : Infinity
+  }
+  for(const row of host.querySelectorAll('[data-insp-tab="Style"] [data-insp-control$="/look-for-the-whole-funnel"]')){
+    const buttons=[...row.querySelectorAll("button")].filter(b=>b.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) &&
+      b.getBoundingClientRect().width>0 && b.getBoundingClientRect().height>0)
+    if(!buttons.length)continue
+    const use=buttons.find(b=>/^Use for (?:whole )?funnel$/.test(b.innerText.trim()))
+    const reset=buttons.find(b=>/^(?:Reset to|Use) theme$/.test(b.innerText.trim()))
+    const fail=(why:string)=>out.push({rule:"Look",says:"funnel actions "+why+" "+row.dataset.inspControl})
+    if(use && !reset)fail("missing Reset to theme")
+    if(use && reset && buttons.indexOf(use)>buttons.indexOf(reset))fail("reversed order")
+    const boxes=buttons.map(button=>button.getBoundingClientRect())
+    for(const [i,button] of buttons.entries()){
+      const s=css(button)
+      if([s.paddingTop,s.paddingRight,s.paddingBottom,s.paddingLeft].join()!=="5px,7px,5px,7px")
+        fail("padding "+button.innerText+" "+s.padding)
+      else compact.add("button inside 5px x 7px instead of 5 x 12: "+button.innerText.trim())
+      const rect=boxes[i],previous=boxes[i-1]
+      if(previous){
+        if(Math.abs(previous.top-rect.top)>1 || Math.abs(previous.bottom-rect.bottom)>1)fail("wrap")
+        if(Math.abs(rect.left-previous.right-4)>.05)fail("gap "+(rect.left-previous.right))
+      }
+    }
+    const free=Math.min(right(row),right(row.closest("[data-insp-tab]")),right(host))-boxes.at(-1).right
+    if(free<8)fail("right space "+free)
+  }
+  return [...findings.filter(f=>f.rule!=="Look" || !compact.has(f.says)),...out]
+}
+async function panelDesign(p:Studio,root:string){
+  const findings=await design.judge(p,region(root))
+  return root===panel ? area(p).evaluate(funnelActions,findings) : findings
+}
 const regionOf = (screen: Screen) => screen === "section-layers" ? layers : screen === "panel-save" ? "[data-insp-live-notice]" : panel
 const expanded = (screen: Screen) => ["panel-folds", "panel-section-all", "panel-section-colours", "panel-checkout-texts"].includes(screen)
 const checkoutMessages = [
@@ -5015,7 +5076,7 @@ async function panelStates(p: Studio, screen: Screen) {
   const original = stored(p), issues:string[] = []
   const capture = async (state:string,root=panel) => {
     await design.picture(p,screen+"-"+state)
-    for (const f of await design.judge(p,region(root))) issues.push(state+" "+f.rule+" "+f.says)
+    for (const f of await panelDesign(p,root)) issues.push(state+" "+f.rule+" "+f.says)
     for (const f of await panelText(p,root)) issues.push(state+" "+f.rule+" "+f.says)
   }
   if (screen==="panel-save") {
