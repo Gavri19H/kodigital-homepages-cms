@@ -12,7 +12,7 @@ function filterLinks(query: URLSearchParams, key: string, selected: string, choi
     next.delete("page");
     if (value) next.set(key, value);
     else next.delete(key);
-    return `<a href="?${escapeHtml(next.toString())}"${value === selected ? ' aria-current="true"' : ""}>${escapeHtml(name)}</a>`;
+    return `<a href="?${escapeHtml(next.toString())}"${value === selected ? ' aria-current="true"' : ""} title="${escapeHtml(name)}">${escapeHtml(name)}</a>`;
   }).join("");
 }
 
@@ -176,7 +176,8 @@ body:has([data-builder-rows])>[data-kebab-menu] .lg-kebab-item{font-size:12px;pa
   [data-builder] [data-builder-rows] tbody>tr>td[data-row-status]{margin-left:auto}
 }
 /* The list of funnels alone (T222): the CMS design's sizes, colours and places. */
-[data-builder]:has(.leadgen-quotes-list) .leadgen-tabs{flex-wrap:nowrap!important;gap:4px}
+[data-builder]:has(.leadgen-quotes-list) .leadgen-tabs{gap:4px}
+@media(min-width:390px){[data-builder]:has(.leadgen-quotes-list) .leadgen-tabs{flex-wrap:nowrap!important}}
 [data-builder]:has(.leadgen-quotes-list) .leadgen-tab{flex:none;margin:0;padding:3px 8px;border:0;border-radius:6px;font:600 11px/1.45 var(--a-font);color:var(--a-muted);background:none;white-space:nowrap}
 [data-builder]:has(.leadgen-quotes-list) .leadgen-tab.active{color:var(--a-navy);background:var(--a-tint)}
 [data-builder]:has(.leadgen-quotes-list) .builder-head{flex-wrap:nowrap}
@@ -185,6 +186,8 @@ body:has([data-builder-rows])>[data-kebab-menu] .lg-kebab-item{font-size:12px;pa
 [data-builder]:has(.leadgen-quotes-list) [data-builder-rows] .table-actions>:is(.btn,button){border:1px solid var(--a-line)}
 [data-builder]:has(.leadgen-quotes-list) [data-builder-rows] .table-actions>:is(.btn,button):not([aria-expanded=true]){background:#fff}
 [data-builder]:has(.leadgen-quotes-list) [data-builder-rows] .table-actions [data-kebab-toggle]{height:28px;min-height:0}
+[data-builder]:has(.leadgen-quotes-list) :is(.builder-head .lg-chip,[data-builder-rows] .badge){padding:2px 8px;border-radius:999px;font:600 10.5px/1.45 var(--a-font);white-space:nowrap}
+[data-builder]:has(.leadgen-quotes-list) [data-builder-rows] tbody>tr{border-radius:9px}
 [data-builder]:has(.leadgen-quotes-list) [data-builder-rows] .badge{color:var(--a-muted);background:var(--a-tint)}
 [data-builder]:has(.leadgen-quotes-list) [data-builder-rows] .badge-published{color:#1F8A5B;background:#E3F4EC}
 [data-builder]:has(.leadgen-quotes-list) .builder-filters :is(input[type=search],.builder-filter>summary,.lg-dw){box-sizing:border-box;height:31px;min-height:0;border:1px solid #E1E6EE;border-radius:7px;background:#fff}
@@ -204,7 +207,7 @@ body:has([data-builder-rows])>[data-kebab-menu] .lg-kebab-item{font-size:12px;pa
 [data-builder]:has(.leadgen-quotes-list) .builder-filter-bar a{display:flex;align-items:center;padding:5px 8px;font:600 10.5px/1.45 var(--a-font);color:var(--a-muted);background:#fff;white-space:nowrap;text-decoration:none}
 [data-builder]:has(.leadgen-quotes-list) .builder-filter-bar a+a{border-left:1px solid #EEF1F6}
 [data-builder]:has(.leadgen-quotes-list) .builder-filter-bar a[aria-current]{color:#fff;background:var(--a-navy)}
-[data-builder]:has(.leadgen-quotes-list) .builder-filter-bar a:focus-visible{outline-offset:-2px}
+[data-builder]:has(.leadgen-quotes-list) .builder-filter-bar a[aria-current]:focus-visible{outline-color:#fff;outline-offset:-4px!important}
 [data-builder]:has(.leadgen-quotes-list) .builder-filter[data-filter=status]{display:none}
 @media(max-width:760px){
   [data-builder]:has(.leadgen-quotes-list) .builder-filters{position:relative}
