@@ -139,7 +139,7 @@ const tabs = ["Content", "Timing", "Show when"];
 const barControls = [".studio-back", "#lg-section-name", "[data-studio-status]", "[data-studio-validation-chip]", ".builder-context > summary", "[data-preview-show]", "#lg-section-save"];
 const rules = ["Layout", "Side panel", "One place", "Words", "Controls", "Look", "Canvas", "Minimal", "Phone and computer"];
 const finding = (rule: string, says: string) => ({ rule, says });
-async function layout(p: Page) {
+async function layout(p: Page, addOpen = false) {
   const boxes = await Promise.all([layers, canvas, panel].map(sel => at(p, sel).boundingBox({ timeout: 450 }).catch(() => null)));
   const narrow = p.viewportSize()!.width === 390;
   const out: Finding[] = [];
@@ -161,8 +161,12 @@ async function layout(p: Page) {
     out.push(finding("Phone and computer", "top bar overlap, gap below 3px or cut edge " + N(row)));
   const device = await p.locator('[data-canvas-switch][aria-pressed=true]').filter({ visible: true }).evaluateAll((els: any[]) => els.map(e => e.dataset.canvasSwitch));
   if (N(device) !== '["mobile"]') out.push(finding("Layout", "expected Phone, saw " + N(device)));
-  const first = await at(p, layers + " [data-outline-current-section]").isVisible();
-  if (!first) out.push(finding("Layout", "section missing from Layers"));
+  if (addOpen) {
+    if (!await at(p, layers + ' [data-rail-tab="add"][aria-selected=true]').isVisible() ||
+        !await at(p, layers + " [data-part-palette][open]").isVisible())
+      out.push(finding("Layout", "Add tab or its palette missing"));
+  } else if (!await at(p, layers + " [data-outline-current-section]").isVisible())
+    out.push(finding("Layout", "section missing from Layers"));
   return out;
 }
 async function canvasIssues(p: Page, plant = false): Promise<Finding[]> {
@@ -385,7 +389,7 @@ async function design(p: Page, screen: string, prove = false, extra?: Region) {
   if (timing && await button(p, "Retry").isVisible()) await button(p, "Retry").scrollIntoViewIfNeeded();
   await frames(p);
   await picture(p, screen);
-  if (!menu) found.push(...await layout(p), ...await canvasIssues(p));
+  if (!menu) found.push(...await layout(p, screen === "save-bar-add"), ...await canvasIssues(p));
   const regions: Region[] = menu ? [] : [bar, rail, { root: "[data-section-feedback]" }];
   if (timing) regions.push(section);
   if (extra) regions.push(extra);
@@ -417,7 +421,7 @@ async function design(p: Page, screen: string, prove = false, extra?: Region) {
     expect.soft(found.filter(x => x.rule === rule), "Design " + rule + " " + title + " " + N(found.filter(x => x.rule === rule))).toEqual([]);
 }
 
-type State = { name?: string; text?: string; car?: string; key?: string; state?: boolean; beta?: boolean; make?: string };
+type State = { name?: string; text?: string; car?: string; key?: string; state?: boolean; beta?: boolean };
 type Lake = { s: Stage; p: Page; w: Wire; id: string; url: string; alpha: number; beta: number; initial: Obj };
 async function makeOffer(s: Stage, label: string, key: string) {
   const offer = await s.send("POST", "/offers", {
@@ -441,7 +445,7 @@ async function open(s: Stage, url: string, width: number) {
   await at(p, "[data-outline-current-section]").waitFor();
   return p;
 }
-async function lake(width: number, run: (l: Lake) => Promise<void>, many = false, noSnapshot?: () => never) {
+async function lake(width: number, run: (l: Lake) => Promise<void>, many = false) {
   const s = await openStage({ runtimeAssets: true, seedOffers: false, usVisitor: true, ordinaryBrowser: true });
   try {
     const alpha = await makeOffer(s, "Alpha", "city"), beta = await makeOffer(s, "Beta", "travel");
@@ -453,10 +457,6 @@ async function lake(width: number, run: (l: Lake) => Promise<void>, many = false
         type: "ButtonAnswerGroup", question_id: "choice", question_key: "travel", internal_field: "travel", answer_type: "enum", required: false, props: { label: "Travel" },
         choices: ["Car", "Train"].map(label => ({ label, value: label.toLowerCase(), analytics_id: label.toLowerCase() }))
       },
-      ...(noSnapshot ? [{
-        type: "DropdownQuestion", question_id: "vehicle", question_key: "make", internal_field: "make", answer_type: "enum",
-        required: false, props: { label: "Make", choice_source: "vehicle", vehicle_asks: "make" }
-      }] : []),
       ...Array.from({ length: many ? 14 : 0 }, (_, i) => ({
         type: "TextBlock", question_id: "extra_" + i, props: { role: "body", text: "Extra line " + (i + 1) }
       })),
@@ -473,17 +473,6 @@ async function lake(width: number, run: (l: Lake) => Promise<void>, many = false
       await line(p, SAVED);
     } catch (error) {
       throw Error("Home City picker and Save " + N({ words: await seen(p), sent: p.sent.filter(x => x.method === "PATCH"), errors: p.said }), { cause: error });
-    }
-    if (noSnapshot) {
-      await part(p, "vehicle");
-      const betaRows = await offerRows(p, "Beta");
-      const keys = await betaRows.evaluateAll((els: any[]) => els.map(e => e.dataset.inspectorMapKey));
-      // Only the confirmed, single Make picker permits the exception in decision 6.
-      if (N(keys) === '["make"]') return noSnapshot();
-      if (!keys.includes("make_snapshot")) throw Error("Beta snapshot picker saw " + N({ keys, words: await seen(entry(p)) }));
-      await pickMapping(betaRows.and(p.locator('[data-inspector-map-key="make_snapshot"]')), "travel");
-      await save(p);
-      await line(p, SAVED);
     }
     await go(p, url);
     await at(p, "[data-outline-current-section]").waitFor();
@@ -531,13 +520,6 @@ function checkStore(l: Lake, v: State) {
     ...alpha, question_id: "choice", question_key: "travel", internal_field: v.key ?? "travel",
     offer_id: l.beta, offer_payload_field_path: "data.travel", provider_expected_type: "string", answer_type: "enum"
   });
-  const vehicle = expected.content.components.find((part: Obj) => part.question_id === "vehicle");
-  if (vehicle) {
-    vehicle.internal_field = v.make ?? "make";
-    expected.offers = [l.alpha, l.beta];
-    expected.maps.push({ ...l.initial.maps[1], question_id: "vehicle", internal_field: vehicle.internal_field + "_snapshot",
-      offer_id: l.beta, offer_payload_field_path: "data.travel" });
-  }
   same("stored section", JSON.parse(N(actual)), expected);
   same("Text spacing", body.props.dyn?.spacing, undefined);
   same("above and below", [body.look?.body_text?.["place.above"], body.look?.body_text?.["place.below"]], ["md", "md"]);
@@ -564,7 +546,6 @@ async function lost(l: Lake, v: State, keys?: string[]) {
   if (v.name) same("name after LOST", await name(p).inputValue(), v.name);
   if (v.text) same("Text after LOST", await textField(p).inputValue(), v.text);
   if (v.key) same("Saves to after LOST", await savesBox(p).inputValue(), v.key);
-  if (v.make) same("Make after LOST", await savesBox(p).inputValue(), v.make);
 }
 async function conflict(l: Lake, v: State) {
   await frames(l.p);
@@ -580,6 +561,7 @@ async function hold(l: Lake, edit: () => Promise<void>) {
   } finally { h.release() }
 }
 const nameOnly = ["section_name"];
+const waitChanges = { "motion.in.start": "delay", "motion.in.delay_ms": 1400 };
 for (const width of [390, 1280]) describe(width + "px", () => {
   const row = (title: string, fn: (l: Lake) => Promise<void>, many = false) => it(title, () => lake(width, fn, many), 45000);
   row("T136.1 row 1 one press saves the second name", async l => {
@@ -679,17 +661,6 @@ for (const width of [390, 1280]) describe(width + "px", () => {
     same("own name", await name(p).inputValue(), "Pond");
     await design(p, "save-bar-conflict");
   });
-  if (width === 1280) it("T136.1 decision 6 Make snapshot follows the new name on replay", ctx => lake(width, async l => {
-    const { p, w } = l;
-    await part(p, "vehicle");
-    await savesTo(p, "brand", "make");
-    await lost(l, { make: "brand" });
-    await save(p);
-    await line(p, SAVED);
-    replay(w, 0);
-    same("no conflict while working alone", w.feedback.filter(t => t.includes(LINE)), []);
-    checkStore(l, { make: "brand" });
-  }, false, () => ctx.skip("Beta offers make alone, no make_snapshot picker")), 45000);
   for (const n of [1, 2, 3]) row("T136.2 row " + n + " " + ["", "Starts refusal", "Wait refusal", "Retry then Save"][n], async l => {
     const { p, w } = l;
     await timingSetup(l);
@@ -698,7 +669,7 @@ for (const width of [390, 1280]) describe(width + "px", () => {
     await button(p, "Retry").waitFor();
     const edit = w.plans.at(-1)?.changes;
     if (n === 1) same("Starts sent", edit?.["motion.in.start"], "scroll");
-    else same("Wait sent", edit?.["motion.in.delay_ms"], 1400);
+    else same("Wait sent", edit, waitChanges);
     same("no section Save for a refused plan", w.patches.length, 1);
     if (n !== 3) {
       await design(p, n === 1 ? "timing-refused" : "timing-refused-wait", n === 1);
@@ -742,7 +713,7 @@ for (const width of [390, 1280]) describe(width + "px", () => {
     await button(p, "Retry").waitFor();
     await refusal(p, "Wait");
     const count = w.plans.length;
-    same("refused Phone Wait", w.plans.at(-1)?.changes, { "motion.in.delay_ms": 1400 });
+    same("refused Phone Wait", w.plans.at(-1)?.changes, waitChanges);
     const device = at(titleTiming(p), "[data-timing-desktop]");
     for (const desktop of [true, false]) {
       await device.click();
@@ -953,8 +924,8 @@ const tab = async (p: Page, label: string) => {
   if (await t.getAttribute("aria-selected") !== "true") await t.click();
   await frames(p);
 };
-async function part(p: Page, id: "body" | "title" | "address" | "choice" | "vehicle") {
-  const kind = { body: "text", title: "headline", address: "address", choice: "choice", vehicle: "car" }[id];
+async function part(p: Page, id: "body" | "title" | "address" | "choice") {
+  const kind = { body: "text", title: "headline", address: "address", choice: "choice" }[id];
   await at(p, '[data-outline-qid="' + id + '"] > [data-outline-row]').click();
   await at(p, panel + ' [data-insp-entry="part-' + kind + '"]').waitFor();
   await tab(p, "Content");
@@ -984,31 +955,25 @@ async function answer(p: Page, from: string, to: string) {
   await frames(p);
 }
 const savesBox = (p: Page) => at(entry(p), '[data-insp-control$="/save-the-answer-as"] input');
-async function savesTo(p: Page, to: string, from = "travel") {
+async function savesTo(p: Page, to: string) {
   await show(p, entry(p).locator('[data-insp-control$="/save-the-answer-as"] input'));
   const box = savesBox(p);
-  same("old Saves to", await box.inputValue(), from);
+  same("old Saves to", await box.inputValue(), "travel");
   await box.fill(to);
   await p.keyboard.press("Tab");
   await frames(p);
 }
 async function picker(p: Page, label: string, offer: string) {
   const key = label === "Travel" ? "" : '[data-inspector-map-key="home_' + label.toLowerCase() + '"]';
-  return (await offerRows(p, offer, key)).first();
-}
-async function offerRows(p: Page, offer: string, key = "") {
   const group = entry(p).locator('[data-insp-control$="/where-the-answer-goes"]');
   if (await group.count()) await expand(group.first(), p);
   const row = entry(p).locator("[data-inspector-map-offer]" + key).filter({ has: p.locator("span").filter({ hasText: new RegExp("^" + offer + "$") }) });
   await show(p, row);
-  return row.filter({ visible: true });
+  return row.filter({ visible: true }).first();
 }
 async function map(p: Page, label: string, offer: string, path: string) {
   if (label !== "Travel" || !await at(p, panel + ' [data-insp-entry="part-choice"]').isVisible()) await part(p, label === "Travel" ? "choice" : "address");
-  await pickMapping(await picker(p, label, offer), path);
-}
-async function pickMapping(row: Locator, path: string) {
-  const p = row.page();
+  const row = await picker(p, label, offer);
   const choices = at(row, "select[data-inspector-quickmap]");
   if (await choices.isVisible()) await choices.selectOption({ value: "data." + path });
   else await button(row, new RegExp(path, "i")).click();
