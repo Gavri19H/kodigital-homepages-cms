@@ -10,11 +10,13 @@ export const productOfferHost = String.raw`
   unsaved.hidden = true;
   host.querySelector('.builder-head b').after(unsaved);
   var pending = null, uncertain = null, current = null;
+  // A refused repeat ends replay, but the original PUT may have been stored.
+  var refusedRepeat = null;
   var fallback = 'Not saved. Try again.';
   var lost = 'Save not confirmed. Try again.';
   var failure = '';
   var baseCanSave = inspector.canSave;
-  inspector.canSave = function () { return !!uncertain || baseCanSave(); };
+  inspector.canSave = function () { return !!uncertain || !!refusedRepeat || baseCanSave(); };
   function paintOffer() {
     var dirty = inspector.canSave();
     button.disabled = !!pending || !dirty;
@@ -30,6 +32,7 @@ export const productOfferHost = String.raw`
     if (!press) return null;
     press.notes = inspector.notePress();
     press.fields = legacyFields();
+    if (refusedRepeat && !uncertain) includeClears(refusedRepeat, press);
     return press;
   }
   function overlay(offer, record, paths) {
@@ -56,6 +59,8 @@ export const productOfferHost = String.raw`
     if (!press.submitted) overlay(press.offer, record, paths);
     press.submitted = true;
     return legacySave().lgSave(press).then(function (message) {
+      if (!message) refusedRepeat = null;
+      else if (uncertain === press && message !== lost) refusedRepeat = press;
       uncertain = message === lost ? press : null;
       if (message) {
         failure = message;
@@ -76,6 +81,17 @@ export const productOfferHost = String.raw`
     return inspector.saveWithPageForm(owner, {}, []).then(function () { return { saved: [owner], failed: [] }; });
   }
 
+  function includeClears(previous, press) {
+    press.offer.products.forEach(function (item, index) {
+      if (!item.id) return;
+      var stored = previous.offer.products[previous.products.indexOf(press.products[index])];
+      if (!stored) return;
+      ['app_plan_id','intro_provider_ref','plan_type_label','paypro_variant'].forEach(function (name) {
+        if (stored[name] !== undefined && item[name] === undefined) item[name] = '';
+      });
+    });
+  }
+
   // A lost PUT is repeated exactly. Rebase the second press on the acknowledged
   // rows and include an undo even if it matched the pre-loss baseline.
   function resume(previous, press) {
@@ -87,14 +103,9 @@ export const productOfferHost = String.raw`
         var item = offer[key][index];
         item.key = row.getAttribute('data-row-key');
         item.id = row.getAttribute('data-row-id');
-        if (key === 'products') {
-          var stored = previous.offer.products[previous.products.indexOf(row)];
-          ['app_plan_id','intro_provider_ref','plan_type_label','paypro_variant'].forEach(function (name) {
-            if (stored[name] !== undefined && item[name] === undefined) item[name] = '';
-          });
-        }
       });
     });
+    includeClears(previous, press);
     offer.products.forEach(function (p) { if (p.renews_into) p.renews_into = aliases.renews_into[p.renews_into] || p.renews_into; });
     offer.price_lists.forEach(function (l) { l.items.forEach(function (i) { i.product = aliases.renews_into[i.product] || i.product; }); });
     offer.codes.items.forEach(function (c) { if (c.list) c.list = aliases.list[c.list] || c.list; });
