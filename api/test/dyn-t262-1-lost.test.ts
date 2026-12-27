@@ -2,6 +2,7 @@
 // page of the order alone, before any product code was read. LOST = stored, its answer cut off. Never a reload.
 import { describe, expect, it } from "vitest";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
+import { API } from "./helpers/t02-nothing-lost";
 import { LINE, check, inWindow, look, nameBox, picture, planted, reds, said, short, until, withEvidence, world } from "./helpers/dyn-t249";
 import { LINES, lineFaults, listFaults, newRule, note, posts, priorityBox, rest, tell, view } from "./helpers/dyn-t257";
 import { RED, asked, cancel, kept, lineSeen, listIsStore, lostSave, open, pressEdit, saveRule, stored, tagFaults, unwatch, windowGone, type Opened } from "./helpers/dyn-t262";
@@ -125,7 +126,7 @@ async function later(key: Later, width: number) {
           if (!await windowGone(p)) { faults.push(`the window stays open after Save rule: ${N((await reds(p)).filter(x => !before.includes(x)))}`); await shut(); }
         }
       } else if (key === "U3") {
-        c.dropDelete = true; await inWindow(p, "Delete").click(); await until(p, () => h.writes().some(e => e.method === "DELETE" && e.status), Boolean, 6000); await rest(h);
+        c.drop = "DELETE"; await inWindow(p, "Delete").click(); await until(p, () => h.writes().some(e => e.method === "DELETE" && e.status), Boolean, 6000); await rest(h);
         const dels = h.writes().filter(e => e.method === "DELETE"); check(dels.length === 1 && dels[0]!.status === -1, "set-up: one Delete, broken off", [asked(h), await reds(p)]); await shut();
       } else {
         if (key === "U2-lost") a.way = "lost"; await saveRule(p); await until(p, () => h.writes().length, n => n > 1, 3000); await rest(h);
@@ -150,9 +151,55 @@ async function later(key: Later, width: number) {
   } finally { await w.close(); }
 }
 
+/** U4, U5: the lost Save never reached the server, so its repeat is refused for sure; one press on Delete still deletes. */
+type Never = "U4" | "U5";
+const NEVER: Record<Never, string> = { U4: "Priority -1, its request broken off, Delete once", U5: "Winter two, its request broken off, the rule deleted there, Delete once" };
+async function never(key: Never, width: number) {
+  const w = await world(), faults: string[] = [], saw: string[] = [], left = "No renters, disqualification, 3, active";
+  try {
+    const o = await open(w, width), { h, p, c } = o;
+    await withEvidence(p, key, async () => {
+      const outside = (await view(p)).outside.map(x => x.text); await h.edit("Winter"); const before = await reds(p), was = N(w.rules());
+      if (key === "U4") await (await priorityBox(p)).fill("-1"); else await nameBox(p).fill("Winter two");
+      c.drop = "PATCH"; await saveRule(p); await until(p, () => h.writes()[0]?.status ?? 0, Boolean, 6000); await rest(h);
+      check(h.writes().length === 1 && h.writes()[0]!.status === -1 && N(w.rules()) === was && await nameBox(p).isVisible(), "set-up: one Save, broken off, nothing stored, its window still open", [asked(h), stored(w)]);
+      saw.push(`after the lost Save: ${N((await reds(p)).filter(x => !before.includes(x)))}`);
+      if (key === "U5") {
+        await w.s.send("DELETE", h.writes()[0]!.path.slice(API.length)); check(stored(w) === left, "set-up: Winter is deleted there", stored(w)); o.say("deleted there");
+      }
+      const questions = p.asked.length; o.say("Delete pressed"); await inWindow(p, "Delete").click(); // once, never again
+      await until(p, () => h.writes().length, n => n > 1, 3000); await rest(h);
+      const all = h.writes(), saves = all.filter(e => e.method === "PATCH"), dels = all.filter(e => e.method === "DELETE"), again = saves[1]?.status ?? 0;
+      if (p.asked.length - questions !== 1) faults.push(`the question came ${p.asked.length - questions} times, not once: ${N(p.asked.slice(questions))}`);
+      if (saves.length !== 2 || saves[0]!.body !== saves[1]!.body || saves[0]!.path !== saves[1]!.path) faults.push(`the same Save once more, letter for letter, wanted: ${N(saves.map(e => [e.status, e.body]))}`);
+      else if (key === "U5" ? again !== 404 : again < 400 || again >= 500 || again === 412) faults.push(`the Save once more: ${key === "U5" ? "404" : "refused, not with 412"} wanted, saw ${again}`);
+      if (dels.length !== 1 || all.at(-1) !== dels[0] || key === "U4" && !(dels[0]!.status >= 200 && dels[0]!.status < 300)) faults.push(`one ${key === "U4" ? "good " : ""}Delete as the last request wanted, saw ${asked(h)}`);
+      saw.push(`the Delete with the Save's tag: ${dels[0] ? dels[0].match === saves[0]!.match : "not sent"}`);
+      /** The window closed and no red line above the list. */
+      const closed = async () => { const open = !await windowGone(p), v = await view(p, outside), out: string[] = [];
+        if (open) out.push(`the window stays open, red in it: ${N(v.inside.filter(x => x.red && !before.includes(x.text)).map(x => x.text))}`); if (v.outside.length) out.push(`a red line stands above the list: ${N(v.outside.map(x => x.text))}`); return out; };
+      const end = await closed(); faults.push(...end); if (stored(w) !== left) faults.push(`stored: ${left} wanted, saw ${stored(w)}`);
+      const seen = await lineSeen(p); if (seen) faults.push(`LINE stood there (seen ${seen} times)`); await unwatch(p);
+      if (await nameBox(p).isVisible()) { await picture(p, `red-${key}-${width}-delete`); await cancel(o); await rest(h); }
+      faults.push(...await listIsStore(p, w), ...tagFaults(h)); await picture(p, `${faults.length ? "red" : "end"}-${key}-${width}`);
+      const words = `T262 | (${key}) | ${width} | order: ${o.log()} | requests: ${asked(h)} | stored: ${stored(w)} | red lines above: ${N((await view(p, outside)).outside.map(x => x.text))}`;
+      { // the window open again with a red line in it, after every picture and every count
+        const was = await closed(), red = "Priority must be 0 or more."; let says: string[] = []; await h.edit("No renters");
+        await planted(p, `add(button("Cancel").parentElement.parentElement, ${N(`<p style="color:#c0392b">${red}</p>`)})`, async () => { says = (await closed()).filter(x => x.startsWith("the window stays open") && x.includes(red)); return ""; });
+        check(says.length, "a planted fault passes: the window still open with a red line", await closed()); await cancel(o); await rest(h);
+        check(N(await closed()) === N(was), "the page reads as before after: the window still open with a red line", [was, await closed()]); note("T262.1", `(${key}) ${width}: the window still open with a red line`, says.join("; ")); saw.push("the window still open with a red line");
+      }
+      tell(`${words} | seen: ${saw.join("; ")} | ${faults.length ? "WRONG: " + faults.join(" || ") : "ok"}`);
+      expect(faults, `T262.1 (${key}) at ${width}`).toEqual([]);
+    });
+  } finally { await w.close(); }
+}
+
 for (const width of [1280, 390]) describe.skipIf(!hasSqlite)(`T262.1 the person's own lost Save, ${width}px`, () => {
   for (const key of (width === 1280 ? ["a", "b", "c", "d", "e", "f", "g"] : ["a", "e", "g"]) as Key[])
     it(`T262.1 row ${key === "f" || key === "g" ? 2 : 1} ${width} (${key}) ${WHAT[key]}`, () => trial(key, width), 115_000);
   for (const key of (width === 1280 ? ["U1", "U2", "U2-lost", "U3"] : ["U1"]) as Later[])
     it(`T262.1 repair 1 ${width} (${key}) ${LATER[key]}`, () => later(key, width), 115_000);
+  for (const key of (width === 1280 ? ["U4", "U5"] : ["U4"]) as Never[])
+    it(`T262.1 repair 1 ${width} (${key}) ${NEVER[key]}`, () => never(key, width), 115_000);
 });

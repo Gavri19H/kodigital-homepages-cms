@@ -10,10 +10,10 @@ const isPress = (m: string, path: string) => m === "PATCH" && /\/rules\/[^/]+$/.
 
 /** The auction's page. `c.list`: from now on each answer of the list's GET waits 1.5 s (`c.apart`: and comes at least 1.1 s after the one before;
  *  the first one also waits for `c.first`). `c.hold`: the next press waits, before the server sees it, for `c.go()`.
- *  `c.dropDelete`: the connection breaks on the next DELETE, the server never sees it (status -1 in the log). */
+ *  `c.drop`: the connection breaks on the next request of this kind, the server never sees it (status -1 in the log). */
 export async function open(w: World, width: number) {
   const t0 = Date.now(), order: { what: string; at: number }[] = [], say = (what: string) => { order.push({ what, at: Date.now() - t0 }); };
-  const c = { list: false, apart: false, first: null as Promise<void> | null, asked: 0, waiting: 0, out: [] as number[], chain: Promise.resolve(), hold: false, held: false, go: () => {}, cut: 0, dropDelete: false };
+  const c = { list: false, apart: false, first: null as Promise<void> | null, asked: 0, waiting: 0, out: [] as number[], chain: Promise.resolve(), hold: false, held: false, go: () => {}, cut: 0, drop: "" as "" | "PATCH" | "DELETE" };
   let a!: Awaited<ReturnType<typeof answers>>;
   const h = await here(w, width, async (p: Tab) => {
     a = await answers(w.s, p, isPress);
@@ -31,8 +31,8 @@ export async function open(w: World, width: number) {
       c.hold = false; const go = new Promise<void>(d => { c.go = d; }); c.held = true; say("held"); await go; await route.fallback();
     });
     await p.route(u => u.origin === EDITOR, async route => {
-      if (!c.dropDelete || route.request().method() !== "DELETE") return route.fallback();
-      c.dropDelete = false; say("DELETE broken off, not stored"); await route.abort("connectionreset"); const e = h.log.filter(e => e.method === "DELETE").at(-1); if (e) e.status = -1;
+      const kind = route.request().method(); if (!c.drop || kind !== c.drop) return route.fallback();
+      c.drop = ""; say(`${kind} broken off, not stored`); await route.abort("connectionreset"); const e = h.log.filter(e => e.method === kind).at(-1); if (e) e.status = -1;
     });
     p.on("response", r => { if (r.headers()["x-test-cut"]) { say(`stored ${r.status()}`); say("cut"); c.cut++; } });
   });
