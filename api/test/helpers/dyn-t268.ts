@@ -41,8 +41,9 @@ export async function pick(h: Here): Promise<string[]> {
 }
 
 /* ---------- what stands under the pickers ---------- */
-export interface Facts { count: number; hits: number; red: boolean; under: boolean; above: boolean; hidden: string; tables: number; heads: number; rows: number; add: number; pick: number; others: string[]; below: string[]; open: boolean; texts: string[]; span: { left: number; right: number } | null }
-/** Puts data-t268-line and data-t249-line on LINE's own element. `before`: red words that stood there already. */
+export interface Facts { count: number; hits: number; red: boolean; under: boolean; above: boolean; hidden: string; tables: number; heads: number; rows: number; add: number; pick: number; others: string[]; between: string[]; below: string[]; grounds: string[]; open: boolean; texts: string[]; span: { left: number; right: number } | null }
+/** Puts data-t268-line and data-t249-line on LINE's own element. `before`: red words that stood there already. `between`: words from the pickers down to LINE's
+ *  lower edge (without LINE: down to the list), `below`: words from there on. `grounds`: colours on LINE and on the boxes that hold LINE alone, never on one with a picker. */
 export async function facts(p: Page, before: string[]): Promise<Facts> {
   const f = await p.evaluate(`(() => {
     const LINE = ${N(LINE)}, before = ${N(before)}, clean = t => (t || "").replace(/\\s+/g, " ").trim(), box = e => e.getBoundingClientRect();
@@ -59,16 +60,21 @@ export async function facts(p: Page, before: string[]): Promise<Facts> {
     const pickers = ["#lg-frr-quote", "#lg-frr-funnel", "#lg-frr-variant"].map(c => document.querySelector(c)).filter(x => x && seen(x)), low = Math.max(...pickers.map(x => box(x).bottom)), left = Math.min(...pickers.map(x => box(x).left));
     const rows = q("[data-frr-row]"), tables = q("table, [role=table], [role=grid]"), heads = all.filter(x => x.matches("th, [role=columnheader]") || /priority \\(1 = highest\\)/i.test(own(x)));
     const top = Math.min(...[...rows, ...tables, ...heads].map(x => box(x).top)), words = all.filter(x => own(x));
-    const mine = x => hits.some(h => h === x || h.contains(x));
+    const mine = x => hits.some(h => h === x || h.contains(x)), edge = (e ? box(e).bottom : top) - 1, part = words.filter(x => !mine(x) && box(x).top >= low - 1 && box(x).left >= left - 24), grounds = [];
+    for (let x = e; x && is(x) && !pickers.some(y => x.contains(y)); x = x.parentElement) { const m = getComputedStyle(x).backgroundColor.match(/[\\d.]+/g).map(Number), g = "#" + m.slice(0, 3).map(v => Math.round(v).toString(16).padStart(2, "0")).join(""); if (m[3] !== 0 && g !== "#ffffff") grounds.push(g); }
     return { count: clean(document.body.innerText).split(LINE).length - 1, hits: hits.length, red: !!e && red(e), under: !!e && pickers.length === 3 && box(e).top >= low - 1, above: !!e && box(e).bottom <= top + 1,
       tables: tables.length, heads: heads.length, rows: rows.length, add: q("button, a").filter(x => /^\\+\\s*New rule$/i.test(clean(x.innerText))).length, pick: words.filter(x => /pick a quote/i.test(own(x))).length,
       others: words.filter(x => red(x) && !mine(x) && !(x.closest("[data-frr-row]") && (x.closest("button, a") || /^(active|disabled)$/i.test(own(x)))) && !before.includes(own(x))).map(own),
-      below: words.filter(x => !mine(x) && box(x).top >= low - 1 && box(x).left >= left - 24).map(own),
+      between: part.filter(x => box(x).top < edge).map(own), below: part.filter(x => box(x).top >= edge).map(own), grounds,
       open: !!document.querySelector("#lg-frr-name") && seen(document.querySelector("#lg-frr-name")), texts: rows.map(r => clean(r.innerText)), span };
   })()`) as Facts;
   f.hidden = ""; if (f.hits !== 1) return f;
   const at = p.locator("[data-t268-line]"); await at.evaluate((e: any) => { e.scrollIntoView({ block: "nearest" }); }); await settle(p); f.hidden = await notWhole(at); return f;
 }
+/** Read on the good list: the words that stand between the pickers and the list at all times, without + New rule. */
+export const stood = (f: Facts) => f.between.filter(t => !/^\+\s*New rule$/i.test(t));
+/** Words between the pickers and LINE that didn't stand there on the good list, or stand there more often now. */
+export const added = (f: Facts, old: string[]) => { const left = [...old]; return f.between.filter(t => { const i = left.indexOf(t); if (i < 0) return true; left.splice(i, 1); return false; }); };
 const line = (f: Facts): string[] => { const out: string[] = [];
   if (f.count !== 1 || f.hits !== 1) out.push(`LINE stands there ${f.count} times, not once`);
   if (f.hits) { if (!f.red) out.push("LINE isn't red"); if (!f.under) out.push("LINE doesn't stand under the three pickers"); if (f.hits === 1 && f.hidden) out.push(`LINE isn't in sight: ${f.hidden}`); }
@@ -99,7 +105,7 @@ export const standIn = (p: Page, kind: "first" | "later") => p.evaluate(`(() => 
   while (list.parentElement && /auto|scroll|hidden/.test(getComputedStyle(list.parentElement).overflowX) && !list.parentElement.querySelector("#lg-frr-variant")) list = list.parentElement;
   e.setAttribute("style", "color:#c0392b;font:600 11.5px/17px Inter;margin:0;padding:0;background:none;border:0;text-align:left;text-transform:none;letter-spacing:normal"); list.before(e);
   if (${N(kind)} === "first") { list.style.setProperty("display", "none", "important"); for (const b of add) b.style.setProperty("display", "none", "important");
-    const low = document.querySelector("#lg-frr-variant").getBoundingClientRect().bottom; let root = e.parentElement; while (!root.querySelector("#lg-frr-variant")) root = root.parentElement;
+    const low = e.getBoundingClientRect().bottom; let root = e.parentElement; while (!root.querySelector("#lg-frr-variant")) root = root.parentElement;
     for (const x of [...root.querySelectorAll("*")]) if (x !== e && !x.contains(e) && seen(x) && x.getBoundingClientRect().top >= low - 1) x.style.setProperty("display", "none", "important"); }
 })()`);
 export const TOP = ["Back", AUCTION, "Save"].join();
