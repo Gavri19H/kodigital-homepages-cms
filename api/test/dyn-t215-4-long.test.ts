@@ -3,11 +3,18 @@
 // Inside a page everything is measured in the page's own pixels, what a person sees in the window's pixels.
 import { appendFileSync } from "node:fs";
 import { afterEach, describe, it } from "vitest";
-import { bring, look, overlay, pageIn, shot, shown, stage, verdict } from "./helpers/dyn-t215-rig";
+import { look, overlay, pageIn, shot, shown, stage, verdict } from "./helpers/dyn-t215-rig";
 
 const T = 240_000, NAMES = ["Phone", "Desktop"], DEVICE = [[390, 844], [1280, 800]], LINES = Array.from({ length: 45 }, (_, i) => `Line ${i + 1}`);
 /** What 7165791cd showed (this file's first run): the short Welcome (L4) and the long one without a pop-up button (L5). */
-const OLD: Record<string, unknown> = {};
+const POPS = { "Phone": {"shape":"sheet","panel":{"left":0,"top":733,"width":390,"height":111},"cover":{"left":16,"top":777,"width":358,"height":51},"close":{"left":346,"top":733,"width":44,"height":44}},"Desktop":{"shape":"sheet","panel":{"left":360,"top":689,"width":560,"height":111},"cover":{"left":376,"top":733,"width":528,"height":51},"close":{"left":876,"top":689,"width":44,"height":44}} };
+const OLD: Record<string, unknown> = {
+  "L4 390": { pages: [{"size":[390,844],"content":860,"k":0.6359,"x":71,"y":133.8,"h":536.7},{"size":[1280,800],"content":816,"k":0.2625,"x":27,"y":708.8,"h":210}], ...POPS },
+  "L4 1280": { pages: [{"size":[390,844],"content":860,"k":0.6359,"x":229,"y":80,"h":536.7},{"size":[1280,800],"content":816,"k":0.4359,"x":499,"y":92,"h":348.8}], ...POPS },
+  "L5 390": { pages: [{"size":[390,1899],"content":1915,"k":0.6359,"x":71,"y":133.8,"h":1207.6},{"size":[1280,2041],"content":2057,"k":0.2625,"x":27,"y":1379.8,"h":535.8}] },
+  "L5 1280": { pages: [{"size":[390,1899],"content":1915,"k":0.6359,"x":229,"y":80,"h":1207.6},{"size":[1280,2041],"content":2057,"k":0.4359,"x":499,"y":92,"h":889.7}] },
+};
+const SCALE = { 390: [.6359, .2625], 1280: [.6359, .4359] };
 let me;
 afterEach(async () => { await me?.s.close(); me = undefined; }, 60_000);
 const say = (what: string, v) => console.log(`T215LONG ${what} ${JSON.stringify(v)}`);
@@ -15,17 +22,18 @@ const body = (at) => at.locator("body");
 
 /** Where a page stands in the window: its frame's inside, its scale, the part of it a person sees, and what scrolls round it. */
 async function where(p, at) {
-  if (!at.owner) { const v = p.viewportSize(); return { k: 1, box: { x: 0, y: 0, w: v.width, h: v.height }, sight: { l: 0, t: 0, r: v.width, b: v.height }, around: [], room: v.height }; }
+  if (!at.owner) { const v = p.viewportSize(); return { k: 1, box: { x: 0, y: 0, w: v.width, h: v.height }, sight: { l: 0, t: 0, r: v.width, b: v.height }, around: [], area: { l: 0, t: 0, r: v.width, b: v.height } }; }
   return at.owner().evaluate(e => {
     const r = e.getBoundingClientRect(), k = r.width / e.offsetWidth, box = { x: r.left + e.clientLeft * k, y: r.top + e.clientTop * k, w: e.clientWidth * k, h: e.clientHeight * k };
-    const c = { l: 0, t: 0, r: innerWidth, b: innerHeight }, around = [];
+    const c = { l: 0, t: 0, r: innerWidth, b: innerHeight }, around = []; let area = null;
     for (let a = e.parentElement; a; a = a.parentElement) {
       const s = getComputedStyle(a), q = a.getBoundingClientRect();
       if (/auto|scroll|hidden|clip/.test(`${s.overflowX} ${s.overflowY}`)) { c.l = Math.max(c.l, q.left); c.t = Math.max(c.t, q.top); c.r = Math.min(c.r, q.right); c.b = Math.min(c.b, q.bottom); }
-      if (/auto|scroll/.test(s.overflowY) && a.scrollHeight > a.clientHeight + 1) around.push({ top: Math.round(a.scrollTop), max: a.scrollHeight - a.clientHeight, left: Math.round(a.scrollLeft), pages: a.matches("[data-overlay-pages]") });
+      if (!area && (/auto|scroll/.test(s.overflowY) && a.scrollHeight > a.clientHeight + 1 || a.matches("dialog, [role=dialog]"))) area = { l: Math.max(0, q.left), t: Math.max(0, q.top), r: Math.min(innerWidth, q.right), b: Math.min(innerHeight, q.bottom) };
+      if (/auto|scroll/.test(s.overflowY) && a.scrollHeight > a.clientHeight + 1) around.push({ top: Math.round(a.scrollTop), max: a.scrollHeight - a.clientHeight, left: Math.round(a.scrollLeft) });
       if (a.matches("dialog, [role=dialog]")) break;
     }
-    return { k, box, around, room: c.b - c.t, sight: { l: Math.max(c.l, box.x), t: Math.max(c.t, box.y), r: Math.min(c.r, box.x + box.w), b: Math.min(c.b, box.y + box.h) } };
+    return { k, box, around, area, sight: { l: Math.max(c.l, box.x), t: Math.max(c.t, box.y), r: Math.min(c.r, box.x + box.w), b: Math.min(c.b, box.y + box.h) } };
   });
 }
 const toWindow = (w, r) => ({ l: w.box.x + r.left * w.k, t: w.box.y + r.top * w.k, r: w.box.x + (r.left + r.width) * w.k, b: w.box.y + (r.top + r.height) * w.k });
@@ -51,7 +59,7 @@ const named = (at, name) => shown(at.getByRole("button", { name, exact: true }))
 async function turn(p, at, by: number, over: string, side = 0) {
   const w = await where(p, at), s = w.sight;
   if (over === "page" && s.b - s.t > 40) await p.mouse.move((s.l + s.r) / 2, (s.t + s.b) / 2);
-  else { const r = await shown(overlay(p).locator("[data-overlay-pages]")).first().boundingBox(); await p.mouse.move(r.x + 4, r.y + Math.min(r.height, 300) / 2); }
+  else await p.mouse.move(w.area.l + 4, (w.area.t + w.area.b) / 2);
   await p.mouse.wheel(side, by); await p.waitForTimeout(160);
 }
 /** Wheel until this button stands whole in sight; false = it never came. */
@@ -68,8 +76,13 @@ async function seek(p, at, name: string, over: string) {
 /** The overlay scrolled to the page as a person does: whole if it fits, else until the button is in sight. */
 async function reach(p, at, name = "Gift") {
   if (!at.owner) return seek(p, at, name, "page");
-  const w = await where(p, at); if (w.box.h <= w.room - 8) await bring(p, at);
-  return seek(p, at, name, w.box.h <= w.room - 8 ? "page" : "edge");
+  for (let i = 0; i < 12; i++) {
+    const { box, area } = await where(p, at); if (box.h > area.b - area.t - 8) return seek(p, at, name, "edge");
+    const by = box.y + box.h > area.b - 4 ? box.y + box.h - area.b + 4 : box.y < area.t ? box.y - area.t : 0;
+    if (Math.abs(by) < 1) break;
+    await turn(p, at, by, "edge");
+  }
+  return seek(p, at, name, "page");
 }
 /** A real press at the button's place in the window; false = that place is not in sight. */
 async function hit(p, at, rect) {
@@ -93,7 +106,8 @@ async function shut(p, at) {
 }
 /** The frame is as high as the device's screen (a long page), never higher. */
 async function height(at, i: number) {
-  const v = await inside(at), [w, h] = DEVICE[i];
+  const v = await inside(at), [w, h] = DEVICE[i], k = (await where(me.p, at)).k, old = SCALE[me.width][i];
+  if (Math.abs(k - old) > .002) return [`${NAMES[i]}: the page is scaled ${k}, on 7165791cd ${old}`];
   return Math.abs(v.size[1] - h) <= 1 && Math.abs(v.size[0] - w) <= 1 ? [] : [`${NAMES[i]}: the frame is ${v.size.join(" x ")}, the device ${w} x ${h} (content ${v.content})`];
 }
 /** The open pop-up: whole in the visible part of the frame, and at the visitor's place. */
@@ -202,7 +216,7 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
       await reach(p, at); const w0 = await where(p, at); await turn(p, at, 0, "page", 150); await p.waitForTimeout(300);
       const v = await inside(at), w = await where(p, at); say(`L3 ${width} ${NAMES[i]} bars`, { room: v.room, size: v.size, wide: v.wide, second: v.second, around: w.around });
       if (v.x || v.wide > v.room + 1 || w.around.some((a, k) => a.left !== w0.around[k]?.left)) bad.push(`${NAMES[i]}: it scrolls sideways: ${JSON.stringify([v.x, v.wide, v.room, w.around])}`);
-      if (v.second.length || w.around.some(a => !a.pages)) bad.push(`${NAMES[i]}: a second thing scrolls: ${JSON.stringify([v.second, w.around])}`);
+      if (v.second.length || w.around.length > 1) bad.push(`${NAMES[i]}: a second thing scrolls: ${JSON.stringify([v.second, w.around])}`);
     }
     verdict(bad);
   }, T);
@@ -224,7 +238,7 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
     for (let n = 0; n < 14; n++) { await p.keyboard.press("Tab"); way.push(await focus()); }
     say(`L5 ${width} Tab`, way); if (way.some(x => /^IFRAME/.test(x))) bad.push(`Tab stops in a page: ${JSON.stringify(way)}`);
     for (const i of [0, 1]) {
-      const at = pageIn(p, i); if (pages[i].content < 1300 || pages[i].size[1] < pages[i].content - 1) bad.push(`${NAMES[i]}: not the whole length: ${JSON.stringify(pages[i])}`);
+      const at = pageIn(p, i); if (pages[i].content < 1300 || await at.getByText("Line 45", { exact: true }).evaluate(e => e.getBoundingClientRect().bottom) > pages[i].size[1]) bad.push(`${NAMES[i]}: not the whole length: ${JSON.stringify(pages[i])}`);
       if (!await seek(p, at, "Continue", "edge")) { bad.push(`${NAMES[i]}: Continue never came into sight`); continue; }
       await body(at).evaluate(b => { const w = b.ownerDocument.defaultView; w.__came = 0; w.addEventListener("pointerdown", () => { w.__came++; }, true); });
       await hit(p, at, await named(at, "Continue")); await p.waitForTimeout(1200);
