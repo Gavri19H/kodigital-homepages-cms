@@ -185,6 +185,8 @@ export async function measure(t: Trial, state: State, want: string): Promise<Arr
     const look = [o.colour, o.size, o.weight, o.ground].join(); if (look !== "#c0392b,11.5px,600,#ffffff") f("Look", "OVER is " + look + " instead of #c0392b,11.5px,600 on #ffffff");
     if (want === busy(state) && !o.texts[0]!.includes(`Press ${state} again`)) f("Clear", `OVER doesn't say to press ${state}: ${o.texts[0]}`);
   }
+  // Nothing there is nothing right: these four judge OVER itself.
+  else for (const rule of ["One place", "Words", "Look", "Clear"] as const) f(rule, "no OVER there to judge");
   for (const x of await browserWords(p)) f("Words", "a word of browser or server: " + x);
   const s = await run<{ tabs: string[]; missing: string[]; bars: number; chips: Array<{ name: string; top: number; bottom: number }>; wide: number; bottom: number }>(p, `${HANDS}
     const v = five(), chips = B ? [...B.querySelectorAll("button, [role=radio]")].filter(seen) : [];

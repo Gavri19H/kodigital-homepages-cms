@@ -97,6 +97,7 @@ async function row2(t: Trial, place: Place) {
     }
     if (place === "f") setUp(t, lists > 0, "the list of sites was answered with {}", saw);
     if (place === "g") setUp(t, held!.at.endsWith("/activation/east") && store(r).East.on, "East's switch-off was never answered", { ...saw, at: held!.at });
+    if (held) note(t, "Draft: asked, and its request after 16 s", { asked, sent: sent().map(s => `${s.method} ${s.path.split("/").slice(-2).join("/")} -> ${s.status}`) });
     // The held presses of (g) stand in the log after the first one: here only its own line counts.
     await look(t, held ? mark(t) : one, { over: place === "f" ? UNREAD : UNSURE, notMarked: "Draft", ms: held ? 1500 : 3000 }, held ? "Draft, 16 s after its request" : "Draft");
     if (place === "b" || place === "e") {
