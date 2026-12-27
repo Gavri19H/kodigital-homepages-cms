@@ -1,0 +1,180 @@
+// @ts-nocheck -- parts of it run inside the page, and this build has no DOM types
+// T229, repair 1: P1 the name in the funnel's bar, P2 the second row of Data beside the one of Launch, P3 the second press of a real mouse. Expected values from the page of the repair only.
+import { mkdirSync } from "node:fs";
+import { afterEach, describe, expect, it } from "vitest";
+import { enter, flip, js, openName, press, startWorld, there, until, type World } from "./helpers/dyn-t133-page";
+import { noteWindows, question } from "./helpers/dyn-t229-question";
+import { dot, settle } from "./helpers/dyn-t229-pieces";
+import { noteBreak } from "./helpers/cms-design";
+import { addSite } from "./helpers/x06-a2-sqlite";
+import { editSection } from "./helpers/t39-stage";
+for (const [n, x] of Object.entries({ enter, flip, js, openName, press, startWorld, there, until, noteWindows, question, dot, settle, noteBreak, addSite, editSection })) if (typeof x !== "function") throw new Error(`dyn-t229-5-bar: ${n} is ${typeof x}`);
+
+const N = JSON.stringify, T = { timeout: 240_000 };
+let w: World, wrong: string[];
+afterEach(async () => { await w?.close(); w = null; });
+const step = async (what: string, go: () => Promise<unknown>) => { try { const s = await go(); if (typeof s === "string" && s) wrong.push(what + ": " + s); return true; } catch (e) { wrong.push(what + ": " + (e as Error).message.slice(0, 700)); return false; } };
+const photo = async (name: string) => { const dir = process.env.HAND_PICTURES; if (dir) { mkdirSync(dir, { recursive: true }); await w.page.screenshot({ path: `${dir}/t229-5-${name}-${w.page.viewportSize()!.width}.png` }).catch(() => {}); } };
+const end = (row: string) => { const text = `${row}: ${N(wrong)}`; process.stdout.write(text + "\n"); expect(wrong, text).toEqual([]); };
+const FRAMES = "new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(1))))";
+/** Puts one fault into the page, asks the same check again, notes the new message, takes it out. */
+async function plant(rule: string, what: string, css: string, check: () => Promise<string[]>) {
+  const old = await check(); await w.page.evaluate(`{ const s = document.createElement("style"); s.id = "t229-plant"; s.textContent = ${N(css)}; document.head.append(s); } ${FRAMES}`);
+  const red = (await check()).find(x => !old.includes(x)); await w.page.evaluate(`document.getElementById("t229-plant").remove(); ${FRAMES}`);
+  if (red) noteBreak(rule, what, red); else wrong.push(`blind for ${rule}: ${what}`);
+}
+
+// P1 ------------------------------------------------------------------------------------------------------------
+const NAMES = ["Cover", "Spring", "Member cover", "W".repeat(60)], STATUS = ["Active", "Draft", "Archived"];
+/** The bar as it stands: name, status, dot, every button; the name's own width is the one of its letters, uncut. */
+const readBar = (name: string) => js<any>(w.page, `(() => {
+  const clean = s => (s || "").replace(/\\s+/g, " ").trim(), r1 = x => Math.round(x * 10) / 10, own = e => clean([...e.childNodes].filter(n => n.nodeType === 3).map(n => n.data).join(" "));
+  const box = e => { const b = e.getBoundingClientRect(); return { left: r1(b.left), right: r1(b.right), top: r1(b.top), bottom: r1(b.bottom) }; };
+  const seen = e => { const b = e.getBoundingClientRect(); return e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && b.width > 0 && b.height > 0; };
+  const top = [...document.querySelectorAll("body *")].filter(e => { const b = e.getBoundingClientRect(); return b.top >= 0 && b.bottom <= 48 && seen(e); });
+  const text = (e, tag) => { if (!e) return null; e.setAttribute("data-t229-" + tag, ""); const r = document.createRange(); r.selectNodeContents(e); const letters = r.getBoundingClientRect(), b = e.getBoundingClientRect(), s = getComputedStyle(e);
+    let right = b.right - parseFloat(s.paddingRight) - parseFloat(s.borderRightWidth); for (let p = e.parentElement; p; p = p.parentElement) if (getComputedStyle(p).overflowX !== "visible") right = Math.min(right, p.getBoundingClientRect().right);
+    return { ...box(e), letters: r1(letters.width), cut: letters.left + letters.width > right + 0.6 || e.scrollWidth > e.clientWidth + 1 && s.display !== "inline", dots: s.textOverflow === "ellipsis" && s.whiteSpace.includes("nowrap") && s.overflowX !== "visible", colour: s.color, font: s.fontSize + " " + s.fontWeight, ground: s.backgroundColor }; };
+  for (const a of ["name", "state"]) for (const e of document.querySelectorAll("[data-t229-" + a + "]")) e.removeAttribute("data-t229-" + a);
+  const name = text(top.find(e => own(e) === ${N(name)}), "name"), word = e => /^(active|draft|archived)$/i.test(clean(e.innerText)), chip = top.filter(e => word(e) && !e.matches("button, a")).filter((e, i, l) => !l.some(x => x !== e && e.contains(x)))[0];
+  const state = text(chip, "state"), stateSays = chip ? clean(chip.innerText) : "nothing; in the bar: " + top.map(e => e.tagName + "." + e.className + " " + clean(e.innerText)).join(" | ").slice(0, 700);
+  const d = top.find(e => e.matches(".studio-unsaved")), buttons = top.filter(e => e.matches("button, a, [role=button]") && !e.matches("[data-t229-name]")).map(e => ({ says: clean(e.innerText) || clean(e.getAttribute("aria-label")), ...box(e) })).sort((a, b) => a.left - b.left);
+  return { name, state, stateSays, dot: d ? box(d) : null, buttons, wide: document.documentElement.scrollWidth }; })()`);
+/** The buttons at 390 as the pictures of the build before the repair show them (left, right). */
+const TODAY390 = [[12, 33], [162, 197], [205, 271], [279, 333], [341, 378]];
+/** 1280 before the repair, measured by the run on ac087c51a: nothing changes there. */
+const TODAY1280: Record<string, string> = {};
+const brief = (b: any) => N([b.name && [b.name.left, b.name.right, b.name.top, b.name.bottom, b.name.cut], b.state && [b.state.left, b.state.right, b.state.top, b.state.bottom], b.dot && [b.dot.left, b.dot.right], b.buttons.map((x: any) => [x.left, x.right, x.top, x.bottom])]);
+async function barFaults(name: string, status: string, dotted: boolean, width: number, log = false): Promise<string[]> {
+  const b = await readBar(name), out: string[] = [], key = `${name.length > 20 ? "60 W" : name}, ${status}, ${dotted ? "dot" : "no dot"}`, no = (what: string, saw: unknown) => out.push(`${key}: ${what}; saw ${N(saw)}`);
+  if (log) process.stdout.write(`P1 ${width} ${key} ${brief(b)}\n`);
+  if (!b.name) return [`${key}: no name in the bar; saw ${N(b)}`]; if (!b.state || b.stateSays.toLowerCase() !== status.toLowerCase()) return [`${key}: the status isn't ${status}; saw ${N(b.stateSays)}`];
+  if (b.state.cut) no("the status isn't whole", b.state); if (dotted !== !!b.dot) no(dotted ? "no dot" : "a dot", b.dot);
+  if (b.dot && (Math.abs(b.dot.right - b.dot.left - 6) > 0.6 || b.dot.left < b.name.right - 0.6 && b.dot.right > b.name.left || b.dot.left < b.state.right - 0.6 && b.dot.right > b.state.left + 0.6)) no("the dot isn't whole beside name and status", [b.name, b.dot, b.state]);
+  const mids = [b.name, b.state, ...(b.dot ? [b.dot] : []), ...b.buttons].map((x: any) => (x.top + x.bottom) / 2); if (Math.max(...mids) - Math.min(...mids) > 4) no("the bar isn't one row", mids);
+  if (b.wide > width) no("the page is wider than the window", b.wide);
+  if (b.name.cut && !b.name.dots) no("the cut name doesn't end in …", b.name);
+  if (width === 390) {
+    const play = b.buttons.filter((x: any) => x.left > b.name.left)[0], last = Math.max(b.state.right, b.name.right, b.dot?.right ?? 0), free = play.left - 8 - last;
+    if (N(b.buttons.map((x: any) => [Math.round(x.left), Math.round(x.right)])) !== N(TODAY390) && b.buttons.some((x: any, i: number) => !TODAY390[i] || Math.abs(x.left - TODAY390[i][0]) > 1 || Math.abs(x.right - TODAY390[i][1]) > 1) || b.buttons.length !== 5) no("the buttons don't stand as before", b.buttons);
+    if (free < -0.6) no("less than 8 px before ▶", { last, play: play.left });
+    if (b.name.cut && free > 1.5) no(`the name is cut while ${Math.round(free * 10) / 10} px stand free before ▶`, { name: b.name, last, play: play.left });
+    if (name === "Cover" && status === "Active" && b.name.cut) no("Cover isn't whole beside Active", b.name);
+  } else {
+    if (name.length < 20 && b.name.cut) no("the name isn't whole", b.name);
+    if (TODAY1280[key] && TODAY1280[key] !== brief(b)) no("1280 changed, before " + TODAY1280[key], brief(b));
+  }
+  return out;
+}
+/** One state in the store; then the page is loaded anew, on Name. A site that is on makes the page show Active. */
+async function state(name: string, status: string) {
+  w.kit.database.prepare("UPDATE leadgen_quotes SET quote_name = ?, status = ? WHERE id = ?").run(name, status === "Archived" ? "archived" : "draft", w.quoteRow().id);
+  w.kit.database.prepare("UPDATE leadgen_site_quotes SET enabled = ? WHERE site_id = 'harbour'").run(status === "Active" ? 1 : 0);
+  await openName(w); await settle(w.page);
+}
+
+// P3 ------------------------------------------------------------------------------------------------------------
+const USE = /^Use for (whole )?funnel$/, ASK = { title: "Use this look for every button in this funnel?", line: "Parts with their own look keep it.", action: "Use" };
+const tap = async (find: string, what: string) => { if (!await until(w.page, () => js<boolean>(w.page, `T133.hit(${find})`), Boolean, 5000)) throw new Error(`no ${what}; there stands: ${await there(w.page)}`); await w.page.locator("[data-t133-hit]").first().click({ timeout: 5000 }); await w.page.waitForTimeout(250); };
+/** S2 as file 2 of this batch sets it up: the section Finish, part Button, Style, Outline, More, Use for funnel ready to press. */
+const EVENTS = `for (const t of ["mousedown", "click", "dblclick"]) window.addEventListener(t, e => console.log("t229-event " + JSON.stringify({ in: window === top ? "page" : "canvas", t, detail: e.detail, at: Math.round(performance.timeOrigin + e.timeStamp), on: e.target.tagName + " " + (e.target.textContent || "").trim().slice(0, 24) })), true);`;
+async function toUse() {
+  const { page } = w; await page.goto(editSection(w.ids.Finish, w.quote), { waitUntil: "domcontentloaded" }); await page.locator('[data-outline-qid="go_finish"]').first().waitFor({ state: "attached", timeout: 15_000 }); await page.waitForTimeout(800); await settle(page);
+  const row = page.locator('[data-outline-qid="go_finish"] [data-outline-row]').filter({ visible: true }).first(); if (!await row.count()) await tap("T133.press(/^Layers$/)[0]", "Layers"); await row.click({ timeout: 5000 }); await page.waitForTimeout(300);
+  await tap("T133.press(/^Style$/)[0]", "tab Style"); await tap("T133.press(/^Outline$/)[0]", "option Outline");
+  if (!await js<boolean>(page, `T133.press(${USE}).length > 0`)) await tap(`[...document.querySelectorAll("summary")].filter(e => T133.seen(e) && e.textContent.trim() === "More").at(-1)`, "the fold More");
+  if (!await until(page, () => js<boolean>(page, `T133.hit(T133.press(${USE})[0])`), Boolean, 4000)) throw new Error("no Use for funnel; there stands: " + await there(page));
+  await page.locator("[data-t133-hit]").first().scrollIntoViewIfNeeded({ timeout: 5000 });
+  if (!await until(page, () => js<boolean>(page, `T133.press(${USE})[0]?.disabled === false`), Boolean, 10_000)) throw new Error("Use for funnel stays disabled"); await settle(page);
+}
+/** The title Finish in the frame of the canvas, in the coordinates of the window. */
+async function titleInCanvas() {
+  for (const f of w.page.frames()) { if (f === w.page.mainFrame()) continue; const it = f.getByText("Finish", { exact: true }).filter({ visible: true }).first(); if (await it.count().catch(() => 0)) return { frame: f, box: (await it.boundingBox())! }; }
+  throw new Error("no title Finish in a frame of its own; frames: " + w.page.frames().length);
+}
+const useButton = () => js<any>(w.page, `(() => { const e = T133.press(/^Use$/)[0]; if (!e) return null; const b = e.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2, left: b.left, right: b.right, top: b.top, bottom: b.bottom }; })()`);
+/** What is picked, and every text box a person sees, in the page and in the canvas. */
+async function picked() {
+  const part = await js<string>(w.page, `T133.press && (document.body.innerText.match(/\\b(Button|Title|Section) · [^\\n]*/) || [])[0] || ""`), rows = await js<string[]>(w.page, `[...document.querySelectorAll("[data-outline-selected]")].filter(e => e.getAttribute("data-outline-selected") !== "false").map(e => (e.closest("[data-outline-qid]") || e.querySelector("[data-outline-qid]") || e).getAttribute("data-outline-qid"))`);
+  const boxes: string[] = []; for (const f of w.page.frames()) boxes.push(...await f.evaluate(`[...document.querySelectorAll("input:not([type=hidden]):not([type=checkbox]):not([type=radio]), textarea, [contenteditable]:not([contenteditable=false])")].filter(e => e.checkVisibility() && e.getBoundingClientRect().width > 1).map(e => e.tagName + " " + (e.name || e.id || e.getAttribute("aria-label") || (e.value ?? e.textContent)).slice(0, 40))`).catch(() => []) as string[]);
+  const marked: string[] = []; for (const f of w.page.frames()) marked.push(await f.evaluate("String(getSelection() || '').trim()").catch(() => "") as string);
+  return { part, rows, boxes, marked: marked.filter(Boolean) };
+}
+const TITLE = /^Title · /, stored = () => w.writes.filter(x => !/plan\b/.test(x.path)).map(x => `${x.method} ${x.path}`);
+
+for (const width of [390, 1280]) describe(`${width}px`, () => {
+  for (const status of STATUS) it(`T229 P1 ${width} ${status}: the name takes the free width, four names, with and without the dot`, T, async () => {
+    wrong = []; w = await startWorld(width); noteWindows(w.page); addSite(w.kit.database as never, "harbour", "Harbour site", "finance");
+    w.kit.database.prepare("INSERT INTO leadgen_site_quotes (site_id, quote_id, enabled, slug) VALUES ('harbour', ?, 0, 'cover')").run(w.quoteRow().id);
+    for (const name of NAMES) await step(`${name.slice(0, 12)}, ${status}`, async () => {
+      await state(name, status); wrong.push(...await barFaults(name, status, false, width, true));
+      await flip(w.page, /^Home$/, "T133.name()"); await step("the dot", () => dot(w.page, true)); await settle(w.page); wrong.push(...await barFaults(name, status, true, width, true));
+      if (status === "Active" || name === "Member cover") await photo(`p1-${name.slice(0, 6).trim()}-${status}`.toLowerCase());
+      if (name === "Spring" && status === "Active") {
+        const check = () => barFaults(name, status, true, width);
+        await plant("P1", `${width}: the name held at 30 px`, "[data-t229-name] { max-width: 30px !important; overflow: hidden !important; text-overflow: ellipsis !important; white-space: nowrap !important; display: block !important; flex: 0 0 30px !important; transition: none !important }", check);
+        await plant("P1", `${width}: the status cut`, "[data-t229-state] { max-width: 24px !important; overflow: hidden !important; display: block !important; flex: 0 0 24px !important; transition: none !important }", check);
+      }
+    });
+    end(`T229 P1 ${width} ${status}`);
+  });
+
+  it(`T229 P2 ${width}: the second row of Data is the one of Launch`, T, async () => {
+    wrong = []; w = await startWorld(width, { versions: true }); noteWindows(w.page); await enter(w);
+    const ROWS = { Launch: ["A/B", "Activation", "Analytics"], Data: ["Funnel connections", "Event plan"] };
+    /** The row of these labels: its box is the widest one around them that holds nothing else; each label with every measure of its look. */
+    const readRow = (tab: "Launch" | "Data") => js<any>(w.page, `(() => { const want = ${N(ROWS[tab])}, r1 = x => Math.round(x * 10) / 10, clean = s => (s || "").replace(/\\s+/g, " ").trim(), box = e => { const b = e.getBoundingClientRect(); return { left: r1(b.left), right: r1(b.right), top: r1(b.top), bottom: r1(b.bottom) }; };
+      const seen = e => { const b = e.getBoundingClientRect(); return e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && b.width > 1 && b.height > 1; }, all = [...document.querySelectorAll("button, a, [role=tab]")].filter(seen);
+      const at = want.map(t => all.filter(e => clean(e.innerText) === t).sort((a, b) => box(a).top - box(b).top)[0]); if (at.some(e => !e)) return { missing: want.filter((t, i) => !at[i]) };
+      let row = at[0].parentElement; while (!at.every(e => row.contains(e))) row = row.parentElement; const only = e => clean(e.innerText) === clean(row.innerText); while (row.parentElement !== document.body && only(row.parentElement)) row = row.parentElement;
+      for (const e of document.querySelectorAll("[data-t229-row]")) e.removeAttribute("data-t229-row"); at.forEach(e => e.setAttribute("data-t229-row", ${N(tab)})); const s = getComputedStyle(row);
+      const look = e => { const c = getComputedStyle(e), b = box(e); return { height: r1(b.bottom - b.top), top: b.top, corners: c.borderRadius, padding: c.padding, font: [c.fontFamily, c.fontSize, c.fontWeight, c.lineHeight, c.letterSpacing, c.textTransform].join(" "), colour: c.color, ground: c.backgroundColor, line: [c.borderTopWidth, c.borderRightWidth, c.borderBottomWidth, c.borderLeftWidth].join(" ") + (parseFloat(c.borderTopWidth) ? " " + c.borderTopColor : ""), shadow: c.boxShadow, opacity: c.opacity }; };
+      return { row: { ...box(row), height: r1(box(row).bottom - box(row).top), ground: s.backgroundColor, line: s.borderBottomWidth + " " + s.borderBottomColor }, first: box(at[0]).left, gap: r1(box(at[1]).left - box(at[0]).right), labels: Object.fromEntries(at.map((e, i) => [want[i], look(e)])),
+        above: Object.fromEntries(["Screens", "Look", "Logic", "Data", "Launch"].map(t => [t, box(all.find(e => clean(e.innerText) === t) ?? document.body)])) }; })()`);
+    const away = async () => { await w.page.mouse.move(3, w.page.viewportSize()!.height - 3); await w.page.waitForTimeout(350); await settle(w.page); };
+    const both: any = { Launch: {}, Data: {} };
+    for (const tab of ["Launch", "Data"] as const) { await press(w.page, new RegExp(`^${tab}$`)); for (const label of ROWS[tab]) await step(`${tab}, ${label}`, async () => { await press(w.page, new RegExp(`^${label.replace("/", "\\/")}$`)); await away(); both[tab][label] = await readRow(tab); if (label !== "Analytics") await photo(`p2-${label.replace(/\W/g, "")}`.toLowerCase()); }); }
+    process.stdout.write(`P2 ${width} rows ${N(both)}\n`);
+    const apart = (what: string, a: any, b: any) => Object.keys(a).filter(k => typeof a[k] === "number" && typeof b[k] === "number" ? Math.abs(a[k] - b[k]) > 0.6 : N(a[k]) !== N(b[k])).map(k => `${what}, ${k}: Launch ${N(a[k])}, Data ${N(b[k])}`);
+    /** Data, with `label` picked, against Launch with its first label picked. */
+    const compare = (data: any, label: string) => { const l = both.Launch["A/B"]; if (!l?.labels || !data?.labels) return [`${label}: a row is missing: ${N([l?.missing, data?.missing])}`]; const other = ROWS.Data.find(x => x !== label)!;
+      return [...apart(`${label} picked: the row`, l.row, data.row), ...apart(`${label} picked: the place`, { first: l.first, gap: l.gap }, { first: data.first, gap: data.gap }), ...apart(`${label} picked: the picked label`, l.labels["A/B"], data.labels[label]), ...apart(`${label} picked: the other label`, l.labels["Activation"], data.labels[other]), ...apart(`${label} picked: the five tabs`, l.above, data.above)]; };
+    for (const label of ROWS.Data) wrong.push(...compare(both.Data[label], label));
+    // The rule itself: a picked and another label are told apart, else the comparison says nothing.
+    const l = both.Launch["A/B"]?.labels; if (l && l["A/B"].ground === l.Activation.ground) wrong.push("Launch: the picked label has the ground of the others");
+    await step("back to Launch", async () => { await press(w.page, /^Launch$/); await press(w.page, /^A\/B$/); await away(); const again = await readRow("Launch"); return N(again) === N(both.Launch["A/B"]) ? "" : "Launch stands otherwise after Data: " + N(again); });
+    await step("planted faults", async () => { await press(w.page, /^Data$/); await press(w.page, /^Funnel connections$/); await away(); const check = async () => compare(await readRow("Data"), "Funnel connections");
+      await plant("P2", `${width}: the labels of Data 3 px taller`, "[data-t229-row=Data] { padding-bottom: 9px !important; transition: none !important }", check);
+      await plant("P2", `${width}: the labels of Data with corners 2`, "[data-t229-row=Data] { border-radius: 2px !important; transition: none !important }", check); });
+    end(`T229 P2 ${width}`);
+  });
+
+  // What lies under Use: the words of a part (the title), or an empty place of the canvas.
+  for (const spot of ["title", "empty"] as const) it(`T229 P3 ${width} ${spot}: a real double click on Use counts once, also in the canvas behind`, T, async () => {
+    wrong = []; w = await startWorld(width, { pages: 3, set: true }); noteWindows(w.page); const { page } = w, events: any[] = [];
+    await page.addInitScript({ content: EVENTS }); page.on("console", m => { const x = m.text(); if (x.startsWith("t229-event ")) events.push(JSON.parse(x.slice(11))); });
+    await toUse(); const before = await picked();
+    await tap(`T133.press(${USE})[0]`, "Use for funnel"); if (!await until(page, useButton, Boolean, 5000)) throw new Error("no question with Use; there stands: " + await there(page)); await settle(page); await step("the question", () => question(page, ASK));
+    // At 390 the page is scrolled so that the canvas lies under the window; then the height of the browser follows, for the window stands in its middle.
+    if (width === 390) { await (await (await titleInCanvas()).frame.frameElement()).evaluate((e, up) => { if (!up) return e.scrollIntoView({ block: "start" }); for (let p = e.parentElement; p; p = p.parentElement) p.scrollTop = 0; scrollTo(0, 0); }, spot === "title"); await page.waitForTimeout(400); }
+    if (spot === "title") for (let i = 0; i < 4; i++) { const u = await useButton(), t = (await titleInCanvas()).box, off = t.y + t.height / 2 - u.y; if (Math.abs(off) < 4) break; const h = Math.round(page.viewportSize()!.height + 2 * off); if (h < 200 || h > 1600) break; await page.setViewportSize({ width, height: h }); await page.waitForTimeout(400); await settle(page); }
+    const u = await useButton(), { frame, box: t } = await titleInCanvas(), f = (await (await frame.frameElement()).boundingBox())!, inside = (b: any) => u.x > b.x && u.x < b.x + b.width && u.y > b.y && u.y < b.y + b.height;
+    const under = inside(f) ? await frame.evaluate(`(() => { const e = document.elementFromPoint(${u.x - f.x} * innerWidth / ${f.width}, ${u.y - f.y} * innerWidth / ${f.width}); return e ? e.tagName + " " + e.textContent.trim().slice(0, 40) : "nothing"; })()`) : "not the canvas"; await photo(`p3-${spot}-before`);
+    process.stdout.write(`P3 ${width} ${spot} set-up: ${N({ use: u, title: t, canvas: f, under, window: page.viewportSize(), before })}\n`); if (!inside(f) || inside(t) !== (spot === "title")) throw new Error(`set-up: Use doesn't stand over the canvas, place ${spot}: ` + N({ u, t, f, under }));
+    if (stored().length) wrong.push("a write before the answer: " + N(stored()));
+    events.length = 0; const t0 = Date.now(); await page.mouse.move(u.x, u.y); await page.mouse.down({ clickCount: 1 }); await page.mouse.up({ clickCount: 1 }); await page.waitForTimeout(110); await page.mouse.down({ clickCount: 2 }); await page.mouse.up({ clickCount: 2 });
+    await page.waitForTimeout(700); const soon = await picked(); await photo(`p3-${spot}-twice`); await page.waitForTimeout(1500); await settle(page); const after = await picked(), sent = stored();
+    process.stdout.write(`P3 ${width} ${spot} twice: ${N({ events: events.map(e => ({ ...e, at: e.at - t0 })), soon, after, sent })}\n`);
+    if (events.filter(e => e.t === "mousedown").length < 1) wrong.push("the first press isn't noted: the record of the presses is blind");
+    if (await useButton()) wrong.push("the question still stands"); if (sent.length !== 1) wrong.push("not one write: " + N(sent));
+    for (const [when, now] of [["soon after", soon], ["later", after]] as const) {
+      if (now.part !== before.part || N(now.rows) !== N(before.rows)) wrong.push(`${when} another part is picked: before ${N([before.part, before.rows])}, now ${N([now.part, now.rows])}`);
+      const more = now.boxes.filter(x => !before.boxes.includes(x)); if (more.length) wrong.push(`${when} a text box opened: ${N(more)}`); if (N(now.marked) !== N(before.marked)) wrong.push(`${when} words are marked: ${N(now.marked)}`);
+    }
+    // One press a second later works as ever: the same mouse on the title picks it. Then a double click there, only noted: what the canvas does with one that is meant for it.
+    await step("one press later", async () => { const at = (await titleInCanvas()).box, x = at.x + at.width / 2, y = at.y + at.height / 2; events.length = 0; await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.up(); const now = await until(page, picked, x => TITLE.test(x.part) || N(x.rows) !== N(before.rows), 4000); await photo(`p3-${spot}-later`);
+      process.stdout.write(`P3 ${width} ${spot} later: ${N({ events: events.map(({ at: _at, ...e }) => e), now })}\n`); if (!events.some(e => e.in === "canvas")) wrong.push("a press in the canvas isn't noted: the record is blind there"); return TITLE.test(now.part) || /t_finish/.test(N(now.rows)) ? "" : "the title isn't picked: " + N(now); });
+    await step("a double click meant for the canvas", async () => { await page.waitForTimeout(800); const at = (await titleInCanvas()).box; events.length = 0; await page.mouse.dblclick(at.x + at.width / 2, at.y + at.height / 2, { delay: 20 }); await page.waitForTimeout(700); process.stdout.write(`P3 ${width} ${spot} meant: ${N({ events: events.map(({ at: _at, ...e }) => e), now: await picked() })}\n`); });
+    end(`T229 P3 ${width} ${spot}`);
+  });
+});

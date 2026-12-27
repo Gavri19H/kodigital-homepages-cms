@@ -42,8 +42,8 @@ const tap = async (find: string, what: string) => { if (!await until(w.page, () 
 const siteButton = (word: string) => `T234.button("East", ${N(word)})`;
 const toSite = async () => { await activation("Sites"); await openSite(w.page, "East"); };
 const switchIs = async (on: boolean) => { await openSite(w.page, "East"); const now = await see(w.page, `T234.is(T234.toggle("East"))`); return now === on ? "" : `the switch of ${SITE} is ${now ? "on" : "off"}`; };
-/** Gone today, read from the store of the version before this order: the case "F1 today" writes it into the log. */
-const goneToday = () => !all("SELECT id FROM leadgen_funnel_variants WHERE public_id = ? AND status = 'active'", B).length && live().length === 1;
+/** Gone today, read from the store of the version before this order (run 52157155026, "F1 today"): the row of B is deleted, not archived, with its page and its section in it; nothing else changes. */
+const goneToday = (changed: string[]) => !all("SELECT id FROM leadgen_funnel_variants WHERE public_id = ?", B).length && live().length === 1 && N(changed.map(x => x.replace(/ \d+/, "")).sort()) === N(["funnel_pages is gone", "funnel_variant_sections is gone", "funnel_variants is gone"]);
 
 interface Place { row: string; ask: any; before?(): void; go(): Promise<unknown>; press(): Promise<unknown>; asker: string; asSet?(): Promise<string>; write: RegExp; stored(changed: string[]): boolean; shown(): Promise<string> }
 const sites = () => { addSite(w.kit.database as never, "harbour", SITE, "finance"); w.kit.database.prepare("INSERT INTO leadgen_site_quotes (site_id, quote_id, enabled, slug) VALUES ('harbour', ?, 1, 'cover')").run(w.quoteRow().id); };
@@ -53,7 +53,7 @@ const statusOnly = (to: string) => (changed: string[]) => w.quoteRow().status ==
 const PLACES: Place[] = [
   { row: "F1", ask: { title: "Delete version B?", line: "Its pages and rules go for good.", action: "Delete" }, go: versions, asker: DELETES + ".at(-1)",
     press: async () => { const n = await js<number>(w.page, DELETES + ".length"); if (n !== 2) throw new Error(`${n} Delete variant, not one a version; there stands: ${await there(w.page)}`); await tap(DELETES + ".at(-1)", "Delete variant"); },
-    write: /^DELETE /, stored: () => goneToday(), shown: async () => { await versions(); const n = await js<number>(w.page, DELETES + ".length"); return n < 2 ? "" : `${n} versions still offer Delete variant`; } },
+    write: /^DELETE /, stored: goneToday, shown: async () => { await versions(); const n = await js<number>(w.page, DELETES + ".length"); return n < 2 ? "" : `${n} versions still offer Delete variant`; } },
   { row: "F2", ask: { title: "Archive this funnel?", line: "Draft brings it back.", action: "Archive" }, go: () => activation("Status"), asker: BAR("Archived"), press: () => tap(BAR("Archived"), "Archived in the bar"), asSet: () => pickedIs("Draft"), write: /quotes/, stored: statusOnly("archived"), shown: () => pickedIs("Archived") },
   { row: "F3", ask: { title: "Reactivate this funnel?", line: "It comes back as a draft.", action: "Reactivate" }, before: () => { w.kit.database.prepare("UPDATE leadgen_quotes SET status = 'archived' WHERE id = ?").run(w.quoteRow().id); }, go: () => activation("Status"), asker: BAR("Draft"), press: () => tap(BAR("Draft"), "Draft in the bar"), asSet: () => pickedIs("Archived"), write: /quotes/, stored: statusOnly("draft"), shown: () => pickedIs("Draft") },
   { row: "F4", ask: OFF, before: sites, go: async () => { await toSite(); await setSite(w.page, "East", { on: false }); }, asker: siteButton("Save"), press: () => tap(siteButton("Save"), "Save of the site"), asSet: () => switchIs(false), write: /^PUT /, stored: isOff, shown: async () => { await toSite(); return switchIs(false); } },
@@ -83,7 +83,7 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
     await p.press(); await w.page.waitForTimeout(1500); if (await openQuestion(w.page)) await answer(w.page, "action");
     await until(w.page, () => w.writes.length, Boolean, 5000); await w.page.waitForTimeout(1500);
     const text = `F1 today ${width}: ${N({ said, writes: w.writes, B: all("SELECT id, public_id, status FROM leadgen_funnel_variants WHERE public_id = ?", B), changed: diff(was, snap()) })}`; process.stdout.write(text + "\n");
-    expect(goneToday(), text).toBe(true);
+    expect(goneToday(real(diff(was, snap()))), text).toBe(true);
   });
   for (const p of PLACES) {
     for (const how of ["Cancel", "Escape"] as const) it(`T229.4 ${p.row} ${how} ${width}: nothing is stored`, T, async () => {
@@ -103,4 +103,24 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
       await step("after a reload", async () => { await enter(w); return p.shown(); }); await photo(name + "-reload"); end(`T229.4 ${p.row} action ${width}`, was);
     });
   }
+  // Repair 1, P4: a Save whose answer never came (the server has it) comes before the switch-off.
+  for (const how of ["Cancel", "action"] as const) it(`T229 P4 ${width} ${how}: after a Save without an answer the switch-off still asks`, T, async () => {
+    const p = PLACES.find(x => x.row === "F4")!, name = `p4-${how}`.toLowerCase(); await begin({ ...p, go: toSite }, width);
+    say("set-up: stored On", site()?.enabled === 1, site()); w.answer = { to: /^PUT /, as: "lost", times: 1 };
+    await setSite(w.page, "East", { address: "cover-two" }); await tap(siteButton("Save"), "Save of the site");
+    // A new address of a live funnel is asked about first (T234): Publish anyway; the answer to that write is the one that gets lost.
+    const anyway = w.page.getByRole("button", { name: /^Publish anyway$/ }).filter({ visible: true }).first(); await until(w.page, async () => w.replies.length || await anyway.count(), Boolean, 8000); if (!w.replies.length && await anyway.count()) await anyway.click({ timeout: 8000 });
+    await until(w.page, () => w.replies.length, Boolean, 8000); await w.page.waitForTimeout(1500); await settle(w.page);
+    const lost = [...w.writes], after = site(), says = await there(w.page); process.stdout.write(`P4 ${width} ${how} without an answer: ${N({ lost, replies: w.replies, stored: after, says })}\n`); await photo(name + "-lost");
+    if (lost.length !== 1 || w.answer.times || after?.enabled !== 1 || !N(after).includes("cover-two")) throw new Error("set-up: not one Save with the new address, stored and without an answer: " + N({ lost, after }));
+    w.writes.length = 0; await openSite(w.page, "East"); await setSite(w.page, "East", { on: false }); const was = snap(); await asks(p, name, was);
+    if (how === "Cancel") {
+      await step("Cancel", () => answer(w.page, "Cancel")); await step("the window", () => gone(line(w.page, p.ask.title))); await w.page.waitForTimeout(1200);
+      say("nothing is sent", !w.writes.length, w.writes); say("nothing stored", !diff(was, snap()).length, diff(was, snap())); await step("the switch as set", () => switchIs(false));
+    } else {
+      await step("Turn off", () => answer(w.page, "action")); await until(w.page, () => !site()?.enabled, Boolean, 6000); await w.page.waitForTimeout(2500);
+      say("one switch-off", w.writes.length === 1 && /^(PUT|DELETE)$/.test(w.writes[0]!.method), w.writes); say("no second On", !w.writes.some(x => /"(enabled|on|active)":(true|1)\b/.test(N(x.body))), w.writes); say("stored Off", site() ? !site().enabled : true, site());
+    }
+    await photo(name + "-after"); end(`T229 P4 ${width} ${how}`, was);
+  });
 });
