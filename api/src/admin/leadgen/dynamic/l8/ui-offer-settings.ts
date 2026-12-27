@@ -23,14 +23,10 @@ function describePlan(product: OfferProduct, renewal: OfferProduct | undefined, 
   const when = product.trial_days ? `After a ${product.trial_days}-day trial` : "Today";
   const next = renewal ?? (product.interval.unit === "once" ? undefined : product);
   if (compact) {
-    const parts = [product.trial_days ? `Trial ${product.trial_days} days` : "Today",
-      price(first) + " · " + (product.interval.unit === "once" ? "Once" : periodWords(product.interval))];
-    if (first !== product.regular_cents && next !== product) parts.push("Regular " + price(product.regular_cents));
-    if (next) parts.push((next === product ? "Renewal" : next.name) + " " + price(next.regular_cents)
-      + " / " + (next.interval.unit === "once" ? "once" : periodWords(next.interval)));
-    if (product.addon_route) parts.push(product.addon_route.replace("_", " "));
-    if (product.app_plan_id?.trim()) parts.push("Plan " + product.app_plan_id);
-    return parts.join(" · ");
+    if (!next) return price(first) + " once";
+    const start = product.trial_days ? `Trial ${product.trial_days} days` : price(first) + " today";
+    return start + " · " + (next === product ? "" : "then ")
+      + offerPriceAmount(next.regular_cents) + " / " + periodWords(next.interval);
   }
   let words = product.interval.unit === "once"
     ? `${when}, the one-time charge is ${price(first)}.`
