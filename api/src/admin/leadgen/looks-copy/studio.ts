@@ -336,8 +336,10 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     const stale = new Set<any>(doc.querySelectorAll?.("[data-timing-alert]") ?? []);
     errors.forEach(h => {
       const open = editor?.dataset.partStart === h.qid && editor;
-      const target = (open && open.querySelector(editedKey(h).includes("delay_ms") ? "[data-timing-wait]" : '[data-look-key="motion.in.start"]'))
-        || rows.find(row => row.dataset.timingPart === h.qid);
+      const key = editedKey(h);
+      const field = open && open.querySelector('[data-look-editing="' + key + '"]');
+      const target = open ? (key.includes("delay_ms") ? field?.querySelector("[data-timing-wait]") : field)
+        : rows.find(row => row.dataset.timingPart === h.qid);
       if (!target) return;
       const old = target.querySelector("[data-timing-alert]");
       if (old?.dataset.timingAlert === id(h) && old.parentNode === target) {
@@ -381,8 +383,6 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       host.activePress = press;
       void press?.then(() => { if (host.activePress === press) host.activePress = undefined; });
     }, true);
-    const refused = pending();
-    if (refused && reasons[id(refused)] && isTiming(refused)) desktop = editedKey(refused).endsWith("@desktop");
     let loaded = false;
     // Read saved overrides from the live node after settlement. The plan
     // supplies defaults for older parts that have no look of their own.

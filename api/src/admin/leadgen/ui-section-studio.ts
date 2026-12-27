@@ -5875,6 +5875,32 @@ ${ENGINE_WAY_SCRIPT}
     }
     return same;
   }
+  // Mirror fieldsOf and collectAnswerKeyClaims for each snapshot, never the live draft.
+  function replayHasKey(content, node, field) {
+    if (isVehicleSourceNode(node) && node.props.vehicle_asks === 'make' &&
+        node.internal_field && field === node.internal_field + '_snapshot') return true;
+    var foreign = null;
+    if (node.type === 'AddressAutocompleteQuestion') {
+      foreign = Object.create(null);
+      walkTree(content.components, 1, function (other) {
+        if (other === node || other.type === 'ValidationError' || isContainerType(other.type) ||
+            typeMeta(other.type).question_group) return;
+        var base = trimStr(other.internal_field);
+        if (base) foreign[base] = true;
+        if (other.type === 'NameFieldsGroup') {
+          var parts = other.props && other.props.fields;
+          foreign[trimStr(parts && parts[0]) || 'first'] = true;
+          foreign[trimStr(parts && parts[1]) || 'last'] = true;
+        } else if (other.type === 'AddressAutocompleteQuestion') {
+          liveAnswerKeysOf(other, null).forEach(function (k) { foreign[k.key] = true; });
+          addressPartKinds(other).forEach(function (kind) {
+            if (kind !== 'full_address') foreign[(base || other.question_id || 'address') + '_' + kind] = true;
+          });
+        }
+      });
+    }
+    return liveAnswerKeysOf(node, foreign).some(function (k) { return k.key === field; });
+  }
   // A content write can advance the maps version and rename an existing answer.
   // Only the base changes. A different address suffix is a different answer.
   function replayField(edge, stored, before) {
@@ -5886,10 +5912,8 @@ ${ENGINE_WAY_SCRIPT}
     var from = old.node.internal_field, to = now.node.internal_field;
     if (!from || !to || from === to || !field.startsWith(from)) return field;
     var next = to + field.slice(from.length);
-    var keys = liveAnswerKeysOf(now.node, null);
-    if (keys.some(function (k) { return k.key === field; })) return field;
-    return liveAnswerKeysOf(old.node, null).some(function (k) { return k.key === field; }) &&
-      keys.some(function (k) { return k.key === next; }) ? next : field;
+    if (replayHasKey(stored, now.node, field)) return field;
+    return replayHasKey(before, old.node, field) && replayHasKey(stored, now.node, next) ? next : field;
   }
   function replayColumn(key, value, stored) {
     if (key === 'content_json' && typeof value === 'string') value = JSON.parse(value);
