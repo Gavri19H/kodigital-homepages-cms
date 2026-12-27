@@ -1243,7 +1243,8 @@ function renderElementsList(): string {
 function renderSettingsColumn(answerFields: readonly QuoteRulesRailAnswerField[], styles: readonly DynFrameProgressStyle[], builder: boolean): string {
   if (builder) {
     return builderElementPanels(TPLBOX_ICONS, Object.fromEntries(TPLBOX_CARDS.map(card => [card.key, card.label])),
-      conditionRow(ctaConditionFieldOptions(answerFields, "__state"), ctaConditionOpOptions("eq")), renderTplBoxProgress(styles));
+      conditionRow(ctaConditionFieldOptions(answerFields, "__state"), ctaConditionOpOptions("eq")),
+      `<div class="lg-inspector-panel lg-panel-card active" data-tplbox-panel="progress"><h3>I &middot; Progress</h3><div data-progress-place></div></div>`);
   }
   return `<div class="lg-tplbox-editor" id="lg-tplbox-editor">
     <p class="form-help" id="lg-tplbox-hint" hidden>Choose a box above to edit it.</p>
@@ -1974,24 +1975,12 @@ const BUILDER_TEMPLATES = `var NOT_SAVED = 'Not saved. Try again.', UNSURE = 'Sa
     byId('lg-tpl-new-name').addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); saveNameForm(); } });
   }
 
-  // Settings opens at the element picked in Layout; the device asks for its own drawing; Esc leaves a question.
-  var SETTINGS_OF = { background: ['theme-frame', 'Background'], back: ['theme-frame', 'Background'], logo: ['theme-header', 'Header'], cta: ['theme-frame', 'Buttons'],
-    free_text: ['theme-frame', 'Buttons'], disclosure: ['theme-frame', 'Disclosure'], brand_logos: ['theme-frame', 'Logos'], images: ['theme-frame', 'Logos'],
-    progress: ['theme-progress', 'Style'], footer: ['theme-frame', 'Footer'], redirect: ['theme-frame', 'Redirect'] };
+  // The device asks for its own drawing; Esc leaves a question.
   function wireBuilderTemplates() {
-    var element = '';
     panelRoot().addEventListener('click', function (ev) {
-      var pick = ev.target.closest('[data-tplbox-pick]');
-      if (pick) { element = pick.getAttribute('data-tplbox-pick'); }
       if (ev.target.closest('[data-builder-device]')) { scheduleCanvasPreview(); }
       // Settings has templates of its own to apply, rename and delete.
       if (ev.target.closest('[data-template-view="layout"]')) { loadTemplates(true); loadQuoteDefaultTemplate(); }
-      var to = ev.target.closest('[data-template-view="settings"]') && SETTINGS_OF[element], inspector = window.__LG_INSPECTOR__;
-      if (!to || !inspector || !inspector.screens) { return; }
-      element = '';
-      if (inspector.screens.current() !== to[0]) { inspector.screens.open(to[0]); }
-      var tab = document.querySelector('[data-insp-entry="' + to[0] + '"] [data-insp-tab-btn="' + to[1] + '"]');
-      if (tab) { tab.click(); }
     });
     byId('lg-tpl-section-select').addEventListener('change', renderCanvasPreview);
     // "Save first" goes with the next change and with Save; before the list's own handler, which may say it again.
@@ -2134,17 +2123,6 @@ const BUILDER_SEND = `${SAVE_FETCH}
       body: body ? JSON.stringify(body) : undefined
     });
   }`;
-
-// The step blocks keep what is typed to themselves; in the funnel editor they say so when the page asks (funnel.ts panelRows).
-function tellsUnsaved(script: string | undefined): string | undefined {
-  return script?.replace("    var wasHidden = true;\n", "    block.unsaved = function () { return dirty; };\n    block.saving = function () { return busy; };\n    var wasHidden = true;\n");
-}
-// Short words for the same block; the long ones stay as the title.
-function shortProgressWords(html: string): string {
-  return html.replace(/<(legend|label) class="form-label">(<input[^>]*> )?(Hide on these screens|Hide on screens that are in no step|Count the current screen as done)</g,
-    (_all, tag: string, box: string | undefined, long: string) => `<${tag} class="form-label" title="${long}">${box ?? ""}${
-      long === "Hide on these screens" ? "Hide on" : long.startsWith("Hide") ? "Hide outside steps" : "Count current screen"}<`);
-}
 
 function templatesScript(styles: readonly DynFrameProgressStyle[], inspectorV2: boolean, builder = false): string {
   const labels = { ...PROGRESS_STYLE_LABELS, ...Object.fromEntries(styles.map(style => [style.key, style.label])) };
@@ -2400,7 +2378,16 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
     // the Templates panel we re-read them straight from those rows on every
     // render, so each edit shows up in the canvas live.
     if (arraysArmed) { overlayListGroups(d); }
-    overlayHiddenFrameKeys(d);
+    overlayHiddenFrameKeys(d);${builder ? `
+    // Progress is set in the inspector's panel: what is picked there and not saved yet is drawn too.
+    var inspector = window.__LG_INSPECTOR__;
+    (inspector && inspector.collectOwners ? inspector.collectOwners() : []).forEach(function (change) {
+      if (change.owner !== 'frame') { return; }
+      change.paths.forEach(function (path) {
+        var value = getPath(change.record, path);
+        setPath(d, path, value === undefined ? null : value);
+      });
+    });` : ""}
     d.version = 1;
     return d;
   }
@@ -4302,7 +4289,7 @@ ${builder ? "        dialog.querySelector('.lg-tpl-line').title = targetFunnelNa
     init();
   }
 }());
-${styles.map(style => builder ? tellsUnsaved(style.script) : style.script).filter(Boolean).join("\n;\n")}`;
+${styles.map(style => style.script).filter(Boolean).join("\n;\n")}`;
 }
 
 const TPL_SCRIPT = templatesScript([], false);
@@ -4334,7 +4321,7 @@ export function renderTemplatesTabPanel(isControl: boolean, answerFields: readon
   <div class="lg-tpl2-shell" id="lg-tpl-shell">
     <div class="lg-tpl2-left">${host ? renderBuilderElements() : renderElementsList()}</div>
     <div class="lg-tpl2-center">${host ? BUILDER_CANVAS : renderCanvas()}</div>
-    <div class="lg-tpl2-right">${host ? shortProgressWords(renderSettingsColumn(answerFields, styles, true)).replace(/>[A-L] (?:·|&middot;) /g, ">") : renderSettingsColumn(answerFields, styles, false)}</div>
+    <div class="lg-tpl2-right">${host ? renderSettingsColumn(answerFields, styles, true).replace(/>[A-L] (?:·|&middot;) /g, ">") : renderSettingsColumn(answerFields, styles, false)}</div>
   </div>${host ? "</div>" : ""}
   ${renderApplyDialog(!!host)}
   ${renderAbTemplatesDialog(!!host)}
