@@ -1,5 +1,5 @@
 import { CONNECTORS_SCRIPT, V2_CONNECTORS_SCRIPT } from "../../../../admin/leadgen/dynamic/l11/connectors-ui";
-import { PLAN_SCRIPT } from "../../../../admin/leadgen/dynamic/l11/plan-script";
+import { PLAN_SCRIPT, V2_PLAN_SCRIPT } from "../../../../admin/leadgen/dynamic/l11/plan-script";
 import { renderPlanMount } from "../../../../admin/leadgen/dynamic/l11/plan-ui";
 import { ROUTES } from "../../../../admin/leadgen/dynamic/l11/routes";
 import { renderConnectorsPanel } from "../../../../admin/leadgen/dynamic/l11/tab";
@@ -27,7 +27,7 @@ export function register(): void {
     lane: "l11", key: "connectors", label: "Connectors",
     render: ctx => renderConnectorsPanel(ctx, { planHtml: renderPlanMount() }),
     classicScript: [CONNECTORS_SCRIPT, PLAN_SCRIPT, CLASSIC_VAR_PICKER_SCRIPT].join("\n;\n"),
-    script: [V2_CONNECTORS_SCRIPT, PLAN_SCRIPT, VAR_PICKER_SCRIPT].join("\n;\n"),
+    script: [V2_CONNECTORS_SCRIPT, V2_PLAN_SCRIPT, VAR_PICKER_SCRIPT].join("\n;\n"),
   });
   registerDynPublicRoute({
     lane: "l11", method: "POST", path: "events",

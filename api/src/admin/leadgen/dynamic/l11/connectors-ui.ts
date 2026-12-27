@@ -968,7 +968,7 @@ ${ISSUES_TEXT}${full ? "\n" + ROWS_WORDS : ""}
         showStatus(savedRevision === revision ? 'Saved' : 'Unsaved changes');
       }).then(function () {
         // Those who wait for the word have read it; what was typed while the Save ran is not stored.
-        if (areaMessage === 'Saved' && openId && !save.boxSame()) showStatus('Unsaved changes');
+        if (areaMessage === 'Saved' && ((openId && !save.boxSame()) || (save.cellUnsaved && save.cellUnsaved()))) showStatus('Unsaved changes');
       });
       return Promise.resolve(saveEnd(response, submitted)).then(showStatus);` : String.raw`if (response.ok) {
         savedRevision = sentRevision;

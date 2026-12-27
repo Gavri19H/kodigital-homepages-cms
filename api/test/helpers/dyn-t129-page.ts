@@ -1,6 +1,7 @@
 // @ts-nocheck -- EYES runs inside the page, and this build has no DOM types; what is exported is typed for the tests.
 // T129 set-up: made-up funnels with connections, a gate over every request of the editor (noted, held, answered wrongly), and a
 // person's eyes and hands on the Connectors page. Everything is found by role, name and words; all words stand at the top here.
+import { planChoice } from "./event-plan-choice";
 import type { Page } from "playwright";
 import { EDITOR, openKit, type Obj } from "./t02-nothing-lost";
 import app from "../../src/index";
@@ -234,7 +235,7 @@ export async function planStart(page: Page) {
   const plus = page.locator('[data-l11-moment="quote_started"] [aria-label^="Add cell for Funnel started and Pine"]:visible');
   if (!await plus.count()) { await press(page, "Event plan"); await page.waitForTimeout(500); }
   await plus.first().click(); const cell = page.locator("[data-l11-cell]:visible"); await cell.locator('[name="event"]').fill("Start");
-  await js(page, `T129.hit((T129.controls(document.querySelector("[data-l11-cell]")).find(c => /event or user properties/i.test(c.name)) || {}).e)`); const group = page.locator("select[data-t129-hit]"); if (await group.count()) await group.selectOption({ label: "Event" });
+  await planChoice(cell, "amplitude_op", "Event");
   await page.locator("[data-l11-apply-cell]:visible").click(); await page.waitForTimeout(300);
 }
 export const toList = async (page: Page) => { await press(page, "Funnel connections").catch(() => {}); await page.waitForTimeout(300); };

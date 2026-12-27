@@ -211,7 +211,7 @@ export const QUOTE_OFFER_SCREENS_SCRIPT = String.raw`
   var questionNames = null;
   function questionRows() {
     if (questionNames === null) return { rows: [['Loading…']] };
-    if (!questionNames.length) return { rows: [['This funnel has no questions yet.']] };
+    if (!questionNames.length) return { rows: [['No questions yet.']] };
     return { rows: questionNames };
   }
   inspector.readonly('question_key', questionRows);

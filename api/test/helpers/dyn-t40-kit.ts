@@ -128,7 +128,7 @@ export const add = async (page: Page, choice: string) => { await page.locator("[
 /** Folds of the open connection stand closed: opens the one with this heading. */
 export const unfold = async (page: Page, heading: string) => { const f = page.locator("[data-l11-editor] details:not([open]) > summary:visible").filter({ hasText: new RegExp(`^\\s*${heading}\\s*$`) }); if (await f.count()) { await f.first().click(); await page.waitForTimeout(200); } };
 /** The Event plan stands on a tab of its own; the list and its unsaved changes stay behind it. */
-export const plan = async (page: Page) => { await page.locator("[data-insp-screen=scr-event-plan]:visible").click(); await page.locator("[data-l11-plan]:visible").first().waitFor(); await page.waitForTimeout(400); };
+export const plan = async (page: Page) => { await page.locator("[data-insp-screen=scr-event-plan]:visible").click(); await page.locator("[data-l11-grid]:visible").first().waitFor(); await page.waitForTimeout(400); };
 export const list = async (page: Page) => { await page.locator("[data-insp-screen=scr-connections]:visible").click(); await page.locator("[data-l11-list]:visible").first().waitFor({ state: "attached" }); await page.waitForTimeout(400); };
 export const fill = async (page: Page, name: string, v: string) => {
   const folded = page.locator("[data-l11-editor] details:not([open])").filter({ has: page.locator(`[name=${name}]`) }).locator("> summary:visible");

@@ -143,13 +143,9 @@ registerInspectorWidget({
         if (block.hasAttribute('data-l11-cell')) {
           // Moved out of the plan, it still belongs to it: the value picker offers "This moment" only there.
           block.setAttribute('data-l11-plan', '');
-          // Opening the dialog from the grid must also reveal its catalogue tab.
           var view = slot.closest('[data-insp-entry]');
           var grid = document.querySelector('[data-l11-grid]');
-          if (grid) grid.addEventListener('click', function (event) {
-            if (event.target.closest('td[data-l11-connector] button')) view.querySelector('[data-insp-tab-btn="Cell"]').click();
-          }, true);
-          block.addEventListener('close', function () { view.querySelector('[data-insp-tab-btn="Grid"]').click(); });
+          if (grid && grid.mountPlan) Promise.resolve().then(function () { grid.mountPlan(view); });
         }
         return;
       }
