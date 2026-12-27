@@ -214,7 +214,7 @@ function landerPicker(slot, ctx) {
     tools.textContent = ''; message.textContent = '';
     inspector.onInput(ctx.controlId);
   }
-  function fail(error, token) { if (token === sequence) message.textContent = error.message || 'The image could not be loaded.'; }
+  function fail(error, token) { if (token === sequence) message.textContent = error.status || error.name !== 'Error' ? 'No picture came back. Try again.' : error.message; }
   button(actions, 'Upload', function() {
     var token = begin(), file = element(tools, 'input', 'Upload an image');
     file.type = 'file'; file.accept = 'image/*';
@@ -338,6 +338,7 @@ inspector.widget('r6-p15-2', {
       slot.input.addEventListener('change', function() {
         slot.other.hidden = slot.input.value !== '__p15_new__';
         if (!slot.other.hidden) slot.other.focus();
+        try { needed(slot, slot.other.hidden || slot.other.value.trim(), 'Enter an activity.'); } catch (unread) { /* the Save refuses it */ }
       }); return;
     }
     if (path === 'kind') {
