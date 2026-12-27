@@ -32,7 +32,7 @@ export const TABLE: Record<string, readonly Setting[]> = {
     ["Hide on phones", p("footer.hide_on_mobile"), 0], ["A block's kind", null, 9, /block|type|kind/i], ["A block's alignment", null, 3, /align/i], ["A block's text", p("footer.blocks.0.text"), 0],
   ],
   "Buttons and free text": [
-    ["A button's place", p("cta_slots.0.slot"), 4], ["A button's label", null, 0, /label|text|phone/i], ["Its phone", p("cta_slots.0.tel"), 0], ["Its link", p("cta_slots.0.href"), 0], ["Its alignment", p("cta_slots.0.align"), 3], ["A condition's match", null, 2, /match/i], ["A condition's field", /cta_slots\.0\.condition\.(conditions\.\d\.)?when$/, 5], ["Its comparison", p("cta_slots.0.condition.op"), 2], ["Its value", p("cta_slots.0.condition.value"), 0],
+    ["A button's place", p("cta_slots.0.slot"), 4], ["A button's label", null, 0, /label|text|phone/i], ["Its phone", p("cta_slots.0.tel"), 0], ["Its link", p("cta_slots.0.href"), 0], ["Its alignment", p("cta_slots.0.align"), 3], ["A condition's match", null, 2, /match/i], ["A condition's field", /cta_slots\.0\.condition\.(conditions\.0\.)?when$/, 5], ["Its comparison", p("cta_slots.0.condition.op"), 2], ["Its value", p("cta_slots.0.condition.value"), 0],
     ["A text's place", p("free_text.0.slot"), 4], ["A text's alignment", /body_text\.place\.frame_align\.items\.\w+$|free_text\.0\.align$/, 3], ["A text's size", /free_text\.0\.typography\.size$|body_text\.text\.size/, 5], ["A text's colour", null, 14, /colou?r/i], ["A text's screens", null, 4, /show on|screens|pages/i], ["A block's type", null, 3, /type|block/i], ["A block's words", p("free_text.0.blocks.0.html"), 0],
   ],
   Redirect: [
