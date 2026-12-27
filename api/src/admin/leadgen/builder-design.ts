@@ -68,6 +68,13 @@ body:has([data-builder])>:is(.lg-tpl2-tpl-menu,#lg-dyn-var-picker) button:hover{
 body:has([data-builder])>#lg-dyn-var-picker input{font:400 13px/1.45 var(--a-font);padding:7px 8px;border:1px solid var(--a-line);border-radius:8px}
 /* The section editor's value window. Its own style sheet (var-picker.ts) comes later on the page, so each rule names the body too. */
 body:has([data-builder-studio])>#lg-dyn-var-picker{background:white;border:1px solid #D6DDE8;border-radius:9px}
+/* Only the list scrolls. Every part has its own row, so a missing note, line or Preview moves nothing. */
+body:has([data-builder-studio])>#lg-dyn-var-picker{grid-template-rows:repeat(4,auto) minmax(0,1fr) auto}
+body:has([data-builder-studio])>#lg-dyn-var-picker>input{grid-row:2}
+body:has([data-builder-studio])>#lg-dyn-var-picker>[data-dyn-var-note]{grid-row:3}
+body:has([data-builder-studio])>#lg-dyn-var-picker>p[role]{grid-row:4}
+body:has([data-builder-studio])>#lg-dyn-var-picker>[data-dyn-var-list]{grid-row:5;overflow-y:auto}
+body:has([data-builder-studio])>#lg-dyn-var-picker>[data-dyn-var-dialog-preview]{grid-row:6}
 body:has([data-builder-studio])>#lg-dyn-var-picker h2{font:700 13px/1.45 var(--a-font)}
 body:has([data-builder-studio])>#lg-dyn-var-picker button{font:600 11.5px/1.45 var(--a-font);padding:5px 12px;border:1px solid var(--a-line);border-radius:7px}
 body:has([data-builder-studio])>#lg-dyn-var-picker [data-dyn-var-list] button{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--a-navy)}
