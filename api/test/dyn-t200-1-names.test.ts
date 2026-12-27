@@ -81,7 +81,7 @@ async function pick(p: Page, key: Part | "section") {
 
 type Box = { left: number; top: number; right: number; bottom: number };
 type Mark = { key: string; rect: Box };
-type View = { parts: Mark[]; names: Mark[]; faults: string[] };
+type View = { parts: Mark[]; names: (Mark & { screenPx: number; device: string })[]; faults: string[] };
 
 // Work entirely in the drawing's coordinate system. The editor scales its iframe
 // differently on each device. Scrolling the drawing does not move its contents.
@@ -102,12 +102,26 @@ async function view(p: Page, expected: Part[]): Promise<View> {
       m.rect.left += win.scrollX; m.rect.right += win.scrollX;
       return m;
     });
+    const iframe = win.frameElement, f = iframe.getBoundingClientRect();
+    const cell = iframe.closest(canvas), scale = f.width / iframe.offsetWidth;
+    const device = cell.dataset.device === "desktop" ? "Desktop" : "Phone";
     const labels = all(tags);
     const names = labels.map(e => {
       // Container chips paint their label with ::after.
-      const after = win.getComputedStyle(e, "::after").content;
+      const pseudo = win.getComputedStyle(e, "::after"), after = pseudo.content;
       const painted = after === "attr(aria-label)" ? e.getAttribute("aria-label") : after.startsWith('"') ? JSON.parse(after) : "";
-      return mark(e, e.innerText.trim() || painted);
+      const text = e.innerText.trim(), key = text || painted;
+      const words = d.createTreeWalker(e, 4);
+      let painter = text ? style(e) : pseudo;
+      for (let n; text && (n = words.nextNode());) {
+        if (n.data.trim() && n.parentElement.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) {
+          painter = style(n.parentElement);
+          break;
+        }
+      }
+      const screenPx = parseFloat(painter.fontSize) * scale;
+      if (!(screenPx >= 10.5)) faults.push("Clear " + key + " on " + device + ": " + screenPx + " px on screen, expected at least 10.5 px");
+      return { ...mark(e, key), screenPx, device };
     });
     const owners = labels.map(e => e.dataset.canvasName || e.dataset.containerChip || e.dataset.moveHandle ||
       e.closest("[data-question-id]")?.dataset.questionId || e.closest("[data-selection-wrap]")?.querySelector("[data-question-id]")?.dataset.questionId);
@@ -150,10 +164,10 @@ async function view(p: Page, expected: Part[]): Promise<View> {
       if (!e.closest(tags)) obstacles.push(mark(e, e.outerHTML.slice(0, 75)));
     // The scrolling device can be shorter than its iframe. Project its edges
     // back into CSS pixels in the drawing, without rounding the tag or text.
-    const iframe = win.frameElement, f = iframe.getBoundingClientRect();
-    const device = iframe.closest(canvas).getBoundingClientRect(), scale = f.width / iframe.offsetWidth;
-    const bounds = { left: Math.max(0, (device.left - f.left) / scale), top: Math.max(0, (device.top - f.top) / scale),
-      right: Math.min(win.innerWidth, (device.right - f.left) / scale), bottom: Math.min(win.innerHeight, (device.bottom - f.top) / scale) };
+    const outer = cell.getBoundingClientRect();
+    const left = outer.left + cell.clientLeft - f.left, top = outer.top + cell.clientTop - f.top;
+    const bounds = { left: Math.max(0, left / scale), top: Math.max(0, top / scale),
+      right: Math.min(win.innerWidth, (left + cell.clientWidth) / scale), bottom: Math.min(win.innerHeight, (top + cell.clientHeight) / scale) };
     for (const [i, name] of names.entries()) {
       const a = name.rect, el = labels[i];
       if (a.left < bounds.left || a.top < bounds.top || a.right > bounds.right || a.bottom > bounds.bottom ||
@@ -168,6 +182,8 @@ async function view(p: Page, expected: Part[]): Promise<View> {
     return { parts, names, faults };
   }, { tags, canvas, wanted: expected.map(key => [key, kinds[key]] as const) });
 }
+// Reporting only. Each assertion and each planted fault uses its own live view.
+const measured = new Map<string, number[]>();
 async function still(p: Page, ...expected: Part[]) {
   await ready(p);
   let previous = await view(p, expected);
@@ -176,7 +192,13 @@ async function still(p: Page, ...expected: Part[]) {
     await p.waitForTimeout(100);
     await settle(p);
     const now = await view(p, expected);
-    if (now.names.length === expected.length && N(now) === N(previous)) return now;
+    if (now.names.length === expected.length && N(now) === N(previous)) {
+      for (const n of now.names) {
+        const key = p.viewportSize()?.width + " " + n.device;
+        measured.set(key, [...(measured.get(key) ?? []), n.screenPx]);
+      }
+      return now;
+    }
     previous = now;
   } while (Date.now() < end);
   if (previous.names.length === expected.length) previous.faults.push("names did not stand still " + N(previous.names));
@@ -309,13 +331,22 @@ async function common(p: Page, screen: Screen, width: number) {
   return issues;
 }
 
+async function canvasPicture(p: Page, screen: string) {
+  await p.locator(size).first().evaluate((e: any) => {
+    e.scrollIntoView({ block: "start" });
+    e.ownerDocument.defaultView.scrollBy(0, -12);
+  });
+  await settle(p);
+  await picture(p, screen);
+}
+
 async function design(p: Page, screen: Screen, width: number, baseline: Mark[], key: Part) {
   const addOpen = screen === "add-parts";
   const root = screen.startsWith("canvas") ? desk : list;
   const issues: Finding[] = [];
   const drawing = async () => {
     const v = await view(p, [key]);
-    return [...v.faults, ...moved(baseline, v.parts)].map(s => problem("Canvas", s));
+    return [...v.faults, ...moved(baseline, v.parts)].map(s => problem(s.startsWith("Clear ") ? "Clear" : "Canvas", s));
   };
   const reset = async () => {
     await toTop(p.locator(addOpen ? tiles + ":visible" : row(key)).first());
@@ -324,14 +355,8 @@ async function design(p: Page, screen: Screen, width: number, baseline: Mark[], 
     await settle(p);
   };
   await reset();
-  if (screen.startsWith("canvas")) {
-    await p.locator(size).first().evaluate((e: any) => {
-      e.scrollIntoView({ block: "start" });
-      e.ownerDocument.defaultView.scrollBy(0, -12);
-    });
-    await settle(p);
-  }
-  await picture(p, screen);
+  if (screen.startsWith("canvas")) await canvasPicture(p, screen);
+  else await picture(p, screen);
   await reset();
   await withoutMessages(p, async () => {
     // Judge the controls separately so the device bezel isn't treated as a control border.
@@ -359,8 +384,16 @@ async function design(p: Page, screen: Screen, width: number, baseline: Mark[], 
       try {
         await settle(p);
         const red = (await read()).find(f => f.rule === rule && !old.some(o => o.says === f.says) &&
-          (rule !== "Canvas" || f.says.startsWith("covers ") && f.says.includes("Meadow")));
-        if (red) noteBreak(rule, screen + " " + width + " " + what, red.says);
+          (rule !== "Canvas" || f.says.startsWith("covers ") && f.says.includes("Meadow")) &&
+          (rule !== "Clear" || f.says.startsWith("Clear Tiny ") && Math.abs(parseFloat(f.says.split(": ")[1]!) - 5) < 0.001));
+        if (red) {
+          if (rule === "Clear") {
+            const device = screen === "canvas-desktop" ? "Desktop" : "Phone";
+            const sizes = measured.get(width + " " + device);
+            if (sizes?.length) what += " (minimum over " + sizes.length + " settled names so far: " + Math.min(...sizes) + " px)";
+          }
+          noteBreak(rule, screen + " " + width + " " + what, red.says);
+        }
         else issues.push(problem(rule, "missed break " + what));
       } finally { await p.evaluate("window.undoT200()"); await settle(p); }
     }
@@ -380,6 +413,13 @@ async function design(p: Page, screen: Screen, width: number, baseline: Mark[], 
       const b=range.getBoundingClientRect(), tag=doc.createElement("div");
       tag.setAttribute("data-canvas-name","meadow");tag.setAttribute("data-name-visible","");tag.textContent="Text";
       for(const [k,v] of Object.entries({position:"fixed",left:b.left+"px",top:b.top+"px",width:"60px",height:"24px",background:"navy",color:"white",transition:"none",opacity:"1",visibility:"visible"}))tag.style.setProperty(k,v,"important");
+      doc.body.append(tag);window.undoT200=()=>tag.remove();
+    }`);
+    if (screen.startsWith("canvas")) await prove("Clear", "name at 5 px on screen", drawing, `{
+      const frame=document.querySelector("${frame}"), doc=frame.contentDocument, tag=doc.createElement("div");
+      const scale=frame.getBoundingClientRect().width/frame.offsetWidth;
+      tag.setAttribute("data-canvas-name","two");tag.setAttribute("data-name-visible","");tag.textContent="Tiny";
+      for(const [k,v] of Object.entries({position:"fixed",left:"20px",top:"20px","font-size":5/scale+"px",transition:"none",opacity:"1",visibility:"visible"}))tag.style.setProperty(k,v,"important");
       doc.body.append(tag);window.undoT200=()=>tag.remove();
     }`);
   });
@@ -414,11 +454,9 @@ for (const width of [390, 1280]) describe(width + "px", () => {
       for (const key of (Object.keys(kinds) as Part[]).slice(0, pulled ? 4 : 8)) {
         await pick(p, key);
         const v = await still(p, key);
+        if (pulled && device === "Phone" && key === "two") await canvasPicture(p, "canvas-pulled");
         const faults = [...v.faults, ...moved(initial.parts, v.parts)];
-        if (faults.length) {
-          bad.push(...faults.map(f => device + " " + key + " " + f));
-          await picture(p, "pick-" + (pulled ? "pulled-" : "") + device.toLowerCase() + "-" + key);
-        }
+        bad.push(...faults.map(f => device + " " + key + " " + f));
       }
     }
     check(!bad.length, "Canvas", bad);
@@ -437,6 +475,7 @@ for (const width of [390, 1280]) describe(width + "px", () => {
     bad.push(...(await still(p, "two")).faults);
     await pick(p, "section");
     bad.push(...(await still(p)).faults);
+    await canvasPicture(p, "canvas-section");
     check(!bad.length, "Canvas", bad);
   }), 40000);
 
@@ -467,7 +506,7 @@ for (const width of [390, 1280]) describe(width + "px", () => {
   }), 25000);
 
   for (const screen of screens) it((screen.startsWith("canvas") ? "T200.1 row 1 " : screen === "add-parts" ? "T200.2 row 2 " : "T200.2 row 1 ") +
-    rules.map(rule => "Design " + rule + " " + screen + " " + width).join(" | "), () => editor(width, false, async p => {
+    (screen.startsWith("canvas") ? [...rules, "Clear"] : rules).map(rule => "Design " + rule + " " + screen + " " + width).join(" | "), () => editor(width, false, async p => {
       if (screen === "canvas-desktop") await desktop(p);
       const before = await still(p);
       const key = screen.startsWith("canvas") ? "two" : "card";
