@@ -556,6 +556,7 @@ ${studioPartRoot} [data-insp-entry=part-contact] .studio-rules-always-row{backgr
 
 [data-builder-studio] .studio-cell-inspector:has([data-insp-entry]:not([hidden])){padding-block:10px}
 ${studioPanel} [data-insp-lock]:not([hidden]){display:block;margin-top:4px!important}
+${studioPanel} [data-insp-entry=part-checkout] [data-insp-lock]>span+button{margin-left:6px!important}
 ${studioPanel} [data-insp-tab] input[type=number]{width:55px!important;min-width:0!important;min-height:0!important;max-width:100%;padding:2px 4px!important;border-radius:5px!important;font-weight:700!important}
 ${studioPanel} :is([data-l1-box-chips],[data-l1-box-chips] *,[data-l1-chip]){font-size:11.5px!important}
 ${studioPanel} :is([data-studio-colour],[data-look-control=colour],[data-insp-own]){align-items:center}

@@ -109,6 +109,8 @@ export const inspectorLayoutScript = `(function () {
       if (select.selectedIndex !== picked) select.selectedIndex = picked;
     }
     var listNames = {
+      'Narrow card on desktop':'Narrow card', 'Under the Pay button':'Below Pay', 'In a box above the form':'Above the form',
+      'Spinner in the button':'Button spinner', 'Count to the new price':'Count',
       'Stuck to the top':'Stuck on top', 'Stuck to the bottom':'Stuck below',
       'No default — the visitor picks':'No default',
       'Bold, in a theme colour':'Bold, coloured', 'Bold, accent colour':'Bold, coloured', 'Bold, in colour':'Bold, coloured',
@@ -747,7 +749,7 @@ export const inspectorLayoutScript = `(function () {
       entry.querySelectorAll('[data-insp-widget-slot] p:has(a)').forEach(function (line) {
         if (line.textContent.startsWith('No app account sign-up in ')) line.replaceChildren('No sign-up connected. ', line.querySelector('a'));
       });
-      entry.querySelectorAll('[aria-label="Warnings on this part"] li>strong,[data-insp-widget-slot]:not(:has(*)),' +
+      entry.querySelectorAll('[data-insp-widget-slot]:not(:has(*)),' +
         'p[role=status],[data-insp-widget-slot] small,[data-m03-note],[data-l2=after-at-once-note]>span,.form-help:not(:has(*)),.form-hint:not(:has(*)),output:not(:has(*)),[data-r6p09-nudge]').forEach(function (note) {
         var words = note.textContent.trim();
         if (words === 'No app account sign-up in Funnel connections.') note.textContent = 'No sign-up connected.';
@@ -755,8 +757,6 @@ export const inspectorLayoutScript = `(function () {
         if (words === 's (funnel default 2 to 10)') note.textContent = 's (2–10)';
         if (words === 's from screen entry' || entry.dataset.inspEntry === 'part-line-chart' && words.startsWith('s,')) note.textContent = 's';
         if (words === 'px, up to the row width') note.textContent = 'px';
-        var payment = words.match(/^Checkout offer has no payment keys(?: [(](.*)[)])?$/);
-        if (payment && !note.children.length) note.textContent = 'No payment keys' + (payment[1] ? ': ' + payment[1] : '');
         if (words.startsWith('Saved before this setting:')) note.textContent = 'Older setting kept.';
         if (note.closest('[data-insp-control$="/all-bars-take"]') && words.startsWith('s,')) note.textContent = 's';
         else if (/^(px|items) /i.test(words) && note.matches('.form-help')) note.textContent = words.split(' ')[0];
