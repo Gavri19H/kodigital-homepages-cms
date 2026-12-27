@@ -30,6 +30,8 @@ export async function world(entries: readonly string[], touch = false, more: rea
       const c = of(e); qids.set(e, c[1]!.question_id); heads.set(e, c[0]!.question_id);
       if (c[0]!.type !== "ContinueButton") ((c[0]!.props ??= {}).dyn ??= {}).motion = { enter: "fade_up" };
       if (e === "part-number") { delete c[1]!.props.dyn; delete c[1]!.props.unit; }
+      // The plain date field: its wheels hide the box that carries the part's id and stay in sight (S0:MOTION-WHOLE-PART).
+      if (e === "part-date") delete c[1]!.props.dyn.date_look;
       if (c[1]!.props?.dyn) delete c[1]!.props.dyn.motion;
       if (entries.includes(e) && added.length) c.splice(2, 0, ...added);
     }
@@ -89,13 +91,13 @@ export async function toPanel(p: Ed) {
   await js(p, `(()=>{const e=document.querySelector("${panel}");for(let a=e;a;a=a.parentElement)a.scrollTop=0;scrollTo(0,0);if(innerWidth===390)e.scrollIntoView({block:"start",behavior:"instant"})})()`);
   await frames(p);
 }
-/** The part picked in Layers and its tab Animation open. A press can come before the editor listens: again until it stands. */
+const picked = new WeakMap<Ed, string>();
+/** The part picked in Layers and its tab Animation open. One press alone: two quick ones on a group go on to the part inside it. */
 export async function animation(p: Ed, q: string) {
-  const tab = vis(p, '[data-insp-tab-btn="Animation"]').first();
-  for (let i = 0; i < 20 && !await tab.isVisible(); i++) {
-    await p.locator(`[data-outline-qid="${q}"] [data-outline-row]`).first().evaluate((e: any) => e.click()).catch(() => {});
-    await p.waitForTimeout(400);
-  }
+  const tab = vis(p, '[data-insp-tab-btn="Animation"]').first(), press = () => p.locator(`[data-outline-qid="${q}"] [data-outline-row]`).first().evaluate((e: any) => e.click());
+  await press().catch(() => {});
+  for (let i = 0; i < 80 && !await tab.isVisible(); i++) { await p.waitForTimeout(100); if (i === 40) await press().catch(() => {}); }
+  picked.set(p, q);
   if (!await tab.isVisible()) throw new Error(`no tab Animation for ${q}; the panel says: ${await words(p)}`);
   await tab.click(); await vis(p, "[data-part-timing]").first().waitFor().catch(async () => { throw new Error(`no blue line in Animation; the panel says: ${await words(p)}`); });
   await quiet(p); await toPanel(p);
@@ -136,6 +138,8 @@ export const readRow = (p: Ed) => js<Row>(p, `(()=>{${PAGE}
 export async function timing(p: Ed) {
   await vis(p, "[data-part-timing]").first().click();
   await rowReady(p);
+  const open = await js<string>(p, `[...document.querySelectorAll("[data-part-start]")].filter(e=>e.checkVisibility()).map(e=>e.getAttribute("data-part-start")).join()`);
+  if (open !== picked.get(p)) throw new Error(`the blue line of ${picked.get(p)} opened the row of ${open || "nothing"}`);
 }
 export async function rowReady(p: Ed) {
   let r = await readRow(p);
@@ -185,6 +189,8 @@ export interface Visit { there: boolean; soon: number; before: number; before6?:
 export async function visit(w: World, one: One, width: number, o: { far?: boolean; long?: boolean; fault?: "shown" | "late" } = {}): Promise<Visit> {
   const p = await w.s.open(width, 844) as Tab, sel = `[data-question-id="${one.q}"],[data-lg-dyn-id="${one.q}"]`;
   await p.context().addInitScript(`(()=>{const sel=${N(sel)},W=window,far=${!!o.far},fault=${N(o.fault ?? "")};W.__t={marks:[],eye:null,head:null,ready:null};
+    // "As long as nobody scrolls": the page puts the cursor into a date field by itself, and the browser would scroll down to it.
+    if(far){const put=HTMLElement.prototype.focus;HTMLElement.prototype.focus=function(o){return put.call(this,{...o,preventScroll:true})}}
     const outer=()=>[...document.querySelectorAll(sel)].find(e=>!e.parentElement.closest(sel));
     const top=()=>W.__t.top??document.querySelector('[data-question-id="${one.head}"],[data-lg-dyn-id="${one.head}"]');
     W.__sight=e=>{let o=1;for(let a=e;a;a=a.parentElement){const s=getComputedStyle(a);if(s.display==="none")return 0;o*=+s.opacity}return getComputedStyle(e).visibility==="visible"?o:0};W.__outer=outer;
