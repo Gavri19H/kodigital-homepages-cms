@@ -143,6 +143,155 @@ for (const width of widths) describe(width + "px", () => {
     check(!failures.length && !s.writes.length, "Back or Cancel", {failures,writes:s.writes});
   });
 
+  row("T140 repair row 3 — editing Next clears Saved", async ({p}) => {
+    await saveBegin(p);
+    await prove(p,"Phone and computer","Saved below Save",()=>savedBesideSave(p),saved(p),
+      {position:"relative",top:"50px"});
+    await event(p,"Begin").click();
+    await nameBox(p).fill("Next");
+    await saved(p).waitFor({state:"hidden",timeout:1200}).catch(()=>{});
+    await frame(p);
+    const cleared=async()=>check(!await status(p).filter({hasText:/\bSaved\b/i}).count(),
+      "Saved still shown after editing Next",await footer(p));
+    await insertedFault(p,save(p),'<span data-l11-status>Saved.</span>',"Words","stale Saved after Next",cleared);
+  });
+
+  if (width===1280) row("T140 repair row 4 — late Save leaves Unsaved changes", async s => {
+    const {p}=s;
+    await saveBegin(p);
+    await event(p,"Begin").click();
+    await nameBox(p).fill("Next");
+    await button(editor(p),"Save cell").click();
+    await event(p,"Next").waitFor();
+    const hold=await holdSave(s,"Next");
+    try {
+      await save(p).click();
+      await hold.stored();
+      await event(p,"Next").click();
+      await nameBox(p).fill("Later");
+      await draft(p,"Later",true);
+      // Record the foot across the reply, including a transient Saved.
+      await p.evaluate(`(() => {
+        const read = () => [...document.querySelectorAll('[data-l11-status]')]
+          .filter(e=>e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})).map(e=>e.innerText.trim()).join(" ");
+        window.t140History = [read()];
+        window.t140Observer = new MutationObserver(()=>{
+          const value=read();
+          if(value!==window.t140History.at(-1)) window.t140History.push(value);
+        });
+        window.t140Observer.observe(document.body,{childList:true,subtree:true,characterData:true,attributes:true});
+      })()`);
+      await hold.release();
+      await status(p).filter({hasText:/^\s*Unsaved changes\.?\s*$/}).waitFor({timeout:2000}).catch(()=>{});
+      await draft(p,"Later",true);
+      const unsaved=async()=>{
+        const history=await p.evaluate<string[]>("window.t140History");
+        check(!history.some(t=>/\bSaved\b/i.test(t)) && /^Unsaved changes\.?$/.test(history.at(-1)??"") &&
+          s.writes.length===2,"Expected only Unsaved changes after reply",{history,writes:s.writes});
+      };
+      await unsaved();
+      await replaceWords(status(p),"Saved.","Words","late Saved over a newer draft",unsaved);
+      await p.evaluate("window.t140Observer.disconnect()");
+    } finally {await hold.release();}
+  });
+
+  if (width===1280) row("T140 repair row 5 — removing Pine discards the open draft", async ({p}) => {
+    await rename(p);
+    await shown(p,'[data-insp-screen="scr-connections"]').click();
+    const pine=shown(p,"[data-l11-edit]").filter({has:words(p,"Pine")});
+    await pine.click();
+    await shown(p,"[data-l11-editor] [data-l11-remove]").click();
+    const confirm=shown(p,"dialog[open], [role=dialog]").filter({hasText:/Pine/i});
+    await button(confirm,"Remove").click();
+    await pine.waitFor({state:"hidden"});
+    await showGrid(p);
+    await insertedFault(p,save(p),'<input name="event" value="Begin">',"One place","orphaned Pine draft",async()=>{
+      const heads=(await readTable(p)).heads;
+      const page=await p.locator("body").innerText();
+      const values=await shown(p,"input, textarea, select").evaluateAll(es=>es.map((e:any)=>e.value));
+      const opened=await nameBox(p).count()+await button(plan(p),"Save cell").count();
+      check(!heads.includes("pine") && heads.includes("shop") && !opened && !/\bBegin\b/i.test([page,...values].join(" ")),
+        "Removed Pine left a draft or editor",{heads,opened,page,values});
+    });
+  });
+
+  row("T140 repair row 6 — grey when beside Start alone", async ({p}) => {
+    await event(p,"Start").click();
+    const cell=editor(p);
+    await onlyWhen(cell).click();
+    const first=shown(cell,"[name=first_purchase_only]").or(cell.getByRole("switch",{name:"First purchase only"}));
+    if (await first.count()) await first.click();
+    else await words(cell,"First purchase only").click();
+    await button(cell,"Save cell").click();
+    await nameBox(p).waitFor({state:"hidden"});
+    await frame(p);
+    await picture(p,"data-grid-when");
+    await prove(p,"Look","magenta when beside Start",()=>whenMark(p),words(grid(p),/^when$/i),
+      {color:"#ff00ff"});
+    await insertedFault(p,event(p,"Red"),"<span>when</span>","One place","when beside Red",()=>whenMark(p));
+  });
+
+  row("T140 repair row 7 — 40-letter column title and unchanged height", async ({p}) => {
+    const baseline=await headerHeight(p);
+    await shown(p,'[data-insp-screen="scr-connections"]').click();
+    await shown(p,"[data-l11-edit]").filter({has:words(p,"Shop")}).click();
+    const settings=shown(p,"[data-l11-editor]");
+    await shown(settings,"input[name=name]").fill(longConnection);
+    await button(settings,"Done").click();
+    await settings.waitFor({state:"hidden"});
+    await showGrid(p);
+    const region=await markRegion(p,"data-grid");
+    await picture(p,"data-grid-long");
+    const issues=await design(p,region,"data-grid","-long");
+    const head=await longHeader(p,baseline);
+    if((await head.textContent())?.trim()===longConnection)
+      await prove(p,"Phone and computer","column without ellipsis",()=>longHeader(p,baseline),head,{"text-overflow":"clip"});
+    else await replaceWords(head,"WWW","Phone and computer","column without ellipsis",()=>longHeader(p,baseline));
+    await prove(p,"Phone and computer","missing full title",()=>longHeader(p,baseline),
+      head.locator("xpath=ancestor-or-self::*[@title][1]"),{},"title");
+    await prove(p,"Phone and computer","tall column heading",()=>longHeader(p,baseline),
+      head.locator("xpath=ancestor-or-self::*[self::th or @role='columnheader'][1]"),{"padding-top":"80px"});
+    check(!issues.length,"Design data-grid-long",issues);
+  });
+
+  row("T140 repair row 8 — empty event refusal aligned below Event name", async ({p}) => {
+    await event(p,"Start").click();
+    await nameBox(p).fill("");
+    await button(editor(p),"Save cell").click();
+    const alert=shown(editor(p),"[role=alert]").filter({hasText:/\S/});
+    await alert.first().waitFor({timeout:1800}).catch(()=>{});
+    await frame(p);
+    await prove(p,"Look","refusal shifted right",()=>refusal(p,alert),alert,{position:"relative",left:"25px"});
+    await prove(p,"Look","refusal too far below",()=>refusal(p,alert),alert,{position:"relative",top:"30px"});
+  });
+
+  row("T140 repair row 9 — Design data-grid-menu "+width, async ({p}) => {
+    await columnMenu(p);
+  });
+
+  if (width===390) row("T140 repair row 10a — Names in reports", async ({p}) => {
+    const reports=button(plan(p),/^Names in reports/i);
+    await reports.click();
+    await frame(p);
+    const empty=words(plan(p),"No questions yet.");
+    await prove(p,"Words","wrapped No questions yet.",()=>singleLine(empty),empty,
+      {display:"block",width:"24px","max-width":"24px","white-space":"normal","overflow-wrap":"anywhere"});
+  });
+  if (width===390) row("T140 repair row 10b — Colour changes", async ({p}) => {
+    await event(p,"Start").click();
+    const cell=editor(p);
+    await once(fieldNames(cell),"Colour field");
+    check(equal(await fields(cell),["Colour"]),"Expected Colour",await fields(cell));
+    const more=button(cell,/^\s*More\b/i);
+    await once(more,"Colour's More");
+    await more.click();
+    const change=shown(cell,'select[name=change]').or(cell.getByRole("combobox",{name:/^Changes?$/i})).filter({visible:true});
+    await once(change,"Change list");
+    await changeOptions(change);
+    await replaceWords(change.locator("option").filter({hasText:/^After first word$/}),"After the first word",
+      "Words","old Change option",()=>changeOptions(change));
+  });
+
   for (const screen of ["data-grid","data-cell","data-shop"] as const) describe(screen, () => {
     const findings: Finding[] = [];
     // One visit per group. Record each state before any fault is planted in it.
@@ -161,6 +310,8 @@ for (const width of widths) describe(width + "px", () => {
             if (!await plant(s.p, region, screen, rule, key + " " + width, measure, base))
               findings.push({rule, says:key + " missed its planted fault"});
           }
+          if(screen==="data-grid" && suffix==="-reports")
+            findings.push(...await reportsBreaks(s.p,measure,width));
         });
       } catch(error) {
         findings.push({rule:"Controls",says:"Could not exercise all states — "+String(error)});
@@ -173,10 +324,266 @@ for (const width of widths) describe(width + "px", () => {
   });
 });
 
+const longConnection="W".repeat(40);
+
+async function footer(p:Page) {
+  return {status:await status(p).allInnerTexts(),save:await save(p).boundingBox(),foot:await status(p).first().boundingBox({timeout:500}).catch(()=>null)};
+}
+async function saveBegin(p:Tab) {
+  await rename(p);
+  await button(editor(p),"Save cell").click();
+  await event(p,"Begin").waitFor();
+  await commitPlan(p,0);
+  await savedBesideSave(p);
+}
+async function savedBesideSave(p:Page) {
+  const seen=await footer(p);
+  const {save,foot}=seen;
+  check(save && foot && seen.status.length===1 && /^Saved\.?$/.test(seen.status[0]!.trim()) &&
+    foot.x+foot.width<=save.x+1 && Math.min(foot.y+foot.height,save.y+save.height)>Math.max(foot.y,save.y),
+    "Expected Saved at the foot beside Save",seen);
+}
+
+// Keep a handle while breaking the real element. The fault can invalidate its
+// locator (or change which nodes are visible). Always put it back afterwards.
+async function prove(p:Page,rule:Rule,what:string,measure:()=>Promise<unknown>,item:Locator,
+  styles:Record<string,string>,attribute?:string) {
+  await measure();
+  await once(item,what);
+  const handle=await item.elementHandle();
+  check(handle,"Missing fault target",what);
+  const key=attribute??"style", old=await handle.getAttribute(key);
+  try {
+    if(attribute) await handle.evaluate((e:any,key)=>e.removeAttribute(key),key);
+    else await handle.evaluate((e:any,values)=>{
+      e.style.setProperty("transition","none","important");
+      for(const [name,value] of Object.entries(values)) e.style.setProperty(name,value,"important");
+    },styles);
+    await frame(p);
+    await redOnFault(p,rule,what,measure);
+  } finally {
+    await handle.evaluate((e:any,{key,old})=>old===null?e.removeAttribute(key):e.setAttribute(key,old),{key,old});
+    await handle.dispose();
+    await frame(p);
+  }
+}
+async function redOnFault(p:Page,rule:Rule,what:string,measure:()=>Promise<unknown>) {
+  try { await measure(); }
+  catch(error) {
+    if(!(error instanceof Error) || !error.message.includes(" — ")) throw error;
+    noteBreak(rule,"T140 "+p.viewportSize()!.width+" "+what,error.message);
+    return;
+  }
+  throw new Error(rule+" missed planted fault — "+JSON.stringify(what));
+}
+async function insertedFault(p:Page,at:Locator,html:string,rule:Rule,what:string,measure:()=>Promise<unknown>) {
+  await measure();
+  await at.evaluate((e:any,html)=>e.insertAdjacentHTML("afterend",html),'<div data-t140-added>'+html+'</div>');
+  try {
+    await frame(p);
+    await redOnFault(p,rule,what,measure);
+  } finally {
+    await p.evaluate("document.querySelector('[data-t140-added]').remove()");
+  }
+}
+async function replaceWords(item:Locator,value:string,rule:Rule,what:string,measure:()=>Promise<unknown>) {
+  const handle=await item.elementHandle();
+  check(handle,"Missing fault target",what);
+  const original=await handle.textContent();
+  try {
+    await handle.evaluate((e:any,t)=>{e.textContent=t;},value);
+    await redOnFault(item.page(),rule,what,measure);
+  } finally {
+    await handle.evaluate((e:any,t)=>{e.textContent=t;},original);
+    await handle.dispose();
+  }
+}
+
+async function whenMark(p:Page) {
+  const result=await grid(p).evaluate((table:any)=>{
+    const win=globalThis as any;
+    const visible=(e:any)=>e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) && e.getBoundingClientRect().width>1;
+    const elements=[...table.querySelectorAll("*")].filter(visible);
+    const marks=elements.filter(e=>e.innerText?.trim().toLowerCase()==="when" &&
+      ![...e.children].some((child:any)=>child.innerText?.trim().toLowerCase()==="when"));
+    const label=(e:any)=>e.innerText.trim().replace(/\s*when$/i,"");
+    const events=elements.filter(e=>e.matches("button,a,[role=button]") && /^(Start|Red)$/.test(label(e)));
+    return {events:events.map(e=>e.innerText),marks:marks.map(e=>{
+      const cell=e.closest("td,[role=cell]");
+      const box=e.getBoundingClientRect().toJSON(), x=box.left+box.width/2, y=box.top+box.height/2;
+      const top=win.document.elementFromPoint(x,y);
+      const near=events.filter(a=>cell?.contains(a)).map(a=>({name:label(a),box:a.getBoundingClientRect().toJSON()}));
+      return {near,box,ink:win.getComputedStyle(e).color,inSight:!!top && (e.contains(top)||top.contains(e))};
+    })};
+  });
+  const mark=result.marks[0], start=mark?.near[0];
+  check(result.events.some(t=>/^Red\b/.test(t)) && result.marks.length===1 && mark?.inSight &&
+    start && /^Start\b/.test(start.name) && Math.min(start.box.bottom,mark.box.bottom)>Math.max(start.box.top,mark.box.top) &&
+    ["rgb(107, 116, 134)","rgb(138, 147, 163)","rgb(107, 118, 136)"].includes(mark.ink),
+    "Expected a grey when in sight beside Start alone",result);
+}
+
+const headers=(p:Page)=>shown(grid(p),"thead th,th[scope=col],[role=columnheader]");
+async function headerHeight(p:Page) {
+  const heads=await headers(p).evaluateAll(es=>es.map((e:any)=>({text:e.innerText,height:e.getBoundingClientRect().height})));
+  check(heads.length===3,"Expected all three column heads",heads);
+  return Math.max(...heads.map(h=>h.height));
+}
+async function longHeader(p:Page,baseline:number) {
+  const height=await headerHeight(p);
+  const column=headers(p).last();
+  const seen=await column.evaluate((head:any,full)=>{
+    const win=globalThis as any;
+    const parts=[head,...head.querySelectorAll("*")].filter(e=>e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}));
+    const name=parts.reverse().find(e=>/^W+(?:…|\.{3})?$/.test(e.textContent.trim()))??head;
+    const style=win.getComputedStyle(name), text=name.textContent.trim();
+    const title=name.closest("[title]");
+    const clipped=name.scrollWidth>name.clientWidth+1 && name.clientWidth>1 && style.textOverflow==="ellipsis" &&
+      /hidden|clip/.test(style.overflowX) && style.whiteSpace==="nowrap";
+    return {text,title:head.contains(title)?title.title:"",width:name.clientWidth,needed:name.scrollWidth,
+      overflow:style.overflowX,dots:style.textOverflow,wrap:style.whiteSpace,
+      shortened:text===full?clipped:/^W+…$/.test(text)&&text.length<=full.length};
+  },longConnection);
+  check(seen.shortened && seen.title===longConnection && height<baseline+1,
+    "Expected …, full title and unchanged header height",{seen,height,baseline});
+  return words(column,/^W+(?:…|\.{3})?$/);
+}
+async function refusal(p:Page,alert:Locator) {
+  await once(alert,"Event name refusal");
+  const field=await nameBox(p).boundingBox();
+  const line=await alert.evaluate((e:any)=>{
+    const range=e.ownerDocument.createRange();
+    range.selectNodeContents(e);
+    return {left:range.getBoundingClientRect().left,box:e.getBoundingClientRect().toJSON(),text:e.innerText};
+  });
+  const gap=field && line.box.top-field.y-field.height;
+  check(field && gap!==null && gap>=-0.99 && gap<=12 && Math.abs(line.left-field.x)<1,
+    "Refusal must align within 12px below Event name",{field,line,gap});
+}
+async function singleLine(item:Locator) {
+  await once(item,"No questions yet.");
+  const lines=await item.evaluate((e:any)=>{
+    const range=e.ownerDocument.createRange();
+    range.selectNodeContents(e);
+    return [...new Set([...range.getClientRects()].filter(r=>r.width>0).map(r=>Math.round(r.top)))];
+  });
+  check(lines.length===1,"No questions yet. must fit one line",lines);
+}
+async function changeOptions(change:Locator) {
+  const options=await change.evaluate((e:any)=>[...e.options].filter(o=>!o.hidden&&!o.disabled).map(o=>String(o.text).trim()));
+  check(["Visitor's unit","After first word"].every(t=>options.filter(o=>o===t).length===1),
+    "Expected Visitor's unit and After first word once each",options);
+}
+
+async function columnMenu(p:Page) {
+  const pine=headers(p).filter({hasText:/\bPine\b/i});
+  await once(pine,"Pine column");
+  const dots=button(pine,/^\s*(?:⋯|…|\.{3})\s*$/);
+  const trigger=await dots.count()?dots:shown(pine,'summary, button, [role=button]');
+  await once(trigger,"Pine column menu button");
+  await trigger.click();
+  await frame(p);
+  const popup=shown(p,'.builder-pop,[role=menu],.menu,:popover-open').filter({
+    has:shown(p,'button, a, [role=menuitem], input, [role=switch]')
+  });
+  const menu=await popup.count()?popup:shown(pine,"details[open] > :not(summary), [class*='pop']:not(button,summary)");
+  await once(menu,"open Pine menu");
+  await menu.evaluate((e:any)=>e.setAttribute("data-t140-menu",""));
+  const region={root:"[data-t140-menu]"};
+  await picture(p,"data-grid-menu");
+  const issues=await judge(p,region);
+  issues.push(...twice(await labels(p,region.root)));
+  const menuBox=async()=>{
+    const seen=await menu.evaluate((e:any)=>{
+      const win=globalThis as any, box=e.getBoundingClientRect().toJSON(), style=win.getComputedStyle(e);
+      return {box,width:win.innerWidth,height:win.innerHeight,ink:style.borderTopColor,line:style.borderTopWidth,
+        radius:style.borderTopLeftRadius,background:style.backgroundColor,shadow:style.boxShadow,text:e.innerText};
+    });
+    const {box}=seen;
+    check(box.left>=-1 && box.top>=-1 && box.right<=seen.width+1 && box.bottom<=seen.height+1 && seen.text.trim(),
+      "Pine menu must be in sight",seen);
+    check(seen.ink==="rgb(214, 221, 232)" && seen.line==="1px" && seen.radius==="8px" &&
+      seen.background==="rgb(255, 255, 255)" && seen.shadow!=="none","Pine menu border, corners, ground and shadow",seen);
+  };
+  for(const rule of ["Words","Look","Controls","Phone and computer","One place"] as const) {
+    const measure=async()=>twice(await labels(p,region.root));
+    if(!await plant(p,region,"data-grid",rule,"data-grid-menu "+p.viewportSize()!.width,measure,issues))
+      issues.push({rule,says:"menu missed planted fault"});
+  }
+  await prove(p,"Look","square menu",menuBox,menu,{"border-radius":"0"});
+  await prove(p,"Minimal","menu outside window",menuBox,menu,{transform:"translateX(200vw)"});
+  check(!issues.length,"Design data-grid-menu",issues);
+}
+
+async function reportsBreaks(p:Page,measure:()=>Promise<Finding[]>,width:number) {
+  const faults:Finding[]=[];
+  const table=momentTable(p);
+  await once(table,"Moment table with reports open");
+  await table.evaluate((e:any)=>{
+    e.insertAdjacentHTML("afterend",'<table data-t140-extra><thead><tr><th>Moment</th></tr></thead></table>');
+    const cell=e.querySelector('tbody tr[data-l11-moment] > :first-child, tbody tr > [scope=row]') ??
+      e.querySelector('tbody tr > :first-child');
+    cell.insertAdjacentHTML("beforeend",'<div data-t140-extra class="hint" style="display:block!important;white-space:pre!important">First hint line\nsecond hint line</div>');
+  });
+  try {
+    await frame(p);
+    const findings=await measure();
+    for(const [rule,what,pattern] of [
+      ["Words","two-line hint under moment",/a hint on 2 lines: First hint line second hint line/],
+      ["Minimal","second Moment table",/moments and connections.*"tables":2/],
+    ] as const) {
+      const red=findings.find(f=>f.rule===rule && pattern.test(f.says));
+      if(red)noteBreak(rule,"data-grid-reports "+width+" "+what,red.says);
+      else faults.push({rule,says:"Missed "+what+" — "+JSON.stringify(findings)});
+    }
+  } finally {
+    await p.evaluate("document.querySelectorAll('[data-t140-extra]').forEach(e=>e.remove())");
+    await frame(p);
+  }
+  return faults;
+}
+
+// Only the first painted name in a moment's own first cell can qualify.
+// If a hint elsewhere has the same words, retain the shared finding.
+async function momentNames(p:Page) {
+  return plan(p).evaluate((root:any)=>{
+    const names=new Set<string>(), other=new Set<string>();
+    const visible=(e:any)=>e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true});
+    const first=new Set<any>();
+    for(const table of root.querySelectorAll("table,[role=table]")){
+      if(!visible(table)||!/^Moment\b/i.test(table.querySelector("thead th,th[scope=col],[role=columnheader]")?.innerText.trim())) continue;
+      for(const row of table.querySelectorAll("tbody tr,[role=row]")) {
+        if(!visible(row)||row.children.length<2)continue;
+        const cell=row.firstElementChild;
+        const label=[cell,...cell.querySelectorAll("*")].find(e=>visible(e) &&
+          !e.closest("button,select,svg,.hint,.form-hint,[data-design=hint]") &&
+          [...e.childNodes].some(n=>n.nodeType===3 && /[\p{L}\p{N}]/u.test(n.data)));
+        if(label)first.add(label);
+      }
+    }
+    for(const e of root.querySelectorAll("*")) {
+      if(!visible(e))continue;
+      const text=[...e.childNodes].filter(n=>n.nodeType===3).map(n=>n.data).join(" ").trim().replace(/\s+/g," ");
+      if(text) (first.has(e)?names:other).add(text);
+    }
+    return [...names].filter(t=>!other.has(t));
+  });
+}
+
 // These checks are specific to the two Event plan surfaces. The shared judge
 // also measures the tabs, controls, table alignment, type, overflow and overlap.
 async function design(p: Page, region: Region, screen: Screen, suffix: string) {
   const found = await judge(p, region);
+  if (screen==="data-grid") {
+    // Decision 23 applies only to the row name itself. Keep the helper's
+    // typography, paragraph and hint checks, including hints in the same cell.
+    const names=await momentNames(p);
+    for(let i=found.length-1;i>=0;i--) {
+      const finding=found[i]!;
+      const hint=/^a hint on \d+ lines: (.+)$/.exec(finding.says);
+      if(finding.rule==="Words" && hint && names.includes(hint[1]!)) found.splice(i,1);
+    }
+  }
   found.push(...await judge(p, {root:"[data-t140-bar]"}));
   found.push(...await judge(p, {root:".lg-qtabs"}));
   const scope = region.root;
@@ -231,9 +638,13 @@ async function design(p: Page, region: Region, screen: Screen, suffix: string) {
     const screen='${screen}', state='${suffix}';
     for(const e of all(root,'select')) if(!e.selectedOptions[0]?.text.trim()) say('Controls','blank list',e.name);
     if(screen==='data-grid') {
-      const tables=all(root,'table,[role=table]');
-      const heads=all(root,'thead th,th[scope=col],[role=columnheader]');
-      const rows=all(root,'tbody tr,[role=row]').filter(e=>all(e,':scope > td,:scope > [role=cell]').length>=2);
+      const headers='thead th,th[scope=col],[role=columnheader]';
+      const tables=all(root,'table,[role=table]').filter(t=>{
+        const first=all(t,headers)[0];
+        return first && /^Moment\b/i.test(text(first));
+      });
+      const heads=tables.flatMap(t=>all(t,headers));
+      const rows=tables.flatMap(t=>all(t,'tbody tr,[role=row]')).filter(e=>all(e,':scope > td,:scope > [role=cell]').length>=2);
       if(tables.length!==1 || heads.length<3 || !rows.length || !fits(heads[0]) || !fits(rows[0].children[0]))
         say('Minimal','moments and connections on opening', {tables:tables.length,heads:heads.map(text),first:rows[0]&&box(rows[0])});
       const fold=state==='-reports'?controls.find(e=>text(e).startsWith('Names in reports')):folded('Names in reports');
@@ -316,7 +727,8 @@ async function plant(p:Page, region:Region, screen:Screen, rule:Rule, key:string
   }
   const what = rule==="One place" ? "duplicate setting" : rule==="Funnel editor" ? "sixth tab" : "hide a common setting";
   // Hold the actual element. The locator will no longer match after hiding it.
-  const item = screen==="data-cell"?button(editor(p),"Save cell"):screen==="data-shop"?shown(p,"[data-l11-labels]"):grid(p);
+  const item = screen==="data-cell"?button(editor(p),"Save cell"):screen==="data-shop"?shown(p,"[data-l11-labels]"):
+    momentTable(p);
   const target = rule==="Minimal"?await item.elementHandle():null;
   const style = await target?.getAttribute("style");
   if (rule==="One place") await p.evaluate(add("<label>Event source</label><label>Event source</label>"));
@@ -340,6 +752,9 @@ const list = EDITOR + "/admin/leadgen/quotes";
 const connectors = /\/dyn\/l11\/quotes\/[^/]+\/connectors$/;
 const areaSelector = '.lg-qpanel[data-panel="dyn-connectors"]';
 const plan = (p: Page) => shown(p, areaSelector);
+const momentTable=(p:Page)=>shown(plan(p),"table,[role=table]").filter({
+  has:shown(p,"thead th,th[scope=col],[role=columnheader]").filter({hasText:/^\s*Moment\b/i})
+});
 const save = (p: Page) => shown(p, "[data-l11-save]");
 const status = (p: Page) => shown(p, "[data-l11-status]");
 const grid = (p:Page) => shown(plan(p), "table,[role=table]").filter({has:p.locator("tbody tr > *:nth-child(3), [role=row] > [role=cell]:nth-child(3)")});
@@ -654,7 +1069,7 @@ async function draft(p:Page,name:string|null,dirty:boolean) {
 
 // The router has finished its PUT. Keep its real answer out of the page until
 // the second draft has been observed. Never wait through the 15 s Save timeout.
-async function holdSave(s:Session) {
+async function holdSave(s:Session,name="Begin") {
   const {stage,p}=s;
   let notify!:()=>void, resume!:()=>void;
   const wrote=new Promise<void>(resolve=>{notify=resolve;});
@@ -675,7 +1090,9 @@ async function holdSave(s:Session) {
         timer=setTimeout(()=>reject(new Error("No PUT reached the handler "+JSON.stringify(s.writes))),8000);
       })]); } finally {clearTimeout(timer);}
       const got=await s.read();
-      check(equal(got,replaceStart(s.stored)),"Begin not stored before reply",got);
+      const expected=replaceStart(s.stored);
+      expected.flatMap(r=>r.cells).find(c=>c.event==="Begin")!.event=name;
+      check(equal(got,expected),name+" not stored before reply",{got,expected});
     },
     async release(){
       if(released)return;
@@ -725,7 +1142,7 @@ async function markRegion(p:Page,screen:Screen):Promise<Region>{
   await region.evaluate((e:any)=>{
     e.setAttribute("data-t140-root","");
     for(const node of e.querySelectorAll("th,button,strong,span")) {
-      if(node.checkVisibility() && /^(?:Pine|Shop|Start|Begin|Red|Blue|Visit \d+ \d+|W{60})$/.test(node.textContent.trim()))
+      if(node.checkVisibility() && /^(?:Pine|Shop|Start|Begin|Red|Blue|Visit \d+ \d+|W{40}|W{60})$/.test(node.textContent.trim()))
         node.setAttribute("data-t140-own","");
     }
   });
@@ -781,17 +1198,11 @@ async function states(s:Session,screen:Screen,see:(suffix?:string)=>Promise<void
     await commitPlan(p,0);
     await p.locator(".lg-editor-head .studio-unsaved").waitFor({state:"hidden",timeout:1800}).catch(()=>{});
     await see("-saved");
-    await event(p,"Begin").click();
-    await nameBox(p).fill("Next");
-    await saved(p).waitFor({state:"hidden",timeout:1200}).catch(()=>{});
-    const stale=await saved(p).count();
-    await button(editor(p),"Cancel").click();
 
     await density(s,true);
     await see("-empty");
     await density(s,false);
     await see("-many");
-    check(!stale,"Saved still shown after editing Next",{stale});
     return;
   }
   await event(p,"Start").click();
