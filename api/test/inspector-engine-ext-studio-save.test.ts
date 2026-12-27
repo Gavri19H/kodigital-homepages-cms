@@ -1,3 +1,4 @@
+import { studioPatchReply } from "./helpers/studio-patch-reply";
 import { existsSync, readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -97,10 +98,10 @@ function studio({ v2 = true, oldParts = false, sectionGroup = true } = {}) {
   const sectionUrl = "/api/admin/leadgen/sections/" + row.public_id;
   const funnelUrl = "/api/admin/leadgen/funnels/" + funnel.public_id;
   const sectionLoad = deferred<Response>();
-  const patch = vi.fn<() => Promise<Response>>().mockImplementation(async () => Response.json({ public_id: row.public_id }));
+  const patch = vi.fn(async (init: RequestInit) => studioPatchReply(row.public_id, init));
   const put = vi.fn<(record: object) => Promise<Response>>().mockImplementation(async record => Response.json({ theme: record }));
   const fetch = vi.fn((url: string, init?: RequestInit) => {
-    if (url === sectionUrl) return init?.method === "PATCH" ? patch() : sectionLoad.promise;
+    if (url === sectionUrl) return init?.method === "PATCH" ? patch(init) : sectionLoad.promise;
     if (url === funnelUrl) return Promise.resolve(Response.json(funnel));
     if (url === funnelUrl + "/theme") return init?.method === "PUT"
       ? put(JSON.parse(String(init.body)).theme_json) : Promise.resolve(Response.json({ theme }));
@@ -132,7 +133,7 @@ function studio({ v2 = true, oldParts = false, sectionGroup = true } = {}) {
     "  selectComponent('" + emailId + "');",
     "  return { state: state, collect: collectSection, api: window.__LG_INSPECTOR__, move: finishMoveToFrame,",
     "    ready: function () { return typeof dynSectionReady !== 'undefined' && dynSectionReady; } }; }());",
-  ].join("\n"), { document, window: { location, confirm }, URLSearchParams, fetch,
+  ].join("\n"), { document, window: { addEventListener() {}, location, confirm }, URLSearchParams, fetch, setTimeout, clearTimeout,
     ...Object.fromEntries(painters.map(name => [name, vi.fn()])),
     observe(api: { records(name: string, provider: { label: string; read(): object | null; write(): void }): void;
       seedNewPart(type: string): object; widget(id: string, impl: object): void }) {
@@ -280,14 +281,14 @@ describe.skipIf(!existsSync(copy) && process.env.REQUIRE_LIVE_COPY !== "1")("Stu
     ui.put.mockReturnValueOnce(themeReply.promise);
     ui.save.click();
     expect(ui.writes().map(([, init]) => init!.method)).toEqual(["PATCH"]);
-    sectionReply.resolve(Response.json({ public_id: ui.row.public_id }));
+    sectionReply.resolve(studioPatchReply(ui.row.public_id, ui.patch.mock.calls[0]![0]));
     await vi.waitFor(() => expect(ui.put).toHaveBeenCalledOnce());
     expect(ui.location.href).toBe("");
     expect(ui.save.disabled).toBe(true);
     expect(ui.put).toHaveBeenCalledWith({ ...ui.theme, button_defaults: {} });
     themeReply.resolve(Response.json({ error: "Version conflict." }, { status: 412 }));
     const error = ui.document.getElementById("lg-section-error")!;
-    await vi.waitFor(() => expect(error.textContent).toBe("Saved the section, but could not save Funnel theme: Version conflict. Save again to retry."));
+    await vi.waitFor(() => expect(error.textContent).toBe("Section saved. Other changes not confirmed. Try again."));
     expect(error.hidden).toBe(false);
     expect(ui.location.href).toBe("");
     expect(ui.save.disabled).toBe(false);
@@ -312,7 +313,7 @@ describe.skipIf(!existsSync(copy) && process.env.REQUIRE_LIVE_COPY !== "1")("Stu
     ui.patch.mockResolvedValueOnce(Response.json({ error: "Review this section" }, { status: 422 }));
     ui.save.click();
     const error = ui.document.getElementById("lg-section-error")!;
-    await vi.waitFor(() => expect(error.textContent).toBe("Review this section"));
+    await vi.waitFor(() => expect(error.textContent).toBe("Not saved. Try again."));
     expect(ui.put).not.toHaveBeenCalled();
     expect(ui.location.href).toBe("");
     expect(ui.api.collectOwners()).toMatchObject([

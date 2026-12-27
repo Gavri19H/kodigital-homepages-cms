@@ -147,8 +147,9 @@ it("serves the two actions in the selected part's More menu", async () => {
   const s = await studio(tree);
   const panel = s.document.querySelector(".studio-outline-tools .builder-pop")!;
   const field = panel.querySelector("select[data-outline-move-into]")!;
-  expect(field.getAttribute("aria-label")).toBe("Move into a group");
-  expect(panel.querySelector('[data-outline-act="move-out"]')!.textContent).toBe("Move out of the group");
+  expect(field.getAttribute("aria-label")).toBe("Move into");
+  expect(field.querySelector("option")!.textContent).toBe("Move into");
+  expect(panel.querySelector('[data-outline-act="move-out"]')!.textContent).toBe("Move out");
   const script = s.document.querySelectorAll("script").at(-1)!.textContent;
   expect(script).toContain("if (moveOutOfContainer(selectedQuestionId)) { selectComponent(selectedQuestionId); }");
   expect(script).toContain("if (moveIntoContainer(selectedQuestionId, into)) { selectComponent(selectedQuestionId); }");

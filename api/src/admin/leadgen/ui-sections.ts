@@ -84,6 +84,7 @@ import { questionRuleFields, type RuleBuilderField } from "./rule-fields";
 import { studioSectionBootstrap } from "./inspector/studio-records";
 import { studioInspectorEntries } from "./inspector/spec/screens-editor";
 import { STUDIO_LIBRARY_SCRIPT } from "./inspector/studio-library";
+import { mintPublicId } from "../../leadgen/ids";
 import { sectionRevision } from "./section-revision";
 import type { LeadgenSectionApi } from "./db-types";
 import { idSelector, parseJsonColumn } from "./offers-handlers";
@@ -491,6 +492,8 @@ function sectionDataBlob(section: SectionDetail | null, inspectorEnabled: boolea
         : { components: [] };
   const data = {
     public_id: section?.public_id ?? null,
+    // The new page owns this key across retries. It has no stored section until Save succeeds.
+    ...(inspectorEnabled && !section && { creation_id: mintPublicId("section") }),
     content: contentJson,
     answer_maps: section !== null ? section.answer_maps : [],
     selected_offers: (section?.available_offers ?? []).filter((o) => o.selected).map((o) => o.offer_id),

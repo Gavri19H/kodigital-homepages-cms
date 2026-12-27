@@ -12,7 +12,7 @@ function rows(components: unknown[]) {
   const root = document.querySelector('[data-studio-module="outline"]')!;
   const studio = { state: () => ({ public_id: "lgs_rows", content: { components } }), issues: () => [], select: vi.fn(), selected: () => null, on() {} };
   const module = (_key: string, impl: { mount(el: MiniNode, api: unknown): void }) => impl.mount(root, studio);
-  runInNewContext(outline.script, { document, window: { __LG_INSPECTOR__: { module, studio } }, setTimeout: () => 0, clearTimeout() {},
+  runInNewContext(outline.script, { document, window: { addEventListener() {}, __LG_INSPECTOR__: { module, studio } }, setTimeout: () => 0, clearTimeout() {},
     fetch: async () => Response.json({ groups: [], ok: true, issues: [] }) });
   return root.querySelectorAll("[data-outline-path]").map(item => ({
     at: item.getAttribute("data-outline-path"), id: item.children[0]!.getAttribute("data-outline-qid"),

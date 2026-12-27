@@ -1,4 +1,5 @@
 // Own saves of the layout settings: width, height, space, pull up, side by side, out of a row, fine-tune.
+import { waitForSectionSaved } from "../dyn-look-section-save";
 import { isDeepStrictEqual } from "node:util";
 import type { MapRow } from "../../../src/public/leadgen/look/map/index";
 import type { Page } from "playwright";
@@ -37,7 +38,7 @@ async function placementSave({ w, openControl, rowOn, drawn }: OwnKit, row: MapR
         await button.click();
         const save = page.locator("#lg-section-save").first();
         if (await save.isDisabled()) { r.faults.push("the editor sees nothing to save"); return; }
-        const loaded = page.waitForEvent("load");
+        const loaded = waitForSectionSaved(page);
         loaded.catch(() => {});
         const [reply] = await Promise.all([page.waitForResponse(x => /PATCH|PUT/.test(x.request().method())), save.click()]);
         if (reply.status() !== 200) { r.faults.push(`Save answered ${reply.status()}: ${(await reply.text().catch(() => "")).slice(0, 300)}`); return; }
@@ -89,7 +90,7 @@ async function sharedHeight({ w, cam, openControl, setValue }: OwnKit, row: MapR
         if (!shows) { r.faults.push("the editor says it is picked already"); return; }
         const save = page.locator("#lg-section-save").first();
         if (await save.isDisabled()) { r.faults.push("the editor sees nothing to save"); return; }
-        const loaded = page.waitForEvent("load");
+        const loaded = waitForSectionSaved(page);
         loaded.catch(() => {});
         const [reply] = await Promise.all([page.waitForResponse(x => /PATCH|PUT/.test(x.request().method())), save.click()]);
         if (reply.status() !== 200) { r.faults.push(`Save answered ${reply.status()}: ${(await reply.text().catch(() => "")).slice(0, 300)}`); return; }
