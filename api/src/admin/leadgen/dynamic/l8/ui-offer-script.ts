@@ -1,9 +1,39 @@
 import { offerSave } from "./offer-save";
 import { varPickerScript } from "../var-picker";
+import { PRICE_BOX, REFUSED_BOX } from "../../box-limits";
+
+// Only in the newer editor's new offer: a refused price gets its line here, every other box the browser's bubble.
+const newOfferCheck = String.raw`
+  ${REFUSED_BOX}
+  ${PRICE_BOX}
+  form.noValidate = true;
+  // Returns why the press stops, or ''.
+  function stopAtBox() {
+    if (fields.disabled) return '';
+    clearIssues();
+    status.textContent = '';
+    var prices = all(form, '[data-price-box]');
+    prices.forEach(readPrice);
+    var stopped = refusedBox(form, {});
+    // The browser passes over a box in a closed fold: a refused price comes before it.
+    if (stopped && stopped.target.closest('details:not([open])')) {
+      var price = prices.find(function (box) { return !box.validity.valid; });
+      if (price) stopped = refusedBox(price.closest('label'), {});
+    }
+    if (stopped && prices.includes(stopped.target)) {
+      showIssues([stopped]);
+      stopped.target.focus();
+      return stopped.message;
+    }
+    // Another box stops first: the bubble must not move on to a price. The next press reads it again.
+    prices.forEach(function (box) { box.setCustomValidity(''); });
+    return form.reportValidity() ? '' : 'Fill in the marked field first.';
+  }
+`;
 
 // The shared picker has display characters in its JS strings. Serve those as
 // Unicode escapes so the complete Studio script stays ASCII.
-function offerEditorScript(searchIds: boolean): string {
+function offerEditorScript(searchIds: boolean, newOffer = false): string {
   const idMenuHost = searchIds ? "row.querySelector('details.builder-more')" : "row";
   const pickerScript = varPickerScript(searchIds).replace(/[^\x00-\x7f]/g, ch => "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0"));
   return pickerScript + String.raw`
@@ -862,13 +892,14 @@ ${searchIds ? `      pair.querySelector('[data-l8-price-plan]').textContent = pr
       return retry;
     });
   }
-  form.addEventListener('submit', function (event) {
+${newOffer ? newOfferCheck : ""}  form.addEventListener('submit', function (event) {
     event.preventDefault();
-    ${searchIds ? "if (form.hostSave) return form.hostSave();\n    " : ""}persist('save');
+    ${newOffer ? "if (stopAtBox()) return;\n    " : ""}${searchIds ? "if (form.hostSave) return form.hostSave();\n    " : ""}persist('save');
   });
   var saveButton = form.querySelector('button[type="submit"]');
   if (saveButton) saveButton.lgSave = function (${searchIds ? "press" : ""}) {${searchIds ? "\n    if (press) return persist('save', press);" : ""}
-    return form.reportValidity() ? persist('save') : Promise.resolve('Fill in the marked field first.');
+    ${newOffer ? "var stopped = stopAtBox();\n    return stopped ? Promise.resolve(stopped) : persist('save');"
+      : "return form.reportValidity() ? persist('save') : Promise.resolve('Fill in the marked field first.');"}
   };
   window.addEventListener('pageshow', function (event) {
     if (event.persisted) fields.disabled = false;
@@ -879,4 +910,5 @@ ${searchIds ? `      pair.querySelector('[data-l8-price-plan]').textContent = pr
 }
 
 export const OFFER_EDITOR_SCRIPT = offerEditorScript(false);
+export const OFFER_EDITOR_SCRIPT_NEW = offerEditorScript(false, true);
 export const OFFER_EDITOR_SCRIPT_V2 = offerEditorScript(true);

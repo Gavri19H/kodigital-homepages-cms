@@ -9,7 +9,7 @@ import { listProductOffers, loadProductOffer } from "../../../../public/leadgen/
 import { listOfferFunnels } from "./offers-handlers";
 import { renderOfferKeys } from "./ui-offer-keys";
 import { PRICE_BOX_ATTRS } from "../../box-limits";
-import { OFFER_EDITOR_SCRIPT, OFFER_EDITOR_SCRIPT_V2 } from "./ui-offer-script";
+import { OFFER_EDITOR_SCRIPT, OFFER_EDITOR_SCRIPT_NEW, OFFER_EDITOR_SCRIPT_V2 } from "./ui-offer-script";
 import {
   offerPriceAmount, offerSettingsTemplates, type PlanDescription, planDescriptions, productLabelRow, renderOfferSettings, renderPaymentSettings,
 } from "./ui-offer-settings";
@@ -155,7 +155,7 @@ function rowAttrs(row?: OfferProduct | OfferPriceList): string {
   return `data-row-key="${escapeHtml(row?.key)}" data-row-id="${escapeHtml(row?.id)}"`;
 }
 
-function productCard(products: OfferProduct[], builder: boolean, comma: boolean, product?: OfferProduct, rule?: PlanDescription): string {
+function productCard(products: OfferProduct[], builder: boolean, product?: OfferProduct, rule?: PlanDescription): string {
   const renewals: Choice[] = [["", "None"]];
   for (const other of products) {
     if (other.addon || other.kind !== "subscription") continue;
@@ -169,8 +169,8 @@ function productCard(products: OfferProduct[], builder: boolean, comma: boolean,
       ${input("Product name", "product_name", product?.name)}
       ${select("Kind", "kind", [["subscription", "Subscription"], ["one_time", "One-time"]], product?.kind ?? "subscription")}
       ${checkbox("Add-on", "addon", product?.addon ?? false)}
-      ${money("Regular price", "regular", comma, product?.regular_cents)}
-      ${money("First price", "first", comma, product?.first_cents)}${builder ? `
+      ${money("Regular price", "regular", builder, product?.regular_cents)}
+      ${money("First price", "first", builder, product?.first_cents)}${builder ? `
     </div>
     ${rule?.brief ? `<p class="form-help">${escapeHtml(rule.brief)}</p>` : ""}
     <details class="builder-more"${rule?.invalid ? " open" : ""}><summary>More</summary>
@@ -238,7 +238,7 @@ function editor(doc: OfferDoc, payment: string, keys: string, builder = false): 
   const path = doc.id ? offersPath + "/" + encodeURIComponent(doc.id) : offersPath;
   const canArchive = doc.id && doc.status !== "archived";
   const rules = planDescriptions(doc.products, doc, builder);
-  // Only the saved offer in the newer editor has the script that reads a comma.
+  // A price in a price list takes a comma on a saved offer only; a product's own prices take it in the whole newer editor.
   const comma = builder && !!doc.id;
   const heading = builder ? (doc.id ? "" : `<div class="builder-head">
     <h1 id="l8-offer-title">New product offer</h1>
@@ -256,7 +256,7 @@ function editor(doc: OfferDoc, payment: string, keys: string, builder = false): 
       </div>
       <section class="card">
         <div class="l8-header"><h2 class="card-title">Products</h2>${button("Add product", "add-product")}</div>
-        <div id="l8-products">${doc.products.map((product, index) => productCard(doc.products, builder, comma, product, rules[index])).join("")}</div>
+        <div id="l8-products">${doc.products.map((product, index) => productCard(doc.products, builder, product, rules[index])).join("")}</div>
       </section>
       <section class="card">
         <div class="l8-header"><h2 class="card-title">Price lists</h2>${button("Add price list", "add-pricelist")}</div>
@@ -283,7 +283,7 @@ function editor(doc: OfferDoc, payment: string, keys: string, builder = false): 
       </div>` : ""}
     </fieldset>
   </form>
-  <template id="l8-product-template">${productCard([], builder, comma)}</template>
+  <template id="l8-product-template">${productCard([], builder)}</template>
   <template id="l8-pricelist-template">${priceListCard([], builder, comma)}</template>
   <template id="l8-sale-dates-template">${saleDates()}</template>
   <template id="l8-code-template">${codeRow([])}</template>
@@ -413,5 +413,5 @@ export async function productOfferEditorPage(c: UiContext): Promise<Response> {
     return c.html(shell(c, offerStyles + page.slice(0, end) + native.renderNativeHost("product-offer", doc.name) + page.slice(end),
       OFFER_EDITOR_SCRIPT_V2 + native.nativeHostScripts("product-offer") + v2Script));
   }
-  return c.html(shell(c, page, OFFER_EDITOR_SCRIPT));
+  return c.html(shell(c, page, useInspectorV2(c) ? OFFER_EDITOR_SCRIPT_NEW : OFFER_EDITOR_SCRIPT));
 }
