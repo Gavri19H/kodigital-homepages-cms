@@ -1,3 +1,4 @@
+import { planChoice } from "./helpers/event-plan-choice";
 // Mutation guide for 1f9698ac4. Change one line per run and restore it.
 // Paths under src/admin/leadgen unless prefixed by D (src/public/leadgen/dynamic).
 // T38.1 ui-payload-builder.ts
@@ -558,16 +559,13 @@ describe("T38.3 funnel_source", () => {
 });
 
 describe("T38.4 event properties", () => {
-  const dialog = () => page.locator("dialog[data-l11-cell]");
+  const dialog = () => page.locator("[data-l11-cell][open]");
   async function edit() {
     await open("/quotes/" + quote.id + "/edit?screen=scr-event-plan#tab=dyn-connectors");
     const plan = page.locator('[data-insp-screen="scr-event-plan"]:visible');
     await plan.waitFor();
     if (await plan.getAttribute("aria-pressed") !== "true") await plan.click();
-    // The screen moves the grid and its window into its tabs first; a press before that opens the window behind a closed tab.
     const entry = page.locator('[data-insp-entry="scr-event-plan"]:visible');
-    await entry.locator("dialog[data-l11-cell]").waitFor({ state: "attached" });
-    await entry.locator('[data-insp-tab-btn="Grid"]').click();
     await entry.locator('[data-l11-cell-key="hello"]:visible').click();
     await dialog().waitFor();
   }
@@ -587,8 +585,9 @@ describe("T38.4 event properties", () => {
     expect(await dialog().locator('[name="amplitude_op"]').inputValue()).toBe("event");
     await dialog().locator("[data-l11-add-field]").click();
     await dialog().locator('[name="field_name"]').fill("given");
-    await dialog().getByLabel("Group").selectOption({ label: "Event field" });
-    await dialog().getByLabel("Source", { exact: true }).selectOption({ label: "Variable" });
+    await dialog().locator("[data-l11-cell-field] summary").click();
+    await planChoice(dialog(), "group", "Event field");
+    await planChoice(dialog(), "source_kind", "Variable");
     expect(await dialog().locator('[name="change"]').inputValue()).toBe("none");
     await dialog().locator("[data-dyn-var-target]").click();
     const options = page.locator("#lg-dyn-var-picker [data-dyn-var-list] fieldset")

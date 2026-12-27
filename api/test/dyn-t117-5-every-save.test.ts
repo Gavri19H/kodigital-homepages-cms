@@ -15,7 +15,7 @@ const box = (get: (page: Page) => Promise<ReturnType<Page["locator"]>> | ReturnT
 const first = (sel: string) => (page: Page) => page.locator(sel).filter({ visible: true }).first();
 const shares = (page: Page) => page.locator("input[type=number][data-alloc-input]").filter({ visible: true });
 const often = (page: Page) => field(page, "How often");
-const row = first('input[type=button][aria-label="Row on · Answer"], input[type=button][aria-label="Row off · Answer"]');
+const row = (page: Page) => page.locator('input[type=button][aria-label="Row on · Answer"], input[type=button][aria-label="Row off · Answer"]');
 const PANELS: Record<string, Panel> = {
   Variables: { tab: "Logic", label: "Variables", named: /\bvariables?\b|\bsample values?\b/i, own: first("button[data-l1-save]"), ...box(first('input[aria-label="Sample value for City"]')), to: "Boston" },
   "Pop-up rules": { tab: "Logic", label: "Pop-ups", named: /\bpop-?ups?\b/i, own: first("button[data-l7-save]"), to: "another",
@@ -29,7 +29,13 @@ const PANELS: Record<string, Panel> = {
     ...box(page => field(page, "Name in reports for Details")), to: "kept_way" },
   Connectors: { tab: "Data", label: "", named: /\bconnect(or|ion)s?\b|\bData\b/i, own: first("button[data-l11-save]"), to: "off",
     inside: async page => { await page.locator("[data-insp-screen=scr-event-plan]").filter({ visible: true }).first().click(); await settle(page); },
-    read: page => row(page).evaluate(e => (e as unknown as { value: string }).value.replace(/[^\w ]/g, "").trim()), write: async page => { await row(page).click(); } },
+    read: page => row(page).evaluate(e => (e as unknown as { value: string }).value.replace(/[^\w ]/g, "").trim()), write: async page => {
+      await page.locator('summary[aria-label="Answer options"]').click();
+      const off = (await row(page).getAttribute("aria-label"))?.startsWith("Row off");
+      await row(page).click();
+      if (off) await page.locator("dialog.studio-confirm").getByRole("button", { name: "Turn off" }).click();
+      await settle(page);
+    } },
   "A/B shares": { tab: "Launch", label: "A/B", named: /\bA\/B\b|\ballocations?\b|\bshares\b/i, own: page => page.locator("button").filter({ hasText: /^\s*Save allocations\s*$/, visible: true }).first(), to: "70,30",
     read: page => shares(page).evaluateAll(L => L.map(e => (e as unknown as { value: string }).value).join()), write: async (page, v) => { const V = v.split(","); for (let i = 0; i < V.length; i++) await shares(page).nth(i).fill(V[i]!); } },
   Activation: { tab: "Launch", label: "Activation", named: /\bactivation\b/i, own: first("button[data-save-activation]"), ...box(first('input[aria-label="Address for East"]')), to: "kept-way" },
