@@ -1,6 +1,7 @@
 // C1 · Lost work (S0-0075): a headline that counts up stopped counting after any save. "Count up from", its time and "Several numbers" are kept
 // in the part's own field, which is also the switch; the save moved them into the look and took the emptied field, and so the switch, away.
 // Now they stay in the field. Values an earlier save moved come back at the next one. A switch that is missing stays off.
+import { waitForSectionSaved } from "./helpers/dyn-look-section-save";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { MAP_ROWS } from "../src/public/leadgen/look/map/index";
 import { lookSaveRequests, planLookSave } from "../src/public/leadgen/look/save";
@@ -136,8 +137,7 @@ const shown = async () => ({ on: await box(A + "count-up-when-shown").locator("i
   seconds: await box(A + "count-up-time").locator("input").first().inputValue(),
   several: await box(A + "several-numbers").locator('[aria-pressed="true"]').first().getAttribute("data-insp-option") });
 async function save() {
-  // The editor loads itself again after a save.
-  const { editor } = both, sent = editor.waitForResponse(r => r.request().method() === "PATCH"), loaded = editor.waitForEvent("load"), all = editor.locator("[data-insp-save-all]:visible");
+  const { editor } = both, sent = editor.waitForResponse(r => r.request().method() === "PATCH"), loaded = waitForSectionSaved(editor), all = editor.locator("[data-insp-save-all]:visible");
   for (const wait of [sent, loaded]) wait.catch(() => {});
   await editor.locator("#lg-section-save").first().evaluate((e: any) => e.click());
   await Promise.race([sent, all.waitFor().then(() => all.click())]).catch(() => {});

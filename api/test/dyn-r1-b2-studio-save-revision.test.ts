@@ -28,6 +28,8 @@ const columns = ["public_id", "section_name", "activity", "vertical", "headline_
   "display_mode", "continue_timing_json", "dyn_json"];
 
 const TAG = /^"s-[0-9a-f]{8}(\.[0-9a-f]{8}){14}"$/;
+// The service and classic Studio still use the original sentence.
+const CONFLICT = "Changed in another window. Copy your change, reload, then save again.";
 const REFUSED = "This section was saved after you opened it. Reload to see what is stored, then make your edit again.";
 let db: SqliteDb;
 // Another operator's save through the real API.
@@ -161,7 +163,7 @@ describe.skipIf(rows.length === 0).each(cases)("Studio save on %s (%s)", { timeo
     studio.rename(name + " stale rename");
     await studio.clickSave();
     await vi.waitFor(() => expect(studio.document.getElementById("lg-section-error")!.hidden).toBe(false));
-    expect(studio.document.getElementById("lg-section-error")!.textContent).toBe(REFUSED);
+    expect(studio.document.getElementById("lg-section-error")!.textContent).toBe(CONFLICT);
     expect(studio.writes().map(([url, init]) => [url, init!.method]))
       .toEqual([["/api/admin/leadgen/sections/" + row().public_id, "PATCH"]]);
     expect(stored(row().public_id)).toEqual(theirs);
@@ -309,10 +311,14 @@ it("drives the saved offer set and payload preview from the Activity and Vertica
   const studio = await openStudio(row.public_id, "every lane group", true, true);
   const { document, fetch } = studio;
   const layout = document.querySelector("[data-section-layout]")!;
-  const callout = document.querySelector("[data-studio-frame-callout]")!;
+  const classic = await openStudio(row.public_id, "every lane group", false);
+  const callout = classic.document.querySelector("[data-studio-frame-callout]")!;
   expect(callout.querySelector("a")!.getAttribute("href")).toBe("/admin/leadgen/quotes");
   callout.querySelector("[data-studio-callout-dismiss]")!.click();
   expect(callout.hidden).toBe(true);
+  const links = document.querySelectorAll("#lg-add-parts-panel a").filter(a => a.getAttribute("href") === "/admin/leadgen/quotes");
+  expect.soft(links.map(a => a.textContent.trim())).toEqual(["Page frame ›"]);
+  expect.soft(document.querySelector("[data-studio-callout-dismiss]") === null).toBe(true);
   await vi.waitFor(() => expect(layout.textContent).toMatch(/· \d+ funnels?/));
   layout.click();
   if (document.querySelector("[data-frame-pill-pick]")) document.querySelector("[data-frame-pill-pick]")!.click();

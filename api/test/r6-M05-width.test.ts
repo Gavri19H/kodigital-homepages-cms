@@ -2,6 +2,7 @@
 // pull-up group on six non-container parts. Real stored shapes: prod-snapshot-3 sections 41 (System Type, a
 // ButtonAnswerGroup stored at width "s" + height "small") and 82 (Checkout + Rating); the real flag-on Studio island
 // with the real spec files drives the panel and the real PATCH body is checked.
+import { saveInStudio, studioPatchReply } from "./helpers/studio-patch-reply";
 import { existsSync, readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
@@ -90,9 +91,9 @@ function studio(row: Row, select: string) {
   const sectionUrl = "/api/admin/leadgen/sections/" + row.public_id;
   let loadSection!: (columns: object) => void;
   const sectionLoad = new Promise<Response>(resolve => { loadSection = columns => resolve(Response.json(columns)); });
-  const patch = vi.fn<() => Promise<Response>>().mockImplementation(async () => Response.json({ public_id: row.public_id }));
+  const patch = vi.fn(async (init: RequestInit) => studioPatchReply(row.public_id, init));
   const fetch = vi.fn((url: string, init?: RequestInit) => {
-    if (url === sectionUrl) return init?.method === "PATCH" ? patch() : sectionLoad;
+    if (url === sectionUrl) return init?.method === "PATCH" ? patch(init) : sectionLoad;
     throw new Error("Unexpected request " + url);
   });
   const location = { search: "?inspector=2", href: "", reload: vi.fn() };
@@ -117,7 +118,7 @@ function studio(row: Row, select: string) {
     between(script, "  var saveBtn =", "  var archiveBtn ="),
     "  selectComponent('" + select + "');",
     "  return { api: window.__LG_INSPECTOR__, node: function (qid) { return findRef(qid).node; } }; }());",
-  ].join("\n"), { document, window: { location, confirm: () => true }, URLSearchParams, fetch,
+  ].join("\n"), { document, window: { addEventListener() {}, location, confirm: () => true }, URLSearchParams, fetch,
     ...Object.fromEntries(painters.map(name => [name, vi.fn()])) });
   const field = (id: string) => document.querySelector(`[data-insp-control="${id}"]`)!;
   const option = (id: string, label: string) => field(id).querySelector(`[data-insp-option="${label}"]`)!;
@@ -181,8 +182,7 @@ describe("Width in the editor (section 41, System Type, ButtonAnswerGroup stored
     ui.loaded();
     await vi.waitFor(() => expect(ui.pressed(choiceWidth)).toEqual(["Small"]), { timeout: 20_000 });
     expect(ui.api.collect(ui.node(choiceQid)).changed).toBe(false);
-    ui.save.click();
-    await vi.waitFor(() => expect(ui.location.href).toContain("/edit"), { timeout: 20_000 });
+    await saveInStudio(ui.api.studio, ui.save, { timeout: 20_000 });
     expect(ui.writes()).toHaveLength(1);
     expect(ui.writes()[0]![1]!.body).toBe(JSON.stringify(base(systemType)));
   });
@@ -193,8 +193,7 @@ describe("Width in the editor (section 41, System Type, ButtonAnswerGroup stored
     await vi.waitFor(() => expect(ui.pressed(choiceWidth)).toEqual(["Small"]), { timeout: 20_000 });
     ui.option(choiceWidth, "Medium").click();
     expect(ui.pressed(choiceWidth)).toEqual(["Medium"]);
-    ui.save.click();
-    await vi.waitFor(() => expect(ui.location.href).toContain("/edit"), { timeout: 20_000 });
+    await saveInStudio(ui.api.studio, ui.save, { timeout: 20_000 });
     const body = JSON.parse(String(ui.writes()[0]![1]!.body));
     const before = JSON.parse(systemType.content_json);
     const expected = JSON.parse(JSON.stringify(before));
@@ -212,8 +211,7 @@ describe("Width in the editor (section 41, System Type, ButtonAnswerGroup stored
     expect(ui.pressed(choiceWidth)).toEqual(["Custom (drag the edge)"]);
     // No canvas in this harness: Custom starts from the stored Small (300 px, presets.ts WIDTH_PRESET_CSS).
     expect(ui.field(choiceWidth).querySelector("[data-r6-m05-note]")!.textContent).toContain("≈ 300 px");
-    ui.save.click();
-    await vi.waitFor(() => expect(ui.location.href).toContain("/edit"), { timeout: 20_000 });
+    await saveInStudio(ui.api.studio, ui.save, { timeout: 20_000 });
     const body = JSON.parse(String(ui.writes()[0]![1]!.body));
     expect(patchedNode(body, choiceQid).design_overrides.size).toEqual({ width: { custom_px: 300 }, height: "small" });
     expect(saveErrors(body)).toEqual({});

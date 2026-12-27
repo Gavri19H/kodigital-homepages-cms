@@ -115,25 +115,33 @@ it.each(["clean update", "first save with warnings"])("reopens the V2 editor aft
   const script = document.querySelectorAll("script").at(-1)!.textContent;
   const chunk = await servedWidgetChunk(document, env(db));
   const state = JSON.parse(document.getElementById("lg-section-data")!.textContent);
-  const location = { href: "", search: "" }, listen = vi.fn();
+  const location = { href: "", search: new URL(path, "https://cms.test").search, hash: "" }, listen = vi.fn();
+  const replaceState = vi.fn();
+  let problems: unknown[] = [];
   const body = creating ? {
     section_name: "New coverage", activity: "quote_funnel", vertical: "life", headline_text: "Are you insured?",
     content_json: JSON.stringify({ components: [question, { type: "HeaderBar", question_id: "header" }] }),
   } : { section_name: "Updated coverage" };
+  document.getElementById("lg-section-name")!.value = body.section_name;
   runInNewContext([
     // FULL-FK (ruling C-25): the page's widget chunk file runs first, as in the browser.
     chunk,
     // contract ENGINE-EXT C12, L1-X12 (adapted by L1-INT2-1)
     between(script, "  var studioListeners =", "  var studioBooted ="),
+    between(script, "  function cloneJson(", "  function clearChildren("),
     between(script, "  function findRefIn(", "  function breadcrumbText("),
     between(script, "  function reopenQuery()", "  // Set at boot"),
-    between(script, "  function appendContinueToSectionLink(", "  // Scalar strip fields"),
     between(script, "  var saveBtn =", "  var archiveBtn ="),
   ].join("\n"), {
-    document, window: { location, addEventListener: listen }, state, URLSearchParams,
+    document, window: { location, history: { replaceState }, addEventListener: listen }, state, URLSearchParams,
     selectedQuestionId: creating ? null : question.question_id, currentInspectorTab: creating ? "none" : "style",
-    fetch: (url: string, init: RequestInit) => admin.request(url, init, env(db)),
-    collectSection: () => body, confirmSaveMigrationLoss: () => true,
+    fetch: async (url: string, init: RequestInit) => {
+      const response = await admin.request(url, init, env(db));
+      const saved = await response.clone().json() as { problems?: unknown[] };
+      problems = saved.problems ?? [];
+      return response;
+    },
+    collectSection: () => ({ ...body }), confirmSaveMigrationLoss: () => true,
     renderSaveProblems() {}, renderZeroOffersWarning() {}, renderDirtyIndicator() {},
     selectComponent() {}, deleteSelectedWithUndo() {}, afterModelChange() {}, computeIssues() {},
     historyReset() {}, loadOffers() {},
@@ -142,17 +150,15 @@ it.each(["clean update", "first save with warnings"])("reopens the V2 editor aft
   save.click();
   await vi.waitFor(() => expect(save.disabled).toBe(false));
   expect(document.getElementById("lg-section-error")!.textContent).toBe("");
-  // After a clean save the page takes no more text until it has loaded again.
-  expect(listen.mock.calls.map(([event]) => event)).toEqual(creating ? [] : ["pagehide"]);
+  expect(listen.mock.calls.map(([event]) => event)).toEqual(["pagehide"]);
   if (creating) {
-    expect(location.href).toBe("");
-    const next = document.querySelector("[data-continue-to-section]");
-    expect(next).not.toBeNull();
-    next!.click();
-  }
+    expect(problems.length).toBeGreaterThan(0);
+    expect(state.public_id).toBe(state.creation_id);
+    expect(replaceState).toHaveBeenCalledExactlyOnceWith(undefined, "", sections + "/" + state.public_id + "/edit?inspector=2");
+  } else expect(replaceState).not.toHaveBeenCalled();
   const destination = new URL(location.href, "https://cms.test");
   expect(destination.pathname).toBe(`${sections}/${state.public_id}/edit`);
-  expect(Object.fromEntries(destination.searchParams)).toEqual(creating ? {}
+  expect(Object.fromEntries(destination.searchParams)).toEqual(creating ? { inspector: "2" }
     : { quote_id: "17", q: question.question_id, tab: "style" });
   const reopened = miniDocument(await page(db, location.href));
   expect(reopened.querySelector("[data-insp-root]")).not.toBeNull(); // contract fn-values-picker, L1-INT3
