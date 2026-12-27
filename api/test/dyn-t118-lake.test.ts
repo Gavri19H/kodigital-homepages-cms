@@ -495,6 +495,8 @@ for (const width of [390, 1280] as const) describe(width + "px", () => {
   }
   for (const edit of ["name","part","same ETag"] as const)
     it(`T118.2 row 4 — Design Words section-layers ${width} confirmed Save with ${edit}`,()=>normalizedSave(lake,edit),20_000);
+  it(`T118.2 row 4 — Design Words section-layers ${width} Medium replaces 17 px through a headline save without reopening`,
+    ()=>mediumAfterExact(lake),30_000);
   for (const mode of ["repeat","simultaneous","invalid"] as const)
     it(`T118.2 row 4 — section creation handler ${mode} public id`,()=>createRequests(lake.stage,mode),15_000);
   for (const mode of ["committed","offline","edited","slow","missing-etag","twice","live",
@@ -3757,6 +3759,99 @@ async function normalizedSave(lake:Lake,edit:"name"|"part"|"same ETag") {
         sent!==value || saved!==value || shown!==value || !await page.locator(saveButton).isDisabled())
       issues.push({rule:"Save cleans, stores and shows the same text",status:reply.status(),tag,sent,saved,shown,value});
     check(!issues.length,"Save "+edit,issues);
+  } finally { await page.context().close(); }
+}
+
+async function mediumAfterExact(lake:Lake) {
+  const {stage}=lake;
+  const id=await stage.section("Answer sizes",[
+    {type:"QuestionHeadline",question_id:"heading",bind:"section_headline"},
+    {type:"MultiChoiceCardGroup",question_id:"paths",question_key:"paths",internal_field:"paths",
+      answer_type:"array",required:false,props:{label:"Pick some paths"},
+      choices:["Hill","Lake"].map(label=>({label,value:label.toLowerCase(),analytics_id:label.toLowerCase()}))},
+    go_on()
+  ],{activity:"Sample",vertical:"Sample"});
+  // The real handler writes through to look only on a placed, newer-engine section.
+  const quote=await stage.send("POST","/quotes",{quote_name:"Answer sizes",funnel_name:"Answer sizes",
+    activity:"Sample",verticals:["Sample"],status:"active"});
+  const funnel=quote.funnels[0], move="/dyn/looks-move/"+funnel.public_id;
+  await stage.pages(funnel.variants[0].public_id,[id]);
+  const {token}=await stage.send("GET",move+"/compare");
+  await stage.send("POST",move,{token});
+  const part=(content:Obj|string):Obj=>(typeof content==="string" ? JSON.parse(content) : content)
+    .components.find((node:Obj)=>node.question_id==="paths");
+  const initial=stored(stage,id);
+  part(initial).props.choice_text={size_px:17};
+  await stage.send("PATCH","/sections/"+id,{content_json:initial});
+  const sizes=(node:Obj)=>[node.props?.choice_text?.size_px,node.look?.answer_text?.["text.size"]];
+  check(sizes(part(stored(stage,id))).includes(17),"Exact size must start stored",stored(stage,id));
+
+  const {page}=await privateEditor(lake,id);
+  const path=sectionPath(id), headline="Choose a lakeside path";
+  const style=page.locator('[data-insp-entry="part-multi-select"]:visible');
+  const control=(name:string)=>style.locator('[data-insp-control="part-multi-select/style/'+name+'"]');
+  const steps=control("answer-text-size"), exact=control("exact-answer-text-size").locator("input").first();
+  const showSize=async()=>{
+    await page.locator('[data-outline-qid="paths"] > [data-outline-row]').click();
+    await style.locator('[data-insp-tab-btn="Style"]').click();
+    await style.locator("details").evaluateAll((folds:any[])=>folds.forEach(f=>{f.open=true;}));
+    await exact.waitFor();
+    const picked=await steps.locator('[data-insp-option][aria-pressed=true]')
+      .evaluateAll(els=>els.map(el=>el.getAttribute("data-insp-option")));
+    return {picked,exact:await exact.inputValue()};
+  };
+  const saveEdit=async(label:string)=>{
+    const save=page.locator(saveButton);
+    const status=page.locator("[data-insp-save-status]").filter({hasText:/^Saved\.$/});
+    await status.waitFor({state:"hidden"});
+    const response=page.waitForResponse(r=>r.request().method()==="PATCH" && new URL(r.url()).pathname===path);
+    await save.click();
+    const all=page.locator("[data-insp-save-all]");
+    if (await Promise.race([all.waitFor().then(()=>true,()=>false),response.then(()=>false)])) await all.click();
+    const reply=await response;
+    await status.or(page.locator("#lg-section-error:visible")).first().waitFor();
+    check(reply.status()===200 && !!reply.headers().etag && await status.isVisible() && await save.isDisabled(),
+      label+" must say Saved.",{status:reply.status(),feedback:await page.locator("[data-section-feedback]").innerText()});
+    return reply.request().postDataJSON() as Obj;
+  };
+  const cleared=(content:Obj|string)=>{
+    const node=part(content);
+    return node && sizes(node).every(size=>size==null || size==="");
+  };
+  try {
+    await page.goto(editSection(id));
+    await waitForUsage(page);
+    const before=await showSize();
+    check(before.exact==="17" && !before.picked.length,"Exact size before Medium",before);
+    await steps.locator('[data-insp-option="Medium"]').click();
+    // Inspect the editor's own baseline at acknowledgement. A later read
+    // from storage alone could mask a stale size in the open document.
+    await page.evaluate(()=>{
+      const win=globalThis as any, studio=win.__LG_INSPECTOR__.studio;
+      win.lakeSizeDraft=true;
+      studio.on("saved",()=>{win.sessionStorage.lakeMedium=JSON.stringify(studio.draftSection().content);});
+    });
+    const medium=await saveEdit("Medium");
+    const draft=await page.evaluate(()=>(globalThis as any).sessionStorage.getItem("lakeMedium"));
+    check(medium.content_json && draft && cleared(draft) && cleared(stored(stage,id)),
+      "Medium clears the open and stored exact size",{medium,draft,stored:stored(stage,id)});
+    await page.locator('[data-outline-qid="heading"] > [data-outline-row]').click();
+    const panel=page.locator('[data-insp-entry="part-headline"]:visible');
+    await panel.locator('[data-insp-tab-btn="Content"]').click();
+    const field=panel.locator('[data-insp-control="part-headline/content/headline"] textarea:visible').first();
+    await field.fill(headline);
+    await field.press("Tab");
+    const sameDocument=await page.evaluate(()=>(globalThis as any).lakeSizeDraft===true);
+    const sent=await saveEdit("Headline");
+    const record=await stage.send("GET","/sections/"+id);
+    check(sent.headline_text===headline && record.headline_text===headline &&
+      (!("content_json" in sent) || cleared(sent.content_json)) && cleared(stored(stage,id)),
+      "Headline save must not restore 17 px",{sent,stored:stored(stage,id)});
+    await page.reload();
+    await waitForUsage(page);
+    const after=await showSize();
+    check(after.exact==="" && isDeepStrictEqual(after.picked,["Medium"]),"Medium alone after reload",after);
+    check(sameDocument,"Medium must keep the same document until the headline save",page.url());
   } finally { await page.context().close(); }
 }
 

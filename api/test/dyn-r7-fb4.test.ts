@@ -147,9 +147,21 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
   // Use the whole section catalogue, not only fixed slots. The snapshot also
   // has pop-ups and screens which are not in the default variant.
   describe("1280px", () => {
-    it("T118.2 row 4 — every Walk and WalkFit screen confirms and stores a text edit", async () => {
+    const groups = Array.from({ length: 8 }, (_, i) => i + 1);
+    function screenGroups() {
       const catalogue = db.prepare("SELECT id FROM leadgen_sections WHERE lower(section_name) LIKE 'walk%' OR lower(section_name) LIKE 'wf%' ORDER BY id")
         .all() as { id: number }[];
+      return groups.map((_, i) => catalogue.slice(
+        Math.floor(i * catalogue.length / groups.length), Math.floor((i + 1) * catalogue.length / groups.length)));
+    }
+
+    it("T118.2 row 4 — the eight groups cover all 66 Walk and WalkFit screens exactly once", () => {
+      const ids = screenGroups().flat().map(screen => screen.id);
+      expect(ids).toEqual(Array.from({ length: 66 }, (_, i) => 71 + i));
+    }, 300_000);
+
+    it.each(groups)("T118.2 row 4 — every Walk and WalkFit screen confirms and stores a text edit, screens group %i", async group => {
+      const catalogue = screenGroups()[group - 1]!;
       const failures: unknown[] = [], shapes: unknown[] = [];
       const saved = page.getByText("Saved.", { exact: true }).filter({ visible: true }).first();
       const viewport = page.viewportSize()!;
@@ -217,15 +229,15 @@ describe.skipIf(!existsSync(chromium.executablePath()))("FB4 hand build in Chrom
               throw Error(JSON.stringify({ refreshed, visible, refused, stored: value === words, expected: words }));
             if (!confirmed.size) {
               const measure = async () => await saved.isVisible() ? [] : ["Words missing Saved. on screen " + n];
-              failures.push(...await plant(page, saved, "Words", "Walk missing confirmation", { text: "Save not confirmed. Try again." }, measure));
-              await picture(page, "section-layers-walk-saved");
+              failures.push(...await plant(page, saved, "Words", "Walk missing confirmation group " + group, { text: "Save not confirmed. Try again." }, measure));
+              await picture(page, group === 1 ? "section-layers-walk-saved" : "section-layers-walk-saved-" + group);
             }
             confirmed.add(n);
           } catch (error) { failures.push({ screen: n, error: String(error) }); }
         }
       } finally { await page.setViewportSize(viewport); }
       if (shapes.length) console.info("Walk save shape changes " + JSON.stringify(shapes));
-      for (let n = 71; n <= 136; n++) if (!confirmed.has(n)) failures.push({ unconfirmed: n });
+      for (const { id: n } of catalogue) if (!confirmed.has(n)) failures.push({ unconfirmed: n });
       expect(failures, JSON.stringify({ failures, shapes })).toEqual([]);
     }, 300_000);
   });
