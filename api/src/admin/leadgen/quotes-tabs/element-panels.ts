@@ -297,11 +297,14 @@ export const ELEMENT_SCRIPT = String.raw`
       tools = select.inspectorColours;
       if (tools) { tools.host.querySelector('summary').setAttribute('aria-label', 'Off theme · ' + select.getAttribute('aria-label')); }
     }
-    if (tools) { tools.sync(); }
+    if (tools && select.elSynced !== select.value) { select.elSynced = select.value; tools.sync(); }
     var spot = q(select.parentNode, '[data-el-spot]'), root = byId('lg-quote-editor');
     var role = select.value || select.getAttribute('data-el-follows') || '';
     var own = /^own_[0-9a-f]{6}$/i.test(role) ? '#' + role.slice(4) : role && root && root.roleColour ? root.roleColour(role) : '';
     if (spot && spot.getAttribute('data-el-spot') !== own) { spot.setAttribute('data-el-spot', own); spot.style.background = own; }
+    // The picker starts from the colour that is on; setting it stores nothing.
+    var picker = tools && tools.host.querySelector('input[type=color]'), full = own.replace(/^#(.)(.)(.)$/, '#$1$1$2$2$3$3').toLowerCase();
+    if (picker && document.activeElement !== picker && /^#[0-9a-f]{6}$/.test(full) && picker.value !== full) { picker.value = full; }
   }
   function elPicks(button, words) { var line = q(button.parentNode, '[data-el-picks]'); if (line) { line.textContent = words; } }
   function elPlain(value) { return String(value || '').replace(/<[^>]*>/g, '').trim(); }
@@ -384,7 +387,10 @@ export const ELEMENT_SCRIPT = String.raw`
     var panel = elPanel(), root = byId('lg-quote-editor');
     if (!panel) { return; }
     if (root) { root.paintElements = elSoon; root.elementRefused = elementRefused; }
-    if (typeof MutationObserver === 'function') { new MutationObserver(elSoon).observe(panel, { childList: true, subtree: true }); }
+    if (typeof MutationObserver === 'function') { new MutationObserver(function (changes) {
+      // What the painters and the colour tools write themselves is no reason to paint again.
+      if (changes.some(function (change) { return !change.target.closest('select,[data-insp-own],[data-el-bar],[data-el-name]'); })) { elSoon(); }
+    }).observe(panel, { childList: true, subtree: true }); }
     ['input', 'change'].forEach(function (name) {
       panel.addEventListener(name, function (ev) {
         elSoon();
