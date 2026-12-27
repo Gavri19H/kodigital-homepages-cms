@@ -7,7 +7,7 @@ import type { Page } from "playwright";
 const EIGHT = ["Pine", "Fern", "Moss", "Adler", "Lime", "Loom", "Oak", "Post"], ALL = [...EIGHT, "Rose"];
 const reads = (page: Page, where = "T129.box()") => js<string>(page, `T129.text(${where})`);
 /** What stands open the moment a connection opens, and what only Request or Test show (S0, THE SCREEN). An Address that belongs to a request may stand in either: noted. */
-const OPEN: Record<string, RegExp[]> = { Pine: [/^name$/i, /key/i], Fern: [/^name$/i, /pixel/i, /browser/i, /server/i, /version/i], Moss: [/^name$/i], Adler: [/^name$/i, /tag/i], Lime: [/^name$/i, /key/i], Loom: [/^name$/i, /key/i], Oak: [/^name$/i, /address/i, /offer/i], Rose: [/^name$/i, /script/i, /pixel id/i], Post: [/^name$/i] };
+const OPEN: Record<string, RegExp[]> = { Pine: [/^name$/i, /key/i], Fern: [/^name$/i, /pixel/i, /browser/i, /server/i, /version/i], Moss: [/^name$/i], Adler: [/^name$/i, /tag/i], Lime: [/^name$/i, /key/i], Loom: [/^name$/i, /key/i], Oak: [/^name$/i, /offer/i], Rose: [/^name$/i, /script/i, /pixel id/i], Post: [/^name$/i] };
 const REQUEST = [/^method$/i, /^body( type)?$/i, /^header/i], TEST: Record<string, RegExp[]> = { Pine: [/ending/i], Fern: [/test.*code/i], Loom: [/^test mode/i, /ending/i] };
 const hasRequest = (n: string) => ["Pine", "Fern", "Moss", "Loom", "Post"].includes(n);
 
@@ -75,6 +75,7 @@ for (const width of [1280, 390]) describe(`${width}px`, () => {
     await proven("T129.1 row 1 " + width, read, "Google Ads called Google Analytics", () => js(page, `T129.q("*", T129.row("Adler", ${JSON.stringify(w.names)})).filter(e => T129.own(e) === "Google Ads").forEach(e => { e.textContent = "Google Analytics"; })`));
   }));
   it("T129.1 row 1 the site-wide postbacks stay to be read: on only when stored as on", { timeout: 60_000 }, () => inWorld(width, { have: ["Post"] }, async (_w, page) => {
+    if (await js<boolean>(page, `T129.hit(T129.folds(T129.root()).find(f => /^site connections/i.test(T129.text(f)) && !T129.isOpen(f)))`)) { await page.locator("[data-t129-hit]").click(); await page.waitForTimeout(300); }
     const read = async () => { const t = await js<string[]>(page, `["larch", "birch"].map(n => { const e = T129.q("*").find(e => new RegExp("^" + n + "\\\\b", "i").test(T129.own(e))); if (!e) return n + " isn't there"; let p = e; while (p.parentElement && !/\\b(on|off)\\b/i.test(T129.text(p).replace(/connection/ig, "")) && T129.text(p).length < 80) p = p.parentElement; return T129.text(p).slice(0, 80); })`);
       return [/\bon\b/i.test(t[0]!) && !/\boff\b/i.test(t[0]!) ? "" : "larch (stored on) reads: " + t[0], /\boff\b/i.test(t[1]!) ? "" : "birch (stored 0) reads: " + t[1]].filter(Boolean); };
     await proven("T129.1 row 1 postbacks " + width, read, "the platforms taken away", () => js(page, `T129.q("*").filter(e => /^(larch|birch)\\b/i.test(T129.own(e))).forEach(e => { e.textContent = "none"; })`));

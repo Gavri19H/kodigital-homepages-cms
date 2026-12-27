@@ -82,6 +82,8 @@ const EYES = String.raw`window.T129 = (() => {
   /** The nine kinds to add: the smallest thing that offers them all. */
   const picker = () => { const W = ${JSON.stringify(NINE)}, all = q(CLICK), of = w => all.filter(e => text(e).toLowerCase().includes(w.toLowerCase()) && text(e).length < w.length + 60); let best = null; // today's words are longer: which words are right is asked by the rows
     for (const a of of(W[0])) for (let p = a.parentElement; p && p !== document.body; p = p.parentElement) if (W.every(w => of(w).some(e => p.contains(e)))) { if (!best || best.contains(p)) best = p; break; } return mark("picker", best); };
+  /** The question of Remove: the open dialog in front, never the row's own last line. */
+  const ask = () => { const has = (d, w) => q("button", d).some(e => text(e).toLowerCase() === w); return mark("ask", q("dialog[open], [role=dialog], [role=alertdialog]").filter(d => has(d, "remove") && has(d, "cancel") && !controls(d).some(k => /^name$/i.test(k.name))).pop() || null); };
   const lines = t => q("body *").filter(e => !e.closest("option, svg, script, style") && text(e) === t && ![...e.children].some(c => seen(c) && text(c) === t));
   const says = () => [...new Set(q("body *").filter(e => own(e) && !e.closest("option, svg, script, style")).map(text))].filter(t => t.length < 300);
   /** How a line stands to a box: under or over it, touching nothing. */
@@ -94,7 +96,7 @@ const EYES = String.raw`window.T129 = (() => {
     const at = c || p; return at ? all.sort((x, y) => far(x, at) - far(y, at)) : all; };
   const nearSave = re => { const c = controls("[data-t129=box]").find(c => re.test(c.name)); if (!c) return null; for (let p = c.e.parentElement; p; p = p.parentElement) { const s = q("button", p).filter(e => /^save$/i.test(text(e))); if (s.length) return s.length === 1 && !q("button", p).some(e => text(e) === "Cancel") ? s[0] : null; } return null; };
   const content = names => { for (const e of document.querySelectorAll("[data-t129-content]")) e.removeAttribute("data-t129-content"); for (const n of names) for (const e of named(n)) e.setAttribute("data-t129-content", ""); };
-  return { seen, own, text, spoken, q, mark, hit, plus, root, box, controls, plain, named, row, rows, toRow, pressable, isOpen, folds, picker, lines, says, beside, over, saves, nearSave, content, nameOf };
+  return { seen, own, text, spoken, q, mark, hit, plus, root, box, controls, plain, named, row, rows, toRow, pressable, isOpen, folds, picker, ask, lines, says, beside, over, saves, nearSave, content, nameOf };
 })();`;
 
 export interface Control { name: string; kind: "box" | "list" | "switch" | "bar"; value: string | boolean; options: string[]; ro: boolean }
@@ -172,7 +174,8 @@ export async function startWorld(width: number, o: Options = {}): Promise<World>
 export const js = <T = unknown>(page: Page, code: string): Promise<T> => page.evaluate(code) as Promise<T>;
 export async function until<T>(page: Page, read: () => Promise<T> | T, ok: (x: T) => unknown, ms = 6000): Promise<T> { const end = Date.now() + ms; let x = await read(); while (!ok(x) && Date.now() < end) { await page.waitForTimeout(120); x = await read(); } return x; }
 export async function enter(w: World, page = w.page, quote = w.quote) {
-  await page.goto(`${EDITOR}/admin/leadgen/quotes/${quote}/edit#tab=dyn-connectors`, { waitUntil: "domcontentloaded" });
+  const to = `${EDITOR}/admin/leadgen/quotes/${quote}/edit#tab=dyn-connectors`; // the same address with a # would load nothing
+  if (page.url().split("#")[0] === to.split("#")[0]) await page.reload({ waitUntil: "domcontentloaded" }); else await page.goto(to, { waitUntil: "domcontentloaded" });
   if (!await until(page, () => js<boolean>(page, "!!T129.plus()"), Boolean, 12000)) { await page.getByText("Data", { exact: true }).first().click().catch(() => {}); if (!await until(page, () => js<boolean>(page, "!!T129.plus()"), Boolean, 8000)) throw new Error("no + Connection on the page: " + (await js<string[]>(page, "T129.says()")).join(" | ").slice(0, 500)); }
   await page.evaluate("document.fonts.ready"); await page.waitForTimeout(500); await js(page, "T129.root()");
 }
@@ -181,7 +184,7 @@ export const press = (page: Page, name: string, how = {}, where = "null") => hit
 export const rowsOf = (page: Page, names: string[]) => js<{ name: string; times: number; text: string; high: number; bold: number; dots: string; title: string; cut: boolean }[]>(page, `T129.rows(${JSON.stringify(names)})`);
 export const isOpen = (page: Page) => js<boolean>(page, "!!T129.box()");
 export async function openRow(w: World, name: string, page = w.page, how = {}) { if (!await js<boolean>(page, `T129.toRow(${JSON.stringify(name)}, ${JSON.stringify(w.names)})`)) throw new Error("no row " + name + "; the page reads: " + (await js<string[]>(page, "T129.says()")).join(" | ").slice(0, 600)); const at = page.locator("[data-t129-hit]"); await ((how as Obj).twice ? at.dblclick() : at.click()); await page.waitForTimeout(400); }
-export async function opened(w: World, name: string, page = w.page) { await openRow(w, name, page); if (!await until(page, () => isOpen(page), Boolean, 5000)) throw new Error(name + " doesn't open"); }
+export async function opened(w: World, name: string, page = w.page) { if (await isOpen(page) && await valueOf(page, /^name$/i) === name) return; await openRow(w, name, page); if (!await until(page, () => isOpen(page), Boolean, 5000)) throw new Error(name + " doesn't open"); }
 export const controls = (page: Page, where = "[data-t129=box]") => js<Control[]>(page, `(T129.box(), T129.plain(T129.controls(${JSON.stringify(where)})))`);
 export async function unfold(page: Page, only = /./): Promise<string[]> {
   const did: string[] = [];
@@ -198,7 +201,7 @@ export async function set(page: Page, name: RegExp, value: string | boolean) {
 }
 export const valueOf = async (page: Page, name: RegExp) => (await controls(page)).find(c => name.test(c.name))?.value;
 /** + Connection, then this kind. */
-export async function add(page: Page, kind: string) { await hit(page, "T129.plus()", "+ Connection"); if (!await until(page, () => js<boolean>(page, "!!T129.picker()"), Boolean, 4000)) throw new Error("the nine kinds don't show"); await hit(page, `T129.pressable(/^${kind}( \\(server\\))?$/, T129.picker())[0] || T129.pressable(/${kind}/i, T129.picker())[0]`, kind); if (!await until(page, () => isOpen(page), Boolean, 5000)) throw new Error("a new " + kind + " doesn't open"); }
+export async function add(page: Page, kind: string) { if (!await js<boolean>(page, "!!T129.picker()")) await hit(page, "T129.plus()", "+ Connection"); if (!await until(page, () => js<boolean>(page, "!!T129.picker()"), Boolean, 4000)) throw new Error("the nine kinds don't show"); await hit(page, `T129.pressable(/^${kind}( \\(server\\))?$/, T129.picker())[0] || T129.pressable(/${kind}/i, T129.picker())[0]`, kind); if (!await until(page, () => isOpen(page), Boolean, 5000)) throw new Error("a new " + kind + " doesn't open"); }
 export const done = async (page: Page) => { if (await js<boolean>(page, "!!(T129.box() && T129.pressable(/^done$/i, T129.box())[0])")) await press(page, "Done", {}, "T129.box()"); };
 /** Done where it stands, then the page's Save. False when Save can't be pressed. */
 export async function store(page: Page, twice = false): Promise<boolean> { await done(page); if (!await js<boolean>(page, "T129.hit(T129.saves()[0])")) return false; const at = page.locator("[data-t129-hit]"); if (await at.isDisabled()) return false; await (twice ? at.dblclick({ force: true }) : at.click()); await page.waitForTimeout(250); return true; }
@@ -226,3 +229,13 @@ export const spoil = (w: World, change: (a: Obj) => void, quote = w.num) => { co
 export const plantText = (page: Page, t: string) => js(page, `(() => { const p = document.createElement("p"); p.textContent = ${JSON.stringify(t)}; document.body.append(p); })()`);
 /** One world per case, always closed. */
 export async function inWorld(width: number, o: Options, run: (w: World, page: Page) => Promise<void>) { const w = await startWorld(width, o); try { await enter(w); await run(w, w.page); } finally { await w.close(); } }
+/** Funnel started, Start for Pine: the event plan is a tab of its own and not changed here, so its own marks lead the way. */
+export async function planStart(page: Page) {
+  const plus = page.locator('[data-l11-moment="quote_started"] [aria-label^="Add cell for Funnel started and Pine"]:visible');
+  if (!await plus.count()) { await press(page, "Event plan"); await page.waitForTimeout(500); }
+  await plus.first().click(); const cell = page.locator("[data-l11-cell]:visible"); await cell.locator('[name="event"]').fill("Start");
+  await js(page, `T129.hit((T129.controls(document.querySelector("[data-l11-cell]")).find(c => /event or user properties/i.test(c.name)) || {}).e)`); const group = page.locator("select[data-t129-hit]"); if (await group.count()) await group.selectOption({ label: "Event" });
+  await page.locator("[data-l11-apply-cell]:visible").click(); await page.waitForTimeout(300);
+}
+export const toList = async (page: Page) => { await press(page, "Funnel connections").catch(() => {}); await page.waitForTimeout(300); };
+export const saveAll = async (page: Page) => { if (await js<boolean>(page, "T129.hit(T129.saves()[0])")) { const at = page.locator("[data-t129-hit]"); if (!await at.isDisabled()) { await at.click(); await page.waitForTimeout(300); return; } } await page.locator("[data-l11-save]:visible").first().click(); await page.waitForTimeout(300); };
