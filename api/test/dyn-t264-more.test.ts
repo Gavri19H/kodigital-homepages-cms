@@ -120,6 +120,8 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
     await addProduct(page, 1, LONG_NAME, "9.99");
     await addList(page);
     await coupon(page, "Plan A");
+    // Only one box is wrong: Plan A has a right price.
+    await typeIn(page, any(page, PRICE), "19.99");
     await coupon(page, LONG_NAME, "SALE2");
     await show(any(page, BILLING, 0));
     await show(any(page, BILLING, 1));
