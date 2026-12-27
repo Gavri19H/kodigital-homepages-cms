@@ -38,7 +38,6 @@ describe.skipIf(!existsSync(chromium.executablePath()))("routing rules by keyboa
     it.each(["Enter", "Space"])("%s opens the window and closes it, by Cancel and by Close", async key => {
       await load(width);
       for (const [opener, closer] of [["[data-qr-new]", ".btn[data-qr-cancel]"], ["[data-qr-edit]", ".lg-qr-x"]] as const) {
-        if (opener === "[data-qr-edit]") await press("[data-qr-open]", key); // T128: Edit stands in the card's menu
         await press(opener, key);
         await expect.poll(open).toBe(true);
         await press(closer, key);
@@ -51,13 +50,12 @@ describe.skipIf(!existsSync(chromium.executablePath()))("routing rules by keyboa
       await press("[data-qr-new]", key);
       await press('[data-qr-match="any"]', key);
       await expect.poll(() => page.locator('[data-qr-match="any"].active').count()).toBe(1);
-      const toggle = page.locator("[data-qr-action-toggle]").first(), was = await toggle.isChecked();
-      await press("[data-qr-action-toggle]", "Space"); // T128: a switch is a checkbox, Space presses it
-      expect(await toggle.isChecked()).not.toBe(was);
-      await press("[data-qr-action-toggle]", "Space"); // T128: a switch is a checkbox, Space presses it
-      expect(await toggle.isChecked()).toBe(was);
+      const toggle = page.locator("[data-qr-action-toggle]").first(), was = await toggle.getAttribute("aria-checked");
+      await press("[data-qr-action-toggle]", key);
+      expect(await toggle.getAttribute("aria-checked")).not.toBe(was);
+      await press("[data-qr-action-toggle]", key);
+      expect(await toggle.getAttribute("aria-checked")).toBe(was);
       await press(".btn[data-qr-cancel]", key);
-      await press("[data-qr-open]", key); // T128: Edit stands in the card's menu
       await press("[data-qr-edit]", key);
       await press("[data-qr-save]", key);
       await expect.poll(() => sent.length).toBe(1);
@@ -65,8 +63,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))("routing rules by keyboa
 
     it.each(["[data-qr-toggle]", "[data-qr-duplicate]", "[data-qr-delete]"])("Enter on a rule's card sends one request: %s", async button => {
       await load(width);
-      await press("[data-qr-open]", "Enter"); // T128: they stand in the card's menu, the switch is a checkbox
-      await press(button, button === "[data-qr-toggle]" ? "Space" : "Enter");
+      await press(button, "Enter");
       await expect.poll(() => sent.length).toBe(1);
     });
   });
