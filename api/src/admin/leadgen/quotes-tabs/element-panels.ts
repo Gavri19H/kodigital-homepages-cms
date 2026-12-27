@@ -85,7 +85,7 @@ function background(): string {
 
 function logo(): string {
   return under("Show header", key("header.enabled"),
-    pick("Logo", key("header.logo_source"), { site: "Site logo", manual: "Another image", none: "No logo", cms_fallback: "Standard logo" }),
+    pick("Logo", key("header.logo_source"), { site: "Site logo", none: "No logo", cms_fallback: "Standard logo" }),
     `<div data-el-if="logo-file">${media("Logo file", "header.logo_media_id")}</div>`,
     bar("Logo size", "header.logo_size", SIZES),
     `<div data-phone-logo><input type="hidden" ${key("mobile.logo_size")} />${bar("Phone size", "mobile.logo_size", [["", "Same"], ...Object.entries(SIZES)], "data-header-choice")}<span class="lg-el-hint" data-phone-logo-kept hidden></span></div>`,
@@ -363,7 +363,7 @@ export const ELEMENT_SCRIPT = String.raw`
   function elementRefused(body) {
     var refused = ((body && body.problems) || []).filter(function (problem) { return problem && problem.severity === 'error' && problem.path; })[0];
     if (!refused) { return ''; }
-    var panel = elPanel(), path = String(refused.path).replace(/^frame\./, ''), leaf = path.split('.').pop().replace(/\[\d+\]$/, ''), row = path.match(/^([a-z_.]+)\[(\d+)\]/), el = q(panel, '[data-frame-key="' + path + '"]');
+    var panel = elPanel(), path = String(refused.path), leaf = path.split('.').pop().replace(/\[\d+\]$/, ''), row = path.match(/^([a-z_.]+)\[(\d+)\]/), el = q(panel, '[data-frame-key="' + path + '"]');
     if (!el && row) {
       var list = q(panel, '[data-tplbox-list="' + row[1] + '"],[data-frame-list="' + row[1] + '"]');
       var at = list && elSent(toArray(list.children), Number(row[2]));
