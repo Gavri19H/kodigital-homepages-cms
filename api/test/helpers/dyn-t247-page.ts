@@ -81,7 +81,7 @@ export async function makePay() {
 const CLOCK = `{ const real = window.fetch, T = window.__t247Clock = { reads: [], line: [] };
   window.fetch = function (input, init) {
     const id = /\\/dyn\\/l8\\/offers\\/([^/?#]+)$/.exec(new URL(typeof input === "string" || input instanceof URL ? input : input.url, EDITOR_AT).pathname)?.[1], method = init?.method ?? input?.method ?? "GET";
-    const note = id && method === "GET" && { id, from: performance.now(), to: null, end: "no answer yet" };
+    const note = id && method === "GET" && { id, signal: !!init?.signal, from: performance.now(), to: null, end: "no answer yet" };
     if (note) T.reads.push(note);
     const gone = real.apply(this, arguments);
     if (note) gone.then(res => { note.to = performance.now(); note.end = String(res.status); }, error => { note.to = performance.now(); note.end = String(error?.name ?? error); });
@@ -90,11 +90,11 @@ const CLOCK = `{ const real = window.fetch, T = window.__t247Clock = { reads: []
   const look = () => { const on = [...document.querySelectorAll('[data-insp-control$="/from-the-offer"], [data-insp-control$="/layout"]')].some(drawn);
     if (on !== (T.line.at(-1)?.on ?? false)) T.line.push({ on, at: performance.now() }); requestAnimationFrame(look); };
   requestAnimationFrame(look); }`.replace("EDITOR_AT", JSON.stringify(EDITOR));
-type Read = { from: number; to: number | null; end: string };
+export type Read = { signal: boolean; from: number; to: number | null; end: string };
 /** The page's own clock since it was opened: this offer's requests, and when the line first stood. */
 export async function pageClock(w: Pay, offer: Offer) {
   const all = await w.page.evaluate("window.__t247Clock") as { reads: (Read & { id: string })[]; line: { on: boolean; at: number }[] };
-  const reads: Read[] = all.reads.filter(one => one.id === w.offers[offer]).map(({ from, to, end }) => ({ from: Math.round(from), to: to === null ? null : Math.round(to), end }));
+  const reads: Read[] = all.reads.filter(one => one.id === w.offers[offer]).map(({ signal, from, to, end }) => ({ signal, from: Math.round(from), to: to === null ? null : Math.round(to), end }));
   const line = all.line.find(one => one.on), at = line ? Math.round(line.at) : null;
   // The request that failed: the last one that ended before the line; if the page let none end, the last one begun before it.
   const before = at === null ? [] : reads.filter(one => one.from <= at), ended = before.filter(one => one.to !== null && one.to <= at! + 1).sort((a, b) => a.to! - b.to!);
@@ -103,6 +103,26 @@ export async function pageClock(w: Pay, offer: Offer) {
 }
 /** Not given up early, nor late: from the start of the request that failed to the line. */
 export const clockWrong = (took: number | null, least = 14_500, most = 16_000) => took === null ? "no request or no line seen by the page's clock" : took < least ? `early: ${took} ms` : took > most ? `late: ${took} ms` : "";
+
+/* Two kinds of request go to the same address: the rows' own, which carries a signal and ends itself after 15 seconds, and the
+   record's, which the panel has always read when another part is picked, without a signal. They are counted apart. */
+export type Mark = { at: number; rig: number };
+/** This moment, by the page's clock and by the rig's count: `kinds` counts from here. */
+export const mark = async (w: Pay, offer: Offer): Promise<Mark> => ({ at: Number(await w.page.evaluate("performance.now()")), rig: asked(w, offer) });
+export type Kinds = { own: Read[]; record: Read[]; rig: number; told: boolean };
+export async function kinds(w: Pay, offer: Offer, since: Mark): Promise<Kinds> {
+  const { reads } = await pageClock(w, offer), now = reads.filter(one => one.from >= Math.floor(since.at));
+  return { own: now.filter(one => one.signal), record: now.filter(one => !one.signal), rig: asked(w, offer) - since.rig, told: reads.some(one => one.signal) };
+}
+/** Exactly `own` requests of the rows, at most `record` of the record, and none the page's clock missed. Nothing wrong: []. */
+export function kindsWrong(read: Kinds, own: number, record = 0): string[] {
+  const out: string[] = [];
+  if (!read.told) out.push("the two kinds can't be told apart: no request carries a signal");
+  if (read.own.length !== own) out.push(`the rows' own requests ${read.own.length} instead of ${own}`);
+  if (read.record.length > record) out.push(`the record's requests ${read.record.length}, at most ${record}`);
+  if (read.rig !== read.own.length + read.record.length) out.push(`the rig saw ${read.rig} requests, the page's clock ${read.own.length + read.record.length}`);
+  return out;
+}
 
 type Way = { way: "ok" | "hold" | "500" | "never" | "late"; ms: number; free?: Promise<void>; let?: () => void };
 export async function startPay(width: number) {
