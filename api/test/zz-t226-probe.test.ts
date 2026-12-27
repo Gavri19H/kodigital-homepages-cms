@@ -1,5 +1,5 @@
 import { it } from "vitest";
-import { N, world, type One, type World } from "./helpers/dyn-t226-page";
+import { animation, choose, N, openEditor, save, timing, type, world, type One, type World } from "./helpers/dyn-t226-page";
 async function probe(w: World, one: One, width: number, q2?: string) {
   const p = await w.s.open(width, 844) as any, sel = `[data-question-id="${one.q}"],[data-lg-dyn-id="${one.q}"]`;
   await p.context().addInitScript(`(()=>{window.__l=[];let old="";const f=()=>{const es=[...document.querySelectorAll(${N(sel)})];
@@ -8,7 +8,7 @@ async function probe(w: World, one: One, width: number, q2?: string) {
   await p.goto(`https://one.test/lg/${one.slug}`); await p.locator('#lg-funnel-root[data-lg-ready="1"]').waitFor({ state: "attached" }); await p.waitForTimeout(3500);
   console.log("PROBE", one.entry, width, "\n" + (await p.evaluate("window.__l")).join("\n")); await p.context().close();
 }
-it("probe groups", async () => { const w = await world(["part-group", "part-question-group"], false, [], { group_box: { "motion.in.start": "after_prev", "motion.in.delay_ms": 1500 } });
-  try { for (const o of w.parts.values()) await probe(w, o, 390); } finally { await w.close(); } }, 300_000);
-it("probe date and card", async () => { const w = await world(["part-date"], false, [], { input: { "motion.in.start": "after_prev", "motion.in.delay_ms": 1500 } });
-  try { for (const o of w.parts.values()) await probe(w, o, 390); } finally { await w.close(); } }, 300_000);
+const dump = (w: World, one: One) => { const row = (w.s.db as any).prepare("SELECT content_json FROM leadgen_sections WHERE content_json LIKE ?").all("%" + one.q + "%"); for (const r of row) { const c = JSON.parse(r.content_json).components.map((x: any) => ({ q: x.question_id, t: x.type, look: x.look, motion: x.props?.dyn?.motion, limit: x.props?.dyn?.limit, kids: (x.children ?? []).map((k: any) => [k.question_id, k.type, k.look, k.props?.dyn?.motion]) })); console.log("STORED", one.entry, N(c)); } };
+it("probe groups through the editor", async () => { const w = await world(["part-group", "part-question-group", "part-card"]);
+  try { for (const o of w.parts.values()) { dump(w, o); const p = await openEditor(w.s, o, 1280); const sent: string[] = []; (p as any).on("request", (r: any) => { if (r.method() !== "GET" && /looks\/plan/.test(r.url())) sent.push(N(r.postDataJSON()?.changes) + " " + N({ ...r.postDataJSON()?.part, component: undefined }).slice(0, 200)); });
+    await animation(p, o.q); await timing(p); await choose(p, "After previous"); await type(p, "1.5"); await save(p); console.log("SENT", o.entry, sent.join("\n")); await p.context().close(); dump(w, o); await probe(w, o, 390); } } finally { await w.close(); } }, 400_000);
