@@ -1495,6 +1495,7 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
     position:absolute;width:0;height:0;overflow:hidden;padding:0;opacity:0;pointer-events:none}
   #lg-screen-library[hidden]{display:none}
   .lg-lib-title{font:700 9.5px/14px var(--a-font);letter-spacing:.07em;margin:0 0 6px}
+  .lg-qr-title{font:700 11.5px/17px var(--a-font);letter-spacing:0;text-transform:none;color:var(--a-ink);margin:0 0 6px}
   .lg-lib-search input[type=search],.lg-lib-vertical select{width:100%;min-height:0;background-color:white;border:1px solid #E1E6EE;border-radius:7px;font:400 11.5px/17px var(--a-font);padding:6px 8px}
   .lg-lib-search input[type=search]{padding-left:32px}
   .lg-lib-vertical{display:block;font:600 10.5px/15px var(--a-font)}
