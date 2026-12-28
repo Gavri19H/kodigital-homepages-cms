@@ -78,6 +78,22 @@ describe.skipIf(!hasSqlite)("T312 repair 1", () => {
       });
     }), T);
 
+    it(`R7: a renamed field and a reading, stored by 'Save the reading', answer and check lost at ${width}px`, () => run(`R7 ${width}`, async c => {
+      await atDesk(width, null, async d => {
+        await mapQuestion(d, "zip"); await d.go(); await own(d, "Save"); const w = await ways(d), ear = await listen(d), before = await said(d), n = kept(d.w).count;
+        await plant(c, d, "R7", "the question left at the old name", async () => mapped(d, "zip"), () => remap(d, "old"), () => remap(d, "zip"), /the question fills \["old"\]/);
+        await rename(d, "zip", "postcode"); await type(d, READ, MINE); await ear.calm();
+        w.next = "stored"; d.fate.check = true; const lost = await press(d, READ); d.fate.check = false;
+        c.note(`Save the reading: ${lost.join(" > ")}; checks lost ${N(d.fate.lostChecks)}; versions ${n} > ${kept(d.w).count}; ${mapped(d, "postcode")[0] ?? "the question fills 'postcode'"}; said ${N(messages(await ear.said()))}`);
+        c.is("set-up, stored and its answer lost", [w.seen, kept(d.w).count, kept(d.w).reading], [["version stored"], n + 1, MINE]); c.ok("set-up, the check after it is lost too", d.fate.lostChecks.length > 0, d.fate.lostChecks);
+        for (let i = 1; i <= 2; i++) { const sent = await press(d, "Save"), now = await said(d); c.note(`Save ${i}: ${sent.join(" > ") || "nothing sent"}; versions ${kept(d.w).count}; said ${N(now)}`); c.ok(`Save ${i}: ${sent[0]}`, !/can't be pressed/.test(sent[0] ?? "")); if (!now.some(s => /Save not confirmed/.test(s))) break; }
+        const names = (JSON.parse(newest(d)).root.children as { name: string }[]).map(k => k.name);
+        c.is("the question", mapped(d, "postcode"), []); c.is("the fields and the reading stored, in use", [names, kept(d.w).reading, kept(d.w).used], [["postcode", "city"], MINE, true]);
+        c.is("another window", window2(await ear.said()), []); c.is("red words at the end", calm(await hear(d, "", "Save"), before).filter(s => !/^No question maps this field yet/.test(s)), []); c.is("the dot at the end", await dot(d, false), []);
+        c.is("a reload asks", await d.asks(), false); await d.go(); c.is("reloaded: the reading in its box", await typed(d), MINE);
+      });
+    }), T);
+
     it(`R6: the red line of 'Save the reading' at ${width}px`, () => run(`R6 ${width}`, async c => {
       await atDesk(width, null, async d => {
         await stageLine(d, LINE); await plant(c, d, "R6", "the line 12 px to the left", () => underButton(d, LINE), () => css(d, "#t312r-line", 'e.style.transform = "translateX(-12px)"'), () => css(d, "#t312r-line", 'e.style.transform = ""'), /right end is/);
