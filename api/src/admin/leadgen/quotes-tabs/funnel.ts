@@ -8746,7 +8746,7 @@ ${inspectorHost ? "    var question = byId('lg-publish-confirm-title');\n    if 
         return publishStatus() === 'archived' ? patchPublishStatus('active').then(submit) : submit();
       });
     } };
-${inspectorHost ? "    hideMsg('lg-quote-error');\n" : ""}    card.hidden = false;
+    card.hidden = false;
     revealPublishControl(card.querySelector('[data-publish-cancel]'));
   }
 
