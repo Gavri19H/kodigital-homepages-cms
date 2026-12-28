@@ -2245,6 +2245,25 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     visit(components);
     publishChanges(true);
   }
+  // Stored by a request of its own (a lead offer's Archive): these settings show it and wait no more; other edits stay.
+  function acceptStored(name, values) {
+    var owner = providers[name], session = sessions[name];
+    if (owner && owner.record) {
+      var ids = Object.keys(fields).filter(function (id) {
+        return recordOwner(data.bindings[id]) === name && own(values, data.bindings[id].path);
+      });
+      Object.keys(values).forEach(function (key) {
+        [owner.record, owner.snapshot, owner.saving && owner.saving.snapshot].forEach(function (record) { if (record) record[key] = values[key]; });
+      });
+      if (session && session.owner === owner) {
+        var touched = session.state.touched;
+        ids.forEach(function (id) { touched.delete(id); });
+        rebaseProvider(owner, touched);
+        ids.forEach(function (id) { showField(id, session, owner.record); });
+      }
+    }
+    publishChanges(true);
+  }
   function on(event, fn) {
     if (event === 'changes') listeners.push(fn);
     if (event === 'populate') populateListeners.push(fn);
@@ -2546,7 +2565,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     collect: collectRecord, clearPaths: clearPaths, records: records, openPopupRule: openPopupRule,
     collectOwners: collectOwners, saveOwners: saveOwners, notePress: notePress, unread: unread, saving: function () { return saveQueue; }, enqueue: enqueue, overtake: overtake,
     seedNewPart: seedNewPart, changes: changes, canSave: canSave, on: on,
-    refreshChanges: publishChanges, acceptSavedParts: acceptSavedParts,
+    refreshChanges: publishChanges, acceptSavedParts: acceptSavedParts, acceptStored: acceptStored,
     action: action, readonly: readonly, textFields: textFields, showSources: showSources, sourceOf: sourceOf, onlyWayOn: onlyWayOn,
     showAlignmentInRow: showAlignmentInRow };
   // existing-funnels › When you save: Save runs the page's own guarded save (the Studio's

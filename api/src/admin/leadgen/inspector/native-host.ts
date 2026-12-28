@@ -899,17 +899,21 @@ function nativeAfterHostScript(page: NativePage): string {
     var form = document.getElementById('l8-offer');
     return form && form.querySelector('button[type="submit"]');
   }
-  // Sends the older form; only the server's yes makes what was sent the saved state. Null: nothing to send.
+  // Sends the older form; only the server's yes makes what was sent the saved state, also when What it sends is
+  // refused after it (lgStored). Null: nothing to send.
   function sendForm(also) {
     var button = legacyDirty ? legacySave() : null;
     if (!button || button.disabled || !button.lgSave) return null;
     var state = legacyState(), fields = legacyFields().map(function (field) { return field.text; });
+    button.lgStored = false;
     return button.lgSave(also).then(function (refusal) {
+      if (!refusal || button.lgStored) {
+        legacyOpened = state;
+        legacyOpenedFields = fields;
+        legacyDirty = legacyState() !== state || treeChanged();
+        if (inspector.refreshChanges) inspector.refreshChanges(true);
+      }
       if (refusal) throw new Error(refusal);
-      legacyOpened = state;
-      legacyOpenedFields = fields;
-      legacyDirty = legacyState() !== state || treeChanged();
-      if (inspector.refreshChanges) inspector.refreshChanges(true);
     });
   }
   // The lead offer's row is written by the panel and by the older form. Edited in both, it is one request: the form
@@ -919,7 +923,6 @@ function nativeAfterHostScript(page: NativePage): string {
     var form = owner === 'lead-offer' && legacyDirty && document.querySelector(formSelector);
     if (!form) return null;
     var button = legacySave();
-    if (button) button.lgStored = false;
     var before = Array.prototype.map.call(form.querySelectorAll('input, select, textarea'), function (el) {
       return { el: el, value: el.value, checked: el.checked };
     });
