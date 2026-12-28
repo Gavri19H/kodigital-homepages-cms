@@ -110,7 +110,7 @@ export const launchCheckScript = String.raw`
     line.appendChild(whole);
     if (row.lost) line.setAttribute('data-check-unavailable', '');
     else line.appendChild(checkMark(row.level));
-    line.appendChild(checkWords(row.said));
+    line.appendChild(checkWords(row.said)); line.lastChild.setAttribute('title', row.message);
     if (row.block) {
       var links = row.block.fix_links || {};
       line.className = 'lg-preflight-block';
@@ -158,7 +158,7 @@ export const launchCheckScript = String.raw`
       var lines = launchCheckLines(preflight), folds = Object.create(null), order = [];
       var blocked = !preflight.ok || (preflight.problems || []).some(function (p) { return p && p.severity === 'error'; });
       panel.setAttribute('data-preflight-state', blocked ? 'blocked' : 'pass');
-      ['block', 'warning'].forEach(function (level) {
+      ['warning', 'block'].forEach(function (level) {
         lines.forEach(function (line) {
           if (line.level !== level) return;
           if (!line.offer || level === 'block') { list.appendChild(checkRow(line)); return; }
