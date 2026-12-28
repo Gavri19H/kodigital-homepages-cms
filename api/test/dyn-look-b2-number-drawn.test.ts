@@ -219,6 +219,10 @@ describe("a number of the funnel's settings on the visitor's page", () => {
     await page.locator("#lg-section-save").click();
     if (await Promise.race([sent.then(() => false), all.waitFor().then(() => true, () => false)])) await all.click();
     expect((await sent).status()).toBe(200);
+    // The clean Save reopens this part and tab. Finish that navigation
+    // before measure() can navigate the same editor to Preview or Canvas.
+    await page.waitForURL(url => url.pathname === `/admin/leadgen/sections/${SEC.a}/edit`
+      && url.searchParams.get("q") === "q_next" && url.searchParams.get("tab") === "style");
     const drawnNow = await seen("page");
     console.log("B3 pinned", JSON.stringify({ was, page: drawnNow, preview: await seen("preview"), canvas: await seen("canvas"),
       stored: both.db.prepare("SELECT content_json FROM leadgen_sections WHERE public_id = ?").get(SEC.a) }));

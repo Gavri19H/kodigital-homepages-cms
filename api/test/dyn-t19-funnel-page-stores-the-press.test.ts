@@ -119,12 +119,13 @@ const field = (name: string, words: RegExp, sel: string, open: (p: Page) => Prom
 
 const NAME = field("Name", /\bname\b/i, `${control("fn-board/name/name")} input`,
   async p => { await openPlace(p, "builder", { timeout: 2000 }); await go(p, '[data-insp-tab-btn="Name"]'); });
-const LABEL = field("Label", /\blabel\b|back button|\blayout\b/i, '[data-frame-key="back.label"]',
+// T325 names the Templates tab for both back.label and background.style.
+const LABEL = field("Label", /\bTemplates\b/i, '[data-frame-key="back.label"]',
   async p => { await openPlace(p, "templates", { timeout: 2000 }); await go(p, "[data-template-view=layout]"); await go(p, "[data-tplbox-pick=back]"); });
 const POPUP = field("Backdrop darkness", /backdrop|pop-?up/i, `${control("theme-popups/pop-up-frame/backdrop-darkness")} input`, p => settings(p, "theme-popups"));
 /** T127: the page frame's Background stands in Templates, Layout. */
 const STYLE = '[data-tplbox-panel="background"] [role=radiogroup][aria-label="Style"]';
-const FRAME: Setting = { name: "Frame", words: /\bstyle\b|background|page frame|\bframe\b|\blayout\b/i, near: p => p.locator(STYLE),
+const FRAME: Setting = { name: "Frame", words: /\bTemplates\b/i, near: p => p.locator(STYLE),
   show: p => until(p, p.locator(STYLE), async () => { await openPlace(p, "templates", { timeout: 2000 }); await go(p, "[data-template-view=layout]"); await go(p, "[data-tplbox-pick=background]"); }),
   put: async (p, v) => { await p.locator(STYLE).getByText(v, { exact: true }).click(); },
   read: p => p.locator(STYLE).evaluate(e => [...e.querySelectorAll("label")].find(l => l.querySelector("input:checked"))?.textContent?.trim() ?? "") };
@@ -374,9 +375,15 @@ describe.skipIf(!hasSqlite)("T19: one press on the funnel page stores what stood
     await quiet(t);
     const refused = t.sent.find(s => s.status === 500), s = refused && /quote_name/.test(refused.body) ? NAME : LABEL;
     c.ok("set-up: no second request was refused", !!refused);
-    const how = await named(t, s);
-    c.note(`sent [${list(t).join(", ")}]; refused was the ${s.name}, ${how || "not named"}; the page says ${lastSaid(t)}`);
-    c.ok(`the refused ${s.name} is not named`, !!how);
+    // T325 uses a single unqualified warning for 5xx. Identify the refused
+    // setting by its request and check both stored values before retrying.
+    const warning = t.page.locator("#lg-quote-error");
+    c.note(`sent [${list(t).join(", ")}]; refused was the ${s.name}; the page says ${lastSaid(t)}`);
+    c.ok(`the refused ${s.name} was not reported`, await warning.isVisible());
+    c.is("500 warning", await warning.innerText(), "Save not confirmed. Try again.");
+    c.ok("refused request carries the edit", !!refused && carries(s, s === NAME ? "Name one" : "Label one", refused));
+    c.is("stored before retry", await afterReload(t.at, NAME, LABEL),
+      s === NAME ? [t.at.name, "Label one"] : ["Name one", "Back"]);
     c.is("the fields", [await reading(t, NAME), await reading(t, LABEL)], ["Name one", "Label one"]);
     const next = t.sent.length;
     c.ok("the next Save could not be pressed", await press(t, SAVE));

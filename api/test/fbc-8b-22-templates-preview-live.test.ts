@@ -112,9 +112,9 @@ function frameClasses(html: string) {
   return { wrapper: root!.className, slot: root!.querySelector(".lg-frame-slot")?.className ?? null };
 }
 
-async function openTab(fixture: Awaited<ReturnType<typeof seed>>) {
+async function openTab(fixture: Awaited<ReturnType<typeof seed>>, classic = false) {
   const pathname = `/admin/leadgen/quotes/${fixture.quote.public_id}/edit`;
-  const res = await admin.request(pathname, {}, bindings);
+  const res = await admin.request(pathname + (classic ? "?inspector=1" : ""), {}, bindings);
   expect(res.status).toBe(200);
   const document = miniDocument(await res.text());
   const script = document.querySelector('.lg-qpanel[data-panel="templates"] script')!.textContent;
@@ -134,8 +134,10 @@ async function openTab(fixture: Awaited<ReturnType<typeof seed>>) {
   });
   // T125 starts Templates on Phone. Select Desktop before the first preview
   // request so the live-frame comparisons still exercise the same viewport.
-  document.querySelector('[data-panel="templates"] [data-builder-device="desktop"]')!.click();
-  expect(canvas.getAttribute("data-builder-viewport")).toBe("desktop");
+  if (!classic) {
+    document.querySelector('[data-panel="templates"] [data-builder-device="desktop"]')!.click();
+    expect(canvas.getAttribute("data-builder-viewport")).toBe("desktop");
+  }
   const drawn = () => canvas.getAttribute("srcdoc") ?? "";
   await vi.runAllTimersAsync();
   expect(drawn().includes('id="lg-funnel-root"'), "Templates canvas drew the preview response").toBe(true);
@@ -197,9 +199,10 @@ describe.skipIf(!hasSqlite)("A12 · Templates preview and the public page", () =
     expect(writes()).toEqual(before);
   });
 
-  it("keeps the live frame when inspecting settings or changing only the preview theme or site", async () => {
+  // T125 keeps the preview-only theme switcher in the classic toolbar.
+  it("keeps the live frame when changing the classic preview theme and site", async () => {
     const fixture = await seed("theme preset");
-    const tab = await openTab(fixture);
+    const tab = await openTab(fixture, true);
     const theme = tab.document.getElementById("lg-tpl-theme-select")!;
     theme.value = fixture.themeId;
     expect(theme.value).toBe(fixture.themeId);
@@ -213,11 +216,26 @@ describe.skipIf(!hasSqlite)("A12 · Templates preview and the public page", () =
       mode: "section", viewport: "desktop", section_public_id: fixture.shared.public_id, draft_theme: { theme_id: fixture.themeId },
     });
     expect(frameClasses(tab.drawn())).toEqual(frameClasses(await publicPage()));
-    const phone = tab.document.querySelector('[data-builder-device="mobile"]')!;
+    expect(tab.calls.filter(call => call.method !== "GET")).toEqual(tab.previews());
+  });
+
+  it("keeps the live frame when inspecting builder settings and changing the preview site", async () => {
+    const fixture = await seed("theme preset");
+    const tab = await openTab(fixture);
+    const siteSelect = tab.document.getElementById("lg-tpl-site-select")!;
+    siteSelect.value = "";
+    siteSelect.fire("change");
+    tab.document.querySelector('[data-tplbox-pick="background"]')!.fire("click");
+    await vi.runAllTimersAsync();
+    expect(tab.previews().at(-1)?.body).toEqual({
+      mode: "section", viewport: "desktop", section_public_id: fixture.shared.public_id,
+    });
+    expect(frameClasses(tab.drawn())).toEqual(frameClasses(await publicPage()));
+    const phone = tab.document.querySelector('[data-panel="templates"] [data-builder-device="mobile"]')!;
     phone.click();
     expect(phone.getAttribute("aria-pressed")).toBe("true");
     expect(tab.document.getElementById("lg-tpl-canvas-iframe")!.getAttribute("data-builder-viewport")).toBe("mobile");
-    expect(tab.document.querySelector('[data-builder-device="desktop"]')!.getAttribute("aria-pressed")).toBe("false");
+    expect(tab.document.querySelector('[data-panel="templates"] [data-builder-device="desktop"]')!.getAttribute("aria-pressed")).toBe("false");
     expect(tab.calls.filter(call => call.method !== "GET")).toEqual(tab.previews());
   });
 
@@ -266,9 +284,10 @@ describe.skipIf(!hasSqlite)("A12 · Templates preview and the public page", () =
     expect(frameClasses(tab.drawn())).toEqual(frameClasses(await publicPage()));
   });
 
-  it("sends the existing draft after a frame edit and saves the same frame with Save as template", async () => {
+  it.each(["builder", "classic"])("%s sends the existing draft after a frame edit and saves the same frame with Save as template", async mode => {
     const fixture = await seed("theme preset");
-    const tab = await openTab(fixture);
+    const classic = mode === "classic";
+    const tab = await openTab(fixture, classic);
     const style = tab.document.querySelector('[data-tplbox-panel="background"] [data-frame-key="background.style"]')!;
     style.value = "brand_gradient";
     style.fire("change");
@@ -277,14 +296,18 @@ describe.skipIf(!hasSqlite)("A12 · Templates preview and the public page", () =
     // contract red line 8, L8b-INT6-1 — editing the background leaves an untouched footer out of the draft.
     expect(draft).toEqual({
       version: 1, template: "centered", background: { style: "brand_gradient", image_media_id: null },
-      progress: { icon_media_id: null }, cta_slots: [], disclosure: { entries: [] }, free_text: [],
+      // T127 moved Progress to the builder inspector. Only classic collects its hidden media field here.
+      ...(classic ? { progress: { icon_media_id: null } } : {}),
+      cta_slots: [], disclosure: { entries: [] }, free_text: [],
       brand_logos: { enabled: false, layout: "row", items: [], slot: tab.document.querySelector("[data-bl-slot]")!.value, align: "left" },
       images: [],
     });
     expect(frameClasses(tab.drawn()).wrapper).toContain("lg-frame--centered");
     expect(frameClasses(await publicPage()).wrapper).toContain("lg-frame--minimal");
+    const name = Object.assign(tab.document.getElementById("lg-tpl-new-name")!, { select: vi.fn() });
     tab.document.getElementById("lg-tpl-new-btn")!.fire("click");
-    tab.document.getElementById("lg-tpl-new-name")!.value = "Edited layout";
+    if (!classic) expect(name.select).toHaveBeenCalledOnce();
+    name.value = "Edited layout";
     tab.document.getElementById("lg-tpl-new-save")!.fire("click");
     await vi.runAllTimersAsync();
     const saved = tab.calls.find(call => call.method === "POST" && call.url === api + "/frame-template-records");

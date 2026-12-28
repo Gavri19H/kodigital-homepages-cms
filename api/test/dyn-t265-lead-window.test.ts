@@ -1,7 +1,7 @@
 import { afterEach, describe, it } from "vitest";
 import { check, judgeAll, keepBreaks, like, LONG, most, print, twoDecimals, typeIn, WAIT } from "./helpers/dyn-t244-offer";
 import {
-  BOX, box, cancel, choose, create, fresh, holdPost, look, madeFaults, measure, openWorld, plantedRules, plantedStops, press, stand, stopFaults, tell, whole, type Trial, type World,
+  BOX, box, cancel, choose, create, fresh, holdPost, look, madeFaults, measure, openWorld, plantedRules, plantedStops, press, stand, stopFaults, tell, whole, win, type Trial, type World,
 } from "./helpers/dyn-t265-lead";
 
 // T265: a new lead offer is stored with the price that was typed, or Create Offer stops at the box (S0:PRICE-COMMA-LEAD-WINDOW).
@@ -98,7 +98,20 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
     await fresh(world, true);
     const [finding, t] = await stops(world, "Design", typed, MOST);
     findings.push(finding);
-    if (t.seen) findings.push(...await whole(box(page), MOST, "lead-offer-new"), ...(await measure(box(page), MOST)).map(f => `${f.rule}: ${f.says}`));
+    if (t.seen) {
+      findings.push(...await whole(box(page), MOST, "lead-offer-new"));
+      const measured = await measure(box(page), MOST);
+      // T356 shortened the new offer's mode legend. Check the actual radio
+      // group here, since the shared measure still looks for the longer name.
+      const price = await win(page).locator('fieldset:has(input[name="auction_mode"]) > legend').evaluateAll(legends =>
+        legends.filter(e => e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && e.getBoundingClientRect().height > 1)
+          .map(e => e.textContent?.trim()));
+      if (price.length !== 1 || price[0] !== "Price *") findings.push(`Minimal: expected one open Price * legend, saw ${JSON.stringify(price)}`);
+      for (const f of measured) {
+        if (f.rule === "Minimal" && f.says === "the common setting How it gets a price does not stand open") continue;
+        findings.push(`${f.rule}: ${f.says}`);
+      }
+    }
     const put = await stand(world, t, MOST, true);
     findings.push(...await keepBreaks(() => plantedRules(box(page), MOST, put)));
     print(`T265 | Design | ${width} | ${findings.filter(Boolean).length ? "WRONG: " + findings.filter(Boolean).join("; ") : "ok"}`);

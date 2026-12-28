@@ -9,7 +9,8 @@ import { OPEN } from "./helpers/dyn-t246-eyes";
 import { toTop } from "./helpers/dyn-t252-pieces";
 import { browserWords } from "./helpers/dyn-t260";
 import { readOver, startTrial as start260, toStatus } from "./helpers/dyn-t260";
-import { LIST_FAULTS, FIX_FAULTS, STATUS_FAULTS, design as listDesign, isOpen, passed, planted, takeOut, view as listView } from "./helpers/dyn-t272";
+import { LIST_FAULTS, FIX_FAULTS, STATUS_FAULTS, passed, takeOut } from "./helpers/dyn-t272";
+import { design as listDesign, planted, view as listView } from "./helpers/dyn-t272-launch";
 import { CHECK, LANDER, answer, refuseOnce, setState, ways } from "./helpers/dyn-t272-kinds";
 import { ASK_FAULTS, EMPTY_FAULTS, LINE9, NEWID, askDesign, at, emptyDesign, findings, noteRed, plantAll, pressAsk, pressSave, view as askView } from "./helpers/dyn-t280";
 import { BAR_FAULT, FIRST, LONG, barFindings, closeMenu, design, line84, openMenu, plantMine, readMenu, rename, rest, run84, trial, typeName } from "./helpers/dyn-t284";
@@ -69,7 +70,14 @@ async function plantedFaults(t) {
 }
 
 // ---- The five others
-async function pressCheck(t) { const p = t.r.page; if (isOpen(await listView(p))) return; await p.locator("button, a, summary, [role=button]").filter({ visible: true, hasText: /^\s*Open check/ }).first().click({ timeout: 5000 }); await p.waitForTimeout(300); await rest(p); }
+async function pressCheck(t) {
+  const p = t.r.page;
+  // T342.3: a refused Save opens the list itself. The design reader checks
+  // the expanded label, rows and colours in both paths.
+  if ((await listView(p)).check?.expanded === "true") return;
+  await p.getByRole("button", { name: "Open check ›", exact: true }).click({ timeout: 5000 });
+  await p.waitForTimeout(300); await rest(p);
+}
 async function listScreen(t, screen, want, faults, refused) {
   const p = t.r.page; await top(t); await photo(t, screen); const over = (await readOver(p)).texts, now = v => listDesign(v, want, over, refused), first = now(await listView(p));
   design(t, screen, [...first, ...await barFindings(t)]); const clean = first.map(f => f.says);
