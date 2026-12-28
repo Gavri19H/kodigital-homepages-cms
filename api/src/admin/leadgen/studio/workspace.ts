@@ -471,6 +471,8 @@ window.__studio.more = { add: function (entry) {
   function dropRefusal() {
     if (!refusedBox) return;
     refusedBox.line.remove();
+    // The Section's own box carries an older mark of the same refusal: it goes with this one.
+    ['headline', 'activity', 'vertical'].forEach(function (name) { one('#lg-section-' + name).classList.remove('studio-control-invalid'); });
     ['aria-invalid', 'aria-errormessage', 'data-refused-box'].forEach(function (name) { refusedBox.box.removeAttribute(name); });
     refusedBox = null;
   }
@@ -509,8 +511,6 @@ window.__studio.more = { add: function (entry) {
     var key = ['headline_text', 'activity', 'vertical'].filter(function (name) { return name in (detail.fields || {}); })[0];
     if (!key) return;
     closeWork(true);
-    // The Section's own boxes carry no second mark: it would stay after the value is put right in another box.
-    ['headline', 'activity', 'vertical'].forEach(function (name) { one('#lg-section-' + name).classList.remove('studio-control-invalid'); });
     window.__studio.revealField(one('#lg-section-' + (key === 'headline_text' ? 'headline' : key)), function (box) { markRefusal(box, key, String(detail.fields[key])); });
   });
   function closeMenus(except) {
