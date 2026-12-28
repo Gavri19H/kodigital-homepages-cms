@@ -224,10 +224,15 @@ async function walk(route:Route,width:Width) {
       if(group)await container.open(p,"Style");
       else if(starts){await animation(p,one.q); await timing(p);}
       else if(fields){
-        // A visible Style tab can still belong to the Button selected at load.
-        await p.locator('[data-outline-qid="'+one.q+'"] [data-outline-row]').first()
-          .evaluate((el:any)=>el.click());
-        await p.locator('.studio-cell-inspector [data-insp-entry="'+one.entry+'"]:visible').first().waitFor();
+        // The Button is selected at load. shows() reads the FIRST visible entry of the page, so wait until that one is ours and has stood still.
+        const first=()=>p.locator("[data-insp-entry]:visible").first().getAttribute("data-insp-entry",{timeout:500}).catch(()=>null);
+        let still=0;
+        for(let i=0;i<60&&still<4;i++){
+          if(await first()===one.entry)still++;
+          else {still=0;if(i%10===0)await p.locator('[data-outline-qid="'+one.q+'"] [data-outline-row]').first().evaluate((el:any)=>el.click());}
+          await p.waitForTimeout(250);
+        }
+        if(still<4)throw Error("the panel never stayed on "+one.entry+"; visible entries: "+await p.locator("[data-insp-entry]:visible").evaluateAll((l:any[])=>l.map(e=>e.getAttribute("data-insp-entry")+" in "+e.className).join(" / ")));
         await quiet(p);
       } else {await animation(p,one.q);await tab(p,row());}
     }
