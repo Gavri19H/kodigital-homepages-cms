@@ -3415,9 +3415,12 @@ ${builder ? `          // A box of the panel says it itself, there and at Save (
           dirty = false;
 ${builder ? `          // Who stays on the page sees the stored state, and the page form never sends the old one again.
           document.getElementById('lg-edit-status').value = 'archived';
-          if (window.__LG_INSPECTOR__ && window.__LG_INSPECTOR__.acceptStored) { window.__LG_INSPECTOR__.acceptStored('lead-offer', { status: 'archived' }); }
+          if (window.__LG_INSPECTOR__ && window.__LG_INSPECTOR__.overtake) {
+            window.__LG_INSPECTOR__.overtake('lead-offer', 'status', 'archived');
+            window.__LG_INSPECTOR__.refreshChanges(true);
+          }
 ` : ""}          window.showToast('Offer archived', 'success');
-          window.setTimeout(function () { window.location.reload(); }, 600);
+          window.setTimeout(${builder ? "reloadSaved" : "function () { window.location.reload(); }"}, 600);
           return;
         }
         window.showToast('Failed to archive offer' + (res.body && res.body.error ? ': ' + res.body.error : ''), 'error');
