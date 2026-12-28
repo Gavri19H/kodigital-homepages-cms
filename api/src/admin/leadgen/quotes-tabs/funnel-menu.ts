@@ -1,6 +1,8 @@
 // T133, the newer editor only: the delete question of a funnel, and what Settings says and keeps. Parts of the board
 // island in funnel.ts (its req, renderGuard, funnelByPublic, reloadPage, fsById and fsettings). ES5.
 
+import { CHANGED_ELSEWHERE } from "../save-fetch";
+
 export const DELETE_FUNNEL_SCRIPT = String.raw`  function deleteFunnel(pub) {
     var f = funnelByPublic(pub), base = API + '/quotes/' + encodeURIComponent(quoteId);
     if (!f) { return; }
@@ -124,10 +126,31 @@ export const SETTINGS_SCRIPT = String.raw`
   }
   document.addEventListener('input', fsEdited);
   document.addEventListener('change', fsEdited);
+  // The answer to a Save came late or never: what is stored as it was sent is what this window has read now, and isn't sent again.
+  // Anything else keeps what was read before, so the server can tell when another window stored that field since.
+  function fsTakeStored(opened, now) {
+    var s = [now.settings].concat(now.version_settings || []).filter(function (item) { return item && item.variant_public_id === opened.variant; })[0], unsure = opened.unsure;
+    if (!s) { return false; }
+    function plain(value) { return value === null || value === undefined ? '' : typeof value === 'string' ? value.trim() : value; }
+    Object.keys(unsure).forEach(function (key) {
+      var sent = unsure[key].sent, stored = typeof sent === 'boolean' ? !!s[key] : s[key];
+      delete unsure[key];
+      if (plain(stored) !== plain(sent)) { return; }
+      opened.late = true; // stored, and this page doesn't show it yet
+      if (key === 'meta_pixel_id') { opened.pixel = plain(sent); }
+      else if (key === 'bot_check') { opened.bot = sent; }
+      else if (key === 'show_prior_answers') { opened.prior = sent; }
+      else { opened.fields[key] = sent; }
+    });
+    opened.saved = s;
+    return true;
+  }
   // After a write without a sure answer the page doesn't know what is stored: read it, then go on. Not read: all stays as typed.
-  function fsReread(then) {
+  // "keep": what is typed stays, for the next Save.
+  function fsReread(then, keep) {
     var opened = fsettings, dialog = fsettingsEl, save = dialog.querySelector('[data-funnel-settings-save]'), body = dialog.querySelector('.lg-fsettings-body');
     function here() { return opened === fsettings && dialog === fsettingsEl; }
+    function free() { opened.writing = save.disabled = false; body.removeAttribute('inert'); }
     opened.writing = save.disabled = true;
     body.setAttribute('inert', '');
     fsSay('');
@@ -139,15 +162,20 @@ export const SETTINGS_SCRIPT = String.raw`
       if (!stored || !Array.isArray(stored.funnels)) { throw new Error(); }
       if (!here()) { return; }
       var now = stored.funnels.filter(function (item) { return item.public_id === opened.funnel; })[0], shown = funnelByPublic(opened.funnel);
+      if (keep) {
+        if (!now || !shown || !fsTakeStored(opened, now)) { throw new Error(); }
+        shown.settings = now.settings; shown.version_settings = now.version_settings;
+        return true;
+      }
       fsettings = null;
       if (!now || !shown) { reloadPage(); return; }
       shown.settings = now.settings; shown.version_settings = now.version_settings;
       then();
     }).catch(function () {
       if (here()) { fsSay('The stored values couldn’t be read. Try again.'); }
-    }).then(function () {
-      opened.writing = save.disabled = false;
-      body.removeAttribute('inert');
+    }).then(function (kept) {
+      free();
+      if (kept) { then(); }
     });
   }
   function fsUnsure() { return !!fsettings && !fsettings.writing && Object.keys(fsettings.unsure || {}).length > 0; }
@@ -167,13 +195,14 @@ export const SETTINGS_SCRIPT = String.raw`
       if (res.body.how === 'Use Move to the new engine' && res.body.fix_url) { error = new Error(half ? 'Saved. Tracking needs the new engine first.' : 'This needs the new engine first.'); error.way = engineWay(res.body); }
       else if (res.body.error === 'stop the running A/B test before changing its variants/labels') { error = new Error('Stop its A/B test first.'); }
     }
+    if (res.status === 412) { error = new Error('${CHANGED_ELSEWHERE}'); }
     error.unsure = res.status >= 500 || (res.ok && !res.body);
     return error;
   }
   // One write of Settings. What was sent and not surely answered stays in "unsure".
   function fsSend(method, url, body, unsure, half) {
-    var keys = Object.keys(body).filter(function (key) { return body[key] !== undefined; });
-    function settled(sure) { keys.forEach(function (key) { if (sure) { delete unsure[key]; } else { unsure[key] = true; } }); }
+    var keys = Object.keys(body).filter(function (key) { return key !== 'read' && body[key] !== undefined; });
+    function settled(sure) { keys.forEach(function (key) { if (sure) { delete unsure[key]; } else { unsure[key] = { sent: body[key] }; } }); }
     return req(method, url, body, null, AbortSignal.timeout(15000)).then(function (res) {
       if (res.ok && res.body) { settled(true); return res; }
       var error = fsRefusal(res, half);
