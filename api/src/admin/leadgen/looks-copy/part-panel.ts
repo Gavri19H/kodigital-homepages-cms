@@ -307,6 +307,25 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
       const field = panel.querySelector('[data-insp-control="' + id + '"]');
       return field?.heightWidget || field;
     };
+    const pixels = (suffix: string) => original(entry + "/style/" + suffix)?.querySelector('input[type="number"]')?.value;
+    // An older exact value can be outside the look's keys.
+    const exactHeight = () => pixels("exact-card-height") || pixels("minimum-answer-height") || pixels("exact-box-height")
+      || data.values["size.height"] != null || data.values["size.min_height"] != null;
+    if (entry === "part-highlight" && data.role === "big_number") {
+      const size = original(entry + "/style/number-size");
+      const row = keys.get("text.size");
+      if (size && row) {
+        row.partSync = () => {
+          const typed = pixels("exact-number-size");
+          const selected = size.querySelector('[data-insp-option][aria-pressed=true]');
+          if (!typed || !selected) return;
+          const cfg = size.querySelector('[data-insp-widget-slot="r6-p05"]')?.p05?.ctx.config;
+          if (cfg?.exact.px[cfg.choices[selected.dataset.inspOption]] !== Number(typed))
+            selected.setAttribute("aria-pressed", "false");
+        };
+        row.partSync();
+      }
+    }
     const single = new Set<any>(); // older fields that stand behind the one control of a Text
     function attachShortcut(field: any, exact: any) {
       if (single.has(field)) return;
@@ -816,7 +835,7 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
             }
             const desktop = preset.dataset.lookEditing?.includes("@desktop");
             extra.hidden = !!desktop;
-            extra.setAttribute("aria-pressed", String(!desktop && !preset.querySelector("[data-here-dot],[data-look-chip][aria-pressed=true]") &&
+            extra.setAttribute("aria-pressed", String(!desktop && !(height && label === "Auto" && exactHeight()) && !preset.querySelector("[data-here-dot],[data-look-chip][aria-pressed=true]") &&
               !map.keys.some((k: string) => data.values[k] !== undefined) && option.getAttribute("aria-pressed") === "true"));
           };
           refresh();

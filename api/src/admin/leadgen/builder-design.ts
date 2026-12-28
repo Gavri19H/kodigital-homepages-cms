@@ -2240,6 +2240,7 @@ ${panelPieces}[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-entry>summar
   & :is([data-l8-settings],[data-lg-quote-id])>.card{& .form-group{margin:0}& .l8-header~*{margin-top:9px}}
   & [data-insp-control$="/payment/fallback-offer"]{margin-top:8px}
   & [data-l8-settings] .form-group+.l8-grid{margin-top:9px}
+  & [data-l8-issue-path="settings.currency"] .l8-header+.l8-grid{margin-top:6px}
   & #l8-rates:empty{display:none}
   & [data-l8-action=remove-static-label]{justify-self:start}
   & [data-l8-key-status]{margin:4px 0 0;font:400 11.5px/1.45 var(--a-font)}

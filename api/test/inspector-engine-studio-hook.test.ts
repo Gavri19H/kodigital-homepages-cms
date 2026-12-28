@@ -142,6 +142,37 @@ function island() {
   return { ...controls, studio: controls.api.studio, document, mounts, testEngine, fetch, runPreview, deleteSelectedWithUndo, answer_maps, location };
 }
 
+it("keeps a stored dead pop-up warning until the link is fixed", async () => {
+  const ui = island();
+  const warning = { severity: "warning", scope: "component", path: "components[0].props.dyn.button_action.popup",
+    message: "A button opens a pop-up that no longer exists. Choose another one." };
+  ui.fetch.mockImplementationOnce(async (_: unknown, init: RequestInit) => studioPatchReply(view.public_id!, init, [warning]))
+    .mockImplementationOnce(async (_: unknown, init: RequestInit) => studioPatchReply(view.public_id!, init));
+  const save = ui.document.getElementById("lg-section-save")!;
+  const box = ui.document.querySelector("[data-studio-save-problems]")!;
+  save.click();
+  await vi.waitFor(() => expect(box.textContent).toContain(warning.message));
+  expect(ui.location).not.toHaveProperty("href");
+  save.click();
+  await vi.waitFor(() => expect(box.hidden).toBe(true));
+});
+
+it("marks the refused headline on replay of an unanswered Save", async () => {
+  const ui = island(), refused = vi.fn();
+  ui.studio.on("save-refused", refused);
+  const title = ui.document.getElementById("lg-section-headline")!;
+  title.value = "";
+  ui.fetch.mockRejectedValueOnce(new Error("lost"))
+    .mockResolvedValueOnce(Response.json({}, { status: 404 }))
+    .mockResolvedValueOnce(Response.json({ fields: { headline_text: "Required" } }, { status: 422 }));
+  const save = ui.document.getElementById("lg-section-save")!;
+  save.click();
+  await vi.waitFor(() => expect(save.disabled).toBe(false));
+  save.click();
+  await vi.waitFor(() => expect(refused).toHaveBeenCalledWith({ status: 422, fields: { headline_text: "Check this part." } }));
+  expect(title.className).toContain("studio-control-invalid");
+});
+
 it("shows the save warning and stays open without exposing private diagnostics", async () => {
   const ui = island();
   const warning = { severity: "warning", scope: "component", path: "components[2]", message: "This Section has more than one Continue button — only the first one is shown. Remove the extra ones." };

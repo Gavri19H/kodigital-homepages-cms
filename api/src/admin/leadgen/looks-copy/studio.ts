@@ -92,6 +92,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
   const failed = "Not changed. Try again.";
   // A single edit can clear competing settings first. Report it at the value the person entered.
   const feedbackKeys = new Map<string, string>();
+  const fieldReasons = new Map<string, Map<string, string>>();
   function editedKey(pending: Waiting) {
     const target = feedbackKeys.get(id(pending));
     if (target) return target;
@@ -167,16 +168,23 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       const h = live().find(one => reasons[id(one)] === undefined);
       if (!h) return;
       const node = () => partOf(h.qid).node, seen = JSON.stringify(node());
+      const issues = new Map<string, string>();
       let reply: any, message = "", refusedKey = "", left: Record<string, unknown> | undefined;
       try {
         reply = await plan(h.qid, node().type, h.funnelId, h.role, h.edits);
         if (merged && reply.refused?.length) {
-          const bad = reply.refused.find((r: any) => !r.held) || reply.refused[0];
-          const key = String(bad.key).split("@")[0]!;
-          refusedKey = Object.hasOwn(h.edits, bad.key) ? bad.key :
-            Object.keys(h.edits).find(k => k.split("@")[0] === key) || "";
-          const field = models[h.role]?.tabs.flatMap(t => t.keys).find(k => k.key === key);
-          message = field?.control.kind === "colour" ? "Six digits, like #005CAB" : field ? field.label + " needs a valid value." : failed;
+          const fields = models[h.role]?.tabs.flatMap(t => t.keys);
+          for (const bad of reply.refused) {
+            if (bad.held) continue;
+            const key = String(bad.key).split("@")[0]!;
+            const edited = Object.hasOwn(h.edits, bad.key) ? bad.key : Object.keys(h.edits).find(k => k.split("@")[0] === key);
+            if (!edited) continue;
+            const field = fields?.find(k => k.key === key);
+            const reason = field?.control.kind === "colour" ? "Six digits, like #005CAB" : field ? field.label + " needs a valid value." : failed;
+            issues.set(edited, reason);
+            refusedKey ||= edited;
+            message ||= reason;
+          }
         }
         const refused = refusals(models[h.role] ?? reply.model, reply, h.edits);
         if (!reply.node) throw new Error(failed);
@@ -195,7 +203,10 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       // A start and its wait go together: the one the person touched is reported, as long as it is among the refused.
       const touched = isTiming(h) ? feedbackKeys.get(id(h)) : undefined;
       const blamed = touched && Object.hasOwn(reply && left ? left : h.edits, touched) ? touched : refusedKey;
-      if (blamed) feedbackKeys.set(id(reply && left ? { ...h, edits: left } : h), blamed);
+      const pendingId = id(reply && left ? { ...h, edits: left } : h);
+      if (blamed) feedbackKeys.set(pendingId, blamed);
+      fieldReasons.delete(id(h));
+      if (issues.size > 1 && !isTiming(h)) fieldReasons.set(pendingId, issues);
       if (!reply) reasons[id(h)] = message;
       else {
         // The accepted keys now live on the draft node, including Reset.
@@ -652,15 +663,25 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     };
     let shown = "";
     markShown = () => { shown = lookNow(); };
+    const notes: any[] = [];
     let retry: any;
     function report(message: string) {
       retry?.remove();
       retry = undefined;
       const pending = all().find(h => h.qid === qid && h.role === picker.value && !isTiming(h));
       const key = pending && editedKey(pending);
-      const row = key && home?.querySelector('[data-look-editing~="' + key + '"],[data-look-key="' + key.split("@")[0] + '"]');
-      const target = message && message !== "Loading…" && row || root;
+      const rowFor = (name: string) => home?.querySelector('[data-look-editing~="' + name + '"],[data-look-key="' + name.split("@")[0] + '"]');
+      for (const note of notes.splice(0)) note.remove();
+      const error = message && message !== "Loading…";
+      const target = error && key && rowFor(key) || root;
       if (merged && status.parentNode !== target) target.appendChild(status);
+      if (error && pending) fieldReasons.get(id(pending))?.forEach((reason, name) => {
+        if (name === key) return;
+        const note = add(rowFor(name) || root, "output", reason);
+        note.setAttribute("data-look-status", "");
+        note.setAttribute("role", "alert");
+        notes.push(note);
+      });
       status.setAttribute("role", message && message !== "Loading…" ? "alert" : "status");
       status.textContent = message;
       if (message === failed && pending && home) {

@@ -6295,7 +6295,7 @@ ${ENGINE_WAY_SCRIPT}
         if (reply.status >= 400 && reply.status < 500) {
           if (patch) uncertainSection = null;
           return { ok: false, status: reply.status, json: function () {
-            if (draft || reply.status === 412) return Promise.resolve({});
+            if (reply.status === 412 || (draft && JSON.stringify(draft) !== JSON.stringify(attempt.form))) return Promise.resolve({});
             return reply.json().catch(function () { return {}; });
           } };
         }
