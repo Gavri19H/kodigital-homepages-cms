@@ -733,19 +733,74 @@ const leadOfferPrice = String.raw`${REFUSED_BOX}${PRICE_BOX}
     if (refusalAtSave) hit[0].note.mark(hit[0].words, true); else hit[0].note.stop(hit[0].words, true);
     return hit[0].words;
   };
+  // What this page has read of each setting, with the row's number: a setting saved alone sends it along, and the server
+  // refuses when someone else stored that setting since. "unsure": what was sent without a sure answer.
+  var offerRead = null, unsure = {};
+  var addOffer = inspector.records;
+  inspector.records = function (owner, provider) {
+    var read = owner === 'lead-offer' && provider && provider.read;
+    if (read) provider.read = function () {
+      return read().then(function (record) {
+        if (record && !offerRead) offerRead = JSON.parse(JSON.stringify(record));
+        return record;
+      });
+    };
+    return addOffer.apply(this, arguments);
+  };
+  // This page stored these settings, alone or with its form (ui-offers.ts).
+  inspector.tookOffer = function (body, stored) {
+    Object.keys(body).forEach(function (key) {
+      delete unsure[key];
+      if (offerRead && stored[key] !== undefined) offerRead[key] = stored[key];
+    });
+    if (!offerRead) return;
+    if (stored.updated_at) offerRead.updated_at = stored.updated_at;
+    // Another way to get the price ends "send the lead only" in the same write.
+    if (stored.send_only_json === null && ('bid_source' in body || 'calls_provider_api' in body)) offerRead.send_only_json = null;
+  };
   // The panel's own PATCH of the lead offer (as p17.ts sends it), here because a refusal names its boxes.
   var withPageForm = inspector.saveWithPageForm;
   inspector.saveWithPageForm = function (owner, body, paths) {
     var together = withPageForm(owner, body, paths);
     var id = window.location.pathname.match(/\/offers\/([^/]+)/);
     if (together || owner !== 'lead-offer' || !id) return together;
-    return fetch('/api/admin/leadgen/offers/' + id[1], { method: 'PATCH', credentials: 'same-origin',
-      headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-Look-Version': '1' }, body: JSON.stringify(body) }).then(function (res) {
-      return res.json().catch(function () { return {}; }).then(function (json) {
-        // The page's form goes on from what this stored (ui-offers.ts).
-        var form = document.getElementById('lg-editor-save');
-        if (res.ok && form && form.lgTook) form.lgTook(json);
-        if (res.ok) return json;
+    var form = document.getElementById('lg-editor-save'), keys = Object.keys(body);
+    // For the page's form, which goes on from what this stored (ui-offers.ts).
+    function alone() {
+      var sent = Object.assign({}, body, { read: {} });
+      keys.forEach(function (key) { sent.read[key] = offerRead && offerRead[key] !== undefined ? offerRead[key] : null; });
+      return sent;
+    }
+    function send(again) {
+      var sent = alone(), lost = [];
+      keys.forEach(function (key) {
+        (unsure[key] || []).forEach(function (value) { var one = {}; one[key] = value; lost.push(one); });
+      });
+      return fetch('/api/admin/leadgen/offers/' + id[1], { method: 'PATCH', credentials: 'same-origin',
+        headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-Look-Version': '1' },
+        body: JSON.stringify(offerRead ? Object.assign({}, body, { read: Object.assign({ updated_at: offerRead.updated_at }, sent.read), lost: lost }) : body)
+      }).then(function (res) {
+        return res.json().catch(function () { return null; }).then(function (json) {
+          if (res.status >= 500 || (res.ok && !json)) throw new Error();
+          return { ok: res.ok, status: res.status, json: json || {} };
+        });
+      }).catch(function () {
+        keys.forEach(function (key) { (unsure[key] = unsure[key] || []).push(body[key]); });
+        if (form && form.lgAlone) form.lgAlone(sent);
+        throw new Error('Save not confirmed. Try again.');
+      }).then(function (res) {
+        // Other settings were stored since, or this page's own Save without an answer: once more, from what is stored now.
+        if (res.status !== 412 || !res.json.moved || !offerRead || again > 3) return res;
+        offerRead.updated_at = res.json.updated_at;
+        Object.assign(offerRead, res.json.stored);
+        return send(again + 1);
+      });
+    }
+    return send(0).then(function (res) {
+      return Promise.resolve(res.json).then(function (json) {
+        if (res.ok && form && form.lgTook) form.lgTook(json, alone());
+        if (res.ok) { inspector.tookOffer(body, json); return json; }
+        if (res.status === 412) throw new Error(${JSON.stringify(CHANGED_ELSEWHERE)});
         var fields = json && json.fields || {};
         throw new Error(inspector.boxRefused(fields) || Object.keys(fields).map(function (key) { return fields[key]; }).join(' ') ||
           (json && typeof json.error === 'string' ? json.error : 'The request failed (' + res.status + ').'));

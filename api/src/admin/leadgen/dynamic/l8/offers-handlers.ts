@@ -12,7 +12,7 @@ import { PaymentInputError } from "../../../../public/leadgen/dynamic/l10/server
 import { resolvePlanFromAppAccount } from "../../../../public/leadgen/dynamic/l10/server/plans";
 import { createStripeApi, stripeApiBase, StripeApiError, type StripeApi } from "../../../../public/leadgen/dynamic/l10/server/stripe-api";
 import type { AdminContext } from "../../offers-handlers";
-import { guardRecord, tagStored } from "../../record-etag";
+import { guardNumbered, numberedTag } from "../../record-etag";
 
 function missingOffer(c: AdminContext): Response {
   return c.json({ error: "This product offer doesn't exist." }, 404);
@@ -386,14 +386,14 @@ export async function writeOfferHandler(c: AdminContext): Promise<Response> {
       input = offer;
       if (Array.isArray(sent)) lost = sent;
     }
-    const doc = await saveProductOffer(c.env.DB, id, input, c.req.header("If-Match") === undefined ? undefined : async stored => {
-      const guarded = await guardRecord(c, stored);
+    const saved = await saveProductOffer(c.env.DB, id, input, c.req.header("If-Match") === undefined ? undefined : async (stored, own) => {
+      const guarded = await guardNumbered(c, stored.doc, stored.number, own);
       return guarded instanceof Response ? guarded : undefined;
     }, lost);
-    if (doc instanceof Response) return doc;
-    if (!doc) return missingOffer(c);
-    await tagStored(c, doc);
-    return c.json(doc);
+    if (saved instanceof Response) return saved;
+    if (!saved) return missingOffer(c);
+    c.header("ETag", await numberedTag(saved.doc, saved.number));
+    return c.json(saved.doc);
   } catch (error) {
     if (error instanceof InvalidProductOffer) return c.json({ error: error.message, issues: error.issues }, 400);
     throw error;
