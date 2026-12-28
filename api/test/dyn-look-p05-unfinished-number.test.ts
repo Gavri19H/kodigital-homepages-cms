@@ -2,6 +2,7 @@
 // an emptied box. Such a box changes nothing: the stored number stays, while another box beside it is saved as always.
 // Typed with the keyboard in the real editor and on the Themes page; a value set by script can't be unfinished.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { chooseElement, openParents, studioControl } from "./helpers/part-style";
 import { startEditor, type Editor } from "./helpers/dyn-look-p05-editor";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 
@@ -11,22 +12,54 @@ describe.skipIf(!hasSqlite)("an unfinished number", () => {
   let editor: Editor;
   beforeAll(async () => { editor = await startEditor(); editor.page.on("dialog", d => { d.accept().catch(() => {}); }); }, TIMEOUT);
   afterAll(async () => { await editor?.stop(); });
+  // T115 folds the literal sizes into each element's Style controls.
+  const fields: Record<string, [string, string]> = {
+    "part-email/style/label-size": ["field_label", "text.size"],
+    "part-email/style/box-corner-radius": ["input", "box.corners.all"],
+    "part-bars-chart/style/segment-gap": ["chart_drawing", "place.gap"],
+    "part-bars-chart/style/segment-corners": ["chart_drawing", "box.corners.all"],
+    "part-headline/style/exact-size": ["headline", "text.size"],
+  };
+  async function numberBox(id: string) {
+    const { page } = editor;
+    const original = page.locator(`[data-insp-control="${id}"]`).first();
+    const mapped = fields[id];
+    if (mapped) {
+      await editor.tab("Style");
+      const style = page.locator(`[data-insp-entry="${id.split("/")[0]}"] [data-insp-tab="Style"]`);
+      await chooseElement(style, mapped[0]);
+      const row = style.locator(`[data-look-editing~="${mapped[1]}"]`);
+      await row.waitFor({ state: "attached" });
+      await openParents(row);
+      await openParents(original);
+      const current = row.locator('[data-look-input] input[type="number"]');
+      const box = current.or(original.locator("input[data-insp-input]")).filter({ visible: true });
+      await box.waitFor();
+      return box;
+    }
+    if (id.endsWith("/count-up-from")) {
+      await editor.tab("Animation");
+      const on = page.locator('[data-insp-control="part-headline/animation/count-up-when-shown"] input[type=checkbox]');
+      await openParents(on);
+      if (!await on.isChecked()) await on.locator("xpath=ancestor::label[1]").click();
+    }
+    const box = original.locator("input[data-insp-input]");
+    await box.waitFor({ state: "attached" });
+    await openParents(box);
+    await box.waitFor();
+    return box;
+  }
+
   /** Types over what the box holds, with its tab and its folds opened. */
   async function type(id: string, keys: string): Promise<void> {
-    const { page } = editor, field = page.locator(`[data-insp-control="${id}"]`).first(), box = field.locator("input[data-insp-input]");
-    await box.waitFor({ state: "attached" });
-    for (const tab of await page.locator(`[data-insp-entry="${id.split("/")[0]}"] [data-insp-tab-btn]`).all()) {
-      if (await box.isVisible()) break;
-      await tab.evaluate(el => (el as any).click());
-      await field.evaluate(el => { for (let d = (el as any).closest("details"); d; d = d.parentElement.closest("details")) d.open = true; });
-    }
+    const { page } = editor, box = await numberBox(id);
     await box.click({ clickCount: 3 });
     await page.keyboard.type(keys);
     expect(await box.evaluate((el: any) => el.validity.badInput), `"${keys}" is unfinished`).toBe(!/^\d+$/.test(keys));
     await page.keyboard.press("Tab");
   }
 
-  const holds = (id: string) => editor.page.locator(`[data-insp-control="${id}"] input[data-insp-input]`).first().inputValue();
+  const holds = async (id: string) => (await numberBox(id)).inputValue();
 
   it.each(["1e", "-"].flatMap(keys => [
     [keys, "a box that was blank by default", "part-email", "part-email/style/label-size", "part-email/style/box-corner-radius"],
@@ -68,13 +101,14 @@ describe.skipIf(!hasSqlite)("an unfinished number", () => {
     delete part.design_overrides;
     part.look = { headline: { "text.size": 37 } };
     editor.setPart("part-headline", part);
-    const size = editor.page.locator('[data-insp-control="part-headline/style/size"]').first();
+    const size = editor.page.locator('[data-look-preset="part-headline/style/size"] [data-look-control="chips"], [data-insp-control="part-headline/style/size"]').filter({ visible: true });
     try {
       await editor.open("part-headline", 1280);
       await type("part-headline/animation/count-up-from", "9");
-      await size.locator('[data-insp-option="Extra large"]').evaluate(el => (el as any).click());
+      await numberBox("part-headline/style/exact-size");
+      await studioControl(size).pick("Extra large");
       await type("part-headline/style/exact-size", keys);
-      expect(await size.locator('[data-insp-option][aria-pressed="true"]').evaluateAll(all => all.map(el => (el as any).getAttribute("data-insp-option")))).toEqual([marked]);
+      expect(await studioControl(size).selected()).toEqual([marked]);
       await editor.save();
       expect(editor.part("part-headline").look.headline).toEqual({ "text.size": stored });
       expect(editor.part("part-headline").props.dyn.count_up.from).toBe(9);

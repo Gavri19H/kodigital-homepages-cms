@@ -42,7 +42,8 @@ describe("a bar stuck to the bottom, in the editor", () => {
     await editor.open("part-text", 1280);
     await editor.page.locator(`[data-canvas-viewport="${width === 390 ? "mobile" : "desktop"}"]`).first().evaluate(el => (el as unknown as { click(): void }).click());
     const frame = await (await editor.page.waitForSelector("#lg-studio-canvas-frame")).contentFrame() as Frame;
-    await frame.waitForFunction(words => (globalThis as any).document.body?.textContent.includes(words), BAR);
+    await expect.poll(() => frame.evaluate(words => (globalThis as any).document.body?.textContent.includes(words), BAR),
+      { timeout: 60_000 }).toBe(true);
     return frame;
   }
   /** Two equal readings, half a second apart: the editor draws again after the button. */
@@ -65,7 +66,16 @@ describe("a bar stuck to the bottom, in the editor", () => {
         console.log("B5 bar", name, width, JSON.stringify(seen));
         expect(seen).toMatchObject(stands);
         // 844 and 900 are the visitor's screens of the example cards; this sample's frame can be higher than that.
-        if (!many) expect(Math.abs(seen.screen - Math.max(width === 390 ? 844 : 900, seen.end))).toBeLessThanOrEqual(2);
+        if (!many) {
+          // fc4cd3ce6 also fills the bezel, measured in unscaled page pixels.
+          const pane = await editor.page.locator("#lg-studio-canvas-frame").evaluate((frame: any) => {
+            const parent = frame.parentElement, style = frame.ownerDocument.defaultView.getComputedStyle(parent);
+            const available = parent.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+            const scale = available > 0 ? Math.min(1, available / frame.offsetWidth) : 1;
+            return Math.ceil(frame.closest("[data-studio-canvas]").parentElement.clientHeight / scale);
+          });
+          expect(Math.abs(seen.screen - Math.max(width === 390 ? 844 : 900, pane, seen.end))).toBeLessThanOrEqual(2);
+        }
       }, 240_000);
     }
     it(`laying the canvas out again keeps it there, with one style sheet, ${width}`, async () => {

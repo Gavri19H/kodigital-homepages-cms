@@ -1,7 +1,22 @@
 // T128 rows 6 and 7, S0's cases 6, 7, 8 and THE SAVE PATHS: New, Edit, Duplicate, Enabled, Delete, each on every way a request can
 // end. What is wrong is collected per action, so one bad path doesn't hide the next. The store is asked, not only the page.
 import { describe, expect, it } from "vitest";
-import { L, RULE_ACTIONS, WINTER, addRule, again, cards, clean, enter, form, gate, inWorld, isOpen, item, js, lineProven, message, nameIt, noLine, openEdit, redraw, openMenu, plantText, proven, release, remove, save, says, there, typeNew, until, windowOpen, type Action, type Reply, type World } from "./helpers/dyn-t128-page";
+import { L, RULE_ACTIONS, WINTER, addRule, again, cards, clean, enter, form, gate, inWorld, isOpen, item, js, lineProven, message, nameIt, noLine, openEdit, openMenu, plantText, proven, release, remove, save, says, there, typeNew, until, windowOpen, type Action, type Reply, type World } from "./helpers/dyn-t128-page";
+
+// T138 shortened the board action to + Page. Wait for the original rules rail to detach.
+async function redraw(page: World["page"]) {
+  const added = await js<boolean>(page, `(() => {
+    const head = T128.head(), add = document.querySelector("[data-funnel-col] [data-add-page]");
+    if (!head || !add) return false;
+    window.__t128old = head;
+    add.click();
+    return true;
+  })()`);
+  if (!added) throw new Error("no + Page or no rules on the board");
+  if (!await until(page, () => js<boolean>(page, "!window.__t128old.isConnected && !!T128.head()"), Boolean, 10000))
+    throw new Error("the board wasn't drawn again: " + (await says(page)).join(" | ").slice(0, 400));
+  await page.waitForTimeout(600);
+}
 
 const T = { timeout: 90_000 };
 const send = (w: World, a: Action, as: Reply) => { w.answer = { as, times: 1 }; return a.first(w); };

@@ -3,6 +3,7 @@
 // longer uses, never put the funnel back on it, and must say "Reload".
 // The real editor in Chromium, the real routes and database; the second theme exists. The colleague's change is made
 // at a known moment: before a chosen request of the page is answered.
+import { revealSetting } from "./helpers/dyn-look-style-fields";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { startEditor, type Editor, type Obj } from "./helpers/dyn-look-p05-editor";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
@@ -67,7 +68,9 @@ describe.skipIf(!hasSqlite)("a colleague changes the funnel's theme while its se
   async function studio(entry: string, tab: string) {
     await editor.open(entry, 1280, `${editor.ids.quote}&funnel=${first}`);
     await editor.tab(tab);
-    await editor.page.evaluate(() => { for (const d of (globalThis as any).document.querySelectorAll("[data-insp-root] details")) d.open = true; });
+    // T115 builds the folds when the look loads. Open the one that owns this setting.
+    if (entry === "part-picture-answers") await revealSetting(row(TICK));
+    if (entry === "part-popup") await revealSetting(row(TAKES));
   }
   /** Save in the top bar; what the editor says when it could not save everything, "" when it could. */
   async function save(): Promise<string> {
@@ -83,7 +86,10 @@ describe.skipIf(!hasSqlite)("a colleague changes the funnel's theme while its se
     return (await Promise.race([saved, refused])).trim();
   }
   /** The row knows its value or its reason; "Loading…" is neither. */
-  const loaded = (id: string) => expect.poll(async () => await row(id).isVisible() && !/Loading/.test(await row(id).innerText()), { message: id + " has loaded", timeout: 10_000 }).toBe(true);
+  const loaded = (id: string) => expect.poll(async () => {
+    await revealSetting(row(id));
+    return await row(id).isVisible() && !/Loading/.test(await row(id).innerText());
+  }, { message: id + " has loaded", timeout: 10_000 }).toBe(true);
   const tick = () => row(TICK).locator("input[type=checkbox], [role=switch], button").first();
   const open = async () => { editor.writes.length = 0; await studio("part-picture-answers", "Style"); await loaded(TICK); };
 
@@ -167,6 +173,7 @@ describe.skipIf(!hasSqlite)("a colleague changes the funnel's theme while its se
     await studio(entry, "Style");
     // This toast has no look of its own yet, and the press asks for one.
     if (entry === "part-answer-toast") await editor.page.locator('[data-r6-toast-look="solid"]:visible').first().click();
+    await revealSetting(editor.page.locator(`[data-insp-control^="${entry}/style/"][data-insp-control$="look-for-the-whole-funnel"]`).first());
     await useForFunnel(entry).scrollIntoViewIfNeeded();
     await editor.page.waitForTimeout(500); // the box reads its funnels once it is on screen
     at = { method: "PUT", path: /\/funnels\/[^/]+\/theme$/, run: () => assign({ theme_id: B }) };

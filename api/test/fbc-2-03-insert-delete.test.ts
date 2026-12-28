@@ -52,7 +52,9 @@ function mount(section = groupSection, localStorage = memoryStorage()) {
   const page = miniDocument(renderSectionStudio(section, summary, "", false, 0, false, [], ctx));
   const data = JSON.stringify(section).replace(/</g, "\\u003c");
   const document = miniDocument(`<html><body><script type="application/json" id="lg-section-data">${data}</script></body></html>`);
-  for (const selector of ['[data-studio-module="add-part"]', '[data-studio-module="outline"]', "[data-studio-library]",
+  // T230 initializes both Maps notices when the inspector boots.
+  for (const selector of ["[data-studio-maps-banner]", "[data-studio-maps-job-risk-banner]",
+    '[data-studio-module="add-part"]', '[data-studio-module="outline"]', "[data-studio-library]",
     "[data-studio-canvas]", "#lg-component-seeds", "#lg-studio-meta"]) {
     document.body!.appendChild(page.querySelector(selector)!);
   }

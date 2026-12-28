@@ -8,6 +8,9 @@ import { closePages } from "./helpers/dyn-look-p05-draw"; // registers every the
 import { startEditor, type Editor, type Obj } from "./helpers/dyn-look-p05-editor";
 
 const TAP = '[data-insp-control="part-button/action/on-tap"]';
+import { studioControl } from "./helpers/part-style";
+// 1faf9b5db and T115: Content > After reveal can collapse to a list.
+const revealSheet = (name: string) => studioControl(editor.page.locator(REVEAL)).pick(name);
 const REVEAL = '[data-insp-control="part-scratch/action/when-revealed"]';
 const SHOTS = process.env.R8_044_SHOTS;
 
@@ -112,7 +115,7 @@ for (const width of [1280, 390]) describe(`at ${width}`, () => {
     await editor.open("part-scratch", width);
     await editor.tab("Content");
     await shot(`scratch-menu-${width}`);
-    await editor.page.locator(REVEAL).getByRole("button", { name: "Open reward sheet" }).click();
+    await revealSheet("Open reward sheet");
     await editor.page.locator(REVEAL).getByText("Reward sheet made").waitFor();
     await shot(`scratch-reward-made-${width}`);
     await editor.save();
@@ -170,7 +173,7 @@ describe("the rest of the menu", () => {
     await editor.save(); // left without saving, this sheet would go again
     await editor.open("part-scratch", 1280);
     await editor.tab("Content");
-    await editor.page.locator(REVEAL).getByRole("button", { name: "Open checkout sheet" }).click();
+    await revealSheet("Open checkout sheet");
     const which = editor.page.locator(`${REVEAL} [data-new-popup-offer]`);
     await which.waitFor();
     await shot("scratch-which-offer-1280");
@@ -402,7 +405,7 @@ describe.each([1280, 390])("a new pop-up and Undo, Save and leaving, at %i", wid
     await editor.open("part-scratch", width);
     await editor.tab("Content");
     const reveal = editor.page.locator(REVEAL);
-    await reveal.getByRole("button", { name: "Open reward sheet" }).click();
+    await revealSheet("Open reward sheet");
     await reveal.getByText("Reward sheet made").waitFor();
     await history("undo");
     await reveal.getByText("Reward sheet is still in this funnel.").waitFor();
@@ -495,7 +498,9 @@ describe.each([1280, 390])("a new pop-up and Undo, Save and leaving, at %i", wid
 });
 
 describe.each([1280, 390])("Which offer does it sell?, at %i", width => {
-  const which = () => editor.page.locator("[data-new-popup-offer]:visible");
+  // A short list becomes a bar when all offer names fit.
+  const offers = () => madeLine().locator("select[data-new-popup-offer]");
+  const which = () => madeLine().locator("[data-new-popup-offer]:visible, [data-new-popup-offer] + [data-choice-bar]:visible");
   const twoOffers = async () => { expect((await editor.call("POST", `/dyn/l8/offers/${editor.ids.offers["plans"]}/duplicate`)).status).toBeLessThan(300); };
 
   it("Cancel makes nothing, gives the menu back, and every entry works", async () => {
@@ -525,7 +530,7 @@ describe.each([1280, 390])("Which offer does it sell?, at %i", width => {
     await expect.poll(() => menu().isEnabled()).toBe(true);
     expect(await which().count()).toBe(0);
     await pick("Open checkout sheet");
-    await which().selectOption(editor.ids.offers["plans"]!);
+    await studioControl(offers()).select(editor.ids.offers["plans"]!);
     await madeLine().getByText("Checkout sheet made").waitFor();
   }, 90_000);
 
@@ -555,9 +560,7 @@ describe.each([1280, 390])("the Exit offer's settings and a new pop-up, at %i", 
     await editor.open("part-exit-offer", width);
     const often = editor.page.locator('[data-insp-control="part-exit-offer/action/how-often"] [data-insp-option="Once per screen visit"]');
     await editor.tab("Content");
-    // It stands in a group that can be folded.
-    await often.evaluate((el: any) => { for (let up = el.closest("details"); up; up = up.parentElement.closest("details")) up.open = true; });
-    await often.click(); // waits until the rules are read and the choice is enabled
+    await studioControl(editor.page.locator('[data-insp-control="part-exit-offer/action/how-often"]')).pick("Once per screen visit");
     await expect.poll(() => often.getAttribute("aria-pressed")).toBe("true");
     await editor.page.evaluate(qid => { (globalThis as any).__LG_INSPECTOR__.studio.select(qid); }, more);
     await editor.tab("Content");

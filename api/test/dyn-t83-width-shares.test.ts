@@ -101,8 +101,11 @@ async function inspect(p: Page, t: Target, checkContent = false) {
 
 async function change(p: Page, t: Target, name: string) {
   const { width } = await inspect(p, t);
-  if (await width.locator("select").count()) await width.locator("select").selectOption({ label: name });
-  else await width.getByRole("button", { name, exact: true }).click();
+  // 7a1128786 shortens the caption and list value, keeping the button's original value.
+  const list = width.locator("select:visible");
+  const value = name === "Design default" ? "Design default (up to 320 px when unpinned)" : name;
+  if (await list.count()) await list.selectOption({ value: name });
+  else await width.locator(`button[data-insp-option="${value}"]:visible`).click();
   await p.locator("#lg-section-save").click();
   const all = p.locator("[data-insp-save-all]:visible").first();
   await all.waitFor();
@@ -207,7 +210,7 @@ for (const width of WIDTHS) for (const label of [skip, "App Store", "Google Play
       checkDrawings(first, "original");
       expect.soft(other, JSON.stringify(options)).toHaveLength(1);
       expect.soft(original).toMatch(/\bdefault\b/i);
-      expect.soft(original).toMatch(/\b320\b/);
+      expect.soft(original).toBe("Design default"); // checkDrawings measures the 320 px cap.
       expect(options.filter(o => o.on).map(o => o.name)).toEqual([original]);
     }, 60_000);
 

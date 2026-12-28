@@ -114,17 +114,28 @@ async function row2(t: Trial, place: Place) {
 }
 
 /** One state whose answer is spoilt, then the same once more. */
+// T229.4: capture the actual CMS question in the same record as native questions.
+async function confirmedStatus(t: Trial, state: State, wait = true) {
+  const page = t.r.page, action = state === "Archived" ? "Archive" : "Reactivate";
+  const pressed = press(t, state, wait);
+  const dialog = page.locator("dialog[open]").filter({ hasText: action + " this funnel?" });
+  await dialog.waitFor({ timeout: 5000 });
+  t.r.w.asked.push(await dialog.innerText());
+  await dialog.getByRole("button", { name: action, exact: true }).click();
+  return pressed;
+}
+
 async function twicePressed(t: Trial, state: State, old: State, how: "cut" | "error" | "silent") {
   const { r } = t; let held: Held | undefined;
   if (how === "cut") await r.cutNext(); if (how === "error") failNext(t); if (how === "silent") held = await hold(r.page, isWrite);
   try {
-    const one = await press(t, state, !held);
+    const one = await confirmedStatus(t, state, !held);
     if (held) { await isHeld(held, state); await r.page.waitForTimeout(Math.max(0, held.started + 16_000 - Date.now())); }
     const first = writesOf(t, one)[0], was = await r.wasCut();
     setUp(t, first && (how === "cut" ? was : how === "error" ? first.status === 500 : held!.started), `${state}: its answer is spoilt (${how})`, { sent: writesOf(t, one), was });
     await look(t, one, { over: UNSURE, marked: old, ...(state === "Draft" ? { question: "Reactivate this funnel?" } : {}) }, `${state}, ${how}`);
     r.w.kit.rule.refuse = null;
-    await look(t, await press(t, state), { over: null, again: first, marked: state, archived: state === "Archived", stored: { East: EAST, West: NEVER } }, `${state} again`);
+    await look(t, await confirmedStatus(t, state), { over: null, again: first, marked: state, archived: state === "Archived", stored: { East: EAST, West: NEVER } }, `${state} again`);
   } finally { await held?.drop(); }
 }
 async function row3(t: Trial, how: "cut" | "error" | "silent") {

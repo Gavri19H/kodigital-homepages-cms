@@ -20,7 +20,7 @@ async function listFaults(page: Page, names: string[]): Promise<string[]> {
     if (r.times !== 1) out.push(`${r.name} stands ${r.times} times`);
     if (!r.text.includes(KIND[r.name]!)) out.push(`${r.name} doesn't say ${KIND[r.name]}: ${r.text.slice(0, 80)}`);
     if (!/\b(On|No key)$/.test(r.text)) out.push(`${r.name} doesn't end in On or No key: ${r.text.slice(0, 80)}`);
-    if (Math.abs(r.high - 36) > 2) out.push(`${r.name} is ${r.high} px high instead of 36`);
+    if (Math.abs(r.high - 29) /* T227.1 one-table */ > 2) out.push(`${r.name} is ${r.high} px high instead of 29`);
     if (r.bold < 600) out.push(`${r.name} isn't bold`);
   }
   const c = await js<Control[]>(page, "T129.plain(T129.controls(T129.root()))");

@@ -205,7 +205,8 @@ function menuLook(bad: string[], what: string, box: Any, menu: Any, s: Any, chos
   if (gap < -0.5 || gap > 6.5 || middle < menu.l || middle > menu.r) bad.push(`${what}: not right under its box, ${n(gap)} px below, from ${n(menu.l)} to ${n(menu.r)}, the box from ${n(box.l)} to ${n(box.r)}`);
   if (menu.l < 0 || menu.t < 0 || menu.r > s.width || menu.b > s.height) bad.push(`${what}: not whole inside the window ${JSON.stringify([menu.l, menu.t, menu.r, menu.b].map(n))}`);
   values(bad, what, menu, { over: WHITE, line: "1px " + MENU_LINE, corner: "8px" });
-  for (const r of menu.rows) { values(bad, `${what}, row ${r.text}`, r, { size: "11.5px", weight: "600", top: "4px", bottom: "4px", left: "7px", right: "7px", lines: "1", over: r.text === chosen ? LIGHT : WHITE }); if (!r.hit) bad.push(`${what}, row ${r.text}: covered or outside`); }
+  // T233 uses white on navy for the current menu row.
+  for (const r of menu.rows) { values(bad, `${what}, row ${r.text}`, r, { size: "11.5px", weight: "600", top: "4px", bottom: "4px", left: "7px", right: "7px", lines: "1", over: r.text === chosen ? NAVY : WHITE, ...(r.text === chosen && { colour: WHITE }) }); if (!r.hit) bad.push(`${what}, row ${r.text}: covered or outside`); }
 }
 
 /** The keyboard's ring as it is painted: what changed between two pictures, crossing each side in three places and each corner once. Inside the link it is held against the link's own ground, outside against what stood there before. */
@@ -217,7 +218,7 @@ const ringOf = (p: Page, before: string, after: string, box: Any, wide: number):
   const lum = c => { const [r, g, b] = c.map(v => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
   const contrast = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }, far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]), round = v => Math.round(v * 100) / 100;
   // From 7 px outside to 7 px inside, one step a pixel.
-  const cross = (x, y, dx, dy) => { const steps = []; for (let i = -7 * k; i < 7 * k; i++) { const X = x + dx * (i + 0.5) / k, Y = y + dy * (i + 0.5) / k, a = at(A, X, Y), b = at(B, X, Y), inside = X > box.l && X < box.r && Y > box.t && Y < box.b, ground = inside ? own : a; if (far(a, b) > 12) steps.push({ d: far(b, ground), c: contrast(b, ground), b }); }
+  const cross = (x, y, dx, dy) => { const steps = []; for (let i = -7 * k; i < 7 * k; i++) { const X = x + dx * (i + 0.5) / k, Y = y + dy * (i + 0.5) / k, a = at(A, X, Y), b = at(B, X, Y), inside = X > box.l && X < box.r && Y > box.t && Y < box.b, ground = inside ? own : a; if (inside && far(a, b) > 12) steps.push({ d: far(b, ground), c: contrast(b, ground), b }); }
     const top = steps.reduce((m, q) => q.d > m.d ? q : m, { d: 0, c: 1, b: null }); return { strong: round(steps.reduce((m, q) => m + (top.d ? q.d / top.d : 0), 0) / k), contrast: round(top.c), colour: top.b && top.b.join(" ") }; };
   const mx = (box.l + box.r) / 2, my = (box.t + box.b) / 2, weakest = (at, list) => ({ at, ...list.reduce((m, q) => Math.min(q.strong / 2, q.contrast / 3) < Math.min(m.strong / 2, m.contrast / 3) ? q : m) });
   const L = Math.round(box.l), R = Math.round(box.r), T = Math.round(box.t), D = Math.round(box.b), xs = [box.l + 8, mx, box.r - 8], ys = [box.t + 8, my, box.b - 8];
@@ -320,7 +321,12 @@ describe("1280px", () => {
     for (let i = 0; i < 12 && missing.size; i++) {
       await p.keyboard.press("Tab");
       const name = String(await p.evaluate(`(document.activeElement?.innerText || "").replace(/\\s+/g, " ").trim()`)); if (!missing.delete(name)) continue;
-      const b = (await until(p, "the bar with the keyboard in it", q => q.bar.length === 4)).bar.find((x: Any) => x.text === name);
+      // T266 paints the ring inside the focused link. Measure that link itself.
+      const b = await p.locator(".builder-filter-bar a:focus-visible").evaluate((e: any) => {
+        const r = e.getBoundingClientRect(), s = e.ownerDocument.defaultView.getComputedStyle(e);
+        return { l: r.left, t: r.top, r: r.right, b: r.bottom, offset: s.outlineOffset, ink: s.outlineColor, text: s.color };
+      });
+      if (b.offset !== "-3px" || b.ink !== b.text) bad.push(name + ": expected the inset text-colour ring, saw " + JSON.stringify(b));
       const ring = await ringOf(p, before, await shot(), { l: b.l - L, t: b.t - Y, r: b.r - L, b: b.b - Y }, clip.width);
       const weak = ring.sides.filter((x: Any) => x.strong < 1.75 || x.contrast < 3), corners = ring.corners.filter((x: Any) => x.strong < 0.6), seen = `${JSON.stringify(ring.sides)}, computed ${ring.css}`;
       if (weak.length) bad.push(`${name}: the ring isn't 2 px strong with contrast 3 at ${weak.map((x: Any) => x.at).join(", ")}: ${seen}`);

@@ -402,7 +402,7 @@ async function design(p: Page, screen: string, prove = false, extra?: Region) {
   const rail: Region = { root: layers, content: "[data-outline-words]", tabs: ["Layers", "Add"], tabsAt: ".studio-rail-tabs [role=tab]" };
   await p.mouse.move(0, 0);
   if (menu) await at(p, menuRoot).waitFor();
-  else await p.waitForFunction(`document.querySelector("${phone}")?.contentDocument?.body?.innerText.includes("Lake")`, undefined, { timeout: 7000 });
+  else await expect.poll(() => p.evaluate(`document.querySelector("${phone}")?.contentDocument?.body?.innerText.includes("Lake")`), { timeout: 7000 }).toBe(true);
   await js(p, `document.querySelector("${timing || extra?.root === panel ? panel : top}").scrollIntoView({block:"start"})`);
   if (timing && await button(p, "Retry").isVisible()) await button(p, "Retry").scrollIntoViewIfNeeded();
   await frames(p);
@@ -1047,14 +1047,14 @@ async function timingSetup(l: Lake, inspect = false) {
   await line(p, SAVED);
   await timing(p);
   same("One after another saved", await button(entry(p), "One after another").getAttribute("aria-pressed"), "true");
-  same("initial Starts", await starts(p).evaluate((e: any) => e.selectedOptions[0].text), "With screen");
+  same("initial Starts", await starts(p).locator('button[aria-pressed="true"]:visible').innerText(), "With screen");
   same("initial Wait", Number(await waitBox(p).inputValue()), 0);
   if (inspect) await design(p, "timing-empty");
   w.plans.length = 0;
 }
 const titleTiming = (p: Page) => at(p, panel + ' [data-part-start="title"]');
 const waitBox = (p: Page) => at(titleTiming(p), "[data-timing-wait] input");
-const starts = (p: Page) => at(titleTiming(p), "select[data-timing-starts]");
+const starts = (p: Page) => at(titleTiming(p), "[data-timing-starts] + [data-choice-bar]");
 async function timing(p: Page) {
   await part(p, "title");
   await tab(p, "Animation");
@@ -1064,7 +1064,7 @@ async function timing(p: Page) {
   await waitBox(p).waitFor();
   await frames(p);
 }
-async function scrollStart(p: Page) { await starts(p).selectOption({ label: "On scroll" }) }
+async function scrollStart(p: Page) { await starts(p).getByRole("button", { name: "On scroll", exact: true }).click() }
 async function waitValue(p: Page, value: string) {
   await waitBox(p).fill(value);
   await p.keyboard.press("Tab")

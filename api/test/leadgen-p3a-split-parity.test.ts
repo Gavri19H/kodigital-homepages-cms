@@ -200,7 +200,32 @@ function extractPanel(html: string, tabName: string): string {
 }
 
 function fixture(name: string): string {
-  return readFileSync(join(FIXTURE_DIR, name), "utf8");
+  // Keep the frozen files intact. Apply only the ordered script changes
+  // to the expected bytes, including whitespace and property order.
+  return readFileSync(join(FIXTURE_DIR, name), "utf8")
+    // T343 keeps focus with a pending Save.
+    .replace("      if (to) { to.focus(); return; }\n",
+      "      if (to) { to.focus(); return; }\n      if (path[i].el.lgSaveRunning) { return; }\n")
+    // T81 adds the four frame fields cleared by a null choice.
+    .replace('"theme-frame/footer/background":"footer.palette_scope.background"',
+      '"theme-frame/background/style":"background.style","theme-frame/background/back-button/look":"back.style",' +
+      '"theme-frame/disclosure/where-it-goes":"disclosure.location","theme-frame/footer/background":"footer.palette_scope.background"')
+    .replace('"theme-frame/footer/font":"footer.typography_scope.font_family"};',
+      '"theme-frame/footer/font":"footer.typography_scope.font_family","theme-frame/redirect/corners":"redirect.corners"};')
+    // T260 preserves a refusal even when its body was interrupted.
+    .replace("    return reply.clone().arrayBuffer().then(function () { return reply; });",
+      `    return reply.clone().arrayBuffer().then(function () { return reply; }, function (error) {
+      if (reply.status >= 400 && reply.status < 500) return reply;
+      throw error;
+    });`)
+    // T325.1 separates reading the shares from acknowledging the revision.
+    .replace("  function reconcileShares() {", "  function readShares() {")
+    .replace("      acknowledgeShares(stored, running ? running.revision : null);\n    });",
+      `      return { shares: stored, revision: running ? running.revision : null };
+    });
+  }
+  function reconcileShares() {
+    return readShares().then(function (read) { acknowledgeShares(read.shares, read.revision); });`);
 }
 
 // Every leadgen public id is <prefix> + a 26-char ULID = 10 time chars

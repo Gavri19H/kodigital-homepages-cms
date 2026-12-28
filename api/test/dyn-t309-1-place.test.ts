@@ -113,9 +113,9 @@ async function adjust(r:Row) {
   for (const [button,x,y] of [["→",4,0],["→",8,0],["↓",8,4]] as const) {
     await r.press(button);
     const said = await note(r);
-    const negative = /only on (?:desktop|computer)|(?:desktop|computer)s? only|not on phones?|phones? (?:stay|unchanged|don.t|do not)|except (?:on )?phones?/i.test(said);
-    if (!new RegExp("\\b"+x+"\\s*px.*\\b"+y+"\\s*px","i").test(said) ||
-        !/across|right/i.test(said) || !/down/i.test(said) || !(negative || /phone/i.test(said)) || negative===phones)
+    // 3609e70f5 (T309) supersedes T115's Offset line. Check both the caption
+    // and the actual phone geometry independently (moved below).
+    if (said !== `${x}px across, ${y}px down · ${phones ? "Phones too" : "Desktop only"}`)
       wrong.push(`wanted ${x} px across, ${y} px down, phones ${phones?"too":"unchanged"}, saw ${JSON.stringify(said)}`);
     oneMove(await r.save(!y),x,y);
     if (y) {

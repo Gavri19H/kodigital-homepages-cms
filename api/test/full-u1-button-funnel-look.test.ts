@@ -11,11 +11,12 @@ import { entryForNode, inspectorClientScript, renderInspectorV2 } from "../src/a
 import { studioRecordsScript } from "../src/admin/leadgen/inspector/studio-records";
 import type { LeadgenComponentNode } from "../src/public/leadgen/components/content-schema";
 import { validateTheme, withoutFunnelOwnValues } from "../src/public/leadgen/designs/theme";
+import { lookQuestion } from "./helpers/funnel-look-question";
 import { miniDocument } from "./helpers/mini-dom";
 
 type Part = LeadgenComponentNode;
 type Client = {
-  studio?: { selected(): Part; state(): unknown };
+  studio?: { on: () => void; selected(): Part; state(): unknown };
   select(part: Part | null): void;
   collect(part: Part): { changed: boolean; record: Part };
   changes(): { path: string }[];
@@ -75,14 +76,14 @@ function page(options: { look: string; colours?: boolean; theme?: "saved" | "gon
   const messages: string[] = [];
   const notify = (message: string) => { messages.push(message); };
   const tree = { public_id: section.public_id, content: { components: [part] }, answer_maps: [] };
-  const window = { location: { search: "?inspector=2&funnel=" + funnel.public_id }, confirm, alert: notify } as
-    { location: { search: string }; confirm: typeof confirm; alert: typeof notify; __LG_INSPECTOR__: Client };
+  const window = { __studio: lookQuestion(confirm), location: { search: "?inspector=2&funnel=" + funnel.public_id }, confirm, alert: notify } as
+    { __studio: ReturnType<typeof lookQuestion>; location: { search: string }; confirm: typeof confirm; alert: typeof notify; __LG_INSPECTOR__: Client };
   const context = createContext({ document, window, URLSearchParams, setTimeout, clearTimeout, fetch, confirm, alert: notify, showRefusal: notify,
     selectedNode: () => part, markDirty: vi.fn() });
   new Script(inspectorClientScript()).runInContext(context);
   const client = window.__LG_INSPECTOR__;
   new Script(studioRecordsScript()).runInContext(context);
-  client.studio = { selected: () => part, state: () => tree };
+  client.studio = { on: vi.fn(), selected: () => part, state: () => tree };
   client.select(part);
   const panel = document.querySelector('[data-insp-entry="part-button"]')!;
   panel.querySelector('[data-insp-tab-btn="Style"]')!.click();

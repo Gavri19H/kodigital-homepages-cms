@@ -3,7 +3,8 @@ import { isDeepStrictEqual as equal } from "node:util";
 import { EDITOR, openStage, type Stage, type Tab } from "./helpers/t39-stage";
 import { openPlace } from "./helpers/quote-tabs";
 import type { Locator, Page } from "playwright";
-import { breakIt, judge, labels, noteBreak, picture, twice, type Finding, type Region } from "./helpers/cms-design";
+import { judge } from "./helpers/dyn-data-design";
+import { breakIt, labels, noteBreak, picture, twice, type Finding, type Region } from "./helpers/cms-design";
 
 const widths = [390, 1280] as const;
 const rules = ["Funnel editor", "One place", "Words", "Controls", "Look", "Minimal", "Phone and computer"] as const;
@@ -827,12 +828,13 @@ async function design(p: Page, region: Region, screen: Screen, suffix: string) {
           style(card).borderTopLeftRadius==='9px' && style(card).padding==='10px 12px')) card=card.parentElement;
         if(!card) say('Look','missing white table card',tables[0].className);
         for(const e of [...heads,...rows.flatMap(r=>all(r,':scope > td,:scope > th,:scope > [role=cell]'))]) {
+          // T227.2 draws the header's lower edge and each body's upper edge with shadows.
           const h=heads.includes(e), s=style(e);
           if(h ? (s.fontSize!=='9.5px'||s.fontWeight!=='700'||s.textTransform!=='uppercase'||Math.abs(parseFloat(s.letterSpacing)-.665)>.05||
-            s.color!=='rgb(138, 147, 163)'||s.padding!=='5px 6px'||!parseFloat(s.borderBottomWidth)) :
+            s.color!=='rgb(138, 147, 163)'||s.padding!=='5px 6px'||s.boxShadow!=='rgb(228, 232, 239) 0px 1px 0px 0px') :
             (s.fontSize!=='11.5px'||!['400','600'].includes(s.fontWeight)||s.padding!=='6px'||
-             s.color!=='rgb(26, 31, 54)'|| (e.parentElement!==rows.at(-1) && ![e,e.parentElement].some(a=>style(a).borderBottomColor==='rgb(238, 241, 246)'&&parseFloat(style(a).borderBottomWidth))))) {
-            say('Look','table '+(h?'head':'cell'),[text(e),s.fontSize,s.fontWeight,s.color,s.padding,s.borderBottom,s.letterSpacing]);break;
+             s.color!=='rgb(26, 31, 54)'|| s.boxShadow!=='rgb(238, 241, 246) 0px 1px 0px 0px inset')) {
+            say('Look','table '+(h?'head':'cell'),[text(e),s.fontSize,s.fontWeight,s.color,s.padding,s.boxShadow,s.letterSpacing]);break;
           }
         }
       }

@@ -63,6 +63,33 @@ for (const [name, paths, action, expected] of [
 }
 
 type Draft = Awaited<ReturnType<Store["draft"]>>;
+// T229.3 moved the first confirmation into the CMS. The shared shop opens
+// a private editor for draft(), so watch just that new page for this question.
+async function draftWithPixel(shop: Store): Promise<Draft> {
+  const probe = await shop.windowFor(true);
+  const browser = probe.context().browser()!;
+  await probe.context().close();
+  const previous = new Set(browser.contexts());
+  const confirm = async () => {
+    const end = Date.now() + 10_000;
+    while (Date.now() < end) {
+      const editor = browser.contexts().find(c => !previous.has(c))?.pages()[0];
+      if (editor) {
+        const question = editor.getByRole("dialog", {name:"Use Facebook pixel " + pixel + "?", exact:true});
+        await question.waitFor({ state: "visible" });
+        // T229.3 no longer consumes draft()'s once-only native accept.
+        // Disarm it before Use lets draft() install the connection listener.
+        await editor.removeAllListeners("dialog");
+        await question.getByRole("button", {name:"Use", exact:true}).click();
+        return;
+      }
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    throw Error("Pixel editor did not open");
+  };
+  const [draft] = await Promise.all([shop.draft(pixel), confirm()]);
+  return draft;
+}
 type Press = Awaited<ReturnType<Draft["press"]>>;
 const visible = { name: ["Facebook"], purchase: ["Purchase"], enabled: true };
 
@@ -70,7 +97,7 @@ describe.sequential("T56.2 moving the funnel pixel", () => {
   let shop: Store, move: Draft, cancel: Press;
   beforeAll(async () => {
     shop = await sales.fresh();
-    move = await shop.draft(pixel);
+    move = await draftWithPixel(shop);
   }, 90_000);
 
   it("1 warns about the offer in the open editor before Done", () => {
@@ -115,7 +142,7 @@ describe.sequential("T56.2 moving the funnel pixel", () => {
       // so its premature write cannot hide the results of the later rows.
       if (!cancel || cancel.saves.length) {
         shop = await sales.fresh();
-        move = await shop.draft(pixel);
+        move = await draftWithPixel(shop);
         await move.purchase();
       }
       save = await move.press(true);

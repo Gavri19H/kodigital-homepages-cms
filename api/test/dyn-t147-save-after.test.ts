@@ -358,7 +358,24 @@ async function design(p: Page, screen: string, { prove, extra, fits = false, qui
   if (extra) regions.push(extra);
   for (const r of regions) {
     if (r.fits || r.root === panel) await js(p, `document.querySelector(${N(r.root)}).scrollIntoView({block:"start"})`);
-    found.push(...await judge(p, r), ...await places(p, r.root));
+    const judged = await judge(p, r);
+    if (r.root === menuRoot) {
+      // T118 places a joined tool switch inside the menu. Only those three
+      // buttons use the switch font. Keep every other menu measurement.
+      const tools = await p.locator(menuRoot + " [data-studio-tools] > button:visible").evaluateAll(buttons =>
+        buttons.map((b: any) => {
+          const css = b.ownerDocument.defaultView.getComputedStyle(b);
+          return [b.textContent, css.fontSize, css.fontWeight, css.padding, css.borderRadius, b.getBoundingClientRect().top];
+        }));
+      const labels = ["Part settings", "Library", "Preview settings"];
+      same("tool switch", tools, labels.map(label => [label, "10.5px", "600", "4px 7px", "0px", tools[0]?.[5]]));
+      for (const label of labels) {
+        const index = judged.findIndex(f => f.rule === "Look" &&
+          f.says === "menu entry in 10.5px/600 instead of 11.5px/600: " + label);
+        if (index >= 0) judged.splice(index, 1);
+      }
+    }
+    found.push(...judged, ...await places(p, r.root));
     if ((r.root === panel && !r.fits) || menu) found.push(...await reachable(p, r.root));
   }
   if (timing && !quiet) {
@@ -839,7 +856,10 @@ for (const width of [390, 1280]) describe(width + "px", () => {
     await design(p, "save-bar-long");
     await plantLong(p, "save-bar-long " + width);
     await at(p.locator(top), ".builder-context > summary").click();
-    await design(p, "save-bar-menu", { extra: { root: menuRoot, content: "[data-full-section-name]" } });
+    // Section usage (§2.4) is a count. Check the whole sentence separately.
+    const usage = width <= 900 ? menuRoot : top;
+    same("section usage", await at(p, usage + " > [data-studio-usage]").innerText(), "Used in 1 funnel");
+    await design(p, "save-bar-menu", { extra: { root: menuRoot, content: "[data-full-section-name],[data-studio-usage]" } });
   });
   row("Design Look timing-refused " + width, async l => {
     const { p, w } = l;
@@ -1062,13 +1082,14 @@ async function timingSetup(l: Lake) {
   await line(p, SAVED);
   await toTimingFromTitle(p);
   same("One after another saved", await button(entry(p), "One after another").getAttribute("aria-pressed"), "true");
-  same("initial Starts", await starts(p).evaluate((e: any) => e.selectedOptions[0].text), "With screen");
+  same("initial Starts", await starts(p).evaluate((e: any) => e.matches("select") ? e.selectedOptions[0].text : e.querySelector('[aria-pressed="true"]').textContent.trim()), "With screen");
   same("initial Wait", Number(await waitBox(p).inputValue()), 0);
   w.asks.length = 0;
 }
 const titleTiming = (p: Page) => at(p, panel + ' [data-part-start="title"]');
 const waitBox = (p: Page) => at(titleTiming(p), "[data-timing-wait] input");
-const starts = (p: Page) => at(titleTiming(p), "select[data-timing-starts]");
+// T115: the installed select supplies either the list or its compact bar.
+const starts = (p: Page) => at(titleTiming(p), "select[data-timing-starts], [data-timing-starts] + [data-choice-bar]");
 async function waitValue(p: Page, value: string) {
   await waitBox(p).fill(value);
   await p.keyboard.press("Tab")

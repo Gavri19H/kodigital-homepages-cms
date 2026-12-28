@@ -2,7 +2,8 @@
 // The bar, the canvas and the settings are measured with the menu closed again, the menu and its box while it is open. Every check has its planted break. The checks of the menu's inside began as T154's.
 import { afterEach, describe, it } from "vitest";
 import type { Page } from "playwright";
-import { breakIt, judge, noteBreak, picture, twice, type Region } from "./helpers/cms-design";
+import { breakIt, noteBreak, picture, twice, type Region } from "./helpers/cms-design";
+import { judgeThemes } from "./helpers/dyn-look-design-orders";
 import { CHOICES, COLOURS, FOURTEEN, ROLES, STEPS, fold, j, js, openBox, openThemes, pickIn, press, quiet, save, until } from "./helpers/dyn-t121-themes";
 import { startWorld } from "./helpers/dyn-t121-world";
 import { OWN, RESETS, add, grounds, off, on, take } from "./helpers/dyn-t154-version";
@@ -77,7 +78,7 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
     const F: string[] = [], say = (rule: string, what: string) => F.push(`Design ${rule} ${screen} ${width}: ${what}`);
     await page.mouse.move(2, 2); await page.waitForTimeout(200); if (shoot) await picture(page, screen).catch(e => say("Look", `picture: ${(e as Error).message.split("\n")[0]}`));
     const first: string[][] = []; for (const c of checks) { const r = await c.read(); first.push(r); for (const x of r) if (!F.some(f => f.endsWith(": " + x))) say(c.rule, x); }
-    await js(page, "T121.content()"); const dots = await js<boolean>(page, DOTS); for (const f of await judge(page, region)) if (!(dots && f.says === "a colour run: div")) say(f.rule, f.says);
+    await js(page, "T121.content()"); const dots = await js<boolean>(page, DOTS); for (const f of await judgeThemes(page, region)) if (!(dots && f.says === "a colour run: div")) say(f.rule, f.says);
     let noticed = 0, all = 0; const miss = (rule: string, what: string) => F.push(`BREAK UNNOTICED ${rule} ${screen} ${width}: ${what}`);
     for (const [i, c] of checks.entries()) { all++; await c.put(); await page.waitForTimeout(60); const red = (await c.read()).find(x => !first[i]!.includes(x)); await c.undo(); if (red) { noticed++; noteBreak(c.rule, `${screen} ${width}: ${c.what}`, red); } else miss(c.rule, c.what); }
     const into = `document.querySelector(${j(region.root === ALL ? COL : region.root)})`, put = (html: string) => `(() => { const d = document.createElement("div"); d.innerHTML = ${j(html)}; const e = d.firstElementChild; e.id = "t154-plant"; ${into}.append(e); })()`, undo = `document.getElementById("t154-plant")?.remove()`;
@@ -108,7 +109,7 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
 
 // The states of rows 2 and 3 stand only on the phone: a picture and the menu's own rules in each. What the wheel does is judged in dyn-t210-1.
 describe("390px", () => {
-  const state = async (page: Page, screen: string, name: string, F: string[]) => { await js(page, "T121.content()"); await picture(page, screen).catch(e => F.push(`Design Look ${screen} 390: ${(e as Error).message.split("\n")[0]}`)); for (const f of await judge(page, { root: MENU, content: MINE })) F.push(`Design ${f.rule} ${screen} 390: ${f.says}`); for (const x of await beside(page, name)) F.push(`Design Phone and computer ${screen} 390: ${x}`); };
+  const state = async (page: Page, screen: string, name: string, F: string[]) => { await js(page, "T121.content()"); await picture(page, screen).catch(e => F.push(`Design Look ${screen} 390: ${(e as Error).message.split("\n")[0]}`)); for (const f of await judgeThemes(page, { root: MENU, content: MINE })) F.push(`Design ${f.rule} ${screen} 390: ${f.says}`); for (const x of await beside(page, name)) F.push(`Design Phone and computer ${screen} 390: ${x}`); };
   for (const [screen, name] of [["state-wheel-accent", "Accent"], ["state-wheel-softfill", "Soft fill"]] as const) it(`Design all rules ${screen} 390`, T, async () => {
     w = await start(390); const page = w.page, F: string[] = []; if (name === "Soft fill") await folds(page); await open(page, name, LOW); let seen = false;
     const r = await walk(page, name, name === "Accent" ? "page" : "column", async () => { seen = true; await state(page, screen, name, F); }); if (!seen) F.push(`SET-UP ${screen}: no picture, ${j(r)}`); verdict(F);

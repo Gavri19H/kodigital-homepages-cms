@@ -18,7 +18,7 @@
 //   §6.8 object/array builders (array sources EXACTLY the 3 supported)
 //   §6.9 default/fallback modes + typed inputs + looseJson normalize hook
 //   §6.10 condition ops — supported set ONLY (no contains, no OR) + help
-//   §6.11 validation panel + Jump hooks + blocking-codes footer rendered
+//   §6.11 validation panel + Jump hooks + blocking-code list rendered
 //        from the payload.ts export
 //   §6.12 Test tab — generated form, simulated context (US defaults,
 //        collapsed), placement picker, production confirm, Advanced raw
@@ -34,6 +34,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
+import { part as leadOffer } from "../src/admin/leadgen/inspector/spec/offer-screens/scr-lead-offer";
 import admin from "../src/admin/router";
 import type { Env } from "../src/env";
 import { mintPublicId } from "../src/leadgen/ids";
@@ -532,7 +533,8 @@ describeDb("payload builder §6.1 — three-pane shell", () => {
     expect(html).not.toContain('id="lg-node-template"');
     // no path input anywhere in the editor template — names only
     expect(html).not.toContain('data-pb-field="path"');
-    expect(html).toContain("The tree position decides the full path");
+    expect(html).toContain('data-pb-field="name" aria-label="Field name"');
+    expect(html).toContain("var parent = parentPathOf(oldPath)");
   });
 
   it("last-Test chip: untested for a fresh offer; passed for a fully-proven offer", async () => {
@@ -906,9 +908,9 @@ describeDb("payload builder §6.5–§6.7 — free text / date / boolean", () =>
     expect(html).toContain("'free_text_max_length', 'free_text_pattern', 'free_text_pattern_custom'");
     // live client mirror of the server's typed blocking error
     expect(html).toContain("free_text_constraint_invalid");
-    // ...and the blocking-codes footer documents it (rendered from payload.ts)
+    // ...and the inspector consumes the blocking codes in its bootstrap data
     expect(LEADGEN_PAYLOAD_BLOCKING_ERROR_CODES).toContain("free_text_constraint_invalid");
-    expect(html).toContain("<li><code>free_text_constraint_invalid</code></li>");
+    expect((island(html, "lg-payload-data") as { blocking_codes: string[] }).blocking_codes).toContain("free_text_constraint_invalid");
     // the §6.11 hint table covers it
     expect(PAYLOAD_SCHEMA_ERROR_HINTS["free_text_constraint_invalid"]).toBeTruthy();
   });
@@ -1531,7 +1533,7 @@ describeDb("payload builder P5 F1 (SRC-7B / owner #7B + #6-second) — the outpu
     fill(bodyEl, saved!);
     expect(sel.value).toBe("removeSpecial");
     expect(typeNote.hidden).toBe(false);
-    expect(typeNote.textContent).toContain("sends the value as text");
+    expect(typeNote.textContent).toContain("Choose “As entered” to change Type.");
   });
 
   it("review m7: the island preview joins a multi-select's list into a text field exactly as the REAL buildPayload sends it", async () => {
@@ -2617,17 +2619,18 @@ describeDb("payload builder — retro-audit regressions (F-2/F-4/F-5)", () => {
 // ---------------------------------------------------------------------------
 
 describeDb("payload builder §6.11 — validation panel", () => {
-  it("summary + issue rows + Jump hooks + the blocking-codes footer from the payload.ts export", async () => {
+  it("summary + issue rows + Jump hooks + the blocking-code list from the payload.ts export", async () => {
     const { html } = await richEditorPage();
     expect(html).toContain('id="lg-pb-validation-summary"');
     expect(html).toContain('id="lg-pb-validation-list"');
-    expect(html).toContain('id="lg-pb-validation-codes"');
-    expect(html).toContain("Blocking error codes (Save and Test stay blocked while any exists)");
+    const data = island(html, "lg-payload-data") as { blocking_codes: string[]; error_hints: Record<string, string> };
+    expect(html).toContain("var blockingCodes = bootstrap.blocking_codes");
+    expect(data.blocking_codes).toEqual([...LEADGEN_PAYLOAD_BLOCKING_ERROR_CODES]);
     for (const code of LEADGEN_PAYLOAD_BLOCKING_ERROR_CODES) {
-      expect(html, `blocking code ${code} documented`).toContain(`<code>${code}</code>`);
+      expect(data.error_hints[code], `blocking code ${code} documented`).toMatch(/\S/);
     }
     // live count + Jump behavior ride the script
-    expect(html).toContain("'Schema has ' + entries.length + ' issue'");
+    expect(html).toContain("'Fix ' + entries.length + (entries.length === 1 ? ' problem' : ' problems') + ' before saving.'");
     expect(html).toContain("data-pb-jump");
     expect(html).toContain("jumpToIssue");
     expect(html).toContain("scrollIntoView");
@@ -2693,7 +2696,9 @@ describeDb("payload builder §6.12 — Test tab", () => {
     expect(html).toMatch(/data-test-ctx="city" value="Los Angeles"/);
     expect(html).toMatch(/data-test-ctx="postalCode" value="90001"/);
     expect(html).toMatch(/data-test-ctx="timezone" value="America\/Los_Angeles"/);
-    expect(html).toContain("Live auction defaults");
+    expect(leadOffer.bindings["scr-lead-offer/test/pretend-visitor-us-defaults/visit-values"]).toMatchObject({
+      config: { selector: "#lg-test-context" },
+    });
   });
 
   it("placement picker: visible with >1 placements (default pre-selected); hidden for a single placement", async () => {
@@ -2851,6 +2856,13 @@ describeDb("payload builder §6.12 — X11 review 1: a Staging Test says it chan
 describeDb("payload builder §6.14/M2 — no normal-mode JSON input reachable", () => {
   function advancedRanges(html: string): Array<[number, number]> {
     const ranges: Array<[number, number]> = [];
+    // T356 moves the test answers into the inspector's Advanced group.
+    expect(leadOffer.bindings["scr-lead-offer/test/advanced/typed-answers"]).toMatchObject({
+      config: { selector: "#lg-test-advanced" },
+      covers: ["scr-lead-offer/test/advanced/typed-answers", "scr-lead-offer/test/advanced/raw-sample-answers"],
+    });
+    const testAnswers = /<div id="lg-test-advanced">[\s\S]*?<\/div>\s*<label[\s\S]*?<\/div>/.exec(html);
+    if (testAnswers) ranges.push([testAnswers.index, testAnswers.index + testAnswers[0].length]);
     const re = /<details[^>]*data-lg-advanced[^>]*>[\s\S]*?<\/details>/g;
     for (const m of html.matchAll(re)) {
       ranges.push([m.index ?? 0, (m.index ?? 0) + m[0].length]);
@@ -2886,7 +2898,7 @@ describeDb("payload builder §6.14/M2 — no normal-mode JSON input reachable", 
     // contract L9b-15b, L9b-42 — Advanced drawers show the catalogue summaries.
     expect(html).toMatch(/<summary\b[^>]*>Whole list as raw data<\/summary>/);
     expect(html).toMatch(/<summary\b[^>]*>Raw field data<\/summary>/);
-    expect(html).toMatch(/<summary\b[^>]*>Raw sample answers<\/summary>/);
+    expect(html).toMatch(/<label\b[^>]*for="lg-test-answers">Raw sample answers<\/label>/);
     // advanced-managed flag for unrepresentable raw edits
     expect(html).toContain("data-pb-advanced-managed");
     expect(html).toContain("advanced-managed");
@@ -3207,8 +3219,8 @@ describeDb("payload builder — §6.2 the payload DECLARES, the Section MAPS", (
     island.fillAnswerSummary(dom, { path: "lead.unmapped" });
     const warn = dom.querySelector("[data-pb-answer-mapped]")!.children[0]!;
     expect(warn.className).toContain("alert-warning");
-    expect(warn.firstChild!.textContent).toContain("No question maps this field yet");
-    expect(warn.firstChild!.textContent).toContain("Offers tab");
+    expect(warn.firstChild!.textContent).toContain("Choose a question in Section");
+    expect(warn.firstChild!.textContent).toContain("Section → Offers.");
     expect(dom.querySelector("[data-pb-answer-meta]")!.textContent).toContain(
       "activity + vertical",
     );
@@ -3251,7 +3263,7 @@ describeDb("payload builder — a note is not an error, and Save saves the tree"
     expect(script).toContain("splitBlocking(allIssues()).warnings");
     expect(script).toContain("lg-pb-badge-note', 'note'");
     // and the summary no longer claims "No issues" while notes are listed
-    expect(script).toContain("Nothing blocks the save");
+    expect(script).toContain("Ready to save with ' + noteCount");
     expect(html).toContain(".lg-pb-badge-note{");
   });
 
@@ -3301,9 +3313,10 @@ describeDb("payload builder — a note is not an error, and Save saves the tree"
     expect(script).toContain("window.lgPayloadBuilder");
     expect(script).toContain("pb.unsaved()");
     // the reload lives INSIDE the payload-save callback, never before it
-    const saveBlock = script.slice(script.indexOf("pb.unsaved()"), script.indexOf("pb.unsaved()") + 700);
+    const saveBlock = script.slice(script.indexOf("pb.unsaved()"), script.indexOf("done('');", script.indexOf("pb.unsaved()")));
     expect(saveBlock).toContain("pb.save(function (ok)");
-    expect(saveBlock).toContain("window.location.reload()");
+    expect(saveBlock).toContain("window.setTimeout(reloadSaved, 600)");
+    expect(script).toContain("!(sends && sends.unsaved())) { window.location.reload(); }");
     // a FAILED payload save keeps the page (and the operator's work) intact
     expect(saveBlock).toContain("payload schema NOT saved");
   });
@@ -3316,56 +3329,53 @@ describeDb("payload builder — a note is not an error, and Save saves the tree"
 // he saved the same schema again and got v17. A slow or lost RESPONSE now makes
 // the island ASK the server what the active version is and report the truth.
 
-interface LostResponseIsland {
-  verifyAfterLostResponse(versionBefore: number, finish: (ok: boolean) => void): void;
+// Exercise the served save and read-back together. A newer version only counts
+// when both its tree and its reading match the request (T253, T327).
+function lostResponseIsland(html: string, version: number) {
+  const script = extractScripts(html).find((s) => s.includes("function saveSchemaVersion("))!;
+  const source = script.slice(script.indexOf("var SAVE_TIMEOUT_MS"), script.indexOf("function saveSchemaVersion("))
+    + sliceIslandFunction(script, "saveSchemaVersion");
+  const tree = { children: [{ path: "b" }] };
+  const toasts: string[] = [];
+  const requests: string[] = [];
+  const state = {
+    activeVersion: 15, savedSchemaJson: "STALE", renameLog: [{ from: "a", to: "b" }],
+    metaEl: { textContent: "" }, serverErrors: [], saveBtn: null, storedReading: null,
+    root: { getAttribute: () => "tag15", querySelectorAll: () => [] },
+    document: { querySelector: () => null },
+    window: { setTimeout: () => {}, showToast: (line: string) => toasts.push(line) },
+    refreshValidation: () => ({ blocking: [] }), refreshPreview: () => {},
+    renderServerOutcome: (body: { schema_errors?: [] }) => { state.serverErrors = body.schema_errors ?? []; },
+    plainObject: (v: unknown) => v || {},
+    buildSchemaJson: () => ({ version: 15, root: tree }),
+    apiBase: "/api/admin/leadgen/offers/lgo_x",
+    fetch: async (url: string, init: { method: string }) => {
+      requests.push(init.method + " " + url);
+      throw new Error("lost response");
+    },
+    getJson: async (method: string, url: string) => {
+      requests.push(method + " " + url);
+      const item = { version, schema_json: { root: version === 16 ? tree : { children: [{ path: "a" }] } } };
+      return { ok: true, body: { etag: "tag" + version, items: [item] } };
+    },
+  };
+  const save = runInNewContext(source + "\nsaveSchemaVersion", state) as (done: (ok: boolean, words?: string) => void) => void;
+  const result = new Promise<{ ok: boolean; words?: string }>((resolve) => save((ok, words) => resolve({ ok, words })));
+  return { result, state, toasts, requests, tree };
 }
 
-function lostResponseIsland(
-  html: string,
-  serverVersion: number | null,
-): { island: LostResponseIsland; toasts: string[]; errors: Array<Record<string, unknown>>; state: Record<string, unknown> } {
-  const script = extractScripts(html).find((s) => s.includes("function verifyAfterLostResponse("))!;
-  const source = sliceIslandFunction(script, "verifyAfterLostResponse");
-  const toasts: string[] = [];
-  const state: Record<string, unknown> = { activeVersion: 15, renameLog: [{ from: "a", to: "b" }], savedSchemaJson: "STALE" };
-  const errors: Array<Record<string, unknown>> = [];
-  const sandbox = {
-    apiBase: "/api/admin/leadgen/offers/lgo_x",
-    metaEl: { textContent: "" },
-    buildSchemaJson: () => ({ version: 1, root: { type: "object", children: [] } }),
-    refreshValidation: () => ({ blocking: [], warnings: [] }),
-    window: { showToast: (m: string) => toasts.push(m) },
-    getJson: (_m: string, _u: string) =>
-      Promise.resolve({
-        ok: true,
-        status: 200,
-        body: { builder_context: { active_schema: serverVersion === null ? null : { version: serverVersion } } },
-      }),
-    get activeVersion() { return state["activeVersion"]; },
-    set activeVersion(v: unknown) { state["activeVersion"] = v; },
-    get renameLog() { return state["renameLog"]; },
-    set renameLog(v: unknown) { state["renameLog"] = v; },
-    get savedSchemaJson() { return state["savedSchemaJson"]; },
-    set savedSchemaJson(v: unknown) { state["savedSchemaJson"] = v; },
-    get serverErrors() { return errors; },
-    set serverErrors(v: Array<Record<string, unknown>>) { errors.length = 0; for (const e of v) errors.push(e); },
-  };
-  const island = runInNewContext(
-    `${source}\n({ verifyAfterLostResponse: verifyAfterLostResponse })`,
-    sandbox,
-  ) as LostResponseIsland;
-  return { island, toasts, errors, state };
-}
+const lostRequests = ["POST", "GET"].map((method) => method + " /api/admin/leadgen/offers/lgo_x/payload-schemas");
 
 describeDb("payload builder — a lost response is verified, never called a failure", () => {
-  it("the version ADVANCED ⇒ it reports the save that actually landed and tells him NOT to save again", async () => {
+  it("the version ADVANCED ⇒ it reports the matching save without sending it again", async () => {
     const { html } = await richEditorPage();
-    const { island, toasts, errors, state } = lostResponseIsland(html, 16);
-    const ok = await new Promise<boolean>((resolve) => island.verifyAfterLostResponse(15, resolve));
-    expect(ok).toBe(true);
-    expect(toasts.join(" ")).toContain("Saved as v16");
-    expect(toasts.join(" ")).toContain("Do NOT save again");
-    expect(errors).toEqual([]); // no phantom failure in the panel
+    const { result, toasts, state, requests, tree } = lostResponseIsland(html, 16);
+    expect((await result).ok).toBe(true);
+    expect(toasts).toEqual(["Payload schema v16 saved"]);
+    expect(state.metaEl.textContent).toBe("Version 16");
+    expect(requests).toEqual(lostRequests);
+    expect(state.serverErrors).toEqual([]);
+    expect(JSON.parse(state.savedSchemaJson)).toEqual({ version: 16, root: tree });
     expect(state["activeVersion"]).toBe(16);
     expect(state["renameLog"]).toEqual([]); // the server applied them with that version
     expect(state["savedSchemaJson"]).not.toBe("STALE"); // the tree counts as saved
@@ -3373,13 +3383,13 @@ describeDb("payload builder — a lost response is verified, never called a fail
 
   it("the version did NOT move ⇒ an honest failure that keeps his edits and says to retry", async () => {
     const { html } = await richEditorPage();
-    const { island, toasts, errors, state } = lostResponseIsland(html, 15);
-    const ok = await new Promise<boolean>((resolve) => island.verifyAfterLostResponse(15, resolve));
+    const { result, toasts, state, requests } = lostResponseIsland(html, 15);
+    const { ok, words } = await result;
     expect(ok).toBe(false);
-    expect(errors[0]?.["code"]).toBe("save_timeout");
-    expect(String(errors[0]?.["message"])).toContain("nothing was written");
-    expect(String(errors[0]?.["message"])).toContain("still here");
-    expect(toasts.join(" ")).toContain("Not saved");
+    expect(words).toBe("Save not confirmed. Try again.");
+    expect(requests).toEqual(lostRequests);
+    expect(state.renameLog).toEqual([{ from: "a", to: "b" }]);
+    expect(toasts).toEqual([]);
     expect(state["activeVersion"]).toBe(15); // untouched
     expect(state["savedSchemaJson"]).toBe("STALE"); // still dirty, so Save stays armed
   });
@@ -3388,7 +3398,9 @@ describeDb("payload builder — a lost response is verified, never called a fail
     const { html } = await richEditorPage();
     const script = extractScripts(html).find((s) => s.includes("function saveSchemaVersion("))!;
     expect(script).toContain("var SAVE_TIMEOUT_MS = 20000");
-    expect(script).toContain("verifyAfterLostResponse(versionBefore, finish)");
+    expect(script).toContain("guarded ? inTime(request) : request");
+    expect(script).toContain("}, lost);");
+    expect(script).toContain("now.tag !== versionTag && holds(now, sent)");
     // the old blind message is gone from the catch leg
     expect(script).not.toContain("Network error \\u2014 the schema was not saved.");
   });

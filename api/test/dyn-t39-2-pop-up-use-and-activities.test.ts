@@ -11,13 +11,14 @@ const siteActivity = () => s.db.prepare("SELECT activity, site_activity FROM sit
 /** The row of one section in the Sections list. */
 const row = (p: Page, name: string) => p.locator("tr, li, [role=row], article, [data-section-id]").filter({ has: p.getByText(name, { exact: true }) }).filter({ visible: true }).last();
 /** Opens the row's menu; it may stand anywhere on the page. */
-const menu = (p: Page, name: string) => until(p, button(p, "Usage"), () => button(row(p, name), `More actions for ${name}`).click());
+const usageItem = (p: Page) => p.getByRole("menuitem", { name: "Usage", exact: true });
+const menu = (p: Page, name: string) => until(p, usageItem(p), () => button(row(p, name), `More actions for ${name}`).click());
 /** What Usage says of a section: the words that came with the press. */
 async function usage(p: Page, name: string) {
   await go(p, SECTIONS);
   const before = (await seen(p)).split("\n");
   await menu(p, name);
-  await press(p, "Usage");
+  await usageItem(p).click();
   await p.waitForTimeout(900);
   const now = (await seen(p)).split("\n");
   for (const w of before) { const i = now.indexOf(w); if (i >= 0) now.splice(i, 1); }
@@ -37,7 +38,7 @@ const count = (all: string[], name: string) => all.filter(x => x.toLowerCase() =
 async function newFunnel(p: Page, name: string) {
   await go(p, `${EDITOR}/admin/leadgen/quotes/new`);
   await field(p, "Funnel name").fill(name);
-  await p.getByLabel(/^Verticals \*/).selectOption("finance");
+  await p.getByRole("group", { name: "Verticals" }).getByRole("button", { name: "finance", exact: true }).click();
 }
 async function pick(p: Page, activity: string) {
   const f = field(p, "Activity"), tag = await f.evaluate((e: any) => e.tagName);
@@ -175,6 +176,8 @@ describe("T39.2: who uses a pop-up and which activities a funnel offers", () => 
     c.is("the activity after a reload", await shown(p), "Readers");
     await go(p, summer);
     const before = await p.getByText("Welcome", { exact: true }).filter({ visible: true }).count();
+    // The board shows a page's "+ Section" while the pointer or the focus is on that page.
+    await p.locator("[data-shared-page-card]").hover();
     await button(p, /^[+＋] ?section$/i).click();
     await p.waitForTimeout(1000);
     const there = await p.getByText("Welcome", { exact: true }).filter({ visible: true }).count() > before

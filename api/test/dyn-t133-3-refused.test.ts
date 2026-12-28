@@ -94,6 +94,13 @@ for (const width of [1280, 390]) describe(`T133 refused ${width}px`, () => {
   });
   if (width === 1280) it("T133 pairs 7 a funnel with two versions: the question names the pages of both", T, async () => {
     const page = await open(width, { versions: true }); await ask(); const t = await until(page, () => js<string>(page, `T133.text(${D})`), x => /Winter/.test(x) && /Spring/.test(x), 5000); expect(t).toMatch(/Winter/); expect(t).toMatch(/Spring/); expect(t).toMatch(/2 versions/); expect(t).toContain(GOOD);
-    await press(page, /^Cancel$/, D); await page.waitForTimeout(300); expect((await js<string[]>(page, "T133.above('West').map(T133.own)")).join(" "), "the number of versions stands in the head").toMatch(/\b2\b/);
+    await press(page, /^Cancel$/, D); await page.waitForTimeout(300); expect((await js<string[]>(page, `(() => {
+      // 17d8be2389 shortened the action to + Page.
+      const { more, q, box, isMore, CLICK, own } = T133, menu = more('West');
+      const column = menu.closest('[data-funnel-col]');
+      const stops = [...q('[data-add-page]', column), ...q(CLICK, column).filter(e => e !== menu && isMore(e))];
+      const bottom = Math.min(...stops.map(e => box(e).top));
+      return q('*', column).filter(e => box(e).bottom <= bottom + 1).map(own);
+    })()`)).join(" "), "the number of versions stands in the head").toMatch(/\b2\b/);
   });
 });

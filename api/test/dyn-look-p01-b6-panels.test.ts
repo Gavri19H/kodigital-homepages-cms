@@ -1,5 +1,6 @@
 // B6 · REQUESTS 1878, 1879(a), 2330. Save must tell the person which settings still need work.
 // Drive both editors through their own controls and compare the result with the router reply and the stored record.
+import { headlineStyle, revealSetting, sizeRefusal, stoppedAt } from "./helpers/dyn-look-style-fields";
 import { chromium } from "playwright";
 import { expect, it, onTestFinished } from "vitest";
 import admin from "../src/admin/router";
@@ -84,14 +85,14 @@ async function openPanel(scope: "theme" | "part", width: number, borderReason?: 
     await route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body });
   });
 
-  const panel = page.locator(part ? '[data-studio-module="different-here"]' : '[data-look-kind="button"]');
+  const panel = part ? headlineStyle(page) : page.locator('[data-look-kind="button"]');
   if (part) {
     // The second headline starts without a look or a legacy size. The first has a size of its own.
     const url = origin + "/admin/leadgen/sections/" + SEC.a + "/edit?quote_id=61";
     expect((await page.goto(url))?.status()).toBe(200);
     await page.locator('[data-outline-path="components[1]"]:visible [data-outline-row="part"]').click();
     await page.locator('[data-insp-entry="part-headline"] [data-insp-tab-btn="Style"]').click();
-    await panel.locator('[data-look-tab-toggle="text"]').click();
+    await revealSetting(panel.locator('[data-look-key="text.size"] [data-look-input] input'));
     expect(await panel.locator("[data-here-role]").inputValue()).toBe("headline");
   } else {
     const url = origin + "/admin/leadgen/themes?embed=1&theme=" + theme.id + "&screen=part-defaults";
@@ -109,11 +110,17 @@ async function openPanel(scope: "theme" | "part", width: number, borderReason?: 
     return JSON.parse(row.content_json).components[1].look?.headline;
   }
 
-  const field = (key: string) => panel.locator('[data-look-key="' + key + '"] input');
+  const field = (key: string) => {
+    const row = panel.locator(`[data-look-key="${key}"]`);
+    if (!part) return row.locator("input");
+    // T115 puts a native colour picker beside the editable hex code.
+    return row.locator(key === "text.colour" ? "[data-look-input] input[data-insp-hex]" : '[data-look-input] input[type="number"]');
+  };
   const save = panel.locator("[data-look-save]");
   const status = panel.locator("[data-look-status]");
   async function edit(changes: Changes) {
     for (const [key, value] of Object.entries(changes)) {
+      if (part) await revealSetting(field(key));
       await field(key).fill(String(value));
       await field(key).blur();
     }
@@ -215,7 +222,7 @@ it.each(widths)("B6 · %i px · Different here keeps the headline size for corre
   const said = await panel.page.evaluateHandle(() => {
     const doc = (globalThis as any).document, seen: string[] = [];
     new (globalThis as any).MutationObserver(() => {
-      for (const line of doc.querySelectorAll('[data-studio-module="different-here"] [data-look-status], [data-insp-save-status], #lg-section-error')) seen.push(line.textContent ?? "");
+      for (const line of doc.querySelectorAll('[data-insp-entry="part-headline"] [data-look-status], [data-insp-save-status], #lg-section-error')) seen.push(line.textContent ?? "");
     }).observe(doc.body, { childList: true, characterData: true, subtree: true });
     return seen;
   });
@@ -225,11 +232,13 @@ it.each(widths)("B6 · %i px · Different here keeps the headline size for corre
   await panel.edit({ "text.size": 999 });
   await panel.status.filter({ hasText: /size/i }).waitFor({ state: "visible" });
   await panel.page.locator("#lg-section-save").click();
-  await panel.page.locator("#lg-section-error").filter({ hasText: /^Different here: .*size/i }).waitFor({ state: "visible" });
+  await stoppedAt(panel.page, sizeRefusal);
   expect([await panel.stored(), panel.writes]).toEqual([undefined, []]);
   const names = new Map([["text.size", "Text size"]]), reasons = panel.expectedStatus(panel.plans.at(-1)!.reply, names, false);
-  expect(await panel.status.innerText()).toBe(reasons);
-  expect((await panel.page.locator("#lg-section-error").innerText()).endsWith(": " + reasons)).toBe(true);
+  // T115 names the invalid field inline and suppresses the duplicate toolbar alert.
+  expect(reasons).toMatch(/Text size/i);
+  expect(await panel.status.innerText()).toBe(sizeRefusal);
+  expect(await panel.page.locator("#lg-section-error").isHidden()).toBe(true);
   await panel.retained({ "text.size": 999 }, panel.page.locator("#lg-section-save"));
   // When typed, and once more at Save: only what is refused goes again.
   const sent = () => panel.plans.map(p => [p.sent.changes, p.status, (p.reply.refused ?? []).map(r => r.key)]);
@@ -252,12 +261,13 @@ it.each(widths)("B6 · %i px · Different here, colour and 999 in one request: t
   await panel.page.route("**/looks/plan", async route => { if (route.request().postDataJSON().changes && first) { first = false; await gate; } return route.fallback(); });
   await panel.edit({ ...colour, "text.size": 999 });
   go();
-  await panel.status.filter({ hasText: /^Not saved: .*size/i }).waitFor({ state: "visible" });
+  await panel.status.filter({ hasText: sizeRefusal }).waitFor({ state: "visible" });
   const both = panel.plans.at(-1)!, names = new Map([["text.size", "Text size"]]);
   expect([both.sent.changes, both.status, both.reply.refused?.map(r => r.key)]).toEqual([{ ...colour, "text.size": 999 }, 200, ["text.size"]]);
-  expect(await panel.status.innerText()).toBe("Not saved: " + panel.expectedStatus(both.reply, names, false) + " Your other changes are in the section.");
+  expect(panel.expectedStatus(both.reply, names, false)).toMatch(/Text size/i);
+  expect(await panel.status.innerText()).toBe(sizeRefusal);
   await panel.page.locator("#lg-section-save").click();
-  await panel.page.locator("#lg-section-error").filter({ hasText: /^Different here: .*size/i }).waitFor({ state: "visible" });
+  await stoppedAt(panel.page, sizeRefusal);
   expect([panel.plans.at(-1)!.sent.changes, panel.writes]).toEqual([{ "text.size": 999 }, []]);
   await panel.retained({ "text.size": 999 }, panel.page.locator("#lg-section-save"));
   await panel.edit({ "text.size": 28 });

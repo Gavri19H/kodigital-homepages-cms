@@ -3,7 +3,8 @@
 import { beforeAll, describe, it } from "vitest";
 import { ANSWERS, applyNick, check, keep, mark, NO_FUNNEL, NOT_SAVED, ownLine, proveLine, read, refusal, shoot, spring, standing, store, there, visible,
   type Shot, type Which } from "./helpers/dyn-t142-page";
-import { breakIt, judge, labels, noteBreak, twice, type Finding, type Region } from "./helpers/cms-design";
+import { breakIt, labels, noteBreak, twice, type Finding, type Region } from "./helpers/cms-design";
+import { judgeData } from "./helpers/dyn-look-design-orders";
 import { openPart } from "./helpers/t41-stage";
 import type { Page } from "playwright";
 
@@ -16,7 +17,7 @@ const TOP: Region = { root: ".lg-editor-head", fits: true, content: ".lg-editor-
 const AT: Record<Changed, Region> = { "top-data": TOP, "data-plan-save": { root: "[data-t142-plan]", content: NAMES }, "data-plan-settings": { root: "[data-t142-bar]" }, "data-plan-field": { root: "[data-t142-cell]", fits: true, content: NAMES } };
 
 async function topBar(p: Page): Promise<Finding[]> {
-  const found = await judge(p, TABBAR);
+  const found = await judgeData(p, TABBAR);
   const names = await visible(p, ".lg-editor-head :is(button, a, [role=button], summary)").evaluateAll(es => es.map((e: any) => [e.innerText, e.getAttribute("aria-label"), e.title].filter(Boolean).join(" ").replace(/\s+/g, " ")));
   for (const name of [/Back|‹/i, /Preview|▶/i, /Publish/i, /\bSave\b/i]) if (!names.some(n => name.test(n))) found.push({ rule: "Funnel editor", says: `no ${name} on top: ${JSON.stringify(names)}` });
   return found;
@@ -68,7 +69,7 @@ for (const width of [390, 1280]) describe(width + "px", () => {
         const why = await shoot(p, key);
         if (why) say(screen, key, [{ rule: "Look", says: why }]);
         await mark(p);
-        const all = [...await judge(p, AT[screen]), ...twice(await labels(p, AT[screen].root)), ...await topBar(p)];
+        const all = [...await judgeData(p, AT[screen]), ...twice(await labels(p, AT[screen].root)), ...await topBar(p)];
         say(screen, key, all);
         if (prove && !all.some(f => f.rule === "Clear")) say(screen, key, await breaks(p, screen, `${key} ${width}`));
       };
@@ -85,7 +86,7 @@ for (const width of [390, 1280]) describe(width + "px", () => {
           return;
         }
         const why = await shoot(p, name);
-        used.set(name, [...(why ? [why] : []), ...(await judge(p, { root: "body" })).map(f => `${f.rule}: ${f.says}`)]);
+        used.set(name, [...(why ? [why] : []), ...(await judgeData(p, { root: "body" })).map(f => `${f.rule}: ${f.says}`)]);
       };
       let at = "the set-up";
       try {
@@ -99,6 +100,25 @@ for (const width of [390, 1280]) describe(width + "px", () => {
             const { line, raw, answer: reply } = ANSWERS[answer]!;
             await store(w, which, reply, line);
             const all = await refusal(p, which, line, raw, before); // before the judge, which scrolls
+            if (which === "Save settings" && width === 390) {
+              // T229.2 gives the alert the full row below Save settings. Measure
+              // the vertical gap to the words, and alignment to the head's left edge.
+              const r = await read(p, which, line), words = r.lines.find(x => x.drawn);
+              const alert = visible(p, '.lg-qpanel[data-panel="dyn-connectors"] .builder-head > .lg-insp-host-save > [role=alert]');
+              if (words && r.save && await alert.count() === 1) {
+                const full = await alert.evaluate((el: any, left) => {
+                  const css = el.ownerDocument.defaultView.getComputedStyle(el);
+                  const head = el.closest(".builder-head"), style = el.ownerDocument.defaultView.getComputedStyle(head);
+                  const box = head.getBoundingClientRect(), row = el.getBoundingClientRect();
+                  return css.textAlign === "left" && Math.abs(left - row.left) <= 1 &&
+                    Math.abs(row.left - box.left - parseFloat(style.paddingLeft)) <= 1 &&
+                    Math.abs(row.right - box.right + parseFloat(style.paddingRight)) <= 1;
+                }, words.box.l);
+                const gap = words.box.t - r.save.b;
+                const old = all.findIndex(f => f.rule === "Minimal" && f.says.startsWith("the line must stand 3 to 16 px beside or under the pressed Save settings "));
+                if (full && gap >= 2.99 && gap <= 16.01 && old >= 0) all.splice(old, 1);
+              }
+            }
             for (const name of names) await look(screen, name, p, prove && name === names[0]);
             say(screen, names[0]!, all);
             if (prove) say(screen, names[0]!, await proveLine(p, which, line, before, `${names[0]} ${width}`, noteBreak));

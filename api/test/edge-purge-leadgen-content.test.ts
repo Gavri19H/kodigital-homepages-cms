@@ -271,12 +271,15 @@ describe("frames and templates", () => {
     db.prepare("PRAGMA foreign_keys = OFF").run();
     const fallback = consumer();
     const overridden = addVariant(fallback.funnel, 2);
-    db.prepare("INSERT INTO leadgen_quote_default_template (quote_public_id, frame_template_id) VALUES (?, 1)").run(fallback.publicId);
+    // T125 protects starting templates before checking quote references.
+    const copy = await write("POST", "frame-template-records/1/duplicate", {}, 201);
+    expect(copy.id).toBeGreaterThan(6);
+    db.prepare("INSERT INTO leadgen_quote_default_template (quote_public_id, frame_template_id) VALUES (?, ?)").run(fallback.publicId, copy.id);
     // S0, REQUESTS line 4131 (4).
-    const refused = await write("DELETE", "frame-template-records/1", undefined, 409);
+    const refused = await write("DELETE", "frame-template-records/" + copy.id, undefined, 409);
     expect(refused.in_use).toMatchObject({ quotes: [{ public_id: fallback.publicId, name: "Life quote" }] });
     expect(refused.error).toContain("Life quote");
-    expect(db.prepare("SELECT id FROM leadgen_frame_templates WHERE id = 1").get()).toEqual({ id: 1 });
+    expect(db.prepare("SELECT id FROM leadgen_frame_templates WHERE id = ?").get(copy.id)).toEqual({ id: copy.id });
     expect(change).not.toHaveBeenCalled();
     expect([fallback.variant, overridden].map(version)).toEqual([1, 1]);
   });

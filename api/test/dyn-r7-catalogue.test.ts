@@ -7,6 +7,7 @@ import type { Scenario } from "./helpers/catalogue-scenario";
 import { isDeepStrictEqual } from "node:util";
 import { it, expect, vi } from "vitest";
 import { bindings, controls, parts, sample, scalar, get, type Data } from "./helpers/catalogue-edits";
+import * as dom from "./helpers/mini-dom";
 import { widgets, panel } from "./helpers/catalogue-widgets";
 import { applyDynamicSectionRules, toPublicComponent, type PublicSectionConfig } from "../src/public/leadgen/config-dto";
 import { evaluateComponents } from "../src/public/leadgen/runtime/dependencies";
@@ -102,15 +103,22 @@ function checkDelivery(rows: Result[], excluded: string[], checked: ReadonlySet<
   });
   // 9545 + 39 (Big number's new look "Number and tiles") + 69 (the number question's look "Big number"): each look is tried with every setting of its part.
   // + 9: Loading steps' three new settings (words above or under the bar, the percent bold and dark, an exact bar height), each in its three looks.
+  // T308 turns three Height actions into stored, drawn settings. T133
+  // presents Reference ID as a read-only widget in Name.
+  for (const part of ["checkout", "get-app", "plan-cards"]) {
+    const id = "part-" + part + "/style/more-placement/height";
+    expect(byId.get(id)?.map(row => row.channel), id).toEqual([expect.stringMatching(/^(html|css|dom)$/)]);
+  }
+  expect(excluded).toContain("fn-board/name/reference-id");
   expect({ checked: checked.size, kept: byId.size, cases: rows.length, otherWidgets: excluded.length })
-    .toEqual({ checked: 2996, kept: 2996, cases: 9662, otherWidgets: 275 });
+    .toEqual({ checked: 2999, kept: 2999, cases: 9665, otherWidgets: 276 });
   if (!withBrowser) return;
   // T62: the old unit price stands only once the card company has named the regular one, so its switch needs the visitor's page.
   expect(runtime).toEqual(runtimeCases);
   expect({
     checked: checked.size, kept: byId.size, drawn, runtime: Object.keys(runtime).length,
     cases: rows.length, otherWidgets: excluded.length,
-  }).toEqual({ checked: 2996, kept: 2996, drawn: 2204, runtime: 550, cases: 9662, otherWidgets: 275 });
+  }).toEqual({ checked: 2999, kept: 2999, drawn: 2207, runtime: 550, cases: 9665, otherWidgets: 276 });
 }
 
 function output(before: ReturnType<typeof visitor>, after: ReturnType<typeof visitor>): Channel {
@@ -166,6 +174,21 @@ async function checkCatalogue(withBrowser: boolean) {
   const looksByKey = new Map<string, Array<{ path: string; value: unknown; option: string }>>();
   const defaults: Array<{ id: string; entry: string; key: string }> = [];
   const pairs: Array<{ id: string; key: string; before: Data; after: Data; destination: string; expected: unknown }> = [];
+  // T335.3 dispatches height picks from widget slots. T317 removes
+  // inherited dots on repopulation. Supply those DOM methods for this sweep.
+  const makeDocument = dom.miniDocument;
+  const widgetDocument = vi.spyOn(dom, "miniDocument").mockImplementation(html => {
+    const doc = makeDocument(html);
+    for (const slot of doc.querySelectorAll("[data-insp-widget-slot]")) {
+      Object.assign(slot, { dispatchEvent: (event: Event) => !slot.fire(event.type).defaultPrevented });
+    }
+    const create = doc.createElement;
+    doc.createElement = tag => {
+      const node = create(tag);
+      return Object.assign(node, { remove: () => { node.parentNode?.removeChild(node); } });
+    };
+    return doc;
+  });
   let ui: ReturnType<typeof panel> | undefined, previous = "";
   try {
     for (const c of controls) {
@@ -232,7 +255,15 @@ async function checkCatalogue(withBrowser: boolean) {
           const { destination, expected, record } = edit;
           if (isDeepStrictEqual(get(node, destination), expected)) throw Error("Unchanged " + destination);
           const saved = await db.save(owner, record, destination);
-          if (!isDeepStrictEqual(get(saved, destination), expected)) throw Error("Reload lost " + destination);
+          if (c.id === "theme-frame/redirect/btns-19") {
+            // F1 (758dec9dbe): the earlier Redirect corners edit belongs to
+            // the funnel look. GET projects it over the exact frame payload.
+            const raw = db.db.prepare("SELECT frame_config_json, theme_json FROM leadgen_funnels WHERE public_id = ?")
+              .get(db.quote.funnels[0].public_id) as { frame_config_json: string; theme_json: string };
+            expect(JSON.parse(raw.frame_config_json).redirect).toEqual(expected);
+            expect(JSON.parse(raw.theme_json).looks.info_card["box.corner_preset"]).toBe("square");
+            expect(saved.redirect).toEqual({ ...record.redirect, corners: "square" });
+          } else if (!isDeepStrictEqual(get(saved, destination), expected)) throw Error("Reload lost " + destination);
           const original = visitor(owner, structuredClone(node), destination), edited = visitor(owner, saved, destination);
           if (owner === "part") {
             const intent = visitor(owner, record);
@@ -315,7 +346,7 @@ async function checkCatalogue(withBrowser: boolean) {
         } catch (error) { errors.push([id, key, option, (error as Error).message].join(" ")); }
       }
     }
-  } finally { network.mockRestore(); db.close(); await browser?.close(); }
+  } finally { widgetDocument.mockRestore(); network.mockRestore(); db.close(); await browser?.close(); }
   if (browser && process.env.R7_OUTCOMES) writeFileSync(process.env.R7_OUTCOMES, JSON.stringify(outcomes, null, 2));
   expect(blocked).toEqual([]);
   expect(errors).toEqual([]);

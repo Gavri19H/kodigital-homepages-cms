@@ -235,7 +235,8 @@ describeDb("Quotes editor — Templates tab (contract §8.3, P4 rebuild)", () =>
   });
 
   it("Progress box I renders the type picker (5 real styles, no visible 'hidden' thumbnail) + all six §8.3 controls", async () => {
-    const { html } = await editorHtml();
+    // 0f2ff250e8 mounted the inspector in the builder. The radio panel belongs to v1.
+    const { html } = await editorHtml("?inspector=1");
     const panel = templatesPanelSlice(html);
     expect(panel).toContain('data-tplbox-panel="progress"');
     // 5 real styles as data-frame-key="progress.style" radios

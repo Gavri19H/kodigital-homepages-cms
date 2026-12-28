@@ -22,6 +22,12 @@ async function unsetMargin(withLook: boolean) {
     version: 1, template: "centered", section_slot: { card: "bare", max_width_px: 430 },
     background: { role: "surface_wash", style: "flat" },
   };
+  // T81 moves a newly picked Flat into the funnel looks. For the legacy
+  // byte comparison start with Flat already stored, so the same PUT keeps it.
+  if (!withLook) {
+    db.prepare("UPDATE leadgen_funnels SET frame_config_json = ? WHERE public_id = ?")
+      .run(JSON.stringify({ version: 1, template: "centered", background: frame.background }), FUNNEL);
+  }
   const saved = await call(db, "PUT", funnel + "/frame", { frame_config_json: frame });
   expect(saved.status, JSON.stringify(saved.json)).toBe(200);
   const looks = { headline: { "text.weight": 500 } };
@@ -32,7 +38,8 @@ async function unsetMargin(withLook: boolean) {
   const stored = await call(db, "GET", funnel + "/frame");
   expect(stored.json.frame_config).toMatchObject(frame);
   expect(stored.json.frame_config).not.toHaveProperty("mobile.side_margin_px");
-  expect((await call(db, "GET", funnel + "/theme?looks=1")).json.looks).toEqual(withLook ? looks : {});
+  expect((await call(db, "GET", funnel + "/theme?looks=1")).json.looks).toEqual(withLook
+    ? { ...looks, frame_background: { "place.variant": "flat" } } : {});
 
   addSite(db, "visitor", "Example", "finance");
   db.prepare("INSERT INTO domains (site_id, hostname, status) VALUES ('visitor', 'visitor.example', 'active')").run();

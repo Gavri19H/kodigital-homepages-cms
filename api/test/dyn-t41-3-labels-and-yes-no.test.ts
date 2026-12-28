@@ -5,10 +5,19 @@
 import { afterAll, beforeAll, describe, it } from "vitest";
 import { png } from "./helpers/media-browser";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
-import { THEME, WIDTHS, canvas, chosen, closePreview, editor, eyes, files, go_on, openPart, openStage, option, preview, run, save, stored, tab, tapNext, text, visitor, type Case, type Frame, type Obj, type Page, type Stage, type Tab } from "./helpers/t41-stage";
+import { option } from "./helpers/t41-controls";
+import { THEME, WIDTHS, canvas, chosen, closePreview, editor, eyes, files, go_on, openPart, openStage, preview, run, save, stored, tab, tapNext, text, visitor, type Case, type Frame, type Obj, type Page, type Stage, type Tab } from "./helpers/t41-stage";
 
 const T = 170_000, PIC = "part-picture-answers/style", YN = "part-yes-no";
 let s: Stage;
+
+// T115: Look stands as a list. A list can't pick its own entry twice, so pressing the chosen Look again is its entry 'Plain tile'.
+const lookList = (p: Tab, id: string) => eyes(p, `[data-insp-control="${id}"] select`);
+const lookNow = async (p: Tab, id: string) => { await chosen(p, id); return await lookList(p, id).count() ? lookList(p, id).evaluate((e: any) => e.selectedOptions[0].label as string) : chosen(p, id); };
+async function lookAgain(p: Tab, id: string, name: string) {
+  if (!await lookList(p, id).count()) return option(p, id, name);
+  await lookList(p, id).selectOption({ label: "Plain tile" }); await p.waitForTimeout(200);
+}
 
 interface Card { words: number[]; pic: number[]; card: number[]; pill: number[] | null }
 const cards = () => {
@@ -55,7 +64,7 @@ describe.skipIf(!hasSqlite)("T41.3", () => {
         props: { dyn: { answer_order: { order: "as_listed" }, ...(tile === "none" ? {} : { answer_media: { tile_size: "fill_row" } }), answer_motion: { picked: "zoom_the_photo", wrong: "shake" }, motion: { enter: "fade_up" }, answer_style: { look: "photo_band" } } }, // as the Add list makes it
         choices: [["One", "square-one.png"], ["Two", "square-two.png"]].map(([l, m]) => ({ label: l, value: l, analytics_id: `p_${l}`, imageMediaId: m, image_alt: l })) }], { button_style: { fill: "fill", layout: "grid" } }); // Label style is stored in the saved theme
       const ed = await editor(s, width); c.look(ed); await openPart(ed, f.sec, f.id, "q_p"); await tab(ed, "Style");
-      const look = await chosen(ed, `${PIC}/look`); if (look) { await option(ed, `${PIC}/look`, look); c.note(`Look ${look} pressed again, now '${await chosen(ed, `${PIC}/look`)}'`); }
+      const look = await lookNow(ed, `${PIC}/look`); if (look && look !== "Plain tile") { await lookAgain(ed, `${PIC}/look`, look); c.note(`Look ${look} pressed again, now '${await lookNow(ed, `${PIC}/look`)}'`); }
       await option(ed, `${PIC}/answers-per-row`, "2"); await option(ed, `${PIC}/label-style`, style); await save(ed); c.note(`stored ${JSON.stringify(stored(s, f.sec).components[1])}`.replace(/"choices".*?\],/, ""));
       const centred = (at: string, l: Card[]) => l.forEach((k, i) => { const w = `${at}, ${["One", "Two"][i]}`;
         c.ok(`${w}: words under the picture`, k.words[2]! >= k.pic[3]! - 2, k); c.ok(`${w}: centred`, Math.abs(mid(k.words) - mid(k.pic)) <= 2 && Math.abs(mid(k.words) - mid(k.card)) <= 2, k); c.ok(`${w}: a ${style}`, !!k.pill, k);

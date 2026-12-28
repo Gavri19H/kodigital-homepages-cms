@@ -97,7 +97,7 @@ function mount(s = current, source: { query?: string; attribute?: string; contex
     sectionPublicId: s.public_id, quoteId: source.context ?? null, live: false,
   }));
   const data = JSON.stringify(view).replace(/</g, "\\u003c");
-  const document = miniDocument('<html><body><div id="lg-section-editor"></div><script type="application/json" id="lg-section-data">'
+  const document = miniDocument('<html><body><div data-studio-maps-banner data-maps-key-configured="false" hidden role="status"></div><div data-studio-maps-job-risk-banner hidden role="status"></div><div id="lg-section-editor"></div><script type="application/json" id="lg-section-data">'
     + data + "</script></body></html>");
   const get = (selector: string) => document.querySelector(selector)!;
   const editor = get("#lg-section-editor");

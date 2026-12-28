@@ -142,9 +142,11 @@ describe.skipIf(!hasSqlite)("L10-15 Section library Used filter", () => {
     expect(Object.fromEntries(new URLSearchParams(next))).toEqual({ ...filters, used: "none", page: "2" });
     const second = miniDocument(await page(db, library + next));
     expect(rowIds(second)).toEqual(matching.slice(25));
-    expect(second.getElementById("lg-section-used-label")!.textContent).toBe("Used");
-    const chips = second.querySelectorAll(".lg-section-used a");
-    expect(chips.map(chip => chip.textContent)).toEqual(["Anywhere", "In a live funnel", "Not used"]);
+    // T233: the common Used filter's summary names the selection after paging.
+    const used = second.querySelector('.lg-section-used [data-filter="used"]')!;
+    expect(used.querySelector("summary")!.getAttribute("aria-label")).toBe("Used · Not used");
+    const chips = used.querySelectorAll("a");
+    expect(chips.map(chip => chip.textContent)).toEqual(["Any usage", "In live funnels", "Not used"]);
     expect(chips.map(chip => chip.getAttribute("aria-current"))).toEqual([null, null, "true"]);
     const links = chips.map(chip => chip.getAttribute("href")!);
     expect(links.map(href => Object.fromEntries(new URLSearchParams(href)))).toEqual([
@@ -152,10 +154,10 @@ describe.skipIf(!hasSqlite)("L10-15 Section library Used filter", () => {
     ]);
     const anywhere = miniDocument(await page(db, library + links[0]));
     expect(rowIds(anywhere)[0]).toBe(referenced.id);
-    expect(anywhere.querySelector('.lg-section-used [aria-current="true"]')!.textContent).toBe("Anywhere");
+    expect(anywhere.querySelector('.lg-section-used [aria-current="true"]')!.textContent).toBe("Any usage");
     const live = miniDocument(await page(db, library + links[1]));
     expect(rowIds(live)).toEqual([]);
-    expect(live.querySelector('.lg-section-used [aria-current="true"]')!.textContent).toBe("In a live funnel");
+    expect(live.querySelector('.lg-section-used [aria-current="true"]')!.textContent).toBe("In live funnels");
   });
 
   it("returns a field validation error for every unsupported choice", async () => {

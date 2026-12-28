@@ -1,5 +1,6 @@
 // T117.1 Five tabs and the row below: seven rows at 390 and 1280, expected values from the page of the task only.
 import { afterEach, describe, expect, it } from "vitest";
+import { fromMenu } from "./helpers/quote-tabs";
 import { FIRST, FIVE, PLACES, ROWS, SECOND, all, byEdit, field, openChecks, panel, pick, press, region, say, settle, startWorld, top, type World } from "./helpers/dyn-t117-editor";
 import type { Page } from "playwright";
 
@@ -64,12 +65,14 @@ for (const width of [390, 1280]) describe(`T117.1 at ${width}`, () => {
     expect(wrong, JSON.stringify(wrong)).toEqual([]);
   });
 
-  for (const [what, tab, label, src] of [["theme", "Look", "Themes", "theme|^Default$"], ["template", "Look", "Templates", "template|^Centered card$"], ["A/B", "Launch", "A/B", "A/B"]] as const)
+  for (const [what, tab, label, src] of [["theme", "Look", "Themes", "theme"], ["template", "Look", "Templates", "template"], ["A/B", "Launch", "A/B", "ab"]] as const)
     it(`T117.1 row 4 and row 5 ${width} the second funnel's ${what} label opens ${label} for that funnel, also after a reload`, T, async () => {
       w = await startWorld(width, { second: true }); await byEdit(w);
-      const hit = await w.page.evaluate(`T117.ofFunnel("${SECOND}", "${FIRST}", "${src}")`);
-      expect(hit, "the label stands at the second funnel").toBe("ok");
-      await w.page.locator("[data-t117-press]").click(); await settle(w.page);
+      // T133 puts these shortcuts in Funnel options on the named column.
+      const column = w.page.locator("[data-funnel-col]").filter({ has: w.page.locator("[data-funnel-name]").filter({ hasText: SECOND }) });
+      const id = await column.getAttribute("data-funnel-public-id");
+      expect(id, "the second funnel has its own options").toBeTruthy();
+      await fromMenu(w.page, id!, src); await settle(w.page);
       say(`row 4 ${width} ${what}`, [await w.page.evaluate("T117.chosen()"), (await all(w.page)).slice(0, 700)]);
       for (const when of ["row 4", "row 5, reloaded"]) {
         await stands(w.page, tab, label, when);

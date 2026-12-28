@@ -32,7 +32,7 @@ function timeoutText(c: Case) {
     case "section and frame": return "Section saved. Other changes not confirmed. Try again.";
     case "theme": case "settings": return "Could not save: " + SAVE_TIMEOUT;
     case "styling": return SAVE_TIMEOUT;
-    case "board and layout": return "Unsaved changes in " + (c.write === 2 ? "" : "Name, ") + "Templates layout. " + SAVE_TIMEOUT;
+    case "board and layout": return "Unsaved changes in " + (c.write === 2 ? "" : "Name, ") + "Templates layout. Save not confirmed. Try again."; // T118
   }
 }
 const noAnswer = /(?:not confirmed|server.*(?:answer|respond|reply|took too long|timed? out)|(?:answer|response|reply|hear[d]? back|timed? out).*server|no (?:answer|reply|response))/i;
@@ -479,7 +479,9 @@ async function exercise(p: Page, c: Case, slowReply: boolean, name: string) {
     expect(run.retry).toEqual(expected);
     if (c.editor === "section" || c.editor === "section and frame" || c.editor === "new section") {
       expect(run.attempts).toHaveLength(2);
-      expect(run.attempts[1]).toEqual(run.attempts[0]);
+      // T147 requests the opening view only when replaying the section PATCH.
+      const first = run.attempts[0]!;
+      expect(run.attempts[1]).toEqual(c.editor === "section" ? { ...first, url: first.url + "?look_view=1" } : first);
     }
     if (c.stored) await ui.draft();
     if (c.editor === "new section") expect(new URL(p.url()).pathname).toBe(base + "/sections/" + JSON.parse(run.attempts[0]!.body!).public_id + "/edit");

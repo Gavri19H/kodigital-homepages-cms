@@ -57,10 +57,18 @@ it.each(entries)("%s binds its catalogue rows once, in their drawn tabs, except 
 
   const doc = miniDocument(renderInspectorV2({ quoteId: 17, live: true, sectionPublicId: null }, { entries: [entryId] }));
   const rendered = doc.querySelectorAll("[data-insp-control]");
-  expect(rendered.map(el => el.getAttribute("data-insp-control"))).toEqual(rows.map(c => c.id));
+  // 4cee1a05b renders these five bindings inside each Sites row.
+  const local = ["sites/address", "sites/visitors-open", "per-site/analytics-id-for-this-funnel-on-this-site",
+    "per-site/branding-read-from-the-site", "per-site/btns-5"].map(path => "fn-publish/" + path);
+  if (entryId === "fn-publish") {
+    expect(rows.filter(c => local.includes(c.id)).map(c => c.id)).toEqual(local);
+    expect(doc.querySelector('[data-insp-tab="Per site"]')).toBeNull();
+  }
+  const standalone = rows.filter(c => !local.includes(c.id));
+  expect(rendered.map(el => el.getAttribute("data-insp-control"))).toEqual(standalone.map(c => c.id));
   rendered.forEach((el, i) => {
-    expect(el.closest("[data-insp-tab]")?.getAttribute("data-insp-tab")).toBe(rows[i]!.tab);
-    expect(el.hasAttribute("data-insp-pending")).toBe(pending.includes(rows[i]!.id));
+    expect(el.closest("[data-insp-tab]")?.getAttribute("data-insp-tab")).toBe(standalone[i]!.tab);
+    expect(el.hasAttribute("data-insp-pending")).toBe(pending.includes(standalone[i]!.id));
   });
 });
 

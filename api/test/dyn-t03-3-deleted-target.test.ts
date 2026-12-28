@@ -6,7 +6,16 @@ import type { Page } from "playwright";
 import { afterAll, beforeAll, describe, it } from "vitest";
 import { API, EDITOR, openKit, type Obj } from "./helpers/t02-nothing-lost";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
-import { click, run, typeOver, until, visit, type Case } from "./helpers/dyn-t03-rows";
+import { click as pressControl, run, typeOver, until, visit, type Case } from "./helpers/dyn-t03-rows";
+
+// T115 groups the current controls. Keep the failed selector in the first
+// line because the shared row reporter prints only that line.
+async function click(p: Page, selector: string) {
+  try { await pressControl(p, selector); }
+  catch (error) {
+    throw new Error(selector + " " + String(error).replace(/\s+/g, " ").slice(0, 650));
+  }
+}
 
 let kit: Awaited<ReturnType<typeof openKit>>;
 const T = 120_000, GONE = /no longer exist|does ?n.t exist|does not exist|deleted|missing|\bgone\b|not found/i;
@@ -84,8 +93,9 @@ const CHOOSE: Record<string, (p: Page, at: Place) => Promise<void>> = {
     await until(p, s, async () => { await part(p, /Choice/); if (!await s.isVisible()) await p.locator("[data-insp-entry=part-choice] summary").filter({ hasText: /^After$/, visible: true }).first().click({ timeout: 2000 }); });
     await pick(p, s, at.spare);
   },
+  // c33d75caf shortened the fold to Action settings.
   async button(p, at) { const s = p.locator("#l4-popup").filter({ visible: true }).first(); await until(p, s, async () => {
-    await part(p, /Button/); if (!await s.isVisible()) await p.locator("[data-insp-entry=part-button] summary").filter({ hasText: /^Settings for the chosen action$/, visible: true }).first().click({ timeout: 2000 }); });
+    await part(p, /Button/); if (!await s.isVisible()) await p.locator("[data-insp-entry=part-button] summary").filter({ hasText: /^Action settings$/, visible: true }).first().click({ timeout: 2000 }); });
     await pick(p, s, at.three); },
   async link(p, at) {
     const s = p.locator("[data-insp-entry=part-text] select[data-l2=link-popup]");

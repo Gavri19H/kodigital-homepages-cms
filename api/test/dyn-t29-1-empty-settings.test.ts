@@ -70,7 +70,8 @@ describe.skipIf(!hasSqlite || !hasBrowser)("T29.1 payment settings left empty", 
     await page.field("Period unit", 1).selectOption({ label: "Weeks" });
     await page.type("Billing period", 1, "4");
     await page.type("Provider price or product ID", 1, "price_fixtureextra");
-    expect(await page.field("Add-on route", 1).evaluate(one => (one as unknown as { selectedOptions: { text: string }[] }).selectedOptions[0]!.text)).toBe("None");
+    // T283 displays the route as a choice bar beside the hidden select.
+    expect(await page.field("Add-on route", 1).locator('button[aria-pressed="true"]:visible').allInnerTexts()).toEqual(["None"]);
     return page;
   }
 

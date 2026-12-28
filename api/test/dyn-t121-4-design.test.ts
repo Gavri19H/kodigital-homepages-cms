@@ -2,7 +2,7 @@
 // that can be measured and beside it its break. Side panel has nothing to say here (the page), Clear is the reviewer's.
 import { writeFileSync } from "node:fs";
 import { afterAll, describe, expect, it } from "vitest";
-import { breakIt, judge, noteBreak, picture, twice, type Region } from "./helpers/cms-design";
+import { breakIt, noteBreak, picture, twice, type Region } from "./helpers/cms-design";
 import { B, F12, NAMES, startWorld, type Options, type World } from "./helpers/dyn-t121-world";
 import { FOURTEEN, SIZES, STEPS, choose, CHOICES, colour, drawn, fill, filter, find, fold, funnel, j, js, openAccent, openBox, openThemes, press, quiet, says, section, setFilter, shows, toStart, typeExact, until, type Fold, type Where } from "./helpers/dyn-t121-themes";
 import type { Page } from "playwright";
@@ -11,6 +11,8 @@ const RULES = ["Layout", "Funnel editor", "One place", "Words", "Controls", "Loo
 type Rule = (typeof RULES)[number];
 type Part = "lib" | "col" | "menu";
 interface Screen { name: string; world?: Options; second?: boolean; parts: Part[]; /** The settings as they open: they must fit. */ opens?: true; names?: Where; do?: (page: Page, w: World) => Promise<unknown>; /** What this state must show. */ also?: (page: Page) => Promise<string[]>; /** The fault that `also` must find. */ spoil?: (page: Page) => Promise<unknown>; /** The fault of a state of saving, there before the same steps are done again in a world of its own. */ fault?: [string, (page: Page) => Promise<unknown>] }
+import { judgeThemes } from "./helpers/dyn-look-design-orders";
+const judge = judgeThemes(); // 18ae8ce04, shared T154/T210 chooser rule
 const LINKED: Options = { theme: F12 }, PADDING = SIZES.find(s => s.key === "card_defaults.padding_px")!;
 const folded = (name: string, key: Fold): Screen => ({ name, world: LINKED, parts: ["col"], names: key, do: async page => { await fold(page, key); await js(page, `(document.querySelector('[data-t121-head="${key}"]') || T121.grouped("${key}")).scrollIntoView({ block: "center" })`); } });
 const inSight = (kind: "activit" | "vertical", want: string) => async (page: Page) => { const f = await filter(page, kind); return f?.value.includes(want) ? [] : [`the filter reads ${j(f?.value)} instead of ${want}`]; };

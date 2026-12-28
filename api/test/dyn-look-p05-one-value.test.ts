@@ -114,7 +114,10 @@ describe.skipIf(!hasSqlite)("U26: one value, one control", () => {
     const original = (id: string) => style.locator(`[data-insp-control="${id}"]`);
     const legacy = original(pair.exact.id);
     const map = MAP_ROWS.find(r => r.control === pair.exact.id)!;
-    const role = entry === "part-car" ? "" : map.role;
+    // T304.1 combines the Text's size steps and px in its current kind's list.
+    const textSize = pair.exact.id === "part-text/style/exact-size";
+    const role = textSize ? await style.locator("select[data-here-role]:enabled").inputValue()
+      : entry === "part-car" ? "" : map.role;
     if (role) await chooseElement(style, role);
 
     // A combined height row edits both keys. Choice still has a separate minimum.
@@ -124,24 +127,31 @@ describe.skipIf(!hasSqlite)("U26: one value, one control", () => {
     // Unmapped steps keep their original buttons beside the look input.
     const steps = pair.chips.id === "part-choice/style/answer-height"
       ? original(entry + "/style/more-style/height") : original(pair.chips.id);
-    const groups = role ? preset.or(steps) : steps;
+    const groups = textSize ? owner.and(style.locator("[data-one-control]")) : role ? preset.or(steps) : steps;
     await openParents(groups);
     await openParents(legacy);
     if (role) await openParents(owner);
     const chips = groups.filter({ visible: true });
     const input = owner.locator("[data-look-input]");
     const oldBox = legacy.locator('input[type="number"]');
-    const field = (role ? input.locator('input[type="number"]').or(oldBox) : oldBox).filter({ visible: true });
+    const field = textSize ? input.locator('input[type="number"]') : (role ? input.locator('input[type="number"]').or(oldBox) : oldBox).filter({ visible: true });
     // Choosing a unit exposes the empty height box without setting a height.
     const units = input.locator('select[aria-label="Unit"]');
     if (role && await input.isVisible() && await units.count() && !await input.locator('input[type="number"]').count()) {
       await studioControl(input).pick("px");
     }
-    return { chips, field, legacy, role, key: role ? await owner.getAttribute("data-look-key") : null };
+    return { chips, field, textSize, legacy, role, key: role ? await owner.getAttribute("data-look-key") : null };
   };
   type Panel = Awaited<ReturnType<typeof show>>;
-  const read = async (entry: string, { chips, field }: Panel): Promise<Step> => {
+  const read = async (entry: string, { chips, field, textSize }: Panel): Promise<Step> => {
     expect(await chips.count(), "one set of choices").toBe(1);
+    if (textSize) {
+      const choices = await studioControl(chips).selected();
+      expect(choices).toHaveLength(1);
+      const pixels = choices[0] === "px";
+      expect(await field.isVisible()).toBe(pixels);
+      return { picked: pixels ? [] : choices, field: await field.inputValue(), stored: editor.part(entry) };
+    }
     expect(await field.count(), "one visible exact box").toBe(1);
     const picked = (await chips.locator('button[aria-pressed="true"]').allTextContents()).map(s => s.trim());
     const list = chips.locator("select[data-insp-list]:visible");
@@ -155,7 +165,8 @@ describe.skipIf(!hasSqlite)("U26: one value, one control", () => {
     await studioControl(chips).pick(chip);
     await editor.save();
   };
-  const type = async ({ field }: Panel, value: number) => {
+  const type = async ({ field, chips, textSize }: Panel, value: number) => {
+    if (textSize && !await field.isVisible()) await studioControl(chips.locator('select[aria-label="Size"]')).select("unit:px");
     await studioControl(field).fill(String(value));
     await editor.save();
   };
@@ -240,8 +251,13 @@ describe.skipIf(!hasSqlite)("U26: one value, one control", () => {
       try {
         const panel = await show(pair);
         const opened = await read(entry, panel);
-        expect(await panel.legacy.getAttribute("data-part-shortcut")).toBe("original");
-        expect(await panel.legacy.locator('input[type="number"]').isVisible()).toBe(true);
+        if (panel.textSize) {
+          expect(await panel.legacy.isVisible()).toBe(false);
+          expect(await studioControl(panel.chips).selected()).toEqual(["px"]);
+        } else {
+          expect(await panel.legacy.getAttribute("data-part-shortcut")).toBe("original");
+          expect(await panel.legacy.locator('input[type="number"]').isVisible()).toBe(true);
+        }
         expect(opened.field).toBe(String(typed));
         const chip = pair.chips.options!.map(o => o.label).filter(l => !opened.picked.includes(l)).at(-1)!;
         await pick(panel, chip);

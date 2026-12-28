@@ -1,5 +1,5 @@
 // REQUESTS 2950, 2953, 2954 (2), in the real editor:
-//   1. an answer deleted on the canvas (✕, Delete key, "Delete choice") takes its emoji setting along; one Undo brings all back;
+//   1. deleting a canvas answer takes its emoji along. One Undo (notice or history) brings both back.
 //   2. a leftover that is already stored: Fix in Checks opens the setting itself, Remove there clears it, and Save goes through;
 //   4. (row 2986) a new name under "Save the answer as" of a question with two answers: the open editor's partner rows follow
 //      at once, with a true sentence, through Save and back with Undo;
@@ -31,21 +31,23 @@ describe.skipIf(!hasSqlite)("what a deleted answer or a refused option leaves be
   };
   const press = (selector: string) => editor.page.locator(selector).first().evaluate(el => (el as unknown as { click(): void }).click());
 
-  for (const entry of ["part-choice", "part-multi-select"]) for (const route of ["✕", "Delete key", "Delete choice"]) {
+  for (const entry of ["part-choice", "part-multi-select"]) for (const route of ["Toolbar Delete, notice Undo", "Delete key", "Delete choice"]) {
     it(`${entry}: ${route} takes the emoji along, and one Undo brings both back`, async () => {
       put(entry, ["calm", "mood_swings", "tired"]);
       await editor.open(entry, 1280);
       const frame = editor.page.frameLocator("#lg-studio-canvas-frame");
-      if (route === "✕") await frame.locator('[data-choice-x="mood_swings"]').first().evaluate(el => (el as unknown as { click(): void }).click());
-      else {
-        await frame.locator('[data-lg-choice="mood_swings"]').first().click();
-        if (route === "Delete key") {
-          await frame.locator('[data-lg-choice="mood_swings"]').first().click();
-          await editor.page.keyboard.press("Delete");
-        } else await press('[data-choice-act="delete"]');
-      }
+      const answer = frame.locator('[data-lg-choice="mood_swings"]').first();
+      await answer.click();
+      // T118 moved the card's ✕ to the selected answer's toolbar.
+      if (route === "Toolbar Delete, notice Undo") {
+        await editor.page.locator('[data-toolbar-cluster="choice"] [data-choice-act="delete"]').click();
+      } else if (route === "Delete key") {
+        await answer.click();
+        await editor.page.keyboard.press("Delete");
+      } else await press('[data-choice-act="delete"]');
       await expect.poll(draft).toEqual({ answers: ["calm", "tired"], pictures: ["calm", "tired"] });
-      await press('[data-studio-act="undo"]');
+      if (route === "Toolbar Delete, notice Undo") await press('[data-studio-undo-toast] button');
+      else await press('[data-studio-act="undo"]');
       await expect.poll(draft).toEqual({ answers: ["calm", "mood_swings", "tired"], pictures: ["calm", "mood_swings", "tired"] });
     }, 60_000);
   }

@@ -1,8 +1,8 @@
 // T06.1: a change typed while a save runs isn't lost (contract, section 27 rule 10; X97 (13)).
 // Four places save: the section editor, the theme editor, the funnel page's own Save (its name and its layout go two ways, so
 // two rows) and the custom styling box. Every place gets the same demands, in a real browser, with the mouse and the keyboard:
-// the server takes a save at once, its ANSWER is held back: until the test has typed or tried to leave, 5 seconds at most.
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+// the server takes a save at once, its ANSWER is held back: until the test releases it after typing or trying to leave.
+import { afterAll, onTestFinished, beforeAll, describe, expect, it } from "vitest";
 import { chromium, type Browser, type BrowserContext, type Locator, type Page } from "playwright";
 import admin from "../src/admin/router";
 import { FUNNEL, SEC, seed } from "./helpers/dyn-look-s6-apply";
@@ -26,7 +26,13 @@ const quiet = async () => {
   for (let calm = 0, t = 0; calm < REST && t < 20_000; t += 50) { await sleep(50); calm = saves.every(s => s.answered) ? calm + 50 : 0; }
 };
 /** Every answer waits for `go`, 5 seconds at most. */
-const holdAll = () => { let go = () => {}; const gate = new Promise<void>(done => { go = done; }); hold = () => Promise.race([gate, sleep(SLOW)]); return () => { hold = null; go(); }; };
+function holdAll() {
+  let release!: () => void;
+  const gate = new Promise<void>(done => { release = done; });
+  hold = () => gate;
+  onTestFinished(() => release());
+  return () => { hold = null; release(); };
+}
 
 beforeAll(async () => {
   if (!hasSqlite) return;
@@ -280,12 +286,17 @@ async function otherFunnel(name: string, demand: string) {
   p.on("dialog", d => { d.accept().catch(() => {}); });
   const pick = p.locator("#lg-tpl-target-select");
   await pick.selectOption(OTHER);
+  const question = p.getByRole("dialog", { name: "Leave without saving?", exact: true });
+  await question.waitFor();
+  const told = await question.getByText("Your changes here are not saved.", { exact: true }).filter({ visible: true }).count();
+  await question.getByRole("button", { name: "Stay", exact: true }).click();
+  await question.waitFor({ state: "hidden" });
   const during = ran(), picked = await pick.inputValue() === OTHER;
   go();
   await quiet();
   const sent = saves.length, said = await says(p);
-  // Since T125 the list keeps its funnel while something typed is unsaved, and says so; what was typed stays in its field.
-  const kept = await read(p, place.a), told = await p.getByText("Save first, then pick another funnel.", { exact: true }).locator("visible=true").count();
+  // T325.2 keeps the first funnel and the later edit on Stay.
+  const kept = await read(p, place.a);
   await reload(p, place);
   await backLabel.show(p);
   await pick.selectOption(FUNNEL);

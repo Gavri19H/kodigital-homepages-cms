@@ -7,7 +7,8 @@ import { click, run, typeOver } from "./helpers/dyn-t03-rows";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 import { inWorld, look, notTheirs, notWhole, settle, T, WIDTHS, type Here, type Width } from "./helpers/dyn-t253";
 import { pressAt, READ, reloadStay } from "./helpers/dyn-t267";
-import { AT_TOP, boxes, cityBox, KEY, lastOf, newer, openReply, questions, reloadAccept, SENTENCE, sentences, sentenceSays, top, typed, wait, wire, type Wire } from "./helpers/dyn-t271";
+import { sentences, sentenceSays } from "./helpers/s0-t271-sentence";
+import { AT_TOP, boxes, cityBox, KEY, lastOf, newer, openReply, questions, reloadAccept, SENTENCE, top, typed, wait, wire, type Wire } from "./helpers/dyn-t271";
 import { fresh, old, PLANT, read, readTop, REMEMBER, RULES, toMiddle, UNDO } from "./helpers/dyn-t271-design";
 
 process.env.DESIGN_PICS ??= process.env.HAND_PICTURES;

@@ -62,12 +62,18 @@ describe.skipIf(!hasBrowser).each(WIDTHS)("T74.1 Save each one-tap add-on, at %i
 
     it("row 5: the lists come two seconds late, the part is opened before: Auction · Spare on arrival", async () => {
       shop.slow.path = /\/checkout-sources$/; shop.slow.ms = 2000; shop.slow.answered = [];
+      // Start the two-second delay only after the part is open, even on slow workers.
+      let release!: () => void;
+      const gate = new Promise<void>(resolve => { release = resolve; });
+      const hold = async (route: import("playwright").Route) => { await gate; await route.fallback(); };
+      await op.page.route(shop.slow.path, hold);
       try {
         await op.page.goto("about:blank");
         await op.page.goto(op.path(screens[name]!.ref, quote.ref), { waitUntil: "domcontentloaded" });
         await op.layer(/Add-on offer/);
         const opened = Date.now();
         expect(shop.slow.answered, "SET-UP: opened before the lists came").toEqual([]);
+        release();
         await expect.poll(() => shop.slow.answered.length, { timeout: 8000 }).toBeGreaterThan(0);
         expect(shop.slow.answered[0]!).toBeGreaterThan(opened);
         await wait(500);
@@ -76,7 +82,11 @@ describe.skipIf(!hasBrowser).each(WIDTHS)("T74.1 Save each one-tap add-on, at %i
         await op.settle();
         expect([await picked(), source()]).toEqual(["Auction · Spare", { auction: spare }]);
         if (name === "41") await picture(op.page, "1-add-on-spare-after-delay");
-      } finally { shop.slow.path = undefined; }
+      } finally {
+        release();
+        await op.page.unroute(/\/checkout-sources$/, hold);
+        shop.slow.path = undefined;
+      }
     }, 60_000);
   });
   it("set-up: no write was refused", () => { expect(shop.writes.filter(one => one.status >= 400)).toEqual([]); });

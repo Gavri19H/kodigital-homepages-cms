@@ -3,6 +3,7 @@
 //     12 words, with no funnel's name; the hint uses #8A93A3 on white, other text meets 4.5:1 and nothing in it covers anything. Every Style tab, two widths.
 //   - The press writes the funnel the person picked, or the one the screen was opened from; never a funnel that does not
 //     use the screen, even when the address names it. "Writes" is read from the database, wherever the press stores a look.
+import { answerStudioQuestion } from "./helpers/s0-studio-question";
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import "../src/admin/leadgen/inspector/binder";
@@ -60,6 +61,9 @@ function faults(box: Box, names: string[]): string[] {
   return [...out, ...box.covers, ...box.outside];
 }
 
+// The catalogue count needs neither the editor nor its browser fixture.
+it("every Style tab with a whole-funnel look is tried", () => expect(new Set(ENTRIES).size).toBe(59));
+
 describe.skipIf(!hasSqlite)("U25: the Whole funnel look box", () => {
   let editor: Editor;
   const quotes = {} as Record<keyof typeof NAMES, string>;
@@ -87,14 +91,17 @@ describe.skipIf(!hasSqlite)("U25: the Whole funnel look box", () => {
   afterAll(() => editor?.stop());
 
   const row = (entry: string) => editor.page.locator(`[data-insp-control^="${entry}/style/"][data-insp-control$="look-for-the-whole-funnel"]`).first();
-  /** Opens the box and waits until it has read its funnels. */
-  const show = async (entry: string, width: number, from?: string | null) => {
-    await editor.open(entry, width, from);
+  const showBox = async (entry: string) => {
     await editor.tab("Style");
     await row(entry).evaluate(el => {
       for (let up: any = el; up; up = up.parentElement) if (up.tagName === "DETAILS") up.open = true;
       (el as any).scrollIntoView({ block: "center" });
     });
+  };
+  /** Opens the box and waits until it has read its funnels. */
+  const show = async (entry: string, width: number, from?: string | null) => {
+    await editor.open(entry, width, from);
+    await showBox(entry);
     let last = "", same = 0;
     for (let i = 0; i < 60 && same < 3; i++) {
       const text = await row(entry).evaluate(el => (el as any).innerText as string);
@@ -148,8 +155,6 @@ describe.skipIf(!hasSqlite)("U25: the Whole funnel look box", () => {
       })),
     } as Box;
   });
-
-  it("every Style tab with a whole-funnel look is tried", () => expect(new Set(ENTRIES).size).toBe(59));
 
   const wrongBoxes = async (entries: string[], width: number) => {
     const wrong: Record<string, string[]> = {};
@@ -219,14 +224,16 @@ describe.skipIf(!hasSqlite)("U25: the Whole funnel look box", () => {
   };
   // The inspector can mirror a select with a joined row. Read and press only
   // the visible picker. Its buttons are choices, never the Use action.
-  const picker = (entry: string) => row(entry).locator("select:visible, select + [data-choice-bar]:visible");
+  // T334 uses the open funnel. Studio's Which funnel list changes it by reloading.
+  const shared = () => editor.page.locator("[data-insp-funnel-pick] select:visible");
+  const picker = (entry: string) => row(entry).locator("select:visible, select + [data-choice-bar]:visible").or(shared());
   const checkFunnels = async (entry: string) => {
     const choices = picker(entry).locator("option, button:visible");
     await expect.poll(async () => (await choices.allInnerTexts())
       .filter(name => name !== "Pick a funnel" && name !== "Pick the funnel…"), { timeout: 10_000 })
       .toEqual([NAMES.first, NAMES.second]);
     // User-named entries must stay a list. Still exercise the write if a bar replaced it.
-    expect.soft(await row(entry).locator("select:visible").count(), "Funnel names need a visible list").toBe(1);
+    expect.soft(await row(entry).locator("select:visible").or(shared()).count(), "Funnel names need a visible list").toBe(1);
   };
   const useButton = (entry: string) => row(entry).getByRole("button", { name: USE, exact: true });
   /** Presses the button and names what changed. A box that asked for the funnel after a press may write as soon as it is picked. */
@@ -240,10 +247,24 @@ describe.skipIf(!hasSqlite)("U25: the Whole funnel look box", () => {
     };
     if (pick) {
       const select = row(entry).locator("select:visible");
-      if (await select.isVisible()) await select.selectOption({ label: pick });
+      if (await shared().isVisible() && !await select.isVisible()) {
+        const [id] = await shared().selectOption({ label: pick });
+        await editor.page.waitForURL(url => url.searchParams.get("funnel") === id);
+        const part = editor.part(entry);
+        await editor.page.locator(`[data-outline-qid="${part.question_id}"] [data-outline-row]`).first().click();
+        const view = editor.page.locator(`[data-outline-view="${entry}"]`);
+        if (await view.count()) await view.first().click();
+        // The reload closes the folds. The Use button has no accessible role until they open.
+        await showBox(entry);
+      } else if (await select.isVisible()) await select.selectOption({ label: pick });
       else await picker(entry).getByRole("button", { name: pick, exact: true }).click();
     }
-    if (!pick || !(await changed(10)).length) await useButton(entry).click();
+    if (!pick || !(await changed(10)).length) {
+      const use = useButton(entry);
+      const m02 = await use.getAttribute("data-m02-use") !== null;
+      await use.click();
+      if (m02) await answerStudioQuestion(editor.page, /^Use this look for every /, "Use");
+    }
     await changed(40);
     await editor.page.waitForTimeout(300);
     return changed(0);

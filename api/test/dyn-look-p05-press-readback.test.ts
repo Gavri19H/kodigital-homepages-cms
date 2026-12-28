@@ -9,6 +9,7 @@
 // 4. A Button row in the quote editor's Part defaults, changed after a Button's press: the saved theme and funnel B stay.
 // 5. The saved theme takes only what was changed on it, never a value of the funnel's own that stands in the same group.
 // EXPECTED is S0's ruling of 23 December. Each case first shows that its setup is there.
+import { answerStudioQuestion } from "./helpers/s0-studio-question";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { openParents, studioControl } from "./helpers/part-style";
 import { todayRenderer } from "./helpers/dyn-look-base";
@@ -96,7 +97,11 @@ describe.skipIf(!hasSqlite)("W20: after the press of the whole funnel look", () 
     await editor.page.waitForTimeout(1_000); // the theme's rows fill after their request
   }
   const reload = async () => { await editor.open(TOAST, 1280, `${editor.ids.quote}&funnel=${editor.ids.funnel}`); await toQuestion(); };
-  /** Outline and Square in the toast's own box of funnel A, then "whole funnel". The section is not saved yet.
+  async function openToastStyle() {
+    await editor.open(TOAST, 1280, `${editor.ids.quote}&funnel=${editor.ids.funnel}`);
+    await editor.tab("Style");
+  }
+  /** Outline and Square in the toast's own box of funnel A, then Save and "whole funnel".
    *  `bare` = the saved theme has no toast settings and only Outline is picked. */
   async function pressToast(bare = false) {
     const node = editor.part(TOAST);
@@ -106,12 +111,17 @@ describe.skipIf(!hasSqlite)("W20: after the press of the whole funnel look", () 
     expect({ T: (await theme()).dyn.toast, own: own(editor.ids.funnel).theme_id }, "SETUP").toEqual({ T: bare ? undefined : SOLID, own: editor.ids.theme });
     const before = await toastOf(editor.ids.funnel);
     expect(before, "SETUP: both funnels draw the saved theme's toast").toEqual(await toastOf(second));
-    await editor.open(TOAST, 1280, `${editor.ids.quote}&funnel=${editor.ids.funnel}`);
-    await editor.tab("Style");
+    await openToastStyle();
     await editor.page.locator('[data-r6-toast-look="outline"]:visible').click();
     if (!bare) await (await show(`${TOAST}/style/corners`)).locator("button:visible", { hasText: /^Square$/ }).click();
+    // T334 promotes only a saved look. Keep the section PATCH out of the press's writes.
+    await editor.save();
+    expect(editor.part(TOAST).props.dyn.answer_toast).toMatchObject(bare
+      ? { look: "outline" } : { look: "outline", corners: "square" });
+    await openToastStyle();
     const sent = editor.writes.length;
     await (await show(TOAST + WHOLE)).locator("button:visible").first().click();
+    await answerStudioQuestion(editor.page, /^Use this look for every /, "Use");
     await expect.poll(() => wrote(sent).length, { message: "the press stores something", timeout: 5_000 }).toBeGreaterThan(0);
     await editor.page.waitForTimeout(800);
     console.log("TOAST press", JSON.stringify({ wrote: wrote(sent), asked }));
@@ -134,7 +144,6 @@ describe.skipIf(!hasSqlite)("W20: after the press of the whole funnel look", () 
     const want = { look: "Outline", corners: "Square", place: "Top of the screen" };
     await toQuestion();
     expect.soft(await rows(), "right after the press, on the same page").toEqual(want);
-    await save();
     await reload();
     expect.soft(await rows(), "after a reload").toEqual(want);
     expect.soft((await theme()).dyn.toast, "the saved theme").toEqual(SOLID);
@@ -146,7 +155,6 @@ describe.skipIf(!hasSqlite)("W20: after the press of the whole funnel look", () 
   it.each<[string, Pick, boolean]>([["Message look: Soft", SOFT, false], ["Message look: Soft, and \"Stays for\" in the same save", SOFT, true], ["Corners: Rounded", ROUND, false],
     ["Where it shows", PLACE, false], ["Where it shows, and \"Stays for\" in the same save", PLACE, true]])("after the press, a toast row changes this funnel only: %s", async (_what, { row, option, key }, together) => {
     await pressToast();
-    await save();
     await reload();
     const A = editor.ids.funnel, before = { A: await toastOf(A), B: await toastOf(second), other: own(second), T: await theme() }, sent = editor.writes.length;
     await pick(row, option);
@@ -196,7 +204,6 @@ describe.skipIf(!hasSqlite)("W20: after the press of the whole funnel look", () 
   it("a saved theme without toast settings: Outline for the whole funnel, then Soft in the row → stored, and the funnel stays on its theme", async () => {
     const A = editor.ids.funnel, colours = async (funnel: string) => [...new Set((await pageOf(funnel)).match(/--lg-(?!dyn-toast)[\w-]*:\s*#[0-9a-f]{3,8}/gi) ?? [])].sort(), want = await colours(A);
     await pressToast(true);
-    await save();
     await reload();
     const T = JSON.stringify(await theme()), other = JSON.stringify(own(second)), B = await toastOf(second);
     expect(want.join(), "SETUP: the page carries the theme's colours").toContain("#1f4e79");
@@ -246,7 +253,9 @@ describe.skipIf(!hasSqlite)("W20: after the press of the whole funnel look", () 
     await editor.page.route("**/funnels/*/theme", route => route.request().method() === "PUT"
       ? route.fulfill({ status: 412, contentType: "application/json", body: JSON.stringify({ error: "Changed elsewhere." }) }) : route.fallback(), { times: 2 });
     await back.click();
-    await expect.poll(() => note.textContent(), { timeout: 5_000 }).toContain("Changed elsewhere.");
+    // 99ed2a579: a refusal is announced as an alert.
+    const refusal = editor.page.locator('[data-insp-toast-theme]:visible [role="alert"]');
+    await expect.poll(() => refusal.textContent(), { timeout: 5_000 }).toContain("Changed elsewhere.");
     expect.soft(await values()).toMatchObject({ toast: OWN });
     await editor.page.unroute("**/funnels/*/theme");
     // An unsaved pick in the same rows goes with them.
@@ -308,7 +317,6 @@ describe.skipIf(!hasSqlite)("W20: after the press of the whole funnel look", () 
   const lines = async (before: string[] = []) => ((await editor.page.evaluate("document.body.innerText")) as string).split("\n").map(l => l.trim()).filter(l => l && !before.includes(l));
   it("one save with a toast row and \"Stays for\", and \"no\" to the question about the shared theme → neither is stored, and the box says so", async () => {
     await pressToast();
-    await save();
     await reload();
     const A = editor.ids.funnel, before = { A: JSON.stringify(own(A)), T: JSON.stringify(await theme()) }, sent = editor.writes.length;
     asked.length = 0;
@@ -328,7 +336,6 @@ describe.skipIf(!hasSqlite)("W20: after the press of the whole funnel look", () 
 
   it("one save with a toast row and \"Stays for\", and the funnel's half fails → other changes are unconfirmed, and the next Save sends the rest", async () => {
     await pressToast();
-    await save();
     await reload();
     const A = editor.ids.funnel, before = { A: JSON.stringify(own(A)), T: await theme() };
     let broken = true, refused = 0;
@@ -364,6 +371,7 @@ describe.skipIf(!hasSqlite)("W20: after the press of the whole funnel look", () 
     await editor.tab("Style");
     const from = editor.writes.length;
     await (await show(button + WHOLE)).locator("button:visible").first().click();
+    await answerStudioQuestion(editor.page, /^Use this look for every /, "Use");
     await expect.poll(() => wrote(from).length, { message: "SETUP: the press stores something", timeout: 5_000 }).toBeGreaterThan(0);
     await page.waitForTimeout(800);
     const T = JSON.stringify(await theme()), B = { own: JSON.stringify(own(second)), page: await pageOf(second) }, mine = JSON.stringify(own(A)), sent = editor.writes.length;

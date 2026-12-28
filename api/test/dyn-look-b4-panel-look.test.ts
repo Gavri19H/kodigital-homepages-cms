@@ -2,6 +2,7 @@
 // part), from one set of rules (look-panel/style.ts): kinds as a list, each name above its field, columns by the
 // panel's own width, the desktop switch beside the field, Save in reach. Drawn in Chromium by the real pages.
 // PANEL_PICTURES=<folder> also writes a picture per place, width and group.
+import { headlineStyle } from "./helpers/dyn-look-style-fields";
 import { chromium } from "playwright";
 import { describe, expect, it, onTestFinished } from "vitest";
 import admin from "../src/admin/router";
@@ -54,8 +55,9 @@ async function open(place: typeof PLACES[number], width: number) {
     await press('[data-insp-entry="part-defaults"] [data-insp-tab-btn="Answers"]');
     await press('[data-look-kind-toggle="button"]');
   }
-  const panel = page.locator(place === "Style tab" ? '[data-studio-module="different-here"]' : '[data-look-kind="button"]');
-  await panel.locator("[data-look-tab-toggle]").first().waitFor();
+  const panel = place === "Style tab" ? headlineStyle(page) : page.locator('[data-look-kind="button"]');
+  if (place === "Style tab") await panel.locator('[data-look-key="text.size"]').waitFor({ state: "attached" });
+  else await panel.locator("[data-look-tab-toggle]").first().waitFor();
   return { page, panel, press };
 }
 
@@ -63,17 +65,26 @@ describe.skipIf(!hasSqlite).each(PLACES)("the look panel in the %s", place => {
   it.each([390, 1280])("sits in order at %i", { timeout: 120_000 }, async width => {
     const { page, panel } = await open(place, width), wrong: string[] = [];
     let columns = 0;
-    for (const group of ["box", "text", "size", "place"]) {
-      const tab = panel.locator(`[data-look-tab-toggle="${group}"]`);
-      if (!await tab.count()) continue;
-      await tab.click();
-      const seen = await panel.evaluate((root: any, { style, phone }) => {
+    // T115 gives Style one stack of common settings and named disclosures.
+    const style = place === "Style tab";
+    const groups = style ? ["common", ...await panel.locator(":scope > [data-part-fold]").evaluateAll(els => els.map(el => el.getAttribute("data-part-fold")!))]
+      : ["box", "text", "size", "place"];
+    for (const group of groups) {
+      if (style) {
+        if (group !== "common") await panel.locator(`:scope > [data-part-fold="${group}"]:not([open]) > summary`).evaluateAll((els: any[]) => els.forEach(el => el.click()));
+      } else {
+        const tab = panel.locator(`[data-look-tab-toggle="${group}"]`);
+        if (!await tab.count()) continue;
+        await tab.click();
+      }
+      const seen = await panel.evaluate((root: any, { style, phone, group }) => {
         const win = globalThis as any, bad: string[] = [], lefts = new Set<number>(), edge = root.getBoundingClientRect().right + 1;
         const drawn = (el: any) => el && el.getClientRects().length > 0;
-        for (const row of root.querySelectorAll("[data-look-tab-body]:not([hidden]) > :is([data-look-key], [data-look-preset])")) {
+        const parent = style ? group === "common" ? ":scope" : `:scope > [data-part-fold="${group}"]` : "[data-look-tab-body]:not([hidden])";
+        for (const row of root.querySelectorAll(parent + " > :is([data-look-key], [data-look-preset])")) {
           if (!drawn(row)) continue;
-          const name = row.querySelector(":scope > span:not([data-look-input], [data-here-dot])"), field = row.querySelector("input, select"), top = field?.getBoundingClientRect();
-          const said = name?.textContent, chips = row.hasAttribute("data-look-preset");
+          const name = row.querySelector(style ? "[data-part-caption]" : ":scope > span:not([data-look-input], [data-here-dot])"), field = row.querySelector("input, select"), top = field?.getBoundingClientRect();
+          const said = name?.textContent, chips = row.hasAttribute("data-look-preset") && !(style && row.hasAttribute("data-look-key"));
           if (!chips) lefts.add(Math.round(row.getBoundingClientRect().left));
           if (drawn(field) && name.getBoundingClientRect().bottom > top.top + 1) bad.push(said + ": its name does not stand above the field");
           for (const el of row.querySelectorAll("input, select, button")) if (drawn(el) && el.getBoundingClientRect().right > edge) bad.push(said + ": wider than the panel");
@@ -92,7 +103,7 @@ describe.skipIf(!hasSqlite).each(PLACES)("the look panel in the %s", place => {
         if (at.bottom > win.innerHeight + 1 || at.top < 0) bad.push("Save is out of reach");
         if (root.scrollWidth > root.clientWidth + 1) bad.push("the panel scrolls sideways");
         return { bad, columns: lefts.size };
-      }, { style: place === "Style tab", phone: width === 390 });
+      }, { style, group, phone: width === 390 });
       wrong.push(...seen.bad.map(text => group + " · " + text));
       columns = Math.max(columns, seen.columns);
       if (PICTURES) await page.screenshot({ path: `${PICTURES}/${place.replace(/ /g, "-").toLowerCase()}-${width}-${group}.png` });
@@ -102,6 +113,7 @@ describe.skipIf(!hasSqlite).each(PLACES)("the look panel in the %s", place => {
       expect(new Set(kinds).size, "the kinds stand below each other, all of one width").toBe(1);
     }
     expect(wrong).toEqual([]);
-    if (width === 390) expect(columns, "a phone's panel is wide enough for columns").toBeGreaterThan(1);
+    if (style) expect(columns, "T115 gives each Style setting its own row").toBe(1);
+    else if (width === 390) expect(columns, "a phone's panel is wide enough for columns").toBeGreaterThan(1);
   });
 });

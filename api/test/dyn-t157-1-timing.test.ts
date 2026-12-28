@@ -1,4 +1,4 @@
-import { describe, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { API, button, editSection, go, openStage, seen, type Obj, type Page, type Stage, type Locator } from "./helpers/t39-stage";
 import { markNewerEngine } from "./helpers/dyn-look-engine-marker";
 import { judge, labels, twice, picture, breakIt, noteBreak, type Region, type Finding } from "./helpers/cms-design";
@@ -139,6 +139,8 @@ async function choose(p: Page, name: string, keyboard = false) {
 
 // The panel may contain two independently scrolling lists. Only their viewports,
 // never their offscreen children, count towards its height.
+// T226.3 shows Starts as a list or a choice bar according to the available width.
+const timingFields = 'select[data-timing-starts]:has(option:checked),[data-timing-starts] + [data-choice-bar] button[aria-pressed=true],[data-timing-wait] input';
 const panelJS = `
   const root=document.querySelector("${panel}"), rect=e=>e.getBoundingClientRect(),
     visible=e=>e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) && rect(e).width>1 && rect(e).height>1,
@@ -232,8 +234,8 @@ async function fit(p: Page, ten: boolean, open: boolean, selected: boolean, refu
     }else checkLink();
     if(${selected}){
       const start=all('[data-part-start="title"]')[0],sc=listOf(rows);
-      const fields=all('select[data-timing-starts],[data-timing-wait] input,[role=alert]').filter(e=>e.matches("select,input")||clean(e));
-      if(!start||!rows[0]?.parentElement.contains(start)||fields.filter(e=>e.matches("select")).length!==1||fields.filter(e=>e.matches("input")).length!==1||
+      const fields=all('${timingFields},[role=alert]').filter(e=>e.matches("button,select,input")||clean(e));
+      if(!start||!rows[0]?.parentElement.contains(start)||fields.filter(e=>e.matches("button,select")).length!==1||fields.filter(e=>e.matches("input")).length!==1||
          (${refused}&&!fields.some(e=>clean(e).includes("Not changed. Try again."))))fail("Title Starts, Wait and feedback",clean(root));
       for(const e of fields)if(!start?.contains(e)||!whole(e,frame)||!whole(e,edge)||sc&&!whole(e,rect(sc)))fail("outside open row or clipped",[clean(e),rect(e)]);
     }
@@ -340,7 +342,7 @@ const pictures = new Set([
   "timing-ten", "timing-ten-refused", "timing-parts", "timing-parts-moved", "timing-long-open"
 ]);
 async function design(p: Page, check: Check, screen: string, ten=false, open=false, selected=false, refused=false) {
-  await p.waitForFunction(`document.querySelector("${phone}")?.contentDocument?.body?.innerText.includes("Water")`);
+  await expect.poll(() => p.evaluate(`document.querySelector("${phone}")?.contentDocument?.body?.innerText.includes("Water")`), { timeout: 6000 }).toBe(true);
   await settle(p);
   if (pictures.has(screen)) await picture(p,screen);
   const findings = [...await layout(p), ...await canvasCheck(p), ...await once(p),
@@ -348,7 +350,7 @@ async function design(p: Page, check: Check, screen: string, ten=false, open=fal
     ...await judge(p,{...region,fits:!ten}), ...await judge(p,{root:top}), ...await judge(p,{root:layers})];
   for (const rule of ["Layout","Side panel","One place","Words","Controls","Look","Canvas","Minimal","Phone and computer"]) {
     const got = findings.filter(f=>f.rule===rule && !(screen==="timing-long-open" && rule==="Words" &&
-      f.says==="a hint on 2 lines: Text - Water runs down from the hills to the lake all year"));
+      f.says==="a hint on 2 lines: Text · Water runs down from the hills to the lake all year"));
     check(!got.length,`Design ${rule} ${screen} ${p.viewportSize()!.width}`,got);
   }
   if (screen==="panel-section-timing"||screen==="timing-parts") await prove(p,screen+" "+p.viewportSize()!.width,ten,open);
@@ -392,7 +394,7 @@ async function picked(p: Page, check: Check, name: string) {
   const result = await js<Obj>(p, `(()=>{
     ${panelJS}
     const marked=rows.filter(e=>[e,e.parentElement].some(x=>x.matches('[aria-selected=true],[aria-expanded=true],[aria-pressed=true],.active,.is-selected')||getComputedStyle(x).backgroundColor==="rgb(234, 240, 246)"));
-    const fields=all("select[data-timing-starts],[data-timing-wait] input");
+    const fields=all("${timingFields}");
     return {marked:marked.map(clean),fields:fields.map(e=>e.closest("[data-timing-part]")?clean(e.closest("[data-timing-part]")):"outside row"),words:clean(root)};
   })()`);
   check(result.marked.length===1&&result.marked[0].includes(name)&&result.fields.length===2&&result.fields.every((s:string)=>s.includes(name)&&/\bstarts\b/i.test(s)&&/\bwait\b/i.test(s)),name+" alone marked and open",result);
@@ -440,7 +442,7 @@ async function longName(p: Page, check: Check, state: "closed"|"open"|"closed ag
     }
     const problem=clipped();
     if(problem)errors.push(problem);
-    const fields=all("select[data-timing-starts],[data-timing-wait] input",row), controls=all("[data-part-start]",row);
+    const fields=all("${timingFields}",row), controls=all("[data-part-start]",row);
     if(fields.length!==2||[...controls,...fields].some(e=>rect(e).top<rect(name).bottom-1||!whole(e,rect(row))))
       errors.push("Starts and Wait below name "+JSON.stringify({words:clean(row),name:rect(name),fields:fields.map(rect)}));
     const old=name.getAttribute("style");

@@ -89,7 +89,6 @@ describe.skipIf(!hasSqlite)("W20: the press of the whole funnel look", () => {
 
   beforeAll(async () => {
     editor = await startEditor();
-    editor.page.on("dialog", d => { asked.push(d.message()); d.accept().catch(() => {}); });
     const send = async (method: string, path: string, body?: unknown) => {
       const res = await editor.call(method, path, body);
       if (res.status > 299) throw new Error(`${method} ${path}: ${res.status} ${res.text.slice(0, 300)}`);
@@ -146,7 +145,16 @@ describe.skipIf(!hasSqlite)("W20: the press of the whole funnel look", () => {
     const before = await everything();
     await row(entry).locator("button:visible").nth(which === "use" ? 0 : 1).click();
     if (which === "reset") return;
-    for (let i = 0; i < 40 && await everything() === before; i++) await editor.page.waitForTimeout(50);
+    // T229.2 asks inside Studio. A refused preflight never opens a question.
+    const question = editor.page.locator("dialog.studio-confirm:visible");
+    for (let i = 0; i < 40 && await everything() === before; i++) {
+      if (await question.isVisible()) {
+        asked.push((await question.locator("b, p").allInnerTexts()).join(" "));
+        await question.getByRole("button", { name: "Use", exact: true }).click();
+        await question.waitFor({ state: "hidden" });
+      }
+      await editor.page.waitForTimeout(50);
+    }
     await editor.page.waitForTimeout(400);
   }
 
@@ -294,7 +302,7 @@ describe.skipIf(!hasSqlite)("W20: the press of the whole funnel look", () => {
     await press(entry, first);
     expect.soft(await saved(), "the saved theme").toBe(theme);
     expect.soft(own(second), "the other funnel's record").toEqual(other);
-    expect.soft(asked.join("\n"), "the question").toMatch(/Parts that set their own look keep it\.$/);
+    expect.soft(asked.join("\n"), "the question").toMatch(/Parts with their own look keep it\.$/);
     expect.soft(asked.join("\n"), "the question names no saved theme").not.toMatch(/saved theme/i);
     expect.soft(Object.keys(own(first).looks?.[role] ?? {}), `this funnel's own ${role} look`).not.toEqual([]);
     if (plain && before) {
@@ -319,7 +327,7 @@ describe.skipIf(!hasSqlite)("W20: the press of the whole funnel look", () => {
     const now = own(first);
     expect.soft(await saved(), "the saved theme").toBe(theme);
     expect.soft(own(second), "the other funnel's record").toEqual(other);
-    expect.soft(asked.join("\n"), "the question").toMatch(/Parts that set their own look keep it\.$/);
+    expect.soft(asked.join("\n"), "the question").toMatch(/Parts with their own look keep it\.$/);
     expect.soft(asked.join("\n"), "the question names no saved theme").not.toMatch(/saved theme/i);
     expect.soft(now.dyn?.toast, "the pressed values").toMatchObject(TOAST_VALUES);
     const { toast: _now, ...dyn } = now.dyn ?? {}, { toast: _was, ...dynWas } = was.dyn ?? {};
@@ -339,7 +347,7 @@ describe.skipIf(!hasSqlite)("W20: the press of the whole funnel look", () => {
     expect.soft(own(second), "the other funnel's record").toEqual(other);
     expect.soft(own(first).theme_id, "this funnel stays on its saved theme").toBe(editor.ids.theme);
     expect.soft(asked, "one question").toHaveLength(1);
-    expect.soft(asked[0], "the question").toMatch(/Parts that set their own look keep it\.$/);
+    expect.soft(asked[0], "the question").toMatch(/Parts with their own look keep it\.$/);
     expect.soft(between(before[1]!, 0, await draw(second, [plain])), "the other funnel's drawing").toEqual([]);
     expect(between(before[0]!, 0, await draw(first, [plain])), "this funnel draws the new look").not.toEqual([]);
   };
@@ -348,7 +356,7 @@ describe.skipIf(!hasSqlite)("W20: the press of the whole funnel look", () => {
   // The corner in px wins over the corner's step (REQUESTS.csv line 2016). A step pressed on a funnel must draw there although
   // the funnel or its saved theme holds a px corner; the saved theme and the other funnel on it keep theirs. A press without a
   // corner leaves the px alone and does not speak of it. Planted: a press that takes the px corner from the funnel only.
-  const CORNER = /This also replaces an exact card corner set for this funnel\./;
+  const CORNER = /Custom looks stay\. Exact card corners go\./;
   CARD.it.each([
     ["this funnel holds a corner in px, the step draws", true, { "props.radius": "xl" }],
     ["only the saved theme holds a corner in px, the step draws", false, { "props.radius": "xl" }],

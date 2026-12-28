@@ -225,9 +225,10 @@ const groups: Record<string, Measure[]> = {
     { name:"menu corners", fault:"corners of 3", plant:'css(M,{"border-radius":"3px"});', says:d => list([d.first.corners.some(c => c !== "8px") && `corners ${JSON.stringify(d.first.corners)} instead of 8px`]) },
     { name:"menu shadow", fault:"another shadow", plant:'css(M,{"box-shadow":"0 1px 2px rgba(0,0,0,.5)"});', says:d => list([d.first.shadow !== "rgba(20, 32, 54, 0.12) 0px 6px 18px 0px" && `shadow ${d.first.shadow} instead of 0 6px 18px rgba(20,32,54,.12)`]) },
   ],
-  "each row Inter 400 11.5px/17px (31.8 Look)": [
+  // T223 (a4e2c4561) sets all three board menus in semibold.
+  "each row Inter 600 11.5px/17px (31.8 Look)": [
     { name:"font", fault:"another font", plant:'rows.forEach(e => css(e,{"font-family":"Georgia"}));', says:d => each(d.first, r => !/^["']?Inter\b/.test(r.family) && `"${r.name}" in ${r.family}`) },
-    { name:"weight", fault:"bold", plant:'rows.forEach(e => css(e,{"font-weight":"700"}));', says:d => each(d.first, r => r.weight !== "400" && `"${r.name}" at ${r.weight} instead of 400`) },
+    { name:"weight", fault:"bold", plant:'rows.forEach(e => css(e,{"font-weight":"700"}));', says:d => each(d.first, r => r.weight !== "600" && `"${r.name}" at ${r.weight} instead of 600`) },
     { name:"size", fault:"14 px", plant:'rows.forEach(e => css(e,{"font-size":"14px"}));', says:d => each(d.first, r => r.size !== "11.5px" && `"${r.name}" at ${r.size} instead of 11.5px`) },
     { name:"line height", fault:"line of 23 px", plant:'rows.forEach(e => css(e,{"line-height":"23px"}));', says:d => each(d.first, r => r.line !== "17px" && `"${r.name}" line ${r.line} instead of 17px`) },
   ],

@@ -49,9 +49,10 @@ describe.skipIf(!hasSqlite)("T41.4", () => {
     await go(p, editSection(id, f.id));
     await p.locator('[data-outline-qid="t"] [data-outline-row="part"]:visible').click();
     await tab(p, "Style");
-    await sectionControl(p.locator('[data-insp-control="part-text/style/weight"]'), "Bold");
+    // T115: Weight is the look's own row (text.weight); the older field stands behind it and is not shown.
+    await sectionControl(p.locator('[data-insp-entry="part-text"]:visible [data-look-key="text.weight"]'), "Bold");
     await save(p);
-    c.is("the other part was edited", stored(s, id).components[1].props.dyn?.text_look?.weight, "bold");
+    c.is("the other part was edited", stored(s, id).components[1].look?.body_text?.["text.weight"], 700);
     c.is("after another part's save in the editor", await read(), fills);
     await p.context().close();
   }), T);

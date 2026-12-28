@@ -1,3 +1,4 @@
+import { addFromSearch } from "./helpers/dyn-look-add-part";
 // T48.2: a checkout that takes its offer from a split, and offers in it without payment keys. Written from
 // tasks/T48-tester.md alone, before any product code was read. One funnel, one window, the rows in order; nobody pays.
 // A finding is judged only when it names the offer and speaks of its keys or of buyers who can't pay. "Block" = every kind the
@@ -41,7 +42,7 @@ describe.skipIf(!hasSqlite)("T48.2 a split in which no offer has payment keys", 
       price_lists: [], codes: { from_link: false, items: [] } })).id);
     split = String((await t.kit.send("POST", "/auctions", { auction_name: "Plans split", quote_id: q.num, status: "active" })).public_id);
     await t.kit.send("PUT", `/dyn/l8/auctions/${split}/members`, { members: [{ offer: offers.Club, share: 100 }] });
-    await t.op.screen(plans.public_id, q.id); await t.op.add("part-checkout");
+    await t.op.screen(plans.public_id, q.id); await addFromSearch(t.page, "part-checkout"); await t.page.waitForTimeout(400);
     await t.page.locator("#l9-source:visible").selectOption({ label: "Auction · Plans split" });
     await t.op.more("After"); await t.page.getByLabel("After payment go to").filter({ visible: true }).first().selectOption({ label: "Thanks" });
     await t.op.saveScreen();

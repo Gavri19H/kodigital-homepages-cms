@@ -285,9 +285,10 @@ describe("T38.1 surname", () => {
     expect(await field(page, "Free text max length").inputValue()).toBe("");
     expect(await field(page, "Output format").inputValue()).toBe("");
   });
-  const choose = () => pattern().selectOption({ label: letters });
+  // T327: the pattern of a picked field stands in its closed fold "More".
+  const choose = async () => (await reveal(pattern())).selectOption({ label: letters });
   it("1 offers the named preset", async () => {
-    await pattern().click();
+    await (await reveal(pattern())).click();
     await page.keyboard.press("Escape");
     expect(await pattern().locator("option").allTextContents()).toContain(letters);
   });
@@ -295,7 +296,8 @@ describe("T38.1 surname", () => {
     lose = lost;
     if (lost) await click(page, "Save a new version");
     else await save("Save a new version", /payload-schemas/);
-    await page.locator("#lg-payload-meta").filter({ hasText: "Active schema: v" + n }).waitFor();
+    // T356: the version line reads "Version N".
+    await page.locator("#lg-payload-meta").filter({ hasText: new RegExp("^\\s*Version " + n + "\\s*$") }).waitFor();
     expect(await page.locator('[data-pb-select="surname"]').count()).toBe(1);
     expect(lose).toBe(false);
     const posted = writes(/payload-schemas/);
@@ -315,7 +317,7 @@ describe("T38.1 surname", () => {
       await choose();
       const start = log.length;
       for (const value of examples) {
-        await field(page, "Sample input value").fill(value);
+        await (await reveal(field(page, "Sample input value"))).fill(value);
         const text = await page.locator("[data-pb-outputformat-preview]").innerText();
         if (row === 4) expect(text).toBe(value + " → " + JSON.stringify(value));
         else { expect(text, value).toContain("invalid"); expect(text, value).toContain("field omitted"); }
@@ -326,7 +328,9 @@ describe("T38.1 surname", () => {
   it("6 recovers the version after a lost reply", async () => {
     await choose(); const start = log.length; await version(1, true);
     const afterPost = log.slice(start).findIndex(x => x.method === "POST" && x.path.endsWith("/payload-schemas"));
-    expect(log.slice(start + afterPost + 1).some(x => x.method === "GET" && /\/offers\/[^/?]+$/.test(x.path) && x.status === 200)).toBe(true);
+    // T312 checks the newest schema on the same offer after the reply is lost.
+    const postedPath = log[start + afterPost]!.path;
+    expect(log.slice(start + afterPost + 1).some(x => x.method === "GET" && x.path === postedPath && x.status === 200)).toBe(true);
     await reopen();
   });
 });

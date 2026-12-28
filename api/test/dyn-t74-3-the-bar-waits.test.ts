@@ -43,12 +43,13 @@ describe.skipIf(!hasBrowser).each(WIDTHS)("T74.3 The bar waits for its turn, at 
   async function saveWait(seconds: string) {
     const op = await shop.editor(width);
     await op.open(pay.ref, quote.ref); await op.layer(/Sticky bar/); await op.tab("Animation");
-    await op.choose("How it appears", "None");
-    await op.type("Extra wait before it starts", seconds);
+    // T235 calls the entrance and its delay Entrance and Wait.
+    await op.choose("Entrance", "None");
+    await op.type("Wait", seconds);
     await picture(op.page, `3-bar-editor-${seconds}`);
     expect(await op.save(), "SET-UP: saved").toBe(200);
     await op.open(pay.ref, quote.ref); await op.layer(/Sticky bar/); await op.tab("Animation");
-    const kept = [await op.control("Extra wait before it starts").locator("input").first().inputValue(), ...await op.page.locator('[data-insp-option][aria-pressed="true"]:visible').allInnerTexts()];
+    const kept = [await op.control("Wait").locator("input").first().inputValue(), ...await op.page.locator('[data-insp-option][aria-pressed="true"]:visible').allInnerTexts()];
     expect(kept.slice(0, 4), "SET-UP: what the editor shows after loading again").toEqual([seconds, "None", "With the section timing", "Already there"]);
     await op.page.context().close();
   }

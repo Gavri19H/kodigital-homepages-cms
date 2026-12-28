@@ -1,7 +1,8 @@
 // T128: the approved CMS design on the five screens of the page and in the states no picture shows, 390 and 1280: one check per rule that
 // can be measured, beside it its break. Layout, Side panel and Canvas have nothing to say here (the page), Clear is the reviewer's.
 import { afterAll, describe, it } from "vitest";
-import { breakIt, judge, labels, noteBreak, picture, twice, type Region } from "./helpers/cms-design";
+import { breakIt, labels, noteBreak, picture, twice, type Region } from "./helpers/cms-design";
+import { judgeRouting } from "./helpers/dyn-look-design-orders";
 import { L, LONG, action, askDelete, clean, condition, enter, fill, js, message, openEdit, openMenu, openNew, press, save, startWorld, typeNew, type Options, type World } from "./helpers/dyn-t128-page";
 
 const RULES = ["Funnel editor", "One place", "Words", "Controls", "Look", "Minimal", "Phone and computer"] as const;
@@ -59,7 +60,7 @@ async function look(s: Screen, width: number): Promise<Seen> {
       const cut: string[] = []; if (p === "rail") for (const n of w.names()) if (await js<boolean>(page, `T128.cutFits(${JSON.stringify(n)}, ${JSON.stringify(w.names())})`)) cut.push(n.slice(0, 40)); // a name cut with …: its box was measured, not the letters behind it
       note("One place", await place(page, root)); const wasBroken = await broken(page, root); note("Phone and computer", wasBroken.map(x => `${p}: ${x}`));
       await js(page, put(root, "<div style='width:30px;overflow-wrap:anywhere;font-size:12px'>Reconsideration</div>")); const cutWord = (await broken(page, root)).find(x => !wasBroken.includes(x)); await js(page, gone); if (cutWord) noteBreak("Phone and computer", `${s.name} ${p} ${width}: a word in two lines`, cutWord); else seen.blind.push(`${p}, a word in two lines`);
-      for (const f of await judge(page, region)) if (!cut.some(n => f.says === "stands past the edge: " + n || f.says === "covered by On: " + n)) note((RULES as readonly string[]).includes(f.rule) ? f.rule as Rule : "Controls", [`${p}: ${f.says}`]);
+      for (const f of await judgeRouting(page, region)) if (!cut.some(n => f.says === "stands past the edge: " + n || f.says === "covered by On: " + n)) note((RULES as readonly string[]).includes(f.rule) ? f.rule as Rule : "Controls", [`${p}: ${f.says}`]);
       for (const [rule, what, plant] of breaks(root).filter(b => region.fits || b[0] !== "Minimal")) { let ok = false; for (let i = 0; i < 3 && !ok; i++) ok = await breakIt(page, region, rule, `${s.name} ${p} ${width}: ${what}`, plant, gone); if (!ok) seen.blind.push(`${p}, ${rule}: ${what}`); }
       const old = await place(page, root); await js(page, put(root, "<div><button>Twin</button><button>Twin</button></div>")); const red = (await place(page, root)).find(x => !old.includes(x)); await js(page, gone); if (red) noteBreak("One place", `${s.name} ${p} ${width}: a button twice`, red); else seen.blind.push(`${p}, One place`); if (menuToo) await over(false);
     }

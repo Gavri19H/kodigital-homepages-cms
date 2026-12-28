@@ -1,14 +1,17 @@
 // T285.1: an auction's Offer rules, every rule read whole and its buttons found at once, on the phone and on the computer
 // (S0:OFFER-RULES-LAYOUT). Written from the page of the order alone, before the build was seen.
+import { confirmRuleDelete } from "./helpers/s0-studio-question";
 import { describe, expect, it } from "vitest";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 import { judge } from "./helpers/cms-design";
-import { LINE as CHANGED, LONG, check, here, inRow, inWindow, lineCount, notWhole, picture, planted, row, settle, until, withEvidence, world, type Here } from "./helpers/dyn-t249";
+import { LONG, check, here, inRow, inWindow, lineCount, notWhole, picture, planted, row, settle, until, withEvidence, world, type Here } from "./helpers/dyn-t249";
 import { newButton, newRule, note, rest, tell, view } from "./helpers/dyn-t257";
 import { stored, windowGone } from "./helpers/dyn-t262";
-import { FOURTH, LIST, NEVER, addFaults, buttonFaults, listFaults, redirect, seen, short, sideways, storeFaults } from "./helpers/dyn-t285";
+import { FOURTH, LIST, addFaults, buttonFaults, listFaults, redirect, seen, short, sideways, storeFaults } from "./helpers/dyn-t285";
 
 const N = JSON.stringify;
+/** T342: the line after a refused press; no typed change stands there to copy. */
+const CHANGED = "Changed in another window. Reload, then try again.";
 /** LIST (or FULL) on the page, one world for each trial. */
 async function open(name: string, width: number, full: boolean, run: (h: Here, more: Awaited<ReturnType<typeof redirect>> | null) => Promise<void>) {
   const w = await world({ full: true });
@@ -48,6 +51,7 @@ const press = (width: number) => open("row-4", width, false, async h => {
   const have = () => w.rules().filter(r => !r.deleted_at && !/deleted|archived/.test(r.status)).map(r => `${r.rule_name}, ${({ eligibility: "Eligibility", disqualification: "Disqualification", auction_entry: "Auction entry" } as Record<string, string>)[r.rule_type]}${/\(copy\)$/.test(r.rule_name) ? "" : ", " + r.status}`);
   for (const [name, button, method, wanted] of STEPS) {
     const from = h.writes().length, it = inRow(p, name, button); check(await it.count() === 1, `SET-UP: one ${button} at ${name}`, (await seen(p)).map(s => s.name)); await it.click();
+    if (method === "DELETE") await confirmRuleDelete(p, name);
     await until(p, () => h.writes().slice(from), x => x.some(e => e.status), 6000); await rest(h, 5000); const sent = h.writes().slice(from).map(e => `${e.method} ${e.status}`), now = have();
     if (sent.length !== 1 || !new RegExp(`^${method} 2\\d\\d$`).test(sent[0]!)) wrong.push(`${button} ${name}: sent ${N(sent)}, not one ${method} that was stored`);
     if (N([...now].sort()) !== N([...wanted].sort())) wrong.push(`${button} ${name}: stored ${N(now)}, wanted ${N(wanted)}`); wrong.push(...await storeFaults(p, w, `after ${button} ${name}`));
@@ -76,7 +80,7 @@ async function refused(h: Here, more: Awaited<ReturnType<typeof redirect>>, widt
 const full = (width: number) => open("picture-state-list-full", width, true, async (h, more) => {
   const { p } = h, wrong: string[] = [], { fourth, line, hidden } = await refused(h, more!, width), cells = fourth.locator(":scope > *"); if (width === 390) wrong.push(...hidden);
   // the redirect's label, by its shown words, inside the cell of the type
-  const label = cells.nth(2).getByText(/^\s*Redirect 100% → Winter loan/).filter({ visible: true }), never = fourth.getByText(NEVER, { exact: true });
+  const label = cells.nth(2).getByText(/^\s*Redirect 100% → Winter loan/).filter({ visible: true }), never = fourth.getByText("Never redirects. Pick an offer with a link.", { exact: true });
   if (await label.count() !== 1) wrong.push(`the fourth rule's label stands there ${await label.count()} times: ${await cells.nth(2).innerText()}`);
   else { const n = await lineCount(label), box = await label.boundingBox(), cell = await cells.nth(2).boundingBox(), cut = await notWhole(label), dots = await label.evaluate((e: any) => (globalThis as any).getComputedStyle(e).textOverflow === "ellipsis" && !!e.closest("[title]")); if (n !== 1) wrong.push(`the label in ${n} lines`);
     if (!box || !cell || box.x < cell.x - 1 || box.x + box.width > cell.x + cell.width + 1 || box.y < cell.y - 1 || box.y + box.height > cell.y + cell.height + 1) wrong.push(`the label runs out of its cell: ${N(box)} in ${N(cell)}`);

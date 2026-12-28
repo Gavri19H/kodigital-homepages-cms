@@ -16,6 +16,12 @@ const first = (sel: string) => (page: Page) => page.locator(sel).filter({ visibl
 const shares = (page: Page) => page.locator("input[type=number][data-alloc-input]").filter({ visible: true });
 const often = (page: Page) => field(page, "How often");
 const row = (page: Page) => page.locator('input[type=button][aria-label="Row on · Answer"], input[type=button][aria-label="Row off · Answer"]');
+// 4cee1a05b: each site has its own Launch disclosure, fields and Save.
+const east = (page: Page) => page.locator("details[data-site-id]").filter({ has: page.locator("[data-site-name]", { hasText: /^East$/ }) });
+async function openEast(page: Page) {
+  const site = east(page);
+  if (!await site.evaluate(e => e.hasAttribute("open"))) await site.locator("summary").click();
+}
 const PANELS: Record<string, Panel> = {
   Variables: { tab: "Logic", label: "Variables", named: /\bvariables?\b|\bsample values?\b/i, own: first("button[data-l1-save]"), ...box(first('input[aria-label="Sample value for City"]')), to: "Boston" },
   "Pop-up rules": { tab: "Logic", label: "Pop-ups", named: /\bpop-?ups?\b/i, own: first("button[data-l7-save]"), to: "another",
@@ -38,7 +44,7 @@ const PANELS: Record<string, Panel> = {
     } },
   "A/B shares": { tab: "Launch", label: "A/B", named: /\bA\/B\b|\ballocations?\b|\bshares\b/i, own: page => page.locator("button").filter({ hasText: /^\s*Save allocations\s*$/, visible: true }).first(), to: "70,30",
     read: page => shares(page).evaluateAll(L => L.map(e => (e as unknown as { value: string }).value).join()), write: async (page, v) => { const V = v.split(","); for (let i = 0; i < V.length; i++) await shares(page).nth(i).fill(V[i]!); } },
-  Activation: { tab: "Launch", label: "Activation", named: /\bactivation\b/i, own: first("button[data-save-activation]"), ...box(first('input[aria-label="Address for East"]')), to: "kept-way" },
+  Activation: { tab: "Launch", label: "Activation", named: /\bactivation\b/i, inside: openEast, own: page => east(page).locator("button[data-save-activation]"), ...box(page => east(page).getByLabel("Address", { exact: true })), to: "kept-way" },
   Settings: { tab: "Screens", label: "Settings", named: /(?<!\bflow )\bsettings\b/i, own: first("button[data-funnel-settings-save]"), ...box(page => field(page, "Headline")), to: "Kept words" },
 };
 const NAMES = Object.keys(PANELS), TIMER = "Offer countdown", CALC = "Year number";
@@ -58,8 +64,8 @@ const MORE: Record<string, Panel> = {
   "Variables, a timer's At zero, also": { ...PANELS.Variables!, to: "Hide timer parts", inside: stored(TIMER, "button[data-p15-outcome]"), reach: first1("button[data-l1-save-timer]"),
     read: async page => (await outcomes(page).evaluateAll(L => L.filter(e => e.getAttribute("aria-pressed") === "true" || e.getAttribute("aria-checked") === "true").map(e => e.textContent!.trim()))).join(), write: async (page, v) => { await outcomes(page).filter({ hasText: v || "Nothing else" }).first().click(); } },
   "Variables, a calculation": { ...PANELS.Variables!, to: "0", inside: stored(CALC, "button[data-l1-save-calc]"), reach: first1("button[data-l1-save-calc]"), read: async page => (await field(page, "Round to")).inputValue(), write: async (page, v) => { await (await field(page, "Round to")).selectOption(v); } },
-  "Activation, Analytics ID": { ...PANELS.Activation!, to: "G-ABC1234567", inside: async page => { await page.locator("[data-insp-tab-btn]:visible").filter({ hasText: /^\s*Per site\s*$/ }).click(); await settle(page); }, reach: async page => { await page.locator("[data-insp-tab-btn]:visible").filter({ hasText: /^\s*Sites\s*$/ }).click(); await settle(page); },
-    ...box(page => field(page, "Analytics ID for this funnel on this site (East)")) },
+  "Activation, Analytics ID": { ...PANELS.Activation!, to: "G-ABC1234567",
+    ...box(page => east(page).getByLabel("Analytics ID", { exact: true })) },
 };
 const OF = (name: string): Panel => PANELS[name] ?? MORE[name]!, SAVE = /\bsave\b/i, T = { timeout: 420_000 };
 

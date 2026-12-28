@@ -1,13 +1,14 @@
-// T53.1: two windows of the section editor (Question, Yes / No, Content, 'Message after an answer') save into the saved
+// T53.1: two windows of the section editor (Question, Yes / No, Content, 'Answer message') save into the saved
 // theme. Every row in both orders; a case's line names the row, the requests with their times, and what was wrong.
 import { afterAll, beforeAll, describe } from "vitest";
-import { START, close, empty, funnelLook, funnelOwn, openWindow, pick, place, row, rows, save, shows, staysFor, start, themeLook, themeStays, themesPage, type Kit } from "./helpers/dyn-t53-two";
+import { START, close, empty, funnelLook, funnelOwn, openWindow, pick, place, row, rows, save, shows, staysFor, themeLook, themeStays, themesPage, type Kit } from "./helpers/dyn-t53-two";
+import { startSectionWindows } from "./helpers/section-answer-message";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 
 const SOLID = { style: "Solid" }, OUTLINE = { style: "Outline" }, SQUARE = { corners: "Square" };
 describe.skipIf(!hasSqlite)("T53.1 the section editor saves the shared theme", () => {
   let kit: Kit;
-  beforeAll(async () => { kit = await start(); }, 60_000);
+  beforeAll(async () => { kit = await startSectionWindows(); }, 60_000);
   afterAll(() => kit?.close());
   const { bothKept, firstStays, two, took, requests, stands, refused } = rows("section", () => kit);
 
@@ -41,11 +42,15 @@ describe.skipIf(!hasSqlite)("T53.1 the section editor saves the shared theme", (
     took(c, a, await save(a));
     await p.locator('[data-outline-qid="b_q"] [data-outline-row]:visible').first().click(); await p.waitForTimeout(400);
     await p.locator('[data-insp-tab-btn="Style"]:visible').first().click(); await p.waitForTimeout(400);
-    // The button says 'Use for whole funnel'; its question is "Use this look for every button in this funnel?".
+    // The button says 'Use for funnel'; its question is "Use this look for every button in this funnel?".
     await p.locator('[data-insp-option="Outline"]:visible').first().click(); await p.waitForTimeout(400);
-    const use = p.locator("button:visible").filter({ hasText: /^\s*Use for whole funnel\s*$/ }).first();
+    const use = p.locator("button:visible").filter({ hasText: /^\s*Use for funnel\s*$/ }).first();
     const before = b.sent.length;
-    await use.click(); await p.waitForTimeout(2500);
+    await use.click();
+    const question = p.locator("dialog.studio-confirm:visible");
+    b.asked.push(await question.locator("b").innerText());
+    await question.getByRole("button", { name: "Use", exact: true }).click();
+    await p.waitForTimeout(2500);
     c.note(`B was asked ${JSON.stringify(b.asked)}, sent then ${JSON.stringify(b.sent.slice(before).map(s => `${s.method} ${s.path} ${s.status}`))}`);
     c.ok("set-up: B wasn't asked about every button", b.asked.some(q => /look for every button/.test(q)), b.asked);
     const own = await funnelOwn(kit, at);

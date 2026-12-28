@@ -177,7 +177,11 @@ export async function measure(l: Lead, size: Size, open: boolean, picked: boolea
     const k=css(cap), name=k.fontSize+'/'+k.fontWeight+(k.textTransform==='uppercase'?' capitals':''); if (name!=='10.5px/600') say('Look','names in '+name+' instead of 10.5/600');
     const cur=under('Price currency'); if (innerWidth>900 && cur && Math.abs(rect(cur).width-B.width)>2) say('Look','the Click link is '+px(B.width)+' wide, Price currency '+px(rect(cur).width));
     const v=css(plus); if (px(v.fontSize)!==11.5 || v.fontWeight!=='600') say('Look','+ Value in '+v.fontSize+'/'+v.fontWeight+' instead of 11.5/600');
-    if (picked && document.activeElement===box) { const navy=[c.borderTopColor,c.outlineStyle==='none'?'':c.outlineColor,c.boxShadow].join(' ').match(/rgba?\\([^)]*\\)/g)||[]; if (!navy.some(t=>{const [r,g,b,a]=t.match(/[\\d.]+/g).map(Number); return r<90 && g<120 && b>r && a!==0;})) say('Look','the Click link has the focus without a navy ring: '+navy.join(' ')); }
+    // T356 applies the T266 offer focus rule to Card too.
+    if (picked && document.activeElement===box) {
+      const ring=[c.outlineWidth,c.outlineStyle,c.outlineColor,c.outlineOffset].join(' ');
+      if (ring!=='2px solid rgb(140, 169, 206) -2px') say('Look','the Click link has the wrong focus ring: '+ring);
+    }
     const fold=captions('Card the visitor sees')[0]||plain.find(e=>text(e.closest('summary')||e).startsWith('Card the visitor sees')), brand=captions('Brand name')[0];
     if (fold && brand) { const gap=rect(brand).top-rect(fold.closest('summary')||fold).bottom; if (gap<3) say('Look','the fold Card the visitor sees touches Brand name'); }
     for (const one of ['Fixed price (bid)','Price currency','Click link','Backup click link']) if (!captions(one).length) say('Minimal','the common setting '+one+' does not stand open');

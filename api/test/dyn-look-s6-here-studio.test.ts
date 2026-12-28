@@ -117,8 +117,9 @@ async function mount(mode = "dyn", own = false, during?: During) {
 
 it("reads a nested selection in stored order and shows the theme in grey without a dot", async () => {
   const { calls, field, root } = await mount();
-  expect(calls.at(-1)).toMatchObject({ method: "POST", url: plan });
-  const { draft, ...asked } = calls.at(-1).body;
+  // T226.1 also reads the answer list's timing. The panel itself opens on the card.
+  expect(calls[0]).toMatchObject({ method: "POST", url: plan });
+  const { draft, ...asked } = calls[0].body;
   expect(asked).toEqual({ scope: "part", targetId, part, funnelId: "fun-example", role: "answer_card" });
   expect(draft.components.map((c: any) => c.question_id ?? c.children.length)).toEqual(["first", 2]);
   expect(having(root, "data-look-save")).toHaveLength(0);

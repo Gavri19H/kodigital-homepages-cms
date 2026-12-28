@@ -4,11 +4,12 @@
 // WAITS FOR P01-A3E (the exact size follows the drawn kind) and for `draws` on the map row part-text/style/size (REQUESTS line
 // 2730; the rule itself: dyn-look-b5-steps-beside-exact): RED until this branch stands on both. It is not skipped, so it can't be forgotten.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { studioControl } from "./helpers/part-style";
 import { makePart } from "./helpers/dyn-look-check7-inputs";
 import { startEditor, type Editor } from "./helpers/dyn-look-p05-editor";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 
-const ENTRY = "part-text", KIND = "content/role", SIZE = "style/size", EXACT = "style/exact-size";
+const ENTRY = "part-text", KIND = "content/role";
 /** Stored kind before → the kind picked in the editor. */
 const KINDS: [from: string, to: string, stored: string][] = [["body", "Heading", "heading"], ["heading", "Body", "body"], ["body", "Kicker", "category_label"], ["heading", "Helper", "helper"]];
 
@@ -17,14 +18,33 @@ describe.skipIf(!hasSqlite)("a Text with an exact size changes its kind", () => 
   beforeAll(async () => { editor = await startEditor(); }, 120_000);
   afterAll(() => editor?.stop());
 
-  it.each([390, 1280])("at %i: exact size stored, no step marked; field emptied, saved, loaded: the stored step is marked again", async width => {
-    const before = editor.part("part-text"), row = (id: string) => editor.page.locator(`[data-insp-control="${id}"]`).first();
-    const size = async () => {
-      await editor.open("part-text", width);
-      await editor.tab("Style");
-      return row(`${ENTRY}/${SIZE}`).locator('[data-insp-option][aria-pressed="true"]').evaluateAll(els => els.map(el => el.getAttribute("data-insp-option")));
+  // T304.1 puts the steps and px in a single Size list or bar.
+  function sizeControl() {
+    const row = editor.page.locator('[data-insp-entry="part-text"] [data-one-control][data-look-key="text.size"]');
+    const pixels = row.locator('input[type="number"]');
+    const choice = studioControl(row.locator('select[aria-label="Size"]'));
+    const read = async () => {
+      await studioControl(row).reveal();
+      const picked = await studioControl(row).selected();
+      expect(picked).toHaveLength(1);
+      if (picked[0] === "px") await pixels.waitFor();
+      return { steps: picked.filter(word => word !== "px"), exact: await pixels.inputValue() };
     };
-    const type = async (value: string) => { const field = row(`${ENTRY}/${EXACT}`).locator("input").first(); await field.fill(value); await field.blur(); await editor.save(); };
+    const type = async (value: string) => {
+      if (!await pixels.isVisible()) await choice.select("unit:px");
+      await studioControl(pixels).fill(value);
+      await editor.save();
+    };
+    return { read, type };
+  }
+
+  it.each([390, 1280])("at %i: exact size stored, no step marked; field emptied, saved, loaded: the stored step is marked again", async width => {
+    const before = editor.part(ENTRY), { read, type } = sizeControl();
+    const size = async () => {
+      await editor.open(ENTRY, width);
+      await editor.tab("Style");
+      return (await read()).steps;
+    };
     try {
       const plain = makePart("part-text", 1) as Record<string, any>;
       editor.setPart("part-text", { ...plain, props: { ...plain.props, role: "body", dyn: { text_look: { size: "large" } } }, question_id: before.question_id } as never);
@@ -41,11 +61,10 @@ describe.skipIf(!hasSqlite)("a Text with an exact size changes its kind", () => 
       const before = editor.part(ENTRY);
       const row = (name: string) => editor.page.locator(`[data-insp-control="${ENTRY}/${name}"]`).first();
       const show = async (tab: string) => { await editor.open(ENTRY, width); await editor.tab(tab); };
-      const type = async (value: string) => { const field = row(EXACT).locator("input").first(); await field.fill(value); await field.blur(); await editor.save(); };
+      const { read, type } = sizeControl();
       const size = async () => {
         await show("Style");
-        return { steps: await row(SIZE).locator('[data-insp-option][aria-pressed="true"]').evaluateAll(els => els.map(el => el.getAttribute("data-insp-option"))),
-          exact: await row(EXACT).locator("input").first().inputValue() };
+        return read();
       };
       try {
         const plain = makePart(ENTRY, 1) as Record<string, any>;
@@ -55,7 +74,8 @@ describe.skipIf(!hasSqlite)("a Text with an exact size changes its kind", () => 
         expect(await size(), "17 px on the first kind").toEqual({ steps: [], exact: "17" });
 
         await show("Content");
-        await row(KIND).locator(`[data-insp-option="${to}"]`).click();
+        // T115 presents the seven kinds as a list backed by hidden buttons.
+        await studioControl(row(KIND)).pick(to);
         await editor.save();
         expect(await size(), "after the change of kind").toEqual({ steps: [], exact: "17" });
         expect(editor.part(ENTRY).props.role).toBe(stored);
@@ -66,7 +86,7 @@ describe.skipIf(!hasSqlite)("a Text with an exact size changes its kind", () => 
 
         // One more save with another change, then the size row must not have moved.
         await show("Content");
-        await row("content/text").locator("input, textarea").first().fill("Another made-up line");
+        await studioControl(row("content/text").locator("textarea")).fill("Another made-up line");
         await editor.save();
         expect(await size(), "after one more save").toEqual({ steps: own, exact: "" });
       } finally { editor.setPart(ENTRY, before); }

@@ -1,5 +1,6 @@
 // T31. Each case opens a fresh page on its own synthetic quote. Only the first
 // section PATCH's answer is held. Plans, previews and later saves run normally.
+import { studioControl } from "./helpers/part-style";
 import type { Page } from "playwright";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { saveSection } from "./helpers/dyn-look-section-save";
@@ -43,7 +44,7 @@ const key = "box.corners.all";
 const sectionSave = "#lg-section-save";
 const titleField = '[data-insp-control="part-headline/content/headline"] textarea';
 const outline = (qid: string) => `[data-outline-qid="${qid}"] [data-outline-row="part"]`;
-const here = '[data-studio-module="different-here"]';
+const here = '[data-insp-entry]:visible [data-insp-tab="Style"]';
 
 async function section(page: Page, row: number) {
   const q = await kit.quote("Cursor " + row, [{ headline: "First heading", parts: [heading(), next()] }]);
@@ -65,10 +66,8 @@ async function section(page: Page, row: number) {
     const tab = `[data-insp-entry="part-${part}"] [data-insp-tab-btn="Style"]`;
     await show(page, tab, outline(part === "headline" ? "q_title" : "q_next"));
     await page.locator(tab).click();
-    const box = page.locator(here + ' [data-look-tab-toggle="box"]');
-    await box.waitFor();
-    if (await box.getAttribute("aria-expanded") !== "true") await box.click();
-    await corners.waitFor();
+    // T115 moves the actual row into Style (Corners or the everyday rows).
+    await studioControl(corners).reveal();
   }
   async function readSaved(words: string, value: string) {
     // saveSection waits for the clean save's own page load.
@@ -277,7 +276,7 @@ for (const row of [1, 2, 5, 6, 7]) {
     expect(await storedRules()).toEqual(before);
     if (row === 2) expect(storedName()).toBe("Changed funnel");
     if (row < 3) {
-      named(notices, "Pop-up rules");
+      named(notices, "Pop-ups");
       return;
     }
     if (row === 5) await saveTable(page, 200);
@@ -304,13 +303,14 @@ for (const part of ["a", "b"]) {
   scenario(`T31.2/4${part} Flow first, Name in reports`, async page => {
     await funnel(page, "4" + part);
     const selector = '[data-l12-screen] input[name="report_name"]';
-    await show(page, selector, ...pressesTo("dyn-flow"));
-    await page.locator('[data-insp-entry="scr-test-links"]').waitFor();
+    const summary = '[data-l12-screen] details > summary';
+    await show(page, summary, ...pressesTo("dyn-flow"), '[data-insp-screen="fn-visits"]', '[data-insp-entry="fn-visits"] [data-insp-tab-btn="Progress"]');
+    await page.locator(summary).click();
     const reports = page.locator(selector);
     await reports.fill("Changed report");
     expect(await reports.inputValue()).toBe("Changed report");
     const notices = part === "a" ? await savePage(page) : [];
     await reload(page, true);
-    if (part === "a") named(notices, "Flow settings");
+    if (part === "a") named(notices, "Flow");
   });
 }

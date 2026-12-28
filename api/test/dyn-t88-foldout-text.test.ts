@@ -67,7 +67,11 @@ async function showLayers(p: Tab) {
 
 async function add(p: Tab, part: string) {
   const piece = p.locator('[data-part-id="' + part + '"]:visible').first();
-  await until(p, piece, () => p.locator('[data-rail-tab="add"]').click());
+  // T118 leaves only Questions open on narrow screens. Reveal the requested tile's group.
+  const group = p.locator("[data-part-group]").filter({ has: p.locator('[data-part-id="' + part + '"]') });
+  const summary = group.locator("summary:visible").first();
+  await until(p, summary, () => p.locator('[data-rail-tab="add"]').click());
+  if (!await piece.isVisible()) await summary.click();
   await piece.click();
   const panel = p.locator('[data-insp-entry="' + part + '"]:visible').first();
   await panel.waitFor();
@@ -82,7 +86,7 @@ async function fill(field: Locator, value: string) {
 }
 async function contents(p: Tab, titled: boolean) {
   const panel = await add(p, "part-foldout");
-  for (const name of ["First item starts open", "Only one open at a time"]) {
+  for (const name of ["Open first item", "One open item"]) {
     const toggle = panel.getByRole("switch", { name, exact: true });
     expect(await toggle.isChecked(), name).toBe(false);
   }

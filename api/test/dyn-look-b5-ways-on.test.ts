@@ -7,6 +7,7 @@
 import { existsSync } from "node:fs";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { headlineStyle, revealSetting } from "./helpers/dyn-look-style-fields";
 import admin from "../src/admin/router";
 import { markNewerEngine, markOlderEngine } from "./helpers/dyn-look-engine-marker";
 import { makeKvStub } from "./helpers/leadgen-analytics-harness";
@@ -78,10 +79,13 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
   const pick = (qid: string) => page.locator(`[data-outline-qid="${qid}"] [data-outline-row="part"]`).first().click();
   const stored = () => (db.prepare("SELECT content_json FROM leadgen_sections WHERE public_id = ?").get(screen) as { content_json: string }).content_json;
   /** The title gets an exact size, a value only the new engine draws. */
+  // T115 combines the headline's named sizes and literal px in Style.
+  const sizeBox = () => headlineStyle(page).locator('[data-look-key="text.size"] [data-look-input] input[type=number]');
   const exactSize = async () => {
     await pick("q_title");
     await page.locator('[data-insp-entry="part-headline"] [data-insp-tab-btn="Style"]').click();
-    const size = page.locator('[data-insp-entry="part-headline"] [data-insp-control*="exact-size"] input').first();
+    const size = sizeBox();
+    await revealSetting(size);
     await size.fill("31");
     await size.blur();
   };
@@ -95,14 +99,15 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await page.locator("#lg-section-save").click();
     const said = page.locator("#lg-section-error");
     await said.filter({ hasText: "engine" }).waitFor({ state: "visible" });
-    expect.soft(await said.innerText(), "which funnel").toContain('"Harbour quote · Harbour funnel" still runs the older engine');
-    expect.soft(await said.innerText(), "the way to the button").toContain("Templates › Settings › Part and motion defaults › Answers");
+    expect.soft(await said.innerText()).toContain(sectionRefusal);
+    expect.soft(await said.locator("[data-engine-way]").allInnerTexts()).toEqual(["Move to the new engine"]);
     expect(stored(), "nothing was saved").toBe(before);
 
     // One way to the button, at every width: the message itself. The list behind Checks doesn't say it a second time (T119).
     expect.soft(await page.locator("[data-check-rows] li").filter({ hasText: "engine" }).count(), "not in Checks too").toBe(0);
     const go = said.locator("[data-engine-way]");
     const [there] = await Promise.all([context.waitForEvent("page"), go.click()]);
+    expect.soft(there.url(), "which funnel").toContain("funnel=" + funnel());
     const button = there.locator("[data-lg-looks-move-open]");
     await button.waitFor({ state: "visible" });
     await expect.poll(() => button.evaluate(b => b === (b as any).ownerDocument.activeElement), { message: "the button is ready to press" }).toBe(true);
@@ -126,16 +131,24 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await markOlderEngine(db, old.public_id);
     return old.public_id as string;
   };
+  // 9d0c3f6c9 shortened only the section editor's refusal. The board and Variables show the server text.
+  const sectionRefusal = "Not saved. Move this funnel to the new engine first.";
   const NAMED = '"Harbour quote · Old funnel" still runs the older engine';
   /** What a person sees of the refusal: the sentence once, one button beside it that lies free on the screen, no id, no green "Saved.". */
-  const refusal = async (word: string) => {
+  const refusal = async (word: string, section = false) => {
     const way = page.locator("[data-engine-way]:visible");
     await way.first().waitFor();
     expect.soft(await way.allInnerTexts(), "one button").toEqual([word]);
     const text = await page.evaluate(() => (globalThis as any).document.body.innerText as string);
-    expect.soft(text.split("This save would switch the funnel's engine").length - 1, "the sentence once").toBe(1);
-    expect.soft(text, "the older funnel by its name").toContain(NAMED);
-    expect.soft(await way.first().locator("xpath=..").evaluate(box => (box as any).firstChild.textContent as string), "the sentence names the button by its own label").toContain("press " + word);
+    expect.soft(text.split(section ? sectionRefusal : "This save would switch the funnel's engine").length - 1, "the sentence once").toBe(1);
+    const sentence = await way.first().locator("xpath=..").evaluate(box => (box as any).firstChild.textContent as string);
+    if (section) {
+      expect.soft(sentence.trim()).toBe(sectionRefusal);
+      expect.soft(await page.locator("#lg-section-error [data-engine-way]").allInnerTexts()).toEqual([word]);
+    } else {
+      expect.soft(text, "the older funnel by its name").toContain(NAMED);
+      expect.soft(sentence, "the sentence names the button by its own label").toContain("press " + word);
+    }
     expect.soft(await way.first().locator("xpath=..").innerText(), "no raw id").not.toMatch(/lg[a-z]_|[0-9a-f]{12}/);
     expect.soft(await page.locator("#lg-quote-ok:visible").count(), "no green Saved").toBe(0);
     await way.first().scrollIntoViewIfNeeded();
@@ -163,7 +176,7 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     const before = stored();
     await exactSize();
     await page.locator("#lg-section-save").click();
-    const way = await refusal("Edit a copy");
+    const way = await refusal("Edit a copy", true);
     expect(stored(), "nothing was saved").toBe(before);
     await Promise.all([page.waitForURL(url => !url.pathname.includes(screen)), way.click()]);
     const copy = new URL(page.url()).pathname.split("/").at(-2)!;
@@ -184,11 +197,11 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     await exactSize();
     await page.locator("#lg-section-save").click();
     await page.locator("[data-insp-save-all]").click();
-    const way = await refusal("Move to the new engine");
+    const way = await refusal("Move to the new engine", true);
     expect.soft(await copies.count(), "nor after it").toBe(0);
     await movesOld(way, old);
-    await page.locator('[data-insp-entry="part-headline"] [data-insp-control*="exact-size"] input').first().waitFor({ state: "attached" });
-    expect.soft(await page.locator('[data-insp-entry="part-headline"] [data-insp-control*="exact-size"] input').first().inputValue(), "what was typed stays").toBe("31");
+    await sizeBox().waitFor({ state: "attached" });
+    expect.soft(await sizeBox().inputValue(), "what was typed stays").toBe("31");
   }, 180_000);
 
   /** The Variables tab's Save, with the server's own answer. */

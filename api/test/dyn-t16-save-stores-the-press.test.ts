@@ -3,7 +3,7 @@
 // product code was read. A real browser on the real editor of a section that one live funnel uses. The server stores the
 // section at once, its ANSWER is held back until the person has typed. Every case prints one line: row, what came.
 // Three records: the section (a text), the funnel's screens ("Counter number", Screen settings, Look) and the funnel's
-// theme ("Stays for" in the group "Message after an answer" of an answers part, seconds 2-10).
+// theme ("Stays for" in the group "Answer message" of an answers part, seconds 2-10).
 import type { Page, Route } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { API, EDITOR, openKit, type Obj } from "./helpers/t02-nothing-lost";
@@ -123,7 +123,7 @@ const STAYS: Setting = {
   box: p => p.locator('[data-insp-control="part-choice/action/message-after-an-answer/stays-for"] input'),
   show: p => until(p, STAYS.box(p), async () => {
     await row(p, /^\W*Choice/); await tabButton(p, "Content");
-    if (!await STAYS.box(p).isVisible()) await p.locator("[data-insp-entry=part-choice] summary:visible").filter({ hasText: /^Message after an answer$/ }).first().click({ timeout: 2000 });
+    if (!await STAYS.box(p).isVisible()) await p.locator("[data-insp-entry=part-choice] summary:visible").filter({ hasText: /^Answer message$/ }).first().click({ timeout: 2000 });
   }),
   value: (_, body) => JSON.parse(body).dyn?.popups?.toast_seconds,
 };
@@ -357,7 +357,8 @@ describe.skipIf(!hasSqlite)("T16 one press on Save stores what stood there at th
     c.is("sent for the first press", list(t, 0), [`text=${NEW_TEXT}`, "Counter number=12 (500)"]);
     c.ok("the page does not say that something isn't stored", said.length > 0);
     // The page calls this record "Flow settings".
-    c.ok("the message does not name what is not stored", said.some(n => /could not save|not saved|n.t (be )?(saved|stored)/i.test(n) && /flow|screen|counter/i.test(n)), said);
+    // T118 distinguishes the stored section from the unconfirmed changes.
+    c.ok("partial Save message", said.includes("Section saved. Other changes not confirmed. Try again."), said);
     c.is("on a fresh page after the first press", await afterReload(t.at, TEXT, COUNTER), [NEW_TEXT, ""]);
     c.is("typed and still there", [words, counter], [NEW_TEXT, "12"]);
     c.ok("no orange dot although the number is unsaved", last(t).dot);

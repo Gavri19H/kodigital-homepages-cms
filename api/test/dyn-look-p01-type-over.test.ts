@@ -1,3 +1,4 @@
+import { chooseElement, studioControl } from "./helpers/part-style";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { adminBrowser, type CatalogueDb } from "./helpers/catalogue-admin";
 import { openCatalogue } from "./helpers/catalogue-store";
@@ -10,7 +11,7 @@ vi.setConfig({ testTimeout: 60000, hookTimeout: 60000 });
 let db: CatalogueDb, ui: Awaited<ReturnType<typeof adminBrowser>>;
 const x = "box.shadow.x", y = "box.shadow.y", blur = "box.shadow.blur";
 const spread = "box.shadow.spread", colour = "box.shadow.colour";
-const panel = () => ui.page.locator('[data-studio-module="different-here"]');
+const panel = () => ui.page.locator('[data-insp-entry]:visible [data-insp-tab="Style"]');
 const row = (key: string) => panel().locator(`[data-look-key="${key}"]`);
 const box = (key: string) => row(key).locator(key === colour ? 'input[type="text"]' : 'input[type="number"]');
 const focused = (key: string) => box(key).evaluate(node => node === (node as any).ownerDocument.activeElement);
@@ -38,9 +39,9 @@ async function openPanel(width: number, large = true) {
   await ui.visit(db.routes.section + "/edit");
   await ui.page.locator('[data-outline-row="part"]').filter({ visible: true }).first().click({ timeout: 10000 });
   await ui.page.locator('[data-insp-tab-btn="Style"]').filter({ visible: true }).first().click({ timeout: 10000 });
-  await panel().locator("[data-here-role]").selectOption("answer_card", { timeout: 10000 });
-  await panel().locator("[data-look-tab-toggle]").first().waitFor({ state: "visible", timeout: 10000 });
-  if (!(await box(x).isVisible())) await panel().locator('[data-look-tab-toggle="box"]').click();
+  // T115 keeps each group in a separate disclosure in the selected part.
+  await chooseElement(panel(), "answer_card");
+  await studioControl(box(x)).reveal();
 }
 
 async function type(key: string, value: string) {
@@ -155,6 +156,7 @@ describe.each([390, 1280])("typing in neighbouring look fields at %i", width => 
   it.each([["box.corners.tl", "box.corners.tr"], ["box.pad.top", "box.pad.right"]] as const)(
     "replaces a filled neighbour of %s", async (first, next) => {
       await openPanel(width);
+      await studioControl(box(next)).reveal();
       await box(next).click();
       await type(next, "12");
       await box(next).blur();

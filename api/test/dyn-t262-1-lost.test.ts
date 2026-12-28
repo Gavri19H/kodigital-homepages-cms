@@ -1,5 +1,6 @@
 // T262.1: nobody's own Save is called another window's, and the list shows what is stored (S0:RULE-OWN-PRESS). Adapted from T257's file, from the
 // page of the order alone, before any product code was read. LOST = stored, its answer cut off. Never a reload.
+import { confirmRuleDelete } from "./helpers/s0-studio-question";
 import { describe, expect, it } from "vitest";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 import { API } from "./helpers/t02-nothing-lost";
@@ -59,7 +60,7 @@ async function trial(key: Key, width: number) {
       }
       if (key === "d" || key === "e") {
         if (key === "e") { await w.there({ priority: 5 }); check(short(w.one(w.winter)) === "Winter two, eligibility, 5, active", "set-up: Priority 5 is stored", stored(w)); }
-        await inWindow(p, "Delete").click(); await until(p, () => h.writes().length, n => n > 1, 3000); await rest(h);
+        await inWindow(p, "Delete").click(); await confirmRuleDelete(p, "Winter"); await until(p, () => h.writes().length, n => n > 1, 3000); await rest(h);
         const all = h.writes(), saves = all.filter(e => e.method === "PATCH"), dels = all.filter(e => e.method === "DELETE");
         saw.push(`the Save once more: ${saves.length === 2 ? `same letters ${saves[0]!.body === saves[1]!.body}, same tag ${saves[0]!.match === saves[1]!.match}` : "not sent"}`, `asked in between: ${N((p as { asked?: string[] }).asked ?? [])}`);
         if (saves.length !== 2 || saves[0]!.body !== saves[1]!.body || saves[0]!.path !== saves[1]!.path) faults.push(`the same Save once more, letter for letter, wanted: ${N(saves.map(e => [e.status, e.body]))}`);
@@ -112,7 +113,7 @@ async function later(key: Later, width: number) {
       await lostSave(o, false); check(stored(w) === two(1), "set-up: the lost Save is stored", stored(w));
       if (key === "U1") {
         await w.there({ priority: 5 }); check(stored(w) === two(5), "set-up: Priority 5 is stored", stored(w));
-        await inWindow(p, "Delete").click(); await until(p, () => h.writes().length, n => n > 1, 3000); await rest(h);
+        await inWindow(p, "Delete").click(); await confirmRuleDelete(p, "Winter"); await until(p, () => h.writes().length, n => n > 1, 3000); await rest(h);
         const bad = await said(p, LINE, "window", before, "Winter two"); if (bad) faults.push("before Cancel: " + bad);
         await cancel(o); await p.evaluate("window.__t262line = 0"); await rest(h);
         if (stored(w) !== two(5)) faults.push(`stored after Cancel: ${two(5)} wanted, saw ${stored(w)}`);
@@ -126,7 +127,7 @@ async function later(key: Later, width: number) {
           if (!await windowGone(p)) { faults.push(`the window stays open after Save rule: ${N((await reds(p)).filter(x => !before.includes(x)))}`); await shut(); }
         }
       } else if (key === "U3") {
-        c.drop = "DELETE"; await inWindow(p, "Delete").click(); await until(p, () => h.writes().some(e => e.method === "DELETE" && e.status), Boolean, 6000); await rest(h);
+        c.drop = "DELETE"; await inWindow(p, "Delete").click(); await confirmRuleDelete(p, "Winter"); await until(p, () => h.writes().some(e => e.method === "DELETE" && e.status), Boolean, 6000); await rest(h);
         const dels = h.writes().filter(e => e.method === "DELETE"); check(dels.length === 1 && dels[0]!.status === -1, "set-up: one Delete, broken off", [asked(h), await reds(p)]); await shut();
       } else {
         if (key === "U2-lost") a.way = "lost"; await saveRule(p); await until(p, () => h.writes().length, n => n > 1, 3000); await rest(h);
@@ -167,10 +168,22 @@ async function never(key: Never, width: number) {
       if (key === "U5") {
         await w.s.send("DELETE", h.writes()[0]!.path.slice(API.length)); check(stored(w) === left, "set-up: Winter is deleted there", stored(w)); o.say("deleted there");
       }
-      const questions = p.asked.length; o.say("Delete pressed"); await inWindow(p, "Delete").click(); // once, never again
+      // Count CMS questions too, including a second question left unanswered.
+      await p.evaluate(() => {
+        const seen: string[] = [];
+        const observer = new MutationObserver(records => {
+          for (const record of records) for (const node of Array.from(record.addedNodes)) {
+            if (node instanceof Element && node.matches("dialog.studio-confirm")) seen.push(node.getAttribute("aria-label") ?? "");
+          }
+        });
+        observer.observe(document.body, { childList: true });
+        Object.assign(window, { deleteQuestions: () => { observer.disconnect(); return seen; } });
+      });
+      const questions = p.asked.length; o.say("Delete pressed"); await inWindow(p, "Delete").click(); await confirmRuleDelete(p, "Winter"); // once, never again
       await until(p, () => h.writes().length, n => n > 1, 3000); await rest(h);
       const all = h.writes(), saves = all.filter(e => e.method === "PATCH"), dels = all.filter(e => e.method === "DELETE"), again = saves[1]?.status ?? 0;
-      if (p.asked.length - questions !== 1) faults.push(`the question came ${p.asked.length - questions} times, not once: ${N(p.asked.slice(questions))}`);
+      const deleteQuestions = p.asked.slice(questions).concat(await p.evaluate("window.deleteQuestions()") as string[]);
+      if (deleteQuestions.length !== 1) faults.push(`the question came ${deleteQuestions.length} times, not once: ${N(deleteQuestions)}`);
       if (saves.length !== 2 || saves[0]!.body !== saves[1]!.body || saves[0]!.path !== saves[1]!.path) faults.push(`the same Save once more, letter for letter, wanted: ${N(saves.map(e => [e.status, e.body]))}`);
       else if (key === "U5" ? again !== 404 : again < 400 || again >= 500 || again === 412) faults.push(`the Save once more: ${key === "U5" ? "404" : "refused, not with 412"} wanted, saw ${again}`);
       if (dels.length !== 1 || all.at(-1) !== dels[0] || key === "U4" && !(dels[0]!.status >= 200 && dels[0]!.status < 300)) faults.push(`one ${key === "U4" ? "good " : ""}Delete as the last request wanted, saw ${asked(h)}`);

@@ -705,7 +705,7 @@ for (const width of [390,1280] as const) describe(`${width}px`, () => {
   }, WAIT);
 
   // One session, two tabs. The competing edit goes through its own loaded editor.
-  for (const same of [true,false]) it("T148.1 row 3 second tab, " + (same ? "same setting loses Spring to May" : "different setting loses 9.99 to 29.99"), async () => {
+  for (const same of [true,false]) it("T148.1 row 3 second tab, " + (same ? "same setting keeps Spring" : "different setting keeps 9.99"), async () => {
     await open();
     await priceSaved();
     await rename("May");
@@ -723,17 +723,21 @@ for (const width of [390,1280] as const) describe(`${width}px`, () => {
       await readPlans(other,otherEdit,"other tab");
     } finally { await other.close(); }
     verifyStored(initial,otherEdit,await stored(),"other tab");
+    // T278 rejects stale offers even when the windows edited different settings.
+    const before = writes.length;
     await press(page);
     const result = await settled(page);
-    check(result.includes("Saved."),true,"older draft " + result);
-    check(result.includes(CONFLICT),false,"unversioned offer " + result);
-    await unsaved(page,false,"older draft saved");
+    check(writes.slice(before).map(w => w.status),[412],"older draft refused");
+    check(result.includes("Saved."),false,"older draft " + result);
+    check(result.includes(CONFLICT),true,"revision conflict " + result);
+    await unsaved(page,true,"older draft retained");
     const older = {name:"May",cents:2999};
-    verifyStored(initial,older,await stored(),"older draft replaces " + JSON.stringify(otherEdit));
+    verifyStored(initial,otherEdit,await stored(),"newer offer survives stale Save");
     check(await field(page,"Offer name").inputValue(),"May","draft name");
     check(await price().inputValue(),"29.99","draft price");
     await design(page,"offer-plans",same ? "other-name" : "other-price");
     await readPlans(page,older,"older draft");
+    await reload(otherEdit);
   },WAIT);
 
   it("T148.1 row 3 lost Spring, undo, correcting Save refused, then ordinary Save", async () => {
