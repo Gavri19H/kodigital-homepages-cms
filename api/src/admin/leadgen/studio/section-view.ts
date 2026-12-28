@@ -1,3 +1,4 @@
+import { activityName } from "../activity-name";
 import { escapeHtml } from "../../templates/layout";
 import type { StudioSectionView } from "../ui-section-studio";
 import { notFolds } from "../panel-pieces";
@@ -14,7 +15,7 @@ function studioSectionPicker(view: StudioSectionView, key: "activity" | "vertica
   return `<div class="builder-pair">
       <label for="lg-section-${key}">${label}</label>
       <select id="lg-section-${key}" name="${key}" data-studio-${key} required>
-        <option value="${value}" selected>${value || prompt}</option>
+        <option value="${value}" selected>${(key === "activity" ? activityName(value) : value) || prompt}</option>
       </select>
       <button type="button" data-studio-new-${key} aria-label="Create a new ${key}" title="Create a new ${key}">+</button>
     </div>`;

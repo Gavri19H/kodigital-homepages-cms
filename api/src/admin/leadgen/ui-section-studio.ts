@@ -90,6 +90,7 @@ import { embedFn } from "./embed-fn";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { STUDIO_DYN_CANVAS_TARGETS, STUDIO_DYN_RULE_FIELDS, studioDynClient, studioDynEditsButtons, studioDynInspectorPanels, studioDynLibraryGroups, studioDynTileMeta } from "./dynamic/studio-slots";
 import { frameElementCss, frameElementPanel, frameElementScript } from "./studio/frame-element";
+import { activityName } from "./activity-name";
 import { fillSectionView, sectionViewCss, timingBar } from "./studio/section-view";
 import { selectionTools, workspaceHeader, workspaceScript } from "./studio/workspace";
 import { builderContent, builderStyles, editorFontFaces } from "./builder-design";
@@ -21303,7 +21304,7 @@ ${inspector ? `  var mapsJobRiskBtn = window.__studio.messages.panelNote(documen
     wrap.style.borderStyle = empty ? 'dashed' : 'solid';
     sel.style.color = empty ? '${STUDIO_COLOR.faint}' : 'inherit';
   }
-  function populateOptionSelect(sel, items, current, placeholderLabel) {
+${inspector ? `  var activityCaption = ${embedFn(activityName)};\n` : ""}  function populateOptionSelect(sel, items, current, placeholderLabel) {
     if (!sel) { return; }
     clearChildren(sel);
     var values = items.slice();
@@ -21316,7 +21317,7 @@ ${inspector ? `  var mapsJobRiskBtn = window.__studio.messages.panelNote(documen
     for (i = 0; i < values.length; i++) {
       o = document.createElement('option');
       o.value = values[i];
-      o.textContent = values[i];
+      o.textContent = ${inspector ? "sel === activitySel ? activityCaption(values[i]) : " : ""}values[i];
       sel.appendChild(o);
     }
     sel.value = current;
@@ -21419,7 +21420,7 @@ ${inspector ? `  var mapsJobRiskBtn = window.__studio.messages.panelNote(documen
     if (!target.sel) { closeNewSharedValueModal(); return; }
     var o = document.createElement('option');
     o.value = v;
-    o.textContent = v;
+    o.textContent = ${inspector ? "target.sel === activitySel ? activityCaption(v) : " : ""}v;
     target.sel.appendChild(o);
     target.sel.value = v;
     refreshPairPillState(target.sel);

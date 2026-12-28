@@ -226,7 +226,7 @@ export const inspectorLayoutScript = `(function () {
       var room = group.offsetWidth;
       if (!room) return;
       var labels = list.map(choiceText);
-      var form = fits(labels.map(function (label, i) { return shortChoice(list[i], label); }), room) ? 'joined' : 'list';
+      var form = choiceCount(group, list.length) && fits(labels.map(function (label, i) { return shortChoice(list[i], label); }), room) ? 'joined' : 'list';
       list.forEach(function (item, i) {
         var label = labels[i];
         var short = shortChoice(item, label);
@@ -253,8 +253,13 @@ export const inspectorLayoutScript = `(function () {
       }
       mirror(group, list, form === 'list');
     }
+    function choiceCount(control, count) {
+      // Loop keeps all effects together whenever their captions fit.
+      return count >= 2 && (count <= 5 ||
+          control.closest('[data-look-key="motion.loop.effect"],[data-insp-control$="/keeps-drawing-attention"]'));
+    }
     function fits(words, room) {
-      if (words.length < 2 || words.length > 5 || !room) return false;
+      if (!room) return false;
       pen.font = '600 10.5px Inter, sans-serif';
       return words.reduce(function (sum, word) {
         return sum + Math.ceil(pen.measureText(word).width) + 13;
@@ -273,11 +278,11 @@ export const inspectorLayoutScript = `(function () {
         if (bar) bar.remove();
         return;
       }
-      var options = select.options.length <= 5 ? Array.from(select.options) : [];
-      if (options.length < 2 || options.length > 5 || select.closest('[data-insp-row-elsewhere]')) {
+      if (!choiceCount(select, select.options.length) || select.closest('[data-insp-row-elsewhere]')) {
         if (bar) bar.remove();
         return;
       }
+      var options = Array.from(select.options);
       var words = options.map(function (item) { return item.label.trim(); });
       var box = select.parentElement;
       if (box.tagName === 'LABEL' && !box.clientWidth) box = box.parentElement;
@@ -739,7 +744,7 @@ export const inspectorLayoutScript = `(function () {
       // Keep those actions on the same pair used by other value boxes.
       entry.querySelectorAll('[data-insp-control="part-highlight/content/or-a-value"] button').forEach(function (button) {
         if (button.textContent === '+ Value') {
-          button.textContent = '{+}';
+          button.textContent = 'Insert value';
           button.setAttribute('aria-label', 'Insert value');
         } else if (button.textContent === 'Format of a value…') {
           button.textContent = 'Format';
@@ -753,6 +758,25 @@ export const inspectorLayoutScript = `(function () {
         picker.parentElement.setAttribute('data-number-tools', '');
         row.after(picker.parentElement);
       }
+      entry.querySelectorAll('[data-l1-value-button]').forEach(function (button) {
+        var format = button.nextElementSibling;
+        if (!format || !format.matches('[data-l1-format-button]') || !format.offsetWidth) return;
+        var style = getComputedStyle(button);
+        pen.font = style.fontWeight + ' ' + style.fontSize + ' ' + style.fontFamily;
+        var need = Math.ceil(pen.measureText('Insert value').width) + parseFloat(style.paddingLeft) +
+          parseFloat(style.paddingRight) + format.offsetWidth + 8;
+        var box = button.parentElement;
+        if (!box.clientWidth) box = box.parentElement;
+        var label = box.clientWidth >= need ? 'Insert value' : '{+}';
+        if (button.textContent !== label) button.textContent = label;
+      });
+      entry.querySelectorAll('[data-insp-control$="/question-label-on-the-page"] [data-l2=look-label]').forEach(function (select) {
+        var label = select.parentElement.firstChild;
+        if (label && label.nodeType === 3 && label.data.trim() === 'Question label') {
+          select.setAttribute('aria-label', 'Question label');
+          label.remove();
+        }
+      });
       studioWords(entry);
       compactRows(entry);
       entry.querySelectorAll('details.lg-insp-group').forEach(function (group) {

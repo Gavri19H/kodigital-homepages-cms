@@ -70,7 +70,7 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
     if (tab === "Animation") return /^(Entrance|Loop|Count up|Count up from|Count from|Count time|Count-up.*|Several numbers|Takes|Each bar takes|All bars take|Total time|Slide change|Auto-play every|Slides move|Slide change takes|Bars fill|Line draws)$/i.test(name);
     if (entry === "part-trust" && /^(Background colour|Box colour)$/.test(name)) return true;
     if (entry === "part-card") return /^(Background|Card colour|Strength|Border|Shadow|Corners|Position|Alignment)$/i.test(name);
-    if (entry === "part-button") return /^(Look|Width|Position|Corners)$/i.test(name);
+    if (entry === "part-button") return /^(Look|Width|Stick to screen|Corners)$/i.test(name);
     if (/^part-(choice|picture-answers|multi-select|car)$/.test(entry)) return /^(Answers per row|Answer height|Answer pictures|Picture placement|Picture place)$/i.test(name)
       || entry !== "part-choice" && name === "Look";
     if (/^part-(text|headline|subheadline)$/.test(entry)) return /^(Size|Exact size|Text size|Weight|Text weight|Alignment|Text alignment|Text colour)$/i.test(name);

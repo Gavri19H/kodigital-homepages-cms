@@ -3314,7 +3314,7 @@ ${inspectorHost ? "      rows[i].elAt = out.length;\n" : ""}      var entry = {}
       var tval = getPath(themeShown, themeControls[i].getAttribute('data-theme-key'));
       themeControls[i].value = tval === null || tval === undefined ? '' : String(tval);
     }
-    syncAllMediaFields();
+${inspectorHost ? "    syncThemeSizes();\n" : ""}    syncAllMediaFields();
     paintSwatches();
     markStripSelection();
     // P8-1 J1 (F-2): the §4.5 override switch is one of this panel's controls,
@@ -3413,6 +3413,13 @@ ${inspectorHost ? "      rows[i].elAt = out.length;\n" : ""}      var entry = {}
   // persist — a REJECTED autosave announces nothing and stays retryable.
 ${inspectorHost ? `  // Every answer to a stored theme says what the funnel holds now (a copied preset, another window's change). Over it
   // lie only the settings that are still unsaved. One the answer already holds isn't (its own answer was lost).
+  function syncThemeSizes() {
+    Array.prototype.forEach.call(root.querySelectorAll('[data-theme-size]'), function (row) {
+      var pick = row.querySelector('select'), px = row.querySelector('input');
+      px.hidden = px.value === '';
+      if (!px.hidden) { pick.value = 'exact'; }
+    });
+  }
   function takeThemeReply(reply, cancelled) {
     if (!reply.effective_tokens) { return; }
     var unsaved = valuesAt(Object.keys(themeDirtyPaths), workingTheme), held;
@@ -3431,6 +3438,7 @@ ${inspectorHost ? `  // Every answer to a stored theme says what the funnel hold
       var value = getPath(held, el.getAttribute('data-theme-key'));
       if (el !== document.activeElement || el.type !== 'number') { el.value = value === null || value === undefined ? '' : String(value); }
     });
+    syncThemeSizes();
     paintSwatches();
     markStripSelection();
   }
