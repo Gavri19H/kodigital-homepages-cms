@@ -1,5 +1,5 @@
 import { afterAll, describe, it } from "vitest";
-import { openEditor, world, panel, quiet, frames, toPanel, reload, N, type Ed, type World, type One } from "./dyn-t308-page";
+import { openEditor, world, panel, quiet, frames, toPanel, reload, vis, N, type Ed, type World, type One } from "./dyn-t308-page";
 import { saveSection } from "./dyn-look-section-save";
 import { title } from "./dyn-t347-cases";
 import { judge, picture, labels, twice, type Region } from "./cms-design";
