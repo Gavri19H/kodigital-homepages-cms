@@ -6996,7 +6996,7 @@ ${inspectorHost ? `  // FULL-U2 (SA-1): in the settings panel the dialog is draw
     var auction = fsById('lg-auction-id');
     if (!auction) { return; }
     auction.scrollIntoView({ block: 'center', inline: 'nearest' });
-    auction.focus({ preventScroll: true });
+    
   };
 ` : ""}  function closeFunnelSettings(${inspectorHost ? "stay" : ""}) {
     if (fsettings && fsettings.writing) { return; }${inspectorHost ? "\n    if (fsUnsure()) { var lost = fsettings.funnel, lostVersion = fsettings.variant; fsReread(function () { hide(fsettingsEl); if (fsettingsInline()) { openFunnelSettings(lost, lostVersion); } }); return; }" : ""}
