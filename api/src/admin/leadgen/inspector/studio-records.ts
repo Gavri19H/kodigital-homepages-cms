@@ -543,10 +543,15 @@ export function studioRecordsScript(): string {
   function resolveFunnel() {
     var search = window.location && window.location.search;
     var requested = search ? new URLSearchParams(search).getAll('funnel') : [];
-    if (requested.length) {
-      if (requested.length !== 1 || requested[0].indexOf('lgf_') !== 0) return Promise.resolve(null);
-      return funnelRow(requested[0]);
-    }
+    if (!requested.length) return defaultFunnel();
+    var fallback = function () { return sectionRef() ? defaultFunnel() : null; };
+    if (requested.length !== 1 || requested[0].indexOf('lgf_') !== 0) return Promise.resolve(fallback());
+    return funnelRow(requested[0]).then(function (row) { return row || fallback(); }, function (error) {
+      if (error.status === 404 && sectionRef()) return defaultFunnel();
+      throw error;
+    });
+  }
+  function defaultFunnel() {
     // X3 (ruling 3c): the Themes page edits the funnels that show the selected theme (ui-theme-manager.ts).
     if (!quote && Array.isArray(themeFunnels)) {
       return Promise.all(themeFunnels.map(function (id) {

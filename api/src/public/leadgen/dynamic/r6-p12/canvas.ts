@@ -195,7 +195,7 @@ export const canvasScript = `
             if (part.children) indexParts(part.children);
           });
         }
-        indexParts(content && content.components);
+        indexParts(root.drawnParts || (content && content.components));
         nodes.forEach(function (host) {
           var part = parts.get(host.getAttribute('data-lg-dyn-id')); if (!part) return;
           var comp = Object.assign({}, part, { dyn: part.props && part.props.dyn });

@@ -118,6 +118,7 @@ export const bindChartCanvas = `(function () {
         sim: { answers: answers() }, dyn: draft.dyn, design_overrides: draft.design_overrides };
       if (preview) body = frame.chartRequest;
       else {
+        if (region.drawnParts) body.content_json = Object.assign({}, draft.content, { components: region.drawnParts });
         var funnel = document.querySelector && document.querySelector('[data-preview-in]');
         var version = document.querySelector && document.querySelector('[data-preview-version]');
         if (funnel && funnel.value) {

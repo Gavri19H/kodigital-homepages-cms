@@ -192,7 +192,7 @@ export const module = {
     }
     // "Stick to the bottom" on a Group, Card, note or timer: the visitor page's own script lays the bar out, once per drawing. It gets
     // no observers and no events, because the canvas is laid out again after every change anyway. Sliding in and hiding stay the page's.
-    function stickParts(doc) {
+    function stickParts(doc, parts) {
       if (doc.lgLeaveStuck) doc.lgLeaveStuck();
       doc.lgLeaveStuck = null;
       var view = doc.defaultView, hooks, none = function () {}, section;
@@ -214,7 +214,7 @@ export const module = {
           }
           walk(node.children);
         });
-      })(model && model.content && model.content.components);
+      })(parts || (model && model.content && model.content.components));
       if (!hooks || !section) return;
       hooks.screenEnter(0, { section_public_id: '' }, section);
       doc.lgLeaveStuck = function () { hooks.screenLeave(0); };
@@ -291,7 +291,8 @@ export const module = {
       }
       layoutPins(doc);
       spaceParts(doc);
-      stickParts(doc);
+      var region = doc.getElementById('lg-studio-canvas-render');
+      stickParts(doc, frame === canvas ? canvas.mergedParts : region && region.drawnParts);
       // Measure after resetting the frame and top padding, before either edge gets its reserve.
       var height = Math.max(minimum, doc.body.scrollHeight, Math.ceil(doc.body.getBoundingClientRect().height));
       frame.style.height = height + 'px';
@@ -906,7 +907,7 @@ export const module = {
         if (id) body.section_public_id = id;
         if (!visiting) body.look_read_back = true;
         // The scripts that draw what the page adds after its start (the country picker, an icon list's words) read the parts here.
-        canvas.drawnParts = JSON.parse(body.content_json).components;
+        var content = JSON.parse(body.content_json);
         body.headline = section.headline_text;
         body.subheadline = section.subheadline_text;
         body.continue_mode = section.continue_mode;
@@ -915,8 +916,12 @@ export const module = {
         return read('/sections/preview', body).then(function (reply) {
           if (version !== renderVersion) return;
           // Charts need the projected parts for this exact draft or visited screen.
+          canvas.mergedParts = reply.preview.drawn_parts;
+          if (canvas.mergedParts) content.components = canvas.mergedParts;
+          canvas.drawnParts = content.components;
           canvas.chartAnswers = reply.preview.chart_answers || {};
-          canvas.chartRequest = { runtime: true, section_public_id: id, content_json: body.content_json,
+          canvas.chartRequest = { runtime: true, section_public_id: id,
+            content_json: canvas.mergedParts ? JSON.stringify(content) : body.content_json,
             viewport: viewport, headline: body.headline, subheadline: body.subheadline,
             studio_canvas: true, studio_funnel: picker.value, studio_variant: variant.value, studio_answers: body.studio_answers };
           // The chart pack reads Visuals from the helper document's :root.
@@ -974,17 +979,11 @@ export const module = {
     // placements in that quote first, then the quote's other funnels), or, opened from the Sections list, the
     // section's only funnel. '' when neither applies, or once the operator has picked a funnel here.
     var operatorPicked = false;
-    function startFunnel(catalogue, usage) {
+    function startFunnel(catalogue, usage, context) {
       if (operatorPicked) return '';
+      if (context) return context.public_id;
       var root = document.querySelector('[data-insp-root]');
       var opened = root && root.getAttribute('data-insp-quote-id');
-      var requested = new URLSearchParams(window.location.search).getAll('funnel');
-      var id = requested.length === 1 && requested[0];
-      if (id && funnels[id] && (usage.some(function (row) {
-        return row.funnel_public_id === id || (!row.funnel_public_id && row.quote_public_id === funnels[id].quote);
-      }) || catalogue.quotes.some(function (quote) {
-        return quote.public_id === funnels[id].quote && (quote.public_id === opened || String(quote.id) === opened);
-      }))) return id;
       var ids = [];
       function add(id) { if (id && funnels[id] && ids.indexOf(id) === -1) ids.push(id); }
       function quoteFunnels(publicId) { (catalogue.groups[publicId] || []).forEach(function (row) { add(row.public_id); }); }
@@ -1002,7 +1001,7 @@ export const module = {
       });
       return ids.length === 1 ? ids[0] : '';
     }
-    function populateFunnels(catalogue, usage) {
+    function populateFunnels(catalogue, usage, context) {
       funnels = Object.create(null);
       catalogue.quotes.forEach(function (quote) {
         (catalogue.groups[quote.public_id] || []).forEach(function (row) {
@@ -1034,7 +1033,12 @@ export const module = {
       });
       // FULL-FK: Preview in starts on the funnel the editor was opened from (quote_id), or — opened from the Sections
       // list — on the section's only funnel. Otherwise the last pick (or the first placement) as before.
-      var opening = startFunnel(catalogue, usage);
+      var opening = startFunnel(catalogue, usage, context);
+      if (opening && !funnels[opening]) {
+        setChoices(picker, options, '', 'Saved funnel unavailable');
+        picker.firstChild.disabled = true;
+        return;
+      }
       if (opening) {
         setChoices(picker, options, opening, options.length ? '' : 'Section only');
         return;
@@ -1166,11 +1170,14 @@ export const module = {
       var id = studio.state().public_id;
       var usage = id ? read('/sections/' + encodeURIComponent(id) + '/usage').then(function (r) { return r.usage.variants; })
         .catch(function () { return []; }) : Promise.resolve([]);
-      choicesLoaded = Promise.all([loadCatalogue(), usage]);
+      // Use the inspector's opening choice, including its fallback for a stale address.
+      var inspector = window.__LG_INSPECTOR__;
+      var context = !operatorPicked && inspector.funnelContext ? inspector.funnelContext() : null;
+      choicesLoaded = Promise.all([loadCatalogue(), usage, context]);
       choicesLoaded.then(function (replies) {
         if (ticket !== contextVersion) return;
         catalogueWarning = replies[0].incomplete ? 'Could not load all saved funnels.' : '';
-        populateFunnels(replies[0], replies[1]);
+        populateFunnels(replies[0], replies[1], replies[2]);
         return selectFunnel(false, previousScreen);
       }).catch(function () {
         if (ticket === contextVersion) message('Could not load the saved funnels.', true);

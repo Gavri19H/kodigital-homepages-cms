@@ -279,21 +279,23 @@ registerInspectorWidget({
     var own = paths.some(function (path) { return m02Read(current, path) !== undefined; });
     // Both sentences are made when they are shown, so a funnel that arrives after the press is named too.
     m02Load(slot);
-    if (!own) {
-      m02Show(slot, function () {
-        var follows = m02Follows(view);
-        return follows ? 'This part already follows ' + follows.replace(/,$/, '') + '.' : 'This part has no look of its own.';
-      });
-      return;
-    }
     var plan = m02Keeps[view.entry] || { keeps: [], items: {} };
-    window.__LG_INSPECTOR__.clearPaths(paths, plan.keeps);
-    var kept = view.units.filter(function (unit) {
+    var kept = (current ? view.units : []).filter(function (unit) {
       return !m02ResetPathsOf(unit.paths, plan.keeps, {}, current).length &&
         unit.paths.some(function (path) { return m02Read(current, path) !== undefined; });
     }).map(function (unit) { return unit.label.toLowerCase(); });
+    var needed = kept.length === 1 ? kept[0] : kept.length + ' settings it needs';
+    var except = kept.length ? ', except ' + needed : '';
+    if (!own) {
+      m02Show(slot, function () {
+        var follows = m02Follows(view);
+        if (!follows) return except ? 'Keeps ' + needed + '.' : 'This part has no look of its own.';
+        return 'This part already follows ' + follows.replace(/,$/, '') + except + '.';
+      });
+      return;
+    }
+    window.__LG_INSPECTOR__.clearPaths(paths, plan.keeps);
     view.record = m02CurrentPart(view);
-    var except = kept.length ? ', except ' + (kept.length === 1 ? kept[0] : kept.length + ' settings it needs') : '';
     m02Show(slot, function () {
       var follows = m02Follows(view);
       return (follows ? 'Follows ' + (except ? follows.replace(/,$/, '') + except : follows + ' now') : 'Reset' + except) + '. Save to keep it.';

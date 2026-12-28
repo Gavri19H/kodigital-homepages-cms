@@ -357,10 +357,11 @@ export function applyQuotePartLooks(
 
 // Older looks can store a group where another editor stores its individual paths.
 // Keep arrays and values outside the part path grammar together.
-function settings(look: Record<string, unknown>): Record<string, unknown> {
+function settings(entry: string, look: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   function add(path: string, value: unknown) {
-    if (isRecord(value)) {
+    // A group that represents one choice must still compete with its alternative paths.
+    if (isRecord(value) && unitOf(entry, path).length === 1) {
       const keys = Object.keys(value);
       if (keys.length && keys.every(key => PATH_RE.test(path + "." + key) && !key.includes(".") &&
           key !== "__proto__" && value[key] != null)) {
@@ -381,10 +382,10 @@ export function mergedLooks(base: unknown, overrides: unknown) {
   const result = { ...quote };
   for (const [entry, look] of Object.entries(own)) {
     const lower = quote?.[entry];
-    const next = settings(look);
+    const next = settings(entry, look);
     if (lower) {
       const paths = Object.keys(next);
-      for (const [path, value] of Object.entries(settings(lower))) {
+      for (const [path, value] of Object.entries(settings(entry, lower))) {
         if (paths.some(key => unitOf(entry, key).includes(path) || key.startsWith(path + ".") || path.startsWith(key + "."))) continue;
         next[path] = value;
       }

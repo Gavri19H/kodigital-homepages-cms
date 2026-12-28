@@ -3188,6 +3188,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
   // M02: opened from a funnel, the canvas draws that funnel's part looks as its visitors see them.
   let nodes = applyPartLooksToNodes(content.components as LeadgenComponentNode[],
     ((frame?.liveConfig as { dyn?: { quote?: Record<string, unknown> } } | null | undefined)?.dyn?.quote)?.part_looks);
+  const canvasParts = nodes !== content.components ? nodes : undefined;
   // The V2 Studio's separate events frame also boots the visitor checkout
   // pack. It must get an unsigned local answer even when no offer is available.
   const hasCheckout = inspector && body.runtime === true &&
@@ -3469,6 +3470,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     const drawn = await (await import("./dynamic/l6/preview-progress")).withPreviewProgress(composed, // W2-I: dyn progress
       { db: c.env.DB, cache: c.env.CACHE, body, frame, current: sectionPublicId, counterNumber: headerScreen?.counter_number });
     const preview: Record<string, unknown> = {
+      ...(canvasParts && { drawn_parts: canvasParts }),
       ...(drawing && { chart_answers: drawing.chartAnswers }),
       css: (wantsLookVersion(c) ? onDemandFonts(renderDesign, [theme, frame.frameSource, frame.stored, nodes]) : "") + // the theme manager asks
         css + answerMediaPreviewCss(renderNodes, !dynPage, renderDesign, sectionCtx.preview.theme, pickedTick(levels.saved, levels.funnel)) +
