@@ -832,7 +832,12 @@ function nativeAfterHostScript(page: NativePage): string {
     return values.length + '|' + values.join('\u0001');
   }
   // The lead offer's "What it sends" has its own store, and the older form's Save sends it too.
-  function treeChanged() { return !!(window.lgPayloadBuilder && window.lgPayloadBuilder.dirty()); }
+  // After a half Save the reading of the reply counts too: it may be all that is still unsaved.
+  var halfSaved = false;
+  function treeChanged() {
+    var sends = window.lgPayloadBuilder;
+    return !!sends && (halfSaved && sends.unsaved ? sends.unsaved() : sends.dirty());
+  }
   var legacyOpened = null, legacyOpenedFields = [];
   function legacyCheck() {
     if (legacyOpened === null) return;
@@ -914,6 +919,7 @@ function nativeAfterHostScript(page: NativePage): string {
     button.lgStored = false;
     return button.lgSave(also).then(function (refusal) {
       if (!refusal || button.lgStored) {
+        halfSaved = !!refusal;
         legacyOpened = state;
         legacyOpenedFields = fields;
         legacyDirty = legacyState() !== state || treeChanged();

@@ -4891,31 +4891,72 @@ ${builder ? "" : `  function verifyAfterLostResponse(versionBefore, finish) {
       return { tag: res.body.etag, item: (res.body.items || [])[0] || {} };
     });
   }
+  // The fields the server makes of an example (payload.ts inferSchemaFromExample).
+  function fieldsOfExample(text) {
+    var fields = [], example = null;
+    try { example = JSON.parse(text); } catch (e) { return fields; }
+    function walk(value, path) {
+      var deep = value !== null && typeof value === 'object', keys = deep ? Object.keys(value) : [];
+      if (!deep || !keys.length) { if (path) { fields.push([path, value === null ? '' : value]); } return; }
+      keys.forEach(function (key) {
+        if (/^[A-Za-z0-9_]+$/.test(key) && ['__proto__', 'prototype', 'constructor'].indexOf(key) === -1) { walk(value[key], path ? path + '.' + key : key); }
+      });
+    }
+    walk(example, '');
+    return fields;
+  }
   function holds(now, sent) {
+    if (sent.example !== undefined) {
+      return now.item.source === 'auto_from_example' && JSON.stringify(fieldsOfExample(sent.example)) ===
+        JSON.stringify((plainObject(plainObject(now.item.schema_json).root).children || []).map(function (node) { return [node.path, node.value]; }));
+    }
     return JSON.stringify(plainObject(now.item.schema_json).root) === sent.root &&
       JSON.stringify(plainObject(now.item.carrier_parse_json)) === sent.reading;
   }
+  // An example goes without the version read, so one on its way can still land on top; a Save can't.
+  var versionAt = 0;
+  function took(version, tag) {
+    if (version < versionAt) { return; }
+    versionAt = version;
+    versionTag = tag;
+    lostSends = lostSends.filter(function (before) { return before.example !== undefined; });
+  }
+  function copyRenames() { return renameLog.map(function (entry) { return { from: entry.from, to: entry.to }; }); }
+  // The server's mapping rows stand where these renames led; what was renamed again since goes on from there.
+  function renamesStored(list, renames) {
+    (renames || []).forEach(function (entry, i) { if (list[i]) { list[i].from = entry.to; } });
+  }
   function stored(now) {
-    versionTag = now.tag;
-    lostSends = [];
+    took(now.item.version, now.tag);
     return { ok: true, status: 201, body: now.item };
   }
   function postVersion(path, body, guarded) {
     if (versionBusy) { return versionBusy.then(function () { return postVersion(path, body, guarded); }); }
-    var text = JSON.stringify(body), free = null;
+    var free = null;
     // Without a reading of its own a version keeps the one before.
-    var sent = guarded && { root: JSON.stringify(body.schema_json.root),
+    var sent = !guarded ? { example: body.example } : { renames: body.renamed_paths && copyRenames(), root: JSON.stringify(body.schema_json.root),
       reading: JSON.stringify(plainObject(body.carrier_parse_json || (storedReading && storedReading.config))) };
     versionBusy = new Promise(function (resolve) { free = resolve; });
     function over() {
+      if (!free) { return; }
       versionBusy = null;
       if (storing) { setStoring(false); }
       free();
+      free = null;
+    }
+    // The newest version is one of this page's own, from a request whose answer was lost.
+    function ownStored(now) {
+      var own = lostSends.filter(function (before) { return holds(now, before); })[0];
+      if (!own) { return false; }
+      renamesStored(renameLog, own.renames);
+      if (sent.renames) { renamesStored(sent.renames, own.renames); }
+      took(now.item.version, now.tag);
+      return true;
     }
     function lost() {
       return readNewest().then(function (now) {
         if (now.tag !== versionTag && holds(now, sent)) { return stored(now); }
-        if (lostSends.some(function (before) { return holds(now, before); })) { versionTag = now.tag; }
+        if (now.tag !== versionTag) { ownStored(now); }
         lostSends.push(sent);
         return { lost: now.tag === versionTag ? UNSURE : ELSEWHERE };
       }).catch(function () {
@@ -4926,34 +4967,31 @@ ${builder ? "" : `  function verifyAfterLostResponse(versionBefore, finish) {
     function send() {
       var headers = { 'Accept': 'application/json', 'Content-Type': 'application/json' };
       if (guarded && versionTag) { headers['If-Match'] = versionTag; }
-      return inTime(fetch(apiBase + path, { method: 'POST', credentials: 'same-origin', headers: headers, body: text }).then(function (r) {
+      if (sent.renames) { body.renamed_paths = sent.renames.filter(function (entry) { return entry.from !== entry.to; }); }
+      var request = fetch(apiBase + path, { method: 'POST', credentials: 'same-origin', headers: headers, body: JSON.stringify(body) }).then(function (r) {
         return r.json().then(function (j) { return { ok: r.ok, status: r.status, body: j }; },
           function () { return { ok: r.ok, status: r.status, body: null }; });
-      })).then(function (res) {
+      });
+      return (guarded ? inTime(request) : request).then(function (res) {
         if (res.ok && res.body) {
-          versionTag = res.body.etag || versionTag;
-          lostSends = [];
+          took(res.body.version, res.body.etag || versionTag);
           return res;
         }
-        if (!guarded) { return res; }
         if (res.status === 412 && lostSends.length) {
           // The newer version can be this page's own, from a Save whose answer was lost.
           return readNewest().then(function (now) {
             if (holds(now, sent)) { return stored(now); }
-            if (!lostSends.some(function (before) { return holds(now, before); })) { return res; }
-            stored(now);
-            return send();
+            return ownStored(now) ? send() : res;
           }, function () { return { lost: UNSURE }; });
         }
         return res.status === 412 || (res.body && res.status < 500) ? res : lost();
-      }, function (error) {
-        if (!guarded) { throw error; }
-        return lost();
-      });
+      }, lost);
     }
     if (path === '/payload-schemas') { setStoring(true); }
     var answer = send();
     answer.then(over, over);
+    // An example may take as long as it needs, but Save doesn't wait longer for it.
+    if (!guarded) { window.setTimeout(function () { if (free) { lostSends.push(sent); over(); } }, SAVE_TIMEOUT_MS); }
     return answer;
   }
   // The sentence stands at the button just pressed and goes at the next press, wherever that is.
@@ -5018,7 +5056,7 @@ ${builder ? `    var reading = onTop && readingUnsaved() ? buildParseConfig(fixe
     }
 ` : ""}    if (saveBtn) { saveBtn.disabled = true; saveBtn.classList.add('lg-saving'); }
 ${builder ? `    // What is typed while this runs is not covered by its answer.
-    var sentRoot = JSON.stringify(buildSchemaJson().root), sentRenames = renameLog.length;
+    var sentRoot = JSON.stringify(buildSchemaJson().root), sentRenames = copyRenames();
 ` : `    var versionBefore = activeVersion;
     var settled = false;
     var timer = window.setTimeout(function () {
@@ -5034,7 +5072,7 @@ ${builder ? "" : `      if (settled) { return; }
 `}      if (saveBtn) { saveBtn.disabled = false; saveBtn.classList.remove('lg-saving'); }
       if (res.ok && res.body && res.body.version) {
         activeVersion = res.body.version;
-        renameLog = ${builder ? "renameLog.slice(sentRenames)" : "[]"}; // the server moved the mapping rows with this version
+${builder ? "        renamesStored(renameLog, sentRenames);\n" : ""}        renameLog = ${builder ? "renameLog.filter(function (entry) { return entry.from !== entry.to; })" : "[]"}; // the server moved the mapping rows with this version
         savedSchemaJson = ${builder ? `'{"version":' + activeVersion + ',"root":' + sentRoot + '}'` : "JSON.stringify(buildSchemaJson())"};
 ${builder ? "        if (reading) { rememberReading(reading.config, reading.shown); savedReading = JSON.stringify(reading.config); }\n" : ""}        if (metaEl) { metaEl.textContent = 'Active schema: v' + res.body.version + ' (' + (res.body.source || 'manual') + ')'; }
         renderServerOutcome(res.body);
@@ -5130,11 +5168,11 @@ ${builder ? "      clearElsewhere();\n" : ""}      ${builder ? "postVersion('/pa
           if (window.showToast) { window.showToast('Schema generated from example', 'success'); }
           return;
         }
-        var msg = (res.body && res.body.fields && res.body.fields.example) || (res.body && res.body.error) || 'Failed to generate schema';
+        var msg = ${builder ? "res.lost || " : ""}(res.body && res.body.fields && res.body.fields.example) || (res.body && res.body.error) || 'Failed to generate schema';
         if (errEl) { errEl.hidden = false; errEl.textContent = msg; }
       }).catch(function () {
         exampleBtn.disabled = false;
-        if (errEl) { errEl.hidden = false; errEl.textContent = 'Network error \\u2014 nothing was generated.'; }
+        if (errEl) { errEl.hidden = false; errEl.textContent = ${builder ? "UNSURE" : "'Network error \\u2014 nothing was generated.'"}; }
       });
     });
   }

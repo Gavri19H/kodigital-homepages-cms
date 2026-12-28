@@ -3315,7 +3315,8 @@ ${TYPED_NUMBER_SOURCE}  function selectedMode() {
     var sentences = function (errors) { return Object.keys(errors).map(function (key) { return errors[key]; }).join(' '); };
 ${builder ? `    // Typed or refused while the save ran: a reload would wipe it.
     var reloadSaved = function () {
-      if (!window.__LG_INSPECTOR__ || !window.__LG_INSPECTOR__.canSave || !window.__LG_INSPECTOR__.canSave()) { window.location.reload(); }
+      var panel = window.__LG_INSPECTOR__, sends = window.lgPayloadBuilder;
+      if (!(panel && panel.canSave && panel.canSave()) && !(sends && sends.unsaved())) { window.location.reload(); }
     };
 ` : ""}    // Resolves with '' once the server has said yes, else with the reason. The settings panel (native-host.ts) sends its
     // own edits of this Offer along in "also": the price and how it is set are one answer.
@@ -3419,6 +3420,9 @@ ${builder ? `          // Who stays on the page sees the stored state, and the p
             window.__LG_INSPECTOR__.overtake('lead-offer', 'status', 'archived');
             window.__LG_INSPECTOR__.refreshChanges(true);
           }
+          // The menu closed under the focus: back to its button, as at Escape.
+          var opener = document.querySelector('.offer-head .builder-context>summary');
+          if (opener && (!document.activeElement || document.activeElement === document.body)) { opener.focus({ preventScroll: true }); }
 ` : ""}          window.showToast('Offer archived', 'success');
           window.setTimeout(${builder ? "reloadSaved" : "function () { window.location.reload(); }"}, 600);
           return;
@@ -4098,6 +4102,7 @@ export async function leadgenOfferEditorPage(c: UiContext): Promise<Response> {
 const VERSION_REFUSED_STYLES = `
 [data-builder] #lg-offer-editor [data-elsewhere]{margin:0;padding:0;background:none;color:#C0392B;font:600 11.5px/1.45 var(--a-font)}
 [data-builder] #lg-offer-editor .lg-insp-control>[data-elsewhere]{margin-top:6px}
+[data-builder] #lg-offer-editor .lg-insp-control:has(#lg-parse-save)>[data-elsewhere]{max-width:540px;text-align:right}
 [data-builder] #lg-offer-editor .lg-insp-host-save:has([data-elsewhere])>button{flex:none}
 @media(max-width:640px){
   [data-builder] #lg-offer-editor .lg-insp-host-save:has([data-elsewhere]){display:contents}
