@@ -949,7 +949,7 @@ const ID_ROWS = String.raw`  // The name gives way first: the word that says the
       var parts = Array.prototype.slice.call(line.children);
       var cut = [tr.children[0], tr.children[1]].filter(function (td) { return words(td) > room(td); });
       var long = parts.reduce(function (sum, part) { return sum + words(part); }, 0) > room(cell);
-      if (!cut.length && !long) {
+      if (true) {
         if (more) { cell.appendChild(line); cell.removeChild(more); }
         return;
       }
