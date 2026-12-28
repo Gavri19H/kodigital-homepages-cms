@@ -2635,7 +2635,6 @@ export async function patchFunnelHandler(c: AdminContext): Promise<Response> {
   if (!touched) return c.json({ error: "No updatable fields provided" }, 400);
   const read = isRecord(body["read"]) ? body["read"] : {};
   if (changedElsewhere(read, [
-    ["meta_pixel_id", trimmedString(read["meta_pixel_id"]), priorPixel, metaPixelId],
     ["bot_check", asToggle(read["bot_check"]) ? 1 : 0, priorBotCheck, botCheck],
     ["show_prior_answers", asToggle(read["show_prior_answers"]) ? 1 : 0, priorShow, showPrior],
   ])) return staleRecord(c);
