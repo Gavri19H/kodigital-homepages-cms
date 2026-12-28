@@ -649,9 +649,12 @@ async function reconcileDefaults(c: AdminContext, funnel: LeadgenFunnelRow, raw:
       ? [{ row, key, value, changed, field }] : [];
   });
   if (!edits.length || !await funnelRunsDynEngine(c.env.DB, c.env.CACHE, funnel.public_id)) return;
-  const saved = typeof raw.theme_id === "string" ? (await getThemeRecord(c.env.CACHE, raw.theme_id))?.looks : undefined;
+  const saved = typeof raw.theme_id === "string" ? await getThemeRecord(c.env.CACHE, raw.theme_id) : undefined;
+  const previous = withFunnelOwnValues(saved, before);
   for (const { row, key, value, changed, field } of edits) {
-    if (!changed && value === undefined && saved?.[row.role]?.[key] === undefined) continue;
+    // The editor copies the preset group on first edit. Its unchanged fields must not replace a look.
+    if (!changed && previous && field.stored === oldFieldOf(row, previous)?.stored) continue;
+    if (!changed && value === undefined && saved?.looks?.[row.role]?.[key] === undefined) continue;
     const plan = planLookSave({ scope: "funnel", targetId: funnel.public_id, current: { theme: raw }, rows: MAP_ROWS,
       ...(changed ? { role: row.role, changes: { [key]: value ?? null } }
         : { control: { id: row.control, value: field.stored } }) });
