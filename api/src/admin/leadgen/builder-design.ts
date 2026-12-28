@@ -2207,7 +2207,14 @@ ${panelPieces}[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-entry>summar
 
 /* T356 — embedded offer controls */
 [data-builder] #lg-offer-editor [data-insp-tab]:not([data-insp-tab=Partner],[data-insp-tab=Request]){
-  & .lg-insp-control{max-width:540px}
+  &:not([data-insp-tab=List]) .lg-insp-control{max-width:540px}
+  & .lg-offer-chip-group{flex-wrap:wrap;overflow:visible;gap:3px;font-size:11px;color:var(--a-muted)}
+  & .lg-offer-chip-group b{min-width:100px;font-weight:600;white-space:nowrap}
+  & .lg-offer-chip-group a{padding:5px 9px;max-width:100%;overflow-wrap:anywhere}
+  & .lg-offer-chip-group a[aria-current]{background:var(--a-navy);color:white}
+  & .lg-insp-control:has(.leadgen-offers-list){overflow-x:auto}
+  @media(max-width:960px){& .leadgen-offers-list{min-width:960px}}
+  & .leadgen-offers-list td{overflow-wrap:normal}
   & .lg-insp-group[open]>summary{margin-bottom:9px}
   & [data-insp-control$="/daily-cap"]:has(input:not(:checked)) ~ [data-insp-control$="/count"]{display:none}
   & #lg-pb-tree{max-height:240px;padding:2px}
@@ -2220,12 +2227,16 @@ ${panelPieces}[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-entry>summar
   & .lg-pb-badge{white-space:nowrap;flex:none;padding:0 4px}
   & .lg-pb-caret[disabled]{display:none}
   & .lg-pb-node-actions{flex:none}
-  & .lg-pb-node-actions button{min-width:0;min-height:0;padding:1px 3px}
+  & :is(.lg-pb-node-actions button,#lg-link-reply-values .macro-chip,#lg-test-chips .macro-chip){min-width:0;min-height:0;padding:5px 12px;border-radius:7px;font:600 11.5px/1.4 var(--a-font)}
+  @media(max-width:540px){
+    & .lg-pb-editor-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+    & .lg-insp-buttons:has([data-insp-action=p17-offer-schema]){gap:4px}
+    & [data-insp-action=p17-offer-schema]{letter-spacing:-0.75px}
+  }
   & .lg-pb-badge-mapped{color:#1F8A5B;background:#E3F4EC;border-color:#E3F4EC}
-  & .lg-pb-badge-note{color:#8A5A00;background:#FBF1DC;border-color:#FBF1DC}
+  & .lg-pb-badge-note{color:#8A5A00;background:#FBF1DC;border-color:transparent}
   & .lg-pb-badge-error{color:#C0392B;background:white;border-color:#E4E8EF}
   & #lg-pb-editor details p[class="form-help"]:not([hidden],[data-pb-freetext-note],[data-pb-valuemap-empty],[data-pb-date-invalid-note],[data-pb-outputformat-invalid-note],[data-pb-outputformat-type-note],[data-pb-default-loose],[data-pb-fallback-loose],:has(.lg-pb-chip)){display:none}
-  & #lg-pb-editor details[open]>summary{margin-bottom:6px}
   & #lg-pb-editor [data-pb-panel]{margin-top:9px}
   & .lg-pb-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   & :is(.lg-pb-grid,.lg-pb-grid-2)>*{min-width:0}

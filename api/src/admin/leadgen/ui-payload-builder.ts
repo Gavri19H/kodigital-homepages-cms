@@ -601,7 +601,7 @@ function renderEditorTemplate(builder: boolean): string {
       <p class="form-help" data-pb-token-note></p>
     </div>
 
-    ${builder ? '<details class="lg-advanced-drawer" data-pb-more><summary>More</summary>' : ""}<div data-pb-panel="freetext" hidden>
+    ${builder ? '<details class="lg-insp-group" data-pb-more><summary>More</summary>' : ""}<div data-pb-panel="freetext" hidden>
       <label class="form-label lg-pb-required"><input type="checkbox" data-pb-field="free_text" /> Free text (no fixed answer list)</label>
       <p class="form-help">Free text: the value-map table and valid-values chips are off — the visitor's text is sent as typed (trimmed, control characters stripped, coerced to text). Required, default and fallback still apply.</p>
       <p class="form-help" data-pb-freetext-note hidden>${builder ? `Text is sent as entered.` : `This field is in free-text mode — mapping is disabled.`}</p>
@@ -818,7 +818,7 @@ function renderEditorTemplate(builder: boolean): string {
       <textarea class="form-textarea" rows="2" data-pb-field="notes" aria-label="Field notes" placeholder="Operator notes (saved with the schema)"></textarea>
     </div>
 
-    ${builder ? "</details>" : ""}<details class="lg-advanced-drawer" data-lg-advanced data-pb-advanced>
+    ${builder ? "</details>" : ""}<details class="${builder ? "lg-insp-group" : "lg-advanced-drawer"}" data-lg-advanced data-pb-advanced>
       <summary data-old-label="Advanced raw JSON (this field)">Raw field data</summary>
       <p class="form-help">The stored field object — value_map / transform / conditional included. While this drawer is open the Source list also offers the full Advanced-macro groups. Edits round-trip into the visual editors; anything they cannot represent keeps riding the schema untouched and flags the field advanced-managed.</p>
       <textarea class="form-textarea" rows="8" data-pb-field-raw data-raw-json aria-label="Raw field JSON"></textarea>
@@ -826,7 +826,7 @@ function renderEditorTemplate(builder: boolean): string {
       <div class="modal-actions"><button data-old-label="Apply raw JSON to this field" type="button" class="btn btn-secondary btn-sm" data-pb-field-raw-apply>Apply to this field</button></div>
     </details>
 
-    ${builder ? '<details class="lg-advanced-drawer"><summary>Field actions</summary>' : ""}<div class="lg-pb-editor-actions">
+    ${builder ? '<details class="lg-insp-group"><summary>Field actions</summary>' : ""}<div class="lg-pb-editor-actions">
       <button type="button" class="btn btn-outline btn-sm" data-pb-duplicate>Duplicate</button>
       <button type="button" class="btn btn-outline btn-sm" data-pb-move="up">Move up</button>
       <button type="button" class="btn btn-outline btn-sm" data-pb-move="down">Move down</button>
@@ -1422,7 +1422,7 @@ export function renderTestPanel(
     <div class="card-header"><h3 class="card-title">Test tool</h3></div>
     <p class="form-help">Runs server-side so secrets stay masked ([REDACTED]) in everything echoed below. A 2xx JSON response is persisted as the schema's sample response.</p>
     ${eligibilityNote}
-    ${builder ? `<details class="form-group"><summary>Sample answers</summary>
+    ${builder ? `<details class="form-group lg-insp-group"><summary>Sample answers</summary>
       ` : `<div class="form-group">
       <h4 data-old-label="Sample answers (generated from the active schema)" class="form-label">Sample answers</h4>
       <p class="form-help">One input per answer field — dropdowns for choice lists, yes/no pairs for booleans, date pickers for dates. Edits are saved as this Offer's draft.</p>
@@ -1466,7 +1466,7 @@ export function renderTestPanel(
         <button data-old-label="Copy form &#8594; JSON" type="button" id="lg-test-form-to-json" class="btn btn-outline btn-sm">Copy form &#8594; raw data</button>
         <button data-old-label="Apply JSON &#8594; form" type="button" id="lg-test-json-to-form" class="btn btn-outline btn-sm">Apply raw data &#8594; form</button>
       </div>
-      <textarea id="lg-test-answers" class="form-textarea" rows="5" data-raw-json placeholder='{"zip":"10001","homeowner":true}' aria-label="Raw JSON sample answers"></textarea>
+      ${builder ? '<label class="form-label" for="lg-test-answers">Raw sample answers</label>' : ""}<textarea id="lg-test-answers" class="form-textarea" rows="5" data-raw-json placeholder='{"zip":"10001","homeowner":true}'${builder ? "" : ' aria-label="Raw JSON sample answers"'}></textarea>
       <span id="lg-test-answers-error" class="form-error" hidden></span>
     ${builder ? "</div>" : "</details>"}
     <div id="lg-test-results" hidden>
@@ -5792,7 +5792,7 @@ ${builder ? "      clearElsewhere();\n" : ""}      ${builder ? "postVersion('/pa
       // answers: the generated form is the source of truth; an OPEN Advanced
       // drawer with JSON text wins (round-trip contract, §6.12.7).
       var answers = collectFormAnswers();
-      var advDrawer = ${builder ? "document.getElementById('lg-test-advanced')?.closest('details');" : "document.getElementById('lg-test-advanced');"}
+      var advDrawer = document.getElementById('lg-test-advanced');${builder ? "\n      if (advDrawer) { advDrawer = advDrawer.closest('details'); }" : ""}
       if (advDrawer && advDrawer.open && advTa && trimStr(advTa.value) !== '') {
         var parsed = null;
         try { parsed = JSON.parse(advTa.value); } catch (e) { parsed = null; }
