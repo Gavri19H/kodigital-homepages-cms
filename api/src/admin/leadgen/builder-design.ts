@@ -1306,7 +1306,7 @@ html:not([data-studio-embed]) [data-builder] #lg-quote-editor :is(#lg-tpl-site-s
     & .l11-rows>[data-l11-list]{flex-shrink:1;min-height:0;overflow:auto}
     &[data-fo-hosting=scr-event-plan]{
       & :has(.plan-mounted),& .plan-mounted,& .event-plan{display:flex;flex-direction:column;flex-shrink:1;min-height:0}
-      & .event-plan>.table-wrapper{flex-shrink:1}
+      & .event-plan>.table-wrapper{flex-shrink:1;border-bottom:1px solid #E1E6EE}
       &>.l11-rows{flex-shrink:0}
     }
   }

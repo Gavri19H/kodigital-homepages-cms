@@ -5911,9 +5911,10 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
     }, []) : []; } catch (error) { /* inspectorUnsaved() asks then */ }
     return panelRows.filter(function (row) { return row.unsaved(drafts); });
   }
-  function panelsText(rows) {
+  function panelsText(rows, after) {
     var saving = rows.filter(function (row) { return row.saving(); }), open = rows.filter(function (row) { return saving.indexOf(row) === -1; });
-    return (open.length ? ' Unsaved changes in ' + open.map(function (row) { return row.name; }).join(', ') + '.' + ' They have a Save of their own.' : '') +
+    var names = open.map(function (row) { return row.name; }).join(', ');
+    return (open.length && (after || open.length > 1) ? ' Unsaved: ' + names + '.' : open.length ? ' Unsaved changes in ' + names + '.' + ' They have a Save of their own.' : '') +
       saving.map(function (row) { return ' ' + row.name + ' is being saved.'; }).join('');
   }
   // The bar's line names no panel any more that was stored or taken back since. The dot's clock asks.
@@ -5941,7 +5942,7 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
     barGone();
     if (!panelsSaid || !line || line.hidden || line.textContent !== panelsSaid.text) { panelsSaid = null; return; }
     var open = openPanels(), rows = panelsSaid.rows.filter(function (row) { return open.indexOf(row) !== -1; });
-    var text = (panelsSaid.before + panelsText(rows)).trim();
+    var text = (panelsSaid.before + panelsText(rows, panelsSaid.before)).trim();
     if (text === panelsSaid.text) return;
     panelsSaid = { before: panelsSaid.before, rows: rows, text: text };
     line.textContent = text;
@@ -5999,7 +6000,7 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
       var open = text === refusedTheme ? [] : openPanels(), before = id === 'lg-quote-ok' ? text.replace(/^Saved[.] ?/, '') : text;
       if (open.length) {
         id = 'lg-quote-error';
-        text = (before + panelsText(open)).trim();
+        text = (before + panelsText(open, before)).trim();
       }
       panelsSaid = open.length ? { before: before, rows: open, text: text } : null;
       if (id === 'lg-quote-ok' && window.__lgPagesUnsaved && window.__lgPagesUnsaved()) {
