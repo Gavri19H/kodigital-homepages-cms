@@ -33,7 +33,7 @@ export const formStyles = `
   & .lg-frr-modal>.toolbar{gap:6px;margin:7px 0 0;padding:0;border:0;background:none}
   /* T302: the rows of the conditions look as in Routing rules (builder-design.ts); here stands what this window has more. */
   & [data-lg-frr-rows]{
-    & :is(.lg-rb-sentence,.lg-rb-advanced:not(.lg-frr-fold)){display:none}
+    & :is(.lg-rb-sentence){display:none}
     & .lg-rb-empty{margin:0;color:var(--a-faint);opacity:1}
     & .lg-rb-warning{padding:0;background:none;color:var(--a-faint);font:400 10.5px/1.45 var(--a-font)}
     & .lg-rb-row :is(select,input:not([type=checkbox])){height:30px;margin:0;border-color:#E1E6EE;line-height:16px;text-overflow:ellipsis}
