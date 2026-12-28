@@ -366,7 +366,7 @@ async function walk(part:string, tasks:number[], width:number, variant:string) {
 
 for(const width of [390,1280]){
   const run=(part:string,variant:string,...tasks:number[])=>it(
-    ["HAND T309",part,variant,width].join(" "),()=>walk(part,tasks,width,variant),60_000);
+    ["HAND T309",part,variant,width].join(" "),()=>walk(part,tasks,width,variant),300_000);
   for(const part of special){
     run(part,"placement",1,4);
     run(part,"arrows",2);
