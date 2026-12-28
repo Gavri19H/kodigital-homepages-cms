@@ -503,9 +503,16 @@ export function studioRecordsScript(): string {
     if (!rows.length) return null;
     if (rows.length === 1) return rows[0];
     var label = document.createElement('label');
-    label.className = 'form-help lg-insp-funnel-pick';
+    var themes = Array.isArray(themeFunnels);
+    label.className = themes ? 'form-help lg-insp-funnel-pick' : 'lg-insp-funnel-pick';
     label.setAttribute('data-insp-funnel-pick', '');
-    label.appendChild(document.createTextNode('Which funnel? '));
+    if (themes) label.appendChild(document.createTextNode('Which funnel? '));
+    else {
+      var caption = document.createElement('span');
+      caption.className = 'form-label';
+      caption.textContent = 'Which funnel?';
+      label.appendChild(caption);
+    }
     var select = document.createElement('select');
     select.className = 'form-select';
     select.setAttribute('aria-label', 'Which funnel');
@@ -515,9 +522,11 @@ export function studioRecordsScript(): string {
       option.textContent = row.funnel_name || row.public_id;
       select.appendChild(option);
     });
+    if (!themes) select.title = rows[0].funnel_name || rows[0].public_id;
     // Another funnel's records load on a fresh page (the same ?funnel= path a funnel link opens).
     select.addEventListener('change', function () {
       var params = new URLSearchParams(window.location.search);
+      if (!themes) select.title = select.options[select.selectedIndex].textContent;
       params.set('funnel', select.value);
       window.location.search = params.toString();
     });

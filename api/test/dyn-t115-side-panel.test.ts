@@ -4438,9 +4438,8 @@ function funnelActions(host:any,findings:design.Finding[]){
     const boxes=buttons.map(button=>button.getBoundingClientRect())
     for(const [i,button] of buttons.entries()){
       const s=css(button)
-      if([s.paddingTop,s.paddingRight,s.paddingBottom,s.paddingLeft].join()!=="5px,7px,5px,7px")
+      if([s.paddingTop,s.paddingRight,s.paddingBottom,s.paddingLeft].join()!=="5px,12px,5px,12px")
         fail("padding "+button.innerText+" "+s.padding)
-      else compact.add("button inside 5px x 7px instead of 5 x 12: "+button.innerText.trim())
       const rect=boxes[i],previous=boxes[i-1]
       if(previous){
         if(Math.abs(previous.top-rect.top)>1 || Math.abs(previous.bottom-rect.bottom)>1)fail("wrap")

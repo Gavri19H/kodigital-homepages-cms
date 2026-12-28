@@ -73,7 +73,7 @@ export function lookTabs(host: any, o: LookTabsOptions) {
       brand_primary: "Brand", brand_secondary: "Second brand", surface_wash: "Soft fill", text_primary: "Text",
       text_muted: "Muted text", card_background: "Card", page_background: "Page", border: "Border",
       button_primary_bg: "Button", button_primary_text: "Button text", button_secondary_bg: "Second button",
-      line_through: "Strike-through", border_box: "Include border", content_box: "Content only",
+      antialiased: "Thin", line_through: "Strike-through", border_box: "Include border", content_box: "Content only",
     };
     return names[s] || text.charAt(0).toUpperCase() + text.slice(1);
   }

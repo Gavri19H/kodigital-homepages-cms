@@ -457,6 +457,10 @@ export function partPanel(doc: any, captions: Readonly<Record<string, string>>) 
           extra.textContent = option.dataset.inspOption;
           extra.disabled = option.disabled;
           const refresh = () => {
+            if (label === "Custom (drag the edge)") {
+              extra.disabled = option.disabled;
+              extra.title = option.disabled && option.title ? option.title : label;
+            }
             const desktop = preset.dataset.lookEditing?.includes("@desktop");
             extra.hidden = !!desktop;
             extra.setAttribute("aria-pressed", String(!desktop && !preset.querySelector("[data-here-dot],[data-look-chip][aria-pressed=true]") &&
