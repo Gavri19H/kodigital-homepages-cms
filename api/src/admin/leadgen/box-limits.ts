@@ -1,14 +1,39 @@
 // The attributes of a price box: a text box, because a number box drops a typed comma.
 export const PRICE_BOX_ATTRS = 'type="text" inputmode="decimal" data-price-box';
+// The same kind of box for a number that is no price: any number of decimals.
+export const NUMBER_BOX_ATTRS = PRICE_BOX_ATTRS + '="number"';
 // Beside them where the server refuses 0.
 export const PRICE_ABOVE_ZERO = 'data-price-above-zero';
 
 // Reads price boxes for the whole page, rows added later too: a comma or a dot before one or two
 // digits is the decimal sign, and groups of three count only where the other sign ends them. What it
 // takes is shown with a dot; the rest stays as typed, with a sentence for refusedBox().
+// plainNumber() reads a number that is no price, for these boxes and for the rule window: a dot or a
+// comma alone is the decimal sign, but 1,299 can be read two ways and is refused.
 export const PRICE_BOX = String.raw`
+  function plainNumber(typed, aboveZero) {
+    var text = typed.trim(), says = '', twoWays = /^(-?[1-9]\d{0,2}),(\d{3})$/.exec(text);
+    if (!text) return { text: text, says: says };
+    if (aboveZero && /^-[\d.,]+$/.test(text)) return { text: text, says: 'enter a number above 0' };
+    if (twoWays) return { text: text, says: 'type ' + twoWays[1] + '.' + twoWays[2] + ' or ' + twoWays[1] + twoWays[2] };
+    if (/^-?[1-9]\d{0,2}(?:,\d{3})+\.\d*$/.test(text)) text = text.replace(/,/g, '');
+    else if (/^-?[1-9]\d{0,2}(?:\.\d{3})+,\d*$/.test(text)) text = text.replace(/\./g, '').replace(',', '.');
+    else if (/^-?(?:\d+,\d*|,\d+)$/.test(text)) text = text.replace(',', '.');
+    if (!/^-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(text)) says = 'enter a number like 1.5';
+    // Stored digit for digit: what was typed and what the number holds, without sign, point and outer zeros.
+    else if (digits(text) !== digits(Number(text).toExponential())) says = 'use fewer digits';
+    else if (aboveZero && !(Number(text) > 0)) says = 'enter a number above 0';
+    return { text: says ? typed.trim() : text.replace(/\.$/, ''), says: says };
+    function digits(number) { return number.replace(/e.*$/i, '').replace(/[-.]/g, '').replace(/^0+|0+$/g, ''); }
+  }
   function readPrice(box) {
     var text = box.value.trim(), says = '', aboveZero = box.hasAttribute('${PRICE_ABOVE_ZERO}');
+    var plain = box.getAttribute('data-price-box') === 'number' && plainNumber(text, aboveZero);
+    if (plain) {
+      if (!plain.says && box.value !== plain.text) box.value = plain.text;
+      box.setCustomValidity(plain.says);
+      return;
+    }
     var parts = /^(\d+|\d{1,3}(?:,\d{3})+(?=\.)|\d{1,3}(?:\.\d{3})+(?=,))(?:[.,](\d{0,2}))?$/.exec(text);
     if (parts) {
       text = parts[1].replace(/[.,]/g, '') + (parts[2] ? '.' + parts[2] : '');

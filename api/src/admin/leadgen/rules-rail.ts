@@ -2,6 +2,7 @@
 // The Studio and the older editor keep renderQuoteRulesRail (ui-rules-builder.ts); the words of a condition, the
 // checkpoint and the condition boxes come from there.
 import { escapeHtml } from "../templates/layout";
+import { NUMBER_BOX_ATTRS, PRICE_BOX } from "./box-limits";
 import { embedFn } from "./embed-fn";
 import { QR_TARGET_LABEL } from "./quote-rule-warnings";
 import { SAVE_FETCH } from "./save-fetch";
@@ -88,8 +89,8 @@ function ruleWindow(data: QuoteRulesRailData): string {
     action("feed_name", "Traffic tag", `<input type="text" maxlength="64" list="lg-qr-feeds" data-qr-feed-name aria-label="Traffic tag"><datalist id="lg-qr-feeds">${options.tags}</datalist><span class="lg-qr-hint" data-qr-feed-preview hidden></span>`) +
     action("force_offer", "Only this offer", `<select data-qr-force-offer aria-label="Only this offer"><option value="">Choose an offer</option>${options.only}</select><p class="lg-qr-warn" data-qr-force-warn role="note" hidden></p>`) +
     `<details class="lg-qr-more" data-qr-more><summary>More actions</summary>` +
-    action("value_multiplier", "FB multiplier", `<input type="number" step="any" min="0" data-qr-multiplier aria-label="FB multiplier">`) +
-    action("redirect_pct", "Redirect %", `<input type="number" step="any" min="0" max="100" data-qr-redirect-pct aria-label="Redirect %">`) +
+    action("value_multiplier", "FB multiplier", `<input ${NUMBER_BOX_ATTRS} data-qr-multiplier aria-label="FB multiplier">`) +
+    action("redirect_pct", "Redirect %", `<input ${NUMBER_BOX_ATTRS} data-qr-redirect-pct aria-label="Redirect %">`) +
     action("redirect_target", "Redirect target",
       `<div class="lg-qr-seg" role="group" aria-label="Redirect target" data-qr-target-mode>${bar("data-qr-mode", [["offer", "Offer"], ["url", "Allowed URL"]])}</div>` +
       `<select data-qr-target-offer aria-label="Redirect offer"><option value="">Choose an offer</option>${options.redirect}</select>` +
@@ -144,6 +145,7 @@ ${SHARED_WORDS}
   // saveFetch tells a broken-off answer from no answer only by what is noted here.
   function fetch(url, options) { return window.fetch(url, options).then(function (reply) { options.seen(reply.status); return reply; }); }
   ${SAVE_FETCH}
+  ${PRICE_BOX}
 
   /** The rail the page shows now. */
   function rail() {
@@ -359,6 +361,9 @@ ${SHARED_WORDS}
   function moreOn() { return isOn('value_multiplier') || isOn('redirect_pct') || isOn('redirect_target'); }
   function matchNow() { return barValue('[data-qr-matchmode]', 'data-qr-match'); }
   function stored() { try { return JSON.parse(inWin('[data-qr-cond-out]').value); } catch (e) { return { groups: [] }; } }
+  /** A number typed with a comma or a dot; null when it can't be read. */
+  function decimal(sel) { var read = plainNumber(inWin(sel).value); return read.says ? null : num(read.text); }
+  function unreadable(key) { var box = inWin(PLACE[key]), says = isOn(key) && plainNumber(box.value).says; return says ? box.getAttribute('aria-label') + ': ' + says + '.' : ''; }
   /** The window's values as the server takes them. */
   function typed() {
     var url = barValue('[data-qr-target-mode]', 'data-qr-mode') === 'url', to = isOn('redirect_target');
@@ -366,8 +371,8 @@ ${SHARED_WORDS}
       rule_name: inWin('[data-qr-modal-name]').value.trim(), priority: num(inWin('[data-qr-modal-priority]').value), match_mode: matchNow(), conditions_json: stored(),
       target_funnel_id: isOn('target_funnel') ? inWin('[data-qr-target-funnel]').value || null : null,
       feed_name: isOn('feed_name') ? slugifyTag(inWin('[data-qr-feed-name]').value) || null : null,
-      value_multiplier: isOn('value_multiplier') ? num(inWin('[data-qr-multiplier]').value) : null,
-      redirect_pct: isOn('redirect_pct') ? num(inWin('[data-qr-redirect-pct]').value) : null,
+      value_multiplier: isOn('value_multiplier') ? decimal('[data-qr-multiplier]') : null,
+      redirect_pct: isOn('redirect_pct') ? decimal('[data-qr-redirect-pct]') : null,
       target_offer_id: to && !url ? num(inWin('[data-qr-target-offer]').value) : null,
       redirect_url: to && url ? inWin('[data-qr-redirect-url]').value.trim() || null : null,
       force_offer_id: isOn('force_offer') ? num(inWin('[data-qr-force-offer]').value) : null
@@ -425,10 +430,11 @@ ${SHARED_WORDS}
     if (empty) { lines.conditions_json = empty.value.trim() ? 'A rule has one share of traffic.' : NO_FIELD; }
     if (isOn('target_funnel') && now.target_funnel_id === null) { lines.target_funnel = 'Choose a funnel.'; }
     if (isOn('feed_name') && now.feed_name === null) { lines.feed_name = 'Enter a tag with letters or digits.'; }
-    if (isOn('value_multiplier') && now.value_multiplier === null) { lines.value_multiplier = 'Enter a number above 0.'; }
+    if (isOn('value_multiplier') && now.value_multiplier === null) { lines.value_multiplier = unreadable('value_multiplier') || 'Enter a number above 0.'; }
     if (isOn('force_offer') && now.force_offer_id === null) { lines.force_offer = 'Choose an offer.'; }
     if (isOn('force_offer') && redirect) { lines.force_offer = ONLY_REDIRECT; }
     else if (redirect && (now.redirect_pct === null || (now.target_offer_id === null && now.redirect_url === null))) { lines.redirect_pct = BOTH; }
+    if (unreadable('redirect_pct')) { lines.redirect_pct = unreadable('redirect_pct'); }
     if (!Object.keys(PLACE).slice(4).some(isOn)) { lines.actions = 'Switch on at least one action.'; }
     return lines;
   }

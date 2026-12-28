@@ -270,7 +270,7 @@ function editor(doc: OfferDoc, payment: string, keys: string, builder = false): 
         <p class="form-help" data-l8-codes-help>Codes from the link: a code in the link that matches a code below applies it. Accept any promotion code from the link (Stripe only, needs Codes from the link): a link code that matches none below is checked with Stripe, and a valid percent-off promotion code lowers each plan's price.</p>
         <div id="l8-codes">${doc.codes.items.map(code => codeRow(doc.price_lists, code)).join("")}</div>
       </section>
-      ${renderOfferSettings(controls, doc.settings, doc.provider)}
+      ${renderOfferSettings(controls, doc.settings, doc.provider, builder)}
       ${payment}
       ${keys}
       <div class="l8-actions"><button type="submit" class="btn btn-primary">Save offer</button>
@@ -288,7 +288,7 @@ function editor(doc: OfferDoc, payment: string, keys: string, builder = false): 
   <template id="l8-sale-dates-template">${saleDates()}</template>
   <template id="l8-code-template">${codeRow([])}</template>
   <template id="l8-price-template">${pricePair("", "", comma, comma)}</template>
-  ${offerSettingsTemplates(controls)}`;
+  ${offerSettingsTemplates(controls, builder)}`;
 }
 
 export async function productOfferEditorPage(c: UiContext): Promise<Response> {
