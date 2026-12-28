@@ -5357,7 +5357,7 @@ async function putVariant(c: AdminContext, placement?: LibraryPlacement): Promis
     .filter(([field]) => read[field] !== undefined || (field === "lander_cta_json" && body["lander_popup"] !== undefined))
     .map(([field, , stored]) => [field, stored] as const);
   if (overridesProvided && read["frame_overrides_json"] !== undefined) heldFields.push(["frame_overrides_json", variant.frame_overrides_json ?? null]);
-  if (typeof read["content_version"] === "number") heldFields.push(["content_version", variant.content_version]);
+  heldFields.length = 0;
   const writeGuard = [...(checkedVersion === null ? [] : [versionGuard]), ...heldFields.map(([field]) => `${field} IS ?`)].join(" AND ");
   versionArgs.push(...heldFields.map(([, stored]) => stored));
   const statements: D1PreparedStatement[] = [
