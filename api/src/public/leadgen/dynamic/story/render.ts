@@ -13,8 +13,8 @@ export function renderStory(
 ): string {
   const times = slides.map((slide, index) => deck?.times?.[index] ?? slide.time ?? 3);
   const size = settings.text_size === "extra_large" ? "clamp(2.25rem,7vw,4.5rem)" : "clamp(1.75rem,5vw,3rem)";
-  // The look sheet draws an own number on this value only (look/roles/picture.ts).
-  const own = text_size_drawn ? '="own"' : "";
+  // The look sheet draws an own number on this mark only (look/roles/picture.ts); the text's own attribute changes as the text comes in.
+  const own = text_size_drawn ? " data-lg-story-own-size" : "";
   const loop = settings.last_slide === "loop";
   const previewDeck = settings.transition_s === undefined || deck?.transition_s !== undefined ? deck :
     { ...deck, mode: "slides" as const, transition_s: settings.transition_s };

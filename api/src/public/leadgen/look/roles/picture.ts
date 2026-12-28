@@ -23,7 +23,7 @@ export const role: RoleDef = {
     { part: "part-beforeafter", selector: ".lg-image-block-img", inner: true },
     { part: "part-story", selector: "[data-lg-story-slide] > img:not([data-lg-story-logo])" },
     // Only a text whose own size was typed since it is drawn (story/model.ts text_size_drawn).
-    { part: "part-story", selector: '[data-lg-story-text="own"]', inner: true, only: ["text.size"] },
+    { part: "part-story", selector: "[data-lg-story-own-size]", inner: true, only: ["text.size"] },
     { part: "frame", selector: ".lg-frame-header img.lg-logo-img" },
   ],
 };
