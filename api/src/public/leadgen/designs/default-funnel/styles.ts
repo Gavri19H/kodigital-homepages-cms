@@ -207,8 +207,15 @@ function pushButtonStyleRules(
       rule(`${scope} .lg-continue[data-btn-fill="outline"],${scope} .lg-auto-advance[data-btn-fill="outline"]`, {
         background: "transparent",
         color: color.primary,
-        "--lg-outline-ink": color.primary,
+        "--lg-outline-frame": color.primary,
+        "--lg-outline-ink": "var(--lg-outline-frame)",
         border: `2px solid ${color.primary}`,
+      }),
+      // A label inherits computed color. Resolve the fallback here too when
+      // the label paints its own box, keeping chosen ink from the button.
+      rule(`${scope} .lg-continue[data-btn-fill="outline"] > .lg-btn-label`, {
+        "--lg-outline-ink": "currentColor",
+        color: "var(--lg-outline-ink,var(--lg-filled-ink,inherit))",
       }),
       rule(`${scope} .lg-continue[data-btn-fill="outline"][data-loading="true"] .lg-btn-spinner`, {
         "border-color": "transparent currentColor currentColor",

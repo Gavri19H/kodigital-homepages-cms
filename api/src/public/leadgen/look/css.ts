@@ -877,15 +877,25 @@ const PLANS = ".l9-plans";
 function roleRules(out: string[], scope: string, def: RoleDef, registry: ReadonlyMap<string, RoleDef>,
   partScope: string | undefined, els: El[], c: Ctx): void {
   const baseDecls = BASE_ENTRIES.flatMap(e => e.keys.some(k => c.has(k)) ? e.write(c) : []);
-  // Reset the custom property in the rule that paints the fill. The inline
-  // var() then uses its filled-button fallback, leaving explicit ink alone.
-  function useFilledInk(decls: Decl[]) {
-    if (def.id === "button" && c.design && readButtonStyle(c.design)?.fill === "outline" &&
-        decls.some(([p]) => p === "background-color" || p === "background-image")) {
-      decls.push(["--lg-outline-ink", "initial"]);
+  // Keep ink in the same cascade as the fill, including states and responsive rules.
+  function outlineInk(decls: Decl[]) {
+    if (!["button", "pinned_bar", "button_text"].includes(def.id) ||
+        !c.design || readButtonStyle(c.design)?.fill !== "outline") return;
+    const chosen = decls.find(([p]) => p === "color");
+    if (chosen && def.id !== "button_text") decls.push(["--lg-filled-ink", chosen[1]]);
+    if (!decls.some(([p]) => p === "background-color" || p === "background-image")) return;
+    const visible = (v: LookValue | undefined) => v !== undefined &&
+      !(typeof v === "string" && /^(?:transparent|#[0-9a-f]{6}00)$/i.test(v));
+    // A state background-color doesn't remove the base gradient.
+    const painted = decls.some(([p, v]) => p === "background-color" && visible(v)) ||
+      (c.get("box.fill.type") === "gradient" &&
+        (visible(c.get("box.fill.colour")) || visible(c.get("box.fill.colour2"))));
+    // A clear label reveals the button, whereas a clear button reveals the page.
+    if (painted || def.id !== "button_text") {
+      decls.push(["--lg-outline-ink", painted ? "initial" : "var(--lg-outline-frame)"]);
     }
   }
-  useFilledInk(baseDecls);
+  outlineInk(baseDecls);
   // Leave focus and error colours to the field rules without increasing resting specificity.
   const inputBorder = def.id === "input" ? baseDecls.findIndex(([p]) => p === "border-color") : -1;
   if (inputBorder >= 0) {
@@ -1084,12 +1094,12 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
       const key = `state.${name}.${value}`;
       return c.has(key) ? write(c.get(key)!) : [];
     });
+    outlineInk(decls);
     if (name === "stuck" && def.stuckNow && decls.length) {
       const held = els.flatMap(el => parts.flatMap(p => stateForms(scope, el, p + def.stuckNow, partScope)));
       if (held.length) out.push(rule(held, decls.splice(0)));
     }
     decls.push(...writeStates(c, name));
-    useFilledInk(decls);
     // A browser paints a native tick in its accent colour, never in its background (r6-p02/binary-css.ts).
     if (partScope && def.id === "answer_tick" && name === "picked") {
       decls.push(...decls.filter(([p]) => p === "background-color").map(([, v]) => ["accent-color", v] as const));

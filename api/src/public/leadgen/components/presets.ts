@@ -4767,16 +4767,16 @@ function advanceButtonColor(
   node: LeadgenComponentNode,
   design: DefaultFunnelDesign,
   ctx?: LeadgenSectionRenderCtx,
-): string {
+) {
   const chosen = ovColor(node, "buttonText", design, ctx) ??
     sectionRoleValue(design, ctx, "button_primary_text");
-  if (chosen !== undefined) return chosen;
+  if (chosen !== undefined) return { color: chosen };
   const ink = design.primaryButton.color;
   // L4 removes data-btn-fill for a button's own look. Its Filled look
   // copies this inline value and needs the original ink as the fallback.
   return readButtonStyle(design)?.fill === "outline" && !("buttonTextChosen" in design)
-    ? `var(--lg-outline-ink,${ink})`
-    : ink;
+    ? { color: `var(--lg-outline-ink,${ink})`, "--lg-filled-ink": ink }
+    : { color: ink };
 }
 
 export function renderContinueButton(
@@ -4805,7 +4805,7 @@ export function renderContinueButton(
   return (
     // 03 §3.3: data-lg-continue is the engine's advance hook.
     `<button type="submit" class="lg-btn lg-continue"${hydration(node)} data-lg-continue${buttonStyleAttrs(design, { fill: true })}` +
-    style({ "--lg-btn-bg": bgOverride, color: fg, "border-radius": corners ?? radius }) +
+    style({ "--lg-btn-bg": bgOverride, ...fg, "border-radius": corners ?? radius }) +
     attr("data-loading-label", loadingLabel) +
     ` data-loading="false">` +
     `<span class="lg-btn-spinner" aria-hidden="true"></span>` +
@@ -4855,7 +4855,7 @@ export function renderAutoAdvanceButton(
     // carries the same data-lg-continue hook (auto-advance sections advance on
     // answer_click; this button is the explicit fallback, §3.5 step 4).
     `<button type="button" class="lg-btn lg-auto-advance"${hydration(node)} data-lg-continue${buttonStyleAttrs(design, { fill: true })}` +
-    style({ "--lg-btn-bg": bgOverride, color: fg, "border-radius": funnelPartShape(design)?.radius && nodeCornersRadius(node) }) +
+    style({ "--lg-btn-bg": bgOverride, ...fg, "border-radius": funnelPartShape(design)?.radius && nodeCornersRadius(node) }) +
     ` data-auto-advance="true">${esc(label)}</button>`
   );
 }
