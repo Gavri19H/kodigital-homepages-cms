@@ -42,7 +42,7 @@ export async function still(p: Tab, one: One, inCanvas: boolean): Promise<Box> {
 export async function onCanvas(p: Ed, one: One, width: Width) { await canvas(p, one, modeOf(width)); return still(p, one, true); }
 export async function onPage(p: Tab, one: One, width: Width) { await visit(p, one, width); return still(p, one, false); }
 export const openVisitor = async (w: World, width: Width) => await w.s.open(width, 844) as Tab;
-export async function openPart(w: World, one: One) { const p = await openEditor(w.s, one, 1280); await style(p, one.q); return p; }
+export async function openPart(w: World, one: One) { const p = await openEditor(w.s, one, 1280); p.setDefaultTimeout(25_000); await style(p, one.q); return p; }
 export async function backInStyle(p: Ed, one: One) {
   if (!await p.locator(panel + ' [data-insp-tab-btn="Style"][aria-selected=true]').filter({ visible: true }).first().isVisible()) await style(p, one.q);
 }
@@ -60,7 +60,14 @@ export async function inTurn(p: Ed, sizes = SIZES) {
 }
 export const apart = (c: { height: number }, v: { height: number }) =>
   c.height > 0 && v.height > 0 && Math.abs(c.height - v.height) <= 1 ? "" : `canvas ${c.height}, visitor ${v.height} (${(c.height - v.height).toFixed(1)})`;
-export const save = (p: Ed) => saveSection(p);
+/** Save; the visitor comes as soon as it is stored, while the editor still loads again. */
+export async function save<T>(p: Ed, visitor?: () => Promise<T>): Promise<T | undefined> {
+  const comes = visitor && p.waitForResponse(x => x.request().method() === "PATCH").then(visitor);
+  const saved = saveSection(p).catch(async e => {
+    throw Error("Save: " + String(e).slice(0, 200) + " The page says: " + await js<string>(p, `[...document.querySelectorAll("[data-insp-save-status]")].map(e=>e.innerText).join("/")`).catch(() => "nothing"));
+  });
+  return (await Promise.all([saved, comes]))[1];
+}
 
 /** The row ‘Steps on top’, by its name in the panel. */
 export async function steps(p: Ed, one: One, name: "Shown" | "Hidden") {
@@ -109,13 +116,16 @@ export const cut = (p: Tab, one: One, inCanvas: boolean) => js<string>(p, `(()=>
 export interface Before { html: string; length: number; words: string; offer: string; sizes: Record<string, [number, number]> }
 const FILE = new URL("../fixtures/dyn-t335-2-visitor.json", import.meta.url);
 const all = () => (existsSync(FILE) ? JSON.parse(readFileSync(FILE, "utf8")) : {}) as Record<string, Before>;
-export function sameAsBefore(entry: string, now: Before, raw: string): string[] {
-  if (process.env.T335_TAKE) { writeFileSync(FILE, JSON.stringify({ ...all(), [entry]: now }, null, 1) + "\n"); return []; }
-  const was = all()[entry]; if (!was) return ["nothing kept from before for " + entry];
-  const red = (["html", "length", "words", "offer"] as const).flatMap(k => was[k] === now[k] ? [] : [`visitor's ${k} changed: ${String(was[k]).slice(0, 200)} → ${String(now[k]).slice(0, 200)}`]);
-  for (const s of SIZES) for (const i of [0, 1] as const)
-    if (!(Math.abs((was.sizes[s]?.[i] ?? NaN) - (now.sizes[s]?.[i] ?? NaN)) <= 1)) red.push(`visitor's height ${s} ${[390, 1280][i]}: ${was.sizes[s]?.[i]} → ${now.sizes[s]?.[i]}`);
-  if (red.length && picsDir()) writeFileSync(picsDir() + "/visitor-now-" + entry + ".html", raw);
+/** Compares what is given with what the start version showed. T335_TAKE=1 adds only what isn't kept yet. */
+export function sameAsBefore(entry: string, now: Partial<Before>, raw = ""): string[] {
+  const kept = all(), was: Partial<Before> = kept[entry] ?? {}, red: string[] = [];
+  for (const k of Object.keys(now) as (keyof Before)[]) if (was[k] === undefined) {
+    if (process.env.T335_TAKE) { (was as any)[k] = now[k]; writeFileSync(FILE, JSON.stringify({ ...kept, [entry]: was }, null, 1) + "\n"); }
+    else red.push("nothing kept from before: " + entry + " " + k);
+  } else if (k === "sizes") { for (const s of SIZES) for (const i of [0, 1] as const)
+    if (!(Math.abs((was.sizes![s]?.[i] ?? NaN) - (now.sizes![s]?.[i] ?? NaN)) <= 1)) red.push(`visitor's height ${s} ${[390, 1280][i]}: ${was.sizes![s]?.[i]} → ${now.sizes![s]?.[i]}`);
+  } else if (was[k] !== now[k]) red.push(`visitor's ${k} changed: ${String(was[k]).slice(0, 200)} → ${String(now[k]).slice(0, 200)}`);
+  if (raw && red.length && picsDir()) writeFileSync(picsDir() + "/visitor-now-" + entry + ".html", raw);
   return red;
 }
 /** The part as the server sends it, before any script has touched it. */

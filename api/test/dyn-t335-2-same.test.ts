@@ -20,8 +20,7 @@ describe.concurrent("T335.2", () => {
       for (const size of await inTurn(p)) {
         await pick(p, one, size);
         const c = await onCanvas(p, one, width);
-        await save(p);
-        const box = await onPage(v, one, width), why = apart(c, box);
+        const box = (await save(p, () => onPage(v, one, width)))!, why = apart(c, box);
         if (why) red.push(`${size} ${why}`);
         if (entry === "part-plan-cards" && size === "Large") {
           // The planted fault: the canvas part as high as the visitor's is right, 6 px lower is not.
@@ -59,7 +58,7 @@ describe.concurrent("T335.2", () => {
         await onCanvas(p, one, width);
         const c = await stepsSeen(p, one, true, name === "Shown");
         if (dir && name === "Shown") await p.locator(phone).screenshot({ path: `${dir}/addon-canvas-${width}.png` });
-        await save(p); await onPage(v, one, width);
+        await save(p, () => onPage(v, one, width));
         const page = await stepsSeen(v, one, false, name === "Shown");
         if (dir && name === "Shown") await v.screenshot({ path: `${dir}/addon-visitor-${width}.png` });
         if (c) red.push(`${name}, canvas: ${c}`);
@@ -72,8 +71,7 @@ describe.concurrent("T335.2", () => {
       const red: string[] = [], p = await openPart(w, one), v = await openVisitor(w, width);
       await pick(p, one, "Small");
       const c = await onCanvas(p, one, width), onC = await cut(p, one, true);
-      await save(p);
-      const box = await onPage(v, one, width), onV = await cut(v, one, false);
+      const box = (await save(p, () => onPage(v, one, width)))!, onV = await cut(v, one, false);
       if (onC) red.push(`canvas (${c.height}): ${onC}`);
       if (onV) red.push(`visitor (${box.height}): ${onV}`);
       if (picsDir()) console.log(`LINE3 ${width} canvas ${c.height} visitor ${box.height}`);
@@ -81,26 +79,30 @@ describe.concurrent("T335.2", () => {
     }), 200_000);
   }
 
-  for (const entry of PARTS5) it(`T335.2 leave alone ${short(entry)} 390 1280: the visitor's page, its content, slides, prices and amounts as before`, () => alone(entry, async (w, one) => {
-    const red: string[] = [], tabs = await Promise.all(WIDTHS.map(x => openVisitor(w, x)));
-    let offer = "";
-    const answer = checkout(one) ? tabs[0]!.waitForResponse(r => /\/l8\/offer$/.test(new URL(r.url()).pathname)).then(async r => { offer = amounts(await r.json()); }) : null;
-    await Promise.all([answer, ...WIDTHS.map((x, i) => onPage(tabs[i]!, one, x))]);
-    if (checkout(one) && !/=\d+/.test(offer)) red.push("no amount in the offer's answer: " + offer);
-    const { raw, html, length } = await served(tabs[0]!, one);
-    const now: Before = { html, length, words: await wordsOf(tabs[0]!, one), offer, sizes: {} };
-    const rest = await restOf(w, one), p = await openPart(w, one);
-    for (const size of await inTurn(p)) {
-      await pick(p, one, size); await save(p);
-      const boxes = await Promise.all(WIDTHS.map((x, i) => onPage(tabs[i]!, one, x)));
-      now.sizes[size] = [boxes[0]!.height, boxes[1]!.height];
-      // Before / after keeps its picture at the height; the others grow with their content.
-      if (size === "Small" && entry !== "part-beforeafter") for (const [i, x] of WIDTHS.entries()) { const why = await cut(tabs[i]!, one, false); if (why) red.push(`Small ${x} ${why}`); }
-      const words = await wordsOf(tabs[0]!, one); if (words !== now.words) red.push(`${size}: the words are ${words}`);
-    }
-    if (N(Object.keys(now.sizes).sort()) !== N([...SIZES].sort())) red.push("sizes " + N(now.sizes));
-    if (await restOf(w, one) !== rest) red.push("more than the Height was stored");
-    red.push(...sameAsBefore(entry, now, raw));
-    verdict(red);
-  }), 200_000);
+  for (const entry of PARTS5) {
+    it(`T335.2 leave alone stored ${short(entry)} 390: the visitor's page of a part saved before, its slides, prices and amounts`, () => alone(entry, async (w, one) => {
+      const v = await openVisitor(w, 390); let offer = "";
+      const answer = checkout(one) ? v.waitForResponse(r => /\/l8\/offer$/.test(new URL(r.url()).pathname)).then(async r => { offer = amounts(await r.json()); }) : null;
+      await Promise.all([answer, onPage(v, one, 390)]);
+      const red = checkout(one) && !/=\d+/.test(offer) ? ["no amount in the offer's answer: " + offer] : [];
+      const { raw, html, length } = await served(v, one);
+      verdict([...red, ...sameAsBefore(entry, { html, length, words: await wordsOf(v, one), offer }, raw)]);
+    }), 200_000);
+
+    it(`T335.2 leave alone sizes ${short(entry)} 390 1280: the visitor's heights, content whole on Small, only the Height stored`, () => alone(entry, async (w, one) => {
+      const red: string[] = [], tabs = await Promise.all(WIDTHS.map(x => openVisitor(w, x))), sizes: Before["sizes"] = {};
+      const rest = await restOf(w, one), p = await openPart(w, one); let words = "";
+      for (const size of await inTurn(p)) {
+        await pick(p, one, size);
+        const boxes = (await save(p, () => Promise.all(WIDTHS.map((x, i) => onPage(tabs[i]!, one, x)))))!;
+        sizes[size] = [boxes[0]!.height, boxes[1]!.height];
+        // Before / after keeps its picture at the height; the others grow with their content.
+        if (size === "Small" && entry !== "part-beforeafter") for (const [i, x] of WIDTHS.entries()) { const why = await cut(tabs[i]!, one, false); if (why) red.push(`Small ${x} ${why}`); }
+        const now = await wordsOf(tabs[0]!, one); words ||= now; if (words !== now) red.push(`${size}: the words are ${now}`);
+      }
+      if (N(Object.keys(sizes).sort()) !== N([...SIZES].sort())) red.push("sizes " + N(sizes));
+      if (await restOf(w, one) !== rest) red.push("more than the Height was stored");
+      verdict([...red, ...sameAsBefore(entry, { sizes })]);
+    }), 200_000);
+  }
 });
