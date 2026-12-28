@@ -8364,7 +8364,12 @@ async function computeActivationChecks(
   problems.push(...reworkProblems);
   // #27: the same card on several funnels gives identical blocks; report each once (fields kept in the key,
   // so one card's separate findings of one type, e.g. two missing references, all stay).
-  const uniqueBlocks = [...new Map(blocks.map((b) => [JSON.stringify([b.section_id, b.offer_id, b.code, b.fields]), b])).values()];
+  // The first of equal findings stays: it names the first version that has it.
+  const seenBlocks = new Set<string>();
+  const uniqueBlocks = blocks.filter((b) => {
+    const key = JSON.stringify([b.section_id, b.offer_id, b.code, b.fields]);
+    return !seenBlocks.has(key) && Boolean(seenBlocks.add(key));
+  });
   return {
     ok: uniqueBlocks.length === 0,
     quote_id: quote.public_id,
