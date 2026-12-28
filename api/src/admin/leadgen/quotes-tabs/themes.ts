@@ -716,7 +716,7 @@ const themesTabScript = (v2: boolean) => `
   // header) so quotes-tabs/funnel.ts's one-Save theme path can reuse this
   // EXACT algorithm — never a hand-copied duplicate.
   ${themePresetResolveSnippet(v2)}
-  ${THEME_LIBRARY_ACTIONS}${v2 ? themeTurnSnippet() + SAVE_FETCH : ""}
+  ${v2 ? THEME_LIBRARY_ACTIONS.replace("'button_defaults.text_role': 'Button text'", "'button_defaults.text_role': 'Button text colour'") + themeTurnSnippet() + SAVE_FETCH : THEME_LIBRARY_ACTIONS}
   var root = document.querySelector('[data-lg-themes-tab]');
   if (!root) { return; }
   // Same element funnel.ts's own island reads (id="lg-quote-editor") — found
@@ -2067,7 +2067,7 @@ function renderThemeSettings(isControl: boolean): string {
   ${fold("Scales", list("Spacing", "scales.spacing", enumOptions(THEME_SPACING_SCALES, { compact: "Compact", regular: "Regular", roomy: "Roomy" }))
     + list("Corners", "scales.radius", enumOptions(THEME_RADIUS_SCALES, { sharp: "Sharp", soft: "Soft", round: "Round" }))
     + list("Shadows", "scales.shadow", enumOptions(THEME_SHADOW_SCALES, { none: "None", low: "Low", mid: "Mid", high: "High" })))}
-  ${fold("Buttons", role("Button background", "theme:button_defaults.background_role") + role("Button text", "theme:button_defaults.text_role")
+  ${fold("Buttons", role("Button background", "theme:button_defaults.background_role") + role("Text colour", "theme:button_defaults.text_role")
     + list("Button corners", "button_defaults.radius", enumOptions(THEME_RADIUS_STEPS, THEME_RADIUS_STEP_LABELS))
     + list("Button height", "button_defaults.min_height", enumOptions(THEME_BUTTON_MIN_HEIGHTS, BUTTON_HEIGHT_LABELS))
     + list("Button casing", "button_defaults.casing", enumOptions(["none", "upper"], { none: "As written", upper: "UPPERCASE" }))
