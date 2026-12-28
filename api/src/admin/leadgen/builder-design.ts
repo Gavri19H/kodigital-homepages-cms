@@ -268,9 +268,6 @@ body:has([data-builder])>#lg-dyn-var-picker input{font:400 13px/1.45 var(--a-fon
 [data-builder-studio] .studio-topbar .studio-usage-list button{font:var(--bar-chip);padding:4px 7px;border-radius:7px}
 @media(min-width:901px){[data-builder-studio] .studio-topbar .studio-usage-list>b+button{margin-inline-start:6px}}
 [data-builder-studio] .studio-usage-list :is(p,ul){margin:4px 0 10px;padding:0;list-style:none;color:var(--a-muted)}
-[data-builder-studio] .studio-frame-notice{display:grid;grid-template-columns:max-content max-content;gap:6px;padding:8px;margin-bottom:8px;border:1px solid var(--a-line);border-radius:7px;background:#fff;font:600 11.5px/1.45 var(--a-font)}
-[data-builder-studio] .studio-frame-notice>span{grid-column:1/-1;white-space:nowrap}
-[data-builder-studio] .studio-frame-notice button.btn.btn-sm{border-radius:7px;padding:5px 12px;font:inherit}
 [data-builder-studio] [data-usage-failure]{display:flex;align-items:center;justify-content:flex-start;gap:8px;font:400 11.5px/1.45 var(--a-font)}
 [data-builder-studio] [data-usage-failure] button{font:600 11.5px/1.45 var(--a-font);padding:4px 7px}
 [data-builder-studio] [data-section-feedback]{flex:none}
