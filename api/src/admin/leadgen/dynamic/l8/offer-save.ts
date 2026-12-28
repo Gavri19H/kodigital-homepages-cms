@@ -1,25 +1,68 @@
+import { REFUSED_BOX } from "../../box-limits";
 import { SAVE_FETCH } from "../../save-fetch";
 
 // Inside the saved offer's form script. Keep row references from the press, even when
 // a row disappears or a new row takes its place while the PUT is in flight.
 export const offerSave = String.raw`
   ${SAVE_FETCH}
+  ${REFUSED_BOX}
   var unsure = 'Save not confirmed. Try again.';
   var refused = 'Not saved. Try again.';
   var conflict = 'Changed in another window. Copy your change, reload, then save again.';
+  // The page's own check replaces the browser's, for Save and for Enter.
+  form.noValidate = true;
+  form.stopAtBox = function () {
+    // The server takes whole cents up to Number.MAX_SAFE_INTEGER (l8/model.ts, price).
+    form.querySelectorAll('input[type=number][step="0.01"]').forEach(function (box) { box.max = '90071992547409.91'; });
+    var stopped = refusedBox(form, { regular: 'Enter a regular price.' });
+    if (stopped) clearIssues();
+    return stopped;
+  };
+  // The six settings the inspector stores itself, by their place on the page.
+  var ownedPaths = {
+    name: 'plans/offer-name', provider: 'plans/provider', mode: 'plans/mode',
+    'payment_settings.identity': 'payment/buyer-identity',
+    'payment_settings.plan_source': 'payment/plan-source',
+    'payment_settings.app_api_base': 'payment/app-api-base-url'
+  };
+  form.ownedPath = function (target) {
+    var control = target.closest('[data-insp-control]');
+    var id = control && control.getAttribute('data-insp-control');
+    return Object.keys(ownedPaths).find(function (path) { return id === 'scr-product-offer/' + ownedPaths[path]; });
+  };
+  // The host page decides which refusals still stand and writes the line at Save (product-offer-host.ts).
+  form.openIssues = [];
+  form.drawIssues = function (issues) { showIssues(issues, true); };
+  form.dropIssue = dropIssue;
+  function dropIssue(target) {
+    var note = document.getElementById(target.getAttribute('aria-errormessage'));
+    if (note) note.remove();
+    target.removeAttribute('aria-invalid');
+    target.removeAttribute('aria-errormessage');
+  }
+  // Label, box and line whole between the CMS's bar and the window's lower edge, with the start of the plan when it fits.
+  function placeIssue(target, note) {
+    var bar = document.querySelector('.admin-header');
+    var top = (bar ? bar.getBoundingClientRect().height : 0) + 8;
+    var end = Math.max(note.getBoundingClientRect().bottom, target.getBoundingClientRect().bottom) + 8;
+    var start = ['[data-l8-product]', 'label', '.l8-group,[data-insp-control]'].map(function (selector) {
+      return target.closest(selector);
+    }).find(function (el) {
+      var box = el && el.getBoundingClientRect();
+      return box && box.height && end - box.top <= window.innerHeight - top;
+    }) || target;
+    if (start.getBoundingClientRect().top >= top && end <= window.innerHeight) return;
+    start.style.scrollMarginTop = top + 'px';
+    start.scrollIntoView({ block: 'start', behavior: 'instant' });
+    start.style.scrollMarginTop = '';
+  }
   form.captureOffer = function () {
     clearIssues();
     var offer = readOffer();
     if (!offer) return null;
     var targets = issueTargets();
-    var fieldsByPath = {
-      name: 'plans/offer-name', provider: 'plans/provider', mode: 'plans/mode',
-      'payment_settings.identity': 'payment/buyer-identity',
-      'payment_settings.plan_source': 'payment/plan-source',
-      'payment_settings.app_api_base': 'payment/app-api-base-url'
-    };
-    Object.keys(fieldsByPath).forEach(function (path) {
-      var control = form.querySelector('[data-insp-control="scr-product-offer/' + fieldsByPath[path] + '"]');
+    Object.keys(ownedPaths).forEach(function (path) {
+      var control = form.querySelector('[data-insp-control="scr-product-offer/' + ownedPaths[path] + '"]');
       targets[path] = control && (control.querySelector('input,[role=group]') || control);
     });
     return { offer: offer, targets: targets, products: all(form, '[data-l8-product]'), price_lists: all(form, '[data-l8-pricelist]') };
@@ -50,7 +93,7 @@ export const offerSave = String.raw`
       messages.push({ target: target, message: message });
     });
     if (!messages.length) return refused;
-    showIssues(messages);
+    press.issues = messages;
     return messages[0].message;
   }
 
@@ -74,10 +117,17 @@ export const offerSave = String.raw`
     if (full) full.remove();
   }
 
+  function matchesSent(saved, sent, fields) {
+    return saved && fields.every(function (key) {
+      return sent[key] === undefined || saved[key] === sent[key];
+    });
+  }
+
   function complete(saved, press) {
     return saved && saved.id === offerId && typeof saved.name === 'string' && ['stripe','paypro'].includes(saved.provider) &&
       ['live','test'].includes(saved.mode) && ['active','archived'].includes(saved.status) &&
       saved.settings && saved.settings.currency && saved.settings.currency.code && saved.codes && Array.isArray(saved.codes.items) &&
+      matchesSent(saved.payment_settings, press.offer.payment_settings, ['identity', 'plan_source', 'app_api_base']) &&
       ['products', 'price_lists'].every(function (key) {
         var rows = saved[key], sent = press.offer[key], ids = new Set(), keys = new Set();
         return Array.isArray(rows) && rows.length === sent.length && rows.every(function (item, i) {
@@ -85,8 +135,15 @@ export const offerSave = String.raw`
           ids.add(item.id);
           keys.add(item.key);
           if (sent[i].id && sent[i].id !== item.id) return false;
-          return key === 'products' ? item.interval && item.interval.unit && Number.isInteger(item.regular_cents)
-            : Array.isArray(item.items);
+          if (key === 'price_lists') return Array.isArray(item.items);
+          var product = sent[i];
+          if (!Number.isInteger(item.regular_cents) ||
+              !matchesSent(item, product, ['regular_cents', 'first_cents', 'trial_days', 'provider_ref', 'app_plan_id', 'addon_route']) ||
+              !matchesSent(item.interval, product.interval, ['unit', 'count'])) return false;
+          if (product.renews_into === undefined) return true;
+          // New products get permanent keys in submission order, as in savedKeys.
+          var target = sent.findIndex(function (p) { return p.key === product.renews_into; });
+          return target >= 0 && rows[target] && item.renews_into === rows[target].key;
         });
       });
   }
@@ -105,7 +162,14 @@ export const offerSave = String.raw`
         if (!complete(saved, press)) return unsure;
         var productAliases = savedKeys('[data-l8-product]', saved.products, function (row, product) {
           priceLine(row, product, saved);
-          field(row, 'addon_route').options[0].disabled = !!product.addon_route;
+          var route = field(row, 'addon_route');
+          // An omitted route keeps the stored value, even if another window set it.
+          if (product.addon_route) {
+            var captured = press.fields.find(function (entry) { return entry.el === route; });
+            if (captured && captured.text === 'addon_route=') captured.text += product.addon_route;
+          }
+          if (!route.value) route.value = product.addon_route || '';
+          route.options[0].disabled = !!product.addon_route;
           all(row, '[data-l8-payment-text]').forEach(function (input) {
             input.setAttribute('data-l8-payment-text', product[input.name] === undefined ? '' : 'saved');
           });
