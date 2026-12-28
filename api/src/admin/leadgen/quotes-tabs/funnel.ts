@@ -1732,7 +1732,14 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
     if (!el || !el.getAttribute) { return; }
     if (ev.preventDefault) { ev.preventDefault(); }${inspectorHost ? `
     var version = el.getAttribute('data-auction-version');
-    if (version) { activate('builder'); window.__lgVersionAuction(version); return; }` : ""}
+    if (version) {
+      activate('builder');
+      // The panel follows the page tab only after this press: bring the board's screen now, or its Settings tab cannot open.
+      var panel = window.__LG_INSPECTOR__;
+      if (panel && panel.followTab) { panel.followTab(); }
+      window.__lgVersionAuction(version);
+      return;
+    }` : ""}
     revealPublishFixTarget(el.getAttribute('data-publish-fix-tab') || '', el.getAttribute('data-publish-fix-sel') || '');
   });
 
@@ -6991,12 +6998,12 @@ ${inspectorHost ? `  // FULL-U2 (SA-1): in the settings panel the dialog is draw
     auction.scrollIntoView({ block: 'center', inline: 'nearest' });
     auction.focus({ preventScroll: true });
   };
-` : ""}  function closeFunnelSettings() {
+` : ""}  function closeFunnelSettings(${inspectorHost ? "stay" : ""}) {
     if (fsettings && fsettings.writing) { return; }${inspectorHost ? "\n    if (fsUnsure()) { var lost = fsettings.funnel, lostVersion = fsettings.variant; fsReread(function () { hide(fsettingsEl); if (fsettingsInline()) { openFunnelSettings(lost, lostVersion); } }); return; }" : ""}
     var px = fsById('lg-funnel-meta-pixel');
     if (fsettings && px) { px.value = fsettings.pixel; }${inspectorHost ? `
-    // In place, Cancel puts back the saved values and the dialog stays open on the same funnel.
-    var inlinePub = fsettingsInline() && fsettings && fsettings.funnel, inlineVersion = fsettings && fsettings.variant;` : ""}
+    // In place, Cancel puts back the saved values and the dialog stays open on the same funnel, at its shown version.
+    var inlinePub = fsettingsInline() && fsettings && fsettings.funnel, inlineVersion = stay && fsettings ? fsettings.variant : '';` : ""}
     fsettings = null;
     hide(fsettingsEl);${inspectorHost ? `
     if (inlinePub) { openFunnelSettings(inlinePub, inlineVersion); }` : ""}
@@ -7107,7 +7114,7 @@ ${inspectorHost ? `  // FULL-U2 (SA-1): in the settings panel the dialog is draw
         if (fields[key] !== opened.fields[key]${inspectorHost ? " || unsure[key]" : ""}) { changes[key] = fields[key]; }
       });
       var variantChanged = Object.keys(changes).length > 0;
-      if (!variantChanged && !pixelChanged && !botChanged && !priorChanged) { closeFunnelSettings(); return; }
+      if (!variantChanged && !pixelChanged && !botChanged && !priorChanged) { closeFunnelSettings(${inspectorHost ? "true" : ""}); return; }
       opened.writing = true;
       body.setAttribute('inert', '');
       var put = variantChanged ? ${inspectorHost ? "fsSend('PUT', API + '/variants/' + encodeURIComponent(opened.variant), changes, unsure)" : "req('PUT', API + '/variants/' + encodeURIComponent(opened.variant), changes)"}.then(function (res) {
