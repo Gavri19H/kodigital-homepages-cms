@@ -224,16 +224,20 @@ describe.skipIf(!hasSqlite)("U25: the Whole funnel look box", () => {
   };
   // The inspector can mirror a select with a joined row. Read and press only
   // the visible picker. Its buttons are choices, never the Use action.
-  // T334 uses the open funnel. Studio's Which funnel list changes it by reloading.
+  // T334: Studio's list changes the preview by reloading. M02 has its own write destination.
+  // Check the list used by the press, even when both lists are visible.
   const shared = () => editor.page.locator("[data-insp-funnel-pick] select:visible");
-  const picker = (entry: string) => row(entry).locator("select:visible, select + [data-choice-bar]:visible").or(shared());
+  const picker = (entry: string) => row(entry).locator("select:visible, select + [data-choice-bar]:visible");
+  const destination = async (entry: string) =>
+    await row(entry).locator("[data-m02-funnel]").count() ? picker(entry) : shared();
   const checkFunnels = async (entry: string) => {
-    const choices = picker(entry).locator("option, button:visible");
+    const list = await destination(entry);
+    const choices = list.locator("option, button:visible");
     await expect.poll(async () => (await choices.allInnerTexts())
       .filter(name => name !== "Pick a funnel" && name !== "Pick the funnel…"), { timeout: 10_000 })
       .toEqual([NAMES.first, NAMES.second]);
     // User-named entries must stay a list. Still exercise the write if a bar replaced it.
-    expect.soft(await row(entry).locator("select:visible").or(shared()).count(), "Funnel names need a visible list").toBe(1);
+    expect.soft(await list.evaluateAll(nodes => nodes.filter(node => node.tagName === "SELECT").length), "Funnel names need a visible list").toBe(1);
   };
   const useButton = (entry: string) => row(entry).getByRole("button", { name: USE, exact: true });
   /** Presses the button and names what changed. A box that asked for the funnel after a press may write as soon as it is picked. */
@@ -312,8 +316,9 @@ describe.skipIf(!hasSqlite)("U25: the Whole funnel look box", () => {
   const elsewhere = (entry: string) => fresh(entry, async () => {
     await show(entry, 1280, quotes.third);
     // The box asks at once, or as the answer to a press that writes nothing.
-    await picker(entry).or(useButton(entry).and(row(entry).locator("button:enabled"))).first().waitFor();
-    if (!(await picker(entry).isVisible())) expect(await press(entry), "written without asking").toEqual([]);
+    const list = await destination(entry);
+    await list.or(useButton(entry).and(row(entry).locator("button:enabled"))).first().waitFor();
+    if (!(await list.isVisible())) expect(await press(entry), "written without asking").toEqual([]);
     await checkFunnels(entry);
     expect(await press(entry, NAMES.first)).toEqual([NAMES.first]);
   });

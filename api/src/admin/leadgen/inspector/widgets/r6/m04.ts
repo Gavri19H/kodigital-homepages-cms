@@ -58,8 +58,9 @@ registerInspectorWidget({
   }
   function m04Paint(slot) {
     var caption = m04Caption(slot.m04Value);
+    var picked = slot.hasAnswerPixels && slot.hasAnswerPixels() ? M04_CUSTOM : caption;
     Array.prototype.forEach.call(slot.querySelectorAll('[data-insp-option]'), function (button) {
-      button.setAttribute('aria-pressed', String(button.getAttribute('data-insp-option') === caption));
+      button.setAttribute('aria-pressed', String(button.getAttribute('data-insp-option') === picked));
     });
     var note = slot.querySelector('[data-m04-height-note]');
     if (!note) return;
@@ -77,6 +78,12 @@ registerInspectorWidget({
     return slot.m04Marks === true || slot.m04Account === true && typeof value === 'object';
   }
   function m04Edit(slot, value) {
+    // A repeated step can still replace a separate answer height.
+    if (slot.writeAnswerHeight) return slot.writeAnswerHeight(function () { return m04Write(slot, value); },
+      typeof value === 'string' && value === slot.m04Value);
+    return m04Write(slot, value);
+  }
+  function m04Write(slot, value) {
     // The same height picked again is a change where the stored one was never drawn.
     // Create account: dragged pixels are the height of all its boxes. A size picked over them is this box's alone, and the
     // drag goes from the others too. They are written first, so the edit below records them in its own Undo step.
@@ -338,6 +345,7 @@ registerInspectorWidget({
   window.__LG_INSPECTOR__.widget(M04_ID, {
     mount: function (slot, ctx) {
       slot.m04ControlId = ctx.controlId;
+      slot.paintHeight = function () { m04Paint(slot); };
       slot.setPicturePixels = function (value) { m04Edit(slot, value); };
       slot.addEventListener('click', function (event) {
         var button = event.target.closest('[data-insp-option]');

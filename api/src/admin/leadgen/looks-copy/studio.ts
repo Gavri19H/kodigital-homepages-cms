@@ -125,6 +125,12 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     if (event.target.closest?.("[data-part-start]")) {
       timingInput = event.target;
       unsettled();
+    } else if (event.target.closest?.("[data-insp-control]")?.writeAnswerHeight) {
+      if (typing && editing === event.target) return;
+      editing = event.target;
+      typing = true;
+      unsettled();
+      editing.addEventListener("blur", () => { typing = false; unsettled(); }, { once: true });
     } else if (event.target.closest?.("[data-insp-entry^=part-] [data-look-key]")) editing = event.target;
   }, true);
   // Save stays on, and leaving asks, for as long as something typed here is not in the section: half typed, on its way, or refused.
@@ -657,6 +663,67 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     const status = add(root, "output");
     status.setAttribute("data-look-status", "");
     let funnelId: string | undefined, loads = 0;
+    // The step widget, the two original pixel fields and the Answer card look
+    // are different writers of one height. Only an edit gives the others back.
+    if (home && /^part-(choice|multi-select|picture-answers)$/.test(entry)) {
+      const heights = ["size.height", "size.min_height"];
+      home.isAnswerHeight = (role: string, key: string) => role === "answer_card" && heights.includes(key);
+      const slot = home.querySelector('[data-insp-widget-slot="r6-m04"]');
+      const fields = ["exact-card-height", "minimum-answer-height"].map(name =>
+        home.querySelector('[data-insp-control="' + entry + '/style/' + name + '"]'));
+      home.hasAnswerNumber = () => fields.some(field => !!field?.querySelector("[data-insp-input]")?.value);
+      const held = () => {
+        const pending = all().find(h => h.qid === qid && h.role === "answer_card" && !isTiming(h));
+        return { ...studio.selected()?.look?.answer_card, ...pending?.edits };
+      };
+      // A list cannot choose the current option again. Don't leave Auto or
+      // an older step selected when a number is in force.
+      if (slot) slot.hasAnswerPixels = () => {
+        if (turn !== generation) return false;
+        const look = held();
+        return home.hasAnswerNumber()
+          || look["size.height"] != null && look["size.height"] !== "auto"
+          || look["size.min_height"] != null && slot.m04Value === undefined;
+      };
+      slot?.paintHeight?.();
+      let moving = false;
+      const writeHeight = (source: any, write: () => any, repeatedStep = false) => {
+        if (moving || turn !== generation) return write();
+        moving = true;
+        let result: any;
+        try {
+          studio.oneStep(() => {
+            if (source) {
+              // A step may still be waiting for its plan, including after Undo.
+              const at = { qid, type: partType, name: studio.nameOf(selected), role: "answer_card", funnelId };
+              for (const key of heights) if (held()[key] != null) {
+                // The widget already holds the mapped step. Its no-op write won't restore a reset minimum.
+                if (repeatedStep && entry !== "part-choice") {
+                  if (key === "size.height") change(at, key, null);
+                  continue;
+                }
+                const reset = picker.value === at.role && home.querySelector('[data-look-editing~="' + key + '"] > [data-look-reset]');
+                if (reset && !reset.hidden) reset.click();
+                else change(at, key, null);
+              }
+            }
+            if (source !== slot && slot?.m04Value !== undefined) slot.setPicturePixels(undefined);
+            for (const field of fields) {
+              const box = field?.querySelector("[data-insp-input]");
+              if (field === source || !box?.value) continue;
+              box.value = "";
+              inspector.onInput(field.dataset.inspControl);
+            }
+            result = write();
+            slot?.paintHeight?.();
+          });
+        } finally { moving = false; }
+        return result;
+      };
+      for (const field of [slot, ...fields]) if (field) field.writeAnswerHeight = (write: () => any, repeatedStep?: boolean) =>
+        writeHeight(field, write, repeatedStep);
+      home.writeAnswerHeight = (write: () => any) => writeHeight(null, write);
+    }
     const lookNow = () => {
       const node = partOf(qid).node;
       return JSON.stringify([node?.look, node?.props, node?.design_overrides, node?.layout]);
@@ -763,7 +830,11 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
         view: { values: display, grey, dots: Object.keys(values) },
         onRedraw: panel.sync,
         onTyping(active) { typing = active; unsettled(); },
-        onChange(key, value) { oldColours.delete(key); change(at, key, value); },
+        onChange(key, value) {
+          oldColours.delete(key);
+          if (home?.isAnswerHeight?.(role, key)) home.writeAnswerHeight(() => change(at, key, value));
+          else change(at, key, value);
+        },
       }, shell);
       picker.disabled = tabs.hidden = false;
       if (home) {

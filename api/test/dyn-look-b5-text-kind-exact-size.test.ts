@@ -38,7 +38,7 @@ describe.skipIf(!hasSqlite)("a Text with an exact size changes its kind", () => 
     return { read, type };
   }
 
-  it.each([390, 1280])("at %i: exact size stored, no step marked; field emptied, saved, loaded: the stored step is marked again", async width => {
+  it.each([390, 1280])("at %i: T304.1: exact size replaces the step, clearing it restores Role", async width => {
     const before = editor.part(ENTRY), { read, type } = sizeControl();
     const size = async () => {
       await editor.open(ENTRY, width);
@@ -52,7 +52,7 @@ describe.skipIf(!hasSqlite)("a Text with an exact size changes its kind", () => 
       await type("17");
       expect(await size(), "beside 17 px").toEqual([]);
       await type("");
-      expect(await size(), "after emptying the field").toEqual(["Large"]);
+      expect(await size(), "after emptying the field").toEqual(["Role"]);
     } finally { editor.setPart("part-text", before); }
   }, 120_000);
 

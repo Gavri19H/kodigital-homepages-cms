@@ -123,10 +123,13 @@ export function lookTabs(host: any, o: LookTabsOptions) {
       var at = pair.indexOf(base);
       if (at >= 0 && others.indexOf(pair[1 - at]) < 0) others.push(pair[1 - at]);
     });
-    if (given) others.forEach(function (name) {
+    // The answer steps and their pixel fields replace one another, including
+    // on Reset. A zero here would leave a second, editable minimum behind.
+    var answerHeight = studioPart?.isAnswerHeight?.(o.role, key);
+    if (given || answerHeight) others.forEach(function (name) {
       var other = name + end;
       if (values[other] === undefined) return;
-      if (other.indexOf("size.min_height") === 0) values[other] = 0; else delete values[other];
+      if (!answerHeight && other.indexOf("size.min_height") === 0) values[other] = 0; else delete values[other];
       o.onChange(other, values[other] ?? null);
     });
     o.onChange(key, value === undefined ? null : value);
@@ -256,6 +259,10 @@ export function lookTabs(host: any, o: LookTabsOptions) {
       if (greyValue !== undefined) field.setAttribute("placeholder", studioPart ? String(greyValue) : show(greyValue, control));
       field.addEventListener("change", function () {
         var text = String(field.value).trim();
+        if (studioPart?.isAnswerHeight?.(o.role, field.closest("[data-look-key]")?.dataset.lookKey)) {
+          if (!field.validity.valid) { field.value = isFinite(n) ? String(n) : ""; return; }
+          if (!text && !isFinite(n)) return;
+        }
         if (text === "") { done(null); return; }
         var v = Number(text);
         if (isFinite(v)) done(control.text ? v + control.unit : v);
@@ -490,6 +497,9 @@ export function lookTabs(host: any, o: LookTabsOptions) {
         return picks[i]!.every(function (key) { return same(values[key + line.end], preset.options[i]!.values[key]); });
       }
       var chips = chipRow(preset.options.map(function (choice) { return choice.label; }), function (i) {
+        // Leave a stored step selectable when an older number stands beside it.
+        if (!line.end && studioPart?.isAnswerHeight?.(o.role, preset.field) &&
+            (values["size.height"] !== undefined || studioPart.hasAnswerNumber())) return false;
         // A plain answer uses the normal scale. An exact size supersedes
         // it, even when the number happens to match the default size.
         if (studioPart && o.role === "answer_text" && preset.field === "text.scale" && !line.end &&

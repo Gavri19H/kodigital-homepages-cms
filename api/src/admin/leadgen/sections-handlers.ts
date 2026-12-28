@@ -3475,11 +3475,14 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     const sheetConfig = !inspector ? liveConfig : { ...liveConfig, sections: liveConfig.sections.map(section =>
       section.section_public_id !== sectionPublicId ? section : { ...section, components: pageSectionComponents(
         parseSectionComponents(JSON.stringify(content)), !!(liveConfig.dyn?.quote as Record<string, unknown> | undefined)?.variables) }) };
+    // Only a section present in the page sheet gets its answer rules there. New sections still need the preview rules.
+    const draft = !draftInHeader && (body.picture_editor === true || body.studio_canvas === true || body.look_read_back === true)
+      ? { section: sectionPublicId, components: renderNodes } : undefined;
+    const answersInSheet = dynPage && draft && sheetConfig.sections.some(section => section.section_public_id === draft.section);
     const dynSheet = dynPage ? dynamicPageCss(projectedHeader ? { ...sheetConfig, header: projectedHeader } : sheetConfig,
       theme ?? null, canvasRoles, framePacks, dynFrameCss(renderFrame, frame.design.breakpoints,
         (themeTokens ?? frame.composition?.effectiveTokens)?.design, hasStoredLooks(levels), hasPhoneInsetLooks(levels)) + stuckLayoutResetCss(frame.design.breakpoints),
-      frame.funnelDyn, renderDesign, { ...levels, frame: renderFrame, parts: [], place: at.place }, undefined, pageEngine.marker,
-      body.picture_editor === true || body.studio_canvas === true ? { section: sectionPublicId, components: renderNodes } : undefined) : "";
+      frame.funnelDyn, renderDesign, { ...levels, frame: renderFrame, parts: [], place: at.place }, undefined, pageEngine.marker, draft) : "";
     const css = (dynPage ? touchSafeAnswerHover(chromeCss, scope) : chromeCss) + dynSheet;
     const drawn = await (await import("./dynamic/l6/preview-progress")).withPreviewProgress(composed, // W2-I: dyn progress
       { db: c.env.DB, cache: c.env.CACHE, body, frame, current: sectionPublicId, counterNumber: headerScreen?.counter_number });
@@ -3487,7 +3490,8 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
       ...(canvasParts && { drawn_parts: canvasParts }),
       ...(drawing && { chart_answers: drawing.chartAnswers }),
       css: (wantsLookVersion(c) ? onDemandFonts(renderDesign, [theme, frame.frameSource, frame.stored, nodes]) : "") + // the theme manager asks
-        css + answerMediaPreviewCss(renderNodes, !dynPage, renderDesign, sectionCtx.preview.theme, pickedTick(levels.saved, levels.funnel)) +
+        css + answerMediaPreviewCss(renderNodes, !dynPage, renderDesign, sectionCtx.preview.theme, pickedTick(levels.saved, levels.funnel),
+          undefined, answersInSheet ? false : draft?.section) +
         (draftInHeader || (headerDraft && !dynPage) ? "" : previewDynRoleCss(nodes, canvasRoles, inspector, pageEngine,
           undefined, framePageDyn)) +
         // Write header and draft looks once, together, after the draft pack's pin rules.
