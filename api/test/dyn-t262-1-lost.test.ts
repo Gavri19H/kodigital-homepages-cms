@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 import { API } from "./helpers/t02-nothing-lost";
 import { LINE, check, inWindow, look, nameBox, picture, planted, reds, said, short, until, withEvidence, world } from "./helpers/dyn-t249";
-import { LINES, lineFaults, listFaults, newRule, note, posts, priorityBox, rest, tell, view } from "./helpers/dyn-t257";
+import { listFaults, newRule, note, posts, priorityBox, rest, tell, view } from "./helpers/dyn-t257";
 import { RED, asked, cancel, kept, lineSeen, listIsStore, lostSave, open, pressEdit, saveRule, stored, tagFaults, unwatch, windowGone, type Opened } from "./helpers/dyn-t262";
 
 const N = JSON.stringify;
@@ -83,7 +83,7 @@ async function trial(key: Key, width: number) {
       faults.push(...key === "e" ? [] : await listIsStore(p, w), ...tagFaults(h)); const seen = await lineSeen(p); await unwatch(p);
       if (key !== "e" && seen) faults.push(`LINE stood there (seen ${seen} times)`);
       const end = await view(p, outside, true);
-      if (key === "g") { const l = await lineFaults(p, outside); faults.push(...l); if (!l.length && end.outside[0]!.text !== RED) faults.push(`the red line says "${end.outside[0]!.text}", not "${RED}"`); }
+      if (key === "g" && end.outside.length) faults.push(`Autumn is stored and in the list, and a red line still stands: ${N(end.outside)}`); // T274
       if (key === "b" && end.outside.length) faults.push(`after the good Save a red line still stands: ${N(end.outside)}`);
       await picture(p, `${faults.length ? "red" : "end"}-${key}-${width}`);
 
@@ -91,7 +91,7 @@ async function trial(key: Key, width: number) {
             if (key === "a") { const id = w.winter, now = w.one(id)!.rule_name; await plant("the name of the row still Winter", `const r = [...document.querySelectorAll("[data-frr-row]")].find(r => r.checkVisibility() && r.outerHTML.includes(${N(id)})), e = [...r.querySelectorAll("*")].find(e => !e.children.length && e.textContent.trim() === ${N(now)}); words(e, "Winter")`, () => listIsStore(p, w), /"Winter":1/); }
       if (row2) await plant("Autumn twice in the list", `const rows = [...document.querySelectorAll("[data-frr-row]")].filter(r => r.checkVisibility()), all = rows.filter(r => /\\bAutumn\\b/.test(r.innerText));
         for (let i = all.length; i < 2; i++) { const e = add(rows[0].parentElement, "<p></p>"), r = (all[0] || rows[0]).cloneNode(true); if (!all.length) for (const x of r.querySelectorAll("*")) if (!x.children.length && x.textContent.trim() === "Winter") x.textContent = "Autumn"; e.replaceWith(r); back.push(() => r.remove()); }`, () => listFaults(p, { Autumn: 1 }, "with the plant"), /"Autumn":2/);
-      if (key === "g") { if (await p.locator(LINES).count()) await plant("the red line gone", `style(line, "display: none")`, () => lineFaults(p, outside), /no red line/); else faults.push("no red line to plant on"); }
+      if (key === "g") await plant("one more red line over the list", `const r = [...document.querySelectorAll("[data-frr-row]")].find(r => r.checkVisibility()), t = r.closest("table") || r.parentElement; t.before(add(t.parentElement, ${N(`<p style="color:#c0392b">${RED} Planted.</p>`)}))`, async () => (await view(p, outside)).outside.map(x => x.text), /Planted/); // T274
       if (key === "d") { const path = h.writes()[0]!.path; await p.evaluate(`fetch(${N(path)}, { method: "DELETE" }).then(r => r.text())`); await rest(h); const says = tagFaults(h); check(says.some(x => x === "DELETE without If-Match"), "a planted fault passes: a Delete without If-Match", says); note("T262.1", `(d) ${width}: a Delete without If-Match`, says.join("; ")); saw.push("a Delete without If-Match"); }
       tell(`T262 | (${key}) | ${width} | order: ${o.log()} | requests: ${asked(h)} | stored: ${stored(w)} | ${end.rows} rows | red lines above: ${N(end.outside.map(x => x.text))} | seen: ${saw.join("; ")} | ${faults.length ? "WRONG: " + faults.join(" || ") : "ok"}`);
       expect(faults, `T262.1 (${key}) at ${width}`).toEqual([]);
