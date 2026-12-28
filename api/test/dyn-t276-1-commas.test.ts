@@ -24,6 +24,8 @@ for (const width of WIDTHS) describe.skipIf(!hasSqlite)(`${width}px`, () => {
   })), T);
   /** READ once: its one request and the whole stored reading. */
   const save = async (c: Case, s: Stage, what: string, want: Obj) => { const before = readings(s.w), said = await pressRead(s.h.p, s.wr); c.note(`${what}: ${said}`); c.is(`${what}, sent`, said.split(";")[0], "version 201"); c.is(what, judge(s.w, before, want), []); };
+  /** A reload after a stored READ. Whether the browser asks then isn't ordered here: noted, not judged (start version: it asks in T276.2 row 2). */
+  const reloadAfter = async (c: Case, s: Stage) => { const from = s.ask.seen.length; await s.h.reload(); c.note(`asked at the reload after READ: ${JSON.stringify(s.ask.seen.splice(from))}`); };
   const typeAll = async (s: Stage) => { await typeIn(s.h.p, "headline", TEXT); await typeIn(s.h.p, "subheadline", SUB); await typeIn(s.h.p, "tracking_id", TRACK); };
 
   row("T276.1 row 1", `Tracking id, READ; Small print, READ ${SPLITS}`, "response", async (c, s) => {
@@ -45,7 +47,7 @@ for (const width of WIDTHS) describe.skipIf(!hasSqlite)(`${width}px`, () => {
   row("T276.2 row 1", `a fixed price, three texts with commas, READ ${CUT}`, "static", async (c, s) => { await typeAll(s); await save(c, s, "READ", reading(PLAIN)); });
 
   row("T276.2 row 2", `then reload; Small print, READ ${CUT}`, "static", async (c, s) => {
-    const p = s.h.p; await typeAll(s); c.note(`READ before the reload: ${await pressRead(p, s.wr)}`); await s.h.reload(); await openAll(p);
+    const p = s.h.p; await typeAll(s); c.note(`READ before the reload: ${await pressRead(p, s.wr)}`); await reloadAfter(c, s); await openAll(p);
     const now = await shown(p), three = (all: Record<Field, string>) => [all.headline, all.subheadline, all.tracking_id]; c.is("the three boxes after the reload", three(now), [TEXT, SUB, TRACK]);
     await typeIn(p, "disclaimer", "result.d"); await save(c, s, "READ after the reload", reading({ ...PLAIN, disclaimer: "result.d" }));
   });
@@ -65,5 +67,6 @@ for (const width of WIDTHS) describe.skipIf(!hasSqlite)(`${width}px`, () => {
     db.prepare(`INSERT INTO leadgen_offer_payload_schemas (${names.join(", ")}) VALUES (${names.map(() => "?").join(", ")})`).run(...names.map(n => twin[n])); use(twin.id);
     const red = judge(s.w, s.before, one); c.ok("an unasked second version isn't heard", red.length === 1 && /^2 new versions/.test(red[0]!), red); console.log(`PLANT an unasked second version | ${width} | ${red[0] ?? "NOT HEARD"}`);
     use(last.id); db.prepare("DELETE FROM leadgen_offer_payload_schemas WHERE id = ?").run(twin.id); c.is("the second version taken out", judge(s.w, s.before, one), []); writeReading(s.w, kept);
+    await reloadAfter(c, s); // the same question where no comma was typed
   });
 });
