@@ -39,6 +39,14 @@ const toTop = (p: Page) => p.evaluate("for (const e of [document.scrollingElemen
 export async function pressSave(p: Page) { await toTop(p); await settle(p); const b = (await saveAt(p).boundingBox())!; await p.mouse.click(b.x + b.width / 2, b.y + b.height / 2); }
 export async function waitFor(good: () => unknown, ms = 8000): Promise<boolean> { for (const end = Date.now() + ms; Date.now() < end; await nap(60)) { try { if (await good()) return true; } catch { /* between two pages: look again */ } } return false; }
 
+/** Presses Save and waits for the page it loads by itself afterwards: a new document, its head there again. Returns what was missing. */
+export async function saveAndLoad(p: Page): Promise<string[]> {
+  await p.evaluate("window.__t303old = 1"); await pressSave(p);
+  const anew = await waitFor(() => p.evaluate("window.__t303old !== 1 && document.readyState === 'complete'"), 12_000);
+  if (!anew) return ["the page didn't load itself anew within 12 s after a Save that stores What it sends"];
+  await saveAt(p).waitFor(); await until(p, r => r.head.includes("Save") && r.head.includes("Offer ⋯"), 6000); return [];
+}
+
 /** On 'What it sends': the row zip, its label typed. */
 export async function typeLabel(p: Page, words: string) {
   await p.locator("button, a, [role=tab]").filter({ visible: true, hasText: /^\s*What it sends\s*$/ }).first().click();
@@ -70,7 +78,7 @@ const TOOLS = `const PRESS='button,a,summary,[role=button],[role=tab],[role=menu
 const READ = `(() => { ${TOOLS}
   if (!save || !card) throw new Error('no Save or Card in sight: '+press.map(words).join(' | ').slice(0,300));
   const page=common(save,card), S=rect(save), mid=r=>(r.top+r.bottom)/2, faults=[], line=[], px=n=>Math.round(n);
-  const head=[...new Set([...things,...all.filter(isDot)])].filter(e=>page.contains(e) && mid(rect(e))>S.top && mid(rect(e))<S.bottom && !(box&&box.contains(e)) && !e.closest('[role=alert],[role=status]') && !all.some(d=>d!==e && isDot(d) && d.contains(e)))
+  const head=[...new Set([...things,...all.filter(isDot)])].filter(e=>page.contains(e) && mid(rect(e))>S.top && mid(rect(e))<S.bottom && !(box&&box.contains(e)) && (isDot(e) || !e.closest('[role=alert],[role=status]')) && !all.some(d=>d!==e && isDot(d) && d.contains(e)))
     .sort((a,b)=>rect(a).left-rect(b).left).map(e=>isDot(e)?'DOT':words(e));
   if (!opener) faults.push("'Offer ⋯' isn't in sight"); else { const O=rect(opener), P=rect(page);
     if (Math.abs(mid(O)-mid(S))>3) faults.push("Save stands "+px(mid(S)-mid(O))+" px lower than 'Offer ⋯', right is one row");
@@ -88,7 +96,7 @@ const READ = `(() => { ${TOOLS}
       if (seen) met.push((words(e)||e.name||e.tagName).slice(0,40)+' ('+Math.max(0,px(Math.max(r.left-L.right,L.left-r.right,r.top-L.bottom,L.top-r.bottom)))+' px apart)'); }
     if (met.length) line.push('the red line touches or covers '+[...new Set(met)].slice(0,6).join(', ')+'; right is none'); }
   const wide=Math.max(document.documentElement.scrollWidth,document.body.scrollWidth);
-  return { head, faults, line, wide, win:innerWidth, red:failed?[words(failed)]:[], said:all.filter(e=>own(e) && (isRed(e) || e.closest('[role=alert],[role=status]')) && !e.closest(PRESS)).map(words).filter(t=>t&&t!=='*') }; })()`;
+  return { head, faults, line, wide, win:innerWidth, red:failed?[words(failed)]:[], said:all.filter(e=>own(e) && !all.some(d=>isDot(d) && d.contains(e)) && (isRed(e) || e.closest('[role=alert],[role=status]')) && !e.closest(PRESS)).map(words).filter(t=>t&&t!=='*') }; })()`;
 export const read = async (p: Page): Promise<Head> => { await settle(p); return p.evaluate(READ) as Promise<Head>; };
 export async function until(p: Page, good: (r: Head) => boolean, ms = 5000): Promise<Head> { let r: Head | undefined, no: unknown;
   for (const end = Date.now() + ms; ; await nap(80)) { try { r = await read(p); if (good(r)) return r; } catch (e) { no = e; } if (Date.now() > end) { if (r) return r; throw no; } } }
