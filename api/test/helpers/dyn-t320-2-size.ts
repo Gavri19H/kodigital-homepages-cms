@@ -62,7 +62,7 @@ export async function screen(w: World, pair: Pair, seed: Seed): Promise<Mine> {
   s.link("one", quote, slug);
   return { entry: pair.entry, q: from.q, id, edit: editSection(id, quote), slug, funnel, variant };
 }
-export const start = () => world([...new Set(PAIRS.map(x => x.entry))]);
+export const start = (entries = [...new Set(PAIRS.map(x => x.entry))]) => world(entries);
 
 /* ---------- what is stored, picked and drawn ---------- */
 
@@ -142,6 +142,7 @@ export async function open(w: World, one: One, before?: (p: Ed) => Promise<void>
 export async function again(p: Ed, one: One) { await reload(p); await style(p, one.q); }
 /** Save, for every funnel; a slow machine gets its time. True when the page came back by itself, which is a reload. */
 export async function saveSection(p: Ed, one: One): Promise<void> {
+  await p.waitForTimeout(400); if (await p.locator("#lg-section-save").isDisabled()) throw Error("Save is grey: the last press changed nothing");
   const mine = patchOf(one), sent = p.waitForResponse(r => mine(r.request().method(), new URL(r.url()).pathname), { timeout: 45_000 }), saved = waitForSectionSaved(p, 45_000); let loads = 0; const heard = () => { loads++; }; p.on("load", heard);
   sent.catch(() => {}); saved.catch(() => {});
   try { await p.locator("#lg-section-save").click(); const all = p.locator("[data-insp-save-all]");
@@ -177,10 +178,10 @@ let busy = 0; const line: (() => void)[] = [];
 export async function turn<T>(job: () => Promise<T>) { if (busy >= 3) await new Promise<void>(go => line.push(go)); else busy++; try { return await job(); } finally { const next = line.shift(); if (next) next(); else busy--; } }
 export function record(id: string, widths: readonly number[], result: string, why: string) {
   const dir = picsDir(); if (dir) appendFileSync(dir + "/ROWS.csv", widths.map(x => [id, x, result, `"${why.replaceAll('"', "'").replace(/\s+/g, " ").slice(0, 600)}"`].join(",") + "\n").join("")); }
-export async function row(id: string, body: (red: (why: string) => void, note: (s: string) => void) => Promise<void>) {
+export async function row(id: string, body: (red: (why: string) => void, note: (s: string) => void) => Promise<void>, widths: readonly number[] = WIDTHS) {
   const red: string[] = [], notes: string[] = []; let absent = "";
   try { await body(x => { if (x) red.push(x); }, x => { if (x) notes.push(x); }); }
   catch (e) { const s = String(e); if (s.includes("NOT HERE")) absent = s.replace(/^.*NOT HERE: /, ""); else red.push("stopped: " + s.slice(0, 300)); }
-  record(id, WIDTHS, red.length ? "RED" : absent ? "NOT HERE" : "RIGHT", [...red, absent, ...notes].filter(Boolean).join("; "));
+  record(id, widths, red.length ? "RED" : absent ? "NOT HERE" : "RIGHT", [...red, absent, ...notes].filter(Boolean).join("; "));
   if (red.length) throw Error(id + " " + red.join("; "));
 }

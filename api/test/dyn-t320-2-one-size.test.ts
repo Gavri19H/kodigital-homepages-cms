@@ -12,7 +12,7 @@ describe("T320.2 one size, one value", () => {
         await pick(p, x, B); const small = await cv(); await pick(p, x, A); const named = await cv(); note(`${B} draws ${N(small)}, ${A} ${N(named)}`);
         if (near(small, named)) note(`${A} and ${B} draw the same`);
         const check = async (when: string, name: string | null, want: number[], drawn: number[]) => { const why = await sure(p, async () => { const r = await read(p, x); return name ? isName(r, name) : isNumber(r, n); }); if (why) red(`${when}: ${why}`); if (!near(drawn, want)) { drawn = await cv(); if (!near(drawn, want)) red(`${when}: canvas draws ${N(drawn)}, not ${N(want)}`); } };
-        const kept = async (when: string, name: string | null, want: number[]) => { await saveSection(p, one); const c = await part(w, one), why = oneOwner(c, x); if (why) red(`${when} saved: ${why}`); else note(`${when} saved ${owners(c, x)}`);
+        const kept = async (when: string, name: string | null, want: number[]) => { await saveSection(p, one).catch(e => red(`${when}: ${e.message}`)); const c = await part(w, one), why = oneOwner(c, x); if (why) red(`${when} saved: ${why}`); else note(`${when} saved ${owners(c, x)}`);
           await check(when + ", after a reload", name, want, await cv()); const v = await pg(); if (!near(v, want)) red(`${when}: the visitor sees ${N(v)}, not ${N(want)}`); return c; };
         await type(p, x, n); await check(`${A}, then ${n}`, null, [n, n], await cv());
         if (picsDir()) await p.screenshot({ path: `${picsDir()}/${x.name.replaceAll(" ", "-")}-typed.png` });
@@ -20,7 +20,7 @@ describe("T320.2 one size, one value", () => {
         await pick(p, x, A); await check(`${n}, then ${A}`, A, named, await cv()); await kept(`${n}, then ${A}`, A, named);
       } finally { await p.context().close(); }
     })), T);
-    it.concurrent(title("3"), () => turn(() => row(id("3"), async (red, note) => {
+    it.concurrent(`${id("3")} on the canvas at 390`, () => turn(() => row(id("3"), async (red, note) => {
       const one = await screen(w, x, "clean"), p = await open(w, one); try {
         const now = async () => { const r = await read(p, x); return N([r.picked, r.number, await onCanvas(p, one, x, 390)]); };
         const s0 = await now(), before = await part(w, one); await pick(p, x, A); const s1 = await now(); await type(p, x, m); const s2 = await now();
@@ -33,7 +33,7 @@ describe("T320.2 one size, one value", () => {
         const was = JSON.parse(rest(before, x)) as [string, unknown][], is = new Map(JSON.parse(rest(c, x)) as [string, unknown][]), lost = was.filter(([k, v]) => !/weight|emphasis/.test(k) && N(is.get(k)) !== N(v)).map(([k]) => k);
         if (lost.length) red("Reset changed more than the size: " + lost.join(", "));
       } finally { await p.context().close(); }
-    })), T);
+    }, [390])), T);
     it.concurrent(title("4"), () => turn(() => row(id("4"), async (red, note) => {
       const one = await screen(w, x, "both"), was = owners(await part(w, one), x); if (was.length !== 2) red("could not store both: " + was);
       const v0 = await visitors(w, one, x), p = await open(w, one); try {

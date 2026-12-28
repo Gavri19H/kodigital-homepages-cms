@@ -4,7 +4,7 @@ import { again, answers, both, isNumber, js, N, near, onCanvas, onPage, oneOwner
 import type { One } from "./helpers/dyn-t308-page";
 const T = 240_000, x = pairOf("Choice card height"), n = x.px[0], id = (k: number) => "T320-save-panel-" + k;
 describe("T320 Save of a size", () => {
-  let w: World; beforeAll(async () => { w = await start(); }, 90_000); afterAll(async () => { await w?.close(); }, 15_000);
+  let w: World; beforeAll(async () => { w = await start(["part-choice"]); }, 90_000); afterAll(async () => { await w?.close(); }, 15_000);
   const change = async (p: Ed) => { await pick(p, x, x.names[0]); await type(p, x, n); };
   const holds = (p: Ed) => sure(p, async () => isNumber(await read(p, x), n));
   const end = async (p: Ed, one: One, red: (s: string) => void) => { const why = oneOwner(await part(w, one), x); if (why) red("at the end " + why); else if (!owners(await part(w, one), x)[0]!.endsWith("=" + n)) red("at the end stored " + owners(await part(w, one), x));
