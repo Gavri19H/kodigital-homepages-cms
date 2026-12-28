@@ -1875,6 +1875,7 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
   /* Only a refusal may take a row of its own; the name gives way before that. */
   & .builder-head{flex-wrap:wrap}
   & .builder-head>.builder-spacer{display:none}
+  & .studio-tabs{margin-bottom:9px}
   & .offer-head{display:flex;align-items:center;gap:8px;flex:1 1 320px;min-width:0}
   & .builder-head .lg-insp-host-save{flex:0 1 auto;max-width:100%;white-space:normal}
   & .builder-head [data-insp-host-save]{padding:5px 12px;min-height:0;border-radius:7px;font:600 11.5px/1.4 var(--a-font)}
