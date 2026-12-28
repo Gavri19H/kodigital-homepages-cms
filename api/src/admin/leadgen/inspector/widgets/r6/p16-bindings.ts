@@ -80,7 +80,7 @@ export function ruleFormScript(saved: string, fields: string, offers: string, co
   form.addEventListener('change',change);
   form.addEventListener('lg:rules-builder-change',function () { identifyConditions(); refresh(); });
   // Sent, and no answer came: the next press reads the rule first.
-  var sent = null;
+  var sent = null, elsewhere = false;
   function done(publicId) {
     if (!publicId) { ${panel ? "navigate" : "window.location.assign"}(${returnUrl}); return; }
     var savedUrl = new URL(${panel ? "currentUrl" : "window.location.href"});
@@ -92,6 +92,7 @@ export function ruleFormScript(saved: string, fields: string, offers: string, co
   function lost() { say('Save not confirmed. Try again.'); }
   function write(method, body) {
     if (busy) return;
+    if (elsewhere) { say('${CHANGED_ELSEWHERE}'); return; }
     if (!sent || !id) { send(method, body); return; }
     busy = true; form.inert = true; status.textContent = 'Saving…';
     fetch(url, {credentials:'same-origin', cache:'no-store'}).then(function (reply) {
@@ -100,15 +101,14 @@ export function ruleFormScript(saved: string, fields: string, offers: string, co
     }).then(function (list) {
       var before = sent, item = list.items.find(function (one) { return one.public_id === id; });
       if (!item && before.method === 'DELETE') { done(); return; }
-      if (item && item.etag !== saved.etag && before.method === 'PATCH') {
-        var ours = Object.keys(saved).every(function (key) {
+      if (item && item.etag !== saved.etag) {
+        var ours = before.method === 'PATCH' && Object.keys(saved).every(function (key) {
           if (['etag','updated_at','conditions_hash'].includes(key)) return true;
           return JSON.stringify(item[key]) === JSON.stringify(key in before.body ? before.body[key] : saved[key]);
         });
-        if (ours) {
-          if (method === 'PATCH' && JSON.stringify(body) === JSON.stringify(before.body)) { done(id); return; }
-          saved.etag = item.etag;
-        }
+        if (!ours) { elsewhere = true; say('${CHANGED_ELSEWHERE}'); return; }
+        if (method === 'PATCH' && JSON.stringify(body) === JSON.stringify(before.body)) { done(id); return; }
+        saved.etag = item.etag;
       }
       busy = false; send(method, body);
     }).catch(lost);
@@ -137,7 +137,7 @@ export function ruleFormScript(saved: string, fields: string, offers: string, co
         done(method === 'DELETE' ? '' : result.public_id);
       }).catch(function () {
         if (answer < 400 || answer >= 500) { lost(); return; }
-        sent = null;
+        sent = null; elsewhere = answer === 412;
         say(answer === 412 ? '${CHANGED_ELSEWHERE}' : 'Not saved. Try again.');
       });
   }

@@ -502,14 +502,15 @@ ${TRIM_ROWS}  function moreOn() { return isOn('value_multiplier') || isOn('redir
     });
   }
   function write(mine, now) {
+    // Another window's change stands under this one: every further press is refused, though the server would take equal values.
+    if (mine.elsewhere) { return Promise.resolve({ refused: true, status: 412, body: null }); }
     var again = mine.sent, send = again || (mine.isNew ? now : changes(mine, now));
     return (mine.isNew ? ask('POST', listUrl(), Object.assign({ public_id: mine.id }, send)) : ask('PATCH', ruleUrl(mine.id), send, mine.etag)).then(function (res) {
       mine.sent = res.saved || res.refused ? null : send;
       if (mine.sent) { return res; }
       if (again && res.saved && touched(mine, send, res.body)) {
-        // Its tag is never taken, so every further press is refused as well.
-        if (mine.isNew) { mine.isNew = false; mine.etag = '"elsewhere"'; mine.base = Object.assign({}, mine.base, send); }
-        return { refused: true, status: 412, body: null };
+        mine.elsewhere = true;
+        return write(mine, now);
       }
       if (res.saved) {
         // A first no-op can reflect someone else's change. Keep the open draft's revision.

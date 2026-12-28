@@ -1259,8 +1259,9 @@ export async function createQuoteRoutingRuleHandler(c: AdminContext): Promise<Re
   const body = (await readJsonBody(c)) ?? {};
   const sent = sentRuleId(body);
   const stored = sent === null ? null : await quoteRuleById(c.env.DB, quote.id, sent);
-  if (stored !== null) return c.json(await taggedRule(stored), 201);
   const { value, errors } = await buildRoutingRuleFields(c.env.DB, quote, body, null, redirectAllowlist(c.env));
+  // Sent once more after a lost answer: other conditions than those sent mean another window changed them since.
+  if (stored !== null) return value && value.conditionsHash !== stored.conditions_hash ? staleRecord(c) : c.json(await taggedRule(stored), 201);
   if (value === null) return c.json({ error: "Validation failed", fields: errors }, 400);
 
   const publicId = sent ?? mintPublicId("quote_routing_rule");
