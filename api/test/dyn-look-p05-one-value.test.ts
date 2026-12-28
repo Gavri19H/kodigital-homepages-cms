@@ -26,6 +26,21 @@ const controls: Control[] = [];
 const entryOf = (control: string) => control.split("/")[0]!;
 
 type Pair = { chips: Control; exact: Control; low: number; high: number };
+const answerHeight = (pair: Pair) => /^part-(choice|picture-answers|multi-select)\/style\/answer-height$/.test(pair.chips.id);
+
+// T362: a named step, a dragged height, the old pixel fields and the two
+// look keys all replace one another. Even a zero minimum is a second value.
+function checkHeight(part: Obj, path: string, value: unknown) {
+  const card = part.look?.answer_card, old = part.props?.dyn?.choice_look;
+  const heights = {
+    "design_overrides.size.height": part.design_overrides?.size?.height,
+    "props.dyn.choice_look.card_height": old?.card_height,
+    "props.dyn.choice_look.min_height": old?.min_height,
+    "look.answer_card.size.height": card?.["size.height"],
+    "look.answer_card.size.min_height": card?.["size.min_height"],
+  };
+  expect(Object.entries(heights).filter(([, v]) => v !== undefined)).toEqual([[path, value]]);
+}
 /** Exact fields that name chips their part does not have. */
 const ALONE: string[] = [];
 const PAIRS: Pair[] = controls.flatMap(exact => {
@@ -140,10 +155,11 @@ describe.skipIf(!hasSqlite)("U26: one value, one control", () => {
     if (role && await input.isVisible() && await units.count() && !await input.locator('input[type="number"]').count()) {
       await studioControl(input).pick("px");
     }
-    return { chips, field, textSize, legacy, role, key: role ? await owner.getAttribute("data-look-key") : null };
+    return { chips, field, textSize, legacy, role, key: role ? await owner.getAttribute("data-look-key") : null,
+      height: answerHeight(pair) };
   };
   type Panel = Awaited<ReturnType<typeof show>>;
-  const read = async (entry: string, { chips, field, textSize }: Panel): Promise<Step> => {
+  const read = async (entry: string, { chips, field, textSize, height, legacy }: Panel): Promise<Step> => {
     expect(await chips.count(), "one set of choices").toBe(1);
     if (textSize) {
       const choices = await studioControl(chips).selected();
@@ -159,7 +175,14 @@ describe.skipIf(!hasSqlite)("U26: one value, one control", () => {
       expect(await studioControl(chips).selected()).toEqual(picked.length ? picked : ["Own"]);
       if (!picked.length) expect(await list.locator("option:checked").isDisabled()).toBe(true);
     }
-    return { picked, field: await field.inputValue(), stored: editor.part(entry) };
+    const number = await field.inputValue();
+    // T362: the height widget marks Custom for pixels, like px on Text.
+    // A mapped preset row with its own exact look value instead shows Own.
+    if (height && number && (entry === "part-choice" || await legacy.isVisible())) {
+      expect(picked).toEqual(["Custom"]);
+      return { picked: [], field: number, stored: editor.part(entry) };
+    }
+    return { picked, field: number, stored: editor.part(entry) };
   };
   const pick = async ({ chips }: Panel, chip: string) => {
     await studioControl(chips).pick(chip);
@@ -178,9 +201,11 @@ describe.skipIf(!hasSqlite)("U26: one value, one control", () => {
     if (map.kind === "look") {
       const preset = map.options[String(option!.stored)]!;
       expect(step.stored.look?.[panel.role]).toMatchObject(preset);
+      if (panel.height) checkHeight(step.stored, "look.answer_card.size.min_height", preset["size.min_height"]);
       if (retained === undefined || step.field !== String(retained)) expect(step.field).toBe(String(preset[panel.key!] ?? ""));
     } else if (option) {
       expect(leaves(step.stored).get(map.binding.path)).toBe(option.stored);
+      if (panel.height) checkHeight(step.stored, map.binding.path, option.stored);
     }
   }
 
@@ -214,7 +239,8 @@ describe.skipIf(!hasSqlite)("U26: one value, one control", () => {
       if (panel.key) {
         const values = exact.stored.look?.[panel.role];
         expect(values?.[panel.key]).toBe(panel.key === "size.height" ? `${typed}px` : typed);
-        if (panel.key === "size.height" && isMapped(pair.chips.id)) expect(values["size.min_height"]).toBe(0);
+        if (panel.height) checkHeight(exact.stored, `look.${panel.role}.${panel.key}`, panel.key === "size.height" ? `${typed}px` : typed);
+        else if (panel.key === "size.height" && isMapped(pair.chips.id)) expect(values["size.min_height"]).toBe(0);
       }
       // A chip that still shows as picked cannot be picked again.
       if (exact.picked.includes(chip)) judge(pair, faults(chip, typed, start, [first, exact]), ctx);
@@ -259,6 +285,7 @@ describe.skipIf(!hasSqlite)("U26: one value, one control", () => {
           expect(await panel.legacy.locator('input[type="number"]').isVisible()).toBe(true);
         }
         expect(opened.field).toBe(String(typed));
+        if (panel.height) checkHeight(opened.stored, map.binding.path, typed);
         const chip = pair.chips.options!.map(o => o.label).filter(l => !opened.picked.includes(l)).at(-1)!;
         await pick(panel, chip);
         const saved = await read(entry, await show(pair));

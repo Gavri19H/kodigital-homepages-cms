@@ -103,14 +103,16 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
     if (bad.length) await byHand(o, want.text);
     const old = new Map(await onServer(o));
     await showPartner(o.l);
-    // The Partner tab shortens the request_static_bid label (T288, T356).
-    const choice = o.page.locator("label:visible").filter({ hasText: /^\s*Fixed, sends lead\s*$/ })
-      .locator('input[type="radio"][value="request_static_bid"]');
+    // T288 draws the Partner price choices as labels over zero-size inspector radios.
+    const label = o.page.locator('[data-insp-tab="Partner"] label:visible').filter({ hasText: /^\s*Fixed, sends lead\s*$/ });
+    const choice = label.locator('input[type="radio"][value="request_static_bid"]');
     const first = await choice.isChecked({ timeout: 5_000 });
     if (first) throw new Error("STEP: the choice stood already");
-    await choice.check();
+    await label.click();
     await settle(o.page);
-    const now = await choice.isChecked({ timeout: 5_000 }), no = await save(o), said = await refusal(o);
+    const now = await choice.isChecked({ timeout: 5_000 });
+    expect(now, "Fixed, sends lead after the press").toBe(true);
+    const no = await save(o), said = await refusal(o);
     if (no) bad.push(no);
     if (said) bad.push("SAVE was refused: " + said);
     bad.push(...await storedFaults(o, want.text));

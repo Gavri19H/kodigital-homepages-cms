@@ -224,14 +224,11 @@ describe.skipIf(!hasSqlite)("U25: the Whole funnel look box", () => {
   };
   // The inspector can mirror a select with a joined row. Read and press only
   // the visible picker. Its buttons are choices, never the Use action.
-  // T334: Studio's list changes the preview by reloading. M02 has its own write destination.
-  // Check the list used by the press, even when both lists are visible.
-  const shared = () => editor.page.locator("[data-insp-funnel-pick] select:visible");
+  // T334: Studio's list changes the preview. M02 asks here up front, while
+  // the pop-up and create-account widgets reveal their own list after Use.
   const picker = (entry: string) => row(entry).locator("select:visible, select + [data-choice-bar]:visible");
-  const destination = async (entry: string) =>
-    await row(entry).locator("[data-m02-funnel]").count() ? picker(entry) : shared();
   const checkFunnels = async (entry: string) => {
-    const list = await destination(entry);
+    const list = picker(entry);
     const choices = list.locator("option, button:visible");
     await expect.poll(async () => (await choices.allInnerTexts())
       .filter(name => name !== "Pick a funnel" && name !== "Pick the funnel…"), { timeout: 10_000 })
@@ -251,16 +248,7 @@ describe.skipIf(!hasSqlite)("U25: the Whole funnel look box", () => {
     };
     if (pick) {
       const select = row(entry).locator("select:visible");
-      if (await shared().isVisible() && !await select.isVisible()) {
-        const [id] = await shared().selectOption({ label: pick });
-        await editor.page.waitForURL(url => url.searchParams.get("funnel") === id);
-        const part = editor.part(entry);
-        await editor.page.locator(`[data-outline-qid="${part.question_id}"] [data-outline-row]`).first().click();
-        const view = editor.page.locator(`[data-outline-view="${entry}"]`);
-        if (await view.count()) await view.first().click();
-        // The reload closes the folds. The Use button has no accessible role until they open.
-        await showBox(entry);
-      } else if (await select.isVisible()) await select.selectOption({ label: pick });
+      if (await select.isVisible()) await select.selectOption({ label: pick });
       else await picker(entry).getByRole("button", { name: pick, exact: true }).click();
     }
     if (!pick || !(await changed(10)).length) {
@@ -316,10 +304,12 @@ describe.skipIf(!hasSqlite)("U25: the Whole funnel look box", () => {
   const elsewhere = (entry: string) => fresh(entry, async () => {
     await show(entry, 1280, quotes.third);
     // The box asks at once, or as the answer to a press that writes nothing.
-    const list = await destination(entry);
+    const list = picker(entry);
     await list.or(useButton(entry).and(row(entry).locator("button:enabled"))).first().waitFor();
     if (!(await list.isVisible())) expect(await press(entry), "written without asking").toEqual([]);
     await checkFunnels(entry);
+    expect.soft(await row(entry).locator("select:visible").evaluateAll(nodes => nodes.map(s => s.value)),
+      "An unrelated address must leave the write destination unselected").toEqual([""]);
     expect(await press(entry, NAMES.first)).toEqual([NAMES.first]);
   });
 

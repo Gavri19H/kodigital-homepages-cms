@@ -1,12 +1,11 @@
-import { addFromSearch } from "./helpers/dyn-look-add-part";
 // T48.2: a checkout that takes its offer from a split, and offers in it without payment keys. Written from
 // tasks/T48-tester.md alone, before any product code was read. One funnel, one window, the rows in order; nobody pays.
 // A finding is judged only when it names the offer and speaks of its keys or of buyers who can't pay. "Block" = every kind the
 // list shows that isn't a warning. A refusal is seen twice: in the editor after Save, and as the server's 409 to the same request.
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import type { Locator } from "playwright";
 import { DEFAULT_OFFER_SETTINGS } from "../src/public/leadgen/dynamic/l8/model";
-import { next, setUp, type Made, type SetUp } from "./helpers/t37-set-up";
+import { next, type Made, type SetUp } from "./helpers/t37-set-up";
+import { reveal, setUp } from "./helpers/t37-controls";
 import type { Finding } from "./helpers/t37-operator";
 import { addSite, hasSqlite } from "./helpers/x06-a2-sqlite";
 import { openPlace } from "./helpers/quote-tabs";
@@ -42,9 +41,17 @@ describe.skipIf(!hasSqlite)("T48.2 a split in which no offer has payment keys", 
       price_lists: [], codes: { from_link: false, items: [] } })).id);
     split = String((await t.kit.send("POST", "/auctions", { auction_name: "Plans split", quote_id: q.num, status: "active" })).public_id);
     await t.kit.send("PUT", `/dyn/l8/auctions/${split}/members`, { members: [{ offer: offers.Club, share: 100 }] });
-    await t.op.screen(plans.public_id, q.id); await addFromSearch(t.page, "part-checkout"); await t.page.waitForTimeout(400);
-    await t.page.locator("#l9-source:visible").selectOption({ label: "Auction · Plans split" });
-    await t.op.more("After"); await t.page.getByLabel("After payment go to").filter({ visible: true }).first().selectOption({ label: "Thanks" });
+    await t.op.screen(plans.public_id, q.id);
+    await t.page.locator('[data-rail-tab="add"]').click();
+    // C-15 hides the duplicate rail search. T118 folds the groups from the bottom.
+    const checkout = t.page.locator('[data-part-group]:visible [data-part-id="part-checkout"]');
+    await reveal(checkout);
+    await checkout.click();
+    const panel = t.page.locator('[data-insp-entry="part-checkout"]:visible');
+    await panel.locator("#l9-source").selectOption({ label: "Auction · Plans split" });
+    const destination = panel.getByLabel("After payment", { exact: true });
+    await reveal(destination);
+    await destination.selectOption({ label: "Thanks" });
     await t.op.saveScreen();
   }, 180_000);
   afterAll(() => t?.close());
@@ -61,29 +68,28 @@ describe.skipIf(!hasSqlite)("T48.2 a split in which no offer has payment keys", 
   async function siteRow() {
     await t.op.board(q.id, q.funnel);
     await openPlace(t.page, "activation"); await t.op.settle();
-    const see = async (one: Locator) => {
-      await one.waitFor({ state: "attached" });
-      const tab = await one.evaluate((e: any) => e.closest("[data-insp-tab]")?.getAttribute("data-insp-tab") ?? ""); // eslint-disable-line @typescript-eslint/no-explicit-any
-      if (tab && !await one.isVisible()) await t.op.tab(tab);
-      for (const group of await one.locator("xpath=ancestor::details").all()) if (await group.getAttribute("open") === null) await group.locator(":scope > summary").click();
-      await one.waitFor();
-      return one;
-    };
-    return { tick: () => see(t.page.locator("label", { hasText: /^\s*North\s*$/ }).locator("[data-site-enabled]")),
-      address: () => see(t.page.locator('[data-site-slug][aria-label="Address for North"]')),
-      save: () => see(t.page.locator(`[data-site-id="${SITE}"] [data-save-activation]`)) };
+    const row = t.page.locator(`details[data-site-id="${SITE}"]`).filter({
+      has: t.page.getByText("North", { exact: true }),
+    });
+    if (!await row.isVisible()) await t.op.tab("Sites");
+    const tick = row.getByRole("checkbox", { name: "On", exact: true });
+    await reveal(row.locator("[data-site-enabled]"));
+    await tick.waitFor();
+    return { tick, address: row.getByLabel("Address", { exact: true }), save: row.locator("[data-save-activation]") };
   }
-  const isTicked = async () => (await (await siteRow()).tick()).isChecked();
+  const isTicked = async () => (await siteRow()).tick.isChecked();
   /** Sets the tick and the address, presses Save and confirms where the page asks; what was sent and what the page says then. */
   async function turn(on: boolean) {
     const site = await siteRow(), from = t.kit.sent.length;
-    if (on) await (await site.address()).fill(ADDRESS);
+    if (on) await site.address.fill(ADDRESS);
     // The editor may refuse by a control that can't be pressed; then nothing is pressed, and that is written down.
-    const dead: string[] = [], tick = await site.tick();
+    const dead: string[] = [], { tick, save } = site;
     if (await tick.isEnabled()) await tick.setChecked(on); else dead.push("tick");
-    const save = await site.save();
     if (await save.isEnabled()) await save.click(); else dead.push("Save");
     await t.page.waitForTimeout(700);
+    // T229.4 asks before switching a live site off, even through Save.
+    const turnOff = t.op.button("Turn off");
+    if (!on && await turnOff.isVisible()) await turnOff.click();
     const anyway = t.page.locator("[data-publish-anyway]:visible").first(), offered = await anyway.count() > 0;
     if (offered && await anyway.isEnabled()) await anyway.click(); else if (offered) dead.push("Publish anyway");
     await t.page.waitForTimeout(1200);

@@ -23,8 +23,19 @@ for (const width of [390, 1280]) describe(`${width}px`, () => {
     await part.add(p); const one = (await read(p)).head; await typeLabel(p, LABEL); say("SAID.md", `head ${part.name} ${width} | the part added ${q(one)} | 'What it sends' too ${q((await read(p)).head)}`);
     await step(bad, "both changed", () => waits(p));
     sw.schema = true;
-    await step(bad, "Save, refused", async () => { const { bad: no, sent } = await save(set); await waitFor(() => sw.schemaSeen > 0); const r = await until(p, r => r.red.length > 0, 6000); say("SAID.md", `half ${part.name} ${width} | sent ${q(sent)} | ${q(r.said)}`);
-      return [...no, ...same(sw.schemaSeen, 1, "refused writings of 'What it sends'"), ...r.red.length ? [] : [`no red line 'Could not save: …', seen ${q(r.said)}`]]; });
+    await step(bad, "Save, refused", async () => {
+      const { bad: no, sent } = await save(set);
+      await waitFor(() => sw.schemaSeen > 0);
+      // T327.1 gives a partial Save its own alert at the top Save.
+      const message = "Offer saved. What it sends: Not saved. Try again.";
+      const r = await until(p, r => r.said.includes(message), 6000);
+      const alert = p.locator('[data-insp-host-status][role="alert"]:visible').and(p.getByText(message, { exact: true }));
+      const red = await alert.evaluateAll(nodes => nodes.length === 1 &&
+        (globalThis as any).getComputedStyle(nodes[0]).color === "rgb(192, 57, 43)");
+      say("SAID.md", `half ${part.name} ${width} | sent ${q(sent)} | ${q(r.said)}`);
+      return [...no, ...same(sw.schemaSeen, 1, "refused writings of 'What it sends'"),
+        ...red && r.said.includes(message) ? [] : [`no red line '${message}', seen ${q(r.said)}`]];
+    });
     await step(bad, "stored after the half Save", async () => { const now = await field(s, id, part.field); say("SAID.md", `stored ${part.name} ${width} | ${base} -> ${now}`);
       return [...now !== base && part.holds.test(now) ? [] : [`the database hasn't the ${part.name}: ${now}, before ${base}`], ...same((await stored(s, id)).label, FIRST, "the stored 'What it sends'")]; });
     sw.schema = false; return { base, page };

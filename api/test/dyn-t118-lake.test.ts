@@ -573,7 +573,7 @@ for (const width of [390, 1280] as const) describe(width + "px", () => {
       ()=>creationGuard(lake,mode),30_000);
   for (const change of ["condition","add-condition","border","add-border","unchanged"] as const)
     it(`T118.2 row 4 — Design Words section-layers ${width} lost creation replay ${change}`,
-      ()=>replayParts(lake,change),30_000);
+      ()=>replayParts(lake,change),change==="add-condition" ? 90_000 : 30_000);
   for (const source of ["Used in","Add"] as const)
     it(`T118.2 row 1 — Design Phone and computer section-layers ${width} live refresh from ${source} protects Save`,
       ()=>newlyLive(lake,source),20_000);

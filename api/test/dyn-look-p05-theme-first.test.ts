@@ -10,6 +10,7 @@
 // when the code it waits for is there (WAITS below); P05_RUN_HELD=1 and P05_FINAL=1 run them all.
 import { existsSync, readFileSync } from "node:fs";
 import { Hono } from "hono";
+import type { Dialog } from "playwright";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { withFunnelOwnValues } from "../src/public/leadgen/designs/theme";
 import { checkoutOfferHandler } from "../src/public/leadgen/dynamic/l8/public-route";
@@ -22,6 +23,7 @@ import { captures, closePages, counts, differences, measure, measureVisitor, par
 import { startEditor, type Editor, type Obj } from "./helpers/dyn-look-p05-editor";
 import { ACCOUNT, BESIDE, CARD_LISTED_NAME, PRESS_KINDS, besideTheme, cardListed } from "./helpers/dyn-look-p05-press-cases";
 import { lookFixture } from "./helpers/dyn-look-places";
+import { chooseElement, studioControl } from "./helpers/part-style";
 import { env, hasSqlite } from "./helpers/x06-a2-sqlite";
 
 const kinds = vi.hoisted(() => [] as string[]);
@@ -82,6 +84,27 @@ const unlanded = (list: readonly string[], rows: readonly MapRow[]) =>
 const TOAST_VALUES = { style: "outline", corner: "square" };
 const FA = "props.dyn.field_appearance", BORDER = `${FA}.border_colour`, FILL = `${FA}.box_fill`;
 
+/** The three values of the per-value test: one the press carries, one with no look yet (while there is one), one behaviour. */
+const unmapped = MAP_ROWS.find(r => r.entry === "part-email" && !r.kind && r.binding.path?.startsWith(FA));
+const SAMPLE: Entry = { [BORDER]: "accent", [`${FA}.icon_colour`]: "accent", ...(unmapped && { [unmapped.binding.path!]: 22 }) };
+
+// S0 row 1398: a stored group can hold values of several settings.
+const GROUPS = [
+  { entry: "part-amount", group: FA, stored: { number_size: 30, number_colour: "accent", icon_colour: "accent" }, carried: { number_size: 22, number_colour: "brand_primary" },
+    look: { "text.size": 22, "text.colour": "brand_primary" }, role: "input" },
+  { entry: "part-car", group: "props.dyn.choice_look", stored: { card_colour: "accent", car_look: "buttons", label: "hidden", subtitles: true }, carried: { card_colour: "surface_wash" },
+    look: { "box.fill.colour": "surface_wash" }, role: "answer_card" },
+] as const;
+
+it("planted: a lost value, a group deleted whole and a wrong element kind are each found", () => {
+  expect(lost(SAMPLE, { [`${FA}.icon_colour`]: "accent", ...(unmapped && { [unmapped.binding.path!]: 22 }) }, [BORDER])).toEqual([]);
+  expect(lost(SAMPLE, {}, [BORDER])).toHaveLength(unmapped ? 2 : 1);
+  for (const { group, stored, carried } of GROUPS) {
+    const paths = Object.keys(carried).map(k => `${group}.${k}`);
+    expect(lost({ [group]: stored }, undefined, paths), "the group deleted whole").toHaveLength(Object.keys(stored).length - paths.length);
+  }
+});
+
 describe.skipIf(!hasSqlite)("W20: the press of the whole funnel look", () => {
   let editor: Editor, quote: number, first: string, second: string, start: Obj[];
   const asked: string[] = [];
@@ -119,6 +142,9 @@ describe.skipIf(!hasSqlite)("W20: the press of the whole funnel look", () => {
   /** Old data: written straight to the store, as earlier presses left it. */
   const old = (value: Record<string, Entry>) => editor.db.prepare("INSERT OR REPLACE INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, 'part_looks', ?)").run(quote, JSON.stringify(value));
   const own = (funnel: string): Obj => JSON.parse(sql("SELECT theme_json FROM leadgen_funnels WHERE public_id = ?", funnel)[0]!.theme_json ?? "{}");
+  // T334 writes M02 defaults beside the saved theme on this funnel. Keep
+  // reading the quote separately so an old value cannot satisfy a new write.
+  const defaults = (funnel: string): Record<string, Entry> => own(funnel).part_looks ?? {};
   const saved = async (theme: string = editor.ids.theme) => (await editor.call("GET", `/themes/${theme}`)).text;
   const everything = async () => JSON.stringify([entries(), own(first), own(second), await saved(), sql("SELECT content_json FROM leadgen_sections ORDER BY id")]);
 
@@ -159,24 +185,39 @@ describe.skipIf(!hasSqlite)("W20: the press of the whole funnel look", () => {
   }
 
   /** Picks another value of one of the part's own Style settings, as a person does, and does not save it. */
-  async function edit(entry: string, pick?: string) {
+  async function edit(entry: string) {
     await editor.tab("Style");
-    const other = editor.page.locator(pick ?? `[data-insp-control^="${entry}/style/"]:not([data-insp-control$="look-for-the-whole-funnel"]) button[aria-pressed="false"]:visible:enabled`).first();
-    await other.click();
+    if (entry === "part-email") {
+      // T115: the input's Width preset owns the Small (300px) step.
+      const style = editor.page.locator('[data-insp-entry="part-email"] [data-insp-tab="Style"]');
+      await chooseElement(style, "input");
+      await studioControl(style.locator('[data-look-preset="part-email/style/width"] [data-look-control="chips"]')).pick("S");
+    } else {
+      await editor.page.locator(`[data-insp-control^="${entry}/style/"]:not([data-insp-control$="look-for-the-whole-funnel"]) button[aria-pressed="false"]:visible:enabled`).first().click();
+    }
     await expect.poll(() => editor.page.locator("#lg-section-save").isEnabled(), { message: "the editor has something to save", timeout: 5_000 }).toBe(true);
   }
 
   /** Parts as a funnel draws them now, with everything stored for it. */
   async function draw(funnel: string, parts: Obj[]) {
-    const mine = own(funnel), theme = withFunnelOwnValues(JSON.parse(await saved(mine.theme_id)).item, mine) as Obj, { record } = await setup() as { record: Obj };
+    const mine = own(funnel), theme = withFunnelOwnValues(JSON.parse(await saved(mine.theme_id)).item, mine) as Obj;
+    const { record, db, funnel: fixture } = await setup();
+    // T334: give the four renderers the funnel and quote values separately.
+    // The fixture helper already supplies looks, but not part_looks.
+    const prior = db.prepare("SELECT theme_json FROM leadgen_funnels WHERE id=?").get(fixture.id!) as { theme_json: string | null };
+    const setTheme = db.prepare("UPDATE leadgen_funnels SET theme_json=? WHERE id=?");
     const groups = ["button_defaults", "card_defaults"], was = groups.map(g => record[g]);
     groups.forEach(g => { if (theme[g]) record[g] = theme[g]; else delete record[g]; });
     try {
+      setTheme.run(JSON.stringify({ ...JSON.parse(prior.theme_json ?? "{}"), part_looks: mine.part_looks }), fixture.id!);
       // A Timer carries its id under another name, and is drawn only when the funnel has its timer.
       const timers = parts.some(p => p.props?.timer_id) ? [{ area: "variables", settings: { v: 1, calcs: [], samples: {}, timers: [{ id: "t1", label: "Countdown", start: "lgs_p05", seconds: 125 }] } }] : [];
       return await measure(parts.map(p => `[data-question-id="${p.question_id}"], [data-lg-dyn-id="${p.question_id}"]`), lookFixture({ parts, theme: { dyn: theme.dyn ?? {}, looks: theme.looks as Looks | undefined },
         funnelLooks: mine.looks, quoteAreas: [{ area: "part_looks", settings: entries() }, ...timers] }));
-    } finally { groups.forEach((g, i) => { if (was[i] === undefined) delete record[g]; else record[g] = was[i]; }); }
+    } finally {
+      setTheme.run(prior.theme_json, fixture.id!);
+      groups.forEach((g, i) => { if (was[i] === undefined) delete record[g]; else record[g] = was[i]; });
+    }
   }
   type Seen = Record<string, (Drawing | null)[]>;
   /** The parts under a headline on the first screen of the funnel's real visitor page, with the sample offer's own prices. The
@@ -203,10 +244,6 @@ describe.skipIf(!hasSqlite)("W20: the press of the whole funnel look", () => {
   /** The same on the visitor page, where a look can also bring or take elements (a stepper, the pieces of a bar). */
   const seen = (a: Seen, i: number, b: Seen) => [...between(a, i, b), ...Object.keys(a).flatMap(where => counts(a[where]![i]!, b[where]![i]!).map(c => `${c} [${where}]`))];
   const about = (list: string[], property: RegExp) => list.filter(l => property.test(l));
-
-  /** The three values of the per-value test: one the press carries, one with no look yet (while there is one), one behaviour. */
-  const unmapped = MAP_ROWS.find(r => r.entry === "part-email" && !r.kind && r.binding.path?.startsWith(FA));
-  const SAMPLE: Entry = { [BORDER]: "accent", [`${FA}.icon_colour`]: "accent", ...(unmapped && { [unmapped.binding.path!]: 22 }) };
 
   P01_WRITE.it(P01_WRITE.name("per value: the carried value leaves the old store, the others stay and draw as before"), async () => {
     editor.db.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE public_id = ?").run(JSON.stringify({ theme_id: editor.ids.theme, looks: { input: { "box.border.colour": "brand_primary" } } }), second);
@@ -261,13 +298,6 @@ describe.skipIf(!hasSqlite)("W20: the press of the whole funnel look", () => {
     expect(held(entries()["part-email"], BORDER), "no funnel needs it now").toBeUndefined();
   }, TIMEOUT);
 
-  // S0 row 1398: a stored group can hold values of several settings.
-  const GROUPS = [
-    { entry: "part-amount", group: FA, stored: { number_size: 30, number_colour: "accent", icon_colour: "accent" }, carried: { number_size: 22, number_colour: "brand_primary" },
-      look: { "text.size": 22, "text.colour": "brand_primary" }, role: "input" },
-    { entry: "part-car", group: "props.dyn.choice_look", stored: { card_colour: "accent", car_look: "buttons", label: "hidden", subtitles: true }, carried: { card_colour: "surface_wash" },
-      look: { "box.fill.colour": "surface_wash" }, role: "answer_card" },
-  ] as const;
   P01_WRITE.it.each(GROUPS)(P01_WRITE.name("a group with several values, $entry: only the carried ones leave it"), async ({ entry, group, stored, carried, look, role }) => {
     old({ [entry]: { [group]: stored } });
     editor.db.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE public_id = ?").run(JSON.stringify({ theme_id: editor.ids.theme, looks: { [role]: look } }), second);
@@ -439,8 +469,10 @@ describe.skipIf(!hasSqlite)("W20: the press of the whole funnel look", () => {
     const theme = await saved(), funnels = [own(first), own(second)];
     await press("part-email", first);
     expect(entries()["part-phone"], "another kind's old look").toEqual({ [`${FA}.icon_colour`]: "accent" });
-    expect([held(entries()["part-email"], BORDER), held(entries()["part-email"], FILL)]).toEqual(["brand_primary", "accent"]);
-    expect([own(first), own(second)]).toEqual(funnels);
+    const written = defaults(first)["part-email"];
+    expect([held(written, BORDER), held(written, FILL)]).toEqual(["brand_primary", "accent"]);
+    expect(entries()["part-email"]).toBeUndefined();
+    expect([own(first), own(second)]).toEqual([{ ...funnels[0], part_looks: { ...funnels[0]!.part_looks, "part-email": written } }, funnels[1]]);
     expect(await saved()).toBe(theme);
     expect(between(before, 0, await draw(first, [editor.part("part-email")])), "the pressed part draws the same").toEqual([]);
     expect(between(before, 0, await draw(first, [only("part-email", {})])), "a part without its own look draws the pressed one").toEqual([]);
@@ -478,7 +510,7 @@ describe.skipIf(!hasSqlite)("W20: the press of the whole funnel look", () => {
     const before = await draw(first, [plain]);
     await press("part-reviews", first);
     expect.soft(asked, "the press got as far as its question").toHaveLength(1);
-    expect.soft(held(entries()["part-reviews"], "props.layout"), "the layout stored for the kind").toBe("carousel");
+    expect.soft(held(defaults(first)["part-reviews"], "props.layout"), "the layout stored for the kind").toBe("carousel");
     expect(about(between(before, 0, await draw(first, [plain])), /^flex-basis/), "another part takes the layout").not.toEqual([]);
   }, TIMEOUT);
 
@@ -502,16 +534,26 @@ describe.skipIf(!hasSqlite)("W20: the press of the whole funnel look", () => {
     expect(await editor.page.locator("#lg-section-save").isEnabled(), "the edit is still there to save").toBe(true);
   }, TIMEOUT);
 
-  it("today's press, its kind not listed, with unsaved edits: it gives the part as the editor holds it and leaves the stored part alone", async () => {
+  it("an unlisted kind with unsaved edits: save first, then give both values to this funnel and leave the stored part alone", async () => {
     kinds.length = 0;
     only("part-email", { [BORDER]: "brand_primary" });
-    const part = editor.part("part-email"), WIDTH = "design_overrides.size.width";
-    await press("part-email", first, "use", () => edit("part-email", '[data-insp-control="part-email/style/width"] [data-insp-option="Small"]'));
-    expect.soft([BORDER, WIDTH].map(path => held(entries()["part-email"], path)), "the saved value and the unsaved one").toEqual(["brand_primary", "s"]);
+    const part = editor.part("part-email"), WIDTH = "design_overrides.size.width", before = await everything();
+    // T334 requires Save for unlisted kinds too. The first press must
+    // explain this, keep the draft and write nothing.
+    await press("part-email", first, "use", () => edit("part-email"));
+    expect(await row("part-email").innerText()).toContain(UNSAVED);
+    expect(asked).toEqual([]);
+    expect(await everything()).toBe(before);
     expect.soft(editor.part("part-email"), "the stored part").toEqual(part);
     await editor.save();
     // On the newer engine the save writes the picked width through its row: Small is 300px in the part's look.
     expect(editor.part("part-email").look?.input?.["size.width"], "the edit can still be saved").toBe("300px");
+    const stored = editor.part("part-email"), other = own(second), quoteLooks = entries();
+    await press("part-email", first);
+    expect(asked).toHaveLength(1);
+    expect.soft([BORDER, WIDTH].map(path => held(defaults(first)["part-email"], path)), "both values reach this funnel").toEqual(["brand_primary", "s"]);
+    expect(editor.part("part-email")).toEqual(stored);
+    expect([own(second), entries()]).toEqual([other, quoteLooks]);
   }, TIMEOUT);
 
   const thenSave = async (entry: string, width: 390 | 1280, values: Entry) => {
@@ -627,7 +669,7 @@ describe.skipIf(!hasSqlite)("W20: the press of the whole funnel look", () => {
     expect(seen(before, 0, await visit(first, [node])), "the values draw something on the part that holds them").not.toEqual([]);
     await press(entry, first);
     expect.soft(asked, "one question").toHaveLength(1);
-    expect.soft(entries()[entry], "the look is stored for the kind").toBeDefined();
+    expect.soft(defaults(first)[entry], "the look is stored for the kind").toBeDefined();
     const after = await visit(first, [plain]);
     expect.soft(seen(before, 0, after), "the second part draws the look").not.toEqual([]);
     editor.setPart(entry, node); // the pressed part with its own values again
@@ -647,7 +689,7 @@ describe.skipIf(!hasSqlite)("W20: the press of the whole funnel look", () => {
     editor.setPart("part-car", node);
     await press("part-car", first);
     expect.soft(asked, "one question").toHaveLength(1);
-    expect(held(entries()["part-car"], "props.dyn.choice_look.car_look")).toBe(look);
+    expect(held(defaults(first)["part-car"], "props.dyn.choice_look.car_look")).toBe(look);
   }, TIMEOUT);
   // Create account is a whole screen: its look stands in the screen's own settings, not on a part. The other form is the same
   // screen without a look of its own. Planted: as above, the stored look is taken away again.
@@ -659,8 +701,20 @@ describe.skipIf(!hasSqlite)("W20: the press of the whole funnel look", () => {
     const looks = [...new Set(Object.values(captures()[`${entry}/style/look-for-the-whole-funnel`] ?? {}).flat().map(w => w.path.replace(`${entry}.`, "")))].filter(path => read(form(), path.replace("dyn.", "")) !== undefined);
     expect(looks, "the fixture form holds looks to give").not.toEqual([]);
     const changes = (a: Seen, b: Seen) => parts.flatMap((_, i) => seen(a, i, b)), before = await visit(first, parts);
+    // T229.2 moved M02's question into Studio. The account form still
+    // asks its own native question before writing its section look.
+    const answer = async (dialog: Dialog) => {
+      if (dialog.type() !== "confirm" || !dialog.message().startsWith("Use this look for every create account form in ")) {
+        await dialog.dismiss();
+        return;
+      }
+      asked.push(dialog.message());
+      await dialog.accept();
+    };
     try {
-      await press(entry, first);
+      editor.page.on("dialog", answer);
+      try { await press(entry, first); }
+      finally { editor.page.off("dialog", answer); }
       expect.soft(asked, "one question").toHaveLength(1);
       const after = await visit(first, parts);
       expect.soft(changes(before, after), "the other form draws the look").not.toEqual([]);
@@ -739,14 +793,7 @@ describe.skipIf(!hasSqlite)("W20: the press of the whole funnel look", () => {
   }, TIMEOUT);
   it.todo("a per-screen value draws on its screen only: waits for P06 A-4's reader of the screen's own frame settings");
 
-  it("planted: a lost value, a group deleted whole and a wrong element kind are each found", () => {
-    expect(lost(SAMPLE, { [`${FA}.icon_colour`]: "accent", ...(unmapped && { [unmapped.binding.path!]: 22 }) }, [BORDER])).toEqual([]);
-    expect(lost(SAMPLE, {}, [BORDER])).toHaveLength(unmapped ? 2 : 1);
-    for (const { group, stored, carried } of GROUPS) {
-      const paths = Object.keys(carried).map(k => `${group}.${k}`);
-      expect(lost({ [group]: stored }, undefined, paths), "the group deleted whole").toHaveLength(Object.keys(stored).length - paths.length);
-    }
-  });
+
 });
 
 describe("W20: the product's list of carried kinds", () => {

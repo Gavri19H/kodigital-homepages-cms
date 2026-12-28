@@ -177,10 +177,10 @@ export async function measure(l: Lead, size: Size, open: boolean, picked: boolea
     const k=css(cap), name=k.fontSize+'/'+k.fontWeight+(k.textTransform==='uppercase'?' capitals':''); if (name!=='10.5px/600') say('Look','names in '+name+' instead of 10.5/600');
     const cur=under('Price currency'); if (innerWidth>900 && cur && Math.abs(rect(cur).width-B.width)>2) say('Look','the Click link is '+px(B.width)+' wide, Price currency '+px(rect(cur).width));
     const v=css(plus); if (px(v.fontSize)!==11.5 || v.fontWeight!=='600') say('Look','+ Value in '+v.fontSize+'/'+v.fontWeight+' instead of 11.5/600');
-    // T356 applies the T266 offer focus rule to Card too.
+    // T266: text boxes use the navy ring, including Card (cc437726be).
     if (picked && document.activeElement===box) {
       const ring=[c.outlineWidth,c.outlineStyle,c.outlineColor,c.outlineOffset].join(' ');
-      if (ring!=='2px solid rgb(140, 169, 206) -2px') say('Look','the Click link has the wrong focus ring: '+ring);
+      if (ring!=='2px solid rgb(27, 58, 92) -2px') say('Look','the Click link has the wrong focus ring: '+ring);
     }
     const fold=captions('Card the visitor sees')[0]||plain.find(e=>text(e.closest('summary')||e).startsWith('Card the visitor sees')), brand=captions('Brand name')[0];
     if (fold && brand) { const gap=rect(brand).top-rect(fold.closest('summary')||fold).bottom; if (gap<3) say('Look','the fold Card the visitor sees touches Brand name'); }
