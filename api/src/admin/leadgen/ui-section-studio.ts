@@ -5485,6 +5485,7 @@ ${ENGINE_WAY_SCRIPT}
       clearFindings();
       saveAll.hidden = picker.hidden = cancel.hidden = true;
       feedback('');
+      focusSaveAgain();
     });
     saveAll.addEventListener('click', function () {
       if (saveAll.hidden || copying) { return; }
@@ -6175,10 +6176,25 @@ ${ENGINE_WAY_SCRIPT}
       var body = JSON.parse(JSON.stringify(collectSection()));
       var pending = uncertainSection;
       if (!pending || pending.url !== url || options.method !== 'PATCH') return write(body);
-      // Replay the original bytes and guard. Only a confirmed replay can start a second write.
-      return requestSection(pending, body).then(function (reply) {
+      // Read first: what was sent may be stored already, then it is not sent again.
+      // Else replay the original bytes and guard. Only a confirmed replay can start a second write.
+      return storedAlready(pending).then(function (found) { return requestSection(pending, body, found); }).then(function (reply) {
         return reply.ok ? write(body, reply) : reply;
       });
+    }
+    // The section's record as the answer of the lost write, when it holds every value that was sent.
+    function storedAlready(attempt) {
+      function unread() { throw new Error('Save not confirmed. Try again.'); }
+      return sendRequest(attempt.url + '?look_view=1', { credentials: 'same-origin', cache: 'no-store',
+        headers: { 'Accept': 'application/json' } }).then(function (reply) {
+        return reply.status === 200 ? reply.json().then(function (saved) {
+          if (!saved || saved.public_id !== state.public_id) return unread();
+          var sent = JSON.parse(attempt.options.body), stored = storedColumns(saved);
+          function plain(key, value) { return replayJson(key === 'content_json' && typeof value === 'string' ? JSON.parse(value) : value); }
+          return Object.keys(sent).every(function (key) { return plain(key, sent[key]) === plain(key, stored[key]); }) ?
+            { status: 200, headers: reply.headers, json: function () { return Promise.resolve(saved); } } : null;
+        }) : unread();
+      }).catch(unread);
     }
     function write(form, replay) {
       if (!savedSectionBody) { savedSectionBody = {}; }
@@ -6219,7 +6235,7 @@ ${ENGINE_WAY_SCRIPT}
       options.body = JSON.stringify(body);
       return requestSection({ url: url, options: options, form: form });
     }
-    function requestSection(attempt, draft) {
+    function requestSection(attempt, draft, found) {
       var patch = attempt.options.method === 'PATCH';
       function unconfirmed() {
         if (patch) uncertainSection = attempt;
@@ -6287,7 +6303,7 @@ ${ENGINE_WAY_SCRIPT}
         });
       }
       // Ask for the opening view on replay. The read-back header would also reset missing look fields.
-      return sendRequest(attempt.url + (draft ? '?look_view=1' : ''), attempt.options).then(read).catch(unconfirmed);
+      return (found ? Promise.resolve(found) : sendRequest(attempt.url + (draft ? '?look_view=1' : ''), attempt.options)).then(read).catch(unconfirmed);
     }
     // A section edit is acknowledged by its actual PATCH/POST. The engine
     // retains its own baseline and any edits made while the request is pending.
@@ -23428,6 +23444,25 @@ ${inspector ? `  // The one line under the bar for a Save that was not taken. An
     if ('section_name' in fields) return 'Section name missing. Enter a name.';
     return Object.keys(fields).length ? 'Not saved. Check the marked part.' : 'Not saved. Try again.';
   }
+  // The pressed button went off or away under the hand: Save has the focus as soon as it can be pressed again,
+  // unless the person went on to something else meanwhile.
+  function focusSaveAgain() {
+    var button = document.getElementById('lg-section-save'), watch;
+    function stop() {
+      if (watch) { watch.disconnect(); }
+      ['pointerdown', 'keydown'].forEach(function (name) { document.removeEventListener(name, stop, true); });
+    }
+    function back() {
+      if (button.disabled) { return; }
+      stop();
+      var at = document.activeElement;
+      if (!at || at === document.body || at.disabled || !at.getClientRects().length) { button.focus({ preventScroll: true }); }
+    }
+    if (!button.disabled) { back(); return; }
+    watch = new MutationObserver(back);
+    watch.observe(button, { attributes: true, attributeFilter: ['disabled'] });
+    ['pointerdown', 'keydown'].forEach(function (name) { document.addEventListener(name, stop, true); });
+  }
 ` : ""}  var saveBtn = document.getElementById('lg-section-save');
   if (saveBtn) {
     saveBtn.addEventListener('click', function () {
@@ -23540,7 +23575,8 @@ ${inspector ? `        saveRunning = false;
         saveRunning = false;
         if (res && res.resumeSave) saveBtn.click();
       });
-      saveRunning = saveBtn.disabled = true` : ""};
+      saveRunning = saveBtn.disabled = true;
+      focusSaveAgain()` : ""};
     });
   }
   var archiveBtn = document.getElementById('lg-section-archive');
