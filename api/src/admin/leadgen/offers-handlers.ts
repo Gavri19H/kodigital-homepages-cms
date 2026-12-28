@@ -58,7 +58,7 @@ import { normalizeToUsd } from "../../leadgen/fx";
 import { isSendOnlyOffer, normalizeSendOnlyInput, parseSendOnly } from "../../leadgen/send-only";
 import { validateBannerUrlTemplate, normalizeTemplate, findUnknownMacros } from "../../leadgen/macros";
 import { parseWaterfallTiers } from "../../leadgen/auction-rules";
-import { guardRecord, recordTag, staleRecord, wantsLookVersion } from "./record-etag";
+import { guardNumbered, guardRecord, numberedTag, recordTag, staleRecord, wantsLookVersion } from "./record-etag";
 import {
   inferSchemaFromExample,
   splitPayloadSchemaErrors,
@@ -1633,7 +1633,7 @@ async function commitOfferChange(
     });
   }
   if (!tagging) return undefined;
-  const tagOf = (result: D1Result<unknown> | undefined) => recordTag((result?.results?.[0] as { record: string } | undefined)?.record ?? null);
+  const tagOf = (result: D1Result<unknown> | undefined) => offerRecordTag(result?.results?.[0] as OfferRecord | undefined);
   return { etag_before: await tagOf(committed[readsAndBumps.length]), etag: await tagOf(committed[committed.length - 1]) };
 }
 
@@ -1668,8 +1668,13 @@ function describeRedirectRulesBlockSendOnly(blocking: { names: string[]; total: 
 
 // All that a Save of the whole form writes over, as one text: the row's own settings, headers, region rules, placements.
 // What the offer sends has its own tag (payloadVersionTag). D1 takes at most 32 arguments in one function.
-function offerRecordSql(row: LeadgenOfferRow): string {
-  const columns = [...OFFER_PATCH_COLUMNS, "api_token_cipher"].filter((column) => column in row).map((column) => `o.${column}`);
+const REAL_COLUMNS: ReadonlySet<string> = new Set(["static_bid_value", "clickout_meta_value", "clickout_meta_value_multiplier"]);
+// `before`: these columns as they were, one ? each, in the order of the row's columns.
+const recordColumns = (row: LeadgenOfferRow): string[] => [...OFFER_PATCH_COLUMNS, "api_token_cipher"].filter((column) => column in row);
+function offerRecordSql(row: LeadgenOfferRow, more = "", before?: ReadonlyMap<string, unknown>): string {
+  // A bound number arrives as a REAL: outside the money columns it is a whole number again.
+  const columns = recordColumns(row).map((column) => !before?.has(column) ? `o.${column}`
+    : typeof before.get(column) !== "number" ? "?" : `CAST(? AS ${REAL_COLUMNS.has(column) ? "REAL" : "INTEGER"})`);
   const parts: string[] = [];
   for (let i = 0; i < columns.length; i += 25) parts.push(`json_array(${columns.slice(i, i + 25).join(", ")})`);
   return `SELECT json_array(${parts.join(", ")},
@@ -1677,14 +1682,18 @@ function offerRecordSql(row: LeadgenOfferRow): string {
     (SELECT json_group_array(json_array(r.public_id, r.dimension, r.action, r.values_json, r.priority, r.enabled) ORDER BY r.id)
       FROM leadgen_offer_region_rules r WHERE r.offer_id = o.id),
     (SELECT json_group_array(json_array(p.public_id, p.placement_id, p.label, p.is_default) ORDER BY p.id)
-      FROM leadgen_offer_placements p WHERE p.offer_id = o.id)) AS record FROM leadgen_offers o WHERE o.id = ?`;
+      FROM leadgen_offer_placements p WHERE p.offer_id = o.id)) AS record${more} FROM leadgen_offers o WHERE o.id = ?`;
 }
-const readOfferRecord = (db: D1Database, row: LeadgenOfferRow): D1PreparedStatement => db.prepare(offerRecordSql(row)).bind(row.id);
+// With the row's running number: every write of the offer moves updated_at up, also twice in one second.
+interface OfferRecord { record: string; number: number }
+const readOfferRecord = (db: D1Database, row: LeadgenOfferRow): D1PreparedStatement =>
+  db.prepare(offerRecordSql(row, ", o.updated_at AS number")).bind(row.id);
+const offerRecordTag = (read: OfferRecord | null | undefined): Promise<string> => numberedTag(read?.record ?? null, read?.number ?? 0);
 
 // For the editor page, which asks before it reads the values it shows: a change in between makes the tag the older one.
 export async function offerFormTag(db: D1Database, id: string): Promise<string> {
   const row = await resolveOfferRow(db, id);
-  return row === null ? "" : recordTag((await readOfferRecord(db, row).first<{ record: string }>())?.record ?? null);
+  return row === null ? "" : offerRecordTag(await readOfferRecord(db, row).first<OfferRecord>());
 }
 
 // Is all that this Save writes stored already (its answer was lost)? A pasted token can't be compared.
@@ -1720,6 +1729,40 @@ async function offerHolds(db: D1Database, id: number, body: Record<string, unkno
   return Object.keys(errors).length === 0;
 }
 
+// The form's page also stored settings alone, and doesn't know it (`lost` with what each had `read`): is the offer, with
+// those set back, the one the form had read?
+async function ownSettingsOnly(c: AdminContext, row: LeadgenOfferRow, lost: Record<string, unknown>[]): Promise<boolean> {
+  const undo: Record<string, unknown> = {};
+  for (const { read, ...sent } of lost) {
+    if (isRecord(read) && await offerHolds(c.env.DB, row.id, sent)) Object.assign(undo, read);
+  }
+  const before: ReadonlyMap<string, unknown> = collectScalarUpdates(undo, {}, row.static_order);
+  if (before.size === 0) return false;
+  const values = recordColumns(row).filter((column) => before.has(column)).map((column) => before.get(column) ?? null);
+  const was = await c.env.DB.prepare(offerRecordSql(row, "", before)).bind(...values, row.id).first<{ record: string }>();
+  const tag = await numberedTag(was?.record ?? null, 0);
+  return c.req.header("If-Match")?.includes(tag.slice(0, tag.indexOf(".") + 1)) === true;
+}
+
+// Settings stored alone (native-host.ts): `read` is what the page had read of each, and the row's updated_at. One of them
+// stored by someone else since: refused. Only the number moved, or what is stored is the page's own Save without an answer
+// (`lost`): `moved`, with what the page needs to send once more.
+interface SettingsRead { read: Record<string, unknown>; lost: Record<string, unknown>[] }
+async function settingsRefused(c: AdminContext, row: LeadgenOfferRow, body: Record<string, unknown>, { read, lost }: SettingsRead): Promise<Response | null> {
+  const now = await offerDetailJson(c.env.DB, row);
+  const own: Record<string, unknown> = {};
+  for (const [field, next] of Object.entries(body)) {
+    if (read[field] === undefined || JSON.stringify(read[field]) === JSON.stringify(now[field] ?? null)) continue;
+    if (await offerHolds(c.env.DB, row.id, { [field]: next })) continue;
+    let mine = false;
+    for (const sent of lost) mine ||= sent[field] !== undefined && await offerHolds(c.env.DB, row.id, { [field]: sent[field] });
+    if (!mine) return staleRecord(c);
+    own[field] = now[field] ?? null;
+  }
+  return typeof read["updated_at"] === "number" && read["updated_at"] !== row.updated_at
+    ? staleRecord(c, { moved: true, updated_at: row.updated_at, stored: own }) : null;
+}
+
 // Merge-then-revalidate (listicles pattern): a partial update can never
 // break a merged-state rule — §10.2 flag combo, §10.6 cap coherence, §10.3
 // client-mode secret bans (checked against the EFFECTIVE header set: the
@@ -1732,23 +1775,33 @@ export async function patchOfferHandler(c: AdminContext): Promise<Response> {
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
 
   // The whole form from an older window is refused (If-Match). `lost` are that page's own earlier Saves without an
-  // answer: when one of them is exactly what is stored, nobody else changed it since.
+  // answer: when one of them is exactly what is stored, the page is told to send once more.
   const tagging = c.req.header("If-Match") !== undefined || wantsLookVersion(c);
-  let checked: string | null = null;
+  let checked: OfferRecord | null = null;
   if (c.req.header("If-Match") !== undefined) {
     const lost = Array.isArray(body["lost"]) ? body["lost"].filter(isRecord) : [];
     delete body["lost"];
-    const before = (await readOfferRecord(c.env.DB, existing).first<{ record: string }>())?.record ?? null;
-    const guarded = await guardRecord(c, before);
+    const before = await readOfferRecord(c.env.DB, existing).first<OfferRecord>();
+    if (before === null) return c.json({ error: "Not Found" }, 404);
+    const guarded = await guardNumbered(c, before.record, before.number);
     if (guarded instanceof Response) {
       if (await offerHolds(c.env.DB, existing.id, body)) {
-        return c.json({ ...await offerDetailJson(c.env.DB, existing), etag: await recordTag(before) });
+        return c.json({ ...await offerDetailJson(c.env.DB, existing), etag: await offerRecordTag(before) });
       }
       let own = false;
-      for (const sent of lost) own ||= await offerHolds(c.env.DB, existing.id, sent);
-      if (!own) return guarded;
+      for (const sent of lost) own ||= !isRecord(sent["read"]) && await offerHolds(c.env.DB, existing.id, sent);
+      own ||= await ownSettingsOnly(c, existing, lost);
+      return own ? guardNumbered(c, before.record, before.number, true) as Promise<Response> : guarded;
     }
-    if (guarded !== false) checked = before;
+    if (guarded) checked = before;
+  }
+  let alone: SettingsRead | null = null;
+  if (c.req.header("If-Match") === undefined && isRecord(body["read"])) {
+    alone = { read: body["read"], lost: Array.isArray(body["lost"]) ? body["lost"].filter(isRecord) : [] };
+    delete body["read"];
+    delete body["lost"];
+    const refused = await settingsRefused(c, existing, body, alone);
+    if (refused !== null) return refused;
   }
 
   const errors: FieldErrors = {};
@@ -2061,8 +2114,13 @@ export async function patchOfferHandler(c: AdminContext): Promise<Response> {
   const statements: D1PreparedStatement[] = [];
   // The write itself checks what guardRecord compared: another Save can have come in between.
   if (checked !== null) {
-    statements.push(c.env.DB.prepare(`SELECT CASE WHEN (${offerRecordSql(existing)}) = ? THEN 1 ELSE json('changed ' || ?) END`)
-      .bind(existing.id, checked, existing.id));
+    statements.push(c.env.DB.prepare(`SELECT CASE WHEN (${offerRecordSql(existing)}) = ?
+      AND (SELECT updated_at FROM leadgen_offers WHERE id = ?) = ? THEN 1 ELSE json('changed ' || ?) END`)
+      .bind(existing.id, checked.record, existing.id, checked.number, existing.id));
+  }
+  if (alone !== null) {
+    statements.push(c.env.DB.prepare("SELECT CASE WHEN (SELECT updated_at FROM leadgen_offers WHERE id = ?) = ? THEN 1 ELSE json('changed ' || ?) END")
+      .bind(existing.id, existing.updated_at, existing.id));
   }
   // Two people at once: one empties the price, the other starts the offer, and each check is right on the row it read.
   // So the whole batch fails ("malformed JSON") when that row's price has changed since, except to what this save writes
@@ -2078,7 +2136,7 @@ export async function patchOfferHandler(c: AdminContext): Promise<Response> {
   if (updates.size > 0) {
     const columns = [...updates.keys()];
     const setClauses = columns.map((column) => `${column} = ?`);
-    setClauses.push("updated_at = unixepoch()");
+    setClauses.push("updated_at = MAX(updated_at + 1, unixepoch())");
     statements.push(
       c.env.DB.prepare(`UPDATE leadgen_offers SET ${setClauses.join(", ")} WHERE id = ?`).bind(
         ...columns.map((column) => updates.get(column) ?? null),
@@ -2087,7 +2145,7 @@ export async function patchOfferHandler(c: AdminContext): Promise<Response> {
     );
   } else {
     statements.push(
-      c.env.DB.prepare("UPDATE leadgen_offers SET updated_at = unixepoch() WHERE id = ?").bind(
+      c.env.DB.prepare("UPDATE leadgen_offers SET updated_at = MAX(updated_at + 1, unixepoch()) WHERE id = ?").bind(
         existing.id,
       ),
     );
@@ -2193,7 +2251,15 @@ export async function patchOfferHandler(c: AdminContext): Promise<Response> {
     // in-set cases; this types any residual constraint race as a 400
     // instead of a 500 — the batch rolled back atomically).
     const message = err instanceof Error ? err.message : String(err);
-    if (message.includes("malformed JSON")) return staleRecord(c);
+    if (message.includes("malformed JSON")) {
+      if (alone !== null) {
+        const row = await resolveOfferRow(c.env.DB, String(existing.id));
+        return (row && await settingsRefused(c, row, body, alone)) ?? staleRecord(c);
+      }
+      const now = checked && await readOfferRecord(c.env.DB, existing).first<OfferRecord>();
+      const refused = now && await guardNumbered(c, now.record, now.number);
+      return refused instanceof Response ? refused : staleRecord(c);
+    }
     if (placementInputs !== null && message.includes("leadgen_offer_placements")) {
       return c.json(
         {
@@ -2227,7 +2293,7 @@ export async function deleteOfferHandler(c: AdminContext): Promise<Response> {
   const mode = c.req.query("mode") ?? "";
   if (mode !== "hard") {
     const archive = c.env.DB.prepare(
-      "UPDATE leadgen_offers SET status = 'archived', updated_at = unixepoch() WHERE id = ?",
+      "UPDATE leadgen_offers SET status = 'archived', updated_at = MAX(updated_at + 1, unixepoch()) WHERE id = ?",
     ).bind(row.id);
     const tags = await commitOfferChange(c, [archive], row, new Map([["status", "archived"]]), "leadgen.offer.archive", wantsLookVersion(c));
     return c.json({ ok: true, id: row.id, public_id: row.public_id, status: "archived", ...tags });
@@ -3100,7 +3166,7 @@ async function createSchemaVersion(
       .prepare(
         `UPDATE leadgen_offers
          SET active_payload_schema_id = (SELECT id FROM leadgen_offer_payload_schemas WHERE public_id = ?),
-             updated_at = unixepoch()
+             updated_at = MAX(updated_at + 1, unixepoch())
          WHERE id = ? AND EXISTS (SELECT 1 FROM leadgen_offer_payload_schemas WHERE public_id = ?)`,
       )
       .bind(publicId, offer.id, publicId),

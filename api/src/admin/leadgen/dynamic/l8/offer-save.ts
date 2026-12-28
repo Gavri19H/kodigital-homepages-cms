@@ -165,13 +165,18 @@ export const offerSave = String.raw`
       });
   }
 
-  function saveCaptured(url, options, press) {
+  function saveCaptured(url, options, press, again) {
     options.headers = { 'Content-Type': 'application/json' };
     options.body = JSON.stringify(press.offer);
     if (offerTag) options.headers['If-Match'] = offerTag;
     return saveFetch(url, options).then(function (response) {
       if (response.status >= 400 && response.status < 500) {
         return response.json().catch(function () { return null; }).then(function (data) {
+          // Stored is still what this page knows, only written anew since: the same Save once more, with the tag of now.
+          if (response.status === 412 && data && data.moved && !(again > 3)) {
+            offerTag = data.etag;
+            return saveCaptured(url, options, press, (again || 0) + 1);
+          }
           return refusal(response.status, data, press);
         });
       }
