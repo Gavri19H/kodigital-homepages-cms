@@ -125,4 +125,45 @@ for(const width of widths)describe(width+"px",()=>{
     r.want(await h.kept()===draft&&w.stored().count===1,"unsaved label on return",[await h.kept(),w.stored()]);
     r.saw("draft",await h.kept());
   });
+  sends("T356.1-1 repair field folds",async(_w,{p},r)=>{
+    await fix.foldLook(p,"What it sends",["More","Raw field data","Field actions"],r);
+  });
+  sends("T356.1-2 repair field buttons",async(_w,{p},r)=>{
+    const zip=panel(p).getByRole("button",{name:"zip",exact:true}).first();
+    const line=zip.locator("xpath=ancestor::*[count(.//button)>1][1]");
+    const small=visible(line,"button").filter({hasNotText:/^\s*zip\s*$/});
+    r.saw("row",await line.innerText());
+    await fix.buttonLook(small,"field-buttons",r);
+  });
+  sends("T356.1-2 repair action rows",async(_w,{p},r)=>{
+    await fold(p,"Field actions");
+    const root=panel(p);
+    const actions=visible(root,"details[open]").filter({has:p.locator("summary").filter({hasText:"Field actions"})}).last();
+    const save=visible(root,"button").filter({hasText:"Save a new version"});
+    const bar=save.locator("xpath=ancestor::*[count(.//button)>1][1]");
+    for(const [what,group] of [["field-actions",actions],["version-actions",bar]] as const) {
+      const items=visible(group,"button,a,[role=button]");
+      fix.check(await items.count()>1,what,await root.innerText());
+      await fix.toTop(group);await fix.shot(group,what);
+      const read=async()=>{
+        const places=await items.evaluateAll((es:any[])=>es.map(e=>{
+          const b=e.getBoundingClientRect();
+          return {name:e.innerText,x:b.left,y:b.top+b.height/2,w:b.width};
+        }));
+        const rows:typeof places[]=[];
+        for(const b of places){
+          const row=rows.find(row=>Math.abs(row[0]!.y-b.y)<1);
+          if(row)row.push(b);else rows.push([b]);
+        }
+        const first=rows[0]!;
+        const even=rows.length===1||first.length>=2&&rows.every(row=>row.length===first.length&&
+          row.every((b,i)=>Math.abs(b.x-first[i]!.x)<1&&Math.abs(b.w-first[i]!.w)<1));
+        const cut=(await words(group)).filter(w=>w.clipped||w.lines!==1);
+        return even&&!cut.length?"":JSON.stringify({rows,cut});
+      };
+      await fix.prove(items.last(),"Phone and computer",what,read,{position:"relative",top:"75px"},r);
+    }
+  });
 });
+
+import * as fix from "./helpers/dyn-t356";

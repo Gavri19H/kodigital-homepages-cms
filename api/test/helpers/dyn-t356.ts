@@ -262,11 +262,57 @@ const changes = {
   Layout:'<button style="position:relative!important;left:-2000px!important">Outside</button>',
   Minimal:'<div style="height:4200px!important;flex:none!important">Tall</div>',
   "One place":'<label>Planted twice</label><label>Planted twice</label>',
-  Words:'<p>This sentence has far more than twelve words and has no place in the settings</p>',
+  // Seventeen words is distinct from every paragraph length at START.
+  Words:'<p>This sentence has far more than twelve words and has no place in the settings shown here</p>',
   Controls:'<input type="file">',
   Look:'<button style="font-size:19px!important;background:#ff69b4!important">Pink</button>',
   "Phone and computer":'<div style="width:2500px!important;min-width:2500px!important">Wide</div>',
 };
+// START-DESIGN.txt, d02eb0e4e. Keep the measurement, omit the data that
+// identified the element. The same measurement on a different screen is new.
+const startDesign = new Map<string, Set<string>>();
+function recorded(screens:string[], ...kinds:string[]) {
+  for (const screen of screens) {
+    const set = startDesign.get(screen) ?? new Set<string>();
+    for (const kind of kinds) set.add(kind);
+    startDesign.set(screen,set);
+  }
+}
+const states = (base:string) => ["conflict","lost","refused","typing"].map(s=>base+"-"+s);
+const cards = states("card"), who = states("who-gets-it");
+const create = ["new","create-lost","create-refused","create-typing"];
+const versions = ["sends",...states("version")];
+const offers = ["card","card-visitor","card-values",...cards,...create,"reply",...who];
+recorded([...offers,...versions], "Look button 13px", "Look box inside 5px x 8px instead of 6 x 8",
+  "Look button in 13 px instead of 11.5", "Look corner 8px instead of 7", "Look head in 11 px instead of 9.5");
+recorded([...cards,...create,"reply",...versions,...who], "Look box in 13 px instead of 11.5");
+recorded(["card-values"], "Look button in 10.5 px instead of 11.5", "Look button inside 2px x 8px instead of 5 x 12");
+recorded(["card-values","reply",...who], "Look button 10.5px");
+recorded([...create,...versions,...who], "Look corner 8px instead of 5");
+recorded([...create,...versions], "Look words in #a3302a", "Words label of 6 words");
+recorded([...create,...who], "Look words in 16 px instead of 8.5 or 9 or 9.5 or 10 or 10.5 or 11 or 11.5 or 12 or 12.5 or 13");
+recorded(["reply",...versions], "Look font monospace", "Look ground in #f3f4f6");
+recorded(["reply"], "Look link at 400 instead of 600", "Words a paragraph of 24 words");
+recorded(versions, "Look font ui-monospace", "Look ground in #f0fdf4", "Look ground in #f9fafb",
+  "Look ground in #fef3c7", "Look ground in #fffbeb", "Look label in 13 px instead of 10.5 or 11.5",
+  "Look line in #86efac", "Look line in #fde68a", "Look words in #166534", "Look words in #854d0e",
+  "Look words in #92400e", "Phone and computer buttons in several rows", "Phone and computer cut off",
+  ...[13,15,19,25,26,27,30,32,33].map(n=>"Words a paragraph of "+n+" words"),
+  "Words label of 11 words", "Words label of 12 words");
+recorded(["version-refused"], "Phone and computer covered by div");
+recorded(offers, "Words label of 4 words");
+recorded([...create,"reply",...versions,...who], "Words label of 5 words");
+recorded(create, "Words label of 7 words");
+recorded(["reply",...versions,...who], "Words a hint on 2 lines", "Words paragraph");
+recorded(who, "Words a paragraph of 14 words");
+
+function atStart(screen:string, f:Finding) {
+  const kind=f.says.replace(/^.+ button ([\d.]+px)$/,"button $1").replace(/^paragraph .+/,"paragraph").split(": ")[0];
+  return startDesign.get(screen)?.has(f.rule+" "+kind);
+}
+function isNew(screen:string, f:Finding) {
+  return ["Look","Controls","Words","Phone and computer"].includes(f.rule)&&!atStart(screen,f);
+}
 export async function design(root: Locator, screen:string, r:Report, plant=true, focus?:Locator) {
   const p=root.page(), width=p.viewportSize()!.width;
   await p.locator(ROOT).evaluateAll((es:any[])=>es.forEach(e=>e.removeAttribute("data-t356-region")));
@@ -277,14 +323,20 @@ export async function design(root: Locator, screen:string, r:Report, plant=true,
   await picture(p,"lead-offer-"+screen);
   if(focus)await toTop(root);
   const before=await withoutMessages(p,()=>measure(p));
-  for(const f of before)say("OLD.md",`OLD Design ${f.rule} lead-offer-${screen} ${width} | ${f.says}`);
+  for(const f of before){
+    const title=`Design ${f.rule} lead-offer-${screen} ${width}`;
+    if(isNew(screen,f)) r.want(false,title,f.says);
+    else say("OLD.md",`${atStart(screen,f)?"OLD":"NOTE"} ${title} | ${f.says}`);
+  }
+  r.saw("Design "+screen,{measured:before.length,new:before.filter(f=>isNew(screen,f)).length});
   if(!plant)return;
   const evidence:string[]=[];
   for(const rule of RULES){
     const name=`Design ${rule} lead-offer-${screen} ${width}`;
     await root.evaluate((e:any,html:string)=>{const d=e.ownerDocument.createElement("div");d.dataset.t356Fault="";d.innerHTML=html;e.append(d);},changes[rule]);
     await settle(p);
-    const red=(await withoutMessages(p,()=>measure(p))).find(f=>f.rule===rule&&!before.some(b=>b.rule===rule&&b.says===f.says));
+    const red=(await withoutMessages(p,()=>measure(p))).find(f=>f.rule===rule&&!before.some(b=>b.rule===rule&&b.says===f.says)
+      && (["Layout","Minimal","One place"].includes(rule)||isNew(screen,f)));
     await p.locator("[data-t356-fault]").evaluateAll((es:any[])=>es.forEach(e=>e.remove()));await settle(p);
     r.want(red,name+" missed planted fault",changes[rule]);
     if(red){
@@ -433,5 +485,96 @@ export async function unavailable(s: Save, f:"offline"|"5xx", r:Report) {
     const stored=await s.read();
     r.want(stored===s.value,"stored on retry",stored);
     r.saw(f,[retry.map(x=>x.method),stored]);
+  }
+}
+
+// Keep evidence when several test files share the same pictures directory.
+export function repairBreak(rule:"Look"|"Words"|"Phone and computer",what:string,p:Page,change:string,red:string){
+  const name=what+" "+p.viewportSize()!.width;
+  noteBreak(rule,name+" "+change,red);
+  if(process.env.DESIGN_PICS){
+    const folder=process.env.DESIGN_PICS+"/lead-offer-"+name.toLowerCase().replace(/\s+/g,"-");
+    mkdirSync(folder,{recursive:true});
+    writeFileSync(folder+"/BROKEN.md",rule+" | "+name+" "+change+" | red: "+red.replace(/\s+/g," ")+"\n");
+  }
+}
+
+// Repair checks. Measure the fault on the same page, even when the real
+// observation already fails. A different bad value must appear in the finding.
+export async function prove(item:Locator, rule:"Look"|"Words"|"Phone and computer", what:string,
+  read:()=>Promise<string>, style:Record<string,string>, r:Report) {
+  const p=item.page(), before=await read();
+  r.want(!before,what,before);
+  const handle=await item.elementHandle();
+  check(handle,what+" to alter",await item.count());
+  const original=await handle.evaluate((e:any,css)=>{
+    const was=e.getAttribute("style");
+    e.style.setProperty("transition","none","important");
+    for(const [key,value] of Object.entries(css))e.style.setProperty(key,value,"important");
+    return was;
+  },style);
+  try {
+    await settle(p);
+    const after=await read();
+    r.want(after&&after!==before,what+" missed planted change",{style,before,after});
+    if(after&&after!==before)repairBreak(rule,what,p,N(style),after);
+  } finally {
+    await handle.evaluate((e:any,was)=>was===null?e.removeAttribute("style"):e.setAttribute("style",was),original);
+    await handle.dispose();await settle(p);
+  }
+}
+export async function shot(root:Locator,name:string) {
+  await root.evaluate((e:any)=>e.scrollIntoView({block:"center"}));await settle(root.page());
+  await picture(root.page(),"lead-offer-"+name);
+}
+export async function buttonLook(items:Locator,what:string,r:Report){
+  check(await items.count(),what+" buttons",await panel(items.page()).innerText());
+  await toTop(items.first());
+  await shot(items.first(),what);
+  const read=async()=>{
+    const wrong=await items.evaluateAll((es:any[])=>es.map(e=>{
+      const c=e.ownerDocument.defaultView.getComputedStyle(e);
+      return {name:e.innerText||e.title,font:c.fontFamily.split(",")[0],size:c.fontSize,weight:c.fontWeight,
+        corner:c.borderRadius,inside:c.padding};
+    }).filter(x=>!/^["']?Inter["']?$/.test(x.font)||x.size!=="11.5px"||x.weight!=="600"||x.corner!=="7px"||x.inside!=="5px 12px"));
+    return wrong.length?N(wrong):"";
+  };
+  await prove(items.first(),"Look",what,read,{"font-size":"19px","border-radius":"19px",padding:"1px"},r);
+}
+
+const titleAt=(p:Page,name:string)=>visible(panel(p),"summary").filter({hasText:new RegExp("^\\s*"+name+"\\s*$","i")});
+async function titleStyle(title:Locator){
+  return title.evaluate((e:any)=>{
+    const css=e.ownerDocument.defaultView.getComputedStyle, c=css(e), parent=css(e.parentElement);
+    const before=css(e,"::before"),after=css(e,"::after");
+    return {size:c.fontSize,weight:c.fontWeight,marker:c.display==="list-item"?c.listStyleType:"none",
+      arrow:[before,after,css(e,"::marker")].map(a=>a.content==="none"?null:[a.content,a.fontSize,a.color,a.backgroundImage]),
+      frame:[parent.borderTop,parent.borderRight,parent.borderBottom,parent.borderLeft].map(b=>b.startsWith("0px")?"none":b),
+      corner:parent.borderRadius,inside:parent.padding,title:[c.borderWidth,c.borderRadius,c.padding,c.backgroundColor]};
+  });
+}
+export async function foldLook(p:Page,where:"What it sends"|"Test",titles:string[],r:Report) {
+  const root=panel(p),references:Awaited<ReturnType<typeof titleStyle>>[]=[];
+  for(const [tabName,name] of [["Card","Card the visitor sees"],["Test","Reading the reply"]] as const){
+    await tab(p,tabName);
+    const title=titleAt(p,name);
+    // Compare like states. Card starts open and its disclosure points down.
+    if(await title.evaluate((e:any)=>e.parentElement.open))await title.click();
+    await toTop(root);
+    references.push(await titleStyle(title));
+  }
+  if(where!=="Test")await tab(p,where);
+  await toTop(root);
+  r.saw("Card and Reading",references);
+  for(const name of titles){
+    if(!await titleAt(p,name).count()&&where==="What it sends")await fold(p,"More");
+    const summary=titleAt(p,name);
+    check(await summary.count()===1,"one fold "+name,await visible(root,"summary").allInnerTexts());
+    if(name===titles[0])await shot(summary,where==="Test"?"sample-fold":"field-folds");
+    const read=async()=>{
+      const actual=await titleStyle(summary);
+      return references.every(ref=>N(ref)===N(actual))?"":N(actual);
+    };
+    await prove(summary,"Look",name+" like Card and Reading",read,{"font-size":"21px"},r);
   }
 }
