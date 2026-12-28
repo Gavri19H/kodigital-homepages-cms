@@ -239,6 +239,17 @@ const large={step:"l",px:null};
 const asksAgain=(words:string[])=>words.some(x=>/try again|retry|save again|not confirmed|try saving|try once more/i.test(x));
 const saveWords=(words:string[])=>words.filter(x=>asksAgain([x])||/sav(ed|ing)|another window/i.test(x));
 
+// Give Save a frame write ahead of its theme step.
+async function changeFrame(p:Page){
+  await p.getByText("Templates",{exact:true}).filter({visible:true}).first().click();
+  const frame=p.locator("select:visible").filter({hasText:"Thin bar"}).first();
+  await frame.waitFor();
+  const next=await frame.evaluate((el:any)=>[...el.options].find(o=>!o.disabled&&!o.selected&&o.value)?.value);
+  check(next,"another frame choice",await frame.innerText());
+  await frame.selectOption(next);
+  await p.getByText("Themes",{exact:true}).filter({visible:true}).first().click();
+}
+
 async function review(w:World,id:string,kind:Review,way:Way){
   const p=w.page,url="/funnels/"+w.a.public_id+"/theme",path=API+url;
   const store=()=>w.theme(w.a),read=()=>pair(store(),height);
@@ -251,16 +262,7 @@ async function review(w:World,id:string,kind:Review,way:Way){
     await reload(w);
     check(store().theme_id===navy.id,"theme by reference",store());
   }
-  // Give Save a frame write ahead of its theme step.
-  if(overlap){
-    await p.getByText("Templates",{exact:true}).filter({visible:true}).first().click();
-    const frame=p.locator("select:visible").filter({hasText:"Thin bar"}).first();
-    await frame.waitFor();
-    const next=await frame.evaluate((el:any)=>[...el.options].find(o=>!o.disabled&&!o.selected&&o.value)?.value);
-    check(next,"another frame choice",await frame.innerText());
-    await frame.selectOption(next);
-    await p.getByText("Themes",{exact:true}).filter({visible:true}).first().click();
-  }
+  if(overlap)await changeFrame(p);
   const original=store(),before=read(),b=await box(p,height);
   check(before.px===63&&displays(await shown(b),before),"starting override",{before,control:await b.describe()});
   const button=p.getByRole("button",{name:"Save",exact:true}).filter({visible:true}).first();
@@ -446,6 +448,104 @@ async function review(w:World,id:string,kind:Review,way:Way){
   }finally{release();}
 }
 
+async function failedOverlap(w:World,id:string,size:Size,back:boolean){
+  const p=w.page,base=API+"/funnels/"+w.a.public_id,path=base+"/theme";
+  const read=()=>pair(w.theme(w.a),size),before=read();
+  const [small,medium,big]=size.steps;
+  const first={step:big,px:null},wanted=back?before:{step:medium,px:null};
+  await changeFrame(p);
+  const b=await box(p,size);
+  check(before.step===small&&before.px===63&&displays(await shown(b),before),"starting override",{before,control:await b.describe()});
+  const save=p.getByRole("button",{name:"Save",exact:true}).filter({visible:true}).first();
+  const trace=():Promise<Call[]>=>p.evaluate("trace374");
+  const order:Obj[]=[],pending=new Set<Request>();
+  let storedWrites=0;
+  const mark=(event:string,details:Obj={})=>order.push({event,stored:read(),...details});
+  let release!:()=>void,held=false,released=false,failed=false,retrying=false,last=Date.now();
+  const gate=new Promise<void>(done=>release=done);
+  await observe(p,path,true);
+  p.on("request",r=>{pending.add(r);last=Date.now();});
+  function finished(r:Request){if(pending.delete(r))last=Date.now();}
+  p.on("requestfinished",finished);p.on("requestfailed",finished);
+  p.on("response",r=>{
+    if(new URL(r.url()).pathname!==path)return;
+    if(r.ok()&&["PUT","PATCH"].includes(r.request().method()))storedWrites++;
+    mark(r.request().method()+" "+r.status(),request(r.request()));
+  });
+  const settle=async()=>{
+    last=Date.now();
+    const done=await until(p,async()=>quiet(Date.now()-last,pending.size-Number(held&&!released)),Boolean,15000);
+    check(done,"quiet except for held frame",{id,order,trace:await trace()});
+  };
+  await settle();
+  await p.route(u=>u.pathname===base+"/frame",async route=>{
+    if(!held&&["PUT","PATCH"].includes(route.request().method())){
+      held=true;
+      await gate;
+    }
+    await route.fallback();
+  });
+  await p.route(u=>u.pathname===path,async route=>{
+    const r=route.request();
+    if(retrying||failed||!["PUT","PATCH"].includes(r.method()))return route.fallback();
+    const sent=request(r),key="theme_json."+size.scope+"."+size.key;
+    if(back?sent.sizes[key+"_px"]!==63:sent.sizes[key]!==medium)return route.fallback();
+    failed=true;
+    mark(released?"newer write after release":"newer write while held",sent);
+    await route.fulfill({status:500,json:{error:"unavailable"}});
+  });
+  try{
+    mark("start");
+    await b.list.selectOption(big);
+    await save.click();
+    await until(p,async()=>held,Boolean);
+    mark("frame held",{visible:await shown(b)});
+    check(held&&same(read(),before)&&displays(await shown(b),first)&&
+      !(await trace()).some(c=>c.method==="PUT"||c.caller.split(" ").includes("write")),
+      "Large pending before theme read",{id,order,trace:await trace()});
+    if(back){
+      await b.list.selectOption("exact");
+      await b.inputs.fill("63");
+      await b.inputs.press("Tab");
+    }else await b.list.selectOption(medium);
+    mark("new pick",{visible:await shown(b)});
+    check(displays(await shown(b),wanted),"new choice while held",{id,order});
+    await p.evaluate("release374()");
+    await settle();
+    mark("release frame",{failed,visible:await shown(b)});
+    released=true;
+    release();
+    await settle();
+    const failedBeforeRetry=failed&&order.some(e=>e.event==="PUT 500"&&same(e.stored,before));
+    mark("first Save ended",{visible:await shown(b),words:saveWords(await says(p)),storedWrites});
+    retrying=true;
+    await save.click();
+    await settle();
+    const end=read(),visible=await shown(await box(p,size)),words=saveWords(await says(p));
+    mark("second Save ended",{visible,words,storedWrites});
+    const calls=await trace();
+    await b.list.scrollIntoViewIfNeeded();
+    await picture(p,id.replaceAll(" ","-"));
+    await reload(w);
+    const reopened=await shown(await box(p,size)),afterReload=read();
+    const afterWords=saveWords(await says(p));
+    mark("reload",{visible:reopened,words:afterWords,storedWrites});
+    const seen={id,order,calls,asked:w.asked};
+    console.log(id,j(seen));
+    const kept=(stored:Pair)=>same(stored,wanted);
+    const right=(d:typeof visible)=>displays(d,wanted);
+    const label=(step:string)=>visible.options.find(o=>o.value===step)?.label??"";
+    const good={...visible,picked:[label(back?"exact":medium)],number:back?["63"]:[]};
+    check(kept(wanted)&&!kept(first)&&!kept({step:medium,px:63})&&right(good)&&
+      !right({...visible,picked:[label(big)],number:[]})&&!right({...visible,picked:[label(medium)],number:["63"]}),
+      "missed planted Large or 63 beside Medium",seen);
+    check(failedBeforeRetry,"newer write failed without storing before retry",seen);
+    check(kept(end)&&kept(afterReload)&&right(visible)&&right(reopened),"last choice stored and shown through reload",seen);
+    if(!back)check(storedWrites===1,"Medium stored once",seen);
+    check(words.some(x=>/^Saved\.?$/.test(x))&&!asksAgain([...words,...afterWords])&&!w.asked.length,"ordinary Saved state",seen);
+  }finally{release();}
+}
+
 const reviews:[number,Review,Way][]=[
   [25,"overlap","Save"],[26,"focus","automatic"],[26,"retype","automatic"],
   [27,"preset","Save"],[27,"preset","automatic"],[28,"confirmed","Save"],[28,"failed","Save"],
@@ -455,5 +555,10 @@ for(const width of widths)describe(width+"px",()=>{
   for(const [n,kind,way] of reviews){
     const id="T374-"+n+" "+width+" "+kind+" "+way;
     it(id,()=>themes(width,w=>review(w,id,kind,way),mixed,false,true),60000);
+  }
+  for(const [n,size] of [[29,height],[29,corners],[30,height]] as const){
+    const id="T374-"+n+" "+width+(size===corners?" corners":" height");
+    const seed=size===corners?{...mixed,button_defaults:{...mixed.button_defaults,radius_px:63}}:mixed;
+    it(id,()=>themes(width,w=>failedOverlap(w,id,size,n===30),seed,false,true),60000);
   }
 });
