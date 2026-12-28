@@ -1770,7 +1770,7 @@ ${v2 ? "        stored = r.headers.get('ETag') || '';\n" : ""}        return r.j
         // A fail-closed read (presetInlineOrAbort, or the funnel-theme read
         // itself since P8-1 J1) rejects BEFORE any PUT — the funnel's theme is
         // untouched, so say exactly that instead of the generic network line.
-        var msg = ${v2 ? `(err && err.message === '${SAVE_TIMEOUT}') ? 'Save not confirmed. Try again.' : ` : ""}(err && err.lgOperatorMessage) ? err.lgOperatorMessage : 'Network error applying the change.${v2 ? " Press Save to try again." : ""}';
+        var msg = ${v2 ? `!(err && err.lgOperatorMessage) ? 'Save not confirmed. Try again.' : ` : ""}(err && err.lgOperatorMessage) ? err.lgOperatorMessage : 'Network error applying the change.';
         setNotice(msg);
         // P8-1 J1 (F-1/F-7): a REFUSED edit is page-level news. The rail's
         // status line lives at the top of the canvas column, which was

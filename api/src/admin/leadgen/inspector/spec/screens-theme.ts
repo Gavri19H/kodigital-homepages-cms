@@ -1363,7 +1363,7 @@ function themeLibraryClientScript(): string {
         }
         return request(path, 'POST', body, draft.revision).then(function (saved) {
           if (draft.undo_after) park(null);
-          return offerUndo(saved && saved.undo && 'Template applied. ', saved && saved.undo);
+          return offerUndo(saved && saved.undo ? 'Template applied. ' : 'Saved.', saved && saved.undo);
         }, function (error) {
           if (error.refused) { park(earlier); throw error; }
           // The page may not be readable now either; the sentence and the way back stand all the same.

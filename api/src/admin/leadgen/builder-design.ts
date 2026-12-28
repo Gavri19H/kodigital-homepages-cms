@@ -1841,7 +1841,7 @@ ${panelPieces}[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-entry>summar
   & p:empty,& .tbl [role=img]:not(:has(+span)){display:none}
   & >.table-wrapper{container-type:inline-size;max-height:calc(100dvh - 292px);min-height:280px;overflow:auto;border:none;margin:0;padding:0}
   & table{border-spacing:0;border-collapse:separate;width:100%;margin:0;table-layout:fixed}
-  & table :is(td,th){padding:6px;text-align:left;vertical-align:middle;border:0;border-bottom:1px solid #EEF1F6;background:white;white-space:normal;color:var(--a-ink);font:400 11.5px/1.45 var(--a-font)}
+  & table :is(td,th){padding:calc(6px - var(--plan-tight,0px)) 6px;text-align:left;vertical-align:middle;border:0;border-bottom:1px solid #EEF1F6;background:white;white-space:normal;color:var(--a-ink);font:400 11.5px/1.45 var(--a-font)}
   & table thead th{position:sticky;top:0;z-index:3;font:700 9.5px/1.45 var(--a-font);text-transform:uppercase;letter-spacing:.07em;color:var(--a-faint);padding:5px 6px;border-color:var(--a-line)}
   & .tbl{min-width:calc(var(--columns) * 150px)}
   & select:has(+[data-choice-bar]){display:none}
@@ -1866,7 +1866,7 @@ ${panelPieces}[data-builder] #lg-quote-editor .lg-tpl2-right .lg-el-entry>summar
   & .builder-menu summary{padding:2px 4px;font-size:11.5px;border-radius:7px}
   & .builder-pop{position:fixed;inset:auto;width:max-content;padding:4px;border-radius:8px;border-color:#D6DDE8}
   & .builder-pop input{border:none;padding:4px 7px;font:600 11.5px/1.45 var(--a-font);text-align:left}
-  & td[data-l11-connector]>div{display:inline-block;max-width:100%;vertical-align:middle;margin:2px 4px 2px 0}
+  & td[data-l11-connector]>div{display:inline-block;max-width:100%;vertical-align:middle;margin:calc(2px - var(--plan-tight,0px)) 4px calc(2px - var(--plan-tight,0px)) 0}
   & td[data-l11-connector] button{display:inline-block;vertical-align:middle;padding:3px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:600 11.5px/1.45 var(--a-font);border-radius:7px}
   & td[data-l11-connector]>button{border:none;color:#2A5D93}
   & summary{cursor:pointer;font:600 11.5px/1.45 var(--a-font);color:var(--a-navy)}
