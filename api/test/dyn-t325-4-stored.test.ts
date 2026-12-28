@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { chromium } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
-import { addConnection, calm, chosen, goTo, hear, inventory, isWrite, leaves, list, lines, openStage, ownSave, picture, pickInThemes, planted, press, question, row, say, settingsPart, stored as funnelRow, templatesPicker, themesPicker, topSave, unsaved, world, type Stage, type Tab, type World } from "./helpers/dyn-t325b";
+import { addConnection, calm, chosen, continueCopy, goTo, hear, holdTheme, inventory, isWrite, leaves, list, lines, openStage, ownSave, picture, pickInThemes, planted, press, question, row, say, settingsPart, stored as funnelRow, templatesPicker, themesPicker, topSave, unsaved, world, type Stage, type Tab, type World } from "./helpers/dyn-t325b";
 import { check, openAt } from "./helpers/dyn-t325-pieces-b";
 
 const INHERIT = "Inherit from base", SIZE = "Body text size", FILL = "Fill";
@@ -106,11 +106,12 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
   }, 170_000);
 
   for (const [name, end] of [["Stay", "button"], ["Stay", "Escape"], ["Leave", "button"]] as const) it(`4e Themes picker: ${name} by ${end}`, async () => {
-    const w = await world(stage), r = row(`4e ${name} ${end}`, width), p = await open(w), picker = themesPicker(p), ask = question(p);
-    await r.step("change and pick", async () => { await list(p, SIZE).selectOption({ label: "Large" }); await p.waitForTimeout(400); await pickInThemes(p, "West"); await ask.waitFor({ timeout: 3000 }); await picture(p, `after4-themes-${width}-${name}-${end}`); });
-    if (await ask.count()) await r.step("the answer", async () => { if (end === "Escape") await p.keyboard.press("Escape"); else await press(p, name).click(); for (let i = 0; i < 40 && name === "Leave" && !/West/.test(await picker.innerText().catch(() => "")); i++) await p.waitForTimeout(150); await p.waitForTimeout(900); });
+    const w = await world(stage), r = row(`4e ${name} ${end}`, width), p = await open(w), picker = themesPicker(p), ask = question(p), hold = await holdTheme(p); r.corrected("change and pick: West picked at once after the choice and the tab's own PUT theme held until the answer, was a wait of 400 ms and no hold");
+    await r.step("change and pick", async () => { hold.mark("choice"); await list(p, SIZE).selectOption({ label: "Large" }); await pickInThemes(p, "West"); hold.mark("West picked"); await ask.waitFor({ timeout: 3000 }); hold.mark("question"); await picture(p, `after4-themes-${width}-${name}-${end}`); });
+    if (await ask.count()) await r.step("the answer", async () => { if (end === "Escape") await p.keyboard.press("Escape"); else await press(p, name).click(); hold.mark("answered"); hold.go(); for (let i = 0; i < 40 && name === "Leave" && !/West/.test(await picker.innerText().catch(() => "")); i++) await p.waitForTimeout(150); await p.waitForTimeout(900); });
     r.is("the picker shows", (await picker.innerText()).trim(), name === "Stay" ? "East" : "West"); r.is("the choice shows", await chosen(list(p, SIZE)), name === "Stay" ? "Large" : INHERIT);
     if (name === "Leave") r.is("East's store is as before", await stored(w, SIZE), INHERIT);
+    hold.go(); say(`rows-${width}.txt`, `4e ${name} ${end}: ${hold.log.join(", ")}`);
     expect(r.end(p)).toEqual([]);
   }, 170_000);
 
@@ -131,12 +132,14 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
   it("4g a funnel's own values beside a saved theme, stored by the tab itself", async () => {
     const w = await world(stage), r = row("4g", width), OWN = { roles: { accent: "#C2410C" }, controls: { corners: "sharp" } }, theme = () => String(funnelRow(stage, w.east).theme_json);
     stage.db.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE public_id = ?").run(JSON.stringify({ theme_id: w.theme, ...OWN }), w.east);
-    const p = await open(w), before = theme(), l0 = leaves(before);
+    const p = await open(w), before = theme(), l0 = leaves(before); let copies = 0; const copy = async (ms: number) => { if (await continueCopy(p, ms)) copies++; };
+    r.corrected("a choice, no press: Continue pressed in 'Create a copy of this theme without ...?' when it comes, was left standing; the same around the second choice and Save on top");
     const kept = (json: string) => { const l = leaves(json); return Object.keys(leaves(JSON.stringify(OWN))).filter(k => l[k]?.toLowerCase() !== l0[k]?.toLowerCase()).map(k => `the own value ${k} was ${l0[k]}, now ${l[k]}`); };
-    await r.step("a choice, no press", async () => { await picture(p, `after4-own-${width}-before`); await list(p, SIZE).selectOption({ label: "Large" }); for (let i = 0; i < 150 && theme() === before; i++) await p.waitForTimeout(100);
+    await r.step("a choice, no press", async () => { await picture(p, `after4-own-${width}-before`); await list(p, SIZE).selectOption({ label: "Large" }); for (let i = 0; i < 150 && theme() === before; i++) await copy(100);
       await calm(p); say(`rows-${width}.txt`, `4g: before ${before} after ${theme()}`); r.is("the tab stored by itself", theme() !== before, true); r.bad.push(...kept(theme())); r.is("a planted loss is heard", kept(JSON.stringify({ theme_id: w.theme })).length, 2); await picture(p, `after4-own-${width}-after`); });
     r.is("a window opened afresh shows the choice", await stored(w, SIZE), "Large");
-    await r.step("a second choice, Save on top", async () => { await list(p, FILL).selectOption({ label: "Outline" }); await topSave(p).click(); await calm(p); r.bad.push(...kept(theme()).map(b => "after Save on top: " + b)); });
+    await r.step("a second choice, Save on top", async () => { await list(p, FILL).selectOption({ label: "Outline" }); await copy(600); await topSave(p).click(); await copy(1500); await calm(p); await picture(p, `after4-own-${width}-second`); r.bad.push(...kept(theme()).map(b => "after Save on top: " + b)); });
+    await r.step("printed, not judged", async () => say(`rows-${width}.txt`, `4g: Continue pressed ${copies} times; after Save on top ${theme()}; a window opened afresh shows ${SIZE} ${await stored(w, SIZE)}, ${FILL} ${await stored(w, FILL)}`));
     expect(r.end(p)).toEqual([]);
   }, 170_000);
 
