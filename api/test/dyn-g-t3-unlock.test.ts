@@ -301,7 +301,7 @@ describe("studio choice for C-20", () => {
     expect(ui.root.querySelectorAll('[data-l4="move-on"]').filter(radio => radio.checked).map(radio => radio.value)).toEqual(["slides"]);
     const note = ui.root.querySelector("[data-l4-move-note]")!;
     expect(note.hidden).toBe(false);
-    expect(note.textContent).toContain("Continue turns on when the slides finish");
+    expect(note.textContent).toContain("Continue turns on after the slides.");
     expect(ui.collect().continue_timing).toEqual(slidesUnlock);
     ui.choose("tap");
     expect(state.continue_timing).toBeUndefined();

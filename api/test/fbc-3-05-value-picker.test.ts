@@ -1,6 +1,6 @@
 import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { renderVarPickerButton, VAR_PICKER_SCRIPT } from "../src/admin/leadgen/dynamic/var-picker";
+import { CLASSIC_VAR_PICKER_SCRIPT, classicPickerScript, renderVarPickerButton, VAR_PICKER_SCRIPT } from "../src/admin/leadgen/dynamic/var-picker";
 import admin from "../src/admin/router";
 import { mintPublicId } from "../src/leadgen/ids";
 import * as foundation from "../src/public/leadgen/dynamic/f";
@@ -90,7 +90,7 @@ function mountPicker(quote: number, section?: ReturnType<typeof addSection>, par
     },
     close: () => dialog.querySelector("[data-dyn-var-close]")!.click(),
     answerRows() {
-      const answers = list.querySelectorAll("fieldset").find(group => group.querySelector("legend")!.textContent.startsWith("Answers"));
+      const answers = list.querySelectorAll("fieldset").find(group => group.querySelector("legend")!.textContent.endsWith("nswers"));
       return answers?.querySelectorAll("button") ?? [];
     },
   };
@@ -122,7 +122,7 @@ it("offers the same earlier answers with and without a preview funnel, then inse
     await ui.open();
     expect(ui.fetch).toHaveBeenLastCalledWith(endpoint + "?" + (preview ? "quote_id=" + quote + "&" : "") + scope);
     expect(ui.dialog.querySelector("[data-dyn-var-note]")!.hidden).toBe(true);
-    expect(ui.dialog.querySelector("legend")!.textContent).toBe("Answers (only from screens before this one)");
+    expect(ui.dialog.querySelector("legend")!.textContent).toBe("Earlier answers");
     expect(ui.answerRows().map(row => [row.firstChild!.textContent, row.querySelector(".var-screen")!.textContent]))
       .toEqual([["Age", "Profile"], ["Weight", "Your plan"]]);
     if (!preview) ui.close();
@@ -247,4 +247,12 @@ it("excludes alternative sections in the same slot even when their placement num
   }
   expect(await answerIds(current, "age", quote)).toEqual([]);
   expect(await answerIds(current, "age")).toEqual([]);
+});
+
+it("gives the older editor the old answers heading, letter for letter", () => {
+  const old = "'Answers (only from screens before this one)'";
+  expect(VAR_PICKER_SCRIPT).toContain("'Earlier answers'");
+  expect(VAR_PICKER_SCRIPT).not.toContain(old);
+  expect(CLASSIC_VAR_PICKER_SCRIPT).toContain(old);
+  expect(classicPickerScript(VAR_PICKER_SCRIPT)).toBe(CLASSIC_VAR_PICKER_SCRIPT);
 });

@@ -33,20 +33,26 @@ function productsFor(answer: OfferAnswer, props: Checkout) {
   return props.products ? [...new Set(props.products)].flatMap(key => byKey.get(key) ?? []) : addons;
 }
 
-function pricedCheckout(props: Checkout, answer: OfferAnswer, version: string, deferMedia: boolean, theme?: Part) {
+function pricedCheckout(props: Checkout, answer: OfferAnswer, version: string, deferMedia: boolean, theme?: Part, desktopMin?: string) {
   const products = productsFor(answer, props);
   const picked = pickedProduct(products, props, version, undefined);
   if (!picked) return;
+  // Price and rhythm are both those of the plan it renews into (client/plans.ts, the line under the plans).
+  const renews = answer.products.find(product => product.key === picked.renews_into) ?? picked;
+  const { unit: every, count } = renews.interval;
   const money = (cents: number) => formatMoney(cents, answer.currency, props.mode === "one_tap" && props.plan_cards_look?.hide_zero_decimals);
   return renderPricedCheckout(props, {
-    picked: picked.key, version, theme, deferMedia,
+    picked: picked.key,
+    renewal: picked.interval.unit === "once" || every === "once" ? undefined
+      : { price: money(renews.regular_cents), period: `${count} ${every}${count === 1 ? "" : "s"}` },
+    version, theme, deferMedia, desktopMin, cents: answer.currency.decimals > 0,
     products: products.map(product => {
       const price = productPrice(answer, product);
       const unit = (cents: number) => money(perUnit(cents, product.interval, props.mode === "one_tap" ? "total" : props.price_shown));
       return { key: product.key, name: product.name, total: money(price.cents), price: unit(price.cents),
         comparison: props.mode === "one_tap" ? addonComparison(props.items?.[product.key]?.compare_at_cents, price.cents, answer.currency) : undefined,
         crossed: price.crossed === undefined ? undefined : money(price.crossed),
-        crossedUnit: props.cross_unit && price.crossed !== undefined ? unit(price.crossed) : undefined, badge: price.badge };
+        crossedUnit: props.cross_unit && price.crossed !== undefined ? unit(price.crossed) : undefined, badge: price.badge, once: product.interval.unit === "once" };
     }),
   });
 }
@@ -142,11 +148,11 @@ export async function studioDrawing(db: D1Database, nodes: LeadgenComponentNode[
     return offers.get(id);
   }
   for (const props of checkouts) await load(props.source);
-  function checkout(part: Part, theme?: Part) {
+  function checkout(part: Part, theme?: Part, desktopMin?: string) {
     const { props } = projectCheckout(part);
     Object.assign(props, pickFor?.(props));
     const answer = props.source && offers.get(key(props.source) ?? "");
-    return answer && pricedCheckout(props, answer, version, body.studio_canvas === true, theme);
+    return answer && pricedCheckout(props, answer, version, body.studio_canvas === true, theme, desktopMin);
   }
   function applyPlayPicks(components: PublicSectionComponent[]) {
     if (!pickFor) return;
