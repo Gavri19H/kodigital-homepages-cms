@@ -1,5 +1,6 @@
 import { registerInspectorWidget } from "../adapter";
 import { CATALOGUE } from "../catalogue.generated";
+import { LOCK_SIGN } from "../lock-sign";
 
 export const WIDGET_ID = "answers-table";
 
@@ -89,7 +90,7 @@ export const answerRowLocksScript = `
       input.setAttribute('disabled', '');
       var host = document.createElement('span');
       host.setAttribute('data-insp-lock', '');
-      host.innerHTML = '<span aria-label="Locked">🔒</span> <button type="button" class="btn btn-sm btn-outline">Unlock…</button>' +
+      host.innerHTML = '<span data-insp-lock-sign role="img" aria-label="Locked">${LOCK_SIGN}</span><button type="button" class="btn btn-sm btn-outline">Unlock…</button>' +
         '<span role="status" class="form-help"></span>';
       cell.appendChild(host);
       var button = host.querySelector('button');

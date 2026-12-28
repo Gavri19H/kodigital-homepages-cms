@@ -206,7 +206,7 @@ body:has([data-builder-studio],[data-builder] #lg-quote-editor)>#lg-dyn-var-pick
 [data-builder] :is(.alert,[role=alert]):where(.alert-error,.alert-warning,.alert-success,.studio-callout-blue,.studio-overrides-banner){padding-inline:8px}
 /* Field and row refusals share one line style. Page banners and live-use notices keep their own layout. */
 [data-builder] [role=alert]:not([hidden],:empty,[data-insp-live-notice],.alert-warning,.alert-success,.lg-rb-warning,[data-eligibility-banner],
-  [data-insp-part-findings],[data-insp-save-findings] *,[data-section-feedback] *,#lg-section-error,#lg-quote-error,
+  [data-insp-part-findings],[data-section-feedback] *,#lg-section-error,#lg-quote-error,
   #lg-tpl-bar-error,#lg-tpl-delete-guard,.studio-notice-stack *){
   color:#C0392B!important;font:600 11.5px/1.45 var(--a-font)!important;background:none!important;
   border:0!important;padding:0!important;margin:var(--refusal-gap,4px) 0 0!important;overflow-wrap:anywhere;white-space:normal}
@@ -216,20 +216,11 @@ body:has([data-builder-studio],[data-builder] #lg-quote-editor)>#lg-dyn-var-pick
 [data-builder] [data-studio-usage-list] p[role=alert]{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
 [data-builder] [role=alert]>button[data-look-retry]{flex:none;margin:0!important;align-self:center}
 [data-builder] [data-insp-live-notice]{display:flex;gap:4px;align-items:center;flex-wrap:wrap;background:#FBF1DC;color:#8A5A00;padding:8px;font-size:11.5px}
-[data-builder] [data-insp-save-findings]{flex:1 1 100%;max-height:40vh;overflow:auto}
 [data-builder] [data-insp-live-notice] button[data-insp-live-text]{font:inherit;color:inherit;padding:0;background:none;border:0}
 [data-builder-studio] [data-insp-live-notice] button[data-insp-live-text]{font-size:11.5px;font-weight:600}
 [data-builder] [data-insp-live-text]:has(+ [data-insp-edit-copy]:not([hidden]))::after{content:" ·"}
-/* Save asks before it changes live funnels. The question stands over the page, under Save, until it is answered. */
+/* Edit a copy asks for the funnel over the page, under Save, until it is answered. */
 [data-builder] [data-insp-live-notice]:has([data-insp-save-cancel]:not([hidden])){position:fixed;z-index:45;top:54px;right:10px;width:min(340px,calc(100vw - 20px));margin:0;padding:12px;box-shadow:0 18px 40px rgba(20,35,60,.25),0 0 0 100vmax rgba(20,35,60,.35)}
-[data-builder] [data-insp-live-notice]:has([data-insp-save-all]:not([hidden]))::before{content:"Not saved yet. Save this for every funnel that uses it?";flex:1 1 100%;font-weight:600}
-[data-builder-studio] [data-insp-live-notice]:has([data-insp-save-all]:not([hidden])){
-  display:grid;grid-template-columns:max-content max-content 1fr;justify-items:start;align-items:start;row-gap:8px}
-[data-builder-studio] [data-insp-live-notice]:has([data-insp-save-all]:not([hidden]))::before,
-[data-builder-studio] [data-insp-live-notice]:has([data-insp-save-all]:not([hidden]))>:is([data-insp-live-text],[data-insp-save-findings]){grid-column:1/-1}
-[data-builder-studio] [data-insp-live-notice]:has([data-insp-save-all]:not([hidden]))>[data-insp-live-text]::after{content:none}
-[data-builder-studio] [data-insp-live-notice]:has([data-insp-save-all]:not([hidden]))>[data-insp-edit-copy]{order:1}
-[data-builder-studio] [data-insp-live-notice]>[data-insp-save-all]{order:2}
 [data-builder] [data-insp-live-notice] button[data-insp-live-text]:hover{text-decoration:underline;box-shadow:none}
 /* Other code reads this list; Save and its own marks tell the operator what is waiting. */
 [data-builder] section[aria-labelledby=lg-insp-changes-title],
@@ -342,8 +333,7 @@ body:has([data-builder-studio]) :is([data-part-card-confirm],.studio-reason,.stu
   font:600 11.5px/1.45 "Inter",sans-serif;padding:5px 12px;border:1px solid #E4E8EF;border-radius:7px;
   color:#1B3A5C;background:#fff;min-height:0;cursor:pointer
 }
-body:has([data-builder-studio]) :is([data-part-card-confirm],.studio-reason) >button:is(.btn-primary,.is-main),
-[data-builder-studio] [data-insp-live-notice] button[data-insp-save-all]{background:#1B3A5C;color:#fff}
+body:has([data-builder-studio]) :is([data-part-card-confirm],.studio-reason) >button:is(.btn-primary,.is-main){background:#1B3A5C;color:#fff}
 [data-builder-studio] .studio-canvas-switch.studio-preview-device{border-color:var(--a-line);flex:none;width:150px;margin:0;background:#fff;border-radius:7px}
 [data-builder-studio] .studio-canvas-switch.studio-preview-device button{flex:1;padding:5px 2px;font:600 10.5px/1.45 var(--a-font);white-space:nowrap}
 [data-builder-studio] [data-studio-dirty-indicator][data-dirty=false]{visibility:hidden}
@@ -471,7 +461,16 @@ body:has([data-builder-studio]) :is([data-part-card-confirm],.studio-reason) >bu
 [data-builder-studio] [data-answer-more]>:not(summary){display:block;margin-top:12px}
 [data-builder-studio] [data-answer-more]>[data-answer-format]:empty{display:none}
 [data-builder-studio] [data-answer-more] :is(.lg-choice-valuebox,.lg-choice-image-row){display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
-[data-builder-studio] [data-answer-more] [data-insp-lock]{margin-top:4px}
+/* A locked value: its sign in the colour of the panel's other signs, 6 px before "Unlock…", middle on middle. */
+[data-builder-studio] [data-insp-lock]:not([hidden]){display:flex!important;flex-wrap:wrap;align-items:center;gap:4px 0!important;margin-top:4px}
+[data-builder-studio] [data-insp-lock-sign]+button{margin-left:6px!important}
+[data-builder-studio] :is([data-insp-lock-sign],[data-insp-offer-map-lock]){display:inline-flex;flex:none;color:#6B7688}
+[data-builder-studio] [data-insp-offer-map-lock]{margin-right:6px;vertical-align:-2px}
+/* Price list and Timer of "Discount while a timer runs": 3 px from the name to its box, as everywhere. */
+[data-builder-studio] [data-insp-control$="/discount-while-a-timer-runs"] [data-plan-editor]>label{display:flex;flex-direction:column;align-items:stretch;gap:3px}
+[data-builder-studio] [data-insp-control$="/discount-while-a-timer-runs"] [data-plan-editor]>label>*{margin-top:0;margin-bottom:0}
+[data-builder-studio] [data-insp-lock]>.form-help{flex:1 1 100%;margin:0}
+[data-builder-studio] [data-insp-lock]>.form-help:empty{display:none}
 [data-builder-studio] [data-answer-more] [data-insp-lock] button{padding:2px 8px;font-size:11px}
 [data-builder-studio] .lg-choice-row [data-choice-cell=emoji] .lg-choice-cell-label{display:none}
 [data-builder-studio] [data-emoji-picker] .lg-choice-emoji-preview{font-size:14px;min-width:0}
@@ -1608,6 +1607,10 @@ body:has([data-builder])>dialog.studio-confirm:not([data-part-card-confirm]){
   &>p{margin:4px 0 0;font:inherit;color:inherit}
   &>p:empty{display:none}
   &[data-warns]>p{color:#8A5A00}
+  &>div{margin:4px 0 0}
+  & [data-insp-live-text]{padding:0;border:0;background:none;color:#2A5D93;font:inherit;font-weight:600;cursor:pointer}
+  & [data-insp-live-text]:hover{text-decoration:underline}
+  & [data-insp-save-findings]>div{margin:8px 0 0;color:#8A5A00}
   &>button.studio-message-button{display:inline-block;min-height:0;margin:12px 6px 0 0;padding:5px 12px;border:1px solid #E4E8EF;border-radius:7px;
     background:#fff;color:#1B3A5C;font:inherit;font-weight:600;cursor:pointer}
   &>button.studio-message-button.is-main{margin-right:0;background:#1B3A5C;color:#fff}

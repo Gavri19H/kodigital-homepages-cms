@@ -161,4 +161,28 @@ export const formStyles = `
     & [data-insp-host-status]{order:1;flex:0 0 100%;white-space:normal}
   }
 }
+/* T343: New funnel. The way back, the name and Create funnel in one row; what the server says beside the button, on the phone under the row. */
+[data-builder][data-builder] .lg-new-head{
+  & #lg-quote-new-error{flex:1 1 0;min-width:0;color:#C0392B;font:600 11.5px/1.45 var(--a-font);text-align:right}
+  & #lg-quote-new-save{flex:none;margin:-3px 0 -3px auto;border-color:var(--a-navy);white-space:nowrap}
+  & #lg-quote-new-save[aria-disabled=true]{opacity:.55;cursor:default}
+}
+[data-builder][data-builder] #lg-quote-new-form{
+  & .card{display:grid;grid-template-columns:minmax(0,1fr);gap:9px;margin:0}
+  & .form-group{margin:0;min-width:0;max-width:540px}
+  & .form-label{display:block;margin:0 0 3px}
+  & :is(input,select){width:100%;min-width:0;height:30px;margin:0;line-height:16px;text-overflow:ellipsis}
+  & #lg-q-activity-new{margin-top:6px}
+  & #lg-q-verticals{display:flex;flex-wrap:wrap;gap:6px}
+  & #lg-q-verticals:empty{display:none}
+  & #lg-q-verticals button{max-width:100%;font-size:10.5px;border:1px solid #E1E6EE;background:#fff;color:var(--a-ink);overflow-wrap:anywhere;text-align:left;cursor:pointer}
+  & #lg-q-verticals button[aria-pressed=true]{border-color:var(--a-navy);background:var(--a-navy);color:#fff}
+  & .lg-new-add{display:flex;gap:6px;max-width:280px;margin-top:6px}
+  & .lg-new-add button{flex:none;height:30px;white-space:nowrap}
+  & .lg-new-line{margin:3px 0 0;color:#C0392B;font:600 11.5px/1.45 var(--a-font)}
+}
+@media(max-width:640px){
+  [data-builder][data-builder] .lg-new-head{flex-wrap:wrap}
+  [data-builder][data-builder] .lg-new-head #lg-quote-new-error{order:1;flex:0 0 100%;text-align:left}
+}
 `;
