@@ -380,6 +380,7 @@ export async function productOfferEditorPage(c: UiContext): Promise<Response> {
   var quoteHint = settings.querySelector('[name=variable_quote]').closest('div').querySelector('.form-help');
   // The other text says that the quote list failed; it stays.
   if (quoteHint.textContent.startsWith('Choose')) quoteHint.textContent = 'Adds a quote’s answers to the variable pickers.';
+  document.getElementById('l8-labels').parentElement.className = 'one-table';
   form.querySelector('[name=use_forecast]').parentElement.lastChild.textContent = 'Use forecast';
   form.querySelector('[name=timeout_ms]').parentElement.querySelector('span').textContent = 'Longest wait (ms)';
   fold(settings);
