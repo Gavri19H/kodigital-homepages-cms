@@ -3467,7 +3467,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
       theme ?? null, canvasRoles, framePacks, dynFrameCss(renderFrame, frame.design.breakpoints,
         (themeTokens ?? frame.composition?.effectiveTokens)?.design, hasStoredLooks(levels), hasPhoneInsetLooks(levels)) + stuckLayoutResetCss(frame.design.breakpoints),
       frame.funnelDyn, renderDesign, { ...levels, frame: renderFrame, parts: [], place: at.place }, undefined, pageEngine.marker,
-      body.picture_editor === true || body.studio_canvas === true ? sectionPublicId && { section: sectionPublicId, components: renderNodes } : undefined) : "";
+      body.picture_editor === true || body.studio_canvas === true ? { section: sectionPublicId, components: renderNodes } : undefined) : "";
     const css = (dynPage ? touchSafeAnswerHover(chromeCss, scope) : chromeCss) + dynSheet;
     const drawn = await (await import("./dynamic/l6/preview-progress")).withPreviewProgress(composed, // W2-I: dyn progress
       { db: c.env.DB, cache: c.env.CACHE, body, frame, current: sectionPublicId, counterNumber: headerScreen?.counter_number });

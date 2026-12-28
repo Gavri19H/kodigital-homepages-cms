@@ -1272,7 +1272,7 @@ export function dynamicPageCss(
   markup?: readonly PageMarkup[],
   marker?: boolean,
   /** The section open in the editor, with its draft's parts: its answer rules come from these, not from the stored ones. */
-  draft?: { section: string; components: LeadgenPublicConfig["sections"][number]["components"] },
+  draft?: { section: string; components: unknown },
 ): string {
   const dyn = effectiveThemeDyn(themeRecord, funnelDyn, looks?.funnel);
   const visible = withHeaderParts(config);
