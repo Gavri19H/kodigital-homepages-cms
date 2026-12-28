@@ -216,16 +216,14 @@ it("counts only the headline number, preserving a caption containing digits at e
   expect(page.framesPending()).toBe(0);
 });
 
-it("counts both ends on the same clock, including when several numbers are set to count in turn", () => {
+it("counts the two ends one after the other when several numbers are set to count in turn", () => {
   const page = mount(range, { from: 10, seconds: 1, in_turn: true });
-  const text = "150–300";
-  const tokens = parseNumberTokens(text);
   const frames = [0, 500, 1000].map(now => {
     page.frame(now);
     return page.host.querySelector("strong")!.textContent;
   });
-  expect(frames).toEqual([0, 0.5, 1].map(progress => countUpText(text, tokens, 10, progress)));
-  expect(frames).toEqual(["10–10", "115–228", "150–300"]);
+  expect(frames).toEqual([0, 0.5, 1].map(progress => countUpInTurn(["150", "300"].map(original => ({ original, tokens: parseNumberTokens(original) })), 10, progress).join("–")));
+  expect(frames).toEqual(["10–", "150–228", "150–300"]);
 });
 
 it("uses the in-turn setting within one picked value containing several numbers", () => {
