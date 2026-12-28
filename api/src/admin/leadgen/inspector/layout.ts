@@ -4,6 +4,118 @@
 // The part's own code decides what exists, this file only how it is laid out.
 // An empty row that holds a closed window or form is out of the way, not gone: the page opens a window and sets the cursor in
 // one step, before tidy() runs, and a cursor can't go into something that is not drawn.
+// The bar of choices: its look and its script, shared with New product offer (dynamic/l8/offer-look.ts).
+export const choiceBarStyles = (scope: string): string => `${scope} [data-insp-form][data-insp-form] { display: flex; flex-wrap: wrap; gap: 4px; width: 100%; box-sizing: border-box; padding: 0; margin: 0; border: 0; background: none; }
+${scope} [data-insp-form][data-insp-form] > button { flex: none; margin: 0; border: 1px solid var(--insp-line); border-radius: 999px; padding: 2px 8px; font: 400 11px var(--insp-font); color: var(--insp-muted); background: #fff; }
+${scope} [data-insp-form="joined"][data-insp-form] { flex-wrap: nowrap; gap: 0; border: 1px solid #E1E6EE; border-radius: 7px; overflow: hidden; background: #fff; }
+${scope} [data-insp-form="joined"][data-insp-form] > button { flex: 1 1 auto; border: 0; border-radius: 0; padding: 5px 2px; font: 600 10.5px var(--insp-font); justify-content: center; text-align: center; white-space: nowrap; }
+${scope} [data-insp-form="joined"][data-insp-form] > button:not([hidden]) ~ button { border-left: 1px solid #EEF1F6; }
+${scope} [data-insp-form="joined"][data-insp-form] > button:focus-visible { outline-offset: -2px; }
+${scope} [data-insp-form][data-insp-form] > button[aria-pressed="true"] { background: var(--insp-navy); border-color: var(--insp-navy); color: #fff; opacity: 1; }
+`;
+const goneScript = `    function gone(el) { return getComputedStyle(el).display === 'none'; }
+`;
+const choiceBarScript = `    function fits(words, room) {
+      if (words.length < 2 || words.length > 5 || !room) return false;
+      pen.font = '600 10.5px Inter, sans-serif';
+      return words.reduce(function (sum, word) {
+        return sum + Math.ceil(pen.measureText(word).width) + 13;
+      }, 1) <= room;
+    }
+    // Keep the select as the form field. Buttons address options by index,
+    // including a blank default and distinct options with the same caption.
+    var entryLists = '[data-entry-list],[name=back],[data-rank-row],[data-l2=hidden-match],' +
+          '[data-l2=after-popup],[data-l2=link-popup],[id$="l9-timed-list"],[id$="l9-timed-timer"],' +
+          '[id$="l9-picked-first"],[id$="l9-most-popular"],[data-l9-note-other],[data-insp-unmapped-path]:not([data-insp-fixed-options]),' +
+          '[data-studio-activity],[data-studio-vertical]';
+    function listBar(select) {
+      var bar = select.nextElementSibling;
+      if (bar && bar.choiceOwner !== select) bar = null;
+      if (select.selectedIndex < 0 || select.matches(entryLists + ',:has([data-studio-unset])') || select.closest('[data-insp-tab="Show when"]') || select.multiple) {
+        if (bar) bar.remove();
+        return;
+      }
+      var options = select.options.length <= 5 ? Array.from(select.options) : [];
+      if (options.length < 2 || options.length > 5 || select.closest('[data-insp-row-elsewhere]')) {
+        if (bar) bar.remove();
+        return;
+      }
+      var words = options.map(function (item) { return item.label.trim(); });
+      var box = select.parentElement;
+      if (box.tagName === 'LABEL' && !box.clientWidth) box = box.parentElement;
+      var width = Math.min(box.clientWidth, select.closest('[data-insp-entry]').clientWidth);
+      // A list can share a flex line with an action or another field.
+      var available = (bar || select).getBoundingClientRect().width;
+      if (available && box.querySelector(':scope > :is(button,input,select):not([hidden])') &&
+          Array.from(box.children).some(function (child) {
+            return child !== select && child !== bar && child.matches('button,input,select') && !gone(child);
+          })) width = Math.min(width, available);
+      if (!width) return;
+      var style = getComputedStyle(box);
+      width -= parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+      // Grid and flex children can get less than the parent's width.
+      // Remember a failed fit so the observer won't recreate the same bar.
+      var measure = JSON.stringify([width, words]);
+      if (select.inspTooWide === measure || select.hidden || (!bar && gone(select)) || select.style.display === 'none' || words.includes('') || options.some(function (o) { return o.hidden; }) || !fits(words, width)) {
+        if (bar) bar.remove();
+        return;
+      }
+      if (!bar) {
+        bar = document.createElement('span');
+        bar.choiceOwner = select;
+        bar.setAttribute('data-choice-bar', '');
+        bar.setAttribute('data-insp-form', 'joined');
+        bar.setAttribute('role', 'group');
+        var caption = select.closest('[data-insp-control],[data-look-key]');
+        var title = caption && caption.querySelector('.form-label,[data-part-caption]');
+        bar.setAttribute('aria-label', select.getAttribute('aria-label') || (title && title.textContent) || 'Choose');
+        select.after(bar);
+      }
+      if (bar.children.length !== words.length) {
+        bar.replaceChildren();
+        words.forEach(function (_, i) {
+          var button = document.createElement('button');
+          button.type = 'button';
+          button.addEventListener('click', function (event) {
+            event.stopPropagation();
+            event.preventDefault();
+            if (select.disabled || !select.options[i] || select.options[i].disabled || select.selectedIndex === i) return;
+            select.selectedIndex = i;
+            select.dispatchEvent(new Event('change', { bubbles:true }));
+            tidy();
+          });
+          bar.appendChild(button);
+        });
+      }
+      Array.from(bar.children).forEach(function (b, i) {
+        var pressed = String(select.selectedIndex === i);
+        if (b.textContent !== words[i]) b.textContent = words[i];
+        if (b.getAttribute('aria-pressed') !== pressed) b.setAttribute('aria-pressed', pressed);
+        var disabled = select.disabled || options[i].disabled;
+        if (b.disabled !== disabled) b.disabled = disabled;
+      });
+      if (bar.clientWidth && Array.from(bar.children).some(function (b) { return b.scrollWidth > b.clientWidth; })) {
+        select.inspTooWide = measure;
+        bar.remove();
+      }
+    }
+`;
+const offerBarLists = "[data-l8-product] select:is([name=kind],[name=unit],[name=addon_route]),select[name=payment_forecast],select[name=list_kind]";
+
+// New product offer has no inspector root: it draws the same bars itself. A closed fold has no width, so opening one draws again.
+export const offerBarsScript = `
+  if (typeof ResizeObserver === 'function') {
+    var pen = document.createElement('canvas').getContext('2d');
+${goneScript}${choiceBarScript}    function tidy() { form.querySelectorAll('${offerBarLists}').forEach(listBar); }
+    tidy();
+    // The page's own script sets lists without a change event and adds rows. It hears each press first.
+    form.addEventListener('change', tidy);
+    form.addEventListener('click', tidy);
+    form.addEventListener('toggle', tidy, true);
+    new ResizeObserver(tidy).observe(form);
+    if (document.fonts) document.fonts.ready.then(tidy);
+  }`;
+
 export const inspectorLayoutStyles = `
 [data-insp-root] .studio-map-part { display: flex; gap: 4px; margin: 8px 0 4px; white-space: nowrap; text-transform: none; letter-spacing: normal; font-size: 11.5px; font-weight: 600; color: var(--a-ink); }
 [data-insp-root] .studio-map-part > :last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 400; color: var(--a-muted); }
@@ -12,14 +124,7 @@ export const inspectorLayoutStyles = `
 [data-insp-root] [data-insp-empty]:has(input, select, textarea, button, dialog, [role="dialog"]) :is(input, select, textarea, button, dialog, [role="dialog"]) { visibility: visible; }
 [data-insp-root] [data-insp-empty]:has(input, select, textarea, button, dialog, [role="dialog"]) summary *, [data-insp-root] [data-insp-empty]:has(input, select, textarea, button, dialog, [role="dialog"]) > :is(.form-label, legend):not(:has(input, select, textarea)) * { visibility: hidden !important; }
 [data-insp-root] [data-insp-empty]:has(input, select, textarea, button, dialog, [role="dialog"])::details-content { content-visibility: visible; }
-[data-insp-root] [data-insp-entry] [data-insp-form][data-insp-form] { display: flex; flex-wrap: wrap; gap: 4px; width: 100%; box-sizing: border-box; padding: 0; margin: 0; border: 0; background: none; }
-[data-insp-root] [data-insp-entry] [data-insp-form][data-insp-form] > button { flex: none; margin: 0; border: 1px solid var(--insp-line); border-radius: 999px; padding: 2px 8px; font: 400 11px var(--insp-font); color: var(--insp-muted); background: #fff; }
-[data-insp-root] [data-insp-entry] [data-insp-form="joined"][data-insp-form] { flex-wrap: nowrap; gap: 0; border: 1px solid #E1E6EE; border-radius: 7px; overflow: hidden; background: #fff; }
-[data-insp-root] [data-insp-entry] [data-insp-form="joined"][data-insp-form] > button { flex: 1 1 auto; border: 0; border-radius: 0; padding: 5px 2px; font: 600 10.5px var(--insp-font); justify-content: center; text-align: center; white-space: nowrap; }
-[data-insp-root] [data-insp-entry] [data-insp-form="joined"][data-insp-form] > button:not([hidden]) ~ button { border-left: 1px solid #EEF1F6; }
-[data-insp-root] [data-insp-entry] [data-insp-form="joined"][data-insp-form] > button:focus-visible { outline-offset: -2px; }
-[data-insp-root] [data-insp-entry] [data-insp-form][data-insp-form] > button[aria-pressed="true"] { background: var(--insp-navy); border-color: var(--insp-navy); color: #fff; opacity: 1; }
-[data-insp-root] [data-insp-entry] :not([data-look-control]) > :is(input[type="number"]:has(+ span:not([hidden])), input[data-price-box]:has(+ span:not([hidden], [role="alert"]))) { display: inline-block; width: 60%; vertical-align: middle; }
+${choiceBarStyles("[data-insp-root] [data-insp-entry]")}[data-insp-root] [data-insp-entry] :not([data-look-control]) > :is(input[type="number"]:has(+ span:not([hidden])), input[data-price-box]:has(+ span:not([hidden], [role="alert"]))) { display: inline-block; width: 60%; vertical-align: middle; }
 [data-insp-root] [data-insp-entry] :is(input[type="number"] + span:not([hidden]), input[data-price-box] + span:not([hidden], [role="alert"])) { display: inline; vertical-align: middle; margin: 0; }
 [data-insp-root] [data-look-control="number"] { display: inline-block; white-space: nowrap; }
 [data-insp-root] label:has(> input[type="radio"]) { display: inline-block; position: relative; margin: 0 4px 4px 0; border: 1px solid var(--insp-line); border-radius: 999px; padding: 2px 8px; font: 400 11px var(--insp-font); color: var(--insp-muted); background: #fff; cursor: pointer; }
@@ -48,8 +153,7 @@ export const inspectorLayoutScript = `(function () {
     if (!root || typeof MutationObserver !== 'function' || typeof ResizeObserver !== 'function') return;
     var pen = document.createElement('canvas').getContext('2d');
     var holds = 'button,input,select,textarea,a,img,svg,canvas,video,iframe';
-    function gone(el) { return getComputedStyle(el).display === 'none'; }
-    // Does the box hold anything besides its own heading? Works in a closed group too: only display is read.
+${goneScript}    // Does the box hold anything besides its own heading? Works in a closed group too: only display is read.
     function filled(box) {
       return Array.prototype.some.call(box.childNodes, function (child) {
         if (child.nodeType === 3) return !!child.data.trim();
@@ -253,91 +357,7 @@ export const inspectorLayoutScript = `(function () {
       }
       mirror(group, list, form === 'list');
     }
-    function fits(words, room) {
-      if (words.length < 2 || words.length > 5 || !room) return false;
-      pen.font = '600 10.5px Inter, sans-serif';
-      return words.reduce(function (sum, word) {
-        return sum + Math.ceil(pen.measureText(word).width) + 13;
-      }, 1) <= room;
-    }
-    // Keep the select as the form field. Buttons address options by index,
-    // including a blank default and distinct options with the same caption.
-    var entryLists = '[data-entry-list],[name=back],[data-rank-row],[data-l2=hidden-match],' +
-          '[data-l2=after-popup],[data-l2=link-popup],[id$="l9-timed-list"],[id$="l9-timed-timer"],' +
-          '[id$="l9-picked-first"],[id$="l9-most-popular"],[data-l9-note-other],[data-insp-unmapped-path]:not([data-insp-fixed-options]),' +
-          '[data-studio-activity],[data-studio-vertical]';
-    function listBar(select) {
-      var bar = select.nextElementSibling;
-      if (bar && bar.choiceOwner !== select) bar = null;
-      if (select.selectedIndex < 0 || select.matches(entryLists + ',:has([data-studio-unset])') || select.closest('[data-insp-tab="Show when"]') || select.multiple) {
-        if (bar) bar.remove();
-        return;
-      }
-      var options = select.options.length <= 5 ? Array.from(select.options) : [];
-      if (options.length < 2 || options.length > 5 || select.closest('[data-insp-row-elsewhere]')) {
-        if (bar) bar.remove();
-        return;
-      }
-      var words = options.map(function (item) { return item.label.trim(); });
-      var box = select.parentElement;
-      if (box.tagName === 'LABEL' && !box.clientWidth) box = box.parentElement;
-      var width = Math.min(box.clientWidth, select.closest('[data-insp-entry]').clientWidth);
-      // A list can share a flex line with an action or another field.
-      var available = (bar || select).getBoundingClientRect().width;
-      if (available && box.querySelector(':scope > :is(button,input,select):not([hidden])') &&
-          Array.from(box.children).some(function (child) {
-            return child !== select && child !== bar && child.matches('button,input,select') && !gone(child);
-          })) width = Math.min(width, available);
-      if (!width) return;
-      var style = getComputedStyle(box);
-      width -= parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
-      // Grid and flex children can get less than the parent's width.
-      // Remember a failed fit so the observer won't recreate the same bar.
-      var measure = JSON.stringify([width, words]);
-      if (select.inspTooWide === measure || select.hidden || (!bar && gone(select)) || select.style.display === 'none' || words.includes('') || options.some(function (o) { return o.hidden; }) || !fits(words, width)) {
-        if (bar) bar.remove();
-        return;
-      }
-      if (!bar) {
-        bar = document.createElement('span');
-        bar.choiceOwner = select;
-        bar.setAttribute('data-choice-bar', '');
-        bar.setAttribute('data-insp-form', 'joined');
-        bar.setAttribute('role', 'group');
-        var caption = select.closest('[data-insp-control],[data-look-key]');
-        var title = caption && caption.querySelector('.form-label,[data-part-caption]');
-        bar.setAttribute('aria-label', select.getAttribute('aria-label') || (title && title.textContent) || 'Choose');
-        select.after(bar);
-      }
-      if (bar.children.length !== words.length) {
-        bar.replaceChildren();
-        words.forEach(function (_, i) {
-          var button = document.createElement('button');
-          button.type = 'button';
-          button.addEventListener('click', function (event) {
-            event.stopPropagation();
-            event.preventDefault();
-            if (select.disabled || !select.options[i] || select.options[i].disabled || select.selectedIndex === i) return;
-            select.selectedIndex = i;
-            select.dispatchEvent(new Event('change', { bubbles:true }));
-            tidy();
-          });
-          bar.appendChild(button);
-        });
-      }
-      Array.from(bar.children).forEach(function (b, i) {
-        var pressed = String(select.selectedIndex === i);
-        if (b.textContent !== words[i]) b.textContent = words[i];
-        if (b.getAttribute('aria-pressed') !== pressed) b.setAttribute('aria-pressed', pressed);
-        var disabled = select.disabled || options[i].disabled;
-        if (b.disabled !== disabled) b.disabled = disabled;
-      });
-      if (bar.clientWidth && Array.from(bar.children).some(function (b) { return b.scrollWidth > b.clientWidth; })) {
-        select.inspTooWide = measure;
-        bar.remove();
-      }
-    }
-    function shape(group) {
+${choiceBarScript}    function shape(group) {
       if (group.closest('[data-builder-studio] :is([data-insp-entry^="part-"],[data-insp-entry="section-settings"])')) return studioShape(group);
       var list = Array.prototype.filter.call(group.children, function (b) { return b.matches('button[aria-pressed]') && !gone(b); });
       // Picture tiles, and choices where several can be on, keep their own form.
