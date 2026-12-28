@@ -5015,7 +5015,7 @@ ${builder ? "" : `  function verifyAfterLostResponse(versionBefore, finish) {
       }, function () { return { lost: UNSURE }; });
     }
     if (path === '/payload-schemas') { setStoring(true); }
-    var answer = lostSends.length || (guarded && foundStored) ? readFirst() : send();
+    var answer = send();
     answer.then(over, over);
     // An example may take as long as it needs, but Save doesn't wait longer for it.
     if (!guarded) { window.setTimeout(function () { if (free) { lostSends.push(sent); over(); } }, SAVE_TIMEOUT_MS); }
