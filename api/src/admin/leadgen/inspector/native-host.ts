@@ -1098,7 +1098,6 @@ ${page === "traffic-split" ? `    // An auction in two windows: with the tag of 
         return report;
       });
     }).then(function (report) {
-      legacyCheck(); // set back while this Save ran, and its answer lost: nothing else asks again
       // What it sends was changed in another window or is not confirmed: that sentence alone, in place of any other.
       var own = hostStatus && sends && sends.ownLines && report.failed.filter(function (failure) { return sends.ownLines.indexOf(failure.message) !== -1; })[0];
       if (own) sends.showElsewhere(hostStatus, own.message);
