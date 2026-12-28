@@ -171,7 +171,7 @@ export const launchCheckScript = String.raw`
       order.forEach(function (key) {
         var count = folds[key].lines.length;
         var fold = checkFold(key, '“' + folds[key].name + '”: ' + count + ' unchecked id' + (count === 1 ? '' : 's'), open);
-        folds[key].lines.forEach(function (line) { fold.rows.appendChild(checkRow(line)); });
+        folds[key].lines.slice(0, 100).forEach(function (line) { fold.rows.appendChild(checkRow(line)); });
         list.appendChild(fold.line);
       });
       if (!blocked) {
