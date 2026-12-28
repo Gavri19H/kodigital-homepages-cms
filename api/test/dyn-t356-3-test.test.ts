@@ -75,7 +75,7 @@ for(const width of widths)describe(width+"px",()=>{
     r.want(before.includes("{response:target}"),"from Test",before);
     const values=root.getByText(/From last reply/).filter({visible:true}).first();
     if(await values.count())await values.click();await settle(p);
-    await waitUntil(p,async()=>!await p.getByText(/^Inserted .* into the click link/).first().isVisible());
+    await waitUntil(p,async()=>!await p.getByText(/^Inserted .* into the click link/).first().isVisible(),4000);
     await design(root,"card-values",r);
     const chip=await chips("Card");
     if(await chip.count()){

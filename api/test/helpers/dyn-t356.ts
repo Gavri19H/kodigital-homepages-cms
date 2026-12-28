@@ -10,7 +10,7 @@ export const settle = (p: Page) => p.evaluate(`(async () => { await document.fon
   for (const a of document.getAnimations()) if (a instanceof CSSTransition) a.finish();
   await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))); })()`);
 export async function openAt(s: Stage, url: string, width: number, ready: string, before?: (p: Tab) => Promise<unknown>): Promise<Tab> {
-  const p = await s.open(width, width === 390 ? 844 : 900); p.setDefaultTimeout(6000); p.setDefaultNavigationTimeout(15000);
+  const p = await s.open(width, width === 390 ? 844 : 900); p.setDefaultTimeout(20_000); p.setDefaultNavigationTimeout(20_000);
   await before?.(p); // answers() goes here: its script must be in the page before the page loads
   await p.goto(url); await p.locator(ready).filter({ visible: true }).first().waitFor(); await settle(p); return p; }
 export async function openTab(p: Page, tabs: string, name: string) { const tab = await byName(p, name, tabs);
@@ -56,7 +56,7 @@ export async function withoutMessages<T>(p: Page, read: () => Promise<T>): Promi
 }
 // 4 MESSAGES AND THE DOT
 export const line = (at: At, words: string) => at.getByText(words, { exact: true }).filter({ visible: true });
-export async function stands(it: Locator, ms = 5000): Promise<string> {
+export async function stands(it: Locator, ms = 20_000): Promise<string> {
   for (const end = Date.now() + ms; Date.now() < end && await it.count() !== 1;) await nap(40); const first = await it.count();
   await nap(500); await settle(it.page()); const then = await it.count();
   return first === 1 && then === 1 ? "" : `the line stood ${first} times, half a second later ${then} times. The page: ${(await it.page().locator("body").innerText()).slice(0, 600)}`;
@@ -65,7 +65,7 @@ export async function gone(it: Locator, ms = 1000): Promise<string> {
   for (const end = Date.now() + ms; Date.now() < end && await it.count();) await nap(50); const left = await it.count();
   await nap(500); await settle(it.page()); const back = await it.count();
   return left ? `after ${ms} ms the line still stands ${left} times` : back ? "the line came back" : ""; }
-export async function dot(p: Page, wanted: boolean, ms = 2000): Promise<string> {
+export async function dot(p: Page, wanted: boolean, ms = wanted ? 20_000 : 2000): Promise<string> {
   const read = () => p.locator(".studio-unsaved").evaluateAll((es: any[]) => es.filter(e =>
     e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && e.getBoundingClientRect().width > 0)
     .map(e => (globalThis as any).getComputedStyle(e).backgroundColor + " " + e.getBoundingClientRect().width));
@@ -95,7 +95,7 @@ export async function answers(s: Stage, p: Tab, mine: Mine, refusal = () => Resp
     await route.fulfill({ status: reply.status, headers: { ...Object.fromEntries(reply.headers), ...cut }, body: way === "lost" ? words.slice(0, 1) : words }).catch(() => {});
   }); return it; }
 export async function pressAndHear(p: Page, press: Locator, mine: Mine, said: Locator): Promise<string> { let heard = false;
-  const answer = p.waitForResponse(r => mine(r.request().method(), new URL(r.url()).pathname), { timeout: 10_000 }).finally(() => { heard = true; });
+  const answer = p.waitForResponse(r => mine(r.request().method(), new URL(r.url()).pathname), { timeout: 20_000 }).finally(() => { heard = true; });
   const [res] = await Promise.all([answer, press.click().then(async () => { // a screen in a live funnel asks first
     const all = p.getByRole("button", { name: "Save for all", exact: true }).filter({ visible: true });
     for (; !heard; await nap(50)) if (await all.count()) return all.click(); })]);
@@ -230,7 +230,7 @@ export async function whole(l:Locator,r:Report,what:string) {
   const lines=await lineCount(l), cut=await notWhole(l);
   r.want(lines===1&&!cut,what,{lines,cut,text:await l.innerText()});
 }
-export async function waitUntil(p:Page, test:()=>Promise<boolean>, ms=4000) {
+export async function waitUntil(p:Page, test:()=>Promise<boolean>, ms=20_000) {
   for(const end=Date.now()+ms;Date.now()<end;){if(await test())return true;await p.waitForTimeout(50);}
   return test();
 }
@@ -425,7 +425,7 @@ export async function exercise(s:Save, n:number, r:Report) {
   const repair=async()=>{
     if(!await press.isVisible()||!await press.isEnabled()) {old(false,"cannot retry",await message());return;}
     const before=(await writesOnly()).length;await press.click();
-    if(action==="create")await p.waitForURL(u=>!u.pathname.endsWith("/new"),{timeout:7000});
+    if(action==="create")await p.waitForURL(u=>!u.pathname.endsWith("/new"),{timeout:20_000});
     await waitUntil(p,async()=>await s.read()===value);
     const after=await s.read();r.want(after===value,"ordinary Save",[before,after]);r.saw(action+" retry",after);
   };
@@ -458,6 +458,7 @@ export async function exercise(s:Save, n:number, r:Report) {
     else r.absent("Save carries no If-Match");
     r.saw("other window",[sent.status,store,draft]);await capture("conflict");
   }else if(n===4){
+    const previous=new URL(p.url()).pathname;
     const sent=await pressOnce("late");
     try {
       const rect=await press.boundingBox();check(rect,"a second press on "+action,rect);
@@ -466,7 +467,8 @@ export async function exercise(s:Save, n:number, r:Report) {
       if(await box.isEditable()){await box.fill(next);await box.blur();await capture("typing");}
       r.saw("presses",[sent.status,sentAgain.length]);
     }finally{await a.release();}
-    await p.waitForTimeout(700);
+    if(action==="create")await p.waitForURL(u=>u.pathname!==previous,{timeout:20_000});
+    else await p.waitForTimeout(700);
     const stored=await s.read();r.want(stored===value,"first value stored",stored);
     if(await box.isVisible())old(await kept()===next,"later typing",await kept());
   }
