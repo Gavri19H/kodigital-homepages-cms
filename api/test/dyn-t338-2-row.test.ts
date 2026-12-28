@@ -12,6 +12,8 @@ const without = (c: Obj) => { const drop = (o: any): any => {
   const o = structuredClone(c); if (o.layout) delete o.layout.align; return drop(o) as Obj; };
 const from = (part: string, clean: Obj) => part === "trust" ? badge(clean) : clean;
 const jobs: Job[] = [];
+/** Parts that have room to move in a row on the start version, by width: "no room" there means the place lost its side, and is red. */
+const ROOM: Record<string, readonly number[]> = { highlight: [390, 1280], number: [390] };
 
 for (const [n, part, address] of CASES) {
   const inRow: Form = n === 5 ? "row, second" : "row";
@@ -57,9 +59,10 @@ for (const width of WIDTHS) for (const [n, part, address] of CASES) {
     const start = without(await r.component());
     const wanted = part === "trust" ? ["Left", "Centre"] : ["Left", "Centre", "Right"];
     say.is(wanted.every(c => choices.includes(c)) && (part !== "trust" || choices.length === 2), "the choices", wanted, choices);
+    const hasRoom = !!ROOM[part]?.includes(width);
     for (const choice of wanted.filter(c => choices.includes(c))) {
-      const right = (s: Stand) => { const at = stands(s); return at.includes(choice) || at[0] === "no room"; };
-      const judge = (where: string, s: Stand) => say.is(right(s), `${choice}: ${where} ${width}`, choice, `${stands(s).join(", ").replace("no room", "no room, it fills its place") || "elsewhere"}: ${show(s)}`);
+      const right = (s: Stand) => { const at = stands(s); return at.includes(choice) || !hasRoom && at[0] === "no room"; };
+      const judge = (where: string, s: Stand) => say.is(right(s), `${choice}: ${where} ${width}`, choice + (hasRoom ? ", with room to move as on the start version" : ""), `${stands(s).join(", ").replace("no room", "no room, it fills its place") || "elsewhere"}: ${show(s)}`);
       // Pressed once more a choice goes back, so one that already stands picked is not pressed again.
       if ((await r.picked()).join() !== choice) await r.pick(choice);
       const canvas = await r.drawnAs(width, right);
