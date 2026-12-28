@@ -130,11 +130,20 @@ for (const width of [390, 1280]) describe(width + "px, Themes", () => {
       await p.route(u => u.pathname.endsWith(slow), async r => { await gate; await r.fallback(); });
       const reading = p.waitForRequest(r => r.method() === "GET" && new URL(r.url()).pathname.endsWith(slow));
       await list(p, "Display size").selectOption({ label: "Large" }); await reading;
-      await pickInThemes(p, "West"); await press(p, "Leave").click({ noWaitAfter: true }); await p.waitForFunction("document.body.inert");
+      // Playwright answers no question about a page whose next document is on its way, so the old document tells by itself.
+      let left!: (reading: boolean) => void, over!: (asked: boolean) => void;
+      const leaving = new Promise<boolean>(done => { left = done; }), ended = new Promise<boolean>(done => { over = done; });
+      await p.exposeFunction("t325Left", (reading: boolean) => left(reading)); await p.exposeFunction("t325Over", (asked: boolean) => over(asked));
+      await p.evaluate(`(() => { let gone = false; const watch = setInterval(() => {
+        if (!gone) { if (document.body.inert) { gone = true; window.t325Left(!!window.__lgThemeTurn); } return; }
+        const ask = document.querySelector("[data-theme-copy-continue]"); if (window.__lgThemeTurn && !ask) return;
+        clearInterval(watch); window.t325Over(!!ask && ask.getClientRects().length > 0 && getComputedStyle(ask).visibility !== "hidden");
+      }, 20); })()`);
+      const told = (what: string, it: Promise<boolean>) => Promise.race([it, nap(6000).then(() => { throw new Error(what + ": not within 6 seconds"); })]);
+      await pickInThemes(p, "West"); await press(p, "Leave").click({ noWaitAfter: true }); add("SET-UP: the read is under way", await told("the page is left", leaving));
       if (!preset) await w.s.send("PUT", path, { theme_json: { typography: { display_size: "xl" } } });
       const before = stored(w.s, f.east).theme_json;
-      answer(); await p.waitForFunction("!window.__lgThemeTurn || document.querySelector('[data-theme-copy-continue]')");
-      add("no copy question", !await p.locator("[data-theme-copy-continue]").isVisible());
+      answer(); add("no copy question", !await told("the read is over", ended));
       add("nothing sent", !a.asked.some(x => x.path.endsWith(path)) || a.asked);
       add("East keeps its theme", stored(w.s, f.east).theme_json === before);
       load(); await themesPicker(p).filter({ hasText: "West" }).waitFor();

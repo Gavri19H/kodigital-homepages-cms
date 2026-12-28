@@ -54,7 +54,13 @@ export async function open(w: World, width: number, url: string, mine?: (m: stri
   const a = await answers(w.s, p, mine ?? ((m, path) => m !== "GET" && path.startsWith(API) && !/preview|\/plan\b|check|compare/.test(path)));
   await p.goto(url); await rest(p); return { p, a };
 }
-export const rest = async (p: Page) => { await p.waitForLoadState("load"); await p.waitForLoadState("networkidle", { timeout: 8000 }).catch(() => {}); await nap(300); await settle(p); };
+/** A stored save loads the page again by itself: when that starts in the middle of the look, the new page is looked at. */
+export const rest = async (p: Page) => { for (let n = 0; ; n++) { await p.waitForLoadState("load"); await p.waitForLoadState("networkidle", { timeout: 8000 }).catch(() => {}); await nap(300);
+  try { return await settle(p); } catch (e) { if (n === 2 || !/Execution context was destroyed/.test(String(e))) throw e; } } };
+/** A form that opens slides the page to itself. Nobody presses on a sliding page: a press then lands on the button that slid under it. Over when the form stands in ten frames running. */
+export const stands = (p: Page, css: string) => p.evaluate(`new Promise((done, fail) => { const from = performance.now(); let at = NaN, same = 0; const look = () => {
+  const now = document.querySelector(${N(css)}).getBoundingClientRect().top; same = now === at ? same + 1 : 0; at = now;
+  if (same === 10) done(); else if (performance.now() - from > 6000) fail(new Error("the page still slides")); else requestAnimationFrame(look); }; look(); })`);
 export const wire = (a: { asked: Asked[] }, from = 0) => a.asked.slice(from).map(x => ({ path: x.path.slice(API.length), status: x.status, tag: x.match, body: x.body.slice(0, 160) }));
 
 /** Whether the page loads again after a press: the mark stands on the window, a fresh page has none. Both widths wait equally long. */
