@@ -23588,8 +23588,7 @@ ${inspector ? `        saveRunning = false;
         saveRunning = false;
         if (res && res.resumeSave) saveBtn.click();
       });
-      saveRunning = saveBtn.disabled = true;
-      focusSaveAgain()` : ""};
+      saveRunning = saveBtn.disabled = true` : ""};
     });
   }
   var archiveBtn = document.getElementById('lg-section-archive');
