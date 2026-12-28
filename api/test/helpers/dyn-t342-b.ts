@@ -3,7 +3,8 @@ process.env.DESIGN_PICS ??= process.env.HAND_PICTURES;
 import type { Page } from "playwright";
 import { openWorld, settle, tab, type Width, type World } from "./dyn-t244-offer";
 import { FOLDS, ask, choose, fold, forecastAddress, picked, showPayment } from "./dyn-t283-payment";
-import { N, pressSave, redLines, tellAll, within } from "./dyn-t275-number";
+import { N, nap, pressSave, redLines, tellAll, within } from "./dyn-t275-number";
+import { openWorld as openNew, save as saveNew, type World as NewWorld } from "./dyn-t258-new-offer";
 
 export type Any = any; // what the page gives back about itself
 export type Say = (step: string, wanted: string, saw: unknown, ok: boolean, why?: string) => boolean;
@@ -34,22 +35,31 @@ export const statusOf = (page: Page, nth: number) => row(page, nth).getByText(/^
 export const dates = async (page: Page) => ((await page.locator("body").innerText()).match(/20\d\d-\d\d-\d\d|\b\d{1,2} [A-Z][a-z]{2,8} 20\d\d\b/g) ?? []).length;
 /** Which of the words stand more or less than once on the page. */
 export const times = (page: Page, all: readonly string[]) => ask<[string, number][]>(page, `return ${N(all)}.map(t=>[t,says.filter(s=>s.t===t).length]);`);
+/** Decision 28: where the line of a cell starts: at the arrow of its fold, else at its first word in sight. Closed words count nowhere. */
+const START = `const arrowAt=e=>{const s=[...e.querySelectorAll('summary')].filter(drawn)[0];if(!s)return null;const c=getComputedStyle(s),b=getComputedStyle(s,'::before'),v=[...s.querySelectorAll('svg')].filter(drawn)[0];if(v)return v.getBoundingClientRect().left;if(b.content==='none'&&(c.display!=='list-item'||c.listStyleType==='none'))return null;return s.getBoundingClientRect().left+parseFloat(c.borderLeftWidth)+parseFloat(c.paddingLeft)};
+  const wordsAt=e=>{const w=document.createTreeWalker(e,4),L=[];let n;while(n=w.nextNode())if(n.data.trim()&&drawn(n.parentElement)){const g=document.createRange();g.selectNodeContents(n);for(const r of g.getClientRects())if(r.width>0)L.push(r.left)}return L.length?Math.min(...L):null},startOf=e=>arrowAt(e)??wordsAt(e)??-1;`;
 /** The table of the ID check. DESIGN.md, The one table: heads 9.5 / 700 faint capitals without ground, cells 11.5 / 400, white rows, one left edge. */
-export const idTable = (page: Page) => ask<Any>(page, `${LINES} const t=[...root.querySelectorAll('table')].filter(drawn).find(t=>/Plan or price list/i.test(text(t))); if(!t) return null;
+export const idTable = (page: Page) => ask<Any>(page, `${LINES} ${START} const t=[...root.querySelectorAll('table')].filter(drawn).find(t=>/Plan or price list/i.test(text(t))); if(!t) return null;
   const css=e=>getComputedStyle(e), clear=c=>/, 0\\)$|^transparent$/.test(c), ground=e=>{for(let x=e;x&&x!==t.parentElement;x=x.parentElement) if(!clear(css(x).backgroundColor)) return css(x).backgroundColor; return 'white'};
-  const left=e=>{const r=document.createRange();r.selectNodeContents(e);return Math.round(r.getBoundingClientRect().left)};
+  const left=e=>Math.round(startOf(e));
   const white=c=>c==='white'||c==='rgb(255, 255, 255)', heads=[...t.querySelectorAll('th')].filter(drawn), rows=[...t.querySelectorAll('tbody tr')].filter(r=>drawn(r)&&r.querySelector('td')&&!(r.querySelector('button')&&r.querySelectorAll('td').length<2));
   return {heads:heads.map(e=>({t:text(e),size:css(e).fontSize,weight:css(e).fontWeight,colour:css(e).color,white:white(ground(e)),left:left(e)})),
     rows:rows.map(r=>({white:white(ground(r.querySelector('td'))),cells:[...r.querySelectorAll('td')].filter(drawn).map(e=>({t:text(e),size:css(e).fontSize,lines:lines(e),left:left(e),cut:[e,...e.querySelectorAll('*')].some(x=>drawn(x)&&x.clientWidth>0&&x.scrollWidth>x.clientWidth+1),title:[e,...e.querySelectorAll('[title]')].map(x=>x.title).join(' '),piece:!!e.querySelector('button,summary,[tabindex="0"]')}))})), wide:rect(t).right<=innerWidth+1};`);
 /** Decision 20. Per row (the heads first) and column: where its words start and end in sight; `cut`: something hides a part of them, `dots`: with '…'; `hidden`: a word that says the result and isn't wholly in sight. */
-export const tableWords = (page: Page) => ask<{ t: string; lines: number; from: number; to: number; cut: boolean; dots: boolean; result: string; hidden: string }[][]>(page, `${LINES} const T=[...root.querySelectorAll('table')].filter(drawn).find(t=>/Plan or price list/i.test(text(t))); if(!T) return [];
+export const tableWords = (page: Page) => ask<{ t: string; lines: number; from: number; to: number; cut: boolean; dots: boolean; result: string; hidden: string }[][]>(page, `${LINES} ${START} const T=[...root.querySelectorAll('table')].filter(drawn).find(t=>/Plan or price list/i.test(text(t))); if(!T) return [];
   const r1=n=>Math.round(n*10)/10, css=e=>getComputedStyle(e), nodes=e=>{const w=document.createTreeWalker(e,4),a=[];let n;while(n=w.nextNode()) if(n.data.trim()&&drawn(n.parentElement)) a.push(n);return a};
   const clip=e=>{let l=0,r=innerWidth,cutter=null;for(let x=e;x&&x!==document.documentElement;x=x.parentElement) if(css(x).overflowX!=='visible'){const b=x.getBoundingClientRect(),c=css(x),R=b.right-parseFloat(c.borderRightWidth),L=b.left+parseFloat(c.borderLeftWidth);if(L>l)l=L;if(R<r){r=R;cutter=x}}return{l,r,cutter}};
   const cell=e=>{let from=1e6,to=-1e6,cut=false,dots=true,result='',hidden='';for(const n of nodes(e)){const g=document.createRange();g.selectNodeContents(n);const b=g.getBoundingClientRect(),c=clip(n.parentElement),over=b.right>c.r+1||b.left<c.l-1,soft=!!c.cutter&&css(c.cutter).textOverflow==='ellipsis'&&css(c.cutter).whiteSpace!=='normal';
       if(over){cut=true;if(!soft||b.left<c.l-1)dots=false} from=Math.min(from,Math.max(b.left,c.l));to=Math.max(to,Math.min(b.right,c.r));
       const m=/not found|not checked|\\bfound\\b/i.exec(n.data);if(m&&!result){result=m[0];g.setStart(n,m.index);g.setEnd(n,m.index+m[0].length);const w=g.getBoundingClientRect(),room=over?parseFloat(css(n.parentElement).fontSize):0;if(w.width<1||w.right>c.r-room+0.5||w.left<c.l-0.5)hidden=m[0]}}
-    return{t:text(e),lines:lines(e),from:r1(from),to:r1(to),cut,dots:!cut||dots,result,hidden}};
+    const a=arrowAt(e);if(a!==null)from=Math.min(from,a); return{t:text(e),lines:lines(e),from:r1(from),to:r1(to),cut,dots:!cut||dots,result,hidden}};
   return [[...T.querySelectorAll('th')].filter(drawn),...[...T.querySelectorAll('tbody tr')].filter(r=>drawn(r)&&r.querySelectorAll('td').length>1).map(r=>[...r.querySelectorAll('td')].filter(drawn))].map(r=>r.map(cell));`);
+/** Decision 28 for the design cases: every line under its head, the gaps between what is in sight. */
+export async function tableEdges(page: Page): Promise<string[]> {
+  const [heads = [], ...rows] = await tableWords(page), out: string[] = heads.length > 1 && rows.length ? [] : ["no table with results"];
+  for (const r of [heads, ...rows]) for (const [i, c] of r.entries()) { if (Math.abs(c.from - heads[i]!.from) > 1) out.push(`${heads[i]!.t}: head at ${heads[i]!.from}, line at ${c.from}`); if (i && c.from - r[i - 1]!.to < 3) out.push(`gap before ${heads[i]!.t} is ${c.from - r[i - 1]!.to}px`); }
+  return out;
+}
 /** The table as decision 20 wants it, for one answer or five. The whole words of what is cut are in idTable's title. */
 export async function tableFits(page: Page, say: Say, results: number) {
   const [heads = [], ...rows] = await tableWords(page), t = await idTable(page), all = [heads, ...rows];
@@ -76,6 +86,17 @@ export const pick = (page: Page, word: "On" | "Off" | "Offer forecast") => choos
 /** Said, never red: what the decisions of the batch call older. */
 export const old = (screen: string, name: string, step: string, saw: unknown, why: string) => void process.stdout.write(`T342 | ${screen} | ${name} | ${step} | saw ${(N(saw) ?? "nothing").slice(0, 400)} | OLD: ${why}\n`);
 /** Item 7: the names, lines, button and table on how many lines each, and what stands past the edge. */
+/** The page New product offer with a name and one plan; what the browser writes is counted. */
+export const inNew = (screen: string, name: string, width: Width, run: (w: NewWorld, say: Say) => Promise<void>) => async () => {
+  const w = await openNew(width), bad: string[] = [], say = sayer(screen, `${name} ${width}`, bad);
+  try { await run(w, say); } catch (error) { say("the case runs to its end", "no error", String(error).slice(0, 400), false); } finally { await w.close(); }
+  tellAll(bad);
+};
+export { nap, saveNew };
+/** Where the keyboard is, in the words of that place. */
+export const keyboardAt = (page: Page) => page.evaluate(`(() => { const a = document.activeElement, one = t => (t || "").replace(/\\s+/g, " ").trim(); return { words: one(a.innerText || a.getAttribute("aria-label") || a.closest("label")?.innerText || a.value || a.tagName).slice(0, 60), seen: a !== document.body && a.checkVisibility() }; })()`) as Promise<{ words: string; seen: boolean }>;
+/** Decision 23: the choice Off / On itself, as a list with these words and no others, or one of its words. */
+export const atChoice = (at: { words: string; seen: boolean }) => at.seen && (/^(Off|On)$/i.test(at.words) || [...at.words.replace(/^Offer forecast /, "").split(" ")].sort().join(" ") === "Off On");
 export const oneLine = (page: Page) => ask<Any>(page, `${LINES} const past=says.filter(s=>{const b=rect(s.e);return b.width>0&&(b.right>innerWidth+1||b.left<-1)}).map(s=>s.t).slice(0,5); if(document.documentElement.scrollWidth>innerWidth+1) past.push('the page scrolls sideways');
   const names=[...root.querySelectorAll('[data-l8-key]')].filter(drawn).map(r=>says.find(s=>r.contains(s.e))).filter(Boolean), b=[...root.querySelectorAll('button')].filter(drawn).find(e=>/^Check (every ID\\b|IDs$)/.test(text(e))), t=[...root.querySelectorAll('table')].filter(drawn).find(t=>/Plan or price list/i.test(text(t)));
   return {names:names.map(s=>[s.t,lines(s.e)]),button:b?[text(b),lines(b)]:null,table:t?[...t.querySelectorAll('th,td')].filter(drawn).map(e=>[text(e),lines(e)]):[],past};`);
@@ -83,10 +104,10 @@ export const oneLine = (page: Page) => ask<Any>(page, `${LINES} const past=says.
 const CUTS = `const T=[...root.querySelectorAll('table')].filter(drawn).find(t=>/Plan or price list/i.test(text(t))),PRESS='summary,button,[aria-expanded],[tabindex="0"]',one=t=>t.replace(/\\s+/g,' ').trim();
   const bits=e=>{const w=document.createTreeWalker(e,4),L=[];let n;while(n=w.nextNode())if(one(n.data)&&drawn(n.parentElement)&&!n.parentElement.closest('script,style'))L.push(n);return L};
   const spot=n=>{const g=document.createRange();g.selectNodeContents(n);const b=g.getBoundingClientRect();let l=0,r=innerWidth,t=-1e6,m=1e6;for(let x=n.parentElement;x&&x!==document.documentElement;x=x.parentElement){const c=css(x),k=x.getBoundingClientRect();if(c.overflowX!=='visible'){l=Math.max(l,k.left);r=Math.min(r,k.right)}if(c.overflowY!=='visible'&&x.scrollHeight<=x.clientHeight+1){t=Math.max(t,k.top);m=Math.min(m,k.bottom)}}return{b,l,r,cut:b.width>1&&(b.right>r+1||b.left<l-1||b.bottom>m+2||b.top<t-2)}};`;
-export const cutWords = (page: Page) => ask<{ cuts: { row: number; words: string; x: number; y: number; press: boolean }[]; free: string[] }>(page, `${CUTS} if(!T) return {cuts:[],free:[]};
+export const cutWords = (page: Page) => ask<{ cuts: { row: number; words: string; x: number; y: number; own: boolean; press: boolean }[]; free: string[] }>(page, `${CUTS} if(!T) return {cuts:[],free:[]};
   const R=[...T.querySelectorAll('tr')].filter(r=>drawn(r)&&r.querySelector('td')),cuts=[],free=[]; document.querySelectorAll('[data-t342-cut]').forEach(e=>e.removeAttribute('data-t342-cut'));
   for(const [i,r] of R.entries()){const L=bits(r).map(n=>({n,s:spot(n)})).filter(x=>x.s.cut); if(!L.length){if([...r.querySelectorAll(PRESS)].some(drawn))free.push(text(r).slice(0,60));continue}
-    for(const {n,s} of L){const e=n.parentElement.closest(PRESS),p=e&&r.contains(e)?e:null; if(p)p.setAttribute('data-t342-cut',cuts.length); cuts.push({row:i,words:one(n.data),x:(Math.max(s.b.left,s.l)+Math.min(s.b.right,s.r))/2,y:(s.b.top+s.b.bottom)/2,press:!!p})}}
+    for(const {n,s} of L){const e=n.parentElement.closest(PRESS),own=e&&r.contains(e)?e:null,p=own||[...r.querySelectorAll(PRESS)].find(drawn),k=p&&p.getBoundingClientRect(); if(p)p.setAttribute('data-t342-cut',i); cuts.push({row:i,words:one(n.data),x:own||!k?(Math.max(s.b.left,s.l)+Math.min(s.b.right,s.r))/2:k.left+Math.min(k.width/2,40),y:own||!k?(s.b.top+s.b.bottom)/2:k.top+Math.min(k.height/2,9),own:!!own,press:!!p})}}
   return {cuts,free};`);
 /** Whether these words stand somewhere whole, and how: inside the table's width, the block they stand in how wide of it. */
 export const wholeWords = (page: Page, words: string) => ask<{ whole: boolean; inside: boolean; part: number; page: boolean }>(page, `${CUTS} const k=T&&T.getBoundingClientRect(),n=bits(root).find(n=>one(n.data).includes(${JSON.stringify(words)})&&!spot(n).cut); const page=document.documentElement.scrollWidth<=innerWidth+1; if(!n||!k) return {whole:false,inside:false,part:0,page};
@@ -97,12 +118,14 @@ export async function opensWhole(page: Page, say: Say, atLeast: number) {
   const { cuts, free } = await cutWords(page); say("results with nothing cut", "nothing to open", free, !free.length); say("results with cut words", `${atLeast} or more`, cuts.map(c => c.words), cuts.length >= atLeast);
   const cdp = await page.context().newCDPSession(page);
   try {
-    for (const [i, c] of cuts.entries()) for (const way of ["click", "tap", "Enter", "Space"]) {
-      const at = async () => (await cutWords(page)).cuts.find(x => x.row === c.row && x.words === c.words) ?? c, label = `${way} on ‘${c.words.slice(0, 24)}’`, now = await at(), before = await wholeWords(page, c.words);
-      const press = async (x: number, y: number) => { if (way === "click") await page.mouse.click(x, y); else if (way === "tap") await cdp.send("Input.synthesizeTapGesture", { x, y, tapCount: 1, gestureSourceType: "touch" }); else await page.keyboard.press(way); await nap(250); };
-      if (way === "Enter" || way === "Space") { const on = page.locator(`[data-t342-cut="${i}"]`), there = !!await on.count() && await on.first().evaluate((e: Any) => { e.focus(); return document.activeElement === e && e.tabIndex >= 0; }); if (!there) { say(label, "the keyboard can stand on it", there, false); continue; } }
-      await press(now.x, now.y); const open = await wholeWords(page, c.words); say(label, "closed before, then the whole words over the width of the table", { before: before.whole, ...open }, !before.whole && open.whole && open.inside && open.page && open.part >= 0.8);
-      if (open.whole) { await press(now.x, now.y); const shut = await wholeWords(page, c.words); say(`${label}, once more`, "closed", shut.whole ? "still open" : "closed", !shut.whole); if (shut.whole) return; }
+    for (const nth of [...new Set(cuts.map(c => c.row))]) for (const way of ["click", "tap", "Enter", "Space"]) { // a result opens as one: all its cut words at once
+      const mine = (await cutWords(page)).cuts.filter(c => c.row === nth), now = mine.find(c => c.own) ?? mine[0], label = `${way} on result ${nth + 1}`; if (!now?.press) { say(label, "something to press in a result with cut words", mine.map(c => c.words), false); break; }
+      const press = async () => { if (way === "click") await page.mouse.click(now.x, now.y); else if (way === "tap") await cdp.send("Input.synthesizeTapGesture", { x: now.x, y: now.y, tapCount: 1, gestureSourceType: "touch" }); else await page.keyboard.press(way); await nap(250); };
+      const look = async () => { const all: Any[] = []; for (const c of mine) all.push({ words: c.words.slice(0, 40), ...await wholeWords(page, c.words) }); return all; }, before = await look();
+      if (way === "Enter" || way === "Space") { const on = page.locator(`[data-t342-cut="${nth}"]`).first(), there = !!await on.count() && await on.evaluate((e: Any) => { e.focus(); return e.ownerDocument.activeElement === e && e.tabIndex >= 0; }); if (!there) { say(label, "the keyboard can stand on it", there, false); continue; } }
+      await press(); const open = await look(), wrong = [...before.filter(x => x.whole).map(x => [x.words, "whole before the press"]), ...open.filter(x => !(x.whole && x.inside && x.page && x.part >= 0.8)).map(x => ["opened", x])];
+      say(label, "closed before, then all its cut words whole over the width of the table", wrong.length ? wrong : mine.map(c => c.words.slice(0, 40)), !wrong.length);
+      if (open.some(x => x.whole)) { await press(); const still = (await look()).filter(x => x.whole).map(x => x.words); say(`${label}, once more`, "closed", still.length ? still : "closed", !still.length); if (still.length) return; }
     }
   } finally { await cdp.detach().catch(() => {}); }
 }

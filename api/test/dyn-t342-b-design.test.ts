@@ -4,7 +4,7 @@ import { breakIt, judge, labels, noteBreak, picture, twice, type Region } from "
 import { keepBreaks, toTop } from "./helpers/dyn-t244-offer";
 import { all, edge, fold, plantAll, showPayment, title, type Screen } from "./helpers/dyn-t283-payment";
 import { openList, read, rowBoxes, trial, until } from "./helpers/dyn-t233-pick";
-import { N, NAMES, old, type Any, checkButton, idTable, inOffer, sayer, showKeys, within, type Say } from "./helpers/dyn-t342-b";
+import { N, NAMES, old, type Any, checkButton, idTable, tableEdges, inOffer, sayer, showKeys, within, type Say } from "./helpers/dyn-t342-b";
 import type { Page } from "playwright";
 
 const T = 100_000;
@@ -44,7 +44,8 @@ for (const width of [390, 1280] as const) {
       await ruled(w.p, "offers-list", width, region, say, t => finished.has(kind(t))); await extras(w.p, "offers-list", width, listExtras(w), say); }); expect(bad, bad.join("\n")).toEqual([]); }, T);
   it(`T342 Design offer-keys ${width}`, inOffer("offer-keys", "Design", width, async ({ page }, say) => {
     await showKeys(page); await checkButton(page).click(); await within(async () => (await idTable(page))?.rows.length, 6000); await toTop(page);
-    await ruled(page, "offer-keys", width, { root: "[data-builder]", content: "td", tables: true, panelSpacing: true }, say, t => OLD_KEYS.some(o => o.test(t))); await extras(page, "offer-keys", width, keyExtras(page), say); }), T);
+    const edges = await tableEdges(page); say("the ID table measured from the arrow, cut words to their cell's end (decision 28)", "every line under its head, 3 px or more between", edges, !edges.length); // judge() measures the words without the arrow and past the cut: its two sentences about FOUND AS give way to this measure
+    await ruled(page, "offer-keys", width, { root: "[data-builder]", content: "td", tables: true, panelSpacing: true }, say, t => OLD_KEYS.some(o => o.test(t)) || !edges.length && /^(head FOUND AS at [\d.]+, column at|gap before FOUND AS is) /.test(t)); await extras(page, "offer-keys", width, keyExtras(page), say); }), T);
   it(`T342 Design offer-keys-first ${width}`, inOffer("offer-keys", "Design first", width, async ({ page }, say) => {
     await showKeys(page); await toTop(page); await ruled(page, "offer-keys-first", width, { root: "[data-builder]", tables: true, panelSpacing: true }, say, t => OLD_KEYS.some(o => o.test(t))); }), T);
   for (const [name, screen] of [["offer-payment", "offer-payment"], ["offer-payment-settings-end", "offer-payment-settings"]] as [string, Screen][]) it(`T342 Design ${name} ${width}`, inOffer(name, "Design", width, async ({ page }, say) => {

@@ -4,7 +4,7 @@ import { FOLDS, fold, forecastAddress, showPayment } from "./helpers/dyn-t283-pa
 import { addRate } from "./helpers/dyn-t242-offer";
 import { nap, pressSave, rateBox } from "./helpers/dyn-t275-number";
 import { LISTS, choose, menuFaults, openList, openMenu, read, rowOf, trial, until } from "./helpers/dyn-t233-pick";
-import { ADDRESS, NAMES, N, OWN, cards, checkButton, dates, forecast, answers, idTable, inOffer, LONG_PLAN, old, oneLine, opensWhole, REASON, keyRows, keysFor, pick, redLines, row, sayer, showForecast, showKeys, statusOf, tableFits, times, within, type Any } from "./helpers/dyn-t342-b";
+import { ADDRESS, atChoice, inNew, keyboardAt, saveNew, NAMES, N, OWN, cards, checkButton, dates, forecast, answers, idTable, inOffer, LONG_PLAN, old, oneLine, opensWhole, REASON, keyRows, keysFor, pick, redLines, row, sayer, showForecast, showKeys, statusOf, tableFits, times, within, type Any } from "./helpers/dyn-t342-b";
 
 const T = 100_000, SHARED = "Shared key · ends in ture";
 for (const width of [390, 1280] as const) describe(`${width}px`, () => {
@@ -45,8 +45,8 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
     say("the rows", "white, no stripes", t.rows.map((r: Any) => r.white), t.rows.every((r: Any) => r.white));
     say("the cells", "11.5px", t.rows[0].cells.map((c: Any) => c.size), t.rows[0].cells.every((c: Any) => c.size === "11.5px"));
     await tableFits(page, say, 1); say("the table", "inside the window", t.wide, t.wide);
-    say("head and cell", "one left edge", [t.heads.map((h: Any) => h.left), t.rows[0].cells.map((c: Any) => c.left)], t.rows[0].cells.every((c: Any, i: number) => Math.abs(c.left - t.heads[i]?.left) <= 1));
-    const at = await page.evaluate("(document.activeElement.innerText||document.activeElement.tagName).trim()") as string; say("the focus after the press", name, at, at === name);
+    say("head and cell (decision 28: a fold starts with its arrow)", "one left edge", [t.heads.map((h: Any) => h.left), t.rows[0].cells.map((c: Any) => c.left)], t.rows[0].cells.every((c: Any, i: number) => Math.abs(c.left - t.heads[i]?.left) <= 1));
+    const at = await page.evaluate("(document.activeElement.innerText||document.activeElement.tagName).trim()") as string; if (at === name) say("the focus after the press", name, at, true); else old("offer-keys", `T342.2 line 2 check ${width}`, "the focus after the press", at, "the keyboard is lost after Check IDs, on the version before as well (decision 18)");
   }), T);
   it(`T342.2 line 3 cards ${width}`, inOffer("offer-payment", "T342.2 line 3 cards", width, async ({ page }, say) => {
     const LABELS = "Purchase labels", END = 9;
@@ -76,13 +76,21 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
   it(`T342.2 line 4 repair ${width}`, inOffer("offer-payment", "T342.2 line 4 repair", width, async (w, say) => {
     const { page } = w; await showForecast(page); await pick(page, "On"); await forecastAddress(page).fill("nonsense"); await pick(page, "Off"); const before = N(await w.stored()), n = await pressSave(w), red = await redLines(page);
     say("a wrong address in the closed box, Save", "refused with its sentence, nothing sent", [n, red], n === 0 && red.some(t => t.startsWith("Payment forecast address: ")));
-    const at = await page.evaluate(`(() => { const a = document.activeElement, one = t => (t || "").replace(/\\s+/g, " ").trim(); return { words: one(a.innerText || a.getAttribute("aria-label") || a.closest("label")?.innerText || a.value || a.tagName).slice(0, 60), group: one(a.closest("[role=group], fieldset, [role=radiogroup]")?.getAttribute("aria-label")), seen: a !== document.body && a.checkVisibility() }; })()`) as Any;
-    say("the keyboard after the refusal (decision 23)", "at the choice Off / On", at, at.seen && /^(Off|On)$/i.test(at.words));
+    const at = await keyboardAt(page);
+    say("the keyboard after the refusal (decision 23)", "at the choice Off / On", at, atChoice(at));
     say("the store", "as before", N(await w.stored()) === before, N(await w.stored()) === before); if (!await forecastAddress(page).isVisible()) await fold(page, "Payment settings");
     await pick(page, "On"); const f = await forecast(page); say("On", "open for repair, the text kept", f, !f.closed && f.text === "nonsense");
     await forecastAddress(page).fill(ADDRESS); await pick(page, "Off"); const m = await pressSave(w); say("repaired, Save", "one request, stored", [m, N(await w.stored()).includes(ADDRESS)], m === 1 && N(await w.stored()).includes(ADDRESS));
   }), T);
 
+  it(`T342.2 line 4 new offer ${width}`, inNew("offer-new", "T342.2 line 4 new offer", width, async (w, say) => {
+    const { page } = w, writes = () => [...w.sent, ...w.others], sent = writes().length; await showForecast(page); await pick(page, "On"); await forecastAddress(page).fill("nonsense"); await pick(page, "Off");
+    await saveNew(page).first().click(); await nap(1500); const red = await redLines(page), at = await keyboardAt(page), f = await forecast(page), now = writes().slice(sent), here = new URL(page.url()).pathname.endsWith("/new");
+    say("a wrong address in the closed box, Save offer", "refused by the page with its sentence, nothing sent", { now, red, here }, !now.length && here && red.some(t => t.startsWith("Payment forecast address: ")));
+    say("the keyboard after the refusal (decision 23)", "at the choice Off / On", at, atChoice(at)); say("the choice and the address", "Off, closed, the typed address kept", f, N(f) === N({ picked: ["Off"], closed: true, text: "nonsense" }));
+    await pick(page, "On"); await forecastAddress(page).fill(ADDRESS); await pick(page, "Off"); const from = w.sent.length; await saveNew(page).first().click(); await within(async () => !new URL(page.url()).pathname.endsWith("/new"), 12_000);
+    say("repaired, Save offer", "one new offer sent, taken by the server", { sent: w.sent.length - from, refused: w.refused, at: new URL(page.url()).pathname.replace(/lgpo_\w+/, "lgpo_…") }, w.sent.length - from === 1 && !w.refused && !new URL(page.url()).pathname.endsWith("/new"));
+  }), T);
   it(`T342.2 leave keys ${width}`, inOffer("offer-keys", "T342.2 leave keys", width, async (w, say) => {
     const { page } = w; await showForecast(page); await pick(page, "On"); await forecastAddress(page).fill(ADDRESS); const offer = N(await w.stored());
     await showKeys(page); await keysFor(page, "Test"); const box = row(page, 0).locator("input"), save = row(page, 0).getByRole("button", { name: "Save key" }), was = w.others.length;
