@@ -18,7 +18,7 @@ const trial = (w: Boxes, key: string, width: W, f: (p: Ed, one: Own, bad: (t: st
 const does = (v: Visit, far: Visit) => far.before <= .02 && far.seen >= .98 ? "On scroll" : v.soon >= .98 ? "With screen" : v.seen >= .98 ? "later" : "never seen";
 const OLD = { "motion.in.start": "after_prev", "motion.in.delay_ms": 700 };
 /** Another setting of the part, for a Save that has nothing to do with Starts. */
-const OTHER = { car: ["part-car/animation/when-the-answer-is-wrong", "None"], contact: ["part-contact/animation/when-the-answer-is-wrong", "None"] } as const;
+const OTHER = { car: ["part-car/animation/when-the-answer-is-wrong", "None"], contact: ["part-contact/animation/when-the-answer-is-wrong", "Shake"] } as const;
 
 for (const part of ["car", "contact"] as const) describe(part === "car" ? "Car" : "Contact", () => {
   const of = CASES.find(c => c.key === part)!, make = (what: string, width: W, rows: Case["rows"] = []): Case => ({ ...of, key: `${part}-${what}-${width}`, act: "none", rows, set: part === "car" ? undefined : of.set }); // the fixture's own Car
