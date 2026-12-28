@@ -70,7 +70,7 @@ const displayDetails: DynOptionGroupDef = {
 
 const isTabletColumns = (value: unknown): value is number => Number.isInteger(value) && Number(value) >= 1 && Number(value) <= 4;
 
-// Tiles per row from 768 to 1023 px. Only a Grid that holds the key gets the attribute and the rule: every other page stays as it is.
+// Tiles per row from 481 to 1023 px. Only a Grid that holds the key gets the attribute and the rule: every other page stays as it is.
 const tabletColumns: DynOptionGroupDef = {
   lane: "r6-p07", key: "tablet_columns", forTypes: ["GridContainer"], packs: [],
   validate: value => isTabletColumns(value) ? []
@@ -83,7 +83,7 @@ const tabletColumns: DynOptionGroupDef = {
     if (!html || !isTabletColumns(value)) return html;
     // The Tile sizes choice is part of the selector, so two Grids on one page never take each other's rule.
     const auto = isRecord(node.props) && node.props.sizing === "auto";
-    return `<style>@media(min-width:768px) and (max-width:1023px){` +
+    return `<style>@media(min-width:481px) and (max-width:1023px){` +
       `.lg-grid-container[data-lg-tablet-cols="${value}"][data-sizing="${auto ? "auto" : "equal"}"]` +
       `{grid-template-columns:repeat(${value},${auto ? "auto" : "minmax(0,1fr)"})!important}}</style>` + html;
   },
