@@ -762,11 +762,12 @@ const leadOfferPrice = String.raw`${REFUSED_BOX}${PRICE_BOX}
     Object.keys(body).forEach(function (key) { (unsure[key] = unsure[key] || []).push(body[key]); });
   };
   // A setting that may be stored was set back since: the server may hold what this page no longer shows. The page form
-  // brings what is shown (below, formUnsure). Not the Status while an Archive has no answer: only the operator makes the
-  // offer active again.
+  // brings what is shown (below, formUnsure). Not the Status when all that is open of it is an Archive without an answer:
+  // only the operator makes the offer active again.
   var underway = []; // on their way now: no change of the panel, and not set back either
   inspector.setBack = function () {
-    var form = document.getElementById('lg-editor-save'), archive = !!(form && form.lgArchiveOpen && form.lgArchiveOpen());
+    var form = document.getElementById('lg-editor-save'), archive = !!(form && form.lgArchiveOpen && form.lgArchiveOpen()) &&
+      (unsure.status || []).every(function (value) { return value === 'archived'; });
     var open = Object.keys(unsure).filter(function (key) { return !(archive && key === 'status') && underway.indexOf(key) === -1; });
     if (!open.length) return false;
     var changed = [];
@@ -983,7 +984,8 @@ function nativeAfterHostScript(page: NativePage): string {
     document.addEventListener(type, function () { window.setTimeout(legacyCheck, 0); }, true);
   });
   var canSave = inspector.canSave;
-  inspector.canSave = function () { return offersChanged() || legacyDirty || (canSave ? canSave() : false); };
+  // A setting typed back after a lost answer counts in the same turn, as every typed change of the panel does.
+  inspector.canSave = function () { return offersChanged() || legacyDirty || formUnsure() || (canSave ? canSave() : false); };
   // Typing is compared one turn later, so it is compared here first.
   if (formSelector === '#lg-editor-form') window.addEventListener('beforeunload', function (event) {
     legacyCheck();
@@ -1070,6 +1072,7 @@ ${page === "traffic-split" ? `    // An auction in two windows: with the tag of 
   inspector.hostSave = function () {
     var sends = window.lgPayloadBuilder;
     if (sends && sends.clearElsewhere) sends.clearElsewhere();
+    legacyCheck(); // typing is compared one turn later: a press right after it sends the form too
     return hostSave().then(function (report) {
       var sent = report.failed.length ? null : sendForm();
       if (!sent) return report;
