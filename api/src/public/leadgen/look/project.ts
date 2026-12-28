@@ -75,6 +75,11 @@ export function sameSize(name: MapRow, exact: MapRow): boolean {
     : number[0] === "text.size" && keys.some(key => key === "text.size" || key === "text.scale"));
 }
 
+/** The same rule for a Story, whose names are a widget's and whose number has no row of its own: the number counts only with the mark
+ *  its save stores (dynamic/story/model.ts), so an older number leaves the name picked. */
+export const STORY_TEXT_SIZE = { name: "part-story/style/text-size", entry: "part-story", path: "props.dyn.story_settings.text_size",
+  role: "picture", keys: ["", shape.phone.suffix, shape.desktop.suffix].map(suffix => "text.size" + suffix), mark: "props.text_size_drawn" };
+
 /** The looks that take the place of a width a level below draws (the page template's number): the choice drawn in the
  *  markup, and a width for the same screens, the key itself included. Empty for every other key. */
 export function replacedBy(key: LookKey): readonly LookKey[] {

@@ -101,6 +101,8 @@ export const storyEditorScript = `
         var storedValue = readPath(record, view.config.path);
         var labels = Object.keys(view.config.options);
         view.initial = storedValue === undefined ? 0 : labels.findIndex(function (label) { return view.config.options[label] === storedValue; });
+        // A typed number is the text size: no name is picked (look/project.ts STORY_TEXT_SIZE).
+        if (view.config.path === 'props.dyn.story_settings.text_size' && readPath(record, 'props.text_size_drawn')) view.initial = -1;
         paint(view, labels.map(function (_, i) { return i === view.initial; }));
       } else {
         view.initial = toggles(record, view.mode);

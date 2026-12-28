@@ -9,10 +9,12 @@ import { storyPreview } from "./preview";
 type StoryDeck = Extract<ShowAsOptions, { mode: "slides" }>;
 
 export function renderStory(
-  { slides, story_bars, logo_photo_slides }: StoryProps, deck?: StoryDeck, settings: StorySettings = {}, preview = false,
+  { slides, story_bars, logo_photo_slides, text_size_drawn }: StoryProps, deck?: StoryDeck, settings: StorySettings = {}, preview = false,
 ): string {
   const times = slides.map((slide, index) => deck?.times?.[index] ?? slide.time ?? 3);
   const size = settings.text_size === "extra_large" ? "clamp(2.25rem,7vw,4.5rem)" : "clamp(1.75rem,5vw,3rem)";
+  // The look sheet draws an own number on this mark only (look/roles/picture.ts); the text's own attribute changes as the text comes in.
+  const own = text_size_drawn ? " data-lg-story-own-size" : "";
   const loop = settings.last_slide === "loop";
   const previewDeck = settings.transition_s === undefined || deck?.transition_s !== undefined ? deck :
     { ...deck, mode: "slides" as const, transition_s: settings.transition_s };
@@ -28,7 +30,7 @@ export function renderStory(
     const image = src ? `<img src="${escapeHtml(src)}" alt="" style="display:block;max-width:100%;max-height:45vh;object-fit:contain">` : "";
     const text = escapeHtml(slide.text.replace(SPAN_TOKEN_RE, ""));
     return `<div data-lg-story-slide${options}${rest}${logo} style="display:grid;align-content:center;justify-items:center;min-width:0;gap:var(--lg-space-sm,.75rem)">` +
-      (index === 0 ? bars + (canvas?.style ?? "") : "") + (canvas?.progress(index, "bars") ?? "") + image + `<p data-lg-story-text style="margin:0;max-width:100%;color:var(--lg-dyn-role-text_primary,var(--lg-text,inherit));` +
+      (index === 0 ? bars + (canvas?.style ?? "") : "") + (canvas?.progress(index, "bars") ?? "") + image + `<p data-lg-story-text${own} style="margin:0;max-width:100%;color:var(--lg-dyn-role-text_primary,var(--lg-text,inherit));` +
       `font-size:${size};font-weight:600;line-height:1.2;text-align:center;white-space:pre-line;overflow-wrap:anywhere">${text}</p>` +
       (canvas?.progress(index, "dots") ?? "") + "</div>";
   }).join("");

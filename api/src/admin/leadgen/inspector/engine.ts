@@ -40,7 +40,7 @@ import { inspectorWidgets, publishFieldsScript } from "./widgets";
 import { lookHeldControls } from "../look-panel/model";
 import { MAP_ROWS, type MapRow } from "../../../public/leadgen/look/map/index";
 import { clearedByNull } from "../../../public/leadgen/look/write-through";
-import { exclusivePartners, sameSize, rowFor, rowRoles } from "../../../public/leadgen/look/project";
+import { exclusivePartners, sameSize, rowFor, rowRoles, STORY_TEXT_SIZE } from "../../../public/leadgen/look/project";
 import { rowKeys } from "../../../public/leadgen/look/save";
 import { SECTION_SLOTS } from "../studio/section-view";
 import { timelineSeed, WIDGET_ID as TIMELINE_WIDGET } from "./widgets/timeline";
@@ -840,7 +840,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       if (!record || !setsSize(size, id)) return false;
       var look = record.look && record.look[size.role];
       return size.fields.some(function (field) { return !!readPath(record, field); }) ||
-        !!look && size.keys.some(function (key) { return look[key] != null; });
+        !size.marked && !!look && size.keys.some(function (key) { return look[key] != null; });
     });
   }
   // A number that came into the part after the name was pressed is the later choice: the press no longer counts.
@@ -2915,14 +2915,15 @@ function presetLooks(): Record<string, Record<string, string[]>> {
 }
 
 /** T320.2: each older named size with the looks and older fields of the exact numbers beside it, which a press on the name takes out. */
-function namedSizes(): { name: string; entry: string; path: string; role: string; keys: string[]; fields: string[] }[] {
-  return MAP_ROWS.flatMap(name => {
+function namedSizes(): { name: string; entry: string; path: string; role: string; keys: string[]; fields: string[]; marked?: true }[] {
+  const { mark, ...story } = STORY_TEXT_SIZE;
+  return [{ ...story, fields: [mark], marked: true as const }, ...MAP_ROWS.flatMap(name => {
     const exact = MAP_ROWS.filter(row => sameSize(name, row));
     // Where both are one look value, pairs() has them.
     if (!exact.length || name.kind === "look" && name.look.length === 1) return [];
     return [{ name: name.control, entry: name.entry, path: name.binding.path, role: name.role,
       keys: [...new Set(exact.flatMap(row => [...(row.draws ?? row.look)]))].filter(key => !name.look.includes(key)), fields: exact.map(row => row.binding.path) }];
-  });
+  })];
 }
 
 /** The named choices of a part whose options are one number or one colour each, with the exact field beside them: one stored value. */

@@ -25,7 +25,7 @@ import { lookEntryOf } from "../../../public/leadgen/dynamic/r6-m02/looks";
 import { MAP_ROWS, rowsFor, type MapRow } from "../../../public/leadgen/look/map/index";
 import { cardsBehind, funnelReadRows } from "../../../public/leadgen/look/precedence";
 import { rowDestinations } from "../../../public/leadgen/look/binding-fields";
-import { rowFor, sameSize } from "../../../public/leadgen/look/project";
+import { rowFor, sameSize, STORY_TEXT_SIZE } from "../../../public/leadgen/look/project";
 import { PART_ENTRIES, saveLooks } from "../../../public/leadgen/look/save";
 import { locatePart } from "../looks-copy/save-plan";
 import { keptPresets, partReadBack } from "../../../public/leadgen/look/write-through";
@@ -279,6 +279,25 @@ export async function lookPlanHandler(c: AdminContext): Promise<Response> {
         const version = frameVersion(opened.frame_config_json, opened.theme_json);
         theme.headers = { ...LOOK_VERSION, "If-Match": frameThemeTag(version)! };
         frame.headers = { ...LOOK_VERSION, "If-Match": frameVersion(opened.frame_config_json, prepared.serialized) };
+      }
+      if (scope === "part" && partType === "Story" && role === "picture") {
+        // The number is drawn only with this mark, so a Story that stored one before keeps its drawing.
+        const sizes = Object.entries(changes as LookChanges).filter(([key]) => key.split("@")[0] === "text.size" && !refused.some(r => r.key === key));
+        const node = locatePart(requests[0]?.body as Obj | undefined, partType, partIndex)?.node as Obj | undefined;
+        if (sizes.length && node && isObj(node["props"])) {
+          const own = isObj(node["look"]) ? node["look"]["picture"] : undefined, look = isObj(own) ? own : {};
+          if (sizes.some(([, value]) => value !== null)) {
+            node["props"]["text_size_drawn"] = true;
+            // The number takes the place of the name (look/project.ts STORY_TEXT_SIZE).
+            const [, , group, name] = STORY_TEXT_SIZE.path.split(".") as [string, string, string, string], dyn = node["props"]["dyn"];
+            if (isObj(dyn) && isObj(dyn[group])) {
+              delete dyn[group][name];
+              if (!Object.keys(dyn[group]).length) delete dyn[group];
+              if (!Object.keys(dyn).length) delete node["props"]["dyn"];
+            }
+          }
+          else if (!Object.keys(look).some(key => key.split("@")[0] === "text.size")) delete node["props"]["text_size_drawn"];
+        }
       }
       reply["requests"] = requests;
       if (refused.length) reply["refused"] = refused;
