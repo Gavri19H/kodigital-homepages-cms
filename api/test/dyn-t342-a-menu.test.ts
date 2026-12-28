@@ -9,11 +9,11 @@ import { W03, W38, WALK, js, openMenu, rows, startWorld, unfoldRow } from "./hel
 vi.setConfig({ testTimeout: 100_000 });
 type Item = Record<string, string | number>;
 const then = JSON.parse(readFileSync(fileURLToPath(new URL("./helpers/dyn-t342-a-menu.json", import.meta.url)), "utf8")) as Record<string, string> & { looks: string[] };
-const colour = (s: string | number): string => String(s).replace(/rgba?\(([^)]*)\)/g, (_, c: string) => c.replace(/ /g, "")), LOUD = ["rgb(138, 90, 0)", "rgb(192, 57, 43)"];
+const colour = (s: string | number | undefined): string => String(s).replace(/rgba?\(([^)]*)\)/g, (_, c: string) => c.replace(/ /g, "")), LOUD = ["rgb(138, 90, 0)", "rgb(192, 57, 43)"];
 /** One mark, arrow or loud word in a line; null for what is not compared. */
 const short = (x: Item): string | null => "mark" in x ? `${x.mark} ${x.from} ${x.at} ${x.wide}x${x.high} ${colour(x.colour)} on ${colour(x.ground)} edge ${colour(x.edge)} ${x.turned}` : "drawn" in x ? `${x.drawn} ${colour(x.line)} ${colour(x.fill)}`
   : "pseudo" in x ? `${x.pseudo} ${x.says} ${colour(x.colour)} ${x.turned}` : LOUD.includes(String(x.colour)) ? `words ${colour(x.colour)}` : null;
-const recorded = (key: string): string[] => (then[key] ?? "").split(" ").filter(Boolean).flatMap(part => { const m = /^(?:(\d+)x)?([\d,]+)$/.exec(part)!; return Array.from({ length: Number(m[1] ?? 1) }, () => m[2].split(",").map(n => then.looks[Number(n)])).flat(); });
+const recorded = (key: string): string[] => (then[key] ?? "").split(" ").filter(Boolean).flatMap(part => { const m = /^(?:(\d+)x)?([\d,]+)$/.exec(part)!; return Array.from({ length: Number(m[1] ?? 1) }, () => m[2]!.split(",").map(n => then.looks[Number(n)]!)).flat(); });
 /** Every word with its colour, every mark and arrow with its size, colours and distance from the nearer side of the menu. */
 const LOOK = `(() => { const m = T119.menu(), M = m.getBoundingClientRect(), out = [], one = t => (t || "").replace(/\\s+/g, " ").trim(), side = r => r.left - M.left < M.right - r.right ? { from: "left", at: Math.round(r.left - M.left) } : { from: "right", at: Math.round(M.right - r.right) };
   for (const e of [m, ...m.querySelectorAll("*")]) { if (!e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue; const r = e.getBoundingClientRect(), c = getComputedStyle(e), own = one([...e.childNodes].filter(n => n.nodeType === 3).map(n => n.data).join(" ")), small = r.width >= 3 && r.width <= 24 && r.height >= 3 && r.height <= 24;
@@ -35,7 +35,7 @@ describe.skipIf(!hasSqlite).each([390, 1280])("%ipx", width => {
         if (state === "opened") { const fold = (await rows(w)).find(r => r.kind === "fold"); if (!await unfoldRow(w, "fold", fold?.name ?? WALK)) wrong.push("SET-UP: the menu has no row that opens"); const group = (await rows(w)).find(r => r.kind === "group"); if (group) await unfoldRow(w, "group", group.name); }
         const key = `${name} ${width} ${state}`, now = (await js<Item[]>(w.page, LOOK)).map(short).filter((x): x is string => x !== null), was = recorded(key);
         const other = Array.from({ length: Math.max(was.length, now.length) }, (_, i) => near(was[i], now[i]) ? "" : `${i + 1}: ${now[i] ?? "nothing"} instead of ${was[i] ?? "nothing"}`).filter(Boolean); if (!was.length) other.unshift("nothing is recorded"); if (other.length) wrong.push(`${key}: ${other.length} differ: ${other.slice(0, 3).join("; ")}`);
-        process.stdout.write(`T342 | launch-errors | leave alone Checks menu ${name} ${width} | ${state} | wanted as on the version before | saw ${now.length} marks, arrows and loud words | ${!other.length ? "ok" : "WRONG: " + other[0].slice(0, 500)}\n`);
+        process.stdout.write(`T342 | launch-errors | leave alone Checks menu ${name} ${width} | ${state} | wanted as on the version before | saw ${now.length} marks, arrows and loud words | ${!other.length ? "ok" : "WRONG: " + other[0]!.slice(0, 500)}\n`);
       }
     } finally { await w.close(); }
     expect(wrong).toEqual([]);

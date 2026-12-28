@@ -81,9 +81,9 @@ export async function broken(t, second) {
 export async function publish(t) { await t.r.reload(); await toSites(t.p); const { set } = await import("./dyn-t234-rig"); await set(t.p, "West", { on: true, address: "west1" }); await save(t.r, "West", { once: true }); await toStatus(t); if (!(await read(t.p)).rows.length) await pressCheck(t.p); return t.r.stored("West").on; }
 
 /* ---------- the rules of the page ---------- */
-/** Marks in one column, a warning in its colour, the arrow at the end where 'Fix ›' ends. `warnings`: the texts that are warnings. */
+/** Marks in one column, a warning in its colour, the arrow where 'Fix ›' ends (decision 25: 5 px before the end of the row, within 1.5 px, in every fold, also where no 'Fix ›' stands). `warnings`: the texts that are warnings. */
 export function rowFaults(v, isWarning, known) {
-  const out = [], f = (rule, says) => out.push({ rule, says }), fix = v.rows.flatMap(r => r.links).map(l => l.right), end = fix.length ? Math.max(...fix) : v.toggle?.right, first = v.rows.find(r => !r.inner && r.mark)?.mark.x;
+  const out = [], f = (rule, says) => out.push({ rule, says }), fix = v.rows.flatMap(r => r.links).map(l => l.right), end = fix.length ? Math.max(...fix) : v.toggle ? v.toggle.right - 5 : undefined, first = v.rows.find(r => !r.inner && r.mark)?.mark.x;
   // Decision 15: the rows of one level have one column; the rows inside an opened fold stand indented, in a column of their own.
   for (const L of [v.rows.filter(r => !r.inner), v.rows.filter(r => r.inner)]) { const col = L.find(r => r.mark)?.mark.x;
     if (L[0]?.inner && first !== undefined && col <= first) f("Look", `the rows inside the fold aren't indented: their mark at ${col}, the others at ${first}`);
@@ -91,7 +91,7 @@ export function rowFaults(v, isWarning, known) {
       if (isWarning(r) && r.colour !== WARN) f("Look", `${N(r.text)} is a warning in ${r.colour} instead of ${WARN}`);
       if (Math.abs(r.left - L[0].left) > 1) f("Look", `the words of ${N(r.text)} start at ${r.left} instead of ${L[0].left}`);
       if (known && !r.inner && !known(r)) f("Minimal", `${N(r.text)} is more than the findings`);
-      if (r.fold) { if (r.arrows.length !== 1) f("Controls", `${N(r.text)} has ${r.arrows.length} arrows`); const a = r.arrows[0]; if (a && (a.left < r.end || Math.abs(a.right - end) > 8)) f("Controls", `the arrow of ${N(r.text)} ends at ${a.right} instead of at the end of the row, ${end}`); } } }
+      if (r.fold) { if (r.arrows.length !== 1) f("Controls", `${N(r.text)} has ${r.arrows.length} arrows`); const a = r.arrows[0]; if (a && (a.left < r.end || !(Math.abs(a.right - end) <= 1.5))) f("Controls", `the arrow of ${N(r.text)} ends at ${a.right} instead of where Fix ends, ${end}`); } } }
   if (v.state && /warning/.test(v.state.text) && v.state.colour !== WARN) f("Look", `${N(v.state.text)} in ${v.state.colour} instead of ${WARN}`);
   if (v.wide > 1) f("Phone and computer", `the page is ${v.wide} px wider than the window`); if (v.toggles > 1) f("One place", `the link of the check stands there ${v.toggles} times`);
   if (!v.toggle) f("Controls", "no link of the check"); else if (v.rows.length && v.toggle.text !== CLOSES) f("Words", `the open check says ${N(v.toggle.text)} instead of ${N(CLOSES)}`);
@@ -121,12 +121,32 @@ export async function landed(t, label, v) {
 /** A second funnel of the same quote, stored through the set-up's own send; its version is the broken one. */
 export async function secondFunnel(t) { const { kit, id } = t.r.w; const f = await kit.send("POST", `/quotes/${id}/funnels`, { funnel_name: "Second way" }), db = kit.database; db.exec("PRAGMA foreign_keys = OFF"); const v = versions(t).find(x => x.public_id === f.variants[0].public_id); if (!v) throw new Error("SET-UP: the second funnel isn't stored"); await samePages(t, versions(t)[0], v); db.prepare("UPDATE leadgen_funnel_variants SET auction_id = 987654 WHERE id = ?").run(v.id); return v; }
 export const mend = (t, v) => t.r.w.kit.database.prepare("UPDATE leadgen_funnel_variants SET auction_id = ? WHERE id = ?").run(v.auction_id, v.id);
-/** Presses West's Save once more, without a reload, and 'Publish anyway' whenever the question stands there, until the page's write is answered. */
-export async function again(t) {
+/** Presses West's Save once more, without a reload (`quiet`: a page that refuses by itself, sending nothing, is an answer too), and 'Publish anyway' whenever the question stands there, until the page's write is answered. */
+export async function again(t, quiet = false) {
   const { p, r } = t, { see, set } = await import("./dyn-t234-rig"); await toSites(p); await set(p, "West", { on: true, address: "west1" }); const from = r.sent.length, seen = []; if (!await see(p, `T234.mark(T234.button("West", "Save"), "save")`)) throw new Error("SET-UP: no Save in West's row; " + await words(p));
   await p.locator("[data-t234-save]").click(); const yes = p.getByRole("button", { name: "Publish anyway", exact: true }).filter({ visible: true }).first();
   for (const end = Date.now() + 20_000; Date.now() < end; await p.waitForTimeout(100)) { const L = r.sent.slice(from); if (L.length && L.every(s => s.status)) break; if (await yes.count() && await yes.isEnabled().catch(() => false)) { seen.push("asked"); r.questions.push("Publish anyway?"); await yes.click({ timeout: 1500 }).catch(() => {}); await yes.waitFor({ state: "hidden", timeout: 3000 }).catch(() => {}); } }
-  if (r.sent.length === from) throw new Error(`SET-UP: West's Save sent nothing in 20 s, asked ${seen.length} times; ${await words(p)}`); await p.waitForTimeout(1400); await settle(p); return r.stored("West").on;
+  if (r.sent.length === from && !(quiet && (await read(p)).refusals)) throw new Error(`SET-UP: West's Save sent nothing in 20 s, asked ${seen.length} times; ${await words(p)}`); await p.waitForTimeout(1400); await settle(p); return r.stored("West").on;
+}
+/** The settings of the version on the screen, opened by hand, without 'Fix ›'. */
+export async function toSettings(t) {
+  const box = t.p.locator("#lg-auction-id").filter({ visible: true }); if (await box.count()) return; const { pick } = await import("./dyn-t117-editor");
+  await pick(t.p, "Screens", "Funnel"); if (!await box.count()) await tab(t.p, "Settings"); await settle(t.p); if (!await box.count()) throw new Error("SET-UP: the settings with the box Auction don't open; " + await words(t.p));
+}
+/** What the database holds of a version's auction and pages, without ids and times: a save may write the same pages anew. */
+export function held(t, v) {
+  const db = t.r.w.kit.database, bare = L => L.map(x => Object.fromEntries(Object.entries(x).filter(([k]) => !/^(id|public_id|page_id|slot_revision|created_at|updated_at)$/.test(k))));
+  return { auction: db.prepare("SELECT auction_id AS a FROM leadgen_funnel_variants WHERE id = ?").get(v.id).a, pages: N([db.prepare("SELECT * FROM leadgen_funnel_variant_sections WHERE variant_id = ? ORDER BY position").all(v.id), db.prepare("SELECT * FROM leadgen_funnel_pages WHERE variant_id = ? ORDER BY position").all(v.id),
+    db.prepare("SELECT s.* FROM leadgen_funnel_page_slots s JOIN leadgen_funnel_pages p ON p.id = s.page_id WHERE p.variant_id = ? ORDER BY p.position, s.position").all(v.id)].map(bare)) };
+}
+/** A second auction of the same quote, through the server's own create. */
+export async function secondAuction(t) { const { kit, id } = t.r.w, db = kit.database, q = db.prepare("SELECT id FROM leadgen_quotes WHERE public_id = ?").get(id) ?? { id }; const a = await kit.send("POST", "/auctions", { auction_name: "Second pick", quote_id: q.id, auction_type: "static" }), row = db.prepare("SELECT id FROM leadgen_auctions WHERE public_id = ?").get(a.public_id); if (!row) throw new Error("SET-UP: the second auction isn't stored"); return row.id; }
+/** Repairs as a person does: the box Auction on the screen, another auction picked, the settings' own Save. */
+export async function repair(t, v, auction = v.auction_id) {
+  const { p, r } = t, box = p.locator("#lg-auction-id").filter({ visible: true }).first(), from = r.sent.length, bad = [];
+  const there = await box.evaluate(e => [...e.options].map(o => o.value)); if (!there.includes(String(auction))) throw new Error(`the box Auction doesn't offer ${auction}, only ${N(there)}`); await box.selectOption(String(auction));
+  await p.locator("[data-funnel-settings-save]").filter({ visible: true }).first().click(); for (const end = Date.now() + 10_000; Date.now() < end; await p.waitForTimeout(100)) { const L = r.sent.slice(from); if (L.length && L.every(s => s.status)) break; } await p.waitForTimeout(600); await settle(p);
+  const now = held(t, v).auction; if (now !== auction) bad.push(`version ${v.label} holds the auction ${now} instead of ${auction}`); step(t, `version ${v.label}: an auction picked, Save`, `stored: ${auction}`, { stored: now, sent: r.sent.slice(from).map(s => s.status) }, bad); return !bad.length;
 }
 const TYPED = "123456789012345";
 /** Types into a settings box near Auction; which one is printed. Nothing is saved. */
