@@ -81,3 +81,27 @@ export function row(name: string, width: number) {
     async step(what: string, body: () => Promise<unknown>) { try { await body(); } catch (e) { bad.push(`STEP ${what}: ${String(e).replace(/\s+/g, " ").slice(0, 420)}`); } },
     end(sent?: Tab) { say(`rows-${width}.txt`, `${name} | ${bad.length ? "RED " + bad.join(" || ") : "green"}${sent ? " | sent " + sent.sent.map(w => `${w.method} ${w.path} ${w.status}`).join(", ") : ""}`); return bad; } };
 }
+/** A planted fault: what `check` says after `change` that it didn't say before; taken out again. Goes into BROKEN.md. */
+export async function planted(after: string, width: number, check: () => Promise<string[]>, change: () => Promise<unknown>, undo: () => Promise<unknown>): Promise<string> {
+  const before = await check(); await change(); const heard = (await check()).filter(x => !before.includes(x)); await undo();
+  say("BROKEN.md", `${after} | PLANTED ${width} | ${heard.length ? "red: " + heard[0]!.slice(0, 200) : "NOT HEARD"}`);
+  return heard.length ? "" : `the planted fault of ${after} was not heard`;
+}
+/** Opens one part of Look, Templates, Settings. */
+export async function settingsPart(p: Page, name: string) { await goTo(p, "Look", "Templates"); await press(p, "Settings").last().click(); await settle(p); await press(p, name).first().click(); await settle(p); await p.waitForTimeout(300); }
+/** The Save of the open place: 'Save settings' where it stands, else Save on top. */
+export const ownSave = async (p: Page) => { const own = p.getByRole("button", { name: "Save settings" }).filter({ visible: true }); return await own.count() ? own.first() : topSave(p); };
+/** Changes the first setting of the open part, `turn` picks the value; its name, or "" when the part has none. */
+export async function changeOne(p: Page, turn: number): Promise<string> {
+  const all = p.locator("[data-insp-control] select, [data-insp-control] input[type=text], [data-insp-control] input[type=number]").filter({ visible: true });
+  for (let i = 0, n = await all.count(); i < n; i++) {
+    const e = all.nth(i); if (!await e.isEnabled()) continue;
+    const name = await e.evaluate((x: any) => (x.getAttribute("aria-label") || x.labels?.[0]?.innerText || x.name || "a setting").trim().slice(0, 40)), kind = await e.evaluate((x: any) => x.tagName + ":" + x.type + ":" + x.options?.length);
+    if (kind.startsWith("SELECT")) { if (Number(kind.split(":")[2]) < 3) continue; await e.selectOption({ index: turn % 2 ? 1 : 2 }); }
+    else if (/colour/i.test(name)) { await e.fill(turn % 2 ? "#112233" : "#223344"); await e.press("Tab"); } else if (kind.includes("number")) { await e.fill(String(10 + turn)); await e.press("Tab"); } else continue;
+    await p.waitForTimeout(450); return name; }
+  return "";
+}
+/** Every value of a request's body by its path. */
+export function leaves(body: string): Record<string, string> { const out: Record<string, string> = {};
+  const walk = (v: any, at: string) => { if (v && typeof v === "object") for (const k of Object.keys(v)) walk(v[k], at + "/" + k); else out[at] = JSON.stringify(v); }; walk(JSON.parse(body || "{}"), ""); return out; }

@@ -3,8 +3,8 @@ import { existsSync } from "node:fs";
 import { chromium } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
-import { calm, chosen, goTo, inventory, isWrite, list, lines, openStage, picture, press, row, say, topSave, unsaved, world, type Stage, type Tab, type World } from "./helpers/dyn-t325b";
-import { answers, openAt } from "./helpers/dyn-t325-pieces-b";
+import { calm, chosen, goTo, inventory, isWrite, leaves, list, lines, openStage, ownSave, picture, planted, press, row, say, settingsPart, topSave, unsaved, world, type Stage, type Tab, type World } from "./helpers/dyn-t325b";
+import { answers, check, openAt } from "./helpers/dyn-t325-pieces-b";
 
 const INHERIT = "Inherit from base", SIZE = "Body text size", FILL = "Fill";
 describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390, 1280])("%ipx", width => {
@@ -27,20 +27,29 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     expect(r.end(p)).toEqual([]);
   }, 170_000);
 
-  it("3a put back to the inherited one while Save runs", async () => {
-    const w = await world(stage), r = row("3a", width); let a!: Awaited<ReturnType<typeof answers>>;
-    const p = await open(w, async t => { a = await answers(stage, t, isWrite); });
+  for (const first of [false, true]) it(`3a put back to the inherited one while Save runs${first ? ", Progress goes first" : ""}`, async () => {
+    const w = await world(stage), r = row(`3a${first ? " Progress first" : ""}`, width); let a!: Awaited<ReturnType<typeof answers>>;
+    const p = await open(w, async t => { a = await answers(stage, t, isWrite); }), themes = () => a.asked.filter(x => /\/theme$/.test(x.path));
+    // The tab stores by itself after some seconds (decision 15): so the held Save is judged by what its request carried.
+    const plain = async (label: string) => { await list(p, SIZE).selectOption({ label }); await topSave(p).click(); await calm(p); return leaves(themes().at(-1)!.body); };
     await r.step("the press", async () => {
-      await list(p, SIZE).selectOption({ label: "Large" }); a.way = "late"; await topSave(p).click();
-      for (let i = 0; i < 100 && !a.asked.length; i++) await p.waitForTimeout(50);
-      r.is("Save sent something", a.asked.length > 0, true);
-      await list(p, SIZE).selectOption({ label: INHERIT }); await p.waitForTimeout(300); a.release(); await calm(p); });
-    r.is("unsaved after the press", await unsaved(p), true);
-    r.is("the choice stays put back", await chosen(list(p, SIZE)), INHERIT);
-    r.is("the store has the press's value", await stored(w, SIZE), "Large");
-    await r.step("the next Save", async () => { await topSave(p).click(); await calm(p); });
+      const large = await plain("Large"), none = await plain(INHERIT), at = Object.keys({ ...large, ...none }).filter(k => large[k] !== none[k] && !/version|token|revision/i.test(k));
+      check(at.length > 0, "Large and the inherited one are sent differently", [large, none]);
+      const carries = (x: { body: string }) => { const l = leaves(x.body); return at.every(k => l[k] === large[k]) ? "Large" : at.every(k => l[k] === none[k]) ? INHERIT : "something else"; };
+      if (first) { await goTo(p, "Look", "Templates"); await list(p, "Style").selectOption({ label: "Dots" }); await goTo(p, "Look", "Themes"); }
+      const n = themes().length, m = a.asked.length; await list(p, SIZE).selectOption({ label: "Large" }); a.way = "late"; await topSave(p).click();
+      for (let i = 0; i < 100 && a.asked.length === m; i++) await p.waitForTimeout(50);
+      r.is("Save sent something", a.asked.length > m, true); say(`rows-${width}.txt`, `3a held: ${a.asked[m]?.path}`);
+      await list(p, SIZE).selectOption({ label: INHERIT }); a.release();
+      for (let i = 0; i < 200 && !(themes()[n]?.status); i++) await p.waitForTimeout(20);
+      r.is("the held Save carried the choice of the press", carries(themes()[n]!), "Large"); await p.waitForTimeout(450);
+      if (themes().length === n + 1) r.is("unsaved right after its answer", await unsaved(p), true);
+      const l = list(p, SIZE), set = (x: string) => l.evaluate((e: any, t) => { e.selectedIndex = [...e.options].findIndex((o: any) => o.text.trim() === t); }, x);
+      const back = async () => await chosen(l) === INHERIT ? [] : [`the choice jumped back to ${await chosen(l)}`]; r.bad.push(...await back());
+      const heard = await planted("After 3", width, back, () => set("Large"), () => set(INHERIT)); if (heard) r.bad.push(heard);
+      await topSave(p).click(); await calm(p); r.is("then the inherited one is sent", carries(themes().at(-1)!), INHERIT); });
     r.is("nothing unsaved after the next Save", await unsaved(p), false);
-    r.is("the next Save stores the inherited one", await stored(w, SIZE), INHERIT);
+    r.is("the inherited one is stored", await stored(w, SIZE), INHERIT);
     expect(r.end(p)).toEqual([]);
   }, 170_000);
 
@@ -64,10 +73,44 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     const ask = p.getByText("Leave without saving?", { exact: true }).filter({ visible: true });
     await r.step("the page asks", async () => { await ask.waitFor({ timeout: 4000 }); r.is("its sentence", await p.getByText("Your changes here are not saved.", { exact: true }).filter({ visible: true }).count(), 1); });
     if (await ask.count()) await r.step("the answer", async () => { if (end === "Escape") await p.keyboard.press("Escape"); else await press(p, name).click(); await p.waitForTimeout(900); });
+    await picture(p, `after4-${width}-${name}-${end}`); say(`rows-${width}.txt`, `4d ${name} ${end} asked by the browser ${JSON.stringify(p.asked)}, lines ${JSON.stringify(await lines(p))}`);
     r.is("the picker shows", await chosen(funnels), name === "Stay" ? "East" : "West");
     if (name === "Stay") { r.is("the change stays", await chosen(style), "Dots"); r.is("still unsaved", await unsaved(p), true); }
     r.is("nothing was sent", p.sent.filter(x => isWrite(x.method, x.path)).length, 0);
     if (name === "Leave") await r.step("back on East", async () => { await funnels.selectOption({ label: "East" }); await p.waitForTimeout(900); r.is("without the change", await chosen(style), was); });
+    expect(r.end(p)).toEqual([]);
+  }, 170_000);
+
+  const CARDS = "Cards and pop-ups colour value", card = (p: Tab) => p.getByLabel(CARDS, { exact: true }).filter({ visible: true }).first();
+  const storedCard = async (w: World) => { const p = await open(w); try { await settingsPart(p, "Colours"); return (await card(p).inputValue()).toUpperCase(); } finally { await p.context().close(); } };
+  const setCard = async (p: Tab, v: string) => { await card(p).fill(v); await card(p).press("Tab"); await p.waitForTimeout(400); };
+
+  for (const order of ["Save on top first", "Save settings first"]) it(`3b two Saves in one second: ${order}`, async () => {
+    const w = await world(stage), r = row(`3b ${order}`, width), p = await open(w);
+    await p.route(u => /\/(theme|dyn)\b/.test(u.pathname), async route => { if (route.request().method() !== "GET") await new Promise(d => setTimeout(d, 250)); await route.fallback(); });
+    await r.step("both", async () => { await list(p, SIZE).selectOption({ label: "Large" }); await settingsPart(p, "Colours"); await setCard(p, "#224466");
+      const two = [topSave(p), await ownSave(p)]; if (order !== "Save on top first") two.reverse(); for (const b of two) await b.click({ noWaitAfter: true, timeout: 1500 }).catch(e => { say(`rows-${width}.txt`, `3b ${order}: the second Save took no press: ${String(e).slice(0, 100)}`); }); await calm(p, 1500); });
+    r.is("theme choice after a reload", await stored(w, SIZE), "Large"); r.is("setting after a reload", await storedCard(w), "#224466");
+    expect(r.end(p)).toEqual([]);
+  }, 170_000);
+
+  it("4b two windows, settings of two places; 4c an unsaved change here", async () => {
+    const w = await world(stage), r = row("4b 4c", width), here = await open(w), there = await open(w); let loads = 0; here.on("load", () => { loads++; });
+    await r.step("there", async () => { await list(there, SIZE).selectOption({ label: "Large" }); await topSave(there).click(); await calm(there); });
+    await r.step("here", async () => { await settingsPart(here, "Colours"); await setCard(here, "#224466"); await (await ownSave(here)).click(); await calm(here); await goTo(here, "Look", "Themes"); });
+    const shows = async () => { const v = await chosen(list(here, SIZE)); return v === "Large" ? [] : [`here shows ${v}, the other window stored Large`]; };
+    await r.step("shows and plant", async () => { r.bad.push(...await shows()); const set = (v: string) => list(here, SIZE).evaluate((e: any, x) => { e.selectedIndex = [...e.options].findIndex((o: any) => o.text.trim() === x); }, v), was = await chosen(list(here, SIZE)); const m = await planted("After 4", width, shows, () => set("Small"), () => set(was)); if (m) r.bad.push(m); });
+    await r.step("an unsaved change here", async () => { await settingsPart(here, "Colours"); await setCard(here, "#446688"); await goTo(there, "Look", "Templates"); await settingsPart(there, "Colours"); await setCard(there, "#AA3344"); await (await ownSave(there)).click(); await calm(there);
+      await goTo(here, "Look", "Themes"); await list(here, FILL).selectOption({ label: "Outline" }); await here.waitForTimeout(6000); await calm(here); await settingsPart(here, "Colours"); r.is("the unsaved change stays", (await card(here).inputValue()).toUpperCase(), "#446688"); });
+    r.is("no reload", loads, 0); expect(r.end(here)).toEqual([]);
+  }, 170_000);
+
+  for (const [name, end] of [["Stay", "button"], ["Stay", "Escape"], ["Leave", "button"]] as const) it(`4e Themes picker: ${name} by ${end}`, async () => {
+    const w = await world(stage), r = row(`4e ${name} ${end}`, width), p = await open(w), picker = p.locator("summary").filter({ visible: true, hasText: /^\s*(East|West)\s*$/ }).first(), ask = p.getByText("Leave without saving?", { exact: true }).filter({ visible: true });
+    await r.step("change and pick", async () => { await list(p, SIZE).selectOption({ label: "Large" }); await picker.click(); await press(p, "West").first().click(); await ask.waitFor({ timeout: 3000 }); });
+    if (await ask.count()) await r.step("the answer", async () => { if (end === "Escape") await p.keyboard.press("Escape"); else await press(p, name).click(); await p.waitForTimeout(900); });
+    r.is("the picker shows", (await picker.innerText()).trim(), name === "Stay" ? "East" : "West"); r.is("the choice shows", await chosen(list(p, SIZE)), name === "Stay" ? "Large" : INHERIT);
+    if (name === "Leave") r.is("East's store is as before", await stored(w, SIZE), INHERIT);
     expect(r.end(p)).toEqual([]);
   }, 170_000);
 });
