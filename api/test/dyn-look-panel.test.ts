@@ -274,6 +274,19 @@ describe("typing while the previous look field is redrawn", () => {
     return { doc, host, field, edit, leave, move, release, mount, changes };
   }
 
+  it("Tab into a hex field keeps it mounted until Tab leaves for the next field", async () => {
+    const p = open();
+    p.edit(blur, "7");
+    const hex = p.field(colour);
+    p.move(blur, colour);
+    await p.release();
+    expect(p.doc.activeElement).toBe(hex);
+    p.edit(colour, "#123456");
+    p.move(colour, x);
+    await p.release();
+    expect(p.doc.activeElement).toBe(p.field(x));
+  });
+
   it.each(["", "@desktop"])("Tab through all five shadow settings%s sends each correction once", async end => {
     const p = open();
     const edits: [string, number | string][] = [[x, 5], [y, 6], [blur, 7], ["box.shadow.spread", 3], [colour, "#123456"]];

@@ -4813,7 +4813,7 @@ ${allowFallback ? `  // After a Duplicate without an answer the rule's next one 
   function sendCopy(rule, variant) {
     var want = { pub: rule.public_id, rule: rule, had: Object.assign({}, known) }, status = 0, mark = copying[want.pub];
     mark.visit = null;
-    showTopError('');
+    if (!lateLine) { showTopError(''); }
     return saveFetch(API + '/variants/' + encodeURIComponent(variant) + '/rules/' + encodeURIComponent(want.pub) + '/duplicate', { method: 'POST' })
       .then(function (r) { status = r.status; return r.json(); }).then(null, function () { return null; })
       .then(function (body) {

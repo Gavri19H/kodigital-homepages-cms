@@ -384,9 +384,9 @@ it("draws the builder timeline with the current part, zero duration, delayed bar
     { type: "TextBlock", props: { text: "Scroll", dyn: { motion: { start: "scroll" } } } },
   ];
   const root = document.querySelector("[data-screen-timeline]")!;
-  const group = vi.fn();
+  const group = vi.fn(), openSection = vi.fn();
   runInNewContext(timelineInspectorGroup.v2Script!, {
-    document, window: { __LG_STUDIO_DYN__: { group } }, state: { content: { components: parts } },
+    document, window: { __studio: { openSection }, __LG_STUDIO_DYN__: { group } }, state: { content: { components: parts } },
     typeLabel: () => "Text", isContainerType: () => false, isQuestionGroupType: () => false,
     walkTree: (nodes: object[], _: number, visit: (node: object) => void) => nodes.forEach(visit),
   });
@@ -396,6 +396,12 @@ it("draws the builder timeline with the current part, zero duration, delayed bar
   expect(root.textContent).toContain("On scroll");
   const current = root.querySelector('[aria-current="true"]')!;
   expect(current.textContent).toContain("2 s to 4 s");
+  // Switching back to the refused Desktop wait has already detached the old switch.
+  const editor = document.createElement("div"), toggle = document.createElement("button");
+  editor.setAttribute("data-part-start", "title");
+  const click = current.listeners.get("click")![0]!;
+  click.call(current, { target: toggle, composedPath: () => [toggle, editor, current] } as any);
+  expect(openSection).not.toHaveBeenCalled();
   expect(current.querySelector("[data-timing-track] i")?.style.width).toBe("50%");
   timing.populate(parts[0], root);
   expect(root.querySelector('[aria-current="true"]')!.textContent).toContain("Zero");

@@ -652,6 +652,7 @@ export function widgetClientTable(lazy = false): string {
         var field = event.target.closest('[data-insp-covered-by]');
         var control = event.target.closest('input, select, textarea, button');
         var target = control && control.inspectorLegacyTarget;
+        if (lastCollected && typeof selectedNode === 'function') acceptCollected(selectedNode());
         if (populating || !target || field.hidden || control.disabled || target.disabled || target.closest('[disabled], [inert]') ||
             field.closest('[data-insp-entry]') !== panel || !inputSessions[ctx.controlId] ||
             typeof selectedNode !== 'function' || selectedNode() !== activeRecord ||

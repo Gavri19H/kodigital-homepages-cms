@@ -136,7 +136,10 @@ const componentsOf = (content: unknown) => isObj(content) ? content.components :
  *  this node draws. */
 export function partLookRows(node: Obj, rows: readonly MapRow[] = MAP_ROWS): MapRow[] {
   const entry = lookEntryOf(PART_ENTRIES, node);
-  return entry ? rows.filter(r => r.entry === entry && r.kind === "look" && r.role !== "" && r.binding?.owner === "part").map(r => rowFor(r, node)) : [];
+  // Car lists use the dropdown field's width scale. Only cards and buttons draw an answer_list.
+  const dropdown = node.type === "DropdownQuestion" || node.type === "SearchableDropdownQuestion";
+  return entry ? rows.filter(r => r.entry === entry && r.kind === "look" && r.role !== "" && r.binding?.owner === "part"
+    && !(dropdown && r.control === "part-car/style/width")).map(r => rowFor(r, node)) : [];
 }
 
 /** S2-B4: what a missing source of `row` shows in `record` for all that source's destinations at the
