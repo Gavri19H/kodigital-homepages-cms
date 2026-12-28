@@ -146,7 +146,8 @@ export class SaveRow extends SizeRow {
 }
 export const sizeOf = (c: Obj, at: Size): string => {
   const v = at.kind === "words" ? c.props?.cycle?.size : c.props?.dyn?.field_appearance?.number_size;
-  if (v === undefined) return "nothing";
+  // Cycle's Medium is the part's own size: it is stored as no key.
+  if (v === undefined) return at.part === "cycle" ? "Medium" : "nothing";
   const word: Record<string, string> = { s: "Small", m: "Medium", l: "Large", small: "Small", medium: "Medium", large: "Large" };
   return at.kind === "words" ? word[v] ?? String(v) : String(v);
 };
