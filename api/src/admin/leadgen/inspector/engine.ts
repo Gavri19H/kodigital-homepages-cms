@@ -1296,17 +1296,28 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   // Beside a setting that this part itself stores: the dot and Reset, as beside the look's settings.
   var storedMarkEntries = ['part-card', 'part-group', 'part-columns', 'part-grid'];
   // What stands only with another setting goes with it: a gap without One by one is refused at save.
-  var standsWith = { 'props.dyn.limit.reveal': ['props.dyn.limit.gap_s'] };
+  // The text colour of a card needs its Solid strength in the same way.
+  var standsWith = { 'props.dyn.limit.reveal': ['props.dyn.limit.gap_s'],
+    'props.dyn.card_colour.strength': ['props.dyn.card_colour.text'] };
+  // Rows that the Card colour widget draws, each with its own value.
+  var cardColourRows = { strength: 'props.dyn.card_colour.strength', 'text-colour-on-the-card': 'props.dyn.card_colour.text' };
+  function coveringId(id) { return fields[id] && fields[id].getAttribute('data-insp-covered-by') || id; }
   function samePlace(one, other) {
     return one === other || one.indexOf(other + '.') === 0 || other.indexOf(one + '.') === 0;
   }
   function markedPaths(id, session) {
     var place = id.split('/');
-    var binding = session && session === primary && primaryOwner === 'part' && session.bindings[id];
-    if (!binding || (fields[id] && fields[id].getAttribute('data-insp-covered-by')) || storedMarkEntries.indexOf(place[0]) === -1 || ['style', 'animation'].indexOf(place[1]) === -1 ||
+    var covering = coveringId(id);
+    var binding = session && session === primary && primaryOwner === 'part' && session.bindings[covering];
+    if (binding && covering !== id) {
+      return covering === place[0] + '/style/card-colour' && cardColourRows[place[2]] ? [cardColourRows[place[2]]] : [];
+    }
+    if (!binding || storedMarkEntries.indexOf(place[0]) === -1 || ['style', 'animation'].indexOf(place[1]) === -1 ||
         (binding.owner || 'part') !== 'part') return [];
     // These share the limit group with other rows; only the reveal is theirs.
     if (['tiles-appear', 'columns-appear', 'parts-inside-appear'].indexOf(place[2]) !== -1) return ['props.dyn.limit.reveal'];
+    // The row above owns the reveal inside the same group, so the gap would pass for a shared one.
+    if (place[2] === 'gap-between-them') return ['props.dyn.limit.gap_s'];
     // Its strength and its text colour stand in the same group and go with it.
     if (place[2] === 'card-colour') return ['props.dyn.card_colour'];
     // The exact gap of a Group rules over the named one: one setting, so one Reset takes both.
@@ -1335,7 +1346,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     // A name whose exact number is stored shows that number's name, so its Reset takes the number too.
     var pair = paths.length && (data.pairs || []).find(function (one) { return one.name === id; });
     if (pair && pairStored(pair, shown)) paths.push(data.bindings[pair.exact].path);
-    var on = paths.some(function (path) { return readPath(shown, path) !== undefined; }) && !field.hidden &&
+    var on = paths.some(function (path) { return readPath(shown, path) !== undefined; }) &&
       !field.closest('[data-look-key]') && !field.querySelector('[data-look-key]') &&
       Array.prototype.some.call(field.querySelectorAll('input, select, textarea, button'), function (el) {
         return el !== reset && !el.disabled;
@@ -1376,7 +1387,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       event.stopPropagation();
       var all = paths.slice();
       paths.forEach(function (path) { all = all.concat(standsWith[path] || []); });
-      clearPaths(all, undefined, id);
+      clearPaths(all, undefined, coveringId(id));
       var own = Array.prototype.filter.call(field.querySelectorAll('button, select, textarea, input:not([type=hidden])'), function (el) {
         return !el.disabled && !el.hasAttribute('data-look-reset') && el.getClientRects().length;
       });
@@ -1388,7 +1399,9 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   }
   function markStoredRows(session) {
     if (session !== primary || sessions[session.owner.name] !== session) return;
-    var ids = Object.keys(session.bindings).filter(function (id) { return fields[id] && markedPaths(id, session).length; });
+    var ids = Object.keys(session.bindings);
+    ids.slice().forEach(function (id) { ids = ids.concat(Object.keys(coveredFields[id] || {})); });
+    ids = ids.filter(function (id) { return fields[id] && markedPaths(id, session).length; });
     if (!ids.length) return;
     var shown = draftRecord(session);
     ids.forEach(function (id) { markStored(id, session, shown); });
@@ -1415,7 +1428,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     });
     if (!session) {
       clearSource(id);
-      markStored(id, null);
+      [id].concat(Object.keys(coveredFields[id] || {})).forEach(function (row) { markStored(row, null); });
       if (binding.kind === 'readonly') populateReadOnly(id, field, binding, null);
       return;
     }
@@ -1447,7 +1460,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     } else if (binding.kind === 'readonly') {
       populateReadOnly(id, field, binding, shown);
     }
-    markStored(id, session, shown);
+    [id].concat(Object.keys(coveredFields[id] || {})).forEach(function (row) { markStored(row, session, shown); });
   }
   // A provider may resolve after a new selection. Bind only its fields in the
   // panel that is visible now, leaving every other input and widget in place.

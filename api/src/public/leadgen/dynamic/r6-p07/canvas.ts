@@ -14,7 +14,8 @@ interface CanvasElement {
   querySelectorAll(sel: string): ArrayLike<CanvasElement>;
   addEventListener(name: string, fn: () => void): void;
   removeEventListener(name: string, fn: () => void): void;
-  getBoundingClientRect(): { height: number };
+  previousElementSibling?: CanvasElement | null;
+  getBoundingClientRect(): { height: number; width: number; top: number; bottom: number; left: number; right: number };
 }
 interface CanvasImage extends CanvasElement { src: string; currentSrc: string; alt: string }
 interface CanvasDocument {
@@ -25,6 +26,7 @@ interface CanvasDocument {
       observe(el: CanvasElement, options: { childList: boolean; characterData: boolean; subtree: boolean }): void;
       disconnect(): void;
     };
+    ResizeObserver?: new (callback: () => void) => { observe(el: CanvasElement): void; disconnect(): void };
     setTimeout(fn: () => void, ms: number): number;
     clearTimeout(id?: number): void;
     getComputedStyle?(el: CanvasElement): { getPropertyValue(name: string): string };
@@ -57,6 +59,7 @@ export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], a
   var rankVariables = new Set<CanvasElement>();
   var barRows: CanvasElement[] = [];
   var sampleWidths = new Map<CanvasElement, string>();
+  var corners: { slot: CanvasElement; above: CanvasElement; edge: string; side: string; pad: string; base: string }[] = [];
   if (preview.css) rules.push(preview.css);
   function selector(el: CanvasElement) {
     var id = selectors.get(el);
@@ -202,6 +205,61 @@ export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], a
     select(0, !!((peek || rise || dashes) && show.start_s && win));
     cleanup.push(function () { if (win) win.clearTimeout(timer); items.forEach(function (el) { el.removeAttribute("data-studio-layout-slide"); }); });
   }
+  // "Overlap corner", as l3/client/place.ts placeOnCorner does on the page. There both parts move into one frame. Here
+  // they stay where they are, because selection, drag and Layers know each part's own wrapper: only styles lay it over.
+  function onCorner(host: CanvasElement, at: unknown) {
+    var place = /^(top|bottom)_(left|right)$/.exec(String(at));
+    if (!place) return;
+    var slot = host;
+    while (slot.parentElement && (/(^|\s)lg-el(\s|$)/.test(slot.parentElement.getAttribute("class") || "") ||
+      slot.parentElement.getAttribute("data-selection-wrap") !== null)) slot = slot.parentElement;
+    var above = slot.previousElementSibling;
+    while (above && !hosts.has(partId(above)) && !above.querySelector("[data-question-id],[data-lg-dyn-id]")) above = above.previousElementSibling;
+    // The page's own frame is already there, or there is nothing above.
+    if (!above || slot.getAttribute("data-lg-corner") !== null) return;
+    var under = corners.find(function (one) { return one.slot === above; });
+    if (under) above = under.above;
+    var view = doc.defaultView;
+    var pad = above.querySelector("img,svg,video,canvas,picture") || !(above.textContent || "").trim() ? "" : "padding-" + place[2];
+    var base = pad && view && view.getComputedStyle ? view.getComputedStyle(above).getPropertyValue(pad) : "";
+    corners.push({ slot: slot, above: above, edge: place[1]!, side: place[2]!, pad: pad, base: base || "0px" });
+  }
+  function layCorners() {
+    if (!corners.length || !doc.head) return;
+    var sheet = add(doc.head, "style", "corners");
+    var lay = function () {
+      var css = "";
+      corners.forEach(function (one) {
+        var before = css, room = "";
+        var put = function (top: number, left: number) {
+          css = before + room + selector(one.slot) + "{position:absolute!important;inset:auto!important;top:" + top + "px!important;left:" + left +
+            "px!important;width:fit-content!important;max-width:" + one.above.getBoundingClientRect().width +
+            "px!important;grid-area:auto!important;margin:0!important;z-index:1}";
+          sheet.textContent = css;
+        };
+        put(0, 0);
+        if (one.pad) {
+          room = selector(one.above) + "{" + one.pad + ":calc(" + one.base + " + " + one.slot.getBoundingClientRect().width + "px)!important}";
+          put(0, 0);
+        }
+        var mine = one.slot.getBoundingClientRect(), over = one.above.getBoundingClientRect();
+        put(one.edge === "top" ? over.top - mine.top : over.bottom - mine.bottom,
+          one.side === "left" ? over.left - mine.left : over.right - mine.right);
+      });
+    };
+    lay();
+    // Phone / Desktop, a picture that arrives, a text that wraps: everything that moves the corner changes one of these.
+    var Observer = doc.defaultView && doc.defaultView.ResizeObserver;
+    if (!Observer) return;
+    var watcher = new Observer(lay);
+    var watched = new Set<CanvasElement>();
+    corners.forEach(function (one) {
+      watched.add(one.slot);
+      for (var el: CanvasElement | null | undefined = one.above; el; el = el.parentElement) watched.add(el);
+    });
+    watched.forEach(function (el) { watcher.observe(el); });
+    cleanup.push(function () { watcher.disconnect(); });
+  }
   function visit(node: Part) {
     if (node.children) node.children.forEach(visit);
     var dyn = node.props && node.props.dyn;
@@ -220,6 +278,7 @@ export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], a
       }
       if (animations.length) style(host, "animation:" + animations.join(","));
     }
+    if (dyn.corner) onCorner(host, dyn.corner.at);
     if (node.type === "Reviews" && dyn.show_as && dyn.show_as.peek && dyn.show_as.start_s) {
       var reviews = Array.from(host.querySelectorAll("[data-lg-review-card]")).filter(function (card) {
         return card.getAttribute("hidden") === null;
