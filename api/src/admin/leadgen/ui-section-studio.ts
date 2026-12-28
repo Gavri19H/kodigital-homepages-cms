@@ -5149,8 +5149,9 @@ ${ENGINE_WAY_SCRIPT}
     };
     var notice = document.querySelector('[data-insp-live-notice]');
     var liveText = notice.querySelector('[data-insp-live-text]');
-    var saveAll = notice.querySelector('[data-insp-save-all]');
-    var findings = notice.querySelector('[data-insp-save-findings]');
+    var findings = document.createElement('div');
+    findings.setAttribute('data-insp-save-findings', '');
+    findings.hidden = true;
     var waitingForChecks;
     function clearFindings() {
       waitingForChecks = null;
@@ -5235,18 +5236,14 @@ ${ENGINE_WAY_SCRIPT}
         dirty = !off;
         renderDirtyIndicator();
       }
-      if (off) {
-        if (!saveAll.hidden) { clearFindings(); feedback(''); }
-        saveAll.hidden = true;
-        cancel.hidden = picker.hidden;
-      }
+      if (off) { cancel.hidden = picker.hidden; }
     }
     var copyWaits = false;
     var copyRefused = '';
     // The copy holds what stood here when the funnel was chosen: until it opens, or is refused, the page takes no input.
     function holdPage(on) {
       if (document.body) { document.body.inert = on; }
-      picker.disabled = copy.disabled = saveAll.disabled = cancel.disabled = on;
+      picker.disabled = copy.disabled = cancel.disabled = on;
       if (on) { copyRefused = ''; } else { copying = copyWaits = false; }
     }
     var openingCopy;
@@ -5269,7 +5266,7 @@ ${ENGINE_WAY_SCRIPT}
       if (!ready) { return; }
       copying = true;
       holdPage(true);
-      picker.hidden = saveAll.hidden = cancel.hidden = true; // the open question lies over the message
+      picker.hidden = cancel.hidden = true; // the open question lies over the message
       feedback('Making the copy…');
       var copied = false;
       saveGuardJson('sections/' + encodeURIComponent(state.public_id) + '/duplicate', {
@@ -5336,12 +5333,11 @@ ${ENGINE_WAY_SCRIPT}
         holdPage(false);
         if (copied) { copyRefused = 'Copy created. Check your changes and save again.'; loadUsage(); }
         else if (error.status === 409) {
-          // No copy (e.g. 409: only on the shared page): offer only Change it everywhere or Cancel.
-          picker.hidden = copy.hidden = true;
-          saveAll.hidden = !inspectorApi.canSave();
-          cancel.hidden = false;
+          // No copy (e.g. 409: only on the shared page): the next Save asks without Edit a copy.
+          picker.hidden = copy.hidden = cancel.hidden = true;
+          studioSaveButton.focus();
           if (error.reason === 'Only sections placed on this version’s own pages can be copied here.') {
-            copyRefused = saveAll.hidden ? 'No copy possible here.' : 'No copy possible here. Save for all or Cancel.';
+            copyRefused = inspectorApi.canSave() ? 'No copy possible here. Save for all or Cancel.' : 'No copy possible here.';
           }
         }
         feedback(copyRefused || 'Could not make a copy. Try again.', true);
@@ -5367,7 +5363,7 @@ ${ENGINE_WAY_SCRIPT}
       });
       while (choices.firstChild) { choices.removeChild(choices.firstChild); }
       rows.forEach(addCopyChoice);
-      error.hidden = saveAll.hidden = true;
+      error.hidden = true;
       notice.hidden = picker.hidden = cancel.hidden = false;
       if (rows.length === 1) { editCopy(rows[0]); } else { choices.firstChild.focus(); }
     };
@@ -5379,7 +5375,7 @@ ${ENGINE_WAY_SCRIPT}
       // While refreshing, Save waits for the same snapshot that populates the list.
       var request = ++usageRead;
       liveCount = null;
-      saveAll.hidden = picker.hidden = cancel.hidden = copy.hidden = true;
+      picker.hidden = cancel.hidden = copy.hidden = true;
       clearFindings();
       usageRequest = saveGuardJson('sections/' + encodeURIComponent(state.public_id) + '/usage').then(function (body) {
         return liveVariantRows(body.usage.variants, body.live_funnels).then(function (rows) {
@@ -5405,7 +5401,8 @@ ${ENGINE_WAY_SCRIPT}
             rows.forEach(function (row) { names.set(row.funnel_public_id, row.funnel_name); });
             (own.length ? own : rows).forEach(addCopyChoice);
             liveText.textContent = 'Used in ' + liveCount + (liveCount === 1 ? ' live funnel' : ' live funnels');
-            liveText.setAttribute('title', Array.from(names.values()).join(', '));
+            liveNames = Array.from(names.values());
+            liveText.setAttribute('title', liveNames.join(', '));
           }
           if (!refresh || waitingForUsage) feedback(justSaved || copyRefused, !justSaved && !!copyRefused);
           if (waitingForUsage) { waitingForUsage = false; studioSaveButton.click(); }
@@ -5430,6 +5427,50 @@ ${ENGINE_WAY_SCRIPT}
       liveCount = null;
       if (!uncertainCreation) loadUsage();
     });
+    function saveForAll() {
+      approved = true;
+      try { studioSaveButton.click(); } finally { approved = false; }
+    }
+    // The one question window. While it is open an empty strip of the same height keeps the panel in its place.
+    var asking = false, liveNames = [];
+    function askForAll() {
+      asking = true;
+      var strip = notice.cloneNode(false);
+      strip.style.boxSizing = 'border-box';
+      strip.style.height = notice.offsetHeight + 'px';
+      strip.style.visibility = 'hidden';
+      var place = document.createElement('div');
+      var used = document.createElement('button');
+      used.type = 'button';
+      used.setAttribute('data-insp-live-text', '');
+      used.setAttribute('aria-expanded', 'false');
+      used.textContent = liveText.textContent;
+      var names = document.createElement('div');
+      names.hidden = true;
+      liveNames.forEach(function (name) { names.appendChild(document.createElement('div')).textContent = name; });
+      used.addEventListener('click', function () {
+        names.hidden = !names.hidden;
+        used.setAttribute('aria-expanded', String(!names.hidden));
+      });
+      [used, names, findings].forEach(function (el) { place.appendChild(el); });
+      var toCopy = false;
+      var step = { title: 'Save for every funnel?', body: '', place: place, cancel: 'Cancel', confirm: 'Save for all' };
+      if (!copy.hidden) { step.second = { label: 'Edit a copy', run: function () { toCopy = true; } }; }
+      notice.replaceWith(strip);
+      window.__studio.messages.confirmStep(step).then(function (yes) {
+        asking = false;
+        strip.replaceWith(notice);
+        clearFindings();
+        if (yes) { saveForAll(); }
+        else if (toCopy) { copy.click(); placeLivePrompt(); }
+        else { studioSaveButton.focus(); }
+      });
+      var buttons = place.parentNode.querySelectorAll('.studio-message-button');
+      buttons[0].setAttribute('data-insp-save-cancel', '');
+      buttons[0].focus();
+      if (step.second) { buttons[1].setAttribute('data-insp-edit-copy', ''); }
+      buttons[buttons.length - 1].setAttribute('data-insp-save-all', '');
+    }
     guardInspectorSave = function () {
       if (copying || saveBusy()) { return false; }
       if (!uncertainSection && !uncertainCreation && !inspectorApi.canSave()) { feedback(''); return false; }
@@ -5440,17 +5481,17 @@ ${ENGINE_WAY_SCRIPT}
         return false;
       }
       var checks = window.__studio && window.__studio.checks;
-      if (liveCount && !approved && !saveAll.hidden) return false;
+      if (asking) return false;
       if (liveCount && checks && checks.pending) {
         if (!waitingForChecks || waitingForChecks.pending !== checks.pending) {
           // Resume the same press. Cancel or a newer press can retire it even during the same refresh.
-          var attempt = { pending: checks.pending, button: approved ? saveAll : studioSaveButton };
+          var attempt = { pending: checks.pending, again: approved ? saveForAll : function () { studioSaveButton.click(); } };
           waitingForChecks = attempt;
           feedback('Checking destinations…');
           attempt.pending.then(function () {
             if (waitingForChecks !== attempt) return;
             waitingForChecks = null;
-            attempt.button.click();
+            attempt.again();
           });
         }
         return false;
@@ -5465,37 +5506,27 @@ ${ENGINE_WAY_SCRIPT}
           findings.hidden = false;
         }
         picker.hidden = true;
-        saveAll.hidden = cancel.hidden = false;
-        feedback('Changes are still unsaved. Choose Save for all to update ' + liveText.getAttribute('title') + '.');
-        if (line && line.scrollIntoView && window.matchMedia && window.matchMedia('(max-width:900px)').matches) {
-          line.scrollIntoView({ block: 'nearest' });
-        }
-        placeLivePrompt();
-        saveAll.focus();
+        cancel.hidden = true;
+        feedback('');
+        askForAll();
         return false;
       }
       clearFindings();
-      saveAll.hidden = picker.hidden = cancel.hidden = true;
+      picker.hidden = cancel.hidden = true;
       feedback('');
       return true;
     };
-    // Cancel closes the question and writes nothing; the edits stay unsaved.
+    // Cancel closes the choice of a funnel and writes nothing; the edits stay unsaved.
     cancel.addEventListener('click', function () {
       if (copying) { return; }
       clearFindings();
-      saveAll.hidden = picker.hidden = cancel.hidden = true;
+      picker.hidden = cancel.hidden = true;
       feedback('');
-    });
-    saveAll.addEventListener('click', function () {
-      if (saveAll.hidden || copying) { return; }
-      approved = true;
-      try { studioSaveButton.click(); } finally { approved = false; }
     });
     copy.addEventListener('click', function () {
       if (saveBusy() || copying) { return; }
       feedback('');
       clearFindings();
-      saveAll.hidden = true;
       picker.hidden = cancel.hidden = false;
       choices.firstChild.focus();
     });
@@ -23538,8 +23569,11 @@ ${inspector ? `        saveRunning = false;
         if (errEl) { errEl.hidden = false; errEl.textContent = ${inspector ? "'Save not confirmed. Try again.'" : "'Save request failed'"}; }
       })${inspector ? `.then(function (res) {
         saveRunning = false;
+        // A switched-off button loses the focus: it comes back, unless the hand went on.
+        if (held && document.activeElement === document.body) saveBtn.focus();
         if (res && res.resumeSave) saveBtn.click();
       });
+      var held = document.activeElement === saveBtn;
       saveRunning = saveBtn.disabled = true` : ""};
     });
   }
