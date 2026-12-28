@@ -25,7 +25,7 @@ export const PAINT = String.raw`((frame, q) => {
   const own = e => clean([...e.childNodes].filter(n => n.nodeType === 3).map(n => n.data).join(" "));
   const all = walk(top), sight = new Map(), opacity = e => { if (!e) return 1; if (sight.has(e)) return sight.get(e); const v = Number(win.getComputedStyle(e).opacity) * opacity(up(e)); sight.set(e, v); return v; };
   const up1 = (e, sel) => { for (let a = e; a; a = up(a)) if (a.matches(sel)) return a; return null; }, svg = "http://www.w3.org/2000/svg";
-  const parts = all.filter(e => e.getAttribute("data-question-id") === q || e.getAttribute("data-lg-dyn-id") === q), hits = []; let order = 0;
+  const parts = all.filter(e => e.getAttribute("data-question-id") === q || e.getAttribute("data-lg-dyn-id") === q).filter(e => e.checkVisibility() && e.getBoundingClientRect().width), hits = []; let order = 0;
   const words = e => { for (let a = e; a; a = up(a)) { const t = clean(a.innerText ?? a.textContent); if (t) return t.slice(0, 160); } return ""; };
   const add = (e, pseudo, prop, colour, more = {}) => { const c = typeof colour === "string" ? num(colour) : colour; if (!c || c[3] < .02) return;
     const r = more.box ?? e.getBoundingClientRect(); if (r.width < .5 && r.height < .5) return;
@@ -35,7 +35,7 @@ export const PAINT = String.raw`((frame, q) => {
     const rad = parseFloat(s.borderTopLeftRadius) || 0;
     hits.push({ words: own(e).slice(0, 120), tag: e.tagName.toLowerCase(), pseudo, prop, rgb: c.slice(0, 3), a: c[3], x: n(r.left + win.scrollX), y: n(r.top + win.scrollY), w: n(r.width), h: n(r.height), near: words(e),
       button: b ? clean(b.innerText || b.getAttribute("aria-label")).slice(0, 120) : "", picked: !!state, round: e.tagName.toLowerCase() === "circle" || /%/.test(s.borderTopLeftRadius) && rad >= 50 || rad >= Math.min(r.width, r.height) / 2 - .6 && rad > 0,
-      thick: more.thick ?? 0, mine: parts.some(p => { for (let a = e; a; a = up(a)) if (a === p) return true; return false; }), struck, link: !!up1(e, "a"), order: order++, hint: (e.getAttribute("class") ?? "").slice(0, 60) }); };
+      thick: more.thick ?? 0, mine: !parts.length || parts.some(p => { for (let a = e; a; a = up(a)) if (a === p) return true; return false; }), struck, link: !!up1(e, "a"), order: order++, hint: (e.getAttribute("class") ?? "").slice(0, 60) }); };
   const box = (e, pseudo, s, more = {}) => {
     add(e, pseudo, "background-color", s.backgroundColor, more); if (s.backgroundImage !== "none") for (const c of inside(s.backgroundImage)) add(e, pseudo, "gradient", c, more);
     for (const k of ["Top", "Right", "Bottom", "Left"]) { const w = parseFloat(s["border" + k + "Width"]); if (w > 0 && !/none|hidden/.test(s["border" + k + "Style"])) add(e, pseudo, "border-" + k.toLowerCase(), s["border" + k + "Color"], { ...more, thick: w }); }

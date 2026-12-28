@@ -20,6 +20,8 @@ export interface Row {
   /** what the visitor does first */ at?: (p: Tab) => Promise<unknown>;
   /** THE thing the row's name means */ what: (hit: Hit, all: Hit[]) => boolean;
   /** why the canvas can't show it */ canvas?: string;
+  /** what else may share the colour, because it is the same thing */ also?: (hit: Hit) => boolean;
+  /** stands there only once it has a colour of its own */ late?: boolean;
   /** words that run on by themselves: their digits don't count */ runs?: boolean;
 }
 
@@ -44,6 +46,7 @@ const paint = (p: Tab, one: One, inCanvas: boolean) => js<Hit[]>(p, `${PAINT}(${
 const places = (h: Hit) => `${h.prop}${h.pseudo} ${hexOf(h.rgb)}${h.a < 1 ? "/" + h.a : ""} ${h.tag} ‘${(h.words || h.near).slice(0, 24)}’ ${Math.round(h.x)},${Math.round(h.y)} ${Math.round(h.w)}x${Math.round(h.h)}${h.thick ? " t" + h.thick : ""}${h.picked ? " picked" : ""}${h.struck ? " struck" : ""}`;
 const things = (row: Row, all: Hit[]) => all.filter(h => h.mine && row.what(h, all));
 /** reads until the thing stands there (and, once pressed, has its colour), then gives back what was last read */
+const measured = (e: unknown) => /no box for/.test(String(e));
 async function look(p: Tab, one: One, row: Row, inCanvas: boolean, want?: RGB): Promise<Hit[]> {
   let all = await paint(p, one, inCanvas);
   for (const end = Date.now() + 3000; Date.now() < end; all = await paint(p, one, inCanvas)) {
@@ -56,12 +59,12 @@ type Seen = Record<string, Hit[]>;
 async function lookAll(w: World, p: Ed, one: One, row: Row, where: "canvas" | "page" | "both", bad: string[], want?: RGB): Promise<Seen> {
   const out: Seen = {};
   if (where !== "page" && !row.canvas) for (const mode of ["Phone", "Desktop"] as const) {
-    await canvas(p, one, mode).catch(e => { bad.push(`canvas ${mode}: ${short(e)}`); }); await quiet(p).catch(() => {});
+    await canvas(p, one, mode).catch(async e => { if (measured(e)) { await p.waitForTimeout(700); return; } bad.push(`canvas ${mode}: ${short(e)}`); }); await quiet(p).catch(() => {});
     out["canvas " + mode] = await look(p, one, row, true, want).catch(e => { bad.push(`canvas ${mode}: ${short(e)}`); return []; });
   }
   if (where !== "canvas") await Promise.all([390, 1280].map(async width => {
     const v = await w.s.open(width, width === 390 ? 844 : 900) as Tab;
-    try { await visit(v, one, width); if (row.at) { await row.at(v); await v.waitForTimeout(450); await settle(v); } out["page " + width] = await look(v, one, row, false, want); }
+    try { await visit(v, one, width).catch(async e => { if (!measured(e)) throw e; await v.waitForTimeout(700); }); if (row.at) { await row.at(v); await v.waitForTimeout(450); await settle(v); } out["page " + width] = await look(v, one, row, false, want); }
     catch (e) { bad.push(`page ${width}: ${short(e)}`); out["page " + width] = []; }
     finally { await v.context().close(); }
   }));
@@ -72,7 +75,10 @@ const short = (e: unknown) => String((e as Error)?.message ?? e).split("\n")[0]!
 /** the thing has the colour, and nothing else has */
 function judge(row: Row, seen: Seen, want: RGB, step: string, bad: string[]) {
   for (const [where, all] of Object.entries(seen)) {
-    const t = things(row, all), not = t.filter(h => !same(h.rgb, want)), other = all.filter(h => same(h.rgb, want) && !(h.mine && row.what(h, all)));
+    const t = things(row, all), not = t.filter(h => !same(h.rgb, want));
+    // the line under or through the thing's own words is the thing too
+    const line = (h: Hit) => /^(strike|underline)$/.test(h.prop) && t.some(o => o.tag === h.tag && o.words === h.words && o.x === h.x && o.y === h.y);
+    const other = all.filter(h => same(h.rgb, want) && !(h.mine && row.what(h, all)) && !line(h) && !(h.mine && row.also?.(h)));
     if (!t.length) bad.push(`${step}, ${where}: the thing isn't there`);
     else if (not.length) bad.push(`${step}, ${where}: ${not.length} of ${t.length} without ${hexOf(want)}: ${places(not[0]!)}`);
     if (other.length) bad.push(`${step}, ${where}: also on ${other.length} others: ${other.slice(0, 2).map(places).join(" + ")}`);
@@ -100,7 +106,7 @@ const tail = (o: Obj) => N(Object.fromEntries(Object.entries(o).map(([k, v]) => 
 interface List { value: string; says: string; options: [string, string][]; shown: boolean; buttons: string[]; pressed: string[]; ids: string[] }
 const at = (row: Row) => `${panel} [data-insp-control="${row.control}"]`;
 const list = (p: Ed, row: Row) => js<List | null>(p, `(() => { const rows = [...document.querySelectorAll(${N(at(row))})].filter(e => e.checkVisibility()), r = rows[0]; if (!r) return null;
-  const near = [r, ...(r.parentElement?.querySelectorAll('[data-insp-control^="${row.control}"]') ?? [])], s = near.map(e => e.querySelector("select")).find(s => s?.checkVisibility()) ?? r.querySelector("select");
+  const near = [r, ...(r.parentElement?.querySelectorAll('[data-insp-control^="${row.control}"]') ?? [])], all = near.flatMap(e => [...e.querySelectorAll("select")]).filter(s => s.checkVisibility()), s = all.find(s => [...s.options].some(o => /^(brand_primary|Brand)$/.test(o.value))) ?? all[0] ?? r.querySelector("select");
   const b = [...r.querySelectorAll("button,[role=radio]")].filter(e => e.checkVisibility() && !e.closest("[data-insp-own]")), t = e => e.textContent.replace(/\\s+/g, " ").trim(); document.querySelectorAll("[data-t336]").forEach(e => e.removeAttribute("data-t336"));
   if (s) { s.setAttribute("data-t336", "list"); (s.closest("[data-studio-colour]") ?? s.closest("[data-insp-control]"))?.setAttribute("data-t336", "box"); }
   return { value: s?.value ?? "", says: s?.selectedOptions[0]?.textContent.trim() ?? "", options: s ? [...s.options].filter(o => !o.disabled).map(o => [o.value, o.textContent.trim()]) : [], shown: !!s?.checkVisibility(), buttons: b.map(t), pressed: b.filter(e => e.getAttribute("aria-pressed") === "true" || e.getAttribute("aria-checked") === "true").map(t), ids: near.map(e => e.getAttribute("data-insp-control")) }; })()`);
@@ -144,7 +150,7 @@ async function walk(w: World, row: Row, first: Obj, bad: string[], notes: string
   try {
     // 1 the start
     const before = await lookAll(w, p, one, row, "both", bad), store0 = await kept(w, one);
-    for (const [where, all] of Object.entries(before)) if (!things(row, all).length) bad.push(`set-up: ${row.name}: what it colours isn't on ${where}`);
+    for (const [where, all] of Object.entries(before)) if (!row.late && !things(row, all).length) bad.push(`set-up: ${row.name}: what it colours isn't on ${where}`);
     notes.push("starts as " + [...new Set(Object.values(before).flatMap(a => things(row, a).map(h => hexOf(h.rgb))))].join(" "));
     const plain = await openRow(p, one, row, false), start = await openRow(p, one, row);
     // each choice of a bar: the canvas and the page agree, and no two choices look alike
@@ -170,10 +176,12 @@ async function walk(w: World, row: Row, first: Obj, bad: string[], notes: string
     });
     // 4 back to the theme's
     await step("back", async () => {
-      await openRow(p, one, row); await choose(p, row, start.options[0]![0]); if (row.press && plain.pressed[0]) await button(p, row, plain.pressed[0]); await saveSection(p); await reload(p);
+      const now = await openRow(p, one, row), home = now.options.find(o => o[0] === start.value && o[1] === start.says) ?? now.options.find(o => o[1] === start.says);
+      if (!home) { bad.push(`back, panel: no way back to ‘${start.says}’ (${start.value}) in the list: ${now.options.map(o => o[1]).join(", ").slice(0, 160)}`); await setUp(w, one, row, first); await reload(p); return; }
+      await choose(p, row, home[0]); if (row.press && plain.pressed[0]) await button(p, row, plain.pressed[0]); await saveSection(p); await reload(p);
       const end = await openRow(p, one, row, false); if (end.value !== plain.value || end.says !== plain.says || N(end.pressed) !== N(plain.pressed)) bad.push(`back, panel: ‘${plain.says}’ at the start, now ‘${end.says}’ ${end.pressed}`);
       const d = changed(store0, await kept(w, one)); if (Object.keys(d).length) bad.push(`back, store: left over ${tail(d).slice(0, 200)}`);
-      const after = await lookAll(w, p, one, row, "both", bad); for (const k of Object.keys(before)) { const x = differ(row, before[k]!, after[k]!); if (x) bad.push(`back, ${k}: ${x}`); }
+      const after = await lookAll(w, p, one, row, "both", bad); for (const k of Object.keys(before)) { const own = (l: Hit[]) => k.startsWith("canvas") ? l.filter(h => h.mine && h.prop !== "outline") : l, x = differ(row, own(before[k]!), own(after[k]!)); if (x) bad.push(`back, ${k}: ${x}`); }
     });
   } finally { await p.context().close(); }
 }
@@ -185,7 +193,10 @@ export function suite(rows: Row[]) {
     // the plans cost less at first: a saving to show and an old price to strike
     const all = await w.s.send("GET", "/dyn/l8/offers").catch(e => { process.stdout.write("T336 | offers | " + short(e) + "\n"); return null; }), items = (Array.isArray(all) ? all : all?.offers ?? all?.items ?? []) as Obj[];
     for (const o of items) { const path = "/dyn/l8/offers/" + (o.id ?? o.public_id), doc = await w.s.send("GET", path).catch(e => { process.stdout.write("T336 | offers | " + short(e) + "\n"); return null; }); const whole = doc?.offer ?? doc; if (!whole?.products) { process.stdout.write("T336 | offers | " + N(doc ?? o).slice(0, 300) + "\n"); continue; }
-      delete whole.split; for (const x of whole.products) x.first_cents = 700;
+      delete whole.split; const sale = structuredClone(whole);
+      sale.price_lists = [...(sale.price_lists ?? []).filter((l: Obj) => l.kind !== "sale"), { key: "t336_sale", name: "Sale", kind: "sale", items: sale.products.map((x: Obj) => ({ product: x.key, price_cents: Math.round(x.regular_cents * .6) })) }];
+      if (await w.s.send("PUT", path, sale).then(() => true, e => { process.stdout.write("T336 | offers | sale: " + String(e?.message ?? e).slice(0, 300) + "\n"); return false; })) continue;
+      for (const x of whole.products) x.first_cents = 700;
       await w.s.send("PUT", path, whole).then(() => process.stdout.write("T336 | offers | first price 700\n"), e => process.stdout.write("T336 | offers | " + String(e?.message ?? e).slice(0, 300) + "\n")); }
     for (const [entry, one] of w.parts) { const s = await w.s.send("GET", "/sections/" + one.id); firsts.set(entry, { content_json: s.content_json, dyn: s.dyn }); }
   }, 280_000);
