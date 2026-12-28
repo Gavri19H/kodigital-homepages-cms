@@ -15,6 +15,7 @@ import { productOfferHost } from "./product-offer-host";
 //     save of the page's own form never sends an older value back.
 // The emergency fallback (?inspector=1) omits this host.
 import { escapeHtml } from "../../templates/layout";
+import { PRICE_BOX, REFUSED_BOX } from "../box-limits";
 import { builderCount } from "../builder-design";
 import { inspectorClientScript } from "./engine";
 import { renderScreenHost, screenHostScript } from "./screen-host";
@@ -443,6 +444,112 @@ function nativeOwnersScript(page: NativePage): string {
 }());`;
 }
 
+// The lead offer's Fixed value per click and Fixed price (bid): the panel holds and sends the amount readPrice() took, or
+// Save stops at the first of the two boxes, from top to bottom of the page. The page's own hidden inputs hold the stored
+// amounts (afterRecordWrite), so an amount nobody changed is never asked.
+const leadOfferPrice = String.raw`${REFUSED_BOX}${PRICE_BOX}
+  function leadPrice(control, storedId, noteId) {
+    var priceBox = host.querySelector('[data-insp-control="' + control + '"] [data-insp-input][data-price-box]');
+    var priceStored = document.getElementById(storedId);
+    if (!priceBox || !priceStored) return null;
+    var priceField = priceBox.closest('[data-insp-control]'), priceView = priceBox.closest('[data-insp-entry]');
+    var priceTyped = false, priceNote = null, priceSeen = '';
+    function priceEdited() { return priceBox.value.trim() !== priceStored.value; }
+    // What readPrice() says of the text as it stands, without touching the box someone is typing in.
+    function priceWrong() {
+      var says = '';
+      if (priceEdited()) readPrice({ value: priceBox.value, hasAttribute: function (name) { return priceBox.hasAttribute(name); },
+        setCustomValidity: function (text) { says = text; } });
+      return !!says && boxShown(priceView, priceBox);
+    }
+    function tellPanel() { priceBox.dispatchEvent(new Event('input', { bubbles: true })); }
+    function takePrice() {
+      if (priceEdited()) readPrice(priceBox); else priceBox.setCustomValidity('');
+      if (priceTyped && priceBox.value !== priceSeen) tellPanel();
+      priceTyped = false;
+    }
+    function clearPriceNote() {
+      if (!priceNote) return;
+      if (hostStatus && hostStatus.textContent === priceNote.textContent) { hostStatus.textContent = ''; hostStatus.hidden = true; }
+      priceNote.remove();
+      priceNote = null;
+      priceBox.removeAttribute('aria-invalid');
+      priceBox.removeAttribute('aria-describedby');
+    }
+    function stopAtPrice(message) {
+      clearPriceNote();
+      priceNote = document.createElement('span');
+      priceNote.id = noteId;
+      priceNote.className = 'form-error';
+      priceNote.setAttribute('role', 'alert');
+      priceNote.textContent = message;
+      // Under the box and its unit.
+      var unit = priceBox.nextElementSibling;
+      (unit && unit.matches('.form-help') ? unit : priceBox).insertAdjacentElement('afterend', priceNote);
+      priceBox.setAttribute('aria-invalid', 'true');
+      priceBox.setAttribute('aria-describedby', priceNote.id);
+      if (hostStatus) hostStatus.setAttribute('role', 'alert');
+      say(message);
+      var section = priceBox.closest('[data-insp-tab]');
+      var button = section && section.hidden && priceView.querySelector('[data-insp-tab-btn="' + section.getAttribute('data-insp-tab') + '"]');
+      if (button) button.click();
+      for (var node = priceBox.parentElement; node; node = node.parentElement) if (node.tagName === 'DETAILS') node.open = true;
+      priceBox.focus({ preventScroll: true });
+      priceField.scrollIntoView({ block: 'center' });
+    }
+    document.addEventListener('input', function (event) {
+      if (event.target !== priceBox) return;
+      priceTyped = true;
+      priceSeen = priceBox.value;
+      // A text with a comma is no change to the panel yet; Save opens all the same.
+      window.setTimeout(function () { if (inspector.refreshChanges) inspector.refreshChanges(true); }, 0);
+    }, true);
+    // After PRICE_BOX's own listeners, which put the dot in.
+    ['focusout', 'keydown'].forEach(function (type) {
+      document.addEventListener(type, function (event) {
+        if (event.target === priceBox && (type === 'focusout' || event.key === 'Enter')) takePrice();
+      }, true);
+    });
+    if (inspector.on) inspector.on('changes', function () { if (!priceWrong()) clearPriceNote(); });
+    return {
+      take: takePrice,
+      clear: clearPriceNote,
+      stop: stopAtPrice,
+      refused: function () { return priceEdited() ? refusedBox(priceField, {}) : null; },
+      shown: function () { return boxShown(priceView, priceBox); },
+      restore: function () { priceBox.value = priceStored.value; priceBox.setCustomValidity(''); tellPanel(); },
+      // A refused price can be the stored number (1.300 over 1.3), no change to the panel: Save opens, to stop at the box.
+      opensSave: function () {
+        return priceWrong() || (priceEdited() && isNaN(Number(priceBox.value)) && boxShown(priceView, priceBox));
+      }
+    };
+  }
+  var leadPrices = [
+    leadPrice('scr-lead-offer/partner/facebook-event-on-every-click/fixed-value-per-click', 'lg-edit-clickout-meta-value', 'lg-insp-click-value-refusal'),
+    leadPrice('scr-lead-offer/card/fixed-price-bid', 'lg-edit-bid-value', 'lg-insp-price-refusal')
+  ].filter(Boolean);
+  if (leadPrices.length) {
+    var canSavePrice = inspector.canSave;
+    inspector.canSave = function () {
+      return canSavePrice() || leadPrices.some(function (price) { return price.opensSave(); });
+    };
+    var savePrice = inspector.hostSave;
+    inspector.hostSave = function () {
+      leadPrices.forEach(function (price) { price.take(); });
+      leadPrices.forEach(function (price) { price.clear(); });
+      for (var i = 0; i < leadPrices.length; i++) {
+        var stopped = leadPrices[i].refused();
+        if (!stopped || !leadPrices[i].shown()) continue;
+        leadPrices[i].stop(stopped.message);
+        return Promise.resolve({ saved: [], failed: [{ owner: 'lead-offer', message: stopped.message }] });
+      }
+      // Refused in a box that is no longer there: the stored price stays.
+      leadPrices.forEach(function (price) { if (price.refused()) price.restore(); });
+      return savePrice();
+    };
+  }
+`;
+
 function nativeAfterHostScript(page: NativePage): string {
   return String.raw`
 (function () {
@@ -624,7 +731,8 @@ function nativeAfterHostScript(page: NativePage): string {
         say('Saved.');
       }, function (error) {
         report.failed.push({ owner: 'page-form', message: error.message });
-        if (!sends || error.message !== sends.elsewhere) say('Could not save: ' + error.message);
+        if (hostStatus && formSelector === '#lg-editor-form') hostStatus.setAttribute('role', 'alert');
+        say('Could not save: ' + error.message);
       }).then(function () { return report; });
     }).then(function (report) {
       if (report.failed.length || !offersChanged()) return report;
@@ -664,7 +772,7 @@ function nativeAfterHostScript(page: NativePage): string {
   // The product offer form's own save reports in its status line, which sits in the hidden part of the page.
   var ownStatus = document.getElementById('l8-offer-status');
   var hostStatus = document.querySelector('[data-insp-host-status]');
-  ${page === "product-offer" ? productOfferHost : ""}
+  ${page === "product-offer" ? productOfferHost : ""}${page === "lead-offer" ? leadOfferPrice : ""}
   if (ownStatus && hostStatus && typeof MutationObserver === 'function') {
     new MutationObserver(function () {
       // Only Duplicate and Archive still publish through the hidden status.

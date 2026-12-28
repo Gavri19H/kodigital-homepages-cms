@@ -1,10 +1,40 @@
 import { offerSave } from "./offer-save";
 import { varPickerScript } from "../var-picker";
+import { PRICE_BOX, REFUSED_BOX } from "../../box-limits";
+
+// Only in the newer editor's new offer: a refused price gets its line here, every other box the browser's bubble.
+const newOfferCheck = String.raw`
+  ${REFUSED_BOX}
+  ${PRICE_BOX}
+  form.noValidate = true;
+  // Returns why the press stops, or ''.
+  function stopAtBox() {
+    if (fields.disabled) return '';
+    clearIssues();
+    status.textContent = '';
+    var prices = all(form, '[data-price-box]');
+    prices.forEach(readPrice);
+    var stopped = refusedBox(form, {});
+    // The browser passes over a box in a closed fold: a refused price comes before it.
+    if (stopped && stopped.target.closest('details:not([open])')) {
+      var price = prices.find(function (box) { return !box.validity.valid; });
+      if (price) stopped = refusedBox(price.closest('label'), {});
+    }
+    if (stopped && prices.includes(stopped.target)) {
+      showIssues([stopped]);
+      stopped.target.focus();
+      return stopped.message;
+    }
+    // Another box stops first: the bubble must not move on to a price. The next press reads it again.
+    prices.forEach(function (box) { box.setCustomValidity(''); });
+    return form.reportValidity() ? '' : 'Fill in the marked field first.';
+  }
+`;
 
 // The shared picker has display characters in its JS strings. Serve those as
 // Unicode escapes so the complete Studio script stays ASCII.
-function offerEditorScript(searchIds: boolean): string {
-  const idMenuHost = searchIds ? "(row.hasAttribute('data-l8-product') ? row.querySelector('details.builder-more') : row)" : "row";
+function offerEditorScript(searchIds: boolean, newOffer = false): string {
+  const idMenuHost = searchIds ? "row.querySelector('details.builder-more')" : "row";
   const pickerScript = varPickerScript(searchIds).replace(/[^\x00-\x7f]/g, ch => "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0"));
   return pickerScript + String.raw`
 (function () {
@@ -129,8 +159,10 @@ function offerEditorScript(searchIds: boolean): string {
       // Reuse the inputs so a product rename keeps both unsaved price fields.
       var pair = pairs[product.key] || host.appendChild(template('price'));
       pair.setAttribute('data-l8-price-for', product.key);
-      field(pair, 'price').parentNode.querySelector('.form-label').textContent = 'Price for ' + product.name;
-      field(pair, 'item_ref').parentNode.querySelector('.form-label').textContent = 'Coupon or price ID for ' + product.name;
+${searchIds ? `      pair.querySelector('[data-l8-price-plan]').textContent = product.name;
+      field(pair, 'price').parentNode.querySelector('.form-label').textContent = 'Price';
+      field(pair, 'item_ref').parentNode.querySelector('.form-label').textContent = 'Coupon or ID';` : `      field(pair, 'price').parentNode.querySelector('.form-label').textContent = 'Price for ' + product.name;
+      field(pair, 'item_ref').parentNode.querySelector('.form-label').textContent = 'Coupon or price ID for ' + product.name;`}
       delete pairs[product.key];
     });
     Object.keys(pairs).forEach(function (key) { host.removeChild(pairs[key]); });
@@ -207,7 +239,7 @@ function offerEditorScript(searchIds: boolean): string {
       var product = input.closest('[data-l8-product]');
       var list = input.closest('[data-l8-pricelist]');
       if (product) where = [value(product, 'product_name'), kind].filter(Boolean).join(' \u00b7 ');
-      if (list) where = [value(list, 'list_name'), idLabel(input).textContent.replace(/^Coupon or price ID for /, ''), kind].filter(Boolean).join(' \u00b7 ');
+      if (list) where = [value(list, 'list_name'), ${searchIds ? "input.closest('[data-l8-price-for]').querySelector('[data-l8-price-plan]').textContent" : "idLabel(input).textContent.replace(/^Coupon or price ID for /, '')"}, kind].filter(Boolean).join(' \u00b7 ');
     }
     var result = 'not checked' + (row.reason ? ' \u2014 ' + row.reason : '');
     if (row.status === 'found') result = row.name ? row.name + ' found' : 'found';
@@ -432,8 +464,13 @@ function offerEditorScript(searchIds: boolean): string {
     }
     if (name === 'list_kind') {
       var dates = event.target.closest('[data-l8-pricelist]').querySelector('[data-l8-sale-dates]');
-      if (event.target.value !== 'sale') dates.textContent = '';
-      else if (!dates.firstChild) dates.appendChild(template('sale-dates'));
+      ${searchIds ? `// Keep this list's inputs and original instant outside form validation.
+      if (event.target.value !== 'sale') {
+        if (dates.firstElementChild) dates.saleDraft = dates.removeChild(dates.firstElementChild);
+      } else if (!dates.firstElementChild) {
+        dates.appendChild(dates.saleDraft || template('sale-dates'));
+      }` : `if (event.target.value !== 'sale') dates.textContent = '';
+      else if (!dates.firstChild) dates.appendChild(template('sale-dates'));`}
       refreshCodeLists();
     }
     if (name === 'variable_quote') event.target.closest('[data-lg-quote-id]').setAttribute('data-lg-quote-id', event.target.value);
@@ -706,7 +743,7 @@ function offerEditorScript(searchIds: boolean): string {
     return targets;
   }
 
-  function clearIssues() {
+  function clearIssues() {${searchIds ? "\n    form.openIssues = [];" : ""}
     all(form, '[aria-errormessage]').forEach(function (target) {
       var note = document.getElementById(target.getAttribute('aria-errormessage'));
       if (!note || !note.classList.contains('l8-issue')) return;
@@ -716,9 +753,9 @@ function offerEditorScript(searchIds: boolean): string {
     });
     status.setAttribute('role', 'status'); status.classList.remove('form-error');
   }
-  function showIssues(issues) {
+  function showIssues(issues${searchIds ? ", hosted" : ""}) {
     var summary = issues.length > 1 ? [issues.length + ' issues to fix.'] : [];
-    var first;
+    var first;${searchIds ? " var firstTarget;" : ""}
     issues.forEach(function (issue, index) {
       var target = issue.target;${searchIds ? `
       if (target && form.contains(target)) {
@@ -754,11 +791,11 @@ function offerEditorScript(searchIds: boolean): string {
         target.setAttribute('aria-errormessage', noteId);
       }
       note.textContent += (note.textContent ? ' ' : '') + issue.message;
-      if (!first) first = isControl${searchIds ? " && target.type !== 'hidden' && !target.matches('select:has(+[data-choice-bar])')" : ""} ? target : note;
-    });
+      ${searchIds ? "if (!first) { first = note; firstTarget = target; }" : "if (!first) first = isControl ? target : note;"}
+    });${searchIds ? "\n    if (first) placeIssue(firstTarget, first);\n    if (hosted) return;" : ""}
     status.setAttribute('role', 'alert'); status.classList.add('form-error');
     status.textContent = summary.join(' ');
-    (first || status).scrollIntoView({ block: 'center' });
+    ${searchIds ? "if (!first) status" : "(first || status)"}.scrollIntoView({ block: 'center' });
   }
 
   // Duplicate validates the saved document, even if rows have since been removed from the draft.
@@ -855,13 +892,14 @@ function offerEditorScript(searchIds: boolean): string {
       return retry;
     });
   }
-  form.addEventListener('submit', function (event) {
+${newOffer ? newOfferCheck : ""}  form.addEventListener('submit', function (event) {
     event.preventDefault();
-    ${searchIds ? "if (form.hostSave) return form.hostSave();\n    " : ""}persist('save');
+    ${newOffer ? "if (stopAtBox()) return;\n    " : ""}${searchIds ? "if (form.hostSave) return form.hostSave();\n    " : ""}persist('save');
   });
   var saveButton = form.querySelector('button[type="submit"]');
   if (saveButton) saveButton.lgSave = function (${searchIds ? "press" : ""}) {${searchIds ? "\n    if (press) return persist('save', press);" : ""}
-    return form.reportValidity() ? persist('save') : Promise.resolve('Fill in the marked field first.');
+    ${newOffer ? "var stopped = stopAtBox();\n    return stopped ? Promise.resolve(stopped) : persist('save');"
+      : "return form.reportValidity() ? persist('save') : Promise.resolve('Fill in the marked field first.');"}
   };
   window.addEventListener('pageshow', function (event) {
     if (event.persisted) fields.disabled = false;
@@ -872,4 +910,5 @@ function offerEditorScript(searchIds: boolean): string {
 }
 
 export const OFFER_EDITOR_SCRIPT = offerEditorScript(false);
+export const OFFER_EDITOR_SCRIPT_NEW = offerEditorScript(false, true);
 export const OFFER_EDITOR_SCRIPT_V2 = offerEditorScript(true);

@@ -1,3 +1,4 @@
+import { PRICE_ABOVE_ZERO, PRICE_BOX_ATTRS } from "../box-limits";
 import { partCaptions } from "./part-captions";
 import { inspectorLayoutScript, inspectorLayoutStyles } from "./layout";
 import { lookPanelStyles } from "../look-panel/style";
@@ -242,7 +243,8 @@ function renderFieldBody(control: CatalogueControl, binding: Binding | undefined
     case "num": {
       const unit = control.unit ? ` <span class="form-help">${escapeHtml(control.unit)}</span>` : "";
       const value = absent && Number.isFinite(Number(absent)) ? escapeHtml(absent) : "";
-      return `<input class="form-input" type="number" ${input} step="any" value="${value}"${hint}>${unit}`;
+      const box = binding?.kind === "scalar" && binding.price ? `${PRICE_BOX_ATTRS} ${PRICE_ABOVE_ZERO} ${input}` : `type="number" ${input} step="any"`;
+      return `<input class="form-input" ${box} value="${value}"${hint}>${unit}`;
     }
     case "area":
       return `<textarea class="form-input" ${input}${hint}>${escapeHtml(absent)}</textarea>`;

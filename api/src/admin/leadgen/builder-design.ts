@@ -463,6 +463,11 @@ body:has([data-builder-studio]) :is(.studio-confirm,.studio-reason) >button:is(.
 [data-builder] .toolbar+.card,[data-builder] .lg-insp-native,[data-builder] .lg-insp-host{padding:0;border:0;border-radius:0}
 [data-builder] .lg-insp-host-save{display:flex;align-items:center;gap:6px}
 [data-builder] .lg-insp-host-save p{margin:0;color:var(--a-muted);font-size:13px}
+@media(max-width:640px){
+  /* A lead offer's refusal at Save: a row of its own under the header's row, Save whole. */
+  [data-builder] [data-insp-native=lead-offer] .lg-insp-host-save:has(>[role=alert]:not([hidden],:empty)){display:contents}
+  [data-builder] [data-insp-native=lead-offer] .lg-insp-host-save>[role=alert]:not([hidden],:empty){order:1;flex:0 0 100%}
+}
 [data-builder] .builder-head>.lg-insp-screens{border:0;padding:0;min-width:0;gap:3px;flex:0 1 auto}
 [data-builder] .lg-insp-native .lg-insp-screens:has([data-insp-screen]:only-child),
 [data-builder] .lg-insp-host [data-insp-entry]>.builder-group,
@@ -1824,7 +1829,7 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
   & .lg-top-back{order:0;flex:none;padding:2px 8px;border-radius:6px;font:600 11.5px/18px var(--a-font)}
   & .builder-head .studio-unsaved{flex:none;width:6px;height:6px;border-radius:50%;background:#C47A00;font-size:0;overflow:hidden}
   & .offer-state{position:relative;flex:none;font:600 10.5px/1.4 var(--a-font);border-radius:999px;background:#E3F4EC;color:#1F8A5B;padding:2px 8px}
-  & [data-insp-host-status]{margin:6px 12px 0;font-size:11.5px}
+  & [data-insp-host-status]{margin:6px 12px 0!important;font-size:11.5px}
   & [data-insp-tab-btn]{border-radius:6px;padding:3px 8px;font:600 11px/1.45 var(--a-font)}
   & .studio-tabs{flex-wrap:nowrap;gap:4px;margin:0;padding:0 0 8px}
   & [data-insp-tab]{max-width:540px}
@@ -1851,19 +1856,21 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
   & .l8-actions [role=status]:empty{display:none}
   & .form-help{font:400 10.5px/1.45 var(--a-font);color:var(--a-faint);margin:6px 0 0}
   & .l8-issue{display:block;margin:4px 0 0}
-  & .l8-grid>.l8-issue{grid-column:1/-1;margin:-5px 0 0}
+  & .l8-grid>.l8-issue{grid-column:1/-1;--refusal-gap:-5px}
+  & .l8-grid>:is([data-l8-action=remove-rate],[data-l8-action=remove-product-label]){justify-self:start}
   & .builder-more{margin:6px 0 0;padding:0;border:0}
   & .card>.builder-more{margin:0}
   & .builder-more>summary{font:600 11.5px/1.45 var(--a-font);margin:0;padding:0}
   & .builder-more[open]>summary{margin-bottom:6px}
-  & [data-l8-product]>.builder-more[open]>summary{margin-bottom:9px}
-  & [data-l8-product] [data-l8-id-menu]{flex-wrap:wrap}
-  & [data-l8-product] [data-l8-list-tools]:not([hidden]){display:flex;gap:6px}
+  & [data-l8-price-plan]{grid-column:1/-1;font:600 11.5px/1.45 var(--a-font);overflow-wrap:anywhere}
+  & :is([data-l8-product],[data-l8-pricelist])>.builder-more[open]>summary{margin-bottom:9px}
+  & :is([data-l8-product],[data-l8-pricelist]) [data-l8-id-menu]{flex-wrap:wrap}
+  & :is([data-l8-product],[data-l8-pricelist]) [data-l8-list-tools]:not([hidden]){display:flex;gap:6px}
   & .builder-more>.l8-grid{margin-top:0}
   & :is([data-l8-settings],[data-lg-quote-id])>.card+.card{margin-top:8px}
   & :is([data-l8-settings],[data-lg-quote-id])>.card:has(>.builder-more){padding:8px 12px}
   & [data-lg-quote-id]>.form-help{margin:4px 0 9px}
-  & :is([data-insp-control$="/plans/plans"],[data-insp-control$="/payment/apple-pay"],[data-insp-control$="/payment/fallback-offer"])>.form-label,
+  & :is([data-insp-control$="/plans/plans"],[data-insp-control$="/prices/price-lists"],[data-insp-control$="/prices/codes"],[data-insp-control$="/payment/apple-pay"],[data-insp-control$="/payment/fallback-offer"])>.form-label,
   & label:has(> :is([name=plan_source],[name=identity],[name=app_api_base])),
   & [data-l8-plan-rule]:not([role=alert]){display:none}
   & .l8-choices:has(input[type=checkbox]){display:block}

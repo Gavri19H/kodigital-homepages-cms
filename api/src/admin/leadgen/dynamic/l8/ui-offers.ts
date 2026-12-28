@@ -8,7 +8,8 @@ import {
 import { listProductOffers, loadProductOffer } from "../../../../public/leadgen/dynamic/l8/store";
 import { listOfferFunnels } from "./offers-handlers";
 import { renderOfferKeys } from "./ui-offer-keys";
-import { OFFER_EDITOR_SCRIPT, OFFER_EDITOR_SCRIPT_V2 } from "./ui-offer-script";
+import { PRICE_BOX_ATTRS } from "../../box-limits";
+import { OFFER_EDITOR_SCRIPT, OFFER_EDITOR_SCRIPT_NEW, OFFER_EDITOR_SCRIPT_V2 } from "./ui-offer-script";
 import {
   offerPriceAmount, offerSettingsTemplates, type PlanDescription, planDescriptions, productLabelRow, renderOfferSettings, renderPaymentSettings,
 } from "./ui-offer-settings";
@@ -135,8 +136,8 @@ function radios(label: string, name: string, choices: Record<string, string>, va
   return `<fieldset class="l8-group"><legend class="form-label">${label}</legend><div class="l8-choices">${inputs}</div></fieldset>`;
 }
 
-function money(label: string, name: string, cents?: number): string {
-  return input(label, name, offerPriceAmount(cents), 'type="number" min="0" step="0.01" inputmode="decimal"');
+function money(label: string, name: string, comma: boolean, cents?: number): string {
+  return input(label, name, offerPriceAmount(cents), comma ? PRICE_BOX_ATTRS : 'type="number" min="0" step="0.01" inputmode="decimal"');
 }
 
 function dateTime(label: string, name: string, utc?: string): string {
@@ -168,8 +169,8 @@ function productCard(products: OfferProduct[], builder: boolean, product?: Offer
       ${input("Product name", "product_name", product?.name)}
       ${select("Kind", "kind", [["subscription", "Subscription"], ["one_time", "One-time"]], product?.kind ?? "subscription")}
       ${checkbox("Add-on", "addon", product?.addon ?? false)}
-      ${money("Regular price", "regular", product?.regular_cents)}
-      ${money("First price", "first", product?.first_cents)}${builder ? `
+      ${money("Regular price", "regular", builder, product?.regular_cents)}
+      ${money("First price", "first", builder, product?.first_cents)}${builder ? `
     </div>
     ${rule?.brief ? `<p class="form-help">${escapeHtml(rule.brief)}</p>` : ""}
     <details class="builder-more"${rule?.invalid ? " open" : ""}><summary>More</summary>
@@ -191,10 +192,10 @@ function productCard(products: OfferProduct[], builder: boolean, product?: Offer
   </div>`;
 }
 
-function pricePair(key: string, name: string, saved?: { index: number; item: OfferPriceItem }): string {
+function pricePair(key: string, name: string, heading: boolean, comma: boolean, saved?: { index: number; item: OfferPriceItem }): string {
   const itemIndex = saved ? ` data-l8-saved-item="${saved.index}"` : "";
-  return `<div class="l8-grid" data-l8-price-for="${escapeHtml(key)}"${itemIndex}>
-    ${money("Price for " + name, "price", saved?.item.price_cents)}
+  return `<div class="l8-grid" data-l8-price-for="${escapeHtml(key)}"${itemIndex}>${heading ? '<strong data-l8-price-plan></strong>' : ""}
+    ${money("Price for " + name, "price", comma, saved?.item.price_cents)}
     ${input("Coupon or price ID for " + name, "item_ref", saved?.item.provider_ref)}
   </div>`;
 }
@@ -206,7 +207,7 @@ function saleDates(list?: OfferPriceList): string {
   </div><p class="form-help">Starts and ends use your local time.</p></div>`;
 }
 
-function priceListCard(products: OfferProduct[], builder: boolean, list?: OfferPriceList): string {
+function priceListCard(products: OfferProduct[], builder: boolean, comma: boolean, list?: OfferPriceList): string {
   const prices = new Map(list?.items.map((item, index) => [item.product, { item, index }]));
   return `<div class="l8-entry" data-l8-pricelist ${rowAttrs(list)}>
     <div class="l8-grid">
@@ -215,7 +216,7 @@ function priceListCard(products: OfferProduct[], builder: boolean, list?: OfferP
       ${input("Badge text", "badge", list?.label, 'type="text" aria-describedby="l8-badge-help"')}
     </div>
     ${builder ? '<details class="builder-more"><summary>More</summary>' : ""}<div data-l8-sale-dates>${!list || list.kind === "sale" ? saleDates(list) : ""}</div>
-    <div class="l8-prices">${products.map(p => pricePair(p.key!, p.name, prices.get(p.key!))).join("")}</div>
+    <div class="l8-prices">${products.map(p => pricePair(p.key!, p.name, builder, comma, prices.get(p.key!))).join("")}</div>
     <div class="l8-actions">${button("Remove price list", "remove-pricelist")}</div>${builder ? "</details>" : ""}
   </div>`;
 }
@@ -237,6 +238,8 @@ function editor(doc: OfferDoc, payment: string, keys: string, builder = false): 
   const path = doc.id ? offersPath + "/" + encodeURIComponent(doc.id) : offersPath;
   const canArchive = doc.id && doc.status !== "archived";
   const rules = planDescriptions(doc.products, doc, builder);
+  // A price in a price list takes a comma on a saved offer only; a product's own prices take it in the whole newer editor.
+  const comma = builder && !!doc.id;
   const heading = builder ? (doc.id ? "" : `<div class="builder-head">
     <h1 id="l8-offer-title">New product offer</h1>
     <a href="${offersPath}" class="builder-crumb">‹ Product offers</a>
@@ -258,7 +261,7 @@ function editor(doc: OfferDoc, payment: string, keys: string, builder = false): 
       <section class="card">
         <div class="l8-header"><h2 class="card-title">Price lists</h2>${button("Add price list", "add-pricelist")}</div>
         <p class="form-help" id="l8-badge-help">{%} becomes the saving, e.g. SAVE {%}</p>
-        <div id="l8-pricelists">${doc.price_lists.map(list => priceListCard(doc.products, builder, list)).join("")}</div>
+        <div id="l8-pricelists">${doc.price_lists.map(list => priceListCard(doc.products, builder, comma, list)).join("")}</div>
       </section>
       <section class="card">
         <div class="l8-header"><h2 class="card-title">Codes</h2>${button("Add code", "add-code")}</div>
@@ -281,10 +284,10 @@ function editor(doc: OfferDoc, payment: string, keys: string, builder = false): 
     </fieldset>
   </form>
   <template id="l8-product-template">${productCard([], builder)}</template>
-  <template id="l8-pricelist-template">${priceListCard([], builder)}</template>
+  <template id="l8-pricelist-template">${priceListCard([], builder, comma)}</template>
   <template id="l8-sale-dates-template">${saleDates()}</template>
   <template id="l8-code-template">${codeRow([])}</template>
-  <template id="l8-price-template">${pricePair("", "")}</template>
+  <template id="l8-price-template">${pricePair("", "", comma, comma)}</template>
   ${offerSettingsTemplates(controls)}`;
 }
 
@@ -328,7 +331,8 @@ export async function productOfferEditorPage(c: UiContext): Promise<Response> {
   name.addEventListener('input', refreshName);
   var app = form.querySelector('[data-insp-control$="/payment/app-api-base-url"]');
   app.querySelector('.form-label').textContent = 'App address';
-  app.querySelector('input').setAttribute('aria-label','App API base URL');
+  app.querySelector('input').setAttribute('aria-label','App address');
+  app.querySelector('input').type = 'url';
   var payment = form.querySelector('[data-insp-tab="Payment"]');
   ['app-api-base-url','buyer-identity','plan-source'].forEach(function (key) {
     payment.prepend(payment.querySelector('[data-insp-control$="/payment/' + key + '"]'));
@@ -355,6 +359,11 @@ export async function productOfferEditorPage(c: UiContext): Promise<Response> {
   fold(settings);
   form.querySelector('[name=methods_layout][value=choice]').parentElement.lastChild.textContent = 'As a choice';
   form.querySelector('[data-l8-issue-path="settings.wallets"] .form-help').textContent = 'PayPal requires Stripe support.';
+  var prices = form.querySelector('[data-insp-tab="Prices"]');
+  prices.querySelector('[name=from_link]').parentElement.lastChild.textContent = 'Link codes';
+  prices.querySelector('[name=promo_from_link]').parentElement.lastChild.textContent = 'Any promo code';
+  prices.querySelector('[data-l8-codes-help]').textContent = 'Any promo code needs Link codes and Stripe.';
+  prices.querySelector('[data-insp-control$="/prices/other-offers-in-the-same-traffic-split"] > .form-label').textContent = 'Same traffic split';
   function planLabels(scope) {
     scope.querySelectorAll('[data-l8-product]').forEach(function (row) {
       var more = row.querySelector('details .l8-grid');
@@ -371,7 +380,6 @@ export async function productOfferEditorPage(c: UiContext): Promise<Response> {
       });
     });
     scope.querySelectorAll('[data-l8-action="open-id-lists"]').forEach(function (button) {
-      button.setAttribute('aria-label', button.textContent);
       button.textContent = 'Browse IDs';
     });
   }
@@ -398,8 +406,12 @@ export async function productOfferEditorPage(c: UiContext): Promise<Response> {
     return;
   }
 }());`;
-    return c.html(shell(c, `<style>${editorFontFaces}</style>` + page.slice(0, end) + native.renderNativeHost("product-offer", doc.name) + page.slice(end),
+    const offerStyles = `<style>${editorFontFaces}
+      [data-builder] #l8-offer [data-insp-native=product-offer] :is([data-l8-product],[data-l8-pricelist]) .builder-more[open]>summary{margin-bottom:9px}
+      [data-builder] #l8-offer [data-insp-native=product-offer] .l8-group:has([name=show_prices]){margin-top:0}
+    </style>`;
+    return c.html(shell(c, offerStyles + page.slice(0, end) + native.renderNativeHost("product-offer", doc.name) + page.slice(end),
       OFFER_EDITOR_SCRIPT_V2 + native.nativeHostScripts("product-offer") + v2Script));
   }
-  return c.html(shell(c, page, OFFER_EDITOR_SCRIPT));
+  return c.html(shell(c, page, useInspectorV2(c) ? OFFER_EDITOR_SCRIPT_NEW : OFFER_EDITOR_SCRIPT));
 }
