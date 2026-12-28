@@ -6,7 +6,7 @@ import { join } from "node:path";
 import type { Page } from "playwright";
 import { describe, it } from "vitest";
 import { settle } from "./helpers/dyn-t117-editor";
-import { LINE, open as openRow, see, set, startRig, tab, toSites } from "./helpers/dyn-t234-rig";
+import { LINE, open as openRow, see, set, startRig, tab } from "./helpers/dyn-t234-rig";
 import { PRESS, openWorld, settle as still } from "./helpers/dyn-t253";
 import { EDITOR, next, openStage, words as wordsPart } from "./helpers/t39-stage";
 
@@ -146,6 +146,8 @@ interface Screen {
   rest?(): Promise<void>;
   /** The panel scrolls inside itself: its picture needs a higher window. */
   tall?: boolean;
+  /** How many rows the sentence may take, where it isn't 2 at 390 and 1 at 1280. */
+  rows?: number;
 }
 async function longest(screen: string, width: 390 | 1280, start: (width: 390 | 1280) => Promise<Screen>): Promise<void> {
   const name = `T327-longest-${screen}`, wrong: string[] = [];
@@ -200,7 +202,7 @@ async function longest(screen: string, width: 390 | 1280, start: (width: 390 | 1
     say("the sentence stands after a refused Save", LINE, there ? LINE : "no such sentence", there);
     await run("folds()");
     await run("quietly(false)"); const m = await look("with the sentence");
-    if (there) { say("with the sentence: how often", "once", m.sentence, m.sentence === 1); const most = width === 390 ? 2 : 1; say("with the sentence: its rows", `at most ${most}`, m.rows, m.rows.every(n => n <= most)); }
+    if (there) { say("with the sentence: how often", "once", m.sentence, m.sentence === 1); const most = s.rows ?? (width === 390 ? 2 : 1); say("with the sentence: its rows", `at most ${most}`, m.rows, m.rows.every(n => n <= most)); }
   } catch (e) { say("every step could be done", "done", String(e.message ?? e).slice(0, 700), false); } finally { await s.close(); }
   if (wrong.length) throw new Error(`${wrong.length} WRONG // ${wrong.join(" // ").slice(0, 6000)}`);
 }
@@ -232,10 +234,10 @@ async function launchStatus(width: 390 | 1280): Promise<Screen> {
   return { page, root: launchRoot, bare: true, writes: () => r.sent.length, close: () => r.close(),
     async again() { await r.reload(); await go(page); },
     async refuse() {
-      const there: Page = await r.w.window(); let answered = false;
-      there.on("response", a => { if (a.request().method() !== "GET" && !/preview|check|validate|compare|\/plan\b/i.test(a.url())) answered = true; });
-      try { await there.goto(r.w.edit); await settle(there); await toSites(there); await go(there); await press(there, "Archived", () => answered); if (!answered) throw new Error("the other window's Archived sent nothing"); } finally { await there.close(); }
-      const from = r.sent.length; await press(page, "Draft", () => r.sent.slice(from).some(x => x.status));
+      // The server's own 412, given at once as in "launch-status-conflict" of dyn-t327-4: here only the look counts. It stays until the sentence stands (Draft may read and send once more by itself), then everything goes through again.
+      const { rule } = r.w.kit, from = r.sent.length;
+      rule.refuse = (q: { method: string; path: string }) => q.method !== "GET" && /\/activation\//.test(q.path) ? new Response(JSON.stringify({ ok: false, error: LINE }), { status: 412, headers: { "content-type": "application/json" } }) : null;
+      try { await press(page, "Draft", () => r.sent.slice(from).some(x => x.status)); await page.getByText(LINE, { exact: true }).filter({ visible: true }).first().waitFor({ timeout: 4000 }).catch(() => {}); } finally { rule.refuse = null; }
     } };
 }
 const PANEL = "[data-funnel-settings]", SAVE = `${PANEL} [data-funnel-settings-save]`;
@@ -252,7 +254,7 @@ async function settings(width: 390 | 1280): Promise<Screen> {
     await page.route(/double-count-check/, a => a.fulfill({ status: 200, contentType: "application/json", body: '{"warnings":[]}' }));
     const show = async () => { await page.locator("[data-insp-tab-btn]").filter({ hasText: /^\s*Settings\s*$/ }).filter({ visible: true }).first().click({ timeout: 10000 }); await page.locator(SAVE).waitFor({ state: "visible", timeout: 8000 }); };
     await page.goto(`${EDITOR}/admin/leadgen/quotes/${q.public_id}/edit`, { timeout: 15000 }); await show();
-    return { page, root: `document.querySelector(${N(PANEL)})`, writes: () => writes, close, rest: () => atRest(page),
+    return { page, root: `document.querySelector(${N(PANEL)})`, writes: () => writes, close, rest: () => atRest(page), rows: 2, // its panel is 290 px wide at 1280 too
       async again() { await page.reload({ timeout: 15000 }); await show(); },
       async refuse() {
         await s.send("PUT", `/variants/${version}`, { lander_headline: `There ${++turn}` });
