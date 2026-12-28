@@ -60,17 +60,17 @@ const offerDocumentSql = `json_object(
       'settings', json_patch(?, CASE WHEN json_valid(o.settings_json) THEN o.settings_json ELSE '{}' END)
     )`;
 
-async function readOfferSnapshot(db: D1Database, publicId: string) {
+export async function readOfferSnapshot(db: D1Database, publicId: string) {
   // One snapshot keeps prices, provider references and settings from the same save.
   const row = await db.prepare(`
-    SELECT ${offerDocumentSql} AS document, o.settings_json FROM leadgen_dyn_product_offers o WHERE o.public_id = ?
-  `).bind(JSON.stringify(DEFAULT_OFFER_SETTINGS), publicId).first<{ document: string; settings_json: string }>();
+    SELECT ${offerDocumentSql} AS document, o.settings_json, o.updated_at FROM leadgen_dyn_product_offers o WHERE o.public_id = ?
+  `).bind(JSON.stringify(DEFAULT_OFFER_SETTINGS), publicId).first<{ document: string; settings_json: string; updated_at: string }>();
   // Optional OfferDoc fields are absent on the wire and NULL in their columns.
   if (!row) return null;
   const doc: OfferDoc & { settings: ReturnType<typeof settingsForStorage> } =
     JSON.parse(row.document, (_key, value) => value === null ? undefined : value);
   if (!doc.settings?.payment_settings && !doc.settings?.label_settings && !doc.settings?.product_payments) {
-    return { doc, storedSettings: row.settings_json, storedDocument: row.document };
+    return { doc, storedSettings: row.settings_json, storedDocument: row.document, number: row.updated_at };
   }
   const { payment_settings, label_settings, product_payments, ...settings } = doc.settings;
   if (product_payments) {
@@ -85,8 +85,10 @@ async function readOfferSnapshot(db: D1Database, publicId: string) {
     ...(payment_settings !== undefined && { payment_settings }),
     ...(label_settings !== undefined && { label_settings }),
   };
-  return { doc: offer, storedSettings: row.settings_json, storedDocument: row.document };
+  return { doc: offer, storedSettings: row.settings_json, storedDocument: row.document, number: row.updated_at };
 }
+
+export type StoredOffer = { doc: OfferDoc; number: string };
 
 export async function loadProductOffer(db: D1Database, publicId: string): Promise<OfferDoc | null> {
   return (await readOfferSnapshot(db, publicId))?.doc ?? null;
@@ -230,7 +232,7 @@ function clearPricesAndCodes(db: D1Database, publicId: string, scope: string): D
 }
 
 async function writeOffer(db: D1Database, doc: OfferToWrite, settings = JSON.stringify(settingsForStorage(doc)),
-  stored?: { storedSettings: string; storedDocument: string }): Promise<boolean> {
+  stored?: { storedSettings: string; storedDocument: string; number: string }): Promise<boolean> {
   const fromLink = Number(doc.codes.from_link);
   // Bound JSON arrays keep the number of bindings constant as the catalog grows.
   const products = JSON.stringify(doc.products);
@@ -242,12 +244,13 @@ async function writeOffer(db: D1Database, doc: OfferToWrite, settings = JSON.str
       .bind(doc.name, doc.provider, doc.mode, doc.status, settings, fromLink, doc.id)
     // A changed snapshot yields NULL for the required settings column and rolls back
     // the batch. The caller then merges and validates against the newer offer. The snapshot is all this write
-    // replaces: name, plans, price lists and codes too.
+    // replaces: name, plans, price lists and codes too. updated_at is the offer's running number: up at every write.
     : db.prepare(`UPDATE leadgen_dyn_product_offers SET name = ?, provider = ?, mode = ?, status = ?,
-        settings_json = (SELECT ? WHERE settings_json = ? AND ? =
-          (SELECT ${offerDocumentSql} FROM leadgen_dyn_product_offers o WHERE o.public_id = ?)), codes_from_link = ?, updated_at = datetime('now')
+        settings_json = (SELECT ? WHERE settings_json = ? AND updated_at = ? AND ? =
+          (SELECT ${offerDocumentSql} FROM leadgen_dyn_product_offers o WHERE o.public_id = ?)), codes_from_link = ?,
+        updated_at = MAX(datetime(updated_at, '+1 second'), datetime('now'))
         WHERE public_id = ?`)
-      .bind(doc.name, doc.provider, doc.mode, doc.status, settings, stored.storedSettings, stored.storedDocument,
+      .bind(doc.name, doc.provider, doc.mode, doc.status, settings, stored.storedSettings, stored.number, stored.storedDocument,
         JSON.stringify(DEFAULT_OFFER_SETTINGS), doc.id, fromLink, doc.id)];
   if (!creating) {
     statements.push(...clearPricesAndCodes(db, doc.id, offerIdSql),
@@ -359,30 +362,29 @@ function withStoredIds(value: unknown, lost: unknown, doc: OfferDoc): unknown {
 
 // `refuse` comes with a Save that names the version it was made from. It is asked about the offer as stored in every
 // round, before anything is written, unless all that was sent is stored already. `lost` are the page's own earlier Saves
-// that never got an answer: when one of them is exactly what is stored, nobody else changed the offer since.
+// that never got an answer: `own` says that one of them is exactly what is stored. Answers the offer with its number.
 export async function saveProductOffer<Refused = never>(
-  db: D1Database, publicId: string, value: unknown, refuse?: (stored: OfferDoc) => Promise<Refused | undefined>,
+  db: D1Database, publicId: string, value: unknown, refuse?: (stored: StoredOffer, own: boolean) => Promise<Refused | undefined>,
   lost: unknown[] = [],
-): Promise<OfferDoc | Refused | null> {
+): Promise<StoredOffer | Refused | null> {
   for (let attempt = 0; attempt < 3; attempt++) {
     const saved = await readOfferSnapshot(db, publicId);
     if (!saved) return null;
     let edit = value;
     if (refuse) {
-      if (alreadyStored(value, saved)) return saved.doc;
+      if (alreadyStored(value, saved)) return saved;
       const own = lost.find(sent => alreadyStored(sent, saved));
-      if (own === undefined) {
-        const refused = await refuse(saved.doc);
-        if (refused !== undefined) return refused;
-      } else edit = withStoredIds(value, own, saved.doc);
+      const refused = await refuse(saved, own !== undefined);
+      if (refused !== undefined) return refused;
+      if (own !== undefined) edit = withStoredIds(value, own, saved.doc);
     }
     // Open + Save with no edit writes nothing (and keeps updated_at): the editor never writes a value you did not change.
     // Checked before the save rules, so an untouched offer saved before a newer rule (the coupon rule) never errors.
-    if (untouched(edit, saved)) return saved.doc;
+    if (untouched(edit, saved)) return saved;
     const doc = identifyOffer(validatedEdit(edit, saved.doc), saved.doc);
     const settings = JSON.stringify(settingsForStorage(doc));
     try {
-      return await writeOffer(db, doc, settings, saved) ? loadProductOffer(db, publicId) : null;
+      return await writeOffer(db, doc, settings, saved) ? await readOfferSnapshot(db, publicId) : null;
     } catch (error) {
       const message = error instanceof Error ? `${error.message} ${error.cause ?? ""}` : String(error);
       if (!message.includes("NOT NULL constraint failed: leadgen_dyn_product_offers.settings_json")) throw error;
