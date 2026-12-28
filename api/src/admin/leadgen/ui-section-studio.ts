@@ -23629,14 +23629,15 @@ ${inspector ? `        saveRunning = false;
         saveBtn.disabled = false;
         if (errEl) { errEl.hidden = false; errEl.textContent = ${inspector ? "'Save not confirmed. Try again.'" : "'Save request failed'"}; }
       })${inspector ? `.then(function (res) {
-        saveRunning = false;
+        saveRunning = saveBtn.lgSaveRunning = false;
         // The focus ends on Save, also when the press itself didn't move it there (Safari), unless the hand went on or types.
         var now = document.activeElement;
         if (now === document.body || now === held && !now.matches('input,textarea,select,iframe,[contenteditable]')) saveBtn.focus();
         if (res && res.resumeSave) goOnSaving();
       });
       var held = saveHeld;
-      saveRunning = saveBtn.disabled = true` : ""};
+      // window-focus.ts reads the mark: the focus comes back to this button.
+      saveBtn.lgSaveRunning = saveRunning = saveBtn.disabled = true` : ""};
     });
   }
   var archiveBtn = document.getElementById('lg-section-archive');

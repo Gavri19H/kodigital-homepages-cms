@@ -7,7 +7,7 @@
 //  - opened, and the cursor is not inside: to the first field, else to Cancel or Close.
 //  - closed, and the cursor is nowhere: to the opener. Drawn anew: to the same button. Hidden in a closed group or menu: to
 //    its heading, or to where the cursor was before, the button of the menu. Gone (Delete): to the first thing still there
-//    in the same list.
+//    in the same list. Save, switched off only while its save runs: nowhere, the end of the save puts the cursor on it.
 //
 // No comments in the emitted script (see clip-reveal.ts). ES5, ASCII.
 
@@ -77,6 +77,7 @@ export const LG_WINDOW_FOCUS_SCRIPT = `
     for (var i = path.length - 1; i >= 0; i--) {
       var to = near(path[i]);
       if (to) { to.focus(); return; }
+      if (path[i].el.lgSaveRunning) { return; }
     }
   }
   function check(win, quiet) {

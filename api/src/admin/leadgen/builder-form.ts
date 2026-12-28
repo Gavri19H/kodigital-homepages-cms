@@ -168,8 +168,8 @@ export const formStyles = `
   & #lg-quote-new-save[aria-disabled=true]{opacity:.55;cursor:default}
 }
 [data-builder][data-builder] #lg-quote-new-form{
-  & .card{display:grid;grid-template-columns:minmax(0,1fr);gap:9px;margin:0}
-  & .form-group{margin:0;min-width:0;max-width:540px}
+  & .card{display:grid;grid-template-columns:minmax(0,1fr);gap:9px;max-width:540px;margin:0}
+  & .form-group{margin:0;min-width:0}
   & .form-label{display:block;margin:0 0 3px}
   & :is(input,select){width:100%;min-width:0;height:30px;margin:0;line-height:16px;text-overflow:ellipsis}
   & #lg-q-activity-new{margin-top:6px}

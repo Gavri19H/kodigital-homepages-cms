@@ -146,6 +146,8 @@ export function wrappedGap(p: Page, gap: number): Promise<string> {
     let e = [...root.querySelectorAll("label")].find((e: any) => text(e) && field(e) && field(e).checkVisibility() && field(e).getBoundingClientRect().height > 1) as any;
     if (!e) { e = root.ownerDocument.createElement("label"); e.append("Planted name", root.ownerDocument.createElement("input")); root.prepend(e); }
     const f = field(e); text(e).after(f); for (const [k, v] of [["display", "block"], ["padding", "0"]]) e.style.setProperty(k, v, "important"); for (const [k, v] of [["display", "block"], ["position", "static"], ["margin", `${gap}px 0 0`]]) f.style.setProperty(k, v, "important");
+    // The line exactly as high as its letters: the browser rounds letters inside a higher line up to 1 px off its middle, and the planted gap would read as 17 or 19.
+    { const range = root.ownerDocument.createRange(); range.selectNodeContents(text(e)); e.style.setProperty("line-height", `${range.getClientRects()[0].height}px`, "important"); }
     return [...e.childNodes].filter((n: any) => n.nodeType === 3).map((n: any) => n.data).join(" ").replace(/\s+/g, " ").trim().slice(0, 40); }, gap);
 }
 /** What stands in none of the finished panels: both numbers. Gaps may differ by 1 px. */
