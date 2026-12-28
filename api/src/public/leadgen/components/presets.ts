@@ -5834,7 +5834,6 @@ export function renderCardPanel(
       "border-radius": node.props?.round_corners === "top" ? `${corner} ${corner} 0 0` : corner,
       padding: cardPanelPaddingValue(design, propStr(node, "padding")),
       "margin-left": node.layout?.align === "start" ? "0" : undefined,
-      "margin-right": node.layout?.align === "end" ? "0" : undefined,
     }) +
     `>` +
     renderNodes(containerChildren(node), design, depth + 1, state, partId) +
