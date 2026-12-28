@@ -251,7 +251,10 @@ for (const width of WIDTHS) describe("T84.1 PayPro at " + width, () => {
       await page.reload();
       const tab = page.locator('[data-insp-tab-btn="Payment" i]:visible').first();
       const field = page.locator('input[name="test_user_ids"]:visible').first();
-      if (await page.locator('[data-insp-native="product-offer"]').count()) await tab.click();
+      if (await page.locator('[data-insp-native="product-offer"]').count()) {
+        await tab.click();
+        if (!await field.isVisible()) await page.locator("summary:visible").filter({ hasText: /^\s*Payment settings\s*$/ }).first().click();
+      }
       await field.waitFor();
       await field.scrollIntoViewIfNeeded();
       expect((await field.inputValue()).split(/[,\s]+/)).toEqual(listed);
