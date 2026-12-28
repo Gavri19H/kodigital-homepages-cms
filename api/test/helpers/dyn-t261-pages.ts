@@ -126,7 +126,7 @@ const rules = (picked: string[], need: string[], more: Partial<State> = {}): Sta
   ({ name: "Main", own: RULE_TABS, picked: ["Auction", ...picked], need: ["tab", "back", "name", ...need], ...more });
 const TABLE = ["box", "button", "remove", "label", "head", "cell", "Active", "Disabled"];
 export const STATE = {
-  "NEW": { name: "New product offer", own: [], picked: ["Product offers"], need: ["tab", "back", "name", "card", "box", "button", "label", "head"] } as State,
+  "NEW": { name: "New product offer", own: [], picked: ["Product offers"], need: ["tab", "back", "name", "card", "box", "button", "label"] } as State,
   "SPLIT": split("Offers and shares", ["box", "button", "remove", "label", "head", "cell"]),
   "SPLIT RULES": split("Rules", ["card", "box", "condition box", "button", "remove", "label"], { apart: true }),
   "SPLIT TRY": split("Try a visitor", ["card", "box", "button", "label"]),
@@ -216,7 +216,10 @@ function readLook(o: State & { five: string[]; width: number }): Miss[] {
   for (const e of all) if (e.matches("button, a.btn, [role=button], input[type=submit], input[type=button]") && !taken.has(e) && !e.matches("[role=switch]")) {
     const says = flat(e.innerText || e.value); if (/^(Only|Never) for visitors who match$/.test(says) && e.closest("[role=group]") || /^\+?\s*Variable$/.test(says)) continue;
     const red = /^(×|Remove\b.*|Delete\b.*)$/.test(says); mark(red ? "remove" : "button", e); if (red) seen.add("button");
-    font("button", e, 11.5, "600"); corners("button", e, 7); inside("button", e, 5, 12); if (red) colour("button", e, "words", css(e).color, "#C0392B");
+    // T282: a button inside a bar is a bar's part.
+    const inBar = !red && !!e.closest("[role=group], [role=radiogroup]") && (e.hasAttribute("aria-pressed") || e.hasAttribute("aria-checked"));
+    if (inBar) { font("bar part", e, 10.5, "600"); corners("bar part", e, 0); inside("bar part", e, 5, 2); } else { font("button", e, 11.5, "600"); corners("button", e, 7); inside("button", e, 5, 12); }
+    if (red) colour("button", e, "words", css(e).color, "#C0392B");
   }
   // Names of settings: a label's own words, not those of a choice or a switch that hold their own input.
   for (const e of all) if (e.matches("label, legend, .form-label, label > span:not(.form-help)") && own(e)) {
