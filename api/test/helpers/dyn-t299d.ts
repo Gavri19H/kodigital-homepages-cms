@@ -101,7 +101,7 @@ export async function elements(l: Lead): Promise<Look> {
   const read = () => l.page.evaluate(`(() => { ${TOOLS}
     const top=root(), out={}, box=by('box'), B=rect(box), R=rect(top), n=v=>String(Math.round(v*2)/2);
     // Places are counted from the tab's own corner, whatever has been scrolled inside it.
-    const place=e=>{ let x=rect(e).left-R.left, y=rect(e).top-R.top; for (let p=e.parentElement; p && top.contains(p); p=p.parentElement) { x+=p.scrollLeft; y+=p.scrollTop; } if (e!==top) return [x,y]; let sy=scrollY, sx=scrollX; for (let p=top.parentElement; p && p!==document.documentElement && p!==document.body; p=p.parentElement) { sx+=p.scrollLeft; sy+=p.scrollTop; } return [R.left+sx,R.top+sy]; };
+    const place=e=>{ let x=rect(e).left-R.left, y=rect(e).top-R.top; for (let p=e.parentElement; p && top.contains(p); p=p.parentElement) { x+=p.scrollLeft; y+=p.scrollTop; } if (e!==top) return [x,y]; let sy=0, sx=0; for (let p=top.parentElement; p; p=p.parentElement) { sx+=p.scrollLeft; sy+=p.scrollTop; } return [R.left+sx,R.top+sy]; };
     const path=e=>{ const p=[]; for (; e!==top; e=e.parentElement) p.unshift(e.tagName+[...e.parentElement.children].indexOf(e)); return p.join('>')||'the tab'; };
     for (const e of [top,...top.querySelectorAll('*')]) { if (e.matches('script,style,option') || !drawn(e)) continue;
       const s=getComputedStyle(e), r=rect(e), [x,y]=place(e), ring=e===box || e===box.parentElement && Math.abs(r.top-B.top)<=6 && Math.abs(r.bottom-B.bottom)<=6;
@@ -277,6 +277,23 @@ export async function planted(l: Lead, size: Size, screen: string): Promise<stri
   print(`T299 | planted | ${screen} | the comparison: Backup click link 3 px lower | ${no || q(seen)}`);
   if (no || !seen.some(s => /: place /.test(s))) bad.push(`the comparison does not notice a box 3 px lower: ${no || q(seen)}`);
   const stuck = await out("3 px lower");
-  return stuck ? [...bad, stuck] : bad;
+  if (stuck) return [...bad, stuck];
+  // Scrolling is no difference; the whole tab 6 px lower is one.
+  const scroll = (to: number) => page.evaluate(`(() => { ${TOOLS} const all=[]; for (let p=root().parentElement; p; p=p.parentElement) all.push(p);
+    for (const e of all) e.scrollTo({top:0,behavior:'instant'}); if (!${to}) return 'top';
+    for (const e of all) { e.scrollTo({top:${to},behavior:'instant'}); if (Math.abs(e.scrollTop-${to})<1) return e.tagName; e.scrollTo({top:0,behavior:'instant'}); } return ''; })()`) as Promise<string>;
+  await scroll(0);
+  const still0 = await elements(l), by = await scroll(40), slid = moved(still0, await elements(l));
+  print(`T299 | planted | ${screen} | the comparison: scrolled by 40 px in ${by || "NOTHING"} | ${q(slid.slice(0, 5))}`);
+  if (!by) bad.push("SET-UP: the page can't be scrolled by 40 px");
+  if (slid.length) bad.push(`the comparison takes scrolling for a move: ${slid.slice(0, 5).join("; ")}`);
+  await scroll(0);
+  // The margin grows until the tab stands 6 px lower: a neighbour's margin can swallow the first pixels.
+  const not = await put("const t=root(), y=rect(t).top, m=parseFloat(getComputedStyle(t).marginTop)||0; for (let i=6; i<=80 && rect(t).top-y<5.5; i++) hard(t,{'margin-top':(m+i)+'px',transition:'none'}); if (rect(t).top-y<5.5) throw new Error('the tab does not move')");
+  const low = moved(still0, await elements(l));
+  print(`T299 | planted | ${screen} | the comparison: the whole tab 6 px lower | ${not || q(low.slice(0, 5))}`);
+  if (not || !low.some(s => s.startsWith("the tab: place "))) bad.push(`the comparison does not notice the whole tab 6 px lower: ${not || q(low.slice(0, 5))}`);
+  const left = await out("the whole tab 6 px lower");
+  return left ? [...bad, left] : bad;
 }
 export const sizeNow = (l: Lead) => sizeOf(cardOf(l));
