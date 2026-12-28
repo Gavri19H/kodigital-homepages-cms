@@ -246,12 +246,12 @@ function editor(doc: OfferDoc, payment: string, keys: string, builder = false): 
   return `${heading}  <form id="l8-offer" ${builder && doc.id ? 'aria-label="Product offer"' : 'aria-labelledby="l8-offer-title"'} method="post" action="/api${escapeHtml(path)}" data-offer-id="${escapeHtml(doc.id)}"
         data-list-url="${offersPath}" data-offer-status="${escapeHtml(doc.status ?? "active")}">
     <fieldset class="l8-fields" id="l8-fields"${isNew ? ` data-l8-new data-insp-entry>
-      <div class="builder-head">
+      <div class="l8-head"><div class="builder-head">
         <a href="${offersPath}" class="builder-crumb lg-top-back" aria-label="Back to Product offers">‹<span> Product offers</span></a>
         <h1 id="l8-offer-title">New product offer</h1>
         <button type="submit" class="btn btn-primary">Save offer</button>
       </div>
-      <div class="l8-status"><span id="l8-offer-status" role="status"></span></div` : ""}>
+      <div class="l8-status"><span id="l8-offer-status" role="status"></span></div></div` : ""}>
       <div class="card l8-grid">
         ${input("Offer name", "offer_name", doc.name)}
         ${radios("Provider", "provider", providers, doc.provider)}
