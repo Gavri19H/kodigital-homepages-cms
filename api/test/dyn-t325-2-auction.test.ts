@@ -8,7 +8,7 @@ afterAll(async () => { await w?.close(); });
 
 const edit = (w: World) => `${EDITOR}/admin/leadgen/auction/${w.auction}/edit`, saveTop = (p: Page) => hit(p, /^Save$/);
 const tab = (name: string) => async (p: Page) => { const all = named(p, name); await all.nth(await all.count() - 1).click(); await rest(p); };
-const A = { url: edit, auction: true }, BUCKETS = ["leadgen_auction_buckets", "leadgen_auction_bucket_shares", "leadgen_auction_share_settings"];
+const A = { url: edit, auction: true }, BUCKETS = ["leadgen_auction_buckets", "leadgen_auction_bucket_shares"];
 const inPanel = (p: Page) => p.locator('[role=tabpanel], .insp-panel, main').filter({ visible: true }).last();
 const settings: Row = { ...A, name: "settings", tables: ["leadgen_auctions"], ready: tab("Settings"), press: saveTop,
   type: async (p, n) => { const f = inPanel(p).locator('input[type=number], input[type=text], input:not([type]), textarea').filter({ visible: true }).first(); await f.fill(await f.getAttribute("type") === "number" ? String(n) : "Leads split " + n); return f; } };
@@ -27,8 +27,8 @@ const inRules = (name: string, button: RegExp, change: boolean): Row => ({ name,
   type: change ? async (p, n) => { if (!await p.locator("#lg-frr-name").isVisible()) { await hit(p.locator("[data-frr-row]").filter({ visible: true }).first(), /^Edit$/); await p.locator("#lg-frr-name").waitFor(); await rest(p); } await p.locator("#lg-frr-name").fill("Winter " + n); return p.locator("#lg-frr-name"); } : undefined,
   press: async p => { if (change) return hit(p.locator("#lg-frr-modal"), button); await hit(p.locator("[data-frr-row]").filter({ visible: true }).first(), button); await yes(p, /^(Delete|Yes)/); },
   there: async w => w.s.send("PATCH", `/variants/${w.q.variant}/rules/${w.rows("SELECT r.public_id FROM leadgen_funnel_rules r JOIN leadgen_funnel_variants v ON v.id = r.variant_id WHERE v.public_id = ? ORDER BY r.priority", w.q.variant)[0]!.public_id}`, { rule_name: "There " + Math.floor(Math.random() * 1000) }) });
-const ROWS: Row[] = [settings, look, bucket, share, shareSettings, inRules("rule, change", /^Save/, true), inRules("rule, switch", /^(Disable|Enable)$/, false), inBuckets("order of the buckets", /down|▼|↓/i, { order: true }),
-  inBuckets("bucket, switch", /^(On|Off|Enabled|Disabled|Disable|Turn off|Switch off)$/, {}), offers, inBuckets("bucket, delete", /^(Delete|Remove)/, {}), inRules("rule, delete", /^Delete$/, false)];
+const ROWS: Row[] = [settings, look, bucket, share, shareSettings, inRules("rule, change", /^Save/, true), inRules("rule, switch", /^(Disable|Enable)$/, false), inBuckets("order of the buckets", /^↓$/, { order: true }),
+  inBuckets("bucket, switch", /^Turn off$/, {}), offers, inBuckets("bucket, delete", /^(Delete|Remove)/, {}), inRules("rule, delete", /^Delete$/, false)];
 
 for (const width of [390, 1280]) describe(width + "px", () => {
   it("opens every screen of the auction", () => trial("open auction " + width, async (_add, step) => {

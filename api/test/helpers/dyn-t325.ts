@@ -85,6 +85,7 @@ export interface Row {
   press: (p: Page, n: number, w: World) => Promise<unknown>;
   /** Where the line belongs. */ place?: (p: Page) => Locator;
   /** The first window's change through the server, where a page of its own can't make it. */ there?: (w: World) => Promise<unknown>;
+  /** Back to the first state, before a case and between lost answers. */ reset?: (w: World) => Promise<unknown>;
   /** A press that can't be repeated (delete): no second Save after the reload. */ once?: boolean;
   /** An auction's words after a lost answer belong to T316. */ auction?: boolean;
 }
@@ -103,6 +104,7 @@ async function line(p: Page, r: Row, words: string, add: Say, when: string) { co
 
 /** After 1 to 3: the older window is refused, twice; a reload shows the other's; then the own Save, a second and a double press. */
 export async function older(w: World, width: number, r: Row, add: Say, step: Step, strip = false) {
+  await r.reset?.(w);
   const here = await window(w, width, r), other = r.there ? null : await window(w, width, r); let first = "";
   try {
     if (strip) await here.p.route(u => u.origin === EDITOR, route => { const headers = { ...route.request().headers() }; delete headers["if-match"]; return route.fallback({ headers }); });
@@ -125,22 +127,23 @@ export async function older(w: World, width: number, r: Row, add: Say, step: Ste
 }
 /** Decisions 5 and 6: the answer is lost after or before the server stored it. */
 export async function lost(w: World, width: number, r: Row, add: Say, step: Step) {
+  await r.reset?.(w);
   const here = await window(w, width, r);
   try {
     await step("stored, its answer lost", async () => { await r.type?.(here.p, 1, w); const was = stored(w, r); here.a.way = "lost"; await act(r, w, here, 1, true); const kept = stored(w, r); if (kept === was) add("SET-UP: nothing was stored", wire(here.a));
       if (!r.auction) { await line(here.p, r, LOST, add, "stored, its answer lost"); const from = here.a.asked.length; await act(r, w, here, 1, true).catch(() => []);
         if (stored(w, r) !== kept) add("the next press after a lost answer changes the store", differs(kept, stored(w, r))); if (here.a.asked.length > from) add("sent twice", wire(here.a, from)); if (await heard(here.p, LOST, 200)) add("the next press", "‘Save not confirmed’ still stands though it is stored"); } });
-    await step("lost, then the other window", async () => { await reload(here, r, w); here.a.way = "lost"; await act(r, w, here, 3);
+    await step("lost, then the other window", async () => { await r.reset?.(w); await reload(here, r, w); here.a.way = "lost"; await act(r, w, here, 3);
       const other = r.there ? null : await window(w, width, r); try { if (r.there) await r.there(w); else await act(r, w, other!, 2); } finally { await other?.p.close(); }
       const theirs = stored(w, r); await r.type?.(here.p, 4, w); await act(r, w, here, 4, true); if (stored(w, r) !== theirs) add("after a lost answer it wrote over the other window's", differs(theirs, stored(w, r))); if (!r.auction) await line(here.p, r, LINE, add, "lost, then the other window"); });
-    if (!r.auction) await step("no answer, nothing stored", async () => { await reload(here, r, w); const was = stored(w, r); let cut = true;
+    if (!r.auction) await step("no answer, nothing stored", async () => { await r.reset?.(w); await reload(here, r, w); const was = stored(w, r); let cut = true;
       await here.p.route(u => u.origin === EDITOR && u.pathname.startsWith(API), route => cut && route.request().method() !== "GET" ? (cut = false, route.abort()) : route.fallback());
       await r.type?.(here.p, 5, w); await r.press(here.p, 5, w); await line(here.p, r, LOST, add, "no answer, nothing stored"); if (stored(w, r) !== was) add("SET-UP: it was stored", ""); await act(r, w, here, 5, true); if (stored(w, r) === was) add("the next press stores it", wire(here.a).slice(-2)); });
   } finally { await here.p.close(); }
 }
 /** Two presses at one moment: one wins, the other is refused. */
 export async function together(w: World, width: number, r: Row, add: Say) {
-  const a = await window(w, width, r), b = await window(w, width, r);
+  await r.reset?.(w); const a = await window(w, width, r), b = await window(w, width, r);
   try { await r.type?.(a.p, 1, w); await r.type?.(b.p, 2, w); a.a.way = "late"; const go = a.a.asked.length; await r.press(a.p, 1, w); for (let i = 0; i < 100 && a.a.asked.length === go; i++) await nap(50); await nap(300);
     await act(r, w, b, 2, true); a.a.release(); await answered(a, go); const all = [...a.a.asked, ...b.a.asked].map(q => q.status);
     if (all.filter(x => x < 300).length !== 1 || all.filter(x => x === 412).length !== 1) add("a press at the same moment, both answers", all); await line(b.p, r, LINE, add, "the one that came second");
