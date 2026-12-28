@@ -230,16 +230,19 @@ export function paintLayoutCanvas(doc: CanvasDocument, nodes: readonly Part[], a
   function layCorners() {
     if (!corners.length || !doc.head) return;
     var sheet = add(doc.head, "style", "corners");
+    var write = function (css: string) { if (sheet.textContent !== css) sheet.textContent = css; };
     var lay = function () {
       var css = "";
       corners.forEach(function (one) {
         var before = css, room = "";
+        // Measured once, without this corner's own rules: the room below widens the part above, and must not count again.
+        write(before);
+        var wide = one.above.getBoundingClientRect().width;
         var put = function (top: number, left: number) {
-          var wide = one.above.getBoundingClientRect().width;
           css = before + room + selector(one.slot) + "{position:absolute!important;inset:auto!important;top:" + top + "px!important;left:" + left +
             "px!important;" + (one.box ? "" : "width:" + (one.full ? Math.min(wide, one.most) + "px" : "fit-content") + "!important;") + "max-width:" + wide +
             "px!important;grid-area:auto!important;margin:0!important;z-index:1}";
-          sheet.textContent = css;
+          write(css);
         };
         put(0, 0);
         if (one.pad) {
