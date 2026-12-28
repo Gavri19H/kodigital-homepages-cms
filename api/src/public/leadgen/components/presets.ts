@@ -3165,7 +3165,7 @@ function widthCenteringEntries(
   const align = opts?.align;
   return {
     display: opts?.block === true ? "block" : undefined,
-    "margin-left": align === "start" ? "0" : "auto",
+    "margin-left": align !== "center" && align !== "end" ? "0" : "auto",
     "margin-right": align === "end" ? "0" : "auto",
   };
 }
