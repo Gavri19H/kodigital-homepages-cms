@@ -9699,7 +9699,7 @@ export async function putActivationHandler(c: AdminContext): Promise<Response> {
       // less, but equal for a link that was never on: publishStateOf reads "was on once" from the two.
       `UPDATE leadgen_site_quotes SET enabled = ?1, slug = ?2, settings_overrides_json = ?3,
          updated_at = MAX(updated_at + CASE WHEN enabled = 1 OR ?1 = 1 OR updated_at > created_at THEN 2 ELSE 1 END, unixepoch()),
-         created_at = CASE WHEN enabled = 1 OR ?1 = 1 OR updated_at > created_at THEN MAX(updated_at + 2, unixepoch()) - 1
+         created_at = CASE WHEN enabled = 1 AND ?1 = 1 THEN created_at WHEN enabled = 1 OR ?1 = 1 OR updated_at > created_at THEN MAX(updated_at + 2, unixepoch()) - 1
            ELSE MAX(updated_at + 1, unixepoch()) END
        WHERE id = ?4${guarded ? " AND enabled = ?5 AND slug IS ?6 AND settings_overrides_json IS ?7 AND (enabled = 1 OR updated_at = ?8) AND created_at = ?9" : ""} RETURNING *`,
     )
