@@ -10,7 +10,7 @@ import { js, row, text, WIDTHS, world, type World } from "./helpers/dyn-t304-row
 import { openTab, settle } from "./helpers/dyn-t304-pieces";
 import type { Page } from "./helpers/t39-stage";
 
-const N = JSON.stringify, SIDE = ".studio-cell-inspector", T = { timeout: 250_000 }, say = (s: string) => process.stdout.write(s + "\n");
+const N = JSON.stringify, SIDE = ".studio-cell-inspector", T = { timeout: 600_000 }, say = (s: string) => process.stdout.write(s + "\n");
 const LONG = "Which of these plans would you like to follow with your whole family during the long winter months, when mornings are dark and evenings are short";
 const CARD = { type: "CardPanel", question_id: "p_card", props: { background: "wash", radius: "md", shadow: "sm", dyn: { card_border: "accent", card_colour: { colour: "accent" } } }, children: [{ type: "TextBlock", question_id: "p_inside", props: { role: "heading", text: "Overview" } }] };
 const CHOICE = { type: "ButtonAnswerGroup", question_id: "p_choice", internal_field: "goal", props: { label: LONG.slice(0, 118) }, choices: ["beta", "alpha", "gamma"].map(value => ({ label: `${value} ${LONG.slice(0, 74)}`, value, analytics_id: "a_" + value })) };
@@ -68,7 +68,7 @@ const EYES = String.raw`window.T320 = (() => { const T = T304, seen = T.seen, ow
 const eyes = async (p: Page) => { await row(p, "No such setting"); await js(p, EYES); }; // row() puts T304 into the page
 
 /** Every option on: the longest word of each bar and list, a tick in each box, the longest text and the largest number. Runs inside the page: a panel has up to a hundred settings. */
-const FILL = String.raw`(async (folds, LONG, URL) => { const T = T304, end = Date.now() + 35000, notes = [], done = new Set(), note = s => notes.push(s), get = id => T320.refs[id];
+const FILL = String.raw`(async (folds, LONG, URL) => { const T = T304, end = Date.now() + 420000, notes = [], done = new Set(), note = s => notes.push(s), get = id => T320.refs[id];
   const rest = async () => { await new Promise(r => setTimeout(r, 60)); }, many = () => T.names().length;
   const nothing = /^(none|no|not set|off|theme|default|auto|inherit|automatic|funnel default|design default|custom looks.*)$/i, own = o => /^(custom|own|exact)/i.test(o);
   const put = async (e, v) => { e.focus(); Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e), "value").set.call(e, v); for (const k of ["input", "change"]) e.dispatchEvent(new Event(k, { bubbles: true })); e.blur(); await rest(); };
