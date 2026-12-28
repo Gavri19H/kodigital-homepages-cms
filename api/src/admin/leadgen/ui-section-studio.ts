@@ -4917,6 +4917,12 @@ ${ENGINE_WAY_SCRIPT}
   var saveWaits = false;
   // From the press until every record of it is answered. Save is off that long; what is typed meanwhile waits for the next press.
   var saveRunning = false, archiving = false;
+  // Where the focus stood at the person's own press on Save. A press that goes on by itself after a wait keeps it.
+  var saveHeld, saveGoesOn = false;
+  function goOnSaving() {
+    saveGoesOn = true;
+    try { studioSaveButton.click(); } finally { saveGoesOn = false; }
+  }
   function sayWaiting(message) {
     var status = document.querySelector('[data-insp-save-status]');
     if (status) { status.setAttribute('role', 'status'); status.textContent = message; status.hidden = !message; }
@@ -4924,6 +4930,7 @@ ${ENGINE_WAY_SCRIPT}
   var offerEngineCopy = null; // set by the save guard below
   if (studioSaveButton) {
     studioSaveButton.addEventListener('click', function (event) {
+      if (!saveGoesOn) saveHeld = document.activeElement;
       if (inspectorApi.failed || saveRunning || archiving) {
         event.preventDefault();
         event.stopImmediatePropagation();
@@ -4960,7 +4967,7 @@ ${ENGINE_WAY_SCRIPT}
         if (saveWaits) { return; }
         saveWaits = true;
         sayWaiting(message);
-        function go() { saveWaits = false; sayWaiting(''); studioSaveButton.click(); }
+        function go() { saveWaits = false; sayWaiting(''); goOnSaving(); }
         work.then(go, go);
       } });
     }, true);
@@ -5405,7 +5412,7 @@ ${ENGINE_WAY_SCRIPT}
             liveText.setAttribute('title', liveNames.join(', '));
           }
           if (!refresh || waitingForUsage) feedback(justSaved || copyRefused, !justSaved && !!copyRefused);
-          if (waitingForUsage) { waitingForUsage = false; studioSaveButton.click(); }
+          if (waitingForUsage) { waitingForUsage = false; goOnSaving(); }
           return { rows: listed, live: allLive, live_funnels: liveCount };
         });
       }).catch(function (error) {
@@ -5429,7 +5436,7 @@ ${ENGINE_WAY_SCRIPT}
     });
     function saveForAll() {
       approved = true;
-      try { studioSaveButton.click(); } finally { approved = false; }
+      try { goOnSaving(); } finally { approved = false; }
     }
     // The one question window. While it is open an empty strip of the same height keeps the panel in its place.
     var asking = false, liveNames = [];
@@ -5455,6 +5462,8 @@ ${ENGINE_WAY_SCRIPT}
       [used, names, findings].forEach(function (el) { place.appendChild(el); });
       var toCopy = false;
       notice.replaceWith(strip);
+      function openQuestions() { return Array.from(document.querySelectorAll('body>dialog.studio-confirm[open]')); }
+      var others = openQuestions();
       window.__studio.messages.confirmStep({ title: 'Save for every funnel?', body: '', cancel: 'Cancel', confirm: 'Save for all' }).then(function (yes) {
         asking = false;
         strip.replaceWith(notice);
@@ -5464,7 +5473,8 @@ ${ENGINE_WAY_SCRIPT}
         else { studioSaveButton.focus(); }
       });
       // This window alone has a place under the title and a second way on: put into the open window, its focus stays on Cancel.
-      var dialog = document.querySelector('body>dialog.studio-confirm[open]');
+      var dialog = openQuestions().find(function (question) { return !others.includes(question); });
+      if (!dialog) return;
       var buttons = dialog.querySelectorAll('.studio-message-button');
       buttons[0].setAttribute('data-insp-save-cancel', '');
       buttons[1].setAttribute('data-insp-save-all', '');
@@ -5494,7 +5504,7 @@ ${ENGINE_WAY_SCRIPT}
       if (liveCount && checks && checks.pending) {
         if (!waitingForChecks || waitingForChecks.pending !== checks.pending) {
           // Resume the same press. Cancel or a newer press can retire it even during the same refresh.
-          var attempt = { pending: checks.pending, again: approved ? saveForAll : function () { studioSaveButton.click(); } };
+          var attempt = { pending: checks.pending, again: approved ? saveForAll : goOnSaving };
           waitingForChecks = attempt;
           feedback('Checking destinations…');
           attempt.pending.then(function () {
@@ -23580,10 +23590,10 @@ ${inspector ? `        saveRunning = false;
         saveRunning = false;
         // The focus ends on Save, also when the press itself didn't move it there (Safari), unless the hand went on or types.
         var now = document.activeElement;
-        if (now === document.body || now === held && !now.matches('input,textarea,select')) saveBtn.focus();
-        if (res && res.resumeSave) saveBtn.click();
+        if (now === document.body || now === held && !now.matches('input,textarea,select,iframe,[contenteditable]')) saveBtn.focus();
+        if (res && res.resumeSave) goOnSaving();
       });
-      var held = document.activeElement;
+      var held = saveHeld;
       saveRunning = saveBtn.disabled = true` : ""};
     });
   }
