@@ -53,12 +53,12 @@ export const OFFER_RULE_ROWS = `  // The conditions of this window: one short ro
   }
   function dressList(state, row, line) {
     var zone = qs(line, '.lg-rb-val'), chips = qs(zone, '.lg-rb-chips'), pick = qs(zone, '.lg-rb-answer');
-    if (!pick) { zone.insertBefore(chips, qs(zone, '.lg-rb-hint')); return; }
+    line.insertBefore(qs(line, '.btn-danger'), zone);
+    if (!pick) { return; }
     var box = el('div', 'lg-frr-answers');
     box.setAttribute('role', 'group'); box.setAttribute('aria-label', 'Answers');
     zone.insertBefore(box, chips);
     chips.hidden = true; pick.hidden = true; pick.nextSibling.hidden = true;
-    line.insertBefore(qs(line, '.btn-danger'), zone);
   }
   function answerAt(answers, value) {
     var i;
@@ -114,13 +114,14 @@ export const OFFER_RULE_ROWS = `  // The conditions of this window: one short ro
     else if (was.or) { to = qs(line.closest('.lg-rb-cluster'), '.lg-rb-clusteractions button'); }
     else if (was.name === 'Field' && was.row.field === '') { to = qs(line, '.lg-rb-field-custom'); }
     else if (was.name === 'Custom field name') { to = qs(line, '.lg-rb-op'); }
-    else if (was.name) { to = qs(line, '[aria-label="' + was.name + '"]'); }
+    else if (was.name) { to = qs(line, '[aria-label="' + was.name + '"]'); if (to && to.hidden) { to = qs(line, '.lg-rb-value'); } }
     function go() { if (to && !modal.hidden && (!document.activeElement || document.activeElement === document.body)) { to.focus(); } }
     // The name's box is left while its change is told: the browser moves on first.
     if (was.name === 'Custom field name') { setTimeout(go, 0); } else { go(); }
   }
   modal.addEventListener('change', keepPlace, true);
   modal.addEventListener('click', keepPlace, true);
-  modal.addEventListener('input', dressConditions);
+  // A pressed switch tells 'input' before 'change': painted here, it would be back before its own listener reads it.
+  modal.addEventListener('input', function (ev) { if (!ev.target.hasAttribute('data-lg-frr-answer')) { dressConditions(); } });
   modal.addEventListener('change', dressConditions);
 `;

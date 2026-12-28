@@ -42,7 +42,7 @@ export const formStyles = `
     & .lg-rb-row:has(.lg-rb-from,.lg-rb-field-custom:not([hidden]))>:is(.lg-rb-field,.lg-rb-field-custom){flex-basis:84px}
     & .lg-rb-row:has(.lg-rb-from,.lg-rb-chips)>.lg-rb-op{flex-basis:92px;width:92px}
     & .lg-rb-row:has(.lg-rb-from)>.lg-rb-val{flex-grow:4}
-    & .lg-rb-row:has(.lg-frr-answers)>.lg-rb-val{flex:0 0 100%}
+    & .lg-rb-row:has(.lg-rb-chips)>.lg-rb-val{flex:0 0 100%}
     & .lg-rb-chips{display:flex;flex:0 0 100%;flex-wrap:wrap;gap:4px}
     & .lg-rb-chip{max-width:100%;overflow-wrap:anywhere}
     & .lg-frr-answers{
