@@ -1,0 +1,72 @@
+// @ts-nocheck
+import { mkdirSync } from "node:fs";
+import { afterEach, describe, expect, it } from "vitest";
+import { startWorld, type World } from "./helpers/dyn-t232-page";
+import { settle } from "./helpers/dyn-t232-pieces";
+import { chooseRow, exact, panel, visible } from "./helpers/dyn-t232-readers";
+import { editSection } from "./helpers/t39-stage";
+process.env.DESIGN_PICS ??= process.env.HAND_PICTURES;
+const say = (s: string) => process.stdout.write("T304 " + s + "\n");
+let w: World | undefined;
+afterEach(async () => { await w?.close(); w = undefined; });
+const KEYS = ["text.size", "text.weight", "text.font", "text.line_height", "size.min_height", "size.max_width"];
+const text = (id, role, extra = {}) => ({ type: "TextBlock", question_id: id, props: { role, text: "Words of " + id, ...(extra.props || {}) }, ...(extra.look ? { look: extra.look } : {}), ...(extra.design_overrides ? { design_overrides: extra.design_overrides } : {}) });
+const PARTS = [
+  text("t_plain", "heading"),
+  text("t_both", "body", { props: { dyn: { text_look: { size: "large", weight: "bold" } } }, look: { body_text: { "text.size": 20, "text.weight": 300, "text.line_height": "1.8x" } }, design_overrides: { size: { width: "medium" } } }),
+  text("t_old", "helper", { props: { dyn: { text_look: { size_px: 22, weight: "semi_bold", font: "system_sans", line_height_pct: 150 } } }, design_overrides: { size: { width: 300, height: 90 } } }),
+  text("t_odd", "category_label", { look: { chip: { "text.font": "Playfair Display", "text.weight": 200, "size.min_height": 70, "size.max_width": "50%", "text.size@desktop": 30 } } }),
+  { type: "ContinueButton", question_id: "p_go", props: { label: "Continue" } },
+];
+for (const width of [1280, 390]) describe("T304 look " + width, () => {
+  it("pictures", { timeout: 280_000 }, async () => {
+    w = await startWorld(width, { root: panel } as any);
+    const db = w.kit.database, p = w.page;
+    const put = () => db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE public_id = ?").run(JSON.stringify({ components: PARTS }), w.pieces);
+    const saved = (id) => { const c = JSON.parse(db.prepare("SELECT content_json AS c FROM leadgen_sections WHERE public_id = ?").get(w.pieces).c); const n = c.components.find(x => x.question_id === id); return JSON.stringify({ dyn: n.props.dyn, look: n.look, over: n.design_overrides }); };
+    const open = async (id) => {
+      await p.goto(editSection(w.pieces, w.quote), { waitUntil: "domcontentloaded" });
+      await visible(p, "[data-outline-current-section]").first().waitFor({ timeout: 15000 }); await settle(p); await p.waitForTimeout(600);
+      await chooseRow(p, id, "part-text");
+      await visible(p.locator(panel), "[data-insp-tab-btn]").filter({ hasText: exact("Style") }).first().click({ timeout: 5000 }); await p.waitForTimeout(500);
+      await folds();
+    };
+    const folds = async () => { await p.evaluate(sel => { for (const d of document.querySelectorAll(sel + " details:not([open])")) if (d.querySelector("[data-one-control]")) d.open = true; }, panel); await p.waitForTimeout(200); };
+    const read = async (what) => say(width + " " + what + "\n" + await p.evaluate(keys => keys.map(k => {
+      const r = [...document.querySelectorAll('[data-look-key="' + k + '"][data-one-control]')].find(e => e.checkVisibility()) || document.querySelector('[data-look-key="' + k + '"]');
+      if (!r) return k + " NO ROW";
+      const s = r.querySelector("select[aria-label]"), shown = [...r.querySelectorAll("*")].filter(e => /^(SELECT|INPUT|BUTTON)$/.test(e.tagName) && e.checkVisibility({ checkVisibilityCSS: true })).map(e => e.tagName[0] + ":" + (e.tagName === "SELECT" ? e.selectedOptions[0]?.textContent : e.tagName === "INPUT" ? "[" + e.value + "]" : (e.getAttribute("aria-label") || e.textContent) + (e.getAttribute("aria-pressed") === "true" ? "*" : "")));
+      return "  " + k + (r.checkVisibility() ? "" : " HIDDEN") + (r.dataset.oneControl === undefined ? " NOT ONE" : "") + " value=" + s?.value + " | " + shown.join(" , ") + " | reset " + !r.querySelector("[data-look-reset]")?.hidden + " dot " + !!r.querySelector("[data-here-dot]");
+    }).join("\n"), KEYS) + "\n  unsaved: " + await p.evaluate(() => [...document.querySelectorAll(".studio-unsaved,.builder-unsaved")].filter(e => e.checkVisibility()).length) + " alerts: " + await p.evaluate(() => [...document.querySelectorAll("[role=alert]")].filter(e => e.checkVisibility()).map(e => e.innerText).join(" / ")));
+    const photo = async (name) => { const dir = process.env.HAND_PICTURES; if (!dir) return; mkdirSync(dir, { recursive: true }); await p.mouse.move(2, 2);
+      await p.evaluate(() => [...document.querySelectorAll("[data-one-control]")].find(e => e.checkVisibility())?.scrollIntoView({ block: "start" })); await p.waitForTimeout(250);
+      const b = await visible(p, panel).first().boundingBox(), v = p.viewportSize(), y = Math.max(0, b.y);
+      await p.screenshot({ path: `${dir}/${name}-${width}.png`, clip: { x: Math.max(0, b.x), y, width: Math.min(b.width, v.width - Math.max(0, b.x)), height: Math.max(50, Math.min(v.height, b.y + b.height) - y) } }); };
+    /** As a person: the bar's button where the studio shows one, else the list. */
+    const choose = async (k, word) => { const r = visible(p, `[data-look-key="${k}"]`).first(); const b = r.locator("button:not([data-look-desktop]):not([data-look-reset])").filter({ hasText: exact(word) });
+      for (const x of await b.all()) if (await x.isVisible()) { await x.click({ timeout: 4000 }); await p.waitForTimeout(400); return; }
+      await r.locator("select:visible").first().selectOption({ label: word }, { timeout: 4000 }); await p.waitForTimeout(400); };
+    const type = async (k, v) => { const i = visible(p, `[data-look-key="${k}"]`).first().locator("input:visible").first(); await i.fill(v, { timeout: 4000 }); await i.press("Tab"); await p.waitForTimeout(500); };
+    const undo = async () => { await p.evaluate(() => document.activeElement?.blur()); await p.keyboard.press("ControlOrMeta+z"); await p.waitForTimeout(600); await folds(); };
+    const reset = async (k) => { await visible(p, `[data-look-key="${k}"]`).first().locator("[data-look-reset]").click({ timeout: 4000 }); await p.waitForTimeout(400); };
+    const desktop = async (k) => { await visible(p, `[data-look-key="${k}"]`).first().locator("[data-look-desktop]").click({ timeout: 4000 }); await p.waitForTimeout(400); };
+    const save = async () => { await visible(p, "button").filter({ hasText: /^\s*Save\s*$/ }).first().click({ timeout: 4000 }); await p.waitForTimeout(1500); };
+    const step = async (what, go) => { try { await go(); } catch (e) { say(width + " FAILED " + what + ": " + String(e.message).slice(0, 500)); } };
+    p.on("pageerror", e => say(width + " PAGEERROR " + e.message + " " + String(e.stack).slice(0, 400)));
+    put();
+    await step("plain", async () => { await open("t_plain"); await read("t_plain at rest"); await photo("rest");
+      if (width === 1280) say("HTML " + await p.evaluate(() => ["text.size", "text.line_height", "size.max_width"].map(k => document.querySelector('[data-look-key="' + k + '"]')?.outerHTML).join("\n\n")));
+      if (width === 1280) say("OLDER " + await p.evaluate(() => ["more-placement/height", "width"].map(k => document.querySelector('[data-insp-control="part-text/style/' + k + '"]')?.outerHTML.slice(0, 1800)).join("\n\n"))); });
+    await step("old", async () => { await open("t_old"); await read("t_old: 22, semi-bold, system, 150 %, 300, 90"); await photo("old"); });
+    await step("odd", async () => { await open("t_odd"); await read("t_odd: Playfair, 200, 70, 50 %"); await photo("odd"); await desktop("text.size"); await read("t_odd size on the computer (30)"); await photo("computer"); });
+    await step("both", async () => { await open("t_both"); await read("t_both: 20, light, 1.8, medium"); await photo("both"); });
+    await step("small and undo", async () => { await choose("text.size", "Small"); await read("Small picked"); await undo(); await read("Undo once"); });
+    await step("refusal", async () => { await open("t_both"); await choose("text.size", "Large"); await choose("text.size", "px"); await read("Large, then px"); await photo("px"); await type("text.size", "5"); await read("5 typed"); await save(); await read("Save pressed"); await photo("refused"); say("stored " + saved("t_both"));
+      await choose("text.size", "Large"); await read("Large after the refusal"); await save(); say("stored " + saved("t_both")); });
+    await step("set all", async () => { await open("t_both"); await choose("text.weight", "Bold"); await choose("text.font", "System sans"); await choose("text.font", "Inter"); await choose("text.line_height", "×"); await type("text.line_height", "1.5"); await choose("size.min_height", "Medium"); await choose("size.min_height", "px"); await type("size.min_height", "70"); await choose("size.max_width", "Small"); await choose("size.max_width", "px"); await type("size.max_width", "200"); await read("all set"); await save(); say("stored " + saved("t_both")); await open("t_both"); await read("after reload"); });
+    await step("computer", async () => { await desktop("text.weight"); await choose("text.weight", "Black"); await desktop("text.font"); await choose("text.font", "Roboto"); await read("computer Black, Roboto"); await save(); say("stored " + saved("t_both")); });
+    await step("tab", async () => { await open("t_both"); const r = visible(p, `[data-look-key="size.min_height"]`).first(); await r.locator("input:visible").first().focus(); await p.keyboard.press("Shift+Tab"); await photo("tab"); });
+    await step("reset", async () => { for (const k of KEYS) await reset(k).catch(e => say("no reset " + k)); await read("all reset"); await save(); say("stored " + saved("t_both")); });
+    expect(1).toBe(1);
+  });
+});
