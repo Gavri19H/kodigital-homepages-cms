@@ -6221,16 +6221,8 @@ ${ENGINE_WAY_SCRIPT}
     }
     var sectionEdit = pendingSectionEdit();
     ownersPress = inspectorApi.notePress && inspectorApi.notePress();
-    function send() {
-      var body = JSON.parse(JSON.stringify(collectSection()));
-      var pending = uncertainSection;
-      if (!pending || pending.url !== url || options.method !== 'PATCH') return write(body);
-      // Replay the original bytes and guard. Only a confirmed replay can start a second write.
-      return requestSection(pending, body).then(function (reply) {
-        return reply.ok ? write(body, reply) : reply;
-      });
-    }
-    function write(form, replay) {
+    function send(form, replay) {
+      if (!form) form = JSON.parse(JSON.stringify(collectSection()));
       if (!savedSectionBody) { savedSectionBody = {}; }
       var body = Object.assign({}, form);
       if (options.method === 'POST' || uncertainCreation) {
@@ -6250,10 +6242,15 @@ ${ENGINE_WAY_SCRIPT}
             delete body[key];
           }
         });
-        // "The editor never writes a value you did not change": send only the columns that
-        // differ from the section as opened. An untouched column could overwrite another
-        // operator's newer edit, and the opened revision makes the server refuse a save made
-        // over a newer one. Only a different owner (e.g. the funnel theme) needs its save handler.
+        var pending = uncertainSection;
+        if (pending && pending.url === url) {
+          if (guardedSave) cleanSubmission(body);
+          return requestSection(pending, form, JSON.stringify(body)).then(function (confirmed) {
+            return confirmed || requestSection(pending, form).then(function (reply) {
+              return reply.ok ? send(form, reply) : reply;
+            });
+          });
+        }
         if (!Object.keys(body).length) {
           uncertainCreation = false;
           return Promise.resolve(replay || unchangedSectionReply());
@@ -6269,14 +6266,27 @@ ${ENGINE_WAY_SCRIPT}
       options.body = JSON.stringify(body);
       return requestSection({ url: url, options: options, form: form });
     }
-    function requestSection(attempt, draft) {
+    function requestSection(attempt, draft, retryBody) {
       var patch = attempt.options.method === 'PATCH';
       function unconfirmed() {
         if (patch) uncertainSection = attempt;
         else uncertainCreation = true;
         throw new Error('Save not confirmed. Try again.');
       }
+      var viewOptions = { credentials: 'same-origin', cache: 'no-store', headers: { 'Accept': 'application/json' } };
+      function confirms(saved, stored, tag) {
+        var base = attempt.options.headers && attempt.options.headers['If-Match'];
+        if (retryBody !== attempt.options.body || !base || !base.trim() ||
+            bare(tag) === bare(base) || saved.error || !saved.status || !saved.section_name ||
+            !Array.isArray(saved.answer_maps) || !Array.isArray(saved.available_offers)) return false;
+        var sent = JSON.parse(retryBody), actual = Object.assign({}, saved, { content_json: stored,
+          selected_offers: storedColumns(saved).selected_offers, design_overrides: saved.design_overrides_json });
+        if ('content_json' in sent) sent.content_json = JSON.parse(sent.content_json);
+        return Object.keys(sent).every(function (key) { return replayJson(sent[key]) === replayJson(actual[key]); });
+      }
+      function bare(value) { return String(value).trim().replace(/^W[/]/, ''); }
       function read(reply) {
+        if (retryBody && reply.status !== 200) return reply.status >= 500 || !reply.status ? unconfirmed() : null;
         if (reply.status >= 400 && reply.status < 500) {
           if (patch) uncertainSection = null;
           return { ok: false, status: reply.status, json: function () {
@@ -6288,9 +6298,10 @@ ${ENGINE_WAY_SCRIPT}
         return reply.json().then(function (saved) {
           var same, tag = reply.headers && reply.headers.get && reply.headers.get('ETag');
           if (!saved || saved.public_id !== (patch ? state.public_id : state.creation_id) ||
-              !tag || !tag.trim()) return unconfirmed();
+              !tag || !tag.trim()) return retryBody ? null : unconfirmed();
           var stored = typeof saved.content_json === 'string' ? JSON.parse(saved.content_json) : saved.content_json;
-          if (!stored || !Array.isArray(stored.components)) return unconfirmed();
+          if (!stored || !Array.isArray(stored.components)) return retryBody ? null : unconfirmed();
+          if (retryBody && !confirms(saved, stored, tag)) return null;
           if (!patch) {
             if (saved.error || !saved.status) return unconfirmed();
             // A 200 can be the first insert winning a race with our retry.
@@ -6303,9 +6314,7 @@ ${ENGINE_WAY_SCRIPT}
           if (same.content_json) return take(JSON.parse(attempt.form.content_json));
           if (draft || same.content_json !== false) return take(stored);
           // Another window stored other parts. This answer brings them raw; the editor needs them as it shows them.
-          return sendRequest(attempt.url + '?look_view=1', { credentials: 'same-origin', cache: 'no-store',
-            headers: { 'Accept': 'application/json' } }).then(function (view) {
-            function bare(value) { return String(value).trim().replace(/^W[/]/, ''); }
+          return sendRequest(attempt.url + '?look_view=1', viewOptions).then(function (view) {
             if (view.status !== 200 || bare(view.headers.get('ETag')) !== bare(tag)) return unconfirmed();
             return view.json().then(function (shown) {
               var parts = typeof shown.content_json === 'string' ? JSON.parse(shown.content_json) : shown.content_json;
@@ -6320,6 +6329,7 @@ ${ENGINE_WAY_SCRIPT}
               // Nor write over what another window stored when the same setting was changed here meanwhile.
               if (draft ? replayWouldLoseDraft(attempt, draft, saved, stored, same) :
                 !(merged = mergeElsewhere(attempt, saved, stored, same))) {
+                if (retryBody) return null;
                 uncertainSection = null;
                 replayConflict = { ok: false, status: 412, json: function () { return Promise.resolve({}); } };
                 return replayConflict;
@@ -6336,8 +6346,10 @@ ${ENGINE_WAY_SCRIPT}
           }
         });
       }
-      // Ask for the opening view on replay. The read-back header would also reset missing look fields.
-      return sendRequest(attempt.url + (draft ? '?look_view=1' : ''), attempt.options).then(read).catch(unconfirmed);
+      return sendRequest(attempt.url + (draft ? '?look_view=1' : ''), retryBody ? viewOptions : attempt.options)
+        .then(read).catch(function (error) {
+          return retryBody && uncertainSection && error && error.name === 'SyntaxError' ? null : unconfirmed();
+        });
     }
     // A section edit is acknowledged by its actual PATCH/POST. The engine
     // retains its own baseline and any edits made while the request is pending.

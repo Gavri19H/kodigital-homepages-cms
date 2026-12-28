@@ -1954,18 +1954,30 @@ async function retryName(p:Studio,lateEdit?:()=>Promise<()=>Promise<void>>){
     const shown=await p.evaluate(()=>(globalThis as any).__LG_INSPECTOR__.studio.state().content.components[0])
     same([stored(p).content.components[0].props.dyn?.spacing,shown.props.dyn.spacing.space_above_below],[undefined,"m"],"Medium rebuilt from the look")
   }
-  const writes:Obj[]=[], statuses:number[]=[]
+  const reads:Obj[]=[], writes:Obj[]=[], statuses:number[]=[]
+  const confirmed=[{view:"1",afterWrites:1}]
+  let revision:string|null=null, held=""
+  const matches:(string|undefined)[]=[]
   let release!:()=>void
   const gate=new Promise<void>(resolve=>{release=resolve})
   await p.route(url=>url.pathname===path,async route=>{
-    const req=route.request()
-    if(req.method()!=="PATCH")return route.fallback()
-    writes.push(req.postDataJSON())
-    if(writes.length>2)return route.fallback()
-    const result=await s.ask(path+new URL(req.url()).search,{method:"PATCH",headers:req.headers(),body:req.postData()})
-    statuses.push(result.status)
-    if(writes.length===1)return route.abort("failed")
-    await gate
+    const req=route.request(), method=req.method(), url=new URL(req.url())
+    if(method==="GET")reads.push({view:url.searchParams.get("look_view"),afterWrites:writes.length})
+    else if(method==="PATCH"){
+      writes.push(req.postDataJSON())
+      matches.push(req.headers()["if-match"])
+    }else return route.fallback()
+    const result=await s.ask(path+url.search,{method,headers:req.headers(),body:req.postData()})
+    if(method==="GET")revision=result.headers.get("etag")
+    else{
+      statuses.push(result.status)
+      if(writes.length===1)return route.abort("failed")
+    }
+    // Keep the retry in flight while the operator types, even when a read settles it.
+    if(lateEdit || method==="PATCH"){
+      held=method
+      await gate
+    }
     await route.fulfill({status:result.status,headers:Object.fromEntries(result.headers),body:await result.text()})
   })
   const press=async()=>{await save.click();await visible(p,allBtn).first().click()}
@@ -1975,18 +1987,20 @@ async function retryName(p:Studio,lateEdit?:()=>Promise<()=>Promise<void>>){
     await press()
     await p.getByText("Save not confirmed. Try again.",{exact:true}).first().waitFor()
     same(stored(p).section_name,first,"name stored before lost reply")
+    same([reads,writes,statuses],[[],[{section_name:first}],[200]],"only the name was sent")
     if(lateEdit)await otherWrite()
     else await name.fill(next)
     const before=stored(p)
     await press()
-    await expect.poll(()=>statuses.length).toBe(2)
-    same(statuses,[200,200],"confirmed resend")
-    same(writes,[{section_name:first},{section_name:first}],"only the name was sent")
+    await expect.poll(()=>held).not.toBe("")
     if(!lateEdit){
+      same(reads,confirmed,"read the editor view first")
+      check(revision && matches[1]===revision,"use the revision just read",{revision,matches})
+      same(statuses,[200,200],"both names saved")
       const loaded=p.waitForEvent("load")
       release()
       await loaded
-      same(writes[2],{section_name:next},"next name follows the confirmed resend")
+      same([reads,writes],[confirmed,[{section_name:first},{section_name:next}]],"only the changed name follows the read")
       same(stored(p),{...before,section_name:next},"Medium kept")
       return
     }
@@ -1998,7 +2012,7 @@ async function retryName(p:Studio,lateEdit?:()=>Promise<()=>Promise<void>>){
     await save.click()
     await line.waitFor()
     await retained()
-    same([writes.length,stored(p)],[2,before],"further Save refused without overwriting the other label")
+    same([reads,writes,stored(p)],[confirmed,[{section_name:first}],before],"further Save refused without overwriting the other label")
   }finally{release()}
 }
 

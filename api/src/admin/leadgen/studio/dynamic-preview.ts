@@ -14,6 +14,7 @@ import { studioOffer } from "../../../public/leadgen/dynamic/l8/resolve";
 import {
   addonComparison, formatMoney, perUnit, productPrice, type OfferAnswer,
 } from "../../../public/leadgen/dynamic/l9/client/price";
+import { buildSummaryLines } from "../../../public/leadgen/dynamic/l9/client/summary";
 import { pickedProduct, shownPlans } from "../../../public/leadgen/dynamic/l9/product-picks";
 import { projectCheckout, renderPricedCheckout } from "../../../public/leadgen/dynamic/l9/model";
 import { needsPagePick, pagePlanPicks } from "../../../public/leadgen/dynamic/l9/page-picks";
@@ -41,13 +42,16 @@ function pricedCheckout(props: Checkout, answer: OfferAnswer, version: string, d
   const renews = answer.products.find(product => product.key === picked.renews_into) ?? picked;
   const { unit: every, count } = renews.interval;
   const money = (cents: number) => formatMoney(cents, answer.currency, props.mode === "one_tap" && props.plan_cards_look?.hide_zero_decimals);
+  const today = productPrice(answer, picked);
   return renderPricedCheckout(props, {
+    saleSummary: props.mode === "buy" && props.show.summary && today.crossed !== undefined
+      ? buildSummaryLines(answer, { ...picked, regular_cents: today.crossed }, today, props) : undefined,
     picked: picked.key,
     renewal: picked.interval.unit === "once" || every === "once" ? undefined
       : { price: money(renews.regular_cents), period: `${count} ${every}${count === 1 ? "" : "s"}` },
     version, theme, deferMedia, desktopMin, cents: answer.currency.decimals > 0,
     products: products.map(product => {
-      const price = productPrice(answer, product);
+      const price = product === picked ? today : productPrice(answer, product);
       const unit = (cents: number) => money(perUnit(cents, product.interval, props.mode === "one_tap" ? "total" : props.price_shown));
       return { key: product.key, name: product.name, total: money(price.cents), price: unit(price.cents),
         comparison: props.mode === "one_tap" ? addonComparison(props.items?.[product.key]?.compare_at_cents, price.cents, answer.currency) : undefined,
