@@ -85,6 +85,31 @@ export async function pick(p: Tab, entry: string, id: string) {
   await p.locator(`[data-insp-entry="${entry}"]`).filter({ visible: true }).first().waitFor();
   await tab(p, "Style");
   await settle(p);
+  if (entry === "part-slides") await slidesNavigation(p);
+}
+// The responsive panel can replace Navigation between opening Style and
+// choosing a value. Locate the live list or bar again at the point of use.
+async function slidesNavigation(p: Tab, value?: string) {
+  const area = p.locator(panel);
+  const style = area.locator('[data-insp-tab-btn="Style"]:visible').first();
+  const hasText = new RegExp("^" + (value ?? "Tabs") + "$");
+  const list = area.locator("select:visible").filter({ has: p.locator("option").filter({ hasText }) });
+  const button = area.locator("button:visible,[role=radio]:visible").filter({ hasText });
+  for (const end = Date.now() + 10000; Date.now() < end;) {
+    if (await style.getAttribute("aria-selected") !== "true") await style.click();
+    await settle(p);
+    if (await style.getAttribute("aria-selected") !== "true") continue;
+    if (await list.count() === 1) {
+      await list.scrollIntoViewIfNeeded();
+      if (value) await list.selectOption({ label: value });
+    } else if (await button.count() === 1) {
+      await button.scrollIntoViewIfNeeded();
+      if (value) await button.click();
+    } else continue;
+    await settle(p);
+    return;
+  }
+  check(false, "Slides Style and Navigation", [value, await style.getAttribute("aria-selected"), await area.innerText()]);
 }
 export async function edit(r: Room, id = "first", before?: (p: Tab) => Promise<unknown>) {
   const p = await openAt(r.s, url(r, id), r.width, ready, before);
@@ -166,6 +191,7 @@ export const lookWrite = (m: string, path: string) => /^(PUT|POST|PATCH|DELETE)$
 export type Choice = [string, string];
 export async function choose(r: Room, p: Tab, [key, value]: Choice) {
   const area = p.locator(panel);
+  if (r.entry === "part-slides" && key === "navigation") return slidesNavigation(p, value);
   if (key === "cover-pattern") {
     await reveal(p);
     await (await byName(area, value)).click();
@@ -395,9 +421,30 @@ export async function paint(page: Frame | Page, id: string, entry?: string): Pro
     const out: Record<string, string | number> = {};
     const win = box.ownerDocument.defaultView;
     if (!win || !box.isConnected || !win.getComputedStyle(box).fontSize) return out;
+    const drawn = (el: any) => el.checkVisibility({ checkVisibilityCSS: true }) && el.getBoundingClientRect().width;
+    if (kind === "part-sticky" || kind === "part-story") {
+      // The bar moves with scroll and the story advances. Compare the visible
+      // card and its text independently of the slide index and playback dots.
+      const parts: Record<string, any> = { part: box };
+      if (kind === "part-story") {
+        const card = [...box.querySelectorAll("[data-lg-story-slide]")].find(drawn);
+        const text = card?.querySelector("[data-lg-story-text]");
+        if (!text || !drawn(text)) return out;
+        parts.card = card;
+        parts.text = text;
+      } else {
+        [...box.children].filter(el => el.hasAttribute("data-question-id") && drawn(el))
+          .forEach((child, i) => { parts["child" + i] = child; });
+      }
+      for (const [name, el] of Object.entries(parts)) {
+        const style = win.getComputedStyle(el);
+        for (const key of ["backgroundColor", "backgroundImage", "border", "borderRadius", "padding"])
+          out[name + "." + key] = style[key];
+      }
+      return out;
+    }
     // Columns can have a separate positioning wrapper. Start at the common
     // painted parent of the two columns, independent of its surrounding slot.
-    const drawn = (el: any) => el.checkVisibility({ checkVisibilityCSS: true }) && el.getBoundingClientRect().width;
     if (kind === "part-columns") {
       const content = [box, ...box.querySelectorAll("*")].filter(el => drawn(el) &&
         el.innerText?.includes("Overview") && el.innerText.includes("More details"));
@@ -433,7 +480,10 @@ export async function paint(page: Frame | Page, id: string, entry?: string): Pro
   for (let i = 0; i < 10; i++) {
     await page.evaluate("document.fonts.ready.then(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true)))))");
     const now = await sample();
-    if (Object.keys(now).length && isDeepStrictEqual(previous, now)) return entry && pictured.has(entry) ? boxPaint(at) : now;
+    if (Object.keys(now).length && isDeepStrictEqual(previous, now)) {
+      if (entry === "part-sticky" || entry === "part-story") return now;
+      return entry && pictured.has(entry) ? boxPaint(at) : now;
+    }
     previous = now;
   }
   throw new Error("Unstable drawing of " + id + " — saw " + N(previous));
@@ -492,7 +542,7 @@ export function compare(r: Room, before: Views, after: Views) {
   }
 }
 type Peers = Pick<Views["canvas"], "first" | "second" | "third">;
-function peers(where: string, a: Peers, b: Peers, sameSetting = false) {
+function peers(where: string, a: Peers, b: Peers, sameSetting = false, thirdStored = false) {
     const gives = difference(a.first, a.second), own = difference(a.third, a.second);
     check(gives.length, where + " source has a visible style", [a.first, a.second]);
     same(where + " second follows first", a.first, b.second);
@@ -500,7 +550,7 @@ function peers(where: string, a: Peers, b: Peers, sameSetting = false) {
     if (sameSetting) {
       // A saved choice (e.g. Card colour) can look just like the initial
       // theme. It must still differ from the look being given to the funnel.
-      check((pixels.has(a.third) || own.length) && difference(a.third, a.first).length, where + " third has a distinct Look", [a.third,a.first,a.second]);
+      check((thirdStored || own.length) && difference(a.third, a.first).length, where + " third has a distinct Look", [a.third,a.first,a.second]);
       same(where + " third keeps its own Look", a.third, b.third);
       return;
     }
@@ -589,10 +639,20 @@ export function partCases(rows: PartRow[], width: number) {
       const failures: string[] = [];
       for (const surface of ["canvas", "visitor"] as const) {
         try {
+          if (kind === "sticky") {
+            const { first, second } = before[surface];
+            check(first["part.backgroundColor"] === "rgba(0, 0, 0, 0)" && first["part.backgroundImage"] === "none" &&
+              first["part.backgroundColor"] !== second["part.backgroundColor"], "Sticky " + surface + " with and without See-through", [first, second]);
+          }
+          if (kind === "story" && surface === "visitor") {
+            const { first, second } = before.visitor;
+            check(first["card.backgroundColor"] !== second["card.backgroundColor"] &&
+              first["card.borderRadius"] !== second["card.borderRadius"], "Story visitor with and without Card", [first, second]);
+          }
           if (surface === "canvas" && visitorOnlyStyle) {
             same(entry + " canvas second follows first", before.canvas.first, after.canvas.second);
             same(entry + " canvas West unchanged", before.west!, after.west!);
-          } else peers(entry + " " + surface, before[surface], after[surface], give[0] === keep[0]);
+          } else peers(entry + " " + surface, before[surface], after[surface], give[0] === keep[0], savedThird !== undefined);
         }
         catch (error) { failures.push((error as Error).message); }
       }
