@@ -142,11 +142,12 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
 
   it(`Design screens-rule-multiplier ${width}: Layout, One place, Words, Controls, Look, Minimal, Phone and computer, Clear (DESIGN.md)`, rule(async (w, misses) => {
     const { page } = w, said = "FB multiplier: " + TWO;
-    await design(misses, "screens-rule-multiplier", page, async () => { const percent = await mark(page, "percent", "percent"), redirect = await mark(page, "redirect", "redirect"), it = await mark(page, "multiplier"); await typeKeys(page, it, "1,299");
-      await page.evaluate("T128.dialog()"); await percent.evaluate((e: any) => e.setAttribute("data-t275p", "percent")); await redirect.evaluate((e: any) => e.setAttribute("data-t275p", "redirect")); await it.evaluate((e: any) => e.setAttribute("data-t275p", "multiplier"));
+    // The window may be drawn anew by the refusal: its boxes are named again then.
+    const tag = () => page.evaluate("T128.dialog(); for (const k of ['multiplier','percent','redirect']) { document.querySelectorAll('[data-t275p='+k+']').forEach(e=>e.removeAttribute('data-t275p')); T128.actionBox(k).setAttribute('data-t275p',k); }");
+    await design(misses, "screens-rule-multiplier", page, async () => { await typeKeys(page, await mark(page, "multiplier"), "1,299"); await tag();
       const kept = (n: string) => page.locator(`[data-t275p=${n}]`);
       return { at: kept("multiplier"), place: { screen: "screens-rule-multiplier", name: "FB multiplier", said, typed: "1,299", common: ["multiplier", "percent", "redirect"].map(kept), saver: page.locator("button:visible").filter({ hasText: /^\s*Save rule\s*$/ }), root: "[data-t128=dialog]" } }; },
-    () => pressRule(w, said), async () => { if (await isOpen(page)) await middle(await mark(page, "multiplier")); await shot(page, "screens-rule-multiplier"); }, () => reopen(w));
+    async () => { await pressRule(w, said); if (await isOpen(page)) await tag(); }, async () => { if (await isOpen(page)) await middle(await mark(page, "multiplier")); await shot(page, "screens-rule-multiplier"); }, () => reopen(w));
   }), T);
 
   it(`Design FULLEST-rule ${width}: all actions but Only this offer, both boxes refused (DESIGN.md)`, rule(async (w, misses) => {

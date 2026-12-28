@@ -18,7 +18,7 @@ export async function marks(page: Page, p: Place, at: Locator) {
 export async function measure(page: Page, p: Place, lines = true): Promise<Finding[]> {
   // The sentence is checked word for word below; inside a label it is no part of the name.
   const found = (await judge(page, { root: p.root })).filter(f => !(f.rule === "Words" && f.says.includes(p.said))), names = await page.evaluate(`(() => { ${TOOLS}
-    return [...document.querySelector(${N(p.root)}).querySelectorAll('input:not([type=hidden]):not([type=radio]),select,textarea')].filter(drawn).map(e => e.getAttribute('aria-label') ||
+    return [...document.querySelector(${N(p.root)}).querySelectorAll('input:not([type=hidden]):not([type=radio]):not([type=checkbox]):not([role=switch]),select,textarea')].filter(drawn).map(e => e.getAttribute('aria-label') ||
       (e.labels&&e.labels[0] ? [...e.labels[0].querySelectorAll('*'),e.labels[0]].flatMap(x=>[...x.childNodes]).filter(n=>n.nodeType===3&&n.data.trim()&&!n.parentElement.closest('option,[role=alert],.form-error')).map(n=>n.data.trim())[0] : '') || e.name || '').filter(Boolean); })()`) as string[];
   found.push(...twice(names));
   if (!lines) return found;
@@ -33,7 +33,7 @@ export async function measure(page: Page, p: Place, lines = true): Promise<Findi
       for (let x=e; x&&text(x)===text(e); x=x.parentElement) { const c=getComputedStyle(x); if (c.backgroundColor!=='rgba(0, 0, 0, 0)'||c.backgroundImage!=='none') say('Look','the line '+where+' has a ground '+c.backgroundColor); }
       if (!text(e).startsWith(name+': ')) say('Clear','the line '+where+' does not name its box '+name+': '+text(e));
     }
-    const u=by('under'), gap=u&&gapOf(u,b);
+    const u=[by('under')].find(e=>e&&drawn(e)), gap=u&&gapOf(u,b);
     if (u && (win ? gap<2.5||gap>6 : gap<-1||gap>40)) say('Layout','the line stands '+gap+' px under the box'+(win?' instead of 4':''));
     const n=copies(said).length; if (n>want) say('One place','the sentence stands '+n+' times instead of '+want);
     const other=[...root.querySelectorAll('[role=alert],.form-error')].filter(e=>drawn(e)&&text(e)&&![...e.querySelectorAll('*')].some(c=>c.matches('[role=alert],.form-error'))).map(text).filter(t=>t!==said&&!t.startsWith(name+': '));
@@ -55,7 +55,7 @@ export async function measure(page: Page, p: Place, lines = true): Promise<Findi
 }
 /** What is new: places and numbers may have moved, so only the kind counts, and how often. */
 export function fresh(now: Finding[], old: Finding[]): Finding[] {
-  const key = (f: Finding) => f.rule + f.says.replace(/-?[\d.]+/g, "#"), left = new Map<string, number>();
+  const key = (f: Finding) => f.rule + (f.rule === "One place" ? f.says : f.says.replace(/-?[\d.]+/g, "#")), left = new Map<string, number>();
   for (const f of old) left.set(key(f), (left.get(key(f)) ?? 0) + 1);
   return now.filter(f => { const n = left.get(key(f)) ?? 0; left.set(key(f), n - 1); return n <= 0; });
 }

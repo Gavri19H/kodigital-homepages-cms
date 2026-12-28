@@ -113,7 +113,7 @@ export async function ruleWorld(width: Width, o: Options = {}): Promise<Rules> {
   } catch (error) { await w.close(); throw error; }
 }
 /** The grey line over Cancel and Save rule. */
-export const sentence = (page: Page) => js<string>(page, `(() => { const t = T128.q("*", T128.dialog()).map(e => T128.text(e)).filter(t => /^(When|For|If|Every|All) .*[.]$/.test(t)); return t.sort((a, b) => a.length - b.length)[0] || "none; the window reads: " + T128.text(T128.dialog()); })()`);
+export const sentence = (page: Page) => js<string>(page, `(() => { const t = T128.q("*", T128.dialog()).map(e => (e.innerText || "").replace(/\\s+/g, " ").trim()).filter(t => /^(When|For|If|Every|All) .*[.]$/.test(t)); return t.sort((a, b) => a.length - b.length)[0] || "none; the window reads: " + T128.text(T128.dialog()); })()`);
 export const ruleStored = (w: Rules, key: "multiplier" | "percent") => w.rules()[0]![COLUMN[key]] as number | null;
 export async function pressRule(w: Rules, said = "", how = {}) {
   const before = w.writes.length; await saveRule(w.page, how);
