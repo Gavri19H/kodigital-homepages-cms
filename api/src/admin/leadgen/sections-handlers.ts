@@ -1727,7 +1727,7 @@ function partsAsStored(stored: unknown, sent: Record<string, unknown>, resets: b
     // A first height choice must go through the same preset mapping as Save.
     return isRecord(node?.["look"]) || (resets && row.binding.path === "design_overrides.size.height");
   });
-  return writePartEdits(partWithoutEchoes(stored, draft), edits);
+  return writePartEdits(partWithoutEchoes(stored, draft, undefined, resets), edits);
 }
 
 /** True when at least one funnel uses the section and every one of them runs on the newer engine (engine-guard's
@@ -3125,7 +3125,8 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
       if (body["match_live"] === true && !editingHeader) {
         // The live parser preserves positional dynamic part IDs before the
         // top-level frame-scope filter in serve.ts:1059–1060.
-        const nodes = parseSectionComponents(typeof rawContent === "string" ? rawContent : JSON.stringify(content));
+        // Keep the converted draft above, including any dissolved row joins.
+        const nodes = parseSectionComponents(JSON.stringify(content));
         content.components = nodes.filter((n) => COMPONENT_CATALOG[n.type]?.scope !== "frame");
       }
     }

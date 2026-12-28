@@ -904,17 +904,32 @@ export const sectionViewScript = String.raw`
     });
   }
   // "Show" off keeps the part, so that on puts back the same part: in its card or group, after the part it stood after.
-  var switchedOff = {};
   function switchOff(bind, node) {
-    var ref = findRef(node.question_id);
-    switchedOff[bind] = { node: node, parent: ref.parent && ref.parent.question_id,
-      before: ref.list.slice(0, ref.index).map(function (item) { return item.question_id; }) };
-    removeNode(node.question_id);
+    var ref = findRef(node.question_id), parent = ref.parent && ref.parent.question_id;
+    var before = ref.list.slice(0, ref.index).map(function (item) { return item.question_id; });
+    // A title already hidden still has a place relative to this one.
+    Object.values(switchedOff).forEach(function (other) {
+      if (other.parent === parent && other.before.indexOf(node.question_id) < 0) before.push(other.node.question_id);
+    });
+    switchedOff[bind] = { node: node, parent: parent, before: before };
+    // Leave the neighbours' row and phone settings intact until Show or an explicit layout edit.
+    removeNode(node.question_id, true);
   }
   function switchOn(kept) {
+    delete switchedOff[kept.node.bind];
     var parent = kept.parent && findRef(kept.parent), list = parent ? parent.node.children || (parent.node.children = []) : state.content.components;
     var at = list.length;
     while (at > 0 && kept.before.indexOf(list[at - 1].question_id) === -1) at--;
+    var row = nodeRowId(kept.node), previous = nodeRowId(list[at - 1]);
+    var adjacent = row && (previous === row || nodeRowId(list[at]) === row);
+    var members = row && countRowMembersInList(list, row);
+    var hiddenPeer = row && !members && Object.values(switchedOff).some(function (other) {
+      return other.parent === kept.parent && nodeRowId(other.node) === row;
+    });
+    if ((kept.parent && !parent) || (!adjacent && !hiddenPeer) || members >= MAX_ROW_MEMBERS) {
+      clearNodeRow(kept.node);
+    }
+    if (previous && previous !== nodeRowId(kept.node)) at = rowRunBounds(list, at - 1, previous).end + 1;
     list.splice(at, 0, kept.node);
     afterModelChange();
   }
@@ -926,7 +941,11 @@ export const sectionViewScript = String.raw`
       if (!node && switchedOff[bind]) { switchOn(switchedOff[bind]); return; }
       if (node || !insertBoundNodeAtTop(bind) || bind !== 'section_subheadline') return;
       var list = state.content.components, title = findBoundNode('section_headline');
-      if (title && list[1] === title) { list.splice(0, 2, title, list[0]); afterModelChange(); }
+      if (title && list[1] === title) {
+        var row = nodeRowId(title), end = row ? rowRunBounds(list, 1, row).end : 1;
+        list.splice(end, 0, list.shift());
+        afterModelChange();
+      }
     });
   });
 

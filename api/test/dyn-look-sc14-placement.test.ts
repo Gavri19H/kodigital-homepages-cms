@@ -135,3 +135,87 @@ it("refuses a dangling join and a fourth member before issuing a PATCH", () => {
   expect(() => patch([...legacy(3), part("d")], [2], keep)).toThrow(/three/);
   expect(() => patch([part("a"), ...legacy(3)], [0], yes)).toThrow(/three/);
 });
+
+// Use the live mappings, including parts with no membership writer.
+const read = (components: Node[]) => (partReadBack({ components }) as { components: Node[] }).components;
+const store = (before: Node[], after: Node[]) => {
+  const edits = partLookEdits({ components: before }, { components: after }, MAP_ROWS, true);
+  return writePartEdits(partWithoutEchoes({ components: before }, { components: after }), edits).components as Node[];
+};
+
+it("reads and releases stored joins even when the departing part has no row mapping", () => {
+  for (const join of [yes, keep] as const) {
+    const text = (question_id: string): Node => ({ type: "TextBlock", question_id, props: { role: "body" },
+      look: { slot: { [key]: join } } });
+    const mail: Node = { ...part("mail"), type: "EmailInputQuestion" };
+    const triple = [text("a"), text("b"), mail], draft = read(triple);
+    delete draft[2]!.layout;
+    const saved = store(triple, draft), reopened = read(saved);
+    expect(choices(saved)[1]).toBeUndefined();
+    expect(reopened[0]!.layout?.row).toBeTruthy();
+    expect(reopened[1]!.layout?.row).toBe(reopened[0]!.layout?.row);
+    expect(reopened[1]!.layout?.mobile).toBe(join === keep ? "keep" : undefined);
+    expect(clean([reopened[2]!])).toBe(true);
+
+    const rest: Node[] = [text("a"), { ...mail, look: { slot: { [key]: join } } }, { ...part("drop"), type: "DropdownQuestion" }];
+    const split = read(rest);
+    delete split[0]!.layout;
+    const pair = store(rest, split), view = read(pair);
+    expect(choices(pair)[1]).toBe(join);
+    expect(view[1]!.layout?.row).toBeTruthy();
+    expect(view[2]!.layout?.row).toBe(view[1]!.layout?.row);
+    expect(store(pair, view)).toEqual(pair);
+    for (const member of view.slice(1)) delete member.layout;
+    const alone = store(pair, view);
+    expect(clean(alone)).toBe(true);
+    expect(choices(alone).slice(1)).toEqual([undefined, undefined]);
+  }
+});
+
+it("opens a join only as layout, so a renamed copy can leave without joining the next part again", () => {
+  const pair: Node[] = [
+    { ...part("mail"), type: "EmailInputQuestion", look: { slot: { [key]: keep, "place.order": "after" } } },
+    { ...part("drop"), type: "DropdownQuestion" },
+  ];
+  const draft = read(pair);
+  expect(draft[0]!.look).toEqual({ slot: { "place.order": "after" } });
+  expect(draft[0]!.layout?.mobile).toBe("keep");
+  expect(JSON.stringify(store(pair, draft))).toBe(JSON.stringify(pair));
+  draft.splice(1, 0, { ...structuredClone(draft[0]!), question_id: "copy", internal_field: "copy" });
+  for (const member of draft) delete member.layout;
+  const saved = store(pair, draft);
+  expect(saved).toEqual(draft);
+  expect(choices(saved)).toEqual([undefined, undefined, undefined]);
+  expect(clean(read(saved))).toBe(true);
+});
+
+it("replays the same draft after a lost response to leaving a stored pair", () => {
+  const pair: Node[] = [
+    { type: "TextBlock", question_id: "t", props: { role: "body" }, look: { slot: { [key]: yes } } },
+    { ...part("mail"), type: "EmailInputQuestion" },
+  ];
+  const draft = read(pair);
+  for (const member of draft) delete member.layout;
+  const saved = store(pair, draft);
+  expect(saved[0]!.look).toBeUndefined();
+  expect(clean(saved)).toBe(true);
+  expect(store(saved, draft)).toEqual(saved);
+});
+
+it("keeps the adjacent survivors of a deletion and restores each original join on unrelated edits", () => {
+  const triple: Node[] = [
+    { ...part("mail"), type: "EmailInputQuestion", look: { slot: { [key]: yes } } },
+    { ...part("mid"), look: { slot: { [key]: keep } } },
+    { ...part("drop"), type: "DropdownQuestion" },
+  ];
+  const draft = read(triple);
+  draft[2]!.internal_field = "kind";
+  expect(store(triple, draft)).toEqual([triple[0], triple[1], { ...triple[2], internal_field: "kind" }]);
+  draft.splice(1, 1);
+  const pair = store(triple, draft), reopened = read(pair);
+  expect(reopened[0]!.layout?.row).toBeTruthy();
+  expect(reopened[1]!.layout).toEqual({ row: reopened[0]!.layout!.row, mobile: "keep" });
+  reopened.pop();
+  delete reopened[0]!.layout;
+  expect(store(pair, reopened)).toEqual([{ ...part("mail"), type: "EmailInputQuestion" }]);
+});

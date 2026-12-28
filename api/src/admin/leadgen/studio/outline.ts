@@ -2084,7 +2084,7 @@ export const module: StudioModule = {
     function check(publicId, version) {
       // Keep the serialized deep copy for both the request and its field paths.
       // collectSection migrates the live model in place and belongs to Save.
-      var contentJson = JSON.stringify(studio.state().content);
+      var contentJson = JSON.stringify(studio.draftSection().content);
       saveFetch('/api/admin/leadgen/sections/' + encodeURIComponent(publicId) + '/check-save', {
         method: 'POST', credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },

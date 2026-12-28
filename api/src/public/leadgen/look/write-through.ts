@@ -471,6 +471,10 @@ const byQuestion = (content: unknown) => {
 };
 
 const membershipRows = (rows: readonly MapRow[]) => rows.filter(r => r.kind === "look" && isRowMembership(r.binding));
+function storedJoin(node: Obj) {
+  const choice = roleLooks(node.look, "slot")?.[ROW];
+  return choice === "with_next" || choice === "with_next_keep" ? choice : undefined;
+}
 type Group = { ids: unknown[]; join: string; shown?: string };
 const unchanged = (a?: Group, b?: Group) => a?.join === b?.join && same(a?.ids, b?.ids);
 
@@ -483,10 +487,14 @@ function groups(content: unknown, rows: readonly MapRow[], editor = false) {
   for (const [node, path] of walk(componentsOf(content))) {
     if (result.has(node.question_id)) continue;
     const run = placementRun(siblingsAt(content, path), path.at(-1)!, editor);
-    if (run.members.length < 2 || run.members.length > MAX_MEMBERS || !run.members.some(n => partLookRows(n, actions).length)) continue;
+    if (run.members.length < 2 || run.members.length > MAX_MEMBERS) continue;
     const group: Group = { ids: run.members.map(n => n.question_id), join: run.join };
-    if (!editor && run.members.some(n => !n.layout?.row)) {
-      do { group.shown = "row_" + serial++; } while (ids.has(group.shown));
+    if (!editor && run.members.some(storedJoin)) {
+      const id = run.members[0]?.layout?.row;
+      if (id && run.members.every(n => n.layout?.row === id)) group.shown = id;
+      else {
+        do { group.shown = "row_" + serial++; } while (ids.has(group.shown));
+      }
     }
     for (const id of group.ids) result.set(id, group);
   }
@@ -551,6 +559,12 @@ export function partReadBack(content: unknown, rows: readonly MapRow[] = MAP_ROW
     if (run?.shown) {
       shown = setPath(structuredClone(shown), "layout.row", run.shown);
       if (run.join === "with_next_keep") setPath(shown, "layout.mobile", "keep");
+      // A copy or a retry must carry only the row the editor can change.
+      if (storedJoin(node)) {
+        const look = mergedLooks(shown.look, { slot: { [ROW]: null } });
+        if (look) shown.look = look;
+        else delete shown.look;
+      }
     }
     if (shown === node) continue;
     out ??= structuredClone(content) as Obj;
@@ -574,7 +588,7 @@ export function partWithoutEchoes(before: unknown, after: Obj, rows: readonly Ma
       delete kept.unmatched_presets;
     }
     const run = old.get(node.question_id);
-    if (was && run?.shown && unchanged(run, next.get(node.question_id)) && isObj(kept.layout)) {
+    if (readBack && was && run?.shown && unchanged(run, next.get(node.question_id)) && isObj(kept.layout)) {
       const layout = { ...kept.layout };
       for (const k of ["row", "mobile"]) {
         if (isObj(was.layout) && Object.hasOwn(was.layout, k)) layout[k] = was.layout[k];
@@ -582,6 +596,10 @@ export function partWithoutEchoes(before: unknown, after: Obj, rows: readonly Ma
       }
       kept = { ...kept, layout };
       if (!was.layout && !Object.keys(layout).length) delete kept.layout;
+      const join = storedJoin(was);
+      if (join) kept.look = mergedLooks(kept.look, { slot: { [ROW]: join } });
+      // Preserve key order too when the edit was elsewhere.
+      if (same(kept, was)) kept = was;
     }
     if (kept === node) continue;
     out ??= structuredClone(after);
