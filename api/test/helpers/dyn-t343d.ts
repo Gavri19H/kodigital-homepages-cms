@@ -141,18 +141,15 @@ export function sizes(p: Page): Promise<Sizes> {
     return out; });
 }
 /** Plant: the first name that wraps its box gets a gap of so many px (none there: one is put in). Gives the name. */
-export function wrappedGap(p: Page, gap: number, asIs = false): Promise<string> {
-  return area(p).evaluate((root: any, [gap, asIs]: [number, boolean]) => { const text = (e: any) => [...e.childNodes].find((n: any) => n.nodeType === 3 && n.data.trim()), field = (e: any) => e.querySelector("input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not([type=color]):not([type=range]), select, textarea");
+export function wrappedGap(p: Page, gap: number): Promise<string> {
+  return area(p).evaluate((root: any, gap: number) => { const text = (e: any) => [...e.childNodes].find((n: any) => n.nodeType === 3 && n.data.trim()), field = (e: any) => e.querySelector("input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not([type=color]):not([type=range]), select, textarea");
     let e = [...root.querySelectorAll("label")].find((e: any) => text(e) && field(e) && field(e).checkVisibility() && field(e).getBoundingClientRect().height > 1) as any;
     if (!e) { e = root.ownerDocument.createElement("label"); e.append("Planted name", root.ownerDocument.createElement("input")); root.prepend(e); }
     const f = field(e); text(e).after(f); for (const [k, v] of [["display", "block"], ["padding", "0"]]) e.style.setProperty(k, v, "important"); for (const [k, v] of [["display", "block"], ["position", "static"], ["margin", `${gap}px 0 0`]]) f.style.setProperty(k, v, "important");
     // The line exactly as high as its letters: the browser rounds letters inside a higher line up to 1 px off its middle, and the planted gap would read as 17 or 19.
-    if (!asIs) { const range = root.ownerDocument.createRange(); range.selectNodeContents(text(e)); e.style.setProperty("line-height", `${range.getClientRects()[0].height}px`, "important"); }
-    return [...e.childNodes].filter((n: any) => n.nodeType === 3).map((n: any) => n.data).join(" ").replace(/\s+/g, " ").trim().slice(0, 40); }, [gap, asIs] as [number, boolean]);
+    { const range = root.ownerDocument.createRange(); range.selectNodeContents(text(e)); e.style.setProperty("line-height", `${range.getClientRects()[0].height}px`, "important"); }
+    return [...e.childNodes].filter((n: any) => n.nodeType === 3).map((n: any) => n.data).join(" ").replace(/\s+/g, " ").trim().slice(0, 40); }, gap);
 }
-/** TRIAL */
-export const rawGap = (p: Page): Promise<string> => area(p).evaluate((root: any) => { const w = root.ownerDocument.defaultView; return JSON.stringify([...root.querySelectorAll("label")].filter((e: any) => e.checkVisibility() && e.querySelector("input:not([type=checkbox]):not([type=radio]):not([type=hidden]), select, textarea")).slice(0, 2).map((e: any) => { const f = e.querySelector("input, select, textarea"), t = [...e.childNodes].find((n: any) => n.nodeType === 3 && n.data.trim()) as any, b = (x: any) => { const r = x.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map(n => Math.round(n * 100) / 100); }, c = w.getComputedStyle(e), d = w.getComputedStyle(f), g = root.ownerDocument.createRange(); if (t) g.selectNodeContents(t);
-  return { label: b(e), kids: [...e.childNodes].map((n: any) => n.nodeName), text: t ? [...g.getClientRects()].map((r: any) => [r.left, r.top, r.right, r.bottom]) : "", line: c.lineHeight, font: c.fontSize + " " + c.fontFamily.slice(0, 30), disp: c.display, field: b(f), margin: d.margin, fd: d.display, pos: d.position, trans: d.transition, before: w.getComputedStyle(e, "::before").content, root: w.getComputedStyle(root).display }; })); });
 /** What stands in none of the finished panels: both numbers. Gaps may differ by 1 px. */
 export function sizeFaults(where: string, saw: Sizes, good: Sizes): string[] {
   return Object.entries(saw).flatMap(([kind, all]) => Object.entries(all).filter(([v]) => { const known = Object.keys(good[kind] ?? {});
