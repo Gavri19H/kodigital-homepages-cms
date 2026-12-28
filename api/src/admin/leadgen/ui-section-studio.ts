@@ -23488,7 +23488,6 @@ ${inspector ? `  // The one line under the bar for a Save that was not taken. An
       // (collectSection runs the migration in place). Cancel = content
       // untouched, no PATCH, button re-enabled.
       if (!confirmSaveMigrationLoss()) { return; }
-      saveBtn.disabled = true;
       // OWNER 2026-09-28: a choice added since the page opened joins every
       // Offer's value list with its own saved value (never silently dropped).
       if (typeof fillNewChoicesOnLists === 'function') { fillNewChoicesOnLists(); }
@@ -23588,14 +23587,13 @@ ${inspector ? `        saveRunning = false;
         saveRunning = false;
         if (res && res.resumeSave) saveBtn.click();
       });
-      saveRunning = saveBtn.disabled = true;
       focusSaveAgain()` : ""};
     });
   }
   var archiveBtn = document.getElementById('lg-section-archive');
   if (archiveBtn) {
 ${inspector ? `    archiveBtn.addEventListener('click', function () {
-      if (!state.public_id || archiving || saveRunning || saveInFlight || saveWaits) return;
+      if (!state.public_id || archiving) return;
       archiving = true;
       var menu = archiveBtn.closest('details');
       if (menu) menu.open = false;
