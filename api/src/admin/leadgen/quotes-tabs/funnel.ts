@@ -3411,14 +3411,16 @@ ${inspectorHost ? "    syncThemeControls();\n" : `    var themeShown = shownThem
   // theme for a single Display-size change). A landed autosave retires the
   // paths it covered here, so Save re-sends only what the rail did not
   // persist — a REJECTED autosave announces nothing and stays retryable.
-${inspectorHost ? `  function syncThemeControls() {
-    var shown = shownTheme(), own = themeTableIsCurrent() && targetThemeState.own;
-    Array.prototype.forEach.call(root.querySelectorAll('[data-theme-key]'), function (el) {
+${inspectorHost ? `  function syncThemeControls(sizesOnly) {
+    var shown = shownTheme(), ref = themeBaseline().theme_id;
+    var preset = ref && chipNames.theme.items.find(function (item) { return item.id === ref; });
+    Array.prototype.forEach.call(root.querySelectorAll(sizesOnly ? '[data-theme-size] [data-theme-key]' : '[data-theme-key]'), function (el) {
       if (el === document.activeElement && el.type === 'number') { return; }
       var path = el.getAttribute('data-theme-key'), value = getPath(shown, path);
-      // A reference carries the funnel's own sizes separately. Never copy them into the draft on read.
-      if (own && el.parentElement.hasAttribute('data-theme-size') && !themeDirtyPaths[path]) {
-        value = getPath(own, path);
+      // Merge each size axis for display only. A pending deletion or an explicit null masks the preset.
+      if (ref && el.parentElement.hasAttribute('data-theme-size') && !themeDirtyPaths[path]) {
+        value = getPath(targetThemeState.own, path);
+        if (value === undefined) value = getPath(preset, path);
       }
       el.value = value === null || value === undefined ? '' : String(value);
     });
@@ -4772,7 +4774,8 @@ ${inspectorHost ? "    var turn = chipNames.ask('theme');\n" : ""}    fetch('/ap
       .then(function (r) { return ${inspectorHost ? "r.ok ? r.json() : null" : "r.json()"}; })
       .then(function (body) {${inspectorHost ? `
         // A failed or an old reading leaves the chips and this list as they are.
-        if (!chipNames.take('theme', turn, body && body.items)) { return; }` : ""}
+        if (!chipNames.take('theme', turn, body && body.items)) { return; }
+        if (themeBaseline().theme_id) syncThemeControls(true);` : ""}
         // P6 D3 FIX: snapshot the picker's value HERE (at resolve time), not
         // before the fetch. This function is called from FOUR places — the
         // eager boot call, wireThemePresets, the activate('themes') tab hook
@@ -6020,6 +6023,8 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
   };
   function pageSave(funnelBase) {
     var inspector = window.__LG_INSPECTOR__;
+    var rail = byId('lg-theme-rail');
+    var confirmTheme = rail && rail.noteThemePress && rail.noteThemePress(saveTargetFunnelPublicId());
     var press = inspector && !inspector.failed && inspector.notePress ? inspector.notePress() : undefined;
     var except = OWN_SAVE;
     var labels = { frame: tabName('templates'), 'quote-area:progress': 'Progress', theme: tabName('themes'), 'funnel-theme': tabName('themes'),
@@ -6211,6 +6216,7 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
             if (++tries < 5) return write();
             throw new Error('${CHANGED_ELSEWHERE}');
           }
+          if (confirmTheme) confirmTheme(Object.keys(sentTheme));
           if (inspector && inspector.acceptFunnelTheme) {
             inspector.acceptFunnelTheme(saveTargetFunnelPublicId(), res.body.theme || merged);
           }

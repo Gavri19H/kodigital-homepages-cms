@@ -1654,7 +1654,11 @@ ${v2 ? `      // At most twelve words: as many names as fit, short ones first; a
 
   var applyTimer = null;
   var pendingEdits = {};
-${v2 ? "  var editNo = 0, lastEdit = {}; // which edit of a setting is its latest\n" : ""}  // P8-1 F1: the funnel that was on screen when the operator made the queued
+${v2 ? `  var editNo = 0, themeEdits = Object.create(null);
+  function editsFor(pub) {
+    return themeEdits[pub] || (themeEdits[pub] = { latest: {}, confirmed: {} });
+  }
+` : ""}  // P8-1 F1: the funnel that was on screen when the operator made the queued
   // edit. Switching the picker inside the 350ms debounce must not redirect an
   // already-made edit onto the newly picked funnel.
   var pendingFunnel = '';
@@ -1662,7 +1666,7 @@ ${v2 ? "  var editNo = 0, lastEdit = {}; // which edit of a setting is its lates
     applyTimer = null;
     // G-G3: while a copy question (or that save) is open, queued edits stay
     // queued, for the same funnel, and are tried again shortly.
-    if (themeCopyBusy) { applyTimer = window.setTimeout(flushThemeEdits, 350); return; }
+    if (themeCopyBusy${v2 ? " && pendingFunnel === targetFunnelPublicId()" : ""}) { applyTimer = window.setTimeout(flushThemeEdits, 350); return; }
     var edits = pendingEdits;
     pendingEdits = {};
 ${v2 ? "    var taken = editNo;\n" : ""}    // P8-1 F1 (B3/R6-1): read+write THAT funnel -- the persisted target when
@@ -1678,9 +1682,19 @@ ${v2 ? "    var taken = editNo;\n" : ""}    // P8-1 F1 (B3/R6-1): read+write THA
     }
     var base = '/api/admin/leadgen/funnels/' + encodeURIComponent(targetFunnel) + '/theme';
     var previousDraft = railDraftTheme;
-    setStatus('Applying\\u2026');
-    ${v2 ? `themeTurn(function () { var stored = '', tries = 0, asked = '';
-    // Stored by another window since the reading: read again, and only these edits go on top.
+    ${v2 ? `var batch = editsFor(targetFunnel), lastEdit = batch.latest;
+    var generations = Object.assign({}, lastEdit);
+    themeTurn(function () { var stored = '', tries = 0, asked = '';
+    // Save can finish after the timer fires. Check each path when this batch gets its turn.
+    Object.keys(edits).forEach(function (path) {
+      if (generations[path] <= batch.confirmed[path]) delete edits[path];
+    });
+    if (!hasAnyKey(edits)) {
+      if (editNo === taken) setStatus('');
+      return Promise.resolve();
+    }
+    ` : ""}setStatus('Applying\\u2026');
+    ${v2 ? `// Stored by another window since the reading: read again, and only these edits go on top.
     function write() { return saveFetch` : "fetch"}(base, { credentials: 'same-origin', headers: { 'Accept': 'application/json'${v2 ? ", 'X-Look-Version': '1'" : ""} } })
       .then(function (r) {
 ${v2 ? "        stored = r.headers.get('ETag') || '';\n" : ""}        return r.json().then(function (j) { return { ok: r.ok, body: j }; }, function () { return { ok: false, body: null }; });
@@ -1797,8 +1811,12 @@ ${v2 ? "" : "        showPageError(msg);"}
     // A fresh edit clears the previous refusal notice — the operator is
     // trying again, and a stale message must not outrank the new attempt.
     setNotice('');
-    pendingEdits[path] = value;
-${v2 ? "    lastEdit[path] = ++editNo;\n" : ""}    // P8-1 F1: pin the funnel AT QUEUE TIME (see pendingFunnel above).
+${v2 ? `    // After a quick Save the picker can move on before the old timer fires. Keep the batches separate.
+    var pub = targetFunnelPublicId();
+    if (pendingFunnel && pendingFunnel !== pub) { window.clearTimeout(applyTimer); flushThemeEdits(); }
+    editsFor(pub).latest[path] = ++editNo;
+` : ""}    pendingEdits[path] = value;
+    // P8-1 F1: pin the funnel AT QUEUE TIME (see pendingFunnel above).
     if (pendingFunnel === '') { pendingFunnel = targetFunnelPublicId(); }
     if (applyTimer) { window.clearTimeout(applyTimer); }
     applyTimer = window.setTimeout(flushThemeEdits, 350);
@@ -1806,7 +1824,14 @@ ${v2 ? "    lastEdit[path] = ++editNo;\n" : ""}    // P8-1 F1: pin the funnel AT
 
   var railEl = byId('lg-theme-rail');
   if (railEl) {
-    railEl.addEventListener('change', function (ev) {
+${v2 ? `    // Only the page's successful theme PUT confirms edits through the press, never a refresh or variant save.
+    railEl.noteThemePress = function (pub) {
+      var pressed = editNo, confirmed = editsFor(pub).confirmed;
+      return function (paths) {
+        paths.forEach(function (path) { confirmed[path] = pressed; });
+      };
+    };
+` : ""}    railEl.addEventListener('change', function (ev) {
       var el = ev.target;
       if (!el || !el.getAttribute) { return; }
       var key = el.getAttribute('data-theme-key');
