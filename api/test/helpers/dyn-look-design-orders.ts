@@ -15,7 +15,7 @@ function orderedJudge(...changes: [RegExp, string][]) {
 
 // 18ae8ce04: the chooser has no search icon. Library searches still need its inset.
 export const judgeThemes = orderedJudge(
-  [/\[6,\s*8,\s*6,\s*32\]/, '[6, 8, 6, e.matches("#lg-theme-chooser-search") && !e.parentElement.querySelector(".lg-lib-search-ico") ? 8 : 32]'],
+  [/\[\s*6,\s*8,\s*6,\s*32\s*,?\s*\]/, '[6, 8, 6, e.matches("#lg-theme-chooser-search") && !e.parentElement.querySelector(".lg-lib-search-ico") ? 8 : 32]'],
 );
 
 // T228: the heading is the routing card's entire clickable face.
