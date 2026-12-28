@@ -43,7 +43,9 @@ ${parent} [data-lg-story-bars],[data-lg-show-as="slides"] [data-lg-story-preview
   function progress(index: number, type: "bars" | "dots") {
     const dots = type === "dots";
     if (dots ? (deck?.nav ?? "dots") !== "dots" : !bars) return "";
-    return `<div data-lg-story-preview-${type} data-lg-story-preview-only aria-hidden="true" style="display:flex;width:100%;justify-content:center;gap:4px">` +
+    // The visitor's dots are buttons 1.5em high, .5em below the slide (l3/client/slides.ts).
+    const room = dots ? ";align-items:center;height:1.5em;margin-block-start:calc(.5em - var(--lg-space-sm,.75rem))" : "";
+    return `<div data-lg-story-preview-${type} data-lg-story-preview-only aria-hidden="true" style="display:flex;width:100%;justify-content:center;gap:4px${room}">` +
       times.map((_, i) => {
         const current = i === index;
         const size = dots ? `height:6px;width:${current ? 16 : 6}px` : "flex:1 1 0;height:3px";

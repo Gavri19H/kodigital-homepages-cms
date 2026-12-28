@@ -101,9 +101,11 @@ export const valueCanvasScript = String.raw`
         if (doc.getElementById('lg-p06-compare-preview-css')) return;
         var style = add(doc.head, 'style', 'id', 'lg-p06-compare-preview-css');
         style.textContent = '[data-p06-compare-preview]{position:relative;display:grid;max-width:100%;overflow:hidden;border-radius:inherit}' +
+          /* The theme shape that [data-lg-compare] gets for a visitor (designs/theme-dyn.ts). */
+          '.lg-image-block>[data-p06-compare-preview]{border:var(--lg-dyn-shape-border-width,0px) solid var(--lg-dyn-role-border);border-radius:var(--lg-dyn-shape-radius,inherit)}' +
           '[data-p06-compare-preview]>img{width:100%;height:100%;object-fit:cover;min-width:0}' +
           '[data-p06-compare-preview=slider]>img{grid-area:1/1}' +
-          '[data-p06-compare-preview=side_by_side]{grid-template-columns:repeat(2,minmax(0,1fr))}' +
+          '[data-p06-compare-preview=side_by_side]{grid-template-columns:repeat(2,minmax(0,1fr));gap:2px}' +
           '[data-p06-compare-preview] [data-lg-compare-label]{position:absolute;top:.5em;max-width:45%;display:grid;padding:.2em .35em;color:white;background:rgba(0,0,0,.55);overflow-wrap:anywhere}' +
           '[data-lg-compare-label=left]{left:.4em}[data-lg-compare-label=right]{right:.4em;text-align:end}' +
           '[data-p06-compare-preview] [data-lg-compare-chips]{position:absolute;bottom:.5em;max-width:45%;display:flex;flex-wrap:wrap;gap:.2em}' +
