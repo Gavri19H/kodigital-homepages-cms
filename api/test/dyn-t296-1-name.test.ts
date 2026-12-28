@@ -114,12 +114,15 @@ async function designAsk(t: Trial) {
 async function only(t: Trial, site: Site): Promise<void> {
   const p = t.r.page, other: Site = site === "East" ? "West" : "East"; await open(p, site);
   if (await see(p, `!!T234.field("${other}", "Address")`)) { await see(p, `T234.mark(T234.head("${other}"), "head")`); await p.locator("[data-t234-head]").click(); await until(p, `!T234.field("${other}", "Address")`, `${other} folds`); }
-  await open(p, site); await settle(p); check(await see(p, `!!T234.field("${site}", "Address") && !T234.field("${other}", "Address")`), `SET-UP: ${site} open, ${other} folded`, "");
+  await open(p, site); await p.mouse.move(2, p.viewportSize()!.height - 4); await settle(p); check(await see(p, `!!T234.field("${site}", "Address") && !T234.field("${other}", "Address")`), `SET-UP: ${site} open, ${other} folded`, "");
 }
+/** On or Off beside the site's name; ‘On’ is also the name of the switch below, that one doesn't count. */
+const STATE = (site: Site) => `[...unit("${site}").querySelectorAll("*")].find(e => seen(e) && /^(On|Off)$/.test(own(e)) && sameLine(textBox(e), textBox(T.head("${site}"))))`;
+/** A site that never was On has no site settings of its own to show (Site name, Icon, Brand colour, Logo): `four` is East's alone. */
 async function sites(t: Trial, site: Site): Promise<Finding[]> {
   const p = t.r.page, off = site === "West", other = off ? "East" : "West"; await lib(t, "return calm();"); await settle(p); await lib(t, "return marks({});");
-  const out = await lib<Finding[]>(t, `const out = check(${N({ width: t.width, tabs: true, strip: true, open: site, off: off ? ["West"] : [], four: true, hints: off })}), f = (rule, says) => out.push({ rule, says });
-    if (T.field("${other}", "Address")) f("Minimal", "${other} isn't folded"); const u = unit("${site}"), z = unit("West"), s = u && stateOf(u);
+  const out = await lib<Finding[]>(t, `const out = check(${N({ width: t.width, tabs: true, strip: true, open: site, off: off ? ["West"] : [], four: !off, hints: off })}), f = (rule, says) => out.push({ rule, says });
+    if (T.field("${other}", "Address")) f("Minimal", "${other} isn't folded"); const u = unit("${site}"), z = unit("West"), s = u && ${STATE(site)};
     if (!s || own(s) !== "${off ? "Off" : "On"}") f("Clear", "the head of ${site} says " + (s ? own(s) : "neither On nor Off") + " instead of ${off ? "Off" : "On"}");
     for (const [n, e, y] of [["${site}'s open row", u, ${ENDS[site].row}], ["the last row", z, ${ENDS[site].last}]]) if (!e || Math.abs(at(e).bottom - y) > 2) f("Look", n + " ends at " + (e ? px(at(e).bottom) : "nothing") + " instead of " + y);
     return out;`);
@@ -156,15 +159,15 @@ const NAME_FAULTS: Plant[] = [
   ["One place", "RED still drawn over the question", `add(document.querySelector('[data-panel="activation"]'), "before", "div", ${N(RED)})`, /^RED is still drawn/],
 ];
 const CUT: Plant = ["Phone and computer", "LONG cut with …", `put(B, { display: "block", width: "200px", overflow: "hidden", "text-overflow": "ellipsis", "white-space": "nowrap" })`, /^the address isn't whole/];
-const hands = (t: Trial) => async (code: string) => { if (!code.startsWith("return undo")) await view(t); return run(t.r.page, code.startsWith("return undo") ? code : `${HANDS} ${LINE} ${code}`); };
+const hands = (t: Trial) => async (code: string) => { if (!code.startsWith("return undo")) await view(t); return run(t.r.page, code.startsWith("return undo") ? code : `{ ${HANDS} ${LINE} ${code} }`); };
 /** The version before has no name: it is written into the page's own line first, so that every fault has something to break. */
 async function withName(t: Trial, screen: string): Promise<void> {
-  await view(t); if (await run<boolean>(t.r.page, `${HANDS} ${LINE} if (nm) return false; n0.data = "Address: " + n0.data.trimStart(); return true;`)) line(t, `${screen}, set-up`, "the page has no ‘Address: ’ (the version before); written into its own line for the planting", []);
+  await view(t); if (await run<boolean>(t.r.page, `{ ${HANDS} ${LINE} if (nm) return false; n0.data = "Address: " + n0.data.trimStart(); return true; }`)) line(t, `${screen}, set-up`, "the page has no ‘Address: ’ (the version before); written into its own line for the planting", []);
 }
 const siteFaults = (site: Site): Plant[] => [
   ["Funnel editor", "the tab Logic hidden", `put(five().tabs[2], { display: "none" })`],
-  ["Clear", "the head without On or Off", `put(stateOf(unit("${site}")), { visibility: "hidden" })`],
-  ...["the name Address twice", "a sentence of 18 words", "the browser's own slider", "3000 px more under it", "Save in pink, 17 px", "Save past the window"].map((what): Plant => { const f = OPEN.find(x => x[1] === what); if (!f) throw new Error("no planted fault " + what); return [f[0], f[1], f[2].replaceAll('"East"', `"${site}"`)]; }),
+  ["Clear", "the head without On or Off", `put(${STATE(site)}, { visibility: "hidden" })`],
+  ...["the name Address twice", "a sentence of 18 words", "the browser's own slider", "3000 px more under it", "Save in pink, 17 px", "Save past the window"].map((what): Plant => { const f = OPEN.find(x => x[1] === what); if (!f) throw new Error("no planted fault " + what); return [f[0], f[1], f[2].replaceAll('"East"', `"${site}"`), /^(?!.* ends at )/]; }),
 ];
 async function planted(t: Trial) {
   const p = t.r.page, inSites = (code: string) => lib(t, code);
