@@ -391,20 +391,22 @@ it("dispatches each funnel-default action from its own button without touching t
   expect(client.collect(part)).toEqual({ record: part, changed: false });
 });
 
-it("dispatches the Height and Side by side chips through the Studio placement actions", async () => {
+it("binds Height to r6-m04 and dispatches Side by side through the Studio placement action", async () => {
   const part = plans();
   const next = { ...checkout(), question_id: "next_checkout" };
   const list = [part, next];
-  const height = vi.fn(), join = vi.fn();
+  const join = vi.fn();
   const { field } = await openPlans(part, {
     findRef: (id: string) => ({ node: list.find(node => node.question_id === id), list,
       index: list.findIndex(node => node.question_id === id) }),
-    nodeRowId: () => null, joinRowBeside: join, setHeightPreset: height, isSizeConsumingType: () => false,
+    nodeRowId: () => null, joinRowBeside: join, isSizeConsumingType: () => false,
   });
-  const heightButtons = field(fieldId("style/more-placement/height")).querySelectorAll('[data-insp-action="plan-height"]');
-  expect(heightButtons.map(button => button.textContent)).toEqual(["Auto", "Small", "Medium", "Large", "Custom (drag the edge)"]);
-  heightButtons[2]!.click();
-  expect(height).toHaveBeenCalledWith("medium");
+  for (const name of ["part-plan-cards", "part-checkout", "part-get-app"]) {
+    const id = name + "/style/more-placement/height";
+    expect(SPEC_FILES.map(file => file.bindings[id]).filter(Boolean), id).toEqual([
+      { kind: "widget", widget: "r6-m04", covers: [id], owns: ["design_overrides.size"] },
+    ]);
+  }
   const beside = field(fieldId("style/more-placement/side-by-side-with-the-next-part"));
   const chips = beside.querySelectorAll('[data-insp-action="plan-side-by-side"]');
   expect(chips.map(button => button.textContent)).toEqual(["No", "Yes (up to 3 in a row)"]);

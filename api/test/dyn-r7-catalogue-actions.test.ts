@@ -50,7 +50,7 @@ it("runs the Studio placement buttons, resets both offsets, splits the row and r
   });
   const api = window.__LG_INSPECTOR__;
   const expected: Record<string, number> = {
-    "r6-m03-side-by-side": 52, "plan-side-by-side": 3, "plan-height": 3, nudge: 55, "remove-from-row": 14, question_id: 56,
+    "r6-m03-side-by-side": 52, "plan-side-by-side": 3, nudge: 55, "remove-from-row": 14, question_id: 56,
   };
   const checked: Record<string, number> = {};
   const selected = controls.flatMap(c => {
@@ -105,13 +105,6 @@ it("runs the Studio placement buttons, resets both offsets, splits the row and r
           click(kind, "Reset");
           expect(node.layout?.nudge_x).toBeUndefined();
           expect(node.layout?.nudge_y).toBeUndefined();
-        } else if (kind === "plan-height") {
-          click(kind, "Large");
-          expect(node.design_overrides.size.height).toBe("large");
-          expect(marked(kind)).toEqual(["Large"]);
-          click(kind, "Auto");
-          expect(node.design_overrides?.size?.height).toBeUndefined();
-          expect(marked(kind)).toEqual(["Auto"]);
         } else {
           const action = kind === "remove-from-row" ? "r6-m03-side-by-side" : kind;
           click(action, "Yes (up to 3 in a row)");
