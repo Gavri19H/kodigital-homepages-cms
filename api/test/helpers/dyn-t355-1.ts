@@ -10,12 +10,16 @@ export const DIR = process.env.DESIGN_PICS;
 
 // ---- the hand ----
 /** The element stands open with every fold open. */
-export async function open(w: World, name: string) { await go(w, "Layout " + name); await openFolds(w.page); }
+export async function open(w: World, name: string) { await device(w); await go(w, "Layout " + name); await openFolds(w.page); }
+/** The preview draws the width the person works at: Phone at 390, Desktop at 1280. */
+async function device(w: World) { const word = w.page.viewportSize()!.width < 800 ? "Phone" : "Desktop", b = `T125.press(/^${word}$/).find(e => e.hasAttribute("aria-pressed") && !e.closest("[data-t127=place]"))`; if (await js<boolean>(w.page, `(e => !!e && e.getAttribute("aria-pressed") !== "true" && (e.click(), true))(${b})`)) await w.page.waitForTimeout(500); }
 const add = async (w: World) => { const c = (await scan(w.page)).filter(c => c.kind === "button" && /^\+|^add\b/i.test(c.name) && !/theme|variable|block/i.test(c.name)).pop(); if (!c) throw new Error("no Add; here stand " + (await scan(w.page)).map(c => c.kind + " " + c.name).join(" | ").slice(0, 600)); await press(w, c); await w.page.waitForTimeout(400); await openFolds(w.page); };
 const box = (w: World, name: RegExp): Promise<Control> => control(w.page, name, /^text$/);
 export async function addText(w: World, text = TEXT) { await open(w, "Free text"); await add(w); await put(w, await box(w, /^text$/i), text); await save(w); }
 export async function addImage(w: World, url = PICTURE, words = "A house") { await open(w, "Images"); await add(w); await put(w, await box(w, /address/i), url); await put(w, await box(w, /description/i), words); await save(w); }
-export async function footerOn(w: World) { await open(w, "Footer"); const c = (await scan(w.page)).find(c => c.kind === "switch" && /show footer/i.test(c.name)); if (c && !c.on) await press(w, c); await save(w); }
+export async function footerOn(w: World, text = "Footer words") { await open(w, "Footer"); const sw = (await scan(w.page)).find(c => c.kind === "switch" && /show footer/i.test(c.name)); if (sw && sw.on !== 1) await press(w, sw); await press(w, await control(w.page, /^\+? ?add block$/i, /button/)); await w.page.waitForTimeout(400); await openFolds(w.page); await put(w, await box(w, /^text$/i), text); await save(w); }
+/** The stage of every row: one free text, one picture and one footer text, each a witness for the others. */
+export async function stage(w: World) { await addText(w); await addImage(w); await footerOn(w); }
 /** A colour of one's own, typed in the box behind the dots of that colour. */
 export async function own(w: World, name: string, hex: string) {
   const dots = `[...document.querySelectorAll("[data-t127=place] summary")].find(e => T125.seen(e) && e.getAttribute("aria-label") === "Off theme · ${name}")`;
@@ -45,16 +49,16 @@ export const visitorPage = (w: World) => pages.get(w)!;
 export async function shoot(w: World, name: string) { if (!DIR) return; mkdirSync(DIR, { recursive: true }); const wide = w.page.viewportSize()!.width; await w.page.screenshot({ path: join(DIR, `tpl-${name}-panel-${wide}.png`) }); const v = pages.get(w); if (v) await v.screenshot({ path: join(DIR, `tpl-${name}-visitor-${wide}.png`), fullPage: true }); }
 
 // ---- the six settings ----
-export interface Setting { id: string; screen: string; pic: string; name: string; opts: string[]; path: RegExp; draws(s: Seen): string; part: "text" | "foot" | "rest" | "bg" | "image"; first(w: World): Promise<unknown>; colour?: boolean; side?: boolean; follows?: string; /** Saved before, in each form: the frame, the looks, and the choice they mean. */ forms: [string, (frame: any, looks: any) => void, string][] }
+export interface Setting { id: string; screen: string; pic: string; name: string; opts: string[]; path: RegExp; draws(s: Seen): string; part: "text" | "foot" | "rest" | "bg" | "image"; colour?: boolean; side?: boolean; follows?: string; /** Saved before, in each form: the frame, the looks, and the choice they mean. */ forms: [string, (frame: any, looks: any) => void, string][] }
 const NAMES = ["Brand", "Second brand", "Accent", "Success", "Error", "Page", "Card", "Soft fill", "Border", "Text", "Muted text", "Button", "Button text", "Second button"], SIDES = ["Left", "Centre", "Right"], SIZES = ["Small", "Medium", "Large", "Extra large"];
 const sided = (looks: any, el: string, v: string) => { looks[el] = { ...looks[el], "place.frame_align": { items: { 0: v } } }; };
 export const SETTINGS: Setting[] = [
-  { id: "T355.1-1", screen: "Background", pic: "background", name: "Colour", opts: NAMES, path: /^background\.role$/, draws: s => s.bg, part: "bg", first: addText, colour: true, follows: "Theme: Page", forms: [["background.role", f => { f.background = { ...f.background, role: "success" }; }, "Success"], ["background.role, an own colour", f => { f.background = { ...f.background, role: "own_3a7bd5" }; }, OWN]] },
-  { id: "T355.1-2", screen: "Free text", pic: "text", name: "Text colour", opts: NAMES, path: /free_text\.0\.typography\.colou?r|body_text.*colou?r/, draws: s => s.text, part: "text", first: addText, colour: true, follows: "Theme", forms: [["free_text.0.typography.color", f => { f.free_text[0].typography = { color: "success" }; }, "Success"]] },
-  { id: "T355.1-3", screen: "Free text", pic: "text", name: "Text size", opts: SIZES, path: /free_text\.0\.typography\.size|body_text.*size/, draws: s => s.size, part: "text", first: addText, follows: "Theme", forms: [["free_text.0.typography.size", f => { f.free_text[0].typography = { size: "l" }; }, "Large"]] },
-  { id: "T355.1-4", screen: "Free text", pic: "text", name: "Alignment", opts: SIDES, path: /free_text\.0\.align$|body_text.*frame_align/, draws: s => s.textSide, part: "text", first: addText, side: true, forms: [["free_text.0.align", (f, l) => { f.free_text[0].align = "right"; delete l.body_text; }, "Right"], ["body_text.place.frame_align.items", (f, l) => { delete f.free_text[0].align; sided(l, "body_text", "right"); }, "Right"]] },
-  { id: "T355.1-5", screen: "Images", pic: "images", name: "Alignment", opts: SIDES, path: /images\.0\.align$|frame_image.*frame_align/, draws: s => s.imageSide, part: "image", first: addImage, side: true, forms: [["images.0.align", (f, l) => { f.images[0].align = "right"; delete l.frame_image; }, "Right"], ["frame_image.place.frame_align.items", (f, l) => { delete f.images[0].align; sided(l, "frame_image", "right"); }, "Right"]] },
-  { id: "T355.1-6", screen: "Footer", pic: "footer", name: "Text size", opts: SIZES, path: /^footer\.typography_scope\.size$/, draws: s => s.foot, part: "foot", first: footerOn, forms: [["footer.typography_scope.size", f => { f.footer = { ...f.footer, enabled: true, typography_scope: { size: "xl" } }; }, "Extra large"]] },
+  { id: "T355.1-1", screen: "Background", pic: "background", name: "Colour", opts: NAMES, path: /^background\.role$/, draws: s => s.bg, part: "bg", colour: true, follows: "Theme: Page", forms: [["background.role", f => { f.background = { ...f.background, role: "success" }; }, "Success"], ["background.role, an own colour", f => { f.background = { ...f.background, role: "own_3a7bd5" }; }, OWN]] },
+  { id: "T355.1-2", screen: "Free text", pic: "text", name: "Text colour", opts: NAMES, path: /free_text\.0\.typography\.colou?r|body_text.*colou?r/, draws: s => s.text, part: "text", colour: true, follows: "Theme", forms: [["free_text.0.typography.color", f => { f.free_text[0].typography = { color: "success" }; }, "Success"]] },
+  { id: "T355.1-3", screen: "Free text", pic: "text", name: "Text size", opts: SIZES, path: /free_text\.0\.typography\.size|body_text.*size/, draws: s => s.size, part: "text", follows: "Theme", forms: [["free_text.0.typography.size", f => { f.free_text[0].typography = { size: "l" }; }, "Large"]] },
+  { id: "T355.1-4", screen: "Free text", pic: "text", name: "Alignment", opts: SIDES, path: /free_text\.0\.align$|body_text.*frame_align/, draws: s => s.textSide, part: "text", side: true, forms: [["free_text.0.align", (f, l) => { f.free_text[0].align = "right"; delete l.body_text; }, "Right"], ["body_text.place.frame_align.items", (f, l) => { delete f.free_text[0].align; sided(l, "body_text", "right"); }, "Right"]] },
+  { id: "T355.1-5", screen: "Images", pic: "images", name: "Alignment", opts: SIDES, path: /images\.0\.align$|frame_image.*frame_align/, draws: s => s.imageSide, part: "image", side: true, forms: [["images.0.align", (f, l) => { f.images[0].align = "right"; delete l.frame_image; }, "Right"], ["frame_image.place.frame_align.items", (f, l) => { delete f.images[0].align; sided(l, "frame_image", "right"); }, "Right"]] },
+  { id: "T355.1-6", screen: "Footer", pic: "footer", name: "Text size", opts: SIZES, path: /^footer\.typography_scope\.size$/, draws: s => s.foot, part: "foot", forms: [["footer.typography_scope.size", f => { f.footer = { ...f.footer, enabled: true, typography_scope: { size: "xl" } }; }, "Extra large"]] },
 ];
 const find = (w: World, s: Setting) => control(w.page, new RegExp(`^${s.name}$`), /choice|list|colour/);
 export async function panelSays(w: World, s: Setting): Promise<string> { const c = await find(w, s), said = reads(c); return s.colour && !s.opts.includes(said) && said !== s.follows ? (await ownBox(w, s.name) || said).toLowerCase() : said; }
@@ -84,7 +88,7 @@ export const note = (s: Setting, wide: number, x: unknown) => process.stdout.wri
 
 export const rows = (s: Setting, width: number) => describe(`${width}px`, () => {
   it(`${s.id} ${width} each choice of ${s.name} in ${s.screen}: panel, preview, visitor, store, reload, and back`, { timeout: 270_000 }, () => inWorld(width, {}, async w => {
-    await s.first(w); if (s.part !== "text") await addText(w); await open(w, s.screen); const was = await look(w, s), drawn: Record<string, string> = {}, out: string[] = [];
+    await stage(w); await open(w, s.screen); const was = await look(w, s), drawn: Record<string, string> = {}, out: string[] = [];
     if (s.follows && was.panel !== s.follows) out.push("before any press the panel says " + was.panel);
     for (const option of [...s.opts, ...(s.colour ? [OWN] : []), ...(s.follows ? [s.follows] : [s.opts[0]!])]) {
       const again = option in drawn; await choose(w, s, option); const pressed = await panelSays(w, s); if (pressed !== option) out.push(`${option}: right after the press the panel says ${pressed}`); await save(w);
@@ -97,7 +101,7 @@ export const rows = (s: Setting, width: number) => describe(`${width}px`, () => 
     expect(out, out.join("\n")).toEqual([]);
   }));
   for (const [form, seed, means] of s.forms) it(`${s.id} ${width} saved before as ${form}: named, kept by another Save, replaced by a new choice`, { timeout: 120_000 }, () => inWorld(width, {}, async w => {
-    const out: string[] = [], db = w.kit.database, others = () => JSON.stringify(db.prepare("SELECT frame_config_json, theme_json FROM leadgen_funnels WHERE public_id <> ? ORDER BY id").all(w.funnel)); await s.first(w); if (s.part !== "text") await addText(w);
+    const out: string[] = [], db = w.kit.database, others = () => JSON.stringify(db.prepare("SELECT frame_config_json, theme_json FROM leadgen_funnels WHERE public_id <> ? ORDER BY id").all(w.funnel)); await stage(w);
     const r = w.row(), frame = r.frame as any, theme = (r.theme ?? {}) as any; theme.looks ??= {}; seed(frame, theme.looks); db.prepare("UPDATE leadgen_funnels SET frame_config_json = ?, theme_json = ? WHERE public_id = ?").run(JSON.stringify(frame), JSON.stringify(theme), w.funnel);
     await enter(w); await open(w, s.screen); const was = await look(w, s), foreign = others(); out.push(...faults(s, means, was, was)); note(s, width, { form, panel: was.panel, preview: s.draws(was.canvas), visitor: s.draws(was.visitor) });
     const other = s.screen === "Footer" ? "Background" : "Footer"; await open(w, other); if (other === "Footer") await press(w, await control(w.page, /underline/i, /switch/)); else await pick(w, await control(w.page, /^Padding$/), /^Large$/); await save(w);
@@ -109,3 +113,20 @@ export const rows = (s: Setting, width: number) => describe(`${width}px`, () => 
 });
 /** What the theme of the stage draws for each name (seen on two elements that don't share their code). */
 export const THEME: Record<string, string> = {};
+
+// ---- the longest state of a screen ----
+export const LONG_TEXT = "Which of these many and very different plans would suit your household best this winter, and what would you change about the one you have today? ".repeat(2).trim();
+/** Every box filled with the longest text, every switch on, and what that shows filled too. */
+export async function fill(w: World, screen: string) {
+  const met = new Set<string>(); let added = false;
+  for (let round = 0; round < 5; round++) { await openFolds(w.page); const now = (await scan(w.page)).filter(c => !met.has(c.sig)); if (!now.length) break; for (const c of now) { met.add(c.sig);
+    if (c.kind === "switch" && c.on !== 1 && !/hide/i.test(c.name)) await press(w, c); // hidden on phones there would be nothing to see
+    else if (c.kind === "text" && !/address|hex|url/i.test(c.name)) await put(w, c, /between/i.test(c.name) ? "|" : LONG_TEXT).catch(e => process.stdout.write(`[t355] not filled: ${c.name}: ${(e as Error).message.slice(0, 120)}\n`));
+    else if (c.kind === "number") await put(w, c, /width/i.test(c.name) ? "900" : "24"); else if (c.kind === "button" && !added && screen === "Background" && /^\+|^add\b/i.test(c.name) && !/theme/i.test(c.name)) { added = true; await press(w, c); }
+    await w.page.waitForTimeout(80); } }
+}
+/** What a person sees cut, past the edge or over another part, in the preview's frame or on the visitor's page. */
+export const DRAWN = String.raw`(() => { const out = [], W = document.documentElement.clientWidth, vis = e => e.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true }) && e.getBoundingClientRect().height > 1; if (document.documentElement.scrollWidth > W + 1) out.push("the page scrolls sideways by " + (document.documentElement.scrollWidth - W));
+  for (const e of document.querySelectorAll("#lg-funnel-root *")) { if (e.closest("svg, script, style") || !vis(e) || ![...e.childNodes].some(n => n.nodeType === 3 && n.data.trim())) continue; const g = document.createRange(); g.selectNodeContents(e); const r = g.getBoundingClientRect(), t = e.textContent.trim().slice(0, 30); if (r.right > W + 1 || r.left < -1) out.push("past the edge: " + t + " " + Math.round(r.left) + ".." + Math.round(r.right) + " of " + W); if (/hidden|clip/.test(getComputedStyle(e).overflow) && (e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1)) out.push("cut: " + t + " " + e.scrollWidth + "/" + e.clientWidth); }
+  const all = [...document.querySelectorAll("[data-frame-region]")].filter(e => vis(e) && !/background/.test(e.dataset.frameRegion) && !/fixed|sticky|absolute/.test(getComputedStyle(e).position)); for (const a of all) for (const b of all) if (a !== b && !a.contains(b) && !b.contains(a) && a.compareDocumentPosition(b) & 4) { const x = a.getBoundingClientRect(), y = b.getBoundingClientRect(), h = Math.min(x.bottom, y.bottom) - Math.max(x.top, y.top), v = Math.min(x.right, y.right) - Math.max(x.left, y.left); if (h > 1 && v > 1) out.push(a.dataset.frameRegion + " over " + b.dataset.frameRegion + " by " + Math.round(h)); }
+  return [...new Set(out)]; })()`;
