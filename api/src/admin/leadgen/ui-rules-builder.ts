@@ -4567,11 +4567,11 @@ ${allowFallback ? `  // ---- a rule changed in another window ------------------
     tr.setAttribute('data-frr-row', '');
     tr.setAttribute('data-rule-public-id', rule.public_id);
     tr.appendChild(txt(el('td'), rule.priority));
-    var nameTd = el('td'); txt(nameTd, (rule.rule_name && rule.rule_name.replace(/^\\s+|\\s+$/g, '') !== '') ? rule.rule_name : '(unnamed rule)'); tr.appendChild(nameTd);
+    var nameTd = el('td'); txt(nameTd, (rule.rule_name && rule.rule_name.replace(/^\\s+|\\s+$/g, '') !== '') ? rule.rule_name : '(unnamed rule)'); tr.appendChild(nameTd);${allowFallback ? "\n    if (rule.rule_name && rule.rule_name.trim()) { nameTd.title = rule.rule_name; }" : ""}
     if (redirectNeverLands(rule)) { nameTd.appendChild(txt(el('div', 'form-help'), 'Never redirects: its offer has no URL of its own. Pick an offer that has one, or disable the rule.')); }
     var typeTd = txt(el('td'), RULE_TYPE_LABEL(rule.rule_type));
     var chip = redirectChipText(rule);
-    if (chip) { typeTd.appendChild(document.createElement('br')); typeTd.appendChild(txt(el('span', 'lg-frr-chip'), chip)); }
+    if (chip) { typeTd.appendChild(document.createElement('br')); typeTd.appendChild(txt(el('span', 'lg-frr-chip'), chip));${allowFallback ? " typeTd.lastChild.title = chip;" : ""} }
     tr.appendChild(typeTd);
     var disabled = rule.status === 'disabled';
     var statusTd = el('td');

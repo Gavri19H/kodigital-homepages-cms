@@ -43,4 +43,39 @@ export const formStyles = `
     & #l8-members-form td::before{color:var(--a-muted);font:600 10.5px/1.45 var(--a-font)}
   }
 }
+/* T285: the list of an auction's Offer rules: one line a rule in one white card; without room for a line, a card a rule.
+   Bound to the list itself: the window #lg-frr-modal beside it keeps its look. */
+[data-builder][data-builder] #lg-frr-root>[data-lg-frr-body]{
+  padding:10px 12px;border:1px solid #E1E6EE;border-radius:9px;background:white;
+  & .lg-frr-table{margin:0}
+  & th{letter-spacing:.07em}
+  & [data-frr-row]>td{white-space:nowrap}
+  & :is(th,[data-frr-row]>td):nth-child(2){width:100%}
+  & [data-frr-row]>td:nth-child(2){max-width:0;overflow:hidden;text-overflow:ellipsis;font-weight:600}
+  & .form-help{white-space:normal}
+  & .lg-frr-chip{box-sizing:border-box;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:top;background:var(--a-tint);color:var(--a-navy)}
+  & [data-frr-row]:has(+[data-frr-refused])>td{border-bottom-color:transparent}
+  & [data-frr-refused]>td{padding-top:0}
+  & .toolbar{flex-flow:row wrap;justify-content:flex-start;margin:6px 0 0}
+  & [data-lg-frr-new]{padding:5px 6px;border:0;background:none;color:var(--a-navy)}
+}
+/* The second range: the menu of the CMS stands beside the page and leaves the name no room. */
+@media(max-width:760px),(min-width:769px) and (max-width:940px){
+  [data-builder][data-builder] #lg-frr-root>[data-lg-frr-body]{
+    padding:0;border:0;border-radius:0;background:none;
+    & .lg-frr-table{display:block;position:relative}
+    & thead{display:block;position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;white-space:nowrap}
+    & tbody{display:grid;grid-template-columns:minmax(0,1fr);gap:6px}
+    & [data-frr-row]{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:baseline;gap:4px 8px;padding:8px 10px;border:1px solid #E1E6EE;border-radius:9px;background:white}
+    & :is([data-frr-row],[data-frr-refused])>td{display:block;min-width:0;padding:0;border:0}
+    & [data-frr-row]>td:nth-child(1){grid-area:2/1;color:var(--a-muted)}
+    & [data-frr-row]>td:nth-child(1)::before{content:"Priority "}
+    & [data-frr-row]>td:nth-child(2){grid-area:1/1/auto/3;width:auto;max-width:none}
+    & [data-frr-row]>td:nth-child(3){grid-area:2/2/auto/4;color:var(--a-muted)}
+    & [data-frr-row]>td:nth-child(4){grid-area:1/3}
+    & [data-frr-row]>td:nth-child(5){grid-area:3/1/auto/4;display:flex;flex-wrap:wrap;gap:4px}
+    & [data-frr-refused]{display:block}
+    & [data-frr-refused] [role=alert]{position:static;width:auto;max-width:none}
+  }
+}
 `;
