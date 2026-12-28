@@ -89,7 +89,7 @@ export const part: EntrySpecPart = {
       absentOption: "Funnel default", valueMap: choices({ Beside: "beside", Below: "below" }),
     }),
     [control("unit-label-size")]: existing("props.dyn.field_appearance.unit_size", "r6-p03", {
-      number: { min: 10, max: 48, step: 1 }, absentOption: "",
+      number: { min: 10, max: 48, step: 1 }, absentOption: "", clears: ["props.dyn.field_appearance.switch_size"],
     }),
     [control("unit-label-colour")]: existing("props.dyn.field_appearance.unit_colour", "r6-p03", {
       colour: "theme-role", absentOption: "Theme",
