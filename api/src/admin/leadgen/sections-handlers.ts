@@ -1994,9 +1994,17 @@ export async function deleteSectionHandler(c: AdminContext): Promise<Response> {
   if (Number(attempt.meta?.changes ?? 0) === 0) {
     const referencingVariants = await readSectionUsageRows(c.env.DB, row);
     const referencingRules = await readSectionRuleReferences(c.env.DB, row.id);
+    let error = "This section is used by quotes — archive it instead";
+    if (row.display_mode === "popup") {
+      const names = [...new Map(referencingVariants.map(v => [v.quote_id, v.quote_name])).values()];
+      const places = names.slice(0, 2).join(names.length > 2 ? ", " : " and ")
+        + (names.length > 2 ? ` and ${names.length - 2} more` : "");
+      error = places ? `This pop-up is used in ${places}. Archive it instead.`
+        : "This pop-up is in use. Archive it instead.";
+    }
     return c.json(
       {
-        error: "This section is used by quotes — archive it instead",
+        error,
         usage: { variants: referencingVariants, rules: referencingRules },
       },
       409,

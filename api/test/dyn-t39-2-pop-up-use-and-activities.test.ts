@@ -1,6 +1,6 @@
 // T39.2: who uses a pop-up and which activities a funnel offers. Written from the page alone, before product code was read.
-// Readings: names of activities are compared as shown, capitals aside; "once" = one line of the opened Usage; that the
-// refusal doesn't name Spring is known and not judged; "opens after two seconds" = not there at 1.2 s, there by 4 s.
+// Readings: names of activities are compared as shown, capitals aside. "Once" means one line of the opened Usage.
+// "Opens after two seconds" means absent at 1.2 s and visible by 4 s.
 import { afterAll, beforeAll, describe, it } from "vitest";
 import { EDITOR, SECTIONS, button, field, go, next, openStage, press, put, run, seen, until, words, type Obj, type Page, type Stage } from "./helpers/t39-stage";
 import { activityOfMore, openMore, openPlace } from "./helpers/quote-tabs";
@@ -176,13 +176,11 @@ describe("T39.2: who uses a pop-up and which activities a funnel offers", () => 
     c.is("the activity after a reload", await shown(p), "Readers");
     await go(p, summer);
     const before = await p.getByText("Welcome", { exact: true }).filter({ visible: true }).count();
-    // The board shows a page's "+ Section" while the pointer or the focus is on that page.
-    await p.locator("[data-shared-page-card]").hover();
-    await button(p, /^[+＋] ?section$/i).click();
+    await button(p.locator("[data-shared-col]"), "Sections").click();
     await p.waitForTimeout(1000);
     const there = await p.getByText("Welcome", { exact: true }).filter({ visible: true }).count() > before
       || (await p.locator("option").allTextContents()).some(x => /^Welcome\b/.test(x.trim()));
-    c.ok("Welcome isn't offered under + section", there);
+    c.ok("Welcome isn't offered under Sections", there);
     await p.context().close();
   }), T);
   it("row 8: the site's stored activity", () => run("2.8", async c => {

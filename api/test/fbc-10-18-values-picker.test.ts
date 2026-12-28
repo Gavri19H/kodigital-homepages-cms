@@ -241,6 +241,22 @@ it("offers eligible answers, ready-made values and each placing funnel's definit
   expect(await (await request(selectedUrl)).text()).toBe(selectedBytes);
 });
 
+it("T38.4: Event plan names each answer on the same screen", async () => {
+  const id = quote("Spring");
+  const profile = section([
+    { type: "NameFieldsGroup", question_id: "name", props: { fields: ["first_name", "last_name"] } },
+    { type: "EmailInputQuestion", question_id: "q_email", question_key: "email", internal_field: "email",
+      answer_type: "string", props: { label: "Email" } },
+  ]);
+  sqlite.prepare("INSERT INTO leadgen_funnel_variant_sections (quote_id, section_id, position) VALUES (?, ?, 0)").run(id, profile.id);
+  const response = await request(pickerUrl + "?quote_id=" + id);
+  const { groups } = await response.json() as { groups: { group: string; items: { id: string; label: string }[] }[] };
+  const answers = groups.find(g => g.group === "Answers")!.items;
+  expect(Object.fromEntries(answers.map(a => [a.id, a.label]))).toEqual({
+    "answer:q_name": "First name", "answer:last_name": "Last name", "answer:email": "Email",
+  });
+});
+
 it("preserves the exact quote_id response bytes for calculations and timers with and without section_id", async () => {
   __resetDynamicRegistryForTests();
   registerDynamicLanes([foundation, { register: registerL1Source }]);

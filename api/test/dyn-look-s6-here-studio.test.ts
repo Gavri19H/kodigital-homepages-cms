@@ -48,10 +48,18 @@ async function select(mode = "dyn", own = false, partType = part.partType, durin
     // Leave the rows in the test host. Resolve the merged inspector's field lookups there.
     const home = {
       dataset: { inspEntry: "part-choice" }, partPrepared: true,
-      contains: () => false, querySelectorAll: () => [],
+      contains: () => false,
+      querySelectorAll(selector: string) {
+        if (!selector.includes("[data-look-desktop][aria-pressed=true]")) return [];
+        return having(root, "data-look-key")
+          .filter(row => having(row, "data-look-desktop")[0]?.getAttribute("aria-pressed") === "true")
+          .map(row => ({ dataset: { lookKey: row.getAttribute("data-look-key") } }));
+      },
       querySelector(selector: string) {
         const name = selector.match(/data-look-key="([^"]+)"/)?.[1];
-        return name && having(root, "data-look-key", name)[0];
+        const row = name && having(root, "data-look-key", name)[0];
+        if (row && selector.endsWith(" [data-look-desktop]")) return { click: () => one(row, "data-look-desktop").fire("click") };
+        return row;
       },
     };
     const doc = root.ownerDocument;
@@ -67,8 +75,8 @@ async function select(mode = "dyn", own = false, partType = part.partType, durin
   // The page's own history, as the editor keeps it: the section and the values that wait, one snapshot per step.
   let waiting: any[] = [];
   const now = () => JSON.stringify([section.content_json, waiting]), undone: string[] = [], redone: string[] = [];
-  let last = now();
-  const step = () => { if (now() === last) return; undone.push(last); redone.length = 0; last = now(); };
+  let last = now(), grouping = false;
+  const step = () => { if (grouping || now() === last) return; undone.push(last); redone.length = 0; last = now(); };
   const restore = (from: string[], to: string[]) => {
     if (!from.length) return false;
     to.push(last); last = from.pop()!;
@@ -84,6 +92,11 @@ async function select(mode = "dyn", own = false, partType = part.partType, durin
     draftSection: () => ({ content: structuredClone(section.content_json) }),
     typing: (active: boolean) => { unsettled.push(active); },
     waiting: () => waiting,
+    oneStep(run: () => void) {
+      if (grouping) return run();
+      grouping = true;
+      try { run(); } finally { grouping = false; step(); }
+    },
     hold(list: any[], join: boolean) { waiting = list; if (join) last = now(); else step(); },
     settle(list: any[], qid: string, next: any) {
       waiting = list;
@@ -135,6 +148,17 @@ async function mount(mode = "dyn", own = false, during?: During) {
   const go = async (qid: string) => { page.pick(qid); await tick(); await tick(); };
   return { ...page, field, row, save, type, go, edit() { type("12"); } };
 }
+
+it("keeps a computer press made while a redraw of the same role is pending", async () => {
+  const { root, row, steps } = await mount("several");
+  const before = row();
+  one(root, "data-here-role").fire("change");
+  one(before, "data-look-desktop").fire("click");
+  await tick();
+  expect(row()).not.toBe(before);
+  expect(one(row(), "data-look-desktop").getAttribute("aria-pressed")).toBe("true");
+  expect(steps()).toBe(0);
+});
 
 it("reads a nested selection in stored order and shows the theme in grey without a dot", async () => {
   const { calls, field, root } = await mount();

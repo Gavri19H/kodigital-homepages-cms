@@ -7,7 +7,7 @@ import { ctxCapture } from "./helpers/leadgen-analytics-harness";
 import { createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 type Obj = Record<string, any>;
-const quote = "lgq_00000000000000000000000001", popup = "lgs_00000000000000000000000POP", screen = "lgs_00000000000000000000000SCR";
+const quote = "lgq_00000000000000000000000001", popup = "lgs_00000000000000000000000P0P", screen = "lgs_00000000000000000000000SCR";
 let db: SqliteDb;
 /** Runs once, right before the write of the rules: as another window would in that moment. */
 let between: (() => void) | null;
@@ -38,6 +38,25 @@ const store = (json: string) => db.prepare("INSERT OR REPLACE INTO leadgen_dyn_q
 const remove = () => send("POST", "/dyn/l7/new-popup/remove", { quote, popup });
 const state = () => [(db.prepare("SELECT status FROM leadgen_sections WHERE public_id = ?").get(popup) as Obj).status,
   (db.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE area = 'popups'").get() as Obj | undefined)?.json ?? null];
+
+it("T39.2: Delete names the funnels using the pop-up and counts those beyond two", async () => {
+  const settings = JSON.stringify({ rules: [rule()] });
+  store(settings);
+  const refuse = async (where: string) => {
+    const res = await send("DELETE", "/sections/" + popup, {});
+    expect(res.status).toBe(409);
+    expect(res.body.error).toBe(`This pop-up is used in ${where}. Archive it instead.`);
+  };
+  await refuse("Harbour");
+  for (const [id, name] of [[2, "Spring"], [3, "Summer"], [4, "Winter"]] as const) {
+    db.prepare("INSERT INTO leadgen_quotes (id, public_id, quote_name, activity, verticals_json) VALUES (?, ?, ?, 'quote_funnel', '[]')")
+      .run(id, quote.slice(0, -1) + id, name);
+    db.prepare("INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, 'popups', ?)").run(id, settings);
+    if (id === 2) await refuse("Harbour and Spring");
+  }
+  await refuse("Harbour, Spring and 2 more");
+  expect(state()).toEqual(["active", settings]);
+});
 
 it("the menu's own rule and the pop-up go together; asked again it is still removed", async () => {
   store(JSON.stringify({ rules: [rule()] }));

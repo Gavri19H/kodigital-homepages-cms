@@ -768,7 +768,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     };
     async function load() {
       const mine = ++loads;
-      const twins = home && picker.value === showing ? Array.from<any>(home.querySelectorAll("[data-look-key]:has([data-look-desktop][aria-pressed=true])")).map(row => row.dataset.lookKey) : [];
+      const sameRole = picker.value === showing;
       picker.disabled = true;
       report("Loading…");
       const role = showing = picker.value;
@@ -784,6 +784,8 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       } while (turn === generation && mine === loads && lookNow() !== asked);
       if (turn !== generation || mine !== loads) return;
       if (home && (home !== panel.active() || studio.selected()?.question_id !== qid)) return;
+      // The press that blurs a list after Reset can switch another row to computer while we wait.
+      const twins = home && sameRole ? Array.from<any>(home.querySelectorAll("[data-look-key]:has([data-look-desktop][aria-pressed=true])")).map(row => row.dataset.lookKey) : [];
       panel.release();
       shown = asked;
       timingId = qid;

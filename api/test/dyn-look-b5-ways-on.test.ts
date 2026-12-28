@@ -299,6 +299,10 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     const group = page.locator('.studio-parts [data-part-group]:has([data-part-id="part-text"])');
     const heading = group.locator("summary");
     await heading.waitFor();
+    if (width === 390) {
+      await page.locator('.studio-parts [data-part-group="Parts · Actions"]:not([open])').waitFor();
+      expect(await page.locator('.studio-parts [data-part-id]:focus').isVisible(), "a visible tile keeps focus after folding").toBe(true);
+    }
     expect(await page.locator(".studio-parts").evaluate(list => list.contains((list as any).ownerDocument.activeElement)), "the keyboard stands in the list").toBe(true);
     if (await group.getAttribute("open") === null) await heading.click();
     await group.locator('[data-part-id="part-text"]').click();
