@@ -790,7 +790,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       value = stored / binding.number.scale;
     }
     var older = binding.olderColour && readPath(record, binding.olderColour);
-    if (older && (stored === undefined || String(older).charAt(0) !== '#')) { stored = value = older; custom = false; }
+    if (older && String(older).charAt(0) !== '#') { stored = value = older; custom = false; }
     if (stored === undefined && binding.older) binding.older.forEach(function (item) {
       if (stored === undefined && readPath(record, item.path) === item.stored) { stored = item.stored; value = item.option; }
     });
@@ -1816,7 +1816,9 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
   // Clearing the last scalar leaves no look. Clean up after applying just the
   // edited leaves, so a sibling from the canvas still wins.
   function removeEmptyAnswerLook(record, paths) {
-    ['choice_look', 'date_look', 'field_appearance', 'picture'].forEach(function (key) {
+    // Only the icon colour: other controls keep an emptied design_overrides.
+    if (paths.indexOf('design_overrides.iconColor') !== -1 && record.design_overrides && !Object.keys(record.design_overrides).length) delete record.design_overrides;
+    ['choice_look', 'date_look', 'field_appearance', 'multi_style', 'picture'].forEach(function (key) {
       var group = 'props.dyn.' + key;
       if (!paths.some(function (path) { return path.indexOf(group + '.') === 0; })) return;
       var layout = readPath(record, group);
