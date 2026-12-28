@@ -1842,7 +1842,7 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
 }
 
 /* T148 — saved product offer */
-[data-builder] :is(#l8-offer [data-insp-native=product-offer],#lg-offer-editor .lg-insp-group:where(:has(#lg-parse-rows))){
+[data-builder] :is(#l8-offer [data-insp-native=product-offer],#lg-offer-editor .lg-insp-group:where(:has(#lg-parse-rows)),#lg-offer-editor .lg-insp-group:where([data-insp-tab=Partner]>*)){
   font:400 12.5px/1.45 var(--a-font);color:var(--a-ink);
   & .builder-head{flex-wrap:nowrap;gap:8px;min-height:0;padding:8px 12px}
   & .builder-head :is(.lg-insp-host-save,[data-insp-host-save]){flex:none;white-space:nowrap}
@@ -1905,6 +1905,20 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
 }
 @media(max-width:900px){
   [data-builder] #l8-offer [data-insp-native=product-offer] .lg-top-back>span{display:none}
+}
+
+/* T294 — lead offer, Facebook click event */
+[data-builder] #lg-offer-editor [data-insp-tab=Partner]>.lg-insp-group{
+  max-width:540px;
+  &>summary{font:600 11.5px/1.45 var(--a-font)}
+  & .lg-insp-control:has(>.lg-insp-toggle){margin-top:4px}
+  & .lg-insp-toggle{display:flex;flex-direction:row-reverse;justify-content:space-between;align-items:center;margin:0;padding:5px 0;border-bottom:1px solid #EEF1F6}
+  & .lg-insp-toggle .form-label{margin:0;color:var(--a-ink);font:400 11.5px/1.45 var(--a-font)}
+  & [data-insp-control$="/facebook-status"]>:not(.form-label){font:400 11.5px/1.45 var(--a-font)}
+  & :is([data-insp-control$="/value-multiplier"],[data-insp-control$="/fixed-value-per-click"]){
+    & input{width:50%}
+    & input+.form-help{margin:0 0 0 4px;white-space:nowrap}
+  }
 }
 
 /* T287 — lead offer, Reading the reply */
