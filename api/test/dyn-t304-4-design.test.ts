@@ -78,7 +78,7 @@ it("T304 planted at 1280 and 390: every rule's fault is seen by the row's own re
     for (const tab of ["Animation", "Show when", "Content"]) { await openText(w, "p_text", tab); const here = await standHere(p, tab); if (here.length) saw.push(...here); }
     out(await plant(p, "Side panel", "the row Weight stands in the tab Content", () => standHere(p, "Content"), `(T304.names()[0].parentElement).before(window.__row)`, off));
   });
-  await inWorld(390, {}, [], async (_w, p) => { await row(p, "Size"); const medium = await segment(p, "Medium"); out(await plant(p, "Phone and computer", "the word ‘Medium’ is cut", () => faults(p), put(medium, "max-width:24px!important;min-width:0!important;padding:0!important;overflow:hidden!important;white-space:nowrap!important;"), back(medium))); });
+  await inWorld(390, {}, [], async (_w, p) => { await row(p, "Size"); const medium = await segment(p, "Medium"); out(await plant(p, "Phone and computer", "the choice ‘Medium’ breaks into a second row", () => faults(p), put(medium, "position:relative!important;top:30px!important;"), back(medium))); });
   expect(saw).toEqual([]);
 });
 /** Read on the version before this batch. */
