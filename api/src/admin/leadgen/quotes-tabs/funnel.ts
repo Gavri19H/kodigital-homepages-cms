@@ -2135,14 +2135,14 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
         if (res2.body !== null) { ${inspectorHost ? "var lateTheme = changedSince(sentTheme, dirtyTheme()); themeDirtyPaths = {}; lateTheme.forEach(function (path) { themeDirtyPaths[path] = 1; }); themeDirty = lateTheme.length > 0; takeThemeReply(res2.body); if (!themeDirty) { themeRefusalGone(); } themeStored();" : "themeDirty = false; themeDirtyPaths = {};"} renewFrame = true; }
         if (res2.body && res2.body.problems) { warned += res2.body.problems.length; }
         return ${inspectorHost ? "variantToo" : "(variantDirty || overridesDirty)"}
-          ? putJson('/api/admin/leadgen/variants/' + encodeURIComponent(variantPublicId), ${inspectorHost ? "sentVariant" : "collectPayload()"})
+          ? ${inspectorHost ? "page.version()" : "putJson('/api/admin/leadgen/variants/' + encodeURIComponent(variantPublicId), collectPayload())"}
           : Promise.resolve({ ok: true, body: null });
       }).then(function (res3) {
         saveBtn.disabled = false;
         if (!res3.ok) { showMsg('lg-quote-error', saveFailureText(res3, 'Save')); return; }
         if (res3.body !== null) { ${inspectorHost ? `late = changedSince(sentVariant, collectPayload());
           overridesDirty = late.indexOf('frame_overrides_json') !== -1;
-          variantDirty = late.length > (overridesDirty ? 1 : 0); themeStored();` : "variantDirty = false; overridesDirty = false;"} }
+          variantDirty = late.length > (overridesDirty ? 1 : 0); page.versionStored(); themeStored();` : "variantDirty = false; overridesDirty = false;"} }
         dirty = ${inspectorHost ? "frameDirty || themeDirty || variantDirty || overridesDirty || !!typedIn" : "false"};
         showMsg('lg-quote-ok', warned > 0 ? 'Saved. ' + warned + ' validation note' + (warned === 1 ? '' : 's') + ' \\u2014 see the Activation tab.' : 'Saved.');
         // 05 5.2 + 14 14.2: a RUN variant PUT recomputes + returns the
@@ -2247,7 +2247,37 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
 
   var workingFrame = deepClone(frameState.frame_config || {});
   var workingTheme = deepClone(themeState.theme || {});
-  var workingOverrides = deepClone(lgData.overrides || {});
+  var workingOverrides = deepClone(lgData.overrides || {});${inspectorHost ? `
+  var storedOverrides = deepClone(workingOverrides); // as this window last read them
+  // Puts on target what changed from before to after, setting by setting; all else in it stays.
+  function putChanges(target, before, after) {
+    Object.keys(Object.assign({}, before, after)).forEach(function (key) {
+      var was = before[key], now = after[key];
+      if (JSON.stringify(was) === JSON.stringify(now)) { return; }
+      if (isRecordVal(target[key]) && (isRecordVal(was) || isRecordVal(now)) && (was === undefined || isRecordVal(was)) && (now === undefined || isRecordVal(now))) {
+        putChanges(target[key], was || {}, now || {});
+        if (now === undefined && isEmptyObject(target[key])) { delete target[key]; }
+      } else if (now === undefined) { delete target[key]; }
+      else { target[key] = deepClone(now); }
+    });
+    return target;
+  }
+  // stored = the version as it is stored now; what changed here since from stays on top of it.
+  function takeOverrides(stored, from) {
+    var next = putChanges(deepClone(stored), from, workingOverrides);
+    var other = Object.keys(Object.assign({}, workingOverrides, next)).filter(function (group) { return JSON.stringify(workingOverrides[group]) !== JSON.stringify(next[group]); });
+    storedOverrides = deepClone(stored);
+    workingOverrides = next;
+    other.forEach(function (group) { delete overrideMode[group]; });
+    if (other.length && !typedIn) { syncOverrideSwitches(); populateAllControls(); }
+  }
+  function readOverrides() {
+    var url = '/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId);
+    return saveFetch(url, { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } }).then(function (reply) {
+      if (!reply.ok) { throw new Error('Could not read this version. Try again.'); }
+      return reply.json();
+    }).then(function (quote) { return versionIn(quote, variantPublicId) || {}; });
+  }` : ""}
   var frameDirty = false;
   // Both panels PUT the entire frame. Replay only unsaved Templates edits
   // over the Page frame response so a later Save keeps its width and margins.
@@ -5796,9 +5826,18 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
     // A half-filled edit (+ New activity without its name) is left out there and counted by unread(); its field shows why.
     try { return !!(inspector && inspector.collectOwners && (inspector.collectOwners().length || inspector.unread && inspector.unread().length)); } catch (error) { return true; }
   }
-  function boxUnsaved(save) {
+  // One Save holds the connections and the Event plan: which of the two has something unsaved.
+  function connectorsPart(plan) {
+    return function (save) {
+      var parts = save.unsavedParts ? save.unsavedParts() : {};
+      return plan ? !!(parts.plan || save.cellUnsaved && save.cellUnsaved()) || boxUnsaved(save, true) : !!parts.connections || boxUnsaved(save, false);
+    };
+  }
+  function connectorsSaving() { var save = document.querySelector('[data-l11-save]'); return !!save.isSaving && save.isSaving(); }
+  function boxUnsaved(save, plan) {
     if (boxTyped && !boxTyped.hasAttribute('open')) { boxTyped = null; } // Done took it over, or Cancel threw it away
-    return !!boxTyped && !(save.boxSame && save.boxSame()) || Array.prototype.some.call(root.querySelectorAll('[data-panel="dyn-connectors"] :is(dialog,[data-l11-editor])[open] input[type="password"]'), function (key) { return !!key.value; });
+    if (plan) { return !!boxTyped && !boxTyped.matches('[data-l11-editor]') && !save.cellUnsaved; }
+    return !!boxTyped && boxTyped.matches('[data-l11-editor]') && !(save.boxSame && save.boxSame()) || Array.prototype.some.call(root.querySelectorAll('[data-panel="dyn-connectors"] :is(dialog,[data-l11-editor])[open] input[type="password"]'), function (key) { return !!key.value; });
   }
   // Every panel with a Save of its own, one row each: its name, whether something in it is unsaved now, whether its Save runs,
   // and a place for that Save. The bar's line, the dot behind the name and the question before leaving read these rows and the page's own flags.
@@ -5809,7 +5848,7 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
       saving: function () { return here() && !!(busy ? busy() : button().disabled || button().ariaBusy === 'true'); } };
   }
   // A place is named as its tab is called.
-  function tabName(key) { var tab = document.querySelector('.lg-qtab[data-tab="' + key + '"]'); return tab && tab.textContent.trim() || key; }
+  function tabName(key) { var tab = document.querySelector('.lg-qtab[data-tab="' + key + '"],[data-insp-screens] [data-insp-screen="' + key + '"]'); return tab && tab.textContent.trim() || key; }
   // What the panel's own Save said goes when the page's Save is pressed: one Save, one line.
   function hostLineGone() { var line = document.querySelector('[data-insp-host-status]'); if (line) { line.hidden = true; } }
   // After a good Save the page shows what is stored now: what another window changed as well, under what is still unsaved here.
@@ -5836,6 +5875,8 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
         }
       });
     }).catch(function () {}).then(function () {
+      return variantPublicId && inspector.enqueue(function () { return readOverrides().then(function (stored) { if (!typedIn && !saveRunning) { takeOverrides(stored, storedOverrides); } }); });
+    }).catch(function () {}).then(function () {
       return inspector.enqueue(function () { return target === saveTargetFunnelPublicId() && !typedIn && inspector.showStoredProgress && inspector.showStoredProgress(); });
     }).catch(function () { /* What was saved is saved; the page shows the rest at the next reading. */ });
   }
@@ -5843,23 +5884,27 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
   var panelRows = [
     panelRow(tabName('dyn-variables'), '[data-l1-save]'),
     panelRow(tabName('dyn-popups'), '[data-l7-save]', function (save) { return !save.disabled || save.ariaBusy === 'true'; }, 'quote-area:popups'),
-    panelRow(tabName('dyn-connectors'), '[data-l11-save]', function (save) { return save.cellUnsaved && save.cellUnsaved() || boxUnsaved(save) || save.unsaved && save.unsaved(); }, 'quote-area:connectors', function () { var save = document.querySelector('[data-l11-save]'); return !!save.isSaving && save.isSaving(); }),
+    panelRow(tabName('scr-connections'), '[data-l11-save]', connectorsPart(false), 'quote-area:connectors', connectorsSaving),
+    panelRow(tabName('scr-event-plan'), '[data-l11-save]', connectorsPart(true), 'quote-area:connectors:plan', connectorsSaving),
     panelRow(tabName('dyn-flow'), '[data-l12-save]', null, 'quote-area:flow'),
     panelRow('Settings', '[data-funnel-settings-save]', function () { return window.__lgSettingsUnsaved && window.__lgSettingsUnsaved(); }),
-    panelRow('A/B shares', '#lg-save-allocations', function () {
+    panelRow(tabName('ab'), '#lg-save-allocations', function () {
       return Array.prototype.some.call(allocInputs(), function (input) { return Math.round(parseFloat(input.value) * 100) !== Math.round(parseFloat(input.getAttribute('value')) * 100); });
     }),
-    panelRow('Activation', '[data-save-activation]', function () {
+    panelRow(tabName('activation'), '[data-save-activation]', function () {
       return ${publish ? "hasSiteActivationDraft() || " : ""}Array.prototype.some.call(root.querySelectorAll('[data-site-analytics]'), siteAnalyticsEdited);
     }${publish ? ", '', function () { return publishBusy; }" : ""}),
     // The kinds and the custom styling under Look, Themes.
-    panelRow('Look', '[data-look-save],[data-lg-custom-styling-save]', function () {
+    panelRow(tabName('themes'), '[data-look-save],[data-lg-custom-styling-save]', function () {
       return Array.prototype.some.call(document.querySelectorAll('[data-look-save],[data-lg-custom-styling-save]'), function (save) { return !!save.unsaved && save.unsaved(); });
     }, '', function () { return false; })
   ];
   function openPanels() {
     var inspector = window.__LG_INSPECTOR__, drafts = [];
-    try { drafts = inspector && inspector.collectOwners ? inspector.collectOwners().concat(inspector.unread ? inspector.unread() : []).map(function (change) { return change.owner; }) : []; } catch (error) { /* inspectorUnsaved() asks then */ }
+    try { drafts = inspector && inspector.collectOwners ? inspector.collectOwners().concat(inspector.unread ? inspector.unread() : []).reduce(function (list, change) {
+      if (change.owner !== 'quote-area:connectors' || !change.paths || !change.paths.length) { return list.concat(change.owner); }
+      return list.concat(change.paths.map(function (path) { return change.owner + (/^plan\\b/.test(path) ? ':plan' : ''); }));
+    }, []) : []; } catch (error) { /* inspectorUnsaved() asks then */ }
     return panelRows.filter(function (row) { return row.unsaved(drafts); });
   }
   function panelsText(rows) {
@@ -6048,17 +6093,7 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
           return reply.json();
         }).then(function (preset) {
           if (!preset || !preset.item) throw presetLoadError();
-          // The funnel's own settings sit beside the preset reference. Keep
-          // the groups that use the same names on an inline theme.
-          var own = body.own || {}, inline = {};
-          ['button_defaults', 'card_defaults', 'scales', 'dyn'].forEach(function (key) {
-            if (own[key]) { inline[key] = own[key]; delete own[key]; }
-          });
-          if (own.typography && own.typography.size) {
-            inline.typography = { size: own.typography.size };
-            delete own.typography.size;
-          }
-          return deepMerge(askBeforePresetCopy(deepMerge(preset.item, own)), inline);
+          return ownOverPreset(preset.item, body.own, askBeforePresetCopy);
         });
       }).then(function (merged) {
         checkTarget();
@@ -6087,7 +6122,22 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
       }); }
       return themeTurn(write);
     }
-    return { settings: settings, frame: frame, theme: theme, put: put, notice: notice };
+    // The version's own settings are stored as one: read again, and only what was changed here goes on top.
+    var overridesNow = null;
+    function version() {
+      var url = '/api/admin/leadgen/variants/' + encodeURIComponent(variantPublicId);
+      if (!('frame_overrides_json' in sentVariant)) return put(url, sentVariant);
+      var from = deepClone(storedOverrides);
+      function write() {
+        return readOverrides().then(function (stored) {
+          overridesNow = putChanges(deepClone(stored), from, sentVariant.frame_overrides_json || {});
+          return put(url, Object.assign({}, sentVariant, { frame_overrides_json: isEmptyObject(overridesNow) ? null : overridesNow }));
+        });
+      }
+      return inspector && inspector.enqueue ? inspector.enqueue(write) : write();
+    }
+    function versionStored() { if (overridesNow) takeOverrides(overridesNow, sentVariant.frame_overrides_json || {}); }
+    return { settings: settings, frame: frame, theme: theme, version: version, versionStored: versionStored, put: put, notice: notice };
   }
   ` : ""}function markDirtyFor(el) {
     if (!el || !el.getAttribute) { return; }

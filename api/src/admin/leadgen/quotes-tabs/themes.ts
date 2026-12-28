@@ -110,7 +110,7 @@ import { LOGO_UNREACHABLE_CANVAS_TEXT } from "./templates";
 // this shared snippet so quotes-tabs/funnel.ts's one-Save theme path can
 // reuse it byte-identically instead of a hand-copied duplicate — see that
 // module's header for why this is a source-text export, not a runtime import.
-import { SAVE_FETCH, SAVE_TIMEOUT } from "../save-fetch";
+import { CHANGED_ELSEWHERE, SAVE_FETCH, SAVE_TIMEOUT } from "../save-fetch";
 import { themePresetResolveSnippet, themeTurnSnippet } from "./theme-preset-resolve";
 // F13 (MAJOR-2): this panel no longer includes the clip reveal itself. It
 // ships inside the quote-editor page, which — like every other leadgen admin
@@ -1676,9 +1676,11 @@ ${v2 ? "    var taken = editNo;\n" : ""}    // P8-1 F1 (B3/R6-1): read+write THA
     var base = '/api/admin/leadgen/funnels/' + encodeURIComponent(targetFunnel) + '/theme';
     var previousDraft = railDraftTheme;
     setStatus('Applying\\u2026');
-    ${v2 ? "themeTurn(function () { return saveFetch" : "fetch"}(base, { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+    ${v2 ? `themeTurn(function () { var stored = '', tries = 0, asked = '';
+    // Stored by another window since the reading: read again, and only these edits go on top.
+    function write() { return saveFetch` : "fetch"}(base, { credentials: 'same-origin', headers: { 'Accept': 'application/json'${v2 ? ", 'X-Look-Version': '1'" : ""} } })
       .then(function (r) {
-        return r.json().then(function (j) { return { ok: r.ok, body: j }; }, function () { return { ok: false, body: null }; });
+${v2 ? "        stored = r.headers.get('ETag') || '';\n" : ""}        return r.json().then(function (j) { return { ok: r.ok, body: j }; }, function () { return { ok: false, body: null }; });
       })
       .then(function (getRes) {
         // P8-1 J1 (F-1): fail CLOSED — see themeReadIsReadable above.
@@ -1687,16 +1689,16 @@ ${v2 ? "    var taken = editNo;\n" : ""}    // P8-1 F1 (B3/R6-1): read+write THA
         if (typeof current.theme_id === 'string' && current.theme_id !== '') {
           // FAIL-CLOSED (R2 P2 FIX-FIRST-2): an unreadable preset ABORTS here
           // — no PUT, stored theme untouched (see the shared snippet).
-          return presetRecordOrAbort(current.theme_id).then(function (rec) {
+          return presetRecordOrAbort(current.theme_id).then(${v2 ? "function (item) { return ownOverPreset(item, getRes.body.own, " : ""}function (rec) {
             var drops = presetCopyDrops(rec);
-            if (drops.length === 0) { return rec; }
-            ownsThemeCopy = true;
+            if (drops.length === 0${v2 ? " || asked === drops.join()" : ""}) { return ${v2 ? "inlineThemeFromPreset(rec)" : "rec"}; }
+            ${v2 ? "asked = drops.join();\n            " : ""}ownsThemeCopy = true;
             themeCopyBusy = true;
             return askThemeCopy(drops).then(function (ok) {
               if (!ok) { throw themeCopyCancelled(); }
-              return rec;
+              return ${v2 ? "inlineThemeFromPreset(rec)" : "rec"};
             });
-          }).then(inlineThemeFromPreset);
+          })${v2 ? "; });" : ".then(inlineThemeFromPreset);"}
         }
         var inline = {};
         var k;
@@ -1724,10 +1726,10 @@ ${v2 ? "    var taken = editNo;\n" : ""}    // P8-1 F1 (B3/R6-1): read+write THA
         }
         return ${v2 ? "saveFetch" : "fetch"}(base, {
           method: 'PUT', credentials: 'same-origin',
-          headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
+          headers: ${v2 ? "Object.assign({ 'content-type': 'application/json', 'Accept': 'application/json', 'X-Look-Version': '1' }, stored ? { 'If-Match': stored } : {})" : "{ 'content-type': 'application/json', 'Accept': 'application/json' }"},
           body: JSON.stringify({ theme_json: merged })
-        }).then(function (r2) { return r2.json().then(function (j2) { return { ok: r2.ok, body: j2 }; }); });
-      })
+        }).then(function (r2) { ${v2 ? "if (r2.status === 412 && ++tries < 5) { return write(); } " : ""}return r2.json().then(function (j2) { return { ok: r2.ok, body: j2${v2 ? ", stale: r2.status === 412" : ""} }; }); });
+      })${v2 ? "; }\n      return write()" : ""}
       .then(function (res) {
         releaseThemeCopy();
         if (!res.ok) {
@@ -1738,7 +1740,7 @@ ${v2 ? "    var taken = editNo;\n" : ""}    // P8-1 F1 (B3/R6-1): read+write THA
             railDraftTheme = previousDraft;
             refreshCanvas();
           }
-          setNotice(saveRejectionText(res.body));
+          setNotice(${v2 ? `res.stale ? '${CHANGED_ELSEWHERE}' : ` : ""}saveRejectionText(res.body));
           return;
         }
         ${v2 ? "if (editNo === taken) { setStatus(''); }" : "setStatus('');"}

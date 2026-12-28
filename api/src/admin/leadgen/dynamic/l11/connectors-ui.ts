@@ -171,6 +171,13 @@ ${full ? ROWS_SHELL.slice(1) + "\n  " + SAVE_FETCH + "\n" : ""}  var list = find
   }
   // For the funnel editor's table of panels.
   save.unsaved = function () { return !!unconfirmed || lostFields.size > 0 || plainArea(area) !== plainArea(savedArea) || keyWrites.size > 0 || discards.size > 0; };
+  // Which of its two tabs that is: Event plan, or Funnel connections (which also answers when neither differs).
+  save.unsavedParts = function () {
+    var now = JSON.parse(plainArea(area)), was = JSON.parse(plainArea(savedArea));
+    var plan = JSON.stringify(now.plan) !== JSON.stringify(was.plan);
+    delete now.plan; delete was.plan;
+    return { plan: plan, connections: JSON.stringify(now) !== JSON.stringify(was) || keyWrites.size > 0 || discards.size > 0 || !plan && save.unsaved() };
+  };
 
   function confirmFacebookMove(next) {
     function facebook(connector) { return connector.kind === 'facebook'; }
