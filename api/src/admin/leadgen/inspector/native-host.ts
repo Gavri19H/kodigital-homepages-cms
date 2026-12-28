@@ -927,7 +927,7 @@ function nativeAfterHostScript(page: NativePage): string {
   var legacyOpened = null, legacyOpenedFields = [];
   function legacyCheck() {
     if (legacyOpened === null) return;
-    var dirty = legacyState() !== legacyOpened || treeChanged() || formUnsure();
+    var dirty = legacyState() !== legacyOpened || treeChanged();
     if (dirty === legacyDirty && !dirty) return;
     legacyDirty = dirty;
     if (inspector.refreshChanges) inspector.refreshChanges(true);
@@ -985,7 +985,7 @@ function nativeAfterHostScript(page: NativePage): string {
   });
   var canSave = inspector.canSave;
   // A setting typed back after a lost answer counts in the same turn, as every typed change of the panel does.
-  inspector.canSave = function () { return offersChanged() || legacyDirty || formUnsure() || (canSave ? canSave() : false); };
+  inspector.canSave = function () { return offersChanged() || legacyDirty || (canSave ? canSave() : false); };
   // Typing is compared one turn later, so it is compared here first.
   if (formSelector === '#lg-editor-form') window.addEventListener('beforeunload', function (event) {
     legacyCheck();
