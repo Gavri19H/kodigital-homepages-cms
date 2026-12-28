@@ -4274,7 +4274,15 @@ ${allowFallback ? `  // The open rule window and what it was opened with; the li
   // unread: the newest reading failed, NOT_LOADED stands whenever nothing else is said; listed: a list of this variant was read since it was picked.
   var unread = false, listed = false, NOT_LOADED = 'Not loaded. Reload the page.';
   var ELSEWHERE = '${CHANGED_ELSEWHERE}', UNSURE = 'Save not confirmed. Try again.', NOT_SAVED = 'Not saved. Try again.';
-  var copying = {}; // the rules whose Duplicate is on its way
+  // The rules whose Duplicate is on its way. visit: the pressed it waits for a reading in, dropped with the variant; null while it is sent and has no answer yet.
+  var copying = {};
+  // What a press without an answer wanted, { pub, status } or { pub, rule, had } for a copy: asked waits for the reading, said is the one the line speaks of,
+  // copied holds each rule's Duplicate the line spoke of until that rule's next Duplicate.
+  var asked = [], said = null, copied = {};
+  // Every copy whose answer arrived: never taken for a lost one, also not of a rule with the same values.
+  var answered = {};
+  // The newest Disable, Enable or Delete at each rule: a press that waits for a reading is dropped when it isn't this one. A new object with every variant picked.
+  var pressed = {};
   var confirmStep = ${confirmEs5};
 ` : ""}
   var quoteSel = byId('lg-frr-quote');
@@ -4288,7 +4296,7 @@ ${allowFallback ? `  // The open rule window and what it was opened with; the li
   var modal = byId('lg-frr-modal');
 
   function showTopError(msg) {
-    if (!topError) { return; }${allowFallback ? "\n    lateLine = false; lostSave = null; if (!msg && unread) { msg = NOT_LOADED; }" : ""}
+    if (!topError) { return; }${allowFallback ? "\n    lateLine = false; lostSave = said = null; if (!msg && unread) { msg = NOT_LOADED; }" : ""}
     if (msg) { txt(topError, msg); topError.hidden = false; } else { topError.hidden = true; }
   }
   // A funnel-rule refusal reads "conditions_invalid: Date … pick a date" — the
@@ -4438,10 +4446,14 @@ ${allowFallback ? `  // After every change of a picker, by hand or by the link: 
   }
   function onVariantChange() {
     ${allowFallback ? "unread = false; " : ""}showTopError('');
-    currentVariantPub = variantSel.value;${allowFallback ? "\n    reads++; currentRules = []; listed = false; picked();" : ""}
+    currentVariantPub = variantSel.value;${allowFallback ? "\n    reads++; currentRules = []; asked = []; listed = false; picked();\n    var visit = pressed = {}, variant = currentVariantPub, before = Object.assign({}, copied);" : ""}
     if (currentVariantPub === '') { showBody(false); return; }
     loadVariantFields(currentVariantPub, function () {});
-    refetchRules();
+    refetchRules()${allowFallback ? `.then(function (items) {
+      // A fresh start: a lost copy that stands in this list is seen, so the rule's next Duplicate is one on purpose.
+      if (!items || visit !== pressed || variant !== currentVariantPub) { return; }
+      for (var pub in before) { if (copied[pub] === before[pub] && ruleIn(items, pub) && took(before[pub], items)) { delete copied[pub]; } }
+    })` : ""};
   }
   if (quoteSel) { quoteSel.addEventListener('change', onQuoteChange); }
   if (funnelSel) { funnelSel.addEventListener('change', onFunnelChange); }
@@ -4460,9 +4472,9 @@ ${allowFallback ? "  // Gives the rules it read, also when a newer reading draws
       .then(function (body) {
         ${ignoreLateRead}${allowFallback ? "letGo(true); listed = true; unread = false; if ((topError && topError.textContent === NOT_LOADED) || (lostSave && storedRule(got, lostSave))) { showTopError(''); } " : ""}currentRules = (body && isArr(body.items)) ? body.items : [];
         renderTable();
-        showBody(true);
+        showBody(true);${allowFallback ? "\n        judge(got);" : ""}
       }, function () { ${ignoreLateRead}${allowFallback
-        ? "letGo(false); unread = true; if (!unsureStands()) { showTopError(''); } if (!listed) { bodyWrap.hidden = emptyMsg.hidden = true; }"
+        ? "letGo(false); unread = true; if (!unsureStands()) { showTopError(''); } if (!listed) { bodyWrap.hidden = emptyMsg.hidden = true; } judge(null);"
         : "showTopError('Could not load this variant\\u2019s rules.');"} })${allowFallback ? ".then(function () { return got; }, function () { return null; })" : ""};
   }
   function sortedRules() {
@@ -4473,13 +4485,19 @@ ${allowFallback ? "  // Gives the rules it read, also when a newer reading draws
   function ruleByPub(pub) { var i; for (i = 0; i < currentRules.length; i++) { if (currentRules[i].public_id === pub) { return currentRules[i]; } } return null; }
 
   function renderTable() {
-    if (!tableBody) { return; }
-    while (tableBody.firstChild) { tableBody.removeChild(tableBody.firstChild); }
+    if (!tableBody) { return; }${allowFallback ? "\n    var at = closestRow(document.activeElement), place = at ? [].indexOf.call(qsa(at, 'button'), document.activeElement) : -1, first = null, tops = [], box;\n    for (box = tableBody; box; box = box.parentElement) { if (box.scrollTop) { tops.push([box, box.scrollTop]); } }" : "\n    while (tableBody.firstChild) { tableBody.removeChild(tableBody.firstChild); }"}
     var rows = sortedRules();
     var i;
-    for (i = 0; i < rows.length; i++) { tableBody.appendChild(buildRow(rows[i]));${allowFallback ? " if (lines[rows[i].public_id]) { tableBody.appendChild(lines[rows[i].public_id]); }" : ""} }
+    for (i = 0; i < rows.length; i++) { ${allowFallback ? "var tr = buildRow(rows[i]); first = first || tr; tableBody.appendChild(tr); if (lines[rows[i].public_id]) { tableBody.appendChild(lines[rows[i].public_id]); }" : "tableBody.appendChild(buildRow(rows[i]));"} }${allowFallback ? "\n    if (place >= 0) { standAt(at.getAttribute('data-rule-public-id'), place); }\n    // The old rows go last, after the keyboard has left them: a table that is empty or short for a moment moves the page.\n    while (tableBody.firstChild !== first) { tableBody.removeChild(tableBody.firstChild); }\n    // Low in the list the browser holds on to a new row and slides up with it when the old ones go: back to where the page stood.\n    tops.forEach(function (top) { top[0].scrollTop = top[1]; });" : ""}
   }
-${allowFallback ? `  // ---- a rule changed in another window ----------------------------------------
+${allowFallback ? `  // The keyboard stands at the same button's place in the rule's row, or at + New rule when the rule is gone. Nothing scrolls for it.
+  function standAt(pub, place) {
+    // The last one: while the list is drawn anew the old rows still stand above the new ones.
+    var row = ruleByPub(pub) && [].filter.call(qsa(tableBody, '[data-frr-row]'), function (tr) { return tr.getAttribute('data-rule-public-id') === pub; }).pop();
+    var button = row ? qsa(row, 'button')[place] : newBtn;
+    if (button) { button.focus({ preventScroll: true }); }
+  }
+  // ---- a rule changed in another window ----------------------------------------
   ${SAVE_FETCH}
   function held(rule, variant) {
     return { pub: rule.public_id, name: rule.rule_name, etag: rule.etag, sent: null, lost: false,
@@ -4547,18 +4565,64 @@ ${allowFallback ? `  // ---- a rule changed in another window ------------------
     name = (name || '').trim();
     return confirmStep({ title: name ? 'Delete \\u201c' + name + '\\u201d?' : 'Delete this rule?', body: '', confirm: 'Delete', cancel: 'Cancel' });
   }
-  function changeRow(rule, method, body) {
+  function ruleIn(items, pub) { return items.filter(function (rule) { return !!rule && rule.public_id === pub; })[0] || null; }
+  // Did a press without an answer take effect? A copy is looked for with the rule's values at the press and with those it has now.
+  function took(want, items) {
+    var rule = ruleIn(items, want.pub);
+    if (want.had) {
+      return [want.rule, rule].some(function (from) {
+        return !!from && !!storedRule(items, { had: Object.assign({}, want.had, answered), sent: JSON.stringify(Object.assign({}, from, { rule_name: from.rule_name ? from.rule_name + ' (copy)' : '' })) });
+      });
+    }
+    return want.status ? !!rule && (rule.status === 'disabled') === (want.status === 'disabled') : !rule;
+  }
+  // The newest reading has ended, with null when it failed: only now a press without an answer is spoken of, or never when it took effect.
+  function judge(items) {
+    var waiting = asked;
+    asked = [];
+    if (items && said && took(said, items)) { showTopError(''); }
+    waiting.forEach(function (want) {
+      if (!items || !took(want, items)) { refuseTop(UNSURE); said = want; }
+      else if (copied[want.pub] === want) { delete copied[want.pub]; }
+    });
+  }
+  // Before a press is repeated: the line that stands stays while the list is read, and comes into sight only when that failed.
+  function readFirst() {
+    if (!unsureStands()) { showTopError(''); }
+    return refetchRules().then(function (items) {
+      if (!items && unsureStands()) { topError.scrollIntoView({ block: 'nearest' }); }
+      return items;
+    });
+  }
+  // A press on a row whose list couldn't be read: read, then do what is still to do, with the fresh revision. Edit only reads.
+  function pressUnread(rule, button) {
+    var pub = rule.public_id, variant = currentVariantPub, visit = pressed;
+    if (!hasAttr(button, 'data-frr-edit')) { pressed[pub] = {}; }
+    var press = pressed[pub];
+    rowBusy[pub] = 'reading';
+    readFirst().then(function (items) {
+      if (!items || variant !== currentVariantPub || visit !== pressed || press !== pressed[pub] || rowBusy[pub] === true) { return; }
+      var now = ruleIn(items, pub);
+      if (!now) { if (said && said.pub === pub) { refuseRow(pub); } return; }
+      delete rowBusy[pub];
+      if (hasAttr(button, 'data-frr-delete')) { deleteRule(now); }
+      else if (hasAttr(button, 'data-frr-toggle') && (now.status === 'disabled') === (rule.status === 'disabled')) { toggleRule(now); }
+    });
+  }
+  // status null: Delete.
+  function changeRow(rule, status) {
     var mine = held(rule), variant = currentVariantPub;
     if (rowBusy[mine.pub]) { return; }
     rowBusy[mine.pub] = true; showTopError('');
-    sendRule(mine, method, body).then(function (res) {
+    sendRule(mine, status ? 'PATCH' : 'DELETE', status ? JSON.stringify({ status: status }) : null).then(function (res) {
       delete rowBusy[mine.pub];
       if (variant !== currentVariantPub) { return; } // never over another variant's list
       if (res.saved) { refetchRules(); }
       else if (res.status === 412) { refuseRow(mine.pub); }
+      else if (!res.refused) { asked.push({ pub: mine.pub, status: status }); readAgain(mine.pub); }
       else {
-        refuseTop(res.refused ? NOT_SAVED : UNSURE);
-        if (!res.refused || res.status === 404) { readAgain(mine.pub); }
+        refuseTop(NOT_SAVED);
+        if (res.status === 404) { readAgain(mine.pub); }
       }
     });
   }
@@ -4724,9 +4788,9 @@ ${allowFallback ? `  // ---- a rule changed in another window ------------------
       if (!tr) { return; }
       var pub = tr.getAttribute('data-rule-public-id');
       var rule = ruleByPub(pub);
-      if (!rule) { return; }${allowFallback ? "\n      if (ev.detail > 1 && (hasAttr(ev.target, 'data-frr-toggle') || hasAttr(ev.target, 'data-frr-duplicate'))) { return; } // a double click is one press\n      if (rowBusy[pub] && !hasAttr(ev.target, 'data-frr-duplicate')) { if (rowBusy[pub] === 'unread' && hasAttr(ev.target, 'type')) { if (unsureStands()) { topError.scrollIntoView({ block: 'nearest' }); } else { showTopError(''); } readAgain(pub); } return; }" : ""}
+      if (!rule) { return; }${allowFallback ? "\n      if (hasAttr(ev.target, 'type')) { ev.target.focus({ preventScroll: true }); } // not every browser does it for a mouse\n      if (ev.detail > 1 && (hasAttr(ev.target, 'data-frr-toggle') || hasAttr(ev.target, 'data-frr-duplicate'))) { return; } // a double click is one press\n      if (rowBusy[pub] && !hasAttr(ev.target, 'data-frr-duplicate')) { if (rowBusy[pub] === 'unread' && hasAttr(ev.target, 'type')) { pressUnread(rule, ev.target); } return; }\n      if (hasAttr(ev.target, 'data-frr-toggle') || hasAttr(ev.target, 'data-frr-delete')) { pressed[pub] = {}; }" : ""}
       if (hasAttr(ev.target, 'data-frr-edit')) { openModal(rule); return; }
-      if (hasAttr(ev.target, 'data-frr-duplicate')) { duplicateRule(pub); return; }
+      if (hasAttr(ev.target, 'data-frr-duplicate')) { duplicateRule(${allowFallback ? "rule" : "pub"}); return; }
       if (hasAttr(ev.target, 'data-frr-toggle')) { toggleRule(rule); return; }
       if (hasAttr(ev.target, 'data-frr-delete')) { deleteRule(${allowFallback ? "rule" : "pub"}); return; }
     });
@@ -4736,18 +4800,32 @@ ${allowFallback ? `  // ---- a rule changed in another window ------------------
 
   if (newBtn) { newBtn.addEventListener('click', function () { openModal(null); }); }
 
-${allowFallback ? `  function duplicateRule(pub) {
-    if (copying[pub]) { return; }
-    var variant = currentVariantPub, status = 0;
-    copying[pub] = true; showTopError('');
-    saveFetch(API + '/variants/' + encodeURIComponent(variant) + '/rules/' + encodeURIComponent(pub) + '/duplicate', { method: 'POST' })
+${allowFallback ? `  // After a Duplicate without an answer the rule's next one reads the list first, and sends only when the copy isn't there.
+  function duplicateRule(rule) {
+    var pub = rule.public_id, variant = currentVariantPub, before = copied[pub];
+    var mark = copying[pub];
+    if (mark && (!mark.visit || mark.visit === pressed)) { return; }
+    mark = copying[pub] = { visit: pressed };
+    (!before ? sendCopy(rule, variant) : readFirst().then(function (items) {
+      if (!items || variant !== currentVariantPub || mark.visit !== pressed) { return; }
+      delete copied[pub];
+      if (!took(before, items)) { return sendCopy(ruleIn(items, pub) || rule, variant); }
+    })).then(function () { if (copying[pub] === mark) { delete copying[pub]; } });
+  }
+  function sendCopy(rule, variant) {
+    var want = { pub: rule.public_id, rule: rule, had: Object.assign({}, known) }, status = 0, mark = copying[want.pub];
+    mark.visit = null;
+    showTopError('');
+    return saveFetch(API + '/variants/' + encodeURIComponent(variant) + '/rules/' + encodeURIComponent(want.pub) + '/duplicate', { method: 'POST' })
       .then(function (r) { status = r.status; return r.json(); }).then(null, function () { return null; })
       .then(function (body) {
+        mark.visit = pressed;
+        var refused = status >= 400 && status < 500, lost = !refused && (status < 200 || status >= 300 || !body);
+        if (lost) { copied[want.pub] = want; } else if (!refused && body.public_id) { known[body.public_id] = answered[body.public_id] = true; }
         if (variant !== currentVariantPub) { return; } // never over another variant's list
-        var refused = status >= 400 && status < 500;
-        if (refused || status < 200 || status >= 300 || !body) { refuseTop(refused ? NOT_SAVED : UNSURE); }
+        if (lost) { asked.push(want); } else if (refused) { refuseTop(NOT_SAVED); }
         if (!refused || status === 404) { return refetchRules(); }
-      }).then(function () { delete copying[pub]; });
+      });
   }
 ` : `  function duplicateRule(pub) {
     fetch(API + '/variants/' + encodeURIComponent(currentVariantPub) + '/rules/' + encodeURIComponent(pub) + '/duplicate', { method: 'POST' })
@@ -4755,10 +4833,13 @@ ${allowFallback ? `  function duplicateRule(pub) {
       .then(function (res) { if (!res.ok) { showTopError(fieldsErrorText(res.body)); return; } refetchRules(); }, function () { showTopError('Network error duplicating the rule.'); });
   }
 `}${allowFallback ? `  function deleteRule(rule) {
-    askDelete(rule.rule_name).then(function (yes) { if (yes) { changeRow(rule, 'DELETE', null); } });
+    askDelete(rule.rule_name).then(function (yes) {
+      if (document.activeElement === document.body) { standAt(rule.public_id, 3); } // the list was drawn anew behind the question
+      if (yes) { changeRow(rule, null); }
+    });
   }
   function toggleRule(rule) {
-    changeRow(rule, 'PATCH', JSON.stringify({ status: rule.status === 'disabled' ? 'active' : 'disabled' }));
+    changeRow(rule, rule.status === 'disabled' ? 'active' : 'disabled');
   }
 ` : `  function deleteRule(pub) {
     if (!window.confirm('Delete this rule?')) { return; }
