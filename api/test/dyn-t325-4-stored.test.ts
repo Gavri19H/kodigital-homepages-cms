@@ -134,7 +134,15 @@ describe.skipIf(!hasSqlite || !existsSync(chromium.executablePath())).each([390,
     stage.db.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE public_id = ?").run(JSON.stringify({ theme_id: w.theme, ...OWN }), w.east);
     const p = await open(w), before = theme(), l0 = leaves(before); let copies = 0; const copy = async (ms: number) => { if (await continueCopy(p, ms)) copies++; };
     r.corrected("a choice, no press: Continue pressed in 'Create a copy of this theme without ...?' when it comes, was left standing; the same around the second choice and Save on top");
-    const kept = (json: string) => { const l = leaves(json); return Object.keys(leaves(JSON.stringify(OWN))).filter(k => l[k]?.toLowerCase() !== l0[k]?.toLowerCase()).map(k => `the own value ${k} was ${l0[k]}, now ${l[k]}`); };
+    // A copy is inline. Compare the same two funnel overrides in the stored format.
+    const kept = (json: string) => {
+      const l = leaves(json);
+      const paths = [["/roles/accent", "/palette/accent"], ["/controls/corners", "/scales/radius"]] as const;
+      return paths.flatMap(([own, inline]) => {
+        const path = l["/theme_id"] === undefined ? inline : own;
+        return l[path]?.toLowerCase() === l0[own]?.toLowerCase() ? [] : [`the own value ${own} was ${l0[own]}, now ${l[path]} at ${path}`];
+      });
+    };
     await r.step("a choice, no press", async () => { await picture(p, `after4-own-${width}-before`); await list(p, SIZE).selectOption({ label: "Large" }); for (let i = 0; i < 150 && theme() === before; i++) await copy(100);
       await calm(p); say(`rows-${width}.txt`, `4g: before ${before} after ${theme()}`); r.is("the tab stored by itself", theme() !== before, true); r.bad.push(...kept(theme())); r.is("a planted loss is heard", kept(JSON.stringify({ theme_id: w.theme })).length, 2); await picture(p, `after4-own-${width}-after`); });
     r.is("a window opened afresh shows the choice", await stored(w, SIZE), "Large");
