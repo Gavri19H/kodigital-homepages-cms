@@ -214,6 +214,8 @@ it("accepts an omitted own on retry while retaining differences in text and join
   const saved = store(triple, draft);
   expect(choices(saved)[0]).toBe("own");
   expect(store(saved, draft, true)).toEqual(saved);
+  const other = structuredClone(saved); other[2]!.look = { slot: { [key]: "own" } }; expect(store(other, draft, true)).toEqual(other);
+  other[0]!.props!.text = "Other window"; expect(store(other, draft, true)).not.toEqual(other);
   const changed = structuredClone(saved);
   changed[0]!.props!.text = "Other window";
   expect(store(changed, draft, true)).not.toEqual(changed);

@@ -5129,7 +5129,7 @@ ${ENGINE_WAY_SCRIPT}
     if (!studioSaveButton || !inspectorApi.refreshChanges || !document.querySelector('[data-insp-live-notice]')) { return; }
     guardedSave = true;
     savedSectionBody = cloneJson(Object.assign(inspectorFormValues(), sectionSettings(), {
-      content_json: JSON.stringify(state.content), answer_maps: state.answer_maps, selected_offers: state.selected_offers
+      content_json: JSON.stringify(visibleRows(cloneJson(state.content))), answer_maps: state.answer_maps, selected_offers: state.selected_offers
     }));
     // Typed before this script ran: a change against the value the server drew, so Save is on and leaving the page asks.
     ['section_name', 'headline_text', 'subheadline_text'].forEach(function (key) {
@@ -6328,6 +6328,7 @@ ${ENGINE_WAY_SCRIPT}
   }
   var typingHere = false;
   var hereWaiting = [];
+  var switchedOff = {};
   inspectorApi.studio = {
     state: function () {
       var open = studioSectionState();
@@ -6358,9 +6359,11 @@ ${ENGINE_WAY_SCRIPT}
       try { edit = node && inspectorApi.collect(node); }
       finally { readingSectionDraft = previousRead; }
       // Substitute at the selected object's position while cloning, including inside a container.
-      return JSON.parse(JSON.stringify(draft, function (key, value) {
+      var copy = JSON.parse(JSON.stringify(draft, function (key, value) {
         return edit && edit.changed && value === node ? edit.record : value;
       }));
+      visibleRows(copy.content);
+      return copy;
     },
     selected: selectedNode,
     select: selectComponent,
@@ -6974,7 +6977,7 @@ ${inspector ? `  // Per bind, what the latest "Use this part's" replaced in the 
       m: state.answer_maps || [],
       s: state.selected_offers || [],
       b: (typeof providerBaseline !== 'undefined' && providerBaseline) || {},
-      r: typeof repairNotesState !== 'undefined' ? repairNotesState() : {}${inspector ? ",\n      h: typeof hereWaiting !== 'undefined' ? hereWaiting : [],\n      w: typeof bindTook !== 'undefined' ? bindTook : undefined" : ""}
+      r: typeof repairNotesState !== 'undefined' ? repairNotesState() : {}${inspector ? ",\n      hidden: typeof switchedOff !== 'undefined' ? switchedOff : {},\n      h: typeof hereWaiting !== 'undefined' ? hereWaiting : [],\n      w: typeof bindTook !== 'undefined' ? bindTook : undefined" : ""}
     });
   }
 ${inspector ? `  // Undo and Redo of "Use this part's" move the section's box too, unless a person typed in it since.
@@ -7071,7 +7074,7 @@ ${inspector ? `    if (typeof carryRenamedKeys !== 'undefined') { carryRenamedKe
   }
   function restoreSnapshot(snapshot) {
     var snap = JSON.parse(snapshot);
-${inspector ? "    // First: it reads what waits in the panel, which still belongs to the present tree.\n    if (typeof bindTook !== 'undefined') { restoreBindTexts(snap.w || {}); }\n" : ""}    state.content = snap.c;${inspector ? "\n    if (typeof hereWaiting !== 'undefined') { hereWaiting = snap.h || []; }" : ""}
+${inspector ? "    // First: it reads what waits in the panel, which still belongs to the present tree.\n    if (typeof bindTook !== 'undefined') { restoreBindTexts(snap.w || {}); }\n" : ""}    state.content = snap.c;${inspector ? "\n    if (typeof switchedOff !== 'undefined') switchedOff = snap.hidden || {};\n    if (typeof hereWaiting !== 'undefined') { hereWaiting = snap.h || []; }" : ""}
     restoreMappings(snap);
     if (typeof providerBaseline !== 'undefined') { providerBaseline = snap.b || {}; }
     lastSnapshot = snapshot;
@@ -9120,11 +9123,11 @@ ${inspector ? `    if (winnerText !== null && strip) {
   // PC-8: returns whether a node was ACTUALLY removed (a stale/absent qid is
   // a no-op, false) — deleteSelectedWithUndo gates its toast on this so a
   // dead selection never claims a phantom deletion.
-  function removeNode(qid) {
+  function removeNode(qid${inspector ? ", hiding" : ""}) {
     var ref = findRef(qid);
     if (!ref) { return false; }
     ref.list.splice(ref.index, 1);${inspector ? `
-    dissolveIfRemainder(ref.list, nodeRowId(ref.node));` : ""}
+    if (!hiding) dissolveIfRemainder(ref.list, nodeRowId(ref.node));` : ""}
     if (selectedQuestionId === qid) { selectedQuestionId = null; }
     afterModelChange();
     return true;
@@ -9176,7 +9179,8 @@ ${inspector ? `    if (winnerText !== null && strip) {
     var capBumped = false;
     if (rowId) {
       var run = rowRunBounds(ref.list, ref.index, rowId);
-      if (run.end - run.start + 1 >= MAX_ROW_MEMBERS) {
+${inspector ? `      if (run.start === run.end) clearNodeRow(clone);
+` : ""}      if (run.end - run.start + 1 >= MAX_ROW_MEMBERS) {
         clearNodeRow(clone);
         insertAt = run.end + 1;
         capBumped = true;
@@ -9267,11 +9271,27 @@ ${inspector ? `    if (winnerText !== null && strip) {
       if (!has) { delete node.layout; }
     }
   }
-${inspector ? `  function setRowPhones(list, row, keep) {
-    list.forEach(function (node) {
+${inspector ? `  // Single marks let Show rejoin a hidden neighbour. A save only carries visible runs.
+  function visibleRows(content) {
+    (function visit(list) {
+      list.forEach(function (node, i) {
+        var row = nodeRowId(node);
+        if (row && nodeRowId(list[i - 1]) !== row && nodeRowId(list[i + 1]) !== row) clearNodeRow(node);
+        if (node.children) visit(node.children);
+      });
+    }(content.components || []));
+    return content;
+  }
+  function setRowPhones(list, row, keep) {
+    function applyPhoneChoice(node) {
       if (nodeRowId(node) !== row) return;
       if (keep) node.layout.mobile = 'keep';
       else delete node.layout.mobile;
+    }
+    list.forEach(applyPhoneChoice);
+    Object.values(switchedOff).forEach(function (kept) {
+      var parent = kept.parent && findRef(kept.parent);
+      if (list === (kept.parent ? parent && parent.node.children : state.content.components)) applyPhoneChoice(kept.node);
     });
   }
 ` : ""}  function clearNodeRow(node) {
@@ -9345,7 +9365,8 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
       showRefusal('Side-by-side rows are a Section-element layout \\u2014 funnel-layout items are placed in the Quote Builder.');
       return;
     }
-    var hostRow = nodeRowId(h.node);
+    var hostRow = nodeRowId(h.node);${inspector ? `
+    if (hostRow && countRowMembersInList(h.list, hostRow) === 1) hostRow = null;` : ""}
     var rowId = hostRow || newRowId();
     var sameRowAlready = !!hostRow && (d.list === h.list) && nodeRowId(d.node) === hostRow;
     var current = hostRow ? countRowMembersInList(h.list, hostRow) : 1;
@@ -23123,7 +23144,7 @@ ${inspector ? `  if (inspectorApi.on) { inspectorApi.on('changes', followBindTex
       subheadline_text: subEl && trimStr(subEl.value) !== '' ? subEl.value : null,
       continue_mode: state.continue_mode || 'button',
       address_validation_enabled: !!state.address_validation_enabled,
-      content_json: JSON.stringify(state.content),
+      content_json: JSON.stringify(${inspector ? "visibleRows(cloneJson(state.content))" : "state.content"}),
       answer_maps: state.answer_maps,
       selected_offers: state.selected_offers,
       // §9.5: the Section-level role overrides (null clears the column).
@@ -23650,7 +23671,7 @@ ${inspector ? `    archiveBtn.addEventListener('click', function () {
       section_name: value('lg-section-name'), activity: value('lg-section-activity'), vertical: value('lg-section-vertical'),
       headline_text: value('lg-section-headline'), subheadline_text: sub === undefined ? undefined : trimStr(sub) !== '' ? sub : null,
       continue_mode: state.continue_mode || 'button', address_validation_enabled: !!state.address_validation_enabled,
-      content_json: JSON.stringify(state.content), answer_maps: state.answer_maps, selected_offers: state.selected_offers,
+      content_json: JSON.stringify(visibleRows(cloneJson(state.content))), answer_maps: state.answer_maps, selected_offers: state.selected_offers,
       design_overrides: state.design_overrides || null
     };
     return Object.keys(now).some(function (key) {

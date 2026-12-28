@@ -81,8 +81,8 @@ const script = `
     var ref = findRef(node.question_id);
     if (!ref || ref.node !== node) return null;
     var next = ref.list[ref.index + 1] || null;
-    var row = nodeRowId(node);
-    var nextRow = next ? nodeRowId(next) : null;
+    var row = inRow(node) ? nodeRowId(node) : null;
+    var nextRow = inRow(next) ? nodeRowId(next) : null;
     var together = !!row && row === nextRow;
     var reason = '';
     if (!together) {
@@ -236,9 +236,9 @@ const script = `
     // Outside the Studio (no placement code on the page) the rows are left as drawn.
     if (!placementReady()) return;
     var node = selectedPart();
-    var inRow = !!(node && nodeRowId(node));
+    var together = inRow(node);
     actionFields(REMOVE).forEach(function (field) {
-      var reason = !node ? PLACE.canvas : inRow ? '' : PLACE.notInRow;
+      var reason = !node ? PLACE.canvas : together ? '' : PLACE.notInRow;
       Array.prototype.forEach.call(field.querySelectorAll('[data-insp-action="' + REMOVE + '"]'), function (button) {
         // As with Adjust position, keep focus when this press disables the action.
         button.disabled = !node;
@@ -275,7 +275,7 @@ const script = `
   function keepDraft(node) { if (api.collect(node).changed) api.select(node); }
   api.action(REMOVE, function (ctx) {
     var node = selectedPart();
-    if (!node || ctx.record !== node || !nodeRowId(node)) { refreshPlacement(); return; }
+    if (!node || ctx.record !== node || !inRow(node)) { refreshPlacement(); return; }
     keepDraft(node);
     // Leaving the middle in place separates the two neighbours. Split once
     // before removal so the normal singleton cleanup finishes in one Undo.

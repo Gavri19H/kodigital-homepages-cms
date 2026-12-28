@@ -889,45 +889,32 @@ export const sectionViewScript = String.raw`
     });
   }
   // "Show" off keeps the part, so that on puts back the same part: in its card or group, after the part it stood after.
-  var switchedOff = {};
   function switchOff(bind, node) {
-    var ref = findRef(node.question_id);
-    var row = nodeRowId(node);
-    var members = row ? ref.list.filter(function (item) { return nodeRowId(item) === row; }) : [];
-    switchedOff[bind] = { node: node, members: members.map(function (item) { return item.question_id; }), parent: ref.parent && ref.parent.question_id,
-      before: ref.list.slice(0, ref.index).map(function (item) { return item.question_id; }) };
-    removeNode(node.question_id);
+    var ref = findRef(node.question_id), parent = ref.parent && ref.parent.question_id;
+    var before = ref.list.slice(0, ref.index).map(function (item) { return item.question_id; });
+    // A title already hidden still has a place relative to this one.
+    Object.values(switchedOff).forEach(function (other) {
+      if (other.parent === parent && other.before.indexOf(node.question_id) < 0) before.push(other.node.question_id);
+    });
+    switchedOff[bind] = { node: node, parent: parent, before: before };
+    // Leave the neighbours' row and phone settings intact until Show or an explicit layout edit.
+    removeNode(node.question_id, true);
   }
   function switchOn(kept) {
+    delete switchedOff[kept.node.bind];
     var parent = kept.parent && findRef(kept.parent), list = parent ? parent.node.children || (parent.node.children = []) : state.content.components;
     var at = list.length;
     while (at > 0 && kept.before.indexOf(list[at - 1].question_id) === -1) at--;
-    var row = nodeRowId(kept.node), ids = kept.members;
-    var start = at - ids.indexOf(kept.node.question_id);
-    var firstPeer = list[start];
-    // Removal clears a lone survivor, but leaves a pair intact. Restore only
-    // if those same neighbours still flank this gap in their original order.
-    var remaining = ids.length === 3 ? row : null;
-    if (row && ids.length >= 2 && (!kept.parent || parent) && start >= 0 &&
-        countRowMembersInList(list, row) === (remaining ? 2 : 0) &&
-        ids.every(function (id, i) {
-          var index = start + i;
-          if (index === at) return true;
-          var peer = list[index < at ? index : index - 1];
-          return peer && peer.question_id === id && nodeRowId(peer) === remaining;
-        })) {
-      if (remaining) {
-        if (firstPeer.layout.mobile === 'keep') kept.node.layout.mobile = 'keep';
-        else delete kept.node.layout.mobile;
-      } else {
-        ensureLayout(firstPeer).row = row;
-        if (kept.node.layout.mobile === 'keep') firstPeer.layout.mobile = 'keep';
-      }
-    } else {
+    var row = nodeRowId(kept.node), previous = nodeRowId(list[at - 1]);
+    var adjacent = row && (previous === row || nodeRowId(list[at]) === row);
+    var members = row && countRowMembersInList(list, row);
+    var hiddenPeer = row && !members && Object.values(switchedOff).some(function (other) {
+      return other.parent === kept.parent && nodeRowId(other.node) === row;
+    });
+    if ((kept.parent && !parent) || (!adjacent && !hiddenPeer) || members >= MAX_ROW_MEMBERS) {
       clearNodeRow(kept.node);
-      var previous = nodeRowId(list[at - 1]);
-      if (previous) at = rowRunBounds(list, at - 1, previous).end + 1;
     }
+    if (previous && previous !== nodeRowId(kept.node)) at = rowRunBounds(list, at - 1, previous).end + 1;
     list.splice(at, 0, kept.node);
     afterModelChange();
   }
