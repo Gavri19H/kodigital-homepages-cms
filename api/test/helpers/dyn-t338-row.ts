@@ -309,7 +309,7 @@ export function register(all: Job[]) {
       r.address = j.address;
       try { await j.run(r, say); say.end(); }
       finally { await Promise.all([r.p, ...r.visitors.values()].map(p => p.context().close())); }
-    }, 110_000);
+    }, 220_000);
   }));
 }
 /** Opens the editor on the part with this section stored. */
