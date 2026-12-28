@@ -338,6 +338,12 @@ export function themePresetResolveSnippet(newerNames = false): string {
 /** The quote page's theme saves go one after the other, in the page's one queue: each reads the theme the one before it stored. */
 export function themeTurnSnippet(): string {
   return `
+  // Leave invalidates queued edits and reads in both tabs. Only a PUT already on the wire must finish.
+  var themeSaves = window.__lgThemeSaves || (window.__lgThemeSaves = { generation: 0 });
+  function themeSent(request) {
+    themeSaves.sent = request.then(function () {}, function () {});
+    return request;
+  }
   function themeTurn(run) {
     var inspector = window.__LG_INSPECTOR__;
     function queued() { return inspector && inspector.enqueue ? inspector.enqueue(run) : run(); }

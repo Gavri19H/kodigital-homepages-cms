@@ -3205,6 +3205,9 @@ ${builder ? `    if (text && el.scrollIntoView) { el.style.scrollMargin = '12px'
     if (body !== undefined) { init.headers['content-type'] = 'application/json'; init.body = JSON.stringify(body); }
 ${builder ? `    // '/buckets/order' is the order, '/buckets/<id>' the one Bucket.
     var one = path.split('/')[2] || '';
+    // Until reload, moves and the edit form still start from the displayed order and Bucket.
+    // A switch sends only enabled, which the form never sends.
+    init.keepTag = one === 'order' || (method === 'PATCH' && !!body.shares);
 ` : ""}    return ${builder ? "sendTagged(one === 'order' ? 'order' : 'bucket:' + decodeURIComponent(one), " : "fetch("}apiBase + path, init).then(function (r) {
       return r.json().catch(${builder ? `function (err) {
         // A cut-off update can still have a 200 header. Keep the editor open for the lost answer.

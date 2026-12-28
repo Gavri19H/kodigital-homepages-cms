@@ -1,5 +1,6 @@
 // T325.1 After 1, 2 and 4 and the page behind 'Funnel rules': two windows on the funnel. Written from the page of the order alone.
 import { afterAll, beforeAll, describe, it } from "vitest";
+import { goTo, list, pickInThemes, press, stored, themesPicker, world as themeWorld } from "./helpers/dyn-t325b";
 import { answersDone, both, EDITOR, funnelMenu, heard, hit, lost, nap, note, older, open, planted, quick, refused, REFUSED, LINE, LOST, rest, survey, tap, together, trial, underShares, world, yes, type Pair, type Row, type World } from "./helpers/dyn-t325";
 
 let w: World;
@@ -113,4 +114,39 @@ for (const width of [390, 1280]) describe(width + "px", () => {
   for (const [r, after] of [[shares, "After 1"], [makeDefault, "After 2 (default)"], [order, "After 2 (order)"], [change, "After 3 (second rules page, change)"], [remove, "After 3 (second rules page, delete)"]] as const) it("planted: " + r.name, () => planted(w, width, r, after), 170_000);
   it("planted: After 4", async () => { const saw: string[] = []; await after4(width, (what, bad) => { if (bad !== true && bad !== "") saw.push(what + ": " + JSON.stringify(bad).slice(0, 160)); }, async (_n, go) => { await go().catch(e => saw.push("STEP " + String(e).slice(0, 200))); }, true);
     const red = saw.find(x => x.startsWith("the other's Priority stays")); if (!red) throw new Error("the planted fault was not heard: " + saw.join(" / ")); note("BROKEN.md", `After 4 | PLANTED ${width} (a server that compares nothing: Priority 9 is stored over the other's 5) | red: ${red}`); }, 170_000);
+});
+
+for (const width of [390, 1280]) describe(width + "px, Themes", () => {
+  for (const read of ["preset", "Display size"]) it("Leave during the read for " + read, () => trial(`Leave ${read} ${width}`, async add => {
+    const f = await themeWorld(w.s), preset = read === "preset", path = `/funnels/${f.east}/theme`;
+    if (preset) await w.s.send("PUT", path, { theme_json: { theme_id: f.theme } });
+    const { p, a } = await open(w, width, f.url), slow = preset ? `/themes/${f.theme}` : path;
+    let answer!: () => void, load!: () => void;
+    const gate = new Promise<void>(done => { answer = done; }), reload = new Promise<void>(done => { load = done; });
+    try {
+      await goTo(p, "Look", "Themes"); await tap(p, "Typography"); await rest(p);
+      // Keep the old document alive until the slow answer has reached it.
+      await p.route(u => u.pathname === new URL(f.url).pathname, async r => { await reload; await r.fallback(); });
+      await p.route(u => u.pathname.endsWith(slow), async r => { await gate; await r.fallback(); });
+      const reading = p.waitForRequest(r => r.method() === "GET" && new URL(r.url()).pathname.endsWith(slow));
+      await list(p, "Display size").selectOption({ label: "Large" }); await reading;
+      // Playwright answers no question about a page whose next document is on its way, so the old document tells by itself.
+      let left!: (reading: boolean) => void, over!: (asked: boolean) => void;
+      const leaving = new Promise<boolean>(done => { left = done; }), ended = new Promise<boolean>(done => { over = done; });
+      await p.exposeFunction("t325Left", (reading: boolean) => left(reading)); await p.exposeFunction("t325Over", (asked: boolean) => over(asked));
+      await p.evaluate(`(() => { let gone = false; const watch = setInterval(() => {
+        if (!gone) { if (document.body.inert) { gone = true; window.t325Left(!!window.__lgThemeTurn); } return; }
+        const ask = document.querySelector("[data-theme-copy-continue]"); if (window.__lgThemeTurn && !ask) return;
+        clearInterval(watch); window.t325Over(!!ask && ask.getClientRects().length > 0 && getComputedStyle(ask).visibility !== "hidden");
+      }, 20); })()`);
+      const told = (what: string, it: Promise<boolean>) => Promise.race([it, nap(6000).then(() => { throw new Error(what + ": not within 6 seconds"); })]);
+      await pickInThemes(p, "West"); await press(p, "Leave").click({ noWaitAfter: true }); add("SET-UP: the read is under way", await told("the page is left", leaving));
+      if (!preset) await w.s.send("PUT", path, { theme_json: { typography: { display_size: "xl" } } });
+      const before = stored(w.s, f.east).theme_json;
+      answer(); add("no copy question", !await told("the read is over", ended));
+      add("nothing sent", !a.asked.some(x => x.path.endsWith(path)) || a.asked);
+      add("East keeps its theme", stored(w.s, f.east).theme_json === before);
+      load(); await themesPicker(p).filter({ hasText: "West" }).waitFor();
+    } finally { answer(); load(); await p.close(); }
+  }), 170_000);
 });

@@ -6178,6 +6178,7 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
     line.hidden = !text;
   };
   function pageSave(funnelBase) {
+    var generation = themeSaves.generation;
     var inspector = window.__LG_INSPECTOR__;
     var press = inspector && !inspector.failed && inspector.notePress ? inspector.notePress() : undefined;
     var except = OWN_SAVE;
@@ -6241,7 +6242,7 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
       barSaid = before === REFUSED || before === refusedPlace && refusedPlace ? { text: text, values: barValues() } : null;
     }
     function checkTarget() {
-      if (funnelBase !== '/api/admin/leadgen/funnels/' + encodeURIComponent(saveTargetFunnelPublicId())) {
+      if (generation !== themeSaves.generation || funnelBase !== '/api/admin/leadgen/funnels/' + encodeURIComponent(saveTargetFunnelPublicId())) {
         throw new Error('The selected funnel changed. Review your changes and save again.');
       }
     }
@@ -6339,11 +6340,12 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
       var url = funnelBase + '/theme';
       var unreadable = 'Could not read the current theme for ' + targetFunnelName() + '. Try again.';
       var stored = '', tries = 0;
-      function write() { return saveFetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json', 'X-Look-Version': '1' } }).then(function (reply) {
+      function write() { checkTarget(); return saveFetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json', 'X-Look-Version': '1' } }).then(function (reply) {
         if (!reply.ok) throw new Error(unreadable);
         stored = reply.headers.get('ETag') || '';
         return reply.json();
       }).then(function (body) {
+        checkTarget();
         if (!body || body.theme === undefined) throw new Error(unreadable);
         var current = body.theme || {};
         if (!current.theme_id) return current;
@@ -6353,6 +6355,7 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
           if (!reply.ok) throw presetLoadError();
           return reply.json();
         }).then(function (preset) {
+          checkTarget();
           if (!preset || !preset.item) throw presetLoadError();
           return ownOverPreset(preset.item, body.own, askBeforePresetCopy);
         });
@@ -6369,7 +6372,7 @@ ${inspectorHost ? "" : `        var address = ${publish ? "publishSites[siteId].
         if (workingTheme.version) merged.version = workingTheme.version;
         var headers = { 'content-type': 'application/json', Accept: 'application/json', 'X-Look-Version': '1' };
         if (stored) headers['If-Match'] = stored;
-        return put(url, { theme_json: merged }, headers).then(function (res) {
+        return themeSent(put(url, { theme_json: merged }, headers)).then(function (res) {
           // Stored by another window since the reading: read again, and only this window's own settings go on top.
           if (res.status === 412) {
             if (++tries < 5) return write();
@@ -6482,7 +6485,9 @@ ${inspectorHost ? `  function typedOut() {
       if (!yes) { if (resume) { resume(); } return; }
       var before = lgHashParam('funnel');
       leaving = document.body.inert = true;
-      (window.__lgThemeTurn || Promise.resolve()).then(function () {
+      themeSaves.generation++;
+      if (themeSaves.drop) themeSaves.drop();
+      (themeSaves.sent || Promise.resolve()).then(function () {
         lgSetHashParam('funnel', funnel);
         window.location.reload();
         // Still here (the loading was stopped, or no answer): the funnel this page was drawn for, and its question, again.

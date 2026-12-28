@@ -1654,7 +1654,14 @@ ${v2 ? `      // At most twelve words: as many names as fit, short ones first; a
 
   var applyTimer = null;
   var pendingEdits = {};
-${v2 ? "  var editNo = 0, lastEdit = {}; // which edit of a setting is its latest\n" : ""}  // P8-1 F1: the funnel that was on screen when the operator made the queued
+${v2 ? `  var editNo = 0, lastEdit = {}; // which edit of a setting is its latest
+  themeSaves.drop = function () {
+    if (applyTimer) { window.clearTimeout(applyTimer); applyTimer = null; }
+    pendingEdits = {};
+    pendingFunnel = '';
+    if (themeCopyAnswer) closeThemeCopy(false);
+  };
+` : ""}  // P8-1 F1: the funnel that was on screen when the operator made the queued
   // edit. Switching the picker inside the 350ms debounce must not redirect an
   // already-made edit onto the newly picked funnel.
   var pendingFunnel = '';
@@ -1665,7 +1672,11 @@ ${v2 ? "  var editNo = 0, lastEdit = {}; // which edit of a setting is its lates
     if (themeCopyBusy) { applyTimer = window.setTimeout(flushThemeEdits, 350); return; }
     var edits = pendingEdits;
     pendingEdits = {};
-${v2 ? "    var taken = editNo;\n" : ""}    // P8-1 F1 (B3/R6-1): read+write THAT funnel -- the persisted target when
+${v2 ? `    var taken = editNo, generation = themeSaves.generation;
+    function checkTheme() {
+      if (generation !== themeSaves.generation) throw themeCopyCancelled();
+    }
+` : ""}    // P8-1 F1 (B3/R6-1): read+write THAT funnel -- the persisted target when
     // one is chosen, the editor-default otherwise. FAIL-BEFORE: this used the
     // frozen funnelPublicId unconditionally, so a Theme-chip click on a
     // DIFFERENT funnel column still GET+PUT the editor-selected funnel.
@@ -1680,19 +1691,20 @@ ${v2 ? "    var taken = editNo;\n" : ""}    // P8-1 F1 (B3/R6-1): read+write THA
     var previousDraft = railDraftTheme;
     setStatus('Applying\\u2026');
     ${v2 ? `themeTurn(function () { var stored = '', tries = 0, asked = '';
+    if (generation !== themeSaves.generation) return Promise.resolve();
     // Stored by another window since the reading: read again, and only these edits go on top.
     function write() { return saveFetch` : "fetch"}(base, { credentials: 'same-origin', headers: { 'Accept': 'application/json'${v2 ? ", 'X-Look-Version': '1'" : ""} } })
       .then(function (r) {
 ${v2 ? "        stored = r.headers.get('ETag') || '';\n" : ""}        return r.json().then(function (j) { return { ok: r.ok, body: j }; }, function () { return { ok: false, body: null }; });
       })
-      .then(function (getRes) {
+      .then(function (getRes) {${v2 ? "\n        checkTheme();" : ""}
         // P8-1 J1 (F-1): fail CLOSED — see themeReadIsReadable above.
         if (!themeReadIsReadable(getRes)) { throw themeWriteAbortError(getRes.body, targetFunnel); }
         var current = getRes.body.theme || {};
         if (typeof current.theme_id === 'string' && current.theme_id !== '') {
           // FAIL-CLOSED (R2 P2 FIX-FIRST-2): an unreadable preset ABORTS here
           // — no PUT, stored theme untouched (see the shared snippet).
-          return presetRecordOrAbort(current.theme_id).then(function (rec) {
+          return presetRecordOrAbort(current.theme_id).then(function (rec) {${v2 ? "\n            checkTheme();" : ""}
             var drops = presetCopyDrops(rec);
             if (drops.length === 0${v2 ? " || asked === drops.join()" : ""}) { return ${v2 ? "ownOverPreset(rec, getRes.body.own, inlineThemeFromPreset)" : "rec"}; }
             ${v2 ? "asked = drops.join();\n            " : ""}ownsThemeCopy = true;
@@ -1710,7 +1722,7 @@ ${v2 ? "        stored = r.headers.get('ETag') || '';\n" : ""}        return r.j
         }
         return inline;
       })
-      .then(function (baseTheme) {
+      .then(function (baseTheme) {${v2 ? "\n        checkTheme();" : ""}
         var merged = baseTheme || {};
         var k;
         for (k in edits) {
@@ -1727,11 +1739,11 @@ ${v2 ? "        stored = r.headers.get('ETag') || '';\n" : ""}        return r.j
           railDraftTheme = merged;
           refreshCanvas();
         }
-        return ${v2 ? "saveFetch" : "fetch"}(base, {
+        return ${v2 ? "themeSent(saveFetch" : "fetch"}(base, {
           method: 'PUT', credentials: 'same-origin',
           headers: ${v2 ? "Object.assign({ 'content-type': 'application/json', 'Accept': 'application/json', 'X-Look-Version': '1' }, stored ? { 'If-Match': stored } : {})" : "{ 'content-type': 'application/json', 'Accept': 'application/json' }"},
           body: JSON.stringify({ theme_json: merged })
-        }).then(function (r2) { ${v2 ? "if (r2.status === 412 && ++tries < 5) { return write(); } " : ""}return r2.json().then(function (j2) { return { ok: r2.ok, body: j2${v2 ? ", stale: r2.status === 412, unsure: r2.status >= 500" : ""} }; }); });
+        })${v2 ? ")" : ""}.then(function (r2) { ${v2 ? "if (r2.status === 412 && ++tries < 5) { checkTheme(); return write(); } " : ""}return r2.json().then(function (j2) { return { ok: r2.ok, body: j2${v2 ? ", stale: r2.status === 412, unsure: r2.status >= 500" : ""} }; }); });
       })${v2 ? "; }\n      return write()" : ""}
       .then(function (res) {
         releaseThemeCopy();
