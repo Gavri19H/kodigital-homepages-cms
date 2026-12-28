@@ -4151,8 +4151,8 @@ ${timingBar}
   <aside class="studio-cell-inspector" aria-label="Component inspector">
     ${studioPanel}
     <div data-bind-banner hidden role="status"></div>
-    <p class="studio-maps-banner" data-studio-maps-banner data-maps-key-configured="${mapsKeyConfigured}" hidden role="status">Maps offline · Manual entry</p>
-    <p data-studio-maps-job-risk-banner hidden role="status">Maps · Choose a task <button type="button" data-maps-job-risk-jump aria-label="Fix it →">Fix ›</button></p>
+    <div data-studio-maps-banner data-maps-key-configured="${mapsKeyConfigured}" hidden role="status"></div>
+    <div data-studio-maps-job-risk-banner hidden role="status"></div>
     ${inspectorHtml}${frameElementPanel}${looksTool(differentHereModule)}${headerHtml && tool(headerPartModule, true, headerHtml)}
   </aside>
 </div>
@@ -6619,20 +6619,14 @@ ${ENGINE_WAY_SCRIPT}
     if (old) old.remove();
     if (!visible) return;
     var badge = document.createElement('div');
-    badge.className = 'studio-frame-notice';
     badge.setAttribute('data-frame-badge', id);
-    badge.appendChild(document.createElement('span')).textContent = 'Belongs to the page frame.';
-    function action(key, label, run) {
-      var button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'btn btn-sm btn-outline';
-      button.setAttribute(key, id);
-      button.textContent = label;
-      button.addEventListener('click', run);
-      badge.appendChild(button);
-    }
-    action('data-frame-move', 'Move there', function () { startMoveToFrame(id); });
-    action('data-frame-keep', 'Keep here', function () { keptLegacyFrameNodes[id] = true; badge.remove(); });
+    window.__studio.messages.panelNote(badge, { kind: 'plain', text: 'Belongs to the page frame.', actions: [
+      { label: 'Move there', run: function () { startMoveToFrame(id); } },
+      { label: 'Keep here', run: function () { keptLegacyFrameNodes[id] = true; badge.remove(); } }
+    ] });
+    var buttons = badge.querySelectorAll('button');
+    buttons[0].setAttribute('data-frame-move', id);
+    buttons[1].setAttribute('data-frame-keep', id);
     var notice = root.querySelector('[data-insp-live-notice]');
     root.insertBefore(badge, notice && notice.parentNode === root ? notice.nextSibling : root.firstChild);
   }
@@ -6757,7 +6751,9 @@ const SECTION_STUDIO_SCRIPT = (
   var UNDO_LIMIT = 50;
   var undoStack = [];
   var redoStack = [];
-  var lastSnapshot = historyState();
+${inspector ? `  // Per bind, what the latest "Use this part's" replaced in the section's box and what it wrote (n counts the presses).
+  var bindTook = {};
+` : ""}  var lastSnapshot = historyState();
   // §7.3 Advanced raw JSON: read-only until the explicit "Edit raw…" confirm.
   var rawEditArmed = false;
   var DROP_CLASSES = ['studio-drop-before', 'studio-drop-after', 'studio-drop-into', 'studio-drop-beside-left', 'studio-drop-beside-right'];
@@ -6942,10 +6938,21 @@ const SECTION_STUDIO_SCRIPT = (
       m: state.answer_maps || [],
       s: state.selected_offers || [],
       b: (typeof providerBaseline !== 'undefined' && providerBaseline) || {},
-      r: typeof repairNotesState !== 'undefined' ? repairNotesState() : {}${inspector ? ",\n      h: typeof hereWaiting !== 'undefined' ? hereWaiting : []" : ""}
+      r: typeof repairNotesState !== 'undefined' ? repairNotesState() : {}${inspector ? ",\n      h: typeof hereWaiting !== 'undefined' ? hereWaiting : [],\n      w: typeof bindTook !== 'undefined' ? bindTook : undefined" : ""}
     });
   }
-  // the "now uses …" repair notes as they stand (review 4: a Redo of the part
+${inspector ? `  // Undo and Redo of "Use this part's" move the section's box too, unless a person typed in it since.
+  function restoreBindTexts(next) {
+    ['section_headline', 'section_subheadline'].forEach(function (bindValue) {
+      var was = bindTook[bindValue], is = next[bindValue];
+      var wasN = was ? was.n : 0, isN = is ? is.n : 0;
+      if (!stripInputFor(bindValue) || wasN === isN) { return; }
+      var undo = wasN > isN, step = undo ? was : is;
+      if (bindSectionText(bindValue) === (undo ? step.to : step.from)) { writeBindSectionText(bindValue, undo ? step.from : step.to); }
+    });
+    bindTook = next;
+  }
+` : ""}  // the "now uses …" repair notes as they stand (review 4: a Redo of the part
   // change came back without its note)
   function repairNotesState() {
     var out = {}, k;
@@ -7028,7 +7035,7 @@ ${inspector ? `    if (typeof carryRenamedKeys !== 'undefined') { carryRenamedKe
   }
   function restoreSnapshot(snapshot) {
     var snap = JSON.parse(snapshot);
-    state.content = snap.c;${inspector ? "\n    if (typeof hereWaiting !== 'undefined') { hereWaiting = snap.h || []; }" : ""}
+${inspector ? "    // First: it reads what waits in the panel, which still belongs to the present tree.\n    if (typeof bindTook !== 'undefined') { restoreBindTexts(snap.w || {}); }\n" : ""}    state.content = snap.c;${inspector ? "\n    if (typeof hereWaiting !== 'undefined') { hereWaiting = snap.h || []; }" : ""}
     restoreMappings(snap);
     if (typeof providerBaseline !== 'undefined') { providerBaseline = snap.b || {}; }
     lastSnapshot = snapshot;
@@ -8386,7 +8393,27 @@ ${inspector ? "    pruneDeletedAnswer(node, removedObj);\n" : ""}    if (sel !==
   function stripInputFor(bindValue) {
     return document.getElementById(bindValue === 'section_subheadline' ? 'lg-section-subheadline' : 'lg-section-headline');
   }
-  function findBoundNode(bindValue) {
+${inspector ? `  // The section's title or subtitle as it stands now: what waits in the side panel for Save, else the strip.
+  function bindSectionText(bindValue) {
+    var key = bindValue === 'section_subheadline' ? 'subheadline_text' : 'headline_text', strip = stripInputFor(bindValue);
+    var edit = typeof pendingSectionEdit !== 'undefined' ? pendingSectionEdit() : undefined;
+    if (edit && edit.paths.indexOf(key) !== -1) { return typeof edit.record[key] === 'string' ? edit.record[key] : ''; }
+    return strip ? strip.value : '';
+  }
+  // Named as the changed input, the strip overtakes what waits in the panel also when its own words stay the same.
+  function writeBindSectionText(bindValue, text) {
+    var strip = stripInputFor(bindValue);
+    strip.value = text;
+    if (typeof followInputs !== 'undefined') { followInputs(strip); }
+  }
+  // Typed in the side panel: the note is drawn anew only when a text it shows has changed.
+  function followBindTexts() {
+    var banner = document.querySelector('[data-bind-banner]');
+    if (banner && Array.prototype.some.call(banner.children, function (row) {
+      return row.sectionText !== bindSectionText(row.getAttribute('data-bind-banner-row'));
+    })) { renderBindBanner(); }
+  }
+` : ""}  function findBoundNode(bindValue) {
     var found = null;
     walkTree(state.content.components, 1, function (n) {
       if (found === null && n.bind === bindValue) { found = n; }
@@ -8420,7 +8447,11 @@ ${inspector ? "    pruneDeletedAnswer(node, removedObj);\n" : ""}    if (sel !==
     var ref = findRef(qid);
     if (!ref || findBoundNode(bindValue) !== null) { return false; }
     var strip = stripInputFor(bindValue);
-    if (winnerText !== null && strip) { strip.value = winnerText; }
+${inspector ? `    if (winnerText !== null && strip) {
+      var had = bindSectionText(bindValue);
+      writeBindSectionText(bindValue, winnerText);
+      if (typeof bindTook !== 'undefined') { bindTook[bindValue] = { n: (bindTook[bindValue] ? bindTook[bindValue].n : 0) + 1, from: had, to: strip.value }; }
+    }` : `    if (winnerText !== null && strip) { strip.value = winnerText; }`}
     ref.node.bind = bindValue;
     if (ref.node.props) {
       delete ref.node.props.text;
@@ -9704,7 +9735,35 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
   // one-click link; differing text shows BOTH values and the operator picks
   // which wins. Load alone never mutates; the picked change lands in the
   // model (dirty) and persists on Save.
-  function renderBindBanner() {
+${inspector ? `  function renderBindBanner() {
+    var banner = document.querySelector('[data-bind-banner]');
+    if (!banner) { return; }
+    clearChildren(banner);
+    ['section_headline', 'section_subheadline'].forEach(function (bindValue) {
+      var node = findBoundNode(bindValue) === null ? unboundCandidate(bindValue) : null;
+      if (node === null) { return; }
+      var sectionText = bindSectionText(bindValue);
+      var partText = (node.props && typeof node.props.text === 'string') ? node.props.text : '';
+      var noun = bindValue === 'section_subheadline' ? 'subtitle' : 'title', same = partText === sectionText;
+      var keep = bindBannerLinkHandler(node.question_id, bindValue, null);
+      var row = document.createElement('div');
+      row.setAttribute('data-bind-banner-row', bindValue);
+      row.setAttribute('data-bind-banner-case', same ? 'equal' : 'differs');
+      row.sectionText = sectionText;
+      banner.appendChild(row);
+      window.__studio.messages.panelNote(row, same
+        ? { kind: 'plain', text: 'Same words as the section\\u2019s ' + noun + '.', actions: [{ label: 'Link', run: keep }] }
+        : { kind: 'plain', text: 'Two texts for the ' + noun + '. Choose one.', actions: [
+          { text: sectionText, label: 'Use section\\u2019s', run: keep },
+          { text: partText, label: 'Use this part\\u2019s', run: bindBannerLinkHandler(node.question_id, bindValue, partText) }
+        ] });
+      if (same) { return; }
+      var texts = row.querySelectorAll('span');
+      texts[0].setAttribute('data-bind-banner-canonical', '');
+      texts[1].setAttribute('data-bind-banner-node', '');
+    });
+    banner.hidden = !banner.firstChild;
+  }` : `  function renderBindBanner() {
     var banner = document.querySelector('[data-bind-banner]');
     if (!banner) { return; }
     clearChildren(banner);
@@ -9749,7 +9808,7 @@ ${inspector ? `  function setRowPhones(list, row, keep) {
       shown = true;
     }
     banner.hidden = !shown;
-  }
+  }`}
 
   // A choices box left after its input events already applied its text
   // fires a 'change' that changes nothing; it queued a canvas refresh, the
@@ -20340,14 +20399,19 @@ ${inspector ? `        // Like a picture part: the first press picks the answer,
   // "read fresh, never a stale closure" idiom as issueFocusHandler/
   // saveProblemFocusHandler above), then selects that component so the
   // operator lands right on the Maps tab's own zero-job banner + job checkboxes.
-  var mapsJobRiskBtn = document.querySelector('[data-maps-job-risk-jump]');
+${inspector ? `  var mapsJobRiskBtn = window.__studio.messages.panelNote(document.querySelector('[data-studio-maps-job-risk-banner]'), { kind: 'warning', text: 'Maps · Choose a task', actions: [{ label: 'Fix ›', run: function () {
+    var qid = mapsJobRiskBtn.parentNode.getAttribute('data-maps-job-risk-qid');
+    if (qid) { selectComponent(qid); inspectorApi.studio.openTab('Action'); }
+  } }] }).querySelector('button');
+  mapsJobRiskBtn.setAttribute('data-maps-job-risk-jump', '');
+  window.__studio.messages.panelNote(document.querySelector('[data-studio-maps-banner]'), { kind: 'warning', text: 'Maps offline · Manual entry' });` : `  var mapsJobRiskBtn = document.querySelector('[data-maps-job-risk-jump]');
   if (mapsJobRiskBtn) {
     mapsJobRiskBtn.addEventListener('click', function () {
       var banner = document.querySelector('[data-studio-maps-job-risk-banner]');
       var qid = banner ? banner.getAttribute('data-maps-job-risk-qid') : '';
-      if (qid) { selectComponent(qid);${inspector ? " inspectorApi.studio.openTab('Action');" : ""} }
+      if (qid) { selectComponent(qid); }
     });
-  }
+  }`}
 
   // §8.5 Style tab: Width/Height presets, Reset, Corners, Border color.
   var widthPresetEls = document.querySelectorAll('[data-set-width]');
@@ -22536,8 +22600,11 @@ ${inspector ? `    if (typeof carryRenamedKeys !== 'undefined') { carryRenamedKe
     var inputEl = document.querySelector('[data-bound-shared-input="' + bindValue + '"]');
     var strip = stripInputFor(bindValue);
     if (!inputEl || !strip) { return; }
-    strip.value = inputEl.value;
-    markDirty();
+${inspector ? `    // Not at the "change" when the box is left: the button being pressed would be replaced under the press.
+    var typed = strip.value !== inputEl.value;
+` : ""}    strip.value = inputEl.value;
+${inspector ? `    if (typed) { renderBindBanner(); }
+` : ""}    markDirty();
     scheduleCanvasRender();
   }
   function wireBoundSharedInput(bindValue) {
@@ -22566,13 +22633,15 @@ ${inspector ? `    if (typeof carryRenamedKeys !== 'undefined') { carryRenamedKe
       var sStrip = stripInputFor('section_subheadline');
       if (sIn && sStrip && sIn.value !== sStrip.value) { sIn.value = sStrip.value; }
     }
-    scheduleCanvasRender();
+${inspector ? `    renderBindBanner();
+` : ""}    scheduleCanvasRender();
   }
   var stripHeadline = document.getElementById('lg-section-headline');
   var stripSubheadline = document.getElementById('lg-section-subheadline');
   if (stripHeadline) { stripHeadline.addEventListener('input', onStripInput); }
   if (stripSubheadline) { stripSubheadline.addEventListener('input', onStripInput); }
-  // §5.2 hidden chip "[Show]": re-insert the bound node at the top.
+${inspector ? `  if (inspectorApi.on) { inspectorApi.on('changes', followBindTexts); }
+` : ""}  // §5.2 hidden chip "[Show]": re-insert the bound node at the top.
   var boundShowBtns = document.querySelectorAll('[data-bound-show]');
   var bs;
   for (bs = 0; bs < boundShowBtns.length; bs++) {

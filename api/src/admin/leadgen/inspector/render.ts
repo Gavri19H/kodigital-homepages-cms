@@ -400,7 +400,9 @@ function renderControlRow(
   const readout = readOnly && !["text", "area", "select", "color", "table", "list"].includes(control.t)
     ? '<output data-insp-readonly-value></output>' : "";
   const source = pending ? "" : "<span data-lg-source hidden></span>";
-  return `<div class="form-group lg-inspector-field lg-insp-control" data-insp-control="${id}" data-insp-type="${escapeHtml(control.t)}"${state}>${caption}${body}${readout}${note}${footer}${source}</div>`;
+  const order = control.id === "section-settings/order-and-timing/parts-in-order-drag-here-or-in-the-outline";
+  const row = `<div class="form-group lg-inspector-field lg-insp-control" data-insp-control="${id}" data-insp-type="${escapeHtml(control.t)}"${state}>${order ? "" : caption}${body}${readout}${note}${footer}${source}</div>`;
+  return order ? `<details class="lg-insp-group" data-insp-group="section-settings/timing/parts"><summary>${label}</summary>${row}</details>` : row;
 }
 
 // The engine populates scalars from its bound record. Read-only decorations run

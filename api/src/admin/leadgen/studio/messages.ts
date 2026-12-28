@@ -3,8 +3,8 @@ import { embedFn } from "../embed-fn";
 // The browser's own; the Worker's types do not have it.
 declare const document: any;
 
-// The Studio's two message elements (PLAN-P07 §3.2, WI-43). They are browser functions: scripts of the page call
-// window.__studio.messages.reasonLine(…) and window.__studio.messages.confirmStep(…).
+// The Studio's message elements (PLAN-P07 §3.2, WI-43). They are browser functions: scripts of the page call
+// window.__studio.messages.reasonLine(…), .confirmStep(…) and .panelNote(…).
 
 /** One line for the top of a panel: why something is not possible, and the button that solves it. The caller places it. */
 export function reasonLine(message: { text: string; action?: { label: string; run: () => void } }): any {
@@ -23,6 +23,42 @@ export function reasonLine(message: { text: string; action?: { label: string; ru
     line.appendChild(button);
   }
   return line;
+}
+
+export interface PanelNote {
+  kind: "plain" | "warning";
+  text: string;
+  /** At most two. One stands right of the sentence, two under it; one with a text has a row of its own: its text, then its button. */
+  actions?: Array<{ label: string; run: () => void; text?: string }>;
+}
+
+/** The note above the side panel's settings, drawn into the caller's element. The caller places, marks and hides that element. */
+export function panelNote(el: any, note: PanelNote): any {
+  el.className = "studio-note is-" + note.kind;
+  if (!el.closest("[role=status]")) el.setAttribute("role", "status");
+  el.textContent = note.text;
+  const actions = note.actions || [];
+  let row = el;
+  actions.forEach(function (action) {
+    if (action.text !== undefined || (actions.length > 1 && row === el)) {
+      row = document.createElement("div");
+      row.className = action.text === undefined ? "studio-note-buttons" : "studio-note-row";
+      el.appendChild(row);
+    }
+    if (action.text !== undefined) {
+      const text = document.createElement("span");
+      text.textContent = text.title = action.text || "Empty";
+      if (!action.text) text.className = "is-empty";
+      row.appendChild(text);
+    }
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = action.label;
+    // The second press of a double press does nothing: by then the next group's button can stand under the finger.
+    button.addEventListener("click", function (event: any) { if (!(event && event.detail > 1)) action.run(); });
+    row.appendChild(button);
+  });
+  return el;
 }
 
 /** Asks before something is stored. Gives true for the confirm button only; Cancel and Esc give false. */
@@ -61,6 +97,16 @@ export const messagesCss = `
     .studio-confirm>p{margin:6px 0 14px}.studio-confirm>button{margin-inline-end:8px}
     :is(.studio-reason,.studio-confirm)>.studio-message-button.studio-message-button{display:inline-block;min-height:0;padding:5px 12px;border:1px solid #E4E8EF;border-radius:7px;background:#fff;color:#1B3A5C;font:600 11.5px/1.45 "Inter",ui-sans-serif,system-ui,sans-serif;cursor:pointer}
     :is(.studio-reason,.studio-confirm)>.studio-message-button.is-main.is-main{border-color:#1B3A5C;background:#1B3A5C;color:#fff}
+    [data-builder] .studio-note.studio-note:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 8px;margin:0 0 6px;padding:0;border:0;border-radius:0;background:#fff;color:#8A93A3;font:400 10.5px/1.45 "Inter",ui-sans-serif,system-ui,sans-serif;white-space:pre-line}
+    [data-builder] .studio-note.is-plain:not([hidden],:has(+.studio-note.is-plain)){padding-bottom:8px;border-bottom:1px solid #EEF1F6}
+    [data-builder] .studio-note.is-warning:not([hidden]){padding:8px;border-radius:8px;background:#FBF1DC;color:#8A5A00;font-size:11.5px}
+    .studio-note>:is(.studio-note-row,.studio-note-buttons){grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px}
+    .studio-note>.studio-note-buttons{display:flex;gap:6px}
+    .studio-note-row>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#1A1F36;font-size:11.5px}
+    .studio-note-row>span.is-empty{color:#8A93A3}
+    [data-builder] .studio-note.studio-note button{padding:5px 12px;border:1px solid #E4E8EF;border-radius:7px;background:#fff;color:#1B3A5C;font:600 11.5px/1.45 "Inter",ui-sans-serif,system-ui,sans-serif;white-space:nowrap}
+    [data-builder] .studio-note.is-warning.is-warning button{padding:0;border:0;border-radius:0;background:none;color:#2A5D93;outline-offset:2px!important}
+    [data-builder] .studio-note.is-warning.is-warning button:hover{box-shadow:none;text-decoration:underline}
 `;
 
 /** The same question for a page without the Studio: its style, and the function in the ES5 that page scripts keep to. */
@@ -68,7 +114,7 @@ export const confirmCss = messagesCss.split("\n").filter(line => line.includes("
 export const confirmEs5 = embedFn(confirmStep).replace(/\bconst /g, "var ");
 
 export const messagesScript = `window.__studio = window.__studio || {};
-window.__studio.messages = { reasonLine: ${embedFn(reasonLine)}, confirmStep: ${embedFn(confirmStep)} };
+window.__studio.messages = { reasonLine: ${embedFn(reasonLine)}, confirmStep: ${embedFn(confirmStep)}, panelNote: ${embedFn(panelNote)} };
 `;
 
 /** Both elements at work on a made-up record, for the developer page. Nothing is sent. Needs messagesCss and messagesScript. */

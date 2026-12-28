@@ -1,3 +1,4 @@
+import { SIDE_BY_SIDE_TEXT } from "../../inspector/spec/std/M03";
 import { renderVarPickerButton } from "../var-picker";
 
 // "Hide the line while" choices, in the stored order (model NOTE_HIDE_CHOICES).
@@ -557,6 +558,7 @@ export const PLAN_PLACEMENT_SCRIPT = `(function () {
   var heights = { Small: 'small', Medium: 'medium', Large: 'large' };
   var custom = 'Custom (drag the edge)';
   var yes = 'Yes (up to 3 in a row)';
+  var rowText = ${JSON.stringify(SIDE_BY_SIDE_TEXT)};
 
   function selected() { return api.studio && api.studio.selected && api.studio.selected(); }
   function option(field, label) {
@@ -594,7 +596,8 @@ export const PLAN_PLACEMENT_SCRIPT = `(function () {
     var reason = together ? '' : joinRefusal(ref, node, next);
     var join = option(rowField, yes);
     join.disabled = !!reason;
-    join.title = reason;
+    if (!join.rowTitle) join.rowTitle = join.title || yes;
+    join.title = reason || join.rowTitle;
     var help = rowField.querySelector('[data-plan-row-note]');
     if (!help) {
       help = rowField.appendChild(document.createElement('p'));
@@ -650,15 +653,15 @@ export const PLAN_PLACEMENT_SCRIPT = `(function () {
     return typeof placementEligible !== 'function' || placementEligible(item);
   }
   function joinRefusal(ref, node, next) {
-    if (!next) return 'Add a part below this one to place them side by side.';
-    if (!eligible(node)) return 'This part\u2019s position is set in the Quote Builder, so it cannot sit in a row.';
-    if (!eligible(next)) return 'The next part\u2019s position is set in the Quote Builder, so it cannot sit in a row.';
+    if (!next) return rowText.last;
+    if (!eligible(node)) return rowText.excludedSelf;
+    if (!eligible(next)) return rowText.excluded;
     var row = nodeRowId(node), nextRow = nodeRowId(next);
-    if (row && nextRow && row !== nextRow) return 'These parts belong to different rows. Take one out of its row first.';
+    if (row && nextRow && row !== nextRow) return rowText.otherRow;
     var shared = row || nextRow;
     var members = 0;
     if (shared) ref.list.forEach(function (item) { if (nodeRowId(item) === shared) members++; });
-    if (shared && members >= 3) return 'A row holds at most 3 parts side by side. This row is full.';
+    if (shared && members >= 3) return rowText.full;
     return '';
   }
   function flush(node) {

@@ -26,6 +26,16 @@ export const inspectorLayoutStyles = `
 [data-insp-root] label:has(> input[type="radio"]:checked) { background: var(--insp-navy); border-color: var(--insp-navy); color: #fff; }
 [data-insp-root] label:has(> input[type="radio"]:focus-visible) { outline: 2px solid var(--insp-navy); outline-offset: 1px; }
 [data-insp-root] .lg-insp-group + .lg-insp-control { margin-top: 8px; }
+[data-insp-root] [data-insp-control]:has(> [data-part-rows]) > :not([data-part-rows], .form-label), [data-insp-root] [data-insp-control]:not([data-insp-type="list"]):has(> [data-part-rows]) > .form-label { display: none !important; }
+[data-insp-root] [data-insp-control][data-insp-type="list"]:has(> [data-part-rows]) { margin-bottom: 0 !important; padding-bottom: 0 !important; }
+[data-insp-root] [data-insp-control][data-insp-type="chips"]:has(> [data-part-rows]) { margin-top: 0 !important; padding-top: 0 !important; }
+[data-insp-root] [data-insp-control] > [data-part-rows][data-part-rows] { margin: 0; padding: 0; list-style: none; }
+[data-insp-root] [data-insp-control] > [data-part-rows][data-part-rows] > li { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0; padding: 6px 0; border: 0; font: 400 11.5px/17px var(--insp-font); color: #1A1F36; }
+[data-insp-root] [data-insp-control] > [data-part-rows][data-part-rows] > li + li, [data-insp-root] [data-insp-type="chips"] > [data-part-rows][data-part-rows] > li { border-top: 1px solid #EEF1F6; }
+[data-insp-root] [data-insp-control] > [data-part-rows][data-part-rows] > li > span { flex: none; font: inherit; color: inherit; white-space: nowrap; }
+[data-insp-root] [data-insp-control] > [data-part-rows][data-part-rows] > li > span + span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: #6B7486; }
+[data-insp-root] [data-insp-control] > [data-part-rows][data-part-rows] > li[data-lost] { color: #8A5A00; }
+[data-insp-root] [data-insp-control] > [data-part-rows][data-part-rows] > li > button { flex: none; width: auto; min-height: 0; margin: 0; border: 1px solid #E1E6EE; border-radius: 7px; padding: 5px 12px; background: #fff; color: #1A1F36; font: 600 11.5px/17px var(--insp-font); }
 [data-insp-root] td > button[aria-pressed] { white-space: nowrap; }
 [data-insp-root] :is(button, label, legend, summary, th, .form-label) { overflow-wrap: normal; word-break: normal; hyphens: manual; }
 `;
@@ -72,9 +82,8 @@ export const inspectorLayoutScript = `(function () {
         group.appendChild(select);
       }
       select.inspButtons = buttons;
-      var words = buttons.map(function (item) {
-        return shortName(group, choiceText(item));
-      });
+      var labels = buttons.map(choiceText);
+      var words = labels.map(function (label, i) { return shortChoice(buttons[i], label); });
       // A second press clears Picture cards' tile style. A select cannot
       // reselect its current option, so expose that same action explicitly.
       var tile = group.closest('[data-insp-control="part-picture-answers/style/look"]');
@@ -87,6 +96,7 @@ export const inspectorLayoutScript = `(function () {
       }
       var picked = -1;
       buttons.forEach(function (b, i) {
+        if (labels[i] === customChoice && words[i] !== labels[i]) select.options[i].title = b.title;
         if (select.options[i].disabled !== b.disabled) select.options[i].disabled = b.disabled;
         if (b.checked || b.getAttribute('aria-pressed') === 'true' && (picked < 0 || !group.storyControl)) picked = i;
       });
@@ -108,6 +118,12 @@ export const inspectorLayoutScript = `(function () {
       if (select.selectedIndex !== picked) select.selectedIndex = picked;
     }
     var listNames = {
+      'Design default (up to 320 px when unpinned)': 'Design default',
+      'Stuck to the bottom after the first part scrolls away': 'Stuck after scrolling',
+      'Bottom, after the first part scrolls away': 'Bottom after scrolling',
+      'When the answers on this screen are valid': 'With valid answers',
+      'Street, then city · state · ZIP': 'Street first',
+      'Fill in one by one': 'One by one',
       'Stuck to the top':'Stuck on top', 'Stuck to the bottom':'Stuck below',
       'No default — the visitor picks':'No default',
       'Bold, in a theme colour':'Bold, coloured', 'Bold, accent colour':'Bold, coloured', 'Bold, in colour':'Bold, coloured',
@@ -115,8 +131,10 @@ export const inspectorLayoutScript = `(function () {
       'Ring starts full, only the number counts':'Ring starts full',
       'An exit price list applies':'Use exit prices', 'A discount code applies':'Discount code',
       'By the visitor’s country':'By country', 'Bold in a theme colour':'Bold colour', 'Tap to skip ahead':'Tap to skip', 'Full name in one box':'Full name', 'Show above the answers':'Show',
-      'Custom (drag the edge)': 'Custom · drag edge', 'Yes (up to 3 in a row)': 'Yes · up to 3',
-      'Keep side by side on phones': 'Keep side by side',
+      'Custom (drag the edge)': 'Custom', 'Yes (up to 3 in a row)': 'Yes',
+      'Keep side by side on phones': 'Keep on phones', 'Keep side by side': 'Side by side',
+      'When the answers on this screen are valid': 'Answers are valid', 'When a part finishes': 'A part finishes',
+      'Hide on this screen': 'Hide',
       'Turn on the Continue button': 'Enable Continue', 'Move on to the next screen': 'Next screen'
     };
     // Checkout's own short names, only in the four settings they belong to.
@@ -126,14 +144,18 @@ export const inspectorLayoutScript = `(function () {
       'part-checkout/animation/while-paying': { 'Spinner in the button':'Button spinner' },
       'part-checkout/animation/when-the-total-changes': { 'Count to the new price':'Count' }
     };
-    function shortName(el, word) {
-      var row = el.closest('[data-insp-entry=part-checkout] [data-insp-control]');
+    function shortChoice(item, word) {
+      if (item.closest('[data-m06-answer],[data-entry-list],[data-studio-user-name]')) return word;
+      var row = item.closest('[data-insp-entry=part-checkout] [data-insp-control]');
       var own = row && checkoutNames[row.dataset.inspControl];
       if (own && Object.hasOwn(own, word)) return own[word];
       return Object.hasOwn(listNames, word) ? listNames[word] : word;
     }
+    var customChoice = 'Custom (drag the edge)';
     function choiceText(item) {
-      return item.getAttribute('data-insp-option') || (item.type === 'radio' ? item.parentElement : item).textContent.trim();
+      var name = item.dataset.inspOption || item.dataset.lookChip || item.inspChoiceName;
+      if (name === customChoice || item.dataset.inspOption) return name;
+      return (item.type === 'radio' ? item.parentElement : item).textContent.trim();
     }
     function shapeRadios(group) {
       var radios = Array.prototype.slice.call(group.querySelectorAll(':scope > label:not([hidden]) > input[type=radio]'));
@@ -201,10 +223,16 @@ export const inspectorLayoutScript = `(function () {
       var room = group.offsetWidth;
       if (!room) return;
       var labels = list.map(choiceText);
-      var form = fits(labels.map(function (label) { return shortName(group, label); }), room) ? 'joined' : 'list';
+      var form = fits(labels.map(function (label, i) { return shortChoice(list[i], label); }), room) ? 'joined' : 'list';
       list.forEach(function (item, i) {
-        var label = labels[i], short = shortName(group, label);
-        if (item.dataset.inspOption && short !== label && item.lastChild && item.lastChild.nodeType === 3 && item.lastChild.data !== short) item.lastChild.data = short;
+        var label = labels[i];
+        var short = shortChoice(item, label);
+        if (short === label) return;
+        if (label === customChoice) {
+          item.inspChoiceName = label;
+          if (!item.disabled || !item.title) item.title = label;
+        } else if (!item.dataset.inspOption) return;
+        if (item.lastChild && item.lastChild.nodeType === 3 && item.lastChild.data !== short) item.lastChild.data = short;
       });
       if (group.getAttribute('data-insp-form') !== form) group.setAttribute('data-insp-form', form);
       if (form === 'joined' && list.some(function (item) {
@@ -232,7 +260,7 @@ export const inspectorLayoutScript = `(function () {
     function listBar(select) {
       var bar = select.nextElementSibling;
       if (bar && bar.choiceOwner !== select) bar = null;
-      if (select.selectedIndex < 0 || select.matches(entryLists + ',[data-timing-starts],:has([data-studio-unset])') || select.closest('[data-insp-tab="Show when"]') || select.multiple) {
+      if (select.selectedIndex < 0 || select.matches(entryLists + ',:has([data-studio-unset])') || select.closest('[data-insp-tab="Show when"]') || select.multiple) {
         if (bar) bar.remove();
         return;
       }
@@ -579,7 +607,7 @@ export const inspectorLayoutScript = `(function () {
         });
       });
       entry.querySelectorAll('option,.m07-head>span,[data-part-caption],.form-label,.studio-panel-eyebrow,legend,summary,label,th,p,button:not([data-insp-option]),[data-look-control=number]>span').forEach(function (el) {
-        if (el.closest(entryLists + ',[data-m06-answer],[data-plan-key] button[aria-pressed],[data-addon-switches],[data-m07-answer],[data-studio-user-name]')) return;
+        if (el.closest(entryLists + ',select[data-insp-list],[data-m06-answer],[data-plan-key] button[aria-pressed],[data-addon-switches],[data-m07-answer],[data-studio-user-name]')) return;
         if (el.closest('[data-studio-activity],[data-studio-vertical],[data-studio-colour],[data-look-control=colour],[data-choice-bar],[data-insp-row-elsewhere]')) return;
         Array.from(el.childNodes).forEach(function (node) {
           if (node.nodeType !== 3) return;
@@ -794,8 +822,9 @@ export const inspectorLayoutScript = `(function () {
       entry.querySelectorAll('button:not([aria-pressed]),a').forEach(function (el) {
         var words = el.textContent.trim();
         if (words.endsWith('›')) el.toggleAttribute('data-studio-jump', true);
-        if (el.children.length || (el.hasAttribute('data-insp-option') && !/^[←→↑↓] 4 px$/.test(words))) return;
-        var names = { 'Move on 0.1 s after the answer':'Wait 0.1 s', 'Use for whole funnel':'Use for funnel', 'Reset to theme':'Use theme',
+        if (el.children.length || (el.hasAttribute('data-insp-option') && !/^[←→↑↓] 4 px$/.test(words)
+          && !el.closest('[data-insp-control$="/look-for-the-whole-funnel"]'))) return;
+        var names = { 'Take out of the row':'Leave the row', 'Move on 0.1 s after the answer':'Wait 0.1 s', 'Use for whole funnel':'Use for funnel', 'Reset to theme':'Use theme',
           'Open in outline':'Outline', 'Move to the right column':'Move right', 'Move to the left column':'Move left',
           'Create with AI':'AI image', 'Pick from saved reviews':'Saved reviews', 'Save these for other funnels':'Save set', 'Funnel layout':'Layout', 'Auction rules':'Rules',
           'Follows the theme':'Theme' };
@@ -872,8 +901,9 @@ export const inspectorLayoutScript = `(function () {
         entry.querySelectorAll('select:not([multiple])').forEach(function (select) {
           var option = select.selectedOptions[0];
           if (!option || select.closest('[data-studio-colour],[data-look-control=colour]')) return;
-          if (option.text.length > 15 || select.inspTitle) {
-            var title = !option.text.startsWith('Go to:') && option.title && select.hasAttribute('data-entry-list') ? option.title : option.text;
+          var customTitle = select.inspButtons && option.title;
+          if (option.text.length > 15 || select.inspTitle || customTitle) {
+            var title = customTitle || (!option.text.startsWith('Go to:') && option.title && select.hasAttribute('data-entry-list') ? option.title : option.text);
             if (select.title !== title) select.title = title;
             select.inspTitle = true;
           }

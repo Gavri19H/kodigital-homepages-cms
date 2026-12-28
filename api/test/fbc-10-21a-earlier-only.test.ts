@@ -87,7 +87,7 @@ function picker(openingQuote: Entity) {
   const dialog = document.querySelector("dialog")!;
   Object.assign(dialog, { showModal: () => dialog.setAttribute("open", ""), close: () => dialog.removeAttribute("open") });
   const group = (title: string) => dialog.querySelectorAll("fieldset").find(el => el.querySelector("legend")?.textContent === title);
-  const answers = () => group("Answers (only from screens before this one)")?.querySelectorAll("button") ?? [];
+  const answers = () => group("Earlier answers")?.querySelectorAll("button") ?? [];
   const labels = () => answers().map(row => row.firstChild!.textContent);
   return {
     document, group, answers, labels,

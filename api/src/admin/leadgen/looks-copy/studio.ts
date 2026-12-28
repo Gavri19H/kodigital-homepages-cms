@@ -192,7 +192,10 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       if (!now || id(now) !== id(h) || JSON.stringify(node()) !== seen) continue;
       retrying.delete(id(h));
       if (reply && !left) feedbackKeys.delete(id(h));
-      if (refusedKey) feedbackKeys.set(id(reply && left ? { ...h, edits: left } : h), refusedKey);
+      // A start and its wait go together: the one the person touched is reported, as long as it is among the refused.
+      const touched = isTiming(h) ? feedbackKeys.get(id(h)) : undefined;
+      const blamed = touched && Object.hasOwn(reply && left ? left : h.edits, touched) ? touched : refusedKey;
+      if (blamed) feedbackKeys.set(id(reply && left ? { ...h, edits: left } : h), blamed);
       if (!reply) reasons[id(h)] = message;
       else {
         // The accepted keys now live on the draft node, including Reset.
@@ -286,8 +289,24 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
   // Timing and Style have separate destinations, but share the draft and history.
   let timingRole = "", timingId = "", desktop = false;
   const inherited = new Map<string, Record<string, any>>();
-  function timingElement(node: any) {
+  // The element that IS the part (its box carries the part's id): a look's start and wait play there alone (l5/client/motion.ts partHost).
+  // Every other part keeps them in its own motion setting. A new kind of part does too, until it is named here.
+  const outer: Record<string, string> = {
+    "part-headline": "headline", "part-subheadline": "sub_line", "part-legal": "legal_text", "part-picture": "picture",
+    "part-beforeafter": "picture", "part-divider": "divider", "part-card": "info_card", "part-group": "group_box",
+    "part-question-group": "group_box", "part-choice": "answer_list", "part-picture-answers": "answer_list",
+    "part-multi-select": "answer_list", "part-yes-no": "answer_list", "part-dropdown": "input", "part-number": "input",
+    "part-date": "input", "part-email": "input", "part-phone": "input", "part-zip": "input", "part-free-text": "input", "part-button": "button",
+  };
+  function timingElement(node: any): string | undefined {
     const entry = entryOf(types, node) || "";
+    if (entry === "part-text") {
+      const role = drawn[entry]!.kinds[node.props?.role || "heading"] || drawn[entry]!.role;
+      return role === "helper_text" ? undefined : role;
+    }
+    // A gap has no line, and a dropdown with a search box stands inside a box of its own.
+    if (node.type === "Spacer" && node.props?.variant !== "line" || node.type === "SearchableDropdownQuestion" && entry === "part-dropdown") return;
+    if (!["part-car", "part-contact", "part-sticky"].includes(entry)) return outer[entry];
     return timingId === node.question_id && timingRole || drawn[entry]?.kinds[node.props?.role || "heading"]
       || roles[entry]?.find(r => !["slot", "field_label", "error_text", "pinned_bar", "chart_label"].includes(r.role))?.role;
   }
@@ -297,14 +316,22 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     return resolvedMotion(node, role, values, desktop, pending);
   };
   function resolvedMotion(node: any, role: string | undefined, values: any, wide: boolean, pending?: Record<string, unknown>) {
-    const old = node.props?.dyn?.motion;
+    let old = node.props?.dyn?.motion;
     if (!role) return old;
+    // The editor shows a look's wait in the part's older field too (look/write-through.ts). That copy is no wait of its own.
+    const shown = node.look?.[role]?.["motion.in.delay_ms"];
+    if (shown != null && old?.delay_s != null && Math.round(old.delay_s * 1000) === shown) {
+      const { delay_s: _copy, ...rest } = old;
+      old = rest;
+    }
     const grey = inherited.get(node.question_id + ":" + role);
     const read = (key: string) => (pending && Object.hasOwn(pending, key) ? pending[key] : values?.[key]) ?? grey?.[key];
     const atWidth = (key: string) => (wide ? read(key + "@desktop") : undefined) ?? read(key);
     const start = atWidth("motion.in.start"), wait = atWidth("motion.in.delay_ms");
-    if (start == null && wait == null) return old;
-    return { ...old, start: start ?? old?.start ?? "show",
+    const enter = atWidth("motion.in.type"), duration = atWidth("motion.in.duration_ms");
+    if (start == null && wait == null && enter == null && duration == null) return old;
+    return { ...old, enter: enter ?? old?.enter, durationMs: duration, customTime: duration != null || wait != null,
+      start: start ?? old?.start ?? "show",
       delay_s: wait != null ? wait / 1000 : start === "show" ? 0 : old?.delay_s ?? 0 };
   }
   function isTiming(h: Waiting) {
@@ -334,8 +361,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
   const timingFailures = (list: Waiting[]) => list.filter(h => isTiming(h) && (reasons[id(h)] || retrying.has(id(h))));
   inspector.renderTimingErrors = (errors = timingFailures(all())) => {
     if (!merged) return;
-    // One by one draws the editor outside the timeline. Resolve its current
-    // location on each draw and keep the same Retry button while it has focus.
+    // Resolve the current row on each draw and keep the same Retry button while it has focus.
     const doc = root.ownerDocument;
     const editor = doc.querySelector?.("[data-part-start]");
     const rows = Array.from<any>(doc.querySelectorAll?.("[data-timing-part]") ?? []);
@@ -362,6 +388,14 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     });
     stale.forEach(alert => alert.remove());
   };
+  // The name the refused box has in the row itself.
+  function rowName(h: Waiting) {
+    const key = editedKey(h), node = partOf(h.qid).node;
+    if (!key.includes("delay_ms")) return "Starts";
+    const motion = node && resolvedMotion(node, h.role, node.look?.[h.role], key.endsWith("@desktop"), h.edits);
+    // The same rule as partTiming (inspector/widgets/timeline.ts), which is script text for the browser and can't be shared.
+    return motion?.start === "delay" || !["after_prev", "scroll"].includes(motion?.start) && motion?.delay_s > 0 ? "At" : "Wait";
+  }
   function syncTimingIssues(list: Waiting[]) {
     if (!merged) return;
     const errors = timingFailures(list);
@@ -372,7 +406,7 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
     if (checks.timingKey === key) return;
     checks.timingKey = key;
     checks.timing = errors.map(h => ({ level: "block", qid: h.qid, rule: "timing",
-      field: editedKey(h), message: h.name + " · " + (editedKey(h).includes("delay_ms") ? "Wait" : "Start") + " — " + failed,
+      field: editedKey(h), message: h.name + " · " + rowName(h) + " — " + failed,
       fix: () => revealTiming(h) }));
     if (checks.draw) checks.draw(); else checks.show?.();
   }
@@ -404,11 +438,34 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       const edit = (key: string, value: unknown) => {
         if (loaded) change(at, key, value);
       };
-      inspector.partTiming(draft, host, () => {
+      // What would hold anyway isn't stored: With screen and 0 leave nothing behind, so the part is as it was before the first choice.
+      const store = (starts: string, wait: number) => {
+        const waiting = pending()?.edits, ms = Math.round(wait * 1000);
+        const plain = { ...node, props: { ...node.props, dyn: { ...node.props?.dyn,
+          motion: { ...node.props?.dyn?.motion, delay_s: undefined } } } };
+        const holds = (value: string | null, time: number | null) => {
+          const edits = { ...waiting, [start]: value, [delay]: time };
+          // Taking the wait back can clear the older field with it, so it has to be right without that field too.
+          return (time === null ? [node, plain] : [node]).every(part => {
+            const got = resolvedMotion(part, role, values, desktop, edits);
+            return (got?.start ?? "show") === starts && (got?.delay_s ?? 0) === wait;
+          });
+        };
+        const [value, time] = ([[null, null], [starts, null], [null, ms]] as const).find(([a, b]) => holds(a, b)) ?? [starts, ms];
+        for (const [key, next] of [[start, value], [delay, time]] as const) {
+          const now = waiting && Object.hasOwn(waiting, key) ? waiting[key] : values[key];
+          if ((now ?? null) !== next) edit(key, next);
+        }
+      };
+      const touch = (key: string) => {
+        const held = pending();
+        if (held && Object.hasOwn(held.edits, key)) feedbackKeys.set(id(held), key);
+      };
+      inspector.partTiming(draft, host, (box: "starts" | "wait") => {
         if (!loaded) return;
         const next = draft.props?.dyn?.motion;
-        if ((next?.start ?? "show") !== motion.start) edit(start, next?.start ?? "show");
-        if ((next?.delay_s ?? 0) !== motion.delay_s) edit(delay, Math.round((next?.delay_s ?? 0) * 1000));
+        store(next?.start ?? "show", next?.delay_s ?? 0);
+        touch(box === "starts" ? start : delay);
         // The next change can arrive before focus leaves this editor.
         motion.start = next?.start ?? "show";
         motion.delay_s = next?.delay_s ?? 0;
@@ -455,7 +512,17 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
         const reset = add(heading, "button", "Reset");
         reset.type = "button";
         reset.setAttribute("data-look-reset", "");
-        reset.addEventListener("click", () => { edit(key, null); if (host.isConnected) drawTiming(); });
+        reset.addEventListener("click", () => {
+          // Beside Starts: back to the funnel's or the part's own start, on phone and computer, and the wait goes along.
+          // Beside Wait: the wait alone, unless With screen would then stand with the theme's wait and read At time.
+          const waiting = pending()?.edits, stored = (k: string) => (waiting && Object.hasOwn(waiting, k) ? waiting[k] : values[k]) != null;
+          const left = resolvedMotion(node, role, values, desktop, { ...waiting, [key]: null });
+          const keys = !index ? ["motion.in.start", "motion.in.start@desktop", "motion.in.delay_ms", "motion.in.delay_ms@desktop"]
+            : left?.start === "show" && left.delay_s > 0 ? [start, delay] : [delay];
+          for (const k of keys) if (stored(k)) edit(k, null);
+          touch(key);
+          if (host.isConnected) drawTiming();
+        });
       }
       inspector.renderTimingErrors();
       if (!loaded) {
@@ -604,6 +671,13 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       timingId = qid;
       timingRole = role;
       remember(qid, role, data);
+      // The line to Timing also knows what the theme gives the element that starts, when Style opens on another one.
+      const starts = timingElement(partOf(qid).node);
+      if (starts && starts !== role && !inherited.has(qid + ":" + starts)) {
+        void plan(qid, partType, funnelId, starts).then(own => {
+          if (own.model && !inherited.has(qid + ":" + starts)) { remember(qid, starts, own); inspector.refreshMotion?.(); }
+        }).catch(() => {});
+      }
       if (!root.ownerDocument.querySelector?.("[data-part-start]")) desktop = false;
       inspector.refreshMotion?.();
       const model: LookPanelRole = models[role] = data.model;
@@ -637,7 +711,11 @@ function mountHere(root: any, studio: any, win: any, entryOf: typeof lookEntryOf
       }, shell);
       picker.disabled = tabs.hidden = false;
       if (home) {
-        panel.arrange(home, tabs, { ...data, values });
+        // Is the picked element the part itself? A fold-out has no Starts and Wait by its look, so timingElement doesn't name its box.
+        const own = role === (entry === "part-foldout" ? "group_box" : timingElement(partOf(qid).node));
+        panel.arrange(home, tabs, { ...data, values, own,
+          // The older field has made the Undo step: what follows in the same press goes into it.
+          join() { step = true; win.setTimeout(() => { step = false; }, 0); } });
         home.oldColours = oldColours;
       }
       for (const key of twins) home.querySelector('[data-look-key="' + key + '"] [data-look-desktop]')?.click();

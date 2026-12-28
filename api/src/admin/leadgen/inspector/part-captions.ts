@@ -294,6 +294,8 @@ export const partCaptions: Readonly<Record<string, string>> = {
 
 // The look model names preset rows from their ids. Translate those names too.
 export const lookCaptions: Readonly<Record<string, string>> = {
+  "Box sizing": "Size includes",
+  "Basis": "Starting width",
   "Space above and below overrides the section gap": "Vertical space",
   "Space above and below (overrides the section gap)": "Vertical space",
   "Text in the box": "Box text",

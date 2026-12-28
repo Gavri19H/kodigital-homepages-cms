@@ -267,7 +267,7 @@ const script = `
     var any = view.groups.some(function (group) {
       return group.screens.some(function (screen) { return !!screen.popup === popup; });
     });
-    if (!any) return popup ? 'No pop-ups yet. Add one in the funnel\\u2019s Pop-ups tab.' : 'No other screens yet.';
+    if (!any) return popup ? 'No pop-ups yet. Add one: Logic, Pop-ups.' : 'No other screens yet.';
     return view.quoteId === null && view.groups.length > 1 ? 'Grouped by the funnels that use this section.' : '';
   }
   function m06Draw(view) {
