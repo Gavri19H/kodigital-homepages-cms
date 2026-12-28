@@ -259,8 +259,7 @@ const script = `
         if (reason) button.setAttribute('title', reason); else button.removeAttribute('title');
       });
       var help = placementNote(field);
-      help.textContent = reason || (moved.x || moved.y
-        ? 'Moved ' + moved.x + ' px across, ' + moved.y + ' px down (phones keep it in place).' : 'Not moved.');
+      help.textContent = reason || api.positionText(moved, false);
       help.hidden = false;
     });
   }

@@ -404,7 +404,7 @@ ${savedDestinationScript}
             var clamp = function (n) { return Math.max(-48, Math.min(48, n)); };
             view.x = move ? clamp(view.x + move[0]) : 0;
             view.y = move ? clamp(view.y + move[1]) : 0;
-            p13Note(slot, view.x || view.y ? view.x + ' px across, ' + view.y + ' px down' : 'No offset');
+            p13Note(slot, window.__LG_INSPECTOR__.positionText(view, true));
             onInput(ctx.controlId);
           });
         });
@@ -414,7 +414,7 @@ ${savedDestinationScript}
         var view = slot.p13;
         view.loaded = stored && typeof stored === 'object' ? { x: stored.x || 0, y: stored.y || 0 } : { x: 0, y: 0 };
         view.x = view.loaded.x; view.y = view.loaded.y;
-        p13Note(slot, view.x || view.y ? view.x + ' px across, ' + view.y + ' px down' : 'No offset');
+        p13Note(slot, window.__LG_INSPECTOR__.positionText(view, true));
       },
       collect: function (scratch, slot) {
         var view = slot.p13;

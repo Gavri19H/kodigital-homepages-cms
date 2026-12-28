@@ -10,6 +10,7 @@ type Context = { controlId: string; config: { field: string }; quoteId: number |
 type Widget = { populate(record: any, slot: HTMLElement, ctx: Context): void;
   collect?(record: any, slot: HTMLElement, ctx: Context): void };
 type Inspector = { studio?: Studio; widget(id: string, widget: Widget): void; onInput(id: string): void;
+  positionText(move: { x: number; y: number }, phones: boolean): string;
   refreshChanges?(): void;
   openView(entry: string, record: object, target: object): void; on(event: string, fn: () => void): void };
 
@@ -746,7 +747,7 @@ export function installSettings(api: Inspector, resolve: typeof registrationPart
           const xy = value as { x: number; y: number } | undefined;
           return { x: xy?.x ?? 0, y: xy?.y ?? 0 };
         }
-        function describe() { const { x, y } = position(); output.textContent = x + " px, " + y + " px"; }
+        function describe() { output.textContent = api.positionText(position(), true); }
         for (const [label, dx, dy] of [["← 4 px", -4, 0], ["→ 4 px", 4, 0], ["↑ 4 px", 0, -4],
           ["↓ 4 px", 0, 4], ["Reset", 0, 0]] as const) {
           button(label).addEventListener("click", () => {
@@ -778,11 +779,11 @@ export function installSettings(api: Inspector, resolve: typeof registrationPart
           const lastAt = Math.max(-1, ...ids.map(id => list.findIndex(part => part.question_id === id)));
           if (lastAt >= 0 && lastAt === list.length - 1) {
             const yes = buttons[1]!;
-            if (value !== true) yes.disabled = true;
+            yes.disabled = true;
             const note = slot.appendChild(document.createElement("p"));
             note.className = "form-help";
             note.setAttribute("data-account-last-part", "");
-            note.textContent = "The form is the last part on this screen. Add a part after it to put them side by side.";
+            note.textContent = "Needs a part below";
           }
         }
       } else {

@@ -2565,6 +2565,10 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     onInput(id);
   });
   window.__LG_INSPECTOR__ = { widget: widget, setColour: setColour, colourTools: colourTools,
+    positionText: function (move, phones) {
+      return move.x || move.y ? move.x + 'px across, ' + move.y + 'px down · ' +
+        (phones ? 'Phones too' : 'Desktop only') : 'Not moved.';
+    },
     inNestedView: function () { return views.length > 0; },
     draftInPlace: draftInPlace, select: select, reread: reread, populate: populate, openView: openView, back: back, onInput: onInput,
     collect: collectRecord, clearPaths: clearPaths, records: records, openPopupRule: openPopupRule,

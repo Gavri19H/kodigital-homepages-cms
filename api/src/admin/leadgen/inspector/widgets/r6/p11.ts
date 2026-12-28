@@ -381,7 +381,7 @@ registerInspectorWidget({
     var row = view.rows[T + 'style/more-placement/fine-tune-position-up-to-48-px-each-way'];
     if (!row) return;
     var nudge = view.toast.nudge || { x: 0, y: 0 };
-    tExtra(row, 'nudge').textContent = 'Moved ' + nudge.x + ' px across, ' + nudge.y + ' px down';
+    tExtra(row, 'nudge').textContent = window.__LG_INSPECTOR__.positionText(nudge, true);
   }
   function drawHeight(view) {
     var row = view.rows[T + 'style/more-placement/height'];

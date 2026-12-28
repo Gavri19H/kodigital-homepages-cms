@@ -854,7 +854,7 @@ const script = String.raw`
         var row = p09El(slot, 'div', undefined, 'r6p09-row');
         var out = p09El(slot, 'output');
         out.setAttribute('data-r6p09-nudge', '');
-        var show = function () { out.textContent = nudge.x || nudge.y ? 'Moved ' + nudge.x + ' px across, ' + nudge.y + ' px down' : 'Not moved'; };
+        var show = function () { out.textContent = window.__LG_INSPECTOR__.positionText(nudge, true); };
         [['← 4 px', -1, 0], ['→ 4 px', 1, 0], ['↑ 4 px', 0, -1], ['↓ 4 px', 0, 1], ['Reset', 0, 0]].forEach(function (b) {
           var step = p09Button(row, b[0]);
           step.setAttribute('data-r6p09-step', b[0]);
@@ -1038,7 +1038,10 @@ const script = String.raw`
     var part;
     try {
       var session = open && sessions.section;
-      part = session ? p09Part(draftRecord(session)) : undefined;
+      var draft = session && draftRecord(session);
+      part = draft && p09Part(draft);
+      // Exit offers share the window look but keep their own movement on the section.
+      var exit = draft && draft.dyn && draft.dyn.exit_offer;
     } catch (_) { return; }
     // Opened from a funnel, the canvas draws that funnel's pop-up look (part_looks) under the pop-up's own look.
     if (open && quote && p09FunnelLook === undefined) {
@@ -1057,6 +1060,9 @@ const script = String.raw`
       Object.keys(part || {}).forEach(function (field) { merged[field] = part[field]; });
       part = merged;
     }
+    if (exit && exit.nudge && panel.getAttribute('data-insp-entry') === 'part-exit-offer') {
+      part = Object.assign({}, part, { nudge: exit.nudge });
+    }
     p09Painted = !!part;
     var section = p09Section();
     var pid = section && section.public_id;
@@ -1065,7 +1071,7 @@ const script = String.raw`
       try { doc = frame.contentDocument; } catch (_) { return; }
       if (!doc || !doc.getElementById) return;
       // The classic canvas render, or the V2 preview canvas (preview.ts srcdoc: the section element as visitors get it).
-      var scope = doc.getElementById('lg-studio-canvas-render') ? '#lg-studio-canvas-render'
+      var scope = doc.getElementById('lg-studio-canvas-render') ? '#lg-studio-canvas-render .lg-content'
         : pid && doc.querySelector('[data-lg-section][data-lg-section-id="' + pid + '"]')
           ? '[data-lg-section][data-lg-section-id="' + pid + '"]' : null;
       if (!scope) return;

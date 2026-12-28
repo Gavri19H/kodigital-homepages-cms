@@ -228,10 +228,12 @@ export const inspectorLayoutScript = `(function () {
         var label = labels[i];
         var short = shortChoice(item, label);
         if (short === label) return;
+        // Dispatch the original option even when the bar shows a shorter caption.
+        if (item.hasAttribute('data-insp-action')) item.setAttribute('data-studio-caption', label);
         if (label === customChoice) {
           item.inspChoiceName = label;
           if (!item.disabled || !item.title) item.title = label;
-        } else if (!item.dataset.inspOption) return;
+        } else if (!item.dataset.inspOption && !item.hasAttribute('data-account-choice')) return;
         if (item.lastChild && item.lastChild.nodeType === 3 && item.lastChild.data !== short) item.lastChild.data = short;
       });
       if (group.getAttribute('data-insp-form') !== form) group.setAttribute('data-insp-form', form);
@@ -800,7 +802,6 @@ export const inspectorLayoutScript = `(function () {
         if (note.closest('[data-insp-control$="/all-bars-take"]') && words.startsWith('s,')) note.textContent = 's';
         else if (/^(px|items) /i.test(words) && note.matches('.form-help')) note.textContent = words.split(' ')[0];
         else if (/^No question part:/.test(words)) note.textContent = 'Buttons only close this pop-up';
-        else if (/^Moved [-0-9]+ px/.test(words)) note.textContent = 'Offset ' + words.match(/-?[0-9]+/g).join(' × ') + ' px';
         else if (note.matches('[data-m04-height-note]') && /^[0-9]+ px[.]/.test(words)) note.textContent = words.split('.')[0];
         else if (words === 'Parts with their own look keep it.') note.textContent = 'Custom looks stay';
         if (words.startsWith('Move on at once needs this to be')) note.textContent = 'Needs to be the only question on the screen.';
