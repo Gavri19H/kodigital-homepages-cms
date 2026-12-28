@@ -1672,7 +1672,7 @@ function describeRedirectRulesBlockSendOnly(blocking: { names: string[]; total: 
 // What the offer sends has its own tag (payloadVersionTag). D1 takes at most 32 arguments in one function.
 const REAL_COLUMNS: ReadonlySet<string> = new Set(["static_bid_value", "clickout_meta_value", "clickout_meta_value_multiplier"]);
 // `before`: these columns as they were, one ? each, in the order of the row's columns.
-const recordColumns = (row: LeadgenOfferRow): string[] => [...OFFER_PATCH_COLUMNS, "api_token_cipher"].filter((column) => column in row);
+const recordColumns = (row: LeadgenOfferRow): string[] => [...OFFER_PATCH_COLUMNS, "api_token_cipher"].filter((column) => column in row && column !== "status");
 function offerRecordSql(row: LeadgenOfferRow, more = "", before?: ReadonlyMap<string, unknown>): string {
   // A bound number arrives as a REAL: outside the money columns it is a whole number again.
   const columns = recordColumns(row).map((column) => !before?.has(column) ? `o.${column}`
