@@ -3,7 +3,7 @@
 import type { Page } from "playwright";
 import { LINE, LOST, PLACES, SAVED, openPrices, openTwo, planA, setPriceA, showPlans, standing, saveButton, toTop, until, type Two, type Whole } from "./dyn-t278";
 import { field } from "./dyn-t242-offer";
-import { atDesk, box, fill, hear, offer, own as ownBox, placement, press, tab, type Desk } from "./dyn-t312";
+import { atDesk, box, fill, hear, offer, own as ownBox, placement, press, type Desk } from "./dyn-t312";
 import { look, PRESS, type Here, type World } from "./dyn-t253";
 import type { Obj } from "./t02-nothing-lost";
 
@@ -126,14 +126,29 @@ export async function second(d: Desk): Promise<Desk> {
   p.on("response", r => { const e = of.get(r.request()); if (e) { e.status = r.status(); e.done = true; } }); p.on("requestfailed", r => { const e = of.get(r); if (e) e.done = true; });
   return { ...d, p, log, loads: () => loads, async go() { await p.reload(); await p.waitForTimeout(900); } };
 }
-/** The first one in sight, after its tab and the folds are opened. */
-async function reveal(p: Page, css: string, tabs: readonly string[]) {
-  const it = p.locator(css).filter({ visible: true }).first();
-  for (const t of tabs) { await tab(p, t).catch(() => {}); await p.evaluate(`document.querySelectorAll("details").forEach(e => { e.open = true; })`); await p.waitForTimeout(200); if (await it.count()) return it; }
-  throw new Error(`SET-UP: no ${css} on the tabs ${tabs.join(", ")}`);
+/** A tab as an operator reaches it: in the row, or on a phone in the menu 'Offer' of the head, where the tabs without room stand. */
+async function toTab(p: Page, name: string) {
+  const words = new RegExp(`^\\s*${name}\\s*$`), row = p.locator("[data-insp-tab-btn]").filter({ hasText: words, visible: true }).first();
+  if (await row.count()) await row.click({ timeout: 4000 });
+  else {
+    const menu = p.locator(".offer-head .builder-menu"), entry = menu.locator(".builder-pop button").filter({ hasText: words, visible: true }).first();
+    if (!await entry.isVisible()) await menu.locator("summary").first().click({ timeout: 4000 });
+    await entry.click({ timeout: 4000 });
+  }
+  await p.waitForTimeout(250);
+}
+/** The first one in sight, after its tab and, one by one, the closed folds of that tab are pressed open. */
+async function reveal(p: Page, css: string, name: string) {
+  const it = p.locator(css).filter({ visible: true }).first(); let why = "";
+  await toTab(p, name).catch(e => { why = String((e as Error).message).split("\n")[0]!; });
+  const fold = p.locator("[data-insp-tab] details:not([open]) > summary").filter({ visible: true });
+  for (let i = 0; i < 12 && !await it.count() && await fold.count(); i++) { await fold.first().click({ timeout: 4000 }); await p.waitForTimeout(200); }
+  if (await it.count()) return it;
+  const tabs = await p.locator("[data-insp-tab-btn]").filter({ visible: true }).allInnerTexts();
+  throw new Error(`SET-UP: no ${css} on the tab ${name} ${why}; tabs in sight: ${tabs.join(", ")}`);
 }
 export async function storeHeadline(d: Desk, words = "There") {
-  const o = await second(d), it = await reveal(o.p, '[name="static_headline"]', ["Card"]);
+  const o = await second(d), it = await reveal(o.p, '[data-insp-control$="/headline"] input', "Card");
   await it.fill(words); await it.blur(); await press(o, "Save");
   if (headline(d) !== words) throw new Error("SET-UP: the other window's Headline is not stored");
 }
@@ -156,15 +171,15 @@ const values = (p: Page, css: string) => p.evaluate(`JSON.stringify([...document
 export const PARTS: Record<"header" | "region rule", Part> = {
   header: { here: "x-here", there: "x-there", stored: d => rows(d, "leadgen_offer_headers", "header_name"), shown: p => values(p, '#lg-headers-rows [data-header-field="header_name"]'),
     async add({ p }, words) {
-      await (await reveal(p, 'button:text-matches("add header", "i"), button[id*="header"][id*="add"]', ["Request", "What it sends", "Partner"])).click();
+      await (await reveal(p, "#lg-header-add", "Request")).click();
       const row = p.locator("#lg-headers-rows .lg-header-row").last(), kind = row.locator('[data-header-field="value_kind"]');
       await row.locator('[data-header-field="header_name"]').fill(words);
       const plain = await kind.evaluate((e: any) => [...e.options].map((o: any) => String(o.value)).find(v => /static|literal|fixed|text|plain/i.test(v)) ?? ""); if (plain) await kind.selectOption(plain);
       const box = row.locator('[data-header-field="value_text"]'); if (await box.isEditable()) await box.fill("one");
     } },
-  "region rule": { here: "NY", there: "TX", stored: d => rows(d, "leadgen_offer_region_rules", "values_json"), shown: p => values(p, '[data-lg-tab-panel="region"] .lg-rule-row [data-rule-field="values"]'),
+  "region rule": { here: "NY", there: "TX", stored: d => rows(d, "leadgen_offer_region_rules", "values_json"), shown: p => values(p, '#lg-region-rows .lg-rule-row [data-rule-field="values"]'),
     async add({ p }, words) {
-      await (await reveal(p, "#lg-region-add", ["Region rules"])).click(); const row = p.locator('[data-lg-tab-panel="region"] .lg-rule-row').last();
+      await (await reveal(p, "#lg-region-add", "Who gets it")).click(); const row = p.locator('#lg-region-rows .lg-rule-row').last();
       await row.locator('[data-rule-field="dimension"]').selectOption("state");
       const act = row.locator('[data-rule-field="action"]'); await act.selectOption(await act.evaluate((e: any) => [...e.options].map((o: any) => String(o.value)).find(Boolean)!));
       await row.locator('[data-region-input="state"]').selectOption(words); const go = row.locator("[data-region-add]"); if (await go.isVisible()) await go.click();
