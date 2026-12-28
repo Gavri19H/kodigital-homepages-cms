@@ -77,7 +77,7 @@ export function answerCardCss(
     const dyn = record(node.dyn ?? props.dyn);
     // Field icons may be a sibling of the input or a descendant of a
     // composite field. Trust badges and answer media can also arrive at boot.
-    if (isFunnelColour(design.iconColor)) {
+    if (isFunnelColour(design.iconColor) && !String(design.iconColor).startsWith("own_")) {
       const ink = funnelColourCss(design.iconColor);
       if (["TrustBar", "LogoStrip", "TextBlock"].includes(String(node.type))) {
         css += `${root} :is(.lg-trustbar-icon,.lg-badge-icon,.lg-secure-badge-icon){color:${ink}!important}`;
