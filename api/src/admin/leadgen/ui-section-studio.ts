@@ -5448,8 +5448,7 @@ ${ENGINE_WAY_SCRIPT}
       var names = document.createElement('div');
       names.hidden = true;
       liveNames.forEach(function (name) { names.appendChild(document.createElement('div')).textContent = name; });
-      used.addEventListener('click', function (event) {
-        event.stopPropagation(); // on the strip the same words open the list of uses
+      used.addEventListener('click', function () {
         names.hidden = !names.hidden;
         used.setAttribute('aria-expanded', String(!names.hidden));
       });
@@ -5468,6 +5467,7 @@ ${ENGINE_WAY_SCRIPT}
       });
       var buttons = place.parentNode.querySelectorAll('.studio-message-button');
       buttons[0].setAttribute('data-insp-save-cancel', '');
+      buttons[0].focus();
       if (step.second) { buttons[1].setAttribute('data-insp-edit-copy', ''); }
       buttons[buttons.length - 1].setAttribute('data-insp-save-all', '');
     }
