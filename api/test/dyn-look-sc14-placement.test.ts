@@ -135,3 +135,37 @@ it("refuses a dangling join and a fourth member before issuing a PATCH", () => {
   expect(() => patch([...legacy(3), part("d")], [2], keep)).toThrow(/three/);
   expect(() => patch([part("a"), ...legacy(3)], [0], yes)).toThrow(/three/);
 });
+
+it("reads and releases stored joins even when the departing part has no row mapping", () => {
+  const read = (components: Node[]) => (partReadBack({ components }) as { components: Node[] }).components;
+  const store = (before: Node[], after: Node[]) => {
+    const edits = partLookEdits({ components: before }, { components: after }, MAP_ROWS, true);
+    return writePartEdits(partWithoutEchoes({ components: before }, { components: after }), edits).components as Node[];
+  };
+  for (const join of [yes, keep] as const) {
+    const text = (question_id: string): Node => ({ type: "TextBlock", question_id, props: { role: "body" },
+      look: { slot: { [key]: join } } });
+    const mail: Node = { ...part("mail"), type: "EmailInputQuestion" };
+    const triple = [text("a"), text("b"), mail], draft = read(triple);
+    delete draft[2]!.layout;
+    const saved = store(triple, draft), reopened = read(saved);
+    expect(choices(saved)[1]).toBeUndefined();
+    expect(reopened[0]!.layout?.row).toBeTruthy();
+    expect(reopened[1]!.layout?.row).toBe(reopened[0]!.layout?.row);
+    expect(reopened[1]!.layout?.mobile).toBe(join === keep ? "keep" : undefined);
+    expect(clean([reopened[2]!])).toBe(true);
+
+    const rest: Node[] = [text("a"), { ...mail, look: { slot: { [key]: join } } }, { ...part("drop"), type: "DropdownQuestion" }];
+    const split = read(rest);
+    delete split[0]!.layout;
+    const pair = store(rest, split), view = read(pair);
+    expect(choices(pair)[1]).toBe(join);
+    expect(view[1]!.layout?.row).toBeTruthy();
+    expect(view[2]!.layout?.row).toBe(view[1]!.layout?.row);
+    expect(store(pair, view)).toEqual(pair);
+    for (const member of view.slice(1)) delete member.layout;
+    const alone = store(pair, view);
+    expect(clean(alone)).toBe(true);
+    expect(choices(alone).slice(1)).toEqual([undefined, undefined]);
+  }
+});

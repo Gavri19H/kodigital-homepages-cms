@@ -483,7 +483,7 @@ function groups(content: unknown, rows: readonly MapRow[], editor = false) {
   for (const [node, path] of walk(componentsOf(content))) {
     if (result.has(node.question_id)) continue;
     const run = placementRun(siblingsAt(content, path), path.at(-1)!, editor);
-    if (run.members.length < 2 || run.members.length > MAX_MEMBERS || !run.members.some(n => partLookRows(n, actions).length)) continue;
+    if (run.members.length < 2 || run.members.length > MAX_MEMBERS) continue;
     const group: Group = { ids: run.members.map(n => n.question_id), join: run.join };
     if (!editor && run.members.some(n => !n.layout?.row)) {
       do { group.shown = "row_" + serial++; } while (ids.has(group.shown));
@@ -574,7 +574,14 @@ export function partWithoutEchoes(before: unknown, after: Obj, rows: readonly Ma
       delete kept.unmatched_presets;
     }
     const run = old.get(node.question_id);
-    if (was && run?.shown && unchanged(run, next.get(node.question_id)) && isObj(kept.layout)) {
+    // Studio changes ids, leaving the opened joins in place. Drop those echoes
+    // even when the member leaving has no mapped action to rewrite the run.
+    if (readBack && run && !unchanged(run, next.get(node.question_id)) && at(kept, ["look", "slot", ROW]) !== undefined) {
+      const look = mergedLooks(kept.look, { slot: { [ROW]: null } });
+      kept = { ...kept };
+      if (look) kept.look = look;
+      else delete kept.look;
+    } else if (was && run?.shown && unchanged(run, next.get(node.question_id)) && isObj(kept.layout)) {
       const layout = { ...kept.layout };
       for (const k of ["row", "mobile"]) {
         if (isObj(was.layout) && Object.hasOwn(was.layout, k)) layout[k] = was.layout[k];
