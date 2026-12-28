@@ -2823,6 +2823,16 @@ export async function duplicateFunnelHandler(c: AdminContext): Promise<Response>
   return c.json({ ...funnelRowToApi(funnel), variants: newVariants.map(variantRowToApi), duplicated_from: src.public_id }, 201);
 }
 
+// What a window that saves the order, or the shares, has seen: the tag's text. The same text stands in SQL inside the write.
+const storedOrder = (funnels: LeadgenFunnelRow[]) =>
+  [...funnels].sort((a, b) => (a.display_order || a.id) - (b.display_order || b.id) || a.id - b.id).map((f) => f.id).join(",");
+const STORED_ORDER = "(SELECT COALESCE(group_concat(id), '') FROM (SELECT id FROM leadgen_funnels WHERE quote_id = ?1 ORDER BY COALESCE(NULLIF(display_order, 0), id), id))";
+const storedShares = (versions: LeadgenFunnelVariantRow[], running: { id: number; revision: number } | null | undefined) =>
+  [...versions].sort((a, b) => a.id - b.id).map((v) => `${v.id}:${v.status}:${v.traffic_allocation_bp}`).join(",") + (running ? `;${running.id}:${running.revision}` : "");
+const STORED_SHARES = `((SELECT COALESCE(group_concat(one), '') FROM (SELECT id || ':' || status || ':' || traffic_allocation_bp AS one FROM leadgen_funnel_variants WHERE funnel_id = ?1 ORDER BY id))
+  || COALESCE((SELECT ';' || id || ':' || revision FROM leadgen_funnel_ab_tests WHERE funnel_id = ?1 AND status = 'running'), ''))`;
+const storedDefault = (id: number | null | undefined) => String(id ?? "");
+
 // PUT /quotes/:id/funnel-order — reorder the board (§8.2, M4 display_order). The
 // body's `order` is a permutation of the quote's funnel ids (int or public);
 // display_order is reassigned 1..n in that order in ONE atomic batch.
@@ -2835,6 +2845,14 @@ export async function reorderQuoteFunnelsHandler(c: AdminContext): Promise<Respo
     return c.json({ error: "Validation failed", fields: { order: "order must be an array of funnel ids" } }, 400);
   }
   const funnels = await readQuoteFunnels(c.env.DB, quote.id);
+  const tagged = c.req.header("If-Match") !== undefined;
+  const before = storedOrder(funnels);
+  // The order asked for is stored already (a press after a lost answer): done. Anything else needs the order this window saw.
+  if (tagged && funnels.length === rawOrder.length && before === rawOrder.map((id) => funnels.find((f) => f.public_id === id)?.id).join(",")) {
+    return c.json({ items: funnels.map(funnelRowToApi), order_tag: await recordTag(before) });
+  }
+  const guarded = await guardRecord(c, before);
+  if (guarded instanceof Response) return guarded;
   const byId = new Map<number, LeadgenFunnelRow>();
   const byPublic = new Map<string, LeadgenFunnelRow>();
   for (const f of funnels) {
@@ -2855,14 +2873,20 @@ export async function reorderQuoteFunnelsHandler(c: AdminContext): Promise<Respo
   if (orderedIds.length !== funnels.length) {
     return c.json({ error: "Validation failed", fields: { order: "List each funnel on this board exactly once" } }, 400);
   }
-  await c.env.DB.batch(
+  if (guarded) {
+    const written = await c.env.DB.prepare(
+      `UPDATE leadgen_funnels SET display_order = (SELECT key + 1 FROM json_each(?2) WHERE value = leadgen_funnels.id), updated_at = unixepoch()
+       WHERE quote_id = ?1 AND ${STORED_ORDER} = ?3`,
+    ).bind(quote.id, JSON.stringify(orderedIds), before).run();
+    if (!written.meta.changes) return staleRecord(c);
+  } else await c.env.DB.batch(
     orderedIds.map((id, idx) =>
       c.env.DB.prepare("UPDATE leadgen_funnels SET display_order = ?, updated_at = unixepoch() WHERE id = ?").bind(idx + 1, id),
     ),
   );
   await leadgenPublicChange(c.env, executionContext(c), { quoteIds: [quote.id], reason: "leadgen.funnel.reorder" });
   const reordered = await readQuoteFunnels(c.env.DB, quote.id);
-  return c.json({ items: reordered.map(funnelRowToApi) });
+  return c.json({ items: reordered.map(funnelRowToApi), ...(tagged && { order_tag: await recordTag(orderedIds.join(",")) }) });
 }
 
 // PUT /quotes/:id/default-funnel — set/unset the quote's default funnel (M4,
@@ -2885,15 +2909,22 @@ export async function setQuoteDefaultFunnelHandler(c: AdminContext): Promise<Res
     }
     defaultFunnelId = funnel.id;
   }
-  await c.env.DB.prepare("UPDATE leadgen_quotes SET default_funnel_id = ?, updated_at = unixepoch() WHERE id = ?")
-    .bind(defaultFunnelId, quote.id)
-    .run();
-  await leadgenPublicChange(c.env, executionContext(c), { quoteIds: [quote.id], reason: "leadgen.quote.default-funnel" });
+  const stored = quote.default_funnel_id ?? null;
+  const tagged = c.req.header("If-Match") !== undefined;
+  if (!tagged || stored !== defaultFunnelId) { // stored already (a press after a lost answer): nothing is written
+    const guarded = await guardRecord(c, storedDefault(stored));
+    if (guarded instanceof Response) return guarded;
+    const written = await c.env.DB.prepare(`UPDATE leadgen_quotes SET default_funnel_id = ?, updated_at = unixepoch() WHERE id = ?${guarded ? " AND default_funnel_id IS ?" : ""}`)
+      .bind(defaultFunnelId, quote.id, ...(guarded ? [stored] : []))
+      .run();
+    if (guarded && !written.meta.changes) return staleRecord(c);
+    await leadgenPublicChange(c.env, executionContext(c), { quoteIds: [quote.id], reason: "leadgen.quote.default-funnel" });
+  }
   const updated = await c.env.DB.prepare("SELECT * FROM leadgen_quotes WHERE id = ? LIMIT 1")
     .bind(quote.id)
     .first<LeadgenQuoteRow>();
   if (!updated) return c.json({ error: "Update failed" }, 500);
-  return c.json(await quoteDetailJson(c.env.DB, updated));
+  return c.json({ ...await quoteDetailJson(c.env.DB, updated), ...(tagged && { default_tag: await recordTag(storedDefault(defaultFunnelId)) }) });
 }
 
 // ---------------------------------------------------------------------------
@@ -7291,6 +7322,8 @@ export async function quoteStructureHandler(c: AdminContext): Promise<Response> 
   }
   // Every read is done; the tree assembles synchronously in the funnels' order.
   const nameTags = await Promise.all(funnels.map(funnel => recordTag(funnel.funnel_name)));
+  const sharesTags = await Promise.all(funnels.map(funnel => recordTag(storedShares(variantsByFunnel.get(funnel.id) ?? [],
+    (abTestsByFunnel.get(funnel.id) ?? []).find(test => test.status === "running")))));
   const funnelTree: Record<string, unknown>[] = funnels.map((funnel, index) => {
     const variants = variantsByFunnel.get(funnel.id) ?? [];
     const abTests = abTestsByFunnel.get(funnel.id) ?? [];
@@ -7318,6 +7351,7 @@ export async function quoteStructureHandler(c: AdminContext): Promise<Response> 
     return {
       ...funnelRowToApi(funnel),
       name_tag: nameTags[index],
+      shares_tag: sharesTags[index],
       funnel_id: toFunnelId(funnel.public_id) as string,
       variants: variantTree,
       // §16 A/B tests for this funnel (newest first); the running one (0..1)
@@ -9693,10 +9727,15 @@ export async function putFunnelTrafficHandler(c: AdminContext): Promise<Response
     .bind(funnel.id).all<LeadgenFunnelVariantRow>();
   const refuse = (message: string) => c.json({ error: "Validation failed", fields: { traffic_allocation_bp: message } }, 400);
   if (!isRecord(shares) || Object.keys(shares).length === 0) return refuse("Send the share of each version.");
+  const running = await c.env.DB.prepare("SELECT id, revision FROM leadgen_funnel_ab_tests WHERE funnel_id = ? AND status = 'running' LIMIT 1")
+    .bind(funnel.id).first<{ id: number; revision: number }>();
+  const before = storedShares(versions, running);
+  // Shares that are stored already (a press after a lost answer) need no tag; any other needs the shares this window saw.
+  const same = Object.entries(shares).every(([id, bp]) => versions.some((v) => v.public_id === id && v.traffic_allocation_bp === bp));
+  const guarded = same ? false : await guardRecord(c, before);
+  if (guarded instanceof Response) return guarded;
   if (Object.keys(shares).some((id) => !versions.some((v) => v.public_id === id))) return refuse("These versions are not all in this funnel. Reload the page and try again.");
   if (Object.values(shares).some((bp) => typeof bp !== "number" || !Number.isInteger(bp) || bp < 0 || bp > 10000)) return refuse("Each share must be between 0 and 100 %.");
-  const running = await c.env.DB.prepare("SELECT id FROM leadgen_funnel_ab_tests WHERE funnel_id = ? AND status = 'running' LIMIT 1")
-    .bind(funnel.id).first<{ id: number }>();
   const next = versions.map((v) => ({ ...v, traffic_allocation_bp: (shares[v.public_id] as number | undefined) ?? v.traffic_allocation_bp }));
   if (running) {
     if (!validateAbAllocations(next.filter((v) => v.status === "active")).ok) return refuse(SHARES_NOT_100);
@@ -9706,18 +9745,25 @@ export async function putFunnelTrafficHandler(c: AdminContext): Promise<Response
     // The sum is checked once more inside the batch (no revision = the whole batch fails): a test started in another window
     // meanwhile never runs on shares that miss 100 %.
     const missed = await c.env.DB.batch([
+      // Another window stored other shares since they were read: no share, so the whole batch fails.
+      ...(guarded ? [c.env.DB.prepare(`UPDATE leadgen_funnel_variants SET traffic_allocation_bp = NULL WHERE funnel_id = ?1 AND ${STORED_SHARES} <> ?2`).bind(funnel.id, before)] : []),
       ...changed.map((v) => c.env.DB.prepare("UPDATE leadgen_funnel_variants SET traffic_allocation_bp = ? WHERE id = ?").bind(v.traffic_allocation_bp, v.id)),
       c.env.DB.prepare("UPDATE leadgen_funnel_ab_tests SET started_at = unixepoch(), revision = CASE WHEN (SELECT SUM(traffic_allocation_bp) FROM leadgen_funnel_variants WHERE funnel_id = ?1 AND status = 'active') = 10000 THEN revision + 1 END WHERE funnel_id = ?1 AND status = 'running'").bind(funnel.id),
     ]).then(() => false, (error: unknown) => {
+      if (guarded && /NOT NULL constraint failed: leadgen_funnel_variants\.traffic_allocation_bp\b/.test(String(error))) return staleRecord(c);
       if (/NOT NULL constraint failed: leadgen_funnel_ab_tests\.revision\b/.test(String(error))) return true;
       throw error;
     });
+    if (missed instanceof Response) return missed;
     if (missed) return refuse(SHARES_NOT_100);
     await leadgenPublicChange(c.env, executionContext(c), { funnelIds: [funnel.id], reason: "leadgen.experiment.shares" });
   }
-  const test = await c.env.DB.prepare("SELECT revision FROM leadgen_funnel_ab_tests WHERE funnel_id = ? AND status = 'running' LIMIT 1")
-    .bind(funnel.id).first<{ revision: number }>();
-  return c.json({ ok: true, running_revision: test?.revision ?? null });
+  const test = await c.env.DB.prepare("SELECT id, revision FROM leadgen_funnel_ab_tests WHERE funnel_id = ? AND status = 'running' LIMIT 1")
+    .bind(funnel.id).first<{ id: number; revision: number }>();
+  // The tag is that of the shares written, never of a second read.
+  const after = running && { id: running.id, revision: running.revision + (changed.length > 0 ? 1 : 0) };
+  return c.json({ ok: true, running_revision: test?.revision ?? null,
+    ...(c.req.header("If-Match") !== undefined && { shares_tag: await recordTag(storedShares(next, after)) }) });
 }
 
 export async function startExperimentHandler(c: AdminContext): Promise<Response> {
