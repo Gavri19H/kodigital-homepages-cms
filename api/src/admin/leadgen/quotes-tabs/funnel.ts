@@ -105,6 +105,7 @@ import {
   renderFrameList,
   renderSiteSelect,
 } from "./shared";
+import { launchCheckScript } from "./check-list";
 
 
 // ============================================================================
@@ -1239,6 +1240,10 @@ ${inspectorHost ? `  ${CHIP_NAMES}
     var node = null;
     try { node = sel ? document.querySelector(sel) : null; } catch (eSel) { node = null; }
     if (!node) { return false; }${inspectorHost ? `
+    // The check's findings stand under Activation's Status.
+    var statusTab = sel === '#lg-preflight-panel' && document.querySelector('[data-insp-entry="fn-publish"] [data-insp-tab-btn="Status"]');
+    if (statusTab) { statusTab.click(); }
+    if (sel === '#lg-preflight-panel') { standAtLaunchCheck(); return true; }
     // The board is being drawn again: show the control there too, once it stands.
     if (tab === 'builder' && window.__lgBoardRenewal) { window.__lgBoardRenewed = function () { revealPublishFixTarget(tab, sel); }; }` : ""}
     ${inspectorHost ? "for (var shut = node.closest('details:not([open])'); shut; shut = node.closest('details:not([open])')) { shut.open = true; }\n    " : ""}if (node.scrollIntoView) { node.scrollIntoView({ block: 'center', inline: 'nearest' }); }
@@ -1346,7 +1351,7 @@ ${inspectorHost ? `  ${CHIP_NAMES}
     }
   }
 
-  function preflightFixLink(href, label) {
+${inspectorHost ? "" : `  function preflightFixLink(href, label) {
     var a = document.createElement('a');
     a.className = 'btn btn-sm btn-secondary';
     a.setAttribute('href', href);
@@ -1377,7 +1382,7 @@ ${inspectorHost ? `  ${CHIP_NAMES}
     return card;
   }
 
-  // 14 14.2 (C2 LIVE): the fix-link label derives from the server fix_url —
+`}  // 14 14.2 (C2 LIVE): the fix-link label derives from the server fix_url —
   // the SAME rule as the SSR problemFixLabel.
   function problemFixLabel(url) {
     var u = String(url || '');
@@ -1393,7 +1398,7 @@ ${inspectorHost ? `  ${CHIP_NAMES}
     return 'Fix';
   }
 
-  function problemRowNode(p, overlap) {
+${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
     var row = document.createElement('div');
     row.className = 'lg-problem-row';
     row.setAttribute('data-problem-severity', p.severity || '');
@@ -1486,7 +1491,7 @@ ${inspectorHost ? `  ${CHIP_NAMES}
     for (i = 0; i < blocks.length; i++) { panel.appendChild(preflightBlockCard(blocks[i])); }
     appendProblemGroups(panel, problems);
   }
-  // T11: the board island (a separate IIFE below) repaints the publish chip,
+`}  // T11: the board island (a separate IIFE below) repaints the publish chip,
   // the head-bar reasons and the board markers through this after each save.
   window.__lgRenderPreflight = renderPreflight;
 
@@ -1780,7 +1785,7 @@ ${inspectorHost ? `  ${CHIP_NAMES}
       method: 'PUT', credentials: 'same-origin',
       headers: headers || { 'content-type': 'application/json', 'Accept': 'application/json' },
       body: JSON.stringify(body)
-    }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, status: r.status, body: j }; }); });
+    }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, status: r.status, body: j${inspectorHost ? ", etag: r.headers.get('ETag')" : ""} }; }); });
   }
 
   function saveFailureText(res, what) {
@@ -2074,7 +2079,8 @@ ${inspectorHost ? `  ${CHIP_NAMES}
     // the rendered column just as we do after a board save.
     renderPreflight(lgData.preflight);
   } else {
-    syncBoardBlockMarkers(lgData.preflight || null);
+    syncBoardBlockMarkers(lgData.preflight || null);${inspectorHost ? `
+    if (byId('lg-preflight-panel')) { drawLaunchCheck(byId('lg-preflight-panel'), lgData.preflight || null); }` : ""}
   }
   var frameState = lgData.frame || { frame_config: null, effective_frame: null, template_defaults: {}, problems: [] };
   var themeState = lgData.theme || { theme: null, effective_tokens: {}, problems: [] };
@@ -5234,7 +5240,7 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
   // never do. Falls back to the id only if a row somehow carries no label at
   // all (defensive; activation.ts always renders one).
   function siteRowName(row) {
-    var label = row.querySelector('.lg-check');
+    var label = row.querySelector('${inspectorHost ? "[data-site-name]" : ".lg-check"}');
     return label ? String(label.textContent || '').replace(/\\s+/g, ' ').trim() : '';
   }
   var siteOverrides = lgData.site_overrides || Object.create(null);
@@ -5268,7 +5274,10 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
   }
   var activationList = byId('lg-activation-list');
   if (activationList) {
-    if (lgData.site_overrides) {
+    ${inspectorHost ? `// 'Saved' stands until something is typed.
+    activationList.addEventListener('input', function (event) {
+      event.target.closest('[data-site-id]').querySelector('[data-site-saved]').textContent = '';
+    });` : `if (lgData.site_overrides) {
       var siteRows = activationList.querySelectorAll('[data-site-id]');
       for (var siteIndex = 0; siteIndex < siteRows.length; siteIndex++) { addSiteAnalyticsField(siteRows[siteIndex], siteIndex); }
       if (siteRows.length) {
@@ -5278,7 +5287,7 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
         analyticsHelp.textContent = 'This is the one home of the funnel’s Google Analytics ID. Funnel connections › Google shows it read-only.';
         activationList.appendChild(analyticsHelp);
       }
-    }
+    }`}
     ${publish ? "initPublishControls();\n    " : ""}activationList.addEventListener('click', function (ev) {
       var el = ev.target;
       if (!el || !el.getAttribute) { return; }
@@ -5286,9 +5295,46 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
       while (row && row.getAttribute && !row.hasAttribute('data-site-id')) { row = row.parentNode; }
       if (!row || !row.getAttribute) { return; }
       var siteId = row.getAttribute('data-site-id');
-      var siteName = siteRowName(row) || siteId;
+      var siteName = siteRowName(row) || siteId;${publish && inspectorHost ? `
+      if (el.hasAttribute('data-save-activation') || el.hasAttribute('data-deactivate')) {
+        var site = publishSites[siteId];
+        // Only the busy message expires on the next accepted press.
+        var warned = site.refused || site.unsure || site.sentOn;
+        if (publishBusy) {
+          if (!warned) {
+            siteLine(site, el.hasAttribute('data-deactivate')
+              ? 'Not turned off. Another save was still running. Press Deactivate again.'
+              : 'Not saved. Another save was still running. Press Save again.');
+            var notice = row.querySelector('[data-site-line]');
+            var bounds = notice.getBoundingClientRect();
+            if (bounds.top < 0 || bounds.bottom > window.innerHeight) {
+              notice.scrollIntoView({ block: 'nearest' });
+            }
+          }
+          return;
+        }
+        if (!warned) siteLine(site, '');
+      }` : ""}
       if (el.hasAttribute('data-save-activation')) {
-        if (el.disabled) { return; }
+        if (el.disabled) { return; }${publish && inspectorHost ? `
+        if (site.sentOn && !site.toggle.checked) {
+          // An On that nobody confirmed was taken back: turn the site off, never send that On again.
+          closePublishReview();
+          site.confirmed = false;
+          el.disabled = true;
+          publishWrite(function () { return takeBackOn(site, siteId); }).then(function () {
+            el.disabled = false;
+            if (!site.sentOn) { site.sentOff = null; }
+            if (site.confirmed) { el.click(); }
+          });
+          return;
+        }
+        if (site.unsure) {
+          // The same request again, unasked. Only a sure 200 lets the newer draft follow, with its usual question.
+          closePublishReview();
+          publishWrite(site.unsure).then(function () { if (site.confirmed) { el.click(); } });
+          return;
+        }` : ""}
         var enabled = row.querySelector('[data-site-enabled]').checked;
         var slugEl = row.querySelector('[data-site-slug]');
         var slug = slugEl && slugEl.value ? slugEl.value : null;
@@ -5311,24 +5357,47 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
         if (overrides !== null) {
           // The PUT treats strings as raw JSON. Preserve a legacy JSON string on unrelated edits too.
           payload.settings_overrides = typeof overrides === 'string' ? JSON.stringify(overrides) : overrides;
-        }
-        ${publish ? "reviewSiteSave(siteId, payload, function () {\n        " : ""}el.disabled = true;
-        ${publish ? "return " : ""}fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId) + '/activation/' + encodeURIComponent(siteId), {
+        }${publish && inspectorHost ? ` else { payload.settings_overrides = null; }
+        var request;` : ""}
+        ${publish ? "reviewSiteSave(siteId, payload, function () {\n        " : ""}${publish && inspectorHost ? `request = { body: JSON.stringify(payload), tag: site.etag };
+        return send();
+        });
+        function send() {
+        site.confirmed = false;
+        ` : ""}el.disabled = true;
+        ${publish ? "return " : ""}${publish && inspectorHost ? "saveFetch" : "fetch"}('/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId) + '/activation/' + encodeURIComponent(siteId), {
           method: 'PUT', credentials: 'same-origin',
-          headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
-          body: JSON.stringify(payload)
-        }).then(function (r) {
-          return r.json().then(function (j) { return { ok: r.ok, status: r.status, body: j }; });
+          headers: { 'content-type': 'application/json', 'Accept': 'application/json'${publish && inspectorHost ? ", 'If-Match': request.tag" : ""} },
+          body: ${publish && inspectorHost ? "request.body" : "JSON.stringify(payload)"}
+        }).then(function (r) {${publish && inspectorHost ? `
+          var tag = r.headers.get('ETag');
+          if (r.status >= 500 || (r.ok && !tag)) { throw new Error(); }
+          return r.json().then(function (j) { return { ok: r.ok, status: r.status, body: j, tag: tag }; }, function (error) {
+            if (r.ok) { throw error; }
+            return { ok: false, status: r.status, body: null };
+          });` : `
+          return r.json().then(function (j) { return { ok: r.ok, status: r.status, body: j }; });`}
         }).then(function (res) {
-          el.disabled = false;
-          if (res.ok) {
+          el.disabled = false;${publish && inspectorHost ? `
+          // A sure answer: nothing is left to repeat. Refused as changed elsewhere, the old tag stays, so it is refused again.
+          site.unsure = site.sentOff = null;
+          site.refused = res.status === 412 || (site.refused && !res.ok);
+          if (res.status === 412) { site.elsewhere = true; }
+          siteLine(site, site.refused ? '${CHANGED_ELSEWHERE}' : (site.sentOn && !res.ok) ? 'Save not confirmed. Try again.' : '');
+          if (res.status === 412) { site.sentOn = null; return; }` : ""}
+          if (res.ok) {${publish && inspectorHost ? `
+            site.etag = res.tag;
+            site.sentOn = null;
+            site.stored = site.confirmed = true;` : ""}
             var idChanged = analyticsChanged && nextId !== siteAnalyticsId(siteOverrides[siteId]);
             siteOverrides[siteId] = overrides;
             if (analyticsChanged) {
               if (analytics.value === draft) { analytics.value = nextId; }
               analytics.setAttribute('value', nextId);
             }
-            ${publish ? "acceptSiteActivation(siteId, res.body, idChanged, payload.settings_overrides);\n            " : ""}showMsg('lg-quote-ok', 'Activation saved for ' + siteName);
+            ${publish ? "acceptSiteActivation(siteId, res.body, idChanged, payload.settings_overrides);\n            " : ""}${publish && inspectorHost ? `if (site.toggle.checked === payload.enabled && (site.address.value || null) === payload.slug && !siteAnalyticsEdited(analytics)) {
+              site.row.querySelector('[data-site-saved]').textContent = 'Saved';
+            }` : `showMsg('lg-quote-ok', 'Activation saved for ' + siteName);`}
             // 05 5.2: the activation PUT recomputes the verdict — keep the
             // preflight panel + badge in sync with the authoritative state.
             if (res.body && res.body.activation_preflight) { renderPreflight(res.body.activation_preflight); }
@@ -5344,17 +5413,21 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
           // preflight panel (operator copy), never raw JSON.
           if (res.status === 409 && res.body && res.body.error === 'quote_activation_blocked') {
             renderPreflight({ ok: false, blocks: res.body.blocks || [], problems: res.body.problems || [] });${publish ? "\n            openPublishCheck();" : ""}
-            showMsg('lg-quote-error', 'Cannot activate this funnel \\u2014 fix the blocking issues listed in the Activation preflight panel.');
+            ${inspectorHost ? "checkRefused = true;\n            showMsg('lg-quote-error', NOT_PUBLISHED);" : `showMsg('lg-quote-error', 'Cannot activate this funnel \\u2014 fix the blocking issues listed in the Activation preflight panel.');`}
             return;
           }
           showMsg('lg-quote-error', (res.body && res.body.error ? res.body.error : 'Activation failed') + (res.body && res.body.fields ? ': ' + JSON.stringify(res.body.fields) : ''));
         }).catch(function () {
           el.disabled = false;
-          showMsg('lg-quote-error', 'Could not save activation for ' + siteName + '. Try again.');
-        });${publish ? "\n        });" : ""}
+          ${publish && inspectorHost ? `site.unsure = send;
+          // It may be stored: Deactivate must send, and a switch taken back must turn the site off.
+          site.stored = true;
+          if (payload.enabled) { site.sentOn = payload; }
+          siteLine(site, 'Save not confirmed. Try again.');` : `showMsg('lg-quote-error', 'Could not save activation for ' + siteName + '. Try again.');`}
+        });${publish && inspectorHost ? "\n        }" : publish ? "\n        });" : ""}
         return;
       }
-      if (el.hasAttribute('data-deactivate')) {${publish ? "\n        if (publishBusy || !publishSites[siteId].enabled) return;\n        closePublishReview();" : ""}
+      if (el.hasAttribute('data-deactivate')) {${publish ? `\n        ${publish && inspectorHost ? "if (!(site.enabled || site.stored || site.refused || site.unsure)) return;" : "if (publishBusy || !publishSites[siteId].enabled) return;"}\n        closePublishReview();` : ""}
         // The page reloads afterwards, which would cut off a Save that still runs.
         var saveWaits = function () {
           if (!saveBtn || !saveBtn.disabled) { return false; }
@@ -5368,18 +5441,20 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
           body: 'Visitors no longer get it' + (address ? ' at ' + address.textContent : ' there') + ', from now on. Its address, settings and numbers stay, and you can turn it on again here. Other sites don\\u2019t change.',
           confirm: 'Turn off', cancel: 'Cancel'
         }).then(function (yes) {
-        if (!yes || ${publish ? "publishBusy" : "el.disabled"} || saveWaits()) { return; }${publish ? "\n        publishBusy = true;" : ""}
+        if (!yes || ${publish ? "publishBusy" : "el.disabled"} || saveWaits()) { return; }${publish ? "\n        publishBusy = true;" : ""}${publish && inspectorHost ? `
+        // Turned off now: a Save nobody confirmed must never be repeated after it. Its line stays until the answer is sure.
+        site.unsure = null;` : ""}
         // P8-6 N8 class sweep: third fire-and-forget reload. Its sibling (the
         // PUT above) reports both outcomes; this DELETE reported neither, so a
         // refused deactivation looked exactly like a successful one - on the
         // money path (the site keeps serving the Quote).
         el.disabled = true;
         fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId) + '/activation/' + encodeURIComponent(siteId), {
-          method: 'DELETE', credentials: 'same-origin', headers: { 'Accept': 'application/json' },
+          method: 'DELETE', credentials: 'same-origin', headers: { 'Accept': 'application/json'${publish && inspectorHost ? ", 'If-Match': site.etag" : ""} },
           signal: window.AbortSignal ? window.AbortSignal.timeout(15000) : undefined
         }).then(function (r) {
-          // a 204/empty body is a SUCCESS, not a parse failure.
-          return r.json().then(function (j) { return { ok: r.ok, body: j }; }, function () { return { ok: r.ok, body: null }; });
+          // a 204/empty body is a SUCCESS, not a parse failure.${publish && inspectorHost ? "\n          if (r.ok) { site.etag = r.headers.get('ETag') || site.etag; }\n          if (r.status < 500) { site.sentOff = null; }" : ""}
+          return r.json().then(function (j) { return { ok: ${publish && inspectorHost ? "r.ok || r.status === 404" : "r.ok"}, body: j }; }, function () { return { ok: ${publish && inspectorHost ? "r.ok || r.status === 404" : "r.ok"}, body: null }; });
         }).then(function (res) {
           if (!res.ok) {
             el.disabled = false;
@@ -5387,12 +5462,12 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
             return;
           }
           // The browser may ask about unsaved edits and stay on this page: it shows the site as off then too.
-          el.disabled = false;${publish ? `
+          el.disabled = false;${publish && inspectorHost ? "\n          site.sentOn = null;\n          var line = site.row.querySelector('[data-site-line]');\n          if (line && line.textContent === 'Save not confirmed. Try again.') { siteLine(site, ''); }" : ""}${publish ? `
           publishBusy = false;
           publishSites[siteId].toggle.checked = false;
           acceptSiteActivation(siteId, { enabled: false, slug: publishSites[siteId].slug, preview_url: publishSites[siteId].link.getAttribute('href') });
           publishSites[siteId].row.setAttribute('data-draft-saved', publishSites[siteId].slug);` : ""}
-          showMsg('lg-quote-ok', 'Deactivated for ' + siteName + '.');
+          showMsg('lg-quote-ok', 'Deactivated for ' + siteName + '.');${publish && inspectorHost ? "\n          if (site.refused) { return; }" : ""}
           if (saveBtn && saveBtn.disabled) { return; }
           flashAfterReload('lg-quote-ok', 'Deactivated for ' + siteName + '.');
           window.location.reload();
@@ -5405,7 +5480,7 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
     });
   }
 
-  ${publish ? PUBLISH_CONTROLS_SCRIPT + "\n  " : ""}// --- analytics panel (§15.6 read-only) ------------------------------------
+  ${publish ? publishControlsScript(inspectorHost) + "\n  " : ""}// --- analytics panel (§15.6 read-only) ------------------------------------
   var analyticsLoaded = false;
   function fmtPct(v) { var n = Number(v); if (!isFinite(n)) { return '\\u2014'; } return (n * 100).toFixed(2) + '%'; }
   function orDash(v) { if (v === null || v === undefined) { return '\\u2014'; } var n = Number(v); return isFinite(n) ? String(n) : '\\u2014'; }
@@ -8529,13 +8604,15 @@ ${inspectorHost ? `    if (action === 'funnel-settings') {
 `;
 }
 
-const PUBLISH_CONTROLS_SCRIPT = String.raw`
+const publishControlsScript = (inspectorHost: boolean): string => String.raw`
   var publishSites, publishBusy, pendingPublish, originalOverrides;
-
+${inspectorHost ? `  // The status whose own press is being written. Empty while another save runs.
+  var publishPressed = '';
+` : ""}
   function hasSiteActivationDraft() {
     return Object.keys(publishSites || {}).some(function (id) {
       var site = publishSites[id];
-      return site.toggle.checked !== site.enabled || (site.address.value !== site.slug && site.address.value.trim() !== site.slug);
+      return ${inspectorHost ? "site.unsure || site.sentOn || " : ""}site.toggle.checked !== site.enabled || (site.address.value !== site.slug && site.address.value.trim() !== site.slug);
     });
   }
 
@@ -8584,7 +8661,7 @@ const PUBLISH_CONTROLS_SCRIPT = String.raw`
     } else {
       activate('activation');
     }
-    control.focus();
+${inspectorHost ? "    var siteRow = control.closest('details[data-site-id]');\n    if (siteRow) siteRow.open = true;\n" : ""}    control.focus();
   }
 
   function openPublishCheck() {
@@ -8593,14 +8670,14 @@ const PUBLISH_CONTROLS_SCRIPT = String.raw`
 
   var publishCheckAsked = false;
   // "retry" does the press again. When a check couldn't run and nothing else is wrong, the server is asked once more first.
-  function checkAllowsPublish(retry) {
+  function checkAllowsPublish(retry${inspectorHost ? ", siteSave" : ""}) {
     var check = byId('lg-preflight-panel');
     if (check && check.getAttribute('data-preflight-state') === 'pass') return true;
     if (publishCheckAsked) return false;
     var errors = check ? Array.prototype.slice.call(check.querySelectorAll('[data-problem-severity="error"]')) : [];
     if (!errors.length || check.querySelector('.lg-preflight-block') || !errors.every(function (row) {
       return row.getAttribute('data-problem-path').indexOf('activation.check.unavailable') === 0;
-    })) { openPublishCheck(); return false; }
+    })) { openPublishCheck();${inspectorHost ? " if (siteSave && checkRefused) showMsg('lg-quote-error', NOT_PUBLISHED);" : ""} return false; }
     publishCheckAsked = true;
     fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId) + '/activation', { credentials: 'same-origin' }).then(function (response) {
       if (!response.ok) throw new Error();
@@ -8633,7 +8710,14 @@ const PUBLISH_CONTROLS_SCRIPT = String.raw`
     site.slug = saved.slug || '';
     site.link.setAttribute('href', saved.preview_url);
     site.link.textContent = saved.preview_url;
-    Array.prototype.forEach.call(root.querySelectorAll('[data-site-select] option'), function (option) {
+${inspectorHost ? `    var state = site.row.querySelector('[data-site-state]');
+    state.setAttribute('data-site-state', saved.enabled ? 'on' : 'off');
+    state.textContent = saved.enabled ? 'On' : 'Off';
+    site.row.querySelector('[data-site-saved]').textContent = '';
+    site.elsewhere = false;
+    showDeactivate(site);
+    showSiteAddress(site);
+` : ""}    Array.prototype.forEach.call(root.querySelectorAll('[data-site-select] option'), function (option) {
       if (option.value !== id) return;
       var badge = saved.enabled ? 'Active' : 'Activation off';
       option.setAttribute('data-badge', badge);
@@ -8645,10 +8729,22 @@ const PUBLISH_CONTROLS_SCRIPT = String.raw`
     }
   }
 
-  function patchPublishStatus(status) {
+${inspectorHost ? `  // saveFetch for a press on Status: without a sure answer our own sentence. A refusal (4xx) keeps its words.
+  function sureFetch(url, options) {
+    return saveFetch(url, options).then(function (reply) {
+      if (reply.status >= 400 && reply.status < 500) return reply;
+      if (!reply.ok) throw new Error();
+      return reply.clone().json().then(function (body) {
+        if (!body) throw new Error();
+        return reply;
+      });
+    }).catch(function () { throw new Error('Save not confirmed. Try again.'); });
+  }
+
+` : ""}  function patchPublishStatus(status${inspectorHost ? ", pressed" : ""}) {
     // Same two PATCH actions as the Funnels list (ui-quotes.ts:404–432). The response
     // contains effectiveQuoteStatus, including reactivation with zero live sites.
-    return fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId), {
+    return ${inspectorHost ? "(pressed ? sureFetch : saveFetch)" : "fetch"}('/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId), {
       method: 'PATCH', credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
       body: JSON.stringify({ status: status })
@@ -8660,14 +8756,96 @@ const PUBLISH_CONTROLS_SCRIPT = String.raw`
     });
   }
 
-  function publishWrite(action) {
+${inspectorHost ? `  function sameSettings(a, b) {
+    try { return JSON.stringify((typeof a === 'string' ? JSON.parse(a) : a) || null) === JSON.stringify((typeof b === 'string' ? JSON.parse(b) : b) || null); }
+    catch (error) { return a === b; }
+  }
+
+  // Deactivate's request for a site whose On was never confirmed. site.confirmed = sure that it is off.
+  function takeBackOn(site, id) {
+    var path = '/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId) + '/activation';
+    var sent = site.sentOn;
+    return saveFetch(path + '/' + encodeURIComponent(id), {
+      method: 'DELETE', credentials: 'same-origin', headers: { 'Accept': 'application/json', 'If-Match': site.etag }
+    }).then(function (r) {
+      // 404: there is no row, so it is off too.
+      if (!r.ok && r.status !== 404) throw new Error();
+      site.etag = r.headers.get('ETag') || site.etag;
+      if (r.status === 404 || r.headers.get('ETag')) return null;
+      // No tag: the row is not the one this page knew. Read whether only the lost Save or a lost switch-off is stored.
+      return saveFetch(path, { credentials: 'same-origin' }).then(function (reply) {
+        if (!reply.ok) throw new Error();
+        return reply.json();
+      }).then(function (body) { return body.sites.filter(function (row) { return row.site_id === id; })[0]; });
+    }).then(function (row) {
+      // Off, else as this page last knew it: nothing of the lost Save is stored.
+      var known = !row || (!row.enabled && (row.slug || '') === site.slug && sameSettings(row.settings_overrides_json, siteOverrides[id]));
+      var own = known || (!row.enabled && (row.slug || '') === (sent.slug || '').trim() && sameSettings(row.settings_overrides_json, sent.settings_overrides));
+      site.unsure = site.sentOn = null;
+      site.confirmed = own;
+      site.refused = !own;
+      siteLine(site, own ? '' : '${CHANGED_ELSEWHERE}');
+      if (row && own) site.etag = row.etag;
+      if (own && !known) {
+        siteOverrides[id] = row.settings_overrides_json;
+        site.analytics.setAttribute('value', siteAnalyticsId(row.settings_overrides_json));
+        acceptSiteActivation(id, row, true, sent.settings_overrides);
+      } else {
+        acceptSiteActivation(id, { enabled: row ? row.enabled : false, slug: site.slug, preview_url: site.link.getAttribute('href') });
+      }
+      if (own && !site.toggle.checked && site.address.value.trim() === site.slug && !siteAnalyticsEdited(site.analytics)) {
+        site.row.querySelector('[data-site-saved]').textContent = 'Saved';
+      }
+    }).catch(function () { siteLine(site, 'Save not confirmed. Try again.'); });
+  }
+
+  // One line per site, beside its own buttons.
+  function siteLine(site, words) {
+    var line = site.row.querySelector('[data-site-line]');
+    if (!line && words) {
+      line = document.createElement('p');
+      line.setAttribute('data-site-line', '');
+      line.setAttribute('role', 'alert');
+      site.save.parentNode.appendChild(line);
+    }
+    if (words) line.textContent = words;
+    else if (line) line.parentNode.removeChild(line);
+    showDeactivate(site);
+  }
+
+  // Deactivate stands only at a site that is On or may be: an On nobody confirmed, or changed in another window.
+  function showDeactivate(site) {
+    var button = site.row.querySelector('[data-deactivate]');
+    if (!button) return;
+    var focused = document.activeElement === button;
+    button.hidden = !(site.enabled || site.sentOn || site.elsewhere);
+    if (!button.hidden || !focused) return;
+    // The answer is here, so Save may be pressed again; a disabled button takes no focus.
+    site.save.disabled = false;
+    site.save.focus();
+  }
+
+  // A link only at a site that is On. While Off it stays hidden: the questions read its address.
+  function showSiteAddress(site) {
+    var focused = document.activeElement === site.link;
+    var words = site.row.querySelector('[data-address-off]');
+    site.row.querySelector('[data-address-name]').textContent = site.enabled ? 'Visitors open' : 'Address when On';
+    words.textContent = site.link.textContent;
+    words.hidden = site.enabled;
+    site.link.hidden = !site.enabled;
+    if (site.enabled || !focused) return;
+    site.save.disabled = false;
+    site.save.focus();
+  }
+
+` : ""}  function publishWrite(action${inspectorHost ? ", pressed" : ""}) {
     if (publishBusy) return;
     publishBusy = true;
-    hideMsg('lg-quote-error');
+${inspectorHost ? "    publishPressed = pressed || '';\n" : ""}    hideMsg('lg-quote-error');
     hideMsg('lg-quote-ok');
-    action().catch(function (error) {
+    ${inspectorHost ? "return " : ""}action().catch(function (error) {
       showMsg('lg-quote-error', error.message || 'Could not save. Try again.');
-    }).then(function () { publishBusy = false; });
+    }).then(function () { publishBusy = false;${inspectorHost ? " publishPressed = '';" : ""} });
   }
 
   // Only the top-level Analytics ID belongs to this editor. Keep the other JSON
@@ -8718,18 +8896,21 @@ const PUBLISH_CONTROLS_SCRIPT = String.raw`
     try { keepOriginalOverrides(id, payload, siteOverrides[id], analyticsChanged); }
     catch (error) { showMsg('lg-quote-error', error.message); return; }
     if (!payload.enabled) { publishWrite(submit); return; }
-    if (!checkAllowsPublish(function () { site.save.click(); })) return;
+    if (!checkAllowsPublish(function () { site.save.click(); }${inspectorHost ? ", true" : ""})) return;
 
     var title = byId('lg-quote-title').textContent;
     var address = site.link.getAttribute('href').replace(/\/lg(?:\/[^/]*)?$/, '/lg') + (slug ? '/' + slug : '');
-    var changes = [title + ' will be live on ' + site.name + ' at ' + address + '.'];
+${inspectorHost ? `    var changes = ['Address: ' + address];
+    if (publishStatus() === 'archived') changes.push(title + ' becomes Active again');
+    if (analyticsChanged) changes.push(analyticsId ? 'Analytics ID: ' + analyticsId : 'Analytics ID removed');
+` : `    var changes = [title + ' will be live on ' + site.name + ' at ' + address + '.'];
     if (publishStatus() === 'archived') changes.unshift('Reactivate ' + title + '.');
     if (analyticsChanged) changes.push(analyticsId ? 'Analytics ID: ' + analyticsId : 'Remove the Analytics ID for this site.');
-    // L1's check projects liveChangeRows at activation.check.live_change.*.
+`}    // L1's check projects liveChangeRows at activation.check.live_change.*.
     Array.prototype.forEach.call(byId('lg-preflight-panel').querySelectorAll('[data-problem-severity="warning"]'), function (problem) {
       var path = problem.getAttribute('data-problem-path');
       if (path.indexOf('activation.check.live_change.') !== 0) return;
-      var message = problem.querySelector('.lg-problem-msg').textContent;
+${inspectorHost ? "      // Publishing never switches a page's engine: not a change to ask about.\n      if (path === 'activation.check.live_change.engine') return;\n" : ""}      var message = problem.querySelector('${inspectorHost ? "[data-check-said]" : ".lg-problem-msg"}').textContent;
       var sectionPrefix = 'activation.check.live_change.section.';
       if (path.indexOf(sectionPrefix) === 0 && message.indexOf('This section ') === 0) {
         var section = root.querySelector('[data-lib-card][data-section-public-id="' + publishSafeId(path.slice(sectionPrefix.length)) + '"]');
@@ -8738,7 +8919,7 @@ const PUBLISH_CONTROLS_SCRIPT = String.raw`
       changes.push(message);
     });
     var card = byId('lg-publish-confirm');
-    var list = card.querySelector('[data-publish-changes]');
+${inspectorHost ? "    var question = byId('lg-publish-confirm-title');\n    if (question) question.textContent = 'Publish ' + title + ' on ' + site.name + '?';\n" : ""}    var list = card.querySelector('[data-publish-changes]');
     clearChildren(list);
     changes.forEach(function (message) {
       var item = document.createElement('li');
@@ -8753,12 +8934,12 @@ const PUBLISH_CONTROLS_SCRIPT = String.raw`
         showMsg('lg-quote-error', 'The site settings changed. Save again to review them.');
         return;
       }
-      if (!checkAllowsPublish(function () { site.save.click(); })) return;
+      if (!checkAllowsPublish(function () { site.save.click(); }${inspectorHost ? ", true" : ""})) return;
       publishWrite(function () {
         return publishStatus() === 'archived' ? patchPublishStatus('active').then(submit) : submit();
       });
     } };
-    card.hidden = false;
+${inspectorHost ? "    hideMsg('lg-quote-error');\n" : ""}    card.hidden = false;
     revealPublishControl(card.querySelector('[data-publish-cancel]'));
   }
 
@@ -8769,10 +8950,31 @@ const PUBLISH_CONTROLS_SCRIPT = String.raw`
       var path = '/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId) + '/activation';
       // PUT replaces the whole activation. Read its saved slug and overrides,
       // and never include unsaved edits from a Sites or Per site control.
-      return fetch(path, { credentials: 'same-origin' }).then(function (response) {
+      return ${inspectorHost ? `liveSites.reduce(function (previous, site) {
+        return previous.then(function () {
+          // A switch-off nobody confirmed: the same request again, before the sites are read.
+          if (!site.sentOn) return site.sentOff && site.sentOff();
+          site.toggle.checked = false;
+          return takeBackOn(site, site.row.getAttribute('data-site-id')).then(function () {
+            if (site.sentOn) throw new Error('Save not confirmed. Try again.');
+            site.sentOff = null;
+          });
+        });
+      }, Promise.resolve()).then(function () {
+        liveSites = liveSites.filter(function (site) { return site.enabled; });
+        return saveFetch(path, { credentials: 'same-origin' }).then(function (response) {
+          if (!response.ok) throw new Error();
+          return response.json();
+        }).then(function (body) {
+          if (!Array.isArray(body.sites)) throw new Error();
+          return body;
+        }).catch(function () {
+          throw new Error(liveSites.length ? 'Could not read the live sites. Try again.' : 'Reload to see which sites are live.');
+        });
+      })` : `fetch(path, { credentials: 'same-origin' }).then(function (response) {
         if (!response.ok) throw new Error('Could not read the live sites. Try again.');
         return response.json();
-      }).then(function (body) {
+      })`}.then(function (body) {
         var live = body.sites.filter(function (site) { return site.enabled; });
         if (live.length !== liveSites.length || live.some(function (s) { return liveSites.indexOf(publishSites[s.site_id]) < 0; })) {
           throw new Error('The live sites changed. Reload to review them.');
@@ -8783,10 +8985,21 @@ const PUBLISH_CONTROLS_SCRIPT = String.raw`
             var overrides = saved.settings_overrides_json;
             if (overrides != null) payload.settings_overrides = typeof overrides === 'string' ? JSON.stringify(overrides) : overrides;
             keepOriginalOverrides(saved.site_id, payload, overrides, false);
-            return putJson(path + '/' + encodeURIComponent(saved.site_id), payload).then(function (result) {
-              if (!result.ok) throw new Error(result.body.error || 'Could not turn off ' + saved.site_name + '.');
+            ${inspectorHost ? `var request = {
+              method: 'PUT', credentials: 'same-origin',
+              headers: { 'content-type': 'application/json', 'Accept': 'application/json', 'If-Match': saved.etag },
+              body: JSON.stringify(payload)
+            };
+            // Kept until a sure answer for this site: the next Draft sends it again as it is.
+            var sendOff = publishSites[saved.site_id].sentOff = function () { return sureFetch(path + '/' + encodeURIComponent(saved.site_id), request).then(function (r) {
+              publishSites[saved.site_id].sentOff = null;
+              return r.json().then(function (j) { return { ok: r.ok, status: r.status, body: j, etag: r.headers.get('ETag') }; });
+            })` : "return putJson(path + '/' + encodeURIComponent(saved.site_id), payload)"}.then(function (result) {
+${inspectorHost ? "              if (result.status === 412) throw new Error('" + CHANGED_ELSEWHERE + "');\n" : ""}              if (!result.ok) throw new Error(result.body.error || 'Could not turn off ' + saved.site_name + '.');
               var site = publishSites[saved.site_id];
-              if (site.address.value === site.slug) site.address.value = result.body.slug || '';
+${inspectorHost ? `              // Another address or other settings than this page knew: the old tag stays, so its next Save is refused.
+              var known = (saved.slug || '') === site.slug && sameSettings(overrides, siteOverrides[saved.site_id]);
+` : ""}              if (site.address.value === site.slug) site.address.value = result.body.slug || '';
               if (site.analytics) {
                 if (!siteAnalyticsEdited(site.analytics)) site.analytics.value = siteAnalyticsId(overrides);
                 site.analytics.setAttribute('value', siteAnalyticsId(overrides));
@@ -8794,27 +9007,43 @@ const PUBLISH_CONTROLS_SCRIPT = String.raw`
               site.toggle.checked = false;
               siteOverrides[saved.site_id] = overrides;
               acceptSiteActivation(saved.site_id, result.body);
-              site.row.setAttribute('data-draft-saved', result.body.slug || '');
+${inspectorHost ? `              // A site refused before keeps its old tag until the reload.
+              site.sentOn = null;
+              showDeactivate(site);
+              if (!site.refused) {
+                if (known) site.etag = result.etag || site.etag;
+                site.unsure = null;
+                siteLine(site, '');
+              }
+` : ""}              site.row.setAttribute('data-draft-saved', result.body.slug || '');
               if (result.body.activation_preflight) renderPreflight(result.body.activation_preflight);
-            });
+            });${inspectorHost ? " };\n            return sendOff();" : ""}
           });
         }, Promise.resolve());
       });
-    });
+    }${inspectorHost ? ", 'draft'" : ""});
   }
 
-  function choosePublishStatus(target) {
-    if (publishBusy || target === publishStatus()) return;
+  function choosePublishStatus(target${inspectorHost ? ", pressed" : ""}) {
+${inspectorHost ? `    // Only a person's press speaks, not the check that calls again. A second press of the running status is silent.
+    var busyWords = 'Not changed. Another save was still running.';
+    if (publishBusy && pressed && target !== publishPressed) {
+      showMsg('lg-quote-error', busyWords + ' Press ' + target.charAt(0).toUpperCase() + target.slice(1) + ' again.');
+    }
+    // Only the busy message expires on the next accepted press.
+    if (!publishBusy && pressed && byId('lg-quote-error').textContent.indexOf(busyWords) === 0) hideMsg('lg-quote-error');
+` : ""}    if (publishBusy || ${inspectorHost ? `(target === publishStatus() && !(target === 'draft' &&
+        Object.keys(publishSites).some(function (id) { return publishSites[id].sentOn; })))` : "target === publishStatus()"}) return;
     closePublishReview();
     var sites = Object.keys(publishSites).map(function (id) { return publishSites[id]; });
     if (target === 'archived' || (target === 'draft' && publishStatus() === 'archived')) {
       var archive = target === 'archived';
       if (!window.confirm(archive ? 'Archive this funnel?' : 'Reactivate this funnel?')) return;
-      publishWrite(function () { return patchPublishStatus(archive ? 'archived' : 'active'); });
+      publishWrite(function () { return patchPublishStatus(archive ? 'archived' : 'active'${inspectorHost ? ", true" : ""}); }${inspectorHost ? ", target" : ""});
       return;
     }
     if (target === 'draft') {
-      var live = sites.filter(function (site) { return site.enabled; });
+      var live = sites.filter(function (site) { return site.enabled${inspectorHost ? " || site.sentOn" : ""}; });
       if (!live.length) { showMsg('lg-quote-error', 'Reload to see which sites are live.'); return; }
       makePublishDraft(live);
       return;
@@ -8839,7 +9068,8 @@ const PUBLISH_CONTROLS_SCRIPT = String.raw`
       publishSites[row.getAttribute('data-site-id')] = {
         row: row, name: siteRowName(row), enabled: toggle.checked, slug: address.value,
         toggle: toggle, address: address, analytics: row.querySelector('[data-site-analytics]'),
-        link: row.querySelector('[data-preview-url]'), save: row.querySelector('[data-save-activation]')
+        link: row.querySelector('[data-preview-url]'), save: row.querySelector('[data-save-activation]')${inspectorHost ? `,
+        etag: lgData.site_tags[row.getAttribute('data-site-id')].etag, stored: lgData.site_tags[row.getAttribute('data-site-id')].stored` : ""}
       };
     });
     var card = byId('lg-publish-confirm');
@@ -8853,12 +9083,19 @@ const PUBLISH_CONTROLS_SCRIPT = String.raw`
       if (!pendingPublish) return;
       var review = pendingPublish;
       closePublishReview();
-      revealPublishControl(review.site.save);
+${inspectorHost ? `      // The sites come back under the pointer: the second click of a double click presses nothing there.
+      var pressed = Date.now();
+      document.addEventListener('click', function second(event) {
+        if (!event.detail) return; // a press by script (the tab below) or by key
+        if (event.detail > 1 && Date.now() - pressed < 700) { event.preventDefault(); event.stopPropagation(); }
+        if (event.detail !== 1 || Date.now() - pressed >= 700) document.removeEventListener('click', second, true);
+      }, true);
+` : ""}      revealPublishControl(review.site.save);
       review.confirm();
     });
     byId('lg-publish-status').addEventListener('click', function (event) {
       var target = event.target.getAttribute('data-publish-status');
-      if (target) choosePublishStatus(target);
+      if (target) choosePublishStatus(target${inspectorHost ? ", true" : ""});
     });
     refreshPublishCheck();
   }

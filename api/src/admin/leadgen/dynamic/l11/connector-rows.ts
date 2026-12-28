@@ -746,7 +746,7 @@ export const ROWS_EDIT = String.raw`
       ids.querySelector('caption').textContent = 'Measurement ID';
       ids.querySelector('thead th + th').textContent = 'ID';
       ids.querySelectorAll('tbody th + td').forEach(function (cell) { if (cell.textContent.indexOf('none:') === 0) cell.textContent = 'None'; });
-      ids.appendChild(make('a', { href: '#tab=activation', target: '_blank', rel: 'noopener' }, 'Open Publish \u203a'));
+      ids.appendChild(make('a', { href: '#tab=activation', target: '_blank', rel: 'noopener' }, 'Launch \u203a Activation \u203a Sites'));
     }
     if (draft.kind === 'google_ads') {
       var tag = field(main, 'Tag ID', 'tag_id', 'text', draft.google_ads.tag_id);

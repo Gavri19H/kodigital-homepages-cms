@@ -132,7 +132,7 @@ import { renderBuilderPanel, QUOTE_EDITOR_SCRIPT, PUBLISH_EDITOR_SCRIPT, QUOTE_E
 import { renderTemplatesTabPanel } from "./quotes-tabs/templates";
 import { renderThemesTabPanel } from "./quotes-tabs/themes";
 import { renderAbPanel } from "./quotes-tabs/ab";
-import { publishChipCounts, renderPublishBadge, renderActivationPanel } from "./quotes-tabs/activation";
+import { preflightStateAttr, publishChipCounts, renderPublishBadge, renderActivationPanel } from "./quotes-tabs/activation";
 import { renderAnalyticsPanel } from "./quotes-tabs/analytics";
 import { buildChecklistHost } from "./inspector/widgets/build-checklist";
 import { flowEditorScript } from "./dynamic/l12/flow-editor";
@@ -155,7 +155,7 @@ export type { RulesBuilderData } from "./quotes-tabs/shared";
 export { mappingDotStatus, MAPPING_DOT_TITLES } from "./quotes-tabs/funnel";
 export { problemFixLabel } from "./quotes-tabs/activation";
 
-// R8-125: the menu's heading carries the name and follows a rename, which writes the page's title.
+// R8-125: the menu's heading and the name's own title carry the whole name and follow a rename, which writes the h2.
 const QUOTE_SETTINGS_TITLE_SCRIPT = `
 (function () {
   var title = document.getElementById('lg-quote-title');
@@ -935,7 +935,7 @@ async function originalActivationJson(db: D1Database, quoteId: number): Promise<
   return original;
 }
 
-function publishControls(status: string, activation: ActivationBody | null, originalOverrides: Record<string, string>): string {
+function publishControls(status: string, activation: ActivationBody | null, originalOverrides: Record<string, string>, builder: boolean): string {
   const preflight = activation?.activation_preflight ?? null;
   const { errors, warnings } = publishChipCounts(preflight);
   const blocked = preflight && (!preflight.ok || errors > 0);
@@ -947,7 +947,16 @@ function publishControls(status: string, activation: ActivationBody | null, orig
     const pressed = value === status;
     return `<button type="button" class="btn btn-sm ${pressed ? "btn-primary" : "btn-outline"}" data-publish-status="${value}" aria-pressed="${pressed}">${label}</button>`;
   }).join("");
-  return `
+  // The new page asks in the look of its other questions; reviewSiteSave writes the title and the lines.
+  const question = builder ? `
+  <section id="lg-publish-confirm" class="card" aria-labelledby="lg-publish-confirm-title" hidden>
+    <h3 id="lg-publish-confirm-title">Publish this funnel?</h3>
+    <ul data-publish-changes></ul>
+    <div data-publish-answers>
+      <button type="button" class="btn btn-outline" data-publish-cancel>Cancel</button>
+      <button type="button" class="btn btn-primary" data-publish-anyway>Publish anyway</button>
+    </div>
+  </section>` : `
   <section id="lg-publish-confirm" class="card" style="border-color:var(--c-warning)" aria-labelledby="lg-publish-confirm-title" hidden>
     <h3 id="lg-publish-confirm-title">Before publishing this live funnel</h3>
     <ul data-publish-changes></ul>
@@ -955,11 +964,14 @@ function publishControls(status: string, activation: ActivationBody | null, orig
       <button type="button" class="btn btn-primary" data-publish-anyway>Publish anyway</button>
       <button type="button" class="btn btn-outline" data-publish-cancel>Cancel</button>
     </div>
-  </section>
+  </section>`;
+  return `${question}
   <section class="card"><h3>Status</h3>
     <div class="form-group"><span class="form-label">Check</span>
       <div id="lg-publish-check"><output>${check}</output>
-        <button type="button" class="btn btn-sm btn-outline" data-publish-fix-tab="activation" data-publish-fix-sel="#lg-preflight-panel">Open check ›</button>
+        ${builder ? `<button type="button" data-check-toggle aria-expanded="false" aria-controls="lg-preflight-panel">Open check ›</button>
+        <div id="lg-preflight-panel" class="studio-check" data-check-list data-preflight-state="${preflightStateAttr(preflight)}" hidden></div>`
+      : `<button type="button" class="btn btn-sm btn-outline" data-publish-fix-tab="activation" data-publish-fix-sel="#lg-preflight-panel">Open check ›</button>`}
       </div>
     </div>
     <div class="form-group"><span class="form-label">Funnel status</span>
@@ -1123,10 +1135,10 @@ function quoteEditorHtml(
   ) : "")}
   ${renderThemesTabPanel(selectedIsControl, sites, inspectorV2)}
   ${renderAbPanel(structure, selected, inspectorV2)}
-  ${renderActivationPanel(activation, hasPublishControls ? publishControls(q.status, activation, originalOverrides) : "")}${renderSiteBranding(activation)}
+  ${renderActivationPanel(activation, hasPublishControls ? publishControls(q.status, activation, originalOverrides, inspectorV2) : "", inspectorV2)}${inspectorV2 ? "" : renderSiteBranding(activation)}
   ${renderAnalyticsPanel()}${dynamicTabs.panels}
   ${renderMediaPickerModal(aiImageAvailable)}
-  <script type="application/json" id="lg-quote-data">${quoteDataBlob(structure, selected, funnelPublicId, frame, theme, templates, sites, activation)}</script>
+  <script type="application/json" id="lg-quote-data">${quoteDataBlob(structure, selected, funnelPublicId, frame, theme, templates, sites, activation, inspectorV2)}</script>
 </div>`;
 
   const page = {

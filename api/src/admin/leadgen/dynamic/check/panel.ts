@@ -13,11 +13,14 @@ export function renderCheckPanel(ctx: InspectorContext): string {
 export const CHECKS_LOST = "Checks not loaded. Press Check again.";
 
 /** The one list behind the number on Checks (studio/outline.ts) and the menu below. blocks and hints are this screen's own; found is
- *  the publish check's answer for every funnel that holds it. Each row gets said (its words here), here, level, old and offer. */
-export const checkListScript = String.raw`function checkList(blocks, hints, found, section, checkouts) {
+ *  the publish check's answer for every funnel that holds it. Each row gets said (its words here), here, level, old and offer.
+ *  words(row, text), when given, says a row in the words of another list (quotes-tabs/check-list.ts); a check that failed is a row there. */
+export const checkListScript = String.raw`function checkList(blocks, hints, found, section, checkouts, words) {
     var OLD = 'Old finding on a live funnel: ', seen = Object.create(null), failed = false;
     function bare(row) { var text = String(row.message); return text.indexOf(OLD) === 0 ? text.slice(OLD.length) : text; }
     function said(row) {
+      var own = words && words(row, bare(row));
+      if (own) return own;
       if (row.field === 'section_name') return 'Section name missing. Enter a name.';
       if (row.rule === 'email_identity_before_checkout') return "Buyers can't pay. Add an email question before the checkout.";
       if (/^live_change\.version\./.test(row.key || '')) return 'No visitors yet. Check its screens before it goes live.';
@@ -43,7 +46,7 @@ export const checkListScript = String.raw`function checkList(blocks, hints, foun
     var list = [];
     rows.forEach(function (pair) {
       var row = pair[0];
-      if (row.rule === 'check_failed' || row.rule === 'destinations_unavailable') { failed = true; return; }
+      if (!words && (row.rule === 'check_failed' || row.rule === 'destinations_unavailable')) { failed = true; return; }
       var line = Object.assign({}, row, { here: pair[1], said: said(row), old: bare(row) !== String(row.message), offer: offer(row),
         level: row.level === 'ok' ? 'ok' : row.level === 'block' || row.level === 'error' ? 'block' : 'warning' });
       // This screen's own Fix › opens the part right here, whichever funnel its link names.
