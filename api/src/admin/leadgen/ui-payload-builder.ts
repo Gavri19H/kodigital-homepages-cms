@@ -4980,7 +4980,7 @@ ${builder ? `    var reading = onTop && readingUnsaved() ? buildParseConfig() : 
         activeVersion = res.body.version;
         renameLog = []; // the server moved the mapping rows with this version
         savedSchemaJson = JSON.stringify(buildSchemaJson());
-${builder ? "        if (reading) { savedReading = JSON.stringify(reading.config); }\n" : ""}        if (metaEl) { metaEl.textContent = 'Active schema: v' + res.body.version + ' (' + (res.body.source || 'manual') + ')'; }
+${builder ? "        if (reading) { rememberReading(reading.config, reading.shown); savedReading = JSON.stringify(reading.config); }\n" : ""}        if (metaEl) { metaEl.textContent = 'Active schema: v' + res.body.version + ' (' + (res.body.source || 'manual') + ')'; }
         renderServerOutcome(res.body);
         sampleFieldsCache = null; // regenerate the Test form off the new version
         if (window.showToast) { window.showToast('Payload schema v' + res.body.version + ' saved', 'success'); }
@@ -5791,15 +5791,54 @@ ${builder ? `        // With an explicit list the parser evaluates each field on
   }
   // { carriers_path?, fields } — a comma-separated row becomes the §11.7
   // first-wins fallback array; a single path stays a string.
-  function buildParseConfig() {
-    var fields = {};
+${builder ? `  // What a person didn't touch stays as it is stored: storedReading is the
+  // reading of the last good answer, with the boxes as they stood at its press.
+  var storedReading = null;
+  function plainObject(v) { return Object.prototype.toString.call(v) === '[object Object]' ? v : {}; }
+  function shownReading() {
+    var rows = {};
+    var rowEls = parseRowsBox ? parseRowsBox.querySelectorAll('.lg-parse-row') : [];
+    var where = document.getElementById('lg-parse-carriers-path');
+    var i, input;
+    for (i = 0; i < rowEls.length; i++) {
+      input = rowEls[i].querySelector('[data-parse-input]');
+      rows[rowEls[i].getAttribute('data-parse-field')] = input ? input.value : '';
+    }
+    return { rows: rows, where: where ? where.value : '' };
+  }
+  function rememberReading(config, shown) {
+    config = plainObject(config);
+    storedReading = { config: config, fields: plainObject(config.fields), shown: shown };
+  }
+  // A fixed price: the visitor's parser takes the first plain text, so that
+  // text keeps its commas. Asking the partner: every comma parts two paths.
+  function splitPaths(text) {
+    var parts = text.split(',');
+    var mode = document.querySelector('input[name="auction_mode"]:checked');
+    var i, piece;
+    if (!mode || mode.value === 'request_dynamic_bid') { return parts; }
+    for (i = 0; i < parts.length; i++) {
+      piece = trimStr(parts[i]);
+      if (piece !== '' && !/^\\{response:[^{}]+\\}$/.test(piece)) {
+        return parts.slice(0, i).concat(parts.slice(i).join(','));
+      }
+    }
+    return parts;
+  }
+` : ""}  function buildParseConfig() {
+    var fields = ${builder ? "storedReading ? JSON.parse(JSON.stringify(storedReading.fields)) : " : ""}{};
     var mapped = 0;
     var rowEls = parseRowsBox ? parseRowsBox.querySelectorAll('.lg-parse-row') : [];
     var i, j, key, input, parts, list, piece;
     for (i = 0; i < rowEls.length; i++) {
       key = rowEls[i].getAttribute('data-parse-field');
       input = rowEls[i].querySelector('[data-parse-input]');
-      parts = String(input ? input.value : '').split(',');
+${builder ? `      if (input && storedReading && input.value === storedReading.shown.rows[key]) {
+        if (/[^\\s,]/.test(input.value)) { mapped++; }
+        continue;
+      }
+      delete fields[key];
+` : ""}      parts = ${builder ? "splitPaths(String(input ? input.value : ''))" : "String(input ? input.value : '').split(',')"};
       list = [];
       for (j = 0; j < parts.length; j++) {
         piece = trimStr(parts[j]);
@@ -5810,10 +5849,18 @@ ${builder ? `        // With an explicit list the parser evaluates each field on
     }
     var cpEl = document.getElementById('lg-parse-carriers-path');
     var carriersPath = cpEl ? trimStr(cpEl.value) : '';
-    var config = { fields: fields };
+${builder ? `    var shown = shownReading();
+    var config = storedReading ? JSON.parse(JSON.stringify(storedReading.config)) : {};
+    config.fields = fields;
+    if (!storedReading || shown.where !== storedReading.shown.where) {
+      delete config.carriers_path;
+      if (carriersPath !== '') { config.carriers_path = carriersPath; }
+    }
+    return { config: config, mapped: mapped, shown: shown };
+` : `    var config = { fields: fields };
     if (carriersPath !== '') { config.carriers_path = carriersPath; }
     return { config: config, mapped: mapped };
-  }
+`}  }
   var parseSave = document.getElementById('lg-parse-save');
   if (parseSave) {
     parseSave.addEventListener('click', function () {
@@ -5841,7 +5888,7 @@ ${builder ? "      clearElsewhere();\n" : ""}      ${builder ? "postVersion('/pa
         parseSave.classList.remove('lg-saving');
         if (res.ok && res.body && res.body.version) {
           activeVersion = res.body.version;
-${builder ? "          savedReading = JSON.stringify(built.config);\n" : ""}          if (metaEl) { metaEl.textContent = 'Active schema: v' + res.body.version + ' (' + (res.body.source || 'manual') + ')'; }
+${builder ? "          rememberReading(built.config, built.shown);\n          savedReading = JSON.stringify(built.config);\n" : ""}          if (metaEl) { metaEl.textContent = 'Active schema: v' + res.body.version + ' (' + (res.body.source || 'manual') + ')'; }
           renderParserSaveErrors([]);
           renderServerOutcome(res.body);
           if (window.showToast) { window.showToast('Response parser saved with schema v' + res.body.version + ' (now active)', 'success'); }
@@ -5876,7 +5923,7 @@ ${builder ? "          savedReading = JSON.stringify(built.config);\n" : ""}    
     }
     renderAll();
     savedSchemaJson = JSON.stringify(buildSchemaJson());
-${builder ? "    savedReading = JSON.stringify(buildParseConfig().config);\n" : ""}  }
+${builder ? "    rememberReading(bootstrap.active_schema && bootstrap.active_schema.carrier_parse, shownReading());\n    savedReading = JSON.stringify(buildParseConfig().config);\n" : ""}  }
   if (testForm) { loadTestForm(); }
   void testBootstrap;
   void testFields;
