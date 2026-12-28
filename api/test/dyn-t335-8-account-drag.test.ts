@@ -59,3 +59,39 @@ it("T335.8 a size in one box's own panel takes the drag from all", () => tell("T
     expect(every.length).toBe(5);
   } finally { await p.context().close(); }
 }), 190_000);
+
+// T335.1 repair 2. On Auto every box is as high on the canvas as at the visitor's; the row says what the password box has now.
+for (const width of [390, 1280] as Width[]) it(`T335.8 Auto as high as the visitor ${width}`, () => tell(`T335.8 auto ${width}`, async red => {
+  const { w, one } = await part("part-create-account"), p = await open(w, one);
+  try {
+    for (const when of ["untouched", "Auto picked"]) {
+      if (when === "Auto picked") { await toStyle(p, one); await choose(p, "h", "Large"); await save(p); await toStyle(p, one); await choose(p, "h", "Auto"); await save(p); }
+      await look(p, one, width); const canvas = await boxes(p, true);
+      let there: number[] = []; await seen(w, one, width, async t => { there = await boxes(t, false); });
+      note(`${width} ${when} canvas ${N(canvas)} visitor ${N(there)}`);
+      if (canvas.length !== 5 || there.length !== 5 || canvas.some((h, i) => !near(h, there[i]!))) red.push(`${when}: canvas ${N(canvas)}, visitor ${N(there)}`);
+    }
+  } finally { await p.context().close(); }
+}), 190_000);
+
+it("T335.8 the row says what the password box has now", () => tell("T335.8 row", async red => {
+  const { w, one } = await part("part-create-account"), p = await open(w, one), width = 1280 as Width;
+  const password = ((await stored(w, one)).content_json as any).components.find((c: any) => c.props?.dyn?.hidden_typing).question_id as string;
+  const says = async (when: string, word: string) => {
+    await toStyle(p, one); const r = await readRow(p, "h"); note(`row ${when}: ${r.picked}`);
+    if (r.picked !== word) red.push(`${when} the row says ${r.picked}, not ${word}`);
+  };
+  try {
+    await pullBy(p, one, width, 40);
+    await style(p, password); await choose(p, "h", "Large"); await look(p, one, width);
+    const drawn = await boxes(p, true); note("password Large " + N(drawn));
+    if (!near(drawn[3]!, 60)) red.push("the password box draws " + N(drawn));
+    await says("before Save", "Large"); await save(p); await says("after Save", "Large");
+    await style(p, password); await choose(p, "h", "Auto"); await look(p, one, width);
+    await says("Auto before Save", "Auto"); await save(p); await says("Auto after Save", "Auto");
+    await style(p, password); await choose(p, "h", "Medium"); await look(p, one, width); await says("Medium before Save", "Medium");
+    await choose(p, "h", "Auto"); await look(p, one, width); note("the row's Auto over it " + N(await boxes(p, true)));
+    await pullBy(p, one, width, 40); await says("dragged", "Custom");
+    await style(p, password); await choose(p, "h", "Auto"); await look(p, one, width); note("the password's own Auto over the drag " + N(await boxes(p, true)));
+  } finally { await p.context().close(); }
+}), 190_000);

@@ -180,7 +180,10 @@ export function installForm(inspector: Inspector, resolve: typeof registrationPa
       if (field === "height") {
         // Height of the form's fields: design_overrides.size.height on each input question (the field size
         // language the page already draws). Custom = drag the bottom edge of a field on the canvas.
-        const current = heightOf(parts.password);
+        // A size picked in the password's own panel stands in its look until Save; the older field, where set, is what is drawn.
+        const least = (parts.password as any).look?.input?.["size.min_height"];
+        const steps: Record<string, string> = { 44: "small", 52: "medium", 60: "large" };
+        const current = heightOf(parts.password) ?? (typeof least === "number" && least > 0 ? steps[least] ?? { custom_px: least } : undefined);
         const choices: [string, unknown][] = [["Auto", undefined], ["Small", "small"], ["Medium", "medium"], ["Large", "large"],
           ["Custom (drag the edge)", "custom"]];
         const output = document.createElement("output");
@@ -373,6 +376,9 @@ export function installCanvas(api: Inspector, resolve: typeof registrationParts,
     const parts = settings && resolve(draft.content.components);
     if (settings && parts) {
       const restore = draw(region, parts, settings, css, true);
+      // The canvas carries the page's own sheet inside the region, after the head: the form's sheet follows it, as at the visitor's.
+      const form = region.ownerDocument.getElementById("lg-account-form-style");
+      if (form) region.ownerDocument.body.appendChild(form);
       const rules = widthCss?.("#lg-studio-canvas-render", settings, parts);
       const style = rules ? region.ownerDocument.createElement("style") : undefined;
       if (style && rules) { style.textContent = rules; region.ownerDocument.head.appendChild(style); }
