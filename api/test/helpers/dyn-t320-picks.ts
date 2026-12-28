@@ -2,7 +2,7 @@
 import { appendFileSync, readdirSync, readFileSync } from "node:fs";
 import { CATALOGUE } from "../../src/admin/leadgen/inspector/catalogue.generated";
 import { frames, js, openEditor, panel, phone, picsDir, quiet, reload, style, visit, N, type Ed, type One, type Tab, type World } from "./dyn-t308-page";
-import { saveSection } from "./dyn-look-section-save";
+import { saveSection, waitForSectionSaved } from "./dyn-look-section-save";
 import { stored } from "./t41-stage";
 
 export type Pair = { id: string; entry: string; kind: string; target: string; path: string; look: string[]; preset: boolean; options: Record<string, string[]> };
@@ -39,18 +39,19 @@ const FIND = `const root=document.querySelector("${panel}"),see=e=>!!e&&e.checkV
   txt=e=>(e.innerText||e.textContent||"").replace(/\\s+/g," ").trim(),
   field=e=>[...e.querySelectorAll("button:not([data-look-reset]):not([data-look-desktop]),select,input")].some(see),
   find=c=>{for(const d of root.querySelectorAll("details"))d.open=true;
-    const css=['[data-insp-control="'+c.id+'"]','[data-look-preset="'+c.id+'"]',...c.look.slice(0,1).map(k=>'[data-look-key="'+k+'"]')];
+    const css=['[data-insp-control="'+c.id+'"]',...(/\\/answer-height$/.test(c.id)?['[data-insp-control="'+c.id.replace(/answer-height$/,"more-style/height")+'"]']:[]),'[data-look-preset="'+c.id+'"]',...c.look.slice(0,1).map(k=>'[data-look-key="'+k+'"]')];
     for(const s of css)for(const e of root.querySelectorAll(s))if(see(e)&&field(e))return e},
   chips=r=>[...r.querySelectorAll("button")].filter(e=>see(e)&&(e.hasAttribute("aria-pressed")||e.hasAttribute("aria-checked"))&&!e.hasAttribute("data-look-desktop")),
   list=r=>[...r.querySelectorAll("select")][0],hexOf=r=>[...r.querySelectorAll("input")].filter(e=>e.type==="text")[0],
+  named=(s,h)=>h&&see(h)&&/^#[0-9a-f]{6,8}$/i.test(h.value)&&(s.getBoundingClientRect().width<24||getComputedStyle(s).color==="rgba(0, 0, 0, 0)")?h.value.toUpperCase():s.selectedOptions[0]?.text.trim()??"",
   isOn=e=>e.getAttribute("aria-pressed")==="true"||e.getAttribute("aria-checked")==="true";`;
 type Key = Pick<Pair, "id" | "look">;
 const key = (c: Key) => N({ id: c.id, look: c.look });
 export interface Seen { picked: string; names: string[]; hex: string; reset: boolean; label: string }
 export const read = (p: Ed, c: Key) => js<Seen | null>(p, `(()=>{${FIND}const r=find(${key(c)});if(!r)return null;const b=chips(r),s=list(r),h=hexOf(r);
   const reset=[...r.querySelectorAll("[data-look-reset]")].some(see),label=txt(r).slice(0,40);
-  const list1=s&&!b.some(isOn)&&(!b.length||see(s));if(list1&&b.length>1)return {picked:s.selectedOptions[0]?.text.trim()??"",names:b.map(txt),hex:h?.value??"",reset,label};
-  return list1?{picked:s.selectedOptions[0]?.text.trim()??"",names:[...s.options].map(o=>o.text.trim()),hex:h?.value??"",reset,label}
+  const list1=s&&!b.some(isOn)&&(!b.length||see(s));if(list1&&b.length>1)return {picked:named(s,h),names:b.map(txt),hex:h?.value??"",reset,label};
+  return list1?{picked:named(s,h),names:[...s.options].map(o=>o.text.trim()),hex:h?.value??"",reset,label}
     :{picked:b.filter(isOn).map(txt).join("+"),names:b.map(txt),hex:h?.value??"",reset,label}})()`);
 /** A pop-up is opened by its own line of the outline, every other part by its question. */
 async function toStyle(p: Ed, one: One) { await style(p, /popup|exit-offer/.test(one.entry) && await p.locator(`[data-outline-view="${one.entry}"]`).count() ? one.entry : one.q); }
@@ -112,7 +113,8 @@ export async function step(p: Ed, which: "undo" | "redo") {
 
 /* ---------- what is drawn ---------- */
 export type Drawn = Record<string, string[]>;
-const look = (q: string, doc: string) => `(()=>{const d=${doc},w=d.defaultView,root=[...d.querySelectorAll('[data-question-id="${q}"],[data-lg-dyn-id="${q}"]')].find(e=>e.getBoundingClientRect().width);
+const isPopup = (one: One) => /popup|exit-offer/.test(one.entry);
+const look = (q: string, doc: string, up = false) => `(()=>{const d=${doc},w=d.defaultView,at=[...d.querySelectorAll('[data-question-id="${q}"],[data-lg-dyn-id="${q}"]')].find(e=>e.getBoundingClientRect().width),root=${up?'at?.closest("[data-lg-dyn-panel],[data-lg-section],section")??at':"at"};
   if(!root)return null;const o={wide:new Set([Math.round(root.getBoundingClientRect().width)+"px"])},add=(k,v)=>{if(v&&v!=="none"&&v!=="normal"&&v!=="auto")(o[k]??=new Set()).add(v)},px=v=>Math.round(parseFloat(v)*2)/2+"px";
   for(const e of [root,...root.querySelectorAll("*")]){if(e.closest("[data-canvas-name],[data-container-chip],[data-selection-chrome],[data-m04-height-handle],[data-lg-studio],[data-studio-handle]"))continue;const r=e.getBoundingClientRect();if(!r.width)continue;const c=w.getComputedStyle(e),t=[...e.childNodes].some(n=>n.nodeType===3&&n.data.trim());
     if(t||e.matches("input,select,textarea")){add("font",px(c.fontSize));add("weight",c.fontWeight);add("align",c.textAlign.replace("start","left"));add("ink",c.color)}
@@ -122,6 +124,7 @@ const look = (q: string, doc: string) => `(()=>{const d=${doc},w=d.defaultView,r
     if(/flex|grid/.test(c.display)){add("gap",c.rowGap);add("gap",c.columnGap)}
     add("pad",c.paddingTop);add("pad",c.paddingLeft);
     if(e.ownerSVGElement||e.tagName==="svg"){add("ink",c.fill.replace(/url\\(.*?\\)/,"url"));add("ink",c.stroke.replace(/url\\(.*?\\)/,"url"));add("line",c.strokeWidth);add("svg",px(r.height))}
+    else if(e.matches(".lg-range-track"))add("rail",r.height.toFixed(1)+"px");
     else if(!e.children.length&&!t)add("bare",px(r.height))}
   return Object.fromEntries(Object.entries(o).map(([k,v])=>[k,[...v].sort()]))})()`;
 async function still(p: Tab, script: string): Promise<Drawn> {
@@ -131,11 +134,11 @@ async function still(p: Tab, script: string): Promise<Drawn> {
 export async function onCanvas(p: Ed, one: One, width: number): Promise<Drawn> {
   await p.locator("[data-canvas-switch]").filter({ hasText: width === 390 ? "Phone" : "Desktop" }).first().evaluate((e: any) => { if (e.getAttribute("aria-pressed") !== "true") e.click(); });
   await quiet(p); await p.waitForFunction(`document.querySelector("${phone}")?.contentDocument?.defaultView.innerWidth===${width}`, undefined, { timeout: 5000 });
-  return still(p, look(one.q, `document.querySelector("${phone}").contentDocument`));
+  return still(p, look(one.q, `document.querySelector("${phone}").contentDocument`, isPopup(one)));
 }
 export async function onPage(w: World, one: One, width: number, shot?: string): Promise<Drawn> {
   const p = await (w.s as any).open(width, width === 390 ? 844 : 900) as Tab;
-  try { await visit(p, one, width); const d = await still(p, look(one.q, "document")); if (shot) await p.screenshot({ path: shot }); return d; } finally { await p.context().close(); }
+  try { await visit(p, one, width); const d = await still(p, look(one.q, "document", isPopup(one))); if (shot) await p.screenshot({ path: shot }); return d; } finally { await p.context().close(); }
 }
 export const RGB = (hex: string) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)).join(", ");
 export const has = (d: Drawn, hex: string) => N(d).includes(RGB(hex));
@@ -148,7 +151,19 @@ export function apart(a: Drawn, b: Drawn, only?: RegExp): string {
 /* ---------- what is stored ---------- */
 export type Obj = Record<string, any>;
 const own = (c: Obj, q: string): Obj | undefined => { for (const x of c.components ?? c.children ?? []) { if (x.question_id === q) return x; const y = own(x, q); if (y) return y; } };
-export const part = (w: World, one: One): Obj => own(stored(w.s, one.id), one.q)!;
+/** A pop-up's panel is kept in the funnel's rules, not in its section: the rule stands beside the part as "rules.$row". */
+export const part = (w: World, one: One): Obj => {
+  const x = own(stored(w.s, one.id), one.q)!; if (!isPopup(one)) return x;
+  const all = w.s.db.prepare("SELECT json FROM leadgen_dyn_quote_settings").all() as Obj[], rule = all.flatMap(r => JSON.parse(String(r.json)).rules ?? []).find((r: Obj) => r.popup === one.id);
+  return rule ? { ...x, rules: { $row: rule } } : x;
+};
+/** The panel's rule goes out by PUT, the section by PATCH: either is the Save's answer. */
+async function saveRule(p: Ed): Promise<void> {
+  const sent = p.waitForResponse(r => r.request().method() === "PATCH" || r.request().method() === "PUT" && /l7\/settings/.test(r.url())), done = waitForSectionSaved(p); sent.catch(() => {}); done.catch(() => {});
+  await p.locator("#lg-section-save").click(); const all = p.locator("[data-insp-save-all]");
+  if (await Promise.race([sent.then(() => false), all.waitFor().then(() => true, () => false)])) await all.click();
+  const r = await sent; if (!r.ok()) throw new Error("Save answered " + r.status()); await done;
+}
 export const leaves = (x: any, at = ""): string[] => x === null || typeof x !== "object" ? [`${at}=${N(x)}`] : Object.entries(x).flatMap(([k, v]) => leaves(v, at ? at + "." + k : k));
 export const delta = (a: any, b: any) => { const x = leaves(a), y = leaves(b); return { gone: x.filter(v => !y.includes(v)), come: y.filter(v => !x.includes(v)) }; };
 export const drop = (x: Obj, path: string) => { const ks = path.split("."), k = ks.pop()!; const at = ks.reduce<any>((o, n) => o?.[n], x); if (at && typeof at === "object") delete at[k]; };
@@ -161,9 +176,9 @@ export async function begin(w: World, one: One, change: (part: Obj, all: Obj) =>
 const turns = new Map<string, Promise<unknown>>();
 export function turn<T>(name: string, work: () => Promise<T>): Promise<T> { const mine = (turns.get(name) ?? Promise.resolve()).then(work, work); turns.set(name, mine.catch(() => {})); return mine; }
 /** False when Save stays off: the editor holds nothing that is not stored. */
-export async function saved(p: Ed): Promise<boolean> {
+export async function saved(p: Ed, one?: One): Promise<boolean> {
   for (let i = 0; i < 8 && await p.locator("#lg-section-save").isDisabled(); i++) { if (i === 7) return false; await p.waitForTimeout(150); }
-  p.setDefaultTimeout(30_000); try { await turn("save", () => saveSection(p)); } finally { p.setDefaultTimeout(10_500); }
+  p.setDefaultTimeout(30_000); try { await turn("save", () => one && isPopup(one) ? saveRule(p) : saveSection(p)); } finally { p.setDefaultTimeout(10_500); }
   await p.waitForTimeout(300); await quiet(p); return true;
 }
 export async function again(p: Ed) { await reload(p); await frames(p); }

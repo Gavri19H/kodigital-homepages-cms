@@ -9,9 +9,22 @@ const OWN = "#C2185B", OTHER = "Error";
 const medium = pairs("medium"), theme = pairs("theme");
 /** Nothing stored for this setting, nor an exact number that would stand in for it. */
 const bare = (c: Pair) => (x: Obj) => { drop(x, c.path); drop(x, c.path + "_px"); for (const k of ["title_appearance", "field_appearance", "input_look"]) if (c.path.includes(k)) drop(x, "props.dyn." + k); if (x.design_overrides) { delete x.design_overrides.border_color; if (/size|height/.test(c.path)) delete x.design_overrides.size; } delete x.look; };
+/** What a part must hold before this one setting is seen at all: linked words, a tagged point, pills, a price crossed out. */
+const SHOWN: Record<string, (x: Obj) => void> = {
+  "part-tick-box/style/linked-words-colour": x => { x.props.yesLabel = "I agree to the Terms"; x.props.dyn.linked_words = { links: [{ words: "Terms", url: "https://one.test/terms" }] }; },
+  "part-line-chart/style/point-tag-colour": x => { x.props.line.point_labels = "bubble"; },
+  "part-cycle/style/pill-fill": x => { x.props.cycle.words_sit = "pills"; for (const n of x.props.cycle.nodes.slice(1)) n.lit = { never: true }; },
+  "part-checkout/style/discount-and-save-colour": x => { x.props.show.summary = true; x.props.show_save_line = true; },
+};
+const ready = (c: Pair) => (x: Obj) => { bare(c)(x); SHOWN[c.id]?.(x); };
+/** The sample offer has no price below its regular one, so nothing is saved: the plans cost less at first. */
+async function lowerPrice(w: World, one: One) {
+  const at = "/dyn/l8/offers/" + part(w, one).props.source.offer, got = await w.s.send("GET", at) as Obj, doc = got.offer ?? got;
+  await w.s.send("PUT", at, { ...doc, products: doc.products.map((x: Obj) => x.addon ? x : { ...x, first_cents: 500 }) });
+}
 
 /** Canvas and visitor's page side by side: what the start already had apart is told, what a press set apart is red. */
-const beside = (at: string, c: Drawn, v: Drawn, start: string, red: Say, log: Say) => { const d = apart(c, v, /^(?!wide)/); if (d && d !== start) red(at, "canvas and visitor's page differ: " + d); else if (d) log(at, "canvas and visitor's page differ as at the start: " + d); };
+const beside = (at: string, c: Drawn, v: Drawn, start: string, red: Say, log: Say, only = /^(?!wide)/) => { const d = apart(c, v, only); if (d && d !== start) red(at, "canvas and visitor's page differ: " + d); else if (d) log(at, "canvas and visitor's page differ as at the start: " + d); };
 type Say = (rule: string, what: string) => void;
 async function pickedMedium(w: World, one: One, c: Pair, width: number, p: Ed, red: Say, log: Say) {
   const s0 = part(w, one), [v0, seen] = await Promise.all([onPage(w, one, width), row(p, one, c)]), c0 = await onCanvas(p, one, width);
@@ -51,31 +64,33 @@ async function pickedMedium(w: World, one: One, c: Pair, width: number, p: Ed, r
 async function pickedTheme(w: World, one: One, c: Pair, width: number, p: Ed, red: Say, log: Say) {
   const s0 = part(w, one), [v0, seen] = await Promise.all([onPage(w, one, width), row(p, one, c)]), c0 = await onCanvas(p, one, width);
   log("start", `panel ‘${seen.picked}’ ${seen.hex} of ${N(seen.names.slice(0, 3))} | stored ${N(places(s0, c))}`);
+  // A pop-up on the page has its close button, which the canvas leaves out: only its colours and words are laid side by side.
+  const only = c.entry === "part-exit-offer" ? /^(ink|ground|font)$/ : undefined, other = seen.names.includes(OTHER) ? OTHER : seen.names.find(n => !/^(Theme|#)/.test(n))!;
   await row(p, one, c); await press(p, c, OWN); const c1 = await onCanvas(p, one, width);
   if (!has(c1, OWN)) red("own colour before Save", `the canvas does not draw ${OWN}: ` + apart(c0, c1));
-  await saved(p); const [v1] = await Promise.all([onPage(w, one, width), again(p)]), mine = await row(p, one, c), s1 = part(w, one);
+  await saved(p, one); const [v1] = await Promise.all([onPage(w, one, width), again(p)]), mine = await row(p, one, c), s1 = part(w, one);
   log("own colour", `panel ‘${mine.picked}’ ${mine.hex} | stored ${N(delta(s0, s1).come)}`);
-  if (notPicked(mine, OWN)) red("own colour after a reload", notPicked(mine, OWN)); if (!has(v1, OWN)) red("own colour after a reload", `the visitor's page does not draw ${OWN}`);
+  if (notPicked(mine, OWN)) red("own colour after a reload", notPicked(mine, OWN)); if (!has(v1, OWN)) await shots(w, p, one, width, `${c.entry}-own-${width}`); if (!has(v1, OWN)) red("own colour after a reload", `the visitor's page does not draw ${OWN}`);
   await press(p, c, "Theme"); const now = (await read(p, c))!, c2 = await onCanvas(p, one, width);
   if (notPicked(now, "Theme")) red("Theme before Save", notPicked(now, "Theme")); if (has(c2, OWN)) red("Theme before Save", `the canvas still draws ${OWN}`);
-  await saved(p); const after = await row(p, one, c); if (notPicked(after, "Theme")) red("Theme after Save", notPicked(after, "Theme"));
+  await saved(p, one); const after = await row(p, one, c); if (notPicked(after, "Theme")) red("Theme after Save", notPicked(after, "Theme"));
   const [v2] = await Promise.all([onPage(w, one, width), again(p)]), re = await row(p, one, c), s2 = part(w, one), c3 = await onCanvas(p, one, width);
   log("Theme", `panel ‘${re.picked}’ ${re.hex} | stored beyond the start ${N(delta(s0, s2))}`);
   if (notPicked(re, "Theme")) red("Theme after a reload", notPicked(re, "Theme")); if (twoValues(s2, c, [OWN])) red("Theme after a reload", twoValues(s2, c, [OWN]));
-  beside("Theme after a reload", c3, v2, apart(c0, v0, /^(?!wide)/), red, log);
+  beside("Theme after a reload", c3, v2, apart(c0, v0, only ?? /^(?!wide)/), red, log, only);
   for (const [where, d, from] of [["canvas", c3, c0], ["visitor's page", v2, v0]] as const) if (has(d, OWN)) red("Theme after a reload", `the ${where} still draws ${OWN}`); else if (apart(from, d, /^(ink|ground|edge)$/)) log("Theme", `the ${where} against the start: ${apart(from, d, /^(ink|ground|edge)$/)}`);
   await press(p, c, OWN); const way = (await read(p, c))!.reset; if (way) await press(p, c, "Reset"); else log("Reset", "no Reset at this row: an own colour, then another choice");
-  await press(p, c, OTHER); await saved(p); await again(p); const o = await row(p, one, c), s3 = part(w, one);
+  await press(p, c, other); await saved(p, one); await again(p); const o = await row(p, one, c), s3 = part(w, one);
   log("Reset, then a choice", `panel ‘${o.picked}’ | stored ${N(delta(s0, s3).come)}`);
-  if (notPicked(o, OTHER)) red("Reset, then a choice", notPicked(o, OTHER)); if (twoValues(s3, c, [OWN])) red("Reset, then a choice", twoValues(s3, c, [OWN]));
+  if (notPicked(o, other)) red("Reset, then a choice", notPicked(o, other)); if (twoValues(s3, c, [OWN])) red("Reset, then a choice", twoValues(s3, c, [OWN]));
 }
 
 type Work = (w: World, one: One, width: number, p: Ed, red: Say, log: Say) => Promise<void>;
 /** "start" changes what is stored before the editor opens. */
-type Item = { title: string; entry: string; work: Work; start?: (x: Obj) => void };
+type Item = { title: string; entry: string; work: Work; start?: (x: Obj) => void; first?: (w: World, one: One) => Promise<void> };
 function table(name: string, width: number, items: Item[]) {
   describe(`${name} ${width}`, () => {
-    let w: World; beforeAll(async () => { w = await world([...new Set(items.map(x => x.entry))]); for (const x of items) if (x.start && w.parts.get(x.entry)) await begin(w, w.parts.get(x.entry)!, x.start); }, 90_000); afterAll(async () => { await w?.close(); }, 15_000);
+    let w: World; beforeAll(async () => { w = await world([...new Set(items.map(x => x.entry))]); for (const x of items) if (x.start && w.parts.get(x.entry)) await begin(w, w.parts.get(x.entry)!, x.start); for (const x of items) if (x.first && w.parts.get(x.entry)) await x.first(w, w.parts.get(x.entry)!); }, 90_000); afterAll(async () => { await w?.close(); }, 15_000);
     for (const x of items) it.concurrent(`${x.title} ${width}`, () => turn(`${name} ${width} ${x.entry}`, async () => {
       const t0 = Date.now(), shots: Promise<unknown>[] = []; let p: Ed | undefined;
       const reds: string[] = [], log: Say = (at, what) => note("ROWS.txt", `${x.title} | ${width} | ${Math.round((Date.now() - t0) / 1000)}s | ${at} | ${what}`);
@@ -92,7 +107,7 @@ function table(name: string, width: number, items: Item[]) {
 }
 for (const width of [390, 1280]) {
   for (const [half, some] of [["a", medium.filter((_, i) => i % 2 === 0)], ["b", medium.filter((_, i) => i % 2 === 1)]] as const) table("T320.1-3" + half, width, some.map(c => ({ title: `T320.1-3 ${c.entry} ${c.kind} ${c.target}`, entry: c.entry, start: bare(c), work: (w, one, at, p, red, log) => pickedMedium(w, one, c, at, p, red, log) })));
-  table("T320.1-4", width, theme.map(c => ({ title: `T320.1-4 ${c.entry} ${c.id.split("/").pop()} ${c.kind}`, entry: c.entry, start: bare(c), work: (w, one, at, p, red, log) => pickedTheme(w, one, c, at, p, red, log) })));
+  table("T320.1-4", width, theme.map(c => ({ title: `T320.1-4 ${c.entry} ${c.id.split("/").pop()} ${c.kind}`, entry: c.entry, start: ready(c), first: c.entry === "part-checkout" ? lowerPrice : undefined, work: (w, one, at, p, red, log) => pickedTheme(w, one, c, at, p, red, log) })));
 }
 
 /* ---------- T320.1-11: the eight findings of review 22 ---------- */
@@ -164,6 +179,7 @@ describe("readings", () => it("T320.1 readings notice a planted fault, and the s
   const seen = { picked: "Large", names: ["Small", "Medium", "Large"], hex: "", reset: false, label: "" }, c = { ...medium[0]!, path: "props.size", look: ["text.size"] };
   const faults: [string, string, string][] = [
     ["T320.1 line 2", "a choice not picked after the reload", notPicked(seen, "Medium")],
+    ["T320.1 line 2", "‘Theme’ named beside an own colour", notPicked({ ...seen, picked: "Theme", hex: OWN }, OWN)],
     ["T320.1 line 2", "an own colour still there after Theme", notPicked({ ...seen, picked: "Theme", hex: OWN }, "Theme")],
     ["T320.1 line 3", "one setting stored in two places", twoValues({ props: { size: "medium" }, look: { base: { "text.size": 24 } } }, c)],
     ["T320.1 line 3", "the earlier colour left in the store", twoValues({ props: { ink: OWN } }, c, [OWN])],
