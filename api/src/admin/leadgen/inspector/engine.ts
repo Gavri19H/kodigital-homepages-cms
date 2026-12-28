@@ -40,7 +40,7 @@ import { inspectorWidgets, publishFieldsScript } from "./widgets";
 import { lookHeldControls } from "../look-panel/model";
 import { MAP_ROWS, type MapRow } from "../../../public/leadgen/look/map/index";
 import { clearedByNull } from "../../../public/leadgen/look/write-through";
-import { exclusivePartners, rowFor, rowRoles } from "../../../public/leadgen/look/project";
+import { exclusivePartners, sameSize, rowFor, rowRoles } from "../../../public/leadgen/look/project";
 import { rowKeys } from "../../../public/leadgen/look/save";
 import { SECTION_SLOTS } from "../studio/section-view";
 import { timelineSeed, WIDGET_ID as TIMELINE_WIDGET } from "./widgets/timeline";
@@ -100,7 +100,7 @@ export function overruledSteps(rows: readonly MapRow[] = MAP_ROWS): Record<Contr
     if (field.binding.valueMap?.length || field.entry !== steps.entry || !(steps.draws || field.draws)) continue;
     const keys = drawn(field);
     if (roles(steps).some(role => roles(field).includes(role))
-      && drawn(steps).some(key => [key, ...exclusivePartners(key)].some(k => keys.includes(k)))) (out[steps.control] ??= []).push(field.binding.path);
+      && (sameSize(steps, field) || drawn(steps).some(key => [key, ...exclusivePartners(key)].some(k => keys.includes(k))))) (out[steps.control] ??= []).push(field.binding.path);
   }
   return out;
 }
@@ -828,6 +828,44 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     record.unmatched_presets = record.unmatched_presets.filter(function (other) { return other !== id; });
     if (!record.unmatched_presets.length) delete record.unmatched_presets;
   }
+  // T320.2: the control sets this named size, itself or as a widget that owns its place (Height).
+  function setsSize(size, id) {
+    if (id === size.name) return true;
+    var binding = data.bindings[id];
+    return id.split('/')[0] === size.entry && !!binding && (binding.owns || []).some(function (path) { return (size.path + '.').indexOf(path + '.') === 0; });
+  }
+  // A number typed for the size, in the look or in its older field, is what is drawn; then no name is the value.
+  function sizeTyped(record, id) {
+    return (data.namedSizes || []).some(function (size) {
+      if (!record || !setsSize(size, id)) return false;
+      var look = record.look && record.look[size.role];
+      return size.fields.some(function (field) { return !!readPath(record, field); }) ||
+        !!look && size.keys.some(function (key) { return look[key] != null; });
+    });
+  }
+  // A number that came into the part after the name was pressed is the later choice: the press no longer counts.
+  function sizeTaken(record) {
+    [state, primary && primary.state, lastCollected].forEach(function (held) {
+      if (held && held.touched) Array.from(held.touched).forEach(function (id) { if (sizeTyped(record, id)) held.touched.delete(id); });
+    });
+    if (primary) primary.draft = null;
+  }
+  // The person chose a name (or Auto): the numbers beside it go.
+  function dropTypedSize(record, touched) {
+    var dropped = [];
+    (data.namedSizes || []).forEach(function (size) {
+      if (!Array.from(touched).some(function (id) { return setsSize(size, id); })) return;
+      size.fields.forEach(function (field) {
+        if (readPath(record, field) != null) { writePath(record, field, undefined); dropped.push({ path: field, control: size.name }); }
+      });
+      var look = record.look && record.look[size.role];
+      if (!look) return;
+      size.keys.forEach(function (key) { if (own(look, key)) { delete look[key]; dropped.push({ path: 'look', control: size.name }); } });
+      if (!Object.keys(look).length) delete record.look[size.role];
+      if (!Object.keys(record.look).length) delete record.look;
+    });
+    return dropped;
+  }
   function scalarSource(id, binding, reading, input) {
     var owner = binding.owner || 'part';
     if (owner === 'offer' || owner === 'site') return null;
@@ -873,7 +911,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     var reading = scalarValue(binding, record, path);
     var stored = reading.stored, value = reading.value, custom = reading.custom;
     if (binding.key === 'K5b-44' && stored === undefined) value = 'Dimmed';
-    if ((stored === undefined && unmatchedPreset(record, id)) || (binding.overruledBy || []).some(function (field) { return readPath(record, field) != null; })) {
+    if ((stored === undefined && unmatchedPreset(record, id)) || sizeTyped(record, id) || (binding.overruledBy || []).some(function (field) { return readPath(record, field) != null; })) {
       value = undefined;
       reading.unmatched = true;
     }
@@ -2030,6 +2068,11 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       else writes.set(initial, { control: control, path: path, bound: bound });
     }, owner.snapshot);
     removeEmptyAnswerLook(result.record, result.paths);
+    dropTypedSize(result.record, session.state.touched).forEach(function (one) {
+      if (one.path !== 'look' && result.paths.indexOf(one.path) === -1) result.paths.push(one.path);
+      result.changed = true;
+      writes.set(one.path, one);
+    });
     session.state.touched.forEach(function (id) {
       var binding = bindings[id];
       if (!binding || binding.kind !== 'scalar' || !unmatchedPreset(result.record, id) || readControl(id) !== binding.absentOption) return;
@@ -2064,6 +2107,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
       }
     });
     removeEmptyAnswerLook(record, result.paths);
+    dropTypedSize(record, session.state.touched);
     (result.dropped || []).forEach(function (id) { dropUnmatchedLook(record, id); });
   }
   function projectEdits(session, record, result) {
@@ -2738,6 +2782,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
         (phones ? 'Phones too' : 'Desktop only') : 'Not moved.';
     },
     inNestedView: function () { return views.length > 0; },
+    sizeTaken: sizeTaken,
     draftInPlace: draftInPlace, select: select, reread: reread, populate: populate, openView: openView, back: back, onInput: onInput,
     collect: collectRecord, clearPaths: clearPaths, records: records, openPopupRule: openPopupRule,
     collectOwners: collectOwners, saveOwners: saveOwners, notePress: notePress, unread: unread, saving: function () { return saveQueue; }, enqueue: enqueue, overtake: overtake,
@@ -2869,6 +2914,17 @@ function presetLooks(): Record<string, Record<string, string[]>> {
   return out;
 }
 
+/** T320.2: each older named size with the looks and older fields of the exact numbers beside it, which a press on the name takes out. */
+function namedSizes(): { name: string; entry: string; path: string; role: string; keys: string[]; fields: string[] }[] {
+  return MAP_ROWS.flatMap(name => {
+    const exact = MAP_ROWS.filter(row => sameSize(name, row));
+    // Where both are one look value, pairs() has them.
+    if (!exact.length || name.kind === "look" && name.look.length === 1) return [];
+    return [{ name: name.control, entry: name.entry, path: name.binding.path, role: name.role,
+      keys: [...new Set(exact.flatMap(row => [...(row.draws ?? row.look)]))].filter(key => !name.look.includes(key)), fields: exact.map(row => row.binding.path) }];
+  });
+}
+
 /** The named choices of a part whose options are one number or one colour each, with the exact field beside them: one stored value. */
 function pairs(): { name: string; exact: string; role: string; key: string; px: Record<string, number | string> }[] {
   const part = MAP_ROWS.filter(row => row.kind === "look" && row.binding?.owner === "part" && row.binding.kind === "scalar" && row.look.length === 1);
@@ -2904,7 +2960,7 @@ function bootstrapJsonFor(design: EffectiveDesign): string {
   }));
   return jsonForScriptTag({ entries, bindings: Object.assign(Object.create(null), specBindings, anchors), typeMap: mergedTypeMap(), widgets,
     lazyWidgetIds: registeredWidgets().filter(isLazyWidget).map(def => def.id),
-    presetLooks: presetLooks(), pairs: pairs(), frameLooks: MAP_ROWS.flatMap(row => clearedByNull(row) ?? []) });
+    presetLooks: presetLooks(), pairs: pairs(), namedSizes: namedSizes(), frameLooks: MAP_ROWS.flatMap(row => clearedByNull(row) ?? []) });
 }
 
 export function entryForNode(

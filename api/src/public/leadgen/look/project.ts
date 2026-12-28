@@ -60,6 +60,21 @@ export function exclusivePartners(key: LookKey): readonly LookKey[] {
   return partners.get(key) ?? [];
 }
 
+const HEIGHTS: readonly LookKey[] = ["size.height", "size.min_height"];
+const named = (row: MapRow) => !!row.binding?.valueMap?.length;
+const drawnKeys = (row: MapRow): readonly LookKey[] => row.draws ?? row.look;
+
+/** T320.2: a named size and the exact number beside it are one thing, wherever each is stored. A name for a height stands for the exact
+ *  height, and for the least height beside it: a typed one takes the name's height off the page too. */
+export function sameSize(name: MapRow, exact: MapRow): boolean {
+  if (![name, exact].every(row => row.binding?.owner === "part" && row.binding.kind === "scalar") || name.entry !== exact.entry
+    || name.entry === "part-text" // The Size of a Text keeps its own rule (T304).
+    || name.role !== exact.role || !named(name) || named(exact)) return false;
+  const keys = drawnKeys(name), number = drawnKeys(exact);
+  return number.length === 1 && (keys.some(key => HEIGHTS.includes(key)) ? HEIGHTS.includes(number[0]!)
+    : number[0] === "text.size" && keys.some(key => key === "text.size" || key === "text.scale"));
+}
+
 /** The looks that take the place of a width a level below draws (the page template's number): the choice drawn in the
  *  markup, and a width for the same screens, the key itself included. Empty for every other key. */
 export function replacedBy(key: LookKey): readonly LookKey[] {
