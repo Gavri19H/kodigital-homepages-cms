@@ -23,7 +23,8 @@ export const inOffer = (screen: string, name: string, width: Width, run: (w: Wor
 export const checkButton = (page: Page) => page.getByRole("button", { name: /^Check (every ID\b|IDs$)/ }).filter({ visible: true }).first();
 export async function showKeys(page: Page) { await tab(page, "Keys and test").click(); await checkButton(page).waitFor(); await settle(page); }
 export async function keysFor(page: Page, set: "Test" | "Live") { await page.getByText(set, { exact: true }).filter({ visible: true }).first().click(); await settle(page); }
-const LINES = "const lines=e=>{const r=document.createRange();r.selectNodeContents(e);return new Set([...r.getClientRects()].filter(b=>b.width>1).map(b=>Math.round(b.top/6))).size};";
+/** The lines of the text itself, never of the boxes around it. */
+const LINES = "const lines=e=>{const w=document.createTreeWalker(e,4),all=[];let n;while(n=w.nextNode()){if(!n.data.trim()||!drawn(n.parentElement))continue;const r=document.createRange();r.selectNodeContents(n);for(const b of r.getClientRects())if(b.width>1)all.push([(b.top+b.bottom)/2,b.height]);}all.sort((a,b)=>a[0]-b[0]);return all.filter((m,i)=>!i||m[0]-all[i-1][0]>m[1]*0.6).length};";
 /** One key: its whole name, its line, on how many lines, the title that a pointer brings. */
 export interface KeyRow { name: string; status: string; lines: number; title: string }
 export const keyRows = (page: Page) => ask<KeyRow[]>(page, `${LINES} return [...root.querySelectorAll('[data-l8-key]')].filter(drawn).map(r=>{const in_=says.filter(s=>r.contains(s.e)), n=in_[0]||{}, st=in_.find(s=>/^(Set|Shared key|Not set)\\b/.test(s.t)), b=st||[...r.querySelectorAll('button,summary')].filter(drawn).map(e=>({t:text(e),e})).find(s=>/^(Set|Shared key|Not set)\\b/.test(s.t));
@@ -37,9 +38,9 @@ export const times = (page: Page, all: readonly string[]) => ask<[string, number
 export const idTable = (page: Page) => ask<Any>(page, `${LINES} const t=[...root.querySelectorAll('table')].filter(drawn).find(t=>/Plan or price list/i.test(text(t))); if(!t) return null;
   const css=e=>getComputedStyle(e), clear=c=>/, 0\\)$|^transparent$/.test(c), ground=e=>{for(let x=e;x&&x!==t.parentElement;x=x.parentElement) if(!clear(css(x).backgroundColor)) return css(x).backgroundColor; return 'white'};
   const left=e=>{const r=document.createRange();r.selectNodeContents(e);return Math.round(r.getBoundingClientRect().left)};
-  const white=c=>c==='white'||c==='rgb(255, 255, 255)', heads=[...t.querySelectorAll('th')].filter(drawn), rows=[...t.querySelectorAll('tbody tr')].filter(r=>drawn(r)&&r.querySelector('td')&&!r.querySelector('button'));
+  const white=c=>c==='white'||c==='rgb(255, 255, 255)', heads=[...t.querySelectorAll('th')].filter(drawn), rows=[...t.querySelectorAll('tbody tr')].filter(r=>drawn(r)&&r.querySelector('td')&&!(r.querySelector('button')&&r.querySelectorAll('td').length<2));
   return {heads:heads.map(e=>({t:text(e),size:css(e).fontSize,weight:css(e).fontWeight,colour:css(e).color,white:white(ground(e)),left:left(e)})),
-    rows:rows.map(r=>({white:white(ground(r.querySelector('td'))),cells:[...r.querySelectorAll('td')].filter(drawn).map(e=>({t:text(e),size:css(e).fontSize,lines:lines(e),left:left(e),cut:e.scrollWidth>e.clientWidth+1}))})), wide:rect(t).right<=innerWidth+1};`);
+    rows:rows.map(r=>({white:white(ground(r.querySelector('td'))),cells:[...r.querySelectorAll('td')].filter(drawn).map(e=>({t:text(e),size:css(e).fontSize,lines:lines(e),left:left(e),cut:[e,...e.querySelectorAll('*')].some(x=>drawn(x)&&x.clientWidth>0&&x.scrollWidth>x.clientWidth+1),title:[e,...e.querySelectorAll('[title]')].map(x=>x.title).join(' '),piece:!!e.querySelector('button,summary,[tabindex="0"]')}))})), wide:rect(t).right<=innerWidth+1};`);
 /* ---------- Payment ---------- */
 export interface Card { name: string; card: boolean; look: string; left: number; top: number; bottom: number; end: number; rows: [string, number][] }
 /** Each fold's card; end: from the last thing drawn in it to its edge; rows: from what stands above each setting's name (a box, a button, a line) to the name. */
@@ -54,4 +55,20 @@ export const FORECAST = "Payment value forecast", ADDRESS = "https://forecast.ex
 export const forecast = async (page: Page) => ({ picked: await picked(page, FORECAST), closed: await forecastAddress(page).isDisabled(), text: await forecastAddress(page).inputValue() });
 export const showForecast = async (page: Page) => { await showPayment(page); await fold(page, "Payment settings"); };
 export const pick = (page: Page, word: "On" | "Off" | "Offer forecast") => choose(page, FORECAST, word);
+/** Said, never red: what the decisions of the batch call older. */
+export const old = (screen: string, name: string, step: string, saw: unknown, why: string) => void process.stdout.write(`T342 | ${screen} | ${name} | ${step} | saw ${(N(saw) ?? "nothing").slice(0, 400)} | OLD: ${why}\n`);
+/** Item 7: the names, lines, button and table on how many lines each, and what stands past the edge. */
+export const oneLine = (page: Page) => ask<Any>(page, `${LINES} const past=says.filter(s=>{const b=rect(s.e);return b.width>0&&(b.right>innerWidth+1||b.left<-1)}).map(s=>s.t).slice(0,5); if(document.documentElement.scrollWidth>innerWidth+1) past.push('the page scrolls sideways');
+  const names=[...root.querySelectorAll('[data-l8-key]')].filter(drawn).map(r=>says.find(s=>r.contains(s.e))).filter(Boolean), b=[...root.querySelectorAll('button')].filter(drawn).find(e=>/^Check (every ID\\b|IDs$)/.test(text(e))), t=[...root.querySelectorAll('table')].filter(drawn).find(t=>/Plan or price list/i.test(text(t)));
+  return {names:names.map(s=>[s.t,lines(s.e)]),button:b?[text(b),lines(b)]:null,table:t?[...t.querySelectorAll('th,td')].filter(drawn).map(e=>[text(e),lines(e)]):[],past};`);
+export const LONG_PLAN = "Plan A for the whole family with every guide and all extras", REASON = "The app did not answer within ten seconds, so this plan ID could not be checked. Try the check again later.";
+/** Item 8: the offer gets a long plan name, the ID check five answers. Only what the page reads changes, the server stays as it is. */
+export async function answers(page: Page) {
+  await page.addInitScript(`(() => { const was = window.fetch; window.fetch = async (...a) => { const r = await was(...a), u = String(a[0] && a[0].url || a[0]), how = a[1] && a[1].method || a[0] && a[0].method || 'GET';
+    if (/\\/id-check/.test(u)) { const j = await r.json(), f = j.rows[0], no = { ...f, name: undefined };
+      j.rows = [f, { ...no, id: 'price_gone', status: 'not_found' }, { ...no, path: 'products[0].app_plan_id', kind: 'app_plan', id: 'app_plan_gone', status: 'not_found' }, { ...no, path: 'products[0].app_plan_id', kind: 'app_plan', id: 'app_plan_late', status: 'not_checked', reason: ${N(REASON)} }, { ...no, kind: 'paypro_product', id: 'paypro_77', status: 'not_checked', reason: 'PayPro offers no product lookup' }]; j.verdict = 'not_found';
+      return new Response(JSON.stringify(j), { status: r.status, headers: { 'content-type': 'application/json' } }); }
+    if (how === 'GET' && /\\/l8\\/offers\\/lgpo_\\w+(\\?.*)?$/.test(u)) return new Response((await r.text()).replaceAll('"Plan A"', ${N(N(LONG_PLAN))}), { status: r.status, headers: r.headers });
+    return r; }; })()`);
+}
 export { N, redLines, settle, tab, within, type World, type Width };

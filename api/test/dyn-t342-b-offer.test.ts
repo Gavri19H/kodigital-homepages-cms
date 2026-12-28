@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { FOLDS, fold, forecastAddress, showPayment } from "./helpers/dyn-t283-payment";
 import { nap, pressSave } from "./helpers/dyn-t275-number";
 import { LISTS, choose, menuFaults, openList, openMenu, read, rowOf, trial, until } from "./helpers/dyn-t233-pick";
-import { ADDRESS, NAMES, N, OWN, cards, checkButton, dates, forecast, idTable, inOffer, keyRows, keysFor, pick, redLines, row, sayer, showForecast, showKeys, statusOf, times, within, type Any } from "./helpers/dyn-t342-b";
+import { ADDRESS, NAMES, N, OWN, cards, checkButton, dates, forecast, answers, idTable, inOffer, LONG_PLAN, old, oneLine, REASON, keyRows, keysFor, pick, redLines, row, sayer, showForecast, showKeys, statusOf, times, within, type Any } from "./helpers/dyn-t342-b";
 
 const T = 100_000, SHARED = "Shared key · ends in ture";
 for (const width of [390, 1280] as const) describe(`${width}px`, () => {
@@ -52,18 +52,19 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
     for (const c of shut) say(`${c.name}, closed`, `a card like Currency display: ${ref.look}, ${Math.round(ref.bottom - ref.top)} px high`, [c.card, c.look, Math.round(c.bottom - c.top)], c.card && c.look === ref.look && c.left === ref.left && near(c.bottom - c.top, ref.bottom - ref.top));
     const gaps = shut.slice(1).map((c, i) => Math.round((c.top - shut[i]!.bottom) * 10) / 10); say("between the cards", "one gap", gaps, gaps.every(g => near(g, gaps[0]!)));
     for (const f of FOLDS) await fold(page, f); const open = await cards(page), forecastCard = open.find(c => c.name === "Value forecast")!, row = forecastCard.rows.find(r => r[0] === "Cache seconds")?.[1] ?? NaN;
-    for (const c of open) say(`${c.name}, its end`, `${forecastCard.end} px as in Value forecast`, c.end, near(c.end, forecastCard.end, 2));
+    for (const c of open) say(`${c.name}, its end`, `${forecastCard.end} px as in Value forecast`, c.end, near(c.end, forecastCard.end));
     for (const c of open.filter(c => c.name !== "Apple Pay domains")) say(`${c.name}, above each name`, `${row} px as above Cache seconds`, c.rows, c.rows.length > 0 && c.rows.every(r => r[1] >= row - 1.5 && r[1] <= row + 4) || c.name === "Purchase labels" && !c.rows.length);
   }), T);
   it(`T342.2 line 4 forecast ${width}`, inOffer("offer-payment", "T342.2 line 4 forecast", width, async (w, say) => {
-    const { page } = w, is = async (step: string, word: string, closed: boolean, text: string) => { const f = await forecast(page), want = { picked: [word], closed, text }; say(step, N(want), f, N(f) === N(want)); };
+    const { page } = w, name = `T342.2 line 4 forecast ${width}`, is = async (step: string, word: string, closed: boolean, text: string) => { const f = await forecast(page), want = { picked: [word], closed, text }; say(step, N(want), f, N(f) === N(want)); };
     const save = async (step: string) => { const n = await pressSave(w), red = await redLines(page); say(step, "one request, no red line", [n, red], n === 1 && !red.length); };
     const again = async () => { await w.reload(); await showForecast(page); }, kept = async (step: string) => say(step, "the address in the store", N(await w.stored()).includes(ADDRESS), N(await w.stored()).includes(ADDRESS));
     await showForecast(page); await pick(page, "Off"); await is("Off, no address", "Off", true, "");
     await pick(page, "On"); await is("On", "On", false, ""); await forecastAddress(page).fill(ADDRESS);
     await pick(page, "Off"); await is("Off, with an address", "Off", true, ADDRESS); await save("Save with Off"); await kept("Save with Off"); await again(); await is("reload", "Off", true, ADDRESS);
     await pick(page, "On"); await is("On after the reload", "On", false, ADDRESS); await save("Save with On"); await again(); await is("reload with On", "On", false, ADDRESS);
-    await pick(page, "Offer forecast"); await is("Offer forecast", "Offer forecast", true, ADDRESS); await save("Save with Offer forecast"); await kept("Save with Offer forecast"); await again(); await is("reload with Offer forecast", "Offer forecast", true, ADDRESS);
+    await pick(page, "Offer forecast"); await is("Offer forecast", "Offer forecast", true, ADDRESS); await save("Save with Offer forecast"); await again(); old("offer-payment", name, "reload with Offer forecast", await forecast(page), "Offer forecast drops the address on Save (decision 17)");
+    await pick(page, "On"); await forecastAddress(page).fill(ADDRESS); await pick(page, "Off"); await is("Off again", "Off", true, ADDRESS);
     const on = page.getByRole("group", { name: "Payment value forecast", exact: true }).filter({ visible: true }).getByText("On", { exact: true });
     if (await on.count()) { await on.focus(); await page.keyboard.press("Space"); await is("Space on ‘On’", "On", false, ADDRESS); const at = await page.evaluate("document.activeElement.innerText||document.activeElement.value||document.activeElement.tagName") as string; say("the focus after Space", "On", at, /^\s*on\s*$/i.test(at)); }
   }), T);
@@ -98,6 +99,38 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
     await forecastAddress(page).fill(ADDRESS + "2"); w.hold(async run => { await run(); return null; }); await pressSave(w); await nap(1500); await w.reload(); await showForecast(page);
     const f = await forecast(page); say("stored, the answer lost, reload", "the new address, no red line", [f, await red()], f.text === ADDRESS + "2" && !(await red()).length);
   }), T);
+  it(`T342.2 leave offline ${width}`, inOffer("offer-payment", "T342.2 leave offline", width, async (w, say) => {
+    const { page } = w, LOST = "Save not confirmed. Try again."; await showForecast(page); await pick(page, "On"); await forecastAddress(page).fill(ADDRESS); const before = N(await w.stored());
+    await page.route("**/api/**", r => r.abort()); await pressSave(w); await nap(1500); say("no connection", LOST, await redLines(page), (await redLines(page)).includes(LOST) && N(await w.stored()) === before);
+    await page.unroute("**/api/**"); await nap(2500); say("the connection is back, nothing pressed", "the line stays, what was typed too", [await redLines(page), (await forecast(page)).text], (await redLines(page)).includes(LOST) && (await forecast(page)).text === ADDRESS);
+    const n = await pressSave(w); say("the next press", "one request, stored, no red line", [n, await redLines(page)], n === 1 && !(await redLines(page)).length && N(await w.stored()).includes(ADDRESS));
+    await forecastAddress(page).fill(ADDRESS + "2"); const sent = w.sent.length; w.hold(async run => { await run(); return null; }); await pressSave(w); await nap(1500); await pressSave(w);
+    say("stored, the answer lost, pressed again", "sent once in all, the new address, no red line", [w.sent.length - sent, (await forecast(page)).text, await redLines(page)], w.sent.length - sent === 1 && (await forecast(page)).text === ADDRESS + "2" && !(await redLines(page)).length && N(await w.stored()).includes(ADDRESS + "2"));
+  }), T);
+  it(`T342.2 leave key answers ${width}`, inOffer("offer-keys", "T342.2 leave key answers", width, async ({ page }, say) => {
+    await showKeys(page); await keysFor(page, "Test"); const box = row(page, 0).locator("input"), other = (await keyRows(page))[1]!.status;
+    for (const [what, status, line] of [["refused", 400, "Could not save the key. Try again."], ["a 500", 500, "Could not save the key. Try again."], ["no connection", 0, "No answer from the server. Reload the offer to see whether the key is saved."]] as const) {
+      await page.route("**/dyn/vault/**", r => status ? r.fulfill({ status, contentType: "application/json", body: "{}" }) : r.abort()); await box.fill(OWN); await row(page, 0).getByRole("button", { name: "Save key" }).click(); await within(async () => (await redLines(page)).includes(line), 5000);
+      say(`Save key, ${what}`, line, await redLines(page), N(await redLines(page)) === N([line])); say(`${what}, the box`, "the typed key stays", await box.inputValue() === OWN, await box.inputValue() === OWN);
+      say(`${what}, the next key's line`, other, (await keyRows(page))[1]!.status, (await keyRows(page))[1]!.status === other); await page.unroute("**/dyn/vault/**"); }
+  }), T);
+  it(`T342.2 leave address ${width}`, inOffer("offer-keys", "T342.2 leave address", width, async ({ page }, say) => {
+    await showKeys(page); const at = await page.evaluate("[...document.querySelectorAll('[data-insp-control]')].filter(e=>/publishable/i.test(e.getAttribute('data-insp-control'))).map(e=>[e.getAttribute('data-insp-control'),e.getBoundingClientRect().height>0])") as [string, boolean][];
+    say("the address of ‘Publishable key’", "on the page, on a control in sight", at, at.some(a => /\/publishable-key$/.test(a[0]) && a[1]));
+  }), T);
+  it(`T342.2 line 2 answers ${width}`, inOffer("offer-keys", "T342.2 line 2 answers", width, async ({ page }, say) => {
+    await answers(page); await page.reload(); await showKeys(page); await checkButton(page).click(); await within(async () => (await idTable(page))?.rows.length >= 5, 6000); const t = await idTable(page), cells = (t?.rows ?? []).flatMap((r: Any) => r.cells) as Any[];
+    if (!say("five answers", "five results, the long name", [t?.rows.length ?? 0, cells[0]?.t], t?.rows.length === 5 && N(cells.map(c => c.t + c.title)).includes(LONG_PLAN))) return;
+    const words = t.rows.map((r: Any) => r.cells.map((c: Any) => c.t).join(" | ")); say("not found, not checked", "said in their rows", words, [1, 2].every(i => /not found/i.test(words[i])) && [3, 4].every(i => /not checked/i.test(words[i])));
+    for (const [i, r] of t.rows.entries()) say(`result ${i + 1}`, "one line each", r.cells.map((c: Any) => [c.t.slice(0, 40), c.lines]), r.cells.every((c: Any) => c.lines === 1));
+    const lost = cells.filter(c => c.cut && !c.title.includes(c.t)).map(c => c.t); say("words cut", "whole in the title", lost, !lost.length); say("the long reason", "in the text or the title", N(cells.map(c => c.t + c.title)).includes(REASON), N(cells.map(c => c.t + c.title)).includes(REASON));
+    const piece = cells.filter(c => c.cut); say("words cut, without a pointer", "a piece for tap and keyboard in each", piece.map(c => [c.t.slice(0, 30), c.piece]), piece.every(c => c.piece)); say("the table", "inside the window", t.wide, t.wide);
+  }), T);
+  if (width === 1280) it("T342.2 widths between", inOffer("offer-keys", "T342.2 widths", width, async ({ page }, say) => {
+    await showKeys(page); await checkButton(page).click(); await within(async () => (await idTable(page))?.rows.length, 6000);
+    for (const w of [641, 768, 900, 1024]) { await page.setViewportSize({ width: w, height: 900 }); await nap(400); const o = await oneLine(page), lines = (await keyRows(page)).map(r => [r.status, r.lines]), broken = [...o.names, ...lines, ...o.table, ...(o.button ? [o.button] : [])].filter((x: Any) => x[1] !== 1);
+      say(`${w}: names, lines, button, table`, "one line each", broken, o.names.length === 3 && lines.length === 3 && !!o.button && o.table.length >= 6 && !broken.length); say(`${w}: past the edge`, "nothing", o.past, !o.past.length); }
+  }), T);
   it(`T342.2 leave domains ${width}`, inOffer("offer-payment", "T342.2 leave domains", width, async ({ page }, say) => {
     await showPayment(page); await fold(page, "Apple Pay domains"); const all = ["Sites", "Site", "File", "File text from Stripe"], n = await times(page, all);
     say("what opens inside Apple Pay domains", all.join(", "), n, n.every(x => x[1] >= 1));
@@ -120,10 +153,12 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
     const start = await openList(w, "products"), count = (s: Any) => parseInt(s.count.text); say("the row", width === 1280 ? "bars" : "lists", rowOf("products", start), start.filters.every((f: Any) => !!f.bar.length === (width === 1280)));
     for (const [i, filter] of LISTS.products.filters.entries()) {
       const all = filter.words[0]!; let sum = 0;
-      if (width === 390) { const s = await openMenu(w, "products", i), bad = menuFaults("products", i, s, all, ""), b = s.filters[i].box; say(`${all}, opened`, "the menu under its button, whole", bad, !bad.length); const seen = await w.p.evaluate(`(()=>{const e=document.elementFromPoint(${(b.l + b.r) / 2},${(b.t + b.b) / 2});return (e.innerText||e.value||"").trim()+" "+!!e.closest("[open],[aria-expanded=true]")})()`) as string;
+      if (width === 390) { const s = await openMenu(w, "products", i), bad = menuFaults("products", i, s, all, ""), b = s.filters[i].box; say(`${all}, opened`, "the menu under its button, whole", bad, !bad.length); const m = s.filters[i].menu, q = s.search; say(`${all}, its menu`, "the search uncovered", m && [m.t, q.b].map(Math.round), !!m && !(m.t < q.b && m.b > q.t && m.l < q.r && m.r > q.l)); const seen = await w.p.evaluate(`(()=>{const e=document.elementFromPoint(${(b.l + b.r) / 2},${(b.t + b.b) / 2});return (e.innerText||e.value||"").trim()+" "+!!e.closest("[open],[aria-expanded=true]")})()`) as string;
         say(`${all}, its button`, "in sight and marked as open", seen, seen.includes(all) && seen.endsWith("true")); await w.p.keyboard.press("Escape"); await nap(200); if ((await read(w, "products")).filters[i].menu) await openList(w, "products"); }
       for (const word of filter.words.slice(1)) { await choose(w, "products", i, word); const s = await until(w, "products", word + " picked", q => q.filters[i].picked[0] === word && q.count); sum += count(s);
-        say(`pick ${word}`, "its offers alone, their number on top", [s.count.text, s.names], s.names.length === Math.min(25, count(s)) && s.names.every((x: string) => start.names.includes(x) || count(start) > 25)); }
+        say(`pick ${word}`, "its offers alone, their number on top", [s.count.text, s.names], s.names.length === Math.min(25, count(s)) && s.names.every((x: string) => start.names.includes(x) || count(start) > 25));
+        const field = ["provider", "mode", "status"][i]!, own = await w.p.evaluate(`(async()=>{const ids=[...new Set([...document.querySelectorAll('a[href*=lgpo_]')].filter(e=>e.getBoundingClientRect().height).map(e=>e.href.match(/lgpo_\\w+/)[0]))];return Promise.all(ids.map(async id=>{const o=await (await fetch('/api/admin/leadgen/dyn/l8/offers/'+id)).json();return o.name+': '+o.${field}}))})()`) as string[];
+        say(`pick ${word}, the offers' own ${field}`, `${word} each`, own, own.length === s.names.length && own.every(o => o.toLowerCase().endsWith(": " + word.toLowerCase()))); }
       say(`${all}: the choices together`, `${count(start)} offers`, sum, sum === count(start) || i === 2 && sum >= count(start)); await openList(w, "products");
     }
   });
