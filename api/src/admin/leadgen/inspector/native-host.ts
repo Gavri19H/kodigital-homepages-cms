@@ -762,10 +762,12 @@ const leadOfferPrice = String.raw`${REFUSED_BOX}${PRICE_BOX}
     Object.keys(body).forEach(function (key) { (unsure[key] = unsure[key] || []).push(body[key]); });
   };
   // A setting that may be stored was set back since: the server may hold what this page no longer shows. The page form
-  // brings what is shown (below, formUnsure). Not after an Archive: only the operator makes the offer active again.
+  // brings what is shown (below, formUnsure). Not the Status while an Archive has no answer: only the operator makes the
+  // offer active again.
   var underway = []; // on their way now: no change of the panel, and not set back either
   inspector.setBack = function () {
-    var open = Object.keys(unsure).filter(function (key) { return key !== 'status' && underway.indexOf(key) === -1; });
+    var form = document.getElementById('lg-editor-save'), archive = !!(form && form.lgArchiveOpen && form.lgArchiveOpen());
+    var open = Object.keys(unsure).filter(function (key) { return !(archive && key === 'status') && underway.indexOf(key) === -1; });
     if (!open.length) return false;
     var changed = [];
     inspector.collectOwners().forEach(function (item) {
@@ -1093,6 +1095,7 @@ ${page === "traffic-split" ? `    // An auction in two windows: with the tag of 
         return report;
       });
     }).then(function (report) {
+      legacyCheck(); // set back while this Save ran, and its answer lost: nothing else asks again
       // What it sends was changed in another window or is not confirmed: that sentence alone, in place of any other.
       var own = hostStatus && sends && sends.ownLines && report.failed.filter(function (failure) { return sends.ownLines.indexOf(failure.message) !== -1; })[0];
       if (own) sends.showElsewhere(hostStatus, own.message);

@@ -3350,8 +3350,8 @@ ${builder ? `    // Typed or refused while the save ran: a reload would wipe it.
         panel.overtake('lead-offer', 'status', 'archived');
         panel.refreshChanges(true);
       }
-      archivedOver = null; // taken over: from here on Active is the operator's own choice
     };
+    saveBtn.lgArchiveOpen = function () { return archivedOver !== null; };
     saveBtn.lgArchiveSent = function () { return { status: 'archived', read: { status: statusRead } }; };
     saveBtn.lgArchiveLost = function (sent) {
       var panel = window.__LG_INSPECTOR__;
@@ -3388,7 +3388,13 @@ ${builder ? `    // Typed or refused while the save ran: a reload would wipe it.
     // The part before the dot is the contents (numberedTag).
     saveBtn.lgTook = function (answer, sent) {
       if (answer && answer.status === 'archived' && fieldValue('status') === archivedOver) { saveBtn.lgArchived(); }
-      if (answer && answer.status) { statusRead = answer.status; archivedOver = null; }
+      if (answer && answer.status) {
+        var panel = window.__LG_INSPECTOR__;
+        statusRead = answer.status;
+        archivedOver = null; // answered: from here on Active is the operator's own choice
+        // Stored is what the form shows: no Status sent before stands open.
+        if (answer.status === fieldValue('status') && panel && panel.tookOffer) { panel.tookOffer({ status: 1 }, {}); }
+      }
       if (answer && answer.etag && answer.etag_before && answer.etag_before.split('.')[0] === offerTag.split('.')[0]) {
         settle(answer.etag, answer);
       } else if (sent) { saveBtn.lgAlone(sent); }
@@ -3515,9 +3521,9 @@ ${builder ? `          saveBtn.lgTook(res.body, sent);
           window.setTimeout(${builder ? "reloadSaved" : "function () { window.location.reload(); }"}, 600);
           return;
         }
-${builder ? "        if (res.status >= 500) { saveBtn.lgArchiveLost(sent); }\n" : ""}        window.showToast('Failed to archive offer' + (res.body && res.body.error ? ': ' + res.body.error : ''), 'error');
+${builder ? "        if (res.status >= 500) { saveBtn.lgArchiveLost(sent); window.showToast('Save not confirmed. Try again.', 'error'); return; }\n" : ""}        window.showToast('Failed to archive offer' + (res.body && res.body.error ? ': ' + res.body.error : ''), 'error');
       }).catch(function () {
-${builder ? "        saveBtn.lgArchiveLost(sent);\n" : ""}        window.showToast('Failed to archive offer', 'error');
+${builder ? "        saveBtn.lgArchiveLost(sent);\n" : ""}        window.showToast('${builder ? "Save not confirmed. Try again." : "Failed to archive offer"}', 'error');
       });
     });
   }

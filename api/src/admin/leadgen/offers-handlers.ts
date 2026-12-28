@@ -1736,9 +1736,9 @@ async function offerHolds(env: Env, id: number, body: Record<string, unknown>): 
   return Object.keys(errors).length === 0;
 }
 
-// The form's page stored things it doesn't know of (`lost`, in the order sent; a setting alone and Archive with what each
-// had `read`). Is the offer one of its whole forms with the settings stored after it, or, with those settings set back, the
-// one the form had read?
+// The form's page stored things it doesn't know of (`lost`, in the order in which their answers came or were lost; a
+// setting alone and Archive with what each had `read`). Is the offer one of its whole forms with the settings stored after
+// it, or, with those settings set back, the one the form had read?
 async function ownSavesOnly(c: AdminContext, row: LeadgenOfferRow, lost: Record<string, unknown>[]): Promise<boolean> {
   let later: Record<string, unknown> = {};
   const undo: Record<string, unknown> = {};
