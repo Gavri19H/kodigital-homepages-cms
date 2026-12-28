@@ -1,11 +1,12 @@
 import { layoutElement } from "./helpers/funnel-layout-element";
+import { option } from "./helpers/t41-controls";
 // T41.2 What stands over the footer: Continue stuck to the bottom, and the colours of a bar only while it is pinned.
 // Written from the page tasks/T41-tester.md and from the screen alone, before any product code was opened.
 // Readings: row 1 looks inside each document on its own; Preview's document is held at 844 px so that it scrolls;
 // the list on the screen has no 'Company details': 30 'about paragraph' blocks stand for them; 'pinned' = after 400 and after 500 px the bar stands at the same height near the top.
 import { afterAll, beforeAll, describe, it } from "vitest";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
-import { WIDTHS, canvas, closePreview, editor, eyes, EDITOR, go, flip, funnelRow, go_on, openPart, openStage, option, preview, run, save, saveSettings, setLook, settings, tab, tapNext, text, visitor, type Case, type Frame, type Obj, type Page, type Stage } from "./helpers/t41-stage";
+import { WIDTHS, canvas, closePreview, editor, eyes, EDITOR, go, flip, funnelRow, go_on, openPart, openStage, preview, run, save, saveSettings, setLook, settings, tab, tapNext, text, visitor, type Case, type Frame, type Obj, type Page, type Stage } from "./helpers/t41-stage";
 
 const T = 150_000, STUCK = ["rgb(18, 52, 86)", "rgb(255, 136, 0)", "rgb(171, 205, 239) 0px 4px 9px 0px"];
 let s: Stage;

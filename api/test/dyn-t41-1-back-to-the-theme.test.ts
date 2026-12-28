@@ -4,7 +4,7 @@
 // 'match B' = the same background, border, corners, place and movement; a write = a request that stores something.
 import { afterAll, beforeAll, describe, it } from "vitest";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
-import { button, option } from "./helpers/t41-controls";
+import { button, option, useForFunnel } from "./helpers/t41-controls";
 import { EDITOR, THEME, WIDTHS, chosen, editor, eyes, go, go_on, openPart, openStage, pick, run, save, stores, tab, tapNext, text, unfold, visitor, type Obj, type Page, type Stage } from "./helpers/t41-stage";
 import { openPlace } from "./helpers/quote-tabs";
 
@@ -76,7 +76,11 @@ describe.skipIf(!hasSqlite)("T41.1", () => {
       await tab(ed, "Style");
       await option(ed, "part-answer-toast/style/look", "Outline"); await option(ed, "part-answer-toast/style/corners", "Square"); await option(ed, "part-answer-toast/style/position", "Bottom of the screen");
       await tab(ed, "Animation"); await option(ed, "part-answer-toast/animation/how-it-appears", "Pop");
-      await tab(ed, "Style"); await (await button(ed, "Use for funnel")).click(); await ed.waitForTimeout(1500);
+      // T334 refuses picks that aren't saved, and asks before it stores: Save first, press, answer 'Use'.
+      await save(ed); await openPart(ed, A.sec, A.id, "q_c", "part-answer-toast"); await tab(ed, "Style");
+      await useForFunnel(ed);
+      // The part saved its picks to get there; it gives them up again, so that A's message follows the funnel's look.
+      await openPart(ed, A.sec, A.id, "q_c", "part-answer-toast"); await tab(ed, "Style"); await (await button(ed, "Use theme")).click(); await ed.waitForTimeout(700); await save(ed);
       console.log(`T41.1 set-up ${width}: ${JSON.stringify([ed.asked, funnelToast(A), stores(ed).map(x => [x.method, x.path, x.status])])}`);
       await openPart(ed, A.sec, A.id, "q_c"); // the edits of the toast that were not saved are gone with the load
       asB = await message(B, width);
@@ -135,9 +139,9 @@ describe.skipIf(!hasSqlite)("T41.1", () => {
       await drawsRow2(c);
     }), T);
     it("row 7, funnel look", () => run(`1 row 7 with the funnel's look at ${width}`, async c => {
-      c.look(ed); const colour = eyes(ed, '[data-insp-control="part-text/style/text-colour"] select');
-      await openPart(ed, A.sec, A.id, "t_two"); await tab(ed, "Style"); const whole = await button(ed, "Use for funnel"); await whole.scrollIntoViewIfNeeded(); await ed.waitForTimeout(1500); // it reads the funnel when a person gets to see it
-      await colour.selectOption({ label: "Accent" }); await whole.click(); await ed.waitForTimeout(1500); c.note(`stored ${s.db.prepare("SELECT theme_json AS j FROM leadgen_funnels WHERE public_id=?").get(A.funnel)!.j}`.slice(0, 260));
+      c.look(ed); const colour = eyes(ed, '[data-look-key="text.colour"] select[aria-label="Theme colour"]');
+      await openPart(ed, A.sec, A.id, "t_two"); await tab(ed, "Style"); await (await button(ed, "Use for funnel")).scrollIntoViewIfNeeded(); await ed.waitForTimeout(1500); // it reads the funnel when a person gets to see it
+      await colour.selectOption({ label: "Accent" }); await save(ed); await useForFunnel(ed); // T334: saved first, then asked c.note(`stored ${s.db.prepare("SELECT theme_json AS j FROM leadgen_funnels WHERE public_id=?").get(A.funnel)!.j}`.slice(0, 260));
       await openPart(ed, A.sec, A.id, "t_one"); await resets(ed, c, "Follows the whole funnel look now. Save to keep it.", "funnel");
     }), T);
     it("row 7, theme", () => run(`1 row 7 without at ${width}`, async c => {
@@ -193,7 +197,7 @@ describe.skipIf(!hasSqlite)("T41.1", () => {
 
 /** Rows 7 and 8: Muted text, Reset, what it says; Reset once more. */
 async function resets(p: Page, c: Parameters<Parameters<typeof run>[1]>[0], want: string, source: "funnel" | "theme") {
-  await tab(p, "Style"); await eyes(p, '[data-insp-control="part-text/style/text-colour"] select').selectOption({ label: "Muted text" }); await p.waitForTimeout(300);
+  await tab(p, "Style"); await eyes(p, '[data-look-key="text.colour"] select[aria-label="Theme colour"]').selectOption({ label: "Muted text" }); await p.waitForTimeout(300);
   const reset = await button(p, "Use theme"), says = async () => (await words(p)).match(/(Follows the|This part already)[^.]*\.( Save to keep it\.)?/)?.[0] ?? "";
   await reset.click(); await p.waitForTimeout(800); c.is("row 7 says", await says(), want);
   await reset.click(); await p.waitForTimeout(800); const again = await says(); c.note(`again: ${again}`);
