@@ -497,11 +497,19 @@ export const STUDIO_SCREEN_ACTIONS_SCRIPT = String.raw`
     var section = studio.state();
     var parts = section && section.content && section.content.components || [];
     var list = document.createElement('ol');
+    var previousTop = orderSlot.querySelector('ol')?.scrollTop;
     var dragged = null;
+    function move(id, to) {
+      if (!studio.reorderPart(id, to)) return;
+      var moved = orderSlot.querySelectorAll('li')[to];
+      if (moved) moved.scrollIntoView?.({ block: 'nearest' });
+    }
     parts.forEach(function (node, index) {
       var item = document.createElement('li');
       var name = (node.props && node.props.dyn && node.props.dyn.name) || typeName(node.type);
-      item.textContent = name + ' ';
+      var title = document.createElement('span');
+      title.title = title.textContent = window.__studio?.partTitle?.(node) || name;
+      item.appendChild(title);
       item.draggable = true;
       item.addEventListener('dragstart', function (event) {
         dragged = node.question_id;
@@ -513,7 +521,7 @@ export const STUDIO_SCREEN_ACTIONS_SCRIPT = String.raw`
       item.addEventListener('drop', function (event) {
         if (!dragged) return;
         event.preventDefault();
-        studio.reorderPart(dragged, index);
+        move(dragged, index);
         dragged = null;
       });
       function arrow(delta, label) {
@@ -523,7 +531,7 @@ export const STUDIO_SCREEN_ACTIONS_SCRIPT = String.raw`
         button.disabled = index + delta < 0 || index + delta >= parts.length;
         button.textContent = label;
         button.setAttribute('aria-label', 'Move ' + name + (delta < 0 ? ' up' : ' down'));
-        button.addEventListener('click', function () { studio.reorderPart(node.question_id, index + delta); });
+        button.addEventListener('click', function () { move(node.question_id, index + delta); });
         item.appendChild(button);
       }
       arrow(-1, '↑');
@@ -532,6 +540,7 @@ export const STUDIO_SCREEN_ACTIONS_SCRIPT = String.raw`
     });
     orderSlot.textContent = '';
     orderSlot.appendChild(list);
+    if (previousTop) list.scrollTop = previousTop;
   }
   if (orderSlot && inspector.studio) {
     inspector.studio.on('change', paintOrder);

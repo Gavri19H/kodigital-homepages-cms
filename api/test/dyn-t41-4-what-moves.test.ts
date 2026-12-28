@@ -70,13 +70,15 @@ describe.skipIf(!hasSqlite)("T41.4", () => {
       await sectionControl(box, "Headline");
       await tab(ed, "Animation");
       const entrance = (key: string) => panel.locator(`[data-insp-tab="Animation"] [data-look-key="motion.in.${key}"]`);
-      await sectionControl(entrance("type"), "Slide");
+      await sectionControl(entrance("type"), "Fade up");
       await sectionControl(entrance("distance"), { fill: "40" });
       // Entrance time is displayed in seconds and stored in milliseconds.
       await sectionControl(entrance("duration_ms"), { fill: "0.9" });
       await save(ed);
+      // Slide stood twice in the list: it is Fade up, kept in the part's older field (T235).
+      expect(stored(s, two).components[0].props.dyn.motion.enter).toBe("fade_up");
       expect(stored(s, two).components[0].look.headline).toMatchObject({
-        "motion.in.type": "slide", "motion.in.distance": 40, "motion.in.duration_ms": 900,
+        "motion.in.distance": 40, "motion.in.duration_ms": 900,
       });
       console.log(`T41.4 set-up ${width}: ${JSON.stringify(stored(s, two).components[0])}`);
     }, T);
@@ -97,7 +99,7 @@ describe.skipIf(!hasSqlite)("T41.4", () => {
     it("rows 3 and 4, page", () => run(`4 rows 3 and 4 page at ${width}`, async c => {
       const p = await open(); c.look(p);
       const vars = await p.getByText("Second title").filter({ visible: true }).first().evaluate((e: any) => { const g = globalThis as any, out: Obj = {}; for (const a of ["play", "motion"]) for (const k of ["type", "distance", "duration_ms"]) { let v = ""; for (let x = e; x && !v; x = x.parentElement) v = g.getComputedStyle(x).getPropertyValue(`--lg-look-${a}-in-${k}`).trim(); (out[a] ??= []).push(v); } return out; });
-      c.is("saved and played", vars, { play: ["slide", "40px", "900ms"], motion: ["slide", "40px", "900ms"] }); rises(c, "page", await way(p)); await p.context().close();
+      c.is("saved and played", vars, { play: ["", "40px", "900ms"], motion: ["", "40px", "900ms"] }); rises(c, "page", await way(p)); await p.context().close();
     }), T);
     it("row 4, editor", () => run(`4 row 4 editor at ${width}`, async c => {
       c.look(ed); await openPart(ed, two, f.id, "h2"); const cv = await canvas(ed, width), w = await way(cv); c.note(`canvas ${JSON.stringify(w)}`); c.is("canvas: finished", [w.from, w.end, w.opacity], [0, 0, 1]);

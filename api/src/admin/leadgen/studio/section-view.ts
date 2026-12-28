@@ -85,9 +85,10 @@ ${sectionPanel} #lg-section-form>.form-group>textarea{width:100%;min-height:0;re
 ${sectionPanel} .studio-title-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
 ${sectionPanel} .studio-title-row label:last-child{display:flex;align-items:center;gap:6px}
 ${sectionPanel} [data-timing-inside]:not([aria-current],:has([data-timing-alert])),
-${sectionPanel} [data-insp-tab=Timing]:not([data-one-by-one]) [data-insp-control$=screen-timeline-read-only]>:not(.form-label),
-${sectionPanel} [data-insp-tab=Timing][data-one-by-one] [data-screen-timeline]:not(:has([data-timing-alert])),
-${sectionPanel} [data-insp-tab=Timing][data-one-by-one] [data-timing-rows] :is([data-timing-part]:not(:has([data-timing-alert])),footer,[data-timing-track]){display:none}
+${sectionPanel} [data-insp-tab=Timing] [data-insp-control$=screen-timeline-read-only]>:not(.form-label){display:none}
+${sectionPanel} [data-timing-rows]>div{--timing-row:30px;max-height:calc(6 * var(--timing-row) + var(--timing-extra,0px));overflow-y:auto}
+${sectionPanel} [data-timing-rows]>div>div{box-sizing:border-box;min-height:var(--timing-row);line-height:16px;padding:3px 5px;gap:4px;border-radius:6px;font-size:11.5px}
+${sectionPanel} [data-timing-rows]>div>div>span:last-of-type{font-size:10.5px}
 [data-builder-studio] .studio-cell-inspector button.studio-timing-link{display:block;margin:8px 0 0;padding:0;min-height:0;border:0;background:none;color:#2a5d93;font:600 11px/1.45 var(--a-font);text-align:left}
 [data-builder-studio][data-timing-view] [data-insp-entry][data-insp-entry]>.builder-group.builder-group,[data-builder-studio][data-timing-view] [data-insp-live-notice][data-insp-live-notice]:not(:has(:is([data-insp-save-all],[data-insp-save-cancel]):not([hidden]))),[data-builder-studio][data-timing-view] .studio-cell-inspector button[data-timing-open],[data-builder-studio] .studio-cell-inspector button.studio-timing-link[hidden]{display:none}
 [data-builder-studio] .studio-timing-bar{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:8px 12px;border-bottom:1px solid var(--a-line);background:#fff}
@@ -411,8 +412,9 @@ ${studioPanel} [data-plan-key] button[aria-pressed]{
 ${studioPanel} [data-plan-copy]{margin:3px 0 0}
 ${studioPanel} [data-insp-control$="/plans-shown"] [data-plan-add]{margin-top:4px}
 ${studioPanel} [data-plan-add]>button:disabled{display:none}
-${studioPanel} [data-insp-tab=Timing] ol:has(>li[draggable]){padding:0;margin:3px 0}
-${studioPanel} [data-insp-tab=Timing] li[draggable]>button{width:auto;min-width:0;margin:0}
+${studioPanel} [data-insp-tab=Timing] ol:has(>li[draggable]){--arrow-height:29px;padding:0;margin:0;width:100%;min-width:0;max-height:calc(6 * var(--arrow-height) + 5 * var(--item-gap));overflow-y:auto}
+${studioPanel} [data-insp-tab=Timing] li[draggable]>span{font-size:11.5px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+${studioPanel} [data-insp-tab=Timing] li[draggable]>button{height:var(--arrow-height);width:auto;min-width:0;margin:0}
 ${studioPanel} :is(thead,thead tr,thead th){background:white!important}
 ${studioPanel} :is(.form-label,legend):not(:has(>input[type=checkbox])){color:#6B7486}
 ${studioPanel} :is(.studio-add-condition-btn,[data-rules-add-condition],[data-rules-add-row],[data-reqcond-add-row],[data-continuecond-add-row],[data-grid-add-question]){
@@ -503,9 +505,16 @@ ${studioPanel} details.lg-insp-group:not([open]){box-sizing:border-box;margin:0;
 ${studioPanel} :is([data-look-key],[data-look-preset]):has(>button[data-look-desktop]){row-gap:var(--label-gap)!important}
 ${studioPanel} [data-part-start] [data-look-key]{flex-direction:column;align-items:stretch;gap:var(--label-gap);margin-top:var(--setting-gap)}
 ${studioPanel} [data-part-start] [data-timing-wait]{order:1}
+${studioPanel} [data-part-start]>select{margin-top:var(--label-gap)}
+${studioPanel} [data-part-start]>select+[data-timing-wait]{margin-top:var(--setting-gap)}
+${studioPanel} [data-part-start]>[data-choice-bar]{margin-top:var(--label-gap)}
+${studioPanel} [data-part-start]>[data-choice-bar]+[data-timing-wait]{margin-top:var(--setting-gap)}
+${studioPanel} [data-timing-part][aria-current=true] [data-timing-track]{background:#fff}
 ${studioPanel} [data-part-start] [data-timing-wait] button[data-look-reset]:not([hidden]){order:1;margin-left:auto}
 ${studioPanel} [data-part-start] [role=alert]{flex:auto}
 ${studioPanel} [data-timing-rows] [role=button]{cursor:pointer;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+${studioPanel} [data-timing-rows] [data-timing-part][aria-current=true]>[role=button]{white-space:normal;overflow-wrap:anywhere;text-overflow:clip}
+${studioPanel} [data-timing-part][aria-current=true]>span:last-of-type{align-self:start;white-space:nowrap}
 ${studioPanel} [data-timing-part]:has(>[data-timing-alert]){row-gap:var(--control-gap);padding-bottom:4px}
 ${studioPanel} [data-timing-alert]{--refusal-gap:0px;grid-column:1/-1;display:flex;align-items:center;gap:4px;flex-wrap:wrap}
 ${studioPanel} [data-part-start] [data-timing-wait]:has(>[data-timing-alert]){display:grid;grid-template-columns:auto 55px auto 1fr}
@@ -672,10 +681,16 @@ export const sectionViewScript = String.raw`
     timingPart = tab === 'Timing' && partId;
     var ref = timingPart && findRef(timingPart);
     if (ref && inspectorApi.showRefusedTiming) inspectorApi.showRefusedTiming(ref.node);
-    if (tab === 'Timing') drawTimeline(ref && ref.node);
+    if (tab === 'Timing') {
+      // Entering a part's Timing returns to the compact panel. Reordering
+      // in Parts only refreshes the lists and leaves the fold alone.
+      var order = timingTab.querySelector('[data-insp-group="section-settings/timing/parts"]');
+      if (order && ref) order.open = false;
+      drawTimeline(ref && ref.node);
+    }
     if (ref) {
       var line = timeline && timeline.querySelector('[aria-current="true"]') || timeline;
-      if (line && line.scrollIntoView) line.scrollIntoView({ block: 'center' });
+      if (line && line.scrollIntoView) line.scrollIntoView({ block: 'nearest' });
     }
     return true;
   }
@@ -722,6 +737,20 @@ export const sectionViewScript = String.raw`
   window.__studio.openSection = openSection;
   window.__studio.revealField = revealField;
 
+  // On a phone the panel sits below the canvas. Keep its lower edge in
+  // sight when the list, the selected row or a refusal makes it taller.
+  if (typeof ResizeObserver !== 'undefined') {
+    var lastHeight = 0;
+    new ResizeObserver(function () {
+      var height = timingTab.offsetHeight;
+      if (lastHeight && height > lastHeight && !shell.hasAttribute('data-timing-view') &&
+          window.matchMedia?.('(max-width:900px)').matches && timingTab.getBoundingClientRect().top < window.innerHeight) {
+        timingTab.scrollIntoView({ block: 'nearest' });
+      }
+      lastHeight = height;
+    }).observe(timingTab);
+  }
+
   // --- the timeline and each part's "Starts … › Timing" line
   var groups = window.__LG_STUDIO_DYN__ && window.__LG_STUDIO_DYN__._groups;
   var timing = groups && groups.motion_timeline;
@@ -736,22 +765,19 @@ export const sectionViewScript = String.raw`
     var current = timingTab.querySelector('[data-part-start]');
     if (ref && current && current.activePress && current.dataset.partStart === timingPart) return;
     if (ref && active && active.closest('[data-part-start]')?.dataset.partStart === timingPart) return;
-    var reveal = state.dyn && state.dyn.reveal;
-    timingTab[!!(reveal && reveal.reveal === 'one_by_one') ? 'setAttribute' : 'removeAttribute']('data-one-by-one', '');
     if (!timing || !timeline) return;
     timing.populate(node, timeline);
     var editor = timingTab.querySelector('[data-part-start]');
     if (editor) editor.remove();
-    if (!ref || !inspectorApi.partTiming) {
+    var line = timeline.querySelector('[aria-current="true"]');
+    if (!ref || !line || !inspectorApi.partTiming) {
       if (editor) inspectorApi.renderTimingErrors?.();
       return;
     }
-    var line = timeline.querySelector('[aria-current="true"]');
     editor = document.createElement('div');
     editor.setAttribute('data-part-start', node.question_id);
     editor.dataset.caption = editor.textContent = (window.__studio.partName ? window.__studio.partName(node) : 'Part') + ' starts';
-    if (line && !timingTab.hasAttribute('data-one-by-one')) line.appendChild(editor);
-    else timeline.after(editor);
+    line.appendChild(editor);
     function original() {
       inspectorApi.partTiming(node, editor, function () {
         afterModelChange();
@@ -809,6 +835,13 @@ export const sectionViewScript = String.raw`
     }
     refreshLinks(selectedNode());
   };
+  // The reveal buttons update the draft on click without firing a change event.
+  timingTab.addEventListener('click', function (event) {
+    if (event.target.closest('[data-reveal-parts]')) inspectorApi.refreshMotion();
+  });
+  timingTab.addEventListener('change', function (event) {
+    if (event.target.closest('[data-insp-control$="/gap-between-parts"]')) inspectorApi.refreshMotion();
+  });
   function refresh() {
     var node = selectedNode();
     drawTimeline(node);
