@@ -2,9 +2,10 @@
 import { describe, expect, it } from "vitest";
 import { judge, type Region } from "./helpers/cms-design";
 import { plantText } from "./helpers/dyn-t125-page";
-import { enter, go, inWorld, js, openFolds, openTab, press, put, reads, scan, stored, type World } from "./helpers/dyn-t127-page";
+import { enter, go, inWorld, js, openFolds, openTab, press, put, reads, save, scan, stored, type World } from "./helpers/dyn-t127-page";
 import { LAWS, SETTINGS, control, drawnAs, frameOf, look, measure, once, same, visit } from "./helpers/dyn-t355-2";
 import { lines } from "./helpers/dyn-t355-3";
+import { DRAWN } from "./helpers/dyn-t355-1";
 const LONG = "Which of these many and very different plans would suit your household best", PICS = process.env.T355_PICS;
 const SCREENS = { "tpl-header": async (w: World) => { await go(w, "Layout Logo"); }, "tpl-look": async (w: World) => { await go(w, "Layout Progress"); await openTab(w.page, "Look"); await w.page.waitForTimeout(300); } };
 /** Every switch on, the longest text in every box, the biggest usual number. */
@@ -18,7 +19,13 @@ for (const width of [390, 1280]) describe(width + "px", () => {
     const out: string[] = [], shoot = async (what: string) => { if (PICS) { await js(page, "innerWidth > 900 || T127.place()?.scrollIntoView({ block: 'start' })"); await page.screenshot({ path: `${PICS}/${name}-${what}-${width}.png`, fullPage: true }); } };
     await open(w); out.push(...(await design(w, width)).map(x => "at rest: " + x)); await shoot("panel"); await longest(w); const l = await design(w, width); out.push(...l.map(x => "longest: " + x)); await shoot("longest");
     await js(page, `T127.place().insertAdjacentHTML("beforeend", "<button id=planted style='width:30px;height:9px;font-size:7px;overflow:hidden;white-space:nowrap'>PLANTED BUTTON TOO LONG</button>")`); if ((await design(w, width)).length <= l.length) out.push("the planted cut button isn't seen"); await js(page, `document.getElementById("planted")?.remove()`);
-    const P = await look(w, width); await visit(w, width, async p => { if (PICS) await p.screenshot({ path: `${PICS}/${name}-visitor-${width}.png` }); }); if (P.logo && !P.whole) out.push("longest: the logo isn't whole"); if (out.length) console.log(`design ${name} ${width} WRONG ${[...new Set(out)].join("\n")}`); expect(out).toEqual([]);
+    // The same longest state, stored, in the preview and on the visitor's page: nothing cut, past the edge or over another part, the logo whole, both alike.
+    const before = JSON.stringify(stored(w)); await save(w); const no = await lines(w); if (no.length) out.push("the longest state isn't stored: " + no); if (JSON.stringify(stored(w)) === before) out.push("the Save of the longest state stored nothing");
+    const WIDE = `{ const e = document.querySelector("[data-frame-region=section_slot]"); e.style.cssText += ";position:relative;margin-left:900px;min-width:1200px"; }`, eye = async (who: string, f: { evaluate(x: string): Promise<unknown> }) => { const seen = await f.evaluate(DRAWN) as string[]; out.push(...seen.map(x => `longest, ${who}: ${x}`)); return seen; };
+    const blind = async (who: string, f: { evaluate(x: string): Promise<unknown> }, seen: string[]) => { await f.evaluate(WIDE); if (!(await f.evaluate(DRAWN) as string[]).some(x => !seen.includes(x) && /sideways|past the edge/.test(x))) out.push(who + ": a part planted past the edge isn't seen"); };
+    const P = await look(w, width), f = await frameOf(w), inPreview = await eye("preview", f); await shoot("longest-saved"); if (PICS) await (await f.frameElement()).screenshot({ path: `${PICS}/${name}-longest-preview-${width}.png` });
+    const V = await visit(w, width, async p => { if (PICS) await p.screenshot({ path: `${PICS}/${name}-longest-visitor-${width}.png`, fullPage: true }); await blind("visitor", p, await eye("visitor", p)); }); await blind("preview", f, inPreview);
+    for (const [who, x] of [["preview", P], ["visitor", V]] as const) if (!x.logo || !x.whole) out.push(`longest, ${who}: the logo isn't whole`); out.push(...same(P, V).map(x => "longest: " + x)); if (out.length) console.log(`design ${name} ${width} WRONG ${[...new Set(out)].join("\n")}`); expect(out).toEqual([]);
   }));
   it(`T355.2 self test ${width}: each check sees its planted fault`, { timeout: 120_000 }, () => inWorld(width, {}, async (w, page) => {
     const blind: string[] = [], V = await visit(w, width), base = stored(w), f = await (await look(w, width), frameOf(w)), H = V.header![3], seen = (n: string, x: string[]) => { if (!x.length) blind.push(n); };

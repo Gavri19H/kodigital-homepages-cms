@@ -117,8 +117,8 @@ export const rows = (s: Setting, width: number) => describe(`${width}px`, () => 
     if (others() !== foreign) out.push("another funnel changed"); expect(out, out.join("\n")).toEqual([]);
   }));
 });
-/** What the theme of the stage draws for each name (seen on two elements that don't share their code). */
-export const THEME: Record<string, string> = {};
+/** What the theme of the stage draws for each name: measured on the start version at 1280 on the visitor's page, as the Background's Colour. Button is Brand's and Button text is Card's colour there. */
+export const THEME: Record<string, string> = { Brand: "rgb(27, 58, 92)", "Second brand": "rgb(42, 80, 128)", Accent: "rgb(232, 93, 38)", Success: "rgb(14, 124, 58)", Error: "rgb(211, 47, 47)", Page: "rgb(245, 247, 250)", Card: "rgb(255, 255, 255)", "Soft fill": "rgb(232, 238, 244)", Border: "rgb(210, 217, 229)", Text: "rgb(26, 31, 54)", "Muted text": "rgb(74, 85, 104)", Button: "rgb(27, 58, 92)", "Button text": "rgb(255, 255, 255)", "Second button": "rgb(242, 246, 250)" };
 
 // ---- the longest state of a screen ----
 export const LONG_TEXT = "Which of these many and very different plans would suit your household best this winter, and what would you change about the one you have today? ".repeat(2).trim();
@@ -127,7 +127,7 @@ export async function fill(w: World, screen: string) {
   const met = new Set<string>(); let added = false;
   for (let round = 0; round < 5; round++) { await openFolds(w.page); const now = (await scan(w.page)).filter(c => !met.has(c.sig)); if (!now.length) break; for (const c of now) { met.add(c.sig);
     if (c.kind === "switch" && c.on !== 1 && !/hide/i.test(c.name)) await press(w, c); // hidden on phones there would be nothing to see
-    else if (c.kind === "list" && screen === "Background" && /^choose/i.test(c.opts[c.on] ?? "")) await put(w, c, 1); // a benefit without its icon isn't saved
+    else if (c.kind === "list" && c.name === "Icon" && c.on < 0) await put(w, c, c.opts.reduce((m, o, i) => o.length > c.opts[m]!.length ? i : m, 0)); // the longest name. // "Choose an icon" is no choice of the list: a benefit without its icon isn't saved
     else if (c.kind === "text" && !/address|hex|url/i.test(c.name)) await put(w, c, /between/i.test(c.name) ? "|" : LONG_TEXT).catch(e => process.stdout.write(`[t355] not filled: ${c.name}: ${(e as Error).message.slice(0, 120)}\n`));
     else if (c.kind === "number") await put(w, c, /width/i.test(c.name) ? "900" : "24"); else if (c.kind === "button" && !added && screen === "Background" && /^\+|^add\b/i.test(c.name) && !/theme/i.test(c.name)) { added = true; await press(w, c); }
     await w.page.waitForTimeout(80); } }
