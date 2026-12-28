@@ -4,8 +4,8 @@ import { run } from "./helpers/dyn-t03-rows";
 import { hasSqlite } from "./helpers/x06-a2-sqlite";
 import { inWorld, T, WIDTHS, type Here, type World } from "./helpers/dyn-t253";
 import { shot } from "./helpers/dyn-t258-new-offer";
-import { start, typeIn } from "./helpers/dyn-t276";
-import { AUCTION, auction, before, FAULTS, fill, HALF, HINT_FAULTS, hint, LOGO, logo, loseVersions, measure, numbers, offer, others, pictures, plants, press, PRICE, price, READING, tell, tellOthers, topSave, VALUE, value, type Before, type Fault, type State } from "./helpers/dyn-t312d";
+import { typeIn } from "./helpers/dyn-t276";
+import { AUCTION, auction, before, FAULTS, fill, HALF, HINT_FAULTS, hint, LOGO, logo, loseVersions, measure, numbers, offer, openReading, others, pictures, plants, press, PRICE, price, READING, tell, tellOthers, topSave, VALUE, value, type Before, type Fault, type State } from "./helpers/dyn-t312d";
 
 process.env.DESIGN_PICS ??= process.env.HAND_PICTURES;
 type Case = Parameters<Parameters<typeof run>[1]>[0];
@@ -20,7 +20,7 @@ const visitor: Way = async (w, h, width, c) => {
 };
 const facebook: Way = async (w, h, width) => { await offer(w, h, "Purchase"); const box = await value(h.p); await fill(h.p, box, ""); return { p: h.p, screen: "lead-offer-partner-facebook", width, said: VALUE, at: topSave(h.p), box, name: "Fixed value" }; };
 const sends: Way = async (_w, h, width) => { await h.type("Here"); await loseVersions(h.p); return { p: h.p, screen: "lead-offer-sends", width, said: HALF, at: topSave(h.p) }; };
-const reply: Way = async (w, h, width) => { await start(w, h, "static"); await typeIn(h.p, "headline", "Fast and easy"); await loseVersions(h.p); return { p: h.p, screen: "lead-offer-reply", width, said: READING, at: h.p.locator("#lg-parse-save").filter({ visible: true }).first() }; };
+const reply: Way = async (w, h, width) => { await openReading(w, h); await typeIn(h.p, "headline", "Fast and easy"); await loseVersions(h.p); return { p: h.p, screen: "lead-offer-reply", width, said: READING, at: h.p.locator("#lg-parse-save").filter({ visible: true }).first() }; };
 
 async function screen(c: Case, w: World, h: Here, width: number, way: Way) {
   const s = await way(w, h, width, c), what = `${s.screen} ${width}`, old = await others(s.p), was = await before(s);

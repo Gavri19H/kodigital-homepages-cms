@@ -9,6 +9,7 @@ import { lineCount, notWhole, settle, type Here, type World } from "./dyn-t253";
 import { middle, shot } from "./dyn-t258-new-offer";
 import { cardBox } from "./dyn-t270";
 import { read } from "./dyn-t271-design";
+import { openAll, READING as REPLY, writeReading } from "./dyn-t276";
 import { EDITOR } from "./t02-nothing-lost";
 
 export const PRICE = "Fixed price (bid): enter a price like 1299.00.", LOGO = "Logo: pick a picture or paste an https:// link.", VALUE = "Fixed value: enter a price, or pick Lead.";
@@ -33,7 +34,12 @@ export function tellOthers(what: string, before: string[], after: string[]) {
 
 /* ---------- the states ---------- */
 export const topSave = (p: Page) => p.locator("[data-insp-host-save]:visible").first();
-export const tab = async (p: Page, name: string) => { await p.locator("[data-insp-tab-btn]:visible").filter({ hasText: new RegExp(`^\\s*${name}\\s*$`) }).first().click({ timeout: 5000 }); await settle(p); };
+/** Since T303 five tabs stand in 'Offer ⋯' at 390: a tab that isn't in sight is looked for there. */
+export async function tab(p: Page, name: string) {
+  const it = p.locator("[data-insp-tab-btn], [role=menuitem], button").filter({ visible: true, hasText: new RegExp(`^\\s*${name}\\s*$`) }).first();
+  if (!await it.isVisible()) { await p.locator("button, summary, [role=button]").filter({ visible: true, hasText: /^\s*Offer\s*(⋯|…|···|\.\.\.)\s*$/ }).first().click({ timeout: 5000 }); await settle(p); }
+  await it.click({ timeout: 5000 }); await settle(p);
+}
 async function fold(p: Page, name: string) {
   const it = p.locator("summary:visible").filter({ hasText: name }).first(); await it.waitFor({ timeout: 5000 });
   if (!await it.evaluate((e: any) => e.parentElement.open)) await it.click(); await settle(p);
@@ -60,6 +66,11 @@ export async function fill(p: Page, box: Locator, words: string) {
 }
 /** Every send of What it sends is lost before it is stored. */
 export const loseVersions = (p: Page) => p.route(/\/payload-schemas\/?$/, r => r.request().method() === "POST" ? r.abort() : r.fallback());
+/** Reading the reply open, READING in its boxes, the price fixed: T276's start, with Test opened by `tab`. */
+export async function openReading(w: World, h: Here) {
+  writeReading(w, REPLY); w.kit.database.prepare("UPDATE leadgen_offers SET calls_provider_api = 1, bid_source = 'static' WHERE public_id = ?").run(w.id);
+  await h.reload(); await tab(h.p, "Test"); await openAll(h.p);
+}
 /** Settings of an auction. UNPROVEN: the bodies of the two sends and the address of the page. */
 export async function auction(w: World, h: Here) {
   const quote = await w.kit.send("POST", "/quotes", { quote_name: "Fresh start", activity: "quote_funnel", vertical: "life" });
