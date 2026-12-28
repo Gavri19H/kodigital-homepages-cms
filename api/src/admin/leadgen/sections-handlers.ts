@@ -2743,7 +2743,7 @@ async function loadPreviewLivePage(db: D1Database, funnel: LeadgenFunnelRow, var
       loadSharedPages(db, quote.id).catch(() => []),
       served === null ? [] : loadVariantPages(db, served.id),
       // No served version: the quote's own areas still give the counter (the preview-progress.ts -1 idiom).
-      resolveQuoteDyn(db, settings, { quoteId: quote.id, funnelId: funnel.id, variantId: served?.id ?? -1 }),
+      resolveQuoteDyn(db, settings, { quoteId: quote.id, funnelId: funnel.id, variantId: served?.id ?? -1 }, funnel.theme_json),
     ]);
     return { quote, funnel, served, dyn, pages: dedupeSharedFirstPage([...sharedPages, ...variantPages], sharedPages.length) };
   } catch (error) {

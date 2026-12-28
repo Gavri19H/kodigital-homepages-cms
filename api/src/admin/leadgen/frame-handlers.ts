@@ -102,7 +102,7 @@ async function funnelBaseDesignId(db: D1Database, funnel: LeadgenFunnelRow): Pro
   return variants[0]?.funnel_design_id ?? "default";
 }
 
-function refreshFunnelFrame(c: AdminContext, funnel: LeadgenFunnelRow): Promise<number> {
+export function refreshFunnelFrame(c: AdminContext, funnel: LeadgenFunnelRow): Promise<number> {
   if (funnel.status !== "active") return bumpActiveVariantContentVersionsOnly(c.env.DB, funnel.id);
   return bumpActiveVariantContentVersions(c.env.DB, funnel.id, {
     env: c.env, ctx: cacheExecutionCtx(c) as ExecutionContext | undefined,
@@ -693,6 +693,9 @@ async function prepareThemeBody(c: AdminContext, funnel: LeadgenFunnelRow, body:
   // without them keeps the stored ones (C-34: an editor that does not show them never clears them), on a saved-theme
   // switch too. The engine marker is never set or cleared here: a body may only repeat the stored one, and a body
   // without it keeps it. Nothing stored → the body is saved as it is (byte-identical to before).
+  if (rawBody.part_looks !== undefined && JSON.stringify(rawBody.part_looks) !== JSON.stringify(storedTheme?.part_looks)) {
+    return c.json({ error: "Change part looks in the section editor." }, 400);
+  }
   if (rawBody["engine"] !== undefined && rawBody["engine"] !== storedTheme?.["engine"]) {
     return c.json(
       {
@@ -710,7 +713,7 @@ async function prepareThemeBody(c: AdminContext, funnel: LeadgenFunnelRow, body:
     if (looks === undefined) delete raw["looks"];
     else raw["looks"] = looks;
   }
-  for (const key of ["looks", "engine"] as const) {
+  for (const key of ["looks", "engine", "part_looks"] as const) {
     if (rawBody[key] === undefined && storedTheme?.[key] !== undefined) raw = { ...raw, [key]: storedTheme[key] };
   }
 
@@ -770,7 +773,7 @@ async function prepareFunnelOwnDyn(
       return c.json({ error: "This funnel uses a saved theme. Change this setting on that theme." }, 409);
     }
     // The funnel's own looks and its engine marker are not the deleted theme's: they stay.
-    const own = Object.fromEntries(Object.entries(stored).filter(([key]) => key === "looks" || key === "engine"));
+    const own = Object.fromEntries(Object.entries(stored).filter(([key]) => key === "looks" || key === "engine" || key === "part_looks"));
     stored = Object.keys(own).length > 0 ? own : null;
   }
   const errors: Record<string, string> = {};

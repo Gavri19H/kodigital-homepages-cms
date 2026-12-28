@@ -831,7 +831,7 @@ export interface ThemeIdRef {
   theme_id: string;
 }
 
-const THEME_REF_KEYS: ReadonlySet<string> = new Set(["theme_id", "looks", "engine"]);
+const THEME_REF_KEYS: ReadonlySet<string> = new Set(["theme_id", "looks", "engine", "part_looks"]);
 
 // D9/B3: the saved theme record's settings a funnel can hold its own value of — not the name (the saved theme's
 // own) nor looks (the funnel's own looks keep their own key).
@@ -917,7 +917,7 @@ export function themeJsonKind(value: unknown): ThemeJsonKind {
     }
   }
   if (!isRecord(parsed)) return "none";
-  const keys = Object.keys(parsed).filter(key => key !== "looks" && key !== "engine");
+  const keys = Object.keys(parsed).filter(key => key !== "looks" && key !== "engine" && key !== "part_looks");
   if (keys.length === 0) return "none";
   return (keys.length === 1 && keys[0] === "theme_id") || isThemeIdRef(parsed) ? "ref" : "inline";
 }
@@ -939,7 +939,7 @@ export function editorThemeJson<T>(value: T): T | null {
   }
   if (!isRecord(parsed)) return value;
   const ref = isThemeIdRef(parsed);
-  const drop = (key: string) => key === "looks" || key === "engine" || (ref && OWN_VALUE_KEYS.has(key));
+  const drop = (key: string) => key === "looks" || key === "engine" || key === "part_looks" || (ref && OWN_VALUE_KEYS.has(key));
   if (!Object.keys(parsed).some(drop)) return value;
   const rest = Object.fromEntries(Object.entries(parsed).filter(([key]) => !drop(key)));
   if (Object.keys(rest).length === 0) return null;
@@ -3152,6 +3152,7 @@ const THEME_TOP_KEYS: ReadonlySet<string> = new Set([
   // Looks (draw-api v1 §2): the funnel's own look values and the engine marker are not theme settings. They are
   // checked where they are saved (the admin PUT); here they never make the inline theme invalid.
   "looks",
+  "part_looks",
   "engine",
 ]);
 

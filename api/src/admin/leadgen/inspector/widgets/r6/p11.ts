@@ -8,6 +8,7 @@ import { MAX_SHOWN } from "../../../../../public/leadgen/dynamic/reviews/model";
 import { TOAST_HEIGHT_PX, TOAST_NUDGE_MAX, TOAST_STAYS, TOAST_TEXT_PX } from "../../../../../public/leadgen/dynamic/r6-p11/toast-model";
 import { funnelOwnBody } from "../../../../../public/leadgen/dynamic/r6-m02/funnel-look";
 import { embedFn } from "../../../embed-fn";
+import { SAVE_FETCH, CHANGED_ELSEWHERE } from "../../../save-fetch";
 import { LOOK_VERSION } from "../../../record-etag";
 import { FUNNEL_LOOK_HEADING, RESET_CAPTION, USE_CAPTION } from "../../../../../public/leadgen/dynamic/r6-m02/words";
 import { registerInspectorWidget } from "../../adapter";
@@ -252,7 +253,8 @@ const TOAST_CHIPS: Record<string, { field: string; map: Record<string, unknown> 
 const TOAST_LOOK_FIELDS = ["look", "corners", "position", "width", "height", "height_px", "beside_next", "nudge", "pull_up", "space",
   "appear", "stays_s", "leave", ...Object.keys(TOAST_COLOUR_ROWS), "text_size_px"];
 // The theme's Short messages (dynamic/l5/looks.ts TOAST_OPTIONS) that a toast look can become the funnel default for.
-const THEME_TOAST = { look: "style", corners: "corner", position: "place", appear: "appear", leave: "leave" };
+const THEME_TOAST = { look: "style", corners: "corner", position: "place", appear: "appear", leave: "leave",
+  bar_colour: "bar_colour", icon_colour: "icon_colour" };
 // The question types whose after_answer editor draws the toast's messages (spec/motion/part-answer-toast.ts toastViewOf).
 function toastTypes(): readonly string[] {
   const target = afterAnswerEditors.find(group => group.key === "after_answer")?.target;
@@ -270,6 +272,7 @@ registerInspectorWidget({
         `aria-pressed="false">${label}</button>`).join("") + `</div>` +
       `<p class="form-help" data-r6-toast-default>Funnel default (Part and motion defaults › Short messages)</p>`,
     script: SHARED_SCRIPT + `
+  ${SAVE_FETCH}
   var toastChips = ${JSON.stringify(TOAST_CHIPS)};
   var toastColours = ${JSON.stringify(TOAST_COLOUR_ROWS)};
   var toastSizeRow = ${JSON.stringify(TOAST_TEXT_SIZE_ROW)};
@@ -638,12 +641,32 @@ registerInspectorWidget({
       if (item && words[at]) item.textContent = words[at];
     });
   }
+  var toastVersion = ${JSON.stringify(LOOK_VERSION)};
+  function ownToast(reply) {
+    var theme = reply.theme || {}, own = theme.theme_id ? reply.own : theme;
+    return own && own.dyn && own.dyn.toast;
+  }
+  function toastRevision(reply) {
+    return JSON.stringify([reply.theme && reply.theme.theme_id, ownToast(reply)]);
+  }
+  function toastUrl(funnel) {
+    return '/api/admin/leadgen/funnels/' + encodeURIComponent(funnel.public_id) + '/theme';
+  }
+  function readToastTheme(url) {
+    return saveFetch(url, { headers: toastVersion }).then(function (reply) {
+      var tag = reply.headers.get('ETag');
+      if (!reply.ok || !tag) throw 0;
+      return reply.json().then(function (body) {
+        if (!body || !('theme' in body)) throw 0;
+        return { tag: tag, body: body };
+      });
+    });
+  }
   function funnelLook(view, reset) {
     var toast = toastRead(view);
     if (reset) {
       view.toast = toast;
       Object.keys(themeToast).forEach(function (key) { delete view.toast[key]; });
-      Object.keys(toastColours).forEach(function (key) { delete view.toast[key]; });
       delete view.toast.text_size_px;
       toastShow(view);
       toastEdit(view);
@@ -665,42 +688,69 @@ registerInspectorWidget({
       }, function () {});
       return;
     }
+    if (view.promoting) return;
+    var save = document.getElementById('lg-section-save');
+    if (save && !save.disabled) { tSay(view, 'Save the section first, then use its look.', true); return; }
     var picked = Object.keys(themeToast).filter(function (key) { return toast[key] !== undefined; });
-    if (!picked.length) { tSay(view, 'Pick a look, corners, position or motion first.', true); return; }
+    if (!picked.length) { tSay(view, 'Change the style of this part first.', true); return; }
     var values = {};
     picked.forEach(function (key) { values[themeToast[key]] = toast[key]; });
-    // The funnel default is the theme's Short messages (dyn.toast), kept on the one funnel open in Studio (S0 rows 896
-    // and 1397): beside its saved theme, never in it.
-    var context = window.__LG_INSPECTOR__.funnelContext;
-    tSay(view, 'Finding the funnel…');
-    (context ? context() : Promise.resolve(null)).then(function (funnel) {
-      if (!funnel) { tSay(view, 'Add this section to a funnel first.', true); return null; }
-      var name = funnel.funnel_name || funnel.public_id;
-      if (!window.confirm('Use this look for every answer toast in ' + name + '? Parts that set their own look keep it.')) { tSay(view, ''); return null; }
-      tSay(view, 'Saving…');
-      var themeUrl = 'funnels/' + encodeURIComponent(funnel.public_id) + '/theme';
-      // The version of what was read goes with the save: a theme given to the funnel in between is never undone.
-      var version = ${JSON.stringify(LOOK_VERSION)}, seen = {}, sent;
-      return libraryCall(themeUrl, { credentials: 'same-origin', headers: version }, seen).then(function (reply) {
-        var id = reply.theme && reply.theme.theme_id;
-        // Only a deleted saved theme (404) counts as none: any other failure must not drop the funnel's theme.
-        var saved = id ? fetch('/api/admin/leadgen/themes/' + encodeURIComponent(id), { credentials: 'same-origin' }).then(function (response) {
-          if (response.status === 404) return null;
-          if (!response.ok) throw new Error('The saved theme could not be read. HTTP ' + response.status);
-          return response.json().then(function (body) { return body.item; });
-        }) : Promise.resolve(null);
-        return saved.then(function (record) {
-          sent = funnelOwnBody(reply, record, { dyn: { toast: values } });
-          return libraryCall(themeUrl, { method: 'PUT', credentials: 'same-origin',
-            headers: Object.assign({ 'Content-Type': 'application/json' }, version, seen.tag ? { 'If-Match': seen.tag } : {}),
-            body: JSON.stringify(sent) });
+    view.promoting = true;
+    var url, sent;
+    function matches(reply, asked) {
+      var stored = ownToast(reply);
+      return stored && Object.keys(asked).every(function (key) { return stored[key] === asked[key]; });
+    }
+    function promote(current) {
+      var reply = current.body, id = reply.theme && reply.theme.theme_id;
+      if (view.pendingLook) {
+        if (!matches(reply, view.pendingLook.values) && view.pendingLook.tag !== current.tag) throw 412;
+        view.pendingLook = null;
+        if (matches(reply, values)) return reply;
+      } else if (view.openedToast && view.openedToast !== toastRevision(reply)) {
+        throw 412;
+      }
+      var saved = id ? saveFetch('/api/admin/leadgen/themes/' + encodeURIComponent(id)).then(function (response) {
+        if (response.status === 404) return null;
+        if (!response.ok) throw 0;
+        return response.json().then(function (body) { if (!body.item) throw 0; return body.item; });
+      }) : Promise.resolve(null);
+      return saved.then(function (record) {
+        sent = funnelOwnBody(reply, record, { dyn: { toast: values } });
+        view.pendingLook = { tag: current.tag, values: values };
+        return saveFetch(url, { method: 'PUT',
+          headers: Object.assign({ 'Content-Type': 'application/json' }, toastVersion, { 'If-Match': current.tag }),
+          body: JSON.stringify(sent) }).then(function (response) {
+          if (!response.ok) throw response.status;
+          if (!response.headers.get('ETag')) throw 0;
+          return response.json().then(function (body) { if (!body || !('theme' in body)) throw 0; return body; });
+        }).catch(function (status) {
+          if (status >= 400 && status < 500) { view.pendingLook = null; throw status; }
+          return readToastTheme(url).then(function (after) { if (!matches(after.body, values)) throw 0; return after.body; });
         });
-      }).then(function () { return { name: name, sent: sent }; });
+      });
+    }
+    window.__LG_INSPECTOR__.funnelContext().then(function (funnel) {
+      if (!funnel) { tSay(view, 'Add this section to a funnel first.', true); return; }
+      url = toastUrl(funnel);
+      var name = funnel.funnel_name || funnel.public_id;
+      return window.__studio.messages.confirmStep({ title: 'Use this look for every answer toast in ' + name + '?',
+        body: 'Parts with their own look keep it.', confirm: 'Use', cancel: 'Cancel' }).then(function (yes) {
+        if (!yes) return;
+        tSay(view, 'Saving…');
+        return Promise.resolve(view.openingToast).then(function () { return readToastTheme(url); }).then(promote);
+      });
     }).then(function (stored) {
       if (!stored) return;
-      if (window.__LG_INSPECTOR__.rereadTheme) window.__LG_INSPECTOR__.rereadTheme(stored.sent.theme_json, { dyn: { toast: values } });
+      view.openedToast = toastRevision(stored);
+      view.pendingLook = null;
+      if (window.__LG_INSPECTOR__.rereadTheme) window.__LG_INSPECTOR__.rereadTheme(sent ? sent.theme_json : {}, { dyn: { toast: values } });
       tSay(view, 'Saved for the whole funnel.');
-    }, function (error) { tSay(view, (error && error.message) || 'Could not save. Try again.', true); });
+    }, function (status) {
+      if (status === 412) view.pendingLook = null;
+      tSay(view, status === 412 ? ${JSON.stringify(CHANGED_ELSEWHERE)} :
+        view.pendingLook ? 'Save not confirmed. Try again.' : 'Not saved. Try again.', true);
+    }).finally(function () { view.promoting = false; });
   }
   window.__LG_INSPECTOR__.widget('r6-p11-2', {
     mount: function (slot, ctx) {
@@ -763,6 +813,14 @@ registerInspectorWidget({
     },
     populate: function (record, slot) {
       var view = slot.answerToast;
+      var context = window.__LG_INSPECTOR__.funnelContext;
+      if (!view.openingToast && context) {
+        view.openingToast = context().then(function (funnel) {
+          if (funnel) return readToastTheme(toastUrl(funnel)).then(function (current) {
+            view.openedToast = toastRevision(current.body);
+          });
+        }).catch(function () { view.openingToast = null; });
+      }
       var stored = readPath(record, 'props.dyn.answer_toast');
       view.loaded = stored === undefined ? '{}' : JSON.stringify(stored);
       view.toast = stored && typeof stored === 'object' && !Array.isArray(stored) ? cloneRecord(stored) : {};
@@ -774,7 +832,7 @@ registerInspectorWidget({
       // writes the toast's funnel default (the theme's Short messages) itself.
       var whole = view.rows[T + 'style/look-for-the-whole-funnel'];
       if (whole) { whole.hidden = false; funnelLabels(whole); }
-      tSay(view, '');
+      if (!view.pendingLook) tSay(view, '');
       drawRaw(view, null);
       drawFollows(view, record);
       toastShow(view);

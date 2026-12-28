@@ -1,6 +1,6 @@
 // M02 — "Look for the whole funnel" (catalogue 0-shared.js STD.funnelLook, L1-G4-2 / L8b-07).
-// One funnel-level store: the quote area "part_looks" (leadgen_dyn_quote_settings, area = "part_looks"),
-// { "<catalogue part entry>": { "<stored part path>": value } }. Absent by default: no row until a person presses
+// The funnel’s theme_json.part_looks overrides the legacy quote area "part_looks" by kind. Both hold
+// { "<catalogue part entry>": { "<stored part path>": value } }. Absent by default: no entry until a person presses
 // "Use this look for every part of this kind". Every part of that kind in the funnel draws a stored value at each path
 // it does not set itself; a part that sets its own value there keeps it.
 // Leaf module (types only): imported by the visitor resolver path, the admin routes and the tests.
@@ -353,4 +353,10 @@ export function applyQuotePartLooks(
     const next = applyPartLooksToContentJson(section.content_json, looks);
     if (next !== section.content_json) section.content_json = next;
   }
+}
+
+// A funnel replaces a whole kind, leaving the other quote defaults intact.
+export function mergedLooks(base: unknown, overrides: unknown) {
+  const own = projectPartLooks(overrides);
+  return own ? { ...projectPartLooks(base), ...own } : projectPartLooks(base);
 }

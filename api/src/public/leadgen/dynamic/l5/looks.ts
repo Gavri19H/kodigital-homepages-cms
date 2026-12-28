@@ -1,3 +1,4 @@
+import { funnelColourCss, isFunnelColour, ownColourInk } from "../../designs/colour";
 import type { DynIssue, DynThemeGroupDef } from "../registry";
 
 export const TOAST_DEFAULTS = { style: "soft", corner: "rounded", place: "inline" } as const;
@@ -60,10 +61,17 @@ function validateSettings(
 }
 
 export function validateToast(value: unknown): DynIssue[] {
-  return validateSettings(value, "toast", TOAST_OPTIONS, {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return validateSettings(value, "toast", TOAST_OPTIONS);
+  const { bar_colour, icon_colour, ...choices } = value as Record<string, unknown>;
+  const issues = validateSettings(choices, "toast", TOAST_OPTIONS, {
     appear: 'For "How it appears", choose None, Fade up, Rise from the bottom or Pop.',
     leave: 'For "How it leaves", choose Fade out, Drop down or Stays until the screen changes.',
   });
+  for (const [path, colour] of Object.entries({ bar_colour, icon_colour })) {
+    if (colour !== undefined && !isFunnelColour(colour))
+      issues.push({ path, code: "invalid_setting", message: "Choose a theme or custom colour." });
+  }
+  return issues;
 }
 
 export function validateNumberLook(value: unknown): DynIssue[] {
@@ -86,6 +94,11 @@ export function toastCssVars(value: Record<string, unknown>): Record<string, str
     "--lg-dyn-toast-shadow": shadow,
     "--lg-dyn-toast-place": TOAST_OPTIONS.place.find(place => place === value.place) ?? TOAST_DEFAULTS.place,
   };
+  if (isFunnelColour(value.bar_colour)) {
+    vars["--lg-dyn-toast-bg"] = funnelColourCss(value.bar_colour, bg);
+    vars["--lg-dyn-toast-fg"] = ownColourInk(value.bar_colour) ?? `var(--lg-dyn-ink-on-${value.bar_colour},${fg})`;
+  }
+  if (isFunnelColour(value.icon_colour)) vars["--lg-dyn-toast-icon"] = funnelColourCss(value.icon_colour, brand);
   if (hasKey(toastLeaveFrames, value.leave)) vars["--lg-dyn-toast-leave"] = value.leave;
   return vars;
 }
@@ -101,6 +114,11 @@ function toastCss(value: Record<string, unknown>): string {
   // The L2 pack injects [data-l2-toast] after the theme sheet. Each state
   // selector has higher specificity and matches only its own animation.
   let css = "";
+  // L2 paints a tick unless the question explicitly asks for another icon.
+  if (isFunnelColour(value.icon_colour)) {
+    css += "[data-l2-toast]:not([data-l2-toast-icon]),[data-l2-toast][data-l2-toast-icon=tick]{gap:.75rem}" +
+      "[data-l2-toast]:not([data-l2-toast-icon])::before,[data-l2-toast][data-l2-toast-icon=tick]::before{background:var(--lg-dyn-toast-icon)}";
+  }
   if (hasKey(toastAppearFrames, value.appear)) {
     css += toastAnimation(
       "[data-l2-toast]:not([data-l2-toast-leaving])", "lg-dyn-toast-appear", toastAppearFrames[value.appear],
