@@ -6,7 +6,7 @@ import { API } from "./t02-nothing-lost";
 import app from "../../src/index";
 import { ctxCapture } from "./leadgen-analytics-harness";
 import { picture } from "./cms-design";
-import { answers, settle, type Asked } from "./dyn-t325-pieces-a";
+import { answers, notWhole, settle, type Asked } from "./dyn-t325-pieces-a";
 
 export { API, EDITOR, picture, type Obj, type Page, type Tab, type Locator };
 if (process.env.HAND_PICTURES) process.env.DESIGN_PICS ??= process.env.HAND_PICTURES;
@@ -15,9 +15,10 @@ export const nap = (ms: number) => new Promise(r => setTimeout(r, ms));
 export const note = (file: string, text: string) => { mkdirSync(DIR, { recursive: true }); appendFileSync(`${DIR}/${file}`, text + "\n"); };
 export const LINE = "Changed in another window. Copy your change, reload, then save again.";
 export const LOST = "Save not confirmed. Try again.";
+export const REFUSED = "Not saved. Try again.";
 export const AUCTION = "Leads split";
 
-/** One database: a funnel with East, West and North, East in versions A and B, two rules, an auction with two offers of three and two buckets. */
+/** One database: a funnel with East, West and North, East in versions A and B, two rules, an auction with two offers of three and three buckets. */
 export async function world() {
   const s = await openStage({ runtimeAssets: true, seedOffers: false, usVisitor: true, ordinaryBrowser: true });
   const shared = await s.section("Welcome", [words("Welcome"), next()]), own = await s.section("Details", [words("Details"), next()]);
@@ -36,8 +37,9 @@ export async function world() {
   await tried("Winter", make("Winter", "eligibility", 1)); await tried("No renters", make("No renters", "disqualification", 3));
   await tried("version B", s.send("POST", `/variants/${q.variant}/fork`, { arm: { share_bp: 5000, start: true } })); // as the A/B tab does it
   await tried("routing rule", s.send("POST", `/quotes/${q.id}/routing-rules`, { rule_name: "Spring", priority: 1, conditions_json: { groups: [{ field: "utm_source", op: "eq", value: "facebook" }] }, feed_name: "spring" }));
-  for (const name of ["Owners", "Renters"]) await tried(name, s.send("POST", `/auctions/${auction}/buckets`, { name, conditions_json: { groups: [{ field: "os", op: "eq", value: "ios" }] }, shares: [{ name: "A", share_pct: 50 }, { name: "B", share_pct: 50 }] }));
-  return { s, q, rows, auction, offers, placements, close: async () => { try { await s.close(); } finally { s.db.close(); } } };
+  const addBucket = (name: string) => s.send("POST", `/auctions/${auction}/buckets`, { name, conditions_json: { groups: [{ field: "os", op: "eq", value: "ios" }] }, shares: [{ name: "A", share_pct: 50 }, { name: "B", share_pct: 50 }] });
+  for (const name of ["Owners", "Renters", "Movers"]) await tried(name, addBucket(name));
+  return { s, q, rows, make, addBucket, auction, offers, placements, close: async () => { try { await s.close(); } finally { s.db.close(); } } };
 }
 export type World = Awaited<ReturnType<typeof world>>;
 
@@ -63,10 +65,13 @@ export const inventory = (p: Page) => p.evaluate(`(() => { const d = document, c
   } return out.join("\\n"); })()`) as Promise<string>;
 export async function survey(p: Page, name: string, shoot = true) { note("inventory.txt", `\n=== ${name} | ${p.url().replace(EDITOR, "")}\n` + await inventory(p));
   if (shoot) await picture(p, "open-" + name).catch(e => note("setup.txt", "picture " + name + ": " + String(e).slice(0, 120))); }
+/** While set, the press of the button of this name is a double click of the mouse. */
+let doubled: RegExp | null = null;
+const clicks = (name: string) => doubled?.test(name) ? { clickCount: 2 } : {};
 /** The button, tab, link or menu entry of exactly this name in sight. */
 export const named = (at: Page | Locator, name: string) => at.locator("button, a, summary, [role=button], [role=tab], [role=menuitem]")
   .filter({ hasText: new RegExp("^\\s*" + name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*$"), visible: true });
-export async function tap(at: Page | Locator, name: string) { const all = named(at, name), n = await all.count(); if (n !== 1) throw new Error(`"${name}" stands there ${n} times`); await all.click(); }
+export async function tap(at: Page | Locator, name: string) { const all = named(at, name), n = await all.count(); if (n !== 1) throw new Error(`"${name}" stands there ${n} times`); await all.click(clicks(name)); }
 /** Collects every finding of a case, then fails once with all of them. */
 export async function trial(name: string, body: (add: (what: string, bad: unknown) => void, step: (what: string, go: () => Promise<unknown>) => Promise<void>) => Promise<void>) {
   const bad: string[] = [], add = (what: string, saw: unknown) => { if (saw !== "" && saw !== true) bad.push(what + ": " + (typeof saw === "string" ? saw : N(saw)).slice(0, 500)); };
@@ -83,7 +88,9 @@ export interface Row {
   /** Brings the control in sight. */ ready: (p: Page, w: World) => Promise<unknown>;
   /** What this window wants; `n` tells one wish from another. Returns the boxes that must keep it. */ type?: (p: Page, n: number, w: World) => Promise<Locator | void>;
   press: (p: Page, n: number, w: World) => Promise<unknown>;
-  /** Where the line belongs. */ place?: (p: Page) => Locator;
+  /** The name of the button that saves, for the double click. */ last?: RegExp;
+  /** The box the line belongs in, as CSS. */ place?: string;
+  /** The controls it stands with: at most 90 px above or below. */ beside?: (p: Page) => Locator;
   /** The first window's change through the server, where a page of its own can't make it. */ there?: (w: World) => Promise<unknown>;
   /** Back to the first state, before a case and between lost answers. */ reset?: (w: World) => Promise<unknown>;
   /** A press that can't be repeated (delete): no second Save after the reload. */ once?: boolean;
@@ -97,10 +104,17 @@ export async function heard(p: Page, words: string, ms = 5000) { const it = show
 const answered = async (x: Win, from: number, ms = 6000) => { for (const end = Date.now() + ms; Date.now() < end && !(x.a.asked.length > from && x.a.asked.every(q => q.status));) await nap(50); await rest(x.p); };
 export async function act(r: Row, w: World, x: Win, n: number, typed = false) { if (!typed) await r.type?.(x.p, n, w); const from = x.a.asked.length; await r.press(x.p, n, w); await answered(x, from); return x.a.asked.slice(from); }
 export async function window(w: World, width: number, r: Row) { const x = await open(w, width, r.url(w)); await r.ready(x.p, w); await settle(x.p); return x; }
+/** Every value one can see in a field, in order: what is typed must be there letter for letter. */
+const typed = (p: Page) => p.evaluate(`[...document.querySelectorAll("input, select, textarea")].filter(e => e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })).map(e => (e.id || e.getAttribute("aria-label") || e.name || e.type) + "=" + (e.type === "checkbox" || e.type === "radio" ? e.checked : e.value)).join(" | ")`) as Promise<string>;
+/** After a press the keyboard stands on something one sees, not at the top of the page. */
+async function focus(p: Page, add: Say, when: string, only = false) { const at = await p.evaluate(`(() => { const e = document.activeElement; return !e || e === document.body || !e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) ? "" : e.tagName.toLowerCase() + (e.id ? "#" + e.id : "") + " " + (e.innerText || e.getAttribute("aria-label") || "").trim().slice(0, 40); })()`) as string;
+  note("focus.txt", when + " | " + (at || "NOWHERE")); if (!at && !only) add(when, "the focus is nowhere"); }
 const reload = async (x: Win, r: Row, w: World) => { await x.p.reload(); await rest(x.p); await r.ready(x.p, w); await settle(x.p); };
 async function line(p: Page, r: Row, words: string, add: Say, when: string) { const n = await heard(p, words);
   if (n !== 1) return add(when, `“${words}” stands ${n} times; the page says: ${(await p.locator("[role=alert], [role=status], .form-error").filter({ visible: true }).allInnerTexts()).join(" | ").slice(0, 300)}`);
-  if (r.place && await shown(r.place(p), words).count() !== 1) add(when, "the line does not stand with its controls"); }
+  const it = shown(p, words), cut = await notWhole(it); if (cut) add(when, `“${words}” is not whole in sight: ` + cut);
+  if (r.place && !await it.evaluate((e: any, css) => !!e.closest(css), r.place)) add(when, "the line does not stand in its place; it stands in " + await it.evaluate((e: any) => { const up = []; for (let x = e; x && up.length < 5; x = x.parentElement) up.push(x.tagName.toLowerCase() + (x.id ? "#" + x.id : "") + "." + String(x.className).slice(0, 40)); return up.join(" < "); }));
+  if (r.beside) { const a = await it.boundingBox(), b = await r.beside(p).boundingBox(); if (!a || !b || Math.max(a.y - (b.y + b.height), b.y - (a.y + a.height)) > 90) add(when, "the line stands away from its button: " + N([a, b])); } }
 
 /** After 1 to 3: the older window is refused, twice; a reload shows the other's; then the own Save, a second and a double press. */
 export async function older(w: World, width: number, r: Row, add: Say, step: Step, strip = false) {
@@ -108,21 +122,22 @@ export async function older(w: World, width: number, r: Row, add: Say, step: Ste
   const here = await window(w, width, r), other = r.there ? null : await window(w, width, r); let first = "";
   try {
     if (strip) await here.p.route(u => u.origin === EDITOR, route => { const headers = { ...route.request().headers() }; delete headers["if-match"]; return route.fallback({ headers }); });
-    const box = await r.type?.(here.p, 1, w), before = stored(w, r);
+    await r.type?.(here.p, 1, w); const before = stored(w, r), mine = await typed(here.p);
     if (r.there) await r.there(w); else add("the first window's Save", (await act(r, w, other!, 2)).some(q => q.status < 300) || wire(other!.a));
     first = stored(w, r); if (first === before) add("SET-UP: the first window stored nothing", r.name);
-    for (const nth of ["the older window", "pressed again without a reload"]) await step(nth, async () => {
+    for (const nth of ["the older window", "pressed again without a reload"].slice(0, strip ? 1 : 2)) await step(nth, async () => {
       const sent = await act(r, w, here, 1, true), now = stored(w, r);
       if (now !== first) add(nth + " wrote over the other's choice", differs(first, now));
       if (sent.some(q => q.status !== 412)) add(nth + ", its answers", wire(here.a).slice(-3));
-      await line(here.p, r, LINE, add, nth); if (box && now === first && !await box.isVisible()) add(nth, "what was typed is gone");
-      if (box && nth === "the older window") await picture(here.p, `refused-${r.name.replace(/\W+/g, "-")}-${width}`).catch(() => {}); });
+      await line(here.p, r, LINE, add, nth); const still = await typed(here.p); if (r.type && now === first && still !== mine) add(nth + ", what was typed", differs(mine, still)); await focus(here.p, add, `${r.name}, ${nth}`);
+      if (r.type && nth === "the older window") await picture(here.p, `refused-${r.name.replace(/\W+/g, "-")}-${width}`).catch(() => {}); });
     if (r.once) return;
     await step("after a reload", async () => { const kept = stored(w, r); await reload(here, r, w); if (await heard(here.p, LINE, 300)) add("after a reload", "the line still stands");
       const own = await act(r, w, here, 3); if (stored(w, r) === kept || own.some(q => q.status >= 300)) add("its own Save after the reload is not stored", wire(here.a).slice(-3));
-      const two = stored(w, r), again = await act(r, w, here, 4); if (stored(w, r) === two || again.some(q => q.status >= 300) || await heard(here.p, LINE, 300)) add("the own second press", wire(here.a).slice(-3));
-      await r.type?.(here.p, 5, w); const from = here.a.asked.length; await Promise.all([r.press(here.p, 5, w), nap(30).then(() => r.press(here.p, 5, w).catch(() => {}))]); await answered(here, from);
-      if (here.a.asked.slice(from).some(q => q.status >= 300) || await heard(here.p, LINE, 300)) add("a double press", wire(here.a, from)); });
+      const two = stored(w, r), again = await act(r, w, here, 4); if (stored(w, r) === two || again.some(q => q.status >= 300) || await heard(here.p, LINE, 300)) add("the own second press", wire(here.a).slice(-3)); await focus(here.p, add, r.name + ", the own second press", r.auction);
+      await r.type?.(here.p, 5, w); const from = here.a.asked.length, was = stored(w, r); doubled = r.last ?? null; try { await r.press(here.p, 5, w); } finally { doubled = null; } await answered(here, from);
+      if (!r.last) add("SET-UP: no name for the double press", r.name); if (stored(w, r) === was) add("a double press is not stored", wire(here.a, from));
+      if (here.a.asked.slice(from).some(q => q.status >= 300) || await heard(here.p, LINE, 300)) add("a double press", wire(here.a, from)); await focus(here.p, add, r.name + ", a double press", r.auction); });
   } finally { await here.p.close(); await other?.p.close(); }
 }
 /** Decisions 5 and 6: the answer is lost after or before the server stored it. */
@@ -130,15 +145,33 @@ export async function lost(w: World, width: number, r: Row, add: Say, step: Step
   await r.reset?.(w);
   const here = await window(w, width, r);
   try {
-    await step("stored, its answer lost", async () => { await r.type?.(here.p, 1, w); const was = stored(w, r); here.a.way = "lost"; await act(r, w, here, 1, true); const kept = stored(w, r); if (kept === was) add("SET-UP: nothing was stored", wire(here.a));
+    await step("stored, its answer lost", async () => { await r.type?.(here.p, 1, w); const was = stored(w, r); here.a.way = "lost"; await act(r, w, here, 1, true); const kept = stored(w, r); await focus(here.p, add, r.name + ", a lost answer", r.auction); if (kept === was) add("SET-UP: nothing was stored", wire(here.a));
       if (!r.auction) { await line(here.p, r, LOST, add, "stored, its answer lost"); const from = here.a.asked.length; await act(r, w, here, 1, true).catch(() => []);
         if (stored(w, r) !== kept) add("the next press after a lost answer changes the store", differs(kept, stored(w, r))); if (here.a.asked.length > from) add("sent twice", wire(here.a, from)); if (await heard(here.p, LOST, 200)) add("the next press", "‘Save not confirmed’ still stands though it is stored"); } });
-    await step("lost, then the other window", async () => { await r.reset?.(w); await reload(here, r, w); here.a.way = "lost"; await act(r, w, here, 3);
-      const other = r.there ? null : await window(w, width, r); try { if (r.there) await r.there(w); else await act(r, w, other!, 2); } finally { await other?.p.close(); }
+    await step("lost, then the other window", async () => { await r.reset?.(w); await reload(here, r, w); here.a.way = "lost"; await act(r, w, here, 1);
+      const other = r.there ? null : await window(w, width, r); try { if (r.there) await r.there(w); else await act(r, w, other!, 6); } finally { await other?.p.close(); }
       const theirs = stored(w, r); await r.type?.(here.p, 4, w); await act(r, w, here, 4, true); if (stored(w, r) !== theirs) add("after a lost answer it wrote over the other window's", differs(theirs, stored(w, r))); if (!r.auction) await line(here.p, r, LINE, add, "lost, then the other window"); });
     if (!r.auction) await step("no answer, nothing stored", async () => { await r.reset?.(w); await reload(here, r, w); const was = stored(w, r); let cut = true;
       await here.p.route(u => u.origin === EDITOR && u.pathname.startsWith(API), route => cut && route.request().method() !== "GET" ? (cut = false, route.abort()) : route.fallback());
       await r.type?.(here.p, 5, w); await r.press(here.p, 5, w); await line(here.p, r, LOST, add, "no answer, nothing stored"); if (stored(w, r) !== was) add("SET-UP: it was stored", ""); await act(r, w, here, 5, true); if (stored(w, r) === was) add("the next press stores it", wire(here.a).slice(-2)); });
+  } finally { await here.p.close(); }
+}
+/** Refused for its values (422): the line, everything typed stays, nothing stored; the next press is an ordinary one. */
+export async function refused(w: World, width: number, r: Row, add: Say) {
+  await r.reset?.(w); const here = await window(w, width, r);
+  try { await r.type?.(here.p, 1, w); const was = stored(w, r), mine = await typed(here.p); here.a.way = "refused"; await act(r, w, here, 1, true);
+    if (!here.a.asked.some(q => q.status === 422)) add("SET-UP: nothing was refused", wire(here.a)); if (stored(w, r) !== was) add("SET-UP: it was stored", differs(was, stored(w, r)));
+    await line(here.p, r, REFUSED, add, "refused for its values"); const still = await typed(here.p); if (r.type && still !== mine) add("refused, what was typed", differs(mine, still)); await focus(here.p, add, r.name + ", refused for its values");
+    const own = await act(r, w, here, 1, true); if (stored(w, r) === was || own.some(q => q.status >= 300)) add("the next press is not stored", wire(here.a).slice(-2)); if (await heard(here.p, REFUSED, 200)) add("the next press", "‘Not saved’ still stands though it is stored");
+  } finally { await here.p.close(); }
+}
+/** Decision 1: two windows change different things, both are stored. */
+export interface Pair { name: string; here: Row; there: (w: World) => Promise<unknown>; mine: (w: World) => unknown; theirs: (w: World) => unknown }
+export async function both(w: World, width: number, x: Pair, add: Say) {
+  const r = x.here; await r.reset?.(w); const here = await window(w, width, r), mine = () => N(x.mine(w)), theirs = () => N(x.theirs(w));
+  try { await r.type?.(here.p, 1, w); const m = mine(), t = theirs(); await x.there(w); const now = theirs(); if (now === t) add("SET-UP: the other window stored nothing", x.name); if (mine() !== m) add("SET-UP: the other window touched this one's", differs(m, mine()));
+    await act(r, w, here, 1, true); if (mine() === m) add("this window's change is not stored", wire(here.a)); if (theirs() !== now) add("the other window's change is gone", differs(now, theirs()));
+    if (await heard(here.p, LINE, 300)) add("two different things", "the sentence about another window stands");
   } finally { await here.p.close(); }
 }
 /** Two presses at one moment: one wins, the other is refused. */
@@ -157,7 +190,7 @@ export async function planted(w: World, width: number, r: Row, after: string) { 
 /** A button by what it is called: its words or its spoken name. */
 export async function hit(at: Page | Locator, name: RegExp, nth = 0) { const all = at.locator("button, a, summary, [role=button], [role=tab], [role=menuitem], label").filter({ visible: true });
   const names = await all.evaluateAll((es: any[]) => es.map(e => (e.innerText || "").replace(/\s+/g, " ").trim() || e.getAttribute("aria-label") || e.title || "")), at_ = names.flatMap((n, i) => name.test(n) ? [i] : []);
-  if (at_.length <= nth) throw new Error(`${name} (${nth + 1}.) isn't there; there stand: ${names.filter(Boolean).join(" / ").slice(0, 500)}`); await all.nth(at_[nth]!).click(); }
+  if (at_.length <= nth) throw new Error(`${name} (${nth + 1}.) isn't there; there stand: ${names.filter(Boolean).join(" / ").slice(0, 500)}`); await all.nth(at_[nth]!).click(clicks(names[at_[nth]!]!)); }
 /** Presses the answer of a window that asks first, if one comes. */
 export async function yes(p: Page, name: RegExp) { await nap(400); const d = p.locator("dialog[open], [role=dialog], [role=alertdialog], .modal").filter({ visible: true }); if (await d.count()) await hit(d.last(), name).catch(() => {}); }
 /** The menu of one funnel on the board. */
