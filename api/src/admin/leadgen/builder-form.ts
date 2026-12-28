@@ -22,11 +22,11 @@ export const formStyles = `
   & .lg-frr-fold>summary::-webkit-details-marker{display:none}
   & .lg-frr-fold>summary::before{content:"";flex:none;border:4px solid transparent;border-left:5px solid var(--a-faint);border-right:0}
   & .lg-frr-fold[open]>summary::before{transform:rotate(90deg)}
-  & .lg-frr-fold>.form-group>.form-label{margin-top:0}
+  & [data-lg-frr-more]{margin-top:7px}
   & label.lg-check:where(:not(#lg-frr-cond-mount *)){display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0;padding:6px 0;border-bottom:1px solid #EEF1F6;color:var(--a-ink);font:400 11.5px/1.45 var(--a-font)}
   & #lg-frr-allowlisted{flex:none;width:26px;height:15px;min-height:0;margin:0;padding:2px;border:0;border-radius:999px;background:#CFD6E1}
   & #lg-frr-allowlisted:checked{background:var(--a-navy)}
-  & .toolbar{gap:6px;margin:7px 0 0;padding:0;border:0;background:none}
+  & .lg-frr-modal>.toolbar{gap:6px;margin:7px 0 0;padding:0;border:0;background:none}
   & #lg-frr-error{margin:0;padding:0;border:0;background:none;color:#C0392B;font:600 11.5px/1.45 var(--a-font)}
 }
 [data-builder][data-builder]{
