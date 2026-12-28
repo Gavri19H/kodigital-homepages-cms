@@ -4789,7 +4789,7 @@ ${allowFallback ? `  // The bars show what the lists and round buttons behind th
   var ADDRESS_OFF = 'Allowed URL: switch on \u201cOn approved list\u201d or empty the box.';
   function addressOff() { return typeEl.value === 'redirect_direct_offer' && !isAfterTiming() && !allowlistedEl.checked && redirectUrlEl.value.trim() !== ''; }
   function clearAddressOff() { if (!modalError.hidden && modalError.textContent === ADDRESS_OFF && !addressOff()) { showModalError(''); } }
-  modal.addEventListener('change', function () { paintBars(); nameOffer(); clearAddressOff(); });
+  modal.addEventListener('change', function () { paintBars(); nameOffer(); });
 ` : ""}  function isAfterTiming() { return !!(timingAfterEl && timingAfterEl.checked); }
   // 0068: the Offer the rule being edited already targets (a send-only one
   // stays listed for that rule only, so the form never silently changes).
