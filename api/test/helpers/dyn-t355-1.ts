@@ -6,7 +6,8 @@ import type { Frame, Page } from "playwright";
 import { control, enter, go, inWorld, js, openFolds, pick, press, put, reads, save, scan, stored, until, visitor, type Control, type World } from "./dyn-t127-page";
 export { control, enter, inWorld, js, openFolds, pick, press, put, save, scan, stored, type World };
 export const TEXT = "Zebra words", PICTURE = "/media/hero.webp", OWN = "#3a7bd5", OWN_RGB = "rgb(58, 123, 213)", WIDTHS = [390, 1280];
-export const DIR = process.env.DESIGN_PICS;
+/** dyn-t125-page.ts sets DESIGN_PICS while it loads; without a folder it holds the word "undefined": then no picture is written. */
+export const DIR = process.env.DESIGN_PICS === "undefined" ? undefined : process.env.DESIGN_PICS;
 
 // ---- the hand ----
 /** The element stands open with every fold open. */
