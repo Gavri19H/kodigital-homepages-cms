@@ -1,9 +1,10 @@
 // T342.2 and T342.4: Keys and test, Payment, the list of product offers. What a press does; the design cases stand in dyn-t342-b-design.
 import { describe, expect, it } from "vitest";
 import { FOLDS, fold, forecastAddress, showPayment } from "./helpers/dyn-t283-payment";
-import { nap, pressSave } from "./helpers/dyn-t275-number";
+import { addRate } from "./helpers/dyn-t242-offer";
+import { nap, pressSave, rateBox } from "./helpers/dyn-t275-number";
 import { LISTS, choose, menuFaults, openList, openMenu, read, rowOf, trial, until } from "./helpers/dyn-t233-pick";
-import { ADDRESS, NAMES, N, OWN, cards, checkButton, dates, forecast, answers, idTable, inOffer, LONG_PLAN, old, oneLine, REASON, keyRows, keysFor, pick, redLines, row, sayer, showForecast, showKeys, statusOf, times, within, type Any } from "./helpers/dyn-t342-b";
+import { ADDRESS, NAMES, N, OWN, cards, checkButton, dates, forecast, answers, idTable, inOffer, LONG_PLAN, old, oneLine, REASON, keyRows, keysFor, pick, redLines, row, sayer, showForecast, showKeys, statusOf, tableFits, times, within, type Any } from "./helpers/dyn-t342-b";
 
 const T = 100_000, SHARED = "Shared key · ends in ture";
 for (const width of [390, 1280] as const) describe(`${width}px`, () => {
@@ -43,16 +44,20 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
     say("the heads (DESIGN.md, The one table)", "9.5px 700, faint, no ground", t.heads, t.heads.every((h: Any) => h.size === "9.5px" && h.weight === "700" && h.colour === "rgb(138, 147, 163)" && h.white));
     say("the rows", "white, no stripes", t.rows.map((r: Any) => r.white), t.rows.every((r: Any) => r.white));
     say("the cells", "11.5px", t.rows[0].cells.map((c: Any) => c.size), t.rows[0].cells.every((c: Any) => c.size === "11.5px"));
-    say("each result", "one line, not cut", t.rows[0].cells, t.rows[0].cells.every((c: Any) => c.lines === 1 && !c.cut) && t.wide);
+    await tableFits(page, say, 1); say("the table", "inside the window", t.wide, t.wide);
     say("head and cell", "one left edge", [t.heads.map((h: Any) => h.left), t.rows[0].cells.map((c: Any) => c.left)], t.rows[0].cells.every((c: Any, i: number) => Math.abs(c.left - t.heads[i]?.left) <= 1));
     const at = await page.evaluate("(document.activeElement.innerText||document.activeElement.tagName).trim()") as string; say("the focus after the press", name, at, at === name);
   }), T);
   it(`T342.2 line 3 cards ${width}`, inOffer("offer-payment", "T342.2 line 3 cards", width, async ({ page }, say) => {
+    const LABELS = "Purchase labels", END = 9;
     await showPayment(page); const shut = await cards(page), ref = shut[0]!, near = (a: number, b: number, by = 1) => Math.abs(a - b) <= by;
     for (const c of shut) say(`${c.name}, closed`, `a card like Currency display: ${ref.look}, ${Math.round(ref.bottom - ref.top)} px high`, [c.card, c.look, Math.round(c.bottom - c.top)], c.card && c.look === ref.look && c.left === ref.left && near(c.bottom - c.top, ref.bottom - ref.top));
     const gaps = shut.slice(1).map((c, i) => Math.round((c.top - shut[i]!.bottom) * 10) / 10); say("between the cards", "one gap", gaps, gaps.every(g => near(g, gaps[0]!)));
     for (const f of FOLDS) await fold(page, f); const open = await cards(page), forecastCard = open.find(c => c.name === "Value forecast")!, row = forecastCard.rows.find(r => r[0] === "Cache seconds")?.[1] ?? NaN;
-    for (const c of open) say(`${c.name}, its end`, `${forecastCard.end} px as in Value forecast`, c.end, near(c.end, forecastCard.end));
+    for (const c of open.filter(c => c.name !== LABELS)) say(`${c.name}, its end`, `${END} px`, c.end, near(c.end, END));
+    old("offer-payment", `T342.2 line 3 cards ${width}`, `${LABELS}, its end`, open.find(c => c.name === LABELS)?.end, "a table of its own, as before this batch (decision 13)");
+    const rates = await rateBox(page).count(); say("SET-UP: Currency display as it opens", "no rate", rates, rates === 0); await addRate(page).click(); await within(async () => await rateBox(page).count() > 0, 3000);
+    const rate = await rateBox(page).count(), filled = (await cards(page)).find(c => c.name === "Currency display")!; say("Currency display with one rate, its end", `${END} px`, [filled.end, rate], rate === 1 && near(filled.end, END));
     for (const c of open.filter(c => c.name !== "Apple Pay domains")) say(`${c.name}, above each name`, `${row} px as above Cache seconds`, c.rows, c.rows.length > 0 && c.rows.every(r => r[1] >= row - 1.5 && r[1] <= row + 4) || c.name === "Purchase labels" && !c.rows.length);
   }), T);
   it(`T342.2 line 4 forecast ${width}`, inOffer("offer-payment", "T342.2 line 4 forecast", width, async (w, say) => {
@@ -105,7 +110,7 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
     await page.unroute("**/api/**"); await nap(2500); say("the connection is back, nothing pressed", "the line stays, what was typed too", [await redLines(page), (await forecast(page)).text], (await redLines(page)).includes(LOST) && (await forecast(page)).text === ADDRESS);
     const n = await pressSave(w); say("the next press", "one request, stored, no red line", [n, await redLines(page)], n === 1 && !(await redLines(page)).length && N(await w.stored()).includes(ADDRESS));
     await forecastAddress(page).fill(ADDRESS + "2"); const sent = w.sent.length; w.hold(async run => { await run(); return null; }); await pressSave(w); await nap(1500); await pressSave(w);
-    say("stored, the answer lost, pressed again", "sent once in all, the new address, no red line", [w.sent.length - sent, (await forecast(page)).text, await redLines(page)], w.sent.length - sent === 1 && (await forecast(page)).text === ADDRESS + "2" && !(await redLines(page)).length && N(await w.stored()).includes(ADDRESS + "2"));
+    say("stored, the answer lost, pressed again", "stored as typed, no red line after the second press (decision 19)", [w.sent.length - sent, (await forecast(page)).text, await redLines(page)], (await forecast(page)).text === ADDRESS + "2" && !(await redLines(page)).length && N(await w.stored()).includes(ADDRESS + "2"));
   }), T);
   it(`T342.2 leave key answers ${width}`, inOffer("offer-keys", "T342.2 leave key answers", width, async ({ page }, say) => {
     await showKeys(page); await keysFor(page, "Test"); const box = row(page, 0).locator("input"), other = (await keyRows(page))[1]!.status;
@@ -118,13 +123,12 @@ for (const width of [390, 1280] as const) describe(`${width}px`, () => {
     await showKeys(page); const at = await page.evaluate("[...document.querySelectorAll('[data-insp-control]')].filter(e=>/publishable/i.test(e.getAttribute('data-insp-control'))).map(e=>[e.getAttribute('data-insp-control'),e.getBoundingClientRect().height>0])") as [string, boolean][];
     say("the address of ‘Publishable key’", "on the page, on a control in sight", at, at.some(a => /\/publishable-key$/.test(a[0]) && a[1]));
   }), T);
-  it(`T342.2 line 2 answers ${width}`, inOffer("offer-keys", "T342.2 line 2 answers", width, async ({ page }, say) => {
-    await answers(page); await page.reload(); await showKeys(page); await checkButton(page).click(); await within(async () => (await idTable(page))?.rows.length >= 5, 6000); const t = await idTable(page), cells = (t?.rows ?? []).flatMap((r: Any) => r.cells) as Any[];
+  it(`T342.2 line 2 answers ${width}`, inOffer("offer-keys", "T342.2 line 2 answers", width, async (w, say) => {
+    const { page } = w; await answers(w); await page.reload(); await showKeys(page); await checkButton(page).click(); await within(async () => (await idTable(page))?.rows.length >= 5, 6000); const t = await idTable(page), cells = (t?.rows ?? []).flatMap((r: Any) => r.cells) as Any[];
     if (!say("five answers", "five results, the long name", [t?.rows.length ?? 0, cells[0]?.t], t?.rows.length === 5 && N(cells.map(c => c.t + c.title)).includes(LONG_PLAN))) return;
     const words = t.rows.map((r: Any) => r.cells.map((c: Any) => c.t).join(" | ")); say("not found, not checked", "said in their rows", words, [1, 2].every(i => /not found/i.test(words[i])) && [3, 4].every(i => /not checked/i.test(words[i])));
-    for (const [i, r] of t.rows.entries()) say(`result ${i + 1}`, "one line each", r.cells.map((c: Any) => [c.t.slice(0, 40), c.lines]), r.cells.every((c: Any) => c.lines === 1));
-    const lost = cells.filter(c => c.cut && !c.title.includes(c.t)).map(c => c.t); say("words cut", "whole in the title", lost, !lost.length); say("the long reason", "in the text or the title", N(cells.map(c => c.t + c.title)).includes(REASON), N(cells.map(c => c.t + c.title)).includes(REASON));
-    const piece = cells.filter(c => c.cut); say("words cut, without a pointer", "a piece for tap and keyboard in each", piece.map(c => [c.t.slice(0, 30), c.piece]), piece.every(c => c.piece)); say("the table", "inside the window", t.wide, t.wide);
+    await tableFits(page, say, 5); say("the long reason", "in the text or the title", N(cells.map(c => c.t + c.title)).includes(REASON), N(cells.map(c => c.t + c.title)).includes(REASON));
+    const piece = cells.filter(c => c.cut); process.stdout.write(`T342 | offer-keys | T342.2 line 2 answers ${width} | words cut, a piece for tap and keyboard | not judged (decision 20 asks for the title) | saw ${N(piece.map(c => [c.t.slice(0, 30), c.piece]))}\n`); say("the table", "inside the window", t.wide, t.wide);
   }), T);
   if (width === 1280) it("T342.2 widths between", inOffer("offer-keys", "T342.2 widths", width, async ({ page }, say) => {
     await showKeys(page); await checkButton(page).click(); await within(async () => (await idTable(page))?.rows.length, 6000);

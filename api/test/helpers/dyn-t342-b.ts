@@ -3,7 +3,7 @@ process.env.DESIGN_PICS ??= process.env.HAND_PICTURES;
 import type { Page } from "playwright";
 import { openWorld, settle, tab, type Width, type World } from "./dyn-t244-offer";
 import { FOLDS, ask, choose, fold, forecastAddress, picked, showPayment } from "./dyn-t283-payment";
-import { N, redLines, tellAll, within } from "./dyn-t275-number";
+import { N, pressSave, redLines, tellAll, within } from "./dyn-t275-number";
 
 export type Any = any; // what the page gives back about itself
 export type Say = (step: string, wanted: string, saw: unknown, ok: boolean, why?: string) => boolean;
@@ -41,6 +41,24 @@ export const idTable = (page: Page) => ask<Any>(page, `${LINES} const t=[...root
   const white=c=>c==='white'||c==='rgb(255, 255, 255)', heads=[...t.querySelectorAll('th')].filter(drawn), rows=[...t.querySelectorAll('tbody tr')].filter(r=>drawn(r)&&r.querySelector('td')&&!(r.querySelector('button')&&r.querySelectorAll('td').length<2));
   return {heads:heads.map(e=>({t:text(e),size:css(e).fontSize,weight:css(e).fontWeight,colour:css(e).color,white:white(ground(e)),left:left(e)})),
     rows:rows.map(r=>({white:white(ground(r.querySelector('td'))),cells:[...r.querySelectorAll('td')].filter(drawn).map(e=>({t:text(e),size:css(e).fontSize,lines:lines(e),left:left(e),cut:[e,...e.querySelectorAll('*')].some(x=>drawn(x)&&x.clientWidth>0&&x.scrollWidth>x.clientWidth+1),title:[e,...e.querySelectorAll('[title]')].map(x=>x.title).join(' '),piece:!!e.querySelector('button,summary,[tabindex="0"]')}))})), wide:rect(t).right<=innerWidth+1};`);
+/** Decision 20. Per row (the heads first) and column: where its words start and end in sight; `cut`: something hides a part of them, `dots`: with '…'; `hidden`: a word that says the result and isn't wholly in sight. */
+export const tableWords = (page: Page) => ask<{ t: string; lines: number; from: number; to: number; cut: boolean; dots: boolean; result: string; hidden: string }[][]>(page, `${LINES} const T=[...root.querySelectorAll('table')].filter(drawn).find(t=>/Plan or price list/i.test(text(t))); if(!T) return [];
+  const r1=n=>Math.round(n*10)/10, css=e=>getComputedStyle(e), nodes=e=>{const w=document.createTreeWalker(e,4),a=[];let n;while(n=w.nextNode()) if(n.data.trim()&&drawn(n.parentElement)) a.push(n);return a};
+  const clip=e=>{let l=0,r=innerWidth,cutter=null;for(let x=e;x&&x!==document.documentElement;x=x.parentElement) if(css(x).overflowX!=='visible'){const b=x.getBoundingClientRect(),c=css(x),R=b.right-parseFloat(c.borderRightWidth),L=b.left+parseFloat(c.borderLeftWidth);if(L>l)l=L;if(R<r){r=R;cutter=x}}return{l,r,cutter}};
+  const cell=e=>{let from=1e6,to=-1e6,cut=false,dots=true,result='',hidden='';for(const n of nodes(e)){const g=document.createRange();g.selectNodeContents(n);const b=g.getBoundingClientRect(),c=clip(n.parentElement),over=b.right>c.r+1||b.left<c.l-1,soft=!!c.cutter&&css(c.cutter).textOverflow==='ellipsis'&&css(c.cutter).whiteSpace!=='normal';
+      if(over){cut=true;if(!soft||b.left<c.l-1)dots=false} from=Math.min(from,Math.max(b.left,c.l));to=Math.max(to,Math.min(b.right,c.r));
+      const m=/not found|not checked|\\bfound\\b/i.exec(n.data);if(m&&!result){result=m[0];g.setStart(n,m.index);g.setEnd(n,m.index+m[0].length);const w=g.getBoundingClientRect(),room=over?parseFloat(css(n.parentElement).fontSize):0;if(w.width<1||w.right>c.r-room+0.5||w.left<c.l-0.5)hidden=m[0]}}
+    return{t:text(e),lines:lines(e),from:r1(from),to:r1(to),cut,dots:!cut||dots,result,hidden}};
+  return [[...T.querySelectorAll('th')].filter(drawn),...[...T.querySelectorAll('tbody tr')].filter(r=>drawn(r)&&r.querySelectorAll('td').length>1).map(r=>[...r.querySelectorAll('td')].filter(drawn))].map(r=>r.map(cell));`);
+/** The table as decision 20 wants it, for one answer or five. The whole words of what is cut are in idTable's title. */
+export async function tableFits(page: Page, say: Say, results: number) {
+  const [heads = [], ...rows] = await tableWords(page), t = await idTable(page), all = [heads, ...rows];
+  say("the heads, each name", "in one line, whole", heads.map(h => [h.t, h.lines, h.cut]), heads.length > 1 && heads.every(h => h.lines === 1 && !h.cut));
+  const close = all.flatMap((r, i) => r.slice(1).map((c, j) => [i ? "row " + i : "heads", r[j]!.t.slice(0, 30), c.t.slice(0, 30), Math.round((c.from - r[j]!.to) * 10) / 10] as const)).filter(x => x[3] < 3); say("between the words of two columns", "at least 3 px", close, !close.length);
+  say("each result", "one line", rows.map(r => r.map(c => c.lines)), rows.length === results && rows.every(r => r.every(c => c.lines === 1)));
+  const bare = rows.flatMap((r, i) => r.filter((c, j) => c.cut && (!c.dots || !String(t?.rows[i]?.cells[j]?.title ?? "").includes(c.t)))).map(c => [c.t, c.dots ? "with …" : "without …"]); say("what is cut", "with …, the whole words in its title", bare, !bare.length);
+  const words = rows.map(r => r.filter(c => c.result).map(c => [c.result, c.hidden ? "not in sight" : "in sight"])); say("the word of each result", "found, not found or not checked, in sight", words, rows.length === results && words.every(r => r.length > 0 && r.every(x => x[1] === "in sight")));
+}
 /* ---------- Payment ---------- */
 export interface Card { name: string; card: boolean; look: string; left: number; top: number; bottom: number; end: number; rows: [string, number][] }
 /** Each fold's card; end: from the last thing drawn in it to its edge; rows: from what stands above each setting's name (a box, a button, a line) to the name. */
@@ -62,13 +80,20 @@ export const oneLine = (page: Page) => ask<Any>(page, `${LINES} const past=says.
   const names=[...root.querySelectorAll('[data-l8-key]')].filter(drawn).map(r=>says.find(s=>r.contains(s.e))).filter(Boolean), b=[...root.querySelectorAll('button')].filter(drawn).find(e=>/^Check (every ID\\b|IDs$)/.test(text(e))), t=[...root.querySelectorAll('table')].filter(drawn).find(t=>/Plan or price list/i.test(text(t)));
   return {names:names.map(s=>[s.t,lines(s.e)]),button:b?[text(b),lines(b)]:null,table:t?[...t.querySelectorAll('th,td')].filter(drawn).map(e=>[text(e),lines(e)]):[],past};`);
 export const LONG_PLAN = "Plan A for the whole family with every guide and all extras", REASON = "The app did not answer within ten seconds, so this plan ID could not be checked. Try the check again later.";
-/** Item 8: the offer gets a long plan name, the ID check five answers. Only what the page reads changes, the server stays as it is. */
-export async function answers(page: Page) {
+/** The offer's plan gets the long name as a person gives it: typed under Plans, saved, stored. */
+export async function longPlan(w: World) {
+  const { page } = w; await tab(page, "Plans").click(); await settle(page);
+  const nth = await page.evaluate(`[...document.querySelectorAll('input')].findIndex(e => e.value === 'Plan A' && e.checkVisibility())`) as number; if (nth < 0) throw new Error("SET-UP: no box with the plan's name under Plans; there are " + N(await page.evaluate(`[...document.querySelectorAll('input')].filter(e => e.checkVisibility()).map(e => e.value).slice(0, 20)`)));
+  await page.locator("input").nth(nth).fill(LONG_PLAN); await page.keyboard.press("Tab"); await pressSave(w); await within(async () => (await w.stored()).products[0]!.name === LONG_PLAN, 5000);
+  if ((await w.stored()).products[0]!.name !== LONG_PLAN) throw new Error("SET-UP: the long plan name isn't stored; " + N(await redLines(page)));
+}
+/** Item 8: the offer has a long plan name, the ID check gives five answers (only that answer is made here, the server stays as it is). */
+export async function answers(w: World) {
+  const { page } = w; await longPlan(w);
   await page.addInitScript(`(() => { const was = window.fetch; window.fetch = async (...a) => { const r = await was(...a), u = String(a[0] && a[0].url || a[0]), how = a[1] && a[1].method || a[0] && a[0].method || 'GET';
     if (/\\/id-check/.test(u)) { const j = await r.json(), f = j.rows[0], no = { ...f, name: undefined };
       j.rows = [f, { ...no, id: 'price_gone', status: 'not_found' }, { ...no, path: 'products[0].app_plan_id', kind: 'app_plan', id: 'app_plan_gone', status: 'not_found' }, { ...no, path: 'products[0].app_plan_id', kind: 'app_plan', id: 'app_plan_late', status: 'not_checked', reason: ${N(REASON)} }, { ...no, kind: 'paypro_product', id: 'paypro_77', status: 'not_checked', reason: 'PayPro offers no product lookup' }]; j.verdict = 'not_found';
       return new Response(JSON.stringify(j), { status: r.status, headers: { 'content-type': 'application/json' } }); }
-    if (how === 'GET' && /\\/l8\\/offers\\/lgpo_\\w+(\\?.*)?$/.test(u)) return new Response((await r.text()).replaceAll('"Plan A"', ${N(N(LONG_PLAN))}), { status: r.status, headers: r.headers });
     return r; }; })()`);
 }
 export { N, redLines, settle, tab, within, type World, type Width };
