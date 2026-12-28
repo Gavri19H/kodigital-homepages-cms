@@ -40,3 +40,10 @@ for (const width of WIDTHS) {
     const d = await drawn(p); expect(near(d.width, 200) && d.height >= 69 && near(d.line, d.size * 1.5), JSON.stringify(d)).toBe(true);
   }));
 }
+it("T304.3 at 1280: a saved word comes back as that word, and another word takes its place", SLOW, () => inWorld(1280, {}, [], async (w, p) => {
+  const saw: unknown[] = []; for (const [tall, wide] of [["Large", "Medium"], ["Small", "Small"], ["Auto", "Full"]] as const) {
+    await pick(p, "Minimum height", tall); await pick(p, "Maximum width", wide); expect(await save(w)).toBe(200); await reload(w);
+    const a = await row(p, "Minimum height"), b = await row(p, "Maximum width"); saw.push([one(a), says(a), one(b), says(b)]);
+    if (tall === "Auto") expect([stored(w.part(), "Minimum height"), a.grey || a.tools.includes("Reset")]).toEqual([{ old: null, look: null, computer: null }, false]); }
+  expect(saw).toEqual([["", "Large", "", "Medium"], ["", "Small", "", "Small"], ["", "Auto", "", "Full"]]);
+}));
