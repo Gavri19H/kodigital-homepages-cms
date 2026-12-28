@@ -5506,6 +5506,7 @@ ${ENGINE_WAY_SCRIPT}
       });
     }
     inspectorApi.on('changes', paint);
+    inspectorApi.on('changes', refreshMappingHeads);
     // R5-REV-D: an inspector pick publishes the change list without a Studio model change; Edit on canvas redraws it.
     if (typeof redrawCanvasDraft === 'function') { inspectorApi.on('changes', redrawCanvasDraft); }
     // INT-M19: collecting the changes runs widget collects (the legacy Rules collect calls markDirty),
@@ -16698,11 +16699,11 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
       rowEl.appendChild(note);
     }
     clearChildren(note);
-    note.appendChild(document.createTextNode(byLabel
+    note.appendChild(document.createTextNode(${inspector ? "'Another choice already has this saved value.'" : `byLabel
       ? 'This label makes the saved value ' + now + ', which another choice already has \\u2014 the saved value stays ' +
         (committed === '' ? 'empty' : committed) + '. Change the label, or set the saved value by hand.'
       : 'Another choice already has the saved value ' + now + ' \\u2014 each choice needs its own' +
-        (committed === '' ? '.' : ', so ' + committed + ' was kept.')));
+        (committed === '' ? '.' : ', so ' + committed + ' was kept.')`}));
     // the refusal is no step of its own: it takes the refused edit back —
     // and whatever Redo held before that edit comes back too (review 4)
     var redoKept = typeof redoBeforePush !== 'undefined' ? redoBeforePush.slice() : [];
@@ -17896,7 +17897,7 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
     });
     wrap.appendChild(rm);
     // OWNER 2026-09-28: the per-Offer provider-values control ends the row.
-    wrap.appendChild(buildProviderChip(node || selectedNode(), choice || {}, wrap));${inspector ? "\n    compactAnswerRow(wrap);" : ""}
+    wrap.appendChild(buildProviderChip(node || selectedNode(), choice || {}, wrap));${inspector ? "\n    compactAnswerRow(wrap, node || selectedNode(), choice);" : ""}
     return wrap;
   }
   function choiceRowMoveBtn(wrap, delta) {
@@ -18380,7 +18381,7 @@ ${inspector ? `          for (j = 0; j < extraFills.length; j++) {
     rm.setAttribute('data-address-remove', '');
     rm.appendChild(document.createTextNode('Remove'));
     rm.addEventListener('click', function () { var p = wrap.parentNode; if (p) { p.removeChild(wrap); } collectAddressFields(); renderAddressAddMenu(selectedNode()); });
-    wrap.appendChild(rm);
+    ${inspector ? "reorder" : "wrap"}.appendChild(rm);
     wrap.appendChild(customWrap);${editAddressFields ? `
     // Carry the original JSON with its row through a reorder. A displayed
     // default (e.g. Autofill) can represent an absent key on that same row.
@@ -21993,16 +21994,46 @@ ${inspector ? "" : `    badge.style.color = complete ? '#0E7C3A' : '#5A6470';
   }
 ${inspector ? `  // A question under a new save name takes its Offer mappings along at the edit itself, value lists included. The names seen
   // are kept per question: a setting being typed is in the content only for its Undo step, and Undo brings the old name back.
+  function mappingKeysOf(node) {
+    var keys = answerKeysOf(node);
+    // Make records a snapshot too, without a separate box in the inspector.
+    if (node.props && node.props.choice_source === 'vehicle' && isVehicleSourceNode(node) && vehicleAsksOf(node) === 'make') {
+      keys.push({ key: trimStr(node.internal_field) + '_snapshot', answer_type: 'string' });
+    }
+    return keys;
+  }
   function carryRenamedKeys() {
-    var seen = carryRenamedKeys.seen || (carryRenamedKeys.seen = {});
+    var seen = carryRenamedKeys.seen || (carryRenamedKeys.seen = Object.create(null));
     walkTree(state.content.components, 1, function (n) {
-      if (!n || !n.question_id || trimStr(n.internal_field) === '') { return; }
-      var name = trimStr(n.internal_field), was = seen[n.question_id] || (seen[n.question_id] = []), keys = null;
+      if (!n || !n.question_id) { return; }
+      var name = trimStr(n.internal_field), byPlace = n.type === 'NameFieldsGroup' && !name;
+      if (!name && !byPlace) { return; }
+      if (byPlace) {
+        // A name can later belong to the other box. Bind each edge to its box
+        // on first sight. Undo and Redo restore fresh edges with matching names.
+        var places = carryRenamedKeys.places || (carryRenamedKeys.places = new WeakMap());
+        var fields = n.props && n.props.fields;
+        var names = (fields && fields.length ? fields : ['first', 'last']).map(trimStr);
+        state.answer_maps.forEach(function (e) {
+          if (!e || e.question_id !== n.question_id) { return; }
+          var place = places.get(e);
+          if (place === undefined) {
+            place = names.indexOf(e.internal_field);
+            if (place < 0) { return; }
+            places.set(e, place);
+          }
+          if (names[place]) { e.internal_field = names[place]; }
+        });
+        return;
+      }
+      // Other questions share a base and keep their suffixes.
+      var was = seen[n.question_id] || (seen[n.question_id] = []);
       if (was.indexOf(name) === -1) { was.push(name); }
       if (was.length === 1) { return; }
+      var keys = null;
       state.answer_maps.forEach(function (e) {
         if (!e || e.question_id !== n.question_id) { return; }
-        keys = keys || answerKeysOf(n).map(function (k) { return k.key; });
+        keys = keys || mappingKeysOf(n).map(function (k) { return k.key; });
         if (keys.indexOf(e.internal_field) !== -1) { return; }
         was.some(function (old) {
           var to = name + e.internal_field.slice(old.length);
@@ -22043,7 +22074,7 @@ ${inspector ? `    carryRenamedKeys();
       e = state.answer_maps[i];
       if (!e) { continue; }
       node = findQuestionByQid(e.question_id);
-      keys = node ? answerKeysOf(node) : [];
+      keys = node ? ${inspector ? "mappingKeysOf" : "answerKeysOf"}(node) : [];
       if (!keys.length || trimStr(e.internal_field) === '') { continue; }
       known = false;
       for (k = 0; k < keys.length; k++) { if (keys[k].key === e.internal_field) { known = true; } }
@@ -22174,7 +22205,36 @@ ${inspector ? `    carryRenamedKeys();
       '\\u2019s payload, so ' + (hits.length === 1 ? 'it is' : 'they are') + ' not offered here \\u2014 switch ' + (hits.length === 1 ? 'it' : 'them') +
       ' to \\u201cfilled from an answer\\u201d in that Offer\\u2019s Payload tab to map this answer there.';
   }
-  function renderInspectorMapping() {
+${inspector ? `  // Only the headings follow the draft. Offer pickers still address the collected keys.
+  function refreshMappingHeads() {
+    var wrap = document.querySelector('[data-studio-inspector-mapping]');
+    var heads = wrap && wrap.querySelectorAll('[data-quickmap-part]');
+    if (!heads || !heads.length) { return; }
+    function paintHeads() {
+      var node = selectedNode();
+      if (!node) { return; }
+      var keys = answerKeysOf(node);
+      var kinds = node.type === 'AddressAutocompleteQuestion' ? addressPartKinds(node) : null;
+      var look = node.props && node.props.dyn && node.props.dyn.input_look;
+      keys.forEach(function (entry, index) {
+        var head = heads[index], key = entry.key;
+        if (!head) { return; }
+        var label = answerKeyPartLabel(node, key);
+        if (node.type === 'NameFieldsGroup') {
+          label = index ? 'Last name' : look && look.name_full ? 'Full name' : 'First name';
+        } else if (kinds) {
+          label = kinds[index] === 'full_address' ? 'Full address' : answerKeyPartLabel(node, kinds[index]);
+        }
+        head.setAttribute('data-quickmap-part', key);
+        head.firstChild.textContent = label;
+        head.lastChild.textContent = key;
+        head.lastChild.title = key;
+      });
+    }
+    if (inspectorApi.draftInPlace) { inspectorApi.draftInPlace(paintHeads, true, true); }
+    else { paintHeads(); }
+  }
+` : ""}  function renderInspectorMapping() {
 ${inspector ? `    if (typeof carryRenamedKeys !== 'undefined') { carryRenamedKeys(); }
 ` : ""}    var wrap = document.querySelector('[data-studio-inspector-mapping]');
     if (!wrap) { return; }
@@ -22256,7 +22316,8 @@ ${inspector ? `    if (typeof carryRenamedKeys !== 'undefined') { carryRenamedKe
         head = document.createElement('div');
         head.className = 'studio-map-part';
         head.setAttribute('data-quickmap-part', key);
-        head.appendChild(document.createTextNode(answerKeyPartLabel(node, key)));
+${inspector ? `        head.appendChild(document.createElement('span'));
+        head.appendChild(document.createElement('span'));` : `        head.appendChild(document.createTextNode(answerKeyPartLabel(node, key)));`}
         wrap.appendChild(head);
       }
       for (i = 0; i < list.length; i++) {
@@ -22306,7 +22367,8 @@ ${inspector ? `    if (typeof carryRenamedKeys !== 'undefined') { carryRenamedKe
         wrap.appendChild(row);
       }
     }
-    if (shown === 0) {
+${inspector ? `    refreshMappingHeads();
+` : ""}    if (shown === 0) {
       note.appendChild(document.createTextNode(
         'No active Offer matches this Section\\u2019s activity + vertical (' + offersData.activity + ' + ' + offersData.vertical + '), so there is nothing to map yet.'
       ));
@@ -22914,6 +22976,7 @@ ${inspector ? `  if (inspectorApi.on) { inspectorApi.on('changes', followBindTex
         ref.list[ref.index] = collected.record;
       }
     }
+    if (typeof carryRenamedKeys !== 'undefined') { carryRenamedKeys(); }
     var sectionEdit = pendingSectionEdit();
     if (sectionEdit && !sendSectionDraft) { sectionProvider.write(sectionEdit.record, sectionEdit.paths); }
     var dynFields = inspectorSectionColumns(sectionEdit);` : dyn ? "\n    var dynFields = collectDynGroups(selectedNode());" : ""}${inspector ? "" : `
@@ -23402,7 +23465,9 @@ ${inspector ? `          Object.keys(fields).forEach(function (path) {
         // explicit "Continue to the Section →" affordance (never an
         // automatic/silent redirect) since its URL still reads /new.
         var problems = (res.body && res.body.problems) ? res.body.problems : [];
-        if (problems.length > 0) {
+${inspector ? `        // A missing Analytics ID says so under its answer: it doesn't keep the page from loading again.
+        problems = problems.filter(function (problem) { return !/\\.choices\\[\\d+\\]\\.analytics_id$/.test(problem && problem.path); });
+` : ""}        if (problems.length > 0) {
           renderSaveProblems(problems);
           if (isNew && res.body && res.body.public_id) { appendContinueToSectionLink(res.body.public_id); }
           return;

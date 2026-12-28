@@ -1,5 +1,5 @@
 // The one clean-up after an answer is deleted: the Answers table's Remove, the canvas (✕, Delete key) and "Delete choice".
-// Settings kept under the answer's saved value (emoji, unit, message, next screen) go with it; left behind they block saving.
+// Settings kept under the answer's saved value (emoji, unit, message, next screen, what it sets) go with it; left behind they block saving.
 export const PRUNE_DELETED_ANSWER = `  function pruneDeletedAnswer(record, choice) {
     var checked = Object.prototype.hasOwnProperty;
     function dyn(node) { return node.props && node.props.dyn || {}; }
@@ -44,6 +44,11 @@ export const PRUNE_DELETED_ANSWER = `  function pruneDeletedAnswer(record, choic
     if (hidden && Array.isArray(hidden.rows) && hidden.rows.some(function (row) { return row.value === key; })) {
       var shown = hidden.rows.filter(function (row) { return row.value !== key; });
       editGroup(record, 'hidden_answer_media', shown.length ? { rows: shown } : undefined);
+    }
+    var sets = options.answer_sets;
+    if (sets && checked.call(sets, key)) {
+      var left = Object.assign(Object.create(null), sets); delete left[key];
+      editGroup(record, 'answer_sets', Object.keys(left).length ? left : undefined);
     }
     removeMap('answer_media', 'items'); removeMap('choice_units', 'labels');
     removeMap('after_answer', 'go_to'); removeMap('after_answer', 'messages');
