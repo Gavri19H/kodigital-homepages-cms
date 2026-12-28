@@ -3339,7 +3339,8 @@ ${TYPED_NUMBER_SOURCE}  function selectedMode() {
         if (res.ok) {
           dirty = false;
           setStatus('Saved');
-${builder ? `          // With changes under What it sends the corner waits for their answer: a refusal there stands alone.
+${builder ? `          saveBtn.lgStored = true; // also when What it sends is refused after this (native-host.ts saveWithPageForm)
+          // With changes under What it sends the corner waits for their answer: a refusal there stands alone.
           var told = function () {
             window.showToast('Offer saved', 'success');
             if (sendOnlyWarning) { window.showToast(sendOnlyWarning, 'warning', 6000); }
@@ -3405,7 +3406,10 @@ ${builder ? `                var elsewhere = arguments[1];
       getJson('DELETE', apiUrl).then(function (res) {
         if (res.ok) {
           dirty = false;
-          window.showToast('Offer archived', 'success');
+${builder ? `          // Who stays on the page sees the stored state, and the page form never sends the old one again.
+          document.getElementById('lg-edit-status').value = 'archived';
+          if (window.__LG_INSPECTOR__ && window.__LG_INSPECTOR__.refreshChanges) { window.__LG_INSPECTOR__.refreshChanges(true); }
+` : ""}          window.showToast('Offer archived', 'success');
           window.setTimeout(function () { window.location.reload(); }, 600);
           return;
         }

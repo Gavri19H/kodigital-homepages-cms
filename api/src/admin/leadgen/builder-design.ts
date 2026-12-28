@@ -1898,6 +1898,24 @@ body:has(#lg-qr-rail[data-qr-screens])>.studio-confirm>p:empty{margin:0 0 12px}
     & .offer-menu-tabs>p{margin:0;padding:4px 7px;color:var(--a-muted);font:400 11.5px/17px var(--a-font);overflow-wrap:anywhere}
   }
 }
+/* A line at Save stands beside it where it fits whole, else in a row of its own under the head; Save keeps its corner.
+   A short word (Saved.) always fits: 60px. Right: Save, 53.2px wide, and its gaps. */
+[data-builder] #lg-offer-editor [data-insp-native=lead-offer] .builder-head:has(.lg-insp-host-save>[data-insp-host-status]:not([hidden],:empty)){
+  position:relative;padding-right:71.2px;
+  & .offer-head{flex-basis:min(320px,calc(100% - 60px));min-height:28.1px}
+  & .lg-insp-host-save{display:contents}
+  & .lg-insp-host-save>[data-insp-host-status]{flex:0 1 auto;min-width:0}
+  & [data-insp-host-save]{position:absolute;top:8px;right:12px}
+}
+/* On a phone a refusal always has that row, as wide as the head. */
+@media(max-width:640px){
+  [data-builder] #lg-offer-editor [data-insp-native=lead-offer] .builder-head:has(.lg-insp-host-save>[role=alert]:not([hidden],:empty)){
+    padding-right:12px;
+    & .offer-head{flex-basis:0}
+    & .lg-insp-host-save>[role=alert]{flex:0 0 100%}
+    & [data-insp-host-save]{position:static}
+  }
+}
 /* T148 — saved product offer */
 [data-builder] :is(#l8-offer [data-insp-native=product-offer],#lg-offer-editor .lg-insp-group:where(:has(#lg-parse-rows)),#lg-offer-editor .lg-insp-group:where([data-insp-tab=Partner]>*),#lg-offer-editor .lg-insp-control:where([data-insp-tab=Card]>*),#lg-offer-editor .lg-insp-control:where([data-insp-tab=Partner]>*)){
   font:400 12.5px/1.45 var(--a-font);color:var(--a-ink);
