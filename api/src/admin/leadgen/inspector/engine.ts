@@ -1307,6 +1307,8 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
         (binding.owner || 'part') !== 'part') return [];
     // These share the limit group with other rows; only the reveal is theirs.
     if (['tiles-appear', 'columns-appear', 'parts-inside-appear'].indexOf(place[2]) !== -1) return ['props.dyn.limit.reveal'];
+    // The row above owns the reveal inside the same group, so the gap would pass for a shared one.
+    if (place[2] === 'gap-between-them') return ['props.dyn.limit.gap_s'];
     // Its strength and its text colour stand in the same group and go with it.
     if (place[2] === 'card-colour') return ['props.dyn.card_colour'];
     // The exact gap of a Group rules over the named one: one setting, so one Reset takes both.
@@ -1335,7 +1337,7 @@ function clientScript(lazyWidgetsUrl: string | undefined): string {
     // A name whose exact number is stored shows that number's name, so its Reset takes the number too.
     var pair = paths.length && (data.pairs || []).find(function (one) { return one.name === id; });
     if (pair && pairStored(pair, shown)) paths.push(data.bindings[pair.exact].path);
-    var on = paths.some(function (path) { return readPath(shown, path) !== undefined; }) && !field.hidden &&
+    var on = paths.some(function (path) { return readPath(shown, path) !== undefined; }) &&
       !field.closest('[data-look-key]') && !field.querySelector('[data-look-key]') &&
       Array.prototype.some.call(field.querySelectorAll('input, select, textarea, button'), function (el) {
         return el !== reset && !el.disabled;
