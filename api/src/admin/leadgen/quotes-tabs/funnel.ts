@@ -2143,7 +2143,7 @@ ${inspectorHost ? launchCheckScript : `  function problemRowNode(p, overlap) {
         if (res3.body !== null) { ${inspectorHost ? `late = changedSince(sentVariant, collectPayload());
           overridesDirty = late.indexOf('frame_overrides_json') !== -1;
           variantDirty = late.length > (overridesDirty ? 1 : 0); page.versionStored(); themeStored();` : "variantDirty = false; overridesDirty = false;"} }
-        ${inspectorHost ? "allStored = true;\n        " : ""}dirty = ${inspectorHost ? "frameDirty || themeDirty || variantDirty || overridesDirty || !!typedIn" : "false"};
+        ${inspectorHost ? "allStored = page.allTaken();\n        " : ""}dirty = ${inspectorHost ? "frameDirty || themeDirty || variantDirty || overridesDirty || !!typedIn" : "false"};
         showMsg('lg-quote-ok', warned > 0 ? 'Saved. ' + warned + ' validation note' + (warned === 1 ? '' : 's') + ' \\u2014 see the Activation tab.' : 'Saved.');
         // 05 5.2 + 14 14.2: a RUN variant PUT recomputes + returns the
         // preflight verdict — refresh the panel + the head publish chip. A
@@ -5779,7 +5779,7 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
   ${inspectorHost ? `var saveRunning = false; // from the press until its last answer; Save is off that long
   ${REFUSAL_SNIPPET}
   var refusedTheme = '';
-  var allStored = false; // every step of the last Save on top was answered with yes, whatever its line says
+  var allStored = false; // every step of the last Save on top was answered with yes, none left out, whatever its line says
   var showLater = false; // what is stored is shown once the field being typed in is left
   var typedIn = null; // a field with text its own change event has not taken yet
   var boxTyped = null; // a window of Connectors with something typed in it
@@ -5872,6 +5872,9 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
           if (root.refreshPageFrame) { root.refreshPageFrame(target, stored[0].frame_config); }
           populateAllControls();
         }
+        // A change waiting here belongs to the theme it was made on, never to the one another window put in its place.
+        var moved = ((stored[1].theme || {}).theme_id || '') !== ((targetThemeState.theme || {}).theme_id || '');
+        if (moved && (themeDirty || pageDrafts().some(function (item) { return item.owner === 'theme' || item.owner === 'funnel-theme'; }))) { return; }
         if (other(stored[1].theme, targetThemeState.theme)) {
           takeThemeReply(stored[1]);
           if (inspector.acceptFunnelTheme) { inspector.acceptFunnelTheme(target, stored[1].theme); }
@@ -6183,7 +6186,9 @@ ${inspectorHost ? `    // Run alone (the island's own test) it has no shared nam
       return inspector && inspector.enqueue ? inspector.enqueue(write) : write();
     }
     function versionStored() { if (overridesNow) takeOverrides(overridesNow, sentVariant.frame_overrides_json || {}); }
-    return { settings: settings, frame: frame, theme: theme, version: version, versionStored: versionStored, put: put, notice: notice };
+    // The theme step is left out when another window put the funnel on another theme.
+    function allTaken() { return !themeConflict; }
+    return { allTaken: allTaken, settings: settings, frame: frame, theme: theme, version: version, versionStored: versionStored, put: put, notice: notice };
   }
   ` : ""}function markDirtyFor(el) {
     if (!el || !el.getAttribute) { return; }
