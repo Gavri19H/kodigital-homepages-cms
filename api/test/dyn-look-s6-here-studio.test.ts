@@ -29,6 +29,10 @@ async function select(mode = "dyn", own = false, partType = part.partType, durin
       if (mode === "offline" && body.changes) throw new Error("No connection.");
       if (mode === "refused" && body.changes?.[key] > 10) return reply({ error: "Too large.", refused: [{ key, reason: "Too large." }] }, 400);
       const target = { section: { ...section, content_json: body.draft }, part: body.part, role: body.role, savedTheme: { answer_card: { [key]: 4 } } };
+      if (mode === "several" && body.changes) {
+        return reply({ node: body.draft.components[1].children[1].children[0],
+          refused: Object.keys(body.changes).map(key => ({ key, reason: "Out of range" })) });
+      }
       const requests: any = body.changes && herePlan(target, body.changes);
       if (body.changes && during) { const once = during; during = undefined; once(inDraft()); }
       return reply({ engine: mode === "classic" ? mode : "dyn", model: lookPanelRole(body.role), ...hereView(target),
@@ -40,6 +44,23 @@ async function select(mode = "dyn", own = false, partType = part.partType, durin
   const inDraft = () => locatePart(section, partType, 2)!.node as any;
   const unsettled: boolean[] = [];
   const root = fakeDocument().createElement("div");
+  if (mode === "several") {
+    // Leave the rows in the test host. Resolve the merged inspector's field lookups there.
+    const home = {
+      dataset: { inspEntry: "part-choice" }, partPrepared: true,
+      contains: () => false, querySelectorAll: () => [],
+      querySelector(selector: string) {
+        const name = selector.match(/data-look-key="([^"]+)"/)?.[1];
+        return name && having(root, "data-look-key", name)[0];
+      },
+    };
+    const doc = root.ownerDocument;
+    const create = doc.createElement;
+    Object.assign(doc, { querySelector: () => home, createElement(tag: string) {
+      const el = create(tag);
+      return Object.assign(el, { querySelectorAll: () => [], querySelector: () => null, remove() { el.parentNode?.removeChild(el); } });
+    } });
+  }
   const events: Record<string, Function> = {};
   let selected: typeof node | null = null;
   let picked = "chosen", gate: Promise<void> | undefined, answer = () => {};
@@ -323,4 +344,19 @@ it("refuses older engines without claiming success", async () => {
   await mixed.save();
   expect(mixed.calls.every(c => c.url === plan)).toBe(true);
   expect(one(mixed.root, "data-look-status").textContent).toBe(OLDER_ENGINE_REFUSAL);
+});
+
+
+it("shows the refusals for two settings at their respective fields", async () => {
+  const p = await mount("several");
+  const rows = [key, "size.min_height"].map(k => one(p.root, "data-look-key", k));
+  for (const row of rows) {
+    const input = walk(row).find(el => el.tagName === "INPUT")!;
+    input.value = "999";
+    input.fire("change");
+  }
+  await tick();
+  expect(rows.map(row => one(row, "data-look-status").textContent)).toEqual([
+    "Corners needs a valid value.", "Minimum height needs a valid value.",
+  ]);
 });

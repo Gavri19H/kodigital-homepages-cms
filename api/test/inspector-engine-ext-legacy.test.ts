@@ -8,6 +8,9 @@ import { studioDynClient } from "../src/admin/leadgen/dynamic/studio-slots";
 import { registerInspectorWidget } from "../src/admin/leadgen/inspector/adapter";
 import { inspectorClientScript, renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
 import * as specs from "../src/admin/leadgen/inspector/spec";
+import { part as address } from "../src/admin/leadgen/inspector/spec/questions/part-address";
+import { part as table } from "../src/admin/leadgen/inspector/spec/questions/part-answers-table";
+import { part as choice } from "../src/admin/leadgen/inspector/spec/questions/part-choice";
 import type { Binding, WidgetBinding } from "../src/admin/leadgen/inspector/types";
 import { SECTION_STUDIO_SCRIPT } from "../src/admin/leadgen/ui-section-studio";
 import { miniDocument, type MiniNode } from "./helpers/mini-dom";
@@ -46,7 +49,7 @@ function page(bindings: Record<string, Binding>, legacy = "", island: Record<str
   const entries = [...new Set(Object.keys(bindings).map(control => control.split("/")[0]!))];
   vi.spyOn(specs, "SPEC_FILES", "get").mockReturnValue([{ lane: "1", entries, bindings, pending: [] }]);
   vi.spyOn(specs, "TYPE_MAPS", "get").mockReturnValue([{
-    ButtonAnswerGroup: entry, AddressAutocompleteQuestion: "part-address", ContinueButton: "part-button",
+    ButtonAnswerGroup: entries.includes(table.entry) ? table.entry : entry, AddressAutocompleteQuestion: "part-address", ContinueButton: "part-button",
   }]);
   const groups = slots.dynInspectorGroups().filter(group => groupKeys.includes(group.key));
   vi.spyOn(slots, "dynInspectorGroups").mockReturnValue(groups);
@@ -70,6 +73,96 @@ function expectUntouched(client: Client, node: Part, opened: string) {
   expect(JSON.stringify(node)).toBe(opened);
   expect(client.changes()).toEqual([]);
 }
+
+describe("legacy mirrors after Save installs a draft", () => {
+  beforeAll(() => {
+    if (!slots.dynInspectorGroups().some(group => group.key === "choice_look")) registerL2Admin();
+  });
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  function otherEditor() {
+    const id = entry + "/content/other-label";
+    let node: Part = { type: "ButtonAnswerGroup", question_id: "q", props: { other: { label: "Original" } } };
+    let src: MiniNode;
+    const ui = page({
+      [other]: choice.bindings[other]!,
+    }, '<div data-other-editor-block><input data-other-label></div>', {
+      selectedNode: () => node,
+      populateOtherEditor() { src.value = "Original"; },
+      collectOther() { node.props = { other: { label: src.value } }; },
+    });
+    src = ui.document.querySelector("[data-other-label]")!;
+    ui.select(node);
+    const box = ui.document.querySelector(`[data-insp-control="${id}"] input`)!;
+    function edit(value: string) {
+      box.value = value;
+      for (const event of ["input", "change", "blur"]) box.fire(event);
+    }
+    return { edit, src, collect: () => ui.client.collect(node), install(next: Part) { node = next; } };
+  }
+
+  it("keeps the Other label correction after refusal without an intervening draft read", () => {
+    const { edit, collect, install } = otherEditor();
+    edit("Try again");
+    install(collect().record);
+    edit("Corrected answer");
+    expect(collect().record.props?.other).toMatchObject({ label: "Corrected answer" });
+  });
+
+  it("ignores events from the old mirror when a different question is selected", () => {
+    const { edit, collect, install, src } = otherEditor();
+    edit("Try again");
+    const next = { ...collect().record, question_id: "different" };
+    install(next);
+    edit("Stale edit");
+    expect(src.value).toBe("Try again");
+    expect(next.props?.other).toEqual({ label: "Try again" });
+  });
+
+  it("keeps a corrected Answers table title after refusal", () => {
+    const owner = "part-answers-table/content/answers";
+    const title = "part-answers-table/content/answer-details-open-a-row/title";
+    const row = { label: "A", value: "a", analytics_id: "a", title: "Original" };
+    let node: Part = { type: "ButtonAnswerGroup", question_id: "q", choices: [row] };
+    let src: MiniNode;
+    const ui = page({ [owner]: table.bindings[owner]! },
+      '<div data-inspector-choices><div class="studio-choice-row-current"><input data-choice-field="title"></div></div>', {
+        selectedNode: () => node,
+        renderChoiceEditor() { src.value = row.title; },
+        collectChoices() { node.choices = [{ ...row, title: src.value }]; },
+      });
+    src = ui.document.querySelector("[data-choice-field]")!;
+    ui.select(node);
+    const box = ui.document.querySelector(`[data-insp-control="${title}"] input`)!;
+    box.value = "Rejected";
+    box.fire("input");
+    node = ui.client.collect(node).record;
+    expect(node.choices?.[0]).toMatchObject({ title: "Rejected" });
+    box.value = "Fixed";
+    box.fire("change");
+    expect(ui.client.collect(node).record.choices?.[0]).toMatchObject({ title: "Fixed" });
+  });
+
+  it("still forwards the Address box buttons to the installed draft after refusal", () => {
+    const owner = "part-address/content/address-boxes-drag-to-reorder";
+    let node: Part = { type: "AddressAutocompleteQuestion", question_id: "q", props: { fields: [] } };
+    const ui = page({ [owner]: address.bindings[owner]! },
+      '<div data-address-fieldset-block><button data-address-preset-plain>Plain</button><button data-address-add>Add</button></div>',
+      { selectedNode: () => node, populateAddressFieldSet() {} });
+    const plain = ui.document.querySelector("[data-address-preset-plain]")!;
+    plain.addEventListener("click", () => { node.props!.fields = [{ kind: "text" }]; });
+    const add = vi.fn();
+    ui.document.querySelector("[data-address-add]")!.addEventListener("click", add);
+    ui.select(node);
+    const buttons = ui.document.querySelectorAll('[data-insp-control="part-address/content/boxes"] button');
+    buttons[0]!.click();
+    const draft = ui.client.collect(node).record;
+    expect(draft).not.toBe(node);
+    node = draft;
+    buttons[1]!.click();
+    expect(add).toHaveBeenCalledOnce();
+  });
+});
 
 describe.skipIf(!existsSync(copy) && process.env.REQUIRE_LIVE_COPY !== "1")("per-use Studio editors on live-copy questions", () => {
   let sections: { id: number; content_json: string }[];
