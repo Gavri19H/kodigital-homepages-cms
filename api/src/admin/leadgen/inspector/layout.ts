@@ -17,8 +17,8 @@ export const inspectorLayoutStyles = `
 [data-insp-root] [data-insp-entry] [data-insp-form="joined"][data-insp-form] > button:not([hidden]) ~ button { border-left: 1px solid #EEF1F6; }
 [data-insp-root] [data-insp-entry] [data-insp-form="joined"][data-insp-form] > button:focus-visible { outline-offset: -2px; }
 [data-insp-root] [data-insp-entry] [data-insp-form][data-insp-form] > button[aria-pressed="true"] { background: var(--insp-navy); border-color: var(--insp-navy); color: #fff; opacity: 1; }
-[data-insp-root] [data-insp-entry] :not([data-look-control]) > input[type="number"]:has(+ span:not([hidden])) { display: inline-block; width: 60%; vertical-align: middle; }
-[data-insp-root] [data-insp-entry] input[type="number"] + span:not([hidden]) { display: inline; vertical-align: middle; margin: 0; }
+[data-insp-root] [data-insp-entry] :not([data-look-control]) > :is(input[type="number"]:has(+ span:not([hidden])), input[data-price-box]:has(+ span:not([hidden], [role="alert"]))) { display: inline-block; width: 60%; vertical-align: middle; }
+[data-insp-root] [data-insp-entry] :is(input[type="number"] + span:not([hidden]), input[data-price-box] + span:not([hidden], [role="alert"])) { display: inline; vertical-align: middle; margin: 0; }
 [data-insp-root] [data-look-control="number"] { display: inline-block; white-space: nowrap; }
 [data-insp-root] label:has(> input[type="radio"]) { display: inline-block; position: relative; margin: 0 4px 4px 0; border: 1px solid var(--insp-line); border-radius: 999px; padding: 2px 8px; font: 400 11px var(--insp-font); color: var(--insp-muted); background: #fff; cursor: pointer; }
 [data-insp-root] label[hidden]:has(> input[type="radio"]) { display: none; }

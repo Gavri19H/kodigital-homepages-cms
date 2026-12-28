@@ -94,7 +94,7 @@ const offerFields = {
   // The actual picker supplies the closed event list and the offer-type default (ui-offers.ts:1933).
   ...block("#lg-edit-clickout-meta-event", ["clickout_meta_event_name"], facebook("Facebook event")),
   [facebook("Value multiplier")]: offerColumn("clickout_meta_value_multiplier", { absentOption: "", number: { min: 0.01, max: 100, step: 0.01 } }),
-  [facebook("Fixed value per click")]: offerColumn("clickout_meta_value", { absentOption: "", number: { min: 0.01, step: 0.01 } }),
+  [facebook("Fixed value per click")]: offerColumn("clickout_meta_value", { absentOption: "", number: { min: 0.01, step: 0.01 }, price: true }),
   [facebook("Facebook test event code")]: offerColumn("clickout_meta_test_event_code"),
   // Static bid value, Static bid currency, Static order, Banner URL template, Static fallback banner URL (db-types.ts:208–212).
   [card("Fixed price (bid)")]: offerColumn("static_bid_value", { absentOption: "", number: { min: 0.01, step: 0.01 }, price: true }),

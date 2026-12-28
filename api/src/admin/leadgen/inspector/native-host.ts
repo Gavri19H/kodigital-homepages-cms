@@ -444,12 +444,14 @@ function nativeOwnersScript(page: NativePage): string {
 }());`;
 }
 
-// The lead offer's Fixed price (bid): the panel holds and sends the amount readPrice() took, or Save stops at the box.
-// The page's own hidden input holds the stored price (afterRecordWrite), so a price nobody changed is never asked.
+// The lead offer's Fixed value per click and Fixed price (bid): the panel holds and sends the amount readPrice() took, or
+// Save stops at the first of the two boxes, from top to bottom of the page. The page's own hidden inputs hold the stored
+// amounts (afterRecordWrite), so an amount nobody changed is never asked.
 const leadOfferPrice = String.raw`${REFUSED_BOX}${PRICE_BOX}
-  var priceBox = host.querySelector('[data-insp-input][data-price-box]');
-  var priceStored = document.getElementById('lg-edit-bid-value');
-  if (priceBox && priceStored) {
+  function leadPrice(control, storedId, noteId) {
+    var priceBox = host.querySelector('[data-insp-control="' + control + '"] [data-insp-input][data-price-box]');
+    var priceStored = document.getElementById(storedId);
+    if (!priceBox || !priceStored) return null;
     var priceField = priceBox.closest('[data-insp-control]'), priceView = priceBox.closest('[data-insp-entry]');
     var priceTyped = false, priceNote = null, priceSeen = '';
     function priceEdited() { return priceBox.value.trim() !== priceStored.value; }
@@ -477,11 +479,13 @@ const leadOfferPrice = String.raw`${REFUSED_BOX}${PRICE_BOX}
     function stopAtPrice(message) {
       clearPriceNote();
       priceNote = document.createElement('span');
-      priceNote.id = 'lg-insp-price-refusal';
+      priceNote.id = noteId;
       priceNote.className = 'form-error';
       priceNote.setAttribute('role', 'alert');
       priceNote.textContent = message;
-      priceBox.insertAdjacentElement('afterend', priceNote);
+      // Under the box and its unit.
+      var unit = priceBox.nextElementSibling;
+      (unit && unit.matches('.form-help') ? unit : priceBox).insertAdjacentElement('afterend', priceNote);
       priceBox.setAttribute('aria-invalid', 'true');
       priceBox.setAttribute('aria-describedby', priceNote.id);
       if (hostStatus) hostStatus.setAttribute('role', 'alert');
@@ -507,22 +511,40 @@ const leadOfferPrice = String.raw`${REFUSED_BOX}${PRICE_BOX}
       }, true);
     });
     if (inspector.on) inspector.on('changes', function () { if (!priceWrong()) clearPriceNote(); });
+    return {
+      take: takePrice,
+      clear: clearPriceNote,
+      stop: stopAtPrice,
+      refused: function () { return priceEdited() ? refusedBox(priceField, {}) : null; },
+      shown: function () { return boxShown(priceView, priceBox); },
+      restore: function () { priceBox.value = priceStored.value; priceBox.setCustomValidity(''); tellPanel(); },
+      // A refused price can be the stored number (1.300 over 1.3), no change to the panel: Save opens, to stop at the box.
+      opensSave: function () {
+        return priceWrong() || (priceEdited() && isNaN(Number(priceBox.value)) && boxShown(priceView, priceBox));
+      }
+    };
+  }
+  var leadPrices = [
+    leadPrice('scr-lead-offer/partner/facebook-event-on-every-click/fixed-value-per-click', 'lg-edit-clickout-meta-value', 'lg-insp-click-value-refusal'),
+    leadPrice('scr-lead-offer/card/fixed-price-bid', 'lg-edit-bid-value', 'lg-insp-price-refusal')
+  ].filter(Boolean);
+  if (leadPrices.length) {
     var canSavePrice = inspector.canSave;
-    // A refused price can be the stored number (1.300 over 1.3), no change to the panel: Save opens, to stop at the box.
     inspector.canSave = function () {
-      return canSavePrice() || priceWrong() || (priceEdited() && isNaN(Number(priceBox.value)) && boxShown(priceView, priceBox));
+      return canSavePrice() || leadPrices.some(function (price) { return price.opensSave(); });
     };
     var savePrice = inspector.hostSave;
     inspector.hostSave = function () {
-      takePrice();
-      var stopped = priceEdited() ? refusedBox(priceField, {}) : null;
-      if (stopped && boxShown(priceView, priceBox)) {
-        stopAtPrice(stopped.message);
+      leadPrices.forEach(function (price) { price.take(); });
+      leadPrices.forEach(function (price) { price.clear(); });
+      for (var i = 0; i < leadPrices.length; i++) {
+        var stopped = leadPrices[i].refused();
+        if (!stopped || !leadPrices[i].shown()) continue;
+        leadPrices[i].stop(stopped.message);
         return Promise.resolve({ saved: [], failed: [{ owner: 'lead-offer', message: stopped.message }] });
       }
       // Refused in a box that is no longer there: the stored price stays.
-      if (stopped) { priceBox.value = priceStored.value; priceBox.setCustomValidity(''); tellPanel(); }
-      clearPriceNote();
+      leadPrices.forEach(function (price) { if (price.refused()) price.restore(); });
       return savePrice();
     };
   }
