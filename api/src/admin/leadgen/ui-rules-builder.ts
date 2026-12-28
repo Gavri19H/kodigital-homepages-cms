@@ -4273,7 +4273,7 @@ ${allowFallback ? `  // The open rule window and what it was opened with; the li
   var UNSAVED = 'Network error saving the rule.';
   // unread: the newest reading failed, NOT_LOADED stands whenever nothing else is said; listed: a list of this variant was read since it was picked.
   var unread = false, listed = false, NOT_LOADED = 'Not loaded. Reload the page.';
-  var ELSEWHERE = '${CHANGED_ELSEWHERE}', PRESS_ELSEWHERE = '${CHANGED_PRESS}', UNSURE = 'Save not confirmed. Try again.', NOT_SAVED = 'Not saved. Try again.';
+  var ELSEWHERE = '${CHANGED_PRESS}', PRESS_ELSEWHERE = '${CHANGED_PRESS}', UNSURE = 'Save not confirmed. Try again.', NOT_SAVED = 'Not saved. Try again.';
   // The rules whose Duplicate is on its way. visit: the pressed it waits for a reading in, dropped with the variant; null while it is sent and has no answer yet.
   var copying = {};
   // What a press without an answer wanted, { pub, status } or { pub, rule, had } for a copy: asked waits for the reading, said is the one the line speaks of,
