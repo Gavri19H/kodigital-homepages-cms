@@ -4476,15 +4476,15 @@ ${allowFallback ? "  // Gives the rules it read, also when a newer reading draws
   function ruleByPub(pub) { var i; for (i = 0; i < currentRules.length; i++) { if (currentRules[i].public_id === pub) { return currentRules[i]; } } return null; }
 
   function renderTable() {
-    if (!tableBody) { return; }${allowFallback ? "\n    var at = closestRow(document.activeElement), place = at ? [].indexOf.call(qsa(at, 'button'), document.activeElement) : -1;" : ""}
-    while (tableBody.firstChild) { tableBody.removeChild(tableBody.firstChild); }
+    if (!tableBody) { return; }${allowFallback ? "\n    var at = closestRow(document.activeElement), place = at ? [].indexOf.call(qsa(at, 'button'), document.activeElement) : -1, first = null;" : "\n    while (tableBody.firstChild) { tableBody.removeChild(tableBody.firstChild); }"}
     var rows = sortedRules();
     var i;
-    for (i = 0; i < rows.length; i++) { tableBody.appendChild(buildRow(rows[i]));${allowFallback ? " if (lines[rows[i].public_id]) { tableBody.appendChild(lines[rows[i].public_id]); }" : ""} }${allowFallback ? "\n    if (place >= 0) { standAt(at.getAttribute('data-rule-public-id'), place); }" : ""}
+    for (i = 0; i < rows.length; i++) { ${allowFallback ? "var tr = buildRow(rows[i]); first = first || tr; tableBody.appendChild(tr); if (lines[rows[i].public_id]) { tableBody.appendChild(lines[rows[i].public_id]); }" : "tableBody.appendChild(buildRow(rows[i]));"} }${allowFallback ? "\n    if (place >= 0) { standAt(at.getAttribute('data-rule-public-id'), place); }\n    // The old rows go last, after the keyboard has left them: a table that is empty or short for a moment moves the page.\n    while (tableBody.firstChild !== first) { tableBody.removeChild(tableBody.firstChild); }" : ""}
   }
 ${allowFallback ? `  // The keyboard stands at the same button's place in the rule's row, or at + New rule when the rule is gone. Nothing scrolls for it.
   function standAt(pub, place) {
-    var row = [].filter.call(qsa(tableBody, '[data-frr-row]'), function (tr) { return tr.getAttribute('data-rule-public-id') === pub; })[0];
+    // The last one: while the list is drawn anew the old rows still stand above the new ones.
+    var row = ruleByPub(pub) && [].filter.call(qsa(tableBody, '[data-frr-row]'), function (tr) { return tr.getAttribute('data-rule-public-id') === pub; }).pop();
     var button = row ? qsa(row, 'button')[place] : newBtn;
     if (button) { button.focus({ preventScroll: true }); }
   }
