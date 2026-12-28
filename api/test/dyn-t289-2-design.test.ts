@@ -9,7 +9,7 @@ import { RULES, type Screen } from "./helpers/dyn-t275-design";
 import { settle } from "./helpers/dyn-t275-number";
 import type { Here } from "./helpers/dyn-t249";
 import { STATES, here, newRule, pick, pickOffer, pickType, setMore, world, type World289 } from "./helpers/dyn-t289";
-import { EIGHT, PICS, ROW1, ROW2, judgeView, mark, placeOf, places, plant, rowFindings, write, type View } from "./helpers/dyn-t289d";
+import { EIGHT, PICS, ROW1, ROW1_MORE, ROW2, judgeView, mark, placeOf, places, plant, rowFindings, write, type View } from "./helpers/dyn-t289d";
 
 const SCREENS: { screen: Screen; state: keyof typeof STATES; view: View; extra: string[] }[] = [
   { screen: "offer-rule-new", state: "NEW", view: "new", extra: [] },
@@ -41,8 +41,9 @@ for (const width of [390, 1280]) describe.skipIf(!hasSqlite)(`${width}px`, () =>
     await step("New rule", () => rows(h, "new"));
     await step("More opened", async () => { await setMore(p, true); const bad = await rows(h, "new, More opened"); await setMore(p, false); return bad; });
     for (const type of ["Eligibility", "Disqualification", "Auction entry", "Redirect to offer"] as const)
-      await step("the line of " + type, async () => { await pickType(p, type); await rest(p); return (await rowFindings(p, "new")).filter(f => /line.* under Rule type/i.test(f.says) && !/^more than one/.test(f.says)).map(f => f.says); });
+      await step("the line of " + type, async () => { await pickType(p, type); await rest(p); return (await rowFindings(p, type === "Redirect to offer" ? "redirect before" : "new")).filter(f => /line.* under Rule type/i.test(f.says)).map(f => f.says); });
     await step("planted faults", async () => { await again(h); await rest(p); return plant(p, placeOf(p, "offer-rule-new"), "new", ROW1, false); });
+    await step("planted faults, More opened", async () => { await setMore(p, true); await rest(p); return plant(p, placeOf(p, "offer-rule-new"), "new, More opened", ROW1_MORE, false); });
   }));
 
   it(`T289.1 row 2 ${width}`, () => trial("row 2", width, async (h, w, step) => {

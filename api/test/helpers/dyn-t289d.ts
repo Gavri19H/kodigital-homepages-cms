@@ -52,6 +52,7 @@ export async function mark(page: Page) {
     for (const [k,t] of Object.entries(BUTTONS)) { const e=leaf(t,win); put('btn-'+k,e&&choice(e)); }
     const fold=by('cap-more'); if (fold) put('fold',fold.closest('summary,button,[role=button]')||fold);
     const type=by('box-type'); if (type) { const low=rect(type).bottom, line=texts(win).filter(e=>tr(e).top>=low-1&&!e.closest('button,summary')).sort((a,b)=>tr(a).top-tr(b).top)[0]; if (line&&tr(line).top-low<=16&&!Object.values(CAPS).includes(own(line))) put('typeline',line); }
+    for (const [k,box] of [['sees',by('bar-sees')],['seconds',by('box-seconds')]]) if (box) { const q=rect(box); put('hint-'+k,texts(win).filter(e=>{const t=tr(e);return t.top>=q.bottom-1&&t.top-q.bottom<=16&&t.left>=q.left-4&&t.left<=q.right&&!Object.values(CAPS).includes(own(e))}).sort((a,b)=>tr(a).top-tr(b).top)[0]); }
     const save=by('btn-save'); if (save) { const low=rect(save).bottom, line=texts(win).filter(e=>tr(e).top>=low-1&&!e.closest('button')).sort((a,b)=>tr(a).top-tr(b).top)[0]||leaf(${N(CHANGED)},document.body); put('refusal',line); }
     const bar=by('bar-match'), more=by('fold');
     if (bar&&more) { const mine=[...win.querySelectorAll('*')].filter(e=>[...e.attributes].some(a=>a.name.startsWith('data-t289d-')));
@@ -93,9 +94,16 @@ export async function rowFindings(page: Page, view: View): Promise<Told[]> {
     for (const k of ['save','cancel','delete']) if (has('btn-'+k)&&has('btn-save')&&Math.abs(r('btn-'+k).top-r('btn-save').top)>1.5) say('Phone and computer',BUTTONS[k]+' stands '+R(r('btn-'+k).top-r('btn-save').top)+' px lower than Save rule');
     for (const [a,b] of [['btn-save','btn-cancel'],['btn-cancel','btn-delete']]) if (has(a)&&has(b)) { const g=r(b).left-r(a).right; if (g<3||g>16) say('Layout',own(by(b))+' starts '+R(g)+' px behind '+own(by(a))); }
     if (has('btn-save')&&has('box-name')&&Math.abs(r('btn-save').left-r('box-name').left)>1.5) say('Layout','Save rule starts at '+R(r('btn-save').left)+' and the boxes at '+R(r('box-name').left));
-    // the short line under the type
-    if (!has('typeline')) say('Words','no short line stands under Rule type'); else { const l=by('typeline'), n=rows(l); if (n>1) say('Words','the line under Rule type takes '+n+' rows: '+own(l));
-      const next=by(redirect?'cap-when':'cap-conditions'); if (next&&has('box-type')) { const more=texts(win).filter(e=>tr(e).top>=r('box-type').bottom-1&&tr(e).bottom<=tr(next).top+1&&e!==l&&!l.contains(e)&&!e.contains(l)); if (more.length&&!edit) say('Words','more than one line under Rule type: '+more.map(own).join(' | ')); } }
+    // the opened fold More: its name close to Status, room before the buttons
+    if (open&&has('cap-more')&&has('cap-status')) { const g=r('cap-status').top-r('cap-more').bottom; if (g>16.5) say('Layout','the name Status stands '+R(g)+' px under the name More instead of at most 16'); }
+    if (open&&has('bar-status')&&has('btn-save')) { const g=r('btn-save').top-r('bar-status').bottom; if (g<11.5) say('Layout','Save rule starts '+R(g)+' px under the bar of Status instead of at least 12'); }
+    // the hints under Visitor sees and Seconds
+    if (after) { const a=by('hint-sees'), b=by('hint-seconds'); for (const [e,t] of [[a,'Visitor sees'],[b,'Seconds']]) if (!drawn(e)) say('Clear','no hint is found under '+t);
+      if (drawn(a)&&drawn(b)&&Math.abs(tr(a).top-tr(b).top)>1) say('Layout','the hint of Seconds stands '+(tr(b).top-tr(a).top).toFixed(1)+' px lower than the hint of Visitor sees instead of on one line'); }
+    // the short line under the type: asked for three types; a redirect has none, its settings follow at once
+    if (redirect) { if (has('box-type')&&has('cap-when')) { const low=r('box-type').bottom, end=r('cap-when').top, more=texts(win).filter(e=>{const q=tr(e);return q.top>=low-1&&(q.top+q.bottom)/2<end}); if (more.length) say('Words','a line stands under Rule type of a redirect: '+more.map(own).join(' | ')); } }
+    else if (!has('typeline')) say('Words','no short line stands under Rule type'); else { const l=by('typeline'), n=rows(l); if (n>1) say('Words','the line under Rule type takes '+n+' rows: '+own(l));
+      const next=by('cap-conditions'); if (next&&has('box-type')) { const more=texts(win).filter(e=>tr(e).top>=r('box-type').bottom-1&&tr(e).bottom<=tr(next).top+1&&e!==l&&!l.contains(e)&&!e.contains(l)); if (more.length&&!edit) say('Words','more than one line under Rule type: '+more.map(own).join(' | ')); } }
     // inside the window, the window inside the page
     if (w.left<-.5||w.right>innerWidth+.5) say('Phone and computer','the window goes from '+R(w.left)+' to '+R(w.right)+' in '+innerWidth); if (w.top<-.5||w.bottom>innerHeight+.5) say('Minimal','the window goes from '+R(w.top)+' to '+R(w.bottom)+' in '+innerHeight);
     if (win.scrollWidth>win.clientWidth+1) say('Phone and computer','the window scrolls sideways: '+win.scrollWidth+' in '+win.clientWidth); if (win.scrollHeight>win.clientHeight+1&&!/visible/.test(getComputedStyle(win).overflowY)) say('Minimal','the window scrolls: '+win.scrollHeight+' in '+win.clientHeight);
@@ -130,13 +138,13 @@ export async function rowFindings(page: Page, view: View): Promise<Told[]> {
       if (n>(phone?2:1)) say('Phone and computer','the refusal takes '+n+' rows instead of '+(phone?2:1)); if (Math.abs(q.left-b.left)>1.5) say('Layout','the refusal starts at '+R(q.left)+' and Save rule at '+R(b.left));
       if (q.top<b.bottom-1||q.top-b.bottom>24) say('Layout','the refusal stands '+R(q.top-b.bottom)+' px under the buttons');
       for (let x=e;x&&x!==win&&x.innerText.replace(/\s+/g,' ').trim()===t;x=x.parentElement) if (getComputedStyle(x).backgroundColor!=='rgba(0, 0, 0, 0)') say('Look','the refusal has a ground '+getComputedStyle(x).backgroundColor);
-      const n2=texts(document.body).filter(x=>x.innerText.replace(/\s+/g,' ').trim()===${N(CHANGED)}&&![...x.children].some(y=>y.innerText&&y.innerText.replace(/\s+/g,' ').trim()===${N(CHANGED)})).length; if (n2>1) say('One place','the refusal stands '+n2+' times'); } }
+      const n2=texts(document.body).filter(x=>(x.innerText||'').replace(/\s+/g,' ').trim()===${N(CHANGED)}&&![...x.children].some(y=>y.innerText&&y.innerText.replace(/\s+/g,' ').trim()===${N(CHANGED)})).length; if (n2>1) say('One place','the refusal stands '+n2+' times'); } }
     return out; })()`) as Told[];
 }
 
 /** The places as they are drawn, for old.txt: a measure, never a verdict. */
 export async function places(page: Page, screen: string) {
-  const all = await page.evaluate(String.raw`(() => { ${T} return ['window','box-name','box-priority','cap-hint','box-type','typeline','bar-when','bar-sees','box-seconds','box-offer','box-percent','cap-allowed','cap-conditions','bar-match','fold','bar-status','btn-save','btn-cancel','btn-delete','refusal'].filter(k=>drawn(by(k))).map(k=>{const q=/^(cap|typeline|refusal)/.test(k)?tr(by(k)):rect(by(k));return k+' '+R(q.left)+','+R(q.top)+' '+R(q.width)+'x'+R(q.height)}).join('; '); })()`);
+  const all = await page.evaluate(String.raw`(() => { ${T} return ['window','box-name','box-priority','cap-hint','box-type','typeline','bar-when','bar-sees','hint-sees','box-seconds','hint-seconds','box-offer','box-percent','cap-allowed','cap-conditions','bar-match','fold','cap-more','cap-status','bar-status','btn-save','btn-cancel','btn-delete','refusal'].filter(k=>drawn(by(k))).map(k=>{const q=/^(cap|hint|typeline|refusal)/.test(k)?tr(by(k)):rect(by(k));return k+' '+R(q.left)+','+R(q.top)+' '+R(q.width)+'x'+R(q.height)}).join('; '); })()`);
   write("old.txt", `T289 MEASURE | ${screen} ${widthOf(page)} | ${all}`);
 }
 export const placeOf = (page: Page, screen: Screen, extra: string[] = []): Place => ({ screen, name: "Rule name", said: CHANGED, typed: "", root: "[data-t289d-window]", saver: page.locator("[data-t289d-btn-save]"),
@@ -164,7 +172,7 @@ export async function judgeView(page: Page, p: Place, view: View): Promise<Told[
 
 // ---- planted faults
 const HARD = "const hard=(e,k,v)=>{const was=e.getAttribute('style');e.style.setProperty('transition','none','important');e.style.setProperty(k,v,'important');undo.push(()=>was===null?e.removeAttribute('style'):e.setAttribute('style',was))};";
-export interface Fault { rule: Rule; what: string; put: string; heard?: RegExp }
+export interface Fault { rule: Rule; what: string; put: string; heard?: RegExp; /** the page may show this fault already: a new number counts */ exact?: true }
 export const EIGHT: Fault[] = [
   { rule: "Layout", what: "Save rule 24 px to the right", put: "hard(by('btn-save'),'position','relative');hard(by('btn-save'),'left','24px')", heard: /Save rule|behind/ },
   { rule: "One place", what: "a second box Priority", put: "const c=document.createElement('label'),i=document.createElement('input');c.append('Priority',i);by('window').append(c);undo.push(()=>c.remove())", heard: /Priority/ },
@@ -179,8 +187,17 @@ export const ROW1: Fault[] = [
   { rule: "Layout", what: "Priority under Rule name", put: "hard(by('box-priority'),'position','relative');hard(by('box-priority'),'top','44px')", heard: /Priority beside Rule name/ },
   { rule: "Look", what: "the picked part of the bar Match pale", put: "for (const e of [by('a-match'),...by('a-match').querySelectorAll('*')]) { hard(e,'background','#EAF0F6'); hard(e,'color','#2A5D93'); }", heard: /shows 0 picked/ },
 ];
+/** In the opened fold More. */
+export const ROW1_MORE: Fault[] = [
+  { rule: "Layout", what: "the name Status 20 px lower", put: "hard(by('cap-status'),'position','relative');hard(by('cap-status'),'top','20px')", heard: /name Status stands \d+ px under the name More/, exact: true },
+  { rule: "Layout", what: "the bar of Status 12 px lower", put: "hard(by('bar-status'),'position','relative');hard(by('bar-status'),'top','12px')", heard: /Save rule starts -?\d+ px under the bar of Status/, exact: true },
+];
 /** Not cut at 1280 as it stands: there the list is made narrow with the same fault. */
-export const ROW2: Fault[] = [{ rule: "Phone and computer", what: "the title of the cut offer missing", put: "const o=by('box-offer'),t=o.getAttribute('title');hard(o,'width','120px');hard(o,'min-width','0');hard(o,'max-width','120px');o.removeAttribute('title');undo.push(()=>{if(t!==null)o.setAttribute('title',t)})", heard: /its title is/ }];
+export const ROW2: Fault[] = [
+  { rule: "Phone and computer", what: "the title of the cut offer missing", put: "const o=by('box-offer'),t=o.getAttribute('title');hard(o,'width','120px');hard(o,'min-width','0');hard(o,'max-width','120px');o.removeAttribute('title');undo.push(()=>{if(t!==null)o.setAttribute('title',t)})", heard: /its title is/ },
+  { rule: "Words", what: "a line under Rule type of a redirect", put: "const b=rect(by('box-type')),c=document.createElement('div');c.textContent='Sends the visitor away.';for (const [k,v] of [['position','fixed'],['left','0'],['top','0'],['margin','0'],['padding','0'],['font-size','9px'],['line-height','9px'],['white-space','nowrap']]) c.style.setProperty(k,v,'important');by('window').append(c);undo.push(()=>c.remove());const q=rect(c);c.style.setProperty('left',(b.left-q.left)+'px','important');c.style.setProperty('top',(b.bottom+1-q.top)+'px','important')", heard: /a line stands under Rule type of a redirect: Sends/ },
+  { rule: "Layout", what: "the hint of Seconds 5 px lower", put: "hard(by('hint-seconds'),'position','relative');hard(by('hint-seconds'),'top','5px')", heard: /hint of Seconds stands/, exact: true },
+];
 
 /** Each fault put in, heard by the same measures, taken out; what wasn't noticed or stays is a miss. */
 export async function plant(page: Page, p: Place, view: View, faults: Fault[], piece = true): Promise<string[]> {
@@ -190,7 +207,7 @@ export async function plant(page: Page, p: Place, view: View, faults: Fault[], p
     let red: Finding | undefined;
     try {
       await page.evaluate(String.raw`(() => { ${T} const undo=window.__t289=[]; ${HARD} ${f.put}; })()`); await settle(page);
-      const news = fresh(await look(), before).filter(x => x.rule === f.rule); red = news.find(x => !f.heard || f.heard.test(x.says));
+      const now = await look(), news = (f.exact ? now.filter(x => !before.some(b => b.says === x.says)) : fresh(now, before)).filter(x => x.rule === f.rule); red = news.find(x => !f.heard || f.heard.test(x.says));
       if (!red) missed.push(`${f.rule} did not notice: ${f.what}${news.length ? "; heard only " + news.map(x => x.says).join(" / ").slice(0, 200) : ""}`);
     } finally { await page.evaluate("(() => { for (const f of (window.__t289||[]).reverse()) f(); window.__t289=[]; })()"); await settle(page); }
     const stays = fresh(await look(), before); if (stays.length) missed.push(`${f.rule}: not taken out again: ${f.what}: ${stays[0]!.says}`);
