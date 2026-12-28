@@ -123,7 +123,7 @@ export async function pressAgain(s: State): Promise<boolean> {
 /* ---------- one state measured ---------- */
 /** at = the button the line belongs to; box and name = the refused box, when there is one. */
 export interface State { p: Page; screen: string; width: number; said: string; at: Locator; box?: Locator; name?: string; hint?: boolean }
-export interface Before { save: { x: number; y: number; w: number; h: number }; red: string[]; names: number; edge: string }
+export interface Before { save: { x: number; y: number; w: number; h: number }; red: string[]; names: number }
 const TOOLS = `const drawn=e=>e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})&&e.getBoundingClientRect().height>1, text=e=>(e.innerText||"").replace(/\\s+/g," ").trim(), rect=e=>e.getBoundingClientRect(),
   by=n=>document.querySelector("[data-t312d="+n+"]"), words=e=>{const r=document.createRange();r.selectNodeContents(e);return r.getBoundingClientRect()},
   own=e=>[...e.childNodes].some(n=>n.nodeType===3&&n.data.trim()), plain=[...document.querySelectorAll("body *")].filter(e=>!e.matches("script,style,option")&&own(e)&&drawn(e)),
@@ -145,16 +145,34 @@ async function mark(s: State): Promise<{ copies: number; under: boolean; atsave:
     return {copies:copies.length,under:!!under,atsave:!!atsave}})()`) as never;
 }
 export async function before(s: State): Promise<Before> {
-  await mark(s); return await s.p.evaluate(`(()=>{${TOOLS} document.querySelector("[data-t312d-bar]")?.removeAttribute("data-t312d-bar"); const box=by("box"); return {save:place(by("save")),red:reds(),names:box?names(${N(s.name ?? "")}).length:0,edge:box?edge(box):""}})()`) as Before;
+  await mark(s); return await s.p.evaluate(`(()=>{${TOOLS} document.querySelector("[data-t312d-bar]")?.removeAttribute("data-t312d-bar"); const box=by("box"); return {save:place(by("save")),red:reds(),names:box?names(${N(s.name ?? "")}).length:0}})()`) as Before;
 }
 /** Presses the state's button; true when the line came. Then the page's scrolling is kept: every reading begins as the page landed. */
 export async function press(s: State, wants = s.box ? 2 : 1): Promise<boolean> {
   await s.at.click({ timeout: 5000 }); let came = false;
   for (const end = Date.now() + 9000; Date.now() < end && !came;) { came = (await mark(s).catch(() => ({ copies: 0 }))).copies >= wants; if (!came) await s.p.waitForTimeout(100); }
-  await s.p.waitForTimeout(600); await settle(s.p);
+  await stand(s);
   await s.p.evaluate(`window.__t312dAt=[[document.scrollingElement,scrollY],...[...document.querySelectorAll("body *")].filter(e=>e.scrollTop>0).map(e=>[e,e.scrollTop])]`); return came;
 }
-const land = (p: Page) => p.evaluate(`(window.__t312dAt||[]).forEach(([e,y])=>e.scrollTo({top:y,behavior:"instant"}))`).then(() => settle(p));
+/** Waits until the page has finished its own scrolling: three equal readings, each after two drawn frames. A refused box that isn't in sight yet gets 4 seconds, then the page counts as landed. */
+async function stand(s: State) {
+  const from = Date.now(), track: string[] = []; let last = "", same = 0;
+  await s.p.waitForTimeout(600);
+  for (;;) {
+    await settle(s.p); const now = await s.p.evaluate(`[document.scrollingElement,...document.querySelectorAll("body *")].map((e,i)=>i&&!e.scrollTop?"":i+":"+Math.round(e.scrollTop)).filter(Boolean).join(" ")`) as string;
+    if (now === last) same++; else { same = 1; last = now; track.push(`${now} after ${Date.now() - from} ms`); }
+    const late = Date.now() - from > 4000; if (late && same < 3 && Date.now() - from < 8000) { await s.p.waitForTimeout(200); continue; }
+    if (late || same >= 3 && (!s.box || !await cut(s.box))) break; await s.p.waitForTimeout(200);
+  }
+  tell(`NOTE ${s.screen} ${s.width} | scrolling after the press: ${track.join(", ")}`);
+}
+/** Back to where the page landed; tried again while the page itself moves. */
+const land = async (p: Page) => { let off = 0;
+  for (let i = 0; i < 5; i++) {
+    await p.evaluate(`(window.__t312dAt||[]).forEach(([e,y])=>e.scrollTo({top:y,behavior:"instant"}))`); await settle(p);
+    off = await p.evaluate(`Math.max(0,...(window.__t312dAt||[]).map(([e,y])=>Math.abs(e.scrollTop-y)))`) as number; if (off <= 1) return; await p.waitForTimeout(200);
+  }
+  tell(`NOTE the page doesn't go back to where it landed: ${Math.round(off)} px off`); };
 const cut = async (it: Locator) => await it.count() ? (await notWhole(it)).slice(0, 220) : "";
 
 /** Everything this task draws, by the rules that speak here. */
@@ -179,7 +197,8 @@ export async function measure(s: State, was: Before): Promise<string[]> {
     if(box){const b=rect(box), u=by("under"), l=by("name"), n=names(name).length;
       if(n!==was.names) say("One place",name+" stands there "+n+" times instead of "+was.names);
       if(!box.matches("input[type=text],input[type=number],input[type=url],input:not([type])")||getComputedStyle(box).backgroundColor!=="rgb(255, 255, 255)"||b.height>44) say("Controls",name+" is "+box.tagName+" "+box.type+" "+getComputedStyle(box).backgroundColor+" "+b.height+" px high, no white box on one line");
-      if(edge(box)===was.edge||!red(edge(box))&&!edge(box).split(" / ").some(red)) say("Look","the box isn't marked in red: "+edge(box));
+      const g=getComputedStyle(box); if(g.outlineStyle==="none"&&g.boxShadow==="none") say("Look","the box has no focus ring: "+edge(box));
+      const tied=(box.getAttribute("aria-describedby")||"").split(/\\s+/).filter(Boolean).map(i=>document.getElementById(i)); if(!tied.some(e=>e&&drawn(e)&&text(e).includes(said))) say("Clear","the box isn't tied to its line: aria-describedby "+box.getAttribute("aria-describedby")+", "+(tied.map(e=>e?(drawn(e)?"seen: ":"not seen: ")+text(e).slice(0,80):"no such element").join("; ")||"nothing"));
       if(box.getAttribute("aria-invalid")!=="true") say("Clear","the box isn't spoken as wrong: aria-invalid "+box.getAttribute("aria-invalid"));
       if(document.activeElement!==box) say("Clear","the box has no focus, it is on "+(document.activeElement?.tagName||"nothing"));
       if(!l) say("Clear","no name "+name+" over the box");
@@ -218,7 +237,9 @@ export const FAULTS: Fault[] = [
   ["Words", "the old words above the page", /Please fix the highlighted/, `const n=document.createElement("div");n.setAttribute("role","alert");n.textContent="Please fix the highlighted field (1).";document.body.append(n);undo.push(()=>n.remove())`],
   ["Controls", "the box as a slider", /is INPUT range/, `const t=box.type,v=box.value;undo.push(()=>{box.type=t;box.value=v});box.type="range"`],
   ["Look", "the line at Save in pink", /at the button is rgb\(255, 105, 180\)/, `style(by("atsave"),{color:"#ff69b4"})`],
-  ["Look", "the box without its mark", /isn't marked in red/, `style(box,{"border-color":"#E1E6EE","box-shadow":"none",outline:"none"})`],
+  ["Clear", "the box without its mark", /isn't spoken as wrong/, `for(const k of ["aria-invalid","aria-describedby"]){const v=box.getAttribute(k);undo.push(()=>v===null?box.removeAttribute(k):box.setAttribute(k,v));box.removeAttribute(k)}`],
+  ["Clear", "the box tied to nothing", /isn't tied to its line/, `const v=box.getAttribute("aria-describedby");undo.push(()=>v===null?box.removeAttribute("aria-describedby"):box.setAttribute("aria-describedby",v));box.setAttribute("aria-describedby","t312d-none")`],
+  ["Look", "the box without its ring", /has no focus ring/, `style(box,{"box-shadow":"none",outline:"none"})`],
   ["Minimal", "the box out of sight", /isn't in sight without scrolling/, `style(box,{position:"relative",top:"3000px"})`],
   ["Clear", "the box without focus", /has no focus/, `box.blur();undo.push(()=>box.focus({preventScroll:true}))`],
   ["Phone and computer", "the line under the box in a narrow column", /under the box stands on \d+ rows/, `style(by("under"),{display:"block",width:"60px","white-space":"normal"})`],
