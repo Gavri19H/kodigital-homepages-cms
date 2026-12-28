@@ -6,16 +6,18 @@ import { judge, noteBreak, picture, type Finding } from "./cms-design";
 import { settle } from "./dyn-t244-offer";
 
 // T282 rows 1 and 2 and the design rules of New product offer, measured from the order's page and DESIGN.md only, never from the build.
-export type State = "EMPTY" | "LIST" | "ALL" | "FOLD";
+/** SWITCH: PayPro, Shop, Plan A, Any promo code on, its fold closed, Save offer: the refusal belongs to a switch. */
+export type State = "EMPTY" | "LIST" | "ALL" | "FOLD" | "SWITCH";
 /** row 1 or 2 of the order; 0 = a design rule only. */
 export type Miss = Finding & { row: 0 | 1 | 2; thing: string };
-export const SCREEN = { EMPTY: "offer-new", LIST: "offer-new-list", ALL: "offer-new-all", FOLD: "offer-new-fold" } as const satisfies Record<State, string>;
+export const SCREEN = { EMPTY: "offer-new", LIST: "offer-new-list", ALL: "offer-new-all", FOLD: "offer-new-fold", SWITCH: "offer-new-switch" } as const satisfies Record<State, string>;
 export const FOLDS = ["Codes", "Wallets", "Currency display", "Purchase labels", "Value forecast", "Payment settings", "Static labels", "Keys"];
 const BARS = ["Provider", "Mode", "Payment methods", "Show prices in", "Kind", "List kind", "Period unit", "Add-on route", "Payment value forecast"];
 /** Which folds stand open, and which bars must be in sight. */
 const WANT: Record<State, { open: string[]; bars: string[] }> = {
   EMPTY: { open: [], bars: ["Provider", "Mode"] }, LIST: { open: [], bars: ["Provider", "Mode", "List kind"] },
   ALL: { open: FOLDS.filter(f => !/labels$/.test(f)), bars: BARS }, FOLD: { open: ["Value forecast"], bars: ["Provider", "Mode"] },
+  SWITCH: { open: ["Codes"], bars: ["Provider", "Mode"] },
 };
 
 function measure(o) {
@@ -127,7 +129,12 @@ function measure(o) {
   const boxAt = c => isSwitch(c) ? switchBox(c) : box(c), buttons = all.filter(e => e.matches("button, a") && !inBar(e) && !isSwitch(e) && !bars.includes(e) && parseFloat(css(e).borderLeftWidth) > 0);
   if (o.width === 1280) { const trio = ["Offer name", "Provider", "Mode"].map(t => at(t)[0]).filter(Boolean).map(e => [own(e), ownPlace(e), controlOf(e)[0]]).filter(t => t[1] && t[2]).map(([t, r, c]) => [t, r, box(c)]);
     for (const [t, r, b] of trio.slice(1)) { const [, r0, b0] = trio[0]; if (Math.abs(r.top - r0.top) > 1) say(2, "Layout", t, `its name at ${r1(r.top)}, Offer name at ${r1(r0.top)}`);
-      if (Math.abs(b.top - b0.top) > 1.5 || Math.abs(b.bottom - b0.bottom) > 1.5) say(2, "Layout", t, `its box at ${r1(b.top)}-${r1(b.bottom)}, the box of Offer name at ${r1(b0.top)}-${r1(b0.bottom)}`); } }
+      if (Math.abs(b.top - b0.top) > 1) say(2, "Layout", t, `its box begins at ${r1(b.top)}, the box of Offer name at ${r1(b0.top)}`); } } // a bar is lower than a box: only the upper edge
+  /** The dividing lines a person sees in a card: a painted edge or a thin strip at least 200 px long, no edge of a frame, a box or a bar. */
+  const dividers = card => all.filter(e => card.contains(e) && e !== card && !inBar(e) && !controls.includes(e) && !e.matches("button, a") && box(e).width >= 200 && !(parseFloat(css(e).borderLeftWidth) > 0)).flatMap(e => {
+    const s = css(e), b = box(e), shown = c => !["", "#ffffff"].includes(hex(c)), up = parseFloat(s.borderTopWidth), down = parseFloat(s.borderBottomWidth), line = (top, bottom) => ["the dividing line", { left: b.left, right: b.right, top, bottom }];
+    return [...b.height <= 2 && shown(s.backgroundColor) ? [line(b.top, b.bottom)] : [], ...up > 0 && s.borderTopStyle !== "none" && shown(s.borderTopColor) ? [line(b.top, b.top + up)] : [], ...down > 0 && s.borderBottomStyle !== "none" && shown(s.borderBottomColor) ? [line(b.bottom - down, b.bottom)] : []]; });
+  mark(all.find(e => own(e).startsWith("{%}")), "hint");
   cards.forEach(([name, card], nth) => { if (cards.findIndex(c => c[1] === card) !== nth) return;
     const mine = controls.filter(c => card.contains(c) && !inTable(c)), rows = [];
     for (const c of [...mine, ...buttons.filter(b => card.contains(b) && !inTable(b))]) { const b = boxAt(c), row = rows.find(r => Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top) > 0.5 * Math.min(r.bottom - r.top, b.bottom - b.top)); if (row) row.items.push([c, b]); else rows.push({ top: b.top, bottom: b.bottom, items: [[c, b]] }); }
@@ -135,9 +142,12 @@ function measure(o) {
       const count = v => E.filter(e => Math.abs(e.right - v) <= 1).length, line = E.map(e => e.right).sort((a, b) => count(b) - count(a) || b - a)[0];
       for (const e of E) { if (Math.abs(e.right - line) > 1) say(2, "Layout", `${name}: ${e.who}`, `ends at ${r1(e.right)}, the others at ${r1(line)}`); if (e.right - e.left > 541) say(2, "Layout", `${name}: ${e.who}`, `${r1(e.right - e.left)} px wide instead of 540 at most`); }
       if (E.length) notes.push(`${name}: ${E.length} rows end at ${r1(line)}, the widest ${r1(Math.max(...E.map(e => e.right - e.left)))}`); }
-    // No hole over 16 px to the next painted thing below, no two controls that touch, no line on a box's edge.
+    // No hole over 16 px to the next painted thing or dividing line below, no two controls that touch, no line on a box's edge.
     const painted = [...pieces(card).flatMap(([t, , rs]) => rs.map(r => [t, r])), ...[...controls, ...buttons].filter(c => card.contains(c)).map(c => [called(c), box(c)])].sort((a, b) => a[1].top - b[1].top);
-    let low = painted[0], hole = 0; for (const p of painted.slice(1)) { const gap = p[1].top - low[1].bottom; hole = Math.max(hole, gap); if (gap > 16) say(2, "Look", name, `a hole of ${r1(gap)} px between "${low[0].slice(0, 30)}" and "${p[0].slice(0, 30)}"`); if (p[1].bottom > low[1].bottom) low = p; }
+    let low = painted[0], hole = 0; for (const p of painted.slice(1)) {
+      const steps = [low, ...dividers(card).filter(d => d[1].top >= low[1].bottom - 0.5 && d[1].bottom <= p[1].top + 0.5 && [low, p].every(t => Math.min(d[1].right, t[1].right) > Math.max(d[1].left, t[1].left))).sort((a, b) => a[1].top - b[1].top), p];
+      steps.slice(1).forEach((b, i) => { const a = steps[i], gap = b[1].top - a[1].bottom; hole = Math.max(hole, gap); if (gap > 16) say(2, "Look", name, `a hole of ${r1(gap)} px between "${a[0].slice(0, 30)}" and "${b[0].slice(0, 30)}"`); });
+      if (p[1].bottom > low[1].bottom) low = p; }
     notes.push(`${name}: the largest hole ${r1(hole)}`);
     const solid = [...controls.filter(c => !isSwitch(c)), ...buttons].filter(c => card.contains(c));
     solid.forEach((a, i) => { for (const b of solid.slice(i + 1)) { if (a.contains(b) || b.contains(a)) continue; const x = box(a), y = box(b), across = Math.min(x.right, y.right) - Math.max(x.left, y.left), down = Math.min(x.bottom, y.bottom) - Math.max(x.top, y.top);
@@ -158,7 +168,25 @@ function measure(o) {
     let up = a.c; while (!up.contains(b.c)) up = up.parentElement; const branch = e => [...up.children].find(x => x.contains(e)); if (alike(branch(a.c), branch(b.c))) continue;
     if (a.card !== b.card && a.key && b.key && a.key !== b.key) notes.push(`one name, two settings: ${a.t} (${a.card}: ${a.key}; ${b.card}: ${b.key})`); else say(0, "One place", a.t, `stands there twice: in ${a.card} and in ${b.card}${a.t === b.t ? "" : ` as ${b.t}`}`); } });
   for (const c of controls) if (!inTable(c) && !beside(c) && !(c.matches("button") && caption(c))) say(0, "Clear", inCard(c), `a control without a name in sight: ${names.get(c)}`);
-  return { out, notes };
+
+  // ---- SWITCH: the refusal of a switch stands under its row, whole; the row itself stays as it was
+  const isRed = p => !p.closest("button, a") && (hex(css(p).color) === "#c0392b" || !!p.closest("[role=alert]")), redPieces = pieces(root).filter(([, p]) => isRed(p));
+  if (o.state === "SWITCH") { const who = "Any promo code", card = cardAt("Codes"), c = controls.find(c => isSwitch(c) && names.get(c).startsWith(who)), named = loose.find(l => l[0].startsWith(who) && !/needs/.test(l[0]) && card?.contains(l[1]));
+    if (!c || !named) say(0, "Layout", who, c ? "its name isn't in sight" : "its switch isn't in sight");
+    else { const s = switchBox(c), t = named[2], low = Math.max(s.bottom, t.bottom), high = Math.min(s.top, t.top), other = loose.find(l => l[0] === "Link codes" && card.contains(l[1]));
+      if (document.activeElement !== c) say(0, "Controls", who, "the switch has no focus");
+      if (!(c.checked || c.getAttribute("aria-checked") === "true")) say(0, "Controls", who, "the switch isn't on any more");
+      if (lines(pieces(named[1]).filter(p => p[1] === named[1]).flatMap(p => p[2])) > 1) say(0, "Phone and computer", who, "its name stands on more than one line");
+      if (other && Math.abs(other[2].left - t.left) > 1) say(0, "Layout", who, `its name begins at ${r1(t.left)}, Link codes at ${r1(other[2].left)}`);
+      const near = redPieces.filter(([, p]) => card.contains(p)).filter(([, , rs]) => { const r = union(rs); return r.bottom > high && r.top - low <= 24; }), r = union(near.flatMap(p => p[2]));
+      if (!r) say(0, "Layout", who, "no red line under its row");
+      else { const e = near[0][1].closest("[role=alert]") ?? near[0][1], from = box(card); mark(e, "red"); mark(named[1], "promo");
+        notes.push(`${who}: name ${r1(t.left)}-${r1(t.right)}, ${r1(t.top)}-${r1(t.bottom)}; switch ${r1(s.left)}-${r1(s.right)}, ${r1(s.top)}-${r1(s.bottom)}; red line ${r1(r.left)}-${r1(r.right)}, ${r1(r.top)}-${r1(r.bottom)}: ${near.map(p => p[0]).join(" ")}`);
+        if (r.top < low - 1) say(0, "Layout", who, `its red line stands beside the name: from ${r1(r.top)}, the row ends at ${r1(low)}`);
+        if (r.left < t.left - 1 || r.right > s.right + 1) say(0, "Phone and computer", who, `its red line is not whole: ${r1(r.left)}-${r1(r.right)}, the row ${r1(t.left)}-${r1(s.right)}`);
+        for (let p = e; p && p !== root.parentElement; p = p.parentElement) { const b = box(p), cs = css(p); if (cs.overflowX !== "visible" && (r.left < b.left - 1 || r.right > b.right + 1) || cs.overflowY !== "visible" && p !== root && card.contains(p) && (r.top < b.top - 1 || r.bottom > b.bottom + 1)) { say(0, "Phone and computer", who, "its red line is cut off"); break; } }
+        if (r.bottom > from.bottom + 1) say(0, "Phone and computer", who, "its red line ends outside the card"); } } }
+  return { out, notes, reds: [...new Set(redPieces.map(p => p[0]))] };
 }
 
 // ---- what the rulings leave out: printed, never red; nothing else is excepted
@@ -180,11 +208,19 @@ const words = (m: Miss) => `${m.thing ? m.thing + ": " : ""}${m.says}`;
 export async function top(page: Page) {
   await page.evaluate(`{ for (let e = [...document.querySelectorAll("button")].find(b => b.checkVisibility() && b.innerText.trim() === "Save offer"); e; e = e.parentElement) e.scrollTop = 0; scrollTo(0, 0); }`); await settle(page);
 }
+/** The common judge counts a refusal under a box as words of the box's label: it is none. The refusal itself may take two lines (row 4). */
+function withoutRefusal(f: Finding, reds: string[]): Finding | null {
+  const hint = /^a hint on 2 lines: (.+)$/.exec(f.says)?.[1], label = /^label of \d+ words: (.+)$/.exec(f.says)?.[1];
+  if (hint && reds.some(r => r.startsWith(hint))) return null;
+  const red = label && reds.find(r => label.endsWith(r)); if (!label || !red) return f;
+  const name = label.slice(0, -red.length).trim(), count = name.split(/\s+/).filter(w => /[\p{L}\p{N}]/u.test(w)).length;
+  return count > 3 ? { ...f, says: `label of ${count} words: ${name}` } : null;
+}
 /** Everything that breaks rows 1 and 2 (own measures) and, with `rules`, what cms-design's judge says too. */
 export async function lookAt(page: Page, state: State, width: number, rules = false): Promise<{ bad: Miss[]; notes: string[] }> {
   await top(page);
-  const { out, notes } = await page.evaluate(`{ const __name = f => f, FOLDS = ${JSON.stringify(FOLDS)}, BARS = ${JSON.stringify(BARS)}; (${measure.toString()})(${JSON.stringify({ state, width, ...WANT[state] })}) }`) as { out: Miss[]; notes: string[] };
-  if (rules) for (const f of await judge(page, { root: "[data-t282d~=root]" })) if (!(state === "FOLD" && /^a hint on 2 lines: Cache seconds: /.test(f.says))) out.push({ row: 0, thing: "", ...f }); // the red line may take two (row 4)
+  const { out, notes, reds } = await page.evaluate(`{ const __name = f => f, FOLDS = ${JSON.stringify(FOLDS)}, BARS = ${JSON.stringify(BARS)}; (${measure.toString()})(${JSON.stringify({ state, width, ...WANT[state] })}) }`) as { out: Miss[]; notes: string[]; reds: string[] };
+  if (rules) for (const f of await judge(page, { root: "[data-t282d~=root]" })) { const g = withoutRefusal(f, reds); if (g) out.push({ row: 0, thing: "", ...g }); }
   return { bad: out, notes };
 }
 /** Writes the measures and the OLD lines, gives back what is red, one line each: state, rule, thing, measure. */
@@ -227,7 +263,11 @@ const plants = (state: State, width: number): [rule: string, put: string, sees: 
   ["One place", `const e = ${el("setting")}, c = e.cloneNode(true); for (const x of [c, ...c.querySelectorAll("*")]) { x.removeAttribute("data-t282d"); x.removeAttribute("id"); } e.after(c); undo.push(() => c.remove());`, /^Offer name: stands there twice/],
   ["Words", rename("Name of this new offer"), /5 words: Name of this new offer/],
   ["Controls", style("picked", "background-color", "#eaf0f6"), /^Provider: picked .* on #eaf0f6/],
-  ["Look", style("box", "font-size", "17px"), /17 px/],
+  ["Look", style("name", "color", "#ff00ff"), /^words in #ff00ff: /], // the box is empty on EMPTY, and the size of no words is not judged
+  ["Look", style("hint", "margin-top", "40px"), /^Price lists: a hole of/],
+  ...state === "SWITCH" ? [["Layout", `const e = ${el("red")}, n = ${el("promo")}, was = e.getAttribute("style"); undo.push(() => was === null ? e.removeAttribute("style") : e.setAttribute("style", was));
+    const range = document.createRange(); range.selectNodeContents([...n.childNodes].find(x => x.nodeType === 3 && x.data.trim())); const t = range.getBoundingClientRect(), r = e.getBoundingClientRect();
+    e.style.setProperty("transition", "none", "important"); for (const [k, v] of [["position", "relative"], ["right", "auto"], ["bottom", "auto"], ["left", (t.right + 6 - r.left) + "px"], ["top", (t.top - r.top) + "px"]]) e.style.setProperty(k, v, "important");`, /^Any promo code: its red line stands beside the name/] as [string, string, RegExp]] : [],
   state !== "EMPTY" ? ["Minimal", `const e = ${el("closed")}; e.open = true; undo.push(() => { e.open = false; });`, /stands open$/]
     : ["Minimal", style(width === 1280 ? "codes" : "products", "margin-top", "700px"), /ends at \S+ of \d+ px$/],
   ["Clear", rename("\u00a0"), /a control without a name in sight/],

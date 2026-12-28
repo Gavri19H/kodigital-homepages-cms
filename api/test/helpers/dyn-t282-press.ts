@@ -153,7 +153,7 @@ const FAULTS: [what: string, sees: RegExp, put: string, back: string][] = [
   ["no focus", /the box has no focus/, "e.blur()", "e.focus()"],
   ["the red line on three lines", /the line under the box stands on [3-9]/, "by('under').style.width='70px'", "by('under').style.width=''"],
   ["other words under the head", /under the head stand other words/, "window.__was=by('head').textContent; by('head').textContent='Please check the form.'", "by('head').textContent=window.__was"],
-  ["the red line in black", /the line under the box is rgb\(0, 0, 0\)/, "by('under').style.color='#000'", "by('under').style.color='#C0392B'"],
+  ["the red line in black", /the line under the box is rgb\(0, 0, 0\)/, "by('under').style.setProperty('color','#000','important')", "by('under').style.setProperty('color','#C0392B','important')"],
 ];
 /** One fault after the other; [] = the judge of row 4 saw every one with its own words, and called the right lines right. */
 export async function planted(w: World, name: string, typed: string): Promise<string[]> {
