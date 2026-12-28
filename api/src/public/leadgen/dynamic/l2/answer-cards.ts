@@ -88,7 +88,8 @@ export function answerCardCss(
     if (node.type === "ContinueButton") {
       const fill = record(dyn.button_look).disabled_fill;
       if (isFunnelColour(fill)) {
-        css += `${root}:is(:disabled,[aria-disabled="true"]){opacity:1!important;background:${funnelColourCss(fill)}!important}`;
+        const ink = readButtonStyle(theme)?.fill === "outline" ? ";--lg-outline-ink:initial!important" : "";
+        css += `${root}:is(:disabled,[aria-disabled="true"]){opacity:1!important;background:${funnelColourCss(fill)}!important${ink}}`;
       }
       continue;
     }

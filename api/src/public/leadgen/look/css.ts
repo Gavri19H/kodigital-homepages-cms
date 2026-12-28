@@ -30,7 +30,7 @@ import { funnelColourCss, isFunnelColour, ownColourInk } from "../designs/colour
 import { getFunnelDesign } from "../designs/registry";
 import {
   THEME_RECORD_FIELD_HEIGHT_TO_MIN_HEIGHT as PART_HEIGHT, THEME_RECORD_FONT_STACKS, followTheme, isThemeRecordFontName,
-  scaleCssLength, themeTextSize, type EffectiveFunnelDesign, type ThemeRecord,
+  readButtonStyle, scaleCssLength, themeTextSize, type EffectiveFunnelDesign, type ThemeRecord,
 } from "../designs/theme";
 import { L3_CONTAINER_TYPES } from "../dynamic/l3/options";
 import { snapHeightPx } from "../dynamic/r6-m04/height";
@@ -877,6 +877,15 @@ const PLANS = ".l9-plans";
 function roleRules(out: string[], scope: string, def: RoleDef, registry: ReadonlyMap<string, RoleDef>,
   partScope: string | undefined, els: El[], c: Ctx): void {
   const baseDecls = BASE_ENTRIES.flatMap(e => e.keys.some(k => c.has(k)) ? e.write(c) : []);
+  // Reset the custom property in the rule that paints the fill. The inline
+  // var() then uses its filled-button fallback, leaving explicit ink alone.
+  function useFilledInk(decls: Decl[]) {
+    if (def.id === "button" && c.design && readButtonStyle(c.design)?.fill === "outline" &&
+        decls.some(([p]) => p === "background-color" || p === "background-image")) {
+      decls.push(["--lg-outline-ink", "initial"]);
+    }
+  }
+  useFilledInk(baseDecls);
   // Leave focus and error colours to the field rules without increasing resting specificity.
   const inputBorder = def.id === "input" ? baseDecls.findIndex(([p]) => p === "border-color") : -1;
   if (inputBorder >= 0) {
@@ -1080,6 +1089,7 @@ function roleRules(out: string[], scope: string, def: RoleDef, registry: Readonl
       if (held.length) out.push(rule(held, decls.splice(0)));
     }
     decls.push(...writeStates(c, name));
+    useFilledInk(decls);
     // A browser paints a native tick in its accent colour, never in its background (r6-p02/binary-css.ts).
     if (partScope && def.id === "answer_tick" && name === "picked") {
       decls.push(...decls.filter(([p]) => p === "background-color").map(([, v]) => ["accent-color", v] as const));
