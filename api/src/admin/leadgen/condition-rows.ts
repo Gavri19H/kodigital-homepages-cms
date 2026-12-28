@@ -97,7 +97,8 @@ export const OFFER_RULE_ROWS = `  // The conditions of this window: one short ro
   // A change draws the rows again: the keyboard stays where it was.
   function keepPlace(ev) {
     if (ev.target === condOut) { return; }
-    var at = document.activeElement, state = mountedConditions && mountedConditions.state;
+    // A box that is left tells its change when the keyboard is already gone from it.
+    var at = ev.type === 'change' ? ev.target : document.activeElement, state = mountedConditions && mountedConditions.state;
     place = null;
     if (!state || state.mode === 'raw' || !at || !condMount.contains(at)) { return; }
     var group = at.closest('.lg-rb-cluster'), line = at.closest('.lg-rb-row') || (group && qs(group, '.lg-rb-row'));
