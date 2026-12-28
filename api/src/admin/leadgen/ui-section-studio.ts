@@ -23583,7 +23583,7 @@ ${inspector ? `        saveRunning = false;
         }
       }).catch(function (${inspector ? "error" : ""}) {
         saveBtn.disabled = false;
-        if (errEl) { errEl.hidden = false; errEl.textContent = ${inspector ? "'Save not confirmed. Try again.'" : "'Save request failed'"}; }
+        if (errEl) { errEl.hidden = false; errEl.textContent = ${inspector ? "'Not saved. Try again.'" : "'Save request failed'"}; }
       })${inspector ? `.then(function (res) {
         saveRunning = false;
         if (res && res.resumeSave) saveBtn.click();
