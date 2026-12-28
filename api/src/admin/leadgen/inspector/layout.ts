@@ -4,7 +4,7 @@
 // The part's own code decides what exists, this file only how it is laid out.
 // An empty row that holds a closed window or form is out of the way, not gone: the page opens a window and sets the cursor in
 // one step, before tidy() runs, and a cursor can't go into something that is not drawn.
-// The bar of choices: its look and its script, shared with New product offer (dynamic/l8/new-offer-look.ts).
+// The bar of choices: its look and its script, shared with New product offer (dynamic/l8/offer-look.ts).
 export const choiceBarStyles = (scope: string): string => `${scope} [data-insp-form][data-insp-form] { display: flex; flex-wrap: wrap; gap: 4px; width: 100%; box-sizing: border-box; padding: 0; margin: 0; border: 0; background: none; }
 ${scope} [data-insp-form][data-insp-form] > button { flex: none; margin: 0; border: 1px solid var(--insp-line); border-radius: 999px; padding: 2px 8px; font: 400 11px var(--insp-font); color: var(--insp-muted); background: #fff; }
 ${scope} [data-insp-form="joined"][data-insp-form] { flex-wrap: nowrap; gap: 0; border: 1px solid #E1E6EE; border-radius: 7px; overflow: hidden; background: #fff; }

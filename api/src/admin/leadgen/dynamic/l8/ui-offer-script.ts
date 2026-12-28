@@ -815,7 +815,8 @@ ${newOffer ? `      pair.querySelector('[data-l8-price-plan]').textContent = pro
           var above = field(target.closest('[data-l8-product]'), pairEnd).closest('label');
           while (above.nextElementSibling && above.nextElementSibling.matches('.l8-issue')) above = above.nextElementSibling;
           above.after(note);
-        } else ` : ""}host.appendChild(note);
+        } else if (target.type === 'checkbox') target.closest('label').after(note);
+        else ` : ""}host.appendChild(note);
         target.setAttribute('aria-invalid', 'true');
         target.setAttribute('aria-errormessage', noteId);
       }
